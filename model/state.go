@@ -22,6 +22,7 @@ type program struct {
 	mu              sync.Mutex
 	scratch         []byte
 	parts, frameKey []word
+	delta           []word
 	continuations   map[word][]frame
 	words           arena[word]
 	frames          arena[frame]
@@ -127,11 +128,7 @@ func (t thread) clone() thread {
 	for i := range t.frames {
 		f := &t.frames[i]
 		if saved {
-			regs := make([]word, len(f.slots))
-			for j, i := range f.keep[f.pc] {
-				regs[i] = f.regs[j]
-			}
-			f.regs = regs
+			f.regs = f.keep[f.pc].restore(f.regs, len(f.slots))
 		} else {
 			f.regs = slices.Clone(f.regs)
 		}
@@ -164,20 +161,7 @@ func (p *program) save(t *thread) {
 	key := append(p.frameKey[:0], stack)
 	for i := range t.frames {
 		f := &t.frames[i]
-		live := f.keep[f.pc]
-		if live == nil {
-			live = []int{}
-			for i := range f.regs {
-				if f.live[f.pc][i/64]&(1<<(i%64)) != 0 {
-					live = append(live, i)
-				}
-			}
-			f.keep[f.pc] = live
-		}
-		for j, r := range live {
-			f.regs[j] = f.regs[r]
-		}
-		regs := p.pack(f.regs[:len(live)]...)
+		regs := p.saveRegisters(f)
 		defers := p.pack(f.defers...)
 		f.regs = p.values[regs]
 		f.defers = p.values[defers]

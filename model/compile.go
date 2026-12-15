@@ -199,7 +199,7 @@ type operands struct {
 }
 
 type function struct {
-	keep     [][]int
+	keep     []*registerLayout
 	fast     []instruction
 	literals []word
 	id       word

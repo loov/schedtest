@@ -76,3 +76,65 @@ func (f *frame) clearDead() {
 		}
 	}
 }
+
+// A gate has one fixed set of live registers. Use its first snapshot as
+// an immutable base, so restoration never follows a chain of deltas.
+type registerLayout struct {
+	slots []int
+	base  []word
+}
+
+func (p *program) saveRegisters(f *frame) word {
+	l := f.keep[f.pc]
+	if l == nil {
+		l = &registerLayout{}
+		for i := range f.regs {
+			if f.live[f.pc][i/64]&(1<<(i%64)) != 0 {
+				l.slots = append(l.slots, i)
+			}
+		}
+		f.keep[f.pc] = l
+	}
+	for j, r := range l.slots {
+		f.regs[j] = f.regs[r]
+	}
+	data := f.regs[:len(l.slots)]
+	if l.base == nil {
+		id := p.pack(data...)
+		l.base = p.values[id]
+		return id
+	}
+	if len(data) >= 6 {
+		p.delta = p.delta[:0]
+		for j, x := range data {
+			if x != l.base[j] {
+				p.delta = append(p.delta, word(j), x)
+			}
+			if len(p.delta) >= len(data) {
+				break
+			}
+		}
+		// Length alone distinguishes a delta from a full snapshot.
+		if len(p.delta) > 0 && len(p.delta) < len(data) {
+			return p.pack(p.delta...)
+		}
+	}
+	return p.pack(data...)
+}
+
+func (l *registerLayout) restore(data []word, n int) []word {
+	regs := make([]word, n)
+	values := data
+	if len(data) < len(l.slots) {
+		values = l.base
+	}
+	for j, i := range l.slots {
+		regs[i] = values[j]
+	}
+	if len(data) < len(l.slots) {
+		for j := 0; j < len(data); j += 2 {
+			regs[l.slots[data[j]]] = data[j+1]
+		}
+	}
+	return regs
+}

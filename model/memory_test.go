@@ -56,3 +56,23 @@ func TestSiblingPages(t *testing.T) {
 		}
 	}
 }
+
+func TestRegisterSnapshots(t *testing.T) {
+	p := &program{values: [][]word{nil}, tuples: map[string]word{}}
+	fn := &function{keep: make([]*registerLayout, 1), live: [][]uint64{{0xff << 1}}}
+	save := func(values ...word) word {
+		input := append([]word{123}, values...)
+		id := p.saveRegisters(&frame{function: fn, regs: input})
+		got := fn.keep[0].restore(p.values[id], len(input))
+		if got[0] != 0 || !slices.Equal(got[1:], values) {
+			t.Fatal(got, values)
+		}
+		return id
+	}
+	base := save(1, 2, 3, 4, 5, 6, 7, 8)
+	diff := save(1, 2, 3, 0, 5, 6, 7, 8)
+	dense := save(8, 7, 6, 5, 4, 3, 2, 1)
+	if len(p.values[diff]) != 2 || len(p.values[dense]) != 8 || save(1, 2, 3, 4, 5, 6, 7, 8) != base {
+		t.Fatal(p.values)
+	}
+}
