@@ -36,17 +36,31 @@ type dictionary[T comparable] struct {
 }
 
 func (d *dictionary[T]) intern(value T) uint32 {
-	if id, ok := d.ids[value]; ok {
-		return id
-	}
+	// Flags and short-lived frames often have only two distinct values.
+	// Keep them in the restore slice until a lookup table pays for itself.
+	const small = 4
 	if d.ids == nil {
-		d.ids = make(map[T]uint32)
+		for i := range d.values {
+			if d.values[i] == value {
+				return uint32(i)
+			}
+		}
+		if len(d.values) == small {
+			d.ids = make(map[T]uint32)
+			for i, v := range d.values {
+				d.ids[v] = uint32(i)
+			}
+		}
+	} else if id, ok := d.ids[value]; ok {
+		return id
 	}
 	if uint64(len(d.values)) >= 1<<32 {
 		panic("schedtest: compact part exhausted")
 	}
 	id := uint32(len(d.values))
-	d.ids[value] = id
+	if d.ids != nil {
+		d.ids[value] = id
+	}
 	d.values = append(d.values, value)
 	return id
 }

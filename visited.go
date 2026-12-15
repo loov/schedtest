@@ -1,0 +1,61 @@
+package schedtest
+
+import (
+	"math/bits"
+	"slices"
+)
+
+// Each row holds a hash prefix followed by the complete component IDs.
+// Slots contain row offsets plus one, leaving zero for an empty slot.
+// The table only grows, so a failed lookup ends at the first empty slot.
+type visited struct {
+	slots []int
+	rows  []uint32
+	count int
+}
+
+func (v *visited) reserve(states, width int) {
+	// Keep at least a quarter of the slots free for probing.
+	states = max(12, states)
+	n := 1 << bits.Len(uint(states+(states-1)/3))
+	v.slots = make([]int, n)
+	v.rows = make([]uint32, 0, states*(width+1))
+}
+
+func (v *visited) grow() {
+	next := make([]int, 2*len(v.slots))
+	mask := len(next) - 1
+	for _, off := range v.slots {
+		if off == 0 {
+			continue
+		}
+		i := int(v.rows[off-1]) & mask
+		for next[i] != 0 {
+			i = (i + 1) & mask
+		}
+		next[i] = off
+	}
+	v.slots = next
+}
+
+func (v *visited) known(hash uint64, ids []uint32) bool {
+	key := uint32(hash)
+	mask := len(v.slots) - 1
+	for i := int(key) & mask; ; i = (i + 1) & mask {
+		off := v.slots[i]
+		if off == 0 {
+			if v.count >= len(v.slots)*3/4 {
+				v.grow()
+				return v.known(hash, ids)
+			}
+			v.slots[i] = len(v.rows) + 1
+			v.rows = append(v.rows, key)
+			v.rows = append(v.rows, ids...)
+			v.count++
+			return false
+		}
+		if v.rows[off-1] == key && slices.Equal(v.rows[off:off+len(ids)], ids) {
+			return true
+		}
+	}
+}

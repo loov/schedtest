@@ -132,7 +132,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	x := traversal[S]{deadline: deadline, machine: m, opts: opts, seen: make(map[S]struct{})}
 	if opts.PartialOrder || opts.DynamicOrder {
 		x.sleeps = make(map[S]uint64, opts.ExpectedStates)
-	} else if opts.ExpectedStates > 0 {
+	} else if opts.ExpectedStates > 0 && !opts.Compact {
 		x.seen = make(map[S]struct{}, opts.ExpectedStates)
 	}
 	route, err := parseSchedule(opts.Schedule)

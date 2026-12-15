@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"hash/maphash"
 	"math/bits"
-	"slices"
 )
 
 // Compact updates the current state in place and undoes each change on
@@ -24,13 +23,11 @@ type Mutation[S comparable] struct {
 
 // Journal owns the immutable values and undo stack for one traversal.
 type Journal struct {
-	parts   []part
-	ids     []uint32
-	hash    uint64
-	undo    []change
-	heads   map[uint64]int
-	entries []uint32
-	links   []int
+	parts []part
+	ids   []uint32
+	hash  uint64
+	undo  []change
+	seen  visited
 }
 
 type part struct {
@@ -115,33 +112,20 @@ func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
 	for i := range j.parts {
 		j.update(i)
 	}
-	known := j.known()
+	known := j.seen.known(j.hash, j.ids)
 	j.rollback(mark)
 	return known
-}
-
-func (j *Journal) known() bool {
-	head := j.heads[j.hash]
-	for pos := head; pos != 0; pos = j.links[pos-1] {
-		end := pos * len(j.ids)
-		if slices.Equal(j.ids, j.entries[end-len(j.ids):end]) {
-			return true
-		}
-	}
-	j.links = append(j.links, head)
-	j.entries = append(j.entries, j.ids...)
-	j.heads[j.hash] = len(j.links)
-	return false
 }
 
 func (x *traversal[S]) compact() (err error) {
 	defer catchPanic(&err)
 	x.views = x.machine.observers()
 	state := x.machine.Initial
-	j := Journal{heads: make(map[uint64]int, x.opts.ExpectedStates)}
+	var j Journal
 	x.machine.Mutation.Bind(&j, &state)
+	j.seen.reserve(x.opts.ExpectedStates, len(j.ids))
 	x.stats.Complete, err = x.mutate(&state, &j)
-	x.stats.States = len(j.links)
+	x.stats.States = j.seen.count
 	return err
 }
 
@@ -233,7 +217,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			if x.opts.Symmetry {
 				known = x.canonicalKey(s, j)
 			} else {
-				known = j.known()
+				known = j.seen.known(j.hash, j.ids)
 			}
 			if known {
 				x.finish()
