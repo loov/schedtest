@@ -18,8 +18,9 @@ type ModelConfig struct {
 	// Compare checks the optimized runner against the reference on each
 	// prefix. Both modes are intended for small, bounded scenarios.
 	Compare bool
-	// Replace maps an external function such as "strconv.Itoa" to the
-	// name of a same-package function with an identical signature.
+	// Replace maps import/path.Func or import/path.Type.Method to a
+	// function in the scenario package. Its signature must match, with
+	// the receiver as the first argument for a method.
 	Replace map[string]string
 }
 

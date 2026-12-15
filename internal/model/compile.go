@@ -5,9 +5,7 @@ package model
 
 import (
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
+
 	"go/types"
 	"path/filepath"
 	"reflect"
@@ -28,8 +26,9 @@ type Config struct {
 	// Compare checks the optimized runner against the reference on each
 	// prefix. Both modes are intended for small, bounded scenarios.
 	Compare bool
-	// Replace maps an external function such as "strconv.Itoa" to the
-	// name of a same-package function with an identical signature.
+	// Replace maps import/path.Func or import/path.Type.Method to a
+	// function in the scenario package. Its signature must match, with
+	// the receiver as the first argument for a method.
 	Replace map[string]string
 }
 
@@ -123,39 +122,6 @@ func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 		}
 	}
 	return root
-}
-
-func loadPackage(dir string, paths []string) (*ssa.Package, error) {
-	fs := token.NewFileSet()
-	var files []*ast.File
-	for _, path := range paths {
-		file, err := parser.ParseFile(fs, path, nil, parser.SkipObjectResolution)
-		if err != nil {
-			return nil, err
-		}
-		files = append(files, file)
-	}
-	info := &types.Info{
-		Types:      map[ast.Expr]types.TypeAndValue{},
-		Defs:       map[*ast.Ident]types.Object{},
-		Uses:       map[*ast.Ident]types.Object{},
-		Selections: map[*ast.SelectorExpr]*types.Selection{},
-		Instances:  map[*ast.Ident]types.Instance{},
-		Scopes:     map[ast.Node]*types.Scope{},
-		Implicits:  map[ast.Node]types.Object{},
-	}
-	cfg := types.Config{Importer: gosource.Importer(dir, fs, files)}
-	pkg, err := cfg.Check(files[0].Name.Name, fs, files, info)
-	if err != nil {
-		return nil, err
-	}
-	prog := ssa.NewProgram(fs, ssa.InstantiateGenerics|ssa.GlobalDebug)
-	for _, p := range pkg.Imports() {
-		prog.CreatePackage(p, nil, nil, true)
-	}
-	main := prog.CreatePackage(pkg, files, info, true)
-	main.Build()
-	return main, nil
 }
 
 // These operands depend only on the instruction and its Go types.

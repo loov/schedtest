@@ -35,6 +35,7 @@ func (a *analysis) methods(i *ssa.MakeInterface, visit func(*ssa.Function, []str
 		method := iface.At(j).Obj()
 		sel := concrete.Lookup(method.Pkg(), method.Name())
 		fn := i.Parent().Prog.MethodValue(sel)
+		buildPackage(fn)
 		if fn == nil || len(fn.Blocks) == 0 {
 			report("unsupported external method " + method.Name())
 			continue

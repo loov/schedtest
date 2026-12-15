@@ -81,6 +81,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						continue
 					}
 					if global, ok := (*op).(*ssa.Global); ok {
+						global.Pkg.Build()
 						load, ok := ins.(*ssa.UnOp)
 						if !ok || load.Op != token.MUL || !isSentinel(global) {
 							report("unsupported mutable global " + global.String())
@@ -94,13 +95,13 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure) {
 						continue
 					}
-					if target.Pkg != nil && target.Pkg != root.Pkg && target.Signature.Recv() == nil {
-						key := target.Pkg.Pkg.Path() + "." + target.Name()
+					if target.Pkg != nil && target.Pkg != root.Pkg && len(cfg.Replace) > 0 {
+						key, sig := boundary(target)
 						if name, ok := cfg.Replace[key]; ok {
 							used[key] = true
 							impl := root.Pkg.Func(name)
-							if impl == nil || !types.Identical(impl.Signature, target.Signature) {
-								report(fmt.Sprintf("replacement %s for %s must have signature %s", name, key, target.Signature))
+							if impl == nil || !types.Identical(impl.Signature, sig) {
+								report(fmt.Sprintf("replacement %s for %s must have signature %s", name, key, sig))
 								continue
 							}
 							a.replacements[target] = impl
@@ -126,6 +127,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant",
 						"schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":
 					default:
+						buildPackage(target)
 						if len(target.Blocks) == 0 {
 							report("unsupported external call " + target.String())
 							continue

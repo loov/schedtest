@@ -19,13 +19,17 @@ import (
 
 // Package contains the files selected by the Go tool for this build.
 type Package struct {
-	Dir                                          string
+	Dir, ImportPath                              string
+	Module                                       *struct{ Path string }
 	GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
 }
 
-func List(dir string) (Package, error) {
+func List(dir string) (Package, error) { return Resolve(dir, ".") }
+
+// Resolve asks Go which files belong to path in the current build.
+func Resolve(dir, path string) (Package, error) {
 	var pkg Package
-	cmd := exec.Command("go", "list", "-e", "-json=Dir,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles", ".")
+	cmd := exec.Command("go", "list", "-e", "-json=Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles", path)
 	cmd.Dir = dir
 	data, err := cmd.Output()
 	if err != nil {
@@ -63,7 +67,7 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 	// Ask Go for every direct import in one invocation. A generated
 	// file can introduce an extra import during a later type check.
 	exports := map[string]string{}
-	args := []string{"list", "-e", "-export", "-f", "{{.ImportPath}}\t{{.Export}}"}
+	args := []string{"list", "-e", "-deps", "-export", "-f", "{{.ImportPath}}\t{{.Export}}"}
 	for _, file := range files {
 		for _, spec := range file.Imports {
 			path, err := strconv.Unquote(spec.Path.Value)

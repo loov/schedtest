@@ -1,0 +1,131 @@
+package model
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"path/filepath"
+	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/ssa"
+)
+
+// Type-check local imports with the same file set and importer as the
+// scenario. Building a dependency's method bodies can wait until the
+// reachability walk encounters a call into that package.
+type loader struct {
+	dir, module string
+	prog        *ssa.Program
+	exports     types.Importer
+	local       map[string]*ssa.Package
+}
+
+func loadPackage(dir string, paths []string) (*ssa.Package, error) {
+	meta, err := gosource.List(dir)
+	if err != nil {
+		return nil, err
+	}
+	l := &loader{dir: dir, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
+	if meta.Module != nil {
+		l.module = meta.Module.Path
+	}
+	root, err := l.check("", paths)
+	if err != nil {
+		return nil, err
+	}
+	root.Build()
+	return root, nil
+}
+
+func (l *loader) Import(path string) (*types.Package, error) {
+	if pkg := l.local[path]; pkg != nil {
+		return pkg.Pkg, nil
+	}
+	if l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/")) && path != "github.com/loov/schedtest" && path != "github.com/loov/schedtest/model" {
+		meta, err := gosource.Resolve(l.dir, path)
+		if err != nil {
+			return nil, err
+		}
+		if meta.Module != nil && meta.Module.Path == l.module {
+			if len(meta.CgoFiles) > 0 || len(meta.GoFiles) == 0 {
+				return nil, fmt.Errorf("model: cannot load Go source for %s", path)
+			}
+			var paths []string
+			for _, file := range meta.GoFiles {
+				paths = append(paths, filepath.Join(meta.Dir, file))
+			}
+			pkg, err := l.check(path, paths)
+			if err != nil {
+				return nil, err
+			}
+			l.local[path] = pkg
+			return pkg.Pkg, nil
+		}
+	}
+	return l.exports.Import(path)
+}
+
+func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
+	fs := l.prog.Fset
+	var files []*ast.File
+	for _, path := range paths {
+		file, err := parser.ParseFile(fs, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+	}
+	info := &types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Instances:  map[*ast.Ident]types.Instance{},
+		Scopes:     map[ast.Node]*types.Scope{},
+		Implicits:  map[ast.Node]types.Object{},
+	}
+
+	if path == "" {
+		path = files[0].Name.Name
+		l.exports = gosource.Importer(l.dir, fs, files)
+	}
+	cfg := types.Config{Importer: l}
+	pkg, err := cfg.Check(path, fs, files, info)
+	if err != nil {
+		return nil, err
+	}
+	for _, imp := range pkg.Imports() {
+		if l.prog.Package(imp) == nil {
+			l.prog.CreatePackage(imp, nil, nil, true)
+		}
+	}
+	return l.prog.CreatePackage(pkg, files, info, true), nil
+}
+
+func buildPackage(fn *ssa.Function) {
+	if fn != nil && fn.Pkg != nil {
+		fn.Pkg.Build()
+	}
+}
+
+// A method replacement is a free function taking the receiver first.
+func boundary(fn *ssa.Function) (string, *types.Signature) {
+	key := fn.Pkg.Pkg.Path()
+	sig := fn.Signature
+	if r := sig.Recv(); r != nil {
+		typ := r.Type()
+		if p, ok := typ.(*types.Pointer); ok {
+			typ = p.Elem()
+		}
+		key += "." + typ.(*types.Named).Obj().Name()
+		args := []*types.Var{r}
+		for v := range sig.Params().Variables() {
+			args = append(args, v)
+		}
+		sig = types.NewSignatureType(nil, nil, nil, types.NewTuple(args...), sig.Results(), sig.Variadic())
+	}
+	return key + "." + fn.Name(), sig
+}

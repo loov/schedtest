@@ -49,6 +49,7 @@ func unusedCallback(c *ssa.MakeClosure) bool {
 			return false
 		}
 		fn := call.Call.StaticCallee()
+		buildPackage(fn)
 		if fn == nil || len(fn.Blocks) == 0 || intrinsic(fn) != "" {
 			return false
 		}
