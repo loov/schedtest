@@ -6,13 +6,33 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/model"
 )
 
 func TestGenerated(t *testing.T) {
 	p := newCounter()
-	a, b := schedtest.Test(t, p), schedtest.Test(t, p, schedtest.Replay)
+	measure := func(name string, run func() schedtest.Stats) schedtest.Stats {
+		start := time.Now()
+		st := run()
+		t.Logf("%s: %d states, %d steps in %s", name, st.States, st.Steps, time.Since(start))
+		if !st.Complete {
+			t.Fatalf("%s: incomplete search", name)
+		}
+		return st
+	}
+	a := measure("generated", func() schedtest.Stats { return schedtest.Test(t, p) })
+	b := measure("replay", func() schedtest.Stats { return schedtest.Test(t, p, schedtest.Replay) })
+	start := time.Now()
+	m, err := model.Compile(Counter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("compile: %s", time.Since(start))
+	// The interpreter also schedules entry into each actor.
+	measure("model", func() schedtest.Stats { return m.Search(t, schedtest.Options{}) })
 	if a.States != 1120 || a.Runs != 1688 || a.States != b.States || a.Runs != b.Runs {
 		t.Fatal(a, b)
 	}

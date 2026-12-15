@@ -29,11 +29,28 @@ The interpreter supports dynamic allocation and existing methods
 without a generated actor API. It pays for compilation, instruction
 dispatch and retaining snapshots.
 
-Avoid adding another traversal to the interpreter. A journal of state
-IDs would only save and restore one integer. Avoiding the actor copy
-would require mutable stack frames and an undo record for every
-register write. Measure that cost against the existing copy of the
-selected actor before changing the representation.
+## Cost of a four-actor counter
+
+Run `go test ./examples/race -run '^TestGenerated$' -v -count=3`.
+These are medians on an Apple M1 Pro with Go 1.27.1. The times exclude
+generation and SSA loading. The first package load took 411 ms.
+
+| Runner | States | Steps | Search |
+| --- | ---: | ---: | ---: |
+| Generated | 1,120 | 2,804 | 0.36 ms |
+| Interpreted | 1,827 | 4,920 | 5.2 ms |
+| Native replay of the generated plan | 1,120 | 14,156 | 24 ms |
+
+The interpreter schedules entry into each actor. Replay repeats the
+steps leading to each branch. The different step counts matter when
+comparing search times.
+
+Use SSA for new support for ordinary Go methods. Keep the generator for
+fixed layouts. Its direct field accesses and typed copies still pay off
+on this example. Before replacing its source front end, an SSA backend
+would need to preserve channel and select behavior, replay numbering
+and compact rollback. Compare the same schedules and final states before
+comparing speed.
 
 ## Checks for changes
 
