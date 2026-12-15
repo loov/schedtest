@@ -1,6 +1,7 @@
 package model_test
 
 import (
+	"encoding/base64"
 	"errors"
 	"html"
 	"strconv"
@@ -127,8 +128,44 @@ func TestWaitGraph(t *testing.T) {
 	if err := failure.WriteHTML(&report); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(html.UnescapeString(report.String()), "data:image/svg+xml;base64,") || !strings.Contains(graph.String(), "<svg") || !strings.Contains(graph.String(), "acquired by") || !strings.Contains(failure.Timeline(), "lock ") {
+	src := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(graph.String()))
+	if !strings.Contains(html.UnescapeString(report.String()), src) {
+		t.Error("report does not contain the rendered SVG")
+	}
+	for _, want := range []string{"<svg", "actor 0", "actor 1", "Mutex.Lock", "last acquired by"} {
+		if !strings.Contains(graph.String(), want) {
+			t.Errorf("missing %q in SVG", want)
+		}
+	}
+	if !strings.Contains(failure.Timeline(), "lock ") {
 		t.Fatal(failure)
+	}
+}
+
+func TestConditionWaitGraph(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		c := sync.NewCond(&mu)
+		s.Go(func() { c.Signal(); mu.Lock(); defer mu.Unlock(); c.Wait() })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || len(f.WaitFor) != 1 {
+		t.Fatal(err)
+	}
+	e := f.WaitFor[0]
+	if e.Operation != "Cond.Wait" || e.AcquiredBy != -1 || e.LastNotify == 0 || e.LastNotify >= e.Since {
+		t.Fatal(e)
+	}
+	var graph strings.Builder
+	if err := f.WriteWaitGraph(&graph); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(graph.String(), "Cond.Wait") || strings.Contains(graph.String(), "acquired by") {
+		t.Fatal("incorrect condition wait edges")
 	}
 }
 
