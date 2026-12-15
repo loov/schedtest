@@ -128,3 +128,23 @@ Profile one package at a time. The runner prints search counts and a CPU
 summary. For a goroutine test, pass `Options{Profile: &profile}` with a
 fresh `schedtest.Profile` to count setups, replayed steps, checks,
 snapshots and bytes in the outer snapshot.
+
+## Native comparison
+
+For a failure returned by a copied machine, call
+`result, err := m.ReplayNative(t, failure)`. This reruns the path with
+full state copies, then runs the real Go scenario with actor entry,
+Step and Choose in the recorded order. For a linearizability test it
+also checks the native history against the same sequential step.
+
+An error means the comparison could not finish. Inspect
+`result.Reference` for the full-copy outcome. On success,
+`result.Reproduced` reports whether Go reached the same failure.
+`result.Native` holds the native error, if any.
+
+Native replay bypasses the functions listed in `result.Replacements`
+and runs their original implementations. Use it only when those calls
+are safe in a test and actors can stop at explicit steps. Go controls
+locks, atomics and channels between steps. A different outcome can
+come from scheduling or a replacement. Replay rejects clock-driven
+scenarios, deadlocks and paths with no visible native step.

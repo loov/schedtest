@@ -119,9 +119,9 @@ with exhaustive execution.
 - `schedtest.DPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
   including on timed models. A clock advance wakes all sleeping choices.
   Try it when actors update disjoint slots.
-  A shared lock can make most steps dependent. Channels, contexts,
-  reader locks, wait groups and Once currently make every step
-  dependent for access-based reductions.
+  A shared lock can make most steps dependent. The model tracks buffered channels, reader locks,
+  wait groups and Once. Contexts and unbuffered handoffs still
+  require conservative conflict checks.
 - `schedtest.Symmetry` is available for groups whose initial registers
   and continuations match. A live actor index distinguishes members.
   For workers with private columns or reader slots, see
@@ -201,6 +201,44 @@ exceeds 64 MiB. The limit is checked at step boundaries. It excludes
 compiler data, map overhead, spare capacity and search bookkeeping.
 A process can use considerably more memory.
 
+## Checking operation order
+
+Use `schedtest.CompileLinear` to check a concurrent implementation
+against a sequential one. For example, a counter that returns the new
+value should return 1 and 2, even if the second caller finishes first.
+
+```go
+step := func(n, delta int) (int, int) {
+	return n + delta, n + delta
+}
+m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step,
+	func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+		var count atomic.Int32
+		s.Group("add", 2, func() {
+			id := h.Begin(1)
+			h.End(id, int(count.Add(1)))
+		})
+	})
+if err != nil {
+	t.Fatal(err)
+}
+m.Search(t, schedtest.Options{})
+```
+
+Call `Begin` just before invoking the operation and `End` immediately
+after it returns. At each completed execution the checker looks for a
+sequential order that produces every recorded result. Overlapping calls
+may occur in either order. If a call returned before another began, that
+order must hold. The reference step must leave the input state unchanged.
+
+Keep histories small. They are part of the state and can prevent merges.
+The limit is 64 calls. Recorded values can contain integers, booleans,
+strings, arrays and structs with exported fields. For an existing
+history, call `schedtest.Linearize` directly.
+
+See the [one-slot queue regression](../model/linear_test.go) for a
+poll that misses a completed send and a [native replay](replay.md#native-comparison).
+
 ## External calls
 
 Compilation lists unsupported operations with their source locations
@@ -228,6 +266,12 @@ channel per search. It does not execute arbitrary initialization code.
 For an error that only needs identity comparisons, list its qualified
 name in `Config.Sentinels`.
 
+A retry counter can keep an otherwise identical spin loop from revisiting
+the same state. Use `model.Config{Yield: []string{"queue.backoff"}}` to
+replace direct calls to that helper with a scheduling point. Arguments
+are evaluated. The body is skipped. Use this only when the counter and
+delay have no effect on the property under test.
+
 ## Scope
 
 - Same-module functions and methods, closures, ordinary returns and
@@ -237,16 +281,20 @@ name in `Config.Sentinels`.
 - `sync.Mutex`, `sync.Cond` with a mutex, `sync.RWMutex` lock and unlock
   operations, `sync.Once.Do` and `sync.WaitGroup` Add, Done and Wait.
   Register actors in setup. Use wait groups according to the Go contract.
-- Integer functions in `sync/atomic`, typed integers, `atomic.Bool` and
-  `atomic.Pointer[T]`. Operations in actors are sequentially consistent
+- Integer functions in `sync/atomic`, typed integers, `atomic.Bool`,
+  `atomic.Value` and `atomic.Pointer[T]`. Operations in actors are sequentially consistent
   scheduling points. Setup and invariant reads run without yielding.
   The pointer functions support round trips through `unsafe.Pointer`
-  for one concrete pointer type per scenario. Pointer arithmetic,
-  integer casts of pointers and `atomic.Value` are outside the model.
+  for one concrete pointer type per scenario. Pointer arithmetic
+  and integer casts of pointers are outside the model. Use concrete
+  type assertions on values returned by `atomic.Value.Load`.
+- `runtime.Gosched` yields to the scheduler. The integer functions in
+  `math/bits` execute without yielding.
 - Buffered and unbuffered channels, close, comma-ok receives and select.
   Each ready case and unbuffered partner is a choice. Setup must not block.
-- `context.Background`, `TODO`, `WithCancel`, `WithTimeout`, `WithDeadline`
-  and the resulting Done, Deadline, Err and cancel operations.
+- `context.Background`, `TODO`, `WithValue`, `WithoutCancel`, `WithCancel`,
+  `WithTimeout`, `WithDeadline`, the corresponding cause constructors,
+  `Cause`, and the resulting Value, Done, Deadline, Err and cancel calls.
 - Same-module concrete methods called through nonempty interfaces.
   Maps with integer, string or boolean keys use sorted iteration. A range
   skips deleted keys and ignores later insertions. Other Go iteration
