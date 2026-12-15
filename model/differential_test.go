@@ -16,7 +16,7 @@ import (
 
 // Compare the visible steps. The model also schedules function entry,
 // lock acquisition and wakeups, so raw actor schedules need not match.
-func compare(t *testing.T, setup func(*schedtest.Scenario), want string) {
+func compare(t *testing.T, setup func(*schedtest.Scenario), want string, deadline time.Duration) {
 	t.Helper()
 	m, err := model.Compile(setup)
 	if err != nil {
@@ -33,7 +33,13 @@ func compare(t *testing.T, setup func(*schedtest.Scenario), want string) {
 		traces[trace] = true
 	}}
 	traces = map[string]bool{}
-	_, nativeErr := schedtest.Explore(t, setup, opts)
+	_, nativeErr := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		setup(s)
+		if deadline > 0 {
+			start := time.Now()
+			s.Delay = func() time.Duration { return deadline - time.Since(start) }
+		}
+	}, opts)
 	native := traces
 	traces = map[string]bool{}
 	_, modelErr := m.Explore(opts)
@@ -48,7 +54,7 @@ func compare(t *testing.T, setup func(*schedtest.Scenario), want string) {
 	if nativeErr != nil || modelErr != nil {
 		t.Fatalf("native %v, copied %v", nativeErr, modelErr)
 	}
-	if len(native) == 0 || native[""] {
+	if len(native) == 0 || native[""] || deadline > 0 && len(native) != 2 {
 		t.Fatal("missing observations")
 	}
 	for path := range native {
@@ -92,6 +98,23 @@ func timerStatus(s *schedtest.Scenario) {
 	})
 }
 
+func timerExpiry(s *schedtest.Scenario) {
+	var fired bool
+	var mu sync.Mutex
+	time.AfterFunc(time.Second, func() { mu.Lock(); fired = true; mu.Unlock() })
+	s.Go("watch", func(a *schedtest.Actor) {
+		a.Step("start")
+		mu.Lock()
+		done := fired
+		mu.Unlock()
+		if done {
+			a.Step("out/expired")
+		} else {
+			a.Step("out/pending")
+		}
+	})
+}
+
 func broken(s *schedtest.Scenario) {
 	var count, writes int
 	s.Group("writer", 2, func(a *schedtest.Actor) {
@@ -105,9 +128,10 @@ func broken(s *schedtest.Scenario) {
 }
 
 func TestDifferential(t *testing.T) {
-	compare(t, handoff, "")
-	compare(t, timerStatus, "")
-	compare(t, broken, "invariant")
+	compare(t, handoff, "", 0)
+	compare(t, timerStatus, "", 0)
+	compare(t, timerExpiry, "", time.Second)
+	compare(t, broken, "invariant", 0)
 }
 
 // Compile small programs with the host compiler as an independent oracle.
