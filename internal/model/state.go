@@ -294,8 +294,12 @@ func (v *vm) put(addr, x word) {
 		v.t.stack[addr-stackBase] = x
 		return
 	}
-	if v.work != nil && addr < word(len(v.work.starts)) && addr >= 0 && v.work.starts[addr] {
-		v.work.conflict = true
+	if w := v.work; w != nil && addr >= 0 && addr < word(len(w.starts)) && w.owner[addr] != w.actor {
+		group := w.group[addr]
+		w.changed[group] = true
+		if w.starts[group] {
+			w.conflict = true
+		}
 	}
 	if v.check {
 		panic("invariant changed shared state")

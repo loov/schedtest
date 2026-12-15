@@ -297,3 +297,41 @@ func TestEntryDependency(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLaneReadConflict(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 3)
+		var mu sync.Mutex
+		var changed bool
+		for id := range worker(3) {
+			s.Go("reader", func() {
+				mu.Lock()
+				slots[id] = 1
+				mu.Unlock()
+				mu.Lock()
+				if changed && slots[id] == 1 {
+					panic("changed while unlocked")
+				}
+				mu.Unlock()
+				mu.Lock()
+				slots[id] = 2
+				mu.Unlock()
+			})
+		}
+		model.Lanes(s, 0, slots)
+		s.Go("writer", func() {
+			mu.Lock()
+			changed = true
+			mu.Unlock()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reduce := range []bool{false, true} {
+		_, err = m.Explore(schedtest.Options{Symmetry: true, PartialOrder: reduce})
+		if err == nil || !strings.Contains(err.Error(), "changed while unlocked") {
+			t.Fatal(err)
+		}
+	}
+}

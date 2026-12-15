@@ -376,15 +376,30 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	var keys [65]word
 	root.orbitKey(&path[0], nil, keys[:0])
 	m := Machine{Actors: len(path[0].s.actors)}
-	// Move lock intents ahead of other work only while the words
-	// read on entry stay immutable. Every cached write first runs
-	// through put on a cache miss, under the same dependency guard.
+	// Every cached write first runs through put on a cache miss.
+	// Group corresponding lane fields so renaming actors cannot
+	// hide a write to an input of an earlier reduction.
 	l := p.indexed
 	m.StartTogether = func() bool {
 		if work.cache.byEntry == nil || root.delay() != 0 || len(root.timers) != 0 || len(root.actors) > 64 {
 			return false
 		}
 		work.starts = make([]bool, len(root.flat))
+		work.changed = make([]bool, len(root.flat))
+		work.owner = make([]int, len(root.flat))
+		work.group = make([]word, len(root.flat))
+		for addr := range work.group {
+			work.group[addr] = word(addr)
+		}
+		for _, col := range l.columns {
+			for i := range l.n {
+				for j := range col.size {
+					addr := col.base + word(i)*col.size + j
+					work.owner[addr] = l.first + i + 1
+					work.group[addr] = col.base + j
+				}
+			}
+		}
 		return true
 	}
 	m.StartConflict = func() bool { return work.conflict }
@@ -421,6 +436,9 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		effect := tr.effectFor(prev, index)
 		if effect != nil && effect.matches(prev, index) {
 			e.replay(prev, tr, effect, c.Actor, seen)
+			if work.starts != nil && !e.known {
+				work.preferLocal(e, c.Actor)
+			}
 			return d + 1
 		}
 		work.fork(n, prev.s)
@@ -428,6 +446,7 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		if tr != nil {
 			tr.apply(n, c.Actor)
 		} else {
+			work.actor = c.Actor + 1
 			layout = work.step(n, prev.s, c, k)
 			if work.starts != nil && (c.Actor < 0 || len(n.timers) > 0) {
 				work.conflict = true
@@ -441,7 +460,8 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 							work.conflict = true
 							break
 						}
-						work.starts[addr] = true
+						work.starts[work.group[addr]] = true
+						work.owner[addr] = 0
 					}
 				}
 			}
@@ -568,4 +588,41 @@ func replaceSorted(ids []word, old, next word) {
 		i++
 	}
 	ids[i] = next
+}
+
+// A read-only critical section that parks at the same mutex leaves
+// every other actor's options unchanged. Its own next lock will block
+// under exactly the same conditions. Move it first if no other actor
+// can change the inputs. A later conflicting write restarts the search.
+// Requiring an increase in the sorted key excludes cycles made solely
+// of these forced steps.
+func (w *workspace) preferLocal(e *laneEntry, actor int) {
+	s := e.s
+	index := actor - s.indexed.first
+	if index < 0 || index >= len(e.ids) {
+		return
+	}
+	t := &s.actors[actor]
+	if t.mutex == 0 || t.cond != 0 || t.gate != "lock" || s.flat[t.mutex] != 0 {
+		return
+	}
+	tr, _ := w.lookup(s, scheduler.Choice{Actor: actor})
+	if tr == nil || len(tr.writes) != 0 || tr.next.mutex != t.mutex || tr.next.gate != "lock" || tr.next.cond != 0 {
+		return
+	}
+	effect := tr.effectFor(e, index)
+	if effect == nil || !effect.matches(e, index) || effect.nextLane <= effect.lane {
+		return
+	}
+	for _, c := range tr.inputs {
+		if c.addr != t.mutex && (w.changed[w.group[c.addr]] || w.owner[c.addr] != 0 && w.owner[c.addr] != actor+1) {
+			return
+		}
+	}
+	for _, c := range tr.inputs {
+		if c.addr != t.mutex {
+			w.starts[w.group[c.addr]] = true
+		}
+	}
+	e.skip = ^(uint64(1) << actor)
 }

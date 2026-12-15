@@ -8,6 +8,10 @@ import "slices"
 type workspace struct {
 	cache     transitions
 	starts    []bool
+	owner     []int
+	group     []word
+	changed   []bool
+	actor     int
 	conflict  bool
 	record    *transitions
 	frames    []frame

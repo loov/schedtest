@@ -122,8 +122,10 @@ with exhaustive execution.
   Wider choices conflict with everything. Probing can cost more than
   it saves. With `Symmetry` and indexed lanes, a serial search instead
   moves independent lane entry steps up to the first mutex lock.
-  If an entry changes memory or a later step writes an entry input,
-  the search restarts with symmetry alone. This requires cacheable
+  A cached read-only critical section can also run first if it
+  returns to the same lock, depends only on stable inputs and moves
+  the lane key forward. A conflicting write restarts the search with
+  symmetry alone. This requires cacheable
   steps, no tracing and an unlimited path count.
   Use `Options.Storage` to see the bytes retained by interned data,
   the visited index and cached transitions separately.
