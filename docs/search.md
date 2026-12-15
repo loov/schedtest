@@ -131,7 +131,7 @@ Check any application data containing actor IDs before enabling this.
 The order reductions require state merging and at most 64 actors.
 Use one order reduction at a time, without Compact or Symmetry.
 
-- PartialOrder uses access sets and requires a clock-free machine.
+- PartialOrder uses access sets. Timed machines need `ClockAccess`.
   Include every variant and every effect
   on readiness through the next scheduling point. Omitting a dependency
   can hide a failure. Use `Access{Unknown: true}` when unsure. Generated
@@ -144,12 +144,16 @@ Use one order reduction at a time, without Compact or Symmetry.
 - DPOR starts with one actor. It records the reads and writes in the
   suffixes below that step. A conflict with another actor, a cycle or
   an unknown dependency causes it to backtrack and try the other
-  enabled actors. DPOR accepts serial, clock-free safety searches.
+  enabled actors. DPOR accepts serial safety searches. On timed machines
+  provide `ClockAccess` and count the clock toward the 64-actor limit.
   `Access` must include the reads of disabled actors' guards and any
   reads by the checks. Disjoint steps must preserve those dependencies.
   The copied interpreter supplies this information for its own checks.
 
 ### Indexed workers
+
+For copied Go scenarios, [declare parallel slices](model.md#indexed-slices)
+to merge equivalent workers throughout the run.
 
 Use `m = m.Interchangeable(first, count)` before enabling `Symmetry` if
 permuting a contiguous group of actors **and their data** preserves

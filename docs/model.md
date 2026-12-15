@@ -1,6 +1,6 @@
 # Explore methods on copied state
 
-Use `github.com/loov/schedtest/model` for small, bounded tests of
+Use `schedtest.Check` for small, bounded tests of
 synchronized Go code. Put the test in the package that defines the
 methods. Run it with `go test`. No annotations or generated files are
 needed.
@@ -18,7 +18,7 @@ func (c *counter) add() {
 }
 
 func TestCounter(t *testing.T) {
-	model.Test(t, func(s *schedtest.Scenario) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var c counter
 		s.Group("add", 2, func() { c.add() })
 		s.Invariant(func() bool { return c.n <= 2 })
@@ -26,8 +26,10 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-Import `sync`, `testing`, `github.com/loov/schedtest` and
-`github.com/loov/schedtest/model`. A named setup function also works.
+Import `sync`, `testing` and `github.com/loov/schedtest`. A named setup
+function also works. Check logs which runner it selects. A registered
+[generated plan](schedgen.md) takes precedence. To force the source
+runner, use `model.Test` from `github.com/loov/schedtest/model`.
 Allocate shared state in setup. Actors and callbacks can capture it.
 Put each inline scenario on its own line. Use `model.Both(t, setup)`
 to run the same setup in `native` and `model` subtests. Compare outcomes
@@ -69,7 +71,8 @@ and slices keep their values and aliases across a step. Each machine
 retains its unique snapshots until the machine is collected.
 
 An actor starts at its registration label. It runs until a lock attempt,
-a condition wait, a signal choice, a sleep, an explicit `Step` or
+a condition wait, a signal choice, a channel operation, a sleep,
+an explicit `Step` or
 `Choose`, or its return. Add explicit steps to expose interleavings
 between ordinary reads and writes. The interpreter does not preempt
 each memory access or detect data races.
@@ -88,6 +91,16 @@ Use [replay](replay.md) to reproduce a failure. For programmatic
 searches, `model.Compile(setup)` returns a `schedtest.Machine[model.State]`.
 Its state IDs are local to that machine.
 
+## Compiled blocks
+
+Run `go run github.com/loov/schedtest/cmd/schedtest explore -compiled .`
+to compile straight-line sequences of loads, stores, integer arithmetic
+and comparisons. The command builds a temporary test overlay. It leaves
+the package files alone. Calls, branches and scheduling still use the
+interpreter. Compilation adds startup time, so measure the full test
+as well as the search. Use `m.CompiledBlocks` to see how many blocks a
+machine linked. Set `model.Config{Interpret: true}` for a comparison.
+
 ## Reductions
 
 Start with the default search. For small finite examples,
@@ -102,10 +115,13 @@ with exhaustive execution.
   Wider choices conflict with everything. Probing can cost more than
   it saves.
 - `schedtest.DPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
-  including on timed models. A clock advance wakes all sleeping choices. Try it when actors update disjoint slots.
+  including on timed models. A clock advance wakes all sleeping choices.
+  Try it when actors update disjoint slots.
   A shared lock can make most steps dependent.
 - `schedtest.Symmetry` is available for groups whose initial registers
   and continuations match. A live actor index distinguishes members.
+  Models using channels, contexts, reader locks, wait groups or Once
+  conservatively treat all steps as dependent for access-based reductions.
   For workers with private columns or reader slots, see
   [indexed workers](search.md#indexed-workers).
 
@@ -120,7 +136,8 @@ element with its actor's continuation and wait state at every step.
 A serial symmetry walk keeps runnable snapshots along the current path
 and stores a sorted key per visited state.
 
-Use the ID type only for an actor's own index. The program and its
+The model recognizes a captured index by its consecutive values.
+Keep the index fixed and use its named type only for the actor's own ID. The program and its
 checks must behave identically under every permutation of the declared
 actors and elements. Avoid storing actor IDs or pointers into the
 slices elsewhere. Only declare `model.Scratch(s, buf)` if every element
@@ -182,7 +199,18 @@ and signature mismatches fail compilation.
   defers, integer and string operations, structs, arrays, pointers and
   slices. Slice growth uses doubling or the requested size, whichever
   is larger. Avoid tests that depend on the allocator's choice of capacity.
-- `sync.Mutex`, `sync.Cond` with a mutex, `time.Now`, `time.Since`,
+- `sync.Mutex`, `sync.Cond` with a mutex, `sync.RWMutex` lock and unlock
+  operations, `sync.Once.Do` and `sync.WaitGroup` Add, Done and Wait.
+  Register actors in setup. Use wait groups according to the Go contract.
+- Buffered and unbuffered channels, close, comma-ok receives and select.
+  Each ready case and unbuffered partner is a choice. Setup must not block.
+- `context.Background`, `TODO`, `WithCancel`, `WithTimeout`, `WithDeadline`
+  and the resulting Done, Deadline, Err and cancel operations.
+- Same-package concrete methods called through nonempty interfaces.
+  Maps with integer, string or boolean keys use sorted iteration. A range
+  skips deleted keys and ignores later insertions. Other Go iteration
+  orders are outside this model.
+- `time.Now`, `time.Since`, `Time.Add`,
   `Time.IsZero`, `time.Sleep`, `time.AfterFunc`, `Timer.Stop` and
   `Timer.Reset`. The clock starts at a nonzero logical instant.
 - Compare errors with nil, package-level `errors.New` sentinels or
@@ -191,7 +219,11 @@ and signature mismatches fail compilation.
   same limit per actor stack. A path also has instruction and call
   depth limits. Exceeding a limit fails the search.
 
-General interface dispatch, arbitrary external calls, mutable globals,
-maps, channels, raw `go` statements and panic recovery are outside this
-subset. Use the [native runner](goroutines.md) to exercise runtime
-behavior. Keep ordinary Go tests alongside these scenarios.
+For maps, channels, contexts and boxed receivers, the model keeps heap
+addresses stable. Unreachable allocations still count toward the heap
+limit in these scenarios.
+
+Arbitrary external calls, mutable globals, raw `go` statements and panic
+recovery are outside this subset. Use the [native runner](goroutines.md)
+to exercise runtime behavior. Keep ordinary Go tests alongside these
+scenarios.

@@ -39,6 +39,10 @@ go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,1,0,1
 
 Each number selects an actor. Go controls what happens inside each step.
 
+Use `schedtest.Check(t, setup)` to explore [copied Go code](docs/model.md).
+It uses a generated plan when available and otherwise reads the package
+source. Unsupported operations fail the test.
+
 See the [examples](examples/), [replay guide](docs/replay.md),
 [goroutine tests](docs/goroutines.md), [copied methods](docs/model.md),
 [generated plans](docs/schedgen.md)
