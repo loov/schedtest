@@ -3,6 +3,7 @@ package schedtest
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -68,4 +69,12 @@ func BenchmarkLinearPrefix(b *testing.B) {
 			}
 		}
 	})
+}
+
+func TestExplainHistory(t *testing.T) {
+	calls := []Operation[int, int]{{1, 2, 1, 0}, {3, 6, 2, 7}, {4, 5, 3, 8}, {7, 8, 4, 0}}
+	_, err := Linearize(0, calls, func(old, next int) (int, int) { return next, old })
+	if !errors.Is(err, Violation("history is not linearizable")) || !strings.Contains(err.Error(), "after calls [0]") || !strings.Contains(err.Error(), "call 1 (2) returned 7, expected 1") || !strings.Contains(err.Error(), "call 2 (3) returned 8, expected 1") || strings.Contains(err.Error(), "call 3 (") {
+		t.Fatal(err)
+	}
 }

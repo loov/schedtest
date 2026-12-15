@@ -142,6 +142,10 @@ func linearTerminal[S comparable, I any, O comparable](plan model.Machine, initi
 			_, err = Linearize(initial, p.calls, step)
 		} else {
 			err = p.check(common, initial, step)
+			if err != nil {
+				// Report positions in the full history, including any cached prefix.
+				_, err = Linearize(initial, p.calls, step)
+			}
 		}
 		if err != nil {
 			return fmt.Errorf("%w: %+v", err, p.calls)

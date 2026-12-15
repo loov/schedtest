@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"math/bits"
+	"strings"
 )
 
 // Operation records a completed call. Start and End are event positions
@@ -38,6 +39,9 @@ func Linearize[S comparable, I any, O comparable](initial S, history []Operation
 	}
 	failed := make(map[key]bool)
 	order := make([]int, 0, len(history))
+	// Keep a deepest dead end as a witness if every order fails.
+	var prefix []int
+	var stuck key
 	var visit func(S, uint64) bool
 	visit = func(s S, pending uint64) bool {
 		if pending == 0 {
@@ -62,11 +66,29 @@ func Linearize[S comparable, I any, O comparable](initial S, history []Operation
 			}
 			order = order[:len(order)-1]
 		}
+		if stuck.pending == 0 || len(order) > len(prefix) {
+			prefix = append(prefix[:0], order...)
+			stuck = k
+		}
 		failed[k] = true
 		return false
 	}
 	if !visit(initial, uint64(1)<<len(history)-1) {
-		return nil, Violation("history is not linearizable")
+		var why strings.Builder
+		if len(prefix) > 0 {
+			fmt.Fprintf(&why, "after calls %v, ", prefix)
+		}
+		why.WriteString("no eligible call matches")
+		for pending := stuck.pending; pending != 0; pending &= pending - 1 {
+			i := bits.TrailingZeros64(pending)
+			if before[i]&stuck.pending != 0 {
+				continue
+			}
+			op := history[i]
+			_, want := step(stuck.state, op.Input)
+			fmt.Fprintf(&why, "\n  call %d (%v) returned %v, expected %v", i, op.Input, op.Output, want)
+		}
+		return nil, fmt.Errorf("%w: %s", Violation("history is not linearizable"), why.String())
 	}
 	return order, nil
 }
