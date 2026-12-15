@@ -231,3 +231,29 @@ func TestWakeHistory(t *testing.T) {
 		}
 	}
 }
+
+func lazyLog(enabled bool, f func() string) {
+	if enabled {
+		_ = f()
+	}
+}
+
+func disabledLog(f func() string) {
+	const enabled = false
+	if enabled {
+		lazyLog(true, func() string { return f() })
+	}
+}
+
+func TestUnusedCallback(t *testing.T) {
+	model.Test(t, func(s *schedtest.Scenario) {
+		n := 1
+		s.Go(func() { disabledLog(func() string { return strconv.Itoa(n) }) })
+	})
+	_, err := model.Compile(func(s *schedtest.Scenario) {
+		s.Go(func() { lazyLog(true, func() string { return externalCode() }) })
+	})
+	if err == nil || !strings.Contains(err.Error(), "strconv.Itoa") {
+		t.Fatal(err)
+	}
+}

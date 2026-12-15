@@ -41,7 +41,11 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 		seen[fn] = true
 		a.functions = append(a.functions, fn)
 		path = append(path, fn.RelString(root.Pkg.Pkg))
+		live := reachable(fn)
 		for _, block := range fn.Blocks {
+			if !live[block] {
+				continue
+			}
 			for _, ins := range block.Instrs {
 				if _, ok := ins.(*ssa.DebugRef); ok {
 					continue
@@ -85,6 +89,9 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					}
 					target, ok := (*op).(*ssa.Function)
 					if !ok {
+						continue
+					}
+					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure) {
 						continue
 					}
 					if target.Pkg != nil && target.Pkg != root.Pkg && target.Signature.Recv() == nil {
