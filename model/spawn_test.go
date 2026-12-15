@@ -1,10 +1,11 @@
 package model_test
 
 import (
-	"github.com/loov/schedtest"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/loov/schedtest"
 )
 
 func deliver(ch chan int, x int) { ch <- x }

@@ -2,9 +2,10 @@ package model_test
 
 import (
 	"context"
-	"github.com/loov/schedtest"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest"
 )
 
 func TestCancelCallback(t *testing.T) {
@@ -52,10 +53,11 @@ func TestTimerChannels(t *testing.T) {
 				if cap(tm.C) != 0 || len(tm.C) != 0 || !tm.Stop() || tm.Stop() {
 					panic("stop")
 				}
-				if tm.Reset(2 * time.Second) {
-					panic("reset")
+				start := time.Now()
+				tm.Reset(2 * time.Second)
+				if (<-tm.C).Before(start.Add(2 * time.Second)) {
+					panic("early delivery")
 				}
-				<-tm.C
 				if tm.Stop() {
 					panic("stale delivery")
 				}
