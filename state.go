@@ -6,9 +6,20 @@ import (
 	"hash/maphash"
 	"reflect"
 	"slices"
+	"sync"
 )
 
 var seed = maphash.MakeSeed()
+
+// Locked holds mu while taking a native snapshot. Use the same mutex
+// that protects the fields read by encode.
+func Locked(mu sync.Locker, encode func(*State)) func(*State) {
+	return func(s *State) {
+		mu.Lock()
+		defer mu.Unlock()
+		encode(s)
+	}
+}
 
 // State collects the values that identify a goroutine snapshot. Use it only
 // in Run.State. Omitting a value that affects later steps can hide
@@ -49,7 +60,9 @@ func (s *State) gateID(o offer) uint64 {
 	return id
 }
 
-func (r *Run) hash() uint64 {
+func (r *Run) hash() uint64 { return r.hashWith(r.State) }
+
+func (r *Run) hashWith(encode func(*State)) uint64 {
 	if r.scratch == nil {
 		r.scratch = new(State)
 	}
@@ -93,7 +106,7 @@ func (r *Run) hash() uint64 {
 			}
 		}
 	}
-	r.State(s)
+	encode(s)
 	if s.profile != nil {
 		s.profile.Snapshots++
 		s.profile.Bytes += len(s.buf)

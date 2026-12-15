@@ -346,14 +346,18 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 
 		h := r.hash()
+		if err := r.nudge(h); err != nil {
+			return err
+		}
+		if r.Nudge != nil && r.WakeState != nil {
+			// A waiter may have updated scratch included in the search key.
+			h = r.hash()
+		}
 		if x.audit != nil {
 			if err := x.audit.transition(prior, c, h); err != nil {
 				return err
 			}
 			prior = h
-		}
-		if err := r.nudge(h); err != nil {
-			return err
 		}
 		switch {
 		case c.Actor >= 0 || len(choices) > 1:

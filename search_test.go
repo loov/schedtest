@@ -291,3 +291,23 @@ func TestSetupPanic(t *testing.T) {
 		t.Fatal(err, stopped)
 	}
 }
+
+func TestWakeState(t *testing.T) {
+	for _, progress := range []bool{false, true} {
+		_, err := search(t, Options{Exact: true}, func(r *Run) {
+			var scratch, value int
+			r.Go(func(a *Actor) { a.Step("probe") })
+			r.State = func(s *State) { s.Int(scratch); s.Int(value) }
+			r.WakeState = func(s *State) { s.Int(value) }
+			r.Nudge = func() {
+				scratch++
+				if progress {
+					value++
+				}
+			}
+		})
+		if progress && (err == nil || !strings.Contains(err.Error(), "lost wakeup")) || !progress && err != nil {
+			t.Fatalf("progress=%t: %v", progress, err)
+		}
+	}
+}

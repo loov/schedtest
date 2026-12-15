@@ -36,6 +36,12 @@ wakeups, supply `r.State` and use `r.Nudge` to broadcast to native waiters.
 If the broadcast changes the state or makes an actor ready, a waiter
 could have made progress earlier.
 
+Use `r.State = schedtest.Locked(&q.mu, encode)` when the snapshot reads
+fields protected by `q.mu`. If waiters rewrite scratch space while
+checking a predicate, set `r.WakeState` to an encoder that skips it.
+Only the wakeup check uses this encoder. Pruning still uses `r.State` and
+the wakeup check always compares actor readiness.
+
 ## Decide when paths can merge
 
 Begin without `r.State` so the search follows every path. To skip repeated

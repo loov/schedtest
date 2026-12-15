@@ -33,6 +33,11 @@ type Run struct {
 	// readiness indicates a missed wakeup. Requires State.
 	Nudge func()
 
+	// WakeState replaces State only for the before and after comparisons
+	// around Nudge. Omit scratch values that a waiter may recompute before
+	// going back to sleep. Actor readiness is always compared.
+	WakeState func(*State)
+
 	// Blocked checks a path with unfinished actors and no choices.
 	// By default this is a deadlock. Return nil to allow the wait.
 	Blocked func() error
@@ -240,12 +245,17 @@ func (r *Run) advance(c Choice) error {
 
 func (r *Run) nudge(h uint64) error {
 	if r.Nudge != nil {
+		encode := r.State
+		if r.WakeState != nil {
+			encode = r.WakeState
+			h = r.hashWith(encode)
+		}
 		r.Nudge()
 		r.settle()
 		if r.failure != nil {
 			return r.failure
 		}
-		if r.hash() != h {
+		if r.hashWith(encode) != h {
 			return fmt.Errorf("lost wakeup: a nudge changed the state")
 		}
 	}
