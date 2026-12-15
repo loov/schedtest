@@ -14,6 +14,7 @@ const (
 	mapStorage
 	iteratorStorage
 	contextStorage
+	errorStorage
 )
 
 // Backing stores have a word layout distinct from the user-visible Go
@@ -50,6 +51,10 @@ func (b *backing) cells(n word, visit func(word, types.Type)) {
 		visit(0, b)
 	case iteratorStorage:
 		visit(0, opaque)
+	case errorStorage:
+		for i := word(2); i < n; i++ {
+			visit(i, anyType)
+		}
 	case contextStorage:
 		visit(ctxParent, opaque)
 		visit(ctxDone, opaque)

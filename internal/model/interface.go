@@ -116,6 +116,9 @@ func (v *vm) dynamicType(x word) word {
 }
 
 func (g *collector) boxed(x word) word {
+	if x < errorTag {
+		return errorTag - g.address(errorTag-x)
+	}
 	if x >= -stackBase {
 		return x
 	}

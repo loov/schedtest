@@ -526,7 +526,7 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		x := v.eval(i.X)
 		var value word
 		ok := false
-		if x < -stackBase {
+		if x < -stackBase && x > errorTag {
 			box := v.values[-stackBase-x]
 			if iface, isInterface := i.AssertedType.Underlying().(*types.Interface); isInterface {
 				ok = types.Implements(v.tables[box[0]-1].typ, iface)

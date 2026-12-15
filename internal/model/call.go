@@ -30,6 +30,9 @@ func intrinsic(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
+	if pkg == "errors" && (fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && fn.Name() == "Errorf" {
+		return pkg + "." + fn.Name()
+	}
 	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
 		return "bits." + fn.Name()
 	}
@@ -316,6 +319,12 @@ func (v *vm) call(i *ssa.Call) bool {
 		return done(v.builtin(b.Name(), c.Args))
 	}
 	if c.IsInvoke() {
+		if c.Method.Name() == "Error" && types.Identical(c.Value.Type(), types.Universe.Lookup("error").Type()) {
+			x := v.eval(c.Value)
+			if x >= -stackBase || x < errorTag {
+				return done(v.str(v.errorText(x)))
+			}
+		}
 		if special(c.Value.Type()) == "context.Context" {
 			if c.Method.Name() == "Value" {
 				return done(v.contextValue(v.eval(c.Value), v.eval(c.Args[0])))
@@ -363,6 +372,17 @@ func (v *vm) call(i *ssa.Call) bool {
 		}
 		v.invoke(fn, a...)
 		return false
+	case "errors.New":
+		return done(v.newError(a[0], false, nil))
+	case "errors.Is":
+		return done(flag(v.errorIs(a[0], a[1])))
+	case "errors.Unwrap":
+		if a[0] < errorTag && v.get(errorTag-a[0]+1) == 1 {
+			return done(v.get(errorTag - a[0] + 2))
+		}
+		return done(0)
+	case "errors.Join", "fmt.Errorf":
+		return done(v.combineErrors(name, c.Args))
 	case "context.Background":
 		return done(-1)
 	case "context.TODO":
