@@ -103,3 +103,15 @@ func TestWaiterSymmetry(t *testing.T) {
 	}
 	t.Log(full, reduced)
 }
+
+func TestReversibleWaits(t *testing.T) {
+	m := NewContended()
+	want := schedtest.Test(t, m, schedtest.Symmetry)
+	if got := schedtest.Test(t, m, schedtest.Compact, schedtest.Symmetry, schedtest.Audit); got != want {
+		t.Fatal(got, want)
+	}
+	timed := NewTimed()
+	if got, want := schedtest.Test(t, timed, schedtest.Compact, schedtest.Audit), schedtest.Test(t, timed); got != want {
+		t.Fatal(got, want)
+	}
+}

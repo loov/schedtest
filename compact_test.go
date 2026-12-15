@@ -64,3 +64,19 @@ func BenchmarkTable(b *testing.B) {
 		})
 	}
 }
+
+func TestAuditUndeclaredWrite(t *testing.T) {
+	m := tableMachine()
+	m.Mutation.Access = func(*tableState, int) Access { return Access{} }
+	if _, err := m.Explore(Options{Compact: true, Audit: true}); err == nil {
+		t.Fatal("missed undeclared Sum write")
+	}
+}
+
+func TestAuditOmittedChoice(t *testing.T) {
+	m := tableMachine()
+	m.Mutation.Offer = func(*tableState, int) (string, int) { return "", 0 }
+	if _, err := m.Explore(Options{Compact: true, Audit: true}); err == nil {
+		t.Fatal("missed an enabled step")
+	}
+}

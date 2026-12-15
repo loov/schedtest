@@ -93,6 +93,37 @@ func (j *Journal) rollback(mark int) {
 	}
 }
 
+// Recompute the hash without trusting the write set. The initial value of
+// each part has ID zero.
+func (j *Journal) audit() error {
+	var sum uint64
+	for i, p := range j.parts {
+		id := p.intern()
+		if id != j.ids[i] {
+			return fmt.Errorf("schedtest: undeclared write to part %d", i)
+		}
+		salt := uint64(i) << 32
+		sum ^= maphash.Comparable(seed, salt) ^ maphash.Comparable(seed, salt|uint64(id))
+	}
+	if sum != j.hash {
+		return fmt.Errorf("schedtest: incremental hash disagrees with full hash")
+	}
+	return nil
+}
+
+// Undo the temporary permutation after lookup so the replay path keeps the
+// original actor IDs.
+func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
+	mark := len(j.undo)
+	*s = x.machine.Canonical(*s)
+	for i := range j.parts {
+		j.update(i)
+	}
+	known := j.known()
+	j.rollback(mark)
+	return known
+}
+
 func (j *Journal) known() bool {
 	head := j.heads[j.hash]
 	for pos := head; pos != 0; pos = j.links[pos-1] {
@@ -122,8 +153,31 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 	ops := m.Mutation
 	fields := len(j.ids) - m.Actors
 	leaf := true
-	for id := range m.Actors {
-		label, n := ops.Offer(s, id)
+	for id := 0; id <= m.Actors; id++ {
+		var c Choice
+		var n int
+		if id == m.Actors {
+			if m.Delay == nil {
+				break
+			}
+			c.Actor = -1
+			c.Delay = m.Delay(*s)
+			if c.Delay <= 0 {
+				break
+			}
+			n = 1
+		} else {
+			if x.opts.Symmetry && m.Representative != nil && !m.Representative(*s, id) {
+				continue
+			}
+			c.Actor = id
+			c.Label, n = ops.Offer(s, id)
+			if x.opts.Audit {
+				if name, count := m.Offer(*s, id); name != c.Label || count != n {
+					return false, fmt.Errorf("schedtest: compact offer for actor %d is %q/%d, expected %q/%d", id, c.Label, n, name, count)
+				}
+			}
+		}
 		if n < 0 {
 			return false, fmt.Errorf("negative variant count for actor %d", id)
 		}
@@ -135,12 +189,23 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			if len(x.path) >= x.opts.MaxSteps {
 				return false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
 			}
-			c := Choice{Actor: id, Label: label, Variant: v}
+			c.Variant = v
 			x.path = append(x.path, c)
 			x.stats.Steps++
 			mark := len(j.undo)
-			a := ops.Access(s, id)
+			a := Access{Unknown: true}
+			if c.Actor >= 0 {
+				a = ops.Access(s, id)
+			}
+			var before *S
+			if x.opts.Audit {
+				before = new(S)
+				*before = *s
+			}
 			ops.Apply(s, c)
+			if before != nil && m.Resume(*before, c) != *s {
+				return false, fmt.Errorf("schedtest: mutation differs from Resume")
+			}
 			if m.Check != nil {
 				if err := m.Check(*s); err != nil {
 					return false, err
@@ -155,13 +220,34 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 					j.update(bits.TrailingZeros64(mask))
 				}
 			}
-			j.update(fields + id)
-			if j.known() {
+			if c.Actor >= 0 {
+				j.update(fields + id)
+			}
+			if before != nil {
+				if err := j.audit(); err != nil {
+					return false, err
+				}
+			}
+			var known bool
+			if x.opts.Symmetry {
+				known = x.canonicalKey(s, j)
+			} else {
+				known = j.known()
+			}
+			if known {
 				x.finish()
 			} else if ok, err := x.mutate(s, j); !ok || err != nil {
 				return false, err
 			}
 			j.rollback(mark)
+			if before != nil {
+				if *s != *before {
+					return false, fmt.Errorf("schedtest: rollback did not restore the state")
+				}
+				if err := j.audit(); err != nil {
+					return false, err
+				}
+			}
 			x.path = x.path[:len(x.path)-1]
 		}
 	}

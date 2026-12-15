@@ -242,6 +242,19 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 		}
 	}
 	plan.Resume = func(s DeliveryState, c schedtest.Choice) DeliveryState { apply(&s, c); return s }
+	access := func(*DeliveryState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[DeliveryState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *DeliveryState) {
+		schedtest.TrackPart(j, &s.World.mu)
+		schedtest.TrackPart(j, &s.World.ready)
+		schedtest.TrackPart(j, &s.World.Sent)
+		schedtest.TrackPart(j, &s.World.Received)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+		for i := range s.A1 {
+			schedtest.TrackPart(j, &s.A1[i])
+		}
+	}}
 	plan.Terminal = func(s DeliveryState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
@@ -409,6 +422,19 @@ func NewContended() schedtest.Plan[ContendedState] {
 		}
 	}
 	plan.Resume = func(s ContendedState, c schedtest.Choice) ContendedState { apply(&s, c); return s }
+	access := func(*ContendedState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[ContendedState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *ContendedState) {
+		schedtest.TrackPart(j, &s.World.mu)
+		schedtest.TrackPart(j, &s.World.ready)
+		schedtest.TrackPart(j, &s.World.Sent)
+		schedtest.TrackPart(j, &s.World.Received)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+		for i := range s.A1 {
+			schedtest.TrackPart(j, &s.A1[i])
+		}
+	}}
 	plan.Terminal = func(s ContendedState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
@@ -503,6 +529,16 @@ func NewStuck() schedtest.Plan[StuckState] {
 		}
 	}
 	plan.Resume = func(s StuckState, c schedtest.Choice) StuckState { apply(&s, c); return s }
+	access := func(*StuckState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[StuckState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *StuckState) {
+		schedtest.TrackPart(j, &s.World.mu)
+		schedtest.TrackPart(j, &s.World.ready)
+		schedtest.TrackPart(j, &s.World.Sent)
+		schedtest.TrackPart(j, &s.World.Received)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+	}}
 	plan.Terminal = func(s StuckState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
@@ -659,6 +695,24 @@ func NewTimed() schedtest.Plan[TimedState] {
 		}
 	}
 	plan.Resume = func(s TimedState, c schedtest.Choice) TimedState { apply(&s, c); return s }
+	access := func(*TimedState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[TimedState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *TimedState) {
+		schedtest.TrackPart(j, &s.World.mu)
+		schedtest.TrackPart(j, &s.World.ready)
+		schedtest.TrackPart(j, &s.World.Sent)
+		schedtest.TrackPart(j, &s.World.Received)
+		schedtest.TrackPart(j, &s.Timer1)
+		schedtest.TrackPart(j, &s.Timer2)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+		for i := range s.A1 {
+			schedtest.TrackPart(j, &s.A1[i])
+		}
+		for i := range s.A2 {
+			schedtest.TrackPart(j, &s.A2[i])
+		}
+	}}
 	plan.Terminal = func(s TimedState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {

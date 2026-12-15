@@ -92,8 +92,11 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.MaxSteps <= 0 {
 		opts.MaxSteps = 1000
 	}
-	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.Symmetry || opts.PartialOrder || opts.Exhaustive || m.Delay != nil) {
-		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan without clocks or reductions")
+	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.PartialOrder || opts.Exhaustive) {
+		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan with state merging and no partial order")
+	}
+	if opts.Audit && !opts.Compact {
+		return Stats{}, fmt.Errorf("schedtest: value audit requires compact mode")
 	}
 	if m.Eventually != nil && (opts.Symmetry || opts.PartialOrder || opts.Verify || opts.Compact || opts.Exhaustive) {
 		return Stats{}, fmt.Errorf("schedtest: progress requires the full value graph")

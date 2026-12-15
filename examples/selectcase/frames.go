@@ -374,6 +374,21 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 		}
 	}
 	plan.Resume = func(s DeliveryState, c schedtest.Choice) DeliveryState { apply(&s, c); return s }
+	access := func(*DeliveryState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[DeliveryState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *DeliveryState) {
+		schedtest.TrackPart(j, &s.World.data)
+		schedtest.TrackPart(j, &s.World.cancel)
+		schedtest.TrackPart(j, &s.World.history)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+		for i := range s.A1 {
+			schedtest.TrackPart(j, &s.A1[i])
+		}
+		for i := range s.A2 {
+			schedtest.TrackPart(j, &s.A2[i])
+		}
+	}}
 	check := func(w *DeliveryWorld) error {
 		_ = w
 		if !(w.history.N <= 1) {
