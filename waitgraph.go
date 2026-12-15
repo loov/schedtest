@@ -2,7 +2,10 @@ package schedtest
 
 import (
 	"fmt"
-	"strings"
+	"io"
+
+	"github.com/loov/layout"
+	"github.com/loov/layout/format/svg"
 )
 
 // WaitEdge links a blocked actor to a synchronization object. AcquiredBy
@@ -31,16 +34,29 @@ func (e WaitEdge) String() string {
 	return text
 }
 
-// WaitForDOT writes the observed wait relationships as Graphviz source.
-func (f *Failure) WaitForDOT() string {
-	var b strings.Builder
-	b.WriteString("digraph waits {\n")
-	for _, edge := range f.WaitFor {
-		fmt.Fprintf(&b, "  %q -> %q [label=%q];\n", actorName(edge.Actor), edge.Resource, edge.Operation)
-		if edge.AcquiredBy >= 0 {
-			fmt.Fprintf(&b, "  %q -> %q [label=\"acquired by\"];\n", edge.Resource, actorName(edge.AcquiredBy))
+// WriteWaitGraph draws the observed wait relationships as SVG.
+// It writes nothing if no waits were observed.
+func (f *Failure) WriteWaitGraph(w io.Writer) error {
+	if len(f.WaitFor) == 0 {
+		return nil
+	}
+	g := layout.NewDigraph()
+	g.RankDir = layout.LeftToRight
+	seen := make(map[string]bool)
+	for _, e := range f.WaitFor {
+		resource := "resource:" + e.Resource
+		node := g.Node(resource)
+		node.Label = e.Resource
+		node.Shape = layout.Box
+		g.Edge(actorName(e.Actor), resource).Label = e.Operation
+		if e.AcquiredBy >= 0 && !seen[resource] {
+			g.Edge(resource, actorName(e.AcquiredBy)).Label = "last acquired by"
+			seen[resource] = true
 		}
 	}
-	b.WriteString("}\n")
-	return b.String()
+	diagram, err := layout.Hierarchical(g, layout.Options{})
+	if err != nil {
+		return err
+	}
+	return svg.Write(w, diagram)
 }

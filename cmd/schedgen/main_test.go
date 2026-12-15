@@ -16,6 +16,7 @@ import (
 )
 
 func TestDefaultGeneration(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

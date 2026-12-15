@@ -9,6 +9,7 @@ import (
 )
 
 func TestWorkflow(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
 	root, _ := filepath.Abs("../..")
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -65,6 +66,7 @@ func TestWorkflow(t *testing.T) {
 }
 
 func TestOverlayPackages(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +122,7 @@ func TestLiteral(t *testing.T){ t.Log("//schedtest:scenario") }
 }
 
 func TestNativeOverlay(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

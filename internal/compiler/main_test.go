@@ -178,6 +178,7 @@ func TestIndexedAccess(t *testing.T) {
 }
 
 func TestPackageMethods(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
 	dir := t.TempDir()
 	root, err := filepath.Abs("../..")
 	if err != nil {
@@ -294,6 +295,7 @@ func TestScheduledCancellation(t *testing.T) {
 }
 
 func TestTestOnlyEncoders(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
 	dir := t.TempDir()
 	root, _ := filepath.Abs("../..")
 	for file, body := range map[string]string{

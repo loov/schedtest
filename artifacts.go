@@ -1,6 +1,8 @@
 package schedtest
 
 import (
+	"bytes"
+	"encoding/base64"
 	"fmt"
 	"go/format"
 	"go/token"
@@ -134,13 +136,22 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	var graph bytes.Buffer
+	if err := f.WriteWaitGraph(&graph); err != nil {
+		return err
+	}
+	var diagram template.URL
+	if graph.Len() > 0 {
+		diagram = template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(graph.Bytes()))
+	}
 	return t.Execute(w, struct {
+		Diagram  template.URL
 		Cause    error
 		Schedule string
 		Events   []Event
 		Last     map[string]Event
 		Waits    []string
-	}{f.Cause, Schedule(f.reproducer()), events, last, f.Waits})
+	}{diagram, f.Cause, Schedule(f.reproducer()), events, last, f.Waits})
 }
 
 const reportHTML = `<!doctype html>
@@ -155,6 +166,7 @@ tr:target{background:#fff0c7}h1{font-size:1.6rem;color:#932d20}a{color:#145398}
 </style>
 <h1>{{.Cause}}</h1>
 <code>-schedtest.replay={{.Schedule}}</code>
+{{if .Diagram}}<h2>Wait graph</h2><img style="max-width:100%" alt="Wait graph" src="{{.Diagram}}">{{end}}
 {{if .Waits}}<h2>Blocked actors</h2>{{range .Waits}}<div>{{.}}</div>{{end}}{{end}}
 <details><summary>Last change to each field</summary>
 {{range $field,$e:=.Last}}<div><a href="#step-{{$e.Step}}">{{$field}}</a> · step {{$e.Step}} · {{$e.Site}}</div>{{end}}</details>

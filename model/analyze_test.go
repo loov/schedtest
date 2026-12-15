@@ -2,6 +2,7 @@ package model_test
 
 import (
 	"errors"
+	"html"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,7 +116,14 @@ func TestWaitGraph(t *testing.T) {
 			t.Fatal(edge)
 		}
 	}
-	if !strings.Contains(failure.WaitForDOT(), "acquired by") || !strings.Contains(failure.Timeline(), "lock ") {
+	var graph, report strings.Builder
+	if err := failure.WriteWaitGraph(&graph); err != nil {
+		t.Fatal(err)
+	}
+	if err := failure.WriteHTML(&report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(html.UnescapeString(report.String()), "data:image/svg+xml;base64,") || !strings.Contains(graph.String(), "<svg") || !strings.Contains(graph.String(), "acquired by") || !strings.Contains(failure.Timeline(), "lock ") {
 		t.Fatal(failure)
 	}
 }

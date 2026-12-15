@@ -61,7 +61,7 @@ func FuzzActorSchedules(f *testing.F) {
 				t.Fatal(err)
 			}
 		}
-		cmd := exec.Command("go", "test", "-count=1", ".")
+		cmd := exec.Command("go", "test", "-mod=mod", "-count=1", ".")
 		cmd.Dir = dir
 		if data, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("%v\n%s\n%s", err, data, src)
