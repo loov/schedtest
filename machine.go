@@ -52,6 +52,9 @@ type Machine[S comparable] struct {
 // counts transitions, so a shared prefix counts only once.
 func (m Machine[S]) Search(t testing.TB, opts Options) Stats {
 	t.Helper()
+	if opts.Auto {
+		t.Log("schedtest:", m.Explain(opts))
+	}
 	stats, err := m.search(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -60,14 +63,15 @@ func (m Machine[S]) Search(t testing.TB, opts Options) Stats {
 }
 
 type traversal[S comparable] struct {
-	pool    *pool
-	machine Machine[S]
-	opts    Options
-	stats   Stats
-	seen    map[S]struct{}
-	sleeps  map[S]uint64
-	path    []Choice
-	tracing bool
+	deadline time.Time
+	pool     *pool
+	machine  Machine[S]
+	opts     Options
+	stats    Stats
+	seen     map[S]struct{}
+	sleeps   map[S]uint64
+	path     []Choice
+	tracing  bool
 }
 
 func (m Machine[S]) search(opts Options) (Stats, error) { return m.Explore(opts) }
@@ -77,13 +81,16 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.Iterative {
 		return opts.iterate(m.Explore)
 	}
+	if opts.Auto {
+		m.selectMode(&opts)
+	}
 	if m.Actors < 0 || m.Offer == nil || m.Resume == nil {
 		return Stats{}, fmt.Errorf("schedtest: invalid machine")
 	}
 	if err := checkValue(reflect.TypeFor[S]()); err != nil {
 		return Stats{}, err
 	}
-	if opts.DynamicOrder && (m.Actors > 64 || m.Delay != nil || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.budgeted()) {
+	if opts.DynamicOrder && (m.Actors > 64 || m.Delay != nil || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
 		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without clocks or other reductions")
 	}
 	if opts.PartialOrder && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || opts.Symmetry || m.Delay != nil) {
@@ -111,13 +118,13 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
-	if opts.budgeted() && (opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder || opts.Workers > 1 || m.Eventually != nil) {
+	if opts.policy() && (opts.Compact || opts.Symmetry || opts.PartialOrder) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
 		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
 	if opts.Verify {
 		return m.verify(opts)
 	}
-	x := traversal[S]{machine: m, opts: opts, seen: make(map[S]struct{})}
+	x := traversal[S]{deadline: deadline, machine: m, opts: opts, seen: make(map[S]struct{})}
 	if opts.PartialOrder || opts.DynamicOrder {
 		x.sleeps = make(map[S]uint64, opts.ExpectedStates)
 	} else if opts.ExpectedStates > 0 {
@@ -141,7 +148,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 			err = m.progressReplay(x.path, opts.WeakFair)
 		}
 		x.finish()
-	} else if opts.budgeted() {
+	} else if opts.policy() {
 		err = x.budget(deadline)
 	} else if opts.Compact {
 		err = x.compact()
@@ -229,7 +236,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			if x.pool != nil && x.pool.stopped.Load() {
 				return false, nil
 			}
-			if x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
+			if x.expired() || x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
 				return false, nil
 			}
 			if len(x.path) >= x.opts.MaxSteps {

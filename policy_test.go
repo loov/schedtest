@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -116,5 +117,22 @@ func TestPreemptionSubsumption(t *testing.T) {
 	// of the other writer's three counts. Extra switches add no state.
 	if st.States != 12 || !st.Complete {
 		t.Fatal(st)
+	}
+}
+
+func TestAuto(t *testing.T) {
+	m := tableMachine()
+	o := Options{}
+	Auto(&o)
+	if !strings.Contains(m.Explain(o), "compact") {
+		t.Fatal(m.Explain(o))
+	}
+	Timeout(time.Nanosecond)(&o)
+	if st, err := m.Explore(o); err != nil || st.Complete {
+		t.Fatal(st, err)
+	}
+	o.Checkpoint = &Checkpoint{ID: "test"}
+	if strings.Contains(m.Explain(o), "compact") {
+		t.Fatal("checkpoint with compact")
 	}
 }

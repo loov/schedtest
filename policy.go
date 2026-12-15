@@ -22,7 +22,11 @@ func Seed(n int64) Option { return func(o *Options) { o.Seed = n } }
 func Coverage(o *Options) { o.Coverage = true }
 
 func (o Options) budgeted() bool {
-	return o.PreemptionBound != nil || o.Seed != 0 || o.Coverage || o.TimeLimit != 0 || o.Checkpoint != nil
+	return o.policy() || o.TimeLimit != 0
+}
+
+func (o Options) policy() bool {
+	return o.PreemptionBound != nil || o.Seed != 0 || o.Coverage || o.Checkpoint != nil
 }
 
 func (o Options) deadline() (time.Time, error) {

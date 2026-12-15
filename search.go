@@ -20,6 +20,7 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	Auto            bool                // choose compatible optimizations
 	DynamicOrder    bool                // compare both orders of a pair of steps
 	Exact           bool                // intern native snapshot bytes
 	Audit           bool                // check transitions and state identity

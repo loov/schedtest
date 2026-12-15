@@ -179,7 +179,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		}
 		for v := range n {
 			leaf = false
-			if x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
+			if x.expired() || x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
 				return false, nil
 			}
 			if len(x.path) >= x.opts.MaxSteps {
