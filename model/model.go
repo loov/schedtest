@@ -20,6 +20,12 @@ type State = schedtest.ModelState
 // Permuting these actors and their data must preserve every check.
 func Lanes[T any](s *schedtest.Scenario, first int, data []T) {}
 
+// InferLanes declares count interchangeable actors starting at first.
+// Each must run the same closure and index each captured slice directly
+// by its own zero-based loop variable. Checks and other actors must
+// preserve the symmetry. Use Lanes for fields and indirect indexing.
+func InferLanes(s *schedtest.Scenario, first, count int) {}
+
 // Scratch declares data dead at every scheduling point. Use it after
 // Lanes for temporary buffers that are overwritten before every read.
 // Symmetry searches may discard their contents between steps.

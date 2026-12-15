@@ -120,3 +120,39 @@ func TestLaneWalkMatchesPersistentStates(t *testing.T) {
 		t.Fatal(got, want)
 	}
 }
+
+func TestInferLanes(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		ready := make([]bool, 2)
+		slots := make([]int, 2)
+		for id := range worker(2) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				slots[id] = 7
+				a.Step("pause")
+				ready[id] = slots[id] == 7
+			})
+		}
+		model.InferLanes(s, 0, 2)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := schedtest.Options{Symmetry: true, Verify: true}
+	if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "2 indexed slices") || !strings.Contains(why, "indexed by id") {
+		t.Fatal(why)
+	}
+	got := m.Search(t, o)
+	if full := m.Search(t, schedtest.Options{}); got.States >= full.States {
+		t.Fatal(got, full)
+	}
+	_, err = model.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for id := range 2 {
+			s.Go(func() { slots[1-id]++ })
+		}
+		model.InferLanes(s, 0, 2)
+	})
+	if err == nil || !strings.Contains(err.Error(), "indexed directly") {
+		t.Fatal(err)
+	}
+}

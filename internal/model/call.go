@@ -18,6 +18,9 @@ func intrinsic(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
+	if pkg == "github.com/loov/schedtest/model" && fn.Name() == "InferLanes" {
+		return "model.InferLanes"
+	}
 	if pkg != "context" && pkg != "testing" && pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
 		return ""
 	}
@@ -332,6 +335,8 @@ func (v *vm) call(i *ssa.Call) bool {
 		return done(a[0] + a[1])
 	case "model.Scratch":
 		v.scratchSlice(c.Args[1])
+	case "model.InferLanes":
+		v.inferLanes(int(a[1]), int(a[2]))
 	case "model.Lanes":
 		v.lanes(c.Args)
 	case "schedtest.Scenario.Go", "schedtest.Scenario.Group":

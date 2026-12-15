@@ -62,6 +62,7 @@ func (s *image) clearScratch() {
 }
 
 type lanes struct {
+	inferred string
 	scratch  []object
 	shared   []word
 	captures []word
@@ -78,6 +79,9 @@ func (v *vm) lanes(args []ssa.Value) {
 	}
 	first := int(v.eval(args[1]))
 	base, n, _, size := v.slice(args[2])
+	v.declareColumn(first, base, n, size, args[2].Type().Underlying().(*types.Slice).Elem())
+}
+func (v *vm) declareColumn(first int, base, n, size word, elem types.Type) {
 	if n < 2 || first < 0 || first > len(v.actors)-int(n) {
 		panic("invalid actor range in Lanes")
 	}
@@ -94,7 +98,7 @@ func (v *vm) lanes(args []ssa.Value) {
 			panic("overlapping Lanes")
 		}
 	}
-	l.columns = append(l.columns, object{base, size, args[2].Type().Underlying().(*types.Slice).Elem()})
+	l.columns = append(l.columns, object{base, size, elem})
 }
 
 func (p *program) findCaptures(s *image) {
@@ -318,6 +322,9 @@ func (p *program) indexedReduction(m *Machine) {
 	}
 
 	m.Symmetry = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(l.scratch))
+	if l.inferred != "" {
+		m.Symmetry += ", inferred " + l.inferred
+	}
 	if l.captures[0] != 0 {
 		m.Symmetry += ", consecutive index captures"
 	}
