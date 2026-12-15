@@ -128,9 +128,8 @@ func (v *vm) lock(addr word) bool {
 	if addr == 0 || addr >= stackBase {
 		panic("expected shared mutex")
 	}
-	if v.tracking != nil {
-		v.tracking.Read |= 1 << (addr % 64)
-	}
+	// Parking records only a local intent. The guard and the resumed
+	// acquisition read the mutex, so they conflict with a release.
 	if !v.setup && v.park("lock", 1) {
 		v.t.mutex = addr
 		return true

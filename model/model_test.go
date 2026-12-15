@@ -541,3 +541,24 @@ func TestPartialAllocationOrder(t *testing.T) {
 		t.Fatal(full, st, err)
 	}
 }
+
+func TestIndependentSlots(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 3)
+		s.Group("write", 3, func(a *schedtest.Actor) {
+			i := a.Index()
+			slots[i] = 1
+			a.Step("consume")
+			if slots[i] != 1 {
+				panic("slot overwritten")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := m.Search(t, schedtest.Options{Verify: true, DPOR: true})
+	if st.Runs != 1 || st.Steps != 6 {
+		t.Fatal(st)
+	}
+}
