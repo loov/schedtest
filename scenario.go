@@ -59,6 +59,7 @@ func (p Plan[S]) test(t *testing.T, o Options) Stats {
 		if p.Setup == nil {
 			t.Fatal("schedtest: missing replay setup")
 		}
+		o.commandOptions(true)
 		stats, err := runScenario(t, o, func(r *Run) {
 			check := p.Check
 			if p.Eventually != nil {
@@ -74,6 +75,7 @@ func (p Plan[S]) test(t *testing.T, o Options) Stats {
 			}
 			p.Setup(r, p.Initial, check)
 		})
+		reportRun(t, o, stats, err)
 		if err != nil {
 			if f, ok := err.(*Failure); ok {
 				p.diagnose(f, false)
@@ -108,7 +110,9 @@ func Test(t *testing.T, scenario any, options ...Option) Stats {
 	}
 	switch s := scenario.(type) {
 	case func(*Scenario):
+		opts.commandOptions(true)
 		stats, err := runScenario(t, opts, func(r *Run) { r.scenario = true; s(&Scenario{r}) })
+		reportRun(t, opts, stats, err)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -3,8 +3,6 @@ package schedtest
 import (
 	"fmt"
 	"maps"
-	"reflect"
-	"strings"
 )
 
 // VerifyReductions compares a finite value search with exhaustive
@@ -50,16 +48,7 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 			if f, ok := b.(*Failure); ok {
 				b = f.Cause
 			}
-			// Panic stacks can differ across engines. Compare the panic
-			// message, and compare the entire error for ordinary violations.
-			message := func(e error) string {
-				text := e.Error()
-				if strings.HasPrefix(text, "panic: ") {
-					text, _, _ = strings.Cut(text, "\n")
-				}
-				return text
-			}
-			if reflect.TypeOf(a) != reflect.TypeOf(b) || message(a) != message(b) {
+			if failureSignature(a) != failureSignature(b) {
 				return fmt.Errorf("schedtest: %s reported a different failure: %w\nexhaustive: %w", name, err, baseline)
 			}
 			return nil

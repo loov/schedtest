@@ -185,7 +185,7 @@ func changes(b *Event, name string, a, z reflect.Value) {
 func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	// A shortened prefix can leave a native operation blocked forever
 	// even when the complete failing schedule unblocked every actor.
-	if f.needsStop || f.requested != nil {
+	if f.needsStop || f.requested != nil && !minimizing() {
 		return
 	}
 	switch f.Cause.(type) {

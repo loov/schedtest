@@ -76,7 +76,9 @@ func (c Choice) String() string {
 // to 1, so run these tests serially.
 func Search(t *testing.T, opts Options, setup func(*Run)) Stats {
 	t.Helper()
+	opts.commandOptions(true)
 	stats, err := search(t, opts, setup)
+	reportRun(t, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
 	}

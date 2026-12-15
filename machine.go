@@ -52,10 +52,12 @@ type Machine[S comparable] struct {
 // counts transitions, so a shared prefix counts only once.
 func (m Machine[S]) Search(t testing.TB, opts Options) Stats {
 	t.Helper()
+	opts.commandOptions(false)
 	if opts.Auto {
 		t.Log("schedtest:", m.Explain(opts))
 	}
 	stats, err := m.search(opts)
+	reportRun(t, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +171,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 			x.finish()
 		}
 		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route}
-		m.diagnose(f, route == nil)
+		m.diagnose(f, route == nil || minimizing())
 		return x.stats, f
 	}
 	return x.stats, nil

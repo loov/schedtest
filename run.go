@@ -289,7 +289,7 @@ func (r *Run) stop() {
 // before synctest tears down the run.
 func catchPanic(err *error) {
 	if v := recover(); v != nil {
-		*err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+		*err = &panicFailure{message: fmt.Sprintf("panic: %v", v), stack: string(debug.Stack())}
 	}
 }
 
