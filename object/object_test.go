@@ -68,3 +68,43 @@ func TestInvalidCase(t *testing.T) {
 		}
 	}
 }
+
+func TestMinimize(t *testing.T) {
+	type state struct{ Capacity, Value int }
+	spec := object.Spec[state, int, int, int]{Initial: func(s state) int { return s.Value }, Step: swap,
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *object.Plan[state, int]) {
+			x := p.Config.Value
+			object.Run(s, h, p, func(v int) int {
+				old := x
+				if v != 0 && p.Config.Capacity > 0 {
+					return old + 1
+				}
+				x = v
+				return old
+			})
+		}}
+	c := object.Case[state, int]{Config: state{5, 17}, Actors: object.Repeat(3, 2, 7, 0)}
+	got, err := spec.Minimize(c, schedtest.Options{}, object.Shrink[state, int]{
+		Config: func(s state) []state { return []state{{0, 0}, {1, 0}} },
+		Input: func(x int) []int {
+			if x > 1 {
+				return []int{0, 1}
+			}
+			return nil
+		},
+	})
+	if err == nil || got.Config != (state{1, 0}) || len(got.Actors) != 1 || len(got.Actors[0]) != 1 || len(got.Actors[0][0]) != 1 || got.Actors[0][0][0] != 1 {
+		t.Fatal(got, err)
+	}
+	if len(c.Actors) != 3 || c.Actors[0][0][0] != 7 {
+		t.Fatal("mutated input")
+	}
+	m, e := spec.Compile(got)
+	if e != nil {
+		t.Fatal(e)
+	}
+	replay, e := m.ReplayNative(t, err)
+	if e != nil || !replay.Reproduced {
+		t.Fatal(e, replay)
+	}
+}
