@@ -55,6 +55,7 @@ func TestMutations(t *testing.T) {
 		})
 	}
 }
+
 func notification(s *schedtest.Scenario, broken bool) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
@@ -75,6 +76,7 @@ func notification(s *schedtest.Scenario, broken bool) {
 		mu.Unlock()
 	})
 }
+
 func publish(s *schedtest.Scenario, broken bool) {
 	var ready atomic.Bool
 	var value atomic.Int32
@@ -93,6 +95,7 @@ func publish(s *schedtest.Scenario, broken bool) {
 		}
 	})
 }
+
 func reuse(s *schedtest.Scenario, broken bool) {
 	var value atomic.Int32
 	done := make(chan struct{})
@@ -110,6 +113,7 @@ func reuse(s *schedtest.Scenario, broken bool) {
 		close(done)
 	})
 }
+
 func increment(s *schedtest.Scenario, broken bool) {
 	var n atomic.Int32
 	var wg sync.WaitGroup
@@ -131,18 +135,40 @@ func increment(s *schedtest.Scenario, broken bool) {
 	})
 }
 
-// MPSCrsMC refreshes its cached cursor on a miss. The nonblocking path
-// needs to recheck the refreshed cursor before it reports an empty queue.
+// A one-slot reduction of MPSCrsMC. A producer publishes a cursor
+// after filling the slot. The consumer refreshes its cached cursor
+// before deciding whether a nonblocking receive can succeed.
+type cursorQueue struct {
+	published    atomic.Int64
+	cached, read int64
+	slot         int
+}
+
+func (q *cursorQueue) send(value int) bool {
+	q.slot = value
+	q.published.Store(1)
+	return true
+}
+
+func (q *cursorQueue) tryRecv(broken bool) result {
+	limit := q.cached
+	if q.read >= limit {
+		limit = q.published.Load()
+		if broken || q.read >= limit {
+			return result{}
+		}
+	}
+	q.cached = limit
+	q.read++
+	return result{q.slot, true}
+}
+
 func readCursor(s *schedtest.Scenario, broken bool) {
-	var published atomic.Int64
-	var cached int64
+	var q cursorQueue
 	s.Go(func() {
-		published.Store(1)
-		if cached == 0 {
-			cached = published.Load()
-			if broken || cached == 0 {
-				panic("missed send")
-			}
+		q.send(42)
+		if got := q.tryRecv(broken); !got.OK || got.Value != 42 {
+			panic("missed send")
 		}
 	})
 }

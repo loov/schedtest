@@ -37,11 +37,14 @@ func TestRecordedCalls(t *testing.T) {
 	m.Search(t, schedtest.Options{Verify: true, DPOR: true})
 }
 
-func TestMissedRead(t *testing.T) {
+func TestMPSCrsMC(t *testing.T) {
 	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, queueStep, func(s *schedtest.Scenario, h *calls) {
+		var q cursorQueue
 		s.Go(func() {
-			h.End(h.Begin(42), result{OK: true})
-			h.End(h.Begin(0), result{})
+			id := h.Begin(42)
+			h.End(id, result{OK: q.send(42)})
+			id = h.Begin(0)
+			h.End(id, q.tryRecv(true))
 		})
 	})
 	if err != nil {
