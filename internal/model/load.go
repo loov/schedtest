@@ -17,10 +17,10 @@ import (
 // scenario. Building a dependency's method bodies can wait until the
 // reachability walk encounters a call into that package.
 type loader struct {
-	dir, module string
-	prog        *ssa.Program
-	exports     types.Importer
-	local       map[string]*ssa.Package
+	dir, module, root string
+	prog              *ssa.Program
+	exports           types.Importer
+	local             map[string]*ssa.Package
 }
 
 func loadPackage(dir string, paths []string) (*ssa.Package, error) {
@@ -28,7 +28,7 @@ func loadPackage(dir string, paths []string) (*ssa.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	l := &loader{dir: dir, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
+	l := &loader{dir: dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
 	if meta.Module != nil {
 		l.module = meta.Module.Path
 	}
@@ -94,6 +94,11 @@ func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
 
 	if path == "" {
 		path = files[0].Name.Name
+		// A scenario in schedtest itself must resolve the same Scenario
+		// and Actor methods as an external test importing the package.
+		if l.root == "github.com/loov/schedtest" && path == "schedtest" {
+			path = l.root
+		}
 		l.exports = gosource.Importer(l.dir, fs, files)
 	}
 	cfg := types.Config{Importer: l}

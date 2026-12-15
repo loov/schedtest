@@ -60,6 +60,9 @@ func intrinsic(fn *ssa.Function) string {
 		}
 		pkg += "." + t.(*types.Named).Obj().Name()
 	}
+	if strings.HasPrefix(pkg, "schedtest") && pkg != "schedtest.Scenario" && pkg != "schedtest.Actor" && pkg != "schedtest.History" {
+		return ""
+	}
 	return pkg + "." + fn.Name()
 }
 

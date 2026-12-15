@@ -46,14 +46,18 @@ func (x *traversal[S]) worker(state S, sleep uint64) {
 		defer catchPanic(&err)
 		_, err = x.visit(state, sleep)
 	}()
+	p.finish(x.stats, err, x.path, x.tracing)
+}
+
+func (p *pool) finish(stats Stats, err error, path []Choice, tracing bool) {
 	p.results.Lock()
 	defer p.results.Unlock()
-	p.stats.Runs += x.stats.Runs
-	p.stats.States += x.stats.States
-	p.stats.Steps += x.stats.Steps
+	p.stats.Runs += stats.Runs
+	p.stats.States += stats.States
+	p.stats.Steps += stats.Steps
 	if err != nil && p.err == nil {
 		p.stopped.Store(true)
-		p.err, p.path, p.tracing = err, x.path, x.tracing
+		p.err, p.path, p.tracing = err, path, tracing
 	}
 }
 
