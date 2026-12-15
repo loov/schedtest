@@ -18,6 +18,7 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	Workers      int                 // maximum parallel machine traversals
 	PartialOrder bool                // use dynamic sleep sets
 	Symmetry     bool                // use Machine.Canonical for visited states
 	Schedule     string              // run only this sequence of choices
@@ -95,6 +96,9 @@ type explorer struct {
 }
 
 func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
+	if opts.Workers > 1 {
+		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
+	}
 	if opts.Symmetry || opts.PartialOrder {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}

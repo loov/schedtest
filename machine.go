@@ -55,6 +55,7 @@ func (m Machine[S]) Search(t testing.TB, opts Options) Stats {
 }
 
 type traversal[S comparable] struct {
+	pool    *pool
 	machine Machine[S]
 	opts    Options
 	stats   Stats
@@ -97,6 +98,8 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		}
 		err = m.follow(route, &x.stats, &x.path, nil)
 		x.finish()
+	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
+		err = x.parallel()
 	} else {
 		err = x.walk()
 	}
@@ -164,6 +167,9 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			sleep |= 1 << actor
 		}
 		for v := range count {
+			if x.pool != nil && x.pool.stopped.Load() {
+				return false, nil
+			}
 			if x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
 				return false, nil
 			}
@@ -183,28 +189,11 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			if x.opts.Symmetry {
 				key = x.machine.Canonical(next)
 			}
-			if x.opts.PartialOrder {
-				// An earlier visit may have skipped an
-				// actor that can now run. Skip only actors
-				// that slept on both visits.
-				prior, known := x.sleeps[key]
-				pending := child
-				if known {
-					pending &= prior
-				}
-				if known && pending == prior {
-					x.finish()
-				} else {
-					x.sleeps[key] = pending
-					if complete, err := x.visit(next, pending); !complete || err != nil {
-						return false, err
-					}
-				}
-			} else if _, known := x.seen[key]; known && !x.opts.Exhaustive {
+			pending, known := x.claim(key, child)
+			if known {
 				x.finish()
-			} else {
-				x.seen[key] = struct{}{}
-				if complete, err := x.visit(next, 0); !complete || err != nil {
+			} else if x.pool == nil || !x.fork(next, pending) {
+				if complete, err := x.visit(next, pending); !complete || err != nil {
 					return false, err
 				}
 			}
@@ -240,4 +229,29 @@ func checkValue(t reflect.Type) error {
 		return fmt.Errorf("schedtest: unsupported snapshot type %s", t)
 	}
 	return nil
+}
+
+func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
+	if x.pool != nil {
+		x.pool.visited.Lock()
+		defer x.pool.visited.Unlock()
+	}
+	if x.opts.PartialOrder {
+		// An earlier visit may have skipped an actor that can now
+		// run. Skip only actors that slept on both visits.
+		prior, known := x.sleeps[key]
+		if known {
+			child &= prior
+			if child == prior {
+				return child, true
+			}
+		}
+		x.sleeps[key] = child
+		return child, false
+	}
+	_, known := x.seen[key]
+	if !known {
+		x.seen[key] = struct{}{}
+	}
+	return 0, known && !x.opts.Exhaustive
 }
