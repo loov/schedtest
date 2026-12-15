@@ -30,13 +30,19 @@ func load(in, out string, tests bool) ([]input, string, error) {
 	if err != nil {
 		return nil, "", fmt.Errorf("loading %s: %w", in, err)
 	}
-	var pkg struct {
-		Dir                            string
-		GoFiles, TestGoFiles, CgoFiles []string
-	}
+	var pkg packageInfo
 	if err = json.Unmarshal(data, &pkg); err != nil {
 		return nil, "", err
 	}
+	return pkg.load(out, tests)
+}
+
+type packageInfo struct {
+	Dir                            string
+	GoFiles, TestGoFiles, CgoFiles []string
+}
+
+func (pkg packageInfo) load(out string, tests bool) ([]input, string, error) {
 	if len(pkg.CgoFiles) != 0 {
 		return nil, "", fmt.Errorf("schedgen: cgo packages unsupported")
 	}
@@ -60,7 +66,7 @@ func load(in, out string, tests bool) ([]input, string, error) {
 		files = append(files, input{name, data})
 	}
 	if len(files) == 0 {
-		return nil, "", fmt.Errorf("schedgen: no Go sources in %s", in)
+		return nil, "", fmt.Errorf("schedgen: no Go sources in %s", pkg.Dir)
 	}
 	return files, pkg.Dir, nil
 }

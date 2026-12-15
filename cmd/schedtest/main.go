@@ -33,6 +33,7 @@ func run(args []string) error {
 	out := flags.String("out", "", "new failure JSON file")
 	cpu := flags.String("cpu", "cpu.out", "CPU profile for a single package")
 	native := flags.String("native", "", "receiver type to explain")
+	overlay := flags.Bool("overlay", true, "generate test plans in a temporary build overlay")
 	tests := flags.Bool("tests", true, "include same-package test files when explaining")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
@@ -92,6 +93,15 @@ func run(args []string) error {
 			return fmt.Errorf("choose a new CPU profile path with -cpu")
 		}
 		argv = append(argv, "-cpuprofile", *cpu, "-o", filepath.Join(dir, "profile.test"))
+	}
+	if *overlay {
+		path, err := compiler.TestOverlay(target, dir)
+		if err != nil {
+			return err
+		}
+		if path != "" {
+			argv = append(argv, "-overlay="+path)
+		}
 	}
 	argv = append(argv, target)
 	if replay.Schedule != "" {
