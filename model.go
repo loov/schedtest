@@ -1,0 +1,60 @@
+package schedtest
+
+import (
+	"reflect"
+
+	"github.com/loov/schedtest/internal/model"
+)
+
+// ModelState identifies an immutable snapshot in a copied scenario.
+type ModelState = model.State
+
+// ModelConfig controls compilation. Its zero value uses optimized state storage.
+type ModelConfig struct {
+	// Reference keeps a separate full copy of every visited prefix.
+	Reference bool
+	// Compare checks the optimized runner against the reference on each
+	// prefix. Both modes are intended for small, bounded scenarios.
+	Compare bool
+	// Replace maps an external function such as "strconv.Itoa" to the
+	// name of a same-package function with an identical signature.
+	Replace map[string]string
+}
+
+// Compile loads the source of a named or inline scenario.
+func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
+	plan, err := model.Config(cfg).Compile(setup, reflect.Value{})
+	return modelMachine(plan), err
+}
+
+// CompileCase builds a copied scenario with a fixed input value.
+func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState], error) {
+	plan, err := model.Config{}.Compile(setup, reflect.ValueOf(input))
+	return modelMachine(plan), err
+}
+
+func modelMachine(p model.Machine) Machine[ModelState] {
+	m := Machine[ModelState]{
+		Offer:          p.Offer,
+		Initial:        p.Initial,
+		Actors:         p.Actors,
+		Resume:         p.Resume,
+		Check:          p.Check,
+		Terminal:       p.Terminal,
+		Delay:          p.Delay,
+		ClockAccess:    p.ClockAccess,
+		Site:           p.Site,
+		StorageBytes:   p.StorageBytes,
+		Changes:        p.Changes,
+		History:        p.History,
+		Canonical:      p.Canonical,
+		Unstarted:      p.Unstarted,
+		Representative: p.Representative,
+		Access:         p.Access,
+	}
+	if p.Walk != nil {
+		m = m.Interchangeable(p.First, p.Count)
+		m.bindSymmetricWalk(func() Machine[ModelState] { return modelMachine(p.Walk()) })
+	}
+	return m
+}

@@ -4,20 +4,20 @@ import (
 	"cmp"
 	"slices"
 
-	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // Access is a union over all possible results of the offered operation.
 // Address collisions add dependencies. Heap compaction can renumber
 // dynamic objects, so compare successors directly in that case.
-func (s *image) access(actor int) schedtest.Access {
+func (s *image) access(actor int) scheduler.Access {
 	if s.guarded {
-		return schedtest.Access{Unknown: true}
+		return scheduler.Access{Unknown: true}
 	}
 	label, count := s.offer(actor)
 	if count == 0 {
 		t := s.actors[actor]
-		var guard schedtest.Access
+		var guard scheduler.Access
 		if t.wake > s.now {
 			guard.Read |= clockBit
 		}
@@ -30,21 +30,21 @@ func (s *image) access(actor int) schedtest.Access {
 		return guard
 	}
 	if count > 16 {
-		return schedtest.Access{Unknown: true}
+		return scheduler.Access{Unknown: true}
 	}
 	if len(s.objects) != s.fixed {
-		return schedtest.Access{Probe: true}
+		return scheduler.Access{Probe: true}
 	}
-	var a schedtest.Access
+	var a scheduler.Access
 	for variant := range count {
 		n := s.fork(actor)
 		n.tracking = &a
-		n.advance(schedtest.Choice{Actor: actor, Variant: variant, Label: label})
+		n.advance(scheduler.Choice{Actor: actor, Variant: variant, Label: label})
 		if a.Unknown || n.failure != "" {
-			return schedtest.Access{Unknown: true}
+			return scheduler.Access{Unknown: true}
 		}
 		if len(n.objects) != s.fixed {
-			return schedtest.Access{Probe: true}
+			return scheduler.Access{Probe: true}
 		}
 	}
 	return a
@@ -61,22 +61,22 @@ func compareThreads(a, b thread) int {
 
 // Only actors in the same Group with identical initial continuations
 // qualify. A live actor index distinguishes the initial registers.
-func (p *program) reductions(m *schedtest.Machine[State]) {
-	m.Access = func(state State, id int) schedtest.Access {
+func (p *program) reductions(m *Machine) {
+	m.Access = func(state State, id int) scheduler.Access {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.images[state].access(id)
 	}
 	if m.Delay != nil {
-		m.ClockAccess = func(state State) schedtest.Access {
+		m.ClockAccess = func(state State) scheduler.Access {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			// Expiration can reuse a finished callback slot and enable
 			// multiple actors. Never commute across an active deadline.
 			if p.images[state].delay() > 0 {
-				return schedtest.Access{Unknown: true}
+				return scheduler.Access{Unknown: true}
 			}
-			return schedtest.Access{Read: clockBit}
+			return scheduler.Access{Read: clockBit}
 		}
 	}
 	m.Unstarted = func(state State, id int) bool {

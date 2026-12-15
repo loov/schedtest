@@ -5,7 +5,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // A machine needs a fixed actor count. Reserve slots for outstanding
@@ -149,7 +149,7 @@ func (s *image) offer(id int) (string, int) {
 	return t.gate, t.variants
 }
 
-func (s *image) advance(c schedtest.Choice) {
+func (s *image) advance(c scheduler.Choice) {
 	if c.Actor < 0 {
 		s.now += word(c.Delay)
 	} else {

@@ -1,0 +1,29 @@
+package model
+
+import (
+	"time"
+
+	"github.com/loov/schedtest/internal/scheduler"
+)
+
+// Machine supplies transitions and observations to the public search API.
+type Machine struct {
+	Offer          func(State, int) (string, int)
+	Initial        State
+	Actors         int
+	Resume         func(State, scheduler.Choice) State
+	Check          func(State) error
+	Terminal       func(State) error
+	Delay          func(State) time.Duration
+	ClockAccess    func(State) scheduler.Access
+	Site           func(State, int) string
+	StorageBytes   func() int64
+	Changes        func(State, State) []scheduler.Change
+	History        func([]scheduler.Event) []scheduler.WaitEdge
+	Canonical      func(State) State
+	Unstarted      func(State, int) bool
+	Representative func(State, int) bool
+	Access         func(State, int) scheduler.Access
+	First, Count   int
+	Walk           func() Machine
+}

@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/scheduler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -100,7 +100,7 @@ type image struct {
 	timers    []timer
 	violation bool
 	failure   string
-	tracking  *schedtest.Access
+	tracking  *scheduler.Access
 }
 
 type thread struct {
@@ -408,7 +408,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	return s
 }
 
-func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] {
+func build(root *ssa.Function, cfg Config, a analysis) Machine {
 	s := initialize(root, cfg.Reference || cfg.Compare, a)
 	if cfg.Compare {
 		peer := initialize(root, false, a)
@@ -419,7 +419,7 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 		}
 	}
 	p := s.program
-	m := schedtest.Machine[State]{Initial: s.freeze(), Actors: len(s.actors)}
+	m := Machine{Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -442,7 +442,7 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 		s := p.images[state]
 		return s.stack(&s.actors[id])
 	}
-	m.Resume = func(state State, c schedtest.Choice) State {
+	m.Resume = func(state State, c scheduler.Choice) State {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		n := p.images[state].fork(c.Actor)
@@ -480,20 +480,20 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 
 func (s *image) checkError() error {
 	if msg := s.mismatch; msg != "" {
-		return schedtest.Violation("reference mismatch: " + msg)
+		return scheduler.Violation("reference mismatch: " + msg)
 	}
 	if msg := s.failure; msg != "" {
 		if s.violation {
-			return schedtest.Violation(msg)
+			return scheduler.Violation(msg)
 		}
-		return schedtest.Fault(msg)
+		return scheduler.Fault(msg)
 	}
 	return nil
 }
 func (s *image) terminal() error {
 	for i, t := range s.actors {
 		if len(t.frames) > 0 {
-			return schedtest.Deadlock(i)
+			return scheduler.Deadlock(i)
 		}
 	}
 	return nil

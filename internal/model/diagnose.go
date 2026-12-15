@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/scheduler"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -94,13 +94,13 @@ func field(t types.Type, offset word) (string, types.Type) {
 
 // Report differences only during diagnostic replay. Setup addresses
 // are stable. Dynamically allocated objects can move between steps.
-func (p *program) changes(before, after State) []schedtest.Change {
+func (p *program) changes(before, after State) []scheduler.Change {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	a, b := p.images[before], p.images[after]
-	var diff []schedtest.Change
+	var diff []scheduler.Change
 	if a.now != b.now {
-		diff = append(diff, schedtest.Change{Field: "clock", Before: fmt.Sprint(a.now), After: fmt.Sprint(b.now)})
+		diff = append(diff, scheduler.Change{Field: "clock", Before: fmt.Sprint(a.now), After: fmt.Sprint(b.now)})
 	}
 	for _, obj := range a.objects[:p.fixed] {
 		for i := range obj.size {
@@ -118,7 +118,7 @@ func (p *program) changes(before, after State) []schedtest.Change {
 				name += fmt.Sprintf("[%d]", i/n)
 			}
 			suffix, t := field(obj.elem, i%n)
-			diff = append(diff, schedtest.Change{Field: name + suffix, Before: p.display(t, x), After: p.display(t, y)})
+			diff = append(diff, scheduler.Change{Field: name + suffix, Before: p.display(t, x), After: p.display(t, y)})
 		}
 	}
 	return diff

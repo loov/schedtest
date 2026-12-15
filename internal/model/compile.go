@@ -14,40 +14,10 @@ import (
 	"runtime"
 	"strings"
 	"sync"
-	"testing"
 
-	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
-
-// Test loads the current package's source, including its tests. The
-// scenario can be named or inline. Allocate all shared data in setup.
-func Test(t *testing.T, scenario func(*schedtest.Scenario), options ...schedtest.Option) schedtest.Stats {
-	t.Helper()
-	plan, err := Compile(scenario)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return search(t, plan, options)
-}
-func search(t *testing.T, plan schedtest.Machine[State], options []schedtest.Option) schedtest.Stats {
-	t.Helper()
-	var opts schedtest.Options
-	for _, o := range options {
-		o(&opts)
-	}
-	if opts.Replay {
-		t.Fatal("model: use a schedule to replay a copied execution")
-	}
-	return plan.Search(t, opts)
-}
-
-// Compile builds a machine for a scenario in the current package.
-// Each State belongs to its machine.
-func Compile(scenario func(*schedtest.Scenario)) (schedtest.Machine[State], error) {
-	return Config{}.Compile(scenario)
-}
 
 // Config controls compilation. Its zero value uses optimized state storage.
 type Config struct {
@@ -61,12 +31,7 @@ type Config struct {
 	Replace map[string]string
 }
 
-// Compile builds a machine using this configuration.
-func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (schedtest.Machine[State], error) {
-	return cfg.compile(scenario, reflect.Value{})
-}
-
-func (cfg Config) compile(scenario any, input reflect.Value) (machine schedtest.Machine[State], err error) {
+func (cfg Config) Compile(scenario any, input reflect.Value) (machine Machine, err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("model: %v", e)

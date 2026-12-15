@@ -1,38 +1,17 @@
 package schedtest
 
 import (
-	"fmt"
 	"io"
 
 	"github.com/loov/layout"
 	"github.com/loov/layout/format/svg"
+	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // WaitEdge links a blocked actor to a synchronization object. AcquiredBy
 // is the last observed acquirer of a held mutex, or -1 if unknown. Go
 // allows another goroutine to unlock it.
-type WaitEdge struct {
-	Actor               int
-	Resource, Operation string
-	AcquiredBy          int
-	Since, LastNotify   int
-}
-
-func (e WaitEdge) String() string {
-	text := fmt.Sprintf("actor %d → %s %s", e.Actor, e.Operation, e.Resource)
-	if e.AcquiredBy >= 0 {
-		text += fmt.Sprintf(" → last acquired by actor %d", e.AcquiredBy)
-	}
-	if e.Since != 0 {
-		text += fmt.Sprintf(" since step %d", e.Since)
-		if e.LastNotify < e.Since {
-			text += " (no signal or broadcast since wait)"
-		} else {
-			text += fmt.Sprintf(" (last notification at step %d)", e.LastNotify)
-		}
-	}
-	return text
-}
+type WaitEdge = scheduler.WaitEdge
 
 // WriteWaitGraph draws the observed wait relationships as SVG.
 // It writes nothing if no waits were observed.

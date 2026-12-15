@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/scheduler"
 )
 
 var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1.2,@1s")
@@ -67,9 +69,7 @@ func unavailable(j int, c Choice) error {
 
 // Fault is a runtime failure with a stable location and message. A
 // shorter schedule must reproduce both to count as the same failure.
-type Fault string
-
-func (f Fault) Error() string { return string(f) }
+type Fault = scheduler.Fault
 
 // Failure records a path ending in a violation, panic or search error.
 // Path is the original trace. Shorter, when present, reproduces the error.

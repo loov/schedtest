@@ -4,37 +4,9 @@ import (
 	"fmt"
 	"go/types"
 	"reflect"
-	"testing"
 
-	"github.com/loov/schedtest"
 	"golang.org/x/tools/go/ssa"
 )
-
-// Both runs the same setup in two separately selectable subtests.
-// Use scenarios with the same clock assumptions in both runners.
-func Both(t *testing.T, setup func(*schedtest.Scenario)) {
-	t.Helper()
-	t.Run("native", func(t *testing.T) { schedtest.Test(t, setup) })
-	t.Run("model", func(t *testing.T) { Test(t, setup) })
-}
-
-// TestCase supplies a table entry to a copied scenario. A pointer to
-// a struct is copied into the machine. Its Invariant() bool method, if
-// present, is checked after each transition.
-func TestCase[T any](t *testing.T, input T, setup func(*schedtest.Scenario, T), options ...schedtest.Option) schedtest.Stats {
-	t.Helper()
-	m, err := CompileCase(input, setup)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return search(t, m, options)
-}
-
-// CompileCase accepts scalars, arrays and structs of supported scalars,
-// or one pointer to such a value.
-func CompileCase[T any](input T, setup func(*schedtest.Scenario, T)) (schedtest.Machine[State], error) {
-	return Config{}.compile(setup, reflect.ValueOf(input))
-}
 
 func invariant(root *ssa.Function) *ssa.Function {
 	if len(root.Params) != 2 {

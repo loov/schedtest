@@ -1,8 +1,7 @@
 package schedtest
 
 import (
-	"fmt"
-
+	"github.com/loov/schedtest/internal/scheduler"
 	"github.com/loov/schedtest/internal/snapshot"
 )
 
@@ -13,9 +12,7 @@ type LockState = snapshot.Mutex
 type Waiters = snapshot.Waiters
 
 // Deadlock identifies an unfinished actor with no possible next step.
-type Deadlock int
-
-func (d Deadlock) Error() string { return fmt.Sprintf("deadlock: actor %d is blocked", int(d)) }
+type Deadlock = scheduler.Deadlock
 
 // Snapshot returns the current lock state from a scheduler callback.
 func (m *Mutex) Snapshot() LockState { return LockState(m.locked) }

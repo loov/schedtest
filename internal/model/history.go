@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // Only diagnostic replay records synchronization. Keeping the replay
 // heap in allocation order gives every resource a stable address.
 type history struct {
-	event    *schedtest.Event
+	event    *scheduler.Event
 	locks    map[word]int
 	releases map[word]int
 	woken    map[int]int
@@ -72,7 +72,7 @@ func (h *history) wake(id int) {
 	h.event.Sync = append(h.event.Sync, fmt.Sprintf("wake actor %d", id))
 }
 
-func (p *program) history(events []schedtest.Event) []schedtest.WaitEdge {
+func (p *program) history(events []scheduler.Event) []scheduler.WaitEdge {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.images[0].copyAll()
@@ -96,9 +96,9 @@ func (p *program) history(events []schedtest.Event) []schedtest.WaitEdge {
 			break
 		}
 	}
-	var edges []schedtest.WaitEdge
+	var edges []scheduler.WaitEdge
 	for id, t := range s.actors {
-		edge := schedtest.WaitEdge{Actor: id, AcquiredBy: -1}
+		edge := scheduler.WaitEdge{Actor: id, AcquiredBy: -1}
 		switch {
 		case t.cond != 0:
 			edge.Resource = s.resource(t.cond)

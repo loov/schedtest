@@ -6,20 +6,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/scheduler"
 	"golang.org/x/tools/go/ssa"
 )
-
-// Lanes declares a slice indexed by interchangeable actors in a copied
-// scenario. Actor first+i owns data[i]. ID is a named integer type used
-// only for the actor's own zero-based index. Call once per parallel slice.
-// Permuting these actors and their data must preserve every check.
-func Lanes[ID ~int, T any](s *schedtest.Scenario, first int, zero ID, data []T) {}
-
-// Scratch declares data dead at every scheduling point. Use it after
-// Lanes for temporary buffers that are overwritten before every read.
-// Symmetry searches may discard their contents between steps.
-func Scratch[T any](s *schedtest.Scenario, data []T) {}
 
 func (v *vm) scratchSlice(x ssa.Value) {
 	if !v.setup || v.indexed == nil {
@@ -190,7 +179,7 @@ func (s *image) orbitKey(skip *uint64) []byte {
 	return s.key(append(keys, s.pack(shared...)))
 }
 
-func (p *program) indexedReduction(m *schedtest.Machine[State]) {
+func (p *program) indexedReduction(m *Machine) {
 	l := p.indexed
 	p.findCaptures(p.images[m.Initial])
 	m.Canonical = func(id State) State {
@@ -227,13 +216,13 @@ func (p *program) indexedReduction(m *schedtest.Machine[State]) {
 		return true
 	}
 
-	*m = m.Interchangeable(l.first, l.n)
-	m.BindSymmetricWalk(p.laneWalk)
+	m.First, m.Count = l.first, l.n
+	m.Walk = p.laneWalk
 }
 
 // Only the recursion path needs runnable images. Intern the sorted lane
 // keys separately so a back edge never changes the active actor numbering.
-func (p *program) laneWalk() schedtest.Machine[State] {
+func (p *program) laneWalk() Machine {
 	type entry struct {
 		s    *image
 		skip uint64
@@ -245,8 +234,8 @@ func (p *program) laneWalk() schedtest.Machine[State] {
 	path[0].s.orbitKey(&path[0].skip)
 	seen := map[string]State{}
 	var bytes int64
-	m := schedtest.Machine[State]{Actors: len(path[0].s.actors)}
-	m.Resume = func(d State, c schedtest.Choice) State {
+	m := Machine{Actors: len(path[0].s.actors)}
+	m.Resume = func(d State, c scheduler.Choice) State {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		n := path[d].s.fork(c.Actor)

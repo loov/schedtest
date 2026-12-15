@@ -15,6 +15,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // Options controls the search. By default a path may take up to 1000 steps.
@@ -58,19 +60,7 @@ type Stats struct {
 
 // Choice identifies one scheduled operation. Actor is the zero-based
 // registration index, or -1 for a clock advance of Delay.
-type Choice struct {
-	Actor   int
-	Label   string
-	Variant int
-	Delay   time.Duration
-}
-
-func (c Choice) String() string {
-	if c.Actor < 0 {
-		return "elapse " + c.Delay.String()
-	}
-	return fmt.Sprintf("%d:%s/%d", c.Actor, c.Label, c.Variant)
-}
+type Choice = scheduler.Choice
 
 // Search calls setup once per path, starts the actors and fails t on the
 // first error. The failure includes the steps that led to it.

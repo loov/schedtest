@@ -6,6 +6,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // Scenario groups actors and invariants for one run. When the search ends a
@@ -166,9 +168,7 @@ func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 
 // Violation describes a failed invariant. Generated checks include the
 // source location and expression.
-type Violation string
-
-func (v Violation) Error() string { return "invariant failed at " + string(v) }
+type Violation = scheduler.Violation
 
 // Symmetry treats permutations of interchangeable actors as one state. Use
 // it only when swapping actors preserves all checks and results.
