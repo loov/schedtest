@@ -22,6 +22,10 @@ type ModelConfig struct {
 	// function in the scenario package. Its signature must match, with
 	// the receiver as the first argument for a method.
 	Replace map[string]string
+	// Sentinels names error variables whose identity is the only modeled
+	// behavior. Use package.Variable for the scenario package and the
+	// full import path for dependencies.
+	Sentinels []string
 }
 
 // Compile loads the source of a named or inline scenario.

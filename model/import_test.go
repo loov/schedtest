@@ -33,3 +33,17 @@ func TestImportedMethod(t *testing.T) {
 		t.Fatal("replacement leaked into next compilation")
 	}
 }
+
+func TestImportedInitializer(t *testing.T) {
+	m, err := (model.Config{Compare: true}).Compile(func(s *schedtest.Scenario) {
+		s.Go(func() {
+			if _, ok := <-boundary.Ready(); ok || boundary.Limit() != 17 {
+				panic("bad initializer")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}

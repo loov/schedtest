@@ -38,6 +38,7 @@ type program struct {
 	text            []string
 	tuples          map[string]word
 	values          [][]word
+	globalValues    map[*ssa.Global]word
 	sentinels       map[*ssa.Global]word
 	states          map[string]State
 	images          []*image
@@ -398,6 +399,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		p.contextRoot = s.alloc(1)
 	}
 	setup := vm{image: s, t: new(thread), setup: true}
+	setup.initGlobals()
 	var args []word
 	for _, free := range root.FreeVars {
 		args = append(args, setup.handle(free.Type()))

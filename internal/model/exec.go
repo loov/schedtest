@@ -510,6 +510,9 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		return narrow(v.eval(i.X), i.Type())
 	case *ssa.UnOp:
 		if g, ok := i.X.(*ssa.Global); ok && i.Op == token.MUL {
+			if x, ok := v.globalValues[g]; ok {
+				return x
+			}
 			return v.sentinel(g)
 		}
 		a := v.eval(i.X)

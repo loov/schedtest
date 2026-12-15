@@ -13,6 +13,7 @@ import (
 )
 
 type analysis struct {
+	globals      []initializer
 	functions    []*ssa.Function
 	interpret    bool
 	contexts     bool
@@ -81,9 +82,9 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						continue
 					}
 					if global, ok := (*op).(*ssa.Global); ok {
-						global.Pkg.Build()
+
 						load, ok := ins.(*ssa.UnOp)
-						if !ok || load.Op != token.MUL || !isSentinel(global) {
+						if !ok || load.Op != token.MUL || !a.global(global, cfg) {
 							report("unsupported mutable global " + global.String())
 						}
 						continue
@@ -92,10 +93,10 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					if !ok {
 						continue
 					}
-					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure) {
+					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure, root.Pkg, cfg) {
 						continue
 					}
-					if target.Pkg != nil && target.Pkg != root.Pkg && len(cfg.Replace) > 0 {
+					if target.Pkg != nil && len(cfg.Replace) > 0 {
 						key, sig := boundary(target)
 						if name, ok := cfg.Replace[key]; ok {
 							used[key] = true
