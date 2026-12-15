@@ -94,8 +94,8 @@ Its state IDs are local to that machine.
 ## Compiled blocks
 
 Run `go run github.com/loov/schedtest/cmd/schedtest explore -compiled .`
-to compile straight-line sequences of loads, stores, integer arithmetic
-and comparisons. The command builds a temporary test overlay. It leaves
+to compile straight-line sequences of loads, stores, slice indexing,
+integer arithmetic and comparisons. The command builds a temporary test overlay. It leaves
 the package files alone. Calls, branches and scheduling still use the
 interpreter. Compilation adds startup time, so measure the full test
 as well as the search. Use `m.CompiledBlocks` to see how many blocks a
@@ -109,7 +109,8 @@ with exhaustive execution.
 
 - `schedtest.DynamicOrder` compares successors in both orders. It also
   works with timers. Every clock advance clears the sleep set.
-- `schedtest.PartialOrder` uses inferred heap and clock access sets. The interpreter probes up to 16 variants per operation.
+- `schedtest.PartialOrder` uses inferred heap and clock access sets.
+  The interpreter probes up to 16 variants per operation.
   Operations on the same condition share a waiter set. If a step can
   move heap addresses, the search compares both orders directly.
   Wider choices conflict with everything. Probing can cost more than
@@ -117,33 +118,39 @@ with exhaustive execution.
 - `schedtest.DPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
   including on timed models. A clock advance wakes all sleeping choices.
   Try it when actors update disjoint slots.
-  A shared lock can make most steps dependent.
+  A shared lock can make most steps dependent. Channels, contexts,
+  reader locks, wait groups and Once currently make every step
+  dependent for access-based reductions.
 - `schedtest.Symmetry` is available for groups whose initial registers
   and continuations match. A live actor index distinguishes members.
-  Models using channels, contexts, reader locks, wait groups or Once
-  conservatively treat all steps as dependent for access-based reductions.
   For workers with private columns or reader slots, see
   [indexed workers](search.md#indexed-workers).
 
 ### Indexed slices
 
-When interchangeable actors capture a named integer ID, declare their
-parallel slices at the end of setup. For example, with a producer and
-three readers numbered from zero, use
-`model.Lanes(s, 1, readers)`. Actor 1 owns readers[0].
-Declare each parallel slice separately. The model pairs each slice
-element with its actor's continuation and wait state at every step.
-A serial symmetry walk keeps runnable snapshots along the current path
-and stores a sorted key per visited state.
+For one producer followed by three interchangeable readers, declare
+`model.Lanes(s, 1, readers)` at the end of setup. Actor 1 owns
+`readers[0]`. Repeat the declaration for each parallel slice.
 
-The model recognizes a captured index by its consecutive values.
-Keep the index fixed and use its named type only for the actor's own ID. The program and its
-checks must behave identically under every permutation of the declared
-actors and elements. Avoid storing actor IDs or pointers into the
-slices elsewhere. Only declare `model.Scratch(s, buf)` if every element
-is dead at every scheduling point, including in checks and callbacks.
-The search may clear this buffer between steps. A wrong declaration
-can hide failures. Run `Symmetry` with `Verify` on small inputs first.
+If the readers run the same closure and directly index captured
+slices with the same loop variable, use `model.InferLanes(s, 1, 3)`
+instead. It rejects computed indices and uses of the index outside
+a subscript. Use `m.Explain(schedtest.Options{Symmetry: true})` to see
+which captures and slices the model recognized.
+
+Keep the index fixed. If it has a named type, reserve the type for
+the actor's own ID. Other actors and checks must treat every permutation
+of workers and their data identically. Inference checks how the workers
+index the slices. It cannot prove that the entire program is symmetric.
+
+Only declare `model.Scratch(s, buf)` if every element is dead at every
+scheduling point. The interpreter rejects reads before an overwrite in
+the current step, including reads through aliases. Checks run at a step
+boundary and cannot depend on scratch.
+
+Run `Symmetry` with `Verify` on small inputs first. Verification
+replays adjacent swaps on the full graph and uses those swaps to
+compare reachable states independently of the sorted key.
 
 ## Check the interpreter
 
@@ -156,13 +163,28 @@ inputs or a path budget. The reference runner bypasses the optimized
 register instructions. Both runners share the SSA front end and
 synchronization rules.
 
+Run `go test ./model -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
+compare native Go, generated plans, full copies, interpreted registers
+and compiled blocks on small programs. Each input builds a test binary.
+The test compares observable traces and checks that all five runners
+detect a lost update and a blocked receive. Go minimizes failing inputs.
+
 ## State storage
 
 The setup heap stays at fixed addresses. After an actor allocates,
 the interpreter follows typed references from setup objects, stacks,
 deferred calls and timers. It copies reachable dynamic objects in
 reference order. An interior pointer keeps its offset. This makes
-equivalent heaps compare equal across allocation orders.
+equivalent heaps compare equal across allocation orders. Collection
+follows map values, buffered channel elements and interface receivers.
+Canceled contexts leave the active deadline list.
+
+A serial indexed symmetry search keeps runnable snapshots only along
+the current path. It reuses unchanged reader keys and keeps the sorted
+keys for visited states. For small fixed heaps, it can reuse an actor
+transition after matching the continuation, choice, time and every
+heap word touched by that transition. Use `Interpret: true` to bypass
+both the transition cache and compiled blocks.
 
 A state key includes the heap root and each actor's live registers,
 stack, pending calls and wait status. Changed pages update the path to
@@ -218,10 +240,6 @@ and signature mismatches fail compilation.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
   same limit per actor stack. A path also has instruction and call
   depth limits. Exceeding a limit fails the search.
-
-For maps, channels, contexts and boxed receivers, the model keeps heap
-addresses stable. Unreachable allocations still count toward the heap
-limit in these scenarios.
 
 Arbitrary external calls, mutable globals, raw `go` statements and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)

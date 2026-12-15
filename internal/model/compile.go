@@ -21,7 +21,7 @@ import (
 
 // Config controls compilation. Its zero value uses optimized state storage.
 type Config struct {
-	// Interpret bypasses compiled register blocks in a test overlay.
+	// Interpret bypasses compiled blocks and cached actor transitions.
 	Interpret bool
 	// Reference keeps a separate full copy of every visited prefix.
 	Reference bool
