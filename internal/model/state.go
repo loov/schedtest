@@ -430,8 +430,8 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		args = append(args, setup.handle(free.Type()))
 	}
 	args = append(args, 0)
-	if len(root.Params) == 2 {
-		value := setup.input(root.Params[1].Type(), a.input)
+	for i, param := range root.Params[1:] {
+		value := setup.input(param.Type(), a.inputs[i])
 		args = append(args, value)
 		if a.invariant != nil {
 			p.checks = append(p.checks, p.pack(p.function(a.invariant).id, value))

@@ -51,7 +51,7 @@ func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 
 // Compile loads the source of a named or inline scenario.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
-	plan, err := model.Config(cfg).Compile(setup, reflect.Value{})
+	plan, err := model.Config(cfg).Compile(setup)
 	m := modelMachine(plan)
 	if err == nil {
 		m.native = nativeRunner(plan, cfg, setup, nil)

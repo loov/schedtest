@@ -39,7 +39,7 @@ type Config struct {
 	Yield []string
 }
 
-func (cfg Config) Compile(scenario any, input reflect.Value) (machine Machine, err error) {
+func (cfg Config) Compile(scenario any, inputs ...reflect.Value) (machine Machine, err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("model: %v", e)
@@ -62,11 +62,11 @@ func (cfg Config) Compile(scenario any, input reflect.Value) (machine Machine, e
 	name := fn.Name()[strings.LastIndexByte(fn.Name(), '.')+1:]
 	dir := filepath.Dir(source)
 	list, _ := directories.LoadOrStore(dir, sync.OnceValues(func() (gosource.Package, error) { return gosource.List(dir) }))
-	inputs, err := list.(func() (gosource.Package, error))()
+	meta, err := list.(func() (gosource.Package, error))()
 	if err != nil {
 		return machine, err
 	}
-	paths, err := inputs.TestFiles(filepath.Base(source))
+	paths, err := meta.TestFiles(filepath.Base(source))
 	if err != nil {
 		return machine, err
 	}
@@ -100,7 +100,7 @@ func (cfg Config) Compile(scenario any, input reflect.Value) (machine Machine, e
 	if err != nil {
 		return machine, err
 	}
-	a.input = input
+	a.inputs = inputs
 	return build(root, cfg, a), nil
 }
 

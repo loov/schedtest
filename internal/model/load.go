@@ -44,12 +44,16 @@ func (l *loader) Import(path string) (*types.Package, error) {
 	if pkg := l.local[path]; pkg != nil {
 		return pkg.Pkg, nil
 	}
-	if l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/")) && path != "github.com/loov/schedtest" && path != "github.com/loov/schedtest/model" {
+	// The object driver registers actors in the caller's scenario. Its
+	// generic body must be available even across a module boundary.
+	driver := path == "github.com/loov/schedtest/object"
+	local := l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
+	if driver || local && path != "github.com/loov/schedtest" && path != "github.com/loov/schedtest/model" {
 		meta, err := gosource.Resolve(l.dir, path)
 		if err != nil {
 			return nil, err
 		}
-		if meta.Module != nil && meta.Module.Path == l.module {
+		if driver || meta.Module != nil && meta.Module.Path == l.module {
 			if len(meta.CgoFiles) > 0 || len(meta.GoFiles) == 0 {
 				return nil, fmt.Errorf("model: cannot load Go source for %s", path)
 			}

@@ -54,10 +54,24 @@ func (h *History[I, O]) Operations() []Operation[I, O] {
 // sequential specification. Inputs and outputs may be booleans, integers,
 // strings, arrays or structs of those values with exported fields.
 func CompileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), setup func(*Scenario, *History[I, O])) (Machine[ModelState], error) {
+	return compileLinear(cfg, initial, step, setup, setup)
+}
+
+// CompileLinearCase supplies a fresh copy of input to each execution.
+// T follows the same restrictions as a non-pointer CompileCase input.
+func CompileLinearCase[S comparable, I any, O comparable, T any](cfg ModelConfig, initial S, step func(S, I) (S, O), input T, setup func(*Scenario, *History[I, O], *T)) (Machine[ModelState], error) {
+	saved := input
+	return compileLinear(cfg, initial, step, setup, func(s *Scenario, h *History[I, O]) {
+		x := input
+		setup(s, h, &x)
+	}, reflect.ValueOf(&saved))
+}
+
+func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), extra ...reflect.Value) (Machine[ModelState], error) {
 	if step == nil {
 		return Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
 	}
-	p, err := model.Config(cfg).Compile(setup, reflect.ValueOf([]Operation[I, O]{}))
+	p, err := model.Config(cfg).Compile(source, append([]reflect.Value{reflect.ValueOf([]Operation[I, O]{})}, extra...)...)
 	if err != nil {
 		return Machine[ModelState]{}, err
 	}

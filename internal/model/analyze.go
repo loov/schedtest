@@ -21,7 +21,7 @@ type analysis struct {
 	tables       []dispatch
 	hasBacking   bool
 	guarded      bool
-	input        reflect.Value
+	inputs       []reflect.Value
 	invariant    *ssa.Function
 	timed        bool
 	yields       map[*ssa.Function]bool
