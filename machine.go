@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/loov/schedtest/internal/scheduler"
 )
+
+// ErrStorageLimit means the machine exceeded Options.MaxBytes.
+var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 
 // Access uses one bit per resource to track reads and writes through
 // the next scheduling point. Include every variant and any effects on
@@ -38,6 +42,8 @@ type Machine[S comparable] struct {
 	Delay func(S) time.Duration
 	// Site locates a step in the source for failure reports.
 	Site func(S, int) string
+	// StorageBytes estimates the retained snapshot payload in bytes.
+	StorageBytes func() int64
 	// Changes describes a transition for a diagnostic replay of opaque states.
 	Changes func(S, S) []Change
 	// History annotates the final failure replay with synchronization events.
@@ -139,6 +145,27 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.policy() && (opts.Compact || opts.Symmetry || opts.PartialOrder) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
 		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
+	if opts.MaxBytes != 0 {
+		if opts.MaxBytes < 0 || m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1 || m.Eventually != nil {
+			return Stats{}, fmt.Errorf("schedtest: MaxBytes requires a positive limit and a serial safety machine with storage accounting")
+		}
+		used := m.StorageBytes
+		if used() > opts.MaxBytes {
+			return Stats{}, ErrStorageLimit
+		}
+		check := m.Check
+		m.Check = func(s S) error {
+			if check != nil {
+				if err := check(s); err != nil {
+					return err
+				}
+			}
+			if used() > opts.MaxBytes {
+				return ErrStorageLimit
+			}
+			return nil
+		}
+	}
 	if opts.Verify {
 		return m.verify(opts)
 	}
@@ -184,6 +211,10 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		}
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
+	if opts.MaxBytes > 0 && (err == ErrStorageLimit || err == nil && m.StorageBytes() > opts.MaxBytes) {
+		x.stats.Complete = false
+		return x.stats, ErrStorageLimit
+	}
 	if err != nil {
 		if route == nil && !x.tracing {
 			x.finish()

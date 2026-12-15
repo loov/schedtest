@@ -21,12 +21,6 @@ func (s *image) copyAll() *image {
 	return &n
 }
 
-func (s *image) record() State {
-	id := State(len(s.images))
-	s.images = append(s.images, s)
-	return id
-}
-
 // Compare externally visible behavior on every prefix, including paths
 // that would normally stop at a previously visited optimized state.
 // Heap addresses and intern IDs are private to each runner.

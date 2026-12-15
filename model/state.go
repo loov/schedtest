@@ -17,6 +17,7 @@ type word = int64
 
 type program struct {
 	reference bool
+	retained  int64
 	analysis
 	mu              sync.Mutex
 	scratch         []byte
@@ -48,6 +49,7 @@ func (p *program) str(s string) word {
 	}
 	id := word(len(p.text))
 	p.text = append(p.text, s)
+	p.retained += int64(len(s))
 	p.strings[s] = id
 	return id
 }
@@ -70,6 +72,7 @@ func (p *program) pack(xs ...word) word {
 		return id
 	}
 	id := word(len(p.values))
+	p.retained += int64(2 * len(k))
 	p.tuples[string(k)] = id
 	p.values = append(p.values, p.words.save(xs))
 	return id
@@ -184,6 +187,7 @@ func (p *program) save(t *thread) {
 		t.frames = shared
 	} else {
 		// Popped frames in the backing array may still refer to locals.
+		p.retained += bytesOf(t.frames)
 		t.frames = p.frames.save(t.frames)
 		p.continuations[t.frameID] = t.frames
 	}
@@ -218,6 +222,7 @@ func (s *image) freeze() State {
 		return id
 	}
 	id := s.record()
+	s.retained += int64(len(k))
 	s.states[string(k)] = id
 	return id
 }
@@ -423,6 +428,15 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.images[state].offer(id)
+	}
+	m.StorageBytes = func() int64 {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		n := p.retained
+		if s.peer != nil {
+			n += s.peer.retained
+		}
+		return n
 	}
 	m.Changes = p.changes
 	m.History = p.history

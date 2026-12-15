@@ -42,6 +42,7 @@ type Options struct {
 	Schedule        string              // run only this sequence of choices
 	Replay          bool                // run a Plan with goroutines
 	Exhaustive      bool                // disable state merging
+	MaxBytes        int64               // estimated retained snapshot bytes, zero for no limit
 	MaxRuns         int                 // maximum paths to try, zero for no limit
 	MaxSteps        int                 // maximum steps per path, default 1000
 	Trace           func(path []Choice) // called after each path
@@ -130,6 +131,9 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	}
 	if opts.Checkpoint != nil {
 		return Stats{}, fmt.Errorf("schedtest: checkpoint requires value machine")
+	}
+	if opts.MaxBytes != 0 {
+		return Stats{}, fmt.Errorf("schedtest: MaxBytes requires snapshot storage accounting")
 	}
 	if opts.WeakFair {
 		return Stats{}, fmt.Errorf("schedtest: weak fairness requires a value machine")

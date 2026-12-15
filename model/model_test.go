@@ -562,3 +562,26 @@ func TestIndependentSlots(t *testing.T) {
 		t.Fatal(st)
 	}
 }
+
+func TestStorageLimit(t *testing.T) {
+	for _, cfg := range []model.Config{{}, {Compare: true}, {Reference: true}} {
+		m, err := cfg.Compile(transfer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		initial := m.StorageBytes()
+		if initial == 0 {
+			t.Fatal("unaccounted initial state")
+		}
+		stats, err := m.Explore(schedtest.Options{MaxBytes: initial})
+		if err != schedtest.ErrStorageLimit || stats.Complete || m.StorageBytes() <= initial {
+			t.Fatal(stats, err)
+		}
+		if _, err := m.Explore(schedtest.Options{MaxBytes: 1}); err != schedtest.ErrStorageLimit {
+			t.Fatal(err)
+		}
+		if st, err := m.Explore(schedtest.Options{}); err != nil || !st.Complete {
+			t.Fatal(st, err)
+		}
+	}
+}

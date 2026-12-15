@@ -15,6 +15,7 @@ func (p *program) intern(data page) word {
 		return id
 	}
 	id := word(len(p.blocks))
+	p.retained += 2 * int64(reflect.TypeFor[page]().Size())
 	p.pages[data] = id
 	p.blocks = append(p.blocks, data)
 	return id
@@ -116,4 +117,26 @@ func (a *arena[T]) save(src []T) []T {
 	*a = (*a)[n:]
 	copy(dst, src)
 	return dst
+}
+
+// Count snapshot payload, excluding map buckets, spare capacity, compiler
+// metadata and the traversal's own visited set.
+func bytesOf[T any](items []T) int64 { return int64(len(items)) * int64(reflect.TypeFor[T]().Size()) }
+
+func (s *image) record() State {
+	s.retained += int64(reflect.TypeFor[image]().Size()) + bytesOf(s.actors) + bytesOf(s.timers) + bytesOf(s.flat)
+	if s.flat != nil || len(s.images) == 0 || len(s.objects) > s.fixed {
+		s.retained += bytesOf(s.objects)
+	}
+	if s.flat != nil {
+		for _, t := range s.actors {
+			s.retained += bytesOf(t.stack) + bytesOf(t.frames)
+			for _, f := range t.frames {
+				s.retained += bytesOf(f.regs) + bytesOf(f.defers)
+			}
+		}
+	}
+	id := State(len(s.images))
+	s.images = append(s.images, s)
+	return id
 }
