@@ -149,6 +149,12 @@ Use one order reduction at a time, without Compact or Symmetry.
   `Access` must include the reads of disabled actors' guards and any
   reads by the checks. Disjoint steps must preserve those dependencies.
   The copied interpreter supplies this information for its own checks.
+  It tracks buffered channel readiness, queued writers and map keys.
+  Different keys can share a dependency bit. A whole-map operation
+  conflicts with every key. An unbuffered handoff can advance two
+  actors, so DPOR treats it as a conflict.
+  With `Symmetry`, DPOR merges canonical states. On a repeated visit
+  it backtracks conservatively because actor numbers can change.
 
 ### Indexed workers
 

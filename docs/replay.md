@@ -49,7 +49,8 @@ to run the files on disk. [Copied method tests](model.md) load their
 source directly and need no overlay.
 
 A reproduced failure still exits nonzero. Minimization tries deleting
-steps while preserving the failure. The search stops after
+steps and grouping consecutive runs of the same actor. It replays each
+candidate and checks the failure signature. The search stops after
 at most 256 attempts, so the result may still contain unnecessary steps.
 A shorter prefix can strand a native waiter. In that case, provide a
 [Stop callback](goroutines.md#blocking-calls) so the search can try it.
@@ -68,13 +69,17 @@ if errors.As(err, &failure) {
 }
 ```
 
-`Path` holds the original schedule. If the search found a shorter one,
+`Path` holds the original schedule. If the search found a shorter one
+or a schedule of the same length with fewer actor switches,
 `Shorter` holds it. Use `Cause` to inspect the underlying error. See
 [TestShorter](../examples/race/race_test.go) for a replay of the result.
 
 - `failure.WriteHTML(w)` writes a standalone report. It links fields to
   their last observed changes and can include private test data.
-  Copied methods also record synchronization events and draw blocked
+  Select a step to follow earlier steps of that actor, shared writes
+  it observed and notifications that woke it. The checkbox hides
+  unrelated steps. Copied methods show source lines and live scalar
+  values. They also record synchronization events and draw blocked
   actors and resources using [layout](https://github.com/loov/layout).
 - `failure.WriteWaitGraph(w)` writes just the SVG. A mutex points to its
   last observed acquirer. Go permits a different goroutine to unlock

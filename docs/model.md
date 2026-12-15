@@ -64,15 +64,16 @@ for direct control over the search.
 ## What runs
 
 The first test loads the active Go files with the Go toolchain and
-builds the package's SSA once. Keep the sources available when running
+type-checks imports from the same Go module. It builds their SSA bodies
+as the scenario reaches them. Keep the sources available when running
 a test binary. The interpreter executes setup, then explores choices
 from copies of the heap, actor stacks, timers and wait queues. Registers
 and slices keep their values and aliases across a step. Each machine
 retains its unique snapshots until the machine is collected.
 
 An actor starts at its registration label. It runs until a lock attempt,
-a condition wait, a signal choice, a channel operation, a sleep,
-an explicit `Step` or
+a condition wait, a signal choice, a channel operation, an atomic
+operation, a sleep, an explicit `Step` or
 `Choose`, or its return. Add explicit steps to expose interleavings
 between ordinary reads and writes. The interpreter does not preempt
 each memory access or detect data races.
@@ -207,7 +208,7 @@ and call paths. To model a deterministic result, define a function in
 the test package with the same signature and name it explicitly.
 
 ```go
-cfg := model.Config{Replace: map[string]string{"strconv.Itoa": "fixedCode"}}
+cfg := model.Config{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
 plan, err := cfg.Compile(setup)
 ```
 
@@ -215,20 +216,36 @@ The replacement applies only to this compilation. Check that the
 substitute covers every input the scenario can reach. Unused entries
 and signature mismatches fail compilation.
 
+For a method, use `"import/path.Type.Method"` and give the replacement
+the receiver as its first parameter. For methods in the scenario
+package use the package name in place of its import path. Calls into
+other modules require a replacement or a built-in model.
+
+A global initialized with a scalar constant or `make(chan T, n)` can
+be read in a scenario. The capacity must be constant. An unconditional
+`close` in a simple `init` is supported. The model creates a fresh
+channel per search. It does not execute arbitrary initialization code.
+For an error that only needs identity comparisons, list its qualified
+name in `Config.Sentinels`.
+
 ## Scope
 
-- Same-package functions and methods, closures, ordinary returns and
+- Same-module functions and methods, closures, ordinary returns and
   defers, integer and string operations, structs, arrays, pointers and
   slices. Slice growth uses doubling or the requested size, whichever
   is larger. Avoid tests that depend on the allocator's choice of capacity.
 - `sync.Mutex`, `sync.Cond` with a mutex, `sync.RWMutex` lock and unlock
   operations, `sync.Once.Do` and `sync.WaitGroup` Add, Done and Wait.
   Register actors in setup. Use wait groups according to the Go contract.
+- Integer functions in `sync/atomic`, typed integers, `atomic.Bool` and
+  `atomic.Pointer[T]`. Operations in actors are sequentially consistent
+  scheduling points. Setup and invariant reads run without yielding.
+  `atomic.Value` and unsafe pointer conversions are outside the model.
 - Buffered and unbuffered channels, close, comma-ok receives and select.
   Each ready case and unbuffered partner is a choice. Setup must not block.
 - `context.Background`, `TODO`, `WithCancel`, `WithTimeout`, `WithDeadline`
   and the resulting Done, Deadline, Err and cancel operations.
-- Same-package concrete methods called through nonempty interfaces.
+- Same-module concrete methods called through nonempty interfaces.
   Maps with integer, string or boolean keys use sorted iteration. A range
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
