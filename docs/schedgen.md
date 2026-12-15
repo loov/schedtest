@@ -137,6 +137,11 @@ zero frame starts at the first step. A completed frame has PC `-1`.
 Replacing these functions changes only the value search. Clear or rebuild
 `Mutation`, `Access`, `Canonical` and `Representative` before using reductions.
 
+For a larger example, follow the [row buffer](../examples/rowbuffer/).
+Its two writers fill separate columns. The readers can reuse a slot only
+after consuming a complete row. Cancellation and a timeout can race for
+the lock while both readers and a writer wait.
+
 ## State encoders
 
 To use generated frames with `Run.Go`, allocate one per actor.
