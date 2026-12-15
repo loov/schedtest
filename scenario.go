@@ -97,3 +97,8 @@ func Test(t *testing.T, scenario any, options ...Option) Stats {
 		return Stats{}
 	}
 }
+
+// Violation identifies a generated invariant by source and expression.
+type Violation string
+
+func (v Violation) Error() string { return "invariant failed at " + string(v) }

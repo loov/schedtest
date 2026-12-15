@@ -9,7 +9,7 @@ import (
 )
 
 func TestExamplesCurrent(t *testing.T) {
-	for _, name := range []string{"counter", "mailbox"} {
+	for _, name := range []string{"counter", "mailbox", "race"} {
 		dir := filepath.Join("..", "..", "examples", name)
 		src, err := os.ReadFile(filepath.Join(dir, "actors.go"))
 		if err != nil {

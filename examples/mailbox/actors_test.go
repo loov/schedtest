@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -45,5 +46,27 @@ func TestNativeMailbox(t *testing.T) {
 	})
 	if !stats.Complete || stats.Runs != 2 {
 		t.Fatal(stats)
+	}
+}
+
+func TestCopies(t *testing.T) {
+	compare(t, NewDelivery())
+	compare(t, NewContended())
+	compare(t, NewTimed())
+	p := NewStuck()
+	s := p.Resume(p.Initial, schedtest.Choice{})
+	if _, n := p.Offer(s, 0); n != 0 || p.Terminal(s) == nil {
+		t.Fatal(s)
+	}
+}
+
+func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
+	t.Helper()
+	var paths [2][][]schedtest.Choice
+	for i := range paths {
+		schedtest.Test(t, p, schedtest.WithOptions(schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) { paths[i] = append(paths[i], path) }}))
+	}
+	if !reflect.DeepEqual(paths[0], paths[1]) {
+		t.Fatal(paths)
 	}
 }

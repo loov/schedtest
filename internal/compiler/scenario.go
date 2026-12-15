@@ -1,0 +1,274 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+	"maps"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type group struct {
+	delay    time.Duration
+	actor    *program
+	label    string
+	start, n int
+}
+
+type scenario struct {
+	timed  bool
+	name   string
+	groups []group
+	checks []string
+	count  int
+}
+
+func (q *scenario) add(p *program, name string, count int) {
+	q.groups = append(q.groups, group{actor: p, label: name, start: q.count, n: count})
+	q.count += count
+}
+
+func (s *source) position(n ast.Node) string {
+	pos := s.fs.Position(n.Pos())
+	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+}
+
+func (s *source) count(e ast.Expr) int {
+	v := s.info.Types[e].Value
+	if v != nil && v.Kind() == constant.Int {
+		if n, ok := constant.Int64Val(v); ok && n > 0 && n <= 1<<20 {
+			return int(n)
+		}
+	}
+	s.fail(e, "expected a positive constant group size up to 1048576")
+	return 0
+}
+
+// Use go/types to distinguish scenario variables from other free variables.
+// Only scenario variables can become shared fields.
+func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
+	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
+	if fn.Recv != nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Scenario" || sig.Results().Len() != 0 {
+		s.fail(fn, "expected func(*schedtest.Scenario)")
+	}
+	q := scenario{name: fn.Name.Name}
+	world := program{source: s, world: q.name + "World", names: map[types.Object]string{}}
+	for _, st := range fn.Body.List {
+		if d, ok := st.(*ast.DeclStmt); ok {
+			decl := d.Decl.(*ast.GenDecl)
+			if decl.Tok != token.VAR || q.count != 0 {
+				s.fail(d, "declare shared variables first")
+			}
+			for _, spec := range decl.Specs {
+				v := spec.(*ast.ValueSpec)
+				if len(v.Values) != 0 {
+					s.fail(v, "expected zero-initialized shared variables")
+				}
+				for _, id := range v.Names {
+					obj := s.info.Defs[id]
+					if !scalar(obj.Type()) || id.Name == "_" {
+						s.fail(id, "expected shared int, bool or string")
+					}
+					world.fields = append(world.fields, variable{id.Name, obj.Type().String()})
+					world.names[obj] = "w." + id.Name
+				}
+			}
+			continue
+		}
+		n := 1
+		if loop, ok := st.(*ast.RangeStmt); ok {
+			if loop.Key != nil || len(loop.Body.List) != 1 {
+				s.fail(loop, "expected for range N with one Go call")
+			}
+			n = s.count(loop.X)
+			st = loop.Body.List[0]
+		}
+		expr, ok := st.(*ast.ExprStmt)
+		if !ok {
+			s.fail(st, "expected Go, Group or Invariant")
+		}
+		call, ok := expr.X.(*ast.CallExpr)
+		if !ok {
+			s.fail(st, "expected a scenario call")
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			s.fail(call, "expected a scenario method")
+		}
+		recv, ok := sel.X.(*ast.Ident)
+		if !ok || s.info.Uses[recv] != sig.Params().At(0) || len(call.Args) == 0 {
+			s.fail(call, "expected scenario receiver")
+		}
+		lit, ok := call.Args[len(call.Args)-1].(*ast.FuncLit)
+		if !ok {
+			s.fail(call, "expected an inline function")
+		}
+		switch sel.Sel.Name {
+		case "Invariant":
+			if n != 1 || len(lit.Body.List) != 1 {
+				s.fail(lit, "expected one return expression")
+			}
+			ret, ok := lit.Body.List[0].(*ast.ReturnStmt)
+			if !ok || len(ret.Results) != 1 {
+				s.fail(lit, "expected one return expression")
+			}
+			check := world.expr(ret.Results[0])
+			q.checks = append(q.checks, fmt.Sprintf("if !(%s){return schedtest.Violation(%q)}\n", check, s.position(call)+" "+check))
+		case "Group", "Go":
+			if sel.Sel.Name == "Group" {
+				if n != 1 {
+					s.fail(st, "nested group")
+				}
+				n = s.count(call.Args[1])
+			}
+			label := s.info.Types[call.Args[0]].Value
+			if label == nil || label.Kind() != constant.String {
+				s.fail(call, "expected constant actor name")
+			}
+			p := &program{source: s, name: fmt.Sprintf("%sActor%d", q.name, len(q.groups)), world: world.world, fields: world.fields, names: maps.Clone(world.names)}
+			a := s.info.TypeOf(lit).(*types.Signature).Params().At(0)
+			p.names[a] = "a"
+			p.private(lit.Body)
+			p.entry = p.block(lit.Body, -1, -1)
+			p.validate(lit)
+			q.add(p, constant.StringVal(label), n)
+		default:
+			s.fail(call, "unsupported scenario method")
+		}
+	}
+	if q.count == 0 {
+		s.fail(fn, "scenario has no actors")
+	}
+	fmt.Fprintf(b, "type %s struct{\n", world.world)
+	for _, v := range world.fields {
+		fmt.Fprintf(b, "%s %s\n", v.name, v.typ)
+	}
+	b.WriteString("}\n")
+	world.writeWorld(b)
+	for _, g := range q.groups {
+		g.actor.writeFrame(b)
+	}
+	q.write(b)
+}
+
+// A directive can also compose separately declared actors.
+func (s *source) plans(b *bytes.Buffer, file *ast.File, actors map[string]*program) {
+	for _, doc := range file.Comments {
+		for _, c := range doc.List {
+			if !strings.HasPrefix(c.Text, "//schedtest:scenario ") {
+				continue
+			}
+			args := strings.Fields(c.Text)
+			if len(args) < 3 || !token.IsIdentifier(args[1]) {
+				s.fail(c, "expected scenario name and actors")
+			}
+			q := scenario{name: args[1]}
+			for _, arg := range args[2:] {
+				arg, duration, timed := strings.Cut(arg, "@")
+				name, count, many := strings.Cut(arg, "*")
+				p := actors[name]
+				if p == nil || q.count > 0 && q.groups[0].actor.world != p.world {
+					s.fail(c, "expected actors sharing a world")
+				}
+				n := 1
+				if many {
+					v, err := strconv.Atoi(count)
+					if err != nil || v < 1 || v > 1<<20 {
+						s.fail(c, "invalid actor count")
+					}
+					n = v
+				}
+				q.add(p, name, n)
+				if timed {
+					d, err := time.ParseDuration(duration)
+					if err != nil || d <= 0 || many {
+						s.fail(c, "expected Actor@positive-duration")
+					}
+					q.timed = true
+					s.timed = true
+					q.groups[len(q.groups)-1].delay = d
+				}
+				if p.controlled && q.count > 64 {
+					s.fail(c, "synchronized scenarios support up to 64 actors")
+				}
+			}
+			q.write(b)
+		}
+	}
+}
+
+func (q *scenario) dispatch(b *bytes.Buffer, body func(group, string) string) {
+	b.WriteString("switch{\n")
+	for j, g := range q.groups {
+		fmt.Fprintf(b, "case id<%d:\n%s\n", g.start+g.n, body(g, fmt.Sprintf("s.A%d[id-%d]", j, g.start)))
+	}
+	b.WriteString("default:panic(\"invalid actor\")}\n")
+}
+
+func (q *scenario) write(b *bytes.Buffer) {
+	p := q.groups[0].actor
+	state := q.name + "State"
+	fmt.Fprintf(b, "type %s struct{World %s\n", state, p.snapshot())
+	for j, g := range q.groups {
+		if g.delay != 0 {
+			fmt.Fprintf(b, "Timer%d time.Duration\n", g.start)
+		}
+		fmt.Fprintf(b, "A%d [%d]%sFrame\n", j, g.n, g.actor.name)
+	}
+	fmt.Fprintf(b, "}\nfunc New%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", q.name, state, state, q.count)
+	q.clock(b, state)
+	fmt.Fprintf(b, "plan.Offer=func(s %s,id int)(string,int){\n", state)
+	q.dispatch(b, func(g group, f string) string {
+		prefix := ""
+		if g.delay != 0 {
+			prefix = fmt.Sprintf("if s.Timer%d>0{return \"\",0};if s.Timer%d==0{return %q,1}\n", g.start, g.start, "fire "+g.label)
+		}
+		if p.controlled {
+			return prefix + "return " + f + ".Offer(&s.World,id)"
+		}
+		return prefix + "return " + f + ".Offer()"
+	})
+	fmt.Fprintf(b, "}\nplan.Resume=func(s %s,c schedtest.Choice)%s{id:=c.Actor\n", state, state)
+	q.advance(b)
+	q.dispatch(b, func(g group, f string) string {
+		prefix := ""
+		if g.delay != 0 {
+			prefix = fmt.Sprintf("if s.Timer%d==0{s.Timer%d=-1;return s}\n", g.start, g.start)
+		}
+		if p.controlled {
+			return prefix + f + ".Resume(&s.World,id,c.Variant)"
+		}
+		return prefix + f + ".Resume(&s.World,c.Variant)"
+	})
+	b.WriteString("return s}\n")
+	if len(q.checks) > 0 {
+		fmt.Fprintf(b, "check:=func(w *%s)error{_ = w\n%s return nil}\nplan.Check=func(s %s)error{return check(&s.World)}\n", p.world, strings.Join(q.checks, ""), state)
+	}
+	if p.controlled {
+		fmt.Fprintf(b, "plan.Terminal=func(s %s)error{\n", state)
+		for j, g := range q.groups {
+			fmt.Fprintf(b, "for i:=range s.A%d{if s.A%d[i].PC>=0{return schedtest.Deadlock(i+%d)}}\n", j, j, g.start)
+		}
+		fmt.Fprintf(b, "return nil}\nplan.Setup=func(r *schedtest.Run){w:=New%s(r)\n", p.worldType())
+	} else {
+		fmt.Fprintf(b, "plan.Setup=func(r *schedtest.Run){w:=new(%s)\n", p.world)
+	}
+	b.WriteString("r.State=w.EncodeState\n")
+	if len(q.checks) > 0 {
+		b.WriteString("r.Check=func()error{return check(w)}\n")
+	}
+	for _, g := range q.groups {
+		if g.delay != 0 {
+			fmt.Fprintf(b, "r.AfterFunc(%q,%d,func(a *schedtest.Actor){new(%sFrame).Run(a,w)})\n", g.label, g.delay, g.actor.name)
+			continue
+		}
+		fmt.Fprintf(b, "for range %d{r.Go(func(a *schedtest.Actor){new(%sFrame).Run(a,w)})}\n", g.n, g.actor.name)
+	}
+	b.WriteString("}\nreturn plan}\n")
+}

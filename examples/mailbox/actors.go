@@ -32,3 +32,8 @@ func Send(a *schedtest.Actor, w *Mailbox) {
 	w.Sent = true
 	w.ready.Signal()
 }
+
+//schedtest:scenario Delivery Receive Send
+//schedtest:scenario Contended Receive*2 Send*2
+//schedtest:scenario Stuck Receive
+//schedtest:scenario Timed Receive Send@1ms Send@2ms

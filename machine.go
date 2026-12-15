@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 )
 
 // Machine explores schedules by copying S, which holds the shared state and
@@ -20,6 +21,10 @@ type Machine[S comparable] struct {
 	Resume func(S, Choice) S
 	// Check runs after every transition, including visits to known states.
 	Check func(S) error
+	// Terminal checks for deadlock when no actor can run.
+	Terminal func(S) error
+	// Delay offers a positive clock advance after the actor choices.
+	Delay func(S) time.Duration
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -84,8 +89,23 @@ func (x *traversal[S]) finish() {
 // an error means another branch exists beyond the caller's run limit.
 func (x *traversal[S]) visit(state S) (bool, error) {
 	leaf := true
-	for actor := range x.machine.Actors {
-		label, count := x.machine.Offer(state, actor)
+	for actor := 0; actor <= x.machine.Actors; actor++ {
+		var c Choice
+		var count int
+		if actor == x.machine.Actors {
+			if x.machine.Delay == nil {
+				break
+			}
+			d := x.machine.Delay(state)
+			if d <= 0 {
+				break
+			}
+			c = Choice{Actor: -1, Delay: d}
+			count = 1
+		} else {
+			c.Actor = actor
+			c.Label, count = x.machine.Offer(state, actor)
+		}
 		if count < 0 {
 			return false, fmt.Errorf("negative variant count for actor %d", actor)
 		}
@@ -97,7 +117,7 @@ func (x *traversal[S]) visit(state S) (bool, error) {
 			if len(x.path) >= x.opts.MaxSteps {
 				return false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
 			}
-			c := Choice{Actor: actor, Label: label, Variant: v}
+			c.Variant = v
 			x.path = append(x.path, c)
 			x.stats.Steps++
 			next := x.machine.Resume(state, c)
@@ -118,6 +138,11 @@ func (x *traversal[S]) visit(state S) (bool, error) {
 		}
 	}
 	if leaf {
+		if x.machine.Terminal != nil {
+			if err := x.machine.Terminal(state); err != nil {
+				return false, err
+			}
+		}
 		x.finish()
 	}
 	return true, nil

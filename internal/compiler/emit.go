@@ -22,6 +22,7 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 		b.WriteString("}\n")
 		return
 	}
+	p.writeSnapshot(b)
 	name := p.worldType()
 	fmt.Fprintf(b, "type %s struct{\n", name)
 	mu := ""
@@ -87,6 +88,7 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 		i.writeAction(b)
 	}
 	b.WriteString("}}}\n")
+	p.writeSyncResume(b, name)
 }
 
 func writeValue(b *bytes.Buffer, receiver string, v variable) {
@@ -108,15 +110,7 @@ func (i instruction) writeAction(b *bytes.Buffer) {
 // transition function. Renumber the entry gate to PC zero so a zero
 // frame can immediately offer its first operation.
 func (p *program) writeResumable(b *bytes.Buffer, name string) {
-	swap := func(pc int) int {
-		if pc == p.entry {
-			return 0
-		}
-		if pc == 0 {
-			return p.entry
-		}
-		return pc
-	}
+	swap := p.pc
 	fmt.Fprintf(b, "\nfunc(f *%s) Offer() (string,int){ switch f.PC{\n", name)
 	for pc, i := range p.code {
 		if i.variants > 0 {
@@ -161,4 +155,14 @@ func(f *%s) Resume(w *%s, variant int){
 		i.writeAction(b)
 	}
 	fmt.Fprintf(b, "default:return}}\n*f=%s{PC:-1}\n}\n", name)
+}
+
+func (p *program) pc(pc int) int {
+	if pc == p.entry {
+		return 0
+	}
+	if pc == 0 {
+		return p.entry
+	}
+	return pc
 }

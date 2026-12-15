@@ -1,0 +1,112 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+)
+
+func (p *program) snapshot() string {
+	if p.controlled {
+		return p.world + "Snapshot"
+	}
+	return p.world
+}
+
+func (p *program) writeSnapshot(b *bytes.Buffer) {
+	fmt.Fprintf(b, "type %s struct{\n", p.snapshot())
+	for _, v := range p.fields {
+		typ := v.typ
+		switch typ {
+		case "sync.Mutex":
+			typ = "schedtest.LockState"
+		case "sync.Cond":
+			typ = "schedtest.Waiters"
+		}
+		fmt.Fprintf(b, "%s %s\n", v.name, typ)
+	}
+	b.WriteString("}\n")
+}
+
+func (p *program) lock() string {
+	for _, v := range p.fields {
+		if v.typ == "sync.Mutex" {
+			return "w." + v.name
+		}
+	}
+	return ""
+}
+
+func (i instruction) receiver() string { return strings.Split(i.stmt, ".")[1] }
+
+// Wait releases the lock before parking, so resuming it only needs to
+// reacquire the lock. Signal yields when it has a choice of waiters.
+func (p *program) syncOffer(i instruction) string {
+	switch i.method {
+	case "Lock":
+		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver(), p.lock())
+	case "Wait":
+		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver(), i.receiver(), p.lock())
+	case "Signal":
+		return fmt.Sprintf("return %q,w.%s.Count(%s)", "signal "+i.receiver(), i.receiver(), p.lock())
+	}
+	return fmt.Sprintf("return %s,%d", i.label, i.variants)
+}
+
+func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
+	fmt.Fprintf(b, "func(f *%s) Offer(w *%s,id int)(string,int){switch f.PC{\n", name, p.snapshot())
+	for pc, i := range p.code {
+		if i.gate() {
+			fmt.Fprintf(b, "case %d:%s\n", p.pc(pc), p.syncOffer(i))
+		}
+	}
+	b.WriteString("case -1:return \"\",0\ndefault:panic(\"invalid frame position\")}}\n")
+	fmt.Fprintf(b, "func(f *%s) Resume(w *%s,id,variant int){\nif _,n:=f.Offer(w,id);variant<0||variant>=n{panic(\"invalid variant\")}\n", name, p.snapshot())
+	p.writeTemps(b)
+	b.WriteString("switch f.PC{\n")
+	for pc, i := range p.code {
+		if !i.gate() {
+			continue
+		}
+		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
+		switch i.method {
+		case "Lock", "Wait":
+			i.stmt = p.lock() + ".Lock()"
+		case "Signal":
+			i.stmt = fmt.Sprintf("w.%s.Signal(%s,variant)", i.receiver(), p.lock())
+		}
+		i.next = p.pc(i.next)
+		i.writeAction(b)
+	}
+	b.WriteString("}\nfor f.PC>=0{switch f.PC{\n")
+	unlock := false
+	for pc, i := range p.code {
+		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
+		if i.gate() {
+			p.clearDead(b, i)
+			switch i.method {
+			case "Wait":
+				fmt.Fprintf(b, "w.%s.Wait(&%s,id)\n", i.receiver(), p.lock())
+			case "Signal":
+				fmt.Fprintf(b, "if w.%s.Count(%s)>1{return}\nw.%s.Signal(%s,0)\nf.PC=%d\n", i.receiver(), p.lock(), i.receiver(), p.lock(), p.pc(i.next))
+				continue
+			}
+			b.WriteString("return\n")
+			continue
+		}
+		if strings.HasPrefix(i.stmt, "defer ") {
+			unlock = true
+			i.stmt = ""
+		}
+		if i.method == "Broadcast" {
+			i.stmt = fmt.Sprintf("w.%s.Broadcast(%s)", i.receiver(), p.lock())
+		}
+		i.next, i.other = p.pc(i.next), p.pc(i.other)
+		i.writeAction(b)
+	}
+	b.WriteString("default:panic(\"invalid frame position\")}}\n")
+	if unlock {
+		fmt.Fprintln(b, p.lock()+".Unlock()")
+	}
+	fmt.Fprintf(b, "*f=%s{PC:-1}}\n", name)
+}

@@ -2,8 +2,17 @@
 
 package mailbox
 
-import "github.com/loov/schedtest"
+import (
+	"github.com/loov/schedtest"
+	"time"
+)
 
+type MailboxSnapshot struct {
+	mu       schedtest.LockState
+	ready    schedtest.Waiters
+	Sent     bool
+	Received bool
+}
 type MailboxControlled struct {
 	mu       *schedtest.Mutex
 	ready    *schedtest.Cond
@@ -55,6 +64,55 @@ func (f *ReceiveFrame) Run(a *schedtest.Actor, w *MailboxControlled) {
 		}
 	}
 }
+func (f *ReceiveFrame) Offer(w *MailboxSnapshot, id int) (string, int) {
+	switch f.PC {
+	case 2:
+		return "reacquire ready", w.ready.Ready(w.mu, id)
+	case 0:
+		return "lock mu", w.mu.Ready()
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+func (f *ReceiveFrame) Resume(w *MailboxSnapshot, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 2:
+		w.mu.Lock()
+		f.PC = 1
+	case 0:
+		w.mu.Lock()
+		f.PC = 3
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 4:
+			w.Received = true
+			f.PC = -1
+		case 1:
+			if !(w.Sent) {
+				f.PC = 2
+			} else {
+				f.PC = 4
+			}
+		case 2:
+			w.ready.Wait(&w.mu, id)
+			return
+		case 3:
+			f.PC = 1
+		case 0:
+			return
+		default:
+			panic("invalid frame position")
+		}
+	}
+	w.mu.Unlock()
+	*f = ReceiveFrame{PC: -1}
+}
 
 type SendFrame struct {
 	PC int8
@@ -82,4 +140,317 @@ func (f *SendFrame) Run(a *schedtest.Actor, w *MailboxControlled) {
 			f.PC = 2
 		}
 	}
+}
+func (f *SendFrame) Offer(w *MailboxSnapshot, id int) (string, int) {
+	switch f.PC {
+	case 3:
+		return "signal ready", w.ready.Count(w.mu)
+	case 0:
+		return "lock mu", w.mu.Ready()
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+func (f *SendFrame) Resume(w *MailboxSnapshot, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 3:
+		w.ready.Signal(w.mu, variant)
+		f.PC = -1
+	case 0:
+		w.mu.Lock()
+		f.PC = 2
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 3:
+			if w.ready.Count(w.mu) > 1 {
+				return
+			}
+			w.ready.Signal(w.mu, 0)
+			f.PC = -1
+		case 1:
+			w.Sent = true
+			f.PC = 3
+		case 2:
+			f.PC = 1
+		case 0:
+			return
+		default:
+			panic("invalid frame position")
+		}
+	}
+	w.mu.Unlock()
+	*f = SendFrame{PC: -1}
+}
+
+type DeliveryState struct {
+	World MailboxSnapshot
+	A0    [1]ReceiveFrame
+	A1    [1]SendFrame
+}
+
+func NewDelivery() schedtest.Plan[DeliveryState] {
+	var plan schedtest.Plan[DeliveryState]
+	plan.Actors = 2
+	plan.Offer = func(s DeliveryState, id int) (string, int) {
+		switch {
+		case id < 1:
+			return s.A0[id-0].Offer(&s.World, id)
+		case id < 2:
+			return s.A1[id-1].Offer(&s.World, id)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Resume = func(s DeliveryState, c schedtest.Choice) DeliveryState {
+		id := c.Actor
+		switch {
+		case id < 1:
+			s.A0[id-0].Resume(&s.World, id, c.Variant)
+		case id < 2:
+			s.A1[id-1].Resume(&s.World, id, c.Variant)
+		default:
+			panic("invalid actor")
+		}
+		return s
+	}
+	plan.Terminal = func(s DeliveryState) error {
+		for i := range s.A0 {
+			if s.A0[i].PC >= 0 {
+				return schedtest.Deadlock(i + 0)
+			}
+		}
+		for i := range s.A1 {
+			if s.A1[i].PC >= 0 {
+				return schedtest.Deadlock(i + 1)
+			}
+		}
+		return nil
+	}
+	plan.Setup = func(r *schedtest.Run) {
+		w := NewMailboxControlled(r)
+		r.State = w.EncodeState
+		for range 1 {
+			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		}
+		for range 1 {
+			r.Go(func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
+		}
+	}
+	return plan
+}
+
+type ContendedState struct {
+	World MailboxSnapshot
+	A0    [2]ReceiveFrame
+	A1    [2]SendFrame
+}
+
+func NewContended() schedtest.Plan[ContendedState] {
+	var plan schedtest.Plan[ContendedState]
+	plan.Actors = 4
+	plan.Offer = func(s ContendedState, id int) (string, int) {
+		switch {
+		case id < 2:
+			return s.A0[id-0].Offer(&s.World, id)
+		case id < 4:
+			return s.A1[id-2].Offer(&s.World, id)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Resume = func(s ContendedState, c schedtest.Choice) ContendedState {
+		id := c.Actor
+		switch {
+		case id < 2:
+			s.A0[id-0].Resume(&s.World, id, c.Variant)
+		case id < 4:
+			s.A1[id-2].Resume(&s.World, id, c.Variant)
+		default:
+			panic("invalid actor")
+		}
+		return s
+	}
+	plan.Terminal = func(s ContendedState) error {
+		for i := range s.A0 {
+			if s.A0[i].PC >= 0 {
+				return schedtest.Deadlock(i + 0)
+			}
+		}
+		for i := range s.A1 {
+			if s.A1[i].PC >= 0 {
+				return schedtest.Deadlock(i + 2)
+			}
+		}
+		return nil
+	}
+	plan.Setup = func(r *schedtest.Run) {
+		w := NewMailboxControlled(r)
+		r.State = w.EncodeState
+		for range 2 {
+			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		}
+		for range 2 {
+			r.Go(func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
+		}
+	}
+	return plan
+}
+
+type StuckState struct {
+	World MailboxSnapshot
+	A0    [1]ReceiveFrame
+}
+
+func NewStuck() schedtest.Plan[StuckState] {
+	var plan schedtest.Plan[StuckState]
+	plan.Actors = 1
+	plan.Offer = func(s StuckState, id int) (string, int) {
+		switch {
+		case id < 1:
+			return s.A0[id-0].Offer(&s.World, id)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Resume = func(s StuckState, c schedtest.Choice) StuckState {
+		id := c.Actor
+		switch {
+		case id < 1:
+			s.A0[id-0].Resume(&s.World, id, c.Variant)
+		default:
+			panic("invalid actor")
+		}
+		return s
+	}
+	plan.Terminal = func(s StuckState) error {
+		for i := range s.A0 {
+			if s.A0[i].PC >= 0 {
+				return schedtest.Deadlock(i + 0)
+			}
+		}
+		return nil
+	}
+	plan.Setup = func(r *schedtest.Run) {
+		w := NewMailboxControlled(r)
+		r.State = w.EncodeState
+		for range 1 {
+			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		}
+	}
+	return plan
+}
+
+type TimedState struct {
+	World  MailboxSnapshot
+	A0     [1]ReceiveFrame
+	Timer1 time.Duration
+	A1     [1]SendFrame
+	Timer2 time.Duration
+	A2     [1]SendFrame
+}
+
+func NewTimed() schedtest.Plan[TimedState] {
+	var plan schedtest.Plan[TimedState]
+	plan.Actors = 3
+	plan.Initial.Timer1 = 1000000
+	plan.Initial.Timer2 = 2000000
+	plan.Delay = func(s TimedState) time.Duration {
+		var d time.Duration
+		if t := s.Timer1; t > 0 && (d == 0 || t < d) {
+			d = t
+		}
+		if t := s.Timer2; t > 0 && (d == 0 || t < d) {
+			d = t
+		}
+		return d
+	}
+	plan.Offer = func(s TimedState, id int) (string, int) {
+		switch {
+		case id < 1:
+			return s.A0[id-0].Offer(&s.World, id)
+		case id < 2:
+			if s.Timer1 > 0 {
+				return "", 0
+			}
+			if s.Timer1 == 0 {
+				return "fire Send", 1
+			}
+			return s.A1[id-1].Offer(&s.World, id)
+		case id < 3:
+			if s.Timer2 > 0 {
+				return "", 0
+			}
+			if s.Timer2 == 0 {
+				return "fire Send", 1
+			}
+			return s.A2[id-2].Offer(&s.World, id)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Resume = func(s TimedState, c schedtest.Choice) TimedState {
+		id := c.Actor
+		if id < 0 {
+			if s.Timer1 > 0 {
+				s.Timer1 -= c.Delay
+			}
+			if s.Timer2 > 0 {
+				s.Timer2 -= c.Delay
+			}
+			return s
+		}
+		switch {
+		case id < 1:
+			s.A0[id-0].Resume(&s.World, id, c.Variant)
+		case id < 2:
+			if s.Timer1 == 0 {
+				s.Timer1 = -1
+				return s
+			}
+			s.A1[id-1].Resume(&s.World, id, c.Variant)
+		case id < 3:
+			if s.Timer2 == 0 {
+				s.Timer2 = -1
+				return s
+			}
+			s.A2[id-2].Resume(&s.World, id, c.Variant)
+		default:
+			panic("invalid actor")
+		}
+		return s
+	}
+	plan.Terminal = func(s TimedState) error {
+		for i := range s.A0 {
+			if s.A0[i].PC >= 0 {
+				return schedtest.Deadlock(i + 0)
+			}
+		}
+		for i := range s.A1 {
+			if s.A1[i].PC >= 0 {
+				return schedtest.Deadlock(i + 1)
+			}
+		}
+		for i := range s.A2 {
+			if s.A2[i].PC >= 0 {
+				return schedtest.Deadlock(i + 2)
+			}
+		}
+		return nil
+	}
+	plan.Setup = func(r *schedtest.Run) {
+		w := NewMailboxControlled(r)
+		r.State = w.EncodeState
+		for range 1 {
+			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		}
+		r.AfterFunc("Send", 1000000, func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
+		r.AfterFunc("Send", 2000000, func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
+	}
+	return plan
 }

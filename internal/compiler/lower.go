@@ -43,8 +43,13 @@ func scalar(t types.Type) bool {
 func (s *source) lower(root *ast.FuncDecl) *program {
 	p := &program{source: s, name: root.Name.Name, names: make(map[types.Object]string), active: make(map[*ast.FuncDecl]bool)}
 	p.entry = p.function(root, -1)
+	p.validate(root)
+	return p
+}
+
+func (p *program) validate(root ast.Node) {
 	if p.entry < 0 {
-		s.fail(root, "empty actor")
+		p.fail(root, "empty actor")
 	}
 	first := p.code[p.entry]
 	if first.variants == 0 && !first.acquire {
@@ -52,7 +57,6 @@ func (s *source) lower(root *ast.FuncDecl) *program {
 	}
 	p.checkCycles(root)
 	p.liveness()
-	return p
 }
 
 func (p *program) function(fn *ast.FuncDecl, exit int) int {
@@ -107,20 +111,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	}
 	p.names[args.At(0)] = "a"
 	p.names[args.At(1)] = "w"
-	// Resolve identifiers by object identity, including shadowed locals.
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok {
-			if obj, ok := p.info.Defs[id].(*types.Var); ok {
-				if !scalar(obj.Type()) || id.Name == "_" {
-					p.fail(id, "expected a private int, bool or string")
-				}
-				v := variable{fmt.Sprintf("V%d_%s", len(p.locals), id.Name), obj.Type().String()}
-				p.locals = append(p.locals, v)
-				p.names[obj] = "f." + v.name
-			}
-		}
-		return true
-	})
+	p.private(fn.Body)
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		if d, ok := n.(*ast.DeferStmt); ok {
 			if len(fn.Body.List) < 2 || fn.Body.List[1] != d {
@@ -276,6 +267,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if !ok {
 			p.fail(st, "expected an actor helper or synchronization call")
 		}
+		if g, ok := p.gate(call, "Step", next); ok {
+			return p.emit(g)
+		}
 		if id, ok := call.Fun.(*ast.Ident); ok {
 			fn, _ := p.info.Uses[id].(*types.Func)
 			if helper := p.functions[fn]; helper != nil && len(call.Args) == 2 && p.identity(call.Args[0]) == "a" && p.identity(call.Args[1]) == "w" {
@@ -323,7 +317,7 @@ func (p *program) syncCall(call *ast.CallExpr) string {
 }
 
 // A loop without a scheduling point can keep synctest.Wait from returning.
-func (p *program) checkCycles(root *ast.FuncDecl) {
+func (p *program) checkCycles(root ast.Node) {
 	seen := make([]byte, len(p.code))
 	var visit func(int)
 	visit = func(pc int) {
@@ -346,4 +340,21 @@ func (p *program) checkCycles(root *ast.FuncDecl) {
 	for pc := range p.code {
 		visit(pc)
 	}
+}
+
+// Object identity distinguishes shadowed locals with the same spelling.
+func (p *program) private(body *ast.BlockStmt) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if obj, ok := p.info.Defs[id].(*types.Var); ok {
+				if !scalar(obj.Type()) || id.Name == "_" {
+					p.fail(id, "expected a private int, bool or string")
+				}
+				v := variable{fmt.Sprintf("V%d_%s", len(p.locals), id.Name), obj.Type().String()}
+				p.locals = append(p.locals, v)
+				p.names[obj] = "f." + v.name
+			}
+		}
+		return true
+	})
 }

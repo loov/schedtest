@@ -51,6 +51,7 @@ func exportData(path string) (io.ReadCloser, error) {
 }
 
 type source struct {
+	timed     bool
 	fs        *token.FileSet
 	info      types.Info
 	functions map[*types.Func]*ast.FuncDecl
@@ -82,13 +83,16 @@ func compile(name string, data []byte) (code []byte, err error) {
 	if _, err := cfg.Check(file.Name.Name, s.fs, []*ast.File{file}, &s.info); err != nil {
 		return nil, err
 	}
-	var roots []*ast.FuncDecl
+	var roots, scenarios []*ast.FuncDecl
 	for _, d := range file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok {
 			continue
 		}
 		s.functions[s.info.Defs[fn.Name].(*types.Func)] = fn
+		if marked(fn.Doc, "scenario") {
+			scenarios = append(scenarios, fn)
+		}
 		if fn.Doc != nil {
 			for _, c := range fn.Doc.List {
 				if c.Text == "//schedtest:actor" {
@@ -100,17 +104,27 @@ func compile(name string, data []byte) (code []byte, err error) {
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "%s\n\npackage %s\n\nimport \"github.com/loov/schedtest\"\n", header, file.Name)
 	worlds := s.encoders(&b, file)
-	if len(roots) == 0 && len(worlds) == 0 {
+	if len(roots) == 0 && len(worlds) == 0 && len(scenarios) == 0 {
 		return nil, fmt.Errorf("%s: no //schedtest:actor functions", name)
 	}
 
+	actors := map[string]*program{}
 	for _, fn := range roots {
 		p := s.lower(fn)
+		actors[p.name] = p
 		if !worlds[p.worldType()] {
 			p.writeWorld(&b)
 			worlds[p.worldType()] = true
 		}
 		p.writeFrame(&b)
 	}
-	return format.Source(b.Bytes())
+	for _, fn := range scenarios {
+		s.scenario(&b, fn)
+	}
+	s.plans(&b, file, actors)
+	out := b.Bytes()
+	if s.timed {
+		out = bytes.Replace(out, []byte(`import "github.com/loov/schedtest"`), []byte(`import ("github.com/loov/schedtest"; "time")`), 1)
+	}
+	return format.Source(out)
 }
