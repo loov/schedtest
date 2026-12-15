@@ -163,3 +163,22 @@ func TestOverlappingCallbacks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInline(t *testing.T) {
+	model.Test(t, func(s *schedtest.Scenario) {
+		var count int
+		s.Go("mark", func(a *schedtest.Actor) { a.Step("write"); count++ })
+		s.Invariant(func() bool { return count <= 1 })
+	})
+	outside := true
+	_, err := model.Compile(func(s *schedtest.Scenario) {
+		s.Go("read", func(*schedtest.Actor) {
+			if outside {
+				panic("outside")
+			}
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "outside") {
+		t.Fatal(err)
+	}
+}

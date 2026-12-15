@@ -1,4 +1,4 @@
-// Package model explores the Go source of a named schedtest scenario.
+// Package model explores Go methods called by schedtest scenarios.
 // It interprets methods on copied state, with scheduling points at locks,
 // condition waits, explicit actor steps and timer callbacks.
 package model
@@ -15,6 +15,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -23,7 +24,7 @@ import (
 )
 
 // Test loads the current package's source, including its tests. The
-// scenario must be a named function, with its setup inside the function.
+// scenario can be named or inline. Allocate all shared data in setup.
 func Test(t *testing.T, scenario func(*schedtest.Scenario), options ...schedtest.Option) schedtest.Stats {
 	t.Helper()
 	plan, err := Compile(scenario)
@@ -52,22 +53,64 @@ func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[Stat
 	if fn == nil {
 		return machine, fmt.Errorf("model: missing scenario")
 	}
-	source, _ := fn.FileLine(fn.Entry())
+	source, line := fn.FileLine(fn.Entry())
+	source = filepath.Clean(source)
 	name := fn.Name()[strings.LastIndexByte(fn.Name(), '.')+1:]
-	root, err := load(source, name)
+	dir := filepath.Dir(source)
+	paths, err := compiler.PackageFiles(dir, filepath.Base(source))
 	if err != nil {
 		return machine, err
+	}
+	// Share the package's immutable IR across tests. The state table and
+	// all execution data belong to an individual invocation of Compile.
+	cacheKey := strings.Join(paths, "\x00")
+	load, _ := packages.LoadOrStore(cacheKey, sync.OnceValues(func() (*ssa.Package, error) {
+		return loadPackage(dir, paths)
+	}))
+	pkg, err := load.(func() (*ssa.Package, error))()
+	if err != nil {
+		return machine, err
+	}
+	root := pkg.Func(name)
+	if root == nil {
+		root = inline(pkg, source, line)
+	}
+	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Filename != source {
+		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d", source, line)
+	}
+	if len(root.FreeVars) != 0 {
+		return machine, fmt.Errorf("model: move captured variable %s into scenario setup", root.FreeVars[0].Name())
 	}
 	return build(root), nil
 }
 
-func load(source, name string) (*ssa.Function, error) {
-	fs := token.NewFileSet()
-	dir := filepath.Dir(source)
-	paths, err := compiler.PackageFiles(dir, filepath.Base(source))
-	if err != nil {
-		return nil, err
+var packages sync.Map
+
+func inline(pkg *ssa.Package, source string, line int) *ssa.Function {
+	var root *ssa.Function
+	var visit func(*ssa.Function)
+	visit = func(fn *ssa.Function) {
+		for _, child := range fn.AnonFuncs {
+			pos := pkg.Prog.Fset.Position(child.Pos())
+			if pos.Filename == source && pos.Line == line && child.Signature.Params().Len() == 1 && child.Signature.Params().At(0).Type().String() == "*github.com/loov/schedtest.Scenario" {
+				if root != nil {
+					panic("put each scenario on its own line")
+				}
+				root = child
+			}
+			visit(child)
+		}
 	}
+	for _, member := range pkg.Members {
+		if fn, ok := member.(*ssa.Function); ok {
+			visit(fn)
+		}
+	}
+	return root
+}
+
+func loadPackage(dir string, paths []string) (*ssa.Package, error) {
+	fs := token.NewFileSet()
 	var files []*ast.File
 	for _, path := range paths {
 		file, err := parser.ParseFile(fs, path, nil, parser.SkipObjectResolution)
@@ -76,7 +119,15 @@ func load(source, name string) (*ssa.Function, error) {
 		}
 		files = append(files, file)
 	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}, Instances: map[*ast.Ident]types.Instance{}, Scopes: map[ast.Node]*types.Scope{}, Implicits: map[ast.Node]types.Object{}}
+	info := &types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+		Instances:  map[*ast.Ident]types.Instance{},
+		Scopes:     map[ast.Node]*types.Scope{},
+		Implicits:  map[ast.Node]types.Object{},
+	}
 	cfg := types.Config{Importer: importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) { return compiler.ExportData(dir, path) })}
 	pkg, err := cfg.Check(files[0].Name.Name, fs, files, info)
 	if err != nil {
@@ -88,11 +139,7 @@ func load(source, name string) (*ssa.Function, error) {
 	}
 	main := prog.CreatePackage(pkg, files, info, true)
 	main.Build()
-	root := main.Func(name)
-	if root == nil || filepath.Base(fs.Position(root.Pos()).Filename) != filepath.Base(source) {
-		return nil, fmt.Errorf("model: expected a named scenario in %s", source)
-	}
-	return root, nil
+	return main, nil
 }
 
 type function struct {
