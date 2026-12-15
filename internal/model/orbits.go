@@ -1,18 +1,18 @@
 package model
 
 // A sorted lane list has many repeated prefixes and suffixes. Intern
-// each half independently and store 64 suffixes per bitmap. A hit
+// each half independently and store 64 prefixes per bitmap. A hit
 // requires exact equality of both halves and the shared memory ID.
 type orbitSet struct {
-	left, right map[string]uint64
-	blocks      map[uint64]uint64
-	full        map[string]struct{}
-	bytes       int64
+	suffixes, prefixes map[string]uint64
+	blocks             map[uint64]uint64
+	full               map[string]struct{}
+	bytes              int64
 }
 
 func newOrbitSet() *orbitSet {
 	return &orbitSet{
-		left: make(map[string]uint64), right: make(map[string]uint64),
+		suffixes: make(map[string]uint64), prefixes: make(map[string]uint64),
 		blocks: make(map[uint64]uint64), full: make(map[string]struct{}),
 	}
 }
@@ -29,15 +29,15 @@ func (o *orbitSet) half(halves map[string]uint64, key []byte) uint64 {
 
 func (o *orbitSet) visit(p *program, key []word) bool {
 	n := len(key) - 1
-	left := o.half(o.left, p.key(key[:n/2]))
-	right := o.half(o.right, p.key(key[n/2:n]))
+	suffix := o.half(o.suffixes, p.key(key[n/2:n]))
+	prefix := o.half(o.prefixes, p.key(key[:n/2]))
 	// Keep the common case in a machine word. Wider IDs retain the
 	// original tuple in a separate namespace.
-	if key[n] >= 1<<20 || left >= 1<<24 || right >= 1<<26 {
+	if key[n] >= 1<<20 || suffix >= 1<<24 || prefix >= 1<<26 {
 		return o.snapshot(append([]byte{1}, p.key(key)...))
 	}
-	block := uint64(key[n])<<44 | left<<20 | right>>6
-	mask := uint64(1) << (right % 64)
+	block := uint64(key[n])<<44 | suffix<<20 | prefix>>6
+	mask := uint64(1) << (prefix % 64)
 	old := o.blocks[block]
 	if old&mask != 0 {
 		return true
