@@ -32,7 +32,7 @@ func (r *Run) hash() uint64 {
 	s.number(uint64(len(r.actors)))
 	for _, a := range r.actors {
 		switch {
-		case a.done:
+		case a.finished():
 			s.number(0)
 		case a.variants == 0:
 			s.number(1)
@@ -45,6 +45,11 @@ func (r *Run) hash() uint64 {
 			s.number(uint64(a.variants) + 1)
 			s.str(a.label)
 			s.number(a.digest)
+			if a.timer != nil {
+				s.number(uint64(a.timer.remaining()) + 1)
+			} else {
+				s.number(0)
+			}
 			if a.lock == nil {
 				s.number(0)
 			} else {

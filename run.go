@@ -67,6 +67,7 @@ type offer struct {
 	lock     *Mutex
 	cond     *Cond
 	digest   uint64
+	timer    *Timer
 }
 
 // Go registers an actor. Actors start together after setup returns. Call
@@ -79,6 +80,9 @@ func (r *Run) Go(fn func(*Actor)) *Actor {
 
 // Ready reports whether the actor is offering a step. Call from a Run callback.
 func (a *Actor) Ready() bool {
+	if a.timer != nil {
+		return !a.timer.stopped && a.timer.remaining() == 0
+	}
 	return a.variants > 0 && (a.lock == nil || !a.lock.locked) && (a.cond == nil || !a.cond.waiting[a.id])
 }
 
@@ -147,15 +151,22 @@ func (r *Run) settle() {
 }
 
 func (r *Run) choices(choices []alternative) []alternative {
+	var delay time.Duration
+	if r.Delay != nil {
+		delay = r.Delay()
+	}
 	for i, a := range r.actors {
+		if a.timer != nil && !a.timer.stopped {
+			if d := a.timer.remaining(); d > 0 && (delay <= 0 || d < delay) {
+				delay = d
+			}
+		}
 		if a.Ready() {
 			choices = append(choices, alternative{Choice{Actor: i, Label: a.label}, a.variants})
 		}
 	}
-	if r.Delay != nil {
-		if d := r.Delay(); d > 0 {
-			choices = append(choices, alternative{Choice{Actor: -1, Delay: d}, 1})
-		}
+	if delay > 0 {
+		choices = append(choices, alternative{Choice{Actor: -1, Delay: delay}, 1})
 	}
 	return choices
 }
@@ -197,7 +208,7 @@ func (r *Run) nudge(h uint64) error {
 
 func (r *Run) terminal(initial bool) error {
 	for i, a := range r.actors {
-		if !a.done {
+		if !a.finished() {
 			if initial && r.Nudge != nil {
 				if err := r.nudge(r.hash()); err != nil {
 					return err
@@ -229,4 +240,8 @@ func catchPanic(err *error) {
 	if v := recover(); v != nil {
 		*err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
 	}
+}
+
+func (a *Actor) finished() bool {
+	return a.done || a.timer != nil && a.timer.stopped
 }

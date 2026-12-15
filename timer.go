@@ -1,0 +1,38 @@
+package schedtest
+
+import "time"
+
+// Timer is a controlled one-shot timer. Its deadline and the start
+// of its callback are separate scheduling events.
+type Timer struct {
+	deadline time.Time
+	stopped  bool
+}
+
+// AfterFunc registers a timer during setup. The scheduler offers the
+// nearest deadline as a clock advance, alongside other choices. Once
+// due, the callback is a ready actor and can use controlled locks.
+func (r *Run) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
+	t := &Timer{deadline: time.Now().Add(d)}
+	r.Go(func(a *Actor) {
+		if a.park(offer{label: "fire " + name, variants: 1, timer: t}) >= 0 {
+			fn(a)
+		}
+	})
+	return t
+}
+
+// Stop cancels a timer before its deadline. It returns false for a
+// stopped timer or a due callback, even if it has yet to run.
+// Call from setup or a scheduled actor.
+func (t *Timer) Stop() bool {
+	if t.stopped || t.remaining() == 0 {
+		return false
+	}
+	t.stopped = true
+	return true
+}
+
+func (t *Timer) remaining() time.Duration {
+	return max(time.Until(t.deadline), 0)
+}
