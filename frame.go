@@ -38,3 +38,29 @@ func (f *trackedFrame) snapshot() uint64 {
 	f.encoder.EncodeState(&f.scratch)
 	return maphash.Bytes(seed, f.scratch.buf)
 }
+
+// Uint64 appends all 64 bits, including on 32-bit hosts.
+func (s *State) Uint64(x uint64) { s.number(x) }
+
+// Fragment caches the encoding of part of the state. Create it in setup and
+// call Invalidate on every write to that part.
+type Fragment struct {
+	scratch State
+	digest  uint64
+	valid   bool
+}
+
+// Invalidate marks the contents as changed.
+func (f *Fragment) Invalidate() { f.valid = false }
+
+// Append adds the cached digest to s. It calls encode on first use and
+// after Invalidate.
+func (f *Fragment) Append(s *State, encode func(*State)) {
+	if !f.valid {
+		f.scratch.reset()
+		encode(&f.scratch)
+		f.digest = maphash.Bytes(seed, f.scratch.buf)
+		f.valid = true
+	}
+	s.number(f.digest)
+}

@@ -1,0 +1,111 @@
+package compiler
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestExamplesCurrent(t *testing.T) {
+	for _, name := range []string{"counter", "mailbox"} {
+		dir := filepath.Join("..", "..", "examples", name)
+		src, err := os.ReadFile(filepath.Join(dir, "actors.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		generated, err := compile("actors.go", src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.ReadFile(filepath.Join(dir, "frames.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(generated, want) {
+			t.Fatalf("regenerate %s", name)
+		}
+	}
+}
+
+func TestRejectUnsupported(t *testing.T) {
+	const head = `package demo
+ import "github.com/loov/schedtest"
+ type World struct{ Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ if !a.Step("begin"){return}
+ `
+	for _, tt := range []struct{ body, want string }{
+		{"Run(a,w)", "recursive"},
+		{"go Run(a,w)", "unsupported actor statement"},
+		{"p:=&w.Count; *p++", "private int"},
+		{"for w.Count>0{w.Count--}", "loop must cross"},
+		{"var x int; w.Count=x", "unsupported actor statement"},
+	} {
+		_, err := compile("actor.go", []byte(head+tt.body+"\n}"))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", tt.body, err)
+		}
+	}
+}
+
+func TestGoLiteralChoiceCount(t *testing.T) {
+	code, err := compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type World struct{ Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ w.Count=a.Choose("pick",010) }
+ `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(code, []byte(`return "pick", 8`)) {
+		t.Fatal(string(code))
+	}
+}
+
+func TestLiveAcrossStep(t *testing.T) {
+	code, err := compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type World struct{ Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ if !a.Step("read"){return}
+ tmp:=w.Count
+ old:=tmp+1
+ if !a.Step("write"){return}
+ w.Count=old
+ if !a.Step("finish"){return}
+ }
+ `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	frame := strings.Split(strings.Split(string(code), "type RunFrame")[1], "func ")[0]
+	if strings.Contains(frame, "tmp") || !strings.Contains(frame, "old") || !bytes.Contains(code, []byte("f.V1_old = 0")) {
+		t.Fatal(string(code))
+	}
+}
+
+func TestStateEncoder(t *testing.T) {
+	const src = `package demo
+ //schedtest:state
+ type World struct{ Pending [3][]struct{ name string; size uint64 }; Active bool }
+ `
+	code, err := compile("state.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"cap(", "len(", "== nil", ".name", ".size", ".Active", "EncodeState"} {
+		if !bytes.Contains(code, []byte(part)) {
+			t.Fatal(part, string(code))
+		}
+	}
+	for _, bad := range []string{"*int", "map[int]int", "[]World"} {
+		if _, err := compile("state.go", []byte(strings.Replace(src, "bool", bad, 1))); err == nil || !strings.Contains(err.Error(), "Active") {
+			t.Fatal(err)
+		}
+	}
+}

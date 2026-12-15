@@ -1,0 +1,164 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"strings"
+)
+
+func (p *program) worldType() string {
+	if p.controlled {
+		return p.world + "Controlled"
+	}
+	return p.world
+}
+
+func (p *program) writeWorld(b *bytes.Buffer) {
+	if !p.controlled {
+		fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", p.world)
+		for _, v := range p.fields {
+			writeValue(b, "w", v)
+		}
+		b.WriteString("}\n")
+		return
+	}
+	name := p.worldType()
+	fmt.Fprintf(b, "type %s struct{\n", name)
+	mu := ""
+	for _, v := range p.fields {
+		typ := v.typ
+		if typ == "sync.Mutex" {
+			mu = v.name
+			typ = "*schedtest.Mutex"
+		}
+		if typ == "sync.Cond" {
+			typ = "*schedtest.Cond"
+		}
+		fmt.Fprintf(b, "%s %s\n", v.name, typ)
+	}
+	fmt.Fprintf(b, "}\nfunc New%s(r *schedtest.Run)*%s{ w:=new(%s)\nw.%s=r.NewMutex(%q)\n", name, name, name, mu, mu)
+	for _, v := range p.fields {
+		if v.typ == "sync.Cond" {
+			fmt.Fprintf(b, "w.%s=w.%s.NewCond(%q)\n", v.name, mu, v.name)
+		}
+	}
+	b.WriteString("return w}\n")
+	fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", name)
+	for _, v := range p.fields {
+		if !strings.HasPrefix(v.typ, "sync.") {
+			writeValue(b, "w", v)
+		}
+	}
+	b.WriteString("}\n")
+}
+
+func (p *program) writeFrame(b *bytes.Buffer) {
+	name := p.name + "Frame"
+	pcType := "int"
+	if len(p.code) <= 128 {
+		pcType = "int8"
+	} else if len(p.code) <= 32768 {
+		pcType = "int16"
+	}
+	fmt.Fprintf(b, "\ntype %s struct{ PC %s\n", name, pcType)
+	for _, v := range p.locals {
+		fmt.Fprintf(b, "%s %s\n", v.name, v.typ)
+	}
+	fmt.Fprintf(b, "}\nfunc (f *%s) EncodeState(s *schedtest.State){ s.Int(int(f.PC))\n", name)
+	for _, v := range p.locals {
+		writeValue(b, "f", v)
+	}
+	b.WriteString("}\n")
+	if !p.controlled {
+		p.writeResumable(b, name)
+		return
+	}
+	fmt.Fprintf(b, "func(f *%s) Run(a *schedtest.Actor,w *%s){a.Track(f)\n", name, p.worldType())
+	p.writeTemps(b)
+	fmt.Fprintf(b, "f.PC=%d\nfor f.PC>=0 {switch f.PC {\n", p.entry)
+	for pc, i := range p.code {
+		fmt.Fprintf(b, "case %d:\n", pc)
+		if i.gate() {
+			p.clearDead(b, i)
+		}
+		if i.variants != 0 {
+			fmt.Fprintf(b, "variant:=a.Choose(%s,%d)\nif variant<0{return}\n", i.label, i.variants)
+		}
+		i.writeAction(b)
+	}
+	b.WriteString("}}}\n")
+}
+
+func writeValue(b *bytes.Buffer, receiver string, v variable) {
+	fmt.Fprintf(b, "s.%s(%s.%s)\n", strings.ToUpper(v.typ[:1])+v.typ[1:], receiver, v.name)
+}
+
+func (i instruction) writeAction(b *bytes.Buffer) {
+	if i.condition != "" {
+		fmt.Fprintf(b, "if %s{ f.PC=%d }else{ f.PC=%d }\n", i.condition, i.next, i.other)
+	} else {
+		if i.stmt != "" {
+			fmt.Fprintln(b, i.stmt)
+		}
+		fmt.Fprintf(b, "f.PC=%d\n", i.next)
+	}
+}
+
+// For value-only worlds, Run and the copying scheduler use the same
+// transition function. Renumber the entry gate to PC zero so a zero
+// frame can immediately offer its first operation.
+func (p *program) writeResumable(b *bytes.Buffer, name string) {
+	swap := func(pc int) int {
+		if pc == p.entry {
+			return 0
+		}
+		if pc == 0 {
+			return p.entry
+		}
+		return pc
+	}
+	fmt.Fprintf(b, "\nfunc(f *%s) Offer() (string,int){ switch f.PC{\n", name)
+	for pc, i := range p.code {
+		if i.variants > 0 {
+			fmt.Fprintf(b, "case %d: return %s,%d\n", swap(pc), i.label, i.variants)
+		}
+	}
+	b.WriteString("case -1:return \"\",0\ndefault:panic(\"invalid frame position\")}}\n")
+	fmt.Fprintf(b, `
+func(f *%s) Run(a *schedtest.Actor,w *%s){
+ a.Track(f)
+ for f.PC>=0{
+  label,n:=f.Offer()
+  v:=a.Choose(label,n)
+  if v<0{return}
+  f.Resume(w,v)
+ }
+}
+
+func(f *%s) Resume(w *%s, variant int){
+ if _,n:=f.Offer();variant<0||variant>=n{panic("invalid variant")}
+`, name, p.world, name, p.world)
+	p.writeTemps(b)
+	b.WriteString("switch f.PC{\n")
+	for pc, i := range p.code {
+		if i.variants == 0 {
+			continue
+		}
+		fmt.Fprintf(b, "case %d:\n", swap(pc))
+		i.next = swap(i.next)
+		i.writeAction(b)
+	}
+	b.WriteString("}\nfor f.PC>=0{switch f.PC{\n")
+	for pc, i := range p.code {
+		if i.variants != 0 {
+			fmt.Fprintf(b, "case %d:\n", swap(pc))
+			p.clearDead(b, i)
+			b.WriteString("return\n")
+			continue
+		}
+		fmt.Fprintf(b, "case %d:\n", swap(pc))
+		i.next, i.other = swap(i.next), swap(i.other)
+		i.writeAction(b)
+	}
+	fmt.Fprintf(b, "default:return}}\n*f=%s{PC:-1}\n}\n", name)
+}

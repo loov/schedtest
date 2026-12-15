@@ -65,3 +65,17 @@ func TestTrackedNativeWait(t *testing.T) {
 		t.Fatal(releasedValues)
 	}
 }
+
+func TestFragment(t *testing.T) {
+	var f schedtest.Fragment
+	var h schedtest.State
+	calls := 0
+	encode := func(s *schedtest.State) { calls++; s.Int(calls) }
+	f.Append(&h, encode)
+	f.Append(&h, encode)
+	f.Invalidate()
+	f.Append(&h, encode)
+	if calls != 2 {
+		t.Fatal(calls)
+	}
+}

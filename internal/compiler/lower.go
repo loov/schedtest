@@ -1,0 +1,349 @@
+package compiler
+
+import (
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/token"
+	"go/types"
+)
+
+// Each instruction has one successor, or two for a branch. A negative
+// successor terminates the actor. Helper calls are expanded at each
+// static call site, so the PC identifies the whole caller chain.
+type instruction struct {
+	acquire, wait   bool
+	method          string
+	live            map[string]bool
+	def, write      string
+	reads           []string
+	stmt, condition string
+	label           string
+	variants        int
+	next, other     int
+}
+
+type variable struct{ name, typ string }
+
+type program struct {
+	*source
+	name, world           string
+	fields, locals, temps []variable
+	names                 map[types.Object]string
+	active                map[*ast.FuncDecl]bool
+	code                  []instruction
+	controlled            bool
+	entry                 int
+}
+
+func scalar(t types.Type) bool {
+	return t == types.Typ[types.Int] || t == types.Typ[types.Bool] || t == types.Typ[types.String]
+}
+
+func (s *source) lower(root *ast.FuncDecl) *program {
+	p := &program{source: s, name: root.Name.Name, names: make(map[types.Object]string), active: make(map[*ast.FuncDecl]bool)}
+	p.entry = p.function(root, -1)
+	if p.entry < 0 {
+		s.fail(root, "empty actor")
+	}
+	first := p.code[p.entry]
+	if first.variants == 0 && !first.acquire {
+		p.fail(root, "actor must begin with Step, Choose or Lock")
+	}
+	p.checkCycles(root)
+	p.liveness()
+	return p
+}
+
+func (p *program) function(fn *ast.FuncDecl, exit int) int {
+	if p.active[fn] {
+		p.fail(fn, "recursive calls are unsupported")
+	}
+	p.active[fn] = true
+	defer delete(p.active, fn)
+	sig := p.info.Defs[fn.Name].Type().(*types.Signature)
+	args := sig.Params()
+	if fn.Recv != nil || sig.Results().Len() != 0 || args.Len() != 2 || args.At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
+		p.fail(fn, "expected func(*schedtest.Actor, *World)")
+	}
+	ptr, ok := args.At(1).Type().(*types.Pointer)
+	if !ok {
+		p.fail(fn, "expected a pointer to shared state")
+	}
+	named, ok := ptr.Elem().(*types.Named)
+	if !ok || named.TypeArgs().Len() != 0 {
+		p.fail(fn, "expected a named, non-generic state struct")
+	}
+	if p.world == "" {
+		p.world = named.Obj().Name()
+		st, ok := named.Underlying().(*types.Struct)
+		if !ok {
+			p.fail(fn, "expected a shared struct")
+		}
+		locks, conds := 0, 0
+		for i := range st.NumFields() {
+			f := st.Field(i)
+			if f.Embedded() || f.Name() == "_" {
+				p.fail(fn, "unsupported embedded or blank field")
+			}
+			switch f.Type().String() {
+			case "sync.Mutex":
+				locks++
+			case "sync.Cond":
+				conds++
+			default:
+				if !scalar(f.Type()) {
+					p.fail(fn, "unsupported shared field "+f.Name())
+				}
+			}
+			p.fields = append(p.fields, variable{f.Name(), f.Type().String()})
+		}
+		if locks > 1 || conds > 0 && locks != 1 {
+			p.fail(fn, "controlled conditions require exactly one mutex")
+		}
+		p.controlled = locks == 1
+	} else if named.Obj().Name() != p.world {
+		p.fail(fn, "helpers must share the actor's world")
+	}
+	p.names[args.At(0)] = "a"
+	p.names[args.At(1)] = "w"
+	// Resolve identifiers by object identity, including shadowed locals.
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			if obj, ok := p.info.Defs[id].(*types.Var); ok {
+				if !scalar(obj.Type()) || id.Name == "_" {
+					p.fail(id, "expected a private int, bool or string")
+				}
+				v := variable{fmt.Sprintf("V%d_%s", len(p.locals), id.Name), obj.Type().String()}
+				p.locals = append(p.locals, v)
+				p.names[obj] = "f." + v.name
+			}
+		}
+		return true
+	})
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if d, ok := n.(*ast.DeferStmt); ok {
+			if len(fn.Body.List) < 2 || fn.Body.List[1] != d {
+				p.fail(d, "deferred unlock must immediately follow the initial lock")
+			}
+			first, ok := fn.Body.List[0].(*ast.ExprStmt)
+			if !ok {
+				p.fail(d, "expected an initial lock")
+			}
+			call, ok := first.X.(*ast.CallExpr)
+			if !ok {
+				p.fail(d, "expected an initial lock")
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Lock" {
+				p.fail(d, "expected an initial lock")
+			}
+		}
+		return true
+	})
+	return p.block(fn.Body, exit, exit)
+}
+
+func (p *program) emit(i instruction) int {
+	p.code = append(p.code, i)
+	return len(p.code) - 1
+}
+
+func (p *program) block(b *ast.BlockStmt, next, exit int) int {
+	for i := len(b.List) - 1; i >= 0; i-- {
+		next = p.lowerStmt(b.List[i], next, exit)
+	}
+	return next
+}
+
+func (p *program) identity(x ast.Expr) string {
+	id, ok := x.(*ast.Ident)
+	if !ok {
+		return ""
+	}
+	return p.names[p.info.ObjectOf(id)]
+}
+
+func (p *program) expr(x ast.Expr) string {
+	switch e := x.(type) {
+	case *ast.BasicLit:
+		return e.Value
+	case *ast.Ident:
+		if v := p.identity(e); v != "" && v != "w" && v != "a" {
+			return v
+		}
+		if obj := p.info.ObjectOf(e); obj == types.Universe.Lookup("true") || obj == types.Universe.Lookup("false") {
+			return e.Name
+		}
+	case *ast.SelectorExpr:
+		if p.identity(e.X) == "w" && scalar(p.info.TypeOf(e)) {
+			return "w." + e.Sel.Name
+		}
+	case *ast.ParenExpr:
+		return "(" + p.expr(e.X) + ")"
+	case *ast.BinaryExpr:
+		return "(" + p.expr(e.X) + " " + e.Op.String() + " " + p.expr(e.Y) + ")"
+	case *ast.UnaryExpr:
+		switch e.Op {
+		case token.ADD, token.SUB, token.NOT, token.XOR:
+			return e.Op.String() + "(" + p.expr(e.X) + ")"
+		}
+	}
+	p.fail(x, "unsupported expression or untracked state")
+	return ""
+}
+
+func (p *program) gate(call *ast.CallExpr, method string, next int) (instruction, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != method || p.identity(sel.X) != "a" {
+		return instruction{}, false
+	}
+	label, ok := call.Args[0].(*ast.BasicLit)
+	if !ok {
+		p.fail(call, "expected a literal step label")
+	}
+	i := instruction{label: label.Value, variants: 1, next: next}
+	if method == "Choose" {
+		v, ok := call.Args[1].(*ast.BasicLit)
+		if !ok || v.Kind != token.INT {
+			p.fail(call, "expected an integer literal")
+		}
+		count, exact := constant.Int64Val(p.info.Types[v].Value)
+		if !exact || count < 1 || int64(int(count)) != count {
+			p.fail(v, "expected positive variant count")
+		}
+		i.variants = int(count)
+	}
+	return i, true
+}
+
+func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
+	i := instruction{next: next}
+	switch x := st.(type) {
+	case *ast.ReturnStmt:
+		return exit
+	case *ast.BlockStmt:
+		return p.block(x, next, exit)
+	case *ast.AssignStmt:
+		if len(x.Lhs) != 1 {
+			p.fail(st, "use single assignments")
+		}
+		op := x.Tok.String()
+		if op == ":=" {
+			op = "="
+		}
+		lhs := p.expr(x.Lhs[0])
+		if call, ok := x.Rhs[0].(*ast.CallExpr); ok {
+			if g, ok := p.gate(call, "Choose", next); ok {
+				g.stmt = lhs + " " + op + " variant"
+				return p.emit(g)
+			}
+		}
+		i.stmt = lhs + " " + op + " " + p.expr(x.Rhs[0])
+	case *ast.IncDecStmt:
+		i.stmt = p.expr(x.X) + x.Tok.String()
+	case *ast.IfStmt:
+		if x.Init != nil {
+			p.fail(st, "if initializer unsupported")
+		}
+		if neg, ok := x.Cond.(*ast.UnaryExpr); ok && neg.Op == token.NOT && x.Else == nil && len(x.Body.List) == 1 {
+			if call, ok := neg.X.(*ast.CallExpr); ok {
+				if _, ok := x.Body.List[0].(*ast.ReturnStmt); ok {
+					if g, ok := p.gate(call, "Step", next); ok {
+						return p.emit(g)
+					}
+				}
+			}
+		}
+		i.condition = p.expr(x.Cond)
+		i.next = p.block(x.Body, next, exit)
+		i.other = next
+		if x.Else != nil {
+			i.other = p.lowerStmt(x.Else, next, exit)
+		}
+	case *ast.ForStmt:
+		if x.Init != nil || x.Post != nil || x.Cond == nil {
+			p.fail(st, "expected for condition { ... }")
+		}
+		i.condition = p.expr(x.Cond)
+		i.other = next
+		index := p.emit(i)
+		body := p.block(x.Body, index, exit)
+		p.code[index].next = body
+		return index
+	case *ast.ExprStmt:
+		call, ok := x.X.(*ast.CallExpr)
+		if !ok {
+			p.fail(st, "expected an actor helper or synchronization call")
+		}
+		if id, ok := call.Fun.(*ast.Ident); ok {
+			fn, _ := p.info.Uses[id].(*types.Func)
+			if helper := p.functions[fn]; helper != nil && len(call.Args) == 2 && p.identity(call.Args[0]) == "a" && p.identity(call.Args[1]) == "w" {
+				return p.function(helper, next)
+			}
+		}
+		i.stmt = p.syncCall(call)
+		i.method = call.Fun.(*ast.SelectorExpr).Sel.Name
+		switch i.method {
+		case "Lock":
+			i.acquire = true
+		case "Wait":
+			i.wait = true
+		}
+	case *ast.DeferStmt:
+		if len(p.active) > 1 || len(x.Call.Args) != 0 {
+			p.fail(st, "only actor-level deferred unlocks are supported")
+		}
+		sel, ok := x.Call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Unlock" {
+			p.fail(st, "expected deferred unlock")
+		}
+		i.stmt = "defer " + p.syncCall(x.Call)
+	default:
+		p.fail(st, "unsupported actor statement")
+	}
+	return p.emit(i)
+}
+
+func (p *program) syncCall(call *ast.CallExpr) string {
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && len(call.Args) == 0 {
+		if receiver, ok := sel.X.(*ast.SelectorExpr); ok && p.identity(receiver.X) == "w" {
+			method := sel.Sel.Name
+			prefix := "w." + receiver.Sel.Name + "." + method
+			switch method {
+			case "Lock", "Wait", "Signal":
+				return prefix + "(a)"
+			case "Unlock", "Broadcast":
+				return prefix + "()"
+			}
+		}
+	}
+	p.fail(call, "unsupported call")
+	return ""
+}
+
+// A loop without a scheduling point can keep synctest.Wait from returning.
+func (p *program) checkCycles(root *ast.FuncDecl) {
+	seen := make([]byte, len(p.code))
+	var visit func(int)
+	visit = func(pc int) {
+		if pc < 0 || seen[pc] == 2 {
+			return
+		}
+		if seen[pc] == 1 {
+			p.fail(root, "loop must cross a scheduling point on every iteration")
+		}
+		seen[pc] = 1
+		i := p.code[pc]
+		if i.variants == 0 && !i.acquire && !i.wait {
+			visit(i.next)
+			if i.condition != "" {
+				visit(i.other)
+			}
+		}
+		seen[pc] = 2
+	}
+	for pc := range p.code {
+		visit(pc)
+	}
+}

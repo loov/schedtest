@@ -1,0 +1,82 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+)
+
+func marked(doc *ast.CommentGroup, tag string) bool {
+	if doc != nil {
+		for _, c := range doc.List {
+			if c.Text == "//schedtest:"+tag {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
+	done := map[string]bool{}
+	for _, d := range file.Decls {
+		decl, ok := d.(*ast.GenDecl)
+		if !ok || decl.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range decl.Specs {
+			ts := spec.(*ast.TypeSpec)
+			if !marked(decl.Doc, "state") && !marked(ts.Doc, "state") {
+				continue
+			}
+			obj := s.info.Defs[ts.Name].(*types.TypeName)
+			if _, ok := obj.Type().Underlying().(*types.Struct); !ok || obj.IsAlias() || ts.TypeParams != nil {
+				s.fail(ts, "expected a named, non-generic state struct")
+			}
+			done[obj.Name()] = true
+			fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", obj.Name())
+			s.encode(b, ts, obj.Type(), "w", 0, map[types.Type]bool{})
+			b.WriteString("}\n")
+		}
+	}
+	return done
+}
+
+func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x string, depth int, stack map[types.Type]bool) {
+	if stack[t] {
+		s.fail(n, "recursive state at "+x)
+	}
+	stack[t] = true
+	defer delete(stack, t)
+	switch v := t.Underlying().(type) {
+	case *types.Basic:
+		switch {
+		case v.Info()&types.IsBoolean != 0:
+			fmt.Fprintf(b, "s.Bool(bool(%s))\n", x)
+		case v.Info()&types.IsInteger != 0:
+			fmt.Fprintf(b, "s.Uint64(uint64(%s))\n", x)
+		case v.Info()&types.IsString != 0:
+			fmt.Fprintf(b, "s.String(string(%s))\n", x)
+		default:
+			s.fail(n, "unsupported state at "+x)
+		}
+	case *types.Struct:
+		for f := range v.Fields() {
+			if f.Name() == "_" {
+				continue
+			}
+			s.encode(b, n, f.Type(), x+"."+f.Name(), depth, stack)
+		}
+	case *types.Array, *types.Slice:
+		if _, ok := v.(*types.Slice); ok {
+			fmt.Fprintf(b, "s.Bool(%s==nil);s.Int(cap(%s));s.Int(len(%s))\n", x, x, x)
+		}
+		fmt.Fprintf(b, "for i%d:=range %s{\n", depth, x)
+		s.encode(b, n, v.(interface{ Elem() types.Type }).Elem(), fmt.Sprintf("%s[i%d]", x, depth), depth+1, stack)
+		b.WriteString("}\n")
+	default:
+		s.fail(n, "unsupported state at "+x)
+	}
+}
