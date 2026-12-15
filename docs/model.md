@@ -20,7 +20,7 @@ func (c *counter) add() {
 func TestCounter(t *testing.T) {
 	model.Test(t, func(s *schedtest.Scenario) {
 		var c counter
-		s.Group("add", 2, func(*schedtest.Actor) { c.add() })
+		s.Group("add", 2, func() { c.add() })
 		s.Invariant(func() bool { return c.n <= 2 })
 	})
 }
@@ -30,7 +30,9 @@ Import `sync`, `testing`, `github.com/loov/schedtest` and
 `github.com/loov/schedtest/model`. A named setup function also works.
 Allocate shared state in setup. Actors and callbacks can capture it.
 The setup function itself must have no captures. Put each inline
-scenario on its own line.
+scenario on its own line. To exercise native Go too, pass the same
+named setup to `schedtest.Test`. Compare outcomes across the two
+runners. Their schedules have different steps.
 
 ## What runs
 
@@ -54,11 +56,41 @@ run. An expired AfterFunc callback runs as a separate actor. Stop and
 Reset report whether the timer was still pending. Reset can overlap a
 previous invocation.
 
+On failure, the replay shows call sites, named live scalar locals,
+blocked calls and changes to setup fields. Changes to objects allocated
+later can move in memory and are omitted from this field list.
 Use [replay](replay.md) to reproduce a failure. For programmatic
 searches, `model.Compile(setup)` returns a `schedtest.Machine[model.State]`.
-Its state IDs are local to that machine. Clock-free machines can use
-`schedtest.DynamicOrder`. Compare a small case against the default
-search before relying on a reduction.
+Its state IDs are local to that machine.
+
+## Reductions
+
+Start with the default search. For small finite examples,
+`schedtest.VerifyReductions()` compares the reached states or failure
+with exhaustive execution.
+
+- `schedtest.DynamicOrder` compares successors in both orders. It also
+  works with timers. Every clock advance clears the sleep set.
+- `schedtest.PartialOrder` uses inferred heap access sets on clock-free
+  machines. The interpreter probes up to 16 variants per operation.
+  Wider choices, allocations and condition operations conflict with
+  everything. Probing can cost more than it saves.
+- `schedtest.Symmetry` is available for groups whose initial registers
+  and continuations match. A live actor index distinguishes members.
+  A group of identical `func()` workers is a good starting point.
+
+## State storage
+
+The setup heap stays at fixed addresses. After an actor allocates,
+the interpreter follows typed references from setup objects, stacks,
+deferred calls and timers. It copies reachable dynamic objects in
+reference order. An interior pointer keeps its offset. This makes
+equivalent heaps compare equal across allocation orders.
+
+A state key includes the heap root and each actor's live registers,
+stack, pending calls and wait status. Changed pages update the path to
+the root. Backtracking reuses the saved root. Interned pages, values and
+snapshots remain in the machine until the search is discarded.
 
 ## Scope
 
