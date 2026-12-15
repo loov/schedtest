@@ -149,3 +149,23 @@ func TestBacktracking(t *testing.T) {
 		t.Fatal(st)
 	}
 }
+
+func TestInterchangeable(t *testing.T) {
+	m := twoWriters()
+	m.Unstarted = func(s [2]int, i int) bool { return s[i] == 0 }
+	m = m.Interchangeable(0, 2)
+	full := m.Search(t, Options{})
+	reduced := m.Search(t, Options{Symmetry: true, Verify: true})
+	if reduced.Steps >= full.Steps {
+		t.Fatal(full, reduced)
+	}
+	m.Offer = func(s [2]int, i int) (string, int) {
+		if s[i] <= i {
+			return "write", 1
+		}
+		return "", 0
+	}
+	if _, err := m.Explore(Options{Symmetry: true, Verify: true}); err == nil {
+		t.Fatal("missed asymmetric actors")
+	}
+}

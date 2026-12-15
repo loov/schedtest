@@ -63,6 +63,12 @@ func (p *program) reductions(m *schedtest.Machine[State]) {
 			return p.images[state].access(id)
 		}
 	}
+	m.Unstarted = func(state State, id int) bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		t := &p.images[state].actors[id]
+		return len(t.frames) > 0 && !t.started
+	}
 	var groups []group
 	for _, g := range p.groups {
 		initial := p.images[m.Initial].actors[g.start:g.end]

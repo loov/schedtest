@@ -65,12 +65,22 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 		if err != nil {
 			return fmt.Errorf("schedtest: %s failed but exhaustive search passed: %w", name, err)
 		}
+		var exchange map[S]S
+		if opts.Symmetry && len(m.exchange) > 0 {
+			exchange, err = m.verifyExchange()
+			if err != nil {
+				return err
+			}
+		}
 		comparableStates := func(states map[S]bool) map[S]bool {
 			if !opts.Symmetry {
 				return states
 			}
 			keys := make(map[S]bool)
 			for s := range states {
+				if v, ok := exchange[s]; ok {
+					s = v
+				}
 				keys[m.Canonical(s)] = true
 			}
 			return keys

@@ -44,6 +44,10 @@ type Machine[S comparable] struct {
 	History func([]Event) []WaitEdge
 	// Canonical maps symmetric states to a common key, preserving behavior.
 	Canonical func(S) S
+	// Unstarted reports whether the actor is still at its initial entry.
+	// Once false it must remain false along that path.
+	Unstarted func(S, int) bool
+	exchange  []actorRange
 	// Representative selects one actor per equivalent group.
 	Representative func(S, int) bool
 	// Access must include everything through the next gate. Independent
