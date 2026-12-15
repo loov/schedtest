@@ -156,6 +156,7 @@ type function struct {
 	id    word
 	fn    *ssa.Function
 	code  []ssa.Instruction
+	live  [][]uint64
 	slots map[ssa.Value]int
 	start map[*ssa.BasicBlock]int
 }
@@ -185,6 +186,7 @@ func (p *program) function(fn *ssa.Function) *function {
 			}
 		}
 	}
+	f.liveness()
 	return f
 }
 

@@ -144,6 +144,7 @@ func (s *image) freeze() State {
 		if t.frameID == 0 && len(t.frames) > 0 {
 			frames := []word{s.pack(t.stack...)}
 			for _, f := range t.frames {
+				f.clearDead()
 				frames = append(frames, f.id, word(f.pc), word(f.base), s.pack(f.regs...), s.pack(f.defers...))
 			}
 			t.frameID = s.pack(frames...)

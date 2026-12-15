@@ -245,3 +245,33 @@ func TestZeroValue(t *testing.T) {
 		})
 	})
 }
+
+func TestLiveRegisters(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		s.Go("actor", func(a *schedtest.Actor) {
+			v := a.Choose("pick", 2)
+			for i := range 2 {
+				a.Step("keep")
+				if v == 2 {
+					panic("range")
+				}
+				v = (v + i) % 2
+			}
+			a.Step("forget")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	branch := func(n int) (model.State, model.State) {
+		state := m.Resume(m.Initial, schedtest.Choice{Actor: 0})
+		first := m.Resume(state, schedtest.Choice{Actor: 0, Variant: n})
+		second := m.Resume(first, schedtest.Choice{Actor: 0})
+		return first, m.Resume(second, schedtest.Choice{Actor: 0})
+	}
+	a, b := branch(0)
+	c, d := branch(1)
+	if a == c || b != d {
+		t.Fatal(a, b, c, d)
+	}
+}
