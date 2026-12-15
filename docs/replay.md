@@ -114,6 +114,12 @@ The default limit is 128 distinct transitions. Increase `graph.Limit`
 before the search for more detail. `graph.Truncated` only describes
 the drawing. Check `stats.Complete` for search coverage.
 
+Choose an outgoing edge under the graph to build a replay path. Back
+undoes one choice. The slider and arrow keys move through the minimized
+timeline. Use `failure.CausalChain(step)` for the selected event and its
+recorded dependencies in schedule order. With `SharedMemory` a write
+also identifies the earlier read and any intervening overwrite.
+
 Graph recording supports a single traversal. Omit checkpoints, parallel
 workers, verification, compact mode and speculative order reductions.
 

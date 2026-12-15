@@ -54,6 +54,31 @@ func actorName(id int) string {
 	return fmt.Sprintf("actor %d", id)
 }
 
+// CausalChain returns the selected step and its recorded dependencies
+// in schedule order. Step numbers start at one.
+func (f *Failure) CausalChain(step int) []Event {
+	if step < 1 || step > len(f.Events) {
+		return nil
+	}
+	included := make([]bool, step+1)
+	included[step] = true
+	var chain []Event
+	for n := step; n > 0; n-- {
+		if !included[n] {
+			continue
+		}
+		e := f.Events[n-1]
+		chain = append(chain, e)
+		for _, p := range e.Causes {
+			if p > 0 && p < n {
+				included[p] = true
+			}
+		}
+	}
+	slices.Reverse(chain)
+	return chain
+}
+
 // Timeline prints one column per actor and the changes at each step.
 func (f *Failure) Timeline() string {
 	events := f.events()
@@ -142,13 +167,25 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	type branch struct {
+		From, To     int
+		Label, Token string
+		Failing      bool
+	}
+	var branches []branch
+	if f.Graph != nil {
+		for _, e := range f.Graph.edges {
+			branches = append(branches, branch{e.from, e.to, e.choice.String(), Schedule([]Choice{e.choice}), e.failing})
+		}
+	}
 	return t.Execute(w, struct {
+		Branches              []branch
 		WaitGraph, StateGraph template.URL
 		*Failure
 		Schedule string
 		Steps    []Event
 		Last     map[string]Event
-	}{wait, graph, f, Schedule(f.reproducer()), events, last})
+	}{branches, wait, graph, f, Schedule(f.reproducer()), events, last})
 }
 
 func diagramURL(draw func(io.Writer) error) (template.URL, error) {

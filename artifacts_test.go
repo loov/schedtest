@@ -42,3 +42,11 @@ func TestDiscoverableRegression(t *testing.T) {
 		}
 	}
 }
+
+func TestCausalChain(t *testing.T) {
+	f := Failure{Events: []Event{{Step: 1}, {Step: 2}, {Step: 3, Causes: []int{1}}, {Step: 4, Causes: []int{1, 3}}}}
+	chain := f.CausalChain(4)
+	if len(chain) != 3 || chain[0].Step != 1 || chain[1].Step != 3 || chain[2].Step != 4 || f.CausalChain(5) != nil {
+		t.Fatal(chain)
+	}
+}

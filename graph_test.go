@@ -38,6 +38,10 @@ func TestStateGraph(t *testing.T) {
 	if count != len(f.Path) {
 		t.Fatal(count, f.Path)
 	}
+	var page strings.Builder
+	if err := f.WriteHTML(&page); err != nil || !strings.Contains(page.String(), `"From":0`) || !strings.Contains(page.String(), `id="position"`) {
+		t.Fatal(err)
+	}
 	var buf strings.Builder
 	if err := g.WriteSVG(&buf); err != nil || !strings.Contains(buf.String(), "start") || !strings.Contains(buf.String(), "write") {
 		t.Fatal(err, buf.String())

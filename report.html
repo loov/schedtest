@@ -26,9 +26,15 @@ tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}tr.cause td:fir
 {{if .WaitGraph}}<div class="scroll"><img alt="Wait graph" src="{{.WaitGraph}}"></div>{{end}}
 {{if .StateGraph}}<details><summary>Explored graph · {{.Graph.States}} states · {{.Graph.Transitions}} transitions</summary>
 <p>Red marks the original failing schedule before minimization. {{if .Graph.Truncated}}The recording limit cut off the graph.{{end}}</p>
+<div class="controls"><button id="back">Back</button><button id="root">Start over</button>
+<output id="node" aria-live="polite"></output></div>
+<div class="controls" id="branches"></div><code id="route"></code>
 <div class="scroll"><img alt="Explored states" src="{{.StateGraph}}"></div></details>{{end}}
 <h2>Actor timeline</h2>
 <small>Select a step to trace earlier actor steps, writes and wakeups.</small>
+<div class="controls"><button id="prev">Previous</button>
+<input id="position" type="range" min="1" max="{{len .Steps}}" aria-label="Schedule step">
+<button id="next">Next</button><output id="operation" aria-live="polite"></output></div>
 <div id="timeline" class="scroll"></div>
 <div class="controls"><label><input id="chain" type="checkbox"> Show only the selected step and its causes</label>
 <output id="summary" aria-live="polite"></output></div>
@@ -48,6 +54,30 @@ tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}tr.cause td:fir
 <script>
 const events={{.Steps}} || []
 const get=id=>document.getElementById(id)
+const branches={{.Branches}} || []
+if(get('branches')){
+  const path=[]
+  function navigate(){
+    const node=path.at(-1)?.To??0
+    get('node').textContent='State '+node
+    get('back').disabled=get('root').disabled=!path.length
+    get('route').textContent=path.length?'-schedtest.replay='+path.map(e=>e.Token).join(','):''
+    const list=get('branches')
+    list.replaceChildren()
+    for(const edge of branches){
+      if(edge.From!==node)continue
+      const button=document.createElement('button')
+      button.textContent=edge.Label+' → '+edge.To
+      if(edge.Failing)button.classList.add('selected')
+      button.onclick=()=>{path.push(edge);navigate()}
+      list.append(button)
+    }
+    if(!list.childElementCount)list.textContent='No recorded outgoing steps'
+  }
+  get('root').onclick=()=>{path.length=0;navigate()}
+  get('back').onclick=()=>{path.pop();navigate()}
+  navigate()
+}
 const rows=Array.from(document.querySelectorAll('#steps tbody tr'))
 const timeline=get('timeline'), from=get('from'), to=get('to'), input=get('filter')
 const actors=new Map(), buttons=[]
@@ -94,8 +124,25 @@ function filter(){
     row.hidden=(get('chain').checked&&!related)||!row.textContent.toLowerCase().includes(input.value.toLowerCase())
   }
 }
+const position=get('position')
+position.disabled=!events.length
+position.oninput=()=>select(Number(position.value))
+get('prev').onclick=()=>select(Number(position.value)-1)
+get('next').onclick=()=>select(Number(position.value)+1)
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('input,select,textarea')||e.metaKey||e.altKey||e.ctrlKey)return
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault()
+    select(Number(position.value)+(e.key==='ArrowLeft'?-1:1))
+  }
+})
 function select(step){
   if(!events[step-1])return
+  position.value=String(step)
+  get('prev').disabled=step===1
+  get('next').disabled=step===events.length
+  const event=events[step-1]
+  get('operation').textContent=step+' / '+events.length+' · '+buttons[step-1].textContent+' '+(event.Sync||[]).join(', ')
   input.value=''
   const causes=new Set(events[step-1].Causes||[])
   for(const n of causes)for(const parent of events[n-1]?.Causes||[])causes.add(parent)
@@ -110,7 +157,9 @@ function select(step){
   from.value=String(step-1)
   to.value=String(step)
   compare()
-  if(location.hash)rows[step-1].scrollIntoView({block:'nearest'})
+  const current=buttons[step-1]
+  timeline.scrollLeft=current.offsetLeft-timeline.offsetLeft-timeline.clientWidth/2
+  if(location.hash==='#step-'+step)rows[step-1].scrollIntoView({block:'nearest'})
 }
 function follow(){select(Number(location.hash.slice(6))||events.length)}
 get('chain').onchange=filter

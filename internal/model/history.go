@@ -12,6 +12,7 @@ import (
 type history struct {
 	event    *scheduler.Event
 	writes   map[word]int
+	reads    map[[2]word]int
 	last     map[int]int
 	locks    map[word]int
 	releases map[word]int
@@ -48,6 +49,25 @@ func (s *image) note(action string, addr word) {
 	e := h.event
 	id := e.Choice.Actor
 	switch action {
+	case "read", "write":
+		key := [2]word{word(id), addr}
+		last := h.writes[addr]
+		desc := action + " " + s.resource(addr)
+		if action == "read" {
+			h.reads[key] = e.Step
+			if last > 0 {
+				desc += fmt.Sprintf(" from step %d", last)
+			}
+		} else {
+			if read := h.reads[key]; read > 0 && last > read {
+				desc += fmt.Sprintf(" (read at step %d, overwritten at step %d)", read, last)
+				h.after(read)
+				h.after(last)
+			}
+			delete(h.reads, key)
+		}
+		e.Sync = append(e.Sync, desc)
+		return
 	case "lock":
 		h.after(h.releases[addr])
 		h.locks[addr] = id
@@ -79,7 +99,7 @@ func (p *program) history(events []scheduler.Event) []scheduler.WaitEdge {
 	defer p.mu.Unlock()
 	s := p.images[0].copyAll()
 	s.log = &history{
-		writes: map[word]int{}, last: map[int]int{}, locks: map[word]int{}, releases: map[word]int{},
+		reads: map[[2]word]int{}, writes: map[word]int{}, last: map[int]int{}, locks: map[word]int{}, releases: map[word]int{},
 		woken: map[int]int{}, waits: map[int]int{}, signals: map[word]int{},
 	}
 	for i := range events {

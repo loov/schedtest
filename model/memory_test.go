@@ -35,6 +35,11 @@ func TestSharedMemory(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "lost update") {
 			t.Fatal(err)
 		}
+		f := err.(*schedtest.Failure)
+		chain := f.CausalChain(len(f.Events))
+		if len(chain) == 0 || !strings.Contains(f.Details, "overwritten at step") {
+			t.Fatal(f.Details, chain)
+		}
 	}
 }
 
