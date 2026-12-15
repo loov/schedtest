@@ -30,6 +30,8 @@ type program struct {
 	images    []*image
 	pages     map[page]word
 	checks    []word
+	fixed     int
+	layouts   map[types.Type]word
 }
 
 func (p *program) str(s string) word {
@@ -74,6 +76,7 @@ type block struct {
 type image struct {
 	*program
 	memory  []*block
+	objects []object
 	size    word
 	actors  []thread
 	now     word
@@ -98,6 +101,7 @@ type frame struct {
 	regs   []word
 	defers []word
 	base   int
+	locals []object
 }
 
 func (t thread) clone() thread {
@@ -107,6 +111,7 @@ func (t thread) clone() thread {
 		f := &t.frames[i]
 		f.regs = slices.Clone(f.regs)
 		f.defers = slices.Clone(f.defers)
+		f.locals = slices.Clip(f.locals)
 	}
 	t.stack = slices.Clone(t.stack)
 	return t
@@ -114,6 +119,7 @@ func (t thread) clone() thread {
 
 func (s *image) fork(id int) *image {
 	n := *s
+	n.objects = slices.Clip(s.objects)
 	n.memory = slices.Clone(s.memory)
 	n.actors = slices.Clone(s.actors)
 	if id >= 0 {
@@ -124,8 +130,9 @@ func (s *image) fork(id int) *image {
 }
 
 func (s *image) freeze() State {
-	parts := make([]word, 0, 3+len(s.memory)+8*len(s.actors)+2*len(s.timers))
-	parts = append(parts, s.size, s.now, s.str(s.failure))
+	layout := s.collect()
+	parts := make([]word, 0, 4+len(s.memory)+8*len(s.actors)+2*len(s.timers))
+	parts = append(parts, layout, s.size, s.now, s.str(s.failure))
 	for _, b := range s.memory {
 		if b.id == 0 {
 			id := s.pages[b.data]
@@ -145,7 +152,7 @@ func (s *image) freeze() State {
 			frames := []word{s.pack(t.stack...)}
 			for _, f := range t.frames {
 				f.clearDead()
-				frames = append(frames, f.id, word(f.pc), word(f.base), s.pack(f.regs...), s.pack(f.defers...))
+				frames = append(frames, f.id, word(f.pc), word(f.base), s.localLayout(f), s.pack(f.regs...), s.pack(f.defers...))
 			}
 			t.frameID = s.pack(frames...)
 		}
@@ -166,13 +173,6 @@ func (s *image) freeze() State {
 
 const stackBase = 1 << 40
 const maxWords = 1 << 20
-
-func (v *vm) alloc(size word) word {
-	if v.check {
-		panic("heap allocation in invariant")
-	}
-	return v.image.alloc(size)
-}
 
 func (s *image) alloc(size word) word {
 	if size < 0 || size > maxWords-s.size {
@@ -314,6 +314,7 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		states:    map[string]State{},
 		pages:     map[page]word{},
 	}
+	p.layouts = make(map[types.Type]word)
 	p.str("")
 	s := &image{program: p, now: 1}
 	s.alloc(1)
@@ -326,6 +327,7 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 	if len(s.actors) == 0 {
 		panic("scenario registered no actors")
 	}
+	p.fixed = len(s.objects)
 	timed := usesClock(root, make(map[*ssa.Function]bool))
 	if timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)

@@ -157,6 +157,7 @@ type function struct {
 	fn    *ssa.Function
 	code  []ssa.Instruction
 	live  [][]uint64
+	types []types.Type
 	slots map[ssa.Value]int
 	start map[*ssa.BasicBlock]int
 }
@@ -185,6 +186,10 @@ func (p *program) function(fn *ssa.Function) *function {
 				f.slots[v] = len(f.slots)
 			}
 		}
+	}
+	f.types = make([]types.Type, len(f.slots))
+	for value, i := range f.slots {
+		f.types[i] = value.Type()
 	}
 	f.liveness()
 	return f

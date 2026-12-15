@@ -323,15 +323,18 @@ func (v *vm) run() {
 func (v *vm) value(x ssa.Value) word {
 	switch i := x.(type) {
 	case *ssa.Alloc:
-		n := width(i.Type().Underlying().(*types.Pointer).Elem())
+		elem := i.Type().Underlying().(*types.Pointer).Elem()
+		n := width(elem)
 		if i.Heap {
-			return v.alloc(n)
+			return v.allocate(n, elem)
 		}
 		base := word(len(v.t.stack))
 		if n < 0 || base+n > maxWords {
 			panic("stack allocation limit")
 		}
 		v.t.stack = append(v.t.stack, make([]word, n)...)
+		f := v.t.top()
+		f.locals = append(f.locals, object{base, n, elem})
 		return stackBase + base
 	case *ssa.MakeClosure:
 		return v.pack(append([]word{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
@@ -410,7 +413,7 @@ func (v *vm) value(x ssa.Value) word {
 		if n < 0 || n > c || c > maxWords/size {
 			panic("invalid slice size")
 		}
-		return v.pack(v.alloc(c*size), n, c)
+		return v.pack(v.allocate(c*size, i.Type().Underlying().(*types.Slice).Elem()), n, c)
 	case *ssa.Slice:
 		a, n, c, size := v.slice(i.X)
 		var low word

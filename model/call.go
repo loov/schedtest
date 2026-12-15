@@ -88,7 +88,7 @@ func (v *vm) builtin(name string, args []ssa.Value) word {
 				if c > maxWords/size {
 					panic("append exceeds model allocation limit")
 				}
-				a := v.alloc(c * size)
+				a := v.allocate(c*size, x.Type().Underlying().(*types.Slice).Elem())
 				for i := range n * size {
 					v.put(a+i, v.get(dst+i))
 				}
@@ -243,7 +243,7 @@ func (v *vm) call(i *ssa.Call) bool {
 	case "sync.Mutex.Unlock":
 		v.unlock(a[0])
 	case "sync.NewCond":
-		cond := v.alloc(1)
+		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
 		v.put(cond, a[0])
 		return done(cond)
 	case "sync.Cond.Wait":

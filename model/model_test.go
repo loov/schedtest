@@ -275,3 +275,58 @@ func TestLiveRegisters(t *testing.T) {
 		t.Fatal(a, b, c, d)
 	}
 }
+
+func TestAllocationOrder(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var slots [2][]int
+		var ptr [2]*int
+		s.Group("allocate", 2, func(a *schedtest.Actor) {
+			i := a.Index()
+			slots[i] = make([]int, 3)
+			ptr[i] = &slots[i][1]
+			*ptr[i] = i + 1
+			defer func(p *int) {
+				if p != ptr[i] || *p != i+1 {
+					panic("stale defer")
+				}
+			}(ptr[i])
+			a.Step("read")
+			if slots[i][1] != i+1 {
+				panic("broken alias")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(i int) model.State {
+		s := m.Resume(m.Initial, schedtest.Choice{Actor: i})
+		return m.Resume(s, schedtest.Choice{Actor: 1 - i})
+	}
+	if run(0) != run(1) {
+		t.Fatal("allocation order changed the key")
+	}
+	if _, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscardedAllocations(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var head []int
+		s.Go("replace", func(a *schedtest.Actor) {
+			for {
+				head = make([]int, 2)
+				head[1] = 7
+				a.Step("replace")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := m.Explore(schedtest.Options{MaxSteps: 5})
+	if err != nil || stats.States != 1 {
+		t.Fatal(stats, err)
+	}
+}
