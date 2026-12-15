@@ -87,7 +87,12 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 	if err := check("selected", o); err != nil {
 		return result, err
 	}
-	if !o.Symmetry && !o.PartialOrder {
+	if !o.Symmetry && !o.PartialOrder && !o.Compact {
+		if m.Mutation != nil {
+			if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
+				return result, err
+			}
+		}
 		o.Trace = nil
 		if m.Access != nil && m.Delay == nil && m.Actors <= 64 {
 			o.PartialOrder = true

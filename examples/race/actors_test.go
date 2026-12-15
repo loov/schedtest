@@ -131,3 +131,16 @@ func TestConfiguredReplay(t *testing.T) {
 		t.Fatal(got, want)
 	}
 }
+
+func TestCompact(t *testing.T) {
+	p := NewCounter()
+	var seen []CounterState
+	p.Check = func(s CounterState) error { seen = append(seen, s); return nil }
+	want := p.Search(t, schedtest.Options{})
+	states := seen
+	seen = nil
+	got := schedtest.Test(t, p, schedtest.Compact)
+	if got != want || !slices.Equal(states, seen) {
+		t.Fatal(got, want)
+	}
+}

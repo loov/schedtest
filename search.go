@@ -19,6 +19,7 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	Compact        bool                // use the mutation journal
 	ExpectedStates int                 // initial size of the visited table
 	Verify         bool                // compare reductions with exhaustive search
 	Workers        int                 // maximum parallel machine traversals
@@ -102,7 +103,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	if opts.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
 	}
-	if opts.Verify || opts.Symmetry || opts.PartialOrder {
+	if opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))

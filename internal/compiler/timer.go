@@ -35,5 +35,5 @@ func (q *scenario) advance(b *bytes.Buffer) {
 			fmt.Fprintf(b, "if s.Timer%d>0{s.Timer%d-=c.Delay}\n", g.start, g.start)
 		}
 	}
-	b.WriteString("return s}\n")
+	b.WriteString("return}\n")
 }

@@ -41,7 +41,8 @@ type Machine[S comparable] struct {
 	Representative func(S, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
-	Access func(S, int) Access
+	Access   func(S, int) Access
+	Mutation *Mutation[S] // optional generated in-place transitions
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -86,6 +87,9 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.MaxSteps <= 0 {
 		opts.MaxSteps = 1000
 	}
+	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.Symmetry || opts.PartialOrder || opts.Exhaustive || m.Delay != nil) {
+		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan without clocks or reductions")
+	}
 	if opts.Verify {
 		return m.verify(opts)
 	}
@@ -105,12 +109,14 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		}
 		err = m.follow(route, &x.stats, &x.path, nil)
 		x.finish()
+	} else if opts.Compact {
+		err = x.compact()
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
 		err = x.parallel()
 	} else {
 		err = x.walk()
 	}
-	x.stats.States = len(x.seen) + len(x.sleeps)
+	x.stats.States += len(x.seen) + len(x.sleeps)
 	if err != nil {
 		if route == nil && !x.tracing {
 			x.finish()

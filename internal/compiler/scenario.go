@@ -226,7 +226,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 	q.symmetry(b, state)
 	q.sites(b, state)
 	q.clock(b, state)
-	fmt.Fprintf(b, "plan.Offer=func(s %s,id int)(string,int){\n", state)
+	fmt.Fprintf(b, "offer:=func(s *%s,id int)(string,int){\n", state)
 	q.dispatch(b, func(g group, f string) string {
 		prefix := ""
 		if g.delay != 0 {
@@ -237,19 +237,20 @@ func (q *scenario) write(b *bytes.Buffer) {
 		}
 		return prefix + "return " + f + ".Offer()"
 	})
-	fmt.Fprintf(b, "}\nplan.Resume=func(s %s,c schedtest.Choice)%s{id:=c.Actor\n", state, state)
+	fmt.Fprintf(b, "}\nplan.Offer=func(s %s,id int)(string,int){return offer(&s,id)}\napply:=func(s *%s,c schedtest.Choice){id:=c.Actor\n", state, state)
 	q.advance(b)
 	q.dispatch(b, func(g group, f string) string {
 		prefix := ""
 		if g.delay != 0 {
-			prefix = fmt.Sprintf("if s.Timer%d==0{s.Timer%d=-1;return s}\n", g.start, g.start)
+			prefix = fmt.Sprintf("if s.Timer%d==0{s.Timer%d=-1;return}\n", g.start, g.start)
 		}
 		if p.controlled {
 			return prefix + f + ".Resume(&s.World,id,c.Variant)"
 		}
 		return prefix + f + ".Resume(&s.World,c.Variant)"
 	})
-	b.WriteString("return s}\n")
+	fmt.Fprintf(b, "}\nplan.Resume=func(s %s,c schedtest.Choice)%s{apply(&s,c);return s}\n", state, state)
+	q.mutation(b, state)
 	if len(q.checks) > 0 {
 		fmt.Fprintf(b, "check:=func(w *%s)error{_ = w\n%s return nil}\nplan.Check=func(s %s)error{return check(&s.World)}\n", p.world, strings.Join(q.checks, ""), state)
 	}

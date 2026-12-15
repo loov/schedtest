@@ -94,3 +94,17 @@ func (q *scenario) access(b *bytes.Buffer, state string) {
 	})
 	fmt.Fprintf(b, "}\nplan.Access=func(s %s,id int)schedtest.Access{return access(&s,id)}\n", state)
 }
+
+func (q *scenario) mutation(b *bytes.Buffer, state string) {
+	if !q.hasAccess() {
+		return
+	}
+	fmt.Fprintf(b, "plan.Mutation=&schedtest.Mutation[%s]{Offer:offer,Access:access,Apply:apply,Bind:func(j *schedtest.Journal,s *%s){\n", state, state)
+	for _, field := range q.groups[0].actor.fields {
+		fmt.Fprintf(b, "schedtest.TrackPart(j,&s.World.%s)\n", field.name)
+	}
+	for i := range q.groups {
+		fmt.Fprintf(b, "for i:=range s.A%[1]d{schedtest.TrackPart(j,&s.A%[1]d[i])}\n", i)
+	}
+	b.WriteString("}}\n")
+}

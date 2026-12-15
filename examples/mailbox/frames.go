@@ -219,7 +219,7 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s DeliveryState, id int) (string, int) {
+	offer := func(s *DeliveryState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -229,7 +229,8 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s DeliveryState, c schedtest.Choice) DeliveryState {
+	plan.Offer = func(s DeliveryState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *DeliveryState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 1:
@@ -239,8 +240,8 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 		default:
 			panic("invalid actor")
 		}
-		return s
 	}
+	plan.Resume = func(s DeliveryState, c schedtest.Choice) DeliveryState { apply(&s, c); return s }
 	plan.Terminal = func(s DeliveryState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
@@ -325,7 +326,7 @@ func NewContended() schedtest.Plan[ContendedState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s ContendedState, id int) (string, int) {
+	offer := func(s *ContendedState, id int) (string, int) {
 		switch {
 		case id < 2:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -335,7 +336,8 @@ func NewContended() schedtest.Plan[ContendedState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s ContendedState, c schedtest.Choice) ContendedState {
+	plan.Offer = func(s ContendedState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *ContendedState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 2:
@@ -345,8 +347,8 @@ func NewContended() schedtest.Plan[ContendedState] {
 		default:
 			panic("invalid actor")
 		}
-		return s
 	}
+	plan.Resume = func(s ContendedState, c schedtest.Choice) ContendedState { apply(&s, c); return s }
 	plan.Terminal = func(s ContendedState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
@@ -422,7 +424,7 @@ func NewStuck() schedtest.Plan[StuckState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s StuckState, id int) (string, int) {
+	offer := func(s *StuckState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -430,7 +432,8 @@ func NewStuck() schedtest.Plan[StuckState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s StuckState, c schedtest.Choice) StuckState {
+	plan.Offer = func(s StuckState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *StuckState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 1:
@@ -438,8 +441,8 @@ func NewStuck() schedtest.Plan[StuckState] {
 		default:
 			panic("invalid actor")
 		}
-		return s
 	}
+	plan.Resume = func(s StuckState, c schedtest.Choice) StuckState { apply(&s, c); return s }
 	plan.Terminal = func(s StuckState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
@@ -540,7 +543,7 @@ func NewTimed() schedtest.Plan[TimedState] {
 		}
 		return d
 	}
-	plan.Offer = func(s TimedState, id int) (string, int) {
+	offer := func(s *TimedState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -564,7 +567,8 @@ func NewTimed() schedtest.Plan[TimedState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s TimedState, c schedtest.Choice) TimedState {
+	plan.Offer = func(s TimedState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *TimedState, c schedtest.Choice) {
 		id := c.Actor
 		if id < 0 {
 			if s.Timer1 > 0 {
@@ -573,7 +577,7 @@ func NewTimed() schedtest.Plan[TimedState] {
 			if s.Timer2 > 0 {
 				s.Timer2 -= c.Delay
 			}
-			return s
+			return
 		}
 		switch {
 		case id < 1:
@@ -581,20 +585,20 @@ func NewTimed() schedtest.Plan[TimedState] {
 		case id < 2:
 			if s.Timer1 == 0 {
 				s.Timer1 = -1
-				return s
+				return
 			}
 			s.A1[id-1].Resume(&s.World, id, c.Variant)
 		case id < 3:
 			if s.Timer2 == 0 {
 				s.Timer2 = -1
-				return s
+				return
 			}
 			s.A2[id-2].Resume(&s.World, id, c.Variant)
 		default:
 			panic("invalid actor")
 		}
-		return s
 	}
+	plan.Resume = func(s TimedState, c schedtest.Choice) TimedState { apply(&s, c); return s }
 	plan.Terminal = func(s TimedState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {

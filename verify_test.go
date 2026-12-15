@@ -36,3 +36,12 @@ func TestVerifyReductions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestVerifyDistinctFailure(t *testing.T) {
+	m := tableMachine()
+	m.Check = func(s tableState) error { return Violation("check") }
+	m.Mutation.Apply = func(*tableState, Choice) { panic("other") }
+	if _, err := m.Explore(Options{Verify: true}); err == nil || !strings.Contains(err.Error(), "other") {
+		t.Fatal(err)
+	}
+}

@@ -160,7 +160,7 @@ func NewCounter() schedtest.Plan[CounterState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s CounterState, id int) (string, int) {
+	offer := func(s *CounterState, id int) (string, int) {
 		switch {
 		case id < 4:
 			return s.A0[id-0].Offer()
@@ -168,7 +168,8 @@ func NewCounter() schedtest.Plan[CounterState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s CounterState, c schedtest.Choice) CounterState {
+	plan.Offer = func(s CounterState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *CounterState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 4:
@@ -176,8 +177,15 @@ func NewCounter() schedtest.Plan[CounterState] {
 		default:
 			panic("invalid actor")
 		}
-		return s
 	}
+	plan.Resume = func(s CounterState, c schedtest.Choice) CounterState { apply(&s, c); return s }
+	plan.Mutation = &schedtest.Mutation[CounterState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *CounterState) {
+		schedtest.TrackPart(j, &s.World.count)
+		schedtest.TrackPart(j, &s.World.writes)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+	}}
 	check := func(w *CounterWorld) error {
 		_ = w
 		if !(w.count <= w.writes) {
@@ -369,7 +377,7 @@ func NewOverwrite() schedtest.Plan[OverwriteState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s OverwriteState, id int) (string, int) {
+	offer := func(s *OverwriteState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer()
@@ -379,7 +387,8 @@ func NewOverwrite() schedtest.Plan[OverwriteState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s OverwriteState, c schedtest.Choice) OverwriteState {
+	plan.Offer = func(s OverwriteState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *OverwriteState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 1:
@@ -389,8 +398,18 @@ func NewOverwrite() schedtest.Plan[OverwriteState] {
 		default:
 			panic("invalid actor")
 		}
-		return s
 	}
+	plan.Resume = func(s OverwriteState, c schedtest.Choice) OverwriteState { apply(&s, c); return s }
+	plan.Mutation = &schedtest.Mutation[OverwriteState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *OverwriteState) {
+		schedtest.TrackPart(j, &s.World.x)
+		schedtest.TrackPart(j, &s.World.done)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+		for i := range s.A1 {
+			schedtest.TrackPart(j, &s.A1[i])
+		}
+	}}
 	check := func(w *OverwriteWorld) error {
 		_ = w
 		if !(!(w.done && (w.x == 1))) {
