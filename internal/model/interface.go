@@ -2,7 +2,6 @@ package model
 
 import (
 	"go/types"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -16,7 +15,7 @@ type dispatch struct {
 	methods map[string]*ssa.Function
 }
 
-func (a *analysis) methods(i *ssa.MakeInterface, visit func(*ssa.Function, []string), path []string, report func(string)) {
+func (a *analysis) boxType(i *ssa.MakeInterface) {
 	t := i.X.Type()
 	id := 0
 	for j, impl := range a.tables {
@@ -30,19 +29,46 @@ func (a *analysis) methods(i *ssa.MakeInterface, visit func(*ssa.Function, []str
 		id = len(a.tables)
 	}
 	a.box[i] = word(id)
-	concrete := types.NewMethodSet(t)
-	iface := types.NewMethodSet(i.Type())
-	for j := range iface.Len() {
-		method := iface.At(j).Obj()
-		sel := concrete.Lookup(method.Pkg(), method.Name())
-		fn := i.Parent().Prog.MethodValue(sel)
-		buildPackage(fn)
-		if fn == nil || len(fn.Blocks) == 0 {
-			report("unsupported external method " + method.Name())
-			continue
+}
+
+// Discover only the methods invoked through reachable interfaces. A
+// type assertion alone need not pull in every method on the receiver.
+func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string)) []string {
+	var issues []string
+	for {
+		count := len(a.functions)
+		for _, fn := range a.functions {
+			for _, block := range fn.Blocks {
+				for _, ins := range block.Instrs {
+					call, ok := ins.(ssa.CallInstruction)
+					if !ok || !call.Common().IsInvoke() {
+						continue
+					}
+					c := call.Common()
+					if special(c.Value.Type()) == "context.Context" {
+						continue
+					}
+					iface := c.Value.Type().Underlying().(*types.Interface)
+					for _, d := range a.tables {
+						if _, done := d.methods[c.Method.Id()]; done || !types.Implements(d.typ, iface) {
+							continue
+						}
+						sel := types.NewMethodSet(d.typ).Lookup(c.Method.Pkg(), c.Method.Name())
+						target := root.Prog.MethodValue(sel)
+						buildPackage(target)
+						d.methods[c.Method.Id()] = target
+						if target == nil || len(target.Blocks) == 0 {
+							issues = append(issues, "unsupported external method "+c.Method.Name())
+							continue
+						}
+						visit(target, []string{fn.String()})
+					}
+				}
+			}
 		}
-		a.tables[id-1].methods[method.Id()] = fn
-		visit(fn, path)
+		if count == len(a.functions) {
+			return issues
+		}
 	}
 }
 
@@ -65,17 +91,21 @@ func (v *vm) method(c *ssa.CallCommon) (word, []word) {
 func dynamicBox(i *ssa.MakeInterface) bool {
 	for _, use := range *i.Referrers() {
 		switch ref := use.(type) {
-		case ssa.CallInstruction:
-			c := ref.Common()
-			name := intrinsic(c.StaticCallee())
-			if strings.HasPrefix(name, "atomic.") && strings.HasSuffix(name, "Value") || name == "context.WithValue" || c.IsInvoke() && special(c.Value.Type()) == "context.Context" && c.Method.Name() == "Value" {
-				return true
+		case *ssa.Panic:
+			return false
+		case *ssa.Store:
+			name := varargCall(ref)
+			if name == "schedtest.Scenario.Go" || assertion(name) {
+				return false
 			}
-		case *ssa.BinOp:
-			return true
+		case ssa.CallInstruction:
+			name := intrinsic(ref.Common().StaticCallee())
+			if name == "schedtest.Scenario.Go" || name == "schedtest.Scenario.Group" {
+				return false
+			}
 		}
 	}
-	return false
+	return true
 }
 
 func (v *vm) dynamicType(x word) word {

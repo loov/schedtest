@@ -26,6 +26,18 @@ func (a *analysis) global(g *ssa.Global, cfg Config) bool {
 			return true
 		}
 	}
+	if _, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Signature); ok {
+		target := functionInitializer(g)
+		if target == nil {
+			return false
+		}
+		if a.globalFuncs == nil {
+			a.globalFuncs = map[*ssa.Global]*ssa.Function{}
+		}
+		a.globalFuncs[g] = target
+		a.globals = append(a.globals, initializer{global: g})
+		return true
+	}
 	init := initializer{global: g}
 	if !init.scan(g.Pkg.Func("init"), map[*ssa.Function]bool{}) || (init.channel == nil && init.value == nil) {
 		return false
@@ -117,7 +129,9 @@ func (v *vm) initGlobals() {
 	}
 	v.globalValues = map[*ssa.Global]word{}
 	for _, init := range v.globals {
-		if ch := init.channel; ch != nil {
+		if fn := v.globalFuncs[init.global]; fn != nil {
+			v.globalValues[init.global] = v.pack(v.function(fn).id)
+		} else if ch := init.channel; ch != nil {
 			addr := v.channel(v.constant(ch.Size.(*ssa.Const)), ch.Type().Underlying().(*types.Chan).Elem())
 			if init.closed {
 				v.closeChannel(addr)
@@ -127,4 +141,51 @@ func (v *vm) initGlobals() {
 			v.globalValues[init.global] = v.constant(init.value)
 		}
 	}
+}
+
+// Resolve a package function initialized directly or via an unconditional
+// one-argument registration function called from a package initializer.
+func functionInitializer(g *ssa.Global) *ssa.Function {
+	var result *ssa.Function
+	for _, pkg := range g.Pkg.Prog.AllPackages() {
+		if pkg.Func("init") == nil {
+			continue
+		}
+		for name, member := range pkg.Members {
+			fn, ok := member.(*ssa.Function)
+			if !ok || name != "init" && !strings.HasPrefix(name, "init#") {
+				continue
+			}
+			for _, block := range fn.Blocks {
+				for _, ins := range block.Instrs {
+					var value ssa.Value
+					switch op := ins.(type) {
+					case *ssa.Store:
+						if op.Addr == g {
+							value = op.Val
+						}
+					case *ssa.Call:
+						setter := op.Call.StaticCallee()
+						if setter == nil || setter.Pkg != g.Pkg || len(setter.Blocks) != 1 || len(setter.Params) != 1 || len(op.Call.Args) != 1 {
+							continue
+						}
+						for _, instr := range setter.Blocks[0].Instrs {
+							if store, ok := instr.(*ssa.Store); ok && store.Addr == g && store.Val == setter.Params[0] {
+								value = op.Call.Args[0]
+							}
+						}
+					}
+					if value == nil {
+						continue
+					}
+					target, ok := value.(*ssa.Function)
+					if !ok || result != nil || name != "init" && len(fn.Blocks) != 1 {
+						return nil
+					}
+					result = target
+				}
+			}
+		}
+	}
+	return result
 }

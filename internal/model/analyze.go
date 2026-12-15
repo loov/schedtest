@@ -13,6 +13,7 @@ import (
 )
 
 type analysis struct {
+	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
 	functions    []*ssa.Function
 	interpret    bool
@@ -89,7 +90,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 				}
 				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {
 					a.hasBacking = true
-					a.methods(box, visit, path, report)
+					a.boxType(box)
 				}
 				if conv, ok := ins.(*ssa.Convert); ok {
 					if t := pointerCast(conv); t != nil {
@@ -111,6 +112,8 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						load, ok := ins.(*ssa.UnOp)
 						if !ok || load.Op != token.MUL || !a.global(global, cfg) {
 							report("unsupported mutable global " + global.String())
+						} else if target := a.globalFuncs[global]; target != nil {
+							visit(target, path)
 						}
 						continue
 					}
@@ -189,6 +192,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 	if a.invariant != nil {
 		visit(a.invariant, nil)
 	}
+	issues = append(issues, a.resolveMethods(root, visit)...)
 	for _, key := range cfg.Yield {
 		if !used[key] {
 			issues = append(issues, "unused yield for "+key)
@@ -237,9 +241,7 @@ func unsupported(ins ssa.Instruction) string {
 	case *ssa.MakeInterface:
 		return interfaceIssue(i)
 	case *ssa.TypeAssert:
-		if _, iface := i.AssertedType.Underlying().(*types.Interface); !iface {
-			return ""
-		}
+		return ""
 	case *ssa.UnOp:
 		return ""
 	case *ssa.Convert:

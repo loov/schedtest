@@ -50,3 +50,24 @@ func TestGoLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func plusOne(n int) int { return n + 1 }
+
+var transform = plusOne
+
+type converter interface{ Convert(int) int }
+type offset int
+
+func (x offset) Convert(n int) int { return int(x) + n }
+
+func TestFunctionGlobal(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		var x any = offset(2)
+		s.Go(func() {
+			f, ok := x.(converter)
+			if !ok || f.Convert(transform(2)) != 5 {
+				panic("dispatch")
+			}
+		})
+	})
+}

@@ -195,18 +195,15 @@ func TestSignalAndBroadcast(t *testing.T) {
 	})
 }
 
-func TestUnsupportedInterface(t *testing.T) {
-	_, err := model.Compile(func(s *schedtest.Scenario) {
+func TestStoredInterface(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var n any = 1
-		s.Go("read", func(*schedtest.Actor) {
-			if n == nil {
-				panic("nil")
+		s.Go(func() {
+			if n == nil || n.(int) != 1 {
+				panic("lost type")
 			}
 		})
 	})
-	if err == nil || !strings.Contains(err.Error(), "unsupported interface conversion") {
-		t.Fatal(err)
-	}
 }
 
 func BenchmarkTransfer(b *testing.B) {

@@ -528,9 +528,16 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		ok := false
 		if x < -stackBase {
 			box := v.values[-stackBase-x]
-			ok = types.Identical(v.tables[box[0]-1].typ, i.AssertedType)
-			if ok {
-				value = box[1]
+			if iface, isInterface := i.AssertedType.Underlying().(*types.Interface); isInterface {
+				ok = types.Implements(v.tables[box[0]-1].typ, iface)
+				if ok {
+					value = x
+				}
+			} else {
+				ok = types.Identical(v.tables[box[0]-1].typ, i.AssertedType)
+				if ok {
+					value = box[1]
+				}
 			}
 		}
 		if i.CommaOk {
