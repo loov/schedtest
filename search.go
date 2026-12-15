@@ -9,6 +9,7 @@ package schedtest
 
 import (
 	"fmt"
+	"hash/maphash"
 	"runtime"
 	"slices"
 	"testing"
@@ -19,19 +20,25 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
-	WeakFair       bool                // require continuously ready actors to run
-	Compact        bool                // use the mutation journal
-	ExpectedStates int                 // initial size of the visited table
-	Verify         bool                // compare reductions with exhaustive search
-	Workers        int                 // maximum parallel machine traversals
-	PartialOrder   bool                // use dynamic sleep sets
-	Symmetry       bool                // use Machine.Canonical for visited states
-	Schedule       string              // run only this sequence of choices
-	Replay         bool                // run a Plan with goroutines
-	Exhaustive     bool                // disable state merging
-	MaxRuns        int                 // maximum paths to try, zero for no limit
-	MaxSteps       int                 // maximum steps per path, default 1000
-	Trace          func(path []Choice) // called after each path
+	Iterative       bool                // increase the preemption bound from zero
+	TimeLimit       time.Duration       // wall-clock budget, zero for no limit
+	Seed            int64               // shuffle choices, zero for registration order
+	Coverage        bool                // try less frequent actor and label pairs first
+	PreemptionBound *int                // maximum switches away from a runnable actor
+	Checkpoint      *Checkpoint         // save or resume a serial value search
+	WeakFair        bool                // require continuously ready actors to run
+	Compact         bool                // use the mutation journal
+	ExpectedStates  int                 // initial size of the visited table
+	Verify          bool                // compare reductions with exhaustive search
+	Workers         int                 // maximum parallel machine traversals
+	PartialOrder    bool                // use dynamic sleep sets
+	Symmetry        bool                // use Machine.Canonical for visited states
+	Schedule        string              // run only this sequence of choices
+	Replay          bool                // run a Plan with goroutines
+	Exhaustive      bool                // disable state merging
+	MaxRuns         int                 // maximum paths to try, zero for no limit
+	MaxSteps        int                 // maximum steps per path, default 1000
+	Trace           func(path []Choice) // called after each path
 }
 
 // Stats counts work across all paths. Steps includes replayed steps.
@@ -90,6 +97,9 @@ func (d decision) selected() Choice {
 }
 
 type explorer struct {
+	opts Options
+	hits map[Choice]int
+	cut  bool
 	Stats
 	route      []Choice
 	sites      []sourceSite
@@ -101,6 +111,16 @@ type explorer struct {
 }
 
 func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
+	if opts.Iterative {
+		return opts.iterate(func(o Options) (Stats, error) { return search(t, o, setup) })
+	}
+	deadline, err := opts.deadline()
+	if err != nil {
+		return Stats{}, err
+	}
+	if opts.Checkpoint != nil {
+		return Stats{}, fmt.Errorf("schedtest: checkpoint requires value machine")
+	}
 	if opts.WeakFair {
 		return Stats{}, fmt.Errorf("schedtest: weak fairness requires a value machine")
 	}
@@ -120,7 +140,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	}
 	var scratch State
 	var needsStop bool
-	x := explorer{route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool, opts.ExpectedStates)}
+	x := explorer{opts: opts, hits: map[Choice]int{}, route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool, opts.ExpectedStates)}
 	for {
 		x.Runs++
 		x.depth = 0
@@ -159,10 +179,10 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 			return x.Stats, nil
 		}
 		if !x.next() {
-			x.Complete = true
+			x.Complete = !x.cut
 			return x.Stats, nil
 		}
-		if opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {
+		if !deadline.IsZero() && time.Now().After(deadline) || opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {
 			return x.Stats, nil
 		}
 	}
@@ -212,10 +232,14 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	if r.pending && r.State != nil {
 		pending = map[uint64]int{r.hash(): 0}
 	}
+	used := 0
 	var idle []uint64
 	for {
 		choices := r.choices(x.scratch[:0])
 		x.scratch = choices
+		if x.route == nil && x.opts.budgeted() {
+			choices = x.bounded(choices, used)
+		}
 		if x.route != nil {
 			if x.depth == len(x.route) {
 				if len(choices) == 0 {
@@ -247,6 +271,15 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		d := &x.path[x.depth]
 		c := d.selected()
+		if x.opts.PreemptionBound != nil && x.depth != 0 {
+			last := x.path[x.depth-1].selected().Actor
+			if c.Actor != last && preemptible(choices, last) {
+				used++
+			}
+		}
+		if x.opts.Coverage {
+			x.hits[d.choices[d.pick].choice]++
+		}
 		if c.Actor >= 0 && r.actors[c.Actor].name != "" {
 			for len(x.sites) <= x.depth {
 				x.sites = append(x.sites, sourceSite{})
@@ -297,6 +330,9 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		d.hash = h
 		if r.pending {
 			continue
+		}
+		if x.opts.PreemptionBound != nil {
+			h = maphash.Comparable(seed, [3]uint64{h, uint64(c.Actor), uint64(used)})
 		}
 		if !x.exhaustive && x.seen[h] {
 			return nil

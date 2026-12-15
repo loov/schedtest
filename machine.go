@@ -74,6 +74,9 @@ func (m Machine[S]) search(opts Options) (Stats, error) { return m.Explore(opts)
 
 // Explore runs the machine and returns a Failure instead of failing a test.
 func (m Machine[S]) Explore(opts Options) (Stats, error) {
+	if opts.Iterative {
+		return opts.iterate(m.Explore)
+	}
 	if m.Actors < 0 || m.Offer == nil || m.Resume == nil {
 		return Stats{}, fmt.Errorf("schedtest: invalid machine")
 	}
@@ -97,6 +100,13 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	}
 	if opts.WeakFair && m.Eventually == nil {
 		return Stats{}, fmt.Errorf("schedtest: weak fairness requires Eventually")
+	}
+	deadline, err := opts.deadline()
+	if err != nil {
+		return Stats{}, err
+	}
+	if opts.budgeted() && (opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder || opts.Workers > 1 || m.Eventually != nil) {
+		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
 	if opts.Verify {
 		return m.verify(opts)
@@ -125,6 +135,8 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 			err = m.progressReplay(x.path, opts.WeakFair)
 		}
 		x.finish()
+	} else if opts.budgeted() {
+		err = x.budget(deadline)
 	} else if opts.Compact {
 		err = x.compact()
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {

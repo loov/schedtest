@@ -1,0 +1,108 @@
+package schedtest
+
+import (
+	"slices"
+	"testing"
+	"time"
+)
+
+func twoWriters() Machine[[2]int] {
+	return Machine[[2]int]{Actors: 2,
+		Offer: func(s [2]int, i int) (string, int) {
+			if s[i] < 2 {
+				return "write", 1
+			}
+			return "", 0
+		},
+		Resume: func(s [2]int, c Choice) [2]int { s[c.Actor]++; return s }}
+}
+
+func TestBound(t *testing.T) {
+	for _, native := range []bool{false, true} {
+		var paths []string
+		o := Options{Exhaustive: true, Trace: func(p []Choice) { paths = append(paths, Schedule(p)) }}
+		MaxPreemptions(0)(&o)
+		var stats Stats
+		if native {
+			stats = Test(t, func(s *Scenario) { s.Group("worker", 2, func(a *Actor) { a.Step("write"); a.Step("write") }) }, WithOptions(o))
+		} else {
+			stats = twoWriters().Search(t, o)
+		}
+		if stats.Complete || !slices.Equal(paths, []string{"0,0,1,1", "1,1,0,0"}) {
+			t.Fatal(stats, paths)
+		}
+	}
+}
+
+func TestTimeBound(t *testing.T) {
+	var o Options
+	TimeLimit(time.Nanosecond)(&o)
+	m := twoWriters()
+	m.Check = func(s [2]int) error { time.Sleep(time.Millisecond); return nil }
+	if m.Search(t, o).Complete {
+		t.Fatal("ignored time limit")
+	}
+}
+
+func TestResumeCheckpoint(t *testing.T) {
+	m := twoWriters()
+	for _, full := range []bool{false, true} {
+		var paths []string
+		opts := Options{Exhaustive: full, Seed: 43, Coverage: true, Trace: func(p []Choice) { paths = append(paths, Schedule(p)) }}
+		want := m.Search(t, opts)
+		original := paths
+		paths = nil
+		opts.MaxRuns = 1
+		opts.Checkpoint = &Checkpoint{ID: "two:v1"}
+		steps := 0
+		for n := 0; !opts.Checkpoint.Done(); n++ {
+			if n > 8 {
+				t.Fatal("stuck")
+			}
+			stats := m.Search(t, opts)
+			if stats.Runs != 1 {
+				t.Fatal(stats)
+			}
+			steps += stats.Steps
+			data, err := opts.Checkpoint.MarshalBinary()
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts.Checkpoint = &Checkpoint{ID: "two:v1"}
+			if err := opts.Checkpoint.UnmarshalBinary(data); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(paths, original) || steps != want.Steps {
+			t.Fatal(paths, original, steps, want)
+		}
+		opts.Seed++
+		if _, err := m.Explore(opts); err == nil {
+			t.Fatal("accepted changed options")
+		}
+	}
+}
+
+func TestIterativePreemption(t *testing.T) {
+	m := twoWriters()
+	var paths []string
+	o := Options{Exhaustive: true, Trace: func(p []Choice) { paths = append(paths, Schedule(p)) }}
+	IterativePreemptions(3)(&o)
+	if stats := m.Search(t, o); !stats.Complete || stats.Runs != 12 || paths[0] != "0,0,1,1" {
+		t.Fatal(stats, paths)
+	}
+}
+
+func TestFailedCheckpoint(t *testing.T) {
+	m := twoWriters()
+	m.Terminal = func([2]int) error { return Deadlock(0) }
+	o := Options{Checkpoint: &Checkpoint{ID: "v1"}}
+	for range 2 {
+		if st, err := m.Explore(o); err == nil || st.Complete {
+			t.Fatal(st, err)
+		}
+	}
+	if _, err := o.Checkpoint.MarshalBinary(); err == nil {
+		t.Fatal("serialized a failed search")
+	}
+}
