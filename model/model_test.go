@@ -1,0 +1,137 @@
+package model_test
+
+import (
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/model"
+)
+
+var empty = errors.New("empty")
+
+type queue struct {
+	mu    *sync.Mutex
+	ready sync.Cond
+	data  []int
+}
+
+func (q *queue) pop() (item int, err error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.data) == 0 {
+		q.ready.Wait()
+	}
+	item = q.data[0]
+	q.data = q.data[1:]
+	if item == 0 {
+		return 0, empty
+	}
+	return
+}
+
+func transfer(s *schedtest.Scenario) {
+	q := &queue{mu: new(sync.Mutex)}
+	q.ready.L = q.mu
+	data := make([]int, 3)
+	part := data[1:2:2]
+	x := &part[0]
+	s.Go("put", func(a *schedtest.Actor) {
+		n := a.Choose("value", 2)
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		*x = n
+		if data[1] != n {
+			panic("broken alias")
+		}
+		q.data = part
+		q.ready.Signal()
+	})
+	s.Go("get", func(*schedtest.Actor) {
+		value, err := q.pop()
+		if (err == empty) != (data[1] == 0) || value != data[1] {
+			panic("bad pop")
+		}
+	})
+}
+
+func TestTransfer(t *testing.T) {
+	m, err := model.Compile(transfer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := m.Explore(schedtest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := m.Explore(schedtest.Options{Exhaustive: true})
+	if err != nil || !a.Complete || a.States != b.States || a.Runs >= b.Runs {
+		t.Fatal(a, b, err)
+	}
+}
+
+func lost(s *schedtest.Scenario) {
+	var n, done int
+	s.Group("writer", 2, func(a *schedtest.Actor) {
+		old := n
+		a.Step("write")
+		n = old + 1
+		done++
+	})
+	s.Invariant(func() bool { return n == done })
+}
+
+func TestReplay(t *testing.T) {
+	m, err := model.Compile(lost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || !strings.Contains(err.Error(), "invariant") {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Path)})
+	if err == nil || !strings.Contains(err.Error(), "invariant") {
+		t.Fatal(err)
+	}
+}
+
+func clock(s *schedtest.Scenario) {
+	s.Go("job", func(*schedtest.Actor) {
+		start := time.Now()
+		timer := time.AfterFunc(time.Second, func() {
+			if time.Since(start) != 2*time.Second {
+				panic("wrong time")
+			}
+		})
+		if !timer.Stop() || timer.Stop() || timer.Reset(2*time.Second) {
+			panic("bad timer status")
+		}
+	})
+}
+
+func TestClock(t *testing.T) {
+	stats := model.Test(t, clock)
+	if stats.Steps != 3 {
+		t.Fatal(stats)
+	}
+}
+
+func unsupported(s *schedtest.Scenario) {
+	s.Go("other", func(*schedtest.Actor) { go func() {}() })
+}
+
+func TestUnsupported(t *testing.T) {
+	m, err := model.Compile(unsupported)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "unsupported instruction") || !strings.Contains(err.Error(), "model_test.go:") {
+		t.Fatal(err)
+	}
+}

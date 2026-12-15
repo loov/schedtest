@@ -65,7 +65,7 @@ func (o Options) Generate(in, out string) error {
 }
 
 // Use the module's actual Actor type, including local replace directives.
-func exportData(dir, path string) (io.ReadCloser, error) {
+func ExportData(dir, path string) (io.ReadCloser, error) {
 	if path == "" || strings.HasPrefix(path, "-") {
 		return nil, fmt.Errorf("unsupported import %q", path)
 	}
@@ -134,7 +134,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		file.Comments = append(file.Comments, parsed.Comments...)
 	}
 	s.info = types.Info{Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Types: make(map[ast.Expr]types.TypeAndValue)}
-	cfg := types.Config{Importer: importer.ForCompiler(s.fs, "gc", func(path string) (io.ReadCloser, error) { return exportData(dir, path) })}
+	cfg := types.Config{Importer: importer.ForCompiler(s.fs, "gc", func(path string) (io.ReadCloser, error) { return ExportData(dir, path) })}
 	// References to the generated methods may be unresolved until the
 	// second pass. Keep complete type information for source declarations.
 	if o.Tests || o.State != "" || o.Native != "" {

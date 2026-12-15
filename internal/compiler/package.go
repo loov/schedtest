@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 )
 
 type input struct {
@@ -69,4 +70,31 @@ func (pkg packageInfo) load(out string, tests bool) ([]input, string, error) {
 		return nil, "", fmt.Errorf("schedgen: no Go sources in %s", pkg.Dir)
 	}
 	return files, pkg.Dir, nil
+}
+
+// PackageFiles selects the active files in the same package as source.
+func PackageFiles(dir, source string) ([]string, error) {
+	cmd := exec.Command("go", "list", "-e", "-json", ".")
+	cmd.Dir = dir
+	data, err := cmd.Output()
+	if err != nil {
+		return nil, err
+	}
+	var pkg struct{ GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string }
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return nil, err
+	}
+	files := append(pkg.GoFiles, pkg.TestGoFiles...)
+	if slices.Contains(pkg.XTestGoFiles, source) {
+		files = pkg.XTestGoFiles
+	} else if len(pkg.CgoFiles) > 0 {
+		return nil, fmt.Errorf("model: cgo unsupported")
+	}
+	if !slices.Contains(files, source) {
+		return nil, fmt.Errorf("model: %s is not active in %s", source, dir)
+	}
+	for i, f := range files {
+		files[i] = filepath.Join(dir, f)
+	}
+	return files, nil
 }

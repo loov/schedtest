@@ -1,0 +1,317 @@
+package model
+
+import (
+	"encoding/binary"
+	"fmt"
+	"go/types"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/loov/schedtest"
+	"golang.org/x/tools/go/ssa"
+)
+
+// State identifies an immutable snapshot in one compiled machine.
+type State uint32
+type word = int64
+
+type program struct {
+	mu        sync.Mutex
+	funcs     map[*ssa.Function]*function
+	list      []*function
+	strings   map[string]word
+	text      []string
+	tuples    map[string]word
+	values    [][]word
+	sentinels map[*ssa.Global]word
+	states    map[string]State
+	images    []*image
+	pages     map[page]word
+	checks    []word
+}
+
+func (p *program) str(s string) word {
+	if id, ok := p.strings[s]; ok {
+		return id
+	}
+	id := word(len(p.text))
+	p.text = append(p.text, s)
+	p.strings[s] = id
+	return id
+}
+
+func key(v []word) string {
+	data := make([]byte, len(v)*8)
+	for i, x := range v {
+		binary.LittleEndian.PutUint64(data[i*8:], uint64(x))
+	}
+	return string(data)
+}
+
+// Struct values, slice headers, closures and return tuples are immutable.
+// A nil slice has ID zero. A non-nil empty slice still has a header.
+func (p *program) pack(xs ...word) word {
+	k := key(xs)
+	if id, ok := p.tuples[k]; ok {
+		return id
+	}
+	id := word(len(p.values))
+	p.tuples[k] = id
+	p.values = append(p.values, slices.Clone(xs))
+	return id
+}
+
+type page [16]word
+type block struct {
+	data page
+	id   word
+}
+
+type image struct {
+	*program
+	memory  []*block
+	size    word
+	actors  []thread
+	now     word
+	timers  []timer
+	failure string
+	pending bool
+}
+
+type thread struct {
+	started     bool
+	frames      []frame
+	stack       []word
+	gate        string
+	mutex, cond word
+	variants    int
+}
+type frame struct {
+	*function
+	pc     int
+	regs   []word
+	defers []word
+	base   int
+}
+
+func (t thread) clone() thread {
+	t.frames = slices.Clone(t.frames)
+	for i := range t.frames {
+		f := &t.frames[i]
+		f.regs = slices.Clone(f.regs)
+		f.defers = slices.Clone(f.defers)
+	}
+	t.stack = slices.Clone(t.stack)
+	return t
+}
+
+func (s *image) fork(id int) *image {
+	n := *s
+	n.memory = slices.Clone(s.memory)
+	n.actors = slices.Clone(s.actors)
+	if id >= 0 {
+		n.actors[id] = s.actors[id].clone()
+	}
+	n.timers = slices.Clone(s.timers)
+	return &n
+}
+
+func (s *image) freeze() State {
+	parts := []word{s.size, s.now, s.str(s.failure)}
+	for _, b := range s.memory {
+		if b.id == 0 {
+			id := s.pages[b.data]
+			if id == 0 {
+				id = word(len(s.pages) + 1)
+				s.pages[b.data] = id
+			}
+			b.id = id
+		}
+		parts = append(parts, b.id)
+	}
+	for _, t := range s.actors {
+		parts = append(parts, flag(t.started), s.str(t.gate), t.mutex, t.cond, word(t.variants), s.pack(t.stack...), word(len(t.frames)))
+		for _, f := range t.frames {
+			parts = append(parts, f.id, word(f.pc), word(f.base), s.pack(f.regs...), s.pack(f.defers...))
+		}
+	}
+	for _, tm := range s.timers {
+		parts = append(parts, tm.callback, tm.due, tm.ready)
+	}
+	k := key(parts)
+	if id, ok := s.states[k]; ok {
+		return id
+	}
+	id := State(len(s.images))
+	s.states[k] = id
+	s.images = append(s.images, s)
+	return id
+}
+
+const stackBase = 1 << 40
+const maxWords = 1 << 20
+
+func (s *image) alloc(size word) word {
+	if size < 0 || size > maxWords-s.size {
+		panic("model allocation limit exceeded")
+	}
+	base := s.size
+	s.size += size
+	for word(len(s.memory)*len(page{})) < s.size {
+		s.memory = append(s.memory, new(block))
+	}
+	return base
+}
+
+// Pointers are word offsets. Slices and interior pointers survive a fork
+// without copying or rebasing the rest of the heap.
+func (v *vm) get(addr word) word {
+	if addr >= stackBase {
+		return v.t.stack[addr-stackBase]
+	}
+	if addr <= 0 || addr >= v.size {
+		panic("invalid memory read")
+	}
+	return v.memory[addr/16].data[addr%16]
+}
+func (v *vm) put(addr, x word) {
+	if addr >= stackBase {
+		v.t.stack[addr-stackBase] = x
+		return
+	}
+	if addr <= 0 || addr >= v.size {
+		panic("invalid memory write")
+	}
+	b := v.memory[addr/16]
+	if b.data[addr%16] == x {
+		return
+	}
+	if b.id != 0 {
+		b = &block{data: b.data}
+		v.memory[addr/16] = b
+	}
+	b.data[addr%16] = x
+}
+
+func special(t types.Type) string {
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
+		return n.Obj().Pkg().Path() + "." + n.Obj().Name()
+	}
+	return ""
+}
+func width(t types.Type) word {
+	switch special(t) {
+	case "sync.Mutex", "sync.Cond", "time.Time", "time.Timer":
+		return 1
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		return max(1, offset(u, u.NumFields()))
+	case *types.Array:
+		return max(1, u.Len()*width(u.Elem()))
+	}
+	return 1
+}
+func offset(t *types.Struct, field int) word {
+	var n word
+	for i := 0; i < field; i++ {
+		n += width(t.Field(i).Type())
+	}
+	return n
+}
+func (v *vm) read(addr word, t types.Type) word {
+	n := width(t)
+	if n == 1 {
+		return v.get(addr)
+	}
+	data := make([]word, n)
+	for i := range data {
+		data[i] = v.get(addr + word(i))
+	}
+	return v.pack(data...)
+}
+func (v *vm) write(addr word, t types.Type, x word) {
+	n := width(t)
+	if n == 1 {
+		v.put(addr, x)
+		return
+	}
+	for i := range n {
+		var item word
+		if x != 0 {
+			item = v.values[x][i]
+		}
+		v.put(addr+i, item)
+	}
+}
+func (v *vm) part(x word, t types.Type, start, n word) word {
+	if x == 0 || width(t) == 1 {
+		return x
+	}
+	if n == 1 {
+		return v.values[x][start]
+	}
+	return v.pack(v.values[x][start : start+n]...)
+}
+
+func build(root *ssa.Function) schedtest.Machine[State] {
+	p := &program{funcs: map[*ssa.Function]*function{}, strings: map[string]word{}, tuples: map[string]word{}, values: [][]word{nil}, sentinels: map[*ssa.Global]word{}, states: map[string]State{}, pages: map[page]word{}}
+	p.str("")
+	s := &image{program: p, now: 1}
+	s.alloc(1)
+	setup := vm{image: s, t: new(thread), setup: true}
+	setup.push(p.function(root), []word{0})
+	setup.run()
+	if s.failure != "" {
+		panic(s.failure)
+	}
+	if len(s.actors) == 0 {
+		panic("scenario registered no actors")
+	}
+	s.initTimers()
+	m := schedtest.Machine[State]{Initial: s.freeze(), Actors: len(s.actors)}
+	m.Offer = func(state State, id int) (string, int) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.images[state].offer(id)
+	}
+	m.Site = func(state State, id int) string {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.images[state].actors[id].site()
+	}
+	m.Resume = func(state State, c schedtest.Choice) State {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		n := p.images[state].fork(c.Actor)
+		n.advance(c)
+		return n.freeze()
+	}
+	m.Check = func(state State) error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if msg := p.images[state].failure; msg != "" {
+			return fmt.Errorf("%s", msg)
+		}
+		return nil
+	}
+	m.Terminal = func(state State) error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		for i, t := range p.images[state].actors {
+			if len(t.frames) > 0 {
+				return schedtest.Deadlock(i)
+			}
+		}
+		return nil
+	}
+	if len(s.actors) > 0 {
+		m.Delay = func(state State) time.Duration {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.images[state].delay()
+		}
+	}
+	return m
+}
