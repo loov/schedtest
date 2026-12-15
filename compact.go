@@ -199,7 +199,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 					return false, err
 				}
 			}
-			if a.Unknown {
+			if a.Unknown || a.Probe {
 				for i := range fields {
 					j.update(i)
 				}

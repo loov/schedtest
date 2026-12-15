@@ -8,21 +8,26 @@ import (
 )
 
 // Access is a union over all possible results of the offered operation.
-// Address collisions add dependencies. Allocation can change address
-// numbering and a condition operation can affect another actor's gate,
-// so neither participates in this reduction.
+// Address collisions add dependencies. Heap compaction can renumber
+// dynamic objects, so compare successors directly in that case.
 func (s *image) access(actor int) schedtest.Access {
 	label, count := s.offer(actor)
-	if count == 0 || count > 16 || len(s.objects) != s.fixed {
+	if count == 0 || count > 16 {
 		return schedtest.Access{Unknown: true}
+	}
+	if len(s.objects) != s.fixed {
+		return schedtest.Access{Probe: true}
 	}
 	var a schedtest.Access
 	for variant := range count {
 		n := s.fork(actor)
 		n.tracking = &a
 		n.advance(schedtest.Choice{Actor: actor, Variant: variant, Label: label})
-		if a.Unknown || n.failure != "" || len(n.objects) != s.fixed {
+		if a.Unknown || n.failure != "" {
 			return schedtest.Access{Unknown: true}
+		}
+		if len(n.objects) != s.fixed {
+			return schedtest.Access{Probe: true}
 		}
 	}
 	return a

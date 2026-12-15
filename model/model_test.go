@@ -485,3 +485,56 @@ func TestReference(t *testing.T) {
 		}
 	}
 }
+
+func TestWaiterSets(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		c := sync.NewCond(&mu)
+		var ready bool
+		s.Go(func() {
+			mu.Lock()
+			for !ready {
+				c.Wait()
+			}
+			mu.Unlock()
+		})
+		s.Go(func() { mu.Lock(); ready = true; c.Signal(); mu.Unlock() })
+		s.Go(func() { c.Broadcast() })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := m.Access(m.Initial, 2)
+	if a.Unknown || a.Probe || a.Write == 0 {
+		t.Fatal(a)
+	}
+	if _, err := m.Explore(schedtest.Options{Verify: true, PartialOrder: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPartialAllocationOrder(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var slots [2]*int
+		s.Group("store", 2, func(a *schedtest.Actor) {
+			i := a.Index()
+			slots[i] = new(int)
+			a.Step("fill")
+			*slots[i] = i + 1
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Access(m.Initial, 0).Probe {
+		t.Fatal("expected allocation")
+	}
+	full, err := m.Explore(schedtest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := m.Explore(schedtest.Options{Verify: true, PartialOrder: true})
+	if err != nil || st.Steps >= full.Steps {
+		t.Fatal(full, st, err)
+	}
+}

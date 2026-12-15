@@ -13,6 +13,8 @@ import (
 // Access uses one bit per resource to track reads and writes through
 // the next scheduling point. Include every variant and any effects on
 // other actors' readiness. Set Unknown if the list may be incomplete.
+// Set Probe to check both orders with Resume instead. This requires
+// side-effect-free transitions, as for DynamicOrder.
 type Access = scheduler.Access
 
 // Machine explores schedules by copying S, which holds the shared state and
@@ -233,10 +235,11 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 		if sleep&(1<<actor) != 0 {
 			continue
 		}
-		earlier := sleep
-		var child uint64
+		var independent, probe uint64
 		if x.opts.PartialOrder {
-			child = scheduler.Sleep(state, actor, sleep, x.machine.Access)
+			independent, probe = scheduler.Sleep(state, actor, sleep, x.machine.Access)
+		} else if x.opts.DynamicOrder && actor >= 0 {
+			probe = sleep
 		}
 		if x.opts.DynamicOrder || x.opts.PartialOrder {
 			sleep |= 1 << actor
@@ -262,8 +265,9 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			}
 			// A clock advance can enable several callbacks. Explore it
 			// after every prefix and wake all sleeping alternatives.
-			if x.opts.DynamicOrder && c.Actor >= 0 {
-				child = x.machine.dynamicSleep(state, next, c, earlier)
+			child := independent
+			if probe != 0 {
+				child |= x.machine.dynamicSleep(state, next, c, probe)
 			}
 			key := next
 			if x.opts.Symmetry {

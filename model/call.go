@@ -201,10 +201,11 @@ func (v *vm) call(i *ssa.Call) bool {
 		v.violation = true
 		return true
 	}
-	if v.tracking != nil && strings.HasPrefix(name, "sync.Cond.") {
-		v.tracking.Unknown = true
-	}
 	a := v.args(c.Args)
+	if v.tracking != nil && strings.HasPrefix(name, "sync.Cond.") {
+		// Wait, Signal and Broadcast all change the same waiter set.
+		v.tracking.Write |= 1 << (a[0] % 64)
+	}
 	switch name {
 	case "":
 		v.invoke(v.eval(c.Value), a...)
