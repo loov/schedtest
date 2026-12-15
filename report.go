@@ -103,7 +103,12 @@ func (f *Failure) Error() string {
 	}
 	if f.Shorter != nil {
 		path = f.Shorter
-		fmt.Fprintf(&b, "\nreduced from %d to %d steps", len(f.Path), len(path))
+		if len(path) < len(f.Path) {
+			fmt.Fprintf(&b, "\\nreduced from %d to %d steps", len(f.Path), len(path))
+		}
+		if switches(path) < switches(f.Path) {
+			fmt.Fprintf(&b, "\\nreduced from %d to %d actor switches", switches(f.Path), switches(path))
+		}
 	}
 	b.WriteString(f.Details)
 	if len(path) > 0 {
@@ -211,22 +216,74 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	}
 	signature := failureSignature(f.Cause)
 	path := f.Path
-	budget := 256
+	accept := func(candidate []Choice) bool {
+		other := retry(candidate)
+		if other == nil || other.Cause == nil || failureSignature(other.Cause) != signature {
+			return false
+		}
+		if len(other.Path) > len(path) || (len(other.Path) == len(path) && switches(other.Path) >= switches(path)) {
+			return false
+		}
+		path = other.Path
+		f.Shorter = path
+		f.Details = other.Details
+		f.Events = other.Events
+		return true
+	}
+	budget := 192
 	for size := len(path) / 2; size > 0 && budget > 0; size /= 2 {
 		for j := 0; j+size <= len(path) && budget > 0; {
 			budget--
-			candidate := slices.Delete(slices.Clone(path), j, j+size)
-			other := retry(candidate)
-			if other != nil && other.Cause != nil && len(other.Path) < len(path) && failureSignature(other.Cause) == signature {
-				path = other.Path
-				f.Shorter = path
-				f.Details = other.Details
-				f.Events = other.Events
-			} else {
+			if !accept(slices.Delete(slices.Clone(path), j, j+size)) {
 				j += size
 			}
 		}
 	}
+	// Join runs of the same actor without changing its local order.
+	// Replay rejects moves across a necessary dependency.
+	budget += 64
+	for i := 1; i < len(path) && budget > 0; {
+		actor := path[i-1].Actor
+		if actor < 0 || path[i].Actor == actor {
+			i++
+			continue
+		}
+		j := i
+		for j < len(path) && path[j].Actor != actor && path[j].Actor >= 0 {
+			j++
+		}
+		if j == len(path) || path[j].Actor != actor {
+			i++
+			continue
+		}
+		k := j + 1
+		for k < len(path) && path[k].Actor == actor {
+			k++
+		}
+		candidate := slices.Clone(path)
+		copy(candidate[i:], path[j:k])
+		copy(candidate[i+k-j:k], path[i:j])
+		budget--
+		if accept(candidate) {
+			i = 1
+		} else {
+			i++
+		}
+	}
+}
+
+func switches(path []Choice) int {
+	count, last := 0, -1
+	for _, c := range path {
+		if c.Actor < 0 {
+			continue
+		}
+		if last >= 0 && c.Actor != last {
+			count++
+		}
+		last = c.Actor
+	}
+	return count
 }
 
 func runScenario(t *testing.T, o Options, setup func(*Run)) (Stats, error) {
