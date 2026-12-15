@@ -1,0 +1,87 @@
+# Testing a concurrent object
+
+A concurrent call can overlap another call. Linearizability asks whether
+the results match some sequential order that respects calls which already
+finished before the next one began.
+
+For example, Swap stores a new value and returns the old one. Two calls
+starting from zero can return zero and then the first input. If both
+return zero after storing distinct positive values, no order works.
+
+```go
+package cell
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/object"
+)
+
+func TestSwap(t *testing.T) {
+	spec := object.Spec[int32, int32, int32, int32]{
+		Initial: func(value int32) int32 { return value },
+		Step: func(old, input int32) (int32, int32) { return input, old },
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int32, int32], p *object.Plan[int32, int32]) {
+			var cell atomic.Int32
+			cell.Store(p.Config)
+			object.Run(s, h, p, func(x int32) int32 { return cell.Swap(x) })
+		},
+	}
+	c := object.Case[int32, int32]{Actors: object.Repeat[int32](2, 2, 1, 2)}
+	spec.Check(t, c, schedtest.Options{})
+}
+```
+
+The four types in `Spec` are configuration, reference state, input and
+output. `Initial` and `Setup` receive the same configuration. `Step`
+must return the next state and expected result without changing its
+arguments. Only the implementation in `Setup` runs in the copied model.
+
+Each actor above calls Swap twice, independently choosing 1 or 2 each
+time. To vary the available calls by actor, use scripts. The first
+actor below chooses 1 or 2, then calls with 3. The second calls once
+with 4.
+
+```go
+c.Actors = []object.Script[int32]{
+	{{1, 2}, {3}},
+	{{4}},
+}
+```
+
+Call `object.Run` once. It schedules an input choice before each call
+and records invocation and return around the implementation. Use a
+struct with an operation tag for several methods. The case supports
+up to 64 calls and 64 distinct inputs. Configuration, inputs and outputs
+must use the [copied types](model.md#checking-operation-order).
+A blocked execution can deadlock before producing a complete history.
+Choose scripts that make progress under the object's contract.
+
+## Reducing a failure
+
+`spec.Minimize` runs the case and tries up to 256 smaller cases, keeping
+the same violation. It removes actors, calls and input alternatives.
+Supply smaller valid configurations and arguments to reduce capacities,
+initial contents or payloads. Each trial starts a fresh search with the
+given options. Use small bounds if a successful trial would be expensive.
+
+```go
+small, failure := spec.Minimize(c, schedtest.Options{}, object.Shrink[int32, int32]{
+	Input: func(x int32) []int32 {
+		if x > 1 {
+			return []int32{1}
+		}
+		return nil
+	},
+})
+if failure != nil {
+	t.Fatalf("case %+v\n%v", small, failure)
+}
+```
+
+The returned schedule belongs to the reduced case. To compare it with
+Go, compile that case with `spec.Compile(small)` and pass the error
+to `m.ReplayNative(t, failure)`. Native replay controls input choices
+and explicit steps. The runtime can order internal operations differently.

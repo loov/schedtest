@@ -181,15 +181,18 @@ follows map values, buffered channel elements and interface receivers.
 Canceled contexts leave the active deadline list.
 
 A serial indexed symmetry search keeps runnable snapshots only along
-the current path. It reuses unchanged reader keys and keeps the sorted
-keys for visited states. For small fixed heaps, it can reuse an actor
+the current path. It sorts the reader IDs, interns each half and
+records visited combinations in bitmaps. Each bit identifies both
+halves and the shared memory exactly. Larger IDs fall back to complete
+keys. For small fixed heaps, it can reuse an actor
 transition after matching the continuation, choice, time and every
 heap word touched by that transition. Use `Interpret: true` to bypass
 both the transition cache and compiled blocks.
 
 A state key includes the heap root and each actor's live registers,
 stack, pending calls and wait status. Changed pages update the path to
-the root. Backtracking reuses the saved root. Interned pages, values and
+the root. The tree grows with the highest written page and shrinks
+when high pages return to zero. Backtracking reuses the saved root. Interned pages, values and
 snapshots remain in the machine until the search is discarded.
 Suspended actors share immutable frames. Each suspension point stores
 one base register set. Sparse changes refer directly to that base.
@@ -202,6 +205,11 @@ compiler data, map overhead, spare capacity and search bookkeeping.
 A process can use considerably more memory.
 
 ## Checking operation order
+
+Use [object](object.md) to generate calls from a script. For a custom
+scenario, record the calls directly as shown below. The checker reuses
+the sequential prefix of the previous history up to the first changed
+or overlapping call. The full-copy runner checks from the beginning.
 
 Use `schedtest.CompileLinear` to check a concurrent implementation
 against a sequential one. For example, a counter that returns the new
