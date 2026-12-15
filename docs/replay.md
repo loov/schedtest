@@ -39,6 +39,12 @@ is `failure.json`. Choose a fresh filename. Only replay trusted reports
 from the same checkout. They select which test to run and can contain
 private values.
 
+For [test scenarios](schedgen.md), the runner generates a temporary
+`schedtest_gen_test.go` through a Go build overlay. Exploration, replay,
+minimization and profiling all use the current source. The runner leaves
+checked-in files alone and skips packages with custom schedgen output
+names. Use `-overlay=false` to run the files on disk.
+
 A reproduced failure still exits nonzero. Minimization tries deleting
 steps while preserving the violation or deadlock. The search stops after
 at most 256 attempts, so the result may still contain unnecessary steps.
@@ -61,11 +67,11 @@ if errors.As(err, &failure) {
 
 `Path` holds the original schedule. If the search found a shorter one,
 `Shorter` holds it. Use `Cause` to inspect the underlying error. See
-[TestShorter](../examples/race/actors_test.go) for a replay of the result.
+[TestShorter](../examples/race/race_test.go) for a replay of the result.
 
 - `failure.WriteHTML(w)` writes a standalone report. It links fields to
   their last observed changes and can include private test data.
-- `failure.WriteRegression(w, "counter", "TestLostUpdate", "NewCounter")`
+- `failure.WriteRegression(w, "counter", "TestLostUpdate", "newCounter")`
   writes a test for a new `_test.go` file. The zero-argument constructor
   must recreate the inputs and checks.
 - `schedtest.MinimizeInputs(input, smaller, run)` tries up to 256 smaller

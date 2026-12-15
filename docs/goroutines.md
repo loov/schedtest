@@ -65,8 +65,9 @@ Audit also recomputes cached fragments to catch missed invalidations.
 
 For large snapshots, [generate an encoder](schedgen.md#state-encoders).
 To cache a rarely changed part, declare `var part schedtest.Fragment` in
-setup. Call `part.Append(s, queue.EncodeState)` in the state callback and
-`part.Invalidate()` on every write.
+setup. In the state callback, call
+`part.Append(s, func(s *schedtest.State) { encodeQueue(q, s) })` for
+`q *Queue`. Call `part.Invalidate()` on every write.
 
 ## Choose who wakes up
 
@@ -84,7 +85,7 @@ recipient. Notified actors compete with new arrivals to reacquire the lock.
 
 Only registered actors running one at a time may use these locks. Keep
 native tests for the actual synchronization. See [TestGather](../sync_test.go)
-and the [two mailbox implementations](../examples/mailbox/actors_test.go).
+and the [mailbox tests](../examples/mailbox/mailbox_sched_test.go).
 
 ## Timeouts
 

@@ -4,9 +4,10 @@ Two writers fill separate columns in a ring with two slots. Two readers
 share a cursor. The third row must reuse the first slot without overwriting
 unread data.
 
-The [actors](actors.go) use ordinary Go mutexes and condition variables.
-The [tests](actors_test.go) run the original methods and compare three
-ways to explore the generated plans.
+The [buffer](buffer.go) uses ordinary Go mutexes and condition variables.
+The [native test](buffer_test.go) runs the original methods. The
+[scheduling tests](buffer_sched_test.go) name those methods in two
+scenarios and compare three ways to explore them.
 
 - `Transfer` must produce all three rows in order.
 - `Interruptible` can also stop after zero, one or two rows. The first

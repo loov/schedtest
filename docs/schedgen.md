@@ -4,17 +4,68 @@ A goroutine search replays earlier steps to reach each branch. A generated
 plan can copy the shared data and each actor's local variables instead.
 You can still run the original functions to compare results.
 
+## Test existing methods
+
+Leave the implementation alone. In a same-package file such as
+`buffer_sched_test.go`, name the methods and check the resulting state.
+
+```go
+package rowbuffer
+
+import (
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+//go:generate go run github.com/loov/schedtest/cmd/schedgen
+//schedtest:scenario Transfer Buffer.Write*2 Buffer.Read*2
+
+func TestTransfer(t *testing.T) {
+	plan := newTransfer()
+	plan.Check = func(s transferState) error {
+		if s.World.next > rows {
+			return schedtest.Violation("read past the last row")
+		}
+		return nil
+	}
+	schedtest.Test(t, plan)
+}
+```
+
+This starts two writers and two readers on one [Buffer](../examples/rowbuffer/buffer.go).
+Use methods declared directly on the same local type with pointer
+receivers. Each takes no arguments and returns no values.
+The compiler follows calls into supported helpers. It reports unsupported
+operations at their source locations. See the
+[full test](../examples/rowbuffer/buffer_sched_test.go) for checks on the contents of the ring.
+
+Run the test from the package directory without saving generated code.
+
+```sh
+go run github.com/loov/schedtest/cmd/schedtest explore -run '^TestTransfer$' .
+```
+
+For plain `go test` and editor support, run `go generate` and keep
+`schedtest_gen_test.go` alongside the test. Regenerate after changing a
+method or scenario. The helpers are private to the test package.
+
+`schedgen` defaults to `-in . -tests -out schedtest_gen_test.go`. It reads
+the active Go files and same-package tests selected by `go list`, excluding
+the output. Package mode requires pure Go. Use `-explain` to check support
+without writing files. Use `-tests=false` to exclude tests from the input.
+
 ## Compile a scenario
 
 Move the body of the [counter test](../README.md) into a named function
-in `actors.go`. Mark the function with `//schedtest:scenario`.
+in `counter_sched_test.go`. Mark the function with `//schedtest:scenario`.
 
 ```go
 package counter
 
 import "github.com/loov/schedtest"
 
-//go:generate go run github.com/loov/schedtest/cmd/schedgen -in actors.go -out frames.go
+//go:generate go run github.com/loov/schedtest/cmd/schedgen
 
 //schedtest:scenario
 func Counter(s *schedtest.Scenario) {
@@ -35,17 +86,12 @@ Run `go generate`. Choose one of these calls in the test.
 | Call | What runs |
 | --- | --- |
 | `schedtest.Test(t, Counter)` | The original actors as goroutines |
-| `schedtest.Test(t, NewCounter())` | Copies of the generated state |
-| `schedtest.Test(t, NewCounter(), schedtest.Replay)` | Generated actors as goroutines |
+| `schedtest.Test(t, newCounter())` | Copies of the generated state |
+| `schedtest.Test(t, newCounter(), schedtest.Replay)` | Generated actors as goroutines |
 
 All three should find the lost update. For a passing test, move the read
-and write into one step. See [the four-writer tests](../examples/race/actors_test.go)
+and write into one step. See [the four-writer tests](../examples/race/race_test.go)
 for comparisons between the two engines.
-
-Use `-in .` when declarations span files. Package mode asks `go list`
-for active Go files, skips tests and the output file, and requires pure
-Go. Keep the output in the same package. To check support without writing
-files, run `go run github.com/loov/schedtest/cmd/schedgen -in . -explain`.
 
 ### What the compiler can capture
 
@@ -62,7 +108,7 @@ files, run `go run github.com/loov/schedtest/cmd/schedgen -in . -explain`.
 
 ### Channels and select
 
-The [delivery example](../examples/selectcase/actors.go) races a send
+The [delivery example](../examples/selectcase/selectcase_sched_test.go) races a send
 against cancellation. Each ready case is a separate choice. A default
 case runs only when no communication is ready. Use scalar elements,
 literal or local send values and single-value receives. The compiler
@@ -84,7 +130,7 @@ symmetry reduction. See `Handoff` and `Pipeline` in the delivery example.
 Mark a function with `//schedtest:actor`. Give it a `*schedtest.Actor`
 and a pointer to a named state struct. A method on that struct may take
 zero arguments or one `*schedtest.Actor`. Begin with a scheduling point
-or lock acquisition. See [Increment](../examples/counter/actors.go).
+or lock acquisition. See [Increment](../examples/counter/counter_sched_test.go).
 
 Static helpers with matching arguments and no results can suspend.
 The generated frame holds a program counter and the locals needed after
@@ -96,23 +142,25 @@ A pointer such as `entry := &w.Accounts[i]` stores the index into the
 fixed array. Use it only to dereference the element or select a field.
 Avoid pointers to locals, arbitrary heap aliases and recursion.
 
-Mark a method with `//schedtest:atomic` to run it inside one step. The
-method can take arguments, use defers and early returns, and return
-multiple scalar results to locals. It must terminate, use only modeled
+Use `//schedtest:atomic Ledger.deposit` in the test to run a method
+inside one step. For a test helper, you can also put `//schedtest:atomic`
+immediately above its declaration. The method can take arguments, use
+defers and early returns, and return multiple scalar results to locals.
+It must terminate, use only modeled
 state and perform no hidden synchronization or I/O. The compiler assumes
-it may change any shared field. See [ledger](../examples/ledger/actors.go).
+it may change any shared field. See [ledger](../examples/ledger/ledger_sched_test.go).
 
 ### Combine actors
 
 Add a separate directive to build a plan from named actors.
 
 ```go
-//schedtest:scenario Contended Receive*2 Send*2
-//schedtest:scenario Timed Receive Send@1ms Send@2ms
+//schedtest:scenario Contended Mailbox.Receive*2 Mailbox.Send*2
+//schedtest:scenario Timed Mailbox.Receive Mailbox.Send@1ms Mailbox.Send@2ms
 ```
 
-These [mailbox plans](../examples/mailbox/actors.go) generate
-`NewContended()` and `NewTimed()`. The duration suffix starts one actor
+These [mailbox plans](../examples/mailbox/mailbox_sched_test.go) generate
+`newContended()` and `newTimed()`. The duration suffix starts one actor
 after a positive delay. The deadline and callback are separate choices.
 Generated timers support neither cancellation nor reset.
 
@@ -120,7 +168,7 @@ Generated timers support neither cancellation nor reset.
   immediately after its initial lock. All `sync.Cond` fields must share
   the world's single mutex. A notified waiter competes to reacquire it.
   Synchronized plans support up to 64 actors.
-- The [barrier example](../examples/barrier/actors.go) uses a writer-preferring
+- The [barrier example](../examples/barrier/task_sched_test.go) uses a writer-preferring
   `sync.RWMutex`, one generation of a `sync.WaitGroup`, a nonblocking
   inline `Once.Do` callback and typed atomics. Set the wait group count
   in `plan.Initial`. Use separate statements for atomic operations on
@@ -130,7 +178,7 @@ Both engines use `plan.Initial` and `plan.Check`. Start synchronized
 replay with fresh frames, unlocked mutexes, empty waiter sets and pending
 timers. Include the history used by checks in the state.
 
-The [counter test](../examples/counter/actors_test.go) also shows how to
+The [counter test](../examples/counter/counter_test.go) also shows how to
 build a `Machine` by hand. `Offer` reports a label and variant count.
 `Resume` applies a choice and stops at the next scheduling point. The
 zero frame starts at the first step. A completed frame has PC `-1`.
@@ -148,7 +196,7 @@ To use generated frames with `Run.Go`, allocate one per actor.
 
 ```go
 r.Go(func(a *schedtest.Actor) {
-	new(IncrementFrame).Run(a, &world)
+	new(incrementFrame).Run(a, &world)
 })
 ```
 
@@ -159,27 +207,27 @@ command line.
 ```sh
 go install github.com/loov/schedtest/cmd/schedgen
 schedgen -in queue.go -out queue_state_test.go -state Queue -omit 'mu,items[].wake'
-schedgen -in . -tests -out state_test.go -state Queue,reader,writer -omit Queue.mu
+schedgen -out state_test.go -state Queue,reader,writer -omit Queue.mu
 ```
 
-Assign `r.State = queue.EncodeState` or call `queue.EncodeState(s)` in
-your callback. The encoder visits nested structs, arrays, slices,
+For `q *Queue`, set
+`r.State = func(s *schedtest.State) { encodeQueue(q, s) }`.
+The encoder visits nested structs, arrays, slices,
 integers, strings and booleans. It records a slice's nilness, length and
 capacity. Regenerate after changing the input. See [what to include in a
 snapshot](goroutines.md#decide-when-paths-can-merge).
 
-Use `-tests` for same-package test files and a `_test.go` output. Qualify
-omitted fields by type when generating several encoders together.
+Qualify omitted fields by type when generating several encoders together.
 
 ### Wrap a native method
 
 ```sh
 schedgen -in . -native Queue -explain
-schedgen -in . -out queue_sched_test.go -native Queue -state Queue -omit mu
+schedgen -in . -out queue_gen_test.go -native Queue -state Queue -omit mu
 ```
 
 For an exported pointer method `q.Pop()` that starts with `q.mu.Lock()`,
-the wrapper `q.ScheduledPop(a)` offers a step before calling the original
+the wrapper `scheduledQueuePop(a, q)` offers a step before calling the original
 method. Go still controls synchronization inside the call. Supply
 `Run.Stop` to release blocked calls. Leave pruning off if you cannot
 observe waiter state or caller locals.
