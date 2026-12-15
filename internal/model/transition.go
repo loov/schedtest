@@ -6,11 +6,12 @@ import "github.com/loov/schedtest/internal/scheduler"
 // unrelated reader states. Replay its effects only when every heap word
 // it touched still has its original value, including write-only words.
 type transition struct {
-	inputs []cell
-	writes []cell
-	next   thread
-	local  bool
-	effect [4]laneEffect
+	inputs  []cell
+	writes  []cell
+	next    thread
+	local   bool
+	private bool
+	effect  [4]laneEffect
 }
 
 type cell struct{ addr, value word }
@@ -62,7 +63,7 @@ func (w *workspace) lookup(src *image, c scheduler.Choice) (*transition, entryPo
 				return tr, k
 			}
 		}
-		if len(choices) < 8 && w.cache.payload < 2<<20 {
+		if len(choices) < 32 && w.cache.payload < 2<<20 {
 			w.record = &w.cache
 			clear(w.record.marked[:])
 			w.record.touched = w.record.touched[:0]
@@ -96,16 +97,21 @@ func (w *workspace) step(dst, src *image, c scheduler.Choice, k entryPoint) word
 	save := w.record != nil && dst.failure == "" && len(dst.objects) == dst.fixed && len(dst.timers) == 0
 	layout := dst.seal()
 	if save {
-		tr := transition{next: dst.actors[c.Actor], local: true}
+		index := c.Actor - dst.indexed.first
+		tr := transition{next: dst.actors[c.Actor], local: true, private: index >= 0 && index < dst.indexed.n}
 		for _, addr := range w.record.touched {
 			tr.inputs = append(tr.inputs, cell{addr, src.flat[addr]})
 			if dst.flat[addr] != src.flat[addr] {
 				tr.writes = append(tr.writes, cell{addr, dst.flat[addr]})
+				inLane := false
 				for _, col := range dst.indexed.columns {
+					first := col.base + word(index)*col.size
+					inLane = inLane || (addr >= first && addr < first+col.size)
 					if offset := addr - col.base; offset >= 0 && offset < col.size*word(dst.indexed.n) && int(offset/col.size)+dst.indexed.first != c.Actor {
 						tr.local = false
 					}
 				}
+				tr.private = tr.private && inLane
 			}
 		}
 		w.cache.payload += bytesOf(tr.inputs) + bytesOf(tr.writes) + bytesOf([]transition{tr})

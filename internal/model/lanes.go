@@ -432,7 +432,14 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	}
 	m.Seen = func(d State) bool { return path[d].known }
 	m.Representative = func(d State, i int) bool { return path[d].skip&(1<<i) == 0 }
-	m.Offer = func(d State, i int) (string, int) { p.mu.Lock(); defer p.mu.Unlock(); return path[d].s.offer(i) }
+	m.Offer = func(d State, i int) (string, int) {
+		s := path[d].s
+		if s.flat == nil || p.guarded || p.hasBacking {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+		}
+		return s.offer(i)
+	}
 	m.Check = func(d State) error {
 		if path[d].known {
 			return nil
@@ -462,6 +469,15 @@ func (e *laneEntry) lane(index int) word {
 func (tr *transition) effectFor(prev *laneEntry, index int) *laneEffect {
 	if tr == nil || !tr.local || prev.ids == nil {
 		return nil
+	}
+	// After checking every input, a lane-only write gives the same
+	// successor lane even when unrelated shared data changed.
+	if tr.private {
+		effect := &tr.effect[0]
+		if effect.lane == prev.lane(index) {
+			effect.shared, effect.nextShared = prev.shared, prev.shared
+		}
+		return effect
 	}
 	return &tr.effect[(prev.shared^prev.lane(index))%word(len(tr.effect))]
 }
