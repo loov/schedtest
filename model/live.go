@@ -48,7 +48,8 @@ func (f *function) liveness() {
 					slot := f.slots[v]
 					work[slot/64] &^= 1 << (slot % 64)
 				}
-				if _, phi := ins.(*ssa.Phi); !phi {
+				_, debug := ins.(*ssa.DebugRef)
+				if _, phi := ins.(*ssa.Phi); !phi && !debug {
 					for _, operand := range ins.Operands(args[:0]) {
 						if operand != nil {
 							add(*operand)

@@ -32,6 +32,7 @@ type program struct {
 	blocks    []page
 	checks    []word
 	groups    []group
+	labels    map[word]string
 	fixed     int
 	layouts   map[types.Type]word
 }
@@ -298,6 +299,7 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		states:    map[string]State{},
 		pages:     map[page]word{},
 	}
+	p.labels = make(map[word]string)
 	p.intern(page{})
 	p.layouts = make(map[types.Type]word)
 	p.str("")
@@ -327,10 +329,12 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		defer p.mu.Unlock()
 		return p.images[state].offer(id)
 	}
+	m.Changes = p.changes
 	m.Site = func(state State, id int) string {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.images[state].actors[id].site()
+		s := p.images[state]
+		return s.stack(&s.actors[id])
 	}
 	m.Resume = func(state State, c schedtest.Choice) State {
 		p.mu.Lock()

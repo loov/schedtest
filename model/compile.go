@@ -143,7 +143,7 @@ func loadPackage(dir string, paths []string) (*ssa.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	prog := ssa.NewProgram(fs, ssa.InstantiateGenerics)
+	prog := ssa.NewProgram(fs, ssa.InstantiateGenerics|ssa.GlobalDebug)
 	for _, p := range pkg.Imports() {
 		prog.CreatePackage(p, nil, nil, true)
 	}
@@ -157,6 +157,7 @@ type function struct {
 	fn    *ssa.Function
 	code  []ssa.Instruction
 	live  [][]uint64
+	names []string
 	types []types.Type
 	slots map[ssa.Value]int
 	start map[*ssa.BasicBlock]int
@@ -191,7 +192,24 @@ func (p *program) function(fn *ssa.Function) *function {
 	for value, i := range f.slots {
 		f.types[i] = value.Type()
 	}
+	f.sourceNames()
 	f.liveness()
+	// Source references supply names only. Keep them out of the
+	// instruction stream and the per-transition instruction budget.
+	src, dst := 0, 0
+	for _, block := range fn.Blocks {
+		f.start[block] = dst
+		for _, ins := range block.Instrs {
+			if _, debug := ins.(*ssa.DebugRef); !debug {
+				f.code[dst] = ins
+				f.live[dst] = f.live[src]
+				dst++
+			}
+			src++
+		}
+	}
+	f.live = f.live[:dst]
+	f.code = f.code[:dst]
 	return f
 }
 

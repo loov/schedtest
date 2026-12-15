@@ -93,11 +93,17 @@ func (s *image) delay() time.Duration {
 
 func (s *image) offer(id int) (string, int) {
 	t := &s.actors[id]
-	if len(t.frames) == 0 || t.wake > s.now {
+	if len(t.frames) == 0 {
 		return "", 0
 	}
-	if t.cond != 0 || t.mutex != 0 && s.load(t.mutex) != 0 {
-		return "", 0
+	if t.wake > s.now {
+		return "sleep", 0
+	}
+	if t.cond != 0 {
+		return fmt.Sprintf("Cond.Wait at %d", t.cond), 0
+	}
+	if t.mutex != 0 && s.load(t.mutex) != 0 {
+		return fmt.Sprintf("Mutex.Lock at %d", t.mutex), 0
 	}
 	// Signal need not hold the lock. Other actors may have woken
 	// existing waiters or started waiting since this actor parked.

@@ -36,6 +36,8 @@ type Machine[S comparable] struct {
 	Delay func(S) time.Duration
 	// Site locates a step in the source for failure reports.
 	Site func(S, int) string
+	// Changes describes a transition for a diagnostic replay of opaque states.
+	Changes func(S, S) []Change
 	// Canonical maps symmetric states to a common key, preserving behavior.
 	Canonical func(S) S
 	// Representative selects one actor per equivalent group.

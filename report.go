@@ -134,7 +134,12 @@ func (m Machine[S]) follow(route []Choice, stats *Stats, path *[]Choice, details
 		stats.Steps++
 		next := m.Resume(s, c)
 		if details != nil {
-			changes(&details.Events[len(details.Events)-1], "", reflect.ValueOf(s), reflect.ValueOf(next))
+			event := &details.Events[len(details.Events)-1]
+			if m.Changes != nil {
+				event.Changes = m.Changes(s, next)
+			} else {
+				changes(event, "", reflect.ValueOf(s), reflect.ValueOf(next))
+			}
 		}
 		s = next
 		if m.Check != nil {

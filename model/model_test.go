@@ -434,3 +434,31 @@ func TestInferredReductions(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestBlockedDiagnostic(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		q := &queue{mu: new(sync.Mutex)}
+		q.ready.L = q.mu
+		var attempts int
+		s.Go("consumer", func(a *schedtest.Actor) {
+			retries := a.Choose("retry", 2)
+			attempts++
+			q.pop()
+			if retries != 0 {
+				panic("retry")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil {
+		t.Fatal("missed deadlock")
+	}
+	for _, want := range []string{"Cond.Wait", "pop", "retries=0", "attempts=0→1", "model_test.go:"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("missing %s in %v", want, err)
+		}
+	}
+}

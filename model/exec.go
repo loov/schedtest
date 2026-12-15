@@ -29,7 +29,10 @@ func (t *thread) site() string {
 	if len(t.frames) == 0 {
 		return t.gate
 	}
-	f := t.top()
+	return t.top().site()
+}
+
+func (f *frame) site() string {
 	pos := f.fn.Prog.Fset.Position(f.fn.Pos())
 	if f.pc < len(f.code) && f.code[f.pc].Pos().IsValid() {
 		pos = f.fn.Prog.Fset.Position(f.code[f.pc].Pos())
@@ -326,7 +329,11 @@ func (v *vm) value(x ssa.Value) word {
 		elem := i.Type().Underlying().(*types.Pointer).Elem()
 		n := width(elem)
 		if i.Heap {
-			return v.allocate(n, elem)
+			addr := v.allocate(n, elem)
+			if v.setup {
+				v.labels[addr] = i.Comment
+			}
+			return addr
 		}
 		base := word(len(v.t.stack))
 		if n < 0 || base+n > maxWords {
@@ -342,8 +349,14 @@ func (v *vm) value(x ssa.Value) word {
 		if ptr, ok := i.X.Type().Underlying().(*types.Pointer); ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker" {
 			return v.eval(i.X)
 		}
-		if uses := i.Referrers(); uses != nil && len(*uses) == 1 {
-			if call, ok := (*uses)[0].(*ssa.Call); ok {
+		var uses []ssa.Instruction
+		for _, ref := range *i.Referrers() {
+			if _, debug := ref.(*ssa.DebugRef); !debug {
+				uses = append(uses, ref)
+			}
+		}
+		if len(uses) == 1 {
+			if call, ok := uses[0].(*ssa.Call); ok {
 				switch intrinsic(call.Call.StaticCallee()) {
 				case "schedtest.Scenario.Go", "schedtest.Scenario.Group":
 					if sig, ok := i.X.Type().(*types.Signature); ok && sig.Results().Len() == 0 && (sig.Params().Len() == 0 || sig.Params().Len() == 1 && sig.Params().At(0).Type().String() == "*github.com/loov/schedtest.Actor") {
@@ -352,7 +365,7 @@ func (v *vm) value(x ssa.Value) word {
 					panic("expected func() or func(*schedtest.Actor)")
 				}
 			}
-			if _, ok := (*uses)[0].(*ssa.Panic); ok {
+			if _, ok := uses[0].(*ssa.Panic); ok {
 				return v.eval(i.X)
 			}
 		}
