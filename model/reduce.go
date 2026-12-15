@@ -12,7 +12,18 @@ import (
 // dynamic objects, so compare successors directly in that case.
 func (s *image) access(actor int) schedtest.Access {
 	label, count := s.offer(actor)
-	if count == 0 || count > 16 {
+	if count == 0 {
+		t := s.actors[actor]
+		var guard schedtest.Access
+		if t.cond != 0 {
+			guard.Read |= 1 << (t.cond % 64)
+		}
+		if t.mutex != 0 {
+			guard.Read |= 1 << (t.mutex % 64)
+		}
+		return guard
+	}
+	if count > 16 {
 		return schedtest.Access{Unknown: true}
 	}
 	if len(s.objects) != s.fixed {

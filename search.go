@@ -21,6 +21,7 @@ import (
 // The test fails if the path needs another step.
 type Options struct {
 	Auto            bool                // let the machine select a search mode
+	DPOR            bool                // backtrack on conflicting suffixes
 	DynamicOrder    bool                // compare both orders of a pair of steps
 	Exact           bool                // compare encoded goroutine snapshots
 	Audit           bool                // check encodings or compact rollback
@@ -136,7 +137,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	if opts.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
 	}
-	if opts.DynamicOrder || opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder {
+	if opts.DPOR || opts.DynamicOrder || opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))

@@ -508,6 +508,9 @@ func TestWaiterSets(t *testing.T) {
 	if a.Unknown || a.Probe || a.Write == 0 {
 		t.Fatal(a)
 	}
+	if _, err := m.Explore(schedtest.Options{Verify: true, DPOR: true}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := m.Explore(schedtest.Options{Verify: true, PartialOrder: true}); err != nil {
 		t.Fatal(err)
 	}

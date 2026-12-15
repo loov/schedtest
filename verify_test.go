@@ -95,12 +95,21 @@ func FuzzReductions(f *testing.F) {
 				s.PC[i]++
 				return s
 			},
-			Access: func(s state, i int) Access { r, w := operands(s, i); return Access{Read: 1 << r, Write: 1 << w} },
+			Access: func(s state, i int) Access {
+				if s.PC[i] == 2 {
+					return Access{}
+				}
+				r, w := operands(s, i)
+				return Access{Read: 1 << r, Write: 1 << w}
+			},
 		}
 		if _, err := m.Explore(Options{Verify: true}); err != nil {
 			t.Fatal(err)
 		}
-		for _, opts := range []Options{{}, {PartialOrder: true}, {DynamicOrder: true}} {
+		if _, err := m.Explore(Options{Verify: true, DPOR: true}); err != nil {
+			t.Fatal(err)
+		}
+		for _, opts := range []Options{{}, {PartialOrder: true}, {DynamicOrder: true}, {DPOR: true}} {
 			run := func() []string {
 				var paths []string
 				opts.Trace = func(p []Choice) { paths = append(paths, Schedule(p)) }
@@ -114,4 +123,29 @@ func FuzzReductions(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestBacktracking(t *testing.T) {
+	m := twoWriters()
+	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
+	if st := m.Search(t, Options{Verify: true, DPOR: true}); st.Steps != 4 || st.Runs != 1 {
+		t.Fatal(st)
+	}
+	// Actor 1's second operation is the first one to conflict.
+	m.Resume = func(s [2]int, c Choice) [2]int {
+		if c.Actor == 1 && s[1] == 1 && s[0] == 0 {
+			s[0] = 3
+		}
+		s[c.Actor]++
+		return s
+	}
+	m.Access = func(s [2]int, i int) Access {
+		if i == 1 && s[1] == 1 {
+			return Access{Write: 3}
+		}
+		return Access{Write: 1 << i}
+	}
+	if st := m.Search(t, Options{Verify: true, DPOR: true}); st.Runs < 2 {
+		t.Fatal(st)
+	}
 }

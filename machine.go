@@ -101,6 +101,9 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err := checkValue(reflect.TypeFor[S]()); err != nil {
 		return Stats{}, err
 	}
+	if opts.DPOR && (m.Access == nil || m.Actors > 64 || m.Delay != nil || m.Eventually != nil || opts.Workers > 1 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.DynamicOrder || opts.Compact || opts.policy()) {
+		return Stats{}, fmt.Errorf("schedtest: DPOR requires serial clock-free safety exploration, access sets, at most 64 actors and no other reductions")
+	}
 	if opts.DynamicOrder && (m.Actors > 64 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
 		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without other reductions")
 	}
@@ -159,6 +162,8 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 			err = m.progressReplay(x.path, opts.WeakFair)
 		}
 		x.finish()
+	} else if opts.DPOR {
+		err = x.dpor()
 	} else if opts.policy() {
 		err = x.budget(deadline)
 	} else if opts.Compact {

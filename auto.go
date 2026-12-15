@@ -40,6 +40,8 @@ func (m *Machine[S]) selectMode(o *Options) string {
 		return "exhaustive reduction verification"
 	case o.policy():
 		return "serial search with ordered or resumable choices"
+	case o.DPOR:
+		return "dynamic partial order with backtracking"
 	case o.DynamicOrder:
 		return "dynamic order using successor comparisons"
 	case o.PartialOrder:

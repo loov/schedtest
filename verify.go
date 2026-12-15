@@ -78,7 +78,7 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 		if !maps.Equal(comparableStates(got.terminal), comparableStates(full.terminal)) {
 			return fmt.Errorf("schedtest: %s reached different terminal states from exhaustive search", name)
 		}
-		if !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
+		if !opts.DPOR && !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
 			return fmt.Errorf("schedtest: %s reached different states from exhaustive search", name)
 		}
 		return nil
@@ -86,7 +86,7 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 	if err := check("selected", o); err != nil {
 		return result, err
 	}
-	if !o.Symmetry && !o.PartialOrder && !o.Compact && !o.DynamicOrder {
+	if !o.DPOR && !o.Symmetry && !o.PartialOrder && !o.Compact && !o.DynamicOrder {
 		if m.Mutation != nil {
 			if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
 				return result, err
