@@ -32,7 +32,8 @@ dispatch and retaining snapshots.
 ## Cost of a four-actor counter
 
 Run `go test ./examples/race -run '^TestGenerated$' -v -count=3`.
-These are medians on an Apple M1 Pro with Go 1.27.1. The times exclude
+These baseline medians predate the register interpreter and were
+measured on an Apple M1 Pro with Go 1.27.1. The times exclude
 generation and SSA loading. The first package load took 411 ms.
 
 | Runner | States | Steps | Search |
@@ -54,7 +55,8 @@ comparing speed.
 
 ## Checks for changes
 
-Run `go test ./...` for the differential seeds and small exhaustive
+Use `go test . -fuzz FuzzReductions` to check value machines with changing
+resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
 comparisons. Use `go test ./model -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.

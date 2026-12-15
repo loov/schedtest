@@ -87,6 +87,31 @@ if errors.As(err, &failure) {
   inputs, such as fewer readers. Return candidates in preference order
   from `smaller`. Rebuild the plan in `run` and return its exploration error.
 
+## Inspect a search
+
+Select a step on the HTML timeline to highlight earlier unlocks, waits
+and notifications involved in that step. Choose two step numbers to
+compare recorded fields, including changes that span several steps.
+Source links are relative to the report. Save it beside the test files
+or serve it with a source viewer that understands `#L42` fragments.
+
+To record a graph, pass a fresh `StateGraph` to a serial value search.
+
+```go
+var graph schedtest.StateGraph
+stats, err := plan.Explore(schedtest.Options{Graph: &graph})
+```
+
+Use `graph.WriteSVG(w)` on success or failure. A failure's HTML report
+includes the graph. Equal snapshots share a node. Red edges mark the
+original failing path, which can differ from the minimized timeline.
+The default limit is 128 distinct transitions. Increase `graph.Limit`
+before the search for more detail. `graph.Truncated` only describes
+the drawing. Check `stats.Complete` for search coverage.
+
+Graph recording supports a single traversal. Omit checkpoints, parallel
+workers, verification, compact mode and speculative order reductions.
+
 ## Profile a search
 
 ```sh

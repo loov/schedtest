@@ -85,6 +85,7 @@ running the search. Explicit options take precedence.
 | `Compact` | Each step changes only a small part of a large state. |
 | `Symmetry` | Swapping actors preserves every check and outcome. |
 | `PartialOrder` | The model declares which fields each step reads and writes. |
+| `DPOR` | The machine can track guard reads and most actors touch separate data. |
 | `DynamicOrder` | The model lacks access information and steps are cheap to repeat. |
 | `Workers(4)` | Individual transitions are expensive and independent branches can run concurrently. |
 | `ExpectedStates(n)` | You can estimate the visited table size in advance. |
@@ -127,8 +128,7 @@ Symmetry sorts a copy of each interchangeable group's frames and moves
 condition waiter bits with them. Replay keeps the original actor numbers.
 Check any application data containing actor IDs before enabling this.
 
-Both order reductions skip an earlier alternative while later steps
-commute with it. They require state merging and at most 64 actors.
+The order reductions require state merging and at most 64 actors.
 Use one order reduction at a time, without Compact or Symmetry.
 
 - PartialOrder uses access sets and requires a clock-free machine.
@@ -141,6 +141,33 @@ Use one order reduction at a time, without Compact or Symmetry.
   choices stay enabled and outcomes agree. Keep `Resume` free of side
   effects. A clock advance clears the sleep set. These extra calls
   take time but do not count toward Steps.
+- DPOR starts with one actor. It records the reads and writes in the
+  suffixes below that step. A conflict with another actor, a cycle or
+  an unknown dependency causes it to backtrack and try the other
+  enabled actors. DPOR accepts serial, clock-free safety searches.
+  `Access` must include the reads of disabled actors' guards and any
+  reads by the checks. Disjoint steps must preserve those dependencies.
+  The copied interpreter supplies this information for its own checks.
+
+### Indexed workers
+
+Use `m = m.Interchangeable(first, count)` before enabling `Symmetry` if
+permuting a contiguous group of actors **and their data** preserves
+the protocol. The machine must supply `Unstarted`. The search tries
+first entries in registration order. All later choices stay available.
+A priority reader, an index-dependent check or a callback that treats
+one worker differently can invalidate the declaration.
+
+For example, with a producer followed by two equivalent consumers,
+check a small instance with
+
+```go
+m = m.Interchangeable(1, 2)
+m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
+```
+
+Verification follows each adjacent swap from the initial state and
+checks the correspondence of reachable states, offers and deadlines.
 
 ### Parallel searches
 
@@ -161,7 +188,9 @@ go test ./examples/race -run '^$' -bench . -benchmem
 
 On a small terminating model, run
 `schedtest.Test(t, plan, schedtest.VerifyReductions())`. This compares
-the states reached by each available reduction with an exhaustive search.
+the reached states and terminal states separately with exhaustive
+execution. Request `DPOR` explicitly to check it. DPOR skips independent
+intermediate states, so verification compares its terminal states.
 For symmetry it compares canonical states. If the baseline fails, it
 compares the first failure from each run. Specify a reduction to check
 just that mode.

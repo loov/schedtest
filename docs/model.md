@@ -102,9 +102,13 @@ with exhaustive execution.
   move heap addresses, the search compares both orders directly.
   Wider choices conflict with everything. Probing can cost more than
   it saves.
+- `schedtest.DPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
+  on clock-free models. Try it when actors update disjoint slots.
+  A shared lock can make most steps dependent.
 - `schedtest.Symmetry` is available for groups whose initial registers
   and continuations match. A live actor index distinguishes members.
-  A group of identical `func()` workers is a good starting point.
+  For workers with private columns or reader slots, see
+  [indexed workers](search.md#indexed-workers).
 
 ## Check the interpreter
 
@@ -113,7 +117,9 @@ against a second run with a full heap and stack copy. It compares
 readiness, frame positions, clock, failures and scalar setup fields.
 `Reference: true` runs the full-copy version alone. It keeps dead
 registers and unreachable objects and never merges prefixes. Use small
-inputs or a path budget. Both versions share instruction semantics.
+inputs or a path budget. The reference runner bypasses the optimized
+register instructions. Both runners share the SSA front end and
+synchronization rules.
 
 ## State storage
 
@@ -127,6 +133,15 @@ A state key includes the heap root and each actor's live registers,
 stack, pending calls and wait status. Changed pages update the path to
 the root. Backtracking reuses the saved root. Interned pages, values and
 snapshots remain in the machine until the search is discarded.
+Suspended actors share immutable frames. Each suspension point stores
+one base register set. Sparse changes refer directly to that base.
+
+Use `m.StorageBytes()` for an estimate of the snapshot payload. In a
+serial safety search, `schedtest.Options{MaxBytes: 64 << 20}` returns
+`schedtest.ErrStorageLimit` and an incomplete result if the estimate
+exceeds 64 MiB. The limit is checked at step boundaries. It excludes
+compiler data, map overhead, spare capacity and search bookkeeping.
+A process can use considerably more memory.
 
 ## External calls
 
