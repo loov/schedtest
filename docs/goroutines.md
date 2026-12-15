@@ -102,3 +102,22 @@ data and include observable clock values in the snapshot.
 
 The [timer model](../timer_test.go) supports one-shot timers created
 during setup. Calls to `time.AfterFunc` keep their usual Go behavior.
+
+### Schedule native calls with an overlay
+
+Put `//schedtest:native` on its own line in a same-package test file.
+Run `schedtest explore .`. The command inserts a step before each direct
+call like `q.Pop()` inside a `func(a *schedtest.Actor)` literal when the
+method starts by locking a `sync.Mutex`. Replay uses the same overlay.
+Plain `go test` runs the source as written, without the inserted steps.
+
+The receiver must be a variable. The method must have a pointer receiver,
+a fixed parameter list and no type parameters. The overlay skips calls
+through method values, helpers and nested callbacks. It leaves the method
+body alone, so Go decides which native waiter runs after a broadcast.
+
+With `Run.State`, a call records its location, scalar arguments and visible
+scalar locals declared inside the actor. Scalars here are integers,
+booleans and strings. Include any other values that affect the future in
+your snapshot, including captures, receiver identity and mutable callback
+state. Use `Audit` on small cases to check your snapshot.

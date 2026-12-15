@@ -118,3 +118,48 @@ func TestLiteral(t *testing.T){ t.Log("//schedtest:scenario") }
 		t.Fatal("expected a conflict with a handwritten file", err)
 	}
 }
+
+func TestNativeOverlay(t *testing.T) {
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	const source = `package box
+import ("testing"; st "github.com/loov/schedtest")
+//schedtest:native
+func TestBox(t *testing.T) {
+	var seen, gates int
+	st.Search(t, st.Options{Exact:true}, func(r *st.Run) {
+		var b Box
+		r.State = func(s *st.State){s.Int(b.n)}
+		r.Before = func(c st.Choice){if c.Label=="Box.Add"{gates++}}
+		r.Go(func(a *st.Actor){
+			v:=a.Choose("pick",2)
+			calls:=0
+			next:=func() int {calls++;return 1}
+			if b.Add(next())!=1 || calls!=1 {panic("argument count")}
+			seen |= 1<<v
+		})
+	})
+	if gates!=2 || seen!=3 { t.Fatalf("gates=%d seen=%d",gates,seen) }
+}`
+	for path, body := range map[string]string{
+		"go.mod":      "module example.test/overlay\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+		"box_test.go": source,
+		"box.go": `package box
+import "sync"
+type Box struct{ mu sync.Mutex; n int }
+func (b *Box) Add(n int) int {b.mu.Lock();defer b.mu.Unlock();b.n+=n;return b.n}`,
+	} {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run([]string{"explore", "."}); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile("box_test.go"); err != nil || string(data) != source {
+		t.Fatal("changed test source", err)
+	}
+}

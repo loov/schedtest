@@ -28,9 +28,24 @@ func TestOverlay(pattern, dir string) (string, error) {
 		if err := dec.Decode(&pkg); err != nil {
 			return "", err
 		}
-		needed, err := pkg.needsOverlay()
+		needed, native, err := pkg.needsOverlay()
 		if err != nil {
 			return "", err
+		}
+		if native {
+			files, _, err := pkg.load("", true)
+			if err != nil {
+				return "", err
+			}
+			edits := make(map[string][]byte)
+			if _, err := (Options{rewritten: edits}).build(files, pkg.Dir); err != nil {
+				return "", err
+			}
+			for dst, code := range edits {
+				if err := stage(dir, dst, code, replace); err != nil {
+					return "", err
+				}
+			}
 		}
 		if !needed {
 			continue
@@ -44,11 +59,9 @@ func TestOverlay(pattern, dir string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		name := filepath.Join(dir, fmt.Sprintf("package%d_test.go", len(replace)))
-		if err := os.WriteFile(name, code, 0600); err != nil {
+		if err := stage(dir, dst, code, replace); err != nil {
 			return "", err
 		}
-		replace[dst] = name
 	}
 	if len(replace) == 0 {
 		return "", nil
@@ -61,33 +74,42 @@ func TestOverlay(pattern, dir string) (string, error) {
 	return path, os.WriteFile(path, data, 0600)
 }
 
-func (pkg packageInfo) needsOverlay() (bool, error) {
-	var needed, conflict bool
+func stage(dir, dst string, code []byte, replace map[string]string) error {
+	name := filepath.Join(dir, fmt.Sprintf("package%d_test.go", len(replace)))
+	if err := os.WriteFile(name, code, 0600); err != nil {
+		return err
+	}
+	replace[dst] = name
+	return nil
+}
+
+func (pkg packageInfo) needsOverlay() (generate, native bool, err error) {
+	var custom, conflict bool
 	for _, base := range pkg.TestGoFiles {
 		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		if bytes.HasPrefix(data, []byte(header)) {
-			// A custom output may have used -state or -native. Use it as is.
-			if base != DefaultOutput {
-				return false, nil
-			}
+			custom = custom || base != DefaultOutput
 			continue
 		}
 		conflict = conflict || base == DefaultOutput
-		needed = needed || hasDirective(data)
+		gen, nat := directives(data)
+		generate = generate || gen
+		native = native || nat
 	}
-	if needed && conflict {
-		return false, fmt.Errorf("refusing to shadow %s", filepath.Join(pkg.Dir, DefaultOutput))
+	generate = generate && !custom
+	if generate && conflict {
+		return false, false, fmt.Errorf("refusing to shadow %s", filepath.Join(pkg.Dir, DefaultOutput))
 	}
-	return needed, nil
+	return generate, native, nil
 }
 
 // Examples embedded in raw strings are common in tests of the compiler.
-func hasDirective(data []byte) bool {
+func directives(data []byte) (generate, native bool) {
 	if !bytes.Contains(data, []byte("//schedtest:")) {
-		return false
+		return
 	}
 	var lex scanner.Scanner
 	file := token.NewFileSet().AddFile("", -1, len(data))
@@ -95,11 +117,14 @@ func hasDirective(data []byte) bool {
 	for {
 		_, tok, text := lex.Scan()
 		if tok == token.EOF {
-			return false
+			return
+		}
+		if tok == token.COMMENT && text == "//schedtest:native" {
+			native = true
 		}
 		if tok == token.COMMENT && (text == "//schedtest:actor" || text == "//schedtest:state" ||
 			text == "//schedtest:scenario" || strings.HasPrefix(text, "//schedtest:scenario ")) {
-			return true
+			generate = true
 		}
 	}
 }

@@ -29,19 +29,7 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 		if !ok || named.Obj().Name() != s.Native {
 			continue
 		}
-		first, ok := fn.Body.List[0].(*ast.ExprStmt)
-		if !ok {
-			continue
-		}
-		call, ok := first.X.(*ast.CallExpr)
-		if !ok {
-			continue
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "Lock" {
-			continue
-		}
-		if strings.TrimPrefix(s.info.TypeOf(sel.X).String(), "*") != "sync.Mutex" {
+		if !s.locksOnEntry(fn) {
 			continue
 		}
 		if sig.Variadic() || named.TypeArgs().Len() > 0 {
@@ -106,4 +94,24 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 	}
 	b.Write(body.Bytes())
 	return nil
+}
+
+func (s *source) locksOnEntry(fn *ast.FuncDecl) bool {
+	if fn.Body == nil || len(fn.Body.List) == 0 {
+		return false
+	}
+	first, ok := fn.Body.List[0].(*ast.ExprStmt)
+	if !ok {
+		return false
+	}
+	call, ok := first.X.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Lock" {
+		return false
+	}
+	t := s.info.TypeOf(sel.X)
+	return t != nil && strings.TrimPrefix(t.String(), "*") == "sync.Mutex"
 }
