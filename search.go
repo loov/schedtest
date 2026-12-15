@@ -167,8 +167,13 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 			}
 			if err != nil {
 				f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route}
-				for i, site := range x.sites {
-					if i < len(path) && site.name != "" {
+				for i, c := range path {
+					var site sourceSite
+					if i < len(x.sites) {
+						site = x.sites[i]
+					}
+					f.Events = append(f.Events, Event{Step: i + 1, Choice: c, Site: site.String()})
+					if site.name != "" {
 						f.Details += fmt.Sprintf("\n  %d. %s %s", i+1, path[i], site)
 					}
 				}

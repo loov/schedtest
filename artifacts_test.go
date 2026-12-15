@@ -1,0 +1,44 @@
+package schedtest
+
+import (
+	"bytes"
+	"go/parser"
+	"go/token"
+	"strings"
+	"testing"
+)
+
+func TestArtifacts(t *testing.T) {
+	type state struct{ Counter int }
+	m := Machine[state]{Actors: 1,
+		Offer:  func(s state, id int) (string, int) { return "<script>unsafe()</script>", 1 },
+		Resume: func(s state, c Choice) state { s.Counter++; return s },
+		Site:   func(state, int) string { return "write actor.go:8" },
+		Check:  func(s state) error { return Violation("bad <input>") },
+	}
+	_, err := m.Explore(Options{})
+	f := err.(*Failure)
+	var b bytes.Buffer
+	if err := f.WriteHTML(&b); err != nil || strings.Contains(b.String(), "<script>unsafe") || !strings.Contains(b.String(), "actor.go:8") || !strings.Contains(b.String(), "Counter") {
+		t.Fatal(err)
+	}
+	if text := f.Timeline(); !strings.Contains(text, "Counter") || !strings.Contains(text, "actor 0") {
+		t.Fatal(text)
+	}
+	b.Reset()
+	if err := f.WriteRegression(&b, "demo", "TestFound", "NewCounter"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parser.ParseFile(token.NewFileSet(), "repro_test.go", b.Bytes(), 0); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDiscoverableRegression(t *testing.T) {
+	f := Failure{Path: []Choice{{Actor: 0}}}
+	for _, name := range []string{"Testcounter", "Testä"} {
+		if err := f.WriteRegression(new(bytes.Buffer), "demo", name, "NewCounter"); err == nil {
+			t.Error(name)
+		}
+	}
+}

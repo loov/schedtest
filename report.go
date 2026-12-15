@@ -68,6 +68,8 @@ func unavailable(j int, c Choice) error {
 // Path is the original trace. Shorter, when present, reproduces the error.
 type Failure struct {
 	needsStop     bool
+	Events        []Event
+	Waits         []string
 	requested     []Choice
 	Run           int
 	Cause         error
@@ -103,7 +105,7 @@ func (f *Failure) Error() string {
 
 // follow replays a candidate without pruning. Resolve labels and check
 // availability again because removing a step can change the next choice.
-func (m Machine[S]) follow(route []Choice, stats *Stats, path *[]Choice, details *strings.Builder) (err error) {
+func (m Machine[S]) follow(route []Choice, stats *Stats, path *[]Choice, details *Failure) (err error) {
 	defer catchPanic(&err)
 	s := m.Initial
 	for j, c := range route {
@@ -126,13 +128,13 @@ func (m Machine[S]) follow(route []Choice, stats *Stats, path *[]Choice, details
 			if c.Actor >= 0 {
 				where = m.Site(s, c.Actor)
 			}
-			fmt.Fprintf(details, "\n  %d. %s %s", j+1, c, where)
+			details.Events = append(details.Events, Event{Step: j + 1, Choice: c, Site: where})
 		}
 		*path = append(*path, c)
 		stats.Steps++
 		next := m.Resume(s, c)
 		if details != nil {
-			changes(details, "", reflect.ValueOf(s), reflect.ValueOf(next))
+			changes(&details.Events[len(details.Events)-1], "", reflect.ValueOf(s), reflect.ValueOf(next))
 		}
 		s = next
 		if m.Check != nil {
@@ -143,8 +145,10 @@ func (m Machine[S]) follow(route []Choice, stats *Stats, path *[]Choice, details
 	}
 	if m.Terminal != nil {
 		for i := range m.Actors {
-			if _, n := m.Offer(s, i); n != 0 {
+			if label, n := m.Offer(s, i); n != 0 {
 				return nil
+			} else if details != nil && label != "" {
+				details.Waits = append(details.Waits, fmt.Sprintf("actor %d → %s (%s)", i, label, m.Site(s, i)))
 			}
 		}
 		if m.Delay == nil || m.Delay(s) <= 0 {
@@ -154,7 +158,7 @@ func (m Machine[S]) follow(route []Choice, stats *Stats, path *[]Choice, details
 	return nil
 }
 
-func changes(b *strings.Builder, name string, a, z reflect.Value) {
+func changes(b *Event, name string, a, z reflect.Value) {
 	if a.Equal(z) {
 		return
 	}
@@ -172,7 +176,7 @@ func changes(b *strings.Builder, name string, a, z reflect.Value) {
 			changes(b, fmt.Sprintf("%s[%d]", name, i), a.Index(i), z.Index(i))
 		}
 	default:
-		fmt.Fprintf(b, " %s=%v→%v", name, a, z)
+		b.Changes = append(b.Changes, Change{name, fmt.Sprint(a), fmt.Sprint(z)})
 	}
 }
 
@@ -199,6 +203,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 				path = other.Path
 				f.Shorter = path
 				f.Details = other.Details
+				f.Events = other.Events
 			} else {
 				j += size
 			}
@@ -238,8 +243,18 @@ func (m Machine[S]) diagnose(f *Failure, shrink bool) {
 	if f.Shorter != nil {
 		path = f.Shorter
 	}
+	f.Events = nil
+	m.follow(path, new(Stats), new([]Choice), f)
 	var b strings.Builder
-	m.follow(path, new(Stats), new([]Choice), &b)
+	for _, e := range f.Events {
+		fmt.Fprintf(&b, "\n  %d. %s %s", e.Step, e.Choice, e.Site)
+		for _, d := range e.Changes {
+			fmt.Fprintf(&b, " %s=%s→%s", d.Field, d.Before, d.After)
+		}
+	}
+	for _, wait := range f.Waits {
+		fmt.Fprintf(&b, "\n  %s", wait)
+	}
 	f.Details = b.String()
 }
 
@@ -259,3 +274,43 @@ func (site sourceSite) String() string {
 // Location renders the selected frame before a step, including unchanged
 // locals. Generated plans call it only when explaining a failure.
 func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site, frame) }
+
+// MinimizeInputs tries smaller inputs in the order suggested by smaller.
+// For each input, run must build a fresh model and return its Explore
+// error. The result pairs a reduced input with a replay of the same
+// violation or deadlock.
+func MinimizeInputs[P comparable](input P, smaller func(P) []P, run func(P) error) (P, error) {
+	result := run(input)
+	f, ok := result.(*Failure)
+	if !ok {
+		return input, result
+	}
+	switch f.Cause.(type) {
+	case Violation, Deadlock:
+	default:
+		return input, result
+	}
+	tried := map[P]bool{input: true}
+	for len(tried) <= 256 {
+		changed := false
+		for _, candidate := range smaller(input) {
+			if tried[candidate] {
+				continue
+			}
+			if len(tried) > 256 {
+				break
+			}
+			tried[candidate] = true
+			err := run(candidate)
+			if other, ok := err.(*Failure); ok && other.Cause == f.Cause {
+				input, result = candidate, err
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			break
+		}
+	}
+	return input, result
+}

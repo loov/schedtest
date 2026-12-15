@@ -70,3 +70,31 @@ func TestReplayDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMinimizeInputs(t *testing.T) {
+	type input struct{ Actors, N int }
+	candidates := func(c input) []input {
+		return []input{{c.Actors - 1, c.N}, {c.Actors, c.N - 1}}
+	}
+	run := func(c input) error {
+		m := Machine[int]{Actors: c.Actors, Initial: c.N,
+			Offer: func(s int, id int) (string, int) {
+				if s&(1<<(id+6)) == 0 {
+					return "add", 1
+				}
+				return "", 0
+			},
+			Resume: func(s int, c Choice) int { return s | 1<<(c.Actor+6) },
+			Check: func(s int) error {
+				if s&192 == 192 && s&63 >= 3 {
+					return Violation("same")
+				}
+				return nil
+			}}
+		_, err := m.Explore(Options{})
+		return err
+	}
+	if small, err := MinimizeInputs(input{4, 8}, candidates, run); small != (input{2, 3}) || err == nil {
+		t.Fatal(small, err)
+	}
+}
