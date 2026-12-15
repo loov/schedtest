@@ -78,6 +78,7 @@ func TestReclaimBackingStores(t *testing.T) {
 func TestMoveParkedMutex(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var first, second *sync.Mutex
+		var released bool
 		ready := make(chan struct{})
 		s.Go(func(a *schedtest.Actor) {
 			first = new(sync.Mutex)
@@ -87,11 +88,15 @@ func TestMoveParkedMutex(t *testing.T) {
 			a.Step("drop")
 			first = nil
 			a.Step("release")
+			released = true
 			second.Unlock()
 		})
 		s.Go(func() {
 			<-ready
 			second.Lock()
+			if !released {
+				panic("waiter entered before release")
+			}
 			second.Unlock()
 		})
 		s.Invariant(func() bool { return first == nil || first != second })
