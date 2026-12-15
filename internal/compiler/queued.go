@@ -1,0 +1,90 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+)
+
+func (a allocation) declareQueue(b *bytes.Buffer, actors int) {
+	fmt.Fprintf(b, `
+type %[1]s struct{Data [%[2]d]%[3]s;N int;Closed bool;Slots [%[4]d]schedtest.ChannelSlot[%[3]s]}
+func(v *%[1]s)encode(s *schedtest.State){s.Add("",v)}
+func(v *%[1]s)view()schedtest.ChannelView[%[3]s]{
+ return schedtest.ChannelView[%[3]s]{Buffer:v.Data[:],N:&v.N,Closed:&v.Closed,Slots:v.Slots[:]}
+}
+`, a.typ, a.size, a.elem, actors)
+}
+
+func (c communication) available() string {
+	switch c.method {
+	case "send":
+		return c.field + ".view().CanSend()"
+	case "receive":
+		return c.field + ".view().CanReceive()"
+	default:
+		return "true"
+	}
+}
+
+func (i instruction) queuedOffers(b *bytes.Buffer) {
+	b.WriteString("n:=0\n")
+	for _, c := range i.cases {
+		if c.field == "" {
+			continue
+		}
+		fmt.Fprintf(b, "if slot:=%s.Slots[id];slot.Done{return %s,1}else if slot.Rank>0{return %s,0}\n", c.field, i.label, i.label)
+		fmt.Fprintf(b, "if %s{n++}\n", c.available())
+	}
+	fmt.Fprintf(b, "return %s,max(n,1)\n", i.label)
+}
+
+func (p *program) queuedSelection(b *bytes.Buffer, i instruction) {
+	fallback := -2
+	for _, c := range i.cases {
+		if c.field == "" {
+			fallback = c.next
+			continue
+		}
+		if c.method == "close" {
+			continue
+		}
+		fmt.Fprintf(b, "if %s.Slots[id].Done{", c.field)
+		if c.method == "receive" && c.value != nil {
+			fmt.Fprintf(b, "%s=", c.value.render(i.live))
+		}
+		fmt.Fprintf(b, "%s.view().Take(id);f.PC=%d;break}\n", c.field, p.pc(c.next))
+	}
+	for _, c := range i.cases {
+		if c.field == "" {
+			continue
+		}
+		fmt.Fprintf(b, "if %s{if variant==0{", c.available())
+		switch c.method {
+		case "close":
+			fmt.Fprintf(b, "%s.view().Close(w.cancelWait)", c.field)
+		case "send":
+			fmt.Fprintf(b, "%s.view().Send(%s,w.cancelWait)", c.field, c.value.render(i.live))
+		case "receive":
+			if c.value != nil {
+				fmt.Fprintf(b, "%s=", c.value.render(i.live))
+			}
+			fmt.Fprintf(b, "%s.view().Receive(w.cancelWait)", c.field)
+		}
+		fmt.Fprintf(b, ";f.PC=%d;break};variant--}\n", p.pc(c.next))
+	}
+	if fallback != -2 {
+		fmt.Fprintf(b, "f.PC=%d\n", p.pc(fallback))
+		return
+	}
+	for j, c := range i.cases {
+		if c.method == "close" {
+			continue
+		}
+		v := c.field + ".Slots[id].Value"
+		if c.method == "send" {
+			v = c.value.render(i.live)
+		}
+		fmt.Fprintf(b, "%s.view().Park(id,%d,%t,%s)\n", c.field, j+1, c.method == "send", v)
+	}
+	b.WriteString("return\n")
+}

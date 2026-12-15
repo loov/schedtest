@@ -91,6 +91,9 @@ func (r *Run) Go(fn func(*Actor)) *Actor {
 	return a
 }
 
+// Index returns the zero-based registration index for this path.
+func (a *Actor) Index() int { return a.id }
+
 // Ready reports whether the actor is offering a step. Call from a Run callback.
 func (a *Actor) Ready() bool {
 	if a.timer != nil {

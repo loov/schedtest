@@ -435,3 +435,900 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 	}
 	return plan
 }
+
+type HandoffWorldStorage0 struct {
+	Data   [1]int
+	N      int
+	Closed bool
+	Slots  [3]schedtest.ChannelSlot[int]
+}
+
+func (v *HandoffWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
+func (v *HandoffWorldStorage0) view() schedtest.ChannelView[int] {
+	return schedtest.ChannelView[int]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
+}
+
+type HandoffWorldStorage1 struct {
+	Data   [1]bool
+	N      int
+	Closed bool
+	Slots  [3]schedtest.ChannelSlot[bool]
+}
+
+func (v *HandoffWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
+func (v *HandoffWorldStorage1) view() schedtest.ChannelView[bool] {
+	return schedtest.ChannelView[bool]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
+}
+
+type HandoffWorld struct {
+	data     HandoffWorldStorage0
+	cancel   HandoffWorldStorage1
+	received int
+	waiting  int
+}
+
+func (w *HandoffWorld) cancelWait(id int) {
+	w.data.view().Cancel(id)
+	w.cancel.view().Cancel(id)
+}
+func (w *HandoffWorld) EncodeState(s *schedtest.State) {
+	w.data.encode(s)
+	w.cancel.encode(s)
+	s.Int(w.received)
+	s.Int(w.waiting)
+}
+
+type HandoffActor0Frame struct {
+	PC   int
+	V0_x int
+}
+
+func (f *HandoffActor0Frame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+	s.Int(f.V0_x)
+}
+
+func (f *HandoffActor0Frame) Offer(w *HandoffWorld, id int) (string, int) {
+	switch f.PC {
+	case 0:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "select", 1
+		} else if slot.Rank > 0 {
+			return "select", 0
+		}
+		if w.data.view().CanReceive() {
+			n++
+		}
+		if slot := w.cancel.Slots[id]; slot.Done {
+			return "select", 1
+		} else if slot.Rank > 0 {
+			return "select", 0
+		}
+		if w.cancel.view().CanReceive() {
+			n++
+		}
+		return "select", max(n, 1)
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+
+func (f *HandoffActor0Frame) Run(a *schedtest.Actor, w *HandoffWorld) {
+	a.Track(f)
+	id := a.Index()
+	for f.PC >= 0 {
+		label, _ := f.Offer(w, id)
+		v := a.Await(label, func() int { _, n := f.Offer(w, id); return n })
+		if v < 0 {
+			return
+		}
+		f.Resume(w, id, v)
+	}
+}
+func (f *HandoffActor0Frame) Resume(w *HandoffWorld, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 0:
+		if w.data.Slots[id].Done {
+			f.V0_x = w.data.view().Take(id)
+			f.PC = 2
+			break
+		}
+		if w.cancel.Slots[id].Done {
+			w.cancel.view().Take(id)
+			f.PC = 1
+			break
+		}
+		if w.data.view().CanReceive() {
+			if variant == 0 {
+				f.V0_x = w.data.view().Receive(w.cancelWait)
+				f.PC = 2
+				break
+			}
+			variant--
+		}
+		if w.cancel.view().CanReceive() {
+			if variant == 0 {
+				w.cancel.view().Receive(w.cancelWait)
+				f.PC = 1
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		w.cancel.view().Park(id, 2, false, w.cancel.Slots[id].Value)
+		return
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 2:
+			w.received = f.V0_x
+			f.PC = -1
+		case 1:
+			w.received = -(1)
+			f.PC = -1
+		case 0:
+			return
+		default:
+			return
+		}
+	}
+	*f = HandoffActor0Frame{PC: -1}
+}
+
+type HandoffActor1Frame struct {
+	PC int8
+}
+
+func (f *HandoffActor1Frame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+}
+
+func (f *HandoffActor1Frame) Offer(w *HandoffWorld, id int) (string, int) {
+	switch f.PC {
+	case 0:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "send data", 1
+		} else if slot.Rank > 0 {
+			return "send data", 0
+		}
+		if w.data.view().CanSend() {
+			n++
+		}
+		return "send data", max(n, 1)
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+
+func (f *HandoffActor1Frame) Run(a *schedtest.Actor, w *HandoffWorld) {
+	a.Track(f)
+	id := a.Index()
+	for f.PC >= 0 {
+		label, _ := f.Offer(w, id)
+		v := a.Await(label, func() int { _, n := f.Offer(w, id); return n })
+		if v < 0 {
+			return
+		}
+		f.Resume(w, id, v)
+	}
+}
+func (f *HandoffActor1Frame) Resume(w *HandoffWorld, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 0:
+		if w.data.Slots[id].Done {
+			w.data.view().Take(id)
+			f.PC = 1
+			break
+		}
+		if w.data.view().CanSend() {
+			if variant == 0 {
+				w.data.view().Send(7, w.cancelWait)
+				f.PC = 1
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, true, 7)
+		return
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 1:
+			w.waiting = w.data.N
+			f.PC = -1
+		case 0:
+			return
+		default:
+			return
+		}
+	}
+	*f = HandoffActor1Frame{PC: -1}
+}
+
+type HandoffActor2Frame struct {
+	PC int8
+}
+
+func (f *HandoffActor2Frame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+}
+
+func (f *HandoffActor2Frame) Offer(w *HandoffWorld, id int) (string, int) {
+	switch f.PC {
+	case 0:
+		n := 0
+		if slot := w.cancel.Slots[id]; slot.Done {
+			return "close cancel", 1
+		} else if slot.Rank > 0 {
+			return "close cancel", 0
+		}
+		if true {
+			n++
+		}
+		return "close cancel", max(n, 1)
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+
+func (f *HandoffActor2Frame) Run(a *schedtest.Actor, w *HandoffWorld) {
+	a.Track(f)
+	id := a.Index()
+	for f.PC >= 0 {
+		label, _ := f.Offer(w, id)
+		v := a.Await(label, func() int { _, n := f.Offer(w, id); return n })
+		if v < 0 {
+			return
+		}
+		f.Resume(w, id, v)
+	}
+}
+func (f *HandoffActor2Frame) Resume(w *HandoffWorld, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 0:
+		if true {
+			if variant == 0 {
+				w.cancel.view().Close(w.cancelWait)
+				f.PC = -1
+				break
+			}
+			variant--
+		}
+		return
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 0:
+			return
+		default:
+			return
+		}
+	}
+	*f = HandoffActor2Frame{PC: -1}
+}
+
+type HandoffState struct {
+	World HandoffWorld
+	A0    [1]HandoffActor0Frame
+	A1    [1]HandoffActor1Frame
+	A2    [1]HandoffActor2Frame
+}
+
+func NewHandoff() schedtest.Plan[HandoffState] {
+	var plan schedtest.Plan[HandoffState]
+	plan.Actors = 3
+	plan.Site = func(s HandoffState, id int) string {
+		switch {
+		case id < 1:
+			switch s.A0[id-0].PC {
+			case 0:
+				return schedtest.Location("consumer actors.go:33", s.A0[id-0])
+			}
+			return "consumer"
+		case id < 2:
+			switch s.A1[id-1].PC {
+			case 0:
+				return schedtest.Location("send actors.go:40", s.A1[id-1])
+			}
+			return "send"
+		case id < 3:
+			switch s.A2[id-2].PC {
+			case 0:
+				return schedtest.Location("cancel actors.go:41", s.A2[id-2])
+			}
+			return "cancel"
+		default:
+			panic("invalid actor")
+		}
+	}
+	offer := func(s *HandoffState, id int) (string, int) {
+		switch {
+		case id < 1:
+			return s.A0[id-0].Offer(&s.World, id)
+		case id < 2:
+			return s.A1[id-1].Offer(&s.World, id)
+		case id < 3:
+			return s.A2[id-2].Offer(&s.World, id)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Offer = func(s HandoffState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *HandoffState, c schedtest.Choice) {
+		id := c.Actor
+		switch {
+		case id < 1:
+			s.A0[id-0].Resume(&s.World, id, c.Variant)
+		case id < 2:
+			s.A1[id-1].Resume(&s.World, id, c.Variant)
+		case id < 3:
+			s.A2[id-2].Resume(&s.World, id, c.Variant)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Resume = func(s HandoffState, c schedtest.Choice) HandoffState { apply(&s, c); return s }
+	access := func(*HandoffState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[HandoffState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *HandoffState) {
+		schedtest.TrackPart(j, &s.World.data)
+		schedtest.TrackPart(j, &s.World.cancel)
+		schedtest.TrackPart(j, &s.World.received)
+		schedtest.TrackPart(j, &s.World.waiting)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+		for i := range s.A1 {
+			schedtest.TrackPart(j, &s.A1[i])
+		}
+		for i := range s.A2 {
+			schedtest.TrackPart(j, &s.A2[i])
+		}
+	}}
+	check := func(w *HandoffWorld) error {
+		_ = w
+		if !((w.received != 7) || (w.waiting <= 1)) {
+			return schedtest.Violation("actors.go:42 ((w.received != 7) || (w.waiting <= 1))")
+		}
+		return nil
+	}
+	plan.Check = func(s HandoffState) error { return check(&s.World) }
+	plan.Terminal = func(s HandoffState) error {
+		for i := range s.A0 {
+			if s.A0[i].PC >= 0 {
+				return schedtest.Deadlock(i + 0)
+			}
+		}
+		for i := range s.A1 {
+			if s.A1[i].PC >= 0 {
+				return schedtest.Deadlock(i + 1)
+			}
+		}
+		for i := range s.A2 {
+			if s.A2[i].PC >= 0 {
+				return schedtest.Deadlock(i + 2)
+			}
+		}
+		return nil
+	}
+	plan.Setup = func(r *schedtest.Run, s HandoffState, check func(HandoffState) error) {
+		w := &s.World
+		r.State = w.EncodeState
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		for i := range s.A1 {
+			r.Go(func(a *schedtest.Actor) { s.A1[i].Run(a, w) })
+		}
+		for i := range s.A2 {
+			r.Go(func(a *schedtest.Actor) { s.A2[i].Run(a, w) })
+		}
+		if check != nil {
+			r.Check = func() error {
+				return check(s)
+			}
+		}
+	}
+	return plan
+}
+
+type PipelineWorldStorage0 struct {
+	Data   [1]int
+	N      int
+	Closed bool
+	Slots  [2]schedtest.ChannelSlot[int]
+}
+
+func (v *PipelineWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
+func (v *PipelineWorldStorage0) view() schedtest.ChannelView[int] {
+	return schedtest.ChannelView[int]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
+}
+
+type PipelineWorldStorage1 struct {
+	Data   [0]bool
+	N      int
+	Closed bool
+	Slots  [2]schedtest.ChannelSlot[bool]
+}
+
+func (v *PipelineWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
+func (v *PipelineWorldStorage1) view() schedtest.ChannelView[bool] {
+	return schedtest.ChannelView[bool]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
+}
+
+type PipelineWorld struct {
+	data PipelineWorldStorage0
+	ack  PipelineWorldStorage1
+	sum  int
+}
+
+func (w *PipelineWorld) cancelWait(id int) {
+	w.data.view().Cancel(id)
+	w.ack.view().Cancel(id)
+}
+func (w *PipelineWorld) EncodeState(s *schedtest.State) {
+	w.data.encode(s)
+	w.ack.encode(s)
+	s.Int(w.sum)
+}
+
+type PipelineActor0Frame struct {
+	PC int8
+}
+
+func (f *PipelineActor0Frame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+}
+
+func (f *PipelineActor0Frame) Offer(w *PipelineWorld, id int) (string, int) {
+	switch f.PC {
+	case 3:
+		n := 0
+		if slot := w.ack.Slots[id]; slot.Done {
+			return "receive ack", 1
+		} else if slot.Rank > 0 {
+			return "receive ack", 0
+		}
+		if w.ack.view().CanReceive() {
+			n++
+		}
+		return "receive ack", max(n, 1)
+	case 1:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "send data", 1
+		} else if slot.Rank > 0 {
+			return "send data", 0
+		}
+		if w.data.view().CanSend() {
+			n++
+		}
+		return "send data", max(n, 1)
+	case 2:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "send data", 1
+		} else if slot.Rank > 0 {
+			return "send data", 0
+		}
+		if w.data.view().CanSend() {
+			n++
+		}
+		return "send data", max(n, 1)
+	case 0:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "send data", 1
+		} else if slot.Rank > 0 {
+			return "send data", 0
+		}
+		if w.data.view().CanSend() {
+			n++
+		}
+		return "send data", max(n, 1)
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+
+func (f *PipelineActor0Frame) Run(a *schedtest.Actor, w *PipelineWorld) {
+	a.Track(f)
+	id := a.Index()
+	for f.PC >= 0 {
+		label, _ := f.Offer(w, id)
+		v := a.Await(label, func() int { _, n := f.Offer(w, id); return n })
+		if v < 0 {
+			return
+		}
+		f.Resume(w, id, v)
+	}
+}
+func (f *PipelineActor0Frame) Resume(w *PipelineWorld, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 3:
+		if w.ack.Slots[id].Done {
+			w.ack.view().Take(id)
+			f.PC = -1
+			break
+		}
+		if w.ack.view().CanReceive() {
+			if variant == 0 {
+				w.ack.view().Receive(w.cancelWait)
+				f.PC = -1
+				break
+			}
+			variant--
+		}
+		w.ack.view().Park(id, 1, false, w.ack.Slots[id].Value)
+		return
+	case 1:
+		if w.data.Slots[id].Done {
+			w.data.view().Take(id)
+			f.PC = 3
+			break
+		}
+		if w.data.view().CanSend() {
+			if variant == 0 {
+				w.data.view().Send(3, w.cancelWait)
+				f.PC = 3
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, true, 3)
+		return
+	case 2:
+		if w.data.Slots[id].Done {
+			w.data.view().Take(id)
+			f.PC = 1
+			break
+		}
+		if w.data.view().CanSend() {
+			if variant == 0 {
+				w.data.view().Send(2, w.cancelWait)
+				f.PC = 1
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, true, 2)
+		return
+	case 0:
+		if w.data.Slots[id].Done {
+			w.data.view().Take(id)
+			f.PC = 2
+			break
+		}
+		if w.data.view().CanSend() {
+			if variant == 0 {
+				w.data.view().Send(1, w.cancelWait)
+				f.PC = 2
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, true, 1)
+		return
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 3:
+			return
+		case 1:
+			return
+		case 2:
+			return
+		case 0:
+			return
+		default:
+			return
+		}
+	}
+	*f = PipelineActor0Frame{PC: -1}
+}
+
+type PipelineActor1Frame struct {
+	PC   int
+	V0_x int
+	V1_y int
+	V2_z int
+}
+
+func (f *PipelineActor1Frame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+	s.Int(f.V0_x)
+	s.Int(f.V1_y)
+	s.Int(f.V2_z)
+}
+
+func (f *PipelineActor1Frame) Offer(w *PipelineWorld, id int) (string, int) {
+	switch f.PC {
+	case 4:
+		n := 0
+		if slot := w.ack.Slots[id]; slot.Done {
+			return "send ack", 1
+		} else if slot.Rank > 0 {
+			return "send ack", 0
+		}
+		if w.ack.view().CanSend() {
+			n++
+		}
+		return "send ack", max(n, 1)
+	case 2:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "receive data", 1
+		} else if slot.Rank > 0 {
+			return "receive data", 0
+		}
+		if w.data.view().CanReceive() {
+			n++
+		}
+		return "receive data", max(n, 1)
+	case 3:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "receive data", 1
+		} else if slot.Rank > 0 {
+			return "receive data", 0
+		}
+		if w.data.view().CanReceive() {
+			n++
+		}
+		return "receive data", max(n, 1)
+	case 0:
+		n := 0
+		if slot := w.data.Slots[id]; slot.Done {
+			return "receive data", 1
+		} else if slot.Rank > 0 {
+			return "receive data", 0
+		}
+		if w.data.view().CanReceive() {
+			n++
+		}
+		return "receive data", max(n, 1)
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+
+func (f *PipelineActor1Frame) Run(a *schedtest.Actor, w *PipelineWorld) {
+	a.Track(f)
+	id := a.Index()
+	for f.PC >= 0 {
+		label, _ := f.Offer(w, id)
+		v := a.Await(label, func() int { _, n := f.Offer(w, id); return n })
+		if v < 0 {
+			return
+		}
+		f.Resume(w, id, v)
+	}
+}
+func (f *PipelineActor1Frame) Resume(w *PipelineWorld, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 4:
+		if w.ack.Slots[id].Done {
+			w.ack.view().Take(id)
+			f.PC = -1
+			break
+		}
+		if w.ack.view().CanSend() {
+			if variant == 0 {
+				w.ack.view().Send(true, w.cancelWait)
+				f.PC = -1
+				break
+			}
+			variant--
+		}
+		w.ack.view().Park(id, 1, true, true)
+		return
+	case 2:
+		if w.data.Slots[id].Done {
+			f.V2_z = w.data.view().Take(id)
+			f.PC = 1
+			break
+		}
+		if w.data.view().CanReceive() {
+			if variant == 0 {
+				f.V2_z = w.data.view().Receive(w.cancelWait)
+				f.PC = 1
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		return
+	case 3:
+		if w.data.Slots[id].Done {
+			f.V1_y = w.data.view().Take(id)
+			f.PC = 2
+			break
+		}
+		if w.data.view().CanReceive() {
+			if variant == 0 {
+				f.V1_y = w.data.view().Receive(w.cancelWait)
+				f.PC = 2
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		return
+	case 0:
+		if w.data.Slots[id].Done {
+			f.V0_x = w.data.view().Take(id)
+			f.PC = 3
+			break
+		}
+		if w.data.view().CanReceive() {
+			if variant == 0 {
+				f.V0_x = w.data.view().Receive(w.cancelWait)
+				f.PC = 3
+				break
+			}
+			variant--
+		}
+		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		return
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 4:
+			f.V0_x = 0
+			f.V1_y = 0
+			f.V2_z = 0
+			return
+		case 1:
+			w.sum = (((f.V0_x * 100) + (f.V1_y * 10)) + f.V2_z)
+			f.PC = 4
+		case 2:
+			return
+		case 3:
+			return
+		case 0:
+			return
+		default:
+			return
+		}
+	}
+	*f = PipelineActor1Frame{PC: -1}
+}
+
+type PipelineState struct {
+	World PipelineWorld
+	A0    [1]PipelineActor0Frame
+	A1    [1]PipelineActor1Frame
+}
+
+func NewPipeline() schedtest.Plan[PipelineState] {
+	var plan schedtest.Plan[PipelineState]
+	plan.Actors = 2
+	plan.Site = func(s PipelineState, id int) string {
+		switch {
+		case id < 1:
+			switch s.A0[id-0].PC {
+			case 3:
+				return schedtest.Location("writer actors.go:51", s.A0[id-0])
+			case 1:
+				return schedtest.Location("writer actors.go:51", s.A0[id-0])
+			case 2:
+				return schedtest.Location("writer actors.go:51", s.A0[id-0])
+			case 0:
+				return schedtest.Location("writer actors.go:51", s.A0[id-0])
+			}
+			return "writer"
+		case id < 2:
+			switch s.A1[id-1].PC {
+			case 4:
+				return schedtest.Location("reader actors.go:52", s.A1[id-1])
+			case 2:
+				return schedtest.Location("reader actors.go:52", s.A1[id-1])
+			case 3:
+				return schedtest.Location("reader actors.go:52", s.A1[id-1])
+			case 0:
+				return schedtest.Location("reader actors.go:52", s.A1[id-1])
+			}
+			return "reader"
+		default:
+			panic("invalid actor")
+		}
+	}
+	offer := func(s *PipelineState, id int) (string, int) {
+		switch {
+		case id < 1:
+			return s.A0[id-0].Offer(&s.World, id)
+		case id < 2:
+			return s.A1[id-1].Offer(&s.World, id)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Offer = func(s PipelineState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *PipelineState, c schedtest.Choice) {
+		id := c.Actor
+		switch {
+		case id < 1:
+			s.A0[id-0].Resume(&s.World, id, c.Variant)
+		case id < 2:
+			s.A1[id-1].Resume(&s.World, id, c.Variant)
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Resume = func(s PipelineState, c schedtest.Choice) PipelineState { apply(&s, c); return s }
+	access := func(*PipelineState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[PipelineState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PipelineState) {
+		schedtest.TrackPart(j, &s.World.data)
+		schedtest.TrackPart(j, &s.World.ack)
+		schedtest.TrackPart(j, &s.World.sum)
+		for i := range s.A0 {
+			schedtest.TrackPart(j, &s.A0[i])
+		}
+		for i := range s.A1 {
+			schedtest.TrackPart(j, &s.A1[i])
+		}
+	}}
+	check := func(w *PipelineWorld) error {
+		_ = w
+		if !((w.sum == 0) || (w.sum == 123)) {
+			return schedtest.Violation("actors.go:53 ((w.sum == 0) || (w.sum == 123))")
+		}
+		return nil
+	}
+	plan.Check = func(s PipelineState) error { return check(&s.World) }
+	plan.Terminal = func(s PipelineState) error {
+		for i := range s.A0 {
+			if s.A0[i].PC >= 0 {
+				return schedtest.Deadlock(i + 0)
+			}
+		}
+		for i := range s.A1 {
+			if s.A1[i].PC >= 0 {
+				return schedtest.Deadlock(i + 1)
+			}
+		}
+		return nil
+	}
+	plan.Setup = func(r *schedtest.Run, s PipelineState, check func(PipelineState) error) {
+		w := &s.World
+		r.State = w.EncodeState
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		for i := range s.A1 {
+			r.Go(func(a *schedtest.Actor) { s.A1[i].Run(a, w) })
+		}
+		if check != nil {
+			r.Check = func() error {
+				return check(s)
+			}
+		}
+	}
+	return plan
+}

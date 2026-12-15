@@ -103,7 +103,7 @@ func (p *program) expr(x ast.Expr) *operand {
 			v.op = token.LPAREN
 			v.name = e.Fun.(*ast.Ident).Name
 			v.x = p.expr(e.Args[0])
-			if _, ok := v.x.typ.(*types.Chan); ok && v.name == "len" {
+			if _, ok := v.x.typ.(*types.Chan); ok && v.name == "len" && !p.queued {
 				p.fail(e, "len of channel can observe a native handoff and is unsupported")
 			}
 			return v

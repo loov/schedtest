@@ -157,12 +157,19 @@ func (p *program) writeResumable(b *bytes.Buffer, name string) {
 	args := ""
 	if p.channels() {
 		args = "w *" + p.world
+		if p.queued {
+			args += ",id int"
+		}
 	}
 	fmt.Fprintf(b, "\nfunc(f *%s) Offer(%s) (string,int){ switch f.PC{\n", name, args)
 	for pc, i := range p.code {
 		if len(i.cases) > 0 {
 			fmt.Fprintf(b, "case %d:\n", swap(pc))
-			i.writeOffers(b)
+			if p.queued {
+				i.queuedOffers(b)
+			} else {
+				i.writeOffers(b)
+			}
 			continue
 		}
 		if i.variants > 0 {
@@ -196,7 +203,11 @@ func(f *%s) Resume(w *%s, variant int){
 		}
 		fmt.Fprintf(b, "case %d:\n", swap(pc))
 		if len(i.cases) > 0 {
-			p.writeSelection(b, i)
+			if p.queued {
+				p.queuedSelection(b, i)
+			} else {
+				p.writeSelection(b, i)
+			}
 			continue
 		}
 		i.next = swap(i.next)

@@ -76,3 +76,36 @@ func TestSelectAgainstGo(t *testing.T) {
 		}
 	}
 }
+
+func TestHandoff(t *testing.T) {
+	m := NewHandoff()
+	var got HandoffState
+	m.Check = func(s HandoffState) error { got = s; return nil }
+	if _, err := m.Explore(schedtest.Options{Schedule: "0,1,2,0"}); err != nil {
+		t.Fatal(err)
+	}
+	if got.World.received != 7 || got.World.waiting != 0 {
+		t.Fatal(got)
+	}
+	if _, err := m.Explore(schedtest.Options{Schedule: "0,2,1,0"}); err != nil {
+		t.Fatal(err)
+	}
+	if got.World.received != -1 || got.World.waiting != 1 {
+		t.Fatal(got)
+	}
+	full := schedtest.Test(t, m)
+	if s := schedtest.Test(t, m, schedtest.Compact, schedtest.Audit); s != full {
+		t.Fatal(s, full)
+	}
+	if s := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay); s.States != full.States || s.Runs != full.Runs {
+		t.Fatal(s, full)
+	}
+}
+
+func TestPipeline(t *testing.T) {
+	m := NewPipeline()
+	full := schedtest.Test(t, m, schedtest.VerifyReductions())
+	if s := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay); s.States != full.States || s.Runs != full.Runs {
+		t.Fatal(s, full)
+	}
+}

@@ -59,7 +59,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 		s.fail(fn, "expected func(*schedtest.Scenario)")
 	}
 	q := scenario{name: fn.Name.Name}
-	world := program{source: s, world: q.name + "World", names: map[types.Object]string{}}
+	world := program{queued: marked(fn.Doc, "queued"), source: s, world: q.name + "World", names: map[types.Object]string{}}
 	for _, st := range fn.Body.List {
 		if alloc, ok := st.(*ast.AssignStmt); ok && q.count == 0 {
 			world.allocate(alloc)
@@ -143,7 +143,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			if label == nil || label.Kind() != constant.String {
 				s.fail(call, "expected constant actor name")
 			}
-			p := &program{source: s, name: fmt.Sprintf("%sActor%d", q.name, len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
+			p := &program{queued: world.queued, source: s, name: fmt.Sprintf("%sActor%d", q.name, len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
 			a := s.info.TypeOf(lit).(*types.Signature).Params().At(0)
 			p.names[a] = "a"
 			p.private(lit.Body)
@@ -170,13 +170,29 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 		s.fail(fn, "scenario has no actors")
 	}
 	for _, a := range world.allocations {
-		a.declare(b)
+		if world.queued && a.channel {
+			a.declareQueue(b, q.count)
+		} else {
+			a.declare(b)
+		}
 	}
 	fmt.Fprintf(b, "type %s struct{\n", world.world)
 	for _, v := range world.fields {
 		fmt.Fprintf(b, "%s %s\n", v.name, v.typ)
 	}
 	b.WriteString("}\n")
+	if world.queued {
+		if !world.channels() {
+			s.fail(fn, "queued scenario requires a channel")
+		}
+		fmt.Fprintf(b, "func(w *%s)cancelWait(id int){\n", world.world)
+		for _, a := range world.allocations {
+			if a.channel {
+				fmt.Fprintf(b, "w.%s.view().Cancel(id)\n", a.field)
+			}
+		}
+		b.WriteString("}\n")
+	}
 	world.writeWorld(b)
 	for _, g := range q.groups {
 		g.actor.writeFrame(b)
@@ -258,7 +274,9 @@ func (q *scenario) write(b *bytes.Buffer) {
 		}
 	}
 	q.access(b, state)
-	q.symmetry(b, state)
+	if !p.queued {
+		q.symmetry(b, state)
+	}
 	q.sites(b, state)
 	q.clock(b, state)
 	fmt.Fprintf(b, "offer:=func(s *%s,id int)(string,int){\n", state)
@@ -267,7 +285,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 		if g.delay != 0 {
 			prefix = fmt.Sprintf("if s.Timer%d>0{return \"\",0};if s.Timer%d==0{return %q,1}\n", g.start, g.start, "fire "+g.label)
 		}
-		if p.controlled {
+		if p.controlled || p.queued {
 			return prefix + "return " + f + ".Offer(&s.World,id)"
 		}
 		if p.channels() {
@@ -282,7 +300,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 		if g.delay != 0 {
 			prefix = fmt.Sprintf("if s.Timer%d==0{s.Timer%d=-1;return}\n", g.start, g.start)
 		}
-		if p.controlled {
+		if p.controlled || p.queued {
 			return prefix + f + ".Resume(&s.World,id,c.Variant)"
 		}
 		return prefix + f + ".Resume(&s.World,c.Variant)"

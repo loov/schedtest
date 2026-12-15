@@ -36,6 +36,7 @@ type instruction struct {
 type variable struct{ name, typ string }
 
 type program struct {
+	queued      bool
 	extended    bool
 	refs        map[types.Object]*operand
 	allocations []allocation
