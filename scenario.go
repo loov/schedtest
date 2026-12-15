@@ -109,3 +109,11 @@ func Test(t *testing.T, scenario any, options ...Option) Stats {
 type Violation string
 
 func (v Violation) Error() string { return "invariant failed at " + string(v) }
+
+// Symmetry treats permutations of interchangeable actors as one state. Use
+// it only when swapping actors preserves all checks and results.
+func Symmetry(o *Options) { o.Symmetry = true }
+
+// PartialOrder prunes redundant interleavings of independent operations.
+// Requires a value machine with complete access information.
+func PartialOrder(o *Options) { o.PartialOrder = true }

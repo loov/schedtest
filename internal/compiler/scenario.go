@@ -222,6 +222,8 @@ func (q *scenario) write(b *bytes.Buffer) {
 		fmt.Fprintf(b, "A%d [%d]%sFrame\n", j, g.n, g.actor.name)
 	}
 	fmt.Fprintf(b, "}\nfunc New%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", q.name, state, state, q.count)
+	q.access(b, state)
+	q.symmetry(b, state)
 	q.sites(b, state)
 	q.clock(b, state)
 	fmt.Fprintf(b, "plan.Offer=func(s %s,id int)(string,int){\n", state)

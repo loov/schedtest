@@ -6,7 +6,15 @@ import (
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/scheduler"
 )
+
+// Access lists the resources a step may read or write before the next
+// scheduling point. Use one bit per resource. Include all variants and
+// effects on other actors' readiness. Set Unknown if the list may be
+// incomplete.
+type Access = scheduler.Access
 
 // Machine explores schedules by copying S, which holds the shared state and
 // all actor frames. Use only booleans, integers, strings, structs and fixed
@@ -27,6 +35,11 @@ type Machine[S comparable] struct {
 	Delay func(S) time.Duration
 	// Site locates a step in the source for failure reports.
 	Site func(S, int) string
+	// Canonical maps symmetric states to a common key, preserving behavior.
+	Canonical func(S) S
+	// Access must include everything through the next gate. Independent
+	// actions must commute and preserve each other's enabled choices.
+	Access func(S, int) Access
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -46,6 +59,7 @@ type traversal[S comparable] struct {
 	opts    Options
 	stats   Stats
 	seen    map[S]struct{}
+	sleeps  map[S]uint64
 	path    []Choice
 	tracing bool
 }
@@ -60,10 +74,19 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err := checkValue(reflect.TypeFor[S]()); err != nil {
 		return Stats{}, err
 	}
+	if opts.PartialOrder && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || opts.Symmetry || m.Delay != nil) {
+		return Stats{}, fmt.Errorf("schedtest: partial order requires access information, at most 64 actors, no clock and no other reduction")
+	}
+	if opts.Symmetry && (m.Canonical == nil || opts.Exhaustive) {
+		return Stats{}, fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
+	}
 	if opts.MaxSteps <= 0 {
 		opts.MaxSteps = 1000
 	}
 	x := traversal[S]{machine: m, opts: opts, seen: make(map[S]struct{})}
+	if opts.PartialOrder {
+		x.sleeps = make(map[S]uint64)
+	}
 	route, err := parseSchedule(opts.Schedule)
 	if err != nil {
 		return Stats{}, err
@@ -77,7 +100,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	} else {
 		err = x.walk()
 	}
-	x.stats.States = len(x.seen)
+	x.stats.States = len(x.seen) + len(x.sleeps)
 	if err != nil {
 		if route == nil && !x.tracing {
 			x.finish()
@@ -91,7 +114,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 
 func (x *traversal[S]) walk() (err error) {
 	defer catchPanic(&err)
-	x.stats.Complete, err = x.visit(x.machine.Initial)
+	x.stats.Complete, err = x.visit(x.machine.Initial, 0)
 	return err
 }
 
@@ -106,7 +129,7 @@ func (x *traversal[S]) finish() {
 
 // Leave the failing path intact for diagnostics. Returning false without
 // an error means another branch exists beyond the caller's run limit.
-func (x *traversal[S]) visit(state S) (bool, error) {
+func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 	leaf := true
 	for actor := 0; actor <= x.machine.Actors; actor++ {
 		var c Choice
@@ -128,8 +151,19 @@ func (x *traversal[S]) visit(state S) (bool, error) {
 		if count < 0 {
 			return false, fmt.Errorf("negative variant count for actor %d", actor)
 		}
+		if count == 0 {
+			continue
+		}
+		leaf = false
+		if sleep&(1<<actor) != 0 {
+			continue
+		}
+		var child uint64
+		if x.opts.PartialOrder {
+			child = scheduler.Sleep(state, actor, sleep, x.machine.Access)
+			sleep |= 1 << actor
+		}
 		for v := range count {
-			leaf = false
 			if x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
 				return false, nil
 			}
@@ -145,11 +179,32 @@ func (x *traversal[S]) visit(state S) (bool, error) {
 					return false, err
 				}
 			}
-			if _, known := x.seen[next]; known && !x.opts.Exhaustive {
+			key := next
+			if x.opts.Symmetry {
+				key = x.machine.Canonical(next)
+			}
+			if x.opts.PartialOrder {
+				// An earlier visit may have skipped an
+				// actor that can now run. Skip only actors
+				// that slept on both visits.
+				prior, known := x.sleeps[key]
+				pending := child
+				if known {
+					pending &= prior
+				}
+				if known && pending == prior {
+					x.finish()
+				} else {
+					x.sleeps[key] = pending
+					if complete, err := x.visit(next, pending); !complete || err != nil {
+						return false, err
+					}
+				}
+			} else if _, known := x.seen[key]; known && !x.opts.Exhaustive {
 				x.finish()
 			} else {
-				x.seen[next] = struct{}{}
-				if complete, err := x.visit(next); !complete || err != nil {
+				x.seen[key] = struct{}{}
+				if complete, err := x.visit(next, 0); !complete || err != nil {
 					return false, err
 				}
 			}

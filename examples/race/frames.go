@@ -96,6 +96,42 @@ type CounterState struct {
 func NewCounter() schedtest.Plan[CounterState] {
 	var plan schedtest.Plan[CounterState]
 	plan.Actors = 4
+	plan.Access = func(s CounterState, id int) schedtest.Access {
+		switch {
+		case id < 4:
+			switch s.A0[id-0].PC {
+			case 2:
+				return schedtest.Access{Read: 2, Write: 3}
+			case 3:
+				return schedtest.Access{Read: 0, Write: 0}
+			case 0:
+				return schedtest.Access{Read: 1, Write: 0}
+			}
+			return schedtest.Access{Unknown: true}
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Canonical = func(s CounterState) CounterState {
+		{
+			a := &s.A0
+			less := func(x, y CounterActor0Frame) bool {
+				if x.PC != y.PC {
+					return x.PC < y.PC
+				}
+				if x.V0_old != y.V0_old {
+					return x.V0_old < y.V0_old
+				}
+				return false
+			}
+			for i := 1; i < len(a); i++ {
+				for j := i; j > 0 && less(a[j], a[j-1]); j-- {
+					a[j], a[j-1] = a[j-1], a[j]
+				}
+			}
+		}
+		return s
+	}
 	plan.Site = func(s CounterState, id int) string {
 		switch {
 		case id < 4:

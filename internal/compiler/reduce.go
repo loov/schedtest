@@ -1,0 +1,85 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+)
+
+// Sort a copy of each interchangeable group for the visited key. The
+// scheduler always resumes the original actor, preserving replay IDs.
+func (q *scenario) symmetry(b *bytes.Buffer, state string) {
+	if q.groups[0].actor.controlled {
+		return
+	}
+	var body bytes.Buffer
+	for j, g := range q.groups {
+		if g.n < 2 {
+			continue
+		}
+		fmt.Fprintf(&body, "{a:=&s.A%d\nless:=func(x,y %sFrame)bool{\n", j, g.actor.name)
+		body.WriteString("if x.PC!=y.PC{return x.PC<y.PC}\n")
+		for _, v := range g.actor.locals {
+			if v.typ == "bool" {
+				fmt.Fprintf(&body, "if x.%[1]s!=y.%[1]s{return !x.%[1]s}\n", v.name)
+			} else {
+				fmt.Fprintf(&body, "if x.%[1]s!=y.%[1]s{return x.%[1]s<y.%[1]s}\n", v.name)
+			}
+		}
+		body.WriteString("return false}\nfor i:=1;i<len(a);i++{for j:=i;j>0&&less(a[j],a[j-1]);j--{a[j],a[j-1]=a[j-1],a[j]}}}\n")
+	}
+	if body.Len() > 0 {
+		fmt.Fprintf(b, "plan.Canonical=func(s %s)%s{\n%s return s}\n", state, state, body.String())
+	}
+}
+
+// Union both arms up to the next gate. Branching on a shared value
+// counts as reading it even if neither branch writes that field.
+func (p *program) access(pc int) (reads, writes uint64) {
+	bits := make(map[string]uint64)
+	for j, v := range p.fields {
+		bits[v.name] = 1 << j
+	}
+	visited := map[int]bool{}
+	var walk func(int)
+	walk = func(at int) {
+		if at < 0 || visited[at] {
+			return
+		}
+		visited[at] = true
+		i := p.code[at]
+		for _, name := range i.reads {
+			reads |= bits[name]
+		}
+		writes |= bits[i.write]
+		for _, next := range []int{i.next, i.other} {
+			if next >= 0 && !p.code[next].gate() {
+				walk(next)
+			}
+			if i.condition == "" {
+				break
+			}
+		}
+	}
+	walk(pc)
+	return reads, writes
+}
+
+func (q *scenario) access(b *bytes.Buffer, state string) {
+	p := q.groups[0].actor
+	if p.controlled || q.timed || len(p.fields) > 64 || q.count > 64 {
+		return
+	}
+	fmt.Fprintf(b, "plan.Access=func(s %s,id int)schedtest.Access{\n", state)
+	q.dispatch(b, func(g group, f string) string {
+		var buf bytes.Buffer
+		fmt.Fprintf(&buf, "switch %s.PC{\n", f)
+		for pc, i := range g.actor.code {
+			if i.gate() {
+				r, w := g.actor.access(pc)
+				fmt.Fprintf(&buf, "case %d:return schedtest.Access{Read:%d,Write:%d}\n", g.actor.pc(pc), r, w)
+			}
+		}
+		return buf.String() + "};return schedtest.Access{Unknown:true}"
+	})
+	b.WriteString("}\n")
+}
