@@ -5,20 +5,24 @@ package main
 import (
 	"flag"
 	"fmt"
-	"github.com/loov/schedtest/internal/compiler"
 	"os"
 	"path/filepath"
+
+	"github.com/loov/schedtest/internal/compiler"
 )
 
 func main() {
 	in := flag.String("in", "", "self-contained Go source")
 	out := flag.String("out", "", "generated Go file")
+	var opts compiler.Options
+	flag.StringVar(&opts.State, "state", "", "generate an encoder for an existing struct")
+	flag.StringVar(&opts.Omit, "omit", "", "comma-separated field paths to exclude from -state")
 	flag.Parse()
 	if *in == "" || *out == "" || filepath.Clean(*in) == filepath.Clean(*out) {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if err := compiler.Generate(*in, *out); err != nil {
+	if err := opts.Generate(*in, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

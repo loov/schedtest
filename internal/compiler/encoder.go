@@ -28,7 +28,11 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 		}
 		for _, spec := range decl.Specs {
 			ts := spec.(*ast.TypeSpec)
-			if !marked(decl.Doc, "state") && !marked(ts.Doc, "state") {
+			if s.State != "" {
+				if ts.Name.Name != s.State {
+					continue
+				}
+			} else if !marked(decl.Doc, "state") && !marked(ts.Doc, "state") {
 				continue
 			}
 			obj := s.info.Defs[ts.Name].(*types.TypeName)
@@ -37,14 +41,14 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 			}
 			done[obj.Name()] = true
 			fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", obj.Name())
-			s.encode(b, ts, obj.Type(), "w", 0, map[types.Type]bool{})
+			s.encode(b, ts, obj.Type(), "w", "", 0, map[types.Type]bool{})
 			b.WriteString("}\n")
 		}
 	}
 	return done
 }
 
-func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x string, depth int, stack map[types.Type]bool) {
+func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path string, depth int, stack map[types.Type]bool) {
 	if stack[t] {
 		s.fail(n, "recursive state at "+x)
 	}
@@ -67,14 +71,25 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x string, dep
 			if f.Name() == "_" {
 				continue
 			}
-			s.encode(b, n, f.Type(), x+"."+f.Name(), depth, stack)
+			field := f.Name()
+			if path != "" {
+				field = path + "." + field
+			}
+			if _, skip := s.omit[field]; skip {
+				s.omit[field] = true
+				continue
+			}
+			if !f.Exported() && f.Pkg() != s.info.Defs[n.(*ast.TypeSpec).Name].Pkg() {
+				s.fail(n, "inaccessible field "+field)
+			}
+			s.encode(b, n, f.Type(), x+"."+f.Name(), field, depth, stack)
 		}
 	case *types.Array, *types.Slice:
 		if _, ok := v.(*types.Slice); ok {
 			fmt.Fprintf(b, "s.Bool(%s==nil);s.Int(cap(%s));s.Int(len(%s))\n", x, x, x)
 		}
-		fmt.Fprintf(b, "for i%d:=range %s{\n", depth, x)
-		s.encode(b, n, v.(interface{ Elem() types.Type }).Elem(), fmt.Sprintf("%s[i%d]", x, depth), depth+1, stack)
+		fmt.Fprintf(b, "for i%d:=range %s{\n_ = i%d\n", depth, x, depth)
+		s.encode(b, n, v.(interface{ Elem() types.Type }).Elem(), fmt.Sprintf("%s[i%d]", x, depth), path+"[]", depth+1, stack)
 		b.WriteString("}\n")
 	default:
 		s.fail(n, "unsupported state at "+x)

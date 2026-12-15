@@ -30,7 +30,7 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 	} else {
 		b.WriteString("w:=&s.World\n")
 	}
-	b.WriteString("r.State=w.EncodeState\n")
+	q.replayState(b)
 	for j, g := range q.groups {
 		if p.controlled {
 			fmt.Fprintf(b, "for _,f:=range s.A%d{if f!=(%sFrame{}){panic(\"schedtest: replay requires fresh synchronized frames\")}}\n", j, g.actor.name)
@@ -51,4 +51,26 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 		b.WriteString("}}\n")
 	}
 	fmt.Fprintf(b, "if check!=nil{r.Check=func()error{\n%sreturn check(s)}}}\n", syncFields.String())
+}
+
+// A small scalar world is cheaper to encode directly. For larger worlds
+// and strings reuse the digest between steps that cannot change it.
+func (q *scenario) replayState(b *bytes.Buffer) {
+	p := q.groups[0].actor
+	cache := len(p.fields) >= 8
+	for _, v := range p.fields {
+		cache = cache || v.typ == "string"
+	}
+	if !cache || !q.hasAccess() {
+		b.WriteString("r.State=w.EncodeState\n")
+		return
+	}
+	b.WriteString(`
+ var world schedtest.Fragment
+ r.State=func(h *schedtest.State){world.Append(h,w.EncodeState)}
+ r.Before=func(c schedtest.Choice){
+ a:=access(&s,c.Actor)
+ if a.Unknown||a.Write!=0{world.Invalidate()}
+ }
+ `)
 }

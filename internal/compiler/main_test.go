@@ -109,3 +109,42 @@ func TestStateEncoder(t *testing.T) {
 		}
 	}
 }
+
+func TestExistingState(t *testing.T) {
+	src := []byte(`package demo
+ import "sync"
+ type Queue struct{ mu sync.Mutex; items []struct{ n int; wake chan int } }
+ `)
+	for _, omit := range []string{"mu", "mu,items[].wake,missing", "mu,items[].wake"} {
+		code, err := (Options{State: "Queue", Omit: omit}).compile("queue.go", src)
+		if omit == "mu,items[].wake" {
+			if err != nil || !bytes.Contains(code, []byte(".n)")) || bytes.Contains(code, []byte(".wake")) {
+				t.Fatal(string(code), err)
+			}
+		} else if err == nil {
+			t.Fatal(omit)
+		}
+	}
+}
+
+func TestGeneratedInvalidation(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Cache(s *schedtest.Scenario){
+ var text string
+ for range 2{s.Go("writer",func(a *schedtest.Actor){
+ a.Step("read")
+ before:=text
+ a.Step("write")
+ if before==""{text="x"}
+ })}
+ }
+ `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(code, []byte("Invalidate()")) || !bytes.Contains(code, []byte("Write: 1")) {
+		t.Fatal(string(code))
+	}
+}

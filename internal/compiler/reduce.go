@@ -64,12 +64,16 @@ func (p *program) access(pc int) (reads, writes uint64) {
 	return reads, writes
 }
 
-func (q *scenario) access(b *bytes.Buffer, state string) {
+func (q *scenario) hasAccess() bool {
 	p := q.groups[0].actor
-	if p.controlled || q.timed || len(p.fields) > 64 || q.count > 64 {
+	return !p.controlled && !q.timed && len(p.fields) <= 64 && q.count <= 64
+}
+
+func (q *scenario) access(b *bytes.Buffer, state string) {
+	if !q.hasAccess() {
 		return
 	}
-	fmt.Fprintf(b, "plan.Access=func(s %s,id int)schedtest.Access{\n", state)
+	fmt.Fprintf(b, "access:=func(s *%s,id int)schedtest.Access{\n", state)
 	q.dispatch(b, func(g group, f string) string {
 		var buf bytes.Buffer
 		fmt.Fprintf(&buf, "switch %s.PC{\n", f)
@@ -81,5 +85,5 @@ func (q *scenario) access(b *bytes.Buffer, state string) {
 		}
 		return buf.String() + "};return schedtest.Access{Unknown:true}"
 	})
-	b.WriteString("}\n")
+	fmt.Fprintf(b, "}\nplan.Access=func(s %s,id int)schedtest.Access{return access(&s,id)}\n", state)
 }

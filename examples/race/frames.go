@@ -96,7 +96,7 @@ type CounterState struct {
 func NewCounter() schedtest.Plan[CounterState] {
 	var plan schedtest.Plan[CounterState]
 	plan.Actors = 4
-	plan.Access = func(s CounterState, id int) schedtest.Access {
+	access := func(s *CounterState, id int) schedtest.Access {
 		switch {
 		case id < 4:
 			switch s.A0[id-0].PC {
@@ -112,6 +112,7 @@ func NewCounter() schedtest.Plan[CounterState] {
 			panic("invalid actor")
 		}
 	}
+	plan.Access = func(s CounterState, id int) schedtest.Access { return access(&s, id) }
 	plan.Canonical = func(s CounterState) CounterState {
 		{
 			a := &s.A0
@@ -320,7 +321,7 @@ type OverwriteState struct {
 func NewOverwrite() schedtest.Plan[OverwriteState] {
 	var plan schedtest.Plan[OverwriteState]
 	plan.Actors = 2
-	plan.Access = func(s OverwriteState, id int) schedtest.Access {
+	access := func(s *OverwriteState, id int) schedtest.Access {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
@@ -338,6 +339,7 @@ func NewOverwrite() schedtest.Plan[OverwriteState] {
 			panic("invalid actor")
 		}
 	}
+	plan.Access = func(s OverwriteState, id int) schedtest.Access { return access(&s, id) }
 	plan.Site = func(s OverwriteState, id int) string {
 		switch {
 		case id < 1:

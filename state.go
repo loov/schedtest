@@ -14,9 +14,37 @@ var seed = maphash.MakeSeed()
 // in Run.State. Omitting a value that affects later steps can hide
 // failures. A collision in the 64-bit fingerprint can hide a path.
 type State struct {
+	gates map[gateKey]uint64
 	buf   []byte
 	slots []slot
 	index int
+}
+
+// A gate ID names the parts of an offer that stay fixed while an actor
+// waits. Record its frame, deadline and waiter bit separately.
+type gateKey struct {
+	label                string
+	variants, lock, cond int
+	timer                bool
+}
+
+func (s *State) gateID(o offer) uint64 {
+	k := gateKey{label: o.label, variants: o.variants, timer: o.timer != nil}
+	if o.lock != nil {
+		k.lock = o.lock.id + 1
+	}
+	if o.cond != nil {
+		k.cond = o.cond.id + 1
+	}
+	if id := s.gates[k]; id != 0 {
+		return id
+	}
+	if s.gates == nil {
+		s.gates = make(map[gateKey]uint64)
+	}
+	id := uint64(len(s.gates)) + 3 // 0..2 are done and native waits.
+	s.gates[k] = id
+	return id
 }
 
 func (r *Run) hash() uint64 {
@@ -35,31 +63,24 @@ func (r *Run) hash() uint64 {
 		case a.finished():
 			s.number(0)
 		case a.variants == 0:
-			s.number(1)
 			// A native wait may have started since the last scheduled gate.
-			// The actor can have updated its frame before blocking.
 			if a.frame != nil {
+				s.number(2)
 				s.number(a.frame.snapshot())
+			} else {
+				s.number(1)
 			}
 		default:
-			s.number(uint64(a.variants) + 1)
-			s.str(a.label)
+			if a.code == 0 {
+				a.code = s.gateID(a.offer)
+			}
+			s.number(a.code)
 			s.number(a.digest)
 			if a.timer != nil {
-				s.number(uint64(a.timer.remaining()) + 1)
-			} else {
-				s.number(0)
+				s.number(uint64(a.timer.remaining()))
 			}
-			if a.lock == nil {
-				s.number(0)
-			} else {
-				s.number(uint64(a.lock.id) + 1)
-				if a.cond == nil {
-					s.number(0)
-				} else {
-					s.number(uint64(a.cond.id) + 1)
-					s.buf = append(s.buf, byteBool(a.cond.waiting[a.id]))
-				}
+			if a.cond != nil {
+				s.Bool(a.cond.waiting[a.id])
 			}
 		}
 	}

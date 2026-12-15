@@ -67,6 +67,7 @@ type Actor struct {
 }
 
 type offer struct {
+	code     uint64
 	site     string
 	label    string
 	variants int

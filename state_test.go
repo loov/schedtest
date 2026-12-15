@@ -112,3 +112,36 @@ func TestSnapshotPlanReuse(t *testing.T) {
 		t.Fatal("stale layout")
 	}
 }
+
+func TestGateKey(t *testing.T) {
+	r := Run{State: func(*State) {}}
+	a := r.Go(nil)
+	a.offer = offer{variants: 1, label: "read"}
+	start := r.hash()
+	for _, o := range []offer{{variants: 1, label: "write"}, {variants: 2, label: "read"}, {variants: 1, label: "read", digest: 3}} {
+		a.offer = o
+		if start == r.hash() {
+			t.Fatal("merged", o)
+		}
+	}
+	a.offer = offer{variants: 1, label: "read"}
+	if start != r.hash() {
+		t.Fatal("unstable gate key")
+	}
+}
+
+func BenchmarkHashActors(b *testing.B) {
+	for _, n := range []int{8, 128} {
+		label := strings.Repeat("x", n)
+		b.Run(fmt.Sprintf("label=%d", n), func(b *testing.B) {
+			r := Run{State: func(*State) {}}
+			for range 64 {
+				r.Go(nil).offer = offer{label: label, variants: 1}
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				r.hash()
+			}
+		})
+	}
+}
