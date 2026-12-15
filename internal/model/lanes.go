@@ -344,7 +344,7 @@ func (p *program) laneWalk() Machine {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	root := p.images[0].fork(-1)
-	if p.fixedEnd <= 2048 {
+	if p.fixedEnd <= flatLimit {
 		mem := make([]word, p.fixedEnd)
 		for addr := range p.fixedEnd {
 			mem[addr] = root.load(addr)
@@ -354,6 +354,9 @@ func (p *program) laneWalk() Machine {
 	path := []laneEntry{{s: root}}
 	root.orbitKey(&path[0], nil)
 	var work workspace
+	if root.flat != nil && !p.guarded && !p.pinned && len(p.checks) == 0 && !p.interpret {
+		work.cache.byEntry = make(map[entryPoint][]transition)
+	}
 	seen := map[string]State{}
 	var bytes int64
 	m := Machine{Actors: len(path[0].s.actors)}
@@ -366,10 +369,7 @@ func (p *program) laneWalk() Machine {
 		e := &path[d+1]
 		e.skip = 0
 		n := e.s
-		work.fork(n, path[d].s, c.Actor)
-		n.advanceWith(c, &work)
-		n.clearScratch()
-		layout := n.seal()
+		layout := work.step(n, path[d].s, c)
 		key := n.orbitKey(e, &path[d])
 		if key == nil {
 			e.ids = nil
@@ -389,7 +389,7 @@ func (p *program) laneWalk() Machine {
 	m.Offer = func(d State, i int) (string, int) { p.mu.Lock(); defer p.mu.Unlock(); return path[d].s.offer(i) }
 	m.Check = func(d State) error { return path[d].s.checkError() }
 	m.Terminal = func(d State) error { return path[d].s.terminal() }
-	m.StorageBytes = func() int64 { p.mu.Lock(); defer p.mu.Unlock(); return p.retained + bytes }
+	m.StorageBytes = func() int64 { p.mu.Lock(); defer p.mu.Unlock(); return p.retained + bytes + work.cache.payload }
 	if p.timed {
 		m.Delay = func(d State) time.Duration { return path[d].s.delay() }
 	}

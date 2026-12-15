@@ -252,6 +252,9 @@ func (v *vm) get(addr word) word {
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory read")
 	}
+	if v.work != nil && v.work.record != nil {
+		v.work.record.touch(addr)
+	}
 	if addr < word(len(v.scratchWords)) && v.scratchWords[addr] == 1 {
 		panic(fmt.Sprintf("read of Scratch word %d before overwrite", addr))
 	}
@@ -271,6 +274,9 @@ func (v *vm) put(addr, x word) {
 	}
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory write")
+	}
+	if v.work != nil && v.work.record != nil {
+		v.work.record.touch(addr)
 	}
 	if addr < word(len(v.scratchWords)) && v.scratchWords[addr] != 0 {
 		v.scratchWords[addr] = 2

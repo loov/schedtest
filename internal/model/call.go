@@ -252,6 +252,10 @@ func (v *vm) condition(kind opcode, addr word) bool {
 	} else {
 		v.note("broadcast", addr)
 	}
+	// A notification reads and updates other continuations.
+	if v.work != nil {
+		v.work.record = nil
+	}
 	// Visit waiters in the same actor order used by offer. A signal
 	// selects one waiter by rank and a broadcast wakes them all.
 	skip := v.variant

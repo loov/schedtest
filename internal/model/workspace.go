@@ -6,6 +6,8 @@ import "slices"
 // live values before the next actor starts, so each call depth can reuse
 // its register file. Invariants and timer callbacks have separate stacks.
 type workspace struct {
+	cache     transitions
+	record    *transitions
 	frames    []frame
 	registers [][]word
 	stack     []word
@@ -40,14 +42,11 @@ func (w *workspace) restore(t *thread) {
 
 // For small heaps a contiguous copy per depth is cheaper than interning
 // pages that will only live until the next backtrack.
-func (w *workspace) fork(dst, src *image, actor int) {
+func (w *workspace) fork(dst, src *image) {
 	actors := append(dst.actors[:0], src.actors...)
 	timers := append(dst.timers[:0], src.timers...)
 	flat := append(dst.flat[:0], src.flat...)
 	*dst = *src
 	dst.objects = slices.Clip(src.objects)
 	dst.actors, dst.timers, dst.flat = actors, timers, flat
-	if actor >= 0 {
-		w.restore(&dst.actors[actor])
-	}
 }
