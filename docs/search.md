@@ -122,17 +122,16 @@ condition waiter bits with them. Replay keeps the original actor numbers.
 Check any application data containing actor IDs before enabling this.
 
 Both order reductions skip an earlier alternative while later steps
-commute with it. They require state merging, at most 64 actors and no
-clock. Use one order reduction at a time, without Compact or Symmetry.
+commute with it. They require state merging and at most 64 actors. Use one order reduction at a time, without Compact or Symmetry.
 
-- PartialOrder uses access sets. Include every variant and every effect
+- PartialOrder uses access sets and requires a clock-free machine. Include every variant and every effect
   on readiness through the next scheduling point. Omitting a dependency
   can hide a failure. Use `Access{Unknown: true}` when unsure. Generated
   sets cover up to 64 shared fields without timers, locks or channels.
   An indexed store counts as a write to the whole field.
 - DynamicOrder runs the steps in both orders on copies. It checks that
   choices stay enabled and outcomes agree. Keep `Resume` free of side
-  effects. These extra calls take time but do not count toward Steps.
+  effects. A clock advance clears the sleep set. These extra calls take time but do not count toward Steps.
 
 ### Parallel searches
 

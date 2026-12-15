@@ -90,7 +90,7 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 			}
 			o.PartialOrder = false
 		}
-		if m.Delay == nil && m.Actors <= 64 {
+		if m.Actors <= 64 {
 			if err := check("dynamic order", Options{DynamicOrder: true, MaxSteps: o.MaxSteps}); err != nil {
 				return result, err
 			}

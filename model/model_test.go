@@ -371,3 +371,23 @@ func BenchmarkRetained(b *testing.B) {
 	}
 	b.ReportMetric(float64(bytes)/float64(states), "live-B/state")
 }
+
+func TestTimedReduction(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		ready := false
+		time.AfterFunc(time.Second, func() { ready = true })
+		s.Group("work", 2, func(a *schedtest.Actor) {
+			a.Step("start")
+			if ready {
+				a.Step("after")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := m.Explore(schedtest.Options{Verify: true, DynamicOrder: true})
+	if err != nil || !st.Complete {
+		t.Fatal(st, err)
+	}
+}

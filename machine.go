@@ -95,8 +95,8 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err := checkValue(reflect.TypeFor[S]()); err != nil {
 		return Stats{}, err
 	}
-	if opts.DynamicOrder && (m.Actors > 64 || m.Delay != nil || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
-		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without clocks or other reductions")
+	if opts.DynamicOrder && (m.Actors > 64 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
+		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without other reductions")
 	}
 	if opts.PartialOrder && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || opts.Symmetry || m.Delay != nil) {
 		return Stats{}, fmt.Errorf("schedtest: partial order requires access information, at most 64 actors, no clock and no other reduction")
@@ -256,7 +256,9 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 					return false, err
 				}
 			}
-			if x.opts.DynamicOrder {
+			// A clock advance can enable several callbacks. Explore it
+			// after every prefix and wake all sleeping alternatives.
+			if x.opts.DynamicOrder && c.Actor >= 0 {
 				child = x.machine.dynamicSleep(state, next, c, earlier)
 			}
 			key := next
