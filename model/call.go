@@ -182,7 +182,7 @@ func (v *vm) call(i *ssa.Call) bool {
 	c := &i.Call
 	f := v.t.top()
 	done := func(x word) bool {
-		f.regs[f.slots[i]] = x
+		f.regs[f.ops[f.pc].dst] = x
 		f.pc++
 		return false
 	}
@@ -192,7 +192,7 @@ func (v *vm) call(i *ssa.Call) bool {
 	if c.IsInvoke() {
 		panic("unsupported interface dispatch " + c.String())
 	}
-	name := f.calls[f.pc]
+	name := f.ops[f.pc].call
 	if name == "testing.common.Helper" {
 		return done(0)
 	}

@@ -191,11 +191,18 @@ func loadPackage(dir string, paths []string) (*ssa.Package, error) {
 	return main, nil
 }
 
+// These operands depend only on the instruction and its Go types.
+type operands struct {
+	call                string
+	dst                 int
+	offset, size, total word
+}
+
 type function struct {
 	id    word
 	fn    *ssa.Function
 	code  []ssa.Instruction
-	calls []string
+	ops   []operands
 	live  [][]uint64
 	names []string
 	types []types.Type
@@ -253,12 +260,28 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	f.live = f.live[:dst]
 	f.code = f.code[:dst]
-	f.calls = make([]string, len(f.code))
+	f.ops = make([]operands, len(f.code))
 	for pc, ins := range f.code {
-		if call, ok := ins.(ssa.CallInstruction); ok {
-			if fn := call.Common().StaticCallee(); p.replacements[fn] == nil {
-				f.calls[pc] = intrinsic(fn)
+		op := &f.ops[pc]
+		if v, ok := ins.(ssa.Value); ok {
+			op.dst = f.slots[v]
+		}
+		switch i := ins.(type) {
+		case ssa.CallInstruction:
+			if fn := i.Common().StaticCallee(); p.replacements[fn] == nil {
+				op.call = intrinsic(fn)
 			}
+		case *ssa.FieldAddr:
+			elem := i.X.Type().Underlying().(*types.Pointer).Elem()
+			st := elem.Underlying().(*types.Struct)
+			if special(elem) != "sync.Cond" || st.Field(i.Field).Name() != "L" {
+				op.offset = offset(st, i.Field)
+			}
+		case *ssa.Field:
+			op.offset = offset(i.X.Type().Underlying().(*types.Struct), i.Field)
+			op.size, op.total = width(i.Type()), width(i.X.Type())
+		case *ssa.Index:
+			op.size, op.total = width(i.Type()), width(i.X.Type())
 		}
 	}
 	return f

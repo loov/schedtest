@@ -298,8 +298,8 @@ func (v *vm) write(addr word, t types.Type, x word) {
 	}
 }
 
-func (v *vm) part(x word, t types.Type, start, n word) word {
-	if x == 0 || width(t) == 1 {
+func (v *vm) part(x, total, start, n word) word {
+	if x == 0 || total == 1 {
 		return x
 	}
 	if n == 1 {

@@ -256,7 +256,7 @@ func (v *vm) run() {
 				return
 			}
 		case *ssa.Defer:
-			switch f.calls[f.pc] {
+			switch f.ops[f.pc].call {
 			case "sync.Mutex.Unlock":
 				f.defers = append(f.defers, v.pack(deferredUnlock, v.eval(i.Call.Args[0])))
 			case "sync.Mutex.Lock":
@@ -300,8 +300,8 @@ func (v *vm) run() {
 				return
 			}
 			caller := v.t.top()
-			if call, ok := caller.code[caller.pc].(*ssa.Call); ok {
-				caller.regs[caller.slots[call]] = x
+			if _, ok := caller.code[caller.pc].(*ssa.Call); ok {
+				caller.regs[caller.ops[caller.pc].dst] = x
 				caller.pc++
 			}
 		case *ssa.Panic:
@@ -316,13 +316,14 @@ func (v *vm) run() {
 			if !ok {
 				panic("unsupported instruction " + ins.String())
 			}
-			f.regs[f.slots[value]] = v.value(value)
+			op := &f.ops[f.pc]
+			f.regs[op.dst] = v.value(value, op)
 			f.pc++
 		}
 	}
 }
 
-func (v *vm) value(x ssa.Value) word {
+func (v *vm) value(x ssa.Value, op *operands) word {
 	switch i := x.(type) {
 	case *ssa.Alloc:
 		elem := i.Type().Underlying().(*types.Pointer).Elem()
@@ -379,15 +380,9 @@ func (v *vm) value(x ssa.Value) word {
 		if base == 0 {
 			panic("nil field address")
 		}
-		elem := i.X.Type().Underlying().(*types.Pointer).Elem()
-		st := elem.Underlying().(*types.Struct)
-		if special(elem) == "sync.Cond" && st.Field(i.Field).Name() == "L" {
-			return base
-		}
-		return base + offset(st, i.Field)
+		return base + op.offset
 	case *ssa.Field:
-		st := i.X.Type().Underlying().(*types.Struct)
-		return v.part(v.eval(i.X), i.X.Type(), offset(st, i.Field), width(i.Type()))
+		return v.part(v.eval(i.X), op.total, op.offset, op.size)
 	case *ssa.IndexAddr:
 		a, n, _, size := v.slice(i.X)
 		j := v.eval(i.Index)
@@ -404,7 +399,7 @@ func (v *vm) value(x ssa.Value) word {
 		if j < 0 || j >= t.Len() {
 			panic("index out of range")
 		}
-		return v.part(v.eval(i.X), i.X.Type(), j*width(t.Elem()), width(t.Elem()))
+		return v.part(v.eval(i.X), op.total, j*op.size, op.size)
 	case *ssa.MakeSlice:
 		n, c := v.eval(i.Len), v.eval(i.Cap)
 		size := width(i.Type().Underlying().(*types.Slice).Elem())
