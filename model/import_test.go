@@ -19,7 +19,7 @@ func TestImportedMethod(t *testing.T) {
 			}
 		})
 	}
-	cfg := model.Config{Compare: true, Replace: map[string]string{"github.com/loov/schedtest/model/testdata/boundary.Value.Read": "constantRead"}}
+	cfg := model.Config{Compare: true, Replace: map[string]string{"github.com/loov/schedtest/model/testdata/boundary.Value.Read": schedtest.Replacement(constantRead)}}
 	m, err := cfg.Compile(setup)
 	if err != nil {
 		t.Fatal(err)

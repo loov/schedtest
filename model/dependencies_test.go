@@ -42,8 +42,15 @@ func TestDependencies(t *testing.T) {
 		},
 		"writer": func(s *schedtest.Scenario) {
 			var mu sync.RWMutex
-			s.Go(func() { mu.RLock(); mu.RUnlock() })
-			s.Go(func() { mu.Lock(); mu.Unlock() })
+			var n int
+			s.Go(func() {
+				mu.RLock()
+				if n > 1 {
+					panic("duplicate write")
+				}
+				mu.RUnlock()
+			})
+			s.Go(func() { mu.Lock(); n++; mu.Unlock() })
 		},
 		"wait": func(s *schedtest.Scenario) {
 			var wg sync.WaitGroup

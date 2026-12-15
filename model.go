@@ -2,6 +2,8 @@ package schedtest
 
 import (
 	"reflect"
+	"runtime"
+	"strings"
 
 	"github.com/loov/schedtest/internal/model"
 )
@@ -26,6 +28,17 @@ type ModelConfig struct {
 	// behavior. Use package.Variable for the scenario package and the
 	// full import path for dependencies.
 	Sentinels []string
+}
+
+// Replacement returns the source name of a package-level function for
+// ModelConfig.Replace. Pass a function declared in the scenario package.
+func Replacement(fn any) string {
+	v := reflect.ValueOf(fn)
+	if v.Kind() != reflect.Func || v.IsNil() {
+		panic("schedtest: expected a replacement function")
+	}
+	name := runtime.FuncForPC(v.Pointer()).Name()
+	return name[strings.LastIndexByte(name, '.')+1:]
 }
 
 // Compile loads the source of a named or inline scenario.
