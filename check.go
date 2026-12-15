@@ -42,6 +42,10 @@ func Check(t *testing.T, setup func(*Scenario), options ...Option) Stats {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Log("schedtest: copied Go scenario")
+	if m.CompiledBlocks > 0 {
+		t.Logf("schedtest: copied Go scenario with %d compiled blocks", m.CompiledBlocks)
+	} else {
+		t.Log("schedtest: copied Go scenario")
+	}
 	return m.Search(t, opts)
 }

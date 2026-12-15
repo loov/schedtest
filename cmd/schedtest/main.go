@@ -33,6 +33,7 @@ func run(args []string) error {
 	out := flags.String("out", "", "new failure JSON file")
 	cpu := flags.String("cpu", "cpu.out", "CPU profile for a single package")
 	native := flags.String("native", "", "receiver type to explain")
+	compiled := flags.Bool("compiled", false, "compile straight-line model operations in the test overlay")
 	overlay := flags.Bool("overlay", true, "generate test plans in a temporary build overlay")
 	tests := flags.Bool("tests", true, "include same-package test files when explaining")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -94,8 +95,11 @@ func run(args []string) error {
 		}
 		argv = append(argv, "-cpuprofile", *cpu, "-o", filepath.Join(dir, "profile.test"))
 	}
+	if *compiled && !*overlay {
+		return errors.New("-compiled requires -overlay")
+	}
 	if *overlay {
-		path, err := compiler.TestOverlay(target, dir)
+		path, err := compiler.TestOverlay(target, dir, *compiled)
 		if err != nil {
 			return err
 		}

@@ -8,6 +8,7 @@ import (
 
 // Machine supplies transitions and observations to the public search API.
 type Machine struct {
+	Blocks         int
 	Offer          func(State, int) (string, int)
 	Initial        State
 	Actors         int

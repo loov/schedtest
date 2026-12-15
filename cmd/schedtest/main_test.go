@@ -166,3 +166,49 @@ func (b *Box) Add(n int) int {b.mu.Lock();defer b.mu.Unlock();b.n+=n;return b.n}
 		t.Fatal("changed test source", err)
 	}
 }
+
+func TestCompiledOverlay(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	files := map[string]string{
+		"go.mod": "module example.test/blocks\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+		"blocks_test.go": `package blocks
+import (
+ "testing"
+ "github.com/loov/schedtest"
+ "github.com/loov/schedtest/model"
+)
+type counter struct{n int}
+func scenario(s *schedtest.Scenario){
+ var c counter
+ s.Go(func(a *schedtest.Actor){
+  c.n+=3
+  a.Step("pause")
+  c.n--
+  if c.n!=2 {panic("wrong result")}
+ })
+}
+func TestBlocks(t *testing.T){
+ m,err:=model.Compile(scenario)
+ if err!=nil || m.CompiledBlocks==0 {t.Fatal(err,m.CompiledBlocks)}
+ other,err:=(model.Config{Interpret:true}).Compile(scenario)
+ if err!=nil || other.CompiledBlocks!=0 {t.Fatal(err,other.CompiledBlocks)}
+ if m.Search(t,schedtest.Options{})!=other.Search(t,schedtest.Options{}) {t.Fatal("different schedules")}
+}`,
+	}
+	for path, body := range files {
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := run([]string{"explore", "-compiled", "."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("schedtest_blocks0_test.go"); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+}

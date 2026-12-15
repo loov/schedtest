@@ -10,12 +10,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/model"
 )
 
 // TestOverlay prepares a go test -overlay file in the caller's temporary
 // directory. An empty path means no package needs generation.
-func TestOverlay(pattern, dir string) (string, error) {
-	cmd := exec.Command("go", "list", "-e", "-json=Dir,GoFiles,TestGoFiles,CgoFiles", pattern)
+func TestOverlay(pattern, dir string, compiled bool) (string, error) {
+	cmd := exec.Command("go", "list", "-e", "-json=Dir,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles", pattern)
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()
 	if err != nil {
@@ -27,6 +30,11 @@ func TestOverlay(pattern, dir string) (string, error) {
 		var pkg packageInfo
 		if err := dec.Decode(&pkg); err != nil {
 			return "", err
+		}
+		if compiled {
+			if err := pkg.blocks(dir, replace); err != nil {
+				return "", err
+			}
 		}
 		needed, native, err := pkg.needsOverlay()
 		if err != nil {
@@ -127,4 +135,32 @@ func directives(data []byte) (generate, native bool) {
 			generate = true
 		}
 	}
+}
+
+func (pkg packageInfo) blocks(dir string, replace map[string]string) error {
+	for i, files := range [][]string{pkg.TestGoFiles, pkg.XTestGoFiles} {
+		if len(files) == 0 {
+			continue
+		}
+		paths, err := gosource.Package(pkg).TestFiles(files[0])
+		if err != nil {
+			return err
+		}
+		code, n, err := model.Generate(pkg.Dir, paths)
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			continue
+		}
+		dst := filepath.Join(pkg.Dir, fmt.Sprintf("schedtest_blocks%d_test.go", i))
+		if _, err := os.Lstat(dst); !os.IsNotExist(err) {
+			return fmt.Errorf("refusing to shadow %s", dst)
+		}
+		if err := stage(dir, dst, code, replace); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks for %s\n", n, pkg.Dir)
+	}
+	return nil
 }

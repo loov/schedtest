@@ -25,6 +25,8 @@ type Access = scheduler.Access
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[S comparable] struct {
+	// CompiledBlocks counts straight-line register blocks linked by the test overlay.
+	CompiledBlocks int
 	// Eventually must hold at least once on every maximal path.
 	Eventually func(S) bool
 	Initial    S

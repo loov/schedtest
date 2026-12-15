@@ -21,6 +21,8 @@ import (
 
 // Config controls compilation. Its zero value uses optimized state storage.
 type Config struct {
+	// Interpret bypasses compiled register blocks in a test overlay.
+	Interpret bool
 	// Reference keeps a separate full copy of every visited prefix.
 	Reference bool
 	// Compare checks the optimized runner against the reference on each
@@ -164,6 +166,7 @@ type operands struct {
 }
 
 type function struct {
+	native   []Block
 	keep     []*registerLayout
 	fast     []instruction
 	literals []word
@@ -254,6 +257,9 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	if !p.reference {
 		p.lower(f)
+		if !p.interpret && haveBlocks.Load() {
+			p.bindBlocks(f)
+		}
 	}
 	return f
 }

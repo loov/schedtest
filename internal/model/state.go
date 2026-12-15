@@ -16,6 +16,7 @@ type State uint32
 type word = int64
 
 type program struct {
+	boundBlocks int
 	contextRoot word
 	indexed     *lanes
 	reference   bool
@@ -419,7 +420,12 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 		}
 	}
 	p := s.program
-	m := Machine{Initial: s.freeze(), Actors: len(s.actors)}
+	if haveBlocks.Load() && !p.interpret && !p.reference {
+		for _, fn := range a.functions {
+			p.function(fn)
+		}
+	}
+	m := Machine{Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
 		p.mu.Lock()
 		defer p.mu.Unlock()

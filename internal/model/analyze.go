@@ -13,6 +13,8 @@ import (
 )
 
 type analysis struct {
+	functions    []*ssa.Function
+	interpret    bool
 	contexts     bool
 	box          map[*ssa.MakeInterface]word
 	tables       []dispatch
@@ -27,7 +29,7 @@ type analysis struct {
 // Walk function operands as well as direct calls. This follows closures
 // registered as actors, invariants, timer callbacks and method values.
 func analyze(root *ssa.Function, cfg Config) (analysis, error) {
-	a := analysis{box: map[*ssa.MakeInterface]word{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	a := analysis{interpret: cfg.Interpret, box: map[*ssa.MakeInterface]word{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}
 	var issues []string
@@ -37,6 +39,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 			return
 		}
 		seen[fn] = true
+		a.functions = append(a.functions, fn)
 		path = append(path, fn.RelString(root.Pkg.Pkg))
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {

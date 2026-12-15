@@ -11,6 +11,8 @@ type ModelState = model.State
 
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
 type ModelConfig struct {
+	// Interpret bypasses compiled register blocks in a test overlay.
+	Interpret bool
 	// Reference keeps a separate full copy of every visited prefix.
 	Reference bool
 	// Compare checks the optimized runner against the reference on each
@@ -35,6 +37,7 @@ func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState],
 
 func modelMachine(p model.Machine) Machine[ModelState] {
 	m := Machine[ModelState]{
+		CompiledBlocks: p.Blocks,
 		Offer:          p.Offer,
 		Initial:        p.Initial,
 		Actors:         p.Actors,

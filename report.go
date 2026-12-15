@@ -190,7 +190,7 @@ func changes(b *Event, name string, a, z reflect.Value) {
 			changes(b, fmt.Sprintf("%s[%d]", name, i), a.Index(i), z.Index(i))
 		}
 	default:
-		b.Changes = append(b.Changes, Change{name, fmt.Sprint(a), fmt.Sprint(z)})
+		b.Changes = append(b.Changes, Change{Field: name, Before: fmt.Sprint(a), After: fmt.Sprint(z)})
 	}
 }
 

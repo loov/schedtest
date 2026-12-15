@@ -250,6 +250,17 @@ func (v *vm) run() {
 		if !v.reference {
 			op := f.fast[f.pc]
 			switch op.kind {
+			case nativeBlock:
+				if steps+int(op.x)-1 > 1<<20 {
+					panic("no scheduling point within 1048576 instructions")
+				}
+				f.native[f.pc]((*Executor)(v), &f.pc, f.regs, f.literals)
+				steps += int(op.x) - 1
+				continue
+			case add:
+				f.regs[op.dst] = f.operand(op.x) + f.operand(op.y)
+			case subtract:
+				f.regs[op.dst] = f.operand(op.x) - f.operand(op.y)
 			case slow:
 			case address, fieldLoad:
 				base := f.operand(op.x)

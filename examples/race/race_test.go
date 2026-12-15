@@ -32,7 +32,18 @@ func TestGenerated(t *testing.T) {
 	}
 	t.Logf("compile: %s", time.Since(start))
 	// The interpreter also schedules entry into each actor.
-	measure("model", func() schedtest.Stats { return m.Search(t, schedtest.Options{}) })
+	got := measure("model", func() schedtest.Stats { return m.Search(t, schedtest.Options{}) })
+	if m.CompiledBlocks > 0 {
+		t.Logf("%d compiled blocks", m.CompiledBlocks)
+		interp, err := (model.Config{Interpret: true}).Compile(Counter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := measure("interpreter", func() schedtest.Stats { return interp.Search(t, schedtest.Options{}) })
+		if got != want || interp.CompiledBlocks != 0 {
+			t.Fatal(got, want)
+		}
+	}
 	if a.States != 1120 || a.Runs != 1688 || a.States != b.States || a.Runs != b.Runs {
 		t.Fatal(a, b)
 	}

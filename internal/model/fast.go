@@ -2,6 +2,7 @@ package model
 
 import (
 	"go/token"
+	"go/types"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -23,6 +24,9 @@ const (
 	storeWord
 	equal
 	unequal
+	add
+	subtract
+	nativeBlock
 	jump
 	branch
 	lock
@@ -81,6 +85,15 @@ func (p *program) lower(f *function) {
 			}
 		case *ssa.BinOp:
 			switch i.Op {
+			case token.ADD, token.SUB:
+				t, ok := i.Type().Underlying().(*types.Basic)
+				if !ok || (t.Kind() != types.Int && t.Kind() != types.Int64) {
+					continue
+				}
+				op.kind = add
+				if i.Op == token.SUB {
+					op.kind = subtract
+				}
 			case token.EQL:
 				op.kind = equal
 			case token.NEQ:
