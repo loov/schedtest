@@ -226,7 +226,7 @@ func (s *image) seal() word {
 }
 func (s *image) snapshot() []byte { return s.snapshotKey(s.seal()) }
 func (s *image) snapshotKey(layout word) []byte {
-	parts := slices.Grow(s.parts[:0], 7+4*len(s.actors)+2*len(s.timers))
+	parts := slices.Grow(s.parts[:0], 7+4*len(s.actors)+5*len(s.timers))
 	parts = append(parts, layout, s.size, s.first, s.root<<5|word(s.shift), s.now, s.str(s.failure), flag(s.violation))
 	for i := range s.actors {
 		t := &s.actors[i]
@@ -242,7 +242,7 @@ func (s *image) snapshotKey(layout word) []byte {
 		}
 	}
 	for _, tm := range s.timers {
-		parts = append(parts, tm.callback, tm.due)
+		parts = append(parts, tm.callback, tm.due, tm.handle, tm.period, tm.ctx)
 	}
 	parts = append(parts, s.flat...)
 	s.parts = parts
@@ -555,8 +555,8 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 	}
 	if a.timed {
 		m.Delay = func(state State) time.Duration {
-			p.mu.RLock()
-			defer p.mu.RUnlock()
+			p.mu.Lock()
+			defer p.mu.Unlock()
 			return p.images[state].delay()
 		}
 	}

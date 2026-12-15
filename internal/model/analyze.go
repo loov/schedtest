@@ -156,11 +156,13 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					switch name {
 					case "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
 						a.guarded = true
-					case "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
+					case "context.AfterFunc", "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
 						a.hasBacking, a.contexts, a.guarded = true, true, true
 						if strings.HasPrefix(name, "context.WithTimeout") || strings.HasPrefix(name, "context.WithDeadline") {
 							a.timed = true
 						}
+					case "time.NewTimer", "time.After", "time.NewTicker", "time.Tick", "time.Ticker.Stop", "time.Ticker.Reset":
+						a.timed, a.guarded, a.hasBacking = true, true, true
 					case "time.Sleep", "time.AfterFunc":
 						a.timed = true
 					case "time.Time.Add", "model.InferLanes", "model.Scratch", "model.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
@@ -175,7 +177,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						}
 						visit(target, path)
 					}
-					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" && name != "sync.WaitGroup.Done" && name != "sync.RWMutex.Unlock" && name != "sync.RWMutex.RUnlock" {
+					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "time.Timer.Stop" && name != "time.Ticker.Stop" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" && name != "sync.WaitGroup.Done" && name != "sync.RWMutex.Unlock" && name != "sync.RWMutex.RUnlock" {
 						report("unsupported deferred call " + name)
 					}
 				}

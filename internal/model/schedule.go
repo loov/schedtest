@@ -13,13 +13,26 @@ import (
 const callbackSlots = 4
 const clockBit uint64 = 1 << 63
 
-type timer struct{ callback, due word }
+type timer struct{ callback, due, handle, period, ctx word }
 
 func (s *image) expire() {
 	s.cancelContexts(0, 0)
 	for i := range s.timers {
 		tm := &s.timers[i]
 		if tm.due == 0 || tm.due > s.now {
+			continue
+		}
+		if tm.callback == 0 {
+			ch := s.load(tm.handle)
+			if s.load(ch+2) == 0 {
+				s.store(ch+2, 1)
+				s.store(ch+3, tm.due)
+			}
+			if tm.period == 0 {
+				tm.due = 0
+			} else {
+				tm.due += ((s.now-tm.due)/tm.period + 1) * tm.period
+			}
 			continue
 		}
 		tm.due = 0
@@ -65,6 +78,8 @@ func (v *vm) clock(name string, args []word) word {
 		return v.now - args[0]
 	case "time.Time.IsZero":
 		return flag(args[0] == 0)
+	case "time.After", "time.Tick", "time.NewTimer", "time.NewTicker":
+		return v.channelTimer(name, args[0])
 	case "time.AfterFunc":
 		if v.check {
 			panic("timer in invariant")
@@ -72,16 +87,31 @@ func (v *vm) clock(name string, args []word) word {
 		if args[1] == 0 {
 			panic("nil timer callback")
 		}
-		v.timers = append(v.timers, timer{callback: args[1], due: v.deadline(args[0])})
-		return word(len(v.timers))
-	case "time.Timer.Stop", "time.Timer.Reset":
+		return v.newTimer(timer{callback: args[1], due: v.deadline(args[0])})
+	case "time.Timer.Stop", "time.Timer.Reset", "time.Ticker.Stop", "time.Ticker.Reset":
 		if v.check {
 			panic("timer in invariant")
 		}
-		tm := &v.timers[args[0]-1]
+		tm := v.findTimer(args[0])
 		active := tm.due != 0
+		if tm.callback == 0 {
+			ch := v.get(tm.handle)
+			if v.get(ch+2) != 0 {
+				active = true
+			}
+			if tm.period == 0 || name == "time.Ticker.Reset" {
+				v.put(ch+2, 0)
+				v.put(ch+3, 0)
+			}
+		}
 		tm.due = 0
-		if name == "time.Timer.Reset" {
+		if name == "time.Ticker.Reset" {
+			if args[1] <= 0 {
+				panic("non-positive ticker interval")
+			}
+			tm.period = args[1]
+		}
+		if name == "time.Timer.Reset" || name == "time.Ticker.Reset" {
 			tm.due = v.deadline(args[1])
 		}
 		return flag(active)
@@ -100,6 +130,9 @@ func (s *image) delay() time.Duration {
 		}
 	}
 	for _, tm := range s.timers {
+		if tm.period > 0 && (s.load(s.load(tm.handle)+2) != 0 || !s.tickerNeeded(s.load(tm.handle))) {
+			continue
+		}
 		if tm.due != 0 && (d == 0 || tm.due-s.now < d) {
 			d = tm.due - s.now
 		}

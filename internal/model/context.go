@@ -118,6 +118,7 @@ func (s *image) cancelContexts(cancel, cause word) {
 			if reason == 0 {
 				reason = err
 			}
+			s.startCallbacks(a)
 			s.store(a+ctxCause, reason)
 			s.store(a+ctxErr, err)
 			s.store(s.load(a+ctxDone)+1, 1)

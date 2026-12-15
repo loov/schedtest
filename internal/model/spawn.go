@@ -48,7 +48,8 @@ func (v *vm) startGo(c *ssa.CallCommon) {
 	}
 	_, builtin := c.Value.(*ssa.Builtin)
 	typ := special(c.Value.Type())
-	if builtin || typ == "context.CancelFunc" || typ == "context.CancelCauseFunc" || intrinsic(c.StaticCallee()) != "" {
+	cancel := typ == "context.CancelFunc" || typ == "context.CancelCauseFunc"
+	if builtin || cancel || intrinsic(c.StaticCallee()) != "" || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
 		// Retain the evaluated operands at the launch site until selected.
 		f := *v.t.top()
 		f.regs = append([]word(nil), f.regs...)
@@ -78,6 +79,11 @@ func (v *vm) runBuiltin() {
 		case "sync.Mutex.Unlock":
 			v.unlock(v.eval(c.Args[0]))
 		default:
+			if special(c.Value.Type()) == "" && v.stopFunc(v.eval(c.Value)) {
+				v.stopContext(v.eval(c.Value))
+				*v.t = thread{}
+				return
+			}
 			var cause word
 			if len(c.Args) > 0 {
 				cause = v.eval(c.Args[0])

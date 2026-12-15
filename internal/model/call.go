@@ -120,6 +120,9 @@ func (v *vm) builtin(name string, args []ssa.Value) word {
 	case "len", "cap":
 		if _, ok := x.Type().Underlying().(*types.Chan); ok {
 			a := v.eval(x)
+			if v.timerChannel(a) {
+				return 0
+			}
 			if a == 0 {
 				return 0
 			}
@@ -354,7 +357,11 @@ func (v *vm) call(i *ssa.Call) bool {
 	}
 	switch name {
 	case "":
-		v.invoke(v.eval(c.Value), a...)
+		fn := v.eval(c.Value)
+		if v.stopFunc(fn) {
+			return done(v.stopContext(fn))
+		}
+		v.invoke(fn, a...)
 		return false
 	case "context.Background":
 		return done(-1)
@@ -364,6 +371,8 @@ func (v *vm) call(i *ssa.Call) bool {
 		return done(v.withValue(a[0], a[1], a[2]))
 	case "context.WithoutCancel":
 		return done(v.wrapContext(a[0], 0, 0))
+	case "context.AfterFunc":
+		return done(v.afterContext(a[0], a[1]))
 	case "context.Cause":
 		return done(v.contextMethod(a[0], "Cause"))
 	case "context.WithCancel", "context.WithCancelCause":

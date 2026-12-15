@@ -67,6 +67,9 @@ func (g *collector) closure(id word) word {
 		return 0
 	}
 	data := slices.Clone(g.values[id])
+	if data[0] == stopCallback {
+		return id
+	}
 	for i, v := range g.list[data[0]].fn.FreeVars {
 		data[i+1] = g.value(v.Type(), data[i+1])
 	}
@@ -92,6 +95,9 @@ func (g *collector) deferred(id word) word {
 		}
 	} else {
 		data[0] = g.closure(data[0])
+		if g.values[data[0]][0] == stopCallback {
+			return id
+		}
 		for i, v := range g.list[g.values[data[0]][0]].fn.Params {
 			data[i+1] = g.value(v.Type(), data[i+1])
 		}
@@ -148,7 +154,7 @@ func (g *collector) fields(t types.Type, data []word) {
 		data[0] = g.boxed(data[0])
 	case *types.Pointer:
 		switch special(u.Elem()) {
-		case "time.Timer", "github.com/loov/schedtest.Actor", "github.com/loov/schedtest.Scenario":
+		case "github.com/loov/schedtest.Actor", "github.com/loov/schedtest.Scenario":
 			return
 		}
 		data[0] = g.address(data[0])
@@ -330,6 +336,8 @@ func (s *image) collect() word {
 	}
 	for i, tm := range s.timers {
 		s.timers[i].callback = g.closure(tm.callback)
+		s.timers[i].handle = g.address(tm.handle)
+		s.timers[i].ctx = g.address(tm.ctx)
 	}
 	g.scan()
 	var layout word

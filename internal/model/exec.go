@@ -18,6 +18,7 @@ const (
 	deferredCancel  word = -4
 	deferredClose   word = -5
 	deferredAtomic  word = -6
+	deferredTimer   word = -7
 )
 
 type vm struct {
@@ -392,6 +393,8 @@ func (v *vm) run() {
 				continue
 			}
 			switch f.ops[f.pc].call {
+			case "time.Timer.Stop", "time.Ticker.Stop":
+				f.defers = append(f.defers, v.pack(deferredTimer, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
 			case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
 				f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
 			case "sync.Mutex.Unlock":
@@ -410,6 +413,8 @@ func (v *vm) run() {
 			}
 			d := v.values[f.defers[n-1]]
 			switch d[0] {
+			case deferredTimer:
+				v.clock(v.text[d[2]], d[1:2])
 			case deferredAtomic:
 				if _, parked := v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1]); parked {
 					return
@@ -428,6 +433,10 @@ func (v *vm) run() {
 				v.unlock(d[1])
 			default:
 				f.defers = f.defers[:n-1]
+				if v.stopFunc(d[0]) {
+					v.stopContext(d[0])
+					continue
+				}
 				v.invoke(d[0], d[1:]...)
 				continue
 			}
