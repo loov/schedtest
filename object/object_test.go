@@ -2,6 +2,7 @@ package object_test
 
 import (
 	"reflect"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -97,6 +98,13 @@ func TestMinimize(t *testing.T) {
 	want := object.Case[state, int]{Config: state{1, 0}, Actors: object.Repeat(1, 1, 1)}
 	if err == nil || !reflect.DeepEqual(got, want) {
 		t.Fatal(got, err)
+	}
+	var buf strings.Builder
+	if e := got.WriteRegression(&buf, "object_test", "TestSwapFailure", "swapSpec", err.(*schedtest.Failure)); e != nil {
+		t.Fatal(e)
+	}
+	if !strings.Contains(buf.String(), "state{Capacity: 1, Value: 0}") || !strings.Contains(buf.String(), "swapSpec.Check") {
+		t.Fatal(buf.String())
 	}
 	if len(c.Actors) != 3 || c.Actors[0][0][0] != 7 {
 		t.Fatal("mutated input")

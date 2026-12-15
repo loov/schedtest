@@ -85,3 +85,12 @@ The returned schedule belongs to the reduced case. To compare it with
 Go, compile that case with `spec.Compile(small)` and pass the error
 to `m.ReplayNative(t, failure)`. Native replay controls input choices
 and explicit steps. The runtime can order internal operations differently.
+
+For a package-level specification named swapSpec, save the reduced
+case and schedule in a new test file with
+`small.WriteRegression(w, "cell", "TestSwapFailure", "swapSpec", f)`.
+Use `errors.As(failure, &f)` to extract a `*schedtest.Failure`. The
+writer accepts scalar values and named structs in the test package.
+The failure lists one longest legal prefix and the eligible calls
+whose results prevented that prefix from continuing. Call indices
+start at zero.
