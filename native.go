@@ -43,6 +43,9 @@ func nativeRunner(p model.Machine, cfg ModelConfig, setup func(*Scenario), finis
 		}
 		result.Replacements = append(result.Replacements, cfg.Yield...)
 		slices.Sort(result.Replacements)
+		if cfg.SharedMemory {
+			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")
+		}
 		if p.Dynamic {
 			return result, fmt.Errorf("schedtest: native projection does not control dynamic goroutines")
 		}

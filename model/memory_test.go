@@ -1,0 +1,56 @@
+package model_test
+
+import (
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+func incrementWord(p *int) { *p++ }
+
+func lostUpdate(s *schedtest.Scenario) {
+	var count int
+	var wg sync.WaitGroup
+	wg.Add(2)
+	s.Group("incrementWord", 2, func() { incrementWord(&count); wg.Done() })
+	s.Go(func() {
+		wg.Wait()
+		if count != 2 {
+			panic("lost update")
+		}
+	})
+}
+
+func TestSharedMemory(t *testing.T) {
+	schedtest.Check(t, lostUpdate)
+	for _, ref := range []bool{false, true} {
+		cfg := schedtest.ModelConfig{SharedMemory: true, Reference: ref}
+		m, err := cfg.Compile(lostUpdate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if err == nil || !strings.Contains(err.Error(), "lost update") {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestProtectedMemory(t *testing.T) {
+	cfg := schedtest.ModelConfig{SharedMemory: true, Compare: true}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		data := make([]int, 1)
+		var mu sync.Mutex
+		s.Group("incrementWord", 2, func() {
+			mu.Lock()
+			n := data[0]
+			incrementWord(&data[0])
+			if data[0] != n+1 {
+				panic("lost update")
+			}
+			mu.Unlock()
+		})
+	})
+}

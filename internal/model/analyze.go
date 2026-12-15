@@ -16,6 +16,7 @@ type analysis struct {
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
 	functions    []*ssa.Function
+	sharedMemory bool
 	interpret    bool
 	contexts     bool
 	box          map[*ssa.MakeInterface]word
@@ -33,7 +34,7 @@ type analysis struct {
 // Walk function operands as well as direct calls. This follows closures
 // registered as actors, invariants, timer callbacks and method values.
 func analyze(root *ssa.Function, cfg Config) (analysis, error) {
-	a := analysis{interpret: cfg.Interpret, box: map[*ssa.MakeInterface]word{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]word{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	a.yields = map[*ssa.Function]bool{}
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}

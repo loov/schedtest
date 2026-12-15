@@ -22,6 +22,9 @@ type Config struct {
 	// Goroutines bounds simultaneously running children of go statements
 	// and WaitGroup.Go. Zero reserves eight slots when needed.
 	Goroutines int
+	// SharedMemory schedules ordinary loads and stores through pointers
+	// into the modeled heap. Stack accesses stay local to the actor.
+	SharedMemory bool
 	// Interpret bypasses compiled blocks and cached actor transitions.
 	Interpret bool
 	// Reference keeps a separate full copy of every visited prefix.

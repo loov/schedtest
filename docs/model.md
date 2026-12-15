@@ -74,9 +74,14 @@ retains its unique snapshots until the machine is collected.
 An actor starts at its registration label. It runs until a lock attempt,
 a condition wait, a signal choice, a channel operation, an atomic
 operation, a sleep, an explicit `Step` or
-`Choose`, or its return. Add explicit steps to expose interleavings
-between ordinary reads and writes. The interpreter does not preempt
-each memory access or detect data races.
+`Choose`, or its return. Use `ModelConfig{SharedMemory: true}` to also stop before
+ordinary SSA loads and stores on the modeled heap. For example, two
+increments can both read the old count before either writes. The
+interpreter resolves aliases at each access and skips stack locals.
+Escaped private data may add extra steps. Bulk operations, maps and
+library intrinsics still run as units. This mode checks assertions
+under sequentially consistent interleavings. Use `go test -race` as
+well to detect data races.
 
 A condition wait releases the mutex and must reacquire it after a wake.
 Signal can select any current waiter. Broadcast wakes them all. The
@@ -287,8 +292,11 @@ delay have no effect on the property under test.
   slices. Slice growth uses doubling or the requested size, whichever
   is larger. Avoid tests that depend on the allocator's choice of capacity.
 - `sync.Mutex`, `sync.Cond` with a mutex, `sync.RWMutex` lock and unlock
-  operations, `sync.Once.Do` and `sync.WaitGroup` Add, Done and Wait.
-  Register actors in setup. Use wait groups according to the Go contract.
+  operations, `sync.Once.Do` and `sync.WaitGroup` Add, Done, Wait and Go.
+  A `go` statement evaluates arguments in the parent and starts a
+  separate actor. Set `ModelConfig.Goroutines` to bound concurrent
+  children (eight by default). Returning frees a slot. Use a closure
+  for builtins without direct support. Use wait groups according to the Go contract.
 - Integer functions in `sync/atomic`, typed integers, `atomic.Bool`,
   `atomic.Value` and `atomic.Pointer[T]`. Operations in actors are sequentially consistent
   scheduling points. Setup and invariant reads run without yielding.
@@ -302,21 +310,25 @@ delay have no effect on the property under test.
   Each ready case and unbuffered partner is a choice. Setup must not block.
 - `context.Background`, `TODO`, `WithValue`, `WithoutCancel`, `WithCancel`,
   `WithTimeout`, `WithDeadline`, the corresponding cause constructors,
-  `Cause`, and the resulting Value, Done, Deadline, Err and cancel calls.
+  `Cause`, `AfterFunc` and the resulting Value, Done, Deadline, Err and cancel calls.
 - Same-module concrete methods called through nonempty interfaces.
   Maps with integer, string or boolean keys use sorted iteration. A range
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
 - `time.Now`, `time.Since`, `Time.Add`,
   `Time.IsZero`, `time.Sleep`, `time.AfterFunc`, `Timer.Stop` and
-  `Timer.Reset`. The clock starts at a nonzero logical instant.
+  `Timer.Reset`. Channels from After, NewTimer, Tick and NewTicker
+  use logical time. Idle tickers skip ticks until a receiver waits
+  or another deadline advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
-  `io.EOF`. Keep invariants read-only. A panic ends the path.
+  `io.EOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and a single
+  `%w` in `fmt.Errorf`. Custom matching is outside this subset.
+  Keep invariants read-only. A panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
   same limit per actor stack. A path also has instruction and call
   depth limits. Exceeding a limit fails the search.
 
-Arbitrary external calls, mutable globals, raw `go` statements and panic
+Arbitrary external calls, mutable globals and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.

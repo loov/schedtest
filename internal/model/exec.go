@@ -257,6 +257,36 @@ func (v *vm) branch(from, to *ssa.BasicBlock) {
 	f.pc = f.start[to] + len(values)
 }
 
+// Use the SSA allocation decision for locals. Resolving the pointer at
+// the access also covers aliases passed through calls and slice elements.
+func (v *vm) memoryGate(ins ssa.Instruction) bool {
+	var ptr ssa.Value
+	var kind string
+	switch op := ins.(type) {
+	case *ssa.UnOp:
+		if op.Op != token.MUL {
+			return false
+		}
+		if _, global := op.X.(*ssa.Global); global {
+			return false
+		}
+		ptr, kind = op.X, "read"
+	case *ssa.Store:
+		ptr, kind = op.Addr, "write"
+	default:
+		return false
+	}
+	addr := v.eval(ptr)
+	if addr <= 0 || addr >= stackBase {
+		return false
+	}
+	if v.park(kind, 1) {
+		return true
+	}
+	v.note(kind, addr)
+	return false
+}
+
 func (v *vm) run() {
 	defer func() {
 		if e := recover(); e != nil {
@@ -336,6 +366,9 @@ func (v *vm) run() {
 			}
 		}
 		ins := f.code[f.pc]
+		if v.sharedMemory && !v.setup && !v.check && v.memoryGate(ins) {
+			return
+		}
 		if channelOp(ins) {
 			if v.communicate() {
 				return
