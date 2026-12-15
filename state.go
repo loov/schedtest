@@ -30,16 +30,31 @@ func (r *Run) hash() uint64 {
 		s.buf = nil
 	}
 	s.buf = s.buf[:0]
+	s.number(uint64(len(r.locks)))
+	for _, m := range r.locks {
+		s.buf = append(s.buf, byteBool(m.locked))
+	}
 	s.number(uint64(len(r.actors)))
 	for _, a := range r.actors {
 		switch {
 		case a.done:
 			s.number(0)
-		case !a.Ready():
+		case a.variants == 0:
 			s.number(1)
 		default:
 			s.number(uint64(a.variants) + 1)
 			s.str(a.label)
+			if a.lock == nil {
+				s.number(0)
+			} else {
+				s.number(uint64(a.lock.id) + 1)
+				if a.cond == nil {
+					s.number(0)
+				} else {
+					s.number(uint64(a.cond.id) + 1)
+					s.buf = append(s.buf, byteBool(a.cond.waiting[a.id]))
+				}
+			}
 		}
 	}
 	r.State(s)
@@ -128,11 +143,7 @@ func (s *State) value(name string, p *plan, v reflect.Value, omit []string) {
 	s.buf = append(s.buf, byte(v.Kind()))
 	switch v.Kind() {
 	case reflect.Bool:
-		if v.Bool() {
-			s.buf = append(s.buf, 1)
-		} else {
-			s.buf = append(s.buf, 0)
-		}
+		s.buf = append(s.buf, byteBool(v.Bool()))
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		s.number(uint64(v.Int()))
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
@@ -168,4 +179,11 @@ func (s *State) value(name string, p *plan, v reflect.Value, omit []string) {
 		name += path
 		panic(fmt.Sprintf("schedtest: cannot hash %s (%s), provide a stable representation", name, v.Kind()))
 	}
+}
+
+func byteBool(x bool) byte {
+	if x {
+		return 1
+	}
+	return 0
 }

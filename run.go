@@ -37,18 +37,23 @@ type Run struct {
 	// any calls in progress here. The scheduler releases step gates itself.
 	Stop func()
 
-	actors  []*Actor
-	scratch *State
-	failure error
+	actors   []*Actor
+	locks    []*Mutex
+	conds    []*Cond
+	stopping bool
+	scratch  *State
+	failure  error
 }
 
 // Actor controls one goroutine. Only that goroutine may call Step or Choose.
 type Actor struct {
-	run     func(*Actor)
-	failure error
-	gate    chan int
-	offers  chan offer
-	stopped bool // actor has already seen its gate close
+	id       int
+	runOwner *Run
+	run      func(*Actor)
+	failure  error
+	gate     chan int
+	offers   chan offer
+	stopped  bool // actor has already seen its gate close
 
 	// Only the scheduler accesses these fields.
 	offer
@@ -58,18 +63,22 @@ type Actor struct {
 type offer struct {
 	label    string
 	variants int
+	lock     *Mutex
+	cond     *Cond
 }
 
 // Go registers an actor. Actors start together after setup returns. Call
 // Step or Choose before the first operation.
 func (r *Run) Go(fn func(*Actor)) *Actor {
-	a := &Actor{run: fn, gate: make(chan int), offers: make(chan offer, 1)}
+	a := &Actor{id: len(r.actors), runOwner: r, run: fn, gate: make(chan int), offers: make(chan offer, 1)}
 	r.actors = append(r.actors, a)
 	return a
 }
 
 // Ready reports whether the actor is offering a step. Call from a Run callback.
-func (a *Actor) Ready() bool { return a.variants > 0 }
+func (a *Actor) Ready() bool {
+	return a.variants > 0 && (a.lock == nil || !a.lock.locked) && (a.cond == nil || !a.cond.waiting[a.id])
+}
 
 // Step waits for permission to perform one operation. Return from the actor
 // if Step returns false, which means the path is being torn down.
@@ -82,10 +91,14 @@ func (a *Actor) Choose(label string, n int) int {
 	if n <= 0 {
 		panic("schedtest: Choose needs at least one variant")
 	}
+	return a.park(offer{label: label, variants: n})
+}
+
+func (a *Actor) park(o offer) int {
 	if a.stopped {
 		return -1
 	}
-	a.offers <- offer{label, n}
+	a.offers <- o
 	v, ok := <-a.gate
 	if !ok {
 		a.stopped = true
@@ -110,7 +123,7 @@ func (r *Run) start() {
 func (r *Run) settle() {
 	synctest.Wait()
 	for i, a := range r.actors {
-		if a.done || a.Ready() {
+		if a.done || a.variants > 0 {
 			continue
 		}
 		select {
@@ -150,7 +163,7 @@ func (r *Run) advance(c Choice) error {
 		time.Sleep(c.Delay)
 	} else {
 		a := r.actors[c.Actor]
-		a.variants = 0
+		a.offer = offer{label: a.label}
 		a.gate <- c.Variant
 	}
 	r.settle()
@@ -195,6 +208,7 @@ func (r *Run) terminal(initial bool) error {
 }
 
 func (r *Run) stop() {
+	r.stopping = true
 	if r.Stop != nil {
 		func() { defer catchPanic(&r.failure); r.Stop() }()
 	}
