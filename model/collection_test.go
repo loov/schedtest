@@ -2,6 +2,7 @@ package model_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -69,5 +70,37 @@ func TestReclaimBackingStores(t *testing.T) {
 	st := m.Search(t, schedtest.Options{MaxSteps: 20})
 	if !st.Complete || st.States > 6 {
 		t.Fatal(st)
+	}
+}
+
+// Dropping a preceding object moves a mutex while another actor is
+// parked on it. The saved guard and its frame must follow the same lock.
+func TestMoveParkedMutex(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		var first, second *sync.Mutex
+		ready := make(chan struct{})
+		s.Go(func(a *schedtest.Actor) {
+			first = new(sync.Mutex)
+			second = new(sync.Mutex)
+			second.Lock()
+			close(ready)
+			a.Step("drop")
+			first = nil
+			a.Step("release")
+			second.Unlock()
+		})
+		s.Go(func() {
+			<-ready
+			second.Lock()
+			second.Unlock()
+		})
+		s.Invariant(func() bool { return first == nil || first != second })
+	}
+	for _, cfg := range []model.Config{{}, {Compare: true}} {
+		m, err := cfg.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Search(t, schedtest.Options{})
 	}
 }

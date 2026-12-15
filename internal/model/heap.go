@@ -28,6 +28,7 @@ func (v *vm) allocate(size word, elem types.Type) word {
 }
 
 type traceBuffers struct {
+	work                          workspace
 	forwarded, data, refs, layout []word
 	order                         []int
 }
@@ -298,8 +299,7 @@ func (s *image) collect() word {
 					continue
 				}
 			}
-			saved := actor.clone()
-			t = &saved
+			g.work.restore(t)
 			g.recording = !seen
 			g.refs = g.refs[:0]
 		}
@@ -323,7 +323,8 @@ func (s *image) collect() word {
 				s.retained += bytesOf(g.refs)
 				g.recording = false
 			}
-			s.actors[i] = *t
+			// Save before the collector restores the next actor into work.
+			s.save(t)
 		}
 	}
 	for i, tm := range s.timers {

@@ -310,7 +310,10 @@ func (v *vm) put(addr, x word) {
 
 func special(t types.Type) string {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
-		return n.Obj().Pkg().Path() + "." + n.Obj().Name()
+		switch path := n.Obj().Pkg().Path(); path {
+		case "sync", "sync/atomic", "testing", "time", "context", "github.com/loov/schedtest":
+			return path + "." + n.Obj().Name()
+		}
 	}
 	return ""
 }
