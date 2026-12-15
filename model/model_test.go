@@ -585,3 +585,42 @@ func TestStorageLimit(t *testing.T) {
 		}
 	}
 }
+
+func sparseHeap(s *schedtest.Scenario) {
+	type slot struct {
+		data []int
+		last *int
+	}
+	var slots [2]slot
+	buf := make([]int, 65536)
+	s.Go(func(a *schedtest.Actor) {
+		buf[60000] = 41
+		for i := range 5 {
+			j := i % 2
+			data := make([]int, 2)
+			data[1] = i
+			slots[j] = slot{data, &data[1]}
+			a.Step("replace")
+			if *slots[j].last != i || buf[60000] != 41 {
+				panic("stale reference")
+			}
+			if i > 0 && slots[1-j].data[1] != i-1 {
+				panic("stale neighbor")
+			}
+		}
+	})
+}
+func TestSparseHeap(t *testing.T) { model.Test(t, sparseHeap) }
+func BenchmarkSparseHeap(b *testing.B) {
+	if _, err := model.Compile(sparseHeap); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		m, err := model.Compile(sparseHeap)
+		if err != nil {
+			b.Fatal(err)
+		}
+		m.Search(b, schedtest.Options{})
+	}
+}

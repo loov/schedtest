@@ -35,7 +35,7 @@ type collector struct {
 }
 
 func (g *collector) address(addr word) word {
-	if addr <= 0 || addr >= stackBase {
+	if addr < g.fixedEnd || addr >= stackBase {
 		return addr
 	}
 	i := sort.Search(len(g.objects), func(i int) bool { return g.objects[i].base > addr }) - 1
@@ -44,7 +44,7 @@ func (g *collector) address(addr word) word {
 	}
 	obj := g.objects[i]
 	if g.forwarded[i] == 0 {
-		g.forwarded[i] = word(len(g.data))
+		g.forwarded[i] = g.fixedEnd + word(len(g.data))
 		g.order = append(g.order, i)
 		for j := obj.base; j < obj.base+obj.size; j++ {
 			g.data = append(g.data, g.load(j))
@@ -145,8 +145,51 @@ func (g *collector) scan() {
 		g.cursor++
 		obj := g.objects[i]
 		for j := word(0); j < obj.size; j += width(obj.elem) {
-			start := g.forwarded[i] + j
+			start := g.forwarded[i] - g.fixedEnd + j
 			g.fields(obj.elem, g.data[start:])
+		}
+	}
+}
+
+type rootCell struct {
+	addr word
+	typ  types.Type
+}
+
+// Inspect one element before expanding the layout of a repeated type.
+// A large scalar array adds no work to subsequent collections.
+func (p *program) indexRoots(base word, t types.Type, count word) {
+	if count == 0 {
+		return
+	}
+	start := len(p.roots)
+	switch special(t) {
+	case "testing.T", "sync.Mutex", "time.Time", "time.Timer":
+		return
+	case "sync.Cond", "sync.Locker":
+		p.roots = append(p.roots, rootCell{base, t})
+	default:
+		switch u := t.Underlying().(type) {
+		case *types.Pointer, *types.Slice, *types.Signature:
+			p.roots = append(p.roots, rootCell{base, t})
+		case *types.Array:
+			p.indexRoots(base, u.Elem(), u.Len())
+		case *types.Struct:
+			addr := base
+			for field := range u.Fields() {
+				p.indexRoots(addr, field.Type(), 1)
+				addr += width(field.Type())
+			}
+		}
+	}
+	cells := p.roots[start:]
+	if len(cells) == 0 || count == 1 {
+		return
+	}
+	stride := width(t)
+	for i := word(1); i < count; i++ {
+		for _, cell := range cells {
+			p.roots = append(p.roots, rootCell{cell.addr + i*stride, cell.typ})
 		}
 	}
 }
@@ -155,11 +198,25 @@ func (s *image) collect() word {
 	if len(s.objects) == s.fixed || s.failure != "" {
 		return 0
 	}
-	// Reserve the entire old heap. Scanning a field may append the object
-	// it points to, but must never invalidate a slice into the new heap.
-	g := collector{image: s, forwarded: make([]word, len(s.objects)), data: make([]word, 1, s.size)}
-	for _, obj := range s.objects[:s.fixed] {
-		g.address(obj.base)
+	// Setup addresses never move. Visit only their reference cells
+	// and reserve space for the moving region before scanning it.
+	if s.roots == nil {
+		s.roots = []rootCell{}
+		for _, obj := range s.objects[:s.fixed] {
+			s.indexRoots(obj.base, obj.elem, obj.size/width(obj.elem))
+		}
+	}
+	g := collector{image: s, forwarded: make([]word, len(s.objects)), data: make([]word, 0, s.size-s.fixedEnd)}
+	for _, root := range s.roots {
+		old := s.load(root.addr)
+		if old == 0 {
+			continue
+		}
+		data := [1]word{old}
+		g.fields(root.typ, data[:])
+		if data[0] != old {
+			s.store(root.addr, data[0])
+		}
 	}
 	g.scan()
 	for i, actor := range s.actors {
@@ -190,24 +247,24 @@ func (s *image) collect() word {
 		s.timers[i].callback = g.closure(tm.callback)
 	}
 	g.scan()
-	objects := make([]object, len(g.order))
+	objects := make([]object, s.fixed+len(g.order))
+	copy(objects, s.objects[:s.fixed])
 	var layout []word
 	for j, i := range g.order {
 		obj := s.objects[i]
 		obj.base = g.forwarded[i]
-		objects[j] = obj
-		if j >= s.fixed {
-			layout = append(layout, obj.size, s.layoutID(obj.elem))
-		}
+		objects[s.fixed+j] = obj
+		layout = append(layout, obj.size, s.layoutID(obj.elem))
 	}
 	s.objects = objects
 	for i, x := range g.data {
-		s.store(word(i), x)
+		s.store(s.fixedEnd+word(i), x)
 	}
-	for i := word(len(g.data)); i < s.size; i++ {
+	end := s.fixedEnd + word(len(g.data))
+	for i := end; i < s.size; i++ {
 		s.store(i, 0)
 	}
-	s.size = word(len(g.data))
+	s.size = end
 	if len(layout) == 0 {
 		return 0
 	}

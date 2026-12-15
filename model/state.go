@@ -40,6 +40,8 @@ type program struct {
 	groups          []group
 	labels          map[word]string
 	fixed           int
+	fixedEnd        word
+	roots           []rootCell
 	layouts         map[types.Type]word
 }
 
@@ -402,6 +404,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		panic("scenario registered no actors")
 	}
 	p.fixed = len(s.objects)
+	p.fixedEnd = s.size
 	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
 	}
