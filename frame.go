@@ -1,5 +1,7 @@
 package schedtest
 
+import "runtime"
+
 // Encoder appends the values that identify a state. Write them in the same
 // order on every call.
 type Encoder interface {
@@ -67,4 +69,31 @@ func (f *Fragment) Append(s *State, encode func(*State)) {
 		f.valid = true
 	}
 	s.number(f.digest)
+}
+
+// Enter schedules a native call and keeps its arguments in the snapshot
+// until the call returns, including while it waits on a native condition.
+// Use defer a.Enter(label, encode)() at the start of the wrapper. The
+// encoder runs on the actor before it parks. It may be nil for a call
+// without arguments.
+func (a *Actor) Enter(label string, encode func(*State)) func() {
+	parent := a.call.Load()
+	if a.runOwner.State != nil {
+		var args State
+		if encode != nil {
+			encode(&args)
+		}
+		a.call.Store(&nativeCall{parent: parent, label: label, args: args.buf})
+	}
+	if !a.Step(label) {
+		a.call.Store(parent)
+		runtime.Goexit()
+	}
+	return func() { a.call.Store(parent) }
+}
+
+type nativeCall struct {
+	parent *nativeCall
+	label  string
+	args   []byte
 }

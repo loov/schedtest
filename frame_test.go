@@ -79,3 +79,39 @@ func TestFragment(t *testing.T) {
 		t.Fatal(calls)
 	}
 }
+
+func TestNativeArguments(t *testing.T) {
+	var seen [2]bool
+	schedtest.Search(t, schedtest.Options{Exact: true}, func(r *schedtest.Run) {
+		ready, wake := make(chan struct{}), make(chan struct{})
+		released := false
+		r.Go(func(a *schedtest.Actor) {
+			id := a.Choose("attempt", 2)
+			if id < 0 {
+				return
+			}
+			defer a.Enter("Next", func(s *schedtest.State) { s.Int(id) })()
+			close(ready)
+			<-wake
+			if released {
+				seen[id] = true
+			}
+		})
+		r.Go(func(a *schedtest.Actor) {
+			<-ready
+			if a.Step("release") {
+				released = true
+				close(wake)
+			}
+		})
+		r.State = func(s *schedtest.State) { s.Bool(released) }
+		r.Stop = func() {
+			if !released {
+				close(wake)
+			}
+		}
+	})
+	if !seen[0] || !seen[1] {
+		t.Fatal(seen)
+	}
+}

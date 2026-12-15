@@ -222,7 +222,7 @@ func TestNativeMethods(t *testing.T) {
  func(b *Box) Get(i int)(int,error){b.m.Lock();defer b.m.Unlock();return b.x+i,nil}
  func(b *Box) Internal(){b.x++}
  `))
-	if err != nil || !bytes.Contains(code, []byte("scheduledBoxGet")) || bytes.Contains(code, []byte("scheduledBoxInternal")) {
+	if err != nil || !bytes.Contains(code, []byte("scheduledBoxGet")) || !bytes.Contains(code, []byte("s.Uint64(uint64(arg0))")) || bytes.Contains(code, []byte("scheduledBoxInternal")) {
 		t.Fatal(err, string(code))
 	}
 }

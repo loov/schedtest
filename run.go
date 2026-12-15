@@ -59,6 +59,7 @@ type Actor struct {
 	id         int
 	runOwner   *Run
 	frame      *trackedFrame
+	call       atomic.Pointer[nativeCall]
 	run        func(*Actor)
 	failure    error
 	gate       chan int

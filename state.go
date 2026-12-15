@@ -61,6 +61,13 @@ func (r *Run) hash() uint64 {
 	}
 	s.number(uint64(len(r.actors)))
 	for _, a := range r.actors {
+		for c := a.call.Load(); c != nil; c = c.parent {
+			s.Bool(true)
+			s.String(c.label)
+			s.Int(len(c.args))
+			s.buf = append(s.buf, c.args...)
+		}
+		s.Bool(false)
 		switch {
 		case a.finished():
 			s.number(0)

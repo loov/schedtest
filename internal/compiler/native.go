@@ -80,7 +80,22 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 			}
 			body.WriteString(types.TypeString(sig.Results().At(i).Type(), qualify))
 		}
-		fmt.Fprintf(&body, "){if !a.Step(%q){runtime.Goexit()}\n", s.Native+"."+fn.Name.Name)
+		fmt.Fprintf(&body, "){defer a.Enter(%q,", s.Native+"."+fn.Name.Name)
+		var encoded bytes.Buffer
+		for i, name := range args {
+			param := sig.Params().At(i)
+			if basicValue(param.Type()) {
+				s.encode(&encoded, fn, param.Type(), name, "", 0, map[types.Type]bool{})
+			} else if s.report != nil {
+				fmt.Fprintf(s.report, "%s: include variable argument %s (%s) in Run.State\n", s.position(fn), param.Name(), param.Type())
+			}
+		}
+		if encoded.Len() == 0 {
+			body.WriteString("nil")
+		} else {
+			fmt.Fprintf(&body, "func(s *schedtest.State){%s}", encoded.Bytes())
+		}
+		body.WriteString(")()\n")
 		if sig.Results().Len() > 0 {
 			body.WriteString("return ")
 		}
@@ -89,7 +104,6 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 	if count == 0 {
 		return fmt.Errorf("no exported methods starting with sync.Mutex.Lock for %q", s.Native)
 	}
-	b.WriteString("import \"runtime\"\n")
 	b.Write(body.Bytes())
 	return nil
 }
