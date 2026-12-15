@@ -12,8 +12,10 @@ var seed = maphash.MakeSeed()
 
 // State collects the values that identify a goroutine snapshot. Use it only
 // in Run.State. Omitting a value that affects later steps can hide
-// failures. A collision in the 64-bit fingerprint can hide a path.
+// failures. By default the search compares 64-bit fingerprints. Exact
+// compares the encoded bytes.
 type State struct {
+	encoding
 	gates map[gateKey]uint64
 	buf   []byte
 	slots []slot
@@ -66,7 +68,7 @@ func (r *Run) hash() uint64 {
 			// A native wait may have started since the last scheduled gate.
 			if a.frame != nil {
 				s.number(2)
-				s.number(a.frame.snapshot())
+				s.number(a.frame.snapshot(s))
 			} else {
 				s.number(1)
 			}
@@ -85,7 +87,11 @@ func (r *Run) hash() uint64 {
 		}
 	}
 	r.State(s)
-	return maphash.Bytes(seed, s.buf)
+	if s.profile != nil {
+		s.profile.Snapshots++
+		s.profile.Bytes += len(s.buf)
+	}
+	return s.digest()
 }
 
 // Add encodes a named value. Keep the name, type and call order stable

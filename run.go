@@ -5,6 +5,7 @@ import (
 
 	"runtime"
 	"runtime/debug"
+	"sync/atomic"
 	"testing/synctest"
 	"time"
 )
@@ -61,10 +62,11 @@ type Actor struct {
 	run        func(*Actor)
 	failure    error
 	gate       chan int
-	offers     chan offer
+	published  atomic.Uint32
+	inbox      offer
 	stopped    bool // actor has already seen its gate close
 
-	// Only the scheduler accesses these fields.
+	// An actor publishes its offer before blocking on the gate.
 	offer
 	done bool
 }
@@ -84,7 +86,7 @@ type offer struct {
 // Go registers an actor. Actors start together after setup returns. Call
 // Step or Choose before the first operation.
 func (r *Run) Go(fn func(*Actor)) *Actor {
-	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int), offers: make(chan offer, 1)}
+	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int)}
 	r.actors = append(r.actors, a)
 	return a
 }
@@ -125,7 +127,8 @@ func (a *Actor) park(o offer) int {
 	if a.stopped {
 		return -1
 	}
-	a.offers <- o
+	a.inbox = o
+	a.published.Store(1)
 	v, ok := <-a.gate
 	if !ok {
 		a.stopped = true
@@ -140,7 +143,7 @@ func (a *Actor) park(o offer) int {
 func (r *Run) start() {
 	for _, a := range r.actors {
 		go func() {
-			defer close(a.offers)
+			defer a.published.Store(2)
 			defer catchPanic(&a.failure)
 			a.run(a)
 		}()
@@ -148,35 +151,34 @@ func (r *Run) start() {
 	r.settle()
 }
 
-// An actor can have at most one outstanding offer. Keep the scheduler's
-// copy separate because a timer can wake an actor without a gate send.
+// A timer can wake a sleeper without a send on its gate. Publish the offer
+// atomically. The actor waits for a reply before it can overwrite the slot.
 func (r *Run) settle() {
 	synctest.Wait()
 	for i, a := range r.actors {
-		if a.poll != nil {
-			a.refresh()
-			continue
-		}
-		if a.done || a.variants > 0 {
-			continue
-		}
-		select {
-		case o, ok := <-a.offers:
-			if ok {
-				a.offer = o
-				if a.poll != nil {
-					a.refresh()
-				}
-				if a.frame != nil && r.State != nil {
-					a.digest = a.frame.snapshot()
-				}
-			} else {
-				a.done = true
-				if r.failure == nil && a.failure != nil {
-					r.failure = fmt.Errorf("actor %d: %w", i, a.failure)
-				}
+		if a.done || a.variants > 0 || a.poll != nil {
+			if a.poll != nil {
+				a.refresh()
 			}
-		default: // blocked inside an operation
+			continue
+		}
+		switch a.published.Load() {
+		case 1:
+			a.offer = a.inbox
+			a.inbox = offer{}
+			a.published.Store(0)
+			if a.poll != nil {
+				a.refresh()
+			}
+			if a.frame != nil && r.State != nil {
+				a.digest = a.frame.snapshot(r.scratch)
+			}
+		case 2:
+			a.done = true
+			if r.failure == nil && a.failure != nil {
+				r.failure = fmt.Errorf("actor %d: %w", i, a.failure)
+			}
+		default:
 			r.nativeWait = true
 		}
 	}
@@ -219,6 +221,9 @@ func (r *Run) advance(c Choice) error {
 		return r.failure
 	}
 	if r.Check != nil {
+		if r.scratch != nil && r.scratch.profile != nil {
+			r.scratch.profile.Checks++
+		}
 		if err := r.Check(); err != nil {
 			return err
 		}

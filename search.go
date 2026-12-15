@@ -20,6 +20,9 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	Exact           bool                // intern native snapshot bytes
+	Audit           bool                // check transitions and state identity
+	Profile         *Profile            // count work during goroutine replay
 	Iterative       bool                // increase the preemption bound from zero
 	TimeLimit       time.Duration       // wall-clock budget, zero for no limit
 	Seed            int64               // shuffle choices, zero for registration order
@@ -97,9 +100,10 @@ func (d decision) selected() Choice {
 }
 
 type explorer struct {
-	opts Options
-	hits map[Choice]int
-	cut  bool
+	audit *observations
+	opts  Options
+	hits  map[Choice]int
+	cut   bool
 	Stats
 	route      []Choice
 	sites      []sourceSite
@@ -139,9 +143,21 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 		return Stats{}, parseErr
 	}
 	var scratch State
+	scratch.profile = opts.Profile
+	scratch.audit = opts.Audit
+	if opts.Exact || opts.Audit {
+		scratch.ids = map[string]uint64{}
+	}
 	var needsStop bool
 	x := explorer{opts: opts, hits: map[Choice]int{}, route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool, opts.ExpectedStates)}
+	if opts.Audit {
+		x.exhaustive = true
+		x.audit = &observations{map[uint64][]alternative{}, map[edgeKey]uint64{}}
+	}
 	for {
+		if opts.Profile != nil {
+			opts.Profile.Setups++
+		}
 		x.Runs++
 		x.depth = 0
 		x.sites = x.sites[:0]
@@ -237,11 +253,23 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	if r.pending && r.State != nil {
 		pending = map[uint64]int{r.hash(): 0}
 	}
+	var prior uint64
+	if x.audit != nil {
+		if r.State == nil {
+			return fmt.Errorf("schedtest: native audit requires Run.State")
+		}
+		prior = r.hash()
+	}
 	used := 0
 	var idle []uint64
 	for {
 		choices := r.choices(x.scratch[:0])
 		x.scratch = choices
+		if x.audit != nil {
+			if err := x.audit.observe(prior, choices); err != nil {
+				return err
+			}
+		}
 		if x.route == nil && x.opts.budgeted() {
 			choices = x.bounded(choices, used)
 		}
@@ -299,6 +327,9 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		x.depth++
 		x.Steps++
+		if x.opts.Profile != nil && x.depth < len(x.path) {
+			x.opts.Profile.Replayed++
+		}
 		if err := r.advance(c); err != nil {
 			return err
 		}
@@ -307,6 +338,12 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 
 		h := r.hash()
+		if x.audit != nil {
+			if err := x.audit.transition(prior, c, h); err != nil {
+				return err
+			}
+			prior = h
+		}
 		if err := r.nudge(h); err != nil {
 			return err
 		}
@@ -337,7 +374,16 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			continue
 		}
 		if x.opts.PreemptionBound != nil {
-			h = maphash.Comparable(seed, [3]uint64{h, uint64(c.Actor), uint64(used)})
+			if r.scratch.ids != nil {
+				s := r.scratch
+				s.reset()
+				s.Uint64(h)
+				s.Int(c.Actor)
+				s.Int(used)
+				h = s.digest()
+			} else {
+				h = maphash.Comparable(seed, [3]uint64{h, uint64(c.Actor), uint64(used)})
+			}
 		}
 		if !x.exhaustive && x.seen[h] {
 			return nil

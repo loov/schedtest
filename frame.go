@@ -1,7 +1,5 @@
 package schedtest
 
-import "hash/maphash"
-
 // Encoder appends the values that identify a state. Write them in the same
 // order on every call.
 type Encoder interface {
@@ -33,10 +31,11 @@ type trackedFrame struct {
 }
 
 // Each parked actor contributes the same digest until it runs again.
-func (f *trackedFrame) snapshot() uint64 {
+func (f *trackedFrame) snapshot(s *State) uint64 {
+	f.scratch.encoding = s.encoding
 	f.scratch.reset()
 	f.encoder.EncodeState(&f.scratch)
-	return maphash.Bytes(seed, f.scratch.buf)
+	return f.scratch.digest()
 }
 
 // Uint64 appends all 64 bits, including on 32-bit hosts.
@@ -54,12 +53,17 @@ type Fragment struct {
 func (f *Fragment) Invalidate() { f.valid = false }
 
 // Append adds the cached digest to s. It calls encode on first use and
-// after Invalidate.
+// after Invalidate. Audit calls encode every time to detect missed writes.
 func (f *Fragment) Append(s *State, encode func(*State)) {
-	if !f.valid {
+	if !f.valid || s.audit {
+		f.scratch.encoding = s.encoding
 		f.scratch.reset()
 		encode(&f.scratch)
-		f.digest = maphash.Bytes(seed, f.scratch.buf)
+		next := f.scratch.digest()
+		if f.valid && next != f.digest {
+			panic("schedtest: stale fragment, missing Invalidate")
+		}
+		f.digest = next
 		f.valid = true
 	}
 	s.number(f.digest)
