@@ -12,6 +12,7 @@ func (v *vm) newTimer(tm timer) word {
 	v.timers = append(v.timers, tm)
 	return tm.handle
 }
+
 func (v *vm) channelTimer(name string, d word) word {
 	tm := timer{due: v.deadline(d)}
 	if name == "time.NewTicker" || name == "time.Tick" {
@@ -31,6 +32,7 @@ func (v *vm) channelTimer(name string, d word) word {
 	}
 	return h
 }
+
 func (v *vm) findTimer(handle word) *timer {
 	for i := range v.timers {
 		if handle != 0 && v.timers[i].handle == handle {
@@ -39,6 +41,7 @@ func (v *vm) findTimer(handle word) *timer {
 	}
 	panic("uninitialized timer")
 }
+
 func (v *vm) timerChannel(ch word) bool {
 	for _, tm := range v.timers {
 		if tm.handle != 0 && tm.callback == 0 && v.load(tm.handle) == ch {
@@ -79,15 +82,18 @@ func (v *vm) afterContext(ctx, fn word) word {
 	}
 	return stop
 }
+
 func (v *vm) stopFunc(fn word) bool {
 	return fn > 0 && int(fn) < len(v.values) && len(v.values[fn]) == 2 && v.values[fn][0] == stopCallback
 }
+
 func (v *vm) stopContext(fn word) word {
 	tm := &v.timers[v.values[fn][1]]
 	pending := tm.callback != 0
 	*tm = timer{}
 	return flag(pending)
 }
+
 func (s *image) startCallbacks(ctx word) {
 	for i, tm := range s.timers {
 		if tm.ctx != ctx || tm.handle != 0 || tm.callback == 0 {

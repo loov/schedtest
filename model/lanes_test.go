@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/model"
@@ -333,5 +334,27 @@ func TestLaneReadConflict(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "changed while unlocked") {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestParallelLaneClock(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		tick := time.NewTicker(time.Second)
+		for id := range worker(2) {
+			s.Go("reader", func() {
+				<-tick.C
+				slots[id]++
+			})
+		}
+		model.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := m.Search(t, schedtest.Options{Symmetry: true})
+	got := m.Search(t, schedtest.Options{Symmetry: true, Workers: 3})
+	if got != want {
+		t.Fatal(got, want)
 	}
 }

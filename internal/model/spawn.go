@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+
 	"golang.org/x/tools/go/ssa"
 )
 

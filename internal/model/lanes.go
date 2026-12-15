@@ -510,7 +510,16 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	}
 	m.StorageBytes = func() int64 { a, b, c := m.Storage(); return a + b + c }
 	if p.timed {
-		m.Delay = func(d State) time.Duration { return path[d].s.delay() }
+		m.Delay = func(d State) time.Duration {
+			// A paged heap refers to the shared page table. Checking
+			// ticker receivers may also inspect saved continuations.
+			s := path[d].s
+			if s.flat == nil || p.guarded || p.hasBacking {
+				p.mu.Lock()
+				defer p.mu.Unlock()
+			}
+			return s.delay()
+		}
 	}
 	return m
 }

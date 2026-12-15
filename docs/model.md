@@ -193,8 +193,10 @@ equivalent heaps compare equal across allocation orders. Collection
 follows map values, buffered channel elements and interface receivers.
 Canceled contexts leave the active deadline list.
 
-A serial indexed symmetry search keeps runnable snapshots only along
-the current path. It sorts the reader IDs, interns each half and
+Each worker in an indexed symmetry search keeps runnable snapshots
+along its current path. Workers share the visited index and transition
+cache. They serialize access to interned program data, so adding workers
+can slow a search. The index sorts the lane IDs, interns each half and
 records visited combinations in bitmaps. Each bit identifies both
 halves and the shared memory exactly. Larger IDs fall back to complete
 keys. For small fixed heaps, it can reuse an actor
