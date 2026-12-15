@@ -87,22 +87,65 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 		h := new(History[I, O])
 		return nativeRunner(p, cfg, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
 	}
-	terminal := func(plan model.Machine) func(ModelState) error {
-		return func(state ModelState) error {
-			if err := plan.Terminal(state); err != nil {
-				return err
-			}
-			var calls []Operation[I, O]
-			plan.Operations(state, reflect.ValueOf(&calls).Elem())
-			return check(calls)
-		}
-	}
-	m.Terminal = terminal(p)
+	m.Terminal = linearTerminal(p, initial, step, cfg.Reference)
 	ref := p.Reference
 	p.Reference = func() model.Machine {
 		plan := ref()
-		plan.Terminal = terminal(plan)
+		plan.Terminal = linearTerminal(plan, initial, step, true)
 		return plan
 	}
 	return m, nil
+}
+
+// Histories are recorded in invocation order. A call that starts and
+// ends before another invocation has only one possible position. Stop
+// at the first overlap, where guessing an order would lose alternatives.
+type linearPrefix[S comparable, I any, O comparable] struct {
+	buffer model.HistoryBuffer
+	calls  []Operation[I, O]
+	states []S
+}
+
+func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S, O)) error {
+	p.states = p.states[:min(common, len(p.states))]
+	state := initial
+	if len(p.states) > 0 {
+		state = p.states[len(p.states)-1]
+	}
+	for i := len(p.states); i < len(p.calls); i++ {
+		op := p.calls[i]
+		if op.Start != 2*i+1 || op.End != 2*i+2 {
+			_, err := Linearize(state, p.calls[i:], step)
+			return err
+		}
+		next, out := step(state, op.Input)
+		if out != op.Output {
+			return Violation("history is not linearizable")
+		}
+		p.states = append(p.states, next)
+		state = next
+	}
+	return nil
+}
+
+func linearTerminal[S comparable, I any, O comparable](plan model.Machine, initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
+	pool := sync.Pool{New: func() any { return new(linearPrefix[S, I, O]) }}
+	return func(state ModelState) error {
+		if err := plan.Terminal(state); err != nil {
+			return err
+		}
+		p := pool.Get().(*linearPrefix[S, I, O])
+		defer pool.Put(p)
+		common := plan.Operations(state, reflect.ValueOf(&p.calls).Elem(), &p.buffer)
+		var err error
+		if reference {
+			_, err = Linearize(initial, p.calls, step)
+		} else {
+			err = p.check(common, initial, step)
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %+v", err, p.calls)
+		}
+		return nil
+	}
 }

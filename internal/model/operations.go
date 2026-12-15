@@ -14,9 +14,9 @@ func (v *vm) operation(args []word) word {
 	if addr == 0 || addr != v.historyAddr {
 		panic("use the history passed to CompileLinear")
 	}
-	data := slices.Clone(v.values[v.get(addr)])
+	data := append(v.parts[:0], v.values[v.get(addr)]...)
 	if len(data) == 0 {
-		data = []word{0}
+		data = append(data, 0)
 	}
 	data[0]++
 	var id word
@@ -33,6 +33,7 @@ func (v *vm) operation(args []word) word {
 		}
 		data[4*id+2], data[4*id+4] = data[0], args[2]
 	}
+	v.parts = data
 	v.put(addr, v.pack(data...))
 	return id
 }
@@ -61,19 +62,36 @@ func historyWidth(t reflect.Type) int {
 	}
 }
 
-func (p *program) operations(state State, out reflect.Value) {
+// HistoryBuffer keeps the previous immutable record for one checker.
+// Equal packed words denote equal inputs and results within this program.
+type HistoryBuffer struct{ previous []word }
+
+func (p *program) operations(state State, out reflect.Value, buf *HistoryBuffer) int {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	data := p.values[p.images[state].load(p.historyAddr)]
-	out.Set(reflect.MakeSlice(out.Type(), len(data)/4, len(data)/4))
-	for i := range out.Len() {
-		op := out.Index(i)
-		entry := data[1+4*i:]
-		op.FieldByName("Start").SetInt(entry[0])
-		op.FieldByName("End").SetInt(entry[1])
-		p.unpackOperation(op.FieldByName("Input"), entry[2])
-		p.unpackOperation(op.FieldByName("Output"), entry[3])
+	n := len(data) / 4
+	common := 0
+	for common < min(out.Len(), n) {
+		offset := 1 + 4*common
+		if !slices.Equal(buf.previous[offset:offset+4], data[offset:offset+4]) {
+			break
+		}
+		common++
 	}
+	buf.previous = data
+	out.Grow(max(0, n-out.Len()))
+	out.SetLen(n)
+	for i := common; i < n; i++ {
+		op := out.Index(i)
+		op.SetZero()
+		entry := data[1+4*i:]
+		op.Field(0).SetInt(entry[0])
+		op.Field(1).SetInt(entry[1])
+		p.unpackOperation(op.Field(2), entry[2])
+		p.unpackOperation(op.Field(3), entry[3])
+	}
+	return common
 }
 
 func (p *program) unpackOperation(dst reflect.Value, x word) {

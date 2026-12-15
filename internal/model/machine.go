@@ -11,7 +11,7 @@ import (
 type Machine struct {
 	Reference      func() Machine
 	NativeStep     func(State, int) (string, bool)
-	Operations     func(State, reflect.Value)
+	Operations     func(State, reflect.Value, *HistoryBuffer) int
 	Symmetry       string
 	Project        func(State) State
 	Blocks         int

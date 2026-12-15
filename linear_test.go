@@ -24,3 +24,48 @@ func TestLinearize(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLinearPrefix(t *testing.T) {
+	n := 0
+	step := func(old, x int) (int, int) { n++; return x, old }
+	p := linearPrefix[int, int, int]{calls: []Operation[int, int]{{1, 2, 1, 0}, {3, 4, 2, 1}, {5, 6, 3, 2}}}
+	if err := p.check(0, 0, step); err != nil || n != 3 {
+		t.Fatal(n, err)
+	}
+	p.calls[2].Input = 4
+	if err := p.check(2, 0, step); err != nil || n != 4 {
+		t.Fatal(n, err)
+	}
+	// Call 2 must linearize before call 1. Only call 0 can be reused.
+	p.calls[1] = Operation[int, int]{3, 6, 2, 4}
+	p.calls[2] = Operation[int, int]{4, 5, 4, 1}
+	if err := p.check(1, 0, step); err != nil || len(p.states) != 1 {
+		t.Fatal(p.states, err)
+	}
+	p.calls[2].Output = 0
+	if err := p.check(2, 0, step); err == nil {
+		t.Fatal("accepted impossible overlap")
+	}
+}
+
+func BenchmarkLinearPrefix(b *testing.B) {
+	p := linearPrefix[int, int, int]{}
+	for i := range 64 {
+		p.calls = append(p.calls, Operation[int, int]{2*i + 1, 2*i + 2, i + 1, i})
+	}
+	step := func(old, x int) (int, int) { return x, old }
+	b.Run("full", func(b *testing.B) {
+		for b.Loop() {
+			if _, err := Linearize(0, p.calls, step); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	b.Run("last", func(b *testing.B) {
+		for b.Loop() {
+			if err := p.check(63, 0, step); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
