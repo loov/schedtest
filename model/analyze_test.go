@@ -119,3 +119,22 @@ func TestWaitGraph(t *testing.T) {
 		t.Fatal(failure)
 	}
 }
+
+func TestMinimizeFault(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("unrelated", func() {})
+		s.Go("bad", func() { panic("failed") })
+	}
+	m, err := model.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, native := schedtest.Explore(t, setup, schedtest.Options{})
+	_, copied := m.Explore(schedtest.Options{})
+	for _, err := range []error{native, copied} {
+		var f *schedtest.Failure
+		if !errors.As(err, &f) || schedtest.Schedule(f.Shorter) != "1" {
+			t.Fatal(err)
+		}
+	}
+}

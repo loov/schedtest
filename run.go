@@ -1,8 +1,8 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
-
 	"runtime"
 	"runtime/debug"
 	"sync/atomic"
@@ -243,6 +243,8 @@ func (r *Run) advance(c Choice) error {
 	return nil
 }
 
+var errLostWakeup = errors.New("lost wakeup: a nudge changed the state")
+
 func (r *Run) nudge(h uint64) error {
 	if r.Nudge != nil {
 		encode := r.State
@@ -256,7 +258,7 @@ func (r *Run) nudge(h uint64) error {
 			return r.failure
 		}
 		if r.hashWith(encode) != h {
-			return fmt.Errorf("lost wakeup: a nudge changed the state")
+			return errLostWakeup
 		}
 	}
 	return nil
@@ -276,7 +278,7 @@ func (r *Run) terminal(initial bool) error {
 				}
 				break
 			}
-			return fmt.Errorf("deadlock: actor %d is blocked at %q", i, a.label)
+			return fmt.Errorf("%w at %q", Deadlock(i), a.label)
 		}
 	}
 	if r.pending {

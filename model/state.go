@@ -2,7 +2,6 @@ package model
 
 import (
 	"encoding/binary"
-	"fmt"
 	"go/types"
 	"slices"
 	"sync"
@@ -408,7 +407,7 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 			if p.images[state].violation {
 				return schedtest.Violation(msg)
 			}
-			return fmt.Errorf("%s", msg)
+			return schedtest.Fault(msg)
 		}
 		return nil
 	}

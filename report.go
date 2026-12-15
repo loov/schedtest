@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"path/filepath"
@@ -63,6 +64,12 @@ func parseSchedule(raw string) ([]Choice, error) {
 func unavailable(j int, c Choice) error {
 	return fmt.Errorf("schedule step %d unavailable: %s", j+1, Schedule([]Choice{c}))
 }
+
+// Fault is a runtime failure with a stable location and message. A
+// shorter schedule must reproduce both to count as the same failure.
+type Fault string
+
+func (f Fault) Error() string { return string(f) }
 
 // Failure records a path ending in a violation, panic or search error.
 // Path is the original trace. Shorter, when present, reproduces the error.
@@ -194,11 +201,14 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	if f.needsStop || f.requested != nil && !minimizing() {
 		return
 	}
-	switch f.Cause.(type) {
-	case Violation, Deadlock:
-	default:
+	var panicErr *panicFailure
+	var violation Violation
+	var deadlock Deadlock
+	var fault Fault
+	if !errors.As(f.Cause, &violation) && !errors.As(f.Cause, &deadlock) && !errors.As(f.Cause, &panicErr) && !errors.As(f.Cause, &fault) && !errors.Is(f.Cause, errLostWakeup) {
 		return
 	}
+	signature := failureSignature(f.Cause)
 	path := f.Path
 	budget := 256
 	for size := len(path) / 2; size > 0 && budget > 0; size /= 2 {
@@ -206,7 +216,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 			budget--
 			candidate := slices.Delete(slices.Clone(path), j, j+size)
 			other := retry(candidate)
-			if other != nil && other.Cause == f.Cause && len(other.Path) < len(path) {
+			if other != nil && other.Cause != nil && len(other.Path) < len(path) && failureSignature(other.Cause) == signature {
 				path = other.Path
 				f.Shorter = path
 				f.Details = other.Details
