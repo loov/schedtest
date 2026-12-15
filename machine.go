@@ -61,9 +61,10 @@ type Machine[S comparable] struct {
 	Representative func(S, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
-	Access   func(S, int) Access
-	Mutation *Mutation[S] // optional generated in-place transitions
-	bound    *boundObservers[S]
+	Access      func(S, int) Access
+	Mutation    *Mutation[S] // optional generated in-place transitions
+	bound       *boundObservers[S]
+	walkFactory func(Machine[S]) Machine[S]
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -151,6 +152,10 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.policy() && (opts.Compact || opts.Symmetry || opts.PartialOrder) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
 		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
+	replay := m
+	if opts.Symmetry && !opts.Verify && opts.Graph == nil && opts.Workers <= 1 && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
+		m = m.walkFactory(m)
+	}
 	if opts.MaxBytes != 0 {
 		if opts.MaxBytes < 0 || m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1 || m.Eventually != nil {
 			return Stats{}, fmt.Errorf("schedtest: MaxBytes requires a positive limit and a serial safety machine with storage accounting")
@@ -237,7 +242,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 			g := *opts.Graph
 			f.Graph = &g
 		}
-		m.diagnose(f, route == nil || minimizing())
+		replay.diagnose(f, route == nil || minimizing())
 		return x.stats, f
 	}
 	return x.stats, nil

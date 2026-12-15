@@ -82,6 +82,10 @@ func (p *program) reductions(m *schedtest.Machine[State]) {
 		t := &p.images[state].actors[id]
 		return len(t.frames) > 0 && !t.started
 	}
+	if p.indexed != nil {
+		p.indexedReduction(m)
+		return
+	}
 	var groups []group
 	for _, g := range p.groups {
 		initial := p.images[m.Initial].actors[g.start:g.end]

@@ -84,7 +84,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					switch name {
 					case "time.Sleep", "time.AfterFunc":
 						a.timed = true
-					case "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
+					case "model.Scratch", "model.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
 						"sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.NewCond", "sync.Cond.Wait", "sync.Cond.Broadcast", "sync.Cond.Signal",
 						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant",
 						"schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":

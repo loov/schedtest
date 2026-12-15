@@ -96,19 +96,37 @@ with exhaustive execution.
 
 - `schedtest.DynamicOrder` compares successors in both orders. It also
   works with timers. Every clock advance clears the sleep set.
-- `schedtest.PartialOrder` uses inferred heap access sets on clock-free
-  machines. The interpreter probes up to 16 variants per operation.
+- `schedtest.PartialOrder` uses inferred heap and clock access sets. The interpreter probes up to 16 variants per operation.
   Operations on the same condition share a waiter set. If a step can
   move heap addresses, the search compares both orders directly.
   Wider choices conflict with everything. Probing can cost more than
   it saves.
 - `schedtest.DPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
-  on clock-free models. Try it when actors update disjoint slots.
+  including on timed models. A clock advance wakes all sleeping choices. Try it when actors update disjoint slots.
   A shared lock can make most steps dependent.
 - `schedtest.Symmetry` is available for groups whose initial registers
   and continuations match. A live actor index distinguishes members.
   For workers with private columns or reader slots, see
   [indexed workers](search.md#indexed-workers).
+
+### Indexed slices
+
+When interchangeable actors capture a named integer ID, declare their
+parallel slices at the end of setup. For example, with a producer and
+three readers numbered from zero, use
+`model.Lanes(s, 1, ReaderID(0), readers)`. Actor 1 owns readers[0].
+Declare each parallel slice separately. The model pairs each slice
+element with its actor's continuation and wait state at every step.
+A serial symmetry walk keeps runnable snapshots along the current path
+and stores a sorted key per visited state.
+
+Use the ID type only for an actor's own index. The program and its
+checks must behave identically under every permutation of the declared
+actors and elements. Avoid storing actor IDs or pointers into the
+slices elsewhere. Only declare `model.Scratch(s, buf)` if every element
+is dead at every scheduling point, including in checks and callbacks.
+The search may clear this buffer between steps. A wrong declaration
+can hide failures. Run `Symmetry` with `Verify` on small inputs first.
 
 ## Check the interpreter
 

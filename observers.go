@@ -58,3 +58,25 @@ func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 	}
 	return func(s *S) R { return f(*s) }
 }
+
+// BindSymmetricWalk supplies a fresh machine for serial symmetry searches.
+// Its states only need to survive until DFS returns to their parent.
+// Canonical keys must remain valid for the entire walk. Replays, graph
+// recording and verification always use the original machine.
+func (m *Machine[S]) BindSymmetricWalk(newWalk func() Machine[S]) {
+	original := *m
+	m.walkFactory = func(current Machine[S]) Machine[S] {
+		if current.Initial != original.Initial || current.Actors != original.Actors ||
+			reflect.ValueOf(current.Offer) != reflect.ValueOf(original.Offer) ||
+			reflect.ValueOf(current.Resume) != reflect.ValueOf(original.Resume) ||
+			reflect.ValueOf(current.Check) != reflect.ValueOf(original.Check) ||
+			reflect.ValueOf(current.Terminal) != reflect.ValueOf(original.Terminal) ||
+			reflect.ValueOf(current.Delay) != reflect.ValueOf(original.Delay) ||
+			reflect.ValueOf(current.StorageBytes) != reflect.ValueOf(original.StorageBytes) ||
+			reflect.ValueOf(current.Canonical) != reflect.ValueOf(original.Canonical) ||
+			reflect.ValueOf(current.Representative) != reflect.ValueOf(original.Representative) {
+			return current
+		}
+		return newWalk()
+	}
+}

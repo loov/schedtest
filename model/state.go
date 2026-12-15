@@ -16,6 +16,7 @@ type State uint32
 type word = int64
 
 type program struct {
+	indexed   *lanes
 	reference bool
 	retained  int64
 	analysis
@@ -186,6 +187,17 @@ func (s *image) freeze() State {
 		}
 		return s.record()
 	}
+	k := s.snapshot()
+	if id, ok := s.states[string(k)]; ok {
+		return id
+	}
+	id := s.record()
+	s.retained += int64(len(k))
+	s.states[string(k)] = id
+	return id
+}
+
+func (s *image) snapshot() []byte {
 	layout := s.collect()
 	s.commitPages()
 	parts := slices.Grow(s.parts[:0], 7+8*len(s.actors)+2*len(s.timers))
@@ -203,14 +215,7 @@ func (s *image) freeze() State {
 		parts = append(parts, tm.callback, tm.due)
 	}
 	s.parts = parts
-	k := s.key(parts)
-	if id, ok := s.states[string(k)]; ok {
-		return id
-	}
-	id := s.record()
-	s.retained += int64(len(k))
-	s.states[string(k)] = id
-	return id
+	return s.key(parts)
 }
 
 const stackBase = 1 << 40
@@ -449,26 +454,12 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 	m.Check = func(state State) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		if msg := p.images[state].mismatch; msg != "" {
-			return schedtest.Violation("reference mismatch: " + msg)
-		}
-		if msg := p.images[state].failure; msg != "" {
-			if p.images[state].violation {
-				return schedtest.Violation(msg)
-			}
-			return schedtest.Fault(msg)
-		}
-		return nil
+		return p.images[state].checkError()
 	}
 	m.Terminal = func(state State) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		for i, t := range p.images[state].actors {
-			if len(t.frames) > 0 {
-				return schedtest.Deadlock(i)
-			}
-		}
-		return nil
+		return p.images[state].terminal()
 	}
 	if a.timed {
 		m.Delay = func(state State) time.Duration {
@@ -481,4 +472,25 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 		p.reductions(&m)
 	}
 	return m
+}
+
+func (s *image) checkError() error {
+	if msg := s.mismatch; msg != "" {
+		return schedtest.Violation("reference mismatch: " + msg)
+	}
+	if msg := s.failure; msg != "" {
+		if s.violation {
+			return schedtest.Violation(msg)
+		}
+		return schedtest.Fault(msg)
+	}
+	return nil
+}
+func (s *image) terminal() error {
+	for i, t := range s.actors {
+		if len(t.frames) > 0 {
+			return schedtest.Deadlock(i)
+		}
+	}
+	return nil
 }

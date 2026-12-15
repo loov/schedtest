@@ -9,6 +9,11 @@ import (
 )
 
 func intrinsic(fn *ssa.Function) string {
+	if fn != nil {
+		if origin := fn.Origin(); origin != nil && origin.Pkg != nil && origin.Pkg.Pkg.Path() == "github.com/loov/schedtest/model" && (origin.Name() == "Lanes" || origin.Name() == "Scratch") {
+			return "model." + origin.Name()
+		}
+	}
 	if fn == nil || fn.Pkg == nil {
 		return ""
 	}
@@ -260,6 +265,10 @@ func (v *vm) call(i *ssa.Call) bool {
 	case "":
 		v.invoke(v.eval(c.Value), a...)
 		return false
+	case "model.Scratch":
+		v.scratchSlice(c.Args[1])
+	case "model.Lanes":
+		v.lanes(c.Args)
 	case "schedtest.Scenario.Go", "schedtest.Scenario.Group":
 		if !v.setup {
 			panic("register actors during setup")
