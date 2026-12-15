@@ -13,7 +13,7 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 	fmt.Fprintf(b, "plan.Setup=func(r *schedtest.Run,s %s,check func(%s)error){\n", state, state)
 	var syncFields bytes.Buffer
 	if p.controlled && !p.extended {
-		fmt.Fprintf(b, "w:=New%s(r)\n", p.worldType())
+		fmt.Fprintf(b, "w:=new%s(r)\n", upperFirst(p.worldType()))
 		for _, v := range p.fields {
 			if strings.HasPrefix(v.typ, "sync.") {
 				if v.typ == "sync.Mutex" {
@@ -66,7 +66,11 @@ func (q *scenario) replayState(b *bytes.Buffer) {
 		cache = cache || v.typ == "string" || strings.HasPrefix(v.typ, "[")
 	}
 	if !cache || !q.hasAccess() {
-		b.WriteString("r.State=w.EncodeState\n")
+		if p.controlled {
+			b.WriteString("r.State=w.EncodeState\n")
+		} else {
+			fmt.Fprintf(b, "r.State=func(s *schedtest.State){encode%s(w,s)}\n", upperFirst(p.world))
+		}
 		return
 	}
 	for i := range p.fields {

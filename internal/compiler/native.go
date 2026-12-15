@@ -62,11 +62,12 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 			return imports[pkg.Path()]
 		}
 		count++
+		wrapper := "scheduled" + upperFirst(s.Native) + fn.Name.Name
 		if s.report != nil {
-			fmt.Fprintf(s.report, "%s: %s.Scheduled%s gates native method entry\n", s.position(fn), s.Native, fn.Name)
+			fmt.Fprintf(s.report, "%s: %s gates native method entry\n", s.position(fn), wrapper)
 		}
 		var args []string
-		fmt.Fprintf(&body, "func(w *%s) Scheduled%s(a *schedtest.Actor", s.Native, fn.Name)
+		fmt.Fprintf(&body, "func %s(a *schedtest.Actor, w *%s", wrapper, s.Native)
 		for i := range sig.Params().Len() {
 			name := fmt.Sprintf("arg%d", i)
 			args = append(args, name)

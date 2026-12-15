@@ -21,6 +21,10 @@ func marked(doc *ast.CommentGroup, tag string) bool {
 	return false
 }
 
+func encoderHeader(b *bytes.Buffer, name string) {
+	fmt.Fprintf(b, "func encode%s(w *%s, s *schedtest.State){\n", upperFirst(name), name)
+}
+
 func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 	done := map[string]bool{}
 	for _, d := range file.Decls {
@@ -42,7 +46,7 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 				s.fail(ts, "expected a named, non-generic state struct")
 			}
 			done[obj.Name()] = true
-			fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", obj.Name())
+			encoderHeader(b, obj.Name())
 			prefix := ""
 			if strings.Contains(s.State, ",") {
 				prefix = obj.Name()

@@ -56,7 +56,7 @@ func FuzzActorSchedules(f *testing.F) {
 			t.Fatal(err)
 		}
 		mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
-		for name, content := range map[string]string{"go.mod": mod, "actors.go": src, "frames.go": string(generated), "probe_test.go": oracle} {
+		for name, content := range map[string]string{"go.mod": mod, "actors.go": src, DefaultOutput: string(generated), "probe_test.go": oracle} {
 			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 				t.Fatal(err)
 			}
@@ -81,8 +81,8 @@ func TestSchedules(t *testing.T){
  w=Buffer{}
  for range 2{r.Go(func(a *schedtest.Actor){Put(a,&w)})}
  })
- m:=NewQueue()
- m.Check=func(s QueueState)error{w=s.World;return nil}
+ m:=newQueue()
+ m.Check=func(s queueState)error{w=s.World;return nil}
  schedtest.Test(t,m,schedtest.WithOptions(schedtest.Options{Trace:func(p []schedtest.Choice){
  replayed=append(replayed,sample{schedtest.Schedule(p),w})
  }}),schedtest.Replay,schedtest.Exhaustive)
@@ -90,7 +90,7 @@ func TestSchedules(t *testing.T){
  for _,item:=range native{
  if _,err:=m.Explore(schedtest.Options{Schedule:item.Path});err!=nil||w!=item.World{t.Fatal(err,item,w)}
  }
- schedtest.Test(t,NewQueue(),schedtest.VerifyReductions())
- schedtest.Test(t,NewQueue(),schedtest.Compact,schedtest.Audit)
+ schedtest.Test(t,newQueue(),schedtest.VerifyReductions())
+ schedtest.Test(t,newQueue(),schedtest.Compact,schedtest.Audit)
 }
 `

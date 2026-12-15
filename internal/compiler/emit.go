@@ -9,14 +9,14 @@ import (
 
 func (p *program) worldType() string {
 	if p.controlled {
-		return p.world + "Controlled"
+		return lowerFirst(p.world) + "Controlled"
 	}
 	return p.world
 }
 
 func (p *program) writeWorld(b *bytes.Buffer) {
 	if !p.controlled {
-		fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", p.world)
+		encoderHeader(b, p.world)
 		for _, v := range p.fields {
 			p.writeShared(b, v)
 		}
@@ -42,7 +42,7 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 		}
 		fmt.Fprintf(b, "%s %s\n", v.name, typ)
 	}
-	fmt.Fprintf(b, "}\nfunc New%s(r *schedtest.Run)*%s{ w:=new(%s)\n", name, name, name)
+	fmt.Fprintf(b, "}\nfunc new%s(r *schedtest.Run)*%s{ w:=new(%s)\n", upperFirst(name), name, name)
 	for _, v := range p.fields {
 		if v.typ == "sync.Mutex" {
 			fmt.Fprintf(b, "w.%s=r.NewMutex(%q)\n", v.name, v.name)

@@ -12,7 +12,7 @@ func TestGeneratedCaller(t *testing.T) {
 	stats := schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
 		var w Counter
 		r.Go(func(a *schedtest.Actor) {
-			var f PickFrame
+			var f pickFrame
 			f.Run(a, &w)
 			if f.PC < 0 {
 				outcomes[w.Count] = true
@@ -26,7 +26,7 @@ func TestGeneratedCaller(t *testing.T) {
 }
 
 func TestResume(t *testing.T) {
-	var f PickFrame
+	var f pickFrame
 	var w Counter
 	if label, n := f.Offer(); label != "reserve" || n != 2 {
 		t.Fatal(label, n)
@@ -47,7 +47,7 @@ func TestResume(t *testing.T) {
 
 type state struct {
 	world  Counter
-	actors [2]IncrementFrame
+	actors [2]incrementFrame
 }
 
 func counterMachine() schedtest.Machine[state] {
@@ -109,8 +109,8 @@ func TestNativeEquivalence(t *testing.T) {
 			values = nil
 			w := new(Counter)
 			if generated {
-				r.Go(func(a *schedtest.Actor) { new(PickFrame).Run(a, w) })
-				r.Go(func(a *schedtest.Actor) { new(IncrementFrame).Run(a, w) })
+				r.Go(func(a *schedtest.Actor) { new(pickFrame).Run(a, w) })
+				r.Go(func(a *schedtest.Actor) { new(incrementFrame).Run(a, w) })
 			} else {
 				r.Go(func(a *schedtest.Actor) { Pick(a, w) })
 				r.Go(func(a *schedtest.Actor) { Increment(a, w) })

@@ -1,5 +1,4 @@
-// Command schedgen generates typed actor frames from a file or package
-// of Go declarations. See examples/counter for the supported subset.
+// Command schedgen generates scheduling tests from Go declarations.
 package main
 
 import (
@@ -12,16 +11,23 @@ import (
 )
 
 func main() {
-	in := flag.String("in", "", "Go file or package directory")
-	out := flag.String("out", "", "generated Go file")
+	in := flag.String("in", ".", "Go file or package directory")
+	out := flag.String("out", "", "generated Go file (default "+compiler.DefaultOutput+" beside the input)")
 	explain := flag.Bool("explain", false, "check support and list generation blockers without writing")
 	var opts compiler.Options
-	flag.BoolVar(&opts.Tests, "tests", false, "include same-package test files")
+	flag.BoolVar(&opts.Tests, "tests", true, "include same-package test files")
 	flag.StringVar(&opts.State, "state", "", "comma-separated struct names for state encoders")
 	flag.StringVar(&opts.Omit, "omit", "", "comma-separated field paths to exclude from -state")
 	flag.StringVar(&opts.Native, "native", "", "wrap exported methods starting with sync.Mutex.Lock")
 	flag.Parse()
-	if *in == "" || *out == "" && !*explain || filepath.Clean(*in) == filepath.Clean(*out) {
+	if *out == "" && !*explain {
+		dir := *in
+		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+			dir = filepath.Dir(dir)
+		}
+		*out = filepath.Join(dir, compiler.DefaultOutput)
+	}
+	if flag.NArg() != 0 || *in == "" || *out != "" && filepath.Clean(*in) == filepath.Clean(*out) {
 		flag.Usage()
 		os.Exit(2)
 	}

@@ -55,7 +55,7 @@ func scalar(t types.Type) bool {
 }
 
 func (s *source) lower(root *ast.FuncDecl) *program {
-	p := &program{source: s, name: root.Name.Name, names: make(map[types.Object]string), active: make(map[*ast.FuncDecl]bool)}
+	p := &program{source: s, name: lowerFirst(root.Name.Name), names: make(map[types.Object]string), active: make(map[*ast.FuncDecl]bool)}
 	p.entry = p.function(root, -1)
 	p.validate(root)
 	return p

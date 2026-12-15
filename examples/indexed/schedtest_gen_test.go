@@ -4,12 +4,12 @@ package indexed
 
 import "github.com/loov/schedtest"
 
-type WritesWorld struct {
+type writesWorld struct {
 	table  [4097]int
 	marker string
 }
 
-func (w *WritesWorld) EncodeState(s *schedtest.State) {
+func encodeWritesWorld(w *writesWorld, s *schedtest.State) {
 	for i0 := range w.table {
 		_ = i0
 		s.Uint64(uint64(w.table[i0]))
@@ -17,17 +17,17 @@ func (w *WritesWorld) EncodeState(s *schedtest.State) {
 	s.String(w.marker)
 }
 
-type WritesActor0Frame struct {
+type writesActor0Frame struct {
 	PC   int
 	V0_i int
 }
 
-func (f *WritesActor0Frame) EncodeState(s *schedtest.State) {
+func (f *writesActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_i)
 }
 
-func (f *WritesActor0Frame) Offer() (string, int) {
+func (f *writesActor0Frame) Offer() (string, int) {
 	switch f.PC {
 	case 1:
 		return "flag", 1
@@ -42,7 +42,7 @@ func (f *WritesActor0Frame) Offer() (string, int) {
 	}
 }
 
-func (f *WritesActor0Frame) Run(a *schedtest.Actor, w *WritesWorld) {
+func (f *writesActor0Frame) Run(a *schedtest.Actor, w *writesWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
@@ -54,10 +54,10 @@ func (f *WritesActor0Frame) Run(a *schedtest.Actor, w *WritesWorld) {
 	}
 }
 
-func (f *WritesActor0Frame) Resume(w *WritesWorld, variant int) {
+func (f *writesActor0Frame) Resume(w *writesWorld, variant int) {
 	f.resume(w, variant, nil)
 }
-func (f *WritesActor0Frame) resume(w *WritesWorld, variant int, j *schedtest.Journal) {
+func (f *writesActor0Frame) resume(w *writesWorld, variant int, j *schedtest.Journal) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -91,19 +91,19 @@ func (f *WritesActor0Frame) resume(w *WritesWorld, variant int, j *schedtest.Jou
 			return
 		}
 	}
-	*f = WritesActor0Frame{PC: -1}
+	*f = writesActor0Frame{PC: -1}
 }
 
-type WritesState struct {
-	World WritesWorld
-	A0    [3]WritesActor0Frame
+type writesState struct {
+	World writesWorld
+	A0    [3]writesActor0Frame
 }
 
-func NewWrites() schedtest.Plan[WritesState] {
-	var plan schedtest.Plan[WritesState]
+func newWrites() schedtest.Plan[writesState] {
+	var plan schedtest.Plan[writesState]
 	plan.Actors = 3
-	var observers schedtest.Observers[WritesState]
-	access := func(s *WritesState, id int) schedtest.Access {
+	var observers schedtest.Observers[writesState]
+	access := func(s *writesState, id int) schedtest.Access {
 		switch {
 		case id < 3:
 			switch s.A0[id-0].PC {
@@ -119,8 +119,8 @@ func NewWrites() schedtest.Plan[WritesState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Access = func(s WritesState, id int) schedtest.Access { return access(&s, id) }
-	representative := func(s *WritesState, id int) bool {
+	plan.Access = func(s writesState, id int) schedtest.Access { return access(&s, id) }
+	representative := func(s *writesState, id int) bool {
 		if id >= 0 && id < 3 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -132,8 +132,8 @@ func NewWrites() schedtest.Plan[WritesState] {
 		return true
 	}
 	observers.Representative = representative
-	plan.Representative = func(s WritesState, id int) bool { return representative(&s, id) }
-	plan.Canonical = func(s WritesState) WritesState {
+	plan.Representative = func(s writesState, id int) bool { return representative(&s, id) }
+	plan.Canonical = func(s writesState) writesState {
 		{
 			a := &s.A0
 			less := func(i, j int) bool {
@@ -154,23 +154,23 @@ func NewWrites() schedtest.Plan[WritesState] {
 		}
 		return s
 	}
-	plan.Site = func(s WritesState, id int) string {
+	plan.Site = func(s writesState, id int) string {
 		switch {
 		case id < 3:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location("write actors.go:16", s.A0[id-0])
+				return schedtest.Location("write indexed_sched_test.go:16", s.A0[id-0])
 			case 3:
-				return schedtest.Location("write actors.go:14", s.A0[id-0])
+				return schedtest.Location("write indexed_sched_test.go:14", s.A0[id-0])
 			case 0:
-				return schedtest.Location("write actors.go:13", s.A0[id-0])
+				return schedtest.Location("write indexed_sched_test.go:13", s.A0[id-0])
 			}
 			return "write"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *WritesState, id int) (string, int) {
+	offer := func(s *writesState, id int) (string, int) {
 		switch {
 		case id < 3:
 			return s.A0[id-0].Offer()
@@ -178,8 +178,8 @@ func NewWrites() schedtest.Plan[WritesState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s WritesState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *WritesState, c schedtest.Choice) {
+	plan.Offer = func(s writesState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *writesState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 3:
@@ -188,15 +188,15 @@ func NewWrites() schedtest.Plan[WritesState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s WritesState, c schedtest.Choice) WritesState { apply(&s, c); return s }
-	plan.Mutation = &schedtest.Mutation[WritesState]{WritePercent: 34, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *WritesState) {
+	plan.Resume = func(s writesState, c schedtest.Choice) writesState { apply(&s, c); return s }
+	plan.Mutation = &schedtest.Mutation[writesState]{WritePercent: 34, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *writesState) {
 		schedtest.TrackArray(j, s.World.table[:])
 		schedtest.TrackPart(j, &s.World.marker)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
 	}}
-	plan.Mutation.ApplyTracked = func(s *WritesState, c schedtest.Choice, j *schedtest.Journal) {
+	plan.Mutation.ApplyTracked = func(s *writesState, c schedtest.Choice, j *schedtest.Journal) {
 		id := c.Actor
 		switch {
 		case id < 3:
@@ -205,18 +205,18 @@ func NewWrites() schedtest.Plan[WritesState] {
 			panic("invalid actor")
 		}
 	}
-	check := func(s *WritesState) error {
+	check := func(s *writesState) error {
 		w := &s.World
 		_ = w
 		if !((w.marker == "") || (((w.table[0] + w.table[2048]) + w.table[4096]) > 0)) {
-			return schedtest.Violation("actors.go:19 ((w.marker == \"\") || (((w.table[0] + w.table[2048]) + w.table[4096]) > 0))")
+			return schedtest.Violation("indexed_sched_test.go:19 ((w.marker == \"\") || (((w.table[0] + w.table[2048]) + w.table[4096]) > 0))")
 		}
 		return nil
 	}
 	observers.Check = check
-	plan.Check = func(s WritesState) error { return check(&s) }
+	plan.Check = func(s writesState) error { return check(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s WritesState, check func(WritesState) error) {
+	plan.Setup = func(r *schedtest.Run, s writesState, check func(writesState) error) {
 		w := &s.World
 		var part0 schedtest.Fragment
 		var part1 schedtest.Fragment

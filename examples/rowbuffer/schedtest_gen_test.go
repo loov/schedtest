@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-type BufferSnapshot struct {
+type bufferSnapshot struct {
 	mu            schedtest.LockState
 	ready         schedtest.Waiters
 	space         schedtest.Waiters
@@ -20,7 +20,7 @@ type BufferSnapshot struct {
 	stoppedAt     int
 	stoppedWrites [2]int
 }
-type BufferControlled struct {
+type bufferControlled struct {
 	mu            *schedtest.Mutex
 	ready         *schedtest.Cond
 	space         *schedtest.Cond
@@ -34,14 +34,14 @@ type BufferControlled struct {
 	stoppedWrites [2]int
 }
 
-func NewBufferControlled(r *schedtest.Run) *BufferControlled {
-	w := new(BufferControlled)
+func newBufferControlled(r *schedtest.Run) *bufferControlled {
+	w := new(bufferControlled)
 	w.mu = r.NewMutex("mu")
 	w.ready = w.mu.NewCond("ready")
 	w.space = w.mu.NewCond("space")
 	return w
 }
-func (w *BufferControlled) EncodeState(s *schedtest.State) {
+func (w *bufferControlled) EncodeState(s *schedtest.State) {
 	s.Int(w.writers)
 	for i0 := range w.written {
 		_ = i0
@@ -70,18 +70,18 @@ func (w *BufferControlled) EncodeState(s *schedtest.State) {
 	}
 }
 
-type WriteFrame struct {
+type bufferWriteFrame struct {
 	PC        int
 	V0_column int
 	V1_row    int
 }
 
-func (f *WriteFrame) EncodeState(s *schedtest.State) {
+func (f *bufferWriteFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_column)
 	s.Int(f.V1_row)
 }
-func (f *WriteFrame) Run(a *schedtest.Actor, w *BufferControlled) {
+func (f *bufferWriteFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
 		switch f.PC {
@@ -146,9 +146,9 @@ func (f *WriteFrame) Run(a *schedtest.Actor, w *BufferControlled) {
 			f.PC = 14
 		}
 	}
-	*f = WriteFrame{PC: -1}
+	*f = bufferWriteFrame{PC: -1}
 }
-func (f *WriteFrame) Offer(w *BufferSnapshot, id int) (string, int) {
+func (f *bufferWriteFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 9:
 		return "reacquire space", w.space.Ready(w.mu, id)
@@ -162,7 +162,7 @@ func (f *WriteFrame) Offer(w *BufferSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
-func (f *WriteFrame) Resume(w *BufferSnapshot, id, variant int) {
+func (f *bufferWriteFrame) Resume(w *bufferSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -240,17 +240,17 @@ func (f *WriteFrame) Resume(w *BufferSnapshot, id, variant int) {
 			panic("invalid frame position")
 		}
 	}
-	*f = WriteFrame{PC: -1}
+	*f = bufferWriteFrame{PC: -1}
 }
 
-type ReadFrame struct {
+type bufferReadFrame struct {
 	PC int8
 }
 
-func (f *ReadFrame) EncodeState(s *schedtest.State) {
+func (f *bufferReadFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
-func (f *ReadFrame) Run(a *schedtest.Actor, w *BufferControlled) {
+func (f *bufferReadFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
 		switch f.PC {
@@ -301,9 +301,9 @@ func (f *ReadFrame) Run(a *schedtest.Actor, w *BufferControlled) {
 			f.PC = 10
 		}
 	}
-	*f = ReadFrame{PC: -1}
+	*f = bufferReadFrame{PC: -1}
 }
-func (f *ReadFrame) Offer(w *BufferSnapshot, id int) (string, int) {
+func (f *bufferReadFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 1:
 		return "reacquire ready", w.ready.Ready(w.mu, id)
@@ -317,7 +317,7 @@ func (f *ReadFrame) Offer(w *BufferSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
-func (f *ReadFrame) Resume(w *BufferSnapshot, id, variant int) {
+func (f *bufferReadFrame) Resume(w *bufferSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -381,212 +381,20 @@ func (f *ReadFrame) Resume(w *BufferSnapshot, id, variant int) {
 		}
 	}
 	w.mu.Unlock()
-	*f = ReadFrame{PC: -1}
+	*f = bufferReadFrame{PC: -1}
 }
 
-type CancelFrame struct {
-	PC int8
+type transferState struct {
+	World bufferSnapshot
+	A0    [2]bufferWriteFrame
+	A1    [2]bufferReadFrame
 }
 
-func (f *CancelFrame) EncodeState(s *schedtest.State) {
-	s.Int(int(f.PC))
-}
-func (f *CancelFrame) Run(a *schedtest.Actor, w *BufferControlled) {
-	a.Track(f)
-	for f.PC >= 0 {
-		switch f.PC {
-		case 7:
-			w.ready.Broadcast()
-			f.PC = -1
-		case 1:
-			w.space.Broadcast()
-			f.PC = 7
-		case 2:
-			w.stoppedWrites = w.written
-			f.PC = 1
-		case 3:
-			w.stoppedAt = w.next
-			f.PC = 2
-		case 4:
-			w.reason = "cancelled"
-			f.PC = 3
-		case 5:
-			if (w.reason == "") && (w.next < 3) {
-				f.PC = 4
-			} else {
-				f.PC = -1
-			}
-		case 6:
-			defer w.mu.Unlock()
-			f.PC = 5
-		case 0:
-			w.mu.Lock(a)
-			f.PC = 6
-		}
-	}
-	*f = CancelFrame{PC: -1}
-}
-func (f *CancelFrame) Offer(w *BufferSnapshot, id int) (string, int) {
-	switch f.PC {
-	case 0:
-		return "lock mu", w.mu.Ready()
-	case -1:
-		return "", 0
-	default:
-		panic("invalid frame position")
-	}
-}
-func (f *CancelFrame) Resume(w *BufferSnapshot, id, variant int) {
-	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
-		panic("invalid variant")
-	}
-	switch f.PC {
-	case 0:
-		w.mu.Lock()
-		f.PC = 6
-	}
-	for f.PC >= 0 {
-		switch f.PC {
-		case 7:
-			w.ready.Broadcast(w.mu)
-			f.PC = -1
-		case 1:
-			w.space.Broadcast(w.mu)
-			f.PC = 7
-		case 2:
-			w.stoppedWrites = w.written
-			f.PC = 1
-		case 3:
-			w.stoppedAt = w.next
-			f.PC = 2
-		case 4:
-			w.reason = "cancelled"
-			f.PC = 3
-		case 5:
-			if (w.reason == "") && (w.next < 3) {
-				f.PC = 4
-			} else {
-				f.PC = -1
-			}
-		case 6:
-			f.PC = 5
-		case 0:
-			return
-		default:
-			panic("invalid frame position")
-		}
-	}
-	w.mu.Unlock()
-	*f = CancelFrame{PC: -1}
-}
-
-type TimeoutFrame struct {
-	PC int8
-}
-
-func (f *TimeoutFrame) EncodeState(s *schedtest.State) {
-	s.Int(int(f.PC))
-}
-func (f *TimeoutFrame) Run(a *schedtest.Actor, w *BufferControlled) {
-	a.Track(f)
-	for f.PC >= 0 {
-		switch f.PC {
-		case 7:
-			w.ready.Broadcast()
-			f.PC = -1
-		case 1:
-			w.space.Broadcast()
-			f.PC = 7
-		case 2:
-			w.stoppedWrites = w.written
-			f.PC = 1
-		case 3:
-			w.stoppedAt = w.next
-			f.PC = 2
-		case 4:
-			w.reason = "timeout"
-			f.PC = 3
-		case 5:
-			if (w.reason == "") && (w.next < 3) {
-				f.PC = 4
-			} else {
-				f.PC = -1
-			}
-		case 6:
-			defer w.mu.Unlock()
-			f.PC = 5
-		case 0:
-			w.mu.Lock(a)
-			f.PC = 6
-		}
-	}
-	*f = TimeoutFrame{PC: -1}
-}
-func (f *TimeoutFrame) Offer(w *BufferSnapshot, id int) (string, int) {
-	switch f.PC {
-	case 0:
-		return "lock mu", w.mu.Ready()
-	case -1:
-		return "", 0
-	default:
-		panic("invalid frame position")
-	}
-}
-func (f *TimeoutFrame) Resume(w *BufferSnapshot, id, variant int) {
-	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
-		panic("invalid variant")
-	}
-	switch f.PC {
-	case 0:
-		w.mu.Lock()
-		f.PC = 6
-	}
-	for f.PC >= 0 {
-		switch f.PC {
-		case 7:
-			w.ready.Broadcast(w.mu)
-			f.PC = -1
-		case 1:
-			w.space.Broadcast(w.mu)
-			f.PC = 7
-		case 2:
-			w.stoppedWrites = w.written
-			f.PC = 1
-		case 3:
-			w.stoppedAt = w.next
-			f.PC = 2
-		case 4:
-			w.reason = "timeout"
-			f.PC = 3
-		case 5:
-			if (w.reason == "") && (w.next < 3) {
-				f.PC = 4
-			} else {
-				f.PC = -1
-			}
-		case 6:
-			f.PC = 5
-		case 0:
-			return
-		default:
-			panic("invalid frame position")
-		}
-	}
-	w.mu.Unlock()
-	*f = TimeoutFrame{PC: -1}
-}
-
-type TransferState struct {
-	World BufferSnapshot
-	A0    [2]WriteFrame
-	A1    [2]ReadFrame
-}
-
-func NewTransfer() schedtest.Plan[TransferState] {
-	var plan schedtest.Plan[TransferState]
+func newTransfer() schedtest.Plan[transferState] {
+	var plan schedtest.Plan[transferState]
 	plan.Actors = 4
-	var observers schedtest.Observers[TransferState]
-	representative := func(s *TransferState, id int) bool {
+	var observers schedtest.Observers[transferState]
+	representative := func(s *transferState, id int) bool {
 		if id >= 0 && id < 2 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -606,8 +414,8 @@ func NewTransfer() schedtest.Plan[TransferState] {
 		return true
 	}
 	observers.Representative = representative
-	plan.Representative = func(s TransferState, id int) bool { return representative(&s, id) }
-	plan.Canonical = func(s TransferState) TransferState {
+	plan.Representative = func(s transferState, id int) bool { return representative(&s, id) }
+	plan.Canonical = func(s transferState) transferState {
 		{
 			a := &s.A0
 			less := func(i, j int) bool {
@@ -662,33 +470,33 @@ func NewTransfer() schedtest.Plan[TransferState] {
 		}
 		return s
 	}
-	plan.Site = func(s TransferState, id int) string {
+	plan.Site = func(s transferState, id int) string {
 		switch {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 9:
-				return schedtest.Location("Write actors.go:39", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:36", s.A0[id-0])
 			case 10:
-				return schedtest.Location("Write actors.go:37", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:34", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Write actors.go:30", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:27", s.A0[id-0])
 			}
-			return "Write"
+			return "Buffer.Write"
 		case id < 4:
 			switch s.A1[id-2].PC {
 			case 1:
-				return schedtest.Location("Read actors.go:59", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:55", s.A1[id-2])
 			case 2:
-				return schedtest.Location("Read actors.go:70", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:66", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Read actors.go:55", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:51", s.A1[id-2])
 			}
-			return "Read"
+			return "Buffer.Read"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *TransferState, id int) (string, int) {
+	offer := func(s *transferState, id int) (string, int) {
 		switch {
 		case id < 2:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -698,8 +506,8 @@ func NewTransfer() schedtest.Plan[TransferState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s TransferState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *TransferState, c schedtest.Choice) {
+	plan.Offer = func(s transferState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *transferState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 2:
@@ -710,9 +518,9 @@ func NewTransfer() schedtest.Plan[TransferState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s TransferState, c schedtest.Choice) TransferState { apply(&s, c); return s }
-	access := func(*TransferState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[TransferState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *TransferState) {
+	plan.Resume = func(s transferState, c schedtest.Choice) transferState { apply(&s, c); return s }
+	access := func(*transferState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[transferState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *transferState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
 		schedtest.TrackPart(j, &s.World.space)
@@ -731,7 +539,7 @@ func NewTransfer() schedtest.Plan[TransferState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	terminal := func(s *TransferState) error {
+	terminal := func(s *transferState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -745,10 +553,10 @@ func NewTransfer() schedtest.Plan[TransferState] {
 		return nil
 	}
 	observers.Terminal = terminal
-	plan.Terminal = func(s TransferState) error { return terminal(&s) }
+	plan.Terminal = func(s transferState) error { return terminal(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s TransferState, check func(TransferState) error) {
-		w := NewBufferControlled(r)
+	plan.Setup = func(r *schedtest.Run, s transferState, check func(transferState) error) {
+		w := newBufferControlled(r)
 		if s.World.mu {
 			panic("schedtest: replay requires unlocked mutex")
 		}
@@ -768,7 +576,7 @@ func NewTransfer() schedtest.Plan[TransferState] {
 		w.stoppedWrites = s.World.stoppedWrites
 		r.State = w.EncodeState
 		for _, f := range s.A0 {
-			if f != (WriteFrame{}) {
+			if f != (bufferWriteFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -776,7 +584,7 @@ func NewTransfer() schedtest.Plan[TransferState] {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
 		for _, f := range s.A1 {
-			if f != (ReadFrame{}) {
+			if f != (bufferReadFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -803,20 +611,212 @@ func NewTransfer() schedtest.Plan[TransferState] {
 	return plan
 }
 
-type InterruptibleState struct {
-	World  BufferSnapshot
-	A0     [2]WriteFrame
-	A1     [2]ReadFrame
-	A2     [1]CancelFrame
-	Timer5 time.Duration
-	A3     [1]TimeoutFrame
+type bufferCancelFrame struct {
+	PC int8
 }
 
-func NewInterruptible() schedtest.Plan[InterruptibleState] {
-	var plan schedtest.Plan[InterruptibleState]
+func (f *bufferCancelFrame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+}
+func (f *bufferCancelFrame) Run(a *schedtest.Actor, w *bufferControlled) {
+	a.Track(f)
+	for f.PC >= 0 {
+		switch f.PC {
+		case 7:
+			w.ready.Broadcast()
+			f.PC = -1
+		case 1:
+			w.space.Broadcast()
+			f.PC = 7
+		case 2:
+			w.stoppedWrites = w.written
+			f.PC = 1
+		case 3:
+			w.stoppedAt = w.next
+			f.PC = 2
+		case 4:
+			w.reason = "cancelled"
+			f.PC = 3
+		case 5:
+			if (w.reason == "") && (w.next < 3) {
+				f.PC = 4
+			} else {
+				f.PC = -1
+			}
+		case 6:
+			defer w.mu.Unlock()
+			f.PC = 5
+		case 0:
+			w.mu.Lock(a)
+			f.PC = 6
+		}
+	}
+	*f = bufferCancelFrame{PC: -1}
+}
+func (f *bufferCancelFrame) Offer(w *bufferSnapshot, id int) (string, int) {
+	switch f.PC {
+	case 0:
+		return "lock mu", w.mu.Ready()
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+func (f *bufferCancelFrame) Resume(w *bufferSnapshot, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 0:
+		w.mu.Lock()
+		f.PC = 6
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 7:
+			w.ready.Broadcast(w.mu)
+			f.PC = -1
+		case 1:
+			w.space.Broadcast(w.mu)
+			f.PC = 7
+		case 2:
+			w.stoppedWrites = w.written
+			f.PC = 1
+		case 3:
+			w.stoppedAt = w.next
+			f.PC = 2
+		case 4:
+			w.reason = "cancelled"
+			f.PC = 3
+		case 5:
+			if (w.reason == "") && (w.next < 3) {
+				f.PC = 4
+			} else {
+				f.PC = -1
+			}
+		case 6:
+			f.PC = 5
+		case 0:
+			return
+		default:
+			panic("invalid frame position")
+		}
+	}
+	w.mu.Unlock()
+	*f = bufferCancelFrame{PC: -1}
+}
+
+type bufferTimeoutFrame struct {
+	PC int8
+}
+
+func (f *bufferTimeoutFrame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+}
+func (f *bufferTimeoutFrame) Run(a *schedtest.Actor, w *bufferControlled) {
+	a.Track(f)
+	for f.PC >= 0 {
+		switch f.PC {
+		case 7:
+			w.ready.Broadcast()
+			f.PC = -1
+		case 1:
+			w.space.Broadcast()
+			f.PC = 7
+		case 2:
+			w.stoppedWrites = w.written
+			f.PC = 1
+		case 3:
+			w.stoppedAt = w.next
+			f.PC = 2
+		case 4:
+			w.reason = "timeout"
+			f.PC = 3
+		case 5:
+			if (w.reason == "") && (w.next < 3) {
+				f.PC = 4
+			} else {
+				f.PC = -1
+			}
+		case 6:
+			defer w.mu.Unlock()
+			f.PC = 5
+		case 0:
+			w.mu.Lock(a)
+			f.PC = 6
+		}
+	}
+	*f = bufferTimeoutFrame{PC: -1}
+}
+func (f *bufferTimeoutFrame) Offer(w *bufferSnapshot, id int) (string, int) {
+	switch f.PC {
+	case 0:
+		return "lock mu", w.mu.Ready()
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+func (f *bufferTimeoutFrame) Resume(w *bufferSnapshot, id, variant int) {
+	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 0:
+		w.mu.Lock()
+		f.PC = 6
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 7:
+			w.ready.Broadcast(w.mu)
+			f.PC = -1
+		case 1:
+			w.space.Broadcast(w.mu)
+			f.PC = 7
+		case 2:
+			w.stoppedWrites = w.written
+			f.PC = 1
+		case 3:
+			w.stoppedAt = w.next
+			f.PC = 2
+		case 4:
+			w.reason = "timeout"
+			f.PC = 3
+		case 5:
+			if (w.reason == "") && (w.next < 3) {
+				f.PC = 4
+			} else {
+				f.PC = -1
+			}
+		case 6:
+			f.PC = 5
+		case 0:
+			return
+		default:
+			panic("invalid frame position")
+		}
+	}
+	w.mu.Unlock()
+	*f = bufferTimeoutFrame{PC: -1}
+}
+
+type interruptibleState struct {
+	World  bufferSnapshot
+	A0     [2]bufferWriteFrame
+	A1     [2]bufferReadFrame
+	A2     [1]bufferCancelFrame
+	Timer5 time.Duration
+	A3     [1]bufferTimeoutFrame
+}
+
+func newInterruptible() schedtest.Plan[interruptibleState] {
+	var plan schedtest.Plan[interruptibleState]
 	plan.Actors = 6
-	var observers schedtest.Observers[InterruptibleState]
-	representative := func(s *InterruptibleState, id int) bool {
+	var observers schedtest.Observers[interruptibleState]
+	representative := func(s *interruptibleState, id int) bool {
 		if id >= 0 && id < 2 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -836,8 +836,8 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 		return true
 	}
 	observers.Representative = representative
-	plan.Representative = func(s InterruptibleState, id int) bool { return representative(&s, id) }
-	plan.Canonical = func(s InterruptibleState) InterruptibleState {
+	plan.Representative = func(s interruptibleState, id int) bool { return representative(&s, id) }
+	plan.Canonical = func(s interruptibleState) interruptibleState {
 		{
 			a := &s.A0
 			less := func(i, j int) bool {
@@ -892,49 +892,49 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 		}
 		return s
 	}
-	plan.Site = func(s InterruptibleState, id int) string {
+	plan.Site = func(s interruptibleState, id int) string {
 		switch {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 9:
-				return schedtest.Location("Write actors.go:39", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:36", s.A0[id-0])
 			case 10:
-				return schedtest.Location("Write actors.go:37", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:34", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Write actors.go:30", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:27", s.A0[id-0])
 			}
-			return "Write"
+			return "Buffer.Write"
 		case id < 4:
 			switch s.A1[id-2].PC {
 			case 1:
-				return schedtest.Location("Read actors.go:59", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:55", s.A1[id-2])
 			case 2:
-				return schedtest.Location("Read actors.go:70", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:66", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Read actors.go:55", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:51", s.A1[id-2])
 			}
-			return "Read"
+			return "Buffer.Read"
 		case id < 5:
 			switch s.A2[id-4].PC {
 			case 0:
-				return schedtest.Location("Cancel actors.go:85", s.A2[id-4])
+				return schedtest.Location("Buffer.Cancel buffer.go:80", s.A2[id-4])
 			}
-			return "Cancel"
+			return "Buffer.Cancel"
 		case id < 6:
 			if s.Timer5 == 0 {
-				return "Timeout timer"
+				return "Buffer.Timeout timer"
 			}
 			switch s.A3[id-5].PC {
 			case 0:
-				return schedtest.Location("Timeout actors.go:95", s.A3[id-5])
+				return schedtest.Location("Buffer.Timeout buffer.go:89", s.A3[id-5])
 			}
-			return "Timeout"
+			return "Buffer.Timeout"
 		default:
 			panic("invalid actor")
 		}
 	}
 	plan.Initial.Timer5 = 1000000
-	delay := func(s *InterruptibleState) time.Duration {
+	delay := func(s *interruptibleState) time.Duration {
 		var d time.Duration
 		if t := s.Timer5; t > 0 && (d == 0 || t < d) {
 			d = t
@@ -942,8 +942,8 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 		return d
 	}
 	observers.Delay = delay
-	plan.Delay = func(s InterruptibleState) time.Duration { return delay(&s) }
-	offer := func(s *InterruptibleState, id int) (string, int) {
+	plan.Delay = func(s interruptibleState) time.Duration { return delay(&s) }
+	offer := func(s *interruptibleState, id int) (string, int) {
 		switch {
 		case id < 2:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -956,15 +956,15 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 				return "", 0
 			}
 			if s.Timer5 == 0 {
-				return "fire Timeout", 1
+				return "fire Buffer.Timeout", 1
 			}
 			return s.A3[id-5].Offer(&s.World, id)
 		default:
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s InterruptibleState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *InterruptibleState, c schedtest.Choice) {
+	plan.Offer = func(s interruptibleState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *interruptibleState, c schedtest.Choice) {
 		id := c.Actor
 		if id < 0 {
 			if s.Timer5 > 0 {
@@ -989,9 +989,9 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s InterruptibleState, c schedtest.Choice) InterruptibleState { apply(&s, c); return s }
-	access := func(*InterruptibleState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[InterruptibleState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *InterruptibleState) {
+	plan.Resume = func(s interruptibleState, c schedtest.Choice) interruptibleState { apply(&s, c); return s }
+	access := func(*interruptibleState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[interruptibleState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *interruptibleState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
 		schedtest.TrackPart(j, &s.World.space)
@@ -1017,7 +1017,7 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 			schedtest.TrackPart(j, &s.A3[i])
 		}
 	}}
-	terminal := func(s *InterruptibleState) error {
+	terminal := func(s *interruptibleState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -1041,10 +1041,10 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 		return nil
 	}
 	observers.Terminal = terminal
-	plan.Terminal = func(s InterruptibleState) error { return terminal(&s) }
+	plan.Terminal = func(s interruptibleState) error { return terminal(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s InterruptibleState, check func(InterruptibleState) error) {
-		w := NewBufferControlled(r)
+	plan.Setup = func(r *schedtest.Run, s interruptibleState, check func(interruptibleState) error) {
+		w := newBufferControlled(r)
 		if s.World.mu {
 			panic("schedtest: replay requires unlocked mutex")
 		}
@@ -1064,7 +1064,7 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 		w.stoppedWrites = s.World.stoppedWrites
 		r.State = w.EncodeState
 		for _, f := range s.A0 {
-			if f != (WriteFrame{}) {
+			if f != (bufferWriteFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -1072,7 +1072,7 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
 		for _, f := range s.A1 {
-			if f != (ReadFrame{}) {
+			if f != (bufferReadFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -1080,7 +1080,7 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 			r.Go(func(a *schedtest.Actor) { s.A1[i].Run(a, w) })
 		}
 		for _, f := range s.A2 {
-			if f != (CancelFrame{}) {
+			if f != (bufferCancelFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -1088,14 +1088,14 @@ func NewInterruptible() schedtest.Plan[InterruptibleState] {
 			r.Go(func(a *schedtest.Actor) { s.A2[i].Run(a, w) })
 		}
 		for _, f := range s.A3 {
-			if f != (TimeoutFrame{}) {
+			if f != (bufferTimeoutFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
 		if s.Timer5 < 0 {
 			panic("schedtest: replay requires a pending timer")
 		}
-		r.AfterFunc("Timeout", s.Timer5, func(a *schedtest.Actor) { s.Timer5 = -1; s.A3[0].Run(a, w) })
+		r.AfterFunc("Buffer.Timeout", s.Timer5, func(a *schedtest.Actor) { s.Timer5 = -1; s.A3[0].Run(a, w) })
 		r.Before = func(c schedtest.Choice) {
 			if c.Actor < 0 {
 				if s.Timer5 > 0 {

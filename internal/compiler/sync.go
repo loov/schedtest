@@ -7,7 +7,7 @@ import (
 
 func (p *program) snapshot() string {
 	if p.controlled {
-		return p.world + "Snapshot"
+		return lowerFirst(p.world) + "Snapshot"
 	}
 	return p.world
 }

@@ -11,7 +11,7 @@ import (
 )
 
 func TestGenerated(t *testing.T) {
-	p := NewCounter()
+	p := newCounter()
 	a, b := schedtest.Test(t, p), schedtest.Test(t, p, schedtest.Replay)
 	if a.States != 1120 || a.Runs != 1688 || a.States != b.States || a.Runs != b.Runs {
 		t.Fatal(a, b)
@@ -19,7 +19,7 @@ func TestGenerated(t *testing.T) {
 }
 
 func BenchmarkCounter(b *testing.B) {
-	p := NewCounter()
+	p := newCounter()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{})
@@ -27,8 +27,8 @@ func BenchmarkCounter(b *testing.B) {
 }
 
 func TestShorter(t *testing.T) {
-	p := NewCounter()
-	p.Check = func(s CounterState) error {
+	p := newCounter()
+	p.Check = func(s counterState) error {
 		if s.World.count != s.World.writes {
 			return schedtest.Violation("lost update")
 		}
@@ -36,7 +36,7 @@ func TestShorter(t *testing.T) {
 	}
 	_, err := p.Explore(schedtest.Options{})
 	var f *schedtest.Failure
-	if !errors.As(err, &f) || len(f.Shorter) != 6 || !strings.Contains(f.Details, "increment actors.go:") || !strings.Contains(f.Details, "World.count=") {
+	if !errors.As(err, &f) || len(f.Shorter) != 6 || !strings.Contains(f.Details, "increment race_sched_test.go:") || !strings.Contains(f.Details, "World.count=") {
 		t.Fatal(err)
 	}
 	_, err = p.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Shorter)})
@@ -46,9 +46,9 @@ func TestShorter(t *testing.T) {
 }
 
 func TestSymmetry(t *testing.T) {
-	p := NewCounter()
+	p := newCounter()
 	var outcomes [5]bool
-	p.Check = func(s CounterState) error {
+	p.Check = func(s counterState) error {
 		if s.World.writes == 4 {
 			outcomes[s.World.count] = true
 		}
@@ -61,7 +61,7 @@ func TestSymmetry(t *testing.T) {
 }
 
 func BenchmarkSymmetry(b *testing.B) {
-	p := NewCounter()
+	p := newCounter()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{Symmetry: true})
@@ -69,11 +69,11 @@ func BenchmarkSymmetry(b *testing.B) {
 }
 
 func TestPartialOrder(t *testing.T) {
-	p := NewCounter()
-	var seen map[CounterState]bool
-	p.Check = func(s CounterState) error { seen[s] = true; return nil }
-	explore := func(o schedtest.Options) (map[CounterState]bool, schedtest.Stats) {
-		seen = make(map[CounterState]bool)
+	p := newCounter()
+	var seen map[counterState]bool
+	p.Check = func(s counterState) error { seen[s] = true; return nil }
+	explore := func(o schedtest.Options) (map[counterState]bool, schedtest.Stats) {
+		seen = make(map[counterState]bool)
 		st := p.Search(t, o)
 		return seen, st
 	}
@@ -86,7 +86,7 @@ func TestPartialOrder(t *testing.T) {
 }
 
 func BenchmarkPartialOrder(b *testing.B) {
-	p := NewCounter()
+	p := newCounter()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{PartialOrder: true})
@@ -94,7 +94,7 @@ func BenchmarkPartialOrder(b *testing.B) {
 }
 
 func BenchmarkWorkers(b *testing.B) {
-	p := NewCounter()
+	p := newCounter()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{Workers: 4})
@@ -102,7 +102,7 @@ func BenchmarkWorkers(b *testing.B) {
 }
 
 func TestConflictingWrites(t *testing.T) {
-	p := NewOverwrite()
+	p := newOverwrite()
 	for i := range 2 {
 		if p.Access(p.Initial, i).Write&1 == 0 {
 			t.Errorf("actor %d missing x write", i)
@@ -118,10 +118,10 @@ func TestConflictingWrites(t *testing.T) {
 }
 
 func TestConfiguredReplay(t *testing.T) {
-	p := NewCounter()
+	p := newCounter()
 	p.Initial.World.count = 8
-	var got []CounterState
-	p.Check = func(s CounterState) error { got = append(got, s); return nil }
+	var got []counterState
+	p.Check = func(s counterState) error { got = append(got, s); return nil }
 	opts := schedtest.WithOptions(schedtest.Options{Schedule: "0,1,1,1,0,0"})
 	schedtest.Test(t, p, opts)
 	want := got
@@ -133,9 +133,9 @@ func TestConfiguredReplay(t *testing.T) {
 }
 
 func TestCompact(t *testing.T) {
-	p := NewCounter()
-	var seen []CounterState
-	p.Check = func(s CounterState) error { seen = append(seen, s); return nil }
+	p := newCounter()
+	var seen []counterState
+	p.Check = func(s counterState) error { seen = append(seen, s); return nil }
 	want := p.Search(t, schedtest.Options{})
 	states := seen
 	seen = nil

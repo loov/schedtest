@@ -7,7 +7,7 @@ import (
 )
 
 func TestWrites(t *testing.T) {
-	m := NewWrites()
+	m := newWrites()
 	copyStats := schedtest.Test(t, m)
 	indexed := schedtest.Test(t, m, schedtest.Compact, schedtest.Audit)
 	replay := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay)
@@ -18,7 +18,7 @@ func TestWrites(t *testing.T) {
 
 func BenchmarkWrites(b *testing.B) {
 	for _, name := range []string{"copy", "rescan", "indexed"} {
-		m := NewWrites()
+		m := newWrites()
 		if name == "rescan" {
 			m.Mutation.ApplyTracked = nil
 		}
@@ -32,7 +32,7 @@ func BenchmarkWrites(b *testing.B) {
 }
 
 func TestInvariantOverride(t *testing.T) {
-	m := NewWrites()
+	m := newWrites()
 	m.Initial.World.marker = "done"
 	for _, compact := range []bool{false, true} {
 		opts := schedtest.Options{Compact: compact}
@@ -45,7 +45,7 @@ func TestInvariantOverride(t *testing.T) {
 			t.Fatal(err)
 		}
 		calls := 0
-		changed.Check = func(s WritesState) error { calls++; return nil }
+		changed.Check = func(s writesState) error { calls++; return nil }
 		st, err := changed.Explore(opts)
 		if err != nil || calls == 0 || calls != st.Steps {
 			t.Fatal(st, err, calls)

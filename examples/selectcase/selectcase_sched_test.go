@@ -3,7 +3,7 @@ package selectcase
 
 import "github.com/loov/schedtest"
 
-//go:generate go run ../../cmd/schedgen -in . -out frames.go
+//go:generate go run ../../cmd/schedgen
 
 //schedtest:scenario
 func Delivery(s *schedtest.Scenario) {

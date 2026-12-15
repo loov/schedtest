@@ -3,7 +3,7 @@ package race
 
 import "github.com/loov/schedtest"
 
-//go:generate go run ../../cmd/schedgen -in actors.go -out frames.go
+//go:generate go run ../../cmd/schedgen
 
 //schedtest:scenario
 func Counter(s *schedtest.Scenario) {

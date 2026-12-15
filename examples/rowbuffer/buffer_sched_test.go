@@ -3,17 +3,16 @@ package rowbuffer
 import (
 	"fmt"
 	"maps"
-	"sync"
 	"testing"
-	"testing/synctest"
-	"time"
 
 	"github.com/loov/schedtest"
 )
 
-var expected = [rows][2]int{{10, 11}, {20, 21}, {30, 31}}
+//go:generate go run ../../cmd/schedgen
+//schedtest:scenario Transfer Buffer.Write*2 Buffer.Read*2
+//schedtest:scenario Interruptible Buffer.Write*2 Buffer.Read*2 Buffer.Cancel Buffer.Timeout@1ms
 
-func check(b BufferSnapshot) error {
+func check(b bufferSnapshot) error {
 	if b.next < 0 || b.next > rows {
 		return fmt.Errorf("invalid read cursor %d", b.next)
 	}
@@ -44,10 +43,10 @@ func check(b BufferSnapshot) error {
 }
 
 func TestTransfer(t *testing.T) {
-	m := NewTransfer()
-	m.Check = func(s TransferState) error { return check(s.World) }
+	m := newTransfer()
+	m.Check = func(s transferState) error { return check(s.World) }
 	terminal := m.Terminal
-	m.Terminal = func(s TransferState) error {
+	m.Terminal = func(s transferState) error {
 		if err := terminal(s); err != nil {
 			return err
 		}
@@ -60,15 +59,15 @@ func TestTransfer(t *testing.T) {
 }
 
 func TestInterruptible(t *testing.T) {
-	m := NewInterruptible()
-	m.Check = func(s InterruptibleState) error { return check(s.World) }
+	m := newInterruptible()
+	m.Check = func(s interruptibleState) error { return check(s.World) }
 	type outcome struct {
 		reason    string
 		delivered int
 	}
 	seen := map[outcome]bool{}
 	terminal := m.Terminal
-	m.Terminal = func(s InterruptibleState) error {
+	m.Terminal = func(s interruptibleState) error {
 		if err := terminal(s); err != nil {
 			return err
 		}
@@ -120,11 +119,11 @@ func TestDeadlineRace(t *testing.T) {
 		{"5,4", "timeout"},
 	} {
 		t.Run(tt.want, func(t *testing.T) {
-			m := NewInterruptible()
+			m := newInterruptible()
 			opts := schedtest.WithOptions(schedtest.Options{Schedule: pending + tt.order + drain})
-			var got InterruptibleState
+			var got interruptibleState
 			blocked := false
-			m.Check = func(s InterruptibleState) error {
+			m.Check = func(s interruptibleState) error {
 				got = s
 				if s.World.space != 0 && s.World.ready.Contains(2) && s.World.ready.Contains(3) {
 					blocked = true
@@ -139,7 +138,7 @@ func TestDeadlineRace(t *testing.T) {
 			if err := m.Terminal(got); err != nil {
 				t.Fatal(err)
 			}
-			got = InterruptibleState{}
+			got = interruptibleState{}
 			schedtest.Test(t, m, opts, schedtest.Replay)
 			if got != want {
 				t.Fatalf("replayed %+v, want %+v", got, want)
@@ -148,47 +147,9 @@ func TestDeadlineRace(t *testing.T) {
 	}
 }
 
-// Run the original methods with sync.Cond. Start the second writer last
-// so both conditions have waiters when a stop arrives.
-func TestNative(t *testing.T) {
-	for _, name := range []string{"complete", "cancelled", "timeout"} {
-		t.Run(name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				var b Buffer
-				b.ready.L = &b.mu
-				b.space.L = &b.mu
-				var wg sync.WaitGroup
-				wg.Go(b.Write)
-				wg.Go(b.Read)
-				wg.Go(b.Read)
-				synctest.Wait()
-				if b.written != [2]int{capacity, 0} {
-					t.Fatal(b.written)
-				}
-				switch name {
-				case "complete":
-					wg.Go(b.Write)
-				case "cancelled":
-					b.Cancel()
-				case "timeout":
-					time.AfterFunc(time.Millisecond, b.Timeout)
-				}
-				wg.Wait()
-				if name == "complete" {
-					if b.output != expected || b.reason != "" {
-						t.Fatal(b.output, b.reason)
-					}
-				} else if b.reason != name || b.next != 0 {
-					t.Fatal(b.reason, b.next)
-				}
-			})
-		})
-	}
-}
-
 func BenchmarkTransfer(b *testing.B) {
-	m := NewInterruptible()
-	m.Check = func(s InterruptibleState) error { return check(s.World) }
+	m := newInterruptible()
+	m.Check = func(s interruptibleState) error { return check(s.World) }
 	for _, mode := range []string{"copy", "compact", "symmetry", "auto"} {
 		b.Run(mode, func(b *testing.B) {
 			o := schedtest.Options{Compact: mode == "compact", Symmetry: mode == "symmetry", Auto: mode == "auto"}

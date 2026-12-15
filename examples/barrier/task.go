@@ -6,8 +6,6 @@ import (
 	"sync/atomic"
 )
 
-//go:generate go run ../../cmd/schedgen -in actors.go -out frames.go
-
 type Task struct {
 	gate              sync.RWMutex
 	ready             sync.WaitGroup
@@ -16,7 +14,6 @@ type Task struct {
 	started, finished int
 }
 
-//schedtest:actor
 func (w *Task) Work() {
 	w.once.Do(func() { w.started++ })
 	w.gate.RLock()
@@ -25,7 +22,6 @@ func (w *Task) Work() {
 	w.ready.Done()
 }
 
-//schedtest:actor
 func (w *Task) Inspect() {
 	w.ready.Wait()
 	w.gate.Lock()
@@ -33,5 +29,3 @@ func (w *Task) Inspect() {
 	w.finished = int(n)
 	w.gate.Unlock()
 }
-
-//schedtest:scenario Pool Work*2 Inspect

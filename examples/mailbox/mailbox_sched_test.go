@@ -7,18 +7,26 @@ import (
 	"github.com/loov/schedtest"
 )
 
+//go:generate go run ../../cmd/schedgen
+//schedtest:scenario Delivery Mailbox.Receive Mailbox.Send
+//schedtest:scenario Contended Mailbox.Receive*2 Mailbox.Send*2
+//schedtest:scenario Stuck Mailbox.Receive
+//schedtest:scenario Timed Mailbox.Receive Mailbox.Send@1ms Mailbox.Send@2ms
+
 func TestBothOrders(t *testing.T) {
-	var box *MailboxControlled
-	stats := schedtest.Search(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
-		if !box.Received || !box.Sent {
-			t.Errorf("no delivery on %v", path)
-		}
-	}}, func(r *schedtest.Run) {
-		box = NewMailboxControlled(r)
-		r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, box) })
-		r.Go(func(a *schedtest.Actor) { new(SendFrame).Run(a, box) })
-		r.State = box.EncodeState
-	})
+	plan := newDelivery()
+	var delivered bool
+	plan.Check = func(s deliveryState) error {
+		delivered = s.World.Received && s.World.Sent
+		return nil
+	}
+	stats := schedtest.Test(t, plan, schedtest.Replay, schedtest.WithOptions(schedtest.Options{
+		Trace: func(path []schedtest.Choice) {
+			if !delivered {
+				t.Errorf("no delivery on %v", path)
+			}
+		},
+	}))
 	if stats.Runs != 2 {
 		t.Fatal(stats)
 	}
@@ -35,12 +43,12 @@ func TestNativeMailbox(t *testing.T) {
 		box.ready.L = &box.mu
 		r.Go(func(a *schedtest.Actor) {
 			if a.Step("receive") {
-				Receive(a, box)
+				box.Receive()
 			}
 		})
 		r.Go(func(a *schedtest.Actor) {
 			if a.Step("send") {
-				Send(a, box)
+				box.Send()
 			}
 		})
 	})
@@ -50,10 +58,10 @@ func TestNativeMailbox(t *testing.T) {
 }
 
 func TestCopies(t *testing.T) {
-	compare(t, NewDelivery())
-	compare(t, NewContended())
-	compare(t, NewTimed())
-	p := NewStuck()
+	compare(t, newDelivery())
+	compare(t, newContended())
+	compare(t, newTimed())
+	p := newStuck()
 	s := p.Resume(p.Initial, schedtest.Choice{})
 	if _, n := p.Offer(s, 0); n != 0 || p.Terminal(s) == nil {
 		t.Fatal(s)
@@ -95,7 +103,7 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 }
 
 func TestWaiterSymmetry(t *testing.T) {
-	m := NewContended()
+	m := newContended()
 	full := schedtest.Test(t, m)
 	reduced := schedtest.Test(t, m, schedtest.Symmetry, schedtest.VerifyReductions())
 	if reduced.States >= full.States {
@@ -105,12 +113,12 @@ func TestWaiterSymmetry(t *testing.T) {
 }
 
 func TestReversibleWaits(t *testing.T) {
-	m := NewContended()
+	m := newContended()
 	want := schedtest.Test(t, m, schedtest.Symmetry)
 	if got := schedtest.Test(t, m, schedtest.Compact, schedtest.Symmetry, schedtest.Audit); got != want {
 		t.Fatal(got, want)
 	}
-	timed := NewTimed()
+	timed := newTimed()
 	if got, want := schedtest.Test(t, timed, schedtest.Compact, schedtest.Audit), schedtest.Test(t, timed); got != want {
 		t.Fatal(got, want)
 	}

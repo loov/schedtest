@@ -1,14 +1,18 @@
 package barrier
 
 import (
-	"github.com/loov/schedtest"
 	"testing"
+
+	"github.com/loov/schedtest"
 )
 
+//go:generate go run ../../cmd/schedgen
+//schedtest:scenario Pool Task.Work*2 Task.Inspect
+
 func TestBarrier(t *testing.T) {
-	m := NewPool()
+	m := newPool()
 	m.Initial.World.ready.Add(2)
-	m.Check = func(s PoolState) error {
+	m.Check = func(s poolState) error {
 		if s.World.started > 1 || s.A1[0].PC < 0 && s.World.finished != 2 {
 			return schedtest.Violation("partial result")
 		}

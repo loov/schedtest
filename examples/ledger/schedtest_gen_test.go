@@ -4,7 +4,7 @@ package ledger
 
 import "github.com/loov/schedtest"
 
-func (w *Ledger) EncodeState(s *schedtest.State) {
+func encodeLedger(w *Ledger, s *schedtest.State) {
 	for i0 := range w.Accounts {
 		_ = i0
 		s.Uint64(uint64(w.Accounts[i0].Balance))
@@ -13,21 +13,21 @@ func (w *Ledger) EncodeState(s *schedtest.State) {
 	s.Uint64(uint64(w.Paid))
 }
 
-type DepositFrame struct {
+type depositFrame struct {
 	PC            int
 	V1_entryIndex int
 	V2_total      Amount
 	V3_ok         bool
 }
 
-func (f *DepositFrame) EncodeState(s *schedtest.State) {
+func (f *depositFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V1_entryIndex)
 	s.Uint64(uint64(f.V2_total))
 	s.Bool(f.V3_ok)
 }
 
-func (f *DepositFrame) Offer() (string, int) {
+func (f *depositFrame) Offer() (string, int) {
 	switch f.PC {
 	case 2:
 		return "record", 1
@@ -40,7 +40,7 @@ func (f *DepositFrame) Offer() (string, int) {
 	}
 }
 
-func (f *DepositFrame) Run(a *schedtest.Actor, w *Ledger) {
+func (f *depositFrame) Run(a *schedtest.Actor, w *Ledger) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
@@ -52,7 +52,7 @@ func (f *DepositFrame) Run(a *schedtest.Actor, w *Ledger) {
 	}
 }
 
-func (f *DepositFrame) Resume(w *Ledger, variant int) {
+func (f *depositFrame) Resume(w *Ledger, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -99,19 +99,19 @@ func (f *DepositFrame) Resume(w *Ledger, variant int) {
 			return
 		}
 	}
-	*f = DepositFrame{PC: -1}
+	*f = depositFrame{PC: -1}
 }
 
-type PaymentsState struct {
+type paymentsState struct {
 	World Ledger
-	A0    [2]DepositFrame
+	A0    [2]depositFrame
 }
 
-func NewPayments() schedtest.Plan[PaymentsState] {
-	var plan schedtest.Plan[PaymentsState]
+func newPayments() schedtest.Plan[paymentsState] {
+	var plan schedtest.Plan[paymentsState]
 	plan.Actors = 2
-	var observers schedtest.Observers[PaymentsState]
-	access := func(s *PaymentsState, id int) schedtest.Access {
+	var observers schedtest.Observers[paymentsState]
+	access := func(s *paymentsState, id int) schedtest.Access {
 		switch {
 		case id < 2:
 			switch s.A0[id-0].PC {
@@ -125,8 +125,8 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Access = func(s PaymentsState, id int) schedtest.Access { return access(&s, id) }
-	representative := func(s *PaymentsState, id int) bool {
+	plan.Access = func(s paymentsState, id int) schedtest.Access { return access(&s, id) }
+	representative := func(s *paymentsState, id int) bool {
 		if id >= 0 && id < 2 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -138,8 +138,8 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 		return true
 	}
 	observers.Representative = representative
-	plan.Representative = func(s PaymentsState, id int) bool { return representative(&s, id) }
-	plan.Canonical = func(s PaymentsState) PaymentsState {
+	plan.Representative = func(s paymentsState, id int) bool { return representative(&s, id) }
+	plan.Canonical = func(s paymentsState) paymentsState {
 		{
 			a := &s.A0
 			less := func(i, j int) bool {
@@ -166,21 +166,21 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 		}
 		return s
 	}
-	plan.Site = func(s PaymentsState, id int) string {
+	plan.Site = func(s paymentsState, id int) string {
 		switch {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Deposit actors.go:37", s.A0[id-0])
+				return schedtest.Location("Deposit ledger_sched_test.go:21", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Deposit actors.go:31", s.A0[id-0])
+				return schedtest.Location("Deposit ledger_sched_test.go:15", s.A0[id-0])
 			}
 			return "Deposit"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *PaymentsState, id int) (string, int) {
+	offer := func(s *paymentsState, id int) (string, int) {
 		switch {
 		case id < 2:
 			return s.A0[id-0].Offer()
@@ -188,8 +188,8 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s PaymentsState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *PaymentsState, c schedtest.Choice) {
+	plan.Offer = func(s paymentsState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *paymentsState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 2:
@@ -198,8 +198,8 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s PaymentsState, c schedtest.Choice) PaymentsState { apply(&s, c); return s }
-	plan.Mutation = &schedtest.Mutation[PaymentsState]{WritePercent: 75, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PaymentsState) {
+	plan.Resume = func(s paymentsState, c schedtest.Choice) paymentsState { apply(&s, c); return s }
+	plan.Mutation = &schedtest.Mutation[paymentsState]{WritePercent: 75, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *paymentsState) {
 		schedtest.TrackPart(j, &s.World.Accounts)
 		schedtest.TrackPart(j, &s.World.Paid)
 		for i := range s.A0 {
@@ -207,7 +207,7 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 		}
 	}}
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s PaymentsState, check func(PaymentsState) error) {
+	plan.Setup = func(r *schedtest.Run, s paymentsState, check func(paymentsState) error) {
 		w := &s.World
 		var part0 schedtest.Fragment
 		var part1 schedtest.Fragment

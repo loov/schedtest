@@ -14,10 +14,16 @@ func TestWorkflow(t *testing.T) {
 	for file, body := range map[string]string{
 		"go.mod": "module example.test/cli\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
 		"model_test.go": `package example
- import("testing";"github.com/loov/schedtest";"github.com/loov/schedtest/examples/race")
- func TestLost(t *testing.T){schedtest.Test(t,race.NewOverwrite())}
+ import("testing";"github.com/loov/schedtest")
+ func TestLost(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){
+ var x int
+ var done bool
+ s.Go("one",func(a *schedtest.Actor){a.Step("write");x=1})
+ s.Go("two",func(a *schedtest.Actor){a.Step("increment");x++; x++; done=true})
+ s.Invariant(func()bool{return !(done && x==1)})
+ })}
  func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Step("panic");panic("broken")})})}
- func TestOther(t *testing.T){schedtest.Test(t,race.NewCounter())}`,
+ func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){a.Step("ok")})})}`,
 	} {
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)

@@ -4,22 +4,22 @@ package counter
 
 import "github.com/loov/schedtest"
 
-func (w *Counter) EncodeState(s *schedtest.State) {
+func encodeCounter(w *Counter, s *schedtest.State) {
 	s.Int(w.Count)
 	s.Int(w.Writes)
 }
 
-type IncrementFrame struct {
+type incrementFrame struct {
 	PC     int
 	V0_old int
 }
 
-func (f *IncrementFrame) EncodeState(s *schedtest.State) {
+func (f *incrementFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_old)
 }
 
-func (f *IncrementFrame) Offer() (string, int) {
+func (f *incrementFrame) Offer() (string, int) {
 	switch f.PC {
 	case 2:
 		return "write", 1
@@ -34,7 +34,7 @@ func (f *IncrementFrame) Offer() (string, int) {
 	}
 }
 
-func (f *IncrementFrame) Run(a *schedtest.Actor, w *Counter) {
+func (f *incrementFrame) Run(a *schedtest.Actor, w *Counter) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
@@ -46,7 +46,7 @@ func (f *IncrementFrame) Run(a *schedtest.Actor, w *Counter) {
 	}
 }
 
-func (f *IncrementFrame) Resume(w *Counter, variant int) {
+func (f *incrementFrame) Resume(w *Counter, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -80,20 +80,20 @@ func (f *IncrementFrame) Resume(w *Counter, variant int) {
 			return
 		}
 	}
-	*f = IncrementFrame{PC: -1}
+	*f = incrementFrame{PC: -1}
 }
 
-type PickFrame struct {
+type pickFrame struct {
 	PC   int
 	V0_n int
 }
 
-func (f *PickFrame) EncodeState(s *schedtest.State) {
+func (f *pickFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_n)
 }
 
-func (f *PickFrame) Offer() (string, int) {
+func (f *pickFrame) Offer() (string, int) {
 	switch f.PC {
 	case 1:
 		return "pause", 1
@@ -106,7 +106,7 @@ func (f *PickFrame) Offer() (string, int) {
 	}
 }
 
-func (f *PickFrame) Run(a *schedtest.Actor, w *Counter) {
+func (f *pickFrame) Run(a *schedtest.Actor, w *Counter) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
@@ -118,7 +118,7 @@ func (f *PickFrame) Run(a *schedtest.Actor, w *Counter) {
 	}
 }
 
-func (f *PickFrame) Resume(w *Counter, variant int) {
+func (f *pickFrame) Resume(w *Counter, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -149,5 +149,5 @@ func (f *PickFrame) Resume(w *Counter, variant int) {
 			return
 		}
 	}
-	*f = PickFrame{PC: -1}
+	*f = pickFrame{PC: -1}
 }

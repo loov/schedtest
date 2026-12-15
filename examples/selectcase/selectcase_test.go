@@ -8,14 +8,14 @@ import (
 )
 
 func TestSelect(t *testing.T) {
-	p := NewDelivery()
+	p := newDelivery()
 	type outcome struct {
 		path  string
 		value int
 	}
 	var paths []outcome
 	var value int
-	p.Check = func(s DeliveryState) error {
+	p.Check = func(s deliveryState) error {
 		h := s.World.history
 		if h.N != 1 {
 			value = 0
@@ -61,9 +61,9 @@ func TestSelectAgainstGo(t *testing.T) {
 			want = -1
 		}
 
-		plan := NewDelivery()
+		plan := newDelivery()
 		var got []int
-		plan.Check = func(s DeliveryState) error {
+		plan.Check = func(s deliveryState) error {
 			h := s.World.history
 			got = h.Data[:h.N]
 			return nil
@@ -78,9 +78,9 @@ func TestSelectAgainstGo(t *testing.T) {
 }
 
 func TestHandoff(t *testing.T) {
-	m := NewHandoff()
-	var got HandoffState
-	m.Check = func(s HandoffState) error { got = s; return nil }
+	m := newHandoff()
+	var got handoffState
+	m.Check = func(s handoffState) error { got = s; return nil }
 	if _, err := m.Explore(schedtest.Options{Schedule: "0,1,2,0"}); err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestHandoff(t *testing.T) {
 }
 
 func TestPipeline(t *testing.T) {
-	m := NewPipeline()
+	m := newPipeline()
 	full := schedtest.Test(t, m, schedtest.VerifyReductions())
 	if s := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay); s.States != full.States || s.Runs != full.Runs {
 		t.Fatal(s, full)

@@ -3,8 +3,6 @@ package rowbuffer
 
 import "sync"
 
-//go:generate go run ../../cmd/schedgen -in actors.go -out frames.go
-
 const (
 	rows     = 3
 	capacity = 2
@@ -25,7 +23,6 @@ type Buffer struct {
 	stoppedWrites [2]int
 }
 
-//schedtest:actor
 func (b *Buffer) Write() {
 	b.mu.Lock()
 	column := b.writers
@@ -50,7 +47,6 @@ func (b *Buffer) Write() {
 	}
 }
 
-//schedtest:actor
 func (b *Buffer) Read() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -80,7 +76,6 @@ func (b *Buffer) stop() {
 	b.ready.Broadcast()
 }
 
-//schedtest:actor
 func (b *Buffer) Cancel() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -90,7 +85,6 @@ func (b *Buffer) Cancel() {
 	}
 }
 
-//schedtest:actor
 func (b *Buffer) Timeout() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -99,6 +93,3 @@ func (b *Buffer) Timeout() {
 		b.stop()
 	}
 }
-
-//schedtest:scenario Transfer Write*2 Read*2
-//schedtest:scenario Interruptible Write*2 Read*2 Cancel Timeout@1ms

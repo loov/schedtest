@@ -11,15 +11,15 @@ import (
 func TestExamplesCurrent(t *testing.T) {
 	for _, name := range []string{"counter", "mailbox", "race", "selectcase", "ledger", "barrier", "indexed", "rowbuffer"} {
 		dir := filepath.Join("..", "..", "examples", name)
-		src, err := os.ReadFile(filepath.Join(dir, "actors.go"))
+		src, dir, err := load(dir, filepath.Join(dir, DefaultOutput), true)
 		if err != nil {
 			t.Fatal(err)
 		}
-		generated, err := compile("actors.go", src)
+		generated, err := (Options{Tests: true}).build(src, dir)
 		if err != nil {
 			t.Fatal(err)
 		}
-		want, err := os.ReadFile(filepath.Join(dir, "frames.go"))
+		want, err := os.ReadFile(filepath.Join(dir, DefaultOutput))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -83,7 +83,7 @@ func TestLiveAcrossStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame := strings.Split(strings.Split(string(code), "type RunFrame")[1], "func ")[0]
+	frame := strings.Split(strings.Split(string(code), "type runFrame")[1], "func ")[0]
 	if strings.Contains(frame, "tmp") || !strings.Contains(frame, "old") || !bytes.Contains(code, []byte("f.V1_old = 0")) {
 		t.Fatal(string(code))
 	}
@@ -98,7 +98,7 @@ func TestStateEncoder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"cap(", "len(", "== nil", ".name", ".size", ".Active", "EncodeState"} {
+	for _, part := range []string{"cap(", "len(", "== nil", ".name", ".size", ".Active", "encodeWorld"} {
 		if !bytes.Contains(code, []byte(part)) {
 			t.Fatal(part, string(code))
 		}
@@ -198,7 +198,7 @@ func TestPackageMethods(t *testing.T) {
 		}
 	}
 	for range 2 {
-		if err := (Options{}).Generate(dir, filepath.Join(dir, "frames.go")); err != nil {
+		if err := (Options{}).Generate(dir, filepath.Join(dir, DefaultOutput)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -211,7 +211,7 @@ func TestNativeMethods(t *testing.T) {
  func(b *Box) Get(i int)(int,error){b.m.Lock();defer b.m.Unlock();return b.x+i,nil}
  func(b *Box) Internal(){b.x++}
  `))
-	if err != nil || !bytes.Contains(code, []byte("ScheduledGet")) || bytes.Contains(code, []byte("ScheduledInternal")) {
+	if err != nil || !bytes.Contains(code, []byte("scheduledBoxGet")) || bytes.Contains(code, []byte("scheduledBoxInternal")) {
 		t.Fatal(err, string(code))
 	}
 }
@@ -291,7 +291,7 @@ func TestTestOnlyEncoders(t *testing.T) {
 		"probe_test.go": `package demo
  import "github.com/loov/schedtest"
  type locals struct{wait bool}
- func save(s *schedtest.State,w *Model,l *locals){ w.EncodeState(s);l.EncodeState(s) }`,
+ func save(s *schedtest.State,w *Model,l *locals){ encodeModel(w,s);encodeLocals(l,s) }`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -343,7 +343,7 @@ func TestExplain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ScheduledGet", "Box.mu", "Box.items", "Box.note", "box.go:"} {
+	for _, want := range []string{"scheduledBoxGet", "Box.mu", "Box.items", "Box.note", "box.go:"} {
 		if !strings.Contains(report, want) {
 			t.Fatal(report)
 		}

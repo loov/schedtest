@@ -33,7 +33,7 @@ func run(args []string) error {
 	out := flags.String("out", "", "new failure JSON file")
 	cpu := flags.String("cpu", "cpu.out", "CPU profile for a single package")
 	native := flags.String("native", "", "receiver type to explain")
-	tests := flags.Bool("tests", false, "include same-package test files when explaining")
+	tests := flags.Bool("tests", true, "include same-package test files when explaining")
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}

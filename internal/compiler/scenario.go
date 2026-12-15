@@ -59,7 +59,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 		s.fail(fn, "expected func(*schedtest.Scenario)")
 	}
 	q := scenario{name: fn.Name.Name}
-	world := program{queued: marked(fn.Doc, "queued"), source: s, world: q.name + "World", names: map[types.Object]string{}}
+	world := program{queued: marked(fn.Doc, "queued"), source: s, world: lowerFirst(q.name) + "World", names: map[types.Object]string{}}
 	for _, st := range fn.Body.List {
 		if alloc, ok := st.(*ast.AssignStmt); ok && q.count == 0 {
 			world.allocate(alloc)
@@ -143,7 +143,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			if label == nil || label.Kind() != constant.String {
 				s.fail(call, "expected constant actor name")
 			}
-			p := &program{queued: world.queued, source: s, name: fmt.Sprintf("%sActor%d", q.name, len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
+			p := &program{queued: world.queued, source: s, name: fmt.Sprintf("%sActor%d", lowerFirst(q.name), len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
 			a := s.info.TypeOf(lit).(*types.Signature).Params().At(0)
 			p.names[a] = "a"
 			p.private(lit.Body)
@@ -259,7 +259,7 @@ func (q *scenario) dispatch(b *bytes.Buffer, body func(group, string) string) {
 
 func (q *scenario) write(b *bytes.Buffer) {
 	p := q.groups[0].actor
-	state := q.name + "State"
+	state := lowerFirst(q.name) + "State"
 	fmt.Fprintf(b, "type %s struct{World %s\n", state, p.snapshot())
 	for j, g := range q.groups {
 		if g.delay != 0 {
@@ -267,7 +267,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 		}
 		fmt.Fprintf(b, "A%d [%d]%sFrame\n", j, g.n, g.actor.name)
 	}
-	fmt.Fprintf(b, "}\nfunc New%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", q.name, state, state, q.count)
+	fmt.Fprintf(b, "}\nfunc new%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", upperFirst(q.name), state, state, q.count)
 	for _, a := range p.allocations {
 		if a.initial != 0 {
 			fmt.Fprintf(b, "plan.Initial.World.%s.N=%d\n", a.field, a.initial)

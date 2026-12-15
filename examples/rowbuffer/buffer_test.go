@@ -1,0 +1,48 @@
+package rowbuffer
+
+import (
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+var expected = [rows][2]int{{10, 11}, {20, 21}, {30, 31}}
+
+// Run the original methods with sync.Cond. Start the second writer last
+// so both conditions have waiters when a stop arrives.
+func TestNative(t *testing.T) {
+	for _, name := range []string{"complete", "cancelled", "timeout"} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var b Buffer
+				b.ready.L = &b.mu
+				b.space.L = &b.mu
+				var wg sync.WaitGroup
+				wg.Go(b.Write)
+				wg.Go(b.Read)
+				wg.Go(b.Read)
+				synctest.Wait()
+				if b.written != [2]int{capacity, 0} {
+					t.Fatal(b.written)
+				}
+				switch name {
+				case "complete":
+					wg.Go(b.Write)
+				case "cancelled":
+					b.Cancel()
+				case "timeout":
+					time.AfterFunc(time.Millisecond, b.Timeout)
+				}
+				wg.Wait()
+				if name == "complete" {
+					if b.output != expected || b.reason != "" {
+						t.Fatal(b.output, b.reason)
+					}
+				} else if b.reason != name || b.next != 0 {
+					t.Fatal(b.reason, b.next)
+				}
+			})
+		})
+	}
+}
