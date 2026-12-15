@@ -11,7 +11,6 @@ import (
 type page [16]word
 
 const pageShift = 4
-const rootShift = 16 // 20 bits of address space, including the leaf offset
 
 func (p *program) intern(data page) word {
 	if id, ok := p.pages[data]; ok {
@@ -34,8 +33,12 @@ func (s *image) pageAt(addr word) *page {
 	if b := s.dirty[addr>>pageShift]; b != nil {
 		return b
 	}
+	// Pages above the current root read as zero.
+	if addr>>(s.shift+pageShift) != 0 {
+		return &s.blocks[0]
+	}
 	id := s.root
-	for shift := rootShift; shift > 0 && id != 0; shift -= pageShift {
+	for shift := s.shift; shift > 0 && id != 0; shift -= pageShift {
 		id = s.blocks[id][addr>>shift&15]
 	}
 	return &s.blocks[id]
@@ -114,7 +117,28 @@ func (s *image) commitPages() {
 			addresses = append(addresses, index<<pageShift)
 		}
 		slices.Sort(addresses)
-		s.root = s.replace(s.root, rootShift, addresses)
+		// Grow only far enough to reach the highest write. Removing
+		// empty levels after a clear restores the original state key.
+		high := addresses[len(addresses)-1]
+		if s.shift == 0 {
+			s.shift = pageShift
+		}
+		for high>>(s.shift+pageShift) != 0 {
+			s.root = s.intern(page{s.root})
+			s.shift += pageShift
+		}
+		s.root = s.replace(s.root, int(s.shift), addresses)
+		for s.shift > pageShift {
+			parent := &s.blocks[s.root]
+			if !slices.Equal(parent[1:], s.blocks[0][1:]) {
+				break
+			}
+			s.root = parent[0]
+			s.shift -= pageShift
+		}
+		if s.root == 0 {
+			s.shift = 0
+		}
 		s.dirty = nil
 	}
 }

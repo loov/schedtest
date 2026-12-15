@@ -44,8 +44,8 @@ func TestSiblingPages(t *testing.T) {
 			s.store(i*16, i+30)
 		}
 		s.commitPages()
-		// Zero page, five leaves and four ancestors.
-		if len(p.blocks) != 10 {
+		// Zero page, five leaves and one parent.
+		if len(p.blocks) != 7 {
 			t.Fatal(len(p.blocks))
 		}
 		if start == 0 {
@@ -74,5 +74,41 @@ func TestRegisterSnapshots(t *testing.T) {
 	dense := save(8, 7, 6, 5, 4, 3, 2, 1)
 	if len(p.values[diff]) != 2 || len(p.values[dense]) != 8 || save(1, 2, 3, 4, 5, 6, 7, 8) != base {
 		t.Fatal(p.values)
+	}
+}
+
+func BenchmarkSmallHeap(b *testing.B) {
+	p := &program{pages: map[page]word{}}
+	p.intern(page{})
+	s := &image{program: p}
+	for b.Loop() {
+		s.store(31, (s.load(31)+1)%256)
+		s.commitPages()
+	}
+	b.ReportMetric(float64(len(p.blocks)), "pages")
+}
+
+func TestRootHeight(t *testing.T) {
+	p := &program{pages: map[page]word{}}
+	p.intern(page{})
+	s := &image{program: p}
+	s.store(17, 9)
+	s.commitPages()
+	root := s.root
+	for _, addr := range []word{273, 4113, 65553, maxWords - 1} {
+		child := s.fork(-1)
+		if child.load(addr) != 0 {
+			t.Fatal("high address aliases a low page", addr)
+		}
+		child.store(addr, 1)
+		child.commitPages()
+		if child.load(17) != 9 || child.load(addr) != 1 || s.load(addr) != 0 {
+			t.Fatal(addr)
+		}
+		child.store(addr, 0)
+		child.commitPages()
+		if child.root != root || child.shift != s.shift {
+			t.Fatal("failed to restore root", addr)
+		}
 	}
 }

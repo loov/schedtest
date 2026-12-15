@@ -109,6 +109,7 @@ type image struct {
 	actors    []thread
 	now       word
 	timers    []timer
+	shift     uint8
 	violation bool
 	failure   string
 	tracking  *scheduler.Access
@@ -225,7 +226,7 @@ func (s *image) seal() word {
 func (s *image) snapshot() []byte { return s.snapshotKey(s.seal()) }
 func (s *image) snapshotKey(layout word) []byte {
 	parts := slices.Grow(s.parts[:0], 7+4*len(s.actors)+2*len(s.timers))
-	parts = append(parts, layout, s.size, s.first, s.root, s.now, s.str(s.failure), flag(s.violation))
+	parts = append(parts, layout, s.size, s.first, s.root<<5|word(s.shift), s.now, s.str(s.failure), flag(s.violation))
 	for i := range s.actors {
 		t := &s.actors[i]
 		// Wait addresses can move or be cleared by a different actor.
