@@ -3,10 +3,13 @@ package schedtest
 import (
 	"flag"
 	"fmt"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
+	"testing"
 	"time"
 )
 
@@ -64,6 +67,7 @@ func unavailable(j int, c Choice) error {
 // Failure records a path ending in a violation, panic or search error.
 // Path is the original trace. Shorter, when present, reproduces the error.
 type Failure struct {
+	needsStop     bool
 	requested     []Choice
 	Run           int
 	Cause         error
@@ -172,36 +176,84 @@ func changes(b *strings.Builder, name string, a, z reflect.Value) {
 	}
 }
 
+// Bound the cost of trying shorter schedules. Discard candidates that
+// diverge, run out of choices or fail a different invariant.
+func (f *Failure) minimize(retry func([]Choice) *Failure) {
+	// Removing a step can leave a native waiter blocked forever.
+	if f.needsStop || f.requested != nil {
+		return
+	}
+	switch f.Cause.(type) {
+	case Violation, Deadlock:
+	default:
+		return
+	}
+	path := f.Path
+	budget := 256
+	for size := len(path) / 2; size > 0 && budget > 0; size /= 2 {
+		for j := 0; j+size <= len(path) && budget > 0; {
+			budget--
+			candidate := slices.Delete(slices.Clone(path), j, j+size)
+			other := retry(candidate)
+			if other != nil && other.Cause == f.Cause && len(other.Path) < len(path) {
+				path = other.Path
+				f.Shorter = path
+				f.Details = other.Details
+			} else {
+				j += size
+			}
+		}
+	}
+}
+
+func runScenario(t *testing.T, o Options, setup func(*Run)) (Stats, error) {
+	stats, err := search(t, o, setup)
+	if f, ok := err.(*Failure); ok {
+		f.minimize(func(path []Choice) *Failure {
+			if len(path) == 0 {
+				return nil
+			}
+			_, err := search(t, Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps}, setup)
+			failed, _ := err.(*Failure)
+			return failed
+		})
+	}
+	return stats, err
+}
+
 // Diagnose only machines with source information. Keep user callbacks
-// on ordinary machines single-shot. Bound retries on long counterexamples.
+// on ordinary machines single-shot.
 func (m Machine[S]) diagnose(f *Failure, shrink bool) {
 	if m.Site == nil || len(f.Path) == 0 {
 		return
 	}
+	if shrink {
+		f.minimize(func(candidate []Choice) *Failure {
+			var actual []Choice
+			err := m.follow(candidate, new(Stats), &actual, nil)
+			return &Failure{Cause: err, Path: actual}
+		})
+	}
 	path := f.Path
-	switch f.Cause.(type) {
-	case Violation, Deadlock:
-		if shrink {
-			budget := 256
-			for size := len(path) / 2; size > 0 && budget > 0; size /= 2 {
-				for j := 0; j+size <= len(path) && budget > 0; {
-					budget--
-					candidate := slices.Delete(slices.Clone(path), j, j+size)
-					var actual []Choice
-					err := m.follow(candidate, new(Stats), &actual, nil)
-					if err != nil && reflect.TypeOf(err) == reflect.TypeOf(f.Cause) && err.Error() == f.Cause.Error() && len(actual) < len(path) {
-						path = actual
-						f.Shorter = actual
-					} else {
-						j += size
-					}
-				}
-			}
-		}
+	if f.Shorter != nil {
+		path = f.Shorter
 	}
 	var b strings.Builder
 	m.follow(path, new(Stats), new([]Choice), &b)
 	f.Details = b.String()
+}
+
+type sourceSite struct {
+	name string
+	pc   uintptr
+}
+
+func (site sourceSite) String() string {
+	if site.pc == 0 {
+		return site.name
+	}
+	frame, _ := runtime.CallersFrames([]uintptr{site.pc}).Next()
+	return fmt.Sprintf("%s %s:%d", site.name, filepath.Base(frame.File), frame.Line)
 }
 
 // Location renders the selected frame before a step, including unchanged

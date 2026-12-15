@@ -1,9 +1,10 @@
-// Package schedtest explores goroutine schedules in Go tests. Each run
-// starts in a fresh testing/synctest bubble. Actors mark where the
-// scheduler can switch between them.
+// Package schedtest explores goroutine schedules in Go tests. Test runs a
+// Scenario in a fresh testing/synctest bubble for each path. For a
+// generated Plan, Test copies the state at each branch.
 //
-// Replay requires repeatable setup and choices. Go decides the order of
-// goroutines that wake together inside a step.
+// The scheduler chooses among the steps that actors offer. Go decides the
+// order of goroutines that wake together inside a step. Keep setup and
+// choices deterministic so failures replay.
 package schedtest
 
 import (
@@ -33,7 +34,7 @@ type Options struct {
 type Stats struct {
 	Runs, Steps int
 	States      int  // distinct states recorded by the search
-	Complete    bool // false when MaxRuns left paths unexplored
+	Complete    bool // false for a limited, failed or single-schedule run
 }
 
 // Choice identifies one scheduled operation. Actor is the zero-based
@@ -87,7 +88,7 @@ func (d decision) selected() Choice {
 type explorer struct {
 	Stats
 	route      []Choice
-	sites      []string
+	sites      []sourceSite
 	exhaustive bool
 	seen       map[uint64]bool
 	path       []decision
@@ -111,6 +112,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 		return Stats{}, parseErr
 	}
 	var scratch State
+	var needsStop bool
 	x := explorer{route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool)}
 	for {
 		x.Runs++
@@ -121,6 +123,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 			defer catchPanic(&err)
 			r := &Run{scratch: &scratch}
 			err = x.run(r, opts.MaxSteps, setup)
+			needsStop = needsStop || r.nativeWait && r.Stop == nil
 		})
 		x.States = len(x.seen)
 		// Release large buffers between runs.
@@ -136,9 +139,9 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 				opts.Trace(slices.Clone(path))
 			}
 			if err != nil {
-				f := &Failure{Run: x.Runs, Cause: err, Path: path, requested: route}
+				f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route}
 				for i, site := range x.sites {
-					if i < len(path) && site != "" {
+					if i < len(path) && site.name != "" {
 						f.Details += fmt.Sprintf("\n  %d. %s %s", i+1, path[i], site)
 					}
 				}
@@ -234,10 +237,10 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		c := d.selected()
 		if c.Actor >= 0 && r.actors[c.Actor].name != "" {
 			for len(x.sites) <= x.depth {
-				x.sites = append(x.sites, "")
+				x.sites = append(x.sites, sourceSite{})
 			}
 			a := r.actors[c.Actor]
-			x.sites[x.depth] = a.name + " " + a.site
+			x.sites[x.depth] = sourceSite{a.name, a.site}
 		}
 		// Include the state that started a time-only cycle. Otherwise
 		// pruning could hide a timer returning directly to that state.

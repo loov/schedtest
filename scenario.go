@@ -40,7 +40,7 @@ func (s *Scenario) Invariant(ok func() bool) {
 			}
 		}
 		if !ok() {
-			return fmt.Errorf("invariant failed at %s:%d", filepath.Base(file), line)
+			return Violation(fmt.Sprintf("%s:%d", filepath.Base(file), line))
 		}
 		return nil
 	}
@@ -59,7 +59,7 @@ func (p Plan[S]) test(t *testing.T, o Options) Stats {
 		if p.Setup == nil {
 			t.Fatal("schedtest: missing replay setup")
 		}
-		stats, err := search(t, o, func(r *Run) { p.Setup(r, p.Initial, p.Check) })
+		stats, err := runScenario(t, o, func(r *Run) { p.Setup(r, p.Initial, p.Check) })
 		if err != nil {
 			if f, ok := err.(*Failure); ok {
 				p.diagnose(f, false)
@@ -94,7 +94,11 @@ func Test(t *testing.T, scenario any, options ...Option) Stats {
 	}
 	switch s := scenario.(type) {
 	case func(*Scenario):
-		return Search(t, opts, func(r *Run) { r.scenario = true; s(&Scenario{r}) })
+		stats, err := runScenario(t, opts, func(r *Run) { r.scenario = true; s(&Scenario{r}) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return stats
 	case interface {
 		test(*testing.T, Options) Stats
 	}:

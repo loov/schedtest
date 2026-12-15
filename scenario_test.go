@@ -1,6 +1,9 @@
 package schedtest
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestScenario(t *testing.T) {
 	n := 0
@@ -36,4 +39,32 @@ func TestTimerCancellation(t *testing.T) {
 	Test(t, func(s *Scenario) {
 		s.AfterFunc("alarm", 0, func(a *Actor) { a.Step("later"); panic("ran cancelled operation") })
 	}, WithOptions(Options{Schedule: "0"}))
+}
+
+func TestShortNativeFailure(t *testing.T) {
+	_, err := runScenario(t, Options{}, func(r *Run) {
+		s := Scenario{r}
+		var wrong bool
+		s.Go("unrelated", func(a *Actor) { a.Step("pause") })
+		s.Go("offender", func(a *Actor) { a.Step("break"); wrong = true })
+		s.Invariant(func() bool { return !wrong })
+	})
+	f, ok := err.(*Failure)
+	if !ok || Schedule(f.Shorter) != "1" || !strings.Contains(f.Details, "offender scenario_test.go:") || strings.Contains(f.Details, "unrelated") {
+		t.Fatal(err)
+	}
+}
+
+func TestNativeWaitDiagnostic(t *testing.T) {
+	_, err := runScenario(t, Options{}, func(r *Run) {
+		s := Scenario{r}
+		done := make(chan struct{})
+		received := false
+		s.Go("wait", func(a *Actor) { a.Step("receive"); <-done; received = true })
+		s.Go("close", func(a *Actor) { a.Step("signal"); close(done) })
+		s.Invariant(func() bool { return !received })
+	})
+	if err == nil || !strings.Contains(err.Error(), "invariant failed") {
+		t.Fatal(err)
+	}
 }

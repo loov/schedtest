@@ -2,7 +2,7 @@ package schedtest
 
 import (
 	"fmt"
-	"path/filepath"
+
 	"runtime"
 	"runtime/debug"
 	"testing/synctest"
@@ -13,6 +13,7 @@ import (
 // setup. The scheduler calls the callbacks while the actors are blocked or
 // have returned.
 type Run struct {
+	nativeWait bool
 	// Before runs just before the chosen operation. Check runs after the
 	// operation and any goroutines it woke have blocked or returned.
 	Before func(Choice)
@@ -68,7 +69,7 @@ type Actor struct {
 
 type offer struct {
 	code     uint64
-	site     string
+	site     uintptr
 	label    string
 	variants int
 	lock     *Mutex
@@ -110,8 +111,9 @@ func (a *Actor) choose(label string, n int) int {
 	}
 	o := offer{label: label, variants: n}
 	if a.name != "" {
-		_, file, line, _ := runtime.Caller(2)
-		o.site = fmt.Sprintf("%s:%d", filepath.Base(file), line)
+		var pc [1]uintptr
+		runtime.Callers(3, pc[:])
+		o.site = pc[0]
 	}
 	return a.park(o)
 }
@@ -165,6 +167,7 @@ func (r *Run) settle() {
 				}
 			}
 		default: // blocked inside an operation
+			r.nativeWait = true
 		}
 	}
 }
