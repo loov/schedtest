@@ -507,6 +507,9 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 	case *ssa.ChangeType:
 		return v.eval(i.X)
 	case *ssa.Convert:
+		if pointerCast(i) != nil {
+			return v.eval(i.X)
+		}
 		from, ok := i.X.Type().Underlying().(*types.Basic)
 		to, ok2 := i.Type().Underlying().(*types.Basic)
 		if !ok || !ok2 || from.Info()&types.IsInteger == 0 || to.Info()&types.IsInteger == 0 {

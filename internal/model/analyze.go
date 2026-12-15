@@ -34,6 +34,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}
 	var issues []string
+	var pointer types.Type
 	var visit func(*ssa.Function, []string)
 	visit = func(fn *ssa.Function, path []string) {
 		if seen[fn] {
@@ -72,6 +73,14 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && types.NewMethodSet(box.Type()).Len() > 0 {
 					a.hasBacking = true
 					a.methods(box, visit, path, report)
+				}
+				if conv, ok := ins.(*ssa.Convert); ok {
+					if t := pointerCast(conv); t != nil {
+						if pointer != nil && !types.Identical(pointer, t) {
+							report("unsafe.Pointer conversions require a single pointer type")
+						}
+						pointer = t
+					}
 				}
 				if reason := unsupported(ins); reason != "" {
 					report(reason)
@@ -159,6 +168,21 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 	return a, nil
 }
 
+// The copied heap uses word offsets, so pointer arithmetic and
+// reinterpreting one object layout as another are invalid.
+func pointerCast(i *ssa.Convert) types.Type {
+	from, to := i.X.Type().Underlying(), i.Type().Underlying()
+	if to == types.Typ[types.UnsafePointer] {
+		from, to = to, from
+	}
+	if from == types.Typ[types.UnsafePointer] {
+		if ptr, ok := to.(*types.Pointer); ok {
+			return ptr
+		}
+	}
+	return nil
+}
+
 func unsupported(ins ssa.Instruction) string {
 	switch i := ins.(type) {
 	case *ssa.Range:
@@ -177,6 +201,9 @@ func unsupported(ins ssa.Instruction) string {
 	case *ssa.UnOp:
 		return ""
 	case *ssa.Convert:
+		if pointerCast(i) != nil {
+			return ""
+		}
 		from, ok := i.X.Type().Underlying().(*types.Basic)
 		to, ok2 := i.Type().Underlying().(*types.Basic)
 		if ok && ok2 && from.Info()&types.IsInteger != 0 && to.Info()&types.IsInteger != 0 {

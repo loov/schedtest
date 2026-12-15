@@ -240,7 +240,9 @@ name in `Config.Sentinels`.
 - Integer functions in `sync/atomic`, typed integers, `atomic.Bool` and
   `atomic.Pointer[T]`. Operations in actors are sequentially consistent
   scheduling points. Setup and invariant reads run without yielding.
-  `atomic.Value` and unsafe pointer conversions are outside the model.
+  The pointer functions support round trips through `unsafe.Pointer`
+  for one concrete pointer type per scenario. Pointer arithmetic,
+  integer casts of pointers and `atomic.Value` are outside the model.
 - Buffered and unbuffered channels, close, comma-ok receives and select.
   Each ready case and unbuffered partner is a choice. Setup must not block.
 - `context.Background`, `TODO`, `WithCancel`, `WithTimeout`, `WithDeadline`

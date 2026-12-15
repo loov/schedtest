@@ -119,6 +119,10 @@ func (g *collector) fields(t types.Type, data []word) {
 		return
 	}
 	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		if u.Kind() == types.UnsafePointer {
+			data[0] = g.address(data[0])
+		}
 	case *types.Map, *types.Chan:
 		data[0] = g.address(data[0])
 	case *types.Interface:
@@ -198,6 +202,10 @@ func (p *program) indexRoots(base word, t types.Type, count word) {
 		p.roots = append(p.roots, rootCell{base, t})
 	default:
 		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			if u.Kind() == types.UnsafePointer {
+				p.roots = append(p.roots, rootCell{base, t})
+			}
 		case *types.Pointer, *types.Map, *types.Chan, *types.Interface, *types.Slice, *types.Signature:
 			p.roots = append(p.roots, rootCell{base, t})
 		case *types.Array:

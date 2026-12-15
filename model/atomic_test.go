@@ -3,6 +3,7 @@ package model_test
 import (
 	"sync/atomic"
 	"testing"
+	"unsafe"
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/model"
@@ -59,5 +60,44 @@ func TestAtomicPointer(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.Search(t, schedtest.Options{})
+	}
+}
+
+func TestNodePublication(t *testing.T) {
+	type node struct {
+		next unsafe.Pointer
+		n    int
+	}
+	for _, cfg := range []model.Config{{}, {Compare: true}} {
+		m, err := cfg.Compile(func(s *schedtest.Scenario) {
+			var head unsafe.Pointer
+			s.Go(func() {
+				atomic.StorePointer(&head, unsafe.Pointer(&node{n: 1}))
+				atomic.StorePointer(&head, unsafe.Pointer(&node{n: 2}))
+				x := &node{n: 3}
+				x.next = atomic.SwapPointer(&head, unsafe.Pointer(x))
+				y := (*node)(atomic.LoadPointer(&head))
+				if y != x || (*node)(y.next).n != 2 {
+					panic("broken link")
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Search(t, schedtest.Options{})
+	}
+}
+
+func TestPointerReinterpretation(t *testing.T) {
+	_, err := model.Compile(func(s *schedtest.Scenario) {
+		s.Go(func() {
+			var x int64
+			p := unsafe.Pointer(&x)
+			*(*uint64)(p) = 1
+		})
+	})
+	if err == nil {
+		t.Fatal("accepted different layouts through unsafe.Pointer")
 	}
 }

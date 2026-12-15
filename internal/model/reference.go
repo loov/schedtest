@@ -54,7 +54,7 @@ func (s *image) difference(other *image) string {
 	for _, obj := range s.objects[:s.fixed] {
 		for i := range obj.size {
 			_, typ := field(obj.elem, i%width(obj.elem))
-			if _, ok := typ.Underlying().(*types.Basic); !ok {
+			if basic, ok := typ.Underlying().(*types.Basic); !ok || basic.Kind() == types.UnsafePointer {
 				continue
 			}
 			addr := obj.base + i
