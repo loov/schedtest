@@ -33,8 +33,14 @@ func (v *vm) sentinel(g *ssa.Global) word {
 	if id, ok := v.sentinels[g]; ok {
 		return id
 	}
+	id := word(len(v.sentinels) + 1)
+	v.sentinels[g] = id
+	return id
+}
+
+func isSentinel(g *ssa.Global) bool {
 	if !types.Identical(g.Type().Underlying().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
-		panic("unsupported mutable global " + g.String())
+		return false
 	}
 	known := g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF"
 	if init := g.Pkg.Func("init"); init != nil {
@@ -49,12 +55,7 @@ func (v *vm) sentinel(g *ssa.Global) word {
 			}
 		}
 	}
-	if !known {
-		panic("expected an errors.New sentinel: " + g.String())
-	}
-	id := word(len(v.sentinels) + 1)
-	v.sentinels[g] = id
-	return id
+	return known
 }
 
 func (v *vm) builtin(name string, args []ssa.Value) word {

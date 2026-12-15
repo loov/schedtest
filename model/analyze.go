@@ -53,6 +53,13 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					if op == nil {
 						continue
 					}
+					if global, ok := (*op).(*ssa.Global); ok {
+						load, ok := ins.(*ssa.UnOp)
+						if !ok || load.Op != token.MUL || !isSentinel(global) {
+							report("unsupported mutable global " + global.String())
+						}
+						continue
+					}
 					target, ok := (*op).(*ssa.Function)
 					if !ok {
 						continue

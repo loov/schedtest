@@ -3,8 +3,9 @@ package model
 import (
 	"fmt"
 	"go/types"
-	"golang.org/x/tools/go/ssa"
 	"strings"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func testHandle(t types.Type) bool {

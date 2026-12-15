@@ -20,10 +20,13 @@ func fixedCode(n int) string {
 	return "fixed"
 }
 
+var sharedCounter int
+
 func TestPreflight(t *testing.T) {
 	_, err := model.Compile(func(s *schedtest.Scenario) {
 		s.Go("bad", func(a *schedtest.Actor) {
 			if a.Index() > 0 {
+				sharedCounter++
 				_ = externalCode()
 			}
 			ch := make(chan int)
@@ -33,7 +36,7 @@ func TestPreflight(t *testing.T) {
 	if err == nil {
 		t.Fatal("missing errors")
 	}
-	for _, want := range []string{"analyze_test.go:", "externalCode", "strconv.Itoa", "make chan", "<-", "→"} {
+	for _, want := range []string{"analyze_test.go:", "externalCode", "strconv.Itoa", "mutable global", "sharedCounter", "make chan", "<-", "→"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("missing %q: %v", want, err)
 		}
