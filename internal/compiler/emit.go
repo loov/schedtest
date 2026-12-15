@@ -37,7 +37,12 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 		}
 		fmt.Fprintf(b, "%s %s\n", v.name, typ)
 	}
-	fmt.Fprintf(b, "}\nfunc New%s(r *schedtest.Run)*%s{ w:=new(%s)\nw.%s=r.NewMutex(%q)\n", name, name, name, mu, mu)
+	fmt.Fprintf(b, "}\nfunc New%s(r *schedtest.Run)*%s{ w:=new(%s)\n", name, name, name)
+	for _, v := range p.fields {
+		if v.typ == "sync.Mutex" {
+			fmt.Fprintf(b, "w.%s=r.NewMutex(%q)\n", v.name, v.name)
+		}
+	}
 	for _, v := range p.fields {
 		if v.typ == "sync.Cond" {
 			fmt.Fprintf(b, "w.%s=w.%s.NewCond(%q)\n", v.name, mu, v.name)

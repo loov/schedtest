@@ -166,3 +166,52 @@ func TestIndexedAccess(t *testing.T) {
 		t.Fatal(err, string(code))
 	}
 }
+
+func TestPackageMethods(t *testing.T) {
+	dir := t.TempDir()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod": "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+		"model.go": `package demo
+ import "sync"
+ type Model struct{ first,second sync.Mutex; count int }
+ func(m *Model) add(){m.count++}
+ `,
+		"actors.go": `package demo
+ //schedtest:actor
+ func(m *Model) Transfer(){
+ m.first.Lock()
+ defer m.first.Unlock()
+ m.second.Lock()
+ m.add()
+ m.second.Unlock()
+ }
+ //schedtest:scenario TransferTest Transfer*2
+ `,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		if err := (Options{}).Generate(dir, filepath.Join(dir, "frames.go")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestNativeMethods(t *testing.T) {
+	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package example
+ import "sync"
+ type Box struct{m sync.Mutex; x int}
+ func(b *Box) Get(i int)(int,error){b.m.Lock();defer b.m.Unlock();return b.x+i,nil}
+ func(b *Box) Internal(){b.x++}
+ `))
+	if err != nil || !bytes.Contains(code, []byte("ScheduledGet")) || bytes.Contains(code, []byte("ScheduledInternal")) {
+		t.Fatal(err, string(code))
+	}
+}

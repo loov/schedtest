@@ -72,10 +72,19 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	defer delete(p.active, fn)
 	sig := p.info.Defs[fn.Name].Type().(*types.Signature)
 	args := sig.Params()
-	if fn.Recv != nil || sig.Results().Len() != 0 || args.Len() != 2 || args.At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
-		p.fail(fn, "expected func(*schedtest.Actor, *World)")
+	var world *types.Var
+	switch {
+	case sig.Recv() != nil && args.Len() <= 1:
+		world = sig.Recv()
+	case sig.Recv() == nil && args.Len() == 2:
+		world = args.At(1)
+	default:
+		p.fail(fn, "expected func(*schedtest.Actor, *World) or a method on *World")
 	}
-	ptr, ok := args.At(1).Type().(*types.Pointer)
+	if sig.Results().Len() != 0 || args.Len() > 0 && args.At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
+		p.fail(fn, "expected an actor and no return values")
+	}
+	ptr, ok := world.Type().(*types.Pointer)
 	if !ok {
 		p.fail(fn, "expected a pointer to shared state")
 	}
@@ -107,15 +116,17 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			}
 			p.fields = append(p.fields, variable{f.Name(), f.Type().String()})
 		}
-		if locks > 1 || conds > 0 && locks != 1 {
+		if conds > 0 && locks != 1 {
 			p.fail(fn, "controlled conditions require exactly one mutex")
 		}
-		p.controlled = locks == 1
+		p.controlled = locks > 0
 	} else if named.Obj().Name() != p.world {
 		p.fail(fn, "helpers must share the actor's world")
 	}
-	p.names[args.At(0)] = "a"
-	p.names[args.At(1)] = "w"
+	if args.Len() > 0 {
+		p.names[args.At(0)] = "a"
+	}
+	p.names[world] = "w"
 	p.private(fn.Body)
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		if d, ok := n.(*ast.DeferStmt); ok {
@@ -251,6 +262,12 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if id, ok := call.Fun.(*ast.Ident); ok {
 			fn, _ := p.info.Uses[id].(*types.Func)
 			if helper := p.functions[fn]; helper != nil && len(call.Args) == 2 && p.identity(call.Args[0]) == "a" && p.identity(call.Args[1]) == "w" {
+				return p.function(helper, next)
+			}
+		}
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && p.identity(sel.X) == "w" {
+			fn, _ := p.info.Uses[sel.Sel].(*types.Func)
+			if helper := p.functions[fn]; helper != nil && (len(call.Args) == 0 || len(call.Args) == 1 && p.identity(call.Args[0]) == "a") {
 				return p.function(helper, next)
 			}
 		}

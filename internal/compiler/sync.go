@@ -41,7 +41,7 @@ func (p *program) lock() string {
 func (p *program) syncOffer(i instruction) string {
 	switch i.method {
 	case "Lock":
-		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver, p.lock())
+		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver, "w."+i.receiver)
 	case "Wait":
 		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver, i.receiver, p.lock())
 	case "Signal":
@@ -67,7 +67,9 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 		}
 		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
 		switch i.method {
-		case "Lock", "Wait":
+		case "Lock":
+			i.stmt = "w." + i.receiver + ".Lock()"
+		case "Wait":
 			i.stmt = p.lock() + ".Lock()"
 		case "Signal":
 			i.stmt = fmt.Sprintf("w.%s.Signal(%s,variant)", i.receiver, p.lock())
@@ -76,7 +78,7 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 		i.writeAction(b)
 	}
 	b.WriteString("}\nfor f.PC>=0{switch f.PC{\n")
-	unlock := false
+	unlock := ""
 	for pc, i := range p.code {
 		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
 		if i.gate() {
@@ -92,7 +94,7 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 			continue
 		}
 		if i.deferred {
-			unlock = true
+			unlock = "w." + i.receiver
 			i.stmt = ""
 		}
 		if i.method == "Broadcast" {
@@ -102,8 +104,8 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 		i.writeAction(b)
 	}
 	b.WriteString("default:panic(\"invalid frame position\")}}\n")
-	if unlock {
-		fmt.Fprintln(b, p.lock()+".Unlock()")
+	if unlock != "" {
+		fmt.Fprintln(b, unlock+".Unlock()")
 	}
 	fmt.Fprintf(b, "*f=%s{PC:-1}}\n", name)
 }

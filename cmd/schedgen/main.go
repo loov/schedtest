@@ -1,5 +1,5 @@
-// Command schedgen generates typed actor frames from a self-contained
-// file of Go declarations. See examples/counter for the supported subset.
+// Command schedgen generates typed actor frames from a file or package
+// of Go declarations. See examples/counter for the supported subset.
 package main
 
 import (
@@ -12,11 +12,12 @@ import (
 )
 
 func main() {
-	in := flag.String("in", "", "self-contained Go source")
+	in := flag.String("in", "", "Go file or package directory")
 	out := flag.String("out", "", "generated Go file")
 	var opts compiler.Options
 	flag.StringVar(&opts.State, "state", "", "generate an encoder for an existing struct")
 	flag.StringVar(&opts.Omit, "omit", "", "comma-separated field paths to exclude from -state")
+	flag.StringVar(&opts.Native, "native", "", "wrap exported methods starting with sync.Mutex.Lock")
 	flag.Parse()
 	if *in == "" || *out == "" || filepath.Clean(*in) == filepath.Clean(*out) {
 		flag.Usage()

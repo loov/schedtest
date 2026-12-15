@@ -1,0 +1,91 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/types"
+	"strings"
+)
+
+// Native wrappers only introduce gates outside the critical section.
+// Retain the original method body including any blocking calls.
+func (s *source) native(b *bytes.Buffer, file *ast.File) error {
+	count := 0
+	var body bytes.Buffer
+	imports := map[string]string{}
+	for _, d := range file.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok || fn.Recv == nil || fn.Body == nil || len(fn.Body.List) == 0 || !fn.Name.IsExported() {
+			continue
+		}
+		obj := s.info.Defs[fn.Name].(*types.Func)
+		sig := obj.Signature()
+		ptr, ok := sig.Recv().Type().(*types.Pointer)
+		if !ok {
+			continue
+		}
+		named, ok := ptr.Elem().(*types.Named)
+		if !ok || named.Obj().Name() != s.Native {
+			continue
+		}
+		first, ok := fn.Body.List[0].(*ast.ExprStmt)
+		if !ok {
+			continue
+		}
+		call, ok := first.X.(*ast.CallExpr)
+		if !ok {
+			continue
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Lock" {
+			continue
+		}
+		if strings.TrimPrefix(s.info.TypeOf(sel.X).String(), "*") != "sync.Mutex" {
+			continue
+		}
+		if sig.Variadic() || named.TypeArgs().Len() > 0 {
+			s.fail(fn, "native wrappers require non-generic, non-variadic methods")
+		}
+		qualify := func(pkg *types.Package) string {
+			if pkg == obj.Pkg() {
+				return ""
+			}
+			if pkg.Path() == "github.com/loov/schedtest" {
+				return "schedtest"
+			}
+			if imports[pkg.Path()] == "" {
+				name := fmt.Sprintf("dep%d", len(imports))
+				imports[pkg.Path()] = name
+				fmt.Fprintf(b, "import %s %q\n", name, pkg.Path())
+			}
+			return imports[pkg.Path()]
+		}
+		count++
+		var args []string
+		fmt.Fprintf(&body, "func(w *%s) Scheduled%s(a *schedtest.Actor", s.Native, fn.Name)
+		for i := range sig.Params().Len() {
+			name := fmt.Sprintf("arg%d", i)
+			args = append(args, name)
+			fmt.Fprintf(&body, ",%s %s", name, types.TypeString(sig.Params().At(i).Type(), qualify))
+		}
+		body.WriteString(")(")
+		for i := range sig.Results().Len() {
+			if i > 0 {
+				body.WriteString(",")
+			}
+			body.WriteString(types.TypeString(sig.Results().At(i).Type(), qualify))
+		}
+		fmt.Fprintf(&body, "){if !a.Step(%q){runtime.Goexit()}\n", s.Native+"."+fn.Name.Name)
+		if sig.Results().Len() > 0 {
+			body.WriteString("return ")
+		}
+		fmt.Fprintf(&body, "w.%s(%s)}\n", fn.Name, strings.Join(args, ","))
+	}
+	if count == 0 {
+		return fmt.Errorf("no exported methods starting with sync.Mutex.Lock for %q", s.Native)
+	}
+	b.WriteString("import \"runtime\"\n")
+	b.Write(body.Bytes())
+	return nil
+}
