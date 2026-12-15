@@ -87,7 +87,7 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 	if err := check("selected", o); err != nil {
 		return result, err
 	}
-	if !o.Symmetry && !o.PartialOrder && !o.Compact {
+	if !o.Symmetry && !o.PartialOrder && !o.Compact && !o.DynamicOrder {
 		if m.Mutation != nil {
 			if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
 				return result, err
@@ -100,6 +100,11 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 				return result, err
 			}
 			o.PartialOrder = false
+		}
+		if m.Delay == nil && m.Actors <= 64 {
+			if err := check("dynamic order", Options{DynamicOrder: true, MaxSteps: o.MaxSteps}); err != nil {
+				return result, err
+			}
 		}
 		if m.Canonical != nil {
 			o.Symmetry = true

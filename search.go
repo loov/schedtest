@@ -20,6 +20,7 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	DynamicOrder    bool                // compare both orders of a pair of steps
 	Exact           bool                // intern native snapshot bytes
 	Audit           bool                // check transitions and state identity
 	Profile         *Profile            // count work during goroutine replay
@@ -131,7 +132,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	if opts.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
 	}
-	if opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder {
+	if opts.DynamicOrder || opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))

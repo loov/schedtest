@@ -45,3 +45,21 @@ func TestVerifyDistinctFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestDynamicOrder(t *testing.T) {
+	m := twoWriters()
+	full := m.Search(t, Options{})
+	reduced := m.Search(t, Options{DynamicOrder: true, Verify: true})
+	if reduced.Steps >= full.Steps || reduced.States != full.States {
+		t.Fatal(full, reduced)
+	}
+	// A dependency appears only on the second operation.
+	m.Resume = func(s [2]int, c Choice) [2]int {
+		if c.Actor == 1 && s[1] == 1 && s[0] == 1 {
+			s[0] = 2
+		}
+		s[c.Actor]++
+		return s
+	}
+	m.Search(t, Options{DynamicOrder: true, Verify: true})
+}

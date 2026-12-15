@@ -83,6 +83,9 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err := checkValue(reflect.TypeFor[S]()); err != nil {
 		return Stats{}, err
 	}
+	if opts.DynamicOrder && (m.Actors > 64 || m.Delay != nil || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.budgeted()) {
+		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without clocks or other reductions")
+	}
 	if opts.PartialOrder && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || opts.Symmetry || m.Delay != nil) {
 		return Stats{}, fmt.Errorf("schedtest: partial order requires access information, at most 64 actors, no clock and no other reduction")
 	}
@@ -115,7 +118,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		return m.verify(opts)
 	}
 	x := traversal[S]{machine: m, opts: opts, seen: make(map[S]struct{})}
-	if opts.PartialOrder {
+	if opts.PartialOrder || opts.DynamicOrder {
 		x.sleeps = make(map[S]uint64, opts.ExpectedStates)
 	} else if opts.ExpectedStates > 0 {
 		x.seen = make(map[S]struct{}, opts.ExpectedStates)
@@ -214,9 +217,12 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 		if sleep&(1<<actor) != 0 {
 			continue
 		}
+		earlier := sleep
 		var child uint64
 		if x.opts.PartialOrder {
 			child = scheduler.Sleep(state, actor, sleep, x.machine.Access)
+		}
+		if x.opts.DynamicOrder || x.opts.PartialOrder {
 			sleep |= 1 << actor
 		}
 		for v := range count {
@@ -237,6 +243,9 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				if err := check(next); err != nil {
 					return false, err
 				}
+			}
+			if x.opts.DynamicOrder {
+				child = x.machine.dynamicSleep(state, next, c, earlier)
 			}
 			key := next
 			if x.opts.Symmetry {
@@ -289,7 +298,7 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		x.pool.visited.Lock()
 		defer x.pool.visited.Unlock()
 	}
-	if x.opts.PartialOrder {
+	if x.opts.PartialOrder || x.opts.DynamicOrder {
 		// An earlier visit may have skipped an actor that can now
 		// run. Skip only actors that slept on both visits.
 		prior, known := x.sleeps[key]
