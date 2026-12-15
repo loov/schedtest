@@ -16,9 +16,10 @@ type State uint32
 type word = int64
 
 type program struct {
-	indexed   *lanes
-	reference bool
-	retained  int64
+	contextRoot word
+	indexed     *lanes
+	reference   bool
+	retained    int64
 	analysis
 	mu              sync.Mutex
 	scratch         []byte
@@ -371,6 +372,9 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		s.flat = []word{}
 	}
 	s.alloc(1)
+	if a.contexts {
+		p.contextRoot = s.alloc(1)
+	}
 	setup := vm{image: s, t: new(thread), setup: true}
 	var args []word
 	for _, free := range root.FreeVars {

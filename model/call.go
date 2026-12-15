@@ -18,7 +18,7 @@ func intrinsic(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
-	if pkg != "testing" && pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
+	if pkg != "context" && pkg != "testing" && pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
 		return ""
 	}
 	if pkg == "github.com/loov/schedtest" {
@@ -35,6 +35,14 @@ func intrinsic(fn *ssa.Function) string {
 }
 
 func (v *vm) sentinel(g *ssa.Global) word {
+	if g.Pkg.Pkg.Path() == "context" {
+		if g.Name() == "Canceled" {
+			return canceled
+		}
+		if g.Name() == "DeadlineExceeded" {
+			return deadlineExceeded
+		}
+	}
 	if id, ok := v.sentinels[g]; ok {
 		return id
 	}
@@ -46,6 +54,9 @@ func (v *vm) sentinel(g *ssa.Global) word {
 func isSentinel(g *ssa.Global) bool {
 	if !types.Identical(g.Type().Underlying().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
 		return false
+	}
+	if g.Pkg.Pkg.Path() == "context" && (g.Name() == "Canceled" || g.Name() == "DeadlineExceeded") {
+		return true
 	}
 	known := g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF"
 	if init := g.Pkg.Func("init"); init != nil {
@@ -261,7 +272,23 @@ func (v *vm) call(i *ssa.Call) bool {
 		return done(v.builtin(b.Name(), c.Args))
 	}
 	if c.IsInvoke() {
-		panic("unsupported interface dispatch " + c.String())
+		if special(c.Value.Type()) == "context.Context" {
+			return done(v.contextMethod(v.eval(c.Value), c.Method.Name()))
+		}
+		fn, args := v.method(c)
+		v.invoke(fn, args...)
+		return false
+	}
+	if special(c.Value.Type()) == "context.CancelFunc" {
+		if v.check {
+			panic("cancel in invariant")
+		}
+		addr := v.eval(c.Value)
+		if addr == 0 {
+			panic("nil cancel function")
+		}
+		v.cancelContexts(addr)
+		return done(0)
 	}
 	name := f.ops[f.pc].call
 	if name == "testing.common.Helper" {
@@ -278,6 +305,18 @@ func (v *vm) call(i *ssa.Call) bool {
 	case "":
 		v.invoke(v.eval(c.Value), a...)
 		return false
+	case "context.Background":
+		return done(-1)
+	case "context.TODO":
+		return done(-2)
+	case "context.WithCancel":
+		return done(v.newContext(a[0], 0))
+	case "context.WithTimeout":
+		return done(v.newContext(a[0], v.deadline(a[1])))
+	case "context.WithDeadline":
+		return done(v.newContext(a[0], max(1, a[1])))
+	case "time.Time.Add":
+		return done(a[0] + a[1])
 	case "model.Scratch":
 		v.scratchSlice(c.Args[1])
 	case "model.Lanes":

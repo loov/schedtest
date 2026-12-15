@@ -40,6 +40,9 @@ func assertion(name string) bool {
 
 func (v *vm) boxed(i *ssa.MakeInterface) word {
 	x := v.eval(i.X)
+	if id := v.box[i]; id != 0 {
+		return v.pack(id, x)
+	}
 	for _, ref := range *i.Referrers() {
 		if store, ok := ref.(*ssa.Store); ok && assertion(varargCall(store)) {
 			b := i.X.Type().Underlying().(*types.Basic)

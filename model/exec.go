@@ -14,6 +14,7 @@ const (
 	deferredLock    word = -1
 	deferredUnlock  word = -2
 	deferredRelease word = -3
+	deferredCancel  word = -4
 )
 
 type vm struct {
@@ -322,6 +323,17 @@ func (v *vm) run() {
 				return
 			}
 		case *ssa.Defer:
+			if special(i.Call.Value.Type()) == "context.CancelFunc" {
+				f.defers = append(f.defers, v.pack(deferredCancel, v.eval(i.Call.Value)))
+				f.pc++
+				continue
+			}
+			if i.Call.IsInvoke() {
+				fn, args := v.method(&i.Call)
+				f.defers = append(f.defers, v.pack(append([]word{fn}, args...)...))
+				f.pc++
+				continue
+			}
 			switch f.ops[f.pc].call {
 			case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
 				f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
@@ -345,6 +357,8 @@ func (v *vm) run() {
 				if v.lock(d[1]) {
 					return
 				}
+			case deferredCancel:
+				v.cancelContexts(d[1])
 			case deferredRelease:
 				v.release(v.text[d[2]], d[1])
 			case deferredUnlock:
@@ -422,6 +436,8 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		return v.pack(append([]word{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
 	case *ssa.MakeInterface:
 		return v.boxed(i)
+	case *ssa.ChangeInterface:
+		return v.eval(i.X)
 	case *ssa.ChangeType:
 		return v.eval(i.X)
 	case *ssa.Convert:

@@ -16,6 +16,7 @@ const clockBit uint64 = 1 << 63
 type timer struct{ callback, due word }
 
 func (s *image) expire() {
+	s.cancelContexts(0)
 	for i := range s.timers {
 		tm := &s.timers[i]
 		if tm.due == 0 || tm.due > s.now {
@@ -90,6 +91,14 @@ func (v *vm) clock(name string, args []word) word {
 
 func (s *image) delay() time.Duration {
 	var d word
+	if s.contextRoot != 0 {
+		for a := s.load(s.contextRoot); a != 0; a = s.load(a + ctxNext) {
+			due := s.load(a + ctxDeadline)
+			if due > s.now && s.load(a+ctxErr) == 0 && (d == 0 || due-s.now < d) {
+				d = due - s.now
+			}
+		}
+	}
 	for _, tm := range s.timers {
 		if tm.due != 0 && (d == 0 || tm.due-s.now < d) {
 			d = tm.due - s.now

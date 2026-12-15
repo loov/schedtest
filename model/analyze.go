@@ -13,6 +13,9 @@ import (
 )
 
 type analysis struct {
+	contexts     bool
+	box          map[*ssa.MakeInterface]word
+	tables       []dispatch
 	pinned       bool
 	guarded      bool
 	input        reflect.Value
@@ -24,7 +27,7 @@ type analysis struct {
 // Walk function operands as well as direct calls. This follows closures
 // registered as actors, invariants, timer callbacks and method values.
 func analyze(root *ssa.Function, cfg Config) (analysis, error) {
-	a := analysis{replacements: map[*ssa.Function]*ssa.Function{}}
+	a := analysis{box: map[*ssa.MakeInterface]word{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}
 	var issues []string
@@ -50,6 +53,10 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 				if _, ok := ins.(*ssa.MakeChan); ok || channelOp(ins) {
 					a.pinned = true
 					a.guarded = true
+				}
+				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && types.NewMethodSet(box.Type()).Len() > 0 {
+					a.pinned = true
+					a.methods(box, visit, path, report)
 				}
 				if reason := unsupported(ins); reason != "" {
 					report(reason)
@@ -90,9 +97,14 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					switch name {
 					case "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
 						a.guarded = true
+					case "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
+						a.pinned, a.contexts, a.guarded = true, true, true
+						if name == "context.WithTimeout" || name == "context.WithDeadline" {
+							a.timed = true
+						}
 					case "time.Sleep", "time.AfterFunc":
 						a.timed = true
-					case "model.Scratch", "model.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
+					case "time.Time.Add", "model.Scratch", "model.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
 						"sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.NewCond", "sync.Cond.Wait", "sync.Cond.Broadcast", "sync.Cond.Signal",
 						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant",
 						"schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":
@@ -129,7 +141,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 
 func unsupported(ins ssa.Instruction) string {
 	switch i := ins.(type) {
-	case *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
+	case *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
 		*ssa.Jump, *ssa.If, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Store, *ssa.RunDefers:
 		return ""
 	case *ssa.MakeInterface:
@@ -145,7 +157,17 @@ func unsupported(ins ssa.Instruction) string {
 	case *ssa.Call, *ssa.Defer:
 		c := ins.(ssa.CallInstruction).Common()
 		if c.IsInvoke() {
-			return "unsupported interface dispatch " + c.String()
+			if special(c.Value.Type()) == "context.Context" {
+				switch c.Method.Name() {
+				case "Done", "Err", "Deadline":
+				default:
+					return "unsupported context method " + c.Method.Name()
+				}
+				if _, ok := ins.(*ssa.Defer); ok {
+					return "unsupported deferred context method"
+				}
+			}
+			return ""
 		}
 		if b, ok := c.Value.(*ssa.Builtin); ok {
 			switch b.Name() {
@@ -195,6 +217,9 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 				return actorIssue(i.X.Type())
 			}
 		}
+	}
+	if types.NewMethodSet(i.Type()).Len() > 0 {
+		return ""
 	}
 	return "unsupported interface conversion " + i.String()
 }
