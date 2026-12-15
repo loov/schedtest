@@ -20,6 +20,7 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	Graph           *StateGraph         // optional serial value search graph
 	Auto            bool                // let the machine select a search mode
 	DPOR            bool                // backtrack on conflicting suffixes
 	DynamicOrder    bool                // compare both orders of a pair of steps
@@ -131,6 +132,9 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	}
 	if opts.Checkpoint != nil {
 		return Stats{}, fmt.Errorf("schedtest: checkpoint requires value machine")
+	}
+	if opts.Graph != nil {
+		return Stats{}, fmt.Errorf("schedtest: graph recording requires a value machine")
 	}
 	if opts.MaxBytes != 0 {
 		return Stats{}, fmt.Errorf("schedtest: MaxBytes requires snapshot storage accounting")

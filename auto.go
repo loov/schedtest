@@ -52,6 +52,8 @@ func (m *Machine[S]) selectMode(o *Options) string {
 		return "compact search"
 	case o.Symmetry:
 		return "symmetry reduction"
+	case o.Graph != nil:
+		return "recorded state graph"
 	case o.Auto:
 		return m.autoMode(o)
 	default:

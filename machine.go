@@ -99,6 +99,9 @@ func (m Machine[S]) search(opts Options) (Stats, error) { return m.Explore(opts)
 // extract a *Failure when a schedule fails. Invalid options can produce
 // an error before the search starts.
 func (m Machine[S]) Explore(opts Options) (Stats, error) {
+	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
+		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
+	}
 	if opts.Iterative {
 		return opts.iterate(m.Explore)
 	}
@@ -175,6 +178,12 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	} else if opts.ExpectedStates > 0 && !opts.Compact {
 		x.seen = make(map[S]struct{}, opts.ExpectedStates)
 	}
+	if opts.Graph != nil {
+		if opts.Graph.Limit < 0 || opts.Workers > 1 || opts.Compact || opts.PartialOrder || opts.DynamicOrder || m.Eventually != nil {
+			return Stats{}, fmt.Errorf("schedtest: graph recording requires a serial safety search without speculative steps")
+		}
+		x.machine = recordGraph(m, opts.Graph)
+	}
 	route, err := parseSchedule(opts.Schedule)
 	if err != nil {
 		return Stats{}, err
@@ -188,7 +197,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		if len(route) > opts.MaxSteps && m.Eventually == nil {
 			return Stats{}, fmt.Errorf("path longer than %d steps", opts.MaxSteps)
 		}
-		err = m.follow(route, &x.stats, &x.path, nil)
+		err = x.machine.follow(route, &x.stats, &x.path, nil)
 		if err == nil && m.Eventually != nil {
 			err = m.progressReplay(x.path, opts.WeakFair)
 		}
@@ -220,6 +229,11 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 			x.finish()
 		}
 		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route}
+		if opts.Graph != nil {
+			opts.Graph.highlight(x.path)
+			g := *opts.Graph
+			f.Graph = &g
+		}
 		m.diagnose(f, route == nil || minimizing())
 		return x.stats, f
 	}

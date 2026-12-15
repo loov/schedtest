@@ -74,6 +74,7 @@ func (f Fault) Error() string { return string(f) }
 // Failure records a path ending in a violation, panic or search error.
 // Path is the original trace. Shorter, when present, reproduces the error.
 type Failure struct {
+	Graph         *StateGraph
 	needsStop     bool
 	Events        []Event
 	Waits         []string
