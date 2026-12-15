@@ -106,3 +106,15 @@ func TestFailedCheckpoint(t *testing.T) {
 		t.Fatal("serialized a failed search")
 	}
 }
+
+func TestPreemptionSubsumption(t *testing.T) {
+	m := twoWriters()
+	o := Options{}
+	MaxPreemptions(3)(&o)
+	st := m.Search(t, o)
+	// For a fixed last writer each nonzero count can occur with any
+	// of the other writer's three counts. Extra switches add no state.
+	if st.States != 12 || !st.Complete {
+		t.Fatal(st)
+	}
+}

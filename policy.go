@@ -122,3 +122,13 @@ func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 	}
 	return total, nil
 }
+
+// For the same world and last actor, a visit with fewer switches has
+// every continuation available to a costlier visit. Reopen cheaper paths.
+func dominated[K comparable](seen map[K]int, key K, cost int) bool {
+	if best, ok := seen[key]; ok && best <= cost {
+		return true
+	}
+	seen[key] = cost
+	return false
+}

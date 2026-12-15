@@ -110,6 +110,7 @@ type explorer struct {
 	sites      []sourceSite
 	exhaustive bool
 	seen       map[uint64]bool
+	costs      map[uint64]int
 	path       []decision
 	depth      int
 	scratch    []alternative
@@ -151,6 +152,9 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	}
 	var needsStop bool
 	x := explorer{opts: opts, hits: map[Choice]int{}, route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool, opts.ExpectedStates)}
+	if opts.PreemptionBound != nil {
+		x.costs = make(map[uint64]int)
+	}
 	if opts.Audit {
 		x.exhaustive = true
 		x.audit = &observations{map[uint64][]alternative{}, map[edgeKey]uint64{}}
@@ -169,7 +173,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 			err = x.run(r, opts.MaxSteps, setup)
 			needsStop = needsStop || r.nativeWait && r.Stop == nil
 		})
-		x.States = len(x.seen)
+		x.States = len(x.seen) + len(x.costs)
 		// Release large buffers between runs.
 		if cap(scratch.buf) > 1<<20 {
 			scratch.buf = nil
@@ -380,11 +384,14 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 				s.reset()
 				s.Uint64(h)
 				s.Int(c.Actor)
-				s.Int(used)
 				h = s.digest()
 			} else {
-				h = maphash.Comparable(seed, [3]uint64{h, uint64(c.Actor), uint64(used)})
+				h = maphash.Comparable(seed, [2]uint64{h, uint64(c.Actor)})
 			}
+			if dominated(x.costs, h, used) && !x.exhaustive {
+				return nil
+			}
+			continue
 		}
 		if !x.exhaustive && x.seen[h] {
 			return nil

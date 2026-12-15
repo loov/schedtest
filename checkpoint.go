@@ -21,7 +21,7 @@ type frontier struct {
 	ID, Config     string
 	Completed, Cut bool
 	Frames         []cursor
-	Seen           map[string]bool
+	Seen           map[string]int
 	Hits           map[Choice]int
 }
 
@@ -55,7 +55,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&d); err != nil {
 		return err
 	}
-	if d.Version != 1 || c.ID == "" || d.ID != c.ID || d.Hits == nil || d.Seen == nil {
+	if d.Version != 2 || c.ID == "" || d.ID != c.ID || d.Hits == nil || d.Seen == nil {
 		return fmt.Errorf("schedtest: incompatible checkpoint")
 	}
 	c.data = d
@@ -71,11 +71,10 @@ type campaign[S comparable] struct {
 	scratch  State
 }
 
-func (c *campaign[S]) key(s *S, last, used int) string {
+func (c *campaign[S]) key(s *S, last int) string {
 	c.scratch.reset()
 	if c.opts.PreemptionBound != nil {
 		c.scratch.Int(last)
-		c.scratch.Int(used)
 	}
 	c.scratch.Add("", s)
 	return string(c.scratch.buf)
@@ -94,9 +93,9 @@ func (x *traversal[S]) budget(deadline time.Time) (err error) {
 	if x.opts.PreemptionBound != nil {
 		limit = *x.opts.PreemptionBound
 	}
-	config := fmt.Sprintf("%T/%d/%d/%d/%t/%t/%d/", x.machine.Initial, x.machine.Actors, x.opts.MaxSteps, x.opts.Seed, x.opts.Coverage, x.opts.Exhaustive, limit) + c.key(&x.machine.Initial, -1, 0)
+	config := fmt.Sprintf("%T/%d/%d/%d/%t/%t/%d/", x.machine.Initial, x.machine.Actors, x.opts.MaxSteps, x.opts.Seed, x.opts.Coverage, x.opts.Exhaustive, limit) + c.key(&x.machine.Initial, -1)
 	if c.Version == 0 {
-		cp.data = frontier{Version: 1, ID: cp.ID, Config: config, Hits: map[Choice]int{}, Seen: make(map[string]bool, x.opts.ExpectedStates)}
+		cp.data = frontier{Version: 2, ID: cp.ID, Config: config, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
 	} else if c.Config != config || c.ID != cp.ID {
 		return fmt.Errorf("schedtest: checkpoint configuration changed")
 	}
@@ -171,9 +170,8 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 					return false, err
 				}
 			}
-			key := c.key(&next, choice.Actor, cost)
-			known = c.Seen[key] && !c.opts.Exhaustive
-			c.Seen[key] = true
+			key := c.key(&next, choice.Actor)
+			known = dominated(c.Seen, key, cost) && !c.opts.Exhaustive
 		}
 		if known {
 			c.finish()
