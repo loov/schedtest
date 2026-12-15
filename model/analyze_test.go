@@ -43,7 +43,7 @@ func TestPreflight(t *testing.T) {
 func TestReplacement(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("read", func() {
-			if externalCode() != "fixed" {
+			if externalCode() != fixedCode(42) {
 				panic("unexpected result")
 			}
 		})
@@ -100,8 +100,9 @@ func TestAssertions(t *testing.T) {
 func TestWaitGraph(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
 		var a, b sync.Mutex
-		s.Go("left", func() { a.Lock(); defer a.Unlock(); b.Lock(); b.Unlock() })
-		s.Go("right", func() { b.Lock(); defer b.Unlock(); a.Lock(); a.Unlock() })
+		var count int
+		s.Go("left", func() { a.Lock(); defer a.Unlock(); b.Lock(); count++; b.Unlock() })
+		s.Go("right", func() { b.Lock(); defer b.Unlock(); a.Lock(); count++; a.Unlock() })
 	})
 	if err != nil {
 		t.Fatal(err)
