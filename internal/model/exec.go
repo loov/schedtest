@@ -113,6 +113,9 @@ func (v *vm) eval(x ssa.Value) word {
 	case *ssa.Function:
 		return v.pack(v.function(x).id)
 	case *ssa.Global:
+		if addr := v.receivers[x]; addr != 0 {
+			return addr
+		}
 		panic("unsupported mutable global " + x.String())
 	}
 	f := v.t.top()

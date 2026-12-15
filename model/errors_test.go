@@ -28,3 +28,21 @@ func TestErrorChain(t *testing.T) {
 		})
 	})
 }
+
+type reason string
+
+var shutdown = reason("shutdown")
+
+func (r *reason) err() error      { panic("not modeled") }
+func reasonError(r *reason) error { return errors.New(string(*r)) }
+
+func TestReplacementReceiver(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"model_test.reason.err": schedtest.Replacement(reasonError)}}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		s.Go(func() {
+			if shutdown.err().Error() != "shutdown" {
+				panic("wrong reason")
+			}
+		})
+	})
+}

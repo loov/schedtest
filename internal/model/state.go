@@ -42,6 +42,7 @@ type program struct {
 	text            []string
 	tuples          map[string]word
 	values          [][]word
+	receivers       map[*ssa.Global]word
 	globalValues    map[*ssa.Global]word
 	sentinels       map[*ssa.Global]word
 	states          map[string]State
@@ -298,6 +299,13 @@ func (v *vm) put(addr, x word) {
 	}
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory write")
+	}
+	if len(v.receivers) > 0 {
+		for _, a := range v.receivers {
+			if a == addr {
+				panic("write to global receiver")
+			}
+		}
 	}
 	if v.work != nil && v.work.record != nil {
 		v.work.record.touch(addr)

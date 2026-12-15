@@ -10,10 +10,11 @@ import (
 )
 
 type initializer struct {
-	global  *ssa.Global
-	value   *ssa.Const
-	channel *ssa.MakeChan
-	closed  bool
+	global   *ssa.Global
+	value    *ssa.Const
+	channel  *ssa.MakeChan
+	closed   bool
+	receiver bool
 }
 
 func (a *analysis) global(g *ssa.Global, cfg Config) bool {
@@ -139,6 +140,14 @@ func (v *vm) initGlobals() {
 			v.globalValues[init.global] = addr
 		} else {
 			v.globalValues[init.global] = v.constant(init.value)
+			if init.receiver {
+				if v.receivers == nil {
+					v.receivers = map[*ssa.Global]word{}
+				}
+				addr := v.allocate(1, init.value.Type())
+				v.put(addr, v.globalValues[init.global])
+				v.receivers[init.global] = addr
+			}
 		}
 	}
 }
@@ -188,4 +197,28 @@ func functionInitializer(g *ssa.Global) *ssa.Function {
 		}
 	}
 	return result
+}
+
+// A replacement may take the address of a constant-initialized receiver.
+// Keep the address stable and reject writes through any alias.
+func (a *analysis) replacedReceiver(ins ssa.Instruction, g *ssa.Global, cfg Config) bool {
+	c, ok := ins.(*ssa.Call)
+	if !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != g {
+		return false
+	}
+	fn := c.Call.StaticCallee()
+	if fn == nil || fn.Signature.Recv() == nil {
+		return false
+	}
+	key, _ := boundary(fn)
+	if cfg.Replace[key] == "" || !a.global(g, cfg) {
+		return false
+	}
+	for i, init := range a.globals {
+		if init.global == g && init.value != nil {
+			a.globals[i].receiver = true
+			return true
+		}
+	}
+	return false
 }
