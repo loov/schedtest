@@ -39,11 +39,16 @@ func (t *thread) site() string {
 	return t.top().site()
 }
 
-func (f *frame) site() string {
+func (f *frame) position() token.Position {
 	pos := f.fn.Prog.Fset.Position(f.fn.Pos())
 	if f.pc < len(f.code) && f.code[f.pc].Pos().IsValid() {
 		pos = f.fn.Prog.Fset.Position(f.code[f.pc].Pos())
 	}
+	return pos
+}
+
+func (f *frame) site() string {
+	pos := f.position()
 	return fmt.Sprintf("%s:%d %s", filepath.Base(pos.Filename), pos.Line, f.fn.Name())
 }
 

@@ -11,6 +11,8 @@ import (
 // heap in allocation order gives every resource a stable address.
 type history struct {
 	event    *scheduler.Event
+	writes   map[word]int
+	last     map[int]int
 	locks    map[word]int
 	releases map[word]int
 	woken    map[int]int
@@ -77,13 +79,15 @@ func (p *program) history(events []scheduler.Event) []scheduler.WaitEdge {
 	defer p.mu.Unlock()
 	s := p.images[0].copyAll()
 	s.log = &history{
-		locks: map[word]int{}, releases: map[word]int{},
+		writes: map[word]int{}, last: map[int]int{}, locks: map[word]int{}, releases: map[word]int{},
 		woken: map[int]int{}, waits: map[int]int{}, signals: map[word]int{},
 	}
 	for i := range events {
 		s.log.event = &events[i]
 		c := events[i].Choice
 		if c.Actor >= 0 {
+			s.log.after(s.log.last[c.Actor])
+			s.log.last[c.Actor] = events[i].Step
 			s.log.after(s.log.woken[c.Actor])
 			delete(s.log.woken, c.Actor)
 			_, n := s.offer(c.Actor)
@@ -111,8 +115,18 @@ func (p *program) history(events []scheduler.Event) []scheduler.WaitEdge {
 					edge.Operation = "send"
 				}
 				edge.Resource = "nil channel"
+				edge.Reason = "a nil channel never becomes ready"
 				if op.addr != 0 {
 					edge.Resource = fmt.Sprintf("channel at %d", op.addr)
+					capacity, n := s.load(op.addr), s.load(op.addr+2)
+					switch {
+					case capacity == 0 && op.send:
+						edge.Reason = "no waiting receiver"
+					case capacity == 0:
+						edge.Reason = "no waiting sender"
+					default:
+						edge.Reason = fmt.Sprintf("buffer holds %d of %d values", n, capacity)
+					}
 				}
 				edges = append(edges, edge)
 			}
@@ -120,6 +134,25 @@ func (p *program) history(events []scheduler.Event) []scheduler.WaitEdge {
 		case t.variants < 0 && t.mutex != 0 && !s.ready(&t):
 			edge.Resource = s.resource(t.mutex)
 			edge.Operation = t.gate
+			n := s.load(t.mutex)
+			switch t.variants {
+			case groupWait:
+				edge.Reason = fmt.Sprintf("counter is %d", n)
+			case onceDo:
+				edge.Reason = "another actor is running the initializer"
+			case readLock:
+				if n < 0 {
+					edge.Reason = "writer holds the lock"
+				} else {
+					edge.Reason = "writer is queued"
+				}
+			case writeLock:
+				if n < 0 {
+					edge.Reason = "writer holds the lock"
+				} else {
+					edge.Reason = fmt.Sprintf("%d active read locks", n)
+				}
+			}
 		case t.cond != 0:
 			edge.Resource = s.resource(t.cond)
 			edge.Operation = "Cond.Wait"

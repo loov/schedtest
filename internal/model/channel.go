@@ -146,6 +146,15 @@ func (v *vm) communicate() bool {
 	r := ready[v.variant]
 	c := r.op
 	if r.peer != nil {
+		if v.log != nil {
+			for id := range v.actors {
+				if &v.actors[id] == r.peer {
+					v.log.after(v.log.last[id])
+					v.log.wake(id)
+					break
+				}
+			}
+		}
 		// Commit both PCs atomically. The partner resumes at its next
 		// instruction and can no longer match another select.
 		x := c.value

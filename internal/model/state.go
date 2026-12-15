@@ -46,6 +46,7 @@ type program struct {
 	blocks          []page
 	checks          []word
 	groups          []group
+	sources         map[string][]string
 	labels          map[word]string
 	fixed           int
 	fixedEnd        word
@@ -263,6 +264,9 @@ func (v *vm) get(addr word) word {
 	if v.tracking != nil {
 		v.tracking.Read |= 1 << (addr % 64)
 	}
+	if v.log != nil {
+		v.log.after(v.log.writes[addr])
+	}
 	return v.load(addr)
 }
 
@@ -285,6 +289,9 @@ func (v *vm) put(addr, x word) {
 	}
 	if v.tracking != nil {
 		v.tracking.Write |= 1 << (addr % 64)
+	}
+	if v.log != nil {
+		v.log.writes[addr] = v.log.event.Step
 	}
 	v.store(addr, x)
 }

@@ -257,3 +257,50 @@ func TestUnusedCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestChannelHistory(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		c := make(chan int, 1)
+		s.Go("producer", func() { c <- 42 })
+		s.Go("consumer", func() {
+			value := <-c
+			if value == 42 {
+				panic("observed")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) {
+		t.Fatal(err)
+	}
+	last := f.Events[len(f.Events)-1]
+	if !strings.Contains(last.Site, "value := <-c") {
+		t.Fatal(last)
+	}
+	for _, step := range last.Causes {
+		if f.Events[step-1].Choice.Actor == 0 {
+			return
+		}
+	}
+	t.Fatal("receive has no link to producer", f.Events)
+}
+
+func TestWaitReason(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var wg sync.WaitGroup
+		wg.Add(2)
+		s.Go(func() { wg.Wait() })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || len(f.WaitFor) != 1 || f.WaitFor[0].Reason != "counter is 2" {
+		t.Fatal(err)
+	}
+}

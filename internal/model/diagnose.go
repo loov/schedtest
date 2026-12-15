@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"os"
 	"strconv"
 	"strings"
 
@@ -46,6 +47,25 @@ func (p *program) display(t types.Type, x word) string {
 	return strconv.FormatInt(x, 10)
 }
 
+// Source text is needed only for a replay. A moved or missing file
+// should leave the location and live values usable.
+func (p *program) source(f *frame) string {
+	pos := f.position()
+	if p.sources == nil {
+		p.sources = map[string][]string{}
+	}
+	lines, ok := p.sources[pos.Filename]
+	if !ok {
+		data, _ := os.ReadFile(pos.Filename)
+		lines = strings.Split(string(data), "\n")
+		p.sources[pos.Filename] = lines
+	}
+	if pos.Line <= 0 || pos.Line > len(lines) {
+		return ""
+	}
+	return strings.TrimSpace(lines[pos.Line-1])
+}
+
 func (s *image) stack(t *thread) string {
 	if t.frameID != 0 {
 		live := t.clone()
@@ -62,9 +82,16 @@ func (s *image) stack(t *thread) string {
 			if name == "" || f.live[f.pc][j/64]&(1<<(j%64)) == 0 {
 				continue
 			}
-			if _, ok := f.types[j].Underlying().(*types.Basic); ok {
-				fmt.Fprintf(&b, " %s=%s", name, s.display(f.types[j], f.regs[j]))
+			typ, x := f.types[j], f.regs[j]
+			if ptr, ok := typ.Underlying().(*types.Pointer); ok && x >= stackBase && x-stackBase < word(len(t.stack)) {
+				typ, x = ptr.Elem(), t.stack[x-stackBase]
 			}
+			if _, ok := typ.Underlying().(*types.Basic); ok {
+				fmt.Fprintf(&b, " %s=%s", name, s.display(typ, x))
+			}
+		}
+		if line := s.source(&f); line != "" {
+			fmt.Fprintf(&b, "  %s", line)
 		}
 	}
 	return b.String()

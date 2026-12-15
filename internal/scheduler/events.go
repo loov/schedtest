@@ -34,12 +34,16 @@ func (v Violation) Error() string { return "invariant failed at " + string(v) }
 type WaitEdge struct {
 	Actor               int
 	Resource, Operation string
+	Reason              string
 	AcquiredBy          int
 	Since, LastNotify   int
 }
 
 func (e WaitEdge) String() string {
 	text := fmt.Sprintf("actor %d → %s %s", e.Actor, e.Operation, e.Resource)
+	if e.Reason != "" {
+		text += " (" + e.Reason + ")"
+	}
 	if e.AcquiredBy >= 0 {
 		text += fmt.Sprintf(" → last acquired by actor %d", e.AcquiredBy)
 	}
@@ -60,7 +64,7 @@ type Event struct {
 	Site    string
 	Changes []Change
 	Sync    []string
-	Causes  []int // earlier steps that released a lock or changed a wait
+	Causes  []int // earlier actor steps, observed writes and wakeups
 }
 
 // Change records how a field differed at the end of one step.

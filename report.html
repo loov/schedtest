@@ -11,7 +11,7 @@ button,a,summary{cursor:pointer;color:var(--link)}button:hover,button:focus{bord
 details{margin-top:1rem}summary{font-weight:600}small{color:#425a72}
 table{width:100%;border-collapse:collapse;text-align:left}th{background:#edf3f8}
 th,td{padding:.55rem;vertical-align:top;border-bottom:1px solid var(--line)}
-tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}
+tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}tr.cause td:first-child::after{content:' cause';font-size:.8rem}
 .scroll{overflow:auto}img{display:block;max-width:100%;cursor:zoom-in}img.large{max-width:none;cursor:zoom-out}
 #timeline{display:grid;gap:4px;padding:.4rem 0;max-height:22rem}
 #timeline span{position:sticky;left:0;white-space:nowrap;background:white;padding:.3rem .6rem}
@@ -28,8 +28,10 @@ tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}
 <p>Red marks the original failing schedule before minimization. {{if .Graph.Truncated}}The recording limit cut off the graph.{{end}}</p>
 <div class="scroll"><img alt="Explored states" src="{{.StateGraph}}"></div></details>{{end}}
 <h2>Actor timeline</h2>
-<small>Select a step to see its earlier lock releases and notifications in green.</small>
+<small>Select a step to trace earlier actor steps, writes and wakeups.</small>
 <div id="timeline" class="scroll"></div>
+<div class="controls"><label><input id="chain" type="checkbox"> Show only the selected step and its causes</label>
+<output id="summary" aria-live="polite"></output></div>
 <h2>Compare recorded fields</h2>
 <div class="controls"><label>From <select id="from"></select></label><label>to <select id="to"></select></label>
 <button id="reverse">Swap</button></div>
@@ -87,12 +89,14 @@ function compare(){
 }
 get('reverse').onclick=()=>{const v=from.value;from.value=to.value;to.value=v;compare()}
 function filter(){
-  for(const row of rows)row.hidden=!row.textContent.toLowerCase().includes(input.value.toLowerCase())
+  for(const row of rows){
+    const related=row.matches('.selected,.cause')
+    row.hidden=(get('chain').checked&&!related)||!row.textContent.toLowerCase().includes(input.value.toLowerCase())
+  }
 }
 function select(step){
   if(!events[step-1])return
   input.value=''
-  filter()
   const causes=new Set(events[step-1].Causes||[])
   for(const n of causes)for(const parent of events[n-1]?.Causes||[])causes.add(parent)
   for(const [i,row] of rows.entries()){
@@ -101,12 +105,15 @@ function select(step){
       el.classList.toggle('cause',causes.has(i+1))
     }
   }
+  get('summary').textContent='Step '+step+' depends on '+causes.size+' earlier steps'
+  filter()
   from.value=String(step-1)
   to.value=String(step)
   compare()
-  rows[step-1].scrollIntoView({block:'nearest'})
+  if(location.hash)rows[step-1].scrollIntoView({block:'nearest'})
 }
-function follow(){select(Number(location.hash.slice(6)))}
+function follow(){select(Number(location.hash.slice(6))||events.length)}
+get('chain').onchange=filter
 input.oninput=filter
 window.onhashchange=follow
 for(const img of document.images)img.onclick=()=>img.classList.toggle('large')
