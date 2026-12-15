@@ -382,3 +382,27 @@ func TestReservedNames(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWeightedWrites(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package example
+import "github.com/loov/schedtest"
+//schedtest:scenario
+func Count(s *schedtest.Scenario) {
+ var count, total int
+ s.Group("write", 3, func(a *schedtest.Actor) {
+  a.Step("add")
+  count++
+ })
+ s.Go("copy",func(a *schedtest.Actor){
+  a.Step("copy")
+  total=count
+  count=0
+ })
+ s.Invariant(func()bool{return total>=0})
+}
+`))
+	// Three actors write one field. The fourth writes both.
+	if err != nil || !bytes.Contains(code, []byte("WritePercent: 63")) {
+		t.Fatal(err, string(code))
+	}
+}

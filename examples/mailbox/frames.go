@@ -244,7 +244,7 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 	}
 	plan.Resume = func(s DeliveryState, c schedtest.Choice) DeliveryState { apply(&s, c); return s }
 	access := func(*DeliveryState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[DeliveryState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *DeliveryState) {
+	plan.Mutation = &schedtest.Mutation[DeliveryState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *DeliveryState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
 		schedtest.TrackPart(j, &s.World.Sent)
@@ -430,7 +430,7 @@ func NewContended() schedtest.Plan[ContendedState] {
 	}
 	plan.Resume = func(s ContendedState, c schedtest.Choice) ContendedState { apply(&s, c); return s }
 	access := func(*ContendedState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[ContendedState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *ContendedState) {
+	plan.Mutation = &schedtest.Mutation[ContendedState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *ContendedState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
 		schedtest.TrackPart(j, &s.World.Sent)
@@ -541,7 +541,7 @@ func NewStuck() schedtest.Plan[StuckState] {
 	}
 	plan.Resume = func(s StuckState, c schedtest.Choice) StuckState { apply(&s, c); return s }
 	access := func(*StuckState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[StuckState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *StuckState) {
+	plan.Mutation = &schedtest.Mutation[StuckState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *StuckState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
 		schedtest.TrackPart(j, &s.World.Sent)
@@ -713,7 +713,7 @@ func NewTimed() schedtest.Plan[TimedState] {
 	}
 	plan.Resume = func(s TimedState, c schedtest.Choice) TimedState { apply(&s, c); return s }
 	access := func(*TimedState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[TimedState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *TimedState) {
+	plan.Mutation = &schedtest.Mutation[TimedState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *TimedState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
 		schedtest.TrackPart(j, &s.World.Sent)

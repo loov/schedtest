@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"math/bits"
 )
 
 // Sort a copy of each interchangeable group for the visited key. The
@@ -98,10 +99,13 @@ func (q *scenario) hasAccess() bool {
 	return !p.channels() && !p.controlled && !q.timed && len(p.fields) <= 64 && q.count <= 64
 }
 
-func (q *scenario) access(b *bytes.Buffer, state string) {
+// Weight each scheduling point by the number of actors that can reach
+// it. Without access masks, the journal has to scan every shared field.
+func (q *scenario) access(b *bytes.Buffer, state string) int {
 	if !q.hasAccess() {
-		return
+		return 100
 	}
+	var writes, fields int64
 	fmt.Fprintf(b, "access:=func(s *%s,id int)schedtest.Access{\n", state)
 	q.dispatch(b, func(g group, f string) string {
 		var buf bytes.Buffer
@@ -109,19 +113,25 @@ func (q *scenario) access(b *bytes.Buffer, state string) {
 		for pc, i := range g.actor.code {
 			if i.gate() {
 				r, w := g.actor.access(pc)
+				writes += int64(g.n) * int64(bits.OnesCount64(w))
+				fields += int64(g.n) * int64(len(g.actor.fields))
 				fmt.Fprintf(&buf, "case %d:return schedtest.Access{Read:%d,Write:%d}\n", g.actor.pc(pc), r, w)
 			}
 		}
 		return buf.String() + "};return schedtest.Access{Unknown:true}"
 	})
 	fmt.Fprintf(b, "}\nplan.Access=func(s %s,id int)schedtest.Access{return access(&s,id)}\n", state)
+	if fields == 0 {
+		return 0
+	}
+	return int((100*writes + fields - 1) / fields)
 }
 
-func (q *scenario) mutation(b *bytes.Buffer, state string) {
+func (q *scenario) mutation(b *bytes.Buffer, state string, writePercent int) {
 	if !q.hasAccess() {
 		b.WriteString("access:=func(*" + state + ",int)schedtest.Access{return schedtest.Access{Unknown:true}}\n")
 	}
-	fmt.Fprintf(b, "plan.Mutation=&schedtest.Mutation[%s]{Offer:offer,Access:access,Apply:apply,Bind:func(j *schedtest.Journal,s *%s){\n", state, state)
+	fmt.Fprintf(b, "plan.Mutation=&schedtest.Mutation[%s]{WritePercent:%d, Offer:offer,Access:access,Apply:apply,Bind:func(j *schedtest.Journal,s *%s){\n", state, writePercent, state)
 	tracked := false
 	for idx, field := range q.groups[0].actor.fields {
 		if q.trackField(idx) {

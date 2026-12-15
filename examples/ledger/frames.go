@@ -199,7 +199,7 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 		}
 	}
 	plan.Resume = func(s PaymentsState, c schedtest.Choice) PaymentsState { apply(&s, c); return s }
-	plan.Mutation = &schedtest.Mutation[PaymentsState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PaymentsState) {
+	plan.Mutation = &schedtest.Mutation[PaymentsState]{WritePercent: 75, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PaymentsState) {
 		schedtest.TrackPart(j, &s.World.Accounts)
 		schedtest.TrackPart(j, &s.World.Paid)
 		for i := range s.A0 {

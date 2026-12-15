@@ -19,6 +19,9 @@ type Mutation[S comparable] struct {
 	Access       func(*S, int) Access
 	Apply        func(*S, Choice)
 	ApplyTracked func(*S, Choice, *Journal)
+	// WritePercent estimates the percentage of shared fields written per
+	// step. Auto uses this hint only for cost estimates. Zero omits it.
+	WritePercent int
 }
 
 // Journal owns the immutable values and undo stack for one traversal.

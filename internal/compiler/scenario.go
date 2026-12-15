@@ -274,7 +274,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 		}
 	}
 	fmt.Fprintf(b, "var observers schedtest.Observers[%s]\n", state)
-	q.access(b, state)
+	writePercent := q.access(b, state)
 	if !p.queued {
 		q.symmetry(b, state)
 	}
@@ -307,7 +307,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 		return prefix + f + ".Resume(&s.World,c.Variant)"
 	})
 	fmt.Fprintf(b, "}\nplan.Resume=func(s %s,c schedtest.Choice)%s{apply(&s,c);return s}\n", state, state)
-	q.mutation(b, state)
+	q.mutation(b, state, writePercent)
 	if q.eventual != "" {
 		fmt.Fprintf(b, "plan.Eventually=func(s %s)bool{w:=&s.World;_=w;return %s}\n", state, q.eventual)
 	}

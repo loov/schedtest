@@ -1,0 +1,138 @@
+package schedtest
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+type block interface {
+	[1]byte | [8]byte | [16]byte | [32]byte | [64]byte | [128]byte | [256]byte | [512]byte
+}
+
+type workload[B block] struct {
+	Data [8]B
+	Done [8]bool
+}
+
+// Actors update either a private block or the same set of shared blocks.
+// The same subsets of completed actors determine the reachable states.
+func workloadMachine[B block](actors, writes int) Machine[workload[B]] {
+	offer := func(s *workload[B], id int) (string, int) {
+		if s.Done[id] {
+			return "", 0
+		}
+		return "write", 1
+	}
+	access := func(s *workload[B], id int) Access {
+		if writes > 1 {
+			mask := uint64(1<<writes) - 1
+			return Access{Read: mask, Write: mask}
+		}
+		return Access{Read: 1 << id, Write: 1 << id}
+	}
+	apply := func(s *workload[B], c Choice) {
+		if writes > 1 {
+			for i := range writes {
+				s.Data[i][0]++
+			}
+		} else {
+			s.Data[c.Actor][0]++
+		}
+		s.Done[c.Actor] = true
+	}
+	return Machine[workload[B]]{
+		Actors: actors,
+		Offer:  func(s workload[B], id int) (string, int) { return offer(&s, id) },
+		Access: func(s workload[B], id int) Access { return access(&s, id) },
+		Resume: func(s workload[B], c Choice) workload[B] { apply(&s, c); return s },
+		Mutation: &Mutation[workload[B]]{
+			WritePercent: (100*writes + 7) / 8,
+			Bind: func(j *Journal, s *workload[B]) {
+				for i := range s.Data {
+					TrackPart(j, &s.Data[i])
+				}
+				for i := range actors {
+					TrackPart(j, &s.Done[i])
+				}
+			},
+			Offer: offer, Access: access, Apply: apply,
+		},
+	}
+}
+
+func benchmarkWorkload[B block](b *testing.B) {
+	for _, actors := range []int{2, 5, 8} {
+		for _, writes := range []int{1, 4, 8} {
+			m := workloadMachine[B](actors, writes)
+			name := fmt.Sprintf("%dB/%dactors/%dwrites", reflect.TypeOf(m.Initial).Size(), actors, writes)
+			for _, mode := range []string{"copy", "partial", "compact", "auto"} {
+				b.Run(name+"/"+mode, func(b *testing.B) {
+					o := Options{Auto: mode == "auto", Compact: mode == "compact", PartialOrder: mode == "partial"}
+					b.ReportAllocs()
+					for b.Loop() {
+						if _, err := m.Explore(o); err != nil {
+							b.Fatal(err)
+						}
+					}
+				})
+			}
+		}
+	}
+}
+
+func BenchmarkSearchModes(b *testing.B) {
+	benchmarkWorkload[[1]byte](b)
+	benchmarkWorkload[[8]byte](b)
+	benchmarkWorkload[[16]byte](b)
+	benchmarkWorkload[[32]byte](b)
+	benchmarkWorkload[[64]byte](b)
+	benchmarkWorkload[[128]byte](b)
+	benchmarkWorkload[[256]byte](b)
+	benchmarkWorkload[[512]byte](b)
+}
+
+func TestAutoWorkload(t *testing.T) {
+	checkMode(t, workloadMachine[[32]byte](8, 1), "partial order")
+	checkMode(t, workloadMachine[[128]byte](2, 1), "partial order")
+	checkMode(t, workloadMachine[[128]byte](8, 1), "compact")
+	checkMode(t, workloadMachine[[128]byte](8, 8), "copied")
+	checkMode(t, workloadMachine[[512]byte](8, 8), "compact")
+}
+
+func checkMode[S comparable](t *testing.T, m Machine[S], want string) {
+	t.Helper()
+	o := Options{Auto: true}
+	if mode := m.Explain(o); !strings.HasPrefix(mode, want) {
+		t.Fatalf("expected %s, got %s", want, mode)
+	}
+	st, err := m.Explore(o)
+	if err != nil || !st.Complete || st.States != 1<<m.Actors-1 {
+		t.Fatal(st, err)
+	}
+}
+
+func TestAutoConstraints(t *testing.T) {
+	m := workloadMachine[[128]byte](8, 1)
+	m.Mutation.Access = func(*workload[[128]byte], int) Access { panic("probed mutation") }
+	m.Access = func(workload[[128]byte], int) Access { panic("probed access") }
+	for _, tt := range []struct {
+		opts Options
+		want string
+	}{
+		{Options{}, "compact"},
+		{Options{Workers: 2}, "partial order"},
+		{Options{PartialOrder: true}, "partial order"},
+		{Options{Audit: true}, "compact search for rollback audit"},
+		{Options{Exhaustive: true}, "exhaustive"},
+		{Options{Schedule: "0"}, "single schedule"},
+		{Options{Seed: 1}, "serial search"},
+		{Options{Replay: true}, "native replay"},
+	} {
+		tt.opts.Auto = true
+		if mode := m.Explain(tt.opts); !strings.HasPrefix(mode, tt.want) {
+			t.Errorf("%+v: %s", tt.opts, mode)
+		}
+	}
+}

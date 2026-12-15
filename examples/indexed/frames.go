@@ -189,7 +189,7 @@ func NewWrites() schedtest.Plan[WritesState] {
 		}
 	}
 	plan.Resume = func(s WritesState, c schedtest.Choice) WritesState { apply(&s, c); return s }
-	plan.Mutation = &schedtest.Mutation[WritesState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *WritesState) {
+	plan.Mutation = &schedtest.Mutation[WritesState]{WritePercent: 34, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *WritesState) {
 		schedtest.TrackArray(j, s.World.table[:])
 		schedtest.TrackPart(j, &s.World.marker)
 		for i := range s.A0 {

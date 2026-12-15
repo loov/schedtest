@@ -265,7 +265,7 @@ func NewPool() schedtest.Plan[PoolState] {
 	}
 	plan.Resume = func(s PoolState, c schedtest.Choice) PoolState { apply(&s, c); return s }
 	access := func(*PoolState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[PoolState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PoolState) {
+	plan.Mutation = &schedtest.Mutation[PoolState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PoolState) {
 		schedtest.TrackPart(j, &s.World.gate)
 		schedtest.TrackPart(j, &s.World.ready)
 		schedtest.TrackPart(j, &s.World.once)

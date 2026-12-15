@@ -83,10 +83,17 @@ running the search. Explicit options take precedence.
 | `Workers(4)` | Individual transitions are expensive and independent branches can run concurrently. |
 | `ExpectedStates(n)` | You can estimate the visited table size in advance. |
 
-Auto prefers compact execution for reversible states of at least 256
-bytes. Otherwise it can use partial order when the plan supplies access
-information. Symmetry requires an explicit request because a custom check
-can distinguish actors.
+Auto weighs the state size, actor count and estimated share of fields
+written per step. The generator counts possible writes at each scheduling
+point, weighting groups by size. If a step needs a full scan, the estimate
+counts every field. This hint affects performance only. Choosing a mode
+never runs actors or probes their callbacks.
+
+Small searches often finish before a journal pays for itself. Auto favors
+copying for dense writes and partial order for sparse writes with known
+dependencies. Larger reversible states favor Compact. These are estimates,
+so benchmark explicit modes on your own model. Symmetry requires an explicit
+request because a custom check can distinguish actors.
 
 ### Compact storage
 
@@ -136,6 +143,7 @@ vary. A positive `MaxRuns` or an explicit schedule keeps the search serial.
 Measure the tradeoffs from the repository root.
 
 ```sh
+go test . -run '^$' -bench '^BenchmarkSearchModes$' -benchtime=100ms -benchmem
 go test . -run '^$' -bench '^BenchmarkTable$' -benchmem
 go test ./examples/indexed -run '^$' -bench BenchmarkWrites -benchmem
 go test ./examples/race -run '^$' -bench . -benchmem

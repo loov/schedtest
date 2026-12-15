@@ -376,7 +376,7 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 	}
 	plan.Resume = func(s DeliveryState, c schedtest.Choice) DeliveryState { apply(&s, c); return s }
 	access := func(*DeliveryState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[DeliveryState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *DeliveryState) {
+	plan.Mutation = &schedtest.Mutation[DeliveryState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *DeliveryState) {
 		schedtest.TrackPart(j, &s.World.data)
 		schedtest.TrackPart(j, &s.World.cancel)
 		schedtest.TrackPart(j, &s.World.history)
@@ -793,7 +793,7 @@ func NewHandoff() schedtest.Plan[HandoffState] {
 	}
 	plan.Resume = func(s HandoffState, c schedtest.Choice) HandoffState { apply(&s, c); return s }
 	access := func(*HandoffState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[HandoffState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *HandoffState) {
+	plan.Mutation = &schedtest.Mutation[HandoffState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *HandoffState) {
 		schedtest.TrackPart(j, &s.World.data)
 		schedtest.TrackPart(j, &s.World.cancel)
 		schedtest.TrackPart(j, &s.World.received)
@@ -1296,7 +1296,7 @@ func NewPipeline() schedtest.Plan[PipelineState] {
 	}
 	plan.Resume = func(s PipelineState, c schedtest.Choice) PipelineState { apply(&s, c); return s }
 	access := func(*PipelineState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[PipelineState]{Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PipelineState) {
+	plan.Mutation = &schedtest.Mutation[PipelineState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *PipelineState) {
 		schedtest.TrackPart(j, &s.World.data)
 		schedtest.TrackPart(j, &s.World.ack)
 		schedtest.TrackPart(j, &s.World.sum)
