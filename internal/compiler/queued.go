@@ -54,7 +54,7 @@ func (p *program) queuedSelection(b *bytes.Buffer, i instruction) {
 		}
 		fmt.Fprintf(b, "%s.view().Take(id);f.PC=%d;break}\n", c.field, p.pc(c.next))
 	}
-	for _, c := range i.cases {
+	for j, c := range i.cases {
 		if c.field == "" {
 			continue
 		}
@@ -70,7 +70,8 @@ func (p *program) queuedSelection(b *bytes.Buffer, i instruction) {
 			}
 			fmt.Fprintf(b, "%s.view().Receive(w.cancelWait)", c.field)
 		}
-		fmt.Fprintf(b, ";f.PC=%d;break};variant--}\n", p.pc(c.next))
+		b.WriteByte('\n')
+		p.finishCase(b, c.next, i.cases[j+1:])
 	}
 	if fallback != -2 {
 		fmt.Fprintf(b, "f.PC=%d\n", p.pc(fallback))

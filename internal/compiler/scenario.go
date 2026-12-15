@@ -123,7 +123,8 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			if !ok || len(ret.Results) != 1 {
 				s.fail(lit, "expected one return expression")
 			}
-			check := world.expr(ret.Results[0]).render(nil)
+			predicate := world.expr(ret.Results[0])
+			check := predicate.render(nil)
 			if sel.Sel.Name == "Eventually" {
 				if q.eventual != "" {
 					s.fail(call, "expected one eventual condition")
@@ -131,7 +132,11 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				q.eventual = check
 				continue
 			}
-			q.checks = append(q.checks, fmt.Sprintf("if !(%s){return schedtest.Violation(%q)}\n", check, s.position(call)+" "+check))
+			failure := "!(" + check + ")"
+			if predicate.op == token.NOT {
+				failure = predicate.x.render(nil)
+			}
+			q.checks = append(q.checks, fmt.Sprintf("if %s{return schedtest.Violation(%q)}\n", failure, s.position(call)+" "+check))
 		case "Group", "Go", "AfterFunc":
 			if sel.Sel.Name == "Group" {
 				if n != 1 {

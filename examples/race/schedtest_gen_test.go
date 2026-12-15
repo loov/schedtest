@@ -421,7 +421,7 @@ func newOverwrite() schedtest.Plan[overwriteState] {
 	check := func(s *overwriteState) error {
 		w := &s.World
 		_ = w
-		if !(!(w.done && (w.x == 1))) {
+		if w.done && (w.x == 1) {
 			return schedtest.Violation("race_sched_test.go:28 !((w.done && (w.x == 1)))")
 		}
 		return nil

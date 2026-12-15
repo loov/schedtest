@@ -157,7 +157,6 @@ func (f *deliveryActor0Frame) Resume(w *deliveryWorld, variant int) {
 				f.PC = -1
 				break
 			}
-			variant--
 		}
 		panic("invalid selection")
 	}
@@ -218,7 +217,6 @@ func (f *deliveryActor1Frame) Resume(w *deliveryWorld, variant int) {
 				f.PC = -1
 				break
 			}
-			variant--
 		}
 		panic("invalid selection")
 	}
@@ -292,7 +290,6 @@ func (f *deliveryActor2Frame) Resume(w *deliveryWorld, variant int) {
 				f.PC = 1
 				break
 			}
-			variant--
 		}
 		panic("invalid selection")
 	}
@@ -564,7 +561,6 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 				f.PC = 1
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
 		w.cancel.view().Park(id, 2, false, w.cancel.Slots[id].Value)
@@ -644,7 +640,6 @@ func (f *handoffActor1Frame) Resume(w *handoffWorld, id, variant int) {
 				f.PC = 1
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, true, 7)
 		return
@@ -715,7 +710,6 @@ func (f *handoffActor2Frame) Resume(w *handoffWorld, id, variant int) {
 				f.PC = -1
 				break
 			}
-			variant--
 		}
 		return
 	}
@@ -990,7 +984,6 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = -1
 				break
 			}
-			variant--
 		}
 		w.ack.view().Park(id, 1, false, w.ack.Slots[id].Value)
 		return
@@ -1006,7 +999,6 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = 3
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, true, 3)
 		return
@@ -1022,7 +1014,6 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = 1
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, true, 2)
 		return
@@ -1038,7 +1029,6 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = 2
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, true, 1)
 		return
@@ -1156,7 +1146,6 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = -1
 				break
 			}
-			variant--
 		}
 		w.ack.view().Park(id, 1, true, true)
 		return
@@ -1172,7 +1161,6 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = 1
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
 		return
@@ -1188,7 +1176,6 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = 2
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
 		return
@@ -1204,7 +1191,6 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 				f.PC = 3
 				break
 			}
-			variant--
 		}
 		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
 		return

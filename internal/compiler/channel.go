@@ -174,7 +174,7 @@ func (i instruction) writeOffers(b *bytes.Buffer) {
 
 func (p *program) writeSelection(b *bytes.Buffer, i instruction) {
 	fallback := -2
-	for _, c := range i.cases {
+	for j, c := range i.cases {
 		if c.field == "" {
 			fallback = c.next
 			continue
@@ -191,13 +191,25 @@ func (p *program) writeSelection(b *bytes.Buffer, i instruction) {
 			}
 			fmt.Fprintf(b, "%s.receive()\n", c.field)
 		}
-		fmt.Fprintf(b, "f.PC=%d;break};variant--}\n", p.pc(c.next))
+		p.finishCase(b, c.next, i.cases[j+1:])
 	}
 	if fallback != -2 {
 		fmt.Fprintf(b, "f.PC=%d\n", p.pc(fallback))
 	} else {
 		b.WriteString("panic(\"invalid selection\")\n")
 	}
+}
+
+func (p *program) finishCase(b *bytes.Buffer, next int, rest []communication) {
+	fmt.Fprintf(b, "f.PC=%d;break}\n", p.pc(next))
+	// Only a later communication can consume another variant. Skip default.
+	for _, c := range rest {
+		if c.field != "" {
+			b.WriteString("variant--\n")
+			break
+		}
+	}
+	b.WriteString("}\n")
 }
 
 func (p *program) channelLoop(b *bytes.Buffer, name string) {
