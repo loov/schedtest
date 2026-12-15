@@ -55,7 +55,7 @@ func TestSymmetry(t *testing.T) {
 		return nil
 	}
 	stats := schedtest.Test(t, p, schedtest.Symmetry)
-	if stats.States != 119 || stats.Steps != 274 || outcomes != [5]bool{false, true, true, true, true} {
+	if stats.States != 119 || stats.Steps != 202 || outcomes != [5]bool{false, true, true, true, true} {
 		t.Fatal(stats, outcomes)
 	}
 }

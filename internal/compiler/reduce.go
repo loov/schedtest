@@ -28,6 +28,13 @@ func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 		body.WriteString("return false}\nfor i:=1;i<len(a);i++{for j:=i;j>0&&less(a[j],a[j-1]);j--{a[j],a[j-1]=a[j-1],a[j]}}}\n")
 	}
 	if body.Len() > 0 {
+		fmt.Fprintf(b, "plan.Representative=func(s %s,id int)bool{\n", state)
+		for j, g := range q.groups {
+			if g.n > 1 {
+				fmt.Fprintf(b, "if id>=%d&&id<%d{idx:=id-%d;for i:=0;i<idx;i++{if s.A%d[i]==s.A%d[idx]{return false}}}\n", g.start, g.start+g.n, g.start, j, j)
+			}
+		}
+		b.WriteString("return true}\n")
 		fmt.Fprintf(b, "plan.Canonical=func(s %s)%s{\n%s return s}\n", state, state, body.String())
 	}
 }
@@ -55,7 +62,7 @@ func (p *program) access(pc int) (reads, writes uint64) {
 			if next >= 0 && !p.code[next].gate() {
 				walk(next)
 			}
-			if i.condition == "" {
+			if i.condition == nil {
 				break
 			}
 		}

@@ -113,6 +113,17 @@ func NewCounter() schedtest.Plan[CounterState] {
 		}
 	}
 	plan.Access = func(s CounterState, id int) schedtest.Access { return access(&s, id) }
+	plan.Representative = func(s CounterState, id int) bool {
+		if id >= 0 && id < 4 {
+			idx := id - 0
+			for i := 0; i < idx; i++ {
+				if s.A0[i] == s.A0[idx] {
+					return false
+				}
+			}
+		}
+		return true
+	}
 	plan.Canonical = func(s CounterState) CounterState {
 		{
 			a := &s.A0
@@ -383,7 +394,7 @@ func NewOverwrite() schedtest.Plan[OverwriteState] {
 	check := func(w *OverwriteWorld) error {
 		_ = w
 		if !(!(w.done && (w.x == 1))) {
-			return schedtest.Violation("actors.go:28 !(((w.done && (w.x == 1))))")
+			return schedtest.Violation("actors.go:28 !((w.done && (w.x == 1)))")
 		}
 		return nil
 	}

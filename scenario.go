@@ -121,3 +121,6 @@ func Symmetry(o *Options) { o.Symmetry = true }
 // PartialOrder prunes redundant interleavings of independent operations.
 // Requires a value machine with complete access information.
 func PartialOrder(o *Options) { o.PartialOrder = true }
+
+// ExpectedStates reserves space in the visited table without limiting it.
+func ExpectedStates(n int) Option { return func(o *Options) { o.ExpectedStates = n } }

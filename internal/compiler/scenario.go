@@ -72,7 +72,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				}
 				for _, id := range v.Names {
 					obj := s.info.Defs[id]
-					if !scalar(obj.Type()) || id.Name == "_" {
+					if !sharedType(obj.Type()) || id.Name == "_" {
 						s.fail(id, "expected shared int, bool or string")
 					}
 					world.fields = append(world.fields, variable{id.Name, obj.Type().String()})
@@ -118,7 +118,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			if !ok || len(ret.Results) != 1 {
 				s.fail(lit, "expected one return expression")
 			}
-			check := world.expr(ret.Results[0])
+			check := world.expr(ret.Results[0]).render(nil)
 			q.checks = append(q.checks, fmt.Sprintf("if !(%s){return schedtest.Violation(%q)}\n", check, s.position(call)+" "+check))
 		case "Group", "Go":
 			if sel.Sel.Name == "Group" {

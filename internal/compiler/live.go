@@ -3,53 +3,10 @@ package compiler
 import (
 	"bytes"
 	"fmt"
-	"go/scanner"
-	"go/token"
 )
 
 func (i instruction) gate() bool {
 	return i.variants > 0 || i.acquire || i.wait || i.method == "Signal"
-}
-
-// Lowering spells every variable as f.local or w.field. Scan those
-// selectors once, skipping literals (including text like "f.V0_x").
-func selectors(text string, visit func(int, string, string)) {
-	var s scanner.Scanner
-	file := token.NewFileSet().AddFile("", -1, len(text))
-	s.Init(file, []byte(text), nil, 0)
-	for {
-		pos, tok, id := s.Scan()
-		if tok == token.EOF {
-			return
-		}
-		if tok == token.IDENT && (id == "w" || id == "f") {
-			if _, t, _ := s.Scan(); t == token.PERIOD {
-				_, _, field := s.Scan()
-				visit(file.Offset(pos), id, field)
-			}
-		}
-	}
-}
-
-func (i *instruction) analyze() {
-	i.live = map[string]bool{}
-	selectors(i.stmt+i.condition, func(off int, recv, name string) {
-		prefix := recv + "." + name
-		lhs := off == 0 && prefix == i.target
-		kill := lhs && i.assign
-		if recv == "w" {
-			if lhs {
-				i.write = name
-			}
-			if !kill {
-				i.reads = append(i.reads, name)
-			}
-		} else if kill {
-			i.def = name
-		} else {
-			i.live[name] = true
-		}
-	})
 }
 
 func (p *program) liveness() {
@@ -72,7 +29,7 @@ func (p *program) liveness() {
 				}
 			}
 			merge(i.next)
-			if i.condition != "" {
+			if i.condition != nil {
 				merge(i.other)
 			}
 		}
@@ -94,22 +51,8 @@ func (p *program) liveness() {
 			p.temps = append(p.temps, v)
 		}
 	}
-	if len(p.temps) == 0 {
-		return
-	}
-	rename := func(text string) string {
-		data := []byte(text)
-		selectors(text, func(off int, recv, name string) {
-			if recv == "f" && !keep[name] {
-				data[off] = 't'
-			}
-		})
-		return string(data)
-	}
 	for pc := range p.code {
-		i := &p.code[pc]
-		i.stmt = rename(i.stmt)
-		i.condition = rename(i.condition)
+		p.code[pc].render(keep)
 	}
 }
 

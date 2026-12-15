@@ -12,18 +12,20 @@ import (
 // successor terminates the actor. Helper calls are expanded at each
 // static call site, so the PC identifies the whole caller chain.
 type instruction struct {
-	site            string
-	acquire, wait   bool
-	method          string
-	live            map[string]bool
-	def, write      string
-	target          string
-	assign          bool
-	reads           []string
-	stmt, condition string
-	label           string
-	variants        int
-	next, other     int
+	site                   string
+	acquire, wait          bool
+	method                 string
+	live                   map[string]bool
+	def, write             string
+	target, rhs, condition *operand
+	op                     token.Token
+	receiver               string
+	deferred               bool
+	reads                  []string
+	stmt, test             string
+	label                  string
+	variants               int
+	next, other            int
 }
 
 type variable struct{ name, typ string }
@@ -99,7 +101,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			case "sync.Cond":
 				conds++
 			default:
-				if !scalar(f.Type()) {
+				if !sharedType(f.Type()) {
 					p.fail(fn, "unsupported shared field "+f.Name())
 				}
 			}
@@ -158,35 +160,6 @@ func (p *program) identity(x ast.Expr) string {
 	return p.names[p.info.ObjectOf(id)]
 }
 
-func (p *program) expr(x ast.Expr) string {
-	switch e := x.(type) {
-	case *ast.BasicLit:
-		return e.Value
-	case *ast.Ident:
-		if v := p.identity(e); v != "" && v != "w" && v != "a" {
-			return v
-		}
-		if obj := p.info.ObjectOf(e); obj == types.Universe.Lookup("true") || obj == types.Universe.Lookup("false") {
-			return e.Name
-		}
-	case *ast.SelectorExpr:
-		if p.identity(e.X) == "w" && scalar(p.info.TypeOf(e)) {
-			return "w." + e.Sel.Name
-		}
-	case *ast.ParenExpr:
-		return "(" + p.expr(e.X) + ")"
-	case *ast.BinaryExpr:
-		return "(" + p.expr(e.X) + " " + e.Op.String() + " " + p.expr(e.Y) + ")"
-	case *ast.UnaryExpr:
-		switch e.Op {
-		case token.ADD, token.SUB, token.NOT, token.XOR:
-			return e.Op.String() + "(" + p.expr(e.X) + ")"
-		}
-	}
-	p.fail(x, "unsupported expression or untracked state")
-	return ""
-}
-
 func (p *program) gate(call *ast.CallExpr, method string, next int) (instruction, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != method || p.identity(sel.X) != "a" {
@@ -222,23 +195,22 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if len(x.Lhs) != 1 {
 			p.fail(st, "use single assignments")
 		}
-		op := x.Tok.String()
-		if op == ":=" {
-			op = "="
+		i.op = x.Tok
+		if i.op == token.DEFINE {
+			i.op = token.ASSIGN
 		}
-		lhs := p.expr(ast.Unparen(x.Lhs[0]))
-		i.target, i.assign = lhs, op == "="
+		i.target = p.expr(x.Lhs[0])
 		if call, ok := x.Rhs[0].(*ast.CallExpr); ok {
 			if g, ok := p.gate(call, "Choose", next); ok {
-				g.target, g.assign = i.target, i.assign
-				g.stmt = lhs + " " + op + " variant"
+				g.target, g.op = i.target, i.op
+				g.rhs = &operand{typ: types.Typ[types.Int], name: "variant"}
 				return p.emit(g)
 			}
 		}
-		i.stmt = lhs + " " + op + " " + p.expr(x.Rhs[0])
+		i.rhs = p.expr(x.Rhs[0])
 	case *ast.IncDecStmt:
-		i.target = p.expr(ast.Unparen(x.X))
-		i.stmt = i.target + x.Tok.String()
+		i.target = p.expr(x.X)
+		i.op = x.Tok
 	case *ast.IfStmt:
 		if x.Init != nil {
 			p.fail(st, "if initializer unsupported")
@@ -283,6 +255,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			}
 		}
 		i.stmt = p.syncCall(call)
+		i.receiver = call.Fun.(*ast.SelectorExpr).X.(*ast.SelectorExpr).Sel.Name
 		i.method = call.Fun.(*ast.SelectorExpr).Sel.Name
 		switch i.method {
 		case "Lock":
@@ -299,6 +272,8 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			p.fail(st, "expected deferred unlock")
 		}
 		i.stmt = "defer " + p.syncCall(x.Call)
+		i.deferred = true
+		i.receiver = sel.X.(*ast.SelectorExpr).Sel.Name
 	default:
 		p.fail(st, "unsupported actor statement")
 	}
@@ -337,7 +312,7 @@ func (p *program) checkCycles(root ast.Node) {
 		i := p.code[pc]
 		if i.variants == 0 && !i.acquire && !i.wait {
 			visit(i.next)
-			if i.condition != "" {
+			if i.condition != nil {
 				visit(i.other)
 			}
 		}

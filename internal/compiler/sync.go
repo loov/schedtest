@@ -3,7 +3,6 @@ package compiler
 import (
 	"bytes"
 	"fmt"
-	"strings"
 )
 
 func (p *program) snapshot() string {
@@ -37,18 +36,16 @@ func (p *program) lock() string {
 	return ""
 }
 
-func (i instruction) receiver() string { return strings.Split(i.stmt, ".")[1] }
-
 // Wait releases the lock before parking, so resuming it only needs to
 // reacquire the lock. Signal yields when it has a choice of waiters.
 func (p *program) syncOffer(i instruction) string {
 	switch i.method {
 	case "Lock":
-		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver(), p.lock())
+		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver, p.lock())
 	case "Wait":
-		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver(), i.receiver(), p.lock())
+		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver, i.receiver, p.lock())
 	case "Signal":
-		return fmt.Sprintf("return %q,w.%s.Count(%s)", "signal "+i.receiver(), i.receiver(), p.lock())
+		return fmt.Sprintf("return %q,w.%s.Count(%s)", "signal "+i.receiver, i.receiver, p.lock())
 	}
 	return fmt.Sprintf("return %s,%d", i.label, i.variants)
 }
@@ -73,7 +70,7 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 		case "Lock", "Wait":
 			i.stmt = p.lock() + ".Lock()"
 		case "Signal":
-			i.stmt = fmt.Sprintf("w.%s.Signal(%s,variant)", i.receiver(), p.lock())
+			i.stmt = fmt.Sprintf("w.%s.Signal(%s,variant)", i.receiver, p.lock())
 		}
 		i.next = p.pc(i.next)
 		i.writeAction(b)
@@ -86,20 +83,20 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 			p.clearDead(b, i)
 			switch i.method {
 			case "Wait":
-				fmt.Fprintf(b, "w.%s.Wait(&%s,id)\n", i.receiver(), p.lock())
+				fmt.Fprintf(b, "w.%s.Wait(&%s,id)\n", i.receiver, p.lock())
 			case "Signal":
-				fmt.Fprintf(b, "if w.%s.Count(%s)>1{return}\nw.%s.Signal(%s,0)\nf.PC=%d\n", i.receiver(), p.lock(), i.receiver(), p.lock(), p.pc(i.next))
+				fmt.Fprintf(b, "if w.%s.Count(%s)>1{return}\nw.%s.Signal(%s,0)\nf.PC=%d\n", i.receiver, p.lock(), i.receiver, p.lock(), p.pc(i.next))
 				continue
 			}
 			b.WriteString("return\n")
 			continue
 		}
-		if strings.HasPrefix(i.stmt, "defer ") {
+		if i.deferred {
 			unlock = true
 			i.stmt = ""
 		}
 		if i.method == "Broadcast" {
-			i.stmt = fmt.Sprintf("w.%s.Broadcast(%s)", i.receiver(), p.lock())
+			i.stmt = fmt.Sprintf("w.%s.Broadcast(%s)", i.receiver, p.lock())
 		}
 		i.next, i.other = p.pc(i.next), p.pc(i.other)
 		i.writeAction(b)

@@ -19,15 +19,17 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
-	Workers      int                 // maximum parallel machine traversals
-	PartialOrder bool                // use dynamic sleep sets
-	Symmetry     bool                // use Machine.Canonical for visited states
-	Schedule     string              // run only this sequence of choices
-	Replay       bool                // run a Plan with goroutines
-	Exhaustive   bool                // disable state merging
-	MaxRuns      int                 // maximum paths to try, zero for no limit
-	MaxSteps     int                 // maximum steps per path, default 1000
-	Trace        func(path []Choice) // called after each path
+	ExpectedStates int                 // initial size of the visited table
+	Verify         bool                // compare reductions with exhaustive search
+	Workers        int                 // maximum parallel machine traversals
+	PartialOrder   bool                // use dynamic sleep sets
+	Symmetry       bool                // use Machine.Canonical for visited states
+	Schedule       string              // run only this sequence of choices
+	Replay         bool                // run a Plan with goroutines
+	Exhaustive     bool                // disable state merging
+	MaxRuns        int                 // maximum paths to try, zero for no limit
+	MaxSteps       int                 // maximum steps per path, default 1000
+	Trace          func(path []Choice) // called after each path
 }
 
 // Stats counts work across all paths. Steps includes replayed steps.
@@ -100,7 +102,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	if opts.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
 	}
-	if opts.Symmetry || opts.PartialOrder {
+	if opts.Verify || opts.Symmetry || opts.PartialOrder {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
@@ -113,7 +115,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	}
 	var scratch State
 	var needsStop bool
-	x := explorer{route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool)}
+	x := explorer{route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool, opts.ExpectedStates)}
 	for {
 		x.Runs++
 		x.depth = 0

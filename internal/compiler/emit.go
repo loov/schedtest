@@ -101,12 +101,17 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 }
 
 func writeValue(b *bytes.Buffer, receiver string, v variable) {
+	if strings.HasPrefix(v.typ, "[") {
+		typ := strings.SplitN(v.typ, "]", 2)[1]
+		fmt.Fprintf(b, "for i:=range %s.%s{s.%s(%s.%s[i])}\n", receiver, v.name, strings.ToUpper(typ[:1])+typ[1:], receiver, v.name)
+		return
+	}
 	fmt.Fprintf(b, "s.%s(%s.%s)\n", strings.ToUpper(v.typ[:1])+v.typ[1:], receiver, v.name)
 }
 
 func (i instruction) writeAction(b *bytes.Buffer) {
-	if i.condition != "" {
-		fmt.Fprintf(b, "if %s{ f.PC=%d }else{ f.PC=%d }\n", i.condition, i.next, i.other)
+	if i.condition != nil {
+		fmt.Fprintf(b, "if %s{ f.PC=%d }else{ f.PC=%d }\n", i.test, i.next, i.other)
 	} else {
 		if i.stmt != "" {
 			fmt.Fprintln(b, i.stmt)

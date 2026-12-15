@@ -37,6 +37,8 @@ type Machine[S comparable] struct {
 	Site func(S, int) string
 	// Canonical maps symmetric states to a common key, preserving behavior.
 	Canonical func(S) S
+	// Representative selects one actor per equivalent group.
+	Representative func(S, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
 	Access func(S, int) Access
@@ -84,9 +86,14 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.MaxSteps <= 0 {
 		opts.MaxSteps = 1000
 	}
+	if opts.Verify {
+		return m.verify(opts)
+	}
 	x := traversal[S]{machine: m, opts: opts, seen: make(map[S]struct{})}
 	if opts.PartialOrder {
-		x.sleeps = make(map[S]uint64)
+		x.sleeps = make(map[S]uint64, opts.ExpectedStates)
+	} else if opts.ExpectedStates > 0 {
+		x.seen = make(map[S]struct{}, opts.ExpectedStates)
 	}
 	route, err := parseSchedule(opts.Schedule)
 	if err != nil {
@@ -148,6 +155,9 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			c = Choice{Actor: -1, Delay: d}
 			count = 1
 		} else {
+			if x.opts.Symmetry && x.machine.Representative != nil && !x.machine.Representative(state, actor) {
+				continue
+			}
 			c.Actor = actor
 			c.Label, count = x.machine.Offer(state, actor)
 		}

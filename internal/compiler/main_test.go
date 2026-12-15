@@ -148,3 +148,21 @@ func TestGeneratedInvalidation(t *testing.T) {
 		t.Fatal(string(code))
 	}
 }
+
+func TestIndexedAccess(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package example
+ import "github.com/loov/schedtest"
+ type Buffer struct{ Values [2]int; Next int }
+ //schedtest:actor
+ func Put(a *schedtest.Actor,w *Buffer){
+ a.Step("start")
+ n:=w.Next
+ a.Step("store")
+ w.Values[n]=w.Next
+ }
+ //schedtest:scenario Queue Put*2
+ `))
+	if err != nil || !bytes.Contains(code, []byte("Read: 2, Write: 1")) || !bytes.Contains(code, []byte("w.Values[f.V0_n]")) {
+		t.Fatal(err, string(code))
+	}
+}
