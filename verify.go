@@ -16,9 +16,18 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}
 	o.Verify = false
-	run := func(opts Options) (map[S]bool, Stats, error) {
+	type outcomes struct{ reached, terminal map[S]bool }
+	run := func(opts Options) (outcomes, Stats, error) {
 		reached := make(map[S]bool)
+		terminal := make(map[S]bool)
 		copy := m
+		copy.Terminal = func(s S) error {
+			terminal[s] = true
+			if m.Terminal != nil {
+				return m.Terminal(s)
+			}
+			return nil
+		}
 		copy.Check = func(s S) error {
 			reached[s] = true
 			if m.Check != nil {
@@ -27,7 +36,7 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 			return nil
 		}
 		st, err := copy.Explore(opts)
-		return reached, st, err
+		return outcomes{reached, terminal}, st, err
 	}
 	full, _, baseline := run(Options{MaxSteps: o.MaxSteps, Exhaustive: true})
 	var result Stats
@@ -56,22 +65,23 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 		if err != nil {
 			return fmt.Errorf("schedtest: %s failed but exhaustive search passed: %w", name, err)
 		}
-		if opts.Symmetry {
-			canonical := func(states map[S]bool) map[S]bool {
-				keys := make(map[S]bool)
-				for s := range states {
-					keys[m.Canonical(s)] = true
-				}
-				return keys
+		comparableStates := func(states map[S]bool) map[S]bool {
+			if !opts.Symmetry {
+				return states
 			}
-			got = canonical(got)
-			if maps.Equal(got, canonical(full)) {
-				return nil
+			keys := make(map[S]bool)
+			for s := range states {
+				keys[m.Canonical(s)] = true
 			}
-		} else if maps.Equal(got, full) {
-			return nil
+			return keys
 		}
-		return fmt.Errorf("schedtest: %s reached different states from exhaustive search", name)
+		if !maps.Equal(comparableStates(got.terminal), comparableStates(full.terminal)) {
+			return fmt.Errorf("schedtest: %s reached different terminal states from exhaustive search", name)
+		}
+		if !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
+			return fmt.Errorf("schedtest: %s reached different states from exhaustive search", name)
+		}
+		return nil
 	}
 	if err := check("selected", o); err != nil {
 		return result, err

@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -62,4 +63,55 @@ func TestDynamicOrder(t *testing.T) {
 		return s
 	}
 	m.Search(t, Options{DynamicOrder: true, Verify: true})
+}
+
+// Generate short value machines without invoking either compiler. Each
+// actor can read a different cell on its second step.
+func FuzzReductions(f *testing.F) {
+	f.Add(uint32(0))
+	f.Add(uint32(0x134257))
+	f.Add(uint32(0xffffff))
+	f.Fuzz(func(t *testing.T, code uint32) {
+		type state struct {
+			PC   [3]uint8
+			Data [4]uint8
+		}
+		operands := func(s state, i int) (uint32, uint32) {
+			op := code >> (4 * (2*i + int(s.PC[i])))
+			return op & 3, op >> 2 & 3
+		}
+		m := Machine[state]{
+			Actors: 3,
+			Offer: func(s state, i int) (string, int) {
+				if s.PC[i] < 2 {
+					return "update", 1
+				}
+				return "", 0
+			},
+			Resume: func(s state, c Choice) state {
+				i := c.Actor
+				r, w := operands(s, i)
+				s.Data[w] = s.Data[r] + uint8(i+1)
+				s.PC[i]++
+				return s
+			},
+			Access: func(s state, i int) Access { r, w := operands(s, i); return Access{Read: 1 << r, Write: 1 << w} },
+		}
+		if _, err := m.Explore(Options{Verify: true}); err != nil {
+			t.Fatal(err)
+		}
+		for _, opts := range []Options{{}, {PartialOrder: true}, {DynamicOrder: true}} {
+			run := func() []string {
+				var paths []string
+				opts.Trace = func(p []Choice) { paths = append(paths, Schedule(p)) }
+				if st, err := m.Explore(opts); err != nil || !st.Complete {
+					t.Fatal(st, err)
+				}
+				return paths
+			}
+			if !slices.Equal(run(), run()) {
+				t.Fatal("nondeterministic traversal")
+			}
+		}
+	})
 }
