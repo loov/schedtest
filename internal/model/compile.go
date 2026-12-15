@@ -144,7 +144,7 @@ func loadPackage(dir string, paths []string) (*ssa.Package, error) {
 		Scopes:     map[ast.Node]*types.Scope{},
 		Implicits:  map[ast.Node]types.Object{},
 	}
-	cfg := types.Config{Importer: gosource.Importer(dir, fs)}
+	cfg := types.Config{Importer: gosource.Importer(dir, fs, files)}
 	pkg, err := cfg.Check(files[0].Name.Name, fs, files, info)
 	if err != nil {
 		return nil, err

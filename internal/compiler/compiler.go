@@ -125,7 +125,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		s.info.Selections = map[*ast.SelectorExpr]*types.Selection{}
 		s.info.Implicits = map[ast.Node]types.Object{}
 	}
-	cfg := types.Config{Importer: gosource.Importer(dir, s.fs)}
+	cfg := types.Config{Importer: gosource.Importer(dir, s.fs, s.files)}
 	// References to the generated methods may be unresolved until the
 	// second pass. Keep complete type information for source declarations.
 	if o.Tests || o.State != "" || o.Native != "" {

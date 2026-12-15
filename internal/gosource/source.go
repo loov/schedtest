@@ -4,6 +4,7 @@ package gosource
 import (
 	"encoding/json"
 	"fmt"
+	"go/ast"
 	"go/importer"
 	"go/token"
 	"go/types"
@@ -12,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -57,10 +59,40 @@ func (pkg Package) TestFiles(source string) ([]string, error) {
 
 // Importer resolves the module's actual dependencies, including local
 // replace directives. Keep it scoped to one type-checking session.
-func Importer(dir string, fs *token.FileSet) types.Importer {
+func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
+	// Ask Go for every direct import in one invocation. A generated
+	// file can introduce an extra import during a later type check.
+	exports := map[string]string{}
+	args := []string{"list", "-e", "-export", "-f", "{{.ImportPath}}\t{{.Export}}"}
+	for _, file := range files {
+		for _, spec := range file.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil || path == "" || strings.HasPrefix(path, "-") {
+				continue
+			}
+			if _, ok := exports[path]; !ok {
+				args = append(args, path)
+				exports[path] = ""
+			}
+		}
+	}
+	if len(exports) > 0 {
+		cmd := exec.Command("go", args...)
+		cmd.Dir = dir
+		if data, err := cmd.Output(); err == nil {
+			for line := range strings.SplitSeq(string(data), "\n") {
+				if path, name, ok := strings.Cut(line, "\t"); ok {
+					exports[path] = name
+				}
+			}
+		}
+	}
 	return importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
 		if path == "" || strings.HasPrefix(path, "-") {
 			return nil, fmt.Errorf("unsupported import %q", path)
+		}
+		if name := exports[path]; name != "" {
+			return os.Open(name)
 		}
 		cmd := exec.Command("go", "list", "-export", "-f", "{{.Export}}", path)
 		cmd.Dir = dir
