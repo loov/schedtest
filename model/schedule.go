@@ -108,7 +108,13 @@ func (s *image) offer(id int) (string, int) {
 	// Signal need not hold the lock. Other actors may have woken
 	// existing waiters or started waiting since this actor parked.
 	if t.signal != 0 {
-		return t.gate, max(1, len(s.waiters(t.signal)))
+		n := 0
+		for i := range s.actors {
+			if s.actors[i].cond == t.signal {
+				n++
+			}
+		}
+		return t.gate, max(1, n)
 	}
 	return t.gate, t.variants
 }

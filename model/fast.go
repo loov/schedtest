@@ -27,6 +27,9 @@ const (
 	branch
 	lock
 	unlock
+	wait
+	signal
+	broadcast
 )
 
 func (f *frame) operand(i int32) word {
@@ -93,7 +96,10 @@ func (p *program) lower(f *function) {
 			case "sync.Mutex.Unlock":
 				op.kind = unlock
 			default:
-				continue
+				op.kind = conditionCode(f.ops[pc].call)
+				if op.kind == slow {
+					continue
+				}
 			}
 			op.x = arg(i.Call.Args[0])
 		case *ssa.Jump:

@@ -276,6 +276,10 @@ func (v *vm) run() {
 				}
 			case unlock:
 				v.unlock(f.operand(op.x))
+			case wait, signal, broadcast:
+				if v.condition(op.kind, f.operand(op.x)) {
+					return
+				}
 			case jump:
 				f.pc = int(op.dst)
 				continue

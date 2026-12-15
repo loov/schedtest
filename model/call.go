@@ -163,17 +163,70 @@ func (v *vm) park(label string, n int) bool {
 	return true
 }
 
-func (s *image) waiters(cond word) []int {
-	if cond == 0 {
+func conditionCode(name string) opcode {
+	switch name {
+	case "sync.Cond.Wait":
+		return wait
+	case "sync.Cond.Signal":
+		return signal
+	case "sync.Cond.Broadcast":
+		return broadcast
+	}
+	return slow
+}
+
+func (v *vm) condition(kind opcode, addr word) bool {
+	if addr == 0 {
 		panic("nil condition variable")
 	}
-	var list []int
-	for i, t := range s.actors {
-		if t.cond == cond {
-			list = append(list, i)
+	if v.tracking != nil {
+		// Waiting and notifying both change the waiter set.
+		v.tracking.Write |= 1 << (addr % 64)
+	}
+	if kind == wait {
+		mu := v.get(addr)
+		if mu <= 0 || mu >= v.size {
+			panic("expected shared condition mutex")
+		}
+		if v.park("reacquire", 1) {
+			v.unlock(mu)
+			v.note("wait", addr)
+			v.t.mutex, v.t.cond = mu, addr
+			return true
+		}
+		v.note("lock", mu)
+		v.put(mu, 1)
+		return false
+	}
+	if kind == signal {
+		if v.park("signal", 1) {
+			v.t.signal = addr
+			return true
+		}
+		v.note("signal", addr)
+	} else {
+		v.note("broadcast", addr)
+	}
+	// Visit waiters in the same actor order used by offer. A signal
+	// selects one waiter by rank and a broadcast wakes them all.
+	skip := v.variant
+	for id := range v.actors {
+		if v.actors[id].cond != addr {
+			continue
+		}
+		if kind == signal && skip > 0 {
+			skip--
+			continue
+		}
+		if v.log != nil {
+			v.log.wake(id)
+		}
+		v.actors[id].cond = 0
+		if kind == signal {
+			break
 		}
 	}
-	return list
+	return false
 }
 
 // Leave the caller at the call instruction until a result is available.
@@ -203,10 +256,6 @@ func (v *vm) call(i *ssa.Call) bool {
 	}
 	var buf [6]word
 	a := v.arguments(buf[:0], c.Args)
-	if v.tracking != nil && strings.HasPrefix(name, "sync.Cond.") {
-		// Wait, Signal and Broadcast all change the same waiter set.
-		v.tracking.Write |= 1 << (a[0] % 64)
-	}
 	switch name {
 	case "":
 		v.invoke(v.eval(c.Value), a...)
@@ -289,41 +338,9 @@ func (v *vm) call(i *ssa.Call) bool {
 		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
 		v.put(cond, a[0])
 		return done(cond)
-	case "sync.Cond.Wait":
-		mu := v.get(a[0])
-		if mu <= 0 || mu >= v.size {
-			panic("expected shared condition mutex")
-		}
-		if v.park("reacquire", 1) {
-			v.unlock(mu)
-			v.note("wait", a[0])
-			v.t.mutex = mu
-			v.t.cond = a[0]
+	case "sync.Cond.Wait", "sync.Cond.Signal", "sync.Cond.Broadcast":
+		if v.condition(conditionCode(name), a[0]) {
 			return true
-		}
-		v.note("lock", mu)
-		v.put(mu, 1)
-	case "sync.Cond.Signal", "sync.Cond.Broadcast":
-		waiters := v.waiters(a[0])
-		if name == "sync.Cond.Signal" {
-			if v.park("signal", 1) {
-				v.t.signal = a[0]
-				return true
-			}
-			if len(waiters) > 0 {
-				waiters = waiters[v.variant : v.variant+1]
-			}
-		}
-		if name == "sync.Cond.Signal" {
-			v.note("signal", a[0])
-		} else {
-			v.note("broadcast", a[0])
-		}
-		for _, id := range waiters {
-			if v.log != nil {
-				v.log.wake(id)
-			}
-			v.actors[id].cond = 0
 		}
 	default:
 		if strings.HasPrefix(name, "time.") {
