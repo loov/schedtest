@@ -111,7 +111,7 @@ func Test(t *testing.T, scenario any, options ...Option) Stats {
 	switch s := scenario.(type) {
 	case func(*Scenario):
 		opts.commandOptions(true)
-		stats, err := runScenario(t, opts, func(r *Run) { r.scenario = true; s(&Scenario{r}) })
+		stats, err := Explore(t, s, opts)
 		reportRun(t, opts, stats, err)
 		if err != nil {
 			t.Fatal(err)
@@ -125,6 +125,16 @@ func Test(t *testing.T, scenario any, options ...Option) Stats {
 		t.Fatalf("schedtest: expected func(*Scenario) or Plan, got %T", scenario)
 		return Stats{}
 	}
+}
+
+// Explore runs a native scenario like Test and returns its first failure.
+// Use it to compare outcomes with Machine.Explore.
+func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
+	t.Helper()
+	return runScenario(t, opts, func(r *Run) {
+		r.scenario = true
+		setup(&Scenario{r})
+	})
 }
 
 // Violation describes a failed invariant. Generated checks include the
