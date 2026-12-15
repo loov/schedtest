@@ -15,7 +15,8 @@ func main() {
 	in := flag.String("in", "", "Go file or package directory")
 	out := flag.String("out", "", "generated Go file")
 	var opts compiler.Options
-	flag.StringVar(&opts.State, "state", "", "generate an encoder for an existing struct")
+	flag.BoolVar(&opts.Tests, "tests", false, "include same-package test files")
+	flag.StringVar(&opts.State, "state", "", "comma-separated struct names for state encoders")
 	flag.StringVar(&opts.Omit, "omit", "", "comma-separated field paths to exclude from -state")
 	flag.StringVar(&opts.Native, "native", "", "wrap exported methods starting with sync.Mutex.Lock")
 	flag.Parse()

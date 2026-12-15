@@ -15,7 +15,7 @@ type input struct {
 
 // Let Go apply build constraints. Exclude the output so stale declarations
 // cannot interfere with regeneration.
-func load(in, out string) ([]input, string, error) {
+func load(in, out string, tests bool) ([]input, string, error) {
 	info, err := os.Stat(in)
 	if err != nil {
 		return nil, "", err
@@ -31,8 +31,8 @@ func load(in, out string) ([]input, string, error) {
 		return nil, "", fmt.Errorf("loading %s: %w", in, err)
 	}
 	var pkg struct {
-		Dir               string
-		GoFiles, CgoFiles []string
+		Dir                            string
+		GoFiles, TestGoFiles, CgoFiles []string
 	}
 	if err = json.Unmarshal(data, &pkg); err != nil {
 		return nil, "", err
@@ -43,6 +43,9 @@ func load(in, out string) ([]input, string, error) {
 	dst, err := filepath.Abs(out)
 	if err != nil {
 		return nil, "", err
+	}
+	if tests {
+		pkg.GoFiles = append(pkg.GoFiles, pkg.TestGoFiles...)
 	}
 	var files []input
 	for _, base := range pkg.GoFiles {

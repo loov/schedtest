@@ -281,3 +281,26 @@ func TestScheduledCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestTestOnlyEncoders(t *testing.T) {
+	dir := t.TempDir()
+	root, _ := filepath.Abs("../..")
+	for file, body := range map[string]string{
+		"go.mod":   "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+		"model.go": "package demo\ntype Model struct{log func(); X int}",
+		"probe_test.go": `package demo
+ import "github.com/loov/schedtest"
+ type locals struct{wait bool}
+ func save(s *schedtest.State,w *Model,l *locals){ w.EncodeState(s);l.EncodeState(s) }`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := filepath.Join(dir, "gen_test.go")
+	for range 2 {
+		if err := (Options{Tests: true, State: "Model,locals", Omit: "Model.log"}).Generate(dir, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

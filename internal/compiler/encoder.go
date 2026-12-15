@@ -6,6 +6,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
+	"strings"
 )
 
 func marked(doc *ast.CommentGroup, tag string) bool {
@@ -29,7 +31,7 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 		for _, spec := range decl.Specs {
 			ts := spec.(*ast.TypeSpec)
 			if s.State != "" {
-				if ts.Name.Name != s.State {
+				if !slices.Contains(strings.Split(s.State, ","), ts.Name.Name) {
 					continue
 				}
 			} else if !marked(decl.Doc, "state") && !marked(ts.Doc, "state") {
@@ -41,7 +43,11 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 			}
 			done[obj.Name()] = true
 			fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", obj.Name())
-			s.encode(b, ts, obj.Type(), "w", "", 0, map[types.Type]bool{})
+			prefix := ""
+			if strings.Contains(s.State, ",") {
+				prefix = obj.Name()
+			}
+			s.encode(b, ts, obj.Type(), "w", prefix, 0, map[types.Type]bool{})
 			b.WriteString("}\n")
 		}
 	}
