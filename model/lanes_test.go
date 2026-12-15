@@ -186,3 +186,50 @@ func TestCachedWalk(t *testing.T) {
 		t.Fatal(parallel, want)
 	}
 }
+
+// Compare the bitmap walk with the same symmetry rules on immutable
+// snapshots. A step can change shared memory, one lane or every lane.
+func FuzzLaneWalk(f *testing.F) {
+	f.Add(uint16(0))
+	f.Add(uint16(0x1234))
+	f.Add(uint16(0xffff))
+	f.Fuzz(func(t *testing.T, code uint16) {
+		m, err := schedtest.CompileCase(code, func(s *schedtest.Scenario, program uint16) {
+			values := make([]int, 3)
+			var total int
+			for id := range worker(3) {
+				s.Go("actor", func(a *schedtest.Actor) {
+					for i := range 4 {
+						op := (program >> (4 * i)) & 15
+						if op&1 != 0 {
+							values[id]++
+						}
+						if op&2 != 0 {
+							total += values[id]
+						}
+						if op&4 != 0 {
+							values[id] = total % 3
+						}
+						if op&8 != 0 {
+							for j := range values {
+								values[j]++
+							}
+						}
+						a.Step("update")
+					}
+				})
+			}
+			model.Lanes(s, 0, values)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts := schedtest.Options{Symmetry: true}
+		got := m.Search(t, opts)
+		check := m.Check
+		m.Check = func(s schedtest.ModelState) error { return check(s) }
+		if want := m.Search(t, opts); got != want {
+			t.Fatal(got, want)
+		}
+	})
+}
