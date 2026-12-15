@@ -24,6 +24,7 @@ type vm struct {
 }
 
 func (t *thread) top() *frame { return &t.frames[len(t.frames)-1] }
+
 func (t *thread) site() string {
 	if len(t.frames) == 0 {
 		return t.gate

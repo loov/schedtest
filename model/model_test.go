@@ -227,3 +227,21 @@ func BenchmarkTransfer(b *testing.B) {
 		}
 	}
 }
+
+func TestZeroValue(t *testing.T) {
+	model.Test(t, func(s *schedtest.Scenario) {
+		type pair struct{ a, b int }
+		data := make([]pair, 1)
+		s.Go("clear", func(a *schedtest.Actor) {
+			data[0] = pair{a: 1, b: 2}
+			if data[0] == (pair{}) {
+				panic("zero after store")
+			}
+			clear(data)
+			a.Step("read")
+			if data[0] != (pair{}) {
+				panic("nonzero after clear")
+			}
+		})
+	})
+}

@@ -166,6 +166,13 @@ func (s *image) freeze() State {
 const stackBase = 1 << 40
 const maxWords = 1 << 20
 
+func (v *vm) alloc(size word) word {
+	if v.check {
+		panic("heap allocation in invariant")
+	}
+	return v.image.alloc(size)
+}
+
 func (s *image) alloc(size word) word {
 	if size < 0 || size > maxWords-s.size {
 		panic("model allocation limit exceeded")
@@ -248,6 +255,17 @@ func offset(t *types.Struct, field int) word {
 	return n
 }
 
+// SSA represents the zero value of a struct or array as a constant.
+// Give a zero-filled load the same identity for equality comparisons.
+func (v *vm) aggregate(data []word) word {
+	for _, x := range data {
+		if x != 0 {
+			return v.pack(data...)
+		}
+	}
+	return 0
+}
+
 func (v *vm) read(addr word, t types.Type) word {
 	n := width(t)
 	if n == 1 {
@@ -257,7 +275,7 @@ func (v *vm) read(addr word, t types.Type) word {
 	for i := range data {
 		data[i] = v.get(addr + word(i))
 	}
-	return v.pack(data...)
+	return v.aggregate(data)
 }
 
 func (v *vm) write(addr word, t types.Type, x word) {
@@ -282,7 +300,7 @@ func (v *vm) part(x word, t types.Type, start, n word) word {
 	if n == 1 {
 		return v.values[x][start]
 	}
-	return v.pack(v.values[x][start : start+n]...)
+	return v.aggregate(v.values[x][start : start+n])
 }
 
 func build(root *ssa.Function) schedtest.Machine[State] {

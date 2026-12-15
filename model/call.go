@@ -176,7 +176,11 @@ func (s *image) waiters(cond word) []int {
 func (v *vm) call(i *ssa.Call) bool {
 	c := &i.Call
 	f := v.t.top()
-	done := func(x word) bool { f.regs[f.slots[i]] = x; f.pc++; return false }
+	done := func(x word) bool {
+		f.regs[f.slots[i]] = x
+		f.pc++
+		return false
+	}
 	if b, ok := c.Value.(*ssa.Builtin); ok {
 		return done(v.builtin(b.Name(), c.Args))
 	}
@@ -244,6 +248,9 @@ func (v *vm) call(i *ssa.Call) bool {
 		return done(cond)
 	case "sync.Cond.Wait":
 		mu := v.get(a[0])
+		if mu <= 0 || mu >= v.size {
+			panic("expected shared condition mutex")
+		}
 		if v.park("reacquire", 1) {
 			v.unlock(mu)
 			v.t.mutex = mu

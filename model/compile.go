@@ -55,6 +55,14 @@ func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[Stat
 	}
 	source, line := fn.FileLine(fn.Entry())
 	source = filepath.Clean(source)
+	if !filepath.IsAbs(source) {
+		// With -trimpath the runtime reports an import path. Go runs
+		// tests in their package directory.
+		source, err = filepath.Abs(filepath.Base(source))
+		if err != nil {
+			return machine, err
+		}
+	}
 	name := fn.Name()[strings.LastIndexByte(fn.Name(), '.')+1:]
 	dir := filepath.Dir(source)
 	paths, err := compiler.PackageFiles(dir, filepath.Base(source))
@@ -72,7 +80,7 @@ func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[Stat
 		return machine, err
 	}
 	root := pkg.Func(name)
-	if root == nil {
+	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Line != line {
 		root = inline(pkg, source, line)
 	}
 	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Filename != source {
@@ -92,7 +100,9 @@ func inline(pkg *ssa.Package, source string, line int) *ssa.Function {
 	visit = func(fn *ssa.Function) {
 		for _, child := range fn.AnonFuncs {
 			pos := pkg.Prog.Fset.Position(child.Pos())
-			if pos.Filename == source && pos.Line == line && child.Signature.Params().Len() == 1 && child.Signature.Params().At(0).Type().String() == "*github.com/loov/schedtest.Scenario" {
+			params := child.Signature.Params()
+			if pos.Filename == source && pos.Line == line && params.Len() == 1 &&
+				params.At(0).Type().String() == "*github.com/loov/schedtest.Scenario" {
 				if root != nil {
 					panic("put each scenario on its own line")
 				}
