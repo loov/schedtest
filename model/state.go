@@ -17,24 +17,25 @@ type State uint32
 type word = int64
 
 type program struct {
-	mu        sync.Mutex
-	scratch   []byte
-	funcs     map[*ssa.Function]*function
-	list      []*function
-	strings   map[string]word
-	text      []string
-	tuples    map[string]word
-	values    [][]word
-	sentinels map[*ssa.Global]word
-	states    map[string]State
-	images    []*image
-	pages     map[page]word
-	blocks    []page
-	checks    []word
-	groups    []group
-	labels    map[word]string
-	fixed     int
-	layouts   map[types.Type]word
+	mu              sync.Mutex
+	scratch         []byte
+	parts, frameKey []word
+	funcs           map[*ssa.Function]*function
+	list            []*function
+	strings         map[string]word
+	text            []string
+	tuples          map[string]word
+	values          [][]word
+	sentinels       map[*ssa.Global]word
+	states          map[string]State
+	images          []*image
+	pages           map[page]word
+	blocks          []page
+	checks          []word
+	groups          []group
+	labels          map[word]string
+	fixed           int
+	layouts         map[types.Type]word
 }
 
 func (p *program) str(s string) word {
@@ -132,25 +133,27 @@ func (s *image) fork(id int) *image {
 func (s *image) freeze() State {
 	layout := s.collect()
 	s.commitPages()
-	parts := make([]word, 0, 6+8*len(s.actors)+2*len(s.timers))
+	parts := slices.Grow(s.parts[:0], 6+8*len(s.actors)+2*len(s.timers))
 	parts = append(parts, layout, s.size, s.first, s.root, s.now, s.str(s.failure))
 	for i := range s.actors {
 		t := &s.actors[i]
 		// Only the running actor can change its stack. Keep the wait
 		// fields separate because a broadcast can wake another actor.
 		if t.frameID == 0 && len(t.frames) > 0 {
-			frames := []word{s.pack(t.stack...)}
+			frames := append(s.frameKey[:0], s.pack(t.stack...))
 			for _, f := range t.frames {
 				f.clearDead()
 				frames = append(frames, f.id, word(f.pc), word(f.base), s.localLayout(f), s.pack(f.regs...), s.pack(f.defers...))
 			}
 			t.frameID = s.pack(frames...)
+			s.frameKey = frames
 		}
 		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, word(t.variants), t.frameID)
 	}
 	for _, tm := range s.timers {
 		parts = append(parts, tm.callback, tm.due)
 	}
+	s.parts = parts
 	k := s.key(parts)
 	if id, ok := s.states[string(k)]; ok {
 		return id
