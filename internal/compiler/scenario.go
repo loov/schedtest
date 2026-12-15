@@ -273,6 +273,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 			fmt.Fprintf(b, "plan.Initial.World.%s.N=%d\n", a.field, a.initial)
 		}
 	}
+	fmt.Fprintf(b, "var observers schedtest.Observers[%s]\n", state)
 	q.access(b, state)
 	if !p.queued {
 		q.symmetry(b, state)
@@ -311,15 +312,17 @@ func (q *scenario) write(b *bytes.Buffer) {
 		fmt.Fprintf(b, "plan.Eventually=func(s %s)bool{w:=&s.World;_=w;return %s}\n", state, q.eventual)
 	}
 	if len(q.checks) > 0 {
-		fmt.Fprintf(b, "check:=func(w *%s)error{_ = w\n%s return nil}\nplan.Check=func(s %s)error{return check(&s.World)}\n", p.world, strings.Join(q.checks, ""), state)
+		fmt.Fprintf(b, "check:=func(s *%s)error{w:=&s.World;_ = w\n%s return nil}\n", state, strings.Join(q.checks, ""))
+		fmt.Fprintf(b, "observers.Check=check\nplan.Check=func(s %s)error{return check(&s)}\n", state)
 	}
 	if p.controlled || p.channels() {
-		fmt.Fprintf(b, "plan.Terminal=func(s %s)error{\n", state)
+		fmt.Fprintf(b, "terminal:=func(s *%s)error{\n", state)
 		for j, g := range q.groups {
 			fmt.Fprintf(b, "for i:=range s.A%d{if s.A%d[i].PC>=0{return schedtest.Deadlock(i+%d)}}\n", j, j, g.start)
 		}
-		b.WriteString("return nil}\n")
+		fmt.Fprintf(b, "return nil}\nobservers.Terminal=terminal\nplan.Terminal=func(s %s)error{return terminal(&s)}\n", state)
 	}
+	b.WriteString("plan.BindObservers(observers)\n")
 	q.replay(b, state)
 	b.WriteString("return plan}\n")
 }

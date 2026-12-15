@@ -40,7 +40,7 @@ func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 		body.WriteString("}}}\n")
 	}
 	if body.Len() > 0 {
-		fmt.Fprintf(b, "plan.Representative=func(s %s,id int)bool{\n", state)
+		fmt.Fprintf(b, "representative:=func(s *%s,id int)bool{\n", state)
 		for j, g := range q.groups {
 			if g.n > 1 {
 				fmt.Fprintf(b, "if id>=%d&&id<%d{idx:=id-%d;for i:=0;i<idx;i++{if s.A%d[i]==s.A%d[idx]", g.start, g.start+g.n, g.start, j, j)
@@ -50,7 +50,7 @@ func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 				b.WriteString("{return false}}}\n")
 			}
 		}
-		b.WriteString("return true}\n")
+		fmt.Fprintf(b, "return true}\nobservers.Representative=representative\nplan.Representative=func(s %s,id int)bool{return representative(&s,id)}\n", state)
 		fmt.Fprintf(b, "plan.Canonical=func(s %s)%s{\n%s return s}\n", state, state, body.String())
 	}
 }

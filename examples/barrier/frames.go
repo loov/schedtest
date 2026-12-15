@@ -181,7 +181,8 @@ type PoolState struct {
 func NewPool() schedtest.Plan[PoolState] {
 	var plan schedtest.Plan[PoolState]
 	plan.Actors = 3
-	plan.Representative = func(s PoolState, id int) bool {
+	var observers schedtest.Observers[PoolState]
+	representative := func(s *PoolState, id int) bool {
 		if id >= 0 && id < 2 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -192,6 +193,8 @@ func NewPool() schedtest.Plan[PoolState] {
 		}
 		return true
 	}
+	observers.Representative = representative
+	plan.Representative = func(s PoolState, id int) bool { return representative(&s, id) }
 	plan.Canonical = func(s PoolState) PoolState {
 		{
 			a := &s.A0
@@ -276,7 +279,7 @@ func NewPool() schedtest.Plan[PoolState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	plan.Terminal = func(s PoolState) error {
+	terminal := func(s *PoolState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -289,6 +292,9 @@ func NewPool() schedtest.Plan[PoolState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s PoolState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s PoolState, check func(PoolState) error) {
 		w := &s.World
 		r.State = w.EncodeState

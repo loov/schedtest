@@ -110,6 +110,7 @@ type PaymentsState struct {
 func NewPayments() schedtest.Plan[PaymentsState] {
 	var plan schedtest.Plan[PaymentsState]
 	plan.Actors = 2
+	var observers schedtest.Observers[PaymentsState]
 	access := func(s *PaymentsState, id int) schedtest.Access {
 		switch {
 		case id < 2:
@@ -125,7 +126,7 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 		}
 	}
 	plan.Access = func(s PaymentsState, id int) schedtest.Access { return access(&s, id) }
-	plan.Representative = func(s PaymentsState, id int) bool {
+	representative := func(s *PaymentsState, id int) bool {
 		if id >= 0 && id < 2 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -136,6 +137,8 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 		}
 		return true
 	}
+	observers.Representative = representative
+	plan.Representative = func(s PaymentsState, id int) bool { return representative(&s, id) }
 	plan.Canonical = func(s PaymentsState) PaymentsState {
 		{
 			a := &s.A0
@@ -203,6 +206,7 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
 	}}
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s PaymentsState, check func(PaymentsState) error) {
 		w := &s.World
 		var part0 schedtest.Fragment

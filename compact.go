@@ -136,6 +136,7 @@ func (j *Journal) known() bool {
 
 func (x *traversal[S]) compact() (err error) {
 	defer catchPanic(&err)
+	x.views = x.machine.observers()
 	state := x.machine.Initial
 	j := Journal{heads: make(map[uint64]int, x.opts.ExpectedStates)}
 	x.machine.Mutation.Bind(&j, &state)
@@ -153,17 +154,17 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		var c Choice
 		var n int
 		if id == m.Actors {
-			if m.Delay == nil {
+			if x.views.Delay == nil {
 				break
 			}
 			c.Actor = -1
-			c.Delay = m.Delay(*s)
+			c.Delay = x.views.Delay(s)
 			if c.Delay <= 0 {
 				break
 			}
 			n = 1
 		} else {
-			if x.opts.Symmetry && m.Representative != nil && !m.Representative(*s, id) {
+			if x.opts.Symmetry && x.views.Representative != nil && !x.views.Representative(s, id) {
 				continue
 			}
 			c.Actor = id
@@ -206,8 +207,8 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			if before != nil && m.Resume(*before, c) != *s {
 				return false, fmt.Errorf("schedtest: mutation differs from Resume")
 			}
-			if m.Check != nil {
-				if err := m.Check(*s); err != nil {
+			if x.views.Check != nil {
+				if err := x.views.Check(s); err != nil {
 					return false, err
 				}
 			}
@@ -252,8 +253,8 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		}
 	}
 	if leaf {
-		if m.Terminal != nil {
-			if err := m.Terminal(*s); err != nil {
+		if x.views.Terminal != nil {
+			if err := x.views.Terminal(s); err != nil {
 				return false, err
 			}
 		}

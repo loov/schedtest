@@ -197,6 +197,7 @@ type DeliveryState struct {
 func NewDelivery() schedtest.Plan[DeliveryState] {
 	var plan schedtest.Plan[DeliveryState]
 	plan.Actors = 2
+	var observers schedtest.Observers[DeliveryState]
 	plan.Site = func(s DeliveryState, id int) string {
 		switch {
 		case id < 1:
@@ -255,7 +256,7 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	plan.Terminal = func(s DeliveryState) error {
+	terminal := func(s *DeliveryState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -268,6 +269,9 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s DeliveryState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s DeliveryState, check func(DeliveryState) error) {
 		w := NewMailboxControlled(r)
 		if s.World.mu {
@@ -317,7 +321,8 @@ type ContendedState struct {
 func NewContended() schedtest.Plan[ContendedState] {
 	var plan schedtest.Plan[ContendedState]
 	plan.Actors = 4
-	plan.Representative = func(s ContendedState, id int) bool {
+	var observers schedtest.Observers[ContendedState]
+	representative := func(s *ContendedState, id int) bool {
 		if id >= 0 && id < 2 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -336,6 +341,8 @@ func NewContended() schedtest.Plan[ContendedState] {
 		}
 		return true
 	}
+	observers.Representative = representative
+	plan.Representative = func(s ContendedState, id int) bool { return representative(&s, id) }
 	plan.Canonical = func(s ContendedState) ContendedState {
 		{
 			a := &s.A0
@@ -435,7 +442,7 @@ func NewContended() schedtest.Plan[ContendedState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	plan.Terminal = func(s ContendedState) error {
+	terminal := func(s *ContendedState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -448,6 +455,9 @@ func NewContended() schedtest.Plan[ContendedState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s ContendedState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s ContendedState, check func(ContendedState) error) {
 		w := NewMailboxControlled(r)
 		if s.World.mu {
@@ -496,6 +506,7 @@ type StuckState struct {
 func NewStuck() schedtest.Plan[StuckState] {
 	var plan schedtest.Plan[StuckState]
 	plan.Actors = 1
+	var observers schedtest.Observers[StuckState]
 	plan.Site = func(s StuckState, id int) string {
 		switch {
 		case id < 1:
@@ -539,7 +550,7 @@ func NewStuck() schedtest.Plan[StuckState] {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
 	}}
-	plan.Terminal = func(s StuckState) error {
+	terminal := func(s *StuckState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -547,6 +558,9 @@ func NewStuck() schedtest.Plan[StuckState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s StuckState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s StuckState, check func(StuckState) error) {
 		w := NewMailboxControlled(r)
 		if s.World.mu {
@@ -591,6 +605,7 @@ type TimedState struct {
 func NewTimed() schedtest.Plan[TimedState] {
 	var plan schedtest.Plan[TimedState]
 	plan.Actors = 3
+	var observers schedtest.Observers[TimedState]
 	plan.Site = func(s TimedState, id int) string {
 		switch {
 		case id < 1:
@@ -629,7 +644,7 @@ func NewTimed() schedtest.Plan[TimedState] {
 	}
 	plan.Initial.Timer1 = 1000000
 	plan.Initial.Timer2 = 2000000
-	plan.Delay = func(s TimedState) time.Duration {
+	delay := func(s *TimedState) time.Duration {
 		var d time.Duration
 		if t := s.Timer1; t > 0 && (d == 0 || t < d) {
 			d = t
@@ -639,6 +654,8 @@ func NewTimed() schedtest.Plan[TimedState] {
 		}
 		return d
 	}
+	observers.Delay = delay
+	plan.Delay = func(s TimedState) time.Duration { return delay(&s) }
 	offer := func(s *TimedState, id int) (string, int) {
 		switch {
 		case id < 1:
@@ -713,7 +730,7 @@ func NewTimed() schedtest.Plan[TimedState] {
 			schedtest.TrackPart(j, &s.A2[i])
 		}
 	}}
-	plan.Terminal = func(s TimedState) error {
+	terminal := func(s *TimedState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -731,6 +748,9 @@ func NewTimed() schedtest.Plan[TimedState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s TimedState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s TimedState, check func(TimedState) error) {
 		w := NewMailboxControlled(r)
 		if s.World.mu {

@@ -16,13 +16,13 @@ func (q *scenario) clock(b *bytes.Buffer, state string) {
 			fmt.Fprintf(b, "plan.Initial.Timer%d=%d\n", g.start, g.delay)
 		}
 	}
-	fmt.Fprintf(b, "plan.Delay=func(s %s)time.Duration{var d time.Duration\n", state)
+	fmt.Fprintf(b, "delay:=func(s *%s)time.Duration{var d time.Duration\n", state)
 	for _, g := range q.groups {
 		if g.delay != 0 {
 			fmt.Fprintf(b, "if t:=s.Timer%d;t>0&&(d==0||t<d){d=t}\n", g.start)
 		}
 	}
-	b.WriteString("return d}\n")
+	fmt.Fprintf(b, "return d}\nobservers.Delay=delay\nplan.Delay=func(s %s)time.Duration{return delay(&s)}\n", state)
 }
 
 func (q *scenario) advance(b *bytes.Buffer) {

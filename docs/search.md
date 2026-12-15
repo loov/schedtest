@@ -96,6 +96,13 @@ component IDs to resolve collisions. A point update in a fixed array
 changes only the nodes from the element to the root. Timers, locks and
 channels can require a scan of all shared fields.
 
+Generated plans inspect the current state by pointer for invariants,
+deadlock checks, deadlines and actor selection. Assigning a new callback
+to the machine overrides the generated one in both engines. For a
+handwritten machine, `BindObservers` pairs existing callbacks with
+read-only pointer versions. Never change the state or keep its address
+after an observer returns.
+
 Use one worker. You can combine Compact with Symmetry. On small inputs,
 add `schedtest.Audit` to check offered choices, transitions, incremental
 hashes and rollback against copied states. For a handwritten journal,

@@ -30,3 +30,25 @@ func BenchmarkWrites(b *testing.B) {
 		})
 	}
 }
+
+func TestInvariantOverride(t *testing.T) {
+	m := NewWrites()
+	m.Initial.World.marker = "done"
+	for _, compact := range []bool{false, true} {
+		opts := schedtest.Options{Compact: compact}
+		if _, err := m.Explore(opts); err == nil {
+			t.Fatal("missed invalid marker", opts)
+		}
+		changed := m
+		changed.Check = nil
+		if _, err := changed.Explore(opts); err != nil {
+			t.Fatal(err)
+		}
+		calls := 0
+		changed.Check = func(s WritesState) error { calls++; return nil }
+		st, err := changed.Explore(opts)
+		if err != nil || calls == 0 || calls != st.Steps {
+			t.Fatal(st, err, calls)
+		}
+	}
+}

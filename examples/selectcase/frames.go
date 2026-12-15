@@ -323,6 +323,7 @@ type DeliveryState struct {
 func NewDelivery() schedtest.Plan[DeliveryState] {
 	var plan schedtest.Plan[DeliveryState]
 	plan.Actors = 3
+	var observers schedtest.Observers[DeliveryState]
 	plan.Site = func(s DeliveryState, id int) string {
 		switch {
 		case id < 1:
@@ -389,15 +390,17 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 			schedtest.TrackPart(j, &s.A2[i])
 		}
 	}}
-	check := func(w *DeliveryWorld) error {
+	check := func(s *DeliveryState) error {
+		w := &s.World
 		_ = w
 		if !(w.history.N <= 1) {
 			return schedtest.Violation("actors.go:23 (w.history.N <= 1)")
 		}
 		return nil
 	}
-	plan.Check = func(s DeliveryState) error { return check(&s.World) }
-	plan.Terminal = func(s DeliveryState) error {
+	observers.Check = check
+	plan.Check = func(s DeliveryState) error { return check(&s) }
+	terminal := func(s *DeliveryState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -415,6 +418,9 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s DeliveryState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s DeliveryState, check func(DeliveryState) error) {
 		w := &s.World
 		r.State = w.EncodeState
@@ -734,6 +740,7 @@ type HandoffState struct {
 func NewHandoff() schedtest.Plan[HandoffState] {
 	var plan schedtest.Plan[HandoffState]
 	plan.Actors = 3
+	var observers schedtest.Observers[HandoffState]
 	plan.Site = func(s HandoffState, id int) string {
 		switch {
 		case id < 1:
@@ -801,15 +808,17 @@ func NewHandoff() schedtest.Plan[HandoffState] {
 			schedtest.TrackPart(j, &s.A2[i])
 		}
 	}}
-	check := func(w *HandoffWorld) error {
+	check := func(s *HandoffState) error {
+		w := &s.World
 		_ = w
 		if !((w.received != 7) || (w.waiting <= 1)) {
 			return schedtest.Violation("actors.go:42 ((w.received != 7) || (w.waiting <= 1))")
 		}
 		return nil
 	}
-	plan.Check = func(s HandoffState) error { return check(&s.World) }
-	plan.Terminal = func(s HandoffState) error {
+	observers.Check = check
+	plan.Check = func(s HandoffState) error { return check(&s) }
+	terminal := func(s *HandoffState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -827,6 +836,9 @@ func NewHandoff() schedtest.Plan[HandoffState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s HandoffState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s HandoffState, check func(HandoffState) error) {
 		w := &s.World
 		r.State = w.EncodeState
@@ -1229,6 +1241,7 @@ type PipelineState struct {
 func NewPipeline() schedtest.Plan[PipelineState] {
 	var plan schedtest.Plan[PipelineState]
 	plan.Actors = 2
+	var observers schedtest.Observers[PipelineState]
 	plan.Site = func(s PipelineState, id int) string {
 		switch {
 		case id < 1:
@@ -1294,15 +1307,17 @@ func NewPipeline() schedtest.Plan[PipelineState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	check := func(w *PipelineWorld) error {
+	check := func(s *PipelineState) error {
+		w := &s.World
 		_ = w
 		if !((w.sum == 0) || (w.sum == 123)) {
 			return schedtest.Violation("actors.go:53 ((w.sum == 0) || (w.sum == 123))")
 		}
 		return nil
 	}
-	plan.Check = func(s PipelineState) error { return check(&s.World) }
-	plan.Terminal = func(s PipelineState) error {
+	observers.Check = check
+	plan.Check = func(s PipelineState) error { return check(&s) }
+	terminal := func(s *PipelineState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -1315,6 +1330,9 @@ func NewPipeline() schedtest.Plan[PipelineState] {
 		}
 		return nil
 	}
+	observers.Terminal = terminal
+	plan.Terminal = func(s PipelineState) error { return terminal(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s PipelineState, check func(PipelineState) error) {
 		w := &s.World
 		r.State = w.EncodeState

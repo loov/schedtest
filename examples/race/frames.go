@@ -96,6 +96,7 @@ type CounterState struct {
 func NewCounter() schedtest.Plan[CounterState] {
 	var plan schedtest.Plan[CounterState]
 	plan.Actors = 4
+	var observers schedtest.Observers[CounterState]
 	access := func(s *CounterState, id int) schedtest.Access {
 		switch {
 		case id < 4:
@@ -113,7 +114,7 @@ func NewCounter() schedtest.Plan[CounterState] {
 		}
 	}
 	plan.Access = func(s CounterState, id int) schedtest.Access { return access(&s, id) }
-	plan.Representative = func(s CounterState, id int) bool {
+	representative := func(s *CounterState, id int) bool {
 		if id >= 0 && id < 4 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -124,6 +125,8 @@ func NewCounter() schedtest.Plan[CounterState] {
 		}
 		return true
 	}
+	observers.Representative = representative
+	plan.Representative = func(s CounterState, id int) bool { return representative(&s, id) }
 	plan.Canonical = func(s CounterState) CounterState {
 		{
 			a := &s.A0
@@ -187,14 +190,17 @@ func NewCounter() schedtest.Plan[CounterState] {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
 	}}
-	check := func(w *CounterWorld) error {
+	check := func(s *CounterState) error {
+		w := &s.World
 		_ = w
 		if !(w.count <= w.writes) {
 			return schedtest.Violation("actors.go:19 (w.count <= w.writes)")
 		}
 		return nil
 	}
-	plan.Check = func(s CounterState) error { return check(&s.World) }
+	observers.Check = check
+	plan.Check = func(s CounterState) error { return check(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s CounterState, check func(CounterState) error) {
 		w := &s.World
 		r.State = w.EncodeState
@@ -341,6 +347,7 @@ type OverwriteState struct {
 func NewOverwrite() schedtest.Plan[OverwriteState] {
 	var plan schedtest.Plan[OverwriteState]
 	plan.Actors = 2
+	var observers schedtest.Observers[OverwriteState]
 	access := func(s *OverwriteState, id int) schedtest.Access {
 		switch {
 		case id < 1:
@@ -411,14 +418,17 @@ func NewOverwrite() schedtest.Plan[OverwriteState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	check := func(w *OverwriteWorld) error {
+	check := func(s *OverwriteState) error {
+		w := &s.World
 		_ = w
 		if !(!(w.done && (w.x == 1))) {
 			return schedtest.Violation("actors.go:28 !((w.done && (w.x == 1)))")
 		}
 		return nil
 	}
-	plan.Check = func(s OverwriteState) error { return check(&s.World) }
+	observers.Check = check
+	plan.Check = func(s OverwriteState) error { return check(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s OverwriteState, check func(OverwriteState) error) {
 		w := &s.World
 		r.State = w.EncodeState

@@ -44,6 +44,7 @@ type Machine[S comparable] struct {
 	// actions must commute and preserve each other's enabled choices.
 	Access   func(S, int) Access
 	Mutation *Mutation[S] // optional generated in-place transitions
+	bound    *boundObservers[S]
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -67,6 +68,7 @@ type traversal[S comparable] struct {
 	deadline time.Time
 	pool     *pool
 	machine  Machine[S]
+	views    Observers[S]
 	opts     Options
 	stats    Stats
 	seen     map[S]struct{}

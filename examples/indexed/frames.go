@@ -102,6 +102,7 @@ type WritesState struct {
 func NewWrites() schedtest.Plan[WritesState] {
 	var plan schedtest.Plan[WritesState]
 	plan.Actors = 3
+	var observers schedtest.Observers[WritesState]
 	access := func(s *WritesState, id int) schedtest.Access {
 		switch {
 		case id < 3:
@@ -119,7 +120,7 @@ func NewWrites() schedtest.Plan[WritesState] {
 		}
 	}
 	plan.Access = func(s WritesState, id int) schedtest.Access { return access(&s, id) }
-	plan.Representative = func(s WritesState, id int) bool {
+	representative := func(s *WritesState, id int) bool {
 		if id >= 0 && id < 3 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -130,6 +131,8 @@ func NewWrites() schedtest.Plan[WritesState] {
 		}
 		return true
 	}
+	observers.Representative = representative
+	plan.Representative = func(s WritesState, id int) bool { return representative(&s, id) }
 	plan.Canonical = func(s WritesState) WritesState {
 		{
 			a := &s.A0
@@ -202,14 +205,17 @@ func NewWrites() schedtest.Plan[WritesState] {
 			panic("invalid actor")
 		}
 	}
-	check := func(w *WritesWorld) error {
+	check := func(s *WritesState) error {
+		w := &s.World
 		_ = w
 		if !((w.marker == "") || (((w.table[0] + w.table[2048]) + w.table[4096]) > 0)) {
 			return schedtest.Violation("actors.go:19 ((w.marker == \"\") || (((w.table[0] + w.table[2048]) + w.table[4096]) > 0))")
 		}
 		return nil
 	}
-	plan.Check = func(s WritesState) error { return check(&s.World) }
+	observers.Check = check
+	plan.Check = func(s WritesState) error { return check(&s) }
+	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s WritesState, check func(WritesState) error) {
 		w := &s.World
 		var part0 schedtest.Fragment
