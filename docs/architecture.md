@@ -1,5 +1,24 @@
 # How the runners fit together
 
+## Choosing an entry point
+
+Start with `schedtest.Check(t, setup)`. It uses a generated plan when
+one is registered for setup. Otherwise it compiles the source. Use
+`ModelConfig.Check` to force source execution or supply replacements.
+For table tests, `CheckCase` copies a value into each scenario.
+
+Use `Compile`, `CompileCase` or `CompileLinear` when you need the machine
+itself. Call its `Explore` method to inspect an error or `Search` to fail
+a test. Compilation fixes the scenario, while each search chooses its
+own bounds and reductions. State IDs belong to one machine.
+
+Use `Test` for native execution with explicit scheduling points. Its
+error-returning counterpart is the package function `Explore`. The
+`model` package keeps the symmetry declarations, the two-runner `Both`
+helper and compatibility wrappers for source tests.
+
+## Execution
+
 A scenario describes actors and checks. The native runner starts real
 goroutines. The other two runners expose a `Machine` to the same search
 in `machine.go`.

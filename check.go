@@ -27,18 +27,38 @@ func RegisterPlan[S comparable](setup func(*Scenario), build func() Plan[S]) {
 // fail the test during compilation. Use Test for native execution.
 func Check(t *testing.T, setup func(*Scenario), options ...Option) Stats {
 	t.Helper()
-	var opts Options
-	for _, option := range options {
-		option(&opts)
-	}
+	opts := searchOptions(options)
 	if plan, ok := plans.Load(reflect.ValueOf(setup).Pointer()); ok {
 		t.Log("schedtest: generated plan")
 		return plan.(runPlan)(t, opts)
 	}
+	return ModelConfig{}.check(t, setup, opts)
+}
+
+// Check compiles setup from source using cfg, even if a generated plan exists.
+func (cfg ModelConfig) Check(t *testing.T, setup func(*Scenario), options ...Option) Stats {
+	t.Helper()
+	return cfg.check(t, setup, searchOptions(options))
+}
+
+// CheckCase copies input into a source scenario and searches it.
+func CheckCase[T any](t *testing.T, input T, setup func(*Scenario, T), options ...Option) Stats {
+	t.Helper()
+	m, err := CompileCase(input, setup)
+	return checkMachine(t, m, err, searchOptions(options))
+}
+
+func (cfg ModelConfig) check(t *testing.T, setup func(*Scenario), opts Options) Stats {
+	t.Helper()
+	m, err := cfg.Compile(setup)
+	return checkMachine(t, m, err, opts)
+}
+
+func checkMachine(t *testing.T, m Machine[ModelState], err error, opts Options) Stats {
+	t.Helper()
 	if opts.Replay {
 		t.Fatal("schedtest: native replay requires a generated plan. Use schedtest.Test for native scenarios")
 	}
-	m, err := ModelConfig{}.Compile(setup)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,4 +68,12 @@ func Check(t *testing.T, setup func(*Scenario), options ...Option) Stats {
 		t.Log("schedtest: copied Go scenario")
 	}
 	return m.Search(t, opts)
+}
+
+func searchOptions(options []Option) Options {
+	var opts Options
+	for _, option := range options {
+		option(&opts)
+	}
+	return opts
 }

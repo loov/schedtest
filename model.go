@@ -44,6 +44,11 @@ func Replacement(fn any) string {
 	return name[strings.LastIndexByte(name, '.')+1:]
 }
 
+// Compile prepares a scenario for repeated searches with different options.
+func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
+	return ModelConfig{}.Compile(setup)
+}
+
 // Compile loads the source of a named or inline scenario.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 	plan, err := model.Config(cfg).Compile(setup, reflect.Value{})

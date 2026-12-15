@@ -44,11 +44,7 @@ func Both(t *testing.T, setup func(*schedtest.Scenario)) {
 // present, is checked after each transition.
 func TestCase[T any](t *testing.T, input T, setup func(*schedtest.Scenario, T), options ...schedtest.Option) schedtest.Stats {
 	t.Helper()
-	m, err := CompileCase(input, setup)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return search(t, m, options)
+	return schedtest.CheckCase(t, input, setup, options...)
 }
 
 // CompileCase accepts scalars, arrays and structs of supported scalars,
@@ -61,26 +57,11 @@ func CompileCase[T any](input T, setup func(*schedtest.Scenario, T)) (schedtest.
 // scenario can be named or inline. Allocate all shared data in setup.
 func Test(t *testing.T, scenario func(*schedtest.Scenario), options ...schedtest.Option) schedtest.Stats {
 	t.Helper()
-	plan, err := Compile(scenario)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return search(t, plan, options)
-}
-func search(t *testing.T, plan schedtest.Machine[State], options []schedtest.Option) schedtest.Stats {
-	t.Helper()
-	var opts schedtest.Options
-	for _, o := range options {
-		o(&opts)
-	}
-	if opts.Replay {
-		t.Fatal("model: use a schedule to replay a copied execution")
-	}
-	return plan.Search(t, opts)
+	return Config{}.Check(t, scenario, options...)
 }
 
 // Compile builds a machine for a scenario in the current package.
 // Each State belongs to its machine.
 func Compile(scenario func(*schedtest.Scenario)) (schedtest.Machine[State], error) {
-	return Config{}.Compile(scenario)
+	return schedtest.Compile(scenario)
 }
