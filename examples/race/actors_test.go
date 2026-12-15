@@ -3,6 +3,7 @@ package race
 import (
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,5 +82,52 @@ func TestPartialOrder(t *testing.T) {
 	t.Log(full, st)
 	if !maps.Equal(all, reduced) || st.Steps >= 2804 {
 		t.Fatal(full, st)
+	}
+}
+
+func BenchmarkPartialOrder(b *testing.B) {
+	p := NewCounter()
+	b.ReportAllocs()
+	for b.Loop() {
+		p.Search(b, schedtest.Options{PartialOrder: true})
+	}
+}
+
+func BenchmarkWorkers(b *testing.B) {
+	p := NewCounter()
+	b.ReportAllocs()
+	for b.Loop() {
+		p.Search(b, schedtest.Options{Workers: 4})
+	}
+}
+
+func TestConflictingWrites(t *testing.T) {
+	p := NewOverwrite()
+	for i := range 2 {
+		if p.Access(p.Initial, i).Write&1 == 0 {
+			t.Errorf("actor %d missing x write", i)
+		}
+	}
+	for _, o := range []schedtest.Options{{Exhaustive: true}, {PartialOrder: true}} {
+		_, err := p.Explore(o)
+		var f *schedtest.Failure
+		if !errors.As(err, &f) || schedtest.Schedule(f.Path) != "1,0" {
+			t.Fatal(o, err)
+		}
+	}
+}
+
+func TestConfiguredReplay(t *testing.T) {
+	p := NewCounter()
+	p.Initial.World.count = 8
+	var got []CounterState
+	p.Check = func(s CounterState) error { got = append(got, s); return nil }
+	opts := schedtest.WithOptions(schedtest.Options{Schedule: "0,1,1,1,0,0"})
+	schedtest.Test(t, p, opts)
+	want := got
+	got = nil
+	schedtest.Test(t, p, opts, schedtest.Replay)
+	if len(want) != 6 || !slices.Equal(got, want) {
+		t.Fatal(got, want)
 	}
 }

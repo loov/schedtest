@@ -15,7 +15,7 @@ func (w *CounterWorld) EncodeState(s *schedtest.State) {
 }
 
 type CounterActor0Frame struct {
-	PC     int8
+	PC     int
 	V0_old int
 }
 
@@ -174,12 +174,231 @@ func NewCounter() schedtest.Plan[CounterState] {
 		return nil
 	}
 	plan.Check = func(s CounterState) error { return check(&s.World) }
-	plan.Setup = func(r *schedtest.Run) {
-		w := new(CounterWorld)
+	plan.Setup = func(r *schedtest.Run, s CounterState, check func(CounterState) error) {
+		w := &s.World
 		r.State = w.EncodeState
-		r.Check = func() error { return check(w) }
-		for range 4 {
-			r.Go(func(a *schedtest.Actor) { new(CounterActor0Frame).Run(a, w) })
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		if check != nil {
+			r.Check = func() error {
+				return check(s)
+			}
+		}
+	}
+	return plan
+}
+
+type OverwriteWorld struct {
+	x    int
+	done bool
+}
+
+func (w *OverwriteWorld) EncodeState(s *schedtest.State) {
+	s.Int(w.x)
+	s.Bool(w.done)
+}
+
+type OverwriteActor0Frame struct {
+	PC int8
+}
+
+func (f *OverwriteActor0Frame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+}
+
+func (f *OverwriteActor0Frame) Offer() (string, int) {
+	switch f.PC {
+	case 0:
+		return "write", 1
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+
+func (f *OverwriteActor0Frame) Run(a *schedtest.Actor, w *OverwriteWorld) {
+	a.Track(f)
+	for f.PC >= 0 {
+		label, n := f.Offer()
+		v := a.Choose(label, n)
+		if v < 0 {
+			return
+		}
+		f.Resume(w, v)
+	}
+}
+
+func (f *OverwriteActor0Frame) Resume(w *OverwriteWorld, variant int) {
+	if _, n := f.Offer(); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 0:
+		f.PC = 1
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 1:
+			w.x = 1
+			f.PC = -1
+		case 0:
+			return
+		default:
+			return
+		}
+	}
+	*f = OverwriteActor0Frame{PC: -1}
+}
+
+type OverwriteActor1Frame struct {
+	PC int8
+}
+
+func (f *OverwriteActor1Frame) EncodeState(s *schedtest.State) {
+	s.Int(int(f.PC))
+}
+
+func (f *OverwriteActor1Frame) Offer() (string, int) {
+	switch f.PC {
+	case 0:
+		return "increment", 1
+	case -1:
+		return "", 0
+	default:
+		panic("invalid frame position")
+	}
+}
+
+func (f *OverwriteActor1Frame) Run(a *schedtest.Actor, w *OverwriteWorld) {
+	a.Track(f)
+	for f.PC >= 0 {
+		label, n := f.Offer()
+		v := a.Choose(label, n)
+		if v < 0 {
+			return
+		}
+		f.Resume(w, v)
+	}
+}
+
+func (f *OverwriteActor1Frame) Resume(w *OverwriteWorld, variant int) {
+	if _, n := f.Offer(); variant < 0 || variant >= n {
+		panic("invalid variant")
+	}
+	switch f.PC {
+	case 0:
+		f.PC = 2
+	}
+	for f.PC >= 0 {
+		switch f.PC {
+		case 3:
+			w.done = true
+			f.PC = -1
+		case 1:
+			w.x++
+			f.PC = 3
+		case 2:
+			w.x++
+			f.PC = 1
+		case 0:
+			return
+		default:
+			return
+		}
+	}
+	*f = OverwriteActor1Frame{PC: -1}
+}
+
+type OverwriteState struct {
+	World OverwriteWorld
+	A0    [1]OverwriteActor0Frame
+	A1    [1]OverwriteActor1Frame
+}
+
+func NewOverwrite() schedtest.Plan[OverwriteState] {
+	var plan schedtest.Plan[OverwriteState]
+	plan.Actors = 2
+	plan.Access = func(s OverwriteState, id int) schedtest.Access {
+		switch {
+		case id < 1:
+			switch s.A0[id-0].PC {
+			case 0:
+				return schedtest.Access{Read: 0, Write: 1}
+			}
+			return schedtest.Access{Unknown: true}
+		case id < 2:
+			switch s.A1[id-1].PC {
+			case 0:
+				return schedtest.Access{Read: 1, Write: 3}
+			}
+			return schedtest.Access{Unknown: true}
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Site = func(s OverwriteState, id int) string {
+		switch {
+		case id < 1:
+			switch s.A0[id-0].PC {
+			case 0:
+				return schedtest.Location("one actors.go:26", s.A0[id-0])
+			}
+			return "one"
+		case id < 2:
+			switch s.A1[id-1].PC {
+			case 0:
+				return schedtest.Location("two actors.go:27", s.A1[id-1])
+			}
+			return "two"
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Offer = func(s OverwriteState, id int) (string, int) {
+		switch {
+		case id < 1:
+			return s.A0[id-0].Offer()
+		case id < 2:
+			return s.A1[id-1].Offer()
+		default:
+			panic("invalid actor")
+		}
+	}
+	plan.Resume = func(s OverwriteState, c schedtest.Choice) OverwriteState {
+		id := c.Actor
+		switch {
+		case id < 1:
+			s.A0[id-0].Resume(&s.World, c.Variant)
+		case id < 2:
+			s.A1[id-1].Resume(&s.World, c.Variant)
+		default:
+			panic("invalid actor")
+		}
+		return s
+	}
+	check := func(w *OverwriteWorld) error {
+		_ = w
+		if !(!(w.done && (w.x == 1))) {
+			return schedtest.Violation("actors.go:28 !(((w.done && (w.x == 1))))")
+		}
+		return nil
+	}
+	plan.Check = func(s OverwriteState) error { return check(&s.World) }
+	plan.Setup = func(r *schedtest.Run, s OverwriteState, check func(OverwriteState) error) {
+		w := &s.World
+		r.State = w.EncodeState
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		for i := range s.A1 {
+			r.Go(func(a *schedtest.Actor) { s.A1[i].Run(a, w) })
+		}
+		if check != nil {
+			r.Check = func() error {
+				return check(s)
+			}
 		}
 	}
 	return plan

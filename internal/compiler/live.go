@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/scanner"
 	"go/token"
-	"strings"
 )
 
 func (i instruction) gate() bool {
@@ -36,8 +35,8 @@ func (i *instruction) analyze() {
 	i.live = map[string]bool{}
 	selectors(i.stmt+i.condition, func(off int, recv, name string) {
 		prefix := recv + "." + name
-		lhs := off == 0 && strings.HasPrefix(i.stmt, prefix) && i.method == ""
-		kill := lhs && strings.HasPrefix(i.stmt[len(prefix):], " = ")
+		lhs := off == 0 && prefix == i.target
+		kill := lhs && i.assign
 		if recv == "w" {
 			if lhs {
 				i.write = name

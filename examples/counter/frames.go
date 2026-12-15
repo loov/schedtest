@@ -10,7 +10,7 @@ func (w *Counter) EncodeState(s *schedtest.State) {
 }
 
 type IncrementFrame struct {
-	PC     int8
+	PC     int
 	V0_old int
 }
 
@@ -84,7 +84,7 @@ func (f *IncrementFrame) Resume(w *Counter, variant int) {
 }
 
 type PickFrame struct {
-	PC   int8
+	PC   int
 	V0_n int
 }
 

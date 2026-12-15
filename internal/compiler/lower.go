@@ -17,6 +17,8 @@ type instruction struct {
 	method          string
 	live            map[string]bool
 	def, write      string
+	target          string
+	assign          bool
 	reads           []string
 	stmt, condition string
 	label           string
@@ -224,16 +226,19 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if op == ":=" {
 			op = "="
 		}
-		lhs := p.expr(x.Lhs[0])
+		lhs := p.expr(ast.Unparen(x.Lhs[0]))
+		i.target, i.assign = lhs, op == "="
 		if call, ok := x.Rhs[0].(*ast.CallExpr); ok {
 			if g, ok := p.gate(call, "Choose", next); ok {
+				g.target, g.assign = i.target, i.assign
 				g.stmt = lhs + " " + op + " variant"
 				return p.emit(g)
 			}
 		}
 		i.stmt = lhs + " " + op + " " + p.expr(x.Rhs[0])
 	case *ast.IncDecStmt:
-		i.stmt = p.expr(x.X) + x.Tok.String()
+		i.target = p.expr(ast.Unparen(x.X))
+		i.stmt = i.target + x.Tok.String()
 	case *ast.IfStmt:
 		if x.Init != nil {
 			p.fail(st, "if initializer unsupported")

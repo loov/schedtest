@@ -50,7 +50,7 @@ func (s *Scenario) Invariant(ok func() bool) {
 // Setup must recreate the initial state, checks and actors for each path.
 type Plan[S comparable] struct {
 	Machine[S]
-	Setup func(*Run)
+	Setup func(*Run, S, func(S) error)
 }
 
 func (p Plan[S]) test(t *testing.T, o Options) Stats {
@@ -59,7 +59,7 @@ func (p Plan[S]) test(t *testing.T, o Options) Stats {
 		if p.Setup == nil {
 			t.Fatal("schedtest: missing replay setup")
 		}
-		stats, err := search(t, o, p.Setup)
+		stats, err := search(t, o, func(r *Run) { p.Setup(r, p.Initial, p.Check) })
 		if err != nil {
 			if f, ok := err.(*Failure); ok {
 				p.diagnose(f, false)

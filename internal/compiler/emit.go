@@ -61,6 +61,14 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 	} else if len(p.code) <= 32768 {
 		pcType = "int16"
 	}
+	// Keep word-aligned locals together. The runtime can hash a frame
+	// of integers as a single block when it has no padding.
+	for _, v := range p.locals {
+		if v.typ != "bool" {
+			pcType = "int"
+			break
+		}
+	}
 	fmt.Fprintf(b, "\ntype %s struct{ PC %s\n", name, pcType)
 	for _, v := range p.locals {
 		fmt.Fprintf(b, "%s %s\n", v.name, v.typ)
@@ -76,9 +84,10 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 	}
 	fmt.Fprintf(b, "func(f *%s) Run(a *schedtest.Actor,w *%s){a.Track(f)\n", name, p.worldType())
 	p.writeTemps(b)
-	fmt.Fprintf(b, "f.PC=%d\nfor f.PC>=0 {switch f.PC {\n", p.entry)
+	b.WriteString("for f.PC>=0 {switch f.PC {\n")
 	for pc, i := range p.code {
-		fmt.Fprintf(b, "case %d:\n", pc)
+		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
+		i.next, i.other = p.pc(i.next), p.pc(i.other)
 		if i.gate() {
 			p.clearDead(b, i)
 		}
@@ -87,7 +96,7 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 		}
 		i.writeAction(b)
 	}
-	b.WriteString("}}}\n")
+	fmt.Fprintf(b, "}}\n*f=%s{PC:-1}}\n", name)
 	p.writeSyncResume(b, name)
 }
 

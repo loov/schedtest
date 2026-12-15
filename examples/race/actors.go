@@ -18,3 +18,12 @@ func Counter(s *schedtest.Scenario) {
 	})
 	s.Invariant(func() bool { return count <= writes })
 }
+
+//schedtest:scenario
+func Overwrite(s *schedtest.Scenario) {
+	var x int
+	var done bool
+	s.Go("one", func(a *schedtest.Actor) { a.Step("write"); (x) = 1 })
+	s.Go("two", func(a *schedtest.Actor) { a.Step("increment"); (x)++; (x)++; done = true })
+	s.Invariant(func() bool { return !(done && x == 1) })
+}

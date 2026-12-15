@@ -63,9 +63,32 @@ func TestCopies(t *testing.T) {
 func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 	t.Helper()
 	var paths [2][][]schedtest.Choice
+	var states []S
 	for i := range paths {
-		schedtest.Test(t, p, schedtest.WithOptions(schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) { paths[i] = append(paths[i], path) }}))
+		p.Check = func(s S) error {
+			if i == 1 {
+				states = append(states, s)
+			}
+			return nil
+		}
+		schedtest.Test(t, p, schedtest.WithOptions(schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) {
+			paths[i] = append(paths[i], path)
+			if i == 1 {
+				if len(states) != len(path) {
+					t.Fatal(states, path)
+				}
+				s := p.Initial
+				for j, c := range path {
+					s = p.Resume(s, c)
+					if s != states[j] {
+						t.Fatalf("after %v: got %+v, want %+v", path[:j+1], states[j], s)
+					}
+				}
+				states = states[:0]
+			}
+		}}))
 	}
+
 	if !reflect.DeepEqual(paths[0], paths[1]) {
 		t.Fatal(paths)
 	}

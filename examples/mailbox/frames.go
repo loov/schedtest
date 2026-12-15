@@ -40,17 +40,16 @@ func (f *ReceiveFrame) EncodeState(s *schedtest.State) {
 }
 func (f *ReceiveFrame) Run(a *schedtest.Actor, w *MailboxControlled) {
 	a.Track(f)
-	f.PC = 4
 	for f.PC >= 0 {
 		switch f.PC {
-		case 0:
+		case 4:
 			w.Received = true
 			f.PC = -1
 		case 1:
 			if !(w.Sent) {
 				f.PC = 2
 			} else {
-				f.PC = 0
+				f.PC = 4
 			}
 		case 2:
 			w.ready.Wait(a)
@@ -58,11 +57,12 @@ func (f *ReceiveFrame) Run(a *schedtest.Actor, w *MailboxControlled) {
 		case 3:
 			defer w.mu.Unlock()
 			f.PC = 1
-		case 4:
+		case 0:
 			w.mu.Lock(a)
 			f.PC = 3
 		}
 	}
+	*f = ReceiveFrame{PC: -1}
 }
 func (f *ReceiveFrame) Offer(w *MailboxSnapshot, id int) (string, int) {
 	switch f.PC {
@@ -123,23 +123,23 @@ func (f *SendFrame) EncodeState(s *schedtest.State) {
 }
 func (f *SendFrame) Run(a *schedtest.Actor, w *MailboxControlled) {
 	a.Track(f)
-	f.PC = 3
 	for f.PC >= 0 {
 		switch f.PC {
-		case 0:
+		case 3:
 			w.ready.Signal(a)
 			f.PC = -1
 		case 1:
 			w.Sent = true
-			f.PC = 0
+			f.PC = 3
 		case 2:
 			defer w.mu.Unlock()
 			f.PC = 1
-		case 3:
+		case 0:
 			w.mu.Lock(a)
 			f.PC = 2
 		}
 	}
+	*f = SendFrame{PC: -1}
 }
 func (f *SendFrame) Offer(w *MailboxSnapshot, id int) (string, int) {
 	switch f.PC {
@@ -254,14 +254,41 @@ func NewDelivery() schedtest.Plan[DeliveryState] {
 		}
 		return nil
 	}
-	plan.Setup = func(r *schedtest.Run) {
+	plan.Setup = func(r *schedtest.Run, s DeliveryState, check func(DeliveryState) error) {
 		w := NewMailboxControlled(r)
-		r.State = w.EncodeState
-		for range 1 {
-			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		if s.World.mu {
+			panic("schedtest: replay requires unlocked mutex")
 		}
-		for range 1 {
-			r.Go(func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
+		if s.World.ready != 0 {
+			panic("schedtest: replay requires empty waiters")
+		}
+		w.Sent = s.World.Sent
+		w.Received = s.World.Received
+		r.State = w.EncodeState
+		for _, f := range s.A0 {
+			if f != (ReceiveFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		for _, f := range s.A1 {
+			if f != (SendFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		for i := range s.A1 {
+			r.Go(func(a *schedtest.Actor) { s.A1[i].Run(a, w) })
+		}
+		if check != nil {
+			r.Check = func() error {
+				s.World.mu = w.mu.Snapshot()
+				s.World.ready = w.ready.Snapshot()
+				s.World.Sent = w.Sent
+				s.World.Received = w.Received
+				return check(s)
+			}
 		}
 	}
 	return plan
@@ -333,14 +360,41 @@ func NewContended() schedtest.Plan[ContendedState] {
 		}
 		return nil
 	}
-	plan.Setup = func(r *schedtest.Run) {
+	plan.Setup = func(r *schedtest.Run, s ContendedState, check func(ContendedState) error) {
 		w := NewMailboxControlled(r)
-		r.State = w.EncodeState
-		for range 2 {
-			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		if s.World.mu {
+			panic("schedtest: replay requires unlocked mutex")
 		}
-		for range 2 {
-			r.Go(func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
+		if s.World.ready != 0 {
+			panic("schedtest: replay requires empty waiters")
+		}
+		w.Sent = s.World.Sent
+		w.Received = s.World.Received
+		r.State = w.EncodeState
+		for _, f := range s.A0 {
+			if f != (ReceiveFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		for _, f := range s.A1 {
+			if f != (SendFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		for i := range s.A1 {
+			r.Go(func(a *schedtest.Actor) { s.A1[i].Run(a, w) })
+		}
+		if check != nil {
+			r.Check = func() error {
+				s.World.mu = w.mu.Snapshot()
+				s.World.ready = w.ready.Snapshot()
+				s.World.Sent = w.Sent
+				s.World.Received = w.Received
+				return check(s)
+			}
 		}
 	}
 	return plan
@@ -394,11 +448,33 @@ func NewStuck() schedtest.Plan[StuckState] {
 		}
 		return nil
 	}
-	plan.Setup = func(r *schedtest.Run) {
+	plan.Setup = func(r *schedtest.Run, s StuckState, check func(StuckState) error) {
 		w := NewMailboxControlled(r)
+		if s.World.mu {
+			panic("schedtest: replay requires unlocked mutex")
+		}
+		if s.World.ready != 0 {
+			panic("schedtest: replay requires empty waiters")
+		}
+		w.Sent = s.World.Sent
+		w.Received = s.World.Received
 		r.State = w.EncodeState
-		for range 1 {
-			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		for _, f := range s.A0 {
+			if f != (ReceiveFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		if check != nil {
+			r.Check = func() error {
+				s.World.mu = w.mu.Snapshot()
+				s.World.ready = w.ready.Snapshot()
+				s.World.Sent = w.Sent
+				s.World.Received = w.Received
+				return check(s)
+			}
 		}
 	}
 	return plan
@@ -537,14 +613,62 @@ func NewTimed() schedtest.Plan[TimedState] {
 		}
 		return nil
 	}
-	plan.Setup = func(r *schedtest.Run) {
+	plan.Setup = func(r *schedtest.Run, s TimedState, check func(TimedState) error) {
 		w := NewMailboxControlled(r)
-		r.State = w.EncodeState
-		for range 1 {
-			r.Go(func(a *schedtest.Actor) { new(ReceiveFrame).Run(a, w) })
+		if s.World.mu {
+			panic("schedtest: replay requires unlocked mutex")
 		}
-		r.AfterFunc("Send", 1000000, func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
-		r.AfterFunc("Send", 2000000, func(a *schedtest.Actor) { new(SendFrame).Run(a, w) })
+		if s.World.ready != 0 {
+			panic("schedtest: replay requires empty waiters")
+		}
+		w.Sent = s.World.Sent
+		w.Received = s.World.Received
+		r.State = w.EncodeState
+		for _, f := range s.A0 {
+			if f != (ReceiveFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
+		for _, f := range s.A1 {
+			if f != (SendFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		if s.Timer1 < 0 {
+			panic("schedtest: replay requires a pending timer")
+		}
+		r.AfterFunc("Send", s.Timer1, func(a *schedtest.Actor) { s.Timer1 = -1; s.A1[0].Run(a, w) })
+		for _, f := range s.A2 {
+			if f != (SendFrame{}) {
+				panic("schedtest: replay requires fresh synchronized frames")
+			}
+		}
+		if s.Timer2 < 0 {
+			panic("schedtest: replay requires a pending timer")
+		}
+		r.AfterFunc("Send", s.Timer2, func(a *schedtest.Actor) { s.Timer2 = -1; s.A2[0].Run(a, w) })
+		r.Before = func(c schedtest.Choice) {
+			if c.Actor < 0 {
+				if s.Timer1 > 0 {
+					s.Timer1 -= c.Delay
+				}
+				if s.Timer2 > 0 {
+					s.Timer2 -= c.Delay
+				}
+			}
+		}
+		if check != nil {
+			r.Check = func() error {
+				s.World.mu = w.mu.Snapshot()
+				s.World.ready = w.ready.Snapshot()
+				s.World.Sent = w.Sent
+				s.World.Received = w.Received
+				return check(s)
+			}
+		}
 	}
 	return plan
 }

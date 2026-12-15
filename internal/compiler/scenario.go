@@ -258,22 +258,10 @@ func (q *scenario) write(b *bytes.Buffer) {
 		for j, g := range q.groups {
 			fmt.Fprintf(b, "for i:=range s.A%d{if s.A%d[i].PC>=0{return schedtest.Deadlock(i+%d)}}\n", j, j, g.start)
 		}
-		fmt.Fprintf(b, "return nil}\nplan.Setup=func(r *schedtest.Run){w:=New%s(r)\n", p.worldType())
-	} else {
-		fmt.Fprintf(b, "plan.Setup=func(r *schedtest.Run){w:=new(%s)\n", p.world)
+		b.WriteString("return nil}\n")
 	}
-	b.WriteString("r.State=w.EncodeState\n")
-	if len(q.checks) > 0 {
-		b.WriteString("r.Check=func()error{return check(w)}\n")
-	}
-	for _, g := range q.groups {
-		if g.delay != 0 {
-			fmt.Fprintf(b, "r.AfterFunc(%q,%d,func(a *schedtest.Actor){new(%sFrame).Run(a,w)})\n", g.label, g.delay, g.actor.name)
-			continue
-		}
-		fmt.Fprintf(b, "for range %d{r.Go(func(a *schedtest.Actor){new(%sFrame).Run(a,w)})}\n", g.n, g.actor.name)
-	}
-	b.WriteString("}\nreturn plan}\n")
+	q.replay(b, state)
+	b.WriteString("return plan}\n")
 }
 
 func (q *scenario) sites(b *bytes.Buffer, state string) {
