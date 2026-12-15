@@ -114,7 +114,7 @@ with exhaustive execution.
 When interchangeable actors capture a named integer ID, declare their
 parallel slices at the end of setup. For example, with a producer and
 three readers numbered from zero, use
-`model.Lanes(s, 1, ReaderID(0), readers)`. Actor 1 owns readers[0].
+`model.Lanes(s, 1, readers)`. Actor 1 owns readers[0].
 Declare each parallel slice separately. The model pairs each slice
 element with its actor's continuation and wait state at every step.
 A serial symmetry walk keeps runnable snapshots along the current path

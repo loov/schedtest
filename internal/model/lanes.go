@@ -36,20 +36,16 @@ func (v *vm) lanes(args []ssa.Value) {
 		panic("Lanes belongs in scenario setup")
 	}
 	first := int(v.eval(args[1]))
-	id := args[2].Type()
-	if _, ok := id.(*types.Named); !ok || v.eval(args[2]) != 0 {
-		panic("Lanes requires zero of a named integer type")
-	}
-	base, n, _, size := v.slice(args[3])
+	base, n, _, size := v.slice(args[2])
 	if n < 2 || first < 0 || first > len(v.actors)-int(n) {
 		panic("invalid actor range in Lanes")
 	}
 	l := v.indexed
 	if l == nil {
-		l = &lanes{first: first, n: int(n), id: id, frames: map[[2]word]word{}, classes: map[string]State{}}
+		l = &lanes{first: first, n: int(n), frames: map[[2]word]word{}, classes: map[string]State{}}
 		v.indexed = l
 	}
-	if l.first != first || l.n != int(n) || !types.Identical(id, l.id) {
+	if l.first != first || l.n != int(n) {
 		panic("Lanes ranges must match")
 	}
 	for _, col := range l.columns {
@@ -57,7 +53,7 @@ func (v *vm) lanes(args []ssa.Value) {
 			panic("overlapping Lanes")
 		}
 	}
-	l.columns = append(l.columns, object{base, size, args[3].Type().Underlying().(*types.Slice).Elem()})
+	l.columns = append(l.columns, object{base, size, args[2].Type().Underlying().(*types.Slice).Elem()})
 }
 
 func (p *program) findCaptures(s *image) {
@@ -74,21 +70,42 @@ func (p *program) findCaptures(s *image) {
 			l.shared = append(l.shared, addr)
 		}
 	}
-	for i := range l.n {
-		t := s.actors[l.first+i].clone()
-		var addr word
-		for _, f := range t.frames {
-			for j, free := range f.fn.FreeVars {
-				ptr, ok := free.Type().(*types.Pointer)
-				if ok && types.Identical(ptr.Elem(), l.id) {
-					if addr != 0 || s.load(f.regs[j]) != word(i) {
-						panic("expected one captured actor index per lane")
-					}
-					addr = f.regs[j]
-				}
-			}
+	// Only normalize a captured index when the same free variable in
+	// every closure holds that actor's position. Ordinary ints can also
+	// represent counts or offsets, so leave their registers untouched.
+	l.captures = make([]word, l.n)
+	first := s.actors[l.first].clone()
+	if len(first.frames) != 1 {
+		return
+	}
+	f := first.frames[0]
+	for j, free := range f.fn.FreeVars {
+		ptr, ok := free.Type().(*types.Pointer)
+		if !ok || !types.Identical(ptr.Elem().Underlying(), types.Typ[types.Int]) {
+			continue
 		}
-		l.captures = append(l.captures, addr)
+		addrs := make([]word, l.n)
+		for i := range l.n {
+			t := s.actors[l.first+i].clone()
+			if len(t.frames) != 1 || t.frames[0].fn != f.fn {
+				return
+			}
+			addr := t.frames[0].regs[j]
+			if addr <= 0 || addr >= s.fixedEnd || s.load(addr) != word(i) {
+				break
+			}
+			addrs[i] = addr
+		}
+		if addrs[l.n-1] == 0 {
+			continue
+		}
+		if l.captures[0] != 0 {
+			panic("ambiguous actor indices in Lanes")
+		}
+		l.captures = addrs
+		if named, ok := ptr.Elem().(*types.Named); ok {
+			l.id = named
+		}
 	}
 }
 
@@ -124,7 +141,7 @@ func (p *program) relative(t thread, index int) word {
 					}
 				}
 			}
-			if types.Identical(f.types[i], l.id) {
+			if l.id != nil && types.Identical(f.types[i], l.id) {
 				if f.regs[i] != word(index) {
 					panic(fmt.Sprintf("actor %d holds another actor's index", index))
 				}

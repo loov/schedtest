@@ -23,7 +23,7 @@ func indexed(s *schedtest.Scenario) {
 			slots[id]++
 		})
 	}
-	model.Lanes(s, 0, worker(0), slots)
+	model.Lanes(s, 0, slots)
 	model.Scratch(s, tmp)
 }
 

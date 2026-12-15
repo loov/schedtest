@@ -14,10 +14,11 @@ type Config = schedtest.ModelConfig
 type State = schedtest.ModelState
 
 // Lanes declares a slice indexed by interchangeable actors in a copied
-// scenario. Actor first+i owns data[i]. ID is a named integer type used
-// only for the actor's own zero-based index. Call once per parallel slice.
+// scenario. Actor first+i owns data[i]. A captured zero-based index
+// with a named int type must use that type only for its own index.
+// Call once per parallel slice.
 // Permuting these actors and their data must preserve every check.
-func Lanes[ID ~int, T any](s *schedtest.Scenario, first int, zero ID, data []T) {}
+func Lanes[T any](s *schedtest.Scenario, first int, data []T) {}
 
 // Scratch declares data dead at every scheduling point. Use it after
 // Lanes for temporary buffers that are overwritten before every read.
