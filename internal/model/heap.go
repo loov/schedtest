@@ -27,17 +27,24 @@ func (v *vm) allocate(size word, elem types.Type) word {
 	return base
 }
 
+type traceBuffers struct {
+	forwarded, data, refs, layout []word
+	order                         []int
+}
+
 type collector struct {
 	*image
-	forwarded []word
-	order     []int
+	*traceBuffers
 	cursor    int
-	data      []word
+	recording bool
 }
 
 func (g *collector) address(addr word) word {
 	if addr < g.fixedEnd || addr >= stackBase {
 		return addr
+	}
+	if g.recording {
+		g.refs = append(g.refs, addr)
 	}
 	i := sort.Search(len(g.objects), func(i int) bool { return g.objects[i].base > addr }) - 1
 	if i < 0 || addr >= g.size {
@@ -245,7 +252,12 @@ func (s *image) collect() word {
 			s.indexRoots(obj.base, obj.elem, obj.size/width(obj.elem))
 		}
 	}
-	g := collector{image: s, forwarded: make([]word, len(s.objects)), data: make([]word, 0, s.size-s.fixedEnd)}
+	g := collector{image: s, traceBuffers: &s.trace}
+	g.forwarded = slices.Grow(g.forwarded[:0], len(s.objects))[:len(s.objects)]
+	clear(g.forwarded)
+	g.order, g.layout = g.order[:0], g.layout[:0]
+	// scan holds slices into data while address appends reachable objects.
+	g.data = slices.Grow(g.data[:0], int(s.size-s.fixedEnd))
 	for _, root := range s.roots {
 		old := s.load(root.addr)
 		if old == 0 {
@@ -262,10 +274,30 @@ func (s *image) collect() word {
 		if len(actor.frames) == 0 {
 			continue
 		}
-		t := actor.clone()
+		t := &s.actors[i]
 		t.mutex = g.address(t.mutex)
 		t.cond = g.address(t.cond)
 		t.signal = g.address(t.signal)
+		// Interned frames always contain the same pointer words. Trace
+		// their targets in order and unpack only if an address moves.
+		if actor.frameID != 0 {
+			refs, seen := s.frameRefs[actor.frameID]
+			if seen {
+				moved := false
+				for _, addr := range refs {
+					if g.address(addr) != addr {
+						moved = true
+					}
+				}
+				if !moved {
+					continue
+				}
+			}
+			saved := actor.clone()
+			t = &saved
+			g.recording = !seen
+			g.refs = g.refs[:0]
+		}
 		for _, f := range t.frames {
 			f.clearDead()
 			for i, x := range f.regs {
@@ -280,22 +312,42 @@ func (s *image) collect() word {
 				g.fields(local.elem, t.stack[local.base:])
 			}
 		}
-		s.actors[i] = t
+		if actor.frameID != 0 {
+			if g.recording {
+				s.frameRefs[actor.frameID] = slices.Clone(g.refs)
+				s.retained += bytesOf(g.refs)
+				g.recording = false
+			}
+			s.actors[i] = *t
+		}
 	}
 	for i, tm := range s.timers {
 		s.timers[i].callback = g.closure(tm.callback)
 	}
 	g.scan()
-	objects := make([]object, s.fixed+len(g.order))
-	copy(objects, s.objects[:s.fixed])
-	var layout []word
-	for j, i := range g.order {
-		obj := s.objects[i]
-		obj.base = g.forwarded[i]
-		objects[s.fixed+j] = obj
-		layout = append(layout, obj.size, s.layoutID(obj.elem))
+	var layout word
+	if len(g.order) == 0 {
+		s.objects = s.objects[:s.fixed]
+	} else {
+		for _, i := range g.order {
+			obj := s.objects[i]
+			g.layout = append(g.layout, obj.size, s.layoutID(obj.elem))
+		}
+		layout = s.pack(g.layout...)
+		objects := s.objectLayouts[layout]
+		if objects == nil {
+			objects = make([]object, s.fixed+len(g.order))
+			copy(objects, s.objects[:s.fixed])
+			for j, i := range g.order {
+				obj := s.objects[i]
+				obj.base = g.forwarded[i]
+				objects[s.fixed+j] = obj
+			}
+			s.objectLayouts[layout] = objects
+			s.retained += bytesOf(objects)
+		}
+		s.objects = objects
 	}
-	s.objects = objects
 	for i, x := range g.data {
 		s.store(s.fixedEnd+word(i), x)
 	}
@@ -304,10 +356,7 @@ func (s *image) collect() word {
 		s.store(i, 0)
 	}
 	s.size = end
-	if len(layout) == 0 {
-		return 0
-	}
-	return s.pack(layout...)
+	return layout
 }
 
 func (p *program) layoutID(t types.Type) word {

@@ -29,6 +29,9 @@ type program struct {
 	scratch         []byte
 	parts, frameKey []word
 	delta           []word
+	frameRefs       map[word][]word
+	objectLayouts   map[word][]object
+	trace           traceBuffers
 	continuations   map[word][]frame
 	words           arena[word]
 	frames          arena[frame]
@@ -385,6 +388,8 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		reference:     flat,
 		analysis:      a,
 		funcs:         map[*ssa.Function]*function{},
+		frameRefs:     make(map[word][]word),
+		objectLayouts: make(map[word][]object),
 		continuations: make(map[word][]frame),
 		strings:       map[string]word{},
 		tuples:        map[string]word{},
@@ -479,10 +484,28 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 		s := p.images[state]
 		return s.stack(&s.actors[id])
 	}
+	var work workspace
+	spare := new(image)
 	m.Resume = func(state State, c scheduler.Choice) State {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		n := p.images[state].fork(c.Actor)
+		src := p.images[state]
+		if src.flat == nil && !p.interpret {
+			// The program lock protects the reusable register buffers. freeze
+			// interns them before any other transition can reuse the workspace.
+			n := spare
+			work.fork(n, src)
+			if c.Actor >= 0 {
+				work.restore(&n.actors[c.Actor])
+			}
+			n.advanceWith(c, &work)
+			id := n.freeze()
+			if p.images[id] == n {
+				spare = new(image)
+			}
+			return id
+		}
+		n := src.fork(c.Actor)
 		n.advance(c)
 		if n.peer != nil {
 			next := n.peer.fork(c.Actor)

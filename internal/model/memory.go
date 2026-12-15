@@ -143,7 +143,7 @@ func bytesOf[T any](items []T) int64 { return int64(len(items)) * int64(reflect.
 
 func (s *image) record() State {
 	s.retained += int64(reflect.TypeFor[image]().Size()) + bytesOf(s.actors) + bytesOf(s.timers) + bytesOf(s.flat)
-	if s.flat != nil || len(s.images) == 0 || len(s.objects) > s.fixed {
+	if s.flat != nil || len(s.images) == 0 {
 		s.retained += bytesOf(s.objects)
 	}
 	if s.flat != nil {
