@@ -3,6 +3,7 @@ package object
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -19,7 +20,7 @@ func Repeat[I comparable](actors, calls int, inputs ...I) []Script[I] {
 	out := make([]Script[I], actors)
 	for i := range out {
 		for range calls {
-			out[i] = append(out[i], inputs)
+			out[i] = append(out[i], slices.Clone(inputs))
 		}
 	}
 	return out
