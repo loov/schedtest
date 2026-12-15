@@ -1,6 +1,9 @@
 package model
 
-import "reflect"
+import (
+	"reflect"
+	"slices"
+)
 
 // Memory is a sparse radix tree of interned 16-word pages. Only the
 // current transition owns dirty pages. Committing a page rebuilds its
@@ -80,14 +83,23 @@ func (s *image) store(addr, x word) {
 	b[addr&15] = x
 }
 
-func (p *program) replace(id, addr word, shift int, data page) word {
+// Commit siblings together. Interning a parent after every child
+// retained transient versions whose identities depended on map order.
+func (s *image) replace(id word, shift int, addresses []word) word {
 	if shift == 0 {
-		return p.intern(data)
+		return s.intern(*s.dirty[addresses[0]>>pageShift])
 	}
-	parent := p.blocks[id]
-	i := addr >> shift & 15
-	parent[i] = p.replace(parent[i], addr, shift-pageShift, data)
-	return p.intern(parent)
+	parent := s.blocks[id]
+	for len(addresses) > 0 {
+		i := addresses[0] >> shift & 15
+		end := 1
+		for end < len(addresses) && addresses[end]>>shift&15 == i {
+			end++
+		}
+		parent[i] = s.replace(parent[i], shift-pageShift, addresses[:end])
+		addresses = addresses[end:]
+	}
+	return s.intern(parent)
 }
 
 func (s *image) commitPages() {
@@ -95,10 +107,16 @@ func (s *image) commitPages() {
 		s.first = s.intern(*s.pending)
 		s.pending = nil
 	}
-	for index, b := range s.dirty {
-		s.root = s.replace(s.root, index<<pageShift, rootShift, *b)
+	if len(s.dirty) > 0 {
+		var local [8]word
+		addresses := local[:0]
+		for index := range s.dirty {
+			addresses = append(addresses, index<<pageShift)
+		}
+		slices.Sort(addresses)
+		s.root = s.replace(s.root, rootShift, addresses)
+		s.dirty = nil
 	}
-	s.dirty = nil
 }
 
 // An arena holds immutable snapshots for the life of one search. Clip

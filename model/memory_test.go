@@ -2,6 +2,7 @@ package model
 
 import (
 	"math/rand/v2"
+	"slices"
 	"testing"
 )
 
@@ -28,6 +29,30 @@ func TestPageRollback(t *testing.T) {
 		n.commitPages()
 		if n.root != s.root {
 			t.Fatal("zero pages survived rollback")
+		}
+	}
+}
+
+func TestSiblingPages(t *testing.T) {
+	var want []page
+	for start := range 5 {
+		p := &program{pages: map[page]word{}}
+		p.intern(page{})
+		s := &image{program: p}
+		for j := range 5 {
+			i := word(1 + (j+start)%5)
+			s.store(i*16, i+30)
+		}
+		s.commitPages()
+		// Zero page, five leaves and four ancestors.
+		if len(p.blocks) != 10 {
+			t.Fatal(len(p.blocks))
+		}
+		if start == 0 {
+			want = p.blocks
+		}
+		if !slices.Equal(p.blocks, want) {
+			t.Fatal("unstable page IDs")
 		}
 	}
 }
