@@ -247,7 +247,7 @@ func (v *vm) condition(kind opcode, addr word) bool {
 	}
 	if v.tracking != nil {
 		// Waiting and notifying both change the waiter set.
-		v.tracking.Write |= 1 << (addr % 64)
+		v.tracking.Write |= resourceBit(addr)
 	}
 	if kind == wait {
 		mu := v.get(addr)

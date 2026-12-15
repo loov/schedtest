@@ -34,6 +34,10 @@ func (v *vm) atomic(name string, a []word) (word, bool) {
 		return 0, true
 	}
 	addr := a[0]
+	if strings.HasPrefix(name, "atomic.Store") && name != "atomic.StoreValue" {
+		v.put(addr, atomicWord(name, a[1]))
+		return 0, false
+	}
 	old := v.get(addr)
 	if strings.HasPrefix(name, "atomic.Load") {
 		return old, false
@@ -68,15 +72,20 @@ func (v *vm) atomic(name string, a []word) (word, bool) {
 	case strings.HasPrefix(name, "atomic.Or"):
 		x |= old
 	}
-	if strings.HasSuffix(name, "Int32") {
-		x = word(int32(x))
-	}
-	if strings.HasSuffix(name, "Uint32") {
-		x = word(uint32(x))
-	}
+	x = atomicWord(name, x)
 	if strings.HasPrefix(name, "atomic.Add") {
 		result = x
 	}
 	v.put(addr, x)
 	return result, false
+}
+
+func atomicWord(name string, x word) word {
+	if strings.HasSuffix(name, "Int32") {
+		return word(int32(x))
+	}
+	if strings.HasSuffix(name, "Uint32") {
+		return word(uint32(x))
+	}
+	return x
 }

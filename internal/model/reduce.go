@@ -7,6 +7,12 @@ import (
 	"github.com/loov/schedtest/internal/scheduler"
 )
 
+// Include the page number so padded counters 64 words apart need
+// not conflict. Collisions only add dependencies.
+func resourceBit(addr word) uint64 {
+	return 1 << ((addr ^ (addr >> 6) ^ (addr >> 12) ^ (addr >> 18)) & 63)
+}
+
 // Access is a union over all possible results of the offered operation.
 // Address collisions add dependencies. Heap compaction can renumber
 // dynamic objects, so compare successors directly in that case.
@@ -22,7 +28,7 @@ func (s *image) access(actor int) scheduler.Access {
 	}
 	for _, addr := range []word{t.cond, t.mutex, t.signal} {
 		if addr != 0 {
-			a.Read |= 1 << (addr % 64)
+			a.Read |= resourceBit(addr)
 		}
 	}
 	if t.variants == communication {
@@ -31,7 +37,7 @@ func (s *image) access(actor int) scheduler.Access {
 			if c.addr == 0 {
 				continue
 			}
-			a.Read |= 1<<((c.addr+1)%64) | 1<<((c.addr+2)%64)
+			a.Read |= resourceBit(c.addr+1) | resourceBit(c.addr+2)
 			// A rendezvous can update two actors and withdraw all cases of
 			// the peer's select. Compare both orders before commuting it.
 			if s.load(c.addr) == 0 {

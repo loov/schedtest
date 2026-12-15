@@ -2,6 +2,7 @@ package model_test
 
 import (
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -88,4 +89,24 @@ func TestDependencies(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPaddedAtomicAccess(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var cells [65]atomic.Int64
+		s.Go(func() { cells[0].Store(1) })
+		s.Go(func() { cells[64].Store(1) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := m.Initial
+	for i := range 2 {
+		state = m.Resume(state, schedtest.Choice{Actor: i})
+	}
+	x, y := m.Access(state, 0), m.Access(state, 1)
+	if x.Write == 0 || y.Write == 0 || x.Write&y.Write != 0 || x.Read|y.Read != 0 {
+		t.Fatal(x, y)
+	}
+	m.Search(t, schedtest.Options{Verify: true, DPOR: true})
 }

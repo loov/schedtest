@@ -274,7 +274,7 @@ func (v *vm) get(addr word) word {
 		panic(fmt.Sprintf("read of Scratch word %d before overwrite", addr))
 	}
 	if v.tracking != nil {
-		v.tracking.Read |= 1 << (addr % 64)
+		v.tracking.Read |= resourceBit(addr)
 	}
 	if v.log != nil {
 		v.log.after(v.log.writes[addr])
@@ -300,7 +300,7 @@ func (v *vm) put(addr, x word) {
 		v.scratchWords[addr] = 2
 	}
 	if v.tracking != nil {
-		v.tracking.Write |= 1 << (addr % 64)
+		v.tracking.Write |= resourceBit(addr)
 	}
 	if v.log != nil {
 		v.log.writes[addr] = v.log.event.Step
