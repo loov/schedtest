@@ -80,7 +80,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 					if !sharedType(obj.Type()) || id.Name == "_" {
 						s.fail(id, "expected shared int, bool or string")
 					}
-					world.fields = append(world.fields, variable{id.Name, obj.Type().String()})
+					world.fields = append(world.fields, variable{id.Name, world.valueName(obj.Type())})
 					world.names[obj] = "w." + id.Name
 				}
 			}

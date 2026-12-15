@@ -12,6 +12,8 @@ import (
 // successor terminates the actor. Helper calls are expanded at each
 // static call site, so the PC identifies the whole caller chain.
 type instruction struct {
+	invoke                 *invocation
+	bounds                 *operand
 	cases                  []communication
 	appendValue            bool
 	site                   string
@@ -33,6 +35,7 @@ type instruction struct {
 type variable struct{ name, typ string }
 
 type program struct {
+	refs        map[types.Object]*operand
 	allocations []allocation
 	*source
 	name, world           string
@@ -117,7 +120,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 					p.fail(fn, "unsupported shared field "+f.Name())
 				}
 			}
-			p.fields = append(p.fields, variable{f.Name(), f.Type().String()})
+			p.fields = append(p.fields, variable{f.Name(), p.valueName(f.Type())})
 		}
 		if conds > 0 && locks != 1 {
 			p.fail(fn, "controlled conditions require exactly one mutex")
@@ -211,6 +214,26 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 	case *ast.BlockStmt:
 		return p.block(x, next, exit)
 	case *ast.AssignStmt:
+		if len(x.Rhs) == 1 {
+			if c, ok := x.Rhs[0].(*ast.CallExpr); ok {
+				if inv := p.invocation(c, x.Lhs); inv != nil {
+					i.invoke = inv
+					inv.op = x.Tok
+					return p.emit(i)
+				}
+			}
+			if id, ok := x.Lhs[0].(*ast.Ident); ok && p.refs[p.info.ObjectOf(id)] != nil {
+				ref := p.refs[p.info.ObjectOf(id)]
+				if x.Tok != token.DEFINE {
+					p.fail(st, "cannot reassign an indexed pointer")
+				}
+				i.target = ref.y
+				i.op = token.ASSIGN
+				i.rhs = p.expr(x.Rhs[0].(*ast.UnaryExpr).X.(*ast.IndexExpr).Index)
+				i.bounds = ref
+				return p.emit(i)
+			}
+		}
 		if len(x.Lhs) != 1 {
 			p.fail(st, "use single assignments")
 		}
@@ -234,7 +257,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		i.target = p.expr(x.Lhs[0])
 		if call, ok := x.Rhs[0].(*ast.CallExpr); ok {
 			if g, ok := p.gate(call, "Choose", next); ok {
-				if i.target.op == token.LBRACK || i.op != token.ASSIGN {
+				if i.target.x != nil || i.op != token.ASSIGN {
 					p.fail(x, "assign Choose to a temporary before indexed or compound assignment")
 				}
 				g.target, g.op = i.target, i.op
@@ -282,6 +305,10 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		}
 		if g, ok := p.gate(call, "Step", next); ok {
 			return p.emit(g)
+		}
+		if inv := p.invocation(call, nil); inv != nil {
+			i.invoke = inv
+			return p.emit(i)
 		}
 		if id, ok := call.Fun.(*ast.Ident); ok {
 			fn, _ := p.info.Uses[id].(*types.Func)
@@ -366,13 +393,22 @@ func (p *program) checkCycles(root ast.Node) {
 
 // Object identity distinguishes shadowed locals with the same spelling.
 func (p *program) private(body *ast.BlockStmt) {
+	if p.refs == nil {
+		p.refs = map[types.Object]*operand{}
+	}
 	ast.Inspect(body, func(n ast.Node) bool {
+		if a, ok := n.(*ast.AssignStmt); ok {
+			p.indexedRef(a)
+		}
 		if id, ok := n.(*ast.Ident); ok {
 			if obj, ok := p.info.Defs[id].(*types.Var); ok {
-				if !scalar(obj.Type()) || id.Name == "_" {
+				if p.refs[obj] != nil {
+					return true
+				}
+				if !basicValue(obj.Type()) || id.Name == "_" {
 					p.fail(id, "expected a private int, bool or string")
 				}
-				v := variable{fmt.Sprintf("V%d_%s", len(p.locals), id.Name), obj.Type().String()}
+				v := variable{fmt.Sprintf("V%d_%s", len(p.locals), id.Name), p.valueName(obj.Type())}
 				p.locals = append(p.locals, v)
 				p.names[obj] = "f." + v.name
 			}

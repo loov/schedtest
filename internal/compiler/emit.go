@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"go/types"
 	"strings"
 )
 
@@ -80,7 +81,7 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 	}
 	fmt.Fprintf(b, "}\nfunc (f *%s) EncodeState(s *schedtest.State){ s.Int(int(f.PC))\n", name)
 	for _, v := range p.locals {
-		writeValue(b, "f", v)
+		p.writeValue(b, "f", v)
 	}
 	b.WriteString("}\n")
 	if !p.controlled {
@@ -105,7 +106,11 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 	p.writeSyncResume(b, name)
 }
 
-func writeValue(b *bytes.Buffer, receiver string, v variable) {
+func (p *program) writeValue(b *bytes.Buffer, receiver string, v variable) {
+	if t := p.values[v.typ]; t != nil && !scalar(t) {
+		p.encode(b, p.files[0], t, receiver+"."+v.name, v.name, 0, map[types.Type]bool{})
+		return
+	}
 	if strings.HasPrefix(v.typ, "[") {
 		typ := strings.SplitN(v.typ, "]", 2)[1]
 		fmt.Fprintf(b, "for i:=range %s.%s{s.%s(%s.%s[i])}\n", receiver, v.name, strings.ToUpper(typ[:1])+typ[1:], receiver, v.name)

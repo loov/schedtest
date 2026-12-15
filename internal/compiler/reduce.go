@@ -22,7 +22,7 @@ func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 		fmt.Fprintf(&body, "{a:=&s.A%d\nless:=func(i,j int)bool{x,y:=a[i],a[j]\n", j)
 		body.WriteString("if x.PC!=y.PC{return x.PC<y.PC}\n")
 		for _, v := range g.actor.locals {
-			if v.typ == "bool" {
+			if g.actor.values[v.typ].Underlying().String() == "bool" {
 				fmt.Fprintf(&body, "if x.%[1]s!=y.%[1]s{return !x.%[1]s}\n", v.name)
 			} else {
 				fmt.Fprintf(&body, "if x.%[1]s!=y.%[1]s{return x.%[1]s<y.%[1]s}\n", v.name)
@@ -68,6 +68,12 @@ func (p *program) access(pc int) (reads, writes uint64) {
 		}
 		visited[at] = true
 		i := p.code[at]
+		if i.invoke != nil {
+			for _, bit := range bits {
+				reads |= bit
+				writes |= bit
+			}
+		}
 		for _, name := range i.reads {
 			reads |= bits[name]
 		}

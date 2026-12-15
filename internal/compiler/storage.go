@@ -77,5 +77,5 @@ func (p *program) writeShared(b *bytes.Buffer, v variable) {
 			return
 		}
 	}
-	writeValue(b, "w", v)
+	p.writeValue(b, "w", v)
 }

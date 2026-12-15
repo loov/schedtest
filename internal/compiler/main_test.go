@@ -9,7 +9,7 @@ import (
 )
 
 func TestExamplesCurrent(t *testing.T) {
-	for _, name := range []string{"counter", "mailbox", "race", "selectcase"} {
+	for _, name := range []string{"counter", "mailbox", "race", "selectcase", "ledger"} {
 		dir := filepath.Join("..", "..", "examples", name)
 		src, err := os.ReadFile(filepath.Join(dir, "actors.go"))
 		if err != nil {
@@ -302,5 +302,38 @@ func TestTestOnlyEncoders(t *testing.T) {
 		if err := (Options{Tests: true, State: "Model,locals", Omit: "Model.log"}).Generate(dir, out); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestCompoundMethodResult(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type W struct{ Total int }
+ //schedtest:atomic
+ func(w *W) Read()int{return 2}
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *W){
+ a.Step("start")
+ n:=5
+ n+=w.Read()
+ w.Total=n
+ }`))
+	if err != nil || !bytes.Contains(code, []byte("+= w.Read()")) {
+		t.Fatal(err, string(code))
+	}
+}
+
+func TestReservedNames(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ const variant=11
+ type W struct{ Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *W){
+ a.Step("start")
+ w.Count=variant
+ }`))
+	if err != nil || !bytes.Contains(code, []byte("w.Count = 11")) {
+		t.Fatal(err)
 	}
 }

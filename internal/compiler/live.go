@@ -73,7 +73,14 @@ func (p *program) writeTemps(b *bytes.Buffer) {
 func (p *program) clearDead(b *bytes.Buffer, i instruction) {
 	for _, v := range p.locals {
 		if !i.live[v.name] {
-			fmt.Fprintf(b, "f.%s=%s\n", v.name, map[string]string{"int": "0", "bool": "false", "string": `""`}[v.typ])
+			zero := "0"
+			switch p.values[v.typ].Underlying().String() {
+			case "bool":
+				zero = "false"
+			case "string":
+				zero = `""`
+			}
+			fmt.Fprintf(b, "f.%s=%s\n", v.name, zero)
 		}
 	}
 }

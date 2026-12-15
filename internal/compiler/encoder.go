@@ -85,7 +85,7 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path strin
 				s.omit[field] = true
 				continue
 			}
-			if !f.Exported() && f.Pkg() != s.info.Defs[n.(*ast.TypeSpec).Name].Pkg() {
+			if !f.Exported() && f.Pkg() != s.pkg {
 				s.fail(n, "inaccessible field "+field)
 			}
 			s.encode(b, n, f.Type(), x+"."+f.Name(), field, depth, stack)

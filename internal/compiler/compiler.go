@@ -63,7 +63,9 @@ func exportData(dir, path string) (io.ReadCloser, error) {
 }
 
 type source struct {
-	files []*ast.File
+	files  []*ast.File
+	values map[string]types.Type
+	pkg    *types.Package
 	Options
 	omit      map[string]bool
 	timed     bool
@@ -97,7 +99,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	if o.State == "" && o.Omit != "" {
 		return nil, fmt.Errorf("-omit requires -state")
 	}
-	s := source{Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
+	s := source{values: map[string]types.Type{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
 	if o.Omit != "" {
 		for v := range strings.SplitSeq(o.Omit, ",") {
 			s.omit[strings.TrimSpace(v)] = false
@@ -121,7 +123,8 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	if o.Tests || o.State != "" || o.Native != "" {
 		cfg.Error = func(error) {}
 	}
-	if _, err := cfg.Check(file.Name.Name, s.fs, s.files, &s.info); err != nil && cfg.Error == nil {
+	s.pkg, err = cfg.Check(file.Name.Name, s.fs, s.files, &s.info)
+	if err != nil && cfg.Error == nil {
 		return nil, err
 	}
 	cfg.Error = nil

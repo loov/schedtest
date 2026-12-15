@@ -1,0 +1,118 @@
+package compiler
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+func basicValue(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&(types.IsInteger|types.IsBoolean|types.IsString) != 0
+}
+
+func (p *program) valueName(t types.Type) string {
+	name := types.TypeString(t, func(pkg *types.Package) string {
+		if pkg == p.pkg {
+			return ""
+		}
+		return pkg.Name()
+	})
+	p.values[name] = t
+	return name
+}
+
+// Store the index instead of a pointer into the old array. Check bounds
+// when taking the address, even if the actor never uses it.
+func (p *program) indexedRef(a *ast.AssignStmt) {
+	if a.Tok != token.DEFINE || len(a.Lhs) != 1 {
+		return
+	}
+	addr, ok := a.Rhs[0].(*ast.UnaryExpr)
+	if !ok || addr.Op != token.AND {
+		return
+	}
+	x, ok := addr.X.(*ast.IndexExpr)
+	if !ok {
+		return
+	}
+	if _, ok := p.info.TypeOf(x.X).(*types.Array); !ok {
+		return
+	}
+	base := p.expr(x.X)
+	if base.kind != shared {
+		return
+	}
+	id := a.Lhs[0].(*ast.Ident)
+	obj := p.info.Defs[id]
+	name := fmt.Sprintf("V%d_%sIndex", len(p.locals), id.Name)
+	typ := p.info.TypeOf(x.Index)
+	if b, ok := typ.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
+		typ = types.Default(typ)
+	}
+	p.locals = append(p.locals, variable{name, p.valueName(typ)})
+	p.refs[obj] = &operand{typ: p.info.TypeOf(x), op: token.LBRACK, x: base, y: &operand{typ: typ, name: name, kind: private}}
+}
+
+func (p *program) ref(x ast.Expr) *operand {
+	if id, ok := x.(*ast.Ident); ok {
+		return p.refs[p.info.ObjectOf(id)]
+	}
+	return nil
+}
+
+// An atomic method runs inside one step. Treat it as a possible write to
+// every shared field.
+type invocation struct {
+	op            token.Token
+	name          string
+	args, results []*operand
+}
+
+func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || p.identity(sel.X) != "w" {
+		return nil
+	}
+	fn, _ := p.info.Uses[sel.Sel].(*types.Func)
+	method := p.functions[fn]
+	if method == nil || !marked(method.Doc, "atomic") {
+		return nil
+	}
+	if p.controlled {
+		p.fail(call, "atomic methods require a value world")
+	}
+	inv := &invocation{name: sel.Sel.Name}
+	for _, a := range call.Args {
+		inv.args = append(inv.args, p.expr(a))
+	}
+	for _, x := range lhs {
+		id, ok := x.(*ast.Ident)
+		if !ok || !strings.HasPrefix(p.identity(id), "f.") {
+			p.fail(x, "capture atomic results in scalar locals")
+		}
+		inv.results = append(inv.results, p.expr(x))
+	}
+	return inv
+}
+
+func (v *invocation) render(frame map[string]bool) string {
+	list := func(xs []*operand) string {
+		var out []string
+		for _, x := range xs {
+			out = append(out, x.render(frame))
+		}
+		return strings.Join(out, ",")
+	}
+	rhs := "w." + v.name + "(" + list(v.args) + ")"
+	if len(v.results) == 0 {
+		return rhs
+	}
+	op := v.op
+	if op == token.DEFINE {
+		op = token.ASSIGN
+	}
+	return list(v.results) + op.String() + rhs
+}

@@ -26,10 +26,18 @@ type operand struct {
 }
 
 func sharedType(t types.Type) bool {
-	if a, ok := t.(*types.Array); ok {
-		return scalar(a.Elem())
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		return sharedType(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if f.Embedded() || f.Name() == "_" || !sharedType(f.Type()) {
+				return false
+			}
+		}
+		return true
 	}
-	return scalar(t)
+	return basicValue(t)
 }
 
 func (p *program) expr(x ast.Expr) *operand {
@@ -39,6 +47,17 @@ func (p *program) expr(x ast.Expr) *operand {
 		v.name = e.Value
 		return v
 	case *ast.Ident:
+		if p.refs[p.info.ObjectOf(e)] != nil {
+			p.fail(e, "indexed pointer can only be dereferenced")
+		}
+		if c, ok := p.info.ObjectOf(e).(*types.Const); ok && c.Pkg() == p.pkg {
+			// A generated local such as variant could shadow the original name.
+			v.name = c.Val().ExactString()
+			if b, ok := c.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsUntyped == 0 {
+				v.name = p.valueName(c.Type()) + "(" + v.name + ")"
+			}
+			return v
+		}
 		binding := p.identity(e)
 		switch {
 		case strings.HasPrefix(binding, "w."):
@@ -54,13 +73,32 @@ func (p *program) expr(x ast.Expr) *operand {
 			v.name = e.Name
 			return v
 		}
+	case *ast.StarExpr:
+		if ref := p.ref(e.X); ref != nil {
+			return ref
+		}
 	case *ast.SelectorExpr:
 		if p.identity(e.X) == "w" && sharedType(v.typ) {
 			v.kind = shared
 			v.name = e.Sel.Name
 			return v
 		}
+		if sharedType(v.typ) {
+			v.x = p.ref(e.X)
+			if v.x == nil {
+				v.x = p.expr(e.X)
+			}
+			v.op = token.PERIOD
+			v.name = e.Sel.Name
+			return v
+		}
 	case *ast.CallExpr:
+		if p.info.Types[e.Fun].IsType() && basicValue(v.typ) && len(e.Args) == 1 {
+			v.name = p.valueName(v.typ)
+			v.op = token.LPAREN
+			v.x = p.expr(e.Args[0])
+			return v
+		}
 		if p.builtin(e, "len") || p.builtin(e, "cap") {
 			v.op = token.LPAREN
 			v.name = e.Fun.(*ast.Ident).Name
@@ -76,7 +114,7 @@ func (p *program) expr(x ast.Expr) *operand {
 			v.op = token.LBRACK
 			v.x = p.expr(e.X)
 			v.y = p.expr(e.Index)
-			if v.x.kind == shared {
+			if v.x.kind == shared || v.x.op == token.PERIOD || v.x.op == token.LBRACK {
 				return v
 			}
 		}
@@ -114,6 +152,9 @@ func (v *operand) render(frame map[string]bool) string {
 		return v.name
 	}
 	x := v.x.render(frame)
+	if v.op == token.PERIOD {
+		return x + "." + v.name
+	}
 	if v.op == token.LPAREN {
 		_, channel := v.x.typ.(*types.Chan)
 		if _, ok := v.x.typ.(*types.Slice); ok || channel {
@@ -153,6 +194,16 @@ func (i *instruction) read(v *operand) {
 
 func (i *instruction) analyze() {
 	i.live = map[string]bool{}
+	if i.invoke != nil {
+		if i.invoke.op != token.ASSIGN && i.invoke.op != token.DEFINE {
+			for _, v := range i.invoke.results {
+				i.read(v)
+			}
+		}
+		for _, v := range i.invoke.args {
+			i.read(v)
+		}
+	}
 	i.read(i.condition)
 	i.read(i.rhs)
 	for _, c := range i.cases {
@@ -162,7 +213,7 @@ func (i *instruction) analyze() {
 		return
 	}
 	dst := i.target
-	if dst.op == token.LBRACK {
+	for dst.op == token.LBRACK || dst.op == token.PERIOD {
 		i.read(dst.y)
 		dst = dst.x
 	}
@@ -177,6 +228,10 @@ func (i *instruction) analyze() {
 }
 
 func (i *instruction) render(frame map[string]bool) {
+	if i.invoke != nil {
+		i.stmt = i.invoke.render(frame)
+		return
+	}
 	if i.condition != nil {
 		i.test = i.condition.render(frame)
 	}
@@ -193,4 +248,7 @@ func (i *instruction) render(frame map[string]bool) {
 		return
 	}
 	i.stmt = lhs + " " + i.op.String() + " " + i.rhs.render(frame)
+	if i.bounds != nil {
+		i.stmt += ";_=" + i.bounds.render(frame)
+	}
 }
