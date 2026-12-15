@@ -31,7 +31,7 @@ func TestPreflight(t *testing.T) {
 				sharedCounter++
 				_ = externalCode()
 			}
-			go func() {}()
+			go println("unsupported")
 		})
 	})
 	if err == nil {

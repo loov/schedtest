@@ -127,7 +127,7 @@ func TestClock(t *testing.T) {
 }
 
 func unsupported(s *schedtest.Scenario) {
-	s.Go("other", func(*schedtest.Actor) { go func() {}() })
+	s.Go("other", func(*schedtest.Actor) { go println("unsupported") })
 }
 
 func TestUnsupported(t *testing.T) {

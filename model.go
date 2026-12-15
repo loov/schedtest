@@ -13,6 +13,9 @@ type ModelState = model.State
 
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
 type ModelConfig struct {
+	// Goroutines bounds simultaneously running children of go statements
+	// and WaitGroup.Go. Zero reserves eight slots when needed.
+	Goroutines int
 	// Interpret bypasses compiled blocks and cached actor transitions.
 	Interpret bool
 	// Reference keeps a separate full copy of every visited prefix.

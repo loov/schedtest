@@ -24,6 +24,7 @@ type analysis struct {
 	inputs       []reflect.Value
 	invariant    *ssa.Function
 	timed        bool
+	children     int
 	yields       map[*ssa.Function]bool
 	replacements map[*ssa.Function]*ssa.Function
 }
@@ -60,6 +61,20 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						pos = fn.Prog.Fset.Position(fn.Pos())
 					}
 					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
+				}
+				if call, ok := ins.(ssa.CallInstruction); ok {
+					_, spawn := ins.(*ssa.Go)
+					name := intrinsic(call.Common().StaticCallee())
+					if spawn || name == "sync.WaitGroup.Go" || name == "context.AfterFunc" {
+						a.guarded = true
+						a.children = cfg.Goroutines
+						if a.children == 0 {
+							a.children = 8
+						}
+						if a.children < 1 || a.children > 1024 {
+							report("Goroutines must be between 1 and 1024")
+						}
+					}
 				}
 				if _, ok := ins.(*ssa.MakeChan); ok || channelOp(ins) {
 					a.hasBacking = true
@@ -139,7 +154,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						continue
 					}
 					switch name {
-					case "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
+					case "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
 						a.guarded = true
 					case "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
 						a.hasBacking, a.contexts, a.guarded = true, true, true
@@ -234,6 +249,15 @@ func unsupported(ins ssa.Instruction) string {
 		if ok && ok2 && from.Info()&types.IsInteger != 0 && to.Info()&types.IsInteger != 0 {
 			return ""
 		}
+	case *ssa.Go:
+		c := &i.Call
+		if b, ok := c.Value.(*ssa.Builtin); ok && b.Name() != "close" {
+			return "unsupported instruction " + ins.String()
+		}
+		if name := intrinsic(c.StaticCallee()); name != "" && name != "sync.WaitGroup.Done" && name != "sync.Mutex.Unlock" {
+			return "unsupported go call " + name + " (use a closure)"
+		}
+		return ""
 	case *ssa.Call, *ssa.Defer:
 		c := ins.(ssa.CallInstruction).Common()
 		if c.IsInvoke() {

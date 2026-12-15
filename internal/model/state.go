@@ -123,6 +123,7 @@ type thread struct {
 	stack               []word
 	gate                string
 	mutex, cond, signal word
+	join                word
 	variants            int
 }
 
@@ -231,6 +232,9 @@ func (s *image) snapshotKey(layout word) []byte {
 		t := &s.actors[i]
 		// Wait addresses can move or be cleared by a different actor.
 		// A negative ID introduces the extended form.
+		if s.children != 0 {
+			parts = append(parts, t.join)
+		}
 		if t.mutex|t.cond|t.signal == 0 {
 			parts = append(parts, t.frameID)
 		} else {
@@ -449,6 +453,9 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p.fixed = len(s.objects)
 	p.fixedEnd = s.size
 	s.initScratch()
+	if a.children > 0 {
+		s.actors = append(s.actors, make([]thread, a.children)...)
+	}
 	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
 	}
@@ -475,7 +482,7 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 			p.function(fn)
 		}
 	}
-	m := Machine{NativeStep: p.nativeStep, Operations: p.operations, Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
+	m := Machine{Dynamic: p.children != 0, NativeStep: p.nativeStep, Operations: p.operations, Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
 		// Channel offers can evaluate operands and intern values.
 		if a.guarded {

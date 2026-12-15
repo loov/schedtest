@@ -156,12 +156,20 @@ func (s *image) advanceWith(c scheduler.Choice, w *workspace) {
 	} else {
 		t := &s.actors[c.Actor]
 		v := vm{image: s, t: t, variant: word(c.Variant), work: w}
+		builtin := !t.started && t.gate == spawnBuiltin
 		v.resuming = t.started && t.variants != delivered
 		t.wake = 0
 		t.started = true
 		t.gate, t.variants, t.mutex, t.signal = "", 0, 0, 0
-		v.run()
+		if builtin {
+			v.runBuiltin()
+		} else {
+			v.run()
+		}
 		if len(t.frames) == 0 {
+			if t.join != 0 {
+				v.add(t.join, -1)
+			}
 			*t = thread{}
 		}
 	}
@@ -193,6 +201,9 @@ func (p *program) nativeStep(state State, id int) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := &p.images[state].actors[id]
+	if id >= len(p.entryLabels) {
+		return "", false
+	}
 	if !t.started {
 		return p.entryLabels[id], len(t.top().fn.Params) == 0
 	}

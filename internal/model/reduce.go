@@ -17,7 +17,7 @@ func resourceBit(addr word) uint64 {
 // Address collisions add dependencies. Heap compaction can renumber
 // dynamic objects, so compare successors directly in that case.
 func (s *image) access(actor int) scheduler.Access {
-	if s.contexts {
+	if s.contexts || s.children != 0 {
 		return scheduler.Access{Unknown: true}
 	}
 	label, count := s.offer(actor)
@@ -102,6 +102,10 @@ func (p *program) reductions(m *Machine) {
 		defer p.mu.Unlock()
 		t := &p.images[state].actors[id]
 		return len(t.frames) > 0 && !t.started
+	}
+	if p.children != 0 {
+		m.Symmetry = "dynamic goroutines require distinct actor slots"
+		return
 	}
 	if p.indexed != nil {
 		p.indexedReduction(m)

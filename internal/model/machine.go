@@ -9,6 +9,7 @@ import (
 
 // Machine supplies transitions and observations to the public search API.
 type Machine struct {
+	Dynamic        bool
 	Reference      func() Machine
 	NativeStep     func(State, int) (string, bool)
 	Operations     func(State, reflect.Value, *HistoryBuffer) int

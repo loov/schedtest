@@ -281,6 +281,7 @@ func (s *image) collect() word {
 			continue
 		}
 		t := &s.actors[i]
+		t.join = g.address(t.join)
 		t.mutex = g.address(t.mutex)
 		t.cond = g.address(t.cond)
 		t.signal = g.address(t.signal)

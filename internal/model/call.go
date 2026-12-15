@@ -467,6 +467,15 @@ func (v *vm) call(i *ssa.Call) bool {
 			v.t.wake = v.deadline(a[0])
 			return true
 		}
+	case "sync.WaitGroup.Go":
+		v.add(a[0], 1)
+		v.spawn(a[1], nil, a[0])
+		done(0)
+		if !v.setup {
+			v.t.gate, v.t.variants = "spawn", delivered
+			return true
+		}
+		return false
 	case "sync.WaitGroup.Add":
 		v.add(a[0], a[1])
 	case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":

@@ -353,6 +353,13 @@ func (v *vm) run() {
 		case *ssa.Store:
 			v.write(v.eval(i.Addr), i.Val.Type(), v.eval(i.Val))
 			f.pc++
+		case *ssa.Go:
+			v.startGo(&i.Call)
+			f.pc++
+			if !v.setup {
+				v.t.gate, v.t.variants = "spawn", delivered
+				return
+			}
 		case *ssa.Call:
 			if v.call(i) {
 				return
