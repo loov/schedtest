@@ -331,6 +331,25 @@ func TestDirtyArray(t *testing.T) {
 	}
 }
 
+func TestExplain(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "box.go")
+	if err := os.WriteFile(file, []byte(`package example
+ import "sync"
+ type Box struct{ mu *sync.Mutex; items []int; note func() }
+ func(b *Box) Get(){b.mu.Lock();b.mu.Unlock()}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	report, err := (Options{Native: "Box"}).Explain(file, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"ScheduledGet", "Box.mu", "Box.items", "Box.note", "box.go:"} {
+		if !strings.Contains(report, want) {
+			t.Fatal(report)
+		}
+	}
+}
+
 func TestCompoundMethodResult(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package demo
  import "github.com/loov/schedtest"
