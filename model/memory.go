@@ -1,5 +1,7 @@
 package model
 
+import "reflect"
+
 // Memory is a sparse radix tree of interned 16-word pages. Only the
 // current transition owns dirty pages. Committing a page rebuilds its
 // ancestors and keeps every other subtree shared with the parent.
@@ -96,4 +98,22 @@ func (s *image) commitPages() {
 		s.root = s.replace(s.root, index<<pageShift, rootShift, *b)
 	}
 	s.dirty = nil
+}
+
+// An arena holds immutable snapshots for the life of one search. Clip
+// each slice so an append can never overwrite its neighbor.
+type arena[T any] []T
+
+func (a *arena[T]) save(src []T) []T {
+	n := len(src)
+	if n == 0 {
+		return nil
+	}
+	if n > len(*a) {
+		*a = make([]T, max(n, 4096/int(reflect.TypeFor[T]().Size())))
+	}
+	dst := (*a)[:n:n]
+	*a = (*a)[n:]
+	copy(dst, src)
+	return dst
 }

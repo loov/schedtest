@@ -38,6 +38,7 @@ func (f *frame) operand(i int32) word {
 
 func (p *program) lower(f *function) {
 	f.fast = make([]instruction, len(f.code))
+	f.keep = make([][]int, len(f.code))
 	for pc, ins := range f.code {
 		ok := true
 		arg := func(x ssa.Value) int32 {

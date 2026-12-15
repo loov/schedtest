@@ -47,6 +47,10 @@ func (p *program) display(t types.Type, x word) string {
 }
 
 func (s *image) stack(t *thread) string {
+	if t.frameID != 0 {
+		live := t.clone()
+		t = &live
+	}
 	var b strings.Builder
 	for i := len(t.frames) - 1; i >= 0; i-- {
 		f := t.frames[i]

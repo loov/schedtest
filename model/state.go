@@ -21,6 +21,9 @@ type program struct {
 	mu              sync.Mutex
 	scratch         []byte
 	parts, frameKey []word
+	continuations   map[word][]frame
+	words           arena[word]
+	frames          arena[frame]
 	funcs           map[*ssa.Function]*function
 	list            []*function
 	strings         map[string]word
@@ -68,7 +71,7 @@ func (p *program) pack(xs ...word) word {
 	}
 	id := word(len(p.values))
 	p.tuples[string(k)] = id
-	p.values = append(p.values, slices.Clone(xs))
+	p.values = append(p.values, p.words.save(xs))
 	return id
 }
 
@@ -113,11 +116,20 @@ type frame struct {
 }
 
 func (t thread) clone() thread {
+	saved := t.frameID != 0
 	t.frameID = 0
 	t.frames = slices.Clone(t.frames)
 	for i := range t.frames {
 		f := &t.frames[i]
-		f.regs = slices.Clone(f.regs)
+		if saved {
+			regs := make([]word, len(f.slots))
+			for j, i := range f.keep[f.pc] {
+				regs[i] = f.regs[j]
+			}
+			f.regs = regs
+		} else {
+			f.regs = slices.Clone(f.regs)
+		}
 		f.defers = slices.Clone(f.defers)
 		f.locals = slices.Clip(f.locals)
 	}
@@ -139,6 +151,44 @@ func (s *image) fork(id int) *image {
 	return &n
 }
 
+// Save only registers that cross this gate. Different continuations
+// can share the same register values, defers and local stack.
+func (p *program) save(t *thread) {
+	stack := p.pack(t.stack...)
+	t.stack = p.values[stack]
+	key := append(p.frameKey[:0], stack)
+	for i := range t.frames {
+		f := &t.frames[i]
+		live := f.keep[f.pc]
+		if live == nil {
+			live = []int{}
+			for i := range f.regs {
+				if f.live[f.pc][i/64]&(1<<(i%64)) != 0 {
+					live = append(live, i)
+				}
+			}
+			f.keep[f.pc] = live
+		}
+		for j, r := range live {
+			f.regs[j] = f.regs[r]
+		}
+		regs := p.pack(f.regs[:len(live)]...)
+		defers := p.pack(f.defers...)
+		f.regs = p.values[regs]
+		f.defers = p.values[defers]
+		key = append(key, f.id, word(f.pc), word(f.base), p.localLayout(*f), regs, defers)
+	}
+	t.frameID = p.pack(key...)
+	p.frameKey = key
+	if shared := p.continuations[t.frameID]; shared != nil {
+		t.frames = shared
+	} else {
+		// Popped frames in the backing array may still refer to locals.
+		t.frames = p.frames.save(t.frames)
+		p.continuations[t.frameID] = t.frames
+	}
+}
+
 func (s *image) freeze() State {
 	if s.flat != nil {
 		if s.peer != nil {
@@ -155,13 +205,7 @@ func (s *image) freeze() State {
 		// Only the running actor can change its stack. Keep the wait
 		// fields separate because a broadcast can wake another actor.
 		if t.frameID == 0 && len(t.frames) > 0 {
-			frames := append(s.frameKey[:0], s.pack(t.stack...))
-			for _, f := range t.frames {
-				f.clearDead()
-				frames = append(frames, f.id, word(f.pc), word(f.base), s.localLayout(f), s.pack(f.regs...), s.pack(f.defers...))
-			}
-			t.frameID = s.pack(frames...)
-			s.frameKey = frames
+			s.save(t)
 		}
 		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, word(t.variants), t.frameID)
 	}
@@ -311,15 +355,16 @@ func (v *vm) part(x, total, start, n word) word {
 
 func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p := &program{
-		reference: flat,
-		analysis:  a,
-		funcs:     map[*ssa.Function]*function{},
-		strings:   map[string]word{},
-		tuples:    map[string]word{},
-		values:    [][]word{nil},
-		sentinels: map[*ssa.Global]word{},
-		states:    map[string]State{},
-		pages:     map[page]word{},
+		reference:     flat,
+		analysis:      a,
+		funcs:         map[*ssa.Function]*function{},
+		continuations: make(map[word][]frame),
+		strings:       map[string]word{},
+		tuples:        map[string]word{},
+		values:        [][]word{nil},
+		sentinels:     map[*ssa.Global]word{},
+		states:        map[string]State{},
+		pages:         map[page]word{},
 	}
 	p.labels = make(map[word]string)
 	p.intern(page{})
