@@ -3,6 +3,7 @@ package model_test
 import (
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -640,4 +641,18 @@ func TestTimedBacktracking(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestAttemptDeadline(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		type status byte
+		start := time.Now()
+		s.Go(func() {
+			time.Sleep(time.Second)
+			end := time.Now()
+			if !start.Before(end) || end.Before(end) || !slices.Contains([]status{1, 2}, 2) || slices.Contains([]status(nil), 0) {
+				panic("deadline")
+			}
+		})
+	})
 }

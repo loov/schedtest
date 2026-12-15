@@ -19,6 +19,11 @@ func intrinsic(fn *ssa.Function) string {
 				return "schedtest.History." + base.Name()
 			}
 		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Contains" {
+			if t, ok := fn.Signature.Params().At(1).Type().Underlying().(*types.Basic); ok && t.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
+				return "slices.Contains"
+			}
+		}
 		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync/atomic" {
 			return atomicName(base)
 		}
@@ -372,6 +377,14 @@ func (v *vm) call(i *ssa.Call) bool {
 		}
 		v.invoke(fn, a...)
 		return false
+	case "slices.Contains":
+		base, n, _, _ := v.slice(c.Args[0])
+		for j := range n {
+			if v.get(base+j) == a[1] {
+				return done(1)
+			}
+		}
+		return done(0)
 	case "errors.New":
 		return done(v.newError(a[0], false, nil))
 	case "errors.Is":
@@ -405,6 +418,8 @@ func (v *vm) call(i *ssa.Call) bool {
 		return done(v.newContext(a[0], v.deadline(a[1]), 0))
 	case "context.WithDeadline":
 		return done(v.newContext(a[0], max(1, a[1]), 0))
+	case "time.Time.Before":
+		return done(flag(a[0] < a[1]))
 	case "time.Time.Add":
 		return done(a[0] + a[1])
 	case "model.Scratch":

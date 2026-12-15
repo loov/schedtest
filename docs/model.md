@@ -311,7 +311,8 @@ delay have no effect on the property under test.
   and integer casts of pointers are outside the model. Use concrete
   type assertions on values returned by `atomic.Value.Load`.
 - `runtime.Gosched` yields to the scheduler. The integer functions in
-  `math/bits` execute without yielding.
+  `math/bits` execute without yielding. `slices.Contains` accepts
+  booleans, integers and strings.
 - Buffered and unbuffered channels, close, comma-ok receives and select.
   Each ready case and unbuffered partner is a choice. Setup must not block.
 - `context.Background`, `TODO`, `WithValue`, `WithoutCancel`, `WithCancel`,
@@ -321,7 +322,7 @@ delay have no effect on the property under test.
   Maps with integer, string or boolean keys use sorted iteration. A range
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
-- `time.Now`, `time.Since`, `Time.Add`,
+- `time.Now`, `time.Since`, `Time.Add`, `Time.Before`,
   `Time.IsZero`, `time.Sleep`, `time.AfterFunc`, `Timer.Stop` and
   `Timer.Reset`. Channels from After, NewTimer, Tick and NewTicker
   use logical time. Idle tickers skip ticks until a receiver waits
