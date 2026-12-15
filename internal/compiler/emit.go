@@ -192,8 +192,11 @@ func(f *%s) Run(a *schedtest.Actor,w *%s){
 }
 
 func(f *%s) Resume(w *%s, variant int){
- if _,n:=f.Offer();variant<0||variant>=n{panic("invalid variant")}
 `, name, p.world, name, p.world)
+		if p.recordsIndices() {
+			fmt.Fprintf(b, "f.resume(w,variant,nil)}\nfunc(f *%s)resume(w *%s,variant int,j *schedtest.Journal){\n", name, p.world)
+		}
+		b.WriteString("if _,n:=f.Offer();variant<0||variant>=n{panic(\"invalid variant\")}\n")
 	}
 	p.writeTemps(b)
 	b.WriteString("switch f.PC{\n")

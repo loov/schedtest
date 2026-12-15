@@ -73,6 +73,30 @@ func TestAuditUndeclaredWrite(t *testing.T) {
 	}
 }
 
+func TestIndexedJournal(t *testing.T) {
+	m := tableMachine()
+	m.Actors = 5
+	m.Mutation.Bind = func(j *Journal, s *tableState) {
+		TrackArray(j, s.Data[:])
+		TrackPart(j, &s.Sum)
+		for i := range m.Actors {
+			TrackPart(j, &s.Done[i])
+		}
+	}
+	m.Mutation.Access = func(*tableState, int) Access { return Access{Write: 1} }
+	m.Mutation.Apply = func(s *tableState, c Choice) { s.Data[c.Actor]++; s.Data[511] -= c.Actor; s.Done[c.Actor] = true }
+	m.Mutation.ApplyTracked = func(s *tableState, c Choice, j *Journal) {
+		j.Touch(0, c.Actor)
+		j.Touch(0, 511)
+		m.Mutation.Apply(s, c)
+	}
+	m.Resume = func(s tableState, c Choice) tableState { m.Mutation.Apply(&s, c); return s }
+	want := m.Search(t, Options{})
+	if st := m.Search(t, Options{Compact: true, Audit: true}); st != want {
+		t.Fatal(st, want)
+	}
+}
+
 func TestAuditOmittedChoice(t *testing.T) {
 	m := tableMachine()
 	m.Mutation.Offer = func(*tableState, int) (string, int) { return "", 0 }

@@ -55,7 +55,13 @@ func (p *program) liveness() {
 		}
 	}
 	for pc := range p.code {
-		p.code[pc].render(keep)
+		i := &p.code[pc]
+		i.render(keep)
+		for j, v := range p.fields {
+			if i.write == v.name && p.tracked(j) {
+				i.stmt = fmt.Sprintf("j.Touch(%d,int(%s));%s", j, i.target.y.render(keep), i.stmt)
+			}
+		}
 	}
 }
 

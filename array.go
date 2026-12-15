@@ -1,0 +1,112 @@
+package schedtest
+
+// TrackArray registers a fixed array as a tree of component IDs. Changing
+// one element updates only the nodes between that leaf and the root.
+func TrackArray[T comparable](j *Journal, data []T) {
+	if len(data) == 0 {
+		panic("schedtest: expected a nonempty array")
+	}
+	a := &arrayStore[T]{data: data}
+	a.base = a.scan(0, len(data))
+	a.root = a.base
+	j.parts = append(j.parts, part{
+		intern: func() uint32 { return a.scan(0, len(data)) ^ a.base },
+		restore: func(id uint32) {
+			root := id ^ a.base
+			a.restore(0, len(data), a.root, root)
+			a.root = root
+		},
+		touch:   func(i int) { a.dirty = append(a.dirty, i) },
+		refresh: a.refresh,
+	})
+	j.ids = append(j.ids, 0)
+}
+
+// Touch marks an index changed by ApplyTracked. Call it for every changed
+// index in the field, or skip all calls for that field to rescan it.
+func (j *Journal) Touch(field, index int) {
+	if j != nil && j.parts[field].touch != nil {
+		j.parts[field].touch(index)
+	}
+}
+
+type dictionary[T comparable] struct {
+	ids    map[T]uint32
+	values []T
+}
+
+func (d *dictionary[T]) intern(value T) uint32 {
+	if id, ok := d.ids[value]; ok {
+		return id
+	}
+	if d.ids == nil {
+		d.ids = make(map[T]uint32)
+	}
+	if uint64(len(d.values)) >= 1<<32 {
+		panic("schedtest: compact part exhausted")
+	}
+	id := uint32(len(d.values))
+	d.ids[value] = id
+	d.values = append(d.values, value)
+	return id
+}
+
+type pair [2]uint32
+
+type arrayStore[T comparable] struct {
+	data       []T
+	leaves     dictionary[T]
+	nodes      dictionary[pair]
+	base, root uint32
+	dirty      []int
+}
+
+func (a *arrayStore[T]) scan(lo, hi int) uint32 {
+	if hi-lo == 1 {
+		return a.leaves.intern(a.data[lo])
+	}
+	mid := (lo + hi) / 2
+	return a.nodes.intern(pair{a.scan(lo, mid), a.scan(mid, hi)})
+}
+
+func (a *arrayStore[T]) update(lo, hi int, id uint32, index int) uint32 {
+	if hi-lo == 1 {
+		return a.leaves.intern(a.data[lo])
+	}
+	mid := (lo + hi) / 2
+	node := a.nodes.values[id]
+	if index < mid {
+		node[0] = a.update(lo, mid, node[0], index)
+	} else {
+		node[1] = a.update(mid, hi, node[1], index)
+	}
+	return a.nodes.intern(node)
+}
+
+func (a *arrayStore[T]) refresh() uint32 {
+	if len(a.dirty) == 0 {
+		a.root = a.scan(0, len(a.data))
+	}
+	for _, index := range a.dirty {
+		if index < 0 || index >= len(a.data) {
+			panic("schedtest: invalid array index")
+		}
+		a.root = a.update(0, len(a.data), a.root, index)
+	}
+	a.dirty = a.dirty[:0]
+	return a.root ^ a.base
+}
+
+func (a *arrayStore[T]) restore(lo, hi int, old, next uint32) {
+	if old == next {
+		return
+	}
+	if hi-lo == 1 {
+		a.data[lo] = a.leaves.values[next]
+		return
+	}
+	mid := (lo + hi) / 2
+	from, to := a.nodes.values[old], a.nodes.values[next]
+	a.restore(lo, mid, from[0], to[0])
+	a.restore(mid, hi, from[1], to[1])
+}

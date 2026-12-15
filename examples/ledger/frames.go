@@ -205,7 +205,29 @@ func NewPayments() schedtest.Plan[PaymentsState] {
 	}}
 	plan.Setup = func(r *schedtest.Run, s PaymentsState, check func(PaymentsState) error) {
 		w := &s.World
-		r.State = w.EncodeState
+		var part0 schedtest.Fragment
+		var part1 schedtest.Fragment
+		r.State = func(h *schedtest.State) {
+			part0.Append(h, func(s *schedtest.State) {
+				for i0 := range w.Accounts {
+					_ = i0
+					s.Uint64(uint64(w.Accounts[i0].Balance))
+					s.Uint64(uint64(w.Accounts[i0].Calls))
+				}
+			})
+			part1.Append(h, func(s *schedtest.State) {
+				s.Uint64(uint64(w.Paid))
+			})
+		}
+		r.Before = func(c schedtest.Choice) {
+			a := access(&s, c.Actor)
+			if a.Unknown || a.Write&1 != 0 {
+				part0.Invalidate()
+			}
+			if a.Unknown || a.Write&2 != 0 {
+				part1.Invalidate()
+			}
+		}
 		for i := range s.A0 {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}

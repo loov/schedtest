@@ -15,10 +15,11 @@ func Compact(o *Options) { o.Compact = true }
 // world fields in access-bit order followed by frames in actor order.
 // Apply may change only the selected frame and declared write set.
 type Mutation[S comparable] struct {
-	Bind   func(*Journal, *S)
-	Offer  func(*S, int) (string, int)
-	Access func(*S, int) Access
-	Apply  func(*S, Choice)
+	Bind         func(*Journal, *S)
+	Offer        func(*S, int) (string, int)
+	Access       func(*S, int) Access
+	Apply        func(*S, Choice)
+	ApplyTracked func(*S, Choice, *Journal)
 }
 
 // Journal owns the immutable values and undo stack for one traversal.
@@ -33,6 +34,8 @@ type Journal struct {
 }
 
 type part struct {
+	touch   func(int)
+	refresh func() uint32
 	intern  func() uint32
 	restore func(uint32)
 }
@@ -45,20 +48,8 @@ type change struct {
 // TrackPart assigns a local ID to each distinct value of *ptr. The journal
 // uses these IDs to restore previous values.
 func TrackPart[T comparable](j *Journal, ptr *T) {
-	ids := map[T]uint32{}
-	var values []T
-	p := part{intern: func() uint32 {
-		if id, ok := ids[*ptr]; ok {
-			return id
-		}
-		if uint64(len(values)) >= 1<<32 {
-			panic("schedtest: compact part exhausted")
-		}
-		id := uint32(len(values))
-		ids[*ptr] = id
-		values = append(values, *ptr)
-		return id
-	}, restore: func(id uint32) { *ptr = values[id] }}
+	var d dictionary[T]
+	p := part{intern: func() uint32 { return d.intern(*ptr) }, restore: func(id uint32) { *ptr = d.values[id] }}
 	j.parts = append(j.parts, p)
 	j.ids = append(j.ids, p.intern())
 }
@@ -76,7 +67,12 @@ func (j *Journal) set(i int, id uint32) {
 }
 
 func (j *Journal) update(i int) {
-	id := j.parts[i].intern()
+	p := j.parts[i]
+	get := p.refresh
+	if get == nil {
+		get = p.intern
+	}
+	id := get()
 	if old := j.ids[i]; old != id {
 		j.undo = append(j.undo, change{i, old})
 		j.set(i, id)
@@ -202,7 +198,11 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 				before = new(S)
 				*before = *s
 			}
-			ops.Apply(s, c)
+			if ops.ApplyTracked != nil {
+				ops.ApplyTracked(s, c, j)
+			} else {
+				ops.Apply(s, c)
+			}
 			if before != nil && m.Resume(*before, c) != *s {
 				return false, fmt.Errorf("schedtest: mutation differs from Resume")
 			}

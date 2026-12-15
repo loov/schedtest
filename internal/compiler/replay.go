@@ -63,18 +63,24 @@ func (q *scenario) replayState(b *bytes.Buffer) {
 	p := q.groups[0].actor
 	cache := len(p.fields) >= 8
 	for _, v := range p.fields {
-		cache = cache || v.typ == "string"
+		cache = cache || v.typ == "string" || strings.HasPrefix(v.typ, "[")
 	}
 	if !cache || !q.hasAccess() {
 		b.WriteString("r.State=w.EncodeState\n")
 		return
 	}
-	b.WriteString(`
- var world schedtest.Fragment
- r.State=func(h *schedtest.State){world.Append(h,w.EncodeState)}
- r.Before=func(c schedtest.Choice){
- a:=access(&s,c.Actor)
- if a.Unknown||a.Write!=0{world.Invalidate()}
- }
- `)
+	for i := range p.fields {
+		fmt.Fprintf(b, "var part%d schedtest.Fragment\n", i)
+	}
+	b.WriteString("r.State=func(h *schedtest.State){\n")
+	for i, v := range p.fields {
+		fmt.Fprintf(b, "part%d.Append(h,func(s *schedtest.State){\n", i)
+		p.writeShared(b, v)
+		b.WriteString("})\n")
+	}
+	b.WriteString("}\nr.Before=func(c schedtest.Choice){a:=access(&s,c.Actor)\n")
+	for i := range p.fields {
+		fmt.Fprintf(b, "if a.Unknown||a.Write&%d!=0{part%d.Invalidate()}\n", uint64(1)<<i, i)
+	}
+	b.WriteString("}\n")
 }

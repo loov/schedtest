@@ -3,6 +3,8 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"go/token"
+	"go/types"
 )
 
 // Sort a copy of each interchangeable group for the visited key. The
@@ -120,7 +122,13 @@ func (q *scenario) mutation(b *bytes.Buffer, state string) {
 		b.WriteString("access:=func(*" + state + ",int)schedtest.Access{return schedtest.Access{Unknown:true}}\n")
 	}
 	fmt.Fprintf(b, "plan.Mutation=&schedtest.Mutation[%s]{Offer:offer,Access:access,Apply:apply,Bind:func(j *schedtest.Journal,s *%s){\n", state, state)
-	for _, field := range q.groups[0].actor.fields {
+	tracked := false
+	for idx, field := range q.groups[0].actor.fields {
+		if q.trackField(idx) {
+			tracked = true
+			fmt.Fprintf(b, "schedtest.TrackArray(j,s.World.%s[:])\n", field.name)
+			continue
+		}
 		fmt.Fprintf(b, "schedtest.TrackPart(j,&s.World.%s)\n", field.name)
 	}
 	for _, g := range q.groups {
@@ -132,4 +140,64 @@ func (q *scenario) mutation(b *bytes.Buffer, state string) {
 		fmt.Fprintf(b, "for i:=range s.A%[1]d{schedtest.TrackPart(j,&s.A%[1]d[i])}\n", i)
 	}
 	b.WriteString("}}\n")
+	if tracked {
+		fmt.Fprintf(b, "plan.Mutation.ApplyTracked=func(s *%s,c schedtest.Choice,j *schedtest.Journal){id:=c.Actor\n", state)
+		q.dispatch(b, func(g group, f string) string {
+			if g.actor.recordsIndices() {
+				return f + ".resume(&s.World,c.Variant,j)"
+			}
+			return f + ".Resume(&s.World,c.Variant)"
+		})
+		b.WriteString("}\n")
+	}
+}
+
+// A whole-field store or an atomic call can change any index. Track
+// individual writes only when every store names an index.
+func (p *program) tracked(field int) bool {
+	if p.controlled || p.channels() {
+		return false
+	}
+	v := p.fields[field]
+	t := p.values[v.typ]
+	if t == nil {
+		return false
+	}
+	a, ok := t.Underlying().(*types.Array)
+	if !ok || a.Len() < 64 {
+		return false
+	}
+	found := false
+	for _, i := range p.code {
+		if i.invoke != nil {
+			return false
+		}
+		if i.write == v.name {
+			if i.target.op != token.LBRACK || i.target.x.kind != shared {
+				return false
+			}
+			found = true
+		}
+	}
+	return found
+}
+
+func (p *program) recordsIndices() bool {
+	for j := range p.fields {
+		if p.tracked(j) {
+			return true
+		}
+	}
+	return false
+}
+
+func (q *scenario) trackField(j int) bool {
+	if q.hasAccess() {
+		for _, g := range q.groups {
+			if g.actor.tracked(j) {
+				return true
+			}
+		}
+	}
+	return false
 }

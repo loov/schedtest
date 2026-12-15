@@ -9,7 +9,7 @@ import (
 )
 
 func TestExamplesCurrent(t *testing.T) {
-	for _, name := range []string{"counter", "mailbox", "race", "selectcase", "ledger", "barrier"} {
+	for _, name := range []string{"counter", "mailbox", "race", "selectcase", "ledger", "barrier", "indexed"} {
 		dir := filepath.Join("..", "..", "examples", name)
 		src, err := os.ReadFile(filepath.Join(dir, "actors.go"))
 		if err != nil {
@@ -301,6 +301,32 @@ func TestTestOnlyEncoders(t *testing.T) {
 	for range 2 {
 		if err := (Options{Tests: true, State: "Model,locals", Omit: "Model.log"}).Generate(dir, out); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestDirtyArray(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Write(s *schedtest.Scenario){
+ var table [129]int
+ var marker string
+ s.Group("write",2,func(a *schedtest.Actor){
+ i:=a.Choose("slot",3)
+ a.Step("update")
+ table[i]++
+ a.Step("flag")
+ marker="done"
+ })
+ s.Invariant(func()bool{return marker==""||table[0]>=0})
+ }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"TrackArray", "Touch(0", "ApplyTracked", "part1.Invalidate()"} {
+		if !bytes.Contains(code, []byte(part)) {
+			t.Fatal(part)
 		}
 	}
 }
