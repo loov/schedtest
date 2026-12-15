@@ -1,0 +1,213 @@
+package schedtest
+
+import (
+	"fmt"
+	"runtime/debug"
+	"testing/synctest"
+	"time"
+)
+
+// Run holds the actors and callbacks for one path. Register them during
+// setup. The scheduler calls the callbacks while the actors are blocked or
+// have returned.
+type Run struct {
+	// Before runs just before the chosen operation. Check runs after the
+	// operation and any goroutines it woke have blocked or returned.
+	Before func(Choice)
+	Check  func() error
+
+	// State enables pruning. Add all data that can affect future behavior,
+	// including actor locals. The scheduler includes gates and completion.
+	// Without State, Search tries every path without merging any states.
+	State func(*State)
+
+	// Delay offers a positive fake clock advance alongside actor steps.
+	// Return zero when no timer is pending.
+	Delay func() time.Duration
+
+	// Nudge wakes waiters after each step. A change to State or actor
+	// readiness indicates a missed wakeup. Requires State.
+	Nudge func()
+
+	// Blocked checks a path with unfinished actors and no choices.
+	// By default this is a deadlock. Return nil to allow the wait.
+	Blocked func() error
+
+	// Stop runs at the end of every path, including pruned paths. Unblock
+	// any calls in progress here. The scheduler releases step gates itself.
+	Stop func()
+
+	actors  []*Actor
+	scratch *State
+	failure error
+}
+
+// Actor controls one goroutine. Only that goroutine may call Step or Choose.
+type Actor struct {
+	run     func(*Actor)
+	failure error
+	gate    chan int
+	offers  chan offer
+	stopped bool // actor has already seen its gate close
+
+	// Only the scheduler accesses these fields.
+	offer
+	done bool
+}
+
+type offer struct {
+	label    string
+	variants int
+}
+
+// Go registers an actor. Actors start together after setup returns. Call
+// Step or Choose before the first operation.
+func (r *Run) Go(fn func(*Actor)) *Actor {
+	a := &Actor{run: fn, gate: make(chan int), offers: make(chan offer, 1)}
+	r.actors = append(r.actors, a)
+	return a
+}
+
+// Ready reports whether the actor is offering a step. Call from a Run callback.
+func (a *Actor) Ready() bool { return a.variants > 0 }
+
+// Step waits for permission to perform one operation. Return from the actor
+// if Step returns false, which means the path is being torn down.
+func (a *Actor) Step(label string) bool { return a.Choose(label, 1) >= 0 }
+
+// Choose offers n variants of one operation and waits for the scheduler.
+// It returns a variant in [0,n), or -1 during teardown. Use a stable label
+// identifying the operation so replay can detect changes to the choices.
+func (a *Actor) Choose(label string, n int) int {
+	if n <= 0 {
+		panic("schedtest: Choose needs at least one variant")
+	}
+	if a.stopped {
+		return -1
+	}
+	a.offers <- offer{label, n}
+	v, ok := <-a.gate
+	if !ok {
+		a.stopped = true
+		return -1
+	}
+	return v
+}
+
+func (r *Run) start() {
+	for _, a := range r.actors {
+		go func() {
+			defer close(a.offers)
+			defer catchPanic(&a.failure)
+			a.run(a)
+		}()
+	}
+	r.settle()
+}
+
+// An actor can have at most one outstanding offer. Keep the scheduler's
+// copy separate because a timer can wake an actor without a gate send.
+func (r *Run) settle() {
+	synctest.Wait()
+	for i, a := range r.actors {
+		if a.done || a.Ready() {
+			continue
+		}
+		select {
+		case o, ok := <-a.offers:
+			if ok {
+				a.offer = o
+			} else {
+				a.done = true
+				if r.failure == nil && a.failure != nil {
+					r.failure = fmt.Errorf("actor %d: %w", i, a.failure)
+				}
+			}
+		default: // blocked inside an operation
+		}
+	}
+}
+
+func (r *Run) choices(choices []alternative) []alternative {
+	for i, a := range r.actors {
+		if a.Ready() {
+			choices = append(choices, alternative{Choice{Actor: i, Label: a.label}, a.variants})
+		}
+	}
+	if r.Delay != nil {
+		if d := r.Delay(); d > 0 {
+			choices = append(choices, alternative{Choice{Actor: -1, Delay: d}, 1})
+		}
+	}
+	return choices
+}
+
+func (r *Run) advance(c Choice) error {
+	if r.Before != nil {
+		r.Before(c)
+	}
+	if c.Actor < 0 {
+		time.Sleep(c.Delay)
+	} else {
+		a := r.actors[c.Actor]
+		a.variants = 0
+		a.gate <- c.Variant
+	}
+	r.settle()
+	if r.failure != nil {
+		return r.failure
+	}
+	if r.Check != nil {
+		return r.Check()
+	}
+	return nil
+}
+
+func (r *Run) nudge(h uint64) error {
+	if r.Nudge != nil {
+		r.Nudge()
+		r.settle()
+		if r.failure != nil {
+			return r.failure
+		}
+		if r.hash() != h {
+			return fmt.Errorf("lost wakeup: a nudge changed the state")
+		}
+	}
+	return nil
+}
+
+func (r *Run) terminal(initial bool) error {
+	for i, a := range r.actors {
+		if !a.done {
+			if initial && r.Nudge != nil {
+				if err := r.nudge(r.hash()); err != nil {
+					return err
+				}
+			}
+			if r.Blocked != nil {
+				return r.Blocked()
+			}
+			return fmt.Errorf("deadlock: actor %d is blocked at %q", i, a.label)
+		}
+	}
+	return nil
+}
+
+func (r *Run) stop() {
+	if r.Stop != nil {
+		func() { defer catchPanic(&r.failure); r.Stop() }()
+	}
+	for _, a := range r.actors {
+		close(a.gate)
+	}
+	synctest.Wait()
+}
+
+// Recover in the panicking goroutine so the scheduler can report the path
+// before synctest tears down the run.
+func catchPanic(err *error) {
+	if v := recover(); v != nil {
+		*err = fmt.Errorf("panic: %v\n%s", v, debug.Stack())
+	}
+}

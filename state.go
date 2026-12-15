@@ -1,0 +1,171 @@
+package schedtest
+
+import (
+	"encoding/binary"
+	"fmt"
+	"hash/maphash"
+	"reflect"
+	"slices"
+)
+
+var seed = maphash.MakeSeed()
+
+// State collects the values that identify a goroutine snapshot. Use it only
+// in Run.State. Omitting a value that affects later steps can hide
+// failures. A collision in the 64-bit fingerprint can hide a path.
+type State struct {
+	buf   []byte
+	slots []slot
+	index int
+}
+
+func (r *Run) hash() uint64 {
+	if r.scratch == nil {
+		r.scratch = new(State)
+	}
+	s := r.scratch
+	s.index = 0
+	// Do not retain an unusually large snapshot across the search.
+	if cap(s.buf) > 1<<20 {
+		s.buf = nil
+	}
+	s.buf = s.buf[:0]
+	s.number(uint64(len(r.actors)))
+	for _, a := range r.actors {
+		switch {
+		case a.done:
+			s.number(0)
+		case !a.Ready():
+			s.number(1)
+		default:
+			s.number(uint64(a.variants) + 1)
+			s.str(a.label)
+		}
+	}
+	r.State(s)
+	return maphash.Bytes(seed, s.buf)
+}
+
+// Add encodes a named value. Keep the name, type and call order stable
+// across snapshots. Pass a pointer to inspect its target without copying
+// it. Values must be acyclic.
+//
+// Add visits struct fields (including unexported ones), arrays, slices,
+// strings, booleans and integers. It panics on unsupported types. For
+// slices it includes capacity. Encode observable aliases and data beyond
+// the slice length separately.
+//
+// To skip fields, pass paths relative to the value, as in s.Add("queue", q,
+// "mu", "opts.Notify"). Use [] for elements, as in "readers[].lock". Encode
+// any omitted data that affects later steps separately.
+func (s *State) Add(name string, value any, omit ...string) {
+	s.str(name)
+	v := reflect.ValueOf(value)
+	if v.Kind() == reflect.Pointer {
+		v = v.Elem()
+	}
+	if !v.IsValid() {
+		panic("schedtest: nil state value at " + name)
+	}
+	i := s.index
+	s.index++
+	if i == len(s.slots) {
+		s.slots = append(s.slots, slot{})
+	}
+	c := &s.slots[i]
+	if c.typ != v.Type() || !slices.Equal(c.omit, omit) {
+		*c = slot{v.Type(), slices.Clone(omit), compile(v.Type(), "", omit)}
+	}
+	s.value(name, c.p, v, omit)
+}
+
+func (s *State) number(x uint64) {
+	s.buf = binary.LittleEndian.AppendUint64(s.buf, x)
+}
+
+func (s *State) str(x string) {
+	s.number(uint64(len(x)))
+	s.buf = append(s.buf, x...)
+}
+
+// Reuse type information at each Add position. Values belong to the current
+// synctest bubble and cannot cross paths.
+type slot struct {
+	typ  reflect.Type
+	omit []string
+	p    *plan
+}
+
+type plan struct {
+	path   string
+	fields []field
+	elem   *plan
+}
+
+type field struct {
+	i int
+	p *plan
+}
+
+func compile(t reflect.Type, path string, omit []string) *plan {
+	p := &plan{path: path}
+	if t.Kind() == reflect.Struct {
+		if path != "" {
+			path += "."
+		}
+		for i := range t.NumField() {
+			f := t.Field(i)
+			q := path + f.Name
+			if !slices.Contains(omit, q) {
+				p.fields = append(p.fields, field{i, compile(f.Type, q, omit)})
+			}
+		}
+	}
+	return p
+}
+
+func (s *State) value(name string, p *plan, v reflect.Value, omit []string) {
+	s.buf = append(s.buf, byte(v.Kind()))
+	switch v.Kind() {
+	case reflect.Bool:
+		if v.Bool() {
+			s.buf = append(s.buf, 1)
+		} else {
+			s.buf = append(s.buf, 0)
+		}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		s.number(uint64(v.Int()))
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		s.number(v.Uint())
+	case reflect.String:
+		s.str(v.String())
+	case reflect.Slice, reflect.Array:
+		if v.Kind() == reflect.Slice && v.IsNil() {
+			s.number(0)
+			return
+		}
+		if v.Kind() == reflect.Slice {
+			s.number(uint64(v.Cap()) + 1)
+		}
+		s.number(uint64(v.Len()) + 1)
+		// A slice may contain its enclosing type. Compile one level at a
+		// time so a finite tree does not require an infinite plan.
+		if p.elem == nil && v.Len() != 0 {
+			p.elem = compile(v.Type().Elem(), p.path+"[]", omit)
+		}
+		for i := range v.Len() {
+			s.value(name, p.elem, v.Index(i), omit)
+		}
+	case reflect.Struct:
+		for _, f := range p.fields {
+			s.value(name, f.p, v.Field(f.i), omit)
+		}
+	default:
+		path := p.path
+		if path != "" && path[0] != '[' {
+			name += "."
+		}
+		name += path
+		panic(fmt.Sprintf("schedtest: cannot hash %s (%s), provide a stable representation", name, v.Kind()))
+	}
+}

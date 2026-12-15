@@ -1,0 +1,114 @@
+package schedtest
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
+
+func TestStateFields(t *testing.T) {
+	type reader struct {
+		offset uint64
+		wake   chan int
+	}
+	type queue struct {
+		readers []reader
+		values  []string
+	}
+	q := queue{readers: []reader{{wake: make(chan int)}}, values: []string{"a\x00b", "c"}}
+	r := Run{State: func(s *State) { s.Add("q", &q, "readers[].wake") }}
+	initial := r.hash()
+	q.readers[0].wake = nil
+	if r.hash() != initial {
+		t.Fatal("omitted field changed the hash")
+	}
+	q.readers[0].offset++
+	if r.hash() == initial {
+		t.Fatal("missed unexported field")
+	}
+	q.readers[0].offset--
+	q.values = []string{"a", "b\x00c"}
+	if r.hash() == initial {
+		t.Fatal("ambiguous string boundaries")
+	}
+	q.values = nil
+	empty := r.hash()
+	q.values = []string{}
+	if r.hash() == empty {
+		t.Fatal("nil and empty slices merged")
+	}
+}
+
+func TestStateUnsupportedField(t *testing.T) {
+	defer func() {
+		if got := fmt.Sprint(recover()); !strings.Contains(got, "q[].wake (chan)") {
+			t.Fatalf("want path to unsupported field, got %q", got)
+		}
+	}()
+	r := Run{State: func(s *State) { s.Add("q", []struct{ wake chan int }{{}}) }}
+	r.hash()
+}
+
+func TestCapacityAffectsNextStep(t *testing.T) {
+	var consumed []int
+	Search(t, Options{}, func(r *Run) {
+		var q []int
+		r.Go(func(a *Actor) {
+			n := a.Choose("reserve", 2)
+			if n < 0 {
+				return
+			}
+			q = make([]int, 0, n+1)
+			if a.Step("consume") {
+				consumed = append(consumed, cap(q))
+			}
+		})
+		r.State = func(s *State) { s.Add("q", q) }
+	})
+	if fmt.Sprint(consumed) != "[1 2]" {
+		t.Fatal(consumed)
+	}
+}
+
+func BenchmarkSnapshot(b *testing.B) {
+	type reader struct {
+		next    int
+		flags   [3]bool
+		pending []int
+	}
+	q := struct {
+		mu      chan bool
+		readers []reader
+	}{readers: make([]reader, 8)}
+	r := Run{State: func(s *State) { s.Add("queue", &q, "mu") }}
+	b.ReportAllocs()
+	for b.Loop() {
+		q.readers[0].next++
+		r.hash()
+	}
+}
+
+func TestSnapshotPlanReuse(t *testing.T) {
+	type node struct {
+		x, y     int
+		children []node
+	}
+	v := node{children: []node{{x: 1, y: 2}}}
+	omit := "children[].x"
+	r := Run{State: func(s *State) { s.Add("n", &v, omit) }}
+	initial := r.hash()
+	v.children[0].x++
+	if initial != r.hash() {
+		t.Fatal("omitted field changed snapshot")
+	}
+	omit = "children[].y"
+	before := r.hash()
+	v.children[0].x++
+	if before == r.hash() {
+		t.Fatal("stale omission list")
+	}
+	r.State = func(s *State) { s.Add("next", 1) }
+	if r.hash() == before {
+		t.Fatal("stale layout")
+	}
+}

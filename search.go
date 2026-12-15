@@ -1,0 +1,227 @@
+// Package schedtest explores goroutine schedules in Go tests. Each run
+// starts in a fresh testing/synctest bubble. Actors mark where the
+// scheduler can switch between them.
+//
+// Replay requires repeatable setup and choices. Go decides the order of
+// goroutines that wake together inside a step.
+package schedtest
+
+import (
+	"fmt"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+// Options controls the search. By default a path may take up to 1000 steps.
+// The test fails if the path needs another step.
+type Options struct {
+	MaxRuns  int                 // maximum paths to try, zero for no limit
+	MaxSteps int                 // maximum steps per path, default 1000
+	Trace    func(path []Choice) // called after each path
+}
+
+// Stats counts work across all paths. Steps includes replayed steps.
+type Stats struct {
+	Runs, Steps int
+	States      int  // distinct states recorded by the search
+	Complete    bool // false when MaxRuns left paths unexplored
+}
+
+// Choice identifies one scheduled operation. Actor is the zero-based
+// registration index, or -1 for a clock advance of Delay.
+type Choice struct {
+	Actor   int
+	Label   string
+	Variant int
+	Delay   time.Duration
+}
+
+func (c Choice) String() string {
+	if c.Actor < 0 {
+		return "elapse " + c.Delay.String()
+	}
+	return fmt.Sprintf("%d:%s/%d", c.Actor, c.Label, c.Variant)
+}
+
+// Search calls setup once per path, starts the actors and fails t on the
+// first error. The failure includes the steps that led to it.
+//
+// Create fresh mutable state in setup. Search temporarily sets GOMAXPROCS
+// to 1, so run these tests serially.
+func Search(t *testing.T, opts Options, setup func(*Run)) Stats {
+	t.Helper()
+	stats, err := search(t, opts, setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return stats
+}
+
+// Each ready actor occupies one slot regardless of its variant count.
+type alternative struct {
+	choice Choice
+	count  int
+}
+
+type decision struct {
+	choices       []alternative
+	pick, variant int
+	hash          uint64
+}
+
+func (d decision) selected() Choice {
+	c := d.choices[d.pick].choice
+	c.Variant = d.variant
+	return c
+}
+
+type explorer struct {
+	Stats
+	seen    map[uint64]bool
+	path    []decision
+	depth   int
+	scratch []alternative
+}
+
+func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	if opts.MaxSteps <= 0 {
+		opts.MaxSteps = 1000
+	}
+	var scratch State
+	x := explorer{seen: make(map[uint64]bool)}
+	for {
+		x.Runs++
+		x.depth = 0
+		var err error
+		synctest.Test(t, func(t *testing.T) {
+			defer catchPanic(&err)
+			r := &Run{scratch: &scratch}
+			err = x.run(r, opts.MaxSteps, setup)
+		})
+		x.States = len(x.seen)
+		if opts.Trace != nil {
+			path := make([]Choice, x.depth)
+			for i, d := range x.path[:x.depth] {
+				path[i] = d.selected()
+			}
+			opts.Trace(path)
+		}
+		if err != nil {
+			labels := make([]string, x.depth)
+			for i, d := range x.path[:x.depth] {
+				labels[i] = d.selected().String()
+			}
+			return x.Stats, fmt.Errorf("schedtest: path %d: %w\nsteps: %s", x.Runs, err, strings.Join(labels, ", "))
+		}
+		if !x.next() {
+			x.Complete = true
+			return x.Stats, nil
+		}
+		if opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {
+			return x.Stats, nil
+		}
+	}
+}
+
+// next advances the last decision with an untried alternative. The next run
+// replays all earlier decisions.
+func (x *explorer) next() bool {
+	for len(x.path) > 0 {
+		d := &x.path[len(x.path)-1]
+		if d.variant+1 < d.choices[d.pick].count {
+			d.variant++
+			return true
+		}
+		if d.pick+1 < len(d.choices) {
+			d.variant = 0
+			d.pick++
+			return true
+		}
+		x.path = x.path[:len(x.path)-1]
+	}
+	return false
+}
+
+func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
+	defer func() {
+		r.stop()
+		if err == nil {
+			err = r.failure
+		}
+		for i, a := range r.actors {
+			if err == nil && a.failure != nil {
+				err = fmt.Errorf("actor %d: %w", i, a.failure)
+			}
+		}
+	}()
+	setup(r)
+	if r.Nudge != nil && r.State == nil {
+		return fmt.Errorf("Nudge requires State to detect progress")
+	}
+	r.start()
+	if r.failure != nil {
+		return r.failure
+	}
+	var idle []uint64
+	for {
+		choices := r.choices(x.scratch[:0])
+		x.scratch = choices
+		if x.depth < len(x.path) {
+			if prev := x.path[x.depth].choices; !slices.Equal(prev, choices) {
+				return fmt.Errorf("replay diverged at step %d: offered %v, previously %v", x.depth+1, choices, prev)
+			}
+		} else if len(choices) == 0 {
+			return r.terminal(x.depth == 0)
+		} else if x.depth >= limit {
+			return fmt.Errorf("path longer than %d steps", limit)
+		} else {
+			x.path = append(x.path, decision{choices: slices.Clone(choices)})
+		}
+		d := &x.path[x.depth]
+		c := d.selected()
+		// Include the state that started a time-only cycle. Otherwise
+		// pruning could hide a timer returning directly to that state.
+		if c.Actor < 0 && len(choices) == 1 && len(idle) == 0 && r.State != nil {
+			idle = append(idle, r.hash())
+		}
+		x.depth++
+		x.Steps++
+		if err := r.advance(c); err != nil {
+			return err
+		}
+		if r.State == nil {
+			continue
+		}
+
+		h := r.hash()
+		if err := r.nudge(h); err != nil {
+			return err
+		}
+		switch {
+		case c.Actor >= 0 || len(choices) > 1:
+			idle = idle[:0]
+		case slices.Contains(idle, h):
+			return fmt.Errorf("livelock: only time can advance and the state repeats")
+		default:
+			idle = append(idle, h)
+		}
+		// The last saved decision selects a new alternative. Only
+		// earlier steps must match the previous run.
+		if x.depth < len(x.path) {
+			if d.hash != h {
+				return fmt.Errorf("replay diverged after step %d: state changed", x.depth)
+			}
+			continue
+		}
+		d.hash = h
+		if x.seen[h] {
+			return nil
+		}
+		x.seen[h] = true
+	}
+}
