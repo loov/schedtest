@@ -6,11 +6,9 @@ package model
 import (
 	"fmt"
 	"go/ast"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
-	"io"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -19,7 +17,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
-	"github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -65,7 +63,12 @@ func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[Stat
 	}
 	name := fn.Name()[strings.LastIndexByte(fn.Name(), '.')+1:]
 	dir := filepath.Dir(source)
-	paths, err := compiler.PackageFiles(dir, filepath.Base(source))
+	list, _ := directories.LoadOrStore(dir, sync.OnceValues(func() (gosource.Package, error) { return gosource.List(dir) }))
+	inputs, err := list.(func() (gosource.Package, error))()
+	if err != nil {
+		return machine, err
+	}
+	paths, err := inputs.TestFiles(filepath.Base(source))
 	if err != nil {
 		return machine, err
 	}
@@ -84,7 +87,7 @@ func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[Stat
 		root = inline(pkg, source, line)
 	}
 	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Filename != source {
-		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d", source, line)
+		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
 	}
 	if len(root.FreeVars) != 0 {
 		return machine, fmt.Errorf("model: move captured variable %s into scenario setup", root.FreeVars[0].Name())
@@ -92,7 +95,7 @@ func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[Stat
 	return build(root), nil
 }
 
-var packages sync.Map
+var directories, packages sync.Map
 
 func inline(pkg *ssa.Package, source string, line int) *ssa.Function {
 	var root *ssa.Function
@@ -138,7 +141,7 @@ func loadPackage(dir string, paths []string) (*ssa.Package, error) {
 		Scopes:     map[ast.Node]*types.Scope{},
 		Implicits:  map[ast.Node]types.Object{},
 	}
-	cfg := types.Config{Importer: importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) { return compiler.ExportData(dir, path) })}
+	cfg := types.Config{Importer: gosource.Importer(dir, fs)}
 	pkg, err := cfg.Check(files[0].Name.Name, fs, files, info)
 	if err != nil {
 		return nil, err
@@ -214,7 +217,7 @@ func (p *program) function(fn *ssa.Function) *function {
 }
 
 // Follow function values as well as direct calls. A clock-free machine
-// can use dynamic partial order reduction and needs no callback slots.
+// needs no timer callback slots and can infer heap access sets.
 func usesClock(fn *ssa.Function, seen map[*ssa.Function]bool) bool {
 	if seen[fn] {
 		return false

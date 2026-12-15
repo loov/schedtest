@@ -6,16 +6,15 @@ import (
 	"fmt"
 	"go/ast"
 	"go/format"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
-	"io"
 	"os"
-	"os/exec"
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // DefaultOutput is the test file written by schedgen.
@@ -63,20 +62,6 @@ func (o Options) Generate(in, out string) error {
 		return err
 	}
 	return os.WriteFile(out, code, 0644)
-}
-
-// ExportData opens the package selected by the module in dir.
-func ExportData(dir, path string) (io.ReadCloser, error) {
-	if path == "" || strings.HasPrefix(path, "-") {
-		return nil, fmt.Errorf("unsupported import %q", path)
-	}
-	cmd := exec.Command("go", "list", "-export", "-f", "{{.Export}}", path)
-	cmd.Dir = dir
-	data, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("loading %s: %w", path, err)
-	}
-	return os.Open(strings.TrimSpace(string(data)))
 }
 
 type source struct {
@@ -140,7 +125,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		s.info.Selections = map[*ast.SelectorExpr]*types.Selection{}
 		s.info.Implicits = map[ast.Node]types.Object{}
 	}
-	cfg := types.Config{Importer: importer.ForCompiler(s.fs, "gc", func(path string) (io.ReadCloser, error) { return ExportData(dir, path) })}
+	cfg := types.Config{Importer: gosource.Importer(dir, s.fs)}
 	// References to the generated methods may be unresolved until the
 	// second pass. Keep complete type information for source declarations.
 	if o.Tests || o.State != "" || o.Native != "" {

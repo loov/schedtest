@@ -1,12 +1,11 @@
 package compiler
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"slices"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 type input struct {
@@ -25,23 +24,14 @@ func load(in, out string, tests bool) ([]input, string, error) {
 		data, err := os.ReadFile(in)
 		return []input{{in, data}}, "", err
 	}
-	cmd := exec.Command("go", "list", "-e", "-json", ".")
-	cmd.Dir = in
-	data, err := cmd.Output()
+	pkg, err := gosource.List(in)
 	if err != nil {
-		return nil, "", fmt.Errorf("loading %s: %w", in, err)
-	}
-	var pkg packageInfo
-	if err = json.Unmarshal(data, &pkg); err != nil {
 		return nil, "", err
 	}
-	return pkg.load(out, tests)
+	return packageInfo(pkg).load(out, tests)
 }
 
-type packageInfo struct {
-	Dir                            string
-	GoFiles, TestGoFiles, CgoFiles []string
-}
+type packageInfo gosource.Package
 
 func (pkg packageInfo) load(out string, tests bool) ([]input, string, error) {
 	if len(pkg.CgoFiles) != 0 {
@@ -70,31 +60,4 @@ func (pkg packageInfo) load(out string, tests bool) ([]input, string, error) {
 		return nil, "", fmt.Errorf("schedgen: no Go sources in %s", pkg.Dir)
 	}
 	return files, pkg.Dir, nil
-}
-
-// PackageFiles selects the active files in the same package as source.
-func PackageFiles(dir, source string) ([]string, error) {
-	cmd := exec.Command("go", "list", "-e", "-json", ".")
-	cmd.Dir = dir
-	data, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	var pkg struct{ GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string }
-	if err := json.Unmarshal(data, &pkg); err != nil {
-		return nil, err
-	}
-	files := append(pkg.GoFiles, pkg.TestGoFiles...)
-	if slices.Contains(pkg.XTestGoFiles, source) {
-		files = pkg.XTestGoFiles
-	} else if len(pkg.CgoFiles) > 0 {
-		return nil, fmt.Errorf("model: cgo unsupported")
-	}
-	if !slices.Contains(files, source) {
-		return nil, fmt.Errorf("model: %s is not active in %s", source, dir)
-	}
-	for i, f := range files {
-		files[i] = filepath.Join(dir, f)
-	}
-	return files, nil
 }
