@@ -13,6 +13,7 @@ import (
 )
 
 type analysis struct {
+	guarded      bool
 	input        reflect.Value
 	invariant    *ssa.Function
 	timed        bool
@@ -82,6 +83,8 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						continue
 					}
 					switch name {
+					case "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
+						a.guarded = true
 					case "time.Sleep", "time.AfterFunc":
 						a.timed = true
 					case "model.Scratch", "model.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
@@ -95,7 +98,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						}
 						visit(target, path)
 					}
-					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" {
+					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" && name != "sync.WaitGroup.Done" && name != "sync.RWMutex.Unlock" && name != "sync.RWMutex.RUnlock" {
 						report("unsupported deferred call " + name)
 					}
 				}

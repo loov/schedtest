@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	deferredLock   word = -1
-	deferredUnlock word = -2
+	deferredLock    word = -1
+	deferredUnlock  word = -2
+	deferredRelease word = -3
 )
 
 type vm struct {
@@ -315,6 +316,8 @@ func (v *vm) run() {
 			}
 		case *ssa.Defer:
 			switch f.ops[f.pc].call {
+			case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+				f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
 			case "sync.Mutex.Unlock":
 				f.defers = append(f.defers, v.pack(deferredUnlock, v.eval(i.Call.Args[0])))
 			case "sync.Mutex.Lock":
@@ -335,6 +338,8 @@ func (v *vm) run() {
 				if v.lock(d[1]) {
 					return
 				}
+			case deferredRelease:
+				v.release(v.text[d[2]], d[1])
 			case deferredUnlock:
 				v.unlock(d[1])
 			default:
@@ -358,7 +363,10 @@ func (v *vm) run() {
 				return
 			}
 			caller := v.t.top()
-			if _, ok := caller.code[caller.pc].(*ssa.Call); ok {
+			if call, ok := caller.code[caller.pc].(*ssa.Call); ok {
+				if caller.ops[caller.pc].call == "sync.Once.Do" {
+					v.put(v.eval(call.Call.Args[0]), 2)
+				}
 				caller.regs[caller.ops[caller.pc].dst] = x
 				caller.pc++
 			}

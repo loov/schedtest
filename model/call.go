@@ -340,6 +340,33 @@ func (v *vm) call(i *ssa.Call) bool {
 			v.t.wake = v.deadline(a[0])
 			return true
 		}
+	case "sync.WaitGroup.Add":
+		v.add(a[0], a[1])
+	case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+		v.release(name, a[0])
+	case "sync.WaitGroup.Wait":
+		if v.guard(a[0], "WaitGroup.Wait", groupWait) {
+			return true
+		}
+	case "sync.RWMutex.Lock":
+		if v.guard(a[0], "RWMutex.Lock", writeLock) {
+			return true
+		}
+		v.put(a[0], -1)
+	case "sync.RWMutex.RLock":
+		if v.guard(a[0], "RWMutex.RLock", readLock) {
+			return true
+		}
+		v.put(a[0], v.get(a[0])+1)
+	case "sync.Once.Do":
+		if v.guard(a[0], "Once.Do", onceDo) {
+			return true
+		}
+		if v.get(a[0]) == 0 {
+			v.put(a[0], 1)
+			v.invoke(a[1])
+			return false
+		}
 	case "sync.Mutex.Lock":
 		if v.lock(a[0]) {
 			return true

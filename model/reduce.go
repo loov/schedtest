@@ -11,6 +11,9 @@ import (
 // Address collisions add dependencies. Heap compaction can renumber
 // dynamic objects, so compare successors directly in that case.
 func (s *image) access(actor int) schedtest.Access {
+	if s.guarded {
+		return schedtest.Access{Unknown: true}
+	}
 	label, count := s.offer(actor)
 	if count == 0 {
 		t := s.actors[actor]

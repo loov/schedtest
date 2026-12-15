@@ -66,7 +66,7 @@ func (g *collector) closure(id word) word {
 
 func (g *collector) deferred(id word) word {
 	data := slices.Clone(g.values[id])
-	if data[0] == deferredLock || data[0] == deferredUnlock {
+	if data[0] < 0 {
 		data[1] = g.address(data[1])
 	} else {
 		data[0] = g.closure(data[0])
@@ -105,7 +105,7 @@ func (g *collector) fields(t types.Type, data []word) {
 	case "sync.Cond", "sync.Locker":
 		data[0] = g.address(data[0])
 		return
-	case "testing.T", "sync.Mutex", "time.Time", "time.Timer":
+	case "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
 		return
 	}
 	switch u := t.Underlying().(type) {
@@ -164,7 +164,7 @@ func (p *program) indexRoots(base word, t types.Type, count word) {
 	}
 	start := len(p.roots)
 	switch special(t) {
-	case "testing.T", "sync.Mutex", "time.Time", "time.Timer":
+	case "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
 		return
 	case "sync.Cond", "sync.Locker":
 		p.roots = append(p.roots, rootCell{base, t})

@@ -114,6 +114,9 @@ func (s *image) offer(id int) (string, int) {
 	if t.cond != 0 {
 		return fmt.Sprintf("Cond.Wait at %d", t.cond), 0
 	}
+	if t.variants < 0 && t.mutex != 0 {
+		return t.gate, int(flag(s.ready(t)))
+	}
 	if t.mutex != 0 && s.load(t.mutex) != 0 {
 		return fmt.Sprintf("Mutex.Lock at %d", t.mutex), 0
 	}
