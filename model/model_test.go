@@ -67,6 +67,10 @@ func TestTransfer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	reduced, err := m.Explore(schedtest.Options{DynamicOrder: true})
+	if err != nil || !reduced.Complete || reduced.Steps > a.Steps {
+		t.Fatal(a, reduced, err)
+	}
 	b, err := m.Explore(schedtest.Options{Exhaustive: true})
 	if err != nil || !a.Complete || a.States != b.States || a.Runs >= b.Runs {
 		t.Fatal(a, b, err)
@@ -205,5 +209,21 @@ func TestUnsupportedInterface(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "unsupported interface conversion") {
 		t.Fatal(err)
+	}
+}
+
+func BenchmarkTransfer(b *testing.B) {
+	m, err := model.Compile(transfer)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := m.Explore(schedtest.Options{}); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

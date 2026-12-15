@@ -177,3 +177,30 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	return f
 }
+
+// Follow function values as well as direct calls. A clock-free machine
+// can use dynamic partial order reduction and needs no callback slots.
+func usesClock(fn *ssa.Function, seen map[*ssa.Function]bool) bool {
+	if seen[fn] {
+		return false
+	}
+	seen[fn] = true
+	switch intrinsic(fn) {
+	case "time.Sleep", "time.AfterFunc":
+		return true
+	}
+	var operands [8]*ssa.Value
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			for _, operand := range ins.Operands(operands[:0]) {
+				if operand == nil {
+					continue
+				}
+				if callee, ok := (*operand).(*ssa.Function); ok && usesClock(callee, seen) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}

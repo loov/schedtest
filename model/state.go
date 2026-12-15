@@ -18,6 +18,7 @@ type word = int64
 
 type program struct {
 	mu        sync.Mutex
+	scratch   []byte
 	funcs     map[*ssa.Function]*function
 	list      []*function
 	strings   map[string]word
@@ -41,23 +42,25 @@ func (p *program) str(s string) word {
 	return id
 }
 
-func key(v []word) string {
-	data := make([]byte, len(v)*8)
+// Lookups can compare the scratch buffer to string keys in place.
+func (p *program) key(v []word) []byte {
+	p.scratch = slices.Grow(p.scratch[:0], len(v)*8)[:len(v)*8]
+	data := p.scratch
 	for i, x := range v {
 		binary.LittleEndian.PutUint64(data[i*8:], uint64(x))
 	}
-	return string(data)
+	return data
 }
 
 // Struct values, slice headers, closures and return tuples are immutable.
 // A nil slice has ID zero. A non-nil empty slice still has a header.
 func (p *program) pack(xs ...word) word {
-	k := key(xs)
-	if id, ok := p.tuples[k]; ok {
+	k := p.key(xs)
+	if id, ok := p.tuples[string(k)]; ok {
 		return id
 	}
 	id := word(len(p.values))
-	p.tuples[k] = id
+	p.tuples[string(k)] = id
 	p.values = append(p.values, slices.Clone(xs))
 	return id
 }
@@ -80,6 +83,7 @@ type image struct {
 
 type thread struct {
 	started             bool
+	frameID             word
 	wake                word
 	frames              []frame
 	stack               []word
@@ -97,6 +101,7 @@ type frame struct {
 }
 
 func (t thread) clone() thread {
+	t.frameID = 0
 	t.frames = slices.Clone(t.frames)
 	for i := range t.frames {
 		f := &t.frames[i]
@@ -119,7 +124,8 @@ func (s *image) fork(id int) *image {
 }
 
 func (s *image) freeze() State {
-	parts := []word{s.size, s.now, s.str(s.failure)}
+	parts := make([]word, 0, 3+len(s.memory)+8*len(s.actors)+2*len(s.timers))
+	parts = append(parts, s.size, s.now, s.str(s.failure))
 	for _, b := range s.memory {
 		if b.id == 0 {
 			id := s.pages[b.data]
@@ -131,21 +137,28 @@ func (s *image) freeze() State {
 		}
 		parts = append(parts, b.id)
 	}
-	for _, t := range s.actors {
-		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, word(t.variants), s.pack(t.stack...), word(len(t.frames)))
-		for _, f := range t.frames {
-			parts = append(parts, f.id, word(f.pc), word(f.base), s.pack(f.regs...), s.pack(f.defers...))
+	for i := range s.actors {
+		t := &s.actors[i]
+		// Only the running actor can change its stack. Keep the wait
+		// fields separate because a broadcast can wake another actor.
+		if t.frameID == 0 && len(t.frames) > 0 {
+			frames := []word{s.pack(t.stack...)}
+			for _, f := range t.frames {
+				frames = append(frames, f.id, word(f.pc), word(f.base), s.pack(f.regs...), s.pack(f.defers...))
+			}
+			t.frameID = s.pack(frames...)
 		}
+		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, word(t.variants), t.frameID)
 	}
 	for _, tm := range s.timers {
 		parts = append(parts, tm.callback, tm.due)
 	}
-	k := key(parts)
-	if id, ok := s.states[k]; ok {
+	k := s.key(parts)
+	if id, ok := s.states[string(k)]; ok {
 		return id
 	}
 	id := State(len(s.images))
-	s.states[k] = id
+	s.states[string(k)] = id
 	s.images = append(s.images, s)
 	return id
 }
@@ -294,7 +307,10 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 	if len(s.actors) == 0 {
 		panic("scenario registered no actors")
 	}
-	s.actors = append(s.actors, make([]thread, callbackSlots)...)
+	timed := usesClock(root, make(map[*ssa.Function]bool))
+	if timed {
+		s.actors = append(s.actors, make([]thread, callbackSlots)...)
+	}
 	s.expire()
 	if s.failure != "" {
 		panic(s.failure)
@@ -335,10 +351,12 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		}
 		return nil
 	}
-	m.Delay = func(state State) time.Duration {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		return p.images[state].delay()
+	if timed {
+		m.Delay = func(state State) time.Duration {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.images[state].delay()
+		}
 	}
 	return m
 }
