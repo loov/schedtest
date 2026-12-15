@@ -315,6 +315,9 @@ func (v *vm) run() {
 				j = 1
 			}
 			v.branch(i.Block(), i.Block().Succs[j])
+		case *ssa.MapUpdate:
+			v.update(i.Map, i.Key, i.Value)
+			f.pc++
 		case *ssa.Store:
 			v.write(v.eval(i.Addr), i.Val.Type(), v.eval(i.Val))
 			f.pc++
@@ -430,6 +433,20 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		f := v.t.top()
 		f.locals = append(f.locals, object{base, n, elem})
 		return stackBase + base
+	case *ssa.MakeMap:
+		return v.allocate(1, opaque)
+	case *ssa.Lookup:
+		return v.lookup(i)
+	case *ssa.Range:
+		addr := v.eval(i.X)
+		it := v.allocate(3, opaque)
+		v.put(it, addr)
+		if addr != 0 {
+			v.put(it+1, v.get(addr))
+		}
+		return it
+	case *ssa.Next:
+		return v.next(i)
 	case *ssa.MakeChan:
 		return v.channel(v.eval(i.Size))
 	case *ssa.MakeClosure:

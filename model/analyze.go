@@ -54,6 +54,13 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					a.pinned = true
 					a.guarded = true
 				}
+				if m, ok := ins.(*ssa.MakeMap); ok {
+					a.pinned = true
+					key, ok := m.Type().Underlying().(*types.Map).Key().Underlying().(*types.Basic)
+					if !ok || key.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+						report("map keys must be integers, strings or booleans")
+					}
+				}
 				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && types.NewMethodSet(box.Type()).Len() > 0 {
 					a.pinned = true
 					a.methods(box, visit, path, report)
@@ -141,7 +148,15 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 
 func unsupported(ins ssa.Instruction) string {
 	switch i := ins.(type) {
-	case *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
+	case *ssa.Range:
+		if _, ok := i.X.Type().Underlying().(*types.Map); ok {
+			return ""
+		}
+	case *ssa.Next:
+		if !i.IsString {
+			return ""
+		}
+	case *ssa.MakeMap, *ssa.MapUpdate, *ssa.Lookup, *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
 		*ssa.Jump, *ssa.If, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Store, *ssa.RunDefers:
 		return ""
 	case *ssa.MakeInterface:
@@ -171,7 +186,7 @@ func unsupported(ins ssa.Instruction) string {
 		}
 		if b, ok := c.Value.(*ssa.Builtin); ok {
 			switch b.Name() {
-			case "close", "len", "cap", "clear", "append", "copy", "min", "max":
+			case "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max":
 			default:
 				return "unsupported builtin " + b.Name()
 			}

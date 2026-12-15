@@ -76,6 +76,22 @@ func isSentinel(g *ssa.Global) bool {
 
 func (v *vm) builtin(name string, args []ssa.Value) word {
 	x := args[0]
+	if _, ok := x.Type().Underlying().(*types.Map); ok {
+		addr := v.eval(x)
+		switch name {
+		case "len":
+			return word(len(v.entries(addr)) / 2)
+		case "clear":
+			if addr != 0 {
+				v.put(addr, 0)
+			}
+		case "delete":
+			v.update(x, args[1], nil)
+		default:
+			panic("unsupported map builtin")
+		}
+		return 0
+	}
 	switch name {
 	case "close":
 		v.closeChannel(v.eval(x))
