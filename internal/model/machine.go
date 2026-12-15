@@ -1,6 +1,7 @@
 package model
 
 import (
+	"reflect"
 	"time"
 
 	"github.com/loov/schedtest/internal/scheduler"
@@ -8,6 +9,7 @@ import (
 
 // Machine supplies transitions and observations to the public search API.
 type Machine struct {
+	Operations     func(State, reflect.Value)
 	Symmetry       string
 	Project        func(State) State
 	Blocks         int

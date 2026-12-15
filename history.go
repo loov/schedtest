@@ -1,0 +1,77 @@
+package schedtest
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+	"sync"
+
+	"github.com/loov/schedtest/internal/model"
+)
+
+// History records call intervals. Share one history across the actors
+// of a scenario. Its zero value is ready for use.
+type History[I any, O comparable] struct {
+	mu    sync.Mutex
+	clock int
+	calls []Operation[I, O]
+}
+
+// Begin records the input just before a call and returns its index.
+func (h *History[I, O]) Begin(input I) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.calls) == 64 {
+		panic("schedtest: history exceeds 64 calls")
+	}
+	h.clock++
+	h.calls = append(h.calls, Operation[I, O]{Start: h.clock, Input: input})
+	return len(h.calls) - 1
+}
+
+// End records the result of a call previously started with Begin.
+func (h *History[I, O]) End(id int, output O) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if id < 0 || id >= len(h.calls) || h.calls[id].End != 0 {
+		panic("schedtest: invalid history index")
+	}
+	h.clock++
+	h.calls[id].End = h.clock
+	h.calls[id].Output = output
+}
+
+// Operations returns a snapshot in invocation order. An unfinished
+// operation has End zero.
+func (h *History[I, O]) Operations() []Operation[I, O] {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return slices.Clone(h.calls)
+}
+
+// CompileLinear checks each completed execution against a deterministic
+// sequential specification. Inputs and outputs may be booleans, integers,
+// strings, arrays or structs of those values with exported fields.
+func CompileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), setup func(*Scenario, *History[I, O])) (Machine[ModelState], error) {
+	if step == nil {
+		return Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
+	}
+	p, err := model.Config(cfg).Compile(setup, reflect.ValueOf([]Operation[I, O]{}))
+	if err != nil {
+		return Machine[ModelState]{}, err
+	}
+	m := modelMachine(p)
+	m.Terminal = func(state ModelState) error {
+		if err := p.Terminal(state); err != nil {
+			return err
+		}
+		var calls []Operation[I, O]
+		p.Operations(state, reflect.ValueOf(&calls).Elem())
+		_, err := Linearize(initial, calls, step)
+		if err != nil {
+			return fmt.Errorf("%w: %+v", err, calls)
+		}
+		return nil
+	}
+	return m, nil
+}

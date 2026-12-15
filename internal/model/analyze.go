@@ -135,7 +135,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					case "time.Time.Add", "model.InferLanes", "model.Scratch", "model.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
 						"sync.Mutex.TryLock", "sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.NewCond", "sync.Cond.Wait", "sync.Cond.Broadcast", "sync.Cond.Signal",
 						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant",
-						"schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":
+						"schedtest.History.Begin", "schedtest.History.End", "schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":
 					default:
 						buildPackage(target)
 						if len(target.Blocks) == 0 {

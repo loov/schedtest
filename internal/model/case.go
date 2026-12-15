@@ -30,6 +30,18 @@ func invariant(root *ssa.Function) *ssa.Function {
 func (v *vm) input(t types.Type, input reflect.Value) word {
 	ptr, indirect := t.(*types.Pointer)
 	if indirect {
+		if special(ptr.Elem()) == "github.com/loov/schedtest.History" {
+			if input.Kind() != reflect.Slice {
+				panic("use CompileLinear with History")
+			}
+			op := input.Type().Elem()
+			for _, name := range []string{"Input", "Output"} {
+				f, _ := op.FieldByName(name)
+				historyWidth(f.Type)
+			}
+			v.historyAddr = v.allocate(1, types.Typ[types.Int])
+			return v.historyAddr
+		}
 		if input.IsNil() {
 			panic("nil case input")
 		}

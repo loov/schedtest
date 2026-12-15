@@ -14,6 +14,11 @@ func intrinsic(fn *ssa.Function) string {
 		if orig := fn.Origin(); orig != nil {
 			base = orig
 		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "github.com/loov/schedtest" && base.Signature.Recv() != nil {
+			if ptr, ok := base.Signature.Recv().Type().(*types.Pointer); ok && special(ptr.Elem()) == "github.com/loov/schedtest.History" {
+				return "schedtest.History." + base.Name()
+			}
+		}
 		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync/atomic" {
 			return atomicName(base)
 		}
@@ -394,6 +399,8 @@ func (v *vm) call(i *ssa.Call) bool {
 			}
 			v.actors = append(v.actors, *child.t)
 		}
+	case "schedtest.History.Begin", "schedtest.History.End":
+		return done(v.operation(a))
 	case "schedtest.Scenario.Invariant":
 		if !v.setup {
 			panic("register invariants during setup")
