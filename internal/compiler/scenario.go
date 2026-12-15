@@ -145,11 +145,18 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				n = s.count(call.Args[1])
 			}
 			label := s.info.Types[call.Args[0]].Value
+			if sel.Sel.Name == "Go" && len(call.Args) == 1 {
+				label = constant.MakeString(fmt.Sprintf("actor%d", q.count))
+			}
 			if label == nil || label.Kind() != constant.String {
 				s.fail(call, "expected constant actor name")
 			}
 			p := &program{queued: world.queued, source: s, name: fmt.Sprintf("%sActor%d", lowerFirst(q.name), len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
-			a := s.info.TypeOf(lit).(*types.Signature).Params().At(0)
+			params := s.info.TypeOf(lit).(*types.Signature).Params()
+			if params.Len() != 1 {
+				s.fail(lit, "generated actors require func(*schedtest.Actor)")
+			}
+			a := params.At(0)
 			p.names[a] = "a"
 			p.private(lit.Body)
 			p.entry = p.block(lit.Body, -1, -1)

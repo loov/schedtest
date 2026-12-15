@@ -254,3 +254,22 @@ func TestPlainActors(t *testing.T) {
 		t.Fatal(copied)
 	}
 }
+
+func TestUnnamed(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go(func() {})
+		s.Go(func(a *schedtest.Actor) { a.Step("write") })
+	}
+	if got := schedtest.Test(t, setup); got.Runs != 2 {
+		t.Fatal(got)
+	}
+	m, err := model.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"actor0", "actor1"} {
+		if label, _ := m.Offer(m.Initial, i); label != want {
+			t.Fatal(label)
+		}
+	}
+}

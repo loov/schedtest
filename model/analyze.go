@@ -147,18 +147,64 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 		}
 	}
 	if len(uses) == 1 {
-		if call, ok := uses[0].(*ssa.Call); ok {
-			switch intrinsic(call.Call.StaticCallee()) {
-			case "schedtest.Scenario.Go", "schedtest.Scenario.Group":
-				if sig, ok := i.X.Type().(*types.Signature); ok && sig.Results().Len() == 0 && (sig.Params().Len() == 0 || sig.Params().Len() == 1 && sig.Params().At(0).Type().String() == "*github.com/loov/schedtest.Actor") {
+		switch ref := uses[0].(type) {
+		case *ssa.Panic:
+			return ""
+		case *ssa.Call:
+			name := intrinsic(ref.Call.StaticCallee())
+			if name == "schedtest.Scenario.Go" && ref.Call.Args[1] == i && !isNil(ref.Call.Args[2]) {
+				if types.Identical(i.X.Type(), types.Typ[types.String]) {
 					return ""
 				}
-				return "expected func() or func(*schedtest.Actor)"
+				return "expected a string actor name"
 			}
-		}
-		if _, ok := uses[0].(*ssa.Panic); ok {
-			return ""
+			if name == "schedtest.Scenario.Go" || name == "schedtest.Scenario.Group" {
+				return actorIssue(i.X.Type())
+			}
+		case *ssa.Store:
+			if varargCall(ref) == "schedtest.Scenario.Go" {
+				return actorIssue(i.X.Type())
+			}
 		}
 	}
 	return "unsupported interface conversion " + i.String()
+}
+
+func isNil(v ssa.Value) bool {
+	c, ok := v.(*ssa.Const)
+	return ok && c.IsNil()
+}
+
+func actorIssue(t types.Type) string {
+	sig, ok := t.(*types.Signature)
+	if ok && sig.Results().Len() == 0 {
+		params := sig.Params()
+		if params.Len() == 0 || params.Len() == 1 && params.At(0).Type().String() == "*github.com/loov/schedtest.Actor" {
+			return ""
+		}
+	}
+	return "expected func() or func(*schedtest.Actor)"
+}
+
+// Variadic arguments are stored into a compiler-created array before
+// the call. Accept boxing only for a recognized consumer of that array.
+func varargCall(store *ssa.Store) string {
+	idx, ok := store.Addr.(*ssa.IndexAddr)
+	if !ok {
+		return ""
+	}
+	array, ok := idx.X.(*ssa.Alloc)
+	if !ok || array.Comment != "varargs" {
+		return ""
+	}
+	for _, ref := range *array.Referrers() {
+		if slice, ok := ref.(*ssa.Slice); ok {
+			for _, use := range *slice.Referrers() {
+				if call, ok := use.(*ssa.Call); ok {
+					return intrinsic(call.Call.StaticCallee())
+				}
+			}
+		}
+	}
+	return ""
 }
