@@ -136,3 +136,28 @@ func TestAuto(t *testing.T) {
 		t.Fatal("checkpoint with compact")
 	}
 }
+
+func TestCoverageSites(t *testing.T) {
+	m := twoWriters()
+	var path string
+	opts := Options{Coverage: true, MaxRuns: 1, Trace: func(p []Choice) {
+		path = Schedule(p)
+		for _, c := range p {
+			if c.Label != "write" {
+				t.Fatal(c)
+			}
+		}
+	}}
+	if st := m.Search(t, opts); st.Complete || path != "0,1,0,1" {
+		t.Fatal(st, path)
+	}
+	m.Site = func(s [2]int, i int) string {
+		if s[i] == 0 {
+			return "first"
+		}
+		return "second"
+	}
+	if st := m.Search(t, opts); st.Complete || path != "0,0,1,1" {
+		t.Fatal(st, path)
+	}
+}

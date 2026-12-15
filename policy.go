@@ -18,7 +18,8 @@ func TimeLimit(d time.Duration) Option { return func(o *Options) { o.TimeLimit =
 // Seed shuffles enabled actors reproducibly. Zero keeps registration order.
 func Seed(n int64) Option { return func(o *Options) { o.Seed = n } }
 
-// Coverage first explores the least visited actor and label pairs.
+// Coverage tries the least visited choices first. It counts by actor,
+// label and, for machines with source locations, site.
 func Coverage(o *Options) { o.Coverage = true }
 
 func (o Options) budgeted() bool {

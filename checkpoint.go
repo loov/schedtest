@@ -114,6 +114,15 @@ func (x *traversal[S]) budget(deadline time.Time) (err error) {
 	return err
 }
 
+// Separate repeated labels such as "lock" at different call sites.
+// Keep the original label in the schedule and the checkpoint cursor.
+func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
+	if choice.Actor >= 0 && c.machine.Site != nil {
+		choice.Label += "\x00" + c.machine.Site(state, choice.Actor)
+	}
+	return choice
+}
+
 func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 	depth := len(c.path)
 	offered := c.machine.offers(state)
@@ -131,7 +140,14 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 	}
 	canSwitch := preemptible(offered, last)
 	if depth == len(c.Frames) {
-		c.opts.order(offered, depth, c.Hits)
+		hits := c.Hits
+		if c.opts.Coverage && c.machine.Site != nil && len(offered) > 1 {
+			hits = make(map[Choice]int, len(offered))
+			for _, a := range offered {
+				hits[a.choice] = c.Hits[c.coverageKey(state, a.choice)]
+			}
+		}
+		c.opts.order(offered, depth, hits)
 		f := cursor{}
 		for _, a := range offered {
 			f.Choices = append(f.Choices, branch{a.choice, a.count})
@@ -163,7 +179,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 		if !resume {
 			c.stats.Steps++
 			if c.opts.Coverage {
-				c.Hits[a.Choice]++
+				c.Hits[c.coverageKey(state, a.Choice)]++
 			}
 			if check := c.machine.Check; check != nil {
 				if err := check(next); err != nil {
