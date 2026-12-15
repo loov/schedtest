@@ -135,3 +135,31 @@ func TestUnsupported(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A callback can still be sleeping when Reset starts a second invocation.
+func overlap(s *schedtest.Scenario) {
+	var count int
+	timer := time.AfterFunc(time.Second, func() {
+		count++
+		time.Sleep(3 * time.Second)
+		count--
+	})
+	s.Go("reset", func(*schedtest.Actor) {
+		time.Sleep(2 * time.Second)
+		if timer.Reset(time.Second) {
+			panic("callback was already due")
+		}
+	})
+	s.Invariant(func() bool { return count < 2 })
+}
+
+func TestOverlappingCallbacks(t *testing.T) {
+	m, err := model.Compile(overlap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "invariant 1 failed") {
+		t.Fatal(err)
+	}
+}

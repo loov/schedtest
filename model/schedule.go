@@ -2,19 +2,46 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/loov/schedtest"
 )
 
-// Timer identities are offsets in the timer table. Expiry queues a
-// callback. Stopping or resetting cannot retract a queued invocation.
-type timer struct{ callback, due, ready word }
+// A machine needs a fixed actor count. Reserve slots for outstanding
+// callbacks, including callbacks still running when their timer is reset.
+const callbackSlots = 4
 
-func (s *image) initTimers() {
-	for range 4 {
-		s.actors = append(s.actors, thread{})
+type timer struct{ callback, due word }
+
+func (s *image) expire() {
+	for i := range s.timers {
+		tm := &s.timers[i]
+		if tm.due == 0 || tm.due > s.now {
+			continue
+		}
+		tm.due = 0
+		slots := s.actors[len(s.actors)-callbackSlots:]
+		index := slices.IndexFunc(slots, func(t thread) bool { return len(t.frames) == 0 })
+		if index < 0 {
+			s.failure = "model: too many simultaneous timer callbacks"
+			return
+		}
+		v := vm{image: s, t: &slots[index]}
+		v.t.gate = "timer"
+		v.t.variants = 1
+		v.invoke(tm.callback)
 	}
+}
+
+func (s *image) deadline(d word) word {
+	if d <= 0 {
+		return s.now
+	}
+	if s.now+d < s.now {
+		panic("timer deadline overflow")
+	}
+	return s.now + d
 }
 
 func (v *vm) clock(name string, args []word) word {
@@ -26,22 +53,29 @@ func (v *vm) clock(name string, args []word) word {
 	case "time.Time.IsZero":
 		return flag(args[0] == 0)
 	case "time.AfterFunc":
-		if len(v.timers) >= 4 {
-			panic("model supports four timers")
+		if v.check {
+			panic("timer in invariant")
 		}
-		v.timers = append(v.timers, timer{callback: args[1], due: v.now + max(0, args[0])})
+		if args[1] == 0 {
+			panic("nil timer callback")
+		}
+		v.timers = append(v.timers, timer{callback: args[1], due: v.deadline(args[0])})
 		return word(len(v.timers))
 	case "time.Timer.Stop", "time.Timer.Reset":
+		if v.check {
+			panic("timer in invariant")
+		}
 		tm := &v.timers[args[0]-1]
 		active := tm.due != 0
 		tm.due = 0
 		if name == "time.Timer.Reset" {
-			tm.due = v.now + max(0, args[1])
+			tm.due = v.deadline(args[1])
 		}
 		return flag(active)
 	}
 	panic("unsupported call " + name)
 }
+
 func (s *image) delay() time.Duration {
 	var d word
 	for _, tm := range s.timers {
@@ -49,15 +83,17 @@ func (s *image) delay() time.Duration {
 			d = tm.due - s.now
 		}
 	}
+	for _, t := range s.actors {
+		if t.wake > s.now && (d == 0 || t.wake-s.now < d) {
+			d = t.wake - s.now
+		}
+	}
 	return time.Duration(d)
 }
+
 func (s *image) offer(id int) (string, int) {
 	t := &s.actors[id]
-	if len(t.frames) == 0 {
-		i := id - (len(s.actors) - 4)
-		if i >= 0 && i < len(s.timers) && s.timers[i].ready != 0 {
-			return "timer", 1
-		}
+	if len(t.frames) == 0 || t.wake > s.now {
 		return "", 0
 	}
 	if t.cond != 0 || t.mutex != 0 && s.memory[t.mutex/16].data[t.mutex%16] != 0 {
@@ -72,13 +108,8 @@ func (s *image) advance(c schedtest.Choice) {
 	} else {
 		t := &s.actors[c.Actor]
 		v := vm{image: s, t: t, variant: word(c.Variant)}
-		if len(t.frames) == 0 {
-			tm := &s.timers[c.Actor-(len(s.actors)-4)]
-			tm.ready--
-			v.invoke(tm.callback)
-		} else {
-			v.resuming = t.started
-		}
+		v.resuming = t.started
+		t.wake = 0
 		t.started = true
 		t.gate, t.variants, t.mutex = "", 0, 0
 		v.run()
@@ -86,13 +117,7 @@ func (s *image) advance(c schedtest.Choice) {
 			*t = thread{}
 		}
 	}
-	for i := range s.timers {
-		tm := &s.timers[i]
-		if tm.due != 0 && tm.due <= s.now {
-			tm.ready++
-			tm.due = 0
-		}
-	}
+	s.expire()
 	if s.failure != "" {
 		return
 	}

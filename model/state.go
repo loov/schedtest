@@ -76,11 +76,11 @@ type image struct {
 	now     word
 	timers  []timer
 	failure string
-	pending bool
 }
 
 type thread struct {
 	started     bool
+	wake        word
 	frames      []frame
 	stack       []word
 	gate        string
@@ -131,13 +131,13 @@ func (s *image) freeze() State {
 		parts = append(parts, b.id)
 	}
 	for _, t := range s.actors {
-		parts = append(parts, flag(t.started), s.str(t.gate), t.mutex, t.cond, word(t.variants), s.pack(t.stack...), word(len(t.frames)))
+		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, word(t.variants), s.pack(t.stack...), word(len(t.frames)))
 		for _, f := range t.frames {
 			parts = append(parts, f.id, word(f.pc), word(f.base), s.pack(f.regs...), s.pack(f.defers...))
 		}
 	}
 	for _, tm := range s.timers {
-		parts = append(parts, tm.callback, tm.due, tm.ready)
+		parts = append(parts, tm.callback, tm.due)
 	}
 	k := key(parts)
 	if id, ok := s.states[k]; ok {
@@ -179,6 +179,9 @@ func (v *vm) put(addr, x word) {
 	if addr >= stackBase {
 		v.t.stack[addr-stackBase] = x
 		return
+	}
+	if v.check {
+		panic("invariant changed shared state")
 	}
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory write")
@@ -269,7 +272,11 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 	if len(s.actors) == 0 {
 		panic("scenario registered no actors")
 	}
-	s.initTimers()
+	s.actors = append(s.actors, make([]thread, callbackSlots)...)
+	s.expire()
+	if s.failure != "" {
+		panic(s.failure)
+	}
 	m := schedtest.Machine[State]{Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
 		p.mu.Lock()
@@ -306,12 +313,10 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		}
 		return nil
 	}
-	if len(s.actors) > 0 {
-		m.Delay = func(state State) time.Duration {
-			p.mu.Lock()
-			defer p.mu.Unlock()
-			return p.images[state].delay()
-		}
+	m.Delay = func(state State) time.Duration {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.images[state].delay()
 	}
 	return m
 }

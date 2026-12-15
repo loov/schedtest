@@ -224,6 +224,11 @@ func (v *vm) call(i *ssa.Call) bool {
 			return done(v.variant)
 		}
 		return done(1)
+	case "time.Sleep":
+		if a[0] > 0 && v.park("wake", 1) {
+			v.t.wake = v.deadline(a[0])
+			return true
+		}
 	case "sync.Mutex.Lock":
 		if v.lock(a[0]) {
 			return true
