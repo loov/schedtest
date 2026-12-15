@@ -164,6 +164,9 @@ func (s *image) advance(c scheduler.Choice) {
 			*t = thread{}
 		}
 	}
+	if s.scratchWords != nil {
+		s.resetScratch()
+	}
 	s.expire()
 	if s.failure != "" {
 		return

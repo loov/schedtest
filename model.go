@@ -38,6 +38,7 @@ func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState],
 func modelMachine(p model.Machine) Machine[ModelState] {
 	m := Machine[ModelState]{
 		CompiledBlocks: p.Blocks,
+		symmetryReason: p.Symmetry, project: p.Project,
 		Offer:          p.Offer,
 		Initial:        p.Initial,
 		Actors:         p.Actors,

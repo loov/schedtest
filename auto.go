@@ -16,6 +16,12 @@ func Timeout(d time.Duration) Option { return TimeLimit(d) }
 // Explain describes the engine and optimization selected for these options.
 func (m Machine[S]) Explain(o Options) string {
 	mode := m.selectMode(&o)
+	if o.Symmetry && m.symmetryReason != "" {
+		if m.Canonical == nil {
+			return "symmetry unavailable: " + m.symmetryReason
+		}
+		mode += ", " + m.symmetryReason
+	}
 	if !o.Auto {
 		return mode
 	}

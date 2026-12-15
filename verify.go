@@ -78,10 +78,19 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 			}
 			keys := make(map[S]bool)
 			for s := range states {
+				// For indexed actors, only the independently replayed
+				// swaps may identify two states. Applying the key under
+				// test here could hide an erroneous merge.
+				if m.project != nil {
+					s = m.project(s)
+				}
 				if v, ok := exchange[s]; ok {
 					s = v
 				}
-				keys[m.Canonical(s)] = true
+				if m.project == nil {
+					s = m.Canonical(s)
+				}
+				keys[s] = true
 			}
 			return keys
 		}

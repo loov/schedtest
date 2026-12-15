@@ -97,8 +97,10 @@ func (p *program) reductions(m *Machine) {
 		}
 	}
 	if len(groups) == 0 {
+		m.Symmetry = "no identical initial actor group. Declare interchangeable indexed slices with model.Lanes"
 		return
 	}
+	m.Symmetry = "group members have identical initial registers and continuations"
 	m.Representative = func(state State, id int) bool {
 		p.mu.Lock()
 		defer p.mu.Unlock()

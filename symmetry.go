@@ -11,6 +11,9 @@ func (m Machine[S]) Interchangeable(first, count int) Machine[S] {
 	if first < 0 || count < 2 || first > m.Actors-count || m.Unstarted == nil {
 		panic("schedtest: expected a group of unstarted actors")
 	}
+	if m.Canonical == nil {
+		m.symmetryReason = fmt.Sprintf("actors %d..%d use registration order on first entry", first, first+count-1)
+	}
 	previous := m.Representative
 	m.Representative = func(s S, id int) bool {
 		if first <= id && id < first+count && m.Unstarted(s, id) {
@@ -57,7 +60,11 @@ func (m Machine[S]) verifyExchange() (map[S]S, error) {
 					return nil
 				}
 				pairs[a] = b
-				x, y := find(a), find(b)
+				x, y := a, b
+				if m.project != nil {
+					x, y = m.project(a), m.project(b)
+				}
+				x, y = find(x), find(y)
 				if x != y {
 					parent[y] = x
 				}

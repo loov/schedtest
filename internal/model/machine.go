@@ -8,6 +8,8 @@ import (
 
 // Machine supplies transitions and observations to the public search API.
 type Machine struct {
+	Symmetry       string
+	Project        func(State) State
 	Blocks         int
 	Offer          func(State, int) (string, int)
 	Initial        State

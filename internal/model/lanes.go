@@ -20,6 +20,46 @@ func (v *vm) scratchSlice(x ssa.Value) {
 	}
 }
 
+// Serialized execution shares this write mask between transitions.
+// Value 0 denotes ordinary memory, 1 unreadable scratch and 2 written scratch.
+func (s *image) initScratch() {
+	l := s.indexed
+	if l == nil || len(l.scratch) == 0 {
+		return
+	}
+	s.scratchWords = make([]byte, s.fixedEnd)
+	for _, tmp := range l.scratch {
+		for _, c := range l.columns {
+			if tmp.base < c.base+c.size*word(l.n) && c.base < tmp.base+tmp.size {
+				panic("Scratch overlaps Lanes")
+			}
+		}
+		for j := range tmp.size {
+			addr := tmp.base + j
+			if s.scratchWords[addr] != 0 {
+				panic("overlapping Scratch declarations")
+			}
+			s.scratchWords[addr] = 1
+		}
+	}
+}
+
+func (p *program) resetScratch() {
+	for _, tmp := range p.indexed.scratch {
+		for j := range tmp.size {
+			p.scratchWords[tmp.base+j] = 1
+		}
+	}
+}
+
+func (s *image) clearScratch() {
+	for _, tmp := range s.indexed.scratch {
+		for j := range tmp.size {
+			s.store(tmp.base+j, 0)
+		}
+	}
+}
+
 type lanes struct {
 	scratch  []object
 	shared   []word
@@ -233,6 +273,23 @@ func (p *program) indexedReduction(m *Machine) {
 		return true
 	}
 
+	m.Symmetry = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(l.scratch))
+	if l.captures[0] != 0 {
+		m.Symmetry += ", consecutive index captures"
+	}
+	if l.id != nil {
+		m.Symmetry += ", live " + l.id.String() + " registers"
+	}
+	m.Project = func(id State) State {
+		if len(l.scratch) == 0 {
+			return id
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		n := p.images[id].fork(-1)
+		n.clearScratch()
+		return n.freeze()
+	}
 	m.First, m.Count = l.first, l.n
 	m.Walk = p.laneWalk
 }
@@ -257,11 +314,7 @@ func (p *program) laneWalk() Machine {
 		defer p.mu.Unlock()
 		n := path[d].s.fork(c.Actor)
 		n.advance(c)
-		for _, tmp := range p.indexed.scratch {
-			for j := range tmp.size {
-				n.store(tmp.base+j, 0)
-			}
-		}
+		n.clearScratch()
 		raw := n.snapshot()
 		e := entry{s: n}
 		key := n.orbitKey(&e.skip)

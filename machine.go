@@ -25,6 +25,8 @@ type Access = scheduler.Access
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[S comparable] struct {
+	symmetryReason string
+	project        func(S) S
 	// CompiledBlocks counts straight-line register blocks linked by the test overlay.
 	CompiledBlocks int
 	// Eventually must hold at least once on every maximal path.
@@ -130,6 +132,9 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		return Stats{}, fmt.Errorf("schedtest: partial order requires access information for actors and any clock, at most 64 actors and no other reduction")
 	}
 	if opts.Symmetry && (m.Canonical == nil || opts.Exhaustive) {
+		if m.Canonical == nil && m.symmetryReason != "" {
+			return Stats{}, fmt.Errorf("schedtest: symmetry unavailable: %s", m.symmetryReason)
+		}
 		return Stats{}, fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
 	}
 	if opts.MaxSteps <= 0 {

@@ -2,6 +2,7 @@ package model
 
 import (
 	"encoding/binary"
+	"fmt"
 	"go/types"
 	"slices"
 	"sync"
@@ -16,11 +17,12 @@ type State uint32
 type word = int64
 
 type program struct {
-	boundBlocks int
-	contextRoot word
-	indexed     *lanes
-	reference   bool
-	retained    int64
+	scratchWords []byte
+	boundBlocks  int
+	contextRoot  word
+	indexed      *lanes
+	reference    bool
+	retained     int64
 	analysis
 	mu              sync.Mutex
 	scratch         []byte
@@ -244,6 +246,9 @@ func (v *vm) get(addr word) word {
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory read")
 	}
+	if addr < word(len(v.scratchWords)) && v.scratchWords[addr] == 1 {
+		panic(fmt.Sprintf("read of Scratch word %d before overwrite", addr))
+	}
 	if v.tracking != nil {
 		v.tracking.Read |= 1 << (addr % 64)
 	}
@@ -260,6 +265,9 @@ func (v *vm) put(addr, x word) {
 	}
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory write")
+	}
+	if addr < word(len(v.scratchWords)) && v.scratchWords[addr] != 0 {
+		v.scratchWords[addr] = 2
 	}
 	if v.tracking != nil {
 		v.tracking.Write |= 1 << (addr % 64)
@@ -399,6 +407,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	p.fixed = len(s.objects)
 	p.fixedEnd = s.size
+	s.initScratch()
 	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
 	}
