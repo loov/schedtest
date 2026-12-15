@@ -2,12 +2,14 @@ package schedtest
 
 import (
 	"bytes"
+	_ "embed"
 	"encoding/base64"
 	"fmt"
 	"go/format"
 	"go/token"
 	"html/template"
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -23,6 +25,7 @@ type Event struct {
 	Site    string
 	Changes []Change
 	Sync    []string
+	Causes  []int // earlier steps that released a lock or changed a wait
 }
 
 // Change records how a field differed at the end of one step.
@@ -132,51 +135,47 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 			last[d.Field] = e
 		}
 	}
-	t, err := template.New("report").Funcs(template.FuncMap{"actor": actorName}).Parse(reportHTML)
+	t, err := template.New("report").Funcs(template.FuncMap{"actor": actorName, "source": sourceLink}).Parse(reportHTML)
 	if err != nil {
 		return err
 	}
-	var graph bytes.Buffer
-	if err := f.WriteWaitGraph(&graph); err != nil {
+	wait, err := diagramURL(f.WriteWaitGraph)
+	if err != nil {
 		return err
 	}
-	var diagram template.URL
-	if graph.Len() > 0 {
-		diagram = template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(graph.Bytes()))
+	graph, err := diagramURL(f.Graph.WriteSVG)
+	if err != nil {
+		return err
 	}
 	return t.Execute(w, struct {
-		Diagram  template.URL
-		Cause    error
+		WaitGraph, StateGraph template.URL
+		*Failure
 		Schedule string
-		Events   []Event
+		Steps    []Event
 		Last     map[string]Event
-		Waits    []string
-	}{diagram, f.Cause, Schedule(f.reproducer()), events, last, f.Waits})
+	}{wait, graph, f, Schedule(f.reproducer()), events, last})
 }
 
-const reportHTML = `<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>schedtest failure</title>
-<style>
-body{font:16px/1.5 system-ui;color:#17283b;max-width:76rem;margin:auto;padding:2rem}
-code,input,td{font:14px/1.6 monospace;overflow-wrap:anywhere}input{padding:.5rem;width:90%;margin:1rem 0}
-table{width:100%;border-collapse:collapse;text-align:left}th{background:#e5edf5}
-th,td{padding:.6rem;vertical-align:top;border-bottom:1px solid #dfe5ec}
-tr:target{background:#fff0c7}h1{font-size:1.6rem;color:#932d20}a{color:#145398}
-</style>
-<h1>{{.Cause}}</h1>
-<code>-schedtest.replay={{.Schedule}}</code>
-{{if .Diagram}}<h2>Wait graph</h2><img style="max-width:100%" alt="Wait graph" src="{{.Diagram}}">{{end}}
-{{if .Waits}}<h2>Blocked actors</h2>{{range .Waits}}<div>{{.}}</div>{{end}}{{end}}
-<details><summary>Last change to each field</summary>
-{{range $field,$e:=.Last}}<div><a href="#step-{{$e.Step}}">{{$field}}</a> · step {{$e.Step}} · {{$e.Site}}</div>{{end}}</details>
-<label>Filter steps <input id="filter" type="search" placeholder="actor, location or field"></label>
-<table><thead><tr><th>Step<th>Actor<th>Operation<th>Location and frame<th>Changed fields</thead>
-<tbody>{{range .Events}}<tr id="step-{{.Step}}"><td>{{.Step}}<td>{{actor .Choice.Actor}}<td>{{.Choice}}<td>{{.Site}}<td>
-{{range .Sync}}<div>{{.}}</div>{{end}}{{range .Changes}}<div>{{.Field}} &nbsp; {{.Before}} → {{.After}}</div>{{end}}</tr>{{end}}</tbody></table>
-<script>
-const input=document.querySelector('#filter')
-function filter(){for(const row of document.querySelectorAll('tbody tr'))row.hidden=!row.textContent.toLowerCase().includes(input.value.toLowerCase())}
-input.addEventListener('input',filter)
-document.querySelectorAll('a').forEach(a=>a.addEventListener('click',()=>{input.value='';filter()}))
-</script></html>`
+func diagramURL(draw func(io.Writer) error) (template.URL, error) {
+	var buf bytes.Buffer
+	if err := draw(&buf); err != nil {
+		return "", err
+	}
+	if buf.Len() == 0 {
+		return "", nil
+	}
+	return template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())), nil
+}
+
+var sourceLocation = regexp.MustCompile(`([a-zA-Z0-9_.-]+[.]go):([0-9]+)`)
+
+func sourceLink(site string) []string {
+	loc := sourceLocation.FindStringSubmatchIndex(site)
+	if loc == nil {
+		return nil
+	}
+	return []string{site[:loc[0]], site[loc[2]:loc[3]], site[loc[4]:loc[5]], site[loc[1]:]}
+}
+
+//go:embed report.html
+var reportHTML string

@@ -19,7 +19,7 @@ func TestArtifacts(t *testing.T) {
 	_, err := m.Explore(Options{})
 	f := err.(*Failure)
 	var b bytes.Buffer
-	if err := f.WriteHTML(&b); err != nil || strings.Contains(b.String(), "<script>unsafe") || !strings.Contains(b.String(), "actor.go:8") || !strings.Contains(b.String(), "Counter") {
+	if err := f.WriteHTML(&b); err != nil || strings.Contains(b.String(), "<script>unsafe") || !strings.Contains(b.String(), "actor.go:8") || !strings.Contains(b.String(), "./actor.go#L8") || !strings.Contains(b.String(), "Counter") {
 		t.Fatal(err)
 	}
 	if text := f.Timeline(); !strings.Contains(text, "Counter") || !strings.Contains(text, "actor 0") {

@@ -321,7 +321,7 @@ func (v *vm) call(i *ssa.Call) bool {
 		}
 		for _, id := range waiters {
 			if v.log != nil {
-				v.log.event.Sync = append(v.log.event.Sync, fmt.Sprintf("wake actor %d", id))
+				v.log.wake(id)
 			}
 			v.actors[id].cond = 0
 		}

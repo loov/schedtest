@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"html"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -184,6 +185,50 @@ func TestMinimizeFault(t *testing.T) {
 		var f *schedtest.Failure
 		if !errors.As(err, &f) || schedtest.Schedule(f.Shorter) != "1" {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestWakeHistory(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		c := sync.NewCond(&mu)
+		var phase int
+		s.Go(func() { mu.Lock(); phase++; c.Wait(); mu.Unlock(); panic("awake") })
+		s.Go(func() { mu.Lock(); c.Broadcast(); mu.Unlock() })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{Graph: new(schedtest.StateGraph)})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || !strings.Contains(f.Cause.Error(), "awake") {
+		t.Fatal(err)
+	}
+	var wait, wake int
+	for _, e := range f.Events {
+		for _, action := range e.Sync {
+			if strings.HasPrefix(action, "wait ") {
+				wait = e.Step
+			}
+			if action == "wake actor 0" {
+				wake = e.Step
+				if !slices.Contains(e.Causes, wait) {
+					t.Fatal(e)
+				}
+			}
+		}
+	}
+	if wait == 0 || wake == 0 || !slices.Contains(f.Events[len(f.Events)-1].Causes, wake) {
+		t.Fatal(f.Events)
+	}
+	var b strings.Builder
+	if err := f.WriteHTML(&b); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Explored graph", "./analyze_test.go#L", "after step", "Actor timeline"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("missing %q", want)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/loov/schedtest"
 )
@@ -9,10 +10,12 @@ import (
 // Only diagnostic replay records synchronization. Keeping the replay
 // heap in allocation order gives every resource a stable address.
 type history struct {
-	event   *schedtest.Event
-	locks   map[word]int
-	waits   map[int]int
-	signals map[word]int
+	event    *schedtest.Event
+	locks    map[word]int
+	releases map[word]int
+	woken    map[int]int
+	waits    map[int]int
+	signals  map[word]int
 }
 
 func (s *image) resource(addr word) string {
@@ -44,8 +47,10 @@ func (s *image) note(action string, addr word) {
 	id := e.Choice.Actor
 	switch action {
 	case "lock":
+		h.after(h.releases[addr])
 		h.locks[addr] = id
 	case "unlock":
+		h.releases[addr] = e.Step
 		delete(h.locks, addr)
 	case "wait":
 		h.waits[id] = e.Step
@@ -55,15 +60,32 @@ func (s *image) note(action string, addr word) {
 	e.Sync = append(e.Sync, action+" "+s.resource(addr))
 }
 
+func (h *history) after(step int) {
+	if step > 0 && step < h.event.Step && !slices.Contains(h.event.Causes, step) {
+		h.event.Causes = append(h.event.Causes, step)
+	}
+}
+
+func (h *history) wake(id int) {
+	h.after(h.waits[id])
+	h.woken[id] = h.event.Step
+	h.event.Sync = append(h.event.Sync, fmt.Sprintf("wake actor %d", id))
+}
+
 func (p *program) history(events []schedtest.Event) []schedtest.WaitEdge {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.images[0].copyAll()
-	s.log = &history{locks: map[word]int{}, waits: map[int]int{}, signals: map[word]int{}}
+	s.log = &history{
+		locks: map[word]int{}, releases: map[word]int{},
+		woken: map[int]int{}, waits: map[int]int{}, signals: map[word]int{},
+	}
 	for i := range events {
 		s.log.event = &events[i]
 		c := events[i].Choice
 		if c.Actor >= 0 {
+			s.log.after(s.log.woken[c.Actor])
+			delete(s.log.woken, c.Actor)
 			_, n := s.offer(c.Actor)
 			if n <= c.Variant {
 				return nil
