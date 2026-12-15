@@ -36,6 +36,12 @@ func (v *visited) grow() {
 		next[i] = off
 	}
 	v.slots = next
+
+	// At the load limit the next doubling needs exactly as many
+	// additional rows as we already have. Grow once for that batch.
+	rows := make([]uint32, len(v.rows), 2*len(v.rows))
+	copy(rows, v.rows)
+	v.rows = rows
 }
 
 func (v *visited) known(hash uint64, ids []uint32) bool {
