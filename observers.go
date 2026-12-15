@@ -59,7 +59,7 @@ func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 	return func(s *S) R { return f(*s) }
 }
 
-// bindSymmetricWalk supplies a fresh machine for serial symmetry searches.
+// bindSymmetricWalk supplies a fresh machine for symmetry searches.
 // Its states only need to survive until DFS returns to their parent.
 // Canonical keys must remain valid for the entire walk. Replays, graph
 // recording and verification always use the original machine.

@@ -66,6 +66,10 @@ func (x *traversal[S]) fork(state S, sleep uint64) bool {
 		child := *x
 		child.path = slices.Clone(x.path)
 		child.stats = Stats{}
+		if x.machine.forkWalk != nil {
+			child.machine = x.machine.forkWalk(state)
+			state = child.machine.Initial
+		}
 		p.wg.Go(func() {
 			defer func() { <-p.slots }()
 			child.worker(state, sleep)

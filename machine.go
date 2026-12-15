@@ -72,6 +72,9 @@ type Machine[S comparable] struct {
 	seenOnResume func(S) bool
 	stateID      func(S) uint32
 	walkFactory  func(Machine[S]) Machine[S]
+	forkWalk     func(S) Machine[S]
+	leave        func(S)
+	storage      func() (int64, int64, int64)
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -164,8 +167,18 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
 	replay := m
-	if opts.Symmetry && !opts.DPOR && !opts.Verify && opts.Graph == nil && opts.Workers <= 1 && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
+	if opts.Symmetry && !opts.DPOR && !opts.Verify && opts.Graph == nil && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
+	}
+	if opts.Storage != nil && m.StorageBytes != nil {
+		defer func() {
+			if m.storage != nil {
+				program, visited, cache := m.storage()
+				opts.Storage(StorageStats{program, visited, cache})
+			} else {
+				opts.Storage(StorageStats{Snapshots: m.StorageBytes()})
+			}
+		}()
 	}
 	if opts.MaxBytes != 0 {
 		if opts.MaxBytes < 0 || m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1 || m.Eventually != nil {
@@ -364,6 +377,9 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				if complete, err := x.visit(next, pending); !complete || err != nil {
 					return false, err
 				}
+			}
+			if !known && x.machine.leave != nil {
+				x.machine.leave(next)
 			}
 			x.path = x.path[:len(x.path)-1]
 		}

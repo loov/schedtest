@@ -217,6 +217,11 @@ type laneEntry struct {
 	known  bool
 	shared word
 	ids    []word
+	sorted []word
+	spare  *image
+	saved  thread
+	actor  int
+	undo   []cell
 }
 
 func (s *image) unchangedLane(parent *laneEntry, i int) bool {
@@ -261,6 +266,9 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []word) []word {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
+	if e != nil {
+		e.sorted = append(e.sorted[:0], keys...)
+	}
 	var memory [128]word
 	shared := memory[:0]
 	for i, t := range s.actors {
@@ -354,15 +362,38 @@ func (p *program) laneWalk() Machine {
 		}
 		root.flat = mem
 	}
-	path := []laneEntry{{s: root}}
-	var keys [65]word
-	root.orbitKey(&path[0], nil, keys[:0])
 	var work workspace
 	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks) == 0 && !p.interpret {
 		work.cache.byEntry = make(map[entryPoint][]transition)
 	}
-	seen := newOrbitSet()
+	return p.walkFrom(root, newOrbitSet(), &work)
+}
+
+// Fork only the current image. Each worker owns its path and undo log.
+// The program lock protects the common intern tables, cache and bitmap.
+func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine {
+	path := []laneEntry{{s: root}}
+	var keys [65]word
+	root.orbitKey(&path[0], nil, keys[:0])
 	m := Machine{Actors: len(path[0].s.actors)}
+	m.Fork = func(d State) Machine {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		copy := new(image)
+		work.fork(copy, path[d].s)
+		return p.walkFrom(copy, seen, work)
+	}
+	m.Leave = func(d State) {
+		e := &path[d]
+		if e.spare == nil {
+			return
+		}
+		e.s.actors[e.actor] = e.saved
+		for _, c := range e.undo {
+			e.s.flat[c.addr] = c.value
+		}
+		e.s, e.spare = e.spare, nil
+	}
 	m.Resume = func(d State, c scheduler.Choice) State {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -377,7 +408,7 @@ func (p *program) laneWalk() Machine {
 		index := c.Actor - p.indexed.first
 		effect := tr.effectFor(prev, index)
 		if effect != nil && effect.matches(prev, index) {
-			e.replay(prev, tr, effect, c.Actor, seen, &work)
+			e.replay(prev, tr, effect, c.Actor, seen)
 			return d + 1
 		}
 		work.fork(n, prev.s)
@@ -409,7 +440,12 @@ func (p *program) laneWalk() Machine {
 		return path[d].s.checkError()
 	}
 	m.Terminal = func(d State) error { return path[d].s.terminal() }
-	m.StorageBytes = func() int64 { p.mu.Lock(); defer p.mu.Unlock(); return p.retained + seen.bytes + work.cache.payload }
+	m.Storage = func() (int64, int64, int64) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.retained, seen.bytes, work.cache.payload
+	}
+	m.StorageBytes = func() int64 { a, b, c := m.Storage(); return a + b + c }
 	if p.timed {
 		m.Delay = func(d State) time.Duration { return path[d].s.delay() }
 	}
@@ -436,25 +472,48 @@ func (effect *laneEffect) matches(prev *laneEntry, index int) bool {
 
 // A visited successor needs no runnable image. Materialize the thread
 // and its writes only when the search will descend into this branch.
-func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, actor int, seen *orbitSet, work *workspace) {
+func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, actor int, seen *orbitSet) {
 	p := prev.s.program
+	e.sorted = slices.Grow(e.sorted[:0], len(prev.sorted)+1)
+	e.sorted = append(e.sorted, prev.sorted...)
+	if effect.lane != effect.nextLane {
+		replaceSorted(e.sorted, effect.lane, effect.nextLane)
+	}
+	e.shared = effect.nextShared
+	e.known = seen.visit(p, append(e.sorted, e.shared))
+	if e.known {
+		return
+	}
 	e.ids = append(e.ids[:0], prev.ids...)
 	if effect.lane != 0 {
 		e.ids[actor-p.indexed.first] = effect.nextLane
 	}
-	e.shared = effect.nextShared
-	var buf [65]word
-	key := append(buf[:0], e.ids...)
-	slices.Sort(key)
-	e.known = seen.visit(p, append(key, e.shared))
-	if e.known {
-		return
+	// The parent cannot run while this branch is active. Borrow its
+	// image until Leave and save just the overwritten cells and actor.
+	e.spare, e.s = e.s, prev.s
+	e.actor, e.saved = actor, e.s.actors[actor]
+	e.undo = e.undo[:0]
+	for _, c := range tr.writes {
+		e.undo = append(e.undo, cell{c.addr, e.s.flat[c.addr]})
 	}
-	work.fork(e.s, prev.s)
 	tr.apply(e.s, actor)
 	for i, id := range e.ids {
 		if slices.Contains(e.ids[:i], id) {
 			e.skip |= 1 << (p.indexed.first + i)
 		}
 	}
+}
+
+// Only one lane changed. Shift the intervening run, keeping duplicates.
+func replaceSorted(ids []word, old, next word) {
+	i, _ := slices.BinarySearch(ids, old)
+	for i > 0 && ids[i-1] > next {
+		ids[i] = ids[i-1]
+		i--
+	}
+	for i+1 < len(ids) && ids[i+1] < next {
+		ids[i] = ids[i+1]
+		i++
+	}
+	ids[i] = next
 }

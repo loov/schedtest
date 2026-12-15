@@ -233,3 +233,19 @@ func FuzzLaneWalk(f *testing.F) {
 		}
 	})
 }
+
+func TestParallelLaneWalk(t *testing.T) {
+	m, err := model.Compile(indexed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serial := m.Search(t, schedtest.Options{Symmetry: true})
+	for range 8 {
+		var storage schedtest.StorageStats
+		parallel := m.Search(t, schedtest.Options{Symmetry: true, Workers: 4, Storage: func(s schedtest.StorageStats) { storage = s }})
+		if parallel != serial || storage.Orbits == 0 || storage.Transitions == 0 {
+			t.Fatal(parallel, serial, storage)
+		}
+	}
+	m.Search(t, schedtest.Options{Symmetry: true, DPOR: true, Verify: true})
+}

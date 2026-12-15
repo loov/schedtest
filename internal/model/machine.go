@@ -34,5 +34,8 @@ type Machine struct {
 	Access         func(State, int) scheduler.Access
 	First, Count   int
 	Walk           func() Machine
+	Fork           func(State) Machine
+	Leave          func(State)
+	Storage        func() (int64, int64, int64)
 	Seen           func(State) bool
 }

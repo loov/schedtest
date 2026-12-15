@@ -92,6 +92,7 @@ func modelMachine(p model.Machine) Machine[ModelState] {
 		stateID:        func(id ModelState) uint32 { return uint32(id) },
 		CompiledBlocks: p.Blocks,
 		seenOnResume:   p.Seen,
+		leave:          p.Leave, storage: p.Storage,
 		symmetryReason: p.Symmetry, project: p.Project,
 		Offer:          p.Offer,
 		Initial:        p.Initial,
@@ -109,6 +110,9 @@ func modelMachine(p model.Machine) Machine[ModelState] {
 		Unstarted:      p.Unstarted,
 		Representative: p.Representative,
 		Access:         p.Access,
+	}
+	if p.Fork != nil {
+		m.forkWalk = func(s ModelState) Machine[ModelState] { return modelMachine(p.Fork(s)) }
 	}
 	if p.Walk != nil {
 		m = m.Interchangeable(p.First, p.Count)

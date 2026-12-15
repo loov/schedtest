@@ -19,9 +19,18 @@ import (
 	"github.com/loov/schedtest/internal/scheduler"
 )
 
+// StorageStats estimates retained payload in bytes. It excludes map
+// overhead, allocator rounding and temporary search stacks.
+type StorageStats struct {
+	Snapshots   int64 // interned program data and saved images
+	Orbits      int64 // symmetry keys and visited bitmaps
+	Transitions int64 // cached steps
+}
+
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	Storage         func(StorageStats)  // called at the end of searches with storage accounting
 	Graph           *StateGraph         // optional serial value search graph
 	Auto            bool                // let the machine select a search mode
 	DPOR            bool                // backtrack on conflicting suffixes
