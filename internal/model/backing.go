@@ -5,6 +5,8 @@ import (
 	"slices"
 )
 
+var anyType = types.Universe.Lookup("any").Type()
+
 type storageKind uint8
 
 const (
@@ -52,6 +54,10 @@ func (b *backing) cells(n word, visit func(word, types.Type)) {
 		visit(ctxParent, opaque)
 		visit(ctxDone, opaque)
 		visit(ctxNext, opaque)
+		visit(ctxKey, anyType)
+		visit(ctxValue, anyType)
+		visit(ctxCause, anyType)
+		visit(ctxTimeoutCause, anyType)
 	}
 }
 

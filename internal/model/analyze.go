@@ -141,9 +141,9 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					switch name {
 					case "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
 						a.guarded = true
-					case "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
+					case "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
 						a.hasBacking, a.contexts, a.guarded = true, true, true
-						if name == "context.WithTimeout" || name == "context.WithDeadline" {
+						if strings.HasPrefix(name, "context.WithTimeout") || strings.HasPrefix(name, "context.WithDeadline") {
 							a.timed = true
 						}
 					case "time.Sleep", "time.AfterFunc":
@@ -242,7 +242,7 @@ func unsupported(ins ssa.Instruction) string {
 			}
 			if special(c.Value.Type()) == "context.Context" {
 				switch c.Method.Name() {
-				case "Done", "Err", "Deadline":
+				case "Done", "Err", "Deadline", "Value":
 				default:
 					return "unsupported context method " + c.Method.Name()
 				}

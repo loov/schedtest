@@ -16,7 +16,7 @@ const clockBit uint64 = 1 << 63
 type timer struct{ callback, due word }
 
 func (s *image) expire() {
-	s.cancelContexts(0)
+	s.cancelContexts(0, 0)
 	for i := range s.timers {
 		tm := &s.timers[i]
 		if tm.due == 0 || tm.due > s.now {

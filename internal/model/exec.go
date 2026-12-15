@@ -369,8 +369,12 @@ func (v *vm) run() {
 				f.pc++
 				continue
 			}
-			if special(i.Call.Value.Type()) == "context.CancelFunc" {
-				f.defers = append(f.defers, v.pack(deferredCancel, v.eval(i.Call.Value)))
+			if name := special(i.Call.Value.Type()); name == "context.CancelFunc" || name == "context.CancelCauseFunc" {
+				var cause word
+				if len(i.Call.Args) > 0 {
+					cause = v.eval(i.Call.Args[0])
+				}
+				f.defers = append(f.defers, v.pack(deferredCancel, v.eval(i.Call.Value), cause))
 				f.pc++
 				continue
 			}
@@ -410,7 +414,7 @@ func (v *vm) run() {
 			case deferredClose:
 				v.closeChannel(d[1])
 			case deferredCancel:
-				v.cancel(d[1])
+				v.cancel(d[1], d[2])
 			case deferredRelease:
 				v.release(v.text[d[2]], d[1])
 			case deferredUnlock:

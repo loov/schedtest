@@ -76,6 +76,9 @@ func (g *collector) deferred(id word) word {
 	data := slices.Clone(g.values[id])
 	if data[0] < 0 {
 		data[1] = g.address(data[1])
+		if data[0] == deferredCancel {
+			data[2] = g.boxed(data[2])
+		}
 		if data[0] == deferredAtomic && strings.HasSuffix(g.text[data[len(data)-1]], "Value") {
 			for i := 2; i < len(data)-1; i++ {
 				data[i] = g.boxed(data[i])
@@ -127,7 +130,7 @@ func (g *collector) fields(t types.Type, data []word) {
 	case "sync/atomic.Value":
 		data[0] = g.boxed(data[0])
 		return
-	case "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
+	case "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc", "context.CancelCauseFunc":
 		data[0] = g.address(data[0])
 		return
 	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
@@ -207,7 +210,7 @@ func (p *program) indexRoots(base word, t types.Type, count word) {
 	switch special(t) {
 	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
 		return
-	case "sync/atomic.Value", "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
+	case "sync/atomic.Value", "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc", "context.CancelCauseFunc":
 		p.roots = append(p.roots, rootCell{base, t})
 	default:
 		switch u := t.Underlying().(type) {

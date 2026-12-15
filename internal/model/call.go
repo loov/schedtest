@@ -314,6 +314,9 @@ func (v *vm) call(i *ssa.Call) bool {
 	}
 	if c.IsInvoke() {
 		if special(c.Value.Type()) == "context.Context" {
+			if c.Method.Name() == "Value" {
+				return done(v.contextValue(v.eval(c.Value), v.eval(c.Args[0])))
+			}
 			return done(v.contextMethod(v.eval(c.Value), c.Method.Name()))
 		}
 		fn, args := v.method(c)
@@ -321,7 +324,11 @@ func (v *vm) call(i *ssa.Call) bool {
 		return false
 	}
 	if special(c.Value.Type()) == "context.CancelFunc" {
-		v.cancel(v.eval(c.Value))
+		v.cancel(v.eval(c.Value), 0)
+		return done(0)
+	}
+	if special(c.Value.Type()) == "context.CancelCauseFunc" {
+		v.cancel(v.eval(c.Value), v.eval(c.Args[0]))
 		return done(0)
 	}
 	name := f.ops[f.pc].call
@@ -353,12 +360,22 @@ func (v *vm) call(i *ssa.Call) bool {
 		return done(-1)
 	case "context.TODO":
 		return done(-2)
-	case "context.WithCancel":
-		return done(v.newContext(a[0], 0))
+	case "context.WithValue":
+		return done(v.withValue(a[0], a[1], a[2]))
+	case "context.WithoutCancel":
+		return done(v.wrapContext(a[0], 0, 0))
+	case "context.Cause":
+		return done(v.contextMethod(a[0], "Cause"))
+	case "context.WithCancel", "context.WithCancelCause":
+		return done(v.newContext(a[0], 0, 0))
+	case "context.WithTimeoutCause":
+		return done(v.newContext(a[0], v.deadline(a[1]), a[2]))
+	case "context.WithDeadlineCause":
+		return done(v.newContext(a[0], max(1, a[1]), a[2]))
 	case "context.WithTimeout":
-		return done(v.newContext(a[0], v.deadline(a[1])))
+		return done(v.newContext(a[0], v.deadline(a[1]), 0))
 	case "context.WithDeadline":
-		return done(v.newContext(a[0], max(1, a[1])))
+		return done(v.newContext(a[0], max(1, a[1]), 0))
 	case "time.Time.Add":
 		return done(a[0] + a[1])
 	case "model.Scratch":
