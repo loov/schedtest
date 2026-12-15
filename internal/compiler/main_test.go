@@ -406,3 +406,35 @@ func Count(s *schedtest.Scenario) {
 		t.Fatal(err, string(code))
 	}
 }
+
+func TestMethodScenarios(t *testing.T) {
+	const src = `package demo
+import "sync"
+type Box struct{ mu sync.Mutex; x int }
+func (b *Box) put(){ b.mu.Lock(); defer b.mu.Unlock(); b.x++ }
+type Other struct{ mu sync.Mutex }
+func (b *Other) put(){ b.mu.Lock(); b.mu.Unlock() }
+type Embedded struct{ Box }
+`
+	for _, tc := range []struct{ plans, want string }{
+		{"//schedtest:scenario Fill Box.put*2\n//schedtest:scenario Later Box.put@1ms\n//schedtest:scenario Another Other.put", ""},
+		{"//schedtest:scenario Fill Box.put Other.put", "sharing a world"},
+		{"//schedtest:scenario Fill Missing.put", "Missing.put"},
+		{"//schedtest:scenario Fill Box.get", "Box.get"},
+		{"//schedtest:scenario Fill Box.x", "Box.x"},
+		{"//schedtest:scenario Fill Embedded.put", "Embedded.put"},
+		{"//schedtest:scenario Fill Box..put", "Type.Method"},
+		{"//schedtest:atomic Box.missing", "Box.missing"},
+	} {
+		_, err := (Options{Tests: true}).build([]input{
+			{"box.go", []byte(src)}, {"box_sched_test.go", []byte("package demo\n" + tc.plans)},
+		}, "")
+		if tc.want == "" {
+			if err != nil {
+				t.Error(err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "box_sched_test.go:2:") || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %s", tc.plans, err, tc.want)
+		}
+	}
+}

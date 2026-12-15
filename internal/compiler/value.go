@@ -78,7 +78,7 @@ func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
 	}
 	fn, _ := p.info.Uses[sel.Sel].(*types.Func)
 	method := p.functions[fn]
-	if method == nil || !marked(method.Doc, "atomic") {
+	if method == nil || !p.atomic[method] && !marked(method.Doc, "atomic") {
 		return nil
 	}
 	if p.controlled {

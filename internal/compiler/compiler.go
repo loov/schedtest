@@ -73,6 +73,7 @@ type source struct {
 	fs        *token.FileSet
 	info      types.Info
 	functions map[*types.Func]*ast.FuncDecl
+	atomic    map[*ast.FuncDecl]bool
 }
 
 type diagnostic string
@@ -138,7 +139,9 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		if !ok {
 			continue
 		}
-		s.functions[s.info.Defs[fn.Name].(*types.Func)] = fn
+		if obj, ok := s.info.Defs[fn.Name].(*types.Func); ok {
+			s.functions[obj] = fn
+		}
 		if marked(fn.Doc, "scenario") {
 			scenarios = append(scenarios, fn)
 		}
@@ -170,24 +173,46 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		}
 		return s.checked(cfg, file, b.Bytes())
 	}
-	if len(roots) == 0 && len(worlds) == 0 && len(scenarios) == 0 {
-		return nil, fmt.Errorf("%s: no //schedtest:actor functions", inputs[0].name)
+	s.atomic = make(map[*ast.FuncDecl]bool)
+	for _, doc := range file.Comments {
+		for _, c := range doc.List {
+			if name, ok := strings.CutPrefix(c.Text, "//schedtest:atomic "); ok {
+				s.atomic[s.method(c, strings.TrimSpace(name))] = true
+			}
+		}
 	}
-
 	actors := map[string]*program{}
-	for _, fn := range roots {
+	emit := func(name string, fn *ast.FuncDecl) *program {
 		p := s.lower(fn)
-		actors[p.name] = p
+		if receiver, method, ok := strings.Cut(name, "."); ok {
+			p.name = receiver + "_" + method
+		}
+		actors[name] = p
 		if !worlds[p.worldType()] {
 			p.writeWorld(&b)
 			worlds[p.worldType()] = true
 		}
 		p.writeFrame(&b)
+		return p
+	}
+	for _, fn := range roots {
+		emit(fn.Name.Name, fn)
 	}
 	for _, fn := range scenarios {
 		s.scenario(&b, fn)
 	}
-	s.plans(&b, file, actors)
+	s.plans(&b, file, func(c *ast.Comment, name string) *program {
+		if p := actors[name]; p != nil {
+			return p
+		}
+		if !strings.Contains(name, ".") {
+			s.fail(c, "unknown actor "+name)
+		}
+		return emit(name, s.method(c, name))
+	})
+	if len(worlds) == 0 && len(scenarios) == 0 {
+		return nil, fmt.Errorf("%s: no //schedtest:actor functions or scenarios", inputs[0].name)
+	}
 	out := b.Bytes()
 	if s.timed {
 		out = bytes.Replace(out, []byte(`import "github.com/loov/schedtest"`), []byte(`import ("github.com/loov/schedtest"; "time")`), 1)
@@ -210,4 +235,26 @@ func (s *source) checked(cfg types.Config, file *ast.File, out []byte) ([]byte, 
 		return nil, err
 	}
 	return code, nil
+}
+
+// A promoted method would run with the embedded receiver as its world.
+func (s *source) method(c *ast.Comment, name string) *ast.FuncDecl {
+	receiver, method, ok := strings.Cut(name, ".")
+	if !ok || !token.IsIdentifier(receiver) || !token.IsIdentifier(method) {
+		s.fail(c, "expected Type.Method, got "+name)
+	}
+	obj, ok := s.pkg.Scope().Lookup(receiver).(*types.TypeName)
+	if !ok || obj.IsAlias() {
+		s.fail(c, "expected a local receiver type for "+name)
+	}
+	member, index, _ := types.LookupFieldOrMethod(types.NewPointer(obj.Type()), false, s.pkg, method)
+	fn, _ := member.(*types.Func)
+	decl := s.functions[fn]
+	if len(index) != 1 || decl == nil || decl.Body == nil {
+		s.fail(c, "expected a method declared on "+receiver+": "+name)
+	}
+	if s.report != nil {
+		fmt.Fprintf(s.report, "%s: %s selects %s at %s\n", s.position(c), strings.Fields(c.Text)[0], name, s.position(decl))
+	}
+	return decl
 }

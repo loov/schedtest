@@ -201,7 +201,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 }
 
 // A directive can also compose separately declared actors.
-func (s *source) plans(b *bytes.Buffer, file *ast.File, actors map[string]*program) {
+func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Comment, string) *program) {
 	for _, doc := range file.Comments {
 		for _, c := range doc.List {
 			if !strings.HasPrefix(c.Text, "//schedtest:scenario ") {
@@ -215,8 +215,8 @@ func (s *source) plans(b *bytes.Buffer, file *ast.File, actors map[string]*progr
 			for _, arg := range args[2:] {
 				arg, duration, timed := strings.Cut(arg, "@")
 				name, count, many := strings.Cut(arg, "*")
-				p := actors[name]
-				if p == nil || q.count > 0 && q.groups[0].actor.world != p.world {
+				p := resolve(c, name)
+				if q.count > 0 && q.groups[0].actor.world != p.world {
 					s.fail(c, "expected actors sharing a world")
 				}
 				n := 1
