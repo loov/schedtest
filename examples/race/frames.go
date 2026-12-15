@@ -96,6 +96,22 @@ type CounterState struct {
 func NewCounter() schedtest.Plan[CounterState] {
 	var plan schedtest.Plan[CounterState]
 	plan.Actors = 4
+	plan.Site = func(s CounterState, id int) string {
+		switch {
+		case id < 4:
+			switch s.A0[id-0].PC {
+			case 2:
+				return schedtest.Location("increment actors.go:15", s.A0[id-0])
+			case 3:
+				return schedtest.Location("increment actors.go:14", s.A0[id-0])
+			case 0:
+				return schedtest.Location("increment actors.go:12", s.A0[id-0])
+			}
+			return "increment"
+		default:
+			panic("invalid actor")
+		}
+	}
 	plan.Offer = func(s CounterState, id int) (string, int) {
 		switch {
 		case id < 4:

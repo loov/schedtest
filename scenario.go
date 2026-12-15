@@ -59,7 +59,14 @@ func (p Plan[S]) test(t *testing.T, o Options) Stats {
 		if p.Setup == nil {
 			t.Fatal("schedtest: missing replay setup")
 		}
-		return Search(t, o, p.Setup)
+		stats, err := search(t, o, p.Setup)
+		if err != nil {
+			if f, ok := err.(*Failure); ok {
+				p.diagnose(f, false)
+			}
+			t.Fatal(err)
+		}
+		return stats
 	}
 	return p.Search(t, o)
 }
@@ -87,7 +94,7 @@ func Test(t *testing.T, scenario any, options ...Option) Stats {
 	}
 	switch s := scenario.(type) {
 	case func(*Scenario):
-		return Search(t, opts, func(r *Run) { s(&Scenario{r}) })
+		return Search(t, opts, func(r *Run) { r.scenario = true; s(&Scenario{r}) })
 	case interface {
 		test(*testing.T, Options) Stats
 	}:

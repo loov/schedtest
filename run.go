@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"testing/synctest"
@@ -38,6 +39,7 @@ type Run struct {
 	// any calls in progress here. The scheduler releases step gates itself.
 	Stop func()
 
+	scenario bool
 	actors   []*Actor
 	locks    []*Mutex
 	conds    []*Cond
@@ -65,6 +67,7 @@ type Actor struct {
 }
 
 type offer struct {
+	site     string
 	label    string
 	variants int
 	lock     *Mutex
@@ -76,7 +79,7 @@ type offer struct {
 // Go registers an actor. Actors start together after setup returns. Call
 // Step or Choose before the first operation.
 func (r *Run) Go(fn func(*Actor)) *Actor {
-	a := &Actor{id: len(r.actors), runOwner: r, run: fn, gate: make(chan int), offers: make(chan offer, 1)}
+	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int), offers: make(chan offer, 1)}
 	r.actors = append(r.actors, a)
 	return a
 }
@@ -91,16 +94,25 @@ func (a *Actor) Ready() bool {
 
 // Step waits for permission to perform one operation. Return from the actor
 // if Step returns false, which means the path is being torn down.
-func (a *Actor) Step(label string) bool { return a.Choose(label, 1) >= 0 }
+func (a *Actor) Step(label string) bool { return a.choose(label, 1) >= 0 }
 
 // Choose offers n variants of one operation and waits for the scheduler.
 // It returns a variant in [0,n), or -1 during teardown. Use a stable label
 // identifying the operation so replay can detect changes to the choices.
 func (a *Actor) Choose(label string, n int) int {
+	return a.choose(label, n)
+}
+
+func (a *Actor) choose(label string, n int) int {
 	if n <= 0 {
 		panic("schedtest: Choose needs at least one variant")
 	}
-	return a.park(offer{label: label, variants: n})
+	o := offer{label: label, variants: n}
+	if a.name != "" {
+		_, file, line, _ := runtime.Caller(2)
+		o.site = fmt.Sprintf("%s:%d", filepath.Base(file), line)
+	}
+	return a.park(o)
 }
 
 func (a *Actor) park(o offer) int {

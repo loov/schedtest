@@ -222,6 +222,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 		fmt.Fprintf(b, "A%d [%d]%sFrame\n", j, g.n, g.actor.name)
 	}
 	fmt.Fprintf(b, "}\nfunc New%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", q.name, state, state, q.count)
+	q.sites(b, state)
 	q.clock(b, state)
 	fmt.Fprintf(b, "plan.Offer=func(s %s,id int)(string,int){\n", state)
 	q.dispatch(b, func(g group, f string) string {
@@ -271,4 +272,22 @@ func (q *scenario) write(b *bytes.Buffer) {
 		fmt.Fprintf(b, "for range %d{r.Go(func(a *schedtest.Actor){new(%sFrame).Run(a,w)})}\n", g.n, g.actor.name)
 	}
 	b.WriteString("}\nreturn plan}\n")
+}
+
+func (q *scenario) sites(b *bytes.Buffer, state string) {
+	fmt.Fprintf(b, "plan.Site=func(s %s,id int)string{\n", state)
+	q.dispatch(b, func(g group, f string) string {
+		var buf strings.Builder
+		if g.delay > 0 {
+			fmt.Fprintf(&buf, "if s.Timer%d==0{return %q}\n", g.start, g.label+" timer")
+		}
+		fmt.Fprintf(&buf, "switch %s.PC{\n", f)
+		for pc, i := range g.actor.code {
+			if i.gate() {
+				fmt.Fprintf(&buf, "case %d:return schedtest.Location(%q,%s)\n", g.actor.pc(pc), g.label+" "+i.site, f)
+			}
+		}
+		return buf.String() + "};return " + strconv.Quote(g.label)
+	})
+	b.WriteString("}\n")
 }

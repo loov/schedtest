@@ -25,6 +25,8 @@ type Machine[S comparable] struct {
 	Terminal func(S) error
 	// Delay offers a positive clock advance after the actor choices.
 	Delay func(S) time.Duration
+	// Site locates a step in the source for failure reports.
+	Site func(S, int) string
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -48,7 +50,10 @@ type traversal[S comparable] struct {
 	tracing bool
 }
 
-func (m Machine[S]) search(opts Options) (Stats, error) {
+func (m Machine[S]) search(opts Options) (Stats, error) { return m.Explore(opts) }
+
+// Explore runs the machine and returns a Failure instead of failing a test.
+func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if m.Actors < 0 || m.Offer == nil || m.Resume == nil {
 		return Stats{}, fmt.Errorf("schedtest: invalid machine")
 	}
@@ -59,13 +64,27 @@ func (m Machine[S]) search(opts Options) (Stats, error) {
 		opts.MaxSteps = 1000
 	}
 	x := traversal[S]{machine: m, opts: opts, seen: make(map[S]struct{})}
-	err := x.walk()
+	route, err := parseSchedule(opts.Schedule)
+	if err != nil {
+		return Stats{}, err
+	}
+	if route != nil {
+		if len(route) > opts.MaxSteps {
+			return Stats{}, fmt.Errorf("path longer than %d steps", opts.MaxSteps)
+		}
+		err = m.follow(route, &x.stats, &x.path, nil)
+		x.finish()
+	} else {
+		err = x.walk()
+	}
 	x.stats.States = len(x.seen)
 	if err != nil {
-		if !x.tracing {
+		if route == nil && !x.tracing {
 			x.finish()
 		}
-		return x.stats, pathError(x.stats.Runs, err, x.path)
+		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route}
+		m.diagnose(f, route == nil)
+		return x.stats, f
 	}
 	return x.stats, nil
 }

@@ -197,6 +197,28 @@ type DeliveryState struct {
 func NewDelivery() schedtest.Plan[DeliveryState] {
 	var plan schedtest.Plan[DeliveryState]
 	plan.Actors = 2
+	plan.Site = func(s DeliveryState, id int) string {
+		switch {
+		case id < 1:
+			switch s.A0[id-0].PC {
+			case 2:
+				return schedtest.Location("Receive actors.go:23", s.A0[id-0])
+			case 0:
+				return schedtest.Location("Receive actors.go:20", s.A0[id-0])
+			}
+			return "Receive"
+		case id < 2:
+			switch s.A1[id-1].PC {
+			case 3:
+				return schedtest.Location("Send actors.go:33", s.A1[id-1])
+			case 0:
+				return schedtest.Location("Send actors.go:30", s.A1[id-1])
+			}
+			return "Send"
+		default:
+			panic("invalid actor")
+		}
+	}
 	plan.Offer = func(s DeliveryState, id int) (string, int) {
 		switch {
 		case id < 1:
@@ -254,6 +276,28 @@ type ContendedState struct {
 func NewContended() schedtest.Plan[ContendedState] {
 	var plan schedtest.Plan[ContendedState]
 	plan.Actors = 4
+	plan.Site = func(s ContendedState, id int) string {
+		switch {
+		case id < 2:
+			switch s.A0[id-0].PC {
+			case 2:
+				return schedtest.Location("Receive actors.go:23", s.A0[id-0])
+			case 0:
+				return schedtest.Location("Receive actors.go:20", s.A0[id-0])
+			}
+			return "Receive"
+		case id < 4:
+			switch s.A1[id-2].PC {
+			case 3:
+				return schedtest.Location("Send actors.go:33", s.A1[id-2])
+			case 0:
+				return schedtest.Location("Send actors.go:30", s.A1[id-2])
+			}
+			return "Send"
+		default:
+			panic("invalid actor")
+		}
+	}
 	plan.Offer = func(s ContendedState, id int) (string, int) {
 		switch {
 		case id < 2:
@@ -310,6 +354,20 @@ type StuckState struct {
 func NewStuck() schedtest.Plan[StuckState] {
 	var plan schedtest.Plan[StuckState]
 	plan.Actors = 1
+	plan.Site = func(s StuckState, id int) string {
+		switch {
+		case id < 1:
+			switch s.A0[id-0].PC {
+			case 2:
+				return schedtest.Location("Receive actors.go:23", s.A0[id-0])
+			case 0:
+				return schedtest.Location("Receive actors.go:20", s.A0[id-0])
+			}
+			return "Receive"
+		default:
+			panic("invalid actor")
+		}
+	}
 	plan.Offer = func(s StuckState, id int) (string, int) {
 		switch {
 		case id < 1:
@@ -358,6 +416,42 @@ type TimedState struct {
 func NewTimed() schedtest.Plan[TimedState] {
 	var plan schedtest.Plan[TimedState]
 	plan.Actors = 3
+	plan.Site = func(s TimedState, id int) string {
+		switch {
+		case id < 1:
+			switch s.A0[id-0].PC {
+			case 2:
+				return schedtest.Location("Receive actors.go:23", s.A0[id-0])
+			case 0:
+				return schedtest.Location("Receive actors.go:20", s.A0[id-0])
+			}
+			return "Receive"
+		case id < 2:
+			if s.Timer1 == 0 {
+				return "Send timer"
+			}
+			switch s.A1[id-1].PC {
+			case 3:
+				return schedtest.Location("Send actors.go:33", s.A1[id-1])
+			case 0:
+				return schedtest.Location("Send actors.go:30", s.A1[id-1])
+			}
+			return "Send"
+		case id < 3:
+			if s.Timer2 == 0 {
+				return "Send timer"
+			}
+			switch s.A2[id-2].PC {
+			case 3:
+				return schedtest.Location("Send actors.go:33", s.A2[id-2])
+			case 0:
+				return schedtest.Location("Send actors.go:30", s.A2[id-2])
+			}
+			return "Send"
+		default:
+			panic("invalid actor")
+		}
+	}
 	plan.Initial.Timer1 = 1000000
 	plan.Initial.Timer2 = 2000000
 	plan.Delay = func(s TimedState) time.Duration {

@@ -14,11 +14,14 @@ type Timer struct {
 // due, the callback is a ready actor and can use controlled locks.
 func (r *Run) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
 	t := &Timer{deadline: time.Now().Add(d)}
-	r.Go(func(a *Actor) {
+	actor := r.Go(func(a *Actor) {
 		if a.park(offer{label: "fire " + name, variants: 1, timer: t}) >= 0 {
 			fn(a)
 		}
 	})
+	if r.scenario {
+		actor.name = name
+	}
 	return t
 }
 

@@ -31,3 +31,9 @@ func TestExhaustive(t *testing.T) {
 		t.Fatal(stats)
 	}
 }
+
+func TestTimerCancellation(t *testing.T) {
+	Test(t, func(s *Scenario) {
+		s.AfterFunc("alarm", 0, func(a *Actor) { a.Step("later"); panic("ran cancelled operation") })
+	}, WithOptions(Options{Schedule: "0"}))
+}

@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"runtime"
 	"slices"
-	"strings"
+
 	"testing"
 	"testing/synctest"
 	"time"
@@ -19,6 +19,7 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	Schedule   string              // run only this sequence of choices
 	Replay     bool                // run a Plan with goroutines
 	Exhaustive bool                // disable state merging
 	MaxRuns    int                 // maximum paths to try, zero for no limit
@@ -83,6 +84,8 @@ func (d decision) selected() Choice {
 
 type explorer struct {
 	Stats
+	route      []Choice
+	sites      []string
 	exhaustive bool
 	seen       map[uint64]bool
 	path       []decision
@@ -95,11 +98,16 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	if opts.MaxSteps <= 0 {
 		opts.MaxSteps = 1000
 	}
+	route, parseErr := parseSchedule(opts.Schedule)
+	if parseErr != nil {
+		return Stats{}, parseErr
+	}
 	var scratch State
-	x := explorer{exhaustive: opts.Exhaustive, seen: make(map[uint64]bool)}
+	x := explorer{route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool)}
 	for {
 		x.Runs++
 		x.depth = 0
+		x.sites = x.sites[:0]
 		var err error
 		synctest.Test(t, func(t *testing.T) {
 			defer catchPanic(&err)
@@ -120,8 +128,17 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 				opts.Trace(slices.Clone(path))
 			}
 			if err != nil {
-				return x.Stats, pathError(x.Runs, err, path)
+				f := &Failure{Run: x.Runs, Cause: err, Path: path, requested: route}
+				for i, site := range x.sites {
+					if i < len(path) && site != "" {
+						f.Details += fmt.Sprintf("\n  %d. %s %s", i+1, path[i], site)
+					}
+				}
+				return x.Stats, f
 			}
+		}
+		if route != nil {
+			return x.Stats, nil
 		}
 		if !x.next() {
 			x.Complete = true
@@ -176,7 +193,25 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	for {
 		choices := r.choices(x.scratch[:0])
 		x.scratch = choices
-		if x.depth < len(x.path) {
+		if x.route != nil {
+			if x.depth == len(x.route) {
+				if len(choices) == 0 {
+					return r.terminal(false)
+				}
+				return nil
+			}
+			if x.depth >= limit {
+				return fmt.Errorf("path longer than %d steps", limit)
+			}
+			want := x.route[x.depth]
+			pick := slices.IndexFunc(choices, func(a alternative) bool {
+				return a.choice.Actor == want.Actor && a.choice.Delay == want.Delay && a.count > want.Variant
+			})
+			if pick < 0 {
+				return unavailable(x.depth, want)
+			}
+			x.path = append(x.path, decision{choices: slices.Clone(choices), pick: pick, variant: want.Variant})
+		} else if x.depth < len(x.path) {
 			if prev := x.path[x.depth].choices; !slices.Equal(prev, choices) {
 				return fmt.Errorf("replay diverged at step %d: offered %v, previously %v", x.depth+1, choices, prev)
 			}
@@ -189,6 +224,13 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		d := &x.path[x.depth]
 		c := d.selected()
+		if c.Actor >= 0 && r.actors[c.Actor].name != "" {
+			for len(x.sites) <= x.depth {
+				x.sites = append(x.sites, "")
+			}
+			a := r.actors[c.Actor]
+			x.sites[x.depth] = a.name + " " + a.site
+		}
 		// Include the state that started a time-only cycle. Otherwise
 		// pruning could hide a timer returning directly to that state.
 		if c.Actor < 0 && len(choices) == 1 && len(idle) == 0 && r.State != nil {
@@ -229,12 +271,4 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		x.seen[h] = true
 	}
-}
-
-func pathError(run int, err error, path []Choice) error {
-	labels := make([]string, len(path))
-	for i, c := range path {
-		labels[i] = c.String()
-	}
-	return fmt.Errorf("schedtest: path %d: %w\nsteps: %s", run, err, strings.Join(labels, ", "))
 }

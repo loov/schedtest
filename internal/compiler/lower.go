@@ -12,6 +12,7 @@ import (
 // successor terminates the actor. Helper calls are expanded at each
 // static call site, so the PC identifies the whole caller chain.
 type instruction struct {
+	site            string
 	acquire, wait   bool
 	method          string
 	live            map[string]bool
@@ -193,7 +194,7 @@ func (p *program) gate(call *ast.CallExpr, method string, next int) (instruction
 	if !ok {
 		p.fail(call, "expected a literal step label")
 	}
-	i := instruction{label: label.Value, variants: 1, next: next}
+	i := instruction{site: p.position(call), label: label.Value, variants: 1, next: next}
 	if method == "Choose" {
 		v, ok := call.Args[1].(*ast.BasicLit)
 		if !ok || v.Kind != token.INT {
@@ -209,7 +210,7 @@ func (p *program) gate(call *ast.CallExpr, method string, next int) (instruction
 }
 
 func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
-	i := instruction{next: next}
+	i := instruction{site: p.position(st), next: next}
 	switch x := st.(type) {
 	case *ast.ReturnStmt:
 		return exit

@@ -1,0 +1,72 @@
+package schedtest
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestSchedule(t *testing.T) {
+	setup := func(r *Run) {
+		r.AfterFunc("alarm", time.Second, func(a *Actor) { a.Choose("pick", 2) })
+	}
+	var path []Choice
+	stats, err := search(t, Options{Schedule: "@1s,0,0.1", Trace: func(p []Choice) { path = p }}, setup)
+	if err != nil || stats.Runs != 1 || Schedule(path) != "@1s,0,0.1" || stats.Complete {
+		t.Fatal(stats, err, path)
+	}
+	for _, bad := range []string{"@0s", "0", "@1s,0,0.2", "@1s,0,0,1", "1.-1", "xyz"} {
+		if _, err := search(t, Options{Schedule: bad}, setup); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
+func TestFailure(t *testing.T) {
+	m := Machine[int]{Actors: 2,
+		Offer: func(s, i int) (string, int) {
+			if s&(1<<i) == 0 {
+				return "pick", 1
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { return s | (1 << c.Actor) },
+		Site:   func(s, i int) string { return "pick at source.go:17" },
+		Check: func(s int) error {
+			if s&2 != 0 {
+				return Violation("source.go:20")
+			}
+			return nil
+		},
+	}
+	stats, err := m.Explore(Options{})
+	if stats.Steps != 2 || err == nil || !strings.Contains(err.Error(), "source.go:17") || !strings.Contains(err.Error(), "-schedtest.replay=1") {
+		t.Fatal(stats, err)
+	}
+	if st, err := m.Explore(Options{Schedule: "1"}); st.Steps != 1 || err == nil || !strings.Contains(err.Error(), "source.go:20") {
+		t.Fatal(st, err)
+	}
+}
+
+func TestReplayDiagnostic(t *testing.T) {
+	setup := func(r *Run) {
+		s := Scenario{r}
+		var ran bool
+		s.Go("named", func(a *Actor) { a.Step("run"); ran = true })
+		r.AfterFunc("alarm", time.Second, func(a *Actor) {})
+		r.Check = func() error {
+			if !ran {
+				return Violation("timer first")
+			}
+			return nil
+		}
+	}
+	_, err := search(t, Options{}, setup)
+	if err == nil || strings.Contains(err.Error(), "named") {
+		t.Fatal(err)
+	}
+	_, err = search(t, Options{Schedule: "0,1"}, setup)
+	if err == nil || !strings.Contains(err.Error(), "-schedtest.replay=0,1") {
+		t.Fatal(err)
+	}
+}
