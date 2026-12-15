@@ -66,7 +66,20 @@ func isSentinel(g *ssa.Global) bool {
 func (v *vm) builtin(name string, args []ssa.Value) word {
 	x := args[0]
 	switch name {
+	case "close":
+		v.closeChannel(v.eval(x))
+		return 0
 	case "len", "cap":
+		if _, ok := x.Type().Underlying().(*types.Chan); ok {
+			a := v.eval(x)
+			if a == 0 {
+				return 0
+			}
+			if name == "len" {
+				return v.get(a + 2)
+			}
+			return v.get(a)
+		}
 		if b, ok := x.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
 			return word(len(v.text[v.eval(x)]))
 		}

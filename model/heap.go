@@ -195,7 +195,9 @@ func (p *program) indexRoots(base word, t types.Type, count word) {
 }
 
 func (s *image) collect() word {
-	if len(s.objects) == s.fixed || s.failure != "" {
+	// Channel queues and boxed values can hold pointers. Preserve their
+	// addresses until this bounded search ends.
+	if s.pinned || len(s.objects) == s.fixed || s.failure != "" {
 		return 0
 	}
 	// Setup addresses never move. Visit only their reference cells

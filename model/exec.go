@@ -17,6 +17,7 @@ const (
 )
 
 type vm struct {
+	origin *thread
 	*image
 	t                      *thread
 	setup, check, resuming bool
@@ -298,6 +299,12 @@ func (v *vm) run() {
 			}
 		}
 		ins := f.code[f.pc]
+		if channelOp(ins) {
+			if v.communicate() {
+				return
+			}
+			continue
+		}
 		switch i := ins.(type) {
 		case *ssa.Jump:
 			v.branch(i.Block(), i.Block().Succs[0])
@@ -409,6 +416,8 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		f := v.t.top()
 		f.locals = append(f.locals, object{base, n, elem})
 		return stackBase + base
+	case *ssa.MakeChan:
+		return v.channel(v.eval(i.Size))
 	case *ssa.MakeClosure:
 		return v.pack(append([]word{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
 	case *ssa.MakeInterface:

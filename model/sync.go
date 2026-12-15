@@ -8,6 +8,7 @@ const (
 	onceDo
 	groupWait
 	communication
+	delivered
 )
 
 func (s *image) ready(t *thread) bool {

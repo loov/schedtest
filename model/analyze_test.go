@@ -31,14 +31,13 @@ func TestPreflight(t *testing.T) {
 				sharedCounter++
 				_ = externalCode()
 			}
-			ch := make(chan int)
-			<-ch
+			go func() {}()
 		})
 	})
 	if err == nil {
 		t.Fatal("missing errors")
 	}
-	for _, want := range []string{"analyze_test.go:", "externalCode", "strconv.Itoa", "mutable global", "sharedCounter", "make chan", "<-", "→"} {
+	for _, want := range []string{"analyze_test.go:", "externalCode", "strconv.Itoa", "mutable global", "sharedCounter", "unsupported instruction", "→"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("missing %q: %v", want, err)
 		}

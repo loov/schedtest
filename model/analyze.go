@@ -13,6 +13,7 @@ import (
 )
 
 type analysis struct {
+	pinned       bool
 	guarded      bool
 	input        reflect.Value
 	invariant    *ssa.Function
@@ -45,6 +46,10 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						pos = fn.Prog.Fset.Position(fn.Pos())
 					}
 					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
+				}
+				if _, ok := ins.(*ssa.MakeChan); ok || channelOp(ins) {
+					a.pinned = true
+					a.guarded = true
 				}
 				if reason := unsupported(ins); reason != "" {
 					report(reason)
@@ -124,15 +129,13 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 
 func unsupported(ins ssa.Instruction) string {
 	switch i := ins.(type) {
-	case *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
+	case *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
 		*ssa.Jump, *ssa.If, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Store, *ssa.RunDefers:
 		return ""
 	case *ssa.MakeInterface:
 		return interfaceIssue(i)
 	case *ssa.UnOp:
-		if i.Op != token.ARROW {
-			return ""
-		}
+		return ""
 	case *ssa.Convert:
 		from, ok := i.X.Type().Underlying().(*types.Basic)
 		to, ok2 := i.Type().Underlying().(*types.Basic)
@@ -146,7 +149,7 @@ func unsupported(ins ssa.Instruction) string {
 		}
 		if b, ok := c.Value.(*ssa.Builtin); ok {
 			switch b.Name() {
-			case "len", "cap", "clear", "append", "copy", "min", "max":
+			case "close", "len", "cap", "clear", "append", "copy", "min", "max":
 			default:
 				return "unsupported builtin " + b.Name()
 			}

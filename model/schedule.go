@@ -114,6 +114,12 @@ func (s *image) offer(id int) (string, int) {
 	if t.cond != 0 {
 		return fmt.Sprintf("Cond.Wait at %d", t.cond), 0
 	}
+	if t.variants == communication {
+		return t.gate, len(s.parked(t).transfers())
+	}
+	if t.variants == delivered {
+		return t.gate, 1
+	}
 	if t.variants < 0 && t.mutex != 0 {
 		return t.gate, int(flag(s.ready(t)))
 	}
@@ -140,7 +146,7 @@ func (s *image) advance(c schedtest.Choice) {
 	} else {
 		t := &s.actors[c.Actor]
 		v := vm{image: s, t: t, variant: word(c.Variant)}
-		v.resuming = t.started
+		v.resuming = t.started && t.variants != delivered
 		t.wake = 0
 		t.started = true
 		t.gate, t.variants, t.mutex, t.signal = "", 0, 0, 0
