@@ -1,0 +1,99 @@
+package schedtest
+
+import (
+	"fmt"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// Scenario groups actors and invariants for one run. When the search ends a
+// path, actors exit at Step or Choose and run their defers. They may ignore
+// the return values of both calls.
+type Scenario struct{ *Run }
+
+// Go registers one actor.
+func (s *Scenario) Go(name string, fn func(*Actor)) {
+	a := s.Run.Go(fn)
+	a.name = name
+	a.exitOnStop = true
+}
+
+// Group registers n instances of the same actor in order.
+func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
+	if n < 1 {
+		panic("schedtest: empty group")
+	}
+	for i := range n {
+		s.Go(fmt.Sprintf("%s[%d]", name, i), fn)
+	}
+}
+
+// Invariant checks a predicate after every scheduled operation.
+func (s *Scenario) Invariant(ok func() bool) {
+	_, file, line, _ := runtime.Caller(1)
+	prev := s.Check
+	s.Check = func() error {
+		if prev != nil {
+			if err := prev(); err != nil {
+				return err
+			}
+		}
+		if !ok() {
+			return fmt.Errorf("invariant failed at %s:%d", filepath.Base(file), line)
+		}
+		return nil
+	}
+}
+
+// Plan pairs a generated value machine with its goroutine implementation.
+// Setup must recreate the initial state, checks and actors for each path.
+type Plan[S comparable] struct {
+	Machine[S]
+	Setup func(*Run)
+}
+
+func (p Plan[S]) test(t *testing.T, o Options) Stats {
+	t.Helper()
+	if o.Replay {
+		if p.Setup == nil {
+			t.Fatal("schedtest: missing replay setup")
+		}
+		return Search(t, o, p.Setup)
+	}
+	return p.Search(t, o)
+}
+
+// Option configures Test.
+type Option func(*Options)
+
+// Replay runs a generated plan with goroutines in a fresh synctest bubble
+// for each path.
+func Replay(o *Options) { o.Replay = true }
+
+// Exhaustive disables state merging. Use only for finite scenarios.
+func Exhaustive(o *Options) { o.Exhaustive = true }
+
+// WithOptions applies the given settings. Place it before other options.
+func WithOptions(opts Options) Option { return func(o *Options) { *o = opts } }
+
+// Test runs a func(*Scenario) with goroutines. For a generated Plan it
+// explores copies of the state unless Replay selects goroutines.
+func Test(t *testing.T, scenario any, options ...Option) Stats {
+	t.Helper()
+	var opts Options
+	for _, option := range options {
+		option(&opts)
+	}
+	switch s := scenario.(type) {
+	case func(*Scenario):
+		return Search(t, opts, func(r *Run) { s(&Scenario{r}) })
+	case interface {
+		test(*testing.T, Options) Stats
+	}:
+		return s.test(t, opts)
+	default:
+		t.Fatalf("schedtest: expected func(*Scenario) or Plan, got %T", scenario)
+		return Stats{}
+	}
+}

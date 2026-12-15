@@ -19,9 +19,11 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
-	MaxRuns  int                 // maximum paths to try, zero for no limit
-	MaxSteps int                 // maximum steps per path, default 1000
-	Trace    func(path []Choice) // called after each path
+	Replay     bool                // run a Plan with goroutines
+	Exhaustive bool                // disable state merging
+	MaxRuns    int                 // maximum paths to try, zero for no limit
+	MaxSteps   int                 // maximum steps per path, default 1000
+	Trace      func(path []Choice) // called after each path
 }
 
 // Stats counts work across all paths. Steps includes replayed steps.
@@ -81,10 +83,11 @@ func (d decision) selected() Choice {
 
 type explorer struct {
 	Stats
-	seen    map[uint64]bool
-	path    []decision
-	depth   int
-	scratch []alternative
+	exhaustive bool
+	seen       map[uint64]bool
+	path       []decision
+	depth      int
+	scratch    []alternative
 }
 
 func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
@@ -93,7 +96,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 		opts.MaxSteps = 1000
 	}
 	var scratch State
-	x := explorer{seen: make(map[uint64]bool)}
+	x := explorer{exhaustive: opts.Exhaustive, seen: make(map[uint64]bool)}
 	for {
 		x.Runs++
 		x.depth = 0
@@ -221,7 +224,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			continue
 		}
 		d.hash = h
-		if x.seen[h] {
+		if !x.exhaustive && x.seen[h] {
 			return nil
 		}
 		x.seen[h] = true

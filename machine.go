@@ -106,7 +106,7 @@ func (x *traversal[S]) visit(state S) (bool, error) {
 					return false, err
 				}
 			}
-			if _, known := x.seen[next]; known {
+			if _, known := x.seen[next]; known && !x.opts.Exhaustive {
 				x.finish()
 			} else {
 				x.seen[next] = struct{}{}

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"runtime"
 	"runtime/debug"
 	"testing/synctest"
 	"time"
@@ -47,14 +48,16 @@ type Run struct {
 
 // Actor controls one goroutine. Only that goroutine may call Step or Choose.
 type Actor struct {
-	id       int
-	runOwner *Run
-	frame    *trackedFrame
-	run      func(*Actor)
-	failure  error
-	gate     chan int
-	offers   chan offer
-	stopped  bool // actor has already seen its gate close
+	name       string
+	exitOnStop bool
+	id         int
+	runOwner   *Run
+	frame      *trackedFrame
+	run        func(*Actor)
+	failure    error
+	gate       chan int
+	offers     chan offer
+	stopped    bool // actor has already seen its gate close
 
 	// Only the scheduler accesses these fields.
 	offer
@@ -108,6 +111,9 @@ func (a *Actor) park(o offer) int {
 	v, ok := <-a.gate
 	if !ok {
 		a.stopped = true
+		if a.exitOnStop {
+			runtime.Goexit()
+		}
 		return -1
 	}
 	return v
