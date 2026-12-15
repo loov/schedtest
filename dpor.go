@@ -5,7 +5,7 @@ import (
 	"math/bits"
 )
 
-// DPOR explores a clock-free safety machine using dynamic backtracking.
+// DPOR explores a serial safety machine using dynamic backtracking.
 // Access must cover guard reads even for disabled actors, every variant,
 // and reads by safety checks. A disjoint step must leave that footprint
 // unchanged. Use VerifyReductions on small instances first.
@@ -51,11 +51,15 @@ func (x *traversal[S]) dpor() (err error) {
 // changing a guard, a check or the terminal state.
 func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, error) {
 	m := &x.machine
+	width := m.Actors
+	if m.Delay != nil {
+		width++
+	}
 	if prior, ok := memo[s]; ok {
 		x.finish()
 		// A summary in progress says nothing about the rest of the cycle.
 		if prior == nil {
-			prior = make(footprint, m.Actors)
+			prior = make(footprint, width)
 			for i := range prior {
 				prior[i].Unknown = true
 			}
@@ -63,7 +67,7 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 		return prior, true, nil
 	}
 	memo[s] = nil
-	effects := make(footprint, m.Actors)
+	effects := make(footprint, width)
 	var enabled uint64
 	for i := range m.Actors {
 		_, n := m.Offer(s, i)
@@ -74,6 +78,12 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 			enabled |= 1 << i
 		}
 		effects[i] = m.Access(s, i)
+	}
+	if m.Delay != nil {
+		effects[m.Actors] = m.ClockAccess(s)
+		if m.Delay(s) > 0 {
+			enabled |= 1 << m.Actors
+		}
 	}
 	if enabled == 0 {
 		if m.Terminal != nil {
@@ -88,7 +98,14 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 	for pending != 0 {
 		id := bits.TrailingZeros64(pending)
 		pending &^= 1 << id
-		label, n := m.Offer(s, id)
+		c := Choice{Actor: id}
+		n := 1
+		if id == m.Actors {
+			c.Actor = -1
+			c.Delay = m.Delay(s)
+		} else {
+			c.Label, n = m.Offer(s, id)
+		}
 		op := effects[id]
 		for v := range n {
 			if x.expired() || x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
@@ -97,7 +114,7 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 			if len(x.path) >= x.opts.MaxSteps {
 				return nil, false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
 			}
-			c := Choice{Actor: id, Label: label, Variant: v}
+			c.Variant = v
 			x.path = append(x.path, c)
 			x.stats.Steps++
 			next := m.Resume(s, c)

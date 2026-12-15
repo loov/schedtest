@@ -624,3 +624,23 @@ func BenchmarkSparseHeap(b *testing.B) {
 		m.Search(b, schedtest.Options{})
 	}
 }
+
+func TestTimedBacktracking(t *testing.T) {
+	for _, setup := range []func(*schedtest.Scenario){timerExpiry, clock, func(s *schedtest.Scenario) {
+		var fired int
+		timer := time.AfterFunc(time.Second, func() { fired++ })
+		s.Go(func() { timer.Stop() })
+		s.Go(func() { timer.Reset(2 * time.Second) })
+		s.Invariant(func() bool { return fired <= 2 })
+	}} {
+		m, err := model.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, o := range []schedtest.Options{{Verify: true, DPOR: true}, {Verify: true, PartialOrder: true}} {
+			if st, err := m.Explore(o); err != nil || !st.Complete {
+				t.Fatal(st, err)
+			}
+		}
+	}
+}

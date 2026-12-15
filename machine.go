@@ -40,6 +40,9 @@ type Machine[S comparable] struct {
 	Terminal func(S) error
 	// Delay offers a positive clock advance after the actor choices.
 	Delay func(S) time.Duration
+	// ClockAccess covers the deadline guard and effects of a clock jump.
+	// It is required for access-based reductions on timed machines.
+	ClockAccess func(S) Access
 	// Site locates a step in the source for failure reports.
 	Site func(S, int) string
 	// StorageBytes estimates the retained snapshot payload in bytes.
@@ -114,14 +117,14 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err := checkValue(reflect.TypeFor[S]()); err != nil {
 		return Stats{}, err
 	}
-	if opts.DPOR && (m.Access == nil || m.Actors > 64 || m.Delay != nil || m.Eventually != nil || opts.Workers > 1 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.DynamicOrder || opts.Compact || opts.policy()) {
-		return Stats{}, fmt.Errorf("schedtest: DPOR requires serial clock-free safety exploration, access sets, at most 64 actors and no other reductions")
+	if opts.DPOR && (m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || m.Eventually != nil || opts.Workers > 1 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.DynamicOrder || opts.Compact || opts.policy()) {
+		return Stats{}, fmt.Errorf("schedtest: DPOR requires serial safety exploration, access sets for all choices, at most 64 actors including the clock and no other reductions")
 	}
 	if opts.DynamicOrder && (m.Actors > 64 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
 		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without other reductions")
 	}
-	if opts.PartialOrder && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || opts.Symmetry || m.Delay != nil) {
-		return Stats{}, fmt.Errorf("schedtest: partial order requires access information, at most 64 actors, no clock and no other reduction")
+	if opts.PartialOrder && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || opts.Symmetry || (m.Delay != nil && m.ClockAccess == nil)) {
+		return Stats{}, fmt.Errorf("schedtest: partial order requires access information for actors and any clock, at most 64 actors and no other reduction")
 	}
 	if opts.Symmetry && (m.Canonical == nil || opts.Exhaustive) {
 		return Stats{}, fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
@@ -290,7 +293,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			continue
 		}
 		var independent, probe uint64
-		if x.opts.PartialOrder {
+		if x.opts.PartialOrder && c.Actor >= 0 {
 			independent, probe = scheduler.Sleep(state, actor, sleep, x.machine.Access)
 		} else if x.opts.DynamicOrder && actor >= 0 {
 			probe = sleep

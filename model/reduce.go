@@ -15,6 +15,9 @@ func (s *image) access(actor int) schedtest.Access {
 	if count == 0 {
 		t := s.actors[actor]
 		var guard schedtest.Access
+		if t.wake > s.now {
+			guard.Read |= clockBit
+		}
 		if t.cond != 0 {
 			guard.Read |= 1 << (t.cond % 64)
 		}
@@ -56,11 +59,21 @@ func compareThreads(a, b thread) int {
 // Only actors in the same Group with identical initial continuations
 // qualify. A live actor index distinguishes the initial registers.
 func (p *program) reductions(m *schedtest.Machine[State]) {
-	if m.Delay == nil {
-		m.Access = func(state State, id int) schedtest.Access {
+	m.Access = func(state State, id int) schedtest.Access {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.images[state].access(id)
+	}
+	if m.Delay != nil {
+		m.ClockAccess = func(state State) schedtest.Access {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			return p.images[state].access(id)
+			// Expiration can reuse a finished callback slot and enable
+			// multiple actors. Never commute across an active deadline.
+			if p.images[state].delay() > 0 {
+				return schedtest.Access{Unknown: true}
+			}
+			return schedtest.Access{Read: clockBit}
 		}
 	}
 	m.Unstarted = func(state State, id int) bool {

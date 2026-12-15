@@ -103,7 +103,7 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 			}
 		}
 		o.Trace = nil
-		if m.Access != nil && m.Delay == nil && m.Actors <= 64 {
+		if m.Access != nil && (m.Delay == nil || m.ClockAccess != nil) && m.Actors <= 64 {
 			o.PartialOrder = true
 			if err := check("partial order", o); err != nil {
 				return result, err

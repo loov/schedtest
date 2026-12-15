@@ -324,6 +324,9 @@ func (v *vm) call(i *ssa.Call) bool {
 		}
 		return done(1)
 	case "time.Sleep":
+		if v.tracking != nil {
+			v.tracking.Write |= clockBit
+		}
 		if a[0] > 0 && v.park("wake", 1) {
 			v.t.wake = v.deadline(a[0])
 			return true

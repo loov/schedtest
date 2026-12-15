@@ -11,6 +11,7 @@ import (
 // A machine needs a fixed actor count. Reserve slots for outstanding
 // callbacks, including callbacks still running when their timer is reset.
 const callbackSlots = 4
+const clockBit uint64 = 1 << 63
 
 type timer struct{ callback, due word }
 
@@ -26,6 +27,9 @@ func (s *image) expire() {
 		if index < 0 {
 			s.failure = "model: too many simultaneous timer callbacks"
 			return
+		}
+		if s.tracking != nil {
+			s.tracking.Unknown = true
 		}
 		v := vm{image: s, t: &slots[index]}
 		v.t.gate = "timer"
@@ -45,6 +49,14 @@ func (s *image) deadline(d word) word {
 }
 
 func (v *vm) clock(name string, args []word) word {
+	if v.tracking != nil {
+		switch name {
+		case "time.Now", "time.Since":
+			v.tracking.Read |= clockBit
+		case "time.AfterFunc", "time.Timer.Reset", "time.Timer.Stop":
+			v.tracking.Write |= clockBit
+		}
+	}
 	switch name {
 	case "time.Now":
 		return v.now
