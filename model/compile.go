@@ -41,7 +41,21 @@ func Test(t *testing.T, scenario func(*schedtest.Scenario), options ...schedtest
 
 // Compile builds a machine for a scenario in the current package.
 // Each State belongs to its machine.
-func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[State], err error) {
+func Compile(scenario func(*schedtest.Scenario)) (schedtest.Machine[State], error) {
+	return Config{}.Compile(scenario)
+}
+
+// Config controls compilation. Its zero value uses optimized state storage.
+type Config struct {
+	// Reference keeps a separate full copy of every visited prefix.
+	Reference bool
+	// Compare checks the optimized runner against the reference on each
+	// prefix. Both modes are intended for small, bounded scenarios.
+	Compare bool
+}
+
+// Compile builds a machine using this configuration.
+func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[State], err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("model: %v", e)
@@ -92,7 +106,10 @@ func Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[Stat
 	if len(root.FreeVars) != 0 {
 		return machine, fmt.Errorf("model: move captured variable %s into scenario setup", root.FreeVars[0].Name())
 	}
-	return build(root), nil
+	if cfg.Reference && cfg.Compare {
+		return machine, fmt.Errorf("model: choose either reference or comparison mode")
+	}
+	return build(root, cfg), nil
 }
 
 var directories, packages sync.Map

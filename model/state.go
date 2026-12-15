@@ -73,6 +73,9 @@ func (p *program) pack(xs ...word) word {
 
 type image struct {
 	*program
+	flat     []word
+	peer     *image
+	mismatch string
 	root     word
 	first    word
 	pending  *page
@@ -120,6 +123,9 @@ func (t thread) clone() thread {
 }
 
 func (s *image) fork(id int) *image {
+	if s.flat != nil {
+		return s.copyAll()
+	}
 	n := *s
 	n.objects = slices.Clip(s.objects)
 	n.actors = slices.Clone(s.actors)
@@ -131,6 +137,12 @@ func (s *image) fork(id int) *image {
 }
 
 func (s *image) freeze() State {
+	if s.flat != nil {
+		if s.peer != nil {
+			s.mismatch = s.difference(s.peer)
+		}
+		return s.record()
+	}
 	layout := s.collect()
 	s.commitPages()
 	parts := slices.Grow(s.parts[:0], 6+8*len(s.actors)+2*len(s.timers))
@@ -158,9 +170,8 @@ func (s *image) freeze() State {
 	if id, ok := s.states[string(k)]; ok {
 		return id
 	}
-	id := State(len(s.images))
+	id := s.record()
 	s.states[string(k)] = id
-	s.images = append(s.images, s)
 	return id
 }
 
@@ -173,6 +184,9 @@ func (s *image) alloc(size word) word {
 	}
 	base := s.size
 	s.size += size
+	if s.flat != nil {
+		s.flat = append(s.flat, make([]word, size)...)
+	}
 	return base
 }
 
@@ -292,7 +306,7 @@ func (v *vm) part(x word, t types.Type, start, n word) word {
 	return v.aggregate(v.values[x][start : start+n])
 }
 
-func build(root *ssa.Function) schedtest.Machine[State] {
+func initialize(root *ssa.Function, flat bool) *image {
 	p := &program{
 		funcs:     map[*ssa.Function]*function{},
 		strings:   map[string]word{},
@@ -307,6 +321,9 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 	p.layouts = make(map[types.Type]word)
 	p.str("")
 	s := &image{program: p, now: 1}
+	if flat {
+		s.flat = []word{}
+	}
 	s.alloc(1)
 	setup := vm{image: s, t: new(thread), setup: true}
 	setup.push(p.function(root), []word{0})
@@ -326,6 +343,20 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 	if s.failure != "" {
 		panic(s.failure)
 	}
+	return s
+}
+
+func build(root *ssa.Function, cfg Config) schedtest.Machine[State] {
+	s := initialize(root, cfg.Reference || cfg.Compare)
+	if cfg.Compare {
+		peer := initialize(root, false)
+		peer.freeze()
+		s.peer = peer
+		if msg := s.difference(peer); msg != "" {
+			panic("reference mismatch after setup: " + msg)
+		}
+	}
+	p := s.program
 	m := schedtest.Machine[State]{Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
 		p.mu.Lock()
@@ -344,11 +375,20 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		defer p.mu.Unlock()
 		n := p.images[state].fork(c.Actor)
 		n.advance(c)
+		if n.peer != nil {
+			next := n.peer.fork(c.Actor)
+			next.advance(c)
+			id := next.freeze()
+			n.peer = next.images[id]
+		}
 		return n.freeze()
 	}
 	m.Check = func(state State) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if msg := p.images[state].mismatch; msg != "" {
+			return schedtest.Violation("reference mismatch: " + msg)
+		}
 		if msg := p.images[state].failure; msg != "" {
 			return fmt.Errorf("%s", msg)
 		}
@@ -364,13 +404,15 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		}
 		return nil
 	}
-	if timed {
+	if usesClock(root, make(map[*ssa.Function]bool)) {
 		m.Delay = func(state State) time.Duration {
 			p.mu.Lock()
 			defer p.mu.Unlock()
 			return p.images[state].delay()
 		}
 	}
-	p.reductions(&m)
+	if s.flat == nil {
+		p.reductions(&m)
+	}
 	return m
 }

@@ -462,3 +462,30 @@ func TestBlockedDiagnostic(t *testing.T) {
 		}
 	}
 }
+
+func TestReference(t *testing.T) {
+	var baseline schedtest.Stats
+	for _, cfg := range []model.Config{{Reference: true}, {Compare: true}} {
+		m, err := cfg.Compile(transfer)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := m.Explore(schedtest.Options{})
+		if err != nil || !st.Complete || st.States != st.Steps {
+			t.Fatal(st, err)
+		}
+		if cfg.Compare && baseline != st {
+			t.Fatal(baseline, st)
+		}
+		baseline = st
+	}
+	for _, setup := range []func(*schedtest.Scenario){handoff, timerExpiry, clock} {
+		m, err := (model.Config{Compare: true}).Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

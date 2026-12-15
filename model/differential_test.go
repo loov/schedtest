@@ -146,7 +146,7 @@ func FuzzCopiedProgram(f *testing.F) {
 		}
 		dir := t.TempDir()
 		operator := []string{"+", "-", "^", "|", "&", "*"}[op%6]
-		src := fmt.Sprintf(probe, operator, k)
+		src := fmt.Sprintf(probe, operator, k, 1+op%3, 1+k%3, 2+k%4)
 		mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
 		sums, err := os.ReadFile("../go.sum")
 		if err != nil {
@@ -166,7 +166,7 @@ func FuzzCopiedProgram(f *testing.F) {
 }
 
 const probe = `package probe
-import ("testing";"maps";"github.com/loov/schedtest";"github.com/loov/schedtest/model")
+import ("testing";"maps";"sync";"time";"github.com/loov/schedtest";"github.com/loov/schedtest/model")
 func calc(x uint8)(y uint8){defer func(){y++}();return x %s %d}
 func setup(s *schedtest.Scenario){
  buf:=make([]uint8,3)
@@ -185,6 +185,34 @@ func setup(s *schedtest.Scenario){
   for range 8{if v&1==0{label+="0"}else{label+="1"};v>>=1}
   a.Step(label)
  })
+}
+func timed(s *schedtest.Scenario){
+ var mu sync.Mutex
+ c:=sync.NewCond(&mu)
+ var data []uint8
+ delay:=time.Duration(%d)
+ timer:=time.AfterFunc(delay,func(){
+  mu.Lock()
+  defer mu.Unlock()
+  data=make([]uint8,%d)
+  data[0]=calc(1)
+  c.Broadcast()
+ })
+ s.Go("reset",func(){
+  time.Sleep(time.Duration(%d))
+  timer.Reset(delay)
+ })
+ s.Go("read",func(){
+  mu.Lock()
+  defer mu.Unlock()
+  for data==nil{c.Wait()}
+  if data[0]!=calc(1){panic("changed")}
+ })
+}
+func TestTimed(t *testing.T){
+ m,err:=(model.Config{Compare:true}).Compile(timed)
+ if err!=nil{t.Fatal(err)}
+ if _,err:=m.Explore(schedtest.Options{});err!=nil{t.Fatal(err)}
 }
 func TestProbe(t *testing.T){
  m,err:=model.Compile(setup);if err!=nil{t.Fatal(err)}

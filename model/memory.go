@@ -35,9 +35,18 @@ func (s *image) pageAt(addr word) *page {
 	return &s.blocks[id]
 }
 
-func (s *image) load(addr word) word { return s.pageAt(addr)[addr&15] }
+func (s *image) load(addr word) word {
+	if s.flat != nil {
+		return s.flat[addr]
+	}
+	return s.pageAt(addr)[addr&15]
+}
 
 func (s *image) store(addr, x word) {
+	if s.flat != nil {
+		s.flat[addr] = x
+		return
+	}
 	// Small worlds only touch the first page. Keep it outside the
 	// tree to avoid building a path for every scalar write.
 	if addr < 16 {
