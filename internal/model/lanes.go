@@ -1,6 +1,7 @@
 package model
 
 import (
+	"encoding/binary"
 	"fmt"
 	"go/types"
 	"slices"
@@ -207,17 +208,53 @@ func (s *image) laneKey(index int) word {
 	return s.pack(values...)
 }
 
-func (s *image) orbitKey(skip *uint64) []byte {
+type laneEntry struct {
+	s    *image
+	skip uint64
+	key  State
+	ids  []word
+}
+
+func (s *image) unchangedLane(parent *laneEntry, i int) bool {
+	if parent == nil || parent.ids == nil || s.flat == nil {
+		return false
+	}
+	l := s.indexed
+	id := l.first + i
+	if compareThreads(s.actors[id], parent.s.actors[id]) != 0 {
+		return false
+	}
+	for _, col := range l.columns {
+		start := col.base + word(i)*col.size
+		if !slices.Equal(s.flat[start:start+col.size], parent.s.flat[start:start+col.size]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *image) orbitKey(e, parent *laneEntry) []byte {
 	l := s.indexed
 	if len(s.objects) != s.fixed || len(s.timers) > 0 || s.failure != "" {
 		return nil
 	}
 	var buf [64]word
 	keys := buf[:0]
+	if e != nil {
+		e.ids = e.ids[:0]
+	}
 	for i := range l.n {
-		key := s.laneKey(i)
-		if skip != nil && slices.Contains(keys, key) {
-			*skip |= 1 << (l.first + i)
+		var key word
+		if s.unchangedLane(parent, i) {
+			key = parent.ids[i]
+		} else {
+			key = s.laneKey(i)
+		}
+		if e != nil {
+			if slices.Contains(keys, key) {
+				e.skip |= 1 << (l.first + i)
+			}
+			e.ids = append(e.ids, key)
 		}
 		keys = append(keys, key)
 	}
@@ -233,7 +270,14 @@ func (s *image) orbitKey(skip *uint64) []byte {
 	for _, addr := range l.shared {
 		shared = append(shared, s.load(addr))
 	}
-	return s.key(append(keys, s.pack(shared...)))
+	keys = append(keys, s.pack(shared...))
+	// Tuple IDs are positive. A zero prefix is reserved for full snapshots.
+	data := s.scratch[:0]
+	for _, id := range keys {
+		data = binary.AppendUvarint(data, uint64(id))
+	}
+	s.scratch = data
+	return data
 }
 
 func (p *program) indexedReduction(m *Machine) {
@@ -242,7 +286,7 @@ func (p *program) indexedReduction(m *Machine) {
 	m.Canonical = func(id State) State {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		key := p.images[id].orbitKey(nil)
+		key := p.images[id].orbitKey(nil, nil)
 		if key == nil {
 			return id
 		}
@@ -297,29 +341,39 @@ func (p *program) indexedReduction(m *Machine) {
 // Only the recursion path needs runnable images. Intern the sorted lane
 // keys separately so a back edge never changes the active actor numbering.
 func (p *program) laneWalk() Machine {
-	type entry struct {
-		s    *image
-		skip uint64
-		key  State
-	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	path := []entry{{s: p.images[0]}}
-	path[0].s.orbitKey(&path[0].skip)
+	root := p.images[0].fork(-1)
+	if p.fixedEnd <= 2048 {
+		mem := make([]word, p.fixedEnd)
+		for addr := range p.fixedEnd {
+			mem[addr] = root.load(addr)
+		}
+		root.flat = mem
+	}
+	path := []laneEntry{{s: root}}
+	root.orbitKey(&path[0], nil)
+	var work workspace
 	seen := map[string]State{}
 	var bytes int64
 	m := Machine{Actors: len(path[0].s.actors)}
 	m.Resume = func(d State, c scheduler.Choice) State {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		n := path[d].s.fork(c.Actor)
-		n.advance(c)
+		if int(d)+1 == len(path) {
+			path = append(path, laneEntry{s: new(image)})
+		}
+		e := &path[d+1]
+		e.skip = 0
+		n := e.s
+		work.fork(n, path[d].s, c.Actor)
+		n.advanceWith(c, &work)
 		n.clearScratch()
-		raw := n.snapshot()
-		e := entry{s: n}
-		key := n.orbitKey(&e.skip)
+		layout := n.seal()
+		key := n.orbitKey(e, &path[d])
 		if key == nil {
-			key = raw
+			e.ids = nil
+			key = append([]byte{0}, n.snapshotKey(layout)...)
 		}
 		id, ok := seen[string(key)]
 		if !ok {
@@ -328,7 +382,6 @@ func (p *program) laneWalk() Machine {
 			bytes += int64(len(key))
 		}
 		e.key = id
-		path = append(path[:d+1], e)
 		return d + 1
 	}
 	m.Canonical = func(d State) State { return path[d].key }

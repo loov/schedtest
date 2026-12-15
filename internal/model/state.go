@@ -201,23 +201,29 @@ func (s *image) freeze() State {
 	return id
 }
 
-func (s *image) snapshot() []byte {
+func (s *image) seal() word {
 	layout := s.collect()
 	s.commitPages()
+	for i := range s.actors {
+		t := &s.actors[i]
+		if t.frameID == 0 && len(t.frames) > 0 {
+			s.save(t)
+		}
+	}
+	return layout
+}
+func (s *image) snapshot() []byte { return s.snapshotKey(s.seal()) }
+func (s *image) snapshotKey(layout word) []byte {
 	parts := slices.Grow(s.parts[:0], 7+8*len(s.actors)+2*len(s.timers))
 	parts = append(parts, layout, s.size, s.first, s.root, s.now, s.str(s.failure), flag(s.violation))
 	for i := range s.actors {
 		t := &s.actors[i]
-		// Only the running actor can change its stack. Keep the wait
-		// fields separate because a broadcast can wake another actor.
-		if t.frameID == 0 && len(t.frames) > 0 {
-			s.save(t)
-		}
 		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, word(t.variants), t.frameID)
 	}
 	for _, tm := range s.timers {
 		parts = append(parts, tm.callback, tm.due)
 	}
+	parts = append(parts, s.flat...)
 	s.parts = parts
 	return s.key(parts)
 }

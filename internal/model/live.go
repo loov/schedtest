@@ -124,6 +124,10 @@ func (p *program) saveRegisters(f *frame) word {
 
 func (l *registerLayout) restore(data []word, n int) []word {
 	regs := make([]word, n)
+	l.unpack(regs, data)
+	return regs
+}
+func (l *registerLayout) unpack(regs, data []word) {
 	values := data
 	if len(data) < len(l.slots) {
 		values = l.base
@@ -136,5 +140,4 @@ func (l *registerLayout) restore(data []word, n int) []word {
 			regs[l.slots[data[j]]] = data[j+1]
 		}
 	}
-	return regs
 }

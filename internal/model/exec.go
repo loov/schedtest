@@ -19,6 +19,7 @@ const (
 )
 
 type vm struct {
+	work   *workspace
 	origin *thread
 	*image
 	t                      *thread
@@ -51,9 +52,12 @@ func (v *vm) push(f *function, args []word) {
 	if len(args) != len(f.fn.Params)+len(f.fn.FreeVars) {
 		panic("invalid argument count for " + f.fn.String())
 	}
-	regs := make([]word, len(f.slots))
+	regs := v.work.regs(len(v.t.frames), len(f.slots))
 	copy(regs, args)
 	v.t.frames = append(v.t.frames, frame{function: f, regs: regs, base: len(v.t.stack)})
+	if v.work != nil {
+		v.work.frames = v.t.frames
+	}
 }
 
 func (v *vm) invoke(fn word, args ...word) {

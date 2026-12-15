@@ -149,12 +149,13 @@ func (s *image) offer(id int) (string, int) {
 	return t.gate, t.variants
 }
 
-func (s *image) advance(c scheduler.Choice) {
+func (s *image) advance(c scheduler.Choice) { s.advanceWith(c, nil) }
+func (s *image) advanceWith(c scheduler.Choice, w *workspace) {
 	if c.Actor < 0 {
 		s.now += word(c.Delay)
 	} else {
 		t := &s.actors[c.Actor]
-		v := vm{image: s, t: t, variant: word(c.Variant)}
+		v := vm{image: s, t: t, variant: word(c.Variant), work: w}
 		v.resuming = t.started && t.variants != delivered
 		t.wake = 0
 		t.started = true

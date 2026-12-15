@@ -87,3 +87,36 @@ func TestVerifyIndependentKey(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLaneWalkMatchesPersistentStates(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		var total int
+		for i := range worker(2) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				slots[i] = a.Choose("choose", 2)
+				for range 2 {
+					n := total
+					a.Step("pause")
+					total = n + slots[i]
+					if total%2 == 0 {
+						a.Step("even")
+					}
+				}
+			})
+		}
+		model.Lanes(s, 0, slots)
+	}
+	m, err := model.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := schedtest.Options{Symmetry: true}
+	got := m.Search(t, o)
+	// Wrapping a callback forces the general search with persistent IDs.
+	check := m.Check
+	m.Check = func(s model.State) error { return check(s) }
+	if want := m.Search(t, o); got != want {
+		t.Fatal(got, want)
+	}
+}
