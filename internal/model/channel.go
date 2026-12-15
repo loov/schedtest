@@ -13,7 +13,7 @@ func (v *vm) channel(capacity word) word {
 	if capacity < 0 || capacity > maxWords-3 {
 		panic("invalid channel capacity")
 	}
-	addr := v.allocate(3+capacity, types.Typ[types.UnsafePointer])
+	addr := v.allocate(3+capacity, opaque)
 	v.put(addr, capacity)
 	return addr
 }
@@ -86,7 +86,12 @@ func (v *vm) transfers() []transfer {
 				if t.variants != communication || t == v.origin || t == v.t {
 					continue
 				}
-				peers, _ := v.parked(t).endpoints()
+				peers, nonblocking := v.parked(t).endpoints()
+				// A select with a default never queues a waiter. It
+				// can initiate a transfer, but cannot be its partner.
+				if nonblocking {
+					continue
+				}
 				for _, other := range peers {
 					if other.addr == c.addr && other.send != c.send {
 						ready = append(ready, transfer{op: c, other: other, peer: t})
@@ -142,7 +147,7 @@ func (v *vm) communicate() bool {
 		*r.peer = r.peer.clone()
 		peer := vm{image: v.image, t: r.peer}
 		peer.delivered(r.other, x, true)
-		r.peer.gate, r.peer.variants = "received", delivered
+		r.peer.gate, r.peer.variants = "handoff", delivered
 		v.delivered(c, x, true)
 		return false
 	}

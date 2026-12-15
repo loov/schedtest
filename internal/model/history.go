@@ -100,12 +100,32 @@ func (p *program) history(events []scheduler.Event) []scheduler.WaitEdge {
 	for id, t := range s.actors {
 		edge := scheduler.WaitEdge{Actor: id, AcquiredBy: -1}
 		switch {
+		case t.variants == communication:
+			if _, n := s.offer(id); n != 0 {
+				continue
+			}
+			cases, _ := s.parked(&t).endpoints()
+			for _, op := range cases {
+				edge.Operation = "receive"
+				if op.send {
+					edge.Operation = "send"
+				}
+				edge.Resource = "nil channel"
+				if op.addr != 0 {
+					edge.Resource = fmt.Sprintf("channel at %d", op.addr)
+				}
+				edges = append(edges, edge)
+			}
+			continue
+		case t.variants < 0 && t.mutex != 0 && !s.ready(&t):
+			edge.Resource = s.resource(t.mutex)
+			edge.Operation = t.gate
 		case t.cond != 0:
 			edge.Resource = s.resource(t.cond)
 			edge.Operation = "Cond.Wait"
 			edge.Since = s.log.waits[id]
 			edge.LastNotify = s.log.signals[t.cond]
-		case t.mutex != 0 && s.load(t.mutex) != 0:
+		case t.variants > 0 && t.mutex != 0 && s.load(t.mutex) != 0:
 			edge.Resource = s.resource(t.mutex)
 			edge.Operation = "Mutex.Lock"
 			if owner, ok := s.log.locks[t.mutex]; ok {

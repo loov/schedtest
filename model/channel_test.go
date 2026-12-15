@@ -72,3 +72,38 @@ func TestSelectVariants(t *testing.T) {
 		t.Fatal("wrong select case")
 	}
 }
+
+func TestNonblockingSelect(t *testing.T) {
+	model.Test(t, func(s *schedtest.Scenario) {
+		ch := make(chan int)
+		s.Go(func() {
+			select {
+			case ch <- 1:
+				panic("no waiting receiver")
+			default:
+			}
+		})
+		s.Go(func() {
+			select {
+			case <-ch:
+				panic("no waiting sender")
+			default:
+			}
+		})
+	})
+}
+
+func TestDeferredClose(t *testing.T) {
+	model.Test(t, func(s *schedtest.Scenario) {
+		ch := make(chan int)
+		s.Go(func() { defer close(ch); ch <- 42 })
+		s.Go(func() {
+			if x := <-ch; x != 42 {
+				panic("lost value")
+			}
+			if _, ok := <-ch; ok {
+				panic("still open")
+			}
+		})
+	})
+}

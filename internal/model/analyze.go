@@ -175,6 +175,9 @@ func unsupported(ins ssa.Instruction) string {
 	case *ssa.Call, *ssa.Defer:
 		c := ins.(ssa.CallInstruction).Common()
 		if c.IsInvoke() {
+			if special(c.Value.Type()) == "sync.Locker" {
+				return "use a concrete mutex for Lock and Unlock"
+			}
 			if special(c.Value.Type()) == "context.Context" {
 				switch c.Method.Name() {
 				case "Done", "Err", "Deadline":
@@ -188,6 +191,9 @@ func unsupported(ins ssa.Instruction) string {
 			return ""
 		}
 		if b, ok := c.Value.(*ssa.Builtin); ok {
+			if _, deferred := ins.(*ssa.Defer); deferred && b.Name() != "close" {
+				return "unsupported deferred builtin " + b.Name()
+			}
 			switch b.Name() {
 			case "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max":
 			default:
@@ -200,8 +206,14 @@ func unsupported(ins ssa.Instruction) string {
 }
 
 func interfaceIssue(i *ssa.MakeInterface) string {
+	if special(i.Type()) == "context.Context" {
+		return "use a modeled context constructor"
+	}
 	if ptr, ok := i.X.Type().Underlying().(*types.Pointer); ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker" {
 		return ""
+	}
+	if special(i.Type()) == "sync.Locker" {
+		return "sync.Cond requires *sync.Mutex"
 	}
 	var uses []ssa.Instruction
 	for _, ref := range *i.Referrers() {

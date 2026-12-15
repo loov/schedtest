@@ -296,14 +296,7 @@ func (v *vm) call(i *ssa.Call) bool {
 		return false
 	}
 	if special(c.Value.Type()) == "context.CancelFunc" {
-		if v.check {
-			panic("cancel in invariant")
-		}
-		addr := v.eval(c.Value)
-		if addr == 0 {
-			panic("nil cancel function")
-		}
-		v.cancelContexts(addr)
+		v.cancel(v.eval(c.Value))
 		return done(0)
 	}
 	name := f.ops[f.pc].call

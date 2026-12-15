@@ -38,6 +38,16 @@ func (v *vm) newContext(parent, due word) word {
 	return v.pack(a, a)
 }
 
+func (v *vm) cancel(addr word) {
+	if v.check {
+		panic("cancel in invariant")
+	}
+	if addr == 0 {
+		panic("nil cancel function")
+	}
+	v.cancelContexts(addr)
+}
+
 func (s *image) cancelContexts(cancel word) {
 	if s.contextRoot == 0 {
 		return

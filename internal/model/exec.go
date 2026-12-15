@@ -15,6 +15,7 @@ const (
 	deferredUnlock  word = -2
 	deferredRelease word = -3
 	deferredCancel  word = -4
+	deferredClose   word = -5
 )
 
 type vm struct {
@@ -337,6 +338,11 @@ func (v *vm) run() {
 				return
 			}
 		case *ssa.Defer:
+			if b, ok := i.Call.Value.(*ssa.Builtin); ok && b.Name() == "close" {
+				f.defers = append(f.defers, v.pack(deferredClose, v.eval(i.Call.Args[0])))
+				f.pc++
+				continue
+			}
 			if special(i.Call.Value.Type()) == "context.CancelFunc" {
 				f.defers = append(f.defers, v.pack(deferredCancel, v.eval(i.Call.Value)))
 				f.pc++
@@ -371,8 +377,10 @@ func (v *vm) run() {
 				if v.lock(d[1]) {
 					return
 				}
+			case deferredClose:
+				v.closeChannel(d[1])
 			case deferredCancel:
-				v.cancelContexts(d[1])
+				v.cancel(d[1])
 			case deferredRelease:
 				v.release(v.text[d[2]], d[1])
 			case deferredUnlock:

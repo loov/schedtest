@@ -6,7 +6,9 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-var opaque = types.Typ[types.UnsafePointer]
+// Opaque backing words can contain machine-local tuple IDs. Keep them
+// out of comparisons of scalar Go fields between independently interned heaps.
+var opaque = types.NewPointer(types.Typ[types.Int64])
 
 type dispatch struct {
 	typ     types.Type
