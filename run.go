@@ -70,6 +70,7 @@ type Actor struct {
 }
 
 type offer struct {
+	poll     func() int
 	code     uint64
 	site     uintptr
 	label    string
@@ -152,6 +153,10 @@ func (r *Run) start() {
 func (r *Run) settle() {
 	synctest.Wait()
 	for i, a := range r.actors {
+		if a.poll != nil {
+			a.refresh()
+			continue
+		}
 		if a.done || a.variants > 0 {
 			continue
 		}
@@ -159,6 +164,9 @@ func (r *Run) settle() {
 		case o, ok := <-a.offers:
 			if ok {
 				a.offer = o
+				if a.poll != nil {
+					a.refresh()
+				}
 				if a.frame != nil && r.State != nil {
 					a.digest = a.frame.snapshot()
 				}
@@ -279,4 +287,22 @@ func catchPanic(err *error) {
 
 func (a *Actor) finished() bool {
 	return a.done || a.timer != nil && a.timer.stopped
+}
+
+// Await blocks until the scheduler selects a variant. The scheduler calls
+// count while the actors are idle because another step can change which
+// variants are ready.
+func (a *Actor) Await(label string, count func() int) int {
+	return a.park(offer{label: label, poll: count})
+}
+
+func (a *Actor) refresh() {
+	n := a.poll()
+	if n < 0 {
+		panic("schedtest: negative ready count")
+	}
+	if n != a.variants {
+		a.variants = n
+		a.code = 0
+	}
 }

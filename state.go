@@ -62,7 +62,7 @@ func (r *Run) hash() uint64 {
 		switch {
 		case a.finished():
 			s.number(0)
-		case a.variants == 0:
+		case a.variants == 0 && a.poll == nil:
 			// A native wait may have started since the last scheduled gate.
 			if a.frame != nil {
 				s.number(2)

@@ -17,7 +17,7 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 	if !p.controlled {
 		fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", p.world)
 		for _, v := range p.fields {
-			writeValue(b, "w", v)
+			p.writeShared(b, v)
 		}
 		b.WriteString("}\n")
 		return
@@ -52,7 +52,7 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 	fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", name)
 	for _, v := range p.fields {
 		if !strings.HasPrefix(v.typ, "sync.") {
-			writeValue(b, "w", v)
+			p.writeShared(b, v)
 		}
 	}
 	b.WriteString("}\n")
@@ -130,14 +130,26 @@ func (i instruction) writeAction(b *bytes.Buffer) {
 // frame can immediately offer its first operation.
 func (p *program) writeResumable(b *bytes.Buffer, name string) {
 	swap := p.pc
-	fmt.Fprintf(b, "\nfunc(f *%s) Offer() (string,int){ switch f.PC{\n", name)
+	args := ""
+	if p.channels() {
+		args = "w *" + p.world
+	}
+	fmt.Fprintf(b, "\nfunc(f *%s) Offer(%s) (string,int){ switch f.PC{\n", name, args)
 	for pc, i := range p.code {
+		if len(i.cases) > 0 {
+			fmt.Fprintf(b, "case %d:\n", swap(pc))
+			i.writeOffers(b)
+			continue
+		}
 		if i.variants > 0 {
 			fmt.Fprintf(b, "case %d: return %s,%d\n", swap(pc), i.label, i.variants)
 		}
 	}
 	b.WriteString("case -1:return \"\",0\ndefault:panic(\"invalid frame position\")}}\n")
-	fmt.Fprintf(b, `
+	if p.channels() {
+		p.channelLoop(b, name)
+	} else {
+		fmt.Fprintf(b, `
 func(f *%s) Run(a *schedtest.Actor,w *%s){
  a.Track(f)
  for f.PC>=0{
@@ -151,6 +163,7 @@ func(f *%s) Run(a *schedtest.Actor,w *%s){
 func(f *%s) Resume(w *%s, variant int){
  if _,n:=f.Offer();variant<0||variant>=n{panic("invalid variant")}
 `, name, p.world, name, p.world)
+	}
 	p.writeTemps(b)
 	b.WriteString("switch f.PC{\n")
 	for pc, i := range p.code {
@@ -158,6 +171,10 @@ func(f *%s) Resume(w *%s, variant int){
 			continue
 		}
 		fmt.Fprintf(b, "case %d:\n", swap(pc))
+		if len(i.cases) > 0 {
+			p.writeSelection(b, i)
+			continue
+		}
 		i.next = swap(i.next)
 		i.writeAction(b)
 	}

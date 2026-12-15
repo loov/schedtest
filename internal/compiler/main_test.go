@@ -9,7 +9,7 @@ import (
 )
 
 func TestExamplesCurrent(t *testing.T) {
-	for _, name := range []string{"counter", "mailbox", "race"} {
+	for _, name := range []string{"counter", "mailbox", "race", "selectcase"} {
 		dir := filepath.Join("..", "..", "examples", name)
 		src, err := os.ReadFile(filepath.Join(dir, "actors.go"))
 		if err != nil {
@@ -227,6 +227,57 @@ func TestEventualPlan(t *testing.T) {
  }
  `))
 	if err != nil || !bytes.Contains(code, []byte("plan.Eventually")) {
+		t.Fatal(err)
+	}
+}
+
+func TestBoundedAppend(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package example
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Build(s *schedtest.Scenario){
+ ids:=make([]int,0,4)
+ s.Group("allocate",2,func(a *schedtest.Actor){
+ a.Step("allocate")
+ id:=len(ids)
+ ids=append(ids,id)
+ a.Step("update")
+ ids[id]++
+ })
+ s.Invariant(func()bool{return len(ids)<=cap(ids)})
+ }
+ `))
+	if err != nil || !bytes.Contains(code, []byte("[4]int")) {
+		t.Fatal(err)
+	}
+}
+
+func TestRejectAmbiguousOrder(t *testing.T) {
+	for _, body := range []string{
+		`data:=make([]int,1,2);s.Go("update",func(a *schedtest.Actor){a.Step("start");data[len(data)-1]=a.Choose("reserve",2)})`,
+		`ch:=make(chan int,1);s.Go("send",func(a *schedtest.Actor){ch<-1});s.Invariant(func()bool{return len(ch)>0})`,
+	} {
+		src := `package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Run(s *schedtest.Scenario){` + body + `}`
+		if _, err := compile("actors.go", []byte(src)); err == nil {
+			t.Error(body)
+		}
+	}
+}
+
+func TestScheduledCancellation(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package example
+ import ("github.com/loov/schedtest"; "time")
+ //schedtest:scenario
+ func Timeout(s *schedtest.Scenario){
+ done:=make(chan bool,1)
+ s.AfterFunc("deadline",2*time.Millisecond,func(a *schedtest.Actor){close(done)})
+ s.Go("wait",func(a *schedtest.Actor){<-done})
+ }
+ `))
+	if err != nil || !bytes.Contains(code, []byte("Timer0 = 2000000")) {
 		t.Fatal(err)
 	}
 }

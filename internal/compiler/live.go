@@ -29,6 +29,9 @@ func (p *program) liveness() {
 				}
 			}
 			merge(i.next)
+			for _, c := range i.cases {
+				merge(c.next)
+			}
 			if i.condition != nil {
 				merge(i.other)
 			}

@@ -61,6 +61,10 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 	q := scenario{name: fn.Name.Name}
 	world := program{source: s, world: q.name + "World", names: map[types.Object]string{}}
 	for _, st := range fn.Body.List {
+		if alloc, ok := st.(*ast.AssignStmt); ok && q.count == 0 {
+			world.allocate(alloc)
+			continue
+		}
 		if d, ok := st.(*ast.DeclStmt); ok {
 			decl := d.Decl.(*ast.GenDecl)
 			if decl.Tok != token.VAR || q.count != 0 {
@@ -128,7 +132,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				continue
 			}
 			q.checks = append(q.checks, fmt.Sprintf("if !(%s){return schedtest.Violation(%q)}\n", check, s.position(call)+" "+check))
-		case "Group", "Go":
+		case "Group", "Go", "AfterFunc":
 			if sel.Sel.Name == "Group" {
 				if n != 1 {
 					s.fail(st, "nested group")
@@ -139,19 +143,34 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			if label == nil || label.Kind() != constant.String {
 				s.fail(call, "expected constant actor name")
 			}
-			p := &program{source: s, name: fmt.Sprintf("%sActor%d", q.name, len(q.groups)), world: world.world, fields: world.fields, names: maps.Clone(world.names)}
+			p := &program{source: s, name: fmt.Sprintf("%sActor%d", q.name, len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
 			a := s.info.TypeOf(lit).(*types.Signature).Params().At(0)
 			p.names[a] = "a"
 			p.private(lit.Body)
 			p.entry = p.block(lit.Body, -1, -1)
 			p.validate(lit)
 			q.add(p, constant.StringVal(label), n)
+			if sel.Sel.Name == "AfterFunc" {
+				v := s.info.Types[call.Args[1]].Value
+				if n != 1 || v == nil || v.Kind() != constant.Int {
+					s.fail(call, "expected one timer with constant duration")
+				}
+				delay, ok := constant.Int64Val(v)
+				if !ok || delay <= 0 {
+					s.fail(call, "expected positive timer duration")
+				}
+				q.timed, s.timed = true, true
+				q.groups[len(q.groups)-1].delay = time.Duration(delay)
+			}
 		default:
 			s.fail(call, "unsupported scenario method")
 		}
 	}
 	if q.count == 0 {
 		s.fail(fn, "scenario has no actors")
+	}
+	for _, a := range world.allocations {
+		a.declare(b)
 	}
 	fmt.Fprintf(b, "type %s struct{\n", world.world)
 	for _, v := range world.fields {
@@ -230,6 +249,11 @@ func (q *scenario) write(b *bytes.Buffer) {
 		fmt.Fprintf(b, "A%d [%d]%sFrame\n", j, g.n, g.actor.name)
 	}
 	fmt.Fprintf(b, "}\nfunc New%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", q.name, state, state, q.count)
+	for _, a := range p.allocations {
+		if a.initial != 0 {
+			fmt.Fprintf(b, "plan.Initial.World.%s.N=%d\n", a.field, a.initial)
+		}
+	}
 	q.access(b, state)
 	q.symmetry(b, state)
 	q.sites(b, state)
@@ -242,6 +266,9 @@ func (q *scenario) write(b *bytes.Buffer) {
 		}
 		if p.controlled {
 			return prefix + "return " + f + ".Offer(&s.World,id)"
+		}
+		if p.channels() {
+			return prefix + "return " + f + ".Offer(&s.World)"
 		}
 		return prefix + "return " + f + ".Offer()"
 	})
@@ -265,7 +292,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 	if len(q.checks) > 0 {
 		fmt.Fprintf(b, "check:=func(w *%s)error{_ = w\n%s return nil}\nplan.Check=func(s %s)error{return check(&s.World)}\n", p.world, strings.Join(q.checks, ""), state)
 	}
-	if p.controlled {
+	if p.controlled || p.channels() {
 		fmt.Fprintf(b, "plan.Terminal=func(s %s)error{\n", state)
 		for j, g := range q.groups {
 			fmt.Fprintf(b, "for i:=range s.A%d{if s.A%d[i].PC>=0{return schedtest.Deadlock(i+%d)}}\n", j, j, g.start)

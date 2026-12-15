@@ -1,0 +1,211 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"strings"
+)
+
+func (p *program) channels() bool {
+	for _, v := range p.allocations {
+		if v.channel {
+			return true
+		}
+	}
+	return false
+}
+
+func (a allocation) declareChannel(b *bytes.Buffer) {
+	method := strings.ToUpper(a.elem[:1]) + a.elem[1:]
+	fmt.Fprintf(b, `
+type %[1]s struct{Data [%[2]d]%[3]s;N int;Closed bool}
+func(v *%[1]s)encode(s *schedtest.State){
+ s.Bool(v.Closed);s.Int(v.N)
+ for i:=range v.N{s.%[4]s(v.Data[i])}
+}
+func(v *%[1]s)send(x %[3]s){
+ if v.Closed{panic("send on closed channel")}
+ v.Data[v.N]=x;v.N++
+}
+func(v *%[1]s)receive()%[3]s{
+ var zero %[3]s
+ if v.N==0{return zero}
+ x:=v.Data[0];v.N--
+ copy(v.Data[:v.N],v.Data[1:v.N+1])
+ v.Data[v.N]=zero
+ return x
+}
+func(v *%[1]s)close(){
+ if v.Closed{panic("close of closed channel")}
+ v.Closed=true
+}
+`, a.typ, a.size, a.elem, method)
+}
+
+type communication struct {
+	method, field string
+	value         *operand
+	next          int
+}
+
+func (p *program) comm(st ast.Stmt, next int) (communication, bool) {
+	c := communication{next: next}
+	var ch ast.Expr
+	var target ast.Expr
+	if st == nil {
+		return c, true
+	}
+	switch x := st.(type) {
+	case *ast.SendStmt:
+		ch = x.Chan
+		c.method = "send"
+		c.value = p.expr(x.Value)
+		// Go evaluates the send operand before blocking.
+		// Re-evaluating it must give the same value and cannot
+		// panic.
+		if c.value.kind == shared || c.value.x != nil {
+			p.fail(x.Value, "send a literal or a previously captured local")
+		}
+	case *ast.AssignStmt, *ast.ExprStmt:
+		var e ast.Expr
+		if a, ok := x.(*ast.AssignStmt); ok {
+			if len(a.Lhs) != 1 || len(a.Rhs) != 1 || a.Tok != token.ASSIGN && a.Tok != token.DEFINE {
+				return c, false
+			}
+			e = a.Rhs[0]
+			target = a.Lhs[0]
+		} else {
+			e = x.(*ast.ExprStmt).X
+		}
+		switch t := ast.Unparen(e).(type) {
+		case *ast.UnaryExpr:
+			if t.Op != token.ARROW {
+				return c, false
+			}
+			ch = t.X
+			c.method = "receive"
+			if target != nil {
+				if _, ok := target.(*ast.Ident); !ok {
+					p.fail(target, "receive into a variable")
+				}
+				c.value = p.expr(target)
+			}
+		case *ast.CallExpr:
+			if !p.builtin(t, "close") {
+				return c, false
+			}
+			ch = t.Args[0]
+			c.method = "close"
+		default:
+			return c, false
+		}
+	default:
+		return c, false
+	}
+	binding := p.identity(ch)
+	if !strings.HasPrefix(binding, "w.") {
+		p.fail(ch, "expected a shared buffered channel")
+	}
+	c.field = binding
+	return c, true
+}
+
+func (p *program) channelGate(st ast.Stmt, next, exit int) (instruction, bool) {
+	i := instruction{site: p.position(st), variants: 1, next: -1}
+	if selectStmt, ok := st.(*ast.SelectStmt); ok {
+		i.label = `"select"`
+		for _, n := range selectStmt.Body.List {
+			clause := n.(*ast.CommClause)
+			target := p.block(&ast.BlockStmt{List: clause.Body}, next, exit)
+			c, ok := p.comm(clause.Comm, target)
+			if !ok {
+				p.fail(n, "unsupported select case")
+			}
+			i.cases = append(i.cases, c)
+		}
+		if len(i.cases) == 0 {
+			p.fail(st, "empty select unsupported")
+		}
+		return i, true
+	}
+	c, ok := p.comm(st, next)
+	if !ok {
+		return i, false
+	}
+	i.cases = []communication{c}
+	i.label = fmt.Sprintf("%q", c.method+" "+c.field[2:])
+	return i, true
+}
+
+func (c communication) ready() string {
+	switch c.method {
+	case "send":
+		return fmt.Sprintf("%[1]s.Closed||%[1]s.N<len(%[1]s.Data)", c.field)
+	case "receive":
+		return fmt.Sprintf("%[1]s.Closed||%[1]s.N>0", c.field)
+	default:
+		return "true"
+	}
+}
+
+func (i instruction) writeOffers(b *bytes.Buffer) {
+	b.WriteString("n:=0\n")
+	fallback := false
+	for _, c := range i.cases {
+		if c.field == "" {
+			fallback = true
+			continue
+		}
+		fmt.Fprintf(b, "if %s{n++}\n", c.ready())
+	}
+	if fallback {
+		b.WriteString("if n==0{n=1}\n")
+	}
+	fmt.Fprintf(b, "return %s,n\n", i.label)
+}
+
+func (p *program) writeSelection(b *bytes.Buffer, i instruction) {
+	fallback := -2
+	for _, c := range i.cases {
+		if c.field == "" {
+			fallback = c.next
+			continue
+		}
+		fmt.Fprintf(b, "if %s{if variant==0{\n", c.ready())
+		switch c.method {
+		case "send":
+			fmt.Fprintf(b, "%s.send(%s)\n", c.field, c.value.render(i.live))
+		case "close":
+			fmt.Fprintf(b, "%s.close()\n", c.field)
+		case "receive":
+			if c.value != nil {
+				fmt.Fprintf(b, "%s=", c.value.render(i.live))
+			}
+			fmt.Fprintf(b, "%s.receive()\n", c.field)
+		}
+		fmt.Fprintf(b, "f.PC=%d;break};variant--}\n", p.pc(c.next))
+	}
+	if fallback != -2 {
+		fmt.Fprintf(b, "f.PC=%d\n", p.pc(fallback))
+	} else {
+		b.WriteString("panic(\"invalid selection\")\n")
+	}
+}
+
+func (p *program) channelLoop(b *bytes.Buffer, name string) {
+	fmt.Fprintf(b, `
+func(f *%s) Run(a *schedtest.Actor,w *%s){
+ a.Track(f)
+ for f.PC>=0{
+ label,_:=f.Offer(w)
+ variant:=a.Await(label,func()int{_,n:=f.Offer(w);return n})
+ if variant<0{return}
+ f.Resume(w,variant)
+ }
+}
+func(f *%s) Resume(w *%s,variant int){
+ if _,n:=f.Offer(w);variant<0||variant>=n{panic("invalid variant")}
+`, name, p.world, name, p.world)
+}

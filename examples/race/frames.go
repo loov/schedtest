@@ -127,7 +127,8 @@ func NewCounter() schedtest.Plan[CounterState] {
 	plan.Canonical = func(s CounterState) CounterState {
 		{
 			a := &s.A0
-			less := func(x, y CounterActor0Frame) bool {
+			less := func(i, j int) bool {
+				x, y := a[i], a[j]
 				if x.PC != y.PC {
 					return x.PC < y.PC
 				}
@@ -137,7 +138,7 @@ func NewCounter() schedtest.Plan[CounterState] {
 				return false
 			}
 			for i := 1; i < len(a); i++ {
-				for j := i; j > 0 && less(a[j], a[j-1]); j-- {
+				for j := i; j > 0 && less(j, j-1); j-- {
 					a[j], a[j-1] = a[j-1], a[j]
 				}
 			}

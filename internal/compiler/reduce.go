@@ -8,15 +8,18 @@ import (
 // Sort a copy of each interchangeable group for the visited key. The
 // scheduler always resumes the original actor, preserving replay IDs.
 func (q *scenario) symmetry(b *bytes.Buffer, state string) {
-	if q.groups[0].actor.controlled {
-		return
+	var conds []string
+	for _, v := range q.groups[0].actor.fields {
+		if v.typ == "sync.Cond" {
+			conds = append(conds, "s.World."+v.name)
+		}
 	}
 	var body bytes.Buffer
 	for j, g := range q.groups {
 		if g.n < 2 {
 			continue
 		}
-		fmt.Fprintf(&body, "{a:=&s.A%d\nless:=func(x,y %sFrame)bool{\n", j, g.actor.name)
+		fmt.Fprintf(&body, "{a:=&s.A%d\nless:=func(i,j int)bool{x,y:=a[i],a[j]\n", j)
 		body.WriteString("if x.PC!=y.PC{return x.PC<y.PC}\n")
 		for _, v := range g.actor.locals {
 			if v.typ == "bool" {
@@ -25,13 +28,24 @@ func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 				fmt.Fprintf(&body, "if x.%[1]s!=y.%[1]s{return x.%[1]s<y.%[1]s}\n", v.name)
 			}
 		}
-		body.WriteString("return false}\nfor i:=1;i<len(a);i++{for j:=i;j>0&&less(a[j],a[j-1]);j--{a[j],a[j-1]=a[j-1],a[j]}}}\n")
+		for _, cond := range conds {
+			fmt.Fprintf(&body, "if u,v:=%[1]s.Contains(i+%[2]d),%[1]s.Contains(j+%[2]d);u!=v{return !u}\n", cond, g.start)
+		}
+		body.WriteString("return false}\nfor i:=1;i<len(a);i++{for j:=i;j>0&&less(j,j-1);j--{a[j],a[j-1]=a[j-1],a[j]\n")
+		for _, cond := range conds {
+			fmt.Fprintf(&body, "%s.Swap(j+%d,j-1+%d)\n", cond, g.start, g.start)
+		}
+		body.WriteString("}}}\n")
 	}
 	if body.Len() > 0 {
 		fmt.Fprintf(b, "plan.Representative=func(s %s,id int)bool{\n", state)
 		for j, g := range q.groups {
 			if g.n > 1 {
-				fmt.Fprintf(b, "if id>=%d&&id<%d{idx:=id-%d;for i:=0;i<idx;i++{if s.A%d[i]==s.A%d[idx]{return false}}}\n", g.start, g.start+g.n, g.start, j, j)
+				fmt.Fprintf(b, "if id>=%d&&id<%d{idx:=id-%d;for i:=0;i<idx;i++{if s.A%d[i]==s.A%d[idx]", g.start, g.start+g.n, g.start, j, j)
+				for _, cond := range conds {
+					fmt.Fprintf(b, "&&%[1]s.Contains(i+%[2]d)==%[1]s.Contains(id)", cond, g.start)
+				}
+				b.WriteString("{return false}}}\n")
 			}
 		}
 		b.WriteString("return true}\n")
@@ -73,7 +87,7 @@ func (p *program) access(pc int) (reads, writes uint64) {
 
 func (q *scenario) hasAccess() bool {
 	p := q.groups[0].actor
-	return !p.controlled && !q.timed && len(p.fields) <= 64 && q.count <= 64
+	return !p.channels() && !p.controlled && !q.timed && len(p.fields) <= 64 && q.count <= 64
 }
 
 func (q *scenario) access(b *bytes.Buffer, state string) {

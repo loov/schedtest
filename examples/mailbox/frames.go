@@ -304,6 +304,66 @@ type ContendedState struct {
 func NewContended() schedtest.Plan[ContendedState] {
 	var plan schedtest.Plan[ContendedState]
 	plan.Actors = 4
+	plan.Representative = func(s ContendedState, id int) bool {
+		if id >= 0 && id < 2 {
+			idx := id - 0
+			for i := 0; i < idx; i++ {
+				if s.A0[i] == s.A0[idx] && s.World.ready.Contains(i+0) == s.World.ready.Contains(id) {
+					return false
+				}
+			}
+		}
+		if id >= 2 && id < 4 {
+			idx := id - 2
+			for i := 0; i < idx; i++ {
+				if s.A1[i] == s.A1[idx] && s.World.ready.Contains(i+2) == s.World.ready.Contains(id) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	plan.Canonical = func(s ContendedState) ContendedState {
+		{
+			a := &s.A0
+			less := func(i, j int) bool {
+				x, y := a[i], a[j]
+				if x.PC != y.PC {
+					return x.PC < y.PC
+				}
+				if u, v := s.World.ready.Contains(i+0), s.World.ready.Contains(j+0); u != v {
+					return !u
+				}
+				return false
+			}
+			for i := 1; i < len(a); i++ {
+				for j := i; j > 0 && less(j, j-1); j-- {
+					a[j], a[j-1] = a[j-1], a[j]
+					s.World.ready.Swap(j+0, j-1+0)
+				}
+			}
+		}
+		{
+			a := &s.A1
+			less := func(i, j int) bool {
+				x, y := a[i], a[j]
+				if x.PC != y.PC {
+					return x.PC < y.PC
+				}
+				if u, v := s.World.ready.Contains(i+2), s.World.ready.Contains(j+2); u != v {
+					return !u
+				}
+				return false
+			}
+			for i := 1; i < len(a); i++ {
+				for j := i; j > 0 && less(j, j-1); j-- {
+					a[j], a[j-1] = a[j-1], a[j]
+					s.World.ready.Swap(j+2, j-1+2)
+				}
+			}
+		}
+		return s
+	}
 	plan.Site = func(s ContendedState, id int) string {
 		switch {
 		case id < 2:

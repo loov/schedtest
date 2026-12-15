@@ -60,8 +60,19 @@ func (p *program) expr(x ast.Expr) *operand {
 			v.name = e.Sel.Name
 			return v
 		}
+	case *ast.CallExpr:
+		if p.builtin(e, "len") || p.builtin(e, "cap") {
+			v.op = token.LPAREN
+			v.name = e.Fun.(*ast.Ident).Name
+			v.x = p.expr(e.Args[0])
+			if _, ok := v.x.typ.(*types.Chan); ok && v.name == "len" {
+				p.fail(e, "len of channel can observe a native handoff and is unsupported")
+			}
+			return v
+		}
 	case *ast.IndexExpr:
-		if _, ok := p.info.TypeOf(e.X).(*types.Array); ok {
+		switch p.info.TypeOf(e.X).(type) {
+		case *types.Array, *types.Slice:
 			v.op = token.LBRACK
 			v.x = p.expr(e.X)
 			v.y = p.expr(e.Index)
@@ -70,6 +81,9 @@ func (p *program) expr(x ast.Expr) *operand {
 			}
 		}
 	case *ast.BinaryExpr:
+		if _, ok := p.info.TypeOf(e.X).(*types.Chan); ok {
+			p.fail(e, "channel identity comparisons are unsupported")
+		}
 		v.op = e.Op
 		v.x = p.expr(e.X)
 		v.y = p.expr(e.Y)
@@ -100,11 +114,24 @@ func (v *operand) render(frame map[string]bool) string {
 		return v.name
 	}
 	x := v.x.render(frame)
+	if v.op == token.LPAREN {
+		_, channel := v.x.typ.(*types.Chan)
+		if _, ok := v.x.typ.(*types.Slice); ok || channel {
+			if v.name == "len" {
+				return x + ".N"
+			}
+			return "len(" + x + ".Data)"
+		}
+		return v.name + "(" + x + ")"
+	}
 	if v.y == nil {
 		return v.op.String() + "(" + x + ")"
 	}
 	y := v.y.render(frame)
 	if v.op == token.LBRACK {
+		if _, ok := v.x.typ.(*types.Slice); ok {
+			x += ".Data[:" + x + ".N]"
+		}
 		return x + "[" + y + "]"
 	}
 	return "(" + x + " " + v.op.String() + " " + y + ")"
@@ -128,6 +155,9 @@ func (i *instruction) analyze() {
 	i.live = map[string]bool{}
 	i.read(i.condition)
 	i.read(i.rhs)
+	for _, c := range i.cases {
+		i.read(c.value)
+	}
 	if i.target == nil {
 		return
 	}
@@ -141,7 +171,7 @@ func (i *instruction) analyze() {
 	} else {
 		i.def = dst.name
 	}
-	if i.op != token.ASSIGN {
+	if i.op != token.ASSIGN || i.appendValue {
 		i.read(dst)
 	}
 }
@@ -154,6 +184,10 @@ func (i *instruction) render(frame map[string]bool) {
 		return
 	}
 	lhs := i.target.render(frame)
+	if i.appendValue {
+		i.stmt = lhs + ".append(" + i.rhs.render(frame) + ")"
+		return
+	}
 	if i.rhs == nil {
 		i.stmt = lhs + i.op.String()
 		return

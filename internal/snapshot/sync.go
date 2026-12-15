@@ -60,3 +60,13 @@ func (w *Waiters) Broadcast(m Mutex) {
 	}
 	*w = 0
 }
+
+// Contains reports whether the actor is still waiting for notification.
+func (w Waiters) Contains(id int) bool { return w&(1<<id) != 0 }
+
+// Swap permutes waiter identities together with the corresponding frames.
+func (w *Waiters) Swap(i, j int) {
+	if w.Contains(i) != w.Contains(j) {
+		*w ^= 1<<i | 1<<j
+	}
+}

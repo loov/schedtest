@@ -12,6 +12,8 @@ import (
 // successor terminates the actor. Helper calls are expanded at each
 // static call site, so the PC identifies the whole caller chain.
 type instruction struct {
+	cases                  []communication
+	appendValue            bool
 	site                   string
 	acquire, wait          bool
 	method                 string
@@ -31,6 +33,7 @@ type instruction struct {
 type variable struct{ name, typ string }
 
 type program struct {
+	allocations []allocation
 	*source
 	name, world           string
 	fields, locals, temps []variable
@@ -196,6 +199,11 @@ func (p *program) gate(call *ast.CallExpr, method string, next int) (instruction
 }
 
 func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
+	if p.channels() {
+		if g, ok := p.channelGate(st, next, exit); ok {
+			return p.emit(g)
+		}
+	}
 	i := instruction{site: p.position(st), next: next}
 	switch x := st.(type) {
 	case *ast.ReturnStmt:
@@ -210,9 +218,25 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if i.op == token.DEFINE {
 			i.op = token.ASSIGN
 		}
+		if _, ok := p.info.TypeOf(x.Lhs[0]).(*types.Chan); ok {
+			p.fail(x, "channel reassignment is unsupported")
+		}
+		if _, ok := p.info.TypeOf(x.Lhs[0]).(*types.Slice); ok {
+			call, ok := x.Rhs[0].(*ast.CallExpr)
+			if !ok || !p.builtin(call, "append") || len(call.Args) != 2 || call.Ellipsis.IsValid() || p.identity(x.Lhs[0]) == "" || p.identity(x.Lhs[0]) != p.identity(call.Args[0]) {
+				p.fail(x, "only append one value to the same bounded slice")
+			}
+			i.target = p.expr(x.Lhs[0])
+			i.appendValue = true
+			i.rhs = p.expr(call.Args[1])
+			return p.emit(i)
+		}
 		i.target = p.expr(x.Lhs[0])
 		if call, ok := x.Rhs[0].(*ast.CallExpr); ok {
 			if g, ok := p.gate(call, "Choose", next); ok {
+				if i.target.op == token.LBRACK || i.op != token.ASSIGN {
+					p.fail(x, "assign Choose to a temporary before indexed or compound assignment")
+				}
 				g.target, g.op = i.target, i.op
 				g.rhs = &operand{typ: types.Typ[types.Int], name: "variant"}
 				return p.emit(g)

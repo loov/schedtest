@@ -93,3 +93,13 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 		t.Fatal(paths)
 	}
 }
+
+func TestWaiterSymmetry(t *testing.T) {
+	m := NewContended()
+	full := schedtest.Test(t, m)
+	reduced := schedtest.Test(t, m, schedtest.Symmetry, schedtest.VerifyReductions())
+	if reduced.States >= full.States {
+		t.Fatal(full, reduced)
+	}
+	t.Log(full, reduced)
+}

@@ -1,0 +1,81 @@
+package compiler
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
+	"strings"
+)
+
+// A bounded allocation has a stable backing array in every copied world.
+// Its length can increase, but previously returned indices never move.
+type allocation struct {
+	field, typ, elem string
+	size, initial    int
+	channel          bool
+}
+
+func (s *source) builtin(call *ast.CallExpr, name string) bool {
+	id, ok := call.Fun.(*ast.Ident)
+	return ok && s.info.Uses[id] == types.Universe.Lookup(name)
+}
+
+func (p *program) allocate(x *ast.AssignStmt) {
+	if x.Tok != token.DEFINE || len(x.Lhs) != 1 || len(x.Rhs) != 1 {
+		p.fail(x, "expected a bounded make declaration")
+	}
+	id, ok := x.Lhs[0].(*ast.Ident)
+	if !ok || id.Name == "_" {
+		p.fail(x, "expected a shared variable")
+	}
+	call, ok := x.Rhs[0].(*ast.CallExpr)
+	if !ok || !p.builtin(call, "make") {
+		p.fail(x, "expected make with constant bounds")
+	}
+	a := allocation{field: id.Name, typ: fmt.Sprintf("%sStorage%d", p.world, len(p.allocations))}
+	switch t := p.info.TypeOf(call).(type) {
+	case *types.Chan:
+		if !scalar(t.Elem()) || len(call.Args) != 2 {
+			p.fail(call, "expected buffered scalar channel")
+		}
+		a.channel = true
+		a.size = p.count(call.Args[1])
+		a.elem = t.Elem().String()
+	case *types.Slice:
+		if !scalar(t.Elem()) {
+			p.fail(x, "expected scalar slice elements")
+		}
+		a.elem = t.Elem().String()
+		a.size = p.count(call.Args[len(call.Args)-1])
+		if val := p.info.Types[call.Args[1]].Value; val == nil || val.String() != "0" {
+			a.initial = p.count(call.Args[1])
+		}
+	default:
+		p.fail(call, "expected a bounded slice")
+	}
+	p.allocations = append(p.allocations, a)
+	p.fields = append(p.fields, variable{a.field, a.typ})
+	p.names[p.info.Defs[id]] = "w." + id.Name
+}
+
+func (a allocation) declare(b *bytes.Buffer) {
+	if a.channel {
+		a.declareChannel(b)
+		return
+	}
+	fmt.Fprintf(b, "type %s struct{Data [%d]%s; N int}\n", a.typ, a.size, a.elem)
+	fmt.Fprintf(b, "func(v *%s) append(value %s){if v.N>=len(v.Data){panic(\"schedtest: allocation bound exceeded\")};v.Data[v.N]=value;v.N++}\n", a.typ, a.elem)
+	fmt.Fprintf(b, "func(v *%s) encode(s *schedtest.State){s.Int(v.N);for i:=range v.N{s.%s(v.Data[i])}}\n", a.typ, strings.ToUpper(a.elem[:1])+a.elem[1:])
+}
+
+func (p *program) writeShared(b *bytes.Buffer, v variable) {
+	for _, a := range p.allocations {
+		if a.field == v.name {
+			fmt.Fprintf(b, "w.%s.encode(s)\n", v.name)
+			return
+		}
+	}
+	writeValue(b, "w", v)
+}

@@ -183,7 +183,8 @@ func changes(b *Event, name string, a, z reflect.Value) {
 // Bound the cost of trying shorter schedules. Discard candidates that
 // diverge, run out of choices or fail a different invariant.
 func (f *Failure) minimize(retry func([]Choice) *Failure) {
-	// Removing a step can leave a native waiter blocked forever.
+	// A shortened prefix can leave a native operation blocked forever
+	// even when the complete failing schedule unblocked every actor.
 	if f.needsStop || f.requested != nil {
 		return
 	}

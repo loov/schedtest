@@ -1,0 +1,78 @@
+package selectcase
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+func TestSelect(t *testing.T) {
+	p := NewDelivery()
+	type outcome struct {
+		path  string
+		value int
+	}
+	var paths []outcome
+	var value int
+	p.Check = func(s DeliveryState) error {
+		h := s.World.history
+		if h.N != 1 {
+			value = 0
+		} else {
+			value = h.Data[0]
+		}
+		return nil
+	}
+	opts := schedtest.WithOptions(schedtest.Options{
+		Exhaustive: true,
+		Trace: func(path []schedtest.Choice) {
+			paths = append(paths, outcome{schedtest.Schedule(path), value})
+		},
+	})
+	want := []outcome{
+		{"0,1,2", 7}, {"0,1,2.1", -1}, {"0,2,1", 7},
+		{"1,0,2", 7}, {"1,0,2.1", -1}, {"1,2,0", -1},
+	}
+	for _, engine := range [][]schedtest.Option{{opts}, {opts, schedtest.Replay}} {
+		paths = nil
+		schedtest.Test(t, p, engine...)
+		if !slices.Equal(paths, want) {
+			t.Fatalf("got %v, want %v", paths, want)
+		}
+	}
+}
+
+// Compare with real Go channels while only one case can fire. When both
+// are ready, TestSelect checks that exploration offers both outcomes.
+func TestSelectAgainstGo(t *testing.T) {
+	for _, schedule := range []string{"0,2", "1,2"} {
+		data := make(chan int, 1)
+		cancel := make(chan bool, 1)
+		if schedule == "0,2" {
+			data <- 7
+		} else {
+			close(cancel)
+		}
+		var want int
+		select {
+		case want = <-data:
+		case <-cancel:
+			want = -1
+		}
+
+		plan := NewDelivery()
+		var got []int
+		plan.Check = func(s DeliveryState) error {
+			h := s.World.history
+			got = h.Data[:h.N]
+			return nil
+		}
+		if _, err := plan.Explore(schedtest.Options{Schedule: schedule}); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0] != want {
+			t.Errorf("schedule %s recorded %v, native select returned %d", schedule, got, want)
+		}
+	}
+}
