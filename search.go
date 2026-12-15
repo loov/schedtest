@@ -19,6 +19,7 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	WeakFair       bool                // require continuously ready actors to run
 	Compact        bool                // use the mutation journal
 	ExpectedStates int                 // initial size of the visited table
 	Verify         bool                // compare reductions with exhaustive search
@@ -100,6 +101,9 @@ type explorer struct {
 }
 
 func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
+	if opts.WeakFair {
+		return Stats{}, fmt.Errorf("schedtest: weak fairness requires a value machine")
+	}
 	if opts.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
 	}
@@ -199,9 +203,14 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	if r.Nudge != nil && r.State == nil {
 		return fmt.Errorf("Nudge requires State to detect progress")
 	}
+	r.pending = r.progress != nil && !r.progress()
 	r.start()
 	if r.failure != nil {
 		return r.failure
+	}
+	var pending map[uint64]int
+	if r.pending && r.State != nil {
+		pending = map[uint64]int{r.hash(): 0}
 	}
 	var idle []uint64
 	for {
@@ -271,6 +280,12 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		default:
 			idle = append(idle, h)
 		}
+		if r.pending {
+			if start, ok := pending[h]; ok {
+				return ProgressError{start}
+			}
+			pending[h] = x.depth
+		}
 		// The last saved decision selects a new alternative. Only
 		// earlier steps must match the previous run.
 		if x.depth < len(x.path) {
@@ -280,6 +295,9 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			continue
 		}
 		d.hash = h
+		if r.pending {
+			continue
+		}
 		if !x.exhaustive && x.seen[h] {
 			return nil
 		}

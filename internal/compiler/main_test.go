@@ -215,3 +215,18 @@ func TestNativeMethods(t *testing.T) {
 		t.Fatal(err, string(code))
 	}
 }
+
+func TestEventualPlan(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package example
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Write(s *schedtest.Scenario){
+ var ready bool
+ s.Go("actor",func(a *schedtest.Actor){a.Step("write");ready=true})
+ s.Eventually(func()bool{return ready})
+ }
+ `))
+	if err != nil || !bytes.Contains(code, []byte("plan.Eventually")) {
+		t.Fatal(err)
+	}
+}

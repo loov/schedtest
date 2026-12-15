@@ -41,6 +41,8 @@ type Run struct {
 	Stop func()
 
 	scenario bool
+	progress func() bool
+	pending  bool
 	actors   []*Actor
 	locks    []*Mutex
 	conds    []*Cond
@@ -209,7 +211,12 @@ func (r *Run) advance(c Choice) error {
 		return r.failure
 	}
 	if r.Check != nil {
-		return r.Check()
+		if err := r.Check(); err != nil {
+			return err
+		}
+	}
+	if r.pending && r.progress() {
+		r.pending = false
 	}
 	return nil
 }
@@ -237,10 +244,16 @@ func (r *Run) terminal(initial bool) error {
 				}
 			}
 			if r.Blocked != nil {
-				return r.Blocked()
+				if err := r.Blocked(); err != nil {
+					return err
+				}
+				break
 			}
 			return fmt.Errorf("deadlock: actor %d is blocked at %q", i, a.label)
 		}
+	}
+	if r.pending {
+		return ProgressError{-1}
 	}
 	return nil
 }

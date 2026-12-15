@@ -59,7 +59,21 @@ func (p Plan[S]) test(t *testing.T, o Options) Stats {
 		if p.Setup == nil {
 			t.Fatal("schedtest: missing replay setup")
 		}
-		stats, err := runScenario(t, o, func(r *Run) { p.Setup(r, p.Initial, p.Check) })
+		stats, err := runScenario(t, o, func(r *Run) {
+			check := p.Check
+			if p.Eventually != nil {
+				current := p.Initial
+				r.progress = func() bool { return p.Eventually(current) }
+				check = func(s S) error {
+					current = s
+					if p.Check != nil {
+						return p.Check(s)
+					}
+					return nil
+				}
+			}
+			p.Setup(r, p.Initial, check)
+		})
 		if err != nil {
 			if f, ok := err.(*Failure); ok {
 				p.diagnose(f, false)
@@ -124,3 +138,12 @@ func PartialOrder(o *Options) { o.PartialOrder = true }
 
 // ExpectedStates reserves space in the visited table without limiting it.
 func ExpectedStates(n int) Option { return func(o *Options) { o.ExpectedStates = n } }
+
+// Eventually requires the condition to hold initially or after some step
+// on every path. A native cycle requires a complete Run.State fingerprint.
+func (s *Scenario) Eventually(ok func() bool) {
+	if s.progress != nil || ok == nil {
+		panic("schedtest: expected one eventual condition")
+	}
+	s.progress = ok
+}

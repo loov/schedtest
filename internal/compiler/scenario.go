@@ -22,11 +22,12 @@ type group struct {
 }
 
 type scenario struct {
-	timed  bool
-	name   string
-	groups []group
-	checks []string
-	count  int
+	timed    bool
+	name     string
+	groups   []group
+	checks   []string
+	eventual string
+	count    int
 }
 
 func (q *scenario) add(p *program, name string, count int) {
@@ -110,7 +111,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			s.fail(call, "expected an inline function")
 		}
 		switch sel.Sel.Name {
-		case "Invariant":
+		case "Invariant", "Eventually":
 			if n != 1 || len(lit.Body.List) != 1 {
 				s.fail(lit, "expected one return expression")
 			}
@@ -119,6 +120,13 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				s.fail(lit, "expected one return expression")
 			}
 			check := world.expr(ret.Results[0]).render(nil)
+			if sel.Sel.Name == "Eventually" {
+				if q.eventual != "" {
+					s.fail(call, "expected one eventual condition")
+				}
+				q.eventual = check
+				continue
+			}
 			q.checks = append(q.checks, fmt.Sprintf("if !(%s){return schedtest.Violation(%q)}\n", check, s.position(call)+" "+check))
 		case "Group", "Go":
 			if sel.Sel.Name == "Group" {
@@ -251,6 +259,9 @@ func (q *scenario) write(b *bytes.Buffer) {
 	})
 	fmt.Fprintf(b, "}\nplan.Resume=func(s %s,c schedtest.Choice)%s{apply(&s,c);return s}\n", state, state)
 	q.mutation(b, state)
+	if q.eventual != "" {
+		fmt.Fprintf(b, "plan.Eventually=func(s %s)bool{w:=&s.World;_=w;return %s}\n", state, q.eventual)
+	}
 	if len(q.checks) > 0 {
 		fmt.Fprintf(b, "check:=func(w *%s)error{_ = w\n%s return nil}\nplan.Check=func(s %s)error{return check(&s.World)}\n", p.world, strings.Join(q.checks, ""), state)
 	}

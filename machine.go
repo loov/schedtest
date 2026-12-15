@@ -20,8 +20,10 @@ type Access = scheduler.Access
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[S comparable] struct {
-	Initial S
-	Actors  int
+	// Eventually must hold at least once on every maximal path.
+	Eventually func(S) bool
+	Initial    S
+	Actors     int
 	// Offer returns a label and the number of choices. Zero means the
 	// actor cannot run in this state.
 	Offer func(S, int) (string, int)
@@ -90,6 +92,12 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.Symmetry || opts.PartialOrder || opts.Exhaustive || m.Delay != nil) {
 		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan without clocks or reductions")
 	}
+	if m.Eventually != nil && (opts.Symmetry || opts.PartialOrder || opts.Verify || opts.Compact || opts.Exhaustive) {
+		return Stats{}, fmt.Errorf("schedtest: progress requires the full value graph")
+	}
+	if opts.WeakFair && m.Eventually == nil {
+		return Stats{}, fmt.Errorf("schedtest: weak fairness requires Eventually")
+	}
 	if opts.Verify {
 		return m.verify(opts)
 	}
@@ -103,11 +111,19 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
+	if route == nil && m.Eventually != nil && opts.MaxRuns > 0 {
+		return Stats{}, fmt.Errorf("schedtest: progress requires an unlimited path count")
+	}
 	if route != nil {
-		if len(route) > opts.MaxSteps {
+		// A fair cycle may span several shorter cycles. Replay the
+		// full witness even if it exceeds the search depth limit.
+		if len(route) > opts.MaxSteps && m.Eventually == nil {
 			return Stats{}, fmt.Errorf("path longer than %d steps", opts.MaxSteps)
 		}
 		err = m.follow(route, &x.stats, &x.path, nil)
+		if err == nil && m.Eventually != nil {
+			err = m.progressReplay(x.path, opts.WeakFair)
+		}
 		x.finish()
 	} else if opts.Compact {
 		err = x.compact()
@@ -115,6 +131,12 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		err = x.parallel()
 	} else {
 		err = x.walk()
+	}
+	if err == nil && x.stats.Complete && m.Eventually != nil {
+		x.path, err = m.progress(opts)
+		if err != nil {
+			x.stats.Complete = false
+		}
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	if err != nil {
