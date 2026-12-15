@@ -354,7 +354,7 @@ func (p *program) laneWalk() Machine {
 	path := []laneEntry{{s: root}}
 	root.orbitKey(&path[0], nil)
 	var work workspace
-	if root.flat != nil && !p.guarded && !p.pinned && len(p.checks) == 0 && !p.interpret {
+	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks) == 0 && !p.interpret {
 		work.cache.byEntry = make(map[entryPoint][]transition)
 	}
 	seen := map[string]State{}

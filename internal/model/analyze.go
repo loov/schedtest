@@ -18,7 +18,7 @@ type analysis struct {
 	contexts     bool
 	box          map[*ssa.MakeInterface]word
 	tables       []dispatch
-	pinned       bool
+	hasBacking   bool
 	guarded      bool
 	input        reflect.Value
 	invariant    *ssa.Function
@@ -58,18 +58,18 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
 				}
 				if _, ok := ins.(*ssa.MakeChan); ok || channelOp(ins) {
-					a.pinned = true
+					a.hasBacking = true
 					a.guarded = true
 				}
 				if m, ok := ins.(*ssa.MakeMap); ok {
-					a.pinned = true
+					a.hasBacking = true
 					key, ok := m.Type().Underlying().(*types.Map).Key().Underlying().(*types.Basic)
 					if !ok || key.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
 						report("map keys must be integers, strings or booleans")
 					}
 				}
 				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && types.NewMethodSet(box.Type()).Len() > 0 {
-					a.pinned = true
+					a.hasBacking = true
 					a.methods(box, visit, path, report)
 				}
 				if reason := unsupported(ins); reason != "" {
@@ -115,7 +115,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					case "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
 						a.guarded = true
 					case "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
-						a.pinned, a.contexts, a.guarded = true, true, true
+						a.hasBacking, a.contexts, a.guarded = true, true, true
 						if name == "context.WithTimeout" || name == "context.WithDeadline" {
 							a.timed = true
 						}

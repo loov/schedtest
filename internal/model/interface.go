@@ -49,7 +49,7 @@ func (v *vm) method(c *ssa.CallCommon) (word, []word) {
 	if x == 0 {
 		panic("nil receiver for " + c.Method.Name())
 	}
-	box := v.values[x]
+	box := v.values[-stackBase-x]
 	fn := v.tables[box[0]-1].methods[c.Method.Id()]
 	if fn == nil {
 		panic("missing method " + c.Method.Name())

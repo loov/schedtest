@@ -101,14 +101,28 @@ func (g *collector) value(t types.Type, x word) word {
 }
 
 func (g *collector) fields(t types.Type, data []word) {
+	if b, ok := t.(*backing); ok {
+		data[0] = g.packed(b, data[0])
+		return
+	}
 	switch special(t) {
-	case "sync.Cond", "sync.Locker":
+	case "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
 		data[0] = g.address(data[0])
 		return
 	case "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
 		return
 	}
 	switch u := t.Underlying().(type) {
+	case *types.Map, *types.Chan:
+		data[0] = g.address(data[0])
+	case *types.Interface:
+		// Tagged boxes are distinct from sentinel errors and the raw
+		// function values passed through Scenario.Go.
+		if data[0] < -stackBase {
+			box := g.values[-stackBase-data[0]]
+			x := g.value(g.tables[box[0]-1].typ, box[1])
+			data[0] = -stackBase - g.pack(box[0], x)
+		}
 	case *types.Pointer:
 		switch special(u.Elem()) {
 		case "time.Timer", "github.com/loov/schedtest.Actor", "github.com/loov/schedtest.Scenario":
@@ -144,6 +158,10 @@ func (g *collector) scan() {
 		i := g.order[g.cursor]
 		g.cursor++
 		obj := g.objects[i]
+		if b, ok := obj.elem.(*backing); ok {
+			b.cells(obj.size, func(j word, t types.Type) { g.fields(t, g.data[g.forwarded[i]-g.fixedEnd+j:]) })
+			continue
+		}
 		for j := word(0); j < obj.size; j += width(obj.elem) {
 			start := g.forwarded[i] - g.fixedEnd + j
 			g.fields(obj.elem, g.data[start:])
@@ -162,15 +180,19 @@ func (p *program) indexRoots(base word, t types.Type, count word) {
 	if count == 0 {
 		return
 	}
+	if b, ok := t.(*backing); ok {
+		b.cells(count, func(j word, t types.Type) { p.roots = append(p.roots, rootCell{base + j, t}) })
+		return
+	}
 	start := len(p.roots)
 	switch special(t) {
 	case "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
 		return
-	case "sync.Cond", "sync.Locker":
+	case "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
 		p.roots = append(p.roots, rootCell{base, t})
 	default:
 		switch u := t.Underlying().(type) {
-		case *types.Pointer, *types.Slice, *types.Signature:
+		case *types.Pointer, *types.Map, *types.Chan, *types.Interface, *types.Slice, *types.Signature:
 			p.roots = append(p.roots, rootCell{base, t})
 		case *types.Array:
 			p.indexRoots(base, u.Elem(), u.Len())
@@ -195,15 +217,16 @@ func (p *program) indexRoots(base word, t types.Type, count word) {
 }
 
 func (s *image) collect() word {
-	// Channel queues and boxed values can hold pointers. Preserve their
-	// addresses until this bounded search ends.
-	if s.pinned || len(s.objects) == s.fixed || s.failure != "" {
+	if len(s.objects) == s.fixed || s.failure != "" {
 		return 0
 	}
 	// Setup addresses never move. Visit only their reference cells
 	// and reserve space for the moving region before scanning it.
 	if s.roots == nil {
 		s.roots = []rootCell{}
+		if s.contextRoot != 0 {
+			s.roots = append(s.roots, rootCell{s.contextRoot, opaque})
+		}
 		for _, obj := range s.objects[:s.fixed] {
 			s.indexRoots(obj.base, obj.elem, obj.size/width(obj.elem))
 		}

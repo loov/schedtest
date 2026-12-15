@@ -9,11 +9,11 @@ import (
 
 // The first three words hold capacity, closed and length. Values follow
 // in FIFO order. Zero remains the nil channel.
-func (v *vm) channel(capacity word) word {
+func (v *vm) channel(capacity word, elem types.Type) word {
 	if capacity < 0 || capacity > maxWords-3 {
 		panic("invalid channel capacity")
 	}
-	addr := v.allocate(3+capacity, opaque)
+	addr := v.backingStore(3+capacity, queueStorage, elem)
 	v.put(addr, capacity)
 	return addr
 }

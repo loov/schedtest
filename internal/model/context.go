@@ -20,9 +20,9 @@ func (v *vm) newContext(parent, due word) word {
 	if parent == 0 {
 		panic("nil parent context")
 	}
-	a := v.allocate(ctxWords, opaque)
+	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.put(a+ctxParent, parent)
-	v.put(a+ctxDone, v.channel(0))
+	v.put(a+ctxDone, v.channel(0, nil))
 	if parent > 0 {
 		if d := v.get(parent + ctxDeadline); d != 0 && (due == 0 || d < due) {
 			due = d
@@ -52,10 +52,8 @@ func (s *image) cancelContexts(cancel word) {
 	if s.contextRoot == 0 {
 		return
 	}
-	for a := s.load(s.contextRoot); a != 0; a = s.load(a + ctxNext) {
-		if s.load(a+ctxErr) != 0 {
-			continue
-		}
+	link := s.contextRoot
+	for a := s.load(link); a != 0; a = s.load(link) {
 		var err word
 		if p := s.load(a + ctxParent); p > 0 {
 			err = s.load(p + ctxErr)
@@ -69,6 +67,13 @@ func (s *image) cancelContexts(cancel word) {
 		if err != 0 {
 			s.store(a+ctxErr, err)
 			s.store(s.load(a+ctxDone)+1, 1)
+			// A canceled context no longer needs clock or parent
+			// notifications. Its callers can still hold it or Done.
+			s.store(link, s.load(a+ctxNext))
+			s.store(a+ctxNext, 0)
+			s.store(a+ctxParent, 0)
+		} else {
+			link = a + ctxNext
 		}
 	}
 }

@@ -212,6 +212,9 @@ func (p *program) function(fn *ssa.Function) *function {
 	f.types = make([]types.Type, len(f.slots))
 	for value, i := range f.slots {
 		f.types[i] = value.Type()
+		if _, ok := value.(*ssa.Range); ok {
+			f.types[i] = opaque
+		}
 	}
 	f.sourceNames()
 	f.liveness()

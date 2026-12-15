@@ -17,6 +17,7 @@ type State uint32
 type word = int64
 
 type program struct {
+	backings     map[backing]*backing
 	scratchWords []byte
 	boundBlocks  int
 	contextRoot  word

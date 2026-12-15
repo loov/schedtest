@@ -457,12 +457,12 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		f.locals = append(f.locals, object{base, n, elem})
 		return stackBase + base
 	case *ssa.MakeMap:
-		return v.allocate(1, opaque)
+		return v.backingStore(1, mapStorage, i.Type().Underlying().(*types.Map).Elem())
 	case *ssa.Lookup:
 		return v.lookup(i)
 	case *ssa.Range:
 		addr := v.eval(i.X)
-		it := v.allocate(3, opaque)
+		it := v.backingStore(3, iteratorStorage, nil)
 		v.put(it, addr)
 		if addr != 0 {
 			v.put(it+1, v.get(addr))
@@ -471,7 +471,7 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 	case *ssa.Next:
 		return v.next(i)
 	case *ssa.MakeChan:
-		return v.channel(v.eval(i.Size))
+		return v.channel(v.eval(i.Size), i.Type().Underlying().(*types.Chan).Elem())
 	case *ssa.MakeClosure:
 		return v.pack(append([]word{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
 	case *ssa.MakeInterface:
