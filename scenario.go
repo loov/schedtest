@@ -12,15 +12,29 @@ import (
 // the return values of both calls.
 type Scenario struct{ *Run }
 
-// Go registers one actor.
-func (s *Scenario) Go(name string, fn func(*Actor)) {
-	a := s.Run.Go(fn)
+// Go registers an actor. A func() starts at a step named after the
+// actor. A func(*Actor) controls its own steps and choices.
+func (s *Scenario) Go(name string, fn any) {
+	var run func(*Actor)
+	switch f := fn.(type) {
+	case func():
+		run = func(a *Actor) {
+			if a.Step(name) {
+				f()
+			}
+		}
+	case func(*Actor):
+		run = f
+	default:
+		panic(fmt.Sprintf("schedtest: expected func() or func(*Actor), got %T", fn))
+	}
+	a := s.Run.Go(run)
 	a.name = name
 	a.exitOnStop = true
 }
 
 // Group registers n instances of the same actor in order.
-func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
+func (s *Scenario) Group(name string, n int, fn any) {
 	if n < 1 {
 		panic("schedtest: empty group")
 	}

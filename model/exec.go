@@ -343,6 +343,15 @@ func (v *vm) value(x ssa.Value) word {
 			return v.eval(i.X)
 		}
 		if uses := i.Referrers(); uses != nil && len(*uses) == 1 {
+			if call, ok := (*uses)[0].(*ssa.Call); ok {
+				switch intrinsic(call.Call.StaticCallee()) {
+				case "schedtest.Scenario.Go", "schedtest.Scenario.Group":
+					if sig, ok := i.X.Type().(*types.Signature); ok && sig.Results().Len() == 0 && (sig.Params().Len() == 0 || sig.Params().Len() == 1 && sig.Params().At(0).Type().String() == "*github.com/loov/schedtest.Actor") {
+						return v.eval(i.X)
+					}
+					panic("expected func() or func(*schedtest.Actor)")
+				}
+			}
 			if _, ok := (*uses)[0].(*ssa.Panic); ok {
 				return v.eval(i.X)
 			}

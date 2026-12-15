@@ -175,3 +175,30 @@ func TestProbe(t *testing.T){
  if _,err:=m.Explore(opts);err!=nil{t.Fatal(err)}
  if !maps.Equal(want,traces){t.Fatalf("native %%d, model %%d",len(want),len(traces))}
 }`
+
+func TestPlainActors(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		var n int
+		s.Group("add", 2, func() {
+			mu.Lock()
+			defer mu.Unlock()
+			n++
+		})
+		s.Go("check", func() {
+			mu.Lock()
+			defer mu.Unlock()
+			if n > 2 {
+				panic("too many increments")
+			}
+		})
+	}
+	native := schedtest.Test(t, setup)
+	if native.Runs != 6 {
+		t.Fatal(native)
+	}
+	copied := model.Test(t, setup, schedtest.VerifyReductions())
+	if !copied.Complete || copied.Steps <= native.Steps {
+		t.Fatal(copied)
+	}
+}

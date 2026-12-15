@@ -213,9 +213,18 @@ func (v *vm) call(i *ssa.Call) bool {
 		if count > 1 {
 			v.groups = append(v.groups, group{len(v.actors), len(v.actors) + int(count)})
 		}
+		fn := a[len(a)-1]
+		if fn == 0 {
+			panic("nil actor")
+		}
+		noArgs := len(v.list[v.values[fn][0]].fn.Params) == 0
 		for range count {
 			child := vm{image: v.image, t: &thread{gate: v.text[a[1]], variants: 1}}
-			child.invoke(a[len(a)-1], word(len(v.actors)+1))
+			if noArgs {
+				child.invoke(fn)
+			} else {
+				child.invoke(fn, word(len(v.actors)+1))
+			}
 			v.actors = append(v.actors, *child.t)
 		}
 	case "schedtest.Scenario.Invariant":
