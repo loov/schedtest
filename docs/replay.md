@@ -88,6 +88,10 @@ or a schedule of the same length with fewer actor switches,
 - `failure.WriteRegression(w, "counter", "TestLostUpdate", "newCounter")`
   writes a test for a new `_test.go` file. The zero-argument constructor
   must recreate the inputs and checks.
+- `failure.WriteScenario(w, "counter", "TestLostUpdate", "twoWriters", cfg)`
+  writes a test for a package-level scenario. It embeds the model
+  settings and reduced schedule. Keep the setup and any replacement
+  functions in the test package.
 - `schedtest.MinimizeInputs(input, smaller, run)` tries up to 256 smaller
   inputs, such as fewer readers. Return candidates in preference order
   from `smaller`. Rebuild the plan in `run` and return its exploration error.
@@ -153,4 +157,5 @@ and runs their original implementations. Use it only when those calls
 are safe in a test and actors can stop at explicit steps. Go controls
 locks, atomics and channels between steps. A different outcome can
 come from scheduling or a replacement. Replay rejects clock-driven
-scenarios, deadlocks and paths with no visible native step.
+scenarios, dynamic goroutines, automatic memory steps, deadlocks
+and paths with no visible native step.

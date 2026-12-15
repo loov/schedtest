@@ -122,7 +122,18 @@ func (f *Failure) Timeline() string {
 // WriteRegression emits a Go test that replays this failure against a
 // named, zero-argument plan constructor in the same package.
 func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) error {
-	for _, s := range []string{pkg, test, constructor} {
+	return f.writeTest(w, pkg, test, constructor, "schedtest.Test(t,"+constructor+"(),schedtest.WithOptions(opts))")
+}
+
+// WriteScenario writes a replay test for a named setup in the same
+// package. It includes the model settings and shortest known schedule.
+func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
+	call := fmt.Sprintf("cfg := %#v\ncfg.Check(t,%s,schedtest.WithOptions(opts))", cfg, setup)
+	return f.writeTest(w, pkg, test, setup, call)
+}
+
+func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
+	for _, s := range []string{pkg, test, setup} {
 		if !token.IsIdentifier(s) || s == "_" {
 			return fmt.Errorf("invalid Go identifier %q", s)
 		}
@@ -136,8 +147,9 @@ func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) er
 	src, err := format.Source([]byte(fmt.Sprintf(`package %s
  import("testing"; "github.com/loov/schedtest")
  func %s(t *testing.T){
- schedtest.Test(t,%s(),schedtest.WithOptions(schedtest.Options{Schedule:%q,MaxSteps:%d}))
- }`, pkg, test, constructor, Schedule(path), max(1000, len(path)))))
+ opts:=schedtest.Options{Schedule:%q,MaxSteps:%d}
+ %s
+ }`, pkg, test, Schedule(path), max(1000, len(path)), call)))
 	if err != nil {
 		return err
 	}

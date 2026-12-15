@@ -50,3 +50,17 @@ func TestCausalChain(t *testing.T) {
 		t.Fatal(chain)
 	}
 }
+
+func TestScenarioRegression(t *testing.T) {
+	f := Failure{Path: []Choice{{Actor: 2}, {Actor: 1}}, Shorter: []Choice{{Actor: 1}}}
+	var buf bytes.Buffer
+	cfg := ModelConfig{SharedMemory: true, Replace: map[string]string{"pkg.Work": "work"}}
+	if err := f.WriteScenario(&buf, "demo", "TestFound", "twoWriters", cfg); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"Schedule: \"1\"", "SharedMemory: true", "\"pkg.Work\": \"work\"", "cfg.Check(t, twoWriters"} {
+		if !strings.Contains(buf.String(), part) {
+			t.Fatal(buf.String())
+		}
+	}
+}
