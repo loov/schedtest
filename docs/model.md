@@ -29,10 +29,35 @@ func TestCounter(t *testing.T) {
 Import `sync`, `testing`, `github.com/loov/schedtest` and
 `github.com/loov/schedtest/model`. A named setup function also works.
 Allocate shared state in setup. Actors and callbacks can capture it.
-The setup function itself must have no captures. Put each inline
-scenario on its own line. To exercise native Go too, pass the same
-named setup to `schedtest.Test`. Compare outcomes across the two
-runners. Their schedules have different steps.
+Put each inline scenario on its own line. Use `model.Both(t, setup)`
+to run the same setup in `native` and `model` subtests. Compare outcomes
+across the two runners. Their schedules have different steps.
+
+Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`, `Fatal`
+and `Fatalf`. The interpreter stops at the first failure. Use integers,
+strings or booleans in messages. For tests shared with the native
+runner, use the [actor methods](goroutines.md).
+
+## Table tests
+
+Pass other inputs explicitly. For example, vary the number of workers
+without capturing the loop variable.
+
+```go
+for _, n := range []int{2, 3} {
+    model.TestCase(t, n, func(s *schedtest.Scenario, workers int) {
+        var c counter
+        s.Group("add", workers, func() { c.add() })
+        s.Invariant(func() bool { return c.n <= workers })
+    })
+}
+```
+
+Inputs can contain integers, booleans, strings, arrays and structs.
+A pointer input copies its target into the model. If the pointer has an
+`Invariant() bool` method, the model checks it after each step.
+[See a struct example](../model/case_test.go). Use `model.CompileCase`
+for direct control over the search.
 
 ## What runs
 
@@ -73,11 +98,22 @@ with exhaustive execution.
   works with timers. Every clock advance clears the sleep set.
 - `schedtest.PartialOrder` uses inferred heap access sets on clock-free
   machines. The interpreter probes up to 16 variants per operation.
-  Wider choices, allocations and condition operations conflict with
-  everything. Probing can cost more than it saves.
+  Operations on the same condition share a waiter set. If a step can
+  move heap addresses, the search compares both orders directly.
+  Wider choices conflict with everything. Probing can cost more than
+  it saves.
 - `schedtest.Symmetry` is available for groups whose initial registers
   and continuations match. A live actor index distinguishes members.
   A group of identical `func()` workers is a good starting point.
+
+## Check the interpreter
+
+`(model.Config{Compare: true}).Compile(setup)` checks each prefix
+against a second run with a full heap and stack copy. It compares
+readiness, frame positions, clock, failures and scalar setup fields.
+`Reference: true` runs the full-copy version alone. It keeps dead
+registers and unreachable objects and never merges prefixes. Use small
+inputs or a path budget. Both versions share instruction semantics.
 
 ## State storage
 
@@ -91,6 +127,21 @@ A state key includes the heap root and each actor's live registers,
 stack, pending calls and wait status. Changed pages update the path to
 the root. Backtracking reuses the saved root. Interned pages, values and
 snapshots remain in the machine until the search is discarded.
+
+## External calls
+
+Compilation lists unsupported operations with their source locations
+and call paths. To model a deterministic result, define a function in
+the test package with the same signature and name it explicitly.
+
+```go
+cfg := model.Config{Replace: map[string]string{"strconv.Itoa": "fixedCode"}}
+plan, err := cfg.Compile(setup)
+```
+
+The replacement applies only to this compilation. Check that the
+substitute covers every input the scenario can reach. Unused entries
+and signature mismatches fail compilation.
 
 ## Scope
 

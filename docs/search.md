@@ -27,8 +27,10 @@ t.Log(stats.Complete)
 
 A preemption switches away from an actor that could still run. Blocking
 and completion allow a free switch. This example starts at zero
-preemptions and tries up to two, preferring less frequent actor and label
-pairs. The seed breaks ties reproducibly. For one pass, use
+preemptions and tries up to two. Coverage tries less frequently visited
+choices first. It counts by actor and label, and includes the source
+location when the machine provides one. The seed breaks ties
+reproducibly. For one pass, use
 `schedtest.MaxPreemptions(2)`.
 
 - Check `Stats.Complete`. A path or time budget can stop a successful

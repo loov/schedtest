@@ -49,7 +49,7 @@ to run the files on disk. [Copied method tests](model.md) load their
 source directly and need no overlay.
 
 A reproduced failure still exits nonzero. Minimization tries deleting
-steps while preserving the violation or deadlock. The search stops after
+steps while preserving the failure. The search stops after
 at most 256 attempts, so the result may still contain unnecessary steps.
 A shorter prefix can strand a native waiter. In that case, provide a
 [Stop callback](goroutines.md#blocking-calls) so the search can try it.
@@ -74,6 +74,12 @@ if errors.As(err, &failure) {
 
 - `failure.WriteHTML(w)` writes a standalone report. It links fields to
   their last observed changes and can include private test data.
+  Copied methods also record synchronization events and draw blocked
+  actors and resources using [layout](https://github.com/loov/layout).
+- `failure.WriteWaitGraph(w)` writes just the SVG. A mutex points to its
+  last observed acquirer. Go permits a different goroutine to unlock
+  it. A condition has no owner. Inspect `failure.WaitFor` for the step
+  where the actor waited and the last signal or broadcast.
 - `failure.WriteRegression(w, "counter", "TestLostUpdate", "newCounter")`
   writes a test for a new `_test.go` file. The zero-argument constructor
   must recreate the inputs and checks.

@@ -1,8 +1,9 @@
 # Test goroutines
 
 Start with [a scenario](../README.md). Register one actor with
-`s.Go(name, fn)` or several with `s.Group(name, n, fn)`. Each actor runs
-until it blocks, returns or offers the scheduler another choice.
+`s.Go(fn)` or `s.Go(name, fn)`. Unnamed actors use their registration
+index, starting with `actor0`. Use `s.Group(name, n, fn)` for several
+actors. Each runs until it blocks, returns or offers another choice.
 
 A `func()` gets one step on entry. Use a `func(a *schedtest.Actor)` to
 choose your own steps. Go and Group check these two signatures at run
@@ -11,6 +12,9 @@ time. For schedules inside unmodified methods, use the same setup with
 
 - `a.Step("read")` waits for permission to perform the read.
 - `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.
+- `a.Fatal`, `a.Fatalf`, `a.Error` and `a.Errorf` all stop the path at the
+  first failure. Use these inside actors. Go requires `t.Fatal` to run
+  in the test goroutine.
 - `s.Invariant(ok)` checks the result after each step, once all goroutines
   have blocked or returned.
 
