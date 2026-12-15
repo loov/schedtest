@@ -61,7 +61,8 @@ func nativeRunner(p model.Machine, cfg ModelConfig, setup func(*Scenario), finis
 				return result, unavailable(i, c)
 			}
 			c.Label = label
-			if ref.Visible(state, c.Actor) {
+			if native, visible := ref.NativeStep(state, c.Actor); visible {
+				c.Label = native
 				route = append(route, c)
 			}
 			state = ref.Resume(state, c)
@@ -107,7 +108,13 @@ func sameOutcome(want, got error) bool {
 	}
 	var p *panicFailure
 	if errors.As(got, &p) {
-		return strings.HasSuffix(want.Error(), ": "+p.message) || strings.HasSuffix(want.Error(), ": "+strings.TrimPrefix(p.message, "panic: "))
+		message := strings.TrimPrefix(p.message, "panic: ")
+		if reason, ok := strings.CutPrefix(message, "invariant failed at "); ok {
+			var v Violation
+			return errors.As(want, &v) && (string(v) == reason || strings.HasSuffix(string(v), ": "+reason))
+		}
+		var fault Fault
+		return errors.As(want, &fault) && strings.HasSuffix(string(fault), ": "+p.message)
 	}
 	return failureSignature(want) == failureSignature(got)
 }

@@ -49,6 +49,7 @@ type program struct {
 	pages           map[page]word
 	blocks          []page
 	checks          []word
+	entryLabels     []string
 	groups          []group
 	sources         map[string][]string
 	labels          map[word]string
@@ -473,7 +474,7 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 			p.function(fn)
 		}
 	}
-	m := Machine{Visible: p.visible, Operations: p.operations, Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
+	m := Machine{NativeStep: p.nativeStep, Operations: p.operations, Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
 		p.mu.Lock()
 		defer p.mu.Unlock()

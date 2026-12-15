@@ -189,17 +189,20 @@ func (s *image) advanceWith(c scheduler.Choice, w *workspace) {
 
 // Named func() actors park at registration on both runners. Actors
 // taking *Actor only park on explicit Step and Choose in native Go.
-func (p *program) visible(state State, id int) bool {
+func (p *program) nativeStep(state State, id int) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	t := &p.images[state].actors[id]
 	if !t.started {
-		return len(t.top().fn.Params) == 0
+		return p.entryLabels[id], len(t.top().fn.Params) == 0
+	}
+	if t.variants == delivered {
+		return "", false
 	}
 	f := t.top()
 	switch f.ops[f.pc].call {
 	case "schedtest.Actor.Step", "schedtest.Actor.Choose":
-		return true
+		return t.gate, true
 	}
-	return false
+	return "", false
 }

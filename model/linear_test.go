@@ -100,3 +100,17 @@ func TestNativeReplacementMismatch(t *testing.T) {
 		t.Fatal(replay, e)
 	}
 }
+
+func TestGroupReplay(t *testing.T) {
+	m, err := (schedtest.ModelConfig{}).Compile(func(s *schedtest.Scenario) {
+		s.Group("worker", 2, func() { panic("failed") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	r, e := m.ReplayNative(t, err)
+	if e != nil || !r.Reproduced {
+		t.Fatal(e, r)
+	}
+}

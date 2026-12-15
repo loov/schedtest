@@ -416,7 +416,12 @@ func (v *vm) call(i *ssa.Call) bool {
 			panic("nil actor")
 		}
 		noArgs := len(v.list[v.values[fn][0]].fn.Params) == 0
-		for range count {
+		for index := range count {
+			entry := v.text[label]
+			if name == "schedtest.Scenario.Group" {
+				entry = fmt.Sprintf("%s[%d]", entry, index)
+			}
+			v.entryLabels = append(v.entryLabels, entry)
 			child := vm{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
 			if noArgs {
 				child.invoke(fn)
