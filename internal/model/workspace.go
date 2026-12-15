@@ -7,6 +7,8 @@ import "slices"
 // its register file. Invariants and timer callbacks have separate stacks.
 type workspace struct {
 	cache     transitions
+	starts    []bool
+	conflict  bool
 	record    *transitions
 	frames    []frame
 	registers [][]word

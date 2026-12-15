@@ -2,6 +2,7 @@ package model_test
 
 import (
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -248,4 +249,51 @@ func TestParallelLaneWalk(t *testing.T) {
 		}
 	}
 	m.Search(t, schedtest.Options{Symmetry: true, DPOR: true, Verify: true})
+}
+
+func TestIndependentEntry(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 3)
+		var mu sync.Mutex
+		for id := range worker(3) {
+			s.Go("worker", func() { mu.Lock(); slots[id]++; mu.Unlock() })
+		}
+		model.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := m.Search(t, schedtest.Options{Symmetry: true})
+	reduced := m.Search(t, schedtest.Options{Symmetry: true, PartialOrder: true})
+	if reduced.Steps >= base.Steps {
+		t.Fatal(base, reduced)
+	}
+}
+
+func TestEntryDependency(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		var mu sync.Mutex
+		var ready bool
+		for id := range worker(2) {
+			s.Go("worker", func() {
+				before := ready
+				mu.Lock()
+				slots[id]++
+				ready = true
+				if before {
+					panic("late start")
+				}
+				mu.Unlock()
+			})
+		}
+		model.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{Symmetry: true, PartialOrder: true})
+	if err == nil || !strings.Contains(err.Error(), "late start") {
+		t.Fatal(err)
+	}
 }

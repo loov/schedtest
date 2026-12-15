@@ -66,15 +66,17 @@ type Machine[S comparable] struct {
 	Representative func(S, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
-	Access       func(S, int) Access
-	Mutation     *Mutation[S] // optional generated in-place transitions
-	bound        *boundObservers[S]
-	seenOnResume func(S) bool
-	stateID      func(S) uint32
-	walkFactory  func(Machine[S]) Machine[S]
-	forkWalk     func(S) Machine[S]
-	leave        func(S)
-	storage      func() (int64, int64, int64)
+	Access        func(S, int) Access
+	Mutation      *Mutation[S] // optional generated in-place transitions
+	bound         *boundObservers[S]
+	seenOnResume  func(S) bool
+	stateID       func(S) uint32
+	walkFactory   func(Machine[S]) Machine[S]
+	startTogether func() bool
+	startConflict func() bool
+	forkWalk      func(S) Machine[S]
+	leave         func(S)
+	storage       func() (int64, int64, int64)
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -135,7 +137,11 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.DynamicOrder && (m.Actors > 64 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
 		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without other reductions")
 	}
-	if opts.PartialOrder && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || opts.Symmetry || (m.Delay != nil && m.ClockAccess == nil)) {
+	together := opts.PartialOrder && opts.Symmetry
+	if together && (opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || opts.Schedule != "" || opts.Compact || m.walkFactory == nil) {
+		return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
+	}
+	if opts.PartialOrder && !together && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || (m.Delay != nil && m.ClockAccess == nil)) {
 		return Stats{}, fmt.Errorf("schedtest: partial order requires access information for actors and any clock, at most 64 actors and no other reduction")
 	}
 	if opts.Symmetry && (m.Canonical == nil || opts.Exhaustive) {
@@ -170,8 +176,17 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.Symmetry && !opts.DPOR && !opts.Verify && opts.Graph == nil && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
 	}
+	if together {
+		opts.PartialOrder = false
+		if m.startTogether == nil || !m.startTogether() {
+			return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires cacheable lane steps")
+		}
+	}
 	if opts.Storage != nil && m.StorageBytes != nil {
 		defer func() {
+			if together && m.startConflict() {
+				return
+			}
 			if m.storage != nil {
 				program, visited, cache := m.storage()
 				opts.Storage(StorageStats{program, visited, cache})
@@ -246,6 +261,11 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		err = x.parallel()
 	} else {
 		err = x.walk()
+	}
+	if together && m.startConflict() {
+		// Discard the speculative walk and its visited keys. The ordinary
+		// symmetry search explores every ordering of actor registration.
+		return replay.Explore(opts)
 	}
 	if err == nil && x.stats.Complete && m.Eventually != nil {
 		x.path, err = m.progress(opts)

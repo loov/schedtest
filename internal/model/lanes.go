@@ -376,6 +376,18 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	var keys [65]word
 	root.orbitKey(&path[0], nil, keys[:0])
 	m := Machine{Actors: len(path[0].s.actors)}
+	// Move lock intents ahead of other work only while the words
+	// read on entry stay immutable. Every cached write first runs
+	// through put on a cache miss, under the same dependency guard.
+	l := p.indexed
+	m.StartTogether = func() bool {
+		if work.cache.byEntry == nil || root.delay() != 0 || len(root.timers) != 0 || len(root.actors) > 64 {
+			return false
+		}
+		work.starts = make([]bool, len(root.flat))
+		return true
+	}
+	m.StartConflict = func() bool { return work.conflict }
 	m.Fork = func(d State) Machine {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -417,6 +429,22 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 			tr.apply(n, c.Actor)
 		} else {
 			layout = work.step(n, prev.s, c, k)
+			if work.starts != nil && (c.Actor < 0 || len(n.timers) > 0) {
+				work.conflict = true
+			}
+			if work.starts != nil && int(d) < l.n {
+				if work.record == nil || n.failure != "" || n.actors[c.Actor].mutex == 0 || n.actors[c.Actor].gate != "lock" || len(n.objects) != n.fixed || !slices.Equal(n.flat, prev.s.flat) {
+					work.conflict = true
+				} else {
+					for _, addr := range work.record.touched {
+						if addr >= word(len(work.starts)) {
+							work.conflict = true
+							break
+						}
+						work.starts[addr] = true
+					}
+				}
+			}
 		}
 		key := n.orbitKey(e, prev, keys[:0])
 		if key == nil {
@@ -431,7 +459,12 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		return d + 1
 	}
 	m.Seen = func(d State) bool { return path[d].known }
-	m.Representative = func(d State, i int) bool { return path[d].skip&(1<<i) == 0 }
+	m.Representative = func(d State, i int) bool {
+		if work.starts != nil && int(d) < l.n {
+			return i == l.first+int(d)
+		}
+		return path[d].skip&(1<<i) == 0
+	}
 	m.Offer = func(d State, i int) (string, int) {
 		s := path[d].s
 		if s.flat == nil || p.guarded || p.hasBacking {
@@ -441,6 +474,9 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		return s.offer(i)
 	}
 	m.Check = func(d State) error {
+		if work.conflict {
+			return fmt.Errorf("actor entry depends on mutable state")
+		}
 		if path[d].known {
 			return nil
 		}

@@ -120,7 +120,13 @@ with exhaustive execution.
   Operations on the same condition share a waiter set. If a step can
   move heap addresses, the search compares both orders directly.
   Wider choices conflict with everything. Probing can cost more than
-  it saves.
+  it saves. With `Symmetry` and indexed lanes, a serial search instead
+  moves independent lane entry steps up to the first mutex lock.
+  If an entry changes memory or a later step writes an entry input,
+  the search restarts with symmetry alone. This requires cacheable
+  steps, no tracing and an unlimited path count.
+  Use `Options.Storage` to see the bytes retained by interned data,
+  the visited index and cached transitions separately.
 - `schedtest.DPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
   including on timed models. A clock advance wakes all sleeping choices.
   Try it when actors update disjoint slots.
