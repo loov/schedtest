@@ -11,23 +11,36 @@ import (
 // Address collisions add dependencies. Heap compaction can renumber
 // dynamic objects, so compare successors directly in that case.
 func (s *image) access(actor int) scheduler.Access {
-	if s.guarded {
+	if s.contexts {
 		return scheduler.Access{Unknown: true}
 	}
 	label, count := s.offer(actor)
-	if count == 0 {
-		t := s.actors[actor]
-		var guard scheduler.Access
-		if t.wake > s.now {
-			guard.Read |= clockBit
+	t := &s.actors[actor]
+	var a scheduler.Access
+	if t.wake > s.now {
+		a.Read |= clockBit
+	}
+	for _, addr := range []word{t.cond, t.mutex, t.signal} {
+		if addr != 0 {
+			a.Read |= 1 << (addr % 64)
 		}
-		if t.cond != 0 {
-			guard.Read |= 1 << (t.cond % 64)
+	}
+	if t.variants == communication {
+		cases, _ := s.parked(t).endpoints()
+		for _, c := range cases {
+			if c.addr == 0 {
+				continue
+			}
+			a.Read |= 1<<((c.addr+1)%64) | 1<<((c.addr+2)%64)
+			// A rendezvous can update two actors and withdraw all cases of
+			// the peer's select. Compare both orders before commuting it.
+			if s.load(c.addr) == 0 {
+				a.Probe = true
+			}
 		}
-		if t.mutex != 0 {
-			guard.Read |= 1 << (t.mutex % 64)
-		}
-		return guard
+	}
+	if count == 0 || a.Probe {
+		return a
 	}
 	if count > 16 {
 		return scheduler.Access{Unknown: true}
@@ -35,7 +48,6 @@ func (s *image) access(actor int) scheduler.Access {
 	if len(s.objects) != s.fixed {
 		return scheduler.Access{Probe: true}
 	}
-	var a scheduler.Access
 	for variant := range count {
 		n := s.fork(actor)
 		n.tracking = &a

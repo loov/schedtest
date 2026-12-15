@@ -9,13 +9,38 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// Eight dependency bits per map distinguish individual keys. Operations
+// that observe the entire map conflict with every bucket.
+func mapKey(addr, key word) uint64 { return 1 << ((addr*8 + (key & 7)) & 63) }
+func mapAll(addr word) uint64      { return 255 << ((addr * 8) & 63) }
+
+func (v *vm) mapRead(addr word, mask uint64) word {
+	if v.tracking == nil {
+		return v.get(addr)
+	}
+	prior := v.tracking.Read
+	x := v.get(addr)
+	v.tracking.Read = prior | mask
+	return x
+}
+
+func (v *vm) mapWrite(addr, x word, mask uint64) {
+	if v.tracking == nil {
+		v.put(addr, x)
+		return
+	}
+	prior := v.tracking.Write
+	v.put(addr, x)
+	v.tracking.Write = prior | mask
+}
+
 // The map handle points to an interned, sorted list of key/value pairs.
 // An update replaces the list, so forks can share every earlier version.
 func (v *vm) entries(addr word) []word {
 	if addr == 0 {
 		return nil
 	}
-	return v.values[v.get(addr)]
+	return v.values[v.mapRead(addr, mapAll(addr))]
 }
 
 func (v *vm) find(data []word, key word, typ types.Type) (int, bool) {
@@ -44,8 +69,9 @@ func (v *vm) update(m, key, val ssa.Value) {
 		}
 		return
 	}
-	data := v.entries(addr)
 	k := v.eval(key)
+	mask := mapKey(addr, k)
+	data := v.values[v.mapRead(addr, mask)]
 	i, found := v.find(data, k, key.Type())
 	if val == nil && !found {
 		return
@@ -60,15 +86,19 @@ func (v *vm) update(m, key, val ssa.Value) {
 		data = slices.Insert(data, i, k, v.eval(val))
 	}
 	if len(data) == 0 {
-		v.put(addr, 0)
+		v.mapWrite(addr, 0, mask)
 	} else {
-		v.put(addr, v.pack(data...))
+		v.mapWrite(addr, v.pack(data...), mask)
 	}
 }
 
 func (v *vm) lookup(i *ssa.Lookup) word {
-	data := v.entries(v.eval(i.X))
-	j, ok := v.find(data, v.eval(i.Index), i.Index.Type())
+	addr, k := v.eval(i.X), v.eval(i.Index)
+	var data []word
+	if addr != 0 {
+		data = v.values[v.mapRead(addr, mapKey(addr, k))]
+	}
+	j, ok := v.find(data, k, i.Index.Type())
 	var x word
 	if ok {
 		x = data[j+1]

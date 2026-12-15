@@ -486,7 +486,7 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		it := v.backingStore(3, iteratorStorage, nil)
 		v.put(it, addr)
 		if addr != 0 {
-			v.put(it+1, v.get(addr))
+			v.put(it+1, v.mapRead(addr, mapAll(addr)))
 		}
 		return it
 	case *ssa.Next:

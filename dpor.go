@@ -55,10 +55,16 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 	if m.Delay != nil {
 		width++
 	}
-	if prior, ok := memo[s]; ok {
+	key := s
+	if x.opts.Symmetry {
+		key = m.Canonical(s)
+	}
+	if prior, ok := memo[key]; ok {
 		x.finish()
 		// A summary in progress says nothing about the rest of the cycle.
-		if prior == nil {
+		// Symmetric visits can rename actors and addresses. A summary
+		// indexed by the earlier actor numbers cannot justify pruning.
+		if prior == nil || x.opts.Symmetry {
 			prior = make(footprint, width)
 			for i := range prior {
 				prior[i].Unknown = true
@@ -66,7 +72,7 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 		}
 		return prior, true, nil
 	}
-	memo[s] = nil
+	memo[key] = nil
 	effects := make(footprint, width)
 	var enabled uint64
 	for i := range m.Actors {
@@ -134,6 +140,6 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 			pending = enabled &^ (1 << id)
 		}
 	}
-	memo[s] = effects
+	memo[key] = effects
 	return effects, true, nil
 }

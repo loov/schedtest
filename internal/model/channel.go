@@ -129,6 +129,14 @@ func (v *vm) delivered(c endpoint, x word, ok bool) {
 
 func (v *vm) communicate() bool {
 	if !v.setup && v.park("channel", communication) {
+		if v.tracking != nil {
+			cases, _ := v.endpoints()
+			for _, c := range cases {
+				if c.addr != 0 && v.load(c.addr) == 0 {
+					v.tracking.Probe = true
+				}
+			}
+		}
 		return true
 	}
 	ready := v.transfers()

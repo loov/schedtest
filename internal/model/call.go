@@ -93,7 +93,7 @@ func (v *vm) builtin(name string, args []ssa.Value) word {
 			return word(len(v.entries(addr)) / 2)
 		case "clear":
 			if addr != 0 {
-				v.put(addr, 0)
+				v.mapWrite(addr, 0, mapAll(addr))
 			}
 		case "delete":
 			v.update(x, args[1], nil)

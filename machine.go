@@ -122,8 +122,8 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if err := checkValue(reflect.TypeFor[S]()); err != nil {
 		return Stats{}, err
 	}
-	if opts.DPOR && (m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || m.Eventually != nil || opts.Workers > 1 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.DynamicOrder || opts.Compact || opts.policy()) {
-		return Stats{}, fmt.Errorf("schedtest: DPOR requires serial safety exploration, access sets for all choices, at most 64 actors including the clock and no other reductions")
+	if opts.DPOR && (m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || m.Eventually != nil || opts.Workers > 1 || opts.Exhaustive || opts.PartialOrder || opts.DynamicOrder || opts.Compact || opts.policy()) {
+		return Stats{}, fmt.Errorf("schedtest: DPOR requires serial safety exploration, access sets for all choices, at most 64 actors including the clock and only optional symmetry")
 	}
 	if opts.DynamicOrder && (m.Actors > 64 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
 		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without other reductions")
@@ -160,7 +160,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
 	replay := m
-	if opts.Symmetry && !opts.Verify && opts.Graph == nil && opts.Workers <= 1 && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
+	if opts.Symmetry && !opts.DPOR && !opts.Verify && opts.Graph == nil && opts.Workers <= 1 && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
 	}
 	if opts.MaxBytes != 0 {

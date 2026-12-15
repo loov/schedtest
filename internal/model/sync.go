@@ -43,6 +43,10 @@ func (v *vm) guard(addr word, name string, guard int) bool {
 		return false
 	}
 	if v.park(name, guard) {
+		// Queuing a writer changes the readiness of every reader.
+		if guard == writeLock && v.tracking != nil {
+			v.tracking.Write |= 1 << (addr % 64)
+		}
 		v.t.mutex = addr
 		return true
 	}
