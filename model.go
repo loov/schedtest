@@ -44,13 +44,33 @@ func Replacement(fn any) string {
 // Compile loads the source of a named or inline scenario.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 	plan, err := model.Config(cfg).Compile(setup, reflect.Value{})
-	return modelMachine(plan), err
+	m := modelMachine(plan)
+	if err == nil {
+		m.native = nativeRunner(plan, cfg, setup, nil)
+	}
+	return m, err
 }
 
 // CompileCase builds a copied scenario with a fixed input value.
 func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState], error) {
 	plan, err := model.Config{}.Compile(setup, reflect.ValueOf(input))
-	return modelMachine(plan), err
+	m := modelMachine(plan)
+	if err == nil {
+		saved := reflect.ValueOf(input)
+		if saved.Kind() == reflect.Pointer {
+			saved = reflect.ValueOf(saved.Elem().Interface())
+		}
+		m.native = nativeRunner(plan, ModelConfig{}, func(s *Scenario) {
+			x := input
+			if reflect.TypeOf(input).Kind() == reflect.Pointer {
+				copy := reflect.New(saved.Type())
+				copy.Elem().Set(saved)
+				x = copy.Interface().(T)
+			}
+			setup(s, x)
+		}, nil)
+	}
+	return m, err
 }
 
 func modelMachine(p model.Machine) Machine[ModelState] {

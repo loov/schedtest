@@ -52,4 +52,48 @@ func TestMissedRead(t *testing.T) {
 	if !errors.As(err, &violation) {
 		t.Fatal(err)
 	}
+	replay, e := m.ReplayNative(t, err)
+	if e != nil || !replay.Reproduced {
+		t.Fatal(replay, e)
+	}
+}
+
+func TestNativeProjection(t *testing.T) {
+	m, err := (schedtest.ModelConfig{}).Compile(func(s *schedtest.Scenario) {
+		var count atomic.Int32
+		s.Go(func(a *schedtest.Actor) {
+			a.Step("start")
+			count.Add(1)
+			if a.Choose("pick", 2) == 1 && count.Load() == 1 {
+				panic("selected")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	r, e := m.ReplayNative(t, err)
+	if e != nil || !r.Reproduced || r.Schedule != "0,0.1" {
+		t.Fatal(e, r)
+	}
+}
+
+func TestNativeReplacementMismatch(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
+	m, err := cfg.Compile(func(s *schedtest.Scenario) {
+		s.Go(func() {
+			if externalCode() == "fixed" {
+				panic("substitute")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	replay, e := m.ReplayNative(t, err)
+	if e != nil || replay.Reference == nil || replay.Native != nil || replay.Reproduced || len(replay.Replacements) != 1 {
+		t.Fatal(replay, e)
+	}
 }

@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"testing"
 
 	"github.com/loov/schedtest/internal/model"
 )
@@ -61,17 +62,33 @@ func CompileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 		return Machine[ModelState]{}, err
 	}
 	m := modelMachine(p)
-	m.Terminal = func(state ModelState) error {
-		if err := p.Terminal(state); err != nil {
-			return err
-		}
-		var calls []Operation[I, O]
-		p.Operations(state, reflect.ValueOf(&calls).Elem())
+	check := func(calls []Operation[I, O]) error {
 		_, err := Linearize(initial, calls, step)
 		if err != nil {
 			return fmt.Errorf("%w: %+v", err, calls)
 		}
 		return nil
+	}
+	m.native = func(t *testing.T, f *Failure) (NativeReplay, error) {
+		h := new(History[I, O])
+		return nativeRunner(p, cfg, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
+	}
+	terminal := func(plan model.Machine) func(ModelState) error {
+		return func(state ModelState) error {
+			if err := plan.Terminal(state); err != nil {
+				return err
+			}
+			var calls []Operation[I, O]
+			plan.Operations(state, reflect.ValueOf(&calls).Elem())
+			return check(calls)
+		}
+	}
+	m.Terminal = terminal(p)
+	ref := p.Reference
+	p.Reference = func() model.Machine {
+		plan := ref()
+		plan.Terminal = terminal(plan)
+		return plan
 	}
 	return m, nil
 }

@@ -9,6 +9,8 @@ import (
 
 // Machine supplies transitions and observations to the public search API.
 type Machine struct {
+	Reference      func() Machine
+	Visible        func(State, int) bool
 	Operations     func(State, reflect.Value)
 	Symmetry       string
 	Project        func(State) State

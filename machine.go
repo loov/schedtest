@@ -25,6 +25,7 @@ type Access = scheduler.Access
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[S comparable] struct {
+	native         replayFunc
 	symmetryReason string
 	project        func(S) S
 	// CompiledBlocks counts straight-line register blocks linked by the test overlay.

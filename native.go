@@ -1,0 +1,112 @@
+package schedtest
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/loov/schedtest/internal/model"
+)
+
+// NativeReplay describes one replay with the real Go implementation.
+// Reproduced means the native failure matches the modeled one. A mismatch
+// can also mean Go ran operations in a different order between steps.
+type NativeReplay struct {
+	Reference    error
+	Schedule     string
+	Replacements []string
+	Native       error
+	Reproduced   bool
+}
+
+// ReplayNative projects a failing copied schedule onto actor entry,
+// Step and Choose. The scenario runs again, including real external calls.
+// Use only with scenarios that can stop between explicit steps.
+func (m Machine[S]) ReplayNative(t *testing.T, failure error) (NativeReplay, error) {
+	t.Helper()
+	var f *Failure
+	if !errors.As(failure, &f) || m.native == nil {
+		return NativeReplay{}, fmt.Errorf("schedtest: expected a copied scenario failure")
+	}
+	return m.native(t, f)
+}
+
+type replayFunc func(*testing.T, *Failure) (NativeReplay, error)
+
+func nativeRunner(p model.Machine, cfg ModelConfig, setup func(*Scenario), finish func() error) replayFunc {
+	return func(t *testing.T, f *Failure) (NativeReplay, error) {
+		var result NativeReplay
+		for key := range cfg.Replace {
+			result.Replacements = append(result.Replacements, key)
+		}
+		slices.Sort(result.Replacements)
+		var deadlock Deadlock
+		if p.Delay != nil || errors.As(f.Cause, &deadlock) {
+			return result, fmt.Errorf("schedtest: native projection does not support timers or deadlocks")
+		}
+		// Use the full-copy runner for projection. A mismatch here
+		// precedes any differences introduced by the native runtime.
+		ref := p.Reference()
+		var route []Choice
+		state := ref.Initial
+		for i, c := range f.reproducer() {
+			if c.Actor < 0 || c.Actor >= p.Actors {
+				return result, unavailable(i, c)
+			}
+			label, n := ref.Offer(state, c.Actor)
+			if c.Variant < 0 || c.Variant >= n {
+				return result, unavailable(i, c)
+			}
+			c.Label = label
+			if ref.Visible(state, c.Actor) {
+				route = append(route, c)
+			}
+			state = ref.Resume(state, c)
+			if result.Reference = ref.Check(state); result.Reference != nil {
+				break
+			}
+		}
+		if result.Reference == nil {
+			result.Reference = ref.Terminal(state)
+		}
+		if !sameOutcome(f.Cause, result.Reference) {
+			return result, fmt.Errorf("schedtest: full-copy replay disagrees with model: %v", result.Reference)
+		}
+		if len(route) == 0 {
+			return result, fmt.Errorf("schedtest: no visible native step")
+		}
+		result.Schedule = Schedule(route)
+		var actual []Choice
+		_, result.Native = Explore(t, setup, Options{Schedule: result.Schedule, MaxSteps: len(route), Trace: func(path []Choice) { actual = path }})
+		if len(actual) != len(route) {
+			return result, fmt.Errorf("schedtest: native replay stopped after %d of %d steps", len(actual), len(route))
+		}
+		for i, c := range actual {
+			if c.Actor != route[i].Actor || c.Variant != route[i].Variant || c.Label != route[i].Label {
+				return result, fmt.Errorf("schedtest: native step %d changed from %s to %s", i+1, route[i], c)
+			}
+		}
+		if result.Native == nil && finish != nil {
+			result.Native = finish()
+		}
+		result.Reproduced = sameOutcome(f.Cause, result.Native)
+		return result, nil
+	}
+}
+
+func sameOutcome(want, got error) bool {
+	if got == nil {
+		return false
+	}
+	var failure *Failure
+	if errors.As(got, &failure) {
+		got = failure.Cause
+	}
+	var p *panicFailure
+	if errors.As(got, &p) {
+		return strings.HasSuffix(want.Error(), ": "+p.message) || strings.HasSuffix(want.Error(), ": "+strings.TrimPrefix(p.message, "panic: "))
+	}
+	return failureSignature(want) == failureSignature(got)
+}

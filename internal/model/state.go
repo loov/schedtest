@@ -462,12 +462,13 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 			p.function(fn)
 		}
 	}
-	m := Machine{Operations: p.operations, Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
+	m := Machine{Visible: p.visible, Operations: p.operations, Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		return p.images[state].offer(id)
 	}
+	m.Reference = func() Machine { return build(root, Config{Reference: true}, a) }
 	m.StorageBytes = func() int64 {
 		p.mu.Lock()
 		defer p.mu.Unlock()
