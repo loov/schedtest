@@ -199,15 +199,17 @@ type operands struct {
 }
 
 type function struct {
-	id    word
-	fn    *ssa.Function
-	code  []ssa.Instruction
-	ops   []operands
-	live  [][]uint64
-	names []string
-	types []types.Type
-	slots map[ssa.Value]int
-	start map[*ssa.BasicBlock]int
+	fast     []instruction
+	literals []word
+	id       word
+	fn       *ssa.Function
+	code     []ssa.Instruction
+	ops      []operands
+	live     [][]uint64
+	names    []string
+	types    []types.Type
+	slots    map[ssa.Value]int
+	start    map[*ssa.BasicBlock]int
 }
 
 func (p *program) function(fn *ssa.Function) *function {
@@ -283,6 +285,9 @@ func (p *program) function(fn *ssa.Function) *function {
 		case *ssa.Index:
 			op.size, op.total = width(i.Type()), width(i.X.Type())
 		}
+	}
+	if !p.reference {
+		p.lower(f)
 	}
 	return f
 }

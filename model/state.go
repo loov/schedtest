@@ -16,6 +16,7 @@ type State uint32
 type word = int64
 
 type program struct {
+	reference bool
 	analysis
 	mu              sync.Mutex
 	scratch         []byte
@@ -309,7 +310,9 @@ func (v *vm) part(x, total, start, n word) word {
 }
 
 func initialize(root *ssa.Function, flat bool, a analysis) *image {
-	p := &program{analysis: a,
+	p := &program{
+		reference: flat,
+		analysis:  a,
 		funcs:     map[*ssa.Function]*function{},
 		strings:   map[string]word{},
 		tuples:    map[string]word{},

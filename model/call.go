@@ -201,7 +201,8 @@ func (v *vm) call(i *ssa.Call) bool {
 		v.violation = true
 		return true
 	}
-	a := v.args(c.Args)
+	var buf [6]word
+	a := v.arguments(buf[:0], c.Args)
 	if v.tracking != nil && strings.HasPrefix(name, "sync.Cond.") {
 		// Wait, Signal and Broadcast all change the same waiter set.
 		v.tracking.Write |= 1 << (a[0] % 64)

@@ -61,33 +61,39 @@ func (v *vm) invoke(fn word, args ...word) {
 }
 
 func (v *vm) args(xs []ssa.Value) []word {
-	data := make([]word, len(xs))
-	for i, x := range xs {
-		data[i] = v.eval(x)
+	return v.arguments(nil, xs)
+}
+func (v *vm) arguments(dst []word, xs []ssa.Value) []word {
+	for _, x := range xs {
+		dst = append(dst, v.eval(x))
 	}
-	return data
+	return dst
+}
+
+func (p *program) constant(x *ssa.Const) word {
+	if x.IsNil() || x.Value == nil {
+		return 0
+	}
+	switch x.Value.Kind() {
+	case constant.Bool:
+		return flag(constant.BoolVal(x.Value))
+	case constant.String:
+		return p.str(constant.StringVal(x.Value))
+	case constant.Int:
+		if n, ok := constant.Int64Val(x.Value); ok {
+			return n
+		}
+		if n, ok := constant.Uint64Val(x.Value); ok {
+			return word(n)
+		}
+	}
+	panic("unsupported constant " + x.String())
 }
 
 func (v *vm) eval(x ssa.Value) word {
 	switch x := x.(type) {
 	case *ssa.Const:
-		if x.IsNil() || x.Value == nil {
-			return 0
-		}
-		switch x.Value.Kind() {
-		case constant.Bool:
-			return flag(constant.BoolVal(x.Value))
-		case constant.String:
-			return v.str(constant.StringVal(x.Value))
-		case constant.Int:
-			if n, ok := constant.Int64Val(x.Value); ok {
-				return n
-			}
-			if n, ok := constant.Uint64Val(x.Value); ok {
-				return word(n)
-			}
-		}
-		panic("unsupported constant " + x.String())
+		return v.constant(x)
 	case *ssa.Function:
 		return v.pack(v.function(x).id)
 	case *ssa.Global:
@@ -238,6 +244,54 @@ func (v *vm) run() {
 			panic("no scheduling point within 1048576 instructions")
 		}
 		f := v.t.top()
+		if !v.reference {
+			op := f.fast[f.pc]
+			switch op.kind {
+			case slow:
+			case address, fieldLoad:
+				base := f.operand(op.x)
+				if base == 0 {
+					panic("nil field address")
+				}
+				addr := base + word(op.y)
+				f.regs[op.dst] = addr
+				f.pc++
+				if op.kind == fieldLoad && steps < 1<<20 {
+					f.regs[f.fast[f.pc].dst] = v.get(addr)
+					f.pc++
+					steps++
+				}
+				continue
+			case loadWord:
+				f.regs[op.dst] = v.get(f.operand(op.x))
+			case storeWord:
+				v.put(f.operand(op.x), f.operand(op.y))
+			case equal:
+				f.regs[op.dst] = flag(f.operand(op.x) == f.operand(op.y))
+			case unequal:
+				f.regs[op.dst] = flag(f.operand(op.x) != f.operand(op.y))
+			case lock:
+				if v.lock(f.operand(op.x)) {
+					return
+				}
+			case unlock:
+				v.unlock(f.operand(op.x))
+			case jump:
+				f.pc = int(op.dst)
+				continue
+			case branch:
+				if f.operand(op.x) != 0 {
+					f.pc = int(op.dst)
+				} else {
+					f.pc = int(op.y)
+				}
+				continue
+			}
+			if op.kind != slow {
+				f.pc++
+				continue
+			}
+		}
 		ins := f.code[f.pc]
 		switch i := ins.(type) {
 		case *ssa.Jump:
@@ -286,12 +340,12 @@ func (v *vm) run() {
 			}
 			f.defers = f.defers[:n-1]
 		case *ssa.Return:
-			results := v.args(i.Results)
 			var x word
-			if len(results) == 1 {
-				x = results[0]
-			} else if len(results) > 1 {
-				x = v.pack(results...)
+			if len(i.Results) == 1 {
+				x = v.eval(i.Results[0])
+			} else if len(i.Results) > 1 {
+				var buf [4]word
+				x = v.pack(v.arguments(buf[:0], i.Results)...)
 			}
 			v.t.stack = v.t.stack[:f.base]
 			v.t.frames = v.t.frames[:len(v.t.frames)-1]
