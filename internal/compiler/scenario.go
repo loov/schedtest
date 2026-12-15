@@ -22,6 +22,7 @@ type group struct {
 }
 
 type scenario struct {
+	setup    bool
 	timed    bool
 	name     string
 	groups   []group
@@ -58,7 +59,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 	if fn.Recv != nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Scenario" || sig.Results().Len() != 0 {
 		s.fail(fn, "expected func(*schedtest.Scenario)")
 	}
-	q := scenario{name: fn.Name.Name}
+	q := scenario{name: fn.Name.Name, setup: true}
 	world := program{queued: marked(fn.Doc, "queued"), source: s, world: lowerFirst(q.name) + "World", names: map[types.Object]string{}}
 	for _, st := range fn.Body.List {
 		if alloc, ok := st.(*ast.AssignStmt); ok && q.count == 0 {
@@ -278,6 +279,9 @@ func (q *scenario) write(b *bytes.Buffer) {
 			fmt.Fprintf(b, "Timer%d time.Duration\n", g.start)
 		}
 		fmt.Fprintf(b, "A%d [%d]%sFrame\n", j, g.n, g.actor.name)
+	}
+	if q.setup {
+		fmt.Fprintf(b, "}\nfunc init(){schedtest.RegisterPlan(%s,new%s)\n", q.name, upperFirst(q.name))
 	}
 	fmt.Fprintf(b, "}\nfunc new%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", upperFirst(q.name), state, state, q.count)
 	for _, a := range p.allocations {

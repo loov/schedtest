@@ -317,6 +317,9 @@ type deliveryState struct {
 	A2    [1]deliveryActor2Frame
 }
 
+func init() {
+	schedtest.RegisterPlan(Delivery, newDelivery)
+}
 func newDelivery() schedtest.Plan[deliveryState] {
 	var plan schedtest.Plan[deliveryState]
 	plan.Actors = 3
@@ -731,6 +734,9 @@ type handoffState struct {
 	A2    [1]handoffActor2Frame
 }
 
+func init() {
+	schedtest.RegisterPlan(Handoff, newHandoff)
+}
 func newHandoff() schedtest.Plan[handoffState] {
 	var plan schedtest.Plan[handoffState]
 	plan.Actors = 3
@@ -1224,6 +1230,9 @@ type pipelineState struct {
 	A1    [1]pipelineActor1Frame
 }
 
+func init() {
+	schedtest.RegisterPlan(Pipeline, newPipeline)
+}
 func newPipeline() schedtest.Plan[pipelineState] {
 	var plan schedtest.Plan[pipelineState]
 	plan.Actors = 2

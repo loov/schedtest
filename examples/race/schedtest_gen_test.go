@@ -93,6 +93,9 @@ type counterState struct {
 	A0    [4]counterActor0Frame
 }
 
+func init() {
+	schedtest.RegisterPlan(Counter, newCounter)
+}
 func newCounter() schedtest.Plan[counterState] {
 	var plan schedtest.Plan[counterState]
 	plan.Actors = 4
@@ -344,6 +347,9 @@ type overwriteState struct {
 	A1    [1]overwriteActor1Frame
 }
 
+func init() {
+	schedtest.RegisterPlan(Overwrite, newOverwrite)
+}
 func newOverwrite() schedtest.Plan[overwriteState] {
 	var plan schedtest.Plan[overwriteState]
 	plan.Actors = 2

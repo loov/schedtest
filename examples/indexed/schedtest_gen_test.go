@@ -99,6 +99,9 @@ type writesState struct {
 	A0    [3]writesActor0Frame
 }
 
+func init() {
+	schedtest.RegisterPlan(Writes, newWrites)
+}
 func newWrites() schedtest.Plan[writesState] {
 	var plan schedtest.Plan[writesState]
 	plan.Actors = 3

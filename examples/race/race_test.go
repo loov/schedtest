@@ -164,3 +164,25 @@ func TestCompact(t *testing.T) {
 		t.Fatal(got, want)
 	}
 }
+
+func TestCheck(t *testing.T) {
+	got := schedtest.Check(t, Counter)
+	if want := schedtest.Test(t, newCounter()); got != want {
+		t.Fatal(got, want)
+	}
+}
+
+func TestInlineCheck(t *testing.T) {
+	got := schedtest.Check(t, func(s *schedtest.Scenario) {
+		ch := make(chan int)
+		s.Go(func() { ch <- 3 })
+		s.Go(func() {
+			if <-ch != 3 {
+				panic("wrong value")
+			}
+		})
+	})
+	if !got.Complete || got.States == 0 {
+		t.Fatal(got)
+	}
+}
