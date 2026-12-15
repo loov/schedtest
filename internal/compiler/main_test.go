@@ -15,6 +15,16 @@ func TestExamplesCurrent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		for _, f := range src {
+			if strings.HasSuffix(f.name, "_test.go") {
+				continue
+			}
+			for _, text := range []string{"schedtest:", "github.com/loov/schedtest", "schedgen"} {
+				if bytes.Contains(f.data, []byte(text)) {
+					t.Errorf("%s contains %q", f.name, text)
+				}
+			}
+		}
 		generated, err := (Options{Tests: true}).build(src, dir)
 		if err != nil {
 			t.Fatal(err)
@@ -208,6 +218,7 @@ func TestNativeMethods(t *testing.T) {
 	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package example
  import "sync"
  type Box struct{m sync.Mutex; x int}
+ func(b *Box) ScheduledGet(){}
  func(b *Box) Get(i int)(int,error){b.m.Lock();defer b.m.Unlock();return b.x+i,nil}
  func(b *Box) Internal(){b.x++}
  `))
@@ -287,7 +298,7 @@ func TestTestOnlyEncoders(t *testing.T) {
 	root, _ := filepath.Abs("../..")
 	for file, body := range map[string]string{
 		"go.mod":   "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
-		"model.go": "package demo\ntype Model struct{log func(); X int}",
+		"model.go": "package demo\ntype Model struct{log func(); X int}\nfunc (*Model) EncodeState() {}",
 		"probe_test.go": `package demo
  import "github.com/loov/schedtest"
  type locals struct{wait bool}
