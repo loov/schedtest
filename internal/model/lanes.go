@@ -1,7 +1,6 @@
 package model
 
 import (
-	"encoding/binary"
 	"fmt"
 	"go/types"
 	"slices"
@@ -213,10 +212,11 @@ func (s *image) laneKey(index int) word {
 }
 
 type laneEntry struct {
-	s    *image
-	skip uint64
-	key  State
-	ids  []word
+	s      *image
+	skip   uint64
+	known  bool
+	shared word
+	ids    []word
 }
 
 func (s *image) unchangedLane(parent *laneEntry, i int) bool {
@@ -237,13 +237,11 @@ func (s *image) unchangedLane(parent *laneEntry, i int) bool {
 	return true
 }
 
-func (s *image) orbitKey(e, parent *laneEntry) []byte {
+func (s *image) orbitKey(e, parent *laneEntry, keys []word) []word {
 	l := s.indexed
 	if len(s.objects) != s.fixed || len(s.timers) > 0 || s.failure != "" {
 		return nil
 	}
-	var buf [64]word
-	keys := buf[:0]
 	if e != nil {
 		e.ids = e.ids[:0]
 	}
@@ -274,14 +272,11 @@ func (s *image) orbitKey(e, parent *laneEntry) []byte {
 	for _, addr := range l.shared {
 		shared = append(shared, s.load(addr))
 	}
-	keys = append(keys, s.pack(shared...))
-	// Tuple IDs are positive. A zero prefix is reserved for full snapshots.
-	data := s.scratch[:0]
-	for _, id := range keys {
-		data = binary.AppendUvarint(data, uint64(id))
+	id := s.pack(shared...)
+	if e != nil {
+		e.shared = id
 	}
-	s.scratch = data
-	return data
+	return append(keys, id)
 }
 
 func (p *program) indexedReduction(m *Machine) {
@@ -290,8 +285,9 @@ func (p *program) indexedReduction(m *Machine) {
 	m.Canonical = func(id State) State {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		key := p.images[id].orbitKey(nil, nil)
-		if key == nil {
+		var buf [65]word
+		key := p.key(p.images[id].orbitKey(nil, nil, buf[:0]))
+		if len(key) == 0 {
 			return id
 		}
 		if canon, ok := l.classes[string(key)]; ok {
@@ -359,13 +355,13 @@ func (p *program) laneWalk() Machine {
 		root.flat = mem
 	}
 	path := []laneEntry{{s: root}}
-	root.orbitKey(&path[0], nil)
+	var keys [65]word
+	root.orbitKey(&path[0], nil, keys[:0])
 	var work workspace
 	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks) == 0 && !p.interpret {
 		work.cache.byEntry = make(map[entryPoint][]transition)
 	}
-	seen := map[string]State{}
-	var bytes int64
+	seen := newOrbitSet()
 	m := Machine{Actors: len(path[0].s.actors)}
 	m.Resume = func(d State, c scheduler.Choice) State {
 		p.mu.Lock()
@@ -376,29 +372,89 @@ func (p *program) laneWalk() Machine {
 		e := &path[d+1]
 		e.skip = 0
 		n := e.s
-		layout := work.step(n, path[d].s, c)
-		key := n.orbitKey(e, &path[d])
+		prev := &path[d]
+		tr, k := work.lookup(prev.s, c)
+		index := c.Actor - p.indexed.first
+		effect := tr.effectFor(prev, index)
+		if effect != nil && effect.matches(prev, index) {
+			e.replay(prev, tr, effect, c.Actor, seen, &work)
+			return d + 1
+		}
+		work.fork(n, prev.s)
+		var layout word
+		if tr != nil {
+			tr.apply(n, c.Actor)
+		} else {
+			layout = work.step(n, prev.s, c, k)
+		}
+		key := n.orbitKey(e, prev, keys[:0])
 		if key == nil {
 			e.ids = nil
-			key = append([]byte{0}, n.snapshotKey(layout)...)
+			e.known = seen.snapshot(append([]byte{0}, n.snapshotKey(layout)...))
+		} else {
+			if effect != nil {
+				*effect = laneEffect{prev.shared, prev.lane(index), e.shared, e.lane(index)}
+			}
+			e.known = seen.visit(p, key)
 		}
-		id, ok := seen[string(key)]
-		if !ok {
-			id = State(len(seen))
-			seen[string(key)] = id
-			bytes += int64(len(key))
-		}
-		e.key = id
 		return d + 1
 	}
-	m.Canonical = func(d State) State { return path[d].key }
+	m.Seen = func(d State) bool { return path[d].known }
 	m.Representative = func(d State, i int) bool { return path[d].skip&(1<<i) == 0 }
 	m.Offer = func(d State, i int) (string, int) { p.mu.Lock(); defer p.mu.Unlock(); return path[d].s.offer(i) }
-	m.Check = func(d State) error { return path[d].s.checkError() }
+	m.Check = func(d State) error {
+		if path[d].known {
+			return nil
+		}
+		return path[d].s.checkError()
+	}
 	m.Terminal = func(d State) error { return path[d].s.terminal() }
-	m.StorageBytes = func() int64 { p.mu.Lock(); defer p.mu.Unlock(); return p.retained + bytes + work.cache.payload }
+	m.StorageBytes = func() int64 { p.mu.Lock(); defer p.mu.Unlock(); return p.retained + seen.bytes + work.cache.payload }
 	if p.timed {
 		m.Delay = func(d State) time.Duration { return path[d].s.delay() }
 	}
 	return m
+}
+
+func (e *laneEntry) lane(index int) word {
+	if index < 0 || index >= len(e.ids) {
+		return 0
+	}
+	return e.ids[index]
+}
+
+func (tr *transition) effectFor(prev *laneEntry, index int) *laneEffect {
+	if tr == nil || !tr.local || prev.ids == nil {
+		return nil
+	}
+	return &tr.effect[(prev.shared^prev.lane(index))%word(len(tr.effect))]
+}
+
+func (effect *laneEffect) matches(prev *laneEntry, index int) bool {
+	return effect.shared == prev.shared && effect.lane == prev.lane(index)
+}
+
+// A visited successor needs no runnable image. Materialize the thread
+// and its writes only when the search will descend into this branch.
+func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, actor int, seen *orbitSet, work *workspace) {
+	p := prev.s.program
+	e.ids = append(e.ids[:0], prev.ids...)
+	if effect.lane != 0 {
+		e.ids[actor-p.indexed.first] = effect.nextLane
+	}
+	e.shared = effect.nextShared
+	var buf [65]word
+	key := append(buf[:0], e.ids...)
+	slices.Sort(key)
+	e.known = seen.visit(p, append(key, e.shared))
+	if e.known {
+		return
+	}
+	work.fork(e.s, prev.s)
+	tr.apply(e.s, actor)
+	for i, id := range e.ids {
+		if slices.Contains(e.ids[:i], id) {
+			e.skip |= 1 << (p.indexed.first + i)
+		}
+	}
 }

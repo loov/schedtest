@@ -9,6 +9,8 @@ type transition struct {
 	inputs []cell
 	writes []cell
 	next   thread
+	local  bool
+	effect [4]laneEffect
 }
 
 type cell struct{ addr, value word }
@@ -47,8 +49,7 @@ func (t *transition) matches(flat []word) bool {
 	return true
 }
 
-func (w *workspace) step(dst, src *image, c scheduler.Choice) word {
-	w.fork(dst, src)
+func (w *workspace) lookup(src *image, c scheduler.Choice) (*transition, entryPoint) {
 	w.record = nil
 	var k entryPoint
 	if w.cache.byEntry != nil && c.Actor >= 0 && len(src.objects) == src.fixed && len(src.timers) == 0 {
@@ -58,11 +59,7 @@ func (w *workspace) step(dst, src *image, c scheduler.Choice) word {
 		for i := range choices {
 			tr := &choices[i]
 			if tr.matches(src.flat) {
-				dst.actors[c.Actor] = tr.next
-				for _, cell := range tr.writes {
-					dst.flat[cell.addr] = cell.value
-				}
-				return 0
+				return tr, k
 			}
 		}
 		if len(choices) < 8 && w.cache.payload < 2<<20 {
@@ -71,6 +68,24 @@ func (w *workspace) step(dst, src *image, c scheduler.Choice) word {
 			w.record.touched = w.record.touched[:0]
 		}
 	}
+	return nil, k
+}
+
+func (tr *transition) apply(dst *image, actor int) {
+	dst.actors[actor] = tr.next
+	for _, cell := range tr.writes {
+		dst.flat[cell.addr] = cell.value
+	}
+}
+
+// A cached step changes only one thread. Reuse its new IDs if the
+// previous shared state and this lane match and all other lanes are
+// untouched. The transition lookup still checks every read.
+type laneEffect struct {
+	shared, lane, nextShared, nextLane word
+}
+
+func (w *workspace) step(dst, src *image, c scheduler.Choice, k entryPoint) word {
 	if c.Actor >= 0 {
 		w.restore(&dst.actors[c.Actor])
 	}
@@ -81,11 +96,16 @@ func (w *workspace) step(dst, src *image, c scheduler.Choice) word {
 	save := w.record != nil && dst.failure == "" && len(dst.objects) == dst.fixed && len(dst.timers) == 0
 	layout := dst.seal()
 	if save {
-		tr := transition{next: dst.actors[c.Actor]}
+		tr := transition{next: dst.actors[c.Actor], local: true}
 		for _, addr := range w.record.touched {
 			tr.inputs = append(tr.inputs, cell{addr, src.flat[addr]})
 			if dst.flat[addr] != src.flat[addr] {
 				tr.writes = append(tr.writes, cell{addr, dst.flat[addr]})
+				for _, col := range dst.indexed.columns {
+					if offset := addr - col.base; offset >= 0 && offset < col.size*word(dst.indexed.n) && int(offset/col.size)+dst.indexed.first != c.Actor {
+						tr.local = false
+					}
+				}
 			}
 		}
 		w.cache.payload += bytesOf(tr.inputs) + bytesOf(tr.writes) + bytesOf([]transition{tr})

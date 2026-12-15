@@ -156,3 +156,33 @@ func TestInferLanes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCachedWalk(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		values := make([]int, 4)
+		var total int
+		for i := range worker(4) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				for range 3 {
+					values[i]++
+					total++
+					a.Step("count")
+				}
+			})
+		}
+		model.Lanes(s, 0, values)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.Search(t, schedtest.Options{Symmetry: true})
+	// Observing stable state IDs forces the full snapshot path.
+	m.Check = func(schedtest.ModelState) error { return nil }
+	want := m.Search(t, schedtest.Options{Symmetry: true})
+	if got != want {
+		t.Fatal(got, want)
+	}
+	if parallel := m.Search(t, schedtest.Options{Symmetry: true, Workers: 4}); parallel != want {
+		t.Fatal(parallel, want)
+	}
+}

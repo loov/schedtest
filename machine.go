@@ -66,10 +66,11 @@ type Machine[S comparable] struct {
 	Representative func(S, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
-	Access      func(S, int) Access
-	Mutation    *Mutation[S] // optional generated in-place transitions
-	bound       *boundObservers[S]
-	walkFactory func(Machine[S]) Machine[S]
+	Access       func(S, int) Access
+	Mutation     *Mutation[S] // optional generated in-place transitions
+	bound        *boundObservers[S]
+	seenOnResume func(S) bool
+	walkFactory  func(Machine[S]) Machine[S]
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -340,10 +341,19 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				child |= x.machine.dynamicSleep(state, next, c, probe)
 			}
 			key := next
-			if x.opts.Symmetry {
-				key = x.machine.Canonical(next)
+			var known bool
+			pending := child
+			if seen := x.machine.seenOnResume; seen != nil {
+				known = seen(next)
+				if !known {
+					x.stats.States++
+				}
+			} else {
+				if x.opts.Symmetry {
+					key = x.machine.Canonical(next)
+				}
+				pending, known = x.claim(key, child)
 			}
-			pending, known := x.claim(key, child)
 			if known {
 				x.finish()
 			} else if x.pool == nil || !x.fork(next, pending) {
