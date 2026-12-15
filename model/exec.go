@@ -256,8 +256,7 @@ func (v *vm) run() {
 				return
 			}
 		case *ssa.Defer:
-			fn := i.Call.StaticCallee()
-			switch intrinsic(fn) {
+			switch f.calls[f.pc] {
 			case "sync.Mutex.Unlock":
 				f.defers = append(f.defers, v.pack(deferredUnlock, v.eval(i.Call.Args[0])))
 			case "sync.Mutex.Lock":

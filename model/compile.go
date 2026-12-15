@@ -159,6 +159,7 @@ type function struct {
 	id    word
 	fn    *ssa.Function
 	code  []ssa.Instruction
+	calls []string
 	live  [][]uint64
 	names []string
 	types []types.Type
@@ -213,6 +214,12 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	f.live = f.live[:dst]
 	f.code = f.code[:dst]
+	f.calls = make([]string, len(f.code))
+	for pc, ins := range f.code {
+		if call, ok := ins.(ssa.CallInstruction); ok {
+			f.calls[pc] = intrinsic(call.Common().StaticCallee())
+		}
+	}
 	return f
 }
 

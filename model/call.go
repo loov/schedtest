@@ -190,7 +190,7 @@ func (v *vm) call(i *ssa.Call) bool {
 	if c.IsInvoke() {
 		panic("unsupported interface dispatch " + c.String())
 	}
-	name := intrinsic(c.StaticCallee())
+	name := f.calls[f.pc]
 	if v.tracking != nil && strings.HasPrefix(name, "sync.Cond.") {
 		v.tracking.Unknown = true
 	}
