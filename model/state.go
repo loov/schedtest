@@ -31,6 +31,7 @@ type program struct {
 	pages     map[page]word
 	blocks    []page
 	checks    []word
+	groups    []group
 	fixed     int
 	layouts   map[types.Type]word
 }
@@ -70,16 +71,17 @@ func (p *program) pack(xs ...word) word {
 
 type image struct {
 	*program
-	root    word
-	first   word
-	pending *page
-	dirty   map[word]*page
-	objects []object
-	size    word
-	actors  []thread
-	now     word
-	timers  []timer
-	failure string
+	root     word
+	first    word
+	pending  *page
+	dirty    map[word]*page
+	objects  []object
+	size     word
+	actors   []thread
+	now      word
+	timers   []timer
+	failure  string
+	tracking *schedtest.Access
 }
 
 type thread struct {
@@ -179,6 +181,9 @@ func (v *vm) get(addr word) word {
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory read")
 	}
+	if v.tracking != nil {
+		v.tracking.Read |= 1 << (addr % 64)
+	}
 	return v.load(addr)
 }
 
@@ -192,6 +197,9 @@ func (v *vm) put(addr, x word) {
 	}
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory write")
+	}
+	if v.tracking != nil {
+		v.tracking.Write |= 1 << (addr % 64)
 	}
 	v.store(addr, x)
 }
@@ -356,5 +364,6 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 			return p.images[state].delay()
 		}
 	}
+	p.reductions(&m)
 	return m
 }

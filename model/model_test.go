@@ -391,3 +391,46 @@ func TestTimedReduction(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+func TestInferredReductions(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		var n int
+		s.Group("writer", 3, func(*schedtest.Actor) {
+			mu.Lock()
+			defer mu.Unlock()
+			n++
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Canonical == nil || m.Access == nil {
+		t.Fatal("missing reductions")
+	}
+	if _, err := m.Explore(schedtest.Options{Verify: true}); err != nil {
+		t.Fatal(err)
+	}
+	full, err := m.Explore(schedtest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reduced, err := m.Explore(schedtest.Options{Symmetry: true})
+	if err != nil || reduced.States >= full.States {
+		t.Fatal(full, reduced, err)
+	}
+	indexed, err := model.Compile(func(s *schedtest.Scenario) {
+		var data [2]int
+		s.Group("indexed", 2, func(a *schedtest.Actor) { data[a.Index()]++ })
+	})
+	if err != nil || indexed.Canonical != nil {
+		t.Fatal("group uses actor identity", err)
+	}
+	a, b := indexed.Access(indexed.Initial, 0), indexed.Access(indexed.Initial, 1)
+	if a.Unknown || b.Unknown || a.Write == 0 || b.Write == 0 || a.Write&b.Write != 0 {
+		t.Fatal(a, b)
+	}
+	if _, err := indexed.Explore(schedtest.Options{Verify: true}); err != nil {
+		t.Fatal(err)
+	}
+}

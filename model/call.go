@@ -127,6 +127,9 @@ func (v *vm) lock(addr word) bool {
 	if addr == 0 || addr >= stackBase {
 		panic("expected shared mutex")
 	}
+	if v.tracking != nil {
+		v.tracking.Read |= 1 << (addr % 64)
+	}
 	if !v.setup && v.park("lock", 1) {
 		v.t.mutex = addr
 		return true
@@ -188,6 +191,9 @@ func (v *vm) call(i *ssa.Call) bool {
 		panic("unsupported interface dispatch " + c.String())
 	}
 	name := intrinsic(c.StaticCallee())
+	if v.tracking != nil && strings.HasPrefix(name, "sync.Cond.") {
+		v.tracking.Unknown = true
+	}
 	a := v.args(c.Args)
 	switch name {
 	case "":
@@ -203,6 +209,9 @@ func (v *vm) call(i *ssa.Call) bool {
 		}
 		if count <= 0 || count > 1024 {
 			panic("invalid group size")
+		}
+		if count > 1 {
+			v.groups = append(v.groups, group{len(v.actors), len(v.actors) + int(count)})
 		}
 		for range count {
 			child := vm{image: v.image, t: &thread{gate: v.text[a[1]], variants: 1}}

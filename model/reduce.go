@@ -1,0 +1,94 @@
+package model
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/loov/schedtest"
+)
+
+// Access is a union over all possible results of the offered operation.
+// Address collisions add dependencies. Allocation can change address
+// numbering and a condition operation can affect another actor's gate,
+// so neither participates in this reduction.
+func (s *image) access(actor int) schedtest.Access {
+	label, count := s.offer(actor)
+	if count == 0 || count > 16 || len(s.objects) != s.fixed {
+		return schedtest.Access{Unknown: true}
+	}
+	var a schedtest.Access
+	for variant := range count {
+		n := s.fork(actor)
+		n.tracking = &a
+		n.advance(schedtest.Choice{Actor: actor, Variant: variant, Label: label})
+		if a.Unknown || n.failure != "" || len(n.objects) != s.fixed {
+			return schedtest.Access{Unknown: true}
+		}
+	}
+	return a
+}
+
+type group struct{ start, end int }
+
+func compareThreads(a, b thread) int {
+	return cmp.Or(cmp.Compare(a.frameID, b.frameID), cmp.Compare(a.gate, b.gate),
+		cmp.Compare(a.variants, b.variants), cmp.Compare(a.mutex, b.mutex),
+		cmp.Compare(a.cond, b.cond), cmp.Compare(a.signal, b.signal),
+		cmp.Compare(a.wake, b.wake), cmp.Compare(flag(a.started), flag(b.started)))
+}
+
+// Only actors in the same Group with identical initial continuations
+// qualify. A live actor index distinguishes the initial registers.
+func (p *program) reductions(m *schedtest.Machine[State]) {
+	if m.Delay == nil {
+		m.Access = func(state State, id int) schedtest.Access {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.images[state].access(id)
+		}
+	}
+	var groups []group
+	for _, g := range p.groups {
+		initial := p.images[m.Initial].actors[g.start:g.end]
+		if slices.IsSortedFunc(initial, compareThreads) && compareThreads(initial[0], initial[len(initial)-1]) == 0 {
+			groups = append(groups, g)
+		}
+	}
+	if len(groups) == 0 {
+		return
+	}
+	m.Representative = func(state State, id int) bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		actors := p.images[state].actors
+		for _, g := range groups {
+			if g.start <= id && id < g.end {
+				for _, other := range actors[g.start:id] {
+					if compareThreads(other, actors[id]) == 0 {
+						return false
+					}
+				}
+			}
+		}
+		return true
+	}
+	m.Canonical = func(state State) State {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		s := p.images[state]
+		var n *image
+		for _, g := range groups {
+			if slices.IsSortedFunc(s.actors[g.start:g.end], compareThreads) {
+				continue
+			}
+			if n == nil {
+				n = s.fork(-1)
+			}
+			slices.SortFunc(n.actors[g.start:g.end], compareThreads)
+		}
+		if n == nil {
+			return state
+		}
+		return n.freeze()
+	}
+}
