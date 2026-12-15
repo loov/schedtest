@@ -49,6 +49,7 @@ func (x *traversal[S]) worker(state S, sleep uint64) {
 	p.results.Lock()
 	defer p.results.Unlock()
 	p.stats.Runs += x.stats.Runs
+	p.stats.States += x.stats.States
 	p.stats.Steps += x.stats.Steps
 	if err != nil && p.err == nil {
 		p.stopped.Store(true)

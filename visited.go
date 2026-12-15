@@ -3,6 +3,7 @@ package schedtest
 import (
 	"math/bits"
 	"slices"
+	"sync/atomic"
 )
 
 // Each row holds a hash prefix followed by the complete component IDs.
@@ -64,4 +65,41 @@ func (v *visited) known(hash uint64, ids []uint32) bool {
 			return true
 		}
 	}
+}
+
+// Copied machines already intern snapshots. Share one bit per state
+// between workers. Each worker caches the current page so the common
+// case needs only an atomic bit operation.
+type idPage [64]uint64
+
+type stateIDs struct {
+	pages map[uint32]*idPage
+	page  *idPage
+	index uint32
+}
+
+func (ids *stateIDs) mark(id uint32, workers *pool) bool {
+	index := id / 4096
+	if ids.page == nil || ids.index != index {
+		if workers != nil {
+			workers.visited.Lock()
+		}
+		page := ids.pages[index]
+		if page == nil {
+			page = new(idPage)
+			ids.pages[index] = page
+		}
+		if workers != nil {
+			workers.visited.Unlock()
+		}
+		ids.page, ids.index = page, index
+	}
+	slot := &ids.page[(id/64)%64]
+	mask := uint64(1) << (id % 64)
+	if workers != nil {
+		return atomic.OrUint64(slot, mask)&mask != 0
+	}
+	old := *slot
+	*slot |= mask
+	return old&mask != 0
 }

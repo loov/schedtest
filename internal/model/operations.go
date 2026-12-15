@@ -67,8 +67,8 @@ func historyWidth(t reflect.Type) int {
 type HistoryBuffer struct{ previous []word }
 
 func (p *program) operations(state State, out reflect.Value, buf *HistoryBuffer) int {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	p.mu.RLock()
+	defer p.mu.RUnlock()
 	data := p.values[p.images[state].load(p.historyAddr)]
 	n := len(data) / 4
 	common := 0

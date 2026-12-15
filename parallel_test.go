@@ -46,3 +46,22 @@ func TestWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestSharedStateIDs(t *testing.T) {
+	m := Machine[uint32]{Actors: 8, stateID: func(s uint32) uint32 { return s },
+		Offer: func(s uint32, i int) (string, int) {
+			if s&(1<<(i*4)) == 0 {
+				return "set", 1
+			}
+			return "", 0
+		},
+		Resume: func(s uint32, c Choice) uint32 { return s | 1<<(c.Actor*4) },
+	}
+	want := m.Search(t, Options{})
+	if want.States != 255 {
+		t.Fatal(want)
+	}
+	if got := m.Search(t, Options{Workers: 4}); got != want {
+		t.Fatal(got, want)
+	}
+}

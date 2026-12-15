@@ -70,6 +70,7 @@ type Machine[S comparable] struct {
 	Mutation     *Mutation[S] // optional generated in-place transitions
 	bound        *boundObservers[S]
 	seenOnResume func(S) bool
+	stateID      func(S) uint32
 	walkFactory  func(Machine[S]) Machine[S]
 }
 
@@ -98,6 +99,7 @@ type traversal[S comparable] struct {
 	opts     Options
 	stats    Stats
 	seen     map[S]struct{}
+	ids      stateIDs
 	sleeps   map[S]uint64
 	path     []Choice
 	tracing  bool
@@ -192,7 +194,9 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	x := traversal[S]{deadline: deadline, machine: m, opts: opts, seen: make(map[S]struct{})}
 	if opts.PartialOrder || opts.DynamicOrder {
 		x.sleeps = make(map[S]uint64, opts.ExpectedStates)
-	} else if opts.ExpectedStates > 0 && !opts.Compact {
+	} else if m.stateID != nil && m.seenOnResume == nil && !opts.Exhaustive {
+		x.ids.pages = make(map[uint32]*idPage)
+	} else if opts.ExpectedStates > 0 && !opts.Compact && m.seenOnResume == nil {
 		x.seen = make(map[S]struct{}, opts.ExpectedStates)
 	}
 	if opts.Graph != nil {
@@ -396,6 +400,13 @@ func checkValue(t reflect.Type) error {
 }
 
 func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
+	if x.ids.pages != nil {
+		known := x.ids.mark(x.machine.stateID(key), x.pool)
+		if !known {
+			x.stats.States++
+		}
+		return 0, known
+	}
 	if x.pool != nil {
 		x.pool.visited.Lock()
 		defer x.pool.visited.Unlock()

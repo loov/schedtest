@@ -26,7 +26,7 @@ type program struct {
 	reference    bool
 	retained     int64
 	analysis
-	mu              sync.Mutex
+	mu              sync.RWMutex
 	scratch         []byte
 	parts, frameKey []word
 	delta           []word
@@ -477,14 +477,20 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 	}
 	m := Machine{NativeStep: p.nativeStep, Operations: p.operations, Blocks: p.boundBlocks, Initial: s.freeze(), Actors: len(s.actors)}
 	m.Offer = func(state State, id int) (string, int) {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+		// Channel offers can evaluate operands and intern values.
+		if a.guarded {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+		} else {
+			p.mu.RLock()
+			defer p.mu.RUnlock()
+		}
 		return p.images[state].offer(id)
 	}
 	m.Reference = func() Machine { return build(root, Config{Reference: true}, a) }
 	m.StorageBytes = func() int64 {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+		p.mu.RLock()
+		defer p.mu.RUnlock()
 		n := p.retained
 		if s.peer != nil {
 			n += s.peer.retained
@@ -531,19 +537,19 @@ func build(root *ssa.Function, cfg Config, a analysis) Machine {
 		return n.freeze()
 	}
 	m.Check = func(state State) error {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+		p.mu.RLock()
+		defer p.mu.RUnlock()
 		return p.images[state].checkError()
 	}
 	m.Terminal = func(state State) error {
-		p.mu.Lock()
-		defer p.mu.Unlock()
+		p.mu.RLock()
+		defer p.mu.RUnlock()
 		return p.images[state].terminal()
 	}
 	if a.timed {
 		m.Delay = func(state State) time.Duration {
-			p.mu.Lock()
-			defer p.mu.Unlock()
+			p.mu.RLock()
+			defer p.mu.RUnlock()
 			return p.images[state].delay()
 		}
 	}

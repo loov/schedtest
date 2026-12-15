@@ -83,6 +83,7 @@ func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState],
 
 func modelMachine(p model.Machine) Machine[ModelState] {
 	m := Machine[ModelState]{
+		stateID:        func(id ModelState) uint32 { return uint32(id) },
 		CompiledBlocks: p.Blocks,
 		seenOnResume:   p.Seen,
 		symmetryReason: p.Symmetry, project: p.Project,
