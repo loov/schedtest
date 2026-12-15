@@ -104,19 +104,21 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 			err = x.run(r, opts.MaxSteps, setup)
 		})
 		x.States = len(x.seen)
-		if opts.Trace != nil {
+		// Release large buffers between runs.
+		if cap(scratch.buf) > 1<<20 {
+			scratch.buf = nil
+		}
+		if opts.Trace != nil || err != nil {
 			path := make([]Choice, x.depth)
 			for i, d := range x.path[:x.depth] {
 				path[i] = d.selected()
 			}
-			opts.Trace(path)
-		}
-		if err != nil {
-			labels := make([]string, x.depth)
-			for i, d := range x.path[:x.depth] {
-				labels[i] = d.selected().String()
+			if opts.Trace != nil {
+				opts.Trace(slices.Clone(path))
 			}
-			return x.Stats, fmt.Errorf("schedtest: path %d: %w\nsteps: %s", x.Runs, err, strings.Join(labels, ", "))
+			if err != nil {
+				return x.Stats, pathError(x.Runs, err, path)
+			}
 		}
 		if !x.next() {
 			x.Complete = true
@@ -224,4 +226,12 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		x.seen[h] = true
 	}
+}
+
+func pathError(run int, err error, path []Choice) error {
+	labels := make([]string, len(path))
+	for i, c := range path {
+		labels[i] = c.String()
+	}
+	return fmt.Errorf("schedtest: path %d: %w\nsteps: %s", run, err, strings.Join(labels, ", "))
 }

@@ -49,6 +49,7 @@ type Run struct {
 type Actor struct {
 	id       int
 	runOwner *Run
+	frame    *trackedFrame
 	run      func(*Actor)
 	failure  error
 	gate     chan int
@@ -65,6 +66,7 @@ type offer struct {
 	variants int
 	lock     *Mutex
 	cond     *Cond
+	digest   uint64
 }
 
 // Go registers an actor. Actors start together after setup returns. Call
@@ -130,6 +132,9 @@ func (r *Run) settle() {
 		case o, ok := <-a.offers:
 			if ok {
 				a.offer = o
+				if a.frame != nil && r.State != nil {
+					a.digest = a.frame.snapshot()
+				}
 			} else {
 				a.done = true
 				if r.failure == nil && a.failure != nil {

@@ -24,12 +24,7 @@ func (r *Run) hash() uint64 {
 		r.scratch = new(State)
 	}
 	s := r.scratch
-	s.index = 0
-	// Do not retain an unusually large snapshot across the search.
-	if cap(s.buf) > 1<<20 {
-		s.buf = nil
-	}
-	s.buf = s.buf[:0]
+	s.reset()
 	s.number(uint64(len(r.locks)))
 	for _, m := range r.locks {
 		s.buf = append(s.buf, byteBool(m.locked))
@@ -41,9 +36,15 @@ func (r *Run) hash() uint64 {
 			s.number(0)
 		case a.variants == 0:
 			s.number(1)
+			// A native wait may have started since the last scheduled gate.
+			// The actor can have updated its frame before blocking.
+			if a.frame != nil {
+				s.number(a.frame.snapshot())
+			}
 		default:
 			s.number(uint64(a.variants) + 1)
 			s.str(a.label)
+			s.number(a.digest)
 			if a.lock == nil {
 				s.number(0)
 			} else {
@@ -186,4 +187,9 @@ func byteBool(x bool) byte {
 		return 1
 	}
 	return 0
+}
+
+func (s *State) reset() {
+	s.index = 0
+	s.buf = s.buf[:0]
 }
