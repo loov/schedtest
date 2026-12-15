@@ -250,7 +250,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	}()
 	setup(r)
 	if r.Nudge != nil && r.State == nil {
-		return fmt.Errorf("Nudge requires State to detect progress")
+		return fmt.Errorf("schedtest: Run.Nudge requires Run.State to detect progress")
 	}
 	r.pending = r.progress != nil && !r.progress()
 	r.start()

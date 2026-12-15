@@ -80,6 +80,8 @@ func BenchmarkSnapshot(b *testing.B) {
 		mu      chan bool
 		readers []reader
 	}{readers: make([]reader, 8)}
+	q.readers[0].flags[0] = true
+	q.readers[0].pending = []int{1, 2}
 	r := Run{State: func(s *State) { s.Add("queue", &q, "mu") }}
 	b.ReportAllocs()
 	for b.Loop() {
