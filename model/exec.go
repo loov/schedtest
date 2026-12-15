@@ -29,9 +29,13 @@ func (t *thread) site() string {
 		return t.gate
 	}
 	f := t.top()
-	pos := f.fn.Prog.Fset.Position(f.code[f.pc].Pos())
+	pos := f.fn.Prog.Fset.Position(f.fn.Pos())
+	if f.pc < len(f.code) && f.code[f.pc].Pos().IsValid() {
+		pos = f.fn.Prog.Fset.Position(f.code[f.pc].Pos())
+	}
 	return fmt.Sprintf("%s:%d %s", filepath.Base(pos.Filename), pos.Line, f.fn.Name())
 }
+
 func (v *vm) push(f *function, args []word) {
 	if len(v.t.frames) > 128 {
 		panic("model call depth exceeded")
@@ -43,6 +47,7 @@ func (v *vm) push(f *function, args []word) {
 	copy(regs, args)
 	v.t.frames = append(v.t.frames, frame{function: f, regs: regs, base: len(v.t.stack)})
 }
+
 func (v *vm) invoke(fn word, args ...word) {
 	if fn == 0 {
 		panic("nil function")
@@ -50,6 +55,7 @@ func (v *vm) invoke(fn word, args ...word) {
 	closure := v.values[fn]
 	v.push(v.list[closure[0]], append(closure[1:len(closure):len(closure)], args...))
 }
+
 func (v *vm) args(xs []ssa.Value) []word {
 	data := make([]word, len(xs))
 	for i, x := range xs {
@@ -57,6 +63,7 @@ func (v *vm) args(xs []ssa.Value) []word {
 	}
 	return data
 }
+
 func (v *vm) eval(x ssa.Value) word {
 	switch x := x.(type) {
 	case *ssa.Const:
@@ -89,12 +96,14 @@ func (v *vm) eval(x ssa.Value) word {
 	}
 	return f.regs[i]
 }
+
 func flag(b bool) word {
 	if b {
 		return 1
 	}
 	return 0
 }
+
 func narrow(x word, t types.Type) word {
 	if b, ok := t.Underlying().(*types.Basic); ok {
 		switch b.Kind() {
@@ -114,6 +123,7 @@ func narrow(x word, t types.Type) word {
 	}
 	return x
 }
+
 func (v *vm) binary(i *ssa.BinOp) word {
 	x, y := v.eval(i.X), v.eval(i.Y)
 	switch i.Op {
@@ -212,6 +222,7 @@ func (v *vm) branch(from, to *ssa.BasicBlock) {
 	}
 	f.pc = f.start[to] + len(values)
 }
+
 func (v *vm) run() {
 	defer func() {
 		if e := recover(); e != nil {
@@ -291,6 +302,11 @@ func (v *vm) run() {
 				caller.pc++
 			}
 		case *ssa.Panic:
+			if boxed, ok := i.X.(*ssa.MakeInterface); ok {
+				if basic, ok := boxed.X.Type().Underlying().(*types.Basic); ok && basic.Info()&types.IsString != 0 {
+					panic("panic: " + v.text[v.eval(i.X)])
+				}
+			}
 			panic("panic: " + i.X.String())
 		default:
 			value, ok := ins.(ssa.Value)
@@ -302,6 +318,7 @@ func (v *vm) run() {
 		}
 	}
 }
+
 func (v *vm) value(x ssa.Value) word {
 	switch i := x.(type) {
 	case *ssa.Alloc:
@@ -318,7 +335,15 @@ func (v *vm) value(x ssa.Value) word {
 	case *ssa.MakeClosure:
 		return v.pack(append([]word{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
 	case *ssa.MakeInterface:
-		return v.eval(i.X)
+		if ptr, ok := i.X.Type().Underlying().(*types.Pointer); ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker" {
+			return v.eval(i.X)
+		}
+		if uses := i.Referrers(); uses != nil && len(*uses) == 1 {
+			if _, ok := (*uses)[0].(*ssa.Panic); ok {
+				return v.eval(i.X)
+			}
+		}
+		panic("unsupported interface conversion " + i.String())
 	case *ssa.ChangeType:
 		return v.eval(i.X)
 	case *ssa.Convert:

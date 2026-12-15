@@ -79,14 +79,15 @@ type image struct {
 }
 
 type thread struct {
-	started     bool
-	wake        word
-	frames      []frame
-	stack       []word
-	gate        string
-	mutex, cond word
-	variants    int
+	started             bool
+	wake                word
+	frames              []frame
+	stack               []word
+	gate                string
+	mutex, cond, signal word
+	variants            int
 }
+
 type frame struct {
 	*function
 	pc     int
@@ -131,7 +132,7 @@ func (s *image) freeze() State {
 		parts = append(parts, b.id)
 	}
 	for _, t := range s.actors {
-		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, word(t.variants), s.pack(t.stack...), word(len(t.frames)))
+		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, word(t.variants), s.pack(t.stack...), word(len(t.frames)))
 		for _, f := range t.frames {
 			parts = append(parts, f.id, word(f.pc), word(f.base), s.pack(f.regs...), s.pack(f.defers...))
 		}
@@ -175,6 +176,7 @@ func (v *vm) get(addr word) word {
 	}
 	return v.memory[addr/16].data[addr%16]
 }
+
 func (v *vm) put(addr, x word) {
 	if addr >= stackBase {
 		v.t.stack[addr-stackBase] = x
@@ -203,6 +205,7 @@ func special(t types.Type) string {
 	}
 	return ""
 }
+
 func width(t types.Type) word {
 	switch special(t) {
 	case "sync.Mutex", "sync.Cond", "time.Time", "time.Timer":
@@ -212,17 +215,26 @@ func width(t types.Type) word {
 	case *types.Struct:
 		return max(1, offset(u, u.NumFields()))
 	case *types.Array:
-		return max(1, u.Len()*width(u.Elem()))
+		size := width(u.Elem())
+		if u.Len() > maxWords/size {
+			panic("array exceeds model allocation limit")
+		}
+		return max(1, u.Len()*size)
 	}
 	return 1
 }
+
 func offset(t *types.Struct, field int) word {
 	var n word
 	for i := 0; i < field; i++ {
 		n += width(t.Field(i).Type())
+		if n > maxWords {
+			panic("struct exceeds model allocation limit")
+		}
 	}
 	return n
 }
+
 func (v *vm) read(addr word, t types.Type) word {
 	n := width(t)
 	if n == 1 {
@@ -234,6 +246,7 @@ func (v *vm) read(addr word, t types.Type) word {
 	}
 	return v.pack(data...)
 }
+
 func (v *vm) write(addr word, t types.Type, x word) {
 	n := width(t)
 	if n == 1 {
@@ -248,6 +261,7 @@ func (v *vm) write(addr word, t types.Type, x word) {
 		v.put(addr+i, item)
 	}
 }
+
 func (v *vm) part(x word, t types.Type, start, n word) word {
 	if x == 0 || width(t) == 1 {
 		return x
@@ -259,7 +273,15 @@ func (v *vm) part(x word, t types.Type, start, n word) word {
 }
 
 func build(root *ssa.Function) schedtest.Machine[State] {
-	p := &program{funcs: map[*ssa.Function]*function{}, strings: map[string]word{}, tuples: map[string]word{}, values: [][]word{nil}, sentinels: map[*ssa.Global]word{}, states: map[string]State{}, pages: map[page]word{}}
+	p := &program{
+		funcs:     map[*ssa.Function]*function{},
+		strings:   map[string]word{},
+		tuples:    map[string]word{},
+		values:    [][]word{nil},
+		sentinels: map[*ssa.Global]word{},
+		states:    map[string]State{},
+		pages:     map[page]word{},
+	}
 	p.str("")
 	s := &image{program: p, now: 1}
 	s.alloc(1)

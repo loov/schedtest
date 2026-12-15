@@ -99,6 +99,11 @@ func (s *image) offer(id int) (string, int) {
 	if t.cond != 0 || t.mutex != 0 && s.memory[t.mutex/16].data[t.mutex%16] != 0 {
 		return "", 0
 	}
+	// Signal need not hold the lock. Other actors may have woken
+	// existing waiters or started waiting since this actor parked.
+	if t.signal != 0 {
+		return t.gate, max(1, len(s.waiters(t.signal)))
+	}
 	return t.gate, t.variants
 }
 
@@ -111,7 +116,7 @@ func (s *image) advance(c schedtest.Choice) {
 		v.resuming = t.started
 		t.wake = 0
 		t.started = true
-		t.gate, t.variants, t.mutex = "", 0, 0
+		t.gate, t.variants, t.mutex, t.signal = "", 0, 0, 0
 		v.run()
 		if len(t.frames) == 0 {
 			*t = thread{}

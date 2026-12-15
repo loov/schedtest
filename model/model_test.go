@@ -11,7 +11,7 @@ import (
 	"github.com/loov/schedtest/model"
 )
 
-var empty = errors.New("empty")
+var errEmpty = errors.New("empty")
 
 type queue struct {
 	mu    *sync.Mutex
@@ -28,7 +28,7 @@ func (q *queue) pop() (item int, err error) {
 	item = q.data[0]
 	q.data = q.data[1:]
 	if item == 0 {
-		return 0, empty
+		return 0, errEmpty
 	}
 	return
 }
@@ -52,7 +52,7 @@ func transfer(s *schedtest.Scenario) {
 	})
 	s.Go("get", func(*schedtest.Actor) {
 		value, err := q.pop()
-		if (err == empty) != (data[1] == 0) || value != data[1] {
+		if (err == errEmpty) != (data[1] == 0) || value != data[1] {
 			panic("bad pop")
 		}
 	})
@@ -179,6 +179,31 @@ func TestInline(t *testing.T) {
 		})
 	})
 	if err == nil || !strings.Contains(err.Error(), "outside") {
+		t.Fatal(err)
+	}
+}
+
+func TestSignalAndBroadcast(t *testing.T) {
+	model.Test(t, func(s *schedtest.Scenario) {
+		c := sync.NewCond(new(sync.Mutex))
+		s.Go("signal", func(*schedtest.Actor) {
+			c.Signal()
+			c.Signal()
+		})
+		s.Go("wake", func(*schedtest.Actor) { c.Broadcast() })
+	})
+}
+
+func TestUnsupportedInterface(t *testing.T) {
+	_, err := model.Compile(func(s *schedtest.Scenario) {
+		var n any = 1
+		s.Go("read", func(*schedtest.Actor) {
+			if n == nil {
+				panic("nil")
+			}
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "unsupported interface conversion") {
 		t.Fatal(err)
 	}
 }

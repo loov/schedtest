@@ -158,9 +158,12 @@ func (v *vm) park(label string, n int) bool {
 	return true
 }
 
-func (v *vm) waiters(cond word) []int {
+func (s *image) waiters(cond word) []int {
+	if cond == 0 {
+		panic("nil condition variable")
+	}
 	var list []int
-	for i, t := range v.actors {
+	for i, t := range s.actors {
 		if t.cond == cond {
 			list = append(list, i)
 		}
@@ -250,11 +253,14 @@ func (v *vm) call(i *ssa.Call) bool {
 		v.put(mu, 1)
 	case "sync.Cond.Signal", "sync.Cond.Broadcast":
 		waiters := v.waiters(a[0])
-		if len(waiters) > 0 && name == "sync.Cond.Signal" {
-			if v.park("signal", len(waiters)) {
+		if name == "sync.Cond.Signal" {
+			if v.park("signal", 1) {
+				v.t.signal = a[0]
 				return true
 			}
-			waiters = waiters[v.variant : v.variant+1]
+			if len(waiters) > 0 {
+				waiters = waiters[v.variant : v.variant+1]
+			}
 		}
 		for _, id := range waiters {
 			v.actors[id].cond = 0
