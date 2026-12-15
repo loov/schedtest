@@ -10,6 +10,13 @@ import (
 
 func intrinsic(fn *ssa.Function) string {
 	if fn != nil {
+		base := fn
+		if orig := fn.Origin(); orig != nil {
+			base = orig
+		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync/atomic" {
+			return atomicName(base)
+		}
 		if origin := fn.Origin(); origin != nil && origin.Pkg != nil && origin.Pkg.Pkg.Path() == "github.com/loov/schedtest/model" && (origin.Name() == "Lanes" || origin.Name() == "Scratch") {
 			return "model." + origin.Name()
 		}
@@ -317,6 +324,13 @@ func (v *vm) call(i *ssa.Call) bool {
 	}
 	var buf [6]word
 	a := v.arguments(buf[:0], c.Args)
+	if strings.HasPrefix(name, "atomic.") {
+		x, parked := v.atomic(name, a)
+		if parked {
+			return true
+		}
+		return done(x)
+	}
 	switch name {
 	case "":
 		v.invoke(v.eval(c.Value), a...)
@@ -437,6 +451,16 @@ func (v *vm) call(i *ssa.Call) bool {
 			v.invoke(a[1])
 			return false
 		}
+	case "sync.Mutex.TryLock":
+		if !v.setup && v.park("try lock", 1) {
+			return true
+		}
+		if v.get(a[0]) != 0 {
+			return done(0)
+		}
+		v.put(a[0], 1)
+		v.note("lock", a[0])
+		return done(1)
 	case "sync.Mutex.Lock":
 		if v.lock(a[0]) {
 			return true

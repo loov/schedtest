@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -16,6 +17,7 @@ const (
 	deferredRelease word = -3
 	deferredCancel  word = -4
 	deferredClose   word = -5
+	deferredAtomic  word = -6
 )
 
 type vm struct {
@@ -351,6 +353,12 @@ func (v *vm) run() {
 				return
 			}
 		case *ssa.Defer:
+			if name := f.ops[f.pc].call; strings.HasPrefix(name, "atomic.") {
+				data := v.arguments([]word{deferredAtomic}, i.Call.Args)
+				f.defers = append(f.defers, v.pack(append(data, v.str(name))...))
+				f.pc++
+				continue
+			}
 			if b, ok := i.Call.Value.(*ssa.Builtin); ok && b.Name() == "close" {
 				f.defers = append(f.defers, v.pack(deferredClose, v.eval(i.Call.Args[0])))
 				f.pc++
@@ -386,6 +394,10 @@ func (v *vm) run() {
 			}
 			d := v.values[f.defers[n-1]]
 			switch d[0] {
+			case deferredAtomic:
+				if _, parked := v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1]); parked {
+					return
+				}
 			case deferredLock:
 				if v.lock(d[1]) {
 					return

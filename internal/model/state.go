@@ -297,7 +297,7 @@ func special(t types.Type) string {
 
 func width(t types.Type) word {
 	switch special(t) {
-	case "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "sync.Cond", "time.Time", "time.Timer":
+	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "sync/atomic.Pointer", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "sync.Cond", "time.Time", "time.Timer":
 		return 1
 	}
 	switch u := t.Underlying().(type) {

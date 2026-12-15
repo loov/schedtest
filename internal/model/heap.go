@@ -4,6 +4,7 @@ import (
 	"go/types"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Keep the setup layout fixed. After setup, number objects by first
@@ -68,6 +69,11 @@ func (g *collector) deferred(id word) word {
 	data := slices.Clone(g.values[id])
 	if data[0] < 0 {
 		data[1] = g.address(data[1])
+		if data[0] == deferredAtomic && strings.HasSuffix(g.text[data[len(data)-1]], "Pointer") {
+			for i := 2; i < len(data)-1; i++ {
+				data[i] = g.address(data[i])
+			}
+		}
 	} else {
 		data[0] = g.closure(data[0])
 		for i, v := range g.list[g.values[data[0]][0]].fn.Params {
@@ -106,10 +112,10 @@ func (g *collector) fields(t types.Type, data []word) {
 		return
 	}
 	switch special(t) {
-	case "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
+	case "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
 		data[0] = g.address(data[0])
 		return
-	case "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
+	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
 		return
 	}
 	switch u := t.Underlying().(type) {
@@ -186,9 +192,9 @@ func (p *program) indexRoots(base word, t types.Type, count word) {
 	}
 	start := len(p.roots)
 	switch special(t) {
-	case "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
+	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
 		return
-	case "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
+	case "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc":
 		p.roots = append(p.roots, rootCell{base, t})
 	default:
 		switch u := t.Underlying().(type) {
