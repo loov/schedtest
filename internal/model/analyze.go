@@ -24,6 +24,7 @@ type analysis struct {
 	input        reflect.Value
 	invariant    *ssa.Function
 	timed        bool
+	yields       map[*ssa.Function]bool
 	replacements map[*ssa.Function]*ssa.Function
 }
 
@@ -31,6 +32,7 @@ type analysis struct {
 // registered as actors, invariants, timer callbacks and method values.
 func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 	a := analysis{interpret: cfg.Interpret, box: map[*ssa.MakeInterface]word{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	a.yields = map[*ssa.Function]bool{}
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}
 	var issues []string
@@ -91,7 +93,6 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						continue
 					}
 					if global, ok := (*op).(*ssa.Global); ok {
-
 						load, ok := ins.(*ssa.UnOp)
 						if !ok || load.Op != token.MUL || !a.global(global, cfg) {
 							report("unsupported mutable global " + global.String())
@@ -105,8 +106,17 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure, root.Pkg, cfg) {
 						continue
 					}
-					if target.Pkg != nil && len(cfg.Replace) > 0 {
+					if target.Pkg != nil && (len(cfg.Replace) > 0 || len(cfg.Yield) > 0) {
 						key, sig := boundary(target)
+						if slices.Contains(cfg.Yield, key) {
+							call, ok := ins.(*ssa.Call)
+							if !ok || call.Call.StaticCallee() != target || sig.Results().Len() != 0 || cfg.Replace[key] != "" {
+								report("yield requires a direct call with no results: " + key)
+							}
+							a.yields[target] = true
+							used[key] = true
+							continue
+						}
 						if name, ok := cfg.Replace[key]; ok {
 							used[key] = true
 							impl := root.Pkg.Func(name)
@@ -119,6 +129,12 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						}
 					}
 					name := intrinsic(target)
+					if strings.HasPrefix(name, "bits.") || name == "runtime.Gosched" {
+						if _, ok := ins.(*ssa.Defer); ok {
+							report("unsupported deferred call " + name)
+						}
+						continue
+					}
 					if strings.HasPrefix(name, "atomic.") || assertion(name) || name == "testing.common.Helper" {
 						continue
 					}
@@ -155,6 +171,11 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 	a.invariant = invariant(root)
 	if a.invariant != nil {
 		visit(a.invariant, nil)
+	}
+	for _, key := range cfg.Yield {
+		if !used[key] {
+			issues = append(issues, "unused yield for "+key)
+		}
 	}
 	for key := range cfg.Replace {
 		if !used[key] {

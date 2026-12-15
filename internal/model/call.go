@@ -30,6 +30,12 @@ func intrinsic(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
+	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
+		return "bits." + fn.Name()
+	}
+	if pkg == "runtime" && fn.Name() == "Gosched" {
+		return "runtime.Gosched"
+	}
 	if pkg == "github.com/loov/schedtest/model" && fn.Name() == "InferLanes" {
 		return "model.InferLanes"
 	}
@@ -329,6 +335,9 @@ func (v *vm) call(i *ssa.Call) bool {
 	}
 	var buf [6]word
 	a := v.arguments(buf[:0], c.Args)
+	if strings.HasPrefix(name, "bits.") {
+		return done(v.bits(name, a))
+	}
 	if strings.HasPrefix(name, "atomic.") {
 		x, parked := v.atomic(name, a)
 		if parked {
@@ -423,6 +432,11 @@ func (v *vm) call(i *ssa.Call) bool {
 			return done(v.variant)
 		}
 		return done(1)
+	case "runtime.Gosched":
+		if !v.setup && v.park("yield", 1) {
+			return true
+		}
+		return done(0)
 	case "time.Sleep":
 		if v.tracking != nil {
 			v.tracking.Write |= clockBit

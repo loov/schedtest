@@ -41,6 +41,7 @@ func nativeRunner(p model.Machine, cfg ModelConfig, setup func(*Scenario), finis
 		for key := range cfg.Replace {
 			result.Replacements = append(result.Replacements, key)
 		}
+		result.Replacements = append(result.Replacements, cfg.Yield...)
 		slices.Sort(result.Replacements)
 		var deadlock Deadlock
 		if p.Delay != nil || errors.As(f.Cause, &deadlock) {

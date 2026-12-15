@@ -28,6 +28,9 @@ type ModelConfig struct {
 	// behavior. Use package.Variable for the scenario package and the
 	// full import path for dependencies.
 	Sentinels []string
+	// Yield replaces each named retry helper with a scheduling point.
+	// Use only when its side effects are irrelevant to the test.
+	Yield []string
 }
 
 // Replacement returns the source name of a package-level function for

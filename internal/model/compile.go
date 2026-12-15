@@ -34,6 +34,9 @@ type Config struct {
 	// behavior. Use package.Variable for the scenario package and the
 	// full import path for dependencies.
 	Sentinels []string
+	// Yield replaces each named retry helper with a scheduling point.
+	// Use only when its side effects are irrelevant to the test.
+	Yield []string
 }
 
 func (cfg Config) Compile(scenario any, input reflect.Value) (machine Machine, err error) {
@@ -212,7 +215,9 @@ func (p *program) function(fn *ssa.Function) *function {
 		}
 		switch i := ins.(type) {
 		case ssa.CallInstruction:
-			if fn := i.Common().StaticCallee(); p.replacements[fn] == nil {
+			if fn := i.Common().StaticCallee(); p.yields[fn] {
+				op.call = "runtime.Gosched"
+			} else if p.replacements[fn] == nil {
 				op.call = intrinsic(fn)
 			}
 		case *ssa.FieldAddr:
