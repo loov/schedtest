@@ -12,7 +12,7 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 	p := q.groups[0].actor
 	fmt.Fprintf(b, "plan.Setup=func(r *schedtest.Run,s %s,check func(%s)error){\n", state, state)
 	var syncFields bytes.Buffer
-	if p.controlled {
+	if p.controlled && !p.extended {
 		fmt.Fprintf(b, "w:=New%s(r)\n", p.worldType())
 		for _, v := range p.fields {
 			if strings.HasPrefix(v.typ, "sync.") {
@@ -32,8 +32,12 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 	}
 	q.replayState(b)
 	for j, g := range q.groups {
-		if p.controlled {
+		if p.controlled && !p.extended {
 			fmt.Fprintf(b, "for _,f:=range s.A%d{if f!=(%sFrame{}){panic(\"schedtest: replay requires fresh synchronized frames\")}}\n", j, g.actor.name)
+		}
+		if p.extended && g.delay == 0 {
+			fmt.Fprintf(b, "for i:=range s.A%[1]d{r.Go(func(a *schedtest.Actor){s.A%[1]d[i].Run(a,w,i+%[2]d)})}\n", j, g.start)
+			continue
 		}
 		if g.delay != 0 {
 			fmt.Fprintf(b, "if s.Timer%[1]d<0{panic(\"schedtest: replay requires a pending timer\")}\nr.AfterFunc(%[2]q,s.Timer%[1]d,func(a *schedtest.Actor){s.Timer%[1]d=-1;s.A%[3]d[0].Run(a,w)})\n", g.start, g.label, j)

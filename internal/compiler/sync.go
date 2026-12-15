@@ -16,6 +16,9 @@ func (p *program) writeSnapshot(b *bytes.Buffer) {
 	fmt.Fprintf(b, "type %s struct{\n", p.snapshot())
 	for _, v := range p.fields {
 		typ := v.typ
+		if t := primitiveType[typ]; t != "" {
+			typ = t
+		}
 		switch typ {
 		case "sync.Mutex":
 			typ = "schedtest.LockState"
@@ -39,6 +42,9 @@ func (p *program) lock() string {
 // Wait releases the lock before parking, so resuming it only needs to
 // reacquire the lock. Signal yields when it has a choice of waiters.
 func (p *program) syncOffer(i instruction) string {
+	if i.ready != "" {
+		return "return " + i.label + "," + i.ready
+	}
 	switch i.method {
 	case "Lock":
 		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver, "w."+i.receiver)
@@ -94,7 +100,7 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 			continue
 		}
 		if i.deferred {
-			unlock = "w." + i.receiver
+			unlock = i.stmt[len("defer "):]
 			i.stmt = ""
 		}
 		if i.method == "Broadcast" {
@@ -105,7 +111,7 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 	}
 	b.WriteString("default:panic(\"invalid frame position\")}}\n")
 	if unlock != "" {
-		fmt.Fprintln(b, unlock+".Unlock()")
+		fmt.Fprintln(b, unlock)
 	}
 	fmt.Fprintf(b, "*f=%s{PC:-1}}\n", name)
 }

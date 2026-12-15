@@ -12,6 +12,7 @@ import (
 // successor terminates the actor. Helper calls are expanded at each
 // static call site, so the PC identifies the whole caller chain.
 type instruction struct {
+	ready                  string
 	invoke                 *invocation
 	bounds                 *operand
 	cases                  []communication
@@ -35,6 +36,7 @@ type instruction struct {
 type variable struct{ name, typ string }
 
 type program struct {
+	extended    bool
 	refs        map[types.Object]*operand
 	allocations []allocation
 	*source
@@ -116,6 +118,11 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			case "sync.Cond":
 				conds++
 			default:
+				if primitiveType[f.Type().String()] != "" {
+					p.extended = true
+					p.fields = append(p.fields, variable{f.Name(), f.Type().String()})
+					continue
+				}
 				if !sharedType(f.Type()) {
 					p.fail(fn, "unsupported shared field "+f.Name())
 				}
@@ -125,7 +132,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 		if conds > 0 && locks != 1 {
 			p.fail(fn, "controlled conditions require exactly one mutex")
 		}
-		p.controlled = locks > 0
+		p.controlled = locks > 0 || p.extended
 	} else if named.Obj().Name() != p.world {
 		p.fail(fn, "helpers must share the actor's world")
 	}
@@ -148,7 +155,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 				p.fail(d, "expected an initial lock")
 			}
 			sel, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "Lock" {
+			if !ok || sel.Sel.Name != "Lock" && sel.Sel.Name != "RLock" {
 				p.fail(d, "expected an initial lock")
 			}
 		}
@@ -216,6 +223,12 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 	case *ast.AssignStmt:
 		if len(x.Rhs) == 1 {
 			if c, ok := x.Rhs[0].(*ast.CallExpr); ok {
+				if step, ok := p.primitive(c, x.Lhs, next); ok {
+					if p.code[step].invoke != nil {
+						p.code[step].invoke.op = x.Tok
+					}
+					return step
+				}
 				if inv := p.invocation(c, x.Lhs); inv != nil {
 					i.invoke = inv
 					inv.op = x.Tok
@@ -306,6 +319,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if g, ok := p.gate(call, "Step", next); ok {
 			return p.emit(g)
 		}
+		if step, ok := p.primitive(call, nil, next); ok {
+			return step
+		}
 		if inv := p.invocation(call, nil); inv != nil {
 			i.invoke = inv
 			return p.emit(i)
@@ -336,7 +352,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			p.fail(st, "only actor-level deferred unlocks are supported")
 		}
 		sel, ok := x.Call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "Unlock" {
+		if !ok || sel.Sel.Name != "Unlock" && sel.Sel.Name != "RUnlock" {
 			p.fail(st, "expected deferred unlock")
 		}
 		i.stmt = "defer " + p.syncCall(x.Call)
@@ -356,7 +372,7 @@ func (p *program) syncCall(call *ast.CallExpr) string {
 			switch method {
 			case "Lock", "Wait", "Signal":
 				return prefix + "(a)"
-			case "Unlock", "Broadcast":
+			case "Unlock", "RUnlock", "Broadcast":
 				return prefix + "()"
 			}
 		}

@@ -214,6 +214,9 @@ func (s *source) plans(b *bytes.Buffer, file *ast.File, actors map[string]*progr
 				q.add(p, name, n)
 				if timed {
 					d, err := time.ParseDuration(duration)
+					if p.extended {
+						s.fail(c, "use an explicit actor for extended synchronization timers")
+					}
 					if err != nil || d <= 0 || many {
 						s.fail(c, "expected Actor@positive-duration")
 					}

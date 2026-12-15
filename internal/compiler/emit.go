@@ -24,6 +24,10 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 		return
 	}
 	p.writeSnapshot(b)
+	if p.extended {
+		fmt.Fprintf(b, "func(w *%s)EncodeState(s *schedtest.State){s.Add(\"world\",w)}\n", p.snapshot())
+		return
+	}
 	name := p.worldType()
 	fmt.Fprintf(b, "type %s struct{\n", name)
 	mu := ""
@@ -84,6 +88,21 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 		p.writeValue(b, "f", v)
 	}
 	b.WriteString("}\n")
+	if p.extended {
+		fmt.Fprintf(b, `
+ func(f *%s)Run(a *schedtest.Actor,w *%s,id int){
+ a.Track(f)
+ for f.PC>=0{
+ label,_:=f.Offer(w,id)
+ v:=a.Await(label,func()int{_,n:=f.Offer(w,id);return n})
+ if v<0{return}
+ f.Resume(w,id,v)
+ }
+ }
+ `, name, p.snapshot())
+		p.writeSyncResume(b, name)
+		return
+	}
 	if !p.controlled {
 		p.writeResumable(b, name)
 		return
