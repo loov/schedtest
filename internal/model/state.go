@@ -170,7 +170,9 @@ func (s *image) fork(id int) *image {
 func (p *program) save(t *thread) {
 	stack := p.pack(t.stack...)
 	t.stack = p.values[stack]
-	key := append(p.frameKey[:0], stack)
+	// Only the actor itself can change its gate, wake time and
+	// variant count. Include them once in the saved continuation.
+	key := append(p.frameKey[:0], stack, flag(t.started), t.wake, p.str(t.gate), word(t.variants))
 	for i := range t.frames {
 		f := &t.frames[i]
 		regs := p.saveRegisters(f)
@@ -221,11 +223,17 @@ func (s *image) seal() word {
 }
 func (s *image) snapshot() []byte { return s.snapshotKey(s.seal()) }
 func (s *image) snapshotKey(layout word) []byte {
-	parts := slices.Grow(s.parts[:0], 7+8*len(s.actors)+2*len(s.timers))
+	parts := slices.Grow(s.parts[:0], 7+4*len(s.actors)+2*len(s.timers))
 	parts = append(parts, layout, s.size, s.first, s.root, s.now, s.str(s.failure), flag(s.violation))
 	for i := range s.actors {
 		t := &s.actors[i]
-		parts = append(parts, flag(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, word(t.variants), t.frameID)
+		// Wait addresses can move or be cleared by a different actor.
+		// A negative ID introduces the extended form.
+		if t.mutex|t.cond|t.signal == 0 {
+			parts = append(parts, t.frameID)
+		} else {
+			parts = append(parts, -t.frameID, t.mutex, t.cond, t.signal)
+		}
 	}
 	for _, tm := range s.timers {
 		parts = append(parts, tm.callback, tm.due)
