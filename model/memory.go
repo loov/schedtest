@@ -1,0 +1,90 @@
+package model
+
+// Memory is a sparse radix tree of interned 16-word pages. Only the
+// current transition owns dirty pages. Committing a page rebuilds its
+// ancestors and keeps every other subtree shared with the parent.
+type page [16]word
+
+const pageShift = 4
+const rootShift = 16 // 20 bits of address space, including the leaf offset
+
+func (p *program) intern(data page) word {
+	if id, ok := p.pages[data]; ok {
+		return id
+	}
+	id := word(len(p.blocks))
+	p.pages[data] = id
+	p.blocks = append(p.blocks, data)
+	return id
+}
+
+func (s *image) pageAt(addr word) *page {
+	if addr < 16 {
+		if s.pending != nil {
+			return s.pending
+		}
+		return &s.blocks[s.first]
+	}
+	if b := s.dirty[addr>>pageShift]; b != nil {
+		return b
+	}
+	id := s.root
+	for shift := rootShift; shift > 0 && id != 0; shift -= pageShift {
+		id = s.blocks[id][addr>>shift&15]
+	}
+	return &s.blocks[id]
+}
+
+func (s *image) load(addr word) word { return s.pageAt(addr)[addr&15] }
+
+func (s *image) store(addr, x word) {
+	// Small worlds only touch the first page. Keep it outside the
+	// tree to avoid building a path for every scalar write.
+	if addr < 16 {
+		if s.pending == nil {
+			if s.blocks[s.first][addr] == x {
+				return
+			}
+			s.pending = new(page)
+			*s.pending = s.blocks[s.first]
+		}
+		s.pending[addr] = x
+		return
+	}
+	index := addr >> pageShift
+	b := s.dirty[index]
+	if b == nil {
+		prev := s.pageAt(addr)
+		if prev[addr&15] == x {
+			return
+		}
+		if s.dirty == nil {
+			s.dirty = make(map[word]*page)
+		}
+		b = new(page)
+		*b = *prev
+		s.dirty[index] = b
+	}
+	b[addr&15] = x
+}
+
+func (p *program) replace(id, addr word, shift int, data page) word {
+	if shift == 0 {
+		return p.intern(data)
+	}
+	parent := p.blocks[id]
+	i := addr >> shift & 15
+	parent[i] = p.replace(parent[i], addr, shift-pageShift, data)
+	return p.intern(parent)
+}
+
+func (s *image) commitPages() {
+	if s.pending != nil {
+		s.first = s.intern(*s.pending)
+		s.pending = nil
+	}
+	for index, b := range s.dirty {
+		s.root = s.replace(s.root, index<<pageShift, rootShift, *b)
+	}
+	s.dirty = nil
+}

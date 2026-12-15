@@ -96,7 +96,7 @@ func (s *image) offer(id int) (string, int) {
 	if len(t.frames) == 0 || t.wake > s.now {
 		return "", 0
 	}
-	if t.cond != 0 || t.mutex != 0 && s.memory[t.mutex/16].data[t.mutex%16] != 0 {
+	if t.cond != 0 || t.mutex != 0 && s.load(t.mutex) != 0 {
 		return "", 0
 	}
 	// Signal need not hold the lock. Other actors may have woken

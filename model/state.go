@@ -29,6 +29,7 @@ type program struct {
 	states    map[string]State
 	images    []*image
 	pages     map[page]word
+	blocks    []page
 	checks    []word
 	fixed     int
 	layouts   map[types.Type]word
@@ -67,15 +68,12 @@ func (p *program) pack(xs ...word) word {
 	return id
 }
 
-type page [16]word
-type block struct {
-	data page
-	id   word
-}
-
 type image struct {
 	*program
-	memory  []*block
+	root    word
+	first   word
+	pending *page
+	dirty   map[word]*page
 	objects []object
 	size    word
 	actors  []thread
@@ -120,7 +118,6 @@ func (t thread) clone() thread {
 func (s *image) fork(id int) *image {
 	n := *s
 	n.objects = slices.Clip(s.objects)
-	n.memory = slices.Clone(s.memory)
 	n.actors = slices.Clone(s.actors)
 	if id >= 0 {
 		n.actors[id] = s.actors[id].clone()
@@ -131,19 +128,9 @@ func (s *image) fork(id int) *image {
 
 func (s *image) freeze() State {
 	layout := s.collect()
-	parts := make([]word, 0, 4+len(s.memory)+8*len(s.actors)+2*len(s.timers))
-	parts = append(parts, layout, s.size, s.now, s.str(s.failure))
-	for _, b := range s.memory {
-		if b.id == 0 {
-			id := s.pages[b.data]
-			if id == 0 {
-				id = word(len(s.pages) + 1)
-				s.pages[b.data] = id
-			}
-			b.id = id
-		}
-		parts = append(parts, b.id)
-	}
+	s.commitPages()
+	parts := make([]word, 0, 6+8*len(s.actors)+2*len(s.timers))
+	parts = append(parts, layout, s.size, s.first, s.root, s.now, s.str(s.failure))
 	for i := range s.actors {
 		t := &s.actors[i]
 		// Only the running actor can change its stack. Keep the wait
@@ -180,9 +167,6 @@ func (s *image) alloc(size word) word {
 	}
 	base := s.size
 	s.size += size
-	for word(len(s.memory)*len(page{})) < s.size {
-		s.memory = append(s.memory, new(block))
-	}
 	return base
 }
 
@@ -195,7 +179,7 @@ func (v *vm) get(addr word) word {
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory read")
 	}
-	return v.memory[addr/16].data[addr%16]
+	return v.load(addr)
 }
 
 func (v *vm) put(addr, x word) {
@@ -209,15 +193,7 @@ func (v *vm) put(addr, x word) {
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory write")
 	}
-	b := v.memory[addr/16]
-	if b.data[addr%16] == x {
-		return
-	}
-	if b.id != 0 {
-		b = &block{data: b.data}
-		v.memory[addr/16] = b
-	}
-	b.data[addr%16] = x
+	v.store(addr, x)
 }
 
 func special(t types.Type) string {
@@ -314,6 +290,7 @@ func build(root *ssa.Function) schedtest.Machine[State] {
 		states:    map[string]State{},
 		pages:     map[page]word{},
 	}
+	p.intern(page{})
 	p.layouts = make(map[types.Type]word)
 	p.str("")
 	s := &image{program: p, now: 1}

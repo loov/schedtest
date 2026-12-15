@@ -47,7 +47,7 @@ func (g *collector) address(addr word) word {
 		g.forwarded[i] = word(len(g.data))
 		g.order = append(g.order, i)
 		for j := obj.base; j < obj.base+obj.size; j++ {
-			g.data = append(g.data, g.memory[j/16].data[j%16])
+			g.data = append(g.data, g.load(j))
 		}
 	}
 	return g.forwarded[i] + addr - obj.base
@@ -201,15 +201,13 @@ func (s *image) collect() word {
 		}
 	}
 	s.objects = objects
-	s.size = word(len(g.data))
-	s.memory = s.memory[:(s.size+15)/16]
-	for i, b := range s.memory {
-		var next page
-		copy(next[:], g.data[i*16:])
-		if next != b.data {
-			s.memory[i] = &block{data: next}
-		}
+	for i, x := range g.data {
+		s.store(word(i), x)
 	}
+	for i := word(len(g.data)); i < s.size; i++ {
+		s.store(i, 0)
+	}
+	s.size = word(len(g.data))
 	if len(layout) == 0 {
 		return 0
 	}

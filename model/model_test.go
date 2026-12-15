@@ -2,6 +2,7 @@ package model_test
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -329,4 +330,44 @@ func TestDiscardedAllocations(t *testing.T) {
 	if err != nil || stats.States != 1 {
 		t.Fatal(stats, err)
 	}
+}
+
+func memoryProbe(s *schedtest.Scenario) {
+	data := make([]int, 65536)
+	s.Go("writer", func(a *schedtest.Actor) {
+		for i := range 11 {
+			data[i*4096] = a.Choose("bit", 2)
+		}
+	})
+	s.Invariant(func() bool { return data[0] >= 0 })
+}
+
+// Measure retained memory separately from transient allocations. Warm
+// the source cache before taking the first live heap measurement.
+func BenchmarkRetained(b *testing.B) {
+	if _, err := model.Compile(memoryProbe); err != nil {
+		b.Fatal(err)
+	}
+	var before, after runtime.MemStats
+	var bytes, states uint64
+	for b.Loop() {
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		m, err := model.Compile(memoryProbe)
+		if err != nil {
+			b.Fatal(err)
+		}
+		st, err := m.Explore(schedtest.Options{})
+		if err != nil {
+			b.Fatal(err)
+		}
+		runtime.GC()
+		runtime.ReadMemStats(&after)
+		runtime.KeepAlive(m)
+		if after.HeapAlloc > before.HeapAlloc {
+			bytes += after.HeapAlloc - before.HeapAlloc
+		}
+		states += uint64(st.States)
+	}
+	b.ReportMetric(float64(bytes)/float64(states), "live-B/state")
 }
