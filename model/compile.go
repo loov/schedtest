@@ -52,6 +52,9 @@ type Config struct {
 	// Compare checks the optimized runner against the reference on each
 	// prefix. Both modes are intended for small, bounded scenarios.
 	Compare bool
+	// Replace maps an external function such as "strconv.Itoa" to the
+	// name of a same-package function with an identical signature.
+	Replace map[string]string
 }
 
 // Compile builds a machine using this configuration.
@@ -109,7 +112,11 @@ func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (machine schedtest
 	if cfg.Reference && cfg.Compare {
 		return machine, fmt.Errorf("model: choose either reference or comparison mode")
 	}
-	return build(root, cfg), nil
+	a, err := analyze(root, cfg)
+	if err != nil {
+		return machine, err
+	}
+	return build(root, cfg, a), nil
 }
 
 var directories, packages sync.Map
@@ -185,6 +192,9 @@ type function struct {
 }
 
 func (p *program) function(fn *ssa.Function) *function {
+	if impl := p.replacements[fn]; impl != nil {
+		fn = impl
+	}
 	if f := p.funcs[fn]; f != nil {
 		return f
 	}
@@ -234,35 +244,10 @@ func (p *program) function(fn *ssa.Function) *function {
 	f.calls = make([]string, len(f.code))
 	for pc, ins := range f.code {
 		if call, ok := ins.(ssa.CallInstruction); ok {
-			f.calls[pc] = intrinsic(call.Common().StaticCallee())
-		}
-	}
-	return f
-}
-
-// Follow function values as well as direct calls. A clock-free machine
-// needs no timer callback slots and can infer heap access sets.
-func usesClock(fn *ssa.Function, seen map[*ssa.Function]bool) bool {
-	if seen[fn] {
-		return false
-	}
-	seen[fn] = true
-	switch intrinsic(fn) {
-	case "time.Sleep", "time.AfterFunc":
-		return true
-	}
-	var operands [8]*ssa.Value
-	for _, block := range fn.Blocks {
-		for _, ins := range block.Instrs {
-			for _, operand := range ins.Operands(operands[:0]) {
-				if operand == nil {
-					continue
-				}
-				if callee, ok := (*operand).(*ssa.Function); ok && usesClock(callee, seen) {
-					return true
-				}
+			if fn := call.Common().StaticCallee(); p.replacements[fn] == nil {
+				f.calls[pc] = intrinsic(fn)
 			}
 		}
 	}
-	return false
+	return f
 }

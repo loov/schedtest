@@ -17,6 +17,7 @@ type State uint32
 type word = int64
 
 type program struct {
+	analysis
 	mu              sync.Mutex
 	scratch         []byte
 	parts, frameKey []word
@@ -306,8 +307,8 @@ func (v *vm) part(x word, t types.Type, start, n word) word {
 	return v.aggregate(v.values[x][start : start+n])
 }
 
-func initialize(root *ssa.Function, flat bool) *image {
-	p := &program{
+func initialize(root *ssa.Function, flat bool, a analysis) *image {
+	p := &program{analysis: a,
 		funcs:     map[*ssa.Function]*function{},
 		strings:   map[string]word{},
 		tuples:    map[string]word{},
@@ -335,8 +336,7 @@ func initialize(root *ssa.Function, flat bool) *image {
 		panic("scenario registered no actors")
 	}
 	p.fixed = len(s.objects)
-	timed := usesClock(root, make(map[*ssa.Function]bool))
-	if timed {
+	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
 	}
 	s.expire()
@@ -346,10 +346,10 @@ func initialize(root *ssa.Function, flat bool) *image {
 	return s
 }
 
-func build(root *ssa.Function, cfg Config) schedtest.Machine[State] {
-	s := initialize(root, cfg.Reference || cfg.Compare)
+func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] {
+	s := initialize(root, cfg.Reference || cfg.Compare, a)
 	if cfg.Compare {
-		peer := initialize(root, false)
+		peer := initialize(root, false, a)
 		peer.freeze()
 		s.peer = peer
 		if msg := s.difference(peer); msg != "" {
@@ -404,7 +404,7 @@ func build(root *ssa.Function, cfg Config) schedtest.Machine[State] {
 		}
 		return nil
 	}
-	if usesClock(root, make(map[*ssa.Function]bool)) {
+	if a.timed {
 		m.Delay = func(state State) time.Duration {
 			p.mu.Lock()
 			defer p.mu.Unlock()

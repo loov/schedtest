@@ -1,0 +1,164 @@
+package model
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+type analysis struct {
+	timed        bool
+	replacements map[*ssa.Function]*ssa.Function
+}
+
+// Walk function operands as well as direct calls. This follows closures
+// registered as actors, invariants, timer callbacks and method values.
+func analyze(root *ssa.Function, cfg Config) (analysis, error) {
+	a := analysis{replacements: map[*ssa.Function]*ssa.Function{}}
+	seen := map[*ssa.Function]bool{}
+	used := map[string]bool{}
+	var issues []string
+	var visit func(*ssa.Function, []string)
+	visit = func(fn *ssa.Function, path []string) {
+		if seen[fn] {
+			return
+		}
+		seen[fn] = true
+		path = append(path, fn.RelString(root.Pkg.Pkg))
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				if _, ok := ins.(*ssa.DebugRef); ok {
+					continue
+				}
+				report := func(msg string) {
+					pos := fn.Prog.Fset.Position(ins.Pos())
+					if !pos.IsValid() {
+						pos = fn.Prog.Fset.Position(fn.Pos())
+					}
+					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
+				}
+				if reason := unsupported(ins); reason != "" {
+					report(reason)
+				}
+				var operands [8]*ssa.Value
+				for _, op := range ins.Operands(operands[:0]) {
+					if op == nil {
+						continue
+					}
+					target, ok := (*op).(*ssa.Function)
+					if !ok {
+						continue
+					}
+					if target.Pkg != nil && target.Pkg != root.Pkg && target.Signature.Recv() == nil {
+						key := target.Pkg.Pkg.Path() + "." + target.Name()
+						if name, ok := cfg.Replace[key]; ok {
+							used[key] = true
+							impl := root.Pkg.Func(name)
+							if impl == nil || !types.Identical(impl.Signature, target.Signature) {
+								report(fmt.Sprintf("replacement %s for %s must have signature %s", name, key, target.Signature))
+								continue
+							}
+							a.replacements[target] = impl
+							target = impl
+						}
+					}
+					name := intrinsic(target)
+					switch name {
+					case "time.Sleep", "time.AfterFunc":
+						a.timed = true
+					case "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
+						"sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.NewCond", "sync.Cond.Wait", "sync.Cond.Broadcast", "sync.Cond.Signal",
+						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant",
+						"schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":
+					default:
+						if len(target.Blocks) == 0 {
+							report("unsupported external call " + target.String())
+							continue
+						}
+						visit(target, path)
+					}
+					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" {
+						report("unsupported deferred call " + name)
+					}
+				}
+			}
+		}
+	}
+	visit(root, nil)
+	for key := range cfg.Replace {
+		if !used[key] {
+			issues = append(issues, "unused replacement for "+key)
+		}
+	}
+	if len(issues) > 0 {
+		slices.Sort(issues)
+		return a, fmt.Errorf("model: %s", strings.Join(slices.Compact(issues), "\n"))
+	}
+	return a, nil
+}
+
+func unsupported(ins ssa.Instruction) string {
+	switch i := ins.(type) {
+	case *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
+		*ssa.Jump, *ssa.If, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Store, *ssa.RunDefers:
+		return ""
+	case *ssa.MakeInterface:
+		return interfaceIssue(i)
+	case *ssa.UnOp:
+		if i.Op != token.ARROW {
+			return ""
+		}
+	case *ssa.Convert:
+		from, ok := i.X.Type().Underlying().(*types.Basic)
+		to, ok2 := i.Type().Underlying().(*types.Basic)
+		if ok && ok2 && from.Info()&types.IsInteger != 0 && to.Info()&types.IsInteger != 0 {
+			return ""
+		}
+	case *ssa.Call, *ssa.Defer:
+		c := ins.(ssa.CallInstruction).Common()
+		if c.IsInvoke() {
+			return "unsupported interface dispatch " + c.String()
+		}
+		if b, ok := c.Value.(*ssa.Builtin); ok {
+			switch b.Name() {
+			case "len", "cap", "clear", "append", "copy", "min", "max":
+			default:
+				return "unsupported builtin " + b.Name()
+			}
+		}
+		return ""
+	}
+	return "unsupported instruction " + ins.String()
+}
+
+func interfaceIssue(i *ssa.MakeInterface) string {
+	if ptr, ok := i.X.Type().Underlying().(*types.Pointer); ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker" {
+		return ""
+	}
+	var uses []ssa.Instruction
+	for _, ref := range *i.Referrers() {
+		if _, debug := ref.(*ssa.DebugRef); !debug {
+			uses = append(uses, ref)
+		}
+	}
+	if len(uses) == 1 {
+		if call, ok := uses[0].(*ssa.Call); ok {
+			switch intrinsic(call.Call.StaticCallee()) {
+			case "schedtest.Scenario.Go", "schedtest.Scenario.Group":
+				if sig, ok := i.X.Type().(*types.Signature); ok && sig.Results().Len() == 0 && (sig.Params().Len() == 0 || sig.Params().Len() == 1 && sig.Params().At(0).Type().String() == "*github.com/loov/schedtest.Actor") {
+					return ""
+				}
+				return "expected func() or func(*schedtest.Actor)"
+			}
+		}
+		if _, ok := uses[0].(*ssa.Panic); ok {
+			return ""
+		}
+	}
+	return "unsupported interface conversion " + i.String()
+}

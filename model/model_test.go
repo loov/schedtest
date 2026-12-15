@@ -131,11 +131,7 @@ func unsupported(s *schedtest.Scenario) {
 }
 
 func TestUnsupported(t *testing.T) {
-	m, err := model.Compile(unsupported)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = m.Explore(schedtest.Options{})
+	_, err := model.Compile(unsupported)
 	if err == nil || !strings.Contains(err.Error(), "unsupported instruction") || !strings.Contains(err.Error(), "model_test.go:") {
 		t.Fatal(err)
 	}
