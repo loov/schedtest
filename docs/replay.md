@@ -43,7 +43,10 @@ For [test scenarios](schedgen.md), the runner generates a temporary
 `schedtest_gen_test.go` through a Go build overlay. Exploration, replay,
 minimization and profiling all use the current source. The runner leaves
 checked-in files alone and skips packages with custom schedgen output
-names. Use `-overlay=false` to run the files on disk.
+names. The [native overlay](goroutines.md#schedule-native-calls-with-an-overlay)
+also runs on test files marked `//schedtest:native`. Use `-overlay=false`
+to run the files on disk. [Copied method tests](model.md) load their
+source directly and need no overlay.
 
 A reproduced failure still exits nonzero. Minimization tries deleting
 steps while preserving the violation or deadlock. The search stops after
