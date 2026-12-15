@@ -13,7 +13,7 @@ func intrinsic(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
-	if pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
+	if pkg != "testing" && pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
 		return ""
 	}
 	if pkg == "github.com/loov/schedtest" {
@@ -191,6 +191,14 @@ func (v *vm) call(i *ssa.Call) bool {
 		panic("unsupported interface dispatch " + c.String())
 	}
 	name := f.calls[f.pc]
+	if name == "testing.common.Helper" {
+		return done(0)
+	}
+	if assertion(name) {
+		v.failure = fmt.Sprintf("%s: %s", v.t.site(), v.assertionMessage(name, c.Args))
+		v.violation = true
+		return true
+	}
 	if v.tracking != nil && strings.HasPrefix(name, "sync.Cond.") {
 		v.tracking.Unknown = true
 	}

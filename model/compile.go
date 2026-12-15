@@ -106,8 +106,11 @@ func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (machine schedtest
 	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Filename != source {
 		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
 	}
-	if len(root.FreeVars) != 0 {
-		return machine, fmt.Errorf("model: move captured variable %s into scenario setup", root.FreeVars[0].Name())
+	for _, free := range root.FreeVars {
+		if testHandle(free.Type()) {
+			continue
+		}
+		return machine, fmt.Errorf("model: move captured variable %s into scenario setup", free.Name())
 	}
 	if cfg.Reference && cfg.Compare {
 		return machine, fmt.Errorf("model: choose either reference or comparison mode")

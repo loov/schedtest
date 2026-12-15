@@ -68,6 +68,9 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						}
 					}
 					name := intrinsic(target)
+					if assertion(name) || name == "testing.common.Helper" {
+						continue
+					}
 					switch name {
 					case "time.Sleep", "time.AfterFunc":
 						a.timed = true
@@ -162,6 +165,12 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 				return actorIssue(i.X.Type())
 			}
 		case *ssa.Store:
+			if assertion(varargCall(ref)) {
+				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
+					return ""
+				}
+				return "assertion arguments must be integers, strings or booleans"
+			}
 			if varargCall(ref) == "schedtest.Scenario.Go" {
 				return actorIssue(i.X.Type())
 			}

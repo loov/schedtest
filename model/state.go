@@ -74,20 +74,21 @@ func (p *program) pack(xs ...word) word {
 
 type image struct {
 	*program
-	flat     []word
-	peer     *image
-	mismatch string
-	root     word
-	first    word
-	pending  *page
-	dirty    map[word]*page
-	objects  []object
-	size     word
-	actors   []thread
-	now      word
-	timers   []timer
-	failure  string
-	tracking *schedtest.Access
+	flat      []word
+	peer      *image
+	mismatch  string
+	root      word
+	first     word
+	pending   *page
+	dirty     map[word]*page
+	objects   []object
+	size      word
+	actors    []thread
+	now       word
+	timers    []timer
+	violation bool
+	failure   string
+	tracking  *schedtest.Access
 }
 
 type thread struct {
@@ -146,8 +147,8 @@ func (s *image) freeze() State {
 	}
 	layout := s.collect()
 	s.commitPages()
-	parts := slices.Grow(s.parts[:0], 6+8*len(s.actors)+2*len(s.timers))
-	parts = append(parts, layout, s.size, s.first, s.root, s.now, s.str(s.failure))
+	parts := slices.Grow(s.parts[:0], 7+8*len(s.actors)+2*len(s.timers))
+	parts = append(parts, layout, s.size, s.first, s.root, s.now, s.str(s.failure), flag(s.violation))
 	for i := range s.actors {
 		t := &s.actors[i]
 		// Only the running actor can change its stack. Keep the wait
@@ -232,7 +233,7 @@ func special(t types.Type) string {
 
 func width(t types.Type) word {
 	switch special(t) {
-	case "sync.Mutex", "sync.Cond", "time.Time", "time.Timer":
+	case "testing.T", "sync.Mutex", "sync.Cond", "time.Time", "time.Timer":
 		return 1
 	}
 	switch u := t.Underlying().(type) {
@@ -327,7 +328,11 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	s.alloc(1)
 	setup := vm{image: s, t: new(thread), setup: true}
-	setup.push(p.function(root), []word{0})
+	var args []word
+	for _, free := range root.FreeVars {
+		args = append(args, setup.handle(free.Type()))
+	}
+	setup.push(p.function(root), append(args, 0))
 	setup.run()
 	if s.failure != "" {
 		panic(s.failure)
@@ -390,6 +395,9 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 			return schedtest.Violation("reference mismatch: " + msg)
 		}
 		if msg := p.images[state].failure; msg != "" {
+			if p.images[state].violation {
+				return schedtest.Violation(msg)
+			}
 			return fmt.Errorf("%s", msg)
 		}
 		return nil

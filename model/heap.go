@@ -105,7 +105,7 @@ func (g *collector) fields(t types.Type, data []word) {
 	case "sync.Cond", "sync.Locker":
 		data[0] = g.address(data[0])
 		return
-	case "sync.Mutex", "time.Time", "time.Timer":
+	case "testing.T", "sync.Mutex", "time.Time", "time.Timer":
 		return
 	}
 	switch u := t.Underlying().(type) {

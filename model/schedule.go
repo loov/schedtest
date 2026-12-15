@@ -140,6 +140,7 @@ func (s *image) advance(c schedtest.Choice) {
 			return
 		}
 		if v.result == 0 {
+			s.violation = true
 			s.failure = fmt.Sprintf("invariant %d failed", i+1)
 			return
 		}

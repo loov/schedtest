@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -188,3 +189,15 @@ func (s *Scenario) Eventually(ok func() bool) {
 	}
 	s.progress = ok
 }
+
+// Fatal ends the current path with an assertion failure.
+func (a *Actor) Fatal(args ...any) { panic(Violation(strings.TrimSuffix(fmt.Sprintln(args...), "\n"))) }
+
+// Fatalf ends the current path with a formatted assertion failure.
+func (a *Actor) Fatalf(format string, args ...any) { panic(Violation(fmt.Sprintf(format, args...))) }
+
+// Error stops at the first failed assertion, like Fatal.
+func (a *Actor) Error(args ...any) { a.Fatal(args...) }
+
+// Errorf stops at the first failed assertion, like Fatalf.
+func (a *Actor) Errorf(format string, args ...any) { a.Fatalf(format, args...) }

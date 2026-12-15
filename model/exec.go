@@ -345,7 +345,7 @@ func (v *vm) value(x ssa.Value) word {
 	case *ssa.MakeClosure:
 		return v.pack(append([]word{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
 	case *ssa.MakeInterface:
-		return v.eval(i.X)
+		return v.boxed(i)
 	case *ssa.ChangeType:
 		return v.eval(i.X)
 	case *ssa.Convert:

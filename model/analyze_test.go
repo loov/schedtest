@@ -61,3 +61,35 @@ func TestReplacement(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAssertions(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go(func(a *schedtest.Actor) {
+			if a.Choose("choose", 2) == 1 {
+				a.Fatalf("bad value %d %q", 3, "foo")
+			}
+		})
+	}
+	_, err := schedtest.Explore(t, setup, schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "bad value 3") {
+		t.Fatal(err)
+	}
+	m, err := model.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), `bad value 3 "foo"`) {
+		t.Fatal(err)
+	}
+	m, err = model.Compile(func(s *schedtest.Scenario) {
+		s.Go(func() { t.Helper(); t.Errorf("got %d, want %d", 1, 2) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "got 1, want 2") {
+		t.Fatal(err)
+	}
+}
