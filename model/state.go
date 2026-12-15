@@ -332,7 +332,15 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	for _, free := range root.FreeVars {
 		args = append(args, setup.handle(free.Type()))
 	}
-	setup.push(p.function(root), append(args, 0))
+	args = append(args, 0)
+	if len(root.Params) == 2 {
+		value := setup.input(root.Params[1].Type(), a.input)
+		args = append(args, value)
+		if a.invariant != nil {
+			p.checks = append(p.checks, p.pack(p.function(a.invariant).id, value))
+		}
+	}
+	setup.push(p.function(root), args)
 	setup.run()
 	if s.failure != "" {
 		panic(s.failure)

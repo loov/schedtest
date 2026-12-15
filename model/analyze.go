@@ -5,6 +5,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -12,6 +13,8 @@ import (
 )
 
 type analysis struct {
+	input        reflect.Value
+	invariant    *ssa.Function
 	timed        bool
 	replacements map[*ssa.Function]*ssa.Function
 }
@@ -93,6 +96,10 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 		}
 	}
 	visit(root, nil)
+	a.invariant = invariant(root)
+	if a.invariant != nil {
+		visit(a.invariant, nil)
+	}
 	for key := range cfg.Replace {
 		if !used[key] {
 			issues = append(issues, "unused replacement for "+key)

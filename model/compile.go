@@ -29,6 +29,10 @@ func Test(t *testing.T, scenario func(*schedtest.Scenario), options ...schedtest
 	if err != nil {
 		t.Fatal(err)
 	}
+	return search(t, plan, options)
+}
+func search(t *testing.T, plan schedtest.Machine[State], options []schedtest.Option) schedtest.Stats {
+	t.Helper()
 	var opts schedtest.Options
 	for _, o := range options {
 		o(&opts)
@@ -58,7 +62,11 @@ type Config struct {
 }
 
 // Compile builds a machine using this configuration.
-func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (machine schedtest.Machine[State], err error) {
+func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (schedtest.Machine[State], error) {
+	return cfg.compile(scenario, reflect.Value{})
+}
+
+func (cfg Config) compile(scenario any, input reflect.Value) (machine schedtest.Machine[State], err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("model: %v", e)
@@ -101,7 +109,7 @@ func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (machine schedtest
 	}
 	root := pkg.Func(name)
 	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Line != line {
-		root = inline(pkg, source, line)
+		root = inline(pkg, source, line, reflect.TypeOf(scenario).NumIn())
 	}
 	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Filename != source {
 		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
@@ -119,19 +127,20 @@ func (cfg Config) Compile(scenario func(*schedtest.Scenario)) (machine schedtest
 	if err != nil {
 		return machine, err
 	}
+	a.input = input
 	return build(root, cfg, a), nil
 }
 
 var directories, packages sync.Map
 
-func inline(pkg *ssa.Package, source string, line int) *ssa.Function {
+func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 	var root *ssa.Function
 	var visit func(*ssa.Function)
 	visit = func(fn *ssa.Function) {
 		for _, child := range fn.AnonFuncs {
 			pos := pkg.Prog.Fset.Position(child.Pos())
 			params := child.Signature.Params()
-			if pos.Filename == source && pos.Line == line && params.Len() == 1 &&
+			if pos.Filename == source && pos.Line == line && params.Len() == arity &&
 				params.At(0).Type().String() == "*github.com/loov/schedtest.Scenario" {
 				if root != nil {
 					panic("put each scenario on its own line")
