@@ -73,6 +73,7 @@ func (p *program) pack(xs ...word) word {
 }
 
 type image struct {
+	log *history
 	*program
 	flat      []word
 	peer      *image
@@ -377,6 +378,7 @@ func build(root *ssa.Function, cfg Config, a analysis) schedtest.Machine[State] 
 		return p.images[state].offer(id)
 	}
 	m.Changes = p.changes
+	m.History = p.history
 	m.Site = func(state State, id int) string {
 		p.mu.Lock()
 		defer p.mu.Unlock()

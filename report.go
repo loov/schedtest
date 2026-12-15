@@ -70,6 +70,7 @@ type Failure struct {
 	needsStop     bool
 	Events        []Event
 	Waits         []string
+	WaitFor       []WaitEdge
 	requested     []Choice
 	Run           int
 	Cause         error
@@ -251,9 +252,18 @@ func (m Machine[S]) diagnose(f *Failure, shrink bool) {
 	}
 	f.Events = nil
 	m.follow(path, new(Stats), new([]Choice), f)
+	if m.History != nil {
+		f.WaitFor = m.History(f.Events)
+		for _, edge := range f.WaitFor {
+			f.Waits = append(f.Waits, edge.String())
+		}
+	}
 	var b strings.Builder
 	for _, e := range f.Events {
 		fmt.Fprintf(&b, "\n  %d. %s %s", e.Step, e.Choice, e.Site)
+		for _, op := range e.Sync {
+			fmt.Fprintf(&b, " [%s]", op)
+		}
 		for _, d := range e.Changes {
 			fmt.Fprintf(&b, " %s=%s→%s", d.Field, d.Before, d.After)
 		}

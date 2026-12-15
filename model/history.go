@@ -1,0 +1,98 @@
+package model
+
+import (
+	"fmt"
+
+	"github.com/loov/schedtest"
+)
+
+// Only diagnostic replay records synchronization. Keeping the replay
+// heap in allocation order gives every resource a stable address.
+type history struct {
+	event   *schedtest.Event
+	locks   map[word]int
+	waits   map[int]int
+	signals map[word]int
+}
+
+func (s *image) resource(addr word) string {
+	for _, obj := range s.objects {
+		if addr < obj.base || addr >= obj.base+obj.size {
+			continue
+		}
+		name := s.labels[obj.base]
+		if name == "" {
+			name = fmt.Sprintf("heap[%d]", obj.base)
+		}
+		off := addr - obj.base
+		n := width(obj.elem)
+		if obj.size > n {
+			name += fmt.Sprintf("[%d]", off/n)
+		}
+		suffix, _ := field(obj.elem, off%n)
+		return fmt.Sprintf("%s%s@%d", name, suffix, addr)
+	}
+	return fmt.Sprintf("heap[%d]", addr)
+}
+
+func (s *image) note(action string, addr word) {
+	h := s.log
+	if h == nil {
+		return
+	}
+	e := h.event
+	id := e.Choice.Actor
+	switch action {
+	case "lock":
+		h.locks[addr] = id
+	case "unlock":
+		delete(h.locks, addr)
+	case "wait":
+		h.waits[id] = e.Step
+	case "signal", "broadcast":
+		h.signals[addr] = e.Step
+	}
+	e.Sync = append(e.Sync, action+" "+s.resource(addr))
+}
+
+func (p *program) history(events []schedtest.Event) []schedtest.WaitEdge {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.images[0].copyAll()
+	s.log = &history{locks: map[word]int{}, waits: map[int]int{}, signals: map[word]int{}}
+	for i := range events {
+		s.log.event = &events[i]
+		c := events[i].Choice
+		if c.Actor >= 0 {
+			_, n := s.offer(c.Actor)
+			if n <= c.Variant {
+				return nil
+			}
+		}
+		s.advance(c)
+		if s.failure != "" {
+			break
+		}
+	}
+	var edges []schedtest.WaitEdge
+	for id, t := range s.actors {
+		edge := schedtest.WaitEdge{Actor: id, AcquiredBy: -1}
+		switch {
+		case t.cond != 0:
+			edge.Resource = s.resource(t.cond)
+			edge.Operation = "Cond.Wait"
+			edge.Since = s.log.waits[id]
+			edge.LastNotify = s.log.signals[t.cond]
+		case t.mutex != 0 && s.load(t.mutex) != 0:
+			edge.Resource = s.resource(t.mutex)
+			edge.Operation = "Mutex.Lock"
+			if owner, ok := s.log.locks[t.mutex]; ok {
+				edge.AcquiredBy = owner
+			}
+		default:
+			continue
+		}
+		edges = append(edges, edge)
+	}
+	return edges
+}

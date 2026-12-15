@@ -137,6 +137,7 @@ func (v *vm) lock(addr word) bool {
 	if v.get(addr) != 0 {
 		panic("mutex already locked")
 	}
+	v.note("lock", addr)
 	v.put(addr, 1)
 	return false
 }
@@ -145,6 +146,7 @@ func (v *vm) unlock(addr word) {
 	if v.get(addr) == 0 {
 		panic("unlock of unlocked mutex")
 	}
+	v.note("unlock", addr)
 	v.put(addr, 0)
 }
 
@@ -292,10 +294,12 @@ func (v *vm) call(i *ssa.Call) bool {
 		}
 		if v.park("reacquire", 1) {
 			v.unlock(mu)
+			v.note("wait", a[0])
 			v.t.mutex = mu
 			v.t.cond = a[0]
 			return true
 		}
+		v.note("lock", mu)
 		v.put(mu, 1)
 	case "sync.Cond.Signal", "sync.Cond.Broadcast":
 		waiters := v.waiters(a[0])
@@ -308,7 +312,15 @@ func (v *vm) call(i *ssa.Call) bool {
 				waiters = waiters[v.variant : v.variant+1]
 			}
 		}
+		if name == "sync.Cond.Signal" {
+			v.note("signal", a[0])
+		} else {
+			v.note("broadcast", a[0])
+		}
 		for _, id := range waiters {
+			if v.log != nil {
+				v.log.event.Sync = append(v.log.event.Sync, fmt.Sprintf("wake actor %d", id))
+			}
 			v.actors[id].cond = 0
 		}
 	default:

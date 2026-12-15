@@ -38,6 +38,8 @@ type Machine[S comparable] struct {
 	Site func(S, int) string
 	// Changes describes a transition for a diagnostic replay of opaque states.
 	Changes func(S, S) []Change
+	// History annotates the final failure replay with synchronization events.
+	History func([]Event) []WaitEdge
 	// Canonical maps symmetric states to a common key, preserving behavior.
 	Canonical func(S) S
 	// Representative selects one actor per equivalent group.

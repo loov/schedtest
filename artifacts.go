@@ -20,6 +20,7 @@ type Event struct {
 	Choice  Choice
 	Site    string
 	Changes []Change
+	Sync    []string
 }
 
 // Change records how a field differed at the end of one step.
@@ -86,6 +87,7 @@ func (f *Failure) Timeline() string {
 		for _, d := range e.Changes {
 			fmt.Fprintf(w, "%s=%s ", d.Field, d.After)
 		}
+		fmt.Fprint(w, strings.Join(e.Sync, ", "))
 		fmt.Fprintln(w)
 	}
 	w.Flush()
@@ -159,7 +161,7 @@ tr:target{background:#fff0c7}h1{font-size:1.6rem;color:#932d20}a{color:#145398}
 <label>Filter steps <input id="filter" type="search" placeholder="actor, location or field"></label>
 <table><thead><tr><th>Step<th>Actor<th>Operation<th>Location and frame<th>Changed fields</thead>
 <tbody>{{range .Events}}<tr id="step-{{.Step}}"><td>{{.Step}}<td>{{actor .Choice.Actor}}<td>{{.Choice}}<td>{{.Site}}<td>
-{{range .Changes}}<div>{{.Field}} &nbsp; {{.Before}} → {{.After}}</div>{{end}}</tr>{{end}}</tbody></table>
+{{range .Sync}}<div>{{.}}</div>{{end}}{{range .Changes}}<div>{{.Field}} &nbsp; {{.Before}} → {{.After}}</div>{{end}}</tr>{{end}}</tbody></table>
 <script>
 const input=document.querySelector('#filter')
 function filter(){for(const row of document.querySelectorAll('tbody tr'))row.hidden=!row.textContent.toLowerCase().includes(input.value.toLowerCase())}

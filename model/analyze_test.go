@@ -1,8 +1,10 @@
 package model_test
 
 import (
+	"errors"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -91,5 +93,29 @@ func TestAssertions(t *testing.T) {
 	_, err = m.Explore(schedtest.Options{})
 	if err == nil || !strings.Contains(err.Error(), "got 1, want 2") {
 		t.Fatal(err)
+	}
+}
+
+func TestWaitGraph(t *testing.T) {
+	m, err := model.Compile(func(s *schedtest.Scenario) {
+		var a, b sync.Mutex
+		s.Go("left", func() { a.Lock(); defer a.Unlock(); b.Lock(); b.Unlock() })
+		s.Go("right", func() { b.Lock(); defer b.Unlock(); a.Lock(); a.Unlock() })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var failure *schedtest.Failure
+	if !errors.As(err, &failure) || len(failure.WaitFor) != 2 {
+		t.Fatal(err)
+	}
+	for i, edge := range failure.WaitFor {
+		if edge.Actor != i || edge.AcquiredBy != 1-i {
+			t.Fatal(edge)
+		}
+	}
+	if !strings.Contains(failure.WaitForDOT(), "acquired by") || !strings.Contains(failure.Timeline(), "lock ") {
+		t.Fatal(failure)
 	}
 }
