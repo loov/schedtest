@@ -2,6 +2,7 @@ package model
 
 import (
 	"go/types"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -56,4 +57,39 @@ func (v *vm) method(c *ssa.CallCommon) (word, []word) {
 		panic("missing method " + c.Method.Name())
 	}
 	return v.pack(v.function(fn).id), v.arguments([]word{box[1]}, c.Args)
+}
+
+// Empty interfaces passed to modeled value APIs need the same dynamic
+// type tag as interface method receivers. Scenario callbacks and assertion
+// arguments have their own calling conventions.
+func dynamicBox(i *ssa.MakeInterface) bool {
+	for _, use := range *i.Referrers() {
+		switch ref := use.(type) {
+		case ssa.CallInstruction:
+			c := ref.Common()
+			name := intrinsic(c.StaticCallee())
+			if strings.HasPrefix(name, "atomic.") && strings.HasSuffix(name, "Value") || name == "context.WithValue" || c.IsInvoke() && special(c.Value.Type()) == "context.Context" && c.Method.Name() == "Value" {
+				return true
+			}
+		case *ssa.BinOp:
+			return true
+		}
+	}
+	return false
+}
+
+func (v *vm) dynamicType(x word) word {
+	if x >= -stackBase {
+		panic("missing dynamic type")
+	}
+	return v.values[-stackBase-x][0]
+}
+
+func (g *collector) boxed(x word) word {
+	if x >= -stackBase {
+		return x
+	}
+	box := g.values[-stackBase-x]
+	value := g.value(g.tables[box[0]-1].typ, box[1])
+	return -stackBase - g.pack(box[0], value)
 }

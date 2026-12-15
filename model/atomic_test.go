@@ -101,3 +101,39 @@ func TestPointerReinterpretation(t *testing.T) {
 		t.Fatal("accepted different layouts through unsafe.Pointer")
 	}
 }
+
+func TestAtomicValue(t *testing.T) {
+	for _, cfg := range []model.Config{{}, {Compare: true}} {
+		m, err := cfg.Compile(func(s *schedtest.Scenario) {
+			var v atomic.Value
+			s.Go(func() {
+				if v.Load() != nil {
+					panic("initial value")
+				}
+				ptr := &item{n: 2}
+				if !v.CompareAndSwap(nil, ptr) || v.Load().(*item) != ptr {
+					panic("CAS")
+				}
+				defer v.Store(&item{n: 4})
+				if v.Swap(&item{n: 3}).(*item) != ptr {
+					panic("old value")
+				}
+			})
+			s.Go(func() {
+				x := v.Load()
+				if x != nil {
+					if _, ok := x.(int); ok {
+						panic("type")
+					}
+					if n := x.(*item).n; n < 2 || n > 4 {
+						panic("value")
+					}
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Search(t, schedtest.Options{})
+	}
+}

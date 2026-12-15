@@ -21,7 +21,7 @@ func atomicName(fn *ssa.Function) string {
 	for _, op := range []string{"Load", "Store", "Swap", "CompareAndSwap", "Add", "And", "Or"} {
 		if typ, ok := strings.CutPrefix(name, op); ok {
 			switch typ {
-			case "Int32", "Uint32", "Int64", "Uint64", "Uintptr", "Bool", "Pointer":
+			case "Int32", "Uint32", "Int64", "Uint64", "Uintptr", "Bool", "Pointer", "Value":
 				return "atomic." + name
 			}
 		}
@@ -37,6 +37,19 @@ func (v *vm) atomic(name string, a []word) (word, bool) {
 	old := v.get(addr)
 	if strings.HasPrefix(name, "atomic.Load") {
 		return old, false
+	}
+	if strings.HasSuffix(name, "Value") {
+		newValue := a[len(a)-1]
+		if newValue == 0 {
+			panic("nil store into atomic.Value")
+		}
+		typ := v.dynamicType(newValue)
+		if (old != 0 && v.dynamicType(old) != typ) || (len(a) == 3 && a[1] != 0 && v.dynamicType(a[1]) != typ) {
+			panic("inconsistent atomic.Value types")
+		}
+		if len(a) == 3 && old != 0 && !types.Comparable(v.tables[typ-1].typ) {
+			panic("uncomparable atomic.Value")
+		}
 	}
 	x := a[1]
 	result := old

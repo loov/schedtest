@@ -502,6 +502,24 @@ func (v *vm) value(x ssa.Value, op *operands) word {
 		return v.pack(append([]word{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
 	case *ssa.MakeInterface:
 		return v.boxed(i)
+	case *ssa.TypeAssert:
+		x := v.eval(i.X)
+		var value word
+		ok := false
+		if x < -stackBase {
+			box := v.values[-stackBase-x]
+			ok = types.Identical(v.tables[box[0]-1].typ, i.AssertedType)
+			if ok {
+				value = box[1]
+			}
+		}
+		if i.CommaOk {
+			return v.pack(value, flag(ok))
+		}
+		if !ok {
+			panic("interface conversion to " + i.AssertedType.String() + " failed")
+		}
+		return value
 	case *ssa.ChangeInterface:
 		return v.eval(i.X)
 	case *ssa.ChangeType:

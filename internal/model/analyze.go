@@ -72,7 +72,7 @@ func analyze(root *ssa.Function, cfg Config) (analysis, error) {
 						report("map keys must be integers, strings or booleans")
 					}
 				}
-				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && types.NewMethodSet(box.Type()).Len() > 0 {
+				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {
 					a.hasBacking = true
 					a.methods(box, visit, path, report)
 				}
@@ -219,6 +219,10 @@ func unsupported(ins ssa.Instruction) string {
 		return ""
 	case *ssa.MakeInterface:
 		return interfaceIssue(i)
+	case *ssa.TypeAssert:
+		if _, iface := i.AssertedType.Underlying().(*types.Interface); !iface {
+			return ""
+		}
 	case *ssa.UnOp:
 		return ""
 	case *ssa.Convert:
@@ -306,7 +310,7 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 			}
 		}
 	}
-	if types.NewMethodSet(i.Type()).Len() > 0 {
+	if types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) {
 		return ""
 	}
 	return "unsupported interface conversion " + i.String()
