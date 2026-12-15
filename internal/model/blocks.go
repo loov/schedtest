@@ -13,6 +13,20 @@ type Executor vm
 func (e *Executor) Load(addr int64) int64 { return (*vm)(e).get(addr) }
 func (e *Executor) Store(addr, x int64)   { (*vm)(e).put(addr, x) }
 
+func (e *Executor) Index(id, j, width int64) int64 {
+	if id == 0 || j < 0 || j >= e.values[id][1] {
+		panic("index out of range")
+	}
+	return e.values[id][0] + j*width
+}
+
+func (e *Executor) Len(id int64) int64 {
+	if id == 0 {
+		return 0
+	}
+	return e.values[id][1]
+}
+
 type Block func(*Executor, *int, []int64, []int64)
 
 var compiled sync.Map
@@ -26,13 +40,13 @@ func (f *function) blocks(visit func(int, string, []instruction)) {
 	for start := 0; start < len(f.fast); {
 		end := start
 		var key []byte
-		for end < len(f.fast) && end-start < 32 {
+		for end < len(f.fast) && end-start < 64 {
 			op := f.fast[end]
-			if op.kind < address || op.kind > subtract {
+			if op.kind < address || op.kind >= nativeBlock {
 				break
 			}
 			key = append(key, byte(op.kind))
-			for _, arg := range [...]int32{op.dst, op.x, op.y} {
+			for _, arg := range [...]int32{op.dst, op.x, op.y, op.aux} {
 				key = binary.LittleEndian.AppendUint32(key, uint32(arg))
 			}
 			end++

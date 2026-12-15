@@ -184,7 +184,11 @@ func (v *vm) binary(i *ssa.BinOp) word {
 			}
 		}
 	}
-	switch i.Op {
+	return integer(i.Op, x, y)
+}
+
+func integer(op token.Token, x, y word) word {
+	switch op {
 	case token.LSS:
 		return flag(x < y)
 	case token.GTR:
@@ -216,7 +220,7 @@ func (v *vm) binary(i *ssa.BinOp) word {
 	case token.SHR:
 		return x >> y
 	}
-	panic("unsupported operator " + i.Op.String())
+	panic("unsupported operator " + op.String())
 }
 
 // A branch assigns all phi values simultaneously, including loop-carried
@@ -227,7 +231,8 @@ func (v *vm) branch(from, to *ssa.BasicBlock) {
 	for to.Preds[pred] != from {
 		pred++
 	}
-	var values []word
+	var buf [8]word
+	values := buf[:0]
 	for _, ins := range to.Instrs {
 		phi, ok := ins.(*ssa.Phi)
 		if !ok {
@@ -262,10 +267,14 @@ func (v *vm) run() {
 				f.native[f.pc]((*Executor)(v), &f.pc, f.regs, f.literals)
 				steps += int(op.x) - 1
 				continue
-			case add:
-				f.regs[op.dst] = f.operand(op.x) + f.operand(op.y)
-			case subtract:
-				f.regs[op.dst] = f.operand(op.x) - f.operand(op.y)
+			case integerOp:
+				f.regs[op.dst] = integer(token.Token(op.aux), f.operand(op.x), f.operand(op.y))
+			case sliceAddress:
+				f.regs[op.dst] = (*Executor)(v).Index(f.operand(op.x), f.operand(op.y), word(op.aux))
+			case sliceLength:
+				f.regs[op.dst] = (*Executor)(v).Len(f.operand(op.x))
+			case negate:
+				f.regs[op.dst] = flag(f.operand(op.x) == 0)
 			case slow:
 			case address, fieldLoad:
 				base := f.operand(op.x)

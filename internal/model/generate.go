@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/format"
+	"go/token"
 	"slices"
 	"strconv"
 
@@ -89,10 +90,19 @@ func writeOp(b *bytes.Buffer, op instruction) {
 			sign = "!="
 		}
 		fmt.Fprintf(b, "if %s%s%s{%s=1}else{%s=0}\n", x, sign, y, dst, dst)
-	case add:
-		fmt.Fprintf(b, "%s=%s+%s\n", dst, x, y)
-	case subtract:
-		fmt.Fprintf(b, "%s=%s-%s\n", dst, x, y)
+	case integerOp:
+		op := token.Token(op.aux)
+		if op == token.LSS || op == token.GTR || op == token.LEQ || op == token.GEQ {
+			fmt.Fprintf(b, "if %s%s%s{%s=1}else{%s=0}\n", x, op, y, dst, dst)
+		} else {
+			fmt.Fprintf(b, "%s=%s%s%s\n", dst, x, op, y)
+		}
+	case sliceAddress:
+		fmt.Fprintf(b, "%s=e.Index(%s,%s,%d)\n", dst, x, y, op.aux)
+	case sliceLength:
+		fmt.Fprintf(b, "%s=e.Len(%s)\n", dst, x)
+	case negate:
+		fmt.Fprintf(b, "if %s==0{%s=1}else{%s=0}\n", x, dst, dst)
 	default:
 		panic("unexpected register opcode")
 	}

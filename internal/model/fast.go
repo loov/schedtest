@@ -10,8 +10,8 @@ import (
 // Common single-word instructions keep the same PCs as the SSA stream.
 // A negative operand selects a literal. Zero opcode falls back to SSA.
 type instruction struct {
-	kind      opcode
-	dst, x, y int32
+	kind           opcode
+	dst, x, y, aux int32
 }
 
 type opcode uint8
@@ -24,8 +24,10 @@ const (
 	storeWord
 	equal
 	unequal
-	add
-	subtract
+	integerOp
+	sliceAddress
+	sliceLength
+	negate
 	nativeBlock
 	jump
 	branch
@@ -75,7 +77,14 @@ func (p *program) lower(f *function) {
 					op.kind = fieldLoad
 				}
 			}
+		case *ssa.IndexAddr:
+			if t, ok := i.X.Type().Underlying().(*types.Slice); ok {
+				op.kind, op.x, op.y, op.aux = sliceAddress, arg(i.X), arg(i.Index), int32(width(t.Elem()))
+			}
 		case *ssa.UnOp:
+			if i.Op == token.NOT {
+				op.kind, op.x = negate, arg(i.X)
+			}
 			if i.Op == token.MUL && width(i.Type()) == 1 {
 				op.kind, op.x = loadWord, arg(i.X)
 			}
@@ -85,15 +94,12 @@ func (p *program) lower(f *function) {
 			}
 		case *ssa.BinOp:
 			switch i.Op {
-			case token.ADD, token.SUB:
-				t, ok := i.Type().Underlying().(*types.Basic)
+			case token.ADD, token.SUB, token.MUL, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.LSS, token.GTR, token.LEQ, token.GEQ:
+				t, ok := i.X.Type().Underlying().(*types.Basic)
 				if !ok || (t.Kind() != types.Int && t.Kind() != types.Int64) {
 					continue
 				}
-				op.kind = add
-				if i.Op == token.SUB {
-					op.kind = subtract
-				}
+				op.kind, op.aux = integerOp, int32(i.Op)
 			case token.EQL:
 				op.kind = equal
 			case token.NEQ:
@@ -103,6 +109,12 @@ func (p *program) lower(f *function) {
 			}
 			op.x, op.y = arg(i.X), arg(i.Y)
 		case *ssa.Call:
+			if b, ok := i.Call.Value.(*ssa.Builtin); ok && b.Name() == "len" {
+				if _, ok := i.Call.Args[0].Type().Underlying().(*types.Slice); ok {
+					op.kind, op.x = sliceLength, arg(i.Call.Args[0])
+				}
+				break
+			}
 			switch f.ops[pc].call {
 			case "sync.Mutex.Lock":
 				op.kind = lock
