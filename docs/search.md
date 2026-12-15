@@ -1,0 +1,181 @@
+# Choose a search
+
+A [goroutine test](goroutines.md) starts each path from scratch. A
+[generated plan](schedgen.md) copies the shared state and actor frames at
+each branch. It skips states that compare equal. Use `schedtest.Replay`
+to run the plan with goroutines and compare the results. The step counts
+can differ because replay repeats earlier steps.
+
+Pass options after the scenario or plan in `schedtest.Test`. If you use
+`schedtest.WithOptions(opts)`, put it first so later options can override
+individual settings.
+
+## Limit the work
+
+```go
+stats := schedtest.Test(t, plan,
+	schedtest.IterativePreemptions(2),
+	schedtest.Coverage,
+	schedtest.Seed(42),
+	schedtest.TimeLimit(5*time.Second))
+t.Log(stats.Complete)
+```
+
+A preemption switches away from an actor that could still run. Blocking
+and completion allow a free switch. This example starts at zero
+preemptions and tries up to two, preferring less frequent actor and label
+pairs. The seed breaks ties reproducibly. For one pass, use
+`schedtest.MaxPreemptions(2)`.
+
+- Check `Stats.Complete`. A path or time budget can stop a successful
+  test while choices remain. Replaying a single schedule also leaves
+  `Complete` false.
+- `Options.MaxRuns` limits paths. `MaxSteps` limits steps per path and
+  defaults to 1000. Needing an extra step fails the test.
+- `TimeLimit` and `Timeout` set the same wall-clock budget. The value
+  search checks between steps and the goroutine search between paths.
+  Neither interrupts a running callback.
+- `Options.Trace` receives each path. Iterative passes can repeat paths.
+
+Use serial searches without reductions for preemption bounds, ordering
+policies and checkpoints. A time limit alone also works with serial
+safety reductions.
+
+## Resume a search
+
+Keep one checkpoint for the life of a serial value search.
+
+```go
+cp := &schedtest.Checkpoint{ID: "counter-v1"}
+opts := schedtest.Options{Checkpoint: cp, MaxRuns: 100, Seed: 42}
+for !cp.Done() {
+	stats, err := plan.Explore(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(stats.Runs, stats.Steps, stats.States)
+}
+```
+
+Runs and steps count work in this chunk. States accumulate across chunks.
+`Done` means the search exhausted its configured bounds. A cheaper visit
+to the same state with the same last actor leaves more preemptions
+available, so the search can reopen that state.
+
+Use `cp.MarshalBinary()` to save the pending branches and visited keys.
+Restore trusted data with `cp.UnmarshalBinary(data)` on a fresh checkpoint
+with the same ID. Change the ID whenever the model or checks change.
+Only the time and path budgets may change between chunks. Failed searches
+and iterative passes cannot resume.
+
+## Speed up a value search
+
+Start with `schedtest.Test(t, plan, schedtest.Auto)`. The test log names
+the selected mode. Call `plan.Explain(opts)` to see the choice without
+running the search. Explicit options take precedence.
+
+| Option | When to try it |
+| --- | --- |
+| `Compact` | Each step changes only a small part of a large state. |
+| `Symmetry` | Swapping actors preserves every check and outcome. |
+| `PartialOrder` | The model declares which fields each step reads and writes. |
+| `DynamicOrder` | The model lacks access information and steps are cheap to repeat. |
+| `Workers(4)` | Individual transitions are expensive and independent branches can run concurrently. |
+| `ExpectedStates(n)` | You can estimate the visited table size in advance. |
+
+Auto prefers compact execution for reversible states of at least 256
+bytes. Otherwise it can use partial order when the plan supplies access
+information. Symmetry requires an explicit request because a custom check
+can distinguish actors.
+
+### Compact storage
+
+Compact search updates one state in place and undoes writes when it
+backtracks. A rolling hash selects a bucket. The search compares all
+component IDs to resolve collisions. A point update in a fixed array
+changes only the nodes from the element to the root. Timers, locks and
+channels can require a scan of all shared fields.
+
+Use one worker. You can combine Compact with Symmetry. On small inputs,
+add `schedtest.Audit` to check offered choices, transitions, incremental
+hashes and rollback against copied states. For a handwritten journal,
+call `Touch` on every changed index or leave the field for a full scan.
+
+### Equivalent actors and independent steps
+
+Symmetry sorts a copy of each interchangeable group's frames and moves
+condition waiter bits with them. Replay keeps the original actor numbers.
+Check any application data containing actor IDs before enabling this.
+
+Both order reductions skip an earlier alternative while later steps
+commute with it. They require state merging, at most 64 actors and no
+clock. Use one order reduction at a time, without Compact or Symmetry.
+
+- PartialOrder uses access sets. Include every variant and every effect
+  on readiness through the next scheduling point. Omitting a dependency
+  can hide a failure. Use `Access{Unknown: true}` when unsure. Generated
+  sets cover up to 64 shared fields without timers, locks or channels.
+  An indexed store counts as a write to the whole field.
+- DynamicOrder runs the steps in both orders on copies. It checks that
+  choices stay enabled and outcomes agree. Keep `Resume` free of side
+  effects. These extra calls take time but do not count toward Steps.
+
+### Parallel searches
+
+Workers share visited states. Machine callbacks must tolerate concurrent
+calls. Trace calls run serially, but path order and the first failure may
+vary. A positive `MaxRuns` or an explicit schedule keeps the search serial.
+
+Measure the tradeoffs from the repository root.
+
+```sh
+go test . -run '^$' -bench '^BenchmarkTable$' -benchmem
+go test ./examples/indexed -run '^$' -bench BenchmarkWrites -benchmem
+go test ./examples/race -run '^$' -bench . -benchmem
+```
+
+## Check a reduction
+
+On a small terminating model, run
+`schedtest.Test(t, plan, schedtest.VerifyReductions())`. This compares
+the states reached by each available reduction with an exhaustive search.
+For symmetry it compares canonical states. If the baseline fails, it
+compares the first failure from each run. Specify a reduction to check
+just that mode.
+
+Use deterministic callbacks and an unlimited serial search. For a manual
+comparison, `schedtest.Exhaustive` disables state merging.
+
+## Check progress
+
+Register one `s.Eventually(func() bool { return delivered })` or set
+`plan.Eventually`. Every maximal path must satisfy the predicate initially
+or after some step. A `schedtest.ProgressError` reports a terminal failure
+or a loop with its starting position in `CycleStart`.
+
+With `schedtest.WeakFair`, every continuously enabled actor must eventually
+run. Clock advances count as an actor. Fairness requires a finite value
+graph without reductions, path limits or ordering policies. Goroutine
+tests can detect repeats only along one path and need a complete
+`Run.State` encoding.
+
+## Check linearizability
+
+Record invocation and return positions on one timeline. Here two increments
+overlap and the second returns first.
+
+```go
+history := []schedtest.Operation[int, int]{
+	{Start: 1, End: 4, Input: 1, Output: 2},
+	{Start: 2, End: 3, Input: 1, Output: 1},
+}
+order, err := schedtest.Linearize(0, history, func(n, delta int) (int, int) {
+	return n + delta, n + delta
+})
+```
+
+The order `[]int{1, 0}` explains both results. Linearize accepts up to
+64 completed calls and returns a `schedtest.Violation` if no order works.
+The reference step must be deterministic and leave its input unchanged.
+Use comparable state and outputs. Include the history in the search
+state if a check depends on it.

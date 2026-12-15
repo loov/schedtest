@@ -1,0 +1,85 @@
+# Reproduce a failure
+
+The [counter test](../README.md) fails when both actors read before either
+writes. The test log includes the steps and a replay flag.
+
+```text
+steps: 0:read/0, 1:read/0, 0:write/0, 1:write/0
+replay: -schedtest.replay=0,1,0,1
+```
+
+Run one scenario in one test. Each number is the actor's zero-based
+registration index. Use `2.1` for actor 2, variant 1, and `@10ms` to
+advance the clock by 10 ms.
+
+```sh
+go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,1,0,1
+```
+
+A replay stops at the end of the supplied path, even if more steps are
+possible. An unavailable choice fails the test. A successful replay
+returns `Stats.Complete == false`. Use `Options.Schedule` to select the
+same path [from Go](../examples/race/doc_test.go).
+
+## Save a failing run
+
+Install the runner from a module that depends on schedtest.
+
+```sh
+go install github.com/loov/schedtest/cmd/schedtest
+schedtest explore -run '^TestCounter$' -out counter.json .
+schedtest replay counter.json
+schedtest minimize -out shorter.json counter.json
+```
+
+`explore` runs `go test -count=1 -v` and accepts a package pattern such
+as `./...`. A failing test with a nonempty schedule produces a JSON
+report with the package, test name, schedule and cause. The default name
+is `failure.json`. Choose a fresh filename. Only replay trusted reports
+from the same checkout. They select which test to run and can contain
+private values.
+
+A reproduced failure still exits nonzero. Minimization tries deleting
+steps while preserving the violation or deadlock. The search stops after
+at most 256 attempts, so the result may still contain unnecessary steps.
+A shorter prefix can strand a native waiter. In that case, provide a
+[Stop callback](goroutines.md#blocking-calls) so the search can try it.
+
+## Inspect the state
+
+A [generated plan](schedgen.md) can show the source line, local variables
+and changed fields for each step. Call `plan.Explore(opts)` to inspect a
+failure without failing the test immediately.
+
+```go
+_, err := plan.Explore(schedtest.Options{})
+var failure *schedtest.Failure
+if errors.As(err, &failure) {
+	t.Log(failure.Timeline())
+}
+```
+
+`Path` holds the original schedule. If the search found a shorter one,
+`Shorter` holds it. Use `Cause` to inspect the underlying error. See
+[TestShorter](../examples/race/actors_test.go) for a replay of the result.
+
+- `failure.WriteHTML(w)` writes a standalone report. It links fields to
+  their last observed changes and can include private test data.
+- `failure.WriteRegression(w, "counter", "TestLostUpdate", "NewCounter")`
+  writes a test for a new `_test.go` file. The zero-argument constructor
+  must recreate the inputs and checks.
+- `schedtest.MinimizeInputs(input, smaller, run)` tries up to 256 smaller
+  inputs, such as fewer readers. Return candidates in preference order
+  from `smaller`. Rebuild the plan in `run` and return its exploration error.
+
+## Profile a search
+
+```sh
+schedtest profile -cpu counter.cpu -run '^TestCounter$' .
+go tool pprof counter.cpu
+```
+
+Profile one package at a time. The runner prints search counts and a CPU
+summary. For a goroutine test, pass `Options{Profile: &profile}` with a
+fresh `schedtest.Profile` to count setups, replayed steps, checks,
+snapshots and bytes in the outer snapshot.

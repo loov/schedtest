@@ -1,0 +1,103 @@
+# Test goroutines
+
+Start with [a scenario](../README.md). Register one actor with
+`s.Go(name, fn)` or several with `s.Group(name, n, fn)`. Each actor runs
+until it blocks, returns or offers the scheduler another choice.
+
+- `a.Step("read")` waits for permission to perform the read.
+- `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.
+- `s.Invariant(ok)` checks the result after each step, once all goroutines
+  have blocked or returned.
+
+Each path starts with fresh state in a `testing/synctest` bubble. The
+scheduler replays earlier steps to reach the next unexplored branch.
+Keep setup, labels and variant order repeatable. A step can wake several
+goroutines. Go decides their order, and replay can fail if the choices
+or state change along the repeated prefix.
+
+Run these tests serially and outside any other synctest bubble. The
+search temporarily sets `GOMAXPROCS` to one.
+
+## Blocking calls
+
+Use [Search](../example_test.go) for direct control over each run.
+Register actors and set callbacks in `func(r *schedtest.Run)`. A Scenario
+exits cancelled actors at their scheduling points and runs their defers.
+With `r.Go`, return when `Step` returns false or `Choose` returns `-1`.
+
+If an operation can block, set `r.Stop` to release it on every exit,
+including a failure or a pruned path. The scheduler releases actors
+waiting at Step or Choose. Leaving other goroutines blocked can cause
+synctest to panic during teardown.
+
+If no actor can run and some remain unfinished, the search reports a
+deadlock. Set `r.Blocked` to check an expected wait. To detect missed
+wakeups, supply `r.State` and use `r.Nudge` to broadcast to native waiters.
+If the broadcast changes the state or makes an actor ready, a waiter
+could have made progress earlier.
+
+## Decide when paths can merge
+
+Begin without `r.State` so the search follows every path. To skip repeated
+states, encode everything that can change future choices or checks.
+Include pending work, private locals such as the counter's saved value
+and any history your checks read. The scheduler already tracks offered
+steps, completion, registered frames and controlled synchronization.
+
+```go
+r.State = func(s *schedtest.State) {
+	s.Add("queue", q, "mu", "opts.Notify")
+	s.Add("received", received)
+}
+```
+
+This skips the mutex and callback. If they affect future behavior, encode
+that information separately. The same applies to aliases and observable
+data past a slice's length. The snapshot includes slice capacity.
+
+The default key is a 64-bit fingerprint. A collision or missing field can
+hide a failure. `Options{Exact: true}` compares the encoded bytes, including
+tracked frames and cached fragments. Missing fields still matter.
+
+On a small terminating example, use `Options{Audit: true}` to disable
+pruning and compare choices and successors whenever two encodings match.
+Audit also recomputes cached fragments to catch missed invalidations.
+
+For large snapshots, [generate an encoder](schedgen.md#state-encoders).
+To cache a rarely changed part, declare `var part schedtest.Fragment` in
+setup. Call `part.Append(s, queue.EncodeState)` in the state callback and
+`part.Invalidate()` on every write.
+
+## Choose who wakes up
+
+To explore contention explicitly, create a lock and condition during setup.
+
+```go
+mu := r.NewMutex("row")
+ready := mu.NewCond("ready")
+```
+
+In an actor, call `mu.Lock(a)` and `defer mu.Unlock()`. Wait in a loop
+with `for !available { ready.Wait(a) }`. Hold the same lock when calling
+`ready.Signal(a)` or `ready.Broadcast()`. Signal explores each possible
+recipient. Notified actors compete with new arrivals to reacquire the lock.
+
+Only registered actors running one at a time may use these locks. Keep
+native tests for the actual synchronization. See [TestGather](../sync_test.go)
+and the [two mailbox implementations](../examples/mailbox/actors_test.go).
+
+## Timeouts
+
+Register a one-shot timer with `r.AfterFunc("timeout", d, callback)`
+during setup. The scheduler can advance to the earliest pending deadline.
+A due callback becomes a runnable actor, so another operation can finish
+before the callback acquires its lock. Once the deadline passes,
+`timer.Stop()` returns false even if the callback has yet to run.
+
+For other timers, have `r.Delay` return the next positive time increment
+or zero if none is pending. The scheduler uses the shorter pending delay.
+Advancing fake time alone does not synchronize memory. Protect shared
+data and include observable clock values in the snapshot.
+
+The [timer model](../timer_test.go) supports one-shot timers created
+during setup. Calls to `time.AfterFunc` keep their usual Go behavior.

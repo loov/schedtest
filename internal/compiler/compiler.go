@@ -195,8 +195,8 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	return s.checked(cfg, file, out)
 }
 
-// Check the pair before overwriting an existing file. This also catches
-// generated names colliding with user declarations.
+// Check the source and generated declarations together before writing
+// the output so a name collision leaves the previous file intact.
 func (s *source) checked(cfg types.Config, file *ast.File, out []byte) ([]byte, error) {
 	code, err := format.Source(out)
 	if err != nil {

@@ -62,9 +62,8 @@ func (p *program) comm(st ast.Stmt, next int) (communication, bool) {
 		ch = x.Chan
 		c.method = "send"
 		c.value = p.expr(x.Value)
-		// Go evaluates the send operand before blocking.
-		// Re-evaluating it must give the same value and cannot
-		// panic.
+		// Go evaluates the value before the send blocks. Keep
+		// only values we can safely read again when it resumes.
 		if c.value.kind == shared || c.value.x != nil {
 			p.fail(x.Value, "send a literal or a previously captured local")
 		}

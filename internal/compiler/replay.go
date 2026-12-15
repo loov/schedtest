@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// Copy the shared fields into the frame snapshot only when the caller
-// supplied a check and all actors have stopped.
+// A custom check needs a snapshot of the shared fields. Copy them
+// between steps while the actors are idle.
 func (q *scenario) replay(b *bytes.Buffer, state string) {
 	p := q.groups[0].actor
 	fmt.Fprintf(b, "plan.Setup=func(r *schedtest.Run,s %s,check func(%s)error){\n", state, state)

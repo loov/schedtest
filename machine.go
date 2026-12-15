@@ -10,10 +10,9 @@ import (
 	"github.com/loov/schedtest/internal/scheduler"
 )
 
-// Access lists the resources a step may read or write before the next
-// scheduling point. Use one bit per resource. Include all variants and
-// effects on other actors' readiness. Set Unknown if the list may be
-// incomplete.
+// Access uses one bit per resource to track reads and writes through
+// the next scheduling point. Include every variant and any effects on
+// other actors' readiness. Set Unknown if the list may be incomplete.
 type Access = scheduler.Access
 
 // Machine explores schedules by copying S, which holds the shared state and
@@ -78,7 +77,9 @@ type traversal[S comparable] struct {
 
 func (m Machine[S]) search(opts Options) (Stats, error) { return m.Explore(opts) }
 
-// Explore runs the machine and returns a Failure instead of failing a test.
+// Explore runs the machine without a testing handle. Use errors.As to
+// extract a *Failure when a schedule fails. Invalid options can produce
+// an error before the search starts.
 func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.Iterative {
 		return opts.iterate(m.Explore)

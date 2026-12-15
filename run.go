@@ -11,8 +11,8 @@ import (
 )
 
 // Run holds the actors and callbacks for one path. Register them during
-// setup. The scheduler calls the callbacks while the actors are blocked or
-// have returned.
+// setup. Callbacks run on the scheduler goroutine while each actor is
+// blocked or has returned.
 type Run struct {
 	nativeWait bool
 	// Before runs just before the chosen operation. Check runs after the

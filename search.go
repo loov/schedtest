@@ -20,10 +20,10 @@ import (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
-	Auto            bool                // choose compatible optimizations
+	Auto            bool                // let the machine select a search mode
 	DynamicOrder    bool                // compare both orders of a pair of steps
-	Exact           bool                // intern native snapshot bytes
-	Audit           bool                // check transitions and state identity
+	Exact           bool                // compare encoded goroutine snapshots
+	Audit           bool                // check encodings or compact rollback
 	Profile         *Profile            // count work during goroutine replay
 	Iterative       bool                // increase the preemption bound from zero
 	TimeLimit       time.Duration       // wall-clock budget, zero for no limit
@@ -46,7 +46,7 @@ type Options struct {
 	Trace           func(path []Choice) // called after each path
 }
 
-// Stats counts work across all paths. Steps includes replayed steps.
+// Stats counts work across all paths, including steps repeated during replay.
 type Stats struct {
 	Runs, Steps int
 	States      int  // distinct states recorded by the search

@@ -2,12 +2,14 @@ package schedtest
 
 import (
 	"fmt"
+
 	"github.com/loov/schedtest/internal/snapshot"
 )
 
-// LockState and Waiters are value types used by generated machines.
+// LockState records whether a controlled mutex is locked.
 type LockState = snapshot.Mutex
 
+// Waiters records which actors are waiting for notification.
 type Waiters = snapshot.Waiters
 
 // Deadlock identifies an unfinished actor with no possible next step.

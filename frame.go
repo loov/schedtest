@@ -41,8 +41,8 @@ func (f *trackedFrame) snapshot(s *State) uint64 {
 // Uint64 appends all 64 bits, including on 32-bit hosts.
 func (s *State) Uint64(x uint64) { s.number(x) }
 
-// Fragment caches the encoding of part of the state. Create it in setup and
-// call Invalidate on every write to that part.
+// Fragment caches a digest of part of the state. Create it in setup
+// and call Invalidate on every write to that part.
 type Fragment struct {
 	scratch State
 	digest  uint64

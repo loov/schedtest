@@ -20,8 +20,8 @@ func (r *Run) NewMutex(name string) *Mutex {
 	return m
 }
 
-// Lock waits for the scheduler to grant a the mutex. If the path ends
-// first, Lock exits the actor and runs its defers.
+// Lock blocks until the scheduler lets the actor acquire the mutex.
+// If the path ends first, the actor exits and runs its defers.
 func (m *Mutex) Lock(a *Actor) {
 	m.acquire(a, nil, m.label)
 }
@@ -65,9 +65,9 @@ func (m *Mutex) NewCond(name string) *Cond {
 	return c
 }
 
-// Wait adds a to the waiters and releases the lock. After notification, a
-// competes with new callers for the lock. Wait returns with the lock held.
-// During teardown it exits the actor and runs its defers.
+// Wait registers the actor before releasing the lock. After notification,
+// the actor competes with new callers to reacquire it. Wait returns with
+// the lock held. If the path ends first, the actor exits and runs its defers.
 func (c *Cond) Wait(a *Actor) {
 	if a.runOwner != c.mu.run {
 		panic("schedtest: condition belongs to another run")
