@@ -69,7 +69,7 @@ type Options struct {
 	Iterative       bool                // try each bound from zero through PreemptionBound
 	TimeLimit       time.Duration       // wall-clock budget between steps or paths
 	Seed            int64               // shuffle choices, zero for registration order
-	Coverage        bool                // try less frequent actor and label pairs first
+	Coverage        bool                // try less frequent actor, label and variant combinations first
 	PreemptionBound *int                // maximum switches away from a runnable actor, nil for no limit
 	Checkpoint      *Checkpoint         // save or resume a serial value search
 	WeakFair        bool                // require continuously ready actors to run
@@ -139,7 +139,7 @@ type decision struct {
 // selected returns the actor choice with its current variant.
 func (d decision) selected() Choice {
 	c := d.choices[d.pick].choice
-	c.Variant = d.variant
+	c.Variant += d.variant
 	return c
 }
 
@@ -367,7 +367,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			}
 		}
 		if x.opts.Coverage {
-			x.hits[d.choices[d.pick].choice]++
+			x.hits[c]++
 		}
 		if c.Actor >= 0 && r.actors[c.Actor].name != "" {
 			for len(x.sites) <= x.depth {

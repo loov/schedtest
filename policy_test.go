@@ -191,3 +191,61 @@ func TestCoverageSites(t *testing.T) {
 		t.Fatal(st, path)
 	}
 }
+
+func TestSeedOrdersVariants(t *testing.T) {
+	m := Machine[int]{
+		Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s == 0 {
+				return "pick", 3
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { return c.Variant + 1 },
+	}
+	for _, native := range []bool{false, true} {
+		var seen [3]bool
+		for seed := int64(1); seed <= 32; seed++ {
+			opts := Options{Seed: seed, Coverage: true, MaxRuns: 1, Trace: func(p []Choice) {
+				seen[p[len(p)-1].Variant] = true
+			}}
+			if native {
+				Test(t, func(s *Scenario) { s.Go("actor", func(a *Actor) { a.Choose("pick", 3) }) }, opts)
+			} else {
+				m.Search(t, opts)
+			}
+		}
+		if seen != [3]bool{true, true, true} {
+			t.Fatal(native, seen)
+		}
+	}
+}
+
+func TestVariantCheckpoint(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s < 2 {
+				return "pick", 2
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { return s + 1 },
+	}
+	var paths []string
+	o := Options{Seed: 42, Coverage: true, Exhaustive: true, Trace: func(p []Choice) { paths = append(paths, Schedule(p)) }}
+	m.Search(t, o)
+	want := paths
+	paths = nil
+	o.MaxRuns = 1
+	o.Checkpoint = &Checkpoint{ID: "variants"}
+	for !o.Checkpoint.Done() {
+		m.Search(t, o)
+	}
+	if len(paths) != 4 || !slices.Equal(paths, want) {
+		t.Fatal(paths, want)
+	}
+	slices.Sort(paths)
+	if !slices.Equal(paths, []string{"0,0", "0,0.1", "0.1,0", "0.1,0.1"}) {
+		t.Fatal(paths)
+	}
+}

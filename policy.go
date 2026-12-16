@@ -38,6 +38,27 @@ func preemptible(choices []alternative, last int) bool {
 	return last >= 0 && slices.ContainsFunc(choices, func(a alternative) bool { return a.choice.Actor == last })
 }
 
+// variants exposes individual outcomes to the ordering policy. Otherwise
+// even a shuffled search explores the entire first variant before the next.
+func (o Options) variants(choices []alternative) []alternative {
+	if o.Seed == 0 && !o.Coverage {
+		return choices
+	}
+	for i, a := range choices {
+		if a.count > 1 {
+			out := slices.Clone(choices[:i])
+			for _, b := range choices[i:] {
+				for v := range b.count {
+					b.choice.Variant = v
+					out = append(out, alternative{b.choice, 1})
+				}
+			}
+			return out
+		}
+	}
+	return choices
+}
+
 // order shuffles choices by seed and depth, then gives less visited choices
 // priority.
 func (o Options) order(choices []alternative, depth int, hits map[Choice]int) {
@@ -60,6 +81,7 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 			choices = slices.DeleteFunc(choices, func(a alternative) bool { return a.choice.Actor != last })
 		}
 	}
+	choices = x.opts.variants(choices)
 	// Reuse the order saved on the first visit, even if the coverage
 	// counts changed while exploring an earlier sibling.
 	if x.opts.Coverage && x.depth < len(x.path) {

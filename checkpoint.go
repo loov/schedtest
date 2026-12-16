@@ -160,6 +160,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 	}
 	canSwitch := preemptible(offered, last)
 	if depth == len(c.Frames) {
+		offered = c.opts.variants(offered)
 		hits := c.Hits
 		if c.opts.Coverage && c.machine.Site != nil && len(offered) > 1 {
 			hits = make(map[Choice]int, len(offered))
@@ -178,7 +179,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 	for f.Pick < len(f.Choices) {
 		a := f.Choices[f.Pick]
 		choice := a.Choice
-		choice.Variant = f.Variant
+		choice.Variant += f.Variant
 		cost := used
 		if canSwitch && choice.Actor != last {
 			cost++
@@ -199,7 +200,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 		if !resume {
 			c.stats.Steps++
 			if c.opts.Coverage {
-				c.Hits[c.coverageKey(state, a.Choice)]++
+				c.Hits[c.coverageKey(state, choice)]++
 			}
 			if check := c.machine.Check; check != nil {
 				if err := check(next); err != nil {
