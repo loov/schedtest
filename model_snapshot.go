@@ -26,6 +26,10 @@ func (p *program) actorID(t *thread) uint32 {
 	return id
 }
 
+// Grow the reverse index in chunks so adding a state never copies the
+// string headers of all earlier states.
+const snapshotChunk = 256
+
 // freeze returns a state ID, reusing an existing snapshot when the runner
 // merges states.
 func (s *image) freeze() ModelState {
@@ -39,12 +43,16 @@ func (s *image) freeze() ModelState {
 	if id, ok := s.states[string(k)]; ok {
 		return id
 	}
-	id := ModelState(len(s.keys))
-	if int(id) != len(s.keys) {
+	id := ModelState(len(s.states))
+	if int(id) != len(s.states) {
 		panic("too many model states")
 	}
 	key := string(k)
-	s.keys = append(s.keys, key)
+	if id%snapshotChunk == 0 {
+		s.keys = append(s.keys, make([]string, 0, snapshotChunk))
+	}
+	chunk := id / snapshotChunk
+	s.keys[chunk] = append(s.keys[chunk], key)
 	s.states[key] = id
 	s.retained += int64(len(key)) + int64(reflect.TypeFor[string]().Size())
 	return id
@@ -97,7 +105,7 @@ func (p *program) view(id ModelState) *image {
 		p.recent ^= 1
 		v = &p.views[p.recent]
 		if !v.valid || v.id != id {
-			v.decode(p, p.keys[id])
+			v.decode(p, p.keys[id/snapshotChunk][id%snapshotChunk])
 			v.id, v.valid = id, true
 		}
 	}

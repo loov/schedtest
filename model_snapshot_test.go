@@ -84,7 +84,7 @@ func TestSnapshotViews(t *testing.T) {
 			t.Fatal(id, got)
 		}
 	}
-	if len(p.copies) != 0 || len(p.keys) != 3 || len(p.savedActors) != 4 {
+	if len(p.copies) != 0 || len(p.states) != 3 || len(p.savedActors) != 4 {
 		t.Fatal("unexpected snapshot retention")
 	}
 }
@@ -142,5 +142,27 @@ func TestObjectBufferReuse(t *testing.T) {
 	}
 	if first.objects[1].size != 3 || !slices.Equal(first.objects, p.objectLayouts[layout]) {
 		t.Fatal("workspace changed a saved allocation")
+	}
+}
+
+func TestSnapshotChunks(t *testing.T) {
+	p := &program{
+		states:  make(map[string]ModelState),
+		strings: make(map[string]int64),
+	}
+	s := &image{program: p}
+	const count = 2*snapshotChunk + 1
+	for i := range count {
+		s.now = int64(i)
+		if got := s.freeze(); int(got) != i {
+			t.Fatalf("snapshot %d got ID %d", i, got)
+		}
+	}
+	for i := count - 1; i >= 0; i-- {
+		id := ModelState(i)
+		v := p.view(id)
+		if v.now != int64(i) || v.freeze() != id {
+			t.Fatalf("snapshot %d changed after growing the index", i)
+		}
 	}
 }

@@ -51,7 +51,7 @@ type program struct {
 	sentinels       map[*ssa.Global]int64
 	states          map[string]ModelState
 	copies          []*image // full-copy reference runner
-	keys            []string
+	keys            [][]string
 	actorCount      int
 	views           [2]snapshotView
 	recent          int
