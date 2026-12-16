@@ -54,6 +54,9 @@ const (
 	// ReductionDPOR backtracks on conflicts. Access must include disabled
 	// actors' guard reads, every variant and reads by safety checks.
 	ReductionDPOR
+	// ReductionEntry runs independent actor starts first in an interpreted
+	// safety search. If an input changes, the search retries without it.
+	ReductionEntry
 )
 
 // Options controls the search. By default a path may take up to 1000 steps.

@@ -26,12 +26,14 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 			}
 			return nil
 		}
-		copy.Check = func(s Snapshot) error {
-			reached[s] = true
-			if m.Check != nil {
-				return m.Check(s)
+		if opts.Reduction != ReductionEntry {
+			copy.Check = func(s Snapshot) error {
+				reached[s] = true
+				if m.Check != nil {
+					return m.Check(s)
+				}
+				return nil
 			}
-			return nil
 		}
 		st, err := copy.Explore(opts)
 		return outcomes{reached, terminal}, st, err
@@ -95,7 +97,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		if !maps.Equal(comparableStates(got.terminal), comparableStates(full.terminal)) {
 			return fmt.Errorf("schedtest: %s reached different terminal states from exhaustive search", name)
 		}
-		if opts.Reduction != ReductionDPOR && !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
+		if opts.Reduction != ReductionDPOR && opts.Reduction != ReductionEntry && !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
 			return fmt.Errorf("schedtest: %s reached different states from exhaustive search", name)
 		}
 		return nil

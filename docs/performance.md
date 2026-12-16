@@ -18,6 +18,11 @@ For small finite examples,
 `schedtest.Options{Verify: true}` compares the reached states or failure
 with exhaustive execution.
 
+- `schedtest.ReductionEntry` tries read-only actor starts in registration
+  order. This helps when many actors begin by taking the same mutex.
+  The acquisitions still run in every order. If a later step changes
+  an input of an early start, the search restarts without the reduction.
+  Use an unlimited serial safety search with the original model callbacks.
 - `schedtest.ReductionDynamicOrder` compares successors in both orders. It also
   works with timers. Every clock advance clears the sleep set.
 - `schedtest.ReductionPartialOrder` infers which heap words and clock reads and

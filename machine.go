@@ -68,6 +68,7 @@ type Machine[Snapshot comparable] struct {
 	stateID       func(Snapshot) uint32
 	instance      uint64 // distinguishes machines whose state IDs are local
 	walkFactory   func(Machine[Snapshot]) Machine[Snapshot]
+	entry         func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
 	startTogether func() bool
 	startConflict func() bool
 	forkWalk      func(Snapshot) Machine[Snapshot]
@@ -103,6 +104,7 @@ type traversal[S comparable] struct {
 	seen     map[S]struct{}
 	ids      stateIDs
 	sleeps   map[S]uint64
+	prefix   []Choice
 	path     []Choice
 	tracing  bool
 }
@@ -151,6 +153,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if m.Actors > 64 || opts.Symmetry {
 			return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and no symmetry")
 		}
+	case ReductionEntry:
+		if m.entry == nil || opts.Workers > 1 || opts.MaxRuns > 0 || opts.budgeted() || opts.Trace != nil || opts.Graph != nil || opts.Symmetry {
+			return Stats{}, fmt.Errorf("schedtest: entry reduction requires an unlimited serial interpreted safety search without tracing or symmetry")
+		}
 	case ReductionDPOR:
 		if m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || opts.Workers > 1 {
 			return Stats{}, fmt.Errorf("schedtest: DPOR requires serial exploration, access sets for all choices and at most 64 actors including the clock")
@@ -198,9 +204,25 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires cacheable lane steps")
 		}
 	}
+	var prefix []Choice
+	var changed bool
+	if opts.Reduction == ReductionEntry && !opts.Verify && opts.Schedule == "" {
+		var stable func(Snapshot) bool
+		prefix, stable = m.entry(m)
+		if stable != nil {
+			check := m.Check
+			m.Check = func(s Snapshot) error {
+				if !stable(s) {
+					changed = true
+					return errors.New("actor entry depends on mutable state")
+				}
+				return check(s)
+			}
+		}
+	}
 	if opts.Storage != nil && m.StorageBytes != nil {
 		defer func() {
-			if together && m.startConflict() {
+			if changed || together && m.startConflict() {
 				return
 			}
 			if m.storage != nil {
@@ -235,7 +257,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Verify {
 		return m.verify(opts)
 	}
-	x := traversal[Snapshot]{deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
+	x := traversal[Snapshot]{prefix: prefix, deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
 	if opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder {
 		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
 	} else if m.stateID != nil && m.seenOnResume == nil && !opts.Exhaustive {
@@ -283,6 +305,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else {
 		err = x.walk()
 	}
+	if changed {
+		opts.Reduction, opts.Auto = ReductionNone, false
+		return replay.Explore(opts)
+	}
 	if together && m.startConflict() {
 		// Discard the speculative walk and its visited keys. The ordinary
 		// symmetry search explores every ordering of actor registration.
@@ -313,7 +339,19 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 // path on panic.
 func (x *traversal[S]) walk() (err error) {
 	defer catchPanic(&err)
-	x.stats.Complete, err = x.visit(x.machine.Initial, 0)
+	state := x.machine.Initial
+	for _, c := range x.prefix {
+		if ok, err := x.beginStep(c); !ok {
+			return err
+		}
+		next := x.machine.Resume(state, c)
+		if err := x.machine.checkStep(state, c, next); err != nil {
+			return err
+		}
+		x.claim(next, 0)
+		state = next
+	}
+	x.stats.Complete, err = x.visit(state, 0)
 	return err
 }
 

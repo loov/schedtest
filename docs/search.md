@@ -95,6 +95,7 @@ running the search. Explicit options take precedence.
 | `Compact` | Each step changes only a small part of a large state. |
 | `Symmetry` | Swapping actors preserves every check and outcome. |
 | `Reduction: schedtest.ReductionPartialOrder` | The model declares which fields each step reads and writes. |
+| `Reduction: schedtest.ReductionEntry` | Interpreted actors start by taking a mutex or making a choice. |
 | `Reduction: schedtest.ReductionDPOR` | The machine can track guard reads and most actors touch separate data. |
 | `Reduction: schedtest.ReductionDynamicOrder` | The model lacks access information and steps are cheap to repeat. |
 | `Workers: 4` | Individual transitions are expensive and independent branches can run concurrently. |
@@ -143,13 +144,19 @@ Set `Options.Reduction` to select an order reduction. For example,
 combines backtracking with symmetry. The zero value leaves order
 reduction off unless `Auto` selects it.
 
-Order reductions require state merging and at most 64 actors. They
-cannot run with Compact. Symmetry also combines with Compact and
+Order reductions require state merging and cannot run with Compact.
+Except for `ReductionEntry`, they support at most 64 actors.
+Symmetry also combines with Compact and
 with partial order on the [interpreted runner with indexed
 lanes](performance.md#indexed-slices), as long as the search is serial and has
 no path limit, schedule, trace, graph or verification. Dynamic order runs
 without Symmetry.
 
+- Entry reduction puts read-only starts before the other actors, up to
+  the first mutex acquisition, Step or Choose. It checks the words these
+  starts read after every step. A change restarts the search in full.
+  Use an interpreted serial search without path or time limits, tracing,
+  graph recording or symmetry.
 - Partial order uses access sets. Timed machines need `ClockAccess`.
   Include every variant and every effect
   on readiness through the next scheduling point. Omitting a dependency
@@ -218,8 +225,9 @@ go test ./examples/race -run '^$' -bench . -benchmem
 On a small terminating model, run
 `plan.Test(t, schedtest.Options{Verify: true})`. This compares
 the reached states and terminal states separately with exhaustive
-execution. Request `ReductionDPOR` explicitly to check it. DPOR skips independent
-intermediate states, so verification compares its terminal states.
+execution. Request `ReductionDPOR` or `ReductionEntry` explicitly to
+check those modes. Both skip intermediate states, so verification
+compares only their terminal states.
 For symmetry it compares canonical states. If the baseline fails, it
 compares the first failure from each run. Specify a reduction to check
 just that mode.

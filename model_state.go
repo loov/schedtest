@@ -588,6 +588,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	}
 	if s.flat == nil && !a.probes {
 		p.reductions(&m)
+		p.bindEntry(&m)
 	}
 	return m
 }

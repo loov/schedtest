@@ -39,6 +39,8 @@ func (m *Machine[Snapshot]) selectMode(o *Options) string {
 		return "exhaustive reduction verification"
 	case o.policy():
 		return "serial search with ordered or resumable choices"
+	case o.Reduction == ReductionEntry:
+		return "partial order for read-only actor entry"
 	case o.Reduction == ReductionDPOR:
 		return "dynamic partial order with backtracking"
 	case o.Reduction == ReductionDynamicOrder:
