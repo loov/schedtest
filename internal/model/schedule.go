@@ -222,7 +222,7 @@ func (s *image) advanceWith(c scheduler.Choice, w *workspace) {
 		}
 		if v.result == 0 {
 			s.violation = true
-			s.failure = fmt.Sprintf("invariant %d failed", i+1)
+			s.failure = s.checkSites[i]
 			return
 		}
 	}

@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"go/types"
+	"path/filepath"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -484,6 +485,8 @@ func (v *vm) call(i *ssa.Call) bool {
 			panic("register invariants during setup")
 		}
 		v.checks = append(v.checks, a[1])
+		pos := v.t.top().position()
+		v.checkSites = append(v.checkSites, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
 	case "schedtest.Actor.Index":
 		return done(a[0] - 1)
 	case "schedtest.Actor.Step", "schedtest.Actor.Choose":

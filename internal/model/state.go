@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"go/types"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -50,6 +51,7 @@ type program struct {
 	pages           map[page]word
 	blocks          []page
 	checks          []word
+	checkSites      []string // file:line reported when the check fails
 	entryLabels     []string
 	groups          []group
 	sources         map[string][]string
@@ -455,6 +457,8 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		args = append(args, value)
 		if a.invariant != nil {
 			p.checks = append(p.checks, p.pack(p.function(a.invariant).id, value))
+			pos := a.invariant.Prog.Fset.Position(a.invariant.Pos())
+			p.checkSites = append(p.checkSites, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
 		}
 	}
 	setup.push(p.function(root), args)

@@ -31,7 +31,7 @@ func TestCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "invariant 1 failed") {
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "invariant failed at case_test.go:16") {
 		t.Fatal(err)
 	}
 	model.TestCase(t, 2, func(s *schedtest.Scenario, n int) {

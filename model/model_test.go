@@ -161,7 +161,7 @@ func TestOverlappingCallbacks(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(schedtest.Options{})
-	if err == nil || !strings.Contains(err.Error(), "invariant 1 failed") {
+	if err == nil || !strings.Contains(err.Error(), "invariant failed at model_test.go:155") {
 		t.Fatal(err)
 	}
 }
@@ -655,4 +655,21 @@ func TestAttemptDeadline(t *testing.T) {
 			}
 		})
 	})
+}
+
+// The interpreted runner reports an invariant by its source position, as
+// the native runner does, so native replay recognizes the same failure.
+func TestReplayNativeInvariant(t *testing.T) {
+	m, err := model.Compile(stepLostUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	if failure == nil {
+		t.Fatal("missed the lost update")
+	}
+	replay, err := m.ReplayNative(t, failure)
+	if err != nil || !replay.Reproduced {
+		t.Fatalf("native replay did not match: %v\nmodel: %v\nnative: %v", err, failure, replay.Native)
+	}
 }

@@ -66,7 +66,7 @@ fails.
 ```text
 --- FAIL: TestCounter (0.00s)
     counter_test.go:26: schedtest: interpreted runner
-    counter_test.go:26: schedtest: path 3: invariant failed at invariant 1 failed
+    counter_test.go:26: schedtest: path 3: invariant failed at counter_test.go:33
         steps: 0:add/0, 0:lock/0, 1:add/0, 1:lock/0, 0:lock/0, 1:lock/0
         reduced from 3 to 2 actor switches
           1. 0:add/0 counter_test.go:30 TestCounter$1$1  c.Add()
