@@ -32,7 +32,7 @@ func (v *Executor) allocate(size int64, elem types.Type) int64 {
 type traceBuffers struct {
 	work                          workspace
 	forwarded, data, refs, layout []int64
-	order                         []int
+	order, pendingTimers          []int
 }
 
 // collector copies reachable objects and rewrites references to their new
@@ -207,6 +207,58 @@ func (g *collector) scan() {
 	}
 }
 
+// traceTimers keeps active deadlines even if no actor holds the handle.
+// An inactive timer only matters if its handle can be reset or its channel
+// can still be observed. A callback can capture its own timer, so trace
+// such closures only after reaching their handles from elsewhere.
+func (g *collector) traceTimers() {
+	pending := g.pendingTimers[:0]
+	for i, tm := range g.timers {
+		// Stop functions returned by context.AfterFunc store timer indices.
+		if g.contexts || tm.due != 0 || tm.handle < g.fixedEnd {
+			g.traceTimer(i)
+		} else {
+			pending = append(pending, i)
+		}
+	}
+	g.scan()
+	g.pendingTimers = pending[:0]
+	for len(pending) > 0 {
+		rest := pending[:0]
+		for _, i := range pending {
+			tm := g.timers[i]
+			if g.reached(tm.handle) || tm.callback == 0 && g.reached(g.load(tm.handle)) {
+				g.traceTimer(i)
+			} else {
+				rest = append(rest, i)
+			}
+		}
+		if len(rest) == len(pending) {
+			for _, i := range rest {
+				g.timers[i] = timer{}
+			}
+			g.timers = slices.DeleteFunc(g.timers, func(tm timer) bool { return tm.handle == 0 })
+			return
+		}
+		// A newly reachable closure can retain another stopped timer.
+		g.scan()
+		pending = rest
+	}
+}
+
+func (g *collector) traceTimer(i int) {
+	tm := &g.timers[i]
+	tm.callback = g.closure(tm.callback)
+	tm.handle = g.address(tm.handle)
+	tm.ctx = g.address(tm.ctx)
+}
+
+// Timer handles and channels both point at the start of an allocation.
+func (g *collector) reached(addr int64) bool {
+	i := sort.Search(len(g.objects), func(i int) bool { return g.objects[i].base >= addr })
+	return i < len(g.objects) && g.objects[i].base == addr && g.forwarded[i] != 0
+}
+
 // rootCell identifies a word in fixed storage that may point into the moving
 // heap.
 type rootCell struct {
@@ -362,12 +414,7 @@ func (s *image) collect() int64 {
 			s.save(t)
 		}
 	}
-	for i, tm := range s.timers {
-		s.timers[i].callback = g.closure(tm.callback)
-		s.timers[i].handle = g.address(tm.handle)
-		s.timers[i].ctx = g.address(tm.ctx)
-	}
-	g.scan()
+	g.traceTimers()
 	var layout int64
 	if len(g.order) == 0 {
 		s.objects = s.objects[:s.fixed]
@@ -399,6 +446,9 @@ func (s *image) collect() int64 {
 		s.store(i, 0)
 	}
 	s.size = end
+	if s.flat != nil {
+		s.flat = s.flat[:end]
+	}
 	return layout
 }
 

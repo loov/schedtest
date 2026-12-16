@@ -108,6 +108,13 @@ equivalent heaps compare equal across allocation orders. Collection
 follows map values, buffered channel elements and interface receivers.
 Canceled contexts leave the active deadline list.
 
+A pending timer keeps its callback alive even after the caller drops
+the handle. A stopped or expired timer can be reset through a live
+handle. Its channel may also outlive the handle. The collector traces
+these references before dropping an inactive timer, including references
+from other callbacks. It keeps setup timers and preserves the timer
+table in models with contexts because their stop functions use indices.
+
 Indexed symmetry sorts the actor continuations and their declared
 columns together. Timers, callback slots and dynamic allocations stay
 in the shared part of the key. Their identities must remain unchanged
