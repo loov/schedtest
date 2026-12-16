@@ -163,15 +163,10 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		}
 		for v := range n {
 			leaf = false
-			if x.expired() || x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
-				return false, nil
-			}
-			if len(x.path) >= x.opts.MaxSteps {
-				return false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
-			}
 			c.Variant = v
-			x.path = append(x.path, c)
-			x.stats.Steps++
+			if ok, err := x.beginStep(c); !ok {
+				return false, err
+			}
 			mark := len(j.undo)
 			a := Access{Unknown: true}
 			if c.Actor >= 0 {

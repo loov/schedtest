@@ -255,7 +255,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
 	} else if opts.policy() {
-		err = x.budget(deadline)
+		err = x.budget()
 	} else if opts.Compact {
 		err = x.compact()
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
@@ -299,6 +299,23 @@ func (x *traversal[S]) walk() (err error) {
 	defer catchPanic(&err)
 	x.stats.Complete, err = x.visit(x.machine.Initial, 0)
 	return err
+}
+
+func (x *traversal[S]) exhausted() bool {
+	return x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns ||
+		!x.deadline.IsZero() && !time.Now().Before(x.deadline)
+}
+
+func (x *traversal[S]) beginStep(c Choice) (bool, error) {
+	if x.exhausted() {
+		return false, nil
+	}
+	if len(x.path) >= x.opts.MaxSteps {
+		return false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
+	}
+	x.path = append(x.path, c)
+	x.stats.Steps++
+	return true, nil
 }
 
 func (x *traversal[S]) finish() {
@@ -357,15 +374,10 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			if x.pool != nil && x.pool.stopped.Load() {
 				return false, nil
 			}
-			if x.expired() || x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
-				return false, nil
-			}
-			if len(x.path) >= x.opts.MaxSteps {
-				return false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
-			}
 			c.Variant = v
-			x.path = append(x.path, c)
-			x.stats.Steps++
+			if ok, err := x.beginStep(c); !ok {
+				return false, err
+			}
 			next := x.machine.Resume(state, c)
 			if check := x.machine.Check; check != nil {
 				if err := check(next); err != nil {

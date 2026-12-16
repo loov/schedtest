@@ -3,7 +3,6 @@ package schedtest
 import (
 	"fmt"
 	"reflect"
-	"time"
 )
 
 // Explain describes the engine and optimization selected for these options.
@@ -95,8 +94,4 @@ func (m *Machine[Snapshot]) autoMode(o *Options) string {
 		mode = "partial order using declared dependencies"
 	}
 	return mode
-}
-
-func (x *traversal[S]) expired() bool {
-	return !x.deadline.IsZero() && !time.Now().Before(x.deadline)
 }

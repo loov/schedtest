@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/gob"
 	"fmt"
-	"time"
 )
 
 // Checkpoint saves an unfinished serial search. Use an ID that identifies
@@ -68,8 +67,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 type campaign[S comparable] struct {
 	*traversal[S]
 	*frontier
-	deadline time.Time
-	scratch  State
+	scratch State
 }
 
 func (c *campaign[S]) key(s *S, last int) string {
@@ -81,7 +79,7 @@ func (c *campaign[S]) key(s *S, last int) string {
 	return string(c.scratch.buf)
 }
 
-func (x *traversal[S]) budget(deadline time.Time) (err error) {
+func (x *traversal[S]) budget() (err error) {
 	defer catchPanic(&err)
 	cp := x.opts.Checkpoint
 	if cp == nil {
@@ -89,7 +87,7 @@ func (x *traversal[S]) budget(deadline time.Time) (err error) {
 	} else if cp.ID == "" {
 		return fmt.Errorf("schedtest: checkpoint requires a model ID")
 	}
-	c := campaign[S]{traversal: x, frontier: &cp.data, deadline: deadline}
+	c := campaign[S]{traversal: x, frontier: &cp.data}
 	limit := -1
 	if x.opts.PreemptionBound != nil {
 		limit = *x.opts.PreemptionBound
@@ -175,7 +173,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 			f.Variant = 0
 			continue
 		}
-		if !resume && (c.opts.MaxRuns > 0 && c.stats.Runs >= c.opts.MaxRuns || !c.deadline.IsZero() && time.Now().After(c.deadline)) {
+		if !resume && c.exhausted() {
 			return false, nil
 		}
 		c.path = append(c.path, choice)

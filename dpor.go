@@ -108,15 +108,10 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 		}
 		op := effects[id]
 		for v := range n {
-			if x.expired() || x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns {
-				return nil, false, nil
-			}
-			if len(x.path) >= x.opts.MaxSteps {
-				return nil, false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
-			}
 			c.Variant = v
-			x.path = append(x.path, c)
-			x.stats.Steps++
+			if ok, err := x.beginStep(c); !ok {
+				return nil, false, err
+			}
 			next := m.Resume(s, c)
 			if m.Check != nil {
 				if err := m.Check(next); err != nil {
