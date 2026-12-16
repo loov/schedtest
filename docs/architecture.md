@@ -108,6 +108,11 @@ equivalent heaps compare equal across allocation orders. Collection
 follows map values, buffered channel elements and interface receivers.
 Canceled contexts leave the active deadline list.
 
+Indexed symmetry sorts the actor continuations and their declared
+columns together. Timers, callback slots and dynamic allocations stay
+in the shared part of the key. Their identities must remain unchanged
+when workers trade places.
+
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
 cache. They serialize access to interned program data, so adding workers

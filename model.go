@@ -103,9 +103,9 @@ func newModelMachine(actors int) Machine[ModelState] {
 }
 
 // Lanes declares a slice indexed by interchangeable actors in a copied
-// scenario. Actor first+i owns data[i]. A captured zero-based index
-// with a named int type must use that type only for its own index.
-// Call once per parallel slice.
+// scenario. Actor first+i owns data[i]. A captured index of a named
+// int type can start at zero or first. Reserve that type for the
+// actor's own index. Call once per parallel slice.
 // Permuting these actors and their data must preserve every check.
 func Lanes[Elem any](s *Scenario, first int, data []Elem) {}
 

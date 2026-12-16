@@ -72,6 +72,7 @@ type lanes struct {
 	captures []int64
 	first, n int
 	id       types.Type
+	idBase   int64
 	columns  []object
 	frames   map[[2]int64]int64
 	classes  map[string]ModelState
@@ -138,6 +139,8 @@ func (p *program) findCaptures(s *image) {
 		if !ok || !types.Identical(ptr.Elem().Underlying(), types.Typ[types.Int]) {
 			continue
 		}
+		named, _ := ptr.Elem().(*types.Named)
+		var base int64
 		addrs := make([]int64, l.n)
 		for i := range l.n {
 			t := s.actors[l.first+i].clone()
@@ -145,7 +148,15 @@ func (p *program) findCaptures(s *image) {
 				return
 			}
 			addr := t.frames[0].regs[j]
-			if addr <= 0 || addr >= s.fixedEnd || s.load(addr) != int64(i) {
+			if addr <= 0 || addr >= s.fixedEnd {
+				break
+			}
+			// A subslice can omit a distinguished actor at the front.
+			// Its members may still use absolute actor numbers.
+			if i == 0 && named != nil && s.load(addr) == int64(l.first) {
+				base = int64(l.first)
+			}
+			if s.load(addr) != base+int64(i) {
 				break
 			}
 			addrs[i] = addr
@@ -157,8 +168,8 @@ func (p *program) findCaptures(s *image) {
 			panic("ambiguous actor indices in Lanes")
 		}
 		l.captures = addrs
-		if named, ok := ptr.Elem().(*types.Named); ok {
-			l.id = named
+		if named != nil {
+			l.id, l.idBase = named, base
 		}
 	}
 }
@@ -198,7 +209,7 @@ func (p *program) relative(t thread, index int) int64 {
 				}
 			}
 			if l.id != nil && types.Identical(f.types[i], l.id) {
-				if f.regs[i] != int64(index) {
+				if f.regs[i] != l.idBase+int64(index) {
 					panic(fmt.Sprintf("actor %d holds another actor's index", index))
 				}
 				f.regs[i] = 0
@@ -262,7 +273,7 @@ func (s *image) unchangedLane(parent *laneEntry, i int) bool {
 // when a full snapshot is needed.
 func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 	l := s.indexed
-	if len(s.objects) != s.fixed || len(s.timers) > 0 || s.failure != "" {
+	if s.failure != "" {
 		return nil
 	}
 	if e != nil {
@@ -291,12 +302,27 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 	shared := memory[:0]
 	for i, t := range s.actors {
 		if i < l.first || i >= l.first+l.n {
-			shared = append(shared, t.frameID, boolWord(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, int64(t.variants))
+			shared = append(shared, int64(s.actorID(&t)))
 		}
 	}
 	shared = append(shared, s.now)
 	for _, addr := range l.shared {
 		shared = append(shared, s.load(addr))
+	}
+	// Treat timers and the moving heap as shared. Only declared columns
+	// and actor continuations move with a lane. Object boundaries and
+	// types affect how the collector follows pointers on the next step.
+	if len(s.timers) > 0 || len(s.objects) > s.fixed {
+		shared = append(shared, int64(len(s.timers)))
+		for _, tm := range s.timers {
+			shared = append(shared, tm.callback, tm.due, tm.handle, tm.period, tm.ctx)
+		}
+		for _, obj := range s.objects[s.fixed:] {
+			shared = append(shared, obj.size, s.layoutID(obj.elem))
+			for addr := obj.base; addr < obj.base+obj.size; addr++ {
+				shared = append(shared, s.load(addr))
+			}
+		}
 	}
 	id := s.pack(shared...)
 	if e != nil {
@@ -333,9 +359,6 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		s := p.view(state)
-		if len(s.objects) != p.fixed || len(s.timers) > 0 {
-			return true
-		}
 		key := s.laneKey(i)
 		for j := range i {
 			if key == s.laneKey(j) {

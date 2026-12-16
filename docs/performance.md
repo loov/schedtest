@@ -48,6 +48,12 @@ For one producer followed by three interchangeable readers, declare
 `schedtest.Lanes(s, 1, readers)` at the end of setup. Actor 1 owns
 `readers[0]`. Repeat the declaration for each parallel slice.
 
+If reader zero has a special role, declare only the interchangeable
+readers with `schedtest.Lanes(s, 1, readers[1:])` when their actor
+numbers start at one. A captured index of a named int type can start
+at the first actor number or at zero. A loop that picks the first
+eligible reader gives priority to lower indices and breaks symmetry.
+
 If the readers run the same closure and directly index captured
 slices with the same loop variable, use `schedtest.InferLanes(s, 1, 3)`
 instead. It rejects computed indices and uses of the index outside

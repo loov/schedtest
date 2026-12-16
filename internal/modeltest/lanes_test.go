@@ -384,3 +384,54 @@ func TestParallelLaneClock(t *testing.T) {
 		t.Fatal(got, want)
 	}
 }
+
+// A distinguished worker owns slot zero. The other workers keep their
+// absolute indices across a lock while a timer and its closure are live.
+func TestTimedLaneSubset(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 3)
+		var mu sync.Mutex
+		s.Go("timer", func(a *schedtest.Actor) {
+			n := a.Choose("value", 2)
+			time.AfterFunc(time.Second, func() {
+				mu.Lock()
+				slots[0] = n
+				mu.Unlock()
+			})
+		})
+		for id := worker(1); id < 3; id++ {
+			s.Go("reader", func(a *schedtest.Actor) {
+				i := id
+				mu.Lock()
+				slots[i] = slots[0]
+				mu.Unlock()
+			})
+		}
+		schedtest.Lanes(s, 1, slots[1:])
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.Resume(m.Initial, schedtest.Choice{Actor: 0})
+	timed := m.Resume(s, schedtest.Choice{Actor: 0})
+	if m.Delay(timed) != time.Second {
+		t.Fatal("expected a pending timer")
+	}
+	left := m.Resume(timed, schedtest.Choice{Actor: 1})
+	right := m.Resume(timed, schedtest.Choice{Actor: 2})
+	if left == right || m.Canonical(left) != m.Canonical(right) || m.Representative(timed, 2) {
+		t.Fatal("readers should share a representative")
+	}
+	other := m.Resume(s, schedtest.Choice{Actor: 0, Variant: 1})
+	if m.Canonical(timed) == m.Canonical(other) {
+		t.Fatal("merged different callback captures")
+	}
+	full := m.Search(t, schedtest.Options{})
+	want := m.Search(t, schedtest.Options{Verify: true, Symmetry: true})
+	for _, workers := range []int{1, 3} {
+		got := m.Search(t, schedtest.Options{Workers: workers, Symmetry: true})
+		if got != want || got.States >= full.States {
+			t.Fatal(got, want, full)
+		}
+	}
+}
