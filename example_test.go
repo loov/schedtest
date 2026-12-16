@@ -9,6 +9,22 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// ExampleCheck explores both orders in which two callers can claim a job.
+func ExampleCheck() {
+	// In a Test function, use the *testing.T that Go passes in.
+	t := new(testing.T)
+	stats := schedtest.Check(t, func(s *schedtest.Scenario) {
+		var once sync.Once
+		claims := 0
+		s.Group("claim", 2, func(*schedtest.Actor) {
+			once.Do(func() { claims++ })
+		})
+		s.Invariant(func() bool { return claims <= 1 })
+	}, schedtest.Options{})
+	fmt.Println(stats.Complete)
+	// Output: true
+}
+
 // TestMailbox checks both orders of a send and a blocking receive.
 // Removing Signal leaves a receiver asleep when the send happens second.
 func TestMailbox(t *testing.T) {

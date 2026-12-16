@@ -1,23 +1,24 @@
-// Package schedtest finds concurrency bugs by exploring the orders in
-// which goroutines can run, and replays a failure from the schedule it
-// prints.
+// Package schedtest finds concurrency bugs by trying different orders
+// in which goroutines can run. When a test fails, it prints a schedule
+// you can replay with go test.
 //
-// A [Scenario] registers actors and the invariants they must keep. Three
-// runners explore it:
+// Start with [Check] and an empty [Options] value. Create the shared
+// state inside the [Scenario] setup function. Register one caller with
+// [Scenario.Go] or several with [Scenario.Group]. Each caller is an
+// actor. Use [Scenario.Invariant] to say what must hold after each step.
 //
-//   - [Check] runs the package's own Go source on the interpreted runner.
-//     It copies the program state at scheduling points such as a mutex
-//     lock and needs no changes to the code under test. When schedgen
-//     registered a plan for the scenario, Check uses that instead.
-//   - [Test] runs the actors as goroutines on the native runner, in a fresh
-//     testing/synctest bubble for each path, and pauses them at
-//     [Actor.Step] and [Actor.Choose]. Go decides the order of goroutines
-//     that wake together inside a step.
-//   - [Plan.Test] explores copies of the generated plan's state.
+// By default, Check interprets your Go source. Actors can switch at
+// operations such as locking a mutex or receiving from a channel.
+// A named scenario with a registered plan uses generated code instead.
 //
-// Keep setup and choices deterministic so failures replay. A failing test
-// logs a -schedtest.replay flag that runs the same schedule again. The
-// guides are at https://github.com/loov/schedtest/tree/main/docs.
+// Use [CheckCase] to vary inputs. Use [Test] to run real goroutines
+// and mark scheduling points with [Actor.Step] and [Actor.Choose].
+// Go decides the order of goroutines that wake together inside a step.
+//
+// Keep setup and choices deterministic so failures replay. See the
+// [guides and examples] for a walkthrough and the supported Go subset.
+//
+// [guides and examples]: https://github.com/loov/schedtest/tree/main/docs
 package schedtest
 
 import (
