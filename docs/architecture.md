@@ -54,16 +54,16 @@ dispatch and retaining snapshots.
 
 ## Cost of a four-actor counter
 
-Run `go test ./examples/race -run '^TestGenerated$' -v -count=3`.
-These baseline medians predate the register interpreter and were
-measured on an Apple M1 Pro with Go 1.27.1. The times exclude
-generation and SSA loading. The first package load took 411 ms.
+Run `go test ./examples/race -run '^TestGenerated$' -v -count=5`.
+These are medians of five runs in one process, measured in December
+2026 on an Apple M4 Max with Go 1.27.4. The times exclude generation
+and loading the package source, which took 79 ms on the first run.
 
 | Runner | States | Steps | Search |
 | --- | ---: | ---: | ---: |
-| Generated | 1,120 | 2,804 | 0.36 ms |
-| Interpreted | 1,827 | 4,920 | 5.2 ms |
-| Native replay of the generated plan | 1,120 | 14,156 | 24 ms |
+| Generated | 1,120 | 2,804 | 0.22 ms |
+| Interpreted | 1,827 | 4,920 | 2.7 ms |
+| Native replay of the generated plan | 1,120 | 14,156 | 14 ms |
 
 The interpreter schedules entry into each actor. Replay repeats the
 steps leading to each branch. The different step counts matter when
