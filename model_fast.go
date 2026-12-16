@@ -12,6 +12,7 @@ import (
 // and the zero opcode sends execution back to the SSA interpreter.
 type instruction struct {
 	kind           opcode
+	branch         bool
 	dst, x, y, aux int32
 }
 
@@ -57,6 +58,13 @@ type phiEdge struct {
 }
 
 type phiMove struct{ dst, src int32 }
+
+func (op instruction) successor(cond int64) int32 {
+	if cond != 0 {
+		return op.dst
+	}
+	return op.y
+}
 
 func (f *frame) target(pc int32) int {
 	if pc >= 0 {
@@ -221,6 +229,15 @@ func (p *program) lower(f *function) {
 		}
 		if ok {
 			f.fast[pc] = op
+			// Keep the branch instruction for other incoming edges and
+			// generated blocks, which stop before control flow.
+			if op.kind == branchOp && pc > 0 {
+				prev := &f.fast[pc-1]
+				switch prev.kind {
+				case equal, unequal, integerOp, negate:
+					prev.branch = prev.dst == op.x
+				}
+			}
 		}
 	}
 }

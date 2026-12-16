@@ -32,3 +32,25 @@ func TestPhiMoves(t *testing.T) {
 		}, schedtest.Options{})
 	}
 }
+
+func TestBranchResult(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("compare", func(a *schedtest.Actor) {
+			x := a.Choose("x", 3)
+			for i := 0; i < 3; i++ {
+				match := x == i
+				if match {
+					a.Step("equal")
+				} else {
+					a.Step("different")
+				}
+				if match != (i == x) {
+					panic("lost comparison result")
+				}
+			}
+		})
+	}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		schedtest.ModelConfig{Mode: mode}.Check(t, setup, schedtest.Options{})
+	}
+}

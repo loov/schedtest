@@ -381,15 +381,15 @@ func (v *Executor) run() {
 				f.pc = f.target(op.dst)
 				continue
 			case branchOp:
-				if f.operand(op.x) != 0 {
-					f.pc = f.target(op.dst)
-				} else {
-					f.pc = f.target(op.y)
-				}
+				f.pc = f.target(op.successor(f.operand(op.x)))
 				continue
 			}
 			if op.kind != slow {
 				f.pc++
+				if op.branch && steps < 1<<20 {
+					f.pc = f.target(f.fast[f.pc].successor(f.regs[op.dst]))
+					steps++
+				}
 				continue
 			}
 		}
