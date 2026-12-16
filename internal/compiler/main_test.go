@@ -363,6 +363,47 @@ func TestExplain(t *testing.T) {
 	}
 }
 
+// Native and state explanations generate only wrappers or encoders, so
+// they must keep the scenario helpers that tests in the package call.
+// An older wrapper file must not collide with the new wrappers.
+func TestExplainNativeWithScenarios(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
+	dir := t.TempDir()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{
+		"go.mod": "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+		"box.go": `package demo
+ import "sync"
+ type Box struct{ mu sync.Mutex; n int }
+ func(b *Box) Add(){b.mu.Lock();b.n++;b.mu.Unlock()}
+ `,
+		"box_sched_test.go": `package demo
+ import ("testing"; "github.com/loov/schedtest")
+ //schedtest:scenario Pair Box.Add*2
+ func TestPair(t *testing.T){ schedtest.Test(t, newPair()) }
+ `,
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := (Options{Tests: true}).Generate(dir, filepath.Join(dir, DefaultOutput)); err != nil {
+		t.Fatal(err)
+	}
+	native := Options{Native: "Box", Tests: true}
+	if err := native.Generate(dir, filepath.Join(dir, "box_native_test.go")); err != nil {
+		t.Fatal(err)
+	}
+	report, err := native.Explain(dir, "")
+	if err != nil || !strings.Contains(report, "scheduledBoxAdd") {
+		t.Fatal(err, report)
+	}
+}
+
 func TestCompoundMethodResult(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package demo
  import "github.com/loov/schedtest"

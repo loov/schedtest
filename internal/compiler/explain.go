@@ -15,7 +15,10 @@ func (o Options) Explain(in, out string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if out == "" {
+	// Without an output file, drop generated files so scenario mode can
+	// regenerate them. Native wrappers and state encoders leave scenario
+	// helpers out, so keep the other generated files for them.
+	if out == "" && o.Native == "" && o.State == "" {
 		inputs := files[:0]
 		for _, f := range files {
 			if !bytes.HasPrefix(f.data, []byte(header)) {

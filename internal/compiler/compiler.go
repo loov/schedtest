@@ -75,6 +75,7 @@ type source struct {
 	info      types.Info
 	functions map[*types.Func]*ast.FuncDecl
 	atomic    map[*ast.FuncDecl]bool
+	generated map[*ast.File]bool // input files written by schedgen
 }
 
 type diagnostic string
@@ -115,6 +116,12 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 			return nil, err
 		}
 		s.files = append(s.files, parsed)
+		if bytes.HasPrefix(src.data, []byte(header)) {
+			if s.generated == nil {
+				s.generated = map[*ast.File]bool{}
+			}
+			s.generated[parsed] = true
+		}
 		file.Name = parsed.Name
 		file.Decls = append(file.Decls, parsed.Decls...)
 		file.Comments = append(file.Comments, parsed.Comments...)
@@ -245,7 +252,16 @@ func (s *source) checked(cfg types.Config, file *ast.File, out []byte) ([]byte, 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := cfg.Check(file.Name.Name, s.fs, append(s.files, generated), nil); err != nil {
+	// An earlier run's output declares the same names as the new code,
+	// which replaces it.
+	replaced := declared(generated)
+	var files []*ast.File
+	for _, f := range s.files {
+		if !s.generated[f] || !overlaps(declared(f), replaced) {
+			files = append(files, f)
+		}
+	}
+	if _, err := cfg.Check(file.Name.Name, s.fs, append(files, generated), nil); err != nil {
 		return nil, err
 	}
 	return code, nil
@@ -271,4 +287,46 @@ func (s *source) method(c *ast.Comment, name string) *ast.FuncDecl {
 		fmt.Fprintf(s.report, "%s: %s selects %s at %s\n", s.position(c), strings.Fields(c.Text)[0], name, s.position(decl))
 	}
 	return decl
+}
+
+// declared lists the top-level names in f, with methods as Type.Method.
+func declared(f *ast.File) map[string]bool {
+	names := map[string]bool{}
+	for _, decl := range f.Decls {
+		switch d := decl.(type) {
+		case *ast.FuncDecl:
+			name := d.Name.Name
+			if d.Recv != nil && len(d.Recv.List) == 1 {
+				typ := d.Recv.List[0].Type
+				if star, ok := typ.(*ast.StarExpr); ok {
+					typ = star.X
+				}
+				if id, ok := typ.(*ast.Ident); ok {
+					name = id.Name + "." + name
+				}
+			}
+			names[name] = true
+		case *ast.GenDecl:
+			for _, spec := range d.Specs {
+				switch sp := spec.(type) {
+				case *ast.TypeSpec:
+					names[sp.Name.Name] = true
+				case *ast.ValueSpec:
+					for _, id := range sp.Names {
+						names[id.Name] = true
+					}
+				}
+			}
+		}
+	}
+	return names
+}
+
+func overlaps(a, b map[string]bool) bool {
+	for name := range a {
+		if b[name] {
+			return true
+		}
+	}
+	return false
 }
