@@ -32,7 +32,7 @@ func atomicName(fn *ssa.Function) string {
 // atomic parks before the operation and reports whether the caller must retry
 // it.
 func (v *Executor) atomic(name string, a []int64) (int64, bool) {
-	if !v.setup && !v.check && v.park(name, 1) {
+	if !v.setup && !v.check && !v.probe && v.park(name, 1) {
 		return 0, true
 	}
 	addr := a[0]

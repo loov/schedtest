@@ -176,3 +176,11 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 		return nil
 	}
 }
+
+// Can reports whether an operation returns true on a private copy of
+// the interpreted state. Acquiring a locked Mutex or waiting on a Cond
+// returns false. Use a deterministic operation without actor choices,
+// channel communication, timer waits or goroutine creation.
+func (s *Scenario) Can(operation func() bool) bool {
+	panic("schedtest: Can requires the interpreted runner")
+}

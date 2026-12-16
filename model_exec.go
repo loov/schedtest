@@ -27,10 +27,10 @@ type Executor struct {
 	work   *workspace
 	origin *thread
 	*image
-	t                      *thread
-	setup, check, resuming bool
-	variant                int64
-	result                 int64
+	t                             *thread
+	setup, check, resuming, probe bool
+	variant                       int64
+	result                        int64
 }
 
 // top returns the active call frame of a running thread.
@@ -386,7 +386,7 @@ func (v *Executor) run() {
 			}
 		}
 		ins := f.code[f.pc]
-		if v.sharedMemory && !v.setup && !v.check && v.memoryGate(ins) {
+		if v.sharedMemory && !v.setup && !v.check && !v.probe && v.memoryGate(ins) {
 			return
 		}
 		if channelOp(ins) {

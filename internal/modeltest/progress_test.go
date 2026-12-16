@@ -3,6 +3,7 @@ package modeltest
 import (
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -79,6 +80,65 @@ func TestTransition(t *testing.T) {
 	}
 	_, err = schedtest.Explore(t, badDecrement, schedtest.Options{})
 	if err == nil || !strings.Contains(err.Error(), "progress_test.go") {
+		t.Fatal(err)
+	}
+}
+
+func probeCounter(s *schedtest.Scenario) {
+	var mu sync.Mutex
+	cond := sync.NewCond(&mu)
+	var data [40]int
+	try := func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		data[0]++
+		data[39]++
+		cond.Signal()
+		return data[0] == 2 && data[39] == 2
+	}
+	held := false
+	s.Go("update", func(a *schedtest.Actor) {
+		mu.Lock()
+		held = true
+		data[0], data[39] = 1, 1
+		a.Step("held")
+		if s.Can(try) {
+			a.Fatal("acquired held lock")
+		}
+		held = false
+		mu.Unlock()
+		if !s.Can(try) {
+			a.Fatal("probe failed")
+		}
+	})
+	s.Invariant(func() bool {
+		return data[0] == 1 && data[39] == 1 && s.Can(try) != held || data[0] == 0 && data[39] == 0
+	})
+	s.Eventually(func() bool { return s.Can(try) })
+}
+
+func TestCan(t *testing.T) {
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+		cfg := schedtest.ModelConfig{Mode: mode}
+		cfg.Check(t, func(s *schedtest.Scenario) {
+			var values [40]int
+			advance := func() bool { values[0]++; values[39]++; return values[0] == 2 && values[39] == 2 }
+			s.Go("update", func(a *schedtest.Actor) { values[0], values[39] = 1, 1 })
+			s.Invariant(func() bool { return s.Can(advance) && s.Can(advance) && values[0] == 1 && values[39] == 1 })
+		}, schedtest.Options{})
+		cfg.Check(t, probeCounter, schedtest.Options{})
+	}
+}
+
+func TestCanRejectsChoices(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("probe", func(a *schedtest.Actor) { s.Can(func() bool { return a.Choose("pick", 2) == 0 }) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "unsupported scheduling point in Can") {
 		t.Fatal(err)
 	}
 }

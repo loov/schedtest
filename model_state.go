@@ -626,7 +626,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 			return p.images[state].delay()
 		}
 	}
-	if s.flat == nil {
+	if s.flat == nil && !a.probes {
 		p.reductions(&m)
 	}
 	return m
@@ -687,4 +687,28 @@ func (p *program) checkTransition(before ModelState, _ Choice, after ModelState)
 		}
 	}
 	return nil
+}
+
+// can runs an operation in isolation. An invariant can run before the
+// current step has sealed its dirty pages, so copy the visible words
+// rather than sharing a page with the probe.
+func (s *image) can(fn int64) bool {
+	if s.scratchWords != nil {
+		panic("Can cannot inspect Scratch storage")
+	}
+	n := s.copyAll()
+	n.log, n.tracking = nil, nil
+	if n.flat == nil {
+		n.flat = make([]int64, s.size)
+		for addr := range s.size {
+			n.flat[addr] = s.load(addr)
+		}
+	}
+	v := Executor{image: n, t: new(thread), probe: true}
+	v.invoke(fn)
+	v.run()
+	if n.failure != "" {
+		panic(n.failure)
+	}
+	return len(v.t.frames) == 0 && v.result != 0
 }

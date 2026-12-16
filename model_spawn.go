@@ -32,7 +32,7 @@ func (s *image) child(t thread) {
 // spawn starts a closure as a new actor with an optional WaitGroup to release
 // on exit.
 func (v *Executor) spawn(fn int64, args []int64, join int64) {
-	if v.check {
+	if v.check || v.probe {
 		panic("go in invariant")
 	}
 	t := thread{gate: "go", variants: 1, join: join}
@@ -44,7 +44,7 @@ func (v *Executor) spawn(fn int64, args []int64, join int64) {
 // startGo captures a go statement's arguments in the parent before launching
 // its child.
 func (v *Executor) startGo(c *ssa.CallCommon) {
-	if v.check {
+	if v.check || v.probe {
 		panic("go in invariant")
 	}
 	if c.IsInvoke() {

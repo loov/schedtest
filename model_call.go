@@ -218,7 +218,11 @@ func (v *Executor) lock(addr int64) bool {
 	}
 	// Parking records only a local intent. The guard and the resumed
 	// acquisition read the mutex, so they conflict with a release.
-	if !v.setup && v.park("lock", 1) {
+	if v.probe {
+		if v.Load(addr) != 0 {
+			return true
+		}
+	} else if !v.setup && v.park("lock", 1) {
 		v.t.mutex = addr
 		return true
 	}
@@ -242,6 +246,9 @@ func (v *Executor) unlock(addr int64) {
 // park offers n choices on first entry and lets the instruction proceed on
 // resume.
 func (v *Executor) park(label string, n int) bool {
+	if v.probe {
+		panic("unsupported scheduling point in Can: " + label)
+	}
 	if v.setup || v.check {
 		panic("scheduling point outside actor: " + label)
 	}
@@ -279,6 +286,9 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		v.tracking.Write |= resourceBit(addr)
 	}
 	if kind == wait {
+		if v.probe {
+			return true
+		}
 		mu := v.Load(addr)
 		if mu <= 0 || mu >= v.size {
 			panic("expected shared condition mutex")
@@ -294,7 +304,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		return false
 	}
 	if kind == signal {
-		if v.park("signal", 1) {
+		if !v.probe && v.park("signal", 1) {
 			v.t.signal = addr
 			return true
 		}
@@ -480,6 +490,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 	case "schedtest.History.Begin", "schedtest.History.End":
 		return done(v.operation(a))
+	case "schedtest.Scenario.Can":
+		if v.setup || v.probe || a[1] == 0 {
+			panic("invalid Can probe")
+		}
+		return done(boolWord(v.image.can(a[1])))
 	case "schedtest.Transition":
 		if !v.setup || a[1] == 0 || a[2] == 0 {
 			panic("register a transition check during setup")
@@ -565,7 +580,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return false
 		}
 	case "sync.Mutex.TryLock":
-		if !v.setup && v.park("try lock", 1) {
+		if !v.setup && !v.probe && v.park("try lock", 1) {
 			return true
 		}
 		if v.Load(a[0]) != 0 {
