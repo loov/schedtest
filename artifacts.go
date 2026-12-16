@@ -15,6 +15,8 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
+// events returns the diagnostic replay or, if unavailable, the choices in the
+// reproducer.
 func (f *Failure) events() []Event {
 	if len(f.Events) != 0 {
 		return f.Events
@@ -26,6 +28,7 @@ func (f *Failure) events() []Event {
 	return events
 }
 
+// actorName labels negative actor IDs as clock advances.
 func actorName(id int) string {
 	if id < 0 {
 		return "clock"
@@ -111,6 +114,7 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 	return f.writeTest(w, pkg, test, setup, call)
 }
 
+// writeTest writes a Go test that replays the shortest known failing schedule.
 func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 	path := f.Reproducer()
 	testFile := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: call}
@@ -139,6 +143,8 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// branch pairs a graph edge with the schedule token for selecting it in the
+	// report.
 	type branch struct {
 		From, To     int
 		Label, Token string
@@ -160,6 +166,8 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	}{branches, wait, graph, f, Schedule(f.Reproducer()), events, last})
 }
 
+// diagramURL embeds a nonempty SVG drawing in a data URL for the offline
+// report.
 func diagramURL(draw func(io.Writer) error) (template.URL, error) {
 	var buf bytes.Buffer
 	if err := draw(&buf); err != nil {
@@ -173,6 +181,8 @@ func diagramURL(draw func(io.Writer) error) (template.URL, error) {
 
 var sourceLocation = regexp.MustCompile(`([a-zA-Z0-9_.-]+[.]go):([0-9]+)`)
 
+// sourceLink splits a site into text before the location, filename, line and
+// remaining text. It returns nil if there is no Go location.
 func sourceLink(site string) []string {
 	loc := sourceLocation.FindStringSubmatchIndex(site)
 	if loc == nil {

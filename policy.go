@@ -8,14 +8,20 @@ import (
 	"time"
 )
 
+// budgeted reports whether the search uses an ordering policy, a checkpoint or
+// a time limit.
 func (o Options) budgeted() bool {
 	return o.policy() || o.TimeLimit != 0
 }
 
+// policy identifies options that require the serial traversal to track choice
+// order or preemptions.
 func (o Options) policy() bool {
 	return o.PreemptionBound != nil || o.Seed != 0 || o.Coverage || o.Checkpoint != nil
 }
 
+// deadline validates time and preemption bounds and returns a zero time for an
+// unlimited search.
 func (o Options) deadline() (time.Time, error) {
 	if o.TimeLimit < 0 || o.PreemptionBound != nil && *o.PreemptionBound < 0 {
 		return time.Time{}, fmt.Errorf("schedtest: negative search bound")
@@ -26,10 +32,14 @@ func (o Options) deadline() (time.Time, error) {
 	return time.Now().Add(o.TimeLimit), nil
 }
 
+// preemptible reports whether switching actors would interrupt a runnable
+// actor.
 func preemptible(choices []alternative, last int) bool {
 	return last >= 0 && slices.ContainsFunc(choices, func(a alternative) bool { return a.choice.Actor == last })
 }
 
+// order shuffles choices by seed and depth, then gives less visited choices
+// priority.
 func (o Options) order(choices []alternative, depth int, hits map[Choice]int) {
 	if o.Seed != 0 {
 		rng := rand.New(rand.NewPCG(uint64(o.Seed), uint64(depth)))
@@ -40,6 +50,8 @@ func (o Options) order(choices []alternative, depth int, hits map[Choice]int) {
 	}
 }
 
+// bounded removes switches beyond the bound and preserves the earlier choice
+// order during replay.
 func (x *explorer) bounded(choices []alternative, used int) []alternative {
 	if x.depth != 0 && x.opts.PreemptionBound != nil && used == *x.opts.PreemptionBound {
 		last := x.path[x.depth-1].selected().Actor
@@ -66,6 +78,8 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 	return choices
 }
 
+// iterate raises the preemption limit from zero, sharing the path and time
+// budgets across passes.
 func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 	if o.PreemptionBound == nil || o.Checkpoint != nil {
 		return Stats{}, fmt.Errorf("schedtest: iterative search requires a bound and no checkpoint")
@@ -107,8 +121,8 @@ func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 	return total, nil
 }
 
-// For the same world and last actor, a visit with fewer switches has
-// every continuation available to a costlier visit. Reopen cheaper paths.
+// dominated records the cheapest visit to a state and last actor. A cheaper
+// arrival reopens the state because it can afford more switches.
 func dominated[K comparable](seen map[K]int, key K, cost int) bool {
 	if best, ok := seen[key]; ok && best <= cost {
 		return true

@@ -87,6 +87,8 @@ type Options struct {
 
 const defaultMaxSteps = 1000
 
+// defaults applies the step limit and replay flag when the caller leaves them
+// unset.
 func (o *Options) defaults() {
 	if o.MaxSteps <= 0 {
 		o.MaxSteps = defaultMaxSteps
@@ -119,24 +121,29 @@ func Search(t *testing.T, setup func(*Run), opts Options) Stats {
 	return stats
 }
 
-// Each ready actor occupies one slot regardless of its variant count.
+// alternative groups the variants of one ready actor or clock advance.
 type alternative struct {
 	choice Choice
 	count  int
 }
 
+// decision records all alternatives at one depth and the variant chosen for
+// this path.
 type decision struct {
 	choices       []alternative
 	pick, variant int
 	hash          uint64
 }
 
+// selected returns the actor choice with its current variant.
 func (d decision) selected() Choice {
 	c := d.choices[d.pick].choice
 	c.Variant = d.variant
 	return c
 }
 
+// explorer keeps the replay prefix, visited snapshots and search counters
+// across native runs.
 type explorer struct {
 	audit *observations
 	opts  Options
@@ -153,6 +160,8 @@ type explorer struct {
 	scratch    []alternative
 }
 
+// search starts a fresh synctest bubble for each path and returns the first
+// failure.
 func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	opts.defaults()
 	if opts.Iterative {
@@ -272,6 +281,8 @@ func (x *explorer) next() bool {
 	return false
 }
 
+// run replays the saved decisions and extends one path until it finishes,
+// repeats a state or reaches a bound.
 func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	defer func() {
 		r.stop()

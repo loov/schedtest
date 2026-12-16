@@ -2,10 +2,9 @@ package schedtest
 
 import "math/bits"
 
-// A sleeping actor can stay asleep across a step only if every one of
-// its variants is still available and both orders have the same result.
-// A failed speculative step is a dependency. Let ordinary traversal
-// execute it so a panic has a real, reproducible path.
+// commutes checks that both orders stay enabled and reach the same state for
+// every variant. A panic during the probe leaves the choice for ordinary
+// traversal.
 func (m Machine[Snapshot]) commutes(s, next Snapshot, c Choice, actor int) (ok bool) {
 	defer func() {
 		if recover() != nil {
@@ -30,6 +29,7 @@ func (m Machine[Snapshot]) commutes(s, next Snapshot, c Choice, actor int) (ok b
 	return true
 }
 
+// dynamicSleep keeps only sleeping actors whose variants still commute with c.
 func (m Machine[Snapshot]) dynamicSleep(s, next Snapshot, c Choice, sleep uint64) uint64 {
 	var kept uint64
 	for sleep != 0 {

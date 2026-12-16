@@ -65,6 +65,8 @@ func CompileLinearCase[Reference comparable, Input any, Output comparable, Case 
 	}, &saved)
 }
 
+// compileLinear checks recorded calls against the same sequential
+// specification during model search and native replay.
 func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (Machine[ModelState], error) {
 	if step == nil {
 		return Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
@@ -95,15 +97,16 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	return m, nil
 }
 
-// Histories are recorded in invocation order. A call that starts and
-// ends before another invocation has only one possible position. Stop
-// at the first overlap, where guessing an order would lose alternatives.
+// linearPrefix caches reference states after consecutive calls that cannot
+// overlap. The first overlap can admit several orders.
 type linearPrefix[S comparable, I any, O comparable] struct {
 	previous []int64
 	calls    []Operation[I, O]
 	states   []S
 }
 
+// check reuses the verified prefix up to common and searches for an ordering
+// from the first overlap.
 func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S, O)) error {
 	p.states = p.states[:min(common, len(p.states))]
 	state := initial
@@ -126,6 +129,8 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 	return nil
 }
 
+// linearTerminal checks completed histories and reruns a failed prefix check
+// from the start to report full call positions.
 func linearTerminal[S comparable, I any, O comparable](plan Machine[ModelState], initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
 	pool := sync.Pool{New: func() any { return new(linearPrefix[S, I, O]) }}
 	return func(state ModelState) error {

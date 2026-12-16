@@ -32,11 +32,11 @@ func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
 	return m
 }
 
+// actorRange identifies a contiguous group of interchangeable actors.
 type actorRange struct{ first, count int }
 
-// Check each generating transposition by following both schedules from
-// the root. The state correspondence includes all actor-indexed data.
-// This is deliberately separate from the first-use rule under test.
+// verifyExchange follows pairs of schedules from the root to check each
+// generating swap independently of first-use pruning.
 func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 	parent := make(map[Snapshot]Snapshot)
 	find := func(s Snapshot) Snapshot {

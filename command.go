@@ -11,8 +11,8 @@ import (
 	"github.com/loov/schedtest/internal/command"
 )
 
-// Only the CLI supplies a report directory. Each test process gets
-// independent files so go test can run several packages concurrently.
+// reportRun writes a separate failure file for each failing test so packages
+// can run concurrently under the CLI.
 func reportRun(t testing.TB, o Options, st Stats, err error) {
 	dir := os.Getenv("SCHEDTEST_REPORT_DIR")
 	if dir == "" {
@@ -43,6 +43,8 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	}
 }
 
+// commandOptions applies the command's replay schedule and enables native
+// profiling for command reports.
 func (o *Options) commandOptions(native bool) {
 	if os.Getenv("SCHEDTEST_REPORT_DIR") == "" {
 		return
@@ -55,16 +57,20 @@ func (o *Options) commandOptions(native bool) {
 	}
 }
 
+// minimizing reports whether the command requested a shorter reproducer.
 func minimizing() bool {
 	return os.Getenv("SCHEDTEST_REPORT_DIR") != "" && os.Getenv("SCHEDTEST_MINIMIZE") == "1"
 }
 
+// panicFailure keeps the panic message separate from the stack so retries can
+// compare messages.
 type panicFailure struct{ message, stack string }
 
+// Error includes the stack captured in the panicking goroutine.
 func (p *panicFailure) Error() string { return p.message + "\n" + p.stack }
 
-// Keep the actor and payload, but exclude changing goroutine numbers
-// and stack addresses when matching across processes or engines.
+// failureSignature identifies the error across replays without comparing
+// goroutine numbers or stack addresses.
 func failureSignature(err error) string {
 	text := err.Error()
 	if p, ok := errors.AsType[*panicFailure](err); ok {

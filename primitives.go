@@ -7,8 +7,12 @@ type RWLockState struct {
 	Writing          bool
 }
 
+// Request announces a waiting writer and blocks new readers until all writers
+// finish.
 func (l *RWLockState) Request() { l.Pending++ }
 
+// CanWrite returns one if a pending writer can take the lock and zero
+// otherwise.
 func (l RWLockState) CanWrite() int {
 	if !l.Writing && l.Readers == 0 && l.Pending > 0 {
 		return 1
@@ -16,6 +20,8 @@ func (l RWLockState) CanWrite() int {
 	return 0
 }
 
+// CanRead returns one if no writer holds or is waiting for the lock and zero
+// otherwise.
 func (l RWLockState) CanRead() int {
 	if !l.Writing && l.Pending == 0 {
 		return 1
@@ -23,6 +29,8 @@ func (l RWLockState) CanRead() int {
 	return 0
 }
 
+// AcquireWrite claims the lock for one pending writer. It panics if CanWrite
+// returns zero.
 func (l *RWLockState) AcquireWrite() {
 	if l.CanWrite() == 0 {
 		panic("blocked writer")
@@ -31,6 +39,7 @@ func (l *RWLockState) AcquireWrite() {
 	l.Writing = true
 }
 
+// RLock acquires a read lock. It panics if a writer holds or wants the lock.
 func (l *RWLockState) RLock() {
 	if l.CanRead() == 0 {
 		panic("blocked reader")
@@ -38,6 +47,7 @@ func (l *RWLockState) RLock() {
 	l.Readers++
 }
 
+// Unlock releases the write lock and panics if no writer holds it.
 func (l *RWLockState) Unlock() {
 	if !l.Writing {
 		panic("unlock of unlocked RWMutex")
@@ -45,6 +55,7 @@ func (l *RWLockState) Unlock() {
 	l.Writing = false
 }
 
+// RUnlock releases one read lock and panics if there are no readers.
 func (l *RWLockState) RUnlock() {
 	if l.Readers == 0 {
 		panic("RUnlock of unlocked RWMutex")
@@ -55,6 +66,8 @@ func (l *RWLockState) RUnlock() {
 // CounterState models one generation of a WaitGroup.
 type CounterState int
 
+// Add adds delta to the number of outstanding tasks and panics if the count
+// goes negative.
 func (n *CounterState) Add(delta int) {
 	*n += CounterState(delta)
 	if *n < 0 {
@@ -62,8 +75,10 @@ func (n *CounterState) Add(delta int) {
 	}
 }
 
+// Done marks one task complete.
 func (n *CounterState) Done() { n.Add(-1) }
 
+// Ready returns one when all tasks have finished and zero otherwise.
 func (n CounterState) Ready() int {
 	if n == 0 {
 		return 1
@@ -75,12 +90,17 @@ func (n CounterState) Ready() int {
 // at a time. Never use these values for communication between goroutines.
 type AtomicState[Value comparable] struct{ Value Value }
 
+// Load returns the current value in the modeled state.
 func (a AtomicState[Value]) Load() Value { return a.Value }
 
+// Store replaces the modeled value with v.
 func (a *AtomicState[Value]) Store(v Value) { a.Value = v }
 
+// Swap stores v and returns the previous value.
 func (a *AtomicState[Value]) Swap(v Value) Value { old := a.Value; a.Value = v; return old }
 
+// CompareAndSwap stores next only if the current value equals old and reports
+// whether it did so.
 func (a *AtomicState[Value]) CompareAndSwap(old, next Value) bool {
 	if a.Value != old {
 		return false
@@ -89,10 +109,15 @@ func (a *AtomicState[Value]) CompareAndSwap(old, next Value) bool {
 	return true
 }
 
+// AtomicInteger adds arithmetic and bitwise operations to the modeled atomic
+// value.
 type AtomicInteger[Int int32 | int64 | uint32 | uint64 | uintptr] struct{ AtomicState[Int] }
 
+// Add adds delta and returns the new value.
 func (a *AtomicInteger[Int]) Add(delta Int) Int { a.Value += delta; return a.Value }
 
+// And clears bits outside mask and returns the previous value.
 func (a *AtomicInteger[Int]) And(mask Int) Int { old := a.Value; a.Value &= mask; return old }
 
+// Or sets the bits in mask and returns the previous value.
 func (a *AtomicInteger[Int]) Or(mask Int) Int { old := a.Value; a.Value |= mask; return old }

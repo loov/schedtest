@@ -25,6 +25,8 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 	return reason + ")"
 }
 
+// selectMode applies an automatic choice only when the caller left the mode
+// open and returns its description.
 func (m *Machine[Snapshot]) selectMode(o *Options) string {
 	switch {
 	case o.Schedule != "":
@@ -60,9 +62,9 @@ func (m *Machine[Snapshot]) selectMode(o *Options) string {
 	}
 }
 
-// BenchmarkSearchModes measures when avoiding a state copy pays for
-// interning changed fields. With few actors, short searches spend a
-// larger fraction of their time building the journal.
+// autoMode chooses between copying, a mutation journal and declared
+// dependencies. Small searches need larger states to repay the cost of
+// building the journal.
 func (m *Machine[Snapshot]) autoMode(o *Options) string {
 	size := reflect.TypeFor[Snapshot]().Size()
 	var writes int

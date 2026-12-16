@@ -18,6 +18,8 @@ type Checkpoint struct {
 	data frontier
 }
 
+// frontier holds the serialized search stack, visited states and choice counts
+// between chunks.
 type frontier struct {
 	Failed         bool
 	Version        int
@@ -30,11 +32,13 @@ type frontier struct {
 	Hits           map[Choice]int
 }
 
+// cursor records the next actor and variant to try at one depth.
 type cursor struct {
 	Choices       []branch
 	Pick, Variant int
 }
 
+// branch keeps a choice and the number of variants it offered on first visit.
 type branch struct {
 	Choice Choice
 	Count  int
@@ -67,14 +71,15 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	return nil
 }
 
-// Store value keys as owned bytes to include unexported fields without
-// depending on address identity, random hash seeds or Go struct padding.
+// campaign pairs a traversal with its checkpoint. It stores keys as owned
+// bytes so padding, addresses and hash seeds cannot affect a resumed search.
 type campaign[S comparable] struct {
 	*traversal[S]
 	*frontier
 	scratch State
 }
 
+// key encodes the snapshot and, for bounded searches, the last actor that ran.
 func (c *campaign[S]) key(s *S, last int) string {
 	c.scratch.reset()
 	if c.opts.PreemptionBound != nil {
@@ -84,6 +89,8 @@ func (c *campaign[S]) key(s *S, last int) string {
 	return string(c.scratch.buf)
 }
 
+// budget starts or resumes a serial search. A failed traversal leaves its
+// checkpoint unusable.
 func (x *traversal[S]) budget() (err error) {
 	defer catchPanic(&err)
 	cp := x.opts.Checkpoint
@@ -125,8 +132,8 @@ func (x *traversal[S]) budget() (err error) {
 	return err
 }
 
-// Separate repeated labels such as "lock" at different call sites.
-// Keep the original label in the schedule and the checkpoint cursor.
+// coverageKey distinguishes identical labels at different source sites without
+// changing the saved choice.
 func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 	if choice.Actor >= 0 && c.machine.Site != nil {
 		choice.Label += "\x00" + c.machine.Site(state, choice.Actor)
@@ -134,6 +141,8 @@ func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 	return choice
 }
 
+// visitBudget replays the saved prefix without charging for it and explores
+// new branches until the budget runs out.
 func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 	depth := len(c.path)
 	offered := c.machine.offers(state)

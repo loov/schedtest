@@ -30,11 +30,14 @@ func (j *Journal) Touch(field, index int) {
 	}
 }
 
+// dictionary assigns dense IDs to distinct values and keeps the values for
+// rollback.
 type dictionary[T comparable] struct {
 	ids    map[T]uint32
 	values []T
 }
 
+// intern returns the existing ID for value or appends it to the restore table.
 func (d *dictionary[T]) intern(value T) uint32 {
 	// Flags and short-lived frames often have only two distinct values.
 	// Keep them in the restore slice until a lookup table pays for itself.
@@ -65,8 +68,10 @@ func (d *dictionary[T]) intern(value T) uint32 {
 	return id
 }
 
+// pair identifies the left and right children of an array node.
 type pair [2]uint32
 
+// arrayStore tracks one array as a tree of interned elements and child pairs.
 type arrayStore[T comparable] struct {
 	data       []T
 	leaves     dictionary[T]
@@ -75,6 +80,7 @@ type arrayStore[T comparable] struct {
 	dirty      []int
 }
 
+// scan returns the subtree ID for data[lo:hi] by reading every element.
 func (a *arrayStore[T]) scan(lo, hi int) uint32 {
 	if hi-lo == 1 {
 		return a.leaves.intern(a.data[lo])
@@ -83,6 +89,8 @@ func (a *arrayStore[T]) scan(lo, hi int) uint32 {
 	return a.nodes.intern(pair{a.scan(lo, mid), a.scan(mid, hi)})
 }
 
+// update rebuilds the path to index and reuses the untouched sibling at each
+// level.
 func (a *arrayStore[T]) update(lo, hi int, id uint32, index int) uint32 {
 	if hi-lo == 1 {
 		return a.leaves.intern(a.data[lo])
@@ -97,6 +105,8 @@ func (a *arrayStore[T]) update(lo, hi int, id uint32, index int) uint32 {
 	return a.nodes.intern(node)
 }
 
+// refresh applies pending index writes or rescans the array if none were
+// recorded. The initial root maps to zero.
 func (a *arrayStore[T]) refresh() uint32 {
 	if len(a.dirty) == 0 {
 		a.root = a.scan(0, len(a.data))
@@ -111,6 +121,7 @@ func (a *arrayStore[T]) refresh() uint32 {
 	return a.root ^ a.base
 }
 
+// restore copies back only the leaves that differ between the two roots.
 func (a *arrayStore[T]) restore(lo, hi int, old, next uint32) {
 	if old == next {
 		return

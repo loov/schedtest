@@ -9,6 +9,8 @@ import (
 // one turn around a cycle in which the predicate never holds.
 type ProgressError struct{ CycleStart int }
 
+// Error distinguishes an unsatisfied terminal state from a cycle and
+// identifies the start of the cycle.
 func (e ProgressError) Error() string {
 	if e.CycleStart < 0 {
 		return "eventual condition unmet at terminal state"
@@ -16,20 +18,22 @@ func (e ProgressError) Error() string {
 	return fmt.Sprintf("eventual condition unmet in cycle starting after %d steps", e.CycleStart)
 }
 
+// edge records a choice and the vertex it reaches.
 type edge struct {
 	to     int
 	choice Choice
 }
 
+// vertex keeps a predecessor for reconstructing the path and outgoing choices
+// for finding cycles.
 type vertex struct {
 	from  int
 	via   Choice
 	edges []edge
 }
 
-// Two paths can reach the same state after only one has satisfied
-// Eventually. Track the unsatisfied paths separately so pruning cannot hide
-// a violation.
+// progress searches paths on which Eventually has never held. Reaching the
+// same state on a satisfied path must not prune them.
 func (m Machine[Snapshot]) progress(o Options) (path []Choice, err error) {
 	defer catchPanic(&err)
 	if m.Eventually(m.Initial) {
@@ -81,6 +85,7 @@ func (m Machine[Snapshot]) progress(o Options) (path []Choice, err error) {
 	return append(path, cycle...), ProgressError{len(path)}
 }
 
+// offers lists enabled actor choices and any available clock advance.
 func (m Machine[Snapshot]) offers(s Snapshot) []alternative {
 	var out []alternative
 	for actor := range m.Actors {
@@ -100,6 +105,8 @@ func (m Machine[Snapshot]) offers(s Snapshot) []alternative {
 	return out
 }
 
+// prefix follows predecessor links to recover the choices from the initial
+// state to vertex i.
 func prefix(g []vertex, i int) []Choice {
 	var path []Choice
 	for ; g[i].from >= 0; i = g[i].from {
@@ -109,7 +116,8 @@ func prefix(g []vertex, i int) []Choice {
 	return path
 }
 
-// Tarjan's algorithm, ignoring exits to states satisfying the predicate.
+// components visits strongly connected components with Tarjan's algorithm,
+// ignoring exits that satisfy Eventually.
 func components(g []vertex, accept func([]int) bool) {
 	index := make([]int, len(g))
 	low := make([]int, len(g))
@@ -156,6 +164,8 @@ func components(g []vertex, accept func([]int) bool) {
 	visit(0)
 }
 
+// cycleWitness builds a cycle in the component or returns nil if no cycle
+// satisfies the requested fairness rule.
 func cycleWitness(g []vertex, ids []int, fair bool) []Choice {
 	inside := map[int]bool{}
 	for _, v := range ids {
@@ -236,6 +246,8 @@ func cycleWitness(g []vertex, ids []int, fair bool) []Choice {
 	return cycle
 }
 
+// progressReplay checks whether the path ends in a terminal state or a
+// qualifying cycle without ever satisfying Eventually.
 func (m Machine[Snapshot]) progressReplay(path []Choice, fair bool) (err error) {
 	defer catchPanic(&err)
 	s := m.Initial

@@ -77,6 +77,8 @@ type Actor struct {
 	done bool
 }
 
+// offer describes a parked actor's next operation and the conditions that make
+// it runnable.
 type offer struct {
 	poll     func() int
 	code     uint64
@@ -119,6 +121,8 @@ func (a *Actor) Choose(label string, n int) int {
 	return a.choose(label, n)
 }
 
+// choose records the caller's location and parks the actor with n
+// alternatives.
 func (a *Actor) choose(label string, n int) int {
 	if n <= 0 {
 		panic("schedtest: Choose needs at least one variant")
@@ -132,6 +136,8 @@ func (a *Actor) choose(label string, n int) int {
 	return a.park(o)
 }
 
+// park publishes the next operation and waits for a variant or the end of the
+// path.
 func (a *Actor) park(o offer) int {
 	if a.stopped {
 		return -1
@@ -149,6 +155,7 @@ func (a *Actor) park(o offer) int {
 	return v
 }
 
+// start launches the registered actors inside the current synctest bubble.
 func (r *Run) start() {
 	for _, a := range r.actors {
 		go func() {
@@ -160,8 +167,8 @@ func (r *Run) start() {
 	r.settle()
 }
 
-// A timer can wake a sleeper without a send on its gate. Publish the offer
-// atomically. The actor waits for a reply before it can overwrite the slot.
+// settle waits for actors to block or return before reading their offers. A
+// timer can wake a sleeper without a send on its gate.
 func (r *Run) settle() {
 	synctest.Wait()
 	for i, a := range r.actors {
@@ -193,6 +200,7 @@ func (r *Run) settle() {
 	}
 }
 
+// choices appends the ready actors and the earliest available clock advance.
 func (r *Run) choices(choices []alternative) []alternative {
 	var delay time.Duration
 	if r.Delay != nil {
@@ -214,6 +222,8 @@ func (r *Run) choices(choices []alternative) []alternative {
 	return choices
 }
 
+// advance runs the selected actor or advances the clock, then checks the
+// settled state.
 func (r *Run) advance(c Choice) error {
 	if r.Before != nil {
 		r.Before(c)
@@ -245,6 +255,8 @@ func (r *Run) advance(c Choice) error {
 
 var errLostWakeup = errors.New("lost wakeup: a nudge changed the state")
 
+// nudge wakes waiters and reports a missed wakeup if the observable state
+// changes.
 func (r *Run) nudge(h uint64) error {
 	if r.Nudge != nil {
 		encode := r.State
@@ -264,6 +276,8 @@ func (r *Run) nudge(h uint64) error {
 	return nil
 }
 
+// terminal checks for blocked actors and unmet progress conditions when no
+// choices remain.
 func (r *Run) terminal(initial bool) error {
 	for i, a := range r.actors {
 		if !a.finished() {
@@ -287,6 +301,8 @@ func (r *Run) terminal(initial bool) error {
 	return nil
 }
 
+// stop runs the cleanup hook and releases parked actors before leaving the
+// bubble.
 func (r *Run) stop() {
 	r.stopping = true
 	if r.Stop != nil {
@@ -298,14 +314,15 @@ func (r *Run) stop() {
 	synctest.Wait()
 }
 
-// Recover in the panicking goroutine so the scheduler can report the path
-// before synctest tears down the run.
+// catchPanic captures the stack in the panicking goroutine before synctest
+// tears down the run.
 func catchPanic(err *error) {
 	if v := recover(); v != nil {
 		*err = &panicFailure{message: fmt.Sprintf("panic: %v", v), stack: string(debug.Stack())}
 	}
 }
 
+// finished reports whether the actor returned or its timer was canceled.
 func (a *Actor) finished() bool {
 	return a.done || a.timer != nil && a.timer.stopped
 }
@@ -317,6 +334,8 @@ func (a *Actor) Await(label string, count func() int) int {
 	return a.park(offer{label: label, poll: count})
 }
 
+// refresh polls the parked operation again and invalidates its cached gate ID
+// when the variant count changes.
 func (a *Actor) refresh() {
 	n := a.poll()
 	if n < 0 {

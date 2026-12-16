@@ -33,6 +33,8 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 			}
 		}
 	}
+	// key identifies a failed ordering by the reference state and the calls still
+	// pending.
 	type key struct {
 		state   Reference
 		pending uint64

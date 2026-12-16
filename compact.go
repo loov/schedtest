@@ -29,6 +29,8 @@ type Journal struct {
 	seen  visited
 }
 
+// part binds one field or frame to its journal entries and optional index
+// tracking.
 type part struct {
 	touch   func(int)
 	refresh func() uint32
@@ -36,6 +38,7 @@ type part struct {
 	restore func(uint32)
 }
 
+// change records the component ID to restore when undoing a step.
 type change struct {
 	index int
 	old   uint32
@@ -50,8 +53,8 @@ func TrackPart[Value comparable](j *Journal, ptr *Value) {
 	j.ids = append(j.ids, p.intern())
 }
 
-// The hash selects a bucket. Compare all component IDs to resolve
-// collisions. Each component starts at ID zero.
+// set replaces one component ID and adjusts its contribution to the hash.
+// Lookups compare all IDs to resolve collisions.
 func (j *Journal) set(i int, id uint32) {
 	old := j.ids[i]
 	if old == id {
@@ -62,6 +65,7 @@ func (j *Journal) set(i int, id uint32) {
 	j.ids[i] = id
 }
 
+// update logs the old ID only if the component changed.
 func (j *Journal) update(i int) {
 	p := j.parts[i]
 	get := p.refresh
@@ -75,6 +79,8 @@ func (j *Journal) update(i int) {
 	}
 }
 
+// rollback restores component values and the running hash to the given undo
+// position.
 func (j *Journal) rollback(mark int) {
 	for len(j.undo) > mark {
 		n := len(j.undo) - 1
@@ -85,8 +91,8 @@ func (j *Journal) rollback(mark int) {
 	}
 }
 
-// Recompute the hash without trusting the write set. The initial value of
-// each part has ID zero.
+// audit recomputes component IDs and the hash without trusting the declared
+// write set.
 func (j *Journal) audit() error {
 	var sum uint64
 	for i, p := range j.parts {
@@ -103,8 +109,8 @@ func (j *Journal) audit() error {
 	return nil
 }
 
-// Undo the temporary permutation after lookup so the replay path keeps the
-// original actor IDs.
+// canonicalKey checks the permuted state against the visited table, then
+// restores the original actor IDs for replay.
 func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
 	mark := len(j.undo)
 	*s = x.machine.Canonical(*s)
@@ -116,6 +122,7 @@ func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
 	return known
 }
 
+// compact binds the initial state to a fresh journal and explores it in place.
 func (x *traversal[S]) compact() (err error) {
 	defer catchPanic(&err)
 	x.views = x.machine.observers()
@@ -128,6 +135,8 @@ func (x *traversal[S]) compact() (err error) {
 	return err
 }
 
+// mutate applies each variant, visits new states and undoes the writes before
+// trying the next variant.
 func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 	m := &x.machine
 	ops := m.Mutation

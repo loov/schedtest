@@ -89,6 +89,7 @@ func (m Machine[Snapshot]) Search(t testing.TB, opts Options) Stats {
 	return stats
 }
 
+// traversal holds the machine, path and visited state for one search worker.
 type traversal[S comparable] struct {
 	deadline time.Time
 	pool     *pool
@@ -298,17 +299,22 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	return x.stats, nil
 }
 
+// walk starts depth-first exploration at the initial state and preserves the
+// path on panic.
 func (x *traversal[S]) walk() (err error) {
 	defer catchPanic(&err)
 	x.stats.Complete, err = x.visit(x.machine.Initial, 0)
 	return err
 }
 
+// exhausted reports whether the search has spent its path or time budget.
 func (x *traversal[S]) exhausted() bool {
 	return x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns ||
 		!x.deadline.IsZero() && !time.Now().Before(x.deadline)
 }
 
+// beginStep records the next choice unless a budget stops the search.
+// Exceeding the depth limit is an error.
 func (x *traversal[S]) beginStep(c Choice) (bool, error) {
 	if x.exhausted() {
 		return false, nil
@@ -321,6 +327,7 @@ func (x *traversal[S]) beginStep(c Choice) (bool, error) {
 	return true, nil
 }
 
+// finish counts a completed path and gives the trace callback its own copy.
 func (x *traversal[S]) finish() {
 	x.stats.Runs++
 	if x.opts.Trace != nil {
@@ -330,8 +337,8 @@ func (x *traversal[S]) finish() {
 	}
 }
 
-// Leave the failing path intact for diagnostics. Returning false without
-// an error means another branch exists beyond the caller's run limit.
+// visit explores each enabled variant and leaves the path intact on failure. A
+// false result without an error means the search stopped early.
 func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 	leaf := true
 	for actor := 0; actor <= x.machine.Actors; actor++ {
@@ -431,8 +438,8 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 	return true, nil
 }
 
-// Comparable pointers and interfaces can share mutable data between
-// branches. Reject them before copying the first snapshot.
+// checkValue rejects snapshot fields that could share mutable data between
+// branches.
 func checkValue(t reflect.Type) error {
 	switch t.Kind() {
 	case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
@@ -451,6 +458,8 @@ func checkValue(t reflect.Type) error {
 	return nil
 }
 
+// claim records a visited key and returns the remaining sleep set and whether
+// to prune the path.
 func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 	if x.ids.pages != nil {
 		known := x.ids.mark(x.machine.stateID(key), x.pool)

@@ -6,8 +6,12 @@ import (
 	"testing"
 )
 
+// registeredPlan lets a named scenario run a generated plan without exposing
+// its snapshot type.
 type registeredPlan interface {
+	// Test explores copies of the generated state.
 	Test(*testing.T, Options) Stats
+	// Replay runs the generated actors as goroutines.
 	Replay(*testing.T, Options) Stats
 }
 
@@ -22,6 +26,8 @@ func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[
 	}
 }
 
+// lookupPlan builds a fresh plan for setup or returns nil if no generator
+// registered it.
 func lookupPlan(setup func(*Scenario)) registeredPlan {
 	build, ok := plans.Load(reflect.ValueOf(setup).Pointer())
 	if !ok {
@@ -69,6 +75,8 @@ func CheckCase[Case any](t *testing.T, input Case, setup func(*Scenario, Case), 
 	return checkMachine(t, m, err, opts)
 }
 
+// checkMachine reports compilation errors and the number of linked blocks
+// before starting the search.
 func checkMachine(t *testing.T, m Machine[ModelState], err error, opts Options) Stats {
 	t.Helper()
 	if err != nil {

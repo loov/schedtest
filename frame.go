@@ -5,6 +5,8 @@ import "runtime"
 // Encoder appends the values that identify a state. Write them in the same
 // order on every call.
 type Encoder interface {
+	// EncodeState appends the values that determine the next choices and their
+	// outcomes.
 	EncodeState(*State)
 }
 
@@ -27,12 +29,15 @@ func (a *Actor) Track(f Encoder) {
 	a.frame = &trackedFrame{encoder: f}
 }
 
+// trackedFrame pairs an actor's local encoder with a reusable buffer for its
+// digest.
 type trackedFrame struct {
 	encoder Encoder
 	scratch State
 }
 
-// Each parked actor contributes the same digest until it runs again.
+// snapshot encodes the actor's locals when it parks. The digest stays valid
+// until the actor runs again.
 func (f *trackedFrame) snapshot(s *State) uint64 {
 	f.scratch.encoding = s.encoding
 	f.scratch.reset()
@@ -92,6 +97,8 @@ func (a *Actor) Enter(label string, encode func(*State)) func() {
 	return func() { a.call.Store(parent) }
 }
 
+// nativeCall keeps the arguments and enclosing call visible while a native
+// method blocks.
 type nativeCall struct {
 	parent *nativeCall
 	label  string

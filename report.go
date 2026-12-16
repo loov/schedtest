@@ -30,6 +30,8 @@ func Schedule(path []Choice) string {
 	return strings.Join(fields, ",")
 }
 
+// parseSchedule decodes actor, variant and clock tokens. An empty string
+// requests a fresh search.
 func parseSchedule(raw string) ([]Choice, error) {
 	if raw == "" {
 		return nil, nil
@@ -58,6 +60,8 @@ func parseSchedule(raw string) ([]Choice, error) {
 	return path, nil
 }
 
+// unavailable identifies the first requested step the runner could not
+// execute.
 func unavailable(j int, c Choice) error {
 	return fmt.Errorf("schedule step %d unavailable: %s", j+1, Schedule([]Choice{c}))
 }
@@ -77,6 +81,7 @@ type Failure struct {
 	Details       string
 }
 
+// Unwrap exposes the cause for errors.Is and errors.As.
 func (f *Failure) Unwrap() error { return f.Cause }
 
 // Reproducer returns the reduced schedule if available, then the requested
@@ -91,6 +96,8 @@ func (f *Failure) Reproducer() []Choice {
 	return f.Path
 }
 
+// Error shows the original path, any reduction and the flag that replays the
+// failure.
 func (f *Failure) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "schedtest: path %d: %v\nsteps: ", f.Run, f.Cause)
@@ -176,6 +183,7 @@ func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, 
 	return nil
 }
 
+// changes walks unequal snapshot fields to record changes at a single step.
 func changes(b *Event, name string, a, z reflect.Value) {
 	if a.Equal(z) {
 		return
@@ -198,8 +206,8 @@ func changes(b *Event, name string, a, z reflect.Value) {
 	}
 }
 
-// Bound the cost of trying shorter schedules. Discard candidates that
-// diverge, run out of choices or fail a different invariant.
+// minimize minimizes the failing path within a fixed retry budget. A shorter
+// path must reproduce the same failure.
 func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	// A shortened prefix can leave a native operation blocked forever
 	// even when the complete failing schedule unblocked every actor.
@@ -270,6 +278,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	}
 }
 
+// switches counts changes of actor across the path, ignoring clock advances.
 func switches(path []Choice) int {
 	count, last := 0, -1
 	for _, c := range path {
@@ -284,6 +293,8 @@ func switches(path []Choice) int {
 	return count
 }
 
+// runScenario runs native paths and retries shorter schedules when a failure
+// can be reproduced safely.
 func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 	stats, err := search(t, setup, o)
 	if f, ok := err.(*Failure); ok {
@@ -299,8 +310,8 @@ func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 	return stats, err
 }
 
-// Diagnose only machines with source information. Keep user callbacks
-// on ordinary machines single-shot.
+// diagnose replays failures on machines with source information to collect
+// events and waits. It leaves ordinary callbacks single-shot.
 func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	if m.Site == nil || len(f.Path) == 0 {
 		return
@@ -323,6 +334,8 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	f.formatDetails()
 }
 
+// formatDetails renders the diagnostic events and blocked actors in the order
+// they appear in the report.
 func (f *Failure) formatDetails() {
 	var b strings.Builder
 	for _, e := range f.Events {
@@ -343,11 +356,15 @@ func (f *Failure) formatDetails() {
 	f.Details = b.String()
 }
 
+// sourceSite holds the actor name and return address until a failure needs a
+// source location.
 type sourceSite struct {
 	name string
 	pc   uintptr
 }
 
+// String resolves the actor's return address to a file and line when
+// available.
 func (site sourceSite) String() string {
 	if site.pc == 0 {
 		return site.name

@@ -13,6 +13,8 @@ type Access struct {
 	Probe       bool // Compare both orders when addresses can move.
 }
 
+// independent reports whether two known access sets can run in either order
+// without touching a common write.
 func (a Access) independent(b Access) bool {
 	return a.Write&(b.Read|b.Write) == 0 && b.Write&a.Read == 0
 }

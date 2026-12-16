@@ -7,6 +7,8 @@ import (
 	"sync/atomic"
 )
 
+// pool coordinates worker slots, shared visited state and the first failing
+// path.
 type pool struct {
 	slots   chan struct{}
 	wg      sync.WaitGroup
@@ -19,6 +21,8 @@ type pool struct {
 	tracing bool
 }
 
+// parallel runs the root worker and waits for every delegated branch to
+// finish.
 func (x *traversal[S]) parallel() error {
 	p := &pool{slots: make(chan struct{}, min(x.opts.Workers, runtime.GOMAXPROCS(0))-1)}
 	x.pool = p
@@ -34,6 +38,7 @@ func (x *traversal[S]) parallel() error {
 	return p.err
 }
 
+// worker explores one subtree and publishes its counts and any failure.
 func (x *traversal[S]) worker(state S, sleep uint64) {
 	p := x.pool
 	var err error
@@ -44,6 +49,8 @@ func (x *traversal[S]) worker(state S, sleep uint64) {
 	p.finish(x.stats, err, x.path, x.tracing)
 }
 
+// finish adds a worker's totals and asks the other workers to stop on the
+// first failure.
 func (p *pool) finish(stats Stats, err error, path []Choice, tracing bool) {
 	p.results.Lock()
 	defer p.results.Unlock()
@@ -56,8 +63,8 @@ func (p *pool) finish(stats Stats, err error, path []Choice, tracing bool) {
 	}
 }
 
-// Hand off a subtree only when a worker is free. Never block waiting
-// for space while holding work another worker might depend on.
+// fork hands off a subtree if a worker slot is free. Waiting for a slot could
+// stall all active workers.
 func (x *traversal[S]) fork(state S, sleep uint64) bool {
 	p := x.pool
 	select {

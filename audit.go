@@ -13,12 +13,16 @@ type Profile struct {
 	Setups, Replayed, Checks, Snapshots, Bytes int
 }
 
+// encoding holds the digest policy and exact snapshot IDs shared across one
+// search.
 type encoding struct {
 	ids     map[string]uint64
 	audit   bool
 	profile *Profile
 }
 
+// digest hashes the encoded bytes or assigns distinct byte strings distinct
+// IDs in exact mode.
 func (s *State) digest() uint64 {
 	if s.ids == nil {
 		return maphash.Bytes(seed, s.buf)
@@ -31,16 +35,21 @@ func (s *State) digest() uint64 {
 	return id
 }
 
+// edgeKey identifies a transition by its starting state and selected variant.
 type edgeKey struct {
 	from   uint64
 	choice Choice
 }
 
+// observations records the choices and successors seen on earlier paths during
+// an audit.
 type observations struct {
 	offers map[uint64][]alternative
 	edges  map[edgeKey]uint64
 }
 
+// observe checks that each visit to id offers the same choices in the same
+// order.
 func (o *observations) observe(id uint64, a []alternative) error {
 	if old, ok := o.offers[id]; ok {
 		if !slices.Equal(old, a) {
@@ -52,6 +61,8 @@ func (o *observations) observe(id uint64, a []alternative) error {
 	return nil
 }
 
+// transition reports a state encoding that gives one choice two different
+// successors.
 func (o *observations) transition(from uint64, c Choice, to uint64) error {
 	k := edgeKey{from, c}
 	if old, ok := o.edges[k]; ok && old != to {

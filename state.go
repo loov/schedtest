@@ -33,14 +33,15 @@ type State struct {
 	index int
 }
 
-// A gate ID names the parts of an offer that stay fixed while an actor
-// waits. Record its frame, deadline and waiter bit separately.
+// gateKey identifies the fixed parts of a parked offer. The frame, deadline
+// and waiter bit can change independently.
 type gateKey struct {
 	label                string
 	variants, lock, cond int
 	timer                bool
 }
 
+// gateID interns the fixed part of a parked operation for use in state keys.
 func (s *State) gateID(o offer) uint64 {
 	k := gateKey{label: o.label, variants: o.variants, timer: o.timer != nil}
 	if o.lock != nil {
@@ -60,8 +61,11 @@ func (s *State) gateID(o offer) uint64 {
 	return id
 }
 
+// hash identifies the current native state using the run's encoder.
 func (r *Run) hash() uint64 { return r.hashWith(r.State) }
 
+// hashWith combines the supplied encoding with actor readiness, tracked frames
+// and synchronization state.
 func (r *Run) hashWith(encode func(*State)) uint64 {
 	if r.scratch == nil {
 		r.scratch = new(State)
@@ -147,34 +151,41 @@ func (s *State) Add(name string, value any, omit ...string) {
 	s.value(name, c.p, v, omit)
 }
 
+// number appends a word in little-endian order.
 func (s *State) number(x uint64) {
 	s.buf = binary.LittleEndian.AppendUint64(s.buf, x)
 }
 
+// str writes the byte length before the string so adjacent values remain
+// distinguishable.
 func (s *State) str(x string) {
 	s.number(uint64(len(x)))
 	s.buf = append(s.buf, x...)
 }
 
-// Reuse type information at each Add position. Values belong to the current
-// synctest bubble and cannot cross paths.
+// slot caches type information for one Add position. Values cannot cross
+// synctest bubbles.
 type slot struct {
 	typ  reflect.Type
 	omit []string
 	p    *plan
 }
 
+// plan caches how to encode a Go value at one position in a snapshot.
 type plan struct {
 	path   string
 	fields []field
 	elem   *plan
 }
 
+// field pairs a struct field index with the plan for its value.
 type field struct {
 	i int
 	p *plan
 }
 
+// compile selects the fields to encode for a type after applying omitted
+// paths.
 func compile(t reflect.Type, path string, omit []string) *plan {
 	p := &plan{path: path}
 	if t.Kind() == reflect.Struct {
@@ -192,6 +203,8 @@ func compile(t reflect.Type, path string, omit []string) *plan {
 	return p
 }
 
+// value appends a value according to its cached plan, descending into
+// composite values.
 func (s *State) value(name string, p *plan, v reflect.Value, omit []string) {
 	s.buf = append(s.buf, byte(v.Kind()))
 	switch v.Kind() {
@@ -234,6 +247,7 @@ func (s *State) value(name string, p *plan, v reflect.Value, omit []string) {
 	}
 }
 
+// byteBool encodes true as one and false as zero.
 func byteBool(x bool) byte {
 	if x {
 		return 1
@@ -241,6 +255,8 @@ func byteBool(x bool) byte {
 	return 0
 }
 
+// reset starts a new snapshot while retaining the encoding plans and buffer
+// capacity.
 func (s *State) reset() {
 	s.index = 0
 	s.buf = s.buf[:0]

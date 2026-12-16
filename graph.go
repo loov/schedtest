@@ -19,6 +19,8 @@ type StateGraph struct {
 	edges     []stateEdge
 }
 
+// stateEdge records the choice connecting two graph nodes and whether it lies
+// on the failing path.
 type stateEdge struct {
 	from, to int
 	choice   Choice
@@ -31,6 +33,8 @@ func (g *StateGraph) States() int { return g.states }
 // Transitions is the number of distinct recorded edges.
 func (g *StateGraph) Transitions() int { return len(g.edges) }
 
+// recordGraph wraps Resume to record distinct transitions up to the graph
+// limit without cutting off the search.
 func recordGraph[S comparable](m Machine[S], g *StateGraph) Machine[S] {
 	limit := g.Limit
 	if limit == 0 {
@@ -68,6 +72,8 @@ func recordGraph[S comparable](m Machine[S], g *StateGraph) Machine[S] {
 	return m
 }
 
+// highlight marks the recorded portion of a failing path starting at the
+// initial node.
 func (g *StateGraph) highlight(path []Choice) {
 	current := 0
 	for _, c := range path {

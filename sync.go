@@ -26,6 +26,8 @@ func (m *Mutex) Lock(a *Actor) {
 	m.acquire(a, nil, m.label)
 }
 
+// acquire parks the actor until the scheduler lets it take the mutex,
+// including after a condition wait.
 func (m *Mutex) acquire(a *Actor, c *Cond, label string) {
 	if a.runOwner != m.run {
 		panic("schedtest: lock belongs to another run")

@@ -6,15 +6,16 @@ import (
 	"sync/atomic"
 )
 
-// Each row holds a hash prefix followed by the complete component IDs.
-// Slots contain row offsets plus one, leaving zero for an empty slot.
-// The table only grows, so a failed lookup ends at the first empty slot.
+// visited indexes rows of component IDs by hash prefix. A slot stores the row
+// offset plus one so zero marks the end of a probe.
 type visited struct {
 	slots []int
 	rows  []uint32
 	count int
 }
 
+// reserve allocates slots and rows for the expected number of states and
+// component IDs.
 func (v *visited) reserve(states, width int) {
 	// Keep at least a quarter of the slots free for probing.
 	states = max(12, states)
@@ -23,6 +24,8 @@ func (v *visited) reserve(states, width int) {
 	v.rows = make([]uint32, 0, states*(width+1))
 }
 
+// grow doubles the table and rebuilds the probe chains from the stored hash
+// prefixes.
 func (v *visited) grow() {
 	next := make([]int, 2*len(v.slots))
 	mask := len(next) - 1
@@ -45,6 +48,8 @@ func (v *visited) grow() {
 	v.rows = rows
 }
 
+// known reports whether the exact sequence of IDs has appeared before and
+// inserts it on a miss.
 func (v *visited) known(hash uint64, ids []uint32) bool {
 	key := uint32(hash)
 	mask := len(v.slots) - 1
@@ -67,17 +72,19 @@ func (v *visited) known(hash uint64, ids []uint32) bool {
 	}
 }
 
-// Copied machines already intern snapshots. Share one bit per state
-// between workers. Each worker caches the current page so the common
-// case needs only an atomic bit operation.
+// idPage packs 4096 interned snapshot IDs into bits that workers can claim
+// atomically.
 type idPage [64]uint64
 
+// stateIDs tracks visited snapshot IDs in sparse pages and caches the last
+// page used by this worker.
 type stateIDs struct {
 	pages map[uint32]*idPage
 	page  *idPage
 	index uint32
 }
 
+// mark sets the bit for id and reports whether another visit already set it.
 func (ids *stateIDs) mark(id uint32, workers *pool) bool {
 	index := id / 4096
 	if ids.page == nil || ids.index != index {

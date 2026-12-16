@@ -5,8 +5,12 @@ import (
 	"math/bits"
 )
 
+// footprint summarizes each actor's reads and writes across possible
+// continuations.
 type footprint []Access
 
+// include merges another suffix into the summary, treating speculative
+// accesses as unknown.
 func (a footprint) include(b footprint) {
 	for i, v := range b {
 		a[i].Read |= v.Read
@@ -15,9 +19,8 @@ func (a footprint) include(b footprint) {
 	}
 }
 
-// Can the first operation of actor move in front of every sequence
-// of other actors? Include readiness tests, since a write can prevent
-// a later step from ever becoming enabled.
+// conflicts reports whether another actor might affect the first operation or
+// its readiness.
 func (a footprint) conflicts(actor int, first Access) bool {
 	if first.Unknown || first.Probe {
 		return true
@@ -30,6 +33,8 @@ func (a footprint) conflicts(actor int, first Access) bool {
 	return false
 }
 
+// dpor explores a serial safety search with dynamic backtracking and caches
+// suffixes by state.
 func (x *traversal[S]) dpor() (err error) {
 	defer catchPanic(&err)
 	memo := make(map[S]footprint, x.opts.ExpectedStates)
@@ -38,11 +43,8 @@ func (x *traversal[S]) dpor() (err error) {
 	return err
 }
 
-// Start with one actor. Summarize the reads and writes of every suffix
-// below it, including branches reached through a previous visit. If a
-// dependent operation can race with the first step, put every alternative
-// back in the set. Otherwise the first step can move to the front without
-// changing a guard, a check or the terminal state.
+// backtrack explores one enabled actor first. If any continuation can conflict
+// with that step, it also explores the other enabled actors.
 func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, error) {
 	m := &x.machine
 	width := m.Actors

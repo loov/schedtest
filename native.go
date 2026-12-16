@@ -31,8 +31,11 @@ func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeRepl
 	return m.native(t, f)
 }
 
+// replayFunc reruns a model failure against the original Go code.
 type replayFunc func(*testing.T, *Failure) (NativeReplay, error)
 
+// nativeRunner projects a full-copy replay onto native entry and explicit
+// choice points, then compares the results.
 func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish func() error) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
@@ -102,6 +105,8 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 	}
 }
 
+// sameOutcome compares model and native failures after removing
+// runner-specific wrappers.
 func sameOutcome(want, got error) bool {
 	if got == nil {
 		return false

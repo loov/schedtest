@@ -5,6 +5,7 @@ import "math/bits"
 // LockState records whether a controlled mutex is locked.
 type LockState bool
 
+// Ready returns one for an unlocked mutex and zero for a held mutex.
 func (m LockState) Ready() int {
 	if m {
 		return 0
@@ -12,6 +13,7 @@ func (m LockState) Ready() int {
 	return 1
 }
 
+// Lock takes the modeled mutex and panics if the operation would block.
 func (m *LockState) Lock() {
 	if *m {
 		panic("schedtest: blocked lock")
@@ -19,6 +21,7 @@ func (m *LockState) Lock() {
 	*m = true
 }
 
+// Unlock releases the modeled mutex and panics if it was already free.
 func (m *LockState) Unlock() {
 	if !*m {
 		panic("schedtest: unlock of unlocked mutex")
@@ -29,8 +32,11 @@ func (m *LockState) Unlock() {
 // Waiters records which actors are waiting for notification.
 type Waiters uint64
 
+// Wait releases m and registers actor id for notification in one step.
 func (w *Waiters) Wait(m *LockState, id int) { m.Unlock(); *w |= 1 << id }
 
+// Ready returns one when actor id has been notified and can reacquire m, or
+// zero otherwise.
 func (w Waiters) Ready(m LockState, id int) int {
 	if w&(1<<id) != 0 {
 		return 0
@@ -38,6 +44,8 @@ func (w Waiters) Ready(m LockState, id int) int {
 	return m.Ready()
 }
 
+// Count returns the number of possible recipients of a signal. The caller must
+// hold m.
 func (w Waiters) Count(m LockState) int {
 	if !m {
 		panic("schedtest: Signal requires its mutex")
@@ -45,6 +53,8 @@ func (w Waiters) Count(m LockState) int {
 	return bits.OnesCount64(uint64(w))
 }
 
+// Signal notifies the waiter at zero-based position pick in actor order. The
+// caller must hold m.
 func (w *Waiters) Signal(m LockState, pick int) {
 	w.Count(m)
 	mask := *w
@@ -54,6 +64,8 @@ func (w *Waiters) Signal(m LockState, pick int) {
 	*w &^= mask & -mask
 }
 
+// Broadcast notifies every waiter. Each must still reacquire m before
+// proceeding.
 func (w *Waiters) Broadcast(m LockState) {
 	if !m {
 		panic("schedtest: Broadcast requires its mutex")

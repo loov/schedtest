@@ -22,6 +22,8 @@ func (m *Machine[Snapshot]) BindObservers(o Observers[Snapshot]) {
 	m.bound = &boundObservers[Snapshot]{o, m.Check, m.Terminal, m.Delay, m.Representative}
 }
 
+// boundObservers remembers the value callbacks that correspond to a set of
+// pointer observers.
 type boundObservers[S comparable] struct {
 	views           Observers[S]
 	check, terminal func(S) error
@@ -29,8 +31,8 @@ type boundObservers[S comparable] struct {
 	representative  func(S, int) bool
 }
 
-// Compare the stored function values once per search. A code address alone
-// cannot distinguish closures that capture different values.
+// observers selects the compact callbacks once per search. Closures with the
+// same code address can capture different values.
 func (m *Machine[Snapshot]) observers() Observers[Snapshot] {
 	b := m.bound
 	if b == nil {
@@ -49,6 +51,8 @@ func (m *Machine[Snapshot]) observers() Observers[Snapshot] {
 	return o
 }
 
+// observer uses the pointer callback while the original value callback is
+// installed and otherwise calls the replacement.
 func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 	if f == nil {
 		return nil

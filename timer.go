@@ -36,6 +36,7 @@ func (t *Timer) Stop() bool {
 	return true
 }
 
+// remaining returns the time until the deadline, clamped to zero once due.
 func (t *Timer) remaining() time.Duration {
 	return max(time.Until(t.deadline), 0)
 }

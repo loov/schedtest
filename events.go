@@ -14,6 +14,8 @@ type Choice struct {
 	Delay   time.Duration
 }
 
+// String formats a clock advance or the actor, label and variant of a
+// scheduled step.
 func (c Choice) String() string {
 	if c.Actor < 0 {
 		return "elapse " + c.Delay.String()
@@ -24,18 +26,21 @@ func (c Choice) String() string {
 // Deadlock identifies an unfinished actor with no possible next step.
 type Deadlock int
 
+// Error identifies the actor that could not proceed.
 func (d Deadlock) Error() string { return fmt.Sprintf("deadlock: actor %d is blocked", int(d)) }
 
 // Fault is a runtime failure with a stable location and message. A
 // shorter schedule must reproduce both to count as the same failure.
 type Fault string
 
+// Error returns the recorded runtime failure with its location.
 func (f Fault) Error() string { return string(f) }
 
 // Violation describes a failed invariant. Generated checks include the
 // source location and expression.
 type Violation string
 
+// Error reports the invariant that failed.
 func (v Violation) Error() string { return "invariant failed at " + string(v) }
 
 // WaitEdge links a blocked actor to a synchronization object. AcquiredBy
@@ -49,6 +54,8 @@ type WaitEdge struct {
 	Since, LastNotify   int
 }
 
+// String describes the blocked operation and any known owner or notification
+// history.
 func (e WaitEdge) String() string {
 	text := fmt.Sprintf("actor %d → %s %s", e.Actor, e.Operation, e.Resource)
 	if e.Reason != "" {
