@@ -60,16 +60,17 @@ func (f *frame) site() string {
 	return fmt.Sprintf("%s:%d %s", filepath.Base(pos.Filename), pos.Line, f.fn.Name())
 }
 
-// push starts a call with args in the callee's registers.
-func (v *Executor) push(f *function, args []int64) {
+// push puts captured values and arguments in consecutive registers.
+func (v *Executor) push(f *function, captures, args []int64) {
 	if len(v.t.frames) > 128 {
 		panic("model call depth exceeded")
 	}
-	if len(args) != len(f.fn.Params)+len(f.fn.FreeVars) {
+	if len(captures)+len(args) != len(f.fn.Params)+len(f.fn.FreeVars) {
 		panic("invalid argument count for " + f.fn.String())
 	}
 	regs := v.work.regs(len(v.t.frames), len(f.slots))
-	copy(regs, args)
+	copy(regs, captures)
+	copy(regs[len(captures):], args)
 	v.t.frames = append(v.t.frames, frame{function: f, regs: regs, base: len(v.t.stack)})
 	if v.work != nil {
 		v.work.frames = v.t.frames
@@ -83,7 +84,7 @@ func (v *Executor) invoke(fn int64, args ...int64) {
 		panic("nil function")
 	}
 	closure := v.values[fn]
-	v.push(v.list[closure[0]], append(closure[1:len(closure):len(closure)], args...))
+	v.push(v.list[closure[0]], closure[1:], args)
 }
 
 // args evaluates the call operands in order.
@@ -556,6 +557,9 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			panic("stack allocation limit")
 		}
 		v.t.stack = append(v.t.stack, make([]int64, n)...)
+		if v.work != nil {
+			v.work.stack = v.t.stack
+		}
 		f := v.t.top()
 		f.locals = append(f.locals, object{base, n, elem})
 		return stackBase + base

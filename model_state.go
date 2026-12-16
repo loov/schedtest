@@ -370,7 +370,12 @@ func (v *Executor) read(addr, n int64) int64 {
 	if n == 1 {
 		return v.Load(addr)
 	}
-	data := make([]int64, n)
+	var buf [16]int64
+	data := buf[:]
+	if n > int64(len(buf)) {
+		data = make([]int64, n)
+	}
+	data = data[:n]
 	for i := range data {
 		data[i] = v.Load(addr + int64(i))
 	}
@@ -453,7 +458,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 			p.checkSites = append(p.checkSites, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
 		}
 	}
-	setup.push(p.function(root), args)
+	setup.push(p.function(root), nil, args)
 	setup.run()
 	if s.failure != "" {
 		panic(s.failure)
