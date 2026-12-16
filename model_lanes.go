@@ -9,7 +9,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func (v *vm) scratchSlice(x ssa.Value) {
+func (v *Executor) scratchSlice(x ssa.Value) {
 	if !v.setup || v.indexed == nil {
 		panic("declare Scratch after Lanes in setup")
 	}
@@ -71,7 +71,7 @@ type lanes struct {
 	classes  map[string]ModelState
 }
 
-func (v *vm) lanes(args []ssa.Value) {
+func (v *Executor) lanes(args []ssa.Value) {
 	if !v.setup {
 		panic("Lanes belongs in scenario setup")
 	}
@@ -79,7 +79,7 @@ func (v *vm) lanes(args []ssa.Value) {
 	base, n, _, size := v.slice(args[2])
 	v.declareColumn(first, base, n, size, args[2].Type().Underlying().(*types.Slice).Elem())
 }
-func (v *vm) declareColumn(first int, base, n, size int64, elem types.Type) {
+func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type) {
 	if n < 2 || first < 0 || first > len(v.actors)-int(n) {
 		panic("invalid actor range in Lanes")
 	}
@@ -375,7 +375,7 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	var keys [65]int64
 	root.orbitKey(&path[0], nil, keys[:0])
 	m := newModelMachine(len(root.actors))
-	// Every cached write first runs through put on a cache miss.
+	// Every cached write first runs through Store on a cache miss.
 	// Group corresponding lane fields so renaming actors cannot
 	// hide a write to an input of an earlier reduction.
 	l := p.indexed

@@ -27,7 +27,7 @@ func invariant(root *ssa.Function) *ssa.Function {
 	return root.Prog.MethodValue(method)
 }
 
-func (v *vm) input(t types.Type, input reflect.Value) int64 {
+func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 	ptr, indirect := t.(*types.Pointer)
 	if indirect {
 		if special(ptr.Elem()) == "github.com/loov/schedtest.History" {
@@ -60,7 +60,7 @@ func (v *vm) input(t types.Type, input reflect.Value) int64 {
 	return v.read(addr, t)
 }
 
-func (v *vm) copyInput(addr int64, t types.Type, x reflect.Value) {
+func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
 		if special(t) == "sync.Mutex" || special(t) == "sync.Cond" || special(t) == "time.Time" || special(t) == "time.Timer" {
@@ -81,13 +81,13 @@ func (v *vm) copyInput(addr int64, t types.Type, x reflect.Value) {
 	case *types.Basic:
 		switch {
 		case u.Info()&types.IsBoolean != 0:
-			v.put(addr, boolWord(x.Bool()))
+			v.Store(addr, boolWord(x.Bool()))
 		case u.Info()&types.IsString != 0:
-			v.put(addr, v.str(x.String()))
+			v.Store(addr, v.str(x.String()))
 		case u.Info()&types.IsUnsigned != 0:
-			v.put(addr, int64(x.Uint()))
+			v.Store(addr, int64(x.Uint()))
 		case u.Info()&types.IsInteger != 0:
-			v.put(addr, x.Int())
+			v.Store(addr, x.Int())
 		default:
 			panic("unsupported case scalar " + t.String())
 		}

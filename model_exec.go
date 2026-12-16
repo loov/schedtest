@@ -21,7 +21,9 @@ const (
 	deferredTimer   int64 = -7
 )
 
-type vm struct {
+// Executor runs interpreted instructions and compiled register blocks.
+// Its memory operations check addresses and track accesses for both.
+type Executor struct {
 	work   *workspace
 	origin *thread
 	*image
@@ -53,7 +55,7 @@ func (f *frame) site() string {
 	return fmt.Sprintf("%s:%d %s", filepath.Base(pos.Filename), pos.Line, f.fn.Name())
 }
 
-func (v *vm) push(f *function, args []int64) {
+func (v *Executor) push(f *function, args []int64) {
 	if len(v.t.frames) > 128 {
 		panic("model call depth exceeded")
 	}
@@ -68,7 +70,7 @@ func (v *vm) push(f *function, args []int64) {
 	}
 }
 
-func (v *vm) invoke(fn int64, args ...int64) {
+func (v *Executor) invoke(fn int64, args ...int64) {
 	if fn == 0 {
 		panic("nil function")
 	}
@@ -76,10 +78,10 @@ func (v *vm) invoke(fn int64, args ...int64) {
 	v.push(v.list[closure[0]], append(closure[1:len(closure):len(closure)], args...))
 }
 
-func (v *vm) args(xs []ssa.Value) []int64 {
+func (v *Executor) args(xs []ssa.Value) []int64 {
 	return v.arguments(nil, xs)
 }
-func (v *vm) arguments(dst []int64, xs []ssa.Value) []int64 {
+func (v *Executor) arguments(dst []int64, xs []ssa.Value) []int64 {
 	for _, x := range xs {
 		dst = append(dst, v.eval(x))
 	}
@@ -106,7 +108,7 @@ func (p *program) constant(x *ssa.Const) int64 {
 	panic("unsupported constant " + x.String())
 }
 
-func (v *vm) eval(x ssa.Value) int64 {
+func (v *Executor) eval(x ssa.Value) int64 {
 	switch x := x.(type) {
 	case *ssa.Const:
 		return v.constant(x)
@@ -153,7 +155,7 @@ func narrow(x int64, t types.Type) int64 {
 	return x
 }
 
-func (v *vm) binary(i *ssa.BinOp) int64 {
+func (v *Executor) binary(i *ssa.BinOp) int64 {
 	x, y := v.eval(i.X), v.eval(i.Y)
 	switch i.Op {
 	case token.EQL:
@@ -236,7 +238,7 @@ func integer(op token.Token, x, y int64) int64 {
 
 // A branch assigns all phi values simultaneously, including loop-carried
 // values that swap registers.
-func (v *vm) branch(from, to *ssa.BasicBlock) {
+func (v *Executor) branch(from, to *ssa.BasicBlock) {
 	f := v.t.top()
 	pred := 0
 	for to.Preds[pred] != from {
@@ -259,7 +261,7 @@ func (v *vm) branch(from, to *ssa.BasicBlock) {
 
 // Use the SSA allocation decision for locals. Resolving the pointer at
 // the access also covers aliases passed through calls and slice elements.
-func (v *vm) memoryGate(ins ssa.Instruction) bool {
+func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	var ptr ssa.Value
 	var kind string
 	switch op := ins.(type) {
@@ -287,7 +289,7 @@ func (v *vm) memoryGate(ins ssa.Instruction) bool {
 	return false
 }
 
-func (v *vm) run() {
+func (v *Executor) run() {
 	defer func() {
 		if e := recover(); e != nil {
 			v.failure = fmt.Sprintf("%s: %v", v.t.site(), e)
@@ -305,15 +307,15 @@ func (v *vm) run() {
 				if steps+int(op.x)-1 > 1<<20 {
 					panic("no scheduling point within 1048576 instructions")
 				}
-				f.native[f.pc]((*Executor)(v), &f.pc, f.regs, f.literals)
+				f.native[f.pc](v, &f.pc, f.regs, f.literals)
 				steps += int(op.x) - 1
 				continue
 			case integerOp:
 				f.regs[op.dst] = integer(token.Token(op.aux), f.operand(op.x), f.operand(op.y))
 			case sliceAddress:
-				f.regs[op.dst] = (*Executor)(v).Index(f.operand(op.x), f.operand(op.y), int64(op.aux))
+				f.regs[op.dst] = v.Index(f.operand(op.x), f.operand(op.y), int64(op.aux))
 			case sliceLength:
-				f.regs[op.dst] = (*Executor)(v).Len(f.operand(op.x))
+				f.regs[op.dst] = v.Len(f.operand(op.x))
 			case negate:
 				f.regs[op.dst] = boolWord(f.operand(op.x) == 0)
 			case slow:
@@ -326,15 +328,15 @@ func (v *vm) run() {
 				f.regs[op.dst] = addr
 				f.pc++
 				if op.kind == fieldLoad && steps < 1<<20 {
-					f.regs[f.fast[f.pc].dst] = v.get(addr)
+					f.regs[f.fast[f.pc].dst] = v.Load(addr)
 					f.pc++
 					steps++
 				}
 				continue
 			case loadWord:
-				f.regs[op.dst] = v.get(f.operand(op.x))
+				f.regs[op.dst] = v.Load(f.operand(op.x))
 			case storeWord:
-				v.put(f.operand(op.x), f.operand(op.y))
+				v.Store(f.operand(op.x), f.operand(op.y))
 			case equal:
 				f.regs[op.dst] = boolWord(f.operand(op.x) == f.operand(op.y))
 			case unequal:
@@ -494,7 +496,7 @@ func (v *vm) run() {
 			caller := v.t.top()
 			if call, ok := caller.code[caller.pc].(*ssa.Call); ok {
 				if caller.ops[caller.pc].call == "sync.Once.Do" {
-					v.put(v.eval(call.Call.Args[0]), 2)
+					v.Store(v.eval(call.Call.Args[0]), 2)
 				}
 				caller.regs[caller.ops[caller.pc].dst] = x
 				caller.pc++
@@ -518,7 +520,7 @@ func (v *vm) run() {
 	}
 }
 
-func (v *vm) value(x ssa.Value, op *operands) int64 {
+func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	switch i := x.(type) {
 	case *ssa.Alloc:
 		elem := i.Type().Underlying().(*types.Pointer).Elem()
@@ -545,9 +547,9 @@ func (v *vm) value(x ssa.Value, op *operands) int64 {
 	case *ssa.Range:
 		addr := v.eval(i.X)
 		it := v.backingStore(3, iteratorStorage, nil)
-		v.put(it, addr)
+		v.Store(it, addr)
 		if addr != 0 {
-			v.put(it+1, v.mapRead(addr, mapAll(addr)))
+			v.Store(it+1, v.mapRead(addr, mapAll(addr)))
 		}
 		return it
 	case *ssa.Next:
@@ -678,7 +680,7 @@ func (v *vm) value(x ssa.Value, op *operands) int64 {
 	panic(fmt.Sprintf("unsupported %T: %s", x, x))
 }
 
-func (v *vm) slice(x ssa.Value) (base, n, c, size int64) {
+func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
 	id := v.eval(x)
 	switch t := x.Type().Underlying().(type) {
 	case *types.Pointer:

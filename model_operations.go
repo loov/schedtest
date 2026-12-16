@@ -9,12 +9,12 @@ import (
 // The first word counts events. Each group of four records an invocation,
 // response, input and output. Intern the whole sequence so two states with
 // different histories cannot merge before the terminal check.
-func (v *vm) operation(args []int64) int64 {
+func (v *Executor) operation(args []int64) int64 {
 	addr := args[0]
 	if addr == 0 || addr != v.historyAddr {
 		panic("use the history passed to CompileLinear")
 	}
-	data := append(v.parts[:0], v.values[v.get(addr)]...)
+	data := append(v.parts[:0], v.values[v.Load(addr)]...)
 	if len(data) == 0 {
 		data = append(data, 0)
 	}
@@ -34,7 +34,7 @@ func (v *vm) operation(args []int64) int64 {
 		data[4*id+2], data[4*id+4] = data[0], args[2]
 	}
 	v.parts = data
-	v.put(addr, v.pack(data...))
+	v.Store(addr, v.pack(data...))
 	return id
 }
 

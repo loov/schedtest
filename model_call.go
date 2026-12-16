@@ -68,7 +68,7 @@ func intrinsic(fn *ssa.Function) string {
 	return pkg + "." + fn.Name()
 }
 
-func (v *vm) sentinel(g *ssa.Global) int64 {
+func (v *Executor) sentinel(g *ssa.Global) int64 {
 	if g.Pkg.Pkg.Path() == "context" {
 		if g.Name() == "Canceled" {
 			return canceled
@@ -108,7 +108,7 @@ func isSentinel(g *ssa.Global) bool {
 	return known
 }
 
-func (v *vm) builtin(name string, args []ssa.Value) int64 {
+func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 	x := args[0]
 	if _, ok := x.Type().Underlying().(*types.Map); ok {
 		addr := v.eval(x)
@@ -140,9 +140,9 @@ func (v *vm) builtin(name string, args []ssa.Value) int64 {
 				return 0
 			}
 			if name == "len" {
-				return v.get(a + 2)
+				return v.Load(a + 2)
 			}
-			return v.get(a)
+			return v.Load(a)
 		}
 		if b, ok := x.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
 			return int64(len(v.text[v.eval(x)]))
@@ -155,7 +155,7 @@ func (v *vm) builtin(name string, args []ssa.Value) int64 {
 	case "clear":
 		base, n, _, size := v.slice(x)
 		for i := range n * size {
-			v.put(base+i, 0)
+			v.Store(base+i, 0)
 		}
 		return 0
 	case "append", "copy":
@@ -173,17 +173,17 @@ func (v *vm) builtin(name string, args []ssa.Value) int64 {
 				}
 				a := v.allocate(c*size, x.Type().Underlying().(*types.Slice).Elem())
 				for i := range n * size {
-					v.put(a+i, v.get(dst+i))
+					v.Store(a+i, v.Load(dst+i))
 				}
 				dst = a
 			}
 		}
 		values := make([]int64, m*size)
 		for i := range values {
-			values[i] = v.get(src + int64(i))
+			values[i] = v.Load(src + int64(i))
 		}
 		for i, item := range values {
-			v.put(dst+start*size+int64(i), item)
+			v.Store(dst+start*size+int64(i), item)
 		}
 		if name == "copy" {
 			return m
@@ -206,7 +206,7 @@ func (v *vm) builtin(name string, args []ssa.Value) int64 {
 	panic("unsupported builtin " + name)
 }
 
-func (v *vm) lock(addr int64) bool {
+func (v *Executor) lock(addr int64) bool {
 	if addr == 0 || addr >= stackBase {
 		panic("expected shared mutex")
 	}
@@ -216,23 +216,23 @@ func (v *vm) lock(addr int64) bool {
 		v.t.mutex = addr
 		return true
 	}
-	if v.get(addr) != 0 {
+	if v.Load(addr) != 0 {
 		panic("mutex already locked")
 	}
 	v.note("lock", addr)
-	v.put(addr, 1)
+	v.Store(addr, 1)
 	return false
 }
 
-func (v *vm) unlock(addr int64) {
-	if v.get(addr) == 0 {
+func (v *Executor) unlock(addr int64) {
+	if v.Load(addr) == 0 {
 		panic("unlock of unlocked mutex")
 	}
 	v.note("unlock", addr)
-	v.put(addr, 0)
+	v.Store(addr, 0)
 }
 
-func (v *vm) park(label string, n int) bool {
+func (v *Executor) park(label string, n int) bool {
 	if v.setup || v.check {
 		panic("scheduling point outside actor: " + label)
 	}
@@ -257,7 +257,7 @@ func conditionCode(name string) opcode {
 	return slow
 }
 
-func (v *vm) condition(kind opcode, addr int64) bool {
+func (v *Executor) condition(kind opcode, addr int64) bool {
 	if addr == 0 {
 		panic("nil condition variable")
 	}
@@ -266,7 +266,7 @@ func (v *vm) condition(kind opcode, addr int64) bool {
 		v.tracking.Write |= resourceBit(addr)
 	}
 	if kind == wait {
-		mu := v.get(addr)
+		mu := v.Load(addr)
 		if mu <= 0 || mu >= v.size {
 			panic("expected shared condition mutex")
 		}
@@ -277,7 +277,7 @@ func (v *vm) condition(kind opcode, addr int64) bool {
 			return true
 		}
 		v.note("lock", mu)
-		v.put(mu, 1)
+		v.Store(mu, 1)
 		return false
 	}
 	if kind == signal {
@@ -317,7 +317,7 @@ func (v *vm) condition(kind opcode, addr int64) bool {
 
 // Leave the caller at the call instruction until a result is available.
 // A wait releases the mutex once. Resuming the same instruction takes it.
-func (v *vm) call(i *ssa.Call) bool {
+func (v *Executor) call(i *ssa.Call) bool {
 	c := &i.Call
 	f := v.t.top()
 	done := func(x int64) bool {
@@ -385,7 +385,7 @@ func (v *vm) call(i *ssa.Call) bool {
 	case "slices.Contains":
 		base, n, _, _ := v.slice(c.Args[0])
 		for j := range n {
-			if v.get(base+j) == a[1] {
+			if v.Load(base+j) == a[1] {
 				return done(1)
 			}
 		}
@@ -395,8 +395,8 @@ func (v *vm) call(i *ssa.Call) bool {
 	case "errors.Is":
 		return done(boolWord(v.errorIs(a[0], a[1])))
 	case "errors.Unwrap":
-		if a[0] < errorTag && v.get(errorTag-a[0]+1) == 1 {
-			return done(v.get(errorTag - a[0] + 2))
+		if a[0] < errorTag && v.Load(errorTag-a[0]+1) == 1 {
+			return done(v.Load(errorTag - a[0] + 2))
 		}
 		return done(0)
 	case "errors.Join", "fmt.Errorf":
@@ -461,7 +461,7 @@ func (v *vm) call(i *ssa.Call) bool {
 				entry = fmt.Sprintf("%s[%d]", entry, index)
 			}
 			v.entryLabels = append(v.entryLabels, entry)
-			child := vm{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
+			child := Executor{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
 			child.invoke(fn, int64(len(v.actors)+1))
 			v.actors = append(v.actors, *child.t)
 		}
@@ -525,18 +525,18 @@ func (v *vm) call(i *ssa.Call) bool {
 		if v.guard(a[0], "RWMutex.Lock", writeLock) {
 			return true
 		}
-		v.put(a[0], -1)
+		v.Store(a[0], -1)
 	case "sync.RWMutex.RLock":
 		if v.guard(a[0], "RWMutex.RLock", readLock) {
 			return true
 		}
-		v.put(a[0], v.get(a[0])+1)
+		v.Store(a[0], v.Load(a[0])+1)
 	case "sync.Once.Do":
 		if v.guard(a[0], "Once.Do", onceDo) {
 			return true
 		}
-		if v.get(a[0]) == 0 {
-			v.put(a[0], 1)
+		if v.Load(a[0]) == 0 {
+			v.Store(a[0], 1)
 			v.invoke(a[1])
 			return false
 		}
@@ -544,10 +544,10 @@ func (v *vm) call(i *ssa.Call) bool {
 		if !v.setup && v.park("try lock", 1) {
 			return true
 		}
-		if v.get(a[0]) != 0 {
+		if v.Load(a[0]) != 0 {
 			return done(0)
 		}
-		v.put(a[0], 1)
+		v.Store(a[0], 1)
 		v.note("lock", a[0])
 		return done(1)
 	case "sync.Mutex.Lock":
@@ -558,7 +558,7 @@ func (v *vm) call(i *ssa.Call) bool {
 		v.unlock(a[0])
 	case "sync.NewCond":
 		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
-		v.put(cond, a[0])
+		v.Store(cond, a[0])
 		return done(cond)
 	case "sync.Cond.Wait", "sync.Cond.Signal", "sync.Cond.Broadcast":
 		if v.condition(conditionCode(name), a[0]) {

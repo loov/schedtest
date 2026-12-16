@@ -10,21 +10,21 @@ import (
 // (negative for Join) and links to the underlying errors.
 const errorTag int64 = -2 * stackBase
 
-func (v *vm) newError(msg int64, join bool, children []int64) int64 {
+func (v *Executor) newError(msg int64, join bool, children []int64) int64 {
 	n := int64(len(children))
 	a := v.backingStore(2+n, errorStorage, nil)
-	v.put(a, msg)
+	v.Store(a, msg)
 	if join {
 		n = -n
 	}
-	v.put(a+1, n)
+	v.Store(a+1, n)
 	for i, c := range children {
-		v.put(a+2+int64(i), c)
+		v.Store(a+2+int64(i), c)
 	}
 	return errorTag - a
 }
 
-func (v *vm) errorText(x int64) string {
+func (v *Executor) errorText(x int64) string {
 	switch x {
 	case canceled:
 		return "context canceled"
@@ -34,7 +34,7 @@ func (v *vm) errorText(x int64) string {
 		panic("nil error")
 	}
 	if x < errorTag {
-		return v.text[v.get(errorTag-x)]
+		return v.text[v.Load(errorTag-x)]
 	}
 	for g, id := range v.sentinels {
 		if id != x {
@@ -60,7 +60,7 @@ func (v *vm) errorText(x int64) string {
 	panic("error text unavailable for opaque error")
 }
 
-func (v *vm) errorIs(err, target int64) bool {
+func (v *Executor) errorIs(err, target int64) bool {
 	if err == target {
 		return true
 	}
@@ -74,16 +74,16 @@ func (v *vm) errorIs(err, target int64) bool {
 		return false
 	}
 	a := errorTag - err
-	n := v.get(a + 1)
+	n := v.Load(a + 1)
 	for i := range max(n, -n) {
-		if v.errorIs(v.get(a+2+i), target) {
+		if v.errorIs(v.Load(a+2+i), target) {
 			return true
 		}
 	}
 	return false
 }
 
-func (v *vm) combineErrors(name string, args []ssa.Value) int64 {
+func (v *Executor) combineErrors(name string, args []ssa.Value) int64 {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	if name == "fmt.Errorf" {
 		format := v.text[v.eval(args[0])]
@@ -91,14 +91,14 @@ func (v *vm) combineErrors(name string, args []ssa.Value) int64 {
 		if n != 1 || !ok || strings.Contains(before+after, "%") {
 			panic("fmt.Errorf requires a single %w")
 		}
-		x := v.get(base)
+		x := v.Load(base)
 		msg := before + v.errorText(x) + after
 		return v.newError(v.str(msg), false, []int64{x})
 	}
 	var parts []string
 	var children []int64
 	for i := range n {
-		if x := v.get(base + i); x != 0 {
+		if x := v.Load(base + i); x != 0 {
 			parts = append(parts, v.errorText(x))
 			children = append(children, x)
 		}

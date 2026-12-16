@@ -29,16 +29,16 @@ func atomicName(fn *ssa.Function) string {
 	return ""
 }
 
-func (v *vm) atomic(name string, a []int64) (int64, bool) {
+func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 	if !v.setup && !v.check && v.park(name, 1) {
 		return 0, true
 	}
 	addr := a[0]
 	if strings.HasPrefix(name, "atomic.Store") && name != "atomic.StoreValue" {
-		v.put(addr, atomicWord(name, a[1]))
+		v.Store(addr, atomicWord(name, a[1]))
 		return 0, false
 	}
-	old := v.get(addr)
+	old := v.Load(addr)
 	if strings.HasPrefix(name, "atomic.Load") {
 		return old, false
 	}
@@ -76,7 +76,7 @@ func (v *vm) atomic(name string, a []int64) (int64, bool) {
 	if strings.HasPrefix(name, "atomic.Add") {
 		result = x
 	}
-	v.put(addr, x)
+	v.Store(addr, x)
 	return result, false
 }
 

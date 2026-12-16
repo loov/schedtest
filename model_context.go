@@ -24,14 +24,14 @@ const (
 
 // Value contexts inherit cancellation. WithoutCancel keeps the value
 // chain but has no key, deadline or cancellation source.
-func (v *vm) wrapContext(parent, key, value int64) int64 {
+func (v *Executor) wrapContext(parent, key, value int64) int64 {
 	if parent == 0 {
 		panic("nil parent context")
 	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
-	v.put(a+ctxParent, parent)
-	v.put(a+ctxKey, key)
-	v.put(a+ctxValue, value)
+	v.Store(a+ctxParent, parent)
+	v.Store(a+ctxKey, key)
+	v.Store(a+ctxValue, value)
 	return a
 }
 
@@ -42,53 +42,53 @@ func (s *image) cancelSource(a int64) int64 {
 	return a
 }
 
-func (v *vm) contextValue(a, key int64) int64 {
+func (v *Executor) contextValue(a, key int64) int64 {
 	if a == 0 {
 		panic("nil context")
 	}
 	if key == 0 {
 		return 0
 	}
-	for ; a > 0; a = v.get(a + ctxParent) {
-		if v.get(a+ctxKey) == key {
-			return v.get(a + ctxValue)
+	for ; a > 0; a = v.Load(a + ctxParent) {
+		if v.Load(a+ctxKey) == key {
+			return v.Load(a + ctxValue)
 		}
 	}
 	return 0
 }
 
-func (v *vm) withValue(a, key, value int64) int64 {
+func (v *Executor) withValue(a, key, value int64) int64 {
 	if key == 0 || !types.Comparable(v.tables[v.dynamicType(key)-1].typ) {
 		panic("invalid context key")
 	}
 	return v.wrapContext(a, key, value)
 }
 
-func (v *vm) newContext(parent, due, timeoutCause int64) int64 {
+func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 	if parent == 0 {
 		panic("nil parent context")
 	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
-	v.put(a+ctxParent, parent)
-	v.put(a+ctxDone, v.channel(0, nil))
-	v.put(a+ctxTimeoutCause, timeoutCause)
+	v.Store(a+ctxParent, parent)
+	v.Store(a+ctxDone, v.channel(0, nil))
+	v.Store(a+ctxTimeoutCause, timeoutCause)
 	parent = v.cancelSource(parent)
 	if parent > 0 {
-		if d := v.get(parent + ctxDeadline); d != 0 && (due == 0 || d < due) {
+		if d := v.Load(parent + ctxDeadline); d != 0 && (due == 0 || d < due) {
 			due = d
 		}
 	}
-	v.put(a+ctxDeadline, due)
+	v.Store(a+ctxDeadline, due)
 	tail := v.contextRoot
-	for v.get(tail) != 0 {
-		tail = v.get(tail) + ctxNext
+	for v.Load(tail) != 0 {
+		tail = v.Load(tail) + ctxNext
 	}
-	v.put(tail, a)
+	v.Store(tail, a)
 	v.cancelContexts(0, 0)
 	return v.pack(a, a)
 }
 
-func (v *vm) cancel(addr, cause int64) {
+func (v *Executor) cancel(addr, cause int64) {
 	if v.check {
 		panic("cancel in invariant")
 	}
@@ -133,7 +133,7 @@ func (s *image) cancelContexts(cancel, cause int64) {
 	}
 }
 
-func (v *vm) contextMethod(a int64, name string) int64 {
+func (v *Executor) contextMethod(a int64, name string) int64 {
 	if a == 0 {
 		panic("nil context")
 	}
@@ -141,20 +141,20 @@ func (v *vm) contextMethod(a int64, name string) int64 {
 	switch name {
 	case "Cause":
 		if a > 0 {
-			return v.get(a + ctxCause)
+			return v.Load(a + ctxCause)
 		}
 	case "Done":
 		if a > 0 {
-			return v.get(a + ctxDone)
+			return v.Load(a + ctxDone)
 		}
 	case "Err":
 		if a > 0 {
-			return v.get(a + ctxErr)
+			return v.Load(a + ctxErr)
 		}
 	case "Deadline":
 		var d int64
 		if a > 0 {
-			d = v.get(a + ctxDeadline)
+			d = v.Load(a + ctxDeadline)
 		}
 		return v.pack(d, boolWord(d != 0))
 	default:

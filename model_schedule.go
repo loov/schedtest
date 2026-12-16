@@ -43,7 +43,7 @@ func (s *image) expire() {
 		if s.tracking != nil {
 			s.tracking.Unknown = true
 		}
-		v := vm{image: s, t: &slots[index]}
+		v := Executor{image: s, t: &slots[index]}
 		v.t.gate = "timer"
 		v.t.variants = 1
 		v.invoke(tm.callback)
@@ -60,7 +60,7 @@ func (s *image) deadline(d int64) int64 {
 	return s.now + d
 }
 
-func (v *vm) clock(name string, args []int64) int64 {
+func (v *Executor) clock(name string, args []int64) int64 {
 	if v.tracking != nil {
 		switch name {
 		case "time.Now", "time.Since":
@@ -93,13 +93,13 @@ func (v *vm) clock(name string, args []int64) int64 {
 		tm := v.findTimer(args[0])
 		active := tm.due != 0
 		if tm.callback == 0 {
-			ch := v.get(tm.handle)
-			if v.get(ch+2) != 0 {
+			ch := v.Load(tm.handle)
+			if v.Load(ch+2) != 0 {
 				active = true
 			}
 			if tm.period == 0 || name == "time.Ticker.Reset" {
-				v.put(ch+2, 0)
-				v.put(ch+3, 0)
+				v.Store(ch+2, 0)
+				v.Store(ch+3, 0)
 			}
 		}
 		tm.due = 0
@@ -186,7 +186,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		s.now += int64(c.Delay)
 	} else {
 		t := &s.actors[c.Actor]
-		v := vm{image: s, t: t, variant: int64(c.Variant), work: w}
+		v := Executor{image: s, t: t, variant: int64(c.Variant), work: w}
 		builtin := !t.started && t.gate == spawnBuiltin
 		v.resuming = t.started && t.variants != delivered
 		t.wake = 0
@@ -212,7 +212,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		return
 	}
 	for i, fn := range s.checks {
-		v := vm{image: s, t: new(thread), check: true}
+		v := Executor{image: s, t: new(thread), check: true}
 		v.invoke(fn)
 		v.run()
 		if s.failure != "" {

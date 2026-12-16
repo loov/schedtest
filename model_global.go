@@ -124,7 +124,7 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 	return false
 }
 
-func (v *vm) initGlobals() {
+func (v *Executor) initGlobals() {
 	if len(v.globals) == 0 {
 		return
 	}
@@ -145,7 +145,7 @@ func (v *vm) initGlobals() {
 					v.receivers = map[*ssa.Global]int64{}
 				}
 				addr := v.allocate(1, init.value.Type())
-				v.put(addr, v.globalValues[init.global])
+				v.Store(addr, v.globalValues[init.global])
 				v.receivers[init.global] = addr
 			}
 		}

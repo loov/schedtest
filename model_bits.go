@@ -58,7 +58,7 @@ var bitFunctions = map[string]any{
 	"bits.Rem64":           bits.Rem64,
 }
 
-func (v *vm) bits(name string, args []int64) int64 {
+func (v *Executor) bits(name string, args []int64) int64 {
 	fn := reflect.ValueOf(bitFunctions[name])
 	var inputs [3]reflect.Value
 	for i, x := range args {

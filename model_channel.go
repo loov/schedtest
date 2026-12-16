@@ -9,23 +9,23 @@ import (
 
 // The first three words hold capacity, closed and length. Values follow
 // in FIFO order. Zero remains the nil channel.
-func (v *vm) channel(capacity int64, elem types.Type) int64 {
+func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 	if capacity < 0 || capacity > maxWords-3 {
 		panic("invalid channel capacity")
 	}
 	addr := v.backingStore(3+capacity, queueStorage, elem)
-	v.put(addr, capacity)
+	v.Store(addr, capacity)
 	return addr
 }
 
-func (v *vm) closeChannel(addr int64) {
+func (v *Executor) closeChannel(addr int64) {
 	if addr == 0 {
 		panic("close of nil channel")
 	}
-	if v.get(addr+1) != 0 {
+	if v.Load(addr+1) != 0 {
 		panic("close of closed channel")
 	}
-	v.put(addr+1, 1)
+	v.Store(addr+1, 1)
 }
 
 type endpoint struct {
@@ -41,7 +41,7 @@ type transfer struct {
 
 // SSA has already evaluated every operand, including sends on cases
 // that lose the select. Read the saved operands without rerunning them.
-func (v *vm) endpoints() ([]endpoint, bool) {
+func (v *Executor) endpoints() ([]endpoint, bool) {
 	f := v.t.top()
 	switch i := f.code[f.pc].(type) {
 	case *ssa.Send:
@@ -61,23 +61,23 @@ func (v *vm) endpoints() ([]endpoint, bool) {
 	panic("expected channel operation")
 }
 
-func (s *image) parked(t *thread) *vm {
+func (s *image) parked(t *thread) *Executor {
 	original := t
 	if t.frameID != 0 {
 		local := t.clone()
 		t = &local
 	}
-	return &vm{image: s, t: t, origin: original}
+	return &Executor{image: s, t: t, origin: original}
 }
 
-func (v *vm) transfers() []transfer {
+func (v *Executor) transfers() []transfer {
 	var ready []transfer
 	cases, hasDefault := v.endpoints()
 	for _, c := range cases {
 		if c.addr == 0 {
 			continue
 		}
-		capacity, closed, n := v.get(c.addr), v.get(c.addr+1) != 0, v.get(c.addr+2)
+		capacity, closed, n := v.Load(c.addr), v.Load(c.addr+1) != 0, v.Load(c.addr+2)
 		if closed || c.send && n < capacity || !c.send && n > 0 {
 			ready = append(ready, transfer{op: c})
 		} else if capacity == 0 {
@@ -106,7 +106,7 @@ func (v *vm) transfers() []transfer {
 	return ready
 }
 
-func (v *vm) delivered(c endpoint, x int64, ok bool) {
+func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 	f := v.t.top()
 	dst := f.ops[f.pc].dst
 	switch i := f.code[f.pc].(type) {
@@ -127,7 +127,7 @@ func (v *vm) delivered(c endpoint, x int64, ok bool) {
 	f.pc++
 }
 
-func (v *vm) communicate() bool {
+func (v *Executor) communicate() bool {
 	if !v.setup && v.park("channel", communication) {
 		if v.tracking != nil {
 			cases, _ := v.endpoints()
@@ -162,7 +162,7 @@ func (v *vm) communicate() bool {
 			x = r.other.value
 		}
 		*r.peer = r.peer.clone()
-		peer := vm{image: v.image, t: r.peer}
+		peer := Executor{image: v.image, t: r.peer}
 		peer.delivered(r.other, x, true)
 		r.peer.gate, r.peer.variants = "handoff", delivered
 		v.delivered(c, x, true)
@@ -172,20 +172,20 @@ func (v *vm) communicate() bool {
 	var x int64
 	ok := false
 	if a != 0 {
-		n := v.get(a + 2)
+		n := v.Load(a + 2)
 		if c.send {
-			if v.get(a+1) != 0 {
+			if v.Load(a+1) != 0 {
 				panic("send on closed channel")
 			}
-			v.put(a+3+n, c.value)
-			v.put(a+2, n+1)
+			v.Store(a+3+n, c.value)
+			v.Store(a+2, n+1)
 		} else if n > 0 {
-			x, ok = v.get(a+3), true
+			x, ok = v.Load(a+3), true
 			for j := int64(1); j < n; j++ {
-				v.put(a+2+j, v.get(a+3+j))
+				v.Store(a+2+j, v.Load(a+3+j))
 			}
-			v.put(a+2+n, 0)
-			v.put(a+2, n-1)
+			v.Store(a+2+n, 0)
+			v.Store(a+2, n-1)
 		}
 	}
 	v.delivered(c, x, ok)

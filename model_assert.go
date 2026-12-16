@@ -20,11 +20,11 @@ func testHandle(t types.Type) bool {
 
 // A captured *testing.T is a marker. Calls on it report a failure in
 // the simulated actor and never invoke the host test during a replay.
-func (v *vm) handle(t types.Type) int64 {
+func (v *Executor) handle(t types.Type) int64 {
 	elem := t.(*types.Pointer).Elem()
 	addr := v.allocate(1, elem)
 	if _, ok := elem.(*types.Pointer); ok {
-		v.put(addr, v.handle(elem))
+		v.Store(addr, v.handle(elem))
 	}
 	return addr
 }
@@ -38,7 +38,7 @@ func assertion(name string) bool {
 	return false
 }
 
-func (v *vm) boxed(i *ssa.MakeInterface) int64 {
+func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 	x := v.eval(i.X)
 	if id := v.box[i]; id != 0 {
 		return -stackBase - v.pack(id, x)
@@ -52,11 +52,11 @@ func (v *vm) boxed(i *ssa.MakeInterface) int64 {
 	return x
 }
 
-func (v *vm) assertionMessage(name string, args []ssa.Value) string {
+func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	values := make([]any, n)
 	for i := range values {
-		id := v.get(base + int64(i))
+		id := v.Load(base + int64(i))
 		if id == 0 {
 			continue
 		}

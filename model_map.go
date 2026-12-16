@@ -14,36 +14,36 @@ import (
 func mapKey(addr, key int64) uint64 { return 1 << ((addr*8 + (key & 7)) & 63) }
 func mapAll(addr int64) uint64      { return 255 << ((addr * 8) & 63) }
 
-func (v *vm) mapRead(addr int64, mask uint64) int64 {
+func (v *Executor) mapRead(addr int64, mask uint64) int64 {
 	if v.tracking == nil {
-		return v.get(addr)
+		return v.Load(addr)
 	}
 	prior := v.tracking.Read
-	x := v.get(addr)
+	x := v.Load(addr)
 	v.tracking.Read = prior | mask
 	return x
 }
 
-func (v *vm) mapWrite(addr, x int64, mask uint64) {
+func (v *Executor) mapWrite(addr, x int64, mask uint64) {
 	if v.tracking == nil {
-		v.put(addr, x)
+		v.Store(addr, x)
 		return
 	}
 	prior := v.tracking.Write
-	v.put(addr, x)
+	v.Store(addr, x)
 	v.tracking.Write = prior | mask
 }
 
 // The map handle points to an interned, sorted list of key/value pairs.
 // An update replaces the list, so forks can share every earlier version.
-func (v *vm) entries(addr int64) []int64 {
+func (v *Executor) entries(addr int64) []int64 {
 	if addr == 0 {
 		return nil
 	}
 	return v.values[v.mapRead(addr, mapAll(addr))]
 }
 
-func (v *vm) find(data []int64, key int64, typ types.Type) (int, bool) {
+func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	kind := typ.Underlying().(*types.Basic).Info()
 	for i := 0; i < len(data); i += 2 {
 		x := data[i]
@@ -61,7 +61,7 @@ func (v *vm) find(data []int64, key int64, typ types.Type) (int, bool) {
 	return len(data), false
 }
 
-func (v *vm) update(m, key, val ssa.Value) {
+func (v *Executor) update(m, key, val ssa.Value) {
 	addr := v.eval(m)
 	if addr == 0 {
 		if val != nil {
@@ -92,7 +92,7 @@ func (v *vm) update(m, key, val ssa.Value) {
 	}
 }
 
-func (v *vm) lookup(i *ssa.Lookup) int64 {
+func (v *Executor) lookup(i *ssa.Lookup) int64 {
 	addr, k := v.eval(i.X), v.eval(i.Index)
 	var data []int64
 	if addr != 0 {
@@ -111,12 +111,12 @@ func (v *vm) lookup(i *ssa.Lookup) int64 {
 
 // Snapshot the keys at range entry. A deleted key is skipped and an
 // overwritten key returns its current value. New keys are omitted.
-func (v *vm) next(i *ssa.Next) int64 {
+func (v *Executor) next(i *ssa.Next) int64 {
 	it := v.eval(i.Iter)
-	data := v.entries(v.get(it))
-	original := v.values[v.get(it+1)]
-	for j := v.get(it + 2); j < int64(len(original)); j += 2 {
-		v.put(it+2, j+2)
+	data := v.entries(v.Load(it))
+	original := v.values[v.Load(it+1)]
+	for j := v.Load(it + 2); j < int64(len(original)); j += 2 {
+		v.Store(it+2, j+2)
 		key := original[j]
 		if k, ok := v.find(data, key, i.Type().(*types.Tuple).At(1).Type()); ok {
 			return v.pack(1, key, data[k+1])

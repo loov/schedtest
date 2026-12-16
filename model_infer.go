@@ -12,7 +12,7 @@ import (
 // Infer only direct uses of a captured slice and a captured loop
 // variable. Seeing an index expression alone does not establish that
 // the same slot belongs to that actor throughout every suspension.
-func (v *vm) inferLanes(first, n int) {
+func (v *Executor) inferLanes(first, n int) {
 	if !v.setup || n < 2 || first < 0 || first > len(v.actors)-n {
 		panic("invalid actor range in InferLanes")
 	}
@@ -44,11 +44,11 @@ func (v *vm) inferLanes(first, n int) {
 		index = id
 		for i, t := range group {
 			f := t.frames[0]
-			if f.regs[j] != root.regs[j] || v.get(f.regs[f.slots[id]]) != int64(i) {
+			if f.regs[j] != root.regs[j] || v.Load(f.regs[f.slots[id]]) != int64(i) {
 				panic("InferLanes: expected a shared slice and consecutive zero-based indices")
 			}
 		}
-		header := v.values[v.get(root.regs[j])]
+		header := v.values[v.Load(root.regs[j])]
 		if len(header) != 3 || header[1] != int64(n) {
 			panic(fmt.Sprintf("InferLanes: %s must have %d elements", free.Name(), n))
 		}

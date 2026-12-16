@@ -15,7 +15,7 @@ type object struct {
 	elem       types.Type
 }
 
-func (v *vm) allocate(size int64, elem types.Type) int64 {
+func (v *Executor) allocate(size int64, elem types.Type) int64 {
 	if v.check {
 		panic("heap allocation in invariant")
 	}

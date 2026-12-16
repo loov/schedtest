@@ -6,13 +6,6 @@ import (
 	"sync/atomic"
 )
 
-// Executor gives a compiled block the same checked memory operations
-// as the interpreter, including stack addressing and access tracking.
-type Executor vm
-
-func (e *Executor) Load(addr int64) int64 { return (*vm)(e).get(addr) }
-func (e *Executor) Store(addr, x int64)   { (*vm)(e).put(addr, x) }
-
 func (e *Executor) Index(id, j, width int64) int64 {
 	if id == 0 || j < 0 || j >= e.values[id][1] {
 		panic("index out of range")

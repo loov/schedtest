@@ -28,17 +28,17 @@ func (s *image) child(t thread) {
 	s.failure = fmt.Sprintf("model: exceeded %d concurrent goroutines", s.children)
 }
 
-func (v *vm) spawn(fn int64, args []int64, join int64) {
+func (v *Executor) spawn(fn int64, args []int64, join int64) {
 	if v.check {
 		panic("go in invariant")
 	}
 	t := thread{gate: "go", variants: 1, join: join}
-	child := vm{image: v.image, t: &t}
+	child := Executor{image: v.image, t: &t}
 	child.invoke(fn, args...)
 	v.child(t)
 }
 
-func (v *vm) startGo(c *ssa.CallCommon) {
+func (v *Executor) startGo(c *ssa.CallCommon) {
 	if v.check {
 		panic("go in invariant")
 	}
@@ -63,7 +63,7 @@ func (v *vm) startGo(c *ssa.CallCommon) {
 	v.spawn(v.eval(c.Value), v.args(c.Args), 0)
 }
 
-func (v *vm) runBuiltin() {
+func (v *Executor) runBuiltin() {
 	defer func() {
 		if e := recover(); e != nil {
 			v.failure = fmt.Sprintf("%s: %v", v.t.site(), e)

@@ -26,7 +26,7 @@ type backing struct {
 	elem types.Type
 }
 
-func (v *vm) backingStore(n int64, kind storageKind, elem types.Type) int64 {
+func (v *Executor) backingStore(n int64, kind storageKind, elem types.Type) int64 {
 	key := backing{opaque, kind, elem}
 	if v.backings == nil {
 		v.backings = map[backing]*backing{}

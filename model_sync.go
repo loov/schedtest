@@ -32,7 +32,7 @@ func (s *image) ready(t *thread) bool {
 	}
 }
 
-func (v *vm) guard(addr int64, name string, guard int) bool {
+func (v *Executor) guard(addr int64, name string, guard int) bool {
 	if addr <= 0 || addr >= stackBase {
 		panic("expected shared synchronization object")
 	}
@@ -53,28 +53,28 @@ func (v *vm) guard(addr int64, name string, guard int) bool {
 	return false
 }
 
-func (v *vm) release(name string, addr int64) {
-	n := v.get(addr)
+func (v *Executor) release(name string, addr int64) {
+	n := v.Load(addr)
 	switch name {
 	case "sync.RWMutex.Unlock":
 		if n != -1 {
 			panic("unlock of unlocked RWMutex")
 		}
-		v.put(addr, 0)
+		v.Store(addr, 0)
 	case "sync.RWMutex.RUnlock":
 		if n <= 0 {
 			panic("RUnlock of unlocked RWMutex")
 		}
-		v.put(addr, n-1)
+		v.Store(addr, n-1)
 	case "sync.WaitGroup.Done":
 		v.add(addr, -1)
 	}
 }
 
-func (v *vm) add(addr, delta int64) {
-	n := int64(int32(v.get(addr) + delta))
+func (v *Executor) add(addr, delta int64) {
+	n := int64(int32(v.Load(addr) + delta))
 	if n < 0 {
 		panic("negative WaitGroup counter")
 	}
-	v.put(addr, n)
+	v.Store(addr, n)
 }

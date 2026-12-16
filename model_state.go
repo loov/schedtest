@@ -263,9 +263,10 @@ func (s *image) alloc(size int64) int64 {
 	return base
 }
 
+// Load reads a word from the actor stack or modeled heap.
 // Pointers are word offsets. Slices and interior pointers survive a fork
 // without copying or rebasing the rest of the heap.
-func (v *vm) get(addr int64) int64 {
+func (v *Executor) Load(addr int64) int64 {
 	if addr >= stackBase {
 		return v.t.stack[addr-stackBase]
 	}
@@ -287,7 +288,8 @@ func (v *vm) get(addr int64) int64 {
 	return v.load(addr)
 }
 
-func (v *vm) put(addr, x int64) {
+// Store writes a word to the actor stack or modeled heap.
+func (v *Executor) Store(addr, x int64) {
 	if addr >= stackBase {
 		v.t.stack[addr-stackBase] = x
 		return
@@ -368,7 +370,7 @@ func offset(t *types.Struct, field int) int64 {
 
 // SSA represents the zero value of a struct or array as a constant.
 // Give a zero-filled load the same identity for equality comparisons.
-func (v *vm) aggregate(data []int64) int64 {
+func (v *Executor) aggregate(data []int64) int64 {
 	for _, x := range data {
 		if x != 0 {
 			return v.pack(data...)
@@ -377,22 +379,22 @@ func (v *vm) aggregate(data []int64) int64 {
 	return 0
 }
 
-func (v *vm) read(addr int64, t types.Type) int64 {
+func (v *Executor) read(addr int64, t types.Type) int64 {
 	n := width(t)
 	if n == 1 {
-		return v.get(addr)
+		return v.Load(addr)
 	}
 	data := make([]int64, n)
 	for i := range data {
-		data[i] = v.get(addr + int64(i))
+		data[i] = v.Load(addr + int64(i))
 	}
 	return v.aggregate(data)
 }
 
-func (v *vm) write(addr int64, t types.Type, x int64) {
+func (v *Executor) write(addr int64, t types.Type, x int64) {
 	n := width(t)
 	if n == 1 {
-		v.put(addr, x)
+		v.Store(addr, x)
 		return
 	}
 	for i := range n {
@@ -400,11 +402,11 @@ func (v *vm) write(addr int64, t types.Type, x int64) {
 		if x != 0 {
 			item = v.values[x][i]
 		}
-		v.put(addr+i, item)
+		v.Store(addr+i, item)
 	}
 }
 
-func (v *vm) part(x, total, start, n int64) int64 {
+func (v *Executor) part(x, total, start, n int64) int64 {
 	if x == 0 || total == 1 {
 		return x
 	}
@@ -441,7 +443,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if a.contexts {
 		p.contextRoot = s.alloc(1)
 	}
-	setup := vm{image: s, t: new(thread), setup: true}
+	setup := Executor{image: s, t: new(thread), setup: true}
 	setup.initGlobals()
 	var args []int64
 	for _, free := range root.FreeVars {

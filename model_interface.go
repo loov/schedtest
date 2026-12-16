@@ -72,7 +72,7 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 	}
 }
 
-func (v *vm) method(c *ssa.CallCommon) (int64, []int64) {
+func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	x := v.eval(c.Value)
 	if x == 0 {
 		panic("nil receiver for " + c.Method.Name())
@@ -102,7 +102,7 @@ func dynamicBox(i *ssa.MakeInterface) bool {
 	return true
 }
 
-func (v *vm) dynamicType(x int64) int64 {
+func (v *Executor) dynamicType(x int64) int64 {
 	if x >= -stackBase {
 		panic("missing dynamic type")
 	}
