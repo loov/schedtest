@@ -24,70 +24,138 @@ type edge struct {
 	choice Choice
 }
 
-// vertex keeps a predecessor for reconstructing the path and outgoing choices
-// for finding cycles.
+// A vertex retains outgoing choices only while its component is open.
+// Edges leaving the component still matter for weak fairness.
 type vertex struct {
-	from  int
-	via   Choice
 	edges []edge
 }
 
-// progress searches paths on which Eventually has never held. Reaching the
-// same state on a satisfied path must not prune them.
-func (m Machine[Snapshot]) progress(o Options) (path []Choice, err error) {
+// progressSearch runs Tarjan's algorithm on paths that have never met
+// Eventually. Stack positions double as discovery numbers. A popped
+// position can be reused because edges to closed components use -1.
+type progressSearch[S comparable] struct {
+	*traversal[S]
+	parallel bool
+	position map[S]int
+	states   []S
+	stack    []vertex
+}
+
+// progress checks safety and progress in one serial walk. Parallel workers
+// have no common DFS stack, so they check safety first.
+func (x *traversal[S]) progress(parallel bool) (err error) {
+	defer func() { x.stats.Complete = err == nil }()
 	defer catchPanic(&err)
-	if m.Eventually(m.Initial) {
-		return nil, nil
+	if x.machine.Eventually(x.machine.Initial) {
+		if parallel {
+			return nil
+		}
+		return x.walk()
 	}
-	graph := []vertex{{from: -1}}
-	states := []Snapshot{m.Initial}
-	ids := map[Snapshot]int{m.Initial: 0}
-	for i := 0; i < len(states); i++ {
-		s := states[i]
-		for _, a := range m.offers(s) {
-			for v := range a.count {
-				c := a.choice
-				c.Variant = v
-				next := m.Resume(s, c)
-				id := -1
-				if !m.Eventually(next) {
-					var found bool
-					id, found = ids[next]
-					if !found {
-						id = len(states)
-						ids[next] = id
-						states = append(states, next)
-						graph = append(graph, vertex{from: i, via: c})
-					}
+	p := progressSearch[S]{traversal: x, parallel: parallel, position: make(map[S]int, x.opts.ExpectedStates)}
+	_, err = p.visitPending(x.machine.Initial)
+	return err
+}
+
+func (p *progressSearch[S]) visitPending(state S) (int, error) {
+	i := len(p.stack)
+	p.position[state] = i
+	p.states = append(p.states, state)
+	// Reuse the edge buffer at this depth on acyclic paths.
+	if i < cap(p.stack) {
+		p.stack = p.stack[:i+1]
+		p.stack[i].edges = p.stack[i].edges[:0]
+	} else {
+		p.stack = append(p.stack, vertex{})
+	}
+	low := i
+	cyclic := false
+	var ready [8]alternative
+	for _, a := range p.machine.appendOffers(ready[:0], state) {
+		for v := range a.count {
+			c := a.choice
+			c.Variant = v
+			if p.parallel {
+				p.path = append(p.path, c)
+			} else if _, err := p.beginStep(c); err != nil {
+				return 0, err
+			}
+			next := p.machine.Resume(state, c)
+			known := true
+			if !p.parallel {
+				if err := p.machine.checkStep(state, c, next); err != nil {
+					return 0, err
 				}
-				// Keep exits for fairness even when they satisfy the predicate.
-				graph[i].edges = append(graph[i].edges, edge{id, c})
+				_, known = p.claim(next, 0)
+			}
+			to, visited := p.position[next]
+			switch {
+			case visited:
+				if to >= 0 {
+					low = min(low, to)
+					cyclic = cyclic || to == i
+				}
+				if !p.parallel {
+					p.finish()
+				}
+			case p.machine.Eventually(next):
+				to = -1
+				p.position[next] = -1
+				// Continue checking safety even after progress. A state
+				// seen only in this suffix is still new to visitPending.
+				if !known {
+					if _, err := p.visit(next, 0); err != nil {
+						return 0, err
+					}
+				} else if !p.parallel {
+					p.finish()
+				}
+			default:
+				child, err := p.visitPending(next)
+				if err != nil {
+					return 0, err
+				}
+				low = min(low, child)
+				to = p.position[next]
+			}
+			p.stack[i].edges = append(p.stack[i].edges, edge{to, c})
+			p.path = p.path[:len(p.path)-1]
+		}
+	}
+	if len(p.stack[i].edges) == 0 {
+		if !p.parallel && p.machine.Terminal != nil {
+			if err := p.machine.Terminal(state); err != nil {
+				return 0, err
 			}
 		}
-		if len(graph[i].edges) == 0 {
-			return prefix(graph, i), ProgressError{-1}
-		}
+		return 0, ProgressError{-1}
 	}
-	var cycle []Choice
-	start := -1
-	components(graph, func(ids []int) bool {
-		cycle = cycleWitness(graph, ids, o)
-		if len(cycle) == 0 {
-			return false
+	if low == i {
+		if cyclic || len(p.stack) > i+1 {
+			ids := make([]int, len(p.stack)-i)
+			for j := range ids {
+				ids[j] = i + j
+			}
+			if cycle := cycleWitness(p.stack, ids, p.opts); len(cycle) > 0 {
+				start := len(p.path)
+				p.path = append(p.path, cycle...)
+				return 0, ProgressError{start}
+			}
 		}
-		start = ids[0]
-		return true
-	})
-	if start < 0 {
-		return nil, nil
+		for _, s := range p.states[i:] {
+			p.position[s] = -1
+		}
+		p.states, p.stack = p.states[:i], p.stack[:i]
 	}
-	path = prefix(graph, start)
-	return append(path, cycle...), ProgressError{len(path)}
+	return low, nil
 }
 
 // offers lists enabled actor choices and any available clock advance.
 func (m Machine[Snapshot]) offers(s Snapshot) []alternative {
-	var out []alternative
+	return m.appendOffers(nil, s)
+}
+
+func (m *Machine[Snapshot]) appendOffers(out []alternative, s Snapshot) []alternative {
 	for actor := range m.Actors {
 		label, n := m.Offer(s, actor)
 		if n < 0 {
@@ -103,65 +171,6 @@ func (m Machine[Snapshot]) offers(s Snapshot) []alternative {
 		}
 	}
 	return out
-}
-
-// prefix follows predecessor links to recover the choices from the initial
-// state to vertex i.
-func prefix(g []vertex, i int) []Choice {
-	var path []Choice
-	for ; g[i].from >= 0; i = g[i].from {
-		path = append(path, g[i].via)
-	}
-	slices.Reverse(path)
-	return path
-}
-
-// components visits strongly connected components with Tarjan's algorithm,
-// ignoring exits that satisfy Eventually.
-func components(g []vertex, accept func([]int) bool) {
-	index := make([]int, len(g))
-	low := make([]int, len(g))
-	active := make([]bool, len(g))
-	var stack []int
-	seq := 0
-	var visit func(int) bool
-	visit = func(v int) bool {
-		seq++
-		index[v] = seq
-		low[v] = seq
-		stack = append(stack, v)
-		active[v] = true
-		for _, e := range g[v].edges {
-			w := e.to
-			if w < 0 {
-				continue
-			}
-			if index[w] == 0 {
-				if visit(w) {
-					return true
-				}
-				low[v] = min(low[v], low[w])
-			} else if active[w] {
-				low[v] = min(low[v], index[w])
-			}
-		}
-		if low[v] == index[v] {
-			j := len(stack)
-			for {
-				j--
-				active[stack[j]] = false
-				if stack[j] == v {
-					break
-				}
-			}
-			if accept(stack[j:]) {
-				return true
-			}
-			stack = stack[:j]
-		}
-		return false
-	}
-	visit(0)
 }
 
 // cycleWitness builds a cycle in the component or returns nil if no cycle
@@ -210,7 +219,7 @@ func cycleWitness(g []vertex, ids []int, o Options) []Choice {
 			return
 		}
 		queue := []int{at}
-		prev := map[int]vertex{at: {from: -1}}
+		prev := map[int]edge{at: {to: -1}}
 		for len(queue) > 0 {
 			v := queue[0]
 			queue = queue[1:]
@@ -219,14 +228,14 @@ func cycleWitness(g []vertex, ids []int, o Options) []Choice {
 			}
 			for _, e := range g[v].edges {
 				if _, ok := prev[e.to]; !ok && inside[e.to] {
-					prev[e.to] = vertex{from: v, via: e.choice}
+					prev[e.to] = edge{to: v, choice: e.choice}
 					queue = append(queue, e.to)
 				}
 			}
 		}
 		offset := len(cycle)
-		for v := target; v != at; v = prev[v].from {
-			cycle = append(cycle, prev[v].via)
+		for v := target; v != at; v = prev[v].to {
+			cycle = append(cycle, prev[v].choice)
 		}
 		slices.Reverse(cycle[offset:])
 		at = target

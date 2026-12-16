@@ -275,6 +275,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		err = x.compact()
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
 		err = x.parallel()
+		if err == nil && x.stats.Complete && m.Eventually != nil {
+			err = x.progress(true)
+		}
+	} else if m.Eventually != nil {
+		err = x.progress(false)
 	} else {
 		err = x.walk()
 	}
@@ -282,12 +287,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		// Discard the speculative walk and its visited keys. The ordinary
 		// symmetry search explores every ordering of actor registration.
 		return replay.Explore(opts)
-	}
-	if err == nil && x.stats.Complete && m.Eventually != nil {
-		x.path, err = m.progress(opts)
-		if err != nil {
-			x.stats.Complete = false
-		}
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	if opts.MaxBytes > 0 && (err == ErrStorageLimit || err == nil && m.StorageBytes() > opts.MaxBytes) {

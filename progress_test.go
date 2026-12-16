@@ -164,3 +164,130 @@ func TestOptionalActor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Compare the DFS with transitive closure on every graph of three pending
+// states and one successful exit. A fair cycle must visit some state where
+// the exit is disabled.
+func TestProgressGraphs(t *testing.T) {
+	for graph := range 1 << 12 {
+		var reach [3][3]bool
+		enabled := func(s, i int) bool { return graph&(1<<(4*s+i)) != 0 }
+		for i := range 3 {
+			for j := range 3 {
+				reach[i][j] = enabled(i, j)
+			}
+		}
+		for k := range 3 {
+			for i := range 3 {
+				for j := range 3 {
+					reach[i][j] = reach[i][j] || reach[i][k] && reach[k][j]
+				}
+			}
+		}
+		m := Machine[int]{Actors: 4,
+			Offer: func(s, i int) (string, int) {
+				if enabled(s, i) {
+					return "go", 1
+				}
+				return "", 0
+			},
+			Resume:     func(s int, c Choice) int { return c.Actor },
+			Eventually: func(s int) bool { return s == 3 },
+		}
+		for _, fair := range []bool{false, true} {
+			var opts Options
+			if fair {
+				opts.FairActions = []Action{func(c Choice) bool { return c.Actor == 3 }}
+			}
+			want := false
+			for i := range 3 {
+				if i != 0 && !reach[0][i] {
+					continue
+				}
+				terminal := (graph>>(4*i))&15 == 0
+				if terminal || reach[i][i] && (!fair || !enabled(i, 3)) {
+					want = true
+				}
+			}
+			_, err := m.Explore(opts)
+			var progress ProgressError
+			if (err != nil) != want || err != nil && !errors.As(err, &progress) {
+				t.Fatalf("graph %03x fair %v: want failure %v, got %v", graph, fair, want, err)
+			}
+			if err != nil {
+				opts.Schedule = Schedule(err.(*Failure).Path)
+				if _, err := m.Explore(opts); !errors.As(err, &progress) {
+					t.Fatalf("graph %03x: replay %s: %v", graph, opts.Schedule, err)
+				}
+			}
+		}
+	}
+}
+
+func TestProgressVisitsOnce(t *testing.T) {
+	steps := 0
+	m := twoWriters()
+	m.Eventually = func(s [2]int) bool { return s == [2]int{2, 2} }
+	resume := m.Resume
+	m.Resume = func(s [2]int, c Choice) [2]int { steps++; return resume(s, c) }
+	stats := m.Search(t, Options{})
+	if steps != 12 || stats.Steps != steps || !stats.Complete {
+		t.Fatal(steps, stats)
+	}
+}
+
+func TestProgressAfterMerge(t *testing.T) {
+	// The first path reaches state 2 through state 1, satisfying progress.
+	// The second reaches the same loop without satisfying it.
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s == 0 {
+				return "choose", 2
+			}
+			return "loop", 1
+		},
+		Resume: func(s int, c Choice) int {
+			if s == 0 {
+				return c.Variant + 1
+			}
+			return 2
+		},
+		Eventually: func(s int) bool { return s == 1 },
+	}
+	for _, workers := range []int{1, 2} {
+		var progress ProgressError
+		_, err := m.Explore(Options{Workers: workers})
+		if !errors.As(err, &progress) || progress.CycleStart != 1 {
+			t.Fatal(err)
+		}
+		m2 := m
+		m2.Check = func(s int) error {
+			if s == 2 {
+				return Violation("after success")
+			}
+			return nil
+		}
+		var violation Violation
+		if _, err := m2.Explore(Options{Workers: workers}); !errors.As(err, &violation) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkProgress(b *testing.B) {
+	m := Machine[[2]int]{Actors: 2,
+		Offer: func(s [2]int, i int) (string, int) {
+			if s[i] < 64 {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume:     func(s [2]int, c Choice) [2]int { s[c.Actor]++; return s },
+		Eventually: func(s [2]int) bool { return s == [2]int{64, 64} },
+	}
+	for b.Loop() {
+		if _, err := m.Explore(Options{WeakFair: true}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
