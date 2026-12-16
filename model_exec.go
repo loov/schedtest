@@ -314,6 +314,8 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	return false
 }
 
+const instructionLimit = 1 << 20
+
 // run executes the current actor until it parks or exits.
 func (v *Executor) run() {
 	defer func() {
@@ -322,228 +324,235 @@ func (v *Executor) run() {
 		}
 	}()
 	for steps := 0; len(v.t.frames) > 0; steps++ {
-		if steps > 1<<20 {
-			panic("no scheduling point within 1048576 instructions")
-		}
 		f := v.t.top()
 		if !v.reference {
-			op := f.fast[f.pc]
-			switch op.kind {
-			case nativeBlock:
-				if steps+int(op.x)-1 > 1<<20 {
-					panic("no scheduling point within 1048576 instructions")
-				}
-				f.native[f.pc](v, &f.pc, f.regs, f.literals)
-				steps += int(op.x) - 1
-				continue
-			case integerOp:
-				f.regs[op.dst] = integer(token.Token(op.aux), f.operand(op.x), f.operand(op.y))
-			case sliceAddress:
-				f.regs[op.dst] = v.Index(f.operand(op.x), f.operand(op.y), int64(op.aux))
-			case sliceLength:
-				f.regs[op.dst] = v.Len(f.operand(op.x))
-			case negate:
-				f.regs[op.dst] = boolWord(f.operand(op.x) == 0)
-			case slow:
-			case address, fieldLoad:
-				base := f.operand(op.x)
-				if base == 0 {
-					panic("nil field address")
-				}
-				addr := base + int64(op.y)
-				f.regs[op.dst] = addr
-				f.pc++
-				if op.kind == fieldLoad && steps < 1<<20 {
-					f.regs[f.fast[f.pc].dst] = v.Load(addr)
+			// Fast instructions cannot push or pop frames. Stay on this
+			// frame until an SSA instruction takes over or the actor parks.
+			fast := f.fast
+		dispatch:
+			for ; steps <= instructionLimit; steps++ {
+				op := fast[f.pc]
+				switch op.kind {
+				case nativeBlock:
+					if steps+int(op.x)-1 > instructionLimit {
+						panic("no scheduling point within 1048576 instructions")
+					}
+					f.native[f.pc](v, &f.pc, f.regs, f.literals)
+					steps += int(op.x) - 1
+					continue
+				case integerOp:
+					f.regs[op.dst] = integer(token.Token(op.aux), f.operand(op.x), f.operand(op.y))
+				case sliceAddress:
+					f.regs[op.dst] = v.Index(f.operand(op.x), f.operand(op.y), int64(op.aux))
+				case sliceLength:
+					f.regs[op.dst] = v.Len(f.operand(op.x))
+				case negate:
+					f.regs[op.dst] = boolWord(f.operand(op.x) == 0)
+				case slow:
+					break dispatch
+				case address, fieldLoad:
+					base := f.operand(op.x)
+					if base == 0 {
+						panic("nil field address")
+					}
+					addr := base + int64(op.y)
+					f.regs[op.dst] = addr
 					f.pc++
-					steps++
-				}
-				continue
-			case loadWord:
-				f.regs[op.dst] = v.Load(f.operand(op.x))
-			case storeWord:
-				v.Store(f.operand(op.x), f.operand(op.y))
-			case equal:
-				f.regs[op.dst] = boolWord(f.operand(op.x) == f.operand(op.y))
-			case unequal:
-				f.regs[op.dst] = boolWord(f.operand(op.x) != f.operand(op.y))
-			case lock:
-				if v.lock(f.operand(op.x)) {
-					return
-				}
-			case unlock:
-				v.unlock(f.operand(op.x))
-			case wait, signal, broadcast:
-				if v.condition(op.kind, f.operand(op.x)) {
-					return
-				}
-			case jump:
-				f.pc = f.target(op.dst)
-				continue
-			case branchOp:
-				f.pc = f.target(op.successor(f.operand(op.x)))
-				continue
-			}
-			if op.kind != slow {
-				f.pc++
-				if op.branch && steps < 1<<20 {
-					f.pc = f.target(f.fast[f.pc].successor(f.regs[op.dst]))
-					steps++
-				}
-				continue
-			}
-		}
-		ins := f.code[f.pc]
-		if v.sharedMemory && !v.setup && !v.check && !v.probe && v.memoryGate(ins) {
-			return
-		}
-		if channelOp(ins) {
-			if v.communicate() {
-				return
-			}
-			continue
-		}
-		switch i := ins.(type) {
-		case *ssa.Jump:
-			v.branch(i.Block(), i.Block().Succs[0])
-		case *ssa.If:
-			j := 0
-			if v.eval(i.Cond) == 0 {
-				j = 1
-			}
-			v.branch(i.Block(), i.Block().Succs[j])
-		case *ssa.MapUpdate:
-			v.update(i.Map, i.Key, i.Value)
-			f.pc++
-		case *ssa.Store:
-			v.write(v.eval(i.Addr), f.ops[f.pc].size, v.eval(i.Val))
-			f.pc++
-		case *ssa.Go:
-			v.startGo(&i.Call)
-			f.pc++
-			if !v.setup {
-				v.t.gate, v.t.variants = "spawn", delivered
-				return
-			}
-		case *ssa.Call:
-			if v.call(i) {
-				return
-			}
-		case *ssa.Defer:
-			if name := f.ops[f.pc].call; strings.HasPrefix(name, "atomic.") {
-				data := v.arguments([]int64{deferredAtomic}, i.Call.Args)
-				f.defers = append(f.defers, v.pack(append(data, v.str(name))...))
-				f.pc++
-				continue
-			}
-			if b, ok := i.Call.Value.(*ssa.Builtin); ok && b.Name() == "close" {
-				f.defers = append(f.defers, v.pack(deferredClose, v.eval(i.Call.Args[0])))
-				f.pc++
-				continue
-			}
-			if name := special(i.Call.Value.Type()); name == "context.CancelFunc" || name == "context.CancelCauseFunc" {
-				var cause int64
-				if len(i.Call.Args) > 0 {
-					cause = v.eval(i.Call.Args[0])
-				}
-				f.defers = append(f.defers, v.pack(deferredCancel, v.eval(i.Call.Value), cause))
-				f.pc++
-				continue
-			}
-			if i.Call.IsInvoke() {
-				fn, args := v.method(&i.Call)
-				f.defers = append(f.defers, v.pack(append([]int64{fn}, args...)...))
-				f.pc++
-				continue
-			}
-			switch f.ops[f.pc].call {
-			case "time.Timer.Stop", "time.Ticker.Stop":
-				f.defers = append(f.defers, v.pack(deferredTimer, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
-			case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
-				f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
-			case "sync.Mutex.Unlock":
-				f.defers = append(f.defers, v.pack(deferredUnlock, v.eval(i.Call.Args[0])))
-			case "sync.Mutex.Lock":
-				f.defers = append(f.defers, v.pack(deferredLock, v.eval(i.Call.Args[0])))
-			default:
-				f.defers = append(f.defers, v.pack(append([]int64{v.eval(i.Call.Value)}, v.args(i.Call.Args)...)...))
-			}
-			f.pc++
-		case *ssa.RunDefers:
-			n := len(f.defers)
-			if n == 0 {
-				f.pc++
-				continue
-			}
-			d := v.values[f.defers[n-1]]
-			switch d[0] {
-			case deferredTimer:
-				v.clock(v.text[d[2]], d[1:2])
-			case deferredAtomic:
-				if _, parked := v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1]); parked {
-					return
-				}
-			case deferredLock:
-				if v.lock(d[1]) {
-					return
-				}
-			case deferredClose:
-				v.closeChannel(d[1])
-			case deferredCancel:
-				v.cancel(d[1], d[2])
-			case deferredRelease:
-				v.release(v.text[d[2]], d[1])
-			case deferredUnlock:
-				v.unlock(d[1])
-			default:
-				f.defers = f.defers[:n-1]
-				if v.stopFunc(d[0]) {
-					v.stopContext(d[0])
+					if op.kind == fieldLoad && steps < instructionLimit {
+						f.regs[fast[f.pc].dst] = v.Load(addr)
+						f.pc++
+						steps++
+					}
+					continue
+				case loadWord:
+					f.regs[op.dst] = v.Load(f.operand(op.x))
+				case storeWord:
+					v.Store(f.operand(op.x), f.operand(op.y))
+				case equal:
+					f.regs[op.dst] = boolWord(f.operand(op.x) == f.operand(op.y))
+				case unequal:
+					f.regs[op.dst] = boolWord(f.operand(op.x) != f.operand(op.y))
+				case lock:
+					if v.lock(f.operand(op.x)) {
+						return
+					}
+				case unlock:
+					v.unlock(f.operand(op.x))
+				case wait, signal, broadcast:
+					if v.condition(op.kind, f.operand(op.x)) {
+						return
+					}
+				case jump:
+					f.pc = f.target(op.dst)
+					continue
+				case branchOp:
+					f.pc = f.target(op.successor(f.operand(op.x)))
 					continue
 				}
-				v.invoke(d[0], d[1:]...)
-				continue
-			}
-			f.defers = f.defers[:n-1]
-		case *ssa.Return:
-			var x int64
-			if len(i.Results) == 1 {
-				x = v.eval(i.Results[0])
-			} else if len(i.Results) > 1 {
-				var buf [4]int64
-				x = v.pack(v.arguments(buf[:0], i.Results)...)
-			}
-			v.t.stack = v.t.stack[:f.base]
-			v.t.frames = v.t.frames[:len(v.t.frames)-1]
-			if len(v.t.frames) == 0 {
-				v.result = x
-				return
-			}
-			caller := v.t.top()
-			if call, ok := caller.code[caller.pc].(*ssa.Call); ok {
-				if caller.ops[caller.pc].call == "sync.Once.Do" {
-					v.Store(v.eval(call.Call.Args[0]), 2)
-				}
-				caller.regs[caller.ops[caller.pc].dst] = x
-				caller.pc++
-			}
-		case *ssa.Panic:
-			if boxed, ok := i.X.(*ssa.MakeInterface); ok {
-				if basic, ok := boxed.X.Type().Underlying().(*types.Basic); ok && basic.Info()&types.IsString != 0 {
-					panic("panic: " + v.text[v.eval(i.X)])
+				f.pc++
+				if op.branch && steps < instructionLimit {
+					f.pc = f.target(fast[f.pc].successor(f.regs[op.dst]))
+					steps++
 				}
 			}
-			panic("panic: " + i.X.String())
-		default:
-			value, ok := ins.(ssa.Value)
-			if !ok {
-				panic("unsupported instruction " + ins.String())
-			}
-			op := &f.ops[f.pc]
-			f.regs[op.dst] = v.value(value, op)
-			f.pc++
+		}
+		if steps > instructionLimit {
+			panic("no scheduling point within 1048576 instructions")
+		}
+		if v.stepSSA(f) {
+			return
 		}
 	}
+}
+
+// stepSSA executes one instruction and reports whether the actor stopped.
+func (v *Executor) stepSSA(f *frame) bool {
+	ins := f.code[f.pc]
+	if v.sharedMemory && !v.setup && !v.check && !v.probe && v.memoryGate(ins) {
+		return true
+	}
+	if channelOp(ins) {
+		return v.communicate()
+	}
+	switch i := ins.(type) {
+	case *ssa.Jump:
+		v.branch(i.Block(), i.Block().Succs[0])
+	case *ssa.If:
+		j := 0
+		if v.eval(i.Cond) == 0 {
+			j = 1
+		}
+		v.branch(i.Block(), i.Block().Succs[j])
+	case *ssa.MapUpdate:
+		v.update(i.Map, i.Key, i.Value)
+		f.pc++
+	case *ssa.Store:
+		v.write(v.eval(i.Addr), f.ops[f.pc].size, v.eval(i.Val))
+		f.pc++
+	case *ssa.Go:
+		v.startGo(&i.Call)
+		f.pc++
+		if !v.setup {
+			v.t.gate, v.t.variants = "spawn", delivered
+			return true
+		}
+	case *ssa.Call:
+		return v.call(i)
+	case *ssa.Defer:
+		if name := f.ops[f.pc].call; strings.HasPrefix(name, "atomic.") {
+			data := v.arguments([]int64{deferredAtomic}, i.Call.Args)
+			f.defers = append(f.defers, v.pack(append(data, v.str(name))...))
+			f.pc++
+			return false
+		}
+		if b, ok := i.Call.Value.(*ssa.Builtin); ok && b.Name() == "close" {
+			f.defers = append(f.defers, v.pack(deferredClose, v.eval(i.Call.Args[0])))
+			f.pc++
+			return false
+		}
+		if name := special(i.Call.Value.Type()); name == "context.CancelFunc" || name == "context.CancelCauseFunc" {
+			var cause int64
+			if len(i.Call.Args) > 0 {
+				cause = v.eval(i.Call.Args[0])
+			}
+			f.defers = append(f.defers, v.pack(deferredCancel, v.eval(i.Call.Value), cause))
+			f.pc++
+			return false
+		}
+		if i.Call.IsInvoke() {
+			fn, args := v.method(&i.Call)
+			f.defers = append(f.defers, v.pack(append([]int64{fn}, args...)...))
+			f.pc++
+			return false
+		}
+		switch f.ops[f.pc].call {
+		case "time.Timer.Stop", "time.Ticker.Stop":
+			f.defers = append(f.defers, v.pack(deferredTimer, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
+		case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+			f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
+		case "sync.Mutex.Unlock":
+			f.defers = append(f.defers, v.pack(deferredUnlock, v.eval(i.Call.Args[0])))
+		case "sync.Mutex.Lock":
+			f.defers = append(f.defers, v.pack(deferredLock, v.eval(i.Call.Args[0])))
+		default:
+			f.defers = append(f.defers, v.pack(append([]int64{v.eval(i.Call.Value)}, v.args(i.Call.Args)...)...))
+		}
+		f.pc++
+	case *ssa.RunDefers:
+		n := len(f.defers)
+		if n == 0 {
+			f.pc++
+			return false
+		}
+		d := v.values[f.defers[n-1]]
+		switch d[0] {
+		case deferredTimer:
+			v.clock(v.text[d[2]], d[1:2])
+		case deferredAtomic:
+			if _, parked := v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1]); parked {
+				return true
+			}
+		case deferredLock:
+			if v.lock(d[1]) {
+				return true
+			}
+		case deferredClose:
+			v.closeChannel(d[1])
+		case deferredCancel:
+			v.cancel(d[1], d[2])
+		case deferredRelease:
+			v.release(v.text[d[2]], d[1])
+		case deferredUnlock:
+			v.unlock(d[1])
+		default:
+			f.defers = f.defers[:n-1]
+			if v.stopFunc(d[0]) {
+				v.stopContext(d[0])
+				return false
+			}
+			v.invoke(d[0], d[1:]...)
+			return false
+		}
+		f.defers = f.defers[:n-1]
+	case *ssa.Return:
+		var x int64
+		if len(i.Results) == 1 {
+			x = v.eval(i.Results[0])
+		} else if len(i.Results) > 1 {
+			var buf [4]int64
+			x = v.pack(v.arguments(buf[:0], i.Results)...)
+		}
+		v.t.stack = v.t.stack[:f.base]
+		v.t.frames = v.t.frames[:len(v.t.frames)-1]
+		if len(v.t.frames) == 0 {
+			v.result = x
+			return true
+		}
+		caller := v.t.top()
+		if call, ok := caller.code[caller.pc].(*ssa.Call); ok {
+			if caller.ops[caller.pc].call == "sync.Once.Do" {
+				v.Store(v.eval(call.Call.Args[0]), 2)
+			}
+			caller.regs[caller.ops[caller.pc].dst] = x
+			caller.pc++
+		}
+	case *ssa.Panic:
+		if boxed, ok := i.X.(*ssa.MakeInterface); ok {
+			if basic, ok := boxed.X.Type().Underlying().(*types.Basic); ok && basic.Info()&types.IsString != 0 {
+				panic("panic: " + v.text[v.eval(i.X)])
+			}
+		}
+		panic("panic: " + i.X.String())
+	default:
+		value, ok := ins.(ssa.Value)
+		if !ok {
+			panic("unsupported instruction " + ins.String())
+		}
+		op := &f.ops[f.pc]
+		f.regs[op.dst] = v.value(value, op)
+		f.pc++
+	}
+	return false
 }
 
 // value evaluates an SSA instruction that produces a register value.

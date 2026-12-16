@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -52,5 +53,22 @@ func TestBranchResult(t *testing.T) {
 	}
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
 		schedtest.ModelConfig{Mode: mode}.Check(t, setup, schedtest.Options{})
+	}
+}
+
+func TestFastLoopLimit(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("count", func(a *schedtest.Actor) {
+			for i := 0; i < 1<<20; i++ {
+			}
+			a.Step("past limit")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := m.Resume(m.Initial, schedtest.Choice{Actor: 0})
+	if err := m.Check(state); err == nil || !strings.Contains(err.Error(), "no scheduling point") {
+		t.Fatalf("expected instruction limit, got %v", err)
 	}
 }
