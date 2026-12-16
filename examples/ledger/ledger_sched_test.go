@@ -42,7 +42,7 @@ func TestLedger(t *testing.T) {
 		return nil
 	}
 	m.Test(t, schedtest.Options{Verify: true})
-	m.Test(t, schedtest.Options{Replay: true, Exact: true})
+	m.Replay(t, schedtest.Options{Exact: true})
 	if reached != [3]bool{true, true, true} {
 		t.Fatal(reached)
 	}

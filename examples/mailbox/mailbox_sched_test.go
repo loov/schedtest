@@ -20,8 +20,7 @@ func TestBothOrders(t *testing.T) {
 		seen = s.World.Seen && s.World.Done
 		return nil
 	}
-	stats := plan.Test(t, schedtest.Options{
-		Replay: true,
+	stats := plan.Replay(t, schedtest.Options{
 		Trace: func(path []schedtest.Choice) {
 			if !seen {
 				t.Errorf("no result on %v", path)
@@ -71,35 +70,31 @@ func TestCopies(t *testing.T) {
 
 func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 	t.Helper()
-	var paths [2][][]schedtest.Choice
+	var copied, replayed [][]schedtest.Choice
+	p.Test(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
+		copied = append(copied, path)
+	}})
 	var states []S
-	for i := range paths {
-		p.Check = func(s S) error {
-			if i == 1 {
-				states = append(states, s)
-			}
-			return nil
-		}
-		p.Test(t, schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) {
-			paths[i] = append(paths[i], path)
-			if i == 1 {
-				if len(states) != len(path) {
-					t.Fatal(states, path)
-				}
-				s := p.Initial
-				for j, c := range path {
-					s = p.Resume(s, c)
-					if s != states[j] {
-						t.Fatalf("after %v: got %+v, want %+v", path[:j+1], states[j], s)
-					}
-				}
-				states = states[:0]
-			}
-		}})
+	p.Check = func(s S) error {
+		states = append(states, s)
+		return nil
 	}
-
-	if !reflect.DeepEqual(paths[0], paths[1]) {
-		t.Fatal(paths)
+	p.Replay(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
+		replayed = append(replayed, path)
+		if len(states) != len(path) {
+			t.Fatal(states, path)
+		}
+		s := p.Initial
+		for j, c := range path {
+			s = p.Resume(s, c)
+			if s != states[j] {
+				t.Fatalf("after %v: got %+v, want %+v", path[:j+1], states[j], s)
+			}
+		}
+		states = states[:0]
+	}})
+	if !reflect.DeepEqual(copied, replayed) {
+		t.Fatal(copied, replayed)
 	}
 }
 

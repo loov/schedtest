@@ -97,7 +97,7 @@ Run `go generate`. Choose one of these calls in the test.
 | --- | --- |
 | `schedtest.Test(t, LastSeat, schedtest.Options{})` | The original actors as goroutines |
 | `newLastSeat().Test(t, schedtest.Options{})` | Copies of the generated state |
-| `newLastSeat().Test(t, schedtest.Options{Replay: true})` | Generated actors as goroutines |
+| `newLastSeat().Replay(t, schedtest.Options{})` | Generated actors as goroutines |
 
 All three find the double booking. To fix it, check and book in one
 step. See [the page hit tests](../examples/race/race_test.go) for

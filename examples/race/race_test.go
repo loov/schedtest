@@ -23,7 +23,7 @@ func TestGenerated(t *testing.T) {
 		return st
 	}
 	a := measure("generated", func() schedtest.Stats { return p.Test(t, schedtest.Options{}) })
-	b := measure("replay", func() schedtest.Stats { return p.Test(t, schedtest.Options{Replay: true}) })
+	b := measure("replay", func() schedtest.Stats { return p.Replay(t, schedtest.Options{}) })
 	start := time.Now()
 	m, err := schedtest.Compile(PageHits)
 	if err != nil {
@@ -156,8 +156,7 @@ func TestConfiguredReplay(t *testing.T) {
 	p.Test(t, opts)
 	want := got
 	got = nil
-	opts.Replay = true
-	p.Test(t, opts)
+	p.Replay(t, opts)
 	if len(want) != 6 || !slices.Equal(got, want) {
 		t.Fatal(got, want)
 	}
@@ -179,6 +178,14 @@ func TestCompact(t *testing.T) {
 func TestCheck(t *testing.T) {
 	got := schedtest.Check(t, PageHits, schedtest.Options{})
 	if want := newPageHits().Test(t, schedtest.Options{}); got != want {
+		t.Fatal(got, want)
+	}
+}
+
+func TestRegisteredReplay(t *testing.T) {
+	opts := schedtest.Options{Schedule: "0,1,0,1"}
+	got := schedtest.Replay(t, PageHits, opts)
+	if want := newPageHits().Replay(t, opts); got != want || got.Steps != 4 {
 		t.Fatal(got, want)
 	}
 }

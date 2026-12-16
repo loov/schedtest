@@ -75,39 +75,43 @@ type Plan[Snapshot comparable] struct {
 	Setup func(*Run, Snapshot, func(Snapshot) error)
 }
 
-// Test explores the generated plan. Replay runs its actors as goroutines.
-func (p Plan[Snapshot]) Test(t *testing.T, o Options) Stats {
+// Test explores copies of the generated plan's state.
+func (p Plan[Snapshot]) Test(t *testing.T, opts Options) Stats {
 	t.Helper()
-	if o.Replay {
-		if p.Setup == nil {
-			t.Fatal("schedtest: missing replay setup")
-		}
-		o.commandOptions(true)
-		stats, err := runScenario(t, o, func(r *Run) {
-			check := p.Check
-			if p.Eventually != nil {
-				current := p.Initial
-				r.progress = func() bool { return p.Eventually(current) }
-				check = func(s Snapshot) error {
-					current = s
-					if p.Check != nil {
-						return p.Check(s)
-					}
-					return nil
-				}
-			}
-			p.Setup(r, p.Initial, check)
-		})
-		reportRun(t, o, stats, err)
-		if err != nil {
-			if f, ok := err.(*Failure); ok {
-				p.diagnose(f, false)
-			}
-			t.Fatal(err)
-		}
-		return stats
+	return p.Search(t, opts)
+}
+
+// Replay runs the generated actors as goroutines in a fresh synctest
+// bubble for each path. Set Options.Schedule to run just one path.
+func (p Plan[Snapshot]) Replay(t *testing.T, o Options) Stats {
+	t.Helper()
+	if p.Setup == nil {
+		t.Fatal("schedtest: missing replay setup")
 	}
-	return p.Search(t, o)
+	o.commandOptions(true)
+	stats, err := runScenario(t, o, func(r *Run) {
+		check := p.Check
+		if p.Eventually != nil {
+			current := p.Initial
+			r.progress = func() bool { return p.Eventually(current) }
+			check = func(s Snapshot) error {
+				current = s
+				if p.Check != nil {
+					return p.Check(s)
+				}
+				return nil
+			}
+		}
+		p.Setup(r, p.Initial, check)
+	})
+	reportRun(t, o, stats, err)
+	if err != nil {
+		if f, ok := err.(*Failure); ok {
+			p.diagnose(f, false)
+		}
+		t.Fatal(err)
+	}
+	return stats
 }
 
 // Test runs the scenario with goroutines in a fresh synctest bubble per path.

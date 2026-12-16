@@ -133,7 +133,6 @@ func TestAutoConstraints(t *testing.T) {
 		{Options{Exhaustive: true}, "exhaustive"},
 		{Options{Schedule: "0"}, "single schedule"},
 		{Options{Seed: 1}, "serial search"},
-		{Options{Replay: true}, "native replay"},
 	} {
 		tt.opts.Auto = true
 		if mode := m.Explain(tt.opts); !strings.HasPrefix(mode, tt.want) {

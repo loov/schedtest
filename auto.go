@@ -27,8 +27,6 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 
 func (m *Machine[Snapshot]) selectMode(o *Options) string {
 	switch {
-	case o.Replay:
-		return "native replay"
 	case o.Schedule != "":
 		return "single schedule"
 	case m.Eventually != nil:

@@ -101,7 +101,7 @@ func compare[S comparable](t *testing.T, m schedtest.Plan[S]) schedtest.Stats {
 	t.Helper()
 	full := m.Test(t, schedtest.Options{})
 	compact := m.Test(t, schedtest.Options{Compact: true, Audit: true})
-	replay := m.Test(t, schedtest.Options{Replay: true, Exact: true})
+	replay := m.Replay(t, schedtest.Options{Exact: true})
 	if !full.Complete || full != compact || !replay.Complete || replay.Runs != full.Runs || replay.States != full.States {
 		t.Fatalf("copied %+v, compact %+v, replay %+v", full, compact, replay)
 	}
@@ -139,8 +139,7 @@ func TestDeadlineRace(t *testing.T) {
 				t.Fatal(err)
 			}
 			got = interruptibleState{}
-			opts.Replay = true
-			m.Test(t, opts)
+			m.Replay(t, opts)
 			if got != want {
 				t.Fatalf("replayed %+v, want %+v", got, want)
 			}

@@ -78,7 +78,6 @@ type Options struct {
 	Workers         int                 // parallel traversals, requires concurrency-safe callbacks
 	Symmetry        bool                // use Machine.Canonical for visited states
 	Schedule        string              // run only this sequence of choices
-	Replay          bool                // run a Plan with goroutines
 	Exhaustive      bool                // disable state merging
 	MaxBytes        int64               // estimated retained snapshot bytes, zero for no limit
 	MaxRuns         int                 // maximum paths to try, zero for no limit

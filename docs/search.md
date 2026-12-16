@@ -4,7 +4,7 @@ The [native runner](goroutines.md) starts each path from scratch. The
 [generated](schedgen.md) and [interpreted](model.md) runners share the
 value search instead. It copies the shared state and actor frames at
 each branch and skips states that compare equal. The two runners differ
-in how they advance a single actor. Use `Replay: true` to run a
+in how they advance a single actor. Use `plan.Replay(t, opts)` to run a
 generated plan on the native runner and compare the results. The step
 counts can differ because replay repeats earlier steps. See [how the
 runners fit together](architecture.md).

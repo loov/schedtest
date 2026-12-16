@@ -83,7 +83,7 @@ func TestSchedules(t *testing.T){
  })
  m:=newQueue()
  m.Check=func(s queueState)error{w=s.World;return nil}
- m.Test(t,schedtest.Options{Replay:true,Exhaustive:true,Trace:func(p []schedtest.Choice){
+ m.Replay(t,schedtest.Options{Exhaustive:true,Trace:func(p []schedtest.Choice){
  replayed=append(replayed,sample{schedtest.Schedule(p),w})
  }})
  if len(native)!=24||!slices.Equal(native,replayed){t.Fatal(native,replayed)}

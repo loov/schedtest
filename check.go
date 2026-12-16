@@ -6,7 +6,10 @@ import (
 	"testing"
 )
 
-type runPlan func(*testing.T, Options) Stats
+type registeredPlan interface {
+	Test(*testing.T, Options) Stats
+	Replay(*testing.T, Options) Stats
+}
 
 var plans sync.Map
 
@@ -14,12 +17,27 @@ var plans sync.Map
 // Generated test files call it during initialization.
 func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[Snapshot]) {
 	key := reflect.ValueOf(setup).Pointer()
-	if _, loaded := plans.LoadOrStore(key, runPlan(func(t *testing.T, o Options) Stats {
-		t.Helper()
-		return build().Test(t, o)
-	})); loaded {
+	if _, loaded := plans.LoadOrStore(key, func() registeredPlan { return build() }); loaded {
 		panic("schedtest: duplicate scenario plan")
 	}
+}
+
+func lookupPlan(setup func(*Scenario)) registeredPlan {
+	build, ok := plans.Load(reflect.ValueOf(setup).Pointer())
+	if !ok {
+		return nil
+	}
+	return build.(func() registeredPlan)()
+}
+
+// Replay runs the generated plan for a named scenario with goroutines.
+func Replay(t *testing.T, setup func(*Scenario), opts Options) Stats {
+	t.Helper()
+	plan := lookupPlan(setup)
+	if plan == nil {
+		t.Fatal("schedtest: replay requires a generated plan. Use schedtest.Test for native scenarios")
+	}
+	return plan.Replay(t, opts)
 }
 
 // Check explores a named or inline scenario on the generated runner when a
@@ -28,9 +46,9 @@ func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[
 // the native runner.
 func Check(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	if plan, ok := plans.Load(reflect.ValueOf(setup).Pointer()); ok {
+	if plan := lookupPlan(setup); plan != nil {
 		t.Log("schedtest: generated runner")
-		return plan.(runPlan)(t, opts)
+		return plan.Test(t, opts)
 	}
 	return ModelConfig{}.Check(t, setup, opts)
 }
@@ -53,9 +71,6 @@ func CheckCase[Case any](t *testing.T, input Case, setup func(*Scenario, Case), 
 
 func checkMachine(t *testing.T, m Machine[ModelState], err error, opts Options) Stats {
 	t.Helper()
-	if opts.Replay {
-		t.Fatal("schedtest: native replay requires a generated plan. Use schedtest.Test for native scenarios")
-	}
 	if err != nil {
 		t.Fatal(err)
 	}

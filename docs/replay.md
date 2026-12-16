@@ -42,8 +42,12 @@ same path [from Go](../examples/race/doc_test.go).
 | What you use | What it does |
 | --- | --- |
 | `-schedtest.replay` or `Options.Schedule` | Follows one recorded schedule on the same runner |
-| `schedtest.Options{Replay: true}` | Runs a generated plan on the native runner, replaying earlier steps to reach each branch |
+| `plan.Replay(t, opts)` | Runs a generated plan on the native runner, replaying earlier steps to reach each branch |
 | `m.ReplayNative(t, failure)` | Reruns a failure from the interpreted runner as real Go to see whether it reproduces |
+
+For a named scenario with a registered plan, use
+`schedtest.Replay(t, setup, opts)` to run the generated actors.
+Use `schedtest.Test(t, setup, opts)` to run the original actors.
 
 The rest of this page uses "replay" for the first kind unless it names
 one of the others. See [native comparison](#native-comparison) for the

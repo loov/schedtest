@@ -10,7 +10,7 @@ func TestLatency(t *testing.T) {
 	m := newLatency()
 	copyStats := m.Test(t, schedtest.Options{})
 	indexed := m.Test(t, schedtest.Options{Compact: true, Audit: true})
-	replay := m.Test(t, schedtest.Options{Exact: true, Replay: true})
+	replay := m.Replay(t, schedtest.Options{Exact: true})
 	if copyStats != indexed || copyStats.States != 1014 || replay.States != copyStats.States || replay.Runs != copyStats.Runs {
 		t.Fatal(copyStats, indexed, replay)
 	}
