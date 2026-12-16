@@ -62,27 +62,33 @@ wrapper](#wrap-a-native-method) would cover. Use `-tests=false` to exclude tests
 
 ## Compile a scenario
 
-Move the body of the [step counter](goroutines.md#mark-the-steps) into a named function
-in `counter_sched_test.go`. Mark the function with `//schedtest:scenario`.
+A scenario can also be compiled on its own. This is the [last seat
+race](goroutines.md#mark-the-steps) from the native runner guide. The
+compiler captures plain shared variables, so the scenario keeps the
+number of seats sold itself instead of calling `Flight`. Put it in
+`seats_sched_test.go` and mark it with `//schedtest:scenario`.
 
 ```go
-package counter
+package seats
 
 import "github.com/loov/schedtest"
 
 //go:generate go run github.com/loov/schedtest/cmd/schedgen
 
+const seats = 1
+
 //schedtest:scenario
-func Counter(s *schedtest.Scenario) {
-	var count, writes int
-	s.Group("increment", 2, func(a *schedtest.Actor) {
-		a.Step("read")
-		old := count
-		a.Step("write")
-		count = old + 1
-		writes++
+func LastSeat(s *schedtest.Scenario) {
+	var sold int
+	s.Group("customer", 2, func(a *schedtest.Actor) {
+		a.Step("check")
+		if sold == seats {
+			return
+		}
+		a.Step("book")
+		sold++
 	})
-	s.Invariant(func() bool { return count == writes })
+	s.Invariant(func() bool { return sold <= seats })
 }
 ```
 
@@ -90,13 +96,13 @@ Run `go generate`. Choose one of these calls in the test.
 
 | Call | What runs |
 | --- | --- |
-| `schedtest.Test(t, Counter)` | The original actors as goroutines |
-| `schedtest.Test(t, newCounter())` | Copies of the generated state |
-| `schedtest.Test(t, newCounter(), schedtest.Replay)` | Generated actors as goroutines |
+| `schedtest.Test(t, LastSeat)` | The original actors as goroutines |
+| `schedtest.Test(t, newLastSeat())` | Copies of the generated state |
+| `schedtest.Test(t, newLastSeat(), schedtest.Replay)` | Generated actors as goroutines |
 
-All three should find the lost update. For a passing test, move the read
-and write into one step. See [the four-writer tests](../examples/race/race_test.go)
-for comparisons between the two engines.
+All three find the double booking. To fix it, check and book in one
+step. See [the four-writer tests](../examples/race/race_test.go) for
+comparisons between the two engines.
 
 ### What the compiler can capture
 

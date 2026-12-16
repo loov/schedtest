@@ -6,38 +6,62 @@ check the actual runtime and code the other runners cannot execute.
 
 ## Mark the steps
 
-Here two actors increment a shared count. Each marks the read and the
-write as separate steps, so the scheduler can run the other actor in
-between.
+Here two customers try to buy the last seat on a flight. `Available` and
+`Book` are each safe to call concurrently, but the caller checks and
+books in two calls. Marking a step before each call lets the scheduler
+run the other customer in between.
 
 <!-- doccheck: fails -->
 ```go
-package counter
+package flight
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
 )
 
-func TestSteps(t *testing.T) {
+type Flight struct {
+	mu    sync.Mutex
+	seats int
+	sold  int
+}
+
+// Available reports whether a seat is left.
+func (f *Flight) Available() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.sold < f.seats
+}
+
+// Book sells one seat.
+func (f *Flight) Book() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.sold++
+}
+
+func TestLastSeat(t *testing.T) {
 	schedtest.Test(t, func(s *schedtest.Scenario) {
-		var count, writes int
-		s.Group("increment", 2, func(a *schedtest.Actor) {
-			a.Step("read")
-			old := count
-			a.Step("write")
-			count = old + 1
-			writes++
+		f := &Flight{seats: 1}
+		s.Group("customer", 2, func(a *schedtest.Actor) {
+			a.Step("check")
+			if !f.Available() {
+				return
+			}
+			a.Step("book")
+			f.Book()
 		})
-		s.Invariant(func() bool { return count == writes })
+		s.Invariant(func() bool { return f.sold <= f.seats })
 	})
 }
 ```
 
-The test fails when both actors read zero and write one. Each number in
-the replay flag selects the actor that takes the next step. Go controls
-what happens inside a step.
+The test fails when both customers see a free seat before either books
+it. Each number in the replay flag selects the actor that takes the next
+step. Go controls what happens inside a step. The fix belongs in
+`Flight`: a `TryBook` method that checks and books under one lock.
 
 Register one actor with
 `s.Go(fn)` or `s.Go(name, fn)`. Unnamed actors use their registration
