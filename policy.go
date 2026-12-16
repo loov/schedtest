@@ -96,7 +96,7 @@ func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 		return Stats{}, err
 	}
 	o.Iterative = false
-	if o.Schedule != "" || *replayFlag != "" {
+	if o.Schedule != "" {
 		return run(o)
 	}
 	var total Stats

@@ -72,11 +72,3 @@ func checkMachine(t *testing.T, m Machine[ModelState], err error, opts Options) 
 	}
 	return m.Search(t, opts)
 }
-
-func searchOptions(options []Option) Options {
-	var opts Options
-	for _, option := range options {
-		option(&opts)
-	}
-	return opts
-}

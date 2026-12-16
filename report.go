@@ -32,9 +32,6 @@ func Schedule(path []Choice) string {
 
 func parseSchedule(raw string) ([]Choice, error) {
 	if raw == "" {
-		raw = *replayFlag
-	}
-	if raw == "" {
 		return nil, nil
 	}
 	var path []Choice

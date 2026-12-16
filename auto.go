@@ -12,6 +12,7 @@ func Auto(o *Options) { o.Auto = true }
 
 // Explain describes the engine and optimization selected for these options.
 func (m Machine[Snapshot]) Explain(o Options) string {
+	o.defaults()
 	mode := m.selectMode(&o)
 	if o.Symmetry && m.symmetryReason != "" {
 		if m.Canonical == nil {
@@ -33,7 +34,7 @@ func (m *Machine[Snapshot]) selectMode(o *Options) string {
 	switch {
 	case o.Replay:
 		return "native replay"
-	case o.Schedule != "" || *replayFlag != "":
+	case o.Schedule != "":
 		return "single schedule"
 	case m.Eventually != nil:
 		return "full graph for progress"

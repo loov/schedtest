@@ -71,6 +71,25 @@ type Options struct {
 	Trace           func(path []Choice) // called after each path
 }
 
+func searchOptions(options []Option) Options {
+	var opts Options
+	for _, option := range options {
+		option(&opts)
+	}
+	return opts
+}
+
+const defaultMaxSteps = 1000
+
+func (o *Options) defaults() {
+	if o.MaxSteps <= 0 {
+		o.MaxSteps = defaultMaxSteps
+	}
+	if o.Schedule == "" {
+		o.Schedule = *replayFlag
+	}
+}
+
 // Stats counts work across all paths, including steps repeated during replay.
 type Stats struct {
 	Runs, Steps int
@@ -129,6 +148,7 @@ type explorer struct {
 }
 
 func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
+	opts.defaults()
 	if opts.Iterative {
 		return opts.iterate(func(o Options) (Stats, error) { return search(t, o, setup) })
 	}
@@ -155,9 +175,6 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
-	if opts.MaxSteps <= 0 {
-		opts.MaxSteps = 1000
-	}
 	route, parseErr := parseSchedule(opts.Schedule)
 	if parseErr != nil {
 		return Stats{}, parseErr

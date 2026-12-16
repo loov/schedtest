@@ -81,7 +81,7 @@ func (m Machine[Snapshot]) Search(t testing.TB, opts Options) Stats {
 	if opts.Auto {
 		t.Log("schedtest:", m.Explain(opts))
 	}
-	stats, err := m.search(opts)
+	stats, err := m.Explore(opts)
 	reportRun(t, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
@@ -103,12 +103,11 @@ type traversal[S comparable] struct {
 	tracing  bool
 }
 
-func (m Machine[Snapshot]) search(opts Options) (Stats, error) { return m.Explore(opts) }
-
 // Explore runs the machine without a testing handle. Use errors.As to
 // extract a *Failure when a schedule fails. Invalid options can produce
 // an error before the search starts.
 func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
+	opts.defaults()
 	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
 		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
 	}
@@ -142,9 +141,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			return Stats{}, fmt.Errorf("schedtest: symmetry unavailable: %s", m.symmetryReason)
 		}
 		return Stats{}, fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
-	}
-	if opts.MaxSteps <= 0 {
-		opts.MaxSteps = 1000
 	}
 	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.PartialOrder || opts.Exhaustive) {
 		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan with state merging and no partial order")

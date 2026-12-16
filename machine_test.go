@@ -29,7 +29,7 @@ func TestMachineLimits(t *testing.T) {
 		}
 		return nil
 	}
-	if _, err := m.search(Options{}); err == nil || !strings.Contains(err.Error(), "path 2: two\nsteps: 0:pick/1") {
+	if _, err := m.Explore(Options{}); err == nil || !strings.Contains(err.Error(), "path 2: two\nsteps: 0:pick/1") {
 		t.Fatal(err)
 	}
 	m.Check = nil
@@ -38,7 +38,7 @@ func TestMachineLimits(t *testing.T) {
 	if stats.States != 1 || stats.Steps != 2 || !stats.Complete {
 		t.Fatal(stats)
 	}
-	if _, err := m.search(Options{MaxSteps: 1}); err == nil {
+	if _, err := m.Explore(Options{MaxSteps: 1}); err == nil {
 		t.Fatal("missing limit")
 	}
 }
@@ -50,7 +50,7 @@ func TestMachineRejectsSharedReferences(t *testing.T) {
 		Offer:  func(state, int) (string, int) { return "", 0 },
 		Resume: func(s state, _ Choice) state { return s },
 	}
-	if _, err := m.search(Options{}); err == nil || !strings.Contains(err.Error(), "Pointer") {
+	if _, err := m.Explore(Options{}); err == nil || !strings.Contains(err.Error(), "Pointer") {
 		t.Fatal(err)
 	}
 }
@@ -79,7 +79,7 @@ func TestMachineFailingTrace(t *testing.T) {
 			},
 		}
 		var paths [][]Choice
-		_, err := m.search(Options{Trace: func(p []Choice) { paths = append(paths, p) }})
+		_, err := m.Explore(Options{Trace: func(p []Choice) { paths = append(paths, p) }})
 		if err == nil || fmt.Sprint(paths) != "[[0:pick/0] [0:pick/1]]" {
 			t.Fatal(paths, err)
 		}

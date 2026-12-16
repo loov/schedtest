@@ -12,7 +12,7 @@ import (
 func VerifyReductions() Option { return func(o *Options) { o.Verify = true } }
 
 func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
-	if o.MaxRuns > 0 || o.Exhaustive || o.Schedule != "" || *replayFlag != "" || o.Workers > 1 {
+	if o.MaxRuns > 0 || o.Exhaustive || o.Schedule != "" || o.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}
 	o.Verify = false

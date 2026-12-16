@@ -98,3 +98,22 @@ func TestMinimizeInputs(t *testing.T) {
 		t.Fatal(small, err)
 	}
 }
+
+func TestReplayFlagSkipsSymmetryWalk(t *testing.T) {
+	previous := *replayFlag
+	*replayFlag = "0,1"
+	t.Cleanup(func() { *replayFlag = previous })
+
+	m := twoWriters()
+	m.Canonical = func(s [2]int) [2]int { return s }
+	m.walkFactory = func(m Machine[[2]int]) Machine[[2]int] {
+		t.Fatal("selected a symmetry walk for replay")
+		return m
+	}
+	for schedule, steps := range map[string]int{"": 2, "1": 1} {
+		stats, err := m.Explore(Options{Symmetry: true, Schedule: schedule})
+		if err != nil || stats.Steps != steps || stats.Complete {
+			t.Fatal(schedule, stats, err)
+		}
+	}
+}
