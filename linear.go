@@ -86,7 +86,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 			}
 			op := history[i]
 			_, want := step(stuck.state, op.Input)
-			fmt.Fprintf(&why, "\n  call %d (%v) returned %v, expected %v", i, op.Input, op.Output, want)
+			fmt.Fprintf(&why, "\n  call %d (%+v) returned %+v, expected %+v", i, op.Input, op.Output, want)
 		}
 		return nil, fmt.Errorf("%w: %s", Violation("history is not linearizable"), why.String())
 	}
