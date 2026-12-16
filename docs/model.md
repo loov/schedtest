@@ -376,12 +376,21 @@ compare reachable states independently of the sorted key.
 
 ## Speed and memory
 
-Run `go run github.com/loov/schedtest/cmd/schedtest explore -compiled .`
-to compile straight-line sequences of loads, stores, slice indexing,
-integer arithmetic and comparisons. The command builds a temporary test overlay. It leaves
-the package files alone. Calls, branches and scheduling still use the
-interpreter. Compilation adds startup time, so measure the full test
-as well as the search. Use `m.CompiledBlocks` to see how many blocks a
+Try `-compiled` when actors do a lot of arithmetic or slice indexing
+between scheduling points. Compare the total time for the same search
+with and without the flag, including the time to build the test overlay.
+
+```sh
+go install github.com/loov/schedtest/cmd/schedtest
+time schedtest explore -run '^TestCounter$' .
+time schedtest explore -compiled -run '^TestCounter$' .
+```
+
+The overlay compiles straight-line sequences of loads, stores, slice
+indexing, integer arithmetic and comparisons. It leaves the package
+files alone. Calls, branches and scheduling still use the interpreter.
+Short searches can spend more time building the overlay than they save
+during the search. Check `m.CompiledBlocks` to see how many blocks a
 machine linked.
 
 Use `schedtest.ModelConfig{Interpret: true}` to bypass both compiled
