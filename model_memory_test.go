@@ -122,3 +122,29 @@ func TestRootHeight(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivatePageWrites(t *testing.T) {
+	p := &program{pages: map[page]int64{}}
+	p.intern(page{})
+	root := &image{program: p}
+	left, right := root.fork(-1), root.fork(-1)
+	for _, addr := range []int64{1, 17, 33, 65537} {
+		left.store(addr, addr)
+		right.store(addr, -addr)
+	}
+	left.commitPages()
+	// Reuse left's buffers for a sibling while right still has pending writes.
+	other := root.fork(-1)
+	other.store(3, 10)
+	other.store(19, 20)
+	other.commitPages()
+	right.commitPages()
+	for _, addr := range []int64{1, 17, 33, 65537} {
+		if root.load(addr) != 0 || left.load(addr) != addr || right.load(addr) != -addr || other.load(addr) != 0 {
+			t.Fatalf("shared write at %d", addr)
+		}
+	}
+	if other.load(3) != 10 || other.load(19) != 20 {
+		t.Fatal("lost sibling writes")
+	}
+}

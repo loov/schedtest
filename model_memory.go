@@ -11,6 +11,33 @@ type page [16]int64
 
 const pageShift = 4
 
+// pageWrites belongs to one unsealed image. Once the tree holds copies of
+// the changed pages, the next transition can reuse the map and buffers.
+type pageWrites struct {
+	first    page
+	hasFirst bool
+	dirty    map[int64]*page
+	pages    []*page
+}
+
+func (s *image) beginWrites() *pageWrites {
+	if s.writes == nil {
+		s.writes, s.spareWrites = s.spareWrites, nil
+		if s.writes == nil {
+			s.writes = new(pageWrites)
+		}
+	}
+	return s.writes
+}
+
+func (s *image) discardWrites() {
+	if w := s.writes; w != nil {
+		w.hasFirst = false
+		clear(w.dirty)
+		s.spareWrites, s.writes = w, nil
+	}
+}
+
 // intern assigns equal pages the same ID so their parents can share them.
 func (p *program) intern(data page) int64 {
 	if id, ok := p.pages[data]; ok {
@@ -26,13 +53,15 @@ func (p *program) intern(data page) int64 {
 // pageAt resolves a word address to its page, preferring uncommitted changes.
 func (s *image) pageAt(addr int64) *page {
 	if addr < 16 {
-		if s.pending != nil {
-			return s.pending
+		if s.writes != nil && s.writes.hasFirst {
+			return &s.writes.first
 		}
 		return &s.blocks[s.first]
 	}
-	if b := s.dirty[addr>>pageShift]; b != nil {
-		return b
+	if s.writes != nil {
+		if b := s.writes.dirty[addr>>pageShift]; b != nil {
+			return b
+		}
 	}
 	// Pages above the current root read as zero.
 	if addr>>(s.shift+pageShift) != 0 {
@@ -61,30 +90,35 @@ func (s *image) store(addr, x int64) {
 	}
 	// Small worlds only touch the first page. Keep it outside the
 	// tree to avoid building a path for every scalar write.
+	w := s.beginWrites()
 	if addr < 16 {
-		if s.pending == nil {
+		if !w.hasFirst {
 			if s.blocks[s.first][addr] == x {
 				return
 			}
-			s.pending = new(page)
-			*s.pending = s.blocks[s.first]
+			w.first = s.blocks[s.first]
+			w.hasFirst = true
 		}
-		s.pending[addr] = x
+		w.first[addr] = x
 		return
 	}
 	index := addr >> pageShift
-	b := s.dirty[index]
+	b := w.dirty[index]
 	if b == nil {
 		prev := s.pageAt(addr)
 		if prev[addr&15] == x {
 			return
 		}
-		if s.dirty == nil {
-			s.dirty = make(map[int64]*page)
+		if w.dirty == nil {
+			w.dirty = make(map[int64]*page)
 		}
-		b = new(page)
+		n := len(w.dirty)
+		if n == len(w.pages) {
+			w.pages = append(w.pages, new(page))
+		}
+		b = w.pages[n]
 		*b = *prev
-		s.dirty[index] = b
+		w.dirty[index] = b
 	}
 	b[addr&15] = x
 }
@@ -93,7 +127,7 @@ func (s *image) store(addr, x int64) {
 // transient versions of their parent.
 func (s *image) replace(id int64, shift int, addresses []int64) int64 {
 	if shift == 0 {
-		return s.intern(*s.dirty[addresses[0]>>pageShift])
+		return s.intern(*s.writes.dirty[addresses[0]>>pageShift])
 	}
 	parent := s.blocks[id]
 	for len(addresses) > 0 {
@@ -111,14 +145,17 @@ func (s *image) replace(id int64, shift int, addresses []int64) int64 {
 // commitPages merges dirty pages into a new root, leaving the parent's tree
 // intact.
 func (s *image) commitPages() {
-	if s.pending != nil {
-		s.first = s.intern(*s.pending)
-		s.pending = nil
+	w := s.writes
+	if w == nil {
+		return
 	}
-	if len(s.dirty) > 0 {
+	if w.hasFirst {
+		s.first = s.intern(w.first)
+	}
+	if len(w.dirty) > 0 {
 		var local [8]int64
 		addresses := local[:0]
-		for index := range s.dirty {
+		for index := range w.dirty {
 			addresses = append(addresses, index<<pageShift)
 		}
 		slices.Sort(addresses)
@@ -144,8 +181,8 @@ func (s *image) commitPages() {
 		if s.root == 0 {
 			s.shift = 0
 		}
-		s.dirty = nil
 	}
+	s.discardWrites()
 }
 
 // arena stores immutable slices for one search. Each slice ends at its

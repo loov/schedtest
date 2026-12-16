@@ -55,6 +55,7 @@ func (s *image) access(actor int) Access {
 		n := s.fork(actor)
 		n.tracking = &a
 		n.advance(Choice{Actor: actor, Variant: variant, Label: label})
+		n.discardWrites()
 		if a.Unknown || n.failure != "" {
 			return Access{Unknown: true}
 		}

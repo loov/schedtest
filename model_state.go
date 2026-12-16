@@ -55,6 +55,7 @@ type program struct {
 	recent          int
 	pages           map[page]int64
 	blocks          []page
+	spareWrites     *pageWrites
 	transitions     []transitionCheck
 	eventually      int64
 	checks          []int64
@@ -116,8 +117,7 @@ type image struct {
 	mismatch  string
 	root      int64
 	first     int64
-	pending   *page
-	dirty     map[int64]*page
+	writes    *pageWrites
 	objects   []object
 	size      int64
 	actors    []thread
