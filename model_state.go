@@ -32,6 +32,7 @@ type program struct {
 	delta           []int64
 	frameRefs       map[int64][]heapRef
 	objectLayouts   map[int64][]object
+	localLayouts    map[int64][]object
 	trace           traceBuffers
 	continuations   map[int64][]frame
 	actorIDs        map[actorKey]uint32
@@ -202,7 +203,7 @@ func (p *program) save(t *thread) {
 		defers := p.pack(f.defers...)
 		f.regs = p.values[regs]
 		f.defers = p.values[defers]
-		key = append(key, f.id, int64(f.pc), int64(f.base), p.localLayout(*f), regs, defers)
+		key = append(key, f.id, int64(f.pc), int64(f.base), p.saveLocals(f), regs, defers)
 	}
 	t.frameID = p.pack(key...)
 	p.frameKey = key
@@ -416,6 +417,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		funcs:         map[*ssa.Function]*function{},
 		frameRefs:     make(map[int64][]heapRef),
 		objectLayouts: make(map[int64][]object),
+		localLayouts:  make(map[int64][]object),
 		continuations: make(map[int64][]frame),
 		actorIDs:      make(map[actorKey]uint32),
 		strings:       map[string]int64{},

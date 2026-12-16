@@ -561,7 +561,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			v.work.stack = v.t.stack
 		}
 		f := v.t.top()
-		f.locals = append(f.locals, object{base, n, elem})
+		f.locals = v.work.addLocal(len(v.t.frames)-1, f.locals, object{base, n, elem})
 		return stackBase + base
 	case *ssa.MakeMap:
 		return v.backingStore(1, mapStorage, i.Type().Underlying().(*types.Map).Elem())

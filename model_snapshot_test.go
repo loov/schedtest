@@ -88,3 +88,27 @@ func TestSnapshotViews(t *testing.T) {
 		t.Fatal("unexpected snapshot retention")
 	}
 }
+
+func TestSavedLocals(t *testing.T) {
+	p := &program{
+		layouts:      make(map[types.Type]int64),
+		localLayouts: make(map[int64][]object),
+		tuples:       make(map[string]int64),
+		values:       [][]int64{nil},
+	}
+	var w workspace
+	x := object{0, 1, types.Typ[types.Int]}
+	y := object{1, 1, types.Typ[types.Bool]}
+	first := frame{locals: w.addLocal(0, nil, x)}
+	id := p.saveLocals(&first)
+	second := frame{locals: w.addLocal(0, slices.Clip(first.locals), y)}
+	p.saveLocals(&second)
+	replay := frame{locals: w.addLocal(0, nil, y)}
+	if p.saveLocals(&replay) == id || first.locals[0] != x || !slices.Equal(second.locals, []object{x, y}) {
+		t.Fatal("workspace changed a saved layout")
+	}
+	replay.locals = w.addLocal(0, nil, x)
+	if p.saveLocals(&replay) != id {
+		t.Fatal("identical local layouts did not merge")
+	}
+}

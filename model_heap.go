@@ -503,14 +503,22 @@ func (p *program) layoutID(t types.Type) int64 {
 	return id
 }
 
-// localLayout encodes the types of a frame's locals for snapshot comparison.
-func (p *program) localLayout(f frame) int64 {
+// saveLocals shares immutable layouts across frames. The workspace can
+// reuse the original slice as soon as the actor suspends.
+func (p *program) saveLocals(f *frame) int64 {
 	if len(f.locals) == 0 {
 		return 0
 	}
-	var ids []int64
+	ids := p.parts[:0]
 	for _, local := range f.locals {
 		ids = append(ids, local.base, p.layoutID(local.elem))
 	}
-	return p.pack(ids...)
+	p.parts = ids
+	id := p.pack(ids...)
+	if p.localLayouts[id] == nil {
+		p.localLayouts[id] = slices.Clone(f.locals)
+		p.retained += bytesOf(f.locals)
+	}
+	f.locals = p.localLayouts[id]
+	return id
 }

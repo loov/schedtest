@@ -16,6 +16,7 @@ type workspace struct {
 	record    *transitions
 	frames    []frame
 	registers [][]int64
+	locals    [][]object
 	stack     []int64
 }
 
@@ -31,6 +32,22 @@ func (w *workspace) regs(depth, n int) []int64 {
 	clear(data)
 	w.registers[depth] = data
 	return data
+}
+
+// addLocal copies a saved layout only when the frame needs another local.
+// A restored frame has no spare capacity, so it cannot change the snapshot.
+func (w *workspace) addLocal(depth int, locals []object, next object) []object {
+	if w == nil || len(locals) < cap(locals) {
+		return append(locals, next)
+	}
+	for len(w.locals) <= depth {
+		w.locals = append(w.locals, nil)
+	}
+	buf := slices.Grow(w.locals[depth][:0], len(locals)+1)
+	buf = append(buf, locals...)
+	buf = append(buf, next)
+	w.locals[depth] = buf
+	return buf
 }
 
 // restore expands a suspended thread's live registers into the workspace.
