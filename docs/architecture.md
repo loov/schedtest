@@ -1,5 +1,9 @@
 # How the runners fit together
 
+This page covers how schedtest works inside, for choosing between the
+runners in depth or changing schedtest itself. The guides link here for
+implementation details.
+
 ## Choosing an entry point
 
 Start with `schedtest.Check(t, setup)`. It uses a generated plan when
@@ -72,6 +76,54 @@ would need to preserve channel and select behavior, replay numbering
 and compact rollback. Compare the same schedules and final states before
 comparing speed.
 
+## Interpreted reductions
+
+`schedtest.PartialOrder` probes up to 16 variants of each operation to
+infer its heap and clock accesses. Operations on the same condition
+share a waiter set. If a step can move heap addresses, the search
+compares both orders directly. Wider choices conflict with everything.
+
+With `Symmetry` and indexed lanes, a serial search instead moves
+independent lane entry steps up to the first mutex lock. A cached
+read-only critical section can also run first if it returns to the same
+lock, depends only on stable inputs and moves the lane key forward. A
+conflicting write restarts the search with symmetry alone.
+
+## Interpreted state storage
+
+The setup heap stays at fixed addresses. After an actor allocates,
+the interpreter follows typed references from setup objects, stacks,
+deferred calls and timers. It copies reachable dynamic objects in
+reference order. An interior pointer keeps its offset. This makes
+equivalent heaps compare equal across allocation orders. Collection
+follows map values, buffered channel elements and interface receivers.
+Canceled contexts leave the active deadline list.
+
+Each worker in an indexed symmetry search keeps runnable snapshots
+along its current path. Workers share the visited index and transition
+cache. They serialize access to interned program data, so adding workers
+can slow a search. The index sorts the lane IDs, interns each half and
+records visited combinations in bitmaps. Each bit identifies both
+halves and the shared memory exactly. Larger IDs fall back to complete
+keys. For small fixed heaps, it can reuse an actor
+transition after matching the continuation, choice, time and every
+heap word touched by that transition.
+
+A state key includes the heap root and each actor's live registers,
+stack, pending calls and wait status. Changed pages update the path to
+the root. The tree grows with the highest written page and shrinks
+when high pages return to zero. Backtracking reuses the saved root. Interned pages, values and
+snapshots remain in the machine until the search is discarded.
+Suspended actors share immutable frames. Each suspension point stores
+one base register set. Sparse changes refer directly to that base.
+
+## Compact storage
+
+Compact search keeps one state and a journal of writes. A rolling hash
+selects a bucket in the visited table, and the search compares all
+component IDs to resolve collisions. A point update in a fixed array
+changes only the nodes from the element to the root.
+
 ## Checks for changes
 
 Use `go test . -fuzz FuzzReductions` to check value machines with changing
@@ -84,3 +136,20 @@ compares its observable traces with the interpreter.
 `BenchmarkRetained` estimates live bytes per state after collection
 for a fresh machine with a large, sparsely written slice. It includes
 machine metadata. Use the same toolchain and machine for comparisons.
+
+### Cross-check the interpreted runner
+
+`(schedtest.ModelConfig{Compare: true}).Compile(setup)` checks each prefix
+against a second run with a full heap and stack copy. It compares
+readiness, frame positions, clock, failures and scalar setup fields.
+`Reference: true` runs the full-copy version alone. It keeps dead
+registers and unreachable objects and never merges prefixes. Use small
+inputs or a path budget. The reference runner bypasses the optimized
+register instructions. Both runners share the SSA front end and
+synchronization rules.
+
+Run `go test ./model -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
+compare native Go, generated plans, full copies, interpreted registers
+and compiled blocks on small programs. Each input builds a test binary.
+The test compares observable traces and checks that all five runners
+detect a lost update and a blocked receive. Go minimizes failing inputs.

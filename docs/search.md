@@ -109,10 +109,10 @@ request because a custom check can distinguish actors.
 ### Compact storage
 
 Compact search updates one state in place and undoes writes when it
-backtracks. A rolling hash selects a bucket. The search compares all
-component IDs to resolve collisions. A point update in a fixed array
-changes only the nodes from the element to the root. Timers, locks and
-channels can require a scan of all shared fields.
+backtracks instead of copying the whole state at each branch.
+Timers, locks and channels can require a scan of all shared fields.
+[Compact storage](architecture.md#compact-storage) describes the
+visited table.
 
 Generated plans inspect the current state by pointer for invariants,
 deadlock checks, deadlines and actor selection. Assigning a new callback
