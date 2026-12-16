@@ -173,7 +173,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if m.Eventually != nil && (opts.Symmetry || opts.Verify || opts.Compact || opts.Exhaustive) {
 		return Stats{}, fmt.Errorf("schedtest: progress requires the full value graph")
 	}
-	if opts.WeakFair && m.Eventually == nil {
+	for _, action := range opts.FairActions {
+		if action == nil {
+			return Stats{}, fmt.Errorf("schedtest: nil fair action")
+		}
+	}
+	if (opts.WeakFair || len(opts.FairActions) > 0) && m.Eventually == nil {
 		return Stats{}, fmt.Errorf("schedtest: weak fairness requires Eventually")
 	}
 	deadline, err := opts.deadline()
@@ -259,7 +264,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 		err = x.machine.follow(route, &x.stats, &x.path, nil)
 		if err == nil && m.Eventually != nil {
-			err = m.progressReplay(x.path, opts.WeakFair)
+			err = m.progressReplay(x.path, opts)
 		}
 		x.finish()
 	} else if opts.Reduction == ReductionDPOR {

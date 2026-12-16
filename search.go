@@ -72,6 +72,7 @@ type Options struct {
 	Coverage        bool                // try less frequent actor, label and variant combinations first
 	PreemptionBound *int                // maximum switches away from a runnable actor, nil for no limit
 	Checkpoint      *Checkpoint         // save or resume a serial value search
+	FairActions     []Action            // each continuously enabled action must run
 	WeakFair        bool                // require continuously ready actors to run
 	Compact         bool                // use the mutation journal
 	ExpectedStates  int                 // initial size of the visited table
@@ -181,7 +182,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	if opts.MaxBytes != 0 {
 		return Stats{}, fmt.Errorf("schedtest: MaxBytes requires snapshot storage accounting")
 	}
-	if opts.WeakFair {
+	if opts.WeakFair || len(opts.FairActions) > 0 {
 		return Stats{}, fmt.Errorf("schedtest: weak fairness requires a value machine")
 	}
 	if opts.Workers > 1 {

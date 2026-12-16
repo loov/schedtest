@@ -71,7 +71,7 @@ func (m Machine[Snapshot]) progress(o Options) (path []Choice, err error) {
 	var cycle []Choice
 	start := -1
 	components(graph, func(ids []int) bool {
-		cycle = cycleWitness(graph, ids, o.WeakFair)
+		cycle = cycleWitness(graph, ids, o)
 		if len(cycle) == 0 {
 			return false
 		}
@@ -166,27 +166,32 @@ func components(g []vertex, accept func([]int) bool) {
 
 // cycleWitness builds a cycle in the component or returns nil if no cycle
 // satisfies the requested fairness rule.
-func cycleWitness(g []vertex, ids []int, fair bool) []Choice {
+func cycleWitness(g []vertex, ids []int, o Options) []Choice {
+	fair := o.WeakFair || len(o.FairActions) > 0
 	inside := map[int]bool{}
 	for _, v := range ids {
 		inside[v] = true
 	}
 	enabled := map[int]int{}
 	internal := map[int]bool{}
+	hasEdge := false
 	for _, v := range ids {
 		offered := map[int]bool{}
 		for _, e := range g[v].edges {
-			id := e.choice.Actor
-			if !offered[id] {
-				enabled[id]++
-				offered[id] = true
-			}
-			if inside[e.to] {
-				internal[id] = true
-			}
+			within := inside[e.to]
+			hasEdge = hasEdge || within
+			o.obligations(e.choice, func(id int) {
+				if !offered[id] {
+					enabled[id]++
+					offered[id] = true
+				}
+				if within {
+					internal[id] = true
+				}
+			})
 		}
 	}
-	if len(internal) == 0 {
+	if !hasEdge {
 		return nil
 	}
 	if fair {
@@ -197,7 +202,7 @@ func cycleWitness(g []vertex, ids []int, fair bool) []Choice {
 		}
 	}
 	// Visiting every vertex demonstrates each temporary disablement.
-	// Include a transition for every actor enabled throughout the SCC.
+	// Include a step for every obligation enabled throughout the SCC.
 	at := ids[0]
 	var cycle []Choice
 	move := func(target int) {
@@ -229,12 +234,20 @@ func cycleWitness(g []vertex, ids []int, fair bool) []Choice {
 	for _, v := range ids {
 		move(v)
 		for _, e := range g[v].edges {
-			id := e.choice.Actor
-			if inside[e.to] && (len(cycle) == 0 || fair && enabled[id] == len(ids)) {
+			if !inside[e.to] {
+				continue
+			}
+			take := len(cycle) == 0
+			o.obligations(e.choice, func(id int) {
+				if enabled[id] == len(ids) {
+					take = true
+					delete(enabled, id)
+				}
+			})
+			if take {
 				move(v)
 				cycle = append(cycle, e.choice)
 				at = e.to
-				delete(enabled, id)
 				if !fair {
 					move(ids[0])
 					return cycle
@@ -248,7 +261,7 @@ func cycleWitness(g []vertex, ids []int, fair bool) []Choice {
 
 // progressReplay checks whether the path ends in a terminal state or a
 // qualifying cycle without ever satisfying Eventually.
-func (m Machine[Snapshot]) progressReplay(path []Choice, fair bool) (err error) {
+func (m Machine[Snapshot]) progressReplay(path []Choice, o Options) (err error) {
 	defer catchPanic(&err)
 	s := m.Initial
 	states := []Snapshot{s}
@@ -269,17 +282,26 @@ func (m Machine[Snapshot]) progressReplay(path []Choice, fair bool) (err error) 
 		if before != s {
 			continue
 		}
-		if !fair {
+		if !o.WeakFair && len(o.FairActions) == 0 {
 			return ProgressError{j}
 		}
 		counts := map[int]int{}
 		for i := j; i < len(path); i++ {
+			offered := map[int]bool{}
 			for _, a := range m.offers(states[i]) {
-				counts[a.choice.Actor]++
+				for v := range a.count {
+					a.choice.Variant = v
+					o.obligations(a.choice, func(id int) {
+						if !offered[id] {
+							counts[id]++
+							offered[id] = true
+						}
+					})
+				}
 			}
 		}
 		for _, c := range path[j:] {
-			delete(counts, c.Actor)
+			o.obligations(c, func(id int) { delete(counts, id) })
 		}
 		valid := true
 		for _, n := range counts {
@@ -292,4 +314,35 @@ func (m Machine[Snapshot]) progressReplay(path []Choice, fair bool) (err error) 
 		}
 	}
 	return nil
+}
+
+// Action matches scheduled steps, including individual Choose outcomes.
+// A step can belong to more than one action. The predicate must be pure.
+type Action func(Choice) bool
+
+// Enabled reports whether any choice available in state matches action.
+// It includes clock advances and does not execute the operation.
+func (m Machine[S]) Enabled(state S, action Action) bool {
+	for _, a := range m.offers(state) {
+		for v := range a.count {
+			a.choice.Variant = v
+			if action(a.choice) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// obligations uses actor numbers, including -1 for time, and reserves
+// lower numbers for explicit actions. Both fairness rules can apply.
+func (o *Options) obligations(c Choice, visit func(int)) {
+	if o.WeakFair {
+		visit(c.Actor)
+	}
+	for i, action := range o.FairActions {
+		if action(c) {
+			visit(-2 - i)
+		}
+	}
 }
