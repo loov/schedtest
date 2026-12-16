@@ -52,8 +52,8 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 	return testFile.Write(w, schedtest.Schedule(path), len(path))
 }
 
-// Emit constants in their typed context. A String or GoString method
-// on an operation must not affect its representation in a regression.
+// literal writes constants in their typed context so String and GoString
+// methods cannot change the generated regression.
 func literal(b *strings.Builder, pkg string, v reflect.Value) error {
 	switch v.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:

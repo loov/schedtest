@@ -16,6 +16,8 @@ type Regression struct {
 	Import, Body          string
 }
 
+// Write validates the test name and writes a formatted Go test that replays
+// schedule.
 func (r Regression) Write(w io.Writer, schedule string, steps int) error {
 	for _, name := range []string{r.Package, r.Test, r.Target} {
 		if !token.IsIdentifier(name) || name == "_" {

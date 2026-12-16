@@ -24,6 +24,7 @@ type Package struct {
 	GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
 }
 
+// List returns the Go package selected by the build settings in dir.
 func List(dir string) (Package, error) { return Resolve(dir, ".") }
 
 // Resolve asks Go which files belong to path in the current build.

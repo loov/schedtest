@@ -72,10 +72,14 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 	return c, err
 }
 
+// without copies xs and removes element i without modifying the original
+// script.
 func without[T any](xs []T, i int) []T {
 	return slices.Delete(slices.Clone(xs), i, i+1)
 }
 
+// smaller yields cases with an actor, call or choice removed, then tries
+// smaller inputs and configurations.
 func (shrink Shrink[Config, Input]) smaller(c Case[Config, Input]) iter.Seq[Case[Config, Input]] {
 	return func(yield func(Case[Config, Input]) bool) {
 		if len(c.Actors) > 1 {

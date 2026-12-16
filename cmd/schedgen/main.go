@@ -10,6 +10,8 @@ import (
 	"github.com/loov/schedtest/internal/compiler"
 )
 
+// main generates a test file or explains which declarations prevent
+// generation.
 func main() {
 	in := flag.String("in", ".", "Go file or package directory")
 	out := flag.String("out", "", "generated Go file (default "+compiler.DefaultOutput+" beside the input)")

@@ -16,6 +16,7 @@ import (
 	"github.com/loov/schedtest/internal/compiler"
 )
 
+// main prints a command failure to standard error and exits with status one.
 func main() {
 	if err := run(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -23,6 +24,8 @@ func main() {
 	}
 }
 
+// run dispatches the selected command using a package pattern or saved failure
+// file.
 func run(args []string) error {
 	if len(args) == 0 {
 		return errors.New("usage: schedtest explore|profile|explain|replay|minimize [flags] [package or file]")
@@ -180,6 +183,8 @@ func run(args []string) error {
 	return result
 }
 
+// read loads a failure report and translates cause names from older scheduler
+// packages.
 func read(path string, f *command.Record) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
