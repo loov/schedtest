@@ -157,7 +157,7 @@ data and include observable clock values in the snapshot.
 The [timer model](../timer_test.go) supports one-shot timers created
 during setup. Calls to `time.AfterFunc` keep their usual Go behavior.
 
-### Schedule native calls with an overlay
+## Schedule native calls with an overlay
 
 Put `//schedtest:native` on its own line in a same-package test file.
 Run `schedtest explore .`. The command inserts a step before each direct
