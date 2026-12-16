@@ -115,9 +115,9 @@ func Lanes[Elem any](s *Scenario, first int, data []Elem) {}
 // preserve the symmetry. Use Lanes for fields and indirect indexing.
 func InferLanes(s *Scenario, first, count int) {}
 
-// Scratch declares data dead at every scheduling point. Use it after
-// Lanes for temporary buffers that are overwritten before every read.
-// Symmetry searches may discard their contents between steps.
+// Scratch marks the current elements of data as temporary during setup.
+// Each step must overwrite an element before reading it, including
+// through aliases. The interpreter discards the contents between steps.
 func Scratch[Elem any](s *Scenario, data []Elem) {}
 
 // Both runs the same setup in two separately selectable subtests.

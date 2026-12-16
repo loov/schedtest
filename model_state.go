@@ -15,15 +15,16 @@ import (
 // program holds compiled functions and intern tables shared by every image in
 // one search.
 type program struct {
-	fullCopy     func() Machine[ModelState]
-	backings     map[backing]*backing
-	scratchWords []byte
-	boundBlocks  int
-	historyAddr  int64
-	contextRoot  int64
-	indexed      *lanes
-	reference    bool
-	retained     int64
+	fullCopy      func() Machine[ModelState]
+	backings      map[backing]*backing
+	scratchWords  []byte
+	scratchRanges []object
+	boundBlocks   int
+	historyAddr   int64
+	contextRoot   int64
+	indexed       *lanes
+	reference     bool
+	retained      int64
 	analysis
 	mu              sync.RWMutex
 	scratch         []byte

@@ -81,13 +81,10 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 				// For indexed actors, only the independently replayed
 				// swaps may identify two states. Applying the key under
 				// test here could hide an erroneous merge.
-				if m.project != nil {
-					s = m.project(s)
-				}
 				if v, ok := exchange[s]; ok {
 					s = v
 				}
-				if m.project == nil {
+				if m.model == nil || m.model.indexed == nil {
 					s = m.Canonical(s)
 				}
 				keys[s] = true

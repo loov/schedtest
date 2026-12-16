@@ -42,6 +42,18 @@ with exhaustive execution.
   For workers with private columns or reader slots, see
   [indexed workers](search.md#indexed-workers).
 
+### Temporary buffers
+
+Declare `schedtest.Scratch(s, buf)` in setup if the actors rebuild the
+buffer before using it in each step. For example, a writer can call
+`clear(buf)`, mark ready readers and test for a quorum while holding
+a lock. The interpreter discards the marks at the next scheduling point.
+A read before a write in the same step fails, even through an alias.
+
+The declaration covers the current slice elements. It does not follow
+a replacement backing array. Keep scratch storage separate from
+`Lanes` and out of invariant checks. No search option is required.
+
 ### Indexed slices
 
 For one producer followed by three interchangeable readers, declare
@@ -64,11 +76,6 @@ Keep the index fixed. If it has a named type, reserve the type for
 the actor's own ID. Other actors and checks must treat every permutation
 of workers and their data identically. Inference checks how the workers
 index the slices. It cannot prove that the entire program is symmetric.
-
-Only declare `schedtest.Scratch(s, buf)` if every element is dead at every
-scheduling point. The interpreter rejects reads before an overwrite in
-the current step, including reads through aliases. Checks run at a step
-boundary and cannot depend on scratch.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to

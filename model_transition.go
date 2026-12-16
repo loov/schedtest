@@ -100,7 +100,6 @@ func (w *workspace) step(dst, src *image, c Choice, k entryPoint) int64 {
 		w.restore(&dst.actors[c.Actor])
 	}
 	dst.advanceWith(c, w)
-	dst.clearScratch()
 	// Check before collection. Even a short-lived allocation can use
 	// addresses outside the fixed input or change other actors' frames.
 	save := w.record != nil && dst.failure == "" && len(dst.objects) == dst.fixed && len(dst.timers) == 0

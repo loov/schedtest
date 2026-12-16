@@ -19,7 +19,6 @@ type Machine[Snapshot comparable] struct {
 	model          *program
 	native         replayFunc
 	symmetryReason string
-	project        func(Snapshot) Snapshot
 	// CompiledBlocks counts straight-line register blocks linked by the test overlay.
 	CompiledBlocks int
 	// Eventually must hold at least once on every maximal path.

@@ -60,11 +60,7 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 					return nil
 				}
 				pairs[a] = b
-				x, y := a, b
-				if m.project != nil {
-					x, y = m.project(a), m.project(b)
-				}
-				x, y = find(x), find(y)
+				x, y := find(a), find(b)
 				if x != y {
 					parent[y] = x
 				}

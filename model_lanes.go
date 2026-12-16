@@ -9,65 +9,10 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// scratchSlice registers temporary storage after the scenario has declared its
-// lanes.
-func (v *Executor) scratchSlice(x ssa.Value) {
-	if !v.setup || v.indexed == nil {
-		panic("declare Scratch after Lanes in setup")
-	}
-	base, n, _, size := v.slice(x)
-	if n > 0 {
-		v.indexed.scratch = append(v.indexed.scratch, object{base, n * size, nil})
-	}
-}
-
-// initScratch builds the write mask shared by serial transitions. Zero marks
-// ordinary memory, one unreadable scratch and two written scratch.
-func (s *image) initScratch() {
-	l := s.indexed
-	if l == nil || len(l.scratch) == 0 {
-		return
-	}
-	s.scratchWords = make([]byte, s.fixedEnd)
-	for _, tmp := range l.scratch {
-		for _, c := range l.columns {
-			if tmp.base < c.base+c.size*int64(l.n) && c.base < tmp.base+tmp.size {
-				panic("Scratch overlaps Lanes")
-			}
-		}
-		for j := range tmp.size {
-			addr := tmp.base + j
-			if s.scratchWords[addr] != 0 {
-				panic("overlapping Scratch declarations")
-			}
-			s.scratchWords[addr] = 1
-		}
-	}
-}
-
-// resetScratch marks scratch words unreadable until the next write.
-func (p *program) resetScratch() {
-	for _, tmp := range p.indexed.scratch {
-		for j := range tmp.size {
-			p.scratchWords[tmp.base+j] = 1
-		}
-	}
-}
-
-// clearScratch zeros temporary storage before comparing successor states.
-func (s *image) clearScratch() {
-	for _, tmp := range s.indexed.scratch {
-		for j := range tmp.size {
-			s.store(tmp.base+j, 0)
-		}
-	}
-}
-
 // lanes describes the actors, private slice elements and shared words in an
 // indexed group.
 type lanes struct {
 	inferred string
-	scratch  []object
 	shared   []int64
 	captures []int64
 	first, n int
@@ -118,7 +63,7 @@ func (p *program) findCaptures(s *image) {
 		for _, c := range l.columns {
 			private = private || addr >= c.base && addr < c.base+c.size*int64(l.n)
 		}
-		for _, c := range l.scratch {
+		for _, c := range p.scratchRanges {
 			private = private || addr >= c.base && addr < c.base+c.size
 		}
 		if !private {
@@ -368,7 +313,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		return true
 	}
 
-	m.symmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(l.scratch))
+	m.symmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(p.scratchRanges))
 	if l.inferred != "" {
 		m.symmetryReason += ", inferred " + l.inferred
 	}
@@ -377,16 +322,6 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	}
 	if l.id != nil {
 		m.symmetryReason += ", live " + l.id.String() + " registers"
-	}
-	m.project = func(id ModelState) ModelState {
-		if len(l.scratch) == 0 {
-			return id
-		}
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		n := p.view(id).fork(-1)
-		n.clearScratch()
-		return n.freeze()
 	}
 	*m = m.Interchangeable(l.first, l.n)
 	m.bindSymmetricWalk(p.laneWalk)
