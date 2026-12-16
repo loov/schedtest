@@ -15,6 +15,13 @@ The [first test guide](../docs/first-test.md) walks through the counter.
 Try removing `close(jobs)` from the channel example. The second receive
 will block. Run the test again to see how schedtest reports a deadlock.
 
+## Find a bug on purpose
+
+[Dining philosophers](philosophers/README.md) shows how a test can
+check for a specific failure. Trace a deadlock through five mutexes,
+try two fixes, then find a cycle that leaves one philosopher hungry
+while everyone else eats.
+
 ## Explore generated plans
 
 The examples below include a `schedtest_gen_test.go` that `go generate`

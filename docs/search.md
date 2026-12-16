@@ -243,6 +243,10 @@ graph without reductions, path limits or ordering policies. Native
 tests can detect repeats only along one path and need a complete
 `Run.State` encoding.
 
+The [dining philosophers example](../examples/philosophers/README.md#starvation-leaves-one-person-waiting)
+uses `Eventually` and `WeakFair` to find a cycle in which four actors
+keep making progress and one waits forever.
+
 ## Check linearizability
 
 Record invocation and return positions on one timeline. Here two calls
