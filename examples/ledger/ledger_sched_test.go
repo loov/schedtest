@@ -34,7 +34,7 @@ func TestLedger(t *testing.T) {
 	m.Check = func(s paymentsState) error {
 		l := s.World
 		if l.Paid == 2 {
-			if l.Accounts[0].Balance+l.Accounts[1].Balance != 2 || l.Accounts[0].Calls+l.Accounts[1].Calls != 2 {
+			if l.Accounts[0].Balance+l.Accounts[1].Balance != 2 || l.Accounts[0].Audited+l.Accounts[1].Audited != 2 {
 				t.Fatal(s)
 			}
 			reached[l.Accounts[0].Balance] = true

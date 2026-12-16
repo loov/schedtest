@@ -8,7 +8,7 @@ func encodeLedger(w *Ledger, s *schedtest.State) {
 	for i0 := range w.Accounts {
 		_ = i0
 		s.Uint64(uint64(w.Accounts[i0].Balance))
-		s.Uint64(uint64(w.Accounts[i0].Calls))
+		s.Uint64(uint64(w.Accounts[i0].Audited))
 	}
 	s.Uint64(uint64(w.Paid))
 }
@@ -216,7 +216,7 @@ func newPayments() schedtest.Plan[paymentsState] {
 				for i0 := range w.Accounts {
 					_ = i0
 					s.Uint64(uint64(w.Accounts[i0].Balance))
-					s.Uint64(uint64(w.Accounts[i0].Calls))
+					s.Uint64(uint64(w.Accounts[i0].Audited))
 				}
 			})
 			part1.Append(h, func(s *schedtest.State) {
