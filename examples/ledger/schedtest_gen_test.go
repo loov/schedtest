@@ -4,6 +4,7 @@ package ledger
 
 import "github.com/loov/schedtest"
 
+// encodeLedger appends the selected fields of Ledger to the state key.
 func encodeLedger(w *Ledger, s *schedtest.State) {
 	for i0 := range w.Accounts {
 		_ = i0
@@ -13,6 +14,7 @@ func encodeLedger(w *Ledger, s *schedtest.State) {
 	s.Uint64(uint64(w.Paid))
 }
 
+// depositFrame holds a suspended actor. A negative PC marks completion.
 type depositFrame struct {
 	PC            int
 	V1_entryIndex int
@@ -20,6 +22,7 @@ type depositFrame struct {
 	V3_ok         bool
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *depositFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V1_entryIndex)
@@ -27,6 +30,7 @@ func (f *depositFrame) EncodeState(s *schedtest.State) {
 	s.Bool(f.V3_ok)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *depositFrame) Offer() (string, int) {
 	switch f.PC {
 	case 2:
@@ -40,6 +44,7 @@ func (f *depositFrame) Offer() (string, int) {
 	}
 }
 
+// Run asks the scheduler to choose a variant at each suspension point.
 func (f *depositFrame) Run(a *schedtest.Actor, w *Ledger) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -52,6 +57,7 @@ func (f *depositFrame) Run(a *schedtest.Actor, w *Ledger) {
 	}
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *depositFrame) Resume(w *Ledger, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -102,11 +108,13 @@ func (f *depositFrame) Resume(w *Ledger, variant int) {
 	*f = depositFrame{PC: -1}
 }
 
+// paymentsState pairs the shared world with each actor's saved frame.
 type paymentsState struct {
 	World Ledger
 	A0    [2]depositFrame
 }
 
+// newPayments builds the plan for exploring and replaying the Payments scenario.
 func newPayments() schedtest.Plan[paymentsState] {
 	var plan schedtest.Plan[paymentsState]
 	plan.Actors = 2

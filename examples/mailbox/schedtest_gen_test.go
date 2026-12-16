@@ -7,12 +7,15 @@ import (
 	"time"
 )
 
+// resultSnapshot holds shared data and synchronization state by value.
 type resultSnapshot struct {
 	mu    schedtest.LockState
 	ready schedtest.Waiters
 	Done  bool
 	Seen  bool
 }
+
+// resultControlled uses scheduler-controlled locks during replay.
 type resultControlled struct {
 	mu    *schedtest.Mutex
 	ready *schedtest.Cond
@@ -20,24 +23,31 @@ type resultControlled struct {
 	Seen  bool
 }
 
+// newResultControlled binds the world's synchronization objects to r.
 func newResultControlled(r *schedtest.Run) *resultControlled {
 	w := new(resultControlled)
 	w.mu = r.NewMutex("mu")
 	w.ready = w.mu.NewCond("ready")
 	return w
 }
+
+// EncodeState records the data fields. The scheduler tracks locks separately.
 func (w *resultControlled) EncodeState(s *schedtest.State) {
 	s.Bool(w.Done)
 	s.Bool(w.Seen)
 }
 
+// resultWaitFrame holds a suspended actor. A negative PC marks completion.
 type resultWaitFrame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *resultWaitFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
+
+// Run executes the actor using scheduler-controlled synchronization.
 func (f *resultWaitFrame) Run(a *schedtest.Actor, w *resultControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -64,6 +74,8 @@ func (f *resultWaitFrame) Run(a *schedtest.Actor, w *resultControlled) {
 	}
 	*f = resultWaitFrame{PC: -1}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *resultWaitFrame) Offer(w *resultSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 2:
@@ -76,6 +88,8 @@ func (f *resultWaitFrame) Offer(w *resultSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *resultWaitFrame) Resume(w *resultSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -114,13 +128,17 @@ func (f *resultWaitFrame) Resume(w *resultSnapshot, id, variant int) {
 	*f = resultWaitFrame{PC: -1}
 }
 
+// resultSetFrame holds a suspended actor. A negative PC marks completion.
 type resultSetFrame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *resultSetFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
+
+// Run executes the actor using scheduler-controlled synchronization.
 func (f *resultSetFrame) Run(a *schedtest.Actor, w *resultControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -141,6 +159,8 @@ func (f *resultSetFrame) Run(a *schedtest.Actor, w *resultControlled) {
 	}
 	*f = resultSetFrame{PC: -1}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *resultSetFrame) Offer(w *resultSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 0:
@@ -151,6 +171,8 @@ func (f *resultSetFrame) Offer(w *resultSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *resultSetFrame) Resume(w *resultSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -180,12 +202,14 @@ func (f *resultSetFrame) Resume(w *resultSnapshot, id, variant int) {
 	*f = resultSetFrame{PC: -1}
 }
 
+// readyState pairs the shared world with each actor's saved frame.
 type readyState struct {
 	World resultSnapshot
 	A0    [1]resultWaitFrame
 	A1    [1]resultSetFrame
 }
 
+// newReady builds the plan for exploring and replaying the Ready scenario.
 func newReady() schedtest.Plan[readyState] {
 	var plan schedtest.Plan[readyState]
 	plan.Actors = 2
@@ -302,12 +326,14 @@ func newReady() schedtest.Plan[readyState] {
 	return plan
 }
 
+// contendedState pairs the shared world with each actor's saved frame.
 type contendedState struct {
 	World resultSnapshot
 	A0    [2]resultWaitFrame
 	A1    [2]resultSetFrame
 }
 
+// newContended builds the plan for exploring and replaying the Contended scenario.
 func newContended() schedtest.Plan[contendedState] {
 	var plan schedtest.Plan[contendedState]
 	plan.Actors = 4
@@ -486,11 +512,13 @@ func newContended() schedtest.Plan[contendedState] {
 	return plan
 }
 
+// stuckState pairs the shared world with each actor's saved frame.
 type stuckState struct {
 	World resultSnapshot
 	A0    [1]resultWaitFrame
 }
 
+// newStuck builds the plan for exploring and replaying the Stuck scenario.
 func newStuck() schedtest.Plan[stuckState] {
 	var plan schedtest.Plan[stuckState]
 	plan.Actors = 1
@@ -581,6 +609,7 @@ func newStuck() schedtest.Plan[stuckState] {
 	return plan
 }
 
+// timedState pairs the shared world with each actor's saved frame.
 type timedState struct {
 	World  resultSnapshot
 	A0     [1]resultWaitFrame
@@ -590,6 +619,7 @@ type timedState struct {
 	A2     [1]resultSetFrame
 }
 
+// newTimed builds the plan for exploring and replaying the Timed scenario.
 func newTimed() schedtest.Plan[timedState] {
 	var plan schedtest.Plan[timedState]
 	plan.Actors = 3

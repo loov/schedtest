@@ -24,7 +24,7 @@ func marked(doc *ast.CommentGroup, tag string) bool {
 
 // encoderHeader starts the state encoder for a named type.
 func encoderHeader(b *bytes.Buffer, name string) {
-	fmt.Fprintf(b, "func encode%s(w *%s, s *schedtest.State){\n", upperFirst(name), name)
+	fmt.Fprintf(b, "\n// encode%[1]s appends the selected fields of %[2]s to the state key.\nfunc encode%[1]s(w *%s, s *schedtest.State){\n", upperFirst(name), name)
 }
 
 // encoders emits encoders for selected state structs and returns their names.

@@ -35,10 +35,12 @@ func (r Regression) Write(w io.Writer, schedule string, steps int) error {
 	}
 	src, err := format.Source([]byte(fmt.Sprintf(`package %s
  import("testing"; "github.com/loov/schedtest"%s)
+
+ // %s replays the saved schedule for %s.
  func %s(t *testing.T){
  opts:=schedtest.Options{Schedule:%q,MaxSteps:%d}
  %s
- }`, r.Package, imports, r.Test, schedule, max(1000, steps), r.Body)))
+ }`, r.Package, imports, r.Test, r.Target, r.Test, schedule, max(1000, steps), r.Body)))
 	if err != nil {
 		return err
 	}

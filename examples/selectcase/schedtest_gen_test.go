@@ -4,12 +4,14 @@ package selectcase
 
 import "github.com/loov/schedtest"
 
+// jobResultWorldStorage0 keeps the channel buffer and closed flag in the copied world.
 type jobResultWorldStorage0 struct {
 	Data   [1]int
 	N      int
 	Closed bool
 }
 
+// encode records the closed flag and buffered values in receive order.
 func (v *jobResultWorldStorage0) encode(s *schedtest.State) {
 	s.Bool(v.Closed)
 	s.Int(v.N)
@@ -17,6 +19,8 @@ func (v *jobResultWorldStorage0) encode(s *schedtest.State) {
 		s.Int(v.Data[i])
 	}
 }
+
+// send queues x after the scheduler has selected a ready send.
 func (v *jobResultWorldStorage0) send(x int) {
 	if v.Closed {
 		panic("send on closed channel")
@@ -24,6 +28,8 @@ func (v *jobResultWorldStorage0) send(x int) {
 	v.Data[v.N] = x
 	v.N++
 }
+
+// receive removes the oldest value or returns zero for a drained channel.
 func (v *jobResultWorldStorage0) receive() int {
 	var zero int
 	if v.N == 0 {
@@ -35,6 +41,8 @@ func (v *jobResultWorldStorage0) receive() int {
 	v.Data[v.N] = zero
 	return x
 }
+
+// close rejects further sends and leaves buffered values available.
 func (v *jobResultWorldStorage0) close() {
 	if v.Closed {
 		panic("close of closed channel")
@@ -42,12 +50,14 @@ func (v *jobResultWorldStorage0) close() {
 	v.Closed = true
 }
 
+// jobResultWorldStorage1 keeps the channel buffer and closed flag in the copied world.
 type jobResultWorldStorage1 struct {
 	Data   [1]bool
 	N      int
 	Closed bool
 }
 
+// encode records the closed flag and buffered values in receive order.
 func (v *jobResultWorldStorage1) encode(s *schedtest.State) {
 	s.Bool(v.Closed)
 	s.Int(v.N)
@@ -55,6 +65,8 @@ func (v *jobResultWorldStorage1) encode(s *schedtest.State) {
 		s.Bool(v.Data[i])
 	}
 }
+
+// send queues x after the scheduler has selected a ready send.
 func (v *jobResultWorldStorage1) send(x bool) {
 	if v.Closed {
 		panic("send on closed channel")
@@ -62,6 +74,8 @@ func (v *jobResultWorldStorage1) send(x bool) {
 	v.Data[v.N] = x
 	v.N++
 }
+
+// receive removes the oldest value or returns zero for a drained channel.
 func (v *jobResultWorldStorage1) receive() bool {
 	var zero bool
 	if v.N == 0 {
@@ -73,6 +87,8 @@ func (v *jobResultWorldStorage1) receive() bool {
 	v.Data[v.N] = zero
 	return x
 }
+
+// close rejects further sends and leaves buffered values available.
 func (v *jobResultWorldStorage1) close() {
 	if v.Closed {
 		panic("close of closed channel")
@@ -80,11 +96,13 @@ func (v *jobResultWorldStorage1) close() {
 	v.Closed = true
 }
 
+// jobResultWorldStorage2 stores a bounded slice and its current length.
 type jobResultWorldStorage2 struct {
 	Data [2]int
 	N    int
 }
 
+// append adds a value or panics if it would exceed the allocation bound.
 func (v *jobResultWorldStorage2) append(value int) {
 	if v.N >= len(v.Data) {
 		panic("schedtest: allocation bound exceeded")
@@ -92,6 +110,8 @@ func (v *jobResultWorldStorage2) append(value int) {
 	v.Data[v.N] = value
 	v.N++
 }
+
+// encode records the length and only the occupied elements.
 func (v *jobResultWorldStorage2) encode(s *schedtest.State) {
 	s.Int(v.N)
 	for i := range v.N {
@@ -99,26 +119,31 @@ func (v *jobResultWorldStorage2) encode(s *schedtest.State) {
 	}
 }
 
+// jobResultWorld holds the shared variables of the scenario.
 type jobResultWorld struct {
 	results  jobResultWorldStorage0
 	cancel   jobResultWorldStorage1
 	outcomes jobResultWorldStorage2
 }
 
+// encodeJobResultWorld appends the selected fields of jobResultWorld to the state key.
 func encodeJobResultWorld(w *jobResultWorld, s *schedtest.State) {
 	w.results.encode(s)
 	w.cancel.encode(s)
 	w.outcomes.encode(s)
 }
 
+// jobResultActor0Frame holds a suspended actor. A negative PC marks completion.
 type jobResultActor0Frame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *jobResultActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *jobResultActor0Frame) Offer(w *jobResultWorld) (string, int) {
 	switch f.PC {
 	case 1:
@@ -136,6 +161,7 @@ func (f *jobResultActor0Frame) Offer(w *jobResultWorld) (string, int) {
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *jobResultActor0Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -147,6 +173,8 @@ func (f *jobResultActor0Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 		f.Resume(w, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *jobResultActor0Frame) Resume(w *jobResultWorld, variant int) {
 	if _, n := f.Offer(w); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -177,14 +205,17 @@ func (f *jobResultActor0Frame) Resume(w *jobResultWorld, variant int) {
 	*f = jobResultActor0Frame{PC: -1}
 }
 
+// jobResultActor1Frame holds a suspended actor. A negative PC marks completion.
 type jobResultActor1Frame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *jobResultActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *jobResultActor1Frame) Offer(w *jobResultWorld) (string, int) {
 	switch f.PC {
 	case 1:
@@ -202,6 +233,7 @@ func (f *jobResultActor1Frame) Offer(w *jobResultWorld) (string, int) {
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *jobResultActor1Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -213,6 +245,8 @@ func (f *jobResultActor1Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 		f.Resume(w, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *jobResultActor1Frame) Resume(w *jobResultWorld, variant int) {
 	if _, n := f.Offer(w); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -243,16 +277,19 @@ func (f *jobResultActor1Frame) Resume(w *jobResultWorld, variant int) {
 	*f = jobResultActor1Frame{PC: -1}
 }
 
+// jobResultActor2Frame holds a suspended actor. A negative PC marks completion.
 type jobResultActor2Frame struct {
 	PC        int
 	V0_result int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *jobResultActor2Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_result)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *jobResultActor2Frame) Offer(w *jobResultWorld) (string, int) {
 	switch f.PC {
 	case 2:
@@ -273,6 +310,7 @@ func (f *jobResultActor2Frame) Offer(w *jobResultWorld) (string, int) {
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *jobResultActor2Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -284,6 +322,8 @@ func (f *jobResultActor2Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 		f.Resume(w, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *jobResultActor2Frame) Resume(w *jobResultWorld, variant int) {
 	if _, n := f.Offer(w); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -328,6 +368,7 @@ func (f *jobResultActor2Frame) Resume(w *jobResultWorld, variant int) {
 	*f = jobResultActor2Frame{PC: -1}
 }
 
+// jobResultState pairs the shared world with each actor's saved frame.
 type jobResultState struct {
 	World jobResultWorld
 	A0    [1]jobResultActor0Frame
@@ -335,9 +376,12 @@ type jobResultState struct {
 	A2    [1]jobResultActor2Frame
 }
 
+// init registers the generated plan for JobResult.
 func init() {
 	schedtest.RegisterPlan(JobResult, newJobResult)
 }
+
+// newJobResult builds the plan for exploring and replaying the JobResult scenario.
 func newJobResult() schedtest.Plan[jobResultState] {
 	var plan schedtest.Plan[jobResultState]
 	plan.Actors = 3
@@ -466,6 +510,7 @@ func newJobResult() schedtest.Plan[jobResultState] {
 	return plan
 }
 
+// queuedResultWorldStorage0 stores the channel buffer and one wait slot per actor.
 type queuedResultWorldStorage0 struct {
 	Data   [1]int
 	N      int
@@ -473,11 +518,15 @@ type queuedResultWorldStorage0 struct {
 	Slots  [3]schedtest.ChannelSlot[int]
 }
 
+// encode records the buffered values and pending transfers.
 func (v *queuedResultWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
+
+// view lets channel operations update this copy of the queue in place.
 func (v *queuedResultWorldStorage0) view() schedtest.ChannelView[int] {
 	return schedtest.ChannelView[int]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
+// queuedResultWorldStorage1 stores the channel buffer and one wait slot per actor.
 type queuedResultWorldStorage1 struct {
 	Data   [1]bool
 	N      int
@@ -485,11 +534,15 @@ type queuedResultWorldStorage1 struct {
 	Slots  [3]schedtest.ChannelSlot[bool]
 }
 
+// encode records the buffered values and pending transfers.
 func (v *queuedResultWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
+
+// view lets channel operations update this copy of the queue in place.
 func (v *queuedResultWorldStorage1) view() schedtest.ChannelView[bool] {
 	return schedtest.ChannelView[bool]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
+// queuedResultWorld holds the shared variables of the scenario.
 type queuedResultWorld struct {
 	results queuedResultWorldStorage0
 	cancel  queuedResultWorldStorage1
@@ -497,10 +550,13 @@ type queuedResultWorld struct {
 	unread  int
 }
 
+// cancelWait removes the actor from every channel queue.
 func (w *queuedResultWorld) cancelWait(id int) {
 	w.results.view().Cancel(id)
 	w.cancel.view().Cancel(id)
 }
+
+// encodeQueuedResultWorld appends the selected fields of queuedResultWorld to the state key.
 func encodeQueuedResultWorld(w *queuedResultWorld, s *schedtest.State) {
 	w.results.encode(s)
 	w.cancel.encode(s)
@@ -508,16 +564,19 @@ func encodeQueuedResultWorld(w *queuedResultWorld, s *schedtest.State) {
 	s.Int(w.unread)
 }
 
+// queuedResultActor0Frame holds a suspended actor. A negative PC marks completion.
 type queuedResultActor0Frame struct {
 	PC        int
 	V0_result int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *queuedResultActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_result)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *queuedResultActor0Frame) Offer(w *queuedResultWorld, id int) (string, int) {
 	switch f.PC {
 	case 2:
@@ -548,6 +607,7 @@ func (f *queuedResultActor0Frame) Offer(w *queuedResultWorld, id int) (string, i
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *queuedResultActor0Frame) Run(a *schedtest.Actor, w *queuedResultWorld) {
 	a.Track(f)
 	id := a.Index()
@@ -560,6 +620,8 @@ func (f *queuedResultActor0Frame) Run(a *schedtest.Actor, w *queuedResultWorld) 
 		f.Resume(w, id, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *queuedResultActor0Frame) Resume(w *queuedResultWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -616,14 +678,17 @@ func (f *queuedResultActor0Frame) Resume(w *queuedResultWorld, id, variant int) 
 	*f = queuedResultActor0Frame{PC: -1}
 }
 
+// queuedResultActor1Frame holds a suspended actor. A negative PC marks completion.
 type queuedResultActor1Frame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *queuedResultActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *queuedResultActor1Frame) Offer(w *queuedResultWorld, id int) (string, int) {
 	switch f.PC {
 	case 1:
@@ -646,6 +711,7 @@ func (f *queuedResultActor1Frame) Offer(w *queuedResultWorld, id int) (string, i
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *queuedResultActor1Frame) Run(a *schedtest.Actor, w *queuedResultWorld) {
 	a.Track(f)
 	id := a.Index()
@@ -658,6 +724,8 @@ func (f *queuedResultActor1Frame) Run(a *schedtest.Actor, w *queuedResultWorld) 
 		f.Resume(w, id, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *queuedResultActor1Frame) Resume(w *queuedResultWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -697,14 +765,17 @@ func (f *queuedResultActor1Frame) Resume(w *queuedResultWorld, id, variant int) 
 	*f = queuedResultActor1Frame{PC: -1}
 }
 
+// queuedResultActor2Frame holds a suspended actor. A negative PC marks completion.
 type queuedResultActor2Frame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *queuedResultActor2Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *queuedResultActor2Frame) Offer(w *queuedResultWorld, id int) (string, int) {
 	switch f.PC {
 	case 1:
@@ -727,6 +798,7 @@ func (f *queuedResultActor2Frame) Offer(w *queuedResultWorld, id int) (string, i
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *queuedResultActor2Frame) Run(a *schedtest.Actor, w *queuedResultWorld) {
 	a.Track(f)
 	id := a.Index()
@@ -739,6 +811,8 @@ func (f *queuedResultActor2Frame) Run(a *schedtest.Actor, w *queuedResultWorld) 
 		f.Resume(w, id, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *queuedResultActor2Frame) Resume(w *queuedResultWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -769,6 +843,7 @@ func (f *queuedResultActor2Frame) Resume(w *queuedResultWorld, id, variant int) 
 	*f = queuedResultActor2Frame{PC: -1}
 }
 
+// queuedResultState pairs the shared world with each actor's saved frame.
 type queuedResultState struct {
 	World queuedResultWorld
 	A0    [1]queuedResultActor0Frame
@@ -776,9 +851,12 @@ type queuedResultState struct {
 	A2    [1]queuedResultActor2Frame
 }
 
+// init registers the generated plan for QueuedResult.
 func init() {
 	schedtest.RegisterPlan(QueuedResult, newQueuedResult)
 }
+
+// newQueuedResult builds the plan for exploring and replaying the QueuedResult scenario.
 func newQueuedResult() schedtest.Plan[queuedResultState] {
 	var plan schedtest.Plan[queuedResultState]
 	plan.Actors = 3
@@ -908,6 +986,7 @@ func newQueuedResult() schedtest.Plan[queuedResultState] {
 	return plan
 }
 
+// streamWorldStorage0 stores the channel buffer and one wait slot per actor.
 type streamWorldStorage0 struct {
 	Data   [1]int
 	N      int
@@ -915,11 +994,15 @@ type streamWorldStorage0 struct {
 	Slots  [2]schedtest.ChannelSlot[int]
 }
 
+// encode records the buffered values and pending transfers.
 func (v *streamWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
+
+// view lets channel operations update this copy of the queue in place.
 func (v *streamWorldStorage0) view() schedtest.ChannelView[int] {
 	return schedtest.ChannelView[int]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
+// streamWorldStorage1 stores the channel buffer and one wait slot per actor.
 type streamWorldStorage1 struct {
 	Data   [0]bool
 	N      int
@@ -927,35 +1010,45 @@ type streamWorldStorage1 struct {
 	Slots  [2]schedtest.ChannelSlot[bool]
 }
 
+// encode records the buffered values and pending transfers.
 func (v *streamWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
+
+// view lets channel operations update this copy of the queue in place.
 func (v *streamWorldStorage1) view() schedtest.ChannelView[bool] {
 	return schedtest.ChannelView[bool]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
+// streamWorld holds the shared variables of the scenario.
 type streamWorld struct {
 	records streamWorldStorage0
 	ack     streamWorldStorage1
 	order   int
 }
 
+// cancelWait removes the actor from every channel queue.
 func (w *streamWorld) cancelWait(id int) {
 	w.records.view().Cancel(id)
 	w.ack.view().Cancel(id)
 }
+
+// encodeStreamWorld appends the selected fields of streamWorld to the state key.
 func encodeStreamWorld(w *streamWorld, s *schedtest.State) {
 	w.records.encode(s)
 	w.ack.encode(s)
 	s.Int(w.order)
 }
 
+// streamActor0Frame holds a suspended actor. A negative PC marks completion.
 type streamActor0Frame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *streamActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *streamActor0Frame) Offer(w *streamWorld, id int) (string, int) {
 	switch f.PC {
 	case 4:
@@ -1011,6 +1104,7 @@ func (f *streamActor0Frame) Offer(w *streamWorld, id int) (string, int) {
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *streamActor0Frame) Run(a *schedtest.Actor, w *streamWorld) {
 	a.Track(f)
 	id := a.Index()
@@ -1023,6 +1117,8 @@ func (f *streamActor0Frame) Run(a *schedtest.Actor, w *streamWorld) {
 		f.Resume(w, id, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *streamActor0Frame) Resume(w *streamWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -1110,6 +1206,7 @@ func (f *streamActor0Frame) Resume(w *streamWorld, id, variant int) {
 	*f = streamActor0Frame{PC: -1}
 }
 
+// streamActor1Frame holds a suspended actor. A negative PC marks completion.
 type streamActor1Frame struct {
 	PC        int
 	V0_first  int
@@ -1117,6 +1214,7 @@ type streamActor1Frame struct {
 	V2_third  int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *streamActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_first)
@@ -1124,6 +1222,7 @@ func (f *streamActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(f.V2_third)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *streamActor1Frame) Offer(w *streamWorld, id int) (string, int) {
 	switch f.PC {
 	case 5:
@@ -1179,6 +1278,7 @@ func (f *streamActor1Frame) Offer(w *streamWorld, id int) (string, int) {
 	}
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *streamActor1Frame) Run(a *schedtest.Actor, w *streamWorld) {
 	a.Track(f)
 	id := a.Index()
@@ -1191,6 +1291,8 @@ func (f *streamActor1Frame) Run(a *schedtest.Actor, w *streamWorld) {
 		f.Resume(w, id, v)
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *streamActor1Frame) Resume(w *streamWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -1284,15 +1386,19 @@ func (f *streamActor1Frame) Resume(w *streamWorld, id, variant int) {
 	*f = streamActor1Frame{PC: -1}
 }
 
+// streamState pairs the shared world with each actor's saved frame.
 type streamState struct {
 	World streamWorld
 	A0    [1]streamActor0Frame
 	A1    [1]streamActor1Frame
 }
 
+// init registers the generated plan for Stream.
 func init() {
 	schedtest.RegisterPlan(Stream, newStream)
 }
+
+// newStream builds the plan for exploring and replaying the Stream scenario.
 func newStream() schedtest.Plan[streamState] {
 	var plan schedtest.Plan[streamState]
 	plan.Actors = 2

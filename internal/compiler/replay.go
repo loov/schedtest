@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// A custom check needs a snapshot of the shared fields. Copy them
-// between steps while the actors are idle.
+// replay copies shared fields for custom checks between steps while actors are
+// idle.
 func (q *scenario) replay(b *bytes.Buffer, state string) {
 	p := q.groups[0].actor
 	fmt.Fprintf(b, "plan.Setup=func(r *schedtest.Run,s %s,check func(%s)error){\n", state, state)
@@ -57,8 +57,8 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 	fmt.Fprintf(b, "if check!=nil{r.Check=func()error{\n%sreturn check(s)}}}\n", syncFields.String())
 }
 
-// A small scalar world is cheaper to encode directly. For larger worlds
-// and strings reuse the digest between steps that cannot change it.
+// replayState encodes small scalar worlds directly. For larger worlds and
+// strings it reuses the digest across steps that leave the data unchanged.
 func (q *scenario) replayState(b *bytes.Buffer) {
 	p := q.groups[0].actor
 	cache := len(p.fields) >= 8

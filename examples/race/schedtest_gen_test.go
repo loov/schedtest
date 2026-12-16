@@ -4,26 +4,31 @@ package race
 
 import "github.com/loov/schedtest"
 
+// pageHitsWorld holds the shared variables of the scenario.
 type pageHitsWorld struct {
 	hits   int
 	served int
 }
 
+// encodePageHitsWorld appends the selected fields of pageHitsWorld to the state key.
 func encodePageHitsWorld(w *pageHitsWorld, s *schedtest.State) {
 	s.Int(w.hits)
 	s.Int(w.served)
 }
 
+// pageHitsActor0Frame holds a suspended actor. A negative PC marks completion.
 type pageHitsActor0Frame struct {
 	PC      int
 	V0_seen int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *pageHitsActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_seen)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *pageHitsActor0Frame) Offer() (string, int) {
 	switch f.PC {
 	case 2:
@@ -39,6 +44,7 @@ func (f *pageHitsActor0Frame) Offer() (string, int) {
 	}
 }
 
+// Run asks the scheduler to choose a variant at each suspension point.
 func (f *pageHitsActor0Frame) Run(a *schedtest.Actor, w *pageHitsWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -51,6 +57,7 @@ func (f *pageHitsActor0Frame) Run(a *schedtest.Actor, w *pageHitsWorld) {
 	}
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *pageHitsActor0Frame) Resume(w *pageHitsWorld, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -88,14 +95,18 @@ func (f *pageHitsActor0Frame) Resume(w *pageHitsWorld, variant int) {
 	*f = pageHitsActor0Frame{PC: -1}
 }
 
+// pageHitsState pairs the shared world with each actor's saved frame.
 type pageHitsState struct {
 	World pageHitsWorld
 	A0    [4]pageHitsActor0Frame
 }
 
+// init registers the generated plan for PageHits.
 func init() {
 	schedtest.RegisterPlan(PageHits, newPageHits)
 }
+
+// newPageHits builds the plan for exploring and replaying the PageHits scenario.
 func newPageHits() schedtest.Plan[pageHitsState] {
 	var plan schedtest.Plan[pageHitsState]
 	plan.Actors = 4
@@ -219,24 +230,29 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 	return plan
 }
 
+// restoreWorld holds the shared variables of the scenario.
 type restoreWorld struct {
 	hits     int
 	recorded bool
 }
 
+// encodeRestoreWorld appends the selected fields of restoreWorld to the state key.
 func encodeRestoreWorld(w *restoreWorld, s *schedtest.State) {
 	s.Int(w.hits)
 	s.Bool(w.recorded)
 }
 
+// restoreActor0Frame holds a suspended actor. A negative PC marks completion.
 type restoreActor0Frame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *restoreActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *restoreActor0Frame) Offer() (string, int) {
 	switch f.PC {
 	case 0:
@@ -248,6 +264,7 @@ func (f *restoreActor0Frame) Offer() (string, int) {
 	}
 }
 
+// Run asks the scheduler to choose a variant at each suspension point.
 func (f *restoreActor0Frame) Run(a *schedtest.Actor, w *restoreWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -260,6 +277,7 @@ func (f *restoreActor0Frame) Run(a *schedtest.Actor, w *restoreWorld) {
 	}
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *restoreActor0Frame) Resume(w *restoreWorld, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -282,14 +300,17 @@ func (f *restoreActor0Frame) Resume(w *restoreWorld, variant int) {
 	*f = restoreActor0Frame{PC: -1}
 }
 
+// restoreActor1Frame holds a suspended actor. A negative PC marks completion.
 type restoreActor1Frame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *restoreActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *restoreActor1Frame) Offer() (string, int) {
 	switch f.PC {
 	case 0:
@@ -301,6 +322,7 @@ func (f *restoreActor1Frame) Offer() (string, int) {
 	}
 }
 
+// Run asks the scheduler to choose a variant at each suspension point.
 func (f *restoreActor1Frame) Run(a *schedtest.Actor, w *restoreWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -313,6 +335,7 @@ func (f *restoreActor1Frame) Run(a *schedtest.Actor, w *restoreWorld) {
 	}
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *restoreActor1Frame) Resume(w *restoreWorld, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -341,15 +364,19 @@ func (f *restoreActor1Frame) Resume(w *restoreWorld, variant int) {
 	*f = restoreActor1Frame{PC: -1}
 }
 
+// restoreState pairs the shared world with each actor's saved frame.
 type restoreState struct {
 	World restoreWorld
 	A0    [1]restoreActor0Frame
 	A1    [1]restoreActor1Frame
 }
 
+// init registers the generated plan for Restore.
 func init() {
 	schedtest.RegisterPlan(Restore, newRestore)
 }
+
+// newRestore builds the plan for exploring and replaying the Restore scenario.
 func newRestore() schedtest.Plan[restoreState] {
 	var plan schedtest.Plan[restoreState]
 	plan.Actors = 2

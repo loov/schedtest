@@ -8,8 +8,13 @@ import (
 // declareQueue emits channel storage with room to track waiting actors.
 func (a allocation) declareQueue(b *bytes.Buffer, actors int) {
 	fmt.Fprintf(b, `
+// %[1]s stores the channel buffer and one wait slot per actor.
 type %[1]s struct{Data [%[2]d]%[3]s;N int;Closed bool;Slots [%[4]d]schedtest.ChannelSlot[%[3]s]}
+
+// encode records the buffered values and pending transfers.
 func(v *%[1]s)encode(s *schedtest.State){s.Add("",v)}
+
+// view lets channel operations update this copy of the queue in place.
 func(v *%[1]s)view()schedtest.ChannelView[%[3]s]{
  return schedtest.ChannelView[%[3]s]{Buffer:v.Data[:],N:&v.N,Closed:&v.Closed,Slots:v.Slots[:]}
 }

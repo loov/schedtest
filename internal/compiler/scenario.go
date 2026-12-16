@@ -200,7 +200,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			a.declare(b)
 		}
 	}
-	fmt.Fprintf(b, "type %s struct{\n", world.world)
+	fmt.Fprintf(b, "\n// %[1]s holds the shared variables of the scenario.\ntype %[1]s struct{\n", world.world)
 	for _, v := range world.fields {
 		fmt.Fprintf(b, "%s %s\n", v.name, v.typ)
 	}
@@ -209,7 +209,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 		if !world.channels() {
 			s.fail(fn, "queued scenario requires a channel")
 		}
-		fmt.Fprintf(b, "func(w *%s)cancelWait(id int){\n", world.world)
+		fmt.Fprintf(b, "\n// cancelWait removes the actor from every channel queue.\nfunc(w *%s)cancelWait(id int){\n", world.world)
 		for _, a := range world.allocations {
 			if a.channel {
 				fmt.Fprintf(b, "w.%s.view().Cancel(id)\n", a.field)
@@ -289,7 +289,7 @@ func (q *scenario) dispatch(b *bytes.Buffer, body func(group, string) string) {
 func (q *scenario) write(b *bytes.Buffer) {
 	p := q.groups[0].actor
 	state := lowerFirst(q.name) + "State"
-	fmt.Fprintf(b, "type %s struct{World %s\n", state, p.snapshot())
+	fmt.Fprintf(b, "\n// %[1]s pairs the shared world with each actor's saved frame.\ntype %[1]s struct{World %s\n", state, p.snapshot())
 	for j, g := range q.groups {
 		if g.delay != 0 {
 			fmt.Fprintf(b, "Timer%d time.Duration\n", g.start)
@@ -297,9 +297,9 @@ func (q *scenario) write(b *bytes.Buffer) {
 		fmt.Fprintf(b, "A%d [%d]%sFrame\n", j, g.n, g.actor.name)
 	}
 	if q.setup {
-		fmt.Fprintf(b, "}\nfunc init(){schedtest.RegisterPlan(%s,new%s)\n", q.name, upperFirst(q.name))
+		fmt.Fprintf(b, "}\n\n// init registers the generated plan for %[1]s.\nfunc init(){schedtest.RegisterPlan(%[1]s,new%s)\n", q.name, upperFirst(q.name))
 	}
-	fmt.Fprintf(b, "}\nfunc new%s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", upperFirst(q.name), state, state, q.count)
+	fmt.Fprintf(b, "}\n\n// new%[1]s builds the plan for exploring and replaying the %[1]s scenario.\nfunc new%[1]s() schedtest.Plan[%s]{\nvar plan schedtest.Plan[%s]\nplan.Actors=%d\n", upperFirst(q.name), state, state, q.count)
 	for _, a := range p.allocations {
 		if a.initial != 0 {
 			fmt.Fprintf(b, "plan.Initial.World.%s.N=%d\n", a.field, a.initial)

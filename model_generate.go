@@ -50,7 +50,7 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 		b.WriteString("import \"github.com/loov/schedtest\"\n")
 		prefix = "schedtest."
 	}
-	b.WriteString("func init(){\n")
+	b.WriteString("\n// init registers compiled instruction blocks for the scenarios in this package.\nfunc init(){\n")
 	for _, key := range slices.Sorted(maps.Keys(blocks)) {
 		fmt.Fprintf(&b, "%sRegisterBlock(%q,func(e *%sExecutor,pc *int,r,k []int64){\n", prefix, key, prefix)
 		for _, op := range blocks[key] {

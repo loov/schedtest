@@ -72,9 +72,9 @@ func (a allocation) declare(b *bytes.Buffer) {
 		a.declareChannel(b)
 		return
 	}
-	fmt.Fprintf(b, "type %s struct{Data [%d]%s; N int}\n", a.typ, a.size, a.elem)
-	fmt.Fprintf(b, "func(v *%s) append(value %s){if v.N>=len(v.Data){panic(\"schedtest: allocation bound exceeded\")};v.Data[v.N]=value;v.N++}\n", a.typ, a.elem)
-	fmt.Fprintf(b, "func(v *%s) encode(s *schedtest.State){s.Int(v.N);for i:=range v.N{s.%s(v.Data[i])}}\n", a.typ, strings.ToUpper(a.elem[:1])+a.elem[1:])
+	fmt.Fprintf(b, "\n// %[1]s stores a bounded slice and its current length.\ntype %[1]s struct{Data [%d]%s; N int}\n", a.typ, a.size, a.elem)
+	fmt.Fprintf(b, "\n// append adds a value or panics if it would exceed the allocation bound.\nfunc(v *%s) append(value %s){if v.N>=len(v.Data){panic(\"schedtest: allocation bound exceeded\")};v.Data[v.N]=value;v.N++}\n", a.typ, a.elem)
+	fmt.Fprintf(b, "\n// encode records the length and only the occupied elements.\nfunc(v *%s) encode(s *schedtest.State){s.Int(v.N);for i:=range v.N{s.%s(v.Data[i])}}\n", a.typ, strings.ToUpper(a.elem[:1])+a.elem[1:])
 }
 
 // writeShared emits a shared field using its copyable representation.

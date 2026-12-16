@@ -55,7 +55,7 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 			fmt.Fprintf(s.report, "%s: %s gates native method entry\n", s.position(fn), wrapper)
 		}
 		var args []string
-		fmt.Fprintf(&body, "func %s(a *schedtest.Actor, w *%s", wrapper, s.Native)
+		fmt.Fprintf(&body, "\n// %[1]s schedules the native call before it takes the lock.\nfunc %[1]s(a *schedtest.Actor, w *%s", wrapper, s.Native)
 		for i := range sig.Params().Len() {
 			name := fmt.Sprintf("arg%d", i)
 			args = append(args, name)

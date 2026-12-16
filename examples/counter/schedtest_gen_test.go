@@ -4,21 +4,25 @@ package counter
 
 import "github.com/loov/schedtest"
 
+// encodeStock appends the selected fields of Stock to the state key.
 func encodeStock(w *Stock, s *schedtest.State) {
 	s.Int(w.OnHand)
 	s.Int(w.Returns)
 }
 
+// returnItemFrame holds a suspended actor. A negative PC marks completion.
 type returnItemFrame struct {
 	PC        int
 	V0_onHand int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *returnItemFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_onHand)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *returnItemFrame) Offer() (string, int) {
 	switch f.PC {
 	case 2:
@@ -34,6 +38,7 @@ func (f *returnItemFrame) Offer() (string, int) {
 	}
 }
 
+// Run asks the scheduler to choose a variant at each suspension point.
 func (f *returnItemFrame) Run(a *schedtest.Actor, w *Stock) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -46,6 +51,7 @@ func (f *returnItemFrame) Run(a *schedtest.Actor, w *Stock) {
 	}
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *returnItemFrame) Resume(w *Stock, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -83,16 +89,19 @@ func (f *returnItemFrame) Resume(w *Stock, variant int) {
 	*f = returnItemFrame{PC: -1}
 }
 
+// recountFrame holds a suspended actor. A negative PC marks completion.
 type recountFrame struct {
 	PC   int
 	V0_n int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *recountFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_n)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *recountFrame) Offer() (string, int) {
 	switch f.PC {
 	case 1:
@@ -106,6 +115,7 @@ func (f *recountFrame) Offer() (string, int) {
 	}
 }
 
+// Run asks the scheduler to choose a variant at each suspension point.
 func (f *recountFrame) Run(a *schedtest.Actor, w *Stock) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -118,6 +128,7 @@ func (f *recountFrame) Run(a *schedtest.Actor, w *Stock) {
 	}
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *recountFrame) Resume(w *Stock, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")

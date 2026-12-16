@@ -4,6 +4,7 @@ package barrier
 
 import "github.com/loov/schedtest"
 
+// poolSnapshot holds shared data and synchronization state by value.
 type poolSnapshot struct {
 	stats     schedtest.RWLockState
 	done      schedtest.CounterState
@@ -13,16 +14,20 @@ type poolSnapshot struct {
 	reported  int
 }
 
+// EncodeState records shared data and synchronization state for replay.
 func (w *poolSnapshot) EncodeState(s *schedtest.State) { s.Add("world", w) }
 
+// poolWorkFrame holds a suspended actor. A negative PC marks completion.
 type poolWorkFrame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *poolWorkFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *poolWorkFrame) Run(a *schedtest.Actor, w *poolSnapshot, id int) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -34,6 +39,8 @@ func (f *poolWorkFrame) Run(a *schedtest.Actor, w *poolSnapshot, id int) {
 		f.Resume(w, id, v)
 	}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *poolWorkFrame) Offer(w *poolSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 2:
@@ -48,6 +55,8 @@ func (f *poolWorkFrame) Offer(w *poolSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *poolWorkFrame) Resume(w *poolSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -95,16 +104,19 @@ func (f *poolWorkFrame) Resume(w *poolSnapshot, id, variant int) {
 	*f = poolWorkFrame{PC: -1}
 }
 
+// poolReportFrame holds a suspended actor. A negative PC marks completion.
 type poolReportFrame struct {
 	PC   int
 	V0_n int64
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *poolReportFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Uint64(uint64(f.V0_n))
 }
 
+// Run waits for each operation to become ready before resuming the actor.
 func (f *poolReportFrame) Run(a *schedtest.Actor, w *poolSnapshot, id int) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -116,6 +128,8 @@ func (f *poolReportFrame) Run(a *schedtest.Actor, w *poolSnapshot, id int) {
 		f.Resume(w, id, v)
 	}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *poolReportFrame) Offer(w *poolSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 2:
@@ -132,6 +146,8 @@ func (f *poolReportFrame) Offer(w *poolSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *poolReportFrame) Resume(w *poolSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -172,12 +188,14 @@ func (f *poolReportFrame) Resume(w *poolSnapshot, id, variant int) {
 	*f = poolReportFrame{PC: -1}
 }
 
+// batchState pairs the shared world with each actor's saved frame.
 type batchState struct {
 	World poolSnapshot
 	A0    [2]poolWorkFrame
 	A1    [1]poolReportFrame
 }
 
+// newBatch builds the plan for exploring and replaying the Batch scenario.
 func newBatch() schedtest.Plan[batchState] {
 	var plan schedtest.Plan[batchState]
 	plan.Actors = 3

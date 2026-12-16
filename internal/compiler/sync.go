@@ -16,7 +16,7 @@ func (p *program) snapshot() string {
 // writeSnapshot emits the shared fields with locks and waiters represented as
 // values.
 func (p *program) writeSnapshot(b *bytes.Buffer) {
-	fmt.Fprintf(b, "type %s struct{\n", p.snapshot())
+	fmt.Fprintf(b, "\n// %[1]s holds shared data and synchronization state by value.\ntype %[1]s struct{\n", p.snapshot())
 	for _, v := range p.fields {
 		typ := v.typ
 		if t := primitiveType[typ]; t != "" {
@@ -69,14 +69,14 @@ func (p *program) writeResumeHeader(b *bytes.Buffer, name string, withID bool) {
 	if withID {
 		id, args = "id,", "w,id"
 	}
-	fmt.Fprintf(b, "func(f *%s) Resume(w *%s,%svariant int){\n", name, p.snapshot(), id)
+	fmt.Fprintf(b, "\n// Resume applies the selected variant and stops at the next gate or return.\nfunc(f *%s) Resume(w *%s,%svariant int){\n", name, p.snapshot(), id)
 	fmt.Fprintf(b, "if _,n:=f.Offer(%s);variant<0||variant>=n{panic(\"invalid variant\")}\n", args)
 }
 
 // writeSyncResume emits the state changes that complete a synchronization
 // gate.
 func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
-	fmt.Fprintf(b, "func(f *%s) Offer(w *%s,id int)(string,int){switch f.PC{\n", name, p.snapshot())
+	fmt.Fprintf(b, "\n// Offer reports the pending operation and its enabled choice count.\nfunc(f *%s) Offer(w *%s,id int)(string,int){switch f.PC{\n", name, p.snapshot())
 	for pc, i := range p.code {
 		if i.gate() {
 			fmt.Fprintf(b, "case %d:%s\n", p.pc(pc), p.syncOffer(i))

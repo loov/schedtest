@@ -28,11 +28,11 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 	}
 	p.writeSnapshot(b)
 	if p.extended {
-		fmt.Fprintf(b, "func(w *%s)EncodeState(s *schedtest.State){s.Add(\"world\",w)}\n", p.snapshot())
+		fmt.Fprintf(b, "\n// EncodeState records shared data and synchronization state for replay.\nfunc(w *%s)EncodeState(s *schedtest.State){s.Add(\"world\",w)}\n", p.snapshot())
 		return
 	}
 	name := p.worldType()
-	fmt.Fprintf(b, "type %s struct{\n", name)
+	fmt.Fprintf(b, "\n// %[1]s uses scheduler-controlled locks during replay.\ntype %[1]s struct{\n", name)
 	mu := ""
 	for _, v := range p.fields {
 		typ := v.typ
@@ -45,7 +45,7 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 		}
 		fmt.Fprintf(b, "%s %s\n", v.name, typ)
 	}
-	fmt.Fprintf(b, "}\nfunc new%s(r *schedtest.Run)*%s{ w:=new(%s)\n", upperFirst(name), name, name)
+	fmt.Fprintf(b, "}\n\n// new%[1]s binds the world's synchronization objects to r.\nfunc new%[1]s(r *schedtest.Run)*%s{ w:=new(%s)\n", upperFirst(name), name, name)
 	for _, v := range p.fields {
 		if v.typ == "sync.Mutex" {
 			fmt.Fprintf(b, "w.%s=r.NewMutex(%q)\n", v.name, v.name)
@@ -57,7 +57,7 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 		}
 	}
 	b.WriteString("return w}\n")
-	fmt.Fprintf(b, "func(w *%s) EncodeState(s *schedtest.State){\n", name)
+	fmt.Fprintf(b, "\n// EncodeState records the data fields. The scheduler tracks locks separately.\nfunc(w *%s) EncodeState(s *schedtest.State){\n", name)
 	for _, v := range p.fields {
 		if !strings.HasPrefix(v.typ, "sync.") {
 			p.writeShared(b, v)
@@ -84,11 +84,11 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 			break
 		}
 	}
-	fmt.Fprintf(b, "\ntype %s struct{ PC %s\n", name, pcType)
+	fmt.Fprintf(b, "\n// %[1]s holds a suspended actor. A negative PC marks completion.\ntype %[1]s struct{ PC %s\n", name, pcType)
 	for _, v := range p.locals {
 		fmt.Fprintf(b, "%s %s\n", v.name, v.typ)
 	}
-	fmt.Fprintf(b, "}\nfunc (f *%s) EncodeState(s *schedtest.State){ s.Int(int(f.PC))\n", name)
+	fmt.Fprintf(b, "}\n\n// EncodeState appends the saved continuation to the state key.\nfunc (f *%s) EncodeState(s *schedtest.State){ s.Int(int(f.PC))\n", name)
 	for _, v := range p.locals {
 		p.writeValue(b, "f", v)
 	}
@@ -102,7 +102,7 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 		p.writeResumable(b, name)
 		return
 	}
-	fmt.Fprintf(b, "func(f *%s) Run(a *schedtest.Actor,w *%s){a.Track(f)\n", name, p.worldType())
+	fmt.Fprintf(b, "\n// Run executes the actor using scheduler-controlled synchronization.\nfunc(f *%s) Run(a *schedtest.Actor,w *%s){a.Track(f)\n", name, p.worldType())
 	p.writeTemps(b)
 	b.WriteString("for f.PC>=0 {switch f.PC {\n")
 	for pc, i := range p.code {
@@ -129,7 +129,7 @@ func (p *program) writeAwaitLoop(b *bytes.Buffer, name string) {
 	} else if p.queued {
 		init, args = "id:=a.Index()\n", "w,id"
 	}
-	fmt.Fprintf(b, "\nfunc(f *%s) Run(a *schedtest.Actor,w *%s%s){a.Track(f)\n%s", name, p.snapshot(), params, init)
+	fmt.Fprintf(b, "\n// Run waits for each operation to become ready before resuming the actor.\nfunc(f *%s) Run(a *schedtest.Actor,w *%s%s){a.Track(f)\n%s", name, p.snapshot(), params, init)
 	fmt.Fprintf(b, ` for f.PC>=0{
  label,_:=f.Offer(%[1]s)
  v:=a.Await(label,func()int{_,n:=f.Offer(%[1]s);return n})
@@ -178,7 +178,7 @@ func (p *program) writeResumable(b *bytes.Buffer, name string) {
 			args += ",id int"
 		}
 	}
-	fmt.Fprintf(b, "\nfunc(f *%s) Offer(%s) (string,int){ switch f.PC{\n", name, args)
+	fmt.Fprintf(b, "\n// Offer reports the pending operation and its enabled choice count.\nfunc(f *%s) Offer(%s) (string,int){ switch f.PC{\n", name, args)
 	for pc, i := range p.code {
 		if len(i.cases) > 0 {
 			fmt.Fprintf(b, "case %d:\n", swap(pc))
@@ -199,6 +199,7 @@ func (p *program) writeResumable(b *bytes.Buffer, name string) {
 		p.writeResumeHeader(b, name, p.queued)
 	} else {
 		fmt.Fprintf(b, `
+// Run asks the scheduler to choose a variant at each suspension point.
 func(f *%s) Run(a *schedtest.Actor,w *%s){
  a.Track(f)
  for f.PC>=0{
@@ -209,10 +210,11 @@ func(f *%s) Run(a *schedtest.Actor,w *%s){
  }
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func(f *%s) Resume(w *%s, variant int){
 `, name, p.world, name, p.world)
 		if p.recordsIndices() {
-			fmt.Fprintf(b, "f.resume(w,variant,nil)}\nfunc(f *%s)resume(w *%s,variant int,j *schedtest.Journal){\n", name, p.world)
+			fmt.Fprintf(b, "f.resume(w,variant,nil)}\n\n// resume records indexed writes when the search supplies a journal.\nfunc(f *%s)resume(w *%s,variant int,j *schedtest.Journal){\n", name, p.world)
 		}
 		b.WriteString("if _,n:=f.Offer();variant<0||variant>=n{panic(\"invalid variant\")}\n")
 	}

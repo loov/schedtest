@@ -7,6 +7,7 @@ import (
 	"time"
 )
 
+// bufferSnapshot holds shared data and synchronization state by value.
 type bufferSnapshot struct {
 	mu            schedtest.LockState
 	ready         schedtest.Waiters
@@ -20,6 +21,8 @@ type bufferSnapshot struct {
 	stoppedAt     int
 	stoppedWrites [2]int
 }
+
+// bufferControlled uses scheduler-controlled locks during replay.
 type bufferControlled struct {
 	mu            *schedtest.Mutex
 	ready         *schedtest.Cond
@@ -34,6 +37,7 @@ type bufferControlled struct {
 	stoppedWrites [2]int
 }
 
+// newBufferControlled binds the world's synchronization objects to r.
 func newBufferControlled(r *schedtest.Run) *bufferControlled {
 	w := new(bufferControlled)
 	w.mu = r.NewMutex("mu")
@@ -41,6 +45,8 @@ func newBufferControlled(r *schedtest.Run) *bufferControlled {
 	w.space = w.mu.NewCond("space")
 	return w
 }
+
+// EncodeState records the data fields. The scheduler tracks locks separately.
 func (w *bufferControlled) EncodeState(s *schedtest.State) {
 	s.Int(w.writers)
 	for i0 := range w.written {
@@ -70,17 +76,21 @@ func (w *bufferControlled) EncodeState(s *schedtest.State) {
 	}
 }
 
+// bufferWriteFrame holds a suspended actor. A negative PC marks completion.
 type bufferWriteFrame struct {
 	PC        int
 	V0_column int
 	V1_row    int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *bufferWriteFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_column)
 	s.Int(f.V1_row)
 }
+
+// Run executes the actor using scheduler-controlled synchronization.
 func (f *bufferWriteFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -148,6 +158,8 @@ func (f *bufferWriteFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	}
 	*f = bufferWriteFrame{PC: -1}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *bufferWriteFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 9:
@@ -162,6 +174,8 @@ func (f *bufferWriteFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *bufferWriteFrame) Resume(w *bufferSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -243,13 +257,17 @@ func (f *bufferWriteFrame) Resume(w *bufferSnapshot, id, variant int) {
 	*f = bufferWriteFrame{PC: -1}
 }
 
+// bufferReadFrame holds a suspended actor. A negative PC marks completion.
 type bufferReadFrame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *bufferReadFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
+
+// Run executes the actor using scheduler-controlled synchronization.
 func (f *bufferReadFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -303,6 +321,8 @@ func (f *bufferReadFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	}
 	*f = bufferReadFrame{PC: -1}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *bufferReadFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 1:
@@ -317,6 +337,8 @@ func (f *bufferReadFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *bufferReadFrame) Resume(w *bufferSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -384,12 +406,14 @@ func (f *bufferReadFrame) Resume(w *bufferSnapshot, id, variant int) {
 	*f = bufferReadFrame{PC: -1}
 }
 
+// transferState pairs the shared world with each actor's saved frame.
 type transferState struct {
 	World bufferSnapshot
 	A0    [2]bufferWriteFrame
 	A1    [2]bufferReadFrame
 }
 
+// newTransfer builds the plan for exploring and replaying the Transfer scenario.
 func newTransfer() schedtest.Plan[transferState] {
 	var plan schedtest.Plan[transferState]
 	plan.Actors = 4
@@ -611,13 +635,17 @@ func newTransfer() schedtest.Plan[transferState] {
 	return plan
 }
 
+// bufferCancelFrame holds a suspended actor. A negative PC marks completion.
 type bufferCancelFrame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *bufferCancelFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
+
+// Run executes the actor using scheduler-controlled synchronization.
 func (f *bufferCancelFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -653,6 +681,8 @@ func (f *bufferCancelFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	}
 	*f = bufferCancelFrame{PC: -1}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *bufferCancelFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 0:
@@ -663,6 +693,8 @@ func (f *bufferCancelFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *bufferCancelFrame) Resume(w *bufferSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -707,13 +739,17 @@ func (f *bufferCancelFrame) Resume(w *bufferSnapshot, id, variant int) {
 	*f = bufferCancelFrame{PC: -1}
 }
 
+// bufferTimeoutFrame holds a suspended actor. A negative PC marks completion.
 type bufferTimeoutFrame struct {
 	PC int8
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *bufferTimeoutFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
+
+// Run executes the actor using scheduler-controlled synchronization.
 func (f *bufferTimeoutFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -749,6 +785,8 @@ func (f *bufferTimeoutFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	}
 	*f = bufferTimeoutFrame{PC: -1}
 }
+
+// Offer reports the pending operation and its enabled choice count.
 func (f *bufferTimeoutFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 0:
@@ -759,6 +797,8 @@ func (f *bufferTimeoutFrame) Offer(w *bufferSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
+
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *bufferTimeoutFrame) Resume(w *bufferSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -803,6 +843,7 @@ func (f *bufferTimeoutFrame) Resume(w *bufferSnapshot, id, variant int) {
 	*f = bufferTimeoutFrame{PC: -1}
 }
 
+// interruptibleState pairs the shared world with each actor's saved frame.
 type interruptibleState struct {
 	World  bufferSnapshot
 	A0     [2]bufferWriteFrame
@@ -812,6 +853,7 @@ type interruptibleState struct {
 	A3     [1]bufferTimeoutFrame
 }
 
+// newInterruptible builds the plan for exploring and replaying the Interruptible scenario.
 func newInterruptible() schedtest.Plan[interruptibleState] {
 	var plan schedtest.Plan[interruptibleState]
 	plan.Actors = 6

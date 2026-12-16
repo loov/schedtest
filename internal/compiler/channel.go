@@ -23,15 +23,22 @@ func (p *program) channels() bool {
 func (a allocation) declareChannel(b *bytes.Buffer) {
 	method := strings.ToUpper(a.elem[:1]) + a.elem[1:]
 	fmt.Fprintf(b, `
+// %[1]s keeps the channel buffer and closed flag in the copied world.
 type %[1]s struct{Data [%[2]d]%[3]s;N int;Closed bool}
+
+// encode records the closed flag and buffered values in receive order.
 func(v *%[1]s)encode(s *schedtest.State){
  s.Bool(v.Closed);s.Int(v.N)
  for i:=range v.N{s.%[4]s(v.Data[i])}
 }
+
+// send queues x after the scheduler has selected a ready send.
 func(v *%[1]s)send(x %[3]s){
  if v.Closed{panic("send on closed channel")}
  v.Data[v.N]=x;v.N++
 }
+
+// receive removes the oldest value or returns zero for a drained channel.
 func(v *%[1]s)receive()%[3]s{
  var zero %[3]s
  if v.N==0{return zero}
@@ -40,6 +47,8 @@ func(v *%[1]s)receive()%[3]s{
  v.Data[v.N]=zero
  return x
 }
+
+// close rejects further sends and leaves buffered values available.
 func(v *%[1]s)close(){
  if v.Closed{panic("close of closed channel")}
  v.Closed=true

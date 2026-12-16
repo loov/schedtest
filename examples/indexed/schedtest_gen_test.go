@@ -4,11 +4,13 @@ package indexed
 
 import "github.com/loov/schedtest"
 
+// latencyWorld holds the shared variables of the scenario.
 type latencyWorld struct {
 	buckets [4097]int
 	status  string
 }
 
+// encodeLatencyWorld appends the selected fields of latencyWorld to the state key.
 func encodeLatencyWorld(w *latencyWorld, s *schedtest.State) {
 	for i0 := range w.buckets {
 		_ = i0
@@ -17,16 +19,19 @@ func encodeLatencyWorld(w *latencyWorld, s *schedtest.State) {
 	s.String(w.status)
 }
 
+// latencyActor0Frame holds a suspended actor. A negative PC marks completion.
 type latencyActor0Frame struct {
 	PC       int
 	V0_speed int
 }
 
+// EncodeState appends the saved continuation to the state key.
 func (f *latencyActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_speed)
 }
 
+// Offer reports the pending operation and its enabled choice count.
 func (f *latencyActor0Frame) Offer() (string, int) {
 	switch f.PC {
 	case 1:
@@ -44,6 +49,7 @@ func (f *latencyActor0Frame) Offer() (string, int) {
 	}
 }
 
+// Run asks the scheduler to choose a variant at each suspension point.
 func (f *latencyActor0Frame) Run(a *schedtest.Actor, w *latencyWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
@@ -56,9 +62,12 @@ func (f *latencyActor0Frame) Run(a *schedtest.Actor, w *latencyWorld) {
 	}
 }
 
+// Resume applies the selected variant and stops at the next gate or return.
 func (f *latencyActor0Frame) Resume(w *latencyWorld, variant int) {
 	f.resume(w, variant, nil)
 }
+
+// resume records indexed writes when the search supplies a journal.
 func (f *latencyActor0Frame) resume(w *latencyWorld, variant int, j *schedtest.Journal) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
@@ -101,14 +110,18 @@ func (f *latencyActor0Frame) resume(w *latencyWorld, variant int, j *schedtest.J
 	*f = latencyActor0Frame{PC: -1}
 }
 
+// latencyState pairs the shared world with each actor's saved frame.
 type latencyState struct {
 	World latencyWorld
 	A0    [3]latencyActor0Frame
 }
 
+// init registers the generated plan for Latency.
 func init() {
 	schedtest.RegisterPlan(Latency, newLatency)
 }
+
+// newLatency builds the plan for exploring and replaying the Latency scenario.
 func newLatency() schedtest.Plan[latencyState] {
 	var plan schedtest.Plan[latencyState]
 	plan.Actors = 3
