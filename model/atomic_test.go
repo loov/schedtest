@@ -13,10 +13,10 @@ func TestAtomic(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var count atomic.Int32
 		var won atomic.Bool
-		var status uint32
+		var status atomic.Uint32
 		count.Store(2147483647)
 		s.Go("update", func() {
-			defer atomic.StoreUint32(&status, 7)
+			defer status.Store(7)
 			if count.Add(1) != -2147483648 || count.Swap(2) != -2147483648 {
 				panic("wrap")
 			}
@@ -26,7 +26,7 @@ func TestAtomic(t *testing.T) {
 			won.Store(true)
 		})
 		s.Go("observe", func() {
-			if atomic.LoadUint32(&status) == 7 && (!won.Load() || count.Load() != 1) {
+			if status.Load() == 7 && (!won.Load() || count.Load() != 1) {
 				panic("publication")
 			}
 		})

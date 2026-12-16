@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 )
 
 // Each instruction has one successor, or two for a branch. A negative
@@ -108,8 +109,8 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			p.fail(fn, "expected a shared struct")
 		}
 		locks, conds := 0, 0
-		for i := range st.NumFields() {
-			f := st.Field(i)
+		for f := range st.Fields() {
+			f := f
 			if f.Embedded() || f.Name() == "_" {
 				p.fail(fn, "unsupported embedded or blank field")
 			}
@@ -171,8 +172,8 @@ func (p *program) emit(i instruction) int {
 }
 
 func (p *program) block(b *ast.BlockStmt, next, exit int) int {
-	for i := len(b.List) - 1; i >= 0; i-- {
-		next = p.lowerStmt(b.List[i], next, exit)
+	for _, v := range slices.Backward(b.List) {
+		next = p.lowerStmt(v, next, exit)
 	}
 	return next
 }

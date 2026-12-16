@@ -51,8 +51,7 @@ func TestMPSCrsMC(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(schedtest.Options{})
-	var violation schedtest.Violation
-	if !errors.As(err, &violation) {
+	if _, ok := errors.AsType[schedtest.Violation](err); !ok {
 		t.Fatal(err)
 	}
 	replay, e := m.ReplayNative(t, err)

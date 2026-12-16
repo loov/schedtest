@@ -93,7 +93,7 @@ func TestLiveAcrossStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frame := strings.Split(strings.Split(string(code), "type runFrame")[1], "func ")[0]
+	frame, _, _ := strings.Cut(strings.Split(string(code), "type runFrame")[1], "func ")
 	if strings.Contains(frame, "tmp") || !strings.Contains(frame, "old") || !bytes.Contains(code, []byte("f.V1_old = 0")) {
 		t.Fatal(string(code))
 	}

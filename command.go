@@ -67,8 +67,7 @@ func (p *panicFailure) Error() string { return p.message + "\n" + p.stack }
 // and stack addresses when matching across processes or engines.
 func failureSignature(err error) string {
 	text := err.Error()
-	var p *panicFailure
-	if errors.As(err, &p) {
+	if p, ok := errors.AsType[*panicFailure](err); ok {
 		text = strings.TrimSuffix(text, "\n"+p.stack)
 	}
 	return fmt.Sprintf("%T %s", err, text)

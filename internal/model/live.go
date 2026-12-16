@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 import "golang.org/x/tools/go/ssa"
 
 // A suspension can leave callers parked on their call instructions.
@@ -21,8 +23,8 @@ func (f *function) liveness() {
 	}
 	for changed := true; changed; {
 		changed = false
-		for i := len(f.fn.Blocks) - 1; i >= 0; i-- {
-			block := f.fn.Blocks[i]
+		for _, block := range slices.Backward(f.fn.Blocks) {
+
 			clear(work)
 			for _, succ := range block.Succs {
 				for j, w := range f.live[f.start[succ]] {
@@ -42,8 +44,8 @@ func (f *function) liveness() {
 					}
 				}
 			}
-			for j := len(block.Instrs) - 1; j >= 0; j-- {
-				ins := block.Instrs[j]
+			for j, ins := range slices.Backward(block.Instrs) {
+
 				if v, ok := ins.(ssa.Value); ok {
 					slot := f.slots[v]
 					work[slot/64] &^= 1 << (slot % 64)

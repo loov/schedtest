@@ -423,8 +423,8 @@ func checkValue(t reflect.Type) error {
 	case reflect.Array:
 		return checkValue(t.Elem())
 	case reflect.Struct:
-		for i := range t.NumField() {
-			f := t.Field(i)
+		for f := range t.Fields() {
+			f := f
 			if err := checkValue(f.Type); err != nil {
 				return fmt.Errorf("%s: %w", f.Name, err)
 			}

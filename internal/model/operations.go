@@ -47,8 +47,8 @@ func historyWidth(t reflect.Type) int {
 			return 1
 		}
 		n := 0
-		for i := range t.NumField() {
-			field := t.Field(i)
+		for field := range t.Fields() {
+			field := field
 			if !field.IsExported() {
 				panic("history fields must be exported")
 			}
@@ -110,8 +110,8 @@ func (p *program) unpackOperation(dst reflect.Value, x word) {
 				data = data[1:]
 				return
 			}
-			for i := range v.NumField() {
-				decode(v.Field(i))
+			for _, field := range v.Fields() {
+				decode(field)
 			}
 			return
 		case reflect.Array:

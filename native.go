@@ -108,12 +108,10 @@ func sameOutcome(want, got error) bool {
 	if got == nil {
 		return false
 	}
-	var failure *Failure
-	if errors.As(got, &failure) {
+	if failure, ok := errors.AsType[*Failure](got); ok {
 		got = failure.Cause
 	}
-	var p *panicFailure
-	if errors.As(got, &p) {
+	if p, ok := errors.AsType[*panicFailure](got); ok {
 		message := strings.TrimPrefix(p.message, "panic: ")
 		if reason, ok := strings.CutPrefix(message, "invariant failed at "); ok {
 			var v Violation

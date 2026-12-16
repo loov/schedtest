@@ -359,7 +359,7 @@ func width(t types.Type) word {
 
 func offset(t *types.Struct, field int) word {
 	var n word
-	for i := 0; i < field; i++ {
+	for i := range field {
 		n += width(t.Field(i).Type())
 		if n > maxWords {
 			panic("struct exceeds model allocation limit")

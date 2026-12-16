@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/types"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -72,8 +73,8 @@ func (s *image) stack(t *thread) string {
 		t = &live
 	}
 	var b strings.Builder
-	for i := len(t.frames) - 1; i >= 0; i-- {
-		f := t.frames[i]
+	for _, f := range slices.Backward(t.frames) {
+
 		if b.Len() > 0 {
 			b.WriteString(" ← ")
 		}

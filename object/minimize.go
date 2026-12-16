@@ -42,8 +42,7 @@ func (spec Spec[C, S, I, O]) Minimize(c Case[C, I], opts schedtest.Options, shri
 		if !errors.As(err, &other) {
 			return false
 		}
-		var v schedtest.Violation
-		if errors.As(failure.Cause, &v) {
+		if v, ok := errors.AsType[schedtest.Violation](failure.Cause); ok {
 			return errors.Is(other.Cause, v)
 		}
 		switch failure.Cause.(type) {

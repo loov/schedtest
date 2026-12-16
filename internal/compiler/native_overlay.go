@@ -133,8 +133,8 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 			fmt.Fprintf(&encode, "%sState.Add(%q,%s);", prefix, name, name)
 		}
 	}
-	for i := range sig.Results().Len() {
-		results = append(results, types.TypeString(sig.Results().At(i).Type(), qualify))
+	for v := range sig.Results().Variables() {
+		results = append(results, types.TypeString(v.Type(), qualify))
 	}
 	var locals []string
 	for id, obj := range s.info.Defs {
