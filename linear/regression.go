@@ -1,4 +1,4 @@
-package object
+package linear
 
 import (
 	"fmt"
@@ -41,13 +41,13 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 	}
 	var buf strings.Builder
 	fmt.Fprintf(&buf, `package %s
- import("testing"; "github.com/loov/schedtest"; "github.com/loov/schedtest/object")
+ import("testing"; "github.com/loov/schedtest"; "github.com/loov/schedtest/linear")
  func %s(t *testing.T) {
- c:=object.Case[%s,%s]{Config:`, pkg, test, ct.Name(), it.Name())
+ c:=linear.Case[%s,%s]{Config:`, pkg, test, ct.Name(), it.Name())
 	if err := literal(&buf, pkg, reflect.ValueOf(c.Config)); err != nil {
 		return err
 	}
-	fmt.Fprintf(&buf, ",Actors: []object.Script[%s]{\n", it.Name())
+	fmt.Fprintf(&buf, ",Actors: []linear.Script[%s]{\n", it.Name())
 	for _, script := range c.Actors {
 		buf.WriteString("{")
 		for _, choices := range script {

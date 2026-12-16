@@ -1,5 +1,5 @@
-// Package object tests concurrent calls against a sequential specification.
-package object
+// Package linear checks concurrent calls for linearizability against a sequential specification.
+package linear
 
 import (
 	"fmt"
@@ -15,7 +15,7 @@ type Script[Input comparable] [][]Input
 // Repeat gives each actor the same choices at every call.
 func Repeat[Input comparable](actors, calls int, inputs ...Input) []Script[Input] {
 	if actors < 1 || calls < 1 || actors > 64/calls || len(inputs) == 0 {
-		panic("object: expected 1 to 64 calls and at least one input")
+		panic("linear: expected 1 to 64 calls and at least one input")
 	}
 	out := make([]Script[Input], actors)
 	for i := range out {
@@ -33,7 +33,7 @@ type Case[Config, Input comparable] struct {
 }
 
 // Spec compares the results of Setup's calls to Step. Initial builds
-// the reference state from the same configuration as the real object.
+// the reference state from the same configuration as the real implementation.
 type Spec[Config, Reference, Input, Output comparable] struct {
 	Model   schedtest.ModelConfig
 	Initial func(Config) Reference
@@ -54,28 +54,28 @@ type Plan[Config, Input comparable] struct {
 func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]) (schedtest.Machine[schedtest.ModelState], error) {
 	var zero schedtest.Machine[schedtest.ModelState]
 	if spec.Initial == nil || spec.Setup == nil || spec.Step == nil {
-		return zero, fmt.Errorf("object: missing Initial, Step or Setup")
+		return zero, fmt.Errorf("linear: missing Initial, Step or Setup")
 	}
 	p := Plan[Config, Input]{Config: c.Config, actors: len(c.Actors)}
 	if p.actors == 0 {
-		return zero, fmt.Errorf("object: no actors")
+		return zero, fmt.Errorf("linear: no actors")
 	}
 	ids := map[Input]int{}
 	n := 0
 	for i, script := range c.Actors {
 		if len(script) == 0 {
-			return zero, fmt.Errorf("object: actor %d has no calls", i)
+			return zero, fmt.Errorf("linear: actor %d has no calls", i)
 		}
 		for _, inputs := range script {
 			if n == 64 || len(inputs) == 0 {
-				return zero, fmt.Errorf("object: expected at most 64 calls, each with at least one input")
+				return zero, fmt.Errorf("linear: expected at most 64 calls, each with at least one input")
 			}
 			for _, input := range inputs {
 				id, ok := ids[input]
 				if !ok {
 					id = len(ids)
 					if id == 64 {
-						return zero, fmt.Errorf("object: more than 64 distinct inputs")
+						return zero, fmt.Errorf("linear: more than 64 distinct inputs")
 					}
 					p.inputs[id] = input
 					ids[input] = id

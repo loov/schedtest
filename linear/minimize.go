@@ -1,4 +1,4 @@
-package object
+package linear
 
 import (
 	"errors"
@@ -22,7 +22,7 @@ type Shrink[Config, Input comparable] struct {
 // schedule. The input is left intact. A successful search returns c and nil.
 func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input], opts schedtest.Options, shrink Shrink[Config, Input]) (Case[Config, Input], error) {
 	if opts.Schedule != "" || opts.Checkpoint != nil || opts.Graph != nil || opts.Replay {
-		return c, fmt.Errorf("object: minimization requires a fresh search without a graph or replay")
+		return c, fmt.Errorf("linear: minimization requires a fresh search without a graph or replay")
 	}
 	run := func(x Case[Config, Input]) error {
 		m, err := spec.Compile(x)

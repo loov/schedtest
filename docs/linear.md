@@ -1,4 +1,4 @@
-# Testing a concurrent object
+# Testing for linearizability
 
 A concurrent call can overlap another call. Linearizability asks whether
 the results match some sequential order that respects calls which already
@@ -7,7 +7,7 @@ finished before the next one began.
 Take a queue that holds at most one value. Two overlapping `TryPush`
 calls can both run, but at most one of them may succeed: whichever goes
 first in the sequential order fills the queue, and the other must report
-that it was full. The object package checks every result against a
+that it was full. The `linear` package checks every result against a
 sequential model of the queue.
 
 ```go
@@ -18,7 +18,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
-	"github.com/loov/schedtest/object"
+	"github.com/loov/schedtest/linear"
 )
 
 // Queue is a bounded FIFO queue that is safe for concurrent use.
@@ -96,12 +96,12 @@ var (
 	pop   = Call{Pop: true}
 )
 
-var queueSpec = object.Spec[int, queueModel, Call, Result]{
+var queueSpec = linear.Spec[int, queueModel, Call, Result]{
 	Initial: func(limit int) queueModel { return queueModel{limit: limit} },
 	Step:    queueModel.apply,
-	Setup: func(s *schedtest.Scenario, h *schedtest.History[Call, Result], p *object.Plan[int, Call]) {
+	Setup: func(s *schedtest.Scenario, h *schedtest.History[Call, Result], p *linear.Plan[int, Call]) {
 		q := New(p.Config)
-		object.Run(s, h, p, func(c Call) Result {
+		linear.Run(s, h, p, func(c Call) Result {
 			if c.Pop {
 				v, ok := q.TryPop()
 				return Result{Value: v, OK: ok}
@@ -112,15 +112,15 @@ var queueSpec = object.Spec[int, queueModel, Call, Result]{
 }
 
 func TestQueue(t *testing.T) {
-	c := object.Case[int, Call]{
+	c := linear.Case[int, Call]{
 		Config: 1,
-		Actors: object.Repeat(2, 1, push1, push2, pop),
+		Actors: linear.Repeat(2, 1, push1, push2, pop),
 	}
 	queueSpec.Check(t, c, schedtest.Options{})
 }
 ```
 
-`object.Spec[Config, Reference, Input, Output]` names its four types in
+`linear.Spec[Config, Reference, Input, Output]` names its four types in
 that order. Here the configuration is the queue's capacity, the
 reference is `queueModel`, the input is a `Call` and the output is its
 `Result`. `Initial` and `Setup` receive the same configuration, so the
@@ -130,7 +130,7 @@ change its arguments, which a value receiver like `apply` guarantees.
 Only the implementation in `Setup` runs on the interpreted runner. A
 struct with an operation tag, like `Call`, covers several methods.
 
-Call `object.Run` once. It schedules an input choice before each call
+Call `linear.Run` once. It schedules an input choice before each call
 and records invocation and return around the implementation. In the
 case above, each of two actors makes one call and chooses between
 pushing 1, pushing 2 and popping. To give actors different calls, list
@@ -138,7 +138,7 @@ a script per actor. The first actor below pushes 1 or 2 and then pops.
 The second pops once.
 
 ```go
-c.Actors = []object.Script[Call]{
+c.Actors = []linear.Script[Call]{
 	{{push1, push2}, {pop}},
 	{{pop}},
 }
@@ -195,7 +195,7 @@ search with the given options. Use small bounds if a successful trial
 would be expensive.
 
 ```go
-small, failure := queueSpec.Minimize(c, schedtest.Options{}, object.Shrink[int, Call]{
+small, failure := queueSpec.Minimize(c, schedtest.Options{}, linear.Shrink[int, Call]{
 	// A smaller queue fills sooner.
 	Config: func(limit int) []int {
 		if limit > 1 {

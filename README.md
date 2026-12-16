@@ -124,7 +124,7 @@ orders grows quickly with each actor and step.
 | --- | --- | --- |
 | Test existing synchronized methods without changing them | `schedtest.Check` | [Interpreted runner](docs/model.md) |
 | Run real goroutines and mark the steps myself | `schedtest.Test` | [Native runner](docs/goroutines.md) |
-| Check concurrent calls against a sequential specification | `object.Spec` | [Concurrent objects](docs/object.md) |
+| Check concurrent calls against a sequential specification | `linear.Spec` | [Linearizability](docs/linear.md) |
 | Search a large scenario with a fixed layout faster | `schedgen` | [Generated runner](docs/schedgen.md) |
 | Reproduce, shrink or inspect a failure | `-schedtest.replay` | [Replay](docs/replay.md) |
 | Bound a search or make it faster | `schedtest.Options` | [Search options](docs/search.md) |

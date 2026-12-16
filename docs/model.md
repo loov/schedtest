@@ -258,7 +258,7 @@ delay have no effect on the property under test.
 
 ## Checking operation order
 
-Use [object](object.md) to generate calls from a script. For a custom
+Use [linear](linear.md) to generate calls from a script. For a custom
 scenario, record the calls directly as shown below. The checker reuses
 the sequential prefix of the previous history up to the first changed
 or overlapping call. The full-copy runner checks from the beginning.
