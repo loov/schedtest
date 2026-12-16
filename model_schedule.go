@@ -244,7 +244,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 func (p *program) nativeStep(state ModelState, id int) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	t := &p.images[state].actors[id]
+	t := &p.view(state).actors[id]
 	if id >= len(p.entryLabels) {
 		return "", false
 	}

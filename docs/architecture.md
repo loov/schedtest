@@ -118,13 +118,19 @@ keys. For small fixed heaps, it can reuse an actor
 transition after matching the continuation, choice, time and every
 heap word touched by that transition.
 
-A state key includes the heap root and each actor's live registers,
-stack, pending calls and wait status. Changed pages update the path to
-the root. The tree grows with the highest written page and shrinks
-when high pages return to zero. Backtracking reuses the saved root. Interned pages, values and
-snapshots remain in the machine until the search is discarded.
-Suspended actors share immutable frames. Each suspension point stores
-one base register set. Sparse changes refer directly to that base.
+The optimized interpreter uses the same exact key for state comparison
+and restoration. It records the heap layout and page roots, actor IDs,
+clock, timers and failure status. Each actor ID identifies a suspended
+stack and its wait and join addresses. Actors share immutable frames.
+Each suspension point stores one base register set. Sparse changes
+refer directly to that base.
+
+The interpreter keeps two decoded states for stepping and comparing
+neighbors. Backtracking or replay can reload any earlier state by ID.
+Keys, actor records, pages and other interned values stay in the machine
+for its lifetime. Changed pages update the path to the root. The tree
+grows with the highest written page and shrinks when high pages return
+to zero.
 
 When checking linearizability, the interpreter can reuse the sequential
 prefix of the previous history up to the first changed or overlapping

@@ -131,7 +131,7 @@ func fieldAt(t types.Type, offset int64) (string, types.Type) {
 func (p *program) changes(before, after ModelState) []Change {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	a, b := p.images[before], p.images[after]
+	a, b := p.view(before), p.view(after)
 	var diff []Change
 	if a.now != b.now {
 		diff = append(diff, Change{Field: "clock", Before: fmt.Sprint(a.now), After: fmt.Sprint(b.now)})

@@ -309,12 +309,12 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 // indexed actors.
 func (p *program) indexedReduction(m *Machine[ModelState]) {
 	l := p.indexed
-	p.findCaptures(p.images[m.Initial])
+	p.findCaptures(p.view(m.Initial))
 	m.Canonical = func(id ModelState) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		var buf [65]int64
-		key := p.key(p.images[id].orbitKey(nil, nil, buf[:0]))
+		key := p.key(p.view(id).orbitKey(nil, nil, buf[:0]))
 		if len(key) == 0 {
 			return id
 		}
@@ -332,7 +332,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		s := p.images[state]
+		s := p.view(state)
 		if len(s.objects) != p.fixed || len(s.timers) > 0 {
 			return true
 		}
@@ -361,7 +361,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		n := p.images[id].fork(-1)
+		n := p.view(id).fork(-1)
 		n.clearScratch()
 		return n.freeze()
 	}
@@ -374,7 +374,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 func (p *program) laneWalk() Machine[ModelState] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	root := p.images[0].fork(-1)
+	root := p.view(0).fork(-1)
 	if p.fixedEnd <= flatLimit {
 		mem := make([]int64, p.fixedEnd)
 		for addr := range p.fixedEnd {

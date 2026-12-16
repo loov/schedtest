@@ -64,9 +64,9 @@ func historyWidth(t reflect.Type) int {
 // decode unpacks the changed suffix and returns the number of calls shared
 // with the previous history.
 func (h *linearPrefix[S, I, O]) decode(p *program, state ModelState) int {
-	p.mu.RLock()
-	defer p.mu.RUnlock()
-	data := p.values[p.images[state].load(p.historyAddr)]
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	data := p.values[p.view(state).load(p.historyAddr)]
 	n := len(data) / 4
 	common := 0
 	for common < min(len(h.calls), n) {

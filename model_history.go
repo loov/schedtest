@@ -101,7 +101,7 @@ func (h *history) wake(id int) {
 func (p *program) history(events []Event) []WaitEdge {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	s := p.images[0].copyAll()
+	s := p.view(0).copyAll()
 	s.log = &history{
 		reads: map[[2]int64]int{}, writes: map[int64]int{}, last: map[int]int{}, locks: map[int64]int{}, releases: map[int64]int{},
 		woken: map[int]int{}, waits: map[int]int{}, signals: map[int64]int{},

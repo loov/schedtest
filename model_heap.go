@@ -263,8 +263,23 @@ func (p *program) indexRoots(base int64, t types.Type, count int64) {
 // collect compacts reachable allocations after setup and returns the resulting
 // layout ID.
 func (s *image) collect() int64 {
-	if len(s.objects) == s.fixed || s.failure != "" {
+	if len(s.objects) == s.fixed {
 		return 0
+	}
+	if s.failure != "" {
+		// A fault can leave invalid roots. Preserve the allocation order
+		// without following those roots so diagnostics can reload the state.
+		layout := s.trace.layout[:0]
+		for _, obj := range s.objects[s.fixed:] {
+			layout = append(layout, obj.size, s.layoutID(obj.elem))
+		}
+		s.trace.layout = layout
+		id := s.pack(layout...)
+		if s.objectLayouts[id] == nil {
+			s.objectLayouts[id] = slices.Clone(s.objects)
+			s.retained += bytesOf(s.objects)
+		}
+		return id
 	}
 	// Setup addresses never move. Visit only their reference cells
 	// and reserve space for the moving region before scanning it.

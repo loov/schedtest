@@ -82,7 +82,7 @@ func (p *program) reductions(m *Machine[ModelState]) {
 	m.Access = func(state ModelState, id int) Access {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.images[state].access(id)
+		return p.view(state).access(id)
 	}
 	if m.Delay != nil {
 		m.ClockAccess = func(state ModelState) Access {
@@ -90,7 +90,7 @@ func (p *program) reductions(m *Machine[ModelState]) {
 			defer p.mu.Unlock()
 			// Expiration can reuse a finished callback slot and enable
 			// multiple actors. Never commute across an active deadline.
-			if p.images[state].delay() > 0 {
+			if p.view(state).delay() > 0 {
 				return Access{Unknown: true}
 			}
 			return Access{Read: clockBit}
@@ -99,7 +99,7 @@ func (p *program) reductions(m *Machine[ModelState]) {
 	m.Unstarted = func(state ModelState, id int) bool {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		t := &p.images[state].actors[id]
+		t := &p.view(state).actors[id]
 		return len(t.frames) > 0 && !t.started
 	}
 	if p.children != 0 {
@@ -112,7 +112,7 @@ func (p *program) reductions(m *Machine[ModelState]) {
 	}
 	var groups []group
 	for _, g := range p.groups {
-		initial := p.images[m.Initial].actors[g.start:g.end]
+		initial := p.view(m.Initial).actors[g.start:g.end]
 		if slices.IsSortedFunc(initial, compareThreads) && compareThreads(initial[0], initial[len(initial)-1]) == 0 {
 			groups = append(groups, g)
 		}
@@ -125,7 +125,7 @@ func (p *program) reductions(m *Machine[ModelState]) {
 	m.Representative = func(state ModelState, id int) bool {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		actors := p.images[state].actors
+		actors := p.view(state).actors
 		for _, g := range groups {
 			if g.start <= id && id < g.end {
 				for _, other := range actors[g.start:id] {
@@ -140,7 +140,7 @@ func (p *program) reductions(m *Machine[ModelState]) {
 	m.Canonical = func(state ModelState) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		s := p.images[state]
+		s := p.view(state)
 		var n *image
 		for _, g := range groups {
 			if slices.IsSortedFunc(s.actors[g.start:g.end], compareThreads) {

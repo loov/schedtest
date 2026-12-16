@@ -1,6 +1,10 @@
 package schedtest
 
-import "testing"
+import (
+	"go/types"
+	"slices"
+	"testing"
+)
 
 func TestActorIdentity(t *testing.T) {
 	p := &program{actorIDs: make(map[actorKey]uint32)}
@@ -18,5 +22,69 @@ func TestActorIdentity(t *testing.T) {
 	waiting.cond = 0
 	if got := p.actorID(&waiting); got != 1 || p.savedActors[3].cond != 17 {
 		t.Fatal(got)
+	}
+}
+
+// Decoding into a reused view must restore every part of the key, even
+// when timer counts shrink and a waiter changes without moving its PC.
+func TestSnapshotViews(t *testing.T) {
+	p := &program{
+		actorCount:    2,
+		actorIDs:      make(map[actorKey]uint32),
+		states:        make(map[string]ModelState),
+		strings:       make(map[string]int64),
+		objectLayouts: map[int64][]object{0: {{base: 1, size: 2}}},
+		fixed:         1,
+		layouts:       make(map[types.Type]int64),
+		values:        [][]int64{nil},
+		tuples:        make(map[string]int64),
+		pages:         make(map[page]int64),
+	}
+	p.intern(page{})
+	p.str("")
+	state := &image{
+		program: p, objects: p.objectLayouts[0], size: 320, now: 1 << 40,
+		actors: []thread{{frameID: 300, cond: 64, mutex: 18, join: 10}, {}},
+		timers: []timer{{callback: 700, due: 1 << 47, handle: 11, period: 518, ctx: 9}, {due: 1, handle: 20}},
+	}
+	state.store(1, 13)
+	state.store(310, 27)
+	first := state.freeze()
+	next := state.fork(-1)
+	next.actors[0].cond = 0
+	next.actors[1] = thread{frameID: 500, signal: 64}
+	next.timers = nil
+	next.store(310, 0)
+	second := next.freeze()
+	next.objects = append(next.objects, object{base: 320, size: 1, elem: types.Typ[types.Int]})
+	next.size++
+	next.failure = "failed"
+	next.violation = true
+	third := next.freeze()
+	for _, id := range []ModelState{first, second, third, first, third, second, first} {
+		s := p.view(id)
+		objects, size := 1, int64(320)
+		if id == third {
+			objects, size = 2, 321
+		}
+		if len(s.objects) != objects || s.size != size || s.load(1) != 13 || s.now != 1<<40 {
+			t.Fatal(id, "lost heap or clock")
+		}
+		if id == first {
+			if s.load(310) != 27 || s.actors[0].cond != 64 || !slices.Equal(s.timers, state.timers) {
+				t.Fatal(id, "lost timer or wait")
+			}
+		} else if s.load(310) != 0 || s.actors[0].cond != 0 || s.actors[1].signal != 64 || len(s.timers) != 0 {
+			t.Fatal(id, "stale state")
+		}
+		if (id == third) != s.violation || (id == third) != (s.failure == "failed") {
+			t.Fatal(id, "wrong failure")
+		}
+		if got := s.fork(-1).freeze(); got != id {
+			t.Fatal(id, got)
+		}
+	}
+	if len(p.copies) != 0 || len(p.keys) != 3 || len(p.savedActors) != 4 {
+		t.Fatal("unexpected snapshot retention")
 	}
 }

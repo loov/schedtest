@@ -47,7 +47,11 @@ type program struct {
 	globalValues    map[*ssa.Global]int64
 	sentinels       map[*ssa.Global]int64
 	states          map[string]ModelState
-	images          []*image
+	copies          []*image // full-copy reference runner
+	keys            []string
+	actorCount      int
+	views           [2]snapshotView
+	recent          int
 	pages           map[page]int64
 	blocks          []page
 	transitions     []transitionCheck
@@ -211,25 +215,6 @@ func (p *program) save(t *thread) {
 	}
 }
 
-// freeze returns a state ID, reusing an existing snapshot when the runner
-// merges states.
-func (s *image) freeze() ModelState {
-	if s.flat != nil {
-		if s.peer != nil {
-			s.mismatch = s.difference(s.peer)
-		}
-		return s.record()
-	}
-	k := s.snapshot()
-	if id, ok := s.states[string(k)]; ok {
-		return id
-	}
-	id := s.record()
-	s.retained += int64(len(k))
-	s.states[string(k)] = id
-	return id
-}
-
 // seal commits the heap and suspended frames and returns the heap layout ID.
 func (s *image) seal() int64 {
 	layout := s.collect()
@@ -242,9 +227,6 @@ func (s *image) seal() int64 {
 	}
 	return layout
 }
-
-// snapshot seals the image and encodes its state for comparison.
-func (s *image) snapshot() []byte { return s.snapshotKey(s.seal()) }
 
 const stackBase = 1 << 40
 const maxWords = 1 << 20
@@ -489,6 +471,11 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
 	}
+	if !p.reference {
+		p.actorCount = len(s.actors)
+		p.objectLayouts[0] = s.objects[:s.fixed:s.fixed]
+		p.retained += bytesOf(p.objectLayouts[0])
+	}
 	s.expire()
 	if s.failure != "" {
 		panic(s.failure)
@@ -518,23 +505,18 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	m.CompiledBlocks = p.boundBlocks
 	m.Initial = s.freeze()
 	m.Offer = func(state ModelState, id int) (string, int) {
-		// Channel offers can evaluate operands and intern values.
-		if a.guarded {
-			p.mu.Lock()
-			defer p.mu.Unlock()
-		} else {
-			p.mu.RLock()
-			defer p.mu.RUnlock()
-		}
-		return p.images[state].offer(id)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.view(state).offer(id)
 	}
 	p.fullCopy = func() Machine[ModelState] { return build(root, ModelReference, a) }
+	peer := s.peer
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
 		defer p.mu.RUnlock()
 		n := p.retained
-		if s.peer != nil {
-			n += s.peer.retained
+		if peer != nil {
+			n += peer.retained
 		}
 		return n
 	}
@@ -543,44 +525,44 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	m.Site = func(state ModelState, id int) string {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		s := p.images[state]
+		s := p.view(state)
 		return s.stack(&s.actors[id])
 	}
 	var work workspace
-	spare := new(image)
 	m.Resume = func(state ModelState, c Choice) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		src := p.images[state]
+		src := p.view(state)
 		if src.flat == nil && !p.interpret {
-			// The program lock protects the reusable register buffers. freeze
-			// interns them before any other transition can reuse the workspace.
-			n := spare
+			// Keep the successor ready for Check and the next step. A
+			// failed fork must not leave the old ID pointing at new data.
+			dst := &p.views[p.recent^1]
+			dst.valid = false
+			n := &dst.image
 			work.fork(n, src)
 			if c.Actor >= 0 {
 				work.restore(&n.actors[c.Actor])
 			}
 			n.advanceWith(c, &work)
-			id := n.freeze()
-			if p.images[id] == n {
-				spare = new(image)
-			}
-			return id
+			dst.id = n.freeze()
+			dst.valid = true
+			p.recent ^= 1
+			return dst.id
 		}
 		n := src.fork(c.Actor)
 		n.advance(c)
 		if n.peer != nil {
 			next := n.peer.fork(c.Actor)
 			next.advance(c)
-			id := next.freeze()
-			n.peer = next.images[id]
+			next.freeze()
+			n.peer = next
 		}
 		return n.freeze()
 	}
 	m.Check = func(state ModelState) error {
-		p.mu.RLock()
-		defer p.mu.RUnlock()
-		return p.images[state].checkError()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.view(state).checkError()
 	}
 	if len(p.transitions) != 0 {
 		m.CheckTransition = p.checkTransition
@@ -589,19 +571,19 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		m.Eventually = func(state ModelState) bool {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			return p.images[state].evaluate(p.eventually) != 0
+			return p.view(state).evaluate(p.eventually) != 0
 		}
 	}
 	m.Terminal = func(state ModelState) error {
-		p.mu.RLock()
-		defer p.mu.RUnlock()
-		return p.images[state].terminal()
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.view(state).terminal()
 	}
 	if a.timed {
 		m.Delay = func(state ModelState) time.Duration {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			return p.images[state].delay()
+			return p.view(state).delay()
 		}
 	}
 	if s.flat == nil && !a.probes {
@@ -658,9 +640,10 @@ func (p *program) checkTransition(before ModelState, _ Choice, after ModelState)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for _, check := range p.transitions {
-		a := p.images[before].evaluate(check.observe)
-		b := p.images[after].evaluate(check.observe)
-		if p.images[after].evaluate(check.valid, a, b) == 0 {
+		a := p.view(before).evaluate(check.observe)
+		next := p.view(after)
+		b := next.evaluate(check.observe)
+		if next.evaluate(check.valid, a, b) == 0 {
 			return Violation(check.site)
 		}
 	}

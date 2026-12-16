@@ -26,6 +26,30 @@ func (p *program) actorID(t *thread) uint32 {
 	return id
 }
 
+// freeze returns a state ID, reusing an existing snapshot when the runner
+// merges states.
+func (s *image) freeze() ModelState {
+	if s.flat != nil {
+		if s.peer != nil {
+			s.mismatch = s.difference(s.peer)
+		}
+		return s.record()
+	}
+	k := s.snapshotKey(s.seal())
+	if id, ok := s.states[string(k)]; ok {
+		return id
+	}
+	id := ModelState(len(s.keys))
+	if int(id) != len(s.keys) {
+		panic("too many model states")
+	}
+	key := string(k)
+	s.keys = append(s.keys, key)
+	s.states[key] = id
+	s.retained += int64(len(key)) + int64(reflect.TypeFor[string]().Size())
+	return id
+}
+
 // snapshotKey encodes a sealed image. Actor count is fixed for the
 // program. All other variable-length fields have explicit boundaries.
 func (s *image) snapshotKey(layout int64) []byte {
@@ -52,4 +76,62 @@ func (s *image) snapshotKey(layout int64) []byte {
 	}
 	s.scratch = key
 	return key
+}
+
+// snapshotView holds a decoded state for repeated offers and steps.
+type snapshotView struct {
+	id    ModelState
+	valid bool
+	image
+}
+
+// view borrows a snapshot under the program lock. Keep the two most
+// recent views so diagnostics can compare a pair of states. Only keys,
+// interned actors and heap pages survive eviction from these buffers.
+func (p *program) view(id ModelState) *image {
+	if p.reference {
+		return p.copies[id]
+	}
+	v := &p.views[p.recent]
+	if !v.valid || v.id != id {
+		p.recent ^= 1
+		v = &p.views[p.recent]
+		if !v.valid || v.id != id {
+			v.decode(p, p.keys[id])
+			v.id, v.valid = id, true
+		}
+	}
+	return &v.image
+}
+
+// decode reverses snapshotKey for paged snapshots. A flat symmetry walk
+// only needs equality and never enters the state ID table.
+func (s *image) decode(p *program, key string) {
+	data := []byte(key)
+	read := func() int64 {
+		n, size := binary.Uvarint(data)
+		if size <= 0 {
+			panic("invalid snapshot key")
+		}
+		data = data[size:]
+		return int64(n)
+	}
+	*s = image{program: p, actors: s.actors, timers: s.timers[:0]}
+	s.objects = p.objectLayouts[read()]
+	s.size = read()
+	s.first = read()
+	root := read()
+	s.root, s.shift = root>>5, uint8(root&31)
+	s.now = read()
+	failure := read()
+	s.failure, s.violation = p.text[failure>>1], failure&1 != 0
+	if s.actors == nil {
+		s.actors = make([]thread, p.actorCount)
+	}
+	for i := range s.actors {
+		s.actors[i] = p.savedActors[read()]
+	}
+	for range read() {
+		s.timers = append(s.timers, timer{callback: read(), due: read(), handle: read(), period: read(), ctx: read()})
+	}
 }

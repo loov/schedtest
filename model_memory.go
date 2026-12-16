@@ -172,22 +172,16 @@ func (a *arena[T]) save(src []T) []T {
 // compiler metadata and the traversal's visited set.
 func bytesOf[T any](items []T) int64 { return int64(len(items)) * int64(reflect.TypeFor[T]().Size()) }
 
-// record retains the image under a fresh state ID and counts its snapshot
-// storage.
+// record keeps a full reference snapshot for each explored prefix.
 func (s *image) record() ModelState {
-	s.retained += int64(reflect.TypeFor[image]().Size()) + bytesOf(s.actors) + bytesOf(s.timers) + bytesOf(s.flat)
-	if s.flat != nil || len(s.images) == 0 {
-		s.retained += bytesOf(s.objects)
-	}
-	if s.flat != nil {
-		for _, t := range s.actors {
-			s.retained += bytesOf(t.stack) + bytesOf(t.frames)
-			for _, f := range t.frames {
-				s.retained += bytesOf(f.regs) + bytesOf(f.defers)
-			}
+	s.retained += int64(reflect.TypeFor[image]().Size()) + bytesOf(s.actors) + bytesOf(s.timers) + bytesOf(s.flat) + bytesOf(s.objects)
+	for _, t := range s.actors {
+		s.retained += bytesOf(t.stack) + bytesOf(t.frames)
+		for _, f := range t.frames {
+			s.retained += bytesOf(f.regs) + bytesOf(f.defers)
 		}
 	}
-	id := ModelState(len(s.images))
-	s.images = append(s.images, s)
+	id := ModelState(len(s.copies))
+	s.copies = append(s.copies, s)
 	return id
 }
