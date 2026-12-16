@@ -1,38 +1,44 @@
-// Package counter keeps a local value across a call that can pause.
+// Package counter books returned items back into a warehouse. Each
+// return reads the stock on hand, inspects the item and stores the stock
+// plus one. The local copy of the stock survives the inspection, which
+// can pause.
 package counter
 
 import "github.com/loov/schedtest"
 
 //go:generate go run ../../cmd/schedgen
 
-type Counter struct{ Count, Writes int }
+type Stock struct{ OnHand, Returns int }
 
 //schedtest:actor
-func Increment(a *schedtest.Actor, w *Counter) {
+func ReturnItem(a *schedtest.Actor, w *Stock) {
 	if !a.Step("read") {
 		return
 	}
-	old := w.Count
-	pause(a, w)
-	if !a.Step("write") {
+	onHand := w.OnHand
+	inspect(a, w)
+	if !a.Step("store") {
 		return
 	}
-	w.Count = old + 1
-	w.Writes++
+	w.OnHand = onHand + 1
+	w.Returns++
 }
 
-func pause(a *schedtest.Actor, w *Counter) {
-	if !a.Step("pause") {
+// inspect checks the returned item before it goes back on the shelf.
+func inspect(a *schedtest.Actor, w *Stock) {
+	if !a.Step("inspect") {
 		return
 	}
 }
 
+// Recount replaces the stock on hand with a shelf count of 0 or 1.
+//
 //schedtest:actor
-func Pick(a *schedtest.Actor, w *Counter) {
-	n := a.Choose("reserve", 2)
+func Recount(a *schedtest.Actor, w *Stock) {
+	n := a.Choose("count", 2)
 	if n < 0 {
 		return
 	}
-	pause(a, w)
-	w.Count = n
+	inspect(a, w)
+	w.OnHand = n
 }

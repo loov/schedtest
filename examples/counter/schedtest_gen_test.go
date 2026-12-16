@@ -4,27 +4,27 @@ package counter
 
 import "github.com/loov/schedtest"
 
-func encodeCounter(w *Counter, s *schedtest.State) {
-	s.Int(w.Count)
-	s.Int(w.Writes)
+func encodeStock(w *Stock, s *schedtest.State) {
+	s.Int(w.OnHand)
+	s.Int(w.Returns)
 }
 
-type incrementFrame struct {
-	PC     int
-	V0_old int
+type returnItemFrame struct {
+	PC        int
+	V0_onHand int
 }
 
-func (f *incrementFrame) EncodeState(s *schedtest.State) {
+func (f *returnItemFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
-	s.Int(f.V0_old)
+	s.Int(f.V0_onHand)
 }
 
-func (f *incrementFrame) Offer() (string, int) {
+func (f *returnItemFrame) Offer() (string, int) {
 	switch f.PC {
 	case 2:
-		return "write", 1
+		return "store", 1
 	case 3:
-		return "pause", 1
+		return "inspect", 1
 	case 0:
 		return "read", 1
 	case -1:
@@ -34,7 +34,7 @@ func (f *incrementFrame) Offer() (string, int) {
 	}
 }
 
-func (f *incrementFrame) Run(a *schedtest.Actor, w *Counter) {
+func (f *returnItemFrame) Run(a *schedtest.Actor, w *Stock) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
@@ -46,7 +46,7 @@ func (f *incrementFrame) Run(a *schedtest.Actor, w *Counter) {
 	}
 }
 
-func (f *incrementFrame) Resume(w *Counter, variant int) {
+func (f *returnItemFrame) Resume(w *Stock, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -61,44 +61,44 @@ func (f *incrementFrame) Resume(w *Counter, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 5:
-			w.Writes++
+			w.Returns++
 			f.PC = -1
 		case 1:
-			w.Count = (f.V0_old + 1)
+			w.OnHand = (f.V0_onHand + 1)
 			f.PC = 5
 		case 2:
 			return
 		case 3:
 			return
 		case 4:
-			f.V0_old = w.Count
+			f.V0_onHand = w.OnHand
 			f.PC = 3
 		case 0:
-			f.V0_old = 0
+			f.V0_onHand = 0
 			return
 		default:
 			return
 		}
 	}
-	*f = incrementFrame{PC: -1}
+	*f = returnItemFrame{PC: -1}
 }
 
-type pickFrame struct {
+type recountFrame struct {
 	PC   int
 	V0_n int
 }
 
-func (f *pickFrame) EncodeState(s *schedtest.State) {
+func (f *recountFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_n)
 }
 
-func (f *pickFrame) Offer() (string, int) {
+func (f *recountFrame) Offer() (string, int) {
 	switch f.PC {
 	case 1:
-		return "pause", 1
+		return "inspect", 1
 	case 0:
-		return "reserve", 2
+		return "count", 2
 	case -1:
 		return "", 0
 	default:
@@ -106,7 +106,7 @@ func (f *pickFrame) Offer() (string, int) {
 	}
 }
 
-func (f *pickFrame) Run(a *schedtest.Actor, w *Counter) {
+func (f *recountFrame) Run(a *schedtest.Actor, w *Stock) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
@@ -118,7 +118,7 @@ func (f *pickFrame) Run(a *schedtest.Actor, w *Counter) {
 	}
 }
 
-func (f *pickFrame) Resume(w *Counter, variant int) {
+func (f *recountFrame) Resume(w *Stock, variant int) {
 	if _, n := f.Offer(); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -132,7 +132,7 @@ func (f *pickFrame) Resume(w *Counter, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 3:
-			w.Count = f.V0_n
+			w.OnHand = f.V0_n
 			f.PC = -1
 		case 1:
 			return
@@ -149,5 +149,5 @@ func (f *pickFrame) Resume(w *Counter, variant int) {
 			return
 		}
 	}
-	*f = pickFrame{PC: -1}
+	*f = recountFrame{PC: -1}
 }

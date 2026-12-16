@@ -10,15 +10,15 @@ import (
 func TestGeneratedCaller(t *testing.T) {
 	var outcomes [2]bool
 	stats := schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
-		var w Counter
+		var w Stock
 		r.Go(func(a *schedtest.Actor) {
-			var f pickFrame
+			var f recountFrame
 			f.Run(a, &w)
 			if f.PC < 0 {
-				outcomes[w.Count] = true
+				outcomes[w.OnHand] = true
 			}
 		})
-		r.State = func(s *schedtest.State) { s.Add("counter", w) }
+		r.State = func(s *schedtest.State) { s.Add("stock", w) }
 	})
 	if stats.Steps != 4 || !outcomes[0] || !outcomes[1] {
 		t.Fatal(stats, outcomes)
@@ -26,31 +26,31 @@ func TestGeneratedCaller(t *testing.T) {
 }
 
 func TestResume(t *testing.T) {
-	var f pickFrame
-	var w Counter
-	if label, n := f.Offer(); label != "reserve" || n != 2 {
+	var f recountFrame
+	var w Stock
+	if label, n := f.Offer(); label != "count" || n != 2 {
 		t.Fatal(label, n)
 	}
 	f.Resume(&w, 1)
-	if label, n := f.Offer(); label != "pause" || n != 1 {
+	if label, n := f.Offer(); label != "inspect" || n != 1 {
 		t.Fatal(label, n)
 	}
-	if w.Count != 0 {
-		t.Fatal("ran past pause")
+	if w.OnHand != 0 {
+		t.Fatal("ran past inspect")
 	}
 	clone := f
 	clone.Resume(&w, 0)
-	if w.Count != 1 || f.PC == clone.PC {
+	if w.OnHand != 1 || f.PC == clone.PC {
 		t.Fatal(w, f, clone)
 	}
 }
 
 type state struct {
-	world  Counter
-	actors [2]incrementFrame
+	world  Stock
+	actors [2]returnItemFrame
 }
 
-func counterMachine() schedtest.Machine[state] {
+func stockMachine() schedtest.Machine[state] {
 	return schedtest.Machine[state]{
 		Actors: 2,
 		Offer:  func(s state, i int) (string, int) { return s.actors[i].Offer() },
@@ -69,12 +69,12 @@ func TestBothSearches(t *testing.T) {
 		for i := range s.actors {
 			r.Go(func(a *schedtest.Actor) { s.actors[i].Run(a, &s.world) })
 		}
-		r.State = func(h *schedtest.State) { h.Add("counter", s.world) }
+		r.State = func(h *schedtest.State) { h.Add("stock", s.world) }
 	})
-	machine := counterMachine()
+	machine := stockMachine()
 	machine.Check = func(s state) error {
-		if s.world.Writes == 2 {
-			outcomes[s.world.Count] = true
+		if s.world.Returns == 2 {
+			outcomes[s.world.OnHand] = true
 		}
 		return nil
 	}
@@ -86,7 +86,7 @@ func TestBothSearches(t *testing.T) {
 }
 
 func BenchmarkResume(b *testing.B) {
-	m := counterMachine()
+	m := stockMachine()
 	b.ReportAllocs()
 	for b.Loop() {
 		m.Search(b, schedtest.Options{})
@@ -98,22 +98,22 @@ func BenchmarkResume(b *testing.B) {
 func TestNativeEquivalence(t *testing.T) {
 	type observation struct {
 		Path   []schedtest.Choice
-		Values []Counter
+		Values []Stock
 	}
 	explore := func(generated bool) []observation {
 		var observations []observation
-		var values []Counter
+		var values []Stock
 		schedtest.Search(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
 			observations = append(observations, observation{path, values})
 		}}, func(r *schedtest.Run) {
 			values = nil
-			w := new(Counter)
+			w := new(Stock)
 			if generated {
-				r.Go(func(a *schedtest.Actor) { new(pickFrame).Run(a, w) })
-				r.Go(func(a *schedtest.Actor) { new(incrementFrame).Run(a, w) })
+				r.Go(func(a *schedtest.Actor) { new(recountFrame).Run(a, w) })
+				r.Go(func(a *schedtest.Actor) { new(returnItemFrame).Run(a, w) })
 			} else {
-				r.Go(func(a *schedtest.Actor) { Pick(a, w) })
-				r.Go(func(a *schedtest.Actor) { Increment(a, w) })
+				r.Go(func(a *schedtest.Actor) { Recount(a, w) })
+				r.Go(func(a *schedtest.Actor) { ReturnItem(a, w) })
 			}
 			r.Check = func() error { values = append(values, *w); return nil }
 		})

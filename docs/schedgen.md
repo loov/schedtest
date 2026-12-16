@@ -140,7 +140,7 @@ symmetry reduction. See `Handoff` and `Pipeline` in the delivery example.
 Mark a function with `//schedtest:actor`. Give it a `*schedtest.Actor`
 and a pointer to a named state struct. A method on that struct may take
 zero arguments or one `*schedtest.Actor`. Begin with a scheduling point
-or lock acquisition. See [Increment](../examples/counter/counter_sched_test.go).
+or lock acquisition. See [ReturnItem](../examples/counter/counter_sched_test.go).
 
 Static helpers with matching arguments and no results can suspend.
 The generated frame holds a program counter and the locals needed after
@@ -188,7 +188,7 @@ Both engines use `plan.Initial` and `plan.Check`. Start synchronized
 replay with fresh frames, unlocked mutexes, empty waiter sets and pending
 timers. Include the history used by checks in the state.
 
-The [counter test](../examples/counter/counter_test.go) also shows how to
+The [warehouse test](../examples/counter/counter_test.go) also shows how to
 build a `Machine` by hand. `Offer` reports a label and variant count.
 `Resume` applies a choice and stops at the next scheduling point. The
 zero frame starts at the first step. A completed frame has PC `-1`.
