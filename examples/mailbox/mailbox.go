@@ -1,26 +1,31 @@
-// Package mailbox delivers a notification to a waiting receiver.
+// Package mailbox hands a job's result to whoever waits for it. Wait
+// blocks until Set runs. A retried job can call Set again, which
+// changes nothing.
 package mailbox
 
 import "sync"
 
-type Mailbox struct {
-	mu             sync.Mutex
-	ready          sync.Cond
-	Sent, Received bool
+type Result struct {
+	mu    sync.Mutex
+	ready sync.Cond
+	// Done reports that Set ran. Seen reports that a Wait returned.
+	Done, Seen bool
 }
 
-func (w *Mailbox) Receive() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	for !w.Sent {
-		w.ready.Wait()
+// Wait blocks until the result is set.
+func (r *Result) Wait() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for !r.Done {
+		r.ready.Wait()
 	}
-	w.Received = true
+	r.Seen = true
 }
 
-func (w *Mailbox) Send() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	w.Sent = true
-	w.ready.Signal()
+// Set marks the result done and wakes every waiter.
+func (r *Result) Set() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.Done = true
+	r.ready.Broadcast()
 }

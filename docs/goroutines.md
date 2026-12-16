@@ -163,7 +163,7 @@ recipient. Notified actors compete with new arrivals to reacquire the lock.
 
 Only registered actors running one at a time may use these locks. Keep
 native tests for the actual synchronization. See [TestGather](../sync_test.go)
-and the [mailbox tests](../examples/mailbox/mailbox_sched_test.go).
+and the [result tests](../examples/mailbox/mailbox_sched_test.go).
 
 ## Timeouts
 

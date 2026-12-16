@@ -166,11 +166,11 @@ it may change any shared field. See [ledger](../examples/ledger/ledger_sched_tes
 Add a separate directive to build a plan from named actors.
 
 ```go
-//schedtest:scenario Contended Mailbox.Receive*2 Mailbox.Send*2
-//schedtest:scenario Timed Mailbox.Receive Mailbox.Send@1ms Mailbox.Send@2ms
+//schedtest:scenario Contended Result.Wait*2 Result.Set*2
+//schedtest:scenario Timed Result.Wait Result.Set@1ms Result.Set@2ms
 ```
 
-These [mailbox plans](../examples/mailbox/mailbox_sched_test.go) generate
+These [result plans](../examples/mailbox/mailbox_sched_test.go) generate
 `newContended()` and `newTimed()`. The duration suffix starts one actor
 after a positive delay. The deadline and callback are separate choices.
 Generated timers support neither cancellation nor reset.

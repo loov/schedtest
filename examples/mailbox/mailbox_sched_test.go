@@ -8,22 +8,22 @@ import (
 )
 
 //go:generate go run ../../cmd/schedgen
-//schedtest:scenario Delivery Mailbox.Receive Mailbox.Send
-//schedtest:scenario Contended Mailbox.Receive*2 Mailbox.Send*2
-//schedtest:scenario Stuck Mailbox.Receive
-//schedtest:scenario Timed Mailbox.Receive Mailbox.Send@1ms Mailbox.Send@2ms
+//schedtest:scenario Ready Result.Wait Result.Set
+//schedtest:scenario Contended Result.Wait*2 Result.Set*2
+//schedtest:scenario Stuck Result.Wait
+//schedtest:scenario Timed Result.Wait Result.Set@1ms Result.Set@2ms
 
 func TestBothOrders(t *testing.T) {
-	plan := newDelivery()
-	var delivered bool
-	plan.Check = func(s deliveryState) error {
-		delivered = s.World.Received && s.World.Sent
+	plan := newReady()
+	var seen bool
+	plan.Check = func(s readyState) error {
+		seen = s.World.Seen && s.World.Done
 		return nil
 	}
 	stats := schedtest.Test(t, plan, schedtest.WithOptions(schedtest.Options{
 		Trace: func(path []schedtest.Choice) {
-			if !delivered {
-				t.Errorf("no delivery on %v", path)
+			if !seen {
+				t.Errorf("no result on %v", path)
 			}
 		},
 	}), schedtest.Replay)
@@ -32,23 +32,23 @@ func TestBothOrders(t *testing.T) {
 	}
 }
 
-func TestNativeMailbox(t *testing.T) {
-	var box *Mailbox
+func TestNativeResult(t *testing.T) {
+	var result *Result
 	stats := schedtest.Search(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
-		if !box.Sent || !box.Received {
-			t.Errorf("no delivery on %v", path)
+		if !result.Done || !result.Seen {
+			t.Errorf("no result on %v", path)
 		}
 	}}, func(r *schedtest.Run) {
-		box = new(Mailbox)
-		box.ready.L = &box.mu
+		result = new(Result)
+		result.ready.L = &result.mu
 		r.Go(func(a *schedtest.Actor) {
-			if a.Step("receive") {
-				box.Receive()
+			if a.Step("wait") {
+				result.Wait()
 			}
 		})
 		r.Go(func(a *schedtest.Actor) {
-			if a.Step("send") {
-				box.Send()
+			if a.Step("set") {
+				result.Set()
 			}
 		})
 	})
@@ -58,7 +58,7 @@ func TestNativeMailbox(t *testing.T) {
 }
 
 func TestCopies(t *testing.T) {
-	compare(t, newDelivery())
+	compare(t, newReady())
 	compare(t, newContended())
 	compare(t, newTimed())
 	p := newStuck()

@@ -7,46 +7,46 @@ import (
 	"time"
 )
 
-type mailboxSnapshot struct {
-	mu       schedtest.LockState
-	ready    schedtest.Waiters
-	Sent     bool
-	Received bool
+type resultSnapshot struct {
+	mu    schedtest.LockState
+	ready schedtest.Waiters
+	Done  bool
+	Seen  bool
 }
-type mailboxControlled struct {
-	mu       *schedtest.Mutex
-	ready    *schedtest.Cond
-	Sent     bool
-	Received bool
+type resultControlled struct {
+	mu    *schedtest.Mutex
+	ready *schedtest.Cond
+	Done  bool
+	Seen  bool
 }
 
-func newMailboxControlled(r *schedtest.Run) *mailboxControlled {
-	w := new(mailboxControlled)
+func newResultControlled(r *schedtest.Run) *resultControlled {
+	w := new(resultControlled)
 	w.mu = r.NewMutex("mu")
 	w.ready = w.mu.NewCond("ready")
 	return w
 }
-func (w *mailboxControlled) EncodeState(s *schedtest.State) {
-	s.Bool(w.Sent)
-	s.Bool(w.Received)
+func (w *resultControlled) EncodeState(s *schedtest.State) {
+	s.Bool(w.Done)
+	s.Bool(w.Seen)
 }
 
-type mailboxReceiveFrame struct {
+type resultWaitFrame struct {
 	PC int8
 }
 
-func (f *mailboxReceiveFrame) EncodeState(s *schedtest.State) {
+func (f *resultWaitFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
-func (f *mailboxReceiveFrame) Run(a *schedtest.Actor, w *mailboxControlled) {
+func (f *resultWaitFrame) Run(a *schedtest.Actor, w *resultControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
 		switch f.PC {
 		case 4:
-			w.Received = true
+			w.Seen = true
 			f.PC = -1
 		case 1:
-			if !(w.Sent) {
+			if !(w.Done) {
 				f.PC = 2
 			} else {
 				f.PC = 4
@@ -62,9 +62,9 @@ func (f *mailboxReceiveFrame) Run(a *schedtest.Actor, w *mailboxControlled) {
 			f.PC = 3
 		}
 	}
-	*f = mailboxReceiveFrame{PC: -1}
+	*f = resultWaitFrame{PC: -1}
 }
-func (f *mailboxReceiveFrame) Offer(w *mailboxSnapshot, id int) (string, int) {
+func (f *resultWaitFrame) Offer(w *resultSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 2:
 		return "reacquire ready", w.ready.Ready(w.mu, id)
@@ -76,7 +76,7 @@ func (f *mailboxReceiveFrame) Offer(w *mailboxSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
-func (f *mailboxReceiveFrame) Resume(w *mailboxSnapshot, id, variant int) {
+func (f *resultWaitFrame) Resume(w *resultSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -91,10 +91,10 @@ func (f *mailboxReceiveFrame) Resume(w *mailboxSnapshot, id, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 4:
-			w.Received = true
+			w.Seen = true
 			f.PC = -1
 		case 1:
-			if !(w.Sent) {
+			if !(w.Done) {
 				f.PC = 2
 			} else {
 				f.PC = 4
@@ -111,25 +111,25 @@ func (f *mailboxReceiveFrame) Resume(w *mailboxSnapshot, id, variant int) {
 		}
 	}
 	w.mu.Unlock()
-	*f = mailboxReceiveFrame{PC: -1}
+	*f = resultWaitFrame{PC: -1}
 }
 
-type mailboxSendFrame struct {
+type resultSetFrame struct {
 	PC int8
 }
 
-func (f *mailboxSendFrame) EncodeState(s *schedtest.State) {
+func (f *resultSetFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
-func (f *mailboxSendFrame) Run(a *schedtest.Actor, w *mailboxControlled) {
+func (f *resultSetFrame) Run(a *schedtest.Actor, w *resultControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
 		switch f.PC {
 		case 3:
-			w.ready.Signal(a)
+			w.ready.Broadcast()
 			f.PC = -1
 		case 1:
-			w.Sent = true
+			w.Done = true
 			f.PC = 3
 		case 2:
 			defer w.mu.Unlock()
@@ -139,12 +139,10 @@ func (f *mailboxSendFrame) Run(a *schedtest.Actor, w *mailboxControlled) {
 			f.PC = 2
 		}
 	}
-	*f = mailboxSendFrame{PC: -1}
+	*f = resultSetFrame{PC: -1}
 }
-func (f *mailboxSendFrame) Offer(w *mailboxSnapshot, id int) (string, int) {
+func (f *resultSetFrame) Offer(w *resultSnapshot, id int) (string, int) {
 	switch f.PC {
-	case 3:
-		return "signal ready", w.ready.Count(w.mu)
 	case 0:
 		return "lock mu", w.mu.Ready()
 	case -1:
@@ -153,14 +151,11 @@ func (f *mailboxSendFrame) Offer(w *mailboxSnapshot, id int) (string, int) {
 		panic("invalid frame position")
 	}
 }
-func (f *mailboxSendFrame) Resume(w *mailboxSnapshot, id, variant int) {
+func (f *resultSetFrame) Resume(w *resultSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 3:
-		w.ready.Signal(w.mu, variant)
-		f.PC = -1
 	case 0:
 		w.mu.Lock()
 		f.PC = 2
@@ -168,13 +163,10 @@ func (f *mailboxSendFrame) Resume(w *mailboxSnapshot, id, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 3:
-			if w.ready.Count(w.mu) > 1 {
-				return
-			}
-			w.ready.Signal(w.mu, 0)
+			w.ready.Broadcast(w.mu)
 			f.PC = -1
 		case 1:
-			w.Sent = true
+			w.Done = true
 			f.PC = 3
 		case 2:
 			f.PC = 1
@@ -185,42 +177,40 @@ func (f *mailboxSendFrame) Resume(w *mailboxSnapshot, id, variant int) {
 		}
 	}
 	w.mu.Unlock()
-	*f = mailboxSendFrame{PC: -1}
+	*f = resultSetFrame{PC: -1}
 }
 
-type deliveryState struct {
-	World mailboxSnapshot
-	A0    [1]mailboxReceiveFrame
-	A1    [1]mailboxSendFrame
+type readyState struct {
+	World resultSnapshot
+	A0    [1]resultWaitFrame
+	A1    [1]resultSetFrame
 }
 
-func newDelivery() schedtest.Plan[deliveryState] {
-	var plan schedtest.Plan[deliveryState]
+func newReady() schedtest.Plan[readyState] {
+	var plan schedtest.Plan[readyState]
 	plan.Actors = 2
-	var observers schedtest.Observers[deliveryState]
-	plan.Site = func(s deliveryState, id int) string {
+	var observers schedtest.Observers[readyState]
+	plan.Site = func(s readyState, id int) string {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Mailbox.Receive mailbox.go:16", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Mailbox.Receive mailbox.go:13", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
 			}
-			return "Mailbox.Receive"
+			return "Result.Wait"
 		case id < 2:
 			switch s.A1[id-1].PC {
-			case 3:
-				return schedtest.Location("Mailbox.Send mailbox.go:25", s.A1[id-1])
 			case 0:
-				return schedtest.Location("Mailbox.Send mailbox.go:22", s.A1[id-1])
+				return schedtest.Location("Result.Set mailbox.go:27", s.A1[id-1])
 			}
-			return "Mailbox.Send"
+			return "Result.Set"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *deliveryState, id int) (string, int) {
+	offer := func(s *readyState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -230,8 +220,8 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s deliveryState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *deliveryState, c schedtest.Choice) {
+	plan.Offer = func(s readyState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *readyState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 1:
@@ -242,13 +232,13 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s deliveryState, c schedtest.Choice) deliveryState { apply(&s, c); return s }
-	access := func(*deliveryState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[deliveryState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *deliveryState) {
+	plan.Resume = func(s readyState, c schedtest.Choice) readyState { apply(&s, c); return s }
+	access := func(*readyState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[readyState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *readyState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
-		schedtest.TrackPart(j, &s.World.Sent)
-		schedtest.TrackPart(j, &s.World.Received)
+		schedtest.TrackPart(j, &s.World.Done)
+		schedtest.TrackPart(j, &s.World.Seen)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
@@ -256,7 +246,7 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	terminal := func(s *deliveryState) error {
+	terminal := func(s *readyState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -270,21 +260,21 @@ func newDelivery() schedtest.Plan[deliveryState] {
 		return nil
 	}
 	observers.Terminal = terminal
-	plan.Terminal = func(s deliveryState) error { return terminal(&s) }
+	plan.Terminal = func(s readyState) error { return terminal(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s deliveryState, check func(deliveryState) error) {
-		w := newMailboxControlled(r)
+	plan.Setup = func(r *schedtest.Run, s readyState, check func(readyState) error) {
+		w := newResultControlled(r)
 		if s.World.mu {
 			panic("schedtest: replay requires unlocked mutex")
 		}
 		if s.World.ready != 0 {
 			panic("schedtest: replay requires empty waiters")
 		}
-		w.Sent = s.World.Sent
-		w.Received = s.World.Received
+		w.Done = s.World.Done
+		w.Seen = s.World.Seen
 		r.State = w.EncodeState
 		for _, f := range s.A0 {
-			if f != (mailboxReceiveFrame{}) {
+			if f != (resultWaitFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -292,7 +282,7 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
 		for _, f := range s.A1 {
-			if f != (mailboxSendFrame{}) {
+			if f != (resultSetFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -303,8 +293,8 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			r.Check = func() error {
 				s.World.mu = w.mu.Snapshot()
 				s.World.ready = w.ready.Snapshot()
-				s.World.Sent = w.Sent
-				s.World.Received = w.Received
+				s.World.Done = w.Done
+				s.World.Seen = w.Seen
 				return check(s)
 			}
 		}
@@ -313,9 +303,9 @@ func newDelivery() schedtest.Plan[deliveryState] {
 }
 
 type contendedState struct {
-	World mailboxSnapshot
-	A0    [2]mailboxReceiveFrame
-	A1    [2]mailboxSendFrame
+	World resultSnapshot
+	A0    [2]resultWaitFrame
+	A1    [2]resultSetFrame
 }
 
 func newContended() schedtest.Plan[contendedState] {
@@ -389,19 +379,17 @@ func newContended() schedtest.Plan[contendedState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Mailbox.Receive mailbox.go:16", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Mailbox.Receive mailbox.go:13", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
 			}
-			return "Mailbox.Receive"
+			return "Result.Wait"
 		case id < 4:
 			switch s.A1[id-2].PC {
-			case 3:
-				return schedtest.Location("Mailbox.Send mailbox.go:25", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Mailbox.Send mailbox.go:22", s.A1[id-2])
+				return schedtest.Location("Result.Set mailbox.go:27", s.A1[id-2])
 			}
-			return "Mailbox.Send"
+			return "Result.Set"
 		default:
 			panic("invalid actor")
 		}
@@ -433,8 +421,8 @@ func newContended() schedtest.Plan[contendedState] {
 	plan.Mutation = &schedtest.Mutation[contendedState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *contendedState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
-		schedtest.TrackPart(j, &s.World.Sent)
-		schedtest.TrackPart(j, &s.World.Received)
+		schedtest.TrackPart(j, &s.World.Done)
+		schedtest.TrackPart(j, &s.World.Seen)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
@@ -459,18 +447,18 @@ func newContended() schedtest.Plan[contendedState] {
 	plan.Terminal = func(s contendedState) error { return terminal(&s) }
 	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s contendedState, check func(contendedState) error) {
-		w := newMailboxControlled(r)
+		w := newResultControlled(r)
 		if s.World.mu {
 			panic("schedtest: replay requires unlocked mutex")
 		}
 		if s.World.ready != 0 {
 			panic("schedtest: replay requires empty waiters")
 		}
-		w.Sent = s.World.Sent
-		w.Received = s.World.Received
+		w.Done = s.World.Done
+		w.Seen = s.World.Seen
 		r.State = w.EncodeState
 		for _, f := range s.A0 {
-			if f != (mailboxReceiveFrame{}) {
+			if f != (resultWaitFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -478,7 +466,7 @@ func newContended() schedtest.Plan[contendedState] {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
 		for _, f := range s.A1 {
-			if f != (mailboxSendFrame{}) {
+			if f != (resultSetFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -489,8 +477,8 @@ func newContended() schedtest.Plan[contendedState] {
 			r.Check = func() error {
 				s.World.mu = w.mu.Snapshot()
 				s.World.ready = w.ready.Snapshot()
-				s.World.Sent = w.Sent
-				s.World.Received = w.Received
+				s.World.Done = w.Done
+				s.World.Seen = w.Seen
 				return check(s)
 			}
 		}
@@ -499,8 +487,8 @@ func newContended() schedtest.Plan[contendedState] {
 }
 
 type stuckState struct {
-	World mailboxSnapshot
-	A0    [1]mailboxReceiveFrame
+	World resultSnapshot
+	A0    [1]resultWaitFrame
 }
 
 func newStuck() schedtest.Plan[stuckState] {
@@ -512,11 +500,11 @@ func newStuck() schedtest.Plan[stuckState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Mailbox.Receive mailbox.go:16", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Mailbox.Receive mailbox.go:13", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
 			}
-			return "Mailbox.Receive"
+			return "Result.Wait"
 		default:
 			panic("invalid actor")
 		}
@@ -544,8 +532,8 @@ func newStuck() schedtest.Plan[stuckState] {
 	plan.Mutation = &schedtest.Mutation[stuckState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *stuckState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
-		schedtest.TrackPart(j, &s.World.Sent)
-		schedtest.TrackPart(j, &s.World.Received)
+		schedtest.TrackPart(j, &s.World.Done)
+		schedtest.TrackPart(j, &s.World.Seen)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
@@ -562,18 +550,18 @@ func newStuck() schedtest.Plan[stuckState] {
 	plan.Terminal = func(s stuckState) error { return terminal(&s) }
 	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s stuckState, check func(stuckState) error) {
-		w := newMailboxControlled(r)
+		w := newResultControlled(r)
 		if s.World.mu {
 			panic("schedtest: replay requires unlocked mutex")
 		}
 		if s.World.ready != 0 {
 			panic("schedtest: replay requires empty waiters")
 		}
-		w.Sent = s.World.Sent
-		w.Received = s.World.Received
+		w.Done = s.World.Done
+		w.Seen = s.World.Seen
 		r.State = w.EncodeState
 		for _, f := range s.A0 {
-			if f != (mailboxReceiveFrame{}) {
+			if f != (resultWaitFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -584,8 +572,8 @@ func newStuck() schedtest.Plan[stuckState] {
 			r.Check = func() error {
 				s.World.mu = w.mu.Snapshot()
 				s.World.ready = w.ready.Snapshot()
-				s.World.Sent = w.Sent
-				s.World.Received = w.Received
+				s.World.Done = w.Done
+				s.World.Seen = w.Seen
 				return check(s)
 			}
 		}
@@ -594,12 +582,12 @@ func newStuck() schedtest.Plan[stuckState] {
 }
 
 type timedState struct {
-	World  mailboxSnapshot
-	A0     [1]mailboxReceiveFrame
+	World  resultSnapshot
+	A0     [1]resultWaitFrame
 	Timer1 time.Duration
-	A1     [1]mailboxSendFrame
+	A1     [1]resultSetFrame
 	Timer2 time.Duration
-	A2     [1]mailboxSendFrame
+	A2     [1]resultSetFrame
 }
 
 func newTimed() schedtest.Plan[timedState] {
@@ -611,33 +599,29 @@ func newTimed() schedtest.Plan[timedState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Mailbox.Receive mailbox.go:16", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Mailbox.Receive mailbox.go:13", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
 			}
-			return "Mailbox.Receive"
+			return "Result.Wait"
 		case id < 2:
 			if s.Timer1 == 0 {
-				return "Mailbox.Send timer"
+				return "Result.Set timer"
 			}
 			switch s.A1[id-1].PC {
-			case 3:
-				return schedtest.Location("Mailbox.Send mailbox.go:25", s.A1[id-1])
 			case 0:
-				return schedtest.Location("Mailbox.Send mailbox.go:22", s.A1[id-1])
+				return schedtest.Location("Result.Set mailbox.go:27", s.A1[id-1])
 			}
-			return "Mailbox.Send"
+			return "Result.Set"
 		case id < 3:
 			if s.Timer2 == 0 {
-				return "Mailbox.Send timer"
+				return "Result.Set timer"
 			}
 			switch s.A2[id-2].PC {
-			case 3:
-				return schedtest.Location("Mailbox.Send mailbox.go:25", s.A2[id-2])
 			case 0:
-				return schedtest.Location("Mailbox.Send mailbox.go:22", s.A2[id-2])
+				return schedtest.Location("Result.Set mailbox.go:27", s.A2[id-2])
 			}
-			return "Mailbox.Send"
+			return "Result.Set"
 		default:
 			panic("invalid actor")
 		}
@@ -665,7 +649,7 @@ func newTimed() schedtest.Plan[timedState] {
 				return "", 0
 			}
 			if s.Timer1 == 0 {
-				return "fire Mailbox.Send", 1
+				return "fire Result.Set", 1
 			}
 			return s.A1[id-1].Offer(&s.World, id)
 		case id < 3:
@@ -673,7 +657,7 @@ func newTimed() schedtest.Plan[timedState] {
 				return "", 0
 			}
 			if s.Timer2 == 0 {
-				return "fire Mailbox.Send", 1
+				return "fire Result.Set", 1
 			}
 			return s.A2[id-2].Offer(&s.World, id)
 		default:
@@ -716,8 +700,8 @@ func newTimed() schedtest.Plan[timedState] {
 	plan.Mutation = &schedtest.Mutation[timedState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *timedState) {
 		schedtest.TrackPart(j, &s.World.mu)
 		schedtest.TrackPart(j, &s.World.ready)
-		schedtest.TrackPart(j, &s.World.Sent)
-		schedtest.TrackPart(j, &s.World.Received)
+		schedtest.TrackPart(j, &s.World.Done)
+		schedtest.TrackPart(j, &s.World.Seen)
 		schedtest.TrackPart(j, &s.Timer1)
 		schedtest.TrackPart(j, &s.Timer2)
 		for i := range s.A0 {
@@ -752,18 +736,18 @@ func newTimed() schedtest.Plan[timedState] {
 	plan.Terminal = func(s timedState) error { return terminal(&s) }
 	plan.BindObservers(observers)
 	plan.Setup = func(r *schedtest.Run, s timedState, check func(timedState) error) {
-		w := newMailboxControlled(r)
+		w := newResultControlled(r)
 		if s.World.mu {
 			panic("schedtest: replay requires unlocked mutex")
 		}
 		if s.World.ready != 0 {
 			panic("schedtest: replay requires empty waiters")
 		}
-		w.Sent = s.World.Sent
-		w.Received = s.World.Received
+		w.Done = s.World.Done
+		w.Seen = s.World.Seen
 		r.State = w.EncodeState
 		for _, f := range s.A0 {
-			if f != (mailboxReceiveFrame{}) {
+			if f != (resultWaitFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
@@ -771,23 +755,23 @@ func newTimed() schedtest.Plan[timedState] {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
 		for _, f := range s.A1 {
-			if f != (mailboxSendFrame{}) {
+			if f != (resultSetFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
 		if s.Timer1 < 0 {
 			panic("schedtest: replay requires a pending timer")
 		}
-		r.AfterFunc("Mailbox.Send", s.Timer1, func(a *schedtest.Actor) { s.Timer1 = -1; s.A1[0].Run(a, w) })
+		r.AfterFunc("Result.Set", s.Timer1, func(a *schedtest.Actor) { s.Timer1 = -1; s.A1[0].Run(a, w) })
 		for _, f := range s.A2 {
-			if f != (mailboxSendFrame{}) {
+			if f != (resultSetFrame{}) {
 				panic("schedtest: replay requires fresh synchronized frames")
 			}
 		}
 		if s.Timer2 < 0 {
 			panic("schedtest: replay requires a pending timer")
 		}
-		r.AfterFunc("Mailbox.Send", s.Timer2, func(a *schedtest.Actor) { s.Timer2 = -1; s.A2[0].Run(a, w) })
+		r.AfterFunc("Result.Set", s.Timer2, func(a *schedtest.Actor) { s.Timer2 = -1; s.A2[0].Run(a, w) })
 		r.Before = func(c schedtest.Choice) {
 			if c.Actor < 0 {
 				if s.Timer1 > 0 {
@@ -802,8 +786,8 @@ func newTimed() schedtest.Plan[timedState] {
 			r.Check = func() error {
 				s.World.mu = w.mu.Snapshot()
 				s.World.ready = w.ready.Snapshot()
-				s.World.Sent = w.Sent
-				s.World.Received = w.Received
+				s.World.Done = w.Done
+				s.World.Seen = w.Seen
 				return check(s)
 			}
 		}

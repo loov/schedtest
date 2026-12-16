@@ -11,7 +11,7 @@ directives.
 | [counter](counter/counter_sched_test.go) | Warehouse returns keeping a local stock count across an inspection, and a machine built by hand |
 | [ledger](ledger/ledger_sched_test.go) | An existing method called as one atomic step |
 | [barrier](barrier/pool_sched_test.go) | A worker pool and a reporter, using a wait group, a reader-writer lock, Once and atomics |
-| [mailbox](mailbox/mailbox_sched_test.go) | Which receiver wakes up after a signal, and timed sends |
+| [mailbox](mailbox/mailbox_sched_test.go) | A one-shot job result with waiters, a missing Set and retried Sets on a timer |
 | [selectcase](selectcase/selectcase_sched_test.go) | A waiter taking a job result or a cancellation with select, including FIFO waiters |
 | [indexed](indexed/indexed_sched_test.go) | A latency histogram with 4,097 buckets, measuring the cost of small writes to a large state |
 | [rowbuffer](rowbuffer/) | A bounded buffer with cancellation and timeouts on the generated runner and its native replay |
