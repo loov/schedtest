@@ -5,34 +5,22 @@ import (
 	_ "embed"
 	"encoding/base64"
 	"fmt"
-	"go/format"
-	"go/token"
 	"html/template"
 	"io"
 	"regexp"
 	"slices"
 	"strings"
 	"text/tabwriter"
-	"unicode"
-	"unicode/utf8"
-)
 
-func (f *Failure) reproducer() []Choice {
-	if f.Shorter != nil {
-		return f.Shorter
-	}
-	if f.requested != nil {
-		return f.requested
-	}
-	return f.Path
-}
+	"github.com/loov/schedtest/internal/gosource"
+)
 
 func (f *Failure) events() []Event {
 	if len(f.Events) != 0 {
 		return f.Events
 	}
 	var events []Event
-	for i, c := range f.reproducer() {
+	for i, c := range f.Reproducer() {
 		events = append(events, Event{Step: i + 1, Choice: c})
 	}
 	return events
@@ -124,28 +112,9 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 }
 
 func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
-	for _, s := range []string{pkg, test, setup} {
-		if !token.IsIdentifier(s) || s == "_" {
-			return fmt.Errorf("invalid Go identifier %q", s)
-		}
-	}
-	path := f.reproducer()
-	suffix, ok := strings.CutPrefix(test, "Test")
-	first, _ := utf8.DecodeRuneInString(suffix)
-	if !ok || unicode.IsLower(first) || len(path) == 0 {
-		return fmt.Errorf("expected a Test name and nonempty reproducer")
-	}
-	src, err := format.Source([]byte(fmt.Sprintf(`package %s
- import("testing"; "github.com/loov/schedtest")
- func %s(t *testing.T){
- opts:=schedtest.Options{Schedule:%q,MaxSteps:%d}
- %s
- }`, pkg, test, Schedule(path), max(1000, len(path)), call)))
-	if err != nil {
-		return err
-	}
-	_, err = w.Write(src)
-	return err
+	path := f.Reproducer()
+	testFile := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: call}
+	return testFile.Write(w, Schedule(path), len(path))
 }
 
 // WriteHTML writes a self-contained report. It includes state values that
@@ -188,7 +157,7 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 		Schedule string
 		Steps    []Event
 		Last     map[string]Event
-	}{branches, wait, graph, f, Schedule(f.reproducer()), events, last})
+	}{branches, wait, graph, f, Schedule(f.Reproducer()), events, last})
 }
 
 func diagramURL(draw func(io.Writer) error) (template.URL, error) {

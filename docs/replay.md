@@ -99,7 +99,10 @@ if errors.As(err, &failure) {
 
 `Path` holds the original schedule. If the search found a shorter one
 or a schedule of the same length with fewer actor switches,
-`Shorter` holds it. Use `Cause` to inspect the underlying error. See
+`Shorter` holds it. Use `schedtest.Schedule(failure.Reproducer())` to
+get the schedule printed with the failure. It prefers the reduced path,
+then the requested replay schedule, then the original path.
+Use `Cause` to inspect the underlying error. See
 [TestLostHit](../examples/race/race_test.go) for a replay of the result.
 
 - `failure.WriteHTML(w)` writes a standalone report. It links fields to

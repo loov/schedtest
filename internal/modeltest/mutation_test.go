@@ -41,11 +41,7 @@ func TestMutations(t *testing.T) {
 				if !errors.As(err, &f) || !strings.Contains(f.Cause.Error(), tc.failure) {
 					t.Fatalf("want %q, got %v", tc.failure, err)
 				}
-				path := f.Shorter
-				if path == nil {
-					path = f.Path
-				}
-				_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(path)})
+				_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Reproducer())})
 				var replay *schedtest.Failure
 				if !errors.As(err, &replay) || replay.Cause.Error() != f.Cause.Error() {
 					t.Fatalf("cannot replay %v: %v", f, err)

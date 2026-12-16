@@ -24,7 +24,7 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		t.Logf("schedtest native: %+v", *o.Profile)
 	}
 	f, ok := err.(*Failure)
-	if !ok || len(f.reproducer()) == 0 {
+	if !ok || len(f.Reproducer()) == 0 {
 		return
 	}
 	cwd, e := os.Getwd()
@@ -38,7 +38,7 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		return
 	}
 	defer file.Close()
-	if e = json.NewEncoder(file).Encode(command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.reproducer()), Cause: failureSignature(f.Cause)}); e != nil {
+	if e = json.NewEncoder(file).Encode(command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: failureSignature(f.Cause)}); e != nil {
 		t.Error(e)
 	}
 }

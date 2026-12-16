@@ -2,36 +2,20 @@ package linear
 
 import (
 	"fmt"
-	"go/format"
 	"go/token"
 	"io"
 	"reflect"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // WriteRegression writes a test that replays this case against a
 // package-level Spec. Use the case and failure returned by Minimize.
 func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string, f *schedtest.Failure) error {
-	for _, name := range []string{pkg, test, spec} {
-		if !token.IsIdentifier(name) || name == "_" {
-			return fmt.Errorf("invalid Go identifier %q", name)
-		}
-	}
-	suffix, ok := strings.CutPrefix(test, "Test")
-	first, _ := utf8.DecodeRuneInString(suffix)
-	if !ok || unicode.IsLower(first) || f == nil {
-		return fmt.Errorf("expected a Test name and failure")
-	}
-	path := f.Path
-	if f.Shorter != nil {
-		path = f.Shorter
-	}
-	if len(path) == 0 {
-		return fmt.Errorf("empty reproducer")
+	if f == nil {
+		return fmt.Errorf("expected a failure")
 	}
 	ct, it := reflect.TypeFor[Config](), reflect.TypeFor[Input]()
 	for _, t := range []reflect.Type{ct, it} {
@@ -40,10 +24,7 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 		}
 	}
 	var buf strings.Builder
-	fmt.Fprintf(&buf, `package %s
- import("testing"; "github.com/loov/schedtest"; "github.com/loov/schedtest/linear")
- func %s(t *testing.T) {
- c:=linear.Case[%s,%s]{Config:`, pkg, test, ct.Name(), it.Name())
+	fmt.Fprintf(&buf, "c:=linear.Case[%s,%s]{Config:", ct.Name(), it.Name())
 	if err := literal(&buf, pkg, reflect.ValueOf(c.Config)); err != nil {
 		return err
 	}
@@ -62,15 +43,13 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 		}
 		buf.WriteString("},\n")
 	}
-	fmt.Fprintf(&buf, `}}
- %s.Check(t,c,schedtest.Options{Schedule:%q,MaxSteps:%d})
- }`, spec, schedtest.Schedule(path), max(1000, len(path)))
-	src, err := format.Source([]byte(buf.String()))
-	if err != nil {
-		return err
+	fmt.Fprintf(&buf, "}}\n%s.Check(t,c,opts)", spec)
+	testFile := gosource.Regression{
+		Package: pkg, Test: test, Target: spec,
+		Import: "github.com/loov/schedtest/linear", Body: buf.String(),
 	}
-	_, err = w.Write(src)
-	return err
+	path := f.Reproducer()
+	return testFile.Write(w, schedtest.Schedule(path), len(path))
 }
 
 // Emit constants in their typed context. A String or GoString method

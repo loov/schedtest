@@ -1,0 +1,45 @@
+package gosource
+
+import (
+	"fmt"
+	"go/format"
+	"go/token"
+	"io"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// Regression describes a replay test for a named constructor, setup or spec.
+type Regression struct {
+	Package, Test, Target string
+	Import, Body          string
+}
+
+func (r Regression) Write(w io.Writer, schedule string, steps int) error {
+	for _, name := range []string{r.Package, r.Test, r.Target} {
+		if !token.IsIdentifier(name) || name == "_" {
+			return fmt.Errorf("invalid Go identifier %q", name)
+		}
+	}
+	suffix, ok := strings.CutPrefix(r.Test, "Test")
+	first, _ := utf8.DecodeRuneInString(suffix)
+	if !ok || unicode.IsLower(first) || steps == 0 {
+		return fmt.Errorf("expected a Test name and nonempty reproducer")
+	}
+	imports := ""
+	if r.Import != "" {
+		imports = fmt.Sprintf("; %q", r.Import)
+	}
+	src, err := format.Source([]byte(fmt.Sprintf(`package %s
+ import("testing"; "github.com/loov/schedtest"%s)
+ func %s(t *testing.T){
+ opts:=schedtest.Options{Schedule:%q,MaxSteps:%d}
+ %s
+ }`, r.Package, imports, r.Test, schedule, max(1000, steps), r.Body)))
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(src)
+	return err
+}

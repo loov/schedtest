@@ -67,3 +67,18 @@ func TestScenarioRegression(t *testing.T) {
 		}
 	}
 }
+
+func TestRegressionReplaysUnavailableChoice(t *testing.T) {
+	_, err := twoWriters().Explore(Options{Schedule: "0,2"})
+	f, ok := err.(*Failure)
+	if !ok || Schedule(f.Path) != "0" || Schedule(f.Reproducer()) != "0,2" {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := f.WriteRegression(&buf, "demo", "TestReplay", "newPlan"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(buf.String(), `Schedule: "0,2"`) {
+		t.Fatal(buf.String())
+	}
+}

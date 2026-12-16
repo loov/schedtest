@@ -69,7 +69,7 @@ func TestLostHit(t *testing.T) {
 	if !errors.As(err, &f) || len(f.Shorter) != 6 || !strings.Contains(f.Details, "handler race_sched_test.go:") || !strings.Contains(f.Details, "World.hits=") {
 		t.Fatal(err)
 	}
-	_, err = p.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Shorter)})
+	_, err = p.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Reproducer())})
 	if !errors.Is(err, schedtest.Violation("lost hit")) {
 		t.Fatal(err)
 	}

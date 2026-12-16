@@ -56,7 +56,7 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		ref := p.fullCopy()
 		var route []Choice
 		state := ref.Initial
-		for i, c := range f.reproducer() {
+		for i, c := range f.Reproducer() {
 			if c.Actor < 0 || c.Actor >= ref.Actors {
 				return result, unavailable(i, c)
 			}

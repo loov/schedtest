@@ -99,7 +99,7 @@ func ExampleCompile() {
 	_, err = m.Explore(schedtest.Options{})
 	var failure *schedtest.Failure
 	if errors.As(err, &failure) {
-		fmt.Println("replay:", schedtest.Schedule(failure.Shorter))
+		fmt.Println("replay:", schedtest.Schedule(failure.Reproducer()))
 	}
 	// Output:
 	// replay: 0,0,1,1,1,0

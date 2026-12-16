@@ -79,6 +79,18 @@ type Failure struct {
 
 func (f *Failure) Unwrap() error { return f.Cause }
 
+// Reproducer returns the reduced schedule if available, then the requested
+// replay schedule, otherwise the original path. Treat the slice as read-only.
+func (f *Failure) Reproducer() []Choice {
+	if f.Shorter != nil {
+		return f.Shorter
+	}
+	if f.requested != nil {
+		return f.requested
+	}
+	return f.Path
+}
+
 func (f *Failure) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "schedtest: path %d: %v\nsteps: ", f.Run, f.Cause)
@@ -88,12 +100,8 @@ func (f *Failure) Error() string {
 		}
 		b.WriteString(c.String())
 	}
-	path := f.Path
-	if f.requested != nil {
-		path = f.requested
-	}
+	path := f.Reproducer()
 	if f.Shorter != nil {
-		path = f.Shorter
 		if len(path) < len(f.Path) {
 			fmt.Fprintf(&b, "\nreduced from %d to %d steps", len(f.Path), len(path))
 		}
@@ -305,12 +313,8 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 			return &Failure{Cause: err, Path: actual}
 		})
 	}
-	path := f.Path
-	if f.Shorter != nil {
-		path = f.Shorter
-	}
 	f.Events = nil
-	m.follow(path, new(Stats), new([]Choice), f)
+	m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
 	if m.History != nil {
 		f.WaitFor = m.History(f.Events)
 		for _, edge := range f.WaitFor {

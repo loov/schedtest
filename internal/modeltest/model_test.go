@@ -99,7 +99,7 @@ func TestReplay(t *testing.T) {
 	if !errors.As(err, &f) || !strings.Contains(err.Error(), "invariant") {
 		t.Fatal(err)
 	}
-	_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Path)})
+	_, err = m.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Reproducer())})
 	if err == nil || !strings.Contains(err.Error(), "invariant") {
 		t.Fatal(err)
 	}
