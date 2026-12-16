@@ -7,6 +7,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestSynchronization checks that initialization runs once and readers observe
+// the writers' synchronized updates.
 func TestSynchronization(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var wg sync.WaitGroup

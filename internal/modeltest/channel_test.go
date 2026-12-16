@@ -6,6 +6,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestChannels checks rendezvous, FIFO delivery and the zero value received
+// after draining a closed channel.
 func TestChannels(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		ch := make(chan int)
@@ -46,6 +48,8 @@ func TestChannels(t *testing.T) {
 	}
 }
 
+// TestSelectVariants checks that each ready case is available as a separate
+// scheduling choice.
 func TestSelectVariants(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		ch := make(chan int, 1)
@@ -72,6 +76,8 @@ func TestSelectVariants(t *testing.T) {
 	}
 }
 
+// TestNonblockingSelect checks that nonblocking operations take the default
+// when no peer is waiting.
 func TestNonblockingSelect(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		ch := make(chan int)
@@ -92,6 +98,7 @@ func TestNonblockingSelect(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// TestDeferredClose checks that a deferred close follows the final send.
 func TestDeferredClose(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		ch := make(chan int)

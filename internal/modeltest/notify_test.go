@@ -8,6 +8,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestCancelCallback races cancellation against stopping a callback and checks
+// that stopping succeeds at most once.
 func TestCancelCallback(t *testing.T) {
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
 		cfg := schedtest.ModelConfig{Mode: mode}
@@ -28,6 +30,8 @@ func TestCancelCallback(t *testing.T) {
 	}
 }
 
+// TestNotifyAfterCancel checks that registering on an already canceled context
+// starts the callback immediately.
 func TestNotifyAfterCancel(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
@@ -43,6 +47,8 @@ func TestNotifyAfterCancel(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// TestTimerChannels checks timer channel visibility, delivery times and the
+// effects of stopping and resetting timers.
 func TestTimerChannels(t *testing.T) {
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
 		cfg := schedtest.ModelConfig{Mode: mode}

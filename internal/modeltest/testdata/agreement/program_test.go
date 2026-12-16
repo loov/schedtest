@@ -2,6 +2,9 @@ package agreement
 
 import "github.com/loov/schedtest"
 
+// Compute interleaves two arithmetic updates and exposes each branch as a
+// labeled step.
+//
 //schedtest:scenario
 func Compute(s *schedtest.Scenario) {
 	var x int
@@ -29,6 +32,9 @@ func Compute(s *schedtest.Scenario) {
 	})
 }
 
+// Lost splits counter updates so the invariant can detect a write that
+// overwrites another.
+//
 //schedtest:scenario
 func Lost(s *schedtest.Scenario) {
 	var n, writes int
@@ -42,6 +48,8 @@ func Lost(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return n == writes })
 }
 
+// Stuck blocks a reader on a channel with no sender.
+//
 //schedtest:scenario
 func Stuck(s *schedtest.Scenario) {
 	data := make(chan int, 1)

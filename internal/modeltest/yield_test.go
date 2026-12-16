@@ -8,8 +8,11 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// retryDelay counts one retry and yields to another goroutine.
 func retryDelay(n *int) { *n++; runtime.Gosched() }
 
+// TestYield checks the step count with and without a configured yield helper
+// and verifies math/bits results.
 func TestYield(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {

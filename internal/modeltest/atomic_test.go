@@ -8,6 +8,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestAtomic exercises integer overflow, exchanges and bitwise updates on
+// modeled atomics.
 func TestAtomic(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var count atomic.Int32
@@ -40,6 +42,8 @@ func TestAtomic(t *testing.T) {
 	}
 }
 
+// TestAtomicPointer checks pointer identity through atomic loads, swaps and
+// comparisons.
 func TestAtomicPointer(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var p atomic.Pointer[item]
@@ -62,7 +66,11 @@ func TestAtomicPointer(t *testing.T) {
 	}
 }
 
+// TestNodePublication checks that publishing a node also preserves the link to
+// its successor.
 func TestNodePublication(t *testing.T) {
+	// node keeps the next link in an unsafe.Pointer so the model must trace it
+	// across publication.
 	type node struct {
 		next unsafe.Pointer
 		n    int
@@ -88,6 +96,8 @@ func TestNodePublication(t *testing.T) {
 	}
 }
 
+// TestPointerReinterpretation rejects unsafe conversions between incompatible
+// heap layouts.
 func TestPointerReinterpretation(t *testing.T) {
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
@@ -101,6 +111,8 @@ func TestPointerReinterpretation(t *testing.T) {
 	}
 }
 
+// TestAtomicValue checks the dynamic type and identity of values stored
+// through atomic.Value.
 func TestAtomicValue(t *testing.T) {
 	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(func(s *schedtest.Scenario) {

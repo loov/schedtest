@@ -9,8 +9,12 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// worker marks an actor index so ordinary integers keep their meaning under
+// permutation.
 type worker int
 
+// indexed gives each worker a private slot and scratch space that expires at
+// the next step.
 func indexed(s *schedtest.Scenario) {
 	slots := make([]int, 2)
 	tmp := make([]int, 2)
@@ -29,6 +33,8 @@ func indexed(s *schedtest.Scenario) {
 	schedtest.Scratch(s, tmp)
 }
 
+// TestLanes compares the reduced search with verification and counts the
+// states saved by lane symmetry.
 func TestLanes(t *testing.T) {
 	m, err := schedtest.Compile(indexed)
 	if err != nil {
@@ -51,6 +57,8 @@ func TestLanes(t *testing.T) {
 	}
 }
 
+// TestScratchRead rejects a scratch read that crosses a suspension without an
+// intervening write.
 func TestScratchRead(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 2)
@@ -75,6 +83,8 @@ func TestScratchRead(t *testing.T) {
 	}
 }
 
+// TestVerifyIndependentKey corrupts the canonical key to check that
+// verification computes its own comparison.
 func TestVerifyIndependentKey(t *testing.T) {
 	m, err := schedtest.Compile(indexed)
 	if err != nil {
@@ -89,6 +99,8 @@ func TestVerifyIndependentKey(t *testing.T) {
 	}
 }
 
+// TestLaneWalkMatchesPersistentStates compares the lane walk with persistent
+// snapshots when a step changes both shared and private data.
 func TestLaneWalkMatchesPersistentStates(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		slots := make([]int, 2)
@@ -122,6 +134,8 @@ func TestLaneWalkMatchesPersistentStates(t *testing.T) {
 	}
 }
 
+// TestInferLanes checks when the compiler recognizes a private slot from a
+// captured loop index.
 func TestInferLanes(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		ready := make([]bool, 2)
@@ -158,6 +172,8 @@ func TestInferLanes(t *testing.T) {
 	}
 }
 
+// TestCachedWalk compares cached transitions with a search that must retain
+// full snapshots.
 func TestCachedWalk(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		values := make([]int, 4)
@@ -188,8 +204,9 @@ func TestCachedWalk(t *testing.T) {
 	}
 }
 
-// Compare the bitmap walk with the same symmetry rules on immutable
-// snapshots. A step can change shared memory, one lane or every lane.
+// FuzzLaneWalk compares the bitmap walk with the same symmetry rules on
+// immutable snapshots. A step can change shared memory, one lane or every
+// lane.
 func FuzzLaneWalk(f *testing.F) {
 	f.Add(uint16(0))
 	f.Add(uint16(0x1234))
@@ -235,6 +252,8 @@ func FuzzLaneWalk(f *testing.F) {
 	})
 }
 
+// TestParallelLaneWalk checks that parallel workers share the orbit and
+// transition caches and match serial coverage.
 func TestParallelLaneWalk(t *testing.T) {
 	m, err := schedtest.Compile(indexed)
 	if err != nil {
@@ -251,6 +270,8 @@ func TestParallelLaneWalk(t *testing.T) {
 	m.Search(t, schedtest.Options{Symmetry: true, Reduction: schedtest.ReductionDPOR, Verify: true})
 }
 
+// TestIndependentEntry checks that independent actor entries can be explored
+// in fewer steps.
 func TestIndependentEntry(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 3)
@@ -270,6 +291,8 @@ func TestIndependentEntry(t *testing.T) {
 	}
 }
 
+// TestEntryDependency preserves a late-start failure when entry reads state
+// another actor can change.
 func TestEntryDependency(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 2)
@@ -298,6 +321,8 @@ func TestEntryDependency(t *testing.T) {
 	}
 }
 
+// TestLaneReadConflict checks that a conflicting write cannot hide a failure
+// in a lane's read-only step.
 func TestLaneReadConflict(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 3)
@@ -336,6 +361,8 @@ func TestLaneReadConflict(t *testing.T) {
 	}
 }
 
+// TestParallelLaneClock compares serial and parallel lane exploration when the
+// clock can advance.
 func TestParallelLaneClock(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 2)

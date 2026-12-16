@@ -11,6 +11,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// stepLostUpdate splits a counter update across steps so a resumed search can
+// still discover the lost write.
 func stepLostUpdate(s *schedtest.Scenario) {
 	var count, writes int
 	s.Group("increment", 2, func(a *schedtest.Actor) {
@@ -23,8 +25,8 @@ func stepLostUpdate(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return count == writes })
 }
 
-// Both processes compile their first machine, so a process-local counter
-// alone would give the reader the same identity as the writer.
+// TestCheckpointAcrossProcesses rejects a checkpoint from another process even
+// when each process compiled its first machine and the local IDs match.
 func TestCheckpointAcrossProcesses(t *testing.T) {
 	path := os.Getenv("SCHEDTEST_CHECKPOINT_TEST_FILE")
 	if path == "" {
@@ -69,8 +71,8 @@ func TestCheckpointAcrossProcesses(t *testing.T) {
 	}
 }
 
-// State IDs are local to one machine, so a checkpoint saved by one
-// compilation must not resume on another.
+// TestCheckpointRecompiled rejects reuse after recompilation because state IDs
+// belong to one machine.
 func TestCheckpointRecompiled(t *testing.T) {
 	compile := func() schedtest.Machine[schedtest.ModelState] {
 		m, err := schedtest.Compile(stepLostUpdate)

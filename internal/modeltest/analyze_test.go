@@ -13,7 +13,11 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// externalCode calls a library function outside the model's supported set.
 func externalCode() string { return strconv.Itoa(42) }
+
+// fixedCode stands in for strconv.Itoa and checks that the original argument
+// reaches the replacement.
 func fixedCode(n int) string {
 	if n != 42 {
 		panic("unexpected input")
@@ -23,6 +27,8 @@ func fixedCode(n int) string {
 
 var sharedCounter int
 
+// TestPreflight checks that analysis reports unsupported operations even
+// inside conditional branches.
 func TestPreflight(t *testing.T) {
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("bad", func(a *schedtest.Actor) {
@@ -43,6 +49,8 @@ func TestPreflight(t *testing.T) {
 	}
 }
 
+// TestReplacement checks that the model redirects the library call and
+// preserves its argument.
 func TestReplacement(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("read", func(*schedtest.Actor) {
@@ -68,6 +76,8 @@ func TestReplacement(t *testing.T) {
 	}
 }
 
+// TestAssertions checks that actor failures retain their formatted arguments
+// across runners.
 func TestAssertions(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("", func(a *schedtest.Actor) {
@@ -100,6 +110,7 @@ func TestAssertions(t *testing.T) {
 	}
 }
 
+// TestWaitGraph checks the wait edges reported for a pair of blocked actors.
 func TestWaitGraph(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var a, b sync.Mutex
@@ -141,6 +152,8 @@ func TestWaitGraph(t *testing.T) {
 	}
 }
 
+// TestConditionWaitGraph checks how a blocked condition wait appears in a
+// failure's wait graph.
 func TestConditionWaitGraph(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var mu sync.Mutex
@@ -168,6 +181,8 @@ func TestConditionWaitGraph(t *testing.T) {
 	}
 }
 
+// TestMinimizeFault removes unrelated steps from a schedule that triggers an
+// execution fault.
 func TestMinimizeFault(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("unrelated", func(*schedtest.Actor) {})
@@ -187,6 +202,8 @@ func TestMinimizeFault(t *testing.T) {
 	}
 }
 
+// TestWakeHistory checks that a wakeup can be traced back to the event that
+// released the waiter.
 func TestWakeHistory(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var mu sync.Mutex
@@ -231,12 +248,15 @@ func TestWakeHistory(t *testing.T) {
 	}
 }
 
+// lazyLog evaluates the message callback only when logging is enabled.
 func lazyLog(enabled bool, f func() string) {
 	if enabled {
 		_ = f()
 	}
 }
 
+// disabledLog captures the message in a branch eliminated by a constant
+// condition.
 func disabledLog(f func() string) {
 	const enabled = false
 	if enabled {
@@ -244,6 +264,8 @@ func disabledLog(f func() string) {
 	}
 }
 
+// TestUnusedCallback distinguishes an unreachable formatting callback from one
+// that invokes unsupported code.
 func TestUnusedCallback(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		n := 1
@@ -257,6 +279,8 @@ func TestUnusedCallback(t *testing.T) {
 	}
 }
 
+// TestChannelHistory traces the received value back to the send that supplied
+// it.
 func TestChannelHistory(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		c := make(chan int, 1)
@@ -288,6 +312,8 @@ func TestChannelHistory(t *testing.T) {
 	t.Fatal("receive has no link to producer", f.Events)
 }
 
+// TestWaitReason checks that a blocked WaitGroup reports its outstanding
+// count.
 func TestWaitReason(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var wg sync.WaitGroup

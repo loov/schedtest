@@ -7,8 +7,12 @@ import (
 	"github.com/loov/schedtest/internal/modeltest/testdata/boundary"
 )
 
+// constantRead replaces the imported counter's Read method with a fixed
+// result.
 func constantRead(*boundary.Value) int32 { return 7 }
 
+// TestImportedMethod checks that a replacement for Read leaves the imported
+// Add method intact.
 func TestImportedMethod(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var v boundary.Value
@@ -33,6 +37,8 @@ func TestImportedMethod(t *testing.T) {
 	}
 }
 
+// TestImportedInitializer checks that an imported package's closed channel and
+// initialized integer are visible during setup.
 func TestImportedInitializer(t *testing.T) {
 	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {

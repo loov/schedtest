@@ -9,7 +9,10 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestContextValues checks value lookup and cancellation causes across context
+// wrappers.
 func TestContextValues(t *testing.T) {
+	// key distinguishes the scenario's value from unrelated context bindings.
 	type key struct{}
 	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(func(s *schedtest.Scenario) {
 		parent, cancel := context.WithCancelCause(context.Background())
@@ -34,6 +37,8 @@ func TestContextValues(t *testing.T) {
 	m.Search(t, schedtest.Options{})
 }
 
+// TestTimeoutCause checks that the context reports DeadlineExceeded while
+// retaining the supplied cause.
 func TestTimeoutCause(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		ctx, stop := context.WithTimeoutCause(context.Background(), time.Second, io.EOF)

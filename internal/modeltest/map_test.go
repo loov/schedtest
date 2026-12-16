@@ -6,6 +6,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestMap checks that iteration, deletion and updates through aliases see the
+// same map.
 func TestMap(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		m := map[string]int{"b": 2, "a": 1}

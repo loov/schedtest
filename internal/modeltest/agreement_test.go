@@ -12,8 +12,8 @@ import (
 	"github.com/loov/schedtest/internal/compiler"
 )
 
-// Go's fuzzer minimizes the program bytes on disagreement. Each seed
-// builds a real test binary with both forms of generated code linked.
+// FuzzRunnerAgreement builds a test binary with both forms of generated code
+// for each seed. Go's fuzzer can shrink the program bytes on disagreement.
 func FuzzRunnerAgreement(f *testing.F) {
 	f.Add([]byte{1, 2, 3, 4})
 	f.Add([]byte{16, 8, 7, 255})

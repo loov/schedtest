@@ -9,12 +9,15 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// result reports whether a queue operation succeeded and which value a poll
+// returned.
 type result struct {
 	Value int
 	OK    bool
 }
 
-// A positive input enqueues a value. Zero polls a one-element queue.
+// queueStep models a one-slot queue. A positive input tries to enqueue and
+// zero polls the current value.
 func queueStep(state, input int) (int, result) {
 	if input == 0 {
 		return 0, result{state, state != 0}
@@ -25,6 +28,8 @@ func queueStep(state, input int) (int, result) {
 	return input, result{OK: true}
 }
 
+// TestRecordedCalls checks histories from a concurrent atomic enqueue and poll
+// against the one-slot specification.
 func TestRecordedCalls(t *testing.T) {
 	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, queueStep, func(s *schedtest.Scenario, h *schedtest.History[int, result]) {
 		var slot atomic.Int32
@@ -37,6 +42,8 @@ func TestRecordedCalls(t *testing.T) {
 	m.Search(t, schedtest.Options{Verify: true, Reduction: schedtest.ReductionDPOR})
 }
 
+// TestMPSCrsMC finds a non-linearizable poll that misses a completed send
+// after refreshing the cursor.
 func TestMPSCrsMC(t *testing.T) {
 	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, queueStep, func(s *schedtest.Scenario, h *schedtest.History[int, result]) {
 		var q cursorQueue
@@ -60,6 +67,8 @@ func TestMPSCrsMC(t *testing.T) {
 	}
 }
 
+// TestNativeProjection checks that projecting model choices onto a native
+// schedule reproduces the failure.
 func TestNativeProjection(t *testing.T) {
 	m, err := (schedtest.ModelConfig{}).Compile(func(s *schedtest.Scenario) {
 		var count atomic.Int32
@@ -80,6 +89,8 @@ func TestNativeProjection(t *testing.T) {
 	}
 }
 
+// TestNativeReplacementMismatch reports a disagreement when a replacement
+// causes a failure the original function cannot reproduce.
 func TestNativeReplacementMismatch(t *testing.T) {
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
 	m, err := cfg.Compile(func(s *schedtest.Scenario) {
@@ -99,6 +110,8 @@ func TestNativeReplacementMismatch(t *testing.T) {
 	}
 }
 
+// TestGroupReplay checks that native replay preserves the selected member of
+// an actor group.
 func TestGroupReplay(t *testing.T) {
 	m, err := (schedtest.ModelConfig{}).Compile(func(s *schedtest.Scenario) {
 		s.Group("worker", 2, func(*schedtest.Actor) { panic("failed") })
@@ -113,7 +126,10 @@ func TestGroupReplay(t *testing.T) {
 	}
 }
 
+// TestHistoryRejectsPrivateFields rejects history values with fields the
+// decoder cannot set.
 func TestHistoryRejectsPrivateFields(t *testing.T) {
+	// input contains an unexported field to exercise history validation.
 	type input struct{ hidden int }
 	_, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0,
 		func(n int, x input) (int, int) { return n, x.hidden },

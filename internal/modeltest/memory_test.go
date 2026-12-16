@@ -8,8 +8,12 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// incrementWord updates a word through a pointer passed across a call
+// boundary.
 func incrementWord(p *int) { *p++ }
 
+// lostUpdate waits for two unsynchronized increments and rejects a missing
+// write.
 func lostUpdate(s *schedtest.Scenario) {
 	var count int
 	var wg sync.WaitGroup
@@ -23,6 +27,8 @@ func lostUpdate(s *schedtest.Scenario) {
 	})
 }
 
+// TestSharedMemory exposes the lost increment in both runners and checks the
+// diagnostic for the overwritten word.
 func TestSharedMemory(t *testing.T) {
 	schedtest.Check(t, lostUpdate, schedtest.Options{})
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference} {
@@ -43,6 +49,8 @@ func TestSharedMemory(t *testing.T) {
 	}
 }
 
+// TestProtectedMemory checks that a lock keeps shared accesses consistent with
+// memory scheduling enabled.
 func TestProtectedMemory(t *testing.T) {
 	cfg := schedtest.ModelConfig{SharedMemory: true, Mode: schedtest.ModelCompare}
 	cfg.Check(t, func(s *schedtest.Scenario) {

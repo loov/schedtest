@@ -13,8 +13,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// Compare the visible steps. The model also schedules function entry,
-// lock acquisition and wakeups, so raw actor schedules need not match.
+// compare matches visible steps across runners. The model also schedules
+// function entry, lock acquisition and wakeups, so raw schedules can differ.
 func compare(t *testing.T, setup func(*schedtest.Scenario), want string, deadline time.Duration) {
 	t.Helper()
 	m, err := schedtest.Compile(setup)
@@ -63,6 +63,8 @@ func compare(t *testing.T, setup func(*schedtest.Scenario), want string, deadlin
 	}
 }
 
+// handoff records whether the consumer finds the queue empty or receives the
+// producer's value.
 func handoff(s *schedtest.Scenario) {
 	q := &queue{mu: new(sync.Mutex)}
 	q.ready.L = q.mu
@@ -86,6 +88,7 @@ func handoff(s *schedtest.Scenario) {
 	})
 }
 
+// timerStatus exposes timer state changes as steps both runners can observe.
 func timerStatus(s *schedtest.Scenario) {
 	s.Go("clock", func(a *schedtest.Actor) {
 		a.Step("start")
@@ -97,6 +100,8 @@ func timerStatus(s *schedtest.Scenario) {
 	})
 }
 
+// timerExpiry races the clock callback against an actor observing the
+// protected flag.
 func timerExpiry(s *schedtest.Scenario) {
 	var fired bool
 	var mu sync.Mutex
@@ -114,6 +119,7 @@ func timerExpiry(s *schedtest.Scenario) {
 	})
 }
 
+// broken splits each writer's increment to expose a lost update.
 func broken(s *schedtest.Scenario) {
 	var count, writes int
 	s.Group("writer", 2, func(a *schedtest.Actor) {
@@ -126,6 +132,8 @@ func broken(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return count == writes })
 }
 
+// TestDifferential compares observable schedules and failures for handoff,
+// clock and counter scenarios.
 func TestDifferential(t *testing.T) {
 	compare(t, handoff, "", 0)
 	compare(t, timerStatus, "", 0)
@@ -133,8 +141,8 @@ func TestDifferential(t *testing.T) {
 	compare(t, broken, "invariant", 0)
 }
 
-// Compile small programs with the host compiler as an independent oracle.
-// Project each schedule to its two user steps and eight result bits.
+// FuzzCopiedProgram uses the Go compiler as an independent reference and
+// compares each schedule's two user steps and eight result bits.
 func FuzzCopiedProgram(f *testing.F) {
 	f.Add(uint8(2), uint8(7))
 	f.Add(uint8(5), uint8(18))
@@ -227,6 +235,8 @@ func TestProbe(t *testing.T){
  if !maps.Equal(want,traces){t.Fatalf("native %%d, model %%d",len(want),len(traces))}
 }`
 
+// TestPlainActors compares native actor schedules with the extra suspension
+// points in the model.
 func TestPlainActors(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var mu sync.Mutex
@@ -254,6 +264,8 @@ func TestPlainActors(t *testing.T) {
 	}
 }
 
+// TestUnnamed checks that actors with empty labels get stable names based on
+// registration order.
 func TestUnnamed(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {})

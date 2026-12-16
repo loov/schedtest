@@ -8,6 +8,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestDependencies checks reduction against full exploration for shared
+// operations with different dependency patterns.
 func TestDependencies(t *testing.T) {
 	for name, setup := range map[string]func(*schedtest.Scenario){
 		"channel": func(s *schedtest.Scenario) {
@@ -90,6 +92,8 @@ func TestDependencies(t *testing.T) {
 	}
 }
 
+// TestPaddedAtomicAccess checks that stores to distant counters have disjoint
+// write masks and no read dependencies.
 func TestPaddedAtomicAccess(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var cells [65]atomic.Int64

@@ -10,8 +10,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// Run each control and its single faulty variant through the same checks.
-// A mutation counts only if it produces the expected counterexample.
+// TestMutations runs a control and one faulty variant through the same checks.
+// Each fault must produce its expected counterexample.
 func TestMutations(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -51,6 +51,8 @@ func TestMutations(t *testing.T) {
 	}
 }
 
+// notification omits the signal in the faulty variant so an earlier waiter can
+// sleep forever.
 func notification(s *schedtest.Scenario, broken bool) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
@@ -72,6 +74,8 @@ func notification(s *schedtest.Scenario, broken bool) {
 	})
 }
 
+// publish lets the faulty writer advertise readiness before storing the
+// payload.
 func publish(s *schedtest.Scenario, broken bool) {
 	var ready atomic.Bool
 	var value atomic.Int32
@@ -91,6 +95,8 @@ func publish(s *schedtest.Scenario, broken bool) {
 	})
 }
 
+// reuse lets the faulty producer overwrite a buffer before the reader
+// acknowledges it.
 func reuse(s *schedtest.Scenario, broken bool) {
 	var value atomic.Int32
 	done := make(chan struct{})
@@ -109,6 +115,8 @@ func reuse(s *schedtest.Scenario, broken bool) {
 	})
 }
 
+// increment drops the retry after a failed compare-and-swap in the faulty
+// variant.
 func increment(s *schedtest.Scenario, broken bool) {
 	var n atomic.Int32
 	var wg sync.WaitGroup
@@ -130,21 +138,23 @@ func increment(s *schedtest.Scenario, broken bool) {
 	})
 }
 
-// A one-slot reduction of MPSCrsMC. A producer publishes a cursor
-// after filling the slot. The consumer refreshes its cached cursor
-// before deciding whether a nonblocking receive can succeed.
+// cursorQueue models one slot of MPSCrsMC. The producer publishes a cursor
+// after filling the slot and the consumer caches it between polls.
 type cursorQueue struct {
 	published    atomic.Int64
 	cached, read int64
 	slot         int
 }
 
+// send fills the slot before publishing its cursor.
 func (q *cursorQueue) send(value int) bool {
 	q.slot = value
 	q.published.Store(1)
 	return true
 }
 
+// tryRecv refreshes the cached cursor on a miss. The faulty path reports empty
+// even when the refresh finds data.
 func (q *cursorQueue) tryRecv(broken bool) result {
 	limit := q.cached
 	if q.read >= limit {
@@ -158,6 +168,8 @@ func (q *cursorQueue) tryRecv(broken bool) result {
 	return result{q.slot, true}
 }
 
+// readCursor checks that polling immediately after a successful send returns
+// the published value.
 func readCursor(s *schedtest.Scenario, broken bool) {
 	var q cursorQueue
 	s.Go("", func(*schedtest.Actor) {

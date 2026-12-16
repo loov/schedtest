@@ -8,11 +8,20 @@ import (
 	"github.com/loov/schedtest"
 )
 
-type number interface{ Value() int }
+// number lets a map or channel hold a heap reference behind an interface.
+type number interface {
+	// Value returns the integer behind the interface.
+	Value() int
+}
+
+// item stores the integer used to identify a relocated object.
 type item struct{ n int }
 
+// Value reads the payload through a possibly relocated pointer.
 func (it *item) Value() int { return it.n }
 
+// TestBackingRoots checks that collection traces boxed references inside map
+// entries and queued messages.
 func TestBackingRoots(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		m := make(map[int]number)
@@ -50,6 +59,8 @@ func TestBackingRoots(t *testing.T) {
 	}
 }
 
+// TestReclaimBackingStores checks that unreachable backing stores stop
+// contributing new states.
 func TestReclaimBackingStores(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(a *schedtest.Actor) {
@@ -72,8 +83,8 @@ func TestReclaimBackingStores(t *testing.T) {
 	}
 }
 
-// Dropping a preceding object moves a mutex while another actor is
-// parked on it. The saved guard and its frame must follow the same lock.
+// TestMoveParkedMutex drops an earlier allocation while an actor waits. Its
+// saved guard and frame must follow the mutex to the same new address.
 func TestMoveParkedMutex(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var first, second *sync.Mutex

@@ -14,12 +14,15 @@ import (
 
 var errEmpty = errors.New("empty")
 
+// queue holds a slice behind a mutex and wakes the consumer when data arrives.
 type queue struct {
 	mu    *sync.Mutex
 	ready sync.Cond
 	data  []int
 }
 
+// pop waits for the first item, removes it and reports errEmpty for a zero
+// value.
 func (q *queue) pop() (item int, err error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
@@ -34,6 +37,8 @@ func (q *queue) pop() (item int, err error) {
 	return
 }
 
+// transfer passes a subslice to the consumer and checks that writes through
+// its element pointer reach the original array.
 func transfer(s *schedtest.Scenario) {
 	q := &queue{mu: new(sync.Mutex)}
 	q.ready.L = q.mu
@@ -59,6 +64,7 @@ func transfer(s *schedtest.Scenario) {
 	})
 }
 
+// TestTransfer checks that reducing schedules preserves the queue handoff.
 func TestTransfer(t *testing.T) {
 	m, err := schedtest.Compile(transfer)
 	if err != nil {
@@ -78,6 +84,8 @@ func TestTransfer(t *testing.T) {
 	}
 }
 
+// lost lets two writers read the same count before either publishes an
+// increment.
 func lost(s *schedtest.Scenario) {
 	var n, done int
 	s.Group("writer", 2, func(a *schedtest.Actor) {
@@ -89,6 +97,7 @@ func lost(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return n == done })
 }
 
+// TestReplay replays the schedule that violated the counter invariant.
 func TestReplay(t *testing.T) {
 	m, err := schedtest.Compile(lost)
 	if err != nil {
@@ -105,6 +114,7 @@ func TestReplay(t *testing.T) {
 	}
 }
 
+// clock stops a timer twice and resets it to fire two seconds after the start.
 func clock(s *schedtest.Scenario) {
 	s.Go("job", func(*schedtest.Actor) {
 		start := time.Now()
@@ -119,6 +129,8 @@ func clock(s *schedtest.Scenario) {
 	})
 }
 
+// TestClock checks the step count for advancing time and running the reset
+// callback.
 func TestClock(t *testing.T) {
 	stats := schedtest.ModelConfig{}.Check(t, clock, schedtest.Options{})
 	if stats.Steps != 3 {
@@ -126,10 +138,14 @@ func TestClock(t *testing.T) {
 	}
 }
 
+// unsupported launches a built-in that the model cannot execute as a
+// goroutine.
 func unsupported(s *schedtest.Scenario) {
 	s.Go("other", func(*schedtest.Actor) { go println("unsupported") })
 }
 
+// TestUnsupported checks that rejection identifies the offending instruction
+// and source file.
 func TestUnsupported(t *testing.T) {
 	_, err := schedtest.Compile(unsupported)
 	if err == nil || !strings.Contains(err.Error(), "unsupported instruction") || !strings.Contains(err.Error(), "model_test.go:") {
@@ -137,7 +153,8 @@ func TestUnsupported(t *testing.T) {
 	}
 }
 
-// A callback can still be sleeping when Reset starts a second invocation.
+// overlap resets a fired timer while its first callback sleeps so both
+// invocations can be active at once.
 func overlap(s *schedtest.Scenario) {
 	var count int
 	timer := time.AfterFunc(time.Second, func() {
@@ -154,17 +171,21 @@ func overlap(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return count < 2 })
 }
 
+// TestOverlappingCallbacks checks that a reset can start a second callback
+// while the first sleeps and reports the invariant's source line.
 func TestOverlappingCallbacks(t *testing.T) {
 	m, err := schedtest.Compile(overlap)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(schedtest.Options{})
-	if err == nil || !strings.Contains(err.Error(), "invariant failed at model_test.go:154") {
+	if err == nil || !strings.Contains(err.Error(), "invariant failed at model_test.go:171") {
 		t.Fatal(err)
 	}
 }
 
+// TestInline accepts a self-contained literal and rejects a capture from
+// outside the scenario.
 func TestInline(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		var count int
@@ -184,6 +205,8 @@ func TestInline(t *testing.T) {
 	}
 }
 
+// TestSignalAndBroadcast exercises repeated notifications when a condition has
+// no waiters.
 func TestSignalAndBroadcast(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		c := sync.NewCond(new(sync.Mutex))
@@ -195,6 +218,8 @@ func TestSignalAndBroadcast(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// TestStoredInterface checks that a stored interface retains its concrete
+// value for a type assertion.
 func TestStoredInterface(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var n any = 1
@@ -206,6 +231,8 @@ func TestStoredInterface(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// BenchmarkTransfer measures repeated exploration of the compiled queue
+// handoff.
 func BenchmarkTransfer(b *testing.B) {
 	m, err := schedtest.Compile(transfer)
 	if err != nil {
@@ -222,8 +249,11 @@ func BenchmarkTransfer(b *testing.B) {
 	}
 }
 
+// TestZeroValue compares a slice element with the zero struct before and
+// after clearing the slice.
 func TestZeroValue(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		// pair spans two words so zero comparison exercises aggregate encoding.
 		type pair struct{ a, b int }
 		data := make([]pair, 1)
 		s.Go("clear", func(a *schedtest.Actor) {
@@ -240,6 +270,8 @@ func TestZeroValue(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// TestLiveRegisters checks that distinct live choices merge only after their
+// last use.
 func TestLiveRegisters(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("actor", func(a *schedtest.Actor) {
@@ -270,6 +302,8 @@ func TestLiveRegisters(t *testing.T) {
 	}
 }
 
+// TestAllocationOrder checks that equivalent heaps merge despite different
+// allocation orders and preserve interior pointers.
 func TestAllocationOrder(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var slots [2][]int
@@ -305,6 +339,8 @@ func TestAllocationOrder(t *testing.T) {
 	}
 }
 
+// TestDiscardedAllocations checks that unreachable allocations do not
+// distinguish otherwise identical states.
 func TestDiscardedAllocations(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var head []int
@@ -325,6 +361,7 @@ func TestDiscardedAllocations(t *testing.T) {
 	}
 }
 
+// memoryProbe branches on writes to widely separated pages in a large slice.
 func memoryProbe(s *schedtest.Scenario) {
 	data := make([]int, 65536)
 	s.Go("writer", func(a *schedtest.Actor) {
@@ -335,8 +372,8 @@ func memoryProbe(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return data[0] >= 0 })
 }
 
-// Measure retained memory separately from transient allocations. Warm
-// the source cache before taking the first live heap measurement.
+// BenchmarkRetained measures live heap growth separately from transient
+// allocations after warming the source cache.
 func BenchmarkRetained(b *testing.B) {
 	if _, err := schedtest.Compile(memoryProbe); err != nil {
 		b.Fatal(err)
@@ -365,6 +402,8 @@ func BenchmarkRetained(b *testing.B) {
 	b.ReportMetric(float64(bytes)/float64(states), "live-B/state")
 }
 
+// TestTimedReduction checks that reducing actor choices still allows clock
+// events to run.
 func TestTimedReduction(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		ready := false
@@ -385,6 +424,8 @@ func TestTimedReduction(t *testing.T) {
 	}
 }
 
+// TestInferredReductions checks the symmetry and access information inferred
+// from scenario code.
 func TestInferredReductions(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var mu sync.Mutex
@@ -428,6 +469,8 @@ func TestInferredReductions(t *testing.T) {
 	}
 }
 
+// TestBlockedDiagnostic checks that a deadlock report includes the blocked
+// source site and live values.
 func TestBlockedDiagnostic(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		q := &queue{mu: new(sync.Mutex)}
@@ -456,12 +499,16 @@ func TestBlockedDiagnostic(t *testing.T) {
 	}
 }
 
+// TestUnknownModelMode rejects an unrecognized execution mode during
+// compilation.
 func TestUnknownModelMode(t *testing.T) {
 	if _, err := (schedtest.ModelConfig{Mode: 255}).Compile(transfer); err == nil {
 		t.Fatal("accepted unknown model mode")
 	}
 }
 
+// TestReference checks the reference runner's fresh state IDs and comparison
+// with optimized execution.
 func TestReference(t *testing.T) {
 	var baseline schedtest.Stats
 	for _, cfg := range []schedtest.ModelConfig{{Mode: schedtest.ModelReference}, {Mode: schedtest.ModelCompare}} {
@@ -489,6 +536,8 @@ func TestReference(t *testing.T) {
 	}
 }
 
+// TestWaiterSets checks that notifications conflict through the waiter set
+// under both partial-order reductions.
 func TestWaiterSets(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var mu sync.Mutex
@@ -519,6 +568,8 @@ func TestWaiterSets(t *testing.T) {
 	}
 }
 
+// TestPartialAllocationOrder checks that allocation triggers a successor
+// comparison during partial-order reduction.
 func TestPartialAllocationOrder(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var slots [2]*int
@@ -545,6 +596,8 @@ func TestPartialAllocationOrder(t *testing.T) {
 	}
 }
 
+// TestIndependentSlots checks that independent writes to separate slots need
+// only one ordering.
 func TestIndependentSlots(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 3)
@@ -566,6 +619,8 @@ func TestIndependentSlots(t *testing.T) {
 	}
 }
 
+// TestStorageLimit checks that the storage budget counts the initial image and
+// stops exploration when exhausted.
 func TestStorageLimit(t *testing.T) {
 	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}, {Mode: schedtest.ModelReference}} {
 		m, err := cfg.Compile(transfer)
@@ -589,7 +644,10 @@ func TestStorageLimit(t *testing.T) {
 	}
 }
 
+// sparseHeap replaces alternating slices while keeping a distant heap word and
+// interior pointers live.
 func sparseHeap(s *schedtest.Scenario) {
+	// slot retains a slice and a pointer into its last element across collections.
 	type slot struct {
 		data []int
 		last *int
@@ -613,7 +671,13 @@ func sparseHeap(s *schedtest.Scenario) {
 		}
 	})
 }
+
+// TestSparseHeap checks that replacing one slot preserves its neighbor and a
+// distant word.
 func TestSparseHeap(t *testing.T) { schedtest.ModelConfig{}.Check(t, sparseHeap, schedtest.Options{}) }
+
+// BenchmarkSparseHeap measures exploration with a large, sparsely written heap
+// and moving references.
 func BenchmarkSparseHeap(b *testing.B) {
 	if _, err := schedtest.Compile(sparseHeap); err != nil {
 		b.Fatal(err)
@@ -628,6 +692,8 @@ func BenchmarkSparseHeap(b *testing.B) {
 	}
 }
 
+// TestTimedBacktracking checks both partial-order reductions when stopping,
+// resetting and firing a timer compete.
 func TestTimedBacktracking(t *testing.T) {
 	for _, setup := range []func(*schedtest.Scenario){timerExpiry, clock, func(s *schedtest.Scenario) {
 		var fired int
@@ -648,8 +714,11 @@ func TestTimedBacktracking(t *testing.T) {
 	}
 }
 
+// TestAttemptDeadline checks time ordering after sleep and membership in
+// slices of a named byte type.
 func TestAttemptDeadline(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
+		// status gives slices.Contains a named element type in the interpreted actor.
 		type status byte
 		start := time.Now()
 		s.Go("", func(*schedtest.Actor) {
@@ -662,8 +731,8 @@ func TestAttemptDeadline(t *testing.T) {
 	}, schedtest.Options{})
 }
 
-// The interpreted runner reports an invariant by its source position, as
-// the native runner does, so native replay recognizes the same failure.
+// TestReplayNativeInvariant checks that native replay recognizes the
+// interpreted invariant failure by its source position.
 func TestReplayNativeInvariant(t *testing.T) {
 	m, err := schedtest.Compile(stepLostUpdate)
 	if err != nil {

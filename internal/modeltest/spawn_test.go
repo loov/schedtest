@@ -8,8 +8,10 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// deliver sends the argument captured when the parent launched the goroutine.
 func deliver(ch chan int, x int) { ch <- x }
 
+// TestGo checks argument capture and channel operations in child goroutines.
 func TestGo(t *testing.T) {
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
 		cfg := schedtest.ModelConfig{Goroutines: 1, Mode: mode}
@@ -39,6 +41,8 @@ func TestGo(t *testing.T) {
 	}
 }
 
+// TestGoLimit checks that blocked children count toward the concurrent
+// goroutine limit.
 func TestGoLimit(t *testing.T) {
 	m, err := (schedtest.ModelConfig{Goroutines: 1}).Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) { c := make(chan int); go deliver(c, 1); go deliver(c, 2) })
@@ -52,15 +56,27 @@ func TestGoLimit(t *testing.T) {
 	}
 }
 
+// plusOne provides the initial function value for the package variable
+// transform.
 func plusOne(n int) int { return n + 1 }
 
 var transform = plusOne
 
-type converter interface{ Convert(int) int }
+// converter allows an interface call to consume the result of a package-level
+// function variable.
+type converter interface {
+	// Convert applies the offset to its input.
+	Convert(int) int
+}
+
+// offset supplies the receiver value for the conversion.
 type offset int
 
+// Convert adds the receiver's offset to the transformed argument.
 func (x offset) Convert(n int) int { return int(x) + n }
 
+// TestFunctionGlobal combines a call through an initialized function variable
+// with interface dispatch.
 func TestFunctionGlobal(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var x any = offset(2)
