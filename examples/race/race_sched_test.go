@@ -7,6 +7,9 @@ import "github.com/loov/schedtest"
 
 //go:generate go run ../../cmd/schedgen
 
+// PageHits lets four handlers render between reading and updating a shared hit
+// count.
+//
 //schedtest:scenario
 func PageHits(s *schedtest.Scenario) {
 	var hits, served int

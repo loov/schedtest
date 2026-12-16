@@ -10,6 +10,9 @@ import (
 
 //schedtest:atomic Ledger.deposit
 
+// Deposit credits a chosen account and issues a receipt after the next
+// scheduling point.
+//
 //schedtest:actor
 func Deposit(a *schedtest.Actor, w *Ledger) {
 	i := a.Choose("account", 2)
@@ -28,6 +31,8 @@ func Deposit(a *schedtest.Actor, w *Ledger) {
 
 //schedtest:scenario Payments Deposit*2
 
+// TestLedger checks that two deposits reach every account split with matching
+// audits and receipts.
 func TestLedger(t *testing.T) {
 	m := newPayments()
 	reached := [3]bool{}

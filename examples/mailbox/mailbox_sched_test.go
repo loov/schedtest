@@ -13,6 +13,8 @@ import (
 //schedtest:scenario Stuck Result.Wait
 //schedtest:scenario Timed Result.Wait Result.Set@1ms Result.Set@2ms
 
+// TestBothOrders checks that a waiter observes completion whether Wait or Set
+// runs first.
 func TestBothOrders(t *testing.T) {
 	plan := newReady()
 	var seen bool
@@ -32,6 +34,8 @@ func TestBothOrders(t *testing.T) {
 	}
 }
 
+// TestNativeResult checks both orderings against the original sync.Cond
+// implementation.
 func TestNativeResult(t *testing.T) {
 	var result *Result
 	stats := schedtest.Search(t, func(r *schedtest.Run) {
@@ -57,6 +61,8 @@ func TestNativeResult(t *testing.T) {
 	}
 }
 
+// TestCopies compares copied and replayed waits and checks that a lone waiter
+// deadlocks.
 func TestCopies(t *testing.T) {
 	compare(t, newReady())
 	compare(t, newContended())
@@ -68,6 +74,8 @@ func TestCopies(t *testing.T) {
 	}
 }
 
+// compare matches every intermediate state on each replay path against its
+// copied counterpart.
 func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 	t.Helper()
 	var copied, replayed [][]schedtest.Choice
@@ -98,6 +106,8 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 	}
 }
 
+// TestWaiterSymmetry checks that treating identical waiters as interchangeable
+// reduces the state count.
 func TestWaiterSymmetry(t *testing.T) {
 	m := newContended()
 	full := m.Test(t, schedtest.Options{})
@@ -108,6 +118,8 @@ func TestWaiterSymmetry(t *testing.T) {
 	t.Log(full, reduced)
 }
 
+// TestReversibleWaits checks that undoing waits and timer deliveries preserves
+// the search results.
 func TestReversibleWaits(t *testing.T) {
 	m := newContended()
 	want := m.Test(t, schedtest.Options{Symmetry: true})

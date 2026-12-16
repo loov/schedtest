@@ -8,8 +8,13 @@ import "github.com/loov/schedtest"
 
 //go:generate go run ../../cmd/schedgen
 
+// Stock tracks the shelf count separately from the number of returns
+// processed.
 type Stock struct{ OnHand, Returns int }
 
+// ReturnItem adds one to the count read before inspection, so overlapping
+// returns can lose an update.
+//
 //schedtest:actor
 func ReturnItem(a *schedtest.Actor, w *Stock) {
 	if !a.Step("read") {

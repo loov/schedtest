@@ -3,8 +3,10 @@
 // is written after a scheduling point.
 package ledger
 
+// Amount represents a deposit or balance in whole units.
 type Amount int64
 
+// Account records a balance and counts every deposit attempt.
 type Account struct {
 	Balance Amount
 	// Audited counts deposit attempts, accepted or rejected, for the
@@ -12,6 +14,7 @@ type Account struct {
 	Audited int
 }
 
+// Ledger tracks two account balances and the number of receipts issued.
 type Ledger struct {
 	Accounts [2]Account
 	// Paid counts receipts issued.

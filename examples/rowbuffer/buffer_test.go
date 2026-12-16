@@ -9,8 +9,8 @@ import (
 
 var expected = [rows][2]int{{10, 11}, {20, 21}, {30, 31}}
 
-// Run the original methods with sync.Cond. Start the second writer last
-// so both conditions have waiters when a stop arrives.
+// TestNative runs the original sync.Cond methods and delays the second writer
+// so a stop can catch both readers and writers asleep.
 func TestNative(t *testing.T) {
 	for _, name := range []string{"complete", "cancelled", "timeout"} {
 		t.Run(name, func(t *testing.T) {

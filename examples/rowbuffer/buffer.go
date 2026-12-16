@@ -8,8 +8,8 @@ const (
 	capacity = 2
 )
 
-// Each writer owns a column. Readers share a cursor and take complete
-// rows in order. Row three reuses the first slot.
+// Buffer assembles rows in a two-slot ring. Each writer owns one column and
+// readers share a cursor, so the third row reuses the first slot.
 type Buffer struct {
 	mu            sync.Mutex
 	ready, space  sync.Cond
@@ -23,6 +23,8 @@ type Buffer struct {
 	stoppedWrites [2]int
 }
 
+// Write claims a column and fills it in row order, waiting for readers to free
+// space.
 func (b *Buffer) Write() {
 	b.mu.Lock()
 	column := b.writers
@@ -47,6 +49,8 @@ func (b *Buffer) Write() {
 	}
 }
 
+// Read copies complete rows to the output in order until the transfer finishes
+// or stops.
 func (b *Buffer) Read() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -68,7 +72,7 @@ func (b *Buffer) Read() {
 	}
 }
 
-// The first cause wins. Both readers and writers may be asleep.
+// stop records where the first stop occurred and wakes readers and writers.
 func (b *Buffer) stop() {
 	b.stoppedAt = b.next
 	b.stoppedWrites = b.written
@@ -76,6 +80,7 @@ func (b *Buffer) stop() {
 	b.ready.Broadcast()
 }
 
+// Cancel stops an unfinished transfer unless a timeout already won.
 func (b *Buffer) Cancel() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -85,6 +90,7 @@ func (b *Buffer) Cancel() {
 	}
 }
 
+// Timeout stops an unfinished transfer unless cancellation already won.
 func (b *Buffer) Timeout() {
 	b.mu.Lock()
 	defer b.mu.Unlock()

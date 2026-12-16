@@ -10,6 +10,9 @@ import "github.com/loov/schedtest"
 // cancelled is what the waiter records when it gives up.
 const cancelled = -1
 
+// JobResult records one outcome from a select between job delivery and
+// cancellation.
+//
 //schedtest:scenario
 func JobResult(s *schedtest.Scenario) {
 	results := make(chan int, 1)

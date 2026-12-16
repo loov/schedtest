@@ -7,6 +7,9 @@ import "github.com/loov/schedtest"
 
 //go:generate go run ../../cmd/schedgen
 
+// Latency records three requests in widely separated buckets before marking
+// them served.
+//
 //schedtest:scenario
 func Latency(s *schedtest.Scenario) {
 	var buckets [4097]int

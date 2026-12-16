@@ -218,23 +218,23 @@ func newBatch() schedtest.Plan[batchState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Pool.Work pool.go:27", s.A0[id-0])
+				return schedtest.Location("Pool.Work pool.go:28", s.A0[id-0])
 			case 3:
-				return schedtest.Location("Pool.Work pool.go:26", s.A0[id-0])
+				return schedtest.Location("Pool.Work pool.go:27", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Pool.Work pool.go:25", s.A0[id-0])
+				return schedtest.Location("Pool.Work pool.go:26", s.A0[id-0])
 			}
 			return "Pool.Work"
 		case id < 3:
 			switch s.A1[id-2].PC {
 			case 2:
-				return schedtest.Location("Pool.Report pool.go:36", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:37", s.A1[id-2])
 			case 3:
-				return schedtest.Location("Pool.Report pool.go:35", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:36", s.A1[id-2])
 			case 4:
-				return schedtest.Location("Pool.Report pool.go:35", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:36", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Pool.Report pool.go:34", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:35", s.A1[id-2])
 			}
 			return "Pool.Report"
 		default:

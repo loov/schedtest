@@ -171,13 +171,13 @@ func newLatency() schedtest.Plan[latencyState] {
 		case id < 3:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location("request indexed_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location("request indexed_sched_test.go:22", s.A0[id-0])
 			case 3:
-				return schedtest.Location("request indexed_sched_test.go:17", s.A0[id-0])
+				return schedtest.Location("request indexed_sched_test.go:20", s.A0[id-0])
 			case 4:
-				return schedtest.Location("request indexed_sched_test.go:16", s.A0[id-0])
+				return schedtest.Location("request indexed_sched_test.go:19", s.A0[id-0])
 			case 0:
-				return schedtest.Location("request indexed_sched_test.go:14", s.A0[id-0])
+				return schedtest.Location("request indexed_sched_test.go:17", s.A0[id-0])
 			}
 			return "request"
 		default:
@@ -223,7 +223,7 @@ func newLatency() schedtest.Plan[latencyState] {
 		w := &s.World
 		_ = w
 		if !((w.status == "") || (((w.buckets[0] + w.buckets[2048]) + w.buckets[4096]) > 0)) {
-			return schedtest.Violation("indexed_sched_test.go:22 ((w.status == \"\") || (((w.buckets[0] + w.buckets[2048]) + w.buckets[4096]) > 0))")
+			return schedtest.Violation("indexed_sched_test.go:25 ((w.status == \"\") || (((w.buckets[0] + w.buckets[2048]) + w.buckets[4096]) > 0))")
 		}
 		return nil
 	}

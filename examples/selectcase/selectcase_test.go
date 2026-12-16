@@ -7,8 +7,11 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestJobResult compares replay with copied schedules and checks that both
+// delivery and cancellation can win.
 func TestJobResult(t *testing.T) {
 	p := newJobResult()
+	// outcome pairs the selected value with the schedule that produced it.
 	type outcome struct {
 		path  string
 		value int
@@ -44,8 +47,8 @@ func TestJobResult(t *testing.T) {
 	}
 }
 
-// Compare with real Go channels while only one case can fire. When both
-// are ready, TestSelect checks that exploration offers both outcomes.
+// TestJobResultAgainstGo compares a generated select with Go channels when
+// exactly one case is ready. TestJobResult covers competing cases.
 func TestJobResultAgainstGo(t *testing.T) {
 	// Each actor first takes its entry step, then its channel operation.
 	for _, schedule := range []string{"0,0,2,2", "1,1,2,2"} {
@@ -79,6 +82,8 @@ func TestJobResultAgainstGo(t *testing.T) {
 	}
 }
 
+// TestQueuedResult checks that the first wakeup decides the select and that
+// cancellation leaves the later value unread.
 func TestQueuedResult(t *testing.T) {
 	m := newQueuedResult()
 	var got queuedResultState
@@ -104,6 +109,7 @@ func TestQueuedResult(t *testing.T) {
 	}
 }
 
+// TestStream compares the copied and replayed paths through a one-slot stream.
 func TestStream(t *testing.T) {
 	m := newStream()
 	full := m.Test(t, schedtest.Options{Verify: true})

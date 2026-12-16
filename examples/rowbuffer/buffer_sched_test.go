@@ -12,6 +12,8 @@ import (
 //schedtest:scenario Transfer Buffer.Write*2 Buffer.Read*2
 //schedtest:scenario Interruptible Buffer.Write*2 Buffer.Read*2 Buffer.Cancel Buffer.Timeout@1ms
 
+// check checks the ring bounds, delivered rows and absence of progress or
+// stranded waiters after a stop.
 func check(b bufferSnapshot) error {
 	if b.next < 0 || b.next > rows {
 		return fmt.Errorf("invalid read cursor %d", b.next)
@@ -42,6 +44,8 @@ func check(b bufferSnapshot) error {
 	return nil
 }
 
+// TestTransfer checks that every completed transfer delivers the expected rows
+// in order.
 func TestTransfer(t *testing.T) {
 	m := newTransfer()
 	m.Check = func(s transferState) error { return check(s.World) }
@@ -58,9 +62,12 @@ func TestTransfer(t *testing.T) {
 	compare(t, m)
 }
 
+// TestInterruptible checks that cancellation and timeout can each win after
+// every partial delivery and that reduction preserves those outcomes.
 func TestInterruptible(t *testing.T) {
 	m := newInterruptible()
 	m.Check = func(s interruptibleState) error { return check(s.World) }
+	// outcome pairs the first stop reason with the number of rows delivered.
 	type outcome struct {
 		reason    string
 		delivered int
@@ -97,6 +104,7 @@ func TestInterruptible(t *testing.T) {
 	}
 }
 
+// compare compares copying, rollback and replay for the same transfer plan.
 func compare[S comparable](t *testing.T, m schedtest.Plan[S]) schedtest.Stats {
 	t.Helper()
 	full := m.Test(t, schedtest.Options{})
@@ -109,8 +117,8 @@ func compare[S comparable](t *testing.T, m schedtest.Plan[S]) schedtest.Stats {
 	return full
 }
 
-// One writer fills both slots and blocks. Both readers wait for the other
-// column. After the clock advances, the callback still needs the mutex.
+// TestDeadlineRace blocks a writer and both readers, then races cancellation
+// against a timer callback that still needs the mutex.
 func TestDeadlineRace(t *testing.T) {
 	const pending = "0,0,0,0,2,3,@1ms,5,"
 	const drain = ",0,2,3,1,1"
@@ -147,6 +155,8 @@ func TestDeadlineRace(t *testing.T) {
 	}
 }
 
+// BenchmarkTransfer measures the search modes on a transfer that reuses a ring
+// slot.
 func BenchmarkTransfer(b *testing.B) {
 	m := newInterruptible()
 	m.Check = func(s interruptibleState) error { return check(s.World) }

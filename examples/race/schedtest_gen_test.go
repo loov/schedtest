@@ -156,11 +156,11 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 		case id < 4:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("handler race_sched_test.go:16", s.A0[id-0])
+				return schedtest.Location("handler race_sched_test.go:19", s.A0[id-0])
 			case 3:
-				return schedtest.Location("handler race_sched_test.go:15", s.A0[id-0])
+				return schedtest.Location("handler race_sched_test.go:18", s.A0[id-0])
 			case 0:
-				return schedtest.Location("handler race_sched_test.go:13", s.A0[id-0])
+				return schedtest.Location("handler race_sched_test.go:16", s.A0[id-0])
 			}
 			return "handler"
 		default:
@@ -197,7 +197,7 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 		w := &s.World
 		_ = w
 		if !(w.hits <= w.served) {
-			return schedtest.Violation("race_sched_test.go:22 (w.hits <= w.served)")
+			return schedtest.Violation("race_sched_test.go:25 (w.hits <= w.served)")
 		}
 		return nil
 	}
@@ -378,13 +378,13 @@ func newRestore() schedtest.Plan[restoreState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 0:
-				return schedtest.Location("restore race_sched_test.go:31", s.A0[id-0])
+				return schedtest.Location("restore race_sched_test.go:34", s.A0[id-0])
 			}
 			return "restore"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 0:
-				return schedtest.Location("handler race_sched_test.go:32", s.A1[id-1])
+				return schedtest.Location("handler race_sched_test.go:35", s.A1[id-1])
 			}
 			return "handler"
 		default:
@@ -428,7 +428,7 @@ func newRestore() schedtest.Plan[restoreState] {
 		w := &s.World
 		_ = w
 		if w.recorded && (w.hits == 1) {
-			return schedtest.Violation("race_sched_test.go:33 !((w.recorded && (w.hits == 1)))")
+			return schedtest.Violation("race_sched_test.go:36 !((w.recorded && (w.hits == 1)))")
 		}
 		return nil
 	}

@@ -9,6 +9,8 @@ import (
 //go:generate go run ../../cmd/schedgen
 //schedtest:scenario Batch Pool.Work*2 Pool.Report
 
+// TestBatch checks that the output opens once and the reporter sees both jobs
+// under copying, rollback and replay.
 func TestBatch(t *testing.T) {
 	m := newBatch()
 	m.Initial.World.done.Add(2)

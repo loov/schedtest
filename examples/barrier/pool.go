@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 )
 
+// Pool opens a shared output once and counts completed jobs for the reporter.
 type Pool struct {
 	// stats lets workers count in parallel while the reporter reads
 	// the total alone.

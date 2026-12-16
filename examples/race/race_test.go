@@ -11,6 +11,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestGenerated compares generated search with replay and checks the
+// interpreter with and without compiled blocks.
 func TestGenerated(t *testing.T) {
 	p := newPageHits()
 	measure := func(name string, run func() schedtest.Stats) schedtest.Stats {
@@ -48,6 +50,8 @@ func TestGenerated(t *testing.T) {
 	}
 }
 
+// BenchmarkPageHits measures the cost of exploring four competing hit
+// counters.
 func BenchmarkPageHits(b *testing.B) {
 	p := newPageHits()
 	b.ReportAllocs()
@@ -56,6 +60,8 @@ func BenchmarkPageHits(b *testing.B) {
 	}
 }
 
+// TestLostHit checks that a lost update yields a short replayable schedule
+// with source and field details.
 func TestLostHit(t *testing.T) {
 	p := newPageHits()
 	p.Check = func(s pageHitsState) error {
@@ -75,6 +81,8 @@ func TestLostHit(t *testing.T) {
 	}
 }
 
+// TestSymmetry checks that grouping equivalent handlers preserves all four
+// possible final counts.
 func TestSymmetry(t *testing.T) {
 	p := newPageHits()
 	var outcomes [5]bool
@@ -90,6 +98,7 @@ func TestSymmetry(t *testing.T) {
 	}
 }
 
+// BenchmarkSymmetry measures search with interchangeable request handlers.
 func BenchmarkSymmetry(b *testing.B) {
 	p := newPageHits()
 	b.ReportAllocs()
@@ -98,6 +107,8 @@ func BenchmarkSymmetry(b *testing.B) {
 	}
 }
 
+// TestPartialOrder checks that skipping independent orderings preserves the
+// reachable states.
 func TestPartialOrder(t *testing.T) {
 	p := newPageHits()
 	var seen map[pageHitsState]bool
@@ -115,6 +126,8 @@ func TestPartialOrder(t *testing.T) {
 	}
 }
 
+// BenchmarkPartialOrder measures the cost of exploring dependent handler
+// orderings.
 func BenchmarkPartialOrder(b *testing.B) {
 	p := newPageHits()
 	b.ReportAllocs()
@@ -123,6 +136,7 @@ func BenchmarkPartialOrder(b *testing.B) {
 	}
 }
 
+// BenchmarkWorkers measures page-hit exploration with four search workers.
 func BenchmarkWorkers(b *testing.B) {
 	p := newPageHits()
 	b.ReportAllocs()
@@ -131,6 +145,8 @@ func BenchmarkWorkers(b *testing.B) {
 	}
 }
 
+// TestRestoreConflicts checks that restoring a count conflicts with recording
+// hits and exposes the overwrite.
 func TestRestoreConflicts(t *testing.T) {
 	p := newRestore()
 	for i := range 2 {
@@ -147,6 +163,8 @@ func TestRestoreConflicts(t *testing.T) {
 	}
 }
 
+// TestConfiguredReplay checks that replay follows the configured choices in
+// order.
 func TestConfiguredReplay(t *testing.T) {
 	p := newPageHits()
 	p.Initial.World.hits = 8
@@ -162,6 +180,8 @@ func TestConfiguredReplay(t *testing.T) {
 	}
 }
 
+// TestCompact compares the states visited by copying and rollback in traversal
+// order.
 func TestCompact(t *testing.T) {
 	p := newPageHits()
 	var seen []pageHitsState
@@ -175,6 +195,8 @@ func TestCompact(t *testing.T) {
 	}
 }
 
+// TestCheck compares the registered scenario with a direct call to its
+// generated plan.
 func TestCheck(t *testing.T) {
 	got := schedtest.Check(t, PageHits, schedtest.Options{})
 	if want := newPageHits().Test(t, schedtest.Options{}); got != want {
@@ -182,6 +204,8 @@ func TestCheck(t *testing.T) {
 	}
 }
 
+// TestRegisteredReplay checks that registered replay honors the same schedule
+// prefix as the generated plan.
 func TestRegisteredReplay(t *testing.T) {
 	opts := schedtest.Options{Schedule: "0,1,0,1"}
 	got := schedtest.Replay(t, PageHits, opts)
@@ -190,6 +214,7 @@ func TestRegisteredReplay(t *testing.T) {
 	}
 }
 
+// TestInlineCheck runs a channel scenario declared directly inside the test.
 func TestInlineCheck(t *testing.T) {
 	got := schedtest.Check(t, func(s *schedtest.Scenario) {
 		ch := make(chan int)

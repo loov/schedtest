@@ -7,6 +7,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestGeneratedCaller checks that the generated recount reaches both shelf
+// counts.
 func TestGeneratedCaller(t *testing.T) {
 	var outcomes [2]bool
 	stats := schedtest.Search(t, func(r *schedtest.Run) {
@@ -25,6 +27,8 @@ func TestGeneratedCaller(t *testing.T) {
 	}
 }
 
+// TestResume checks that a copied frame preserves the chosen count and pauses
+// at inspection before updating stock.
 func TestResume(t *testing.T) {
 	var f recountFrame
 	var w Stock
@@ -45,11 +49,13 @@ func TestResume(t *testing.T) {
 	}
 }
 
+// state holds the shared stock and the two return handlers' suspended frames.
 type state struct {
 	world  Stock
 	actors [2]returnItemFrame
 }
 
+// stockMachine pairs two independent return handlers with one stock record.
 func stockMachine() schedtest.Machine[state] {
 	return schedtest.Machine[state]{
 		Actors: 2,
@@ -61,6 +67,8 @@ func stockMachine() schedtest.Machine[state] {
 	}
 }
 
+// TestBothSearches compares replay and copied paths, including the schedule
+// that loses a return.
 func TestBothSearches(t *testing.T) {
 	var paths, resumed [][]schedtest.Choice
 	var outcomes [3]bool
@@ -85,6 +93,8 @@ func TestBothSearches(t *testing.T) {
 	}
 }
 
+// BenchmarkResume measures the cost of exploring two returns with resumable
+// frames.
 func BenchmarkResume(b *testing.B) {
 	m := stockMachine()
 	b.ReportAllocs()
@@ -93,9 +103,10 @@ func BenchmarkResume(b *testing.B) {
 	}
 }
 
-// Run the original functions without pruning so every schedule contributes
-// to the comparison.
+// TestNativeEquivalence compares generated and original handlers on every
+// schedule, with pruning disabled.
 func TestNativeEquivalence(t *testing.T) {
+	// observation pairs a schedule with the stock after each step.
 	type observation struct {
 		Path   []schedtest.Choice
 		Values []Stock

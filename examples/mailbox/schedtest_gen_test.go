@@ -195,15 +195,15 @@ func newReady() schedtest.Plan[readyState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:22", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:19", s.A0[id-0])
 			}
 			return "Result.Wait"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 0:
-				return schedtest.Location("Result.Set mailbox.go:27", s.A1[id-1])
+				return schedtest.Location("Result.Set mailbox.go:29", s.A1[id-1])
 			}
 			return "Result.Set"
 		default:
@@ -379,15 +379,15 @@ func newContended() schedtest.Plan[contendedState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:22", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:19", s.A0[id-0])
 			}
 			return "Result.Wait"
 		case id < 4:
 			switch s.A1[id-2].PC {
 			case 0:
-				return schedtest.Location("Result.Set mailbox.go:27", s.A1[id-2])
+				return schedtest.Location("Result.Set mailbox.go:29", s.A1[id-2])
 			}
 			return "Result.Set"
 		default:
@@ -500,9 +500,9 @@ func newStuck() schedtest.Plan[stuckState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:22", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:19", s.A0[id-0])
 			}
 			return "Result.Wait"
 		default:
@@ -599,9 +599,9 @@ func newTimed() schedtest.Plan[timedState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Result.Wait mailbox.go:20", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:22", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Result.Wait mailbox.go:17", s.A0[id-0])
+				return schedtest.Location("Result.Wait mailbox.go:19", s.A0[id-0])
 			}
 			return "Result.Wait"
 		case id < 2:
@@ -610,7 +610,7 @@ func newTimed() schedtest.Plan[timedState] {
 			}
 			switch s.A1[id-1].PC {
 			case 0:
-				return schedtest.Location("Result.Set mailbox.go:27", s.A1[id-1])
+				return schedtest.Location("Result.Set mailbox.go:29", s.A1[id-1])
 			}
 			return "Result.Set"
 		case id < 3:
@@ -619,7 +619,7 @@ func newTimed() schedtest.Plan[timedState] {
 			}
 			switch s.A2[id-2].PC {
 			case 0:
-				return schedtest.Location("Result.Set mailbox.go:27", s.A2[id-2])
+				return schedtest.Location("Result.Set mailbox.go:29", s.A2[id-2])
 			}
 			return "Result.Set"
 		default:

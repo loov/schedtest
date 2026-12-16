@@ -475,21 +475,21 @@ func newTransfer() schedtest.Plan[transferState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 9:
-				return schedtest.Location("Buffer.Write buffer.go:36", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:38", s.A0[id-0])
 			case 10:
-				return schedtest.Location("Buffer.Write buffer.go:34", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:36", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Buffer.Write buffer.go:27", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:29", s.A0[id-0])
 			}
 			return "Buffer.Write"
 		case id < 4:
 			switch s.A1[id-2].PC {
 			case 1:
-				return schedtest.Location("Buffer.Read buffer.go:55", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:59", s.A1[id-2])
 			case 2:
-				return schedtest.Location("Buffer.Read buffer.go:66", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:70", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Buffer.Read buffer.go:51", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:55", s.A1[id-2])
 			}
 			return "Buffer.Read"
 		default:
@@ -897,27 +897,27 @@ func newInterruptible() schedtest.Plan[interruptibleState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 9:
-				return schedtest.Location("Buffer.Write buffer.go:36", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:38", s.A0[id-0])
 			case 10:
-				return schedtest.Location("Buffer.Write buffer.go:34", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:36", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Buffer.Write buffer.go:27", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:29", s.A0[id-0])
 			}
 			return "Buffer.Write"
 		case id < 4:
 			switch s.A1[id-2].PC {
 			case 1:
-				return schedtest.Location("Buffer.Read buffer.go:55", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:59", s.A1[id-2])
 			case 2:
-				return schedtest.Location("Buffer.Read buffer.go:66", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:70", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Buffer.Read buffer.go:51", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:55", s.A1[id-2])
 			}
 			return "Buffer.Read"
 		case id < 5:
 			switch s.A2[id-4].PC {
 			case 0:
-				return schedtest.Location("Buffer.Cancel buffer.go:80", s.A2[id-4])
+				return schedtest.Location("Buffer.Cancel buffer.go:85", s.A2[id-4])
 			}
 			return "Buffer.Cancel"
 		case id < 6:
@@ -926,7 +926,7 @@ func newInterruptible() schedtest.Plan[interruptibleState] {
 			}
 			switch s.A3[id-5].PC {
 			case 0:
-				return schedtest.Location("Buffer.Timeout buffer.go:89", s.A3[id-5])
+				return schedtest.Location("Buffer.Timeout buffer.go:95", s.A3[id-5])
 			}
 			return "Buffer.Timeout"
 		default:

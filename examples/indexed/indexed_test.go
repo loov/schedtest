@@ -6,6 +6,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestLatency compares histogram exploration with copying, indexed writes and
+// replay.
 func TestLatency(t *testing.T) {
 	m := newLatency()
 	copyStats := m.Test(t, schedtest.Options{})
@@ -16,6 +18,8 @@ func TestLatency(t *testing.T) {
 	}
 }
 
+// BenchmarkLatency measures the cost of copying, rescanning or tracking the
+// changed buckets.
 func BenchmarkLatency(b *testing.B) {
 	for _, name := range []string{"copy", "rescan", "indexed"} {
 		m := newLatency()
@@ -31,6 +35,8 @@ func BenchmarkLatency(b *testing.B) {
 	}
 }
 
+// TestInvariantOverride checks that both search modes honor a replaced or
+// disabled histogram invariant.
 func TestInvariantOverride(t *testing.T) {
 	m := newLatency()
 	m.Initial.World.status = "served"

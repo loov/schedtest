@@ -5,6 +5,8 @@ package mailbox
 
 import "sync"
 
+// Result lets any number of waiters observe one job's completion. Set ready.L
+// to the result's mutex before use.
 type Result struct {
 	mu    sync.Mutex
 	ready sync.Cond
