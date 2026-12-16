@@ -116,7 +116,7 @@ func TestGroupReplay(t *testing.T) {
 func TestHistoryRejectsPrivateFields(t *testing.T) {
 	type input struct{ hidden int }
 	_, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0,
-		func(n int, _ input) (int, int) { return n, n },
+		func(n int, x input) (int, int) { return n, x.hidden },
 		func(s *schedtest.Scenario, h *schedtest.History[input, int]) {
 			s.Go("call", func(*schedtest.Actor) { h.End(h.Begin(input{}), 0) })
 		})
