@@ -1,6 +1,7 @@
 package schedtest_test
 
 import (
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -60,4 +61,61 @@ func TestMailbox(t *testing.T) {
 	if !stats.Complete || stats.Runs != 2 || delivered != 2 {
 		t.Fatalf("expected delivery in both orders, got %d deliveries, %+v", delivered, stats)
 	}
+}
+
+type splitCounter struct {
+	mu sync.Mutex
+	n  int
+}
+
+// Add reads and writes under separate locks, so two calls can both read
+// the old count.
+func (c *splitCounter) Add() {
+	c.mu.Lock()
+	n := c.n
+	c.mu.Unlock()
+
+	c.mu.Lock()
+	c.n = n + 1
+	c.mu.Unlock()
+}
+
+// Compile prepares a scenario on the interpreted runner once, and Explore
+// returns the failure instead of failing a test.
+func ExampleCompile() {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var c splitCounter
+		done := 0
+		s.Group("add", 2, func() {
+			c.Add()
+			done++
+		})
+		s.Invariant(func() bool { return c.n == done })
+	})
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var failure *schedtest.Failure
+	if errors.As(err, &failure) {
+		fmt.Println("replay:", schedtest.Schedule(failure.Shorter))
+	}
+	// Output:
+	// replay: 0,0,1,1,1,0
+}
+
+// Two increments overlap and the second returns first. Linearize finds
+// the sequential order that explains both results.
+func ExampleLinearize() {
+	history := []schedtest.Operation[int, int]{
+		{Start: 1, End: 4, Input: 1, Output: 2},
+		{Start: 2, End: 3, Input: 1, Output: 1},
+	}
+	order, err := schedtest.Linearize(0, history, func(n, delta int) (int, int) {
+		return n + delta, n + delta
+	})
+	fmt.Println(order, err)
+	// Output:
+	// [1 0] <nil>
 }

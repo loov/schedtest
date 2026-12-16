@@ -1,4 +1,8 @@
-// Package model compiles Go scenarios into copied scheduler states.
+// Package model holds helpers for the interpreted runner. [Both] runs one
+// scenario on the native and interpreted runners. [Lanes], [InferLanes]
+// and [Scratch] declare indexed data for symmetry reduction. [Test],
+// [TestCase], [Compile] and [CompileCase] forward to [schedtest.Check],
+// [schedtest.CheckCase], [schedtest.Compile] and [schedtest.CompileCase].
 package model
 
 import (
