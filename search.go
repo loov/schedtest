@@ -236,10 +236,8 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 						site = x.sites[i]
 					}
 					f.Events = append(f.Events, Event{Step: i + 1, Choice: c, Site: site.String()})
-					if site.name != "" {
-						f.Details += fmt.Sprintf("\n  %d. %s %s", i+1, path[i], site)
-					}
 				}
+				f.formatDetails()
 				return x.Stats, f
 			}
 		}

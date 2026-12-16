@@ -225,8 +225,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 		}
 		path = other.Path
 		f.Shorter = path
-		f.Details = other.Details
-		f.Events = other.Events
+		f.Events, f.Details = other.Events, other.Details
 		return true
 	}
 	budget := 192
@@ -321,8 +320,15 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 			f.Waits = append(f.Waits, edge.String())
 		}
 	}
+	f.formatDetails()
+}
+
+func (f *Failure) formatDetails() {
 	var b strings.Builder
 	for _, e := range f.Events {
+		if e.Site == "" && len(e.Sync) == 0 && len(e.Changes) == 0 {
+			continue
+		}
 		fmt.Fprintf(&b, "\n  %d. %s %s", e.Step, e.Choice, e.Site)
 		for _, op := range e.Sync {
 			fmt.Fprintf(&b, " [%s]", op)
