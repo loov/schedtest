@@ -211,36 +211,3 @@ func (p *program) finishCase(b *bytes.Buffer, next int, rest []communication) {
 	}
 	b.WriteString("}\n")
 }
-
-func (p *program) channelLoop(b *bytes.Buffer, name string) {
-	if p.queued {
-		fmt.Fprintf(b, `
-func(f *%s)Run(a *schedtest.Actor,w *%s){
- a.Track(f)
- id:=a.Index()
- for f.PC>=0{
- label,_:=f.Offer(w,id)
- v:=a.Await(label,func()int{_,n:=f.Offer(w,id);return n})
- if v<0{return}
- f.Resume(w,id,v)
- }
-}
-func(f *%s)Resume(w *%s,id,variant int){
- if _,n:=f.Offer(w,id);variant<0||variant>=n{panic("invalid variant")}
-`, name, p.world, name, p.world)
-		return
-	}
-	fmt.Fprintf(b, `
-func(f *%s) Run(a *schedtest.Actor,w *%s){
- a.Track(f)
- for f.PC>=0{
- label,_:=f.Offer(w)
- variant:=a.Await(label,func()int{_,n:=f.Offer(w);return n})
- if variant<0{return}
- f.Resume(w,variant)
- }
-}
-func(f *%s) Resume(w *%s,variant int){
- if _,n:=f.Offer(w);variant<0||variant>=n{panic("invalid variant")}
-`, name, p.world, name, p.world)
-}

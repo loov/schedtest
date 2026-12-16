@@ -56,6 +56,15 @@ func (p *program) syncOffer(i instruction) string {
 	return fmt.Sprintf("return %s,%d", i.label, i.variants)
 }
 
+func (p *program) writeResumeHeader(b *bytes.Buffer, name string, withID bool) {
+	id, args := "", "w"
+	if withID {
+		id, args = "id,", "w,id"
+	}
+	fmt.Fprintf(b, "func(f *%s) Resume(w *%s,%svariant int){\n", name, p.snapshot(), id)
+	fmt.Fprintf(b, "if _,n:=f.Offer(%s);variant<0||variant>=n{panic(\"invalid variant\")}\n", args)
+}
+
 func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 	fmt.Fprintf(b, "func(f *%s) Offer(w *%s,id int)(string,int){switch f.PC{\n", name, p.snapshot())
 	for pc, i := range p.code {
@@ -64,7 +73,7 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 		}
 	}
 	b.WriteString("case -1:return \"\",0\ndefault:panic(\"invalid frame position\")}}\n")
-	fmt.Fprintf(b, "func(f *%s) Resume(w *%s,id,variant int){\nif _,n:=f.Offer(w,id);variant<0||variant>=n{panic(\"invalid variant\")}\n", name, p.snapshot())
+	p.writeResumeHeader(b, name, true)
 	p.writeTemps(b)
 	b.WriteString("switch f.PC{\n")
 	for pc, i := range p.code {

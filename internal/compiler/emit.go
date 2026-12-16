@@ -89,17 +89,7 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 	}
 	b.WriteString("}\n")
 	if p.extended {
-		fmt.Fprintf(b, `
- func(f *%s)Run(a *schedtest.Actor,w *%s,id int){
- a.Track(f)
- for f.PC>=0{
- label,_:=f.Offer(w,id)
- v:=a.Await(label,func()int{_,n:=f.Offer(w,id);return n})
- if v<0{return}
- f.Resume(w,id,v)
- }
- }
- `, name, p.snapshot())
+		p.writeAwaitLoop(b, name)
 		p.writeSyncResume(b, name)
 		return
 	}
@@ -123,6 +113,25 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 	}
 	fmt.Fprintf(b, "}}\n*f=%s{PC:-1}}\n", name)
 	p.writeSyncResume(b, name)
+}
+
+// A blocked operation must recheck readiness when another actor runs.
+func (p *program) writeAwaitLoop(b *bytes.Buffer, name string) {
+	params, init, args := "", "", "w"
+	if p.extended {
+		params, args = ",id int", "w,id"
+	} else if p.queued {
+		init, args = "id:=a.Index()\n", "w,id"
+	}
+	fmt.Fprintf(b, "\nfunc(f *%s) Run(a *schedtest.Actor,w *%s%s){a.Track(f)\n%s", name, p.snapshot(), params, init)
+	fmt.Fprintf(b, ` for f.PC>=0{
+ label,_:=f.Offer(%[1]s)
+ v:=a.Await(label,func()int{_,n:=f.Offer(%[1]s);return n})
+ if v<0{return}
+ f.Resume(%[1]s,v)
+ }
+}
+`, args)
 }
 
 func (p *program) writeValue(b *bytes.Buffer, receiver string, v variable) {
@@ -178,7 +187,8 @@ func (p *program) writeResumable(b *bytes.Buffer, name string) {
 	}
 	b.WriteString("case -1:return \"\",0\ndefault:panic(\"invalid frame position\")}}\n")
 	if p.channels() {
-		p.channelLoop(b, name)
+		p.writeAwaitLoop(b, name)
+		p.writeResumeHeader(b, name, p.queued)
 	} else {
 		fmt.Fprintf(b, `
 func(f *%s) Run(a *schedtest.Actor,w *%s){

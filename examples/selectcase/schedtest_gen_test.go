@@ -140,11 +140,11 @@ func (f *jobResultActor0Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w)
-		variant := a.Await(label, func() int { _, n := f.Offer(w); return n })
-		if variant < 0 {
+		v := a.Await(label, func() int { _, n := f.Offer(w); return n })
+		if v < 0 {
 			return
 		}
-		f.Resume(w, variant)
+		f.Resume(w, v)
 	}
 }
 func (f *jobResultActor0Frame) Resume(w *jobResultWorld, variant int) {
@@ -206,11 +206,11 @@ func (f *jobResultActor1Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w)
-		variant := a.Await(label, func() int { _, n := f.Offer(w); return n })
-		if variant < 0 {
+		v := a.Await(label, func() int { _, n := f.Offer(w); return n })
+		if v < 0 {
 			return
 		}
-		f.Resume(w, variant)
+		f.Resume(w, v)
 	}
 }
 func (f *jobResultActor1Frame) Resume(w *jobResultWorld, variant int) {
@@ -277,11 +277,11 @@ func (f *jobResultActor2Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w)
-		variant := a.Await(label, func() int { _, n := f.Offer(w); return n })
-		if variant < 0 {
+		v := a.Await(label, func() int { _, n := f.Offer(w); return n })
+		if v < 0 {
 			return
 		}
-		f.Resume(w, variant)
+		f.Resume(w, v)
 	}
 }
 func (f *jobResultActor2Frame) Resume(w *jobResultWorld, variant int) {
