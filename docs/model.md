@@ -41,6 +41,41 @@ A pointer input copies its target into the model. If the pointer has an
 [See a struct example](../internal/modeltest/case_test.go). Use `schedtest.CompileCase`
 for direct control over the search.
 
+## What runs
+
+Keep the Go source available when running a test binary. The interpreter
+loads the package, runs setup and saves the state at each scheduling
+point. See [how it copies state](architecture.md#interpreted-state-storage)
+for details.
+
+Each actor waits for the scheduler to start it. The scheduler can
+switch actors at a lock attempt, a condition wait, a choice of whom to
+signal, a channel operation, an atomic operation, a sleep, an explicit
+`Step` or `Choose`, or the end of the actor.
+
+Use `ModelConfig{SharedMemory: true}` to also stop before ordinary
+loads and stores on the modeled heap. For example, two
+increments can both read the old count before either writes. The
+interpreter resolves aliases at each access and skips stack locals.
+Escaped private data may add extra steps. Bulk operations, maps and
+library intrinsics still run as units. This mode checks assertions
+under sequentially consistent interleavings. Run `go test -race` on
+[tests that use real goroutines](troubleshooting.md#when-should-i-run-the-race-detector).
+
+A condition wait releases the mutex and must reacquire it after a wake.
+Signal can select any current waiter. Broadcast wakes them all. The
+clock can jump to the earliest pending deadline even while an actor can
+run. An expired AfterFunc callback runs as a separate actor. Stop and
+Reset report whether the timer was still pending. Reset can overlap a
+previous invocation.
+
+On failure, the replay shows call sites, named live scalar locals,
+blocked calls and changes to setup fields. Objects allocated later can move in
+memory, so the report omits them from the field list.
+Use [replay](replay.md) to reproduce a failure. For programmatic
+searches, `schedtest.Compile(setup)` returns a `schedtest.Machine[schedtest.ModelState]`.
+Its state IDs are local to that machine.
+
 ## Scope
 
 The interpreted runner supports the subset of Go below. Compilation
@@ -95,42 +130,6 @@ Arbitrary external calls, mutable globals and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.
-
-## What runs
-
-The first test loads the active Go files with the Go toolchain and
-type-checks imports from the same Go module. It converts each function
-to SSA form when the scenario first reaches it. Keep the sources available when running
-a test binary. The interpreter executes setup, then explores choices
-from copies of the heap, actor stacks, timers and wait queues. Registers
-and slices keep their values and aliases across a step. Each machine
-retains its unique snapshots until the machine is collected.
-
-An actor starts at its registration label. It runs until a lock attempt,
-a condition wait, a signal choice, a channel operation, an atomic
-operation, a sleep, an explicit `Step` or
-`Choose`, or its return. Use `ModelConfig{SharedMemory: true}` to also stop before
-ordinary loads and stores on the modeled heap. For example, two
-increments can both read the old count before either writes. The
-interpreter resolves aliases at each access and skips stack locals.
-Escaped private data may add extra steps. Bulk operations, maps and
-library intrinsics still run as units. This mode checks assertions
-under sequentially consistent interleavings. Use `go test -race` as
-well to detect data races.
-
-A condition wait releases the mutex and must reacquire it after a wake.
-Signal can select any current waiter. Broadcast wakes them all. The
-clock can jump to the earliest pending deadline even while an actor can
-run. An expired AfterFunc callback runs as a separate actor. Stop and
-Reset report whether the timer was still pending. Reset can overlap a
-previous invocation.
-
-On failure, the replay shows call sites, named live scalar locals,
-blocked calls and changes to setup fields. Changes to objects allocated
-later can move in memory and are omitted from this field list.
-Use [replay](replay.md) to reproduce a failure. For programmatic
-searches, `schedtest.Compile(setup)` returns a `schedtest.Machine[schedtest.ModelState]`.
-Its state IDs are local to that machine.
 
 ## External calls
 
@@ -206,7 +205,7 @@ be read in a scenario. The capacity must be constant. An unconditional
 `close` in a simple `init` is supported. The model creates a fresh
 channel per search. It does not execute arbitrary initialization code.
 For an error that only needs identity comparisons, list its qualified
-name in `Config.Sentinels`.
+name in `ModelConfig.Sentinels`.
 
 A retry counter can keep an otherwise identical spin loop from revisiting
 the same state. Use `schedtest.ModelConfig{Yield: []string{"queue.backoff"}}` to
@@ -216,151 +215,22 @@ delay have no effect on the property under test.
 
 ## Checking operation order
 
-Use [linear](linear.md) to generate calls from a script. For a custom
-scenario, record the calls directly as shown below. The checker reuses
-the sequential prefix of the previous history up to the first changed
-or overlapping call. The full-copy runner checks from the beginning.
-
-Use `schedtest.CompileLinear` to check a concurrent implementation
-against a sequential one. For example, a counter whose `Add` returns the
-new total should return 1 and 2 to two callers, even if the second
-caller finishes first.
-
-```go
-package counter
-
-import (
-	"sync/atomic"
-	"testing"
-
-	"github.com/loov/schedtest"
-)
-
-// Counter is a running total that is safe for concurrent use.
-type Counter struct{ total atomic.Int64 }
-
-// Add adds delta and returns the new total.
-func (c *Counter) Add(delta int64) int64 { return c.total.Add(delta) }
-
-// addSequential is the specification: from a total, Add(delta) leads to
-// total+delta and returns it.
-func addSequential(total, delta int64) (next, result int64) {
-	return total + delta, total + delta
-}
-
-func TestCounterLinearizable(t *testing.T) {
-	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
-		func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
-			var c Counter
-			s.Group("add", 2, func(*schedtest.Actor) {
-				call := h.Begin(1) // about to call Add(1)
-				h.End(call, c.Add(1))
-			})
-		})
-	if err != nil {
-		t.Fatal(err)
-	}
-	m.Search(t, schedtest.Options{})
-}
-```
-
-The history's two types are the input and the output of the call, here
-the `delta` and the returned total.
-
-Call `Begin` just before invoking the operation and `End` immediately
-after it returns. At each completed execution the checker looks for a
-sequential order that produces every recorded result. Overlapping calls
-may occur in either order. If a call returned before another began, that
-order must hold. The reference step must leave the input state unchanged.
-
-Keep histories small. They are part of the state and can prevent merges.
-The limit is 64 calls. Recorded values can contain integers, booleans,
-strings, arrays and structs with exported fields. For an existing
-history, call `schedtest.Linearize` directly.
-
-See the [one-slot queue regression](../internal/modeltest/linear_test.go) for a
-poll that misses a completed send and a [native replay](replay.md#native-comparison).
+Use [linear.Spec](linear.md) to generate calls. If the scenario makes
+its own calls, [record their inputs and results](linear.md#checking-operation-order)
+with `schedtest.CompileLinear`.
 
 ## Reductions
 
-Start with the default search. For small finite examples,
-`schedtest.Options{Verify: true}` compares the reached states or failure
-with exhaustive execution.
-
-- `schedtest.ReductionDynamicOrder` compares successors in both orders. It also
-  works with timers. Every clock advance clears the sleep set.
-- `schedtest.ReductionPartialOrder` infers which heap words and clock reads and
-  writes each step makes. Probing can cost more than it saves. With
-  `Symmetry` and [indexed slices](#indexed-slices) it needs cacheable
-  steps, no tracing and an unlimited path count. [How the interpreted
-  runner reorders steps](architecture.md#interpreted-reductions)
-  describes the details.
-- `schedtest.ReductionDPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
-  including on timed models. A clock advance wakes all sleeping choices.
-  Try it when actors update disjoint slots.
-  A shared lock can make most steps dependent. The model tracks buffered channels, reader locks,
-  wait groups and Once. Contexts and unbuffered handoffs still
-  require conservative conflict checks.
-- `Symmetry: true` is available for groups whose initial registers
-  and continuations match. A live actor index distinguishes members.
-  For workers with private columns or reader slots, see
-  [indexed workers](search.md#indexed-workers).
+A [reduction](performance.md#reductions) skips orders that lead to
+equivalent outcomes. Try it on a small case first and compare with
+the default search.
 
 ### Indexed slices
 
-For one producer followed by three interchangeable readers, declare
-`schedtest.Lanes(s, 1, readers)` at the end of setup. Actor 1 owns
-`readers[0]`. Repeat the declaration for each parallel slice.
-
-If the readers run the same closure and directly index captured
-slices with the same loop variable, use `schedtest.InferLanes(s, 1, 3)`
-instead. It rejects computed indices and uses of the index outside
-a subscript. Use `m.Explain(schedtest.Options{Symmetry: true})` to see
-which captures and slices the model recognized.
-
-Keep the index fixed. If it has a named type, reserve the type for
-the actor's own ID. Other actors and checks must treat every permutation
-of workers and their data identically. Inference checks how the workers
-index the slices. It cannot prove that the entire program is symmetric.
-
-Only declare `schedtest.Scratch(s, buf)` if every element is dead at every
-scheduling point. The interpreter rejects reads before an overwrite in
-the current step, including reads through aliases. Checks run at a step
-boundary and cannot depend on scratch.
-
-Run `Symmetry` with `Verify` on small inputs first. Verification
-replays adjacent swaps on the full graph and uses those swaps to
-compare reachable states independently of the sorted key.
+If each actor owns one element of a slice, [declare the relationship](performance.md#indexed-slices)
+so the search can recognize interchangeable actors.
 
 ## Speed and memory
 
-Try `-compiled` when actors do a lot of arithmetic or slice indexing
-between scheduling points. Compare the total time for the same search
-with and without the flag, including the time to build the test overlay.
-
-```sh
-go install github.com/loov/schedtest/cmd/schedtest
-time schedtest explore -run '^TestCounter$' .
-time schedtest explore -compiled -run '^TestCounter$' .
-```
-
-The overlay compiles straight-line sequences of loads, stores, slice
-indexing, integer arithmetic and comparisons. It leaves the package
-files alone. Calls, branches and scheduling still use the interpreter.
-Short searches can spend more time building the overlay than they save
-during the search. Check `m.CompiledBlocks` to see how many blocks a
-machine linked.
-
-Use `schedtest.ModelConfig{Interpret: true}` to bypass both compiled
-blocks and cached actor transitions, either to compare speed or when you
-suspect either. In an indexed symmetry search, workers serialize access
-to interned program data, so adding workers can slow it down. Pass a
-callback in `Options.Storage` to see the bytes retained by interned
-data, the visited index and cached transitions separately.
-
-Use `m.StorageBytes()` for an estimate of the snapshot payload. In a
-serial safety search, `schedtest.Options{MaxBytes: 64 << 20}` returns
-`schedtest.ErrStorageLimit` and an incomplete result if the estimate
-exceeds 64 MiB. The limit is checked at step boundaries. It excludes
-compiler data, map overhead, spare capacity and search bookkeeping.
-A process can use considerably more memory.
+See [tuning an interpreted search](performance.md#speed-and-memory)
+for compiled blocks, memory estimates and storage limits.

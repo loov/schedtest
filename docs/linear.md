@@ -1,19 +1,24 @@
 # Testing for linearizability
 
-A concurrent call can overlap another call. Linearizability asks whether
-the results match some sequential order that respects calls which already
-finished before the next one began.
+Could the calls have returned the same results if they had run one
+at a time? Linearizability allows overlapping calls to take either
+order. If one call finishes before another starts, it must come first.
 
 Take a queue that holds at most one value. Two overlapping `TryPush`
-calls can both run, but at most one of them may succeed: whichever goes
-first in the sequential order fills the queue, and the other must report
-that it was full. The `linear` package checks every result against a
+calls can both run, but at most one can succeed. The first push
+fills an empty queue. The second must report that the queue was full. The `linear` package checks every result against a
 sequential model of the queue.
 
 For a short example, run `go test ./examples/linear` from the repository
 root. The [one-slot queue](../examples/linear/queue_test.go) uses a
 buffered channel. The example below tests a queue with a mutex and
 a configurable capacity.
+
+Use [scripts](#write-a-script) to generate calls, or
+[record the calls yourself](#checking-operation-order) if your scenario
+already decides when to make them.
+
+## Write a script
 
 ```go
 package queue
@@ -33,6 +38,7 @@ type Queue struct {
 	limit int
 }
 
+// New returns an empty queue with space for limit values.
 func New(limit int) *Queue { return &Queue{limit: limit} }
 
 // TryPush adds v unless the queue is full.
@@ -77,6 +83,7 @@ type queueModel struct {
 	limit int
 }
 
+// apply returns the new queue and the result of a single call.
 func (m queueModel) apply(c Call) (queueModel, Result) {
 	if c.Pop {
 		if m.n == 0 {
@@ -116,6 +123,7 @@ var queueSpec = linear.Spec[int, queueModel, Call, Result]{
 	},
 }
 
+// TestQueue checks every pair of calls against the one-slot model.
 func TestQueue(t *testing.T) {
 	c := linear.Case[int, Call]{
 		Config: 1,
@@ -151,7 +159,7 @@ c.Actors = []linear.Script[Call]{
 
 A case supports up to 64 calls and 64 distinct inputs. Configuration,
 inputs and outputs must use the [types the interpreted runner can
-record](model.md#checking-operation-order). A blocked execution can
+record](#checking-operation-order). A blocked execution can
 deadlock before producing a complete history, so choose scripts that
 make progress under the object's contract.
 
@@ -233,3 +241,66 @@ file with
 `small.WriteRegression(w, "queue", "TestQueueFailure", "queueSpec", f)`.
 The test refers to the package-level `queueSpec`. The writer accepts
 scalar values and named structs declared in the test package.
+
+## Checking operation order
+
+Use `schedtest.CompileLinear` to check a concurrent implementation
+against a sequential one. For example, a counter whose `Add` returns the
+new total should return 1 and 2 to two callers, even if the second
+caller finishes first.
+
+```go
+package counter
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+// Counter is a running total that is safe for concurrent use.
+type Counter struct{ total atomic.Int64 }
+
+// Add adds delta and returns the new total.
+func (c *Counter) Add(delta int64) int64 { return c.total.Add(delta) }
+
+// addSequential is the specification: from a total, Add(delta) leads to
+// total+delta and returns it.
+func addSequential(total, delta int64) (next, result int64) {
+	return total + delta, total + delta
+}
+
+// TestCounterLinearizable checks that the two adds return distinct totals.
+func TestCounterLinearizable(t *testing.T) {
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
+		func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
+			var c Counter
+			s.Group("add", 2, func(*schedtest.Actor) {
+				call := h.Begin(1) // about to call Add(1)
+				h.End(call, c.Add(1))
+			})
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}
+```
+
+The history's two types are the input and the output of the call, here
+the `delta` and the returned total.
+
+Call `Begin` just before invoking the operation and `End` immediately
+after it returns. At each completed execution the checker looks for a
+sequential order that produces every recorded result. Overlapping calls
+may occur in either order. If a call returned before another began, that
+order must hold. The reference step must leave the input state unchanged.
+
+Keep histories small. They are part of the state and can prevent merges.
+The limit is 64 calls. Recorded values can contain integers, booleans,
+strings, arrays and structs with exported fields. For an existing
+history, call `schedtest.Linearize` directly.
+
+See the [one-slot queue regression](../internal/modeltest/linear_test.go) for a
+poll that misses a completed send and a [native replay](replay.md#native-comparison).

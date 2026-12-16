@@ -1,19 +1,23 @@
 # Choose a search
 
-The [native runner](goroutines.md) starts each path from scratch. The
-[generated](schedgen.md) and [interpreted](model.md) runners share the
-value search instead. It copies the shared state and actor frames at
-each branch and skips states that compare equal. The two runners differ
-in how they advance a single actor. Use `plan.Replay(t, opts)` to run a
-generated plan on the native runner and compare the results. The step
-counts can differ because replay repeats earlier steps. See [how the
-runners fit together](architecture.md).
+Start with `schedtest.Options{}`. For a first test, the most useful
+options [limit the work](#limit-the-work) or [replay one schedule](replay.md).
+Use the same options with `Check`, `CheckCase`, `Test` and `plan.Test`.
 
-Pass a single `schedtest.Options` value as the last argument to
-`schedtest.Test`, `schedtest.Check`, `schedtest.CheckCase`,
-`cfg.Check` and `plan.Test`. Use `schedtest.Options{}` for the defaults.
+The [interpreted](model.md) and [generated](schedgen.md) runners can
+save a state and return to it later. This guide calls that a **value
+search**. The [native runner](goroutines.md) starts each path from
+scratch. It repeats earlier steps to reach the next choice, so its
+step count can be higher. See [how the runners fit together](architecture.md)
+for a comparison.
 
 ## Limit the work
+
+To try just the first ten paths, pass `schedtest.Options{MaxRuns: 10}`
+to `Check`. Inspect `stats.Complete` to see whether more paths remain.
+
+For more control, this example tries schedules with increasingly many
+preemptions and stops after a five-second budget.
 
 ```go
 stats := plan.Test(t, schedtest.Options{
@@ -142,7 +146,7 @@ reduction off unless `Auto` selects it.
 Order reductions require state merging and at most 64 actors. They
 cannot run with Compact. Symmetry also combines with Compact and
 with partial order on the [interpreted runner with indexed
-lanes](model.md#indexed-slices), as long as the search is serial and has
+lanes](performance.md#indexed-slices), as long as the search is serial and has
 no path limit, schedule, trace, graph or verification. Dynamic order runs
 without Symmetry.
 
@@ -173,7 +177,7 @@ without Symmetry.
 
 ### Indexed workers
 
-On the interpreted runner, [declare parallel slices](model.md#indexed-slices)
+On the interpreted runner, [declare parallel slices](performance.md#indexed-slices)
 to merge equivalent workers throughout the run.
 
 Use `m = m.Interchangeable(first, count)` before enabling `Symmetry` if
@@ -243,7 +247,7 @@ tests can detect repeats only along one path and need a complete
 
 Record invocation and return positions on one timeline. Here two calls
 to the counter's `Add(1)` from [checking operation
-order](model.md#checking-operation-order) overlap. The second call
+order](linear.md#checking-operation-order) overlap. The second call
 starts later but returns first, with the total 1.
 
 ```go

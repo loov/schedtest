@@ -1,0 +1,97 @@
+# Tuning an interpreted search
+
+Start with `schedtest.Options{}` and a small case. Record the elapsed
+time, `Stats.States` and `Stats.Steps`. Change one option at a time
+and check that the search still finishes.
+
+- If many schedules lead to the same result, try [reductions](#reductions).
+- If several workers each own a slot, see [indexed slices](#indexed-slices).
+- If each step does a lot of computation or the search retains too
+  much memory, see [speed and memory](#speed-and-memory).
+
+For limits, checkpoints and options shared with generated plans, see
+[search options](search.md).
+
+## Reductions
+
+For small finite examples,
+`schedtest.Options{Verify: true}` compares the reached states or failure
+with exhaustive execution.
+
+- `schedtest.ReductionDynamicOrder` compares successors in both orders. It also
+  works with timers. Every clock advance clears the sleep set.
+- `schedtest.ReductionPartialOrder` infers which heap words and clock reads and
+  writes each step makes. Probing can cost more than it saves. With
+  `Symmetry` and [indexed slices](#indexed-slices) it needs cacheable
+  steps, no tracing and an unlimited path count. [How the interpreted
+  runner reorders steps](architecture.md#interpreted-reductions)
+  describes the details.
+- `schedtest.ReductionDPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
+  including on timed models. A clock advance wakes all sleeping choices.
+  Try it when actors update disjoint slots.
+  A shared lock can make most steps dependent. The model tracks buffered channels, reader locks,
+  wait groups and Once. Contexts and unbuffered handoffs still
+  require conservative conflict checks.
+- `Symmetry: true` is available for groups whose initial registers
+  and continuations match. A live actor index distinguishes members.
+  For workers with private columns or reader slots, see
+  [indexed workers](search.md#indexed-workers).
+
+### Indexed slices
+
+For one producer followed by three interchangeable readers, declare
+`schedtest.Lanes(s, 1, readers)` at the end of setup. Actor 1 owns
+`readers[0]`. Repeat the declaration for each parallel slice.
+
+If the readers run the same closure and directly index captured
+slices with the same loop variable, use `schedtest.InferLanes(s, 1, 3)`
+instead. It rejects computed indices and uses of the index outside
+a subscript. Use `m.Explain(schedtest.Options{Symmetry: true})` to see
+which captures and slices the model recognized.
+
+Keep the index fixed. If it has a named type, reserve the type for
+the actor's own ID. Other actors and checks must treat every permutation
+of workers and their data identically. Inference checks how the workers
+index the slices. It cannot prove that the entire program is symmetric.
+
+Only declare `schedtest.Scratch(s, buf)` if every element is dead at every
+scheduling point. The interpreter rejects reads before an overwrite in
+the current step, including reads through aliases. Checks run at a step
+boundary and cannot depend on scratch.
+
+Run `Symmetry` with `Verify` on small inputs first. Verification
+replays adjacent swaps on the full graph and uses those swaps to
+compare reachable states independently of the sorted key.
+
+## Speed and memory
+
+Try `-compiled` when actors do a lot of arithmetic or slice indexing
+between scheduling points. Compare the total time for the same search
+with and without the flag, including the time to build the test overlay.
+
+```sh
+go install github.com/loov/schedtest/cmd/schedtest
+time schedtest explore -run '^TestCounter$' .
+time schedtest explore -compiled -run '^TestCounter$' .
+```
+
+The overlay compiles straight-line sequences of loads, stores, slice
+indexing, integer arithmetic and comparisons. It leaves the package
+files alone. Calls, branches and scheduling still use the interpreter.
+Short searches can spend more time building the overlay than they save
+during the search. Check `m.CompiledBlocks` to see how many blocks a
+machine linked.
+
+Use `schedtest.ModelConfig{Interpret: true}` to bypass both compiled
+blocks and cached actor transitions, either to compare speed or when you
+suspect either. In an indexed symmetry search, workers serialize access
+to interned program data, so adding workers can slow it down. Pass a
+callback in `Options.Storage` to see the bytes retained by interned
+data, the visited index and cached transitions separately.
+
+Use `m.StorageBytes()` for an estimate of the snapshot payload. In a
+serial safety search, `schedtest.Options{MaxBytes: 64 << 20}` returns
+`schedtest.ErrStorageLimit` and an incomplete result if the estimate
+exceeds 64 MiB. The limit is checked at step boundaries. It excludes
+compiler data, map overhead, spare capacity and search bookkeeping.
+A process can use considerably more memory.

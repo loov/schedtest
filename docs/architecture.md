@@ -1,8 +1,12 @@
 # How the runners fit together
 
-This page covers how schedtest works inside, for choosing between the
-runners in depth or changing schedtest itself. The guides link here for
-implementation details.
+This page follows a scenario from setup through execution and state
+storage. If you are writing a test, start with the [first test guide](first-test.md).
+
+To follow a search in the source, start at [Check](../check.go).
+The [interpreter](../model_compile.go) and [generator](../internal/compiler/scenario.go)
+both feed the [value search](../machine.go). The [native search](../search.go)
+runs goroutines and repeats earlier steps to reach a branch.
 
 ## Choosing an entry point
 
@@ -90,6 +94,12 @@ conflicting write restarts the search with symmetry alone.
 
 ## Interpreted state storage
 
+The interpreter loads the active Go files with the Go toolchain and
+type-checks imports from the same module. It converts reachable
+functions to static single assignment (SSA) form. After setup, each
+branch starts from a snapshot of the heap, actor stacks, timers and
+wait queues. Pointers and slices keep their aliases across a step.
+
 The setup heap stays at fixed addresses. After an actor allocates,
 the interpreter follows typed references from setup objects, stacks,
 deferred calls and timers. It copies reachable dynamic objects in
@@ -115,6 +125,10 @@ when high pages return to zero. Backtracking reuses the saved root. Interned pag
 snapshots remain in the machine until the search is discarded.
 Suspended actors share immutable frames. Each suspension point stores
 one base register set. Sparse changes refer directly to that base.
+
+When checking linearizability, the interpreter can reuse the sequential
+prefix of the previous history up to the first changed or overlapping
+call. The full-copy runner checks from the beginning.
 
 ## Compact storage
 

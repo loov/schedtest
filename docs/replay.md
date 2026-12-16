@@ -23,6 +23,11 @@ the steps and a replay flag.
 shorter schedule or one with fewer actor switches. The numbered list
 and the `replay` flag show that schedule. Both reproduce the failure.
 
+Read `1:lock/0` as actor 1 taking the lock step with choice 0. The
+arrow `←` leads back to the caller. In steps 5 and 6, both actors
+saved `n=0`. Step 5 changes `c.n` from 0 to 1. Step 6 writes 1 again,
+so only `done` changes. That leaves two completed calls and one increment.
+
 Run one scenario in one test. Each number is the actor's zero-based
 registration index. Use `2.1` for actor 2, variant 1, and `@10ms` to
 advance the clock by 10 ms.
