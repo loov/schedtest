@@ -7,14 +7,15 @@ import (
 )
 
 //go:generate go run ../../cmd/schedgen
-//schedtest:scenario Pool Task.Work*2 Task.Inspect
+//schedtest:scenario Batch Pool.Work*2 Pool.Report
 
-func TestBarrier(t *testing.T) {
-	m := newPool()
-	m.Initial.World.ready.Add(2)
-	m.Check = func(s poolState) error {
-		if s.World.started > 1 || s.A1[0].PC < 0 && s.World.finished != 2 {
-			return schedtest.Violation("partial result")
+func TestBatch(t *testing.T) {
+	m := newBatch()
+	m.Initial.World.done.Add(2)
+	m.Check = func(s batchState) error {
+		// The output opens once, and a finished reporter saw both jobs.
+		if s.World.opened > 1 || s.A1[0].PC < 0 && s.World.reported != 2 {
+			return schedtest.Violation("partial report")
 		}
 		return nil
 	}

@@ -4,26 +4,26 @@ package barrier
 
 import "github.com/loov/schedtest"
 
-type taskSnapshot struct {
-	gate     schedtest.RWLockState
-	ready    schedtest.CounterState
-	once     bool
-	count    schedtest.AtomicInteger[int64]
-	started  int
-	finished int
+type poolSnapshot struct {
+	stats     schedtest.RWLockState
+	done      schedtest.CounterState
+	setup     bool
+	processed schedtest.AtomicInteger[int64]
+	opened    int
+	reported  int
 }
 
-func (w *taskSnapshot) EncodeState(s *schedtest.State) { s.Add("world", w) }
+func (w *poolSnapshot) EncodeState(s *schedtest.State) { s.Add("world", w) }
 
-type taskWorkFrame struct {
+type poolWorkFrame struct {
 	PC int8
 }
 
-func (f *taskWorkFrame) EncodeState(s *schedtest.State) {
+func (f *poolWorkFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
-func (f *taskWorkFrame) Run(a *schedtest.Actor, w *taskSnapshot, id int) {
+func (f *poolWorkFrame) Run(a *schedtest.Actor, w *poolSnapshot, id int) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w, id)
@@ -34,30 +34,30 @@ func (f *taskWorkFrame) Run(a *schedtest.Actor, w *taskSnapshot, id int) {
 		f.Resume(w, id, v)
 	}
 }
-func (f *taskWorkFrame) Offer(w *taskSnapshot, id int) (string, int) {
+func (f *poolWorkFrame) Offer(w *poolSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 2:
-		return "count.Add", 1
+		return "processed.Add", 1
 	case 3:
-		return "gate.RLock", w.gate.CanRead()
+		return "stats.RLock", w.stats.CanRead()
 	case 0:
-		return "once.Do", 1
+		return "setup.Do", 1
 	case -1:
 		return "", 0
 	default:
 		panic("invalid frame position")
 	}
 }
-func (f *taskWorkFrame) Resume(w *taskSnapshot, id, variant int) {
+func (f *poolWorkFrame) Resume(w *poolSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
 	switch f.PC {
 	case 2:
-		w.count.Add(1)
+		w.processed.Add(1)
 		f.PC = 1
 	case 3:
-		w.gate.RLock()
+		w.stats.RLock()
 		f.PC = 2
 	case 0:
 		f.PC = 6
@@ -65,23 +65,23 @@ func (f *taskWorkFrame) Resume(w *taskSnapshot, id, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 7:
-			w.ready.Done()
+			w.done.Done()
 			f.PC = -1
 		case 1:
-			w.gate.RUnlock()
+			w.stats.RUnlock()
 			f.PC = 7
 		case 2:
 			return
 		case 3:
 			return
 		case 4:
-			w.started++
+			w.opened++
 			f.PC = 3
 		case 5:
-			w.once = true
+			w.setup = true
 			f.PC = 4
 		case 6:
-			if w.once {
+			if w.setup {
 				f.PC = 3
 			} else {
 				f.PC = 5
@@ -92,20 +92,20 @@ func (f *taskWorkFrame) Resume(w *taskSnapshot, id, variant int) {
 			panic("invalid frame position")
 		}
 	}
-	*f = taskWorkFrame{PC: -1}
+	*f = poolWorkFrame{PC: -1}
 }
 
-type taskInspectFrame struct {
+type poolReportFrame struct {
 	PC   int
 	V0_n int64
 }
 
-func (f *taskInspectFrame) EncodeState(s *schedtest.State) {
+func (f *poolReportFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Uint64(uint64(f.V0_n))
 }
 
-func (f *taskInspectFrame) Run(a *schedtest.Actor, w *taskSnapshot, id int) {
+func (f *poolReportFrame) Run(a *schedtest.Actor, w *poolSnapshot, id int) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w, id)
@@ -116,35 +116,35 @@ func (f *taskInspectFrame) Run(a *schedtest.Actor, w *taskSnapshot, id int) {
 		f.Resume(w, id, v)
 	}
 }
-func (f *taskInspectFrame) Offer(w *taskSnapshot, id int) (string, int) {
+func (f *poolReportFrame) Offer(w *poolSnapshot, id int) (string, int) {
 	switch f.PC {
 	case 2:
-		return "count.Load", 1
+		return "processed.Load", 1
 	case 3:
-		return "gate.Lock", w.gate.CanWrite()
+		return "stats.Lock", w.stats.CanWrite()
 	case 4:
-		return "request gate", 1
+		return "request stats", 1
 	case 0:
-		return "ready.Wait", w.ready.Ready()
+		return "done.Wait", w.done.Ready()
 	case -1:
 		return "", 0
 	default:
 		panic("invalid frame position")
 	}
 }
-func (f *taskInspectFrame) Resume(w *taskSnapshot, id, variant int) {
+func (f *poolReportFrame) Resume(w *poolSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
 	switch f.PC {
 	case 2:
-		f.V0_n = w.count.Load()
+		f.V0_n = w.processed.Load()
 		f.PC = 1
 	case 3:
-		w.gate.AcquireWrite()
+		w.stats.AcquireWrite()
 		f.PC = 2
 	case 4:
-		w.gate.Request()
+		w.stats.Request()
 		f.PC = 3
 	case 0:
 		f.PC = 4
@@ -152,10 +152,10 @@ func (f *taskInspectFrame) Resume(w *taskSnapshot, id, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 5:
-			w.gate.Unlock()
+			w.stats.Unlock()
 			f.PC = -1
 		case 1:
-			w.finished = int(f.V0_n)
+			w.reported = int(f.V0_n)
 			f.PC = 5
 		case 2:
 			return
@@ -169,20 +169,20 @@ func (f *taskInspectFrame) Resume(w *taskSnapshot, id, variant int) {
 			panic("invalid frame position")
 		}
 	}
-	*f = taskInspectFrame{PC: -1}
+	*f = poolReportFrame{PC: -1}
 }
 
-type poolState struct {
-	World taskSnapshot
-	A0    [2]taskWorkFrame
-	A1    [1]taskInspectFrame
+type batchState struct {
+	World poolSnapshot
+	A0    [2]poolWorkFrame
+	A1    [1]poolReportFrame
 }
 
-func newPool() schedtest.Plan[poolState] {
-	var plan schedtest.Plan[poolState]
+func newBatch() schedtest.Plan[batchState] {
+	var plan schedtest.Plan[batchState]
 	plan.Actors = 3
-	var observers schedtest.Observers[poolState]
-	representative := func(s *poolState, id int) bool {
+	var observers schedtest.Observers[batchState]
+	representative := func(s *batchState, id int) bool {
 		if id >= 0 && id < 2 {
 			idx := id - 0
 			for i := 0; i < idx; i++ {
@@ -194,8 +194,8 @@ func newPool() schedtest.Plan[poolState] {
 		return true
 	}
 	observers.Representative = representative
-	plan.Representative = func(s poolState, id int) bool { return representative(&s, id) }
-	plan.Canonical = func(s poolState) poolState {
+	plan.Representative = func(s batchState, id int) bool { return representative(&s, id) }
+	plan.Canonical = func(s batchState) batchState {
 		{
 			a := &s.A0
 			less := func(i, j int) bool {
@@ -213,35 +213,35 @@ func newPool() schedtest.Plan[poolState] {
 		}
 		return s
 	}
-	plan.Site = func(s poolState, id int) string {
+	plan.Site = func(s batchState, id int) string {
 		switch {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Task.Work task.go:20", s.A0[id-0])
+				return schedtest.Location("Pool.Work pool.go:27", s.A0[id-0])
 			case 3:
-				return schedtest.Location("Task.Work task.go:19", s.A0[id-0])
+				return schedtest.Location("Pool.Work pool.go:26", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Task.Work task.go:18", s.A0[id-0])
+				return schedtest.Location("Pool.Work pool.go:25", s.A0[id-0])
 			}
-			return "Task.Work"
+			return "Pool.Work"
 		case id < 3:
 			switch s.A1[id-2].PC {
 			case 2:
-				return schedtest.Location("Task.Inspect task.go:28", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:36", s.A1[id-2])
 			case 3:
-				return schedtest.Location("Task.Inspect task.go:27", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:35", s.A1[id-2])
 			case 4:
-				return schedtest.Location("Task.Inspect task.go:27", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:35", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Task.Inspect task.go:26", s.A1[id-2])
+				return schedtest.Location("Pool.Report pool.go:34", s.A1[id-2])
 			}
-			return "Task.Inspect"
+			return "Pool.Report"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *poolState, id int) (string, int) {
+	offer := func(s *batchState, id int) (string, int) {
 		switch {
 		case id < 2:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -251,8 +251,8 @@ func newPool() schedtest.Plan[poolState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s poolState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *poolState, c schedtest.Choice) {
+	plan.Offer = func(s batchState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *batchState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 2:
@@ -263,15 +263,15 @@ func newPool() schedtest.Plan[poolState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s poolState, c schedtest.Choice) poolState { apply(&s, c); return s }
-	access := func(*poolState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[poolState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *poolState) {
-		schedtest.TrackPart(j, &s.World.gate)
-		schedtest.TrackPart(j, &s.World.ready)
-		schedtest.TrackPart(j, &s.World.once)
-		schedtest.TrackPart(j, &s.World.count)
-		schedtest.TrackPart(j, &s.World.started)
-		schedtest.TrackPart(j, &s.World.finished)
+	plan.Resume = func(s batchState, c schedtest.Choice) batchState { apply(&s, c); return s }
+	access := func(*batchState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[batchState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *batchState) {
+		schedtest.TrackPart(j, &s.World.stats)
+		schedtest.TrackPart(j, &s.World.done)
+		schedtest.TrackPart(j, &s.World.setup)
+		schedtest.TrackPart(j, &s.World.processed)
+		schedtest.TrackPart(j, &s.World.opened)
+		schedtest.TrackPart(j, &s.World.reported)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
@@ -279,7 +279,7 @@ func newPool() schedtest.Plan[poolState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	terminal := func(s *poolState) error {
+	terminal := func(s *batchState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -293,9 +293,9 @@ func newPool() schedtest.Plan[poolState] {
 		return nil
 	}
 	observers.Terminal = terminal
-	plan.Terminal = func(s poolState) error { return terminal(&s) }
+	plan.Terminal = func(s batchState) error { return terminal(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s poolState, check func(poolState) error) {
+	plan.Setup = func(r *schedtest.Run, s batchState, check func(batchState) error) {
 		w := &s.World
 		r.State = w.EncodeState
 		for i := range s.A0 {

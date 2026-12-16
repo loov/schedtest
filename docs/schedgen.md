@@ -179,8 +179,8 @@ Generated timers support neither cancellation nor reset.
   immediately after its initial lock. All `sync.Cond` fields must share
   the world's single mutex. A notified waiter competes to reacquire it.
   Synchronized plans support up to 64 actors.
-- The [barrier example](../examples/barrier/task_sched_test.go) uses a writer-preferring
-  `sync.RWMutex`, one generation of a `sync.WaitGroup`, a nonblocking
+- The [worker pool example](../examples/barrier/pool_sched_test.go) uses
+  a writer-preferring `sync.RWMutex`, one generation of a `sync.WaitGroup`, a nonblocking
   inline `Once.Do` callback and typed atomics. Set the wait group count
   in `plan.Initial`. Use separate statements for atomic operations on
   Bool, Int32, Int64, Uint32 and Uint64.
