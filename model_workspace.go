@@ -6,6 +6,7 @@ import "slices"
 // values before the next actor starts. Invariants and timer callbacks use
 // separate stacks.
 type workspace struct {
+	executor  Executor
 	cache     transitions
 	starts    []bool
 	owner     []int

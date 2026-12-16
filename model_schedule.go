@@ -199,7 +199,13 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		s.now += int64(c.Delay)
 	} else {
 		t := &s.actors[c.Actor]
-		v := Executor{image: s, t: t, variant: int64(c.Variant), work: w}
+		var v *Executor
+		if w != nil {
+			v = &w.executor
+		} else {
+			v = new(Executor)
+		}
+		*v = Executor{image: s, t: t, variant: int64(c.Variant), work: w}
 		builtin := !t.started && t.gate == spawnBuiltin
 		v.resuming = t.started && t.variants != delivered
 		t.wake = 0
