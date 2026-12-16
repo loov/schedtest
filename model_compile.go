@@ -136,6 +136,7 @@ type function struct {
 	native   []registerBlock
 	keep     []*registerLayout
 	fast     []instruction
+	edges    []phiEdge
 	literals []int64
 	id       int64
 	fn       *ssa.Function

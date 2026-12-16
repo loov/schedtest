@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -47,6 +48,35 @@ func (f *frame) operand(i int32) int64 {
 	return f.regs[i]
 }
 
+const maxPhiMoves = 8
+
+// A negative branch target selects a set of simultaneous register moves.
+type phiEdge struct {
+	pc    int
+	moves []phiMove
+}
+
+type phiMove struct{ dst, src int32 }
+
+func (f *frame) target(pc int32) int {
+	if pc >= 0 {
+		return int(pc)
+	}
+	return f.phi(f.edges[^pc])
+}
+
+func (f *frame) phi(edge phiEdge) int {
+	// Read all sources first. A back edge can swap two registers.
+	var values [maxPhiMoves]int64
+	for j, m := range edge.moves {
+		values[j] = f.operand(m.src)
+	}
+	for j, m := range edge.moves {
+		f.regs[m.dst] = values[j]
+	}
+	return edge.pc
+}
+
 // lower translates common SSA operations in place so both execution paths use
 // the same program counters.
 func (p *program) lower(f *function) {
@@ -70,10 +100,25 @@ func (p *program) lower(f *function) {
 		}
 		target := func(index int) int32 {
 			to := ins.Block().Succs[index]
-			if _, hasPhi := to.Instrs[0].(*ssa.Phi); hasPhi {
-				ok = false
+			if _, hasPhi := to.Instrs[0].(*ssa.Phi); !hasPhi {
+				return int32(f.start[to])
 			}
-			return int32(f.start[to])
+			pred := slices.Index(to.Preds, ins.Block())
+			edge := phiEdge{pc: f.start[to]}
+			for _, next := range to.Instrs {
+				phi, yes := next.(*ssa.Phi)
+				if !yes {
+					break
+				}
+				if len(edge.moves) == maxPhiMoves {
+					ok = false
+					return 0
+				}
+				edge.moves = append(edge.moves, phiMove{int32(f.slots[phi]), arg(phi.Edges[pred])})
+				edge.pc++
+			}
+			f.edges = append(f.edges, edge)
+			return ^int32(len(f.edges) - 1)
 		}
 		op := instruction{dst: int32(f.ops[pc].dst)}
 		switch i := ins.(type) {

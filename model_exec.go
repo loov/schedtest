@@ -370,13 +370,13 @@ func (v *Executor) run() {
 					return
 				}
 			case jump:
-				f.pc = int(op.dst)
+				f.pc = f.target(op.dst)
 				continue
 			case branchOp:
 				if f.operand(op.x) != 0 {
-					f.pc = int(op.dst)
+					f.pc = f.target(op.dst)
 				} else {
-					f.pc = int(op.y)
+					f.pc = f.target(op.y)
 				}
 				continue
 			}
