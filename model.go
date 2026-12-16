@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"runtime"
 	"strings"
+	"sync/atomic"
 
 	"github.com/loov/schedtest/internal/model"
 )
@@ -87,9 +88,12 @@ func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState],
 	return m, err
 }
 
+var modelMachines atomic.Uint64
+
 func modelMachine(p model.Machine) Machine[ModelState] {
 	m := Machine[ModelState]{
 		stateID:        func(id ModelState) uint32 { return uint32(id) },
+		instance:       modelMachines.Add(1),
 		CompiledBlocks: p.Blocks,
 		seenOnResume:   p.Seen,
 		startTogether:  p.StartTogether, startConflict: p.StartConflict,

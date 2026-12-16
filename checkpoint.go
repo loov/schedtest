@@ -19,6 +19,7 @@ type frontier struct {
 	Failed         bool
 	Version        int
 	ID, Config     string
+	Machine        uint64
 	Completed, Cut bool
 	Frames         []cursor
 	Seen           map[string]int
@@ -95,9 +96,13 @@ func (x *traversal[S]) budget(deadline time.Time) (err error) {
 	}
 	config := fmt.Sprintf("%T/%d/%d/%d/%t/%t/%d/", x.machine.Initial, x.machine.Actors, x.opts.MaxSteps, x.opts.Seed, x.opts.Coverage, x.opts.Exhaustive, limit) + c.key(&x.machine.Initial, -1)
 	if c.Version == 0 {
-		cp.data = frontier{Version: 2, ID: cp.ID, Config: config, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
+		cp.data = frontier{Version: 2, ID: cp.ID, Config: config, Machine: x.machine.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
 	} else if c.Config != config || c.ID != cp.ID {
 		return fmt.Errorf("schedtest: checkpoint configuration changed")
+	} else if c.Machine != x.machine.instance {
+		// Copied scenarios key visited states by IDs that only the
+		// saving machine can interpret.
+		return fmt.Errorf("schedtest: checkpoint belongs to another compiled machine; resume with the machine that saved it")
 	}
 	if c.Failed {
 		return fmt.Errorf("schedtest: cannot resume a failed checkpoint")

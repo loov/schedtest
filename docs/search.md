@@ -74,6 +74,10 @@ with the same ID. Change the ID whenever the model or checks change.
 Only the time and path budgets may change between chunks. Failed searches
 and iterative passes cannot resume.
 
+A [copied scenario](model.md) numbers its states inside the machine that
+visited them. Resume it with the same `Machine` value in the same process.
+A checkpoint passed to a recompiled machine fails with an error.
+
 ## Speed up a value search
 
 Start with `schedtest.Test(t, plan, schedtest.Auto)`. The test log names

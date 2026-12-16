@@ -71,6 +71,7 @@ type Machine[S comparable] struct {
 	bound         *boundObservers[S]
 	seenOnResume  func(S) bool
 	stateID       func(S) uint32
+	instance      uint64 // distinguishes machines whose state IDs are local
 	walkFactory   func(Machine[S]) Machine[S]
 	startTogether func() bool
 	startConflict func() bool
