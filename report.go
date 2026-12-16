@@ -104,10 +104,10 @@ func (f *Failure) Error() string {
 	if f.Shorter != nil {
 		path = f.Shorter
 		if len(path) < len(f.Path) {
-			fmt.Fprintf(&b, "\\nreduced from %d to %d steps", len(f.Path), len(path))
+			fmt.Fprintf(&b, "\nreduced from %d to %d steps", len(f.Path), len(path))
 		}
 		if switches(path) < switches(f.Path) {
-			fmt.Fprintf(&b, "\\nreduced from %d to %d actor switches", switches(f.Path), switches(path))
+			fmt.Fprintf(&b, "\nreduced from %d to %d actor switches", switches(f.Path), switches(path))
 		}
 	}
 	b.WriteString(f.Details)
