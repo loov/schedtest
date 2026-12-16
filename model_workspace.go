@@ -18,6 +18,7 @@ type workspace struct {
 	frames    []frame
 	registers [][]int64
 	locals    [][]object
+	objects   []object
 	stack     []int64
 }
 

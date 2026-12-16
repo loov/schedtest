@@ -24,6 +24,13 @@ func (v *Executor) allocate(size int64, elem types.Type) int64 {
 		return -1
 	} // non-nil empty slice
 	base := v.image.alloc(size)
+	// A fork starts with a clipped, immutable layout. Copy it only when
+	// this step allocates, then keep the buffer for the next step.
+	if w := v.work; w != nil && len(v.objects) == cap(v.objects) {
+		buf := slices.Grow(w.objects[:0], len(v.objects)+1)
+		w.objects = append(buf, v.objects...)
+		v.objects = w.objects
+	}
 	v.objects = append(v.objects, object{base, size, elem})
 	return base
 }
@@ -398,6 +405,7 @@ func (s *image) collect() int64 {
 			s.objectLayouts[id] = slices.Clone(s.objects)
 			s.retained += bytesOf(s.objects)
 		}
+		s.objects = s.objectLayouts[id]
 		return id
 	}
 	// Setup addresses never move. Visit only their reference cells
@@ -486,7 +494,7 @@ func (s *image) collect() int64 {
 	g.traceTimers()
 	var layout int64
 	if len(g.order) == 0 {
-		s.objects = s.objects[:s.fixed]
+		s.objects = s.objectLayouts[0]
 	} else {
 		for _, i := range g.order {
 			obj := s.objects[i]

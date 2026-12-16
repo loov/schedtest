@@ -112,3 +112,35 @@ func TestSavedLocals(t *testing.T) {
 		t.Fatal("identical local layouts did not merge")
 	}
 }
+
+func TestObjectBufferReuse(t *testing.T) {
+	fixed := []object{{1, 1, types.Typ[types.Int]}}
+	p := &program{
+		fixed: 1, fixedEnd: 2,
+		objectLayouts: map[int64][]object{0: fixed},
+		layouts:       make(map[types.Type]int64),
+		tuples:        make(map[string]int64),
+		values:        [][]int64{nil},
+		pages:         make(map[page]int64),
+	}
+	p.intern(page{})
+	root := &image{program: p, objects: fixed, size: 2}
+	var w workspace
+	first := new(image)
+	w.fork(first, root)
+	v := Executor{image: first, work: &w}
+	v.allocate(3, types.Typ[types.Int])
+	first.failure = "keep allocation for diagnostics"
+	layout := first.collect()
+
+	second := new(image)
+	w.fork(second, root)
+	v.image = second
+	v.allocate(2, types.Typ[types.Bool])
+	if second.collect() != 0 || !slices.Equal(second.objects, fixed) {
+		t.Fatal("dead object retained")
+	}
+	if first.objects[1].size != 3 || !slices.Equal(first.objects, p.objectLayouts[layout]) {
+		t.Fatal("workspace changed a saved allocation")
+	}
+}
