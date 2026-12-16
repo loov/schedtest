@@ -91,6 +91,7 @@ go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 Each number selects the actor that takes the next step. Hold the lock
 for the whole update and the test passes.
 
+<!-- doccheck: replaces -->
 ```go
 func (c *Counter) Add() {
 	c.mu.Lock()

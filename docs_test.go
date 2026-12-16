@@ -3,11 +3,15 @@ package schedtest_test
 import (
 	"bufio"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"unicode"
@@ -19,8 +23,13 @@ import (
 // Put one of these comments on the line just above the fence to change
 // that:
 //
-//	<!-- doccheck: skip -->   the block is a variant of a file in the repo
-//	<!-- doccheck: fails -->  the test must fail, as in the README
+//	<!-- doccheck: skip -->      the block is a variant of a file in the repo
+//	<!-- doccheck: fails -->     the test must fail, as in the README
+//	<!-- doccheck: replaces -->  the block holds only functions, which
+//	                             replace the functions of the same name in
+//	                             the previous complete example in the file
+//
+// Combine flags with a comma, as in <!-- doccheck: replaces, fails -->.
 //
 // When the next fenced block after a failing example is a text block, each
 // of its lines must appear in the test output, with durations written as
@@ -146,11 +155,13 @@ func goSnippets(t *testing.T) []snippet {
 			t.Fatal(err)
 		}
 		var (
-			marker, prev string
-			cur          *snippet
-			n            int
-			waiting      = -1 // index of a failing example that may be followed by its log
-			log          *strings.Builder
+			flags   map[string]bool
+			prev    string
+			cur     *snippet
+			base    *snippet // the last complete example, for replaces
+			n       int
+			waiting = -1 // index of a failing example that may be followed by its log
+			log     *strings.Builder
 		)
 		scan := bufio.NewScanner(f)
 		for scan.Scan() {
@@ -163,13 +174,31 @@ func goSnippets(t *testing.T) []snippet {
 			case log != nil:
 				log.WriteString(line + "\n")
 			case cur == nil && line == "```go":
-				marker = strings.TrimSpace(prev)
-				cur = &snippet{file: file, line: n + 1, fails: marker == "<!-- doccheck: fails -->"}
+				flags = docFlags(prev)
+				cur = &snippet{file: file, line: n + 1, fails: flags["fails"]}
 				waiting = -1
 			case cur != nil && line == "```":
 				first, _, _ := strings.Cut(cur.code, "\n")
-				if pkg, ok := strings.CutPrefix(first, "package "); ok && marker != "<!-- doccheck: skip -->" {
+				pkg, complete := strings.CutPrefix(first, "package ")
+				switch {
+				case flags["skip"]:
+					cur = nil
+				case complete:
 					cur.pkg = pkg
+					base = cur
+				case flags["replaces"]:
+					if base == nil {
+						t.Fatalf("%s:%d: nothing earlier to replace", file, cur.line)
+					}
+					code, err := replaceFuncs(base.code, cur.code)
+					if err != nil {
+						t.Fatalf("%s:%d: %v", file, cur.line, err)
+					}
+					cur.code, cur.pkg = code, base.pkg
+				default:
+					cur = nil
+				}
+				if cur != nil {
 					all = append(all, *cur)
 					if cur.fails {
 						waiting = len(all) - 1
@@ -191,6 +220,83 @@ func goSnippets(t *testing.T) []snippet {
 		}
 	}
 	return all
+}
+
+// docFlags parses a <!-- doccheck: a, b --> comment.
+func docFlags(line string) map[string]bool {
+	flags := map[string]bool{}
+	body, ok := strings.CutPrefix(strings.TrimSpace(line), "<!-- doccheck:")
+	if !ok {
+		return flags
+	}
+	for flag := range strings.SplitSeq(strings.TrimSuffix(body, "-->"), ",") {
+		flags[strings.TrimSpace(flag)] = true
+	}
+	return flags
+}
+
+// replaceFuncs swaps each function in part for the function of the same
+// name in base, keeping the rest of base as written.
+func replaceFuncs(base, part string) (string, error) {
+	const prefix = "package p\n"
+	fset := token.NewFileSet()
+	baseFile, err := parser.ParseFile(fset, "base.go", base, parser.ParseComments)
+	if err != nil {
+		return "", err
+	}
+	partFile, err := parser.ParseFile(fset, "part.go", prefix+part, parser.ParseComments)
+	if err != nil {
+		return "", err
+	}
+	key := func(fn *ast.FuncDecl) string {
+		if fn.Recv == nil || len(fn.Recv.List) != 1 {
+			return fn.Name.Name
+		}
+		typ := fn.Recv.List[0].Type
+		if star, ok := typ.(*ast.StarExpr); ok {
+			typ = star.X
+		}
+		if id, ok := typ.(*ast.Ident); ok {
+			return id.Name + "." + fn.Name.Name
+		}
+		return fn.Name.Name
+	}
+	span := func(fn *ast.FuncDecl) (int, int) {
+		start := fn.Pos()
+		if fn.Doc != nil {
+			start = fn.Doc.Pos()
+		}
+		return fset.Position(start).Offset, fset.Position(fn.End()).Offset
+	}
+	funcs := map[string]*ast.FuncDecl{}
+	for _, d := range baseFile.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok {
+			funcs[key(fn)] = fn
+		}
+	}
+	type edit struct {
+		start, end int
+		text       string
+	}
+	var edits []edit
+	for _, d := range partFile.Decls {
+		fn, ok := d.(*ast.FuncDecl)
+		if !ok {
+			return "", fmt.Errorf("a replacing block may only declare functions")
+		}
+		old := funcs[key(fn)]
+		if old == nil {
+			return "", fmt.Errorf("no %s to replace", key(fn))
+		}
+		start, end := span(fn)
+		oldStart, oldEnd := span(old)
+		edits = append(edits, edit{oldStart, oldEnd, (prefix + part)[start:end]})
+	}
+	slices.SortFunc(edits, func(a, b edit) int { return b.start - a.start })
+	for _, e := range edits {
+		base = base[:e.start] + e.text + base[e.end:]
+	}
+	return base, nil
 }
 
 // docModule writes a module that replaces schedtest with this checkout
@@ -265,7 +371,7 @@ func TestDocExamples(t *testing.T) {
 					t.Errorf("output does not contain the quoted line\n%s\noutput:\n%s", line, out)
 				}
 			}
-			if s.file == "README.md" {
+			if s.file == "README.md" && s.fails {
 				checkReadmeFailure(t, dir, pkg, out)
 			}
 		})
