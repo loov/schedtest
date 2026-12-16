@@ -84,12 +84,6 @@ func (s *source) fail(n ast.Node, msg string) {
 	panic(diagnostic(fmt.Sprintf("%v: %s", s.fs.Position(n.Pos()), msg)))
 }
 
-func compile(name string, data []byte) ([]byte, error) { return Options{}.compile(name, data) }
-
-func (o Options) compile(name string, data []byte) ([]byte, error) {
-	return o.build([]input{{name, data}}, "")
-}
-
 func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	defer func() {
 		if e := recover(); e != nil {

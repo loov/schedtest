@@ -23,12 +23,8 @@ type loader struct {
 	local             map[string]*ssa.Package
 }
 
-func loadPackage(dir string, paths []string) (*ssa.Package, error) {
-	meta, err := gosource.List(dir)
-	if err != nil {
-		return nil, err
-	}
-	l := &loader{dir: dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
+func loadPackage(meta gosource.Package, paths []string) (*ssa.Package, error) {
+	l := &loader{dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
 	if meta.Module != nil {
 		l.module = meta.Module.Path
 	}

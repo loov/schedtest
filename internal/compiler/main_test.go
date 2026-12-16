@@ -507,3 +507,9 @@ func Paren(s *schedtest.Scenario) {
 		t.Fatal(err, string(code))
 	}
 }
+
+func compile(name string, data []byte) ([]byte, error) { return Options{}.compile(name, data) }
+
+func (o Options) compile(name string, data []byte) ([]byte, error) {
+	return o.build([]input{{name, data}}, "")
+}

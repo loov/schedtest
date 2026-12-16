@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -19,7 +20,11 @@ func Generate(dir string, paths []string) (code []byte, count int, err error) {
 			err = fmt.Errorf("compiling blocks: %v", e)
 		}
 	}()
-	pkg, err := loadPackage(dir, paths)
+	meta, err := gosource.List(dir)
+	if err != nil {
+		return nil, 0, err
+	}
+	pkg, err := loadPackage(meta, paths)
 	if err != nil {
 		return nil, 0, err
 	}

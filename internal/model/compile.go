@@ -80,7 +80,7 @@ func (cfg Config) Compile(scenario any, inputs ...reflect.Value) (machine Machin
 	// all execution data belong to an individual invocation of Compile.
 	cacheKey := strings.Join(paths, "\x00")
 	load, _ := packages.LoadOrStore(cacheKey, sync.OnceValues(func() (*ssa.Package, error) {
-		return loadPackage(dir, paths)
+		return loadPackage(meta, paths)
 	}))
 	pkg, err := load.(func() (*ssa.Package, error))()
 	if err != nil {

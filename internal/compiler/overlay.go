@@ -27,21 +27,21 @@ func TestOverlay(pattern, dir string, compiled bool) (string, error) {
 	replace := make(map[string]string)
 	dec := json.NewDecoder(bytes.NewReader(data))
 	for dec.More() {
-		var pkg packageInfo
+		var pkg gosource.Package
 		if err := dec.Decode(&pkg); err != nil {
 			return "", err
 		}
 		if compiled {
-			if err := pkg.blocks(dir, replace); err != nil {
+			if err := compileBlocks(pkg, dir, replace); err != nil {
 				return "", err
 			}
 		}
-		needed, native, err := pkg.needsOverlay()
+		needed, native, err := needsOverlay(pkg)
 		if err != nil {
 			return "", err
 		}
 		if native {
-			files, _, err := pkg.load("", true)
+			files, _, err := loadFiles(pkg, "", true)
 			if err != nil {
 				return "", err
 			}
@@ -59,7 +59,7 @@ func TestOverlay(pattern, dir string, compiled bool) (string, error) {
 			continue
 		}
 		dst := filepath.Join(pkg.Dir, DefaultOutput)
-		files, _, err := pkg.load(dst, true)
+		files, _, err := loadFiles(pkg, dst, true)
 		if err != nil {
 			return "", err
 		}
@@ -91,7 +91,7 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 	return nil
 }
 
-func (pkg packageInfo) needsOverlay() (generate, native bool, err error) {
+func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 	var custom, conflict bool
 	for _, base := range pkg.TestGoFiles {
 		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
@@ -137,12 +137,12 @@ func directives(data []byte) (generate, native bool) {
 	}
 }
 
-func (pkg packageInfo) blocks(dir string, replace map[string]string) error {
+func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) error {
 	for i, files := range [][]string{pkg.TestGoFiles, pkg.XTestGoFiles} {
 		if len(files) == 0 {
 			continue
 		}
-		paths, err := gosource.Package(pkg).TestFiles(files[0])
+		paths, err := pkg.TestFiles(files[0])
 		if err != nil {
 			return err
 		}

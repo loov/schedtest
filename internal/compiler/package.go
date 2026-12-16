@@ -28,12 +28,10 @@ func load(in, out string, tests bool) ([]input, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return packageInfo(pkg).load(out, tests)
+	return loadFiles(pkg, out, tests)
 }
 
-type packageInfo gosource.Package
-
-func (pkg packageInfo) load(out string, tests bool) ([]input, string, error) {
+func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, error) {
 	if len(pkg.CgoFiles) != 0 {
 		return nil, "", fmt.Errorf("schedgen: cgo packages unsupported")
 	}
