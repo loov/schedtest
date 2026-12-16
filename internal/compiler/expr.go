@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// storage distinguishes literals, shared fields and actor-local operands.
 type storage uint8
 
 const (
@@ -15,7 +16,7 @@ const (
 	private
 )
 
-// Bind operands before printing them. Two calls to the same helper share
+// operand binds an expression to one call site. Calls to the same helper share
 // go/types objects but need separate storage for locals.
 type operand struct {
 	typ  types.Type
@@ -25,6 +26,8 @@ type operand struct {
 	x, y *operand
 }
 
+// sharedType reports whether a value can be copied into shared state field by
+// field.
 func sharedType(t types.Type) bool {
 	switch u := t.Underlying().(type) {
 	case *types.Array:
@@ -40,6 +43,8 @@ func sharedType(t types.Type) bool {
 	return basicValue(t)
 }
 
+// expr binds an expression to the current helper's locals and the actor's
+// shared fields.
 func (p *program) expr(x ast.Expr) *operand {
 	v := &operand{typ: p.info.TypeOf(x)}
 	switch e := ast.Unparen(x).(type) {
@@ -138,6 +143,8 @@ func (p *program) expr(x ast.Expr) *operand {
 	return nil
 }
 
+// render prints a bound operand using the frame for locals that survive
+// suspension.
 func (v *operand) render(frame map[string]bool) string {
 	switch v.kind {
 	case shared:
@@ -178,6 +185,7 @@ func (v *operand) render(frame map[string]bool) string {
 	return "(" + x + " " + v.op.String() + " " + y + ")"
 }
 
+// read records the variables needed to evaluate an operand.
 func (i *instruction) read(v *operand) {
 	if v == nil {
 		return
@@ -192,6 +200,8 @@ func (i *instruction) read(v *operand) {
 	i.read(v.y)
 }
 
+// analyze collects the instruction's inputs before liveness propagates across
+// successors.
 func (i *instruction) analyze() {
 	i.live = map[string]bool{}
 	if i.invoke != nil {
@@ -227,6 +237,8 @@ func (i *instruction) analyze() {
 	}
 }
 
+// render formats the instruction once liveness has assigned storage to its
+// operands.
 func (i *instruction) render(frame map[string]bool) {
 	if i.invoke != nil {
 		i.stmt = i.invoke.render(frame)

@@ -18,8 +18,8 @@ var primitiveType = map[string]string{
 	"sync/atomic.Uint64": "schedtest.AtomicInteger[uint64]",
 }
 
-// Turn the scheduling part of each operation into a gate. WaitGroup
-// decrements and unlocks are ordinary effects of the current operation.
+// primitive turns the scheduling part of a synchronization operation into a
+// gate. Unlocks and WaitGroup decrements stay in the current step.
 func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
@@ -93,6 +93,8 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 	return p.emit(i), true
 }
 
+// scalarCall binds the operands and destinations of an operation on a modeled
+// scalar.
 func (p *program) scalarCall(name string, c *ast.CallExpr, lhs []ast.Expr) *invocation {
 	inv := &invocation{name: name}
 	for _, a := range c.Args {

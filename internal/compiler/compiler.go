@@ -20,11 +20,13 @@ import (
 // DefaultOutput is the test file written by schedgen.
 const DefaultOutput = "schedtest_gen_test.go"
 
+// lowerFirst lowercases the first rune of a generated name.
 func lowerFirst(name string) string {
 	r, n := utf8.DecodeRuneInString(name)
 	return string(unicode.ToLower(r)) + name[n:]
 }
 
+// upperFirst uppercases the first rune of a generated name.
 func upperFirst(name string) string {
 	r, n := utf8.DecodeRuneInString(name)
 	return string(unicode.ToUpper(r)) + name[n:]
@@ -64,6 +66,8 @@ func (o Options) Generate(in, out string) error {
 	return os.WriteFile(out, code, 0644)
 }
 
+// source shares parsed files, type information and generation options across
+// one package.
 type source struct {
 	files  []*ast.File
 	values map[string]types.Type
@@ -78,12 +82,16 @@ type source struct {
 	generated map[*ast.File]bool // input files written by schedgen
 }
 
+// diagnostic carries a source error out of a nested compiler pass.
 type diagnostic string
 
+// fail stops generation with a diagnostic at n's source position.
 func (s *source) fail(n ast.Node, msg string) {
 	panic(diagnostic(fmt.Sprintf("%v: %s", s.fs.Position(n.Pos()), msg)))
 }
 
+// build generates and checks the requested declarations before returning
+// formatted Go source.
 func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	defer func() {
 		if e := recover(); e != nil {
@@ -235,8 +243,8 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	return s.checked(cfg, file, out)
 }
 
-// Check the source and generated declarations together before writing
-// the output so a name collision leaves the previous file intact.
+// checked type-checks the source and generated declarations together so a name
+// collision leaves the previous output intact.
 func (s *source) checked(cfg types.Config, file *ast.File, out []byte) ([]byte, error) {
 	code, err := format.Source(out)
 	if err != nil {
@@ -261,7 +269,8 @@ func (s *source) checked(cfg types.Config, file *ast.File, out []byte) ([]byte, 
 	return code, nil
 }
 
-// A promoted method would run with the embedded receiver as its world.
+// method resolves a directive's local receiver and method. A promoted method
+// would use the embedded receiver as its world.
 func (s *source) method(c *ast.Comment, name string) *ast.FuncDecl {
 	receiver, method, ok := strings.Cut(name, ".")
 	if !ok || !token.IsIdentifier(receiver) || !token.IsIdentifier(method) {
@@ -316,6 +325,7 @@ func declared(f *ast.File) map[string]bool {
 	return names
 }
 
+// overlaps reports whether two sets of generated names intersect.
 func overlaps(a, b map[string]bool) bool {
 	for name := range a {
 		if b[name] {

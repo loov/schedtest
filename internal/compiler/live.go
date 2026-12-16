@@ -5,10 +5,14 @@ import (
 	"fmt"
 )
 
+// gate reports whether the scheduler can suspend the actor at this
+// instruction.
 func (i instruction) gate() bool {
 	return i.variants > 0 || i.acquire || i.wait || i.method == "Signal"
 }
 
+// liveness propagates reads backward to separate saved locals from step-local
+// temporaries.
 func (p *program) liveness() {
 	for pc := range p.code {
 		p.code[pc].analyze()
@@ -65,6 +69,7 @@ func (p *program) liveness() {
 	}
 }
 
+// writeTemps declares the locals whose lifetimes fit inside one step.
 func (p *program) writeTemps(b *bytes.Buffer) {
 	if len(p.temps) == 0 {
 		return
@@ -76,6 +81,8 @@ func (p *program) writeTemps(b *bytes.Buffer) {
 	b.WriteString("}\n")
 }
 
+// clearDead emits zero assignments so unused frame values cannot distinguish
+// equal states.
 func (p *program) clearDead(b *bytes.Buffer, i instruction) {
 	for _, v := range p.locals {
 		if !i.live[v.name] {

@@ -5,8 +5,8 @@ import (
 	"fmt"
 )
 
-// A negative deadline means the callback has started. Its program counter
-// determines the next step from then on.
+// clock uses a negative deadline to mark a started callback. Its program
+// counter determines the next step from then on.
 func (q *scenario) clock(b *bytes.Buffer, state string) {
 	if !q.timed {
 		return
@@ -25,6 +25,8 @@ func (q *scenario) clock(b *bytes.Buffer, state string) {
 	fmt.Fprintf(b, "return d}\nobservers.Delay=delay\nplan.Delay=func(s %s)time.Duration{return delay(&s)}\n", state)
 }
 
+// advance emits the clock step that subtracts elapsed time from pending
+// timers.
 func (q *scenario) advance(b *bytes.Buffer) {
 	if !q.timed {
 		return

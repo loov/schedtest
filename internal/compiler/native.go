@@ -8,8 +8,8 @@ import (
 	"strings"
 )
 
-// Native wrappers only introduce gates outside the critical section.
-// Retain the original method body including any blocking calls.
+// native wraps the original method, including blocking calls, with scheduling
+// points outside its critical section.
 func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 	count := 0
 	var body bytes.Buffer
@@ -96,6 +96,7 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 	return nil
 }
 
+// locksOnEntry checks whether the method's first statement acquires a lock.
 func (s *source) locksOnEntry(fn *ast.FuncDecl) bool {
 	if fn.Body == nil || len(fn.Body.List) == 0 {
 		return false

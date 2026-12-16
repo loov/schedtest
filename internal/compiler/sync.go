@@ -5,6 +5,7 @@ import (
 	"fmt"
 )
 
+// snapshot names the copyable form of the shared world.
 func (p *program) snapshot() string {
 	if p.controlled {
 		return lowerFirst(p.world) + "Snapshot"
@@ -12,6 +13,8 @@ func (p *program) snapshot() string {
 	return p.world
 }
 
+// writeSnapshot emits the shared fields with locks and waiters represented as
+// values.
 func (p *program) writeSnapshot(b *bytes.Buffer) {
 	fmt.Fprintf(b, "type %s struct{\n", p.snapshot())
 	for _, v := range p.fields {
@@ -30,6 +33,8 @@ func (p *program) writeSnapshot(b *bytes.Buffer) {
 	b.WriteString("}\n")
 }
 
+// lock returns the expression for the world's mutex, or an empty string if
+// absent.
 func (p *program) lock() string {
 	for _, v := range p.fields {
 		if v.typ == "sync.Mutex" {
@@ -39,8 +44,9 @@ func (p *program) lock() string {
 	return ""
 }
 
-// Wait releases the lock before parking, so resuming it only needs to
-// reacquire the lock. Signal yields when it has a choice of waiters.
+// syncOffer emits choices for synchronization gates. Wait has already released
+// the lock and only needs to reacquire it. Signal yields when it can choose
+// among waiters.
 func (p *program) syncOffer(i instruction) string {
 	if i.ready != "" {
 		return "return " + i.label + "," + i.ready
@@ -56,6 +62,8 @@ func (p *program) syncOffer(i instruction) string {
 	return fmt.Sprintf("return %s,%d", i.label, i.variants)
 }
 
+// writeResumeHeader starts a resume method with an actor ID when the operation
+// needs one.
 func (p *program) writeResumeHeader(b *bytes.Buffer, name string, withID bool) {
 	id, args := "", "w"
 	if withID {
@@ -65,6 +73,8 @@ func (p *program) writeResumeHeader(b *bytes.Buffer, name string, withID bool) {
 	fmt.Fprintf(b, "if _,n:=f.Offer(%s);variant<0||variant>=n{panic(\"invalid variant\")}\n", args)
 }
 
+// writeSyncResume emits the state changes that complete a synchronization
+// gate.
 func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 	fmt.Fprintf(b, "func(f *%s) Offer(w *%s,id int)(string,int){switch f.PC{\n", name, p.snapshot())
 	for pc, i := range p.code {

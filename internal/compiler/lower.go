@@ -9,9 +9,9 @@ import (
 	"slices"
 )
 
-// Each instruction has one successor, or two for a branch. A negative
-// successor terminates the actor. Helper calls are expanded at each
-// static call site, so the PC identifies the whole caller chain.
+// instruction has one successor or two for a branch. A negative successor ends
+// the actor. Helpers expand at each call site so the PC identifies the whole
+// caller chain.
 type instruction struct {
 	ready                  string
 	invoke                 *invocation
@@ -34,8 +34,11 @@ type instruction struct {
 	next, other            int
 }
 
+// variable pairs a generated field name with the Go spelling of its type.
 type variable struct{ name, typ string }
 
+// program holds the control flow and storage bindings for one actor and its
+// inlined helpers.
 type program struct {
 	queued      bool
 	extended    bool
@@ -51,10 +54,12 @@ type program struct {
 	entry                 int
 }
 
+// scalar recognizes the built-in int, bool and string types.
 func scalar(t types.Type) bool {
 	return t == types.Typ[types.Int] || t == types.Typ[types.Bool] || t == types.Typ[types.String]
 }
 
+// lower expands an actor and its helpers into a checked instruction graph.
 func (s *source) lower(root *ast.FuncDecl) *program {
 	p := &program{source: s, name: lowerFirst(root.Name.Name), names: make(map[types.Object]string), active: make(map[*ast.FuncDecl]bool)}
 	p.entry = p.function(root, -1)
@@ -62,6 +67,8 @@ func (s *source) lower(root *ast.FuncDecl) *program {
 	return p
 }
 
+// validate checks that an actor starts at a gate and reaches one on every loop
+// iteration.
 func (p *program) validate(root ast.Node) {
 	if p.entry < 0 {
 		p.fail(root, "empty actor")
@@ -74,6 +81,8 @@ func (p *program) validate(root ast.Node) {
 	p.liveness()
 }
 
+// function expands one call site, routing returns to exit, and returns its
+// entry PC.
 func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	if p.active[fn] {
 		p.fail(fn, "recursive calls are unsupported")
@@ -166,11 +175,13 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	return p.block(fn.Body, exit, exit)
 }
 
+// emit appends an instruction and returns its index for use by predecessors.
 func (p *program) emit(i instruction) int {
 	p.code = append(p.code, i)
 	return len(p.code) - 1
 }
 
+// block lowers a block backward so each statement knows its successor.
 func (p *program) block(b *ast.BlockStmt, next, exit int) int {
 	for _, v := range slices.Backward(b.List) {
 		next = p.lowerStmt(v, next, exit)
@@ -178,6 +189,7 @@ func (p *program) block(b *ast.BlockStmt, next, exit int) int {
 	return next
 }
 
+// identity resolves a parameter name through the active helper bindings.
 func (p *program) identity(x ast.Expr) string {
 	id, ok := x.(*ast.Ident)
 	if !ok {
@@ -186,6 +198,8 @@ func (p *program) identity(x ast.Expr) string {
 	return p.names[p.info.ObjectOf(id)]
 }
 
+// gate recognizes a scheduling call on the actor parameter and records its
+// choices.
 func (p *program) gate(call *ast.CallExpr, method string, next int) (instruction, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || sel.Sel.Name != method || p.identity(sel.X) != "a" {
@@ -210,6 +224,7 @@ func (p *program) gate(call *ast.CallExpr, method string, next int) (instruction
 	return i, true
 }
 
+// lowerStmt connects one statement to its fallthrough and return targets.
 func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 	if p.channels() {
 		if g, ok := p.channelGate(st, next, exit); ok {
@@ -366,6 +381,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 	return p.emit(i)
 }
 
+// syncCall recognizes a no-argument synchronization call on a world field.
 func (p *program) syncCall(call *ast.CallExpr) string {
 	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && len(call.Args) == 0 {
 		if receiver, ok := sel.X.(*ast.SelectorExpr); ok && p.identity(receiver.X) == "w" {
@@ -383,7 +399,8 @@ func (p *program) syncCall(call *ast.CallExpr) string {
 	return ""
 }
 
-// A loop without a scheduling point can keep synctest.Wait from returning.
+// checkCycles rejects paths that can loop without yielding and keep
+// synctest.Wait from returning.
 func (p *program) checkCycles(root ast.Node) {
 	seen := make([]byte, len(p.code))
 	var visit func(int)
@@ -409,7 +426,7 @@ func (p *program) checkCycles(root ast.Node) {
 	}
 }
 
-// Object identity distinguishes shadowed locals with the same spelling.
+// private uses object identity to give shadowed locals distinct names.
 func (p *program) private(body *ast.BlockStmt) {
 	if p.refs == nil {
 		p.refs = map[types.Object]*operand{}

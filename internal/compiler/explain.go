@@ -40,6 +40,8 @@ func (o Options) Explain(in, out string) (string, error) {
 	return report.String(), nil
 }
 
+// describe reports the state and actor declarations the compiler recognizes in
+// file.
 func (s *source) describe(file *ast.File) {
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {

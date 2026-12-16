@@ -9,19 +9,23 @@ import (
 	"strings"
 )
 
-// A bounded allocation has a stable backing array in every copied world.
-// Its length can increase, but previously returned indices never move.
+// allocation reserves a stable backing array in every copied world. Its length
+// can grow without moving previously returned indices.
 type allocation struct {
 	field, typ, elem string
 	size, initial    int
 	channel          bool
 }
 
+// builtin checks the callee's identity so a shadowed name cannot select a
+// built-in.
 func (s *source) builtin(call *ast.CallExpr, name string) bool {
 	id, ok := call.Fun.(*ast.Ident)
 	return ok && s.info.Uses[id] == types.Universe.Lookup(name)
 }
 
+// allocate records the bounds and element type of storage allocated during
+// setup.
 func (p *program) allocate(x *ast.AssignStmt) {
 	if x.Tok != token.DEFINE || len(x.Lhs) != 1 || len(x.Rhs) != 1 {
 		p.fail(x, "expected a bounded make declaration")
@@ -62,6 +66,7 @@ func (p *program) allocate(x *ast.AssignStmt) {
 	p.names[p.info.Defs[id]] = "w." + id.Name
 }
 
+// declare emits the backing storage for a bounded allocation.
 func (a allocation) declare(b *bytes.Buffer) {
 	if a.channel {
 		a.declareChannel(b)
@@ -72,6 +77,7 @@ func (a allocation) declare(b *bytes.Buffer) {
 	fmt.Fprintf(b, "func(v *%s) encode(s *schedtest.State){s.Int(v.N);for i:=range v.N{s.%s(v.Data[i])}}\n", a.typ, strings.ToUpper(a.elem[:1])+a.elem[1:])
 }
 
+// writeShared emits a shared field using its copyable representation.
 func (p *program) writeShared(b *bytes.Buffer, v variable) {
 	for _, a := range p.allocations {
 		if a.field == v.name {

@@ -10,6 +10,7 @@ import (
 	"strings"
 )
 
+// nativeFile reports whether the file requests native method wrappers.
 func nativeFile(file *ast.File) bool {
 	for _, group := range file.Comments {
 		for _, comment := range group.List {
@@ -21,9 +22,9 @@ func nativeFile(file *ast.File) bool {
 	return false
 }
 
-// Replace only the callee and opening parenthesis. The receiver and
-// arguments still run exactly once, in order, before the entry gate.
-// Leaving line numbers intact also lets schedtest.Check find inline scenarios.
+// nativeCalls replaces just the callee and opening parenthesis. The receiver
+// and arguments still run once in order before the gate. Preserving line
+// numbers lets schedtest.Check find inline scenarios.
 func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 	imports := map[string]string{}
 	for _, spec := range file.Imports {
@@ -85,6 +86,8 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 	return out.Bytes()
 }
 
+// nativeCall emits a wrapper for a call from an actor literal to a native
+// method.
 func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Var, recv *ast.Ident, method *types.Func, imports map[string]string) {
 	sig := method.Signature()
 	ptr, ok := sig.Recv().Type().(*types.Pointer)

@@ -8,11 +8,14 @@ import (
 	"strings"
 )
 
+// basicValue accepts integer, boolean and string values, including named
+// types.
 func basicValue(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Info()&(types.IsInteger|types.IsBoolean|types.IsString) != 0
 }
 
+// valueName records a type under the name used to spell it in generated code.
 func (p *program) valueName(t types.Type) string {
 	name := types.TypeString(t, func(pkg *types.Package) string {
 		if pkg == p.pkg {
@@ -24,8 +27,9 @@ func (p *program) valueName(t types.Type) string {
 	return name
 }
 
-// Store the index instead of a pointer into the old array. Check bounds
-// when taking the address, even if the actor never uses it.
+// indexedRef stores an index so a copied world never points back into the old
+// array. It checks bounds when taking the address even if the actor never uses
+// it.
 func (p *program) indexedRef(a *ast.AssignStmt) {
 	if a.Tok != token.DEFINE || len(a.Lhs) != 1 {
 		return
@@ -56,6 +60,7 @@ func (p *program) indexedRef(a *ast.AssignStmt) {
 	p.refs[obj] = &operand{typ: p.info.TypeOf(x), op: token.LBRACK, x: base, y: &operand{typ: typ, name: name, kind: private}}
 }
 
+// ref looks up an indexed reference bound to an identifier.
 func (p *program) ref(x ast.Expr) *operand {
 	if id, ok := x.(*ast.Ident); ok {
 		return p.refs[p.info.ObjectOf(id)]
@@ -63,14 +68,16 @@ func (p *program) ref(x ast.Expr) *operand {
 	return nil
 }
 
-// An atomic method runs inside one step. Treat it as a possible write to
-// every shared field.
+// invocation represents a call within one step. An atomic method can write any
+// shared field.
 type invocation struct {
 	op            token.Token
 	name          string
 	args, results []*operand
 }
 
+// invocation binds a call's arguments and result destinations for later
+// emission.
 func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || p.identity(sel.X) != "w" {
@@ -98,6 +105,8 @@ func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
 	return inv
 }
 
+// render formats a call and its assignments using the chosen storage for each
+// operand.
 func (v *invocation) render(frame map[string]bool) string {
 	list := func(xs []*operand) string {
 		var out []string

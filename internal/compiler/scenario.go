@@ -14,6 +14,7 @@ import (
 	"time"
 )
 
+// group assigns consecutive actor IDs to instances of the same program.
 type group struct {
 	delay    time.Duration
 	actor    *program
@@ -21,6 +22,7 @@ type group struct {
 	start, n int
 }
 
+// scenario combines actor groups, checks and timers into one test plan.
 type scenario struct {
 	setup    bool
 	timed    bool
@@ -31,16 +33,19 @@ type scenario struct {
 	count    int
 }
 
+// add reserves the next count actor IDs for p.
 func (q *scenario) add(p *program, name string, count int) {
 	q.groups = append(q.groups, group{actor: p, label: name, start: q.count, n: count})
 	q.count += count
 }
 
+// position formats a source site using the file's base name and line number.
 func (s *source) position(n ast.Node) string {
 	pos := s.fs.Position(n.Pos())
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
 
+// count requires a positive constant actor count within the compiler's limit.
 func (s *source) count(e ast.Expr) int {
 	v := s.info.Types[e].Value
 	if v != nil && v.Kind() == constant.Int {
@@ -52,8 +57,8 @@ func (s *source) count(e ast.Expr) int {
 	return 0
 }
 
-// Use go/types to distinguish scenario variables from other free variables.
-// Only scenario variables can become shared fields.
+// scenario uses go/types to distinguish scenario variables from other free
+// variables. Only scenario variables can become shared fields.
 func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
 	if fn.Recv != nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Scenario" || sig.Results().Len() != 0 {
@@ -219,7 +224,8 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 	q.write(b)
 }
 
-// A directive can also compose separately declared actors.
+// plans assembles scenarios described by directives that name separately
+// declared actors.
 func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Comment, string) *program) {
 	for _, doc := range file.Comments {
 		for _, c := range doc.List {
@@ -268,6 +274,8 @@ func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Commen
 	}
 }
 
+// dispatch emits a branch for each actor group with its corresponding frame
+// expression.
 func (q *scenario) dispatch(b *bytes.Buffer, body func(group, string) string) {
 	b.WriteString("switch{\n")
 	for j, g := range q.groups {
@@ -276,6 +284,8 @@ func (q *scenario) dispatch(b *bytes.Buffer, body func(group, string) string) {
 	b.WriteString("default:panic(\"invalid actor\")}\n")
 }
 
+// write emits the scenario's state and the functions the scheduler uses to
+// explore it.
 func (q *scenario) write(b *bytes.Buffer) {
 	p := q.groups[0].actor
 	state := lowerFirst(q.name) + "State"
@@ -349,6 +359,8 @@ func (q *scenario) write(b *bytes.Buffer) {
 	b.WriteString("return plan}\n")
 }
 
+// sites emits a lookup from actor ID and program counter to the original
+// source location.
 func (q *scenario) sites(b *bytes.Buffer, state string) {
 	fmt.Fprintf(b, "plan.Site=func(s %s,id int)string{\n", state)
 	q.dispatch(b, func(g group, f string) string {

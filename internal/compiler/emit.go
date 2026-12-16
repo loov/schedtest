@@ -7,6 +7,7 @@ import (
 	"strings"
 )
 
+// worldType names the shared state used by the actor's generated code.
 func (p *program) worldType() string {
 	if p.controlled {
 		return lowerFirst(p.world) + "Controlled"
@@ -14,6 +15,8 @@ func (p *program) worldType() string {
 	return p.world
 }
 
+// writeWorld emits shared storage and the code that records it for state
+// comparison.
 func (p *program) writeWorld(b *bytes.Buffer) {
 	if !p.controlled {
 		encoderHeader(b, p.world)
@@ -63,6 +66,8 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 	b.WriteString("}\n")
 }
 
+// writeFrame emits an actor's saved program counter and locals that cross
+// scheduling points.
 func (p *program) writeFrame(b *bytes.Buffer) {
 	name := p.name + "Frame"
 	pcType := "int"
@@ -115,7 +120,8 @@ func (p *program) writeFrame(b *bytes.Buffer) {
 	p.writeSyncResume(b, name)
 }
 
-// A blocked operation must recheck readiness when another actor runs.
+// writeAwaitLoop emits a retry loop so a blocked operation rechecks readiness
+// after another actor runs.
 func (p *program) writeAwaitLoop(b *bytes.Buffer, name string) {
 	params, init, args := "", "", "w"
 	if p.extended {
@@ -134,6 +140,7 @@ func (p *program) writeAwaitLoop(b *bytes.Buffer, name string) {
 `, args)
 }
 
+// writeValue emits state encoding for one world or frame field.
 func (p *program) writeValue(b *bytes.Buffer, receiver string, v variable) {
 	if t := p.values[v.typ]; t != nil && !scalar(t) {
 		p.encode(b, p.files[0], t, receiver+"."+v.name, v.name, 0, map[types.Type]bool{})
@@ -147,6 +154,7 @@ func (p *program) writeValue(b *bytes.Buffer, receiver string, v variable) {
 	fmt.Fprintf(b, "s.%s(%s.%s)\n", strings.ToUpper(v.typ[:1])+v.typ[1:], receiver, v.name)
 }
 
+// writeAction emits an instruction's effect and the branch to its successor.
 func (i instruction) writeAction(b *bytes.Buffer) {
 	if i.condition != nil {
 		fmt.Fprintf(b, "if %s{ f.PC=%d }else{ f.PC=%d }\n", i.test, i.next, i.other)
@@ -158,9 +166,9 @@ func (i instruction) writeAction(b *bytes.Buffer) {
 	}
 }
 
-// For value-only worlds, Run and the copying scheduler use the same
-// transition function. Renumber the entry gate to PC zero so a zero
-// frame can immediately offer its first operation.
+// writeResumable shares one transition function between Run and the copying
+// scheduler for value-only worlds. Entry uses PC zero so a fresh frame can
+// offer its first operation.
 func (p *program) writeResumable(b *bytes.Buffer, name string) {
 	swap := p.pc
 	args := ""
@@ -241,6 +249,8 @@ func(f *%s) Resume(w *%s, variant int){
 	fmt.Fprintf(b, "default:return}}\n*f=%s{PC:-1}\n}\n", name)
 }
 
+// pc maps an instruction index to its generated program counter, with zero
+// reserved for entry.
 func (p *program) pc(pc int) int {
 	if pc == p.entry {
 		return 0

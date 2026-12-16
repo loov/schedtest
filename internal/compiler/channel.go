@@ -8,6 +8,7 @@ import (
 	"strings"
 )
 
+// channels reports whether the actor's world contains a modeled channel.
 func (p *program) channels() bool {
 	for _, v := range p.allocations {
 		if v.channel {
@@ -17,6 +18,8 @@ func (p *program) channels() bool {
 	return false
 }
 
+// declareChannel emits a bounded channel and the operations on its copied
+// buffer.
 func (a allocation) declareChannel(b *bytes.Buffer) {
 	method := strings.ToUpper(a.elem[:1]) + a.elem[1:]
 	fmt.Fprintf(b, `
@@ -44,12 +47,15 @@ func(v *%[1]s)close(){
 `, a.typ, a.size, a.elem, method)
 }
 
+// communication describes a channel case, its operands and the first
+// instruction after it fires.
 type communication struct {
 	method, field string
 	value         *operand
 	next          int
 }
 
+// comm recognizes a single channel operation and binds its continuation.
 func (p *program) comm(st ast.Stmt, next int) (communication, bool) {
 	c := communication{next: next}
 	var ch ast.Expr
@@ -111,6 +117,8 @@ func (p *program) comm(st ast.Stmt, next int) (communication, bool) {
 	return c, true
 }
 
+// channelGate lowers a channel operation or a select and its case bodies into
+// one scheduling point.
 func (p *program) channelGate(st ast.Stmt, next, exit int) (instruction, bool) {
 	i := instruction{site: p.position(st), variants: 1, next: -1}
 	if selectStmt, ok := st.(*ast.SelectStmt); ok {
@@ -145,6 +153,7 @@ func (p *program) channelGate(st ast.Stmt, next, exit int) (instruction, bool) {
 	return i, true
 }
 
+// ready returns the Go condition under which this case can proceed.
 func (c communication) ready() string {
 	switch c.method {
 	case "send":
@@ -156,6 +165,8 @@ func (c communication) ready() string {
 	}
 }
 
+// writeOffers emits the count of enabled cases, counting default only when all
+// others block.
 func (i instruction) writeOffers(b *bytes.Buffer) {
 	b.WriteString("n:=0\n")
 	fallback := false
@@ -172,6 +183,8 @@ func (i instruction) writeOffers(b *bytes.Buffer) {
 	fmt.Fprintf(b, "return %s,n\n", i.label)
 }
 
+// writeSelection emits the chosen channel operation and branches to its
+// continuation.
 func (p *program) writeSelection(b *bytes.Buffer, i instruction) {
 	fallback := -2
 	for j, c := range i.cases {
@@ -200,6 +213,8 @@ func (p *program) writeSelection(b *bytes.Buffer, i instruction) {
 	}
 }
 
+// finishCase sets the successor PC and accounts for any remaining non-default
+// variants.
 func (p *program) finishCase(b *bytes.Buffer, next int, rest []communication) {
 	fmt.Fprintf(b, "f.PC=%d;break}\n", p.pc(next))
 	// Only a later communication can consume another variant. Skip default.

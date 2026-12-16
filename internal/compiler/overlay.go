@@ -82,6 +82,8 @@ func TestOverlay(pattern, dir string, compiled bool) (string, error) {
 	return path, os.WriteFile(path, data, 0600)
 }
 
+// stage writes a temporary test file and maps its destination in the build
+// overlay.
 func stage(dir, dst string, code []byte, replace map[string]string) error {
 	name := filepath.Join(dir, fmt.Sprintf("package%d_test.go", len(replace)))
 	if err := os.WriteFile(name, code, 0600); err != nil {
@@ -91,6 +93,7 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 	return nil
 }
 
+// needsOverlay inspects package tests for generated plans and native wrappers.
 func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 	var custom, conflict bool
 	for _, base := range pkg.TestGoFiles {
@@ -114,7 +117,8 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 	return generate, native, nil
 }
 
-// Examples embedded in raw strings are common in tests of the compiler.
+// directives reads directives from Go comments so examples inside raw string
+// literals cannot trigger generation.
 func directives(data []byte) (generate, native bool) {
 	if !bytes.Contains(data, []byte("//schedtest:")) {
 		return
@@ -137,6 +141,8 @@ func directives(data []byte) (generate, native bool) {
 	}
 }
 
+// compileBlocks adds compiled interpreter blocks for the package's scenarios
+// to the test overlay.
 func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) error {
 	for i, files := range [][]string{pkg.TestGoFiles, pkg.XTestGoFiles} {
 		if len(files) == 0 {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 )
 
+// declareQueue emits channel storage with room to track waiting actors.
 func (a allocation) declareQueue(b *bytes.Buffer, actors int) {
 	fmt.Fprintf(b, `
 type %[1]s struct{Data [%[2]d]%[3]s;N int;Closed bool;Slots [%[4]d]schedtest.ChannelSlot[%[3]s]}
@@ -15,6 +16,8 @@ func(v *%[1]s)view()schedtest.ChannelView[%[3]s]{
 `, a.typ, a.size, a.elem, actors)
 }
 
+// available returns the readiness test for this operation against the
+// channel's queue.
 func (c communication) available() string {
 	switch c.method {
 	case "send":
@@ -26,6 +29,7 @@ func (c communication) available() string {
 	}
 }
 
+// queuedOffers emits the choices available to an actor using queued channels.
 func (i instruction) queuedOffers(b *bytes.Buffer) {
 	b.WriteString("n:=0\n")
 	for _, c := range i.cases {
@@ -38,6 +42,8 @@ func (i instruction) queuedOffers(b *bytes.Buffer) {
 	fmt.Fprintf(b, "return %s,max(n,1)\n", i.label)
 }
 
+// queuedSelection emits the selected transfer and updates the actors waiting
+// on the channel.
 func (p *program) queuedSelection(b *bytes.Buffer, i instruction) {
 	fallback := -2
 	for _, c := range i.cases {

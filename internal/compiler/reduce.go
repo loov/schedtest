@@ -8,8 +8,8 @@ import (
 	"math/bits"
 )
 
-// Sort a copy of each interchangeable group for the visited key. The
-// scheduler always resumes the original actor, preserving replay IDs.
+// symmetry sorts a copy of each interchangeable group for the visited key. The
+// scheduler keeps the original actor IDs for replay.
 func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 	var conds []string
 	for _, v := range q.groups[0].actor.fields {
@@ -56,8 +56,8 @@ func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 	}
 }
 
-// Union both arms up to the next gate. Branching on a shared value
-// counts as reading it even if neither branch writes that field.
+// access combines both branches up to the next gate. A branch condition reads
+// shared state even when neither arm writes it.
 func (p *program) access(pc int) (reads, writes uint64) {
 	bits := make(map[string]uint64)
 	for j, v := range p.fields {
@@ -94,13 +94,15 @@ func (p *program) access(pc int) (reads, writes uint64) {
 	return reads, writes
 }
 
+// hasAccess reports whether actor and field dependencies fit the plan's access
+// masks.
 func (q *scenario) hasAccess() bool {
 	p := q.groups[0].actor
 	return !p.channels() && !p.controlled && !q.timed && len(p.fields) <= 64 && q.count <= 64
 }
 
-// Weight each scheduling point by the number of actors that can reach
-// it. Without access masks, the journal has to scan every shared field.
+// access emits access masks and weights writes by the number of actors that
+// can reach each gate. Without masks the journal scans every shared field.
 func (q *scenario) access(b *bytes.Buffer, state string) int {
 	if !q.hasAccess() {
 		return 100
@@ -127,6 +129,8 @@ func (q *scenario) access(b *bytes.Buffer, state string) int {
 	return int((100*writes + fields - 1) / fields)
 }
 
+// mutation emits the journal bindings and step functions for in-place
+// exploration.
 func (q *scenario) mutation(b *bytes.Buffer, state string, writePercent int) {
 	if !q.hasAccess() {
 		b.WriteString("access:=func(*" + state + ",int)schedtest.Access{return schedtest.Access{Unknown:true}}\n")
@@ -162,8 +166,8 @@ func (q *scenario) mutation(b *bytes.Buffer, state string, writePercent int) {
 	}
 }
 
-// A whole-field store or an atomic call can change any index. Track
-// individual writes only when every store names an index.
+// tracked allows index tracking only when every store names an index. Atomic
+// calls and whole-field assignments can change any element.
 func (p *program) tracked(field int) bool {
 	if p.controlled || p.channels() {
 		return false
@@ -192,6 +196,8 @@ func (p *program) tracked(field int) bool {
 	return found
 }
 
+// recordsIndices reports whether any field needs a record of the indices
+// written by this actor.
 func (p *program) recordsIndices() bool {
 	for j := range p.fields {
 		if p.tracked(j) {
@@ -201,6 +207,7 @@ func (p *program) recordsIndices() bool {
 	return false
 }
 
+// trackField checks whether every actor permits tracking field j by index.
 func (q *scenario) trackField(j int) bool {
 	if q.hasAccess() {
 		for _, g := range q.groups {

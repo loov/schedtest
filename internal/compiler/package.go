@@ -8,13 +8,14 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
+// input pairs a source file with its name for package checking.
 type input struct {
 	name string
 	data []byte
 }
 
-// Let Go apply build constraints. Exclude the output so stale declarations
-// cannot interfere with regeneration.
+// load uses Go's build constraints to select files and excludes stale
+// generated declarations during regeneration.
 func load(in, out string, tests bool) ([]input, string, error) {
 	info, err := os.Stat(in)
 	if err != nil {
@@ -31,6 +32,8 @@ func load(in, out string, tests bool) ([]input, string, error) {
 	return loadFiles(pkg, out, tests)
 }
 
+// loadFiles selects the package files and optional tests, excluding the
+// previous output.
 func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, error) {
 	if len(pkg.CgoFiles) != 0 {
 		return nil, "", fmt.Errorf("schedgen: cgo packages unsupported")

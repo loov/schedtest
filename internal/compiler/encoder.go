@@ -10,6 +10,7 @@ import (
 	"strings"
 )
 
+// marked looks for an exact schedtest directive in a declaration's comments.
 func marked(doc *ast.CommentGroup, tag string) bool {
 	if doc != nil {
 		for _, c := range doc.List {
@@ -21,10 +22,12 @@ func marked(doc *ast.CommentGroup, tag string) bool {
 	return false
 }
 
+// encoderHeader starts the state encoder for a named type.
 func encoderHeader(b *bytes.Buffer, name string) {
 	fmt.Fprintf(b, "func encode%s(w *%s, s *schedtest.State){\n", upperFirst(name), name)
 }
 
+// encoders emits encoders for selected state structs and returns their names.
 func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 	done := map[string]bool{}
 	for _, d := range file.Decls {
@@ -58,6 +61,8 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 	return done
 }
 
+// encode walks a value's type to emit field and element encodings, checking
+// for cycles along the current path.
 func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path string, depth int, stack map[types.Type]bool) {
 	if stack[t] {
 		s.fail(n, "recursive state at "+x)
@@ -99,7 +104,10 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path strin
 			fmt.Fprintf(b, "s.Bool(%s==nil);s.Int(cap(%s));s.Int(len(%s))\n", x, x, x)
 		}
 		fmt.Fprintf(b, "for i%d:=range %s{\n_ = i%d\n", depth, x, depth)
-		s.encode(b, n, v.(interface{ Elem() types.Type }).Elem(), fmt.Sprintf("%s[i%d]", x, depth), path+"[]", depth+1, stack)
+		s.encode(b, n, v.(interface {
+			// Elem returns the element type shared by all entries in the array or slice.
+			Elem() types.Type
+		}).Elem(), fmt.Sprintf("%s[i%d]", x, depth), path+"[]", depth+1, stack)
 		b.WriteString("}\n")
 	default:
 		s.fail(n, "unsupported state at "+x)
