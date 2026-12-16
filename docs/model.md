@@ -6,6 +6,15 @@ methods. Run it with `go test`. No annotations or generated files are
 needed.
 
 ```go
+package counter
+
+import (
+	"sync"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
 type counter struct {
 	mu sync.Mutex
 	n  int
@@ -30,8 +39,7 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-Import `sync`, `testing` and `github.com/loov/schedtest`. The invariant
-runs after each step, and `done` counts the workers that returned, so
+The invariant runs after each step, and `done` counts the workers that returned, so
 the check fails if an increment goes missing. A named setup
 function also works. Check logs which runner it selects. A registered
 [generated plan](schedgen.md) takes precedence. To force the source

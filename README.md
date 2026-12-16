@@ -20,6 +20,7 @@ Requires Go 1.26 or later. Run `go get github.com/loov/schedtest` in your module
 
 To see a lost update, save this as `counter_test.go` and run `go test`.
 
+<!-- doccheck: fails -->
 ```go
 package counter
 

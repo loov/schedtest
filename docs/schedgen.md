@@ -9,6 +9,7 @@ You can still run the original functions to compare results.
 Leave the implementation alone. In a same-package file such as
 `buffer_sched_test.go`, name the methods and check the resulting state.
 
+<!-- doccheck: skip -->
 ```go
 package rowbuffer
 
