@@ -30,7 +30,7 @@ func TestMap(t *testing.T) {
 			}
 		})
 	}
-	m, err := (schedtest.ModelConfig{Compare: true}).Compile(setup)
+	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(setup)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -456,9 +456,15 @@ func TestBlockedDiagnostic(t *testing.T) {
 	}
 }
 
+func TestUnknownModelMode(t *testing.T) {
+	if _, err := (schedtest.ModelConfig{Mode: 255}).Compile(transfer); err == nil {
+		t.Fatal("accepted unknown model mode")
+	}
+}
+
 func TestReference(t *testing.T) {
 	var baseline schedtest.Stats
-	for _, cfg := range []schedtest.ModelConfig{{Reference: true}, {Compare: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{Mode: schedtest.ModelReference}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(transfer)
 		if err != nil {
 			t.Fatal(err)
@@ -467,13 +473,13 @@ func TestReference(t *testing.T) {
 		if err != nil || !st.Complete || st.States != st.Steps {
 			t.Fatal(st, err)
 		}
-		if cfg.Compare && baseline != st {
+		if cfg.Mode == schedtest.ModelCompare && baseline != st {
 			t.Fatal(baseline, st)
 		}
 		baseline = st
 	}
 	for _, setup := range []func(*schedtest.Scenario){handoff, timerExpiry, clock} {
-		m, err := (schedtest.ModelConfig{Compare: true}).Compile(setup)
+		m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(setup)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -561,7 +567,7 @@ func TestIndependentSlots(t *testing.T) {
 }
 
 func TestStorageLimit(t *testing.T) {
-	for _, cfg := range []schedtest.ModelConfig{{}, {Compare: true}, {Reference: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}, {Mode: schedtest.ModelReference}} {
 		m, err := cfg.Compile(transfer)
 		if err != nil {
 			t.Fatal(err)

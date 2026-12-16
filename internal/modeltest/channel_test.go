@@ -37,7 +37,7 @@ func TestChannels(t *testing.T) {
 			}
 		})
 	}
-	for _, cfg := range []schedtest.ModelConfig{{}, {Compare: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(setup)
 		if err != nil {
 			t.Fatal(err)

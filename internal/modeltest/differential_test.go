@@ -209,7 +209,7 @@ func timed(s *schedtest.Scenario){
  })
 }
 func TestTimed(t *testing.T){
- m,err:=(schedtest.ModelConfig{Compare:true}).Compile(timed)
+ m,err:=(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(timed)
  if err!=nil{t.Fatal(err)}
  if _,err:=m.Explore(schedtest.Options{});err!=nil{t.Fatal(err)}
 }

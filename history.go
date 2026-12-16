@@ -85,7 +85,7 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 		h := new(History[I, O])
 		return nativeRunner(p, cfg, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
 	}
-	m.Terminal = linearTerminal(m, initial, step, cfg.Reference)
+	m.Terminal = linearTerminal(m, initial, step, cfg.Mode == ModelReference)
 	ref := p.fullCopy
 	p.fullCopy = func() Machine[ModelState] {
 		plan := ref()

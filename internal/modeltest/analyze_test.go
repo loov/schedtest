@@ -51,7 +51,7 @@ func TestReplacement(t *testing.T) {
 			}
 		})
 	}
-	cfg := schedtest.ModelConfig{Compare: true, Replace: map[string]string{"strconv.Itoa": "fixedCode"}}
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{"strconv.Itoa": "fixedCode"}}
 	m, err := cfg.Compile(setup)
 	if err != nil {
 		t.Fatal(err)

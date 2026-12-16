@@ -488,9 +488,9 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	return s
 }
 
-func build(root *ssa.Function, cfg ModelConfig, a analysis) Machine[ModelState] {
-	s := initialize(root, cfg.Reference || cfg.Compare, a)
-	if cfg.Compare {
+func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
+	s := initialize(root, mode != ModelOptimized, a)
+	if mode == ModelCompare {
 		peer := initialize(root, false, a)
 		peer.freeze()
 		s.peer = peer
@@ -519,7 +519,7 @@ func build(root *ssa.Function, cfg ModelConfig, a analysis) Machine[ModelState] 
 		}
 		return p.images[state].offer(id)
 	}
-	p.fullCopy = func() Machine[ModelState] { return build(root, ModelConfig{Reference: true}, a) }
+	p.fullCopy = func() Machine[ModelState] { return build(root, ModelReference, a) }
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
 		defer p.mu.RUnlock()

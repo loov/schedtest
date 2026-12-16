@@ -9,8 +9,8 @@ import (
 )
 
 func TestCancelCallback(t *testing.T) {
-	for _, compare := range []bool{false, true} {
-		cfg := schedtest.ModelConfig{Compare: compare}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		cfg := schedtest.ModelConfig{Mode: mode}
 		cfg.Check(t, func(s *schedtest.Scenario) {
 			ctx, cancel := context.WithCancel(context.Background())
 			fired := make(chan struct{})
@@ -44,8 +44,8 @@ func TestNotifyAfterCancel(t *testing.T) {
 }
 
 func TestTimerChannels(t *testing.T) {
-	for _, compare := range []bool{false, true} {
-		cfg := schedtest.ModelConfig{Compare: compare}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		cfg := schedtest.ModelConfig{Mode: mode}
 		cfg.Check(t, func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				tm := time.NewTimer(time.Second)

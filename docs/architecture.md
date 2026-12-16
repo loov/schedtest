@@ -138,10 +138,10 @@ machine metadata. Use the same toolchain and machine for comparisons.
 
 ### Cross-check the interpreted runner
 
-`(schedtest.ModelConfig{Compare: true}).Compile(setup)` checks each prefix
+`(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(setup)` checks each prefix
 against a second run with a full heap and stack copy. It compares
 readiness, frame positions, clock, failures and scalar setup fields.
-`Reference: true` runs the full-copy version alone. It keeps dead
+`Mode: schedtest.ModelReference` runs the full-copy version alone. It keeps dead
 registers and unreachable objects and never merges prefixes. Use small
 inputs or a path budget. The reference runner bypasses the optimized
 register instructions. Both runners share the SSA front end and

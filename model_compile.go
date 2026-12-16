@@ -19,6 +19,9 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 			err = fmt.Errorf("model: %v", e)
 		}
 	}()
+	if cfg.Mode > ModelCompare {
+		return machine, fmt.Errorf("model: unknown mode %d", cfg.Mode)
+	}
 	fn := runtime.FuncForPC(reflect.ValueOf(scenario).Pointer())
 	if fn == nil {
 		return machine, fmt.Errorf("model: missing scenario")
@@ -67,9 +70,6 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 		}
 		return machine, fmt.Errorf("model: move captured variable %s into scenario setup", free.Name())
 	}
-	if cfg.Reference && cfg.Compare {
-		return machine, fmt.Errorf("model: choose either reference or comparison mode")
-	}
 	a, err := analyze(root, cfg)
 	if err != nil {
 		return machine, err
@@ -79,7 +79,7 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 	}
 	a.linear = len(history) != 0
 	a.input = reflect.ValueOf(input)
-	return build(root, cfg, a), nil
+	return build(root, cfg.Mode, a), nil
 }
 
 var directories, packages sync.Map

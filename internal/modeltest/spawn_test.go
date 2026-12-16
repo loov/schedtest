@@ -11,8 +11,8 @@ import (
 func deliver(ch chan int, x int) { ch <- x }
 
 func TestGo(t *testing.T) {
-	for _, compare := range []bool{false, true} {
-		cfg := schedtest.ModelConfig{Goroutines: 1, Compare: compare}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		cfg := schedtest.ModelConfig{Goroutines: 1, Mode: mode}
 		cfg.Check(t, func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				c := make(chan int, 1)

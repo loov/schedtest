@@ -41,7 +41,7 @@ func TestBackingRoots(t *testing.T) {
 			}
 		})
 	}
-	for _, cfg := range []schedtest.ModelConfig{{}, {Compare: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(setup)
 		if err != nil {
 			t.Fatal(err)
@@ -100,7 +100,7 @@ func TestMoveParkedMutex(t *testing.T) {
 		})
 		s.Invariant(func() bool { return first == nil || first != second })
 	}
-	for _, cfg := range []schedtest.ModelConfig{{}, {Compare: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(setup)
 		if err != nil {
 			t.Fatal(err)

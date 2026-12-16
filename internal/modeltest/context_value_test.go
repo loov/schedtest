@@ -11,7 +11,7 @@ import (
 
 func TestContextValues(t *testing.T) {
 	type key struct{}
-	m, err := (schedtest.ModelConfig{Compare: true}).Compile(func(s *schedtest.Scenario) {
+	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(func(s *schedtest.Scenario) {
 		parent, cancel := context.WithCancelCause(context.Background())
 		ctx := context.WithValue(parent, key{}, &item{n: 4})
 		detached := context.WithoutCancel(ctx)

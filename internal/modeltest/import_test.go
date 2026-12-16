@@ -18,7 +18,7 @@ func TestImportedMethod(t *testing.T) {
 			}
 		})
 	}
-	cfg := schedtest.ModelConfig{Compare: true, Replace: map[string]string{"github.com/loov/schedtest/internal/modeltest/testdata/boundary.Value.Read": schedtest.Replacement(constantRead)}}
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{"github.com/loov/schedtest/internal/modeltest/testdata/boundary.Value.Read": schedtest.Replacement(constantRead)}}
 	m, err := cfg.Compile(setup)
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestImportedMethod(t *testing.T) {
 }
 
 func TestImportedInitializer(t *testing.T) {
-	m, err := (schedtest.ModelConfig{Compare: true}).Compile(func(s *schedtest.Scenario) {
+	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
 			if _, ok := <-boundary.Ready(); ok || boundary.Limit() != 17 {
 				panic("bad initializer")

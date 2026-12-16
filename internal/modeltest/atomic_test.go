@@ -53,7 +53,7 @@ func TestAtomicPointer(t *testing.T) {
 			}
 		})
 	}
-	for _, cfg := range []schedtest.ModelConfig{{}, {Compare: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(setup)
 		if err != nil {
 			t.Fatal(err)
@@ -67,7 +67,7 @@ func TestNodePublication(t *testing.T) {
 		next unsafe.Pointer
 		n    int
 	}
-	for _, cfg := range []schedtest.ModelConfig{{}, {Compare: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(func(s *schedtest.Scenario) {
 			var head unsafe.Pointer
 			s.Go("", func(*schedtest.Actor) {
@@ -102,7 +102,7 @@ func TestPointerReinterpretation(t *testing.T) {
 }
 
 func TestAtomicValue(t *testing.T) {
-	for _, cfg := range []schedtest.ModelConfig{{}, {Compare: true}} {
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
 		m, err := cfg.Compile(func(s *schedtest.Scenario) {
 			var v atomic.Value
 			s.Go("", func(*schedtest.Actor) {

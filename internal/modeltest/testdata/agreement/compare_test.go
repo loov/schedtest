@@ -72,7 +72,7 @@ func check(t *testing.T, setup func(*schedtest.Scenario), generated run, want st
 		name string
 		cfg  schedtest.ModelConfig
 	}{
-		{"reference", schedtest.ModelConfig{Reference: true}},
+		{"reference", schedtest.ModelConfig{Mode: schedtest.ModelReference}},
 		{"interpreter", schedtest.ModelConfig{Interpret: true}},
 		{"compiled", schedtest.ModelConfig{}},
 	} {

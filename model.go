@@ -11,6 +11,15 @@ import (
 // ModelState identifies an immutable snapshot on the interpreted runner.
 type ModelState uint32
 
+// ModelMode controls how the interpreted runner stores and checks states.
+type ModelMode uint8
+
+const (
+	ModelOptimized ModelMode = iota // share storage and merge equal states
+	ModelReference                  // keep a full copy of every visited prefix
+	ModelCompare                    // check both implementations at every prefix
+)
+
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
 type ModelConfig struct {
 	// Goroutines bounds simultaneously running children of go statements
@@ -21,11 +30,8 @@ type ModelConfig struct {
 	SharedMemory bool
 	// Interpret bypasses compiled blocks and cached actor transitions.
 	Interpret bool
-	// Reference keeps a separate full copy of every visited prefix.
-	Reference bool
-	// Compare checks the optimized runner against the reference on each
-	// prefix. Both modes are intended for small, bounded scenarios.
-	Compare bool
+	// Use ModelReference and ModelCompare only for small, bounded scenarios.
+	Mode ModelMode
 	// Replace maps import/path.Func or import/path.Type.Method to a
 	// function in the scenario package. Its signature must match, with
 	// the receiver as the first argument for a method.
