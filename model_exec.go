@@ -408,7 +408,7 @@ func (v *Executor) run() {
 			v.update(i.Map, i.Key, i.Value)
 			f.pc++
 		case *ssa.Store:
-			v.write(v.eval(i.Addr), i.Val.Type(), v.eval(i.Val))
+			v.write(v.eval(i.Addr), f.ops[f.pc].size, v.eval(i.Val))
 			f.pc++
 		case *ssa.Go:
 			v.startGo(&i.Call)
@@ -543,7 +543,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	switch i := x.(type) {
 	case *ssa.Alloc:
 		elem := i.Type().Underlying().(*types.Pointer).Elem()
-		n := width(elem)
+		n := op.size
 		if i.Heap {
 			addr := v.allocate(n, elem)
 			if v.setup {
@@ -628,7 +628,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		a := v.eval(i.X)
 		switch i.Op {
 		case token.MUL:
-			return v.read(a, i.Type())
+			return v.read(a, op.size)
 		case token.NOT:
 			return boolWord(a == 0)
 		case token.SUB:

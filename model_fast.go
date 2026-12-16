@@ -125,7 +125,7 @@ func (p *program) lower(f *function) {
 		case *ssa.FieldAddr:
 			op.kind, op.x, op.y = address, arg(i.X), int32(f.ops[pc].offset)
 			if pc+1 < len(f.code) {
-				if next, yes := f.code[pc+1].(*ssa.UnOp); yes && next.Op == token.MUL && next.X == i && width(next.Type()) == 1 {
+				if next, yes := f.code[pc+1].(*ssa.UnOp); yes && next.Op == token.MUL && next.X == i && f.ops[pc+1].size == 1 {
 					op.kind = fieldLoad
 				}
 			}
@@ -137,11 +137,11 @@ func (p *program) lower(f *function) {
 			if i.Op == token.NOT {
 				op.kind, op.x = negate, arg(i.X)
 			}
-			if i.Op == token.MUL && width(i.Type()) == 1 {
+			if i.Op == token.MUL && f.ops[pc].size == 1 {
 				op.kind, op.x = loadWord, arg(i.X)
 			}
 		case *ssa.Store:
-			if width(i.Val.Type()) == 1 {
+			if f.ops[pc].size == 1 {
 				op.kind, op.x, op.y = storeWord, arg(i.Addr), arg(i.Val)
 			}
 		case *ssa.BinOp:

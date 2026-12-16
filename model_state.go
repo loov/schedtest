@@ -366,8 +366,7 @@ func (v *Executor) aggregate(data []int64) int64 {
 }
 
 // read loads a typed value, packing multiword data into a register.
-func (v *Executor) read(addr int64, t types.Type) int64 {
-	n := width(t)
+func (v *Executor) read(addr, n int64) int64 {
 	if n == 1 {
 		return v.Load(addr)
 	}
@@ -378,9 +377,8 @@ func (v *Executor) read(addr int64, t types.Type) int64 {
 	return v.aggregate(data)
 }
 
-// write expands a register value into the words occupied by t.
-func (v *Executor) write(addr int64, t types.Type, x int64) {
-	n := width(t)
+// write expands a register value into n words at addr.
+func (v *Executor) write(addr, n, x int64) {
 	if n == 1 {
 		v.Store(addr, x)
 		return

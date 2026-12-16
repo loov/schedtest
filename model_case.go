@@ -45,13 +45,14 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 	if !input.IsValid() {
 		panic("missing case input")
 	}
-	addr := v.allocate(width(t), t)
+	n := width(t)
+	addr := v.allocate(n, t)
 	v.labels[addr] = "input"
 	v.copyInput(addr, t, input)
 	if indirect {
 		return addr
 	}
-	return v.read(addr, t)
+	return v.read(addr, n)
 }
 
 // copyInput writes the fields and elements of a Go value into the model's word

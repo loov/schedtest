@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
 	"path/filepath"
 	"reflect"
@@ -204,6 +205,14 @@ func (p *program) function(fn *ssa.Function) *function {
 			} else if p.replacements[fn] == nil {
 				op.call = intrinsic(fn)
 			}
+		case *ssa.Alloc:
+			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
+		case *ssa.UnOp:
+			if i.Op == token.MUL {
+				op.size = width(i.Type())
+			}
+		case *ssa.Store:
+			op.size = width(i.Val.Type())
 		case *ssa.FieldAddr:
 			elem := i.X.Type().Underlying().(*types.Pointer).Elem()
 			st := elem.Underlying().(*types.Struct)
