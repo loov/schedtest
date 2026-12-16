@@ -117,6 +117,6 @@ func Scratch[Elem any](s *Scenario, data []Elem) {}
 // Use scenarios with the same clock assumptions in both runners.
 func Both(t *testing.T, setup func(*Scenario)) {
 	t.Helper()
-	t.Run("native", func(t *testing.T) { Test(t, setup) })
-	t.Run("interpreted", func(t *testing.T) { ModelConfig{}.Check(t, setup) })
+	t.Run("native", func(t *testing.T) { Test(t, setup, Options{}) })
+	t.Run("interpreted", func(t *testing.T) { ModelConfig{}.Check(t, setup, Options{}) })
 }

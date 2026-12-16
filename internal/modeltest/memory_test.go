@@ -24,7 +24,7 @@ func lostUpdate(s *schedtest.Scenario) {
 }
 
 func TestSharedMemory(t *testing.T) {
-	schedtest.Check(t, lostUpdate)
+	schedtest.Check(t, lostUpdate, schedtest.Options{})
 	for _, ref := range []bool{false, true} {
 		cfg := schedtest.ModelConfig{SharedMemory: true, Reference: ref}
 		m, err := cfg.Compile(lostUpdate)
@@ -57,5 +57,5 @@ func TestProtectedMemory(t *testing.T) {
 			}
 			mu.Unlock()
 		})
-	})
+	}, schedtest.Options{})
 }

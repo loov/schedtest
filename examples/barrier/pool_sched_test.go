@@ -19,9 +19,9 @@ func TestBatch(t *testing.T) {
 		}
 		return nil
 	}
-	copied := m.Test(t)
-	undo := m.Test(t, schedtest.Compact, schedtest.Audit)
-	replay := m.Test(t, schedtest.Replay, schedtest.Exact)
+	copied := m.Test(t, schedtest.Options{})
+	undo := m.Test(t, schedtest.Options{Compact: true, Audit: true})
+	replay := m.Test(t, schedtest.Options{Replay: true, Exact: true})
 	if copied != undo || copied.States != replay.States || copied.Runs != replay.Runs {
 		t.Fatal(copied, undo, replay)
 	}

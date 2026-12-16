@@ -35,7 +35,7 @@ func TestGo(t *testing.T) {
 					panic("open")
 				}
 			})
-		})
+		}, schedtest.Options{})
 	}
 }
 
@@ -70,5 +70,5 @@ func TestFunctionGlobal(t *testing.T) {
 				panic("dispatch")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }

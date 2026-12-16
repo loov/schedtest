@@ -32,7 +32,7 @@ func TestTransfer(t *testing.T) {
 		}
 		return nil
 	}
-	plan.Test(t)
+	plan.Test(t, schedtest.Options{})
 }
 ```
 
@@ -95,9 +95,9 @@ Run `go generate`. Choose one of these calls in the test.
 
 | Call | What runs |
 | --- | --- |
-| `schedtest.Test(t, LastSeat)` | The original actors as goroutines |
-| `newLastSeat().Test(t)` | Copies of the generated state |
-| `newLastSeat().Test(t, schedtest.Replay)` | Generated actors as goroutines |
+| `schedtest.Test(t, LastSeat, schedtest.Options{})` | The original actors as goroutines |
+| `newLastSeat().Test(t, schedtest.Options{})` | Copies of the generated state |
+| `newLastSeat().Test(t, schedtest.Options{Replay: true})` | Generated actors as goroutines |
 
 All three find the double booking. To fix it, check and book in one
 step. See [the page hit tests](../examples/race/race_test.go) for

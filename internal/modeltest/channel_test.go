@@ -89,7 +89,7 @@ func TestNonblockingSelect(t *testing.T) {
 			default:
 			}
 		})
-	})
+	}, schedtest.Options{})
 }
 
 func TestDeferredClose(t *testing.T) {
@@ -104,5 +104,5 @@ func TestDeferredClose(t *testing.T) {
 				panic("still open")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }

@@ -44,5 +44,5 @@ func TestTimeoutCause(t *testing.T) {
 				panic("cause")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }

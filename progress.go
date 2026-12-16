@@ -5,10 +5,6 @@ import (
 	"slices"
 )
 
-// WeakFair requires each continuously enabled actor to run eventually.
-// Clock advances count as one actor.
-func WeakFair(o *Options) { o.WeakFair = true }
-
 // ProgressError describes a terminal violation or a prefix followed by
 // one turn around a cycle in which the predicate never holds.
 type ProgressError struct{ CycleStart int }

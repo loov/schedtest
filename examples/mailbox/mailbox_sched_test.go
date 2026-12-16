@@ -20,13 +20,14 @@ func TestBothOrders(t *testing.T) {
 		seen = s.World.Seen && s.World.Done
 		return nil
 	}
-	stats := plan.Test(t, schedtest.WithOptions(schedtest.Options{
+	stats := plan.Test(t, schedtest.Options{
+		Replay: true,
 		Trace: func(path []schedtest.Choice) {
 			if !seen {
 				t.Errorf("no result on %v", path)
 			}
 		},
-	}), schedtest.Replay)
+	})
 	if stats.Runs != 2 {
 		t.Fatal(stats)
 	}
@@ -79,7 +80,7 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 			}
 			return nil
 		}
-		p.Test(t, schedtest.WithOptions(schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) {
+		p.Test(t, schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) {
 			paths[i] = append(paths[i], path)
 			if i == 1 {
 				if len(states) != len(path) {
@@ -94,7 +95,7 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 				}
 				states = states[:0]
 			}
-		}}))
+		}})
 	}
 
 	if !reflect.DeepEqual(paths[0], paths[1]) {
@@ -104,8 +105,8 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 
 func TestWaiterSymmetry(t *testing.T) {
 	m := newContended()
-	full := m.Test(t)
-	reduced := m.Test(t, schedtest.Symmetry, schedtest.VerifyReductions())
+	full := m.Test(t, schedtest.Options{})
+	reduced := m.Test(t, schedtest.Options{Symmetry: true, Verify: true})
 	if reduced.States >= full.States {
 		t.Fatal(full, reduced)
 	}
@@ -114,12 +115,12 @@ func TestWaiterSymmetry(t *testing.T) {
 
 func TestReversibleWaits(t *testing.T) {
 	m := newContended()
-	want := m.Test(t, schedtest.Symmetry)
-	if got := m.Test(t, schedtest.Compact, schedtest.Symmetry, schedtest.Audit); got != want {
+	want := m.Test(t, schedtest.Options{Symmetry: true})
+	if got := m.Test(t, schedtest.Options{Compact: true, Symmetry: true, Audit: true}); got != want {
 		t.Fatal(got, want)
 	}
 	timed := newTimed()
-	if got, want := timed.Test(t, schedtest.Compact, schedtest.Audit), timed.Test(t); got != want {
+	if got, want := timed.Test(t, schedtest.Options{Compact: true, Audit: true}), timed.Test(t, schedtest.Options{}); got != want {
 		t.Fatal(got, want)
 	}
 }

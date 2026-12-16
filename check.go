@@ -16,7 +16,7 @@ func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[
 	key := reflect.ValueOf(setup).Pointer()
 	if _, loaded := plans.LoadOrStore(key, runPlan(func(t *testing.T, o Options) Stats {
 		t.Helper()
-		return build().test(t, o)
+		return build().Test(t, o)
 	})); loaded {
 		panic("schedtest: duplicate scenario plan")
 	}
@@ -26,34 +26,28 @@ func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[
 // plan is registered for it and on the interpreted runner otherwise.
 // Unsupported operations fail the test during compilation. Use Test for
 // the native runner.
-func Check(t *testing.T, setup func(*Scenario), options ...Option) Stats {
+func Check(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	opts := searchOptions(options)
 	if plan, ok := plans.Load(reflect.ValueOf(setup).Pointer()); ok {
 		t.Log("schedtest: generated runner")
 		return plan.(runPlan)(t, opts)
 	}
-	return ModelConfig{}.check(t, setup, opts)
+	return ModelConfig{}.Check(t, setup, opts)
 }
 
 // Check runs setup on the interpreted runner using cfg, even if a generated
 // plan exists.
-func (cfg ModelConfig) Check(t *testing.T, setup func(*Scenario), options ...Option) Stats {
+func (cfg ModelConfig) Check(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	return cfg.check(t, setup, searchOptions(options))
+	m, err := cfg.Compile(setup)
+	return checkMachine(t, m, err, opts)
 }
 
 // CheckCase copies input into a scenario and searches it on the
 // interpreted runner.
-func CheckCase[Case any](t *testing.T, input Case, setup func(*Scenario, Case), options ...Option) Stats {
+func CheckCase[Case any](t *testing.T, input Case, setup func(*Scenario, Case), opts Options) Stats {
 	t.Helper()
 	m, err := CompileCase(input, setup)
-	return checkMachine(t, m, err, searchOptions(options))
-}
-
-func (cfg ModelConfig) check(t *testing.T, setup func(*Scenario), opts Options) Stats {
-	t.Helper()
-	m, err := cfg.Compile(setup)
 	return checkMachine(t, m, err, opts)
 }
 

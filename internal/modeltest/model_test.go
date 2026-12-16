@@ -120,7 +120,7 @@ func clock(s *schedtest.Scenario) {
 }
 
 func TestClock(t *testing.T) {
-	stats := schedtest.ModelConfig{}.Check(t, clock)
+	stats := schedtest.ModelConfig{}.Check(t, clock, schedtest.Options{})
 	if stats.Steps != 3 {
 		t.Fatal(stats)
 	}
@@ -170,7 +170,7 @@ func TestInline(t *testing.T) {
 		var count int
 		s.Go("mark", func(a *schedtest.Actor) { a.Step("write"); count++ })
 		s.Invariant(func() bool { return count <= 1 })
-	})
+	}, schedtest.Options{})
 	outside := true
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("read", func(*schedtest.Actor) {
@@ -192,7 +192,7 @@ func TestSignalAndBroadcast(t *testing.T) {
 			c.Signal()
 		})
 		s.Go("wake", func(*schedtest.Actor) { c.Broadcast() })
-	})
+	}, schedtest.Options{})
 }
 
 func TestStoredInterface(t *testing.T) {
@@ -203,7 +203,7 @@ func TestStoredInterface(t *testing.T) {
 				panic("lost type")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }
 
 func BenchmarkTransfer(b *testing.B) {
@@ -237,7 +237,7 @@ func TestZeroValue(t *testing.T) {
 				panic("nonzero after clear")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }
 
 func TestLiveRegisters(t *testing.T) {
@@ -607,7 +607,7 @@ func sparseHeap(s *schedtest.Scenario) {
 		}
 	})
 }
-func TestSparseHeap(t *testing.T) { schedtest.ModelConfig{}.Check(t, sparseHeap) }
+func TestSparseHeap(t *testing.T) { schedtest.ModelConfig{}.Check(t, sparseHeap, schedtest.Options{}) }
 func BenchmarkSparseHeap(b *testing.B) {
 	if _, err := schedtest.Compile(sparseHeap); err != nil {
 		b.Fatal(err)
@@ -653,7 +653,7 @@ func TestAttemptDeadline(t *testing.T) {
 				panic("deadline")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }
 
 // The interpreted runner reports an invariant by its source position, as

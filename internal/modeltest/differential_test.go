@@ -244,11 +244,11 @@ func TestPlainActors(t *testing.T) {
 			}
 		})
 	}
-	native := schedtest.Test(t, setup)
+	native := schedtest.Test(t, setup, schedtest.Options{})
 	if native.Runs != 6 {
 		t.Fatal(native)
 	}
-	copied := schedtest.ModelConfig{}.Check(t, setup, schedtest.VerifyReductions())
+	copied := schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{Verify: true})
 	if !copied.Complete || copied.Steps <= native.Steps {
 		t.Fatal(copied)
 	}
@@ -259,7 +259,7 @@ func TestUnnamed(t *testing.T) {
 		s.Go("", func(*schedtest.Actor) {})
 		s.Go("", func(a *schedtest.Actor) { a.Step("write") })
 	}
-	if got := schedtest.Test(t, setup); got.Runs != 3 {
+	if got := schedtest.Test(t, setup, schedtest.Options{}); got.Runs != 3 {
 		t.Fatal(got)
 	}
 	m, err := schedtest.Compile(setup)

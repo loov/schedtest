@@ -37,7 +37,7 @@ func TestCounter(t *testing.T) {
 			done++
 		})
 		s.Invariant(func() bool { return c.n == done })
-	})
+	}, schedtest.Options{})
 }
 ```
 
@@ -46,7 +46,7 @@ returned, so the check fails if an increment goes missing. A named setup
 function also works. Check logs which runner it selects. A
 [generated plan](schedgen.md) registered for the setup takes precedence.
 To force the interpreted runner, call
-`schedtest.ModelConfig{}.Check(t, setup)`.
+`schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{})`.
 Allocate shared state in setup. Actors and callbacks can capture it.
 Put each inline scenario on its own line. `schedtest.Both(t, setup)`
 runs the same setup in `native` and
@@ -128,7 +128,7 @@ for _, n := range []int{2, 3} {
             done++
         })
         s.Invariant(func() bool { return c.n == done })
-    })
+    }, schedtest.Options{})
 }
 ```
 
@@ -230,7 +230,7 @@ func TestSessions(t *testing.T) {
 		sessions := &Sessions{ids: map[string]bool{}}
 		s.Group("login", 2, func(*schedtest.Actor) { sessions.New() })
 		s.Invariant(func() bool { return len(sessions.ids) == sessions.next })
-	})
+	}, schedtest.Options{})
 }
 ```
 
@@ -326,7 +326,7 @@ poll that misses a completed send and a [native replay](replay.md#native-compari
 ## Reductions
 
 Start with the default search. For small finite examples,
-`schedtest.VerifyReductions()` compares the reached states or failure
+`schedtest.Options{Verify: true}` compares the reached states or failure
 with exhaustive execution.
 
 - `schedtest.DynamicOrder` compares successors in both orders. It also
@@ -343,7 +343,7 @@ with exhaustive execution.
   A shared lock can make most steps dependent. The model tracks buffered channels, reader locks,
   wait groups and Once. Contexts and unbuffered handoffs still
   require conservative conflict checks.
-- `schedtest.Symmetry` is available for groups whose initial registers
+- `Symmetry: true` is available for groups whose initial registers
   and continuations match. A live actor index distinguishes members.
   For workers with private columns or reader slots, see
   [indexed workers](search.md#indexed-workers).

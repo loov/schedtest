@@ -3,7 +3,6 @@ package schedtest
 import (
 	"fmt"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -77,12 +76,7 @@ type Plan[Snapshot comparable] struct {
 }
 
 // Test explores the generated plan. Replay runs its actors as goroutines.
-func (p Plan[Snapshot]) Test(t *testing.T, options ...Option) Stats {
-	t.Helper()
-	return p.test(t, searchOptions(options))
-}
-
-func (p Plan[Snapshot]) test(t *testing.T, o Options) Stats {
+func (p Plan[Snapshot]) Test(t *testing.T, o Options) Stats {
 	t.Helper()
 	if o.Replay {
 		if p.Setup == nil {
@@ -116,34 +110,9 @@ func (p Plan[Snapshot]) test(t *testing.T, o Options) Stats {
 	return p.Search(t, o)
 }
 
-// Option configures Check, Test and Plan.Test.
-type Option func(*Options)
-
-// Replay runs a generated plan with goroutines in a fresh synctest bubble
-// for each path.
-func Replay(o *Options) { o.Replay = true }
-
-// Exhaustive disables state merging. Use only for finite scenarios.
-func Exhaustive(o *Options) { o.Exhaustive = true }
-
-// WithOptions applies the nonzero fields of opts and keeps the rest, so
-// it can appear anywhere among the options. A later option overrides an
-// earlier one that sets the same field. WithOptions cannot clear a field.
-func WithOptions(opts Options) Option {
-	return func(o *Options) {
-		dst, src := reflect.ValueOf(o).Elem(), reflect.ValueOf(opts)
-		for i := range src.NumField() {
-			if f := src.Field(i); !f.IsZero() {
-				dst.Field(i).Set(f)
-			}
-		}
-	}
-}
-
 // Test runs the scenario with goroutines in a fresh synctest bubble per path.
-func Test(t *testing.T, setup func(*Scenario), options ...Option) Stats {
+func Test(t *testing.T, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
-	opts := searchOptions(options)
 	opts.commandOptions(true)
 	stats, err := Explore(t, setup, opts)
 	reportRun(t, opts, stats, err)
@@ -162,17 +131,6 @@ func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 		setup(&Scenario{r})
 	})
 }
-
-// Symmetry treats permutations of interchangeable actors as one state. Use
-// it only when swapping actors preserves all checks and results.
-func Symmetry(o *Options) { o.Symmetry = true }
-
-// PartialOrder prunes redundant interleavings of independent operations.
-// Requires a value machine with complete access information.
-func PartialOrder(o *Options) { o.PartialOrder = true }
-
-// ExpectedStates reserves space in the visited table without limiting it.
-func ExpectedStates(n int) Option { return func(o *Options) { o.ExpectedStates = n } }
 
 // Eventually requires the condition to hold initially or after some step
 // on every path. A native cycle requires a complete Run.State fingerprint.

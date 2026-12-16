@@ -24,16 +24,17 @@ func TestJobResult(t *testing.T) {
 		}
 		return nil
 	}
-	opts := schedtest.WithOptions(schedtest.Options{
+	opts := schedtest.Options{
 		Exhaustive: true,
 		Trace: func(path []schedtest.Choice) {
 			paths = append(paths, outcome{schedtest.Schedule(path), value})
 		},
-	})
+	}
 	var copied []outcome
-	for i, engine := range [][]schedtest.Option{{opts}, {opts, schedtest.Replay}} {
+	for i := range 2 {
 		paths = nil
-		p.Test(t, engine...)
+		opts.Replay = i == 1
+		p.Test(t, opts)
 		if i == 0 {
 			copied = paths
 		} else if !slices.Equal(paths, copied) {
@@ -98,19 +99,19 @@ func TestQueuedResult(t *testing.T) {
 	if got.World.got != -1 || got.World.unread != 1 {
 		t.Fatal(got)
 	}
-	full := m.Test(t)
-	if s := m.Test(t, schedtest.Compact, schedtest.Audit); s != full {
+	full := m.Test(t, schedtest.Options{})
+	if s := m.Test(t, schedtest.Options{Compact: true, Audit: true}); s != full {
 		t.Fatal(s, full)
 	}
-	if s := m.Test(t, schedtest.Exact, schedtest.Replay); s.States != full.States || s.Runs != full.Runs {
+	if s := m.Test(t, schedtest.Options{Exact: true, Replay: true}); s.States != full.States || s.Runs != full.Runs {
 		t.Fatal(s, full)
 	}
 }
 
 func TestStream(t *testing.T) {
 	m := newStream()
-	full := m.Test(t, schedtest.VerifyReductions())
-	if s := m.Test(t, schedtest.Exact, schedtest.Replay); s.States != full.States || s.Runs != full.Runs {
+	full := m.Test(t, schedtest.Options{Verify: true})
+	if s := m.Test(t, schedtest.Options{Exact: true, Replay: true}); s.States != full.States || s.Runs != full.Runs {
 		t.Fatal(s, full)
 	}
 }

@@ -5,12 +5,6 @@ import (
 	"maps"
 )
 
-// VerifyReductions compares a finite value search with exhaustive
-// execution. By default it checks each available reduction separately.
-// Callbacks must be deterministic and may run repeatedly. Only the selected
-// search calls Trace.
-func VerifyReductions() Option { return func(o *Options) { o.Verify = true } }
-
 func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	if o.MaxRuns > 0 || o.Exhaustive || o.Schedule != "" || o.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an unlimited serial value search")

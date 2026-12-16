@@ -21,7 +21,7 @@ func addTwo(s *schedtest.Scenario, c *counterCase) {
 func TestCases(t *testing.T) {
 	for _, n := range []int{2, 3} {
 		input := counterCase{Limit: n}
-		schedtest.CheckCase(t, &input, addTwo)
+		schedtest.CheckCase(t, &input, addTwo, schedtest.Options{})
 		if input.Next != [2]int{} {
 			t.Fatal(input)
 		}
@@ -35,6 +35,6 @@ func TestCases(t *testing.T) {
 	}
 	schedtest.CheckCase(t, 2, func(s *schedtest.Scenario, n int) {
 		s.Group("worker", n, func(*schedtest.Actor) {})
-	})
+	}, schedtest.Options{})
 	schedtest.Both(t, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) {}) })
 }

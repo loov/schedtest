@@ -11,7 +11,7 @@ func TestScenario(t *testing.T) {
 		count := 0
 		s.Group("add", 2, func(*Actor) { count++ })
 		s.Invariant(func() bool { n++; return count <= 2 })
-	})
+	}, Options{})
 	if !stats.Complete || stats.Runs != 2 || n != 4 {
 		t.Fatal(stats, n)
 	}
@@ -27,10 +27,10 @@ func TestExhaustive(t *testing.T) {
 		},
 		Resume: func(s int, c Choice) int { return s + 1 },
 	}}
-	if stats := p.Test(t); stats.Runs != 3 {
+	if stats := p.Test(t, Options{}); stats.Runs != 3 {
 		t.Fatal(stats)
 	}
-	if stats := p.Test(t, Exhaustive); stats.Runs != 4 {
+	if stats := p.Test(t, Options{Exhaustive: true}); stats.Runs != 4 {
 		t.Fatal(stats)
 	}
 }
@@ -38,7 +38,7 @@ func TestExhaustive(t *testing.T) {
 func TestTimerCancellation(t *testing.T) {
 	Test(t, func(s *Scenario) {
 		s.AfterFunc("alarm", 0, func(a *Actor) { a.Step("later"); panic("ran cancelled operation") })
-	}, WithOptions(Options{Schedule: "0"}))
+	}, Options{Schedule: "0"})
 }
 
 func TestShortNativeFailure(t *testing.T) {
@@ -66,15 +66,5 @@ func TestNativeWaitDiagnostic(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "invariant failed") {
 		t.Fatal(err)
-	}
-}
-
-func TestWithOptionsKeepsEarlierFields(t *testing.T) {
-	var o Options
-	for _, opt := range []Option{Replay, WithOptions(Options{MaxRuns: 3}), Seed(7), WithOptions(Options{Seed: 9})} {
-		opt(&o)
-	}
-	if !o.Replay || o.MaxRuns != 3 || o.Seed != 9 {
-		t.Fatalf("%+v", o)
 	}
 }

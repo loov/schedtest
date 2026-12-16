@@ -26,7 +26,7 @@ func TestErrorChain(t *testing.T) {
 				panic("join")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }
 
 type reason string
@@ -44,5 +44,5 @@ func TestReplacementReceiver(t *testing.T) {
 				panic("wrong reason")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }

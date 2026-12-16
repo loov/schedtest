@@ -53,7 +53,7 @@ func TestLastSeat(t *testing.T) {
 			f.Book()
 		})
 		s.Invariant(func() bool { return f.sold <= f.seats })
-	})
+	}, schedtest.Options{})
 }
 ```
 

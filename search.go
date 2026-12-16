@@ -49,17 +49,17 @@ type Options struct {
 	Exact           bool                // compare encoded goroutine snapshots
 	Audit           bool                // check encodings or compact rollback
 	Profile         *Profile            // count work during goroutine replay
-	Iterative       bool                // increase the preemption bound from zero
-	TimeLimit       time.Duration       // wall-clock budget, zero for no limit
+	Iterative       bool                // try each bound from zero through PreemptionBound
+	TimeLimit       time.Duration       // wall-clock budget between steps or paths
 	Seed            int64               // shuffle choices, zero for registration order
 	Coverage        bool                // try less frequent actor and label pairs first
-	PreemptionBound *int                // maximum switches away from a runnable actor
+	PreemptionBound *int                // maximum switches away from a runnable actor, nil for no limit
 	Checkpoint      *Checkpoint         // save or resume a serial value search
 	WeakFair        bool                // require continuously ready actors to run
 	Compact         bool                // use the mutation journal
 	ExpectedStates  int                 // initial size of the visited table
 	Verify          bool                // compare reductions with exhaustive search
-	Workers         int                 // maximum parallel machine traversals
+	Workers         int                 // parallel traversals, requires concurrency-safe callbacks
 	PartialOrder    bool                // use dynamic sleep sets
 	Symmetry        bool                // use Machine.Canonical for visited states
 	Schedule        string              // run only this sequence of choices
@@ -69,14 +69,6 @@ type Options struct {
 	MaxRuns         int                 // maximum paths to try, zero for no limit
 	MaxSteps        int                 // maximum steps per path, default 1000
 	Trace           func(path []Choice) // called after each path
-}
-
-func searchOptions(options []Option) Options {
-	var opts Options
-	for _, option := range options {
-		option(&opts)
-	}
-	return opts
 }
 
 const defaultMaxSteps = 1000

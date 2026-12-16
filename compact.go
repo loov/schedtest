@@ -6,10 +6,6 @@ import (
 	"math/bits"
 )
 
-// Compact updates the current state in place and undoes each change on
-// backtracking. It requires a serial search and a Mutation.
-func Compact(o *Options) { o.Compact = true }
-
 // Mutation describes a generated reversible transition. Bind registers
 // world fields in access-bit order followed by frames in actor order.
 // Apply may change only the selected frame and declared write set.

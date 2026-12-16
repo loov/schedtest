@@ -4,24 +4,25 @@ The [native runner](goroutines.md) starts each path from scratch. The
 [generated](schedgen.md) and [interpreted](model.md) runners share the
 value search instead. It copies the shared state and actor frames at
 each branch and skips states that compare equal. The two runners differ
-in how they advance a single actor. Use `schedtest.Replay` to run a
+in how they advance a single actor. Use `Replay: true` to run a
 generated plan on the native runner and compare the results. The step
 counts can differ because replay repeats earlier steps. See [how the
 runners fit together](architecture.md).
 
-Pass options last in `schedtest.Test` and `plan.Test`. They apply
-in order, and a later option overrides an earlier one that sets the same
-field. `schedtest.WithOptions(opts)` applies only the nonzero fields of
-`opts`, so it cannot turn off a setting made by an earlier option.
+Pass a single `schedtest.Options` value as the last argument to
+`schedtest.Test`, `schedtest.Check`, `schedtest.CheckCase`,
+`cfg.Check` and `plan.Test`. Use `schedtest.Options{}` for the defaults.
 
 ## Limit the work
 
 ```go
-stats := plan.Test(t,
-	schedtest.IterativePreemptions(2),
-	schedtest.Coverage,
-	schedtest.Seed(42),
-	schedtest.TimeLimit(5*time.Second))
+stats := plan.Test(t, schedtest.Options{
+	PreemptionBound: new(2),
+	Iterative:       true,
+	Coverage:        true,
+	Seed:            42,
+	TimeLimit:       5 * time.Second,
+})
 t.Log(stats.Complete)
 ```
 
@@ -30,8 +31,8 @@ and completion allow a free switch. This example starts at zero
 preemptions and tries up to two. Coverage tries less frequently visited
 choices first. It counts by actor and label, and includes the source
 location when the machine provides one. The seed breaks ties
-reproducibly. For one pass, use
-`schedtest.MaxPreemptions(2)`.
+reproducibly. For one pass, omit `Iterative`. A nil `PreemptionBound`
+allows any number of preemptions. Use `new(0)` to allow none.
 
 - Check `Stats.Complete`. A path or time budget can stop a successful
   test while choices remain. Replaying a single schedule also leaves
@@ -80,7 +81,7 @@ A checkpoint passed to a recompiled machine fails with an error.
 
 ## Speed up a value search
 
-Start with `plan.Test(t, schedtest.Auto)`. The test log names
+Start with `plan.Test(t, schedtest.Options{Auto: true})`. The test log names
 the selected mode. Call `plan.Explain(opts)` to see the choice without
 running the search. Explicit options take precedence.
 
@@ -91,8 +92,8 @@ running the search. Explicit options take precedence.
 | `PartialOrder` | The model declares which fields each step reads and writes. |
 | `DPOR` | The machine can track guard reads and most actors touch separate data. |
 | `DynamicOrder` | The model lacks access information and steps are cheap to repeat. |
-| `Workers(4)` | Individual transitions are expensive and independent branches can run concurrently. |
-| `ExpectedStates(n)` | You can estimate the visited table size in advance. |
+| `Workers: 4` | Individual transitions are expensive and independent branches can run concurrently. |
+| `ExpectedStates: n` | You can estimate the visited table size in advance. |
 
 Auto weighs the state size, actor count and estimated share of fields
 written per step. The generator counts possible writes at each scheduling
@@ -122,7 +123,7 @@ read-only pointer versions. Never change the state or keep its address
 after an observer returns.
 
 Use one worker. You can combine Compact with Symmetry. On small inputs,
-add `schedtest.Audit` to check offered choices, transitions, incremental
+set `Audit: true` to check offered choices, transitions, incremental
 hashes and rollback against copied states. For a handwritten journal,
 call `Touch` on every changed index or leave the field for a full scan.
 
@@ -206,7 +207,7 @@ go test ./examples/race -run '^$' -bench . -benchmem
 ## Check a reduction
 
 On a small terminating model, run
-`plan.Test(t, schedtest.VerifyReductions())`. This compares
+`plan.Test(t, schedtest.Options{Verify: true})`. This compares
 the reached states and terminal states separately with exhaustive
 execution. Request `DPOR` explicitly to check it. DPOR skips independent
 intermediate states, so verification compares its terminal states.
@@ -215,7 +216,7 @@ compares the first failure from each run. Specify a reduction to check
 just that mode.
 
 Use deterministic callbacks and an unlimited serial search. For a manual
-comparison, `schedtest.Exhaustive` disables state merging.
+comparison, `Exhaustive: true` disables state merging.
 
 ## Check progress
 
@@ -227,7 +228,7 @@ and generated plans support progress checks. The interpreted runner
 behind `schedtest.Check` rejects `Eventually` during compilation, and
 DPOR and DynamicOrder reject it at the start of the search.
 
-With `schedtest.WeakFair`, every continuously enabled actor must eventually
+With `WeakFair: true`, every continuously enabled actor must eventually
 run. Clock advances count as an actor. Fairness requires a finite value
 graph without reductions, path limits or ordering policies. Native
 tests can detect repeats only along one path and need a complete

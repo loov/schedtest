@@ -6,7 +6,7 @@ implementation details.
 
 ## Choosing an entry point
 
-Start with `schedtest.Check(t, setup)`. It uses a generated plan when
+Start with `schedtest.Check(t, setup, schedtest.Options{})`. It uses a generated plan when
 one is registered for setup. Otherwise it compiles the source. Use
 `ModelConfig.Check` to force the interpreted runner or supply replacements.
 For table tests, `CheckCase` copies a value into each scenario.

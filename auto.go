@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// Auto selects a compatible value search. Symmetry is opt-in because
-// a custom check can distinguish otherwise interchangeable actors.
-func Auto(o *Options) { o.Auto = true }
-
 // Explain describes the engine and optimization selected for these options.
 func (m Machine[Snapshot]) Explain(o Options) string {
 	o.defaults()

@@ -83,14 +83,14 @@ func TestSchedules(t *testing.T){
  })
  m:=newQueue()
  m.Check=func(s queueState)error{w=s.World;return nil}
- m.Test(t,schedtest.WithOptions(schedtest.Options{Trace:func(p []schedtest.Choice){
+ m.Test(t,schedtest.Options{Replay:true,Exhaustive:true,Trace:func(p []schedtest.Choice){
  replayed=append(replayed,sample{schedtest.Schedule(p),w})
- }}),schedtest.Replay,schedtest.Exhaustive)
+ }})
  if len(native)!=24||!slices.Equal(native,replayed){t.Fatal(native,replayed)}
  for _,item:=range native{
  if _,err:=m.Explore(schedtest.Options{Schedule:item.Path});err!=nil||w!=item.World{t.Fatal(err,item,w)}
  }
- newQueue().Test(t,schedtest.VerifyReductions())
- newQueue().Test(t,schedtest.Compact,schedtest.Audit)
+ newQueue().Test(t,schedtest.Options{Verify: true})
+ newQueue().Test(t,schedtest.Options{Compact: true, Audit: true})
 }
 `

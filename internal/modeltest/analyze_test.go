@@ -248,7 +248,7 @@ func TestUnusedCallback(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		n := 1
 		s.Go("", func(*schedtest.Actor) { disabledLog(func() string { return strconv.Itoa(n) }) })
-	})
+	}, schedtest.Options{})
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) { lazyLog(true, func() string { return externalCode() }) })
 	})

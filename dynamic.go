@@ -2,11 +2,6 @@ package schedtest
 
 import "math/bits"
 
-// DynamicOrder tries pairs of steps in both orders to find independent
-// choices without access metadata. Resume must have no side effects outside
-// its return value.
-func DynamicOrder(o *Options) { o.DynamicOrder = true }
-
 // A sleeping actor can stay asleep across a step only if every one of
 // its variants is still available and both orders have the same result.
 // A failed speculative step is a dependency. Let ordinary traversal

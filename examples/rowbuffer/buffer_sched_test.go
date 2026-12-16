@@ -91,7 +91,7 @@ func TestInterruptible(t *testing.T) {
 	}
 	want := seen
 	seen = map[outcome]bool{}
-	reduced := m.Test(t, schedtest.Symmetry)
+	reduced := m.Test(t, schedtest.Options{Symmetry: true})
 	if !reduced.Complete || reduced.States >= full.States || !maps.Equal(seen, want) {
 		t.Fatalf("symmetry reached %d states and outcomes %v, want %v", reduced.States, seen, want)
 	}
@@ -99,9 +99,9 @@ func TestInterruptible(t *testing.T) {
 
 func compare[S comparable](t *testing.T, m schedtest.Plan[S]) schedtest.Stats {
 	t.Helper()
-	full := m.Test(t)
-	compact := m.Test(t, schedtest.Compact, schedtest.Audit)
-	replay := m.Test(t, schedtest.Replay, schedtest.Exact)
+	full := m.Test(t, schedtest.Options{})
+	compact := m.Test(t, schedtest.Options{Compact: true, Audit: true})
+	replay := m.Test(t, schedtest.Options{Replay: true, Exact: true})
 	if !full.Complete || full != compact || !replay.Complete || replay.Runs != full.Runs || replay.States != full.States {
 		t.Fatalf("copied %+v, compact %+v, replay %+v", full, compact, replay)
 	}
@@ -120,7 +120,7 @@ func TestDeadlineRace(t *testing.T) {
 	} {
 		t.Run(tt.want, func(t *testing.T) {
 			m := newInterruptible()
-			opts := schedtest.WithOptions(schedtest.Options{Schedule: pending + tt.order + drain})
+			opts := schedtest.Options{Schedule: pending + tt.order + drain}
 			var got interruptibleState
 			blocked := false
 			m.Check = func(s interruptibleState) error {
@@ -139,7 +139,8 @@ func TestDeadlineRace(t *testing.T) {
 				t.Fatal(err)
 			}
 			got = interruptibleState{}
-			m.Test(t, opts, schedtest.Replay)
+			opts.Replay = true
+			m.Test(t, opts)
 			if got != want {
 				t.Fatalf("replayed %+v, want %+v", got, want)
 			}

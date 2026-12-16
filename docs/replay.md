@@ -42,7 +42,7 @@ same path [from Go](../examples/race/doc_test.go).
 | What you use | What it does |
 | --- | --- |
 | `-schedtest.replay` or `Options.Schedule` | Follows one recorded schedule on the same runner |
-| `schedtest.Replay` | Runs a generated plan on the native runner, replaying earlier steps to reach each branch |
+| `schedtest.Options{Replay: true}` | Runs a generated plan on the native runner, replaying earlier steps to reach each branch |
 | `m.ReplayNative(t, failure)` | Reruns a failure from the interpreted runner as real Go to see whether it reproduces |
 
 The rest of this page uses "replay" for the first kind unless it names

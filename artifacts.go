@@ -101,13 +101,13 @@ func (f *Failure) Timeline() string {
 // WriteRegression emits a Go test that replays this failure against a
 // named, zero-argument plan constructor in the same package.
 func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) error {
-	return f.writeTest(w, pkg, test, constructor, constructor+"().Test(t,schedtest.WithOptions(opts))")
+	return f.writeTest(w, pkg, test, constructor, constructor+"().Test(t,opts)")
 }
 
 // WriteScenario writes a replay test for a named setup in the same
 // package. It includes the model settings and shortest known schedule.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
-	call := fmt.Sprintf("cfg := %#v\ncfg.Check(t,%s,schedtest.WithOptions(opts))", cfg, setup)
+	call := fmt.Sprintf("cfg := %#v\ncfg.Check(t,%s,opts)", cfg, setup)
 	return f.writeTest(w, pkg, test, setup, call)
 }
 

@@ -22,10 +22,10 @@ func TestBound(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		var paths []string
 		o := Options{Exhaustive: true, Trace: func(p []Choice) { paths = append(paths, Schedule(p)) }}
-		MaxPreemptions(0)(&o)
+		o.PreemptionBound = new(0)
 		var stats Stats
 		if native {
-			stats = Test(t, func(s *Scenario) { s.Group("worker", 2, func(a *Actor) { a.Step("write") }) }, WithOptions(o))
+			stats = Test(t, func(s *Scenario) { s.Group("worker", 2, func(a *Actor) { a.Step("write") }) }, o)
 		} else {
 			stats = twoWriters().Search(t, o)
 		}
@@ -36,8 +36,7 @@ func TestBound(t *testing.T) {
 }
 
 func TestTimeBound(t *testing.T) {
-	var o Options
-	TimeLimit(time.Nanosecond)(&o)
+	o := Options{TimeLimit: time.Nanosecond}
 	m := twoWriters()
 	m.Check = func(s [2]int) error { time.Sleep(time.Millisecond); return nil }
 	if m.Search(t, o).Complete {
@@ -88,7 +87,8 @@ func TestIterativePreemption(t *testing.T) {
 	m := twoWriters()
 	var paths []string
 	o := Options{Exhaustive: true, Trace: func(p []Choice) { paths = append(paths, Schedule(p)) }}
-	IterativePreemptions(3)(&o)
+	o.PreemptionBound = new(3)
+	o.Iterative = true
 	if stats := m.Search(t, o); !stats.Complete || stats.Runs != 12 || paths[0] != "0,0,1,1" {
 		t.Fatal(stats, paths)
 	}
@@ -110,8 +110,7 @@ func TestFailedCheckpoint(t *testing.T) {
 
 func TestPreemptionSubsumption(t *testing.T) {
 	m := twoWriters()
-	o := Options{}
-	MaxPreemptions(3)(&o)
+	o := Options{PreemptionBound: new(3)}
 	st := m.Search(t, o)
 	// For a fixed last writer each nonzero count can occur with any
 	// of the other writer's three counts. Extra switches add no state.
@@ -122,12 +121,11 @@ func TestPreemptionSubsumption(t *testing.T) {
 
 func TestAuto(t *testing.T) {
 	m := tableMachine()
-	o := Options{}
-	Auto(&o)
+	o := Options{Auto: true}
 	if !strings.Contains(m.Explain(o), "compact") {
 		t.Fatal(m.Explain(o))
 	}
-	TimeLimit(time.Nanosecond)(&o)
+	o.TimeLimit = time.Nanosecond
 	if st, err := m.Explore(o); err != nil || st.Complete {
 		t.Fatal(st, err)
 	}

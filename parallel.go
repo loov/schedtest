@@ -7,11 +7,6 @@ import (
 	"sync/atomic"
 )
 
-// Workers bounds simultaneous value-machine traversals. Machine callbacks
-// must be safe to run concurrently. Trace calls are serialized. A positive
-// MaxRuns or an explicit schedule keeps the search serial.
-func Workers(n int) Option { return func(o *Options) { o.Workers = n } }
-
 type pool struct {
 	slots   chan struct{}
 	wg      sync.WaitGroup

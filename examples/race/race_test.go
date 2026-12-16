@@ -22,8 +22,8 @@ func TestGenerated(t *testing.T) {
 		}
 		return st
 	}
-	a := measure("generated", func() schedtest.Stats { return p.Test(t) })
-	b := measure("replay", func() schedtest.Stats { return p.Test(t, schedtest.Replay) })
+	a := measure("generated", func() schedtest.Stats { return p.Test(t, schedtest.Options{}) })
+	b := measure("replay", func() schedtest.Stats { return p.Test(t, schedtest.Options{Replay: true}) })
 	start := time.Now()
 	m, err := schedtest.Compile(PageHits)
 	if err != nil {
@@ -84,7 +84,7 @@ func TestSymmetry(t *testing.T) {
 		}
 		return nil
 	}
-	stats := p.Test(t, schedtest.Symmetry)
+	stats := p.Test(t, schedtest.Options{Symmetry: true})
 	if stats.States != 119 || stats.Steps != 202 || outcomes != [5]bool{false, true, true, true, true} {
 		t.Fatal(stats, outcomes)
 	}
@@ -152,11 +152,12 @@ func TestConfiguredReplay(t *testing.T) {
 	p.Initial.World.hits = 8
 	var got []pageHitsState
 	p.Check = func(s pageHitsState) error { got = append(got, s); return nil }
-	opts := schedtest.WithOptions(schedtest.Options{Schedule: "0,1,1,1,0,0"})
+	opts := schedtest.Options{Schedule: "0,1,1,1,0,0"}
 	p.Test(t, opts)
 	want := got
 	got = nil
-	p.Test(t, opts, schedtest.Replay)
+	opts.Replay = true
+	p.Test(t, opts)
 	if len(want) != 6 || !slices.Equal(got, want) {
 		t.Fatal(got, want)
 	}
@@ -169,15 +170,15 @@ func TestCompact(t *testing.T) {
 	want := p.Search(t, schedtest.Options{})
 	states := seen
 	seen = nil
-	got := p.Test(t, schedtest.Compact)
+	got := p.Test(t, schedtest.Options{Compact: true})
 	if got != want || !slices.Equal(states, seen) {
 		t.Fatal(got, want)
 	}
 }
 
 func TestCheck(t *testing.T) {
-	got := schedtest.Check(t, PageHits)
-	if want := newPageHits().Test(t); got != want {
+	got := schedtest.Check(t, PageHits, schedtest.Options{})
+	if want := newPageHits().Test(t, schedtest.Options{}); got != want {
 		t.Fatal(got, want)
 	}
 }
@@ -191,7 +192,7 @@ func TestInlineCheck(t *testing.T) {
 				panic("wrong value")
 			}
 		})
-	})
+	}, schedtest.Options{})
 	if !got.Complete || got.States == 0 {
 		t.Fatal(got)
 	}

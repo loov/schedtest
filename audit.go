@@ -13,15 +13,6 @@ type Profile struct {
 	Setups, Replayed, Checks, Snapshots, Bytes int
 }
 
-// Exact compares snapshot bytes, including tracked frames and fragments.
-// Run.State must still describe everything that can affect later steps.
-func Exact(o *Options) { o.Exact = true }
-
-// Audit checks that equal goroutine snapshots offer the same choices and
-// lead to the same successors. Use a finite model because this disables
-// pruning. In compact mode, Audit checks the undo log against copied steps.
-func Audit(o *Options) { o.Audit = true }
-
 type encoding struct {
 	ids     map[string]uint64
 	audit   bool

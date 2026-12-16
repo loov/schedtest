@@ -5,12 +5,6 @@ import (
 	"math/bits"
 )
 
-// DPOR explores a serial safety machine using dynamic backtracking.
-// Access must cover guard reads even for disabled actors, every variant,
-// and reads by safety checks. A disjoint step must leave that footprint
-// unchanged. Use VerifyReductions on small instances first.
-func DPOR(o *Options) { o.DPOR = true }
-
 type footprint []Access
 
 func (a footprint) include(b footprint) {

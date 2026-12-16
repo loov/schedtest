@@ -55,7 +55,7 @@ func TestCounter(t *testing.T) {
 			done++
 		})
 		s.Invariant(func() bool { return c.n == done })
-	})
+	}, schedtest.Options{})
 }
 ```
 

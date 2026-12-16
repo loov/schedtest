@@ -8,20 +8,6 @@ import (
 	"time"
 )
 
-// MaxPreemptions limits switches away from a still-runnable actor.
-// A zero bound permits switches after blocking and completion.
-func MaxPreemptions(n int) Option { return func(o *Options) { o.PreemptionBound = &n } }
-
-// TimeLimit sets a wall-clock budget. It cannot interrupt a callback.
-func TimeLimit(d time.Duration) Option { return func(o *Options) { o.TimeLimit = d } }
-
-// Seed shuffles enabled actors reproducibly. Zero keeps registration order.
-func Seed(n int64) Option { return func(o *Options) { o.Seed = n } }
-
-// Coverage tries the least visited choices first. It counts by actor,
-// label and, for machines with source locations, site.
-func Coverage(o *Options) { o.Coverage = true }
-
 func (o Options) budgeted() bool {
 	return o.policy() || o.TimeLimit != 0
 }
@@ -80,13 +66,6 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 	return choices
 }
 
-// IterativePreemptions starts with zero preemptions and raises the limit by
-// one per pass. It stops at the requested bound or when a pass skips no
-// choices. Counts and traces include all passes.
-func IterativePreemptions(n int) Option {
-	return func(o *Options) { MaxPreemptions(n)(o); o.Iterative = true }
-}
-
 func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 	if o.PreemptionBound == nil || o.Checkpoint != nil {
 		return Stats{}, fmt.Errorf("schedtest: iterative search requires a bound and no checkpoint")
@@ -115,7 +94,7 @@ func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 				break
 			}
 		}
-		MaxPreemptions(n)(&o)
+		o.PreemptionBound = &n
 		stats, err := run(o)
 		total.Runs += stats.Runs
 		total.Steps += stats.Steps

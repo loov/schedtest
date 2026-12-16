@@ -24,7 +24,7 @@ func TestCancelCallback(t *testing.T) {
 					panic("stopped twice")
 				}
 			})
-		})
+		}, schedtest.Options{})
 	}
 }
 
@@ -40,7 +40,7 @@ func TestNotifyAfterCancel(t *testing.T) {
 				panic("missed cancellation")
 			}
 		})
-	})
+	}, schedtest.Options{})
 }
 
 func TestTimerChannels(t *testing.T) {
@@ -69,6 +69,6 @@ func TestTimerChannels(t *testing.T) {
 				tick.Stop()
 				<-time.After(time.Second)
 			})
-		})
+		}, schedtest.Options{})
 	}
 }

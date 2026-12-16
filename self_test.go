@@ -31,7 +31,7 @@ func TestWorkerClaims(t *testing.T) {
 				panic("inconsistent page claims")
 			}
 		})
-	})
+	}, Options{})
 }
 
 func TestWorkerFailurePublication(t *testing.T) {
@@ -57,5 +57,5 @@ func TestWorkerFailurePublication(t *testing.T) {
 				panic("mixed failure")
 			}
 		})
-	})
+	}, Options{})
 }
