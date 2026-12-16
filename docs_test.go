@@ -21,6 +21,10 @@ import (
 //
 //	<!-- doccheck: skip -->   the block is a variant of a file in the repo
 //	<!-- doccheck: fails -->  the test must fail, as in the README
+//
+// When the next fenced block after a failing example is a text block, each
+// of its lines must appear in the test output, with durations written as
+// (0.00s). The text block can quote part of the log.
 
 var (
 	markdownLink = regexp.MustCompile(`\[[^\]]*\]\(([^)\s]+)\)`)
@@ -130,6 +134,7 @@ type snippet struct {
 	file, pkg, code string
 	line            int
 	fails           bool
+	log             string // quoted output that must appear in the failure
 }
 
 func goSnippets(t *testing.T) []snippet {
@@ -144,24 +149,39 @@ func goSnippets(t *testing.T) []snippet {
 			marker, prev string
 			cur          *snippet
 			n            int
+			waiting      = -1 // index of a failing example that may be followed by its log
+			log          *strings.Builder
 		)
 		scan := bufio.NewScanner(f)
 		for scan.Scan() {
 			n++
 			line := scan.Text()
 			switch {
+			case log != nil && line == "```":
+				all[waiting].log = log.String()
+				log, waiting = nil, -1
+			case log != nil:
+				log.WriteString(line + "\n")
 			case cur == nil && line == "```go":
 				marker = strings.TrimSpace(prev)
 				cur = &snippet{file: file, line: n + 1, fails: marker == "<!-- doccheck: fails -->"}
+				waiting = -1
 			case cur != nil && line == "```":
 				first, _, _ := strings.Cut(cur.code, "\n")
 				if pkg, ok := strings.CutPrefix(first, "package "); ok && marker != "<!-- doccheck: skip -->" {
 					cur.pkg = pkg
 					all = append(all, *cur)
+					if cur.fails {
+						waiting = len(all) - 1
+					}
 				}
 				cur = nil
 			case cur != nil:
 				cur.code += line + "\n"
+			case line == "```text" && waiting >= 0:
+				log = new(strings.Builder)
+			case strings.HasPrefix(line, "```"):
+				waiting = -1
 			}
 			prev = line
 		}
@@ -238,6 +258,12 @@ func TestDocExamples(t *testing.T) {
 				t.Fatalf("passed, but the docs say it fails:\n%s", out)
 			case !s.fails && err != nil:
 				t.Fatalf("failed:\n%s", out)
+			}
+			normalized := testDuration.ReplaceAllString(out, "(0.00s)")
+			for line := range strings.Lines(s.log) {
+				if !strings.Contains(normalized, strings.TrimRight(line, "\n")) {
+					t.Errorf("output does not contain the quoted line\n%s\noutput:\n%s", line, out)
+				}
 			}
 			if s.file == "README.md" {
 				checkReadmeFailure(t, dir, pkg, out)

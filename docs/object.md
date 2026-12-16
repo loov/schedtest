@@ -59,6 +59,55 @@ must use the [types the interpreted runner can record](model.md#checking-operati
 A blocked execution can deadlock before producing a complete history.
 Choose scripts that make progress under the object's contract.
 
+## A broken implementation
+
+This version loads the old value and stores the new one in two atomic
+operations. Each actor makes one call with input 1.
+
+<!-- doccheck: fails -->
+```go
+package cell
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/object"
+)
+
+func TestSplitSwap(t *testing.T) {
+	spec := object.Spec[int32, int32, int32, int32]{
+		Initial: func(value int32) int32 { return value },
+		Step:    func(old, input int32) (int32, int32) { return input, old },
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int32, int32], p *object.Plan[int32, int32]) {
+			var cell atomic.Int32
+			cell.Store(p.Config)
+			object.Run(s, h, p, func(x int32) int32 {
+				old := cell.Load()
+				cell.Store(x)
+				return old
+			})
+		},
+	}
+	c := object.Case[int32, int32]{Actors: object.Repeat[int32](2, 1, 1, 2)}
+	spec.Check(t, c, schedtest.Options{})
+}
+```
+
+```text
+--- FAIL: TestSplitSwap (0.00s)
+    cell_test.go:26: schedtest: path 5: invariant failed at history is not linearizable: after calls [0], no eligible call matches
+          call 1 (1) returned 0, expected 1: [{Start:1 End:3 Input:1 Output:0} {Start:2 End:4 Input:1 Output:0}]
+```
+
+Both calls load 0 before either stores, so both return 0. Once call 0
+returns 0, the cell holds 1 and call 1 should return 1. The failure
+lists the longest prefix of calls that does have a sequential order,
+here `[0]`, and the eligible call whose result prevents it from
+continuing. Call indices start at zero. The timeline below the message
+shows the two loads at steps 3 and 6.
+
 ## Reducing a failure
 
 `spec.Minimize` runs the case and tries up to 256 smaller cases, keeping
@@ -91,6 +140,3 @@ case and schedule in a new test file with
 `small.WriteRegression(w, "cell", "TestSwapFailure", "swapSpec", f)`.
 Use `errors.As(failure, &f)` to extract a `*schedtest.Failure`. The
 writer accepts scalar values and named structs in the test package.
-The failure lists one longest legal prefix and the eligible calls
-whose results prevented that prefix from continuing. Call indices
-start at zero.
