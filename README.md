@@ -44,10 +44,11 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-The test fails when both actors read zero and write one. To replay it, run
+The test fails when both actors read zero and write one. The log ends
+with a replay flag. To run that schedule again, use
 
 ```sh
-go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,1,0,1
+go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,1,1,0
 ```
 
 Each number selects an actor. Go controls what happens inside each step.

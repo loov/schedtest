@@ -4,16 +4,27 @@ The [counter test](../README.md) fails when both actors read before either
 writes. The test log includes the steps and a replay flag.
 
 ```text
-steps: 0:read/0, 1:read/0, 0:write/0, 1:write/0
-replay: -schedtest.replay=0,1,0,1
+--- FAIL: TestCounter (0.00s)
+    counter_test.go:10: schedtest: path 2: invariant failed at counter_test.go:19
+        steps: 0:read/0, 1:read/0, 0:write/0, 1:write/0
+        reduced from 3 to 2 actor switches
+          1. 0:read/0 increment[0] counter_test.go:13
+          2. 1:read/0 increment[1] counter_test.go:13
+          3. 1:write/0 increment[1] counter_test.go:15
+          4. 0:write/0 increment[0] counter_test.go:15
+        replay: -schedtest.replay=0,1,1,0
 ```
+
+`steps` is the path the search found. The search then looks for a
+shorter schedule or one with fewer actor switches. The numbered list
+and the `replay` flag show that schedule. Both reproduce the failure.
 
 Run one scenario in one test. Each number is the actor's zero-based
 registration index. Use `2.1` for actor 2, variant 1, and `@10ms` to
 advance the clock by 10 ms.
 
 ```sh
-go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,1,0,1
+go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,1,1,0
 ```
 
 A replay stops at the end of the supplied path, even if more steps are
