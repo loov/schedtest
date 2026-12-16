@@ -16,7 +16,7 @@ func TestWorkerClaims(t *testing.T) {
 		var claims atomic.Int32
 		var done sync.WaitGroup
 		done.Add(2)
-		s.Group("worker", 2, func() {
+		s.Group("worker", 2, func(*Actor) {
 			defer done.Done()
 			ids := stateIDs{pages: pages}
 			for _, id := range []uint32{1, 4097, 1} {
@@ -25,7 +25,7 @@ func TestWorkerClaims(t *testing.T) {
 				}
 			}
 		})
-		s.Go("join", func() {
+		s.Go("join", func(*Actor) {
 			done.Wait()
 			if claims.Load() != 2 || len(pages) != 2 {
 				panic("inconsistent page claims")
@@ -48,7 +48,7 @@ func TestWorkerFailurePublication(t *testing.T) {
 			}
 			p.finish(Stats{Steps: i + 1, Runs: 1, States: 1}, err, []Choice{{Actor: i}}, i == 1)
 		})
-		s.Go("join", func() {
+		s.Go("join", func(*Actor) {
 			done.Wait()
 			if !p.stopped.Load() || p.stats.Steps != 3 || p.stats.States != 2 || p.stats.Runs != 2 {
 				panic("lost result")

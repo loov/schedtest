@@ -9,7 +9,6 @@ import "github.com/loov/schedtest"
 func Counter(s *schedtest.Scenario) {
 	var count, writes int
 	s.Group("increment", 4, func(a *schedtest.Actor) {
-		a.Step("read")
 		old := count
 		a.Step("pause")
 		a.Step("write")
@@ -23,7 +22,7 @@ func Counter(s *schedtest.Scenario) {
 func Overwrite(s *schedtest.Scenario) {
 	var x int
 	var done bool
-	s.Go("one", func(a *schedtest.Actor) { a.Step("write"); (x) = 1 })
-	s.Go("two", func(a *schedtest.Actor) { a.Step("increment"); (x)++; (x)++; done = true })
+	s.Go("one", func(a *schedtest.Actor) { (x) = 1 })
+	s.Go("two", func(a *schedtest.Actor) { (x)++; (x)++; done = true })
 	s.Invariant(func() bool { return !(done && x == 1) })
 }

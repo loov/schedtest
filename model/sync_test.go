@@ -16,7 +16,7 @@ func TestSynchronization(t *testing.T) {
 		var calls, writes int
 		wg.Add(2)
 		for range 2 {
-			s.Go(func(a *schedtest.Actor) {
+			s.Go("", func(a *schedtest.Actor) {
 				defer wg.Done()
 				once.Do(func() { a.Step("init"); calls++ })
 				if calls != 1 {
@@ -29,7 +29,7 @@ func TestSynchronization(t *testing.T) {
 				writes = n + 1
 			})
 		}
-		s.Go(func(a *schedtest.Actor) {
+		s.Go("", func(a *schedtest.Actor) {
 			mu.RLock()
 			n := writes
 			a.Step("read")

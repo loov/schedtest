@@ -228,8 +228,8 @@ func (s *image) advanceWith(c scheduler.Choice, w *workspace) {
 	}
 }
 
-// Named func() actors park at registration on both runners. Actors
-// taking *Actor only park on explicit Step and Choose in native Go.
+// Scenario actors park at registration on both runners, then at explicit
+// Step and Choose calls in native Go.
 func (p *program) nativeStep(state State, id int) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -238,7 +238,7 @@ func (p *program) nativeStep(state State, id int) (string, bool) {
 		return "", false
 	}
 	if !t.started {
-		return p.entryLabels[id], len(t.top().fn.Params) == 0
+		return p.entryLabels[id], true
 	}
 	if t.variants == delivered {
 		return "", false

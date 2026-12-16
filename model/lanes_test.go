@@ -150,7 +150,7 @@ func TestInferLanes(t *testing.T) {
 	_, err = model.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 2)
 		for id := range 2 {
-			s.Go(func() { slots[1-id]++ })
+			s.Go("", func(*schedtest.Actor) { slots[1-id]++ })
 		}
 		model.InferLanes(s, 0, 2)
 	})
@@ -257,7 +257,7 @@ func TestIndependentEntry(t *testing.T) {
 		slots := make([]int, 3)
 		var mu sync.Mutex
 		for id := range worker(3) {
-			s.Go("worker", func() { mu.Lock(); slots[id]++; mu.Unlock() })
+			s.Go("worker", func(*schedtest.Actor) { mu.Lock(); slots[id]++; mu.Unlock() })
 		}
 		model.Lanes(s, 0, slots)
 	})
@@ -277,7 +277,7 @@ func TestEntryDependency(t *testing.T) {
 		var mu sync.Mutex
 		var ready bool
 		for id := range worker(2) {
-			s.Go("worker", func() {
+			s.Go("worker", func(*schedtest.Actor) {
 				before := ready
 				mu.Lock()
 				slots[id]++
@@ -305,7 +305,7 @@ func TestLaneReadConflict(t *testing.T) {
 		var mu sync.Mutex
 		var changed bool
 		for id := range worker(3) {
-			s.Go("reader", func() {
+			s.Go("reader", func(*schedtest.Actor) {
 				mu.Lock()
 				slots[id] = 1
 				mu.Unlock()
@@ -320,7 +320,7 @@ func TestLaneReadConflict(t *testing.T) {
 			})
 		}
 		model.Lanes(s, 0, slots)
-		s.Go("writer", func() {
+		s.Go("writer", func(*schedtest.Actor) {
 			mu.Lock()
 			changed = true
 			mu.Unlock()
@@ -342,7 +342,7 @@ func TestParallelLaneClock(t *testing.T) {
 		slots := make([]int, 2)
 		tick := time.NewTicker(time.Second)
 		for id := range worker(2) {
-			s.Go("reader", func() {
+			s.Go("reader", func(*schedtest.Actor) {
 				<-tick.C
 				slots[id]++
 			})

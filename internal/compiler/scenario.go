@@ -146,11 +146,11 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				n = s.count(call.Args[1])
 			}
 			label := s.info.Types[call.Args[0]].Value
-			if sel.Sel.Name == "Go" && len(call.Args) == 1 {
-				label = constant.MakeString(fmt.Sprintf("actor%d", q.count))
-			}
 			if label == nil || label.Kind() != constant.String {
 				s.fail(call, "expected constant actor name")
+			}
+			if sel.Sel.Name == "Go" && constant.StringVal(label) == "" {
+				label = constant.MakeString(fmt.Sprintf("actor%d", q.count))
 			}
 			p := &program{queued: world.queued, source: s, name: fmt.Sprintf("%sActor%d", lowerFirst(q.name), len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
 			params := s.info.TypeOf(lit).(*types.Signature).Params()
@@ -161,6 +161,12 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			p.names[a] = "a"
 			p.private(lit.Body)
 			p.entry = p.block(lit.Body, -1, -1)
+			if sel.Sel.Name != "AfterFunc" {
+				// Like Scenario.Go, wait at a step named after the actor
+				// before running its body.
+				p.code = append(p.code, instruction{site: s.position(call), label: strconv.Quote(constant.StringVal(label)), variants: 1, next: p.entry})
+				p.entry = len(p.code) - 1
+			}
 			p.validate(lit)
 			q.add(p, constant.StringVal(label), n)
 			if sel.Sel.Name == "AfterFunc" {

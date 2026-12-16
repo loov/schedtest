@@ -16,41 +16,36 @@ import (
 // the return values of both calls.
 type Scenario struct{ *Run }
 
-// Go registers an actor as Go(fn) or Go(name, fn). A func() starts
-// at a step named after the actor. A func(*Actor) controls its steps.
-func (s *Scenario) Go(first any, rest ...any) {
-	if len(rest) == 0 {
-		s.register(fmt.Sprintf("actor%d", len(s.actors)), first)
-		return
+// Go registers an actor. Every actor waits at a step with its name before
+// fn runs, so the scheduler decides when it starts. An empty name becomes
+// actor0, actor1 and so on, by registration order.
+func (s *Scenario) Go(name string, fn func(*Actor)) {
+	if name == "" {
+		name = fmt.Sprintf("actor%d", len(s.actors))
 	}
-	name, ok := first.(string)
-	if !ok || len(rest) != 1 {
-		panic("schedtest: expected Go(fn) or Go(name, fn)")
-	}
-	s.register(name, rest[0])
+	s.register(name, fn)
 }
 
-func (s *Scenario) register(name string, fn any) {
-	var run func(*Actor)
-	switch f := fn.(type) {
-	case func():
-		run = func(a *Actor) {
-			if a.Step(name) {
-				f()
-			}
-		}
-	case func(*Actor):
-		run = f
-	default:
-		panic(fmt.Sprintf("schedtest: expected func() or func(*Actor), got %T", fn))
+// register is called directly by Go and Group. The entry step reports
+// their caller's position, since fn has not started yet.
+func (s *Scenario) register(name string, fn func(*Actor)) {
+	if fn == nil {
+		panic("schedtest: nil actor")
 	}
-	a := s.Run.Go(run)
+	var site [1]uintptr
+	runtime.Callers(3, site[:])
+	a := s.Run.Go(func(a *Actor) {
+		if a.park(offer{label: name, variants: 1, site: site[0]}) >= 0 {
+			fn(a)
+		}
+	})
 	a.name = name
 	a.exitOnStop = true
 }
 
-// Group registers n instances of the same actor in order.
-func (s *Scenario) Group(name string, n int, fn any) {
+// Group registers n actors that run the same function, named name[0]
+// to name[n-1].
+func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 	if n < 1 {
 		panic("schedtest: empty group")
 	}

@@ -199,7 +199,7 @@ func TestSignalAndBroadcast(t *testing.T) {
 func TestStoredInterface(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var n any = 1
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			if n == nil || n.(int) != 1 {
 				panic("lost type")
 			}
@@ -489,15 +489,15 @@ func TestWaiterSets(t *testing.T) {
 		var mu sync.Mutex
 		c := sync.NewCond(&mu)
 		var ready bool
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			mu.Lock()
 			for !ready {
 				c.Wait()
 			}
 			mu.Unlock()
 		})
-		s.Go(func() { mu.Lock(); ready = true; c.Signal(); mu.Unlock() })
-		s.Go(func() { c.Broadcast() })
+		s.Go("", func(*schedtest.Actor) { mu.Lock(); ready = true; c.Signal(); mu.Unlock() })
+		s.Go("", func(*schedtest.Actor) { c.Broadcast() })
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -591,7 +591,7 @@ func sparseHeap(s *schedtest.Scenario) {
 	}
 	var slots [2]slot
 	buf := make([]int, 65536)
-	s.Go(func(a *schedtest.Actor) {
+	s.Go("", func(a *schedtest.Actor) {
 		buf[60000] = 41
 		for i := range 5 {
 			j := i % 2
@@ -627,8 +627,8 @@ func TestTimedBacktracking(t *testing.T) {
 	for _, setup := range []func(*schedtest.Scenario){timerExpiry, clock, func(s *schedtest.Scenario) {
 		var fired int
 		timer := time.AfterFunc(time.Second, func() { fired++ })
-		s.Go(func() { timer.Stop() })
-		s.Go(func() { timer.Reset(2 * time.Second) })
+		s.Go("", func(*schedtest.Actor) { timer.Stop() })
+		s.Go("", func(*schedtest.Actor) { timer.Reset(2 * time.Second) })
 		s.Invariant(func() bool { return fired <= 2 })
 	}} {
 		m, err := model.Compile(setup)
@@ -647,7 +647,7 @@ func TestAttemptDeadline(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		type status byte
 		start := time.Now()
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			time.Sleep(time.Second)
 			end := time.Now()
 			if !start.Before(end) || end.Before(end) || !slices.Contains([]status{1, 2}, 2) || slices.Contains([]status(nil), 0) {

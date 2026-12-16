@@ -14,8 +14,8 @@ func TestChannels(t *testing.T) {
 		buf <- 3
 		buf <- 5
 		close(buf)
-		s.Go(func() { ch <- 7 })
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) { ch <- 7 })
+		s.Go("", func(*schedtest.Actor) {
 			var nilch chan int
 			select {
 			case nilch <- 1:
@@ -51,7 +51,7 @@ func TestSelectVariants(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
 		ch := make(chan int, 1)
 		ch <- 1
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			select {
 			case <-ch:
 			case <-ch:
@@ -76,14 +76,14 @@ func TestSelectVariants(t *testing.T) {
 func TestNonblockingSelect(t *testing.T) {
 	model.Test(t, func(s *schedtest.Scenario) {
 		ch := make(chan int)
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			select {
 			case ch <- 1:
 				panic("no waiting receiver")
 			default:
 			}
 		})
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			select {
 			case <-ch:
 				panic("no waiting sender")
@@ -96,8 +96,8 @@ func TestNonblockingSelect(t *testing.T) {
 func TestDeferredClose(t *testing.T) {
 	model.Test(t, func(s *schedtest.Scenario) {
 		ch := make(chan int)
-		s.Go(func() { defer close(ch); ch <- 42 })
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) { defer close(ch); ch <- 42 })
+		s.Go("", func(*schedtest.Actor) {
 			if x := <-ch; x != 42 {
 				panic("lost value")
 			}

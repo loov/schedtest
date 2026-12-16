@@ -20,8 +20,8 @@ func TestCancellation(t *testing.T) {
 		child, stop := context.WithCancel(parent)
 		var counter countClose
 		var c closer = &counter
-		s.Go(func() { cancel() })
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) { cancel() })
+		s.Go("", func(*schedtest.Actor) {
 			defer stop()
 			defer c.Close()
 			<-child.Done()

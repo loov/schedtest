@@ -318,17 +318,6 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 		switch ref := uses[0].(type) {
 		case *ssa.Panic:
 			return ""
-		case *ssa.Call:
-			name := intrinsic(ref.Call.StaticCallee())
-			if name == "schedtest.Scenario.Go" && ref.Call.Args[1] == i && !isNil(ref.Call.Args[2]) {
-				if types.Identical(i.X.Type(), types.Typ[types.String]) {
-					return ""
-				}
-				return "expected a string actor name"
-			}
-			if name == "schedtest.Scenario.Go" || name == "schedtest.Scenario.Group" {
-				return actorIssue(i.X.Type())
-			}
 		case *ssa.Store:
 			if assertion(varargCall(ref)) {
 				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
@@ -336,31 +325,12 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 				}
 				return "assertion arguments must be integers, strings or booleans"
 			}
-			if varargCall(ref) == "schedtest.Scenario.Go" {
-				return actorIssue(i.X.Type())
-			}
 		}
 	}
 	if types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) {
 		return ""
 	}
 	return "unsupported interface conversion " + i.String()
-}
-
-func isNil(v ssa.Value) bool {
-	c, ok := v.(*ssa.Const)
-	return ok && c.IsNil()
-}
-
-func actorIssue(t types.Type) string {
-	sig, ok := t.(*types.Signature)
-	if ok && sig.Results().Len() == 0 {
-		params := sig.Params()
-		if params.Len() == 0 || params.Len() == 1 && params.At(0).Type().String() == "*github.com/loov/schedtest.Actor" {
-			return ""
-		}
-	}
-	return "expected func() or func(*schedtest.Actor)"
 }
 
 // Variadic arguments are stored into a compiler-created array before

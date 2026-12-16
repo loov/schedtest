@@ -121,12 +121,14 @@ func (f *deliveryActor0Frame) EncodeState(s *schedtest.State) {
 
 func (f *deliveryActor0Frame) Offer(w *deliveryWorld) (string, int) {
 	switch f.PC {
-	case 0:
+	case 1:
 		n := 0
 		if w.data.Closed || w.data.N < len(w.data.Data) {
 			n++
 		}
 		return "send data", n
+	case 0:
+		return "sender", 1
 	case -1:
 		return "", 0
 	default:
@@ -150,7 +152,7 @@ func (f *deliveryActor0Frame) Resume(w *deliveryWorld, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 0:
+	case 1:
 		if w.data.Closed || w.data.N < len(w.data.Data) {
 			if variant == 0 {
 				w.data.send(7)
@@ -159,9 +161,13 @@ func (f *deliveryActor0Frame) Resume(w *deliveryWorld, variant int) {
 			}
 		}
 		panic("invalid selection")
+	case 0:
+		f.PC = 1
 	}
 	for f.PC >= 0 {
 		switch f.PC {
+		case 1:
+			return
 		case 0:
 			return
 		default:
@@ -181,12 +187,14 @@ func (f *deliveryActor1Frame) EncodeState(s *schedtest.State) {
 
 func (f *deliveryActor1Frame) Offer(w *deliveryWorld) (string, int) {
 	switch f.PC {
-	case 0:
+	case 1:
 		n := 0
 		if true {
 			n++
 		}
 		return "close cancel", n
+	case 0:
+		return "cancel", 1
 	case -1:
 		return "", 0
 	default:
@@ -210,7 +218,7 @@ func (f *deliveryActor1Frame) Resume(w *deliveryWorld, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 0:
+	case 1:
 		if true {
 			if variant == 0 {
 				w.cancel.close()
@@ -219,9 +227,13 @@ func (f *deliveryActor1Frame) Resume(w *deliveryWorld, variant int) {
 			}
 		}
 		panic("invalid selection")
+	case 0:
+		f.PC = 1
 	}
 	for f.PC >= 0 {
 		switch f.PC {
+		case 1:
+			return
 		case 0:
 			return
 		default:
@@ -243,7 +255,7 @@ func (f *deliveryActor2Frame) EncodeState(s *schedtest.State) {
 
 func (f *deliveryActor2Frame) Offer(w *deliveryWorld) (string, int) {
 	switch f.PC {
-	case 0:
+	case 2:
 		n := 0
 		if w.data.Closed || w.data.N > 0 {
 			n++
@@ -252,6 +264,8 @@ func (f *deliveryActor2Frame) Offer(w *deliveryWorld) (string, int) {
 			n++
 		}
 		return "select", n
+	case 0:
+		return "consumer", 1
 	case -1:
 		return "", 0
 	default:
@@ -275,11 +289,11 @@ func (f *deliveryActor2Frame) Resume(w *deliveryWorld, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 0:
+	case 2:
 		if w.data.Closed || w.data.N > 0 {
 			if variant == 0 {
 				f.V0_value = w.data.receive()
-				f.PC = 2
+				f.PC = 3
 				break
 			}
 			variant--
@@ -292,15 +306,19 @@ func (f *deliveryActor2Frame) Resume(w *deliveryWorld, variant int) {
 			}
 		}
 		panic("invalid selection")
+	case 0:
+		f.PC = 2
 	}
 	for f.PC >= 0 {
 		switch f.PC {
-		case 2:
+		case 3:
 			w.history.append(f.V0_value)
 			f.PC = -1
 		case 1:
 			w.history.append(-(1))
 			f.PC = -1
+		case 2:
+			return
 		case 0:
 			return
 		default:
@@ -328,20 +346,26 @@ func newDelivery() schedtest.Plan[deliveryState] {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
+			case 1:
+				return schedtest.Location("sender selectcase_sched_test.go:13", s.A0[id-0])
 			case 0:
 				return schedtest.Location("sender selectcase_sched_test.go:13", s.A0[id-0])
 			}
 			return "sender"
 		case id < 2:
 			switch s.A1[id-1].PC {
+			case 1:
+				return schedtest.Location("cancel selectcase_sched_test.go:14", s.A1[id-1])
 			case 0:
 				return schedtest.Location("cancel selectcase_sched_test.go:14", s.A1[id-1])
 			}
 			return "cancel"
 		case id < 3:
 			switch s.A2[id-2].PC {
-			case 0:
+			case 2:
 				return schedtest.Location("consumer selectcase_sched_test.go:16", s.A2[id-2])
+			case 0:
+				return schedtest.Location("consumer selectcase_sched_test.go:15", s.A2[id-2])
 			}
 			return "consumer"
 		default:
@@ -496,7 +520,7 @@ func (f *handoffActor0Frame) EncodeState(s *schedtest.State) {
 
 func (f *handoffActor0Frame) Offer(w *handoffWorld, id int) (string, int) {
 	switch f.PC {
-	case 0:
+	case 2:
 		n := 0
 		if slot := w.data.Slots[id]; slot.Done {
 			return "select", 1
@@ -515,6 +539,8 @@ func (f *handoffActor0Frame) Offer(w *handoffWorld, id int) (string, int) {
 			n++
 		}
 		return "select", max(n, 1)
+	case 0:
+		return "consumer", 1
 	case -1:
 		return "", 0
 	default:
@@ -539,10 +565,10 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 0:
+	case 2:
 		if w.data.Slots[id].Done {
 			f.V0_x = w.data.view().Take(id)
-			f.PC = 2
+			f.PC = 3
 			break
 		}
 		if w.cancel.Slots[id].Done {
@@ -553,7 +579,7 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 		if w.data.view().CanReceive() {
 			if variant == 0 {
 				f.V0_x = w.data.view().Receive(w.cancelWait)
-				f.PC = 2
+				f.PC = 3
 				break
 			}
 			variant--
@@ -568,15 +594,19 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
 		w.cancel.view().Park(id, 2, false, w.cancel.Slots[id].Value)
 		return
+	case 0:
+		f.PC = 2
 	}
 	for f.PC >= 0 {
 		switch f.PC {
-		case 2:
+		case 3:
 			w.received = f.V0_x
 			f.PC = -1
 		case 1:
 			w.received = -(1)
 			f.PC = -1
+		case 2:
+			return
 		case 0:
 			return
 		default:
@@ -596,7 +626,7 @@ func (f *handoffActor1Frame) EncodeState(s *schedtest.State) {
 
 func (f *handoffActor1Frame) Offer(w *handoffWorld, id int) (string, int) {
 	switch f.PC {
-	case 0:
+	case 1:
 		n := 0
 		if slot := w.data.Slots[id]; slot.Done {
 			return "send data", 1
@@ -607,6 +637,8 @@ func (f *handoffActor1Frame) Offer(w *handoffWorld, id int) (string, int) {
 			n++
 		}
 		return "send data", max(n, 1)
+	case 0:
+		return "send", 1
 	case -1:
 		return "", 0
 	default:
@@ -631,27 +663,31 @@ func (f *handoffActor1Frame) Resume(w *handoffWorld, id, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 0:
+	case 1:
 		if w.data.Slots[id].Done {
 			w.data.view().Take(id)
-			f.PC = 1
+			f.PC = 2
 			break
 		}
 		if w.data.view().CanSend() {
 			if variant == 0 {
 				w.data.view().Send(7, w.cancelWait)
-				f.PC = 1
+				f.PC = 2
 				break
 			}
 		}
 		w.data.view().Park(id, 1, true, 7)
 		return
+	case 0:
+		f.PC = 1
 	}
 	for f.PC >= 0 {
 		switch f.PC {
-		case 1:
+		case 2:
 			w.waiting = w.data.N
 			f.PC = -1
+		case 1:
+			return
 		case 0:
 			return
 		default:
@@ -671,7 +707,7 @@ func (f *handoffActor2Frame) EncodeState(s *schedtest.State) {
 
 func (f *handoffActor2Frame) Offer(w *handoffWorld, id int) (string, int) {
 	switch f.PC {
-	case 0:
+	case 1:
 		n := 0
 		if slot := w.cancel.Slots[id]; slot.Done {
 			return "close cancel", 1
@@ -682,6 +718,8 @@ func (f *handoffActor2Frame) Offer(w *handoffWorld, id int) (string, int) {
 			n++
 		}
 		return "close cancel", max(n, 1)
+	case 0:
+		return "cancel", 1
 	case -1:
 		return "", 0
 	default:
@@ -706,7 +744,7 @@ func (f *handoffActor2Frame) Resume(w *handoffWorld, id, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 0:
+	case 1:
 		if true {
 			if variant == 0 {
 				w.cancel.view().Close(w.cancelWait)
@@ -715,9 +753,13 @@ func (f *handoffActor2Frame) Resume(w *handoffWorld, id, variant int) {
 			}
 		}
 		return
+	case 0:
+		f.PC = 1
 	}
 	for f.PC >= 0 {
 		switch f.PC {
+		case 1:
+			return
 		case 0:
 			return
 		default:
@@ -745,18 +787,24 @@ func newHandoff() schedtest.Plan[handoffState] {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
-			case 0:
+			case 2:
 				return schedtest.Location("consumer selectcase_sched_test.go:33", s.A0[id-0])
+			case 0:
+				return schedtest.Location("consumer selectcase_sched_test.go:32", s.A0[id-0])
 			}
 			return "consumer"
 		case id < 2:
 			switch s.A1[id-1].PC {
+			case 1:
+				return schedtest.Location("send selectcase_sched_test.go:40", s.A1[id-1])
 			case 0:
 				return schedtest.Location("send selectcase_sched_test.go:40", s.A1[id-1])
 			}
 			return "send"
 		case id < 3:
 			switch s.A2[id-2].PC {
+			case 1:
+				return schedtest.Location("cancel selectcase_sched_test.go:41", s.A2[id-2])
 			case 0:
 				return schedtest.Location("cancel selectcase_sched_test.go:41", s.A2[id-2])
 			}
@@ -910,7 +958,7 @@ func (f *pipelineActor0Frame) EncodeState(s *schedtest.State) {
 
 func (f *pipelineActor0Frame) Offer(w *pipelineWorld, id int) (string, int) {
 	switch f.PC {
-	case 3:
+	case 4:
 		n := 0
 		if slot := w.ack.Slots[id]; slot.Done {
 			return "receive ack", 1
@@ -943,7 +991,7 @@ func (f *pipelineActor0Frame) Offer(w *pipelineWorld, id int) (string, int) {
 			n++
 		}
 		return "send data", max(n, 1)
-	case 0:
+	case 3:
 		n := 0
 		if slot := w.data.Slots[id]; slot.Done {
 			return "send data", 1
@@ -954,6 +1002,8 @@ func (f *pipelineActor0Frame) Offer(w *pipelineWorld, id int) (string, int) {
 			n++
 		}
 		return "send data", max(n, 1)
+	case 0:
+		return "writer", 1
 	case -1:
 		return "", 0
 	default:
@@ -978,7 +1028,7 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 3:
+	case 4:
 		if w.ack.Slots[id].Done {
 			w.ack.view().Take(id)
 			f.PC = -1
@@ -996,13 +1046,13 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 	case 1:
 		if w.data.Slots[id].Done {
 			w.data.view().Take(id)
-			f.PC = 3
+			f.PC = 4
 			break
 		}
 		if w.data.view().CanSend() {
 			if variant == 0 {
 				w.data.view().Send(3, w.cancelWait)
-				f.PC = 3
+				f.PC = 4
 				break
 			}
 		}
@@ -1023,7 +1073,7 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 		}
 		w.data.view().Park(id, 1, true, 2)
 		return
-	case 0:
+	case 3:
 		if w.data.Slots[id].Done {
 			w.data.view().Take(id)
 			f.PC = 2
@@ -1038,14 +1088,18 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 		}
 		w.data.view().Park(id, 1, true, 1)
 		return
+	case 0:
+		f.PC = 3
 	}
 	for f.PC >= 0 {
 		switch f.PC {
-		case 3:
+		case 4:
 			return
 		case 1:
 			return
 		case 2:
+			return
+		case 3:
 			return
 		case 0:
 			return
@@ -1072,7 +1126,7 @@ func (f *pipelineActor1Frame) EncodeState(s *schedtest.State) {
 
 func (f *pipelineActor1Frame) Offer(w *pipelineWorld, id int) (string, int) {
 	switch f.PC {
-	case 4:
+	case 5:
 		n := 0
 		if slot := w.ack.Slots[id]; slot.Done {
 			return "send ack", 1
@@ -1105,7 +1159,7 @@ func (f *pipelineActor1Frame) Offer(w *pipelineWorld, id int) (string, int) {
 			n++
 		}
 		return "receive data", max(n, 1)
-	case 0:
+	case 4:
 		n := 0
 		if slot := w.data.Slots[id]; slot.Done {
 			return "receive data", 1
@@ -1116,6 +1170,8 @@ func (f *pipelineActor1Frame) Offer(w *pipelineWorld, id int) (string, int) {
 			n++
 		}
 		return "receive data", max(n, 1)
+	case 0:
+		return "reader", 1
 	case -1:
 		return "", 0
 	default:
@@ -1140,7 +1196,7 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 		panic("invalid variant")
 	}
 	switch f.PC {
-	case 4:
+	case 5:
 		if w.ack.Slots[id].Done {
 			w.ack.view().Take(id)
 			f.PC = -1
@@ -1185,7 +1241,7 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 		}
 		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
 		return
-	case 0:
+	case 4:
 		if w.data.Slots[id].Done {
 			f.V0_x = w.data.view().Take(id)
 			f.PC = 3
@@ -1200,20 +1256,24 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 		}
 		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
 		return
+	case 0:
+		f.PC = 4
 	}
 	for f.PC >= 0 {
 		switch f.PC {
-		case 4:
+		case 5:
 			f.V0_x = 0
 			f.V1_y = 0
 			f.V2_z = 0
 			return
 		case 1:
 			w.sum = (((f.V0_x * 100) + (f.V1_y * 10)) + f.V2_z)
-			f.PC = 4
+			f.PC = 5
 		case 2:
 			return
 		case 3:
+			return
+		case 4:
 			return
 		case 0:
 			return
@@ -1241,11 +1301,13 @@ func newPipeline() schedtest.Plan[pipelineState] {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
-			case 3:
+			case 4:
 				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
 			case 1:
 				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
 			case 2:
+				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
+			case 3:
 				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
 			case 0:
 				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
@@ -1253,11 +1315,13 @@ func newPipeline() schedtest.Plan[pipelineState] {
 			return "writer"
 		case id < 2:
 			switch s.A1[id-1].PC {
-			case 4:
+			case 5:
 				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
 			case 2:
 				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
 			case 3:
+				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
+			case 4:
 				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
 			case 0:
 				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])

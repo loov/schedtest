@@ -32,7 +32,7 @@ func TestCounter(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var c counter
 		done := 0
-		s.Group("add", 2, func() {
+		s.Group("add", 2, func(*schedtest.Actor) {
 			c.add()
 			done++
 		})
@@ -123,7 +123,7 @@ for _, n := range []int{2, 3} {
     schedtest.CheckCase(t, n, func(s *schedtest.Scenario, workers int) {
         var c counter
         done := 0
-        s.Group("add", workers, func() {
+        s.Group("add", workers, func(*schedtest.Actor) {
             c.add()
             done++
         })
@@ -228,7 +228,7 @@ func TestSessions(t *testing.T) {
 	}
 	cfg.Check(t, func(s *schedtest.Scenario) {
 		sessions := &Sessions{ids: map[string]bool{}}
-		s.Group("login", 2, func() { sessions.New() })
+		s.Group("login", 2, func(*schedtest.Actor) { sessions.New() })
 		s.Invariant(func() bool { return len(sessions.ids) == sessions.next })
 	})
 }
@@ -294,7 +294,7 @@ func TestCounterLinearizable(t *testing.T) {
 	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
 		func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
 			var c Counter
-			s.Group("add", 2, func() {
+			s.Group("add", 2, func(*schedtest.Actor) {
 				call := h.Begin(1) // about to call Add(1)
 				h.End(call, c.Add(1))
 			})

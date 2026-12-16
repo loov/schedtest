@@ -17,8 +17,8 @@ func TestContextValues(t *testing.T) {
 		ctx := context.WithValue(parent, key{}, &item{n: 4})
 		detached := context.WithoutCancel(ctx)
 		child, stop := context.WithCancel(ctx)
-		s.Go(func() { defer cancel(io.EOF) })
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) { defer cancel(io.EOF) })
+		s.Go("", func(*schedtest.Actor) {
 			<-child.Done()
 			defer stop()
 			if child.Err() != context.Canceled || context.Cause(child) != io.EOF || child.Value(key{}).(*item).n != 4 {
@@ -38,7 +38,7 @@ func TestContextValues(t *testing.T) {
 func TestTimeoutCause(t *testing.T) {
 	model.Test(t, func(s *schedtest.Scenario) {
 		ctx, stop := context.WithTimeoutCause(context.Background(), time.Second, io.EOF)
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			defer stop()
 			<-ctx.Done()
 			if ctx.Err() != context.DeadlineExceeded || context.Cause(ctx) != io.EOF {

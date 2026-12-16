@@ -448,22 +448,12 @@ func (v *vm) call(i *ssa.Call) bool {
 		}
 		label := a[1]
 		fn := a[len(a)-1]
-		if name == "schedtest.Scenario.Go" {
-			if fn == 0 {
-				fn = label
-				label = v.str(fmt.Sprintf("actor%d", len(v.actors)))
-			} else {
-				base, n, _, _ := v.slice(c.Args[2])
-				if n != 1 {
-					panic("expected Go(fn) or Go(name, fn)")
-				}
-				fn = v.get(base)
-			}
+		if name == "schedtest.Scenario.Go" && v.text[label] == "" {
+			label = v.str(fmt.Sprintf("actor%d", len(v.actors)))
 		}
 		if fn == 0 {
 			panic("nil actor")
 		}
-		noArgs := len(v.list[v.values[fn][0]].fn.Params) == 0
 		for index := range count {
 			entry := v.text[label]
 			if name == "schedtest.Scenario.Group" {
@@ -471,11 +461,7 @@ func (v *vm) call(i *ssa.Call) bool {
 			}
 			v.entryLabels = append(v.entryLabels, entry)
 			child := vm{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
-			if noArgs {
-				child.invoke(fn)
-			} else {
-				child.invoke(fn, word(len(v.actors)+1))
-			}
+			child.invoke(fn, word(len(v.actors)+1))
 			v.actors = append(v.actors, *child.t)
 		}
 	case "schedtest.History.Begin", "schedtest.History.End":

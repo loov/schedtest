@@ -33,8 +33,10 @@ func (f *writesActor0Frame) Offer() (string, int) {
 		return "flag", 1
 	case 3:
 		return "update", 1
-	case 0:
+	case 4:
 		return "slot", 3
+	case 0:
+		return "write", 1
 	case -1:
 		return "", 0
 	default:
@@ -63,16 +65,18 @@ func (f *writesActor0Frame) resume(w *writesWorld, variant int, j *schedtest.Jou
 	}
 	switch f.PC {
 	case 1:
-		f.PC = 4
+		f.PC = 5
 	case 3:
 		f.PC = 2
-	case 0:
+	case 4:
 		f.V0_i = variant
 		f.PC = 3
+	case 0:
+		f.PC = 4
 	}
 	for f.PC >= 0 {
 		switch f.PC {
-		case 4:
+		case 5:
 			w.marker = "done"
 			f.PC = -1
 		case 1:
@@ -83,6 +87,9 @@ func (f *writesActor0Frame) resume(w *writesWorld, variant int, j *schedtest.Jou
 			w.table[(f.V0_i*2048)]++
 			f.PC = 1
 		case 3:
+			return
+		case 4:
+			f.V0_i = 0
 			return
 		case 0:
 			f.V0_i = 0
@@ -114,6 +121,8 @@ func newWrites() schedtest.Plan[writesState] {
 				return schedtest.Access{Read: 0, Write: 2}
 			case 3:
 				return schedtest.Access{Read: 1, Write: 1}
+			case 4:
+				return schedtest.Access{Read: 0, Write: 0}
 			case 0:
 				return schedtest.Access{Read: 0, Write: 0}
 			}
@@ -165,8 +174,10 @@ func newWrites() schedtest.Plan[writesState] {
 				return schedtest.Location("write indexed_sched_test.go:16", s.A0[id-0])
 			case 3:
 				return schedtest.Location("write indexed_sched_test.go:14", s.A0[id-0])
-			case 0:
+			case 4:
 				return schedtest.Location("write indexed_sched_test.go:13", s.A0[id-0])
+			case 0:
+				return schedtest.Location("write indexed_sched_test.go:12", s.A0[id-0])
 			}
 			return "write"
 		default:
@@ -192,7 +203,7 @@ func newWrites() schedtest.Plan[writesState] {
 		}
 	}
 	plan.Resume = func(s writesState, c schedtest.Choice) writesState { apply(&s, c); return s }
-	plan.Mutation = &schedtest.Mutation[writesState]{WritePercent: 34, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *writesState) {
+	plan.Mutation = &schedtest.Mutation[writesState]{WritePercent: 25, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *writesState) {
 		schedtest.TrackArray(j, s.World.table[:])
 		schedtest.TrackPart(j, &s.World.marker)
 		for i := range s.A0 {

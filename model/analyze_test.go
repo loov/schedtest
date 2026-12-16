@@ -46,7 +46,7 @@ func TestPreflight(t *testing.T) {
 
 func TestReplacement(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
-		s.Go("read", func() {
+		s.Go("read", func(*schedtest.Actor) {
 			if externalCode() != fixedCode(42) {
 				panic("unexpected result")
 			}
@@ -71,7 +71,7 @@ func TestReplacement(t *testing.T) {
 
 func TestAssertions(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
-		s.Go(func(a *schedtest.Actor) {
+		s.Go("", func(a *schedtest.Actor) {
 			if a.Choose("choose", 2) == 1 {
 				a.Fatalf("bad value %d %q", 3, "foo")
 			}
@@ -90,7 +90,7 @@ func TestAssertions(t *testing.T) {
 		t.Fatal(err)
 	}
 	m, err = model.Compile(func(s *schedtest.Scenario) {
-		s.Go(func() { t.Helper(); t.Errorf("got %d, want %d", 1, 2) })
+		s.Go("", func(*schedtest.Actor) { t.Helper(); t.Errorf("got %d, want %d", 1, 2) })
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -105,8 +105,8 @@ func TestWaitGraph(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
 		var a, b sync.Mutex
 		var count int
-		s.Go("left", func() { a.Lock(); defer a.Unlock(); b.Lock(); count++; b.Unlock() })
-		s.Go("right", func() { b.Lock(); defer b.Unlock(); a.Lock(); count++; a.Unlock() })
+		s.Go("left", func(*schedtest.Actor) { a.Lock(); defer a.Unlock(); b.Lock(); count++; b.Unlock() })
+		s.Go("right", func(*schedtest.Actor) { b.Lock(); defer b.Unlock(); a.Lock(); count++; a.Unlock() })
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +146,7 @@ func TestConditionWaitGraph(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
 		var mu sync.Mutex
 		c := sync.NewCond(&mu)
-		s.Go(func() { c.Signal(); mu.Lock(); defer mu.Unlock(); c.Wait() })
+		s.Go("", func(*schedtest.Actor) { c.Signal(); mu.Lock(); defer mu.Unlock(); c.Wait() })
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -171,8 +171,8 @@ func TestConditionWaitGraph(t *testing.T) {
 
 func TestMinimizeFault(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
-		s.Go("unrelated", func() {})
-		s.Go("bad", func() { panic("failed") })
+		s.Go("unrelated", func(*schedtest.Actor) {})
+		s.Go("bad", func(*schedtest.Actor) { panic("failed") })
 	}
 	m, err := model.Compile(setup)
 	if err != nil {
@@ -193,8 +193,8 @@ func TestWakeHistory(t *testing.T) {
 		var mu sync.Mutex
 		c := sync.NewCond(&mu)
 		var phase int
-		s.Go(func() { mu.Lock(); phase++; c.Wait(); mu.Unlock(); panic("awake") })
-		s.Go(func() { mu.Lock(); c.Broadcast(); mu.Unlock() })
+		s.Go("", func(*schedtest.Actor) { mu.Lock(); phase++; c.Wait(); mu.Unlock(); panic("awake") })
+		s.Go("", func(*schedtest.Actor) { mu.Lock(); c.Broadcast(); mu.Unlock() })
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -248,10 +248,10 @@ func disabledLog(f func() string) {
 func TestUnusedCallback(t *testing.T) {
 	model.Test(t, func(s *schedtest.Scenario) {
 		n := 1
-		s.Go(func() { disabledLog(func() string { return strconv.Itoa(n) }) })
+		s.Go("", func(*schedtest.Actor) { disabledLog(func() string { return strconv.Itoa(n) }) })
 	})
 	_, err := model.Compile(func(s *schedtest.Scenario) {
-		s.Go(func() { lazyLog(true, func() string { return externalCode() }) })
+		s.Go("", func(*schedtest.Actor) { lazyLog(true, func() string { return externalCode() }) })
 	})
 	if err == nil || !strings.Contains(err.Error(), "strconv.Itoa") {
 		t.Fatal(err)
@@ -261,8 +261,8 @@ func TestUnusedCallback(t *testing.T) {
 func TestChannelHistory(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
 		c := make(chan int, 1)
-		s.Go("producer", func() { c <- 42 })
-		s.Go("consumer", func() {
+		s.Go("producer", func(*schedtest.Actor) { c <- 42 })
+		s.Go("consumer", func(*schedtest.Actor) {
 			value := <-c
 			if value == 42 {
 				panic("observed")
@@ -293,7 +293,7 @@ func TestWaitReason(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
 		var wg sync.WaitGroup
 		wg.Add(2)
-		s.Go(func() { wg.Wait() })
+		s.Go("", func(*schedtest.Actor) { wg.Wait() })
 	})
 	if err != nil {
 		t.Fatal(err)

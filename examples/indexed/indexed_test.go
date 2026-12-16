@@ -11,7 +11,7 @@ func TestWrites(t *testing.T) {
 	copyStats := schedtest.Test(t, m)
 	indexed := schedtest.Test(t, m, schedtest.Compact, schedtest.Audit)
 	replay := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay)
-	if copyStats != indexed || copyStats.States != 719 || replay.States != copyStats.States || replay.Runs != copyStats.Runs {
+	if copyStats != indexed || copyStats.States != 1014 || replay.States != copyStats.States || replay.Runs != copyStats.Runs {
 		t.Fatal(copyStats, indexed, replay)
 	}
 }

@@ -13,8 +13,8 @@ func TestDependencies(t *testing.T) {
 	for name, setup := range map[string]func(*schedtest.Scenario){
 		"channel": func(s *schedtest.Scenario) {
 			c := make(chan int, 1)
-			s.Go(func() { c <- 1; close(c) })
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) { c <- 1; close(c) })
+			s.Go("", func(*schedtest.Actor) {
 				if <-c != 1 {
 					panic("lost send")
 				}
@@ -22,20 +22,20 @@ func TestDependencies(t *testing.T) {
 		},
 		"select": func(s *schedtest.Scenario) {
 			c := make(chan int)
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) {
 				select {
 				case <-c:
 				default:
 				}
 				<-c
 			})
-			s.Go(func() { close(c) })
+			s.Go("", func(*schedtest.Actor) { close(c) })
 		},
 		"map": func(s *schedtest.Scenario) {
 			m := make(map[int]int)
-			s.Go(func() { m[1] = 7 })
-			s.Go(func() { m[2] = 9 })
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) { m[1] = 7 })
+			s.Go("", func(*schedtest.Actor) { m[2] = 9 })
+			s.Go("", func(*schedtest.Actor) {
 				if len(m) == 2 {
 					clear(m)
 				}
@@ -44,25 +44,25 @@ func TestDependencies(t *testing.T) {
 		"writer": func(s *schedtest.Scenario) {
 			var mu sync.RWMutex
 			var n int
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) {
 				mu.RLock()
 				if n > 1 {
 					panic("duplicate write")
 				}
 				mu.RUnlock()
 			})
-			s.Go(func() { mu.Lock(); n++; mu.Unlock() })
+			s.Go("", func(*schedtest.Actor) { mu.Lock(); n++; mu.Unlock() })
 		},
 		"wait": func(s *schedtest.Scenario) {
 			var wg sync.WaitGroup
 			wg.Add(1)
-			s.Go(func() { wg.Done() })
-			s.Go(func() { wg.Wait() })
+			s.Go("", func(*schedtest.Actor) { wg.Done() })
+			s.Go("", func(*schedtest.Actor) { wg.Wait() })
 		},
 		"once": func(s *schedtest.Scenario) {
 			var once sync.Once
 			var n int
-			s.Group("do", 2, func() {
+			s.Group("do", 2, func(*schedtest.Actor) {
 				once.Do(func() { n++ })
 				if n != 1 {
 					panic("once")
@@ -94,8 +94,8 @@ func TestDependencies(t *testing.T) {
 func TestPaddedAtomicAccess(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
 		var cells [65]atomic.Int64
-		s.Go(func() { cells[0].Store(1) })
-		s.Go(func() { cells[64].Store(1) })
+		s.Go("", func(*schedtest.Actor) { cells[0].Store(1) })
+		s.Go("", func(*schedtest.Actor) { cells[64].Store(1) })
 	})
 	if err != nil {
 		t.Fatal(err)

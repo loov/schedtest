@@ -94,13 +94,7 @@ func dynamicBox(i *ssa.MakeInterface) bool {
 		case *ssa.Panic:
 			return false
 		case *ssa.Store:
-			name := varargCall(ref)
-			if name == "schedtest.Scenario.Go" || assertion(name) {
-				return false
-			}
-		case ssa.CallInstruction:
-			name := intrinsic(ref.Common().StaticCallee())
-			if name == "schedtest.Scenario.Go" || name == "schedtest.Scenario.Group" {
+			if assertion(varargCall(ref)) {
 				return false
 			}
 		}

@@ -28,8 +28,8 @@ func queueStep(state, input int) (int, result) {
 func TestRecordedCalls(t *testing.T) {
 	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, queueStep, func(s *schedtest.Scenario, h *calls) {
 		var slot atomic.Int32
-		s.Go(func() { id := h.Begin(7); h.End(id, result{OK: slot.CompareAndSwap(0, 7)}) })
-		s.Go(func() { id := h.Begin(0); v := slot.Swap(0); h.End(id, result{int(v), v != 0}) })
+		s.Go("", func(*schedtest.Actor) { id := h.Begin(7); h.End(id, result{OK: slot.CompareAndSwap(0, 7)}) })
+		s.Go("", func(*schedtest.Actor) { id := h.Begin(0); v := slot.Swap(0); h.End(id, result{int(v), v != 0}) })
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestRecordedCalls(t *testing.T) {
 func TestMPSCrsMC(t *testing.T) {
 	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, queueStep, func(s *schedtest.Scenario, h *calls) {
 		var q cursorQueue
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			id := h.Begin(42)
 			h.End(id, result{OK: q.send(42)})
 			id = h.Begin(0)
@@ -63,8 +63,7 @@ func TestMPSCrsMC(t *testing.T) {
 func TestNativeProjection(t *testing.T) {
 	m, err := (schedtest.ModelConfig{}).Compile(func(s *schedtest.Scenario) {
 		var count atomic.Int32
-		s.Go(func(a *schedtest.Actor) {
-			a.Step("start")
+		s.Go("", func(a *schedtest.Actor) {
 			count.Add(1)
 			if a.Choose("pick", 2) == 1 && count.Load() == 1 {
 				panic("selected")
@@ -84,7 +83,7 @@ func TestNativeProjection(t *testing.T) {
 func TestNativeReplacementMismatch(t *testing.T) {
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
 	m, err := cfg.Compile(func(s *schedtest.Scenario) {
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			if externalCode() == "fixed" {
 				panic("substitute")
 			}
@@ -102,7 +101,7 @@ func TestNativeReplacementMismatch(t *testing.T) {
 
 func TestGroupReplay(t *testing.T) {
 	m, err := (schedtest.ModelConfig{}).Compile(func(s *schedtest.Scenario) {
-		s.Group("worker", 2, func() { panic("failed") })
+		s.Group("worker", 2, func(*schedtest.Actor) { panic("failed") })
 	})
 	if err != nil {
 		t.Fatal(err)

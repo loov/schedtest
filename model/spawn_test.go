@@ -14,7 +14,7 @@ func TestGo(t *testing.T) {
 	for _, compare := range []bool{false, true} {
 		cfg := schedtest.ModelConfig{Goroutines: 1, Compare: compare}
 		cfg.Check(t, func(s *schedtest.Scenario) {
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) {
 				c := make(chan int, 1)
 				var wg sync.WaitGroup
 				var x int
@@ -41,7 +41,7 @@ func TestGo(t *testing.T) {
 
 func TestGoLimit(t *testing.T) {
 	m, err := (schedtest.ModelConfig{Goroutines: 1}).Compile(func(s *schedtest.Scenario) {
-		s.Go(func() { c := make(chan int); go deliver(c, 1); go deliver(c, 2) })
+		s.Go("", func(*schedtest.Actor) { c := make(chan int); go deliver(c, 1); go deliver(c, 2) })
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func (x offset) Convert(n int) int { return int(x) + n }
 func TestFunctionGlobal(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var x any = offset(2)
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			f, ok := x.(converter)
 			if !ok || f.Convert(transform(2)) != 5 {
 				panic("dispatch")

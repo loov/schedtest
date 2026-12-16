@@ -21,13 +21,13 @@ func TestWorkflow(t *testing.T) {
  func Lost(s *schedtest.Scenario){
  var x int
  var done bool
- s.Go("one",func(a *schedtest.Actor){a.Step("write");x=1})
- s.Go("two",func(a *schedtest.Actor){a.Step("increment");x++; x++; done=true})
+ s.Go("one",func(a *schedtest.Actor){x=1})
+ s.Go("two",func(a *schedtest.Actor){x++; x++; done=true})
  s.Invariant(func()bool{return !(done && x==1)})
  }
  func TestLost(t *testing.T){schedtest.Test(t,newLost())}
- func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Step("panic");panic("broken")})})}
- func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){a.Step("ok")})})}`,
+ func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})})}
+ func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})})}`,
 	} {
 		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
 			t.Fatal(err)
@@ -185,7 +185,7 @@ import (
 type counter struct{n int}
 func scenario(s *schedtest.Scenario){
  var c counter
- s.Go(func(a *schedtest.Actor){
+ s.Go("", func(a *schedtest.Actor){
   c.n+=3
   a.Step("pause")
   c.n--

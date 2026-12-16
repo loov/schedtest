@@ -53,7 +53,7 @@ func TestBackingRoots(t *testing.T) {
 
 func TestReclaimBackingStores(t *testing.T) {
 	m, err := model.Compile(func(s *schedtest.Scenario) {
-		s.Go(func(a *schedtest.Actor) {
+		s.Go("", func(a *schedtest.Actor) {
 			for {
 				ctx, cancel := context.WithCancel(context.Background())
 				cancel()
@@ -80,7 +80,7 @@ func TestMoveParkedMutex(t *testing.T) {
 		var first, second *sync.Mutex
 		var released bool
 		ready := make(chan struct{})
-		s.Go(func(a *schedtest.Actor) {
+		s.Go("", func(a *schedtest.Actor) {
 			first = new(sync.Mutex)
 			second = new(sync.Mutex)
 			second.Lock()
@@ -91,7 +91,7 @@ func TestMoveParkedMutex(t *testing.T) {
 			released = true
 			second.Unlock()
 		})
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			<-ready
 			second.Lock()
 			if !released {

@@ -50,7 +50,7 @@ func TestCounter(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var c Counter
 		done := 0
-		s.Group("add", 2, func() {
+		s.Group("add", 2, func(*schedtest.Actor) {
 			c.Add()
 			done++
 		})

@@ -46,7 +46,6 @@ func TestLastSeat(t *testing.T) {
 	schedtest.Test(t, func(s *schedtest.Scenario) {
 		f := &Flight{seats: 1}
 		s.Group("customer", 2, func(a *schedtest.Actor) {
-			a.Step("check")
 			if !f.Available() {
 				return
 			}
@@ -63,14 +62,15 @@ it. Each number in the replay flag selects the actor that takes the next
 step. Go controls what happens inside a step. The fix belongs in
 `Flight`: a `TryBook` method that checks and books under one lock.
 
-Register one actor with
-`s.Go(fn)` or `s.Go(name, fn)`. Unnamed actors use their registration
-index, starting with `actor0`. Use `s.Group(name, n, fn)` for several
-actors. Each runs until it blocks, returns or offers another choice.
+Register one actor with `s.Go(name, fn)`. An empty name becomes the
+registration index, starting with `actor0`. Use `s.Group(name, n, fn)`
+for several actors, named `name[0]` to `name[n-1]`. Both take a
+`func(a *schedtest.Actor)`.
 
-A `func()` gets one step on entry. Use a `func(a *schedtest.Actor)` to
-choose your own steps. Go and Group check these two signatures at run
-time. For schedules inside unmodified methods, pass the same setup to
+Every actor waits at a step named after it before `fn` runs, so the
+scheduler decides which actor starts first. Inside `fn`, call `a.Step`
+or `a.Choose` to add more steps. An actor runs until it blocks, returns
+or offers another choice. For schedules inside unmodified methods, pass the same setup to
 [`schedtest.Check`](model.md), which uses the interpreted runner.
 
 - `a.Step("read")` waits for permission to perform the read.

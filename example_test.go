@@ -86,7 +86,7 @@ func ExampleCompile() {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var c splitCounter
 		done := 0
-		s.Group("add", 2, func() {
+		s.Group("add", 2, func(*schedtest.Actor) {
 			c.Add()
 			done++
 		})

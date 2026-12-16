@@ -31,7 +31,7 @@ func (f *counterActor0Frame) Offer() (string, int) {
 	case 3:
 		return "pause", 1
 	case 0:
-		return "read", 1
+		return "increment", 1
 	case -1:
 		return "", 0
 	default:
@@ -156,11 +156,11 @@ func newCounter() schedtest.Plan[counterState] {
 		case id < 4:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("increment race_sched_test.go:15", s.A0[id-0])
-			case 3:
 				return schedtest.Location("increment race_sched_test.go:14", s.A0[id-0])
+			case 3:
+				return schedtest.Location("increment race_sched_test.go:13", s.A0[id-0])
 			case 0:
-				return schedtest.Location("increment race_sched_test.go:12", s.A0[id-0])
+				return schedtest.Location("increment race_sched_test.go:11", s.A0[id-0])
 			}
 			return "increment"
 		default:
@@ -197,7 +197,7 @@ func newCounter() schedtest.Plan[counterState] {
 		w := &s.World
 		_ = w
 		if !(w.count <= w.writes) {
-			return schedtest.Violation("race_sched_test.go:19 (w.count <= w.writes)")
+			return schedtest.Violation("race_sched_test.go:18 (w.count <= w.writes)")
 		}
 		return nil
 	}
@@ -240,7 +240,7 @@ func (f *overwriteActor0Frame) EncodeState(s *schedtest.State) {
 func (f *overwriteActor0Frame) Offer() (string, int) {
 	switch f.PC {
 	case 0:
-		return "write", 1
+		return "one", 1
 	case -1:
 		return "", 0
 	default:
@@ -293,7 +293,7 @@ func (f *overwriteActor1Frame) EncodeState(s *schedtest.State) {
 func (f *overwriteActor1Frame) Offer() (string, int) {
 	switch f.PC {
 	case 0:
-		return "increment", 1
+		return "two", 1
 	case -1:
 		return "", 0
 	default:
@@ -378,13 +378,13 @@ func newOverwrite() schedtest.Plan[overwriteState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 0:
-				return schedtest.Location("one race_sched_test.go:26", s.A0[id-0])
+				return schedtest.Location("one race_sched_test.go:25", s.A0[id-0])
 			}
 			return "one"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 0:
-				return schedtest.Location("two race_sched_test.go:27", s.A1[id-1])
+				return schedtest.Location("two race_sched_test.go:26", s.A1[id-1])
 			}
 			return "two"
 		default:
@@ -428,7 +428,7 @@ func newOverwrite() schedtest.Plan[overwriteState] {
 		w := &s.World
 		_ = w
 		if w.done && (w.x == 1) {
-			return schedtest.Violation("race_sched_test.go:28 !((w.done && (w.x == 1)))")
+			return schedtest.Violation("race_sched_test.go:27 !((w.done && (w.x == 1)))")
 		}
 		return nil
 	}

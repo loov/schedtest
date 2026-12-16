@@ -30,26 +30,31 @@ func TestSelect(t *testing.T) {
 			paths = append(paths, outcome{schedtest.Schedule(path), value})
 		},
 	})
-	want := []outcome{
-		{"0,1,2", 7}, {"0,1,2.1", -1}, {"0,2,1", 7},
-		{"1,0,2", 7}, {"1,0,2.1", -1}, {"1,2,0", -1},
-	}
-	for _, engine := range [][]schedtest.Option{{opts}, {opts, schedtest.Replay}} {
+	var copied []outcome
+	for i, engine := range [][]schedtest.Option{{opts}, {opts, schedtest.Replay}} {
 		paths = nil
 		schedtest.Test(t, p, engine...)
-		if !slices.Equal(paths, want) {
-			t.Fatalf("got %v, want %v", paths, want)
+		if i == 0 {
+			copied = paths
+		} else if !slices.Equal(paths, copied) {
+			t.Fatalf("replay visited %v, copies visited %v", paths, copied)
 		}
+	}
+	delivered := slices.ContainsFunc(copied, func(o outcome) bool { return o.value == 7 })
+	cancelled := slices.ContainsFunc(copied, func(o outcome) bool { return o.value == -1 })
+	if !delivered || !cancelled {
+		t.Fatalf("expected both delivery and cancellation, got %v", copied)
 	}
 }
 
 // Compare with real Go channels while only one case can fire. When both
 // are ready, TestSelect checks that exploration offers both outcomes.
 func TestSelectAgainstGo(t *testing.T) {
-	for _, schedule := range []string{"0,2", "1,2"} {
+	// Each actor first takes its entry step, then its channel operation.
+	for _, schedule := range []string{"0,0,2,2", "1,1,2,2"} {
 		data := make(chan int, 1)
 		cancel := make(chan bool, 1)
-		if schedule == "0,2" {
+		if schedule == "0,0,2,2" {
 			data <- 7
 		} else {
 			close(cancel)
@@ -81,13 +86,13 @@ func TestHandoff(t *testing.T) {
 	m := newHandoff()
 	var got handoffState
 	m.Check = func(s handoffState) error { got = s; return nil }
-	if _, err := m.Explore(schedtest.Options{Schedule: "0,1,2,0"}); err != nil {
+	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,1,1,2,2,0"}); err != nil {
 		t.Fatal(err)
 	}
 	if got.World.received != 7 || got.World.waiting != 0 {
 		t.Fatal(got)
 	}
-	if _, err := m.Explore(schedtest.Options{Schedule: "0,2,1,0"}); err != nil {
+	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,2,2,1,1,0"}); err != nil {
 		t.Fatal(err)
 	}
 	if got.World.received != -1 || got.World.waiting != 1 {

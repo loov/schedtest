@@ -60,14 +60,14 @@ func notification(s *schedtest.Scenario, broken bool) {
 	var mu sync.Mutex
 	c := sync.NewCond(&mu)
 	ready := false
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		mu.Lock()
 		for !ready {
 			c.Wait()
 		}
 		mu.Unlock()
 	})
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		mu.Lock()
 		ready = true
 		if !broken {
@@ -80,7 +80,7 @@ func notification(s *schedtest.Scenario, broken bool) {
 func publish(s *schedtest.Scenario, broken bool) {
 	var ready atomic.Bool
 	var value atomic.Int32
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		if broken {
 			ready.Store(true)
 		}
@@ -89,7 +89,7 @@ func publish(s *schedtest.Scenario, broken bool) {
 			ready.Store(true)
 		}
 	})
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		if ready.Load() && value.Load() != 42 {
 			panic("unpublished payload")
 		}
@@ -100,13 +100,13 @@ func reuse(s *schedtest.Scenario, broken bool) {
 	var value atomic.Int32
 	done := make(chan struct{})
 	value.Store(1)
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		if !broken {
 			<-done
 		}
 		value.Store(2)
 	})
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		if value.Load() != 1 {
 			panic("buffer reused")
 		}
@@ -118,7 +118,7 @@ func increment(s *schedtest.Scenario, broken bool) {
 	var n atomic.Int32
 	var wg sync.WaitGroup
 	wg.Add(2)
-	s.Group("increment", 2, func() {
+	s.Group("increment", 2, func(*schedtest.Actor) {
 		defer wg.Done()
 		for {
 			x := n.Load()
@@ -127,7 +127,7 @@ func increment(s *schedtest.Scenario, broken bool) {
 			}
 		}
 	})
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		wg.Wait()
 		if n.Load() != 2 {
 			panic("lost update")
@@ -165,7 +165,7 @@ func (q *cursorQueue) tryRecv(broken bool) result {
 
 func readCursor(s *schedtest.Scenario, broken bool) {
 	var q cursorQueue
-	s.Go(func() {
+	s.Go("", func(*schedtest.Actor) {
 		q.send(42)
 		if got := q.tryRecv(broken); !got.OK || got.Value != 42 {
 			panic("missed send")

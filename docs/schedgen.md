@@ -81,7 +81,6 @@ const seats = 1
 func LastSeat(s *schedtest.Scenario) {
 	var sold int
 	s.Group("customer", 2, func(a *schedtest.Actor) {
-		a.Step("check")
 		if sold == seats {
 			return
 		}
@@ -110,9 +109,9 @@ comparisons between the two engines.
   values of type `int`, `bool`, `string` or fixed arrays of those types.
 - Use inline functions with `Go` or `Group`, or put one `Go` inside
   `for range N`. Names and group sizes must be constants.
-- Start each actor with `Step`, an assignment from `Choose` or a supported
-  communication operation. Use literal labels and positive literal choice
-  counts. Each predicate must contain a single return expression.
+- Each actor starts at a step named after it, as with native `Go`. Give
+  `Step` and `Choose` literal labels and `Choose` a positive literal
+  count. Each predicate must contain a single return expression.
 - For a bounded slice, use `items := make([]int, 0, 4)` in setup. The
   model supports indexing, `len`, `cap` and `items = append(items, value)`.
   Exceeding capacity fails the model.

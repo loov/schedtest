@@ -14,8 +14,8 @@ func lostUpdate(s *schedtest.Scenario) {
 	var count int
 	var wg sync.WaitGroup
 	wg.Add(2)
-	s.Group("incrementWord", 2, func() { incrementWord(&count); wg.Done() })
-	s.Go(func() {
+	s.Group("incrementWord", 2, func(*schedtest.Actor) { incrementWord(&count); wg.Done() })
+	s.Go("", func(*schedtest.Actor) {
 		wg.Wait()
 		if count != 2 {
 			panic("lost update")
@@ -48,7 +48,7 @@ func TestProtectedMemory(t *testing.T) {
 	cfg.Check(t, func(s *schedtest.Scenario) {
 		data := make([]int, 1)
 		var mu sync.Mutex
-		s.Group("incrementWord", 2, func() {
+		s.Group("incrementWord", 2, func(*schedtest.Actor) {
 			mu.Lock()
 			n := data[0]
 			incrementWord(&data[0])

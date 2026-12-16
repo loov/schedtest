@@ -35,7 +35,7 @@ func TestCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	model.TestCase(t, 2, func(s *schedtest.Scenario, n int) {
-		s.Group("worker", n, func() {})
+		s.Group("worker", n, func(*schedtest.Actor) {})
 	})
-	model.Both(t, func(s *schedtest.Scenario) { s.Go(func() {}) })
+	model.Both(t, func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) {}) })
 }

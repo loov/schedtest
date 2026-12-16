@@ -444,11 +444,9 @@ import "github.com/loov/schedtest"
 func Count(s *schedtest.Scenario) {
  var count, total int
  s.Group("write", 3, func(a *schedtest.Actor) {
-  a.Step("add")
   count++
  })
  s.Go("copy",func(a *schedtest.Actor){
-  a.Step("copy")
   total=count
   count=0
  })

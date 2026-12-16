@@ -186,8 +186,8 @@ func TestCheck(t *testing.T) {
 func TestInlineCheck(t *testing.T) {
 	got := schedtest.Check(t, func(s *schedtest.Scenario) {
 		ch := make(chan int)
-		s.Go(func() { ch <- 3 })
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) { ch <- 3 })
+		s.Go("", func(*schedtest.Actor) {
 			if <-ch != 3 {
 				panic("wrong value")
 			}

@@ -13,7 +13,7 @@ func retryDelay(n *int) { *n++; runtime.Gosched() }
 
 func TestYield(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			var n int
 			retryDelay(&n)
 			runtime.Gosched()

@@ -10,7 +10,7 @@ import (
 func TestMap(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		m := map[string]int{"b": 2, "a": 1}
-		s.Go(func(a *schedtest.Actor) {
+		s.Go("", func(a *schedtest.Actor) {
 			alias := m
 			n := 0
 			for k, x := range m {

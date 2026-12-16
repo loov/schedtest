@@ -198,11 +198,11 @@ func timed(s *schedtest.Scenario){
   data[0]=calc(1)
   c.Broadcast()
  })
- s.Go("reset",func(){
+ s.Go("reset",func(*schedtest.Actor){
   time.Sleep(time.Duration(%d))
   timer.Reset(delay)
  })
- s.Go("read",func(){
+ s.Go("read",func(*schedtest.Actor){
   mu.Lock()
   defer mu.Unlock()
   for data==nil{c.Wait()}
@@ -232,12 +232,12 @@ func TestPlainActors(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var mu sync.Mutex
 		var n int
-		s.Group("add", 2, func() {
+		s.Group("add", 2, func(*schedtest.Actor) {
 			mu.Lock()
 			defer mu.Unlock()
 			n++
 		})
-		s.Go("check", func() {
+		s.Go("check", func(*schedtest.Actor) {
 			mu.Lock()
 			defer mu.Unlock()
 			if n > 2 {
@@ -257,10 +257,10 @@ func TestPlainActors(t *testing.T) {
 
 func TestUnnamed(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
-		s.Go(func() {})
-		s.Go(func(a *schedtest.Actor) { a.Step("write") })
+		s.Go("", func(*schedtest.Actor) {})
+		s.Go("", func(a *schedtest.Actor) { a.Step("write") })
 	}
-	if got := schedtest.Test(t, setup); got.Runs != 2 {
+	if got := schedtest.Test(t, setup); got.Runs != 3 {
 		t.Fatal(got)
 	}
 	m, err := model.Compile(setup)

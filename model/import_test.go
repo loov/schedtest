@@ -13,7 +13,7 @@ func constantRead(*boundary.Value) int32 { return 7 }
 func TestImportedMethod(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var v boundary.Value
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			if v.Add(1) != 1 || v.Read() != 7 {
 				panic("unexpected value")
 			}
@@ -36,7 +36,7 @@ func TestImportedMethod(t *testing.T) {
 
 func TestImportedInitializer(t *testing.T) {
 	m, err := (model.Config{Compare: true}).Compile(func(s *schedtest.Scenario) {
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			if _, ok := <-boundary.Ready(); ok || boundary.Limit() != 17 {
 				panic("bad initializer")
 			}

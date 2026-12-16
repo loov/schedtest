@@ -25,7 +25,7 @@ func TestBound(t *testing.T) {
 		MaxPreemptions(0)(&o)
 		var stats Stats
 		if native {
-			stats = Test(t, func(s *Scenario) { s.Group("worker", 2, func(a *Actor) { a.Step("write"); a.Step("write") }) }, WithOptions(o))
+			stats = Test(t, func(s *Scenario) { s.Group("worker", 2, func(a *Actor) { a.Step("write") }) }, WithOptions(o))
 		} else {
 			stats = twoWriters().Search(t, o)
 		}

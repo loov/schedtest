@@ -52,7 +52,7 @@ func TestReplayDiagnostic(t *testing.T) {
 	setup := func(r *Run) {
 		s := Scenario{r}
 		var ran bool
-		s.Go("named", func(a *Actor) { a.Step("run"); ran = true })
+		s.Go("named", func(*Actor) { ran = true })
 		r.AfterFunc("alarm", time.Second, func(a *Actor) {})
 		r.Check = func() error {
 			if !ran {

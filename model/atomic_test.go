@@ -15,7 +15,7 @@ func TestAtomic(t *testing.T) {
 		var won atomic.Bool
 		var status atomic.Uint32
 		count.Store(2147483647)
-		s.Go("update", func() {
+		s.Go("update", func(*schedtest.Actor) {
 			defer status.Store(7)
 			if count.Add(1) != -2147483648 || count.Swap(2) != -2147483648 {
 				panic("wrap")
@@ -25,7 +25,7 @@ func TestAtomic(t *testing.T) {
 			}
 			won.Store(true)
 		})
-		s.Go("observe", func() {
+		s.Go("observe", func(*schedtest.Actor) {
 			if status.Load() == 7 && (!won.Load() || count.Load() != 1) {
 				panic("publication")
 			}
@@ -44,7 +44,7 @@ func TestAtomic(t *testing.T) {
 func TestAtomicPointer(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		var p atomic.Pointer[item]
-		s.Go(func(a *schedtest.Actor) {
+		s.Go("", func(a *schedtest.Actor) {
 			p.Store(&item{n: 5})
 			x := &item{n: 7}
 			p.Store(x)
@@ -71,7 +71,7 @@ func TestNodePublication(t *testing.T) {
 	for _, cfg := range []model.Config{{}, {Compare: true}} {
 		m, err := cfg.Compile(func(s *schedtest.Scenario) {
 			var head unsafe.Pointer
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) {
 				atomic.StorePointer(&head, unsafe.Pointer(&node{n: 1}))
 				atomic.StorePointer(&head, unsafe.Pointer(&node{n: 2}))
 				x := &node{n: 3}
@@ -91,7 +91,7 @@ func TestNodePublication(t *testing.T) {
 
 func TestPointerReinterpretation(t *testing.T) {
 	_, err := model.Compile(func(s *schedtest.Scenario) {
-		s.Go(func() {
+		s.Go("", func(*schedtest.Actor) {
 			var x int64
 			p := unsafe.Pointer(&x)
 			*(*uint64)(p) = 1
@@ -106,7 +106,7 @@ func TestAtomicValue(t *testing.T) {
 	for _, cfg := range []model.Config{{}, {Compare: true}} {
 		m, err := cfg.Compile(func(s *schedtest.Scenario) {
 			var v atomic.Value
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) {
 				if v.Load() != nil {
 					panic("initial value")
 				}
@@ -119,7 +119,7 @@ func TestAtomicValue(t *testing.T) {
 					panic("old value")
 				}
 			})
-			s.Go(func() {
+			s.Go("", func(*schedtest.Actor) {
 				x := v.Load()
 				if x != nil {
 					if _, ok := x.(int); ok {

@@ -9,7 +9,7 @@ func TestScenario(t *testing.T) {
 	n := 0
 	stats := Test(t, func(s *Scenario) {
 		count := 0
-		s.Group("add", 2, func(a *Actor) { a.Step("increment"); count++ })
+		s.Group("add", 2, func(*Actor) { count++ })
 		s.Invariant(func() bool { n++; return count <= 2 })
 	})
 	if !stats.Complete || stats.Runs != 2 || n != 4 {
@@ -45,8 +45,8 @@ func TestShortNativeFailure(t *testing.T) {
 	_, err := runScenario(t, Options{}, func(r *Run) {
 		s := Scenario{r}
 		var wrong bool
-		s.Go("unrelated", func(a *Actor) { a.Step("pause") })
-		s.Go("offender", func(a *Actor) { a.Step("break"); wrong = true })
+		s.Go("unrelated", func(*Actor) {})
+		s.Go("offender", func(*Actor) { wrong = true })
 		s.Invariant(func() bool { return !wrong })
 	})
 	f, ok := err.(*Failure)
