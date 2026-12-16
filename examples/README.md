@@ -1,9 +1,25 @@
 # Examples
 
-The examples run from the simplest to the most involved. Each package
-has a `schedtest_gen_test.go` with private helpers that `go generate`
-writes from the package's [generated runner](../docs/schedgen.md)
-directives.
+## Start with one test file
+
+From the repository root, run any of these with Go 1.26 or later.
+Each example fits in one file and runs without code generation.
+
+| Read | What to look for | Run |
+| --- | --- | --- |
+| [Counter](basic/counter_test.go) | Two callers share a counter. An invariant checks that each call counts once. | `go test -v ./examples/basic` |
+| [Channel](channel/channel_test.go) | A consumer checks the value and the close, even if it runs first. | `go test -v ./examples/channel` |
+| [Queue](linear/queue_test.go) | Two callers push or pop. A sequential model checks the results. | `go test -v ./examples/linear` |
+
+Try removing `close(jobs)` from the channel example. The second receive
+will block. Run the test again to see how schedtest reports a deadlock.
+
+## Explore generated plans
+
+The examples below include a `schedtest_gen_test.go` that `go generate`
+writes from [directives](../docs/schedgen.md). Start with the linked
+source files. The generated plans are checked in, so you can run these
+tests straight away.
 
 | Example | What it shows |
 | --- | --- |

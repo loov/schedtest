@@ -10,6 +10,11 @@ first in the sequential order fills the queue, and the other must report
 that it was full. The `linear` package checks every result against a
 sequential model of the queue.
 
+For a short example, run `go test ./examples/linear` from the repository
+root. The [one-slot queue](../examples/linear/queue_test.go) uses a
+buffered channel. The example below tests a queue with a mutex and
+a configurable capacity.
+
 ```go
 package queue
 
