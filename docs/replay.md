@@ -32,8 +32,9 @@ go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 ```
 
 A replay stops at the end of the supplied path, even if more steps are
-possible. An unavailable choice fails the test. A successful replay
-returns `Stats.Complete == false`. Use `Options.Schedule` to select the
+possible. An unavailable choice fails the test. A replay that passes
+returns `Stats.Complete == false`, because it tried one path rather
+than the whole search. Use `Options.Schedule` to select the
 same path [from Go](../examples/race/doc_test.go).
 
 ## Save a failing run
@@ -145,10 +146,12 @@ workers, verification, compact mode and speculative order reductions.
 ## Profile a search
 
 ```sh
-schedtest profile -cpu counter.cpu -run '^TestCounter$' .
-go tool pprof counter.cpu
+schedtest profile -cpu rowbuffer.cpu -run '^TestInterruptible$' ./examples/rowbuffer
+go tool pprof rowbuffer.cpu
 ```
 
+The row buffer search runs long enough to collect about half a second
+of samples. A two-actor counter finishes before the profiler takes any.
 Profile one package at a time. The runner prints search counts and a CPU
 summary. For a native test, pass `Options{Profile: &profile}` with a
 fresh `schedtest.Profile` to count setups, replayed steps, checks,
