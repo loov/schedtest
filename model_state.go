@@ -663,7 +663,9 @@ func (p *program) checkTransition(before ModelState, _ Choice, after ModelState)
 // rather than sharing a page with the probe.
 func (s *image) can(fn int64) bool {
 	if s.scratchWords != nil {
-		panic("Can cannot inspect Scratch storage")
+		// The scratch mask belongs to the program. Keep the caller's
+		// writes visible in the probe, then discard the probe's marks.
+		defer copy(s.scratchWords, slices.Clone(s.scratchWords))
 	}
 	n := s.copyAll()
 	n.log, n.tracking = nil, nil

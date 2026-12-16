@@ -100,7 +100,9 @@ lock is held. Guard expensive probes with the relevant precondition.
 
 Keep the probe deterministic. It cannot run other actors, wait for
 time, communicate on channels or choose between outcomes. Use the
-interpreted runner without scratch storage or native projection.
+interpreted runner without native projection. Probes can read scratch
+words written earlier in the current step. A probe's writes never make
+an unreadable scratch word readable by its caller.
 [Transition and progress checks](search.md#check-transitions) also
 support read-only observations of the scenario.
 

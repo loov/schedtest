@@ -97,3 +97,34 @@ func TestScratchEntry(t *testing.T) {
 		t.Fatal(full, parallel)
 	}
 }
+
+func TestScratchProbe(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		buf := make([]int, 2)
+		schedtest.Scratch(s, buf)
+		s.Go("fill", func(a *schedtest.Actor) {
+			buf[0] = 3
+			if !s.Can(func() bool {
+				buf[1] = buf[0] + 1
+				buf[0] = 5
+				return buf[1] == 4
+			}) || buf[0] != 3 {
+				a.Fatal("probe changed caller's scratch")
+			}
+			// A write to buf[1] inside Can cannot initialize it here.
+			if buf[1] != 0 {
+				a.Fatal("leaked probe value")
+			}
+		})
+	}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+		m, err := (schedtest.ModelConfig{Mode: mode}).Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if err == nil || !strings.Contains(err.Error(), "read of Scratch word") {
+			t.Fatal(mode, err)
+		}
+	}
+}
