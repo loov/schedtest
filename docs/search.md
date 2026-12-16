@@ -133,8 +133,13 @@ Symmetry sorts a copy of each interchangeable group's frames and moves
 condition waiter bits with them. Replay keeps the original actor numbers.
 Check any application data containing actor IDs before enabling this.
 
-The order reductions require state merging and at most 64 actors.
-Use one order reduction at a time, without Compact or Symmetry.
+The order reductions require state merging and at most 64 actors. Use
+at most one of PartialOrder, DynamicOrder and DPOR, and leave out Compact
+with any of them. Symmetry combines with Compact and with DPOR. It also
+combines with PartialOrder in a [copied scenario with indexed
+lanes](model.md#indexed-slices), as long as the search is serial and has
+no path limit, schedule, trace, graph or verification. DynamicOrder runs
+without Symmetry.
 
 - PartialOrder uses access sets. Timed machines need `ClockAccess`.
   Include every variant and every effect
@@ -218,7 +223,10 @@ comparison, `schedtest.Exhaustive` disables state merging.
 Register one `s.Eventually(func() bool { return delivered })` or set
 `plan.Eventually`. Every maximal path must satisfy the predicate initially
 or after some step. A `schedtest.ProgressError` reports a terminal failure
-or a loop with its starting position in `CycleStart`.
+or a loop with its starting position in `CycleStart`. Goroutine tests
+and generated plans support progress checks. The interpreted runner
+behind `schedtest.Check` rejects `Eventually` during compilation, and
+DPOR and DynamicOrder reject it at the start of the search.
 
 With `schedtest.WeakFair`, every continuously enabled actor must eventually
 run. Clock advances count as an actor. Fairness requires a finite value
