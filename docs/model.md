@@ -67,7 +67,7 @@ calls](#external-calls) shows how to replace a call the runner cannot
 execute.
 
 - Same-module functions and methods, closures, ordinary returns and
-  defers, integer and string operations, structs, arrays, pointers and
+  defers, integer and string operations except slicing a string, structs, arrays, pointers and
   slices. Slice growth uses doubling or the requested size, whichever
   is larger. Avoid tests that depend on the allocator's choice of capacity.
 - `sync.Mutex`, `sync.Cond` with a mutex, `sync.RWMutex` lock and unlock
@@ -177,12 +177,61 @@ Its state IDs are local to that machine.
 ## External calls
 
 Compilation lists unsupported operations with their source locations
-and call paths. To model a deterministic result, define a function in
-the test package with the same signature and name it explicitly.
+and call paths. This session store formats IDs with `strconv.Itoa`,
+which lives outside the module, so a plain `Check` fails with
+
+```text
+model: sessions_test.go:22: unsupported external call strconv.Itoa
+        TestSessions$1 → TestSessions$1$1 → (*Sessions).New
+```
+
+To model a deterministic result, define a function in the test package
+with the same signature and name it in `ModelConfig.Replace`.
 
 ```go
-cfg := schedtest.ModelConfig{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
-plan, err := cfg.Compile(setup)
+package sessions
+
+import (
+	"strconv"
+	"sync"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+// Sessions hands out session IDs such as "s1" and "s2".
+type Sessions struct {
+	mu   sync.Mutex
+	next int
+	ids  map[string]bool
+}
+
+func (s *Sessions) New() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.next++
+	id := "s" + strconv.Itoa(s.next)
+	s.ids[id] = true
+	return id
+}
+
+// itoa stands in for strconv.Itoa. The scenario numbers at most nine
+// sessions.
+func itoa(n int) string {
+	digits := [...]string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
+	return digits[n]
+}
+
+func TestSessions(t *testing.T) {
+	cfg := schedtest.ModelConfig{
+		Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(itoa)},
+	}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		sessions := &Sessions{ids: map[string]bool{}}
+		s.Group("login", 2, func() { sessions.New() })
+		s.Invariant(func() bool { return len(sessions.ids) == sessions.next })
+	})
+}
 ```
 
 The replacement applies only to this compilation. Check that the
@@ -215,26 +264,50 @@ the sequential prefix of the previous history up to the first changed
 or overlapping call. The full-copy runner checks from the beginning.
 
 Use `schedtest.CompileLinear` to check a concurrent implementation
-against a sequential one. For example, a counter that returns the new
-value should return 1 and 2, even if the second caller finishes first.
+against a sequential one. For example, a counter whose `Add` returns the
+new total should return 1 and 2 to two callers, even if the second
+caller finishes first.
 
 ```go
-step := func(n, delta int) (int, int) {
-	return n + delta, n + delta
+package counter
+
+import (
+	"sync/atomic"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+// Counter is a running total that is safe for concurrent use.
+type Counter struct{ total atomic.Int64 }
+
+// Add adds delta and returns the new total.
+func (c *Counter) Add(delta int64) int64 { return c.total.Add(delta) }
+
+// addSequential is the specification: from a total, Add(delta) leads to
+// total+delta and returns it.
+func addSequential(total, delta int64) (next, result int64) {
+	return total + delta, total + delta
 }
-m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step,
-	func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
-		var count atomic.Int32
-		s.Group("add", 2, func() {
-			id := h.Begin(1)
-			h.End(id, int(count.Add(1)))
+
+func TestCounterLinearizable(t *testing.T) {
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, int64(0), addSequential,
+		func(s *schedtest.Scenario, h *schedtest.History[int64, int64]) {
+			var c Counter
+			s.Group("add", 2, func() {
+				call := h.Begin(1) // about to call Add(1)
+				h.End(call, c.Add(1))
+			})
 		})
-	})
-if err != nil {
-	t.Fatal(err)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
 }
-m.Search(t, schedtest.Options{})
 ```
+
+The history's two types are the input and the output of the call, here
+the `delta` and the returned total.
 
 Call `Begin` just before invoking the operation and `End` immediately
 after it returns. At each completed execution the checker looks for a

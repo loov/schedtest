@@ -105,16 +105,20 @@ func ExampleCompile() {
 	// replay: 0,0,1,1,1,0
 }
 
-// Two increments overlap and the second returns first. Linearize finds
-// the sequential order that explains both results.
+// Two calls to a counter's Add(1) overlap. The second call starts later
+// but returns first, with the total 1. Linearize finds the sequential
+// order that explains both results.
 func ExampleLinearize() {
-	history := []schedtest.Operation[int, int]{
-		{Start: 1, End: 4, Input: 1, Output: 2},
-		{Start: 2, End: 3, Input: 1, Output: 1},
+	// addSequential is the specification: from a total, Add(delta) leads
+	// to total+delta and returns it.
+	addSequential := func(total, delta int64) (next, result int64) {
+		return total + delta, total + delta
 	}
-	order, err := schedtest.Linearize(0, history, func(n, delta int) (int, int) {
-		return n + delta, n + delta
-	})
+	history := []schedtest.Operation[int64, int64]{
+		{Start: 1, End: 4, Input: 1, Output: 2}, // Add(1) returned 2
+		{Start: 2, End: 3, Input: 1, Output: 1}, // Add(1) returned 1
+	}
+	order, err := schedtest.Linearize(int64(0), history, addSequential)
 	fmt.Println(order, err)
 	// Output:
 	// [1 0] <nil>

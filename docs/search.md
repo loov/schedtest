@@ -235,20 +235,21 @@ tests can detect repeats only along one path and need a complete
 
 ## Check linearizability
 
-Record invocation and return positions on one timeline. Here two increments
-overlap and the second returns first.
+Record invocation and return positions on one timeline. Here two calls
+to the counter's `Add(1)` from [checking operation
+order](model.md#checking-operation-order) overlap. The second call
+starts later but returns first, with the total 1.
 
 ```go
-history := []schedtest.Operation[int, int]{
-	{Start: 1, End: 4, Input: 1, Output: 2},
-	{Start: 2, End: 3, Input: 1, Output: 1},
+history := []schedtest.Operation[int64, int64]{
+	{Start: 1, End: 4, Input: 1, Output: 2}, // Add(1) returned 2
+	{Start: 2, End: 3, Input: 1, Output: 1}, // Add(1) returned 1
 }
-order, err := schedtest.Linearize(0, history, func(n, delta int) (int, int) {
-	return n + delta, n + delta
-})
+order, err := schedtest.Linearize(int64(0), history, addSequential)
 ```
 
-The order `[]int{1, 0}` explains both results. Linearize accepts up to
+The order `[]int{1, 0}` explains both results: the second call ran
+first. Linearize accepts up to
 64 completed calls and returns a `schedtest.Violation` if no order works.
 The reference step must be deterministic and leave its input unchanged.
 Use comparable state and outputs. Include the history in the search
