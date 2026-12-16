@@ -76,6 +76,34 @@ Use [replay](replay.md) to reproduce a failure. For programmatic
 searches, `schedtest.Compile(setup)` returns a `schedtest.Machine[schedtest.ModelState]`.
 Its state IDs are local to that machine.
 
+## Try an operation without changing the state
+
+Use `s.Can` to check that an operation could succeed even when no
+actor happens to call it. The interpreted runner calls the function
+on a private copy and discards all writes, including notifications.
+For instance, an eligible reader should be able to rejoin immediately.
+
+```go
+retry := func() bool {
+	_, ok := ring.Rejoin(id)
+	return ok
+}
+s.Invariant(func() bool {
+	return !eligible() || s.Can(retry)
+})
+```
+
+The result is false if the function returns false, tries to acquire a
+held `sync.Mutex` or waits on a `sync.Cond`. A panic fails the test.
+If the caller already holds a lock, probe the method that assumes the
+lock is held. Guard expensive probes with the relevant precondition.
+
+Keep the probe deterministic. It cannot run other actors, wait for
+time, communicate on channels or choose between outcomes. Use the
+interpreted runner without scratch storage or native projection.
+[Transition and progress checks](search.md#check-transitions) also
+support read-only observations of the scenario.
+
 ## Scope
 
 The interpreted runner supports the subset of Go below. Compilation

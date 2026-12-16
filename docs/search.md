@@ -33,9 +33,9 @@ t.Log(stats.Complete)
 A preemption switches away from an actor that could still run. Blocking
 and completion allow a free switch. This example starts at zero
 preemptions and tries up to two. Coverage tries less frequently visited
-choices first. It counts by actor, label and variant, and includes the source
-location when the machine provides one. The seed breaks ties
-reproducibly. For one pass, omit `Iterative`. A nil `PreemptionBound`
+choices first. It counts by actor, label and variant, including the
+source location when the machine provides one. The seed shuffles
+individual outcomes of `Choose` and breaks coverage ties reproducibly. For one pass, omit `Iterative`. A nil `PreemptionBound`
 allows any number of preemptions. Use `new(0)` to allow none.
 
 - Check `Stats.Complete`. A path or time budget can stop a successful
@@ -227,20 +227,58 @@ just that mode.
 Use deterministic callbacks and an unlimited serial search. For a manual
 comparison, `Exhaustive: true` disables state merging.
 
+## Check transitions
+
+An invariant can check that a counter stays within bounds. A transition
+check can also detect a jump that skips a value within those bounds.
+
+```go
+schedtest.Transition(s, func() int { return published }, func(before, after int) bool {
+	return after == before || after == before+1
+})
+```
+
+Return a value that contains the data you need. A pointer to a mutable
+object cannot preserve its earlier contents. Both callbacks must be
+read-only. A step ends at a scheduling point, which may be inside the
+method being tested. Native scenarios use their explicit steps.
+
+On a value machine, `CheckTransition(before, choice, after)` also sees
+which step ran. The search checks each edge before merging states.
+Use copied states without order or symmetry reductions.
+
 ## Check progress
 
 Register one `s.Eventually(func() bool { return delivered })` or set
 `plan.Eventually`. Every maximal path must satisfy the predicate initially
-or after some step. A `schedtest.ProgressError` reports a terminal failure
-or a loop with its starting position in `CycleStart`. The interpreted runner evaluates the
-predicate on saved states, so it must be read-only. Progress checks
-require a search without order reductions.
+or after some step. The predicate must be read-only. Safety checks
+continue after it becomes true. A `schedtest.ProgressError` reports a
+terminal failure or the start of a repeating schedule in `CycleStart`.
 
 With `WeakFair: true`, every continuously enabled actor must eventually
-run. Clock advances count as an actor. Fairness requires a finite value
-graph without reductions, path limits or ordering policies. Native
-tests can detect repeats only along one path and need a complete
-`Run.State` encoding.
+run. Clock advances count as an actor. To require a particular operation,
+match its choices with `FairActions`. For example, an actor repeatedly
+offers `a.Choose("send", 2)`. Variant zero waits and variant one sends.
+Actor fairness alone permits the actor to wait forever.
+
+```go
+send := func(c schedtest.Choice) bool {
+	return c.Label == "send" && c.Variant == 1
+}
+opts := schedtest.Options{FairActions: []schedtest.Action{send}}
+```
+
+Each action is enabled when at least one offered choice matches it.
+`machine.Enabled(state, send)` tests this directly. A cycle that always
+offers the send must take it. If the cycle sometimes disables the send,
+the action imposes no obligation. A single step can satisfy multiple
+actions. Set both options to require both actor and action fairness.
+
+Fairness requires a finite value graph without reductions, path limits
+or ordering policies. Serial searches check cycles during the safety
+walk. Parallel searches check progress after the workers finish.
+Native tests detect repeats along one path using a complete
+`Run.State` encoding and do not support fairness.
 
 The [dining philosophers example](../examples/philosophers/README.md#starvation-leaves-one-person-waiting)
 uses `Eventually` and `WeakFair` to find a cycle in which four actors
