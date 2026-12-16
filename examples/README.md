@@ -4,6 +4,7 @@
 
 From the repository root, run any of these with Go 1.26 or later.
 Each example fits in one file and runs without code generation.
+The [first test guide](../docs/first-test.md) walks through the counter.
 
 | Read | What to look for | Run |
 | --- | --- | --- |

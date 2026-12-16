@@ -7,56 +7,39 @@ synchronized Go code. Put the test in the package that defines the
 methods. Run it with `go test`. No annotations or generated files are
 needed.
 
-```go
-package counter
+[Write your first test](first-test.md) walks through a counter with
+two callers. See [the complete test](../examples/basic/counter_test.go)
+for a passing example.
 
-import (
-	"sync"
-	"testing"
+## Setup and inputs
 
-	"github.com/loov/schedtest"
-)
+Create shared state inside setup. Actors and callbacks can capture
+that state. Use a named setup function or put each inline scenario on
+its own line. Keep invariants read-only. They run after each step.
 
-type counter struct {
-	mu sync.Mutex
-	n  int
-}
-
-func (c *counter) add() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.n++
-}
-
-func TestCounter(t *testing.T) {
-	schedtest.Check(t, func(s *schedtest.Scenario) {
-		var c counter
-		done := 0
-		s.Group("add", 2, func(*schedtest.Actor) {
-			c.add()
-			done++
-		})
-		s.Invariant(func() bool { return c.n == done })
-	}, schedtest.Options{})
-}
-```
-
-The invariant runs after each step, and `done` counts the workers that
-returned, so the check fails if an increment goes missing. A named setup
-function also works. Check logs which runner it selects. A
-[generated plan](schedgen.md) registered for the setup takes precedence.
-To force the interpreted runner, call
-`schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{})`.
-Allocate shared state in setup. Actors and callbacks can capture it.
-Put each inline scenario on its own line. `schedtest.Both(t, setup)`
-runs the same setup in `native` and
-`interpreted` subtests. Compare outcomes across the two runners. Their
+`Check` logs which runner it selects. A [generated plan](schedgen.md)
+registered for a named setup takes precedence. To force interpretation,
+use `schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{})`.
+Use `schedtest.Both(t, setup)` to run the same setup in native and
+interpreted subtests. Compare outcomes across the two runners. Their
 schedules have different steps.
 
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`, `Fatal`
 and `Fatalf`. The interpreted runner stops at the first failure. Use integers,
 strings or booleans in messages. For tests shared with the native
 runner, use the [actor methods](goroutines.md).
+
+## Table tests
+
+Use [CheckCase](first-test.md#vary-the-input) to pass each input into
+setup explicitly. This lets the test vary an input without capturing
+the outer loop variable.
+
+Inputs can contain integers, booleans, strings, arrays and structs.
+A pointer input copies its target into the model. If the pointer has an
+`Invariant() bool` method, the model checks it after each step.
+[See a struct example](../internal/modeltest/case_test.go). Use `schedtest.CompileCase`
+for direct control over the search.
 
 ## Scope
 
@@ -112,31 +95,6 @@ Arbitrary external calls, mutable globals and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.
-
-## Table tests
-
-Pass other inputs explicitly. For example, vary the number of workers
-without capturing the loop variable.
-
-```go
-for _, n := range []int{2, 3} {
-    schedtest.CheckCase(t, n, func(s *schedtest.Scenario, workers int) {
-        var c counter
-        done := 0
-        s.Group("add", workers, func(*schedtest.Actor) {
-            c.add()
-            done++
-        })
-        s.Invariant(func() bool { return c.n == done })
-    }, schedtest.Options{})
-}
-```
-
-Inputs can contain integers, booleans, strings, arrays and structs.
-A pointer input copies its target into the model. If the pointer has an
-`Invariant() bool` method, the model checks it after each step.
-[See a struct example](../internal/modeltest/case_test.go). Use `schedtest.CompileCase`
-for direct control over the search.
 
 ## What runs
 
