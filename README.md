@@ -1,24 +1,22 @@
 # schedtest
 
-schedtest finds concurrency bugs in Go and reproduces them with a single
-test command. A counter can lose an update or a queue can lose a wakeup
-only when goroutines run in a particular order. A stress test might
-never try that order.
+schedtest finds concurrency bugs in Go by trying different orders in
+which goroutines can run. When a check fails or the goroutines deadlock,
+it prints the sequence of steps that led there. You can replay that
+sequence with `go test`.
 
-Describe each goroutine as an actor and say what must stay true. At each
-scheduling point, schedtest tries the runnable actors in turn and
-follows where each choice leads. Where it can, it copies the program
-state at operations such as locking a mutex and skips states it has
-already explored. If a check fails or the actors deadlock, it prints a schedule
-you can replay.
+Use Go 1.26 or later. Run `go get github.com/loov/schedtest` in your
+module.
 
-Requires Go 1.26 or later. Run `go get github.com/loov/schedtest` in
-your module.
+[Write your first test](docs/first-test.md) · [Examples](examples/README.md) · [Troubleshooting](docs/troubleshooting.md) · [All guides](docs/README.md)
 
 ## Find a lost update
 
-This counter reads and writes under separate locks. Save it as
-`counter_test.go` and run `go test`.
+This counter takes a lock to read the count and takes it again to write
+the new value. Can two calls to `Add` leave the count at one?
+
+Save this as `counter_test.go` in a new package and run `go test`.
+The test is meant to fail.
 
 <!-- doccheck: fails -->
 ```go
@@ -59,9 +57,35 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-`Check` runs `Add` as written. The two actors call it, and the invariant
-says the count must match the number of calls that returned. The test
-fails.
+The function passed to `Check` describes a **scenario**. Each caller is
+an **actor**. Here `Group` gives two actors the same job. The
+**invariant** says the counter must match the number of calls that
+have returned.
+
+## How the scheduler finds the bug
+
+A **step** lets one actor run until the next point where the scheduler
+can switch actors. In this example, each actor has three steps. It
+starts, takes the first lock to read, then takes the second lock to
+write and return. The invariant runs after each step.
+
+A **schedule** picks the actor for each step. Here is the schedule
+schedtest prints for replay.
+
+| Step | Actor 0 | Actor 1 | Counter | Calls returned |
+| ---: | --- | --- | ---: | ---: |
+| 1 | Start | | 0 | 0 |
+| 2 | Read 0 | | 0 | 0 |
+| 3 | | Start | 0 | 0 |
+| 4 | | Read 0 | 0 | 0 |
+| 5 | | Write 1 and return | 1 | 1 |
+| 6 | Write 1 and return | | **1** | **2** |
+
+Both actors saved zero. The last write stores one again, so the
+counter misses an increment.
+
+<details>
+<summary>See the full test output</summary>
 
 ```text
 --- FAIL: TestCounter (0.00s)
@@ -78,18 +102,24 @@ fails.
         replay: -schedtest.replay=0,0,1,1,1,0
 ```
 
-Each numbered line is one step. It shows the actor and its label, such
-as `1:lock/0`, the line where the actor stopped, live locals such as
-`n=0`, the caller after `←`, the locks it took and released, and the
-fields that changed. In steps 5 and 6 both actors hold `n=0` from their first critical section,
-so the second write stores 1 again. To run that schedule again, use
+The `steps` line shows the first failing schedule. The numbered lines
+show the same failure with fewer switches. In steps 5 and 6, `n=0`
+is the value each caller saved. See [reading a failure](docs/replay.md)
+for the other fields.
+
+</details>
+
+## Replay and fix it
+
+Read the actor numbers down the table to get `0,0,1,1,1,0`. Copy the
+`replay` flag from the test output to run just that schedule.
 
 ```sh
 go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 ```
 
-Each number selects the actor that takes the next step. Hold the lock
-for the whole update and the test passes.
+The same test should fail again. Hold the lock for the entire update
+so the second caller sees the first caller's write.
 
 <!-- doccheck: replaces -->
 ```go
@@ -100,47 +130,53 @@ func (c *Counter) Add() {
 }
 ```
 
+Run `go test` again without the replay flag. The fixed method takes
+one lock, so the old schedule no longer fits. The full search passes.
+
+## How the search avoids repeated work
+
+At each choice the scheduler can try a different actor. Sometimes two
+orders lead to the same state. For example, if both actors start before
+either takes the first lock, the order in which they started makes no
+difference.
+
+```text
+           ┌─ start 0 ─ start 1 ─┐
+both ready ┤                     ├─ both at the first lock
+           └─ start 1 ─ start 0 ─┘
+```
+
+From there either actor can take the lock first. The interpreter only
+needs to explore those choices once. It compares the shared data and
+where each actor stopped, including the local values it still needs.
+Two states with the same count can differ if a caller saved a different
+value of `n`.
+
 ## What a passing test means
 
-No order that the search tried broke an invariant or deadlocked. That
-covers the scenario you wrote, with its actors and inputs, and nothing
-beyond it. A bug that needs a third caller stays hidden in a test with
-two.
+No schedule the search tried broke the invariant or deadlocked.
+`Stats.Complete` tells you whether the search finished. A time limit,
+a path limit or a replay can leave other schedules unexplored. Even a
+complete search covers only the actors, inputs and scheduling points
+in your scenario.
 
-The interpreted runner behind `Check` pauses at synchronization such as
-locks, condition variables, channels and atomics. It treats memory as
-sequentially consistent and, by default, runs ordinary loads and
-stores between those points without pausing. Run `go test -race` as
-well to find data races.
-
-A search can also stop early when it reaches a path or time limit.
-`Check` and `Test` return `Stats`, and `Stats.Complete` reports whether
-every choice was tried. Keep scenarios small, because the number of
-orders grows quickly with each actor and step.
+By default, `Check` interprets your Go source. It can switch actors at
+locks, channel operations and other [scheduling points](docs/model.md#what-runs).
+Ordinary loads and stores between them run together. Also run
+`go test -race` on tests that use real goroutines to check for data races.
 
 ## Where to start
 
-| I want to… | Start with | Guide |
-| --- | --- | --- |
-| Test existing synchronized methods without changing them | `schedtest.Check` | [Interpreted runner](docs/model.md) |
-| Run real goroutines and mark the steps myself | `schedtest.Test` | [Native runner](docs/goroutines.md) |
-| Check concurrent calls against a sequential specification | `linear.Spec` | [Linearizability](docs/linear.md) |
-| Search a large scenario with a fixed layout faster | `schedgen` | [Generated runner](docs/schedgen.md) |
-| Reproduce, shrink or inspect a failure | `-schedtest.replay` | [Replay](docs/replay.md) |
-| Bound a search or make it faster | `schedtest.Options` | [Search options](docs/search.md) |
+Start with `schedtest.Check` and `schedtest.Options{}`. You can test
+existing methods without changing them or generating code.
 
-The three runners explore the same scenarios in different ways.
+| When you want to… | Try |
+| --- | --- |
+| Write a test for your own code | [A first test with Check](docs/first-test.md) |
+| Vary the inputs | [CheckCase](docs/first-test.md#vary-the-input) |
+| Run code the interpreter cannot handle | [Test with real goroutines and explicit steps](docs/goroutines.md) |
+| Check whether overlapping calls returned the right results | [A sequential model with linear.Spec](docs/linear.md) |
+| Reduce search time | [Search options](docs/search.md), then [schedgen](docs/schedgen.md) for a fixed scenario |
 
-- The **interpreted** runner executes your package's source and copies
-  its state at each scheduling point. It needs no changes to your code
-  but supports a [subset of Go](docs/model.md#scope).
-- The **native** runner starts real goroutines and pauses them at steps
-  you mark. It runs any Go code and replays the earlier steps to reach
-  each branch.
-- The **generated** runner uses Go code that `schedgen` writes for a
-  fixed scenario. It is the fastest for small layouts searched many
-  times.
-
-[How the runners fit together](docs/architecture.md) compares them in
-more detail. The [examples](examples/) range from a two-actor counter to
-a row buffer with cancellation and timeouts.
+See the [guide index](docs/README.md) for replay, troubleshooting and
+how the three runners work.
