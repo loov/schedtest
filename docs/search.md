@@ -33,7 +33,7 @@ t.Log(stats.Complete)
 A preemption switches away from an actor that could still run. Blocking
 and completion allow a free switch. This example starts at zero
 preemptions and tries up to two. Coverage tries less frequently visited
-choices first. It counts by actor and label, and includes the source
+choices first. It counts by actor, label and variant, and includes the source
 location when the machine provides one. The seed breaks ties
 reproducibly. For one pass, omit `Iterative`. A nil `PreemptionBound`
 allows any number of preemptions. Use `new(0)` to allow none.
@@ -232,10 +232,9 @@ comparison, `Exhaustive: true` disables state merging.
 Register one `s.Eventually(func() bool { return delivered })` or set
 `plan.Eventually`. Every maximal path must satisfy the predicate initially
 or after some step. A `schedtest.ProgressError` reports a terminal failure
-or a loop with its starting position in `CycleStart`. Native tests
-and generated plans support progress checks. The interpreted runner
-behind `schedtest.Check` rejects `Eventually` during compilation, and
-order reductions reject it at the start of the search.
+or a loop with its starting position in `CycleStart`. The interpreted runner evaluates the
+predicate on saved states, so it must be read-only. Progress checks
+require a search without order reductions.
 
 With `WeakFair: true`, every continuously enabled actor must eventually
 run. Clock advances count as an actor. Fairness requires a finite value

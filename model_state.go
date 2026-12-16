@@ -48,6 +48,7 @@ type program struct {
 	images          []*image
 	pages           map[page]int64
 	blocks          []page
+	eventually      int64
 	checks          []int64
 	checkSites      []string // file:line reported when the check fails
 	entryLabels     []string
@@ -602,6 +603,13 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		defer p.mu.RUnlock()
 		return p.images[state].checkError()
 	}
+	if p.eventually != 0 {
+		m.Eventually = func(state ModelState) bool {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			return p.images[state].evaluate(p.eventually) != 0
+		}
+	}
 	m.Terminal = func(state ModelState) error {
 		p.mu.RLock()
 		defer p.mu.RUnlock()
@@ -644,4 +652,16 @@ func (s *image) terminal() error {
 		}
 	}
 	return nil
+}
+
+// evaluate runs a read-only callback on a saved image. Use a value receiver
+// so a fault in the callback cannot change the saved failure field.
+func (s image) evaluate(fn int64, args ...int64) int64 {
+	v := Executor{image: &s, t: new(thread), check: true}
+	v.invoke(fn, args...)
+	v.run()
+	if s.failure != "" {
+		panic(s.failure)
+	}
+	return v.result
 }

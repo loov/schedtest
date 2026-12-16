@@ -480,6 +480,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 	case "schedtest.History.Begin", "schedtest.History.End":
 		return done(v.operation(a))
+	case "schedtest.Scenario.Eventually":
+		if !v.setup || v.eventually != 0 || a[1] == 0 {
+			panic("register one eventual condition during setup")
+		}
+		v.eventually = a[1]
 	case "schedtest.Scenario.Invariant":
 		if !v.setup {
 			panic("register invariants during setup")
