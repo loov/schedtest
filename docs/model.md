@@ -20,13 +20,19 @@ func (c *counter) add() {
 func TestCounter(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		var c counter
-		s.Group("add", 2, func() { c.add() })
-		s.Invariant(func() bool { return c.n <= 2 })
+		done := 0
+		s.Group("add", 2, func() {
+			c.add()
+			done++
+		})
+		s.Invariant(func() bool { return c.n == done })
 	})
 }
 ```
 
-Import `sync`, `testing` and `github.com/loov/schedtest`. A named setup
+Import `sync`, `testing` and `github.com/loov/schedtest`. The invariant
+runs after each step, and `done` counts the workers that returned, so
+the check fails if an increment goes missing. A named setup
 function also works. Check logs which runner it selects. A registered
 [generated plan](schedgen.md) takes precedence. To force the source
 runner, use `model.Test` from `github.com/loov/schedtest/model`.
@@ -49,8 +55,12 @@ without capturing the loop variable.
 for _, n := range []int{2, 3} {
     model.TestCase(t, n, func(s *schedtest.Scenario, workers int) {
         var c counter
-        s.Group("add", workers, func() { c.add() })
-        s.Invariant(func() bool { return c.n <= workers })
+        done := 0
+        s.Group("add", workers, func() {
+            c.add()
+            done++
+        })
+        s.Invariant(func() bool { return c.n == done })
     })
 }
 ```
