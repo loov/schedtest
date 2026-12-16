@@ -73,7 +73,8 @@ Use `cp.MarshalBinary()` to save the pending branches and visited keys.
 Restore trusted data with `cp.UnmarshalBinary(data)` on a fresh checkpoint
 with the same ID. Change the ID whenever the model or checks change.
 Only the time and path budgets may change between chunks. Failed searches
-and iterative passes cannot resume.
+and iterative passes cannot resume. Omit the checkpoint when replaying
+a schedule with `Options.Schedule` or `-schedtest.replay`.
 
 A scenario on the [interpreted runner](model.md) numbers its states
 inside the machine that visited them. Resume it with the same `Machine` value in the same process.

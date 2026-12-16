@@ -83,6 +83,20 @@ func TestResumeCheckpoint(t *testing.T) {
 	}
 }
 
+func TestCheckpointRejectsReplay(t *testing.T) {
+	previous := *replayFlag
+	t.Cleanup(func() { *replayFlag = previous })
+	m := twoWriters()
+	cp := &Checkpoint{ID: "two:v1"}
+	for _, tt := range []struct{ schedule, flag string }{{"0", ""}, {"", "0"}} {
+		*replayFlag = tt.flag
+		st, err := m.Explore(Options{Checkpoint: cp, Schedule: tt.schedule})
+		if err == nil || !strings.Contains(err.Error(), "checkpoint") || st != (Stats{}) || cp.data.Version != 0 {
+			t.Errorf("schedule %q, replay flag %q: %v, %v", tt.schedule, tt.flag, st, err)
+		}
+	}
+}
+
 func TestIterativePreemption(t *testing.T) {
 	m := twoWriters()
 	var paths []string

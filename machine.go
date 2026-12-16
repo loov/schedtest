@@ -108,6 +108,9 @@ type traversal[S comparable] struct {
 // an error before the search starts.
 func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	opts.defaults()
+	if opts.Checkpoint != nil && opts.Schedule != "" {
+		return Stats{}, fmt.Errorf("schedtest: cannot combine a checkpoint with schedule replay")
+	}
 	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
 		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
 	}
