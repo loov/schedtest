@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
+	resliced     [types.UnsafePointer + 1]bool
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
 	functions    []*ssa.Function
@@ -97,12 +99,18 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					a.hasBacking = true
 					a.boxType(box)
 				}
+				if sub, ok := ins.(*ssa.Slice); ok {
+					a.noteReslice(sub)
+				}
 				if conv, ok := ins.(*ssa.Convert); ok {
 					if t := pointerCast(conv); t != nil {
 						if pointer != nil && !types.Identical(pointer, t) {
 							report("unsafe.Pointer conversions require a single pointer type")
 						}
 						pointer = t
+						for i := range a.resliced {
+							a.resliced[i] = true
+						}
 					}
 				}
 				if reason := unsupported(ins); reason != "" {
@@ -217,6 +225,21 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		return a, fmt.Errorf("model: %s", strings.Join(slices.Compact(issues), "\n"))
 	}
 	return a, nil
+}
+
+// A slice ending at zero or at the current length cannot expose spare
+// capacity. Any other explicit upper bound may do so through an alias.
+func (a *analysis) noteReslice(sub *ssa.Slice) {
+	sl, ok := sub.X.Type().Underlying().(*types.Slice)
+	if !ok || sub.High == nil {
+		return
+	}
+	if limit, ok := sub.High.(*ssa.Const); ok && constant.Sign(limit.Value) == 0 {
+		return
+	}
+	if elem, ok := sl.Elem().Underlying().(*types.Basic); ok {
+		a.resliced[elem.Kind()] = true
+	}
 }
 
 // pointerCast flags conversions that would reinterpret the model's word

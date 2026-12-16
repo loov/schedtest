@@ -108,6 +108,12 @@ equivalent heaps compare equal across allocation orders. Collection
 follows map values, buffered channel elements and interface receivers.
 Canceled contexts leave the active deadline list.
 
+For dynamic scalar slices, the collector tracks the furthest element
+reachable through any live slice. It clears the remaining capacity if
+no reachable operation can extend a slice of that element kind by
+reslicing. Append overwrites these words before use. An interior
+pointer keeps the entire allocation live. Capacity stays unchanged.
+
 A pending timer keeps its callback alive even after the caller drops
 the handle. A stopped or expired timer can be reset through a live
 handle. Its channel may also outlive the handle. The collector traces

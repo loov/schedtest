@@ -28,10 +28,15 @@ func (v *Executor) allocate(size int64, elem types.Type) int64 {
 	return base
 }
 
+// heapRef records how many words a reference can read. A negative length
+// keeps the entire object, including through interior pointers.
+type heapRef struct{ addr, words int64 }
+
 // traceBuffers holds reusable work space for tracing a successor's heap.
 type traceBuffers struct {
 	work                          workspace
-	forwarded, data, refs, layout []int64
+	forwarded, data, live, layout []int64
+	refs                          []heapRef
 	order, pendingTimers          []int
 }
 
@@ -46,17 +51,31 @@ type collector struct {
 
 // address relocates a pointer while preserving its offset within the object.
 func (g *collector) address(addr int64) int64 {
+	return g.relocate(addr, -1)
+}
+
+func (g *collector) relocate(addr, words int64) int64 {
 	if addr < g.fixedEnd || addr >= stackBase {
 		return addr
 	}
 	if g.recording {
-		g.refs = append(g.refs, addr)
+		g.refs = append(g.refs, heapRef{addr, words})
 	}
 	i := sort.Search(len(g.objects), func(i int) bool { return g.objects[i].base > addr }) - 1
 	if i < 0 || addr >= g.size {
 		panic("invalid heap reference")
 	}
 	obj := g.objects[i]
+	if words >= 0 {
+		if _, scalar := obj.elem.Underlying().(*types.Basic); !scalar {
+			words = -1
+		}
+	}
+	if words < 0 {
+		g.live[i] = obj.size
+	} else {
+		g.live[i] = max(g.live[i], addr-obj.base+words)
+	}
 	if g.forwarded[i] == 0 {
 		g.forwarded[i] = g.fixedEnd + int64(len(g.data))
 		g.order = append(g.order, i)
@@ -171,7 +190,13 @@ func (g *collector) fields(t types.Type, data []int64) {
 			header := g.values[data[0]]
 			base := int64(-1)
 			if header[2] > 0 {
-				base = g.address(header[0])
+				// Append overwrites spare capacity. Keep it when a reslice
+				// can expose it, or another reference reaches further.
+				words := int64(-1)
+				if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() != types.UnsafePointer && !g.resliced[b.Kind()] {
+					words = header[1]
+				}
+				base = g.relocate(header[0], words)
 			}
 			data[0] = g.pack(base, header[1], header[2])
 		}
@@ -347,6 +372,8 @@ func (s *image) collect() int64 {
 	g := collector{image: s, traceBuffers: &s.trace}
 	g.forwarded = slices.Grow(g.forwarded[:0], len(s.objects))[:len(s.objects)]
 	clear(g.forwarded)
+	g.live = slices.Grow(g.live[:0], len(s.objects))[:len(s.objects)]
+	clear(g.live)
 	g.order, g.layout = g.order[:0], g.layout[:0]
 	// scan holds slices into data while address appends reachable objects.
 	g.data = slices.Grow(g.data[:0], int(s.size-s.fixedEnd))
@@ -377,8 +404,8 @@ func (s *image) collect() int64 {
 			refs, seen := s.frameRefs[actor.frameID]
 			if seen {
 				moved := false
-				for _, addr := range refs {
-					if g.address(addr) != addr {
+				for _, ref := range refs {
+					if g.relocate(ref.addr, ref.words) != ref.addr {
 						moved = true
 					}
 				}
@@ -422,6 +449,10 @@ func (s *image) collect() int64 {
 		for _, i := range g.order {
 			obj := s.objects[i]
 			g.layout = append(g.layout, obj.size, s.layoutID(obj.elem))
+			if g.live[i] < obj.size {
+				start := g.forwarded[i] - s.fixedEnd
+				clear(g.data[start+g.live[i] : start+obj.size])
+			}
 		}
 		layout = s.pack(g.layout...)
 		objects := s.objectLayouts[layout]
