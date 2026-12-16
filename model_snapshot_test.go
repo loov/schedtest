@@ -31,7 +31,6 @@ func TestSnapshotViews(t *testing.T) {
 	p := &program{
 		actorCount:    2,
 		actorIDs:      make(map[actorKey]uint32),
-		states:        make(map[string]ModelState),
 		strings:       make(map[string]int64),
 		objectLayouts: map[int64][]object{0: {{base: 1, size: 2}}},
 		fixed:         1,
@@ -84,7 +83,7 @@ func TestSnapshotViews(t *testing.T) {
 			t.Fatal(id, got)
 		}
 	}
-	if len(p.copies) != 0 || len(p.states) != 3 || len(p.savedActors) != 4 {
+	if len(p.copies) != 0 || p.states.count != 3 || len(p.savedActors) != 4 {
 		t.Fatal("unexpected snapshot retention")
 	}
 }
@@ -147,7 +146,6 @@ func TestObjectBufferReuse(t *testing.T) {
 
 func TestSnapshotChunks(t *testing.T) {
 	p := &program{
-		states:  make(map[string]ModelState),
 		strings: make(map[string]int64),
 	}
 	s := &image{program: p}
@@ -163,6 +161,41 @@ func TestSnapshotChunks(t *testing.T) {
 		v := p.view(id)
 		if v.now != int64(i) || v.freeze() != id {
 			t.Fatalf("snapshot %d changed after growing the index", i)
+		}
+	}
+}
+
+func TestSnapshotIndexCollisions(t *testing.T) {
+	var index snapshotIndex
+	// Force one probe sequence to wrap around the table on every resize.
+	const hash = ^uint32(0)
+	var buf [2]byte
+	const n = 4*snapshotChunk + 1
+	for i := range n {
+		buf = [2]byte{byte(i), byte(i >> 8)}
+		if id, added := index.intern(buf[:], hash); !added || int(id) != i {
+			t.Fatalf("insert %d returned %d, %v", i, id, added)
+		}
+		if id, added := index.intern([]byte{0, 0}, hash); added || id != 0 {
+			t.Fatalf("lookup of first key after %d returned %d, %v", i, id, added)
+		}
+	}
+	for i := range n {
+		key := []byte{byte(i), byte(i >> 8)}
+		if id, added := index.intern(key, hash); added || int(id) != i {
+			t.Fatalf("lookup %d returned %d, %v", i, id, added)
+		}
+	}
+}
+
+func TestSnapshotIndexZeroHash(t *testing.T) {
+	var index snapshotIndex
+	for i, key := range [][]byte{nil, {0}, make([]byte, 1<<17)} {
+		if id, added := index.intern(key, 0); !added || int(id) != i {
+			t.Fatal(id, added)
+		}
+		if id, added := index.intern(key, 0); added || int(id) != i {
+			t.Fatal(id, added)
 		}
 	}
 }

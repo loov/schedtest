@@ -143,6 +143,11 @@ stack and its wait and join addresses. Actors share immutable frames.
 Each suspension point stores one base register set. Sparse changes
 refer directly to that base.
 
+The interpreter appends keys to byte buffers in groups of 256 states.
+A hash table maps 32-bit fingerprints to candidate state IDs. A lookup
+compares the full key before reusing an ID. Growing the table moves
+only fingerprints and IDs.
+
 The interpreter keeps two decoded states for stepping and comparing
 neighbors. Backtracking or replay can reload any earlier state by ID.
 Keys, actor records, pages and other interned values stay in the machine

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"encoding/binary"
+	"hash/maphash"
 	"reflect"
 )
 
@@ -26,10 +27,6 @@ func (p *program) actorID(t *thread) uint32 {
 	return id
 }
 
-// Grow the reverse index in chunks so adding a state never copies the
-// string headers of all earlier states.
-const snapshotChunk = 256
-
 // freeze returns a state ID, reusing an existing snapshot when the runner
 // merges states.
 func (s *image) freeze() ModelState {
@@ -40,21 +37,11 @@ func (s *image) freeze() ModelState {
 		return s.record()
 	}
 	k := s.snapshotKey(s.seal())
-	if id, ok := s.states[string(k)]; ok {
-		return id
+	id, added := s.states.intern(k, uint32(maphash.Bytes(seed, k)))
+	if added {
+		indexBytes := reflect.TypeFor[snapshotSlot]().Size() + reflect.TypeFor[int]().Size()
+		s.retained += int64(len(k)) + int64(indexBytes)
 	}
-	id := ModelState(len(s.states))
-	if int(id) != len(s.states) {
-		panic("too many model states")
-	}
-	key := string(k)
-	if id%snapshotChunk == 0 {
-		s.keys = append(s.keys, make([]string, 0, snapshotChunk))
-	}
-	chunk := id / snapshotChunk
-	s.keys[chunk] = append(s.keys[chunk], key)
-	s.states[key] = id
-	s.retained += int64(len(key)) + int64(reflect.TypeFor[string]().Size())
 	return id
 }
 
@@ -105,7 +92,7 @@ func (p *program) view(id ModelState) *image {
 		p.recent ^= 1
 		v = &p.views[p.recent]
 		if !v.valid || v.id != id {
-			v.decode(p, p.keys[id/snapshotChunk][id%snapshotChunk])
+			v.decode(p, p.states.key(id))
 			v.id, v.valid = id, true
 		}
 	}
@@ -114,8 +101,7 @@ func (p *program) view(id ModelState) *image {
 
 // decode reverses snapshotKey for paged snapshots. A flat symmetry walk
 // only needs equality and never enters the state ID table.
-func (s *image) decode(p *program, key string) {
-	data := []byte(key)
+func (s *image) decode(p *program, data []byte) {
 	read := func() int64 {
 		n, size := binary.Uvarint(data)
 		if size <= 0 {

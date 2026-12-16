@@ -49,9 +49,8 @@ type program struct {
 	receivers       map[*ssa.Global]int64
 	globalValues    map[*ssa.Global]int64
 	sentinels       map[*ssa.Global]int64
-	states          map[string]ModelState
+	states          snapshotIndex
 	copies          []*image // full-copy reference runner
-	keys            [][]string
 	actorCount      int
 	views           [2]snapshotView
 	recent          int
@@ -426,7 +425,6 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		tuples:        map[string]int64{},
 		values:        [][]int64{nil},
 		sentinels:     map[*ssa.Global]int64{},
-		states:        map[string]ModelState{},
 		pages:         map[page]int64{},
 	}
 	p.labels = make(map[int64]string)
