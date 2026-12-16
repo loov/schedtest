@@ -10,6 +10,8 @@ import (
 // (negative for Join) and links to the underlying errors.
 const errorTag int64 = -2 * stackBase
 
+// newError allocates a distinct error node and uses a negative child count for
+// errors.Join.
 func (v *Executor) newError(msg int64, join bool, children []int64) int64 {
 	n := int64(len(children))
 	a := v.backingStore(2+n, errorStorage, nil)
@@ -24,6 +26,7 @@ func (v *Executor) newError(msg int64, join bool, children []int64) int64 {
 	return errorTag - a
 }
 
+// errorText recovers the stored message or the text of a known sentinel.
 func (v *Executor) errorText(x int64) string {
 	switch x {
 	case canceled:
@@ -60,6 +63,7 @@ func (v *Executor) errorText(x int64) string {
 	panic("error text unavailable for opaque error")
 }
 
+// errorIs searches the wrapped error tree for the target identity.
 func (v *Executor) errorIs(err, target int64) bool {
 	if err == target {
 		return true
@@ -83,6 +87,7 @@ func (v *Executor) errorIs(err, target int64) bool {
 	return false
 }
 
+// combineErrors models errors.Join and the single-%w form of fmt.Errorf.
 func (v *Executor) combineErrors(name string, args []ssa.Value) int64 {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	if name == "fmt.Errorf" {

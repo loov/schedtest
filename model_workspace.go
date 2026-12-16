@@ -2,9 +2,9 @@ package schedtest
 
 import "slices"
 
-// A serial walk uses one mutable stack between gates. save interns the
-// live values before the next actor starts, so each call depth can reuse
-// its register file. Invariants and timer callbacks have separate stacks.
+// workspace reuses one mutable stack per serial walk. Each gate saves live
+// values before the next actor starts. Invariants and timer callbacks use
+// separate stacks.
 type workspace struct {
 	cache     transitions
 	starts    []bool
@@ -19,6 +19,7 @@ type workspace struct {
 	stack     []int64
 }
 
+// regs returns reusable register storage for one call depth.
 func (w *workspace) regs(depth, n int) []int64 {
 	if w == nil {
 		return make([]int64, n)
@@ -32,6 +33,7 @@ func (w *workspace) regs(depth, n int) []int64 {
 	return data
 }
 
+// restore expands a suspended thread's live registers into the workspace.
 func (w *workspace) restore(t *thread) {
 	w.frames = append(w.frames[:0], t.frames...)
 	w.stack = append(w.stack[:0], t.stack...)
@@ -46,8 +48,8 @@ func (w *workspace) restore(t *thread) {
 	}
 }
 
-// For small heaps a contiguous copy per depth is cheaper than interning
-// pages that will only live until the next backtrack.
+// fork copies a small heap into the next depth's storage to avoid interning
+// pages that would live only until backtracking.
 func (w *workspace) fork(dst, src *image) {
 	actors := append(dst.actors[:0], src.actors...)
 	timers := append(dst.timers[:0], src.timers...)

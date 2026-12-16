@@ -9,6 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// initializer records the package initialization steps the model can reproduce
+// for one global.
 type initializer struct {
 	global   *ssa.Global
 	value    *ssa.Const
@@ -17,6 +19,8 @@ type initializer struct {
 	receiver bool
 }
 
+// global reports whether g has a known identity or a reproducible initial
+// value.
 func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	g.Pkg.Build()
 	if isSentinel(g) || (slices.Contains(cfg.Sentinels, g.String()) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type())) {
@@ -50,8 +54,8 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	return true
 }
 
-// Only accept a direct initializer and an optional unconditional close.
-// A helper that references this variable could change its initial value.
+// scan allows a direct initializer and an optional unconditional close. A
+// helper with access to the global could change its initial value.
 func (init *initializer) scan(fn *ssa.Function, seen map[*ssa.Function]bool) bool {
 	if fn == nil || seen[fn] {
 		return true
@@ -79,6 +83,8 @@ func (init *initializer) scan(fn *ssa.Function, seen map[*ssa.Function]bool) boo
 	return true
 }
 
+// accept checks one use of the global and records any store or close it
+// permits.
 func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 	switch op := ins.(type) {
 	case *ssa.Store:
@@ -124,6 +130,8 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 	return false
 }
 
+// initGlobals recreates accepted package initializers in the scenario's own
+// memory.
 func (v *Executor) initGlobals() {
 	if len(v.globals) == 0 {
 		return
@@ -152,8 +160,8 @@ func (v *Executor) initGlobals() {
 	}
 }
 
-// Resolve a package function initialized directly or via an unconditional
-// one-argument registration function called from a package initializer.
+// functionInitializer resolves a function assigned directly or registered by
+// an unconditional one-argument call during package initialization.
 func functionInitializer(g *ssa.Global) *ssa.Function {
 	var result *ssa.Function
 	for _, pkg := range g.Pkg.Prog.AllPackages() {
@@ -199,8 +207,8 @@ func functionInitializer(g *ssa.Global) *ssa.Function {
 	return result
 }
 
-// A replacement may take the address of a constant-initialized receiver.
-// Keep the address stable and reject writes through any alias.
+// replacedReceiver checks whether a replacement can use the stable address of
+// a constant-initialized receiver. Writes through aliases make this unsafe.
 func (a *analysis) replacedReceiver(ins ssa.Instruction, g *ssa.Global, cfg ModelConfig) bool {
 	c, ok := ins.(*ssa.Call)
 	if !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != g {

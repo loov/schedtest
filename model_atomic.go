@@ -7,8 +7,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Use one operation for both atomic.AddUint32 and (*atomic.Uint32).Add.
-// The suffix determines the word width and whether the GC must trace it.
+// atomicName maps functions and methods to the same operation. The suffix
+// tells the interpreter how wide the value is and whether to trace it.
 func atomicName(fn *ssa.Function) string {
 	name := fn.Name()
 	if r := fn.Signature.Recv(); r != nil {
@@ -29,6 +29,8 @@ func atomicName(fn *ssa.Function) string {
 	return ""
 }
 
+// atomic parks before the operation and reports whether the caller must retry
+// it.
 func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 	if !v.setup && !v.check && v.park(name, 1) {
 		return 0, true
@@ -80,6 +82,8 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 	return result, false
 }
 
+// atomicWord applies the signed or unsigned truncation required by a 32-bit
+// atomic.
 func atomicWord(name string, x int64) int64 {
 	if strings.HasSuffix(name, "Int32") {
 		return int64(int32(x))

@@ -12,6 +12,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// analysis records the functions, globals and call targets reachable from a
+// scenario.
 type analysis struct {
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
@@ -32,8 +34,8 @@ type analysis struct {
 	replacements map[*ssa.Function]*ssa.Function
 }
 
-// Walk function operands as well as direct calls. This follows closures
-// registered as actors, invariants, timer callbacks and method values.
+// analyze follows function operands as well as direct calls to find actors,
+// invariants, timer callbacks and bound methods.
 func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	a.yields = map[*ssa.Function]bool{}
@@ -214,8 +216,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	return a, nil
 }
 
-// The copied heap uses word offsets, so pointer arithmetic and
-// reinterpreting one object layout as another are invalid.
+// pointerCast flags conversions that would reinterpret the model's word
+// offsets as byte offsets or a different object layout.
 func pointerCast(i *ssa.Convert) types.Type {
 	from, to := i.X.Type().Underlying(), i.Type().Underlying()
 	if to == types.Typ[types.UnsafePointer] {
@@ -229,6 +231,8 @@ func pointerCast(i *ssa.Convert) types.Type {
 	return nil
 }
 
+// unsupported describes why the interpreter cannot execute ins, or returns an
+// empty string.
 func unsupported(ins ssa.Instruction) string {
 	switch i := ins.(type) {
 	case *ssa.Range:
@@ -299,6 +303,8 @@ func unsupported(ins ssa.Instruction) string {
 	return "unsupported instruction " + ins.String()
 }
 
+// interfaceIssue reports uses of a boxed value that the model cannot
+// represent.
 func interfaceIssue(i *ssa.MakeInterface) string {
 	if special(i.Type()) == "context.Context" {
 		return "use a modeled context constructor"
@@ -334,8 +340,8 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 	return "unsupported interface conversion " + i.String()
 }
 
-// Variadic arguments are stored into a compiler-created array before
-// the call. Accept boxing only for a recognized consumer of that array.
+// varargCall traces a boxed argument through the compiler's variadic array to
+// check which function consumes it.
 func varargCall(store *ssa.Store) string {
 	idx, ok := store.Addr.(*ssa.IndexAddr)
 	if !ok {

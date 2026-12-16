@@ -8,6 +8,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// testHandle recognizes a testing.T handle even when captured through a
+// pointer.
 func testHandle(t types.Type) bool {
 	if ptr, ok := t.(*types.Pointer); ok {
 		if inner, ok := ptr.Elem().(*types.Pointer); ok {
@@ -18,8 +20,8 @@ func testHandle(t types.Type) bool {
 	return false
 }
 
-// A captured *testing.T is a marker. Calls on it report a failure in
-// the simulated actor and never invoke the host test during a replay.
+// handle stands in for a captured *testing.T so replay can record a failure
+// without calling the host test.
 func (v *Executor) handle(t types.Type) int64 {
 	elem := t.(*types.Pointer).Elem()
 	addr := v.allocate(1, elem)
@@ -29,6 +31,8 @@ func (v *Executor) handle(t types.Type) int64 {
 	return addr
 }
 
+// assertion reports whether a call can fail the current actor through
+// testing.T or Actor.
 func assertion(name string) bool {
 	switch name {
 	case "testing.common.Fatal", "testing.common.Fatalf", "testing.common.Error", "testing.common.Errorf",
@@ -38,6 +42,7 @@ func assertion(name string) bool {
 	return false
 }
 
+// boxed tags an interface value for dispatch or for formatting an assertion.
 func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 	x := v.eval(i.X)
 	if id := v.box[i]; id != 0 {
@@ -52,6 +57,7 @@ func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 	return x
 }
 
+// assertionMessage formats a failure from the actor's saved arguments.
 func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	values := make([]any, n)

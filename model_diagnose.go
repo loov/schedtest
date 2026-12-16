@@ -12,8 +12,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Debug references describe source variables without making their
-// operands live. A register may have several names after SSA folding.
+// sourceNames associates debug references with registers without extending
+// their lifetimes. SSA folding can give one register several names.
 func (f *function) sourceNames() {
 	f.names = make([]string, len(f.slots))
 	for value, slot := range f.slots {
@@ -37,6 +37,7 @@ func (f *function) sourceNames() {
 	}
 }
 
+// display formats a register word using its Go type.
 func (p *program) display(t types.Type, x int64) string {
 	if b, ok := t.Underlying().(*types.Basic); ok {
 		switch {
@@ -51,8 +52,7 @@ func (p *program) display(t types.Type, x int64) string {
 	return strconv.FormatInt(x, 10)
 }
 
-// Source text is needed only for a replay. A moved or missing file
-// should leave the location and live values usable.
+// source reads a replay site's source line when the file is still available.
 func (p *program) source(f *frame) string {
 	pos := f.position()
 	if p.sources == nil {
@@ -70,6 +70,7 @@ func (p *program) source(f *frame) string {
 	return strings.TrimSpace(lines[pos.Line-1])
 }
 
+// stack renders the actor's call sites and live values for a failure report.
 func (s *image) stack(t *thread) string {
 	if t.frameID != 0 {
 		live := t.clone()
@@ -101,6 +102,8 @@ func (s *image) stack(t *thread) string {
 	return b.String()
 }
 
+// fieldAt resolves a word offset to a field or array path and its element
+// type.
 func fieldAt(t types.Type, offset int64) (string, types.Type) {
 	if width(t) == 1 {
 		return "", t
@@ -123,8 +126,8 @@ func fieldAt(t types.Type, offset int64) (string, types.Type) {
 	return "", t
 }
 
-// Report differences only during diagnostic replay. Setup addresses
-// are stable. Dynamically allocated objects can move between steps.
+// changes compares setup objects during diagnostic replay. Their addresses
+// stay fixed while later allocations can move between steps.
 func (p *program) changes(before, after ModelState) []Change {
 	p.mu.Lock()
 	defer p.mu.Unlock()

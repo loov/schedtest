@@ -8,6 +8,7 @@ import (
 
 const spawnBuiltin = "go builtin"
 
+// child registers a thread during setup or adds it to the running scenario.
 func (s *image) child(t thread) {
 	if s.tracking != nil {
 		s.tracking.Unknown = true
@@ -28,6 +29,8 @@ func (s *image) child(t thread) {
 	s.failure = fmt.Sprintf("model: exceeded %d concurrent goroutines", s.children)
 }
 
+// spawn starts a closure as a new actor with an optional WaitGroup to release
+// on exit.
 func (v *Executor) spawn(fn int64, args []int64, join int64) {
 	if v.check {
 		panic("go in invariant")
@@ -38,6 +41,8 @@ func (v *Executor) spawn(fn int64, args []int64, join int64) {
 	v.child(t)
 }
 
+// startGo captures a go statement's arguments in the parent before launching
+// its child.
 func (v *Executor) startGo(c *ssa.CallCommon) {
 	if v.check {
 		panic("go in invariant")
@@ -63,6 +68,8 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 	v.spawn(v.eval(c.Value), v.args(c.Args), 0)
 }
 
+// runBuiltin executes a go statement's built-in or modeled call in the child
+// actor.
 func (v *Executor) runBuiltin() {
 	defer func() {
 		if e := recover(); e != nil {

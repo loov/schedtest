@@ -33,8 +33,11 @@ type Executor struct {
 	result                 int64
 }
 
+// top returns the active call frame of a running thread.
 func (t *thread) top() *frame { return &t.frames[len(t.frames)-1] }
 
+// site identifies the current instruction or the gate where the actor is
+// waiting.
 func (t *thread) site() string {
 	if len(t.frames) == 0 {
 		return t.gate
@@ -42,6 +45,7 @@ func (t *thread) site() string {
 	return t.top().site()
 }
 
+// position locates the current instruction in the original Go source.
 func (f *frame) position() token.Position {
 	pos := f.fn.Prog.Fset.Position(f.fn.Pos())
 	if f.pc < len(f.code) && f.code[f.pc].Pos().IsValid() {
@@ -50,11 +54,13 @@ func (f *frame) position() token.Position {
 	return pos
 }
 
+// site formats the file, line and function for a trace.
 func (f *frame) site() string {
 	pos := f.position()
 	return fmt.Sprintf("%s:%d %s", filepath.Base(pos.Filename), pos.Line, f.fn.Name())
 }
 
+// push starts a call with args in the callee's registers.
 func (v *Executor) push(f *function, args []int64) {
 	if len(v.t.frames) > 128 {
 		panic("model call depth exceeded")
@@ -70,6 +76,8 @@ func (v *Executor) push(f *function, args []int64) {
 	}
 }
 
+// invoke calls a closure with its captured values before the explicit
+// arguments.
 func (v *Executor) invoke(fn int64, args ...int64) {
 	if fn == 0 {
 		panic("nil function")
@@ -78,9 +86,12 @@ func (v *Executor) invoke(fn int64, args ...int64) {
 	v.push(v.list[closure[0]], append(closure[1:len(closure):len(closure)], args...))
 }
 
+// args evaluates the call operands in order.
 func (v *Executor) args(xs []ssa.Value) []int64 {
 	return v.arguments(nil, xs)
 }
+
+// arguments appends the evaluated operands to dst.
 func (v *Executor) arguments(dst []int64, xs []ssa.Value) []int64 {
 	for _, x := range xs {
 		dst = append(dst, v.eval(x))
@@ -88,6 +99,7 @@ func (v *Executor) arguments(dst []int64, xs []ssa.Value) []int64 {
 	return dst
 }
 
+// constant encodes an SSA constant as a register word.
 func (p *program) constant(x *ssa.Const) int64 {
 	if x.IsNil() || x.Value == nil {
 		return 0
@@ -108,6 +120,7 @@ func (p *program) constant(x *ssa.Const) int64 {
 	panic("unsupported constant " + x.String())
 }
 
+// eval reads a value from the active frame or the program's constants.
 func (v *Executor) eval(x ssa.Value) int64 {
 	switch x := x.(type) {
 	case *ssa.Const:
@@ -128,6 +141,7 @@ func (v *Executor) eval(x ssa.Value) int64 {
 	return f.regs[i]
 }
 
+// boolWord encodes true as one and false as zero.
 func boolWord(b bool) int64 {
 	if b {
 		return 1
@@ -135,6 +149,7 @@ func boolWord(b bool) int64 {
 	return 0
 }
 
+// narrow truncates an integer to the width and signedness of t.
 func narrow(x int64, t types.Type) int64 {
 	if b, ok := t.Underlying().(*types.Basic); ok {
 		switch b.Kind() {
@@ -155,6 +170,7 @@ func narrow(x int64, t types.Type) int64 {
 	return x
 }
 
+// binary evaluates a binary operation using the operands' Go types.
 func (v *Executor) binary(i *ssa.BinOp) int64 {
 	x, y := v.eval(i.X), v.eval(i.Y)
 	switch i.Op {
@@ -200,6 +216,7 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 	return integer(i.Op, x, y)
 }
 
+// integer applies an integer operator to two register words.
 func integer(op token.Token, x, y int64) int64 {
 	switch op {
 	case token.LSS:
@@ -236,8 +253,8 @@ func integer(op token.Token, x, y int64) int64 {
 	panic("unsupported operator " + op.String())
 }
 
-// A branch assigns all phi values simultaneously, including loop-carried
-// values that swap registers.
+// branch stages all phi inputs before assigning registers so a loop edge can
+// swap two values.
 func (v *Executor) branch(from, to *ssa.BasicBlock) {
 	f := v.t.top()
 	pred := 0
@@ -259,8 +276,8 @@ func (v *Executor) branch(from, to *ssa.BasicBlock) {
 	f.pc = f.start[to] + len(values)
 }
 
-// Use the SSA allocation decision for locals. Resolving the pointer at
-// the access also covers aliases passed through calls and slice elements.
+// memoryGate uses the SSA allocation decision for locals and resolves the
+// address at each access to catch aliases through calls and slice elements.
 func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	var ptr ssa.Value
 	var kind string
@@ -289,6 +306,7 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	return false
 }
 
+// run executes the current actor until it parks or exits.
 func (v *Executor) run() {
 	defer func() {
 		if e := recover(); e != nil {
@@ -520,6 +538,7 @@ func (v *Executor) run() {
 	}
 }
 
+// value evaluates an SSA instruction that produces a register value.
 func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	switch i := x.(type) {
 	case *ssa.Alloc:
@@ -680,6 +699,8 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	panic(fmt.Sprintf("unsupported %T: %s", x, x))
 }
 
+// slice decodes a slice into its base address, length, capacity and element
+// width.
 func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
 	id := v.eval(x)
 	switch t := x.Type().Underlying().(type) {

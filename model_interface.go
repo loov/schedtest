@@ -10,11 +10,14 @@ import (
 // out of comparisons of scalar Go fields between independently interned heaps.
 var opaque = types.NewPointer(types.Typ[types.Int64])
 
+// dispatch pairs a concrete receiver type with the methods the scenario can
+// invoke.
 type dispatch struct {
 	typ     types.Type
 	methods map[string]*ssa.Function
 }
 
+// boxType assigns a shared dispatch table to all boxes of the same Go type.
 func (a *analysis) boxType(i *ssa.MakeInterface) {
 	t := i.X.Type()
 	id := 0
@@ -31,8 +34,8 @@ func (a *analysis) boxType(i *ssa.MakeInterface) {
 	a.box[i] = int64(id)
 }
 
-// Discover only the methods invoked through reachable interfaces. A
-// type assertion alone need not pull in every method on the receiver.
+// resolveMethods follows methods invoked through reachable interfaces. A type
+// assertion alone needs no method bodies.
 func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string)) []string {
 	var issues []string
 	for {
@@ -72,6 +75,7 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 	}
 }
 
+// method resolves an interface call and prepares its receiver and arguments.
 func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	x := v.eval(c.Value)
 	if x == 0 {
@@ -85,9 +89,8 @@ func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	return v.pack(v.function(fn).id), v.arguments([]int64{box[1]}, c.Args)
 }
 
-// Empty interfaces passed to modeled value APIs need the same dynamic
-// type tag as interface method receivers. Scenario callbacks and assertion
-// arguments have their own calling conventions.
+// dynamicBox identifies values that need a concrete type tag for a modeled
+// API. Callbacks and assertion arguments use their own encodings.
 func dynamicBox(i *ssa.MakeInterface) bool {
 	for _, use := range *i.Referrers() {
 		switch ref := use.(type) {
@@ -102,6 +105,7 @@ func dynamicBox(i *ssa.MakeInterface) bool {
 	return true
 }
 
+// dynamicType reads the concrete type tag from a boxed interface value.
 func (v *Executor) dynamicType(x int64) int64 {
 	if x >= -stackBase {
 		panic("missing dynamic type")
@@ -109,6 +113,7 @@ func (v *Executor) dynamicType(x int64) int64 {
 	return v.values[-stackBase-x][0]
 }
 
+// boxed relocates an interface payload or error node and preserves its tag.
 func (g *collector) boxed(x int64) int64 {
 	if x < errorTag {
 		return errorTag - g.address(errorTag-x)

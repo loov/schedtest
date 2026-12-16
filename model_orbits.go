@@ -1,8 +1,7 @@
 package schedtest
 
-// A sorted lane list has many repeated prefixes and suffixes. Intern
-// each half independently and store 64 prefixes per bitmap. A hit
-// requires exact equality of both halves and the shared memory ID.
+// orbitSet interns the repeated halves of sorted lane lists separately. Each
+// bitmap covers 64 prefixes for one suffix and shared memory ID.
 type orbitSet struct {
 	suffixes, prefixes map[string]uint64
 	blocks             map[uint64]uint64
@@ -10,6 +9,8 @@ type orbitSet struct {
 	bytes              int64
 }
 
+// newOrbitSet allocates separate indexes for lane halves and full snapshot
+// keys.
 func newOrbitSet() *orbitSet {
 	return &orbitSet{
 		suffixes: make(map[string]uint64), prefixes: make(map[string]uint64),
@@ -17,6 +18,7 @@ func newOrbitSet() *orbitSet {
 	}
 }
 
+// half interns a prefix or suffix and counts its storage once.
 func (o *orbitSet) half(halves map[string]uint64, key []byte) uint64 {
 	if id, ok := halves[string(key)]; ok {
 		return id
@@ -27,6 +29,8 @@ func (o *orbitSet) half(halves map[string]uint64, key []byte) uint64 {
 	return id
 }
 
+// visit marks a lane arrangement and shared state as seen and reports a prior
+// visit.
 func (o *orbitSet) visit(p *program, key []int64) bool {
 	n := len(key) - 1
 	suffix := o.half(o.suffixes, p.key(key[n/2:n]))
@@ -49,6 +53,7 @@ func (o *orbitSet) visit(p *program, key []int64) bool {
 	return false
 }
 
+// snapshot records a full key and reports whether it was already present.
 func (o *orbitSet) snapshot(key []byte) bool {
 	if _, ok := o.full[string(key)]; ok {
 		return true

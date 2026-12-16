@@ -22,8 +22,9 @@ const (
 	deadlineExceeded int64 = -2
 )
 
-// Value contexts inherit cancellation. WithoutCancel keeps the value
-// chain but has no key, deadline or cancellation source.
+// wrapContext keeps the parent's values. A value wrapper inherits
+// cancellation, while WithoutCancel drops the deadline and cancellation
+// source.
 func (v *Executor) wrapContext(parent, key, value int64) int64 {
 	if parent == 0 {
 		panic("nil parent context")
@@ -35,6 +36,8 @@ func (v *Executor) wrapContext(parent, key, value int64) int64 {
 	return a
 }
 
+// cancelSource follows value wrappers to the context that supplies
+// cancellation.
 func (s *image) cancelSource(a int64) int64 {
 	for a > 0 && s.load(a+ctxKey) != 0 {
 		a = s.load(a + ctxParent)
@@ -42,6 +45,7 @@ func (s *image) cancelSource(a int64) int64 {
 	return a
 }
 
+// contextValue returns the nearest binding for key in the parent chain.
 func (v *Executor) contextValue(a, key int64) int64 {
 	if a == 0 {
 		panic("nil context")
@@ -57,6 +61,8 @@ func (v *Executor) contextValue(a, key int64) int64 {
 	return 0
 }
 
+// withValue adds a key and value without changing the parent's cancellation
+// behavior.
 func (v *Executor) withValue(a, key, value int64) int64 {
 	if key == 0 || !types.Comparable(v.tables[v.dynamicType(key)-1].typ) {
 		panic("invalid context key")
@@ -64,6 +70,8 @@ func (v *Executor) withValue(a, key, value int64) int64 {
 	return v.wrapContext(a, key, value)
 }
 
+// newContext creates a cancellable child with a logical deadline and timeout
+// cause.
 func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 	if parent == 0 {
 		panic("nil parent context")
@@ -88,6 +96,7 @@ func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 	return v.pack(a, a)
 }
 
+// cancel cancels the context and propagates the cause to its descendants.
 func (v *Executor) cancel(addr, cause int64) {
 	if v.check {
 		panic("cancel in invariant")
@@ -98,6 +107,8 @@ func (v *Executor) cancel(addr, cause int64) {
 	v.cancelContexts(addr, cause)
 }
 
+// cancelContexts marks affected contexts done and makes their cancellation
+// callbacks eligible to run.
 func (s *image) cancelContexts(cancel, cause int64) {
 	if s.contextRoot == 0 {
 		return
@@ -133,6 +144,7 @@ func (s *image) cancelContexts(cancel, cause int64) {
 	}
 }
 
+// contextMethod reads a modeled context property by method name.
 func (v *Executor) contextMethod(a int64, name string) int64 {
 	if a == 0 {
 		panic("nil context")

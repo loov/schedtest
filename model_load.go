@@ -13,9 +13,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Type-check local imports with the same file set and importer as the
-// scenario. Building a dependency's method bodies can wait until the
-// reachability walk encounters a call into that package.
+// loader shares a file set and importer across local packages. The
+// reachability walk decides which dependencies need SSA bodies.
 type loader struct {
 	dir, module, root string
 	prog              *ssa.Program
@@ -23,6 +22,8 @@ type loader struct {
 	local             map[string]*ssa.Package
 }
 
+// loadPackage loads the selected files as a single SSA package for scenario
+// analysis.
 func loadPackage(meta gosource.Package, paths []string) (*ssa.Package, error) {
 	l := &loader{dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
 	if meta.Module != nil {
@@ -36,6 +37,7 @@ func loadPackage(meta gosource.Package, paths []string) (*ssa.Package, error) {
 	return root, nil
 }
 
+// Import resolves an import in the same type universe as the scenario.
 func (l *loader) Import(path string) (*types.Package, error) {
 	if pkg := l.local[path]; pkg != nil {
 		return pkg.Pkg, nil
@@ -68,6 +70,8 @@ func (l *loader) Import(path string) (*types.Package, error) {
 	return l.exports.Import(path)
 }
 
+// check parses and type-checks a package before creating its SSA
+// representation.
 func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
 	fs := l.prog.Fset
 	var files []*ast.File
@@ -110,13 +114,16 @@ func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
 	return l.prog.CreatePackage(pkg, files, info, true), nil
 }
 
+// buildPackage builds a dependency's bodies when analysis first needs one of
+// its functions.
 func buildPackage(fn *ssa.Function) {
 	if fn != nil && fn.Pkg != nil {
 		fn.Pkg.Build()
 	}
 }
 
-// A method replacement is a free function taking the receiver first.
+// boundary matches a method with a replacement function that takes the
+// receiver first.
 func boundary(fn *ssa.Function) (string, *types.Signature) {
 	key := fn.Pkg.Pkg.Path()
 	sig := fn.Signature

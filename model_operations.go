@@ -6,9 +6,8 @@ import (
 	"slices"
 )
 
-// The first word counts events. Each group of four records an invocation,
-// response, input and output. Intern the whole sequence so two states with
-// different histories cannot merge before the terminal check.
+// operation interns the event count and each call's invocation, response,
+// input and output. Distinct histories must survive until the terminal check.
 func (v *Executor) operation(args []int64) int64 {
 	addr := args[0]
 	if addr == 0 || addr != v.historyAddr {
@@ -38,6 +37,7 @@ func (v *Executor) operation(args []int64) int64 {
 	return id
 }
 
+// historyWidth counts the words needed to represent a history input or result.
 func historyWidth(t reflect.Type) int {
 	switch t.Kind() {
 	case reflect.Array:
@@ -61,7 +61,8 @@ func historyWidth(t reflect.Type) int {
 	}
 }
 
-// Equal packed words denote equal inputs and results within this program.
+// decode unpacks the changed suffix and returns the number of calls shared
+// with the previous history.
 func (h *linearPrefix[S, I, O]) decode(p *program, state ModelState) int {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -87,6 +88,8 @@ func (h *linearPrefix[S, I, O]) decode(p *program, state ModelState) int {
 	return common
 }
 
+// unpackOperation reconstructs a typed history input or result from its packed
+// word.
 func (p *program) unpackOperation(dst reflect.Value, x int64) {
 	if x == 0 {
 		return

@@ -11,8 +11,12 @@ import (
 const callbackSlots = 4
 const clockBit uint64 = 1 << 63
 
+// timer records a pending clock or context notification and its delivery
+// target.
 type timer struct{ callback, due, handle, period, ctx int64 }
 
+// expire processes deadlines, deliveries and callbacks due at the current
+// logical time.
 func (s *image) expire() {
 	s.cancelContexts(0, 0)
 	for i := range s.timers {
@@ -50,6 +54,7 @@ func (s *image) expire() {
 	}
 }
 
+// deadline converts a relative duration to a deadline on the model clock.
 func (s *image) deadline(d int64) int64 {
 	if d <= 0 {
 		return s.now
@@ -60,6 +65,7 @@ func (s *image) deadline(d int64) int64 {
 	return s.now + d
 }
 
+// clock implements time package calls against the scenario's logical clock.
 func (v *Executor) clock(name string, args []int64) int64 {
 	if v.tracking != nil {
 		switch name {
@@ -117,6 +123,8 @@ func (v *Executor) clock(name string, args []int64) int64 {
 	panic("unsupported call " + name)
 }
 
+// delay returns the wait until the next relevant clock event, or zero if none
+// remains.
 func (s *image) delay() time.Duration {
 	var d int64
 	if s.contextRoot != 0 {
@@ -143,6 +151,7 @@ func (s *image) delay() time.Duration {
 	return time.Duration(d)
 }
 
+// offer returns the actor's current gate and the number of enabled choices.
 func (s *image) offer(id int) (string, int) {
 	t := &s.actors[id]
 	if len(t.frames) == 0 {
@@ -180,7 +189,11 @@ func (s *image) offer(id int) (string, int) {
 	return t.gate, t.variants
 }
 
+// advance applies one scheduling choice without a reusable workspace.
 func (s *image) advance(c Choice) { s.advanceWith(c, nil) }
+
+// advanceWith resumes the selected actor or advances logical time, reusing w
+// when available.
 func (s *image) advanceWith(c Choice, w *workspace) {
 	if c.Actor < 0 {
 		s.now += int64(c.Delay)
@@ -226,8 +239,8 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	}
 }
 
-// Scenario actors park at registration on both runners, then at explicit
-// Step and Choose calls in native Go.
+// nativeStep identifies suspension points shared with native Go, starting with
+// actor registration and continuing at Step and Choose calls.
 func (p *program) nativeStep(state ModelState, id int) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

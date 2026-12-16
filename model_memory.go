@@ -5,13 +5,13 @@ import (
 	"slices"
 )
 
-// Memory is a sparse radix tree of interned 16-word pages. Only the
-// current transition owns dirty pages. Committing a page rebuilds its
-// ancestors and keeps every other subtree shared with the parent.
+// page holds 16 words in a sparse radix tree. A transition owns its dirty
+// pages and shares unchanged subtrees with its parent.
 type page [16]int64
 
 const pageShift = 4
 
+// intern assigns equal pages the same ID so their parents can share them.
 func (p *program) intern(data page) int64 {
 	if id, ok := p.pages[data]; ok {
 		return id
@@ -23,6 +23,7 @@ func (p *program) intern(data page) int64 {
 	return id
 }
 
+// pageAt resolves a word address to its page, preferring uncommitted changes.
 func (s *image) pageAt(addr int64) *page {
 	if addr < 16 {
 		if s.pending != nil {
@@ -44,6 +45,7 @@ func (s *image) pageAt(addr int64) *page {
 	return &s.blocks[id]
 }
 
+// load reads a word from the active flat or paged heap.
 func (s *image) load(addr int64) int64 {
 	if s.flat != nil {
 		return s.flat[addr]
@@ -51,6 +53,7 @@ func (s *image) load(addr int64) int64 {
 	return s.pageAt(addr)[addr&15]
 }
 
+// store writes a word to the flat heap or to the transition's private page.
 func (s *image) store(addr, x int64) {
 	if s.flat != nil {
 		s.flat[addr] = x
@@ -86,8 +89,8 @@ func (s *image) store(addr, x int64) {
 	b[addr&15] = x
 }
 
-// Commit siblings together. Interning a parent after every child
-// retained transient versions whose identities depended on map order.
+// replace commits siblings together so map iteration order cannot produce
+// transient versions of their parent.
 func (s *image) replace(id int64, shift int, addresses []int64) int64 {
 	if shift == 0 {
 		return s.intern(*s.dirty[addresses[0]>>pageShift])
@@ -105,6 +108,8 @@ func (s *image) replace(id int64, shift int, addresses []int64) int64 {
 	return s.intern(parent)
 }
 
+// commitPages merges dirty pages into a new root, leaving the parent's tree
+// intact.
 func (s *image) commitPages() {
 	if s.pending != nil {
 		s.first = s.intern(*s.pending)
@@ -143,10 +148,12 @@ func (s *image) commitPages() {
 	}
 }
 
-// An arena holds immutable snapshots for the life of one search. Clip
-// each slice so an append can never overwrite its neighbor.
+// arena stores immutable slices for one search. Each slice ends at its
+// capacity so appending cannot overwrite a neighbor.
 type arena[T any] []T
 
+// save copies src into the arena and limits the result's capacity to its
+// length.
 func (a *arena[T]) save(src []T) []T {
 	n := len(src)
 	if n == 0 {
@@ -161,10 +168,12 @@ func (a *arena[T]) save(src []T) []T {
 	return dst
 }
 
-// Count snapshot payload, excluding map buckets, spare capacity, compiler
-// metadata and the traversal's own visited set.
+// bytesOf counts snapshot payload and excludes spare capacity, map buckets,
+// compiler metadata and the traversal's visited set.
 func bytesOf[T any](items []T) int64 { return int64(len(items)) * int64(reflect.TypeFor[T]().Size()) }
 
+// record retains the image under a fresh state ID and counts its snapshot
+// storage.
 func (s *image) record() ModelState {
 	s.retained += int64(reflect.TypeFor[image]().Size()) + bytesOf(s.actors) + bytesOf(s.timers) + bytesOf(s.flat)
 	if s.flat != nil || len(s.images) == 0 {

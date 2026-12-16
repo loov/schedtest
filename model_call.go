@@ -9,6 +9,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// intrinsic returns the model's operation name for a recognized Go function.
 func intrinsic(fn *ssa.Function) string {
 	if fn != nil {
 		base := fn
@@ -68,6 +69,7 @@ func intrinsic(fn *ssa.Function) string {
 	return pkg + "." + fn.Name()
 }
 
+// sentinel gives a package error a stable identity across loads.
 func (v *Executor) sentinel(g *ssa.Global) int64 {
 	if g.Pkg.Pkg.Path() == "context" {
 		if g.Name() == "Canceled" {
@@ -85,6 +87,8 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 	return id
 }
 
+// isSentinel reports whether the model can treat a global error as a fixed
+// value.
 func isSentinel(g *ssa.Global) bool {
 	if !types.Identical(g.Type().Underlying().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
 		return false
@@ -108,6 +112,7 @@ func isSentinel(g *ssa.Global) bool {
 	return known
 }
 
+// builtin executes a Go built-in on the current frame's operands.
 func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 	x := args[0]
 	if _, ok := x.Type().Underlying().(*types.Map); ok {
@@ -206,6 +211,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 	panic("unsupported builtin " + name)
 }
 
+// lock reports whether the actor parked before acquiring the mutex.
 func (v *Executor) lock(addr int64) bool {
 	if addr == 0 || addr >= stackBase {
 		panic("expected shared mutex")
@@ -224,6 +230,7 @@ func (v *Executor) lock(addr int64) bool {
 	return false
 }
 
+// unlock releases the mutex and fails the actor if it was already unlocked.
 func (v *Executor) unlock(addr int64) {
 	if v.Load(addr) == 0 {
 		panic("unlock of unlocked mutex")
@@ -232,6 +239,8 @@ func (v *Executor) unlock(addr int64) {
 	v.Store(addr, 0)
 }
 
+// park offers n choices on first entry and lets the instruction proceed on
+// resume.
 func (v *Executor) park(label string, n int) bool {
 	if v.setup || v.check {
 		panic("scheduling point outside actor: " + label)
@@ -245,6 +254,8 @@ func (v *Executor) park(label string, n int) bool {
 	return true
 }
 
+// conditionCode maps sync.Cond methods to opcodes and returns slow for other
+// calls.
 func conditionCode(name string) opcode {
 	switch name {
 	case "sync.Cond.Wait":
@@ -257,6 +268,8 @@ func conditionCode(name string) opcode {
 	return slow
 }
 
+// condition executes a wait or notification and reports whether the actor
+// suspended.
 func (v *Executor) condition(kind opcode, addr int64) bool {
 	if addr == 0 {
 		panic("nil condition variable")
@@ -315,8 +328,8 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 	return false
 }
 
-// Leave the caller at the call instruction until a result is available.
-// A wait releases the mutex once. Resuming the same instruction takes it.
+// call keeps the caller at the call instruction until the result is ready. A
+// condition wait releases the mutex once and reacquires it on resume.
 func (v *Executor) call(i *ssa.Call) bool {
 	c := &i.Call
 	f := v.t.top()

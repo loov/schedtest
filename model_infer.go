@@ -9,9 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Infer only direct uses of a captured slice and a captured loop
-// variable. Seeing an index expression alone does not establish that
-// the same slot belongs to that actor throughout every suspension.
+// inferLanes accepts only direct uses of a captured slice and loop variable.
+// An index expression alone cannot establish ownership across suspensions.
 func (v *Executor) inferLanes(first, n int) {
 	if !v.setup || n < 2 || first < 0 || first > len(v.actors)-n {
 		panic("invalid actor range in InferLanes")
@@ -72,6 +71,8 @@ func (v *Executor) inferLanes(first, n int) {
 	v.indexed.inferred = strings.Join(names, ", ") + " indexed by " + index.Name()
 }
 
+// directIndex finds the captured index shared by all direct uses of a slice,
+// or returns nil.
 func directIndex(slice *ssa.FreeVar) *ssa.FreeVar {
 	var id *ssa.FreeVar
 	for _, ref := range uses(slice) {
@@ -98,6 +99,8 @@ func directIndex(slice *ssa.FreeVar) *ssa.FreeVar {
 	return id
 }
 
+// uses lists the instructions that consume x, ignoring source-level debug
+// references.
 func uses(x ssa.Value) []ssa.Instruction {
 	var out []ssa.Instruction
 	for _, ref := range *x.Referrers() {

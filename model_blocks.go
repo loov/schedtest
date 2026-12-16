@@ -6,6 +6,8 @@ import (
 	"sync/atomic"
 )
 
+// Index returns the word address of slice element j and panics if j is out of
+// bounds.
 func (e *Executor) Index(id, j, width int64) int64 {
 	if id == 0 || j < 0 || j >= e.values[id][1] {
 		panic("index out of range")
@@ -13,6 +15,7 @@ func (e *Executor) Index(id, j, width int64) int64 {
 	return e.values[id][0] + j*width
 }
 
+// Len reads a packed slice's length, treating a nil slice as empty.
 func (e *Executor) Len(id int64) int64 {
 	if id == 0 {
 		return 0
@@ -20,6 +23,8 @@ func (e *Executor) Len(id int64) int64 {
 	return e.values[id][1]
 }
 
+// registerBlock executes a straight-line run of instructions on the current
+// frame's registers.
 type registerBlock func(*Executor, *int, []int64, []int64)
 
 var compiled sync.Map
@@ -31,8 +36,8 @@ func RegisterBlock(key string, fn func(*Executor, *int, []int64, []int64)) {
 	haveBlocks.Store(true)
 }
 
-// Match the complete instruction sequence. Literals are read from
-// the executing function because interned IDs depend on the machine.
+// blocks matches whole instruction sequences. Each block reads literals from
+// its own function because interned IDs vary between machines.
 func (f *function) blocks(visit func(int, string, []instruction)) {
 	for start := 0; start < len(f.fast); {
 		end := start
@@ -55,6 +60,7 @@ func (f *function) blocks(visit func(int, string, []instruction)) {
 	}
 }
 
+// bindBlocks attaches generated code to matching instruction sequences in f.
 func (p *program) bindBlocks(f *function) {
 	f.blocks(func(pc int, key string, ops []instruction) {
 		if block, ok := compiled.Load(key); ok {

@@ -6,9 +6,9 @@ import (
 	"slices"
 )
 
-// The reference runner deliberately copies the full heap and every
-// stack. Each transition gets a fresh ID even when it returns to a
-// previous configuration. It shares instruction semantics with the VM.
+// copyAll copies the entire heap and every stack for the reference runner. It
+// shares instruction semantics with the interpreter but gives every transition
+// a fresh state ID.
 func (s *image) copyAll() *image {
 	n := *s
 	n.flat = slices.Clone(s.flat)
@@ -21,9 +21,8 @@ func (s *image) copyAll() *image {
 	return &n
 }
 
-// Compare externally visible behavior on every prefix, including paths
-// that would normally stop at a previously visited optimized state.
-// Heap addresses and intern IDs are private to each runner.
+// difference compares observable behavior at every prefix, including revisits.
+// Heap addresses and interned IDs belong to each runner.
 func (s *image) difference(other *image) string {
 	if s.failure != other.failure {
 		return fmt.Sprintf("failure %q versus %q", s.failure, other.failure)

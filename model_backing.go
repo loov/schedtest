@@ -7,6 +7,8 @@ import (
 
 var anyType = types.Universe.Lookup("any").Type()
 
+// storageKind identifies the layout the collector must use for a backing
+// store.
 type storageKind uint8
 
 const (
@@ -17,15 +19,15 @@ const (
 	errorStorage
 )
 
-// Backing stores have a word layout distinct from the user-visible Go
-// handle. A channel element or map value occupies one packed word even
-// when its Go type has several fields.
+// backing describes storage behind a Go handle. A channel element or map value
+// occupies one packed word even when it has several fields.
 type backing struct {
 	types.Type
 	kind storageKind
 	elem types.Type
 }
 
+// backingStore allocates n words and records how to trace their contents.
 func (v *Executor) backingStore(n int64, kind storageKind, elem types.Type) int64 {
 	key := backing{opaque, kind, elem}
 	if v.backings == nil {
@@ -66,6 +68,7 @@ func (b *backing) cells(n int64, visit func(int64, types.Type)) {
 	}
 }
 
+// packed relocates references inside a packed channel element or map value.
 func (g *collector) packed(b *backing, id int64) int64 {
 	if id == 0 {
 		return 0

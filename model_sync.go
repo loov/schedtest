@@ -11,6 +11,8 @@ const (
 	delivered
 )
 
+// ready checks whether the actor's pending synchronization operation can
+// proceed.
 func (s *image) ready(t *thread) bool {
 	state := s.load(t.mutex)
 	switch t.variants {
@@ -32,6 +34,8 @@ func (s *image) ready(t *thread) bool {
 	}
 }
 
+// guard parks before a guarded operation and rejects attempts to block during
+// setup.
 func (v *Executor) guard(addr int64, name string, guard int) bool {
 	if addr <= 0 || addr >= stackBase {
 		panic("expected shared synchronization object")
@@ -53,6 +57,7 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 	return false
 }
 
+// release unlocks a reader or writer, or decrements a WaitGroup.
 func (v *Executor) release(name string, addr int64) {
 	n := v.Load(addr)
 	switch name {
@@ -71,6 +76,7 @@ func (v *Executor) release(name string, addr int64) {
 	}
 }
 
+// add applies a WaitGroup delta and rejects a negative counter.
 func (v *Executor) add(addr, delta int64) {
 	n := int64(int32(v.Load(addr) + delta))
 	if n < 0 {

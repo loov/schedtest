@@ -7,14 +7,15 @@ import (
 	"strings"
 )
 
-// Keep the setup layout fixed. After setup, number objects by first
-// reference from the shared state and actors, independent of which actor
-// allocated first. Interior pointers retain their offset in the object.
+// object describes a heap allocation. Setup addresses stay fixed. Later
+// objects receive addresses in first-reference order so allocation order
+// cannot distinguish states. Interior pointers keep their offsets.
 type object struct {
 	base, size int64
 	elem       types.Type
 }
 
+// allocate reserves heap words and records the element type for collection.
 func (v *Executor) allocate(size int64, elem types.Type) int64 {
 	if v.check {
 		panic("heap allocation in invariant")
@@ -27,12 +28,15 @@ func (v *Executor) allocate(size int64, elem types.Type) int64 {
 	return base
 }
 
+// traceBuffers holds reusable work space for tracing a successor's heap.
 type traceBuffers struct {
 	work                          workspace
 	forwarded, data, refs, layout []int64
 	order                         []int
 }
 
+// collector copies reachable objects and rewrites references to their new
+// addresses.
 type collector struct {
 	*image
 	*traceBuffers
@@ -40,6 +44,7 @@ type collector struct {
 	recording bool
 }
 
+// address relocates a pointer while preserving its offset within the object.
 func (g *collector) address(addr int64) int64 {
 	if addr < g.fixedEnd || addr >= stackBase {
 		return addr
@@ -62,6 +67,7 @@ func (g *collector) address(addr int64) int64 {
 	return g.forwarded[i] + addr - obj.base
 }
 
+// closure rewrites the references captured by a packed function value.
 func (g *collector) closure(id int64) int64 {
 	if id == 0 {
 		return 0
@@ -76,6 +82,7 @@ func (g *collector) closure(id int64) int64 {
 	return g.pack(data...)
 }
 
+// deferred relocates references saved for a deferred call.
 func (g *collector) deferred(id int64) int64 {
 	data := slices.Clone(g.values[id])
 	if data[0] < 0 {
@@ -105,8 +112,8 @@ func (g *collector) deferred(id int64) int64 {
 	return g.pack(data...)
 }
 
-// Values in registers and closure environments are packed. Structs and
-// arrays in memory occupy consecutive words instead.
+// value traces packed register and closure values. In memory, structs and
+// arrays occupy consecutive words.
 func (g *collector) value(t types.Type, x int64) int64 {
 	if x == 0 {
 		return 0
@@ -128,6 +135,7 @@ func (g *collector) value(t types.Type, x int64) int64 {
 	return g.pack(data...)
 }
 
+// fields traces the reference-bearing words of an in-memory value.
 func (g *collector) fields(t types.Type, data []int64) {
 	if b, ok := t.(*backing); ok {
 		data[0] = g.packed(b, data[0])
@@ -182,6 +190,7 @@ func (g *collector) fields(t types.Type, data []int64) {
 	}
 }
 
+// scan follows references from copied objects until the work list is empty.
 func (g *collector) scan() {
 	for g.cursor < len(g.order) {
 		i := g.order[g.cursor]
@@ -198,13 +207,15 @@ func (g *collector) scan() {
 	}
 }
 
+// rootCell identifies a word in fixed storage that may point into the moving
+// heap.
 type rootCell struct {
 	addr int64
 	typ  types.Type
 }
 
-// Inspect one element before expanding the layout of a repeated type.
-// A large scalar array adds no work to subsequent collections.
+// indexRoots checks one element before expanding a repeated layout so scalar
+// arrays add no work to later collections.
 func (p *program) indexRoots(base int64, t types.Type, count int64) {
 	if count == 0 {
 		return
@@ -249,6 +260,8 @@ func (p *program) indexRoots(base int64, t types.Type, count int64) {
 	}
 }
 
+// collect compacts reachable allocations after setup and returns the resulting
+// layout ID.
 func (s *image) collect() int64 {
 	if len(s.objects) == s.fixed || s.failure != "" {
 		return 0
@@ -374,6 +387,8 @@ func (s *image) collect() int64 {
 	return layout
 }
 
+// layoutID assigns a program-local identity to a Go type used in a memory
+// layout.
 func (p *program) layoutID(t types.Type) int64 {
 	id := p.layouts[t]
 	if id == 0 {
@@ -383,6 +398,7 @@ func (p *program) layoutID(t types.Type) int64 {
 	return id
 }
 
+// localLayout encodes the types of a frame's locals for snapshot comparison.
 func (p *program) localLayout(f frame) int64 {
 	if len(f.locals) == 0 {
 		return 0

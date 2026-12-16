@@ -13,6 +13,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// compile builds the selected machine from a scenario, its input and any
+// operation history types.
 func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	defer func() {
 		if e := recover(); e != nil {
@@ -84,6 +86,8 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 
 var directories, packages sync.Map
 
+// inline finds a scenario literal by file, line and arity and rejects
+// ambiguous matches.
 func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 	var root *ssa.Function
 	visitScenarios(pkg, func(fn *ssa.Function) {
@@ -99,6 +103,8 @@ func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 	return root
 }
 
+// visitScenarios visits functions that take a Scenario first, including nested
+// literals.
 func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 	var visit func(*ssa.Function)
 	visit = func(fn *ssa.Function) {
@@ -116,13 +122,16 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 	}
 }
 
-// These operands depend only on the instruction and its Go types.
+// operands caches the parts of an instruction that depend only on its Go types
+// and SSA operands.
 type operands struct {
 	call                string
 	dst                 int
 	offset, size, total int64
 }
 
+// function holds the instruction stream, register assignments and suspension
+// points shared by calls to one SSA function.
 type function struct {
 	native   []registerBlock
 	keep     []*registerLayout
@@ -139,6 +148,8 @@ type function struct {
 	start    map[*ssa.BasicBlock]int
 }
 
+// function compiles fn once per program and reuses its register layout on
+// later calls.
 func (p *program) function(fn *ssa.Function) *function {
 	if impl := p.replacements[fn]; impl != nil {
 		fn = impl

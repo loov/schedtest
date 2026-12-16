@@ -12,6 +12,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// program holds compiled functions and intern tables shared by every image in
+// one search.
 type program struct {
 	fullCopy     func() Machine[ModelState]
 	backings     map[backing]*backing
@@ -58,6 +60,7 @@ type program struct {
 	layouts         map[types.Type]int64
 }
 
+// str interns a Go string for use in registers and heap words.
 func (p *program) str(s string) int64 {
 	if id, ok := p.strings[s]; ok {
 		return id
@@ -69,7 +72,8 @@ func (p *program) str(s string) int64 {
 	return id
 }
 
-// Lookups can compare the scratch buffer to string keys in place.
+// key encodes words in a reusable buffer for comparison with interned string
+// keys.
 func (p *program) key(v []int64) []byte {
 	p.scratch = slices.Grow(p.scratch[:0], len(v)*8)[:len(v)*8]
 	data := p.scratch
@@ -79,8 +83,8 @@ func (p *program) key(v []int64) []byte {
 	return data
 }
 
-// Struct values, slice headers, closures and return tuples are immutable.
-// A nil slice has ID zero. A non-nil empty slice still has a header.
+// pack interns immutable aggregates, slice headers, closures and return
+// tuples. A nil slice has ID zero while an empty non-nil slice has a header.
 func (p *program) pack(xs ...int64) int64 {
 	k := p.key(xs)
 	if id, ok := p.tuples[string(k)]; ok {
@@ -93,6 +97,8 @@ func (p *program) pack(xs ...int64) int64 {
 	return id
 }
 
+// image captures the heap, actors and logical clock at one point in a
+// schedule.
 type image struct {
 	log *history
 	*program
@@ -114,6 +120,7 @@ type image struct {
 	tracking  *Access
 }
 
+// thread holds an actor's call stack and the conditions for resuming it.
 type thread struct {
 	started             bool
 	frameID             int64
@@ -126,6 +133,8 @@ type thread struct {
 	variants            int
 }
 
+// frame holds a call's instruction position, registers, locals and deferred
+// work.
 type frame struct {
 	*function
 	pc     int
@@ -135,6 +144,7 @@ type frame struct {
 	locals []object
 }
 
+// clone copies the stack and expands any saved registers for execution.
 func (t thread) clone() thread {
 	saved := t.frameID != 0
 	t.frameID = 0
@@ -153,6 +163,8 @@ func (t thread) clone() thread {
 	return t
 }
 
+// fork prepares a successor for actor id, sharing unchanged state in the paged
+// runner.
 func (s *image) fork(id int) *image {
 	if s.flat != nil {
 		return s.copyAll()
@@ -167,8 +179,8 @@ func (s *image) fork(id int) *image {
 	return &n
 }
 
-// Save only registers that cross this gate. Different continuations
-// can share the same register values, defers and local stack.
+// save retains only registers live across this gate. Different continuations
+// can share values, deferred calls and local storage.
 func (p *program) save(t *thread) {
 	stack := p.pack(t.stack...)
 	t.stack = p.values[stack]
@@ -195,6 +207,8 @@ func (p *program) save(t *thread) {
 	}
 }
 
+// freeze returns a state ID, reusing an existing snapshot when the runner
+// merges states.
 func (s *image) freeze() ModelState {
 	if s.flat != nil {
 		if s.peer != nil {
@@ -212,6 +226,7 @@ func (s *image) freeze() ModelState {
 	return id
 }
 
+// seal commits the heap and suspended frames and returns the heap layout ID.
 func (s *image) seal() int64 {
 	layout := s.collect()
 	s.commitPages()
@@ -223,7 +238,11 @@ func (s *image) seal() int64 {
 	}
 	return layout
 }
+
+// snapshot seals the image and encodes its state for comparison.
 func (s *image) snapshot() []byte { return s.snapshotKey(s.seal()) }
+
+// snapshotKey encodes a sealed image using the supplied heap layout ID.
 func (s *image) snapshotKey(layout int64) []byte {
 	parts := slices.Grow(s.parts[:0], 7+4*len(s.actors)+5*len(s.timers))
 	parts = append(parts, layout, s.size, s.first, s.root<<5|int64(s.shift), s.now, s.str(s.failure), boolWord(s.violation))
@@ -251,6 +270,7 @@ func (s *image) snapshotKey(layout int64) []byte {
 const stackBase = 1 << 40
 const maxWords = 1 << 20
 
+// alloc reserves consecutive words and returns the first address.
 func (s *image) alloc(size int64) int64 {
 	if size < 0 || size > maxWords-s.size {
 		panic("model allocation limit exceeded")
@@ -329,6 +349,8 @@ func (v *Executor) Store(addr, x int64) {
 	v.store(addr, x)
 }
 
+// special returns the qualified name of a type from a package with
+// model-specific handling.
 func special(t types.Type) string {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
 		switch path := n.Obj().Pkg().Path(); path {
@@ -339,6 +361,7 @@ func special(t types.Type) string {
 	return ""
 }
 
+// width counts the words occupied by a value of t in memory.
 func width(t types.Type) int64 {
 	switch special(t) {
 	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "sync/atomic.Pointer", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "sync.Cond", "time.Time", "time.Timer":
@@ -357,6 +380,7 @@ func width(t types.Type) int64 {
 	return 1
 }
 
+// offset counts the words preceding field in the model's struct layout.
 func offset(t *types.Struct, field int) int64 {
 	var n int64
 	for i := range field {
@@ -368,8 +392,8 @@ func offset(t *types.Struct, field int) int64 {
 	return n
 }
 
-// SSA represents the zero value of a struct or array as a constant.
-// Give a zero-filled load the same identity for equality comparisons.
+// aggregate gives zero-filled memory the same identity as the SSA zero
+// constant for its struct or array.
 func (v *Executor) aggregate(data []int64) int64 {
 	for _, x := range data {
 		if x != 0 {
@@ -379,6 +403,7 @@ func (v *Executor) aggregate(data []int64) int64 {
 	return 0
 }
 
+// read loads a typed value, packing multiword data into a register.
 func (v *Executor) read(addr int64, t types.Type) int64 {
 	n := width(t)
 	if n == 1 {
@@ -391,6 +416,7 @@ func (v *Executor) read(addr int64, t types.Type) int64 {
 	return v.aggregate(data)
 }
 
+// write expands a register value into the words occupied by t.
 func (v *Executor) write(addr int64, t types.Type, x int64) {
 	n := width(t)
 	if n == 1 {
@@ -406,6 +432,7 @@ func (v *Executor) write(addr int64, t types.Type, x int64) {
 	}
 }
 
+// part extracts a field or element from a packed aggregate.
 func (v *Executor) part(x, total, start, n int64) int64 {
 	if x == 0 || total == 1 {
 		return x
@@ -416,6 +443,7 @@ func (v *Executor) part(x, total, start, n int64) int64 {
 	return v.aggregate(v.values[x][start : start+n])
 }
 
+// initialize creates the initial program and heap for a scenario.
 func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p := &program{
 		reference:     flat,
@@ -488,6 +516,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	return s
 }
 
+// build wires the selected execution mode into the search machine.
 func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	s := initialize(root, mode != ModelOptimized, a)
 	if mode == ModelCompare {
@@ -591,6 +620,8 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	return m
 }
 
+// checkError distinguishes reference mismatches, scenario violations and
+// execution faults.
 func (s *image) checkError() error {
 	if msg := s.mismatch; msg != "" {
 		return Violation("reference mismatch: " + msg)
@@ -603,6 +634,9 @@ func (s *image) checkError() error {
 	}
 	return nil
 }
+
+// terminal reports a deadlock if any actor still has a frame when scheduling
+// stops.
 func (s *image) terminal() error {
 	for i, t := range s.actors {
 		if len(t.frames) > 0 {

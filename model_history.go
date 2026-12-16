@@ -5,8 +5,8 @@ import (
 	"slices"
 )
 
-// Only diagnostic replay records synchronization. Keeping the replay
-// heap in allocation order gives every resource a stable address.
+// history tracks synchronization during diagnostic replay. The heap stays in
+// allocation order so resource addresses remain stable.
 type history struct {
 	event    *Event
 	writes   map[int64]int
@@ -19,6 +19,7 @@ type history struct {
 	signals  map[int64]int
 }
 
+// resource names the object and field at addr for a synchronization trace.
 func (s *image) resource(addr int64) string {
 	for _, obj := range s.objects {
 		if addr < obj.base || addr >= obj.base+obj.size {
@@ -39,6 +40,7 @@ func (s *image) resource(addr int64) string {
 	return fmt.Sprintf("heap[%d]", addr)
 }
 
+// note records a synchronization action and its dependencies during replay.
 func (s *image) note(action string, addr int64) {
 	h := s.log
 	if h == nil {
@@ -80,18 +82,22 @@ func (s *image) note(action string, addr int64) {
 	e.Sync = append(e.Sync, action+" "+s.resource(addr))
 }
 
+// after adds an earlier step to this event's causes once.
 func (h *history) after(step int) {
 	if step > 0 && step < h.event.Step && !slices.Contains(h.event.Causes, step) {
 		h.event.Causes = append(h.event.Causes, step)
 	}
 }
 
+// wake links the waiting actor to the event that woke it.
 func (h *history) wake(id int) {
 	h.after(h.waits[id])
 	h.woken[id] = h.event.Step
 	h.event.Sync = append(h.event.Sync, fmt.Sprintf("wake actor %d", id))
 }
 
+// history replays the schedule to annotate events and recover outstanding
+// waits.
 func (p *program) history(events []Event) []WaitEdge {
 	p.mu.Lock()
 	defer p.mu.Unlock()

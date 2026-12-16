@@ -7,8 +7,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// The first three words hold capacity, closed and length. Values follow
-// in FIFO order. Zero remains the nil channel.
+// channel stores capacity, closed status and length before the FIFO contents.
+// Address zero denotes a nil channel.
 func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 	if capacity < 0 || capacity > maxWords-3 {
 		panic("invalid channel capacity")
@@ -18,6 +18,8 @@ func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 	return addr
 }
 
+// closeChannel marks the channel closed and rejects a nil or already closed
+// channel.
 func (v *Executor) closeChannel(addr int64) {
 	if addr == 0 {
 		panic("close of nil channel")
@@ -28,19 +30,23 @@ func (v *Executor) closeChannel(addr int64) {
 	v.Store(addr+1, 1)
 }
 
+// endpoint holds the evaluated operands of one send or receive in a pending
+// operation.
 type endpoint struct {
 	index       int
 	addr, value int64
 	send        bool
 }
 
+// transfer describes one way to complete a channel operation, including its
+// peer for a rendezvous.
 type transfer struct {
 	op, other endpoint
 	peer      *thread
 }
 
-// SSA has already evaluated every operand, including sends on cases
-// that lose the select. Read the saved operands without rerunning them.
+// endpoints reads the operands SSA evaluated before the select, including send
+// values for cases that lose.
 func (v *Executor) endpoints() ([]endpoint, bool) {
 	f := v.t.top()
 	switch i := f.code[f.pc].(type) {
@@ -61,6 +67,8 @@ func (v *Executor) endpoints() ([]endpoint, bool) {
 	panic("expected channel operation")
 }
 
+// parked opens a suspended thread for inspection without changing its saved
+// frame.
 func (s *image) parked(t *thread) *Executor {
 	original := t
 	if t.frameID != 0 {
@@ -70,6 +78,8 @@ func (s *image) parked(t *thread) *Executor {
 	return &Executor{image: s, t: t, origin: original}
 }
 
+// transfers lists the channel choices that can complete now, including a
+// default if all cases block.
 func (v *Executor) transfers() []transfer {
 	var ready []transfer
 	cases, hasDefault := v.endpoints()
@@ -106,6 +116,8 @@ func (v *Executor) transfers() []transfer {
 	return ready
 }
 
+// delivered writes the receive result or selected case into the suspended
+// frame.
 func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 	f := v.t.top()
 	dst := f.ops[f.pc].dst
@@ -127,6 +139,8 @@ func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 	f.pc++
 }
 
+// communicate offers a channel operation and completes the chosen transfer on
+// resume.
 func (v *Executor) communicate() bool {
 	if !v.setup && v.park("channel", communication) {
 		if v.tracking != nil {
@@ -192,6 +206,8 @@ func (v *Executor) communicate() bool {
 	return false
 }
 
+// channelOp recognizes sends, receives and selects that can suspend the
+// caller.
 func channelOp(i ssa.Instruction) bool {
 	switch x := i.(type) {
 	case *ssa.Send, *ssa.Select:

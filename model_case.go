@@ -8,6 +8,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// invariant finds the Invariant method on a scenario's pointer input, if
+// present.
 func invariant(root *ssa.Function) *ssa.Function {
 	if len(root.Params) != 2 {
 		return nil
@@ -27,6 +29,7 @@ func invariant(root *ssa.Function) *ssa.Function {
 	return root.Prog.MethodValue(method)
 }
 
+// input copies a case into model memory and returns the scenario argument.
 func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 	ptr, indirect := t.(*types.Pointer)
 	if indirect {
@@ -51,6 +54,8 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 	return v.read(addr, t)
 }
 
+// copyInput writes the fields and elements of a Go value into the model's word
+// layout.
 func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:

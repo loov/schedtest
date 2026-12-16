@@ -6,9 +6,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// A suspension can leave callers parked on their call instructions.
-// Compute live-in registers at each PC, including operands of a call
-// which will be retried after a lock or condition wait.
+// liveness computes live inputs at each instruction. A caller parked on a lock
+// or condition wait still needs the operands when it retries the call.
 func (f *function) liveness() {
 	n := (len(f.slots) + 63) / 64
 	f.live = make([][]uint64, len(f.code))
@@ -72,6 +71,7 @@ func (f *function) liveness() {
 	}
 }
 
+// clearDead drops dead register contents before saving a suspended frame.
 func (f *frame) clearDead() {
 	live := f.live[f.pc]
 	for i := range f.regs {
@@ -81,13 +81,16 @@ func (f *frame) clearDead() {
 	}
 }
 
-// A gate has one fixed set of live registers. Use its first snapshot as
-// an immutable base, so restoration never follows a chain of deltas.
+// registerLayout keeps the fixed live slots for a gate and uses its first
+// snapshot as an immutable base so restoration never follows a chain of
+// deltas.
 type registerLayout struct {
 	slots []int
 	base  []int64
 }
 
+// saveRegisters interns live registers as changes from the first snapshot at
+// this gate.
 func (p *program) saveRegisters(f *frame) int64 {
 	l := f.keep[f.pc]
 	if l == nil {
@@ -126,11 +129,15 @@ func (p *program) saveRegisters(f *frame) int64 {
 	return p.pack(data...)
 }
 
+// restore rebuilds a register file of length n from the saved values.
 func (l *registerLayout) restore(data []int64, n int) []int64 {
 	regs := make([]int64, n)
 	l.unpack(regs, data)
 	return regs
 }
+
+// unpack fills the live slots in regs from the gate's base values and saved
+// changes.
 func (l *registerLayout) unpack(regs, data []int64) {
 	values := data
 	if len(data) < len(l.slots) {

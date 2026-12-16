@@ -7,8 +7,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Instantiated functions and debug builds can retain both sides of
-// an if whose condition is already a constant.
+// reachable excludes dead branches that survive in SSA after generic
+// instantiation or a debug build.
 func reachable(fn *ssa.Function) map[*ssa.BasicBlock]bool {
 	live := map[*ssa.BasicBlock]bool{}
 	var walk func(*ssa.BasicBlock)
@@ -37,9 +37,8 @@ func reachable(fn *ssa.Function) map[*ssa.BasicBlock]bool {
 	return live
 }
 
-// A bound method can be passed as a lazy formatting callback. Its
-// receiver is still evaluated. Only skip the body when every use is
-// an argument to a known function that never reads that parameter.
+// unusedCallback skips a bound callback's body only when all consumers ignore
+// the argument. Its receiver still gets evaluated.
 func unusedCallback(c *ssa.MakeClosure, root *ssa.Package, cfg ModelConfig) bool {
 	for _, use := range *c.Referrers() {
 		if _, ok := use.(*ssa.DebugRef); ok {
@@ -81,7 +80,8 @@ func unusedCallback(c *ssa.MakeClosure, root *ssa.Package, cfg ModelConfig) bool
 	return true
 }
 
-// Closure capture can spill the parameter into an otherwise unused local.
+// unusedLocal recognizes a parameter spilled into an otherwise unused local by
+// closure capture.
 func unusedLocal(store *ssa.Store, live map[*ssa.BasicBlock]bool) bool {
 	local, ok := store.Addr.(*ssa.Alloc)
 	if !ok {

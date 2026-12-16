@@ -9,6 +9,8 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// scratchSlice registers temporary storage after the scenario has declared its
+// lanes.
 func (v *Executor) scratchSlice(x ssa.Value) {
 	if !v.setup || v.indexed == nil {
 		panic("declare Scratch after Lanes in setup")
@@ -19,8 +21,8 @@ func (v *Executor) scratchSlice(x ssa.Value) {
 	}
 }
 
-// Serialized execution shares this write mask between transitions.
-// Value 0 denotes ordinary memory, 1 unreadable scratch and 2 written scratch.
+// initScratch builds the write mask shared by serial transitions. Zero marks
+// ordinary memory, one unreadable scratch and two written scratch.
 func (s *image) initScratch() {
 	l := s.indexed
 	if l == nil || len(l.scratch) == 0 {
@@ -43,6 +45,7 @@ func (s *image) initScratch() {
 	}
 }
 
+// resetScratch marks scratch words unreadable until the next write.
 func (p *program) resetScratch() {
 	for _, tmp := range p.indexed.scratch {
 		for j := range tmp.size {
@@ -51,6 +54,7 @@ func (p *program) resetScratch() {
 	}
 }
 
+// clearScratch zeros temporary storage before comparing successor states.
 func (s *image) clearScratch() {
 	for _, tmp := range s.indexed.scratch {
 		for j := range tmp.size {
@@ -59,6 +63,8 @@ func (s *image) clearScratch() {
 	}
 }
 
+// lanes describes the actors, private slice elements and shared words in an
+// indexed group.
 type lanes struct {
 	inferred string
 	scratch  []object
@@ -71,6 +77,7 @@ type lanes struct {
 	classes  map[string]ModelState
 }
 
+// lanes associates a group of actors with their per-actor slices during setup.
 func (v *Executor) lanes(args []ssa.Value) {
 	if !v.setup {
 		panic("Lanes belongs in scenario setup")
@@ -79,6 +86,8 @@ func (v *Executor) lanes(args []ssa.Value) {
 	base, n, _, size := v.slice(args[2])
 	v.declareColumn(first, base, n, size, args[2].Type().Underlying().(*types.Slice).Elem())
 }
+
+// declareColumn records the layout of one slice with an element per lane.
 func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type) {
 	if n < 2 || first < 0 || first > len(v.actors)-int(n) {
 		panic("invalid actor range in Lanes")
@@ -99,6 +108,8 @@ func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type
 	l.columns = append(l.columns, object{base, size, elem})
 }
 
+// findCaptures separates shared words from private storage and identifies
+// actor-specific captures.
 func (p *program) findCaptures(s *image) {
 	l := p.indexed
 	for addr := int64(1); addr < s.fixedEnd; addr++ {
@@ -152,6 +163,8 @@ func (p *program) findCaptures(s *image) {
 	}
 }
 
+// relative encodes a suspended frame relative to its lane so equivalent actors
+// can share a key.
 func (p *program) relative(t thread, index int) int64 {
 	if t.frameID == 0 {
 		return 0
@@ -197,6 +210,7 @@ func (p *program) relative(t thread, index int) int64 {
 	return local.frameID
 }
 
+// laneKey combines a lane's continuation and private data into one identity.
 func (s *image) laneKey(index int) int64 {
 	l := s.indexed
 	t := s.actors[l.first+index]
@@ -210,6 +224,8 @@ func (s *image) laneKey(index int) int64 {
 	return s.pack(values...)
 }
 
+// laneEntry keeps the original actor order alongside the sorted identities
+// used for comparison.
 type laneEntry struct {
 	s      *image
 	skip   uint64
@@ -223,6 +239,7 @@ type laneEntry struct {
 	undo   []cell
 }
 
+// unchangedLane reports whether lane i can reuse its parent's identity.
 func (s *image) unchangedLane(parent *laneEntry, i int) bool {
 	if parent == nil || parent.ids == nil || s.flat == nil {
 		return false
@@ -241,6 +258,8 @@ func (s *image) unchangedLane(parent *laneEntry, i int) bool {
 	return true
 }
 
+// orbitKey combines sorted lane identities with shared state, or returns nil
+// when a full snapshot is needed.
 func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 	l := s.indexed
 	if len(s.objects) != s.fixed || len(s.timers) > 0 || s.failure != "" {
@@ -286,6 +305,8 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 	return append(keys, id)
 }
 
+// indexedReduction installs symmetry reduction for the declared group of
+// indexed actors.
 func (p *program) indexedReduction(m *Machine[ModelState]) {
 	l := p.indexed
 	p.findCaptures(p.images[m.Initial])
@@ -348,8 +369,8 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	m.bindSymmetricWalk(p.laneWalk)
 }
 
-// Only the recursion path needs runnable images. Intern the sorted lane
-// keys separately so a back edge never changes the active actor numbering.
+// laneWalk keeps runnable images on the recursion path and interns sorted keys
+// separately so back edges preserve actor numbering.
 func (p *program) laneWalk() Machine[ModelState] {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -368,8 +389,8 @@ func (p *program) laneWalk() Machine[ModelState] {
 	return p.walkFrom(root, newOrbitSet(), &work)
 }
 
-// Fork only the current image. Each worker owns its path and undo log.
-// The program lock protects the common intern tables, cache and bitmap.
+// walkFrom forks the current image for a worker with its own path and undo
+// log. The program lock protects the shared tables, cache and bitmap.
 func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine[ModelState] {
 	path := []laneEntry{{s: root}}
 	var keys [65]int64
@@ -523,6 +544,7 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	return m
 }
 
+// lane returns the saved identity of a lane, or zero outside the group.
 func (e *laneEntry) lane(index int) int64 {
 	if index < 0 || index >= len(e.ids) {
 		return 0
@@ -530,6 +552,7 @@ func (e *laneEntry) lane(index int) int64 {
 	return e.ids[index]
 }
 
+// effectFor finds a cached successor whose inputs still match this lane.
 func (tr *transition) effectFor(prev *laneEntry, index int) *laneEffect {
 	if tr == nil || !tr.local || prev.ids == nil {
 		return nil
@@ -546,12 +569,13 @@ func (tr *transition) effectFor(prev *laneEntry, index int) *laneEffect {
 	return &tr.effect[(prev.shared^prev.lane(index))%int64(len(tr.effect))]
 }
 
+// matches checks the shared state and the selected lane against a cached step.
 func (effect *laneEffect) matches(prev *laneEntry, index int) bool {
 	return effect.shared == prev.shared && effect.lane == prev.lane(index)
 }
 
-// A visited successor needs no runnable image. Materialize the thread
-// and its writes only when the search will descend into this branch.
+// replay materializes a cached thread and its writes only when the search
+// descends into a new state.
 func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, actor int, seen *orbitSet) {
 	p := prev.s.program
 	e.sorted = slices.Grow(e.sorted[:0], len(prev.sorted)+1)
@@ -584,7 +608,8 @@ func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, 
 	}
 }
 
-// Only one lane changed. Shift the intervening run, keeping duplicates.
+// replaceSorted moves one changed key through the sorted slice, preserving
+// duplicates.
 func replaceSorted(ids []int64, old, next int64) {
 	i, _ := slices.BinarySearch(ids, old)
 	for i > 0 && ids[i-1] > next {
@@ -598,12 +623,9 @@ func replaceSorted(ids []int64, old, next int64) {
 	ids[i] = next
 }
 
-// A read-only critical section that parks at the same mutex leaves
-// every other actor's options unchanged. Its own next lock will block
-// under exactly the same conditions. Move it first if no other actor
-// can change the inputs. A later conflicting write restarts the search.
-// Requiring an increase in the sorted key excludes cycles made solely
-// of these forced steps.
+// preferLocal favors a read-only step that returns to the same mutex when no
+// other actor can change its inputs. A conflicting write restarts the search.
+// Requiring the sorted key to increase rules out cycles of forced steps.
 func (w *workspace) preferLocal(e *laneEntry, actor int) {
 	s := e.s
 	index := actor - s.indexed.first

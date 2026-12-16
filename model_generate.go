@@ -63,6 +63,7 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 	return code, len(blocks), err
 }
 
+// operand spells a register or literal reference in generated Go code.
 func operand(i int32) string {
 	if i < 0 {
 		return "k[" + strconv.Itoa(int(^i)) + "]"
@@ -70,6 +71,7 @@ func operand(i int32) string {
 	return "r[" + strconv.Itoa(int(i)) + "]"
 }
 
+// writeOp emits the Go statements for one instruction in a compiled block.
 func writeOp(b *bytes.Buffer, op instruction) {
 	dst, x, y := operand(op.dst), operand(op.x), operand(op.y)
 	switch op.kind {

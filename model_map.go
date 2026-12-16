@@ -9,11 +9,16 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Eight dependency bits per map distinguish individual keys. Operations
-// that observe the entire map conflict with every bucket.
+// mapKey selects one of eight dependency bits per map. Whole-map operations
+// conflict with every bucket.
 func mapKey(addr, key int64) uint64 { return 1 << ((addr*8 + (key & 7)) & 63) }
-func mapAll(addr int64) uint64      { return 255 << ((addr * 8) & 63) }
 
+// mapAll selects every dependency bit for operations that observe the whole
+// map.
+func mapAll(addr int64) uint64 { return 255 << ((addr * 8) & 63) }
+
+// mapRead loads the current entry list and records which keys the operation
+// reads.
 func (v *Executor) mapRead(addr int64, mask uint64) int64 {
 	if v.tracking == nil {
 		return v.Load(addr)
@@ -24,6 +29,8 @@ func (v *Executor) mapRead(addr int64, mask uint64) int64 {
 	return x
 }
 
+// mapWrite replaces the entry list and records which keys the operation
+// changes.
 func (v *Executor) mapWrite(addr, x int64, mask uint64) {
 	if v.tracking == nil {
 		v.Store(addr, x)
@@ -34,8 +41,8 @@ func (v *Executor) mapWrite(addr, x int64, mask uint64) {
 	v.tracking.Write = prior | mask
 }
 
-// The map handle points to an interned, sorted list of key/value pairs.
-// An update replaces the list, so forks can share every earlier version.
+// entries reads the interned, sorted key/value pairs behind a map handle.
+// Updates replace the list so forks can share earlier versions.
 func (v *Executor) entries(addr int64) []int64 {
 	if addr == 0 {
 		return nil
@@ -43,6 +50,7 @@ func (v *Executor) entries(addr int64) []int64 {
 	return v.values[v.mapRead(addr, mapAll(addr))]
 }
 
+// find locates a key or its insertion point in a sorted entry list.
 func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	kind := typ.Underlying().(*types.Basic).Info()
 	for i := 0; i < len(data); i += 2 {
@@ -61,6 +69,8 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	return len(data), false
 }
 
+// update copies the map's entries to insert or replace a key without changing
+// earlier states.
 func (v *Executor) update(m, key, val ssa.Value) {
 	addr := v.eval(m)
 	if addr == 0 {
@@ -92,6 +102,8 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	}
 }
 
+// lookup reads a map element and packs the presence flag for a comma-ok
+// lookup.
 func (v *Executor) lookup(i *ssa.Lookup) int64 {
 	addr, k := v.eval(i.X), v.eval(i.Index)
 	var data []int64
@@ -109,8 +121,8 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 	return x
 }
 
-// Snapshot the keys at range entry. A deleted key is skipped and an
-// overwritten key returns its current value. New keys are omitted.
+// next walks the keys saved at range entry. It skips deleted keys, reads
+// current values and omits new keys.
 func (v *Executor) next(i *ssa.Next) int64 {
 	it := v.eval(i.Iter)
 	data := v.entries(v.Load(it))

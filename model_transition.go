@@ -1,8 +1,7 @@
 package schedtest
 
-// An actor often repeats the same operation across combinations of
-// unrelated reader states. Replay its effects only when every heap word
-// it touched still has its original value, including write-only words.
+// transition caches one actor's step across unrelated reader states. Reuse
+// requires every touched word to match, even words the actor only wrote.
 type transition struct {
 	inputs  []cell
 	writes  []cell
@@ -12,7 +11,11 @@ type transition struct {
 	effect  [4]laneEffect
 }
 
+// cell pairs a touched word's address with its value before or after a step.
 type cell struct{ addr, value int64 }
+
+// entryPoint identifies a choice by the actor's saved continuation and logical
+// time.
 type entryPoint struct {
 	frame, now     int64
 	actor, variant int
@@ -21,6 +24,8 @@ type entryPoint struct {
 
 const flatLimit = 2048
 
+// transitions indexes reusable steps and tracks the words touched while
+// recording a new one.
 type transitions struct {
 	payload int64
 	byEntry map[entryPoint][]transition
@@ -28,6 +33,7 @@ type transitions struct {
 	marked  [flatLimit / 64]uint64
 }
 
+// touch records an address once per step.
 func (c *transitions) touch(addr int64) {
 	if addr >= flatLimit {
 		return
@@ -39,6 +45,7 @@ func (c *transitions) touch(addr int64) {
 	}
 }
 
+// matches checks that every input word still has its recorded value.
 func (t *transition) matches(flat []int64) bool {
 	for _, cell := range t.inputs {
 		if flat[cell.addr] != cell.value {
@@ -48,6 +55,8 @@ func (t *transition) matches(flat []int64) bool {
 	return true
 }
 
+// lookup finds a reusable step or starts recording a cache miss if space
+// remains.
 func (w *workspace) lookup(src *image, c Choice) (*transition, entryPoint) {
 	w.record = nil
 	var k entryPoint
@@ -70,6 +79,7 @@ func (w *workspace) lookup(src *image, c Choice) (*transition, entryPoint) {
 	return nil, k
 }
 
+// apply installs a cached continuation and its writes in the successor.
 func (tr *transition) apply(dst *image, actor int) {
 	dst.actors[actor] = tr.next
 	for _, cell := range tr.writes {
@@ -77,13 +87,14 @@ func (tr *transition) apply(dst *image, actor int) {
 	}
 }
 
-// A cached step changes only one thread. Reuse its new IDs if the
-// previous shared state and this lane match and all other lanes are
-// untouched. The transition lookup still checks every read.
+// laneEffect records the new shared and lane IDs for a step that leaves other
+// lanes untouched. Transition lookup still validates every read.
 type laneEffect struct {
 	shared, lane, nextShared, nextLane int64
 }
 
+// step runs and seals one successor, caching its effects when only fixed
+// storage is involved.
 func (w *workspace) step(dst, src *image, c Choice, k entryPoint) int64 {
 	if c.Actor >= 0 {
 		w.restore(&dst.actors[c.Actor])

@@ -58,6 +58,8 @@ var bitFunctions = map[string]any{
 	"bits.Rem64":           bits.Rem64,
 }
 
+// bits calls a math/bits function and packs multiple results into one
+// register.
 func (v *Executor) bits(name string, args []int64) int64 {
 	fn := reflect.ValueOf(bitFunctions[name])
 	var inputs [3]reflect.Value

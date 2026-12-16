@@ -7,13 +7,14 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Common single-word instructions keep the same PCs as the SSA stream.
-// A negative operand selects a literal. Zero opcode falls back to SSA.
+// instruction encodes one SSA instruction. Negative operands select literals
+// and the zero opcode sends execution back to the SSA interpreter.
 type instruction struct {
 	kind           opcode
 	dst, x, y, aux int32
 }
 
+// opcode selects the fast path for a common single-word operation.
 type opcode uint8
 
 const (
@@ -38,6 +39,7 @@ const (
 	broadcast
 )
 
+// operand reads a register or, for a negative index, a literal.
 func (f *frame) operand(i int32) int64 {
 	if i < 0 {
 		return f.literals[^i]
@@ -45,6 +47,8 @@ func (f *frame) operand(i int32) int64 {
 	return f.regs[i]
 }
 
+// lower translates common SSA operations in place so both execution paths use
+// the same program counters.
 func (p *program) lower(f *function) {
 	f.fast = make([]instruction, len(f.code))
 	f.keep = make([]*registerLayout, len(f.code))

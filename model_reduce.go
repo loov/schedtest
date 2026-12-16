@@ -5,15 +5,14 @@ import (
 	"slices"
 )
 
-// Include the page number so padded counters 64 words apart need
-// not conflict. Collisions only add dependencies.
+// resourceBit hashes the page as well as the word offset so padded counters
+// can remain independent. Collisions only add dependencies.
 func resourceBit(addr int64) uint64 {
 	return 1 << ((addr ^ (addr >> 6) ^ (addr >> 12) ^ (addr >> 18)) & 63)
 }
 
-// Access is a union over all possible results of the offered operation.
-// Address collisions add dependencies. Heap compaction can renumber
-// dynamic objects, so compare successors directly in that case.
+// access combines dependencies across all outcomes of an offer. When
+// compaction can renumber objects, the search compares successors directly.
 func (s *image) access(actor int) Access {
 	if s.contexts || s.children != 0 {
 		return Access{Unknown: true}
@@ -66,8 +65,10 @@ func (s *image) access(actor int) Access {
 	return a
 }
 
+// group bounds a contiguous set of actors registered together.
 type group struct{ start, end int }
 
+// compareThreads orders actor continuations for symmetry reduction.
 func compareThreads(a, b thread) int {
 	return cmp.Or(cmp.Compare(a.frameID, b.frameID), cmp.Compare(a.gate, b.gate),
 		cmp.Compare(a.variants, b.variants), cmp.Compare(a.mutex, b.mutex),
@@ -75,8 +76,8 @@ func compareThreads(a, b thread) int {
 		cmp.Compare(a.wake, b.wake), cmp.Compare(boolWord(a.started), boolWord(b.started)))
 }
 
-// Only actors in the same Group with identical initial continuations
-// qualify. A live actor index distinguishes the initial registers.
+// reductions groups actors only when their initial continuations match within
+// the same Group. A live actor index distinguishes their registers.
 func (p *program) reductions(m *Machine[ModelState]) {
 	m.Access = func(state ModelState, id int) Access {
 		p.mu.Lock()

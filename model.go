@@ -93,6 +93,7 @@ func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[Mod
 
 var modelMachines atomic.Uint64
 
+// newModelMachine gives each machine a distinct identity for checkpoints.
 func newModelMachine(actors int) Machine[ModelState] {
 	return Machine[ModelState]{
 		Actors:   actors,
