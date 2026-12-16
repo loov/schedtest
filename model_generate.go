@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/format"
 	"go/token"
+	"maps"
 	"slices"
 	"strconv"
 
@@ -30,14 +31,7 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 	}
 	blocks := map[string][]instruction{}
 	p := &program{funcs: map[*ssa.Function]*function{}, strings: map[string]int64{}}
-	var inspect func(*ssa.Function)
-	inspect = func(fn *ssa.Function) {
-		for _, child := range fn.AnonFuncs {
-			inspect(child)
-		}
-		if len(fn.Params) == 0 || fn.Params[0].Type().String() != "*github.com/loov/schedtest.Scenario" {
-			return
-		}
+	visitScenarios(pkg, func(fn *ssa.Function) {
 		a, err := analyze(fn, ModelConfig{})
 		if err != nil {
 			return
@@ -45,20 +39,10 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 		for _, target := range a.functions {
 			p.function(target).blocks(func(_ int, key string, ops []instruction) { blocks[key] = ops })
 		}
-	}
-	for _, member := range pkg.Members {
-		if fn, ok := member.(*ssa.Function); ok {
-			inspect(fn)
-		}
-	}
+	})
 	if len(blocks) == 0 {
 		return nil, 0, nil
 	}
-	var keys []string
-	for key := range blocks {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
 	var b bytes.Buffer
 	fmt.Fprintf(&b, "package %s\n", pkg.Pkg.Name())
 	prefix := ""
@@ -67,7 +51,7 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 		prefix = "schedtest."
 	}
 	b.WriteString("func init(){\n")
-	for _, key := range keys {
+	for _, key := range slices.Sorted(maps.Keys(blocks)) {
 		fmt.Fprintf(&b, "%sRegisterBlock(%q,func(e *%sExecutor,pc *int,r,k []int64){\n", prefix, key, prefix)
 		for _, op := range blocks[key] {
 			writeOp(&b, op)
@@ -76,7 +60,7 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 	}
 	b.WriteString("}\n")
 	code, err = format.Source(b.Bytes())
-	return code, len(keys), err
+	return code, len(blocks), err
 }
 
 func operand(i int32) string {

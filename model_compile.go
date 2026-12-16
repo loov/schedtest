@@ -86,19 +86,27 @@ var directories, packages sync.Map
 
 func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 	var root *ssa.Function
+	visitScenarios(pkg, func(fn *ssa.Function) {
+		pos := pkg.Prog.Fset.Position(fn.Pos())
+		if fn.Parent() == nil || pos.Filename != source || pos.Line != line || len(fn.Params) != arity {
+			return
+		}
+		if root != nil {
+			panic("put each scenario on its own line")
+		}
+		root = fn
+	})
+	return root
+}
+
+func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 	var visit func(*ssa.Function)
 	visit = func(fn *ssa.Function) {
 		for _, child := range fn.AnonFuncs {
-			pos := pkg.Prog.Fset.Position(child.Pos())
-			params := child.Signature.Params()
-			if pos.Filename == source && pos.Line == line && params.Len() == arity &&
-				params.At(0).Type().String() == "*github.com/loov/schedtest.Scenario" {
-				if root != nil {
-					panic("put each scenario on its own line")
-				}
-				root = child
-			}
 			visit(child)
+		}
+		if len(fn.Params) != 0 && fn.Params[0].Type().String() == "*github.com/loov/schedtest.Scenario" {
+			yield(fn)
 		}
 	}
 	for _, member := range pkg.Members {
@@ -106,7 +114,6 @@ func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 			visit(fn)
 		}
 	}
-	return root
 }
 
 // These operands depend only on the instruction and its Go types.
