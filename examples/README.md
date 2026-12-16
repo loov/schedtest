@@ -13,7 +13,7 @@ directives.
 | [barrier](barrier/task_sched_test.go) | A wait group, a reader-writer lock and atomics |
 | [mailbox](mailbox/mailbox_sched_test.go) | Which receiver wakes up after a signal, and timed sends |
 | [selectcase](selectcase/selectcase_sched_test.go) | Channel operations and select, including FIFO waiters |
-| [indexed](indexed/indexed_sched_test.go) | The cost of sparse writes to a large array |
+| [indexed](indexed/indexed_sched_test.go) | A latency histogram with 4,097 buckets, measuring the cost of small writes to a large state |
 | [rowbuffer](rowbuffer/) | A bounded buffer with cancellation and timeouts on the generated runner and its native replay |
 
 Race, counter, selectcase and indexed are test-only models with no

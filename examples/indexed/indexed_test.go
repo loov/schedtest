@@ -6,8 +6,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
-func TestWrites(t *testing.T) {
-	m := newWrites()
+func TestLatency(t *testing.T) {
+	m := newLatency()
 	copyStats := schedtest.Test(t, m)
 	indexed := schedtest.Test(t, m, schedtest.Compact, schedtest.Audit)
 	replay := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay)
@@ -16,9 +16,9 @@ func TestWrites(t *testing.T) {
 	}
 }
 
-func BenchmarkWrites(b *testing.B) {
+func BenchmarkLatency(b *testing.B) {
 	for _, name := range []string{"copy", "rescan", "indexed"} {
-		m := newWrites()
+		m := newLatency()
 		if name == "rescan" {
 			m.Mutation.ApplyTracked = nil
 		}
@@ -32,12 +32,12 @@ func BenchmarkWrites(b *testing.B) {
 }
 
 func TestInvariantOverride(t *testing.T) {
-	m := newWrites()
-	m.Initial.World.marker = "done"
+	m := newLatency()
+	m.Initial.World.status = "served"
 	for _, compact := range []bool{false, true} {
 		opts := schedtest.Options{Compact: compact}
 		if _, err := m.Explore(opts); err == nil {
-			t.Fatal("missed invalid marker", opts)
+			t.Fatal("missed a status without a recorded request", opts)
 		}
 		changed := m
 		changed.Check = nil
@@ -45,7 +45,7 @@ func TestInvariantOverride(t *testing.T) {
 			t.Fatal(err)
 		}
 		calls := 0
-		changed.Check = func(s writesState) error { calls++; return nil }
+		changed.Check = func(s latencyState) error { calls++; return nil }
 		st, err := changed.Explore(opts)
 		if err != nil || calls == 0 || calls != st.Steps {
 			t.Fatal(st, err, calls)
