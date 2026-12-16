@@ -54,7 +54,7 @@ func TestFill(t *testing.T){
 		if s.World.n > 2 { return schedtest.Violation("too many puts") }
 		return nil
 	}
-	schedtest.Test(t, p)
+	p.Test(t)
 }
 `,
 	} {

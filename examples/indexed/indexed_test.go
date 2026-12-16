@@ -8,9 +8,9 @@ import (
 
 func TestLatency(t *testing.T) {
 	m := newLatency()
-	copyStats := schedtest.Test(t, m)
-	indexed := schedtest.Test(t, m, schedtest.Compact, schedtest.Audit)
-	replay := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay)
+	copyStats := m.Test(t)
+	indexed := m.Test(t, schedtest.Compact, schedtest.Audit)
+	replay := m.Test(t, schedtest.Exact, schedtest.Replay)
 	if copyStats != indexed || copyStats.States != 1014 || replay.States != copyStats.States || replay.Runs != copyStats.Runs {
 		t.Fatal(copyStats, indexed, replay)
 	}

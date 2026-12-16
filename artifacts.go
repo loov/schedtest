@@ -122,7 +122,7 @@ func (f *Failure) Timeline() string {
 // WriteRegression emits a Go test that replays this failure against a
 // named, zero-argument plan constructor in the same package.
 func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) error {
-	return f.writeTest(w, pkg, test, constructor, "schedtest.Test(t,"+constructor+"(),schedtest.WithOptions(opts))")
+	return f.writeTest(w, pkg, test, constructor, constructor+"().Test(t,schedtest.WithOptions(opts))")
 }
 
 // WriteScenario writes a replay test for a named setup in the same

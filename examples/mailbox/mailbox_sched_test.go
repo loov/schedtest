@@ -20,7 +20,7 @@ func TestBothOrders(t *testing.T) {
 		seen = s.World.Seen && s.World.Done
 		return nil
 	}
-	stats := schedtest.Test(t, plan, schedtest.WithOptions(schedtest.Options{
+	stats := plan.Test(t, schedtest.WithOptions(schedtest.Options{
 		Trace: func(path []schedtest.Choice) {
 			if !seen {
 				t.Errorf("no result on %v", path)
@@ -79,7 +79,7 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 			}
 			return nil
 		}
-		schedtest.Test(t, p, schedtest.WithOptions(schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) {
+		p.Test(t, schedtest.WithOptions(schedtest.Options{Replay: i == 1, Trace: func(path []schedtest.Choice) {
 			paths[i] = append(paths[i], path)
 			if i == 1 {
 				if len(states) != len(path) {
@@ -104,8 +104,8 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 
 func TestWaiterSymmetry(t *testing.T) {
 	m := newContended()
-	full := schedtest.Test(t, m)
-	reduced := schedtest.Test(t, m, schedtest.Symmetry, schedtest.VerifyReductions())
+	full := m.Test(t)
+	reduced := m.Test(t, schedtest.Symmetry, schedtest.VerifyReductions())
 	if reduced.States >= full.States {
 		t.Fatal(full, reduced)
 	}
@@ -114,12 +114,12 @@ func TestWaiterSymmetry(t *testing.T) {
 
 func TestReversibleWaits(t *testing.T) {
 	m := newContended()
-	want := schedtest.Test(t, m, schedtest.Symmetry)
-	if got := schedtest.Test(t, m, schedtest.Compact, schedtest.Symmetry, schedtest.Audit); got != want {
+	want := m.Test(t, schedtest.Symmetry)
+	if got := m.Test(t, schedtest.Compact, schedtest.Symmetry, schedtest.Audit); got != want {
 		t.Fatal(got, want)
 	}
 	timed := newTimed()
-	if got, want := schedtest.Test(t, timed, schedtest.Compact, schedtest.Audit), schedtest.Test(t, timed); got != want {
+	if got, want := timed.Test(t, schedtest.Compact, schedtest.Audit), timed.Test(t); got != want {
 		t.Fatal(got, want)
 	}
 }

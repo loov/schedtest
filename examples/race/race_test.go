@@ -23,8 +23,8 @@ func TestGenerated(t *testing.T) {
 		}
 		return st
 	}
-	a := measure("generated", func() schedtest.Stats { return schedtest.Test(t, p) })
-	b := measure("replay", func() schedtest.Stats { return schedtest.Test(t, p, schedtest.Replay) })
+	a := measure("generated", func() schedtest.Stats { return p.Test(t) })
+	b := measure("replay", func() schedtest.Stats { return p.Test(t, schedtest.Replay) })
 	start := time.Now()
 	m, err := model.Compile(PageHits)
 	if err != nil {
@@ -85,7 +85,7 @@ func TestSymmetry(t *testing.T) {
 		}
 		return nil
 	}
-	stats := schedtest.Test(t, p, schedtest.Symmetry)
+	stats := p.Test(t, schedtest.Symmetry)
 	if stats.States != 119 || stats.Steps != 202 || outcomes != [5]bool{false, true, true, true, true} {
 		t.Fatal(stats, outcomes)
 	}
@@ -154,10 +154,10 @@ func TestConfiguredReplay(t *testing.T) {
 	var got []pageHitsState
 	p.Check = func(s pageHitsState) error { got = append(got, s); return nil }
 	opts := schedtest.WithOptions(schedtest.Options{Schedule: "0,1,1,1,0,0"})
-	schedtest.Test(t, p, opts)
+	p.Test(t, opts)
 	want := got
 	got = nil
-	schedtest.Test(t, p, opts, schedtest.Replay)
+	p.Test(t, opts, schedtest.Replay)
 	if len(want) != 6 || !slices.Equal(got, want) {
 		t.Fatal(got, want)
 	}
@@ -170,7 +170,7 @@ func TestCompact(t *testing.T) {
 	want := p.Search(t, schedtest.Options{})
 	states := seen
 	seen = nil
-	got := schedtest.Test(t, p, schedtest.Compact)
+	got := p.Test(t, schedtest.Compact)
 	if got != want || !slices.Equal(states, seen) {
 		t.Fatal(got, want)
 	}
@@ -178,7 +178,7 @@ func TestCompact(t *testing.T) {
 
 func TestCheck(t *testing.T) {
 	got := schedtest.Check(t, PageHits)
-	if want := schedtest.Test(t, newPageHits()); got != want {
+	if want := newPageHits().Test(t); got != want {
 		t.Fatal(got, want)
 	}
 }

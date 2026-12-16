@@ -9,7 +9,7 @@ generated plan on the native runner and compare the results. The step
 counts can differ because replay repeats earlier steps. See [how the
 runners fit together](architecture.md).
 
-Pass options after the scenario or plan in `schedtest.Test`. They apply
+Pass options last in `schedtest.Test` and `plan.Test`. They apply
 in order, and a later option overrides an earlier one that sets the same
 field. `schedtest.WithOptions(opts)` applies only the nonzero fields of
 `opts`, so it cannot turn off a setting made by an earlier option.
@@ -17,7 +17,7 @@ field. `schedtest.WithOptions(opts)` applies only the nonzero fields of
 ## Limit the work
 
 ```go
-stats := schedtest.Test(t, plan,
+stats := plan.Test(t,
 	schedtest.IterativePreemptions(2),
 	schedtest.Coverage,
 	schedtest.Seed(42),
@@ -38,7 +38,7 @@ reproducibly. For one pass, use
   `Complete` false.
 - `Options.MaxRuns` limits paths. `MaxSteps` limits steps per path and
   defaults to 1000. Needing an extra step fails the test.
-- `TimeLimit` and `Timeout` set the same wall-clock budget. The value
+- `TimeLimit` sets the wall-clock budget. The value
   search checks between steps and the native runner between paths.
   Neither interrupts a running callback.
 - `Options.Trace` receives each path. Iterative passes can repeat paths.
@@ -80,7 +80,7 @@ A checkpoint passed to a recompiled machine fails with an error.
 
 ## Speed up a value search
 
-Start with `schedtest.Test(t, plan, schedtest.Auto)`. The test log names
+Start with `plan.Test(t, schedtest.Auto)`. The test log names
 the selected mode. Call `plan.Explain(opts)` to see the choice without
 running the search. Explicit options take precedence.
 
@@ -206,7 +206,7 @@ go test ./examples/race -run '^$' -bench . -benchmem
 ## Check a reduction
 
 On a small terminating model, run
-`schedtest.Test(t, plan, schedtest.VerifyReductions())`. This compares
+`plan.Test(t, schedtest.VerifyReductions())`. This compares
 the reached states and terminal states separately with exhaustive
 execution. Request `DPOR` explicitly to check it. DPOR skips independent
 intermediate states, so verification compares its terminal states.

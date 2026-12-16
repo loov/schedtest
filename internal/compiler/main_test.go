@@ -381,9 +381,9 @@ func TestExplainNativeWithScenarios(t *testing.T) {
  func(b *Box) Add(){b.mu.Lock();b.n++;b.mu.Unlock()}
  `,
 		"box_sched_test.go": `package demo
- import ("testing"; "github.com/loov/schedtest")
+ import "testing"
  //schedtest:scenario Pair Box.Add*2
- func TestPair(t *testing.T){ schedtest.Test(t, newPair()) }
+ func TestPair(t *testing.T){ newPair().Test(t) }
  `,
 	}
 	for name, data := range files {

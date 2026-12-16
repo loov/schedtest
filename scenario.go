@@ -78,6 +78,12 @@ type Plan[Snapshot comparable] struct {
 	Setup func(*Run, Snapshot, func(Snapshot) error)
 }
 
+// Test explores the generated plan. Replay runs its actors as goroutines.
+func (p Plan[Snapshot]) Test(t *testing.T, options ...Option) Stats {
+	t.Helper()
+	return p.test(t, searchOptions(options))
+}
+
 func (p Plan[Snapshot]) test(t *testing.T, o Options) Stats {
 	t.Helper()
 	if o.Replay {
@@ -112,7 +118,7 @@ func (p Plan[Snapshot]) test(t *testing.T, o Options) Stats {
 	return p.Search(t, o)
 }
 
-// Option configures Test.
+// Option configures Check, Test and Plan.Test.
 type Option func(*Options)
 
 // Replay runs a generated plan with goroutines in a fresh synctest bubble
@@ -136,31 +142,17 @@ func WithOptions(opts Options) Option {
 	}
 }
 
-// Test runs a func(*Scenario) with goroutines. For a generated Plan it
-// explores copies of the state unless Replay selects goroutines.
-func Test(t *testing.T, scenario any, options ...Option) Stats {
+// Test runs the scenario with goroutines in a fresh synctest bubble per path.
+func Test(t *testing.T, setup func(*Scenario), options ...Option) Stats {
 	t.Helper()
-	var opts Options
-	for _, option := range options {
-		option(&opts)
+	opts := searchOptions(options)
+	opts.commandOptions(true)
+	stats, err := Explore(t, setup, opts)
+	reportRun(t, opts, stats, err)
+	if err != nil {
+		t.Fatal(err)
 	}
-	switch s := scenario.(type) {
-	case func(*Scenario):
-		opts.commandOptions(true)
-		stats, err := Explore(t, s, opts)
-		reportRun(t, opts, stats, err)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return stats
-	case interface {
-		test(*testing.T, Options) Stats
-	}:
-		return s.test(t, opts)
-	default:
-		t.Fatalf("schedtest: expected func(*Scenario) or Plan, got %T", scenario)
-		return Stats{}
-	}
+	return stats
 }
 
 // Explore runs a native scenario like Test and returns its first failure.

@@ -127,7 +127,7 @@ func TestAuto(t *testing.T) {
 	if !strings.Contains(m.Explain(o), "compact") {
 		t.Fatal(m.Explain(o))
 	}
-	Timeout(time.Nanosecond)(&o)
+	TimeLimit(time.Nanosecond)(&o)
 	if st, err := m.Explore(o); err != nil || st.Complete {
 		t.Fatal(st, err)
 	}

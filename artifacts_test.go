@@ -29,6 +29,9 @@ func TestArtifacts(t *testing.T) {
 	if err := f.WriteRegression(&b, "demo", "TestFound", "NewCounter"); err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(b.String(), "NewCounter().Test(t, schedtest.WithOptions(opts))") {
+		t.Fatal(b.String())
+	}
 	if _, err := parser.ParseFile(token.NewFileSet(), "repro_test.go", b.Bytes(), 0); err != nil {
 		t.Fatal(err)
 	}

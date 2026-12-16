@@ -10,9 +10,6 @@ import (
 // a custom check can distinguish otherwise interchangeable actors.
 func Auto(o *Options) { o.Auto = true }
 
-// Timeout is the wall-clock search budget, equivalent to TimeLimit.
-func Timeout(d time.Duration) Option { return TimeLimit(d) }
-
 // Explain describes the engine and optimization selected for these options.
 func (m Machine[Snapshot]) Explain(o Options) string {
 	mode := m.selectMode(&o)

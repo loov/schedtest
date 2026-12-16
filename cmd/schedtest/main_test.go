@@ -25,7 +25,7 @@ func TestWorkflow(t *testing.T) {
  s.Go("two",func(a *schedtest.Actor){x++; x++; done=true})
  s.Invariant(func()bool{return !(done && x==1)})
  }
- func TestLost(t *testing.T){schedtest.Test(t,newLost())}
+ func TestLost(t *testing.T){newLost().Test(t)}
  func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})})}
  func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})})}`,
 	} {
@@ -81,16 +81,16 @@ type Box struct{ mu sync.Mutex; n int }
 func (b *Box) put(){ b.mu.Lock(); defer b.mu.Unlock(); b.n++ }
 `,
 		"box_sched_test.go": `package box
-import ("testing"; "github.com/loov/schedtest")
+import "testing"
 //schedtest:scenario Fill Box.put*2
-func TestFill(t *testing.T){schedtest.Test(t, newFill())}
+func TestFill(t *testing.T){newFill().Test(t)}
 `,
 		"schedtest_gen_test.go": stale,
 		"nested/main_test.go": `package nested
 import ("testing"; "github.com/loov/schedtest")
 //schedtest:scenario
 func Single(s *schedtest.Scenario){s.Go("one",func(a *schedtest.Actor){a.Step("write")})}
-func TestSingle(t *testing.T){schedtest.Test(t, newSingle())}
+func TestSingle(t *testing.T){newSingle().Test(t)}
 `,
 		"other/main_test.go": `package other
 import "testing"

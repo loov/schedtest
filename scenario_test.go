@@ -27,10 +27,10 @@ func TestExhaustive(t *testing.T) {
 		},
 		Resume: func(s int, c Choice) int { return s + 1 },
 	}}
-	if stats := Test(t, p); stats.Runs != 3 {
+	if stats := p.Test(t); stats.Runs != 3 {
 		t.Fatal(stats)
 	}
-	if stats := Test(t, p, Exhaustive); stats.Runs != 4 {
+	if stats := p.Test(t, Exhaustive); stats.Runs != 4 {
 		t.Fatal(stats)
 	}
 }
