@@ -39,6 +39,7 @@ type program struct {
 	savedActors     []thread
 	words           arena[int64]
 	frames          arena[frame]
+	inputs          arena[registerInput]
 	funcs           map[*ssa.Function]*function
 	list            []*function
 	strings         map[string]int64

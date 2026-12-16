@@ -126,6 +126,7 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 // operands caches the parts of an instruction that depend only on its Go types
 // and SSA operands.
 type operands struct {
+	inputs              []registerInput
 	call                string
 	dst                 int
 	offset, size, total int64
@@ -228,6 +229,7 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	if !p.reference {
 		p.lower(f)
+		p.cacheInputs(f)
 		if !p.interpret && haveBlocks.Load() {
 			p.bindBlocks(f)
 		}

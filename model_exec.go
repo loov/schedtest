@@ -135,6 +135,13 @@ func (v *Executor) eval(x ssa.Value) int64 {
 		panic("unsupported mutable global " + x.String())
 	}
 	f := v.t.top()
+	for _, input := range f.ops[f.pc].inputs {
+		if input.value == x {
+			return f.regs[input.slot]
+		}
+	}
+	// The reference interpreter and phi inputs on slow edges still
+	// use the function-wide register map.
 	i, ok := f.slots[x]
 	if !ok {
 		panic("unknown operand " + x.String())

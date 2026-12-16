@@ -77,6 +77,41 @@ func (f *frame) phi(edge phiEdge) int {
 	return edge.pc
 }
 
+type registerInput struct {
+	value ssa.Value
+	slot  int
+}
+
+// cacheInputs resolves the register operands of instructions that still
+// run through eval. Skip wide calls and selects to bound the linear scan.
+func (p *program) cacheInputs(f *function) {
+	var buf [8]*ssa.Value
+	var inputs [len(buf)]registerInput
+	for pc, ins := range f.code {
+		if f.fast[pc].kind != slow {
+			continue
+		}
+		if _, phi := ins.(*ssa.Phi); phi {
+			continue
+		}
+		args := ins.Operands(buf[:0])
+		if len(args) > len(buf) {
+			continue
+		}
+		var n int
+		for _, x := range args {
+			if x == nil {
+				continue
+			}
+			if slot, ok := f.slots[*x]; ok {
+				inputs[n] = registerInput{*x, slot}
+				n++
+			}
+		}
+		f.ops[pc].inputs = p.inputs.save(inputs[:n])
+	}
+}
+
 // lower translates common SSA operations in place so both execution paths use
 // the same program counters.
 func (p *program) lower(f *function) {
