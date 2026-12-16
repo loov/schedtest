@@ -118,8 +118,8 @@ comparisons between the two engines.
 
 ### Channels and select
 
-The [delivery example](../examples/selectcase/selectcase_sched_test.go) races a send
-against cancellation. Each ready case is a separate choice. A default
+The [job result example](../examples/selectcase/selectcase_sched_test.go)
+races a send against cancellation. Each ready case is a separate choice. A default
 case runs only when no communication is ready. Use scalar elements,
 literal or local send values and single-value receives. The compiler
 supports `close`, including a timer callback that closes a cancellation
@@ -133,7 +133,8 @@ to a waiter. Selecting one case removes its actor from the other queues.
 
 Queued scenarios also support unbuffered channels and `len(ch)`. Use a
 different channel for each select case. Queued scenarios cannot use
-symmetry reduction. See `Handoff` and `Pipeline` in the delivery example.
+symmetry reduction. See `QueuedResult` and `Stream` in the job result
+example.
 
 ## Compile individual actors
 

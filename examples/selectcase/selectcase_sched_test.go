@@ -1,54 +1,72 @@
-// Package selectcase explores a race between delivery and cancellation.
+// Package selectcase waits for a background job with select. The waiter
+// takes the job's result or gives up when the job is cancelled,
+// whichever channel is ready.
 package selectcase
 
 import "github.com/loov/schedtest"
 
 //go:generate go run ../../cmd/schedgen
 
+// cancelled is what the waiter records when it gives up.
+const cancelled = -1
+
 //schedtest:scenario
-func Delivery(s *schedtest.Scenario) {
-	data := make(chan int, 1)
+func JobResult(s *schedtest.Scenario) {
+	results := make(chan int, 1)
 	cancel := make(chan bool, 1)
-	history := make([]int, 0, 2)
-	s.Go("sender", func(a *schedtest.Actor) { data <- 7 })
+	outcomes := make([]int, 0, 2)
+	s.Go("worker", func(a *schedtest.Actor) { results <- 7 })
 	s.Go("cancel", func(a *schedtest.Actor) { close(cancel) })
-	s.Go("consumer", func(a *schedtest.Actor) {
+	s.Go("waiter", func(a *schedtest.Actor) {
 		select {
-		case value := <-data:
-			history = append(history, value)
+		case result := <-results:
+			outcomes = append(outcomes, result)
 		case <-cancel:
-			history = append(history, -1)
+			outcomes = append(outcomes, cancelled)
 		}
 	})
-	s.Invariant(func() bool { return len(history) <= 1 })
+	// The waiter records exactly one outcome, never both.
+	s.Invariant(func() bool { return len(outcomes) <= 1 })
 }
 
+// QueuedResult starts the waiter first, so it parks in the select
+// before the worker or the cancellation is ready.
+//
 //schedtest:queued
 //schedtest:scenario
-func Handoff(s *schedtest.Scenario) {
-	data := make(chan int, 1)
+func QueuedResult(s *schedtest.Scenario) {
+	results := make(chan int, 1)
 	cancel := make(chan bool, 1)
-	var received, waiting int
-	s.Go("consumer", func(a *schedtest.Actor) {
+	var got, unread int
+	s.Go("waiter", func(a *schedtest.Actor) {
 		select {
-		case x := <-data:
-			received = x
+		case result := <-results:
+			got = result
 		case <-cancel:
-			received = -1
+			got = cancelled
 		}
 	})
-	s.Go("send", func(a *schedtest.Actor) { data <- 7; waiting = len(data) })
+	s.Go("worker", func(a *schedtest.Actor) { results <- 7; unread = len(results) })
 	s.Go("cancel", func(a *schedtest.Actor) { close(cancel) })
-	s.Invariant(func() bool { return received != 7 || waiting <= 1 })
+	s.Invariant(func() bool { return got != 7 || unread <= 1 })
 }
 
+// Stream sends three records through a one-slot buffer. The consumer
+// must see them in order, then acknowledges so the producer can finish.
+//
 //schedtest:queued
 //schedtest:scenario
-func Pipeline(s *schedtest.Scenario) {
-	data := make(chan int, 1)
+func Stream(s *schedtest.Scenario) {
+	records := make(chan int, 1)
 	ack := make(chan bool)
-	var sum int
-	s.Go("writer", func(a *schedtest.Actor) { data <- 1; data <- 2; data <- 3; <-ack })
-	s.Go("reader", func(a *schedtest.Actor) { x := <-data; y := <-data; z := <-data; sum = x*100 + y*10 + z; ack <- true })
-	s.Invariant(func() bool { return sum == 0 || sum == 123 })
+	var order int
+	s.Go("producer", func(a *schedtest.Actor) { records <- 1; records <- 2; records <- 3; <-ack })
+	s.Go("consumer", func(a *schedtest.Actor) {
+		first := <-records
+		second := <-records
+		third := <-records
+		order = first*100 + second*10 + third
+		ack <- true
+	})
+	s.Invariant(func() bool { return order == 0 || order == 123 })
 }

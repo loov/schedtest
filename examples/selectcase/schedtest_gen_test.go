@@ -4,27 +4,27 @@ package selectcase
 
 import "github.com/loov/schedtest"
 
-type deliveryWorldStorage0 struct {
+type jobResultWorldStorage0 struct {
 	Data   [1]int
 	N      int
 	Closed bool
 }
 
-func (v *deliveryWorldStorage0) encode(s *schedtest.State) {
+func (v *jobResultWorldStorage0) encode(s *schedtest.State) {
 	s.Bool(v.Closed)
 	s.Int(v.N)
 	for i := range v.N {
 		s.Int(v.Data[i])
 	}
 }
-func (v *deliveryWorldStorage0) send(x int) {
+func (v *jobResultWorldStorage0) send(x int) {
 	if v.Closed {
 		panic("send on closed channel")
 	}
 	v.Data[v.N] = x
 	v.N++
 }
-func (v *deliveryWorldStorage0) receive() int {
+func (v *jobResultWorldStorage0) receive() int {
 	var zero int
 	if v.N == 0 {
 		return zero
@@ -35,34 +35,34 @@ func (v *deliveryWorldStorage0) receive() int {
 	v.Data[v.N] = zero
 	return x
 }
-func (v *deliveryWorldStorage0) close() {
+func (v *jobResultWorldStorage0) close() {
 	if v.Closed {
 		panic("close of closed channel")
 	}
 	v.Closed = true
 }
 
-type deliveryWorldStorage1 struct {
+type jobResultWorldStorage1 struct {
 	Data   [1]bool
 	N      int
 	Closed bool
 }
 
-func (v *deliveryWorldStorage1) encode(s *schedtest.State) {
+func (v *jobResultWorldStorage1) encode(s *schedtest.State) {
 	s.Bool(v.Closed)
 	s.Int(v.N)
 	for i := range v.N {
 		s.Bool(v.Data[i])
 	}
 }
-func (v *deliveryWorldStorage1) send(x bool) {
+func (v *jobResultWorldStorage1) send(x bool) {
 	if v.Closed {
 		panic("send on closed channel")
 	}
 	v.Data[v.N] = x
 	v.N++
 }
-func (v *deliveryWorldStorage1) receive() bool {
+func (v *jobResultWorldStorage1) receive() bool {
 	var zero bool
 	if v.N == 0 {
 		return zero
@@ -73,62 +73,62 @@ func (v *deliveryWorldStorage1) receive() bool {
 	v.Data[v.N] = zero
 	return x
 }
-func (v *deliveryWorldStorage1) close() {
+func (v *jobResultWorldStorage1) close() {
 	if v.Closed {
 		panic("close of closed channel")
 	}
 	v.Closed = true
 }
 
-type deliveryWorldStorage2 struct {
+type jobResultWorldStorage2 struct {
 	Data [2]int
 	N    int
 }
 
-func (v *deliveryWorldStorage2) append(value int) {
+func (v *jobResultWorldStorage2) append(value int) {
 	if v.N >= len(v.Data) {
 		panic("schedtest: allocation bound exceeded")
 	}
 	v.Data[v.N] = value
 	v.N++
 }
-func (v *deliveryWorldStorage2) encode(s *schedtest.State) {
+func (v *jobResultWorldStorage2) encode(s *schedtest.State) {
 	s.Int(v.N)
 	for i := range v.N {
 		s.Int(v.Data[i])
 	}
 }
 
-type deliveryWorld struct {
-	data    deliveryWorldStorage0
-	cancel  deliveryWorldStorage1
-	history deliveryWorldStorage2
+type jobResultWorld struct {
+	results  jobResultWorldStorage0
+	cancel   jobResultWorldStorage1
+	outcomes jobResultWorldStorage2
 }
 
-func encodeDeliveryWorld(w *deliveryWorld, s *schedtest.State) {
-	w.data.encode(s)
+func encodeJobResultWorld(w *jobResultWorld, s *schedtest.State) {
+	w.results.encode(s)
 	w.cancel.encode(s)
-	w.history.encode(s)
+	w.outcomes.encode(s)
 }
 
-type deliveryActor0Frame struct {
+type jobResultActor0Frame struct {
 	PC int8
 }
 
-func (f *deliveryActor0Frame) EncodeState(s *schedtest.State) {
+func (f *jobResultActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
-func (f *deliveryActor0Frame) Offer(w *deliveryWorld) (string, int) {
+func (f *jobResultActor0Frame) Offer(w *jobResultWorld) (string, int) {
 	switch f.PC {
 	case 1:
 		n := 0
-		if w.data.Closed || w.data.N < len(w.data.Data) {
+		if w.results.Closed || w.results.N < len(w.results.Data) {
 			n++
 		}
-		return "send data", n
+		return "send results", n
 	case 0:
-		return "sender", 1
+		return "worker", 1
 	case -1:
 		return "", 0
 	default:
@@ -136,7 +136,7 @@ func (f *deliveryActor0Frame) Offer(w *deliveryWorld) (string, int) {
 	}
 }
 
-func (f *deliveryActor0Frame) Run(a *schedtest.Actor, w *deliveryWorld) {
+func (f *jobResultActor0Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w)
@@ -147,15 +147,15 @@ func (f *deliveryActor0Frame) Run(a *schedtest.Actor, w *deliveryWorld) {
 		f.Resume(w, variant)
 	}
 }
-func (f *deliveryActor0Frame) Resume(w *deliveryWorld, variant int) {
+func (f *jobResultActor0Frame) Resume(w *jobResultWorld, variant int) {
 	if _, n := f.Offer(w); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
 	switch f.PC {
 	case 1:
-		if w.data.Closed || w.data.N < len(w.data.Data) {
+		if w.results.Closed || w.results.N < len(w.results.Data) {
 			if variant == 0 {
-				w.data.send(7)
+				w.results.send(7)
 				f.PC = -1
 				break
 			}
@@ -174,18 +174,18 @@ func (f *deliveryActor0Frame) Resume(w *deliveryWorld, variant int) {
 			return
 		}
 	}
-	*f = deliveryActor0Frame{PC: -1}
+	*f = jobResultActor0Frame{PC: -1}
 }
 
-type deliveryActor1Frame struct {
+type jobResultActor1Frame struct {
 	PC int8
 }
 
-func (f *deliveryActor1Frame) EncodeState(s *schedtest.State) {
+func (f *jobResultActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
-func (f *deliveryActor1Frame) Offer(w *deliveryWorld) (string, int) {
+func (f *jobResultActor1Frame) Offer(w *jobResultWorld) (string, int) {
 	switch f.PC {
 	case 1:
 		n := 0
@@ -202,7 +202,7 @@ func (f *deliveryActor1Frame) Offer(w *deliveryWorld) (string, int) {
 	}
 }
 
-func (f *deliveryActor1Frame) Run(a *schedtest.Actor, w *deliveryWorld) {
+func (f *jobResultActor1Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w)
@@ -213,7 +213,7 @@ func (f *deliveryActor1Frame) Run(a *schedtest.Actor, w *deliveryWorld) {
 		f.Resume(w, variant)
 	}
 }
-func (f *deliveryActor1Frame) Resume(w *deliveryWorld, variant int) {
+func (f *jobResultActor1Frame) Resume(w *jobResultWorld, variant int) {
 	if _, n := f.Offer(w); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -240,24 +240,24 @@ func (f *deliveryActor1Frame) Resume(w *deliveryWorld, variant int) {
 			return
 		}
 	}
-	*f = deliveryActor1Frame{PC: -1}
+	*f = jobResultActor1Frame{PC: -1}
 }
 
-type deliveryActor2Frame struct {
-	PC       int
-	V0_value int
+type jobResultActor2Frame struct {
+	PC        int
+	V0_result int
 }
 
-func (f *deliveryActor2Frame) EncodeState(s *schedtest.State) {
+func (f *jobResultActor2Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
-	s.Int(f.V0_value)
+	s.Int(f.V0_result)
 }
 
-func (f *deliveryActor2Frame) Offer(w *deliveryWorld) (string, int) {
+func (f *jobResultActor2Frame) Offer(w *jobResultWorld) (string, int) {
 	switch f.PC {
 	case 2:
 		n := 0
-		if w.data.Closed || w.data.N > 0 {
+		if w.results.Closed || w.results.N > 0 {
 			n++
 		}
 		if w.cancel.Closed || w.cancel.N > 0 {
@@ -265,7 +265,7 @@ func (f *deliveryActor2Frame) Offer(w *deliveryWorld) (string, int) {
 		}
 		return "select", n
 	case 0:
-		return "consumer", 1
+		return "waiter", 1
 	case -1:
 		return "", 0
 	default:
@@ -273,7 +273,7 @@ func (f *deliveryActor2Frame) Offer(w *deliveryWorld) (string, int) {
 	}
 }
 
-func (f *deliveryActor2Frame) Run(a *schedtest.Actor, w *deliveryWorld) {
+func (f *jobResultActor2Frame) Run(a *schedtest.Actor, w *jobResultWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, _ := f.Offer(w)
@@ -284,15 +284,15 @@ func (f *deliveryActor2Frame) Run(a *schedtest.Actor, w *deliveryWorld) {
 		f.Resume(w, variant)
 	}
 }
-func (f *deliveryActor2Frame) Resume(w *deliveryWorld, variant int) {
+func (f *jobResultActor2Frame) Resume(w *jobResultWorld, variant int) {
 	if _, n := f.Offer(w); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
 	switch f.PC {
 	case 2:
-		if w.data.Closed || w.data.N > 0 {
+		if w.results.Closed || w.results.N > 0 {
 			if variant == 0 {
-				f.V0_value = w.data.receive()
+				f.V0_result = w.results.receive()
 				f.PC = 3
 				break
 			}
@@ -312,10 +312,10 @@ func (f *deliveryActor2Frame) Resume(w *deliveryWorld, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 3:
-			w.history.append(f.V0_value)
+			w.outcomes.append(f.V0_result)
 			f.PC = -1
 		case 1:
-			w.history.append(-(1))
+			w.outcomes.append(-1)
 			f.PC = -1
 		case 2:
 			return
@@ -325,54 +325,54 @@ func (f *deliveryActor2Frame) Resume(w *deliveryWorld, variant int) {
 			return
 		}
 	}
-	*f = deliveryActor2Frame{PC: -1}
+	*f = jobResultActor2Frame{PC: -1}
 }
 
-type deliveryState struct {
-	World deliveryWorld
-	A0    [1]deliveryActor0Frame
-	A1    [1]deliveryActor1Frame
-	A2    [1]deliveryActor2Frame
+type jobResultState struct {
+	World jobResultWorld
+	A0    [1]jobResultActor0Frame
+	A1    [1]jobResultActor1Frame
+	A2    [1]jobResultActor2Frame
 }
 
 func init() {
-	schedtest.RegisterPlan(Delivery, newDelivery)
+	schedtest.RegisterPlan(JobResult, newJobResult)
 }
-func newDelivery() schedtest.Plan[deliveryState] {
-	var plan schedtest.Plan[deliveryState]
+func newJobResult() schedtest.Plan[jobResultState] {
+	var plan schedtest.Plan[jobResultState]
 	plan.Actors = 3
-	var observers schedtest.Observers[deliveryState]
-	plan.Site = func(s deliveryState, id int) string {
+	var observers schedtest.Observers[jobResultState]
+	plan.Site = func(s jobResultState, id int) string {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location("sender selectcase_sched_test.go:13", s.A0[id-0])
+				return schedtest.Location("worker selectcase_sched_test.go:18", s.A0[id-0])
 			case 0:
-				return schedtest.Location("sender selectcase_sched_test.go:13", s.A0[id-0])
+				return schedtest.Location("worker selectcase_sched_test.go:18", s.A0[id-0])
 			}
-			return "sender"
+			return "worker"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 1:
-				return schedtest.Location("cancel selectcase_sched_test.go:14", s.A1[id-1])
+				return schedtest.Location("cancel selectcase_sched_test.go:19", s.A1[id-1])
 			case 0:
-				return schedtest.Location("cancel selectcase_sched_test.go:14", s.A1[id-1])
+				return schedtest.Location("cancel selectcase_sched_test.go:19", s.A1[id-1])
 			}
 			return "cancel"
 		case id < 3:
 			switch s.A2[id-2].PC {
 			case 2:
-				return schedtest.Location("consumer selectcase_sched_test.go:16", s.A2[id-2])
+				return schedtest.Location("waiter selectcase_sched_test.go:21", s.A2[id-2])
 			case 0:
-				return schedtest.Location("consumer selectcase_sched_test.go:15", s.A2[id-2])
+				return schedtest.Location("waiter selectcase_sched_test.go:20", s.A2[id-2])
 			}
-			return "consumer"
+			return "waiter"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *deliveryState, id int) (string, int) {
+	offer := func(s *jobResultState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer(&s.World)
@@ -384,8 +384,8 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s deliveryState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *deliveryState, c schedtest.Choice) {
+	plan.Offer = func(s jobResultState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *jobResultState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 1:
@@ -398,12 +398,12 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s deliveryState, c schedtest.Choice) deliveryState { apply(&s, c); return s }
-	access := func(*deliveryState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[deliveryState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *deliveryState) {
-		schedtest.TrackPart(j, &s.World.data)
+	plan.Resume = func(s jobResultState, c schedtest.Choice) jobResultState { apply(&s, c); return s }
+	access := func(*jobResultState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[jobResultState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *jobResultState) {
+		schedtest.TrackPart(j, &s.World.results)
 		schedtest.TrackPart(j, &s.World.cancel)
-		schedtest.TrackPart(j, &s.World.history)
+		schedtest.TrackPart(j, &s.World.outcomes)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
@@ -414,17 +414,17 @@ func newDelivery() schedtest.Plan[deliveryState] {
 			schedtest.TrackPart(j, &s.A2[i])
 		}
 	}}
-	check := func(s *deliveryState) error {
+	check := func(s *jobResultState) error {
 		w := &s.World
 		_ = w
-		if !(w.history.N <= 1) {
-			return schedtest.Violation("selectcase_sched_test.go:23 (w.history.N <= 1)")
+		if !(w.outcomes.N <= 1) {
+			return schedtest.Violation("selectcase_sched_test.go:29 (w.outcomes.N <= 1)")
 		}
 		return nil
 	}
 	observers.Check = check
-	plan.Check = func(s deliveryState) error { return check(&s) }
-	terminal := func(s *deliveryState) error {
+	plan.Check = func(s jobResultState) error { return check(&s) }
+	terminal := func(s *jobResultState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -443,11 +443,11 @@ func newDelivery() schedtest.Plan[deliveryState] {
 		return nil
 	}
 	observers.Terminal = terminal
-	plan.Terminal = func(s deliveryState) error { return terminal(&s) }
+	plan.Terminal = func(s jobResultState) error { return terminal(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s deliveryState, check func(deliveryState) error) {
+	plan.Setup = func(r *schedtest.Run, s jobResultState, check func(jobResultState) error) {
 		w := &s.World
-		r.State = func(s *schedtest.State) { encodeDeliveryWorld(w, s) }
+		r.State = func(s *schedtest.State) { encodeJobResultWorld(w, s) }
 		for i := range s.A0 {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
@@ -466,68 +466,68 @@ func newDelivery() schedtest.Plan[deliveryState] {
 	return plan
 }
 
-type handoffWorldStorage0 struct {
+type queuedResultWorldStorage0 struct {
 	Data   [1]int
 	N      int
 	Closed bool
 	Slots  [3]schedtest.ChannelSlot[int]
 }
 
-func (v *handoffWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
-func (v *handoffWorldStorage0) view() schedtest.ChannelView[int] {
+func (v *queuedResultWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
+func (v *queuedResultWorldStorage0) view() schedtest.ChannelView[int] {
 	return schedtest.ChannelView[int]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
-type handoffWorldStorage1 struct {
+type queuedResultWorldStorage1 struct {
 	Data   [1]bool
 	N      int
 	Closed bool
 	Slots  [3]schedtest.ChannelSlot[bool]
 }
 
-func (v *handoffWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
-func (v *handoffWorldStorage1) view() schedtest.ChannelView[bool] {
+func (v *queuedResultWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
+func (v *queuedResultWorldStorage1) view() schedtest.ChannelView[bool] {
 	return schedtest.ChannelView[bool]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
-type handoffWorld struct {
-	data     handoffWorldStorage0
-	cancel   handoffWorldStorage1
-	received int
-	waiting  int
+type queuedResultWorld struct {
+	results queuedResultWorldStorage0
+	cancel  queuedResultWorldStorage1
+	got     int
+	unread  int
 }
 
-func (w *handoffWorld) cancelWait(id int) {
-	w.data.view().Cancel(id)
+func (w *queuedResultWorld) cancelWait(id int) {
+	w.results.view().Cancel(id)
 	w.cancel.view().Cancel(id)
 }
-func encodeHandoffWorld(w *handoffWorld, s *schedtest.State) {
-	w.data.encode(s)
+func encodeQueuedResultWorld(w *queuedResultWorld, s *schedtest.State) {
+	w.results.encode(s)
 	w.cancel.encode(s)
-	s.Int(w.received)
-	s.Int(w.waiting)
+	s.Int(w.got)
+	s.Int(w.unread)
 }
 
-type handoffActor0Frame struct {
-	PC   int
-	V0_x int
+type queuedResultActor0Frame struct {
+	PC        int
+	V0_result int
 }
 
-func (f *handoffActor0Frame) EncodeState(s *schedtest.State) {
+func (f *queuedResultActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
-	s.Int(f.V0_x)
+	s.Int(f.V0_result)
 }
 
-func (f *handoffActor0Frame) Offer(w *handoffWorld, id int) (string, int) {
+func (f *queuedResultActor0Frame) Offer(w *queuedResultWorld, id int) (string, int) {
 	switch f.PC {
 	case 2:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
+		if slot := w.results.Slots[id]; slot.Done {
 			return "select", 1
 		} else if slot.Rank > 0 {
 			return "select", 0
 		}
-		if w.data.view().CanReceive() {
+		if w.results.view().CanReceive() {
 			n++
 		}
 		if slot := w.cancel.Slots[id]; slot.Done {
@@ -540,7 +540,7 @@ func (f *handoffActor0Frame) Offer(w *handoffWorld, id int) (string, int) {
 		}
 		return "select", max(n, 1)
 	case 0:
-		return "consumer", 1
+		return "waiter", 1
 	case -1:
 		return "", 0
 	default:
@@ -548,7 +548,7 @@ func (f *handoffActor0Frame) Offer(w *handoffWorld, id int) (string, int) {
 	}
 }
 
-func (f *handoffActor0Frame) Run(a *schedtest.Actor, w *handoffWorld) {
+func (f *queuedResultActor0Frame) Run(a *schedtest.Actor, w *queuedResultWorld) {
 	a.Track(f)
 	id := a.Index()
 	for f.PC >= 0 {
@@ -560,14 +560,14 @@ func (f *handoffActor0Frame) Run(a *schedtest.Actor, w *handoffWorld) {
 		f.Resume(w, id, v)
 	}
 }
-func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
+func (f *queuedResultActor0Frame) Resume(w *queuedResultWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
 	switch f.PC {
 	case 2:
-		if w.data.Slots[id].Done {
-			f.V0_x = w.data.view().Take(id)
+		if w.results.Slots[id].Done {
+			f.V0_result = w.results.view().Take(id)
 			f.PC = 3
 			break
 		}
@@ -576,9 +576,9 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 			f.PC = 1
 			break
 		}
-		if w.data.view().CanReceive() {
+		if w.results.view().CanReceive() {
 			if variant == 0 {
-				f.V0_x = w.data.view().Receive(w.cancelWait)
+				f.V0_result = w.results.view().Receive(w.cancelWait)
 				f.PC = 3
 				break
 			}
@@ -591,7 +591,7 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 				break
 			}
 		}
-		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		w.results.view().Park(id, 1, false, w.results.Slots[id].Value)
 		w.cancel.view().Park(id, 2, false, w.cancel.Slots[id].Value)
 		return
 	case 0:
@@ -600,10 +600,10 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 3:
-			w.received = f.V0_x
+			w.got = f.V0_result
 			f.PC = -1
 		case 1:
-			w.received = -(1)
+			w.got = -1
 			f.PC = -1
 		case 2:
 			return
@@ -613,32 +613,32 @@ func (f *handoffActor0Frame) Resume(w *handoffWorld, id, variant int) {
 			return
 		}
 	}
-	*f = handoffActor0Frame{PC: -1}
+	*f = queuedResultActor0Frame{PC: -1}
 }
 
-type handoffActor1Frame struct {
+type queuedResultActor1Frame struct {
 	PC int8
 }
 
-func (f *handoffActor1Frame) EncodeState(s *schedtest.State) {
+func (f *queuedResultActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
-func (f *handoffActor1Frame) Offer(w *handoffWorld, id int) (string, int) {
+func (f *queuedResultActor1Frame) Offer(w *queuedResultWorld, id int) (string, int) {
 	switch f.PC {
 	case 1:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
-			return "send data", 1
+		if slot := w.results.Slots[id]; slot.Done {
+			return "send results", 1
 		} else if slot.Rank > 0 {
-			return "send data", 0
+			return "send results", 0
 		}
-		if w.data.view().CanSend() {
+		if w.results.view().CanSend() {
 			n++
 		}
-		return "send data", max(n, 1)
+		return "send results", max(n, 1)
 	case 0:
-		return "send", 1
+		return "worker", 1
 	case -1:
 		return "", 0
 	default:
@@ -646,7 +646,7 @@ func (f *handoffActor1Frame) Offer(w *handoffWorld, id int) (string, int) {
 	}
 }
 
-func (f *handoffActor1Frame) Run(a *schedtest.Actor, w *handoffWorld) {
+func (f *queuedResultActor1Frame) Run(a *schedtest.Actor, w *queuedResultWorld) {
 	a.Track(f)
 	id := a.Index()
 	for f.PC >= 0 {
@@ -658,25 +658,25 @@ func (f *handoffActor1Frame) Run(a *schedtest.Actor, w *handoffWorld) {
 		f.Resume(w, id, v)
 	}
 }
-func (f *handoffActor1Frame) Resume(w *handoffWorld, id, variant int) {
+func (f *queuedResultActor1Frame) Resume(w *queuedResultWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
 	switch f.PC {
 	case 1:
-		if w.data.Slots[id].Done {
-			w.data.view().Take(id)
+		if w.results.Slots[id].Done {
+			w.results.view().Take(id)
 			f.PC = 2
 			break
 		}
-		if w.data.view().CanSend() {
+		if w.results.view().CanSend() {
 			if variant == 0 {
-				w.data.view().Send(7, w.cancelWait)
+				w.results.view().Send(7, w.cancelWait)
 				f.PC = 2
 				break
 			}
 		}
-		w.data.view().Park(id, 1, true, 7)
+		w.results.view().Park(id, 1, true, 7)
 		return
 	case 0:
 		f.PC = 1
@@ -684,7 +684,7 @@ func (f *handoffActor1Frame) Resume(w *handoffWorld, id, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 2:
-			w.waiting = w.data.N
+			w.unread = w.results.N
 			f.PC = -1
 		case 1:
 			return
@@ -694,18 +694,18 @@ func (f *handoffActor1Frame) Resume(w *handoffWorld, id, variant int) {
 			return
 		}
 	}
-	*f = handoffActor1Frame{PC: -1}
+	*f = queuedResultActor1Frame{PC: -1}
 }
 
-type handoffActor2Frame struct {
+type queuedResultActor2Frame struct {
 	PC int8
 }
 
-func (f *handoffActor2Frame) EncodeState(s *schedtest.State) {
+func (f *queuedResultActor2Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
-func (f *handoffActor2Frame) Offer(w *handoffWorld, id int) (string, int) {
+func (f *queuedResultActor2Frame) Offer(w *queuedResultWorld, id int) (string, int) {
 	switch f.PC {
 	case 1:
 		n := 0
@@ -727,7 +727,7 @@ func (f *handoffActor2Frame) Offer(w *handoffWorld, id int) (string, int) {
 	}
 }
 
-func (f *handoffActor2Frame) Run(a *schedtest.Actor, w *handoffWorld) {
+func (f *queuedResultActor2Frame) Run(a *schedtest.Actor, w *queuedResultWorld) {
 	a.Track(f)
 	id := a.Index()
 	for f.PC >= 0 {
@@ -739,7 +739,7 @@ func (f *handoffActor2Frame) Run(a *schedtest.Actor, w *handoffWorld) {
 		f.Resume(w, id, v)
 	}
 }
-func (f *handoffActor2Frame) Resume(w *handoffWorld, id, variant int) {
+func (f *queuedResultActor2Frame) Resume(w *queuedResultWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -766,54 +766,54 @@ func (f *handoffActor2Frame) Resume(w *handoffWorld, id, variant int) {
 			return
 		}
 	}
-	*f = handoffActor2Frame{PC: -1}
+	*f = queuedResultActor2Frame{PC: -1}
 }
 
-type handoffState struct {
-	World handoffWorld
-	A0    [1]handoffActor0Frame
-	A1    [1]handoffActor1Frame
-	A2    [1]handoffActor2Frame
+type queuedResultState struct {
+	World queuedResultWorld
+	A0    [1]queuedResultActor0Frame
+	A1    [1]queuedResultActor1Frame
+	A2    [1]queuedResultActor2Frame
 }
 
 func init() {
-	schedtest.RegisterPlan(Handoff, newHandoff)
+	schedtest.RegisterPlan(QueuedResult, newQueuedResult)
 }
-func newHandoff() schedtest.Plan[handoffState] {
-	var plan schedtest.Plan[handoffState]
+func newQueuedResult() schedtest.Plan[queuedResultState] {
+	var plan schedtest.Plan[queuedResultState]
 	plan.Actors = 3
-	var observers schedtest.Observers[handoffState]
-	plan.Site = func(s handoffState, id int) string {
+	var observers schedtest.Observers[queuedResultState]
+	plan.Site = func(s queuedResultState, id int) string {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("consumer selectcase_sched_test.go:33", s.A0[id-0])
+				return schedtest.Location("waiter selectcase_sched_test.go:42", s.A0[id-0])
 			case 0:
-				return schedtest.Location("consumer selectcase_sched_test.go:32", s.A0[id-0])
+				return schedtest.Location("waiter selectcase_sched_test.go:41", s.A0[id-0])
 			}
-			return "consumer"
+			return "waiter"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 1:
-				return schedtest.Location("send selectcase_sched_test.go:40", s.A1[id-1])
+				return schedtest.Location("worker selectcase_sched_test.go:49", s.A1[id-1])
 			case 0:
-				return schedtest.Location("send selectcase_sched_test.go:40", s.A1[id-1])
+				return schedtest.Location("worker selectcase_sched_test.go:49", s.A1[id-1])
 			}
-			return "send"
+			return "worker"
 		case id < 3:
 			switch s.A2[id-2].PC {
 			case 1:
-				return schedtest.Location("cancel selectcase_sched_test.go:41", s.A2[id-2])
+				return schedtest.Location("cancel selectcase_sched_test.go:50", s.A2[id-2])
 			case 0:
-				return schedtest.Location("cancel selectcase_sched_test.go:41", s.A2[id-2])
+				return schedtest.Location("cancel selectcase_sched_test.go:50", s.A2[id-2])
 			}
 			return "cancel"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *handoffState, id int) (string, int) {
+	offer := func(s *queuedResultState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -825,8 +825,8 @@ func newHandoff() schedtest.Plan[handoffState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s handoffState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *handoffState, c schedtest.Choice) {
+	plan.Offer = func(s queuedResultState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *queuedResultState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 1:
@@ -839,13 +839,13 @@ func newHandoff() schedtest.Plan[handoffState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s handoffState, c schedtest.Choice) handoffState { apply(&s, c); return s }
-	access := func(*handoffState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[handoffState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *handoffState) {
-		schedtest.TrackPart(j, &s.World.data)
+	plan.Resume = func(s queuedResultState, c schedtest.Choice) queuedResultState { apply(&s, c); return s }
+	access := func(*queuedResultState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[queuedResultState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *queuedResultState) {
+		schedtest.TrackPart(j, &s.World.results)
 		schedtest.TrackPart(j, &s.World.cancel)
-		schedtest.TrackPart(j, &s.World.received)
-		schedtest.TrackPart(j, &s.World.waiting)
+		schedtest.TrackPart(j, &s.World.got)
+		schedtest.TrackPart(j, &s.World.unread)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
@@ -856,17 +856,17 @@ func newHandoff() schedtest.Plan[handoffState] {
 			schedtest.TrackPart(j, &s.A2[i])
 		}
 	}}
-	check := func(s *handoffState) error {
+	check := func(s *queuedResultState) error {
 		w := &s.World
 		_ = w
-		if !((w.received != 7) || (w.waiting <= 1)) {
-			return schedtest.Violation("selectcase_sched_test.go:42 ((w.received != 7) || (w.waiting <= 1))")
+		if !((w.got != 7) || (w.unread <= 1)) {
+			return schedtest.Violation("selectcase_sched_test.go:51 ((w.got != 7) || (w.unread <= 1))")
 		}
 		return nil
 	}
 	observers.Check = check
-	plan.Check = func(s handoffState) error { return check(&s) }
-	terminal := func(s *handoffState) error {
+	plan.Check = func(s queuedResultState) error { return check(&s) }
+	terminal := func(s *queuedResultState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -885,11 +885,11 @@ func newHandoff() schedtest.Plan[handoffState] {
 		return nil
 	}
 	observers.Terminal = terminal
-	plan.Terminal = func(s handoffState) error { return terminal(&s) }
+	plan.Terminal = func(s queuedResultState) error { return terminal(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s handoffState, check func(handoffState) error) {
+	plan.Setup = func(r *schedtest.Run, s queuedResultState, check func(queuedResultState) error) {
 		w := &s.World
-		r.State = func(s *schedtest.State) { encodeHandoffWorld(w, s) }
+		r.State = func(s *schedtest.State) { encodeQueuedResultWorld(w, s) }
 		for i := range s.A0 {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
@@ -908,55 +908,55 @@ func newHandoff() schedtest.Plan[handoffState] {
 	return plan
 }
 
-type pipelineWorldStorage0 struct {
+type streamWorldStorage0 struct {
 	Data   [1]int
 	N      int
 	Closed bool
 	Slots  [2]schedtest.ChannelSlot[int]
 }
 
-func (v *pipelineWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
-func (v *pipelineWorldStorage0) view() schedtest.ChannelView[int] {
+func (v *streamWorldStorage0) encode(s *schedtest.State) { s.Add("", v) }
+func (v *streamWorldStorage0) view() schedtest.ChannelView[int] {
 	return schedtest.ChannelView[int]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
-type pipelineWorldStorage1 struct {
+type streamWorldStorage1 struct {
 	Data   [0]bool
 	N      int
 	Closed bool
 	Slots  [2]schedtest.ChannelSlot[bool]
 }
 
-func (v *pipelineWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
-func (v *pipelineWorldStorage1) view() schedtest.ChannelView[bool] {
+func (v *streamWorldStorage1) encode(s *schedtest.State) { s.Add("", v) }
+func (v *streamWorldStorage1) view() schedtest.ChannelView[bool] {
 	return schedtest.ChannelView[bool]{Buffer: v.Data[:], N: &v.N, Closed: &v.Closed, Slots: v.Slots[:]}
 }
 
-type pipelineWorld struct {
-	data pipelineWorldStorage0
-	ack  pipelineWorldStorage1
-	sum  int
+type streamWorld struct {
+	records streamWorldStorage0
+	ack     streamWorldStorage1
+	order   int
 }
 
-func (w *pipelineWorld) cancelWait(id int) {
-	w.data.view().Cancel(id)
+func (w *streamWorld) cancelWait(id int) {
+	w.records.view().Cancel(id)
 	w.ack.view().Cancel(id)
 }
-func encodePipelineWorld(w *pipelineWorld, s *schedtest.State) {
-	w.data.encode(s)
+func encodeStreamWorld(w *streamWorld, s *schedtest.State) {
+	w.records.encode(s)
 	w.ack.encode(s)
-	s.Int(w.sum)
+	s.Int(w.order)
 }
 
-type pipelineActor0Frame struct {
+type streamActor0Frame struct {
 	PC int8
 }
 
-func (f *pipelineActor0Frame) EncodeState(s *schedtest.State) {
+func (f *streamActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 }
 
-func (f *pipelineActor0Frame) Offer(w *pipelineWorld, id int) (string, int) {
+func (f *streamActor0Frame) Offer(w *streamWorld, id int) (string, int) {
 	switch f.PC {
 	case 4:
 		n := 0
@@ -971,39 +971,39 @@ func (f *pipelineActor0Frame) Offer(w *pipelineWorld, id int) (string, int) {
 		return "receive ack", max(n, 1)
 	case 1:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
-			return "send data", 1
+		if slot := w.records.Slots[id]; slot.Done {
+			return "send records", 1
 		} else if slot.Rank > 0 {
-			return "send data", 0
+			return "send records", 0
 		}
-		if w.data.view().CanSend() {
+		if w.records.view().CanSend() {
 			n++
 		}
-		return "send data", max(n, 1)
+		return "send records", max(n, 1)
 	case 2:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
-			return "send data", 1
+		if slot := w.records.Slots[id]; slot.Done {
+			return "send records", 1
 		} else if slot.Rank > 0 {
-			return "send data", 0
+			return "send records", 0
 		}
-		if w.data.view().CanSend() {
+		if w.records.view().CanSend() {
 			n++
 		}
-		return "send data", max(n, 1)
+		return "send records", max(n, 1)
 	case 3:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
-			return "send data", 1
+		if slot := w.records.Slots[id]; slot.Done {
+			return "send records", 1
 		} else if slot.Rank > 0 {
-			return "send data", 0
+			return "send records", 0
 		}
-		if w.data.view().CanSend() {
+		if w.records.view().CanSend() {
 			n++
 		}
-		return "send data", max(n, 1)
+		return "send records", max(n, 1)
 	case 0:
-		return "writer", 1
+		return "producer", 1
 	case -1:
 		return "", 0
 	default:
@@ -1011,7 +1011,7 @@ func (f *pipelineActor0Frame) Offer(w *pipelineWorld, id int) (string, int) {
 	}
 }
 
-func (f *pipelineActor0Frame) Run(a *schedtest.Actor, w *pipelineWorld) {
+func (f *streamActor0Frame) Run(a *schedtest.Actor, w *streamWorld) {
 	a.Track(f)
 	id := a.Index()
 	for f.PC >= 0 {
@@ -1023,7 +1023,7 @@ func (f *pipelineActor0Frame) Run(a *schedtest.Actor, w *pipelineWorld) {
 		f.Resume(w, id, v)
 	}
 }
-func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
+func (f *streamActor0Frame) Resume(w *streamWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -1044,49 +1044,49 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 		w.ack.view().Park(id, 1, false, w.ack.Slots[id].Value)
 		return
 	case 1:
-		if w.data.Slots[id].Done {
-			w.data.view().Take(id)
+		if w.records.Slots[id].Done {
+			w.records.view().Take(id)
 			f.PC = 4
 			break
 		}
-		if w.data.view().CanSend() {
+		if w.records.view().CanSend() {
 			if variant == 0 {
-				w.data.view().Send(3, w.cancelWait)
+				w.records.view().Send(3, w.cancelWait)
 				f.PC = 4
 				break
 			}
 		}
-		w.data.view().Park(id, 1, true, 3)
+		w.records.view().Park(id, 1, true, 3)
 		return
 	case 2:
-		if w.data.Slots[id].Done {
-			w.data.view().Take(id)
+		if w.records.Slots[id].Done {
+			w.records.view().Take(id)
 			f.PC = 1
 			break
 		}
-		if w.data.view().CanSend() {
+		if w.records.view().CanSend() {
 			if variant == 0 {
-				w.data.view().Send(2, w.cancelWait)
+				w.records.view().Send(2, w.cancelWait)
 				f.PC = 1
 				break
 			}
 		}
-		w.data.view().Park(id, 1, true, 2)
+		w.records.view().Park(id, 1, true, 2)
 		return
 	case 3:
-		if w.data.Slots[id].Done {
-			w.data.view().Take(id)
+		if w.records.Slots[id].Done {
+			w.records.view().Take(id)
 			f.PC = 2
 			break
 		}
-		if w.data.view().CanSend() {
+		if w.records.view().CanSend() {
 			if variant == 0 {
-				w.data.view().Send(1, w.cancelWait)
+				w.records.view().Send(1, w.cancelWait)
 				f.PC = 2
 				break
 			}
 		}
-		w.data.view().Park(id, 1, true, 1)
+		w.records.view().Park(id, 1, true, 1)
 		return
 	case 0:
 		f.PC = 3
@@ -1107,24 +1107,24 @@ func (f *pipelineActor0Frame) Resume(w *pipelineWorld, id, variant int) {
 			return
 		}
 	}
-	*f = pipelineActor0Frame{PC: -1}
+	*f = streamActor0Frame{PC: -1}
 }
 
-type pipelineActor1Frame struct {
-	PC   int
-	V0_x int
-	V1_y int
-	V2_z int
+type streamActor1Frame struct {
+	PC        int
+	V0_first  int
+	V1_second int
+	V2_third  int
 }
 
-func (f *pipelineActor1Frame) EncodeState(s *schedtest.State) {
+func (f *streamActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
-	s.Int(f.V0_x)
-	s.Int(f.V1_y)
-	s.Int(f.V2_z)
+	s.Int(f.V0_first)
+	s.Int(f.V1_second)
+	s.Int(f.V2_third)
 }
 
-func (f *pipelineActor1Frame) Offer(w *pipelineWorld, id int) (string, int) {
+func (f *streamActor1Frame) Offer(w *streamWorld, id int) (string, int) {
 	switch f.PC {
 	case 5:
 		n := 0
@@ -1139,39 +1139,39 @@ func (f *pipelineActor1Frame) Offer(w *pipelineWorld, id int) (string, int) {
 		return "send ack", max(n, 1)
 	case 2:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
-			return "receive data", 1
+		if slot := w.records.Slots[id]; slot.Done {
+			return "receive records", 1
 		} else if slot.Rank > 0 {
-			return "receive data", 0
+			return "receive records", 0
 		}
-		if w.data.view().CanReceive() {
+		if w.records.view().CanReceive() {
 			n++
 		}
-		return "receive data", max(n, 1)
+		return "receive records", max(n, 1)
 	case 3:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
-			return "receive data", 1
+		if slot := w.records.Slots[id]; slot.Done {
+			return "receive records", 1
 		} else if slot.Rank > 0 {
-			return "receive data", 0
+			return "receive records", 0
 		}
-		if w.data.view().CanReceive() {
+		if w.records.view().CanReceive() {
 			n++
 		}
-		return "receive data", max(n, 1)
+		return "receive records", max(n, 1)
 	case 4:
 		n := 0
-		if slot := w.data.Slots[id]; slot.Done {
-			return "receive data", 1
+		if slot := w.records.Slots[id]; slot.Done {
+			return "receive records", 1
 		} else if slot.Rank > 0 {
-			return "receive data", 0
+			return "receive records", 0
 		}
-		if w.data.view().CanReceive() {
+		if w.records.view().CanReceive() {
 			n++
 		}
-		return "receive data", max(n, 1)
+		return "receive records", max(n, 1)
 	case 0:
-		return "reader", 1
+		return "consumer", 1
 	case -1:
 		return "", 0
 	default:
@@ -1179,7 +1179,7 @@ func (f *pipelineActor1Frame) Offer(w *pipelineWorld, id int) (string, int) {
 	}
 }
 
-func (f *pipelineActor1Frame) Run(a *schedtest.Actor, w *pipelineWorld) {
+func (f *streamActor1Frame) Run(a *schedtest.Actor, w *streamWorld) {
 	a.Track(f)
 	id := a.Index()
 	for f.PC >= 0 {
@@ -1191,7 +1191,7 @@ func (f *pipelineActor1Frame) Run(a *schedtest.Actor, w *pipelineWorld) {
 		f.Resume(w, id, v)
 	}
 }
-func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
+func (f *streamActor1Frame) Resume(w *streamWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
@@ -1212,49 +1212,49 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 		w.ack.view().Park(id, 1, true, true)
 		return
 	case 2:
-		if w.data.Slots[id].Done {
-			f.V2_z = w.data.view().Take(id)
+		if w.records.Slots[id].Done {
+			f.V2_third = w.records.view().Take(id)
 			f.PC = 1
 			break
 		}
-		if w.data.view().CanReceive() {
+		if w.records.view().CanReceive() {
 			if variant == 0 {
-				f.V2_z = w.data.view().Receive(w.cancelWait)
+				f.V2_third = w.records.view().Receive(w.cancelWait)
 				f.PC = 1
 				break
 			}
 		}
-		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		w.records.view().Park(id, 1, false, w.records.Slots[id].Value)
 		return
 	case 3:
-		if w.data.Slots[id].Done {
-			f.V1_y = w.data.view().Take(id)
+		if w.records.Slots[id].Done {
+			f.V1_second = w.records.view().Take(id)
 			f.PC = 2
 			break
 		}
-		if w.data.view().CanReceive() {
+		if w.records.view().CanReceive() {
 			if variant == 0 {
-				f.V1_y = w.data.view().Receive(w.cancelWait)
+				f.V1_second = w.records.view().Receive(w.cancelWait)
 				f.PC = 2
 				break
 			}
 		}
-		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		w.records.view().Park(id, 1, false, w.records.Slots[id].Value)
 		return
 	case 4:
-		if w.data.Slots[id].Done {
-			f.V0_x = w.data.view().Take(id)
+		if w.records.Slots[id].Done {
+			f.V0_first = w.records.view().Take(id)
 			f.PC = 3
 			break
 		}
-		if w.data.view().CanReceive() {
+		if w.records.view().CanReceive() {
 			if variant == 0 {
-				f.V0_x = w.data.view().Receive(w.cancelWait)
+				f.V0_first = w.records.view().Receive(w.cancelWait)
 				f.PC = 3
 				break
 			}
 		}
-		w.data.view().Park(id, 1, false, w.data.Slots[id].Value)
+		w.records.view().Park(id, 1, false, w.records.Slots[id].Value)
 		return
 	case 0:
 		f.PC = 4
@@ -1262,12 +1262,12 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 5:
-			f.V0_x = 0
-			f.V1_y = 0
-			f.V2_z = 0
+			f.V0_first = 0
+			f.V1_second = 0
+			f.V2_third = 0
 			return
 		case 1:
-			w.sum = (((f.V0_x * 100) + (f.V1_y * 10)) + f.V2_z)
+			w.order = (((f.V0_first * 100) + (f.V1_second * 10)) + f.V2_third)
 			f.PC = 5
 		case 2:
 			return
@@ -1281,57 +1281,57 @@ func (f *pipelineActor1Frame) Resume(w *pipelineWorld, id, variant int) {
 			return
 		}
 	}
-	*f = pipelineActor1Frame{PC: -1}
+	*f = streamActor1Frame{PC: -1}
 }
 
-type pipelineState struct {
-	World pipelineWorld
-	A0    [1]pipelineActor0Frame
-	A1    [1]pipelineActor1Frame
+type streamState struct {
+	World streamWorld
+	A0    [1]streamActor0Frame
+	A1    [1]streamActor1Frame
 }
 
 func init() {
-	schedtest.RegisterPlan(Pipeline, newPipeline)
+	schedtest.RegisterPlan(Stream, newStream)
 }
-func newPipeline() schedtest.Plan[pipelineState] {
-	var plan schedtest.Plan[pipelineState]
+func newStream() schedtest.Plan[streamState] {
+	var plan schedtest.Plan[streamState]
 	plan.Actors = 2
-	var observers schedtest.Observers[pipelineState]
-	plan.Site = func(s pipelineState, id int) string {
+	var observers schedtest.Observers[streamState]
+	plan.Site = func(s streamState, id int) string {
 		switch {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 4:
-				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:63", s.A0[id-0])
 			case 1:
-				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:63", s.A0[id-0])
 			case 2:
-				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:63", s.A0[id-0])
 			case 3:
-				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:63", s.A0[id-0])
 			case 0:
-				return schedtest.Location("writer selectcase_sched_test.go:51", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:63", s.A0[id-0])
 			}
-			return "writer"
+			return "producer"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 5:
-				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:69", s.A1[id-1])
 			case 2:
-				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:67", s.A1[id-1])
 			case 3:
-				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:66", s.A1[id-1])
 			case 4:
-				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:65", s.A1[id-1])
 			case 0:
-				return schedtest.Location("reader selectcase_sched_test.go:52", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:64", s.A1[id-1])
 			}
-			return "reader"
+			return "consumer"
 		default:
 			panic("invalid actor")
 		}
 	}
-	offer := func(s *pipelineState, id int) (string, int) {
+	offer := func(s *streamState, id int) (string, int) {
 		switch {
 		case id < 1:
 			return s.A0[id-0].Offer(&s.World, id)
@@ -1341,8 +1341,8 @@ func newPipeline() schedtest.Plan[pipelineState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Offer = func(s pipelineState, id int) (string, int) { return offer(&s, id) }
-	apply := func(s *pipelineState, c schedtest.Choice) {
+	plan.Offer = func(s streamState, id int) (string, int) { return offer(&s, id) }
+	apply := func(s *streamState, c schedtest.Choice) {
 		id := c.Actor
 		switch {
 		case id < 1:
@@ -1353,12 +1353,12 @@ func newPipeline() schedtest.Plan[pipelineState] {
 			panic("invalid actor")
 		}
 	}
-	plan.Resume = func(s pipelineState, c schedtest.Choice) pipelineState { apply(&s, c); return s }
-	access := func(*pipelineState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
-	plan.Mutation = &schedtest.Mutation[pipelineState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *pipelineState) {
-		schedtest.TrackPart(j, &s.World.data)
+	plan.Resume = func(s streamState, c schedtest.Choice) streamState { apply(&s, c); return s }
+	access := func(*streamState, int) schedtest.Access { return schedtest.Access{Unknown: true} }
+	plan.Mutation = &schedtest.Mutation[streamState]{WritePercent: 100, Offer: offer, Access: access, Apply: apply, Bind: func(j *schedtest.Journal, s *streamState) {
+		schedtest.TrackPart(j, &s.World.records)
 		schedtest.TrackPart(j, &s.World.ack)
-		schedtest.TrackPart(j, &s.World.sum)
+		schedtest.TrackPart(j, &s.World.order)
 		for i := range s.A0 {
 			schedtest.TrackPart(j, &s.A0[i])
 		}
@@ -1366,17 +1366,17 @@ func newPipeline() schedtest.Plan[pipelineState] {
 			schedtest.TrackPart(j, &s.A1[i])
 		}
 	}}
-	check := func(s *pipelineState) error {
+	check := func(s *streamState) error {
 		w := &s.World
 		_ = w
-		if !((w.sum == 0) || (w.sum == 123)) {
-			return schedtest.Violation("selectcase_sched_test.go:53 ((w.sum == 0) || (w.sum == 123))")
+		if !((w.order == 0) || (w.order == 123)) {
+			return schedtest.Violation("selectcase_sched_test.go:71 ((w.order == 0) || (w.order == 123))")
 		}
 		return nil
 	}
 	observers.Check = check
-	plan.Check = func(s pipelineState) error { return check(&s) }
-	terminal := func(s *pipelineState) error {
+	plan.Check = func(s streamState) error { return check(&s) }
+	terminal := func(s *streamState) error {
 		for i := range s.A0 {
 			if s.A0[i].PC >= 0 {
 				return schedtest.Deadlock(i + 0)
@@ -1390,11 +1390,11 @@ func newPipeline() schedtest.Plan[pipelineState] {
 		return nil
 	}
 	observers.Terminal = terminal
-	plan.Terminal = func(s pipelineState) error { return terminal(&s) }
+	plan.Terminal = func(s streamState) error { return terminal(&s) }
 	plan.BindObservers(observers)
-	plan.Setup = func(r *schedtest.Run, s pipelineState, check func(pipelineState) error) {
+	plan.Setup = func(r *schedtest.Run, s streamState, check func(streamState) error) {
 		w := &s.World
-		r.State = func(s *schedtest.State) { encodePipelineWorld(w, s) }
+		r.State = func(s *schedtest.State) { encodeStreamWorld(w, s) }
 		for i := range s.A0 {
 			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}

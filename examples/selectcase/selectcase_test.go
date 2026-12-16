@@ -7,16 +7,16 @@ import (
 	"github.com/loov/schedtest"
 )
 
-func TestSelect(t *testing.T) {
-	p := newDelivery()
+func TestJobResult(t *testing.T) {
+	p := newJobResult()
 	type outcome struct {
 		path  string
 		value int
 	}
 	var paths []outcome
 	var value int
-	p.Check = func(s deliveryState) error {
-		h := s.World.history
+	p.Check = func(s jobResultState) error {
+		h := s.World.outcomes
 		if h.N != 1 {
 			value = 0
 		} else {
@@ -49,7 +49,7 @@ func TestSelect(t *testing.T) {
 
 // Compare with real Go channels while only one case can fire. When both
 // are ready, TestSelect checks that exploration offers both outcomes.
-func TestSelectAgainstGo(t *testing.T) {
+func TestJobResultAgainstGo(t *testing.T) {
 	// Each actor first takes its entry step, then its channel operation.
 	for _, schedule := range []string{"0,0,2,2", "1,1,2,2"} {
 		data := make(chan int, 1)
@@ -66,10 +66,10 @@ func TestSelectAgainstGo(t *testing.T) {
 			want = -1
 		}
 
-		plan := newDelivery()
+		plan := newJobResult()
 		var got []int
-		plan.Check = func(s deliveryState) error {
-			h := s.World.history
+		plan.Check = func(s jobResultState) error {
+			h := s.World.outcomes
 			got = h.Data[:h.N]
 			return nil
 		}
@@ -82,20 +82,20 @@ func TestSelectAgainstGo(t *testing.T) {
 	}
 }
 
-func TestHandoff(t *testing.T) {
-	m := newHandoff()
-	var got handoffState
-	m.Check = func(s handoffState) error { got = s; return nil }
+func TestQueuedResult(t *testing.T) {
+	m := newQueuedResult()
+	var got queuedResultState
+	m.Check = func(s queuedResultState) error { got = s; return nil }
 	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,1,1,2,2,0"}); err != nil {
 		t.Fatal(err)
 	}
-	if got.World.received != 7 || got.World.waiting != 0 {
+	if got.World.got != 7 || got.World.unread != 0 {
 		t.Fatal(got)
 	}
 	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,2,2,1,1,0"}); err != nil {
 		t.Fatal(err)
 	}
-	if got.World.received != -1 || got.World.waiting != 1 {
+	if got.World.got != -1 || got.World.unread != 1 {
 		t.Fatal(got)
 	}
 	full := schedtest.Test(t, m)
@@ -107,8 +107,8 @@ func TestHandoff(t *testing.T) {
 	}
 }
 
-func TestPipeline(t *testing.T) {
-	m := newPipeline()
+func TestStream(t *testing.T) {
+	m := newStream()
 	full := schedtest.Test(t, m, schedtest.VerifyReductions())
 	if s := schedtest.Test(t, m, schedtest.Exact, schedtest.Replay); s.States != full.States || s.Runs != full.Runs {
 		t.Fatal(s, full)
