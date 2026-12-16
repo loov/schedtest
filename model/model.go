@@ -36,10 +36,10 @@ func Scratch[T any](s *schedtest.Scenario, data []T) {}
 func Both(t *testing.T, setup func(*schedtest.Scenario)) {
 	t.Helper()
 	t.Run("native", func(t *testing.T) { schedtest.Test(t, setup) })
-	t.Run("model", func(t *testing.T) { Test(t, setup) })
+	t.Run("interpreted", func(t *testing.T) { Test(t, setup) })
 }
 
-// TestCase supplies a table entry to a copied scenario. A pointer to
+// TestCase supplies a table entry to an interpreted scenario. A pointer to
 // a struct is copied into the machine. Its Invariant() bool method, if
 // present, is checked after each transition.
 func TestCase[T any](t *testing.T, input T, setup func(*schedtest.Scenario, T), options ...schedtest.Option) schedtest.Stats {

@@ -28,7 +28,7 @@ func (m Machine[S]) ReplayNative(t *testing.T, failure error) (NativeReplay, err
 	t.Helper()
 	var f *Failure
 	if !errors.As(failure, &f) || m.native == nil {
-		return NativeReplay{}, fmt.Errorf("schedtest: expected a copied scenario failure")
+		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from the interpreted runner")
 	}
 	return m.native(t, f)
 }

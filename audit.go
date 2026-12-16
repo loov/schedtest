@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-// Profile counts work during goroutine searches, including probes after
+// Profile counts work during native searches, including probes after
 // Nudge. Bytes counts snapshot bytes before hashing, excluding the contents
 // of nested frames and fragments. Use a new Profile for each search.
 type Profile struct {

@@ -4,7 +4,7 @@
 
 Start with `schedtest.Check(t, setup)`. It uses a generated plan when
 one is registered for setup. Otherwise it compiles the source. Use
-`ModelConfig.Check` to force source execution or supply replacements.
+`ModelConfig.Check` to force the interpreted runner or supply replacements.
 For table tests, `CheckCase` copies a value into each scenario.
 
 Use `Compile`, `CompileCase` or `CompileLinear` when you need the machine
@@ -15,7 +15,7 @@ own bounds and reductions. State IDs belong to one machine.
 Use `Test` for native execution with explicit scheduling points. Its
 error-returning counterpart is the package function `Explore`. The
 `model` package keeps the symmetry declarations, the two-runner `Both`
-helper and compatibility wrappers for source tests.
+helper and older wrappers such as `model.Test` that call these functions.
 
 ## Execution
 

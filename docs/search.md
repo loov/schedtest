@@ -1,14 +1,13 @@
 # Choose a search
 
-A [goroutine test](goroutines.md) starts each path from scratch. A
-[generated plan](schedgen.md) copies the shared state and actor frames at
-each branch. It skips states that compare equal. Use `schedtest.Replay`
-to run the plan with goroutines and compare the results. The step counts
-can differ because replay repeats earlier steps.
-
-[Copied methods](model.md) use the same value search as generated
-plans. The two paths differ in how they advance a single actor.
-See [how the runners fit together](architecture.md).
+The [native runner](goroutines.md) starts each path from scratch. The
+[generated](schedgen.md) and [interpreted](model.md) runners share the
+value search instead. It copies the shared state and actor frames at
+each branch and skips states that compare equal. The two runners differ
+in how they advance a single actor. Use `schedtest.Replay` to run a
+generated plan on the native runner and compare the results. The step
+counts can differ because replay repeats earlier steps. See [how the
+runners fit together](architecture.md).
 
 Pass options after the scenario or plan in `schedtest.Test`. They apply
 in order, and a later option overrides an earlier one that sets the same
@@ -40,7 +39,7 @@ reproducibly. For one pass, use
 - `Options.MaxRuns` limits paths. `MaxSteps` limits steps per path and
   defaults to 1000. Needing an extra step fails the test.
 - `TimeLimit` and `Timeout` set the same wall-clock budget. The value
-  search checks between steps and the goroutine search between paths.
+  search checks between steps and the native runner between paths.
   Neither interrupts a running callback.
 - `Options.Trace` receives each path. Iterative passes can repeat paths.
 
@@ -75,8 +74,8 @@ with the same ID. Change the ID whenever the model or checks change.
 Only the time and path budgets may change between chunks. Failed searches
 and iterative passes cannot resume.
 
-A [copied scenario](model.md) numbers its states inside the machine that
-visited them. Resume it with the same `Machine` value in the same process.
+A scenario on the [interpreted runner](model.md) numbers its states
+inside the machine that visited them. Resume it with the same `Machine` value in the same process.
 A checkpoint passed to a recompiled machine fails with an error.
 
 ## Speed up a value search
@@ -136,7 +135,7 @@ Check any application data containing actor IDs before enabling this.
 The order reductions require state merging and at most 64 actors. Use
 at most one of PartialOrder, DynamicOrder and DPOR, and leave out Compact
 with any of them. Symmetry combines with Compact and with DPOR. It also
-combines with PartialOrder in a [copied scenario with indexed
+combines with PartialOrder on the [interpreted runner with indexed
 lanes](model.md#indexed-slices), as long as the search is serial and has
 no path limit, schedule, trace, graph or verification. DynamicOrder runs
 without Symmetry.
@@ -158,7 +157,7 @@ without Symmetry.
   provide `ClockAccess` and count the clock toward the 64-actor limit.
   `Access` must include the reads of disabled actors' guards and any
   reads by the checks. Disjoint steps must preserve those dependencies.
-  The copied interpreter supplies this information for its own checks.
+  The interpreted runner supplies this information for its own checks.
   It tracks buffered channel readiness, queued writers and map keys.
   Different keys can share a dependency bit. A whole-map operation
   conflicts with every key. An unbuffered handoff can advance two
@@ -168,7 +167,7 @@ without Symmetry.
 
 ### Indexed workers
 
-For copied Go scenarios, [declare parallel slices](model.md#indexed-slices)
+On the interpreted runner, [declare parallel slices](model.md#indexed-slices)
 to merge equivalent workers throughout the run.
 
 Use `m = m.Interchangeable(first, count)` before enabling `Symmetry` if
@@ -223,14 +222,14 @@ comparison, `schedtest.Exhaustive` disables state merging.
 Register one `s.Eventually(func() bool { return delivered })` or set
 `plan.Eventually`. Every maximal path must satisfy the predicate initially
 or after some step. A `schedtest.ProgressError` reports a terminal failure
-or a loop with its starting position in `CycleStart`. Goroutine tests
+or a loop with its starting position in `CycleStart`. Native tests
 and generated plans support progress checks. The interpreted runner
 behind `schedtest.Check` rejects `Eventually` during compilation, and
 DPOR and DynamicOrder reject it at the start of the search.
 
 With `schedtest.WeakFair`, every continuously enabled actor must eventually
 run. Clock advances count as an actor. Fairness requires a finite value
-graph without reductions, path limits or ordering policies. Goroutine
+graph without reductions, path limits or ordering policies. Native
 tests can detect repeats only along one path and need a complete
 `Run.State` encoding.
 

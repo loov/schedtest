@@ -56,8 +56,8 @@ minimization and profiling all use the current source. The runner leaves
 checked-in files alone and skips packages with custom schedgen output
 names. The [native overlay](goroutines.md#schedule-native-calls-with-an-overlay)
 also runs on test files marked `//schedtest:native`. Use `-overlay=false`
-to run the files on disk. [Copied method tests](model.md) load their
-source directly and need no overlay.
+to run the files on disk. Tests on the [interpreted runner](model.md) load
+their source directly and need no overlay.
 
 A reproduced failure still exits nonzero. Minimization tries deleting
 steps and grouping consecutive runs of the same actor. It replays each
@@ -89,7 +89,7 @@ or a schedule of the same length with fewer actor switches,
   their last observed changes and can include private test data.
   Select a step to follow earlier steps of that actor, shared writes
   it observed and notifications that woke it. The checkbox hides
-  unrelated steps. Copied methods show source lines and live scalar
+  unrelated steps. The interpreted runner shows source lines and live scalar
   values. They also record synchronization events and draw blocked
   actors and resources using [layout](https://github.com/loov/layout).
 - `failure.WriteWaitGraph(w)` writes just the SVG. A mutex points to its
@@ -146,13 +146,13 @@ go tool pprof counter.cpu
 ```
 
 Profile one package at a time. The runner prints search counts and a CPU
-summary. For a goroutine test, pass `Options{Profile: &profile}` with a
+summary. For a native test, pass `Options{Profile: &profile}` with a
 fresh `schedtest.Profile` to count setups, replayed steps, checks,
 snapshots and bytes in the outer snapshot.
 
 ## Native comparison
 
-For a failure returned by a copied machine, call
+For a failure from the interpreted runner, call
 `result, err := m.ReplayNative(t, failure)`. This reruns the path with
 full state copies, then runs the real Go scenario with actor entry,
 Step and Choose in the recorded order. For a linearizability test it

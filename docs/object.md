@@ -37,7 +37,7 @@ func TestSwap(t *testing.T) {
 The four types in `Spec` are configuration, reference state, input and
 output. `Initial` and `Setup` receive the same configuration. `Step`
 must return the next state and expected result without changing its
-arguments. Only the implementation in `Setup` runs in the copied model.
+arguments. Only the implementation in `Setup` runs on the interpreted runner.
 
 Each actor above calls Swap twice, independently choosing 1 or 2 each
 time. To vary the available calls by actor, use scripts. The first
@@ -55,7 +55,7 @@ Call `object.Run` once. It schedules an input choice before each call
 and records invocation and return around the implementation. Use a
 struct with an operation tag for several methods. The case supports
 up to 64 calls and 64 distinct inputs. Configuration, inputs and outputs
-must use the [copied types](model.md#checking-operation-order).
+must use the [types the interpreted runner can record](model.md#checking-operation-order).
 A blocked execution can deadlock before producing a complete history.
 Choose scripts that make progress under the object's contract.
 

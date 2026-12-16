@@ -1,4 +1,8 @@
-# Test goroutines
+# Test real goroutines on the native runner
+
+The native runner starts each actor as a goroutine and lets it run
+until it reaches a step you marked. Use it through `schedtest.Test` to
+check the actual runtime and code the other runners cannot execute.
 
 Start with [a scenario](../README.md). Register one actor with
 `s.Go(fn)` or `s.Go(name, fn)`. Unnamed actors use their registration
@@ -7,8 +11,8 @@ actors. Each runs until it blocks, returns or offers another choice.
 
 A `func()` gets one step on entry. Use a `func(a *schedtest.Actor)` to
 choose your own steps. Go and Group check these two signatures at run
-time. For schedules inside unmodified methods, use the same setup with
-[model.Test](model.md).
+time. For schedules inside unmodified methods, pass the same setup to
+[`schedtest.Check`](model.md), which uses the interpreted runner.
 
 - `a.Step("read")` waits for permission to perform the read.
 - `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.

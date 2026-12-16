@@ -1,6 +1,8 @@
-# Explore methods on copied state
+# Test existing methods on the interpreted runner
 
-Use `schedtest.Check` for small, bounded tests of
+The interpreted runner executes your package's Go code and copies the
+program state at each scheduling point instead of starting goroutines.
+Use it through `schedtest.Check` for small, bounded tests of
 synchronized Go code. Put the test in the package that defines the
 methods. Run it with `go test`. No annotations or generated files are
 needed.
@@ -39,18 +41,20 @@ func TestCounter(t *testing.T) {
 }
 ```
 
-The invariant runs after each step, and `done` counts the workers that returned, so
-the check fails if an increment goes missing. A named setup
-function also works. Check logs which runner it selects. A registered
-[generated plan](schedgen.md) takes precedence. To force the source
-runner, use `model.Test` from `github.com/loov/schedtest/model`.
+The invariant runs after each step, and `done` counts the workers that
+returned, so the check fails if an increment goes missing. A named setup
+function also works. Check logs which runner it selects. A
+[generated plan](schedgen.md) registered for the setup takes precedence.
+To force the interpreted runner, call
+`schedtest.ModelConfig{}.Check(t, setup)`.
 Allocate shared state in setup. Actors and callbacks can capture it.
-Put each inline scenario on its own line. Use `model.Both(t, setup)`
-to run the same setup in `native` and `model` subtests. Compare outcomes
-across the two runners. Their schedules have different steps.
+Put each inline scenario on its own line. `model.Both(t, setup)` from
+`github.com/loov/schedtest/model` runs the same setup in `native` and
+`interpreted` subtests. Compare outcomes across the two runners. Their
+schedules have different steps.
 
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`, `Fatal`
-and `Fatalf`. The interpreter stops at the first failure. Use integers,
+and `Fatalf`. The interpreted runner stops at the first failure. Use integers,
 strings or booleans in messages. For tests shared with the native
 runner, use the [actor methods](goroutines.md).
 
@@ -61,7 +65,7 @@ without capturing the loop variable.
 
 ```go
 for _, n := range []int{2, 3} {
-    model.TestCase(t, n, func(s *schedtest.Scenario, workers int) {
+    schedtest.CheckCase(t, n, func(s *schedtest.Scenario, workers int) {
         var c counter
         done := 0
         s.Group("add", workers, func() {
@@ -76,14 +80,14 @@ for _, n := range []int{2, 3} {
 Inputs can contain integers, booleans, strings, arrays and structs.
 A pointer input copies its target into the model. If the pointer has an
 `Invariant() bool` method, the model checks it after each step.
-[See a struct example](../model/case_test.go). Use `model.CompileCase`
+[See a struct example](../model/case_test.go). Use `schedtest.CompileCase`
 for direct control over the search.
 
 ## What runs
 
 The first test loads the active Go files with the Go toolchain and
-type-checks imports from the same Go module. It builds their SSA bodies
-as the scenario reaches them. Keep the sources available when running
+type-checks imports from the same Go module. It converts each function
+to SSA form when the scenario first reaches it. Keep the sources available when running
 a test binary. The interpreter executes setup, then explores choices
 from copies of the heap, actor stacks, timers and wait queues. Registers
 and slices keep their values and aliases across a step. Each machine
@@ -93,7 +97,7 @@ An actor starts at its registration label. It runs until a lock attempt,
 a condition wait, a signal choice, a channel operation, an atomic
 operation, a sleep, an explicit `Step` or
 `Choose`, or its return. Use `ModelConfig{SharedMemory: true}` to also stop before
-ordinary SSA loads and stores on the modeled heap. For example, two
+ordinary loads and stores on the modeled heap. For example, two
 increments can both read the old count before either writes. The
 interpreter resolves aliases at each access and skips stack locals.
 Escaped private data may add extra steps. Bulk operations, maps and
@@ -112,7 +116,7 @@ On failure, the replay shows call sites, named live scalar locals,
 blocked calls and changes to setup fields. Changes to objects allocated
 later can move in memory and are omitted from this field list.
 Use [replay](replay.md) to reproduce a failure. For programmatic
-searches, `model.Compile(setup)` returns a `schedtest.Machine[model.State]`.
+searches, `schedtest.Compile(setup)` returns a `schedtest.Machine[schedtest.ModelState]`.
 Its state IDs are local to that machine.
 
 ## Compiled blocks
@@ -123,7 +127,7 @@ integer arithmetic and comparisons. The command builds a temporary test overlay.
 the package files alone. Calls, branches and scheduling still use the
 interpreter. Compilation adds startup time, so measure the full test
 as well as the search. Use `m.CompiledBlocks` to see how many blocks a
-machine linked. Set `model.Config{Interpret: true}` for a comparison.
+machine linked. Set `schedtest.ModelConfig{Interpret: true}` for a comparison.
 
 ## Reductions
 
@@ -186,7 +190,7 @@ compare reachable states independently of the sorted key.
 
 ## Check the interpreter
 
-`(model.Config{Compare: true}).Compile(setup)` checks each prefix
+`(schedtest.ModelConfig{Compare: true}).Compile(setup)` checks each prefix
 against a second run with a full heap and stack copy. It compares
 readiness, frame positions, clock, failures and scalar setup fields.
 `Reference: true` runs the full-copy version alone. It keeps dead
@@ -287,7 +291,7 @@ and call paths. To model a deterministic result, define a function in
 the test package with the same signature and name it explicitly.
 
 ```go
-cfg := model.Config{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
+cfg := schedtest.ModelConfig{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
 plan, err := cfg.Compile(setup)
 ```
 
@@ -308,7 +312,7 @@ For an error that only needs identity comparisons, list its qualified
 name in `Config.Sentinels`.
 
 A retry counter can keep an otherwise identical spin loop from revisiting
-the same state. Use `model.Config{Yield: []string{"queue.backoff"}}` to
+the same state. Use `schedtest.ModelConfig{Yield: []string{"queue.backoff"}}` to
 replace direct calls to that helper with a scheduling point. Arguments
 are evaluated. The body is skipped. Use this only when the counter and
 delay have no effect on the property under test.

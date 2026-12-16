@@ -1,8 +1,10 @@
 # Generate a plan
 
-A goroutine search replays earlier steps to reach each branch. A generated
-plan can copy the shared data and each actor's local variables instead.
-You can still run the original functions to compare results.
+The native runner replays earlier steps to reach each branch. The
+generated runner runs code that `schedgen` writes from your scenario.
+This code, a plan, copies the shared data and each actor's local
+variables at each branch instead. You can still run the original
+functions to compare results.
 
 ## Test existing methods
 

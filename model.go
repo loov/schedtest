@@ -9,7 +9,7 @@ import (
 	"github.com/loov/schedtest/internal/model"
 )
 
-// ModelState identifies an immutable snapshot in a copied scenario.
+// ModelState identifies an immutable snapshot on the interpreted runner.
 type ModelState = model.State
 
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
@@ -66,7 +66,7 @@ func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], erro
 	return m, err
 }
 
-// CompileCase builds a copied scenario with a fixed input value.
+// CompileCase builds an interpreted scenario with a fixed input value.
 func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState], error) {
 	plan, err := model.Config{}.Compile(setup, reflect.ValueOf(input))
 	m := modelMachine(plan)

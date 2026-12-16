@@ -100,7 +100,7 @@ func (x *traversal[S]) budget(deadline time.Time) (err error) {
 	} else if c.Config != config || c.ID != cp.ID {
 		return fmt.Errorf("schedtest: checkpoint configuration changed")
 	} else if c.Machine != x.machine.instance {
-		// Copied scenarios key visited states by IDs that only the
+		// Interpreted scenarios key visited states by IDs that only the
 		// saving machine can interpret.
 		return fmt.Errorf("schedtest: checkpoint belongs to another compiled machine; resume with the machine that saved it")
 	}
