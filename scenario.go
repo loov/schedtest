@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -126,8 +127,19 @@ func Replay(o *Options) { o.Replay = true }
 // Exhaustive disables state merging. Use only for finite scenarios.
 func Exhaustive(o *Options) { o.Exhaustive = true }
 
-// WithOptions applies the given settings. Place it before other options.
-func WithOptions(opts Options) Option { return func(o *Options) { *o = opts } }
+// WithOptions applies the nonzero fields of opts and keeps the rest, so
+// it can appear anywhere among the options. A later option overrides an
+// earlier one that sets the same field. WithOptions cannot clear a field.
+func WithOptions(opts Options) Option {
+	return func(o *Options) {
+		dst, src := reflect.ValueOf(o).Elem(), reflect.ValueOf(opts)
+		for i := range src.NumField() {
+			if f := src.Field(i); !f.IsZero() {
+				dst.Field(i).Set(f)
+			}
+		}
+	}
+}
 
 // Test runs a func(*Scenario) with goroutines. For a generated Plan it
 // explores copies of the state unless Replay selects goroutines.

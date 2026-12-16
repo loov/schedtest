@@ -68,3 +68,13 @@ func TestNativeWaitDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWithOptionsKeepsEarlierFields(t *testing.T) {
+	var o Options
+	for _, opt := range []Option{Replay, WithOptions(Options{MaxRuns: 3}), Seed(7), WithOptions(Options{Seed: 9})} {
+		opt(&o)
+	}
+	if !o.Replay || o.MaxRuns != 3 || o.Seed != 9 {
+		t.Fatalf("%+v", o)
+	}
+}

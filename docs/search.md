@@ -10,9 +10,10 @@ can differ because replay repeats earlier steps.
 plans. The two paths differ in how they advance a single actor.
 See [how the runners fit together](architecture.md).
 
-Pass options after the scenario or plan in `schedtest.Test`. If you use
-`schedtest.WithOptions(opts)`, put it first so later options can override
-individual settings.
+Pass options after the scenario or plan in `schedtest.Test`. They apply
+in order, and a later option overrides an earlier one that sets the same
+field. `schedtest.WithOptions(opts)` applies only the nonzero fields of
+`opts`, so it cannot turn off a setting made by an earlier option.
 
 ## Limit the work
 
