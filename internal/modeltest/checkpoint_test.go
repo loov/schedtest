@@ -2,6 +2,9 @@ package modeltest
 
 import (
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -18,6 +21,52 @@ func stepLostUpdate(s *schedtest.Scenario) {
 		writes++
 	})
 	s.Invariant(func() bool { return count == writes })
+}
+
+// Both processes compile their first machine, so a process-local counter
+// alone would give the reader the same identity as the writer.
+func TestCheckpointAcrossProcesses(t *testing.T) {
+	path := os.Getenv("SCHEDTEST_CHECKPOINT_TEST_FILE")
+	if path == "" {
+		t.Setenv("SCHEDTEST_CHECKPOINT_TEST_FILE", filepath.Join(t.TempDir(), "checkpoint"))
+		for range 2 {
+			cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestCheckpointAcrossProcesses$")
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+		}
+		return
+	}
+
+	m, err := schedtest.Compile(stepLostUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := &schedtest.Checkpoint{ID: "lost:v1"}
+	opts := schedtest.Options{Checkpoint: cp, MaxRuns: 1}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		if _, err := m.Explore(opts); err != nil || cp.Done() {
+			t.Fatal("expected an unfinished search", err)
+		}
+		data, err := cp.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cp.UnmarshalBinary(data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(opts); err == nil || !strings.Contains(err.Error(), "another compiled machine") {
+		t.Fatal("resumed in another process:", err)
+	}
 }
 
 // State IDs are local to one machine, so a checkpoint saved by one
