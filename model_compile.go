@@ -154,6 +154,9 @@ func (p *program) function(fn *ssa.Function) *function {
 	for _, block := range fn.Blocks {
 		f.start[block] = len(f.code)
 		for _, ins := range block.Instrs {
+			if _, debug := ins.(*ssa.DebugRef); debug {
+				continue
+			}
 			f.code = append(f.code, ins)
 			if v, ok := ins.(ssa.Value); ok {
 				f.slots[v] = len(f.slots)
@@ -169,22 +172,6 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	f.sourceNames()
 	f.liveness()
-	// Source references supply names only. Keep them out of the
-	// instruction stream and the per-transition instruction budget.
-	src, dst := 0, 0
-	for _, block := range fn.Blocks {
-		f.start[block] = dst
-		for _, ins := range block.Instrs {
-			if _, debug := ins.(*ssa.DebugRef); !debug {
-				f.code[dst] = ins
-				f.live[dst] = f.live[src]
-				dst++
-			}
-			src++
-		}
-	}
-	f.live = f.live[:dst]
-	f.code = f.code[:dst]
 	f.ops = make([]operands, len(f.code))
 	for pc, ins := range f.code {
 		op := &f.ops[pc]

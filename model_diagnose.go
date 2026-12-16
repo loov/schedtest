@@ -22,8 +22,12 @@ func (f *function) sourceNames() {
 			f.names[slot] = value.Name()
 		}
 	}
-	for _, ins := range f.code {
-		if d, ok := ins.(*ssa.DebugRef); ok {
+	for _, block := range f.fn.Blocks {
+		for _, ins := range block.Instrs {
+			d, ok := ins.(*ssa.DebugRef)
+			if !ok {
+				continue
+			}
 			id, named := d.Expr.(*ast.Ident)
 			slot, found := f.slots[d.X]
 			if named && found && f.names[slot] == "" {

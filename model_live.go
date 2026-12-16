@@ -1,8 +1,10 @@
 package schedtest
 
-import "slices"
+import (
+	"slices"
 
-import "golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/ssa"
+)
 
 // A suspension can leave callers parked on their call instructions.
 // Compute live-in registers at each PC, including operands of a call
@@ -23,8 +25,8 @@ func (f *function) liveness() {
 	}
 	for changed := true; changed; {
 		changed = false
+		pc := len(f.code)
 		for _, block := range slices.Backward(f.fn.Blocks) {
-
 			clear(work)
 			for _, succ := range block.Succs {
 				for j, w := range f.live[f.start[succ]] {
@@ -44,21 +46,21 @@ func (f *function) liveness() {
 					}
 				}
 			}
-			for j, ins := range slices.Backward(block.Instrs) {
-
+			for pc > f.start[block] {
+				pc--
+				ins := f.code[pc]
 				if v, ok := ins.(ssa.Value); ok {
 					slot := f.slots[v]
 					work[slot/64] &^= 1 << (slot % 64)
 				}
-				_, debug := ins.(*ssa.DebugRef)
-				if _, phi := ins.(*ssa.Phi); !phi && !debug {
+				if _, phi := ins.(*ssa.Phi); !phi {
 					for _, operand := range ins.Operands(args[:0]) {
 						if operand != nil {
 							add(*operand)
 						}
 					}
 				}
-				dst := f.live[f.start[block]+j]
+				dst := f.live[pc]
 				for k, w := range work {
 					if dst[k] != w {
 						changed = true
