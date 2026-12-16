@@ -48,7 +48,7 @@ func (f *function) blocks(visit func(int, string, []instruction)) {
 				break
 			}
 			key = append(key, byte(op.kind))
-			for _, arg := range [...]int32{op.dst, op.x, op.y, op.aux} {
+			for _, arg := range [...]int32{op.dst, op.x, op.y, int32(op.aux)} {
 				key = binary.LittleEndian.AppendUint32(key, uint32(arg))
 			}
 			end++

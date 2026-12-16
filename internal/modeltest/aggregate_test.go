@@ -29,3 +29,19 @@ func TestAggregateCopy(t *testing.T) {
 		}, schedtest.Options{})
 	}
 }
+
+func TestWideSliceElement(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("index", func(a *schedtest.Actor) {
+			// A 16-bit stride would wrap to zero and alias the first element.
+			x := make([][1 << 16]byte, 2)
+			x[1][0] = 7
+			if x[0][0] != 0 || x[1][0] != 7 {
+				panic("truncated slice stride")
+			}
+		})
+	}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		schedtest.ModelConfig{Mode: mode}.Check(t, setup, schedtest.Options{})
+	}
+}

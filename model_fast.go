@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/token"
 	"go/types"
+	"math"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -11,9 +12,10 @@ import (
 // instruction encodes one SSA instruction. Negative operands select literals
 // and the zero opcode sends execution back to the SSA interpreter.
 type instruction struct {
-	kind           opcode
-	branch         bool
-	dst, x, y, aux int32
+	kind      opcode
+	branch    bool
+	aux       uint16 // integer token or slice element width
+	dst, x, y int32
 }
 
 // opcode selects the fast path for a common single-word operation.
@@ -174,7 +176,11 @@ func (p *program) lower(f *function) {
 			}
 		case *ssa.IndexAddr:
 			if t, ok := i.X.Type().Underlying().(*types.Slice); ok {
-				op.kind, op.x, op.y, op.aux = sliceAddress, arg(i.X), arg(i.Index), int32(width(t.Elem()))
+				size := width(t.Elem())
+				if size > math.MaxUint16 {
+					continue
+				}
+				op.kind, op.x, op.y, op.aux = sliceAddress, arg(i.X), arg(i.Index), uint16(size)
 			}
 		case *ssa.UnOp:
 			if i.Op == token.NOT {
@@ -194,7 +200,7 @@ func (p *program) lower(f *function) {
 				if !ok || (t.Kind() != types.Int && t.Kind() != types.Int64) {
 					continue
 				}
-				op.kind, op.aux = integerOp, int32(i.Op)
+				op.kind, op.aux = integerOp, uint16(i.Op)
 			case token.EQL:
 				op.kind = equal
 			case token.NEQ:
