@@ -57,7 +57,7 @@ func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 
 // Compile loads the source of a named or inline scenario.
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
-	m, err := cfg.compile(setup)
+	m, err := cfg.compile(setup, nil)
 	if err == nil {
 		m.native = nativeRunner(m.model, cfg, setup, nil)
 	}
@@ -66,7 +66,7 @@ func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], erro
 
 // CompileCase builds an interpreted scenario with a fixed input value.
 func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
-	m, err := ModelConfig{}.compile(setup, reflect.ValueOf(input))
+	m, err := ModelConfig{}.compile(setup, input)
 	if err == nil {
 		saved := reflect.ValueOf(input)
 		if saved.Kind() == reflect.Pointer {

@@ -13,7 +13,7 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-func (cfg ModelConfig) compile(scenario any, inputs ...reflect.Value) (machine Machine[ModelState], err error) {
+func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("model: %v", e)
@@ -74,7 +74,11 @@ func (cfg ModelConfig) compile(scenario any, inputs ...reflect.Value) (machine M
 	if err != nil {
 		return machine, err
 	}
-	a.inputs = inputs
+	for _, t := range history {
+		historyWidth(t)
+	}
+	a.linear = len(history) != 0
+	a.input = reflect.ValueOf(input)
 	return build(root, cfg, a), nil
 }
 

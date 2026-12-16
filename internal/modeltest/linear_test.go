@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -109,5 +110,17 @@ func TestGroupReplay(t *testing.T) {
 	r, e := m.ReplayNative(t, err)
 	if e != nil || !r.Reproduced {
 		t.Fatal(e, r)
+	}
+}
+
+func TestHistoryRejectsPrivateFields(t *testing.T) {
+	type input struct{ hidden int }
+	_, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0,
+		func(n int, _ input) (int, int) { return n, n },
+		func(s *schedtest.Scenario, h *schedtest.History[input, int]) {
+			s.Go("call", func(*schedtest.Actor) { h.End(h.Begin(input{}), 0) })
+		})
+	if err == nil || !strings.Contains(err.Error(), "history fields must be exported") {
+		t.Fatal(err)
 	}
 }

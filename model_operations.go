@@ -48,7 +48,6 @@ func historyWidth(t reflect.Type) int {
 		}
 		n := 0
 		for field := range t.Fields() {
-			field := field
 			if !field.IsExported() {
 				panic("history fields must be exported")
 			}
@@ -62,34 +61,28 @@ func historyWidth(t reflect.Type) int {
 	}
 }
 
-// historyBuffer keeps the previous immutable record for one checker.
 // Equal packed words denote equal inputs and results within this program.
-type historyBuffer struct{ previous []int64 }
-
-func (p *program) operations(state ModelState, out reflect.Value, buf *historyBuffer) int {
+func (h *linearPrefix[S, I, O]) decode(p *program, state ModelState) int {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	data := p.values[p.images[state].load(p.historyAddr)]
 	n := len(data) / 4
 	common := 0
-	for common < min(out.Len(), n) {
+	for common < min(len(h.calls), n) {
 		offset := 1 + 4*common
-		if !slices.Equal(buf.previous[offset:offset+4], data[offset:offset+4]) {
+		if !slices.Equal(h.previous[offset:offset+4], data[offset:offset+4]) {
 			break
 		}
 		common++
 	}
-	buf.previous = data
-	out.Grow(max(0, n-out.Len()))
-	out.SetLen(n)
+	h.previous = data
+	h.calls = slices.Grow(h.calls[:common], n-common)
 	for i := common; i < n; i++ {
-		op := out.Index(i)
-		op.SetZero()
 		entry := data[1+4*i:]
-		op.Field(0).SetInt(entry[0])
-		op.Field(1).SetInt(entry[1])
-		p.unpackOperation(op.Field(2), entry[2])
-		p.unpackOperation(op.Field(3), entry[3])
+		h.calls = append(h.calls, Operation[I, O]{Start: int(entry[0]), End: int(entry[1])})
+		op := &h.calls[i]
+		p.unpackOperation(reflect.ValueOf(&op.Input).Elem(), entry[2])
+		p.unpackOperation(reflect.ValueOf(&op.Output).Elem(), entry[3])
 	}
 	return common
 }

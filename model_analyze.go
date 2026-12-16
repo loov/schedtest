@@ -23,7 +23,8 @@ type analysis struct {
 	tables       []dispatch
 	hasBacking   bool
 	guarded      bool
-	inputs       []reflect.Value
+	input        reflect.Value
+	linear       bool
 	invariant    *ssa.Function
 	timed        bool
 	children     int

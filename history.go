@@ -52,7 +52,7 @@ func (h *History[Input, Output]) Operations() []Operation[Input, Output] {
 // sequential specification. Inputs and outputs may be booleans, integers,
 // strings, arrays or structs of those values with exported fields.
 func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Machine[ModelState], error) {
-	return compileLinear(cfg, initial, step, setup, setup)
+	return compileLinear(cfg, initial, step, setup, setup, nil)
 }
 
 // CompileLinearCase supplies a fresh copy of input to each execution.
@@ -62,14 +62,14 @@ func CompileLinearCase[Reference comparable, Input any, Output comparable, Case 
 	return compileLinear(cfg, initial, step, setup, func(s *Scenario, h *History[Input, Output]) {
 		x := input
 		setup(s, h, &x)
-	}, reflect.ValueOf(&saved))
+	}, &saved)
 }
 
-func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), extra ...reflect.Value) (Machine[ModelState], error) {
+func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), source any, setup func(*Scenario, *History[I, O]), input any) (Machine[ModelState], error) {
 	if step == nil {
 		return Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
 	}
-	m, err := cfg.compile(source, append([]reflect.Value{reflect.ValueOf([]Operation[I, O]{})}, extra...)...)
+	m, err := cfg.compile(source, input, reflect.TypeFor[I](), reflect.TypeFor[O]())
 	if err != nil {
 		return Machine[ModelState]{}, err
 	}
@@ -99,9 +99,9 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 // ends before another invocation has only one possible position. Stop
 // at the first overlap, where guessing an order would lose alternatives.
 type linearPrefix[S comparable, I any, O comparable] struct {
-	buffer historyBuffer
-	calls  []Operation[I, O]
-	states []S
+	previous []int64
+	calls    []Operation[I, O]
+	states   []S
 }
 
 func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S, O)) error {
@@ -134,7 +134,7 @@ func linearTerminal[S comparable, I any, O comparable](plan Machine[ModelState],
 		}
 		p := pool.Get().(*linearPrefix[S, I, O])
 		defer pool.Put(p)
-		common := plan.model.operations(state, reflect.ValueOf(&p.calls).Elem(), &p.buffer)
+		common := p.decode(plan.model, state)
 		var err error
 		if reference {
 			_, err = Linearize(initial, p.calls, step)
