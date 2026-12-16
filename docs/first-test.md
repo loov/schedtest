@@ -145,3 +145,6 @@ as written. Pick two calls that share something, such as a queue slot
 or the last available seat. Write down what would prove the calls went
 wrong. If you need to check which results are possible for overlapping
 calls, try a [sequential specification](linear.md).
+
+If the test behaves differently than you expected, see
+[troubleshooting](troubleshooting.md).
