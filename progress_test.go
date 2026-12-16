@@ -41,12 +41,12 @@ func TestProgress(t *testing.T) {
 
 func TestEventualScenario(t *testing.T) {
 	for _, satisfy := range []bool{false, true} {
-		_, err := runScenario(t, Options{}, func(r *Run) {
+		_, err := runScenario(t, func(r *Run) {
 			s := Scenario{r}
 			var ran bool
 			s.Go("actor", func(a *Actor) { a.Step("run"); ran = satisfy })
 			s.Eventually(func() bool { return ran })
-		})
+		}, Options{})
 		if (err == nil) != satisfy {
 			t.Fatal(satisfy, err)
 		}

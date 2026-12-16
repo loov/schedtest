@@ -34,11 +34,7 @@ func TestBothOrders(t *testing.T) {
 
 func TestNativeResult(t *testing.T) {
 	var result *Result
-	stats := schedtest.Search(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
-		if !result.Done || !result.Seen {
-			t.Errorf("no result on %v", path)
-		}
-	}}, func(r *schedtest.Run) {
+	stats := schedtest.Search(t, func(r *schedtest.Run) {
 		result = new(Result)
 		result.ready.L = &result.mu
 		r.Go(func(a *schedtest.Actor) {
@@ -51,7 +47,11 @@ func TestNativeResult(t *testing.T) {
 				result.Set()
 			}
 		})
-	})
+	}, schedtest.Options{Trace: func(path []schedtest.Choice) {
+		if !result.Done || !result.Seen {
+			t.Errorf("no result on %v", path)
+		}
+	}})
 	if !stats.Complete || stats.Runs != 2 {
 		t.Fatal(stats)
 	}

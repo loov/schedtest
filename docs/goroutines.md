@@ -92,7 +92,7 @@ search temporarily sets `GOMAXPROCS` to one.
 
 ## Blocking calls
 
-Use [Search](../example_test.go) for direct control over each run.
+Use [`schedtest.Search(t, setup, opts)`](../example_test.go) for direct control over each run.
 Register actors and set callbacks in `func(r *schedtest.Run)`. A Scenario
 exits cancelled actors at their scheduling points and runs their defers.
 With `r.Go`, return when `Step` returns false or `Choose` returns `-1`.

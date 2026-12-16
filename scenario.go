@@ -89,7 +89,7 @@ func (p Plan[Snapshot]) Replay(t *testing.T, o Options) Stats {
 		t.Fatal("schedtest: missing replay setup")
 	}
 	o.commandOptions(true)
-	stats, err := runScenario(t, o, func(r *Run) {
+	stats, err := runScenario(t, func(r *Run) {
 		check := p.Check
 		if p.Eventually != nil {
 			current := p.Initial
@@ -103,7 +103,7 @@ func (p Plan[Snapshot]) Replay(t *testing.T, o Options) Stats {
 			}
 		}
 		p.Setup(r, p.Initial, check)
-	})
+	}, o)
 	reportRun(t, o, stats, err)
 	if err != nil {
 		if f, ok := err.(*Failure); ok {
@@ -130,10 +130,10 @@ func Test(t *testing.T, setup func(*Scenario), opts Options) Stats {
 // Use it to compare outcomes with Machine.Explore.
 func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 	t.Helper()
-	return runScenario(t, opts, func(r *Run) {
+	return runScenario(t, func(r *Run) {
 		r.scenario = true
 		setup(&Scenario{r})
-	})
+	}, opts)
 }
 
 // Eventually requires the condition to hold initially or after some step

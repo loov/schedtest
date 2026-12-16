@@ -13,7 +13,7 @@ func (f *local) EncodeState(s *schedtest.State) { s.Int(f.value) }
 
 func TestLocalSurvivesPruning(t *testing.T) {
 	var got []int
-	schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
+	schedtest.Search(t, func(r *schedtest.Run) {
 		r.Go(func(a *schedtest.Actor) {
 			var f local
 			a.Track(&f)
@@ -23,7 +23,7 @@ func TestLocalSurvivesPruning(t *testing.T) {
 			}
 		})
 		r.State = func(*schedtest.State) {}
-	})
+	}, schedtest.Options{})
 	if fmt.Sprint(got) != "[0 1]" {
 		t.Fatal(got)
 	}
@@ -31,7 +31,7 @@ func TestLocalSurvivesPruning(t *testing.T) {
 
 func TestTrackedNativeWait(t *testing.T) {
 	var releasedValues []int
-	schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
+	schedtest.Search(t, func(r *schedtest.Run) {
 		ready, done := make(chan struct{}), make(chan struct{})
 		released := false
 		r.Go(func(a *schedtest.Actor) {
@@ -60,7 +60,7 @@ func TestTrackedNativeWait(t *testing.T) {
 				close(done)
 			}
 		}
-	})
+	}, schedtest.Options{})
 	if fmt.Sprint(releasedValues) != "[0 1]" {
 		t.Fatal(releasedValues)
 	}
@@ -82,7 +82,7 @@ func TestFragment(t *testing.T) {
 
 func TestNativeArguments(t *testing.T) {
 	var seen [2]bool
-	schedtest.Search(t, schedtest.Options{Exact: true}, func(r *schedtest.Run) {
+	schedtest.Search(t, func(r *schedtest.Run) {
 		ready, wake := make(chan struct{}), make(chan struct{})
 		released := false
 		r.Go(func(a *schedtest.Actor) {
@@ -110,7 +110,7 @@ func TestNativeArguments(t *testing.T) {
 				close(wake)
 			}
 		}
-	})
+	}, schedtest.Options{Exact: true})
 	if !seen[0] || !seen[1] {
 		t.Fatal(seen)
 	}

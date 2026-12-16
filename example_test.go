@@ -13,7 +13,7 @@ import (
 // Removing Signal leaves a receiver asleep when the send happens second.
 func TestMailbox(t *testing.T) {
 	delivered := 0
-	stats := schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
+	stats := schedtest.Search(t, func(r *schedtest.Run) {
 		cond := sync.NewCond(new(sync.Mutex))
 		var sent, received, stopped bool
 
@@ -57,7 +57,7 @@ func TestMailbox(t *testing.T) {
 			cond.Broadcast()
 			cond.L.Unlock()
 		}
-	})
+	}, schedtest.Options{})
 	if !stats.Complete || stats.Runs != 2 || delivered != 2 {
 		t.Fatalf("expected delivery in both orders, got %d deliveries, %+v", delivered, stats)
 	}

@@ -42,13 +42,13 @@ func TestTimerCancellation(t *testing.T) {
 }
 
 func TestShortNativeFailure(t *testing.T) {
-	_, err := runScenario(t, Options{}, func(r *Run) {
+	_, err := runScenario(t, func(r *Run) {
 		s := Scenario{r}
 		var wrong bool
 		s.Go("unrelated", func(*Actor) {})
 		s.Go("offender", func(*Actor) { wrong = true })
 		s.Invariant(func() bool { return !wrong })
-	})
+	}, Options{})
 	f, ok := err.(*Failure)
 	if !ok || Schedule(f.Shorter) != "1" || !strings.Contains(f.Details, "offender scenario_test.go:") || strings.Contains(f.Details, "unrelated") {
 		t.Fatal(err)
@@ -56,14 +56,14 @@ func TestShortNativeFailure(t *testing.T) {
 }
 
 func TestNativeWaitDiagnostic(t *testing.T) {
-	_, err := runScenario(t, Options{}, func(r *Run) {
+	_, err := runScenario(t, func(r *Run) {
 		s := Scenario{r}
 		done := make(chan struct{})
 		received := false
 		s.Go("wait", func(a *Actor) { a.Step("receive"); <-done; received = true })
 		s.Go("close", func(a *Actor) { a.Step("signal"); close(done) })
 		s.Invariant(func() bool { return !received })
-	})
+	}, Options{})
 	if err == nil || !strings.Contains(err.Error(), "invariant failed") {
 		t.Fatal(err)
 	}

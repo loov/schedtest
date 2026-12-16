@@ -75,12 +75,12 @@ func TestSchedules(t *testing.T){
  type sample struct{Path string;World Buffer}
  var native,replayed []sample
  var w Buffer
- schedtest.Search(t,schedtest.Options{Trace:func(p []schedtest.Choice){
- native=append(native,sample{schedtest.Schedule(p),w})
- }},func(r *schedtest.Run){
+ schedtest.Search(t,func(r *schedtest.Run){
  w=Buffer{}
  for range 2{r.Go(func(a *schedtest.Actor){Put(a,&w)})}
- })
+ }, schedtest.Options{Trace:func(p []schedtest.Choice){
+ native=append(native,sample{schedtest.Schedule(p),w})
+ }})
  m:=newQueue()
  m.Check=func(s queueState)error{w=s.World;return nil}
  m.Replay(t,schedtest.Options{Exhaustive:true,Trace:func(p []schedtest.Choice){

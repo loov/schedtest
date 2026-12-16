@@ -51,7 +51,7 @@ func TestStateUnsupportedField(t *testing.T) {
 
 func TestCapacityAffectsNextStep(t *testing.T) {
 	var consumed []int
-	Search(t, Options{}, func(r *Run) {
+	Search(t, func(r *Run) {
 		var q []int
 		r.Go(func(a *Actor) {
 			n := a.Choose("reserve", 2)
@@ -64,7 +64,7 @@ func TestCapacityAffectsNextStep(t *testing.T) {
 			}
 		})
 		r.State = func(s *State) { s.Add("q", q) }
-	})
+	}, Options{})
 	if fmt.Sprint(consumed) != "[1 2]" {
 		t.Fatal(consumed)
 	}

@@ -141,7 +141,7 @@ import ("testing"; st "github.com/loov/schedtest")
 //schedtest:native
 func TestBox(t *testing.T) {
 	var seen, gates int
-	st.Search(t, st.Options{Exact:true}, func(r *st.Run) {
+	st.Search(t, func(r *st.Run) {
 		var b Box
 		r.State = func(s *st.State){s.Int(b.n)}
 		r.Before = func(c st.Choice){if c.Label=="Box.Add"{gates++}}
@@ -152,7 +152,7 @@ func TestBox(t *testing.T) {
 			if b.Add(next())!=1 || calls!=1 {panic("argument count")}
 			seen |= 1<<v
 		})
-	})
+	}, st.Options{Exact:true})
 	if gates!=2 || seen!=3 { t.Fatalf("gates=%d seen=%d",gates,seen) }
 }`
 	for path, body := range map[string]string{

@@ -11,7 +11,7 @@ import (
 // the operation it was supposed to cancel finishes.
 func TestPendingCallback(t *testing.T) {
 	var outcomes [3]bool
-	schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
+	schedtest.Search(t, func(r *schedtest.Run) {
 		mu := r.NewMutex("job")
 		retired := false
 		timer := r.AfterFunc("timeout", time.Hour, func(a *schedtest.Actor) {
@@ -32,7 +32,7 @@ func TestPendingCallback(t *testing.T) {
 			retired = true
 		})
 		r.State = func(s *schedtest.State) { s.Bool(retired) }
-	})
+	}, schedtest.Options{})
 	if outcomes != [3]bool{true, true, true} {
 		t.Fatal(outcomes)
 	}
@@ -41,14 +41,14 @@ func TestPendingCallback(t *testing.T) {
 func TestSimultaneousCallbacks(t *testing.T) {
 	orders := map[string]bool{}
 	var order string
-	schedtest.Search(t, schedtest.Options{Trace: func(_ []schedtest.Choice) { orders[order] = true }}, func(r *schedtest.Run) {
+	schedtest.Search(t, func(r *schedtest.Run) {
 		order = ""
 		for _, label := range []string{"a", "b"} {
 			r.AfterFunc(label, time.Second, func(*schedtest.Actor) { order += label })
 		}
 		r.AfterFunc("c", 2*time.Second, func(*schedtest.Actor) { order += "c" })
 		r.State = func(s *schedtest.State) { s.String(order) }
-	})
+	}, schedtest.Options{Trace: func(_ []schedtest.Choice) { orders[order] = true }})
 	if !orders["abc"] || !orders["bac"] {
 		t.Fatal(orders)
 	}

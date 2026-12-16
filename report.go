@@ -284,14 +284,14 @@ func switches(path []Choice) int {
 	return count
 }
 
-func runScenario(t *testing.T, o Options, setup func(*Run)) (Stats, error) {
-	stats, err := search(t, o, setup)
+func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
+	stats, err := search(t, setup, o)
 	if f, ok := err.(*Failure); ok {
 		f.minimize(func(path []Choice) *Failure {
 			if len(path) == 0 {
 				return nil
 			}
-			_, err := search(t, Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps}, setup)
+			_, err := search(t, setup, Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps})
 			failed, _ := err.(*Failure)
 			return failed
 		})

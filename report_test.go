@@ -11,12 +11,12 @@ func TestSchedule(t *testing.T) {
 		r.AfterFunc("alarm", time.Second, func(a *Actor) { a.Choose("pick", 2) })
 	}
 	var path []Choice
-	stats, err := search(t, Options{Schedule: "@1s,0,0.1", Trace: func(p []Choice) { path = p }}, setup)
+	stats, err := search(t, setup, Options{Schedule: "@1s,0,0.1", Trace: func(p []Choice) { path = p }})
 	if err != nil || stats.Runs != 1 || Schedule(path) != "@1s,0,0.1" || stats.Complete {
 		t.Fatal(stats, err, path)
 	}
 	for _, bad := range []string{"@0s", "0", "@1s,0,0.2", "@1s,0,0,1", "1.-1", "xyz"} {
-		if _, err := search(t, Options{Schedule: bad}, setup); err == nil {
+		if _, err := search(t, setup, Options{Schedule: bad}); err == nil {
 			t.Fatal(bad)
 		}
 	}
@@ -61,11 +61,11 @@ func TestReplayDiagnostic(t *testing.T) {
 			return nil
 		}
 	}
-	_, err := search(t, Options{}, setup)
+	_, err := search(t, setup, Options{})
 	if err == nil || strings.Contains(err.Error(), "named") {
 		t.Fatal(err)
 	}
-	_, err = search(t, Options{Schedule: "0,1"}, setup)
+	_, err = search(t, setup, Options{Schedule: "0,1"})
 	if err == nil || !strings.Contains(err.Error(), "-schedtest.replay=0,1") {
 		t.Fatal(err)
 	}

@@ -11,9 +11,7 @@ func TestWakeOrders(t *testing.T) {
 	for _, signal := range []bool{false, true} {
 		var arrival, wake string
 		orders := make(map[string]bool)
-		stats := schedtest.Search(t, schedtest.Options{Trace: func(_ []schedtest.Choice) {
-			orders[arrival+"/"+wake] = true
-		}}, func(r *schedtest.Run) {
+		stats := schedtest.Search(t, func(r *schedtest.Run) {
 			arrival, wake = "", ""
 			mu := r.NewMutex("queue")
 			ready := mu.NewCond("ready")
@@ -44,7 +42,9 @@ func TestWakeOrders(t *testing.T) {
 				}
 			})
 			r.State = func(s *schedtest.State) { s.Add("arrival", arrival); s.Add("wake", wake) }
-		})
+		}, schedtest.Options{Trace: func(_ []schedtest.Choice) {
+			orders[arrival+"/"+wake] = true
+		}})
 		if stats.Runs != 4 || len(orders) != 4 {
 			t.Fatal(signal, stats, orders)
 		}
@@ -55,7 +55,7 @@ func TestWakeOrders(t *testing.T) {
 // the reader can reuse the slot. A writer may arrive at the next row early.
 func TestGather(t *testing.T) {
 	var completed int
-	stats := schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
+	stats := schedtest.Search(t, func(r *schedtest.Run) {
 		mu := r.NewMutex("row")
 		freed, ready := mu.NewCond("freed"), mu.NewCond("ready")
 		var g struct {
@@ -96,7 +96,7 @@ func TestGather(t *testing.T) {
 			completed++
 		})
 		r.State = func(s *schedtest.State) { s.Add("g", &g) }
-	})
+	}, schedtest.Options{})
 	if !stats.Complete || completed == 0 || stats.Runs < 2 {
 		t.Fatal(stats, completed)
 	}

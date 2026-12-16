@@ -9,7 +9,7 @@ import (
 
 func TestGeneratedCaller(t *testing.T) {
 	var outcomes [2]bool
-	stats := schedtest.Search(t, schedtest.Options{}, func(r *schedtest.Run) {
+	stats := schedtest.Search(t, func(r *schedtest.Run) {
 		var w Stock
 		r.Go(func(a *schedtest.Actor) {
 			var f recountFrame
@@ -19,7 +19,7 @@ func TestGeneratedCaller(t *testing.T) {
 			}
 		})
 		r.State = func(s *schedtest.State) { s.Add("stock", w) }
-	})
+	}, schedtest.Options{})
 	if stats.Steps != 4 || !outcomes[0] || !outcomes[1] {
 		t.Fatal(stats, outcomes)
 	}
@@ -64,13 +64,13 @@ func stockMachine() schedtest.Machine[state] {
 func TestBothSearches(t *testing.T) {
 	var paths, resumed [][]schedtest.Choice
 	var outcomes [3]bool
-	replay := schedtest.Search(t, schedtest.Options{Trace: func(p []schedtest.Choice) { paths = append(paths, p) }}, func(r *schedtest.Run) {
+	replay := schedtest.Search(t, func(r *schedtest.Run) {
 		var s state
 		for i := range s.actors {
 			r.Go(func(a *schedtest.Actor) { s.actors[i].Run(a, &s.world) })
 		}
 		r.State = func(h *schedtest.State) { h.Add("stock", s.world) }
-	})
+	}, schedtest.Options{Trace: func(p []schedtest.Choice) { paths = append(paths, p) }})
 	machine := stockMachine()
 	machine.Check = func(s state) error {
 		if s.world.Returns == 2 {
@@ -103,9 +103,7 @@ func TestNativeEquivalence(t *testing.T) {
 	explore := func(generated bool) []observation {
 		var observations []observation
 		var values []Stock
-		schedtest.Search(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
-			observations = append(observations, observation{path, values})
-		}}, func(r *schedtest.Run) {
+		schedtest.Search(t, func(r *schedtest.Run) {
 			values = nil
 			w := new(Stock)
 			if generated {
@@ -116,7 +114,9 @@ func TestNativeEquivalence(t *testing.T) {
 				r.Go(func(a *schedtest.Actor) { ReturnItem(a, w) })
 			}
 			r.Check = func() error { values = append(values, *w); return nil }
-		})
+		}, schedtest.Options{Trace: func(path []schedtest.Choice) {
+			observations = append(observations, observation{path, values})
+		}})
 		return observations
 	}
 	want, got := explore(false), explore(true)

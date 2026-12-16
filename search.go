@@ -108,10 +108,10 @@ type Stats struct {
 //
 // Create fresh mutable state in setup. Search temporarily sets GOMAXPROCS
 // to 1, so run these tests serially.
-func Search(t *testing.T, opts Options, setup func(*Run)) Stats {
+func Search(t *testing.T, setup func(*Run), opts Options) Stats {
 	t.Helper()
 	opts.commandOptions(true)
-	stats, err := search(t, opts, setup)
+	stats, err := search(t, setup, opts)
 	reportRun(t, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)
@@ -153,10 +153,10 @@ type explorer struct {
 	scratch    []alternative
 }
 
-func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
+func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	opts.defaults()
 	if opts.Iterative {
-		return opts.iterate(func(o Options) (Stats, error) { return search(t, o, setup) })
+		return opts.iterate(func(o Options) (Stats, error) { return search(t, setup, o) })
 	}
 	deadline, err := opts.deadline()
 	if err != nil {
