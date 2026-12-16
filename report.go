@@ -119,7 +119,7 @@ func (f *Failure) Error() string {
 
 // follow replays a candidate without pruning. Resolve labels and check
 // availability again because removing a step can change the next choice.
-func (m Machine[S]) follow(route []Choice, stats *Stats, path *[]Choice, details *Failure) (err error) {
+func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, details *Failure) (err error) {
 	defer catchPanic(&err)
 	s := m.Initial
 	for j, c := range route {
@@ -303,7 +303,7 @@ func runScenario(t *testing.T, o Options, setup func(*Run)) (Stats, error) {
 
 // Diagnose only machines with source information. Keep user callbacks
 // on ordinary machines single-shot.
-func (m Machine[S]) diagnose(f *Failure, shrink bool) {
+func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	if m.Site == nil || len(f.Path) == 0 {
 		return
 	}
@@ -363,7 +363,7 @@ func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site
 // For each input, run must build a fresh model and return its Explore
 // error. The result pairs a reduced input with a replay of the same
 // violation or deadlock.
-func MinimizeInputs[P comparable](input P, smaller func(P) []P, run func(P) error) (P, error) {
+func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
 	result := run(input)
 	f, ok := result.(*Failure)
 	if !ok {
@@ -374,7 +374,7 @@ func MinimizeInputs[P comparable](input P, smaller func(P) []P, run func(P) erro
 	default:
 		return input, result
 	}
-	tried := map[P]bool{input: true}
+	tried := map[Case]bool{input: true}
 	for len(tried) <= 256 {
 		changed := false
 		for _, candidate := range smaller(input) {

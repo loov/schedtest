@@ -7,19 +7,19 @@ import (
 
 // Observers inspect the current state without copying it during a compact
 // search. They must neither modify the state nor retain its address.
-type Observers[S comparable] struct {
-	Check          func(*S) error
-	Terminal       func(*S) error
-	Delay          func(*S) time.Duration
-	Representative func(*S, int) bool
+type Observers[Snapshot comparable] struct {
+	Check          func(*Snapshot) error
+	Terminal       func(*Snapshot) error
+	Delay          func(*Snapshot) time.Duration
+	Representative func(*Snapshot, int) bool
 }
 
 // BindObservers associates pointer equivalents with the current value
 // callbacks. Generated plans use these during compact searches. Each
 // observer must give the same result as its corresponding callback.
 // Replacing or clearing a callback disables its observer.
-func (m *Machine[S]) BindObservers(o Observers[S]) {
-	m.bound = &boundObservers[S]{o, m.Check, m.Terminal, m.Delay, m.Representative}
+func (m *Machine[Snapshot]) BindObservers(o Observers[Snapshot]) {
+	m.bound = &boundObservers[Snapshot]{o, m.Check, m.Terminal, m.Delay, m.Representative}
 }
 
 type boundObservers[S comparable] struct {
@@ -31,10 +31,10 @@ type boundObservers[S comparable] struct {
 
 // Compare the stored function values once per search. A code address alone
 // cannot distinguish closures that capture different values.
-func (m *Machine[S]) observers() Observers[S] {
+func (m *Machine[Snapshot]) observers() Observers[Snapshot] {
 	b := m.bound
 	if b == nil {
-		b = &boundObservers[S]{}
+		b = &boundObservers[Snapshot]{}
 	}
 	o := b.views
 	o.Check = observer(m.Check, b.check, o.Check)
@@ -43,7 +43,7 @@ func (m *Machine[S]) observers() Observers[S] {
 	if o.Representative == nil || m.Representative == nil || reflect.ValueOf(m.Representative) != reflect.ValueOf(b.representative) {
 		o.Representative = nil
 		if f := m.Representative; f != nil {
-			o.Representative = func(s *S, id int) bool { return f(*s, id) }
+			o.Representative = func(s *Snapshot, id int) bool { return f(*s, id) }
 		}
 	}
 	return o
@@ -63,9 +63,9 @@ func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 // Its states only need to survive until DFS returns to their parent.
 // Canonical keys must remain valid for the entire walk. Replays, graph
 // recording and verification always use the original machine.
-func (m *Machine[S]) bindSymmetricWalk(newWalk func() Machine[S]) {
+func (m *Machine[Snapshot]) bindSymmetricWalk(newWalk func() Machine[Snapshot]) {
 	original := *m
-	m.walkFactory = func(current Machine[S]) Machine[S] {
+	m.walkFactory = func(current Machine[Snapshot]) Machine[Snapshot] {
 		if current.Initial != original.Initial || current.Actors != original.Actors ||
 			reflect.ValueOf(current.Offer) != reflect.ValueOf(original.Offer) ||
 			reflect.ValueOf(current.Resume) != reflect.ValueOf(original.Resume) ||

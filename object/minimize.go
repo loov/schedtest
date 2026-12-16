@@ -12,19 +12,19 @@ import (
 // Shrink supplies domain-specific simplifications. Config can reduce a
 // capacity or remove initial contents. Input can simplify one argument.
 // Return only smaller, valid values, in order of preference.
-type Shrink[C, I comparable] struct {
-	Config func(C) []C
-	Input  func(I) []I
+type Shrink[Config, Input comparable] struct {
+	Config func(Config) []Config
+	Input  func(Input) []Input
 }
 
 // Minimize searches c and tries up to 256 smaller cases if it fails.
 // It returns a case and the error from that case, including the reduced
 // schedule. The input is left intact. A successful search returns c and nil.
-func (spec Spec[C, S, I, O]) Minimize(c Case[C, I], opts schedtest.Options, shrink Shrink[C, I]) (Case[C, I], error) {
+func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input], opts schedtest.Options, shrink Shrink[Config, Input]) (Case[Config, Input], error) {
 	if opts.Schedule != "" || opts.Checkpoint != nil || opts.Graph != nil || opts.Replay {
 		return c, fmt.Errorf("object: minimization requires a fresh search without a graph or replay")
 	}
-	run := func(x Case[C, I]) error {
+	run := func(x Case[Config, Input]) error {
 		m, err := spec.Compile(x)
 		if err != nil {
 			return err
@@ -76,20 +76,20 @@ func without[T any](xs []T, i int) []T {
 	return slices.Delete(slices.Clone(xs), i, i+1)
 }
 
-func (shrink Shrink[C, I]) smaller(c Case[C, I]) iter.Seq[Case[C, I]] {
-	return func(yield func(Case[C, I]) bool) {
+func (shrink Shrink[Config, Input]) smaller(c Case[Config, Input]) iter.Seq[Case[Config, Input]] {
+	return func(yield func(Case[Config, Input]) bool) {
 		if len(c.Actors) > 1 {
 			for i := range c.Actors {
-				if !yield(Case[C, I]{c.Config, without(c.Actors, i)}) {
+				if !yield(Case[Config, Input]{c.Config, without(c.Actors, i)}) {
 					return
 				}
 			}
 		}
 		for i, script := range c.Actors {
-			replace := func(next Script[I]) bool {
+			replace := func(next Script[Input]) bool {
 				actors := slices.Clone(c.Actors)
 				actors[i] = next
-				return yield(Case[C, I]{c.Config, actors})
+				return yield(Case[Config, Input]{c.Config, actors})
 			}
 			if len(script) > 1 {
 				for j := range script {
@@ -99,7 +99,7 @@ func (shrink Shrink[C, I]) smaller(c Case[C, I]) iter.Seq[Case[C, I]] {
 				}
 			}
 			for j, inputs := range script {
-				set := func(values []I) bool {
+				set := func(values []Input) bool {
 					calls := slices.Clone(script)
 					calls[j] = values
 					return replace(calls)
@@ -125,7 +125,7 @@ func (shrink Shrink[C, I]) smaller(c Case[C, I]) iter.Seq[Case[C, I]] {
 		}
 		if shrink.Config != nil {
 			for _, x := range shrink.Config(c.Config) {
-				if x != c.Config && !yield(Case[C, I]{x, c.Actors}) {
+				if x != c.Config && !yield(Case[Config, Input]{x, c.Actors}) {
 					return
 				}
 			}

@@ -12,26 +12,26 @@ import (
 
 // History records call intervals. Share one history across the actors
 // of a scenario. Its zero value is ready for use.
-type History[I any, O comparable] struct {
+type History[Input any, Output comparable] struct {
 	mu    sync.Mutex
 	clock int
-	calls []Operation[I, O]
+	calls []Operation[Input, Output]
 }
 
 // Begin records the input just before a call and returns its index.
-func (h *History[I, O]) Begin(input I) int {
+func (h *History[Input, Output]) Begin(input Input) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.calls) == 64 {
 		panic("schedtest: history exceeds 64 calls")
 	}
 	h.clock++
-	h.calls = append(h.calls, Operation[I, O]{Start: h.clock, Input: input})
+	h.calls = append(h.calls, Operation[Input, Output]{Start: h.clock, Input: input})
 	return len(h.calls) - 1
 }
 
 // End records the result of a call previously started with Begin.
-func (h *History[I, O]) End(id int, output O) {
+func (h *History[Input, Output]) End(id int, output Output) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if id < 0 || id >= len(h.calls) || h.calls[id].End != 0 {
@@ -44,7 +44,7 @@ func (h *History[I, O]) End(id int, output O) {
 
 // Operations returns a snapshot in invocation order. An unfinished
 // operation has End zero.
-func (h *History[I, O]) Operations() []Operation[I, O] {
+func (h *History[Input, Output]) Operations() []Operation[Input, Output] {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return slices.Clone(h.calls)
@@ -53,15 +53,15 @@ func (h *History[I, O]) Operations() []Operation[I, O] {
 // CompileLinear checks each completed execution against a deterministic
 // sequential specification. Inputs and outputs may be booleans, integers,
 // strings, arrays or structs of those values with exported fields.
-func CompileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S, step func(S, I) (S, O), setup func(*Scenario, *History[I, O])) (Machine[ModelState], error) {
+func CompileLinear[Reference comparable, Input any, Output comparable](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), setup func(*Scenario, *History[Input, Output])) (Machine[ModelState], error) {
 	return compileLinear(cfg, initial, step, setup, setup)
 }
 
 // CompileLinearCase supplies a fresh copy of input to each execution.
-// T follows the same restrictions as a non-pointer CompileCase input.
-func CompileLinearCase[S comparable, I any, O comparable, T any](cfg ModelConfig, initial S, step func(S, I) (S, O), input T, setup func(*Scenario, *History[I, O], *T)) (Machine[ModelState], error) {
+// Case follows the same restrictions as a non-pointer CompileCase input.
+func CompileLinearCase[Reference comparable, Input any, Output comparable, Case any](cfg ModelConfig, initial Reference, step func(Reference, Input) (Reference, Output), input Case, setup func(*Scenario, *History[Input, Output], *Case)) (Machine[ModelState], error) {
 	saved := input
-	return compileLinear(cfg, initial, step, setup, func(s *Scenario, h *History[I, O]) {
+	return compileLinear(cfg, initial, step, setup, func(s *Scenario, h *History[Input, Output]) {
 		x := input
 		setup(s, h, &x)
 	}, reflect.ValueOf(&saved))

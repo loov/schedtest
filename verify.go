@@ -11,24 +11,24 @@ import (
 // search calls Trace.
 func VerifyReductions() Option { return func(o *Options) { o.Verify = true } }
 
-func (m Machine[S]) verify(o Options) (Stats, error) {
+func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	if o.MaxRuns > 0 || o.Exhaustive || o.Schedule != "" || *replayFlag != "" || o.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}
 	o.Verify = false
-	type outcomes struct{ reached, terminal map[S]bool }
+	type outcomes struct{ reached, terminal map[Snapshot]bool }
 	run := func(opts Options) (outcomes, Stats, error) {
-		reached := make(map[S]bool)
-		terminal := make(map[S]bool)
+		reached := make(map[Snapshot]bool)
+		terminal := make(map[Snapshot]bool)
 		copy := m
-		copy.Terminal = func(s S) error {
+		copy.Terminal = func(s Snapshot) error {
 			terminal[s] = true
 			if m.Terminal != nil {
 				return m.Terminal(s)
 			}
 			return nil
 		}
-		copy.Check = func(s S) error {
+		copy.Check = func(s Snapshot) error {
 			reached[s] = true
 			if m.Check != nil {
 				return m.Check(s)
@@ -65,18 +65,18 @@ func (m Machine[S]) verify(o Options) (Stats, error) {
 		if err != nil {
 			return fmt.Errorf("schedtest: %s failed but exhaustive search passed: %w", name, err)
 		}
-		var exchange map[S]S
+		var exchange map[Snapshot]Snapshot
 		if opts.Symmetry && len(m.exchange) > 0 {
 			exchange, err = m.verifyExchange()
 			if err != nil {
 				return err
 			}
 		}
-		comparableStates := func(states map[S]bool) map[S]bool {
+		comparableStates := func(states map[Snapshot]bool) map[Snapshot]bool {
 			if !opts.Symmetry {
 				return states
 			}
-			keys := make(map[S]bool)
+			keys := make(map[Snapshot]bool)
 			for s := range states {
 				// For indexed actors, only the independently replayed
 				// swaps may identify two states. Applying the key under

@@ -21,69 +21,69 @@ var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 // side-effect-free transitions, as for DynamicOrder.
 type Access = scheduler.Access
 
-// Machine explores schedules by copying S, which holds the shared state and
+// Machine explores schedules by copying Snapshot, which holds the shared state and
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
-type Machine[S comparable] struct {
+type Machine[Snapshot comparable] struct {
 	native         replayFunc
 	symmetryReason string
-	project        func(S) S
+	project        func(Snapshot) Snapshot
 	// CompiledBlocks counts straight-line register blocks linked by the test overlay.
 	CompiledBlocks int
 	// Eventually must hold at least once on every maximal path.
-	Eventually func(S) bool
-	Initial    S
+	Eventually func(Snapshot) bool
+	Initial    Snapshot
 	Actors     int
 	// Offer returns a label and the number of choices. Zero means the
 	// actor cannot run in this state.
-	Offer func(S, int) (string, int)
+	Offer func(Snapshot, int) (string, int)
 	// Resume returns the state after one chosen operation.
-	Resume func(S, Choice) S
+	Resume func(Snapshot, Choice) Snapshot
 	// Check runs after every transition, including visits to known states.
-	Check func(S) error
+	Check func(Snapshot) error
 	// Terminal checks for deadlock when no actor can run.
-	Terminal func(S) error
+	Terminal func(Snapshot) error
 	// Delay offers a positive clock advance after the actor choices.
-	Delay func(S) time.Duration
+	Delay func(Snapshot) time.Duration
 	// ClockAccess covers the deadline guard and effects of a clock jump.
 	// It is required for access-based reductions on timed machines.
-	ClockAccess func(S) Access
+	ClockAccess func(Snapshot) Access
 	// Site locates a step in the source for failure reports.
-	Site func(S, int) string
+	Site func(Snapshot, int) string
 	// StorageBytes estimates the retained snapshot payload in bytes.
 	StorageBytes func() int64
 	// Changes describes a transition for a diagnostic replay of opaque states.
-	Changes func(S, S) []Change
+	Changes func(Snapshot, Snapshot) []Change
 	// History annotates the final failure replay with synchronization events.
 	History func([]Event) []WaitEdge
 	// Canonical maps symmetric states to a common key, preserving behavior.
-	Canonical func(S) S
+	Canonical func(Snapshot) Snapshot
 	// Unstarted reports whether the actor is still at its initial entry.
 	// Once false it must remain false along that path.
-	Unstarted func(S, int) bool
+	Unstarted func(Snapshot, int) bool
 	exchange  []actorRange
 	// Representative selects one actor per equivalent group.
-	Representative func(S, int) bool
+	Representative func(Snapshot, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
-	Access        func(S, int) Access
-	Mutation      *Mutation[S] // optional generated in-place transitions
-	bound         *boundObservers[S]
-	seenOnResume  func(S) bool
-	stateID       func(S) uint32
+	Access        func(Snapshot, int) Access
+	Mutation      *Mutation[Snapshot] // optional generated in-place transitions
+	bound         *boundObservers[Snapshot]
+	seenOnResume  func(Snapshot) bool
+	stateID       func(Snapshot) uint32
 	instance      uint64 // distinguishes machines whose state IDs are local
-	walkFactory   func(Machine[S]) Machine[S]
+	walkFactory   func(Machine[Snapshot]) Machine[Snapshot]
 	startTogether func() bool
 	startConflict func() bool
-	forkWalk      func(S) Machine[S]
-	leave         func(S)
+	forkWalk      func(Snapshot) Machine[Snapshot]
+	leave         func(Snapshot)
 	storage       func() (int64, int64, int64)
 }
 
 // Search explores m and fails t on the first error. By default it copies
 // the state at each branch and skips states that compare equal. Steps
 // counts transitions, so a shared prefix counts only once.
-func (m Machine[S]) Search(t testing.TB, opts Options) Stats {
+func (m Machine[Snapshot]) Search(t testing.TB, opts Options) Stats {
 	t.Helper()
 	opts.commandOptions(false)
 	if opts.Auto {
@@ -111,12 +111,12 @@ type traversal[S comparable] struct {
 	tracing  bool
 }
 
-func (m Machine[S]) search(opts Options) (Stats, error) { return m.Explore(opts) }
+func (m Machine[Snapshot]) search(opts Options) (Stats, error) { return m.Explore(opts) }
 
 // Explore runs the machine without a testing handle. Use errors.As to
 // extract a *Failure when a schedule fails. Invalid options can produce
 // an error before the search starts.
-func (m Machine[S]) Explore(opts Options) (Stats, error) {
+func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
 		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
 	}
@@ -129,7 +129,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if m.Actors < 0 || m.Offer == nil || m.Resume == nil {
 		return Stats{}, fmt.Errorf("schedtest: invalid machine")
 	}
-	if err := checkValue(reflect.TypeFor[S]()); err != nil {
+	if err := checkValue(reflect.TypeFor[Snapshot]()); err != nil {
 		return Stats{}, err
 	}
 	if opts.DPOR && (m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || m.Eventually != nil || opts.Workers > 1 || opts.Exhaustive || opts.PartialOrder || opts.DynamicOrder || opts.Compact || opts.policy()) {
@@ -205,7 +205,7 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 			return Stats{}, ErrStorageLimit
 		}
 		check := m.Check
-		m.Check = func(s S) error {
+		m.Check = func(s Snapshot) error {
 			if check != nil {
 				if err := check(s); err != nil {
 					return err
@@ -220,13 +220,13 @@ func (m Machine[S]) Explore(opts Options) (Stats, error) {
 	if opts.Verify {
 		return m.verify(opts)
 	}
-	x := traversal[S]{deadline: deadline, machine: m, opts: opts, seen: make(map[S]struct{})}
+	x := traversal[Snapshot]{deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
 	if opts.PartialOrder || opts.DynamicOrder {
-		x.sleeps = make(map[S]uint64, opts.ExpectedStates)
+		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
 	} else if m.stateID != nil && m.seenOnResume == nil && !opts.Exhaustive {
 		x.ids.pages = make(map[uint32]*idPage)
 	} else if opts.ExpectedStates > 0 && !opts.Compact && m.seenOnResume == nil {
-		x.seen = make(map[S]struct{}, opts.ExpectedStates)
+		x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
 	}
 	if opts.Graph != nil {
 		if opts.Graph.Limit < 0 || opts.Workers > 1 || opts.Compact || opts.PartialOrder || opts.DynamicOrder || m.Eventually != nil {

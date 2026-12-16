@@ -67,7 +67,7 @@ func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], erro
 }
 
 // CompileCase builds an interpreted scenario with a fixed input value.
-func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState], error) {
+func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
 	plan, err := model.Config{}.Compile(setup, reflect.ValueOf(input))
 	m := modelMachine(plan)
 	if err == nil {
@@ -80,7 +80,7 @@ func CompileCase[T any](input T, setup func(*Scenario, T)) (Machine[ModelState],
 			if reflect.TypeOf(input).Kind() == reflect.Pointer {
 				copy := reflect.New(saved.Type())
 				copy.Elem().Set(saved)
-				x = copy.Interface().(T)
+				x = copy.Interface().(Case)
 			}
 			setup(s, x)
 		}, nil)

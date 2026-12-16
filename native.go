@@ -24,7 +24,7 @@ type NativeReplay struct {
 // ReplayNative projects a failing copied schedule onto actor entry,
 // Step and Choose. The scenario runs again, including real external calls.
 // Use only with scenarios that can stop between explicit steps.
-func (m Machine[S]) ReplayNative(t *testing.T, failure error) (NativeReplay, error) {
+func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeReplay, error) {
 	t.Helper()
 	var f *Failure
 	if !errors.As(failure, &f) || m.native == nil {

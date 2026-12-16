@@ -22,7 +22,7 @@ type State = schedtest.ModelState
 // with a named int type must use that type only for its own index.
 // Call once per parallel slice.
 // Permuting these actors and their data must preserve every check.
-func Lanes[T any](s *schedtest.Scenario, first int, data []T) {}
+func Lanes[Elem any](s *schedtest.Scenario, first int, data []Elem) {}
 
 // InferLanes declares count interchangeable actors starting at first.
 // Each must run the same closure and index each captured slice directly
@@ -33,7 +33,7 @@ func InferLanes(s *schedtest.Scenario, first, count int) {}
 // Scratch declares data dead at every scheduling point. Use it after
 // Lanes for temporary buffers that are overwritten before every read.
 // Symmetry searches may discard their contents between steps.
-func Scratch[T any](s *schedtest.Scenario, data []T) {}
+func Scratch[Elem any](s *schedtest.Scenario, data []Elem) {}
 
 // Both runs the same setup in two separately selectable subtests.
 // Use scenarios with the same clock assumptions in both runners.
@@ -46,14 +46,14 @@ func Both(t *testing.T, setup func(*schedtest.Scenario)) {
 // TestCase supplies a table entry to an interpreted scenario. A pointer to
 // a struct is copied into the machine. Its Invariant() bool method, if
 // present, is checked after each transition.
-func TestCase[T any](t *testing.T, input T, setup func(*schedtest.Scenario, T), options ...schedtest.Option) schedtest.Stats {
+func TestCase[Case any](t *testing.T, input Case, setup func(*schedtest.Scenario, Case), options ...schedtest.Option) schedtest.Stats {
 	t.Helper()
 	return schedtest.CheckCase(t, input, setup, options...)
 }
 
 // CompileCase accepts scalars, arrays and structs of supported scalars,
 // or one pointer to such a value.
-func CompileCase[T any](input T, setup func(*schedtest.Scenario, T)) (schedtest.Machine[State], error) {
+func CompileCase[Case any](input Case, setup func(*schedtest.Scenario, Case)) (schedtest.Machine[State], error) {
 	return schedtest.CompileCase(input, setup)
 }
 

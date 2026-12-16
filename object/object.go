@@ -10,14 +10,14 @@ import (
 )
 
 // Script lists one actor's calls. Each call chooses one of its inputs.
-type Script[I comparable] [][]I
+type Script[Input comparable] [][]Input
 
 // Repeat gives each actor the same choices at every call.
-func Repeat[I comparable](actors, calls int, inputs ...I) []Script[I] {
+func Repeat[Input comparable](actors, calls int, inputs ...Input) []Script[Input] {
 	if actors < 1 || calls < 1 || actors > 64/calls || len(inputs) == 0 {
 		panic("object: expected 1 to 64 calls and at least one input")
 	}
-	out := make([]Script[I], actors)
+	out := make([]Script[Input], actors)
 	for i := range out {
 		for range calls {
 			out[i] = append(out[i], slices.Clone(inputs))
@@ -27,40 +27,40 @@ func Repeat[I comparable](actors, calls int, inputs ...I) []Script[I] {
 }
 
 // Case specifies the starting configuration and the calls to explore.
-type Case[C, I comparable] struct {
-	Config C
-	Actors []Script[I]
+type Case[Config, Input comparable] struct {
+	Config Config
+	Actors []Script[Input]
 }
 
 // Spec compares the results of Setup's calls to Step. Initial builds
 // the reference state from the same configuration as the real object.
-type Spec[C, S, I, O comparable] struct {
+type Spec[Config, Reference, Input, Output comparable] struct {
 	Model   schedtest.ModelConfig
-	Initial func(C) S
-	Step    func(S, I) (S, O)
-	Setup   func(*schedtest.Scenario, *schedtest.History[I, O], *Plan[C, I])
+	Initial func(Config) Reference
+	Step    func(Reference, Input) (Reference, Output)
+	Setup   func(*schedtest.Scenario, *schedtest.History[Input, Output], *Plan[Config, Input])
 }
 
 // Plan is the fixed-size copy of a case passed to Setup.
-type Plan[C, I comparable] struct {
-	Config  C
+type Plan[Config, Input comparable] struct {
+	Config  Config
 	actors  int
 	ends    [64]int
 	choices [64]uint64
-	inputs  [64]I
+	inputs  [64]Input
 }
 
 // Compile prepares all input sequences and interleavings in c.
-func (spec Spec[C, S, I, O]) Compile(c Case[C, I]) (schedtest.Machine[schedtest.ModelState], error) {
+func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]) (schedtest.Machine[schedtest.ModelState], error) {
 	var zero schedtest.Machine[schedtest.ModelState]
 	if spec.Initial == nil || spec.Setup == nil || spec.Step == nil {
 		return zero, fmt.Errorf("object: missing Initial, Step or Setup")
 	}
-	p := Plan[C, I]{Config: c.Config, actors: len(c.Actors)}
+	p := Plan[Config, Input]{Config: c.Config, actors: len(c.Actors)}
 	if p.actors == 0 {
 		return zero, fmt.Errorf("object: no actors")
 	}
-	ids := map[I]int{}
+	ids := map[Input]int{}
 	n := 0
 	for i, script := range c.Actors {
 		if len(script) == 0 {
@@ -90,7 +90,7 @@ func (spec Spec[C, S, I, O]) Compile(c Case[C, I]) (schedtest.Machine[schedtest.
 }
 
 // Check runs the compiled case as a Go test.
-func (spec Spec[C, S, I, O]) Check(t *testing.T, c Case[C, I], opts schedtest.Options) schedtest.Stats {
+func (spec Spec[Config, Reference, Input, Output]) Check(t *testing.T, c Case[Config, Input], opts schedtest.Options) schedtest.Stats {
 	t.Helper()
 	m, err := spec.Compile(c)
 	if err != nil {
@@ -101,7 +101,7 @@ func (spec Spec[C, S, I, O]) Check(t *testing.T, c Case[C, I], opts schedtest.Op
 
 // Run registers the case's actors and records each call to apply.
 // Call once in Setup after constructing the object from p.Config.
-func Run[C, I, O comparable](s *schedtest.Scenario, h *schedtest.History[I, O], p *Plan[C, I], apply func(I) O) {
+func Run[Config, Input, Output comparable](s *schedtest.Scenario, h *schedtest.History[Input, Output], p *Plan[Config, Input], apply func(Input) Output) {
 	for i := 0; i < p.actors; i++ {
 		start := 0
 		if i > 0 {

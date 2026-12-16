@@ -7,7 +7,7 @@ import "fmt"
 // Symmetry enabled they take their first steps in registration order.
 // Later steps remain unrestricted. Only use this for roles with no
 // distinguished member, priority or ordering by actor ID.
-func (m Machine[S]) Interchangeable(first, count int) Machine[S] {
+func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
 	if first < 0 || count < 2 || first > m.Actors-count || m.Unstarted == nil {
 		panic("schedtest: expected a group of unstarted actors")
 	}
@@ -15,7 +15,7 @@ func (m Machine[S]) Interchangeable(first, count int) Machine[S] {
 		m.symmetryReason = fmt.Sprintf("actors %d..%d use registration order on first entry", first, first+count-1)
 	}
 	previous := m.Representative
-	m.Representative = func(s S, id int) bool {
+	m.Representative = func(s Snapshot, id int) bool {
 		if first <= id && id < first+count && m.Unstarted(s, id) {
 			for j := first; j < id; j++ {
 				if m.Unstarted(s, j) {
@@ -26,7 +26,7 @@ func (m Machine[S]) Interchangeable(first, count int) Machine[S] {
 		return previous == nil || previous(s, id)
 	}
 	if m.Canonical == nil {
-		m.Canonical = func(s S) S { return s }
+		m.Canonical = func(s Snapshot) Snapshot { return s }
 	}
 	m.exchange = append(m.exchange[:len(m.exchange):len(m.exchange)], actorRange{first, count})
 	return m
@@ -37,9 +37,9 @@ type actorRange struct{ first, count int }
 // Check each generating transposition by following both schedules from
 // the root. The state correspondence includes all actor-indexed data.
 // This is deliberately separate from the first-use rule under test.
-func (m Machine[S]) verifyExchange() (map[S]S, error) {
-	parent := make(map[S]S)
-	find := func(s S) S {
+func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
+	parent := make(map[Snapshot]Snapshot)
+	find := func(s Snapshot) Snapshot {
 		for {
 			p, ok := parent[s]
 			if !ok || p == s {
@@ -50,9 +50,9 @@ func (m Machine[S]) verifyExchange() (map[S]S, error) {
 	}
 	for _, g := range m.exchange {
 		for left := g.first; left < g.first+g.count-1; left++ {
-			pairs := map[S]S{}
-			var visit func(S, S) error
-			visit = func(a, b S) error {
+			pairs := map[Snapshot]Snapshot{}
+			var visit func(Snapshot, Snapshot) error
+			visit = func(a, b Snapshot) error {
 				if other, ok := pairs[a]; ok {
 					if other != b {
 						return fmt.Errorf("schedtest: swapping actors %d and %d changes state identity", left, left+1)

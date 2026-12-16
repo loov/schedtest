@@ -34,14 +34,14 @@ type vertex struct {
 // Two paths can reach the same state after only one has satisfied
 // Eventually. Track the unsatisfied paths separately so pruning cannot hide
 // a violation.
-func (m Machine[S]) progress(o Options) (path []Choice, err error) {
+func (m Machine[Snapshot]) progress(o Options) (path []Choice, err error) {
 	defer catchPanic(&err)
 	if m.Eventually(m.Initial) {
 		return nil, nil
 	}
 	graph := []vertex{{from: -1}}
-	states := []S{m.Initial}
-	ids := map[S]int{m.Initial: 0}
+	states := []Snapshot{m.Initial}
+	ids := map[Snapshot]int{m.Initial: 0}
 	for i := 0; i < len(states); i++ {
 		s := states[i]
 		for _, a := range m.offers(s) {
@@ -85,7 +85,7 @@ func (m Machine[S]) progress(o Options) (path []Choice, err error) {
 	return append(path, cycle...), ProgressError{len(path)}
 }
 
-func (m Machine[S]) offers(s S) []alternative {
+func (m Machine[Snapshot]) offers(s Snapshot) []alternative {
 	var out []alternative
 	for actor := range m.Actors {
 		label, n := m.Offer(s, actor)
@@ -240,10 +240,10 @@ func cycleWitness(g []vertex, ids []int, fair bool) []Choice {
 	return cycle
 }
 
-func (m Machine[S]) progressReplay(path []Choice, fair bool) (err error) {
+func (m Machine[Snapshot]) progressReplay(path []Choice, fair bool) (err error) {
 	defer catchPanic(&err)
 	s := m.Initial
-	states := []S{s}
+	states := []Snapshot{s}
 	if m.Eventually(s) {
 		return nil
 	}

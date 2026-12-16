@@ -15,7 +15,7 @@ import (
 
 // WriteRegression writes a test that replays this case against a
 // package-level Spec. Use the case and failure returned by Minimize.
-func (c Case[C, I]) WriteRegression(w io.Writer, pkg, test, spec string, f *schedtest.Failure) error {
+func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string, f *schedtest.Failure) error {
 	for _, name := range []string{pkg, test, spec} {
 		if !token.IsIdentifier(name) || name == "_" {
 			return fmt.Errorf("invalid Go identifier %q", name)
@@ -33,7 +33,7 @@ func (c Case[C, I]) WriteRegression(w io.Writer, pkg, test, spec string, f *sche
 	if len(path) == 0 {
 		return fmt.Errorf("empty reproducer")
 	}
-	ct, it := reflect.TypeFor[C](), reflect.TypeFor[I]()
+	ct, it := reflect.TypeFor[Config](), reflect.TypeFor[Input]()
 	for _, t := range []reflect.Type{ct, it} {
 		if !token.IsIdentifier(t.Name()) || t.PkgPath() != "" && !strings.HasPrefix(t.String(), pkg+".") {
 			return fmt.Errorf("use a builtin or package-local type for %s", t)

@@ -78,12 +78,12 @@ func (s *Scenario) Invariant(ok func() bool) {
 
 // Plan pairs a generated value machine with its goroutine implementation.
 // Setup must recreate the initial state, checks and actors for each path.
-type Plan[S comparable] struct {
-	Machine[S]
-	Setup func(*Run, S, func(S) error)
+type Plan[Snapshot comparable] struct {
+	Machine[Snapshot]
+	Setup func(*Run, Snapshot, func(Snapshot) error)
 }
 
-func (p Plan[S]) test(t *testing.T, o Options) Stats {
+func (p Plan[Snapshot]) test(t *testing.T, o Options) Stats {
 	t.Helper()
 	if o.Replay {
 		if p.Setup == nil {
@@ -95,7 +95,7 @@ func (p Plan[S]) test(t *testing.T, o Options) Stats {
 			if p.Eventually != nil {
 				current := p.Initial
 				r.progress = func() bool { return p.Eventually(current) }
-				check = func(s S) error {
+				check = func(s Snapshot) error {
 					current = s
 					if p.Check != nil {
 						return p.Check(s)

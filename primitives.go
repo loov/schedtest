@@ -73,15 +73,15 @@ func (n CounterState) Ready() int {
 
 // AtomicState implements one sequentially consistent scheduler operation
 // at a time. Never use these values for communication between goroutines.
-type AtomicState[T comparable] struct{ Value T }
+type AtomicState[Value comparable] struct{ Value Value }
 
-func (a AtomicState[T]) Load() T { return a.Value }
+func (a AtomicState[Value]) Load() Value { return a.Value }
 
-func (a *AtomicState[T]) Store(v T) { a.Value = v }
+func (a *AtomicState[Value]) Store(v Value) { a.Value = v }
 
-func (a *AtomicState[T]) Swap(v T) T { old := a.Value; a.Value = v; return old }
+func (a *AtomicState[Value]) Swap(v Value) Value { old := a.Value; a.Value = v; return old }
 
-func (a *AtomicState[T]) CompareAndSwap(old, next T) bool {
+func (a *AtomicState[Value]) CompareAndSwap(old, next Value) bool {
 	if a.Value != old {
 		return false
 	}
@@ -89,10 +89,10 @@ func (a *AtomicState[T]) CompareAndSwap(old, next T) bool {
 	return true
 }
 
-type AtomicInteger[T int32 | int64 | uint32 | uint64 | uintptr] struct{ AtomicState[T] }
+type AtomicInteger[Int int32 | int64 | uint32 | uint64 | uintptr] struct{ AtomicState[Int] }
 
-func (a *AtomicInteger[T]) Add(delta T) T { a.Value += delta; return a.Value }
+func (a *AtomicInteger[Int]) Add(delta Int) Int { a.Value += delta; return a.Value }
 
-func (a *AtomicInteger[T]) And(mask T) T { old := a.Value; a.Value &= mask; return old }
+func (a *AtomicInteger[Int]) And(mask Int) Int { old := a.Value; a.Value &= mask; return old }
 
-func (a *AtomicInteger[T]) Or(mask T) T { old := a.Value; a.Value |= mask; return old }
+func (a *AtomicInteger[Int]) Or(mask Int) Int { old := a.Value; a.Value |= mask; return old }

@@ -8,17 +8,17 @@ import (
 
 // Operation records a completed call. Start and End are event positions
 // on one timeline. An end at the next start precedes that operation.
-type Operation[I any, O comparable] struct {
+type Operation[Input any, Output comparable] struct {
 	Start, End int
-	Input      I
-	Output     O
+	Input      Input
+	Output     Output
 }
 
 // Linearize finds a sequential order of up to 64 completed operations
 // consistent with both real time and the observed results. It returns
 // indices into history, or a Violation if no order works. The reference
 // step must be deterministic and leave its input state unchanged.
-func Linearize[S comparable, I any, O comparable](initial S, history []Operation[I, O], step func(S, I) (S, O)) ([]int, error) {
+func Linearize[Reference comparable, Input any, Output comparable](initial Reference, history []Operation[Input, Output], step func(Reference, Input) (Reference, Output)) ([]int, error) {
 	if step == nil || len(history) > 64 {
 		return nil, fmt.Errorf("schedtest: expected a reference step and up to 64 calls")
 	}
@@ -34,7 +34,7 @@ func Linearize[S comparable, I any, O comparable](initial S, history []Operation
 		}
 	}
 	type key struct {
-		state   S
+		state   Reference
 		pending uint64
 	}
 	failed := make(map[key]bool)
@@ -42,8 +42,8 @@ func Linearize[S comparable, I any, O comparable](initial S, history []Operation
 	// Keep a deepest dead end as a witness if every order fails.
 	var prefix []int
 	var stuck key
-	var visit func(S, uint64) bool
-	visit = func(s S, pending uint64) bool {
+	var visit func(Reference, uint64) bool
+	visit = func(s Reference, pending uint64) bool {
 		if pending == 0 {
 			return true
 		}

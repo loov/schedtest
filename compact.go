@@ -13,12 +13,12 @@ func Compact(o *Options) { o.Compact = true }
 // Mutation describes a generated reversible transition. Bind registers
 // world fields in access-bit order followed by frames in actor order.
 // Apply may change only the selected frame and declared write set.
-type Mutation[S comparable] struct {
-	Bind         func(*Journal, *S)
-	Offer        func(*S, int) (string, int)
-	Access       func(*S, int) Access
-	Apply        func(*S, Choice)
-	ApplyTracked func(*S, Choice, *Journal)
+type Mutation[Snapshot comparable] struct {
+	Bind         func(*Journal, *Snapshot)
+	Offer        func(*Snapshot, int) (string, int)
+	Access       func(*Snapshot, int) Access
+	Apply        func(*Snapshot, Choice)
+	ApplyTracked func(*Snapshot, Choice, *Journal)
 	// WritePercent estimates the percentage of shared fields written per
 	// step. Auto uses this hint only for cost estimates. Zero omits it.
 	WritePercent int
@@ -47,8 +47,8 @@ type change struct {
 
 // TrackPart assigns a local ID to each distinct value of *ptr. The journal
 // uses these IDs to restore previous values.
-func TrackPart[T comparable](j *Journal, ptr *T) {
-	var d dictionary[T]
+func TrackPart[Value comparable](j *Journal, ptr *Value) {
+	var d dictionary[Value]
 	p := part{intern: func() uint32 { return d.intern(*ptr) }, restore: func(id uint32) { *ptr = d.values[id] }}
 	j.parts = append(j.parts, p)
 	j.ids = append(j.ids, p.intern())

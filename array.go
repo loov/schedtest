@@ -2,11 +2,11 @@ package schedtest
 
 // TrackArray registers a fixed array as a tree of component IDs. Changing
 // one element updates only the nodes between that leaf and the root.
-func TrackArray[T comparable](j *Journal, data []T) {
+func TrackArray[Elem comparable](j *Journal, data []Elem) {
 	if len(data) == 0 {
 		panic("schedtest: expected a nonempty array")
 	}
-	a := &arrayStore[T]{data: data}
+	a := &arrayStore[Elem]{data: data}
 	a.base = a.scan(0, len(data))
 	a.root = a.base
 	j.parts = append(j.parts, part{

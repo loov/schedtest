@@ -14,7 +14,7 @@ func Auto(o *Options) { o.Auto = true }
 func Timeout(d time.Duration) Option { return TimeLimit(d) }
 
 // Explain describes the engine and optimization selected for these options.
-func (m Machine[S]) Explain(o Options) string {
+func (m Machine[Snapshot]) Explain(o Options) string {
 	mode := m.selectMode(&o)
 	if o.Symmetry && m.symmetryReason != "" {
 		if m.Canonical == nil {
@@ -25,14 +25,14 @@ func (m Machine[S]) Explain(o Options) string {
 	if !o.Auto {
 		return mode
 	}
-	reason := fmt.Sprintf("%s (%d-byte state, %d actors", mode, reflect.TypeFor[S]().Size(), m.Actors)
+	reason := fmt.Sprintf("%s (%d-byte state, %d actors", mode, reflect.TypeFor[Snapshot]().Size(), m.Actors)
 	if m.Mutation != nil && m.Mutation.WritePercent > 0 {
 		reason += fmt.Sprintf(", %d%% estimated field writes", m.Mutation.WritePercent)
 	}
 	return reason + ")"
 }
 
-func (m *Machine[S]) selectMode(o *Options) string {
+func (m *Machine[Snapshot]) selectMode(o *Options) string {
 	switch {
 	case o.Replay:
 		return "native replay"
@@ -70,8 +70,8 @@ func (m *Machine[S]) selectMode(o *Options) string {
 // BenchmarkSearchModes measures when avoiding a state copy pays for
 // interning changed fields. With few actors, short searches spend a
 // larger fraction of their time building the journal.
-func (m *Machine[S]) autoMode(o *Options) string {
-	size := reflect.TypeFor[S]().Size()
+func (m *Machine[Snapshot]) autoMode(o *Options) string {
+	size := reflect.TypeFor[Snapshot]().Size()
 	var writes int
 	if m.Mutation != nil {
 		writes = m.Mutation.WritePercent

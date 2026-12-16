@@ -12,7 +12,7 @@ var plans sync.Map
 
 // RegisterPlan associates a generated constructor with its named scenario.
 // Generated test files call it during initialization.
-func RegisterPlan[S comparable](setup func(*Scenario), build func() Plan[S]) {
+func RegisterPlan[Snapshot comparable](setup func(*Scenario), build func() Plan[Snapshot]) {
 	key := reflect.ValueOf(setup).Pointer()
 	if _, loaded := plans.LoadOrStore(key, runPlan(func(t *testing.T, o Options) Stats {
 		t.Helper()
@@ -45,7 +45,7 @@ func (cfg ModelConfig) Check(t *testing.T, setup func(*Scenario), options ...Opt
 
 // CheckCase copies input into a scenario and searches it on the
 // interpreted runner.
-func CheckCase[T any](t *testing.T, input T, setup func(*Scenario, T), options ...Option) Stats {
+func CheckCase[Case any](t *testing.T, input Case, setup func(*Scenario, Case), options ...Option) Stats {
 	t.Helper()
 	m, err := CompileCase(input, setup)
 	return checkMachine(t, m, err, searchOptions(options))

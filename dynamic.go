@@ -11,7 +11,7 @@ func DynamicOrder(o *Options) { o.DynamicOrder = true }
 // its variants is still available and both orders have the same result.
 // A failed speculative step is a dependency. Let ordinary traversal
 // execute it so a panic has a real, reproducible path.
-func (m Machine[S]) commutes(s, next S, c Choice, actor int) (ok bool) {
+func (m Machine[Snapshot]) commutes(s, next Snapshot, c Choice, actor int) (ok bool) {
 	defer func() {
 		if recover() != nil {
 			ok = false
@@ -35,7 +35,7 @@ func (m Machine[S]) commutes(s, next S, c Choice, actor int) (ok bool) {
 	return true
 }
 
-func (m Machine[S]) dynamicSleep(s, next S, c Choice, sleep uint64) uint64 {
+func (m Machine[Snapshot]) dynamicSleep(s, next Snapshot, c Choice, sleep uint64) uint64 {
 	var kept uint64
 	for sleep != 0 {
 		id := bits.TrailingZeros64(sleep)
