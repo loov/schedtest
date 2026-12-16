@@ -180,6 +180,10 @@ const (
 	traceAddress
 	traceBox
 	traceHandle
+	traceSlice
+	traceSliceLen
+	traceClosure
+	tracePacked
 )
 
 func (p *program) traceKind(t types.Type) traceKind {
@@ -205,52 +209,81 @@ func (p *program) traceKind(t types.Type) traceKind {
 	return k
 }
 
-// fields traces the reference-bearing words of an in-memory value.
-func (g *collector) fields(t types.Type, data []int64) {
-	if b, ok := t.(*backing); ok {
-		data[0] = g.packed(b, data[0])
-		return
+// wordKind selects the operation for a single word. Structs and arrays
+// need their field layout in memory and their packed value in a register.
+func (p *program) wordKind(t types.Type) traceKind {
+	if _, ok := t.(*backing); ok {
+		return tracePacked
 	}
-	switch g.traceKind(t) {
-	case traceBox:
-		data[0] = g.boxed(data[0])
-		return
-	case traceAddress:
-		data[0] = g.address(data[0])
-		return
-	case traceScalar:
-		return
+	switch k := p.traceKind(t); k {
+	case traceAddress, traceBox, traceScalar:
+		return k
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		if u.Kind() == types.UnsafePointer {
-			data[0] = g.address(data[0])
+			return traceAddress
 		}
+		return traceScalar
 	case *types.Map, *types.Chan:
-		data[0] = g.address(data[0])
+		return traceAddress
 	case *types.Interface:
-		data[0] = g.boxed(data[0])
+		return traceBox
 	case *types.Pointer:
-		if g.traceKind(u.Elem()) != traceHandle {
-			data[0] = g.address(data[0])
+		if p.traceKind(u.Elem()) == traceHandle {
+			return traceScalar
 		}
+		return traceAddress
 	case *types.Slice:
-		if data[0] != 0 {
-			header := g.values[data[0]]
-			base := int64(-1)
-			if header[2] > 0 {
-				// Append overwrites spare capacity. Keep it when a reslice
-				// can expose it, or another reference reaches further.
-				words := int64(-1)
-				if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() != types.UnsafePointer && !g.resliced[b.Kind()] {
-					words = header[1]
-				}
-				base = g.relocate(header[0], words)
-			}
-			data[0] = g.pack(base, header[1], header[2])
+		// Append overwrites spare capacity unless a reslice or another
+		// reference can expose those words.
+		if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() != types.UnsafePointer && !p.resliced[b.Kind()] {
+			return traceSliceLen
 		}
+		return traceSlice
 	case *types.Signature:
-		data[0] = g.closure(data[0])
+		return traceClosure
+	}
+	return traceUnderlying
+}
+
+func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
+	if x == 0 {
+		return 0
+	}
+	switch kind {
+	case traceAddress:
+		return g.address(x)
+	case traceBox:
+		return g.boxed(x)
+	case traceClosure:
+		return g.closure(x)
+	case tracePacked:
+		return g.packed(t.(*backing), x)
+	case traceSlice, traceSliceLen:
+		header := g.values[x]
+		base := int64(-1)
+		if header[2] > 0 {
+			words := int64(-1)
+			if kind == traceSliceLen {
+				words = header[1]
+			}
+			base = g.relocate(header[0], words)
+		}
+		return g.pack(base, header[1], header[2])
+	case traceUnderlying:
+		return g.value(t, x)
+	}
+	return x
+}
+
+// fields traces the reference-bearing words of an in-memory value.
+func (g *collector) fields(t types.Type, data []int64) {
+	if k := g.wordKind(t); k != traceUnderlying {
+		data[0] = g.word(k, t, data[0])
+		return
+	}
+	switch u := t.Underlying().(type) {
 	case *types.Struct:
 		for field := range u.Fields() {
 			g.fields(field.Type(), data)
@@ -333,11 +366,27 @@ func (g *collector) reached(addr int64) bool {
 	return i < len(g.objects) && g.objects[i].base == addr && g.forwarded[i] != 0
 }
 
-// rootCell identifies a word in fixed storage that may point into the moving
-// heap.
+// rootCell identifies a heap word or live register and how to relocate it.
 type rootCell struct {
 	addr int64
+	kind traceKind
 	typ  types.Type
+}
+
+// registerRoots preserves slot order because the collector assigns new
+// addresses in first-reference order.
+func (p *program) registerRoots(f *frame) []rootCell {
+	l := f.registerLayout()
+	if l.roots == nil {
+		l.roots = []rootCell{}
+		for _, slot := range l.slots {
+			t := f.types[slot]
+			if k := p.wordKind(t); k != traceScalar {
+				l.roots = append(l.roots, rootCell{int64(slot), k, t})
+			}
+		}
+	}
+	return l.roots
 }
 
 // indexRoots checks one element before expanding a repeated layout so scalar
@@ -347,23 +396,15 @@ func (p *program) indexRoots(base int64, t types.Type, count int64) {
 		return
 	}
 	if b, ok := t.(*backing); ok {
-		b.cells(count, func(j int64, t types.Type) { p.roots = append(p.roots, rootCell{base + j, t}) })
+		b.cells(count, func(j int64, t types.Type) { p.roots = append(p.roots, rootCell{base + j, p.wordKind(t), t}) })
 		return
 	}
 	start := len(p.roots)
-	switch p.traceKind(t) {
+	switch k := p.wordKind(t); k {
 	case traceScalar:
 		return
-	case traceAddress, traceBox:
-		p.roots = append(p.roots, rootCell{base, t})
-	default:
+	case traceUnderlying:
 		switch u := t.Underlying().(type) {
-		case *types.Basic:
-			if u.Kind() == types.UnsafePointer {
-				p.roots = append(p.roots, rootCell{base, t})
-			}
-		case *types.Pointer, *types.Map, *types.Chan, *types.Interface, *types.Slice, *types.Signature:
-			p.roots = append(p.roots, rootCell{base, t})
 		case *types.Array:
 			p.indexRoots(base, u.Elem(), u.Len())
 		case *types.Struct:
@@ -373,6 +414,8 @@ func (p *program) indexRoots(base int64, t types.Type, count int64) {
 				addr += width(field.Type())
 			}
 		}
+	default:
+		p.roots = append(p.roots, rootCell{base, k, t})
 	}
 	cells := p.roots[start:]
 	if len(cells) == 0 || count == 1 {
@@ -381,7 +424,7 @@ func (p *program) indexRoots(base int64, t types.Type, count int64) {
 	stride := width(t)
 	for i := int64(1); i < count; i++ {
 		for _, cell := range cells {
-			p.roots = append(p.roots, rootCell{cell.addr + i*stride, cell.typ})
+			p.roots = append(p.roots, rootCell{cell.addr + i*stride, cell.kind, cell.typ})
 		}
 	}
 }
@@ -413,7 +456,7 @@ func (s *image) collect() int64 {
 	if s.roots == nil {
 		s.roots = []rootCell{}
 		if s.contextRoot != 0 {
-			s.roots = append(s.roots, rootCell{s.contextRoot, opaque})
+			s.roots = append(s.roots, rootCell{s.contextRoot, traceAddress, opaque})
 		}
 		for _, obj := range s.objects[:s.fixed] {
 			s.indexRoots(obj.base, obj.elem, obj.size/width(obj.elem))
@@ -432,10 +475,8 @@ func (s *image) collect() int64 {
 		if old == 0 {
 			continue
 		}
-		data := [1]int64{old}
-		g.fields(root.typ, data[:])
-		if data[0] != old {
-			s.store(root.addr, data[0])
+		if next := g.word(root.kind, root.typ, old); next != old {
+			s.store(root.addr, next)
 		}
 	}
 	g.scan()
@@ -468,11 +509,8 @@ func (s *image) collect() int64 {
 			g.refs = g.refs[:0]
 		}
 		for _, f := range t.frames {
-			f.clearDead()
-			for i, x := range f.regs {
-				if x != 0 {
-					f.regs[i] = g.value(f.types[i], x)
-				}
+			for _, r := range s.registerRoots(&f) {
+				f.regs[r.addr] = g.word(r.kind, r.typ, f.regs[r.addr])
 			}
 			for j, d := range f.defers {
 				f.defers[j] = g.deferred(d)

@@ -71,27 +71,16 @@ func (f *function) liveness() {
 	}
 }
 
-// clearDead drops dead register contents before saving a suspended frame.
-func (f *frame) clearDead() {
-	live := f.live[f.pc]
-	for i := range f.regs {
-		if live[i/64]&(1<<(i%64)) == 0 {
-			f.regs[i] = 0
-		}
-	}
-}
-
 // registerLayout keeps the fixed live slots for a gate and uses its first
 // snapshot as an immutable base so restoration never follows a chain of
 // deltas.
 type registerLayout struct {
 	slots []int
+	roots []rootCell
 	base  []int64
 }
 
-// saveRegisters interns live registers as changes from the first snapshot at
-// this gate.
-func (p *program) saveRegisters(f *frame) int64 {
+func (f *frame) registerLayout() *registerLayout {
 	l := f.keep[f.pc]
 	if l == nil {
 		l = &registerLayout{}
@@ -102,6 +91,13 @@ func (p *program) saveRegisters(f *frame) int64 {
 		}
 		f.keep[f.pc] = l
 	}
+	return l
+}
+
+// saveRegisters interns live registers as changes from the first snapshot at
+// this gate.
+func (p *program) saveRegisters(f *frame) int64 {
+	l := f.registerLayout()
 	for j, r := range l.slots {
 		f.regs[j] = f.regs[r]
 	}

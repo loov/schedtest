@@ -119,3 +119,34 @@ func TestMoveParkedMutex(t *testing.T) {
 		m.Search(t, schedtest.Options{})
 	}
 }
+
+func TestRepeatedRootLayout(t *testing.T) {
+	type pair struct {
+		value *item
+		tag   int
+	}
+	setup := func(s *schedtest.Scenario) {
+		var roots [2]pair
+		s.Go("move", func(a *schedtest.Actor) {
+			for i := 0; i < 3; i++ {
+				roots[0] = pair{&item{99}, 0}
+				roots[1] = pair{&item{i}, i}
+				saved := roots[1]
+				roots[0] = pair{}
+				if i == 1 {
+					roots[1] = pair{}
+				}
+				a.Step("collect")
+				if saved.value.n != i || saved.tag != i {
+					panic("lost packed register")
+				}
+				if i != 1 && roots[1].value != saved.value {
+					panic("lost root alias")
+				}
+			}
+		})
+	}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		schedtest.ModelConfig{Mode: mode}.Check(t, setup, schedtest.Options{})
+	}
+}
