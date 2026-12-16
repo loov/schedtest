@@ -20,13 +20,13 @@ func TestBothOrders(t *testing.T) {
 		delivered = s.World.Received && s.World.Sent
 		return nil
 	}
-	stats := schedtest.Test(t, plan, schedtest.Replay, schedtest.WithOptions(schedtest.Options{
+	stats := schedtest.Test(t, plan, schedtest.WithOptions(schedtest.Options{
 		Trace: func(path []schedtest.Choice) {
 			if !delivered {
 				t.Errorf("no delivery on %v", path)
 			}
 		},
-	}))
+	}), schedtest.Replay)
 	if stats.Runs != 2 {
 		t.Fatal(stats)
 	}
