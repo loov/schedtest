@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// Each worker has a local page cache. The lock protects publication of
-// the shared pages and the atomic bit operation picks a single winner.
+// TestWorkerClaims checks that workers with separate page caches publish
+// shared pages under the lock and claim each ID exactly once.
 func TestWorkerClaims(t *testing.T) {
 	Check(t, func(s *Scenario) {
 		workers := new(pool)
@@ -34,6 +34,8 @@ func TestWorkerClaims(t *testing.T) {
 	}, Options{})
 }
 
+// TestWorkerFailurePublication checks that concurrent finishes add both
+// workers' statistics and publish one consistent error, path and tracing flag.
 func TestWorkerFailurePublication(t *testing.T) {
 	Check(t, func(s *Scenario) {
 		p := new(pool)

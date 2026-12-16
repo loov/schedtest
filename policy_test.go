@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// twoWriters gives each of two actors two writes so schedules can differ in
+// preemption count.
 func twoWriters() Machine[[2]int] {
 	return Machine[[2]int]{Actors: 2,
 		Offer: func(s [2]int, i int) (string, int) {
@@ -18,6 +20,8 @@ func twoWriters() Machine[[2]int] {
 		Resume: func(s [2]int, c Choice) [2]int { s[c.Actor]++; return s }}
 }
 
+// TestBound checks that a zero preemption budget lets either writer finish
+// first without interruption.
 func TestBound(t *testing.T) {
 	for _, native := range []bool{false, true} {
 		var paths []string
@@ -35,6 +39,8 @@ func TestBound(t *testing.T) {
 	}
 }
 
+// TestTimeBound checks that reaching the time budget marks the search
+// incomplete.
 func TestTimeBound(t *testing.T) {
 	o := Options{TimeLimit: time.Nanosecond}
 	m := twoWriters()
@@ -44,6 +50,8 @@ func TestTimeBound(t *testing.T) {
 	}
 }
 
+// TestResumeCheckpoint resumes one run at a time and compares the accumulated
+// coverage with a single search.
 func TestResumeCheckpoint(t *testing.T) {
 	m := twoWriters()
 	for _, full := range []bool{false, true} {
@@ -83,6 +91,8 @@ func TestResumeCheckpoint(t *testing.T) {
 	}
 }
 
+// TestCheckpointRejectsReplay rejects both explicit and flag-based replay
+// without changing the checkpoint.
 func TestCheckpointRejectsReplay(t *testing.T) {
 	previous := *replayFlag
 	t.Cleanup(func() { *replayFlag = previous })
@@ -97,6 +107,8 @@ func TestCheckpointRejectsReplay(t *testing.T) {
 	}
 }
 
+// TestIterativePreemption checks that successive budgets explore the
+// uninterrupted schedules first.
 func TestIterativePreemption(t *testing.T) {
 	m := twoWriters()
 	var paths []string
@@ -108,6 +120,7 @@ func TestIterativePreemption(t *testing.T) {
 	}
 }
 
+// TestFailedCheckpoint checks that a failed search cannot be serialized.
 func TestFailedCheckpoint(t *testing.T) {
 	m := twoWriters()
 	m.Terminal = func([2]int) error { return Deadlock(0) }
@@ -122,6 +135,8 @@ func TestFailedCheckpoint(t *testing.T) {
 	}
 }
 
+// TestPreemptionSubsumption checks that a cheaper visit can cover the same
+// state with more preemptions remaining.
 func TestPreemptionSubsumption(t *testing.T) {
 	m := twoWriters()
 	o := Options{PreemptionBound: new(3)}
@@ -133,6 +148,7 @@ func TestPreemptionSubsumption(t *testing.T) {
 	}
 }
 
+// TestAuto checks that a time limit can interrupt an automatically chosen plan.
 func TestAuto(t *testing.T) {
 	m := tableMachine()
 	o := Options{Auto: true}
@@ -149,6 +165,8 @@ func TestAuto(t *testing.T) {
 	}
 }
 
+// TestCoverageSites checks the labels and schedule selected by coverage-guided
+// search.
 func TestCoverageSites(t *testing.T) {
 	m := twoWriters()
 	var path string

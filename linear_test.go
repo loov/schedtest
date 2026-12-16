@@ -7,6 +7,8 @@ import (
 	"testing"
 )
 
+// TestLinearize checks that a sequential explanation respects both results and
+// real-time ordering.
 func TestLinearize(t *testing.T) {
 	step := func(n int, op string) (int, int) {
 		if op == "inc" {
@@ -26,6 +28,8 @@ func TestLinearize(t *testing.T) {
 	}
 }
 
+// TestLinearPrefix checks how much of a previous explanation survives a change
+// to the history.
 func TestLinearPrefix(t *testing.T) {
 	n := 0
 	step := func(old, x int) (int, int) { n++; return x, old }
@@ -49,6 +53,8 @@ func TestLinearPrefix(t *testing.T) {
 	}
 }
 
+// BenchmarkLinearPrefix compares checking a whole history with rechecking its
+// last call.
 func BenchmarkLinearPrefix(b *testing.B) {
 	p := linearPrefix[int, int, int]{}
 	for i := range 64 {
@@ -71,6 +77,8 @@ func BenchmarkLinearPrefix(b *testing.B) {
 	})
 }
 
+// TestExplainHistory checks that an impossible result identifies the calls
+// that led to it.
 func TestExplainHistory(t *testing.T) {
 	calls := []Operation[int, int]{{1, 2, 1, 0}, {3, 6, 2, 7}, {4, 5, 3, 8}, {7, 8, 4, 0}}
 	_, err := Linearize(0, calls, func(old, next int) (int, int) { return next, old })

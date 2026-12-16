@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestScenario checks that the scenario explores both possible orders of its
+// actors.
 func TestScenario(t *testing.T) {
 	n := 0
 	stats := Test(t, func(s *Scenario) {
@@ -17,6 +19,8 @@ func TestScenario(t *testing.T) {
 	}
 }
 
+// TestExhaustive checks that exhaustive search follows every path even after
+// states merge.
 func TestExhaustive(t *testing.T) {
 	p := Plan[int]{Machine: Machine[int]{Actors: 1,
 		Offer: func(s, i int) (string, int) {
@@ -35,12 +39,16 @@ func TestExhaustive(t *testing.T) {
 	}
 }
 
+// TestTimerCancellation checks that ending a replay prefix stops a timer
+// callback at its next step.
 func TestTimerCancellation(t *testing.T) {
 	Test(t, func(s *Scenario) {
 		s.AfterFunc("alarm", 0, func(a *Actor) { a.Step("later"); panic("ran cancelled operation") })
 	}, Options{Schedule: "0"})
 }
 
+// TestShortNativeFailure checks that a shortened failure points to the
+// offending native actor and source line.
 func TestShortNativeFailure(t *testing.T) {
 	_, err := runScenario(t, func(r *Run) {
 		s := Scenario{r}
@@ -55,6 +63,8 @@ func TestShortNativeFailure(t *testing.T) {
 	}
 }
 
+// TestNativeWaitDiagnostic checks the invariant diagnostic after a blocked
+// native receiver wakes.
 func TestNativeWaitDiagnostic(t *testing.T) {
 	_, err := runScenario(t, func(r *Run) {
 		s := Scenario{r}

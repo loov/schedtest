@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestPageRollback checks that undoing a write restores the original page root
+// and leaves the parent untouched.
 func TestPageRollback(t *testing.T) {
 	p := &program{pages: map[page]int64{}}
 	p.intern(page{})
@@ -33,6 +35,8 @@ func TestPageRollback(t *testing.T) {
 	}
 }
 
+// TestSiblingPages checks that committing sibling pages in different orders
+// interns the same tree.
 func TestSiblingPages(t *testing.T) {
 	var want []page
 	for start := range 5 {
@@ -57,6 +61,8 @@ func TestSiblingPages(t *testing.T) {
 	}
 }
 
+// TestRegisterSnapshots round-trips sparse and dense changes to a gate's live
+// registers.
 func TestRegisterSnapshots(t *testing.T) {
 	p := &program{values: [][]int64{nil}, tuples: map[string]int64{}}
 	fn := &function{keep: make([]*registerLayout, 1), live: [][]uint64{{0xff << 1}}}
@@ -77,6 +83,8 @@ func TestRegisterSnapshots(t *testing.T) {
 	}
 }
 
+// BenchmarkSmallHeap measures the cost of changing and committing a single
+// heap word.
 func BenchmarkSmallHeap(b *testing.B) {
 	p := &program{pages: map[page]int64{}}
 	p.intern(page{})
@@ -88,6 +96,8 @@ func BenchmarkSmallHeap(b *testing.B) {
 	b.ReportMetric(float64(len(p.blocks)), "pages")
 }
 
+// TestRootHeight checks that growing the page tree preserves low addresses and
+// isolates the parent.
 func TestRootHeight(t *testing.T) {
 	p := &program{pages: map[page]int64{}}
 	p.intern(page{})

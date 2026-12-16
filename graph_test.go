@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestStateGraph checks that collecting a state graph preserves search results
+// and respects graph limits.
 func TestStateGraph(t *testing.T) {
 	m := twoWriters()
 	var g StateGraph
@@ -48,6 +50,8 @@ func TestStateGraph(t *testing.T) {
 	}
 }
 
+// TestGraphParallelEdges keeps both choice labels when two variants lead to
+// the same state.
 func TestGraphParallelEdges(t *testing.T) {
 	var g StateGraph
 	m := Machine[bool]{Actors: 1,

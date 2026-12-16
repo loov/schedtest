@@ -10,6 +10,8 @@ import (
 	"time"
 )
 
+// TestInterleavings compares the explored schedules and cleanup calls with the
+// expected interleavings.
 func TestInterleavings(t *testing.T) {
 	var paths []string
 	var stops int
@@ -44,6 +46,8 @@ func TestInterleavings(t *testing.T) {
 	}
 }
 
+// TestPruning checks that revisiting a state still lets replay reach the next
+// unexplored choice.
 func TestPruning(t *testing.T) {
 	// Both alternatives of the first step lead to the same state.
 	// Replaying it must still reach the second alternative of step two.
@@ -68,6 +72,8 @@ func TestPruning(t *testing.T) {
 	}
 }
 
+// TestLimits distinguishes a truncated search from one that finishes exactly
+// at the run limit.
 func TestLimits(t *testing.T) {
 	setup := func(r *Run) {
 		r.Go(func(a *Actor) { a.Choose("flip", 2) })
@@ -80,6 +86,8 @@ func TestLimits(t *testing.T) {
 	}
 }
 
+// TestFakeTime checks the schedules in which a timer fires or the actor stops
+// it first.
 func TestFakeTime(t *testing.T) {
 	var paths [][]Choice
 	Search(t, func(r *Run) {
@@ -103,6 +111,8 @@ func TestFakeTime(t *testing.T) {
 	}
 }
 
+// TestAllowedWait checks that an allowed blocked actor can exit during
+// cleanup.
 func TestAllowedWait(t *testing.T) {
 	var blocked, exited bool
 	Search(t, func(r *Run) {
@@ -121,6 +131,8 @@ func TestAllowedWait(t *testing.T) {
 	}
 }
 
+// TestFailures checks how the scheduler reports failed checks and blocked
+// actors.
 func TestFailures(t *testing.T) {
 	run := 0
 	for _, tc := range []struct {
@@ -181,6 +193,8 @@ func TestFailures(t *testing.T) {
 	}
 }
 
+// TestSleepingActor checks that logical time can wake an actor after it starts
+// sleeping.
 func TestSleepingActor(t *testing.T) {
 	Search(t, func(r *Run) {
 		var sleeping atomic.Bool
@@ -202,6 +216,8 @@ func TestSleepingActor(t *testing.T) {
 	}, Options{})
 }
 
+// TestTimerCycleAfterActor detects a repeating timer after the actor that
+// armed it has exited.
 func TestTimerCycleAfterActor(t *testing.T) {
 	_, err := search(t, func(r *Run) {
 		armed := false
@@ -223,6 +239,8 @@ func TestTimerCycleAfterActor(t *testing.T) {
 	}
 }
 
+// TestDivergentStateWithIdenticalOffers checks that replay detects a changed
+// state even when the choices still match.
 func TestDivergentStateWithIdenticalOffers(t *testing.T) {
 	n := 0
 	_, err := search(t, func(r *Run) {
@@ -239,6 +257,7 @@ func TestDivergentStateWithIdenticalOffers(t *testing.T) {
 	}
 }
 
+// TestProbeOnce checks that a blocked run invokes the wakeup probe once.
 func TestProbeOnce(t *testing.T) {
 	probes := 0
 	Search(t, func(r *Run) {
@@ -258,6 +277,8 @@ func TestProbeOnce(t *testing.T) {
 	}
 }
 
+// TestWideChoice explores just the first two alternatives of a billion-way
+// choice.
 func TestWideChoice(t *testing.T) {
 	var got []int
 	Search(t, func(r *Run) {
@@ -268,6 +289,8 @@ func TestWideChoice(t *testing.T) {
 	}
 }
 
+// TestPanicIncludesSchedule checks that a panic report identifies the variant
+// that triggered it.
 func TestPanicIncludesSchedule(t *testing.T) {
 	_, err := search(t, func(r *Run) {
 		r.Go(func(a *Actor) {
@@ -281,6 +304,7 @@ func TestPanicIncludesSchedule(t *testing.T) {
 	}
 }
 
+// TestSetupPanic checks that setup panics are reported and cleanup runs once.
 func TestSetupPanic(t *testing.T) {
 	stopped := 0
 	_, err := search(t, func(r *Run) {
@@ -292,6 +316,8 @@ func TestSetupPanic(t *testing.T) {
 	}
 }
 
+// TestWakeState distinguishes a nudge that advances the observed state from
+// one that only changes scratch data.
 func TestWakeState(t *testing.T) {
 	for _, progress := range []bool{false, true} {
 		_, err := search(t, func(r *Run) {

@@ -10,8 +10,11 @@ import (
 	"github.com/loov/schedtest/linear"
 )
 
+// swap models an exchange by returning the new state and the previous value.
 func swap(old, x int) (int, int) { return x, old }
 
+// TestSwap checks concurrent atomic exchanges against the sequential swap
+// model.
 func TestSwap(t *testing.T) {
 	spec := linear.Spec[int, int, int, int]{
 		Initial: func(n int) int { return n }, Step: swap,
@@ -28,6 +31,8 @@ func TestSwap(t *testing.T) {
 	}
 }
 
+// TestInputChoices finds and replays a failure on the last of 64 possible
+// inputs.
 func TestInputChoices(t *testing.T) {
 	spec := linear.Spec[int, int, int, int]{Initial: func(n int) int { return n }, Step: swap,
 		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
@@ -60,6 +65,7 @@ func TestInputChoices(t *testing.T) {
 	}
 }
 
+// TestInvalidCase rejects incomplete actor scripts before exploration.
 func TestInvalidCase(t *testing.T) {
 	spec := linear.Spec[int, int, int, int]{Initial: func(n int) int { return n }, Step: swap,
 		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {},
@@ -71,7 +77,10 @@ func TestInvalidCase(t *testing.T) {
 	}
 }
 
+// TestMinimize shrinks a faulty exchange to the configuration and calls needed
+// to reproduce it.
 func TestMinimize(t *testing.T) {
+	// state controls when the faulty exchange returns an incorrect previous value.
 	type state struct{ Capacity, Value int }
 	spec := linear.Spec[state, int, int, int]{Initial: func(s state) int { return s.Value }, Step: swap,
 		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[state, int]) {
@@ -120,6 +129,8 @@ func TestMinimize(t *testing.T) {
 	}
 }
 
+// TestRepeat checks that editing one generated call leaves the other scripts
+// and source inputs intact.
 func TestRepeat(t *testing.T) {
 	inputs := []int{1, 2}
 	actors := linear.Repeat(2, 2, inputs...)

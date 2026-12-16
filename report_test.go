@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+// TestSchedule round-trips a schedule containing a clock advance and a nonzero
+// choice variant.
 func TestSchedule(t *testing.T) {
 	setup := func(r *Run) {
 		r.AfterFunc("alarm", time.Second, func(a *Actor) { a.Choose("pick", 2) })
@@ -22,6 +24,7 @@ func TestSchedule(t *testing.T) {
 	}
 }
 
+// TestFailure checks the path and diagnostic details of a failing transition.
 func TestFailure(t *testing.T) {
 	m := Machine[int]{Actors: 2,
 		Offer: func(s, i int) (string, int) {
@@ -48,6 +51,8 @@ func TestFailure(t *testing.T) {
 	}
 }
 
+// TestReplayDiagnostic checks that replay describes a failure at a clock step
+// without blaming an actor.
 func TestReplayDiagnostic(t *testing.T) {
 	setup := func(r *Run) {
 		s := Scenario{r}
@@ -71,7 +76,10 @@ func TestReplayDiagnostic(t *testing.T) {
 	}
 }
 
+// TestMinimizeInputs shrinks both dimensions of a failing machine input.
 func TestMinimizeInputs(t *testing.T) {
+	// input varies the number of actors and the initial counter value
+	// independently.
 	type input struct{ Actors, N int }
 	candidates := func(c input) []input {
 		return []input{{c.Actors - 1, c.N}, {c.Actors, c.N - 1}}
@@ -99,6 +107,8 @@ func TestMinimizeInputs(t *testing.T) {
 	}
 }
 
+// TestReplayFlagSkipsSymmetryWalk checks that the replay flag follows concrete
+// actors without entering the symmetry search.
 func TestReplayFlagSkipsSymmetryWalk(t *testing.T) {
 	previous := *replayFlag
 	*replayFlag = "0,1"

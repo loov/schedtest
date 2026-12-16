@@ -63,6 +63,7 @@ func TestMailbox(t *testing.T) {
 	}
 }
 
+// splitCounter allows an intervening update between the locked read and write.
 type splitCounter struct {
 	mu sync.Mutex
 	n  int
@@ -80,8 +81,8 @@ func (c *splitCounter) Add() {
 	c.mu.Unlock()
 }
 
-// Compile prepares a scenario on the interpreted runner once, and Explore
-// returns the failure instead of failing a test.
+// ExampleCompile shows how to compile a scenario once and inspect the failure
+// returned by Explore.
 func ExampleCompile() {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var c splitCounter
@@ -105,9 +106,8 @@ func ExampleCompile() {
 	// replay: 0,0,1,1,1,0
 }
 
-// Two calls to a counter's Add(1) overlap. The second call starts later
-// but returns first, with the total 1. Linearize finds the sequential
-// order that explains both results.
+// ExampleLinearize finds a sequential order for two overlapping increments.
+// The later call returns first with a total of one.
 func ExampleLinearize() {
 	// addSequential is the specification: from a total, Add(delta) leads
 	// to total+delta and returns it.

@@ -6,7 +6,10 @@ import (
 	"testing"
 )
 
+// TestVerifyReductions catches a missing dependency between actors that
+// overwrite the same value.
 func TestVerifyReductions(t *testing.T) {
+	// state records which actors finished and which wrote last.
 	type state struct{ Done, Last int }
 	m := Machine[state]{
 		Actors: 2,
@@ -38,6 +41,8 @@ func TestVerifyReductions(t *testing.T) {
 	}
 }
 
+// TestVerifyDistinctFailure checks that verification reports a different
+// failure found by the reference search.
 func TestVerifyDistinctFailure(t *testing.T) {
 	m := tableMachine()
 	m.Check = func(s tableState) error { return Violation("check") }
@@ -47,6 +52,8 @@ func TestVerifyDistinctFailure(t *testing.T) {
 	}
 }
 
+// TestDynamicOrder checks that pruning independent steps preserves reachable
+// states as dependencies change.
 func TestDynamicOrder(t *testing.T) {
 	m := twoWriters()
 	full := m.Search(t, Options{})
@@ -65,13 +72,14 @@ func TestDynamicOrder(t *testing.T) {
 	m.Search(t, Options{Reduction: ReductionDynamicOrder, Verify: true})
 }
 
-// Generate short value machines without invoking either compiler. Each
-// actor can read a different cell on its second step.
+// FuzzReductions generates small value machines directly so each actor can
+// change which cell it reads on its second step.
 func FuzzReductions(f *testing.F) {
 	f.Add(uint32(0))
 	f.Add(uint32(0x134257))
 	f.Add(uint32(0xffffff))
 	f.Fuzz(func(t *testing.T, code uint32) {
+		// state holds three actors' instruction positions and four shared cells.
 		type state struct {
 			PC   [3]uint8
 			Data [4]uint8
@@ -125,6 +133,8 @@ func FuzzReductions(f *testing.F) {
 	})
 }
 
+// TestBacktracking checks that independent steps need only one order and
+// conflicts create backtracking points.
 func TestBacktracking(t *testing.T) {
 	m := twoWriters()
 	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
@@ -150,6 +160,8 @@ func TestBacktracking(t *testing.T) {
 	}
 }
 
+// TestInterchangeable checks that symmetry saves steps for identical actors
+// and rejects an invalid grouping.
 func TestInterchangeable(t *testing.T) {
 	m := twoWriters()
 	m.Unstarted = func(s [2]int, i int) bool { return s[i] == 0 }

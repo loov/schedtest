@@ -5,13 +5,15 @@ import (
 	"testing"
 )
 
-// Each actor contributes a value from a large, read-only table.
+// tableState keeps the read-only table beside the running sum so copying a
+// state must copy both.
 type tableState struct {
 	Data [512]int
 	Sum  int
 	Done [10]bool
 }
 
+// tableMachine lets each actor add one table entry to a shared sum.
 func tableMachine() Machine[tableState] {
 	offer := func(s *tableState, id int) (string, int) {
 		if s.Done[id] {
@@ -40,6 +42,8 @@ func tableMachine() Machine[tableState] {
 	return m
 }
 
+// TestLargeWorld compares the sums and search counts from copying and undoing
+// table updates.
 func TestLargeWorld(t *testing.T) {
 	m := tableMachine()
 	var values []int
@@ -53,6 +57,8 @@ func TestLargeWorld(t *testing.T) {
 	}
 }
 
+// BenchmarkTable measures the cost of saving changes to a world dominated by a
+// read-only table.
 func BenchmarkTable(b *testing.B) {
 	m := tableMachine()
 	for _, name := range []string{"copy", "compact"} {
@@ -65,6 +71,8 @@ func BenchmarkTable(b *testing.B) {
 	}
 }
 
+// TestAuditUndeclaredWrite checks that the audit catches a sum update missing
+// from the write mask.
 func TestAuditUndeclaredWrite(t *testing.T) {
 	m := tableMachine()
 	m.Mutation.Access = func(*tableState, int) Access { return Access{} }
@@ -73,6 +81,8 @@ func TestAuditUndeclaredWrite(t *testing.T) {
 	}
 }
 
+// TestIndexedJournal compares rollback of individual array writes with copying
+// the whole state.
 func TestIndexedJournal(t *testing.T) {
 	m := tableMachine()
 	m.Actors = 5
@@ -97,6 +107,8 @@ func TestIndexedJournal(t *testing.T) {
 	}
 }
 
+// TestAuditOmittedChoice checks that the audit detects an enabled step missing
+// from the compact plan.
 func TestAuditOmittedChoice(t *testing.T) {
 	m := tableMachine()
 	m.Mutation.Offer = func(*tableState, int) (string, int) { return "", 0 }

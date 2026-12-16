@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestProgress distinguishes a cycle that starves a runnable actor from one
+// that persists under weak fairness.
 func TestProgress(t *testing.T) {
 	m := Machine[int]{Actors: 2,
 		Offer: func(s, i int) (string, int) {
@@ -39,6 +41,8 @@ func TestProgress(t *testing.T) {
 	}
 }
 
+// TestEventualScenario checks eventual conditions on both satisfying and
+// failing scenarios.
 func TestEventualScenario(t *testing.T) {
 	for _, satisfy := range []bool{false, true} {
 		_, err := runScenario(t, func(r *Run) {
@@ -53,6 +57,8 @@ func TestEventualScenario(t *testing.T) {
 	}
 }
 
+// TestFairWitnessBeyondDepth replays a fair cycle whose witness takes more
+// steps than the search depth limit.
 func TestFairWitnessBeyondDepth(t *testing.T) {
 	m := Machine[int]{Actors: 3, Offer: func(int, int) (string, int) { return "tick", 1 }, Resume: func(int, Choice) int { return 0 }, Eventually: func(int) bool { return false }}
 	o := Options{MaxSteps: 2, WeakFair: true}

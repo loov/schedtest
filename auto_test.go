@@ -7,17 +7,19 @@ import (
 	"testing"
 )
 
+// block limits the benchmark to fixed-size byte arrays with comparable values.
 type block interface {
 	[1]byte | [8]byte | [16]byte | [32]byte | [64]byte | [128]byte | [256]byte | [512]byte
 }
 
+// workload tracks eight blocks and which actors have applied their updates.
 type workload[B block] struct {
 	Data [8]B
 	Done [8]bool
 }
 
-// Actors update either a private block or the same set of shared blocks.
-// The same subsets of completed actors determine the reachable states.
+// workloadMachine gives each actor a private block or a common set of blocks.
+// The completed actors determine the state in either case.
 func workloadMachine[B block](actors, writes int) Machine[workload[B]] {
 	offer := func(s *workload[B], id int) (string, int) {
 		if s.Done[id] {
@@ -62,6 +64,8 @@ func workloadMachine[B block](actors, writes int) Machine[workload[B]] {
 	}
 }
 
+// benchmarkWorkload measures search strategies at a fixed block size across
+// different write patterns.
 func benchmarkWorkload[B block](b *testing.B) {
 	for _, actors := range []int{2, 5, 8} {
 		for _, writes := range []int{1, 4, 8} {
@@ -85,6 +89,7 @@ func benchmarkWorkload[B block](b *testing.B) {
 	}
 }
 
+// BenchmarkSearchModes varies the amount of data a step can touch or copy.
 func BenchmarkSearchModes(b *testing.B) {
 	benchmarkWorkload[[1]byte](b)
 	benchmarkWorkload[[8]byte](b)
@@ -96,6 +101,8 @@ func BenchmarkSearchModes(b *testing.B) {
 	benchmarkWorkload[[512]byte](b)
 }
 
+// TestAutoWorkload checks which search strategy the planner selects for each
+// write pattern.
 func TestAutoWorkload(t *testing.T) {
 	checkMode(t, workloadMachine[[32]byte](8, 1), "partial order")
 	checkMode(t, workloadMachine[[128]byte](2, 1), "partial order")
@@ -104,6 +111,8 @@ func TestAutoWorkload(t *testing.T) {
 	checkMode(t, workloadMachine[[512]byte](8, 8), "compact")
 }
 
+// checkMode compares the predicted mode with the result of exploring the
+// workload.
 func checkMode[S comparable](t *testing.T, m Machine[S], want string) {
 	t.Helper()
 	o := Options{Auto: true}
@@ -116,6 +125,8 @@ func checkMode[S comparable](t *testing.T, m Machine[S], want string) {
 	}
 }
 
+// TestAutoConstraints checks that explicit options constrain automatic search
+// selection.
 func TestAutoConstraints(t *testing.T) {
 	m := workloadMachine[[128]byte](8, 1)
 	m.Mutation.Access = func(*workload[[128]byte], int) Access { panic("probed mutation") }
@@ -141,6 +152,8 @@ func TestAutoConstraints(t *testing.T) {
 	}
 }
 
+// TestAutoRejectsUnknownReduction rejects an invalid reduction even when
+// automatic selection is enabled.
 func TestAutoRejectsUnknownReduction(t *testing.T) {
 	m := workloadMachine[[32]byte](2, 1)
 	if _, err := m.Explore(Options{Auto: true, Reduction: 255}); err == nil {

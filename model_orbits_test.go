@@ -2,6 +2,8 @@ package schedtest
 
 import "testing"
 
+// TestOrbitSet checks that both bitmap keys and oversized keys distinguish
+// unseen lane arrangements from revisits.
 func TestOrbitSet(t *testing.T) {
 	var p program
 	set := newOrbitSet()

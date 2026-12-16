@@ -2,6 +2,8 @@ package schedtest
 
 import "testing"
 
+// TestVisitedCollisions forces a cluster of identical hashes across the table
+// boundary and checks full state equality.
 func TestVisitedCollisions(t *testing.T) {
 	for _, hint := range []int{0, 5, 500} {
 		var v visited
@@ -27,6 +29,8 @@ func TestVisitedCollisions(t *testing.T) {
 	}
 }
 
+// TestVisitedEmptyState checks that an empty key occupies one entry across
+// repeated visits.
 func TestVisitedEmptyState(t *testing.T) {
 	var v visited
 	v.reserve(0, 0)
@@ -35,6 +39,8 @@ func TestVisitedEmptyState(t *testing.T) {
 	}
 }
 
+// TestDictionaryIDs checks that interning a value again returns its original
+// ID.
 func TestDictionaryIDs(t *testing.T) {
 	var d dictionary[int]
 	for i := range 100 {

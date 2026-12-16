@@ -7,6 +7,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// TestWakeOrders checks both arrival and wake orders under Signal and
+// Broadcast.
 func TestWakeOrders(t *testing.T) {
 	for _, signal := range []bool{false, true} {
 		var arrival, wake string
@@ -51,8 +53,8 @@ func TestWakeOrders(t *testing.T) {
 	}
 }
 
-// Gather one row at a time. Both writers have to publish a column before
-// the reader can reuse the slot. A writer may arrive at the next row early.
+// TestGather checks that the reader waits for both columns before reusing a
+// row slot, even when a writer arrives early for the next row.
 func TestGather(t *testing.T) {
 	var completed int
 	stats := schedtest.Search(t, func(r *schedtest.Run) {

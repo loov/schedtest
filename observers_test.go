@@ -5,6 +5,8 @@ import (
 	"time"
 )
 
+// TestObserverOverrides checks that replacing plan callbacks also changes the
+// observers used by optimized search.
 func TestObserverOverrides(t *testing.T) {
 	check := func(want int) func(int) error {
 		return func(s int) error {

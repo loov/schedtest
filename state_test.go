@@ -6,11 +6,15 @@ import (
 	"testing"
 )
 
+// TestStateFields checks that nested fields affect a snapshot unless
+// explicitly omitted.
 func TestStateFields(t *testing.T) {
+	// reader pairs a tracked offset with a wakeup channel excluded from snapshots.
 	type reader struct {
 		offset uint64
 		wake   chan int
 	}
+	// queue combines nested reader state with variable-length string data.
 	type queue struct {
 		readers []reader
 		values  []string
@@ -39,6 +43,8 @@ func TestStateFields(t *testing.T) {
 	}
 }
 
+// TestStateUnsupportedField checks that an unsupported value reports its full
+// path through a slice.
 func TestStateUnsupportedField(t *testing.T) {
 	defer func() {
 		if got := fmt.Sprint(recover()); !strings.Contains(got, "q[].wake (chan)") {
@@ -49,6 +55,8 @@ func TestStateUnsupportedField(t *testing.T) {
 	r.hash()
 }
 
+// TestCapacityAffectsNextStep keeps equal-length slices distinct when their
+// capacities affect the next step.
 func TestCapacityAffectsNextStep(t *testing.T) {
 	var consumed []int
 	Search(t, func(r *Run) {
@@ -70,7 +78,10 @@ func TestCapacityAffectsNextStep(t *testing.T) {
 	}
 }
 
+// BenchmarkSnapshot measures snapshot encoding for a queue of readers with
+// pending work.
 func BenchmarkSnapshot(b *testing.B) {
+	// reader mixes scalar, array and slice fields in one snapshot.
 	type reader struct {
 		next    int
 		flags   [3]bool
@@ -90,7 +101,10 @@ func BenchmarkSnapshot(b *testing.B) {
 	}
 }
 
+// TestSnapshotPlanReuse checks that a cached encoding plan honors nested
+// omissions and reads current values.
 func TestSnapshotPlanReuse(t *testing.T) {
+	// node exercises an omission inside a recursive slice of children.
 	type node struct {
 		x, y     int
 		children []node
@@ -115,6 +129,8 @@ func TestSnapshotPlanReuse(t *testing.T) {
 	}
 }
 
+// TestGateKey checks that labels, variant counts and argument digests
+// distinguish actor gates.
 func TestGateKey(t *testing.T) {
 	r := Run{State: func(*State) {}}
 	a := r.Go(nil)
@@ -132,6 +148,8 @@ func TestGateKey(t *testing.T) {
 	}
 }
 
+// BenchmarkHashActors measures how gate label length affects the cost of
+// hashing actors.
 func BenchmarkHashActors(b *testing.B) {
 	for _, n := range []int{8, 128} {
 		label := strings.Repeat("x", n)

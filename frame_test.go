@@ -7,10 +7,14 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// local keeps the actor's choice across a suspension.
 type local struct{ value int }
 
+// EncodeState includes the pending choice in the state key.
 func (f *local) EncodeState(s *schedtest.State) { s.Int(f.value) }
 
+// TestLocalSurvivesPruning checks that different saved choices reach the same
+// gate without merging.
 func TestLocalSurvivesPruning(t *testing.T) {
 	var got []int
 	schedtest.Search(t, func(r *schedtest.Run) {
@@ -29,6 +33,8 @@ func TestLocalSurvivesPruning(t *testing.T) {
 	}
 }
 
+// TestTrackedNativeWait checks that both choices remain visible after a native
+// wait.
 func TestTrackedNativeWait(t *testing.T) {
 	var releasedValues []int
 	schedtest.Search(t, func(r *schedtest.Run) {
@@ -66,6 +72,8 @@ func TestTrackedNativeWait(t *testing.T) {
 	}
 }
 
+// TestFragment checks that an encoded fragment stays cached until
+// invalidation.
 func TestFragment(t *testing.T) {
 	var f schedtest.Fragment
 	var h schedtest.State
@@ -80,6 +88,8 @@ func TestFragment(t *testing.T) {
 	}
 }
 
+// TestNativeArguments keeps calls with different arguments distinct while the
+// native method waits.
 func TestNativeArguments(t *testing.T) {
 	var seen [2]bool
 	schedtest.Search(t, func(r *schedtest.Run) {

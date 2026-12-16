@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestMachineLimits checks run limits, failure paths and termination on a
+// repeated state.
 func TestMachineLimits(t *testing.T) {
 	m := Machine[int]{
 		Actors: 1,
@@ -43,7 +45,10 @@ func TestMachineLimits(t *testing.T) {
 	}
 }
 
+// TestMachineRejectsSharedReferences rejects a pointer that would let one
+// copied state change another.
 func TestMachineRejectsSharedReferences(t *testing.T) {
+	// state contains a pointer that a shallow copy would share.
 	type state struct{ Pointer *int }
 	m := Machine[state]{
 		Actors: 1,
@@ -55,6 +60,8 @@ func TestMachineRejectsSharedReferences(t *testing.T) {
 	}
 }
 
+// TestMachineFailingTrace checks the recorded path when a transition panics or
+// a check fails.
 func TestMachineFailingTrace(t *testing.T) {
 	for _, panics := range []bool{false, true} {
 		m := Machine[int]{

@@ -42,6 +42,8 @@ var (
 	replayFlag   = regexp.MustCompile(`-schedtest\.replay=(\S+)`)
 )
 
+// markdownFiles finds repository Markdown files outside hidden directories and
+// test fixtures.
 func markdownFiles(t *testing.T) []string {
 	t.Helper()
 	var files []string
@@ -94,6 +96,7 @@ func anchor(heading string) string {
 	return b.String()
 }
 
+// anchors collects the heading anchors a local link can target.
 func anchors(t *testing.T, path string) map[string]bool {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -109,6 +112,8 @@ func anchors(t *testing.T, path string) map[string]bool {
 	return set
 }
 
+// TestDocLinks checks relative paths and heading fragments in the
+// documentation.
 func TestDocLinks(t *testing.T) {
 	for _, file := range markdownFiles(t) {
 		data, err := os.ReadFile(file)
@@ -139,6 +144,8 @@ func TestDocLinks(t *testing.T) {
 	}
 }
 
+// snippet records a Go example's source location, package and expected test
+// outcome.
 type snippet struct {
 	file, pkg, code string
 	line            int
@@ -146,6 +153,8 @@ type snippet struct {
 	log             string // quoted output that must appear in the failure
 }
 
+// goSnippets assembles Go examples from fenced blocks and applies any function
+// replacements.
 func goSnippets(t *testing.T) []snippet {
 	t.Helper()
 	var all []snippet
@@ -274,6 +283,7 @@ func replaceFuncs(base, part string) (string, error) {
 			funcs[key(fn)] = fn
 		}
 	}
+	// edit describes a byte range to replace with a later example's function.
 	type edit struct {
 		start, end int
 		text       string
@@ -327,6 +337,7 @@ func docModule(t *testing.T) string {
 	return dir
 }
 
+// goTest runs go test in an example module and returns its combined output.
 func goTest(dir string, args ...string) (string, error) {
 	cmd := exec.Command("go", append([]string{"test", "-count=1"}, args...)...)
 	cmd.Dir = dir
@@ -335,6 +346,8 @@ func goTest(dir string, args ...string) (string, error) {
 	return string(out), err
 }
 
+// TestDocExamples builds the documented programs and checks their expected
+// successes and failures.
 func TestDocExamples(t *testing.T) {
 	if testing.Short() {
 		t.Skip("builds every documented example")

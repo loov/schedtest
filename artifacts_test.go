@@ -8,7 +8,10 @@ import (
 	"testing"
 )
 
+// TestArtifacts checks escaping and source links in failure reports and parses
+// the generated replay test.
 func TestArtifacts(t *testing.T) {
+	// state exposes a counter change in the failing step.
 	type state struct{ Counter int }
 	m := Machine[state]{Actors: 1,
 		Offer:  func(s state, id int) (string, int) { return "<script>unsafe()</script>", 1 },
@@ -37,6 +40,8 @@ func TestArtifacts(t *testing.T) {
 	}
 }
 
+// TestDiscoverableRegression rejects regression names that Go would skip
+// during test discovery.
 func TestDiscoverableRegression(t *testing.T) {
 	f := Failure{Path: []Choice{{Actor: 0}}}
 	for _, name := range []string{"Testcounter", "Testä"} {
@@ -46,6 +51,8 @@ func TestDiscoverableRegression(t *testing.T) {
 	}
 }
 
+// TestCausalChain checks that tracing a failure follows only the recorded
+// causes.
 func TestCausalChain(t *testing.T) {
 	f := Failure{Events: []Event{{Step: 1}, {Step: 2}, {Step: 3, Causes: []int{1}}, {Step: 4, Causes: []int{1, 3}}}}
 	chain := f.CausalChain(4)
@@ -54,6 +61,8 @@ func TestCausalChain(t *testing.T) {
 	}
 }
 
+// TestScenarioRegression checks that the generated test carries the scenario
+// setup and replay options.
 func TestScenarioRegression(t *testing.T) {
 	f := Failure{Path: []Choice{{Actor: 2}, {Actor: 1}}, Shorter: []Choice{{Actor: 1}}}
 	var buf bytes.Buffer
@@ -68,6 +77,8 @@ func TestScenarioRegression(t *testing.T) {
 	}
 }
 
+// TestRegressionReplaysUnavailableChoice keeps the rejected choice in the
+// reproducer even though it never ran.
 func TestRegressionReplaysUnavailableChoice(t *testing.T) {
 	_, err := twoWriters().Explore(Options{Schedule: "0,2"})
 	f, ok := err.(*Failure)

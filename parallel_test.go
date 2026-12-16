@@ -6,6 +6,8 @@ import (
 	"testing"
 )
 
+// TestWorkers compares serial and parallel coverage and counts one trace per
+// completed run.
 func TestWorkers(t *testing.T) {
 	m := Machine[uint64]{Actors: 8,
 		Offer: func(s uint64, i int) (string, int) {
@@ -47,6 +49,8 @@ func TestWorkers(t *testing.T) {
 	}
 }
 
+// TestSharedStateIDs checks that workers agree on visited states even when
+// numeric IDs span many pages.
 func TestSharedStateIDs(t *testing.T) {
 	m := Machine[uint32]{Actors: 8, stateID: func(s uint32) uint32 { return s },
 		Offer: func(s uint32, i int) (string, int) {

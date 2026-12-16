@@ -7,8 +7,8 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// A callback can have fired, but still be waiting for the lock when
-// the operation it was supposed to cancel finishes.
+// TestPendingCallback covers a timer that has fired but still needs the lock
+// when the operation it would cancel finishes.
 func TestPendingCallback(t *testing.T) {
 	var outcomes [3]bool
 	schedtest.Search(t, func(r *schedtest.Run) {
@@ -38,6 +38,8 @@ func TestPendingCallback(t *testing.T) {
 	}
 }
 
+// TestSimultaneousCallbacks checks that callbacks due together can run in
+// either order before the later deadline.
 func TestSimultaneousCallbacks(t *testing.T) {
 	orders := map[string]bool{}
 	var order string

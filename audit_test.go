@@ -5,6 +5,8 @@ import (
 	"testing"
 )
 
+// TestAuditEncoder detects an omitted local when identical gates lead to
+// different results.
 func TestAuditEncoder(t *testing.T) {
 	// Two paths reach the same gates, but the omitted local changes the next result.
 	_, err := search(t, func(r *Run) {
@@ -22,6 +24,8 @@ func TestAuditEncoder(t *testing.T) {
 	}
 }
 
+// TestExact checks the cost and coverage counters for exact snapshots of two
+// increments.
 func TestExact(t *testing.T) {
 	var p Profile
 	st := Search(t, func(r *Run) {
@@ -43,6 +47,7 @@ func TestExact(t *testing.T) {
 	}
 }
 
+// BenchmarkNativeActors measures registration of five native actors.
 func BenchmarkNativeActors(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
