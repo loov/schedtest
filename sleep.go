@@ -6,7 +6,7 @@ import "math/bits"
 // the next scheduling point. Include every variant and any effects on
 // other actors' readiness. Set Unknown if the list may be incomplete.
 // Set Probe to check both orders with Resume instead. This requires
-// side-effect-free transitions, as for DynamicOrder.
+// side-effect-free transitions, as for ReductionDynamicOrder.
 type Access struct {
 	Read, Write uint64
 	Unknown     bool

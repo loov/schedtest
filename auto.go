@@ -40,12 +40,14 @@ func (m *Machine[Snapshot]) selectMode(o *Options) string {
 		return "exhaustive reduction verification"
 	case o.policy():
 		return "serial search with ordered or resumable choices"
-	case o.DPOR:
+	case o.Reduction == ReductionDPOR:
 		return "dynamic partial order with backtracking"
-	case o.DynamicOrder:
+	case o.Reduction == ReductionDynamicOrder:
 		return "dynamic order using successor comparisons"
-	case o.PartialOrder:
+	case o.Reduction == ReductionPartialOrder:
 		return "partial order using declared dependencies"
+	case o.Reduction != ReductionNone:
+		return "unknown order reduction"
 	case o.Compact && o.Symmetry:
 		return "compact search with symmetry"
 	case o.Compact:
@@ -89,7 +91,7 @@ func (m *Machine[Snapshot]) autoMode(o *Options) string {
 		o.Compact = true
 		mode = "compact search"
 	case m.Access != nil && m.Delay == nil && m.Actors >= 2 && m.Actors <= 64 && writes < 50:
-		o.PartialOrder = true
+		o.Reduction = ReductionPartialOrder
 		mode = "partial order using declared dependencies"
 	}
 	return mode

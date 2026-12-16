@@ -123,18 +123,30 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if err := checkValue(reflect.TypeFor[Snapshot]()); err != nil {
 		return Stats{}, err
 	}
-	if opts.DPOR && (m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || m.Eventually != nil || opts.Workers > 1 || opts.Exhaustive || opts.PartialOrder || opts.DynamicOrder || opts.Compact || opts.policy()) {
-		return Stats{}, fmt.Errorf("schedtest: DPOR requires serial safety exploration, access sets for all choices, at most 64 actors including the clock and only optional symmetry")
+	if opts.Reduction != ReductionNone && (opts.Exhaustive || opts.Compact || opts.policy() || m.Eventually != nil) {
+		return Stats{}, fmt.Errorf("schedtest: order reduction requires a safety search with state merging and no compact storage or ordering policy")
 	}
-	if opts.DynamicOrder && (m.Actors > 64 || opts.Exhaustive || opts.Symmetry || opts.PartialOrder || opts.Compact || m.Eventually != nil || opts.policy()) {
-		return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and an unbounded value safety search without other reductions")
-	}
-	together := opts.PartialOrder && opts.Symmetry
-	if together && (opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || opts.Schedule != "" || opts.Compact || m.walkFactory == nil) {
-		return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
-	}
-	if opts.PartialOrder && !together && (m.Access == nil || m.Actors > 64 || opts.Exhaustive || (m.Delay != nil && m.ClockAccess == nil)) {
-		return Stats{}, fmt.Errorf("schedtest: partial order requires access information for actors and any clock, at most 64 actors and no other reduction")
+	together := opts.Reduction == ReductionPartialOrder && opts.Symmetry
+	switch opts.Reduction {
+	case ReductionNone:
+	case ReductionPartialOrder:
+		if together {
+			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || opts.Schedule != "" || m.walkFactory == nil {
+				return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
+			}
+		} else if m.Access == nil || m.Actors > 64 || m.Delay != nil && m.ClockAccess == nil {
+			return Stats{}, fmt.Errorf("schedtest: partial order requires at most 64 actors and access information for actors and any clock")
+		}
+	case ReductionDynamicOrder:
+		if m.Actors > 64 || opts.Symmetry {
+			return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and no symmetry")
+		}
+	case ReductionDPOR:
+		if m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || opts.Workers > 1 {
+			return Stats{}, fmt.Errorf("schedtest: DPOR requires serial exploration, access sets for all choices and at most 64 actors including the clock")
+		}
+	default:
+		return Stats{}, fmt.Errorf("schedtest: unknown order reduction %d", opts.Reduction)
 	}
 	if opts.Symmetry && (m.Canonical == nil || opts.Exhaustive) {
 		if m.Canonical == nil && m.symmetryReason != "" {
@@ -142,13 +154,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 		return Stats{}, fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
 	}
-	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.PartialOrder || opts.Exhaustive) {
-		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan with state merging and no partial order")
+	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.Exhaustive) {
+		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan with state merging")
 	}
 	if opts.Audit && !opts.Compact {
 		return Stats{}, fmt.Errorf("schedtest: value audit requires compact mode")
 	}
-	if m.Eventually != nil && (opts.Symmetry || opts.PartialOrder || opts.Verify || opts.Compact || opts.Exhaustive) {
+	if m.Eventually != nil && (opts.Symmetry || opts.Verify || opts.Compact || opts.Exhaustive) {
 		return Stats{}, fmt.Errorf("schedtest: progress requires the full value graph")
 	}
 	if opts.WeakFair && m.Eventually == nil {
@@ -158,15 +170,15 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
-	if opts.policy() && (opts.Compact || opts.Symmetry || opts.PartialOrder) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
+	if opts.policy() && (opts.Compact || opts.Symmetry) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
 		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
 	replay := m
-	if opts.Symmetry && !opts.DPOR && !opts.Verify && opts.Graph == nil && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
+	if opts.Symmetry && opts.Reduction != ReductionDPOR && !opts.Verify && opts.Graph == nil && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
 	}
 	if together {
-		opts.PartialOrder = false
+		opts.Reduction = ReductionNone
 		if m.startTogether == nil || !m.startTogether() {
 			return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires cacheable lane steps")
 		}
@@ -209,7 +221,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return m.verify(opts)
 	}
 	x := traversal[Snapshot]{deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
-	if opts.PartialOrder || opts.DynamicOrder {
+	if opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder {
 		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
 	} else if m.stateID != nil && m.seenOnResume == nil && !opts.Exhaustive {
 		x.ids.pages = make(map[uint32]*idPage)
@@ -217,7 +229,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
 	}
 	if opts.Graph != nil {
-		if opts.Graph.Limit < 0 || opts.Workers > 1 || opts.Compact || opts.PartialOrder || opts.DynamicOrder || m.Eventually != nil {
+		if opts.Graph.Limit < 0 || opts.Workers > 1 || opts.Compact || x.sleeps != nil || m.Eventually != nil {
 			return Stats{}, fmt.Errorf("schedtest: graph recording requires a serial safety search without speculative steps")
 		}
 		x.machine = recordGraph(m, opts.Graph)
@@ -240,7 +252,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			err = m.progressReplay(x.path, opts.WeakFair)
 		}
 		x.finish()
-	} else if opts.DPOR {
+	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
 	} else if opts.policy() {
 		err = x.budget(deadline)
@@ -333,12 +345,12 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			continue
 		}
 		var independent, probe uint64
-		if x.opts.PartialOrder && c.Actor >= 0 {
+		if x.opts.Reduction == ReductionPartialOrder && c.Actor >= 0 {
 			independent, probe = sleepSet(state, actor, sleep, x.machine.Access)
-		} else if x.opts.DynamicOrder && actor >= 0 {
+		} else if x.opts.Reduction == ReductionDynamicOrder {
 			probe = sleep
 		}
-		if x.opts.DynamicOrder || x.opts.PartialOrder {
+		if x.sleeps != nil {
 			sleep |= 1 << actor
 		}
 		for v := range count {
@@ -436,7 +448,7 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		x.pool.visited.Lock()
 		defer x.pool.visited.Unlock()
 	}
-	if x.opts.PartialOrder || x.opts.DynamicOrder {
+	if x.sleeps != nil {
 		// An earlier visit may have skipped an actor that can now
 		// run. Skip only actors that slept on both visits.
 		prior, known := x.sleeps[key]

@@ -50,7 +50,7 @@ func TestVerifyDistinctFailure(t *testing.T) {
 func TestDynamicOrder(t *testing.T) {
 	m := twoWriters()
 	full := m.Search(t, Options{})
-	reduced := m.Search(t, Options{DynamicOrder: true, Verify: true})
+	reduced := m.Search(t, Options{Reduction: ReductionDynamicOrder, Verify: true})
 	if reduced.Steps >= full.Steps || reduced.States != full.States {
 		t.Fatal(full, reduced)
 	}
@@ -62,7 +62,7 @@ func TestDynamicOrder(t *testing.T) {
 		s[c.Actor]++
 		return s
 	}
-	m.Search(t, Options{DynamicOrder: true, Verify: true})
+	m.Search(t, Options{Reduction: ReductionDynamicOrder, Verify: true})
 }
 
 // Generate short value machines without invoking either compiler. Each
@@ -106,10 +106,10 @@ func FuzzReductions(f *testing.F) {
 		if _, err := m.Explore(Options{Verify: true}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := m.Explore(Options{Verify: true, DPOR: true}); err != nil {
+		if _, err := m.Explore(Options{Verify: true, Reduction: ReductionDPOR}); err != nil {
 			t.Fatal(err)
 		}
-		for _, opts := range []Options{{}, {PartialOrder: true}, {DynamicOrder: true}, {DPOR: true}} {
+		for _, opts := range []Options{{}, {Reduction: ReductionPartialOrder}, {Reduction: ReductionDynamicOrder}, {Reduction: ReductionDPOR}} {
 			run := func() []string {
 				var paths []string
 				opts.Trace = func(p []Choice) { paths = append(paths, Schedule(p)) }
@@ -128,7 +128,7 @@ func FuzzReductions(f *testing.F) {
 func TestBacktracking(t *testing.T) {
 	m := twoWriters()
 	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
-	if st := m.Search(t, Options{Verify: true, DPOR: true}); st.Steps != 4 || st.Runs != 1 {
+	if st := m.Search(t, Options{Verify: true, Reduction: ReductionDPOR}); st.Steps != 4 || st.Runs != 1 {
 		t.Fatal(st)
 	}
 	// Actor 1's second operation is the first one to conflict.
@@ -145,7 +145,7 @@ func TestBacktracking(t *testing.T) {
 		}
 		return Access{Write: 1 << i}
 	}
-	if st := m.Search(t, Options{Verify: true, DPOR: true}); st.Runs < 2 {
+	if st := m.Search(t, Options{Verify: true, Reduction: ReductionDPOR}); st.Runs < 2 {
 		t.Fatal(st)
 	}
 }

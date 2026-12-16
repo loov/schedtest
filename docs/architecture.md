@@ -77,7 +77,7 @@ comparing speed.
 
 ## Interpreted reductions
 
-`schedtest.PartialOrder` probes up to 16 variants of each operation to
+`schedtest.ReductionPartialOrder` probes up to 16 variants of each operation to
 infer its heap and clock accesses. Operations on the same condition
 share a waiter set. If a step can move heap addresses, the search
 compares both orders directly. Wider choices conflict with everything.

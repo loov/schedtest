@@ -33,7 +33,7 @@ func TestRecordedCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.Search(t, schedtest.Options{Verify: true, DPOR: true})
+	m.Search(t, schedtest.Options{Verify: true, Reduction: schedtest.ReductionDPOR})
 }
 
 func TestMPSCrsMC(t *testing.T) {

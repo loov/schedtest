@@ -329,15 +329,15 @@ Start with the default search. For small finite examples,
 `schedtest.Options{Verify: true}` compares the reached states or failure
 with exhaustive execution.
 
-- `schedtest.DynamicOrder` compares successors in both orders. It also
+- `schedtest.ReductionDynamicOrder` compares successors in both orders. It also
   works with timers. Every clock advance clears the sleep set.
-- `schedtest.PartialOrder` infers which heap words and clock reads and
+- `schedtest.ReductionPartialOrder` infers which heap words and clock reads and
   writes each step makes. Probing can cost more than it saves. With
   `Symmetry` and [indexed slices](#indexed-slices) it needs cacheable
   steps, no tracing and an unlimited path count. [How the interpreted
   runner reorders steps](architecture.md#interpreted-reductions)
   describes the details.
-- `schedtest.DPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
+- `schedtest.ReductionDPOR` uses [dynamic backtracking](search.md#equivalent-actors-and-independent-steps)
   including on timed models. A clock advance wakes all sleeping choices.
   Try it when actors update disjoint slots.
   A shared lock can make most steps dependent. The model tracks buffered channels, reader locks,

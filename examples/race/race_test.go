@@ -108,7 +108,7 @@ func TestPartialOrder(t *testing.T) {
 		return seen, st
 	}
 	all, full := explore(schedtest.Options{Exhaustive: true})
-	reduced, st := explore(schedtest.Options{PartialOrder: true})
+	reduced, st := explore(schedtest.Options{Reduction: schedtest.ReductionPartialOrder})
 	t.Log(full, st)
 	if !maps.Equal(all, reduced) || st.Steps >= 2804 {
 		t.Fatal(full, st)
@@ -119,7 +119,7 @@ func BenchmarkPartialOrder(b *testing.B) {
 	p := newPageHits()
 	b.ReportAllocs()
 	for b.Loop() {
-		p.Search(b, schedtest.Options{PartialOrder: true})
+		p.Search(b, schedtest.Options{Reduction: schedtest.ReductionPartialOrder})
 	}
 }
 
@@ -138,7 +138,7 @@ func TestRestoreConflicts(t *testing.T) {
 			t.Errorf("actor %d missing hits write", i)
 		}
 	}
-	for _, o := range []schedtest.Options{{Exhaustive: true}, {PartialOrder: true}} {
+	for _, o := range []schedtest.Options{{Exhaustive: true}, {Reduction: schedtest.ReductionPartialOrder}} {
 		_, err := p.Explore(o)
 		var f *schedtest.Failure
 		if !errors.As(err, &f) || schedtest.Schedule(f.Path) != "1,0" {

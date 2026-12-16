@@ -89,9 +89,9 @@ running the search. Explicit options take precedence.
 | --- | --- |
 | `Compact` | Each step changes only a small part of a large state. |
 | `Symmetry` | Swapping actors preserves every check and outcome. |
-| `PartialOrder` | The model declares which fields each step reads and writes. |
-| `DPOR` | The machine can track guard reads and most actors touch separate data. |
-| `DynamicOrder` | The model lacks access information and steps are cheap to repeat. |
+| `Reduction: schedtest.ReductionPartialOrder` | The model declares which fields each step reads and writes. |
+| `Reduction: schedtest.ReductionDPOR` | The machine can track guard reads and most actors touch separate data. |
+| `Reduction: schedtest.ReductionDynamicOrder` | The model lacks access information and steps are cheap to repeat. |
 | `Workers: 4` | Individual transitions are expensive and independent branches can run concurrently. |
 | `ExpectedStates: n` | You can estimate the visited table size in advance. |
 
@@ -133,21 +133,25 @@ Symmetry sorts a copy of each interchangeable group's frames and moves
 condition waiter bits with them. Replay keeps the original actor numbers.
 Check any application data containing actor IDs before enabling this.
 
-The order reductions require state merging and at most 64 actors. Use
-at most one of PartialOrder, DynamicOrder and DPOR, and leave out Compact
-with any of them. Symmetry combines with Compact and with DPOR. It also
-combines with PartialOrder on the [interpreted runner with indexed
+Set `Options.Reduction` to select an order reduction. For example,
+`schedtest.Options{Reduction: schedtest.ReductionDPOR, Symmetry: true}`
+combines backtracking with symmetry. The zero value leaves order
+reduction off unless `Auto` selects it.
+
+Order reductions require state merging and at most 64 actors. They
+cannot run with Compact. Symmetry also combines with Compact and
+with partial order on the [interpreted runner with indexed
 lanes](model.md#indexed-slices), as long as the search is serial and has
-no path limit, schedule, trace, graph or verification. DynamicOrder runs
+no path limit, schedule, trace, graph or verification. Dynamic order runs
 without Symmetry.
 
-- PartialOrder uses access sets. Timed machines need `ClockAccess`.
+- Partial order uses access sets. Timed machines need `ClockAccess`.
   Include every variant and every effect
   on readiness through the next scheduling point. Omitting a dependency
   can hide a failure. Use `Access{Unknown: true}` when unsure. Generated
   sets cover up to 64 shared fields without timers, locks or channels.
   An indexed store counts as a write to the whole field.
-- DynamicOrder runs the steps in both orders on copies. It checks that
+- Dynamic order runs the steps in both orders on copies. It checks that
   choices stay enabled and outcomes agree. Keep `Resume` free of side
   effects. A clock advance clears the sleep set. These extra calls
   take time but do not count toward Steps.
@@ -209,7 +213,7 @@ go test ./examples/race -run '^$' -bench . -benchmem
 On a small terminating model, run
 `plan.Test(t, schedtest.Options{Verify: true})`. This compares
 the reached states and terminal states separately with exhaustive
-execution. Request `DPOR` explicitly to check it. DPOR skips independent
+execution. Request `ReductionDPOR` explicitly to check it. DPOR skips independent
 intermediate states, so verification compares its terminal states.
 For symmetry it compares canonical states. If the baseline fails, it
 compares the first failure from each run. Specify a reduction to check
@@ -226,7 +230,7 @@ or after some step. A `schedtest.ProgressError` reports a terminal failure
 or a loop with its starting position in `CycleStart`. Native tests
 and generated plans support progress checks. The interpreted runner
 behind `schedtest.Check` rejects `Eventually` during compilation, and
-DPOR and DynamicOrder reject it at the start of the search.
+order reductions reject it at the start of the search.
 
 With `WeakFair: true`, every continuously enabled actor must eventually
 run. Clock advances count as an actor. Fairness requires a finite value

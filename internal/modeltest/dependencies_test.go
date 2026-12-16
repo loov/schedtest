@@ -74,11 +74,11 @@ func TestDependencies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, opts := range []schedtest.Options{{Verify: true, DPOR: true}, {Verify: true, PartialOrder: true}} {
+			for _, opts := range []schedtest.Options{{Verify: true, Reduction: schedtest.ReductionDPOR}, {Verify: true, Reduction: schedtest.ReductionPartialOrder}} {
 				m.Search(t, opts)
 			}
 			if m.Canonical != nil {
-				m.Search(t, schedtest.Options{Verify: true, DPOR: true, Symmetry: true})
+				m.Search(t, schedtest.Options{Verify: true, Reduction: schedtest.ReductionDPOR, Symmetry: true})
 			}
 			if name == "map" {
 				a, b := m.Access(m.Initial, 0), m.Access(m.Initial, 1)
@@ -107,5 +107,5 @@ func TestPaddedAtomicAccess(t *testing.T) {
 	if x.Write == 0 || y.Write == 0 || x.Write&y.Write != 0 || x.Read|y.Read != 0 {
 		t.Fatal(x, y)
 	}
-	m.Search(t, schedtest.Options{Verify: true, DPOR: true})
+	m.Search(t, schedtest.Options{Verify: true, Reduction: schedtest.ReductionDPOR})
 }

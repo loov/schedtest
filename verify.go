@@ -91,7 +91,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		if !maps.Equal(comparableStates(got.terminal), comparableStates(full.terminal)) {
 			return fmt.Errorf("schedtest: %s reached different terminal states from exhaustive search", name)
 		}
-		if !opts.DPOR && !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
+		if opts.Reduction != ReductionDPOR && !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
 			return fmt.Errorf("schedtest: %s reached different states from exhaustive search", name)
 		}
 		return nil
@@ -99,7 +99,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	if err := check("selected", o); err != nil {
 		return result, err
 	}
-	if !o.DPOR && !o.Symmetry && !o.PartialOrder && !o.Compact && !o.DynamicOrder {
+	if o.Reduction == ReductionNone && !o.Symmetry && !o.Compact {
 		if m.Mutation != nil {
 			if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
 				return result, err
@@ -107,14 +107,14 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		}
 		o.Trace = nil
 		if m.Access != nil && (m.Delay == nil || m.ClockAccess != nil) && m.Actors <= 64 {
-			o.PartialOrder = true
+			o.Reduction = ReductionPartialOrder
 			if err := check("partial order", o); err != nil {
 				return result, err
 			}
-			o.PartialOrder = false
+			o.Reduction = ReductionNone
 		}
 		if m.Actors <= 64 {
-			if err := check("dynamic order", Options{DynamicOrder: true, MaxSteps: o.MaxSteps}); err != nil {
+			if err := check("dynamic order", Options{Reduction: ReductionDynamicOrder, MaxSteps: o.MaxSteps}); err != nil {
 				return result, err
 			}
 		}

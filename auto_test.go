@@ -69,7 +69,10 @@ func benchmarkWorkload[B block](b *testing.B) {
 			name := fmt.Sprintf("%dB/%dactors/%dwrites", reflect.TypeOf(m.Initial).Size(), actors, writes)
 			for _, mode := range []string{"copy", "partial", "compact", "auto"} {
 				b.Run(name+"/"+mode, func(b *testing.B) {
-					o := Options{Auto: mode == "auto", Compact: mode == "compact", PartialOrder: mode == "partial"}
+					o := Options{Auto: mode == "auto", Compact: mode == "compact"}
+					if mode == "partial" {
+						o.Reduction = ReductionPartialOrder
+					}
 					b.ReportAllocs()
 					for b.Loop() {
 						if _, err := m.Explore(o); err != nil {
@@ -123,7 +126,9 @@ func TestAutoConstraints(t *testing.T) {
 	}{
 		{Options{}, "compact"},
 		{Options{Workers: 2}, "partial order"},
-		{Options{PartialOrder: true}, "partial order"},
+		{Options{Reduction: ReductionPartialOrder}, "partial order"},
+		{Options{Reduction: ReductionDynamicOrder}, "dynamic order"},
+		{Options{Reduction: ReductionDPOR}, "dynamic partial order"},
 		{Options{Audit: true}, "compact search for rollback audit"},
 		{Options{Exhaustive: true}, "exhaustive"},
 		{Options{Schedule: "0"}, "single schedule"},
@@ -134,5 +139,12 @@ func TestAutoConstraints(t *testing.T) {
 		if mode := m.Explain(tt.opts); !strings.HasPrefix(mode, tt.want) {
 			t.Errorf("%+v: %s", tt.opts, mode)
 		}
+	}
+}
+
+func TestAutoRejectsUnknownReduction(t *testing.T) {
+	m := workloadMachine[[32]byte](2, 1)
+	if _, err := m.Explore(Options{Auto: true, Reduction: 255}); err == nil {
+		t.Fatal("auto replaced an unknown reduction")
 	}
 }

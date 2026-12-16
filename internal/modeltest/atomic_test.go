@@ -34,7 +34,7 @@ func TestAtomic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := m.Search(t, schedtest.Options{DPOR: true, Verify: true})
+	st := m.Search(t, schedtest.Options{Reduction: schedtest.ReductionDPOR, Verify: true})
 	if st.Steps < 10 {
 		t.Fatal(st)
 	}

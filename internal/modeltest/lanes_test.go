@@ -248,7 +248,7 @@ func TestParallelLaneWalk(t *testing.T) {
 			t.Fatal(parallel, serial, storage)
 		}
 	}
-	m.Search(t, schedtest.Options{Symmetry: true, DPOR: true, Verify: true})
+	m.Search(t, schedtest.Options{Symmetry: true, Reduction: schedtest.ReductionDPOR, Verify: true})
 }
 
 func TestIndependentEntry(t *testing.T) {
@@ -264,7 +264,7 @@ func TestIndependentEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := m.Search(t, schedtest.Options{Symmetry: true})
-	reduced := m.Search(t, schedtest.Options{Symmetry: true, PartialOrder: true})
+	reduced := m.Search(t, schedtest.Options{Symmetry: true, Reduction: schedtest.ReductionPartialOrder})
 	if reduced.Steps >= base.Steps {
 		t.Fatal(base, reduced)
 	}
@@ -292,7 +292,7 @@ func TestEntryDependency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = m.Explore(schedtest.Options{Symmetry: true, PartialOrder: true})
+	_, err = m.Explore(schedtest.Options{Symmetry: true, Reduction: schedtest.ReductionPartialOrder})
 	if err == nil || !strings.Contains(err.Error(), "late start") {
 		t.Fatal(err)
 	}
@@ -328,8 +328,8 @@ func TestLaneReadConflict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, reduce := range []bool{false, true} {
-		_, err = m.Explore(schedtest.Options{Symmetry: true, PartialOrder: reduce})
+	for _, reduction := range []schedtest.Reduction{schedtest.ReductionNone, schedtest.ReductionPartialOrder} {
+		_, err = m.Explore(schedtest.Options{Symmetry: true, Reduction: reduction})
 		if err == nil || !strings.Contains(err.Error(), "changed while unlocked") {
 			t.Fatal(err)
 		}

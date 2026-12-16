@@ -38,14 +38,30 @@ type StorageStats struct {
 	Transitions int64 // cached steps
 }
 
+// Reduction selects how a value search skips equivalent orderings.
+// Options.Symmetry can also be used with DPOR and indexed partial order.
+type Reduction uint8
+
+const (
+	// ReductionNone leaves order reduction off unless Auto selects it.
+	ReductionNone Reduction = iota
+	// ReductionPartialOrder uses the machine's declared access sets.
+	ReductionPartialOrder
+	// ReductionDynamicOrder compares both orders of a pair of steps.
+	// Resume must have no side effects outside its return value.
+	ReductionDynamicOrder
+	// ReductionDPOR backtracks on conflicts. Access must include disabled
+	// actors' guard reads, every variant and reads by safety checks.
+	ReductionDPOR
+)
+
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
 	Storage         func(StorageStats)  // called at the end of searches with storage accounting
 	Graph           *StateGraph         // optional serial value search graph
 	Auto            bool                // let the machine select a search mode
-	DPOR            bool                // backtrack on conflicting suffixes
-	DynamicOrder    bool                // compare both orders of a pair of steps
+	Reduction       Reduction           // how to prune independent orderings
 	Exact           bool                // compare encoded goroutine snapshots
 	Audit           bool                // check encodings or compact rollback
 	Profile         *Profile            // count work during goroutine replay
@@ -60,7 +76,6 @@ type Options struct {
 	ExpectedStates  int                 // initial size of the visited table
 	Verify          bool                // compare reductions with exhaustive search
 	Workers         int                 // parallel traversals, requires concurrency-safe callbacks
-	PartialOrder    bool                // use dynamic sleep sets
 	Symmetry        bool                // use Machine.Canonical for visited states
 	Schedule        string              // run only this sequence of choices
 	Replay          bool                // run a Plan with goroutines
@@ -163,7 +178,7 @@ func search(t *testing.T, opts Options, setup func(*Run)) (Stats, error) {
 	if opts.Workers > 1 {
 		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
 	}
-	if opts.DPOR || opts.DynamicOrder || opts.Compact || opts.Verify || opts.Symmetry || opts.PartialOrder {
+	if opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))

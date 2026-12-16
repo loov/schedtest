@@ -23,7 +23,7 @@ func TestWorkers(t *testing.T) {
 	if want != got || traces != got.Runs {
 		t.Fatal(want, got, traces)
 	}
-	if st := m.Search(t, Options{Workers: 3, PartialOrder: true}); st.States != 255 || st.Steps != 255 {
+	if st := m.Search(t, Options{Workers: 3, Reduction: ReductionPartialOrder}); st.States != 255 || st.Steps != 255 {
 		t.Fatal(st)
 	}
 	if st := m.Search(t, Options{Workers: 3, MaxRuns: 20}); st.Complete || st.Runs != 20 {

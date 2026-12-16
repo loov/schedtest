@@ -68,7 +68,7 @@ func TestTransfer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	reduced, err := m.Explore(schedtest.Options{DynamicOrder: true})
+	reduced, err := m.Explore(schedtest.Options{Reduction: schedtest.ReductionDynamicOrder})
 	if err != nil || !reduced.Complete || reduced.Steps > a.Steps {
 		t.Fatal(a, reduced, err)
 	}
@@ -379,7 +379,7 @@ func TestTimedReduction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := m.Explore(schedtest.Options{Verify: true, DynamicOrder: true})
+	st, err := m.Explore(schedtest.Options{Verify: true, Reduction: schedtest.ReductionDynamicOrder})
 	if err != nil || !st.Complete {
 		t.Fatal(st, err)
 	}
@@ -505,10 +505,10 @@ func TestWaiterSets(t *testing.T) {
 	if a.Unknown || a.Probe || a.Write == 0 {
 		t.Fatal(a)
 	}
-	if _, err := m.Explore(schedtest.Options{Verify: true, DPOR: true}); err != nil {
+	if _, err := m.Explore(schedtest.Options{Verify: true, Reduction: schedtest.ReductionDPOR}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Explore(schedtest.Options{Verify: true, PartialOrder: true}); err != nil {
+	if _, err := m.Explore(schedtest.Options{Verify: true, Reduction: schedtest.ReductionPartialOrder}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -533,7 +533,7 @@ func TestPartialAllocationOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := m.Explore(schedtest.Options{Verify: true, PartialOrder: true})
+	st, err := m.Explore(schedtest.Options{Verify: true, Reduction: schedtest.ReductionPartialOrder})
 	if err != nil || st.Steps >= full.Steps {
 		t.Fatal(full, st, err)
 	}
@@ -554,7 +554,7 @@ func TestIndependentSlots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st := m.Search(t, schedtest.Options{Verify: true, DPOR: true})
+	st := m.Search(t, schedtest.Options{Verify: true, Reduction: schedtest.ReductionDPOR})
 	if st.Runs != 1 || st.Steps != 6 {
 		t.Fatal(st)
 	}
@@ -634,7 +634,7 @@ func TestTimedBacktracking(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, o := range []schedtest.Options{{Verify: true, DPOR: true}, {Verify: true, PartialOrder: true}} {
+		for _, o := range []schedtest.Options{{Verify: true, Reduction: schedtest.ReductionDPOR}, {Verify: true, Reduction: schedtest.ReductionPartialOrder}} {
 			if st, err := m.Explore(o); err != nil || !st.Complete {
 				t.Fatal(st, err)
 			}
