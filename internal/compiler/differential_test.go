@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// Run the original Go code for each generated program so the expected
-// result depends on neither frame generation nor pruning.
+// FuzzActorSchedules compares generated actors with the original Go code so
+// neither frame generation nor pruning determines the expected result.
 func FuzzActorSchedules(f *testing.F) {
 	f.Add(uint8(0), uint8(0))
 	f.Add(uint8(3), uint8(2))

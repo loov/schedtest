@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestExamplesCurrent compares checked-in plans with fresh output and keeps
+// generator dependencies out of production files.
 func TestExamplesCurrent(t *testing.T) {
 	for _, name := range []string{"counter", "mailbox", "race", "selectcase", "ledger", "barrier", "indexed", "rowbuffer"} {
 		dir := filepath.Join("..", "..", "examples", name)
@@ -39,6 +41,8 @@ func TestExamplesCurrent(t *testing.T) {
 	}
 }
 
+// TestRejectUnsupported checks that unsupported actor bodies produce specific
+// diagnostics.
 func TestRejectUnsupported(t *testing.T) {
 	const head = `package demo
  import "github.com/loov/schedtest"
@@ -61,6 +65,8 @@ func TestRejectUnsupported(t *testing.T) {
 	}
 }
 
+// TestGoLiteralChoiceCount checks that a Go integer literal yields the correct
+// number of choices.
 func TestGoLiteralChoiceCount(t *testing.T) {
 	code, err := compile("actor.go", []byte(`package demo
  import "github.com/loov/schedtest"
@@ -76,6 +82,8 @@ func TestGoLiteralChoiceCount(t *testing.T) {
 	}
 }
 
+// TestLiveAcrossStep checks that only values needed after a suspension occupy
+// frame fields.
 func TestLiveAcrossStep(t *testing.T) {
 	code, err := compile("actor.go", []byte(`package demo
  import "github.com/loov/schedtest"
@@ -99,6 +107,8 @@ func TestLiveAcrossStep(t *testing.T) {
 	}
 }
 
+// TestStateEncoder checks which field types the generated state encoder can
+// represent.
 func TestStateEncoder(t *testing.T) {
 	const src = `package demo
  //schedtest:state
@@ -120,6 +130,8 @@ func TestStateEncoder(t *testing.T) {
 	}
 }
 
+// TestExistingState checks that omitted field paths in existing structs
+// resolve to the intended fields.
 func TestExistingState(t *testing.T) {
 	src := []byte(`package demo
  import "sync"
@@ -137,6 +149,8 @@ func TestExistingState(t *testing.T) {
 	}
 }
 
+// TestGeneratedInvalidation checks that writes invalidate cached state
+// encodings.
 func TestGeneratedInvalidation(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package demo
  import "github.com/loov/schedtest"
@@ -159,6 +173,8 @@ func TestGeneratedInvalidation(t *testing.T) {
 	}
 }
 
+// TestIndexedAccess checks the field masks for a store through an index read
+// from shared state.
 func TestIndexedAccess(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package example
  import "github.com/loov/schedtest"
@@ -177,6 +193,8 @@ func TestIndexedAccess(t *testing.T) {
 	}
 }
 
+// TestPackageMethods checks that generation resolves methods across files in a
+// package.
 func TestPackageMethods(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	dir := t.TempDir()
@@ -215,6 +233,8 @@ func TestPackageMethods(t *testing.T) {
 	}
 }
 
+// TestNativeMethods checks that native wrappers preserve arguments and select
+// methods that take the lock on entry.
 func TestNativeMethods(t *testing.T) {
 	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package example
  import "sync"
@@ -228,6 +248,8 @@ func TestNativeMethods(t *testing.T) {
 	}
 }
 
+// TestEventualPlan checks that an eventual condition reaches the generated
+// plan.
 func TestEventualPlan(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package example
  import "github.com/loov/schedtest"
@@ -243,6 +265,8 @@ func TestEventualPlan(t *testing.T) {
 	}
 }
 
+// TestBoundedAppend checks that an append uses the declared capacity as its
+// storage bound.
 func TestBoundedAppend(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package example
  import "github.com/loov/schedtest"
@@ -264,6 +288,8 @@ func TestBoundedAppend(t *testing.T) {
 	}
 }
 
+// TestRejectAmbiguousOrder rejects expressions whose evaluation order the
+// generated steps cannot preserve.
 func TestRejectAmbiguousOrder(t *testing.T) {
 	for _, body := range []string{
 		`data:=make([]int,1,2);s.Go("update",func(a *schedtest.Actor){a.Step("start");data[len(data)-1]=a.Choose("reserve",2)})`,
@@ -279,6 +305,8 @@ func TestRejectAmbiguousOrder(t *testing.T) {
 	}
 }
 
+// TestScheduledCancellation checks that the generated timer retains its delay
+// in nanoseconds.
 func TestScheduledCancellation(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package example
  import ("github.com/loov/schedtest"; "time")
@@ -294,6 +322,8 @@ func TestScheduledCancellation(t *testing.T) {
 	}
 }
 
+// TestTestOnlyEncoders checks that the generator can encode types declared in
+// same-package tests.
 func TestTestOnlyEncoders(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	dir := t.TempDir()
@@ -318,6 +348,8 @@ func TestTestOnlyEncoders(t *testing.T) {
 	}
 }
 
+// TestDirtyArray checks that array writes identify the index the journal must
+// restore.
 func TestDirtyArray(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package demo
  import "github.com/loov/schedtest"
@@ -344,6 +376,8 @@ func TestDirtyArray(t *testing.T) {
 	}
 }
 
+// TestExplain checks that the compiler explains which declarations it can
+// handle and why others fail.
 func TestExplain(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "box.go")
 	if err := os.WriteFile(file, []byte(`package example
@@ -363,9 +397,9 @@ func TestExplain(t *testing.T) {
 	}
 }
 
-// Native and state explanations generate only wrappers or encoders, so
-// they must keep the scenario helpers that tests in the package call.
-// An older wrapper file must not collide with the new wrappers.
+// TestExplainNativeWithScenarios keeps scenario helpers available during
+// native and state analysis while excluding stale wrappers that would collide
+// with new ones.
 func TestExplainNativeWithScenarios(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	dir := t.TempDir()
@@ -404,6 +438,8 @@ func TestExplainNativeWithScenarios(t *testing.T) {
 	}
 }
 
+// TestCompoundMethodResult checks that a compound assignment keeps the result
+// of an atomic method call.
 func TestCompoundMethodResult(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package demo
  import "github.com/loov/schedtest"
@@ -422,6 +458,8 @@ func TestCompoundMethodResult(t *testing.T) {
 	}
 }
 
+// TestReservedNames checks that generated names cannot shadow a constant used
+// by an actor.
 func TestReservedNames(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package demo
  import "github.com/loov/schedtest"
@@ -437,6 +475,8 @@ func TestReservedNames(t *testing.T) {
 	}
 }
 
+// TestWeightedWrites checks that the write estimate accounts for the number of
+// actors in each group.
 func TestWeightedWrites(t *testing.T) {
 	code, err := compile("actors.go", []byte(`package example
 import "github.com/loov/schedtest"
@@ -459,6 +499,8 @@ func Count(s *schedtest.Scenario) {
 	}
 }
 
+// TestMethodScenarios checks receiver compatibility when a directive combines
+// methods into a plan.
 func TestMethodScenarios(t *testing.T) {
 	const src = `package demo
 import "sync"
@@ -491,6 +533,8 @@ type Embedded struct{ Box }
 	}
 }
 
+// TestParenthesizedWrites checks that parentheses around a destination cannot
+// hide a conflicting write.
 func TestParenthesizedWrites(t *testing.T) {
 	code, err := compile("paren.go", []byte(`package example
 import "github.com/loov/schedtest"
@@ -508,8 +552,10 @@ func Paren(s *schedtest.Scenario) {
 	}
 }
 
+// compile generates code for one in-memory Go file using default options.
 func compile(name string, data []byte) ([]byte, error) { return Options{}.compile(name, data) }
 
+// compile builds a one-file package with the supplied generation options.
 func (o Options) compile(name string, data []byte) ([]byte, error) {
 	return o.build([]input{{name, data}}, "")
 }

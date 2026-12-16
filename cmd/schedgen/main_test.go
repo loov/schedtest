@@ -15,6 +15,8 @@ import (
 	"github.com/loov/schedtest/internal/compiler"
 )
 
+// TestDefaultGeneration generates a plan at the default path and runs it in a
+// temporary Go package.
 func TestDefaultGeneration(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	root, err := filepath.Abs("../..")

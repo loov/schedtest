@@ -8,6 +8,8 @@ import (
 	"testing"
 )
 
+// TestWorkflow exercises failure capture, replay and minimization through the
+// command line.
 func TestWorkflow(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	root, _ := filepath.Abs("../..")
@@ -73,6 +75,8 @@ func TestWorkflow(t *testing.T) {
 	}
 }
 
+// TestOverlayPackages checks that each package gets its own generated tests
+// without changing the source files.
 func TestOverlayPackages(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	root, err := filepath.Abs("../..")
@@ -129,6 +133,8 @@ func TestLiteral(t *testing.T){ t.Log("//schedtest:scenario") }
 	}
 }
 
+// TestNativeOverlay checks that a wrapped native call evaluates its arguments
+// once and exposes the expected gates.
 func TestNativeOverlay(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	root, err := filepath.Abs("../..")
@@ -175,6 +181,8 @@ func (b *Box) Add(n int) int {b.mu.Lock();defer b.mu.Unlock();b.n+=n;return b.n}
 	}
 }
 
+// TestCompiledOverlay checks that compiled blocks are available in the overlay
+// and can be disabled for comparison.
 func TestCompiledOverlay(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod")
 	root, err := filepath.Abs("../..")
