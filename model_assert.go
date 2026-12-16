@@ -32,7 +32,7 @@ func (v *Executor) handle(t types.Type) int64 {
 func assertion(name string) bool {
 	switch name {
 	case "testing.common.Fatal", "testing.common.Fatalf", "testing.common.Error", "testing.common.Errorf",
-		"schedtest.Actor.Fatal", "schedtest.Actor.Fatalf", "schedtest.Actor.Error", "schedtest.Actor.Errorf":
+		"schedtest.Actor.Fatal", "schedtest.Actor.Fatalf":
 		return true
 	}
 	return false

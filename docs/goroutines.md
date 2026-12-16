@@ -75,9 +75,9 @@ or offers another choice. For schedules inside unmodified methods, pass the same
 
 - `a.Step("read")` waits for permission to perform the read.
 - `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.
-- `a.Fatal`, `a.Fatalf`, `a.Error` and `a.Errorf` all stop the path at the
-  first failure. Use these inside actors. Go requires `t.Fatal` to run
-  in the test goroutine.
+- `a.Fatal` and `a.Fatalf` stop the path at the first failure.
+  Use these inside actors. Go requires `t.Fatal` to run in the test
+  goroutine.
 - `s.Invariant(ok)` checks the result after each step, once all goroutines
   have blocked or returned.
 
