@@ -55,6 +55,8 @@ func (m *Machine[Snapshot]) selectMode(o *Options) string {
 		return "symmetry reduction"
 	case o.Graph != nil:
 		return "recorded state graph"
+	case m.CheckTransition != nil:
+		return "copied states for transition checks"
 	case o.Auto:
 		return m.autoMode(o)
 	default:

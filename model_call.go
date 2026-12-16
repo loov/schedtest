@@ -23,7 +23,7 @@ func intrinsic(fn *ssa.Function) string {
 				}
 			} else {
 				switch base.Name() {
-				case "Lanes", "Scratch", "InferLanes":
+				case "Lanes", "Scratch", "InferLanes", "Transition":
 					return "schedtest." + base.Name()
 				}
 			}
@@ -480,6 +480,12 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 	case "schedtest.History.Begin", "schedtest.History.End":
 		return done(v.operation(a))
+	case "schedtest.Transition":
+		if !v.setup || a[1] == 0 || a[2] == 0 {
+			panic("register a transition check during setup")
+		}
+		pos := v.t.top().position()
+		v.transitions = append(v.transitions, transitionCheck{a[1], a[2], fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)})
 	case "schedtest.Scenario.Eventually":
 		if !v.setup || v.eventually != 0 || a[1] == 0 {
 			panic("register one eventual condition during setup")

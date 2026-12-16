@@ -54,3 +54,31 @@ func TestEventuallyReadOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type counters struct{ Total, Free int }
+
+func badDecrement(s *schedtest.Scenario) {
+	count := counters{3, 3}
+	s.Go("take", func(a *schedtest.Actor) { count.Free -= 1 + a.Choose("amount", 2) })
+	schedtest.Transition(s, func() counters { return count }, func(a, b counters) bool {
+		return a.Total == b.Total && a.Free-b.Free <= 1
+	})
+}
+
+func TestTransition(t *testing.T) {
+	m, err := schedtest.Compile(badDecrement)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []schedtest.Options{{Auto: true}, {Seed: 7}, {Schedule: "0,0.1"}} {
+		_, err = m.Explore(o)
+		var violation schedtest.Violation
+		if !errors.As(err, &violation) || !strings.Contains(string(violation), "progress_test.go") {
+			t.Fatal(err)
+		}
+	}
+	_, err = schedtest.Explore(t, badDecrement, schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "progress_test.go") {
+		t.Fatal(err)
+	}
+}

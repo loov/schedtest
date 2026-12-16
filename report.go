@@ -161,12 +161,10 @@ func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, 
 				changes(event, "", reflect.ValueOf(s), reflect.ValueOf(next))
 			}
 		}
-		s = next
-		if m.Check != nil {
-			if err := m.Check(s); err != nil {
-				return err
-			}
+		if err := m.checkStep(s, c, next); err != nil {
+			return err
 		}
+		s = next
 	}
 	if m.Terminal != nil {
 		for i := range m.Actors {

@@ -150,3 +150,29 @@ func (a *Actor) Fatal(args ...any) { panic(Violation(strings.TrimSuffix(fmt.Spri
 
 // Fatalf ends the current path with a formatted assertion failure.
 func (a *Actor) Fatalf(format string, args ...any) { panic(Violation(fmt.Sprintf(format, args...))) }
+
+// Transition checks a pair of observations around every scheduled step.
+// Return a self-contained value such as an integer or a struct of counters.
+// Both callbacks must be read-only.
+func Transition[T comparable](s *Scenario, observe func() T, valid func(before, after T) bool) {
+	_, file, line, _ := runtime.Caller(1)
+	var before T
+	prevBefore, prevCheck := s.Before, s.Check
+	s.Before = func(c Choice) {
+		if prevBefore != nil {
+			prevBefore(c)
+		}
+		before = observe()
+	}
+	s.Check = func() error {
+		if prevCheck != nil {
+			if err := prevCheck(); err != nil {
+				return err
+			}
+		}
+		if !valid(before, observe()) {
+			return Violation(fmt.Sprintf("%s:%d", filepath.Base(file), line))
+		}
+		return nil
+	}
+}

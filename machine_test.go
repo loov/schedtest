@@ -92,3 +92,26 @@ func TestMachineFailingTrace(t *testing.T) {
 		}
 	}
 }
+
+func TestTransitionBeforeMerge(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s == 0 {
+				return "move", 2
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { return 1 },
+		CheckTransition: func(before int, c Choice, after int) error {
+			if before == 0 && c.Variant == 1 && after == 1 {
+				return Violation("second edge")
+			}
+			return nil
+		},
+	}
+	for _, opts := range []Options{{}, {Seed: 1}, {Schedule: "0.1"}, {Workers: 2}} {
+		if _, err := m.Explore(opts); err == nil || !strings.Contains(err.Error(), "second edge") {
+			t.Fatal(err)
+		}
+	}
+}

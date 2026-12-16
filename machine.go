@@ -33,6 +33,9 @@ type Machine[Snapshot comparable] struct {
 	Resume func(Snapshot, Choice) Snapshot
 	// Check runs after every transition, including visits to known states.
 	Check func(Snapshot) error
+	// CheckTransition checks each step before state merging. Both snapshots
+	// are immutable. Like Check, it must be safe to repeat during replay.
+	CheckTransition func(before Snapshot, choice Choice, after Snapshot) error
 	// Terminal checks for deadlock when no actor can run.
 	Terminal func(Snapshot) error
 	// Delay offers a positive clock advance after the actor choices.
@@ -126,6 +129,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	if err := checkValue(reflect.TypeFor[Snapshot]()); err != nil {
 		return Stats{}, err
+	}
+	if m.CheckTransition != nil && (opts.Reduction != ReductionNone || opts.Compact || opts.Symmetry) {
+		return Stats{}, fmt.Errorf("schedtest: transition checks require unreduced copied states")
 	}
 	if opts.Reduction != ReductionNone && (opts.Exhaustive || opts.Compact || opts.policy() || m.Eventually != nil) {
 		return Stats{}, fmt.Errorf("schedtest: order reduction requires a safety search with state merging and no compact storage or ordering policy")
@@ -389,10 +395,8 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				return false, err
 			}
 			next := x.machine.Resume(state, c)
-			if check := x.machine.Check; check != nil {
-				if err := check(next); err != nil {
-					return false, err
-				}
+			if err := x.machine.checkStep(state, c, next); err != nil {
+				return false, err
 			}
 			// A clock advance can enable several callbacks. Explore it
 			// after every prefix and wake all sleeping alternatives.
@@ -490,4 +494,17 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		x.seen[key] = struct{}{}
 	}
 	return 0, known && !x.opts.Exhaustive
+}
+
+// checkStep reports a failed operation before inspecting its result.
+func (m *Machine[S]) checkStep(before S, choice Choice, after S) error {
+	if m.Check != nil {
+		if err := m.Check(after); err != nil {
+			return err
+		}
+	}
+	if m.CheckTransition != nil {
+		return m.CheckTransition(before, choice, after)
+	}
+	return nil
 }

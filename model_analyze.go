@@ -176,7 +176,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.timed = true
 					case "slices.Contains", "time.Time.Before", "time.Time.Add", "schedtest.InferLanes", "schedtest.Scratch", "schedtest.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
 						"sync.Mutex.TryLock", "sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.NewCond", "sync.Cond.Wait", "sync.Cond.Broadcast", "sync.Cond.Signal",
-						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant", "schedtest.Scenario.Eventually",
+						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant", "schedtest.Scenario.Eventually", "schedtest.Transition",
 						"schedtest.History.Begin", "schedtest.History.End", "schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":
 					default:
 						buildPackage(target)

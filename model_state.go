@@ -48,6 +48,7 @@ type program struct {
 	images          []*image
 	pages           map[page]int64
 	blocks          []page
+	transitions     []transitionCheck
 	eventually      int64
 	checks          []int64
 	checkSites      []string // file:line reported when the check fails
@@ -603,6 +604,9 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		defer p.mu.RUnlock()
 		return p.images[state].checkError()
 	}
+	if len(p.transitions) != 0 {
+		m.CheckTransition = p.checkTransition
+	}
 	if p.eventually != 0 {
 		m.Eventually = func(state ModelState) bool {
 			p.mu.Lock()
@@ -664,4 +668,23 @@ func (s image) evaluate(fn int64, args ...int64) int64 {
 		panic(s.failure)
 	}
 	return v.result
+}
+
+// transitionCheck stores the closures and registration site of Transition.
+type transitionCheck struct {
+	observe, valid int64
+	site           string
+}
+
+func (p *program) checkTransition(before ModelState, _ Choice, after ModelState) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, check := range p.transitions {
+		a := p.images[before].evaluate(check.observe)
+		b := p.images[after].evaluate(check.observe)
+		if p.images[after].evaluate(check.valid, a, b) == 0 {
+			return Violation(check.site)
+		}
+	}
+	return nil
 }

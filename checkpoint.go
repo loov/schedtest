@@ -202,10 +202,8 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 			if c.opts.Coverage {
 				c.Hits[c.coverageKey(state, choice)]++
 			}
-			if check := c.machine.Check; check != nil {
-				if err := check(next); err != nil {
-					return false, err
-				}
+			if err := c.machine.checkStep(state, choice, next); err != nil {
+				return false, err
 			}
 			key := c.key(&next, choice.Actor)
 			known = dominated(c.Seen, key, cost) && !c.opts.Exhaustive
