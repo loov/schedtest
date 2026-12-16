@@ -21,6 +21,7 @@ type analysis struct {
 	globals      []initializer
 	functions    []*ssa.Function
 	probes       bool
+	waiters      bool
 	sharedMemory bool
 	interpret    bool
 	contexts     bool
@@ -170,6 +171,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						continue
 					}
 					switch name {
+					case "schedtest.Scenario.Waiters":
+						a.waiters = true
 					case "schedtest.Scenario.Can":
 						a.probes = true
 					case "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":

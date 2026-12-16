@@ -63,8 +63,13 @@ under sequentially consistent interleavings. Run `go test -race` on
 [tests that use real goroutines](troubleshooting.md#when-should-i-run-the-race-detector).
 
 A condition wait releases the mutex and must reacquire it after a wake.
-Signal can select any current waiter. Broadcast wakes them all. The
-clock can jump to the earliest pending deadline even while an actor can
+Signal can select any current waiter. Broadcast wakes them all.
+Use `s.Waiters(cond)` to count actors still waiting for a notification.
+A notified actor leaves that count before it reacquires the lock.
+This observation requires the interpreted runner without reductions
+or native projection.
+
+The clock can jump to the earliest pending deadline even while an actor can
 run. An expired AfterFunc callback runs as a separate actor. Stop and
 Reset report whether the timer was still pending. Reset can overlap a
 previous invocation.

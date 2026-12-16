@@ -593,7 +593,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 			return p.view(state).delay()
 		}
 	}
-	if s.flat == nil && !a.probes {
+	if s.flat == nil && !a.probes && !a.waiters {
 		p.reductions(&m)
 		p.bindEntry(&m)
 	}

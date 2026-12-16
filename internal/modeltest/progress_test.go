@@ -181,3 +181,57 @@ func TestEventuallyRejectsNotification(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestConditionWaiters(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		ready := sync.NewCond(&mu)
+		other := sync.NewCond(&mu)
+		open := false
+		s.Group("wait", 2, func(a *schedtest.Actor) {
+			mu.Lock()
+			for !open {
+				ready.Wait()
+			}
+			mu.Unlock()
+		})
+		s.Go("notify", func(a *schedtest.Actor) {
+			mu.Lock()
+			open = true
+			n := s.Waiters(ready)
+			ready.Signal()
+			if s.Waiters(ready) != max(0, n-1) || s.Waiters(other) != 0 {
+				a.Fatal("signal changed the wrong wait set")
+			}
+			ready.Broadcast()
+			if s.Waiters(ready) != 0 {
+				a.Fatal("broadcast left a waiter")
+			}
+			mu.Unlock()
+		})
+	}
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		schedtest.ModelConfig{Mode: mode}.Check(t, setup, schedtest.Options{})
+	}
+}
+
+func TestWaitersSeesParkedActor(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		mu := new(sync.Mutex)
+		cond := sync.NewCond(mu)
+		s.Go("wait", func(a *schedtest.Actor) {
+			mu.Lock()
+			cond.Wait()
+			mu.Unlock()
+		})
+		s.Invariant(func() bool { return s.Waiters(cond) == 0 })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var violation schedtest.Violation
+	if !errors.As(err, &violation) {
+		t.Fatal(err)
+	}
+}

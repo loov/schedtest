@@ -47,6 +47,9 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		if cfg.SharedMemory {
 			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")
 		}
+		if p.waiters {
+			return result, fmt.Errorf("schedtest: native projection cannot observe condition waiters")
+		}
 		if p.probes {
 			return result, fmt.Errorf("schedtest: native projection cannot isolate Can probes")
 		}

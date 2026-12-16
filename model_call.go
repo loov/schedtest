@@ -493,6 +493,17 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 	case "schedtest.History.Begin", "schedtest.History.End":
 		return done(v.operation(a))
+	case "schedtest.Scenario.Waiters":
+		if a[1] == 0 {
+			panic("nil condition variable")
+		}
+		var n int64
+		for i := range v.actors {
+			if v.actors[i].cond == a[1] {
+				n++
+			}
+		}
+		return done(n)
 	case "schedtest.Scenario.Can":
 		if v.setup || v.probe || a[1] == 0 {
 			panic("invalid Can probe")

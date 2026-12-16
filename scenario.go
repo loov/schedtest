@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -183,4 +184,11 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 // channel communication, timer waits or goroutine creation.
 func (s *Scenario) Can(operation func() bool) bool {
 	panic("schedtest: Can requires the interpreted runner")
+}
+
+// Waiters counts actors waiting for notification on cond. A notified
+// actor no longer counts, even while it waits to reacquire the lock.
+// Only the interpreted runner can observe the wait set.
+func (s *Scenario) Waiters(cond *sync.Cond) int {
+	panic("schedtest: Waiters requires the interpreted runner")
 }
