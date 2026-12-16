@@ -1,0 +1,91 @@
+package schedtest
+
+import (
+	"go/types"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Use one operation for both atomic.AddUint32 and (*atomic.Uint32).Add.
+// The suffix determines the word width and whether the GC must trace it.
+func atomicName(fn *ssa.Function) string {
+	name := fn.Name()
+	if r := fn.Signature.Recv(); r != nil {
+		t, ok := r.Type().(*types.Pointer)
+		if !ok {
+			return ""
+		}
+		name += t.Elem().(*types.Named).Obj().Name()
+	}
+	for _, op := range []string{"Load", "Store", "Swap", "CompareAndSwap", "Add", "And", "Or"} {
+		if typ, ok := strings.CutPrefix(name, op); ok {
+			switch typ {
+			case "Int32", "Uint32", "Int64", "Uint64", "Uintptr", "Bool", "Pointer", "Value":
+				return "atomic." + name
+			}
+		}
+	}
+	return ""
+}
+
+func (v *vm) atomic(name string, a []int64) (int64, bool) {
+	if !v.setup && !v.check && v.park(name, 1) {
+		return 0, true
+	}
+	addr := a[0]
+	if strings.HasPrefix(name, "atomic.Store") && name != "atomic.StoreValue" {
+		v.put(addr, atomicWord(name, a[1]))
+		return 0, false
+	}
+	old := v.get(addr)
+	if strings.HasPrefix(name, "atomic.Load") {
+		return old, false
+	}
+	if strings.HasSuffix(name, "Value") {
+		newValue := a[len(a)-1]
+		if newValue == 0 {
+			panic("nil store into atomic.Value")
+		}
+		typ := v.dynamicType(newValue)
+		if (old != 0 && v.dynamicType(old) != typ) || (len(a) == 3 && a[1] != 0 && v.dynamicType(a[1]) != typ) {
+			panic("inconsistent atomic.Value types")
+		}
+		if len(a) == 3 && old != 0 && !types.Comparable(v.tables[typ-1].typ) {
+			panic("uncomparable atomic.Value")
+		}
+	}
+	x := a[1]
+	result := old
+	switch {
+	case strings.HasPrefix(name, "atomic.CompareAndSwap"):
+		if old != x {
+			return 0, false
+		}
+		x, result = a[2], 1
+	case strings.HasPrefix(name, "atomic.Store"):
+		result = 0
+	case strings.HasPrefix(name, "atomic.Add"):
+		x += old
+	case strings.HasPrefix(name, "atomic.And"):
+		x &= old
+	case strings.HasPrefix(name, "atomic.Or"):
+		x |= old
+	}
+	x = atomicWord(name, x)
+	if strings.HasPrefix(name, "atomic.Add") {
+		result = x
+	}
+	v.put(addr, x)
+	return result, false
+}
+
+func atomicWord(name string, x int64) int64 {
+	if strings.HasSuffix(name, "Int32") {
+		return int64(int32(x))
+	}
+	if strings.HasSuffix(name, "Uint32") {
+		return int64(uint32(x))
+	}
+	return x
+}

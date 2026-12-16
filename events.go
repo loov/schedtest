@@ -1,0 +1,83 @@
+package schedtest
+
+import (
+	"fmt"
+	"time"
+)
+
+// Choice identifies one scheduled operation. Actor is the zero-based
+// registration index, or -1 for a clock advance of Delay.
+type Choice struct {
+	Actor   int
+	Label   string
+	Variant int
+	Delay   time.Duration
+}
+
+func (c Choice) String() string {
+	if c.Actor < 0 {
+		return "elapse " + c.Delay.String()
+	}
+	return fmt.Sprintf("%d:%s/%d", c.Actor, c.Label, c.Variant)
+}
+
+// Deadlock identifies an unfinished actor with no possible next step.
+type Deadlock int
+
+func (d Deadlock) Error() string { return fmt.Sprintf("deadlock: actor %d is blocked", int(d)) }
+
+// Fault is a runtime failure with a stable location and message. A
+// shorter schedule must reproduce both to count as the same failure.
+type Fault string
+
+func (f Fault) Error() string { return string(f) }
+
+// Violation describes a failed invariant. Generated checks include the
+// source location and expression.
+type Violation string
+
+func (v Violation) Error() string { return "invariant failed at " + string(v) }
+
+// WaitEdge links a blocked actor to a synchronization object. AcquiredBy
+// is the last observed acquirer of a held mutex, or -1 if unknown. Go
+// allows another goroutine to unlock it.
+type WaitEdge struct {
+	Actor               int
+	Resource, Operation string
+	Reason              string
+	AcquiredBy          int
+	Since, LastNotify   int
+}
+
+func (e WaitEdge) String() string {
+	text := fmt.Sprintf("actor %d → %s %s", e.Actor, e.Operation, e.Resource)
+	if e.Reason != "" {
+		text += " (" + e.Reason + ")"
+	}
+	if e.AcquiredBy >= 0 {
+		text += fmt.Sprintf(" → last acquired by actor %d", e.AcquiredBy)
+	}
+	if e.Since != 0 {
+		text += fmt.Sprintf(" since step %d", e.Since)
+		if e.LastNotify < e.Since {
+			text += " (no signal or broadcast since wait)"
+		} else {
+			text += fmt.Sprintf(" (last notification at step %d)", e.LastNotify)
+		}
+	}
+	return text
+}
+
+// Event is one step in the diagnostic replay. Site describes the
+// selected frame immediately before the operation.
+type Event struct {
+	Step    int
+	Choice  Choice
+	Site    string
+	Changes []Change
+	Sync    []string
+	Causes  []int // earlier actor steps, observed writes and wakeups
+}
+
+// Change records how a field differed at the end of one step.
+type Change struct{ Field, Before, After string }

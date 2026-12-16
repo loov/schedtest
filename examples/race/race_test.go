@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
-	"github.com/loov/schedtest/model"
 )
 
 func TestGenerated(t *testing.T) {
@@ -26,7 +25,7 @@ func TestGenerated(t *testing.T) {
 	a := measure("generated", func() schedtest.Stats { return p.Test(t) })
 	b := measure("replay", func() schedtest.Stats { return p.Test(t, schedtest.Replay) })
 	start := time.Now()
-	m, err := model.Compile(PageHits)
+	m, err := schedtest.Compile(PageHits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +34,7 @@ func TestGenerated(t *testing.T) {
 	got := measure("model", func() schedtest.Stats { return m.Search(t, schedtest.Options{}) })
 	if m.CompiledBlocks > 0 {
 		t.Logf("%d compiled blocks", m.CompiledBlocks)
-		interp, err := (model.Config{Interpret: true}).Compile(PageHits)
+		interp, err := (schedtest.ModelConfig{Interpret: true}).Compile(PageHits)
 		if err != nil {
 			t.Fatal(err)
 		}

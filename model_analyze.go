@@ -1,0 +1,357 @@
+package schedtest
+
+import (
+	"fmt"
+	"go/token"
+	"go/types"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+type analysis struct {
+	globalFuncs  map[*ssa.Global]*ssa.Function
+	globals      []initializer
+	functions    []*ssa.Function
+	sharedMemory bool
+	interpret    bool
+	contexts     bool
+	box          map[*ssa.MakeInterface]int64
+	tables       []dispatch
+	hasBacking   bool
+	guarded      bool
+	inputs       []reflect.Value
+	invariant    *ssa.Function
+	timed        bool
+	children     int
+	yields       map[*ssa.Function]bool
+	replacements map[*ssa.Function]*ssa.Function
+}
+
+// Walk function operands as well as direct calls. This follows closures
+// registered as actors, invariants, timer callbacks and method values.
+func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
+	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	a.yields = map[*ssa.Function]bool{}
+	seen := map[*ssa.Function]bool{}
+	used := map[string]bool{}
+	var issues []string
+	var pointer types.Type
+	var visit func(*ssa.Function, []string)
+	visit = func(fn *ssa.Function, path []string) {
+		if seen[fn] {
+			return
+		}
+		seen[fn] = true
+		a.functions = append(a.functions, fn)
+		path = append(path, fn.RelString(root.Pkg.Pkg))
+		live := reachable(fn)
+		for _, block := range fn.Blocks {
+			if !live[block] {
+				continue
+			}
+			for _, ins := range block.Instrs {
+				if _, ok := ins.(*ssa.DebugRef); ok {
+					continue
+				}
+				report := func(msg string) {
+					pos := fn.Prog.Fset.Position(ins.Pos())
+					if !pos.IsValid() {
+						pos = fn.Prog.Fset.Position(fn.Pos())
+					}
+					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
+				}
+				if call, ok := ins.(ssa.CallInstruction); ok {
+					_, spawn := ins.(*ssa.Go)
+					name := intrinsic(call.Common().StaticCallee())
+					if spawn || name == "sync.WaitGroup.Go" || name == "context.AfterFunc" {
+						a.guarded = true
+						a.children = cfg.Goroutines
+						if a.children == 0 {
+							a.children = 8
+						}
+						if a.children < 1 || a.children > 1024 {
+							report("Goroutines must be between 1 and 1024")
+						}
+					}
+				}
+				if _, ok := ins.(*ssa.MakeChan); ok || channelOp(ins) {
+					a.hasBacking = true
+					a.guarded = true
+				}
+				if m, ok := ins.(*ssa.MakeMap); ok {
+					a.hasBacking = true
+					key, ok := m.Type().Underlying().(*types.Map).Key().Underlying().(*types.Basic)
+					if !ok || key.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+						report("map keys must be integers, strings or booleans")
+					}
+				}
+				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {
+					a.hasBacking = true
+					a.boxType(box)
+				}
+				if conv, ok := ins.(*ssa.Convert); ok {
+					if t := pointerCast(conv); t != nil {
+						if pointer != nil && !types.Identical(pointer, t) {
+							report("unsafe.Pointer conversions require a single pointer type")
+						}
+						pointer = t
+					}
+				}
+				if reason := unsupported(ins); reason != "" {
+					report(reason)
+				}
+				var operands [8]*ssa.Value
+				for _, op := range ins.Operands(operands[:0]) {
+					if op == nil {
+						continue
+					}
+					if global, ok := (*op).(*ssa.Global); ok {
+						load, ok := ins.(*ssa.UnOp)
+						if (!ok || load.Op != token.MUL) && !a.replacedReceiver(ins, global, cfg) || !a.global(global, cfg) {
+							report("unsupported mutable global " + global.String())
+						} else if target := a.globalFuncs[global]; target != nil {
+							visit(target, path)
+						}
+						continue
+					}
+					target, ok := (*op).(*ssa.Function)
+					if !ok {
+						continue
+					}
+					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure, root.Pkg, cfg) {
+						continue
+					}
+					if target.Pkg != nil && (len(cfg.Replace) > 0 || len(cfg.Yield) > 0) {
+						key, sig := boundary(target)
+						if slices.Contains(cfg.Yield, key) {
+							call, ok := ins.(*ssa.Call)
+							if !ok || call.Call.StaticCallee() != target || sig.Results().Len() != 0 || cfg.Replace[key] != "" {
+								report("yield requires a direct call with no results: " + key)
+							}
+							a.yields[target] = true
+							used[key] = true
+							continue
+						}
+						if name, ok := cfg.Replace[key]; ok {
+							used[key] = true
+							impl := root.Pkg.Func(name)
+							if impl == nil || !types.Identical(impl.Signature, sig) {
+								report(fmt.Sprintf("replacement %s for %s must have signature %s", name, key, sig))
+								continue
+							}
+							a.replacements[target] = impl
+							target = impl
+						}
+					}
+					name := intrinsic(target)
+					if strings.HasPrefix(name, "bits.") || name == "runtime.Gosched" {
+						if _, ok := ins.(*ssa.Defer); ok {
+							report("unsupported deferred call " + name)
+						}
+						continue
+					}
+					if strings.HasPrefix(name, "atomic.") || assertion(name) || name == "testing.common.Helper" {
+						continue
+					}
+					switch name {
+					case "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
+						a.guarded = true
+					case "errors.New", "errors.Join", "fmt.Errorf", "errors.Unwrap", "errors.Is":
+						a.hasBacking = true
+					case "context.AfterFunc", "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
+						a.hasBacking, a.contexts, a.guarded = true, true, true
+						if strings.HasPrefix(name, "context.WithTimeout") || strings.HasPrefix(name, "context.WithDeadline") {
+							a.timed = true
+						}
+					case "time.NewTimer", "time.After", "time.NewTicker", "time.Tick", "time.Ticker.Stop", "time.Ticker.Reset":
+						a.timed, a.guarded, a.hasBacking = true, true, true
+					case "time.Sleep", "time.AfterFunc":
+						a.timed = true
+					case "slices.Contains", "time.Time.Before", "time.Time.Add", "schedtest.InferLanes", "schedtest.Scratch", "schedtest.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
+						"sync.Mutex.TryLock", "sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.NewCond", "sync.Cond.Wait", "sync.Cond.Broadcast", "sync.Cond.Signal",
+						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant",
+						"schedtest.History.Begin", "schedtest.History.End", "schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose":
+					default:
+						buildPackage(target)
+						if len(target.Blocks) == 0 {
+							report("unsupported external call " + target.String())
+							continue
+						}
+						visit(target, path)
+					}
+					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "time.Timer.Stop" && name != "time.Ticker.Stop" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" && name != "sync.WaitGroup.Done" && name != "sync.RWMutex.Unlock" && name != "sync.RWMutex.RUnlock" {
+						report("unsupported deferred call " + name)
+					}
+				}
+			}
+		}
+	}
+	visit(root, nil)
+	a.invariant = invariant(root)
+	if a.invariant != nil {
+		visit(a.invariant, nil)
+	}
+	issues = append(issues, a.resolveMethods(root, visit)...)
+	for _, key := range cfg.Yield {
+		if !used[key] {
+			issues = append(issues, "unused yield for "+key)
+		}
+	}
+	for key := range cfg.Replace {
+		if !used[key] {
+			issues = append(issues, "unused replacement for "+key)
+		}
+	}
+	if len(issues) > 0 {
+		slices.Sort(issues)
+		return a, fmt.Errorf("model: %s", strings.Join(slices.Compact(issues), "\n"))
+	}
+	return a, nil
+}
+
+// The copied heap uses word offsets, so pointer arithmetic and
+// reinterpreting one object layout as another are invalid.
+func pointerCast(i *ssa.Convert) types.Type {
+	from, to := i.X.Type().Underlying(), i.Type().Underlying()
+	if to == types.Typ[types.UnsafePointer] {
+		from, to = to, from
+	}
+	if from == types.Typ[types.UnsafePointer] {
+		if ptr, ok := to.(*types.Pointer); ok {
+			return ptr
+		}
+	}
+	return nil
+}
+
+func unsupported(ins ssa.Instruction) string {
+	switch i := ins.(type) {
+	case *ssa.Range:
+		if _, ok := i.X.Type().Underlying().(*types.Map); ok {
+			return ""
+		}
+	case *ssa.Next:
+		if !i.IsString {
+			return ""
+		}
+	case *ssa.MakeMap, *ssa.MapUpdate, *ssa.Lookup, *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
+		*ssa.Jump, *ssa.If, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Store, *ssa.RunDefers:
+		return ""
+	case *ssa.MakeInterface:
+		return interfaceIssue(i)
+	case *ssa.TypeAssert:
+		return ""
+	case *ssa.UnOp:
+		return ""
+	case *ssa.Convert:
+		if pointerCast(i) != nil {
+			return ""
+		}
+		from, ok := i.X.Type().Underlying().(*types.Basic)
+		to, ok2 := i.Type().Underlying().(*types.Basic)
+		if ok && ok2 && from.Info()&types.IsInteger != 0 && to.Info()&types.IsInteger != 0 {
+			return ""
+		}
+	case *ssa.Go:
+		c := &i.Call
+		if b, ok := c.Value.(*ssa.Builtin); ok && b.Name() != "close" {
+			return "unsupported instruction " + ins.String()
+		}
+		if name := intrinsic(c.StaticCallee()); name != "" && name != "sync.WaitGroup.Done" && name != "sync.Mutex.Unlock" {
+			return "unsupported go call " + name + " (use a closure)"
+		}
+		return ""
+	case *ssa.Call, *ssa.Defer:
+		c := ins.(ssa.CallInstruction).Common()
+		if c.IsInvoke() {
+			if special(c.Value.Type()) == "sync.Locker" {
+				return "use a concrete mutex for Lock and Unlock"
+			}
+			if special(c.Value.Type()) == "context.Context" {
+				switch c.Method.Name() {
+				case "Done", "Err", "Deadline", "Value":
+				default:
+					return "unsupported context method " + c.Method.Name()
+				}
+				if _, ok := ins.(*ssa.Defer); ok {
+					return "unsupported deferred context method"
+				}
+			}
+			return ""
+		}
+		if b, ok := c.Value.(*ssa.Builtin); ok {
+			if _, deferred := ins.(*ssa.Defer); deferred && b.Name() != "close" {
+				return "unsupported deferred builtin " + b.Name()
+			}
+			switch b.Name() {
+			case "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max":
+			default:
+				return "unsupported builtin " + b.Name()
+			}
+		}
+		return ""
+	}
+	return "unsupported instruction " + ins.String()
+}
+
+func interfaceIssue(i *ssa.MakeInterface) string {
+	if special(i.Type()) == "context.Context" {
+		return "use a modeled context constructor"
+	}
+	if ptr, ok := i.X.Type().Underlying().(*types.Pointer); ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker" {
+		return ""
+	}
+	if special(i.Type()) == "sync.Locker" {
+		return "sync.Cond requires *sync.Mutex"
+	}
+	var uses []ssa.Instruction
+	for _, ref := range *i.Referrers() {
+		if _, debug := ref.(*ssa.DebugRef); !debug {
+			uses = append(uses, ref)
+		}
+	}
+	if len(uses) == 1 {
+		switch ref := uses[0].(type) {
+		case *ssa.Panic:
+			return ""
+		case *ssa.Store:
+			if assertion(varargCall(ref)) {
+				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
+					return ""
+				}
+				return "assertion arguments must be integers, strings or booleans"
+			}
+		}
+	}
+	if types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) {
+		return ""
+	}
+	return "unsupported interface conversion " + i.String()
+}
+
+// Variadic arguments are stored into a compiler-created array before
+// the call. Accept boxing only for a recognized consumer of that array.
+func varargCall(store *ssa.Store) string {
+	idx, ok := store.Addr.(*ssa.IndexAddr)
+	if !ok {
+		return ""
+	}
+	array, ok := idx.X.(*ssa.Alloc)
+	if !ok || array.Comment != "varargs" {
+		return ""
+	}
+	for _, ref := range *array.Referrers() {
+		if slice, ok := ref.(*ssa.Slice); ok {
+			for _, use := range *slice.Referrers() {
+				if call, ok := use.(*ssa.Call); ok {
+					return intrinsic(call.Call.StaticCallee())
+				}
+			}
+		}
+	}
+	return ""
+}

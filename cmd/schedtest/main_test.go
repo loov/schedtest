@@ -180,7 +180,6 @@ func TestCompiledOverlay(t *testing.T) {
 import (
  "testing"
  "github.com/loov/schedtest"
- "github.com/loov/schedtest/model"
 )
 type counter struct{n int}
 func scenario(s *schedtest.Scenario){
@@ -193,9 +192,9 @@ func scenario(s *schedtest.Scenario){
  })
 }
 func TestBlocks(t *testing.T){
- m,err:=model.Compile(scenario)
+ m,err:=schedtest.Compile(scenario)
  if err!=nil || m.CompiledBlocks==0 {t.Fatal(err,m.CompiledBlocks)}
- other,err:=(model.Config{Interpret:true}).Compile(scenario)
+ other,err:=(schedtest.ModelConfig{Interpret:true}).Compile(scenario)
  if err!=nil || other.CompiledBlocks!=0 {t.Fatal(err,other.CompiledBlocks)}
  if m.Search(t,schedtest.Options{})!=other.Search(t,schedtest.Options{}) {t.Fatal("different schedules")}
 }`,

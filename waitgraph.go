@@ -5,13 +5,7 @@ import (
 
 	"github.com/loov/layout"
 	"github.com/loov/layout/format/svg"
-	"github.com/loov/schedtest/internal/scheduler"
 )
-
-// WaitEdge links a blocked actor to a synchronization object. AcquiredBy
-// is the last observed acquirer of a held mutex, or -1 if unknown. Go
-// allows another goroutine to unlock it.
-type WaitEdge = scheduler.WaitEdge
 
 // WriteWaitGraph draws the observed wait relationships as SVG.
 // It writes nothing if no waits were observed.

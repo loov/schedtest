@@ -48,8 +48,8 @@ function also works. Check logs which runner it selects. A
 To force the interpreted runner, call
 `schedtest.ModelConfig{}.Check(t, setup)`.
 Allocate shared state in setup. Actors and callbacks can capture it.
-Put each inline scenario on its own line. `model.Both(t, setup)` from
-`github.com/loov/schedtest/model` runs the same setup in `native` and
+Put each inline scenario on its own line. `schedtest.Both(t, setup)`
+runs the same setup in `native` and
 `interpreted` subtests. Compare outcomes across the two runners. Their
 schedules have different steps.
 
@@ -135,7 +135,7 @@ for _, n := range []int{2, 3} {
 Inputs can contain integers, booleans, strings, arrays and structs.
 A pointer input copies its target into the model. If the pointer has an
 `Invariant() bool` method, the model checks it after each step.
-[See a struct example](../model/case_test.go). Use `schedtest.CompileCase`
+[See a struct example](../internal/modeltest/case_test.go). Use `schedtest.CompileCase`
 for direct control over the search.
 
 ## What runs
@@ -320,7 +320,7 @@ The limit is 64 calls. Recorded values can contain integers, booleans,
 strings, arrays and structs with exported fields. For an existing
 history, call `schedtest.Linearize` directly.
 
-See the [one-slot queue regression](../model/linear_test.go) for a
+See the [one-slot queue regression](../internal/modeltest/linear_test.go) for a
 poll that misses a completed send and a [native replay](replay.md#native-comparison).
 
 ## Reductions
@@ -351,11 +351,11 @@ with exhaustive execution.
 ### Indexed slices
 
 For one producer followed by three interchangeable readers, declare
-`model.Lanes(s, 1, readers)` at the end of setup. Actor 1 owns
+`schedtest.Lanes(s, 1, readers)` at the end of setup. Actor 1 owns
 `readers[0]`. Repeat the declaration for each parallel slice.
 
 If the readers run the same closure and directly index captured
-slices with the same loop variable, use `model.InferLanes(s, 1, 3)`
+slices with the same loop variable, use `schedtest.InferLanes(s, 1, 3)`
 instead. It rejects computed indices and uses of the index outside
 a subscript. Use `m.Explain(schedtest.Options{Symmetry: true})` to see
 which captures and slices the model recognized.
@@ -365,7 +365,7 @@ the actor's own ID. Other actors and checks must treat every permutation
 of workers and their data identically. Inference checks how the workers
 index the slices. It cannot prove that the entire program is symmetric.
 
-Only declare `model.Scratch(s, buf)` if every element is dead at every
+Only declare `schedtest.Scratch(s, buf)` if every element is dead at every
 scheduling point. The interpreter rejects reads before an overwrite in
 the current step, including reads through aliases. Checks run at a step
 boundary and cannot depend on scratch.

@@ -1,18 +1,75 @@
 package schedtest
 
-import (
-	"github.com/loov/schedtest/internal/scheduler"
-	"github.com/loov/schedtest/internal/snapshot"
-)
+import "math/bits"
 
 // LockState records whether a controlled mutex is locked.
-type LockState = snapshot.Mutex
+type LockState bool
+
+func (m LockState) Ready() int {
+	if m {
+		return 0
+	}
+	return 1
+}
+
+func (m *LockState) Lock() {
+	if *m {
+		panic("schedtest: blocked lock")
+	}
+	*m = true
+}
+
+func (m *LockState) Unlock() {
+	if !*m {
+		panic("schedtest: unlock of unlocked mutex")
+	}
+	*m = false
+}
 
 // Waiters records which actors are waiting for notification.
-type Waiters = snapshot.Waiters
+type Waiters uint64
 
-// Deadlock identifies an unfinished actor with no possible next step.
-type Deadlock = scheduler.Deadlock
+func (w *Waiters) Wait(m *LockState, id int) { m.Unlock(); *w |= 1 << id }
+
+func (w Waiters) Ready(m LockState, id int) int {
+	if w&(1<<id) != 0 {
+		return 0
+	}
+	return m.Ready()
+}
+
+func (w Waiters) Count(m LockState) int {
+	if !m {
+		panic("schedtest: Signal requires its mutex")
+	}
+	return bits.OnesCount64(uint64(w))
+}
+
+func (w *Waiters) Signal(m LockState, pick int) {
+	w.Count(m)
+	mask := *w
+	for range pick {
+		mask &= mask - 1
+	}
+	*w &^= mask & -mask
+}
+
+func (w *Waiters) Broadcast(m LockState) {
+	if !m {
+		panic("schedtest: Broadcast requires its mutex")
+	}
+	*w = 0
+}
+
+// Contains reports whether the actor is still waiting for notification.
+func (w Waiters) Contains(id int) bool { return w&(1<<id) != 0 }
+
+// Swap permutes waiter identities together with the corresponding frames.
+func (w *Waiters) Swap(i, j int) {
+	if w.Contains(i) != w.Contains(j) {
+		*w ^= 1<<i | 1<<j
+	}
+}
 
 // Snapshot returns the current lock state from a scheduler callback.
 func (m *Mutex) Snapshot() LockState { return LockState(m.locked) }

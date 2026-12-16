@@ -1,0 +1,636 @@
+package schedtest
+
+import (
+	"fmt"
+	"go/types"
+	"slices"
+	"time"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+func (v *vm) scratchSlice(x ssa.Value) {
+	if !v.setup || v.indexed == nil {
+		panic("declare Scratch after Lanes in setup")
+	}
+	base, n, _, size := v.slice(x)
+	if n > 0 {
+		v.indexed.scratch = append(v.indexed.scratch, object{base, n * size, nil})
+	}
+}
+
+// Serialized execution shares this write mask between transitions.
+// Value 0 denotes ordinary memory, 1 unreadable scratch and 2 written scratch.
+func (s *image) initScratch() {
+	l := s.indexed
+	if l == nil || len(l.scratch) == 0 {
+		return
+	}
+	s.scratchWords = make([]byte, s.fixedEnd)
+	for _, tmp := range l.scratch {
+		for _, c := range l.columns {
+			if tmp.base < c.base+c.size*int64(l.n) && c.base < tmp.base+tmp.size {
+				panic("Scratch overlaps Lanes")
+			}
+		}
+		for j := range tmp.size {
+			addr := tmp.base + j
+			if s.scratchWords[addr] != 0 {
+				panic("overlapping Scratch declarations")
+			}
+			s.scratchWords[addr] = 1
+		}
+	}
+}
+
+func (p *program) resetScratch() {
+	for _, tmp := range p.indexed.scratch {
+		for j := range tmp.size {
+			p.scratchWords[tmp.base+j] = 1
+		}
+	}
+}
+
+func (s *image) clearScratch() {
+	for _, tmp := range s.indexed.scratch {
+		for j := range tmp.size {
+			s.store(tmp.base+j, 0)
+		}
+	}
+}
+
+type lanes struct {
+	inferred string
+	scratch  []object
+	shared   []int64
+	captures []int64
+	first, n int
+	id       types.Type
+	columns  []object
+	frames   map[[2]int64]int64
+	classes  map[string]ModelState
+}
+
+func (v *vm) lanes(args []ssa.Value) {
+	if !v.setup {
+		panic("Lanes belongs in scenario setup")
+	}
+	first := int(v.eval(args[1]))
+	base, n, _, size := v.slice(args[2])
+	v.declareColumn(first, base, n, size, args[2].Type().Underlying().(*types.Slice).Elem())
+}
+func (v *vm) declareColumn(first int, base, n, size int64, elem types.Type) {
+	if n < 2 || first < 0 || first > len(v.actors)-int(n) {
+		panic("invalid actor range in Lanes")
+	}
+	l := v.indexed
+	if l == nil {
+		l = &lanes{first: first, n: int(n), frames: map[[2]int64]int64{}, classes: map[string]ModelState{}}
+		v.indexed = l
+	}
+	if l.first != first || l.n != int(n) {
+		panic("Lanes ranges must match")
+	}
+	for _, col := range l.columns {
+		if col.base < base+n*size && base < col.base+n*col.size {
+			panic("overlapping Lanes")
+		}
+	}
+	l.columns = append(l.columns, object{base, size, elem})
+}
+
+func (p *program) findCaptures(s *image) {
+	l := p.indexed
+	for addr := int64(1); addr < s.fixedEnd; addr++ {
+		private := false
+		for _, c := range l.columns {
+			private = private || addr >= c.base && addr < c.base+c.size*int64(l.n)
+		}
+		for _, c := range l.scratch {
+			private = private || addr >= c.base && addr < c.base+c.size
+		}
+		if !private {
+			l.shared = append(l.shared, addr)
+		}
+	}
+	// Only normalize a captured index when the same free variable in
+	// every closure holds that actor's position. Ordinary ints can also
+	// represent counts or offsets, so leave their registers untouched.
+	l.captures = make([]int64, l.n)
+	first := s.actors[l.first].clone()
+	if len(first.frames) != 1 {
+		return
+	}
+	f := first.frames[0]
+	for j, free := range f.fn.FreeVars {
+		ptr, ok := free.Type().(*types.Pointer)
+		if !ok || !types.Identical(ptr.Elem().Underlying(), types.Typ[types.Int]) {
+			continue
+		}
+		addrs := make([]int64, l.n)
+		for i := range l.n {
+			t := s.actors[l.first+i].clone()
+			if len(t.frames) != 1 || t.frames[0].fn != f.fn {
+				return
+			}
+			addr := t.frames[0].regs[j]
+			if addr <= 0 || addr >= s.fixedEnd || s.load(addr) != int64(i) {
+				break
+			}
+			addrs[i] = addr
+		}
+		if addrs[l.n-1] == 0 {
+			continue
+		}
+		if l.captures[0] != 0 {
+			panic("ambiguous actor indices in Lanes")
+		}
+		l.captures = addrs
+		if named, ok := ptr.Elem().(*types.Named); ok {
+			l.id = named
+		}
+	}
+}
+
+func (p *program) relative(t thread, index int) int64 {
+	if t.frameID == 0 {
+		return 0
+	}
+	l := p.indexed
+	k := [2]int64{t.frameID, int64(index)}
+	if id, ok := l.frames[k]; ok {
+		return id
+	}
+	local := t.clone()
+	for _, f := range local.frames {
+		for _, i := range f.keep[f.pc].slots {
+			if typ, ptr := f.types[i].Underlying().(*types.Pointer); ptr {
+				if special(typ.Elem()) == "github.com/loov/schedtest.Actor" {
+					if f.regs[i] == int64(l.first+index+1) {
+						f.regs[i] = int64(l.first + 1)
+					}
+					continue
+				}
+				x := f.regs[i]
+				if x != 0 && x == l.captures[index] {
+					f.regs[i] = l.captures[0]
+				}
+				for _, c := range l.columns {
+					if x >= c.base && x < c.base+int64(l.n)*c.size {
+						if (x-c.base)/c.size != int64(index) {
+							panic("actor points into another lane")
+						}
+						f.regs[i] = c.base + (x-c.base)%c.size
+					}
+				}
+			}
+			if l.id != nil && types.Identical(f.types[i], l.id) {
+				if f.regs[i] != int64(index) {
+					panic(fmt.Sprintf("actor %d holds another actor's index", index))
+				}
+				f.regs[i] = 0
+			}
+		}
+	}
+	p.save(&local)
+	l.frames[k] = local.frameID
+	return local.frameID
+}
+
+func (s *image) laneKey(index int) int64 {
+	l := s.indexed
+	t := s.actors[l.first+index]
+	var buf [24]int64
+	values := append(buf[:0], s.relative(t, index), boolWord(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, int64(t.variants))
+	for _, column := range l.columns {
+		for j := range column.size {
+			values = append(values, s.load(column.base+int64(index)*column.size+j))
+		}
+	}
+	return s.pack(values...)
+}
+
+type laneEntry struct {
+	s      *image
+	skip   uint64
+	known  bool
+	shared int64
+	ids    []int64
+	sorted []int64
+	spare  *image
+	saved  thread
+	actor  int
+	undo   []cell
+}
+
+func (s *image) unchangedLane(parent *laneEntry, i int) bool {
+	if parent == nil || parent.ids == nil || s.flat == nil {
+		return false
+	}
+	l := s.indexed
+	id := l.first + i
+	if compareThreads(s.actors[id], parent.s.actors[id]) != 0 {
+		return false
+	}
+	for _, col := range l.columns {
+		start := col.base + int64(i)*col.size
+		if !slices.Equal(s.flat[start:start+col.size], parent.s.flat[start:start+col.size]) {
+			return false
+		}
+	}
+	return true
+}
+
+func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
+	l := s.indexed
+	if len(s.objects) != s.fixed || len(s.timers) > 0 || s.failure != "" {
+		return nil
+	}
+	if e != nil {
+		e.ids = e.ids[:0]
+	}
+	for i := range l.n {
+		var key int64
+		if s.unchangedLane(parent, i) {
+			key = parent.ids[i]
+		} else {
+			key = s.laneKey(i)
+		}
+		if e != nil {
+			if slices.Contains(keys, key) {
+				e.skip |= 1 << (l.first + i)
+			}
+			e.ids = append(e.ids, key)
+		}
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	if e != nil {
+		e.sorted = append(e.sorted[:0], keys...)
+	}
+	var memory [128]int64
+	shared := memory[:0]
+	for i, t := range s.actors {
+		if i < l.first || i >= l.first+l.n {
+			shared = append(shared, t.frameID, boolWord(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, int64(t.variants))
+		}
+	}
+	shared = append(shared, s.now)
+	for _, addr := range l.shared {
+		shared = append(shared, s.load(addr))
+	}
+	id := s.pack(shared...)
+	if e != nil {
+		e.shared = id
+	}
+	return append(keys, id)
+}
+
+func (p *program) indexedReduction(m *Machine[ModelState]) {
+	l := p.indexed
+	p.findCaptures(p.images[m.Initial])
+	m.Canonical = func(id ModelState) ModelState {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		var buf [65]int64
+		key := p.key(p.images[id].orbitKey(nil, nil, buf[:0]))
+		if len(key) == 0 {
+			return id
+		}
+		if canon, ok := l.classes[string(key)]; ok {
+			return canon
+		}
+		p.retained += int64(len(key))
+		l.classes[string(key)] = id
+		return id
+	}
+	m.Representative = func(state ModelState, id int) bool {
+		i := id - l.first
+		if i <= 0 || i >= l.n {
+			return true
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		s := p.images[state]
+		if len(s.objects) != p.fixed || len(s.timers) > 0 {
+			return true
+		}
+		key := s.laneKey(i)
+		for j := range i {
+			if key == s.laneKey(j) {
+				return false
+			}
+		}
+		return true
+	}
+
+	m.symmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(l.scratch))
+	if l.inferred != "" {
+		m.symmetryReason += ", inferred " + l.inferred
+	}
+	if l.captures[0] != 0 {
+		m.symmetryReason += ", consecutive index captures"
+	}
+	if l.id != nil {
+		m.symmetryReason += ", live " + l.id.String() + " registers"
+	}
+	m.project = func(id ModelState) ModelState {
+		if len(l.scratch) == 0 {
+			return id
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		n := p.images[id].fork(-1)
+		n.clearScratch()
+		return n.freeze()
+	}
+	*m = m.Interchangeable(l.first, l.n)
+	m.bindSymmetricWalk(p.laneWalk)
+}
+
+// Only the recursion path needs runnable images. Intern the sorted lane
+// keys separately so a back edge never changes the active actor numbering.
+func (p *program) laneWalk() Machine[ModelState] {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	root := p.images[0].fork(-1)
+	if p.fixedEnd <= flatLimit {
+		mem := make([]int64, p.fixedEnd)
+		for addr := range p.fixedEnd {
+			mem[addr] = root.load(addr)
+		}
+		root.flat = mem
+	}
+	var work workspace
+	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks) == 0 && !p.interpret {
+		work.cache.byEntry = make(map[entryPoint][]transition)
+	}
+	return p.walkFrom(root, newOrbitSet(), &work)
+}
+
+// Fork only the current image. Each worker owns its path and undo log.
+// The program lock protects the common intern tables, cache and bitmap.
+func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine[ModelState] {
+	path := []laneEntry{{s: root}}
+	var keys [65]int64
+	root.orbitKey(&path[0], nil, keys[:0])
+	m := newModelMachine(len(root.actors))
+	// Every cached write first runs through put on a cache miss.
+	// Group corresponding lane fields so renaming actors cannot
+	// hide a write to an input of an earlier reduction.
+	l := p.indexed
+	m.startTogether = func() bool {
+		if work.cache.byEntry == nil || root.delay() != 0 || len(root.timers) != 0 || len(root.actors) > 64 {
+			return false
+		}
+		work.starts = make([]bool, len(root.flat))
+		work.changed = make([]bool, len(root.flat))
+		work.owner = make([]int, len(root.flat))
+		work.group = make([]int64, len(root.flat))
+		for addr := range work.group {
+			work.group[addr] = int64(addr)
+		}
+		for _, col := range l.columns {
+			for i := range l.n {
+				for j := range col.size {
+					addr := col.base + int64(i)*col.size + j
+					work.owner[addr] = l.first + i + 1
+					work.group[addr] = col.base + j
+				}
+			}
+		}
+		return true
+	}
+	m.startConflict = func() bool { return work.conflict }
+	m.forkWalk = func(d ModelState) Machine[ModelState] {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		copy := new(image)
+		work.fork(copy, path[d].s)
+		return p.walkFrom(copy, seen, work)
+	}
+	m.leave = func(d ModelState) {
+		e := &path[d]
+		if e.spare == nil {
+			return
+		}
+		e.s.actors[e.actor] = e.saved
+		for _, c := range e.undo {
+			e.s.flat[c.addr] = c.value
+		}
+		e.s, e.spare = e.spare, nil
+	}
+	m.Resume = func(d ModelState, c Choice) ModelState {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if int(d)+1 == len(path) {
+			path = append(path, laneEntry{s: new(image)})
+		}
+		e := &path[d+1]
+		e.skip = 0
+		n := e.s
+		prev := &path[d]
+		tr, k := work.lookup(prev.s, c)
+		index := c.Actor - p.indexed.first
+		effect := tr.effectFor(prev, index)
+		if effect != nil && effect.matches(prev, index) {
+			e.replay(prev, tr, effect, c.Actor, seen)
+			if work.starts != nil && !e.known {
+				work.preferLocal(e, c.Actor)
+			}
+			return d + 1
+		}
+		work.fork(n, prev.s)
+		var layout int64
+		if tr != nil {
+			tr.apply(n, c.Actor)
+		} else {
+			work.actor = c.Actor + 1
+			layout = work.step(n, prev.s, c, k)
+			if work.starts != nil && (c.Actor < 0 || len(n.timers) > 0) {
+				work.conflict = true
+			}
+			if work.starts != nil && int(d) < l.n {
+				if work.record == nil || n.failure != "" || n.actors[c.Actor].mutex == 0 || n.actors[c.Actor].gate != "lock" || len(n.objects) != n.fixed || !slices.Equal(n.flat, prev.s.flat) {
+					work.conflict = true
+				} else {
+					for _, addr := range work.record.touched {
+						if addr >= int64(len(work.starts)) {
+							work.conflict = true
+							break
+						}
+						work.starts[work.group[addr]] = true
+						work.owner[addr] = 0
+					}
+				}
+			}
+		}
+		key := n.orbitKey(e, prev, keys[:0])
+		if key == nil {
+			e.ids = nil
+			e.known = seen.snapshot(append([]byte{0}, n.snapshotKey(layout)...))
+		} else {
+			if effect != nil {
+				*effect = laneEffect{prev.shared, prev.lane(index), e.shared, e.lane(index)}
+			}
+			e.known = seen.visit(p, key)
+		}
+		return d + 1
+	}
+	m.seenOnResume = func(d ModelState) bool { return path[d].known }
+	m.Representative = func(d ModelState, i int) bool {
+		if work.starts != nil && int(d) < l.n {
+			return i == l.first+int(d)
+		}
+		return path[d].skip&(1<<i) == 0
+	}
+	m.Offer = func(d ModelState, i int) (string, int) {
+		s := path[d].s
+		if s.flat == nil || p.guarded || p.hasBacking {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+		}
+		return s.offer(i)
+	}
+	m.Check = func(d ModelState) error {
+		if work.conflict {
+			return fmt.Errorf("actor entry depends on mutable state")
+		}
+		if path[d].known {
+			return nil
+		}
+		return path[d].s.checkError()
+	}
+	m.Terminal = func(d ModelState) error { return path[d].s.terminal() }
+	m.storage = func() (int64, int64, int64) {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.retained, seen.bytes, work.cache.payload
+	}
+	m.StorageBytes = func() int64 { a, b, c := m.storage(); return a + b + c }
+	if p.timed {
+		m.Delay = func(d ModelState) time.Duration {
+			// A paged heap refers to the shared page table. Checking
+			// ticker receivers may also inspect saved continuations.
+			s := path[d].s
+			if s.flat == nil || p.guarded || p.hasBacking {
+				p.mu.Lock()
+				defer p.mu.Unlock()
+			}
+			return s.delay()
+		}
+	}
+	return m
+}
+
+func (e *laneEntry) lane(index int) int64 {
+	if index < 0 || index >= len(e.ids) {
+		return 0
+	}
+	return e.ids[index]
+}
+
+func (tr *transition) effectFor(prev *laneEntry, index int) *laneEffect {
+	if tr == nil || !tr.local || prev.ids == nil {
+		return nil
+	}
+	// After checking every input, a lane-only write gives the same
+	// successor lane even when unrelated shared data changed.
+	if tr.private {
+		effect := &tr.effect[0]
+		if effect.lane == prev.lane(index) {
+			effect.shared, effect.nextShared = prev.shared, prev.shared
+		}
+		return effect
+	}
+	return &tr.effect[(prev.shared^prev.lane(index))%int64(len(tr.effect))]
+}
+
+func (effect *laneEffect) matches(prev *laneEntry, index int) bool {
+	return effect.shared == prev.shared && effect.lane == prev.lane(index)
+}
+
+// A visited successor needs no runnable image. Materialize the thread
+// and its writes only when the search will descend into this branch.
+func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, actor int, seen *orbitSet) {
+	p := prev.s.program
+	e.sorted = slices.Grow(e.sorted[:0], len(prev.sorted)+1)
+	e.sorted = append(e.sorted, prev.sorted...)
+	if effect.lane != effect.nextLane {
+		replaceSorted(e.sorted, effect.lane, effect.nextLane)
+	}
+	e.shared = effect.nextShared
+	e.known = seen.visit(p, append(e.sorted, e.shared))
+	if e.known {
+		return
+	}
+	e.ids = append(e.ids[:0], prev.ids...)
+	if effect.lane != 0 {
+		e.ids[actor-p.indexed.first] = effect.nextLane
+	}
+	// The parent cannot run while this branch is active. Borrow its
+	// image until Leave and save just the overwritten cells and actor.
+	e.spare, e.s = e.s, prev.s
+	e.actor, e.saved = actor, e.s.actors[actor]
+	e.undo = e.undo[:0]
+	for _, c := range tr.writes {
+		e.undo = append(e.undo, cell{c.addr, e.s.flat[c.addr]})
+	}
+	tr.apply(e.s, actor)
+	for i, id := range e.ids {
+		if slices.Contains(e.ids[:i], id) {
+			e.skip |= 1 << (p.indexed.first + i)
+		}
+	}
+}
+
+// Only one lane changed. Shift the intervening run, keeping duplicates.
+func replaceSorted(ids []int64, old, next int64) {
+	i, _ := slices.BinarySearch(ids, old)
+	for i > 0 && ids[i-1] > next {
+		ids[i] = ids[i-1]
+		i--
+	}
+	for i+1 < len(ids) && ids[i+1] < next {
+		ids[i] = ids[i+1]
+		i++
+	}
+	ids[i] = next
+}
+
+// A read-only critical section that parks at the same mutex leaves
+// every other actor's options unchanged. Its own next lock will block
+// under exactly the same conditions. Move it first if no other actor
+// can change the inputs. A later conflicting write restarts the search.
+// Requiring an increase in the sorted key excludes cycles made solely
+// of these forced steps.
+func (w *workspace) preferLocal(e *laneEntry, actor int) {
+	s := e.s
+	index := actor - s.indexed.first
+	if index < 0 || index >= len(e.ids) {
+		return
+	}
+	t := &s.actors[actor]
+	if t.mutex == 0 || t.cond != 0 || t.gate != "lock" || s.flat[t.mutex] != 0 {
+		return
+	}
+	tr, _ := w.lookup(s, Choice{Actor: actor})
+	if tr == nil || len(tr.writes) != 0 || tr.next.mutex != t.mutex || tr.next.gate != "lock" || tr.next.cond != 0 {
+		return
+	}
+	effect := tr.effectFor(e, index)
+	if effect == nil || !effect.matches(e, index) || effect.nextLane <= effect.lane {
+		return
+	}
+	for _, c := range tr.inputs {
+		if c.addr != t.mutex && (w.changed[w.group[c.addr]] || w.owner[c.addr] != 0 && w.owner[c.addr] != actor+1) {
+			return
+		}
+	}
+	for _, c := range tr.inputs {
+		if c.addr != t.mutex {
+			w.starts[w.group[c.addr]] = true
+		}
+	}
+	e.skip = ^(uint64(1) << actor)
+}

@@ -28,8 +28,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // StorageStats estimates retained payload in bytes. It excludes map
@@ -79,10 +77,6 @@ type Stats struct {
 	States      int  // distinct states recorded by the search
 	Complete    bool // false for a limited, failed or single-schedule run
 }
-
-// Choice identifies one scheduled operation. Actor is the zero-based
-// registration index, or -1 for a clock advance of Delay.
-type Choice = scheduler.Choice
 
 // Search calls setup once per path, starts the actors and fails t on the
 // first error. The failure includes the steps that led to it.

@@ -6,8 +6,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-
-	"github.com/loov/schedtest/internal/model"
 )
 
 // History records call intervals. Share one history across the actors
@@ -71,11 +69,10 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	if step == nil {
 		return Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
 	}
-	p, err := model.Config(cfg).Compile(source, append([]reflect.Value{reflect.ValueOf([]Operation[I, O]{})}, extra...)...)
+	m, err := cfg.compile(source, append([]reflect.Value{reflect.ValueOf([]Operation[I, O]{})}, extra...)...)
 	if err != nil {
 		return Machine[ModelState]{}, err
 	}
-	m := modelMachine(p)
 	check := func(calls []Operation[I, O]) error {
 		_, err := Linearize(initial, calls, step)
 		if err != nil {
@@ -83,13 +80,14 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 		}
 		return nil
 	}
+	p := m.model
 	m.native = func(t *testing.T, f *Failure) (NativeReplay, error) {
 		h := new(History[I, O])
 		return nativeRunner(p, cfg, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
 	}
-	m.Terminal = linearTerminal(p, initial, step, cfg.Reference)
-	ref := p.Reference
-	p.Reference = func() model.Machine {
+	m.Terminal = linearTerminal(m, initial, step, cfg.Reference)
+	ref := p.fullCopy
+	p.fullCopy = func() Machine[ModelState] {
 		plan := ref()
 		plan.Terminal = linearTerminal(plan, initial, step, true)
 		return plan
@@ -101,7 +99,7 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 // ends before another invocation has only one possible position. Stop
 // at the first overlap, where guessing an order would lose alternatives.
 type linearPrefix[S comparable, I any, O comparable] struct {
-	buffer model.HistoryBuffer
+	buffer historyBuffer
 	calls  []Operation[I, O]
 	states []S
 }
@@ -128,7 +126,7 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 	return nil
 }
 
-func linearTerminal[S comparable, I any, O comparable](plan model.Machine, initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
+func linearTerminal[S comparable, I any, O comparable](plan Machine[ModelState], initial S, step func(S, I) (S, O), reference bool) func(ModelState) error {
 	pool := sync.Pool{New: func() any { return new(linearPrefix[S, I, O]) }}
 	return func(state ModelState) error {
 		if err := plan.Terminal(state); err != nil {
@@ -136,7 +134,7 @@ func linearTerminal[S comparable, I any, O comparable](plan model.Machine, initi
 		}
 		p := pool.Get().(*linearPrefix[S, I, O])
 		defer pool.Put(p)
-		common := plan.Operations(state, reflect.ValueOf(&p.calls).Elem(), &p.buffer)
+		common := plan.model.operations(state, reflect.ValueOf(&p.calls).Elem(), &p.buffer)
 		var err error
 		if reference {
 			_, err = Linearize(initial, p.calls, step)

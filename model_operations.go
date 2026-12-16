@@ -1,0 +1,134 @@
+package schedtest
+
+import (
+	"fmt"
+	"reflect"
+	"slices"
+)
+
+// The first word counts events. Each group of four records an invocation,
+// response, input and output. Intern the whole sequence so two states with
+// different histories cannot merge before the terminal check.
+func (v *vm) operation(args []int64) int64 {
+	addr := args[0]
+	if addr == 0 || addr != v.historyAddr {
+		panic("use the history passed to CompileLinear")
+	}
+	data := append(v.parts[:0], v.values[v.get(addr)]...)
+	if len(data) == 0 {
+		data = append(data, 0)
+	}
+	data[0]++
+	var id int64
+	if len(args) == 2 {
+		id = int64(len(data) / 4)
+		if id == 64 {
+			panic("history exceeds 64 calls")
+		}
+		data = append(data, data[0], 0, args[1], 0)
+	} else {
+		id = args[1]
+		if id < 0 || id >= int64(len(data)/4) || data[4*id+2] != 0 {
+			panic("invalid history index")
+		}
+		data[4*id+2], data[4*id+4] = data[0], args[2]
+	}
+	v.parts = data
+	v.put(addr, v.pack(data...))
+	return id
+}
+
+func historyWidth(t reflect.Type) int {
+	switch t.Kind() {
+	case reflect.Array:
+		return t.Len() * historyWidth(t.Elem())
+	case reflect.Struct:
+		if t.NumField() == 0 {
+			return 1
+		}
+		n := 0
+		for field := range t.Fields() {
+			field := field
+			if !field.IsExported() {
+				panic("history fields must be exported")
+			}
+			n += historyWidth(field.Type)
+		}
+		return n
+	case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return 1
+	default:
+		panic(fmt.Sprintf("unsupported history value %s", t))
+	}
+}
+
+// historyBuffer keeps the previous immutable record for one checker.
+// Equal packed words denote equal inputs and results within this program.
+type historyBuffer struct{ previous []int64 }
+
+func (p *program) operations(state ModelState, out reflect.Value, buf *historyBuffer) int {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	data := p.values[p.images[state].load(p.historyAddr)]
+	n := len(data) / 4
+	common := 0
+	for common < min(out.Len(), n) {
+		offset := 1 + 4*common
+		if !slices.Equal(buf.previous[offset:offset+4], data[offset:offset+4]) {
+			break
+		}
+		common++
+	}
+	buf.previous = data
+	out.Grow(max(0, n-out.Len()))
+	out.SetLen(n)
+	for i := common; i < n; i++ {
+		op := out.Index(i)
+		op.SetZero()
+		entry := data[1+4*i:]
+		op.Field(0).SetInt(entry[0])
+		op.Field(1).SetInt(entry[1])
+		p.unpackOperation(op.Field(2), entry[2])
+		p.unpackOperation(op.Field(3), entry[3])
+	}
+	return common
+}
+
+func (p *program) unpackOperation(dst reflect.Value, x int64) {
+	if x == 0 {
+		return
+	}
+	data := []int64{x}
+	if historyWidth(dst.Type()) > 1 {
+		data = p.values[x]
+	}
+	var decode func(reflect.Value)
+	decode = func(v reflect.Value) {
+		switch v.Kind() {
+		case reflect.Struct:
+			if v.NumField() == 0 {
+				data = data[1:]
+				return
+			}
+			for _, field := range v.Fields() {
+				decode(field)
+			}
+			return
+		case reflect.Array:
+			for i := range v.Len() {
+				decode(v.Index(i))
+			}
+			return
+		case reflect.Bool:
+			v.SetBool(data[0] != 0)
+		case reflect.String:
+			v.SetString(p.text[data[0]])
+		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			v.SetInt(data[0])
+		default:
+			v.SetUint(uint64(data[0]))
+		}
+		data = data[1:]
+	}
+	decode(dst)
+}

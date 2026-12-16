@@ -23,7 +23,7 @@ func nativeFile(file *ast.File) bool {
 
 // Replace only the callee and opening parenthesis. The receiver and
 // arguments still run exactly once, in order, before the entry gate.
-// Leaving line numbers intact also lets model.Test find inline scenarios.
+// Leaving line numbers intact also lets schedtest.Check find inline scenarios.
 func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 	imports := map[string]string{}
 	for _, spec := range file.Imports {

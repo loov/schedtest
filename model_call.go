@@ -1,0 +1,574 @@
+package schedtest
+
+import (
+	"fmt"
+	"go/types"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+func intrinsic(fn *ssa.Function) string {
+	if fn != nil {
+		base := fn
+		if orig := fn.Origin(); orig != nil {
+			base = orig
+		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "github.com/loov/schedtest" {
+			if recv := base.Signature.Recv(); recv != nil {
+				if ptr, ok := recv.Type().(*types.Pointer); ok && special(ptr.Elem()) == "github.com/loov/schedtest.History" {
+					return "schedtest.History." + base.Name()
+				}
+			} else {
+				switch base.Name() {
+				case "Lanes", "Scratch", "InferLanes":
+					return "schedtest." + base.Name()
+				}
+			}
+		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Contains" {
+			if t, ok := fn.Signature.Params().At(1).Type().Underlying().(*types.Basic); ok && t.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
+				return "slices.Contains"
+			}
+		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync/atomic" {
+			return atomicName(base)
+		}
+	}
+	if fn == nil || fn.Pkg == nil {
+		return ""
+	}
+	pkg := fn.Pkg.Pkg.Path()
+	if pkg == "errors" && (fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && fn.Name() == "Errorf" {
+		return pkg + "." + fn.Name()
+	}
+	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
+		return "bits." + fn.Name()
+	}
+	if pkg == "runtime" && fn.Name() == "Gosched" {
+		return "runtime.Gosched"
+	}
+	if pkg != "context" && pkg != "testing" && pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
+		return ""
+	}
+	if pkg == "github.com/loov/schedtest" {
+		pkg = "schedtest"
+	}
+	if recv := fn.Signature.Recv(); recv != nil {
+		t := recv.Type()
+		if ptr, ok := t.(*types.Pointer); ok {
+			t = ptr.Elem()
+		}
+		pkg += "." + t.(*types.Named).Obj().Name()
+	}
+	if strings.HasPrefix(pkg, "schedtest") && pkg != "schedtest.Scenario" && pkg != "schedtest.Actor" && pkg != "schedtest.History" {
+		return ""
+	}
+	return pkg + "." + fn.Name()
+}
+
+func (v *vm) sentinel(g *ssa.Global) int64 {
+	if g.Pkg.Pkg.Path() == "context" {
+		if g.Name() == "Canceled" {
+			return canceled
+		}
+		if g.Name() == "DeadlineExceeded" {
+			return deadlineExceeded
+		}
+	}
+	if id, ok := v.sentinels[g]; ok {
+		return id
+	}
+	id := int64(len(v.sentinels) + 1)
+	v.sentinels[g] = id
+	return id
+}
+
+func isSentinel(g *ssa.Global) bool {
+	if !types.Identical(g.Type().Underlying().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
+		return false
+	}
+	if g.Pkg.Pkg.Path() == "context" && (g.Name() == "Canceled" || g.Name() == "DeadlineExceeded") {
+		return true
+	}
+	known := g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF"
+	if init := g.Pkg.Func("init"); init != nil {
+		for _, block := range init.Blocks {
+			for _, ins := range block.Instrs {
+				if store, ok := ins.(*ssa.Store); ok && store.Addr == g {
+					if call, ok := store.Val.(*ssa.Call); ok {
+						fn := call.Call.StaticCallee()
+						known = fn != nil && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "errors" && fn.Name() == "New"
+					}
+				}
+			}
+		}
+	}
+	return known
+}
+
+func (v *vm) builtin(name string, args []ssa.Value) int64 {
+	x := args[0]
+	if _, ok := x.Type().Underlying().(*types.Map); ok {
+		addr := v.eval(x)
+		switch name {
+		case "len":
+			return int64(len(v.entries(addr)) / 2)
+		case "clear":
+			if addr != 0 {
+				v.mapWrite(addr, 0, mapAll(addr))
+			}
+		case "delete":
+			v.update(x, args[1], nil)
+		default:
+			panic("unsupported map builtin")
+		}
+		return 0
+	}
+	switch name {
+	case "close":
+		v.closeChannel(v.eval(x))
+		return 0
+	case "len", "cap":
+		if _, ok := x.Type().Underlying().(*types.Chan); ok {
+			a := v.eval(x)
+			if v.timerChannel(a) {
+				return 0
+			}
+			if a == 0 {
+				return 0
+			}
+			if name == "len" {
+				return v.get(a + 2)
+			}
+			return v.get(a)
+		}
+		if b, ok := x.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsString != 0 {
+			return int64(len(v.text[v.eval(x)]))
+		}
+		_, n, c, _ := v.slice(x)
+		if name == "cap" {
+			return c
+		}
+		return n
+	case "clear":
+		base, n, _, size := v.slice(x)
+		for i := range n * size {
+			v.put(base+i, 0)
+		}
+		return 0
+	case "append", "copy":
+		dst, n, c, size := v.slice(x)
+		src, m, _, _ := v.slice(args[1])
+		start := int64(0)
+		if name == "copy" {
+			m = min(n, m)
+		} else {
+			start = n
+			if m > c-n {
+				c = max(n+m, 2*c)
+				if c > maxWords/size {
+					panic("append exceeds model allocation limit")
+				}
+				a := v.allocate(c*size, x.Type().Underlying().(*types.Slice).Elem())
+				for i := range n * size {
+					v.put(a+i, v.get(dst+i))
+				}
+				dst = a
+			}
+		}
+		values := make([]int64, m*size)
+		for i := range values {
+			values[i] = v.get(src + int64(i))
+		}
+		for i, item := range values {
+			v.put(dst+start*size+int64(i), item)
+		}
+		if name == "copy" {
+			return m
+		}
+		if m == 0 {
+			return v.eval(x)
+		}
+		return v.pack(dst, n+m, c)
+	case "min", "max":
+		y := v.eval(x)
+		for _, a := range args[1:] {
+			if name == "min" {
+				y = min(y, v.eval(a))
+			} else {
+				y = max(y, v.eval(a))
+			}
+		}
+		return y
+	}
+	panic("unsupported builtin " + name)
+}
+
+func (v *vm) lock(addr int64) bool {
+	if addr == 0 || addr >= stackBase {
+		panic("expected shared mutex")
+	}
+	// Parking records only a local intent. The guard and the resumed
+	// acquisition read the mutex, so they conflict with a release.
+	if !v.setup && v.park("lock", 1) {
+		v.t.mutex = addr
+		return true
+	}
+	if v.get(addr) != 0 {
+		panic("mutex already locked")
+	}
+	v.note("lock", addr)
+	v.put(addr, 1)
+	return false
+}
+
+func (v *vm) unlock(addr int64) {
+	if v.get(addr) == 0 {
+		panic("unlock of unlocked mutex")
+	}
+	v.note("unlock", addr)
+	v.put(addr, 0)
+}
+
+func (v *vm) park(label string, n int) bool {
+	if v.setup || v.check {
+		panic("scheduling point outside actor: " + label)
+	}
+	if v.resuming {
+		v.resuming = false
+		return false
+	}
+	v.t.gate = label
+	v.t.variants = n
+	return true
+}
+
+func conditionCode(name string) opcode {
+	switch name {
+	case "sync.Cond.Wait":
+		return wait
+	case "sync.Cond.Signal":
+		return signal
+	case "sync.Cond.Broadcast":
+		return broadcast
+	}
+	return slow
+}
+
+func (v *vm) condition(kind opcode, addr int64) bool {
+	if addr == 0 {
+		panic("nil condition variable")
+	}
+	if v.tracking != nil {
+		// Waiting and notifying both change the waiter set.
+		v.tracking.Write |= resourceBit(addr)
+	}
+	if kind == wait {
+		mu := v.get(addr)
+		if mu <= 0 || mu >= v.size {
+			panic("expected shared condition mutex")
+		}
+		if v.park("reacquire", 1) {
+			v.unlock(mu)
+			v.note("wait", addr)
+			v.t.mutex, v.t.cond = mu, addr
+			return true
+		}
+		v.note("lock", mu)
+		v.put(mu, 1)
+		return false
+	}
+	if kind == signal {
+		if v.park("signal", 1) {
+			v.t.signal = addr
+			return true
+		}
+		v.note("signal", addr)
+	} else {
+		v.note("broadcast", addr)
+	}
+	// A notification reads and updates other continuations.
+	if v.work != nil {
+		v.work.record = nil
+	}
+	// Visit waiters in the same actor order used by offer. A signal
+	// selects one waiter by rank and a broadcast wakes them all.
+	skip := v.variant
+	for id := range v.actors {
+		if v.actors[id].cond != addr {
+			continue
+		}
+		if kind == signal && skip > 0 {
+			skip--
+			continue
+		}
+		if v.log != nil {
+			v.log.wake(id)
+		}
+		v.actors[id].cond = 0
+		if kind == signal {
+			break
+		}
+	}
+	return false
+}
+
+// Leave the caller at the call instruction until a result is available.
+// A wait releases the mutex once. Resuming the same instruction takes it.
+func (v *vm) call(i *ssa.Call) bool {
+	c := &i.Call
+	f := v.t.top()
+	done := func(x int64) bool {
+		f.regs[f.ops[f.pc].dst] = x
+		f.pc++
+		return false
+	}
+	if b, ok := c.Value.(*ssa.Builtin); ok {
+		return done(v.builtin(b.Name(), c.Args))
+	}
+	if c.IsInvoke() {
+		if c.Method.Name() == "Error" && types.Identical(c.Value.Type(), types.Universe.Lookup("error").Type()) {
+			x := v.eval(c.Value)
+			if x >= -stackBase || x < errorTag {
+				return done(v.str(v.errorText(x)))
+			}
+		}
+		if special(c.Value.Type()) == "context.Context" {
+			if c.Method.Name() == "Value" {
+				return done(v.contextValue(v.eval(c.Value), v.eval(c.Args[0])))
+			}
+			return done(v.contextMethod(v.eval(c.Value), c.Method.Name()))
+		}
+		fn, args := v.method(c)
+		v.invoke(fn, args...)
+		return false
+	}
+	if special(c.Value.Type()) == "context.CancelFunc" {
+		v.cancel(v.eval(c.Value), 0)
+		return done(0)
+	}
+	if special(c.Value.Type()) == "context.CancelCauseFunc" {
+		v.cancel(v.eval(c.Value), v.eval(c.Args[0]))
+		return done(0)
+	}
+	name := f.ops[f.pc].call
+	if name == "testing.common.Helper" {
+		return done(0)
+	}
+	if assertion(name) {
+		v.failure = fmt.Sprintf("%s: %s", v.t.site(), v.assertionMessage(name, c.Args))
+		v.violation = true
+		return true
+	}
+	var buf [6]int64
+	a := v.arguments(buf[:0], c.Args)
+	if strings.HasPrefix(name, "bits.") {
+		return done(v.bits(name, a))
+	}
+	if strings.HasPrefix(name, "atomic.") {
+		x, parked := v.atomic(name, a)
+		if parked {
+			return true
+		}
+		return done(x)
+	}
+	switch name {
+	case "":
+		fn := v.eval(c.Value)
+		if v.stopFunc(fn) {
+			return done(v.stopContext(fn))
+		}
+		v.invoke(fn, a...)
+		return false
+	case "slices.Contains":
+		base, n, _, _ := v.slice(c.Args[0])
+		for j := range n {
+			if v.get(base+j) == a[1] {
+				return done(1)
+			}
+		}
+		return done(0)
+	case "errors.New":
+		return done(v.newError(a[0], false, nil))
+	case "errors.Is":
+		return done(boolWord(v.errorIs(a[0], a[1])))
+	case "errors.Unwrap":
+		if a[0] < errorTag && v.get(errorTag-a[0]+1) == 1 {
+			return done(v.get(errorTag - a[0] + 2))
+		}
+		return done(0)
+	case "errors.Join", "fmt.Errorf":
+		return done(v.combineErrors(name, c.Args))
+	case "context.Background":
+		return done(-1)
+	case "context.TODO":
+		return done(-2)
+	case "context.WithValue":
+		return done(v.withValue(a[0], a[1], a[2]))
+	case "context.WithoutCancel":
+		return done(v.wrapContext(a[0], 0, 0))
+	case "context.AfterFunc":
+		return done(v.afterContext(a[0], a[1]))
+	case "context.Cause":
+		return done(v.contextMethod(a[0], "Cause"))
+	case "context.WithCancel", "context.WithCancelCause":
+		return done(v.newContext(a[0], 0, 0))
+	case "context.WithTimeoutCause":
+		return done(v.newContext(a[0], v.deadline(a[1]), a[2]))
+	case "context.WithDeadlineCause":
+		return done(v.newContext(a[0], max(1, a[1]), a[2]))
+	case "context.WithTimeout":
+		return done(v.newContext(a[0], v.deadline(a[1]), 0))
+	case "context.WithDeadline":
+		return done(v.newContext(a[0], max(1, a[1]), 0))
+	case "time.Time.Before":
+		return done(boolWord(a[0] < a[1]))
+	case "time.Time.Add":
+		return done(a[0] + a[1])
+	case "schedtest.Scratch":
+		v.scratchSlice(c.Args[1])
+	case "schedtest.InferLanes":
+		v.inferLanes(int(a[1]), int(a[2]))
+	case "schedtest.Lanes":
+		v.lanes(c.Args)
+	case "schedtest.Scenario.Go", "schedtest.Scenario.Group":
+		if !v.setup {
+			panic("register actors during setup")
+		}
+		count := int64(1)
+		if len(a) == 4 {
+			count = a[2]
+		}
+		if count <= 0 || count > 1024 {
+			panic("invalid group size")
+		}
+		if count > 1 {
+			v.groups = append(v.groups, group{len(v.actors), len(v.actors) + int(count)})
+		}
+		label := a[1]
+		fn := a[len(a)-1]
+		if name == "schedtest.Scenario.Go" && v.text[label] == "" {
+			label = v.str(fmt.Sprintf("actor%d", len(v.actors)))
+		}
+		if fn == 0 {
+			panic("nil actor")
+		}
+		for index := range count {
+			entry := v.text[label]
+			if name == "schedtest.Scenario.Group" {
+				entry = fmt.Sprintf("%s[%d]", entry, index)
+			}
+			v.entryLabels = append(v.entryLabels, entry)
+			child := vm{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
+			child.invoke(fn, int64(len(v.actors)+1))
+			v.actors = append(v.actors, *child.t)
+		}
+	case "schedtest.History.Begin", "schedtest.History.End":
+		return done(v.operation(a))
+	case "schedtest.Scenario.Invariant":
+		if !v.setup {
+			panic("register invariants during setup")
+		}
+		v.checks = append(v.checks, a[1])
+		pos := v.t.top().position()
+		v.checkSites = append(v.checkSites, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
+	case "schedtest.Actor.Index":
+		return done(a[0] - 1)
+	case "schedtest.Actor.Step", "schedtest.Actor.Choose":
+		n := 1
+		if len(a) == 3 {
+			n = int(a[2])
+		}
+		if n < 1 {
+			panic("invalid choice count")
+		}
+		if v.park(v.text[a[1]], n) {
+			return true
+		}
+		if len(a) == 3 {
+			return done(v.variant)
+		}
+		return done(1)
+	case "runtime.Gosched":
+		if !v.setup && v.park("yield", 1) {
+			return true
+		}
+		return done(0)
+	case "time.Sleep":
+		if v.tracking != nil {
+			v.tracking.Write |= clockBit
+		}
+		if a[0] > 0 && v.park("wake", 1) {
+			v.t.wake = v.deadline(a[0])
+			return true
+		}
+	case "sync.WaitGroup.Go":
+		v.add(a[0], 1)
+		v.spawn(a[1], nil, a[0])
+		done(0)
+		if !v.setup {
+			v.t.gate, v.t.variants = "spawn", delivered
+			return true
+		}
+		return false
+	case "sync.WaitGroup.Add":
+		v.add(a[0], a[1])
+	case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+		v.release(name, a[0])
+	case "sync.WaitGroup.Wait":
+		if v.guard(a[0], "WaitGroup.Wait", groupWait) {
+			return true
+		}
+	case "sync.RWMutex.Lock":
+		if v.guard(a[0], "RWMutex.Lock", writeLock) {
+			return true
+		}
+		v.put(a[0], -1)
+	case "sync.RWMutex.RLock":
+		if v.guard(a[0], "RWMutex.RLock", readLock) {
+			return true
+		}
+		v.put(a[0], v.get(a[0])+1)
+	case "sync.Once.Do":
+		if v.guard(a[0], "Once.Do", onceDo) {
+			return true
+		}
+		if v.get(a[0]) == 0 {
+			v.put(a[0], 1)
+			v.invoke(a[1])
+			return false
+		}
+	case "sync.Mutex.TryLock":
+		if !v.setup && v.park("try lock", 1) {
+			return true
+		}
+		if v.get(a[0]) != 0 {
+			return done(0)
+		}
+		v.put(a[0], 1)
+		v.note("lock", a[0])
+		return done(1)
+	case "sync.Mutex.Lock":
+		if v.lock(a[0]) {
+			return true
+		}
+	case "sync.Mutex.Unlock":
+		v.unlock(a[0])
+	case "sync.NewCond":
+		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
+		v.put(cond, a[0])
+		return done(cond)
+	case "sync.Cond.Wait", "sync.Cond.Signal", "sync.Cond.Broadcast":
+		if v.condition(conditionCode(name), a[0]) {
+			return true
+		}
+	default:
+		if strings.HasPrefix(name, "time.") {
+			return done(v.clock(name, a))
+		}
+		panic(fmt.Sprintf("unsupported call %s", name))
+	}
+	return done(0)
+}

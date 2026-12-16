@@ -15,16 +15,7 @@ import (
 	"text/tabwriter"
 	"unicode"
 	"unicode/utf8"
-
-	"github.com/loov/schedtest/internal/scheduler"
 )
-
-// Event is one step in the diagnostic replay. Site describes the
-// selected frame immediately before the operation.
-type Event = scheduler.Event
-
-// Change records how a field differed at the end of one step.
-type Change = scheduler.Change
 
 func (f *Failure) reproducer() []Choice {
 	if f.Shorter != nil {

@@ -1,0 +1,110 @@
+package schedtest
+
+import (
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// Error nodes have identity. Store the message, a signed child count
+// (negative for Join) and links to the underlying errors.
+const errorTag int64 = -2 * stackBase
+
+func (v *vm) newError(msg int64, join bool, children []int64) int64 {
+	n := int64(len(children))
+	a := v.backingStore(2+n, errorStorage, nil)
+	v.put(a, msg)
+	if join {
+		n = -n
+	}
+	v.put(a+1, n)
+	for i, c := range children {
+		v.put(a+2+int64(i), c)
+	}
+	return errorTag - a
+}
+
+func (v *vm) errorText(x int64) string {
+	switch x {
+	case canceled:
+		return "context canceled"
+	case deadlineExceeded:
+		return "context deadline exceeded"
+	case 0:
+		panic("nil error")
+	}
+	if x < errorTag {
+		return v.text[v.get(errorTag-x)]
+	}
+	for g, id := range v.sentinels {
+		if id != x {
+			continue
+		}
+		if g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
+			return "EOF"
+		}
+		if init := g.Pkg.Func("init"); init != nil {
+			for _, b := range init.Blocks {
+				for _, ins := range b.Instrs {
+					if st, ok := ins.(*ssa.Store); ok && st.Addr == g {
+						if c, ok := st.Val.(*ssa.Call); ok && intrinsic(c.Call.StaticCallee()) == "errors.New" {
+							if str, ok := c.Call.Args[0].(*ssa.Const); ok {
+								return v.text[v.constant(str)]
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	panic("error text unavailable for opaque error")
+}
+
+func (v *vm) errorIs(err, target int64) bool {
+	if err == target {
+		return true
+	}
+	if err == 0 || target == 0 {
+		return false
+	}
+	if err >= errorTag {
+		if err < -stackBase {
+			panic("custom error matching is unsupported")
+		}
+		return false
+	}
+	a := errorTag - err
+	n := v.get(a + 1)
+	for i := range max(n, -n) {
+		if v.errorIs(v.get(a+2+i), target) {
+			return true
+		}
+	}
+	return false
+}
+
+func (v *vm) combineErrors(name string, args []ssa.Value) int64 {
+	base, n, _, _ := v.slice(args[len(args)-1])
+	if name == "fmt.Errorf" {
+		format := v.text[v.eval(args[0])]
+		before, after, ok := strings.Cut(format, "%w")
+		if n != 1 || !ok || strings.Contains(before+after, "%") {
+			panic("fmt.Errorf requires a single %w")
+		}
+		x := v.get(base)
+		msg := before + v.errorText(x) + after
+		return v.newError(v.str(msg), false, []int64{x})
+	}
+	var parts []string
+	var children []int64
+	for i := range n {
+		if x := v.get(base + i); x != 0 {
+			parts = append(parts, v.errorText(x))
+			children = append(children, x)
+		}
+	}
+	if len(children) == 0 {
+		return 0
+	}
+	return v.newError(v.str(strings.Join(parts, "\n")), true, children)
+}

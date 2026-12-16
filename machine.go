@@ -7,24 +7,16 @@ import (
 	"slices"
 	"testing"
 	"time"
-
-	"github.com/loov/schedtest/internal/scheduler"
 )
 
 // ErrStorageLimit means the machine exceeded Options.MaxBytes.
 var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 
-// Access uses one bit per resource to track reads and writes through
-// the next scheduling point. Include every variant and any effects on
-// other actors' readiness. Set Unknown if the list may be incomplete.
-// Set Probe to check both orders with Resume instead. This requires
-// side-effect-free transitions, as for DynamicOrder.
-type Access = scheduler.Access
-
 // Machine explores schedules by copying Snapshot, which holds the shared state and
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[Snapshot comparable] struct {
+	model          *program
 	native         replayFunc
 	symmetryReason string
 	project        func(Snapshot) Snapshot
@@ -346,7 +338,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 		}
 		var independent, probe uint64
 		if x.opts.PartialOrder && c.Actor >= 0 {
-			independent, probe = scheduler.Sleep(state, actor, sleep, x.machine.Access)
+			independent, probe = sleepSet(state, actor, sleep, x.machine.Access)
 		} else if x.opts.DynamicOrder && actor >= 0 {
 			probe = sleep
 		}

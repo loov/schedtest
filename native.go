@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/loov/schedtest/internal/model"
 )
 
 // NativeReplay describes one replay with the real Go implementation.
@@ -35,7 +33,7 @@ func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeRepl
 
 type replayFunc func(*testing.T, *Failure) (NativeReplay, error)
 
-func nativeRunner(p model.Machine, cfg ModelConfig, setup func(*Scenario), finish func() error) replayFunc {
+func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish func() error) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
 		var result NativeReplay
 		for key := range cfg.Replace {
@@ -46,20 +44,20 @@ func nativeRunner(p model.Machine, cfg ModelConfig, setup func(*Scenario), finis
 		if cfg.SharedMemory {
 			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")
 		}
-		if p.Dynamic {
+		if p.children != 0 {
 			return result, fmt.Errorf("schedtest: native projection does not control dynamic goroutines")
 		}
 		var deadlock Deadlock
-		if p.Delay != nil || errors.As(f.Cause, &deadlock) {
+		if p.timed || errors.As(f.Cause, &deadlock) {
 			return result, fmt.Errorf("schedtest: native projection does not support timers or deadlocks")
 		}
 		// Use the full-copy runner for projection. A mismatch here
 		// precedes any differences introduced by the native runtime.
-		ref := p.Reference()
+		ref := p.fullCopy()
 		var route []Choice
 		state := ref.Initial
 		for i, c := range f.reproducer() {
-			if c.Actor < 0 || c.Actor >= p.Actors {
+			if c.Actor < 0 || c.Actor >= ref.Actors {
 				return result, unavailable(i, c)
 			}
 			label, n := ref.Offer(state, c.Actor)
@@ -67,7 +65,7 @@ func nativeRunner(p model.Machine, cfg ModelConfig, setup func(*Scenario), finis
 				return result, unavailable(i, c)
 			}
 			c.Label = label
-			if native, visible := ref.NativeStep(state, c.Actor); visible {
+			if native, visible := ref.model.nativeStep(state, c.Actor); visible {
 				c.Label = native
 				route = append(route, c)
 			}

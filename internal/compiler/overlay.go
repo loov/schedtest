@@ -11,8 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/gosource"
-	"github.com/loov/schedtest/internal/model"
 )
 
 // TestOverlay prepares a go test -overlay file in the caller's temporary
@@ -146,7 +146,7 @@ func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) 
 		if err != nil {
 			return err
 		}
-		code, n, err := model.Generate(pkg.Dir, paths)
+		code, n, err := schedtest.GenerateBlocks(pkg.Dir, paths)
 		if err != nil {
 			return err
 		}

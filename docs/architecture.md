@@ -17,9 +17,8 @@ a test. Compilation fixes the scenario, while each search chooses its
 own bounds and reductions. State IDs belong to one machine.
 
 Use `Test` for native execution with explicit scheduling points. Its
-error-returning counterpart is the package function `Explore`. The
-`model` package keeps the symmetry declarations, the two-runner `Both`
-helper and older wrappers such as `model.Test` that call these functions.
+error-returning counterpart is the package function `Explore`. Use
+`Both` to run a scenario in separate native and interpreted subtests.
 
 ## Execution
 
@@ -31,13 +30,13 @@ in `machine.go`.
 | --- | --- | --- |
 | Native | Go inside a synctest bubble | Start a new bubble and replay the prefix |
 | Generated | Code emitted by schedgen | Copy a Go value or undo journaled writes |
-| Interpreted | The SSA interpreter in model | Select a saved state ID |
+| Interpreted | The SSA interpreter in schedtest | Select a saved state ID |
 
 Keep choice numbering, replay, failure formatting and search options
 shared. A machine supplies its own step locations and can supply field
 changes for opaque snapshots. Both source tools use `internal/gosource`
-for build selection and package imports. The native runner has no SSA
-dependency.
+for build selection and package imports. The native runner executes
+Go code directly.
 
 ## Why keep three runners?
 
@@ -128,7 +127,7 @@ changes only the nodes from the element to the root.
 
 Use `go test . -fuzz FuzzReductions` to check value machines with changing
 resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
-comparisons. Use `go test ./model -fuzz FuzzCopiedProgram` to vary
+comparisons. Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.
 
@@ -148,7 +147,7 @@ inputs or a path budget. The reference runner bypasses the optimized
 register instructions. Both runners share the SSA front end and
 synchronization rules.
 
-Run `go test ./model -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
+Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
 compare native Go, generated plans, full copies, interpreted registers
 and compiled blocks on small programs. Each input builds a test binary.
 The test compares observable traces and checks that all five runners

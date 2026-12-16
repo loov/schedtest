@@ -1,0 +1,191 @@
+package schedtest
+
+import (
+	"fmt"
+	"slices"
+)
+
+// Only diagnostic replay records synchronization. Keeping the replay
+// heap in allocation order gives every resource a stable address.
+type history struct {
+	event    *Event
+	writes   map[int64]int
+	reads    map[[2]int64]int
+	last     map[int]int
+	locks    map[int64]int
+	releases map[int64]int
+	woken    map[int]int
+	waits    map[int]int
+	signals  map[int64]int
+}
+
+func (s *image) resource(addr int64) string {
+	for _, obj := range s.objects {
+		if addr < obj.base || addr >= obj.base+obj.size {
+			continue
+		}
+		name := s.labels[obj.base]
+		if name == "" {
+			name = fmt.Sprintf("heap[%d]", obj.base)
+		}
+		off := addr - obj.base
+		n := width(obj.elem)
+		if obj.size > n {
+			name += fmt.Sprintf("[%d]", off/n)
+		}
+		suffix, _ := fieldAt(obj.elem, off%n)
+		return fmt.Sprintf("%s%s@%d", name, suffix, addr)
+	}
+	return fmt.Sprintf("heap[%d]", addr)
+}
+
+func (s *image) note(action string, addr int64) {
+	h := s.log
+	if h == nil {
+		return
+	}
+	e := h.event
+	id := e.Choice.Actor
+	switch action {
+	case "read", "write":
+		key := [2]int64{int64(id), addr}
+		last := h.writes[addr]
+		desc := action + " " + s.resource(addr)
+		if action == "read" {
+			h.reads[key] = e.Step
+			if last > 0 {
+				desc += fmt.Sprintf(" from step %d", last)
+			}
+		} else {
+			if read := h.reads[key]; read > 0 && last > read {
+				desc += fmt.Sprintf(" (read at step %d, overwritten at step %d)", read, last)
+				h.after(read)
+				h.after(last)
+			}
+			delete(h.reads, key)
+		}
+		e.Sync = append(e.Sync, desc)
+		return
+	case "lock":
+		h.after(h.releases[addr])
+		h.locks[addr] = id
+	case "unlock":
+		h.releases[addr] = e.Step
+		delete(h.locks, addr)
+	case "wait":
+		h.waits[id] = e.Step
+	case "signal", "broadcast":
+		h.signals[addr] = e.Step
+	}
+	e.Sync = append(e.Sync, action+" "+s.resource(addr))
+}
+
+func (h *history) after(step int) {
+	if step > 0 && step < h.event.Step && !slices.Contains(h.event.Causes, step) {
+		h.event.Causes = append(h.event.Causes, step)
+	}
+}
+
+func (h *history) wake(id int) {
+	h.after(h.waits[id])
+	h.woken[id] = h.event.Step
+	h.event.Sync = append(h.event.Sync, fmt.Sprintf("wake actor %d", id))
+}
+
+func (p *program) history(events []Event) []WaitEdge {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	s := p.images[0].copyAll()
+	s.log = &history{
+		reads: map[[2]int64]int{}, writes: map[int64]int{}, last: map[int]int{}, locks: map[int64]int{}, releases: map[int64]int{},
+		woken: map[int]int{}, waits: map[int]int{}, signals: map[int64]int{},
+	}
+	for i := range events {
+		s.log.event = &events[i]
+		c := events[i].Choice
+		if c.Actor >= 0 {
+			s.log.after(s.log.last[c.Actor])
+			s.log.last[c.Actor] = events[i].Step
+			s.log.after(s.log.woken[c.Actor])
+			delete(s.log.woken, c.Actor)
+			_, n := s.offer(c.Actor)
+			if n <= c.Variant {
+				return nil
+			}
+		}
+		s.advance(c)
+		if s.failure != "" {
+			break
+		}
+	}
+	var edges []WaitEdge
+	for id, t := range s.actors {
+		edge := WaitEdge{Actor: id, AcquiredBy: -1}
+		switch {
+		case t.variants == communication:
+			if _, n := s.offer(id); n != 0 {
+				continue
+			}
+			cases, _ := s.parked(&t).endpoints()
+			for _, op := range cases {
+				edge.Operation = "receive"
+				if op.send {
+					edge.Operation = "send"
+				}
+				edge.Resource = "nil channel"
+				edge.Reason = "a nil channel never becomes ready"
+				if op.addr != 0 {
+					edge.Resource = fmt.Sprintf("channel at %d", op.addr)
+					capacity, n := s.load(op.addr), s.load(op.addr+2)
+					switch {
+					case capacity == 0 && op.send:
+						edge.Reason = "no waiting receiver"
+					case capacity == 0:
+						edge.Reason = "no waiting sender"
+					default:
+						edge.Reason = fmt.Sprintf("buffer holds %d of %d values", n, capacity)
+					}
+				}
+				edges = append(edges, edge)
+			}
+			continue
+		case t.variants < 0 && t.mutex != 0 && !s.ready(&t):
+			edge.Resource = s.resource(t.mutex)
+			edge.Operation = t.gate
+			n := s.load(t.mutex)
+			switch t.variants {
+			case groupWait:
+				edge.Reason = fmt.Sprintf("counter is %d", n)
+			case onceDo:
+				edge.Reason = "another actor is running the initializer"
+			case readLock:
+				if n < 0 {
+					edge.Reason = "writer holds the lock"
+				} else {
+					edge.Reason = "writer is queued"
+				}
+			case writeLock:
+				if n < 0 {
+					edge.Reason = "writer holds the lock"
+				} else {
+					edge.Reason = fmt.Sprintf("%d active read locks", n)
+				}
+			}
+		case t.cond != 0:
+			edge.Resource = s.resource(t.cond)
+			edge.Operation = "Cond.Wait"
+			edge.Since = s.log.waits[id]
+			edge.LastNotify = s.log.signals[t.cond]
+		case t.variants > 0 && t.mutex != 0 && s.load(t.mutex) != 0:
+			edge.Resource = s.resource(t.mutex)
+			edge.Operation = "Mutex.Lock"
+			if owner, ok := s.log.locks[t.mutex]; ok {
+				edge.AcquiredBy = owner
+			}
+		default:
+			continue
+		}
+		edges = append(edges, edge)
+	}
+	return edges
+}

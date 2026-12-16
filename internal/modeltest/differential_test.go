@@ -1,0 +1,274 @@
+package modeltest
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/loov/schedtest"
+)
+
+// Compare the visible steps. The model also schedules function entry,
+// lock acquisition and wakeups, so raw actor schedules need not match.
+func compare(t *testing.T, setup func(*schedtest.Scenario), want string, deadline time.Duration) {
+	t.Helper()
+	m, err := schedtest.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var traces map[string]bool
+	opts := schedtest.Options{Exhaustive: true, Trace: func(path []schedtest.Choice) {
+		var trace string
+		for _, c := range path {
+			if strings.HasPrefix(c.Label, "out/") {
+				trace += fmt.Sprintf("%d:%s ", c.Actor, c.Label)
+			}
+		}
+		traces[trace] = true
+	}}
+	traces = map[string]bool{}
+	_, nativeErr := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		setup(s)
+		if deadline > 0 {
+			start := time.Now()
+			s.Delay = func() time.Duration { return deadline - time.Since(start) }
+		}
+	}, opts)
+	native := traces
+	traces = map[string]bool{}
+	_, modelErr := m.Explore(opts)
+	if want != "" {
+		for _, err := range []error{nativeErr, modelErr} {
+			if err == nil || !strings.Contains(err.Error(), want) {
+				t.Fatalf("expected %q, got %v", want, err)
+			}
+		}
+		return
+	}
+	if nativeErr != nil || modelErr != nil {
+		t.Fatalf("native %v, copied %v", nativeErr, modelErr)
+	}
+	if len(native) == 0 || native[""] || deadline > 0 && len(native) != 2 {
+		t.Fatal("missing observations")
+	}
+	for path := range native {
+		if !traces[path] {
+			t.Fatalf("native trace %q missing from %v", path, traces)
+		}
+	}
+}
+
+func handoff(s *schedtest.Scenario) {
+	q := &queue{mu: new(sync.Mutex)}
+	q.ready.L = q.mu
+	s.Go("consumer", func(a *schedtest.Actor) {
+		a.Step("start")
+		v, err := q.pop()
+		if err == errEmpty && v == 0 {
+			a.Step("out/empty")
+		} else if err == nil && v == 1 {
+			a.Step("out/one")
+		} else {
+			panic("pop")
+		}
+	})
+	s.Go("producer", func(a *schedtest.Actor) {
+		n := a.Choose("item", 2)
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		q.data = []int{n}
+		q.ready.Signal()
+	})
+}
+
+func timerStatus(s *schedtest.Scenario) {
+	s.Go("clock", func(a *schedtest.Actor) {
+		a.Step("start")
+		timer := time.AfterFunc(time.Hour, func() { panic("stopped timer ran") })
+		if !timer.Stop() || timer.Reset(time.Hour) || !timer.Stop() {
+			panic("timer status")
+		}
+		a.Step("out/stopped")
+	})
+}
+
+func timerExpiry(s *schedtest.Scenario) {
+	var fired bool
+	var mu sync.Mutex
+	time.AfterFunc(time.Second, func() { mu.Lock(); fired = true; mu.Unlock() })
+	s.Go("watch", func(a *schedtest.Actor) {
+		a.Step("start")
+		mu.Lock()
+		done := fired
+		mu.Unlock()
+		if done {
+			a.Step("out/expired")
+		} else {
+			a.Step("out/pending")
+		}
+	})
+}
+
+func broken(s *schedtest.Scenario) {
+	var count, writes int
+	s.Group("writer", 2, func(a *schedtest.Actor) {
+		a.Step("read")
+		old := count
+		a.Step("write")
+		count = old + 1
+		writes++
+	})
+	s.Invariant(func() bool { return count == writes })
+}
+
+func TestDifferential(t *testing.T) {
+	compare(t, handoff, "", 0)
+	compare(t, timerStatus, "", 0)
+	compare(t, timerExpiry, "", time.Second)
+	compare(t, broken, "invariant", 0)
+}
+
+// Compile small programs with the host compiler as an independent oracle.
+// Project each schedule to its two user steps and eight result bits.
+func FuzzCopiedProgram(f *testing.F) {
+	f.Add(uint8(2), uint8(7))
+	f.Add(uint8(5), uint8(18))
+	f.Fuzz(func(t *testing.T, op, k uint8) {
+		root, err := filepath.Abs("../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := t.TempDir()
+		operator := []string{"+", "-", "^", "|", "&", "*"}[op%6]
+		src := fmt.Sprintf(probe, operator, k, 1+op%3, 1+k%3, 2+k%4)
+		mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
+		sums, err := os.ReadFile("../../go.sum")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for path, data := range map[string]string{"go.mod": mod, "go.sum": string(sums), "probe_test.go": src} {
+			if err := os.WriteFile(filepath.Join(dir, path), []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("go", "test", "-mod=mod", "-count=1", ".")
+		cmd.Dir = dir
+		if data, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s\n%s", err, data, src)
+		}
+	})
+}
+
+const probe = `package probe
+import ("testing";"maps";"sync";"time";"github.com/loov/schedtest")
+func calc(x uint8)(y uint8){defer func(){y++}();return x %s %d}
+func setup(s *schedtest.Scenario){
+ buf:=make([]uint8,3)
+ alias:=buf[1:]
+ s.Group("worker",2,func(a *schedtest.Actor){
+  i:=a.Choose("read",2)
+  p:=&alias[i]
+  old:=*p
+  a.Step("write")
+  *p=calc(old+uint8(i))
+ })
+ s.Go("observe",func(a *schedtest.Actor){
+  a.Step("sample")
+  v:=buf[1]^buf[2]
+  label:=""
+  for range 8{if v&1==0{label+="0"}else{label+="1"};v>>=1}
+  a.Step(label)
+ })
+}
+func timed(s *schedtest.Scenario){
+ var mu sync.Mutex
+ c:=sync.NewCond(&mu)
+ var data []uint8
+ delay:=time.Duration(%d)
+ timer:=time.AfterFunc(delay,func(){
+  mu.Lock()
+  defer mu.Unlock()
+  data=make([]uint8,%d)
+  data[0]=calc(1)
+  c.Broadcast()
+ })
+ s.Go("reset",func(*schedtest.Actor){
+  time.Sleep(time.Duration(%d))
+  timer.Reset(delay)
+ })
+ s.Go("read",func(*schedtest.Actor){
+  mu.Lock()
+  defer mu.Unlock()
+  for data==nil{c.Wait()}
+  if data[0]!=calc(1){panic("changed")}
+ })
+}
+func TestTimed(t *testing.T){
+ m,err:=(schedtest.ModelConfig{Compare:true}).Compile(timed)
+ if err!=nil{t.Fatal(err)}
+ if _,err:=m.Explore(schedtest.Options{});err!=nil{t.Fatal(err)}
+}
+func TestProbe(t *testing.T){
+ m,err:=schedtest.Compile(setup);if err!=nil{t.Fatal(err)}
+ traces:=map[string]bool{}
+ opts:=schedtest.Options{Exhaustive:true,Trace:func(path []schedtest.Choice){
+  var key string
+  for _,c:=range path{if c.Label=="read"||c.Label=="write"||c.Label=="sample" {key+=string(rune('a'+c.Actor*2+c.Variant))}else if len(c.Label)==8{key+=c.Label}}
+  traces[key]=true
+ }}
+ if _,err:=schedtest.Explore(t,setup,opts);err!=nil{t.Fatal(err)}
+ want:=traces;traces=map[string]bool{}
+ if _,err:=m.Explore(opts);err!=nil{t.Fatal(err)}
+ if !maps.Equal(want,traces){t.Fatalf("native %%d, model %%d",len(want),len(traces))}
+}`
+
+func TestPlainActors(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		var n int
+		s.Group("add", 2, func(*schedtest.Actor) {
+			mu.Lock()
+			defer mu.Unlock()
+			n++
+		})
+		s.Go("check", func(*schedtest.Actor) {
+			mu.Lock()
+			defer mu.Unlock()
+			if n > 2 {
+				panic("too many increments")
+			}
+		})
+	}
+	native := schedtest.Test(t, setup)
+	if native.Runs != 6 {
+		t.Fatal(native)
+	}
+	copied := schedtest.ModelConfig{}.Check(t, setup, schedtest.VerifyReductions())
+	if !copied.Complete || copied.Steps <= native.Steps {
+		t.Fatal(copied)
+	}
+}
+
+func TestUnnamed(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {})
+		s.Go("", func(a *schedtest.Actor) { a.Step("write") })
+	}
+	if got := schedtest.Test(t, setup); got.Runs != 3 {
+		t.Fatal(got)
+	}
+	m, err := schedtest.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"actor0", "actor1"} {
+		if label, _ := m.Offer(m.Initial, i); label != want {
+			t.Fatal(label)
+		}
+	}
+}
