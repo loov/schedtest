@@ -7,7 +7,7 @@ import (
 )
 
 func TestReplayPrefix(t *testing.T) {
-	if stats := schedtest.Test(t, newCounter(), schedtest.WithOptions(schedtest.Options{Schedule: "0,1,0,1"})); stats.Complete || stats.Steps != 4 {
+	if stats := schedtest.Test(t, newPageHits(), schedtest.WithOptions(schedtest.Options{Schedule: "0,1,0,1"})); stats.Complete || stats.Steps != 4 {
 		t.Fatal(stats)
 	}
 }

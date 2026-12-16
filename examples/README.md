@@ -7,7 +7,7 @@ directives.
 
 | Example | What it shows |
 | --- | --- |
-| [race](race/race_sched_test.go) | A lost update between four writers, explored by all three runners |
+| [race](race/race_sched_test.go) | Request handlers losing page hits, explored by all three runners |
 | [counter](counter/counter_sched_test.go) | An actor keeping a local variable across a pause, and a machine built by hand |
 | [ledger](ledger/ledger_sched_test.go) | An existing method called as one atomic step |
 | [barrier](barrier/task_sched_test.go) | A wait group, a reader-writer lock and atomics |

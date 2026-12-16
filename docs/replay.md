@@ -100,7 +100,7 @@ if errors.As(err, &failure) {
 `Path` holds the original schedule. If the search found a shorter one
 or a schedule of the same length with fewer actor switches,
 `Shorter` holds it. Use `Cause` to inspect the underlying error. See
-[TestShorter](../examples/race/race_test.go) for a replay of the result.
+[TestLostHit](../examples/race/race_test.go) for a replay of the result.
 
 - `failure.WriteHTML(w)` writes a standalone report. It links fields to
   their last observed changes and can include private test data.
@@ -113,10 +113,10 @@ or a schedule of the same length with fewer actor switches,
   last observed acquirer. Go permits a different goroutine to unlock
   it. A condition has no owner. Inspect `failure.WaitFor` for the step
   where the actor waited and the last signal or broadcast.
-- `failure.WriteRegression(w, "counter", "TestLostUpdate", "newCounter")`
+- `failure.WriteRegression(w, "race", "TestLostHit", "newPageHits")`
   writes a test for a new `_test.go` file. The zero-argument constructor
   must recreate the inputs and checks.
-- `failure.WriteScenario(w, "counter", "TestLostUpdate", "twoWriters", cfg)`
+- `failure.WriteScenario(w, "race", "TestLostHit", "PageHits", cfg)`
   writes a test for a package-level scenario. It embeds the model
   settings and reduced schedule. Keep the setup and any replacement
   functions in the test package.

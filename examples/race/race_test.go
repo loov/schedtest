@@ -13,7 +13,7 @@ import (
 )
 
 func TestGenerated(t *testing.T) {
-	p := newCounter()
+	p := newPageHits()
 	measure := func(name string, run func() schedtest.Stats) schedtest.Stats {
 		start := time.Now()
 		st := run()
@@ -26,7 +26,7 @@ func TestGenerated(t *testing.T) {
 	a := measure("generated", func() schedtest.Stats { return schedtest.Test(t, p) })
 	b := measure("replay", func() schedtest.Stats { return schedtest.Test(t, p, schedtest.Replay) })
 	start := time.Now()
-	m, err := model.Compile(Counter)
+	m, err := model.Compile(PageHits)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestGenerated(t *testing.T) {
 	got := measure("model", func() schedtest.Stats { return m.Search(t, schedtest.Options{}) })
 	if m.CompiledBlocks > 0 {
 		t.Logf("%d compiled blocks", m.CompiledBlocks)
-		interp, err := (model.Config{Interpret: true}).Compile(Counter)
+		interp, err := (model.Config{Interpret: true}).Compile(PageHits)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -49,39 +49,39 @@ func TestGenerated(t *testing.T) {
 	}
 }
 
-func BenchmarkCounter(b *testing.B) {
-	p := newCounter()
+func BenchmarkPageHits(b *testing.B) {
+	p := newPageHits()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{})
 	}
 }
 
-func TestShorter(t *testing.T) {
-	p := newCounter()
-	p.Check = func(s counterState) error {
-		if s.World.count != s.World.writes {
-			return schedtest.Violation("lost update")
+func TestLostHit(t *testing.T) {
+	p := newPageHits()
+	p.Check = func(s pageHitsState) error {
+		if s.World.hits != s.World.served {
+			return schedtest.Violation("lost hit")
 		}
 		return nil
 	}
 	_, err := p.Explore(schedtest.Options{})
 	var f *schedtest.Failure
-	if !errors.As(err, &f) || len(f.Shorter) != 6 || !strings.Contains(f.Details, "increment race_sched_test.go:") || !strings.Contains(f.Details, "World.count=") {
+	if !errors.As(err, &f) || len(f.Shorter) != 6 || !strings.Contains(f.Details, "handler race_sched_test.go:") || !strings.Contains(f.Details, "World.hits=") {
 		t.Fatal(err)
 	}
 	_, err = p.Explore(schedtest.Options{Schedule: schedtest.Schedule(f.Shorter)})
-	if !errors.Is(err, schedtest.Violation("lost update")) {
+	if !errors.Is(err, schedtest.Violation("lost hit")) {
 		t.Fatal(err)
 	}
 }
 
 func TestSymmetry(t *testing.T) {
-	p := newCounter()
+	p := newPageHits()
 	var outcomes [5]bool
-	p.Check = func(s counterState) error {
-		if s.World.writes == 4 {
-			outcomes[s.World.count] = true
+	p.Check = func(s pageHitsState) error {
+		if s.World.served == 4 {
+			outcomes[s.World.hits] = true
 		}
 		return nil
 	}
@@ -92,7 +92,7 @@ func TestSymmetry(t *testing.T) {
 }
 
 func BenchmarkSymmetry(b *testing.B) {
-	p := newCounter()
+	p := newPageHits()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{Symmetry: true})
@@ -100,11 +100,11 @@ func BenchmarkSymmetry(b *testing.B) {
 }
 
 func TestPartialOrder(t *testing.T) {
-	p := newCounter()
-	var seen map[counterState]bool
-	p.Check = func(s counterState) error { seen[s] = true; return nil }
-	explore := func(o schedtest.Options) (map[counterState]bool, schedtest.Stats) {
-		seen = make(map[counterState]bool)
+	p := newPageHits()
+	var seen map[pageHitsState]bool
+	p.Check = func(s pageHitsState) error { seen[s] = true; return nil }
+	explore := func(o schedtest.Options) (map[pageHitsState]bool, schedtest.Stats) {
+		seen = make(map[pageHitsState]bool)
 		st := p.Search(t, o)
 		return seen, st
 	}
@@ -117,7 +117,7 @@ func TestPartialOrder(t *testing.T) {
 }
 
 func BenchmarkPartialOrder(b *testing.B) {
-	p := newCounter()
+	p := newPageHits()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{PartialOrder: true})
@@ -125,18 +125,18 @@ func BenchmarkPartialOrder(b *testing.B) {
 }
 
 func BenchmarkWorkers(b *testing.B) {
-	p := newCounter()
+	p := newPageHits()
 	b.ReportAllocs()
 	for b.Loop() {
 		p.Search(b, schedtest.Options{Workers: 4})
 	}
 }
 
-func TestConflictingWrites(t *testing.T) {
-	p := newOverwrite()
+func TestRestoreConflicts(t *testing.T) {
+	p := newRestore()
 	for i := range 2 {
 		if p.Access(p.Initial, i).Write&1 == 0 {
-			t.Errorf("actor %d missing x write", i)
+			t.Errorf("actor %d missing hits write", i)
 		}
 	}
 	for _, o := range []schedtest.Options{{Exhaustive: true}, {PartialOrder: true}} {
@@ -149,10 +149,10 @@ func TestConflictingWrites(t *testing.T) {
 }
 
 func TestConfiguredReplay(t *testing.T) {
-	p := newCounter()
-	p.Initial.World.count = 8
-	var got []counterState
-	p.Check = func(s counterState) error { got = append(got, s); return nil }
+	p := newPageHits()
+	p.Initial.World.hits = 8
+	var got []pageHitsState
+	p.Check = func(s pageHitsState) error { got = append(got, s); return nil }
 	opts := schedtest.WithOptions(schedtest.Options{Schedule: "0,1,1,1,0,0"})
 	schedtest.Test(t, p, opts)
 	want := got
@@ -164,9 +164,9 @@ func TestConfiguredReplay(t *testing.T) {
 }
 
 func TestCompact(t *testing.T) {
-	p := newCounter()
-	var seen []counterState
-	p.Check = func(s counterState) error { seen = append(seen, s); return nil }
+	p := newPageHits()
+	var seen []pageHitsState
+	p.Check = func(s pageHitsState) error { seen = append(seen, s); return nil }
 	want := p.Search(t, schedtest.Options{})
 	states := seen
 	seen = nil
@@ -177,8 +177,8 @@ func TestCompact(t *testing.T) {
 }
 
 func TestCheck(t *testing.T) {
-	got := schedtest.Check(t, Counter)
-	if want := schedtest.Test(t, newCounter()); got != want {
+	got := schedtest.Check(t, PageHits)
+	if want := schedtest.Test(t, newPageHits()); got != want {
 		t.Fatal(got, want)
 	}
 }

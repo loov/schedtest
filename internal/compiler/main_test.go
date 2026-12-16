@@ -490,3 +490,20 @@ type Embedded struct{ Box }
 		}
 	}
 }
+
+func TestParenthesizedWrites(t *testing.T) {
+	code, err := compile("paren.go", []byte(`package example
+import "github.com/loov/schedtest"
+//schedtest:scenario
+func Paren(s *schedtest.Scenario) {
+ var x int
+ s.Go("set", func(a *schedtest.Actor) { (x) = 1 })
+ s.Go("add", func(a *schedtest.Actor) { (x)++ })
+ s.Invariant(func() bool { return x >= 0 })
+}
+`))
+	// Both actors write x, so neither write commutes with the other.
+	if err != nil || !bytes.Contains(code, []byte("WritePercent: 100")) {
+		t.Fatal(err, string(code))
+	}
+}

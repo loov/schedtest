@@ -1,4 +1,6 @@
-// Package race explores concurrent writes to a shared counter.
+// Package race counts page hits from concurrent request handlers. Each
+// handler reads the count, renders the page and stores the count plus
+// one, so two handlers that read the same count lose a hit.
 package race
 
 import "github.com/loov/schedtest"
@@ -6,23 +8,27 @@ import "github.com/loov/schedtest"
 //go:generate go run ../../cmd/schedgen
 
 //schedtest:scenario
-func Counter(s *schedtest.Scenario) {
-	var count, writes int
-	s.Group("increment", 4, func(a *schedtest.Actor) {
-		old := count
-		a.Step("pause")
-		a.Step("write")
-		count = old + 1
-		writes++
+func PageHits(s *schedtest.Scenario) {
+	var hits, served int
+	s.Group("handler", 4, func(a *schedtest.Actor) {
+		seen := hits
+		a.Step("render")
+		a.Step("store")
+		hits = seen + 1
+		served++
 	})
-	s.Invariant(func() bool { return count <= writes })
+	// Lost updates undercount. The counter must never report more hits
+	// than requests served. TestLostHit checks the undercount.
+	s.Invariant(func() bool { return hits <= served })
 }
 
+// Restore puts back a saved count while a handler records two hits.
+//
 //schedtest:scenario
-func Overwrite(s *schedtest.Scenario) {
-	var x int
-	var done bool
-	s.Go("one", func(a *schedtest.Actor) { (x) = 1 })
-	s.Go("two", func(a *schedtest.Actor) { (x)++; (x)++; done = true })
-	s.Invariant(func() bool { return !(done && x == 1) })
+func Restore(s *schedtest.Scenario) {
+	var hits int
+	var recorded bool
+	s.Go("restore", func(a *schedtest.Actor) { hits = 1 })
+	s.Go("handler", func(a *schedtest.Actor) { hits++; hits++; recorded = true })
+	s.Invariant(func() bool { return !(recorded && hits == 1) })
 }

@@ -100,7 +100,7 @@ Run `go generate`. Choose one of these calls in the test.
 | `schedtest.Test(t, newLastSeat(), schedtest.Replay)` | Generated actors as goroutines |
 
 All three find the double booking. To fix it, check and book in one
-step. See [the four-writer tests](../examples/race/race_test.go) for
+step. See [the page hit tests](../examples/race/race_test.go) for
 comparisons between the two engines.
 
 ### What the compiler can capture
