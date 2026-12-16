@@ -91,14 +91,23 @@ func (g *collector) closure(id int64) int64 {
 	if id == 0 {
 		return 0
 	}
-	data := slices.Clone(g.values[id])
+	data := g.values[id]
+	var changed []int64
 	if data[0] == stopCallback {
 		return id
 	}
 	for i, v := range g.list[data[0]].fn.FreeVars {
-		data[i+1] = g.value(v.Type(), data[i+1])
+		if next := g.value(v.Type(), data[i+1]); next != data[i+1] {
+			if changed == nil {
+				changed = slices.Clone(data)
+			}
+			changed[i+1] = next
+		}
 	}
-	return g.pack(data...)
+	if changed == nil {
+		return id
+	}
+	return g.pack(changed...)
 }
 
 // deferred relocates references saved for a deferred call.
