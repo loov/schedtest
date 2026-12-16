@@ -185,5 +185,13 @@ func read(path string, f *command.Record) error {
 	if err != nil {
 		return err
 	}
-	return json.Unmarshal(data, f)
+	if err := json.Unmarshal(data, f); err != nil {
+		return err
+	}
+	// Older reports recorded the package that originally defined these errors.
+	switch kind, _, _ := strings.Cut(f.Cause, " "); kind {
+	case "scheduler.Violation", "scheduler.Deadlock", "scheduler.Fault":
+		f.Cause = "schedtest." + strings.TrimPrefix(f.Cause, "scheduler.")
+	}
+	return nil
 }

@@ -44,6 +44,14 @@ func TestWorkflow(t *testing.T) {
 	if json.Unmarshal(data, &result) != nil || result.Schedule != "1,0" || result.Test != "TestLost" {
 		t.Fatal(string(data))
 	}
+	// Reports saved before Violation moved to schedtest use its old package name.
+	legacy := strings.Replace(string(data), "schedtest.Violation ", "scheduler.Violation ", 1)
+	if legacy == string(data) {
+		t.Fatal(string(data))
+	}
+	if err := os.WriteFile("failure.json", []byte(legacy), 0600); err != nil {
+		t.Fatal(err)
+	}
 	for _, mode := range []string{"replay", "minimize"} {
 		if err := run([]string{mode, "failure.json"}); err == nil {
 			t.Fatal("expected test failure")
