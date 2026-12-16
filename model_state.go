@@ -33,6 +33,8 @@ type program struct {
 	objectLayouts   map[int64][]object
 	trace           traceBuffers
 	continuations   map[int64][]frame
+	actorIDs        map[actorKey]uint32
+	savedActors     []thread
 	words           arena[int64]
 	frames          arena[frame]
 	funcs           map[*ssa.Function]*function
@@ -244,31 +246,6 @@ func (s *image) seal() int64 {
 // snapshot seals the image and encodes its state for comparison.
 func (s *image) snapshot() []byte { return s.snapshotKey(s.seal()) }
 
-// snapshotKey encodes a sealed image using the supplied heap layout ID.
-func (s *image) snapshotKey(layout int64) []byte {
-	parts := slices.Grow(s.parts[:0], 7+4*len(s.actors)+5*len(s.timers))
-	parts = append(parts, layout, s.size, s.first, s.root<<5|int64(s.shift), s.now, s.str(s.failure), boolWord(s.violation))
-	for i := range s.actors {
-		t := &s.actors[i]
-		// Wait addresses can move or be cleared by a different actor.
-		// A negative ID introduces the extended form.
-		if s.children != 0 {
-			parts = append(parts, t.join)
-		}
-		if t.mutex|t.cond|t.signal == 0 {
-			parts = append(parts, t.frameID)
-		} else {
-			parts = append(parts, -t.frameID, t.mutex, t.cond, t.signal)
-		}
-	}
-	for _, tm := range s.timers {
-		parts = append(parts, tm.callback, tm.due, tm.handle, tm.period, tm.ctx)
-	}
-	parts = append(parts, s.flat...)
-	s.parts = parts
-	return s.key(parts)
-}
-
 const stackBase = 1 << 40
 const maxWords = 1 << 20
 
@@ -454,6 +431,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		frameRefs:     make(map[int64][]int64),
 		objectLayouts: make(map[int64][]object),
 		continuations: make(map[int64][]frame),
+		actorIDs:      make(map[actorKey]uint32),
 		strings:       map[string]int64{},
 		tuples:        map[string]int64{},
 		values:        [][]int64{nil},
