@@ -4,7 +4,42 @@ The native runner starts each actor as a goroutine and lets it run
 until it reaches a step you marked. Use it through `schedtest.Test` to
 check the actual runtime and code the other runners cannot execute.
 
-Start with [a scenario](../README.md). Register one actor with
+## Mark the steps
+
+Here two actors increment a shared count. Each marks the read and the
+write as separate steps, so the scheduler can run the other actor in
+between.
+
+<!-- doccheck: fails -->
+```go
+package counter
+
+import (
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+func TestSteps(t *testing.T) {
+	schedtest.Test(t, func(s *schedtest.Scenario) {
+		var count, writes int
+		s.Group("increment", 2, func(a *schedtest.Actor) {
+			a.Step("read")
+			old := count
+			a.Step("write")
+			count = old + 1
+			writes++
+		})
+		s.Invariant(func() bool { return count == writes })
+	})
+}
+```
+
+The test fails when both actors read zero and write one. Each number in
+the replay flag selects the actor that takes the next step. Go controls
+what happens inside a step.
+
+Register one actor with
 `s.Go(fn)` or `s.Go(name, fn)`. Unnamed actors use their registration
 index, starting with `actor0`. Use `s.Group(name, n, fn)` for several
 actors. Each runs until it blocks, returns or offers another choice.

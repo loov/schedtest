@@ -1,18 +1,22 @@
 # Reproduce a failure
 
-The [counter test](../README.md) fails when both actors read before either
-writes. The test log includes the steps and a replay flag.
+The [counter test](../README.md#find-a-lost-update) fails when both
+actors read the count before either writes it. The test log includes
+the steps and a replay flag.
 
 ```text
 --- FAIL: TestCounter (0.00s)
-    counter_test.go:10: schedtest: path 2: invariant failed at counter_test.go:19
-        steps: 0:read/0, 1:read/0, 0:write/0, 1:write/0
+    counter_test.go:26: schedtest: interpreted runner
+    counter_test.go:26: schedtest: path 3: invariant failed at invariant 1 failed
+        steps: 0:add/0, 0:lock/0, 1:add/0, 1:lock/0, 0:lock/0, 1:lock/0
         reduced from 3 to 2 actor switches
-          1. 0:read/0 increment[0] counter_test.go:13
-          2. 1:read/0 increment[1] counter_test.go:13
-          3. 1:write/0 increment[1] counter_test.go:15
-          4. 0:write/0 increment[0] counter_test.go:15
-        replay: -schedtest.replay=0,1,1,0
+          1. 0:add/0 counter_test.go:30 TestCounter$1$1  c.Add()
+          2. 0:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1]
+          3. 1:add/0 counter_test.go:30 TestCounter$1$1  c.Add()
+          4. 1:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1]
+          5. 1:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1] c.n=0→1 done=0→1
+          6. 0:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1] done=1→2
+        replay: -schedtest.replay=0,0,1,1,1,0
 ```
 
 `steps` is the path the search found. The search then looks for a
@@ -24,7 +28,7 @@ registration index. Use `2.1` for actor 2, variant 1, and `@10ms` to
 advance the clock by 10 ms.
 
 ```sh
-go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,1,1,0
+go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 ```
 
 A replay stops at the end of the supplied path, even if more steps are

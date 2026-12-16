@@ -60,7 +60,7 @@ without writing files. Use `-tests=false` to exclude tests from the input.
 
 ## Compile a scenario
 
-Move the body of the [counter test](../README.md) into a named function
+Move the body of the [step counter](goroutines.md#mark-the-steps) into a named function
 in `counter_sched_test.go`. Mark the function with `//schedtest:scenario`.
 
 ```go

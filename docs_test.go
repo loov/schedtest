@@ -247,20 +247,13 @@ func TestDocExamples(t *testing.T) {
 }
 
 // checkReadmeFailure compares the README's failing counter with the
-// replay command it suggests and the log quoted in the replay guide.
+// replay command it suggests and the log quoted in the README and the
+// replay guide.
 func checkReadmeFailure(t *testing.T, dir, pkg, out string) {
 	m := replayFlag.FindStringSubmatch(out)
 	if m == nil {
 		t.Fatalf("no replay flag in the output:\n%s", out)
 	}
-	readme, err := os.ReadFile("README.md")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(readme), m[0]) {
-		t.Errorf("README.md does not mention %s", m[0])
-	}
-
 	var log []string
 	for line := range strings.Lines(out) {
 		if strings.HasPrefix(line, "--- FAIL") || len(log) > 0 {
@@ -270,13 +263,18 @@ func checkReadmeFailure(t *testing.T, dir, pkg, out string) {
 			break
 		}
 	}
-	guide, err := os.ReadFile("docs/replay.md")
-	if err != nil {
-		t.Fatal(err)
-	}
 	quoted := testDuration.ReplaceAllString(strings.Join(log, "\n"), "(0.00s)")
-	if !strings.Contains(string(guide), "```text\n"+quoted+"\n```") {
-		t.Errorf("docs/replay.md does not quote the current log:\n%s", quoted)
+	for _, file := range []string{"README.md", "docs/replay.md"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(data), "-args "+m[0]+"\n") {
+			t.Errorf("%s does not suggest -args %s", file, m[0])
+		}
+		if !strings.Contains(string(data), "```text\n"+quoted+"\n```") {
+			t.Errorf("%s does not quote the current log:\n%s", file, quoted)
+		}
 	}
 
 	replayed, err := goTest(dir, "-run", "^TestCounter$", pkg, "-args", m[0])
