@@ -124,7 +124,14 @@ func TestCan(t *testing.T) {
 			var values [40]int
 			advance := func() bool { values[0]++; values[39]++; return values[0] == 2 && values[39] == 2 }
 			s.Go("update", func(a *schedtest.Actor) { values[0], values[39] = 1, 1 })
-			s.Invariant(func() bool { return s.Can(advance) && s.Can(advance) && values[0] == 1 && values[39] == 1 })
+			s.Invariant(func() bool {
+				for range 2 {
+					if !s.Can(advance) || values[0] != 1 || values[39] != 1 {
+						return false
+					}
+				}
+				return true
+			})
 		}, schedtest.Options{})
 		cfg.Check(t, probeCounter, schedtest.Options{})
 	}
@@ -139,6 +146,38 @@ func TestCanRejectsChoices(t *testing.T) {
 	}
 	_, err = m.Explore(schedtest.Options{})
 	if err == nil || !strings.Contains(err.Error(), "unsupported scheduling point in Can") {
+		t.Fatal(err)
+	}
+}
+
+func TestReplayNativeChecks(t *testing.T) {
+	for _, setup := range []func(*schedtest.Scenario){badDecrement, func(s *schedtest.Scenario) {
+		s.Go("once", func(a *schedtest.Actor) {})
+		s.Eventually(func() bool { return false })
+	}} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		result, err := m.ReplayNative(t, failure)
+		if err != nil || !result.Reproduced {
+			t.Fatal(err, failure, result.Native)
+		}
+	}
+}
+
+func TestEventuallyRejectsNotification(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		cond := sync.NewCond(new(sync.Mutex))
+		s.Go("actor", func(a *schedtest.Actor) {})
+		s.Eventually(func() bool { cond.Broadcast(); return true })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "read-only check") {
 		t.Fatal(err)
 	}
 }

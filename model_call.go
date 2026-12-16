@@ -278,6 +278,9 @@ func conditionCode(name string) opcode {
 // condition executes a wait or notification and reports whether the actor
 // suspended.
 func (v *Executor) condition(kind opcode, addr int64) bool {
+	if v.check {
+		panic("condition operation in read-only check")
+	}
 	if addr == 0 {
 		panic("nil condition variable")
 	}

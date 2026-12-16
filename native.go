@@ -47,6 +47,13 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		if cfg.SharedMemory {
 			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")
 		}
+		if p.probes {
+			return result, fmt.Errorf("schedtest: native projection cannot isolate Can probes")
+		}
+		progress, checkingProgress := errors.AsType[ProgressError](f.Cause)
+		if checkingProgress && progress.CycleStart >= 0 {
+			return result, fmt.Errorf("schedtest: native projection cannot verify progress cycles")
+		}
 		if p.children != 0 {
 			return result, fmt.Errorf("schedtest: native projection does not control dynamic goroutines")
 		}
@@ -59,6 +66,7 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		ref := p.fullCopy()
 		var route []Choice
 		state := ref.Initial
+		pending := checkingProgress && ref.Eventually != nil && !ref.Eventually(state)
 		for i, c := range f.Reproducer() {
 			if c.Actor < 0 || c.Actor >= ref.Actors {
 				return result, unavailable(i, c)
@@ -72,13 +80,18 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 				c.Label = native
 				route = append(route, c)
 			}
-			state = ref.Resume(state, c)
-			if result.Reference = ref.Check(state); result.Reference != nil {
+			next := ref.Resume(state, c)
+			if result.Reference = ref.checkStep(state, c, next); result.Reference != nil {
 				break
 			}
+			state = next
+			pending = pending && !ref.Eventually(state)
 		}
 		if result.Reference == nil {
 			result.Reference = ref.Terminal(state)
+			if result.Reference == nil && pending {
+				result.Reference = ProgressError{-1}
+			}
 		}
 		if !sameOutcome(f.Cause, result.Reference) {
 			return result, fmt.Errorf("schedtest: full-copy replay disagrees with model: %v", result.Reference)
