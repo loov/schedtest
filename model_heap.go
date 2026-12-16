@@ -163,20 +163,55 @@ func (g *collector) value(t types.Type, x int64) int64 {
 	return g.pack(data...)
 }
 
+// A modeled type can have a different memory layout from its Go type.
+// Classify each declaration once, including all instances of atomic.Pointer.
+type traceKind uint8
+
+const (
+	traceUnderlying traceKind = iota
+	traceScalar
+	traceAddress
+	traceBox
+	traceHandle
+)
+
+func (p *program) traceKind(t types.Type) traceKind {
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return traceUnderlying
+	}
+	if k, ok := p.traceKinds[n.Obj()]; ok {
+		return k
+	}
+	k := traceUnderlying
+	switch special(n) {
+	case "sync/atomic.Value":
+		k = traceBox
+	case "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc", "context.CancelCauseFunc":
+		k = traceAddress
+	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
+		k = traceScalar
+	case "github.com/loov/schedtest.Actor", "github.com/loov/schedtest.Scenario":
+		k = traceHandle
+	}
+	p.traceKinds[n.Obj()] = k
+	return k
+}
+
 // fields traces the reference-bearing words of an in-memory value.
 func (g *collector) fields(t types.Type, data []int64) {
 	if b, ok := t.(*backing); ok {
 		data[0] = g.packed(b, data[0])
 		return
 	}
-	switch special(t) {
-	case "sync/atomic.Value":
+	switch g.traceKind(t) {
+	case traceBox:
 		data[0] = g.boxed(data[0])
 		return
-	case "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc", "context.CancelCauseFunc":
+	case traceAddress:
 		data[0] = g.address(data[0])
 		return
-	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
+	case traceScalar:
 		return
 	}
 	switch u := t.Underlying().(type) {
@@ -189,11 +224,9 @@ func (g *collector) fields(t types.Type, data []int64) {
 	case *types.Interface:
 		data[0] = g.boxed(data[0])
 	case *types.Pointer:
-		switch special(u.Elem()) {
-		case "github.com/loov/schedtest.Actor", "github.com/loov/schedtest.Scenario":
-			return
+		if g.traceKind(u.Elem()) != traceHandle {
+			data[0] = g.address(data[0])
 		}
-		data[0] = g.address(data[0])
 	case *types.Slice:
 		if data[0] != 0 {
 			header := g.values[data[0]]
@@ -311,10 +344,10 @@ func (p *program) indexRoots(base int64, t types.Type, count int64) {
 		return
 	}
 	start := len(p.roots)
-	switch special(t) {
-	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
+	switch p.traceKind(t) {
+	case traceScalar:
 		return
-	case "sync/atomic.Value", "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc", "context.CancelCauseFunc":
+	case traceAddress, traceBox:
 		p.roots = append(p.roots, rootCell{base, t})
 	default:
 		switch u := t.Underlying().(type) {
