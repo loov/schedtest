@@ -4,123 +4,209 @@ A concurrent call can overlap another call. Linearizability asks whether
 the results match some sequential order that respects calls which already
 finished before the next one began.
 
-For example, Swap stores a new value and returns the old one. Two calls
-starting from zero can return zero and then the first input. If both
-return zero after storing distinct positive values, no order works.
+Take a queue that holds at most one value. Two overlapping `TryPush`
+calls can both run, but at most one of them may succeed: whichever goes
+first in the sequential order fills the queue, and the other must report
+that it was full. The object package checks every result against a
+sequential model of the queue.
 
 ```go
-package cell
+package queue
 
 import (
-	"sync/atomic"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/object"
 )
 
-func TestSwap(t *testing.T) {
-	spec := object.Spec[int32, int32, int32, int32]{
-		Initial: func(value int32) int32 { return value },
-		Step: func(old, input int32) (int32, int32) { return input, old },
-		Setup: func(s *schedtest.Scenario, h *schedtest.History[int32, int32], p *object.Plan[int32, int32]) {
-			var cell atomic.Int32
-			cell.Store(p.Config)
-			object.Run(s, h, p, func(x int32) int32 { return cell.Swap(x) })
-		},
+// Queue is a bounded FIFO queue that is safe for concurrent use.
+type Queue struct {
+	mu    sync.Mutex
+	items []int
+	limit int
+}
+
+func New(limit int) *Queue { return &Queue{limit: limit} }
+
+// TryPush adds v unless the queue is full.
+func (q *Queue) TryPush(v int) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.items) == q.limit {
+		return false
 	}
-	c := object.Case[int32, int32]{Actors: object.Repeat[int32](2, 2, 1, 2)}
-	spec.Check(t, c, schedtest.Options{})
+	q.items = append(q.items, v)
+	return true
+}
+
+// TryPop removes the oldest value unless the queue is empty.
+func (q *Queue) TryPop() (int, bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.items) == 0 {
+		return 0, false
+	}
+	v := q.items[0]
+	q.items = q.items[1:]
+	return v, true
+}
+
+// Call is one queue operation: TryPop when Pop is set, else TryPush(Value).
+type Call struct {
+	Pop   bool
+	Value int
+}
+
+// Result is what the operation returned.
+type Result struct {
+	Value int
+	OK    bool
+}
+
+// queueModel is the sequential queue that every result must agree with.
+type queueModel struct {
+	items [4]int
+	n     int
+	limit int
+}
+
+func (m queueModel) apply(c Call) (queueModel, Result) {
+	if c.Pop {
+		if m.n == 0 {
+			return m, Result{}
+		}
+		v := m.items[0]
+		copy(m.items[:], m.items[1:m.n])
+		m.n--
+		return m, Result{Value: v, OK: true}
+	}
+	if m.n == m.limit {
+		return m, Result{}
+	}
+	m.items[m.n] = c.Value
+	m.n++
+	return m, Result{OK: true}
+}
+
+var (
+	push1 = Call{Value: 1}
+	push2 = Call{Value: 2}
+	pop   = Call{Pop: true}
+)
+
+var queueSpec = object.Spec[int, queueModel, Call, Result]{
+	Initial: func(limit int) queueModel { return queueModel{limit: limit} },
+	Step:    queueModel.apply,
+	Setup: func(s *schedtest.Scenario, h *schedtest.History[Call, Result], p *object.Plan[int, Call]) {
+		q := New(p.Config)
+		object.Run(s, h, p, func(c Call) Result {
+			if c.Pop {
+				v, ok := q.TryPop()
+				return Result{Value: v, OK: ok}
+			}
+			return Result{OK: q.TryPush(c.Value)}
+		})
+	},
+}
+
+func TestQueue(t *testing.T) {
+	c := object.Case[int, Call]{
+		Config: 1,
+		Actors: object.Repeat(2, 1, push1, push2, pop),
+	}
+	queueSpec.Check(t, c, schedtest.Options{})
 }
 ```
 
-The four types in `Spec` are configuration, reference state, input and
-output. `Initial` and `Setup` receive the same configuration. `Step`
-must return the next state and expected result without changing its
-arguments. Only the implementation in `Setup` runs on the interpreted runner.
-
-Each actor above calls Swap twice, independently choosing 1 or 2 each
-time. To vary the available calls by actor, use scripts. The first
-actor below chooses 1 or 2, then calls with 3. The second calls once
-with 4.
-
-```go
-c.Actors = []object.Script[int32]{
-	{{1, 2}, {3}},
-	{{4}},
-}
-```
+`object.Spec[Config, Reference, Input, Output]` names its four types in
+that order. Here the configuration is the queue's capacity, the
+reference is `queueModel`, the input is a `Call` and the output is its
+`Result`. `Initial` and `Setup` receive the same configuration, so the
+real queue and the model start alike. `Step` returns the model's next
+state and the result the real queue should have produced. It must not
+change its arguments, which a value receiver like `apply` guarantees.
+Only the implementation in `Setup` runs on the interpreted runner. A
+struct with an operation tag, like `Call`, covers several methods.
 
 Call `object.Run` once. It schedules an input choice before each call
-and records invocation and return around the implementation. Use a
-struct with an operation tag for several methods. The case supports
-up to 64 calls and 64 distinct inputs. Configuration, inputs and outputs
-must use the [types the interpreted runner can record](model.md#checking-operation-order).
-A blocked execution can deadlock before producing a complete history.
-Choose scripts that make progress under the object's contract.
+and records invocation and return around the implementation. In the
+case above, each of two actors makes one call and chooses between
+pushing 1, pushing 2 and popping. To give actors different calls, list
+a script per actor. The first actor below pushes 1 or 2 and then pops.
+The second pops once.
+
+```go
+c.Actors = []object.Script[Call]{
+	{{push1, push2}, {pop}},
+	{{pop}},
+}
+```
+
+A case supports up to 64 calls and 64 distinct inputs. Configuration,
+inputs and outputs must use the [types the interpreted runner can
+record](model.md#checking-operation-order). A blocked execution can
+deadlock before producing a complete history, so choose scripts that
+make progress under the object's contract.
 
 ## A broken implementation
 
-This version loads the old value and stores the new one in two atomic
-operations. Each actor makes one call with input 1.
+This `TryPush` checks for room and appends in two separate critical
+sections.
 
-<!-- doccheck: fails -->
+<!-- doccheck: replaces, fails -->
 ```go
-package cell
-
-import (
-	"sync/atomic"
-	"testing"
-
-	"github.com/loov/schedtest"
-	"github.com/loov/schedtest/object"
-)
-
-func TestSplitSwap(t *testing.T) {
-	spec := object.Spec[int32, int32, int32, int32]{
-		Initial: func(value int32) int32 { return value },
-		Step:    func(old, input int32) (int32, int32) { return input, old },
-		Setup: func(s *schedtest.Scenario, h *schedtest.History[int32, int32], p *object.Plan[int32, int32]) {
-			var cell atomic.Int32
-			cell.Store(p.Config)
-			object.Run(s, h, p, func(x int32) int32 {
-				old := cell.Load()
-				cell.Store(x)
-				return old
-			})
-		},
+func (q *Queue) TryPush(v int) bool {
+	q.mu.Lock()
+	full := len(q.items) == q.limit
+	q.mu.Unlock()
+	if full {
+		return false
 	}
-	c := object.Case[int32, int32]{Actors: object.Repeat[int32](2, 1, 1, 2)}
-	spec.Check(t, c, schedtest.Options{})
+
+	q.mu.Lock()
+	q.items = append(q.items, v)
+	q.mu.Unlock()
+	return true
 }
 ```
 
 ```text
---- FAIL: TestSplitSwap (0.00s)
-    cell_test.go:26: schedtest: path 5: invariant failed at history is not linearizable: after calls [0], no eligible call matches
-          call 1 (1) returned 0, expected 1: [{Start:1 End:3 Input:1 Output:0} {Start:2 End:4 Input:1 Output:0}]
+invariant failed at history is not linearizable: after calls [0], no eligible call matches
+  call 1 ({Pop:false Value:1}) returned {Value:0 OK:true}, expected {Value:0 OK:false}: [{Start:1 End:3 Input:{Pop:false Value:1} Output:{Value:0 OK:true}} {Start:2 End:4 Input:{Pop:false Value:1} Output:{Value:0 OK:true}}]
 ```
 
-Both calls load 0 before either stores, so both return 0. Once call 0
-returns 0, the cell holds 1 and call 1 should return 1. The failure
-lists the longest prefix of calls that does have a sequential order,
-here `[0]`, and the eligible call whose result prevents it from
-continuing. Call indices start at zero. The timeline below the message
-shows the two loads at steps 3 and 6.
+Both actors push into the empty queue. Each sees room before either
+appends, so both calls succeed and the queue ends up holding two values.
+The failure lists the longest prefix of calls that does have a
+sequential order, here `[0]`, and the call whose result prevents it from
+continuing: after call 0 fills the queue, call 1 should have returned
+`OK: false`. Call indices start at zero. The timeline below the message
+shows where each actor took and released the lock.
 
 ## Reducing a failure
 
-`spec.Minimize` runs the case and tries up to 256 smaller cases, keeping
-the same violation. It removes actors, calls and input alternatives.
-Supply smaller valid configurations and arguments to reduce capacities,
-initial contents or payloads. Each trial starts a fresh search with the
-given options. Use small bounds if a successful trial would be expensive.
+`queueSpec.Minimize` runs the case and tries up to 256 smaller cases,
+keeping the same violation. It removes actors, calls and input
+alternatives. Supply smaller valid configurations and inputs to reduce
+capacities, initial contents or payloads. Each trial starts a fresh
+search with the given options. Use small bounds if a successful trial
+would be expensive.
 
 ```go
-small, failure := spec.Minimize(c, schedtest.Options{}, object.Shrink[int32, int32]{
-	Input: func(x int32) []int32 {
-		if x > 1 {
-			return []int32{1}
+small, failure := queueSpec.Minimize(c, schedtest.Options{}, object.Shrink[int, Call]{
+	// A smaller queue fills sooner.
+	Config: func(limit int) []int {
+		if limit > 1 {
+			return []int{limit - 1}
+		}
+		return nil
+	},
+	// Pushing 1 instead of 2 makes the history easier to read.
+	Input: func(c Call) []Call {
+		if c == push2 {
+			return []Call{push1}
 		}
 		return nil
 	},
@@ -131,12 +217,14 @@ if failure != nil {
 ```
 
 The returned schedule belongs to the reduced case. To compare it with
-Go, compile that case with `spec.Compile(small)` and pass the error
+Go, compile that case with `queueSpec.Compile(small)` and pass the error
 to `m.ReplayNative(t, failure)`. Native replay controls input choices
-and explicit steps. The runtime can order internal operations differently.
+and explicit steps. The runtime can order internal operations
+differently.
 
-For a package-level specification named swapSpec, save the reduced
-case and schedule in a new test file with
-`small.WriteRegression(w, "cell", "TestSwapFailure", "swapSpec", f)`.
-Use `errors.As(failure, &f)` to extract a `*schedtest.Failure`. The
-writer accepts scalar values and named structs in the test package.
+To keep the reduced case as a regression test, extract the
+`*schedtest.Failure` with `errors.As(failure, &f)` and write a new test
+file with
+`small.WriteRegression(w, "queue", "TestQueueFailure", "queueSpec", f)`.
+The test refers to the package-level `queueSpec`. The writer accepts
+scalar values and named structs declared in the test package.
