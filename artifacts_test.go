@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestArtifacts checks escaping and source links in failure reports and parses
@@ -103,5 +104,29 @@ func TestInitialRegression(t *testing.T) {
 	f.Path = []Choice{}
 	if err := f.WriteRegression(&buf, "demo", "TestFound", "newPlan"); err != nil || !strings.Contains(buf.String(), `Schedule: "[]"`) {
 		t.Fatal(err, buf.String())
+	}
+}
+
+func TestScriptRegression(t *testing.T) {
+	var s Script
+	s.Advance(time.Second)
+	s.Until("reader", "held")
+	s.Expect("done")
+	f := Failure{script: &scriptFailure{commands: s.commands, maxSteps: 12, weakFair: true, check: true}}
+	var buf bytes.Buffer
+	if err := f.WriteRegression(&buf, "demo", "TestFound", "plan"); err == nil {
+		t.Fatal("plan dropped script assertions")
+	}
+	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{"MaxSteps: 12", "WeakFair: true", "script.Advance(1000000000)", `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
+		if !strings.Contains(buf.String(), part) {
+			t.Fatalf("missing %s in %s", part, buf.String())
+		}
+	}
+	f.script.customFair = true
+	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err == nil {
+		t.Fatal("lost FairActions")
 	}
 }

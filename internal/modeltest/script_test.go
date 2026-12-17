@@ -403,3 +403,32 @@ func TestScriptNativeFailure(t *testing.T) {
 		t.Fatal(replay, err)
 	}
 }
+
+func TestScriptGeneratedPredicate(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Predicate("done", func() bool { return false })
+		s.Go("writer", func(*schedtest.Actor) {})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, initial := range []bool{true, false} {
+		var s schedtest.Script
+		if !initial {
+			s.Run("writer")
+		}
+		s.Expect("done")
+		_, err := s.Resolve(m)
+		f, ok := errors.AsType[*schedtest.Failure](err)
+		if !ok {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		if err := f.WriteScenario(&b, "demo", "TestSaved", "setup", schedtest.ModelConfig{}); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), `script.Expect("done")`) || !strings.Contains(b.String(), "script.Resolve(m)") || strings.Contains(b.String(), `script.Run("writer")`) == initial {
+			t.Fatal(b.String())
+		}
+	}
+}

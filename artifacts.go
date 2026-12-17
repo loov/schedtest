@@ -104,14 +104,44 @@ func (f *Failure) Timeline() string {
 // WriteRegression emits a Go test that replays this failure against a
 // named, zero-argument plan constructor in the same package.
 func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) error {
+	if f.script != nil {
+		return fmt.Errorf("schedtest: use WriteScenario to preserve script commands")
+	}
 	return f.writeTest(w, pkg, test, constructor, constructor+"().Test(t,opts)")
 }
 
 // WriteScenario writes a replay test for a named setup in the same
 // package. It includes the model settings and shortest known schedule.
+// Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
+	if f.script != nil {
+		return f.script.writeScenario(w, pkg, test, setup, cfg)
+	}
 	call := fmt.Sprintf("cfg := %#v\ncfg.Check(t,%s,opts)", cfg, setup)
 	return f.writeTest(w, pkg, test, setup, call)
+}
+
+func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
+	if s.check && s.customFair {
+		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
+	}
+	var body strings.Builder
+	fmt.Fprintf(&body, "cfg := %#v\nm,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", cfg, setup)
+	fmt.Fprintf(&body, "script:=schedtest.Script{MaxSteps:%d,WeakFair:%t}\n", s.maxSteps, s.weakFair)
+	for _, c := range s.commands {
+		if c.kind == advanceClock {
+			fmt.Fprintf(&body, "script.Advance(%d)\n", c.delay)
+		} else {
+			fmt.Fprintf(&body, "script.%s\n", c)
+		}
+	}
+	if s.check {
+		body.WriteString("script.Check(t,m)")
+	} else {
+		body.WriteString("if _,err:=script.Resolve(m);err!=nil {t.Fatal(err)}")
+	}
+	source := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: body.String()}
+	return source.WriteBody(w)
 }
 
 // writeTest writes a Go test that replays the shortest known failing schedule.
