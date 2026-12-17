@@ -22,6 +22,12 @@ const (
 
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
 type ModelConfig struct {
+	// Pools maps package-level sync.Pool names to scenario functions with
+	// signature func() any, or "" for a nil New. Pools start empty.
+	Pools map[string]string
+	// ReusePools retains the last non-nil Put for one Get. Otherwise all
+	// puts are discarded. Test both policies when reuse matters.
+	ReusePools bool
 	// Overlay replaces existing Go files in the interpreter only. Relative
 	// paths start at the scenario package. Every file must be loaded.
 	Overlay map[string][]byte

@@ -129,6 +129,9 @@ func (v *Executor) eval(x ssa.Value) int64 {
 	case *ssa.Function:
 		return v.pack(v.function(x).id)
 	case *ssa.Global:
+		if _, ok := v.pools[x]; ok {
+			return v.globalValues[x]
+		}
 		if addr := v.receivers[x]; addr != 0 {
 			return addr
 		}

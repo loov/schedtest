@@ -405,6 +405,21 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(x)
 	}
 	switch name {
+	case "sync.Pool.Put":
+		if v.reusePools && a[1] != 0 {
+			v.Store(a[0], a[1])
+		}
+		return done(0)
+	case "sync.Pool.Get":
+		if x := v.Load(a[0]); x != 0 {
+			v.Store(a[0], 0)
+			return done(x)
+		}
+		if f := v.pools[c.Args[0].(*ssa.Global)]; f != nil {
+			v.invoke(v.pack(v.function(f).id))
+			return false
+		}
+		return done(0)
 	case "strconv.Itoa":
 		return done(v.str(strconv.Itoa(int(a[0]))))
 	case "strconv.FormatBool":
