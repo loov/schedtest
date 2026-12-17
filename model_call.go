@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -54,6 +55,9 @@ func intrinsic(fn *ssa.Function) string {
 				return "trace.End"
 			}
 		}
+	}
+	if pkg == "syscall" && fn.Name() == "Error" && fn.Signature.Recv() != nil && special(fn.Signature.Recv().Type()) == "syscall.Errno" {
+		return "syscall.Errno.Error"
 	}
 	if pkg == "strings" && (fn.Name() == "ToLower" || fn.Name() == "Contains") {
 		return pkg + "." + fn.Name()
@@ -397,9 +401,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(v.builtin(b.Name(), c.Args))
 	}
 	if c.IsInvoke() {
-		if c.Method.Name() == "Error" && types.Identical(c.Value.Type(), types.Universe.Lookup("error").Type()) {
+		if c.Method.Name() == "Error" {
 			x := v.eval(c.Value)
-			if x >= -stackBase || x < errorTag {
+			if (x >= -stackBase || x < errorTag) && types.Identical(c.Value.Type(), types.Universe.Lookup("error").Type()) || x < -stackBase && x > errorTag && special(v.tables[v.dynamicType(x)-1].typ) == "syscall.Errno" {
 				return done(v.str(v.errorText(x)))
 			}
 		}
@@ -486,6 +490,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(v.pack(a[0], v.allocate(1, types.Typ[types.Byte])))
 	case "strings.Contains":
 		return done(boolWord(strings.Contains(v.text[a[0]], v.text[a[1]])))
+	case "syscall.Errno.Error":
+		return done(v.str(syscall.Errno(a[0]).Error()))
 	case "strings.ToLower":
 		return done(v.str(strings.ToLower(v.text[a[0]])))
 	case "errors.As":

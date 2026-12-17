@@ -228,7 +228,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.probes = true
 					case "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
 						a.guarded = true
-					case "slices.Grow", "errors.As", "strings.ToLower", "strings.Contains", "trace.IsEnabled", "trace.NewTask", "trace.End", "errors.New", "errors.Join", "fmt.Errorf", "errors.Unwrap", "errors.Is":
+					case "syscall.Errno.Error", "slices.Grow", "errors.As", "strings.ToLower", "strings.Contains", "trace.IsEnabled", "trace.NewTask", "trace.End", "errors.New", "errors.Join", "fmt.Errorf", "errors.Unwrap", "errors.Is":
 						a.hasBacking = true
 					case "context.AfterFunc", "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
 						a.hasBacking, a.contexts, a.guarded = true, true, true
