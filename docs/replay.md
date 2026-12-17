@@ -74,6 +74,10 @@ choice fails the script. `Advance(time.Second)` requires a one-second jump
 to the next deadline. The names `"timer"` and `"go"` select a runnable
 callback or child when there is exactly one.
 
+Set `script.MaxSteps` to change the default limit of 1000 steps.
+`script.WeakFair` and `script.FairActions` apply the same progress
+rules as the corresponding search options.
+
 `Check` checks transitions, termination and progress in one pass. It
 returns the steps for `schedtest.Schedule`. Numeric replay reproduces the
 steps. Rerun the script itself to check its predicates.

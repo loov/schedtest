@@ -10,7 +10,12 @@ import (
 
 // Script describes a regression path by actor, operation and predicate
 // names. The zero value is an empty script.
-type Script struct{ commands []scriptCommand }
+type Script struct {
+	MaxSteps    int      // default 1000
+	WeakFair    bool     // require continuously ready actors to run
+	FairActions []Action // require each continuously enabled action to run
+	commands    []scriptCommand
+}
 
 type commandKind uint8
 
@@ -79,13 +84,14 @@ func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
 
 // Resolve checks each instruction against the current offers. Group
 // members use name[index]. "go" and "timer" select a unique runnable
-// child or callback. Resolve checks transitions for up to 1000 steps.
+// child or callback. Resolve checks transitions for up to MaxSteps steps.
 // Use Check to also check termination and progress.
 func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 	return s.execute(m, false)
 }
 
 type scriptRun struct {
+	opts    Options
 	m       Machine[ModelState]
 	state   ModelState
 	path    []Choice
@@ -96,7 +102,14 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 	if m.model == nil || len(s.commands) == 0 {
 		return nil, fmt.Errorf("schedtest: a script needs a compiled scenario and at least one command")
 	}
-	r := scriptRun{m: m, state: m.Initial}
+	opts := Options{MaxSteps: s.MaxSteps, WeakFair: s.WeakFair, FairActions: s.FairActions}
+	opts.defaults()
+	if check {
+		if err := m.validateFairness(opts); err != nil {
+			return nil, err
+		}
+	}
+	r := scriptRun{m: m, state: m.Initial, opts: opts, path: []Choice{}}
 	defer catchPanic(&err)
 	defer func() { path = r.path }()
 	if check && m.Eventually != nil && !m.Eventually(m.Initial) {
@@ -112,7 +125,7 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 			return r.path, r.failure(err)
 		}
 		if r.pending != nil {
-			if err := m.progressEnd(r.path, r.pending, Options{}); err != nil {
+			if err := m.progressEnd(r.path, r.pending, opts); err != nil {
 				return r.path, r.failure(err)
 			}
 		}
@@ -182,8 +195,8 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 }
 
 func (r *scriptRun) step(c Choice) error {
-	if len(r.path) >= defaultMaxSteps {
-		return fmt.Errorf("script exceeded %d steps", defaultMaxSteps)
+	if len(r.path) >= r.opts.MaxSteps {
+		return fmt.Errorf("script exceeded %d steps", r.opts.MaxSteps)
 	}
 	r.path = append(r.path, c)
 	next := r.m.Resume(r.state, c)

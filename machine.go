@@ -178,13 +178,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if m.Eventually != nil && (opts.Symmetry || opts.Verify || opts.Compact || opts.Exhaustive) {
 		return Stats{}, fmt.Errorf("schedtest: progress requires the full value graph")
 	}
-	for _, action := range opts.FairActions {
-		if action == nil {
-			return Stats{}, fmt.Errorf("schedtest: nil fair action")
-		}
-	}
-	if (opts.WeakFair || len(opts.FairActions) > 0) && m.Eventually == nil {
-		return Stats{}, fmt.Errorf("schedtest: weak fairness requires Eventually")
+	if err := m.validateFairness(opts); err != nil {
+		return Stats{}, err
 	}
 	deadline, err := opts.deadline()
 	if err != nil {
@@ -550,6 +545,18 @@ func (m *Machine[S]) checkStep(before S, choice Choice, after S) error {
 	}
 	if m.CheckTransition != nil {
 		return m.CheckTransition(before, choice, after)
+	}
+	return nil
+}
+
+func (m Machine[S]) validateFairness(opts Options) error {
+	for _, action := range opts.FairActions {
+		if action == nil {
+			return fmt.Errorf("schedtest: nil fair action")
+		}
+	}
+	if (opts.WeakFair || len(opts.FairActions) > 0) && m.Eventually == nil {
+		return fmt.Errorf("schedtest: weak fairness requires Eventually")
 	}
 	return nil
 }
