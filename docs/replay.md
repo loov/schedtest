@@ -70,7 +70,8 @@ script.Check(t, m)
 `Until` requires the condition to change from false to true. `Expect`
 checks the current state without taking a step. `Through` includes the
 named step and skips the initial actor entry. `Run` stops when the actor
-blocks or returns. An unexpected choice fails the script. `Advance(time.Second)` requires a one-second jump
+blocks or returns. An unexpected choice fails the script.
+`Advance(time.Second)` requires a one-second jump
 to the next deadline. The names `"timer"` and `"go"` select a runnable
 callback or child when there is exactly one. Use `"timer:expire"` or
 `"go:read"` to select by function or method name, including goroutines
@@ -86,8 +87,10 @@ Set `script.MaxSteps` to change the default limit of 1000 steps.
 rules as the corresponding search options.
 
 `Check` checks transitions, termination and progress in one pass. It
-returns the steps for `schedtest.Schedule`. Numeric replay reproduces the
-steps. Rerun the script itself to check its predicates.
+returns the steps for `schedtest.Schedule`. With `-schedtest.replay`,
+`Check` reruns the script and checks each actor, variant, clock advance
+and the path length against the recording. Calling `m.Search` with
+the same steps checks only the machine's assertions.
 
 ## Three kinds of replay
 
@@ -132,7 +135,11 @@ also runs on test files marked `//schedtest:native`. Use `-overlay=false`
 to run the files on disk. Tests on the [interpreted runner](model.md) load
 their source directly and need no overlay.
 
-A reproduced failure still exits nonzero. Minimization tries deleting
+A reproduced failure still exits nonzero. For scripts, `minimize`
+replays and saves the original path. Removing steps could bypass
+the commands and predicates that define the regression.
+
+For ordinary searches, minimization tries deleting
 steps and grouping consecutive runs of the same actor. It replays each
 candidate and checks the failure signature. The search stops after
 at most 256 attempts, so the result may still contain unnecessary steps.

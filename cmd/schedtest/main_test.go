@@ -227,3 +227,65 @@ func TestBlocks(t *testing.T){
 		t.Fatal(err)
 	}
 }
+
+func TestScriptReports(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	module := "module example.test/script\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n"
+	if err := os.WriteFile("go.mod", []byte(module), 0600); err != nil {
+		t.Fatal(err)
+	}
+	const source = `package example
+import ("testing";"github.com/loov/schedtest")
+func TestPredicate(t *testing.T) {
+ m,err:=schedtest.Compile(func(s *schedtest.Scenario){
+   s.Predicate("done",func()bool{return false})
+   s.Go("writer",func(*schedtest.Actor){})
+ })
+ if err!=nil {t.Fatal(err)}
+ for _,name:=range []string{"initial","after"}{
+   t.Run(name,func(t *testing.T){
+     var script schedtest.Script
+     if name=="after" {script.Run("writer")}
+     script.Expect("done")
+     script.Check(t,m)
+   })
+ }
+}`
+	if err := os.WriteFile("script_test.go", []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	type record struct{ Test, Schedule, Cause string }
+	for name, want := range map[string]string{"initial": "[]", "after": "0"} {
+		var original record
+		for _, mode := range []string{"explore", "replay"} {
+			file := name + "-" + mode + ".json"
+			args := []string{mode, "-overlay=false", "-out", file}
+			if mode == "explore" {
+				args = append(args, "-run", "^TestPredicate$/^"+name+"$", ".")
+			} else {
+				args = append(args, name+"-explore.json")
+			}
+			if err := run(args); err == nil {
+				t.Fatal("expected script failure")
+			}
+			data, err := os.ReadFile(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got record
+			if err := json.Unmarshal(data, &got); err != nil || got.Schedule != want || got.Test != "TestPredicate/"+name || !strings.Contains(got.Cause, `expected "done"`) {
+				t.Fatal(string(data), err)
+			}
+			if mode == "explore" {
+				original = got
+			} else if got != original {
+				t.Fatalf("replayed %+v, want %+v", got, original)
+			}
+		}
+	}
+}

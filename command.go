@@ -38,7 +38,11 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		return
 	}
 	defer file.Close()
-	if e = json.NewEncoder(file).Encode(command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: failureSignature(f.Cause)}); e != nil {
+	cause := failureSignature(f.Cause)
+	if f.script != nil {
+		cause = f.script.context + ": " + cause
+	}
+	if e = json.NewEncoder(file).Encode(command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause}); e != nil {
 		t.Error(e)
 	}
 }

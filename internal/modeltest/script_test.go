@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -347,5 +348,58 @@ func TestScriptTimerReuse(t *testing.T) {
 	through.Through("timer:chainTimer", "timer")
 	if path, err := through.Resolve(m); err == nil || len(path) != 2 {
 		t.Fatal(path, err)
+	}
+}
+
+func TestScriptInitialPredicate(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		n := 0
+		s.Predicate("initial", func() bool { return n == 0 })
+		s.Go("writer", func(*schedtest.Actor) { n++ })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script schedtest.Script
+	script.Expect("initial")
+	path := script.Check(t, m)
+	stats, err := m.Explore(schedtest.Options{Schedule: schedtest.Schedule(path)})
+	if err != nil || stats.Steps != 0 || !stats.Replayed || stats.Complete {
+		t.Fatal(stats, err)
+	}
+	script.Run("writer")
+	script.Expect("initial")
+	path, err = script.Resolve(m)
+	if err == nil {
+		t.Fatal("expected failure")
+	}
+	for _, want := range []string{"script command 3", "last step: 1. 0:writer/0", "Run(\"writer\")", "Expect(\"initial\")", "n=0→1", "-schedtest.replay=" + schedtest.Schedule(path)} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %q: %v", want, err)
+		}
+	}
+}
+
+func TestScriptNativeFailure(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		n := 0
+		s.Invariant(func() bool { return n == 0 })
+		s.Go("writer", func(*schedtest.Actor) { n++ })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schedtest.Script
+	s.Run("writer")
+	_, err = s.Resolve(m)
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	if _, ok := f.Cause.(schedtest.Violation); !ok {
+		t.Fatal(f)
+	}
+	if replay, err := m.ReplayNative(t, f); err != nil || !replay.Reproduced {
+		t.Fatal(replay, err)
 	}
 }

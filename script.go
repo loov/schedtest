@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -77,6 +78,7 @@ func (s *Script) Until(actor, name string) {
 func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
 	t.Helper()
 	path, err := s.execute(m, true)
+	reportRun(t, Options{}, Stats{Runs: 1, Steps: len(path), Replayed: *replayFlag != ""}, err)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,11 +95,14 @@ func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 }
 
 type scriptRun struct {
-	opts    Options
-	m       Machine[ModelState]
-	state   ModelState
-	path    []Choice
-	pending []ModelState // prefix on which Eventually has not yet held
+	opts     Options
+	route    []Choice
+	mismatch error
+	command  int
+	m        Machine[ModelState]
+	state    ModelState
+	path     []Choice
+	pending  []ModelState // prefix on which Eventually has not yet held
 }
 
 func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err error) {
@@ -112,27 +117,46 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 		}
 	}
 	r := scriptRun{m: m, state: m.Initial, opts: opts, path: []Choice{}}
-	defer catchPanic(&err)
-	defer func() { path = r.path }()
-	if check && m.Eventually != nil && !m.Eventually(m.Initial) {
-		r.pending = []ModelState{m.Initial}
-	}
-	for i, cmd := range s.commands {
-		if err := r.run(cmd); err != nil {
-			return r.path, fmt.Errorf("script command %d: %w", i+1, err)
-		}
-	}
 	if check {
-		if err := m.checkTerminal(r.state, nil); err != nil {
-			return r.path, r.failure(err)
+		r.route, err = parseSchedule(opts.Schedule)
+		if err != nil {
+			return nil, err
 		}
-		if r.pending != nil {
-			if err := m.progressEnd(r.path, r.pending, opts); err != nil {
-				return r.path, r.failure(err)
-			}
-		}
+	}
+	err = r.play(s.commands, check)
+	if r.mismatch != nil {
+		return r.path, r.mismatch
+	}
+	if err != nil {
+		return r.path, r.failure(s, check, err)
+	}
+	if r.route != nil && len(r.path) != len(r.route) {
+		return r.path, r.shortReplay()
 	}
 	return r.path, nil
+}
+
+func (r *scriptRun) play(commands []scriptCommand, check bool) (err error) {
+	defer catchPanic(&err)
+	if check && r.m.Eventually != nil && !r.m.Eventually(r.state) {
+		r.pending = []ModelState{r.state}
+	}
+	for i, cmd := range commands {
+		r.command = i + 1
+		if err := r.run(cmd); err != nil {
+			return err
+		}
+	}
+	r.command = len(commands) + 1
+	if check {
+		if err := r.m.checkTerminal(r.state, nil); err != nil {
+			return err
+		}
+		if r.pending != nil {
+			return r.m.progressEnd(r.path, r.pending, r.opts)
+		}
+	}
+	return nil
 }
 
 func (r *scriptRun) run(cmd scriptCommand) error {
@@ -207,10 +231,21 @@ func (r *scriptRun) step(c Choice) error {
 	if len(r.path) >= r.opts.MaxSteps {
 		return fmt.Errorf("script exceeded %d steps", r.opts.MaxSteps)
 	}
+	if i := len(r.path); r.route != nil {
+		switch {
+		case i == len(r.route):
+			r.mismatch = fmt.Errorf("schedtest: script needs step %d after replay ended", i+1)
+		case !sameStep(c, r.route[i]):
+			r.mismatch = fmt.Errorf("schedtest: script step %d is %s, replay requested %s", i+1, Schedule([]Choice{c}), Schedule(r.route[i:i+1]))
+		}
+		if r.mismatch != nil {
+			return r.mismatch
+		}
+	}
 	r.path = append(r.path, c)
 	next := r.m.Resume(r.state, c)
 	if err := r.m.checkStep(r.state, c, next); err != nil {
-		return r.failure(err)
+		return err
 	}
 	r.state = next
 	if r.pending != nil {
@@ -223,9 +258,72 @@ func (r *scriptRun) step(c Choice) error {
 	return nil
 }
 
-func (r *scriptRun) failure(err error) error {
-	f := &Failure{Run: 1, Path: r.path, Cause: err}
+func sameStep(c, want Choice) bool {
+	return c.Actor == want.Actor && c.Variant == want.Variant && c.Delay == want.Delay
+}
+
+func (c scriptCommand) String() string {
+	switch c.kind {
+	case runActor:
+		return fmt.Sprintf("Run(%q)", c.actor)
+	case throughStep:
+		return fmt.Sprintf("Through(%q, %q)", c.actor, c.label)
+	case chooseOption:
+		return fmt.Sprintf("Choose(%q, %q, %q)", c.actor, c.label, c.option)
+	case advanceClock:
+		return fmt.Sprintf("Advance(%s)", c.delay)
+	case expectState:
+		return fmt.Sprintf("Expect(%q)", c.label)
+	case untilState:
+		return fmt.Sprintf("Until(%q, %q)", c.actor, c.label)
+	}
+	panic("unknown script command")
+}
+
+func (r *scriptRun) shortReplay() error {
+	return fmt.Errorf("schedtest: script executed %d of %d replay steps", len(r.path), len(r.route))
+}
+
+// Keep the machine error intact for native replay and failure comparison.
+// A command is part of the diagnostic, not part of the machine's error.
+type scriptFailure struct {
+	commands                    []scriptCommand
+	context                     string
+	check, weakFair, customFair bool
+	maxSteps                    int
+}
+
+func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
+	commands := s.commands
+	context := "script completion"
+	switch {
+	case r.command == 0:
+		commands = nil
+		context = "script initial state"
+	case r.command <= len(commands):
+		commands = commands[:r.command]
+		context = fmt.Sprintf("script command %d %s", r.command, commands[r.command-1])
+	}
+	if r.route != nil && len(r.path) < len(r.route) {
+		context += fmt.Sprintf(" (%v)", r.shortReplay())
+	}
+	f := &Failure{Run: 1, Path: r.path, Cause: err, script: &scriptFailure{
+		commands: append([]scriptCommand(nil), s.commands...), context: context,
+		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.opts.MaxSteps,
+	}}
 	r.m.diagnose(f, false)
+	f.requested = r.route // diagnose only the steps that ran
+	var history strings.Builder
+	if n := len(r.path); n != 0 {
+		fmt.Fprintf(&history, "\nlast step: %d. %s", n, r.path[n-1])
+	}
+	if len(commands) > 0 {
+		history.WriteString("\nscript:")
+	}
+	for i, c := range commands {
+		fmt.Fprintf(&history, "\n  %d. %s", i+1, c)
+	}
+	f.Details = history.String() + f.Details
 	return f
 }
 

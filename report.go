@@ -77,6 +77,7 @@ func unavailable(j int, c Choice) error {
 // Failure records a path ending in a violation, panic or search error.
 // Path is the original trace. Shorter, when present, reproduces the error.
 type Failure struct {
+	script        *scriptFailure
 	Graph         *StateGraph
 	needsStop     bool
 	Events        []Event
@@ -108,7 +109,11 @@ func (f *Failure) Reproducer() []Choice {
 // failure.
 func (f *Failure) Error() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "schedtest: path %d: %v\nsteps: ", f.Run, f.Cause)
+	fmt.Fprintf(&b, "schedtest: path %d: ", f.Run)
+	if f.script != nil {
+		fmt.Fprintf(&b, "%s: ", f.script.context)
+	}
+	fmt.Fprintf(&b, "%v\nsteps: ", f.Cause)
 	for i, c := range f.Path {
 		if i != 0 {
 			b.WriteString(", ")
