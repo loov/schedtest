@@ -293,42 +293,46 @@ func (m Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Optio
 	if len(m.offers(s)) == 0 {
 		return ProgressError{-1}
 	}
-	for j, before := range states[:len(path)] {
-		if before != s {
-			continue
-		}
-		if !o.WeakFair && len(o.FairActions) == 0 {
-			return ProgressError{j}
-		}
-		counts := map[int]int{}
-		for i := j; i < len(path); i++ {
-			offered := map[int]bool{}
-			for _, a := range m.offers(states[i]) {
-				for v := range a.count {
-					a.choice.Variant = v
-					o.obligations(a.choice, func(id int) {
-						if !offered[id] {
-							counts[id]++
-							offered[id] = true
-						}
-					})
-				}
+	// If the longest cycle is unfair, the missed obligation was enabled
+	// throughout every shorter suffix and was never taken there either.
+	start := slices.Index(states[:len(path)], s)
+	if start < 0 {
+		return nil
+	}
+	if !o.WeakFair && len(o.FairActions) == 0 {
+		return ProgressError{start}
+	}
+
+	// Count consecutive states starting at the first state of the
+	// cycle. Several offers can enable the same obligation.
+	counts := make(map[int]int)
+	var offers []alternative
+	for i, state := range states[start:len(path)] {
+		offers = m.appendOffers(offers[:0], state)
+		for _, a := range offers {
+			if len(o.FairActions) == 0 {
+				counts[a.choice.Actor]++
+				continue
 			}
-		}
-		for _, c := range path[j:] {
-			o.obligations(c, func(id int) { delete(counts, id) })
-		}
-		valid := true
-		for _, n := range counts {
-			if n == len(path)-j {
-				valid = false
+			for v := range a.count {
+				a.choice.Variant = v
+				o.obligations(a.choice, func(id int) {
+					if counts[id] == i {
+						counts[id]++
+					}
+				})
 			}
-		}
-		if valid {
-			return ProgressError{j}
 		}
 	}
-	return nil
+	for _, c := range path[start:] {
+		o.obligations(c, func(id int) { delete(counts, id) })
+	}
+	for _, n := range counts {
+		if n == len(path)-start {
+			return nil
+		}
+	}
+	return ProgressError{start}
 }
 
 // Action matches scheduled steps, including individual Choose outcomes.

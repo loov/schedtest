@@ -291,3 +291,21 @@ func BenchmarkProgress(b *testing.B) {
 		}
 	}
 }
+
+func TestFairReplayCost(t *testing.T) {
+	const steps = 1000
+	calls := 0
+	m := Machine[int]{Actors: 2, Offer: func(s, id int) (string, int) {
+		calls++
+		if id == 1 {
+			return "exit", 1 << 30
+		}
+		return "work", 1
+	}}
+	if err := m.progressEnd(make([]Choice, steps), make([]int, steps+1), Options{WeakFair: true}); err != nil {
+		t.Fatal(err)
+	}
+	if calls > 2*(steps+1) {
+		t.Fatalf("%d offers for %d steps", calls, steps)
+	}
+}
