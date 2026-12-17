@@ -1,0 +1,112 @@
+package modeltest
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/loov/schedtest"
+)
+
+func scripted(s *schedtest.Scenario, reversed bool) {
+	if reversed {
+		s.Go("other", func(*schedtest.Actor) {})
+	}
+	s.Group("worker", 2, func(a *schedtest.Actor) {
+		a.Step("ready")
+		names := [2]string{"keep", "drop"}
+		if reversed {
+			names = [2]string{"drop", "keep"}
+		}
+		n := a.ChooseNamed("action", names[:])
+		if names[n] != "drop" {
+			panic("wrong action")
+		}
+		go func() { time.AfterFunc(time.Second, func() {}) }()
+	})
+	if !reversed {
+		s.Go("other", func(*schedtest.Actor) {})
+	}
+}
+
+func TestNamedScript(t *testing.T) {
+	var script schedtest.Script
+	script.Through("worker[1]", "ready")
+	script.Choose("worker[1]", "action", "drop")
+	script.Run("go")
+	script.Advance(time.Second)
+	script.Run("timer")
+	for _, reverse := range []bool{false, true} {
+		m, err := schedtest.CompileCase(reverse, scripted)
+		if err != nil {
+			t.Fatal(err)
+		}
+		path, err := script.Resolve(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := "1,1,1.1,3,@1s,11"
+		if reverse {
+			want = "2,2,2,3,@1s,11"
+		}
+		if schedtest.Schedule(path) != want {
+			t.Fatal(path)
+		}
+		m.Search(t, schedtest.Options{Schedule: schedtest.Schedule(path)})
+	}
+}
+
+func TestInvalidScript(t *testing.T) {
+	m, err := schedtest.CompileCase(false, scripted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		why string
+		run func(*schedtest.Script)
+	}{
+		{"unknown", func(s *schedtest.Script) { s.Run("missing") }},
+		{"unavailable", func(s *schedtest.Script) { s.Advance(time.Second) }},
+		{"blocked", func(s *schedtest.Script) { s.Through("other", "absent") }},
+		{"choice", func(s *schedtest.Script) { s.Run("worker[0]") }},
+		{"missing", func(s *schedtest.Script) { s.Choose("worker[0]", "action", "missing") }},
+	} {
+		var script schedtest.Script
+		tc.run(&script)
+		if _, err := script.Resolve(m); err == nil || !strings.Contains(err.Error(), tc.why) {
+			t.Errorf("want %q, got %v", tc.why, err)
+		}
+	}
+}
+
+func TestScriptReportsFailure(t *testing.T) {
+	m, err := schedtest.CompileCase(false, scripted)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script schedtest.Script
+	script.Choose("worker[0]", "action", "keep")
+	path, err := script.Resolve(m)
+	if err == nil || !strings.Contains(err.Error(), "wrong action") || !strings.Contains(err.Error(), "-schedtest.replay="+schedtest.Schedule(path)) {
+		t.Fatal(path, err)
+	}
+}
+
+func TestAmbiguousNames(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("duplicate", func(*schedtest.Actor) {})
+		s.Go("duplicate", func(*schedtest.Actor) {})
+		s.Go("actor", func(a *schedtest.Actor) { a.ChooseNamed("option", []string{"x", "x"}) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var actor, option schedtest.Script
+	actor.Run("duplicate")
+	option.Choose("actor", "option", "x")
+	for _, script := range []schedtest.Script{actor, option} {
+		if _, err := script.Resolve(m); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+			t.Fatal(err)
+		}
+	}
+}

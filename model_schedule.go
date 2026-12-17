@@ -262,7 +262,7 @@ func (p *program) nativeStep(state ModelState, id int) (string, bool) {
 	}
 	f := t.top()
 	switch f.ops[f.pc].call {
-	case "schedtest.Actor.Step", "schedtest.Actor.Choose":
+	case "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed":
 		return t.gate, true
 	}
 	return "", false

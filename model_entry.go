@@ -51,7 +51,7 @@ func (p *program) entryPlan(root *image) ([]Choice, func(ModelState) bool) {
 		if next.mutex == 0 {
 			f := next.top()
 			switch f.ops[f.pc].call {
-			case "schedtest.Actor.Step", "schedtest.Actor.Choose":
+			case "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed":
 			default:
 				continue
 			}

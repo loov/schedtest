@@ -529,10 +529,14 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.checkSites = append(v.checkSites, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
 	case "schedtest.Actor.Index":
 		return done(a[0] - 1)
-	case "schedtest.Actor.Step", "schedtest.Actor.Choose":
+	case "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed":
 		n := 1
 		if len(a) == 3 {
 			n = int(a[2])
+			if name == "schedtest.Actor.ChooseNamed" {
+				_, count, _, _ := v.slice(c.Args[2])
+				n = int(count)
+			}
 		}
 		if n < 1 {
 			panic("invalid choice count")

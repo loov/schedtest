@@ -121,6 +121,13 @@ func (a *Actor) Choose(label string, n int) int {
 	return a.choose(label, n)
 }
 
+// ChooseNamed behaves like Choose with len(names) alternatives. Scripts
+// can select an alternative by name. Keep names unique and unchanged
+// until the call returns.
+func (a *Actor) ChooseNamed(label string, names []string) int {
+	return a.choose(label, len(names))
+}
+
 // choose records the caller's location and parks the actor with n
 // alternatives.
 func (a *Actor) choose(label string, n int) int {

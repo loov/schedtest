@@ -42,6 +42,30 @@ returns `Stats.Complete == false`, because it tried one path rather
 than the whole search. Use `Options.Schedule` to select the
 same path [from Go](../examples/race/doc_test.go).
 
+## Write a regression by name
+
+A script follows actors registered by a compiled scenario. For example,
+the owner can offer `a.ChooseNamed("action", []string{"stop", "drop"})`.
+Selecting "drop" still works after reordering the choices or registering
+another actor first.
+
+```go
+var script schedtest.Script
+script.Through("reader[0]", "read")
+script.Choose("owner", "action", "drop")
+script.Run("reader[0]")
+path, err := script.Resolve(m)
+if err != nil {
+    t.Fatal(err)
+}
+m.Search(t, schedtest.Options{Schedule: schedtest.Schedule(path)})
+```
+
+`Through` includes the named step. `Run` stops when the actor blocks or
+returns. Both fail on an unexpected choice. Use `Advance(time.Second)`
+to require a one-second jump to the next deadline. The names `"timer"`
+and `"go"` select a runnable callback or child when there is exactly one.
+
 ## Three kinds of replay
 
 | What you use | What it does |
