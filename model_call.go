@@ -445,6 +445,14 @@ func (v *Executor) call(i *ssa.Call) bool {
 	if strings.HasPrefix(name, "context.") && len(a) > 0 && special(c.Args[0].Type()) == "context.Context" && a[0] < -stackBase {
 		panic("custom context parent is unsupported")
 	}
+	if name == "sync.Pool.Get" || name == "sync.Pool.Put" {
+		if v.check {
+			panic("pool operation in invariant")
+		}
+		if v.reusePools && !v.setup && !v.probe && v.park(name, 1) {
+			return true
+		}
+	}
 	switch name {
 	case "sync.Pool.Put":
 		if v.reusePools && a[1] != 0 {
