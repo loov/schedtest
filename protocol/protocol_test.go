@@ -110,6 +110,27 @@ func TestWitness(t *testing.T) {
 	}
 }
 
+func TestShortenRenumbersOffers(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s == 0 {
+			n.Add("wait", 1, true)
+		}
+		if s < 2 {
+			n.Add("fail", 2, true)
+		}
+	}, Check: func(s int) string {
+		if s == 2 {
+			return "bad"
+		}
+		return ""
+	}}
+	path := []Step{{"wait", 0}, {"fail", 0}}
+	got := m.Shorten(path, "bad")
+	if len(got) != 1 || got[0].Index != 1 || !m.Witness(got, "bad") || m.Witness(path[1:], "bad") {
+		t.Fatal(got)
+	}
+}
+
 func TestEquivalent(t *testing.T) {
 	var a, b Steps[int]
 	a.Add("send", 1, true)
