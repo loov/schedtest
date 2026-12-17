@@ -148,3 +148,54 @@ func TestPrivatePageWrites(t *testing.T) {
 		t.Fatal("lost sibling writes")
 	}
 }
+
+// Compare the collector's bulk copies with individual loads and stores.
+// Spans can straddle the first page, dirty pages and missing tree nodes.
+func TestCollectorCopies(t *testing.T) {
+	p := &program{pages: map[page]int64{}}
+	p.intern(page{})
+	root := &image{program: p}
+	for i := int64(0); i < 1024; i += 5 {
+		root.store(i, i+1)
+	}
+	root.commitPages()
+	rng := rand.New(rand.NewPCG(1234, 5678))
+	for _, flat := range []bool{false, true} {
+		dst := root.fork(-1)
+		ref := root.fork(-1)
+		if flat {
+			dst.flat = make([]int64, 1024)
+			for i := range dst.flat {
+				dst.flat[i] = root.load(int64(i))
+			}
+		}
+		for i := range 200 {
+			start := rng.IntN(1024)
+			data := make([]int64, rng.IntN(1025-start))
+			for j := range data {
+				if rng.IntN(3) == 0 {
+					data[j] = rng.Int64()
+				}
+			}
+			dst.writeWords(int64(start), data)
+			for j, x := range data {
+				ref.store(int64(start+j), x)
+			}
+			if i%7 == 0 && !flat {
+				dst.commitPages()
+				ref.commitPages()
+			}
+			got := make([]int64, 1024)
+			dst.readWords(0, got)
+			for j, x := range got {
+				if x != ref.load(int64(j)) || x != dst.load(int64(j)) {
+					t.Fatalf("flat=%v iteration=%d address=%d", flat, i, j)
+				}
+			}
+			dst.readWords(int64(start), data)
+			if !slices.Equal(data, got[start:start+len(data)]) {
+				t.Fatal("unaligned read")
+			}
+		}
+	}
+}
