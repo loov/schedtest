@@ -125,6 +125,23 @@ func (p *program) saveRegisters(f *frame) int64 {
 	return p.pack(data...)
 }
 
+// read looks up one live register in a full snapshot or a delta.
+func (l *registerLayout) read(data []int64, slot int) int64 {
+	j, ok := slices.BinarySearch(l.slots, slot)
+	if !ok {
+		panic("channel operand missing from suspended frame")
+	}
+	if len(data) == len(l.slots) {
+		return data[j]
+	}
+	for i := 0; i < len(data); i += 2 {
+		if data[i] == int64(j) {
+			return data[i+1]
+		}
+	}
+	return l.base[j]
+}
+
 // restore rebuilds a register file of length n from the saved values.
 func (l *registerLayout) restore(data []int64, n int) []int64 {
 	regs := make([]int64, n)
