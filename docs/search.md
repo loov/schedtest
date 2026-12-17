@@ -394,6 +394,14 @@ The search propagates missing responses back through the graph and keeps
 a replayable path on failure. Cycles and state limits fail the search.
 Use Machine for protocols with retry loops.
 
+For a reduction that keeps a prefix of the offers, call
+`m.CheckReduction(state, reducedNext, nil)` from the full model's
+`Observe` callback. It checks replay indices, the stutter rule and
+both orders of each retained and omitted pair. For repeated action
+names, pass a function that combines the two successors and rejects
+conflicts. Check the full and reduced models separately for safety
+and progress. Commuting steps can still hide an intermediate state.
+
 `m.Shorten(path, name)` removes steps that the named failure does not need.
 Save the result with `protocol.Encode`. On the same configuration, use
 `m.Decode` and `m.Witness` to check that the path still fails. The encoding
