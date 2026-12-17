@@ -4,6 +4,7 @@ package protocol
 
 import (
 	"fmt"
+	"iter"
 	"slices"
 )
 
@@ -182,6 +183,19 @@ func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Resu
 	}
 	_, err := visit(m.Initial)
 	return r, err
+}
+
+// Successors enumerates the offers at s in replay order.
+func (m Model[S]) Successors(s S) iter.Seq2[Step, S] {
+	return func(yield func(Step, S) bool) {
+		var out Steps[S]
+		m.Next(s, &out)
+		for i, e := range out.edges {
+			if !yield(Step{e.action, i}, e.state) {
+				return
+			}
+		}
+	}
 }
 
 // Replay validates each selected transition and returns its final state.

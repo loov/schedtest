@@ -14,6 +14,11 @@ func TestProgress(t *testing.T) {
 		{"started", nil, func(s int) bool { return s == 1 || s == 2 }},
 		{"returned", func(s int) bool { return s == 2 }, func(s int) bool { return s == 4 }},
 	}}
+	for step, next := range m.Successors(0) {
+		if got, err := m.Replay([]Step{step}); err != nil || got != next {
+			t.Fatal(step, next, got, err)
+		}
+	}
 	r, err := m.Explore()
 	if err == nil || r.Violation != "returned" {
 		t.Fatal(r, err)
@@ -50,6 +55,11 @@ func TestMergedSuffix(t *testing.T) {
 	}}
 	for i := range 8 {
 		m.Progress = append(m.Progress, Response[int]{"response", func(s int) bool { return s == 1 }, func(s int) bool { return i < 7 || s == 4 }})
+	}
+	for step, next := range m.Successors(0) {
+		if got, err := m.Replay([]Step{step}); err != nil || got != next {
+			t.Fatal(step, next, got, err)
+		}
 	}
 	r, err := m.Explore()
 	if err == nil || len(r.Path) != 3 || r.Path[0].Action != "trigger" {
