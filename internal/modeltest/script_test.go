@@ -173,3 +173,31 @@ func TestScriptRejectsInvalidPredicates(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestScriptEntryLabel(t *testing.T) {
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelReference, schedtest.ModelCompare} {
+		m, err := (schedtest.ModelConfig{Mode: mode}).Compile(func(s *schedtest.Scenario) {
+			s.Go("write", func(a *schedtest.Actor) {
+				a.Step("write")
+				a.ChooseNamed("write", []string{"slow", "fast"})
+			})
+			s.Go("empty", func(*schedtest.Actor) {})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var through, choose, empty schedtest.Script
+		through.Through("write", "write")
+		choose.Choose("write", "write", "fast")
+		empty.Through("empty", "empty")
+		if path, err := through.Resolve(m); err != nil || len(path) != 2 {
+			t.Fatal(mode, path, err)
+		}
+		if path, err := choose.Resolve(m); err != nil || schedtest.Schedule(path) != "0,0,0.1" {
+			t.Fatal(mode, path, err)
+		}
+		if _, err := empty.Resolve(m); err == nil {
+			t.Fatalf("mode %d matched entry", mode)
+		}
+	}
+}

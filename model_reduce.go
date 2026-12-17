@@ -97,12 +97,6 @@ func (p *program) reductions(m *Machine[ModelState]) {
 			return Access{Read: clockBit}
 		}
 	}
-	m.Unstarted = func(state ModelState, id int) bool {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		t := &p.view(state).actors[id]
-		return len(t.frames) > 0 && !t.started
-	}
 	if p.children != 0 {
 		m.symmetryReason = "dynamic goroutines require distinct actor slots"
 		return

@@ -41,6 +41,7 @@ func (s *Script) Run(actor string) {
 }
 
 // Through runs actor up to and including the next step with this label.
+// The initial actor entry does not count as a step with that label.
 func (s *Script) Through(actor, label string) {
 	s.commands = append(s.commands, scriptCommand{kind: throughStep, actor: actor, label: label})
 }
@@ -170,12 +171,17 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 			return fmt.Errorf("%q blocked or returned before %q", cmd.actor, cmd.label)
 		}
 		c := Choice{Actor: actor, Label: label}
-		if cmd.kind == chooseOption && label == cmd.label {
-			c.Variant, err = r.m.model.namedVariant(r.state, actor, cmd.option)
+		match := label == cmd.label
+		if match && cmd.kind == throughStep && r.m.Unstarted != nil {
+			match = !r.m.Unstarted(r.state, actor)
+		}
+		if match && cmd.kind == chooseOption {
+			c.Variant, match, err = r.m.model.namedVariant(r.state, actor, cmd.option)
 			if err != nil {
 				return fmt.Errorf("%s at %q: %w", cmd.actor, label, err)
 			}
-		} else if n != 1 {
+		}
+		if n != 1 && !(cmd.kind == chooseOption && match) {
 			return fmt.Errorf("%q requires a choice at %q", cmd.actor, label)
 		}
 		if err := r.step(c); err != nil {
@@ -183,7 +189,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		}
 		switch cmd.kind {
 		case throughStep, chooseOption:
-			if label == cmd.label {
+			if match {
 				return nil
 			}
 		case untilState:
@@ -258,28 +264,33 @@ func (p *program) scriptActor(m Machine[ModelState], state ModelState, name stri
 
 // Read the names from the suspended call. They are already part of the
 // snapshot, so ordinary exploration needs no extra state for scripts.
-func (p *program) namedVariant(state ModelState, id int, name string) (int, error) {
+func (p *program) namedVariant(state ModelState, id int, name string) (int, bool, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.view(state)
-	t := s.actors[id].clone()
-	f := t.top()
-	if !t.started || f.ops[f.pc].call != "schedtest.Actor.ChooseNamed" {
-		return 0, fmt.Errorf("expected ChooseNamed")
+	suspended := &s.actors[id]
+	if !suspended.started || suspended.variants == delivered {
+		return 0, false, nil
 	}
+	f := suspended.top()
+	if f.ops[f.pc].call != "schedtest.Actor.ChooseNamed" {
+		return 0, false, nil
+	}
+	t := suspended.clone()
+	f = t.top()
 	v := Executor{image: s, t: &t}
 	base, n, _, _ := v.slice(f.code[f.pc].(*ssa.Call).Call.Args[2])
 	found := -1
 	for i := range n {
 		if p.text[v.Load(base+i)] == name {
 			if found >= 0 {
-				return 0, fmt.Errorf("ambiguous choice %q", name)
+				return 0, true, fmt.Errorf("ambiguous choice %q", name)
 			}
 			found = int(i)
 		}
 	}
 	if found < 0 {
-		return 0, fmt.Errorf("unknown choice %q", name)
+		return 0, true, fmt.Errorf("unknown choice %q", name)
 	}
-	return found, nil
+	return found, true, nil
 }

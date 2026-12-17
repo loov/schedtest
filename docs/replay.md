@@ -69,7 +69,8 @@ script.Check(t, m)
 
 `Until` requires the condition to change from false to true. `Expect`
 checks the current state without taking a step. `Through` includes the
-named step. `Run` stops when the actor blocks or returns. An unexpected
+named step and skips the initial actor entry. `Run` stops when the actor
+blocks or returns. An unexpected
 choice fails the script. `Advance(time.Second)` requires a one-second jump
 to the next deadline. The names `"timer"` and `"go"` select a runnable
 callback or child when there is exactly one.

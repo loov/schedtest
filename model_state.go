@@ -512,6 +512,12 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	m.model = p
 	m.CompiledBlocks = p.boundBlocks
 	m.Initial = s.freeze()
+	m.Unstarted = func(state ModelState, id int) bool {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		t := &p.view(state).actors[id]
+		return len(t.frames) > 0 && !t.started
+	}
 	m.Offer = func(state ModelState, id int) (string, int) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
