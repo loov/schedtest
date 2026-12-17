@@ -109,3 +109,21 @@ func TestWitness(t *testing.T) {
 		}
 	}
 }
+
+func TestEquivalent(t *testing.T) {
+	var a, b Steps[int]
+	a.Add("send", 1, true)
+	b.Add("send", 3, false)
+	parity := func(x, y int) bool { return x%2 == y%2 }
+	if a.Equivalent(&b, parity) {
+		t.Fatal("different stutter rule")
+	}
+	b.required = true
+	if !a.Equivalent(&b, parity) {
+		t.Fatal("equivalent successors")
+	}
+	b.edges[0].action = "receive"
+	if a.Equivalent(&b, parity) {
+		t.Fatal("different actions")
+	}
+}

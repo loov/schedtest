@@ -246,3 +246,17 @@ func (m Model[S]) Replay(path []Step) (S, error) {
 	}
 	return s, nil
 }
+
+// Equivalent compares the stutter rule, offer order and successor states.
+// Use it to test a reduction against the unreduced transitions.
+func (s *Steps[S]) Equivalent(other *Steps[S], equal func(S, S) bool) bool {
+	if s.required != other.required || len(s.edges) != len(other.edges) {
+		return false
+	}
+	for i, e := range s.edges {
+		if e.action != other.edges[i].action || !equal(e.state, other.edges[i].state) {
+			return false
+		}
+	}
+	return true
+}
