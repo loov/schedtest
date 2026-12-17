@@ -1,0 +1,108 @@
+package protocol
+
+import "fmt"
+
+// Options64 configures an exact search with at most seven responses.
+// Key must distinguish every distinct state. It may reuse parts of parentKey
+// when parent is non-nil. Treat the state pointers as read-only and temporary.
+type Options64[S comparable] struct {
+	Key func(parent *S, parentKey uint64, state *S) uint64
+	// Report runs every Every completed states. Returning an error stops the search.
+	Every  int
+	Report func(Stats) error
+}
+
+// Stats counts completed states, their outgoing transitions and the backing
+// storage of the visited table. It excludes the model's own key storage.
+type Stats struct {
+	States, Edges int
+	TableBytes    int64
+}
+
+// Explore64 packs the key and response bits into one word per occupied slot.
+func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
+	if err := m.validate(7); err != nil {
+		return Result{}, err
+	}
+	if opts.Key == nil || opts.Every < 0 || opts.Report != nil && opts.Every == 0 {
+		return Result{}, fmt.Errorf("protocol: invalid key or report interval")
+	}
+	memo := new(packed)
+	r, err := explore(m, opts.Key, memo, opts.Every, opts.Report, Stats{})
+	r.TableBytes = memo.bytes
+	return r, err
+}
+
+// Mixing is bijective. The low byte selects a shard, so a slot only needs
+// the upper 56 bits. The remaining byte stores response bits plus one, with
+// zero reserved for empty slots. No two keys share an encoding.
+func mix(x uint64) uint64 {
+	x ^= x >> 30
+	x *= 0xbf58476d1ce4e5b9
+	x ^= x >> 27
+	x *= 0x94d049bb133111eb
+	return x ^ (x >> 31)
+}
+
+type packed struct {
+	shards [256]shard
+	bytes  int64
+}
+
+type shard struct {
+	slots []uint64
+	count int
+}
+
+func (s *shard) find(key uint64) int {
+	mask := len(s.slots) - 1
+	i := int(key>>8) & mask
+	for step := 1; ; step++ {
+		v := s.slots[i]
+		if v == 0 || v&^255 == key {
+			return i
+		}
+		i = (i + step) & mask
+	}
+}
+
+func (s *shard) grow() int64 {
+	old := s.slots
+	s.slots = make([]uint64, max(8, 2*len(old)))
+	for _, v := range old {
+		if v != 0 {
+			s.slots[s.find(v&^255)] = v
+		}
+	}
+	return int64(len(s.slots)-len(old)) * 8
+}
+
+func (p *packed) get(k uint64) (uint8, bool) {
+	x := mix(k)
+	s := &p.shards[byte(x)]
+	if len(s.slots) == 0 {
+		return 0, false
+	}
+	v := s.slots[s.find(x&^255)]
+	return uint8(v) - 1, v != 0
+}
+
+func (p *packed) set(k uint64, bits uint8) {
+	x := mix(k)
+	s := &p.shards[byte(x)]
+	if len(s.slots) == 0 {
+		p.bytes += s.grow()
+	}
+	key := x &^ 255
+	i := s.find(key)
+	if s.slots[i] == 0 {
+		if (s.count+1)*5 > len(s.slots)*4 {
+			p.bytes += s.grow()
+			i = s.find(key)
+		}
+		s.count++
+	}
+	s.slots[i] = key | uint64(bits+1)
+}
+
+func (p *packed) size() int64 { return p.bytes }
