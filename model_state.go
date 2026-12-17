@@ -73,6 +73,7 @@ type program struct {
 	fixedEnd        int64
 	roots           []rootCell
 	traceKinds      map[*types.TypeName]traceKind
+	traceLayouts    map[types.Type]traceLayout
 	layouts         map[types.Type]int64
 }
 
@@ -435,6 +436,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p.intern(page{})
 	p.layouts = make(map[types.Type]int64)
 	p.traceKinds = make(map[*types.TypeName]traceKind)
+	p.traceLayouts = make(map[types.Type]traceLayout)
 	p.str("")
 	s := &image{program: p, now: 1}
 	if flat {

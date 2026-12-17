@@ -160,13 +160,17 @@ func (g *collector) value(t types.Type, x int64) int64 {
 		}
 		return g.pack(data...)
 	}
-	if width(t) == 1 {
+	layout := g.traceLayout(t)
+	if len(layout.cells) == 0 {
+		return x
+	}
+	if layout.stride == 1 {
 		data := [1]int64{x}
-		g.fields(t, data[:])
+		g.fields(layout.cells, data[:])
 		return data[0]
 	}
 	data := slices.Clone(g.values[x])
-	g.fields(t, data)
+	g.fields(layout.cells, data)
 	return g.pack(data...)
 }
 
@@ -282,23 +286,26 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 	return x
 }
 
-// fields traces the reference-bearing words of an in-memory value.
-func (g *collector) fields(t types.Type, data []int64) {
-	if k := g.wordKind(t); k != traceUnderlying {
-		data[0] = g.word(k, t, data[0])
-		return
+// A moving object has the same reference offsets on every collection.
+// Cache one element so a long slice does not expand the layout.
+type traceLayout struct {
+	stride int64
+	cells  []rootCell
+}
+
+func (p *program) traceLayout(t types.Type) traceLayout {
+	if layout, ok := p.traceLayouts[t]; ok {
+		return layout
 	}
-	switch u := t.Underlying().(type) {
-	case *types.Struct:
-		for field := range u.Fields() {
-			g.fields(field.Type(), data)
-			data = data[width(field.Type()):]
-		}
-	case *types.Array:
-		for range u.Len() {
-			g.fields(u.Elem(), data)
-			data = data[width(u.Elem()):]
-		}
+	layout := traceLayout{width(t), p.appendRoots(nil, 0, t, 1)}
+	p.retained += bytesOf(layout.cells)
+	p.traceLayouts[t] = layout
+	return layout
+}
+
+func (g *collector) fields(cells []rootCell, data []int64) {
+	for _, r := range cells {
+		data[r.addr] = g.word(r.kind, r.typ, data[r.addr])
 	}
 }
 
@@ -309,16 +316,20 @@ func (g *collector) scan() {
 		g.cursor++
 		obj := g.objects[i]
 		if b, ok := obj.elem.(*backing); ok {
-			b.cells(obj.size, func(j int64, t types.Type) { g.fields(t, g.data[g.forwarded[i]-g.fixedEnd+j:]) })
+			b.cells(obj.size, func(j int64, t types.Type) {
+				k := g.forwarded[i] - g.fixedEnd + j
+				g.data[k] = g.word(g.wordKind(t), t, g.data[k])
+			})
 			continue
 		}
-		if g.wordKind(obj.elem) == traceScalar {
+		layout := g.traceLayout(obj.elem)
+		if len(layout.cells) == 0 {
 			continue
 		}
-		size := width(obj.elem)
+		size := layout.stride
 		for j := int64(0); j < obj.size; j += size {
 			start := g.forwarded[i] - g.fixedEnd + j
-			g.fields(obj.elem, g.data[start:])
+			g.fields(layout.cells, g.data[start:])
 		}
 	}
 }
@@ -398,44 +409,45 @@ func (p *program) registerRoots(f *frame) []rootCell {
 	return l.roots
 }
 
-// indexRoots checks one element before expanding a repeated layout so scalar
+// appendRoots checks one element before expanding a repeated layout so scalar
 // arrays add no work to later collections.
-func (p *program) indexRoots(base int64, t types.Type, count int64) {
+func (p *program) appendRoots(dst []rootCell, base int64, t types.Type, count int64) []rootCell {
 	if count == 0 {
-		return
+		return dst
 	}
 	if b, ok := t.(*backing); ok {
-		b.cells(count, func(j int64, t types.Type) { p.roots = append(p.roots, rootCell{base + j, p.wordKind(t), t}) })
-		return
+		b.cells(count, func(j int64, t types.Type) { dst = append(dst, rootCell{base + j, p.wordKind(t), t}) })
+		return dst
 	}
-	start := len(p.roots)
+	start := len(dst)
 	switch k := p.wordKind(t); k {
 	case traceScalar:
-		return
+		return dst
 	case traceUnderlying:
 		switch u := t.Underlying().(type) {
 		case *types.Array:
-			p.indexRoots(base, u.Elem(), u.Len())
+			dst = p.appendRoots(dst, base, u.Elem(), u.Len())
 		case *types.Struct:
 			addr := base
 			for field := range u.Fields() {
-				p.indexRoots(addr, field.Type(), 1)
+				dst = p.appendRoots(dst, addr, field.Type(), 1)
 				addr += width(field.Type())
 			}
 		}
 	default:
-		p.roots = append(p.roots, rootCell{base, k, t})
+		dst = append(dst, rootCell{base, k, t})
 	}
-	cells := p.roots[start:]
+	cells := dst[start:]
 	if len(cells) == 0 || count == 1 {
-		return
+		return dst
 	}
 	stride := width(t)
 	for i := int64(1); i < count; i++ {
 		for _, cell := range cells {
-			p.roots = append(p.roots, rootCell{cell.addr + i*stride, cell.kind, cell.typ})
+			dst = append(dst, rootCell{cell.addr + i*stride, cell.kind, cell.typ})
 		}
 	}
+	return dst
 }
 
 // collect compacts reachable allocations after setup and returns the resulting
@@ -468,7 +480,7 @@ func (s *image) collect() int64 {
 			s.roots = append(s.roots, rootCell{s.contextRoot, traceAddress, opaque})
 		}
 		for _, obj := range s.objects[:s.fixed] {
-			s.indexRoots(obj.base, obj.elem, obj.size/width(obj.elem))
+			s.roots = s.appendRoots(s.roots, obj.base, obj.elem, obj.size/width(obj.elem))
 		}
 	}
 	g := collector{image: s, traceBuffers: &s.trace}
@@ -525,7 +537,7 @@ func (s *image) collect() int64 {
 				f.defers[j] = g.deferred(d)
 			}
 			for _, local := range f.locals {
-				g.fields(local.elem, t.stack[local.base:])
+				g.fields(s.traceLayout(local.elem).cells, t.stack[local.base:])
 			}
 		}
 		if actor.frameID != 0 {
