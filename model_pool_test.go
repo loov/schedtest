@@ -36,3 +36,16 @@ func TestPoolPolicies(t *testing.T) {
 		}
 	}
 }
+
+func TestPoolInterleavings(t *testing.T) {
+	cfg := ModelConfig{Pools: map[string]string{"github.com/loov/schedtest.modelPool": ""}, ReusePools: true}
+	cfg.Check(t, func(s *Scenario) {
+		taken := false
+		s.Go("owner", func(*Actor) {
+			modelPool.Put(new(int))
+			modelPool.Get()
+		})
+		s.Go("borrower", func(*Actor) { taken = modelPool.Get() != nil })
+		s.Cover("borrower wins", func() bool { return taken })
+	}, Options{})
+}
