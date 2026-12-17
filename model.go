@@ -45,6 +45,9 @@ type ModelConfig struct {
 	// function in the scenario package. Its signature must match, with
 	// the receiver as the first argument for a method.
 	Replace map[string]string
+	// Reject names direct calls that must be unreachable in this scenario.
+	// The interpreter fails the search if it encounters one.
+	Reject []string
 	// Sentinels names error variables whose identity is the only modeled
 	// behavior. Use package.Variable for the scenario package and the
 	// full import path for dependencies.

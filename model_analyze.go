@@ -37,6 +37,7 @@ type analysis struct {
 	timed        bool
 	children     int
 	yields       map[*ssa.Function]bool
+	reject       map[*ssa.Function]string
 	replacements map[*ssa.Function]*ssa.Function
 }
 
@@ -46,6 +47,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	a.pools = map[*ssa.Global]*ssa.Function{}
 	a.reusePools = cfg.ReusePools
+	a.reject = map[*ssa.Function]string{}
 	a.yields = map[*ssa.Function]bool{}
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}
@@ -179,8 +181,18 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure, root.Pkg, cfg) {
 						continue
 					}
-					if target.Pkg != nil && (len(cfg.Replace) > 0 || len(cfg.Yield) > 0) {
+					if target.Pkg != nil && (len(cfg.Replace) > 0 || len(cfg.Yield) > 0 || len(cfg.Reject) > 0) {
 						key, sig := boundary(target)
+						if slices.Contains(cfg.Reject, key) {
+							call, ok := ins.(*ssa.Call)
+							_, replace := cfg.Replace[key]
+							if !ok || call.Call.StaticCallee() != target || replace || slices.Contains(cfg.Yield, key) {
+								report("reject requires a direct call without a replacement: " + key)
+							}
+							a.reject[target] = key
+							used[key] = true
+							continue
+						}
 						if slices.Contains(cfg.Yield, key) {
 							call, ok := ins.(*ssa.Call)
 							if !ok || call.Call.StaticCallee() != target || sig.Results().Len() != 0 || cfg.Replace[key] != "" {
@@ -267,6 +279,11 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	for _, key := range cfg.Yield {
 		if !used[key] {
 			issues = append(issues, "unused yield for "+key)
+		}
+	}
+	for _, key := range cfg.Reject {
+		if !used[key] {
+			issues = append(issues, "unused rejection for "+key)
 		}
 	}
 	for key := range cfg.Replace {

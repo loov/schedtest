@@ -426,6 +426,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(0)
 	}
 	name := f.ops[f.pc].call
+	if name == "reject" {
+		v.failure = fmt.Sprintf("%s: unexpected call to %s", v.t.site(), v.reject[c.StaticCallee()])
+		v.violation = true
+		return true
+	}
 	if name == "testing.common.Helper" {
 		return done(0)
 	}
