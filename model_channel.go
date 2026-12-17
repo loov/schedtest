@@ -45,21 +45,33 @@ type transfer struct {
 	peer      *thread
 }
 
+// A suspended send or select needs only its operand registers. Reading
+// those slots directly avoids expanding every frame on the actor's stack.
+func (v *Executor) operand(x ssa.Value) int64 {
+	if v.t.frameID != 0 {
+		f := v.t.top()
+		if slot, ok := f.slots[x]; ok {
+			return f.keep[f.pc].read(f.regs, slot)
+		}
+	}
+	return v.eval(x)
+}
+
 // endpoints reads the operands SSA evaluated before the select, including send
 // values for cases that lose.
 func (v *Executor) endpoints() ([]endpoint, bool) {
 	f := v.t.top()
 	switch i := f.code[f.pc].(type) {
 	case *ssa.Send:
-		return []endpoint{{addr: v.eval(i.Chan), send: true, value: v.eval(i.X)}}, false
+		return []endpoint{{addr: v.operand(i.Chan), send: true, value: v.operand(i.X)}}, false
 	case *ssa.UnOp:
-		return []endpoint{{addr: v.eval(i.X)}}, false
+		return []endpoint{{addr: v.operand(i.X)}}, false
 	case *ssa.Select:
 		cases := make([]endpoint, len(i.States))
 		for j, c := range i.States {
-			cases[j] = endpoint{index: j, addr: v.eval(c.Chan), send: c.Dir == types.SendOnly}
+			cases[j] = endpoint{index: j, addr: v.operand(c.Chan), send: c.Dir == types.SendOnly}
 			if cases[j].send {
-				cases[j].value = v.eval(c.Send)
+				cases[j].value = v.operand(c.Send)
 			}
 		}
 		return cases, !i.Blocking
@@ -67,15 +79,8 @@ func (v *Executor) endpoints() ([]endpoint, bool) {
 	panic("expected channel operation")
 }
 
-// parked opens a suspended thread for inspection without changing its saved
-// frame.
 func (s *image) parked(t *thread) *Executor {
-	original := t
-	if t.frameID != 0 {
-		local := t.clone()
-		t = &local
-	}
-	return &Executor{image: s, t: t, origin: original}
+	return &Executor{image: s, t: t}
 }
 
 // transfers lists the channel choices that can complete now, including a
@@ -93,7 +98,7 @@ func (v *Executor) transfers() []transfer {
 		} else if capacity == 0 {
 			for j := range v.actors {
 				t := &v.actors[j]
-				if t.variants != communication || t == v.origin || t == v.t {
+				if t.variants != communication || t == v.t {
 					continue
 				}
 				peers, nonblocking := v.parked(t).endpoints()

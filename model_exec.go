@@ -24,8 +24,8 @@ const (
 // Executor runs interpreted instructions and compiled register blocks.
 // Its memory operations check addresses and track accesses for both.
 type Executor struct {
-	work   *workspace
-	origin *thread
+	work *workspace
+
 	*image
 	t                             *thread
 	setup, check, resuming, probe bool

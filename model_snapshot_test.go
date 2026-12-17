@@ -199,3 +199,15 @@ func TestSnapshotIndexZeroHash(t *testing.T) {
 		}
 	}
 }
+
+func TestSuspendedOperand(t *testing.T) {
+	l := registerLayout{slots: []int{1, 3, 7, 9, 10, 14}, base: []int64{5, 6, 7, 8, 9, 10}}
+	for _, data := range [][]int64{l.base, {0, 20, 4, 0}, {11, 12, 13, 14, 15, 16}} {
+		regs := l.restore(data, 15)
+		for _, i := range l.slots {
+			if got := l.read(data, i); got != regs[i] {
+				t.Fatalf("register %d got %d want %d", i, got, regs[i])
+			}
+		}
+	}
+}
