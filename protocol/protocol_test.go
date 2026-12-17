@@ -73,3 +73,39 @@ func TestMergedSuffix(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestWitness(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s < 2 {
+			n.Add("fail", 2, true)
+		}
+		if s == 0 {
+			n.Add("wait", 1, true)
+		}
+	}, Progress: []Response[int]{{"finish", nil, func(s int) bool { return s == 3 }}}}
+	path := []Step{{"wait", 1}, {"fail", 0}}
+	for _, name := range []string{"finish", "error", "deadlock"} {
+		switch name {
+		case "error":
+			m.Check = func(s int) string {
+				if s == 2 {
+					return "error"
+				}
+				return ""
+			}
+		case "deadlock":
+			m.Check = nil
+			m.Terminal = func(s int) bool { return false }
+		}
+		short := m.Shorten(path, name)
+		got, err := m.Decode(Encode(short))
+		if len(short) != 1 || err != nil || !m.Witness(got, name) || m.Witness(nil, name) || m.Witness(path, "unrelated") {
+			t.Fatal(short, got, err)
+		}
+	}
+	for _, code := range []string{"?", "_w", "AQEA", "Aw"} {
+		if _, err := m.Decode(code); err == nil {
+			t.Fatalf("accepted %q", code)
+		}
+	}
+}
