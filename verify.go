@@ -103,12 +103,13 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		return result, err
 	}
 	if o.Reduction == ReductionNone && !o.Symmetry && !o.Compact {
-		if m.Mutation != nil {
+		if m.Mutation != nil && len(m.goals) == 0 {
 			if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
 				return result, err
 			}
 		}
 		o.Trace = nil
+		o.OnCover = nil
 		if m.Access != nil && (m.Delay == nil || m.ClockAccess != nil) && m.Actors <= 64 {
 			o.Reduction = ReductionPartialOrder
 			if err := check("partial order", o); err != nil {
@@ -121,7 +122,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 				return result, err
 			}
 		}
-		if m.Canonical != nil {
+		if m.Canonical != nil && len(m.goals) == 0 {
 			o.Symmetry = true
 			if err := check("symmetry", o); err != nil {
 				return result, err

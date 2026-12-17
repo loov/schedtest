@@ -139,8 +139,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
 		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
 	}
-	if len(m.goals) > 0 && (opts.Iterative || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Workers > 1) {
-		return Stats{}, fmt.Errorf("schedtest: Cover requires one serial search without reductions")
+	if len(m.goals) > 0 && (opts.Iterative || opts.Compact || opts.Symmetry || opts.Workers > 1) {
+		return Stats{}, fmt.Errorf("schedtest: Cover requires a serial search without iterative bounds, compaction or symmetry")
 	}
 	if opts.Iterative {
 		return opts.iterate(m.Explore)
@@ -340,6 +340,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if err != nil {
 			x.stats.Complete = false
 		}
+	}
+	// A reduction can omit an intermediate state observed by a goal.
+	// Positive witnesses use actual transitions. Before rejecting a goal
+	// on an unlimited search, retry without ordering constraints.
+	if err == nil && covered != nil && len(covered.pending) > 0 && route == nil &&
+		opts.Reduction != ReductionNone && opts.MaxRuns == 0 && opts.TimeLimit == 0 && opts.MaxBytes == 0 {
+		changed = true
 	}
 	if changed {
 		opts.Reduction, opts.Auto = ReductionNone, false
