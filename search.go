@@ -108,6 +108,7 @@ type Stats struct {
 	Runs, Steps int
 	States      int  // distinct states recorded by the search
 	Complete    bool // false for a limited, failed or single-schedule run
+	Replayed    bool // a schedule was requested explicitly or via -schedtest.replay
 }
 
 // Search calls setup once per path, starts the actors and fails t on the
@@ -207,6 +208,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	}
 	var needsStop bool
 	x := explorer{opts: opts, hits: map[Choice]int{}, route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool, opts.ExpectedStates)}
+	x.Replayed = route != nil
 	if opts.PreemptionBound != nil {
 		x.costs = make(map[uint64]int)
 	}

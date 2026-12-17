@@ -14,7 +14,7 @@ func TestSchedule(t *testing.T) {
 	}
 	var path []Choice
 	stats, err := search(t, setup, Options{Schedule: "@1s,0,0.1", Trace: func(p []Choice) { path = p }})
-	if err != nil || stats.Runs != 1 || Schedule(path) != "@1s,0,0.1" || stats.Complete {
+	if err != nil || !stats.Replayed || stats.Runs != 1 || Schedule(path) != "@1s,0,0.1" || stats.Complete {
 		t.Fatal(stats, err, path)
 	}
 	for _, bad := range []string{"@0s", "0", "@1s,0,0.2", "@1s,0,0,1", "1.-1", "xyz"} {
@@ -124,6 +124,28 @@ func TestReplayFlagSkipsSymmetryWalk(t *testing.T) {
 		stats, err := m.Explore(Options{Symmetry: true, Schedule: schedule})
 		if err != nil || stats.Steps != steps || stats.Complete {
 			t.Fatal(schedule, stats, err)
+		}
+	}
+}
+
+func TestReplayIsDistinctFromSampling(t *testing.T) {
+	m := Machine[int]{Actors: 2, Offer: func(s, i int) (string, int) {
+		if s == 0 {
+			return "step", 1
+		}
+		return "", 0
+	}, Resume: func(int, Choice) int { return 1 }}
+	for _, tc := range []struct {
+		opts               Options
+		replayed, complete bool
+	}{
+		{Options{}, false, true},
+		{Options{MaxRuns: 1}, false, false},
+		{Options{Schedule: "0"}, true, false},
+	} {
+		stats, err := m.Explore(tc.opts)
+		if err != nil || stats.Replayed != tc.replayed || stats.Complete != tc.complete {
+			t.Fatal(tc.opts, stats, err)
 		}
 	}
 }

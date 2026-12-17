@@ -278,6 +278,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return Stats{}, fmt.Errorf("schedtest: progress requires an unlimited path count")
 	}
 	if route != nil {
+		x.stats.Replayed = true
 		// A fair cycle may span several shorter cycles. Replay the
 		// full witness even if it exceeds the search depth limit.
 		if len(route) > opts.MaxSteps && m.Eventually == nil {
