@@ -14,12 +14,12 @@ import (
 )
 
 // externalCode calls a library function outside the model's supported set.
-func externalCode() string { return strconv.Itoa(42) }
+func externalCode() string { return strconv.FormatInt(42, 16) }
 
-// fixedCode stands in for strconv.Itoa and checks that the original argument
+// fixedCode stands in for strconv.FormatInt and checks that the original argument
 // reaches the replacement.
-func fixedCode(n int) string {
-	if n != 42 {
+func fixedCode(n int64, base int) string {
+	if n != 42 || base != 16 {
 		panic("unexpected input")
 	}
 	return "fixed"
@@ -42,7 +42,7 @@ func TestPreflight(t *testing.T) {
 	if err == nil {
 		t.Fatal("missing errors")
 	}
-	for _, want := range []string{"analyze_test.go:", "externalCode", "strconv.Itoa", "mutable global", "sharedCounter", "unsupported instruction", "→"} {
+	for _, want := range []string{"analyze_test.go:", "externalCode", "strconv.FormatInt", "mutable global", "sharedCounter", "unsupported instruction", "→"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("missing %q: %v", want, err)
 		}
@@ -54,12 +54,12 @@ func TestPreflight(t *testing.T) {
 func TestReplacement(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("read", func(*schedtest.Actor) {
-			if externalCode() != fixedCode(42) {
+			if externalCode() != fixedCode(42, 16) {
 				panic("unexpected result")
 			}
 		})
 	}
-	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{"strconv.Itoa": "fixedCode"}}
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{"strconv.FormatInt": "fixedCode"}}
 	m, err := cfg.Compile(setup)
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func TestReplacement(t *testing.T) {
 	if _, err := schedtest.Compile(setup); err == nil {
 		t.Fatal("state leaked across compilations")
 	}
-	cfg.Replace["strconv.Itoa"] = "externalCode"
+	cfg.Replace["strconv.FormatInt"] = "externalCode"
 	if _, err := cfg.Compile(setup); err == nil || !strings.Contains(err.Error(), "signature") {
 		t.Fatal(err)
 	}
@@ -269,12 +269,12 @@ func disabledLog(f func() string) {
 func TestUnusedCallback(t *testing.T) {
 	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
 		n := 1
-		s.Go("", func(*schedtest.Actor) { disabledLog(func() string { return strconv.Itoa(n) }) })
+		s.Go("", func(*schedtest.Actor) { disabledLog(func() string { return strconv.FormatInt(int64(n), 16) }) })
 	}, schedtest.Options{})
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) { lazyLog(true, func() string { return externalCode() }) })
 	})
-	if err == nil || !strings.Contains(err.Error(), "strconv.Itoa") {
+	if err == nil || !strings.Contains(err.Error(), "strconv.FormatInt") {
 		t.Fatal(err)
 	}
 }
@@ -326,6 +326,20 @@ func TestWaitReason(t *testing.T) {
 	_, err = m.Explore(schedtest.Options{})
 	var f *schedtest.Failure
 	if !errors.As(err, &f) || len(f.WaitFor) != 1 || f.WaitFor[0].Reason != "counter is 2" {
+		t.Fatal(err)
+	}
+}
+
+func TestFormattedDiagnostic(t *testing.T) {
+	m, err := schedtest.CompileCase(-17, func(s *schedtest.Scenario, n int) {
+		s.Go("reader", func(a *schedtest.Actor) {
+			panic("row " + strconv.Itoa(n) + " ready=" + strconv.FormatBool(n >= 0))
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "row -17 ready=false") {
 		t.Fatal(err)
 	}
 }

@@ -92,7 +92,7 @@ func TestNativeProjection(t *testing.T) {
 // TestNativeReplacementMismatch reports a disagreement when a replacement
 // causes a failure the original function cannot reproduce.
 func TestNativeReplacementMismatch(t *testing.T) {
-	cfg := schedtest.ModelConfig{Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(fixedCode)}}
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"strconv.FormatInt": schedtest.Replacement(fixedCode)}}
 	m, err := cfg.Compile(func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
 			if externalCode() == "fixed" {

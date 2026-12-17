@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/types"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -42,6 +43,9 @@ func intrinsic(fn *ssa.Function) string {
 	}
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == "errors" && (fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && fn.Name() == "Errorf" {
+		return pkg + "." + fn.Name()
+	}
+	if pkg == "strconv" && (fn.Name() == "Itoa" || fn.Name() == "FormatBool") {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
@@ -401,6 +405,10 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(x)
 	}
 	switch name {
+	case "strconv.Itoa":
+		return done(v.str(strconv.Itoa(int(a[0]))))
+	case "strconv.FormatBool":
+		return done(v.str(strconv.FormatBool(a[0] != 0)))
 	case "":
 		fn := v.eval(c.Value)
 		if v.stopFunc(fn) {

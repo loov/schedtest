@@ -36,7 +36,7 @@ the gap. See the [flight example](goroutines.md#mark-the-steps).
 ## Check reports an unsupported call
 
 Read the file and line in the error, then follow the call path to the
-unsupported operation. If a method calls `strconv.Itoa` just to format
+unsupported operation. If a method calls `strconv.FormatInt` just to format
 an ID, you can [supply a replacement](model.md#external-calls). If the
 library's behavior matters to the test, use [the native runner](goroutines.md)
 and mark the steps you want to explore.

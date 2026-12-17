@@ -161,6 +161,7 @@ execute.
   same limit per actor stack. A path also has instruction and call
   depth limits. Exceeding a limit fails the search.
 
+The model supports `strconv.Itoa` and `strconv.FormatBool`.
 Arbitrary external calls, mutable globals and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
@@ -169,11 +170,11 @@ scenarios.
 ## External calls
 
 Compilation lists unsupported operations with their source locations
-and call paths. This session store formats IDs with `strconv.Itoa`,
-which lives outside the module, so a plain `Check` fails with
+and call paths. This session store formats IDs with `strconv.FormatInt`,
+which has no built-in model, so a plain `Check` fails with
 
 ```text
-model: sessions_test.go:22: unsupported external call strconv.Itoa
+model: sessions_test.go:22: unsupported external call strconv.FormatInt
         TestSessions$1 → TestSessions$1$1 → (*Sessions).New
 ```
 
@@ -202,21 +203,21 @@ func (s *Sessions) New() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next++
-	id := "s" + strconv.Itoa(s.next)
+	id := "s" + strconv.FormatInt(int64(s.next), 16)
 	s.ids[id] = true
 	return id
 }
 
-// itoa stands in for strconv.Itoa. The scenario numbers at most nine
+// itoa stands in for strconv.FormatInt. The scenario numbers at most nine
 // sessions.
-func itoa(n int) string {
+func itoa(n int64, base int) string {
 	digits := [...]string{"0", "1", "2", "3", "4", "5", "6", "7", "8", "9"}
 	return digits[n]
 }
 
 func TestSessions(t *testing.T) {
 	cfg := schedtest.ModelConfig{
-		Replace: map[string]string{"strconv.Itoa": schedtest.Replacement(itoa)},
+		Replace: map[string]string{"strconv.FormatInt": schedtest.Replacement(itoa)},
 	}
 	cfg.Check(t, func(s *schedtest.Scenario) {
 		sessions := &Sessions{ids: map[string]bool{}}
