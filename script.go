@@ -164,8 +164,10 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		return err
 	}
 	for start := len(r.path); ; {
+		// Expiring a timer can refill the returning callback's slot
+		// in the very same step. A new entry needs a new command.
 		label, n := r.m.Offer(r.state, actor)
-		if n == 0 {
+		if n == 0 || len(r.path) > start && r.m.Unstarted != nil && r.m.Unstarted(r.state, actor) {
 			if cmd.kind == runActor && len(r.path) > start {
 				return nil
 			}

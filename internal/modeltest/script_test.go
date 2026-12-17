@@ -324,3 +324,28 @@ func TestScriptBlockedInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func chainTimer() { time.AfterFunc(0, secondChild) }
+
+func TestScriptTimerReuse(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("start", func(*schedtest.Actor) { time.AfterFunc(0, chainTimer) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schedtest.Script
+	s.Run("start")
+	s.Run("timer:chainTimer")
+	s.Run("timer:secondChild")
+	path, err := s.Resolve(m)
+	if err != nil || len(path) != 3 || path[1].Actor != path[2].Actor {
+		t.Fatal(path, err)
+	}
+	var through schedtest.Script
+	through.Run("start")
+	through.Through("timer:chainTimer", "timer")
+	if path, err := through.Resolve(m); err == nil || len(path) != 2 {
+		t.Fatal(path, err)
+	}
+}
