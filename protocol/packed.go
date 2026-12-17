@@ -8,8 +8,9 @@ import "fmt"
 type Options64[S comparable] struct {
 	Key func(parent *S, parentKey uint64, state *S) uint64
 	// Report runs every Every completed states. Returning an error stops the search.
-	Every  int
-	Report func(Stats) error
+	Every      int
+	Report     func(Stats) error
+	Checkpoint *Checkpoint
 }
 
 // Stats counts completed states, their outgoing transitions and the backing
@@ -28,7 +29,31 @@ func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
 		return Result{}, fmt.Errorf("protocol: invalid key or report interval")
 	}
 	memo := new(packed)
-	r, err := explore(m, opts.Key, memo, opts.Every, opts.Report, Stats{})
+	var start Stats
+	report := opts.Report
+	if c := opts.Checkpoint; c != nil {
+		if c.File == "" || c.ID == "" || opts.Every <= 0 || (c.SaveKeys == nil) != (c.LoadKeys == nil) {
+			return Result{}, fmt.Errorf("protocol: invalid checkpoint configuration")
+		}
+		var err error
+		start, err = c.load(memo, len(m.Progress))
+		if err != nil {
+			return Result{}, err
+		}
+		if m.Limit > 0 && start.States > m.Limit {
+			return Result{}, fmt.Errorf("protocol: checkpoint exceeds state limit")
+		}
+		report = func(s Stats) error {
+			if err := c.save(memo, s, len(m.Progress)); err != nil {
+				return err
+			}
+			if opts.Report != nil {
+				return opts.Report(s)
+			}
+			return nil
+		}
+	}
+	r, err := explore(m, opts.Key, memo, opts.Every, report, start)
 	r.TableBytes = memo.bytes
 	return r, err
 }

@@ -1,0 +1,147 @@
+package protocol
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/sha256"
+	"encoding/gob"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+)
+
+// Checkpoint saves completed subgraphs at each reporting interval. A later
+// run reloads them and revisits the unfinished prefix. ID must identify the
+// model, configuration, checks and key encoding. Supply both callbacks if
+// assigning keys depends on encounter order. Use a private file per search.
+type Checkpoint struct {
+	File, ID string
+	SaveKeys func() ([]byte, error)
+	LoadKeys func([]byte) error
+}
+
+type header struct {
+	Version   int
+	ID        string
+	Responses int
+	Completed Stats
+	Keys      []byte
+}
+
+func (c Checkpoint) save(p *packed, stats Stats, n int) error {
+	h := header{Version: 1, ID: c.ID, Responses: n, Completed: stats}
+	if c.SaveKeys != nil {
+		keys, err := c.SaveKeys()
+		if err != nil {
+			return err
+		}
+		h.Keys = keys
+	}
+	f, err := os.CreateTemp(filepath.Dir(c.File), ".protocol-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	digest := sha256.New()
+	w := bufio.NewWriterSize(io.MultiWriter(f, digest), 1<<16)
+	enc := gob.NewEncoder(w)
+	if err := enc.Encode(h); err != nil {
+		return err
+	}
+	var entries []uint64
+	for _, s := range p.shards {
+		entries = entries[:0]
+		for _, v := range s.slots {
+			// Ancestors still on the recursion stack are not complete.
+			if v != 0 && byte(v)-1 != 1<<n {
+				entries = append(entries, v)
+			}
+		}
+		if err := enc.Encode(entries); err != nil {
+			return err
+		}
+	}
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	if _, err := f.Write(digest.Sum(nil)); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), c.File)
+}
+
+func (c Checkpoint) load(p *packed, n int) (Stats, error) {
+	var zero Stats
+	f, err := os.Open(c.File)
+	if errors.Is(err, os.ErrNotExist) {
+		return zero, nil
+	}
+	if err != nil {
+		return zero, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return zero, err
+	}
+	digest := sha256.New()
+	size := info.Size() - sha256.Size
+	if size <= 0 {
+		return zero, fmt.Errorf("protocol: incomplete checkpoint")
+	}
+	if _, err := io.CopyN(digest, f, size); err != nil {
+		return zero, err
+	}
+	var sum [sha256.Size]byte
+	if _, err := io.ReadFull(f, sum[:]); err != nil {
+		return zero, err
+	}
+	if !bytes.Equal(sum[:], digest.Sum(nil)) {
+		return zero, fmt.Errorf("protocol: checkpoint checksum mismatch")
+	}
+	dec := gob.NewDecoder(io.NewSectionReader(f, 0, size))
+	var h header
+	if err := dec.Decode(&h); err != nil {
+		return zero, err
+	}
+	if h.Version != 1 || h.ID != c.ID || h.Responses != n {
+		return zero, fmt.Errorf("protocol: incompatible checkpoint")
+	}
+	var entries []uint64
+	count := 0
+	for i := range p.shards {
+		if err := dec.Decode(&entries); err != nil {
+			return zero, err
+		}
+		s := &p.shards[i]
+		for len(s.slots)*4 < len(entries)*5 {
+			p.bytes += s.grow()
+		}
+		for _, v := range entries {
+			j := s.find(v &^ 255)
+			if byte(v) == 0 || int(byte(v)) > 1<<n || s.slots[j] != 0 {
+				return zero, fmt.Errorf("protocol: invalid checkpoint entry")
+			}
+			s.slots[j] = v
+			s.count++
+		}
+		count += s.count
+	}
+	if count != h.Completed.States {
+		return zero, fmt.Errorf("protocol: inconsistent checkpoint count")
+	}
+	if c.LoadKeys != nil {
+		if err := c.LoadKeys(h.Keys); err != nil {
+			return zero, err
+		}
+	} else if len(h.Keys) != 0 {
+		return zero, fmt.Errorf("protocol: missing key decoder")
+	}
+	return h.Completed, nil
+}
