@@ -14,6 +14,8 @@ type Model[S comparable] struct {
 	Next     func(S, *Steps[S])
 	Check    func(S) string
 	Progress []Response[S]
+	// Terminal, when supplied, must hold in every state with no successors.
+	Terminal func(S) bool
 	// Observe receives the first path to each state. Copy the path to retain it.
 	Observe func(S, []Step)
 	// Limit bounds distinct states. Zero allows an unlimited search.
@@ -27,6 +29,7 @@ type Response[S comparable] struct {
 	When, Then func(S) bool
 }
 
+// Step identifies one offer by name and position among all offers.
 type Step struct {
 	Action string
 	Index  int
@@ -38,6 +41,8 @@ type edge[S comparable] struct {
 	state  S
 	action string
 }
+
+// Steps collects a single state’s outgoing edges.
 type Steps[S comparable] struct {
 	edges    []edge[S]
 	required bool
@@ -50,6 +55,7 @@ func (s *Steps[S]) Add(action string, next S, required bool) {
 	s.required = s.required || required
 }
 
+// Result counts distinct states and transitions and retains a failure path.
 type Result struct {
 	States, Edges int
 	Violation     string
@@ -64,13 +70,28 @@ func (m Model[S]) Explore() (Result, error) {
 // Explore allows a compact, lossless state key. The key must distinguish
 // every different state, including history used by the checks.
 func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
-	var r Result
-	if len(m.Progress) > 63 {
-		return r, fmt.Errorf("protocol: at most 63 progress conditions")
+	if m.Next == nil || key == nil || m.Limit < 0 {
+		return Result{}, fmt.Errorf("protocol: invalid model, key or state limit")
 	}
-	const visiting uint64 = 1 << 63
-	all := uint64(1)<<len(m.Progress) - 1
-	memo := make(map[K]uint64)
+	for i, p := range m.Progress {
+		if p.Name == "" || p.Then == nil {
+			return Result{}, fmt.Errorf("protocol: invalid response %d", i)
+		}
+	}
+	if len(m.Progress) > 63 {
+		return Result{}, fmt.Errorf("protocol: at most 63 progress conditions")
+	}
+	// Save seven bytes per entry for the common case of a few conditions.
+	if len(m.Progress) <= 7 {
+		return explore[uint8](m, key)
+	}
+	return explore[uint64](m, key)
+}
+func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Result, error) {
+	var r Result
+	visiting := B(1) << len(m.Progress)
+	all := visiting - 1
+	memo := make(map[K]B)
 	var levels []*Steps[S]
 	var path []Step
 	fail := func(name string) error {
@@ -78,8 +99,8 @@ func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 		r.Path = slices.Clone(path)
 		return fmt.Errorf("protocol: %s after %v", name, r.Path)
 	}
-	var visit func(S) (uint64, error)
-	visit = func(s S) (uint64, error) {
+	var visit func(S) (B, error)
+	visit = func(s S) (B, error) {
 		k := key(s)
 		if bits, ok := memo[k]; ok {
 			if bits == visiting {
@@ -108,9 +129,12 @@ func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 		out.edges = out.edges[:0]
 		out.required = false
 		m.Next(s, out)
+		if len(out.edges) == 0 && m.Terminal != nil && !m.Terminal(s) {
+			return 0, fail("deadlock")
+		}
 		// A bit denotes a continuation on which the corresponding response
 		// never occurs. A fair stutter is itself such a continuation.
-		var missing uint64
+		var missing B
 		if !out.required {
 			missing = all
 		}
@@ -125,7 +149,7 @@ func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 			missing |= bad
 		}
 		for i, p := range m.Progress {
-			bit := uint64(1) << i
+			bit := B(1) << i
 			if missing&bit == 0 {
 				continue
 			}
@@ -138,15 +162,17 @@ func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 			}
 			// Reconstruct a failing suffix only on error.
 			for out.required {
+				prev := len(path)
 				for j, e := range out.edges {
 					if memo[key(e.state)]&bit != 0 {
 						path = append(path, Step{e.action, j})
-						out = levels[len(path)]
-						out.edges = out.edges[:0]
-						out.required = false
+						out = new(Steps[S])
 						m.Next(e.state, out)
 						break
 					}
+				}
+				if len(path) == prev {
+					return 0, fail("inconsistent successors during replay")
 				}
 			}
 			return 0, fail(p.Name)

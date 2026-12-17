@@ -35,3 +35,31 @@ func TestProgress(t *testing.T) {
 		t.Fatal("accepted a cycle")
 	}
 }
+
+func TestMergedSuffix(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		switch s {
+		case 0:
+			n.Add("short", 2, true)
+			n.Add("trigger", 1, true)
+		case 1:
+			n.Add("merge", 2, true)
+		case 2:
+			n.Add("finish", 3, true)
+		}
+	}}
+	for i := range 8 {
+		m.Progress = append(m.Progress, Response[int]{"response", func(s int) bool { return s == 1 }, func(s int) bool { return i < 7 || s == 4 }})
+	}
+	r, err := m.Explore()
+	if err == nil || len(r.Path) != 3 || r.Path[0].Action != "trigger" {
+		t.Fatal(r, err)
+	}
+	if _, err := m.Replay([]Step{{"stale", 0}}); err == nil {
+		t.Fatal("stale replay accepted")
+	}
+	m.Terminal = func(s int) bool { return s == 4 }
+	if r, _ := m.Explore(); r.Violation != "deadlock" {
+		t.Fatal(r)
+	}
+}
