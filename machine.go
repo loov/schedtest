@@ -17,6 +17,7 @@ var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[Snapshot comparable] struct {
 	model          *program
+	goals          []goal[Snapshot]
 	native         replayFunc
 	symmetryReason string
 	// CompiledBlocks counts straight-line register blocks linked by the test overlay.
@@ -118,6 +119,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
 		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
+	}
+	if len(m.goals) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Workers > 1) {
+		return Stats{}, fmt.Errorf("schedtest: Cover requires one serial search without reductions")
 	}
 	if opts.Iterative {
 		return opts.iterate(m.Explore)
@@ -269,6 +273,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
+	var covered *coverage[Snapshot]
+	if len(m.goals) > 0 {
+		covered = &coverage[Snapshot]{pending: slices.Clone(m.goals)}
+		if err := covered.attach(&x); err != nil {
+			return Stats{}, err
+		}
+	}
 	if route == nil && m.Eventually != nil && opts.MaxRuns > 0 {
 		return Stats{}, fmt.Errorf("schedtest: progress requires an unlimited path count")
 	}
@@ -329,6 +340,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 		replay.diagnose(f, route == nil || minimizing())
 		return x.stats, f
+	}
+	if covered != nil {
+		return x.stats, covered.report(m, opts, route != nil)
 	}
 	return x.stats, nil
 }

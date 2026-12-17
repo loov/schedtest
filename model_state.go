@@ -59,6 +59,7 @@ type program struct {
 	spareWrites     *pageWrites
 	transitions     []transitionCheck
 	predicates      map[string]int64
+	goals           []string
 	eventually      int64
 	checks          []int64
 	checkSites      []string // file:line reported when the check fails
@@ -581,6 +582,10 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	}
 	if len(p.transitions) != 0 {
 		m.CheckTransition = p.checkTransition
+	}
+	for _, label := range p.goals {
+		fn := p.predicates[label]
+		m.goals = append(m.goals, goal[ModelState]{label, func(state ModelState) bool { return p.holds(state, fn) }})
 	}
 	if p.eventually != 0 {
 		m.Eventually = func(state ModelState) bool {

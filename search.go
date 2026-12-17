@@ -62,6 +62,8 @@ const (
 // Options controls the search. By default a path may take up to 1000 steps.
 // The test fails if the path needs another step.
 type Options struct {
+	// OnCover receives the first witness for each Scenario.Cover predicate.
+	OnCover         func(Witness)
 	Storage         func(StorageStats)  // called at the end of searches with storage accounting
 	Graph           *StateGraph         // optional serial value search graph
 	Auto            bool                // let the machine select a search mode
