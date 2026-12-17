@@ -322,7 +322,7 @@ func (v *Executor) Store(addr, x int64) {
 func special(t types.Type) string {
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
 		switch path := n.Obj().Pkg().Path(); path {
-		case "sync", "sync/atomic", "testing", "time", "context", "github.com/loov/schedtest":
+		case "syscall", "sync", "sync/atomic", "testing", "time", "context", "github.com/loov/schedtest":
 			return path + "." + n.Obj().Name()
 		}
 	}

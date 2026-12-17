@@ -5,6 +5,7 @@ import (
 	"errors"
 	"runtime/trace"
 	"slices"
+	"syscall"
 	"testing"
 	"unsafe"
 )
@@ -40,6 +41,17 @@ func TestByteViews(t *testing.T) {
 		})
 	}, Options{})
 }
+func TestSyscallErrors(t *testing.T) {
+	Check(t, func(s *Scenario) {
+		s.Go("errno", func(*Actor) {
+			var err error = syscall.ECONNRESET
+			if !errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE) || err.Error() != syscall.ECONNRESET.Error() || err.Error() == "" {
+				panic("errno")
+			}
+		})
+	}, Options{})
+}
+
 func TestTraceAndErrors(t *testing.T) {
 	Check(t, func(s *Scenario) {
 		s.Go("trace", func(a *Actor) {

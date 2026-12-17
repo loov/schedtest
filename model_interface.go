@@ -57,6 +57,9 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 						target := root.Prog.MethodValue(sel)
 						buildPackage(target)
 						d.methods[c.Method.Id()] = target
+						if intrinsic(target) == "syscall.Errno.Error" {
+							continue
+						}
 						if target == nil || len(target.Blocks) == 0 {
 							issues = append(issues, "unsupported external method "+c.Method.Name())
 							continue

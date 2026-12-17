@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/types"
 	"strings"
+	"syscall"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -40,6 +41,9 @@ func (v *Executor) errorText(x int64) string {
 	if x < errorTag {
 		return v.text[v.Load(errorTag-x)]
 	}
+	if x < -stackBase && special(v.tables[v.dynamicType(x)-1].typ) == "syscall.Errno" {
+		return syscall.Errno(v.values[-stackBase-x][1]).Error()
+	}
 	for g, id := range v.sentinels {
 		if id != x {
 			continue
@@ -74,6 +78,9 @@ func (v *Executor) errorIs(err, target int64) bool {
 	}
 	if err >= errorTag {
 		if err < -stackBase {
+			if special(v.tables[v.dynamicType(err)-1].typ) == "syscall.Errno" && target < -stackBase && target > errorTag && special(v.tables[v.dynamicType(target)-1].typ) == "syscall.Errno" {
+				return false
+			}
 			panic("custom error matching is unsupported")
 		}
 		return false
