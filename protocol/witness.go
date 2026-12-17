@@ -43,6 +43,12 @@ func (m Model[S]) Decode(code string) ([]Step, error) {
 // Witness checks that the path ends in the named invariant violation,
 // deadlock or fair stutter with an outstanding response.
 func (m Model[S]) Witness(path []Step, name string) bool {
+	return m.witness(path, name, false)
+}
+
+// Removing steps can move a later offer to a different position. Only
+// repair private candidates, never a path supplied for strict replay.
+func (m Model[S]) witness(path []Step, name string, repair bool) bool {
 	s := m.Initial
 	var out Steps[S]
 	var pending uint64
@@ -72,7 +78,10 @@ func (m Model[S]) Witness(path []Step, name string) bool {
 			}
 			return !out.required && pending != 0
 		}
-		p := path[depth]
+		p := &path[depth]
+		if repair && (p.Index >= len(out.edges) || out.edges[p.Index].action != p.Action) {
+			p.Index = slices.IndexFunc(out.edges, func(e edge[S]) bool { return e.action == p.Action })
+		}
 		if p.Index < 0 || p.Index >= len(out.edges) || out.edges[p.Index].action != p.Action {
 			return false
 		}
@@ -89,7 +98,7 @@ func (m Model[S]) Shorten(path []Step, name string) []Step {
 	for size := len(path); size > 0; size /= 2 {
 		for i := 0; i+size <= len(path); {
 			candidate := slices.Concat(path[:i], path[i+size:])
-			if m.Witness(candidate, name) {
+			if m.witness(candidate, name, true) {
 				path = candidate
 			} else {
 				i++
