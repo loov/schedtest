@@ -49,8 +49,9 @@ type Step struct {
 func (s Step) String() string { return fmt.Sprintf("%s[%d]", s.Action, s.Index) }
 
 type edge[S comparable] struct {
-	state  S
-	action string
+	state    S
+	required bool
+	action   string
 }
 
 // Steps collects a single state’s outgoing edges.
@@ -62,7 +63,7 @@ type Steps[S comparable] struct {
 // Add offers a transition. A state with any required transition cannot
 // stutter forever. Otherwise the environment may decline every offer.
 func (s *Steps[S]) Add(action string, next S, required bool) {
-	s.edges = append(s.edges, edge[S]{next, action})
+	s.edges = append(s.edges, edge[S]{next, required, action})
 	s.required = s.required || required
 }
 
