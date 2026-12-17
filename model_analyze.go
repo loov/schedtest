@@ -16,6 +16,8 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
+	pools        map[*ssa.Global]*ssa.Function
+	reusePools   bool
 	resliced     [types.UnsafePointer + 1]bool
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
@@ -42,6 +44,8 @@ type analysis struct {
 // invariants, timer callbacks and bound methods.
 func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	a.pools = map[*ssa.Global]*ssa.Function{}
+	a.reusePools = cfg.ReusePools
 	a.yields = map[*ssa.Function]bool{}
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}
@@ -123,6 +127,27 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						continue
 					}
 					if global, ok := (*op).(*ssa.Global); ok {
+						if factory, ok := cfg.Pools[global.String()]; ok && special(global.Type().(*types.Pointer).Elem()) == "sync.Pool" {
+							if _, registered := a.pools[global]; !registered {
+								var f *ssa.Function
+								if factory != "" {
+									f = root.Pkg.Func(factory)
+									if f == nil || f.Signature.Params().Len() != 0 || f.Signature.Results().Len() != 1 || !types.Identical(f.Signature.Results().At(0).Type(), types.Universe.Lookup("any").Type()) {
+										report("pool factory must be func() any: " + factory)
+										continue
+									}
+								}
+								a.pools[global] = f
+								a.globals = append(a.globals, initializer{global: global})
+								if f != nil {
+									visit(f, path)
+								}
+							}
+							if c, ok := ins.(*ssa.Call); !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != global || !strings.HasPrefix(intrinsic(c.Call.StaticCallee()), "sync.Pool.") {
+								report("unsupported pool alias " + global.String())
+							}
+							continue
+						}
 						load, ok := ins.(*ssa.UnOp)
 						if (!ok || load.Op != token.MUL) && !a.replacedReceiver(ins, global, cfg) || !a.global(global, cfg) {
 							report("unsupported mutable global " + global.String())
@@ -171,6 +196,16 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						continue
 					}
 					switch name {
+					case "sync.Pool.Put", "sync.Pool.Get":
+						c, ok := ins.(*ssa.Call)
+						if !ok || len(c.Call.Args) == 0 {
+							report("pool requires a direct call")
+						} else if g, ok := c.Call.Args[0].(*ssa.Global); !ok || cfg.Pools == nil {
+							report("pool requires ModelConfig.Pools")
+						} else if _, ok := cfg.Pools[g.String()]; !ok {
+							report("unconfigured pool " + g.String())
+						}
+						a.hasBacking = true
 					case "schedtest.Scenario.Waiters":
 						a.waiters = true
 					case "schedtest.Scenario.Can":

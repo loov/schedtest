@@ -138,7 +138,9 @@ func (v *Executor) initGlobals() {
 	}
 	v.globalValues = map[*ssa.Global]int64{}
 	for _, init := range v.globals {
-		if fn := v.globalFuncs[init.global]; fn != nil {
+		if _, ok := v.pools[init.global]; ok {
+			v.globalValues[init.global] = v.allocate(1, types.Universe.Lookup("any").Type())
+		} else if fn := v.globalFuncs[init.global]; fn != nil {
 			v.globalValues[init.global] = v.pack(v.function(fn).id)
 		} else if ch := init.channel; ch != nil {
 			addr := v.channel(v.constant(ch.Size.(*ssa.Const)), ch.Type().Underlying().(*types.Chan).Elem())
