@@ -86,9 +86,9 @@ func (g *collector) relocate(addr, words int64) int64 {
 	if g.forwarded[i] == 0 {
 		g.forwarded[i] = g.fixedEnd + int64(len(g.data))
 		g.order = append(g.order, i)
-		for j := obj.base; j < obj.base+obj.size; j++ {
-			g.data = append(g.data, g.load(j))
-		}
+		start := len(g.data)
+		g.data = g.data[:start+int(obj.size)]
+		g.readWords(obj.base, g.data[start:])
 	}
 	return g.forwarded[i] + addr - obj.base
 }
@@ -312,7 +312,11 @@ func (g *collector) scan() {
 			b.cells(obj.size, func(j int64, t types.Type) { g.fields(t, g.data[g.forwarded[i]-g.fixedEnd+j:]) })
 			continue
 		}
-		for j := int64(0); j < obj.size; j += width(obj.elem) {
+		if g.wordKind(obj.elem) == traceScalar {
+			continue
+		}
+		size := width(obj.elem)
+		for j := int64(0); j < obj.size; j += size {
 			start := g.forwarded[i] - g.fixedEnd + j
 			g.fields(obj.elem, g.data[start:])
 		}
@@ -562,13 +566,10 @@ func (s *image) collect() int64 {
 		}
 		s.objects = objects
 	}
-	for i, x := range g.data {
-		s.store(s.fixedEnd+int64(i), x)
-	}
 	end := s.fixedEnd + int64(len(g.data))
-	for i := end; i < s.size; i++ {
-		s.store(i, 0)
-	}
+	words := g.data[:s.size-s.fixedEnd]
+	clear(words[len(g.data):])
+	s.writeWords(s.fixedEnd, words)
 	s.size = end
 	if s.flat != nil {
 		s.flat = s.flat[:end]

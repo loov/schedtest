@@ -123,6 +123,41 @@ func (s *image) store(addr, x int64) {
 	b[addr&15] = x
 }
 
+// readWords copies a contiguous heap object into the collector's workspace.
+func (s *image) readWords(addr int64, dst []int64) {
+	if s.flat != nil {
+		copy(dst, s.flat[addr:])
+		return
+	}
+	for len(dst) > 0 {
+		n := copy(dst, s.pageAt(addr)[addr&15:])
+		addr += int64(n)
+		dst = dst[n:]
+	}
+}
+
+// writeWords skips unchanged spans. Most pages of a large buffer stay
+// in place when the collector renumbers the objects around it.
+func (s *image) writeWords(addr int64, src []int64) {
+	if s.flat != nil {
+		copy(s.flat[addr:], src)
+		return
+	}
+	for len(src) > 0 {
+		page := s.pageAt(addr)[addr&15:]
+		n := min(len(page), len(src))
+		if !slices.Equal(page[:n], src[:n]) {
+			for i, x := range src[:n] {
+				if page[i] != x {
+					s.store(addr+int64(i), x)
+				}
+			}
+		}
+		addr += int64(n)
+		src = src[n:]
+	}
+}
+
 // replace commits siblings together so map iteration order cannot produce
 // transient versions of their parent.
 func (s *image) replace(id int64, shift int, addresses []int64) int64 {
