@@ -48,9 +48,6 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 						continue
 					}
 					c := call.Common()
-					if special(c.Value.Type()) == "context.Context" {
-						continue
-					}
 					iface := c.Value.Type().Underlying().(*types.Interface)
 					for _, d := range a.tables {
 						if _, done := d.methods[c.Method.Id()]; done || !types.Implements(d.typ, iface) {

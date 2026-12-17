@@ -386,9 +386,6 @@ func unsupported(ins ssa.Instruction) string {
 // interfaceIssue reports uses of a boxed value that the model cannot
 // represent.
 func interfaceIssue(i *ssa.MakeInterface) string {
-	if special(i.Type()) == "context.Context" {
-		return "use a modeled context constructor"
-	}
 	if ptr, ok := i.X.Type().Underlying().(*types.Pointer); ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker" {
 		return ""
 	}
