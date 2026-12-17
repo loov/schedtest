@@ -523,6 +523,18 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		pos := v.t.top().position()
 		v.transitions = append(v.transitions, transitionCheck{a[1], a[2], fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)})
+	case "schedtest.Scenario.Predicate":
+		label := v.text[a[1]]
+		if !v.setup || label == "" || a[2] == 0 {
+			panic("register a named predicate during setup")
+		}
+		if v.predicates == nil {
+			v.predicates = make(map[string]int64)
+		}
+		if _, ok := v.predicates[label]; ok {
+			panic("duplicate predicate " + label)
+		}
+		v.predicates[label] = a[2]
 	case "schedtest.Scenario.Eventually":
 		if !v.setup || v.eventually != 0 || a[1] == 0 {
 			panic("register one eventual condition during setup")

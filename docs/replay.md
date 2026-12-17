@@ -44,27 +44,36 @@ same path [from Go](../examples/race/doc_test.go).
 
 ## Write a regression by name
 
-A script follows actors registered by a compiled scenario. For example,
-the owner can offer `a.ChooseNamed("action", []string{"stop", "drop"})`.
-Selecting "drop" still works after reordering the choices or registering
-another actor first.
+Register read-only predicates in a compiled scenario to check what a
+schedule reaches. Ordinary searches ignore these predicates.
+
+```go
+s.Predicate("reader holds slot", func() bool { return held })
+s.Predicate("reader dropped", func() bool { return dropped })
+```
+
+If the owner calls `a.ChooseNamed("action", []string{"stop", "drop"})`,
+the script can select "drop" even after the choices change order.
 
 ```go
 var script schedtest.Script
-script.Through("reader[0]", "read")
+script.Until("reader[0]", "reader holds slot")
 script.Choose("owner", "action", "drop")
+script.Expect("reader dropped")
 script.Run("reader[0]")
-path, err := script.Resolve(m)
-if err != nil {
-    t.Fatal(err)
-}
-m.Search(t, schedtest.Options{Schedule: schedtest.Schedule(path)})
+script.Check(t, m)
 ```
 
-`Through` includes the named step. `Run` stops when the actor blocks or
-returns. Both fail on an unexpected choice. Use `Advance(time.Second)`
-to require a one-second jump to the next deadline. The names `"timer"`
-and `"go"` select a runnable callback or child when there is exactly one.
+`Until` requires the condition to change from false to true. `Expect`
+checks the current state without taking a step. `Through` includes the
+named step. `Run` stops when the actor blocks or returns. An unexpected
+choice fails the script. `Advance(time.Second)` requires a one-second jump
+to the next deadline. The names `"timer"` and `"go"` select a runnable
+callback or child when there is exactly one.
+
+`Check` checks transitions, termination and progress in one pass. It
+returns the steps for `schedtest.Schedule`. Numeric replay reproduces the
+steps. Rerun the script itself to check its predicates.
 
 ## Three kinds of replay
 

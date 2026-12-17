@@ -284,6 +284,12 @@ func (m Machine[Snapshot]) progressReplay(path []Choice, o Options) (err error) 
 		}
 		states = append(states, s)
 	}
+	return m.progressEnd(path, states, o)
+}
+
+// progressEnd checks the end of a path on which Eventually never held.
+func (m Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Options) error {
+	s := states[len(path)]
 	if len(m.offers(s)) == 0 {
 		return ProgressError{-1}
 	}

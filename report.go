@@ -166,6 +166,10 @@ func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, 
 		}
 		s = next
 	}
+	return m.checkTerminal(s, details)
+}
+
+func (m Machine[Snapshot]) checkTerminal(s Snapshot, details *Failure) error {
 	if m.Terminal != nil {
 		for i := range m.Actors {
 			if label, n := m.Offer(s, i); n != 0 {

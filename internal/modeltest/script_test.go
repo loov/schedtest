@@ -110,3 +110,66 @@ func TestAmbiguousNames(t *testing.T) {
 		}
 	}
 }
+
+func TestScriptPredicates(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		n := 0
+		s.Predicate("published", func() bool { return n == 1 })
+		s.Predicate("finished", func() bool { return n == 2 })
+		s.Go("writer", func(a *schedtest.Actor) { n++; a.Step("pause"); n++ })
+		s.Eventually(func() bool { return n == 2 })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script schedtest.Script
+	script.Until("writer", "published")
+	script.Expect("published")
+	script.Run("writer")
+	script.Expect("finished")
+	steps := 0
+	resume := m.Resume
+	m.Resume = func(s schedtest.ModelState, c schedtest.Choice) schedtest.ModelState { steps++; return resume(s, c) }
+	if path := script.Check(t, m); steps != 2 || len(path) != 2 {
+		t.Fatal(steps, path)
+	}
+	for _, tc := range []struct {
+		why string
+		run func(*schedtest.Script)
+	}{
+		{"unknown predicate", func(s *schedtest.Script) { s.Expect("missing") }},
+		{"expected", func(s *schedtest.Script) { s.Expect("finished") }},
+		{"already true", func(s *schedtest.Script) { s.Until("writer", "published"); s.Until("writer", "published") }},
+		{"blocked", func(s *schedtest.Script) { s.Run("writer"); s.Until("writer", "published") }},
+	} {
+		var script schedtest.Script
+		tc.run(&script)
+		if _, err := script.Resolve(m); err == nil || !strings.Contains(err.Error(), tc.why) {
+			t.Errorf("want %q, got %v", tc.why, err)
+		}
+	}
+}
+
+func TestScriptRejectsInvalidPredicates(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Predicate("done", func() bool { return true })
+		s.Predicate("done", func() bool { return false })
+		s.Go("actor", func(*schedtest.Actor) {})
+	})
+	if err == nil || !strings.Contains(err.Error(), "duplicate predicate") {
+		t.Fatal(err)
+	}
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		n := 0
+		s.Predicate("increment", func() bool { n++; return true })
+		s.Go("actor", func(*schedtest.Actor) {})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script schedtest.Script
+	script.Expect("increment")
+	if _, err := script.Resolve(m); err == nil || !strings.Contains(err.Error(), "changed shared state") {
+		t.Fatal(err)
+	}
+}

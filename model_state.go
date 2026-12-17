@@ -58,6 +58,7 @@ type program struct {
 	blocks          []page
 	spareWrites     *pageWrites
 	transitions     []transitionCheck
+	predicates      map[string]int64
 	eventually      int64
 	checks          []int64
 	checkSites      []string // file:line reported when the check fails

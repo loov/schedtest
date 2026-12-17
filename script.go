@@ -2,102 +2,215 @@ package schedtest
 
 import (
 	"fmt"
+	"testing"
 	"time"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-// Script describes a regression path by actor and operation names.
-// The zero value is an empty script. Resolve it against a compiled
-// scenario to obtain a path for Schedule.
+// Script describes a regression path by actor, operation and predicate
+// names. The zero value is an empty script.
 type Script struct{ commands []scriptCommand }
 
+type commandKind uint8
+
+const (
+	runActor commandKind = iota
+	throughStep
+	chooseOption
+	advanceClock
+	expectState
+	untilState
+)
+
 type scriptCommand struct {
+	kind                 commandKind
 	actor, label, option string
 	delay                time.Duration
-	clock, choose, run   bool
 }
 
 // Run executes one actor until it blocks or returns. It must take at
 // least one step. Use Choose for a step with multiple alternatives.
 func (s *Script) Run(actor string) {
-	s.commands = append(s.commands, scriptCommand{actor: actor, run: true})
+	s.commands = append(s.commands, scriptCommand{kind: runActor, actor: actor})
 }
 
 // Through runs actor up to and including the next step with this label.
 func (s *Script) Through(actor, label string) {
-	s.commands = append(s.commands, scriptCommand{actor: actor, label: label})
+	s.commands = append(s.commands, scriptCommand{kind: throughStep, actor: actor, label: label})
 }
 
 // Choose runs actor through a ChooseNamed call and selects option.
 func (s *Script) Choose(actor, label, option string) {
-	s.commands = append(s.commands, scriptCommand{actor: actor, label: label, option: option, choose: true})
+	s.commands = append(s.commands, scriptCommand{kind: chooseOption, actor: actor, label: label, option: option})
 }
 
 // Advance requires the next clock jump to have the given duration.
 func (s *Script) Advance(delay time.Duration) {
-	s.commands = append(s.commands, scriptCommand{clock: true, delay: delay})
+	s.commands = append(s.commands, scriptCommand{kind: advanceClock, delay: delay})
+}
+
+// Predicate names a read-only condition for Script.Expect and Script.Until.
+// Register it during setup. Ordinary searches and native runs ignore it.
+func (s *Scenario) Predicate(name string, ok func() bool) {}
+
+// Expect checks a named predicate without advancing the schedule.
+func (s *Script) Expect(name string) {
+	s.commands = append(s.commands, scriptCommand{kind: expectState, label: name})
+}
+
+// Until runs actor until the named predicate becomes true. It must be
+// false on entry, so the script witnesses the transition.
+func (s *Script) Until(actor, name string) {
+	s.commands = append(s.commands, scriptCommand{kind: untilState, actor: actor, label: name})
+}
+
+// Check runs one prefix on a compiled scenario, checking its transitions,
+// terminal state and Eventually condition. Other actors may remain runnable.
+// It returns the executed steps for use with Schedule.
+func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
+	t.Helper()
+	path, err := s.execute(m, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // Resolve checks each instruction against the current offers. Group
 // members use name[index]. "go" and "timer" select a unique runnable
 // child or callback. Resolve checks transitions for up to 1000 steps.
-// Pass the resolved path to Search to run terminal and progress checks.
-func (s Script) Resolve(m Machine[ModelState]) (path []Choice, err error) {
+// Use Check to also check termination and progress.
+func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
+	return s.execute(m, false)
+}
+
+type scriptRun struct {
+	m       Machine[ModelState]
+	state   ModelState
+	path    []Choice
+	pending []ModelState // prefix on which Eventually has not yet held
+}
+
+func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err error) {
 	if m.model == nil || len(s.commands) == 0 {
 		return nil, fmt.Errorf("schedtest: a script needs a compiled scenario and at least one command")
 	}
+	r := scriptRun{m: m, state: m.Initial}
 	defer catchPanic(&err)
-	state := m.Initial
+	defer func() { path = r.path }()
+	if check && m.Eventually != nil && !m.Eventually(m.Initial) {
+		r.pending = []ModelState{m.Initial}
+	}
 	for i, cmd := range s.commands {
-		actor := -1
-		if !cmd.clock {
-			actor, err = m.model.scriptActor(m, state, cmd.actor)
-			if err != nil {
-				return path, fmt.Errorf("script command %d: %w", i+1, err)
-			}
+		if err := r.run(cmd); err != nil {
+			return r.path, fmt.Errorf("script command %d: %w", i+1, err)
 		}
-		for start := len(path); ; {
-			if len(path) >= defaultMaxSteps {
-				return path, fmt.Errorf("script exceeded %d steps", defaultMaxSteps)
-			}
-			c := Choice{Actor: actor, Delay: cmd.delay}
-			if cmd.clock {
-				if cmd.delay <= 0 || m.Delay == nil || m.Delay(state) != cmd.delay {
-					return path, unavailable(len(path), c)
-				}
-			} else {
-				label, n := m.Offer(state, actor)
-				if n == 0 {
-					if cmd.run && len(path) > start {
-						break
-					}
-					return path, fmt.Errorf("script command %d: %q blocked or returned before %q", i+1, cmd.actor, cmd.label)
-				}
-				c.Label = label
-				if cmd.choose && label == cmd.label {
-					c.Variant, err = m.model.namedVariant(state, actor, cmd.option)
-					if err != nil {
-						return path, fmt.Errorf("%s at %q: %w", cmd.actor, label, err)
-					}
-				} else if n != 1 {
-					return path, fmt.Errorf("script command %d: %q requires a choice at %q", i+1, cmd.actor, label)
-				}
-			}
-			path = append(path, c)
-			next := m.Resume(state, c)
-			if err := m.checkStep(state, c, next); err != nil {
-				f := &Failure{Run: 1, Path: path, Cause: err}
-				m.diagnose(f, false)
-				return path, f
-			}
-			state = next
-			if cmd.clock || !cmd.run && c.Label == cmd.label {
-				break
+	}
+	if check {
+		if err := m.checkTerminal(r.state, nil); err != nil {
+			return r.path, r.failure(err)
+		}
+		if r.pending != nil {
+			if err := m.progressEnd(r.path, r.pending, Options{}); err != nil {
+				return r.path, r.failure(err)
 			}
 		}
 	}
-	return path, nil
+	return r.path, nil
+}
+
+func (r *scriptRun) run(cmd scriptCommand) error {
+	switch cmd.kind {
+	case advanceClock:
+		c := Choice{Actor: -1, Delay: cmd.delay}
+		if cmd.delay <= 0 || r.m.Delay == nil || r.m.Delay(r.state) != cmd.delay {
+			return unavailable(len(r.path), c)
+		}
+		return r.step(c)
+	case expectState, untilState:
+		fn, ok := r.m.model.predicates[cmd.label]
+		if !ok {
+			return fmt.Errorf("unknown predicate %q", cmd.label)
+		}
+		holds := r.m.model.holds(r.state, fn)
+		if cmd.kind == expectState {
+			if !holds {
+				return fmt.Errorf("expected %q after %d steps", cmd.label, len(r.path))
+			}
+			return nil
+		}
+		if holds {
+			return fmt.Errorf("%q already true before running %q", cmd.label, cmd.actor)
+		}
+	}
+	actor, err := r.m.model.scriptActor(r.m, r.state, cmd.actor)
+	if err != nil {
+		return err
+	}
+	for start := len(r.path); ; {
+		label, n := r.m.Offer(r.state, actor)
+		if n == 0 {
+			if cmd.kind == runActor && len(r.path) > start {
+				return nil
+			}
+			return fmt.Errorf("%q blocked or returned before %q", cmd.actor, cmd.label)
+		}
+		c := Choice{Actor: actor, Label: label}
+		if cmd.kind == chooseOption && label == cmd.label {
+			c.Variant, err = r.m.model.namedVariant(r.state, actor, cmd.option)
+			if err != nil {
+				return fmt.Errorf("%s at %q: %w", cmd.actor, label, err)
+			}
+		} else if n != 1 {
+			return fmt.Errorf("%q requires a choice at %q", cmd.actor, label)
+		}
+		if err := r.step(c); err != nil {
+			return err
+		}
+		switch cmd.kind {
+		case throughStep, chooseOption:
+			if label == cmd.label {
+				return nil
+			}
+		case untilState:
+			if r.m.model.holds(r.state, r.m.model.predicates[cmd.label]) {
+				return nil
+			}
+		}
+	}
+}
+
+func (r *scriptRun) step(c Choice) error {
+	if len(r.path) >= defaultMaxSteps {
+		return fmt.Errorf("script exceeded %d steps", defaultMaxSteps)
+	}
+	r.path = append(r.path, c)
+	next := r.m.Resume(r.state, c)
+	if err := r.m.checkStep(r.state, c, next); err != nil {
+		return r.failure(err)
+	}
+	r.state = next
+	if r.pending != nil {
+		if r.m.Eventually(next) {
+			r.pending = nil
+		} else {
+			r.pending = append(r.pending, next)
+		}
+	}
+	return nil
+}
+
+func (r *scriptRun) failure(err error) error {
+	f := &Failure{Run: 1, Path: r.path, Cause: err}
+	r.m.diagnose(f, false)
+	return f
+}
+
+func (p *program) holds(state ModelState, fn int64) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.view(state).evaluate(fn) != 0
 }
 
 func (p *program) scriptActor(m Machine[ModelState], state ModelState, name string) (int, error) {
