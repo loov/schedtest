@@ -353,3 +353,18 @@ first. Linearize accepts up to
 The reference step must be deterministic and leave its input unchanged.
 Use comparable state and outputs. Include the history in the search
 state if a check depends on it.
+
+### Recurring responses
+
+Use `s.LeadsTo("close returns", closing, closed)` for a recurring
+obligation on the interpreted runner. Each state where `closing()`
+holds must satisfy `closed()` immediately or on every fair continuation.
+For a value machine, append a named `Response` to `Machine.Responses`.
+Each obligation checks all reachable triggers, including those after
+a successful response. The extra passes reuse the machine's transitions.
+Search statistics count the original graph walk.
+
+Set `Options.Stutter` to allow waiting forever when no weakly fair
+action is enabled. List mandatory actions in `FairActions`. For example,
+an optional owner cancellation must not be the only way out of a wait.
+With no fairness conditions every state may stutter.

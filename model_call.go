@@ -538,6 +538,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if name == "schedtest.Scenario.Cover" {
 			v.goals = append(v.goals, label)
 		}
+	case "schedtest.Scenario.LeadsTo":
+		if !v.setup || a[2] == 0 || a[3] == 0 {
+			panic("register response conditions during setup")
+		}
+		v.responses = append(v.responses, responseCheck{v.text[a[1]], a[2], a[3]})
 	case "schedtest.Scenario.Eventually":
 		if !v.setup || v.eventually != 0 || a[1] == 0 {
 			panic("register one eventual condition during setup")

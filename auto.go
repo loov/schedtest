@@ -31,7 +31,7 @@ func (m *Machine[Snapshot]) selectMode(o *Options) string {
 	switch {
 	case o.Schedule != "":
 		return "single schedule"
-	case m.Eventually != nil:
+	case m.hasProgress():
 		return "full graph for progress"
 	case o.Exhaustive:
 		return "exhaustive search"

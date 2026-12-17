@@ -152,6 +152,11 @@ func (r *scriptRun) play(commands []scriptCommand, check bool) (err error) {
 		if err := r.m.checkTerminal(r.state, nil); err != nil {
 			return err
 		}
+		for _, response := range r.m.Responses {
+			if err := r.m.responseReplay(response, r.path, r.opts); err != nil {
+				return fmt.Errorf("%s: %w", response.Name, err)
+			}
+		}
 		if r.pending != nil {
 			return r.m.progressEnd(r.path, r.pending, r.opts)
 		}

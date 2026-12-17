@@ -61,6 +61,7 @@ type program struct {
 	predicates      map[string]int64
 	goals           []string
 	eventually      int64
+	responses       []responseCheck
 	checks          []int64
 	checkSites      []string // file:line reported when the check fails
 	entryLabels     []string
@@ -586,6 +587,9 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	for _, label := range p.goals {
 		fn := p.predicates[label]
 		m.goals = append(m.goals, goal[ModelState]{label, func(state ModelState) bool { return p.holds(state, fn) }})
+	}
+	for _, r := range p.responses {
+		m.Responses = append(m.Responses, Response[ModelState]{r.name, func(s ModelState) bool { return p.holds(s, r.when) }, func(s ModelState) bool { return p.holds(s, r.then) }})
 	}
 	if p.eventually != 0 {
 		m.Eventually = func(state ModelState) bool {

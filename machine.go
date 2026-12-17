@@ -24,8 +24,10 @@ type Machine[Snapshot comparable] struct {
 	CompiledBlocks int
 	// Eventually must hold at least once on every maximal path.
 	Eventually func(Snapshot) bool
-	Initial    Snapshot
-	Actors     int
+	// Responses are independent recurring progress obligations.
+	Responses []Response[Snapshot]
+	Initial   Snapshot
+	Actors    int
 	// Offer returns a label and the number of choices. Zero means the
 	// actor cannot run in this state.
 	Offer func(Snapshot, int) (string, int)
@@ -114,6 +116,23 @@ type traversal[S comparable] struct {
 // an error before the search starts.
 func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	opts.defaults()
+	for i, r := range m.Responses {
+		if r.Name == "" || r.When == nil || r.Then == nil {
+			return Stats{}, fmt.Errorf("schedtest: invalid response %d", i)
+		}
+		for _, prev := range m.Responses[:i] {
+			if prev.Name == r.Name {
+				return Stats{}, fmt.Errorf("schedtest: duplicate response %q", r.Name)
+			}
+		}
+	}
+	if opts.Stutter && !m.hasProgress() {
+		return Stats{}, fmt.Errorf("schedtest: stuttering requires a progress condition")
+	}
+	if len(m.Responses) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.policy() || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Exhaustive || opts.Graph != nil || opts.budgeted() || opts.MaxBytes != 0 || opts.MaxRuns != 0 && opts.Schedule == "") {
+		return Stats{}, fmt.Errorf("schedtest: responses require the full value graph")
+	}
+
 	if opts.Checkpoint != nil && opts.Schedule != "" {
 		return Stats{}, fmt.Errorf("schedtest: cannot combine a checkpoint with schedule replay")
 	}
@@ -287,7 +306,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		x.stats.Replayed = true
 		// A fair cycle may span several shorter cycles. Replay the
 		// full witness even if it exceeds the search depth limit.
-		if len(route) > opts.MaxSteps && m.Eventually == nil {
+		if len(route) > opts.MaxSteps && !m.hasProgress() {
 			return Stats{}, fmt.Errorf("path longer than %d steps", opts.MaxSteps)
 		}
 		err = x.machine.follow(route, &x.stats, &x.path, nil)
@@ -310,6 +329,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		err = x.progress(false)
 	} else {
 		err = x.walk()
+	}
+	if err == nil && len(m.Responses) > 0 && (route != nil || x.stats.Complete) {
+		err = x.responses(route != nil)
+		if err != nil {
+			x.stats.Complete = false
+		}
 	}
 	if changed {
 		opts.Reduction, opts.Auto = ReductionNone, false
@@ -569,7 +594,7 @@ func (m Machine[S]) validateFairness(opts Options) error {
 			return fmt.Errorf("schedtest: nil fair action")
 		}
 	}
-	if (opts.WeakFair || len(opts.FairActions) > 0) && m.Eventually == nil {
+	if (opts.WeakFair || len(opts.FairActions) > 0) && !m.hasProgress() {
 		return fmt.Errorf("schedtest: weak fairness requires Eventually")
 	}
 	return nil

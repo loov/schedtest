@@ -71,7 +71,11 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 	low := i
 	cyclic := false
 	var ready [8]alternative
-	for _, a := range p.machine.appendOffers(ready[:0], state) {
+	offers := p.machine.appendOffers(ready[:0], state)
+	if len(offers) > 0 && p.opts.canStutter(offers) {
+		return 0, ProgressError{-1}
+	}
+	for _, a := range offers {
 		for v := range a.count {
 			c := a.choice
 			c.Variant = v
@@ -290,7 +294,7 @@ func (m Machine[Snapshot]) progressReplay(path []Choice, o Options) (err error) 
 // progressEnd checks the end of a path on which Eventually never held.
 func (m Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Options) error {
 	s := states[len(path)]
-	if len(m.offers(s)) == 0 {
+	if available := m.offers(s); len(available) == 0 || o.canStutter(available) {
 		return ProgressError{-1}
 	}
 	// If the longest cycle is unfair, the missed obligation was enabled
