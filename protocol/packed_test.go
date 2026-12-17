@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"errors"
+	"os"
 	"reflect"
 	"testing"
 )
@@ -70,5 +71,39 @@ func TestExplore64(t *testing.T) {
 	m.Progress = append(m.Progress, m.Progress[0])
 	if _, err := Explore64(m, opts); err == nil {
 		t.Fatal("accepted eight responses")
+	}
+}
+
+func TestResume(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s < 2000 {
+			n.Add("step", s+1, true)
+			n.Add("skip", s+2, true)
+		}
+	}, Progress: []Response[int]{{"finish", nil, func(s int) bool { return s >= 2000 }}}}
+	c := Checkpoint{ID: "first", File: t.TempDir() + "/search"}
+	opts := Options64[int]{Key: func(_ *int, _ uint64, s *int) uint64 { return uint64(*s) }, Checkpoint: &c, Every: 1000}
+	stop := errors.New("stop")
+	opts.Report = func(Stats) error { return stop }
+	if _, err := Explore64(m, opts); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	opts.Report = nil
+	c.ID = "second"
+	if _, err := Explore64(m, opts); err == nil {
+		t.Fatal("accepted different model")
+	}
+	c.ID = "first"
+	visited := 0
+	m.Observe = func(int, []Step) { visited++ }
+	r, err := Explore64(m, opts)
+	if err != nil || r.States != 2002 || r.Edges != 4000 || visited != 1002 {
+		t.Fatal(r, visited, err)
+	}
+	if err := os.WriteFile(c.File, make([]byte, 100), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Explore64(m, opts); err == nil {
+		t.Fatal("accepted corrupt checkpoint")
 	}
 }
