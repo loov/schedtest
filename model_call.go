@@ -403,7 +403,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 	if c.IsInvoke() {
 		if c.Method.Name() == "Error" {
 			x := v.eval(c.Value)
-			if (x >= -stackBase || x < errorTag) && types.Identical(c.Value.Type(), types.Universe.Lookup("error").Type()) || x < -stackBase && x > errorTag && special(v.tables[v.dynamicType(x)-1].typ) == "syscall.Errno" {
+			builtinError := (x >= -stackBase || x < errorTag) && types.Identical(c.Value.Type(), types.Universe.Lookup("error").Type())
+			if builtinError || v.isErrno(x) {
 				return done(v.str(v.errorText(x)))
 			}
 		}

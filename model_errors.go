@@ -28,6 +28,10 @@ func (v *Executor) newError(msg int64, join bool, children []int64) int64 {
 	return errorTag - a
 }
 
+func (v *Executor) isErrno(x int64) bool {
+	return x < -stackBase && x > errorTag && special(v.tables[v.dynamicType(x)-1].typ) == "syscall.Errno"
+}
+
 // errorText recovers the stored message or the text of a known sentinel.
 func (v *Executor) errorText(x int64) string {
 	switch x {
@@ -41,7 +45,7 @@ func (v *Executor) errorText(x int64) string {
 	if x < errorTag {
 		return v.text[v.Load(errorTag-x)]
 	}
-	if x < -stackBase && special(v.tables[v.dynamicType(x)-1].typ) == "syscall.Errno" {
+	if v.isErrno(x) {
 		return syscall.Errno(v.values[-stackBase-x][1]).Error()
 	}
 	for g, id := range v.sentinels {
@@ -78,7 +82,7 @@ func (v *Executor) errorIs(err, target int64) bool {
 	}
 	if err >= errorTag {
 		if err < -stackBase {
-			if special(v.tables[v.dynamicType(err)-1].typ) == "syscall.Errno" && target < -stackBase && target > errorTag && special(v.tables[v.dynamicType(target)-1].typ) == "syscall.Errno" {
+			if v.isErrno(err) && v.isErrno(target) {
 				return false
 			}
 			panic("custom error matching is unsupported")

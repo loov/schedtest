@@ -198,6 +198,11 @@ model: sessions_test.go:22: unsupported external call strconv.FormatInt
 To model a deterministic result, define a function in the test package
 with the same signature and name it in `ModelConfig.Replace`.
 
+If the scenario rules out a call entirely, list its direct target in
+`ModelConfig.Reject`. For example, a test with an in-memory pipe can reject
+a socket-only method. Reaching it fails the search. A misspelled or stale
+target fails compilation.
+
 ```go
 package sessions
 
