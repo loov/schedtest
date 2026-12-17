@@ -14,7 +14,7 @@ type Response[S comparable] struct {
 // LeadsTo registers a recurring response on the interpreted runner.
 // Both conditions are read-only and are evaluated at scheduling points.
 func (s *Scenario) LeadsTo(name string, when, then func() bool) {
-	panic("schedtest: LeadsTo requires the interpreted runner")
+	interpreterOnly("LeadsTo")
 }
 
 type responseCheck struct {
