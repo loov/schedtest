@@ -50,13 +50,19 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 	if err != nil {
 		return machine, err
 	}
-	// Share the package's immutable IR across tests. The state table and
-	// all execution data belong to an individual invocation of Compile.
-	cacheKey := strings.Join(paths, "\x00")
-	load, _ := packages.LoadOrStore(cacheKey, sync.OnceValues(func() (*ssa.Package, error) {
-		return loadPackage(meta, paths)
-	}))
-	pkg, err := load.(func() (*ssa.Package, error))()
+	var pkg *ssa.Package
+	if len(cfg.Overlay) > 0 {
+		// Overrides can affect imported packages. Keep their entire type
+		// universe separate from cached builds and linked blocks.
+		cfg.Interpret = true
+		pkg, err = loadOverlay(meta, paths, cfg.Overlay)
+	} else {
+		cacheKey := strings.Join(paths, "\x00")
+		load, _ := packages.LoadOrStore(cacheKey, sync.OnceValues(func() (*ssa.Package, error) {
+			return loadPackage(meta, paths)
+		}))
+		pkg, err = load.(func() (*ssa.Package, error))()
+	}
 	if err != nil {
 		return machine, err
 	}

@@ -16,6 +16,7 @@ import (
 // loader shares a file set and importer across local packages. The
 // reachability walk decides which dependencies need SSA bodies.
 type loader struct {
+	overlay           map[string][]byte
 	dir, module, root string
 	prog              *ssa.Program
 	exports           types.Importer
@@ -25,13 +26,33 @@ type loader struct {
 // loadPackage loads the selected files as a single SSA package for scenario
 // analysis.
 func loadPackage(meta gosource.Package, paths []string) (*ssa.Package, error) {
+	return loadOverlay(meta, paths, nil)
+}
+
+func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byte) (*ssa.Package, error) {
 	l := &loader{dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
+	if len(overlay) > 0 {
+		l.overlay = make(map[string][]byte, len(overlay))
+		for name, src := range overlay {
+			if !filepath.IsAbs(name) {
+				name = filepath.Join(meta.Dir, name)
+			}
+			name = filepath.Clean(name)
+			if _, exists := l.overlay[name]; exists {
+				return nil, fmt.Errorf("model: duplicate overlay for %s", name)
+			}
+			l.overlay[name] = src
+		}
+	}
 	if meta.Module != nil {
 		l.module = meta.Module.Path
 	}
 	root, err := l.check("", paths)
 	if err != nil {
 		return nil, err
+	}
+	for name := range l.overlay {
+		return nil, fmt.Errorf("model: overlay file not loaded: %s", name)
 	}
 	root.Build()
 	return root, nil
@@ -76,7 +97,12 @@ func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
 	fs := l.prog.Fset
 	var files []*ast.File
 	for _, path := range paths {
-		file, err := parser.ParseFile(fs, path, nil, parser.SkipObjectResolution)
+		var source any
+		if data, ok := l.overlay[path]; ok {
+			source = data
+			delete(l.overlay, path)
+		}
+		file, err := parser.ParseFile(fs, path, source, parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}

@@ -22,6 +22,9 @@ const (
 
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
 type ModelConfig struct {
+	// Overlay replaces existing Go files in the interpreter only. Relative
+	// paths start at the scenario package. Every file must be loaded.
+	Overlay map[string][]byte
 	// Goroutines bounds simultaneously running children of go statements
 	// and WaitGroup.Go. Zero reserves eight slots when needed.
 	Goroutines int
@@ -72,13 +75,18 @@ func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], erro
 
 // CompileCase builds an interpreted scenario with a fixed input value.
 func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
-	m, err := ModelConfig{}.compile(setup, input)
+	return CompileCaseWithConfig(ModelConfig{}, input, setup)
+}
+
+// CompileCaseWithConfig applies cfg when compiling a fixed input.
+func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
+	m, err := cfg.compile(setup, input)
 	if err == nil {
 		saved := reflect.ValueOf(input)
 		if saved.Kind() == reflect.Pointer {
 			saved = reflect.ValueOf(saved.Elem().Interface())
 		}
-		m.native = nativeRunner(m.model, ModelConfig{}, func(s *Scenario) {
+		m.native = nativeRunner(m.model, cfg, func(s *Scenario) {
 			x := input
 			if reflect.TypeOf(input).Kind() == reflect.Pointer {
 				copy := reflect.New(saved.Type())

@@ -44,6 +44,9 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		}
 		result.Replacements = append(result.Replacements, cfg.Yield...)
 		slices.Sort(result.Replacements)
+		if len(cfg.Overlay) > 0 {
+			return result, fmt.Errorf("schedtest: native replay cannot apply source overlays")
+		}
 		if cfg.SharedMemory {
 			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")
 		}
