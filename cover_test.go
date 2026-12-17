@@ -42,3 +42,22 @@ func TestCover(t *testing.T) {
 		t.Fatal("parallel coverage")
 	}
 }
+
+func TestInterpreterOnly(t *testing.T) {
+	s := new(Scenario)
+	for name, call := range map[string]func(){
+		"Cover":   func() { s.Cover("goal", nil) },
+		"LeadsTo": func() { s.LeadsTo("response", nil, nil) },
+		"Can":     func() { s.Can(nil) },
+		"Waiters": func() { s.Waiters(nil) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			defer func() {
+				if got := recover(); got != "schedtest: "+name+" requires the interpreted runner" {
+					t.Fatalf("unexpected panic: %v", got)
+				}
+			}()
+			call()
+		})
+	}
+}

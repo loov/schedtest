@@ -11,7 +11,7 @@ import (
 // holds. The predicate must be read-only. Replay reports the predicates
 // reached on that path without requiring the others.
 func (s *Scenario) Cover(name string, ok func() bool) {
-	panic("schedtest: Cover requires the interpreted runner")
+	interpreterOnly("Cover")
 }
 
 // Witness describes the first path to a coverage goal and a shorter replay.
