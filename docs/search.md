@@ -384,6 +384,25 @@ The search propagates missing responses back through the graph and keeps
 a replayable path on failure. Cycles and state limits fail the search.
 Use Machine for protocols with retry loops.
 
+`m.Shorten(path, name)` removes steps that the named failure does not need.
+Save the result with `protocol.Encode`. On the same configuration, use
+`m.Decode` and `m.Witness` to check that the path still fails. The encoding
+stores positions in the offer list, so a change in offer order can change
+the path.
+
+For up to seven responses, `protocol.Explore64` stores a lossless 64-bit
+key and the response bits in one word per occupied slot. A hash alone can
+merge different states. Give each state a unique key. The key function
+can reuse parts of the parent's key when those fields are unchanged.
+Compare state and edge counts against `m.Explore()` on smaller cases.
+
+Set `Every` to a number of completed states and `Report` to receive counts
+and table size. With a `protocol.Checkpoint`, each interval also writes the
+completed subgraphs to disk. Rerunning the same search loads them and
+revisits the unfinished prefix. Change the checkpoint ID when the model,
+properties or encoding change. Save and restore any key dictionaries
+with `SaveKeys` and `LoadKeys`. Use a separate file for each search.
+
 [transport.Pipe](../transport/pipe.go) connects two actors through
 bounded byte streams. A capacity of zero waits for the receiver. Use
 CloseWrite to deliver EOF after buffered bytes, FailWrite to interrupt
