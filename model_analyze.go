@@ -107,7 +107,23 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				if sub, ok := ins.(*ssa.Slice); ok {
 					a.noteReslice(sub)
 				}
+				if call, ok := ins.(*ssa.Call); ok {
+					if b, ok := call.Call.Value.(*ssa.Builtin); ok && (b.Name() == "Slice" || b.Name() == "SliceData" || b.Name() == "StringData") {
+						a.hasBacking = true
+						for i := range a.resliced {
+							a.resliced[i] = true
+						}
+					}
+					if intrinsic(call.Call.StaticCallee()) == "slices.Grow" {
+						for i := range a.resliced {
+							a.resliced[i] = true
+						}
+					}
+				}
 				if conv, ok := ins.(*ssa.Convert); ok {
+					if byteConversion(conv) {
+						a.hasBacking = true
+					}
 					if t := pointerCast(conv); t != nil {
 						if pointer != nil && !types.Identical(pointer, t) {
 							report("unsafe.Pointer conversions require a single pointer type")
@@ -212,7 +228,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.probes = true
 					case "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
 						a.guarded = true
-					case "errors.New", "errors.Join", "fmt.Errorf", "errors.Unwrap", "errors.Is":
+					case "slices.Grow", "errors.As", "strings.ToLower", "strings.Contains", "trace.IsEnabled", "trace.NewTask", "trace.End", "errors.New", "errors.Join", "fmt.Errorf", "errors.Unwrap", "errors.Is":
 						a.hasBacking = true
 					case "context.AfterFunc", "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
 						a.hasBacking, a.contexts, a.guarded = true, true, true
@@ -235,7 +251,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						}
 						visit(target, path)
 					}
-					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "time.Timer.Stop" && name != "time.Ticker.Stop" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" && name != "sync.WaitGroup.Done" && name != "sync.RWMutex.Unlock" && name != "sync.RWMutex.RUnlock" {
+					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "trace.End" && name != "time.Timer.Stop" && name != "time.Ticker.Stop" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" && name != "sync.WaitGroup.Done" && name != "sync.RWMutex.Unlock" && name != "sync.RWMutex.RUnlock" {
 						report("unsupported deferred call " + name)
 					}
 				}
@@ -317,7 +333,7 @@ func unsupported(ins ssa.Instruction) string {
 	case *ssa.UnOp:
 		return ""
 	case *ssa.Convert:
-		if pointerCast(i) != nil {
+		if pointerCast(i) != nil || byteConversion(i) {
 			return ""
 		}
 		from, ok := i.X.Type().Underlying().(*types.Basic)
@@ -357,7 +373,7 @@ func unsupported(ins ssa.Instruction) string {
 				return "unsupported deferred builtin " + b.Name()
 			}
 			switch b.Name() {
-			case "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max":
+			case "Slice", "SliceData", "StringData", "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max":
 			default:
 				return "unsupported builtin " + b.Name()
 			}

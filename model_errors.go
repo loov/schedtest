@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"go/types"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -112,4 +113,53 @@ func (v *Executor) combineErrors(name string, args []ssa.Value) int64 {
 		return 0
 	}
 	return v.newError(v.str(strings.Join(parts, "\n")), true, children)
+}
+
+// errorAs follows modeled error chains and assigns the first matching value.
+func (v *Executor) errorAs(err, target int64) bool {
+	if err == 0 {
+		return false
+	}
+	if target >= -stackBase || target <= errorTag {
+		panic("errors.As requires a pointer")
+	}
+	box := v.values[-stackBase-target]
+	ptr, ok := v.tables[box[0]-1].typ.Underlying().(*types.Pointer)
+	if !ok || box[1] == 0 {
+		panic("errors.As requires a non-nil pointer")
+	}
+	t := ptr.Elem()
+	_, iface := t.Underlying().(*types.Interface)
+	if !iface && !types.Implements(t, types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+		panic("invalid errors.As target")
+	}
+	if iface && types.AssignableTo(types.Universe.Lookup("error").Type(), t) {
+		v.Store(box[1], err)
+		return true
+	}
+	if err < errorTag {
+		a := errorTag - err
+		n := v.Load(a + 1)
+		for i := range max(n, -n) {
+			if v.errorAs(v.Load(a+2+i), target) {
+				return true
+			}
+		}
+	} else if err < -stackBase {
+		value := v.values[-stackBase-err]
+		typ := v.tables[value[0]-1].typ
+		if types.AssignableTo(typ, t) {
+			if iface {
+				v.Store(box[1], err)
+			} else {
+				v.write(box[1], width(t), value[1])
+			}
+			return true
+		}
+		methods := types.NewMethodSet(typ)
+		if methods.Lookup(nil, "As") != nil || methods.Lookup(nil, "Unwrap") != nil {
+			panic("custom error traversal is unsupported")
+		}
+	}
+	return false
 }

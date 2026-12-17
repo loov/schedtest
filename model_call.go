@@ -29,6 +29,9 @@ func intrinsic(fn *ssa.Function) string {
 				}
 			}
 		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Grow" {
+			return "slices.Grow"
+		}
 		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Contains" {
 			if t, ok := fn.Signature.Params().At(1).Type().Underlying().(*types.Basic); ok && t.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
 				return "slices.Contains"
@@ -42,7 +45,20 @@ func intrinsic(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
-	if pkg == "errors" && (fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && fn.Name() == "Errorf" {
+	if pkg == "runtime/trace" {
+		switch fn.Name() {
+		case "IsEnabled", "NewTask":
+			return "trace." + fn.Name()
+		case "End":
+			if fn.Signature.Recv() != nil && strings.HasSuffix(fn.Signature.Recv().Type().String(), ".Task") {
+				return "trace.End"
+			}
+		}
+	}
+	if pkg == "strings" && (fn.Name() == "ToLower" || fn.Name() == "Contains") {
+		return pkg + "." + fn.Name()
+	}
+	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && fn.Name() == "Errorf" {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "strconv" && (fn.Name() == "Itoa" || fn.Name() == "FormatBool") {
@@ -136,6 +152,17 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		return 0
 	}
 	switch name {
+	case "StringData":
+		text := v.text[v.eval(x)]
+		if len(text) == 0 {
+			return 0
+		}
+		return v.bytes(text)
+	case "SliceData":
+		base, _, _, _ := v.slice(x)
+		return base
+	case "Slice":
+		return v.unsafeSlice(x, v.eval(args[1]))
 	case "close":
 		v.closeChannel(v.eval(x))
 		return 0
@@ -169,7 +196,14 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		return 0
 	case "append", "copy":
 		dst, n, c, size := v.slice(x)
-		src, m, _, _ := v.slice(args[1])
+		var src, m int64
+		var text string
+		if isText(args[1].Type()) {
+			text = v.text[v.eval(args[1])]
+			m = int64(len(text))
+		} else {
+			src, m, _, _ = v.slice(args[1])
+		}
 		start := int64(0)
 		if name == "copy" {
 			m = min(n, m)
@@ -189,7 +223,11 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		}
 		values := make([]int64, m*size)
 		for i := range values {
-			values[i] = v.Load(src + int64(i))
+			if text != "" {
+				values[i] = int64(text[i])
+			} else {
+				values[i] = v.Load(src + int64(i))
+			}
 		}
 		for i, item := range values {
 			v.Store(dst+start*size+int64(i), item)
@@ -431,6 +469,30 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		v.invoke(fn, a...)
 		return false
+	case "trace.IsEnabled", "trace.End":
+		return done(0)
+	case "trace.NewTask":
+		return done(v.pack(a[0], v.allocate(1, types.Typ[types.Byte])))
+	case "strings.Contains":
+		return done(boolWord(strings.Contains(v.text[a[0]], v.text[a[1]])))
+	case "strings.ToLower":
+		return done(v.str(strings.ToLower(v.text[a[0]])))
+	case "errors.As":
+		return done(boolWord(v.errorAs(a[0], a[1])))
+	case "slices.Grow":
+		base, n, capacity, size := v.slice(c.Args[0])
+		if a[1] < 0 || a[1] > maxWords/size-n {
+			panic("invalid growth")
+		}
+		if n+a[1] <= capacity {
+			return done(a[0])
+		}
+		grown := max(n+a[1], min(2*capacity, maxWords/size))
+		addr := v.allocate(grown*size, c.Args[0].Type().Underlying().(*types.Slice).Elem())
+		for j := range capacity * size {
+			v.Store(addr+j, v.Load(base+j))
+		}
+		return done(v.pack(addr, n, grown))
 	case "slices.Contains":
 		base, n, _, _ := v.slice(c.Args[0])
 		for j := range n {
