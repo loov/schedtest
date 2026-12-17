@@ -80,6 +80,10 @@ allows any number of preemptions. Use `new(0)` to allow none.
 - Check `Stats.Complete`. A path or time budget can stop a successful
   test while choices remain. Replaying a single schedule also leaves
   `Complete` false.
+- With a preemption bound, `Stats.BoundComplete` reports whether every
+  path within the requested bound was checked. A run can finish that
+  search while `Complete` stays false. If a budget interrupts it, both
+  flags stay false.
 - `Options.MaxRuns` limits paths. `MaxSteps` limits steps per path and
   defaults to 1000. Needing an extra step fails the test.
 - `TimeLimit` sets the wall-clock budget. The value

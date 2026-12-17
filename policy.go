@@ -136,6 +136,7 @@ func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 		total.Steps += stats.Steps
 		total.States += stats.States
 		total.Complete = stats.Complete
+		total.BoundComplete = n == bound && stats.BoundComplete
 		if err != nil || stats.Complete || n >= bound {
 			return total, err
 		}

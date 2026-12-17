@@ -353,6 +353,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	if opts.MaxBytes > 0 && (err == ErrStorageLimit || err == nil && m.StorageBytes() > opts.MaxBytes) {
 		x.stats.Complete = false
+		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
 	}
 	if err != nil {
@@ -383,7 +384,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 				return x.stats, nil
 			}
 		}
-		return x.stats, covered.report(m, opts, route != nil)
+		err = covered.report(m, opts, route != nil)
+		if err != nil {
+			x.stats.Complete = false
+			x.stats.BoundComplete = false
+		}
+		return x.stats, err
 	}
 	return x.stats, nil
 }

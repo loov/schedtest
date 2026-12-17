@@ -130,6 +130,7 @@ func (x *traversal[S]) budget() (err error) {
 		c.Failed = err != nil
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil
+	x.stats.BoundComplete = limit >= 0 && c.Completed && err == nil
 	x.stats.States = len(c.Seen)
 	return err
 }

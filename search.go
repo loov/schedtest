@@ -112,7 +112,10 @@ type Stats struct {
 	Runs, Steps int
 	States      int  // distinct states recorded by the search
 	Complete    bool // false for a limited, failed or single-schedule run
-	Replayed    bool // a schedule was requested explicitly or via -schedtest.replay
+	// BoundComplete means every path within the requested preemption
+	// bound was checked. Complete can still be false if the bound cut paths.
+	BoundComplete bool
+	Replayed      bool // a schedule was requested explicitly or via -schedtest.replay
 }
 
 // Search calls setup once per path, starts the actors and fails t on the
@@ -265,6 +268,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		}
 		if !x.next() {
 			x.Complete = !x.cut
+			x.BoundComplete = opts.PreemptionBound != nil
 			return x.Stats, nil
 		}
 		if !deadline.IsZero() && time.Now().After(deadline) || opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {

@@ -33,7 +33,7 @@ func TestBound(t *testing.T) {
 		} else {
 			stats = twoWriters().Search(t, o)
 		}
-		if stats.Complete || !slices.Equal(paths, []string{"0,0,1,1", "1,1,0,0"}) {
+		if !stats.BoundComplete || stats.Complete || !slices.Equal(paths, []string{"0,0,1,1", "1,1,0,0"}) {
 			t.Fatal(stats, paths)
 		}
 	}
@@ -247,5 +247,33 @@ func TestVariantCheckpoint(t *testing.T) {
 	slices.Sort(paths)
 	if !slices.Equal(paths, []string{"0,0", "0,0.1", "0.1,0", "0.1,0.1"}) {
 		t.Fatal(paths)
+	}
+}
+
+func TestBoundCompletion(t *testing.T) {
+	m := twoWriters()
+	for _, tc := range []struct {
+		opts          Options
+		full, bounded bool
+	}{
+		{Options{}, true, false},
+		{Options{PreemptionBound: new(0)}, false, true},
+		{Options{PreemptionBound: new(3)}, true, true},
+		{Options{PreemptionBound: new(1), Iterative: true}, false, true},
+		{Options{PreemptionBound: new(1), Iterative: true, MaxRuns: 2}, false, false},
+		{Options{PreemptionBound: new(0), MaxRuns: 1}, false, false},
+		{Options{PreemptionBound: new(0), Schedule: "0,0,1,1"}, false, false},
+	} {
+		st, err := m.Explore(tc.opts)
+		if err != nil || st.BoundComplete != tc.bounded || st.Complete != tc.full {
+			t.Fatalf("%+v: %+v %v", tc.opts, st, err)
+		}
+	}
+	o := Options{PreemptionBound: new(0), Checkpoint: &Checkpoint{ID: "bound"}, MaxRuns: 1}
+	for i := range 2 {
+		st := m.Search(t, o)
+		if st.Complete || st.BoundComplete != (i == 1) || st.BoundComplete != o.Checkpoint.Done() {
+			t.Fatal(st)
+		}
 	}
 }
