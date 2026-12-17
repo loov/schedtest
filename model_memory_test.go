@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"go/types"
 	"math/rand/v2"
 	"slices"
 	"testing"
@@ -197,5 +198,25 @@ func TestCollectorCopies(t *testing.T) {
 				t.Fatal("unaligned read")
 			}
 		}
+	}
+}
+
+func TestTraceLayout(t *testing.T) {
+	p := &program{traceLayouts: make(map[types.Type]traceLayout)}
+	word := types.Typ[types.Int]
+	field := func(name string, typ types.Type) *types.Var { return types.NewField(0, nil, name, typ, false) }
+	item := types.NewStruct([]*types.Var{field("n", word), field("ptr", types.NewPointer(word)), field("tail", types.NewArray(word, 2))}, nil)
+	arr := types.NewArray(item, 3)
+	layout := p.traceLayout(arr)
+	if layout.stride != 12 || len(layout.cells) != 3 {
+		t.Fatal(layout)
+	}
+	for i, c := range layout.cells {
+		if c.addr != int64(4*i+1) || c.kind != traceAddress {
+			t.Fatal(layout)
+		}
+	}
+	if again := p.traceLayout(arr); &again.cells[0] != &layout.cells[0] {
+		t.Fatal("did not reuse layout")
 	}
 }
