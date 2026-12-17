@@ -207,7 +207,9 @@ func (p *program) function(fn *ssa.Function) *function {
 		}
 		switch i := ins.(type) {
 		case ssa.CallInstruction:
-			if fn := i.Common().StaticCallee(); p.yields[fn] {
+			if fn := i.Common().StaticCallee(); p.reject[fn] != "" {
+				op.call = "reject"
+			} else if p.yields[fn] {
 				op.call = "runtime.Gosched"
 			} else if p.replacements[fn] == nil {
 				op.call = intrinsic(fn)
