@@ -36,6 +36,7 @@ func Pipe(capacity int) (*Conn, *Conn) {
 	b := &direction{limit: capacity, changed: make(chan struct{})}
 	return &Conn{a, b}, &Conn{b, a}
 }
+
 func (d *direction) notify() {
 	close(d.changed)
 	d.changed = make(chan struct{})
@@ -55,6 +56,7 @@ func (d *direction) wait(at time.Time) {
 	}
 	d.mu.Lock()
 }
+
 func expired(at time.Time) bool { return !at.IsZero() && time.Since(at) >= 0 }
 
 func (c *Conn) Read(p []byte) (int, error) {
@@ -81,6 +83,9 @@ func (c *Conn) Read(p []byte) (int, error) {
 			}
 			if d.limit == 0 {
 				d.accepted += n
+				if d.failure != nil {
+					d.remaining -= n
+				}
 			}
 			d.notify()
 			return n, nil
@@ -103,8 +108,13 @@ func (c *Conn) FailWrite(after int, err error) {
 	defer d.mu.Unlock()
 	d.remaining = after
 	d.failure = err
+	// A rendezvous can have an unconsumed offer while the writer sleeps.
+	if d.limit == 0 && err != nil && len(d.buf) > after {
+		d.buf = d.buf[:after]
+	}
 	d.notify()
 }
+
 func (c *Conn) Write(p []byte) (int, error) {
 	d := c.out
 	d.write.Lock()
@@ -147,8 +157,8 @@ func (c *Conn) Write(p []byte) (int, error) {
 			d.accepted = 0
 		}
 		n += size
-		if d.failure != nil {
-			d.remaining = max(0, d.remaining-size)
+		if d.limit != 0 && d.failure != nil {
+			d.remaining -= size
 		}
 	}
 	return n, nil
@@ -185,6 +195,7 @@ func (c *Conn) CloseWrite() error {
 	d.notify()
 	return nil
 }
+
 func (c *Conn) CloseRead() error {
 	d := c.in
 	d.mu.Lock()
@@ -194,7 +205,9 @@ func (c *Conn) CloseRead() error {
 	d.notify()
 	return nil
 }
+
 func (c *Conn) Close() error { c.CloseRead(); return c.CloseWrite() }
+
 func (c *Conn) SetReadDeadline(at time.Time) error {
 	d := c.in
 	d.mu.Lock()
@@ -203,6 +216,7 @@ func (c *Conn) SetReadDeadline(at time.Time) error {
 	d.notify()
 	return nil
 }
+
 func (c *Conn) SetWriteDeadline(at time.Time) error {
 	d := c.out
 	d.mu.Lock()
@@ -211,4 +225,5 @@ func (c *Conn) SetWriteDeadline(at time.Time) error {
 	d.notify()
 	return nil
 }
+
 func (c *Conn) SetDeadline(at time.Time) error { c.SetReadDeadline(at); return c.SetWriteDeadline(at) }
