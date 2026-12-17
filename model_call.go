@@ -403,7 +403,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 				return done(v.str(v.errorText(x)))
 			}
 		}
-		if special(c.Value.Type()) == "context.Context" {
+		if special(c.Value.Type()) == "context.Context" && v.eval(c.Value) >= -stackBase {
 			if c.Method.Name() == "Value" {
 				return done(v.contextValue(v.eval(c.Value), v.eval(c.Args[0])))
 			}
@@ -441,6 +441,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 		return done(x)
+	}
+	if strings.HasPrefix(name, "context.") && len(a) > 0 && special(c.Args[0].Type()) == "context.Context" && a[0] < -stackBase {
+		panic("custom context parent is unsupported")
 	}
 	switch name {
 	case "sync.Pool.Put":

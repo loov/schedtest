@@ -56,3 +56,27 @@ func TestTraceAndErrors(t *testing.T) {
 		})
 	}, Options{})
 }
+
+type wrappedContext struct {
+	context.Context
+	done chan struct{}
+}
+
+func (c *wrappedContext) Done() <-chan struct{}   { return c.done }
+func (c *wrappedContext) Parent() context.Context { return c.Context }
+
+func TestWrappedContext(t *testing.T) {
+	Check(t, func(s *Scenario) {
+		ctx, cancel := context.WithCancel(context.Background())
+		s.Go("watch", func(a *Actor) {
+			var wrapper context.Context = &wrappedContext{ctx, make(chan struct{})}
+			a.Step("wrapped")
+			parent := wrapper.(interface{ Parent() context.Context }).Parent()
+			<-parent.Done()
+			if parent.Err() != context.Canceled || wrapper.Done() == parent.Done() {
+				panic("lost context")
+			}
+		})
+		s.Go("cancel", func(*Actor) { cancel() })
+	}, Options{})
+}

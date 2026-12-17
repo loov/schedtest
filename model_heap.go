@@ -253,6 +253,11 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 	}
 	switch kind {
 	case traceAddress:
+		// Built-in contexts are addresses. Context implementations created
+		// by the scenario use the same tagged boxes as other interfaces.
+		if x < -stackBase && special(t) == "context.Context" {
+			return g.boxed(x)
+		}
 		return g.address(x)
 	case traceBox:
 		return g.boxed(x)
