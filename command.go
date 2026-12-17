@@ -20,6 +20,9 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	}
 	t.Helper()
 	t.Logf("schedtest: %d states, %d paths, %d steps, complete %v", st.States, st.Runs, st.Steps, st.Complete)
+	if o.PreemptionBound != nil {
+		t.Logf("schedtest: preemption bound %d, complete within bound %v", *o.PreemptionBound, st.BoundComplete)
+	}
 	if o.Profile != nil {
 		t.Logf("schedtest native: %+v", *o.Profile)
 	}
