@@ -63,9 +63,8 @@ func (l *loader) Import(path string) (*types.Package, error) {
 	if pkg := l.local[path]; pkg != nil {
 		return pkg.Pkg, nil
 	}
-	// The linear driver registers actors in the caller's scenario. Its
-	// generic body must be available even across a module boundary.
-	driver := path == "github.com/loov/schedtest/linear"
+	// Scenario helpers run inside the interpreter even across module boundaries.
+	driver := path == "github.com/loov/schedtest/linear" || path == "github.com/loov/schedtest/transport"
 	local := l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
 	if driver || local && path != "github.com/loov/schedtest" {
 		meta, err := gosource.Resolve(l.dir, path)
