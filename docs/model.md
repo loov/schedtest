@@ -138,12 +138,27 @@ execute.
   type assertions on values returned by `atomic.Value.Load`.
 - `runtime.Gosched` yields to the scheduler. The integer functions in
   `math/bits` execute without yielding. `slices.Contains` accepts
-  booleans, integers and strings.
+  booleans, integers and strings. `slices.Grow` retains the old contents
+  up to capacity. Byte slices and strings support conversions, append
+  and copy. `unsafe.Slice` can view elements of one tracked allocation
+  through `unsafe.SliceData`. `unsafe.StringData` makes a private copy
+  for read-only access. Avoid relying on string pointer identity.
+- Tracing is disabled. `trace.IsEnabled` returns false, `trace.NewTask`
+  preserves the parent context and `Task.End` has no side effects.
+- For a package-level `sync.Pool`, set `ModelConfig.Pools` to map the
+  global's qualified name to `schedtest.Replacement(factory)`, where
+  `factory` has signature `func() any`. Use an empty name for nil
+  `New`. Only direct calls to Get and Put are supported. Run once with
+  `ReusePools` false to discard all puts and again with it true to
+  retain the last non-nil put until the next get. These policies cover
+  two possible reuse patterns.
 - Buffered and unbuffered channels, close, comma-ok receives and select.
   Each ready case and unbuffered partner is a choice. Setup must not block.
 - `context.Background`, `TODO`, `WithValue`, `WithoutCancel`, `WithCancel`,
   `WithTimeout`, `WithDeadline`, the corresponding cause constructors,
   `Cause`, `AfterFunc` and the resulting Value, Done, Deadline, Err and cancel calls.
+  Same-module context wrappers support method calls and type assertions.
+  Derive new contexts from a modeled parent.
 - Same-module concrete methods called through nonempty interfaces.
   Maps with integer, string or boolean keys use sorted iteration. A range
   skips deleted keys and ignores later insertions. Other Go iteration
@@ -155,7 +170,9 @@ execute.
   or another deadline advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
   `io.EOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and a single
-  `%w` in `fmt.Errorf`. Custom matching is outside this subset.
+  `%w` in `fmt.Errorf`. `errors.As` can find a boxed concrete error or traverse
+  modeled error nodes. Custom matching and unwrap methods are outside
+  this subset.
   Keep invariants read-only. A panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
   same limit per actor stack. A path also has instruction and call

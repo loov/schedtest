@@ -368,3 +368,25 @@ Set `Options.Stutter` to allow waiting forever when no weakly fair
 action is enabled. List mandatory actions in `FairActions`. For example,
 an optional owner cancellation must not be the only way out of a wait.
 With no fairness conditions every state may stutter.
+
+### Finite protocols
+
+For a finite protocol whose transitions form a directed acyclic graph,
+use [protocol.Model](../protocol/protocol.go). Give it an initial state
+and a deterministic function that lists each successor. Mark a step
+required when a fair execution cannot stay forever at the current state
+while that step is enabled. If all offers are optional the environment
+may decline all of them. Set Terminal to reject unexpected deadlocks.
+
+A progress condition with no trigger must hold at least once. A condition
+with a trigger must hold at or after every state that satisfies the trigger.
+The search propagates missing responses back through the graph and keeps
+a replayable path on failure. Cycles and state limits fail the search.
+Use Machine for protocols with retry loops.
+
+[transport.Pipe](../transport/pipe.go) connects two actors through
+bounded byte streams. A capacity of zero waits for the receiver. Use
+CloseWrite to deliver EOF after buffered bytes, FailWrite to interrupt
+a write after a byte count and SetDeadline to exercise timeouts.
+A deadline reports context.DeadlineExceeded. In interpreted scenarios
+deadlines use logical time.
