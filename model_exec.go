@@ -442,6 +442,10 @@ func (v *Executor) stepSSA(f *frame) bool {
 	case *ssa.Call:
 		return v.call(i)
 	case *ssa.Defer:
+		if f.ops[f.pc].call == "trace.End" {
+			f.pc++
+			return false
+		}
 		if name := f.ops[f.pc].call; strings.HasPrefix(name, "atomic.") {
 			data := v.arguments([]int64{deferredAtomic}, i.Call.Args)
 			f.defers = append(f.defers, v.pack(append(data, v.str(name))...))
@@ -632,6 +636,19 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	case *ssa.ChangeType:
 		return v.eval(i.X)
 	case *ssa.Convert:
+		if byteConversion(i) {
+			if isText(i.Type()) {
+				base, n, _, _ := v.slice(i.X)
+				b := make([]byte, n)
+				for j := range n {
+					b[j] = byte(v.Load(base + j))
+				}
+				return v.str(string(b))
+			}
+			text := v.text[v.eval(i.X)]
+			n := int64(len(text))
+			return v.pack(v.bytes(text), n, n)
+		}
 		if pointerCast(i) != nil {
 			return v.eval(i.X)
 		}
