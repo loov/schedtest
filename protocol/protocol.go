@@ -59,6 +59,7 @@ func (s *Steps[S]) Add(action string, next S, required bool) {
 // Result counts distinct states and transitions and retains a failure path.
 type Result struct {
 	States, Edges int
+	TableBytes    int64 // allocated slot storage for Explore64
 	Violation     string
 	Path          []Step
 }
@@ -71,28 +72,50 @@ func (m Model[S]) Explore() (Result, error) {
 // Explore allows a compact, lossless state key. The key must distinguish
 // every different state, including history used by the checks.
 func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
-	if m.Next == nil || key == nil || m.Limit < 0 {
-		return Result{}, fmt.Errorf("protocol: invalid model, key or state limit")
+	if err := m.validate(63); err != nil {
+		return Result{}, err
+	}
+	if key == nil {
+		return Result{}, fmt.Errorf("protocol: missing key")
+	}
+	f := func(_ *S, _ K, s *S) K { return key(*s) }
+	if len(m.Progress) <= 7 {
+		return explore(m, f, make(dictionary[K, uint8]), 0, nil, Stats{})
+	}
+	return explore(m, f, make(dictionary[K, uint64]), 0, nil, Stats{})
+}
+
+func (m Model[S]) validate(limit int) error {
+	if m.Next == nil || m.Limit < 0 {
+		return fmt.Errorf("protocol: invalid model or state limit")
 	}
 	for i, p := range m.Progress {
 		if p.Name == "" || p.Then == nil {
-			return Result{}, fmt.Errorf("protocol: invalid response %d", i)
+			return fmt.Errorf("protocol: invalid response %d", i)
 		}
 	}
-	if len(m.Progress) > 63 {
-		return Result{}, fmt.Errorf("protocol: at most 63 progress conditions")
+	if len(m.Progress) > limit {
+		return fmt.Errorf("protocol: at most %d progress conditions", limit)
 	}
-	// Save seven bytes per entry for the common case of a few conditions.
-	if len(m.Progress) <= 7 {
-		return explore[uint8](m, key)
-	}
-	return explore[uint64](m, key)
+	return nil
 }
-func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Result, error) {
-	var r Result
+
+type dictionary[K comparable, B uint8 | uint64] map[K]B
+
+func (d dictionary[K, B]) get(k K) (B, bool) { v, ok := d[k]; return v, ok }
+func (d dictionary[K, B]) set(k K, b B)      { d[k] = b }
+func (d dictionary[K, B]) size() int64       { return 0 }
+
+type storage[K comparable, B uint8 | uint64] interface {
+	get(K) (B, bool)
+	set(K, B)
+	size() int64
+}
+
+func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) K, memo storage[K, B], every int, report func(Stats) error, completed Stats) (Result, error) {
+	r := Result{States: completed.States, Edges: completed.Edges}
 	visiting := B(1) << len(m.Progress)
 	all := visiting - 1
-	memo := make(map[K]B)
 	var levels []*Steps[S]
 	var path []Step
 	fail := func(name string) error {
@@ -100,10 +123,9 @@ func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Resu
 		r.Path = slices.Clone(path)
 		return fmt.Errorf("protocol: %s after %v", name, r.Path)
 	}
-	var visit func(S) (B, error)
-	visit = func(s S) (B, error) {
-		k := key(s)
-		if bits, ok := memo[k]; ok {
+	var visit func(*S, K) (B, error)
+	visit = func(s *S, k K) (B, error) {
+		if bits, ok := memo.get(k); ok {
 			if bits == visiting {
 				return 0, fail("cycle in acyclic protocol")
 			}
@@ -112,13 +134,13 @@ func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Resu
 		if m.Limit > 0 && r.States >= m.Limit {
 			return 0, fail("state limit reached")
 		}
-		memo[k] = visiting
+		memo.set(k, visiting)
 		r.States++
 		if m.Observe != nil {
-			m.Observe(s, path)
+			m.Observe(*s, path)
 		}
 		if m.Check != nil {
-			if name := m.Check(s); name != "" {
+			if name := m.Check(*s); name != "" {
 				return 0, fail(name)
 			}
 		}
@@ -129,8 +151,8 @@ func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Resu
 		out := levels[depth]
 		out.edges = out.edges[:0]
 		out.required = false
-		m.Next(s, out)
-		if len(out.edges) == 0 && m.Terminal != nil && !m.Terminal(s) {
+		m.Next(*s, out)
+		if len(out.edges) == 0 && m.Terminal != nil && !m.Terminal(*s) {
 			return 0, fail("deadlock")
 		}
 		// A bit denotes a continuation on which the corresponding response
@@ -139,10 +161,11 @@ func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Resu
 		if !out.required {
 			missing = all
 		}
-		for i, e := range out.edges {
+		for i := range out.edges {
+			e := &out.edges[i]
 			r.Edges++
 			path = append(path, Step{e.action, i})
-			bad, err := visit(e.state)
+			bad, err := visit(&e.state, key(s, k, &e.state))
 			if err != nil {
 				return 0, err
 			}
@@ -154,18 +177,19 @@ func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Resu
 			if missing&bit == 0 {
 				continue
 			}
-			if p.Then(s) {
+			if p.Then(*s) {
 				missing &^= bit
 				continue
 			}
-			if p.When == nil && depth != 0 || p.When != nil && !p.When(s) {
+			if p.When == nil && depth != 0 || p.When != nil && !p.When(*s) {
 				continue
 			}
 			// Reconstruct a failing suffix only on error.
 			for out.required {
 				prev := len(path)
 				for j, e := range out.edges {
-					if memo[key(e.state)]&bit != 0 {
+					var zero K
+					if value, ok := memo.get(key(nil, zero, &out.edges[j].state)); ok && value&bit != 0 {
 						path = append(path, Step{e.action, j})
 						out = new(Steps[S])
 						m.Next(e.state, out)
@@ -178,10 +202,21 @@ func explore[B uint8 | uint64, S, K comparable](m Model[S], key func(S) K) (Resu
 			}
 			return 0, fail(p.Name)
 		}
-		memo[k] = missing
+		memo.set(k, missing)
+		if every > 0 {
+			completed.States++
+			completed.Edges += len(out.edges)
+			if completed.States%every == 0 && report != nil {
+				completed.TableBytes = memo.size()
+				if err := report(completed); err != nil {
+					return 0, err
+				}
+			}
+		}
 		return missing, nil
 	}
-	_, err := visit(m.Initial)
+	var zero K
+	_, err := visit(&m.Initial, key(nil, zero, &m.Initial))
 	return r, err
 }
 
