@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // Checkpoint saves completed subgraphs at each reporting interval. A later
@@ -28,10 +29,12 @@ type header struct {
 	Responses int
 	Completed Stats
 	Keys      []byte
+	Goals     []string
+	Covered   map[string][]Step
 }
 
-func (c Checkpoint) save(p *packed, stats Stats, n int) error {
-	h := header{Version: 1, ID: c.ID, Responses: n, Completed: stats}
+func (c Checkpoint) save(p *packed, stats Stats, n int, goals []string, covered map[string][]Step) error {
+	h := header{Version: 1, ID: c.ID, Responses: n, Completed: stats, Goals: goals, Covered: covered}
 	if c.SaveKeys != nil {
 		keys, err := c.SaveKeys()
 		if err != nil {
@@ -76,7 +79,7 @@ func (c Checkpoint) save(p *packed, stats Stats, n int) error {
 	return os.Rename(f.Name(), c.File)
 }
 
-func (c Checkpoint) load(p *packed, n int) (Stats, error) {
+func (c Checkpoint) load(p *packed, n int, goals []string, covered map[string][]Step) (Stats, error) {
 	var zero Stats
 	f, err := os.Open(c.File)
 	if errors.Is(err, os.ErrNotExist) {
@@ -110,7 +113,7 @@ func (c Checkpoint) load(p *packed, n int) (Stats, error) {
 	if err := dec.Decode(&h); err != nil {
 		return zero, err
 	}
-	if h.Version != 1 || h.ID != c.ID || h.Responses != n {
+	if h.Version != 1 || h.ID != c.ID || h.Responses != n || !slices.Equal(h.Goals, goals) {
 		return zero, fmt.Errorf("protocol: incompatible checkpoint")
 	}
 	var entries []uint64
@@ -142,6 +145,12 @@ func (c Checkpoint) load(p *packed, n int) (Stats, error) {
 		}
 	} else if len(h.Keys) != 0 {
 		return zero, fmt.Errorf("protocol: missing key decoder")
+	}
+	for name, path := range h.Covered {
+		if !slices.Contains(goals, name) {
+			return zero, fmt.Errorf("protocol: unknown coverage goal %q", name)
+		}
+		covered[name] = path
 	}
 	return h.Completed, nil
 }

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"iter"
 	"slices"
+	"strings"
 )
 
 // Model describes a protocol. Next must emit successors in deterministic order.
@@ -17,10 +18,19 @@ type Model[S comparable] struct {
 	Progress []Response[S]
 	// Terminal, when supplied, must hold in every state with no successors.
 	Terminal func(S) bool
-	// Observe receives the first path to each state. Copy the path to retain it.
+	// Cover requires a witness for each goal across the whole search.
+	Cover []Goal[S]
+	// Observe runs on newly visited states, excluding restored subgraphs.
+	// Copy the path to retain it.
 	Observe func(S, []Step)
 	// Limit bounds distinct states. Zero allows an unlimited search.
 	Limit int
+}
+
+// Goal names a read-only predicate that must hold in some reachable state.
+type Goal[S comparable] struct {
+	Name  string
+	Holds func(S) bool
 }
 
 // Response requires Then to hold now or later whenever When holds.
@@ -62,6 +72,9 @@ type Result struct {
 	TableBytes    int64 // allocated slot storage for Explore64
 	Violation     string
 	Path          []Step
+	// Covered maps each reached goal to its first witness, including an
+	// empty path for a goal reached in the initial state.
+	Covered map[string][]Step
 }
 
 // Explore checks a model using exact state equality.
@@ -80,9 +93,9 @@ func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 	}
 	f := func(_ *S, _ K, s *S) K { return key(*s) }
 	if len(m.Progress) <= 7 {
-		return explore(m, f, make(dictionary[K, uint8]), 0, nil, Stats{})
+		return explore(m, f, make(dictionary[K, uint8]), 0, nil, Stats{}, nil)
 	}
-	return explore(m, f, make(dictionary[K, uint64]), 0, nil, Stats{})
+	return explore(m, f, make(dictionary[K, uint64]), 0, nil, Stats{}, nil)
 }
 
 func (m Model[S]) validate(limit int) error {
@@ -92,6 +105,16 @@ func (m Model[S]) validate(limit int) error {
 	for i, p := range m.Progress {
 		if p.Name == "" || p.Then == nil {
 			return fmt.Errorf("protocol: invalid response %d", i)
+		}
+	}
+	for i, g := range m.Cover {
+		if g.Name == "" || g.Holds == nil {
+			return fmt.Errorf("protocol: invalid coverage goal %d", i)
+		}
+		for _, prev := range m.Cover[:i] {
+			if prev.Name == g.Name {
+				return fmt.Errorf("protocol: duplicate coverage goal %q", g.Name)
+			}
 		}
 	}
 	if len(m.Progress) > limit {
@@ -112,8 +135,12 @@ type storage[K comparable, B uint8 | uint64] interface {
 	size() int64
 }
 
-func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) K, memo storage[K, B], every int, report func(Stats) error, completed Stats) (Result, error) {
-	r := Result{States: completed.States, Edges: completed.Edges}
+func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) K, memo storage[K, B], every int, report func(Stats) error, completed Stats, covered map[string][]Step) (Result, error) {
+	if len(m.Cover) > 0 && covered == nil {
+		covered = make(map[string][]Step)
+	}
+	pending := slices.DeleteFunc(slices.Clone(m.Cover), func(g Goal[S]) bool { _, ok := covered[g.Name]; return ok })
+	r := Result{States: completed.States, Edges: completed.Edges, Covered: covered}
 	visiting := B(1) << len(m.Progress)
 	all := visiting - 1
 	var levels []*Steps[S]
@@ -136,6 +163,15 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 		}
 		memo.set(k, visiting)
 		r.States++
+		if len(pending) > 0 {
+			pending = slices.DeleteFunc(pending, func(g Goal[S]) bool {
+				if !g.Holds(*s) {
+					return false
+				}
+				covered[g.Name] = slices.Clone(path)
+				return true
+			})
+		}
 		if m.Observe != nil {
 			m.Observe(*s, path)
 		}
@@ -217,6 +253,13 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 	}
 	var zero K
 	_, err := visit(&m.Initial, key(nil, zero, &m.Initial))
+	if err == nil && len(pending) > 0 {
+		var names []string
+		for _, g := range pending {
+			names = append(names, g.Name)
+		}
+		err = fmt.Errorf("protocol: unreached coverage goals: %s", strings.Join(names, ", "))
+	}
 	return r, err
 }
 

@@ -139,7 +139,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
 		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
 	}
-	if len(m.goals) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Workers > 1) {
+	if len(m.goals) > 0 && (opts.Iterative || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Workers > 1) {
 		return Stats{}, fmt.Errorf("schedtest: Cover requires one serial search without reductions")
 	}
 	if opts.Iterative {
@@ -293,8 +293,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return Stats{}, err
 	}
 	var covered *coverage[Snapshot]
-	if len(m.goals) > 0 {
+	if len(m.goals) > 0 || opts.Checkpoint != nil && len(opts.Checkpoint.data.Goals) > 0 {
 		covered = &coverage[Snapshot]{pending: slices.Clone(m.goals)}
+		if cp := opts.Checkpoint; cp != nil && cp.data.Version != 0 {
+			if err := covered.restore(&cp.data); err != nil {
+				return Stats{}, err
+			}
+		}
 		if err := covered.attach(&x); err != nil {
 			return Stats{}, err
 		}
@@ -367,6 +372,17 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return x.stats, f
 	}
 	if covered != nil {
+		if cp := opts.Checkpoint; cp != nil {
+			if cp.data.Goals == nil {
+				for _, g := range m.goals {
+					cp.data.Goals = append(cp.data.Goals, g.name)
+				}
+			}
+			cp.data.Covered = covered.hits
+			if !cp.Done() {
+				return x.stats, nil
+			}
+		}
 		return x.stats, covered.report(m, opts, route != nil)
 	}
 	return x.stats, nil

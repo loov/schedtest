@@ -31,6 +31,26 @@ type coverage[S comparable] struct {
 	hits    []Witness
 }
 
+func (c *coverage[S]) restore(f *frontier) error {
+	if len(c.pending) != len(f.Goals) {
+		return fmt.Errorf("schedtest: checkpoint coverage goals changed")
+	}
+	for i, g := range c.pending {
+		if g.name != f.Goals[i] {
+			return fmt.Errorf("schedtest: checkpoint coverage goals changed")
+		}
+	}
+	for _, w := range f.Covered {
+		i := slices.IndexFunc(c.pending, func(g goal[S]) bool { return g.name == w.Name })
+		if i < 0 {
+			return fmt.Errorf("schedtest: invalid checkpoint witness %q", w.Name)
+		}
+		c.pending = slices.Delete(c.pending, i, i+1)
+	}
+	c.hits = f.Covered
+	return nil
+}
+
 func (c *coverage[S]) attach(x *traversal[S]) (err error) {
 	defer catchPanic(&err)
 	check := x.machine.Check
@@ -63,6 +83,7 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay bool) error {
 	if opts.OnCover != nil {
 		for _, w := range c.hits {
 			i := slices.IndexFunc(m.goals, func(g goal[S]) bool { return g.name == w.Name })
+			w.Path = slices.Clone(w.Path)
 			w.Reduced = m.reduceWitness(w.Path, m.goals[i].holds)
 			opts.OnCover(w)
 		}

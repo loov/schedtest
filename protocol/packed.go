@@ -30,13 +30,21 @@ func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
 	}
 	memo := new(packed)
 	var start Stats
+	var covered map[string][]Step
 	report := opts.Report
 	if c := opts.Checkpoint; c != nil {
 		if c.File == "" || c.ID == "" || opts.Every <= 0 || (c.SaveKeys == nil) != (c.LoadKeys == nil) {
 			return Result{}, fmt.Errorf("protocol: invalid checkpoint configuration")
 		}
+		var goals []string
+		for _, g := range m.Cover {
+			goals = append(goals, g.Name)
+		}
+		if len(goals) > 0 {
+			covered = make(map[string][]Step)
+		}
 		var err error
-		start, err = c.load(memo, len(m.Progress))
+		start, err = c.load(memo, len(m.Progress), goals, covered)
 		if err != nil {
 			return Result{}, err
 		}
@@ -44,7 +52,7 @@ func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
 			return Result{}, fmt.Errorf("protocol: checkpoint exceeds state limit")
 		}
 		report = func(s Stats) error {
-			if err := c.save(memo, s, len(m.Progress)); err != nil {
+			if err := c.save(memo, s, len(m.Progress), goals, covered); err != nil {
 				return err
 			}
 			if opts.Report != nil {
@@ -53,7 +61,7 @@ func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
 			return nil
 		}
 	}
-	r, err := explore(m, opts.Key, memo, opts.Every, report, start)
+	r, err := explore(m, opts.Key, memo, opts.Every, report, start, covered)
 	r.TableBytes = memo.bytes
 	return r, err
 }
