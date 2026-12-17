@@ -220,3 +220,41 @@ func TestTraceLayout(t *testing.T) {
 		t.Fatal("did not reuse layout")
 	}
 }
+
+// A slice can stay in place while the allocation following it moves.
+// Preserve both live aliases and clear unobservable spare capacity.
+func TestCollectorKeepsLivePrefix(t *testing.T) {
+	word := types.Typ[types.Int]
+	for _, flat := range []bool{false, true} {
+		p := &program{
+			pages: map[page]int64{}, values: [][]int64{nil}, tuples: map[string]int64{},
+			layouts: map[types.Type]int64{}, traceLayouts: map[types.Type]traceLayout{},
+			objectLayouts: map[int64][]object{}, fixedEnd: 4,
+			roots: []rootCell{{1, traceSliceLen, types.NewSlice(word)}, {2, traceSliceLen, types.NewSlice(word)}, {3, traceAddress, types.NewPointer(word)}},
+		}
+		p.intern(page{})
+		s := &image{program: p, size: 53, objects: []object{{4, 32, word}, {36, 16, word}, {52, 1, word}}}
+		if flat {
+			s.flat = make([]int64, 53)
+		}
+		s.store(1, p.pack(4, 2, 32))
+		s.store(2, p.pack(8, 7, 28))
+		s.store(3, 52)
+		for i := int64(4); i < 53; i++ {
+			s.store(i, i)
+		}
+		s.collect()
+		if s.size != 37 || s.load(3) != 36 || s.load(36) != 52 {
+			t.Fatal("incorrect relocation")
+		}
+		for i := int64(4); i < 36; i++ {
+			want := i
+			if i >= 15 {
+				want = 0
+			}
+			if got := s.load(i); got != want {
+				t.Fatalf("flat=%t word %d got %d want %d", flat, i, got, want)
+			}
+		}
+	}
+}

@@ -41,10 +41,10 @@ type heapRef struct{ addr, words int64 }
 
 // traceBuffers holds reusable work space for tracing a successor's heap.
 type traceBuffers struct {
-	work                          workspace
-	forwarded, data, live, layout []int64
-	refs                          []heapRef
-	order, pendingTimers          []int
+	work                            workspace
+	forwarded, data, live, layout   []int64
+	refs                            []heapRef
+	order, pendingTimers, preserved []int
 }
 
 // collector copies reachable objects and rewrites references to their new
@@ -88,7 +88,14 @@ func (g *collector) relocate(addr, words int64) int64 {
 		g.order = append(g.order, i)
 		start := len(g.data)
 		g.data = g.data[:start+int(obj.size)]
-		g.readWords(obj.base, g.data[start:])
+		// A scalar slice that stays at the same address needs no pointer
+		// rewriting. Leave its live prefix in the original pages.
+		_, basic := obj.elem.Underlying().(*types.Basic)
+		if obj.size >= 16 && g.forwarded[i] == obj.base && basic && g.wordKind(obj.elem) == traceScalar {
+			g.preserved = append(g.preserved, i)
+		} else {
+			g.readWords(obj.base, g.data[start:])
+		}
 	}
 	return g.forwarded[i] + addr - obj.base
 }
@@ -489,6 +496,7 @@ func (s *image) collect() int64 {
 	g.live = slices.Grow(g.live[:0], len(s.objects))[:len(s.objects)]
 	clear(g.live)
 	g.order, g.layout = g.order[:0], g.layout[:0]
+	g.preserved = g.preserved[:0]
 	// scan holds slices into data while address appends reachable objects.
 	g.data = slices.Grow(g.data[:0], int(s.size-s.fixedEnd))
 	for _, root := range s.roots {
@@ -581,7 +589,15 @@ func (s *image) collect() int64 {
 	end := s.fixedEnd + int64(len(g.data))
 	words := g.data[:s.size-s.fixedEnd]
 	clear(words[len(g.data):])
-	s.writeWords(s.fixedEnd, words)
+	// Forwarding order is address order in the compacted heap. Write
+	// the gaps and any dead tail, including truncated slice capacity.
+	var at int64
+	for _, i := range g.preserved {
+		start := g.forwarded[i] - s.fixedEnd
+		s.writeWords(s.fixedEnd+at, words[at:start])
+		at = start + g.live[i]
+	}
+	s.writeWords(s.fixedEnd+at, words[at:])
 	s.size = end
 	if s.flat != nil {
 		s.flat = s.flat[:end]
