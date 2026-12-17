@@ -79,6 +79,7 @@ type campaign[S comparable] struct {
 	*traversal[S]
 	*frontier
 	scratch State
+	offers  []alternative
 }
 
 // key encodes the snapshot and, for bounded searches, the last actor that ran.
@@ -148,7 +149,8 @@ func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 // new branches until the budget runs out.
 func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 	depth := len(c.path)
-	offered := c.machine.offers(state)
+	c.offers = c.machine.appendOffers(c.offers[:0], state)
+	offered := c.offers
 	if len(offered) == 0 {
 		if c.machine.Terminal != nil {
 			if err := c.machine.Terminal(state); err != nil {
@@ -172,11 +174,18 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 			}
 		}
 		c.opts.order(offered, depth, hits)
-		f := cursor{}
+		// Once the parent has copied its offers we can reuse the scratch
+		// space in the child. Keep each cursor's own choices for replay.
+		if depth == cap(c.Frames) {
+			c.Frames = append(c.Frames, cursor{})
+		} else {
+			c.Frames = c.Frames[:depth+1]
+		}
+		f := &c.Frames[depth]
+		*f = cursor{Choices: f.Choices[:0]}
 		for _, a := range offered {
 			f.Choices = append(f.Choices, branch{a.choice, a.count})
 		}
-		c.Frames = append(c.Frames, f)
 	}
 	f := &c.Frames[depth]
 	for f.Pick < len(f.Choices) {
