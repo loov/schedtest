@@ -23,7 +23,9 @@ Inside an interpreted scenario, call
 `s.Cover("last credit held", func() bool { return free == 0 && waiting })`
 to require a state. The search checks setup and each scheduled step.
 The predicate must only read state. A limited search also fails if it
-misses a goal. Use one serial search without reductions or checkpoints.
+misses a goal. A checkpoint saves the first witness for
+each goal and defers the coverage check and callbacks until the final chunk.
+Use one serial search without reductions.
 This differs from `Options.Coverage`, which orders choices by visit count.
 
 Set `Options.OnCover` to receive each first witness and its reduced path.
@@ -402,6 +404,11 @@ completed subgraphs to disk. Rerunning the same search loads them and
 revisits the unfinished prefix. Change the checkpoint ID when the model,
 properties or encoding change. Save and restore any key dictionaries
 with `SaveKeys` and `LoadKeys`. Use a separate file for each search.
+
+Use `Model.Cover` to require named predicates. Each `protocol.Goal` has a
+`Name` and a read-only `Holds` function. The first path to each goal is
+available in `Result.Covered`, including witnesses saved in a checkpoint.
+`Observe` only visits states outside restored subgraphs.
 
 [transport.Pipe](../transport/pipe.go) connects two actors through
 bounded byte streams. A capacity of zero waits for the receiver. Use

@@ -61,3 +61,46 @@ func TestInterpreterOnly(t *testing.T) {
 		})
 	}
 }
+
+func TestCheckpointCover(t *testing.T) {
+	m, err := Compile(coverExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := &Checkpoint{ID: "goals"}
+	var got []Witness
+	for i := 0; !cp.Done(); i++ {
+		if i > 20 {
+			t.Fatal("checkpoint stalled")
+		}
+		_, err = m.Explore(Options{Checkpoint: cp, MaxRuns: 1, OnCover: func(w Witness) { got = append(got, w) }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !cp.Done() && len(got) > 0 {
+			t.Fatal("reported incomplete coverage")
+		}
+		b, err := cp.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		cp = &Checkpoint{ID: "goals"}
+		if err := cp.UnmarshalBinary(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 3 {
+		t.Fatal(got)
+	}
+	for _, w := range got {
+		hit := false
+		_, err = m.Explore(Options{Schedule: Schedule(w.Path), OnCover: func(other Witness) { hit = hit || other.Name == w.Name }})
+		if err != nil || !hit {
+			t.Fatal(w, err)
+		}
+	}
+	cp.data.Goals[0] = "changed"
+	if _, err := m.Explore(Options{Checkpoint: cp}); err == nil {
+		t.Fatal("accepted changed goals")
+	}
+}

@@ -107,3 +107,41 @@ func TestResume(t *testing.T) {
 		t.Fatal("accepted corrupt checkpoint")
 	}
 }
+
+func TestResumeCoverage(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s == 0 {
+			n.Add("left", 1, true)
+			n.Add("right", 2, true)
+		}
+	}, Cover: []Goal[int]{
+		{"initial", func(s int) bool { return s == 0 }},
+		{"left", func(s int) bool { return s == 1 }},
+		{"right", func(s int) bool { return s == 2 }},
+	}}
+	want, err := m.Explore()
+	if err != nil || len(want.Covered) != 3 {
+		t.Fatal(want, err)
+	}
+	stop := errors.New("pause")
+	opts := Options64[int]{Key: func(_ *int, _ uint64, s *int) uint64 { return uint64(*s) }, Every: 1, Checkpoint: &Checkpoint{ID: "goals", File: t.TempDir() + "/search"}, Report: func(Stats) error { return stop }}
+	for range 3 {
+		if _, err := Explore64(m, opts); !errors.Is(err, stop) {
+			t.Fatal(err)
+		}
+	}
+	m.Observe = func(int, []Step) { t.Fatal("revisited completed state") }
+	got, err := Explore64(m, opts)
+	if err != nil || !reflect.DeepEqual(got.Covered, want.Covered) {
+		t.Fatal(got, err)
+	}
+	m.Cover[1].Name = "changed"
+	if _, err := Explore64(m, opts); err == nil {
+		t.Fatal("accepted changed goals")
+	}
+	m.Observe = nil
+	m.Cover[1].Holds = func(int) bool { return false }
+	if _, err := m.Explore(); err == nil {
+		t.Fatal("missing coverage")
+	}
+}

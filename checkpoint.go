@@ -30,6 +30,8 @@ type frontier struct {
 	Frames         []cursor
 	Seen           map[string]int
 	Hits           map[Choice]int
+	Goals          []string
+	Covered        []Witness
 }
 
 // cursor records the next actor and variant to try at one depth.
