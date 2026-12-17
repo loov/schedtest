@@ -1,0 +1,42 @@
+package schedtest
+
+import (
+	"slices"
+	"strconv"
+	"testing"
+)
+
+func TestPairwise(t *testing.T) {
+	type row [4]int
+	var cases []row
+	for i := range 32 {
+		if i%4 != 3 {
+			cases = append(cases, row{i % 2, i / 2 % 2, i / 4 % 2, i / 8})
+		}
+	}
+	columns := func(c row) []int { return c[:] }
+	got := Pairwise(cases, columns)
+	if len(got) >= len(cases) || !slices.Equal(got, Pairwise(cases, columns)) {
+		t.Fatal(got)
+	}
+	for _, c := range cases {
+		for i := range c {
+			for j := range i {
+				if !slices.ContainsFunc(got, func(v row) bool { return v[i] == c[i] && v[j] == c[j] }) {
+					t.Fatalf("missing %d,%d for %v", i, j, c)
+				}
+			}
+		}
+	}
+	single := Pairwise([]int{5, 5, 7}, func(v int) []int { return []int{v} })
+	if !slices.Equal(single, []int{5, 7}) {
+		t.Fatal(single)
+	}
+	CheckCases(t, single, strconv.Itoa, func(s *Scenario, n int) {
+		s.Go("actor", func(a *Actor) {
+			if n != 5 && n != 7 {
+				a.Fatal("wrong case")
+			}
+		})
+	}, Options{})
+}
