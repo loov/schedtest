@@ -59,3 +59,29 @@ func TestDuplex(t *testing.T) {
 		t.Fatal(data, e)
 	}
 }
+
+func TestInterruptRendezvous(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		writer, reader := Pipe(0)
+		s.Go("writer", func(*schedtest.Actor) {
+			n, err := writer.Write([]byte{1, 2, 3})
+			if n != 2 || err != io.ErrShortWrite {
+				panic("failed at wrong offset")
+			}
+			writer.CloseWrite()
+		})
+		s.Go("reader", func(*schedtest.Actor) {
+			buf := make([]byte, 2)
+			if n, _ := reader.Read(buf[:1]); n != 1 || buf[0] != 1 {
+				panic("first read")
+			}
+			writer.FailWrite(1, io.ErrShortWrite)
+			if n, _ := reader.Read(buf); n != 1 || buf[0] != 2 {
+				panic("unexpected suffix")
+			}
+			if n, err := reader.Read(buf); n != 0 || err != io.EOF {
+				panic("expected EOF")
+			}
+		})
+	}, schedtest.Options{})
+}
