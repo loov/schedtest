@@ -26,8 +26,8 @@ func (r Regression) Write(w io.Writer, schedule string, steps int) error {
 	}
 	suffix, ok := strings.CutPrefix(r.Test, "Test")
 	first, _ := utf8.DecodeRuneInString(suffix)
-	if !ok || unicode.IsLower(first) || steps == 0 {
-		return fmt.Errorf("expected a Test name and nonempty reproducer")
+	if !ok || unicode.IsLower(first) || schedule == "" {
+		return fmt.Errorf("expected a Test name and recorded schedule")
 	}
 	imports := ""
 	if r.Import != "" {

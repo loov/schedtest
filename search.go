@@ -338,7 +338,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		if x.route != nil {
 			if x.depth == len(x.route) {
 				if len(choices) == 0 {
-					return r.terminal(false)
+					return r.terminal(x.depth == 0)
 				}
 				return nil
 			}

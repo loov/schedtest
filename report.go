@@ -17,7 +17,12 @@ import (
 var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1.2,@1s")
 
 // Schedule encodes a path for Options.Schedule or -schedtest.replay.
+// A non-nil empty path encodes as "[]" to replay zero steps. A nil
+// path leaves the schedule unspecified.
 func Schedule(path []Choice) string {
+	if path != nil && len(path) == 0 {
+		return "[]"
+	}
 	fields := make([]string, len(path))
 	for j, c := range path {
 		fields[j] = strconv.Itoa(c.Actor)
@@ -35,6 +40,9 @@ func Schedule(path []Choice) string {
 func parseSchedule(raw string) ([]Choice, error) {
 	if raw == "" {
 		return nil, nil
+	}
+	if raw == "[]" {
+		return []Choice{}, nil
 	}
 	var path []Choice
 	for field := range strings.SplitSeq(raw, ",") {
@@ -117,7 +125,9 @@ func (f *Failure) Error() string {
 		}
 	}
 	b.WriteString(f.Details)
-	if len(path) > 0 {
+	if path != nil && len(path) == 0 {
+		b.WriteString("\nreplay: -schedtest.replay='[]'")
+	} else if path != nil {
 		fmt.Fprintf(&b, "\nreplay: -schedtest.replay=%s", Schedule(path))
 	}
 	return b.String()

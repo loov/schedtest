@@ -93,3 +93,15 @@ func TestRegressionReplaysUnavailableChoice(t *testing.T) {
 		t.Fatal(buf.String())
 	}
 }
+
+func TestInitialRegression(t *testing.T) {
+	var f Failure
+	var buf bytes.Buffer
+	if err := f.WriteRegression(&buf, "demo", "TestFound", "newPlan"); err == nil {
+		t.Fatal("missing schedule accepted")
+	}
+	f.Path = []Choice{}
+	if err := f.WriteRegression(&buf, "demo", "TestFound", "newPlan"); err != nil || !strings.Contains(buf.String(), `Schedule: "[]"`) {
+		t.Fatal(err, buf.String())
+	}
+}

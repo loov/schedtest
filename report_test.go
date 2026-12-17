@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -146,6 +147,32 @@ func TestReplayIsDistinctFromSampling(t *testing.T) {
 		stats, err := m.Explore(tc.opts)
 		if err != nil || stats.Replayed != tc.replayed || stats.Complete != tc.complete {
 			t.Fatal(tc.opts, stats, err)
+		}
+	}
+}
+
+func TestInitialReplay(t *testing.T) {
+	setup := func(r *Run) {
+		value := 0
+		r.Go(func(a *Actor) { a.Await("wait", func() int { return 0 }) })
+		r.State = func(s *State) { s.Int(value) }
+		r.Nudge = func() { value++ }
+		r.Blocked = func() error { return nil }
+	}
+	m := Machine[int]{Actors: 1, Offer: func(int, int) (string, int) { return "blocked", 0 },
+		Resume: func(s int, c Choice) int { return 1 }, Terminal: func(s int) error { return Deadlock(0) }}
+	for _, schedule := range []string{"", "[]"} {
+		var traced string
+		opts := Options{Schedule: schedule, Trace: func(p []Choice) { traced = Schedule(p) }}
+		_, err := search(t, setup, opts)
+		if !errors.Is(err, errLostWakeup) || traced != "[]" {
+			t.Fatal(schedule, traced, err)
+		}
+		traced = ""
+		_, err = m.Explore(opts)
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || traced != "[]" || Schedule(f.Reproducer()) != "[]" || !strings.Contains(err.Error(), "-schedtest.replay='[]'") {
+			t.Fatal(schedule, traced, err)
 		}
 	}
 }

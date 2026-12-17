@@ -36,6 +36,9 @@ advance the clock by 10 ms.
 go test -run '^TestCounter$' -count=1 -args -schedtest.replay=0,0,1,1,1,0
 ```
 
+Use `-schedtest.replay='[]'` to replay the initial state alone. An empty
+schedule string requests a fresh search.
+
 A replay stops at the end of the supplied path, even if more steps are
 possible. An unavailable choice fails the test. A replay that passes
 returns `Stats.Complete == false`, because it tried one path rather
@@ -103,7 +106,7 @@ schedtest minimize -out shorter.json counter.json
 ```
 
 `explore` runs `go test -count=1 -v` and accepts a package pattern such
-as `./...`. A failing test with a nonempty schedule produces a JSON
+as `./...`. A failing test with a recorded schedule produces a JSON
 report with the package, test name, schedule and cause. The default name
 is `failure.json`. Choose a fresh filename. Only replay trusted reports
 from the same checkout. They select which test to run and can contain

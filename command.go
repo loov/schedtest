@@ -23,8 +23,8 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	if o.Profile != nil {
 		t.Logf("schedtest native: %+v", *o.Profile)
 	}
-	f, ok := err.(*Failure)
-	if !ok || len(f.Reproducer()) == 0 {
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || f.Reproducer() == nil {
 		return
 	}
 	cwd, e := os.Getwd()

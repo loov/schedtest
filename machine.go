@@ -256,7 +256,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Verify {
 		return m.verify(opts)
 	}
-	x := traversal[Snapshot]{prefix: prefix, deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
+	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
 	if opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder {
 		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
 	} else if m.stateID != nil && m.seenOnResume == nil && !opts.Exhaustive {
@@ -322,6 +322,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if err != nil {
 		if route == nil && !x.tracing {
 			x.finish()
+		}
+		if x.path == nil {
+			x.path = []Choice{}
 		}
 		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route}
 		if opts.Graph != nil {
