@@ -25,7 +25,11 @@ to require a state. The search checks setup and each scheduled step.
 The predicate must only read state. A limited search also fails if it
 misses a goal. A checkpoint saves the first witness for
 each goal and defers the coverage check and callbacks until the final chunk.
-Use one serial search without reductions.
+Order reductions can skip intermediate states. If any goal remains
+unreached, an unlimited search retries without the reduction before
+reporting a miss. Only the final traversal reports coverage witnesses.
+A path, time or storage budget disables this retry. Use a serial search
+without symmetry or compaction.
 This differs from `Options.Coverage`, which orders choices by visit count.
 
 Set `Options.OnCover` to receive each first witness and its reduced path.
