@@ -116,7 +116,7 @@ func isSentinel(g *ssa.Global) bool {
 	if g.Pkg.Pkg.Path() == "context" && (g.Name() == "Canceled" || g.Name() == "DeadlineExceeded") {
 		return true
 	}
-	known := g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF"
+	known := g.Pkg.Pkg.Path() == "io" && (g.Name() == "EOF" || g.Name() == "ErrClosedPipe" || g.Name() == "ErrShortWrite" || g.Name() == "ErrNoProgress")
 	if init := g.Pkg.Func("init"); init != nil {
 		for _, block := range init.Blocks {
 			for _, ins := range block.Instrs {
