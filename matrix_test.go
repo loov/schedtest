@@ -40,3 +40,17 @@ func TestPairwise(t *testing.T) {
 		})
 	}, Options{})
 }
+
+func TestProduct(t *testing.T) {
+	got := slices.Collect(Product([]int{1, 2}, []int{3, 4}))
+	want := [][]int{{1, 3}, {1, 4}, {2, 3}, {2, 4}}
+	if !slices.EqualFunc(got, want, slices.Equal[[]int]) {
+		t.Fatal(got)
+	}
+	for range Product([]int{1}, []int{}) {
+		t.Fatal("empty axis")
+	}
+	for range Product([]int{1, 2}) {
+		break
+	}
+}

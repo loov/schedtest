@@ -1,8 +1,32 @@
 package schedtest
 
 import (
+	"iter"
+	"slices"
 	"testing"
 )
+
+// Product enumerates every combination, with the last input varying
+// fastest. The caller owns each returned slice.
+func Product[T any](axes ...[]T) iter.Seq[[]T] {
+	return func(yield func([]T) bool) {
+		row := make([]T, len(axes))
+		var visit func(int) bool
+		visit = func(i int) bool {
+			if i == len(axes) {
+				return yield(slices.Clone(row))
+			}
+			for _, v := range axes[i] {
+				row[i] = v
+				if !visit(i + 1) {
+					return false
+				}
+			}
+			return true
+		}
+		visit(0)
+	}
+}
 
 // Pairwise selects a deterministic subset of valid cases that covers every
 // pair of factor values present in cases. factors must return the same

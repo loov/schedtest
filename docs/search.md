@@ -11,6 +11,43 @@ scratch. It repeats earlier steps to reach the next choice, so its
 step count can be higher. See [how the runners fit together](architecture.md)
 for a comparison.
 
+## Check scenario coverage
+
+Use `Product` to enumerate inputs, then discard invalid combinations.
+`Pairwise` selects a subset that retains every feasible pair of values.
+Pass the valid cases or the subset to `CheckCases`, giving each a stable
+subtest name. A pairwise run can miss a failure that takes three inputs
+together. Keep that case as a separate regression.
+
+Inside an interpreted scenario, call
+`s.Cover("last credit held", func() bool { return free == 0 && waiting })`
+to require a state. The search checks setup and each scheduled step.
+The predicate must only read state. A limited search also fails if it
+misses a goal. Use one serial search without reductions or checkpoints.
+This differs from `Options.Coverage`, which orders choices by visit count.
+
+Set `Options.OnCover` to receive each first witness and its reduced path.
+Pass `Schedule(w.Reduced)` to `Options.Schedule` on the same scenario.
+Replay reports the goals it reached and skips the requirement to reach
+the others.
+
+## Check a known fault
+
+Run the unchanged case first. Then call `SourceMutation.Run` with a
+function that uses the supplied `ModelConfig` to compile the scenario
+and returns `m.Explore(opts)`. Use `CompileCaseWithConfig` for a fixed
+input. Check the returned error before inspecting `result.Failure`.
+A nil failure means the fault survived. Check its cause against the
+expected property and record `result.Stats.Runs` and
+`Schedule(result.Failure.Reproducer())` for replay with the edit applied.
+
+A source mutation reads its file relative to the working directory.
+It requires exactly one match. For larger edits, `ModelConfig.Overlay`
+accepts replacement contents for existing source files. Relative overlay
+keys start in the scenario package. The interpreter reads the replacements
+without changing the test binary. Native replay is unavailable for these
+runs. Keep the scenario declaration at its original source line.
+
 ## Limit the work
 
 To try just the first ten paths, pass `schedtest.Options{MaxRuns: 10}`
@@ -138,6 +175,9 @@ call `Touch` on every changed index or leave the field for a full scan.
 Symmetry sorts a copy of each interchangeable group's frames and moves
 condition waiter bits with them. Replay keeps the original actor numbers.
 Check any application data containing actor IDs before enabling this.
+First-fit allocation, fixed priorities and required participants can all
+break symmetry. Changing the execution order does not change which index
+gets the first available resource.
 
 Set `Options.Reduction` to select an order reduction. For example,
 `schedtest.Options{Reduction: schedtest.ReductionDPOR, Symmetry: true}`
