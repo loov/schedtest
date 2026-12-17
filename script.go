@@ -85,7 +85,8 @@ func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
 
 // Resolve checks each instruction against the current offers. Group
 // members use name[index]. "go" and "timer" select a unique runnable
-// child or callback. Resolve checks transitions for up to MaxSteps steps.
+// child or callback. Qualify by function ("go:read") and optionally
+// by live instance ("go:read[1]"). Resolve checks up to MaxSteps steps.
 // Use Check to also check termination and progress.
 func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 	return s.execute(m, false)
@@ -158,7 +159,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 			return fmt.Errorf("%q already true before running %q", cmd.label, cmd.actor)
 		}
 	}
-	actor, err := r.m.model.scriptActor(r.m, r.state, cmd.actor)
+	actor, err := r.m.model.scriptActor(r.state, cmd.actor)
 	if err != nil {
 		return err
 	}
@@ -230,36 +231,6 @@ func (p *program) holds(state ModelState, fn int64) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.view(state).evaluate(fn) != 0
-}
-
-func (p *program) scriptActor(m Machine[ModelState], state ModelState, name string) (int, error) {
-	id := -1
-	for i := range m.Actors {
-		if i < len(p.entryLabels) {
-			if p.entryLabels[i] != name {
-				continue
-			}
-		} else {
-			kind := "go"
-			if i >= len(p.entryLabels)+p.children {
-				kind = "timer"
-			}
-			if kind != name {
-				continue
-			}
-			if _, n := m.Offer(state, i); n == 0 {
-				continue
-			}
-		}
-		if id != -1 {
-			return -1, fmt.Errorf("ambiguous actor %q", name)
-		}
-		id = i
-	}
-	if id < 0 {
-		return -1, fmt.Errorf("unknown or unavailable actor %q", name)
-	}
-	return id, nil
 }
 
 // Read the names from the suspended call. They are already part of the

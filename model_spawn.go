@@ -15,6 +15,10 @@ func (s *image) child(t thread) {
 	}
 	// Setup runs before scheduling and can register actors directly.
 	if s.fixedEnd == 0 {
+		if s.setupChildren == nil {
+			s.setupChildren = make(map[int]bool)
+		}
+		s.setupChildren[len(s.actors)] = true
 		s.entryLabels = append(s.entryLabels, t.gate)
 		s.actors = append(s.actors, t)
 		return

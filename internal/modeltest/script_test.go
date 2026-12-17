@@ -201,3 +201,126 @@ func TestScriptEntryLabel(t *testing.T) {
 		}
 	}
 }
+
+func firstChild()  {}
+func secondChild() {}
+
+type alarm struct{}
+
+func (*alarm) expire()      {}
+func genericChild[T any](T) {}
+
+func TestScriptDynamicActors(t *testing.T) {
+	for _, repeated := range []bool{false, true} {
+		m, err := schedtest.CompileCase(repeated, func(s *schedtest.Scenario, same bool) {
+			s.Go("start", func(*schedtest.Actor) {
+				go firstChild()
+				if same {
+					go firstChild()
+				} else {
+					go secondChild()
+				}
+				time.AfterFunc(time.Second, firstChild)
+				if same {
+					time.AfterFunc(time.Second, firstChild)
+				} else {
+					time.AfterFunc(time.Second, secondChild)
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id, err := m.ActorID("start"); err != nil || id != 0 {
+			t.Fatal(id, err)
+		}
+		if _, err := m.ActorID("missing"); err == nil {
+			t.Fatal("found missing actor")
+		}
+		for _, kind := range []string{"go", "timer"} {
+			var s schedtest.Script
+			s.Run("start")
+			if kind == "timer" {
+				s.Advance(time.Second)
+			}
+			bad, second, first := kind, kind+":secondChild", kind+":firstChild"
+			if repeated {
+				bad, second, first = first, first+"[1]", first+"[0]"
+			}
+			ambiguous := s
+			ambiguous.Run(bad)
+			if _, err := ambiguous.Resolve(m); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+				t.Fatal(bad, err)
+			}
+			s.Run(second)
+			s.Run(first)
+			path, err := s.Resolve(m)
+			if err != nil || len(path) < 3 || path[len(path)-2].Actor <= path[len(path)-1].Actor {
+				t.Fatal(second, path, err)
+			}
+		}
+	}
+}
+
+func TestScriptSourceNames(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		go firstChild()
+		go secondChild()
+		s.Go("start", func(*schedtest.Actor) {
+			go genericChild(1)
+			time.AfterFunc(0, new(alarm).expire)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schedtest.Script
+	s.Run("go:secondChild")
+	s.Run("go")
+	s.Run("start")
+	s.Run("go:genericChild")
+	s.Run("timer:expire")
+	if _, err := s.Resolve(m); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func gateChild(a *schedtest.Actor) { a.Step("before"); a.Step("go builtin") }
+func TestScriptBuiltinLabel(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("start", func(a *schedtest.Actor) { go gateChild(a); go gateChild(a) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schedtest.Script
+	s.Run("start")
+	s.Through("go:gateChild[0]", "before")
+	s.Run("go:gateChild[0]")
+	path, err := s.Resolve(m)
+	if err != nil || len(path) < 2 || path[len(path)-1].Actor != path[len(path)-2].Actor || path[len(path)-2].Label != "before" {
+		t.Fatal(path, err)
+	}
+}
+
+func waitChild(ch chan int) { <-ch }
+func TestScriptBlockedInstance(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("start", func(*schedtest.Actor) { ch := make(chan int); go waitChild(ch); go waitChild(ch) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schedtest.Script
+	s.Run("start")
+	s.Run("go:waitChild[0]")
+	blocked := s
+	blocked.Run("go:waitChild[0]")
+	if _, err := blocked.Resolve(m); err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatal(err)
+	}
+	s.Run("go:waitChild[1]")
+	if _, err := s.Resolve(m); err != nil {
+		t.Fatal(err)
+	}
+}

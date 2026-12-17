@@ -70,10 +70,16 @@ script.Check(t, m)
 `Until` requires the condition to change from false to true. `Expect`
 checks the current state without taking a step. `Through` includes the
 named step and skips the initial actor entry. `Run` stops when the actor
-blocks or returns. An unexpected
-choice fails the script. `Advance(time.Second)` requires a one-second jump
+blocks or returns. An unexpected choice fails the script. `Advance(time.Second)` requires a one-second jump
 to the next deadline. The names `"timer"` and `"go"` select a runnable
-callback or child when there is exactly one.
+callback or child when there is exactly one. Use `"timer:expire"` or
+`"go:read"` to select by function or method name, including goroutines
+started during setup. Omit type arguments for generic functions.
+If several instances are live, `"go:read[1]"` selects the second by
+actor slot, counting blocked instances. Slots can be reused after an
+actor returns. An ambiguous name fails the script.
+
+Use `m.ActorID("owner")` to look up a registered actor for a fairness rule.
 
 Set `script.MaxSteps` to change the default limit of 1000 steps.
 `script.WeakFair` and `script.FairActions` apply the same progress

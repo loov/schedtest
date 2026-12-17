@@ -63,6 +63,7 @@ type program struct {
 	checks          []int64
 	checkSites      []string // file:line reported when the check fails
 	entryLabels     []string
+	setupChildren   map[int]bool // go statements executed during setup
 	groups          []group
 	sources         map[string][]string
 	labels          map[int64]string
