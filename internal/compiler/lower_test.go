@@ -139,3 +139,20 @@ func TestConvertedPrimitiveArgument(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestDiscardedChoose checks that a Choose whose result is unused still
+// offers its variants.
+func TestDiscardedChoose(t *testing.T) {
+	code, err := compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type World struct{ Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Choose("pick", 3)
+ w.Count++
+ }
+ `))
+	if err != nil || !bytes.Contains(code, []byte(`return "pick", 3`)) {
+		t.Fatal(err, string(code))
+	}
+}

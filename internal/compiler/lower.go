@@ -338,6 +338,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if g, ok := p.gate(call, "Step", next); ok {
 			return p.emit(g)
 		}
+		if g, ok := p.gate(call, "Choose", next); ok {
+			return p.emit(g)
+		}
 		if step, ok := p.primitive(call, nil, next); ok {
 			return step
 		}
