@@ -36,10 +36,10 @@ func (a footprint) conflicts(actor int, first Access) bool {
 // dpor explores a serial safety search with dynamic backtracking and caches
 // suffixes by state.
 func (x *traversal[S]) dpor() (err error) {
-	defer catchPanic(&err)
 	memo := make(map[S]footprint, x.opts.ExpectedStates)
+	defer func() { x.stats.States = max(len(memo)-1, 0) }()
+	defer catchPanic(&err)
 	_, x.stats.Complete, err = x.backtrack(x.machine.Initial, memo)
-	x.stats.States = len(memo) - 1
 	return err
 }
 
