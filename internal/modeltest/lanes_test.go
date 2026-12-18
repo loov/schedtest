@@ -435,3 +435,76 @@ func TestTimedLaneSubset(t *testing.T) {
 		}
 	}
 }
+
+// TestLanesUndeclaredIndex refuses symmetry when an actor indexes a slice
+// that Lanes does not declare. Swapping the actors would not move flags.
+func TestLanesUndeclaredIndex(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		flags := []int{1, 0}
+		total := 0
+		for id := range worker(2) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				if total == 1 && flags[id] == 1 {
+					panic("asymmetric")
+				}
+				slots[id] = 1
+				a.Step("pause")
+				total++
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "asymmetric") {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{Symmetry: true})
+	if err == nil || !strings.Contains(err.Error(), "symmetry unavailable") || !strings.Contains(err.Error(), "flags") {
+		t.Fatal(err)
+	}
+}
+
+// TestLanesAmbiguousIndex prefers a named index over a plain loop counter
+// and refuses symmetry, without failing Compile, when two captures of the
+// same kind both count the actors.
+func TestLanesAmbiguousIndex(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for i := range 2 {
+			id := worker(i)
+			s.Go("worker", func(a *schedtest.Actor) {
+				slots[i] = int(id)
+				a.Step("pause")
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "worker registers") {
+		t.Fatal(why)
+	}
+	m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
+	m, err = schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for id := range worker(2) {
+			other := id
+			s.Go("worker", func(a *schedtest.Actor) {
+				slots[id] = int(other)
+				a.Step("pause")
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}

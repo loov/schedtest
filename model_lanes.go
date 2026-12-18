@@ -2,7 +2,9 @@ package schedtest
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -55,8 +57,8 @@ func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type
 }
 
 // findCaptures separates shared words from private storage and identifies
-// actor-specific captures.
-func (p *program) findCaptures(s *image) {
+// actor-specific captures. It returns why symmetry is unsafe, if it is.
+func (p *program) findCaptures(s *image) string {
 	l := p.indexed
 	for addr := int64(1); addr < s.fixedEnd; addr++ {
 		private := false
@@ -76,9 +78,10 @@ func (p *program) findCaptures(s *image) {
 	l.captures = make([]int64, l.n)
 	first := s.actors[l.first].clone()
 	if len(first.frames) != 1 {
-		return
+		return ""
 	}
 	f := first.frames[0]
+	capture := -1
 	for j, free := range f.fn.FreeVars {
 		ptr, ok := free.Type().(*types.Pointer)
 		if !ok || !types.Identical(ptr.Elem().Underlying(), types.Typ[types.Int]) {
@@ -90,7 +93,7 @@ func (p *program) findCaptures(s *image) {
 		for i := range l.n {
 			t := s.actors[l.first+i].clone()
 			if len(t.frames) != 1 || t.frames[0].fn != f.fn {
-				return
+				return ""
 			}
 			addr := t.frames[0].regs[j]
 			if addr <= 0 || addr >= s.fixedEnd {
@@ -109,14 +112,152 @@ func (p *program) findCaptures(s *image) {
 		if addrs[l.n-1] == 0 {
 			continue
 		}
-		if l.captures[0] != 0 {
-			panic("ambiguous actor indices in Lanes")
+		// A loop counter often sits next to a named index converted
+		// from it. The named type states the intent, so prefer it.
+		if capture >= 0 {
+			if (named != nil) == (l.id != nil) {
+				return fmt.Sprintf("ambiguous actor indices %s and %s", f.fn.FreeVars[capture].Name(), free.Name())
+			}
+			if named == nil {
+				continue
+			}
 		}
+		capture = j
 		l.captures = addrs
+		l.id, l.idBase = nil, 0
 		if named != nil {
 			l.id, l.idBase = named, base
 		}
 	}
+	if capture < 0 {
+		return ""
+	}
+	return p.laneIndexing(s, f, capture)
+}
+
+// laneIndexing checks that every subscript computed from the actor's index
+// in its closure, or in closures nested in it, selects a Lanes or Scratch
+// slice. Other storage indexed by the actor stays in place when actors are
+// permuted, so the sorted key would merge states that behave differently.
+// The index is followed through arithmetic, conversions and phis only, not
+// through calls, struct fields, interfaces, tuple results or locals whose
+// address is taken.
+func (p *program) laneIndexing(s *image, f frame, capture int) string {
+	l := p.indexed
+	// declared reports whether a captured slice overlaps lane-owned
+	// storage. Pointers into another lane fail when the key is built.
+	declared := func(x ssa.Value, regs map[*ssa.FreeVar]int) bool {
+		load, ok := x.(*ssa.UnOp)
+		if !ok || load.Op != token.MUL {
+			return false
+		}
+		free, ok := load.X.(*ssa.FreeVar)
+		reg, captured := regs[free]
+		if !ok || !captured {
+			return false
+		}
+		if _, slice := free.Type().(*types.Pointer).Elem().Underlying().(*types.Slice); !slice {
+			return false
+		}
+		id := s.load(f.regs[reg])
+		if id <= 0 || id >= int64(len(p.values)) || len(p.values[id]) != 3 {
+			return false
+		}
+		h := p.values[id]
+		end := h[0] + h[1]*width(load.Type().Underlying().(*types.Slice).Elem())
+		for _, c := range l.columns {
+			if h[0] < c.base+c.size*int64(l.n) && c.base < end {
+				return true
+			}
+		}
+		for _, c := range p.scratchRanges {
+			if h[0] < c.base+c.size && c.base < end {
+				return true
+			}
+		}
+		return false
+	}
+	var check func(fn *ssa.Function, regs map[*ssa.FreeVar]int) string
+	check = func(fn *ssa.Function, regs map[*ssa.FreeVar]int) string {
+		derived := map[ssa.Value]bool{}
+		for changed := true; changed; {
+			changed = false
+			for _, b := range fn.Blocks {
+				for _, ins := range b.Instrs {
+					v, ok := ins.(ssa.Value)
+					if !ok || derived[v] {
+						continue
+					}
+					mark := l.id != nil && types.Identical(v.Type(), l.id)
+					switch x := v.(type) {
+					case *ssa.UnOp:
+						free, _ := x.X.(*ssa.FreeVar)
+						reg, ok := regs[free]
+						mark = mark || x.Op == token.MUL && free != nil && ok && reg == capture || x.Op != token.MUL && derived[x.X]
+					case *ssa.Convert:
+						mark = mark || derived[x.X]
+					case *ssa.ChangeType:
+						mark = mark || derived[x.X]
+					case *ssa.BinOp:
+						mark = mark || derived[x.X] || derived[x.Y]
+					case *ssa.Phi:
+						mark = mark || slices.ContainsFunc(x.Edges, func(e ssa.Value) bool { return derived[e] })
+					}
+					if mark {
+						derived[v], changed = true, true
+					}
+				}
+			}
+		}
+		for _, b := range fn.Blocks {
+			for _, ins := range b.Instrs {
+				var x, index ssa.Value
+				switch op := ins.(type) {
+				case *ssa.IndexAddr:
+					if declared(op.X, regs) {
+						continue
+					}
+					x, index = op.X, op.Index
+				case *ssa.Index:
+					x, index = op.X, op.Index
+				case *ssa.Lookup:
+					x, index = op.X, op.Index
+				case *ssa.MapUpdate:
+					x, index = op.Map, op.Key
+				case *ssa.MakeClosure:
+					inner := map[*ssa.FreeVar]int{}
+					for k, bound := range op.Bindings {
+						if free, ok := bound.(*ssa.FreeVar); ok {
+							if reg, ok := regs[free]; ok {
+								inner[op.Fn.(*ssa.Function).FreeVars[k]] = reg
+							}
+						}
+					}
+					if reason := check(op.Fn.(*ssa.Function), inner); reason != "" {
+						return reason
+					}
+				}
+				if index != nil && derived[index] {
+					if load, ok := x.(*ssa.UnOp); ok && load.Op == token.MUL {
+						x = load.X
+					}
+					what := "storage"
+					switch x.(type) {
+					case *ssa.FreeVar, *ssa.Global, *ssa.Parameter:
+						what = x.Name()
+					}
+					pos := fn.Prog.Fset.Position(ins.Pos())
+					return fmt.Sprintf("%s:%d: %s indexed by the actor is not declared with Lanes or Scratch", filepath.Base(pos.Filename), pos.Line, what)
+				}
+			}
+		}
+		return ""
+	}
+	regs := map[*ssa.FreeVar]int{}
+	for j, free := range f.fn.FreeVars {
+		regs[free] = j
+	}
+	return check(f.fn, regs)
 }
 
 // relative encodes a suspended frame relative to its lane so equivalent actors
@@ -280,7 +421,10 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 // indexed actors.
 func (p *program) indexedReduction(m *Machine[ModelState]) {
 	l := p.indexed
-	p.findCaptures(p.view(m.Initial))
+	if reason := p.findCaptures(p.view(m.Initial)); reason != "" {
+		m.symmetryReason = "Lanes: " + reason
+		return
+	}
 	m.Canonical = func(id ModelState) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -323,6 +467,9 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	if l.id != nil {
 		m.symmetryReason += ", live " + l.id.String() + " registers"
 	}
+	// Lane checks see only the actor closure. Verify compares the
+	// reduced search with the full graph.
+	m.symmetryReason += "; confirm new Lanes declarations with Verify"
 	*m = m.Interchangeable(l.first, l.n)
 	m.bindSymmetricWalk(p.laneWalk)
 }
