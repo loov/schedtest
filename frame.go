@@ -22,9 +22,13 @@ func (s *State) String(x string) { s.str(x) }
 // Track adds private locals to the state key. Call it once before the first
 // step. Only the actor may change these values, and only between steps.
 // Include any data that can change while the actor waits in Run.State.
+// The entry step of a scenario actor or timer callback does not count.
 func (a *Actor) Track(f Encoder) {
 	if f == nil || a.frame != nil {
 		panic("schedtest: expected one actor frame")
+	}
+	if a.stepped {
+		panic("schedtest: call Track before the first step")
 	}
 	a.frame = &trackedFrame{encoder: f}
 }
@@ -84,7 +88,12 @@ func (f *Fragment) Append(s *State, encode func(*State)) {
 func (a *Actor) Enter(label string, encode func(*State)) func() {
 	parent := a.call.Load()
 	if a.runOwner.State != nil {
+		// Share the search's encoding so nested fragments use exact IDs
+		// and audits like the rest of the snapshot.
 		var args State
+		if s := a.runOwner.scratch; s != nil {
+			args.encoding = s.encoding
+		}
 		if encode != nil {
 			encode(&args)
 		}
