@@ -251,3 +251,27 @@ func TestFormattedDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestOneWordChanges checks that a change to a struct or array of one word
+// names its field or element and formats the value with its type.
+func TestOneWordChanges(t *testing.T) {
+	type label struct{ Text string }
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		name := &label{}
+		var slots [1]bool
+		s.Go("", func(a *schedtest.Actor) {
+			name.Text = "set"
+			slots[0] = true
+			a.Fatal("stop")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	for _, want := range []string{`complit.Text=""→"set"`, "slots[0]=false→true"} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("missing %s in %v", want, err)
+		}
+	}
+}
