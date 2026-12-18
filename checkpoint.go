@@ -208,7 +208,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 				hits[a.choice] = c.Hits[c.coverageKey(state, a.choice)]
 			}
 		}
-		c.opts.order(offered, depth, hits)
+		c.opts.order(offered, c.opts.pathKey(c.path), hits)
 		// Once the parent has copied its offers we can reuse the scratch
 		// space in the child. Keep each cursor's own choices for replay.
 		if depth == cap(c.Frames) {

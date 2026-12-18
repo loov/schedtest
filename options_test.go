@@ -1,6 +1,8 @@
 package schedtest
 
 import (
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -76,4 +78,70 @@ func TestVerifyStorageOnce(t *testing.T) {
 	if _, err := m.Explore(Options{Verify: true, Storage: func(StorageStats) { calls++ }}); err != nil || calls != 1 {
 		t.Fatal(calls, err)
 	}
+}
+
+// TestIterativeCompleteBeforeBound checks that an iterative search that
+// finishes below its bound reports the bound as checked and counts each
+// state once.
+func TestIterativeCompleteBeforeBound(t *testing.T) {
+	want, err := twoWriters().Explore(Options{PreemptionBound: new(10)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := twoWriters().Explore(Options{PreemptionBound: new(10), Iterative: true})
+	if err != nil || !got.Complete || !got.BoundComplete || got.States != want.States {
+		t.Fatal(got, want, err)
+	}
+}
+
+// TestWideSeedChoice checks that a seeded search does not expand a wide
+// choice into one entry per variant.
+func TestWideSeedChoice(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s == 0 {
+				return "pick", 1 << 20
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { return 1 }}
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	if _, err := m.Explore(Options{Seed: 1, MaxRuns: 1}); err != nil {
+		t.Fatal(err)
+	}
+	runtime.ReadMemStats(&after)
+	if n := after.TotalAlloc - before.TotalAlloc; n > 1<<20 {
+		t.Fatalf("allocated %d bytes", n)
+	}
+}
+
+// TestSeedOrdersSiblings checks that a seed shuffles sibling nodes at the
+// same depth independently.
+func TestSeedOrdersSiblings(t *testing.T) {
+	m := Machine[[3]int]{Actors: 3,
+		Offer: func(s [3]int, i int) (string, int) {
+			if s[i] < 2 {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume: func(s [3]int, c Choice) [3]int { s[c.Actor]++; return s }}
+	for seed := int64(1); seed <= 32; seed++ {
+		// Record the order of the second step below each first step.
+		second := map[int][]int{}
+		trace := func(p []Choice) {
+			first := p[0].Actor
+			if len(second[first]) == 0 || second[first][len(second[first])-1] != p[1].Actor {
+				second[first] = append(second[first], p[1].Actor)
+			}
+		}
+		if _, err := m.Explore(Options{Seed: seed, Exhaustive: true, Trace: trace}); err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(second[0], second[1]) {
+			return
+		}
+	}
+	t.Fatal("every seed ordered sibling subtrees identically")
 }
