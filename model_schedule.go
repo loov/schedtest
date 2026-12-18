@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"fmt"
 	"slices"
 	"time"
 )
@@ -160,8 +159,10 @@ func (s *image) offer(id int) (string, int) {
 	if t.wake > s.now {
 		return "sleep", 0
 	}
+	// Labels of disabled actors are never chosen. Keep them constant so
+	// polling offers does not format a string per blocked actor.
 	if t.cond != 0 {
-		return fmt.Sprintf("Cond.Wait at %d", t.cond), 0
+		return "Cond.Wait", 0
 	}
 	if t.variants == communication {
 		return t.gate, len(s.parked(t).transfers())
@@ -173,7 +174,7 @@ func (s *image) offer(id int) (string, int) {
 		return t.gate, int(boolWord(s.ready(t)))
 	}
 	if t.mutex != 0 && s.load(t.mutex) != 0 {
-		return fmt.Sprintf("Mutex.Lock at %d", t.mutex), 0
+		return "Mutex.Lock", 0
 	}
 	// Signal need not hold the lock. Other actors may have woken
 	// existing waiters or started waiting since this actor parked.
