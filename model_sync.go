@@ -66,6 +66,13 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 		}
 		return false
 	}
+	// An arrived writer that finds the lock free and no reader waiting
+	// takes it in the same step, as Go's Lock does when no reader holds
+	// the lock. Only a held lock leaves it queued.
+	if guard == writeLock && v.Load(addr) == 0 && !v.readerParked(addr) {
+		v.t.variants = 0
+		return false
+	}
 	if v.park(name, guard) {
 		// Queuing a writer changes the readiness of every reader.
 		if guard == writeLock && v.tracking != nil {
@@ -73,6 +80,16 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 		}
 		v.t.mutex = addr
 		return true
+	}
+	return false
+}
+
+// readerParked reports whether a reader waits for the RWMutex at addr.
+func (s *image) readerParked(addr int64) bool {
+	for i := range s.actors {
+		if t := &s.actors[i]; t.variants == readLock && t.mutex == addr {
+			return true
+		}
 	}
 	return false
 }
