@@ -1,12 +1,20 @@
 package linear_test
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io"
+	"math"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/gosource"
 	"github.com/loov/schedtest/linear"
 )
 
@@ -77,25 +85,54 @@ func TestInvalidCase(t *testing.T) {
 	}
 }
 
+// state controls when the faulty exchange returns an incorrect previous
+// value. WriteRegression needs it and swapSpec at package level.
+type state struct{ Capacity, Value int }
+
+// swapSpec checks an exchange that is wrong whenever Capacity is positive
+// and the input is not zero.
+var swapSpec = linear.Spec[state, int, int, int]{Initial: func(s state) int { return s.Value }, Step: swap,
+	Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[state, int]) {
+		x := p.Config.Value
+		linear.Run(s, h, p, func(v int) int {
+			old := x
+			if v != 0 && p.Config.Capacity > 0 {
+				return old + 1
+			}
+			x = v
+			return old
+		})
+	}}
+
+// typecheck compiles src together with this test file, so a regression
+// that names a missing declaration fails here instead of in a user's
+// package.
+func typecheck(t *testing.T, src string) {
+	t.Helper()
+	fset := token.NewFileSet()
+	var files []*ast.File
+	// mixed exercises literals for arrays, floats and complex numbers.
+	const mixed = `package linear_test
+import "github.com/loov/schedtest/linear"
+var mixed linear.Spec[[2]float32, int, complex64, int]`
+	for name, text := range map[string]any{"linear_test.go": nil, "mixed_test.go": mixed, "regression_test.go": src} {
+		f, err := parser.ParseFile(fset, name, text, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, f)
+	}
+	cfg := types.Config{Importer: gosource.Importer(".", fset, files)}
+	if _, err := cfg.Check("linear_test", fset, files, nil); err != nil {
+		t.Fatalf("%v\n%s", err, src)
+	}
+}
+
 // TestMinimize shrinks a faulty exchange to the configuration and calls needed
 // to reproduce it.
 func TestMinimize(t *testing.T) {
-	// state controls when the faulty exchange returns an incorrect previous value.
-	type state struct{ Capacity, Value int }
-	spec := linear.Spec[state, int, int, int]{Initial: func(s state) int { return s.Value }, Step: swap,
-		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[state, int]) {
-			x := p.Config.Value
-			linear.Run(s, h, p, func(v int) int {
-				old := x
-				if v != 0 && p.Config.Capacity > 0 {
-					return old + 1
-				}
-				x = v
-				return old
-			})
-		}}
 	c := linear.Case[state, int]{Config: state{5, 17}, Actors: linear.Repeat(3, 2, 7, 0)}
-	got, err := spec.Minimize(c, schedtest.Options{}, linear.Shrink[state, int]{
+	got, err := swapSpec.Minimize(c, schedtest.Options{}, linear.Shrink[state, int]{
 		Config: func(s state) []state { return []state{{0, 0}, {1, 0}} },
 		Input: func(x int) []int {
 			if x > 1 {
@@ -108,18 +145,27 @@ func TestMinimize(t *testing.T) {
 	if err == nil || !reflect.DeepEqual(got, want) {
 		t.Fatal(got, err)
 	}
+	failure := err.(*schedtest.Failure)
 	var buf strings.Builder
-	if e := got.WriteRegression(&buf, "linear_test", "TestSwapFailure", "swapSpec", err.(*schedtest.Failure)); e != nil {
+	if e := got.WriteRegression(&buf, "linear_test", "TestSwapFailure", "swapSpec", failure); e != nil {
 		t.Fatal(e)
 	}
-	if !strings.Contains(buf.String(), "state{Capacity: 1, Value: 0}") || !strings.Contains(buf.String(), "swapSpec.Check") ||
-		!strings.Contains(buf.String(), `"github.com/loov/schedtest/linear"`) || !strings.Contains(buf.String(), "linear.Case[") {
+	if !strings.Contains(buf.String(), "state{Capacity: 1, Value: 0}") {
 		t.Fatal(buf.String())
 	}
+	typecheck(t, buf.String())
+
+	buf.Reset()
+	floats := linear.Case[[2]float32, complex64]{Config: [2]float32{0.1, -2.5e10}, Actors: []linear.Script[complex64]{{{complex(1.5, -0.25)}}}}
+	if e := floats.WriteRegression(&buf, "linear_test", "TestMixed", "mixed", failure); e != nil {
+		t.Fatal(e)
+	}
+	typecheck(t, buf.String())
+
 	if len(c.Actors) != 3 || c.Actors[0][0][0] != 7 {
 		t.Fatal("mutated input")
 	}
-	m, e := spec.Compile(got)
+	m, e := swapSpec.Compile(got)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -127,6 +173,37 @@ func TestMinimize(t *testing.T) {
 	if e != nil || !replay.Reproduced {
 		t.Fatal(e, replay)
 	}
+}
+
+// TestRegressionTypes rejects values that the generated test could not
+// name or write as constants.
+func TestRegressionTypes(t *testing.T) {
+	failure := minimizedFailure(t)
+	for name, write := range map[string]func() error{
+		"other package": func() error {
+			return linear.Case[time.Month, int]{}.WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure)
+		},
+		"pointer": func() error {
+			return linear.Case[state, *int]{}.WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure)
+		},
+		"NaN": func() error {
+			return linear.Case[float64, int]{Config: math.NaN()}.WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure)
+		},
+	} {
+		if err := write(); err == nil || !strings.HasPrefix(err.Error(), "linear: ") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func minimizedFailure(t *testing.T) *schedtest.Failure {
+	t.Helper()
+	_, err := swapSpec.Minimize(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(1, 1, 1)}, schedtest.Options{}, linear.Shrink[state, int]{})
+	failure, ok := err.(*schedtest.Failure)
+	if !ok {
+		t.Fatal(err)
+	}
+	return failure
 }
 
 // TestRepeat checks that editing one generated call leaves the other scripts
