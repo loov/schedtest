@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -79,5 +80,18 @@ func TestFill(t *testing.T){newFill().Test(t, schedtest.Options{})}
 	})
 	if out, err := testOverlay(t); err != nil {
 		t.Fatal(err, out)
+	}
+}
+
+// TestOverlayExternalNative checks that directives in external test packages
+// are rejected instead of ignored.
+func TestOverlayExternalNative(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"box.go":         overlayBox,
+		"native_test.go": strings.Replace(overlayNative, "package box", "package box_test", 1),
+	})
+	_, err := TestOverlay(".", t.TempDir(), false)
+	if err == nil || !strings.Contains(err.Error(), "external test") {
+		t.Fatal("expected external native tests to be rejected", err)
 	}
 }

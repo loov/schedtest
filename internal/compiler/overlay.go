@@ -116,6 +116,17 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 		generate = generate || gen
 		native = native || nat
 	}
+	// Generation and native rewrites type-check the package with its
+	// internal tests only, so directives in external tests would be ignored.
+	for _, base := range pkg.XTestGoFiles {
+		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
+		if err != nil {
+			return false, false, err
+		}
+		if gen, nat := directives(data); gen || nat {
+			return false, false, fmt.Errorf("%s: schedtest directives are unsupported in external test packages", filepath.Join(pkg.Dir, base))
+		}
+	}
 	generate = generate && !custom
 	if generate && conflict {
 		return false, false, fmt.Errorf("refusing to shadow %s", filepath.Join(pkg.Dir, DefaultOutput))
