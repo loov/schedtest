@@ -57,9 +57,7 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 		return
 	}
 	_, builtin := c.Value.(*ssa.Builtin)
-	typ := special(c.Value.Type())
-	cancel := typ == "context.CancelFunc" || typ == "context.CancelCauseFunc"
-	if builtin || cancel || intrinsic(c.StaticCallee()) != "" || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
+	if builtin || cancelFunc(c.Value.Type()) || intrinsic(c.StaticCallee()) != "" || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
 		// Retain the evaluated operands at the launch site until selected.
 		f := *v.t.top()
 		f.regs = append([]int64(nil), f.regs...)

@@ -1,11 +1,13 @@
 package modeltest
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
 )
@@ -87,5 +89,43 @@ func TestModelLimitation(t *testing.T) {
 	}
 	if f, ok := errors.AsType[*schedtest.Failure](err); ok && f.Matches(err) {
 		t.Fatal("a limitation must not match as a reproducible failure")
+	}
+}
+
+// TestCancelFuncConversion checks that converting a CancelFunc to a plain
+// function type is rejected when the model loads. The model represents
+// cancel functions by their context, not as closures.
+func TestCancelFuncConversion(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"AfterFunc": func(s *schedtest.Scenario) {
+			ctx, cancel := context.WithCancel(context.Background())
+			time.AfterFunc(time.Second, cancel)
+			s.Go("wait", func(*schedtest.Actor) { <-ctx.Done() })
+		},
+		"WaitGroup.Go": func(s *schedtest.Scenario) {
+			ctx, cancel := context.WithCancel(context.Background())
+			s.Go("cancel", func(*schedtest.Actor) {
+				var wg sync.WaitGroup
+				wg.Go(cancel)
+				wg.Wait()
+			})
+			s.Go("wait", func(*schedtest.Actor) { <-ctx.Done() })
+		},
+		"slice": func(s *schedtest.Scenario) {
+			ctx, cancel := context.WithCancel(context.Background())
+			s.Go("cancel", func(*schedtest.Actor) {
+				for _, f := range []func(){cancel} {
+					f()
+				}
+			})
+			s.Go("wait", func(*schedtest.Actor) { <-ctx.Done() })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := schedtest.Compile(setup)
+			if err == nil || !strings.Contains(err.Error(), "context.CancelFunc") {
+				t.Fatalf("expected load error, got %v", err)
+			}
+		})
 	}
 }
