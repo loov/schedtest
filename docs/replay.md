@@ -143,7 +143,9 @@ their source directly and need no overlay.
 
 The exit status is 0 when the tests pass and 1 when they fail or the
 runner cannot start them. `replay` and `minimize` exit with 1 when the
-recorded failure reproduces and with 3 when the test ran without it.
+recorded failure reproduces or go test fails before recording any
+failure, as when the package does not build, and with 3 when the test
+ran without the recorded failure.
 Usage errors exit with 2. For scripts, `minimize`
 replays and saves the original path. Removing steps could bypass
 the commands and predicates that define the regression.
