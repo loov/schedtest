@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"errors"
+	"maps"
 	"testing"
 )
 
@@ -57,5 +58,64 @@ func TestUnusedCheckpoint(t *testing.T) {
 	}
 	if st, err := twoWriters().Explore(Options{Checkpoint: cp}); err != nil || !st.Complete || !cp.Done() {
 		t.Fatal(st, err)
+	}
+}
+
+// TestCheckpointBusySave checks that a checkpoint in use by a search cannot
+// be saved or overwritten.
+func TestCheckpointBusySave(t *testing.T) {
+	data, err := (&Checkpoint{ID: "two"}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	busy := &Checkpoint{ID: "two"}
+	busy.busy.Store(true)
+	if _, err := busy.MarshalBinary(); err == nil {
+		t.Error("saved a checkpoint in use")
+	}
+	if err := busy.UnmarshalBinary(data); err == nil {
+		t.Error("restored into a checkpoint in use")
+	}
+	if !busy.busy.Load() {
+		t.Error("released another search's checkpoint")
+	}
+}
+
+// TestCheckpointStorageLimit checks that a search stopped by MaxBytes can
+// resume from its checkpoint with a larger limit.
+func TestCheckpointStorageLimit(t *testing.T) {
+	m := twoWriters()
+	var steps int64
+	resume := m.Resume
+	m.Resume = func(s [2]int, c Choice) [2]int { steps++; return resume(s, c) }
+	m.StorageBytes = func() int64 { return steps }
+	cp := &Checkpoint{ID: "storage"}
+	if _, err := m.Explore(Options{Checkpoint: cp, MaxBytes: 2}); !errors.Is(err, ErrStorageLimit) {
+		t.Fatal(err)
+	}
+	if st, err := m.Explore(Options{Checkpoint: cp, MaxBytes: 1 << 30}); err != nil || !st.Complete {
+		t.Fatal(st, err)
+	}
+}
+
+// TestCheckpointWideHits checks that coverage counts every variant of a
+// choice too wide to spread under the one entry the ordering reads.
+func TestCheckpointWideHits(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s < 2 {
+				return "wide", maxSpread + 1
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { return s + 1 },
+	}
+	cp := &Checkpoint{ID: "wide"}
+	if st, err := m.Explore(Options{Checkpoint: cp, Coverage: true}); err != nil || !st.Complete {
+		t.Fatal(st, err)
+	}
+	want := map[Choice]int{{Actor: 0, Label: "wide"}: 2 * (maxSpread + 1)}
+	if !maps.Equal(cp.data.Hits, want) {
+		t.Fatal(cp.data.Hits)
 	}
 }

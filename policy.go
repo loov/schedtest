@@ -96,6 +96,9 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 			return choices
 		}
 	}
+	// Refolding the path costs O(depth) per step, small next to running
+	// the goroutines. Carry the key in explorer if deep native paths
+	// show it in profiles.
 	var key uint64
 	if x.opts.Seed != 0 {
 		for _, d := range x.path[:x.depth] {
@@ -106,20 +109,10 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 	return choices
 }
 
-// pathKey identifies the node reached by path for the seeded shuffle, so
-// siblings at the same depth get independent orders.
-func (o Options) pathKey(path []Choice) uint64 {
-	var key uint64
-	if o.Seed != 0 {
-		for _, c := range path {
-			key = mixChoice(key, c)
-		}
-	}
-	return key
-}
-
 // mixChoice folds one choice into a path key with FNV-1a steps. The key
-// must not vary between processes, so checkpoints and replays agree.
+// identifies the node for the seeded shuffle, so siblings at the same depth
+// get independent orders. It must not vary between processes, so
+// checkpoints and replays agree.
 func mixChoice(key uint64, c Choice) uint64 {
 	for _, v := range [...]uint64{uint64(c.Actor), uint64(c.Variant), uint64(c.Delay)} {
 		key = (key ^ v) * 1099511628211
