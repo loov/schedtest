@@ -120,7 +120,7 @@ calls](#external-calls) shows how to replace a call the runner cannot
 execute.
 
 - Same-module functions and methods, closures, ordinary returns and
-  defers, integer and string operations except slicing a string, structs, arrays, pointers and
+  defers, integer and string operations, structs, arrays, pointers and
   slices. Slice growth uses doubling or the requested size, whichever
   is larger. Avoid tests that depend on the allocator's choice of capacity.
 - `sync.Mutex`, `sync.Cond` with a mutex, `sync.RWMutex` lock and unlock

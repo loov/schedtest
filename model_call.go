@@ -249,10 +249,9 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 	case "min", "max":
 		y := v.eval(x)
 		for _, a := range args[1:] {
-			if name == "min" {
-				y = min(y, v.eval(a))
-			} else {
-				y = max(y, v.eval(a))
+			z := v.eval(a)
+			if name == "min" && v.less(x.Type(), z, y) || name == "max" && v.less(x.Type(), y, z) {
+				y = z
 			}
 		}
 		return y
