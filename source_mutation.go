@@ -19,7 +19,10 @@ func (m SourceMutation) Apply() ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.Before == "" || m.Before == m.After || bytes.Count(src, []byte(m.Before)) != 1 {
+	// bytes.Count skips overlapping matches, so look for a second
+	// match starting one byte after the first.
+	at := bytes.Index(src, []byte(m.Before))
+	if m.Before == "" || m.Before == m.After || at < 0 || bytes.Contains(src[at+1:], []byte(m.Before)) {
 		return nil, fmt.Errorf("schedtest: expected one distinct edit of %q in %s", m.Before, m.File)
 	}
 	return bytes.Replace(src, []byte(m.Before), []byte(m.After), 1), nil

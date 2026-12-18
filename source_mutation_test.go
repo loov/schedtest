@@ -1,6 +1,8 @@
 package schedtest
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -37,5 +39,28 @@ func TestSourceMutation(t *testing.T) {
 	change.Before = "want"
 	if _, err := change.Run(search); err == nil {
 		t.Fatal("ambiguous edit")
+	}
+}
+
+// TestSourceMutationApply checks that Apply accepts exactly one distinct
+// occurrence, counting overlapping matches.
+func TestSourceMutationApply(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "x.go")
+	if err := os.WriteFile(file, []byte("v := aaa\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []SourceMutation{
+		{file, "", "b"},
+		{file, "v", "v"},
+		{file, "aa", "b"},
+		{file, "c", "d"},
+	} {
+		if src, err := m.Apply(); err == nil {
+			t.Errorf("%q -> %q: accepted, got %q", m.Before, m.After, src)
+		}
+	}
+	src, err := SourceMutation{file, "aaa", "b"}.Apply()
+	if err != nil || string(src) != "v := b\n" {
+		t.Fatal(string(src), err)
 	}
 }
