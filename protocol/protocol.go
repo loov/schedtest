@@ -1,5 +1,7 @@
 // Package protocol checks finite acyclic protocols by exploring every reachable
-// state. Use schedtest.Machine for protocols with non-stuttering cycles.
+// state. Any cycle in the state graph is reported as an error, including a
+// transition back to the same state. Use schedtest.Machine for protocols
+// whose state graph has cycles.
 package protocol
 
 import (
@@ -11,6 +13,9 @@ import (
 
 // Model describes a protocol. Next must emit successors in deterministic order.
 // Check returns the name of a violated invariant or an empty string.
+//
+// The search recurses once per step of the current path, so goroutine stack
+// use grows with the longest path in the protocol.
 type Model[S comparable] struct {
 	Initial  S
 	Next     func(S, *Steps[S])
@@ -107,6 +112,16 @@ func (m Model[S]) validate(limit int) error {
 		if p.Name == "" || p.Then == nil {
 			return fmt.Errorf("protocol: invalid response %d", i)
 		}
+		// Witness matches responses by name, so names must be unique and
+		// distinct from the built-in deadlock.
+		if p.Name == "deadlock" {
+			return fmt.Errorf("protocol: response %d uses the reserved name %q", i, p.Name)
+		}
+		for _, prev := range m.Progress[:i] {
+			if prev.Name == p.Name {
+				return fmt.Errorf("protocol: duplicate response %q", p.Name)
+			}
+		}
 	}
 	for i, g := range m.Cover {
 		if g.Name == "" || g.Holds == nil {
@@ -128,12 +143,10 @@ type dictionary[K comparable, B uint8 | uint64] map[K]B
 
 func (d dictionary[K, B]) get(k K) (B, bool) { v, ok := d[k]; return v, ok }
 func (d dictionary[K, B]) set(k K, b B)      { d[k] = b }
-func (d dictionary[K, B]) size() int64       { return 0 }
 
 type storage[K comparable, B uint8 | uint64] interface {
 	get(K) (B, bool)
 	set(K, B)
-	size() int64
 }
 
 func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) K, memo storage[K, B], every int, report func(Stats) error, completed Stats, covered map[string][]Step) (Result, error) {
@@ -164,6 +177,14 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 		}
 		memo.set(k, visiting)
 		r.States++
+		if m.Observe != nil {
+			m.Observe(*s, path)
+		}
+		if m.Check != nil {
+			if name := m.Check(*s); name != "" {
+				return 0, fail(name)
+			}
+		}
 		if len(pending) > 0 {
 			pending = slices.DeleteFunc(pending, func(g Goal[S]) bool {
 				if !g.Holds(*s) {
@@ -172,14 +193,6 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 				covered[g.Name] = slices.Clone(path)
 				return true
 			})
-		}
-		if m.Observe != nil {
-			m.Observe(*s, path)
-		}
-		if m.Check != nil {
-			if name := m.Check(*s); name != "" {
-				return 0, fail(name)
-			}
 		}
 		depth := len(path)
 		if depth == len(levels) {
@@ -244,7 +257,6 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 			completed.States++
 			completed.Edges += len(out.edges)
 			if completed.States%every == 0 && report != nil {
-				completed.TableBytes = memo.size()
 				if err := report(completed); err != nil {
 					return 0, err
 				}
@@ -264,8 +276,12 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 	return r, err
 }
 
-// Successors enumerates the offers at s in replay order.
+// Successors enumerates the offers at s in replay order. It panics if
+// the model has no Next function.
 func (m Model[S]) Successors(s S) iter.Seq2[Step, S] {
+	if m.Next == nil {
+		panic("protocol: missing Next")
+	}
 	return func(yield func(Step, S) bool) {
 		var out Steps[S]
 		m.Next(s, &out)
@@ -280,6 +296,9 @@ func (m Model[S]) Successors(s S) iter.Seq2[Step, S] {
 // Replay validates each selected transition and returns its final state.
 func (m Model[S]) Replay(path []Step) (S, error) {
 	s := m.Initial
+	if m.Next == nil && len(path) > 0 {
+		return s, fmt.Errorf("protocol: missing Next")
+	}
 	for i, p := range path {
 		var out Steps[S]
 		m.Next(s, &out)

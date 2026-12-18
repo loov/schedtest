@@ -8,6 +8,8 @@ import "fmt"
 type Options64[S comparable] struct {
 	Key func(parent *S, parentKey uint64, state *S) uint64
 	// Report runs every Every completed states. Returning an error stops the search.
+	// A checkpoint is saved at the same interval and writes the whole visited
+	// table each time, so a small Every makes the search quadratic.
 	Every      int
 	Report     func(Stats) error
 	Checkpoint *Checkpoint
@@ -51,6 +53,15 @@ func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
 		if m.Limit > 0 && start.States > m.Limit {
 			return Result{}, fmt.Errorf("protocol: checkpoint exceeds state limit")
 		}
+		for _, g := range m.Cover {
+			path, ok := covered[g.Name]
+			if !ok {
+				continue
+			}
+			if s, err := m.Replay(path); err != nil || !g.Holds(s) {
+				return Result{}, fmt.Errorf("protocol: checkpoint witness for goal %q does not hold", g.Name)
+			}
+		}
 		report = func(s Stats) error {
 			if err := c.save(memo, s, len(m.Progress), goals, covered); err != nil {
 				return err
@@ -59,6 +70,13 @@ func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
 				return opts.Report(s)
 			}
 			return nil
+		}
+	}
+	if report != nil {
+		next := report
+		report = func(s Stats) error {
+			s.TableBytes = memo.bytes
+			return next(s)
 		}
 	}
 	r, err := explore(m, opts.Key, memo, opts.Every, report, start, covered)
@@ -137,5 +155,3 @@ func (p *packed) set(k uint64, bits uint8) {
 	}
 	s.slots[i] = key | uint64(bits+1)
 }
-
-func (p *packed) size() int64 { return p.bytes }

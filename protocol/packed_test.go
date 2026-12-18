@@ -1,9 +1,12 @@
 package protocol
 
 import (
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -35,7 +38,7 @@ func TestExplore64(t *testing.T) {
 		}
 	}}
 	for i := range 7 {
-		m.Progress = append(m.Progress, Response[int]{"response", nil, func(s int) bool { return s >= 100+i }})
+		m.Progress = append(m.Progress, Response[int]{fmt.Sprint("response", i), nil, func(s int) bool { return s >= 100+i }})
 	}
 	opts := Options64[int]{Key: func(parent *int, pk uint64, s *int) uint64 {
 		if parent != nil && pk != uint64(*parent) {
@@ -68,7 +71,7 @@ func TestExplore64(t *testing.T) {
 	if r, _ := Explore64(m, opts); r.Violation != "cycle in acyclic protocol" {
 		t.Fatal(r)
 	}
-	m.Progress = append(m.Progress, m.Progress[0])
+	m.Progress = append(m.Progress, Response[int]{"eighth", nil, m.Progress[0].Then})
 	if _, err := Explore64(m, opts); err == nil {
 		t.Fatal("accepted eight responses")
 	}
@@ -143,5 +146,82 @@ func TestResumeCoverage(t *testing.T) {
 	m.Cover[1].Holds = func(int) bool { return false }
 	if _, err := m.Explore(); err == nil {
 		t.Fatal("missing coverage")
+	}
+}
+
+func TestCheckpointKeys(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s < 10 {
+			n.Add("step", s+1, true)
+		}
+	}}
+	var loaded []byte
+	c := Checkpoint{ID: "keys", File: t.TempDir() + "/search",
+		SaveKeys: func() ([]byte, error) { return []byte("dictionary"), nil },
+		LoadKeys: func(b []byte) error { loaded = b; return nil },
+	}
+	stop := errors.New("stop")
+	opts := Options64[int]{Key: func(_ *int, _ uint64, s *int) uint64 { return uint64(*s) }, Every: 5, Checkpoint: &c, Report: func(Stats) error { return stop }}
+	if _, err := Explore64(m, opts); !errors.Is(err, stop) {
+		t.Fatal(err)
+	}
+	opts.Report = nil
+	if _, err := Explore64(m, opts); err != nil || string(loaded) != "dictionary" {
+		t.Fatal(string(loaded), err)
+	}
+	failed := errors.New("keys")
+	c.SaveKeys = func() ([]byte, error) { return nil, failed }
+	c.File += "2"
+	if _, err := Explore64(m, opts); !errors.Is(err, failed) {
+		t.Fatal(err)
+	}
+}
+
+func TestCheckpointRejectsInvalidData(t *testing.T) {
+	file := t.TempDir() + "/search"
+	c := Checkpoint{ID: "bad", File: file}
+	m := Model[int]{Next: func(int, *Steps[int]) {}}
+	opts := Options64[int]{Key: func(_ *int, _ uint64, s *int) uint64 { return uint64(*s) }, Every: 1, Checkpoint: &c}
+
+	// A checksummed entry with response bits outside the model's range.
+	var p packed
+	p.set(1, 200)
+	if err := c.save(&p, Stats{States: 1}, 0, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Explore64(m, opts); err == nil || !strings.Contains(err.Error(), "invalid checkpoint entry") {
+		t.Fatal(err)
+	}
+
+	// Garbage with a valid checksum must fail to decode.
+	garbage := []byte("not a gob stream")
+	sum := sha256.Sum256(garbage)
+	if err := os.WriteFile(file, append(garbage, sum[:]...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Explore64(m, opts); err == nil {
+		t.Fatal("accepted corrupt gob")
+	}
+}
+
+func TestResumeReplaysWitnesses(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s == 0 {
+			n.Add("left", 1, true)
+			n.Add("right", 2, true)
+		}
+	}, Cover: []Goal[int]{{"left", func(s int) bool { return s == 1 }}}}
+	stop := errors.New("pause")
+	opts := Options64[int]{Key: func(_ *int, _ uint64, s *int) uint64 { return uint64(*s) }, Every: 1, Checkpoint: &Checkpoint{ID: "goals", File: t.TempDir() + "/search"}, Report: func(Stats) error { return stop }}
+	for range 2 {
+		if _, err := Explore64(m, opts); !errors.Is(err, stop) {
+			t.Fatal(err)
+		}
+	}
+	// Same goal name, different model: the saved witness no longer holds.
+	m.Cover[0].Holds = func(s int) bool { return s == 2 }
+	opts.Report = nil
+	if _, err := Explore64(m, opts); err == nil {
+		t.Fatal("accepted a stale coverage witness")
 	}
 }

@@ -1,6 +1,12 @@
 package protocol
 
-import "testing"
+import (
+	"bytes"
+	"encoding/base64"
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestProgress(t *testing.T) {
 	m := Model[int]{Next: func(s int, n *Steps[int]) {
@@ -54,7 +60,7 @@ func TestMergedSuffix(t *testing.T) {
 		}
 	}}
 	for i := range 8 {
-		m.Progress = append(m.Progress, Response[int]{"response", func(s int) bool { return s == 1 }, func(s int) bool { return i < 7 || s == 4 }})
+		m.Progress = append(m.Progress, Response[int]{fmt.Sprint("response", i), func(s int) bool { return s == 1 }, func(s int) bool { return i < 7 || s == 4 }})
 	}
 	for step, next := range m.Successors(0) {
 		if got, err := m.Replay([]Step{step}); err != nil || got != next {
@@ -146,5 +152,59 @@ func TestEquivalent(t *testing.T) {
 	b.edges[0].action = "receive"
 	if a.Equivalent(&b, parity) {
 		t.Fatal("different actions")
+	}
+}
+
+func TestInvalidProgress(t *testing.T) {
+	then := func(int) bool { return true }
+	next := func(int, *Steps[int]) {}
+	for _, names := range [][]string{{"done", "done"}, {"deadlock"}} {
+		m := Model[int]{Next: next}
+		for _, name := range names {
+			m.Progress = append(m.Progress, Response[int]{name, nil, then})
+		}
+		if _, err := m.Explore(); err == nil {
+			t.Errorf("accepted progress names %q", names)
+		}
+	}
+}
+
+func TestCoverAfterCheck(t *testing.T) {
+	m := Model[int]{
+		Next:  func(s int, n *Steps[int]) {},
+		Check: func(int) string { return "bad" },
+		Cover: []Goal[int]{{"initial", func(int) bool { return true }}},
+	}
+	r, err := m.Explore()
+	if err == nil || r.Violation != "bad" || len(r.Covered) != 0 {
+		t.Fatal(r, err)
+	}
+}
+
+func TestMissingNext(t *testing.T) {
+	var m Model[int]
+	if _, err := m.Decode(Encode([]Step{{"x", 0}})); err == nil {
+		t.Error("Decode accepted a model without Next")
+	}
+	if _, err := m.Replay([]Step{{"x", 0}}); err == nil {
+		t.Error("Replay accepted a model without Next")
+	}
+	if m.Witness(nil, "x") {
+		t.Error("Witness accepted a model without Next")
+	}
+	defer func() {
+		if r := recover(); r == nil || !strings.HasPrefix(fmt.Sprint(r), "protocol:") {
+			t.Error("Successors panic:", r)
+		}
+	}()
+	for range m.Successors(0) {
+	}
+}
+
+func TestDecodeOverflow(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) { n.Add("x", s+1, true) }}
+	code := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{0xff}, 11))
+	if _, err := m.Decode(code); err == nil {
+		t.Fatal("accepted an overflowing varint")
 	}
 }
