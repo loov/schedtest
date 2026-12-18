@@ -8,7 +8,9 @@ import (
 )
 
 // reachable excludes dead branches that survive in SSA after generic
-// instantiation or a debug build.
+// instantiation or a debug build. It leaves out fn.Recover, which only
+// runs when a deferred call recovers a panic. The model does not
+// support recovery.
 func reachable(fn *ssa.Function) map[*ssa.BasicBlock]bool {
 	live := map[*ssa.BasicBlock]bool{}
 	var walk func(*ssa.BasicBlock)
@@ -40,6 +42,7 @@ func reachable(fn *ssa.Function) map[*ssa.BasicBlock]bool {
 // unusedCallback skips a bound callback's body only when all consumers ignore
 // the argument. Its receiver still gets evaluated.
 func unusedCallback(c *ssa.MakeClosure, root *ssa.Package, cfg ModelConfig) bool {
+	lives := map[*ssa.Function]map[*ssa.BasicBlock]bool{}
 	for _, use := range *c.Referrers() {
 		if _, ok := use.(*ssa.DebugRef); ok {
 			continue
@@ -62,7 +65,11 @@ func unusedCallback(c *ssa.MakeClosure, root *ssa.Package, cfg ModelConfig) bool
 		if fn == nil || len(fn.Blocks) == 0 || intrinsic(fn) != "" {
 			return false
 		}
-		live := reachable(fn)
+		live := lives[fn]
+		if live == nil {
+			live = reachable(fn)
+			lives[fn] = live
+		}
 		for i, arg := range call.Call.Args {
 			if arg != c {
 				continue
