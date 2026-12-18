@@ -14,6 +14,7 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 	count := 0
 	var body bytes.Buffer
 	imports := map[string]string{}
+	deps := 0
 	for _, d := range file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok || fn.Recv == nil || fn.Body == nil || len(fn.Body.List) == 0 || !fn.Name.IsExported() {
@@ -43,7 +44,12 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 				return "schedtest"
 			}
 			if imports[pkg.Path()] == "" {
-				name := fmt.Sprintf("dep%d", len(imports))
+				// Import names share the package scope with its
+				// declarations, so skip names the package uses.
+				name := fmt.Sprintf("dep%d", deps)
+				for deps++; s.pkg.Scope().Lookup(name) != nil; deps++ {
+					name = fmt.Sprintf("dep%d", deps)
+				}
 				imports[pkg.Path()] = name
 				fmt.Fprintf(b, "import %s %q\n", name, pkg.Path())
 			}
