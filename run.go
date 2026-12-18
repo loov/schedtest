@@ -330,6 +330,10 @@ func (r *Run) stop() {
 // tears down the run.
 func catchPanic(err *error) {
 	if v := recover(); v != nil {
+		if e, ok := v.(laneError); ok {
+			*err = e
+			return
+		}
 		*err = &panicFailure{message: fmt.Sprintf("panic: %v", v), stack: string(debug.Stack())}
 	}
 }
