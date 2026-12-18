@@ -6,6 +6,7 @@ import (
 	"hash/maphash"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -120,16 +121,18 @@ func (r *Run) hashWith(encode func(*State)) uint64 {
 
 // Add encodes a named value. Keep the name, type and call order stable
 // across snapshots. Pass a pointer to inspect its target without copying
-// it. Values must be acyclic.
+// it. Add follows no other pointers, so only a slice that contains
+// itself, as in type T []T, can recurse forever.
 //
 // Add visits struct fields (including unexported ones), arrays, slices,
-// strings, booleans and integers. It panics on unsupported types. For
-// slices it includes capacity. Encode observable aliases and data beyond
-// the slice length separately.
+// strings, booleans and integers other than uintptr. It panics on
+// unsupported types. For slices it includes capacity. Encode observable
+// aliases and data beyond the slice length separately.
 //
 // To skip fields, pass paths relative to the value, as in s.Add("queue", q,
-// "mu", "opts.Notify"). Use [] for elements, as in "readers[].lock". Encode
-// any omitted data that affects later steps separately.
+// "mu", "opts.Notify"). Use [] for elements, as in "readers[].lock". Add
+// panics on a path that names no field, including one ending in []. Encode any omitted data that
+// affects later steps separately.
 func (s *State) Add(name string, value any, omit ...string) {
 	s.str(name)
 	v := reflect.ValueOf(value)
@@ -146,9 +149,50 @@ func (s *State) Add(name string, value any, omit ...string) {
 	}
 	c := &s.slots[i]
 	if c.typ != v.Type() || !slices.Equal(c.omit, omit) {
+		for _, path := range omit {
+			if !hasPath(v.Type(), path) {
+				panic(fmt.Sprintf("schedtest: omitted path %q not found in %s at %s", path, v.Type(), name))
+			}
+		}
 		*c = slot{v.Type(), slices.Clone(omit), compile(v.Type(), "", omit)}
 	}
 	s.value(name, c.p, v, omit)
+}
+
+// hasPath reports whether an omitted path names a field reachable through
+// structs and, after [], slice or array elements, as compile spells it.
+// compile omits only fields, so a path ending in [] names nothing.
+func hasPath(t reflect.Type, path string) bool {
+	if strings.HasSuffix(path, "[]") {
+		return false
+	}
+	for seg := range strings.SplitSeq(path, ".") {
+		name, elems := seg, 0
+		for strings.HasSuffix(name, "[]") {
+			name, elems = name[:len(name)-2], elems+1
+		}
+		if name == "" && elems == 0 {
+			return false
+		}
+		if name != "" {
+			if t.Kind() != reflect.Struct {
+				return false
+			}
+			f, ok := t.FieldByName(name)
+			// FieldByName also finds promoted fields. compile does not.
+			if !ok || len(f.Index) != 1 {
+				return false
+			}
+			t = f.Type
+		}
+		for range elems {
+			if t.Kind() != reflect.Slice && t.Kind() != reflect.Array {
+				return false
+			}
+			t = t.Elem()
+		}
+	}
+	return true
 }
 
 // number appends a word in little-endian order.
@@ -212,7 +256,7 @@ func (s *State) value(name string, p *plan, v reflect.Value, omit []string) {
 		s.buf = append(s.buf, byteBool(v.Bool()))
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 		s.number(uint64(v.Int()))
-	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
 		s.number(v.Uint())
 	case reflect.String:
 		s.str(v.String())
