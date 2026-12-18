@@ -21,6 +21,7 @@ type program struct {
 	backings      map[backing]*backing
 	scratchWords  []byte
 	scratchRanges []object
+	scratchDirty  []int64 // scratch words written since the last reset
 	boundBlocks   int
 	historyAddr   int64
 	contextRoot   int64
@@ -327,6 +328,9 @@ func (v *Executor) Store(addr, x int64) {
 		v.work.record.touch(addr)
 	}
 	if addr < int64(len(v.scratchWords)) && v.scratchWords[addr] != 0 {
+		if v.scratchWords[addr] == 1 {
+			v.scratchDirty = append(v.scratchDirty, addr)
+		}
 		v.scratchWords[addr] = 2
 	}
 	if v.tracking != nil {
@@ -740,6 +744,8 @@ func (s *image) can(fn int64) bool {
 		// The scratch mask belongs to the program. Keep the caller's
 		// writes visible in the probe, then discard the probe's marks.
 		defer copy(s.scratchWords, slices.Clone(s.scratchWords))
+		dirty := len(s.scratchDirty)
+		defer func() { s.scratchDirty = s.scratchDirty[:dirty] }()
 	}
 	n := s.copyAll()
 	n.log, n.tracking, n.writes = nil, nil, nil
