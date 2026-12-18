@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
 )
@@ -218,5 +219,29 @@ func TestCustomErrorFailureText(t *testing.T) {
 	_, err = m.Explore(schedtest.Options{})
 	if err == nil || !strings.Contains(err.Error(), "internal/modeltest.plainError)") {
 		t.Fatalf("expected the type name in the failure, got %v", err)
+	}
+}
+
+// box has a value method, so a nil *box calls it through a nil check.
+type box[T any] struct{ _ T }
+
+func (b box[T]) Error() string { return "box" }
+
+// TestNilGenericValueMethod checks the type name in the nil receiver
+// panic for a generic type, whose name holds dots inside brackets.
+func TestNilGenericValueMethod(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			var p *box[time.Duration]
+			var e error = p
+			a.Fatalf("%s", e.Error())
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if want := "called using nil *box[time.Duration] pointer"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want %q, got %v", want, err)
 	}
 }

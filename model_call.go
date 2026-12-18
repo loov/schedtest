@@ -406,7 +406,9 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		p := v.eval(x)
 		if p == 0 {
 			typ := constant.StringVal(args[1].(*ssa.Const).Value)
-			short := typ[strings.LastIndexByte(typ, '.')+1:]
+			// Type arguments can hold dots, so search before them.
+			name, _, _ := strings.Cut(typ, "[")
+			short := typ[strings.LastIndexByte(name, '.')+1:]
 			panic(fmt.Sprintf("value method %s.%s called using nil *%s pointer", typ, constant.StringVal(args[2].(*ssa.Const).Value), short))
 		}
 		return p
