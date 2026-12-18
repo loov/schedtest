@@ -25,7 +25,8 @@ interpreted subtests. Compare outcomes across the two runners. Their
 schedules have different steps.
 
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`, `Fatal`
-and `Fatalf`. The interpreted runner stops at the first failure. Use integers,
+and `Fatalf`. The interpreted runner stops at the first failure, so `Error`
+and `Errorf` end the actor like `Fatal`. Use integers,
 strings or booleans in messages. For tests shared with the native
 runner, use the [actor methods](goroutines.md).
 
@@ -58,7 +59,9 @@ loads and stores on the modeled heap. For example, two
 increments can both read the old count before either writes. The
 interpreter resolves aliases at each access and skips stack locals.
 Escaped private data may add extra steps. Bulk operations, maps and
-library intrinsics still run as units. This mode checks assertions
+library intrinsics still run as units. A load or store of a struct,
+array or string is one step, so torn reads of multi-word values are
+outside this mode. This mode checks assertions
 under sequentially consistent interleavings. Run `go test -race` on
 [tests that use real goroutines](troubleshooting.md#when-should-i-run-the-race-detector).
 
@@ -175,8 +178,9 @@ execute.
   this subset.
   Keep invariants read-only. A panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
-  same limit per actor stack. A path also has instruction and call
-  depth limits. Exceeding a limit fails the search.
+  same limit per actor stack. An actor can run 1,048,576 instructions
+  between scheduling points and nest 128 calls. Exceeding a limit fails
+  the search with a `model:` error.
 
 A path that reaches an operation the interpreter cannot execute, exceeds
 one of these limits or hits an internal model error returns a

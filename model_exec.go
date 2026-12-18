@@ -311,6 +311,9 @@ func (v *Executor) branch(from, to *ssa.BasicBlock) {
 
 // memoryGate uses the SSA allocation decision for locals and resolves the
 // address at each access to catch aliases through calls and slice elements.
+// It gates only Load and Store instructions, each as one step whatever its
+// width, so torn reads of multi-word values and the words written by copy,
+// append, maps and intrinsics are not interleaved.
 func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	var ptr ssa.Value
 	var kind string
