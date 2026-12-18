@@ -71,6 +71,12 @@ func TestBuiltinValuesInInterfaces(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// tagged holds an interface field, so == on it compares dynamic types.
+type tagged struct {
+	n int
+	v any
+}
+
 // TestBuiltinValueFailures checks failures Go reports for built-in values in
 // interfaces.
 func TestBuiltinValueFailures(t *testing.T) {
@@ -117,6 +123,27 @@ func TestBuiltinValueFailures(t *testing.T) {
 					panic("nil old must not match")
 				}
 				v.CompareAndSwap([]int{1}, []int{2})
+			})
+		}},
+		{"comparing uncomparable type []int", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				// Fields compare in order and stop at the first difference.
+				x, y := tagged{1, []int{1}}, tagged{2, []int{1}}
+				if x == y {
+					panic("unreachable")
+				}
+				y.n = 1
+				if x == y {
+					panic("unreachable")
+				}
+			})
+		}},
+		{"comparing uncomparable type []int", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				x, y := [2]any{1, []int{1}}, [2]any{1, []int{1}}
+				if x != y {
+					panic("unreachable")
+				}
 			})
 		}},
 		{"inconsistent atomic.Value", func(s *schedtest.Scenario) {

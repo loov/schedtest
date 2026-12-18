@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -212,6 +213,68 @@ func (v *Executor) equalWords(x, y int64) bool {
 		}
 	}
 	return x == y
+}
+
+// holdsInterface reports whether == on t compares interface words, which
+// can panic. Types the model keeps in one word hold none.
+func holdsInterface(t types.Type) bool {
+	if _, ok := specialKinds[special(t)]; ok {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		return true
+	case *types.Struct:
+		for f := range u.Fields() {
+			if holdsInterface(f.Type()) {
+				return true
+			}
+		}
+	case *types.Array:
+		return holdsInterface(u.Elem())
+	}
+	return false
+}
+
+// words returns the n words of a value in a register.
+func (v *Executor) words(x, n int64) []int64 {
+	switch {
+	case n == 1:
+		return []int64{x}
+	case x == 0:
+		return make([]int64, n)
+	}
+	return v.values[x]
+}
+
+// equalParts compares the words of two values of type t like Go's ==.
+// Fields and elements compare in order and stop at the first
+// difference, so an interface holding an uncomparable type panics only
+// when the comparison reaches it.
+func (v *Executor) equalParts(t types.Type, x, y []int64) bool {
+	if !holdsInterface(t) {
+		return slices.Equal(x, y)
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		return v.equalWords(x[0], y[0])
+	case *types.Struct:
+		for i := range u.NumFields() {
+			f := u.Field(i)
+			at, n := offset(u, i), width(f.Type())
+			if f.Name() != "_" && !v.equalParts(f.Type(), x[at:at+n], y[at:at+n]) {
+				return false
+			}
+		}
+	case *types.Array:
+		n := width(u.Elem())
+		for at := int64(0); at < u.Len()*n; at += n {
+			if !v.equalParts(u.Elem(), x[at:at+n], y[at:at+n]) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // nilConst reports whether an operand is the nil constant, which never makes
