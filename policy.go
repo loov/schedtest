@@ -34,6 +34,11 @@ func preemptible(choices []alternative, last int) bool {
 	return last >= 0 && slices.ContainsFunc(choices, func(a alternative) bool { return a.choice.Actor == last })
 }
 
+// maxSpread limits how many variants of one choice the ordering policy
+// sees individually. Wider choices stay one entry, explored in variant
+// order, so Choose(name, 1<<30) does not allocate an entry per variant.
+const maxSpread = 64
+
 // variants exposes individual outcomes to the ordering policy. Otherwise
 // even a shuffled search explores the entire first variant before the next.
 func (o Options) variants(choices []alternative) []alternative {
@@ -41,9 +46,13 @@ func (o Options) variants(choices []alternative) []alternative {
 		return choices
 	}
 	for i, a := range choices {
-		if a.count > 1 {
+		if a.count > 1 && a.count <= maxSpread {
 			out := slices.Clone(choices[:i])
 			for _, b := range choices[i:] {
+				if b.count > maxSpread {
+					out = append(out, b)
+					continue
+				}
 				for v := range b.count {
 					b.choice.Variant = v
 					out = append(out, alternative{b.choice, 1})
@@ -55,11 +64,11 @@ func (o Options) variants(choices []alternative) []alternative {
 	return choices
 }
 
-// order shuffles choices by seed and depth, then gives less visited choices
-// priority.
-func (o Options) order(choices []alternative, depth int, hits map[Choice]int) {
+// order shuffles choices by seed and the path key, then gives less visited
+// choices priority.
+func (o Options) order(choices []alternative, key uint64, hits map[Choice]int) {
 	if o.Seed != 0 {
-		rng := rand.New(rand.NewPCG(uint64(o.Seed), uint64(depth)))
+		rng := rand.New(rand.NewPCG(uint64(o.Seed), key))
 		rng.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
 	}
 	if o.Coverage {
@@ -82,18 +91,40 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 	// counts changed while exploring an earlier sibling.
 	if x.opts.Coverage && x.depth < len(x.path) {
 		prior := x.path[x.depth].choices
-		if len(prior) == len(choices) {
-			for _, a := range prior {
-				if !slices.Contains(choices, a) {
-					return choices
-				}
-			}
+		if len(prior) == len(choices) && !slices.ContainsFunc(prior, func(a alternative) bool { return !slices.Contains(choices, a) }) {
 			copy(choices, prior)
+			return choices
 		}
-	} else {
-		x.opts.order(choices, x.depth, x.hits)
 	}
+	var key uint64
+	if x.opts.Seed != 0 {
+		for _, d := range x.path[:x.depth] {
+			key = mixChoice(key, d.selected())
+		}
+	}
+	x.opts.order(choices, key, x.hits)
 	return choices
+}
+
+// pathKey identifies the node reached by path for the seeded shuffle, so
+// siblings at the same depth get independent orders.
+func (o Options) pathKey(path []Choice) uint64 {
+	var key uint64
+	if o.Seed != 0 {
+		for _, c := range path {
+			key = mixChoice(key, c)
+		}
+	}
+	return key
+}
+
+// mixChoice folds one choice into a path key with FNV-1a steps. The key
+// must not vary between processes, so checkpoints and replays agree.
+func mixChoice(key uint64, c Choice) uint64 {
+	for _, v := range [...]uint64{uint64(c.Actor), uint64(c.Variant), uint64(c.Delay)} {
+		key = (key ^ v) * 1099511628211
+	}
+	return key
 }
 
 // iterate raises the preemption limit from zero, sharing the path and time
@@ -124,9 +155,11 @@ func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 		stats, err := run(o)
 		total.Runs += stats.Runs
 		total.Steps += stats.Steps
-		total.States += stats.States
+		// Each pass revisits the states of the previous one.
+		total.States = max(total.States, stats.States)
 		total.Complete = stats.Complete
-		total.BoundComplete = n == bound && stats.BoundComplete
+		// A complete pass checked every path, so later bounds add nothing.
+		total.BoundComplete = stats.Complete || n == bound && stats.BoundComplete
 		if err != nil || stats.Complete || n >= bound {
 			return total, err
 		}
