@@ -142,18 +142,41 @@ func TestDifferential(t *testing.T) {
 }
 
 // FuzzCopiedProgram uses the Go compiler as an independent reference and
-// compares each schedule's two user steps and eight result bits.
+// compares each schedule's two user steps and eight result bits. op picks
+// the operator, the operand type and for shifts whether the count is
+// unsigned or int, k the second operand.
 func FuzzCopiedProgram(f *testing.F) {
 	f.Add(uint8(2), uint8(7))
 	f.Add(uint8(5), uint8(18))
+	f.Add(uint8(6), uint8(0))     // uint8 /
+	f.Add(uint8(9+12), uint8(3))  // int8 >>
+	f.Add(uint8(8+24), uint8(40)) // uint32 <<
+	f.Add(uint8(10+12), uint8(5)) // int8 min
+	f.Add(uint8(8+36), uint8(70)) // uint8 << int
+	f.Add(uint8(9+48), uint8(9))  // int8 >> int
 	f.Fuzz(func(t *testing.T, op, k uint8) {
+		t.Parallel()
 		root, err := filepath.Abs("../..")
 		if err != nil {
 			t.Fatal(err)
 		}
 		dir := t.TempDir()
-		operator := []string{"+", "-", "^", "|", "&", "*"}[op%6]
-		src := fmt.Sprintf(probe, operator, k, 1+op%3, 1+k%3, 2+k%4)
+		typ := []string{"uint8", "int8", "uint32"}[op/12%3]
+		var expr string
+		switch operator := []string{"+", "-", "^", "|", "&", "*", "/", "%", "<<", ">>", "min", "max"}[op%12]; operator {
+		case "/", "%":
+			expr = "x " + operator + " T(kv|1)"
+		case "<<", ">>":
+			expr = "x " + operator + " kv"
+			if op/36%2 == 1 {
+				expr = "x " + operator + " int(kv)"
+			}
+		case "min", "max":
+			expr = operator + "(x, T(kv))"
+		default:
+			expr = "x " + operator + " T(kv)"
+		}
+		src := fmt.Sprintf(probe, typ, k, expr, 1+op%3, 1+k%3, 2+k%4)
 		mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
 		sums, err := os.ReadFile("../../go.sum")
 		if err != nil {
@@ -173,17 +196,24 @@ func FuzzCopiedProgram(f *testing.F) {
 }
 
 const probe = `package probe
-import ("testing";"maps";"sync";"time";"github.com/loov/schedtest")
-func calc(x uint8)(y uint8){defer func(){y++}();return x %s %d}
+import ("testing";"maps";"strconv";"sync";"time";"github.com/loov/schedtest")
+type T = %s
+func calc(x T)(y T){
+ defer func(){y++}()
+ kv:=uint8(%d)
+ r:=%s
+ if strconv.Itoa(int(x))<strconv.Itoa(int(kv)){r^=2}
+ return r
+}
 func setup(s *schedtest.Scenario){
- buf:=make([]uint8,3)
+ buf:=make([]T,3)
  alias:=buf[1:]
  s.Group("worker",2,func(a *schedtest.Actor){
   i:=a.Choose("read",2)
   p:=&alias[i]
   old:=*p
   a.Step("write")
-  *p=calc(old+uint8(i))
+  *p=calc(old+T(i))
  })
  s.Go("observe",func(a *schedtest.Actor){
   a.Step("sample")
@@ -196,12 +226,12 @@ func setup(s *schedtest.Scenario){
 func timed(s *schedtest.Scenario){
  var mu sync.Mutex
  c:=sync.NewCond(&mu)
- var data []uint8
+ var data []T
  delay:=time.Duration(%d)
  timer:=time.AfterFunc(delay,func(){
   mu.Lock()
   defer mu.Unlock()
-  data=make([]uint8,%d)
+  data=make([]T,%d)
   data[0]=calc(1)
   c.Broadcast()
  })
