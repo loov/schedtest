@@ -322,7 +322,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
 	} else if opts.policy() {
-		err = x.budget()
+		var cp *Checkpoint
+		if cp, err = x.openCheckpoint(); err != nil {
+			return Stats{}, err
+		}
+		err = x.budget(cp)
 	} else if opts.Compact {
 		err = x.compact()
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
