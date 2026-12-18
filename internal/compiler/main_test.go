@@ -538,6 +538,64 @@ func TestSingleFileModule(t *testing.T) {
 	}
 }
 
+// TestForeignTypes checks that generated code imports the packages of
+// foreign named types it spells, under distinct names when two packages
+// share one.
+func TestForeignTypes(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package demo
+ import ("github.com/loov/schedtest"; "time")
+ type World struct{ Wait time.Duration }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ w.Wait=time.Duration(3)
+ }
+ //schedtest:scenario Q Run
+ `))
+	if err != nil || !bytes.Contains(code, []byte(`"time"`)) || !bytes.Contains(code, []byte("time.Duration(3)")) {
+		t.Fatal(err, string(code))
+	}
+
+	dir := module(t, map[string]string{
+		"a/inner/inner.go": "package inner\ntype Count int\n",
+		"b/inner/inner.go": "package inner\ntype Count int\n",
+		"actors.go": `package demo
+ import ("github.com/loov/schedtest"; a "demo/a/inner"; b "demo/b/inner")
+ //schedtest:scenario
+ func Pair(s *schedtest.Scenario){
+ var x a.Count
+ var y b.Count
+ s.Go("set",func(t *schedtest.Actor){x=1;y=2})
+ s.Invariant(func()bool{return int(x)+int(y)>=0})
+ }
+ `,
+	})
+	out := filepath.Join(dir, "gen.go")
+	if err := (Options{}).Generate(filepath.Join(dir, "actors.go"), out); err != nil {
+		t.Fatal(err)
+	}
+	code, err = os.ReadFile(out)
+	if err != nil || !bytes.Contains(code, []byte(`inner2 "demo/b/inner"`)) {
+		t.Fatal(err, string(code))
+	}
+}
+
+// TestImportConflict checks that a package identifier with the name of a
+// generated import is reported at its declaration.
+func TestImportConflict(t *testing.T) {
+	_, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type time struct{}
+ type World struct{ N int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ a.Step("start"); w.N=1 }
+ //schedtest:scenario Q Run@1ms
+ `))
+	if err == nil || !strings.Contains(err.Error(), "actors.go:3:") || !strings.Contains(err.Error(), "rename") {
+		t.Fatal(err)
+	}
+}
+
 // module writes files into a temporary module that uses this checkout of
 // schedtest. Loading it runs go list, which may need the module cache, so
 // short tests skip it.

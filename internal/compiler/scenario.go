@@ -183,7 +183,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				if !ok || delay <= 0 {
 					s.fail(call, "expected positive timer duration")
 				}
-				q.timed, s.timed = true, true
+				q.timed = true
 				q.groups[len(q.groups)-1].delay = time.Duration(delay)
 			}
 		default:
@@ -262,7 +262,6 @@ func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Commen
 						s.fail(c, "expected Actor@positive-duration")
 					}
 					q.timed = true
-					s.timed = true
 					q.groups[len(q.groups)-1].delay = d
 				}
 				if p.controlled && q.count > 64 {
