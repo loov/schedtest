@@ -354,6 +354,8 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	var keys [65]int64
 	root.orbitKey(&path[0], nil, keys[:0])
 	m := newModelMachine(len(root.actors))
+	// Snapshots here are path depths, so they cannot serve as state IDs.
+	m.stateID = nil
 	// Every cached write first runs through Store on a cache miss.
 	// Group corresponding lane fields so renaming actors cannot
 	// hide a write to an input of an earlier reduction.

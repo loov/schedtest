@@ -528,19 +528,10 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				child |= x.machine.dynamicSleep(state, next, c, probe)
 			}
 			key := next
-			var known bool
-			pending := child
-			if seen := x.machine.seenOnResume; seen != nil {
-				known = seen(next)
-				if !known {
-					x.stats.States++
-				}
-			} else {
-				if x.opts.Symmetry {
-					key = x.machine.Canonical(next)
-				}
-				pending, known = x.claim(key, child)
+			if x.opts.Symmetry && x.machine.seenOnResume == nil {
+				key = x.machine.Canonical(next)
 			}
+			pending, known := x.claim(key, child)
 			if known {
 				x.finish()
 			} else if x.pool == nil || !x.fork(next, pending) {
@@ -586,8 +577,16 @@ func checkValue(t reflect.Type) error {
 }
 
 // claim records a visited key and returns the remaining sleep set and whether
-// to prune the path.
+// to prune the path. A machine with seenOnResume decides this itself
+// because its snapshots name path positions, not states.
 func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
+	if seen := x.machine.seenOnResume; seen != nil {
+		known := seen(key)
+		if !known {
+			x.stats.States++
+		}
+		return child, known
+	}
 	if x.ids.pages != nil {
 		known := x.ids.mark(x.machine.stateID(key), x.pool)
 		if !known {

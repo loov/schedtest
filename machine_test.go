@@ -115,3 +115,25 @@ func TestTransitionBeforeMerge(t *testing.T) {
 		}
 	}
 }
+
+// TestClaimSeenOnResume checks that a machine whose snapshots are path
+// depths decides visits through seenOnResume. Two branches reach depth 1
+// in different states, so the depth alone must not prune the second.
+func TestClaimSeenOnResume(t *testing.T) {
+	m := Machine[int]{
+		stateID:      func(d int) uint32 { return uint32(d) },
+		seenOnResume: func(int) bool { return false },
+	}
+	x := traversal[int]{machine: m, seen: make(map[int]struct{})}
+	for range 2 {
+		if _, known := x.claim(1, 0); known {
+			t.Fatal("pruned a new state by its depth")
+		}
+	}
+	x = traversal[int]{machine: m, ids: stateIDs{pages: make(map[uint32]*idPage)}}
+	for range 2 {
+		if _, known := x.claim(1, 0); known {
+			t.Fatal("pruned a new state by its depth ID")
+		}
+	}
+}
