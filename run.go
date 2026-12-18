@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
+	"sync"
 	"sync/atomic"
 	"testing/synctest"
 	"time"
@@ -47,12 +48,14 @@ type Run struct {
 	Stop func()
 
 	scenario bool
+	started  bool
 	progress func() bool
 	pending  bool
 	actors   []*Actor
 	locks    []*Mutex
 	conds    []*Cond
 	stopping bool
+	teardown sync.Mutex // serializes Mutex bookkeeping while actors unwind
 	scratch  *State
 	failure  error
 
@@ -98,6 +101,7 @@ type offer struct {
 // Go registers an actor. Actors start together after setup returns. Call
 // Step or Choose before the first operation.
 func (r *Run) Go(fn func(*Actor)) *Actor {
+	r.requireSetup("Go")
 	a := &Actor{exitOnStop: r.scenario, id: len(r.actors), runOwner: r, run: fn, gate: make(chan int)}
 	r.actors = append(r.actors, a)
 	return a
@@ -173,8 +177,18 @@ func (a *Actor) park(o offer) int {
 	return v
 }
 
+// requireSetup panics once the actors have started. The scheduler reads the actor,
+// lock and condition lists without synchronization and sizes waiter sets
+// from the actor count.
+func (r *Run) requireSetup(op string) {
+	if r.started {
+		panic("schedtest: call " + op + " during setup, before the actors start")
+	}
+}
+
 // start launches the registered actors inside the current synctest bubble.
 func (r *Run) start() {
+	r.started = true
 	for _, a := range r.actors {
 		go func() {
 			defer a.published.Store(2)
