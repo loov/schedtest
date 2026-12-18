@@ -99,8 +99,10 @@ func (p *program) scalarCall(name string, c *ast.CallExpr, lhs []ast.Expr) *invo
 	inv := &invocation{name: name}
 	for _, a := range c.Args {
 		arg := p.expr(a)
-		if p.info.Types[a].Value == nil && (arg.kind == shared || arg.x != nil) {
-			p.fail(a, "capture the argument in a local before the operation")
+		// The operation runs when the gate resumes. Shared state may have
+		// changed by then, while locals and constants have not.
+		if arg.readsShared() {
+			p.fail(a, "capture the shared value in a local before the operation")
 		}
 		inv.args = append(inv.args, arg)
 	}
@@ -111,4 +113,9 @@ func (p *program) scalarCall(name string, c *ast.CallExpr, lhs []ast.Expr) *invo
 		inv.results = append(inv.results, p.expr(dst))
 	}
 	return inv
+}
+
+// readsShared reports whether evaluating the operand reads shared state.
+func (v *operand) readsShared() bool {
+	return v != nil && (v.kind == shared || v.x.readsShared() || v.y.readsShared())
 }
