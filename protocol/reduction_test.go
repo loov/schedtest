@@ -1,6 +1,9 @@
 package protocol
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestCheckReduction(t *testing.T) {
 	full := Model[int]{Next: func(s int, n *Steps[int]) {
@@ -76,5 +79,35 @@ func TestReductionWithVariants(t *testing.T) {
 	count, err := m.CheckReduction(0, first, func(a, b int) (int, bool) { return a | b, true })
 	if err != nil || count != 2 {
 		t.Fatal(count, err)
+	}
+}
+
+func TestReductionRepeatedAfterOmitted(t *testing.T) {
+	// The omitted b enables a second a, so the successor after b is
+	// ambiguous without a join function.
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s&1 == 0 {
+			n.Add("a", s|1, true)
+			if s&2 != 0 {
+				n.Add("a", s|1|4, true)
+			}
+		}
+		if s&2 == 0 {
+			n.Add("b", s|2, true)
+		}
+	}}
+	first := func(s int, n *Steps[int]) {
+		if s&1 == 0 {
+			n.Add("a", s|1, true)
+			if s&2 != 0 {
+				n.Add("a", s|1|4, true)
+			}
+			return
+		}
+		m.Next(s, n)
+	}
+	_, err := m.CheckReduction(0, first, nil)
+	if err == nil || !strings.Contains(err.Error(), "join") {
+		t.Fatal(err)
 	}
 }
