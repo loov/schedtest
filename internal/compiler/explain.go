@@ -31,6 +31,7 @@ func (o Options) Explain(in, out string) (string, error) {
 // describe reports the state and actor declarations the compiler recognizes in
 // file.
 func (s *source) describe(file *ast.File) {
+	worlds := s.worlds(file)
 	for _, decl := range file.Decls {
 		switch d := decl.(type) {
 		case *ast.GenDecl:
@@ -39,7 +40,7 @@ func (s *source) describe(file *ast.File) {
 				if !ok {
 					continue
 				}
-				if s.Native != "" && ts.Name.Name != s.Native {
+				if !worlds[ts.Name.Name] && !marked(d.Doc, "state") && !marked(ts.Doc, "state") {
 					continue
 				}
 				obj := s.info.Defs[ts.Name]
@@ -68,4 +69,47 @@ func (s *source) describe(file *ast.File) {
 			}
 		}
 	}
+}
+
+// worlds names the local types the options and directives select as shared
+// state, so the report leaves out types no actor uses.
+func (s *source) worlds(file *ast.File) map[string]bool {
+	names := map[string]bool{}
+	if s.Native != "" {
+		names[s.Native] = true
+		return names
+	}
+	for name := range strings.SplitSeq(s.State, ",") {
+		names[strings.TrimSpace(name)] = true
+	}
+	local := func(e ast.Expr) {
+		if star, ok := e.(*ast.StarExpr); ok {
+			e = star.X
+		}
+		if id, ok := e.(*ast.Ident); ok {
+			names[id.Name] = true
+		}
+	}
+	for _, decl := range file.Decls {
+		if fn, ok := decl.(*ast.FuncDecl); ok && marked(fn.Doc, "actor") {
+			if fn.Recv != nil {
+				local(fn.Recv.List[0].Type)
+			}
+			for _, p := range fn.Type.Params.List {
+				local(p.Type)
+			}
+		}
+	}
+	for _, doc := range file.Comments {
+		for _, c := range doc.List {
+			if args, ok := strings.CutPrefix(c.Text, "//schedtest:scenario "); ok {
+				for _, arg := range strings.Fields(args) {
+					if typ, _, ok := strings.Cut(arg, "."); ok {
+						names[typ] = true
+					}
+				}
+			}
+		}
+	}
+	return names
 }
