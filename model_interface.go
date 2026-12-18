@@ -20,59 +20,79 @@ type dispatch struct {
 // boxType assigns a shared dispatch table to all boxes of the same Go type.
 func (a *analysis) boxType(i *ssa.MakeInterface) {
 	t := i.X.Type()
-	id := 0
-	for j, impl := range a.tables {
-		if types.Identical(t, impl.typ) {
-			id = j + 1
-			break
-		}
-	}
+	id, _ := a.tableIDs.At(t).(int64)
 	if id == 0 {
 		a.tables = append(a.tables, dispatch{t, map[string]*ssa.Function{}})
-		id = len(a.tables)
+		id = int64(len(a.tables))
+		a.tableIDs.Set(t, id)
 	}
-	a.box[i] = int64(id)
+	a.box[i] = id
+}
+
+// invokeSite is an interface call found while resolving methods.
+type invokeSite struct {
+	call   *ssa.CallCommon
+	caller *ssa.Function
 }
 
 // resolveMethods follows methods invoked through reachable interfaces. A type
-// assertion alone needs no method bodies.
+// assertion alone needs no method bodies. Each round pairs new call sites
+// with every table and earlier sites with new tables only, so every pair
+// is checked once.
 func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string)) []string {
 	var issues []string
-	for {
-		count := len(a.functions)
-		for _, fn := range a.functions {
+	var sites []invokeSite
+	scanned, tables := 0, 0
+	for scanned < len(a.functions) || tables < len(a.tables) {
+		old := len(sites)
+		for _, fn := range a.functions[scanned:] {
 			for _, block := range fn.Blocks {
 				for _, ins := range block.Instrs {
-					call, ok := ins.(ssa.CallInstruction)
-					if !ok || !call.Common().IsInvoke() {
-						continue
-					}
-					c := call.Common()
-					iface := c.Value.Type().Underlying().(*types.Interface)
-					for _, d := range a.tables {
-						if _, done := d.methods[c.Method.Id()]; done || !types.Implements(d.typ, iface) {
-							continue
-						}
-						sel := types.NewMethodSet(d.typ).Lookup(c.Method.Pkg(), c.Method.Name())
-						target := root.Prog.MethodValue(sel)
-						buildPackage(target)
-						d.methods[c.Method.Id()] = target
-						if intrinsic(target) == "syscall.Errno.Error" {
-							continue
-						}
-						if target == nil || len(target.Blocks) == 0 {
-							issues = append(issues, "unsupported external method "+c.Method.Name())
-							continue
-						}
-						visit(target, []string{fn.String()})
+					if call, ok := ins.(ssa.CallInstruction); ok && call.Common().IsInvoke() {
+						sites = append(sites, invokeSite{call.Common(), fn})
 					}
 				}
 			}
 		}
-		if count == len(a.functions) {
-			return issues
+		scanned = len(a.functions)
+		known := tables
+		tables = len(a.tables)
+		for k, site := range sites {
+			from := known
+			if k >= old {
+				from = 0
+			}
+			for j := from; j < tables; j++ {
+				if issue := a.resolve(root, site, j, visit); issue != "" {
+					issues = append(issues, issue)
+				}
+			}
 		}
 	}
+	return issues
+}
+
+// resolve binds the method a call site needs on one dispatch table and
+// visits its body.
+func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit func(*ssa.Function, []string)) string {
+	c := site.call
+	d := a.tables[table]
+	iface := c.Value.Type().Underlying().(*types.Interface)
+	if _, done := d.methods[c.Method.Id()]; done || !types.Implements(d.typ, iface) {
+		return ""
+	}
+	sel := types.NewMethodSet(d.typ).Lookup(c.Method.Pkg(), c.Method.Name())
+	target := root.Prog.MethodValue(sel)
+	buildPackage(target)
+	d.methods[c.Method.Id()] = target
+	if intrinsic(target) == "syscall.Errno.Error" {
+		return ""
+	}
+	if target == nil || len(target.Blocks) == 0 {
+		return "unsupported external method " + c.Method.Name()
+	}
+	visit(target, []string{site.caller.String()})
+	return ""
 }
 
 // An interface word encodes its dynamic value by range, so the word alone
