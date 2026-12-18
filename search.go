@@ -231,12 +231,21 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		x.depth = 0
 		x.sites = x.sites[:0]
 		var err error
-		synctest.Test(t, func(t *testing.T) {
-			defer catchPanic(&err)
-			r := &Run{scratch: &scratch}
-			err = x.run(r, opts.MaxSteps, setup)
-			needsStop = needsStop || r.nativeWait && r.Stop == nil
-		})
+		func() {
+			// synctest panics if goroutines outlive the path. Keep the
+			// path's own failure, or report the leak with the schedule.
+			defer func() {
+				if v := recover(); v != nil && err == nil {
+					err = fmt.Errorf("goroutines still blocked after the path ended; unblock them in Run.Stop: %v", v)
+				}
+			}()
+			synctest.Test(t, func(t *testing.T) {
+				defer catchPanic(&err)
+				r := &Run{scratch: &scratch}
+				err = x.run(r, opts.MaxSteps, setup)
+				needsStop = needsStop || r.nativeWait && r.Stop == nil
+			})
+		}()
 		x.States = len(x.seen) + len(x.costs)
 		// Release large buffers between runs.
 		if cap(scratch.buf) > 1<<20 {
