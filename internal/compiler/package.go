@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,17 +42,8 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 	// Compare files rather than paths, since go list reports the package
 	// directory with symlinks resolved.
 	dst, _ := os.Stat(out)
-	// The generated file belongs to the package under test, so an external
-	// test package cannot use its declarations.
-	for _, base := range pkg.XTestGoFiles {
-		name := filepath.Join(pkg.Dir, base)
-		data, err := os.ReadFile(name)
-		if err != nil {
-			return nil, "", err
-		}
-		if bytes.HasPrefix(data, []byte("//schedtest:")) || bytes.Contains(data, []byte("\n//schedtest:")) {
-			return nil, "", fmt.Errorf("schedgen: %s: external test packages cannot hold //schedtest: directives; move them to a test file of the package", name)
-		}
+	if err := externalDirectives(pkg); err != nil {
+		return nil, "", err
 	}
 	if tests {
 		pkg.GoFiles = append(pkg.GoFiles, pkg.TestGoFiles...)
@@ -74,4 +64,23 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 		return nil, "", fmt.Errorf("schedgen: no Go sources in %s", pkg.Dir)
 	}
 	return files, pkg.Dir, nil
+}
+
+// externalDirectives rejects directives in external test files. The
+// generated file belongs to the package under test, so an external test
+// package cannot use its declarations, and generation would ignore them.
+// It reads directives as the overlay does, so text in string literals does
+// not count and a detached directive does.
+func externalDirectives(pkg gosource.Package) error {
+	for _, base := range pkg.XTestGoFiles {
+		name := filepath.Join(pkg.Dir, base)
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		if gen, native, err := directives(name, data); gen || native || err != nil {
+			return fmt.Errorf("schedgen: %s: external test packages cannot hold //schedtest: directives; move them to a test file of the package", name)
+		}
+	}
+	return nil
 }

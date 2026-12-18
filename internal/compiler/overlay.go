@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loov/schedtest"
@@ -116,7 +117,10 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 // needsOverlay inspects package tests for generated plans and native wrappers.
 func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 	var custom, conflict bool
-	for _, base := range pkg.TestGoFiles {
+	// Generation reads the package files and its internal tests. Native
+	// rewrites apply to test files only.
+	for i, base := range slices.Concat(pkg.TestGoFiles, pkg.GoFiles) {
+		test := i < len(pkg.TestGoFiles)
 		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
 		if err != nil {
 			return false, false, err
@@ -131,18 +135,10 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 			return false, false, err
 		}
 		generate = generate || gen
-		native = native || nat
+		native = native || nat && test
 	}
-	// Generation and native rewrites type-check the package with its
-	// internal tests only, so directives in external tests would be ignored.
-	for _, base := range pkg.XTestGoFiles {
-		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
-		if err != nil {
-			return false, false, err
-		}
-		if gen, nat, _ := directives(base, data); gen || nat {
-			return false, false, fmt.Errorf("%s: schedtest directives are unsupported in external test packages", filepath.Join(pkg.Dir, base))
-		}
+	if err := externalDirectives(pkg); err != nil {
+		return false, false, err
 	}
 	generate = generate && !custom
 	if generate && conflict {

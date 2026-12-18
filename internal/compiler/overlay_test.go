@@ -208,6 +208,42 @@ func Fill(s *schedtest.Scenario) {}
 	}
 }
 
+// TestExternalTestDirectiveScan checks that the overlay and the generator
+// read external test files alike: a directive in a string literal does not
+// count, and a detached one is rejected.
+func TestExternalTestDirectiveScan(t *testing.T) {
+	const scenario = "package box\nimport (\"testing\"; \"github.com/loov/schedtest\")\n//schedtest:scenario Fill Box.put*2\nfunc TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }\n"
+	for _, tt := range []struct{ internal, xtest, want string }{
+		{scenario, "package box_test\nconst doc = `\n//schedtest:scenario Q Box.put\n`\n", ""},
+		{scenario, "package box_test\n//schedtest:scenario\n\nfunc Fill() {}\n", "external test"},
+		{"package box\n", "package box_test\n//schedtest:scenario\n\nfunc Fill() {}\n", "external test"},
+	} {
+		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.internal, "doc_test.go": tt.xtest})
+		_, _, overlayErr := TestOverlay(".", t.TempDir(), false)
+		genErr := (Options{Tests: true}).Generate(".", DefaultOutput)
+		for _, err := range []error{overlayErr, genErr} {
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+				t.Errorf("%q: %v", tt.xtest, err)
+			}
+		}
+	}
+}
+
+// TestOverlayPackageDirectives checks that a scenario declared in a
+// non-test file is generated for the test build.
+func TestOverlayPackageDirectives(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"box.go": overlayBox + "\n//schedtest:scenario Fill Box.put*2\n",
+		"box_test.go": `package box
+import ("testing"; "github.com/loov/schedtest")
+func TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }
+`,
+	})
+	if out, err := testOverlay(t); err != nil {
+		t.Fatal(err, out)
+	}
+}
+
 // TestOverlayTrackedSymmetry runs a generated plan whose interchangeable
 // actors write an index-tracked array, with rollback audit and symmetry.
 func TestOverlayTrackedSymmetry(t *testing.T) {
