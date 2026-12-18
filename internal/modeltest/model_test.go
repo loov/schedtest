@@ -2,6 +2,8 @@ package modeltest
 
 import (
 	"errors"
+	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strings"
@@ -178,8 +180,14 @@ func TestOverlappingCallbacks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	src, err := os.ReadFile("model_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _, _ := strings.Cut(string(src), "s.Invariant(func() bool { return count < 2 })")
+	want := fmt.Sprintf("invariant failed at model_test.go:%d", strings.Count(before, "\n")+1)
 	_, err = m.Explore(schedtest.Options{})
-	if err == nil || !strings.Contains(err.Error(), "invariant failed at model_test.go:171") {
+	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatal(err)
 	}
 }
