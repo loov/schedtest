@@ -30,6 +30,7 @@ func FuzzActorSchedules(f *testing.F) {
 		src := fmt.Sprintf(`package probe
  import "github.com/loov/schedtest"
  const variant=11
+ const quarter=0.25
  type Buffer struct{Values [%d]int;Next int}
  //schedtest:atomic
  func(w *Buffer)bias(i int)int{if i==0{return 1};return w.Next}
@@ -41,33 +42,81 @@ func FuzzActorSchedules(f *testing.F) {
  %s
  if !a.Step("write"){return}
  %s
- if %s{%s=old %s (n+1)}
+ if %s{%s=old %s (n+int(quarter*4))}
  w.Next=n
  }
  //schedtest:scenario Queue Put*2
  `, size, load, extra, condition, store, op)
-		generated, err := compile("actors.go", []byte(src))
-		if err != nil {
-			t.Fatal(err)
-		}
-		dir := t.TempDir()
-		root, err := filepath.Abs("../..")
-		if err != nil {
-			t.Fatal(err)
-		}
-		mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
-		for name, content := range map[string]string{"go.mod": mod, "actors.go": src, DefaultOutput: string(generated), "probe_test.go": oracle} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
-				t.Fatal(err)
-			}
-		}
-		cmd := exec.Command("go", "test", "-mod=mod", "-count=1", ".")
-		cmd.Dir = dir
-		if data, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("%v\n%s\n%s", err, data, src)
-		}
+		runProbe(t, src, oracle)
 	})
 }
+
+// runProbe generates code for src and runs test against it in a temporary
+// module.
+func runProbe(t *testing.T, src, test string) {
+	generated, err := compile("actors.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
+	for name, content := range map[string]string{"go.mod": mod, "actors.go": src, DefaultOutput: string(generated), "probe_test.go": test} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command("go", "test", "-mod=mod", "-count=1", ".")
+	cmd.Dir = dir
+	if data, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s\n%s", err, data, src)
+	}
+}
+
+// FuzzChannelSchedules compares a generated channel scenario with the
+// interpreted model of the same Go source. Both must agree on whether some
+// schedule breaks the invariant.
+func FuzzChannelSchedules(f *testing.F) {
+	f.Add(uint8(0), uint8(0))
+	f.Add(uint8(1), uint8(1))
+	f.Add(uint8(2), uint8(2))
+	f.Add(uint8(3), uint8(0))
+	f.Fuzz(func(t *testing.T, shape, limit uint8) {
+		receive := []string{"x = <-ch", "select{case v := <-ch: x = v\ndefault: x = -1}"}[shape%2]
+		src := fmt.Sprintf(`package probe
+ import "github.com/loov/schedtest"
+ const quarter = 0.25
+ const step int = 3
+ //schedtest:scenario
+ func Pipe(s *schedtest.Scenario){
+ ch := make(chan int, %d)
+ var got, sent int
+ s.Go("send", func(a *schedtest.Actor){ ch <- int(quarter*4); sent++; ch <- step; sent++ })
+ s.Go("recv", func(a *schedtest.Actor){
+ x := 0
+ %s
+ got = x
+ })
+ s.Invariant(func() bool { return got != %d || sent == 2 })
+ }
+ `, 1+shape/2%2, receive, []int{-1, 1, 3, 7}[limit%4])
+		runProbe(t, src, channelOracle)
+	})
+}
+
+const channelOracle = `package probe
+import ("testing";"github.com/loov/schedtest")
+func TestPipe(t *testing.T){
+ m, err := schedtest.Compile(Pipe)
+ if err != nil { t.Fatal(err) }
+ _, want := m.Explore(schedtest.Options{})
+ _, got := newPipe().Explore(schedtest.Options{})
+ if (got == nil) != (want == nil) { t.Fatalf("generated %v, model %v", got, want) }
+}
+`
 
 const oracle = `package probe
 import ("testing";"github.com/loov/schedtest"; "slices")
