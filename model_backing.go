@@ -68,6 +68,8 @@ func (b *backing) cells(n int64, visit func(int64, types.Type)) {
 			visit(i, anyType)
 		}
 	case contextStorage:
+		// A parent is always a built-in context address. Calls into
+		// package context reject a boxed scenario context as parent.
 		visit(ctxParent, opaque)
 		visit(ctxDone, opaque)
 		visit(ctxNext, opaque)

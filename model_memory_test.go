@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"context"
 	"go/types"
 	"math/rand/v2"
 	"slices"
@@ -332,6 +333,35 @@ func TestBackingTypeIdentity(t *testing.T) {
 	y := m.Resume(s, Choice{Actor: 0, Variant: 1})
 	if x != y {
 		t.Fatal("allocation site type distinguishes equal channels", x, y)
+	}
+}
+
+// valueContext is a context implemented by the scenario. Its field keeps a
+// heap object reachable only through the context.
+type valueContext struct {
+	context.Context
+	p *int
+}
+
+// TestBoxedParentContext checks that a context implemented by the
+// scenario cannot become the parent of a built-in context. The collector
+// traces a parent as a plain address and would not relocate a box.
+func TestBoxedParentContext(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		s.Go("a", func(a *Actor) {
+			ctx := context.WithValue(valueContext{context.Background(), new(int)}, valueContext{}, 1)
+			a.Step("x")
+			if ctx.Value(valueContext{}) != 1 {
+				panic("lost value")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(Options{})
+	if err == nil || !strings.Contains(err.Error(), "custom context parent is unsupported") {
+		t.Fatal(err)
 	}
 }
 
