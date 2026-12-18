@@ -324,6 +324,13 @@ func (r *Run) terminal(initial bool) error {
 				}
 				break
 			}
+			if a.variants == 0 && a.poll == nil {
+				// The label belongs to the step before the native wait.
+				if a.label == "" {
+					return fmt.Errorf("%w in a native wait before its first step", Deadlock(i))
+				}
+				return fmt.Errorf("%w in a native wait after %q", Deadlock(i), a.label)
+			}
 			return fmt.Errorf("%w at %q", Deadlock(i), a.label)
 		}
 	}
