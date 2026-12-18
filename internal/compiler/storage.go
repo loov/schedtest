@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -38,6 +39,17 @@ func (p *program) allocate(x *ast.AssignStmt) {
 	if !ok || !p.builtin(call, "make") {
 		p.fail(x, "expected make with constant bounds")
 	}
+	// bound reads a size argument. Group sizes have their own message in
+	// count, which would be misleading here.
+	bound := func(e ast.Expr) int {
+		if v := p.info.Types[e].Value; v != nil && v.Kind() == constant.Int {
+			if n, ok := constant.Int64Val(v); ok && n > 0 && n <= 1<<20 {
+				return int(n)
+			}
+		}
+		p.fail(e, "expected a positive constant allocation bound up to 1048576")
+		return 0
+	}
 	a := allocation{field: id.Name, typ: fmt.Sprintf("%sStorage%d", p.world, len(p.allocations))}
 	switch t := p.info.TypeOf(call).(type) {
 	case *types.Chan:
@@ -46,7 +58,7 @@ func (p *program) allocate(x *ast.AssignStmt) {
 		}
 		a.channel = true
 		if len(call.Args) == 2 && (!p.queued || p.info.Types[call.Args[1]].Value == nil || p.info.Types[call.Args[1]].Value.String() != "0") {
-			a.size = p.count(call.Args[1])
+			a.size = bound(call.Args[1])
 		}
 		a.elem = t.Elem().String()
 	case *types.Slice:
@@ -54,9 +66,9 @@ func (p *program) allocate(x *ast.AssignStmt) {
 			p.fail(x, "expected scalar slice elements")
 		}
 		a.elem = t.Elem().String()
-		a.size = p.count(call.Args[len(call.Args)-1])
+		a.size = bound(call.Args[len(call.Args)-1])
 		if val := p.info.Types[call.Args[1]].Value; val == nil || val.String() != "0" {
-			a.initial = p.count(call.Args[1])
+			a.initial = bound(call.Args[1])
 		}
 	default:
 		p.fail(call, "expected a bounded slice")

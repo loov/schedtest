@@ -97,6 +97,9 @@ func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
 	}
 	for _, x := range lhs {
 		id, ok := x.(*ast.Ident)
+		if ok && id.Name == "_" {
+			p.fail(x, "atomic results cannot be blank; capture each one in a scalar local")
+		}
 		if !ok || !strings.HasPrefix(p.identity(id), "f.") {
 			p.fail(x, "capture atomic results in scalar locals")
 		}
