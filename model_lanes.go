@@ -37,8 +37,11 @@ func (v *Executor) lanes(args []ssa.Value) {
 
 // declareColumn records the layout of one slice with an element per lane.
 func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type) {
-	if n < 2 || first < 0 || first > len(v.actors)-int(n) {
-		panic("invalid actor range in Lanes")
+	if n < 2 {
+		panic(fmt.Sprintf("Lanes needs at least two elements, got %d", n))
+	}
+	if first < 0 || first > len(v.actors)-int(n) {
+		panic(fmt.Sprintf("Lanes actors %d..%d are outside the %d registered actors", first, first+int(n)-1, len(v.actors)))
 	}
 	l := v.indexed
 	if l == nil {
@@ -536,6 +539,8 @@ func (p *program) laneWalk() Machine[ModelState] {
 
 // walkFrom forks the current image for a worker with its own path and undo
 // log. The program lock protects the shared tables, cache and bitmap.
+// Forked walkers also share work, including its step buffers and conflict
+// flags, so every use of work must hold p.mu.
 func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine[ModelState] {
 	path := []laneEntry{{s: root}}
 	var keys [65]int64
@@ -573,9 +578,9 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	m.forkWalk = func(d ModelState) Machine[ModelState] {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		copy := new(image)
-		work.fork(copy, path[d].s)
-		return p.walkFrom(copy, seen, work)
+		next := new(image)
+		work.fork(next, path[d].s)
+		return p.walkFrom(next, seen, work)
 	}
 	m.leave = func(d ModelState) {
 		e := &path[d]
@@ -660,6 +665,9 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		}
 		return s.offer(i)
 	}
+	// Machine.Check promises to run on known states too. This walk is
+	// used only while Check is the model's own state predicate, which
+	// already passed for an equivalent state, so known states skip it.
 	m.Check = func(d ModelState) error {
 		if work.conflict {
 			return fmt.Errorf("actor entry depends on mutable state")
