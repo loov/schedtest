@@ -4,6 +4,10 @@ import "reflect"
 
 // bindEntry keeps the proof about interpreted steps local to the model that
 // provided them. A replacement Check can observe actor positions directly.
+// The other observers need no comparison: Explore refuses a reduction with
+// CheckTransition, Eventually or Responses, Canonical only applies with
+// symmetry, which entry refuses, and the reduction keeps every terminal
+// state, so Terminal sees the same states. Verify relies on the last.
 func (p *program) bindEntry(m *Machine[ModelState]) {
 	original := *m
 	m.entry = func(current Machine[ModelState]) ([]Choice, func(ModelState) bool) {
