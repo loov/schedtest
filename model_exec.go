@@ -682,7 +682,16 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		it := v.backingStore(3, iteratorStorage, nil)
 		v.Store(it, addr)
 		if addr != 0 {
-			v.Store(it+1, v.mapRead(addr, mapAll(addr)))
+			// Next reads only the keys. Values can hold references,
+			// which the collector does not relocate in an iterator.
+			entries := v.values[v.mapRead(addr, mapAll(addr))]
+			if len(entries) > 0 {
+				keys := slices.Clone(entries)
+				for j := 1; j < len(keys); j += 2 {
+					keys[j] = 0
+				}
+				v.Store(it+1, v.pack(keys...))
+			}
 		}
 		return it
 	case *ssa.Next:

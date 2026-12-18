@@ -334,3 +334,33 @@ func TestBackingTypeIdentity(t *testing.T) {
 		t.Fatal("allocation site type distinguishes equal channels", x, y)
 	}
 }
+
+// TestIteratorValues checks that a map iterator saved across a gate does
+// not keep the map's values, which the collector would not relocate.
+func TestIteratorValues(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		var junk *int
+		s.Go("a", func(a *Actor) {
+			if a.Choose("c", 2) == 0 {
+				junk = new(int)
+				junk = nil
+			}
+			m := map[int]*int{1: new(int)}
+			for k := range m {
+				a.Step("x")
+				if k != 1 || junk != nil {
+					panic("lost key")
+				}
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.Resume(m.Initial, Choice{Actor: 0})
+	x := m.Resume(s, Choice{Actor: 0, Variant: 0})
+	y := m.Resume(s, Choice{Actor: 0, Variant: 1})
+	if x != y {
+		t.Fatal("iterator kept stale map values", x, y)
+	}
+}
