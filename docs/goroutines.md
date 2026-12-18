@@ -191,8 +191,10 @@ Plain `go test` runs the source as written, without the inserted steps.
 
 The receiver must be a variable. The method must have a pointer receiver,
 a fixed parameter list and no type parameters. The overlay skips calls
-through method values, helpers and nested callbacks. It leaves the method
-body alone, so Go decides which native waiter runs after a broadcast.
+through method values and helpers. It rejects calls inside nested function
+literals or `go` statements within an actor, and directives in external
+`package x_test` files. It leaves the method body alone, so Go decides
+which native waiter runs after a broadcast.
 
 With `Run.State`, a call records its location, scalar arguments and visible
 scalar locals declared inside the actor. Scalars here are integers,
