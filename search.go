@@ -395,7 +395,8 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 				used++
 			}
 		}
-		if x.opts.Coverage {
+		// Earlier decisions were counted on the run that first took them.
+		if x.opts.Coverage && x.depth == len(x.path)-1 {
 			x.hits[c]++
 		}
 		if c.Actor >= 0 && r.actors[c.Actor].name != "" {

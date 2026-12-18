@@ -445,3 +445,18 @@ func TestNativeRejectsMachineOptions(t *testing.T) {
 		}
 	}
 }
+
+// TestCoverageCountsNewSteps checks that replaying a prefix does not count
+// its choices again. Otherwise the third path would try x/1 twice.
+func TestCoverageCountsNewSteps(t *testing.T) {
+	var paths []string
+	Search(t, func(r *Run) {
+		r.Go(func(a *Actor) {
+			a.Choose("x", 2)
+			a.Choose("x", 2)
+		})
+	}, Options{Coverage: true, Trace: func(path []Choice) { paths = append(paths, fmt.Sprint(path)) }})
+	if got := strings.Join(paths, " "); got != "[0:x/0 0:x/1] [0:x/0 0:x/0] [0:x/1 0:x/0] [0:x/1 0:x/1]" {
+		t.Fatal(got)
+	}
+}
