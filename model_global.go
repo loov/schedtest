@@ -349,6 +349,10 @@ func (v *Executor) initGlobals() {
 				addr := v.allocate(1, init.value.Type())
 				v.Store(addr, v.globalValues[init.global])
 				v.receivers[init.global] = addr
+				if v.receiverWords == nil {
+					v.receiverWords = map[int64]bool{}
+				}
+				v.receiverWords[addr] = true
 			}
 		}
 	}

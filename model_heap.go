@@ -227,16 +227,9 @@ func (p *program) traceKind(t types.Type) traceKind {
 	if k, ok := p.traceKinds[n.Obj()]; ok {
 		return k
 	}
-	k := traceUnderlying
-	switch special(n) {
-	case "sync/atomic.Value":
-		k = traceBox
-	case "sync/atomic.Pointer", "sync.Cond", "sync.Locker", "context.Context", "context.CancelFunc", "context.CancelCauseFunc":
-		k = traceAddress
-	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "time.Time", "time.Timer":
-		k = traceScalar
-	case "github.com/loov/schedtest.Actor", "github.com/loov/schedtest.Scenario":
-		k = traceHandle
+	k, ok := specialKinds[special(n)]
+	if !ok {
+		k = traceUnderlying
 	}
 	p.traceKinds[n.Obj()] = k
 	return k
