@@ -10,6 +10,11 @@ import (
 
 // symmetry sorts a copy of each interchangeable group for the visited key. The
 // scheduler keeps the original actor IDs for replay.
+//
+// The emitted insertion sort costs O(n^2) per state for a group of n actors,
+// and it swaps condition waiters along with frames. Exhaustive search over n
+// interchangeable actors is already exponential in n, so groups stay small.
+// Emit a sort.Interface whose Swap also moves waiters if that changes.
 func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 	var conds []string
 	for _, v := range q.groups[0].actor.fields {
@@ -207,7 +212,9 @@ func (p *program) recordsIndices() bool {
 	return false
 }
 
-// trackField checks whether every actor permits tracking field j by index.
+// trackField checks whether any actor can record its writes to field j by
+// index. Steps of other actors make no Touch calls for the field, which makes
+// the journal rescan it.
 func (q *scenario) trackField(j int) bool {
 	if q.hasAccess() {
 		for _, g := range q.groups {
