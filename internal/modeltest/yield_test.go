@@ -8,8 +8,9 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// retryDelay counts one retry and yields to another goroutine.
-func retryDelay(n *int) { *n++; runtime.Gosched() }
+// retryDelay counts one retry and yields twice, so replacing it with a
+// single scheduling point changes the step count.
+func retryDelay(n *int) { *n++; runtime.Gosched(); runtime.Gosched() }
 
 // TestYield checks the step count with and without a configured yield helper
 // and verifies math/bits results.
@@ -25,14 +26,14 @@ func TestYield(t *testing.T) {
 			}
 		})
 	}
-	for _, cfg := range []schedtest.ModelConfig{{}, {Yield: []string{"modeltest.retryDelay"}}} {
+	for steps, cfg := range map[int]schedtest.ModelConfig{4: {}, 3: {Yield: []string{"modeltest.retryDelay"}}} {
 		m, err := cfg.Compile(setup)
 		if err != nil {
 			t.Fatal(err)
 		}
 		st := m.Search(t, schedtest.Options{})
-		if st.Steps != 3 {
-			t.Fatal(st)
+		if st.Steps != steps {
+			t.Fatal(cfg.Yield, st)
 		}
 	}
 }
