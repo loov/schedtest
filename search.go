@@ -52,7 +52,8 @@ const (
 	// Resume must have no side effects outside its return value.
 	ReductionDynamicOrder
 	// ReductionDPOR backtracks on conflicts. Access must include disabled
-	// actors' guard reads, every variant and reads by safety checks.
+	// actors' guard reads, every variant and reads by safety checks. DPOR
+	// treats Access.Probe as Unknown, so probed steps always backtrack.
 	ReductionDPOR
 	// ReductionEntry runs independent actor starts first in an interpreted
 	// safety search. If an input changes, the search retries without it.
@@ -71,7 +72,7 @@ type Options struct {
 	Auto            bool                // let the machine select a search mode
 	Reduction       Reduction           // how to prune independent orderings
 	Exact           bool                // compare encoded goroutine snapshots
-	Audit           bool                // check encodings or compact rollback
+	Audit           bool                // native: check state keys without pruning; value: check Compact rollback
 	Profile         *Profile            // count work during goroutine replay
 	Iterative       bool                // try each bound from zero through PreemptionBound
 	TimeLimit       time.Duration       // wall-clock budget between steps or paths
@@ -122,7 +123,9 @@ type Stats struct {
 // first error. The failure includes the steps that led to it.
 //
 // Create fresh mutable state in setup. Search temporarily sets GOMAXPROCS
-// to 1, so run these tests serially.
+// to 1, so run these tests serially. Restoring the old value counts as an
+// explicit setting, which turns off the runtime's automatic GOMAXPROCS
+// updates for the rest of the process.
 func Search(t *testing.T, setup func(*Run), opts Options) Stats {
 	t.Helper()
 	opts.commandOptions(true)
