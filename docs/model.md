@@ -282,7 +282,18 @@ other modules require a replacement or a built-in model.
 A global initialized with a scalar constant or `make(chan T, n)` can
 be read in a scenario. The capacity must be constant. An unconditional
 `close` in a simple `init` is supported. The model creates a fresh
-channel per search. It does not execute arbitrary initialization code.
+channel per search. A boolean, integer or string global that no
+initializer writes reads as its zero value. A function global can hold
+a function assigned in `init` or passed from `init` to a one-argument
+setter. The model does not execute arbitrary initialization code, so
+it rejects a global that other initialization code writes, including a
+helper called from `init` or the `init` of a package that imports the
+global's package directly or through others. Each run starts from the
+initialized value, so the model also rejects a global that any other
+function in those packages writes or takes the address of, such as a
+test that sets it before running the scenario or passes it to
+`flag.IntVar`. Writes from packages the model does not load, such as
+the external test package of a scenario in an internal test, go unseen.
 For an error that only needs identity comparisons, list its qualified
 name in `ModelConfig.Sentinels`.
 

@@ -24,6 +24,7 @@ type analysis struct {
 	resliced     [types.UnsafePointer + 1]bool
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
+	scopes       map[*ssa.Package]*initScope
 	functions    []*ssa.Function
 	probes       bool
 	waiters      bool
