@@ -88,8 +88,11 @@ func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
 // Resolve checks each instruction against the current offers. Group
 // members use name[index]. "go" and "timer" select a unique runnable
 // child or callback. Qualify by function ("go:read") and optionally
-// by live instance ("go:read[1]"). Resolve checks up to MaxSteps steps.
-// Use Check to also check termination and progress.
+// by live instance ("go:read[1]"). Resolve takes up to MaxSteps steps
+// and runs the machine's step checks, such as invariants and
+// transitions, after each one. It stops at the first failure and returns
+// the steps taken so far. Use Check to also check termination and
+// progress.
 func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 	return s.execute(m, false)
 }
@@ -197,10 +200,13 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		// in the very same step. A new entry needs a new command.
 		label, n := r.m.Offer(r.state, actor)
 		if n == 0 || len(r.path) > start && r.m.Unstarted != nil && r.m.Unstarted(r.state, actor) {
-			if cmd.kind == runActor && len(r.path) > start {
-				return nil
+			switch {
+			case cmd.kind != runActor:
+				return fmt.Errorf("%q blocked or returned before %q", cmd.actor, cmd.label)
+			case len(r.path) == start:
+				return fmt.Errorf("%q blocked or returned before its first step", cmd.actor)
 			}
-			return fmt.Errorf("%q blocked or returned before %q", cmd.actor, cmd.label)
+			return nil
 		}
 		c := Choice{Actor: actor, Label: label}
 		match := label == cmd.label
@@ -316,8 +322,10 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 		commands: append([]scriptCommand(nil), s.commands...), context: context,
 		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.opts.MaxSteps,
 	}}
+	// Diagnose the steps that ran, then let Reproducer return the
+	// requested replay so the report repeats what the user asked for.
 	r.m.diagnose(f, false)
-	f.requested = r.route // diagnose only the steps that ran
+	f.requested = r.route
 	var history strings.Builder
 	if n := len(r.path); n != 0 {
 		fmt.Fprintf(&history, "\nlast step: %d. %s", n, r.path[n-1])

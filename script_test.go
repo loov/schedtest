@@ -7,6 +7,8 @@ import (
 	"time"
 )
 
+// TestScriptEnd checks that Check reports a deadlock at the end of the
+// script and an Eventually condition that never held, including on a cycle.
 func TestScriptEnd(t *testing.T) {
 	m := Machine[ModelState]{
 		model:  &program{entryLabels: []string{"writer"}},
@@ -38,6 +40,8 @@ func TestScriptEnd(t *testing.T) {
 	}
 }
 
+// TestScriptLimitsAndFairness checks MaxSteps and that a fair cycle still
+// fails Eventually, and that invalid fairness options are rejected.
 func TestScriptLimitsAndFairness(t *testing.T) {
 	m := Machine[ModelState]{
 		model: &program{entryLabels: []string{"work", "exit"}}, Actors: 2,
@@ -88,6 +92,8 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 	}
 }
 
+// TestScriptReplay checks that a script under -schedtest.replay accepts only
+// a replay that matches its steps exactly.
 func TestScriptReplay(t *testing.T) {
 	previous := *replayFlag
 	t.Cleanup(func() { *replayFlag = previous })
@@ -111,6 +117,8 @@ func TestScriptReplay(t *testing.T) {
 	}
 }
 
+// TestScriptReplayClock checks that a replayed clock step must have the
+// scripted delay.
 func TestScriptReplayClock(t *testing.T) {
 	previous := *replayFlag
 	t.Cleanup(func() { *replayFlag = previous })
@@ -125,6 +133,8 @@ func TestScriptReplayClock(t *testing.T) {
 	}
 }
 
+// TestScriptFailureContext checks that a failure names the script command
+// and the unfinished replay, and that an initial fault names no command.
 func TestScriptFailureContext(t *testing.T) {
 	previous := *replayFlag
 	t.Cleanup(func() { *replayFlag = previous })
@@ -152,6 +162,40 @@ func TestScriptFailureContext(t *testing.T) {
 	m.Eventually = func(ModelState) bool { panic("initial fault") }
 	_, err := script.execute(m, true)
 	if err == nil || !strings.Contains(err.Error(), "script initial state") || strings.Contains(err.Error(), "Through(") {
+		t.Fatal(err)
+	}
+}
+
+// TestScriptCommandErrors checks the messages for an actor that cannot run
+// and an actor that offers several alternatives, and that Resolve stops at
+// a failing check.
+func TestScriptCommandErrors(t *testing.T) {
+	variants := 1
+	m := Machine[ModelState]{
+		model: &program{entryLabels: []string{"writer"}}, Actors: 1,
+		Offer: func(s ModelState, i int) (string, int) {
+			if s != 0 {
+				return "", 0
+			}
+			return "write", variants
+		},
+		Resume: func(s ModelState, c Choice) ModelState { return 1 },
+	}
+	var twice Script
+	twice.Run("writer")
+	twice.Run("writer")
+	if _, err := twice.Resolve(m); err == nil || !strings.Contains(err.Error(), `"writer" blocked or returned before its first step`) {
+		t.Fatal(err)
+	}
+	var once Script
+	once.Run("writer")
+	m.Check = func(s ModelState) error { return Violation("checked") }
+	if _, err := once.Resolve(m); !errors.Is(err, Violation("checked")) {
+		t.Fatal(err)
+	}
+	m.Check = nil
+	variants = 2
+	if _, err := once.Resolve(m); err == nil || !strings.Contains(err.Error(), `"writer" requires a choice at "write"`) {
 		t.Fatal(err)
 	}
 }
