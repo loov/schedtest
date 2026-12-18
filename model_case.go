@@ -60,8 +60,14 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
-		if special(t) == "sync.Mutex" || special(t) == "sync.Cond" || special(t) == "time.Time" || special(t) == "time.Timer" {
-			break
+		if name := special(t); name != "" {
+			// The model gives library structs such as sync.Mutex or
+			// atomic.Int64 their own layout, so only their zero value,
+			// which allocate already wrote, has a known encoding.
+			if !x.IsZero() {
+				panic(fmt.Sprintf("case input %s must be the zero value", name))
+			}
+			return
 		}
 		for i := range u.NumFields() {
 			ft := u.Field(i).Type()
