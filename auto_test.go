@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -166,5 +167,43 @@ func TestAutoRejectsUnknownReduction(t *testing.T) {
 	m := workloadMachine[[32]byte](2, 1)
 	if _, err := m.Explore(Options{Auto: true, Reduction: 255}); err == nil {
 		t.Fatal("auto replaced an unknown reduction")
+	}
+}
+
+// TestExplainMatchesExplore checks that Explain reports invalid options
+// exactly when Explore rejects them before it starts a search.
+func TestExplainMatchesExplore(t *testing.T) {
+	m := twoWriters()
+	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
+	for _, o := range []Options{
+		{},
+		{Auto: true},
+		{Verify: true},
+		{Workers: 2},
+		{Workers: 2, MaxRuns: 1},
+		{Schedule: "0,1"},
+		{Exhaustive: true},
+		{Reduction: ReductionPartialOrder},
+		{PreemptionBound: new(1), Iterative: true},
+		{Verify: true, MaxRuns: 1},
+		{Verify: true, Exhaustive: true},
+		{Verify: true, Schedule: "0"},
+		{Verify: true, Workers: 2},
+		{Verify: true, Auto: true, MaxRuns: 1},
+		{Schedule: "x"},
+		{Compact: true},
+		{Symmetry: true},
+		{Iterative: true},
+		{MaxRuns: -1},
+		{Reduction: 255},
+		{Reduction: ReductionPartialOrder, Exhaustive: true},
+	} {
+		st, err := m.Explore(o)
+		_, failed := errors.AsType[*Failure](err)
+		rejected := err != nil && !failed && st == Stats{}
+		mode := m.Explain(o)
+		if invalid := strings.HasPrefix(mode, "invalid options"); invalid != rejected {
+			t.Errorf("%+v: explain %q, explore %v", o, mode, err)
+		}
 	}
 }

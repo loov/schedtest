@@ -2,8 +2,8 @@ package schedtest
 
 import "fmt"
 
-// validate rejects option values that no engine accepts. Every engine calls
-// it through deadline before it starts, and Machine.validate adds the
+// validate rejects option values that no engine accepts. The native search
+// calls it before it starts, and Machine.validate calls it and adds the
 // constraints of value searches.
 func (o Options) validate() error {
 	for _, f := range []struct {

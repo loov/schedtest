@@ -10,9 +10,6 @@ import (
 // Backtracking may skip intermediate states, so it only needs to match
 // terminal outcomes.
 func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
-	if o.MaxRuns > 0 || o.Exhaustive || o.Schedule != "" || o.Workers > 1 {
-		return Stats{}, fmt.Errorf("schedtest: verification requires an unlimited serial value search")
-	}
 	o.Verify = false
 	// outcomes keeps terminal states separate from the full set of visited states.
 	type outcomes struct{ reached, terminal map[Snapshot]bool }
