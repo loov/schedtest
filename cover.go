@@ -83,8 +83,11 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay bool) error {
 	if opts.OnCover != nil {
 		for _, w := range c.hits {
 			i := slices.IndexFunc(m.goals, func(g goal[S]) bool { return g.name == w.Name })
-			w.Path = slices.Clone(w.Path)
-			w.Reduced = m.reduceWitness(w.Path, m.goals[i].holds)
+			// Schedule(nil) means a full search, and gob decodes a
+			// saved empty path as nil. Keep zero-step witnesses
+			// replayable.
+			w.Path = append([]Choice{}, w.Path...)
+			w.Reduced = append([]Choice{}, m.reduceWitness(w.Path, m.goals[i].holds)...)
 			opts.OnCover(w)
 		}
 	}
