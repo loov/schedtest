@@ -13,7 +13,7 @@ type history struct {
 	reads    map[[2]int64]int
 	last     map[int]int
 	locks    map[int64]int
-	releases map[int64]int
+	releases map[int64]int // Cond reacquires a mutex without loading it
 	woken    map[int]int
 	waits    map[int]int
 	signals  map[int64]int
@@ -93,6 +93,9 @@ func (p *program) history(events []Event) []WaitEdge {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.view(0).copyAll()
+	// The replay advances without sealing. Give it its own page buffers so
+	// its dirty pages never reach the cached view's spare buffer.
+	s.writes, s.spareWrites = nil, nil
 	s.log = &history{
 		reads: map[[2]int64]int{}, writes: map[int64]int{}, last: map[int]int{}, locks: map[int64]int{}, releases: map[int64]int{},
 		woken: map[int]int{}, waits: map[int]int{}, signals: map[int64]int{},
@@ -105,9 +108,10 @@ func (p *program) history(events []Event) []WaitEdge {
 			s.log.last[c.Actor] = events[i].Step
 			s.log.after(s.log.woken[c.Actor])
 			delete(s.log.woken, c.Actor)
-			_, n := s.offer(c.Actor)
-			if n <= c.Variant {
-				return nil
+			// The events come from replaying the same machine, so a
+			// choice it no longer offers is a model bug.
+			if _, n := s.offer(c.Actor); c.Variant < 0 || c.Variant >= n {
+				panic(fmt.Sprintf("model: history replay diverged at step %d", events[i].Step))
 			}
 		}
 		s.advance(c)
