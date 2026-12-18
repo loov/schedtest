@@ -87,7 +87,7 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 	m.Eventually = nil
 	invalid.FairActions = nil
 	invalid.WeakFair = true
-	if _, err := invalid.execute(m, true); err == nil || err.Error() != "schedtest: weak fairness requires Eventually" {
+	if _, err := invalid.execute(m, true); err == nil || err.Error() != "schedtest: weak fairness requires Eventually or Responses" {
 		t.Fatal(err)
 	}
 }

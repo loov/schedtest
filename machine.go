@@ -16,32 +16,27 @@ var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[Snapshot comparable] struct {
-	model  *program
-	goals  []goal[Snapshot]
-	native replayFunc
-	// symmetryReason describes the symmetry found when Canonical is set,
-	// or why symmetry is unavailable when Canonical is nil.
-	symmetryReason string
-	// CompiledBlocks counts straight-line register blocks linked by the test overlay.
-	CompiledBlocks int
-	// Eventually must hold at least once on every maximal path.
-	Eventually func(Snapshot) bool
-	// Responses are independent recurring progress obligations.
-	Responses []Response[Snapshot]
-	Initial   Snapshot
-	Actors    int
+	Initial Snapshot
+	Actors  int
 	// Offer returns a label and the number of choices. Zero means the
 	// actor cannot run in this state.
 	Offer func(Snapshot, int) (string, int)
 	// Resume returns the state after one chosen operation.
 	Resume func(Snapshot, Choice) Snapshot
-	// Check runs after every transition, including visits to known states.
+	// Check runs after every transition, including visits to known
+	// states. The lane walk of a compiled scenario skips the scenario's
+	// own Check on known states, which already passed. A Check set by
+	// the caller always runs.
 	Check func(Snapshot) error
 	// CheckTransition checks each step before state merging. Both snapshots
 	// are immutable. Like Check, it must be safe to repeat during replay.
 	CheckTransition func(before Snapshot, choice Choice, after Snapshot) error
 	// Terminal checks for deadlock when no actor can run.
 	Terminal func(Snapshot) error
+	// Eventually must hold at least once on every maximal path.
+	Eventually func(Snapshot) bool
+	// Responses are independent recurring progress obligations.
+	Responses []Response[Snapshot]
 	// Delay offers a positive clock advance after the actor choices.
 	Delay func(Snapshot) time.Duration
 	// ClockAccess covers the deadline guard and effects of a clock jump.
@@ -60,24 +55,34 @@ type Machine[Snapshot comparable] struct {
 	// Unstarted reports whether the actor is still at its initial entry.
 	// Once false it must remain false along that path.
 	Unstarted func(Snapshot, int) bool
-	exchange  []actorRange
 	// Representative selects one actor per equivalent group.
 	Representative func(Snapshot, int) bool
 	// Access must include everything through the next gate. Independent
 	// actions must commute and preserve each other's enabled choices.
-	Access        func(Snapshot, int) Access
-	Mutation      *Mutation[Snapshot] // optional generated in-place transitions
-	bound         *boundObservers[Snapshot]
-	seenOnResume  func(Snapshot) bool
-	stateID       func(Snapshot) uint32
-	instance      uint64 // distinguishes machines whose state IDs are local
-	walkFactory   func(Machine[Snapshot]) Machine[Snapshot]
-	entry         func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
-	startTogether func() bool
-	startConflict func() bool
-	forkWalk      func(Snapshot) Machine[Snapshot]
-	leave         func(Snapshot)
-	storage       func() (int64, int64, int64)
+	Access   func(Snapshot, int) Access
+	Mutation *Mutation[Snapshot] // optional generated in-place transitions
+	// CompiledBlocks reports how many straight-line register blocks the
+	// test overlay linked into this machine. The search does not read it.
+	CompiledBlocks int
+
+	model  *program
+	goals  []goal[Snapshot]
+	native replayFunc
+	// symmetryReason describes the symmetry found when Canonical is set,
+	// or why symmetry is unavailable when Canonical is nil.
+	symmetryReason string
+	exchange       []actorRange
+	bound          *boundObservers[Snapshot]
+	seenOnResume   func(Snapshot) bool
+	stateID        func(Snapshot) uint32
+	instance       uint64 // distinguishes machines whose state IDs are local
+	walkFactory    func(Machine[Snapshot]) Machine[Snapshot]
+	entry          func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
+	startTogether  func() bool
+	startConflict  func() bool
+	forkWalk       func(Snapshot) Machine[Snapshot]
+	leave          func(Snapshot)
+	storage        func() (int64, int64, int64)
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -116,6 +121,14 @@ type traversal[S comparable] struct {
 // Explore runs the machine without a testing handle. Use errors.As to
 // extract a *Failure when a schedule fails. Invalid options can produce
 // an error before the search starts.
+//
+// Stats.States counts distinct states reached by a transition. The
+// initial state counts only if a step returns to it, and the search then
+// expands it a second time. ReductionDPOR instead counts the states it
+// expanded other than the initial state. When a reduction turns out to
+// depend on mutable entry state, or misses a coverage goal, Explore
+// repeats the search without it. Trace and OnCover then see both
+// attempts.
 func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	opts.defaults()
 	if opts.Auto {
@@ -681,7 +694,7 @@ func (m Machine[S]) validateFairness(opts Options) error {
 		}
 	}
 	if (opts.WeakFair || len(opts.FairActions) > 0) && !m.hasProgress() {
-		return fmt.Errorf("schedtest: weak fairness requires Eventually")
+		return fmt.Errorf("schedtest: weak fairness requires Eventually or Responses")
 	}
 	return nil
 }

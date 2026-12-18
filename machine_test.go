@@ -40,6 +40,14 @@ func TestMachineLimits(t *testing.T) {
 	if stats.States != 1 || stats.Steps != 2 || !stats.Complete {
 		t.Fatal(stats)
 	}
+	// The initial state counts once a step returns to it, and is expanded
+	// again then.
+	m.Resume = func(n int, c Choice) int { return 1 - n }
+	stats = m.Search(t, Options{})
+	if stats.States != 2 || stats.Steps != 3 || !stats.Complete {
+		t.Fatal(stats)
+	}
+	m.Resume = func(n int, c Choice) int { return c.Variant + 1 }
 	if _, err := m.Explore(Options{MaxSteps: 1}); err == nil {
 		t.Fatal("missing limit")
 	}
