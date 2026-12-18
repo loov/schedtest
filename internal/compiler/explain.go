@@ -61,7 +61,7 @@ func (s *source) describe(file *ast.File) {
 					continue
 				}
 				for f := range st.Fields() {
-					typ := f.Type().String()
+					typ := types.Unalias(f.Type()).String()
 					if primitiveType[typ] != "" || typ == "sync.Cond" || typ == "sync.Mutex" {
 						continue
 					}

@@ -223,6 +223,40 @@ func TestDeferredUnlockPairing(t *testing.T) {
 	}
 }
 
+// TestLockSpellings checks that a lock reached through parentheses or an
+// alias type lowers like the plain spelling.
+func TestLockSpellings(t *testing.T) {
+	for _, tt := range []struct{ decl, body string }{
+		{"mu sync.Mutex", "w.mu.Lock(); defer (w.mu).Unlock()"},
+		{"mu sync.Mutex", "(w.mu).Lock(); defer w.mu.Unlock()"},
+		{"mu Mutex", "w.mu.Lock(); defer w.mu.Unlock()"},
+		{"mu Mutex", "w.mu.Lock(); w.Count++; w.mu.Unlock()"},
+	} {
+		_, err := compile("actor.go", []byte(`package demo
+ import ("github.com/loov/schedtest"; "sync")
+ type Mutex = sync.Mutex
+ type World struct{ `+tt.decl+`; Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ `+tt.body+`
+ w.Count++
+ }
+ `))
+		if err != nil {
+			t.Errorf("%s %s: %v", tt.decl, tt.body, err)
+		}
+	}
+	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package demo
+ import "sync"
+ type Mutex = sync.Mutex
+ type Box struct{ mu Mutex; n int }
+ func (b *Box) Add(){ b.mu.Lock(); defer b.mu.Unlock(); b.n++ }
+ `))
+	if err != nil || !bytes.Contains(code, []byte("scheduledBoxAdd")) {
+		t.Error(err, string(code))
+	}
+}
+
 // TestRejectLowering checks the diagnostics for actor statements the lowering
 // cannot preserve.
 func TestRejectLowering(t *testing.T) {

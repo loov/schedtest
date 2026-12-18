@@ -120,5 +120,8 @@ func (s *source) locksOnEntry(fn *ast.FuncDecl) bool {
 		return false
 	}
 	t := s.info.TypeOf(sel.X)
-	return t != nil && strings.TrimPrefix(t.String(), "*") == "sync.Mutex"
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	return t != nil && types.Unalias(t).String() == "sync.Mutex"
 }
