@@ -2,8 +2,8 @@ package schedtest
 
 import "testing"
 
-// TestOrbitSet checks that both bitmap keys and oversized keys distinguish
-// unseen lane arrangements from revisits.
+// TestOrbitSet checks that orbit keys distinguish unseen lane arrangements
+// from revisits, including shared IDs past 20 bits.
 func TestOrbitSet(t *testing.T) {
 	var p program
 	set := newOrbitSet()
@@ -18,5 +18,35 @@ func TestOrbitSet(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestOrbitSetOverflow fills the dense shared table. Later shared states
+// fall back to full keys, earlier ones keep their bitmap entries, and
+// neither loses a visit.
+func TestOrbitSetOverflow(t *testing.T) {
+	var p program
+	set := newOrbitSet()
+	// Tuple IDs above the old 20-bit cutoff still use the bitmap.
+	key := []int64{1, 2, 1 << 40}
+	if set.visit(&p, key) || !set.visit(&p, key) || len(set.full) != 0 {
+		t.Fatal("large shared ID left the bitmap")
+	}
+	for shared := range int64(sharedLimit + 2) {
+		key := []int64{1, 2, shared}
+		if set.visit(&p, key) {
+			t.Fatalf("first visit of %d", shared)
+		}
+	}
+	if len(set.full) != 3 {
+		t.Fatalf("%d full keys", len(set.full))
+	}
+	for _, shared := range []int64{0, sharedLimit - 2, sharedLimit, sharedLimit + 1, 1 << 40} {
+		if !set.visit(&p, []int64{1, 2, shared}) {
+			t.Fatalf("lost visit of %d", shared)
+		}
+	}
+	if set.visit(&p, []int64{3, 2, 0}) || len(set.full) != 3 {
+		t.Fatal("new lanes with a known shared ID left the bitmap")
 	}
 }
