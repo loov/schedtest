@@ -68,10 +68,10 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 				return fmt.Errorf("schedtest: %s missed exhaustive failure: %w", name, baseline)
 			}
 			a, b := baseline, err
-			if f, ok := a.(*Failure); ok {
+			if f, ok := errors.AsType[*Failure](a); ok {
 				a = f.Cause
 			}
-			if f, ok := b.(*Failure); ok {
+			if f, ok := errors.AsType[*Failure](b); ok {
 				b = f.Cause
 			}
 			if failureSignature(a) != failureSignature(b) {

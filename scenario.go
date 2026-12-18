@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"runtime"
@@ -116,7 +117,7 @@ func (p Plan[Snapshot]) Replay(t *testing.T, o Options) Stats {
 	}, o)
 	reportRun(t, o, stats, err)
 	if err != nil {
-		if f, ok := err.(*Failure); ok {
+		if f, ok := errors.AsType[*Failure](err); ok {
 			p.diagnose(f, false)
 		}
 		t.Fatal(err)

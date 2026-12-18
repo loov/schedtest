@@ -388,7 +388,7 @@ func switches(path []Choice) int {
 // can be reproduced safely.
 func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 	stats, err := search(t, setup, o)
-	if f, ok := err.(*Failure); ok {
+	if f, ok := errors.AsType[*Failure](err); ok {
 		f.minimize(func(path []Choice) *Failure {
 			if len(path) == 0 {
 				return nil
@@ -397,7 +397,7 @@ func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 			// budgets and search strategy do not apply to one schedule.
 			retry := Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps, Exact: o.Exact}
 			_, err := search(t, setup, retry)
-			failed, _ := err.(*Failure)
+			failed, _ := errors.AsType[*Failure](err)
 			return failed
 		})
 	}
