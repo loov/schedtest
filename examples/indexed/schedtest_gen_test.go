@@ -2,7 +2,10 @@
 
 package indexed
 
-import "github.com/loov/schedtest"
+import (
+	"github.com/loov/schedtest"
+	"strconv"
+)
 
 // latencyWorld holds the shared variables of the scenario.
 type latencyWorld struct {
@@ -54,6 +57,10 @@ func (f *latencyActor0Frame) Run(a *schedtest.Actor, w *latencyWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
+		if f.PC == 0 {
+			id := a.Index()
+			label = "request" + "[" + strconv.Itoa(id-0) + "]"
+		}
 		v := a.Choose(label, n)
 		if v < 0 {
 			return
@@ -184,15 +191,15 @@ func newLatency() schedtest.Plan[latencyState] {
 		case id < 3:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location("request indexed_sched_test.go:22", s.A0[id-0])
+				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:22", s.A0[id-0])
 			case 3:
-				return schedtest.Location("request indexed_sched_test.go:20", s.A0[id-0])
+				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:20", s.A0[id-0])
 			case 4:
-				return schedtest.Location("request indexed_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:19", s.A0[id-0])
 			case 0:
-				return schedtest.Location("request indexed_sched_test.go:17", s.A0[id-0])
+				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:17", s.A0[id-0])
 			}
-			return "request"
+			return "request" + "[" + strconv.Itoa(id-0) + "]"
 		default:
 			panic("invalid actor")
 		}
@@ -200,6 +207,9 @@ func newLatency() schedtest.Plan[latencyState] {
 	offer := func(s *latencyState, id int) (string, int) {
 		switch {
 		case id < 3:
+			if s.A0[id-0].PC == 0 {
+				return "request" + "[" + strconv.Itoa(id-0) + "]", 1
+			}
 			return s.A0[id-0].Offer()
 		default:
 			panic("invalid actor")

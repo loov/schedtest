@@ -337,6 +337,35 @@ func TestBoundedAppend(t *testing.T) {
 	}
 }
 
+// TestMemberLabels checks that group members and unnamed actors started in a
+// loop get the names Scenario.Group and Scenario.Go give them.
+func TestMemberLabels(t *testing.T) {
+	code, err := compile("actors.go", []byte(`package example
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Names(s *schedtest.Scenario){
+ var x int
+ s.Go("first",func(a *schedtest.Actor){x++})
+ s.Group("w",2,func(a *schedtest.Actor){x++})
+ for range 2{s.Go("",func(a *schedtest.Actor){x++})}
+ s.Invariant(func()bool{return x>=0})
+ }
+ `))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`return "w" + "[" + strconv.Itoa(id-1) + "]", 1`,
+		`return "actor" + strconv.Itoa(id), 1`,
+		`label = "w" + "[" + strconv.Itoa(id-1) + "]"`,
+		`return "first"`,
+	} {
+		if !bytes.Contains(code, []byte(want)) {
+			t.Fatal(want, string(code))
+		}
+	}
+}
+
 // TestRejectAmbiguousOrder rejects expressions whose evaluation order the
 // generated steps cannot preserve.
 func TestRejectAmbiguousOrder(t *testing.T) {
@@ -737,7 +766,7 @@ func TestGeneratedCollisions(t *testing.T) {
 // package are rejected rather than ignored.
 func TestExternalTestDirectives(t *testing.T) {
 	dir := module(t, map[string]string{
-		"box.go": "package demo\nimport \"sync\"\ntype Box struct{ mu sync.Mutex; n int }\nfunc(b *Box) Add(){b.mu.Lock();b.n++;b.mu.Unlock()}\n",
+		"box.go":      "package demo\nimport \"sync\"\ntype Box struct{ mu sync.Mutex; n int }\nfunc(b *Box) Add(){b.mu.Lock();b.n++;b.mu.Unlock()}\n",
 		"box_test.go": "package demo_test\n//schedtest:scenario Pair Box.Add*2\n",
 	})
 	err := (Options{Tests: true}).Generate(dir, filepath.Join(dir, DefaultOutput))

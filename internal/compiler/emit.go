@@ -132,12 +132,21 @@ func (p *program) writeAwaitLoop(b *bytes.Buffer, name string) {
 	fmt.Fprintf(b, "\n// Run waits for each operation to become ready before resuming the actor.\nfunc(f *%s) Run(a *schedtest.Actor,w *%s%s){a.Track(f)\n%s", name, p.snapshot(), params, init)
 	fmt.Fprintf(b, ` for f.PC>=0{
  label,_:=f.Offer(%[1]s)
- v:=a.Await(label,func()int{_,n:=f.Offer(%[1]s);return n})
+%[2]s v:=a.Await(label,func()int{_,n:=f.Offer(%[1]s);return n})
  if v<0{return}
  f.Resume(%[1]s,v)
  }
 }
-`, args)
+`, args, p.memberLabel())
+}
+
+// memberLabel emits the statement that names a group member at its entry
+// step, matching the plan's Offer.
+func (p *program) memberLabel() string {
+	if p.member == "" {
+		return ""
+	}
+	return "if f.PC==0{id:=a.Index();label=" + p.member + "}\n"
 }
 
 // writeValue emits state encoding for one world or frame field.
@@ -201,7 +210,7 @@ func(f *%s) Run(a *schedtest.Actor,w *%s){
  a.Track(f)
  for f.PC>=0{
   label,n:=f.Offer()
-  v:=a.Choose(label,n)
+%s  v:=a.Choose(label,n)
   if v<0{return}
   f.Resume(w,v)
  }
@@ -209,7 +218,7 @@ func(f *%s) Run(a *schedtest.Actor,w *%s){
 
 // Resume applies the selected variant and stops at the next gate or return.
 func(f *%s) Resume(w *%s, variant int){
-`, name, p.world, name, p.world)
+`, name, p.world, p.memberLabel(), name, p.world)
 		if p.recordsIndices() {
 			fmt.Fprintf(b, "f.resume(w,variant,nil)}\n\n// resume records indexed writes when the search supplies a journal.\nfunc(f *%s)resume(w *%s,variant int,j *schedtest.Journal){\n", name, p.world)
 		}

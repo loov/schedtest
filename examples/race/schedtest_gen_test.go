@@ -2,7 +2,10 @@
 
 package race
 
-import "github.com/loov/schedtest"
+import (
+	"github.com/loov/schedtest"
+	"strconv"
+)
 
 // pageHitsWorld holds the shared variables of the scenario.
 type pageHitsWorld struct {
@@ -49,6 +52,10 @@ func (f *pageHitsActor0Frame) Run(a *schedtest.Actor, w *pageHitsWorld) {
 	a.Track(f)
 	for f.PC >= 0 {
 		label, n := f.Offer()
+		if f.PC == 0 {
+			id := a.Index()
+			label = "handler" + "[" + strconv.Itoa(id-0) + "]"
+		}
 		v := a.Choose(label, n)
 		if v < 0 {
 			return
@@ -167,13 +174,13 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 		case id < 4:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("handler race_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location("handler"+"["+strconv.Itoa(id-0)+"]"+" race_sched_test.go:19", s.A0[id-0])
 			case 3:
-				return schedtest.Location("handler race_sched_test.go:18", s.A0[id-0])
+				return schedtest.Location("handler"+"["+strconv.Itoa(id-0)+"]"+" race_sched_test.go:18", s.A0[id-0])
 			case 0:
-				return schedtest.Location("handler race_sched_test.go:16", s.A0[id-0])
+				return schedtest.Location("handler"+"["+strconv.Itoa(id-0)+"]"+" race_sched_test.go:16", s.A0[id-0])
 			}
-			return "handler"
+			return "handler" + "[" + strconv.Itoa(id-0) + "]"
 		default:
 			panic("invalid actor")
 		}
@@ -181,6 +188,9 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 	offer := func(s *pageHitsState, id int) (string, int) {
 		switch {
 		case id < 4:
+			if s.A0[id-0].PC == 0 {
+				return "handler" + "[" + strconv.Itoa(id-0) + "]", 1
+			}
 			return s.A0[id-0].Offer()
 		default:
 			panic("invalid actor")

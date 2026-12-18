@@ -125,8 +125,8 @@ type source struct {
 	pkg    *types.Package
 	Options
 	omit      map[string]bool
-	states    []string // type names from -state
-	imports   map[string]string // package path by the name generated code uses
+	states    []string            // type names from -state
+	imports   map[string]string   // package path by the name generated code uses
 	scenarios map[string]ast.Node // generated plans by lowercased name
 	fs        *token.FileSet
 	info      types.Info
@@ -158,7 +158,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	if o.State == "" && o.Omit != "" {
 		return nil, fmt.Errorf("-omit requires -state")
 	}
-	s := source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "time": "time"}, scenarios: map[string]ast.Node{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
+	s := source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "strconv": "strconv", "time": "time"}, scenarios: map[string]ast.Node{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
 	for _, v := range names(o.Omit) {
 		s.omit[v] = false
 	}
