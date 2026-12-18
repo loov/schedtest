@@ -84,7 +84,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 			c.Variant = v
 			if p.parallel {
 				if len(p.path) >= p.opts.MaxSteps {
-					return 0, fmt.Errorf("path longer than %d steps", p.opts.MaxSteps)
+					return 0, pathLimit(p.opts.MaxSteps)
 				}
 				p.path = append(p.path, c)
 			} else if ok, err := p.beginStep(c); !ok {

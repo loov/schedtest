@@ -262,7 +262,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		// A fair cycle may span several shorter cycles. Replay the
 		// full witness even if it exceeds the search depth limit.
 		if len(route) > opts.MaxSteps && !m.hasProgress() {
-			return Stats{}, fmt.Errorf("path longer than %d steps", opts.MaxSteps)
+			return Stats{}, pathLimit(opts.MaxSteps)
 		}
 		err = x.machine.follow(route, &x.stats, &x.path, nil)
 		if err == nil && m.Eventually != nil {
@@ -489,7 +489,7 @@ func (x *traversal[S]) beginStep(c Choice) (bool, error) {
 		return false, nil
 	}
 	if len(x.path) >= x.opts.MaxSteps {
-		return false, fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
+		return false, pathLimit(x.opts.MaxSteps)
 	}
 	x.path = append(x.path, c)
 	x.stats.Steps++
@@ -705,3 +705,8 @@ func (m Machine[S]) validateFairness(opts Options) error {
 	}
 	return nil
 }
+
+// pathLimit reports a path that needs more than MaxSteps steps.
+type pathLimit int
+
+func (n pathLimit) Error() string { return fmt.Sprintf("path longer than %d steps", int(n)) }

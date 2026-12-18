@@ -87,7 +87,7 @@ func (x *traversal[S]) responses(replay bool) (err error) {
 		for _, a := range x.machine.offers(s) {
 			for v := range a.count {
 				if len(x.path) >= x.opts.MaxSteps {
-					return fmt.Errorf("path longer than %d steps", x.opts.MaxSteps)
+					return pathLimit(x.opts.MaxSteps)
 				}
 				c := a.choice
 				c.Variant = v

@@ -512,7 +512,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	}
 	// Lane checks see only the actor closure. Verify compares the
 	// reduced search with the full graph.
-	m.symmetryReason += "; confirm new Lanes declarations with Verify"
+	m.symmetryReason += "; confirm new Lanes declarations with Verify, which checks the declared swaps but not the lane walk"
 	*m = m.Interchangeable(l.first, l.n)
 	m.bindSymmetricWalk(p.laneWalk)
 }

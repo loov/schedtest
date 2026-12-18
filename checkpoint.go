@@ -198,7 +198,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 		return true, nil
 	}
 	if depth >= c.opts.MaxSteps {
-		return false, fmt.Errorf("path longer than %d steps", c.opts.MaxSteps)
+		return false, pathLimit(c.opts.MaxSteps)
 	}
 	canSwitch := preemptible(offered, last)
 	if depth == len(c.Frames) {
