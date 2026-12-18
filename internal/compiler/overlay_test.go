@@ -179,13 +179,13 @@ func TestX(t *testing.T) {
 // declarations.
 func TestNativeImportNames(t *testing.T) {
 	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package example
- import ("context"; "sync"; "time")
- var dep0, dep2 = 1, 2
+ import (ctx "context"; "sync"; "time")
+ var context = 1
  type Box struct{m sync.Mutex; d time.Duration}
  func(b *Box) Wait(d time.Duration){b.m.Lock();defer b.m.Unlock();b.d=d}
- func(b *Box) Ctx(c context.Context){b.m.Lock();defer b.m.Unlock();_=c}
+ func(b *Box) Ctx(c ctx.Context){b.m.Lock();defer b.m.Unlock();_=c}
  `))
-	if err != nil || !strings.Contains(string(code), `"time"`) || !strings.Contains(string(code), `"context"`) {
+	if err != nil || !strings.Contains(string(code), `"time"`) || !strings.Contains(string(code), `context2 "context"`) {
 		t.Fatal(err, string(code))
 	}
 }

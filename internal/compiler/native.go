@@ -13,8 +13,6 @@ import (
 func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 	count := 0
 	var body bytes.Buffer
-	imports := map[string]string{}
-	deps := 0
 	for _, d := range file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
 		if !ok || fn.Recv == nil || fn.Body == nil || len(fn.Body.List) == 0 || !fn.Name.IsExported() {
@@ -36,25 +34,6 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 		if sig.Variadic() || named.TypeArgs().Len() > 0 {
 			s.fail(fn, "native wrappers require non-generic, non-variadic methods")
 		}
-		qualify := func(pkg *types.Package) string {
-			if pkg == obj.Pkg() {
-				return ""
-			}
-			if pkg.Path() == "github.com/loov/schedtest" {
-				return "schedtest"
-			}
-			if imports[pkg.Path()] == "" {
-				// Import names share the package scope with its
-				// declarations, so skip names the package uses.
-				name := fmt.Sprintf("dep%d", deps)
-				for deps++; s.pkg.Scope().Lookup(name) != nil; deps++ {
-					name = fmt.Sprintf("dep%d", deps)
-				}
-				imports[pkg.Path()] = name
-				fmt.Fprintf(b, "import %s %q\n", name, pkg.Path())
-			}
-			return imports[pkg.Path()]
-		}
 		count++
 		wrapper := "scheduled" + upperFirst(s.Native) + fn.Name.Name
 		if s.report != nil {
@@ -65,14 +44,14 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 		for i := range sig.Params().Len() {
 			name := fmt.Sprintf("arg%d", i)
 			args = append(args, name)
-			fmt.Fprintf(&body, ",%s %s", name, types.TypeString(sig.Params().At(i).Type(), qualify))
+			fmt.Fprintf(&body, ",%s %s", name, types.TypeString(sig.Params().At(i).Type(), s.qualify))
 		}
 		body.WriteString(")(")
 		for i := range sig.Results().Len() {
 			if i > 0 {
 				body.WriteString(",")
 			}
-			body.WriteString(types.TypeString(sig.Results().At(i).Type(), qualify))
+			body.WriteString(types.TypeString(sig.Results().At(i).Type(), s.qualify))
 		}
 		fmt.Fprintf(&body, "){defer a.Enter(%q,", s.Native+"."+fn.Name.Name)
 		var encoded bytes.Buffer
