@@ -581,21 +581,42 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 // checkValue rejects snapshot fields that could share mutable data between
 // branches.
 func checkValue(t reflect.Type) error {
+	path, bad := unsupportedField(t)
+	switch {
+	case bad == nil:
+		return nil
+	case path == "":
+		return fmt.Errorf("schedtest: unsupported snapshot type %s", bad)
+	}
+	return fmt.Errorf("schedtest: unsupported snapshot type %s in field %s", bad, path)
+}
+
+// unsupportedField returns the first type in t that checkValue rejects and
+// its field path.
+func unsupportedField(t reflect.Type) (string, reflect.Type) {
 	switch t.Kind() {
 	case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "", nil
 	case reflect.Array:
-		return checkValue(t.Elem())
+		path, bad := unsupportedField(t.Elem())
+		return joinField("[]", path), bad
 	case reflect.Struct:
 		for f := range t.Fields() {
-			f := f
-			if err := checkValue(f.Type); err != nil {
-				return fmt.Errorf("%s: %w", f.Name, err)
+			if path, bad := unsupportedField(f.Type); bad != nil {
+				return joinField(f.Name, path), bad
 			}
 		}
-	default:
-		return fmt.Errorf("schedtest: unsupported snapshot type %s", t)
+		return "", nil
 	}
-	return nil
+	return "", t
+}
+
+// joinField appends a nested field path, as in Rows[].Pointer.
+func joinField(parent, path string) string {
+	if path != "" && path[0] != '[' {
+		return parent + "." + path
+	}
+	return parent + path
 }
 
 // claim records a visited key and returns the remaining sleep set and whether
