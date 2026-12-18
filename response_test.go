@@ -69,3 +69,30 @@ func TestOptionalRecovery(t *testing.T) {
 		t.Fatal("cycle replay passed")
 	}
 }
+
+// TestResponsesShareWalk checks every response in one walk of the state
+// space and leaves the machine's Eventually in place.
+func TestResponsesShareWalk(t *testing.T) {
+	resumes := 0
+	m := Machine[int]{Actors: 1, Offer: func(s, i int) (string, int) {
+		if s < 5 {
+			return "move", 1
+		}
+		return "", 0
+	}, Resume: func(s int, c Choice) int { resumes++; return s + 1 }}
+	never := func(int) bool { return false }
+	count := func(n int) int {
+		m.Responses = nil
+		for i := range n {
+			m.Responses = append(m.Responses, Response[int]{string(rune('a' + i)), never, never})
+		}
+		resumes = 0
+		if _, err := m.Explore(Options{}); err != nil {
+			t.Fatal(err)
+		}
+		return resumes
+	}
+	if one, three := count(1), count(3); one != three {
+		t.Fatal(one, three)
+	}
+}
