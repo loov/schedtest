@@ -240,6 +240,13 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	if s.failure != "" {
 		return
 	}
+	// Invariant reads stay in the stepping actor's access set. Order
+	// reductions need them to keep both orders of steps that commute on
+	// memory but pass through different states for the invariant. The
+	// replay history leaves them out, since the actor did not read them.
+	log := s.log
+	s.log = nil
+	defer func() { s.log = log }()
 	for i, fn := range s.checks {
 		v := Executor{image: s, t: new(thread), check: true}
 		v.invoke(fn)
