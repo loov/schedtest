@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/gob"
+	"errors"
 	"fmt"
 	"sync/atomic"
 )
@@ -14,7 +15,8 @@ var checkpointProcess = rand.Text()
 // Checkpoint saves an unfinished serial search. Use an ID that identifies
 // the model, checks and configuration. To continue, reuse the checkpoint
 // with a fresh time or path budget. Only one search may use it at a time;
-// a second concurrent search returns an error.
+// a second concurrent search, MarshalBinary or UnmarshalBinary returns an
+// error. Pass it by pointer; go vet reports copies.
 //
 // A checkpoint of a generated or hand-written Machine can be saved with
 // MarshalBinary and resumed in another process. A checkpoint of an
@@ -63,6 +65,10 @@ func (c *Checkpoint) Done() bool { return c.data.Completed }
 // MarshalBinary serializes the DFS stack and exact visited keys. Only
 // use checkpoints from a trusted source with the same model version.
 func (c *Checkpoint) MarshalBinary() ([]byte, error) {
+	if err := c.claim(); err != nil {
+		return nil, err
+	}
+	defer c.busy.Store(false)
 	if c.data.Failed {
 		return nil, fmt.Errorf("schedtest: failed checkpoint cannot be saved")
 	}
@@ -73,6 +79,10 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 
 // UnmarshalBinary restores a checkpoint into a handle with the same ID.
 func (c *Checkpoint) UnmarshalBinary(b []byte) error {
+	if err := c.claim(); err != nil {
+		return err
+	}
+	defer c.busy.Store(false)
 	var d frontier
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&d); err != nil {
 		return err
@@ -86,6 +96,14 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 		return fmt.Errorf("schedtest: incompatible checkpoint")
 	}
 	c.data = d
+	return nil
+}
+
+// claim takes the checkpoint for one search or serialization.
+func (c *Checkpoint) claim() error {
+	if !c.busy.CompareAndSwap(false, true) {
+		return fmt.Errorf("schedtest: checkpoint %q is in use by another search", c.ID)
+	}
 	return nil
 }
 
@@ -118,8 +136,8 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	} else if cp.ID == "" {
 		return nil, fmt.Errorf("schedtest: checkpoint requires a model ID")
 	}
-	if !cp.busy.CompareAndSwap(false, true) {
-		return nil, fmt.Errorf("schedtest: checkpoint %q is in use by another search", cp.ID)
+	if err := cp.claim(); err != nil {
+		return nil, err
 	}
 	defer func() {
 		if err != nil {
@@ -162,10 +180,11 @@ func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
 	c := campaign[S]{traversal: x, frontier: &cp.data}
 	if !c.Completed {
 		// A panic can leave a branch half explored. Allow
-		// resumption only after the visit returns.
+		// resumption only after the visit returns. The storage limit
+		// stops before the step's state is recorded, like a budget.
 		c.Failed = true
-		c.Completed, err = c.visitBudget(x.machine.Initial, -1, 0)
-		c.Failed = err != nil
+		c.Completed, err = c.visitBudget(x.machine.Initial, -1, 0, 0)
+		c.Failed = err != nil && !errors.Is(err, ErrStorageLimit)
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil
 	x.stats.BoundComplete = x.opts.PreemptionBound != nil && *x.opts.PreemptionBound >= 0 && c.Completed && err == nil
@@ -183,8 +202,9 @@ func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 }
 
 // visitBudget replays the saved prefix without charging for it and explores
-// new branches until the budget runs out.
-func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
+// new branches until the budget runs out. key folds the path for the seeded
+// shuffle, see mixChoice.
+func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, error) {
 	depth := len(c.path)
 	c.offers = c.machine.appendOffers(c.offers[:0], state)
 	offered := c.offers
@@ -210,7 +230,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 				hits[a.choice] = c.Hits[c.coverageKey(state, a.choice)]
 			}
 		}
-		c.opts.order(offered, c.opts.pathKey(c.path), hits)
+		c.opts.order(offered, key, hits)
 		// Once the parent has copied its offers we can reuse the scratch
 		// space in the child. Keep each cursor's own choices for replay.
 		if depth == cap(c.Frames) {
@@ -249,7 +269,9 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 		if !resume {
 			c.stats.Steps++
 			if c.opts.Coverage {
-				c.Hits[c.coverageKey(state, choice)]++
+				// Count every variant of a wide entry under the
+				// entry that order reads.
+				c.Hits[c.coverageKey(state, a.Choice)]++
 			}
 			if err := c.machine.checkStep(state, choice, next); err != nil {
 				return false, err
@@ -259,7 +281,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int) (bool, error) {
 		}
 		if known {
 			c.finish()
-		} else if ok, err := c.visitBudget(next, choice.Actor, cost); !ok || err != nil {
+		} else if ok, err := c.visitBudget(next, choice.Actor, cost, mixChoice(key, choice)); !ok || err != nil {
 			return false, err
 		}
 		c.path = c.path[:depth]

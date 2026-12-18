@@ -400,7 +400,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		// Earlier decisions were counted on the run that first took them.
 		if x.opts.Coverage && x.depth == len(x.path)-1 {
-			x.hits[c]++
+			x.hits[d.choices[d.pick].choice]++
 		}
 		if c.Actor >= 0 && r.actors[c.Actor].name != "" {
 			for len(x.sites) <= x.depth {
