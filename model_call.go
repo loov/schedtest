@@ -587,7 +587,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		label := a[1]
 		fn := a[len(a)-1]
 		if name == "schedtest.Scenario.Go" && v.text[label] == "" {
-			label = v.str(fmt.Sprintf("actor%d", len(v.actors)))
+			label = v.str(fmt.Sprintf("actor%d", len(v.actors)-len(v.setupChildren)))
 		}
 		if fn == 0 {
 			panic("nil actor")

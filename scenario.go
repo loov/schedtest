@@ -16,7 +16,10 @@ type Scenario struct{ *Run }
 
 // Go registers an actor. Every actor waits at a step with its name before
 // fn runs, so the scheduler decides when it starts. An empty name becomes
-// actor0, actor1 and so on, by registration order.
+// actorN, where N counts the actors registered before it. Goroutines that
+// setup starts with a go statement do not count. The default name is not
+// checked against other names, so avoid naming actors actorN yourself;
+// a Script reports such a name as ambiguous.
 func (s *Scenario) Go(name string, fn func(*Actor)) {
 	if name == "" {
 		name = fmt.Sprintf("actor%d", len(s.actors))
