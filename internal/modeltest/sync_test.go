@@ -122,3 +122,25 @@ func TestMisuse(t *testing.T) {
 		})
 	}
 }
+
+// TestUncontendedWriteLock counts the steps of a write lock that no other
+// actor holds or waits for. Arriving takes a step of its own so readers
+// can still slip in first, but a writer that then finds the lock free
+// acquires it at once, as Go does, instead of queuing in a third step.
+func TestUncontendedWriteLock(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.RWMutex
+		n := 0
+		s.Go("writer", func(*schedtest.Actor) {
+			mu.Lock()
+			n++
+			mu.Unlock()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Search(t, schedtest.Options{}); got.Steps != 2 {
+		t.Fatal(got)
+	}
+}
