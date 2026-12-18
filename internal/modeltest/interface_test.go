@@ -5,7 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -123,6 +126,14 @@ func TestBuiltinValueFailures(t *testing.T) {
 				v.Store(fmt.Errorf("b: %w", io.EOF))
 			})
 		}},
+		{"inconsistent atomic.Value", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				// The two deadline errors have different Go types.
+				var v atomic.Value
+				v.Store(context.DeadlineExceeded)
+				v.Store(os.ErrDeadlineExceeded)
+			})
+		}},
 		{"method Error of a built-in error", func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				var e texter = errors.New("boom")
@@ -139,4 +150,88 @@ func TestBuiltinValueFailures(t *testing.T) {
 			t.Errorf("want %q, got %v", tc.want, err)
 		}
 	}
+}
+
+// TestLockerInInterfaces checks that a *sync.Mutex held as sync.Locker
+// keeps its dynamic type when it moves to another interface or is
+// asserted, and still works as a Cond's lock.
+func TestLockerInInterfaces(t *testing.T) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		s.Go("", func(*schedtest.Actor) {
+			var l sync.Locker = &mu
+			if m, ok := l.(*sync.Mutex); !ok || m != &mu {
+				panic("Locker to *sync.Mutex")
+			}
+			if _, ok := l.(context.Context); ok {
+				panic("Locker to context.Context")
+			}
+			var x any = l
+			if m, ok := x.(*sync.Mutex); !ok || m != &mu {
+				panic("any to *sync.Mutex")
+			}
+			back, ok := x.(sync.Locker)
+			if !ok || back != l {
+				panic("any to sync.Locker")
+			}
+			c := sync.NewCond(back)
+			mu.Lock()
+			c.Signal()
+			mu.Unlock()
+		})
+	}, schedtest.Options{})
+}
+
+// TestLockerFailureText checks that a Locker printed by Fatal names its
+// dynamic type.
+func TestLockerFailureText(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		s.Go("", func(a *schedtest.Actor) {
+			var l sync.Locker = &mu
+			a.Fatal(l)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "(*sync.Mutex)") {
+		t.Fatalf("expected (*sync.Mutex) in the failure, got %v", err)
+	}
+}
+
+type timeouter interface{ Timeout() bool }
+
+// TestInterfaceWordKinds asserts every representation of an interface
+// word against the interfaces and concrete types that tell them apart.
+func TestInterfaceWordKinds(t *testing.T) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		s.Go("", func(*schedtest.Actor) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var l sync.Locker = &mu
+			values := []any{nil, 1, errors.New("e"), fmt.Errorf("w: %w", io.EOF), io.EOF, context.DeadlineExceeded, os.ErrDeadlineExceeded, context.Background(), ctx, l}
+			want := []int{0, 0, 1, 1, 1, 5, 5, 2, 2, 8}
+			for i, x := range values {
+				got := 0
+				if _, ok := x.(error); ok {
+					got |= 1
+				}
+				if _, ok := x.(context.Context); ok {
+					got |= 2
+				}
+				if _, ok := x.(timeouter); ok {
+					got |= 4
+				}
+				if _, ok := x.(*sync.Mutex); ok {
+					got |= 8
+				}
+				if got != want[i] {
+					panic("value " + strconv.Itoa(i) + ": got " + strconv.Itoa(got))
+				}
+			}
+		})
+	}, schedtest.Options{})
 }

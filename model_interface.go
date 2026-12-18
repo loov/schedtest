@@ -13,16 +13,15 @@ type dispatch struct {
 	methods map[string]*ssa.Function
 }
 
-// boxType assigns a shared dispatch table to all boxes of the same Go type.
-func (a *analysis) boxType(i *ssa.MakeInterface) {
-	t := i.X.Type()
+// table returns the dispatch table shared by all boxes of the Go type t.
+func (a *analysis) table(t types.Type) int64 {
 	id, _ := a.tableIDs.At(t).(int64)
 	if id == 0 {
 		a.tables = append(a.tables, dispatch{t, map[string]*ssa.Function{}})
 		id = int64(len(a.tables))
 		a.tableIDs.Set(t, id)
 	}
-	a.box[i] = id
+	return id
 }
 
 // invokeSite is an interface call found while resolving methods.
@@ -99,8 +98,11 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 //	-stackBase <= x < 0       package error variable such as io.EOF, or the
 //	                          Background and TODO contexts
 //	x == 0                    nil
-//	x > 0                     heap address of a built-in context, or of a
-//	                          *sync.Mutex held as sync.Locker
+//	x > 0                     heap address of a built-in context
+//
+// A sync.Locker holds the *sync.Mutex address itself, which sync.Cond
+// stores as its lock. lockerBox gives it a box as soon as it moves to
+// another interface type, so a Locker word never reaches kindOf.
 type wordKind uint8
 
 const (
@@ -142,6 +144,11 @@ var (
 	wrapError   = methodSet("Error", types.Typ[types.String], "Unwrap", errorType)
 	joinError   = methodSet("Error", types.Typ[types.String], "Unwrap", types.NewSlice(errorType))
 	timeoutErr  = methodSet("Error", types.Typ[types.String], "Timeout", types.Typ[types.Bool], "Temporary", types.Typ[types.Bool])
+
+	// The deadline errors of context and os have different Go types, so
+	// atomic.Value rejects mixing them. Named types keep them apart.
+	contextDeadlineErr = types.NewNamed(types.NewTypeName(0, nil, "context.deadlineExceededError", nil), timeoutErr, nil)
+	osDeadlineErr      = types.NewNamed(types.NewTypeName(0, nil, "poll.DeadlineExceededError", nil), timeoutErr, nil)
 )
 
 // methodSet builds an interface of methods without parameters from name and
@@ -172,14 +179,26 @@ func (v *Executor) dynamicType(x int64) types.Type {
 		}
 		return stringError
 	case wordSentinel:
-		if v.timeoutSentinel(x) {
-			return timeoutErr
+		switch x {
+		case deadlineExceeded:
+			return contextDeadlineErr
+		case osDeadlineExceeded:
+			return osDeadlineErr
 		}
 		return stringError
 	case wordContext:
-		return v.functions[0].Prog.ImportedPackage("context").Pkg.Scope().Lookup("Context").Type()
+		return v.contextType
 	}
 	panic("missing dynamic type")
+}
+
+// lockerBox boxes a sync.Locker word as *sync.Mutex when it moves to
+// another interface type.
+func (v *Executor) lockerBox(from types.Type, x int64) int64 {
+	if x == 0 || special(from) != "sync.Locker" {
+		return x
+	}
+	return -stackBase - v.pack(v.locker, x)
 }
 
 // equalWords compares interface words like Go's ==, which panics when both
@@ -204,16 +223,8 @@ func nilConst(x ssa.Value) bool {
 
 // timeoutSentinel reports whether x is context.DeadlineExceeded or
 // os.ErrDeadlineExceeded, whose Go types have Timeout and Temporary methods.
-func (v *Executor) timeoutSentinel(x int64) bool {
-	if x == deadlineExceeded {
-		return true
-	}
-	for g, id := range v.sentinels {
-		if id == x {
-			return g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded"
-		}
-	}
-	return false
+func timeoutSentinel(x int64) bool {
+	return x == deadlineExceeded || x == osDeadlineExceeded
 }
 
 // builtinError reports whether the word holds an error whose text the model
@@ -274,4 +285,13 @@ func (g *collector) boxed(x int64) int64 {
 		}
 	}
 	return x
+}
+
+// lockerWord unboxes a *sync.Mutex asserted to sync.Locker. The model
+// supports no other Locker.
+func (v *Executor) lockerWord(x int64) int64 {
+	if kindOf(x) != wordBox || v.values[-stackBase-x][0] != v.locker {
+		panic(limitation("sync.Locker requires *sync.Mutex"))
+	}
+	return v.values[-stackBase-x][1]
 }

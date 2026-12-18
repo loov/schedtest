@@ -42,6 +42,8 @@ func (v *Executor) errorText(x int64) string {
 		return "context canceled"
 	case deadlineExceeded:
 		return "context deadline exceeded"
+	case osDeadlineExceeded:
+		return "i/o timeout"
 	case 0:
 		panic("nil error")
 	}
@@ -79,9 +81,6 @@ func sentinelText(g *ssa.Global) (string, bool) {
 	if g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
 		return "EOF", true
 	}
-	if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
-		return "i/o timeout", true
-	}
 	if init := g.Pkg.Func("init"); init != nil {
 		for _, b := range init.Blocks {
 			for _, ins := range b.Instrs {
@@ -106,7 +105,7 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 		return v.str(v.errorText(x))
 	case name == "Unwrap" && kindOf(x) == wordError && v.Load(errorTag-x+1) == 1:
 		return v.Load(errorTag - x + 2)
-	case (name == "Timeout" || name == "Temporary") && v.timeoutSentinel(x):
+	case (name == "Timeout" || name == "Temporary") && timeoutSentinel(x):
 		// Both deadline errors report true for each.
 		return boolWord(true)
 	}
