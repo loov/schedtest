@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -31,8 +32,12 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 			return true
 		}
 	}
+	scope := a.scope(g.Pkg)
+	if !scope.ok || a.writtenOutsideInit(scope, g, cfg) {
+		return false
+	}
 	if _, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Signature); ok {
-		target := functionInitializer(g)
+		target := functionInitializer(g, scope.init)
 		if target == nil {
 			return false
 		}
@@ -44,8 +49,18 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		return true
 	}
 	init := initializer{global: g}
-	if !init.scan(g.Pkg.Func("init"), map[*ssa.Function]bool{}) || (init.channel == nil && init.value == nil) {
-		return false
+	for _, fn := range scope.init {
+		if !init.scan(fn) {
+			return false
+		}
+	}
+	if init.channel == nil && init.value == nil {
+		// No initializer writes g, so it keeps its zero value.
+		basic, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Basic)
+		if !ok || basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+			return false
+		}
+		init.value = ssa.NewConst(zeroConstant(basic), g.Type().(*types.Pointer).Elem())
 	}
 	if init.channel != nil {
 		a.hasBacking = true
@@ -54,13 +69,9 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	return true
 }
 
-// scan allows a direct initializer and an optional unconditional close. A
-// helper with access to the global could change its initial value.
-func (init *initializer) scan(fn *ssa.Function, seen map[*ssa.Function]bool) bool {
-	if fn == nil || seen[fn] {
-		return true
-	}
-	seen[fn] = true
+// scan checks the uses of the global in one function that package
+// initialization can run.
+func (init *initializer) scan(fn *ssa.Function) bool {
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
 			if _, debug := ins.(*ssa.DebugRef); debug {
@@ -68,19 +79,200 @@ func (init *initializer) scan(fn *ssa.Function, seen map[*ssa.Function]bool) boo
 			}
 			var args [4]*ssa.Value
 			for _, arg := range ins.Operands(args[:0]) {
-				if arg == nil {
-					continue
-				}
-				if helper, ok := (*arg).(*ssa.Function); ok && helper.Pkg == fn.Pkg && !init.scan(helper, seen) {
-					return false
-				}
-				if *arg == init.global && !init.accept(fn, ins) {
+				if arg != nil && *arg == init.global && !init.accept(fn, ins) {
 					return false
 				}
 			}
 		}
 	}
 	return true
+}
+
+// initScope lists the code that can name the globals of one package: the
+// package itself and every loaded package importing it, directly or not.
+type initScope struct {
+	// init holds the functions package initialization can call. Calls
+	// through interfaces are not followed.
+	init []*ssa.Function
+	// other holds every remaining function of those packages.
+	other []*ssa.Function
+	// ok is false when an initializer has no body to check.
+	ok bool
+}
+
+// scope returns the initScope of pkg, computing it once per analysis.
+func (a *analysis) scope(pkg *ssa.Package) *initScope {
+	if s := a.scopes[pkg]; s != nil {
+		return s
+	}
+	if a.scopes == nil {
+		a.scopes = map[*ssa.Package]*initScope{}
+	}
+	s := &initScope{ok: true}
+	a.scopes[pkg] = s
+
+	imports := map[*types.Package]bool{pkg.Pkg: true}
+	var importer func(*types.Package) bool
+	importer = func(p *types.Package) bool {
+		if v, ok := imports[p]; ok {
+			return v
+		}
+		imports[p] = false
+		imports[p] = slices.ContainsFunc(p.Imports(), importer)
+		return imports[p]
+	}
+	pkgs := map[*ssa.Package]bool{}
+	for _, p := range pkg.Prog.AllPackages() {
+		if importer(p.Pkg) {
+			pkgs[p] = true
+		}
+	}
+
+	seen := map[*ssa.Function]bool{}
+	var visit func(*ssa.Function)
+	visit = func(fn *ssa.Function) {
+		owner := fn.Pkg
+		if fn.Origin() != nil {
+			owner = fn.Origin().Pkg
+		}
+		// Generic instances, wrappers and thunks have no package; follow
+		// them to the functions they call.
+		if seen[fn] || owner != nil && !pkgs[owner] {
+			return
+		}
+		seen[fn] = true
+		s.init = append(s.init, fn)
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				var args [4]*ssa.Value
+				for _, arg := range ins.Operands(args[:0]) {
+					if arg == nil {
+						continue
+					}
+					if next, ok := (*arg).(*ssa.Function); ok {
+						visit(next)
+					}
+				}
+			}
+		}
+	}
+	for p := range pkgs {
+		p.Build()
+		init := p.Func("init")
+		if init == nil || len(init.Blocks) == 0 {
+			s.ok = false
+			return s
+		}
+		visit(init)
+	}
+
+	var add func(*ssa.Function)
+	add = func(fn *ssa.Function) {
+		if fn == nil || seen[fn] {
+			return
+		}
+		seen[fn] = true
+		s.other = append(s.other, fn)
+		for _, anon := range fn.AnonFuncs {
+			add(anon)
+		}
+	}
+	for p := range pkgs {
+		for _, member := range p.Members {
+			switch m := member.(type) {
+			case *ssa.Function:
+				add(m)
+			case *ssa.Type:
+				if named, ok := m.Type().(*types.Named); ok {
+					for method := range named.Methods() {
+						add(p.Prog.FuncValue(method))
+					}
+				}
+			}
+		}
+	}
+	return s
+}
+
+// writtenOutsideInit reports whether a function outside package
+// initialization stores to g, takes its address, or calls a helper that
+// initialization also uses to write g. The model starts every run from the
+// initialized value, so such a write, for example by a test before it runs
+// the scenario, would go unseen.
+func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConfig) bool {
+	writers := map[*ssa.Function]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, fn := range s.init {
+			if writers[fn] || fn.Name() == "init" || strings.HasPrefix(fn.Name(), "init#") {
+				continue
+			}
+			if !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+				writers[fn] = true
+				changed = true
+			}
+		}
+	}
+	for _, fn := range s.other {
+		if !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+			return true
+		}
+	}
+	return false
+}
+
+// references reports whether fn names a function in set.
+func references(fn *ssa.Function, set map[*ssa.Function]bool) bool {
+	if len(set) == 0 {
+		return false
+	}
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			var args [4]*ssa.Value
+			for _, arg := range ins.Operands(args[:0]) {
+				if arg == nil {
+					continue
+				}
+				if f, ok := (*arg).(*ssa.Function); ok && set[f] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// onlyReads reports whether fn uses g only to load its value or as the
+// receiver of a replaced method.
+func (a *analysis) onlyReads(fn *ssa.Function, g *ssa.Global, cfg ModelConfig) bool {
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			if _, debug := ins.(*ssa.DebugRef); debug {
+				continue
+			}
+			if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL || a.replacedCall(ins, g, cfg) {
+				continue
+			}
+			var args [4]*ssa.Value
+			for _, arg := range ins.Operands(args[:0]) {
+				if arg != nil && *arg == g {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
+// zeroConstant returns the zero value of a boolean, integer or string type.
+func zeroConstant(t *types.Basic) constant.Value {
+	switch {
+	case t.Info()&types.IsBoolean != 0:
+		return constant.MakeBool(false)
+	case t.Info()&types.IsString != 0:
+		return constant.MakeString("")
+	}
+	return constant.MakeInt64(0)
 }
 
 // accept checks one use of the global and records any store or close it
@@ -163,45 +355,63 @@ func (v *Executor) initGlobals() {
 }
 
 // functionInitializer resolves a function assigned directly or registered by
-// an unconditional one-argument call during package initialization.
-func functionInitializer(g *ssa.Global) *ssa.Function {
+// an unconditional one-argument setter call during package initialization.
+// Any other use of g in initialization code, apart from calling it, makes
+// the initial value unknown.
+func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
+	setters := map[*ssa.Function]bool{}
+	for _, fn := range fns {
+		if setter(fn, g) {
+			setters[fn] = true
+		}
+	}
 	var result *ssa.Function
-	for _, pkg := range g.Pkg.Prog.AllPackages() {
-		if pkg.Func("init") == nil {
+	assign := func(fn *ssa.Function, value ssa.Value) bool {
+		target, ok := value.(*ssa.Function)
+		name := fn.Name()
+		unconditional := name == "init" || strings.HasPrefix(name, "init#") && len(fn.Blocks) == 1
+		if !ok || result != nil || !unconditional {
+			return false
+		}
+		result = target
+		return true
+	}
+	for _, fn := range fns {
+		if setters[fn] {
 			continue
 		}
-		for name, member := range pkg.Members {
-			fn, ok := member.(*ssa.Function)
-			if !ok || name != "init" && !strings.HasPrefix(name, "init#") {
-				continue
-			}
-			for _, block := range fn.Blocks {
-				for _, ins := range block.Instrs {
-					var value ssa.Value
-					switch op := ins.(type) {
-					case *ssa.Store:
-						if op.Addr == g {
-							value = op.Val
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				switch op := ins.(type) {
+				case *ssa.DebugRef:
+					continue
+				case *ssa.Store:
+					if op.Addr == g {
+						if !assign(fn, op.Val) {
+							return nil
 						}
-					case *ssa.Call:
-						setter := op.Call.StaticCallee()
-						if setter == nil || setter.Pkg != g.Pkg || len(setter.Blocks) != 1 || len(setter.Params) != 1 || len(op.Call.Args) != 1 {
-							continue
-						}
-						for _, instr := range setter.Blocks[0].Instrs {
-							if store, ok := instr.(*ssa.Store); ok && store.Addr == g && store.Val == setter.Params[0] {
-								value = op.Call.Args[0]
-							}
-						}
-					}
-					if value == nil {
 						continue
 					}
-					target, ok := value.(*ssa.Function)
-					if !ok || result != nil || name != "init" && len(fn.Blocks) != 1 {
+				case *ssa.UnOp:
+					if op.X == g && op.Op == token.MUL {
+						continue
+					}
+				case *ssa.Call:
+					if callee := op.Call.StaticCallee(); setters[callee] && op.Call.Value == callee {
+						if !assign(fn, op.Call.Args[0]) {
+							return nil
+						}
+						continue
+					}
+				}
+				var args [4]*ssa.Value
+				for _, arg := range ins.Operands(args[:0]) {
+					if arg == nil {
+						continue
+					}
+					if f, ok := (*arg).(*ssa.Function); *arg == g || ok && setters[f] {
 						return nil
 					}
-					result = target
 				}
 			}
 		}
@@ -209,19 +419,34 @@ func functionInitializer(g *ssa.Global) *ssa.Function {
 	return result
 }
 
+// setter reports whether fn only stores its single parameter in g.
+func setter(fn *ssa.Function, g *ssa.Global) bool {
+	if len(fn.Blocks) != 1 || len(fn.Params) != 1 {
+		return false
+	}
+	found := false
+	for _, ins := range fn.Blocks[0].Instrs {
+		if store, ok := ins.(*ssa.Store); ok && store.Addr == g {
+			if store.Val != fn.Params[0] {
+				return false
+			}
+			found = true
+			continue
+		}
+		var args [4]*ssa.Value
+		for _, arg := range ins.Operands(args[:0]) {
+			if arg != nil && *arg == g {
+				return false
+			}
+		}
+	}
+	return found
+}
+
 // replacedReceiver checks whether a replacement can use the stable address of
 // a constant-initialized receiver. Writes through aliases make this unsafe.
 func (a *analysis) replacedReceiver(ins ssa.Instruction, g *ssa.Global, cfg ModelConfig) bool {
-	c, ok := ins.(*ssa.Call)
-	if !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != g {
-		return false
-	}
-	fn := c.Call.StaticCallee()
-	if fn == nil || fn.Signature.Recv() == nil {
-		return false
-	}
-	key, _ := boundary(a.root, fn)
-	if cfg.Replace[key] == "" || !a.global(g, cfg) {
+	if !a.replacedCall(ins, g, cfg) || !a.global(g, cfg) {
 		return false
 	}
 	for i, init := range a.globals {
@@ -231,4 +456,19 @@ func (a *analysis) replacedReceiver(ins ssa.Instruction, g *ssa.Global, cfg Mode
 		}
 	}
 	return false
+}
+
+// replacedCall reports whether ins calls a replaced method with g as its
+// receiver.
+func (a *analysis) replacedCall(ins ssa.Instruction, g *ssa.Global, cfg ModelConfig) bool {
+	c, ok := ins.(*ssa.Call)
+	if !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != g {
+		return false
+	}
+	fn := c.Call.StaticCallee()
+	if fn == nil || fn.Signature.Recv() == nil {
+		return false
+	}
+	key, _ := boundary(a.root, fn)
+	return cfg.Replace[key] != ""
 }

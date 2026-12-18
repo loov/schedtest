@@ -23,3 +23,25 @@ func Ready() <-chan struct{} { return ready }
 
 // Limit exposes a package variable initialized outside the scenario.
 func Limit() int { return limit }
+
+// Scale starts at 3. An importing package may replace it in its own
+// initializer.
+var Scale = 3
+
+func one() int { return 1 }
+
+// The hooks below start as one. An importing package replaces each during
+// its own initialization, directly or from a generic function.
+var direct, generic = one, one
+
+// SetDirect replaces the direct hook.
+func SetDirect(f func() int) { direct = f }
+
+// SetGeneric replaces the generic hook.
+func SetGeneric(f func() int) { generic = f }
+
+// Direct calls the direct hook.
+func Direct() int { return direct() }
+
+// Generic calls the generic hook.
+func Generic() int { return generic() }
