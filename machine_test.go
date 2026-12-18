@@ -137,3 +137,24 @@ func TestClaimSeenOnResume(t *testing.T) {
 		}
 	}
 }
+
+// TestEntryReductionWithoutCheck checks that the entry stability wrapper
+// works on a machine with no Check of its own.
+func TestEntryReductionWithoutCheck(t *testing.T) {
+	m := Machine[int]{
+		Actors: 1,
+		Offer: func(n, _ int) (string, int) {
+			if n == 0 {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume: func(n int, _ Choice) int { return n + 1 },
+		entry: func(Machine[int]) ([]Choice, func(int) bool) {
+			return nil, func(int) bool { return true }
+		},
+	}
+	if _, err := m.Explore(Options{Reduction: ReductionEntry}); err != nil {
+		t.Fatal(err)
+	}
+}
