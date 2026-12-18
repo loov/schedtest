@@ -145,3 +145,17 @@ func TestSeedOrdersSiblings(t *testing.T) {
 	}
 	t.Fatal("every seed ordered sibling subtrees identically")
 }
+
+// TestCommandKeepsSchedule checks that the command's replay flag does not
+// replace a schedule the test chose.
+func TestCommandKeepsSchedule(t *testing.T) {
+	t.Setenv("SCHEDTEST_REPORT_DIR", t.TempDir())
+	previous := *replayFlag
+	*replayFlag = "1,1"
+	t.Cleanup(func() { *replayFlag = previous })
+	o := Options{Schedule: "0,0"}
+	o.commandOptions(false)
+	if o.Schedule != "0,0" {
+		t.Fatal(o.Schedule)
+	}
+}
