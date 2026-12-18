@@ -189,10 +189,12 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 	x, y := v.eval(i.X), v.eval(i.Y)
 	t := i.X.Type()
 	switch i.Op {
-	case token.EQL:
-		return boolWord(x == y)
-	case token.NEQ:
-		return boolWord(x != y)
+	case token.EQL, token.NEQ:
+		equal := x == y
+		if types.IsInterface(t) {
+			equal = v.equalWords(x, y)
+		}
+		return boolWord(equal == (i.Op == token.EQL))
 	case token.LSS:
 		return boolWord(v.less(t, x, y))
 	case token.GTR:

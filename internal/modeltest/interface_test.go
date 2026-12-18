@@ -95,6 +95,27 @@ func TestBuiltinValueFailures(t *testing.T) {
 				}
 			})
 		}},
+		{"comparing uncomparable type []int", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var x, y any = []int{1}, []int{1}
+				if x == any(1) {
+					panic("different types compare unequal")
+				}
+				if x != y {
+					panic("unreachable")
+				}
+			})
+		}},
+		{"comparing uncomparable type []int", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var v atomic.Value
+				v.Store([]int{1})
+				if v.CompareAndSwap(nil, []int{2}) {
+					panic("nil old must not match")
+				}
+				v.CompareAndSwap([]int{1}, []int{2})
+			})
+		}},
 		{"inconsistent atomic.Value", func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				var v atomic.Value

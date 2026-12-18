@@ -53,13 +53,15 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 		if (old != 0 && !types.Identical(v.dynamicType(old), typ)) || (len(a) == 3 && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ)) {
 			panic("inconsistent atomic.Value types")
 		}
-		if len(a) == 3 && old != 0 && !types.Comparable(typ) {
-			panic("uncomparable atomic.Value")
-		}
 	}
 	x := a[1]
 	result := old
 	switch {
+	case strings.HasPrefix(name, "atomic.CompareAndSwapValue"):
+		if !v.equalWords(old, x) {
+			return 0, false
+		}
+		x, result = a[2], 1
 	case strings.HasPrefix(name, "atomic.CompareAndSwap"):
 		if old != x {
 			return 0, false
