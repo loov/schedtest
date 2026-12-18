@@ -30,7 +30,7 @@ func TestLoading(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("go", "test", "-mod=mod", "-count=1", "-tags=schedtestprobe", "./...")
+	cmd := exec.Command("go", "test", "-mod=mod", "-count=1", "-tags=schedtestprobe", "-trimpath", "./...")
 	cmd.Dir = dir
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
