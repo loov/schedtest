@@ -80,6 +80,7 @@ type source struct {
 	Options
 	omit      map[string]bool
 	imports   map[string]string // package path by the name generated code uses
+	scenarios map[string]ast.Node // generated plans by lowercased name
 	fs        *token.FileSet
 	info      types.Info
 	functions map[*types.Func]*ast.FuncDecl
@@ -110,7 +111,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	if o.State == "" && o.Omit != "" {
 		return nil, fmt.Errorf("-omit requires -state")
 	}
-	s := source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "time": "time"}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
+	s := source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "time": "time"}, scenarios: map[string]ast.Node{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
 	if o.Omit != "" {
 		for v := range strings.SplitSeq(o.Omit, ",") {
 			s.omit[strings.TrimSpace(v)] = false
@@ -340,9 +341,17 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 	replaced := declared(generated)
 	var files []*ast.File
 	for _, f := range s.files {
-		if !s.generated[f] || !overlaps(declared(f), replaced) {
-			files = append(files, f)
+		if s.generated[f] && overlaps(declared(f), replaced) {
+			continue
 		}
+		if !s.generated[f] {
+			for name, pos := range declared(f) {
+				if _, ok := replaced[name]; ok {
+					return nil, fmt.Errorf("%v: %s is also declared by the generated code; rename it", s.fs.Position(pos), name)
+				}
+			}
+		}
+		files = append(files, f)
 	}
 	if _, err := cfg.Check(file.Name.Name, s.fs, append(files, generated), nil); err != nil {
 		return nil, err
@@ -374,8 +383,8 @@ func (s *source) method(c *ast.Comment, name string) *ast.FuncDecl {
 }
 
 // declared lists the top-level names in f, with methods as Type.Method.
-func declared(f *ast.File) map[string]bool {
-	names := map[string]bool{}
+func declared(f *ast.File) map[string]token.Pos {
+	names := map[string]token.Pos{}
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
@@ -389,15 +398,19 @@ func declared(f *ast.File) map[string]bool {
 					name = id.Name + "." + name
 				}
 			}
-			names[name] = true
+			if name != "init" {
+				names[name] = d.Name.Pos()
+			}
 		case *ast.GenDecl:
 			for _, spec := range d.Specs {
 				switch sp := spec.(type) {
 				case *ast.TypeSpec:
-					names[sp.Name.Name] = true
+					names[sp.Name.Name] = sp.Name.Pos()
 				case *ast.ValueSpec:
 					for _, id := range sp.Names {
-						names[id.Name] = true
+						if id.Name != "_" {
+							names[id.Name] = id.Pos()
+						}
 					}
 				}
 			}
@@ -407,9 +420,9 @@ func declared(f *ast.File) map[string]bool {
 }
 
 // overlaps reports whether two sets of generated names intersect.
-func overlaps(a, b map[string]bool) bool {
+func overlaps(a, b map[string]token.Pos) bool {
 	for name := range a {
-		if b[name] {
+		if _, ok := b[name]; ok {
 			return true
 		}
 	}

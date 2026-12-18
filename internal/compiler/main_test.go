@@ -647,6 +647,31 @@ func TestSourceErrors(t *testing.T) {
 	}
 }
 
+// TestGeneratedCollisions checks that a generated name used twice is
+// reported at the declarations that claim it.
+func TestGeneratedCollisions(t *testing.T) {
+	for _, tt := range []struct{ extra, want string }{
+		{"//schedtest:scenario Q Run", "actors.go:9:2: scenario Q already declared at actors.go:8"},
+		{"//schedtest:scenario q Run", "actors.go:9:2: scenario q already declared at actors.go:8"},
+		{"func newQ(){}", "actors.go:9:7: newQ is also declared"},
+		{"func init(){}", ""},
+	} {
+		_, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type World struct{ Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ }
+ //schedtest:scenario Q Run
+ `+tt.extra+`
+ `))
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s: %v", tt.extra, err)
+		}
+	}
+}
+
 // module writes files into a temporary module that uses this checkout of
 // schedtest. Loading it runs go list, which may need the module cache, so
 // short tests skip it.

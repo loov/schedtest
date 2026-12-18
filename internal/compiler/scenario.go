@@ -65,6 +65,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 		s.fail(fn, "expected func(*schedtest.Scenario)")
 	}
 	q := scenario{name: fn.Name.Name, setup: true}
+	s.claim(fn.Name, q.name)
 	world := program{queued: marked(fn.Doc, "queued"), source: s, world: lowerFirst(q.name) + "World", names: map[types.Object]string{}}
 	for _, st := range fn.Body.List {
 		if alloc, ok := st.(*ast.AssignStmt); ok && q.count == 0 {
@@ -237,6 +238,7 @@ func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Commen
 				s.fail(c, "expected scenario name and actors")
 			}
 			q := scenario{name: args[1]}
+			s.claim(c, q.name)
 			for _, arg := range args[2:] {
 				arg, duration, timed := strings.Cut(arg, "@")
 				name, count, many := strings.Cut(arg, "*")
@@ -271,6 +273,15 @@ func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Commen
 			q.write(b)
 		}
 	}
+}
+
+// claim reserves the generated names of the scenario called name. Plans
+// differing only in the case of the first letter share them.
+func (s *source) claim(n ast.Node, name string) {
+	if prev := s.scenarios[lowerFirst(name)]; prev != nil {
+		s.fail(n, "scenario "+name+" already declared at "+s.position(prev))
+	}
+	s.scenarios[lowerFirst(name)] = n
 }
 
 // dispatch emits a branch for each actor group with its corresponding frame
