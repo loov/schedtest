@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -55,6 +56,45 @@ func TestDynamicOrderClock(t *testing.T) {
 	for _, opts := range []Options{{}, {Reduction: ReductionDynamicOrder}} {
 		if stats, err := m.Explore(opts); err != nil || stats.States != 5 {
 			t.Fatal(stats, err)
+		}
+	}
+}
+
+// TestDPORCycleAndClock checks DPOR on a toggling actor, which revisits
+// states, and a clock that conflicts with it.
+func TestDPORCycleAndClock(t *testing.T) {
+	m := Machine[[2]int]{Actors: 1,
+		Offer: func(s [2]int, i int) (string, int) { return "toggle", 1 },
+		Delay: func(s [2]int) time.Duration {
+			if s[1] < 2 {
+				return time.Second
+			}
+			return 0
+		},
+		Resume: func(s [2]int, c Choice) [2]int {
+			if c.Actor < 0 {
+				s[1]++
+			} else {
+				s[0] ^= 1
+			}
+			return s
+		},
+		Access:      func([2]int, int) Access { return Access{Write: 1} },
+		ClockAccess: func([2]int) Access { return Access{Read: 1, Write: 2} },
+	}
+	if stats, err := m.Explore(Options{Reduction: ReductionDPOR}); err != nil || !stats.Complete {
+		t.Fatal(stats, err)
+	}
+	// The toggle must be able to run after the last clock advance.
+	m.Check = func(s [2]int) error {
+		if s == [2]int{1, 2} {
+			return Violation("toggled at the end")
+		}
+		return nil
+	}
+	for _, opts := range []Options{{}, {Reduction: ReductionDPOR}} {
+		if _, err := m.Explore(opts); err == nil || !strings.Contains(err.Error(), "toggled") {
+			t.Fatal(opts.Reduction, err)
 		}
 	}
 }
