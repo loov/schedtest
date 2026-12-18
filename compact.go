@@ -4,11 +4,24 @@ import (
 	"fmt"
 	"hash/maphash"
 	"math/bits"
+	"slices"
 )
 
-// Mutation describes a generated reversible transition. Bind registers
-// world fields in access-bit order followed by frames in actor order.
-// Apply may change only the selected frame and declared write set.
+// Mutation describes a generated reversible transition for Options.Compact.
+//
+// Bind registers parts of the snapshot with TrackPart or TrackArray: first
+// the shared parts, world fields in access-bit order followed by any timer
+// fields, then exactly one part per actor frame in actor order. Bit i of
+// Access.Write names shared part i. Parts past bit 63 are refreshed after
+// every step. Offer and Access must agree with the Machine's Offer and
+// Access. Apply, or ApplyTracked when set, must produce the same state as
+// Resume, changing only the selected actor's frame and its declared write
+// set; an Unknown or Probe access refreshes every shared part. Delay steps
+// call Apply with Actor -1 and refresh every shared part.
+//
+// Options.Audit compares each step with Resume and recomputes every part.
+// A mismatch is reported as an error that names the path, not as a
+// Failure, because replay runs Resume rather than the mutation.
 type Mutation[Snapshot comparable] struct {
 	Bind         func(*Journal, *Snapshot)
 	Offer        func(*Snapshot, int) (string, int)
@@ -18,6 +31,22 @@ type Mutation[Snapshot comparable] struct {
 	// WritePercent estimates the percentage of shared fields written per
 	// step. Auto uses this hint only for cost estimates. Zero omits it.
 	WritePercent int
+}
+
+// planError reports a Mutation that disagrees with its Machine. Explore
+// returns it as is, since replaying the path would not run the mutation.
+type planError struct {
+	path []Choice
+	msg  string
+}
+
+func (e *planError) Error() string {
+	return fmt.Sprintf("schedtest: compact plan bug after steps %s: %s", Schedule(e.path), e.msg)
+}
+
+// planBug records the current path with a Mutation mismatch.
+func (x *traversal[S]) planBug(format string, args ...any) error {
+	return &planError{path: slices.Clone(x.path), msg: fmt.Sprintf(format, args...)}
 }
 
 // Journal owns the immutable values and undo stack for one traversal.
@@ -98,13 +127,13 @@ func (j *Journal) audit() error {
 	for i, p := range j.parts {
 		id := p.intern()
 		if id != j.ids[i] {
-			return fmt.Errorf("schedtest: undeclared write to part %d", i)
+			return fmt.Errorf("undeclared write to part %d", i)
 		}
 		salt := uint64(i) << 32
 		sum ^= maphash.Comparable(seed, salt) ^ maphash.Comparable(seed, salt|uint64(id))
 	}
 	if sum != j.hash {
-		return fmt.Errorf("schedtest: incremental hash disagrees with full hash")
+		return fmt.Errorf("incremental hash disagrees with full hash")
 	}
 	return nil
 }
@@ -129,6 +158,9 @@ func (x *traversal[S]) compact() (err error) {
 	state := x.machine.Initial
 	var j Journal
 	x.machine.Mutation.Bind(&j, &state)
+	if len(j.ids) < x.machine.Actors {
+		return x.planBug("Bind registered %d parts for %d actor frames", len(j.ids), x.machine.Actors)
+	}
 	j.seen.reserve(x.opts.ExpectedStates, len(j.ids))
 	x.stats.Complete, err = x.mutate(&state, &j)
 	x.stats.States = j.seen.count
@@ -163,12 +195,12 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			c.Label, n = ops.Offer(s, id)
 			if x.opts.Audit {
 				if name, count := m.Offer(*s, id); name != c.Label || count != n {
-					return false, fmt.Errorf("schedtest: compact offer for actor %d is %q/%d, expected %q/%d", id, c.Label, n, name, count)
+					return false, x.planBug("offer for actor %d is %q/%d, expected %q/%d", id, c.Label, n, name, count)
 				}
 			}
 		}
 		if n < 0 {
-			return false, fmt.Errorf("negative variant count for actor %d", id)
+			return false, x.planBug("negative variant count for actor %d", id)
 		}
 		for v := range n {
 			leaf = false
@@ -192,7 +224,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 				ops.Apply(s, c)
 			}
 			if before != nil && m.Resume(*before, c) != *s {
-				return false, fmt.Errorf("schedtest: mutation differs from Resume")
+				return false, x.planBug("mutation differs from Resume")
 			}
 			if x.views.Check != nil {
 				if err := x.views.Check(s); err != nil {
@@ -207,13 +239,17 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 				for mask := a.Write; mask != 0; mask &= mask - 1 {
 					j.update(bits.TrailingZeros64(mask))
 				}
+				// A mask cannot name these parts.
+				for i := 64; i < fields; i++ {
+					j.update(i)
+				}
 			}
 			if c.Actor >= 0 {
 				j.update(fields + id)
 			}
 			if before != nil {
 				if err := j.audit(); err != nil {
-					return false, err
+					return false, x.planBug("%v", err)
 				}
 			}
 			var known bool
@@ -230,10 +266,10 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			j.rollback(mark)
 			if before != nil {
 				if *s != *before {
-					return false, fmt.Errorf("schedtest: rollback did not restore the state")
+					return false, x.planBug("rollback did not restore the state")
 				}
 				if err := j.audit(); err != nil {
-					return false, err
+					return false, x.planBug("%v", err)
 				}
 			}
 			x.path = x.path[:len(x.path)-1]

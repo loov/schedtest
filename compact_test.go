@@ -1,7 +1,9 @@
 package schedtest
 
 import (
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -76,9 +78,11 @@ func BenchmarkTable(b *testing.B) {
 func TestAuditUndeclaredWrite(t *testing.T) {
 	m := tableMachine()
 	m.Mutation.Access = func(*tableState, int) Access { return Access{} }
-	if _, err := m.Explore(Options{Compact: true, Audit: true}); err == nil {
+	_, err := m.Explore(Options{Compact: true, Audit: true})
+	if err == nil {
 		t.Fatal("missed undeclared Sum write")
 	}
+	planBug(t, err)
 }
 
 // TestIndexedJournal compares rollback of individual array writes with copying
@@ -112,7 +116,71 @@ func TestIndexedJournal(t *testing.T) {
 func TestAuditOmittedChoice(t *testing.T) {
 	m := tableMachine()
 	m.Mutation.Offer = func(*tableState, int) (string, int) { return "", 0 }
-	if _, err := m.Explore(Options{Compact: true, Audit: true}); err == nil {
+	_, err := m.Explore(Options{Compact: true, Audit: true})
+	if err == nil {
 		t.Fatal("missed an enabled step")
+	}
+	planBug(t, err)
+}
+
+// planBug checks that a compact plan disagreeing with its machine is reported
+// as a plain error. Replaying the path runs Resume, not the plan, so a
+// Failure would point at a schedule that passes.
+func planBug(t *testing.T, err error) {
+	t.Helper()
+	if _, ok := errors.AsType[*Failure](err); ok || !strings.Contains(err.Error(), "compact plan") {
+		t.Fatalf("got %v, want a compact plan error", err)
+	}
+}
+
+// TestCompactBindTooFewParts checks that Bind must register one frame per
+// actor.
+func TestCompactBindTooFewParts(t *testing.T) {
+	m := tableMachine()
+	m.Mutation.Bind = func(j *Journal, s *tableState) { TrackPart(j, &s.Sum) }
+	_, err := m.Explore(Options{Compact: true})
+	if err == nil {
+		t.Fatal("accepted a Bind without actor frames")
+	}
+	planBug(t, err)
+}
+
+// wideState has more world fields than an access mask can name.
+type wideState struct {
+	World [70]int
+	Done  [2]bool
+}
+
+// TestCompactWideWorld checks that writes to fields past bit 63 reach the
+// visited table even when Access is known.
+func TestCompactWideWorld(t *testing.T) {
+	apply := func(s *wideState, c Choice) {
+		s.World[66+c.Actor] = 1 + c.Actor + s.World[66+1-c.Actor]
+		s.Done[c.Actor] = true
+	}
+	offer := func(s *wideState, id int) (string, int) {
+		if s.Done[id] {
+			return "", 0
+		}
+		return "write", 1
+	}
+	m := Machine[wideState]{Actors: 2,
+		Offer:  func(s wideState, id int) (string, int) { return offer(&s, id) },
+		Resume: func(s wideState, c Choice) wideState { apply(&s, c); return s },
+		Mutation: &Mutation[wideState]{Offer: offer, Apply: apply,
+			Bind: func(j *Journal, s *wideState) {
+				for i := range s.World {
+					TrackPart(j, &s.World[i])
+				}
+				for i := range s.Done {
+					TrackPart(j, &s.Done[i])
+				}
+			},
+			Access: func(*wideState, int) Access { return Access{} },
+		},
+	}
+	want := m.Search(t, Options{})
+	if got := m.Search(t, Options{Compact: true, Audit: true}); got != want {
+		t.Fatal(got, want)
 	}
 }
