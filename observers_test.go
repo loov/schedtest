@@ -53,3 +53,50 @@ func TestObserverOverrides(t *testing.T) {
 		t.Fatal("copy changed original machine")
 	}
 }
+
+// TestSymmetricWalkOverrides returns the caller's machine when it changed
+// any exported field after binding, including Access and Mutation.
+func TestSymmetricWalkOverrides(t *testing.T) {
+	m := Machine[int]{Actors: 2, Offer: func(int, int) (string, int) { return "", 0 }}
+	m.bindSymmetricWalk(func() Machine[int] { return Machine[int]{Actors: 99} })
+	if m.walkFactory(m).Actors != 99 {
+		t.Fatal("unchanged machine did not get the fresh walk")
+	}
+	changes := map[string]func(*Machine[int]){
+		"Access":      func(m *Machine[int]) { m.Access = func(int, int) Access { return Access{} } },
+		"ClockAccess": func(m *Machine[int]) { m.ClockAccess = func(int) Access { return Access{} } },
+		"Unstarted":   func(m *Machine[int]) { m.Unstarted = func(int, int) bool { return false } },
+		"Mutation":    func(m *Machine[int]) { m.Mutation = new(Mutation[int]) },
+		"Offer":       func(m *Machine[int]) { m.Offer = func(int, int) (string, int) { return "", 0 } },
+		"Responses":   func(m *Machine[int]) { m.Responses = []Response[int]{{}} },
+	}
+	for name, change := range changes {
+		current := m
+		change(&current)
+		if current.walkFactory(current).Actors == 99 {
+			t.Error(name)
+		}
+	}
+}
+
+// TestSameExportedKinds compares fields of every kind without panicking, so
+// a new Machine field cannot break the symmetric walk. Maps compare by
+// identity, and values that cannot be compared count as changed.
+func TestSameExportedKinds(t *testing.T) {
+	type fields struct {
+		Map    map[int]int
+		Nested struct{ S []int }
+		Any    any
+	}
+	a := fields{Map: map[int]int{}, Any: []int{}}
+	if sameExported(a, a) {
+		t.Error("uncomparable fields compare equal")
+	}
+	type maps struct{ Map map[int]int }
+	if !sameExported(maps{a.Map}, maps{a.Map}) {
+		t.Error("a map differs from itself")
+	}
+	if sameExported(maps{a.Map}, maps{map[int]int{}}) {
+		t.Error("different maps compare equal")
+	}
+}
