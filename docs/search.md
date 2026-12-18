@@ -263,6 +263,8 @@ checks the correspondence of reachable states, offers and deadlines.
 Workers share visited states. Machine callbacks must tolerate concurrent
 calls. Trace calls run serially, but path order and the first failure may
 vary. A positive `MaxRuns` or an explicit schedule keeps the search serial.
+The search runs at most `GOMAXPROCS` workers at once. `Explain` reports
+the worker count it will use.
 
 Measure the tradeoffs from the repository root.
 

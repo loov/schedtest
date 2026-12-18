@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"cmp"
-	"fmt"
 	"math/rand/v2"
 	"slices"
 	"time"
@@ -20,16 +19,13 @@ func (o Options) policy() bool {
 	return o.PreemptionBound != nil || o.Seed != 0 || o.Coverage || o.Checkpoint != nil
 }
 
-// deadline validates time and preemption bounds and returns a zero time for an
-// unlimited search.
-func (o Options) deadline() (time.Time, error) {
-	if o.TimeLimit < 0 || o.PreemptionBound != nil && *o.PreemptionBound < 0 {
-		return time.Time{}, fmt.Errorf("schedtest: negative search bound")
-	}
+// deadline returns a zero time for an unlimited search. The caller
+// validates the options first.
+func (o Options) deadline() time.Time {
 	if o.TimeLimit == 0 {
-		return time.Time{}, nil
+		return time.Time{}
 	}
-	return time.Now().Add(o.TimeLimit), nil
+	return time.Now().Add(o.TimeLimit)
 }
 
 // preemptible reports whether switching actors would interrupt a runnable
@@ -101,15 +97,9 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 }
 
 // iterate raises the preemption limit from zero, sharing the path and time
-// budgets across passes.
+// budgets across passes. The caller validates o first.
 func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
-	if o.PreemptionBound == nil || o.Checkpoint != nil {
-		return Stats{}, fmt.Errorf("schedtest: iterative search requires a bound and no checkpoint")
-	}
-	deadline, err := o.deadline()
-	if err != nil {
-		return Stats{}, err
-	}
+	deadline := o.deadline()
 	o.Iterative = false
 	if o.Schedule != "" {
 		return run(o)

@@ -16,9 +16,11 @@ var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
 type Machine[Snapshot comparable] struct {
-	model          *program
-	goals          []goal[Snapshot]
-	native         replayFunc
+	model  *program
+	goals  []goal[Snapshot]
+	native replayFunc
+	// symmetryReason describes the symmetry found when Canonical is set,
+	// or why symmetry is unavailable when Canonical is nil.
 	symmetryReason string
 	// CompiledBlocks counts straight-line register blocks linked by the test overlay.
 	CompiledBlocks int
@@ -116,103 +118,22 @@ type traversal[S comparable] struct {
 // an error before the search starts.
 func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	opts.defaults()
-	for i, r := range m.Responses {
-		if r.Name == "" || r.When == nil || r.Then == nil {
-			return Stats{}, fmt.Errorf("schedtest: invalid response %d", i)
-		}
-		for _, prev := range m.Responses[:i] {
-			if prev.Name == r.Name {
-				return Stats{}, fmt.Errorf("schedtest: duplicate response %q", r.Name)
-			}
-		}
+	if opts.Auto {
+		m.selectMode(&opts)
 	}
-	if opts.Stutter && !m.hasProgress() {
-		return Stats{}, fmt.Errorf("schedtest: stuttering requires a progress condition")
-	}
-	if len(m.Responses) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.policy() || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Exhaustive || opts.Graph != nil || opts.budgeted() || opts.MaxBytes != 0 || opts.MaxRuns != 0 && opts.Schedule == "") {
-		return Stats{}, fmt.Errorf("schedtest: responses require the full value graph")
-	}
-
-	if opts.Checkpoint != nil && opts.Schedule != "" {
-		return Stats{}, fmt.Errorf("schedtest: cannot combine a checkpoint with schedule replay")
-	}
-	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
-		return Stats{}, fmt.Errorf("schedtest: graph recording requires a single traversal")
-	}
-	if len(m.goals) > 0 && (opts.Iterative || opts.Compact || opts.Symmetry || opts.Workers > 1) {
-		return Stats{}, fmt.Errorf("schedtest: Cover requires a serial search without iterative bounds, compaction or symmetry")
+	if err := m.validate(opts); err != nil {
+		return Stats{}, err
 	}
 	if opts.Iterative {
 		return opts.iterate(m.Explore)
 	}
-	if opts.Auto {
-		m.selectMode(&opts)
-	}
-	if m.Actors < 0 || m.Offer == nil || m.Resume == nil {
-		return Stats{}, fmt.Errorf("schedtest: invalid machine")
-	}
-	if err := checkValue(reflect.TypeFor[Snapshot]()); err != nil {
-		return Stats{}, err
-	}
-	if m.CheckTransition != nil && (opts.Reduction != ReductionNone || opts.Compact || opts.Symmetry) {
-		return Stats{}, fmt.Errorf("schedtest: transition checks require unreduced copied states")
-	}
-	if opts.Reduction != ReductionNone && (opts.Exhaustive || opts.Compact || opts.policy() || m.Eventually != nil) {
-		return Stats{}, fmt.Errorf("schedtest: order reduction requires a safety search with state merging and no compact storage or ordering policy")
-	}
 	together := opts.Reduction == ReductionPartialOrder && opts.Symmetry
-	switch opts.Reduction {
-	case ReductionNone:
-	case ReductionPartialOrder:
-		if together {
-			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || opts.Schedule != "" || m.walkFactory == nil {
-				return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
-			}
-		} else if m.Access == nil || m.Actors > 64 || m.Delay != nil && m.ClockAccess == nil {
-			return Stats{}, fmt.Errorf("schedtest: partial order requires at most 64 actors and access information for actors and any clock")
-		}
-	case ReductionDynamicOrder:
-		if m.Actors > 64 || opts.Symmetry {
-			return Stats{}, fmt.Errorf("schedtest: dynamic order requires at most 64 actors and no symmetry")
-		}
-	case ReductionEntry:
-		if m.entry == nil || opts.Workers > 1 || opts.MaxRuns > 0 || opts.budgeted() || opts.Trace != nil || opts.Graph != nil || opts.Symmetry {
-			return Stats{}, fmt.Errorf("schedtest: entry reduction requires an unlimited serial interpreted safety search without tracing or symmetry")
-		}
-	case ReductionDPOR:
-		if m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || opts.Workers > 1 {
-			return Stats{}, fmt.Errorf("schedtest: DPOR requires serial exploration, access sets for all choices and at most 64 actors including the clock")
-		}
-	default:
-		return Stats{}, fmt.Errorf("schedtest: unknown order reduction %d", opts.Reduction)
-	}
-	if opts.Symmetry && (m.Canonical == nil || opts.Exhaustive) {
-		if m.Canonical == nil && m.symmetryReason != "" {
-			return Stats{}, fmt.Errorf("schedtest: symmetry unavailable: %s", m.symmetryReason)
-		}
-		return Stats{}, fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
-	}
-	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.Exhaustive) {
-		return Stats{}, fmt.Errorf("schedtest: compact search requires a serial mutation plan with state merging")
-	}
-	if opts.Audit && !opts.Compact {
-		return Stats{}, fmt.Errorf("schedtest: value audit requires compact mode")
-	}
-	if m.Eventually != nil && (opts.Symmetry || opts.Verify || opts.Compact || opts.Exhaustive) {
-		return Stats{}, fmt.Errorf("schedtest: progress requires the full value graph")
-	}
-	if err := m.validateFairness(opts); err != nil {
-		return Stats{}, err
-	}
-	deadline, err := opts.deadline()
-	if err != nil {
-		return Stats{}, err
-	}
-	if opts.policy() && (opts.Compact || opts.Symmetry) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
-		return Stats{}, fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
+	deadline := opts.deadline()
+	if opts.Verify {
+		return m.verify(opts)
 	}
 	replay := m
-	if opts.Symmetry && opts.Reduction != ReductionDPOR && !opts.Verify && opts.Graph == nil && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
+	if opts.Symmetry && opts.Reduction != ReductionDPOR && opts.Graph == nil && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
 	}
 	if together {
@@ -223,7 +144,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	var prefix []Choice
 	var changed bool
-	if opts.Reduction == ReductionEntry && !opts.Verify && opts.Schedule == "" {
+	if opts.Reduction == ReductionEntry && opts.Schedule == "" {
 		var stable func(Snapshot) bool
 		prefix, stable = m.entry(m)
 		if stable != nil {
@@ -251,9 +172,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}()
 	}
 	if opts.MaxBytes != 0 {
-		if opts.MaxBytes < 0 || m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1 || m.Eventually != nil {
-			return Stats{}, fmt.Errorf("schedtest: MaxBytes requires a positive limit and a serial safety machine with storage accounting")
-		}
 		used := m.StorageBytes
 		if used() > opts.MaxBytes {
 			return Stats{}, ErrStorageLimit
@@ -271,9 +189,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			return nil
 		}
 	}
-	if opts.Verify {
-		return m.verify(opts)
-	}
 	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
 	if opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder {
 		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
@@ -283,9 +198,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
 	}
 	if opts.Graph != nil {
-		if opts.Graph.Limit < 0 || opts.Workers > 1 || opts.Compact || x.sleeps != nil || m.Eventually != nil {
-			return Stats{}, fmt.Errorf("schedtest: graph recording requires a serial safety search without speculative steps")
-		}
 		x.machine = recordGraph(m, opts.Graph)
 	}
 	route, err := parseSchedule(opts.Schedule)
@@ -303,9 +215,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if err := covered.attach(&x); err != nil {
 			return Stats{}, err
 		}
-	}
-	if route == nil && m.Eventually != nil && opts.MaxRuns > 0 {
-		return Stats{}, fmt.Errorf("schedtest: progress requires an unlimited path count")
 	}
 	if route != nil {
 		x.stats.Replayed = true
@@ -406,6 +315,103 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return x.stats, err
 	}
 	return x.stats, nil
+}
+
+// validate rejects option combinations that Explore cannot run on m. Explain
+// and Verify use it to report or skip a mode without starting a search.
+func (m *Machine[Snapshot]) validate(opts Options) error {
+	if err := opts.validate(); err != nil {
+		return err
+	}
+	for i, r := range m.Responses {
+		if r.Name == "" || r.When == nil || r.Then == nil {
+			return fmt.Errorf("schedtest: invalid response %d", i)
+		}
+		for _, prev := range m.Responses[:i] {
+			if prev.Name == r.Name {
+				return fmt.Errorf("schedtest: duplicate response %q", r.Name)
+			}
+		}
+	}
+	if opts.Stutter && !m.hasProgress() {
+		return fmt.Errorf("schedtest: stuttering requires a progress condition")
+	}
+	if len(m.Responses) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.policy() || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Exhaustive || opts.Graph != nil || opts.budgeted() || opts.MaxBytes != 0 || opts.MaxRuns != 0 && opts.Schedule == "") {
+		return fmt.Errorf("schedtest: responses require the full value graph")
+	}
+
+	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
+		return fmt.Errorf("schedtest: graph recording requires a single traversal")
+	}
+	if len(m.goals) > 0 && (opts.Iterative || opts.Compact || opts.Symmetry || opts.Workers > 1) {
+		return fmt.Errorf("schedtest: Cover requires a serial search without iterative bounds, compaction or symmetry")
+	}
+	if m.Actors < 0 || m.Offer == nil || m.Resume == nil {
+		return fmt.Errorf("schedtest: invalid machine")
+	}
+	if err := checkValue(reflect.TypeFor[Snapshot]()); err != nil {
+		return err
+	}
+	if m.CheckTransition != nil && (opts.Reduction != ReductionNone || opts.Compact || opts.Symmetry) {
+		return fmt.Errorf("schedtest: transition checks require unreduced copied states")
+	}
+	if opts.Reduction != ReductionNone && (opts.Exhaustive || opts.Compact || opts.policy() || m.Eventually != nil) {
+		return fmt.Errorf("schedtest: order reduction requires a safety search with state merging and no compact storage or ordering policy")
+	}
+	switch opts.Reduction {
+	case ReductionNone:
+	case ReductionPartialOrder:
+		if opts.Symmetry {
+			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || opts.Schedule != "" || m.walkFactory == nil {
+				return fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
+			}
+		} else if m.Access == nil || m.Actors > 64 || m.Delay != nil && m.ClockAccess == nil {
+			return fmt.Errorf("schedtest: partial order requires at most 64 actors and access information for actors and any clock")
+		}
+	case ReductionDynamicOrder:
+		if m.Actors > 64 || opts.Symmetry {
+			return fmt.Errorf("schedtest: dynamic order requires at most 64 actors and no symmetry")
+		}
+	case ReductionEntry:
+		if m.entry == nil || opts.Workers > 1 || opts.MaxRuns > 0 || opts.budgeted() || opts.Trace != nil || opts.Graph != nil || opts.Symmetry {
+			return fmt.Errorf("schedtest: entry reduction requires an unlimited serial interpreted safety search without tracing or symmetry")
+		}
+	case ReductionDPOR:
+		if m.Access == nil || m.Actors > 64 || m.Delay != nil && (m.ClockAccess == nil || m.Actors == 64) || opts.Workers > 1 {
+			return fmt.Errorf("schedtest: DPOR requires serial exploration, access sets for all choices and at most 64 actors including the clock")
+		}
+	}
+	if opts.Symmetry && (m.Canonical == nil || opts.Exhaustive) {
+		if m.Canonical == nil && m.symmetryReason != "" {
+			return fmt.Errorf("schedtest: symmetry unavailable: %s", m.symmetryReason)
+		}
+		return fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
+	}
+	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.Exhaustive) {
+		return fmt.Errorf("schedtest: compact search requires a serial mutation plan with state merging")
+	}
+	if opts.Audit && !opts.Compact {
+		return fmt.Errorf("schedtest: value audit requires compact mode")
+	}
+	if m.Eventually != nil && (opts.Symmetry || opts.Verify || opts.Compact || opts.Exhaustive) {
+		return fmt.Errorf("schedtest: progress requires the full value graph")
+	}
+	if err := m.validateFairness(opts); err != nil {
+		return err
+	}
+	if opts.policy() && (opts.Compact || opts.Symmetry) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
+		return fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
+	}
+	if opts.MaxBytes != 0 && (m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
+		return fmt.Errorf("schedtest: MaxBytes requires a serial safety machine with storage accounting")
+	}
+	if opts.Graph != nil && (opts.Workers > 1 || opts.Compact || opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder || m.Eventually != nil) {
+		return fmt.Errorf("schedtest: graph recording requires a serial safety search without speculative steps")
+	}
+	if opts.Schedule == "" && m.Eventually != nil && opts.MaxRuns > 0 {
+		return fmt.Errorf("schedtest: progress requires an unlimited path count")
+	}
+	return nil
 }
 
 // walk starts depth-first exploration at the initial state and preserves the
