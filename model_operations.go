@@ -38,10 +38,11 @@ func (v *Executor) operation(args []int64) int64 {
 }
 
 // historyWidth counts the words needed to represent a history input or result.
+// It mirrors width: an empty struct or array still takes one word.
 func historyWidth(t reflect.Type) int {
 	switch t.Kind() {
 	case reflect.Array:
-		return t.Len() * historyWidth(t.Elem())
+		return max(1, t.Len()*historyWidth(t.Elem()))
 	case reflect.Struct:
 		if t.NumField() == 0 {
 			return 1
@@ -111,6 +112,10 @@ func (p *program) unpackOperation(dst reflect.Value, x int64) {
 			}
 			return
 		case reflect.Array:
+			if v.Len() == 0 {
+				data = data[1:]
+				return
+			}
 			for i := range v.Len() {
 				decode(v.Index(i))
 			}

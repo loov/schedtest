@@ -140,3 +140,24 @@ func TestHistoryRejectsPrivateFields(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// padded has a zero-length array that still takes one model word.
+type padded struct {
+	Pad   [0]int
+	Value int
+}
+
+// echoStep returns the input as the result.
+func echoStep(state, input int) (int, padded) { return state, padded{Value: input} }
+
+// TestHistoryZeroArray checks that a zero-length array keeps later result
+// fields aligned when the history is decoded.
+func TestHistoryZeroArray(t *testing.T) {
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, echoStep, func(s *schedtest.Scenario, h *schedtest.History[int, padded]) {
+		s.Go("", func(*schedtest.Actor) { id := h.Begin(5); h.End(id, padded{Value: 5}) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}
