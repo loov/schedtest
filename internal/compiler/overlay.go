@@ -4,7 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"go/scanner"
+	"go/ast"
+	"go/parser"
 	"go/token"
 	"os"
 	"os/exec"
@@ -125,7 +126,10 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 			continue
 		}
 		conflict = conflict || base == DefaultOutput
-		gen, nat := directives(data)
+		gen, nat, err := directives(filepath.Join(pkg.Dir, base), data)
+		if err != nil {
+			return false, false, err
+		}
 		generate = generate || gen
 		native = native || nat
 	}
@@ -136,7 +140,7 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 		if err != nil {
 			return false, false, err
 		}
-		if gen, nat := directives(data); gen || nat {
+		if gen, nat, _ := directives(base, data); gen || nat {
 			return false, false, fmt.Errorf("%s: schedtest directives are unsupported in external test packages", filepath.Join(pkg.Dir, base))
 		}
 	}
@@ -147,28 +151,62 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 	return generate, native, nil
 }
 
-// directives reads directives from Go comments so examples inside raw string
-// literals cannot trigger generation.
-func directives(data []byte) (generate, native bool) {
+// directives reads directives the way the generator does: actor, scenario and
+// state tags count only in declaration doc comments, and examples inside
+// string literals never count. A detached tag would be ignored by the
+// generator, so it is reported instead.
+func directives(name string, data []byte) (generate, native bool, err error) {
 	if !bytes.Contains(data, []byte("//schedtest:")) {
-		return
+		return false, false, nil
 	}
-	var lex scanner.Scanner
-	file := token.NewFileSet().AddFile("", -1, len(data))
-	lex.Init(file, data, func(token.Position, string) {}, scanner.ScanComments)
-	for {
-		_, tok, text := lex.Scan()
-		if tok == token.EOF {
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, name, data, parser.ParseComments)
+	if err != nil {
+		// go test reports the syntax error with the rest of the build.
+		return false, false, nil
+	}
+	attached := map[*ast.Comment]bool{}
+	attach := func(doc *ast.CommentGroup, tags ...string) {
+		if doc == nil {
 			return
 		}
-		if tok == token.COMMENT && text == "//schedtest:native" {
-			native = true
-		}
-		if tok == token.COMMENT && (text == "//schedtest:actor" || text == "//schedtest:state" ||
-			text == "//schedtest:scenario" || strings.HasPrefix(text, "//schedtest:scenario ")) {
-			generate = true
+		for _, c := range doc.List {
+			for _, tag := range tags {
+				if c.Text == "//schedtest:"+tag {
+					attached[c] = true
+				}
+			}
 		}
 	}
+	for _, d := range file.Decls {
+		switch d := d.(type) {
+		case *ast.FuncDecl:
+			attach(d.Doc, "actor", "scenario")
+		case *ast.GenDecl:
+			if d.Tok == token.TYPE {
+				attach(d.Doc, "state")
+				for _, spec := range d.Specs {
+					attach(spec.(*ast.TypeSpec).Doc, "state")
+				}
+			}
+		}
+	}
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			switch {
+			case c.Text == "//schedtest:native":
+				native = true
+			case strings.HasPrefix(c.Text, "//schedtest:scenario "):
+				generate = true
+			case c.Text == "//schedtest:actor" || c.Text == "//schedtest:state" || c.Text == "//schedtest:scenario":
+				if !attached[c] {
+					return false, false, fmt.Errorf("%v: %s must be in the doc comment of its declaration", fs.Position(c.Pos()), c.Text)
+				}
+				generate = true
+			}
+		}
+	}
+	return generate, native, nil
 }
 
 // compileBlocks adds compiled interpreter blocks for the package's scenarios

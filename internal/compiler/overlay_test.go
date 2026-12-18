@@ -189,3 +189,21 @@ func TestNativeImportNames(t *testing.T) {
 		t.Fatal(err, string(code))
 	}
 }
+
+// TestOverlayDetachedDirective checks that the overlay and the generator agree
+// on which comments are directives.
+func TestOverlayDetachedDirective(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"box.go": overlayBox,
+		"box_test.go": `package box
+import "github.com/loov/schedtest"
+//schedtest:scenario
+
+func Fill(s *schedtest.Scenario) {}
+`,
+	})
+	_, _, err := TestOverlay(".", t.TempDir(), false)
+	if err == nil || !strings.Contains(err.Error(), "box_test.go:3:1: //schedtest:scenario must be in the doc comment") {
+		t.Fatal("expected a detached directive error", err)
+	}
+}
