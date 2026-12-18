@@ -260,6 +260,13 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 	return check(f.fn, regs)
 }
 
+// laneError reports a Lanes declaration that the actors break at run time.
+// The search returns it as a configuration error instead of a failing
+// schedule, because the schedule is valid without symmetry.
+type laneError string
+
+func (e laneError) Error() string { return "schedtest: symmetry unavailable: Lanes: " + string(e) }
+
 // relative encodes a suspended frame relative to its lane so equivalent actors
 // can share a key.
 func (p *program) relative(t thread, index int) int64 {
@@ -288,7 +295,7 @@ func (p *program) relative(t thread, index int) int64 {
 				for _, c := range l.columns {
 					if x >= c.base && x < c.base+int64(l.n)*c.size {
 						if (x-c.base)/c.size != int64(index) {
-							panic("actor points into another lane")
+							panic(laneError(fmt.Sprintf("actor %d points into another lane", index)))
 						}
 						f.regs[i] = c.base + (x-c.base)%c.size
 					}
@@ -296,7 +303,7 @@ func (p *program) relative(t thread, index int) int64 {
 			}
 			if l.id != nil && types.Identical(f.types[i], l.id) {
 				if f.regs[i] != l.idBase+int64(index) {
-					panic(fmt.Sprintf("actor %d holds another actor's index", index))
+					panic(laneError(fmt.Sprintf("actor %d holds another actor's index", index)))
 				}
 				f.regs[i] = 0
 			}
