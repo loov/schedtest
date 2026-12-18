@@ -283,3 +283,54 @@ func TestNilDeferAcrossGate(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestLayoutTypeIdentity checks that identical types written at two
+// allocation sites give the heap the same layout.
+func TestLayoutTypeIdentity(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		var p *[2]int
+		s.Go("a", func(a *Actor) {
+			if a.Choose("c", 2) == 0 {
+				p = new([2]int)
+			} else {
+				p = new([2]int)
+			}
+			a.Step("x")
+			p[0]++
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.Resume(m.Initial, Choice{Actor: 0})
+	x := m.Resume(s, Choice{Actor: 0, Variant: 0})
+	y := m.Resume(s, Choice{Actor: 0, Variant: 1})
+	if x != y {
+		t.Fatal("allocation site type distinguishes equal heaps", x, y)
+	}
+}
+
+// TestBackingTypeIdentity checks the same for channel storage.
+func TestBackingTypeIdentity(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		var c chan [2]int
+		s.Go("a", func(a *Actor) {
+			if a.Choose("c", 2) == 0 {
+				c = make(chan [2]int, 1)
+			} else {
+				c = make(chan [2]int, 1)
+			}
+			a.Step("x")
+			c <- [2]int{}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.Resume(m.Initial, Choice{Actor: 0})
+	x := m.Resume(s, Choice{Actor: 0, Variant: 0})
+	y := m.Resume(s, Choice{Actor: 0, Variant: 1})
+	if x != y {
+		t.Fatal("allocation site type distinguishes equal channels", x, y)
+	}
+}

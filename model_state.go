@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 // program holds compiled functions and intern tables shared by every image in
@@ -76,6 +77,8 @@ type program struct {
 	traceKinds      map[*types.TypeName]traceKind
 	traceLayouts    map[types.Type]traceLayout
 	layouts         map[types.Type]int64
+	identical       typeutil.Map // canonical types, see canonical
+	layoutCount     int64
 }
 
 // str interns a Go string for use in registers and heap words.
