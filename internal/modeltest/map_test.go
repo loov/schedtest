@@ -19,7 +19,7 @@ func TestMap(t *testing.T) {
 				a.Step("range")
 				delete(alias, k)
 			}
-			if n != 12 || len(m) != 0 {
+			if (n != 12 && n != 21) || len(m) != 0 {
 				panic("range")
 			}
 			m["c"] = 3
@@ -37,4 +37,24 @@ func TestMap(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Search(t, schedtest.Options{})
+}
+
+// pair is a map key the model cannot store, which is fine in a nil map.
+type pair struct{ a, b int }
+
+// TestNilMapStructKey checks reads, deletes and range over a nil map whose
+// key type the model does not support for stored entries.
+func TestNilMapStructKey(t *testing.T) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		var m map[pair]int
+		s.Go("", func(*schedtest.Actor) {
+			if _, ok := m[pair{1, 2}]; ok || m[pair{}] != 0 || len(m) != 0 {
+				panic("lookup")
+			}
+			for range m {
+				panic("range")
+			}
+			delete(m, pair{})
+		})
+	}, schedtest.Options{})
 }
