@@ -5,6 +5,7 @@ import (
 	"errors"
 	"runtime/trace"
 	"slices"
+	"strings"
 	"syscall"
 	"testing"
 	"unsafe"
@@ -91,4 +92,46 @@ func TestWrappedContext(t *testing.T) {
 		})
 		s.Go("cancel", func(*Actor) { cancel() })
 	}, Options{})
+}
+
+func TestUnsafeSliceNested(t *testing.T) {
+	Check(t, func(s *Scenario) {
+		var grid [2][3]int
+		s.Go("", func(*Actor) {
+			grid[1][2] = 7
+			flat := unsafe.Slice(&grid[0][0], 6)
+			if flat[5] != 7 {
+				panic("nested")
+			}
+		})
+	}, Options{})
+}
+
+func TestUnsafeSliceErrors(t *testing.T) {
+	for _, tc := range []struct {
+		want  string
+		setup func(*Scenario)
+	}{
+		{"unsafe.Slice length 3 exceeds the allocation", func(s *Scenario) {
+			s.Go("", func(*Actor) {
+				var a [2]int
+				_ = unsafe.Slice(&a[0], 3)
+			})
+		}},
+		{"unsafe.Slice of zero-size elements", func(s *Scenario) {
+			s.Go("", func(*Actor) {
+				var z [2]struct{}
+				_ = unsafe.Slice(&z[0], 5)
+			})
+		}},
+	} {
+		m, err := Compile(tc.setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(Options{})
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("want %q, got %v", tc.want, err)
+		}
+	}
 }

@@ -289,6 +289,8 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 	}
 	switch name {
 	case "StringData":
+		// Strings are interned IDs, not memory. Each call copies the text
+		// to a new allocation, so two calls never return the same pointer.
 		text := v.text[v.eval(x)]
 		if len(text) == 0 {
 			return 0
