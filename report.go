@@ -131,12 +131,22 @@ func (f *Failure) Error() string {
 		}
 	}
 	b.WriteString(f.Details)
-	if path != nil && len(path) == 0 {
-		b.WriteString("\nreplay: -schedtest.replay='[]'")
-	} else if path != nil {
-		fmt.Fprintf(&b, "\nreplay: -schedtest.replay=%s", Schedule(path))
+	if flag := replayFlagText(path); flag != "" {
+		b.WriteString("\nreplay: " + flag)
 	}
 	return b.String()
+}
+
+// replayFlagText formats the flag that replays path, quoting the empty
+// schedule so shells do not expand it. It returns "" for a nil path.
+func replayFlagText(path []Choice) string {
+	switch {
+	case path == nil:
+		return ""
+	case len(path) == 0:
+		return "-schedtest.replay='[]'"
+	}
+	return "-schedtest.replay=" + Schedule(path)
 }
 
 // follow replays a candidate without pruning. Resolve labels and check

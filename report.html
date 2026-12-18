@@ -16,12 +16,13 @@ tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}tr.cause td:fir
 #timeline{display:grid;gap:4px;padding:.4rem 0;max-height:22rem}
 #timeline span{position:sticky;left:0;white-space:nowrap;background:white;padding:.3rem .6rem}
 #timeline button{white-space:nowrap;max-width:16rem;overflow:hidden;text-overflow:ellipsis}
-#diff{white-space:pre-wrap;overflow-wrap:anywhere;padding:.6rem 1rem;background:#f4f7fb}
+#diff,#cause{white-space:pre-wrap;overflow-wrap:anywhere;padding:.6rem 1rem;background:#f4f7fb}
 .controls{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.7rem 0}
 #filter{width:min(28rem,90%)}#steps th{position:sticky;top:0}
 </style>
-<h1>{{.Cause}}</h1>
-<code>-schedtest.replay={{.Schedule}}</code>
+<h1>{{.Title}}</h1>
+{{if .Detail}}<pre id="cause">{{.Detail}}</pre>{{end}}
+{{if .Replay}}<code>{{.Replay}}</code>{{end}}
 {{if .Waits}}<h2>Blocked actors</h2>{{range .Waits}}<div>{{.}}</div>{{end}}{{end}}
 {{if .WaitGraph}}<div class="scroll"><img alt="Wait graph" src="{{.WaitGraph}}"></div>{{end}}
 {{if .StateGraph}}<details><summary>Explored graph · {{.Graph.States}} states · {{.Graph.Transitions}} transitions</summary>
@@ -120,8 +121,9 @@ function compare(){
 get('reverse').onclick=()=>{const v=from.value;from.value=to.value;to.value=v;compare()}
 function filter(){
   for(const row of rows){
+    // The selected step and its causes stay visible under a text filter.
     const related=row.matches('.selected,.cause')
-    row.hidden=(get('chain').checked&&!related)||!row.textContent.toLowerCase().includes(input.value.toLowerCase())
+    row.hidden=!related&&(get('chain').checked||!row.textContent.toLowerCase().includes(input.value.toLowerCase()))
   }
 }
 const position=get('position')
@@ -143,7 +145,6 @@ function select(step){
   get('next').disabled=step===events.length
   const event=events[step-1]
   get('operation').textContent=step+' / '+events.length+' · '+buttons[step-1].textContent+' '+(event.Sync||[]).join(', ')
-  input.value=''
   const causes=new Set(events[step-1].Causes||[])
   for(const n of causes)for(const parent of events[n-1]?.Causes||[])causes.add(parent)
   for(const [i,row] of rows.entries()){

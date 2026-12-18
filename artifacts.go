@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
+	"unicode/utf8"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -71,6 +73,8 @@ func (f *Failure) Timeline() string {
 		}
 	}
 	slices.Sort(ids)
+	// Tabs and newlines in labels or values would break the columns.
+	cell := strings.NewReplacer("\t", `\t`, "\n", `\n`).Replace
 	var out strings.Builder
 	w := tabwriter.NewWriter(&out, 0, 4, 2, ' ', 0)
 	fmt.Fprint(w, "step")
@@ -86,16 +90,18 @@ func (f *Failure) Timeline() string {
 				if id < 0 {
 					fmt.Fprint(w, e.Choice.Delay)
 				} else {
-					fmt.Fprintf(w, "%s/%d", e.Choice.Label, e.Choice.Variant)
+					fmt.Fprintf(w, "%s/%d", cell(e.Choice.Label), e.Choice.Variant)
 				}
 			}
 		}
-		fmt.Fprint(w, "\t")
+		var notes []string
 		for _, d := range e.Changes {
-			fmt.Fprintf(w, "%s=%s ", d.Field, d.After)
+			notes = append(notes, cell(d.Field+"="+d.After))
 		}
-		fmt.Fprint(w, strings.Join(e.Sync, ", "))
-		fmt.Fprintln(w)
+		for _, op := range e.Sync {
+			notes = append(notes, "["+cell(op)+"]")
+		}
+		fmt.Fprintf(w, "\t%s\n", strings.Join(notes, " "))
 	}
 	w.Flush()
 	return out.String()
@@ -126,11 +132,13 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg 
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
 	var body strings.Builder
+	var imports string
 	fmt.Fprintf(&body, "cfg := %#v\nm,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", cfg, setup)
 	fmt.Fprintf(&body, "script:=schedtest.Script{MaxSteps:%d,WeakFair:%t}\n", s.maxSteps, s.weakFair)
 	for _, c := range s.commands {
 		if c.kind == advanceClock {
-			fmt.Fprintf(&body, "script.Advance(%d)\n", c.delay)
+			imports = "time"
+			fmt.Fprintf(&body, "script.Advance(%s)\n", durationSource(c.delay))
 		} else {
 			fmt.Fprintf(&body, "script.%s\n", c)
 		}
@@ -140,15 +148,36 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg 
 	} else {
 		body.WriteString("if _,err:=script.Resolve(m);err!=nil {t.Fatal(err)}")
 	}
-	source := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: body.String()}
-	return source.WriteBody(w)
+	source := gosource.Regression{Package: pkg, Test: test, Target: setup, Import: imports, Body: body.String()}
+	if err := source.WriteBody(w); err != nil {
+		return fmt.Errorf("schedtest: %w", err)
+	}
+	return nil
+}
+
+// durationSource writes d as a Go expression in the largest unit that
+// divides it, such as 2 * time.Second.
+func durationSource(d time.Duration) string {
+	units := []struct {
+		d    time.Duration
+		name string
+	}{{time.Hour, "Hour"}, {time.Minute, "Minute"}, {time.Second, "Second"}, {time.Millisecond, "Millisecond"}, {time.Microsecond, "Microsecond"}}
+	for _, u := range units {
+		if d%u.d == 0 {
+			return fmt.Sprintf("%d*time.%s", d/u.d, u.name)
+		}
+	}
+	return fmt.Sprintf("%d*time.Nanosecond", d)
 }
 
 // writeTest writes a Go test that replays the shortest known failing schedule.
 func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 	path := f.Reproducer()
 	testFile := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: call}
-	return testFile.Write(w, Schedule(path), len(path))
+	if err := testFile.Write(w, Schedule(path), len(path)); err != nil {
+		return fmt.Errorf("schedtest: %w", err)
+	}
+	return nil
 }
 
 // WriteHTML writes a self-contained report. It includes state values that
@@ -160,10 +189,6 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 		for _, d := range e.Changes {
 			last[d.Field] = e
 		}
-	}
-	t, err := template.New("report").Funcs(template.FuncMap{"actor": actorName, "source": sourceLink}).Parse(reportHTML)
-	if err != nil {
-		return err
 	}
 	wait, err := diagramURL(f.WriteWaitGraph)
 	if err != nil {
@@ -186,14 +211,31 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 			branches = append(branches, branch{e.from, e.to, e.choice.String(), Schedule([]Choice{e.choice}), e.failing})
 		}
 	}
-	return t.Execute(w, struct {
+	// The heading keeps the script context and the first line of the
+	// cause. A linearizability history or explanation follows below it.
+	cause := f.Cause.Error()
+	if f.script != nil {
+		cause = f.script.context + ": " + cause
+	}
+	title, _, _ := strings.Cut(cause, "\n")
+	if len(title) > 200 {
+		cut := 200
+		for !utf8.RuneStart(title[cut]) {
+			cut--
+		}
+		title = title[:cut] + "…"
+	}
+	if title == cause {
+		cause = ""
+	}
+	return reportTemplate.Execute(w, struct {
 		Branches              []branch
 		WaitGraph, StateGraph template.URL
 		*Failure
-		Schedule string
-		Steps    []Event
-		Last     map[string]Event
-	}{branches, wait, graph, f, Schedule(f.Reproducer()), events, last})
+		Title, Detail, Replay string
+		Steps                 []Event
+		Last                  map[string]Event
+	}{branches, wait, graph, f, title, cause, replayFlagText(f.Reproducer()), events, last})
 }
 
 // diagramURL embeds a nonempty SVG drawing in a data URL for the offline
@@ -209,7 +251,9 @@ func diagramURL(draw func(io.Writer) error) (template.URL, error) {
 	return template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())), nil
 }
 
-var sourceLocation = regexp.MustCompile(`([a-zA-Z0-9_.-]+[.]go):([0-9]+)`)
+// sourceLocation matches a base file name, which can contain any
+// character except separators and spaces, and a line number.
+var sourceLocation = regexp.MustCompile(`([^\s/\\:]+[.]go):([0-9]+)`)
 
 // sourceLink splits a site into text before the location, filename, line and
 // remaining text. It returns nil if there is no Go location.
@@ -223,3 +267,5 @@ func sourceLink(site string) []string {
 
 //go:embed report.html
 var reportHTML string
+
+var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{"actor": actorName, "source": sourceLink}).Parse(reportHTML))
