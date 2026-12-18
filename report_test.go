@@ -290,3 +290,33 @@ func TestDiagnoseTwice(t *testing.T) {
 		t.Fatal(f.Details)
 	}
 }
+
+// TestViolationText says "at" only before a source location.
+func TestViolationText(t *testing.T) {
+	for v, want := range map[Violation]string{
+		"case_test.go:17 x > 0":          "invariant failed at case_test.go:17 x > 0",
+		"history is not linearizable":    "invariant failed: history is not linearizable",
+		"reference mismatch: got 2 at 1": "invariant failed: reference mismatch: got 2 at 1",
+	} {
+		if v.Error() != want {
+			t.Error(v.Error())
+		}
+		if reason, ok := violationReason(v.Error()); !ok || reason != string(v) {
+			t.Error(reason)
+		}
+	}
+}
+
+// TestHistoryLimit panics on the call that Linearize could not check.
+func TestHistoryLimit(t *testing.T) {
+	var h History[int, int]
+	for i := range 64 {
+		h.End(h.Begin(i), i)
+	}
+	defer func() {
+		if recover() == nil {
+			t.Fatal("accepted a 65th call")
+		}
+	}()
+	h.Begin(64)
+}

@@ -148,7 +148,7 @@ func TestHTMLHeading(t *testing.T) {
 	}
 	html := b.String()
 	for _, part := range []string{
-		"<h1>script command 1: invariant failed at history is not linearizable: after calls [0]</h1>",
+		"<h1>script command 1: invariant failed: history is not linearizable: after calls [0]</h1>",
 		"call 1 returned 2: [history]</pre>",
 		"<code>-schedtest.replay=&#39;[]&#39;</code>",
 	} {

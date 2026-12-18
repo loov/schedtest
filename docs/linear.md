@@ -187,7 +187,7 @@ func (q *Queue) TryPush(v int) bool {
 ```
 
 ```text
-invariant failed at history is not linearizable: after calls [0], no eligible call matches
+invariant failed: history is not linearizable: after calls [0], no eligible call matches
   call 1 ({Pop:false Value:1}) returned {Value:0 OK:true}, expected {Value:0 OK:false}: [{Start:1 End:3 Input:{Pop:false Value:1} Output:{Value:0 OK:true}} {Start:2 End:4 Input:{Pop:false Value:1} Output:{Value:0 OK:true}}]
 ```
 

@@ -136,7 +136,7 @@ func sameOutcome(want, got error) bool {
 	}
 	if p, ok := errors.AsType[*panicFailure](got); ok {
 		message := strings.TrimPrefix(p.message, "panic: ")
-		if reason, ok := strings.CutPrefix(message, "invariant failed at "); ok {
+		if reason, ok := violationReason(message); ok {
 			var v Violation
 			return errors.As(want, &v) && (string(v) == reason || strings.HasSuffix(string(v), ": "+reason))
 		}
