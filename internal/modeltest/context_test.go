@@ -2,6 +2,8 @@ package modeltest
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -47,5 +49,32 @@ func TestCancellation(t *testing.T) {
 			t.Fatal(err)
 		}
 		m.Search(t, schedtest.Options{})
+	}
+}
+
+// TestCancelHistory checks that a receive from Done traces back to the
+// cancel that closed it.
+func TestCancelHistory(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		ctx, cancel := context.WithCancel(context.Background())
+		s.Go("", func(a *schedtest.Actor) { a.Step("cancel"); cancel() })
+		s.Go("", func(*schedtest.Actor) { <-ctx.Done(); panic("done") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) {
+		t.Fatal(err)
+	}
+	canceled := 0
+	for _, e := range f.Events {
+		if e.Choice.Label == "cancel" {
+			canceled = e.Step
+		}
+	}
+	if last := f.Events[len(f.Events)-1]; canceled == 0 || !slices.Contains(last.Causes, canceled) {
+		t.Fatal(f.Events)
 	}
 }

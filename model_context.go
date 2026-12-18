@@ -108,11 +108,18 @@ func (v *Executor) cancel(addr, cause int64) {
 }
 
 // cancelContexts marks affected contexts done and makes their cancellation
-// callbacks eligible to run.
+// callbacks eligible to run. Its writes go through Executor.Store so order
+// reductions and the replay history see them.
+//
+// Contexts are visited in creation order. When a parent and child share a
+// deadline, the parent is canceled first and the child takes the parent's
+// cause. Go can also fire the child's timer first and report the child's
+// own timeout cause. The model does not explore that order.
 func (s *image) cancelContexts(cancel, cause int64) {
 	if s.contextRoot == 0 {
 		return
 	}
+	v := Executor{image: s}
 	link := s.contextRoot
 	for a := s.load(link); a != 0; a = s.load(link) {
 		var err, reason int64
@@ -130,14 +137,14 @@ func (s *image) cancelContexts(cancel, cause int64) {
 				reason = err
 			}
 			s.startCallbacks(a)
-			s.store(a+ctxCause, reason)
-			s.store(a+ctxErr, err)
-			s.store(s.load(a+ctxDone)+1, 1)
+			v.Store(a+ctxCause, reason)
+			v.Store(a+ctxErr, err)
+			v.Store(s.load(a+ctxDone)+1, 1)
 			// A canceled context no longer needs clock or parent
 			// notifications. Its callers can still hold it or Done.
-			s.store(link, s.load(a+ctxNext))
-			s.store(a+ctxNext, 0)
-			s.store(a+ctxTimeoutCause, 0)
+			v.Store(link, s.load(a+ctxNext))
+			v.Store(a+ctxNext, 0)
+			v.Store(a+ctxTimeoutCause, 0)
 		} else {
 			link = a + ctxNext
 		}

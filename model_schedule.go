@@ -27,8 +27,9 @@ func (s *image) expire() {
 		if tm.callback == 0 {
 			ch := s.load(tm.handle)
 			if s.load(ch+2) == 0 {
-				s.store(ch+2, 1)
-				s.store(ch+3, tm.due)
+				v := Executor{image: s}
+				v.Store(ch+2, 1)
+				v.Store(ch+3, tm.due)
 			}
 			if tm.period == 0 {
 				tm.due = 0
