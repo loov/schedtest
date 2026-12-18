@@ -1,11 +1,19 @@
 package schedtest
 
+import (
+	"reflect"
+	"slices"
+)
+
 // TrackArray registers a fixed array as a tree of component IDs. Changing
 // one element updates only the nodes between that leaf and the root.
+// Elem must not hold floats or interfaces, which can be unequal to
+// themselves.
 func TrackArray[Elem comparable](j *Journal, data []Elem) {
 	if len(data) == 0 {
 		panic("schedtest: expected a nonempty array")
 	}
+	checkSelfEqual(reflect.TypeFor[Elem]())
 	a := &arrayStore[Elem]{data: data}
 	a.base = a.scan(0, len(data))
 	a.root = a.base
@@ -38,6 +46,8 @@ type dictionary[T comparable] struct {
 }
 
 // intern returns the existing ID for value or appends it to the restore table.
+// A value unequal to itself, such as a NaN, would get a new ID on every call,
+// so TrackPart and TrackArray reject types that can hold one.
 func (d *dictionary[T]) intern(value T) uint32 {
 	// Flags and short-lived frames often have only two distinct values.
 	// Keep them in the restore slice until a lookup table pays for itself.
@@ -111,6 +121,9 @@ func (a *arrayStore[T]) refresh() uint32 {
 	if len(a.dirty) == 0 {
 		a.root = a.scan(0, len(a.data))
 	}
+	// Updates read the current data, so one rebuild per index suffices.
+	slices.Sort(a.dirty)
+	a.dirty = slices.Compact(a.dirty)
 	for _, index := range a.dirty {
 		if index < 0 || index >= len(a.data) {
 			panic("schedtest: invalid array index")
@@ -134,4 +147,29 @@ func (a *arrayStore[T]) restore(lo, hi int, old, next uint32) {
 	from, to := a.nodes.values[old], a.nodes.values[next]
 	a.restore(lo, mid, from[0], to[0])
 	a.restore(mid, hi, from[1], to[1])
+}
+
+// checkSelfEqual panics if a value of t can be unequal to itself, as a
+// NaN is. Checking the type once keeps the comparison out of intern.
+func checkSelfEqual(t reflect.Type) {
+	if bad := unequalField(t); bad != nil {
+		panic("schedtest: tracked type " + t.String() + " holds " + bad.String() + ", which can be unequal to itself, such as NaN")
+	}
+}
+
+// unequalField returns the first float, complex or interface type in t.
+func unequalField(t reflect.Type) reflect.Type {
+	switch t.Kind() {
+	case reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Interface:
+		return t
+	case reflect.Array:
+		return unequalField(t.Elem())
+	case reflect.Struct:
+		for f := range t.Fields() {
+			if bad := unequalField(f.Type); bad != nil {
+				return bad
+			}
+		}
+	}
+	return nil
 }

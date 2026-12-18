@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"math/bits"
+	"reflect"
 	"slices"
 )
 
@@ -74,8 +75,10 @@ type change struct {
 }
 
 // TrackPart assigns a local ID to each distinct value of *ptr. The journal
-// uses these IDs to restore previous values.
+// uses these IDs to restore previous values. Value must not hold floats
+// or interfaces, which can be unequal to themselves.
 func TrackPart[Value comparable](j *Journal, ptr *Value) {
+	checkSelfEqual(reflect.TypeFor[Value]())
 	var d dictionary[Value]
 	p := part{intern: func() uint32 { return d.intern(*ptr) }, restore: func(id uint32) { *ptr = d.values[id] }}
 	j.parts = append(j.parts, p)
