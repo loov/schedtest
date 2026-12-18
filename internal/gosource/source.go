@@ -2,7 +2,9 @@
 package gosource
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/importer"
@@ -12,16 +14,20 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Package contains the files selected by the Go tool for this build.
 type Package struct {
 	Dir, ImportPath                              string
-	Module                                       *struct{ Path string }
+	Module                                       *struct{ Path, GoVersion string }
 	GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
+	Error                                        *struct{ Err string }
+	DepsErrors                                   []*struct{ Err string }
 }
 
 // List returns the Go package selected by the build settings in dir.
@@ -30,14 +36,20 @@ func List(dir string) (Package, error) { return Resolve(dir, ".") }
 // Resolve asks Go which files belong to path in the current build.
 func Resolve(dir, path string) (Package, error) {
 	var pkg Package
-	cmd := exec.Command("go", "list", "-e", "-json=Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles", path)
-	cmd.Dir = dir
-	data, err := cmd.Output()
+	data, err := goList(dir, "-e", "-json=Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors", path)
 	if err != nil {
-		return pkg, fmt.Errorf("loading %s: %w", dir, err)
+		return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
 	}
-	err = json.Unmarshal(data, &pkg)
-	return pkg, err
+	if err := json.Unmarshal(data, &pkg); err != nil {
+		return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
+	}
+	if pkg.Error != nil {
+		return pkg, fmt.Errorf("loading %s from %s: %s", path, dir, pkg.Error.Err)
+	}
+	if len(pkg.DepsErrors) > 0 {
+		return pkg, fmt.Errorf("loading %s from %s: %s", path, dir, pkg.DepsErrors[0].Err)
+	}
+	return pkg, nil
 }
 
 // TestFiles selects the package containing source, including external
@@ -48,12 +60,12 @@ func (pkg Package) TestFiles(source string) ([]string, error) {
 		files = pkg.XTestGoFiles
 	} else {
 		if len(pkg.CgoFiles) > 0 {
-			return nil, fmt.Errorf("model: cgo unsupported")
+			return nil, fmt.Errorf("cgo unsupported")
 		}
 		files = slices.Concat(pkg.GoFiles, pkg.TestGoFiles)
 	}
 	if !slices.Contains(files, source) {
-		return nil, fmt.Errorf("model: %s is not active in %s", source, pkg.Dir)
+		return nil, fmt.Errorf("%s is not active in %s", source, pkg.Dir)
 	}
 	paths := make([]string, len(files))
 	for i, f := range files {
@@ -68,7 +80,8 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 	// Ask Go for every direct import in one invocation. A generated
 	// file can introduce an extra import during a later type check.
 	exports := map[string]string{}
-	args := []string{"list", "-e", "-deps", "-export", "-f", "{{.ImportPath}}\t{{.Export}}"}
+	var batch error
+	args := []string{"-e", "-deps", "-export", "-f", "{{.ImportPath}}\t{{.Export}}"}
 	for _, file := range files {
 		for _, spec := range file.Imports {
 			path, err := strconv.Unquote(spec.Path.Value)
@@ -82,13 +95,11 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 		}
 	}
 	if len(exports) > 0 {
-		cmd := exec.Command("go", args...)
-		cmd.Dir = dir
-		if data, err := cmd.Output(); err == nil {
-			for line := range strings.SplitSeq(string(data), "\n") {
-				if path, name, ok := strings.Cut(line, "\t"); ok {
-					exports[path] = name
-				}
+		data, err := goList(dir, args...)
+		batch = err
+		for line := range strings.SplitSeq(string(data), "\n") {
+			if path, name, ok := strings.Cut(line, "\t"); ok {
+				exports[path] = name
 			}
 		}
 	}
@@ -99,12 +110,72 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 		if name := exports[path]; name != "" {
 			return os.Open(name)
 		}
-		cmd := exec.Command("go", "list", "-export", "-f", "{{.Export}}", path)
-		cmd.Dir = dir
-		data, err := cmd.Output()
+		data, err := goList(dir, "-export", "-f", "{{.Export}}", path)
+		if err == nil && len(bytes.TrimSpace(data)) == 0 {
+			err = errors.New("no export data")
+		}
 		if err != nil {
-			return nil, fmt.Errorf("loading %s: %w", path, err)
+			return nil, fmt.Errorf("loading %s: %w", path, errors.Join(err, batch))
 		}
 		return os.Open(strings.TrimSpace(string(data)))
 	})
+}
+
+// goList runs go list with the build flags of the running binary. Every
+// go list call goes through here, so the interpreter selects the same
+// files that were compiled into the test.
+func goList(dir string, args ...string) ([]byte, error) {
+	cmd := exec.Command("go", slices.Concat([]string{"list"}, buildFlags(), args)...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), buildEnv()...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	data, err := cmd.Output()
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			err = fmt.Errorf("%w: %s", err, msg)
+		}
+		return data, err
+	}
+	return data, nil
+}
+
+var settings = sync.OnceValue(func() []debug.BuildSetting {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return nil
+	}
+	return info.Settings
+})
+
+func buildFlags() []string { return flagsFrom(settings()) }
+func buildEnv() []string   { return envFrom(settings()) }
+
+// flagsFrom selects the go build flags that change which files and
+// export data belong to a package.
+func flagsFrom(settings []debug.BuildSetting) []string {
+	var flags []string
+	for _, s := range settings {
+		switch s.Key {
+		case "-tags":
+			flags = append(flags, "-tags="+s.Value)
+		case "-race", "-msan", "-asan":
+			if s.Value == "true" {
+				flags = append(flags, s.Key)
+			}
+		}
+	}
+	return flags
+}
+
+// envFrom selects the environment that changes file selection.
+func envFrom(settings []debug.BuildSetting) []string {
+	var env []string
+	for _, s := range settings {
+		switch s.Key {
+		case "CGO_ENABLED", "GOEXPERIMENT":
+			env = append(env, s.Key+"="+s.Value)
+		}
+	}
+	return env
 }

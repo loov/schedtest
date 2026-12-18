@@ -48,7 +48,7 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 	}
 	paths, err := meta.TestFiles(filepath.Base(source))
 	if err != nil {
-		return machine, err
+		return machine, fmt.Errorf("model: %w", err)
 	}
 	var pkg *ssa.Package
 	if len(cfg.Overlay) > 0 {
