@@ -468,7 +468,11 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
 					return ""
 				}
-				return "assertion arguments must be integers, strings or booleans"
+				if types.Implements(i.X.Type(), stringError.(*types.Interface)) {
+					// assertionMessage prints the type name.
+					return ""
+				}
+				return "assertion arguments must be integers, strings, booleans or errors"
 			}
 		}
 	}

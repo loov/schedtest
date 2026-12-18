@@ -182,3 +182,41 @@ func TestCustomUnwrap(t *testing.T) {
 		t.Fatalf("expected errors.Unwrap limitation, got %v", err)
 	}
 }
+
+// errOpaque is a configured sentinel whose text the model cannot compute.
+var errOpaque = fmt.Errorf("opaque %d", 1)
+
+// TestSentinelFailureText checks that Fatalf prints a configured sentinel
+// without errors.New text by its configured name instead of failing.
+func TestSentinelFailureText(t *testing.T) {
+	m, err := schedtest.ModelConfig{Sentinels: []string{"modeltest.errOpaque"}}.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			a.Fatalf("got %v", errOpaque)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if _, ok := errors.AsType[schedtest.Violation](err); !ok || !strings.Contains(err.Error(), "got modeltest.errOpaque") {
+		t.Fatalf("expected violation naming modeltest.errOpaque, got %v", err)
+	}
+}
+
+// TestCustomErrorFailureText checks that Fatal accepts a custom error
+// passed directly, as it does one held in an error variable, and prints
+// its type name since the model does not call Error methods.
+func TestCustomErrorFailureText(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			a.Fatal(&plainError{1})
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "internal/modeltest.plainError)") {
+		t.Fatalf("expected the type name in the failure, got %v", err)
+	}
+}

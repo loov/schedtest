@@ -64,7 +64,7 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 		switch {
 		case x == 0:
 		case v.builtinError(x):
-			values[i] = v.errorText(x)
+			values[i] = v.errorLabel(x)
 		case kindOf(x) == wordBox:
 			values[i] = v.formatArg(v.dynamicType(x), v.values[-stackBase-x][1])
 		default:

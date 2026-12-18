@@ -27,9 +27,12 @@ schedules have different steps.
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`, `Fatal`
 and `Fatalf`. The interpreted runner stops at the first failure, so `Error`
 and `Errorf` end the actor like `Fatal`. Use integers, strings, booleans or
-errors in messages. Errors print their text. The model does not call String
-methods, so a named type such as `time.Duration` prints its underlying
-integer. For tests shared with the native runner, use the
+errors in messages. The model does not call String or Error methods written
+in Go. Built-in errors, such as those from `errors.New` or `fmt.Errorf`,
+print their text. A custom error prints its type name, such as
+`(*example.com/pkg.MyError)`, and a configured sentinel whose text the
+model cannot find prints its configured name. A named type such as
+`time.Duration` prints its underlying integer. For tests shared with the native runner, use the
 [actor methods](goroutines.md).
 
 ## Table tests
@@ -200,7 +203,9 @@ this" from a scenario failure. A limitation is never minimized, and
 `Failure.Matches` and `SourceMutation.Run` do not count it as a
 reproducible failure. Panics in the scenario remain a `Fault`.
 
-The model supports `strconv.Itoa` and `strconv.FormatBool`.
+The model supports `strconv.Itoa`, `strconv.FormatBool`,
+`strings.Contains` and `strings.ToLower`. A `syscall.Errno` works as an
+error, with its `Error` text, `errors.Is` and `errors.As`.
 Floating-point and complex arithmetic, arbitrary external calls,
 mutable globals and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)
