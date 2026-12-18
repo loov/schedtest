@@ -293,7 +293,6 @@ func TestBoundedAppend(t *testing.T) {
 func TestRejectAmbiguousOrder(t *testing.T) {
 	for _, body := range []string{
 		`data:=make([]int,1,2);s.Go("update",func(a *schedtest.Actor){a.Step("start");data[len(data)-1]=a.Choose("reserve",2)})`,
-		`ch:=make(chan int,1);s.Go("send",func(a *schedtest.Actor){ch<-1});s.Invariant(func()bool{return len(ch)>0})`,
 	} {
 		src := `package demo
  import "github.com/loov/schedtest"

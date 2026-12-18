@@ -194,3 +194,42 @@ func TestDeferredUnlockPairing(t *testing.T) {
 		}
 	}
 }
+
+// TestRejectLowering checks the diagnostics for actor statements the lowering
+// cannot preserve.
+func TestRejectLowering(t *testing.T) {
+	const actor = `package demo
+ import ("github.com/loov/schedtest"; "sync"; "sync/atomic")
+ type World struct{ mu sync.Mutex; rw sync.RWMutex; wg sync.WaitGroup; once sync.Once; n atomic.Int64; Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ `
+	const scenario = `package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Run(s *schedtest.Scenario){
+ ch := make(chan int, 1)
+ var got int
+ `
+	for _, tt := range []struct{ head, body, want string }{
+		{actor, "a.Step(\"x\"); for w.Count > 0 { a.Step(\"y\"); break }", "unsupported actor statement"},
+		{actor, "a.Step(\"x\"); for w.Count > 0 { a.Step(\"y\"); continue }", "unsupported actor statement"},
+		{actor, "a.Step(\"x\"); switch w.Count { case 1: w.Count++ }", "unsupported actor statement"},
+		{actor, "a.Step(\"x\"); if c := w.Count; c > 0 { w.Count++ }", "if initializer unsupported"},
+		{actor, "a.Step(\"x\"); w.mu.Lock(); defer w.mu.Unlock()", "deferred unlock must immediately follow the initial lock"},
+		{actor, "w.mu.Lock(); w.Count++; defer w.mu.Unlock()", "deferred unlock must immediately follow the initial lock"},
+		{actor, "a.Step(\"x\"); w.once.Do(func(){ a.Step(\"in\") })", "Once callback must finish within one step"},
+		{actor, "a.Step(\"x\"); w.once.Do(func(){ w.mu.Lock() })", "Once callback must finish within one step"},
+		{actor, "a.Step(\"x\"); w.rw.TryLock()", "unsupported RWMutex operation"},
+		{actor, "a.Step(\"x\"); w.wg.Go(func(){})", "unsupported WaitGroup operation"},
+		{actor, "a.Step(\"x\"); w.n.Add(int64(w.Count))", "capture the shared value in a local"},
+		{scenario, "s.Go(\"recv\", func(a *schedtest.Actor){ select { case v, ok := <-ch: if ok { got = v } } }); s.Invariant(func() bool { return got >= 0 })", "unsupported select case"},
+		{scenario, "s.Go(\"send\", func(a *schedtest.Actor){ ch <- got }); s.Invariant(func() bool { return got >= 0 })", "send a literal or a previously captured local"},
+		{scenario, "s.Go(\"send\", func(a *schedtest.Actor){ ch <- 1 }); s.Invariant(func() bool { return len(ch) > got })", "len of channel"},
+	} {
+		_, err := compile("actor.go", []byte(tt.head+tt.body+"\n}"))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want %q", tt.body, err, tt.want)
+		}
+	}
+}
