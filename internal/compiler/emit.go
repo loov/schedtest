@@ -142,13 +142,11 @@ func (p *program) writeAwaitLoop(b *bytes.Buffer, name string) {
 
 // writeValue emits state encoding for one world or frame field.
 func (p *program) writeValue(b *bytes.Buffer, receiver string, v variable) {
+	// valueName records every array type, and lowering has already
+	// rejected fields and locals encode cannot represent, so the node only
+	// positions an internal error.
 	if t := p.values[v.typ]; t != nil && !scalar(t) {
 		p.encode(b, p.files[0], t, receiver+"."+v.name, v.name, 0, map[types.Type]bool{})
-		return
-	}
-	if strings.HasPrefix(v.typ, "[") {
-		typ := strings.SplitN(v.typ, "]", 2)[1]
-		fmt.Fprintf(b, "for i:=range %s.%s{s.%s(%s.%s[i])}\n", receiver, v.name, strings.ToUpper(typ[:1])+typ[1:], receiver, v.name)
 		return
 	}
 	fmt.Fprintf(b, "s.%s(%s.%s)\n", strings.ToUpper(v.typ[:1])+v.typ[1:], receiver, v.name)
@@ -170,7 +168,6 @@ func (i instruction) writeAction(b *bytes.Buffer) {
 // scheduler for value-only worlds. Entry uses PC zero so a fresh frame can
 // offer its first operation.
 func (p *program) writeResumable(b *bytes.Buffer, name string) {
-	swap := p.pc
 	args := ""
 	if p.channels() {
 		args = "w *" + p.world
@@ -181,7 +178,7 @@ func (p *program) writeResumable(b *bytes.Buffer, name string) {
 	fmt.Fprintf(b, "\n// Offer reports the pending operation and its enabled choice count.\nfunc(f *%s) Offer(%s) (string,int){ switch f.PC{\n", name, args)
 	for pc, i := range p.code {
 		if len(i.cases) > 0 {
-			fmt.Fprintf(b, "case %d:\n", swap(pc))
+			fmt.Fprintf(b, "case %d:\n", p.pc(pc))
 			if p.queued {
 				i.queuedOffers(b)
 			} else {
@@ -190,7 +187,7 @@ func (p *program) writeResumable(b *bytes.Buffer, name string) {
 			continue
 		}
 		if i.variants > 0 {
-			fmt.Fprintf(b, "case %d: return %s,%d\n", swap(pc), i.label, i.variants)
+			fmt.Fprintf(b, "case %d: return %s,%d\n", p.pc(pc), i.label, i.variants)
 		}
 	}
 	b.WriteString("case -1:return \"\",0\ndefault:panic(\"invalid frame position\")}}\n")
@@ -224,7 +221,7 @@ func(f *%s) Resume(w *%s, variant int){
 		if i.variants == 0 {
 			continue
 		}
-		fmt.Fprintf(b, "case %d:\n", swap(pc))
+		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
 		if len(i.cases) > 0 {
 			if p.queued {
 				p.queuedSelection(b, i)
@@ -233,19 +230,19 @@ func(f *%s) Resume(w *%s, variant int){
 			}
 			continue
 		}
-		i.next = swap(i.next)
+		i.next = p.pc(i.next)
 		i.writeAction(b)
 	}
 	b.WriteString("}\nfor f.PC>=0{switch f.PC{\n")
 	for pc, i := range p.code {
 		if i.variants != 0 {
-			fmt.Fprintf(b, "case %d:\n", swap(pc))
+			fmt.Fprintf(b, "case %d:\n", p.pc(pc))
 			p.clearDead(b, i)
 			b.WriteString("return\n")
 			continue
 		}
-		fmt.Fprintf(b, "case %d:\n", swap(pc))
-		i.next, i.other = swap(i.next), swap(i.other)
+		fmt.Fprintf(b, "case %d:\n", p.pc(pc))
+		i.next, i.other = p.pc(i.next), p.pc(i.other)
 		i.writeAction(b)
 	}
 	fmt.Fprintf(b, "default:return}}\n*f=%s{PC:-1}\n}\n", name)
