@@ -184,3 +184,44 @@ func TestCompactWideWorld(t *testing.T) {
 		t.Fatal(got, want)
 	}
 }
+
+// counterState gives each actor a private counter and shares a running sum.
+type counterState struct {
+	Sum   int
+	Count [3]int
+}
+
+// TestCompactSymmetry checks a hand-written Canonical in place against the
+// same symmetry search on copied states.
+func TestCompactSymmetry(t *testing.T) {
+	offer := func(s *counterState, id int) (string, int) {
+		if s.Count[id] == 2 {
+			return "", 0
+		}
+		return "inc", 1
+	}
+	apply := func(s *counterState, c Choice) { s.Count[c.Actor]++; s.Sum++ }
+	m := Machine[counterState]{Actors: 3,
+		Offer:  func(s counterState, id int) (string, int) { return offer(&s, id) },
+		Resume: func(s counterState, c Choice) counterState { apply(&s, c); return s },
+		Canonical: func(s counterState) counterState {
+			slices.Sort(s.Count[:])
+			return s
+		},
+		Mutation: &Mutation[counterState]{Offer: offer, Apply: apply,
+			Bind: func(j *Journal, s *counterState) {
+				TrackPart(j, &s.Sum)
+				for i := range s.Count {
+					TrackPart(j, &s.Count[i])
+				}
+			},
+			Access: func(*counterState, int) Access { return Access{Read: 1, Write: 1} },
+		},
+	}
+	full := m.Search(t, Options{})
+	want := m.Search(t, Options{Symmetry: true})
+	got := m.Search(t, Options{Compact: true, Symmetry: true, Audit: true})
+	if got != want || got.States >= full.States {
+		t.Fatal(full, want, got)
+	}
+}
