@@ -19,9 +19,9 @@ func TestScenario(t *testing.T) {
 	}
 }
 
-// TestExhaustive checks that exhaustive search follows every path even after
-// states merge.
-func TestExhaustive(t *testing.T) {
+// TestPlanExhaustive checks that Plan.Test passes Exhaustive through, so
+// the search follows every path even after states merge.
+func TestPlanExhaustive(t *testing.T) {
 	p := Plan[int]{Machine: Machine[int]{Actors: 1,
 		Offer: func(s, i int) (string, int) {
 			if s < 2 {
@@ -205,4 +205,47 @@ func TestFragmentAudit(t *testing.T) {
 		}
 	}()
 	f.Append(&s, encode)
+}
+
+// TestNativeTransition checks that Transition compares the observation
+// before and after the same step and reports its registration site.
+func TestNativeTransition(t *testing.T) {
+	_, err := Explore(t, func(s *Scenario) {
+		n := 0
+		s.Go("up", func(a *Actor) { a.Step("inc"); n++ })
+		s.Go("down", func(a *Actor) { a.Step("dec"); n-- })
+		Transition(s, func() int { return n }, func(before, after int) bool { return after >= before })
+	}, Options{})
+	if err == nil || !strings.Contains(err.Error(), "scenario_test.go:") || !strings.Contains(err.Error(), "dec") {
+		t.Fatal(err)
+	}
+}
+
+// TestPlanReplayEventually checks that Replay evaluates Eventually on the
+// snapshot passed to the check callback, not only on the initial state.
+func TestPlanReplayEventually(t *testing.T) {
+	p := Plan[int]{
+		Machine: Machine[int]{Actors: 1,
+			Offer: func(s, i int) (string, int) {
+				if s == 0 {
+					return "finish", 1
+				}
+				return "", 0
+			},
+			Resume:     func(int, Choice) int { return 1 },
+			Eventually: func(s int) bool { return s == 1 },
+		},
+		Setup: func(r *Run, initial int, check func(int) error) {
+			state := initial
+			r.Go(func(a *Actor) {
+				if a.Step("finish") {
+					state = 1
+				}
+			})
+			r.Check = func() error { return check(state) }
+		},
+	}
+	if stats := p.Replay(t, Options{}); stats.Runs != 1 {
+		t.Fatal(stats)
+	}
 }
