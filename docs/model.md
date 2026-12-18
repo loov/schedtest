@@ -39,6 +39,8 @@ setup explicitly. This lets the test vary an input without capturing
 the outer loop variable.
 
 Inputs can contain integers, booleans, strings, arrays and structs.
+Fields of `sync`, `sync/atomic` and `time` types must hold their zero
+value.
 A pointer input copies its target into the model. If the pointer has an
 `Invariant() bool` method, the model checks it after each step.
 [See a struct example](../internal/modeltest/case_test.go). Use `schedtest.CompileCase`
@@ -158,7 +160,10 @@ execute.
   retain the last non-nil put until the next get. These policies cover
   two possible reuse patterns.
 - Buffered and unbuffered channels, close, comma-ok receives and select.
-  Each ready case and unbuffered partner is a choice. Setup must not block.
+  Each ready case and unbuffered partner is a choice. A select with a
+  default can also take the default when only a parked unbuffered partner
+  is ready, because Go may not have queued that partner yet. Setup must
+  not block.
 - `context.Background`, `TODO`, `WithValue`, `WithoutCancel`, `WithCancel`,
   `WithTimeout`, `WithDeadline`, the corresponding cause constructors,
   `Cause`, `AfterFunc` and the resulting Value, Done, Deadline, Err and cancel calls.
@@ -169,9 +174,10 @@ execute.
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
 - `time.Now`, `time.Since`, `Time.Add`, `Time.Before`,
-  `Time.IsZero`, `time.Sleep`, `time.AfterFunc`, `Timer.Stop` and
-  `Timer.Reset`. Channels from After, NewTimer, Tick and NewTicker
-  use logical time. Idle tickers skip ticks until a receiver waits
+  `Time.IsZero`, `time.Sleep`, `time.AfterFunc` and the Stop and Reset
+  methods of `Timer` and `Ticker`. Channels from After, NewTimer, Tick
+  and NewTicker use logical time. Stop and Reset discard a value that
+  was sent but not received, as in Go 1.23 and later. Idle tickers skip ticks until a receiver waits
   or another deadline advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
   `io.EOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and a single
