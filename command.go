@@ -3,9 +3,7 @@ package schedtest
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
-	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
@@ -82,13 +80,3 @@ type panicFailure struct{ message, stack string }
 
 // Error includes the stack captured in the panicking goroutine.
 func (p *panicFailure) Error() string { return p.message + "\n" + p.stack }
-
-// failureSignature identifies the error across replays without comparing
-// goroutine numbers or stack addresses.
-func failureSignature(err error) string {
-	text := err.Error()
-	if p, ok := errors.AsType[*panicFailure](err); ok {
-		text = strings.TrimSuffix(text, "\n"+p.stack)
-	}
-	return fmt.Sprintf("%T %s", err, text)
-}

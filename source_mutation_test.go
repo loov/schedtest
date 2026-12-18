@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -62,5 +63,17 @@ func TestSourceMutationApply(t *testing.T) {
 	src, err := SourceMutation{file, "aaa", "b"}.Apply()
 	if err != nil || string(src) != "v := b\n" {
 		t.Fatal(string(src), err)
+	}
+}
+
+// TestSourceMutationStepLimit keeps an exceeded step limit from counting
+// as a detected mutation.
+func TestSourceMutationStepLimit(t *testing.T) {
+	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	_, err := change.Run(func(ModelConfig) (Stats, error) {
+		return Stats{}, &Failure{Cause: errors.New("path longer than 5 steps")}
+	})
+	if err == nil {
+		t.Fatal("step limit counted as detection")
 	}
 }

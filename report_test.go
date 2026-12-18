@@ -2,7 +2,9 @@ package schedtest
 
 import (
 	"errors"
+	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -173,6 +175,65 @@ func TestInitialReplay(t *testing.T) {
 		f, ok := errors.AsType[*Failure](err)
 		if !ok || traced != "[]" || Schedule(f.Reproducer()) != "[]" || !strings.Contains(err.Error(), "-schedtest.replay='[]'") {
 			t.Fatal(schedule, traced, err)
+		}
+	}
+}
+
+// lostIncrements lets n actors read and write a counter in separate steps.
+func lostIncrements(s *Scenario, h *History[int, int], n *int) {
+	var counter atomic.Int32
+	for range *n {
+		s.Go("inc", func(*Actor) {
+			id := h.Begin(1)
+			v := counter.Load() + 1
+			counter.Store(v)
+			h.End(id, int(v))
+		})
+	}
+}
+
+// TestMinimizeLinearInputs shrinks a linearizability failure whose message
+// lists a history that changes with every smaller input.
+func TestMinimizeLinearInputs(t *testing.T) {
+	step := func(n, add int) (int, int) { return n + add, n + add }
+	run := func(n int) error {
+		m, err := CompileLinearCase(ModelConfig{}, 0, step, n, lostIncrements)
+		if err != nil {
+			return err
+		}
+		_, err = m.Explore(Options{})
+		return err
+	}
+	small, err := MinimizeInputs(4, func(n int) []int { return []int{n - 1} }, run)
+	f, ok := errors.AsType[*Failure](err)
+	if small != 2 || !ok || !errors.Is(err, Violation("history is not linearizable")) {
+		t.Fatal(small, err)
+	}
+	if f.Shorter == nil {
+		t.Fatal("schedule not reduced:", err)
+	}
+}
+
+// TestFailureMatches checks the one comparison that schedule and input
+// minimization, linear.Minimize and SourceMutation share.
+func TestFailureMatches(t *testing.T) {
+	fail := func(err error) *Failure { return &Failure{Cause: err} }
+	history := func(h string) error { return fmt.Errorf("%w: %s", Violation("history is not linearizable"), h) }
+	for _, tc := range []struct {
+		want, got error
+		match     bool
+	}{
+		{history("[a b]"), fail(history("[a]")), true},
+		{Deadlock(1), fail(Deadlock(0)), true},
+		{&panicFailure{"panic: x", "goroutine 1"}, fail(&panicFailure{"panic: x", "goroutine 7"}), true},
+		{errLostWakeup, fail(errLostWakeup), true},
+		{Violation("a"), fail(Violation("b")), false},
+		{Fault("x"), fail(errors.New("x")), false},
+		{Violation("a"), Violation("a"), false},
+		{errors.New("path longer than 5 steps"), fail(errors.New("path longer than 5 steps")), false},
+	} {
+		if got := fail(tc.want).Matches(tc.got); got != tc.match {
+			t.Errorf("%v matches %v = %v", tc.want, tc.got, got)
 		}
 	}
 }
