@@ -2,11 +2,14 @@ package schedtest
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 // TestArtifacts checks escaping and source links in failure reports and parses
@@ -21,7 +24,10 @@ func TestArtifacts(t *testing.T) {
 		Check:  func(s state) error { return Violation("bad <input>") },
 	}
 	_, err := m.Explore(Options{})
-	f := err.(*Failure)
+	f, ok := errors.AsType[*Failure](err)
+	if !ok {
+		t.Fatal(err)
+	}
 	var b bytes.Buffer
 	if err := f.WriteHTML(&b); err != nil || strings.Contains(b.String(), "<script>unsafe") || !strings.Contains(b.String(), "actor.go:8") || !strings.Contains(b.String(), "./actor.go#L8") || !strings.Contains(b.String(), "Counter") {
 		t.Fatal(err)
@@ -120,7 +126,7 @@ func TestScriptRegression(t *testing.T) {
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"MaxSteps: 12", "WeakFair: true", "script.Advance(1000000000)", `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
+	for _, part := range []string{"MaxSteps: 12", "WeakFair: true", "script.Advance(1 * time.Second)", `"time"`, `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
 		if !strings.Contains(buf.String(), part) {
 			t.Fatalf("missing %s in %s", part, buf.String())
 		}
@@ -128,5 +134,72 @@ func TestScriptRegression(t *testing.T) {
 	f.script.customFair = true
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err == nil {
 		t.Fatal("lost FairActions")
+	}
+}
+
+// TestHTMLHeading checks the report heading, the cause detail and the
+// quoted replay flag for an empty schedule.
+func TestHTMLHeading(t *testing.T) {
+	cause := fmt.Errorf("%w: after calls [0]\n  call 1 returned 2: [history]", Violation("history is not linearizable"))
+	f := Failure{Cause: cause, Path: []Choice{}, script: &scriptFailure{context: "script command 1"}}
+	var b bytes.Buffer
+	if err := f.WriteHTML(&b); err != nil {
+		t.Fatal(err)
+	}
+	html := b.String()
+	for _, part := range []string{
+		"<h1>script command 1: invariant failed at history is not linearizable: after calls [0]</h1>",
+		"call 1 returned 2: [history]</pre>",
+		"<code>-schedtest.replay=&#39;[]&#39;</code>",
+	} {
+		if !strings.Contains(html, part) {
+			t.Fatalf("missing %s", part)
+		}
+	}
+	b.Reset()
+	f.Path = nil
+	if err := f.WriteHTML(&b); err != nil || strings.Contains(b.String(), "<code>-schedtest.replay") {
+		t.Fatal(err)
+	}
+	// A long heading is cut between runes.
+	b.Reset()
+	f.script = nil
+	f.Cause = Fault(strings.Repeat("a", 199) + "é")
+	if err := f.WriteHTML(&b); err != nil || !utf8.Valid(b.Bytes()) {
+		t.Fatal("heading split a rune", err)
+	}
+}
+
+// TestTimelineCells keeps tabs and newlines in labels from breaking the
+// columns and separates changes from synchronization.
+func TestTimelineCells(t *testing.T) {
+	f := Failure{Events: []Event{{Step: 1, Choice: Choice{Label: "a\tb"}, Changes: []Change{{Field: "x", After: "1\n2"}}, Sync: []string{"lock mu"}}}}
+	text := f.Timeline()
+	if strings.Count(text, "\n") != 2 || !strings.Contains(text, `a\tb/0`) || !strings.Contains(text, `x=1\n2 [lock mu]`) {
+		t.Fatal(text)
+	}
+}
+
+// TestSourceLink accepts file names outside ASCII letters and digits.
+func TestSourceLink(t *testing.T) {
+	for site, file := range map[string]string{"run a+b.go:3 x": "a+b.go", "run ~tmp.go:3": "~tmp.go", "run grüße.go:3": "grüße.go", "dir/main.go:3": "main.go"} {
+		if link := sourceLink(site); len(link) != 4 || link[1] != file || link[2] != "3" {
+			t.Error(site, link)
+		}
+	}
+	if sourceLink("no location") != nil {
+		t.Error("matched text without a location")
+	}
+}
+
+// TestWaitEdgeString covers an unknown owner and the notification history.
+func TestWaitEdgeString(t *testing.T) {
+	e := WaitEdge{Actor: 1, Resource: "mu@3", Operation: "Lock", AcquiredBy: -1}
+	if got := e.String(); got != "actor 1 → Lock mu@3" {
+		t.Error(got)
+	}
+	e = WaitEdge{Actor: 0, Resource: "cond@4", Operation: "Wait", AcquiredBy: 2, Since: 3, LastNotify: 1}
+	if got := e.String(); got != "actor 0 → Wait cond@4 → last acquired by actor 2 since step 3 (no signal or broadcast since wait)" {
+		t.Error(got)
 	}
 }
