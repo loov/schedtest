@@ -596,6 +596,31 @@ func TestImportConflict(t *testing.T) {
 	}
 }
 
+// TestSourceErrors checks that type errors in the source are reported as
+// such when generated names may still be undefined.
+func TestSourceErrors(t *testing.T) {
+	for _, tt := range []struct{ body, want string }{
+		{"w.Cnt++", "w.Cnt undefined"},
+		{"w.Count=helper()", "undefined: helper"},
+		{`w.Count="one"`, "cannot use"},
+	} {
+		_, err := (Options{Tests: true}).compile("actors_test.go", []byte(`package demo
+ import ("testing"; "github.com/loov/schedtest")
+ type World struct{ Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ `+tt.body+`
+ }
+ //schedtest:scenario Q Run
+ func TestQ(t *testing.T){ newQ().Test(t, schedtest.Options{}) }
+ `))
+		if err == nil || !strings.Contains(err.Error(), "actors_test.go:7:") || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", tt.body, err)
+		}
+	}
+}
+
 // module writes files into a temporary module that uses this checkout of
 // schedtest. Loading it runs go list, which may need the module cache, so
 // short tests skip it.

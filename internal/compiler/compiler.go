@@ -133,6 +133,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		file.Decls = append(file.Decls, parsed.Decls...)
 		file.Comments = append(file.Comments, parsed.Comments...)
 	}
+	var firstErr error
 	s.info = types.Info{Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Types: make(map[ast.Expr]types.TypeAndValue)}
 	if o.rewritten != nil {
 		s.info.Scopes = map[ast.Node]*types.Scope{}
@@ -140,13 +141,33 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		s.info.Implicits = map[ast.Node]types.Object{}
 	}
 	cfg := types.Config{Importer: gosource.Importer(dir, s.fs, s.files)}
-	// References to the generated methods may be unresolved until the
-	// second pass. Keep complete type information for source declarations.
+	// References to generated names stay undefined until the final check,
+	// and a stale earlier output may not match the source any more. Any
+	// other error would leave holes in the type information that lowering
+	// reports misleadingly, so stop at it.
+	var undefined []types.Error
 	if o.Tests || o.State != "" || o.Native != "" || o.rewritten != nil {
-		cfg.Error = func(error) {}
+		stale := map[string]bool{}
+		for f := range s.generated {
+			stale[s.fs.File(f.Pos()).Name()] = true
+		}
+		cfg.Error = func(err error) {
+			e := err.(types.Error)
+			if e.Soft || stale[s.fs.Position(e.Pos).Filename] {
+				return
+			}
+			if strings.HasPrefix(e.Msg, "undefined: ") {
+				undefined = append(undefined, e)
+			} else if firstErr == nil {
+				firstErr = err
+			}
+		}
 	}
 	s.pkg, err = cfg.Check(file.Name.Name, s.fs, s.files, &s.info)
-	if err != nil && cfg.Error == nil {
+	if cfg.Error != nil {
+		err = firstErr
+	}
+	if err != nil {
 		return nil, err
 	}
 	cfg.Error = nil
@@ -167,6 +188,14 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		}
 		if marked(fn.Doc, "actor") {
 			roots = append(roots, fn)
+		}
+		// Actors and scenarios cannot refer to generated declarations.
+		if marked(fn.Doc, "actor") || marked(fn.Doc, "scenario") {
+			for _, e := range undefined {
+				if fn.Pos() <= e.Pos && e.Pos < fn.End() {
+					return nil, e
+				}
+			}
 		}
 	}
 	if o.rewritten != nil {
