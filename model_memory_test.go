@@ -4,6 +4,7 @@ import (
 	"go/types"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -256,5 +257,29 @@ func TestCollectorKeepsLivePrefix(t *testing.T) {
 				t.Fatalf("flat=%t word %d got %d want %d", flat, i, got, want)
 			}
 		}
+	}
+}
+
+// TestNilDeferAcrossGate checks that the collector keeps a deferred nil
+// function until the deferred call panics.
+func TestNilDeferAcrossGate(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		s.Go("a", func(a *Actor) {
+			var f func()
+			if a.Choose("c", 2) == 1 {
+				f = func() {}
+			}
+			p := new(int)
+			defer f()
+			a.Step("x")
+			*p = 1
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(Options{})
+	if err == nil || !strings.Contains(err.Error(), "nil function") {
+		t.Fatal(err)
 	}
 }

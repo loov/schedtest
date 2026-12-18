@@ -80,9 +80,18 @@ func (g *collector) packed(b *backing, id int64) int64 {
 	if b.kind == queueStorage {
 		return g.value(b.elem, id)
 	}
-	pairs := slices.Clone(g.values[id])
-	for i := 1; i < len(pairs); i += 2 {
-		pairs[i] = g.value(b.elem, pairs[i])
+	orig := g.values[id]
+	var pairs []int64
+	for i := 1; i < len(orig); i += 2 {
+		if next := g.value(b.elem, orig[i]); next != orig[i] {
+			if pairs == nil {
+				pairs = slices.Clone(orig)
+			}
+			pairs[i] = next
+		}
+	}
+	if pairs == nil {
+		return id
 	}
 	return g.pack(pairs...)
 }
