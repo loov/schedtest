@@ -1,19 +1,22 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 )
 
-// ProgressError describes a terminal violation or a prefix followed by
-// one turn around a cycle in which the predicate never holds.
+// ProgressError describes a path that stops without the predicate ever
+// holding, or a prefix followed by one turn around a cycle in which it
+// never holds. CycleStart is -1 when the path stops, either at a terminal
+// state or where Options.Stutter lets every actor stay idle.
 type ProgressError struct{ CycleStart int }
 
-// Error distinguishes an unsatisfied terminal state from a cycle and
-// identifies the start of the cycle.
+// Error distinguishes a path that stops from a cycle and identifies the
+// start of the cycle.
 func (e ProgressError) Error() string {
 	if e.CycleStart < 0 {
-		return "eventual condition unmet at terminal state"
+		return "eventual condition unmet at terminal or stuttering state"
 	}
 	return fmt.Sprintf("eventual condition unmet in cycle starting after %d steps", e.CycleStart)
 }
@@ -80,8 +83,16 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 			c := a.choice
 			c.Variant = v
 			if p.parallel {
+				if len(p.path) >= p.opts.MaxSteps {
+					return 0, fmt.Errorf("path longer than %d steps", p.opts.MaxSteps)
+				}
 				p.path = append(p.path, c)
-			} else if _, err := p.beginStep(c); err != nil {
+			} else if ok, err := p.beginStep(c); !ok {
+				// Explore rejects budgets with Eventually. Stopping here
+				// would leave the path one step short.
+				if err == nil {
+					err = errors.New("schedtest: progress search cannot stop early")
+				}
 				return 0, err
 			}
 			next := p.machine.Resume(state, c)
@@ -155,7 +166,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 }
 
 // offers lists enabled actor choices and any available clock advance.
-func (m Machine[Snapshot]) offers(s Snapshot) []alternative {
+func (m *Machine[Snapshot]) offers(s Snapshot) []alternative {
 	return m.appendOffers(nil, s)
 }
 
@@ -292,7 +303,7 @@ func (m Machine[Snapshot]) progressReplay(path []Choice, o Options) (err error) 
 }
 
 // progressEnd checks the end of a path on which Eventually never held.
-func (m Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Options) error {
+func (m *Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Options) error {
 	s := states[len(path)]
 	if available := m.offers(s); len(available) == 0 || o.canStutter(available) {
 		return ProgressError{-1}
