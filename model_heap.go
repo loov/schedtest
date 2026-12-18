@@ -126,30 +126,52 @@ func (g *collector) closure(id int64) int64 {
 
 // deferred relocates references saved for a deferred call.
 func (g *collector) deferred(id int64) int64 {
-	data := slices.Clone(g.values[id])
-	if data[0] < 0 {
-		data[1] = g.address(data[1])
-		if data[0] == deferredCancel {
-			data[2] = g.boxed(data[2])
-		}
-		if data[0] == deferredAtomic && strings.HasSuffix(g.text[data[len(data)-1]], "Value") {
-			for i := 2; i < len(data)-1; i++ {
-				data[i] = g.boxed(data[i])
+	orig := g.values[id]
+	var data []int64
+	set := func(i int, x int64) {
+		if data == nil {
+			if x == orig[i] {
+				return
 			}
+			data = slices.Clone(orig)
 		}
-		if data[0] == deferredAtomic && strings.HasSuffix(g.text[data[len(data)-1]], "Pointer") {
-			for i := 2; i < len(data)-1; i++ {
-				data[i] = g.address(data[i])
-			}
-		}
-	} else {
-		data[0] = g.closure(data[0])
-		if g.values[data[0]][0] == stopCallback {
+		data[i] = x
+	}
+	switch {
+	case orig[0] == 0:
+		// Go panics when it calls a nil deferred function, so the
+		// arguments are never read. Drop them instead of tracing.
+		if len(orig) == 1 {
 			return id
 		}
-		for i, v := range g.list[g.values[data[0]][0]].fn.Params {
-			data[i+1] = g.value(v.Type(), data[i+1])
+		return g.pack(0)
+	case orig[0] < 0:
+		set(1, g.address(orig[1]))
+		if orig[0] == deferredCancel {
+			set(2, g.boxed(orig[2]))
 		}
+		if orig[0] == deferredAtomic && strings.HasSuffix(g.text[orig[len(orig)-1]], "Value") {
+			for i := 2; i < len(orig)-1; i++ {
+				set(i, g.boxed(orig[i]))
+			}
+		}
+		if orig[0] == deferredAtomic && strings.HasSuffix(g.text[orig[len(orig)-1]], "Pointer") {
+			for i := 2; i < len(orig)-1; i++ {
+				set(i, g.address(orig[i]))
+			}
+		}
+	default:
+		fn := g.closure(orig[0])
+		set(0, fn)
+		if g.values[fn][0] == stopCallback {
+			return id
+		}
+		for i, v := range g.list[g.values[fn][0]].fn.Params {
+			set(i+1, g.value(v.Type(), orig[i+1]))
+		}
+	}
+	if data == nil {
+		return id
 	}
 	return g.pack(data...)
 }
