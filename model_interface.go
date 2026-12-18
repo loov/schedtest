@@ -6,10 +6,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// Opaque backing words can contain machine-local tuple IDs. Keep them
-// out of comparisons of scalar Go fields between independently interned heaps.
-var opaque = types.NewPointer(types.Typ[types.Int64])
-
 // dispatch pairs a concrete receiver type with the methods the scenario can
 // invoke.
 type dispatch struct {

@@ -7,6 +7,10 @@ import (
 
 var anyType = types.Universe.Lookup("any").Type()
 
+// Opaque backing words can contain machine-local tuple IDs. Keep them
+// out of comparisons of scalar Go fields between independently interned heaps.
+var opaque = types.NewPointer(types.Typ[types.Int64])
+
 // storageKind identifies the layout the collector must use for a backing
 // store.
 type storageKind uint8

@@ -6,9 +6,9 @@ import (
 	"slices"
 )
 
-// copyAll copies the entire heap and every stack for the reference runner. It
-// shares instruction semantics with the interpreter but gives every transition
-// a fresh state ID.
+// copyAll copies the entire heap and every stack. The full-copy reference
+// runner forks this way for every transition, and history replay and
+// probes use it for a private copy of one state.
 func (s *image) copyAll() *image {
 	n := *s
 	n.flat = slices.Clone(s.flat)
