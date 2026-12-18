@@ -421,7 +421,9 @@ func (v *Executor) run() {
 					addr := base + int64(op.y)
 					f.regs[op.dst] = addr
 					f.pc++
-					if op.kind == fieldLoad && steps < instructionLimit {
+					// A bound block can replace the load that lowering
+					// fused with this address.
+					if op.kind == fieldLoad && fast[f.pc].kind == loadWord && steps < instructionLimit {
 						f.regs[fast[f.pc].dst] = v.Load(addr)
 						f.pc++
 						steps++
