@@ -55,6 +55,9 @@ func (v *Executor) errorText(x int64) string {
 		if g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
 			return "EOF"
 		}
+		if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
+			return "i/o timeout"
+		}
 		if init := g.Pkg.Func("init"); init != nil {
 			for _, b := range init.Blocks {
 				for _, ins := range b.Instrs {

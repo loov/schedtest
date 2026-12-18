@@ -1,10 +1,12 @@
 package transport
 
 import (
-	"context"
+	"errors"
 	"io"
 	"net"
+	"os"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/loov/schedtest"
@@ -33,7 +35,7 @@ func TestDeadline(t *testing.T) {
 		a, _ := Pipe(1)
 		s.Go("write", func(*schedtest.Actor) {
 			n, e := a.Write([]byte{1, 2})
-			if n > 1 || e != context.DeadlineExceeded {
+			if n > 1 || e != os.ErrDeadlineExceeded {
 				panic("deadline")
 			}
 		})
@@ -52,7 +54,9 @@ func TestDuplex(t *testing.T) {
 	if e != nil || string(data) != "ab" {
 		t.Fatal(data, e)
 	}
-	b.Write([]byte("d"))
+	if n, e := b.Write([]byte("d")); n != 1 || e != nil {
+		t.Fatal(n, e)
+	}
 	b.Close()
 	data, e = io.ReadAll(a)
 	if e != nil || string(data) != "d" {
@@ -84,4 +88,102 @@ func TestInterruptRendezvous(t *testing.T) {
 			}
 		})
 	}, schedtest.Options{})
+}
+
+func TestReadDeadline(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		_, b := Pipe(1)
+		s.Go("read", func(*schedtest.Actor) {
+			if n, e := b.Read(make([]byte, 1)); n != 0 || e != os.ErrDeadlineExceeded {
+				panic("deadline")
+			}
+		})
+		s.Go("deadline", func(*schedtest.Actor) { b.SetReadDeadline(time.Now().Add(time.Millisecond)) })
+	}, schedtest.Options{})
+}
+
+func TestDeadlineError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := Pipe(0)
+		b.SetReadDeadline(time.Now().Add(time.Second))
+		_, e := b.Read(make([]byte, 1))
+		var ne net.Error
+		if !errors.Is(e, os.ErrDeadlineExceeded) || !errors.As(e, &ne) || !ne.Timeout() {
+			t.Fatal(e)
+		}
+		a.SetWriteDeadline(time.Now().Add(-time.Second))
+		if n, e := a.Write([]byte("x")); n != 0 || !errors.Is(e, os.ErrDeadlineExceeded) {
+			t.Fatal(n, e)
+		}
+	})
+}
+
+func TestDeadlineChangeWhileBlocked(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a, b := Pipe(1)
+		b.SetReadDeadline(time.Now().Add(time.Second))
+		done := make(chan error)
+		go func() {
+			_, e := b.Read(make([]byte, 1))
+			done <- e
+		}()
+		synctest.Wait()
+		b.SetReadDeadline(time.Time{})
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+		select {
+		case e := <-done:
+			t.Fatal("cleared deadline still fired:", e)
+		default:
+		}
+		b.SetReadDeadline(time.Now().Add(time.Second))
+		if e := <-done; e != os.ErrDeadlineExceeded {
+			t.Fatal(e)
+		}
+		a.Close()
+	})
+}
+
+func TestSelfClose(t *testing.T) {
+	a, b := Pipe(1)
+	a.Close()
+	if _, e := a.Read(make([]byte, 1)); e != io.ErrClosedPipe {
+		t.Fatal("read after close:", e)
+	}
+	if _, e := a.Write([]byte("x")); e != io.ErrClosedPipe {
+		t.Fatal("write after close:", e)
+	}
+	if _, e := b.Read(make([]byte, 1)); e != io.EOF {
+		t.Fatal("peer read:", e)
+	}
+	if _, e := b.Write([]byte("x")); e != io.ErrClosedPipe {
+		t.Fatal("peer write:", e)
+	}
+}
+
+func TestFailWrite(t *testing.T) {
+	a, b := Pipe(4)
+	a.FailWrite(1, io.ErrShortWrite)
+	if n, e := a.Write([]byte("abc")); n != 1 || e != io.ErrShortWrite {
+		t.Fatal(n, e)
+	}
+	if n, e := a.Write([]byte("d")); n != 0 || e != io.ErrShortWrite {
+		t.Fatal("failure did not persist:", n, e)
+	}
+	a.FailWrite(0, nil)
+	if n, e := a.Write([]byte("e")); n != 1 || e != nil {
+		t.Fatal("nil did not clear:", n, e)
+	}
+	a.CloseWrite()
+	if data, e := io.ReadAll(b); e != nil || string(data) != "ae" {
+		t.Fatal(string(data), e)
+	}
+}
+
+func TestAddr(t *testing.T) {
+	a, _ := Pipe(0)
+	var c net.Conn = a
+	if c.LocalAddr().Network() != "pipe" || c.RemoteAddr().String() != "pipe" {
+		t.Fatal(c.LocalAddr(), c.RemoteAddr())
+	}
 }
