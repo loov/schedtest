@@ -21,6 +21,11 @@ const (
 )
 
 // ModelConfig controls compilation. Its zero value uses optimized state storage.
+//
+// Pools, Replace, Reject, Sentinels and Yield name package-level
+// declarations as package.Name in the scenario's own package, using the
+// package name such as foo or foo_test, and as import/path.Name in every
+// other package. Methods add the receiver type: package.Type.Method.
 type ModelConfig struct {
 	// Pools maps package-level sync.Pool names to scenario functions with
 	// signature func() any, or "" for a nil New. Pools start empty.
@@ -41,16 +46,15 @@ type ModelConfig struct {
 	Interpret bool
 	// Use ModelReference and ModelCompare only for small, bounded scenarios.
 	Mode ModelMode
-	// Replace maps import/path.Func or import/path.Type.Method to a
-	// function in the scenario package. Its signature must match, with
+	// Replace maps a function or method name to a function in the
+	// scenario package. Its signature must match, with
 	// the receiver as the first argument for a method.
 	Replace map[string]string
 	// Reject names direct calls that must be unreachable in this scenario.
 	// The interpreter fails the search if it encounters one.
 	Reject []string
 	// Sentinels names error variables whose identity is the only modeled
-	// behavior. Use package.Variable for the scenario package and the
-	// full import path for dependencies.
+	// behavior.
 	Sentinels []string
 	// Yield replaces each named retry helper with a scheduling point.
 	// Use only when its side effects are irrelevant to the test.

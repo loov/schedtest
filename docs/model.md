@@ -198,6 +198,11 @@ model: sessions_test.go:22: unsupported external call strconv.FormatInt
 To model a deterministic result, define a function in the test package
 with the same signature and name it in `ModelConfig.Replace`.
 
+`Pools`, `Replace`, `Reject`, `Sentinels` and `Yield` spell a name as
+`package.Name` in the scenario's own package, for example `queue.backoff`
+or `queue_test.pool`, and as `import/path.Name` in any other package,
+for example `strconv.FormatInt` or `example.com/store.Conn.Close`.
+
 If the scenario rules out a call entirely, list its direct target in
 `ModelConfig.Reject`. For example, a test with an in-memory pipe can reject
 a socket-only method. Reaching it fails the search. A misspelled or stale
