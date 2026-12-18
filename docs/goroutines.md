@@ -99,8 +99,8 @@ With `r.Go`, return when `Step` returns false or `Choose` returns `-1`.
 
 If an operation can block, set `r.Stop` to release it on every exit,
 including a failure or a pruned path. The scheduler releases actors
-waiting at Step or Choose. Leaving other goroutines blocked can cause
-synctest to panic during teardown.
+waiting at Step or Choose. An actor or goroutine still blocked after
+that fails the path with an error that asks for Run.Stop.
 
 If no actor can run and some remain unfinished, the search reports a
 deadlock. Set `r.Blocked` to check an expected wait. To detect missed

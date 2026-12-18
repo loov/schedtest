@@ -383,3 +383,29 @@ func TestEqualLabelsAtDifferentSites(t *testing.T) {
 		}
 	}
 }
+
+// TestBlockedWithoutStop checks that a goroutine left blocked at the end of
+// a passing path produces a schedtest error naming Run.Stop instead of a
+// synctest panic.
+func TestBlockedWithoutStop(t *testing.T) {
+	for _, helper := range []bool{false, true} {
+		_, err := search(t, func(r *Run) {
+			never := make(chan struct{})
+			r.Go(func(a *Actor) {
+				if !a.Step("wait") {
+					return
+				}
+				if helper {
+					go func() { <-never }()
+				} else {
+					<-never
+				}
+			})
+			r.Blocked = func() error { return nil }
+		}, Options{})
+		if err == nil || !strings.Contains(err.Error(), "Run.Stop") || !strings.Contains(err.Error(), "0:wait") ||
+			!helper && !strings.Contains(err.Error(), `native wait after "wait"`) {
+			t.Fatalf("helper=%t: %v", helper, err)
+		}
+	}
+}

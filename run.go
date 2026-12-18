@@ -121,6 +121,9 @@ func (a *Actor) Step(label string) bool { return a.choose(label, 1, callerSite(1
 // Choose offers n variants of one operation and waits for the scheduler.
 // It returns a variant in [0,n), or -1 during teardown. Use a stable label
 // identifying the operation so replay can detect changes to the choices.
+// The state key includes the line that calls Step or Choose. When a helper
+// wraps the call, every caller shares the helper's line, so pass each
+// caller's label through to keep them apart.
 func (a *Actor) Choose(label string, n int) int {
 	return a.choose(label, n, callerSite(1))
 }
@@ -325,6 +328,18 @@ func (r *Run) stop() {
 		close(a.gate)
 	}
 	synctest.Wait()
+	// Released actors return or exit. One still running is blocked in a
+	// native wait, and synctest would panic when the bubble ends.
+	for i, a := range r.actors {
+		if r.failure == nil && a.published.Load() != 2 {
+			// The label belongs to the step before the native wait.
+			where := fmt.Sprintf("after %q", a.label)
+			if a.label == "" {
+				where = "before its first step"
+			}
+			r.failure = fmt.Errorf("actor %d is still blocked in a native wait %s when the path ended; release the wait in Run.Stop", i, where)
+		}
+	}
 }
 
 // catchPanic captures the stack in the panicking goroutine before synctest
