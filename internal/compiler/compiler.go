@@ -79,6 +79,7 @@ type source struct {
 	pkg    *types.Package
 	Options
 	omit      map[string]bool
+	states    []string // type names from -state
 	imports   map[string]string // package path by the name generated code uses
 	scenarios map[string]ast.Node // generated plans by lowercased name
 	fs        *token.FileSet
@@ -112,10 +113,12 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		return nil, fmt.Errorf("-omit requires -state")
 	}
 	s := source{values: map[string]types.Type{}, imports: map[string]string{"schedtest": "github.com/loov/schedtest", "time": "time"}, scenarios: map[string]ast.Node{}, Options: o, omit: map[string]bool{}, fs: token.NewFileSet(), functions: make(map[*types.Func]*ast.FuncDecl)}
-	if o.Omit != "" {
-		for v := range strings.SplitSeq(o.Omit, ",") {
-			s.omit[strings.TrimSpace(v)] = false
-		}
+	for _, v := range names(o.Omit) {
+		s.omit[v] = false
+	}
+	s.states = names(o.State)
+	if o.State != "" && len(s.states) == 0 {
+		return nil, fmt.Errorf("-state names no types")
 	}
 	file := new(ast.File)
 	for _, src := range inputs {
@@ -218,7 +221,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	}
 	worlds := s.encoders(&b, file)
 	if o.State != "" {
-		for name := range strings.SplitSeq(o.State, ",") {
+		for _, name := range s.states {
 			if !worlds[name] {
 				return nil, fmt.Errorf("unknown state type %q", name)
 			}
@@ -271,6 +274,17 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		return nil, fmt.Errorf("%s: no //schedtest:actor functions or scenarios", inputs[0].name)
 	}
 	return s.checked(cfg, file, b.Bytes())
+}
+
+// names splits a comma-separated option, ignoring spaces and empty entries.
+func names(list string) []string {
+	var out []string
+	for v := range strings.SplitSeq(list, ",") {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 // qualify names pkg in generated code and records its import. A different
