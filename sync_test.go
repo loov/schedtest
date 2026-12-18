@@ -2,6 +2,7 @@ package schedtest_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -101,5 +102,35 @@ func TestGather(t *testing.T) {
 	}, schedtest.Options{})
 	if !stats.Complete || completed == 0 || stats.Runs < 2 {
 		t.Fatal(stats, completed)
+	}
+}
+
+// TestSignalSite checks that a failure report places a signal choice at
+// the caller's line rather than inside the library.
+func TestSignalSite(t *testing.T) {
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		mu := s.NewMutex("queue")
+		ready := mu.NewCond("ready")
+		waiting := 0
+		s.Group("waiter", 2, func(a *schedtest.Actor) {
+			mu.Lock(a)
+			defer mu.Unlock()
+			waiting++
+			ready.Wait(a)
+		})
+		s.Go("signal", func(a *schedtest.Actor) {
+			mu.Lock(a)
+			defer mu.Unlock()
+			if waiting == 2 {
+				ready.Signal(a)
+				a.Fatal("signalled")
+			}
+		})
+	}, schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "signalled") {
+		t.Fatal(err)
+	}
+	if msg := err.Error(); strings.Contains(msg, " sync.go:") || !strings.Contains(msg, "sync_test.go") {
+		t.Fatal(msg)
 	}
 }

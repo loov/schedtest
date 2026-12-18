@@ -1,7 +1,9 @@
 package schedtest_test
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -123,5 +125,20 @@ func TestNativeArguments(t *testing.T) {
 	}, schedtest.Options{Exact: true})
 	if !seen[0] || !seen[1] {
 		t.Fatal(seen)
+	}
+}
+
+// TestEnterSite checks that a step taken by Enter reports the wrapper's
+// line, so wrappers with equal labels keep distinct sites.
+func TestEnterSite(t *testing.T) {
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(a *schedtest.Actor) {
+			defer a.Enter("call", nil)()
+			panic("boom")
+		})
+	}, schedtest.Options{})
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || len(f.Events) != 2 || !strings.Contains(f.Events[1].Site, "frame_test.go") {
+		t.Fatal(err)
 	}
 }

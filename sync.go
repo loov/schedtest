@@ -23,16 +23,16 @@ func (r *Run) NewMutex(name string) *Mutex {
 // Lock blocks until the scheduler lets the actor acquire the mutex.
 // If the path ends first, the actor exits and runs its defers.
 func (m *Mutex) Lock(a *Actor) {
-	m.acquire(a, nil, m.label)
+	m.acquire(a, nil, m.label, callerSite(1))
 }
 
 // acquire parks the actor until the scheduler lets it take the mutex,
 // including after a condition wait.
-func (m *Mutex) acquire(a *Actor, c *Cond, label string) {
+func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 	if a.runOwner != m.run {
 		panic("schedtest: lock belongs to another run")
 	}
-	if a.park(offer{label: label, variants: 1, lock: m, cond: c}) < 0 {
+	if a.park(offer{label: label, variants: 1, lock: m, cond: c, site: site}) < 0 {
 		runtime.Goexit()
 	}
 	m.locked = true
@@ -79,7 +79,7 @@ func (c *Cond) Wait(a *Actor) {
 	}
 	c.waiting[a.id] = true
 	c.mu.Unlock()
-	c.mu.acquire(a, c, "reacquire "+c.label)
+	c.mu.acquire(a, c, "reacquire "+c.label, callerSite(1))
 }
 
 // Signal wakes one waiter. When several are waiting the scheduler
@@ -96,7 +96,7 @@ func (c *Cond) Signal(a *Actor) {
 	}
 	pick := 0
 	if n > 1 {
-		pick = a.Choose("signal "+c.label, n)
+		pick = a.choose("signal "+c.label, n, callerSite(1))
 		if pick < 0 {
 			runtime.Goexit()
 		}

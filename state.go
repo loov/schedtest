@@ -38,13 +38,14 @@ type State struct {
 // and waiter bit can change independently.
 type gateKey struct {
 	label                string
+	site                 uintptr
 	variants, lock, cond int
 	timer                bool
 }
 
 // gateID interns the fixed part of a parked operation for use in state keys.
 func (s *State) gateID(o offer) uint64 {
-	k := gateKey{label: o.label, variants: o.variants, timer: o.timer != nil}
+	k := gateKey{label: o.label, site: o.site, variants: o.variants, timer: o.timer != nil}
 	if o.lock != nil {
 		k.lock = o.lock.id + 1
 	}

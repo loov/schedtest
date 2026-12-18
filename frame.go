@@ -99,7 +99,7 @@ func (a *Actor) Enter(label string, encode func(*State)) func() {
 		}
 		a.call.Store(&nativeCall{parent: parent, label: label, args: args.buf})
 	}
-	if !a.Step(label) {
+	if a.choose(label, 1, callerSite(1)) < 0 {
 		a.call.Store(parent)
 		runtime.Goexit()
 	}
