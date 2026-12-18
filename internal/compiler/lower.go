@@ -387,10 +387,11 @@ func (p *program) syncCall(call *ast.CallExpr) string {
 		if receiver, ok := sel.X.(*ast.SelectorExpr); ok && p.identity(receiver.X) == "w" {
 			method := sel.Sel.Name
 			prefix := "w." + receiver.Sel.Name + "." + method
-			switch method {
-			case "Lock", "Wait", "Signal":
+			// Match the receiver type too: a user type can have an Unlock method.
+			switch p.info.TypeOf(receiver).String() + "." + method {
+			case "sync.Mutex.Lock", "sync.Cond.Wait", "sync.Cond.Signal":
 				return prefix + "(a)"
-			case "Unlock", "RUnlock", "Broadcast":
+			case "sync.Mutex.Unlock", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock", "sync.Cond.Broadcast":
 				return prefix + "()"
 			}
 		}
