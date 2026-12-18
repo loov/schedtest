@@ -40,8 +40,15 @@ func TestOverlay(pattern, dir string, compiled bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		dst := filepath.Join(pkg.Dir, DefaultOutput)
 		if native {
-			files, _, err := loadFiles(pkg, "", true)
+			// The overlay replaces a generated file, so its stale
+			// declarations must not take part in the native pass.
+			old := ""
+			if needed {
+				old = dst
+			}
+			files, _, err := loadFiles(pkg, old, true)
 			if err != nil {
 				return "", err
 			}
@@ -58,7 +65,6 @@ func TestOverlay(pattern, dir string, compiled bool) (string, error) {
 		if !needed {
 			continue
 		}
-		dst := filepath.Join(pkg.Dir, DefaultOutput)
 		files, _, err := loadFiles(pkg, dst, true)
 		if err != nil {
 			return "", err
