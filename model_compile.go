@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"os"
+	"path"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -32,12 +34,12 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 	source, line := fn.FileLine(fn.Entry())
 	source = filepath.Clean(source)
 	if !filepath.IsAbs(source) {
-		// With -trimpath the runtime reports an import path. Go runs
-		// tests in their package directory.
-		source, err = filepath.Abs(filepath.Base(source))
+		// With -trimpath the runtime reports import/path/file.go.
+		meta, err := gosource.Resolve(startDir, trimmedPackage(source))
 		if err != nil {
-			return machine, err
+			return machine, fmt.Errorf("model: locating %s: %w", source, err)
 		}
+		source = filepath.Join(meta.Dir, filepath.Base(source))
 	}
 	name := fn.Name()[strings.LastIndexByte(fn.Name(), '.')+1:]
 	dir := filepath.Dir(source)
@@ -92,6 +94,30 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 }
 
 var directories, packages sync.Map
+
+// startDir is the directory the test binary started in, before a test
+// could change it. With -trimpath, source paths resolve from here.
+var startDir = func() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return "."
+	}
+	return dir
+}()
+
+// trimmedPackage returns the import path of a source file reported under
+// -trimpath, dropping the version from a module@version prefix.
+func trimmedPackage(source string) string {
+	dir := path.Dir(filepath.ToSlash(source))
+	if at := strings.IndexByte(dir, '@'); at >= 0 {
+		rest := dir[at:]
+		if slash := strings.IndexByte(rest, '/'); slash >= 0 {
+			return dir[:at] + rest[slash:]
+		}
+		return dir[:at]
+	}
+	return dir
+}
 
 // inline finds a scenario literal by file, line and arity and rejects
 // ambiguous matches.
