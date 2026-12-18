@@ -25,11 +25,25 @@ func TestIntrinsicTable(t *testing.T) {
 			if !ok || fn.Name.Name != "call" && fn.Name.Name != "clock" && fn.Name.Name != "assertion" {
 				continue
 			}
+			// A name counts as handled only where the code dispatches on
+			// it: a case label or a comparison with name. Other literals,
+			// such as panic text, do not.
+			literal := func(x ast.Expr) {
+				if lit, ok := x.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					s, _ := strconv.Unquote(lit.Value)
+					handled[s] = true
+				}
+			}
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
 				switch n := n.(type) {
-				case *ast.BasicLit:
-					if s, err := strconv.Unquote(n.Value); err == nil {
-						handled[s] = true
+				case *ast.CaseClause:
+					for _, x := range n.List {
+						literal(x)
+					}
+				case *ast.BinaryExpr:
+					if n.Op == token.EQL && (isIdent(n.X, "name") || isIdent(n.Y, "name")) {
+						literal(n.X)
+						literal(n.Y)
 					}
 				case *ast.SwitchStmt:
 					if tag, ok := n.Tag.(*ast.Ident); !ok || tag.Name != "name" {
