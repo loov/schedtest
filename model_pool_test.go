@@ -11,7 +11,7 @@ func newBuffer() any { return new(int) }
 
 func TestPoolPolicies(t *testing.T) {
 	for _, reuse := range []bool{false, true} {
-		cfg := ModelConfig{Pools: map[string]string{"github.com/loov/schedtest.modelPool": Replacement(newBuffer)}, ReusePools: reuse}
+		cfg := ModelConfig{Pools: map[string]string{"schedtest.modelPool": Replacement(newBuffer)}, ReusePools: reuse}
 		var scenario = func(s *Scenario) {
 			s.Go("put", func(a *Actor) {
 				p := modelPool.Get().(*int)
@@ -38,7 +38,7 @@ func TestPoolPolicies(t *testing.T) {
 }
 
 func TestPoolInterleavings(t *testing.T) {
-	cfg := ModelConfig{Pools: map[string]string{"github.com/loov/schedtest.modelPool": ""}, ReusePools: true}
+	cfg := ModelConfig{Pools: map[string]string{"schedtest.modelPool": ""}, ReusePools: true}
 	cfg.Check(t, func(s *Scenario) {
 		taken := false
 		s.Go("owner", func(*Actor) {

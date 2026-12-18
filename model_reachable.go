@@ -50,7 +50,7 @@ func unusedCallback(c *ssa.MakeClosure, root *ssa.Package, cfg ModelConfig) bool
 		}
 		fn := call.Call.StaticCallee()
 		if fn != nil && fn.Pkg != nil && len(cfg.Replace) > 0 {
-			key, sig := boundary(fn)
+			key, sig := boundary(root.Pkg, fn)
 			if name, ok := cfg.Replace[key]; ok {
 				fn = root.Func(name)
 				if fn == nil || !types.Identical(fn.Signature, sig) {

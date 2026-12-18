@@ -23,7 +23,7 @@ type initializer struct {
 // value.
 func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	g.Pkg.Build()
-	if isSentinel(g) || (slices.Contains(cfg.Sentinels, g.String()) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type())) {
+	if isSentinel(g) || (slices.Contains(cfg.Sentinels, configName(a.root, g.Pkg.Pkg, g.Name())) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type())) {
 		return true
 	}
 	for _, init := range a.globals {
@@ -220,7 +220,7 @@ func (a *analysis) replacedReceiver(ins ssa.Instruction, g *ssa.Global, cfg Mode
 	if fn == nil || fn.Signature.Recv() == nil {
 		return false
 	}
-	key, _ := boundary(fn)
+	key, _ := boundary(a.root, fn)
 	if cfg.Replace[key] == "" || !a.global(g, cfg) {
 		return false
 	}

@@ -16,6 +16,7 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
+	root         *types.Package
 	pools        map[*ssa.Global]*ssa.Function
 	reusePools   bool
 	resliced     [types.UnsafePointer + 1]bool
@@ -45,6 +46,7 @@ type analysis struct {
 // invariants, timer callbacks and bound methods.
 func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	a.root = root.Pkg.Pkg
 	a.pools = map[*ssa.Global]*ssa.Function{}
 	a.reusePools = cfg.ReusePools
 	a.reject = map[*ssa.Function]string{}
@@ -145,7 +147,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						continue
 					}
 					if global, ok := (*op).(*ssa.Global); ok {
-						if factory, ok := cfg.Pools[global.String()]; ok && special(global.Type().(*types.Pointer).Elem()) == "sync.Pool" {
+						if factory, ok := cfg.Pools[configName(root.Pkg.Pkg, global.Pkg.Pkg, global.Name())]; ok && special(global.Type().(*types.Pointer).Elem()) == "sync.Pool" {
 							if _, registered := a.pools[global]; !registered {
 								var f *ssa.Function
 								if factory != "" {
@@ -182,7 +184,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						continue
 					}
 					if target.Pkg != nil && (len(cfg.Replace) > 0 || len(cfg.Yield) > 0 || len(cfg.Reject) > 0) {
-						key, sig := boundary(target)
+						key, sig := boundary(root.Pkg.Pkg, target)
 						if slices.Contains(cfg.Reject, key) {
 							call, ok := ins.(*ssa.Call)
 							_, replace := cfg.Replace[key]
@@ -230,8 +232,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							report("pool requires a direct call")
 						} else if g, ok := c.Call.Args[0].(*ssa.Global); !ok || cfg.Pools == nil {
 							report("pool requires ModelConfig.Pools")
-						} else if _, ok := cfg.Pools[g.String()]; !ok {
-							report("unconfigured pool " + g.String())
+						} else if name := configName(root.Pkg.Pkg, g.Pkg.Pkg, g.Name()); !configured(cfg.Pools, name) {
+							report("unconfigured pool " + name)
 						}
 						a.hasBacking = true
 					case "schedtest.Scenario.Waiters":
@@ -455,4 +457,10 @@ func varargCall(store *ssa.Store) string {
 		}
 	}
 	return ""
+}
+
+// configured reports whether names holds name, including with an empty value.
+func configured(names map[string]string, name string) bool {
+	_, ok := names[name]
+	return ok
 }

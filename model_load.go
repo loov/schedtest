@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
@@ -18,6 +19,7 @@ import (
 type loader struct {
 	overlay           map[string][]byte
 	dir, module, root string
+	xtest             bool
 	prog              *ssa.Program
 	exports           types.Importer
 	local             map[string]*ssa.Package
@@ -47,6 +49,7 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 	if meta.Module != nil {
 		l.module = meta.Module.Path
 	}
+	l.xtest = len(paths) > 0 && slices.Contains(meta.XTestGoFiles, filepath.Base(paths[0]))
 	root, err := l.check("", paths)
 	if err != nil {
 		return nil, err
@@ -75,8 +78,14 @@ func (l *loader) Import(path string) (*types.Package, error) {
 			if len(meta.CgoFiles) > 0 || len(meta.GoFiles) == 0 {
 				return nil, fmt.Errorf("model: cannot load Go source for %s", path)
 			}
+			files := meta.GoFiles
+			if l.xtest && path == l.root {
+				// An external test sees the package with its
+				// internal test files, such as export_test.go.
+				files = slices.Concat(meta.GoFiles, meta.TestGoFiles)
+			}
 			var paths []string
-			for _, file := range meta.GoFiles {
+			for _, file := range files {
 				paths = append(paths, filepath.Join(meta.Dir, file))
 			}
 			pkg, err := l.check(path, paths)
@@ -118,11 +127,11 @@ func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
 	}
 
 	if path == "" {
-		path = files[0].Name.Name
-		// A scenario in schedtest itself must resolve the same Scenario
-		// and Actor methods as an external test importing the package.
-		if l.root == "github.com/loov/schedtest" && path == "schedtest" {
-			path = l.root
+		// The root keeps its import path so that a package named like a
+		// standard one, such as strings, does not match its intrinsics.
+		path = l.root
+		if l.xtest {
+			path += "_test"
 		}
 		l.exports = gosource.Importer(l.dir, fs, files)
 	}
@@ -147,22 +156,32 @@ func buildPackage(fn *ssa.Function) {
 	}
 }
 
+// configName spells a package-level name the way ModelConfig expects it:
+// package.Name in the scenario package root and import/path.Name in
+// any other package.
+func configName(root, pkg *types.Package, name string) string {
+	if pkg == root {
+		return pkg.Name() + "." + name
+	}
+	return pkg.Path() + "." + name
+}
+
 // boundary matches a method with a replacement function that takes the
 // receiver first.
-func boundary(fn *ssa.Function) (string, *types.Signature) {
-	key := fn.Pkg.Pkg.Path()
+func boundary(root *types.Package, fn *ssa.Function) (string, *types.Signature) {
+	name := fn.Name()
 	sig := fn.Signature
 	if r := sig.Recv(); r != nil {
 		typ := r.Type()
 		if p, ok := typ.(*types.Pointer); ok {
 			typ = p.Elem()
 		}
-		key += "." + typ.(*types.Named).Obj().Name()
+		name = typ.(*types.Named).Obj().Name() + "." + name
 		args := []*types.Var{r}
 		for v := range sig.Params().Variables() {
 			args = append(args, v)
 		}
 		sig = types.NewSignatureType(nil, nil, nil, types.NewTuple(args...), sig.Results(), sig.Variadic())
 	}
-	return key + "." + fn.Name(), sig
+	return configName(root, fn.Pkg.Pkg, name), sig
 }
