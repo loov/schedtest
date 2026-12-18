@@ -121,7 +121,7 @@ func clock(s *schedtest.Scenario) {
 	s.Go("job", func(*schedtest.Actor) {
 		start := time.Now()
 		timer := time.AfterFunc(time.Second, func() {
-			if time.Since(start) != 2*time.Second {
+			if time.Since(start) != 2*time.Second || time.Until(start.Add(3*time.Second)) != time.Second {
 				panic("wrong time")
 			}
 		})

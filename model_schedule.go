@@ -69,7 +69,7 @@ func (s *image) deadline(d int64) int64 {
 func (v *Executor) clock(name string, args []int64) int64 {
 	if v.tracking != nil {
 		switch name {
-		case "time.Now", "time.Since":
+		case "time.Now", "time.Since", "time.Until":
 			v.tracking.Read |= clockBit
 		case "time.AfterFunc", "time.Timer.Reset", "time.Timer.Stop", "time.Ticker.Reset", "time.Ticker.Stop":
 			v.tracking.Write |= clockBit
@@ -80,6 +80,8 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		return v.now
 	case "time.Since":
 		return v.now - args[0]
+	case "time.Until":
+		return args[0] - v.now
 	case "time.Time.IsZero":
 		return boolWord(args[0] == 0)
 	case "time.After", "time.Tick", "time.NewTimer", "time.NewTicker":
