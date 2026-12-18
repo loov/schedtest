@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 // analysis records the functions, globals and call targets reachable from a
@@ -31,6 +32,7 @@ type analysis struct {
 	contexts     bool
 	box          map[*ssa.MakeInterface]int64
 	tables       []dispatch
+	tableIDs     typeutil.Map // types.Type → index in tables + 1
 	hasBacking   bool
 	guarded      bool
 	input        reflect.Value
