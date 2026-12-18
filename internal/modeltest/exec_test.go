@@ -238,3 +238,37 @@ func TestUnmodeledLibraryCall(t *testing.T) {
 		})
 	}
 }
+
+// TestGoModeledCall starts each modeled call that a go statement can run
+// directly and checks that the effect reaches the waiting actor.
+func TestGoModeledCall(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cause, cancelCause := context.WithCancelCause(context.Background())
+		stop := context.AfterFunc(ctx, func() {})
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		wg.Add(1)
+		s.Go("start", func(*schedtest.Actor) {
+			mu.Lock()
+			go stop()
+			go cancel()
+			go cancelCause(nil)
+			go wg.Done()
+			go mu.Unlock()
+		})
+		s.Go("wait", func(*schedtest.Actor) {
+			<-ctx.Done()
+			<-cause.Done()
+			wg.Wait()
+			mu.Lock()
+			defer mu.Unlock()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+}

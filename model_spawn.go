@@ -76,26 +76,26 @@ func (v *Executor) runBuiltin() {
 	defer v.recoverFailure()
 	f := v.t.top()
 	c := &f.code[f.pc].(*ssa.Go).Call
-	if b, ok := c.Value.(*ssa.Builtin); ok {
+	b, builtin := c.Value.(*ssa.Builtin)
+	switch name := intrinsic(c.StaticCallee()); {
+	case builtin:
 		v.builtin(b.Name(), c.Args)
-	} else {
-		switch name := intrinsic(c.StaticCallee()); name {
-		case "sync.WaitGroup.Done":
-			v.release(name, v.eval(c.Args[0]))
-		case "sync.Mutex.Unlock":
-			v.unlock(v.eval(c.Args[0]))
-		default:
-			if special(c.Value.Type()) == "" && v.stopFunc(v.eval(c.Value)) {
-				v.stopContext(v.eval(c.Value))
-				*v.t = thread{}
-				return
-			}
-			var cause int64
-			if len(c.Args) > 0 {
-				cause = v.eval(c.Args[0])
-			}
-			v.cancel(v.eval(c.Value), cause)
+	case name == "sync.WaitGroup.Done":
+		v.release(name, v.eval(c.Args[0]))
+	case name == "sync.Mutex.Unlock":
+		v.unlock(v.eval(c.Args[0]))
+	case cancelFunc(c.Value.Type()):
+		var cause int64
+		if len(c.Args) > 0 {
+			cause = v.eval(c.Args[0])
 		}
+		v.cancel(v.eval(c.Value), cause)
+	case c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)):
+		v.stopContext(v.eval(c.Value))
+	default:
+		// startGo routes only the cases above here. Fail loudly if
+		// the two drift apart instead of treating the call as cancel.
+		panic(limitation("unsupported go call " + c.String()))
 	}
 	*v.t = thread{}
 }
