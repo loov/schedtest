@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"strings"
 	"sync"
 	"testing"
 
@@ -49,4 +50,75 @@ func TestSynchronization(t *testing.T) {
 		t.Fatal(err)
 	}
 	m.Search(t, schedtest.Options{})
+}
+
+// TestMisuse checks that the model fails like Go for misuse of channels and
+// sync types, and that a receive from a closed channel succeeds.
+func TestMisuse(t *testing.T) {
+	for want, setup := range map[string]func(*schedtest.Scenario){
+		"close of nil channel": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var ch chan int
+				close(ch)
+			})
+		},
+		"close of closed channel": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				ch := make(chan int)
+				close(ch)
+				close(ch)
+			})
+		},
+		"send on closed channel": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				ch := make(chan int, 1)
+				close(ch)
+				ch <- 1
+			})
+		},
+		"unlock of unlocked RWMutex": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var mu sync.RWMutex
+				mu.Unlock()
+			})
+		},
+		"RUnlock of unlocked RWMutex": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var mu sync.RWMutex
+				mu.RUnlock()
+			})
+		},
+		"negative WaitGroup counter": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var wg sync.WaitGroup
+				wg.Done()
+			})
+		},
+		"deadlock": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var once sync.Once
+				once.Do(func() { once.Do(func() {}) })
+			})
+		},
+		"": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				ch := make(chan int)
+				close(ch)
+				if x, ok := <-ch; x != 0 || ok {
+					panic("closed receive")
+				}
+			})
+		},
+	} {
+		t.Run(want, func(t *testing.T) {
+			m, err := schedtest.Compile(setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = m.Explore(schedtest.Options{})
+			if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+				t.Fatalf("want %q, got %v", want, err)
+			}
+		})
+	}
 }

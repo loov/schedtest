@@ -1,7 +1,8 @@
 package schedtest
 
-// Negative variant counts mark guards whose readiness depends on the
-// current state. The operation retains its address in the mutex slot.
+// Negative variant counts mark operations whose readiness depends on the
+// current state. Guards keep the object's address in the mutex slot.
+// Channel operations read their operands from the parked frame instead.
 const (
 	readLock = -1 - iota
 	writeLock
@@ -92,10 +93,14 @@ func (v *Executor) release(name string, addr int64) {
 		v.Store(addr, n-1)
 	case "sync.WaitGroup.Done":
 		v.add(addr, -1)
+	default:
+		panic("unsupported release " + name)
 	}
 }
 
-// add applies a WaitGroup delta and rejects a negative counter.
+// add applies a WaitGroup delta and rejects a negative counter. It does
+// not detect Go's other WaitGroup misuse panics, such as Add racing with
+// Wait or reuse before Wait returns.
 func (v *Executor) add(addr, delta int64) {
 	n := int64(int32(v.Load(addr) + delta))
 	if n < 0 {
