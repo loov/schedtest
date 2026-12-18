@@ -134,3 +134,157 @@ func TestSignalSite(t *testing.T) {
 		t.Fatal(msg)
 	}
 }
+
+// TestSyncMisuse checks that misuse of controlled primitives fails the path
+// with a clear message.
+func TestSyncMisuse(t *testing.T) {
+	for _, tc := range []struct {
+		want  string
+		setup func(r *schedtest.Run)
+	}{
+		{"Signal requires its mutex", func(r *schedtest.Run) {
+			// The waiter holds the lock. The other actor signals without it.
+			mu := r.NewMutex("m")
+			c := mu.NewCond("c")
+			holding := false
+			r.Go(func(a *schedtest.Actor) {
+				mu.Lock(a)
+				holding = true
+				a.Step("hold")
+				holding = false
+				mu.Unlock()
+			})
+			r.Go(func(a *schedtest.Actor) {
+				if a.Step("signal") && holding {
+					c.Signal(a)
+				}
+			})
+		}},
+		{"unlock of unlocked mutex", func(r *schedtest.Run) {
+			// A pruned path ends with the first actor holding the lock.
+			// Its teardown unlocks twice.
+			mu := r.NewMutex("m")
+			r.Go(func(a *schedtest.Actor) {
+				finished := false
+				defer func() {
+					if !finished {
+						mu.Unlock()
+						mu.Unlock()
+					}
+				}()
+				mu.Lock(a)
+				a.Step("hold")
+				mu.Unlock()
+				finished = true
+			})
+			r.Go(func(a *schedtest.Actor) { a.Step("other") })
+			r.State = func(*schedtest.State) {}
+		}},
+		{"during setup", func(r *schedtest.Run) {
+			r.Go(func(a *schedtest.Actor) {
+				if a.Step("spawn") {
+					r.Go(func(a *schedtest.Actor) {})
+				}
+			})
+		}},
+		{"during setup", func(r *schedtest.Run) {
+			r.Go(func(a *schedtest.Actor) {
+				if a.Step("mutex") {
+					r.NewMutex("late")
+				}
+			})
+		}},
+	} {
+		t.Run(tc.want, func(t *testing.T) {
+			_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { tc.setup(s.Run) }, schedtest.Options{})
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestTeardownCorpus ends passing paths with actors parked in Cond.Wait,
+// in the reacquire after a signal and in Lock behind a holder. Their
+// deferred Unlock calls must not report misuse, for scenario actors, which
+// exit inside the parked call, and for Run actors, which see -1 first.
+func TestTeardownCorpus(t *testing.T) {
+	type world struct {
+		mu    *schedtest.Mutex
+		ready *schedtest.Cond
+	}
+	waiter := func(w *world) func(*schedtest.Actor) {
+		return func(a *schedtest.Actor) {
+			if !a.Step("start") {
+				return
+			}
+			w.mu.Lock(a)
+			defer w.mu.Unlock()
+			w.ready.Wait(a)
+		}
+	}
+	// holder keeps the lock until the repeated state prunes the path.
+	holder := func(w *world, signal bool) func(*schedtest.Actor) {
+		return func(a *schedtest.Actor) {
+			if !a.Step("start") {
+				return
+			}
+			w.mu.Lock(a)
+			defer w.mu.Unlock()
+			if signal {
+				w.ready.Signal(a)
+			}
+			for a.Step("spin") {
+			}
+		}
+	}
+	locker := func(w *world) func(*schedtest.Actor) {
+		return func(a *schedtest.Actor) {
+			if !a.Step("start") {
+				return
+			}
+			w.mu.Lock(a)
+			defer w.mu.Unlock()
+		}
+	}
+	for _, tc := range []struct {
+		name   string
+		actors func(w *world) []func(*schedtest.Actor)
+	}{
+		{"wait", func(w *world) []func(*schedtest.Actor) {
+			return []func(*schedtest.Actor){waiter(w)}
+		}},
+		{"reacquire", func(w *world) []func(*schedtest.Actor) {
+			return []func(*schedtest.Actor){waiter(w), holder(w, true)}
+		}},
+		{"lock", func(w *world) []func(*schedtest.Actor) {
+			return []func(*schedtest.Actor){holder(w, false), locker(w)}
+		}},
+		{"all", func(w *world) []func(*schedtest.Actor) {
+			return []func(*schedtest.Actor){waiter(w), waiter(w), holder(w, true), locker(w)}
+		}},
+	} {
+		setup := func(r *schedtest.Run, spawn func(func(*schedtest.Actor))) {
+			w := &world{mu: r.NewMutex("m")}
+			w.ready = w.mu.NewCond("ready")
+			for _, fn := range tc.actors(w) {
+				spawn(fn)
+			}
+			r.Blocked = func() error { return nil }
+			r.State = func(s *schedtest.State) { s.Add("n", 0) }
+		}
+		t.Run(tc.name+"/scenario", func(t *testing.T) {
+			_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+				setup(s.Run, func(fn func(*schedtest.Actor)) { s.Go("", fn) })
+			}, schedtest.Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+		t.Run(tc.name+"/run", func(t *testing.T) {
+			schedtest.Search(t, func(r *schedtest.Run) {
+				setup(r, func(fn func(*schedtest.Actor)) { r.Go(fn) })
+			}, schedtest.Options{})
+		})
+	}
+}

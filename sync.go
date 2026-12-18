@@ -11,10 +11,15 @@ type Mutex struct {
 	id     int
 	label  string
 	locked bool
+	owner  *Actor
+	// abandoned counts acquisitions cancelled at the end of a path. The
+	// actor's deferred Unlock may still run for each, without the lock.
+	abandoned int
 }
 
 // NewMutex registers an unlocked mutex during setup. The name is for traces.
 func (r *Run) NewMutex(name string) *Mutex {
+	r.requireSetup("NewMutex")
 	m := &Mutex{run: r, id: len(r.locks), label: "lock " + name}
 	r.locks = append(r.locks, m)
 	return m
@@ -32,26 +37,47 @@ func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 	if a.runOwner != m.run {
 		panic("schedtest: lock belongs to another run")
 	}
+	// park exits the goroutine itself for scenario actors and for actors
+	// already stopped, so count the cancelled acquisition in a defer.
+	taken := false
+	defer func() {
+		if !taken {
+			m.run.teardown.Lock()
+			m.abandoned++
+			m.run.teardown.Unlock()
+		}
+	}()
 	if a.park(offer{label: label, variants: 1, lock: m, cond: c, site: site}) < 0 {
 		runtime.Goexit()
 	}
+	taken = true
 	m.locked = true
+	m.owner = a
 }
 
 // Unlock releases m. All eligible contenders compete at the next decision.
 func (m *Mutex) Unlock() {
-	if m.run.stopping { // a deferred unlock after a cancelled Wait
-		return
+	if m.run.stopping {
+		// Released actors unwind concurrently.
+		m.run.teardown.Lock()
+		defer m.run.teardown.Unlock()
 	}
 	if !m.locked {
+		if m.run.stopping && m.abandoned > 0 { // deferred after a cancelled Lock or Wait
+			m.abandoned--
+			return
+		}
 		panic("schedtest: unlock of unlocked mutex")
 	}
 	m.locked = false
+	m.owner = nil
 }
 
 // Cond models a condition variable associated with a controlled mutex.
-// Wait, Signal and Broadcast must run with the mutex held. In particular,
-// a Signal choosing among several waiters needs a stable set of candidates.
+// Wait, Signal and Broadcast must run with the mutex held, although
+// sync.Cond allows signalling without it. Actors woken natively in the
+// same step can run at once, and the lock keeps the waiter set fixed
+// while a Signal chooses among several candidates.
 type Cond struct {
 	mu      *Mutex
 	id      int
@@ -62,6 +88,7 @@ type Cond struct {
 // NewCond registers a condition during setup.
 func (m *Mutex) NewCond(name string) *Cond {
 	r := m.run
+	r.requireSetup("NewCond")
 	c := &Cond{mu: m, id: len(r.conds), label: name}
 	r.conds = append(r.conds, c)
 	return c
@@ -74,6 +101,9 @@ func (c *Cond) Wait(a *Actor) {
 	if a.runOwner != c.mu.run {
 		panic("schedtest: condition belongs to another run")
 	}
+	if c.mu.owner != a {
+		panic("schedtest: Wait requires its mutex")
+	}
 	if c.waiting == nil {
 		c.waiting = make([]bool, len(c.mu.run.actors))
 	}
@@ -85,7 +115,7 @@ func (c *Cond) Wait(a *Actor) {
 // Signal wakes one waiter. When several are waiting the scheduler
 // explores each possible recipient in actor registration order.
 func (c *Cond) Signal(a *Actor) {
-	if !c.mu.locked || a.runOwner != c.mu.run {
+	if c.mu.owner != a {
 		panic("schedtest: Signal requires its mutex")
 	}
 	n := 0
@@ -113,6 +143,8 @@ func (c *Cond) Signal(a *Actor) {
 }
 
 // Broadcast notifies all current waiters. It does not release the lock.
+// Without an actor argument it can only check that the mutex is locked,
+// not that the caller holds it as Signal does.
 func (c *Cond) Broadcast() {
 	if !c.mu.locked {
 		panic("schedtest: Broadcast requires its mutex")
