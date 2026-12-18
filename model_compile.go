@@ -169,9 +169,9 @@ func (p *program) function(fn *ssa.Function) *function {
 	if len(fn.Blocks) == 0 {
 		panic("unsupported external call " + fn.String())
 	}
+	// Publish f only once it is complete. A panic below leaves no
+	// half-built function for a later call to find.
 	f := &function{id: int64(len(p.list)), fn: fn, slots: map[ssa.Value]int{}, start: map[*ssa.BasicBlock]int{}}
-	p.funcs[fn] = f
-	p.list = append(p.list, f)
 	for _, v := range fn.FreeVars {
 		f.slots[v] = len(f.slots)
 	}
@@ -242,5 +242,7 @@ func (p *program) function(fn *ssa.Function) *function {
 			p.bindBlocks(f)
 		}
 	}
+	p.funcs[fn] = f
+	p.list = append(p.list, f)
 	return f
 }
