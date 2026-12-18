@@ -237,3 +237,56 @@ func TestFailureMatches(t *testing.T) {
 		}
 	}
 }
+
+// TestProgressWaits keeps a starved actor out of the blocked actors when the
+// failure is a cycle rather than a terminal state.
+func TestProgressWaits(t *testing.T) {
+	m := Machine[int]{Actors: 2,
+		Offer: func(s, i int) (string, int) {
+			if i == 0 {
+				return "wait", 0
+			}
+			return "spin", 1
+		},
+		Resume:     func(s int, c Choice) int { return 0 },
+		Site:       func(int, int) string { return "loop.go:1" },
+		Terminal:   func(int) error { return Deadlock(0) },
+		Eventually: func(int) bool { return false },
+	}
+	_, err := m.Explore(Options{})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || !errors.As(err, new(ProgressError)) || len(f.Waits) != 0 {
+		t.Fatal(err)
+	}
+}
+
+// TestDiagnoseTwice checks that a second diagnostic replay replaces the
+// blocked actors instead of repeating them, and notes a replay that ends
+// differently.
+func TestDiagnoseTwice(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s == 0 {
+				return "step", 1
+			}
+			return "wait", 0
+		},
+		Resume:   func(s int, c Choice) int { return 1 },
+		Site:     func(int, int) string { return "wait.go:1" },
+		Terminal: func(int) error { return Deadlock(0) },
+	}
+	_, err := m.Explore(Options{})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || len(f.Waits) != 1 {
+		t.Fatal(err)
+	}
+	m.diagnose(f, false)
+	if len(f.Waits) != 1 || strings.Contains(f.Details, "did not reproduce") {
+		t.Fatal(f.Waits, f.Details)
+	}
+	m.Terminal = func(int) error { return nil }
+	m.diagnose(f, false)
+	if !strings.Contains(f.Details, "did not reproduce") {
+		t.Fatal(f.Details)
+	}
+}
