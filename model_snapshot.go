@@ -32,7 +32,8 @@ func (p *program) actorID(t *thread) uint32 {
 }
 
 // freeze returns a state ID, reusing an existing snapshot when the runner
-// merges states.
+// merges states. The flat reference runner never merges: it gives every
+// prefix its own ID so a comparison sees each path in full.
 func (s *image) freeze() ModelState {
 	if s.flat != nil {
 		if s.peer != nil {
