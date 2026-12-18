@@ -164,7 +164,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				label = constant.MakeString(fmt.Sprintf("actor%d", q.count))
 			}
 			p := &program{queued: world.queued, source: s, name: fmt.Sprintf("%sActor%d", lowerFirst(q.name), len(q.groups)), world: world.world, allocations: world.allocations, fields: world.fields, names: maps.Clone(world.names)}
-			params := s.info.TypeOf(lit).(*types.Signature).Params()
+			params := s.typeOf(lit).(*types.Signature).Params()
 			if params.Len() != 1 {
 				s.fail(lit, "generated actors require func(*schedtest.Actor)")
 			}

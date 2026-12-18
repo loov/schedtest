@@ -217,7 +217,7 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 		out.WriteString("return ")
 	}
 	fmt.Fprintf(out, "%sRecv.%s(%s)}(", prefix, method.Name(), strings.Join(args, ","))
-	if _, ok := s.info.TypeOf(recv).Underlying().(*types.Pointer); !ok {
+	if _, ok := s.typeOf(recv).Underlying().(*types.Pointer); !ok {
 		out.WriteString("&")
 	}
 	fmt.Fprintf(out, "%s,", recv.Name)

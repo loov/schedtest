@@ -37,7 +37,7 @@ func (p *program) indexedRef(a *ast.AssignStmt) {
 	if !ok {
 		return
 	}
-	if _, ok := p.info.TypeOf(x.X).Underlying().(*types.Array); !ok {
+	if _, ok := p.typeOf(x.X).Underlying().(*types.Array); !ok {
 		return
 	}
 	base := p.expr(x.X)
@@ -47,12 +47,12 @@ func (p *program) indexedRef(a *ast.AssignStmt) {
 	id := a.Lhs[0].(*ast.Ident)
 	obj := p.info.Defs[id]
 	name := fmt.Sprintf("V%d_%sIndex", len(p.locals), id.Name)
-	typ := p.info.TypeOf(x.Index)
+	typ := p.typeOf(x.Index)
 	if b, ok := typ.(*types.Basic); ok && b.Info()&types.IsUntyped != 0 {
 		typ = types.Default(typ)
 	}
 	p.locals = append(p.locals, variable{name, p.valueName(typ)})
-	p.refs[obj] = &operand{typ: p.info.TypeOf(x), op: token.LBRACK, x: base, y: &operand{typ: typ, name: name, kind: private}}
+	p.refs[obj] = &operand{typ: p.typeOf(x), op: token.LBRACK, x: base, y: &operand{typ: typ, name: name, kind: private}}
 }
 
 // ref looks up an indexed reference bound to an identifier.

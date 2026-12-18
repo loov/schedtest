@@ -29,7 +29,7 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 	if !ok || p.identity(field.X) != "w" {
 		return 0, false
 	}
-	typ := p.info.TypeOf(field).String()
+	typ := p.typeOf(field).String()
 	if primitiveType[typ] == "" {
 		return 0, false
 	}

@@ -143,6 +143,17 @@ func (s *source) fail(n ast.Node, msg string) {
 	panic(diagnostic(fmt.Sprintf("%v: %s", s.fs.Position(n.Pos()), msg)))
 }
 
+// typeOf returns the type of x. Lowering reads types through it so an
+// expression go/types left untyped, such as the blank identifier, fails at
+// its position instead of crashing.
+func (s *source) typeOf(x ast.Expr) types.Type {
+	t := s.info.TypeOf(x)
+	if t == nil {
+		s.fail(x, "unsupported expression "+types.ExprString(x))
+	}
+	return t
+}
+
 // build generates and checks the requested declarations before returning
 // formatted Go source.
 func (o Options) build(inputs []input, dir string) (code []byte, err error) {
