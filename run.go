@@ -55,6 +55,9 @@ type Run struct {
 	stopping bool
 	scratch  *State
 	failure  error
+
+	// predicates holds the Scenario.Predicate names seen during setup.
+	predicates map[string]bool
 }
 
 // Actor controls one goroutine. Only that goroutine may call Step or Choose.

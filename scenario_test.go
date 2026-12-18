@@ -78,3 +78,38 @@ func TestNativeWaitDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestScenarioRejectsNilCallbacks checks that registration panics at the
+// call site instead of when the search first evaluates the callback.
+func TestScenarioRejectsNilCallbacks(t *testing.T) {
+	ok := func() bool { return true }
+	for name, register := range map[string]func(*Scenario){
+		"Invariant":           func(s *Scenario) { s.Invariant(nil) },
+		"Transition observe":  func(s *Scenario) { Transition[int](s, nil, func(int, int) bool { return true }) },
+		"Transition valid":    func(s *Scenario) { Transition(s, func() int { return 0 }, nil) },
+		"Predicate nil":       func(s *Scenario) { s.Predicate("p", nil) },
+		"Predicate empty":     func(s *Scenario) { s.Predicate("", ok) },
+		"Predicate duplicate": func(s *Scenario) { s.Predicate("p", ok); s.Predicate("p", ok) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Errorf("%s: registration did not panic", name)
+				}
+			}()
+			register(&Scenario{&Run{}})
+		}()
+	}
+}
+
+// TestCompiledNilInvariant checks that the interpreter rejects a nil
+// invariant during setup like the native runner.
+func TestCompiledNilInvariant(t *testing.T) {
+	_, err := Compile(func(s *Scenario) {
+		s.Invariant(nil)
+		s.Go("idle", func(*Actor) {})
+	})
+	if err == nil || !strings.Contains(err.Error(), "register invariants during setup") {
+		t.Fatal(err)
+	}
+}

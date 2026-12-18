@@ -652,7 +652,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		v.eventually = a[1]
 	case "schedtest.Scenario.Invariant":
-		if !v.setup {
+		if !v.setup || a[1] == 0 {
 			panic("register invariants during setup")
 		}
 		v.checks = append(v.checks, a[1])
