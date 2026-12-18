@@ -100,6 +100,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	}
 	p.active[fn] = true
 	defer delete(p.active, fn)
+	p.defined(fn)
 	sig := p.info.Defs[fn.Name].Type().(*types.Signature)
 	args := sig.Params()
 	var world *types.Var
