@@ -28,8 +28,9 @@ func (v *Executor) newError(msg int64, join bool, children []int64) int64 {
 	return errorTag - a
 }
 
+// isErrno reports whether the word boxes a syscall.Errno.
 func (v *Executor) isErrno(x int64) bool {
-	return x < -stackBase && x > errorTag && special(v.tables[v.dynamicType(x)-1].typ) == "syscall.Errno"
+	return kindOf(x) == wordBox && special(v.dynamicType(x)) == "syscall.Errno"
 }
 
 // errorText recovers the stored message or the text of a known sentinel.
@@ -73,6 +74,18 @@ func (v *Executor) errorText(x int64) string {
 		}
 	}
 	panic("error text unavailable for opaque error")
+}
+
+// errorMethod calls Error or Unwrap on an error the model represents
+// itself.
+func (v *Executor) errorMethod(x int64, name string) int64 {
+	switch {
+	case name == "Error":
+		return v.str(v.errorText(x))
+	case name == "Unwrap" && kindOf(x) == wordError && v.Load(errorTag-x+1) == 1:
+		return v.Load(errorTag - x + 2)
+	}
+	panic("unsupported method " + name + " of a built-in error")
 }
 
 // errorIs searches the wrapped error tree for the target identity.

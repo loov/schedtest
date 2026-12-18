@@ -233,7 +233,9 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 	if id, ok := v.sentinels[g]; ok {
 		return id
 	}
-	id := int64(len(v.sentinels) + 1)
+	// Negative IDs below the context errors keep sentinels apart from heap
+	// addresses in an interface word. See kindOf.
+	id := deadlineExceeded - 1 - int64(len(v.sentinels))
 	v.sentinels[g] = id
 	return id
 }
@@ -535,11 +537,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(v.builtin(b.Name(), c.Args))
 	}
 	if c.IsInvoke() {
-		if c.Method.Name() == "Error" {
-			x := v.eval(c.Value)
-			builtinError := (x >= -stackBase || x < errorTag) && types.Identical(c.Value.Type(), types.Universe.Lookup("error").Type())
-			if builtinError || v.isErrno(x) {
-				return done(v.str(v.errorText(x)))
+		if name := c.Method.Name(); name == "Error" || name == "Unwrap" {
+			if x := v.eval(c.Value); v.builtinError(x) {
+				return done(v.errorMethod(x, name))
 			}
 		}
 		if special(c.Value.Type()) == "context.Context" && v.eval(c.Value) >= -stackBase {
@@ -674,9 +674,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "errors.Join", "fmt.Errorf":
 		return done(v.combineErrors(name, c.Args))
 	case "context.Background":
-		return done(-1)
+		return done(backgroundContext)
 	case "context.TODO":
-		return done(-2)
+		return done(todoContext)
 	case "context.WithValue":
 		return done(v.withValue(a[0], a[1], a[2]))
 	case "context.WithoutCancel":

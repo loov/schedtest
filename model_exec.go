@@ -633,7 +633,7 @@ func (v *Executor) panicText(x ssa.Value) string {
 		}
 	case *ssa.ChangeInterface:
 		w := v.eval(x.X)
-		if types.Identical(x.X.Type(), types.Universe.Lookup("error").Type()) && w != 0 && (w >= -stackBase || w < errorTag) {
+		if types.Identical(x.X.Type(), errorType) && v.builtinError(w) {
 			return v.errorText(w)
 		}
 	}
@@ -695,18 +695,16 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		x := v.eval(i.X)
 		var value int64
 		ok := false
-		if x < -stackBase && x > errorTag {
-			box := v.values[-stackBase-x]
+		if x != 0 {
+			typ := v.dynamicType(x)
 			if iface, isInterface := i.AssertedType.Underlying().(*types.Interface); isInterface {
-				ok = types.Implements(v.tables[box[0]-1].typ, iface)
-				if ok {
-					value = x
-				}
-			} else {
-				ok = types.Identical(v.tables[box[0]-1].typ, i.AssertedType)
-				if ok {
-					value = box[1]
-				}
+				ok = types.Implements(typ, iface)
+				value = x
+			} else if ok = types.Identical(typ, i.AssertedType); ok {
+				value = v.values[-stackBase-x][1]
+			}
+			if !ok {
+				value = 0
 			}
 		}
 		if i.CommaOk {

@@ -50,10 +50,10 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 			panic("nil store into atomic.Value")
 		}
 		typ := v.dynamicType(newValue)
-		if (old != 0 && v.dynamicType(old) != typ) || (len(a) == 3 && a[1] != 0 && v.dynamicType(a[1]) != typ) {
+		if (old != 0 && !types.Identical(v.dynamicType(old), typ)) || (len(a) == 3 && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ)) {
 			panic("inconsistent atomic.Value types")
 		}
-		if len(a) == 3 && old != 0 && !types.Comparable(v.tables[typ-1].typ) {
+		if len(a) == 3 && old != 0 && !types.Comparable(typ) {
 			panic("uncomparable atomic.Value")
 		}
 	}

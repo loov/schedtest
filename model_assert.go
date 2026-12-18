@@ -42,45 +42,53 @@ func assertion(name string) bool {
 	return false
 }
 
-// boxed tags an interface value for dispatch or for formatting an assertion.
+// boxed tags an interface value for dispatch and for reading its dynamic
+// type.
 func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 	x := v.eval(i.X)
 	if id := v.box[i]; id != 0 {
 		return -stackBase - v.pack(id, x)
 	}
-	for _, ref := range *i.Referrers() {
-		if store, ok := ref.(*ssa.Store); ok && assertion(varargCall(store)) {
-			b := i.X.Type().Underlying().(*types.Basic)
-			return v.pack(int64(b.Kind()), x)
-		}
-	}
 	return x
 }
 
-// assertionMessage formats a failure from the actor's saved arguments.
+// assertionMessage formats a failure from the actor's saved arguments. The
+// model cannot call String or Error methods written in Go, so a named
+// type such as time.Duration prints its underlying value and a custom error
+// prints its type name.
 func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	values := make([]any, n)
 	for i := range values {
-		id := v.Load(base + int64(i))
-		if id == 0 {
-			continue
-		}
-		data := v.values[id]
-		t := types.Typ[data[0]]
+		x := v.Load(base + int64(i))
 		switch {
-		case t.Info()&types.IsString != 0:
-			values[i] = v.text[data[1]]
-		case t.Info()&types.IsBoolean != 0:
-			values[i] = data[1] != 0
-		case t.Info()&types.IsUnsigned != 0:
-			values[i] = uint64(data[1])
+		case x == 0:
+		case v.builtinError(x):
+			values[i] = v.errorText(x)
+		case kindOf(x) == wordBox:
+			values[i] = v.formatArg(v.dynamicType(x), v.values[-stackBase-x][1])
 		default:
-			values[i] = data[1]
+			values[i] = "(" + v.dynamicType(x).String() + ")"
 		}
 	}
 	if strings.HasSuffix(name, "f") {
 		return fmt.Sprintf(v.text[v.eval(args[1])], values...)
 	}
 	return strings.TrimSuffix(fmt.Sprintln(values...), "\n")
+}
+
+// formatArg converts a boxed payload for fmt.
+func (v *Executor) formatArg(t types.Type, x int64) any {
+	b, ok := t.Underlying().(*types.Basic)
+	switch {
+	case !ok:
+		return "(" + t.String() + ")"
+	case b.Info()&types.IsString != 0:
+		return v.text[x]
+	case b.Info()&types.IsBoolean != 0:
+		return x != 0
+	case b.Info()&types.IsUnsigned != 0:
+		return uint64(x)
+	}
+	return x
 }

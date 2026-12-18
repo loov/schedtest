@@ -64,7 +64,7 @@ func (v *Executor) contextValue(a, key int64) int64 {
 // withValue adds a key and value without changing the parent's cancellation
 // behavior.
 func (v *Executor) withValue(a, key, value int64) int64 {
-	if key == 0 || !types.Comparable(v.tables[v.dynamicType(key)-1].typ) {
+	if key == 0 || !types.Comparable(v.dynamicType(key)) {
 		panic("invalid context key")
 	}
 	return v.wrapContext(a, key, value)
