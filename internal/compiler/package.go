@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,6 +43,18 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 	dst, err := filepath.Abs(out)
 	if err != nil {
 		return nil, "", err
+	}
+	// The generated file belongs to the package under test, so an external
+	// test package cannot use its declarations.
+	for _, base := range pkg.XTestGoFiles {
+		name := filepath.Join(pkg.Dir, base)
+		data, err := os.ReadFile(name)
+		if err != nil {
+			return nil, "", err
+		}
+		if bytes.HasPrefix(data, []byte("//schedtest:")) || bytes.Contains(data, []byte("\n//schedtest:")) {
+			return nil, "", fmt.Errorf("schedgen: %s: external test packages cannot hold //schedtest: directives; move them to a test file of the package", name)
+		}
 	}
 	if tests {
 		pkg.GoFiles = append(pkg.GoFiles, pkg.TestGoFiles...)
