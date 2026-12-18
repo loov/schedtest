@@ -277,7 +277,7 @@ func TestDiagnoseTwice(t *testing.T) {
 	}
 	_, err := m.Explore(Options{})
 	f, ok := errors.AsType[*Failure](err)
-	if !ok || len(f.Waits) != 1 {
+	if !ok || len(f.Waits) != 1 || len(f.Events) != 1 || len(f.Events[0].Changes) != 1 || f.Events[0].Changes[0].Field != "state" {
 		t.Fatal(err)
 	}
 	m.diagnose(f, false)

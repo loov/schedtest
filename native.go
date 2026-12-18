@@ -76,11 +76,11 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		pending := checkingProgress && ref.Eventually != nil && !ref.Eventually(state)
 		for i, c := range f.Reproducer() {
 			if c.Actor < 0 || c.Actor >= ref.Actors {
-				return result, unavailable(i, c)
+				return result, fmt.Errorf("schedtest: %w", unavailable(i, c))
 			}
 			label, n := ref.Offer(state, c.Actor)
 			if c.Variant < 0 || c.Variant >= n {
-				return result, unavailable(i, c)
+				return result, fmt.Errorf("schedtest: %w", unavailable(i, c))
 			}
 			c.Label = label
 			if native, visible := ref.model.nativeStep(state, c.Actor); visible {

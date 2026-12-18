@@ -126,7 +126,7 @@ type Stats struct {
 func Search(t *testing.T, setup func(*Run), opts Options) Stats {
 	t.Helper()
 	opts.commandOptions(true)
-	stats, err := search(t, setup, opts)
+	stats, err := runScenario(t, setup, opts)
 	reportRun(t, opts, stats, err)
 	if err != nil {
 		t.Fatal(err)

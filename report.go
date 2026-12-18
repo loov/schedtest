@@ -69,7 +69,8 @@ func parseSchedule(raw string) ([]Choice, error) {
 }
 
 // unavailable identifies the first requested step the runner could not
-// execute.
+// execute. A Failure already names schedtest, so callers that return it
+// directly add the prefix.
 func unavailable(j int, c Choice) error {
 	return fmt.Errorf("schedule step %d unavailable: %s", j+1, Schedule([]Choice{c}))
 }
@@ -227,6 +228,9 @@ func changes(b *Event, name string, a, z reflect.Value) {
 			changes(b, fmt.Sprintf("%s[%d]", name, i), a.Index(i), z.Index(i))
 		}
 	default:
+		if name == "" {
+			name = "state"
+		}
 		b.Changes = append(b.Changes, Change{Field: name, Before: fmt.Sprint(a), After: fmt.Sprint(z)})
 	}
 }
@@ -370,7 +374,10 @@ func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 			if len(path) == 0 {
 				return nil
 			}
-			_, err := search(t, setup, Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps})
+			// Keep options that change what a replay reports. Callbacks,
+			// budgets and search strategy do not apply to one schedule.
+			retry := Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps, Exact: o.Exact}
+			_, err := search(t, setup, retry)
 			failed, _ := err.(*Failure)
 			return failed
 		})
