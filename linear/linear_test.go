@@ -76,12 +76,58 @@ func TestInputChoices(t *testing.T) {
 // TestInvalidCase rejects incomplete actor scripts before exploration.
 func TestInvalidCase(t *testing.T) {
 	spec := linear.Spec[int, int, int, int]{Initial: func(n int) int { return n }, Step: swap,
-		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {},
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
+			linear.Run(s, h, p, func(v int) int { return v })
+		},
 	}
-	for _, scripts := range [][]linear.Script[int]{nil, {nil}, {{{}}}, {make(linear.Script[int], 65)}} {
+	for _, scripts := range [][]linear.Script[int]{nil, {nil}, {{{}}}} {
 		if _, err := spec.Compile(linear.Case[int, int]{Actors: scripts}); err == nil {
 			t.Fatal(scripts)
 		}
+	}
+	calls := func(n int, input func(int) int) []linear.Script[int] {
+		script := make(linear.Script[int], n)
+		for i := range script {
+			script[i] = []int{input(i)}
+		}
+		return []linear.Script[int]{script}
+	}
+	same := func(int) int { return 0 }
+	distinct := func(i int) int { return i }
+	for _, tc := range []struct {
+		actors []linear.Script[int]
+		err    string
+	}{
+		{calls(64, same), ""},
+		{calls(65, same), "more than 64 calls"},
+		{calls(64, distinct), ""},
+		{append(calls(64, distinct), linear.Script[int]{{64}}), "more than 64 calls"},
+		{[]linear.Script[int]{{distinct65()}}, "more than 64 distinct inputs"},
+	} {
+		_, err := spec.Compile(linear.Case[int, int]{Actors: tc.actors})
+		if tc.err == "" && err != nil || tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)) {
+			t.Errorf("want %q, got %v", tc.err, err)
+		}
+	}
+}
+
+func distinct65() []int {
+	inputs := make([]int, 65)
+	for i := range inputs {
+		inputs[i] = i
+	}
+	return inputs
+}
+
+// TestActorNames gives each actor its own name so a failure shows which
+// script made each call.
+func TestActorNames(t *testing.T) {
+	m, err := swapSpec.Compile(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 1, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "call0/") {
+		t.Fatal(err)
 	}
 }
 

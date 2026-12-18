@@ -4,12 +4,16 @@ package linear
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/loov/schedtest"
 )
 
 // Script lists one actor's calls. Each call chooses one of its inputs.
+// A call's inputs form a set: duplicates collapse, and the choice order
+// follows the order in which inputs first appear anywhere in the case,
+// not their order in this call.
 type Script[Input comparable] [][]Input
 
 // Repeat gives each actor the same choices at every call.
@@ -34,6 +38,11 @@ type Case[Config, Input comparable] struct {
 
 // Spec compares the results of Setup's calls to Step. Initial builds
 // the reference state from the same configuration as the real implementation.
+//
+// Initial and Step must be deterministic and must not modify their
+// arguments or shared state, because the checker calls Step repeatedly
+// while searching for a sequential order. Setup must build the same
+// object for the same configuration on every run.
 type Spec[Config, Reference, Input, Output comparable] struct {
 	Model   schedtest.ModelConfig
 	Initial func(Config) Reference
@@ -66,9 +75,12 @@ func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]
 		if len(script) == 0 {
 			return zero, fmt.Errorf("linear: actor %d has no calls", i)
 		}
-		for _, inputs := range script {
-			if n == 64 || len(inputs) == 0 {
-				return zero, fmt.Errorf("linear: expected at most 64 calls, each with at least one input")
+		for j, inputs := range script {
+			if n == 64 {
+				return zero, fmt.Errorf("linear: more than 64 calls")
+			}
+			if len(inputs) == 0 {
+				return zero, fmt.Errorf("linear: actor %d call %d has no inputs", i, j)
 			}
 			for _, input := range inputs {
 				id, ok := ids[input]
@@ -101,6 +113,7 @@ func (spec Spec[Config, Reference, Input, Output]) Check(t *testing.T, c Case[Co
 
 // Run registers the case's actors and records each call to apply.
 // Call once in Setup after constructing the object from p.Config.
+// Actors are named call0, call1 and so on, in script order.
 func Run[Config, Input, Output comparable](s *schedtest.Scenario, h *schedtest.History[Input, Output], p *Plan[Config, Input], apply func(Input) Output) {
 	for i := 0; i < p.actors; i++ {
 		start := 0
@@ -108,7 +121,7 @@ func Run[Config, Input, Output comparable](s *schedtest.Scenario, h *schedtest.H
 			start = p.ends[i-1]
 		}
 		end := p.ends[i]
-		s.Go("call", func(a *schedtest.Actor) {
+		s.Go("call"+strconv.Itoa(i), func(a *schedtest.Actor) {
 			for j := start; j < end; j++ {
 				mask := p.choices[j]
 				count := 0
