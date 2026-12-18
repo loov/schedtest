@@ -361,6 +361,7 @@ func TestExplain(t *testing.T) {
 	file := filepath.Join(module(t, map[string]string{"box.go": `package example
  import "sync"
  type Box struct{ mu *sync.Mutex; items []int; note func() }
+ type Unused struct{ note func() }
  func(b *Box) Get(){b.mu.Lock();b.mu.Unlock()}`}), "box.go")
 	report, err := (Options{Native: "Box"}).Explain(file, "")
 	if err != nil {
@@ -370,6 +371,23 @@ func TestExplain(t *testing.T) {
 		if !strings.Contains(report, want) {
 			t.Fatal(report)
 		}
+	}
+	if strings.Contains(report, "Unused") {
+		t.Fatal(report)
+	}
+
+	// Actor mode reports the world but not unrelated types.
+	var b strings.Builder
+	_, err = Options{report: &b}.compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type World struct{ N int; log func() }
+ type Unused struct{ note func() }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ a.Step("start"); w.N=1 }
+ //schedtest:scenario Q Run
+ `))
+	if !strings.Contains(b.String(), "World.log") || strings.Contains(b.String(), "Unused") {
+		t.Fatal(err, b.String())
 	}
 }
 
