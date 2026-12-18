@@ -216,17 +216,23 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						}
 					}
 					name := intrinsic(target)
-					if strings.HasPrefix(name, "bits.") || name == "runtime.Gosched" {
-						if _, ok := ins.(*ssa.Defer); ok {
-							report("unsupported deferred call " + name)
+					if name == "" {
+						buildPackage(target)
+						if len(target.Blocks) == 0 {
+							report("unsupported external call " + target.String())
+							continue
 						}
+						visit(target, path)
 						continue
 					}
-					if strings.HasPrefix(name, "atomic.") || assertion(name) || name == "testing.common.Helper" {
+					if strings.HasPrefix(name, "atomic.") {
 						continue
 					}
-					switch name {
-					case "sync.Pool.Put", "sync.Pool.Get":
+					use := intrinsics[name]
+					if d, ok := ins.(*ssa.Defer); ok && use&deferrable == 0 && (d.Call.StaticCallee() == target || strings.HasPrefix(name, "bits.") || name == "runtime.Gosched") {
+						report("unsupported deferred call " + name)
+					}
+					if use&needsPool != 0 {
 						c, ok := ins.(*ssa.Call)
 						if !ok || len(c.Call.Args) == 0 {
 							report("pool requires a direct call")
@@ -235,39 +241,13 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						} else if name := configName(root.Pkg.Pkg, g.Pkg.Pkg, g.Name()); !configured(cfg.Pools, name) {
 							report("unconfigured pool " + name)
 						}
-						a.hasBacking = true
-					case "schedtest.Scenario.Waiters":
-						a.waiters = true
-					case "schedtest.Scenario.Can":
-						a.probes = true
-					case "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done", "sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock", "sync.RWMutex.RUnlock", "sync.RWMutex.Unlock":
-						a.guarded = true
-					case "syscall.Errno.Error", "slices.Grow", "errors.As", "strings.ToLower", "strings.Contains", "trace.IsEnabled", "trace.NewTask", "trace.End", "errors.New", "errors.Join", "fmt.Errorf", "errors.Unwrap", "errors.Is":
-						a.hasBacking = true
-					case "context.AfterFunc", "context.Cause", "context.WithCancelCause", "context.WithTimeoutCause", "context.WithDeadlineCause", "context.WithValue", "context.WithoutCancel", "context.Background", "context.TODO", "context.WithCancel", "context.WithTimeout", "context.WithDeadline":
-						a.hasBacking, a.contexts, a.guarded = true, true, true
-						if strings.HasPrefix(name, "context.WithTimeout") || strings.HasPrefix(name, "context.WithDeadline") {
-							a.timed = true
-						}
-					case "time.NewTimer", "time.After", "time.NewTicker", "time.Tick", "time.Ticker.Stop", "time.Ticker.Reset":
-						a.timed, a.guarded, a.hasBacking = true, true, true
-					case "time.Sleep", "time.AfterFunc":
-						a.timed = true
-					case "strconv.Itoa", "strconv.FormatBool", "slices.Contains", "time.Time.Before", "time.Time.Add", "schedtest.InferLanes", "schedtest.Scratch", "schedtest.Lanes", "time.Now", "time.Since", "time.Time.IsZero", "time.Timer.Reset", "time.Timer.Stop",
-						"sync.Mutex.TryLock", "sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.NewCond", "sync.Cond.Wait", "sync.Cond.Broadcast", "sync.Cond.Signal",
-						"schedtest.Scenario.Go", "schedtest.Scenario.Group", "schedtest.Scenario.Invariant", "schedtest.Scenario.Predicate", "schedtest.Scenario.Cover", "schedtest.Scenario.Eventually", "schedtest.Scenario.LeadsTo", "schedtest.Transition",
-						"schedtest.History.Begin", "schedtest.History.End", "schedtest.Actor.Index", "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed":
-					default:
-						buildPackage(target)
-						if len(target.Blocks) == 0 {
-							report("unsupported external call " + target.String())
-							continue
-						}
-						visit(target, path)
 					}
-					if d, ok := ins.(*ssa.Defer); ok && d.Call.StaticCallee() == target && name != "" && name != "trace.End" && name != "time.Timer.Stop" && name != "time.Ticker.Stop" && name != "sync.Mutex.Lock" && name != "sync.Mutex.Unlock" && name != "sync.WaitGroup.Done" && name != "sync.RWMutex.Unlock" && name != "sync.RWMutex.RUnlock" {
-						report("unsupported deferred call " + name)
-					}
+					a.hasBacking = a.hasBacking || use&needsBacking != 0
+					a.guarded = a.guarded || use&needsGuard != 0
+					a.contexts = a.contexts || use&needsContexts != 0
+					a.timed = a.timed || use&needsClock != 0
+					a.waiters = a.waiters || use&needsWaiters != 0
+					a.probes = a.probes || use&needsProbes != 0
 				}
 			}
 		}
