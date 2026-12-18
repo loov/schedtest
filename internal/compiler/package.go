@@ -40,10 +40,9 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 	if len(pkg.CgoFiles) != 0 {
 		return nil, "", fmt.Errorf("schedgen: cgo packages unsupported")
 	}
-	dst, err := filepath.Abs(out)
-	if err != nil {
-		return nil, "", err
-	}
+	// Compare files rather than paths, since go list reports the package
+	// directory with symlinks resolved.
+	dst, _ := os.Stat(out)
 	// The generated file belongs to the package under test, so an external
 	// test package cannot use its declarations.
 	for _, base := range pkg.XTestGoFiles {
@@ -62,7 +61,7 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 	var files []input
 	for _, base := range pkg.GoFiles {
 		name := filepath.Join(pkg.Dir, base)
-		if name == dst {
+		if info, err := os.Stat(name); err == nil && dst != nil && os.SameFile(info, dst) {
 			continue
 		}
 		data, err := os.ReadFile(name)

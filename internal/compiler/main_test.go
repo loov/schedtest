@@ -501,10 +501,11 @@ func TestExplainNativeWithScenarios(t *testing.T) {
 		t.Fatal(err)
 	}
 	native := Options{Native: "Box", Tests: true}
-	if err := native.Generate(dir, filepath.Join(dir, "box_native_test.go")); err != nil {
+	out := filepath.Join(dir, "box_native_test.go")
+	if err := native.Generate(dir, out); err != nil {
 		t.Fatal(err)
 	}
-	report, err := native.Explain(dir, "")
+	report, err := native.Explain(dir, out)
 	if err != nil || !strings.Contains(report, "scheduledBoxAdd") {
 		t.Fatal(err, report)
 	}
@@ -515,6 +516,37 @@ func TestExplainNativeWithScenarios(t *testing.T) {
 	}
 	if report, err := (Options{Tests: true}).Explain(dir, ""); err != nil {
 		t.Fatal(err, report)
+	}
+}
+
+// TestExplainStaleOutput checks that Explain without an output reads the
+// same files as Generate with the default output, so a stale earlier output
+// that no longer matches the tests does not fail the check.
+func TestExplainStaleOutput(t *testing.T) {
+	dir := module(t, map[string]string{
+		"a_test.go": `package demo
+ import ("testing"; "github.com/loov/schedtest")
+ type Stock struct{ Count int }
+ //schedtest:actor
+ func Bump(a *schedtest.Actor, w *Stock) { a.Step("read"); w.Count++ }
+ //schedtest:actor
+ func Other(a *schedtest.Actor, w *Stock) { a.Step("other"); w.Count-- }
+ //schedtest:scenario Duo Bump*2 Other
+ func TestDuo(t *testing.T) { newDuo().Test(t, schedtest.Options{}) }
+ func done(s *duoState) bool { return s.A1[0].PC < 0 }
+ `,
+		DefaultOutput: header + `
+
+package demo
+
+type duoState struct{ A0 []int }
+`,
+	})
+	if report, err := (Options{Tests: true}).Explain(dir, ""); err != nil {
+		t.Fatal(err, report)
+	}
+	if err := (Options{Tests: true}).Generate(dir, filepath.Join(dir, DefaultOutput)); err != nil {
+		t.Fatal(err)
 	}
 }
 
