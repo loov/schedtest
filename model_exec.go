@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -598,12 +599,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 			caller.pc++
 		}
 	case *ssa.Panic:
-		if boxed, ok := i.X.(*ssa.MakeInterface); ok {
-			if basic, ok := boxed.X.Type().Underlying().(*types.Basic); ok && basic.Info()&types.IsString != 0 {
-				panic("panic: " + v.text[v.eval(i.X)])
-			}
-		}
-		panic("panic: " + i.X.String())
+		panic("panic: " + v.panicText(i.X))
 	default:
 		value, ok := ins.(ssa.Value)
 		if !ok {
@@ -614,6 +610,31 @@ func (v *Executor) stepSSA(f *frame) bool {
 		f.pc++
 	}
 	return false
+}
+
+// panicText formats a panic value as Go prints it for strings, integers,
+// booleans and modeled errors, and falls back to the SSA operand.
+func (v *Executor) panicText(x ssa.Value) string {
+	switch x := x.(type) {
+	case *ssa.MakeInterface:
+		w := v.eval(x.X)
+		switch t := x.X.Type(); {
+		case isText(t):
+			return v.text[w]
+		case hasInfo(t, types.IsUnsigned):
+			return strconv.FormatUint(uint64(w), 10)
+		case hasInfo(t, types.IsInteger):
+			return strconv.FormatInt(w, 10)
+		case hasInfo(t, types.IsBoolean):
+			return strconv.FormatBool(w != 0)
+		}
+	case *ssa.ChangeInterface:
+		w := v.eval(x.X)
+		if types.Identical(x.X.Type(), types.Universe.Lookup("error").Type()) && w != 0 && (w >= -stackBase || w < errorTag) {
+			return v.errorText(w)
+		}
+	}
+	return x.String()
 }
 
 // value evaluates an SSA instruction that produces a register value.

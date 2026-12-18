@@ -272,3 +272,33 @@ func TestGoModeledCall(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func panicInt(s *schedtest.Scenario) {
+	s.Go("p", func(a *schedtest.Actor) { panic(a.Choose("n", 1) + 42) })
+}
+
+func panicBool(s *schedtest.Scenario) {
+	s.Go("p", func(a *schedtest.Actor) { panic(a.Choose("n", 1) == 0) })
+}
+
+func panicError(s *schedtest.Scenario) {
+	s.Go("p", func(*schedtest.Actor) { panic(errors.New("boom")) })
+}
+
+// TestPanicValue checks that a panic reports the value as Go prints it
+// rather than the SSA operand.
+func TestPanicValue(t *testing.T) {
+	for want, setup := range map[string]func(*schedtest.Scenario){
+		"panic: 42\n":   panicInt,
+		"panic: true\n": panicBool,
+		"panic: boom\n": panicError,
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("expected %q, got %v", want, err)
+		}
+	}
+}
