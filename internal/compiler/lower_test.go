@@ -175,3 +175,22 @@ func TestShadowedBuiltin(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestDeferredUnlockPairing checks that a deferred unlock must release the
+// lock the actor took first.
+func TestDeferredUnlockPairing(t *testing.T) {
+	for _, body := range []string{"w.a.Lock(); defer w.b.Unlock()", "w.rw.RLock(); defer w.rw.Unlock()", "w.rw.Lock(); defer w.rw.RUnlock()"} {
+		_, err := compile("actor.go", []byte(`package demo
+ import ("github.com/loov/schedtest"; "sync")
+ type World struct{ a, b sync.Mutex; rw sync.RWMutex; Count int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ `+body+`
+ w.Count++
+ }
+ `))
+		if err == nil || !strings.Contains(err.Error(), "deferred unlock must release the initial lock") {
+			t.Error(body, err)
+		}
+	}
+}
