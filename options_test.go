@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"runtime"
 	"slices"
 	"strings"
@@ -173,5 +174,23 @@ func TestCheckAcceptsTB(t *testing.T) {
 	}
 	if st := CheckCase(tb, 1, func(s *Scenario, n int) { s.Go("a", func(*Actor) {}) }, Options{}); !st.Complete {
 		t.Fatal(st)
+	}
+}
+
+// TestVerifyCycleFailure checks that a cyclic machine whose check fails
+// reports the failure instead of blaming the cycle.
+func TestVerifyCycleFailure(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer:  func(s, i int) (string, int) { return "x", 1 },
+		Resume: func(s int, c Choice) int { return (s + 1) % 2 },
+		Check: func(s int) error {
+			if s == 1 {
+				return Violation("bad")
+			}
+			return nil
+		}}
+	_, err := m.Explore(Options{Verify: true, MaxSteps: 10})
+	if f, ok := errors.AsType[*Failure](err); !ok || f.Cause != Violation("bad") {
+		t.Fatal(err)
 	}
 }

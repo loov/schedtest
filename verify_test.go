@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -179,5 +180,31 @@ func TestInterchangeable(t *testing.T) {
 	}
 	if _, err := m.Explore(Options{Symmetry: true, Verify: true}); err == nil {
 		t.Fatal("missed asymmetric actors")
+	}
+}
+
+// TestVerifyLaneError checks that verification reports a broken Lanes
+// declaration as itself, not as a reduction that disagrees with the
+// exhaustive search.
+func TestVerifyLaneError(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		slots := make([]int, 2)
+		for id := range 2 {
+			s.Go("worker", func(a *Actor) {
+				p := &slots[1-id]
+				a.Step("pause")
+				*p = 1
+			})
+		}
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []Options{{Verify: true}, {Verify: true, Symmetry: true}} {
+		_, err := m.Explore(o)
+		if _, ok := errors.AsType[laneError](err); !ok || strings.Contains(err.Error(), "exhaustive") {
+			t.Errorf("%+v: %v", o, err)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -8,7 +9,8 @@ import (
 
 // verify compares a finite value search with exhaustive execution.
 // Backtracking may skip intermediate states, so it only needs to match
-// terminal outcomes.
+// terminal outcomes. The probes replace Check and Terminal, so a lane
+// walk never runs here and only the declared swaps are checked.
 func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	o.Verify = false
 	// outcomes keeps terminal states separate from the full set of visited states.
@@ -37,7 +39,9 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		return outcomes{reached, terminal}, st, err
 	}
 	full, _, baseline := run(Options{MaxSteps: o.MaxSteps, Exhaustive: true})
-	if baseline != nil && m.cyclic(o.MaxSteps) {
+	// A cycle makes the reference run out of steps. Any other failure is
+	// real and the reductions must report it too.
+	if _, ok := errors.AsType[pathLimit](baseline); ok && m.cyclic(o.MaxSteps) {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an acyclic state space")
 	}
 	var result Stats
@@ -51,6 +55,13 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		got, st, err := run(opts)
 		if name == "selected" {
 			result, failure = st, err
+		}
+		// A configuration error is not a disagreement with the reference.
+		if _, ok := errors.AsType[laneError](err); ok {
+			return err
+		}
+		if _, ok := errors.AsType[*planError](err); ok {
+			return err
 		}
 		if baseline != nil {
 			if err == nil {

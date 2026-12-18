@@ -284,8 +284,11 @@ the reached states and terminal states separately with exhaustive
 execution. Request `ReductionDPOR` or `ReductionEntry` explicitly to
 check those modes. Both skip intermediate states, so verification
 compares only their terminal states.
-For symmetry it compares canonical states. If the baseline fails, it
-compares the first failure from each run. Specify a reduction to check
+For symmetry it compares canonical states. With `Lanes` it checks the
+declared swaps on the ordinary search but does not run the lane walk
+that a plain `Symmetry` search uses. If the baseline fails, it compares
+the first failure from each run, and it blames a cyclic state space only
+when the baseline ran out of steps. Specify a reduction to check
 just that mode.
 
 Use deterministic callbacks and an unlimited serial search. For a manual
