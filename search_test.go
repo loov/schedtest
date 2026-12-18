@@ -159,7 +159,7 @@ func TestFailures(t *testing.T) {
 				}
 			})
 		}},
-		{"deadlock", func(r *Run) {
+		{`deadlock: actor 0 is blocked in a native wait after "wait"`, func(r *Run) {
 			stop := make(chan struct{})
 			r.Go(func(a *Actor) {
 				if a.Step("wait") {
@@ -167,6 +167,14 @@ func TestFailures(t *testing.T) {
 				}
 			})
 			r.Stop = func() { close(stop) }
+		}},
+		{`deadlock: actor 0 is blocked at "reacquire c"`, func(r *Run) {
+			m := r.NewMutex("m")
+			c := m.NewCond("c")
+			r.Go(func(a *Actor) {
+				m.Lock(a)
+				c.Wait(a)
+			})
 		}},
 		{"lost wakeup", func(r *Run) {
 			wake := make(chan struct{}, 1)
