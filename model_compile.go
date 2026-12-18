@@ -281,6 +281,8 @@ func (p *program) function(fn *ssa.Function) *function {
 		}
 	}
 	if !p.reference {
+		// Saved continuations cache their live register layout per pc.
+		f.keep = make([]*registerLayout, len(f.code))
 		p.lower(f)
 		p.cacheInputs(f)
 		if !p.interpret && haveBlocks.Load() {

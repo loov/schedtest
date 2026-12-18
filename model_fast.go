@@ -126,7 +126,6 @@ func (p *program) cacheInputs(f *function) {
 // the same program counters.
 func (p *program) lower(f *function) {
 	f.fast = make([]instruction, len(f.code))
-	f.keep = make([]*registerLayout, len(f.code))
 	if p.sharedMemory {
 		return
 	}
