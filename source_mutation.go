@@ -36,9 +36,10 @@ type MutationResult struct {
 }
 
 // Run searches the changed source with the supplied scenario. Only a
-// failure of the code under test, as for [Failure.Matches], or of a
+// failure of the code under test, as for [Failure.Matches], or an unmet
 // script expectation counts as detection. Compile errors, invalid search
-// options and exceeded step limits are returned as errors.
+// options, exceeded step limits, model limitations and script mistakes
+// such as an unknown predicate are returned as errors.
 func (m SourceMutation) Run(search func(ModelConfig) (Stats, error)) (MutationResult, error) {
 	src, err := m.Apply()
 	if err != nil {
@@ -53,8 +54,8 @@ func (m SourceMutation) Run(search func(ModelConfig) (Stats, error)) (MutationRe
 	if err == nil {
 		return r, nil
 	}
-	// A script's failed expectation is a detection too.
-	if f, ok := errors.AsType[*Failure](err); ok && (modelFailure(f.Cause) || f.script != nil) {
+	// A script's unmet expectation is a detection too.
+	if f, ok := errors.AsType[*Failure](err); ok && (modelFailure(f.Cause) || f.script != nil && f.script.missed) {
 		r.Failure = f
 		return r, nil
 	}

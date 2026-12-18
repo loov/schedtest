@@ -118,6 +118,13 @@ type scriptRun struct {
 	state    ModelState
 	path     []Choice
 	pending  []ModelState // prefix on which Eventually has not yet held
+	missed   bool         // the error is an unmet expectation, not a script mistake
+}
+
+// expect marks err as an expectation the scenario did not meet.
+func (r *scriptRun) expect(err error) error {
+	r.missed = true
+	return err
 }
 
 func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err error) {
@@ -184,7 +191,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 	case advanceClock:
 		c := Choice{Actor: -1, Delay: cmd.delay}
 		if cmd.delay <= 0 || r.m.Delay == nil || r.m.Delay(r.state) != cmd.delay {
-			return unavailable(len(r.path), c)
+			return r.expect(unavailable(len(r.path), c))
 		}
 		return r.step(c)
 	case expectState, untilState:
@@ -195,12 +202,12 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		holds := r.m.model.holds(r.state, fn)
 		if cmd.kind == expectState {
 			if !holds {
-				return fmt.Errorf("expected %q after %d steps", cmd.label, len(r.path))
+				return r.expect(fmt.Errorf("expected %q after %d steps", cmd.label, len(r.path)))
 			}
 			return nil
 		}
 		if holds {
-			return fmt.Errorf("%q already true before running %q", cmd.label, cmd.actor)
+			return r.expect(fmt.Errorf("%q already true before running %q", cmd.label, cmd.actor))
 		}
 	}
 	actor, err := r.m.model.scriptActor(r.state, cmd.actor)
@@ -214,9 +221,9 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		if n == 0 || len(r.path) > start && r.m.Unstarted != nil && r.m.Unstarted(r.state, actor) {
 			switch {
 			case cmd.kind != runActor:
-				return fmt.Errorf("%q blocked or returned before %q", cmd.actor, cmd.label)
+				return r.expect(fmt.Errorf("%q blocked or returned before %q", cmd.actor, cmd.label))
 			case len(r.path) == start:
-				return fmt.Errorf("%q blocked or returned before its first step", cmd.actor)
+				return r.expect(fmt.Errorf("%q blocked or returned before its first step", cmd.actor))
 			}
 			return nil
 		}
@@ -232,7 +239,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 			}
 		}
 		if n != 1 && !(cmd.kind == chooseOption && match) {
-			return fmt.Errorf("%q requires a choice at %q", cmd.actor, label)
+			return r.expect(fmt.Errorf("%q requires a choice at %q", cmd.actor, label))
 		}
 		if err := r.step(c); err != nil {
 			return err
@@ -314,6 +321,9 @@ type scriptFailure struct {
 	context                     string
 	check, weakFair, customFair bool
 	maxSteps                    int
+	// missed reports an unmet expectation, such as a predicate that does
+	// not hold, rather than an unknown name or an exceeded step limit.
+	missed bool
 }
 
 func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
@@ -333,6 +343,7 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 	f := &Failure{Run: 1, Path: r.path, Cause: err, script: &scriptFailure{
 		commands: append([]scriptCommand(nil), s.commands...), context: context,
 		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.opts.MaxSteps,
+		missed: r.missed,
 	}}
 	// Diagnose the steps that ran, then let Reproducer return the
 	// requested replay so the report repeats what the user asked for.
