@@ -211,3 +211,18 @@ func TestSuspendedOperand(t *testing.T) {
 		}
 	}
 }
+
+// TestDecodeTrailingBytes checks that decode rejects a key with data past
+// the last timer.
+func TestDecodeTrailingBytes(t *testing.T) {
+	p := &program{objectLayouts: map[int64][]object{}, text: []string{""}, savedActors: []thread{{}}, actorCount: 1}
+	key := []byte{0, 0, 0, 0, 1, 0, 0, 0}
+	var s image
+	s.decode(p, key)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("accepted trailing bytes")
+		}
+	}()
+	s.decode(p, append(key, 0))
+}
