@@ -33,18 +33,18 @@ func TestObserverOverrides(t *testing.T) {
 	if v.Check(&s) != nil || v.Terminal(&s) != nil || v.Delay(&s) != time.Second || !v.Representative(&s, 0) || calls != 4 {
 		t.Fatal("expected all four observers", calls)
 	}
-	copy := m
-	copy.Check = check(2)
-	copy.Terminal = check(2)
-	copy.Delay = func(int) time.Duration { return 0 }
-	copy.Representative = func(int, int) bool { return false }
-	v = copy.observers()
+	other := m
+	other.Check = check(2)
+	other.Terminal = check(2)
+	other.Delay = func(int) time.Duration { return 0 }
+	other.Representative = func(int, int) bool { return false }
+	v = other.observers()
 	s = 2
 	if v.Check(&s) != nil || v.Terminal(&s) != nil || v.Delay(&s) != 0 || v.Representative(&s, 0) || calls != 4 {
 		t.Fatal("observer shadowed a replacement")
 	}
-	copy.Check, copy.Terminal, copy.Delay, copy.Representative = nil, nil, nil, nil
-	v = copy.observers()
+	other.Check, other.Terminal, other.Delay, other.Representative = nil, nil, nil, nil
+	v = other.observers()
 	if v.Check != nil || v.Terminal != nil || v.Delay != nil || v.Representative != nil {
 		t.Fatal("observer survived a cleared callback")
 	}
