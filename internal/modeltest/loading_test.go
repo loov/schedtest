@@ -70,3 +70,15 @@ func TestAliasMethod(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type suite struct{}
+
+// check compiles a scenario literal declared inside a method.
+func (suite) check(t *testing.T) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("step", func(a *schedtest.Actor) { a.Step("once") })
+	}, schedtest.Options{})
+}
+
+// TestMethodScenario finds a scenario literal inside a method.
+func TestMethodScenario(t *testing.T) { suite{}.check(t) }

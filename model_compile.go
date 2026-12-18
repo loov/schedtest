@@ -110,8 +110,8 @@ func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 	return root
 }
 
-// visitScenarios visits functions that take a Scenario first, including nested
-// literals.
+// visitScenarios visits functions and methods that take a Scenario first,
+// including nested literals.
 func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 	var visit func(*ssa.Function)
 	visit = func(fn *ssa.Function) {
@@ -123,8 +123,17 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 		}
 	}
 	for _, member := range pkg.Members {
-		if fn, ok := member.(*ssa.Function); ok {
-			visit(fn)
+		switch member := member.(type) {
+		case *ssa.Function:
+			visit(member)
+		case *ssa.Type:
+			if named, ok := member.Type().(*types.Named); ok {
+				for method := range named.Methods() {
+					if fn := pkg.Prog.FuncValue(method); fn != nil {
+						visit(fn)
+					}
+				}
+			}
 		}
 	}
 }
