@@ -84,10 +84,15 @@ func (s *image) parked(t *thread) *Executor {
 }
 
 // transfers lists the channel choices that can complete now, including a
-// default if all cases block.
+// default if every case blocks or needs a parked partner.
+//
+// A partner parks in the same step as its earlier writes, but Go can
+// preempt it between those writes and reaching the channel. A select with
+// a default that sees the writes can therefore still find no partner.
 func (v *Executor) transfers() []transfer {
 	var ready []transfer
 	cases, hasDefault := v.endpoints()
+	immediate := false
 	for _, c := range cases {
 		if c.addr == 0 {
 			continue
@@ -95,6 +100,7 @@ func (v *Executor) transfers() []transfer {
 		capacity, closed, n := v.Load(c.addr), v.Load(c.addr+1) != 0, v.Load(c.addr+2)
 		if closed || c.send && n < capacity || !c.send && n > 0 {
 			ready = append(ready, transfer{op: c})
+			immediate = true
 		} else if capacity == 0 {
 			for j := range v.actors {
 				t := &v.actors[j]
@@ -115,7 +121,7 @@ func (v *Executor) transfers() []transfer {
 			}
 		}
 	}
-	if len(ready) == 0 && hasDefault {
+	if !immediate && hasDefault {
 		ready = append(ready, transfer{op: endpoint{index: -1}})
 	}
 	return ready
