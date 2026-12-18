@@ -193,6 +193,8 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 		equal := x == y
 		if types.IsInterface(t) {
 			equal = v.equalWords(x, y)
+		} else if holdsInterface(t) {
+			equal = v.equalParts(t, v.words(x, width(t)), v.words(y, width(t)))
 		}
 		return boolWord(equal == (i.Op == token.EQL))
 	case token.LSS:
