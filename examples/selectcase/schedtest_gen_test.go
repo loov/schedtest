@@ -463,7 +463,7 @@ func newJobResult() schedtest.Plan[jobResultState] {
 		w := &s.World
 		_ = w
 		if !(w.outcomes.N <= 1) {
-			return schedtest.Violation("selectcase_sched_test.go:32 (w.outcomes.N <= 1)")
+			return schedtest.Violation("selectcase_sched_test.go:32")
 		}
 		return nil
 	}
@@ -940,10 +940,10 @@ func newQueuedResult() schedtest.Plan[queuedResultState] {
 		w := &s.World
 		_ = w
 		if !((w.got != 7) || (w.results.N == 0)) {
-			return schedtest.Violation("selectcase_sched_test.go:56 ((w.got != 7) || (w.results.N == 0))")
+			return schedtest.Violation("selectcase_sched_test.go:56")
 		}
 		if !((w.got == 7) || (w.results.N == w.unread)) {
-			return schedtest.Violation("selectcase_sched_test.go:57 ((w.got == 7) || (w.results.N == w.unread))")
+			return schedtest.Violation("selectcase_sched_test.go:57")
 		}
 		return nil
 	}
@@ -1486,7 +1486,7 @@ func newStream() schedtest.Plan[streamState] {
 		w := &s.World
 		_ = w
 		if !((w.order == 0) || (w.order == 123)) {
-			return schedtest.Violation("selectcase_sched_test.go:77 ((w.order == 0) || (w.order == 123))")
+			return schedtest.Violation("selectcase_sched_test.go:77")
 		}
 		return nil
 	}

@@ -208,7 +208,7 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 		w := &s.World
 		_ = w
 		if !(w.hits <= w.served) {
-			return schedtest.Violation("race_sched_test.go:25 (w.hits <= w.served)")
+			return schedtest.Violation("race_sched_test.go:25")
 		}
 		return nil
 	}
@@ -455,7 +455,7 @@ func newRestore() schedtest.Plan[restoreState] {
 		w := &s.World
 		_ = w
 		if w.recorded && (w.hits == 1) {
-			return schedtest.Violation("race_sched_test.go:36 !((w.recorded && (w.hits == 1)))")
+			return schedtest.Violation("race_sched_test.go:36")
 		}
 		return nil
 	}

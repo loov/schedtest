@@ -146,7 +146,9 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 			if predicate.op == token.NOT {
 				failure = predicate.x.render(nil)
 			}
-			q.checks = append(q.checks, fmt.Sprintf("if %s{return schedtest.Violation(%q)}\n", failure, s.position(call)+" "+check))
+			// Like Scenario.Invariant, report only the position. The rendered
+			// check names generated storage, not the source expression.
+			q.checks = append(q.checks, fmt.Sprintf("if %s{return schedtest.Violation(%q)}\n", failure, s.position(call)))
 		case "Group", "Go", "AfterFunc":
 			if sel.Sel.Name == "Group" {
 				if n != 1 {

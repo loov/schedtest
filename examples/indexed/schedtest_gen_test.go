@@ -236,7 +236,7 @@ func newLatency() schedtest.Plan[latencyState] {
 		w := &s.World
 		_ = w
 		if !((w.status == "") || (((w.buckets[0] + w.buckets[2048]) + w.buckets[4096]) > 0)) {
-			return schedtest.Violation("indexed_sched_test.go:25 ((w.status == \"\") || (((w.buckets[0] + w.buckets[2048]) + w.buckets[4096]) > 0))")
+			return schedtest.Violation("indexed_sched_test.go:25")
 		}
 		return nil
 	}

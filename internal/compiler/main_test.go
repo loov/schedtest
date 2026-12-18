@@ -326,6 +326,10 @@ func TestBoundedAppend(t *testing.T) {
 	if err != nil || !bytes.Contains(code, []byte("[4]int")) {
 		t.Fatal(err)
 	}
+	// Like Scenario.Invariant, a violation names only the position.
+	if !bytes.Contains(code, []byte(`Violation("actors.go:13")`)) {
+		t.Fatal(string(code))
+	}
 }
 
 // TestRejectAmbiguousOrder rejects expressions whose evaluation order the
