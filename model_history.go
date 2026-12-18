@@ -25,17 +25,8 @@ func (s *image) resource(addr int64) string {
 		if addr < obj.base || addr >= obj.base+obj.size {
 			continue
 		}
-		name := s.labels[obj.base]
-		if name == "" {
-			name = fmt.Sprintf("heap[%d]", obj.base)
-		}
-		off := addr - obj.base
-		n := width(obj.elem)
-		if obj.size > n {
-			name += fmt.Sprintf("[%d]", off/n)
-		}
-		suffix, _ := fieldAt(obj.elem, off%n)
-		return fmt.Sprintf("%s%s@%d", name, suffix, addr)
+		name, _ := s.word(obj, addr-obj.base)
+		return fmt.Sprintf("%s@%d", name, addr)
 	}
 	return fmt.Sprintf("heap[%d]", addr)
 }

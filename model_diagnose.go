@@ -78,7 +78,6 @@ func (s *image) stack(t *thread) string {
 	}
 	var b strings.Builder
 	for _, f := range slices.Backward(t.frames) {
-
 		if b.Len() > 0 {
 			b.WriteString(" ← ")
 		}
@@ -105,7 +104,8 @@ func (s *image) stack(t *thread) string {
 // fieldAt resolves a word offset to a field or array path and its element
 // type.
 func fieldAt(t types.Type, offset int64) (string, types.Type) {
-	if width(t) == 1 {
+	// The model gives library types such as sync.Mutex one opaque word.
+	if special(t) != "" {
 		return "", t
 	}
 	switch u := t.Underlying().(type) {
@@ -126,6 +126,21 @@ func fieldAt(t types.Type, offset int64) (string, types.Type) {
 	return "", t
 }
 
+// word names the word at offset off in obj by its setup label, element and
+// field path, and returns the word's type.
+func (s *image) word(obj object, off int64) (string, types.Type) {
+	name := s.labels[obj.base]
+	if name == "" {
+		name = fmt.Sprintf("heap[%d]", obj.base)
+	}
+	n := width(obj.elem)
+	if obj.size > n {
+		name += fmt.Sprintf("[%d]", off/n)
+	}
+	suffix, t := fieldAt(obj.elem, off%n)
+	return name + suffix, t
+}
+
 // changes compares setup objects during diagnostic replay. Their addresses
 // stay fixed while later allocations can move between steps.
 func (p *program) changes(before, after ModelState) []Change {
@@ -143,16 +158,8 @@ func (p *program) changes(before, after ModelState) []Change {
 			if x == y {
 				continue
 			}
-			name := p.labels[obj.base]
-			if name == "" {
-				name = fmt.Sprintf("heap[%d]", obj.base)
-			}
-			n := width(obj.elem)
-			if obj.size > n {
-				name += fmt.Sprintf("[%d]", i/n)
-			}
-			suffix, t := fieldAt(obj.elem, i%n)
-			diff = append(diff, Change{Field: name + suffix, Before: p.display(t, x), After: p.display(t, y)})
+			name, t := a.word(obj, i)
+			diff = append(diff, Change{Field: name, Before: p.display(t, x), After: p.display(t, y)})
 		}
 	}
 	return diff
