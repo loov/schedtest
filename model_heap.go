@@ -628,14 +628,36 @@ func (s *image) collect() int64 {
 }
 
 // layoutID assigns a program-local identity to a Go type used in a memory
-// layout.
+// layout. Identical types share an ID even when the type checker created
+// them separately, as it does for [2]int at two allocation sites.
 func (p *program) layoutID(t types.Type) int64 {
-	id := p.layouts[t]
-	if id == 0 {
-		id = int64(len(p.layouts) + 1)
-		p.layouts[t] = id
+	if id := p.layouts[t]; id != 0 {
+		return id
 	}
+	c := p.canonical(t)
+	id := p.layouts[c]
+	if id == 0 {
+		p.layoutCount++
+		id = p.layoutCount
+		p.layouts[c] = id
+	}
+	p.layouts[t] = id
 	return id
+}
+
+// canonical returns the first type seen that is identical to t. Anything
+// that keys a map by a type to tell states apart must use this. Backing
+// stores are interned with canonical element types already and, like a
+// missing element type, are returned as they are.
+func (p *program) canonical(t types.Type) types.Type {
+	if _, ok := t.(*backing); ok || t == nil {
+		return t
+	}
+	if c, ok := p.identical.At(t).(types.Type); ok {
+		return c
+	}
+	p.identical.Set(t, t)
+	return t
 }
 
 // saveLocals shares immutable layouts across frames. The workspace can

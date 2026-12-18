@@ -32,6 +32,7 @@ type backing struct {
 }
 
 // backingStore allocates n words and records how to trace their contents.
+// Identical element types share one backing so they get one layout ID.
 func (v *Executor) backingStore(n int64, kind storageKind, elem types.Type) int64 {
 	key := backing{opaque, kind, elem}
 	if v.backings == nil {
@@ -39,7 +40,12 @@ func (v *Executor) backingStore(n int64, kind storageKind, elem types.Type) int6
 	}
 	typ := v.backings[key]
 	if typ == nil {
-		typ = &key
+		canon := backing{opaque, kind, v.canonical(elem)}
+		typ = v.backings[canon]
+		if typ == nil {
+			typ = &canon
+			v.backings[canon] = typ
+		}
 		v.backings[key] = typ
 	}
 	return v.allocate(n, typ)
