@@ -1,6 +1,9 @@
 package schedtest
 
-import "math/bits"
+import (
+	"fmt"
+	"math/bits"
+)
 
 // LockState records whether a controlled mutex is locked.
 type LockState bool
@@ -29,16 +32,40 @@ func (m *LockState) Unlock() {
 	*m = false
 }
 
-// Waiters records which actors are waiting for notification.
+// Waiters records which actors are waiting for notification. It holds actor
+// ids 0 to 63 and panics for any other id.
+//
+// Count, Signal and Broadcast require the caller to hold the mutex, although
+// Go's sync.Cond does not. Waiters mirrors the native Cond, which needs the
+// lock to keep the set of candidates fixed while the scheduler picks one.
 type Waiters uint64
 
+// waiter returns the bit for actor id.
+func waiter(id int) Waiters {
+	if id < 0 || id >= 64 {
+		panic(fmt.Sprintf("schedtest: Waiters cannot hold actor %d", id))
+	}
+	return 1 << id
+}
+
+// held panics unless m is locked for the named operation.
+func held(m LockState, op string) {
+	if !m {
+		panic("schedtest: " + op + " requires its mutex")
+	}
+}
+
 // Wait releases m and registers actor id for notification in one step.
-func (w *Waiters) Wait(m *LockState, id int) { m.Unlock(); *w |= 1 << id }
+func (w *Waiters) Wait(m *LockState, id int) {
+	bit := waiter(id)
+	m.Unlock()
+	*w |= bit
+}
 
 // Ready returns one when actor id has been notified and can reacquire m, or
 // zero otherwise.
 func (w Waiters) Ready(m LockState, id int) int {
-	if w&(1<<id) != 0 {
+	if w.Contains(id) {
 		return 0
 	}
 	return m.Ready()
@@ -47,16 +74,20 @@ func (w Waiters) Ready(m LockState, id int) int {
 // Count returns the number of possible recipients of a signal. The caller must
 // hold m.
 func (w Waiters) Count(m LockState) int {
-	if !m {
-		panic("schedtest: Signal requires its mutex")
-	}
+	held(m, "Count")
 	return bits.OnesCount64(uint64(w))
 }
 
-// Signal notifies the waiter at zero-based position pick in actor order. The
-// caller must hold m.
+// Signal notifies the waiter at zero-based position pick in actor order. Like
+// sync.Cond.Signal it does nothing when no actor waits. The caller must hold m.
 func (w *Waiters) Signal(m LockState, pick int) {
-	w.Count(m)
+	held(m, "Signal")
+	if *w == 0 {
+		return
+	}
+	if pick < 0 || pick >= w.Count(m) {
+		panic(fmt.Sprintf("schedtest: Signal pick %d has no waiter", pick))
+	}
 	mask := *w
 	for range pick {
 		mask &= mask - 1
@@ -67,19 +98,17 @@ func (w *Waiters) Signal(m LockState, pick int) {
 // Broadcast notifies every waiter. Each must still reacquire m before
 // proceeding.
 func (w *Waiters) Broadcast(m LockState) {
-	if !m {
-		panic("schedtest: Broadcast requires its mutex")
-	}
+	held(m, "Broadcast")
 	*w = 0
 }
 
 // Contains reports whether the actor is still waiting for notification.
-func (w Waiters) Contains(id int) bool { return w&(1<<id) != 0 }
+func (w Waiters) Contains(id int) bool { return w&waiter(id) != 0 }
 
 // Swap permutes waiter identities together with the corresponding frames.
 func (w *Waiters) Swap(i, j int) {
 	if w.Contains(i) != w.Contains(j) {
-		*w ^= 1<<i | 1<<j
+		*w ^= waiter(i) | waiter(j)
 	}
 }
 

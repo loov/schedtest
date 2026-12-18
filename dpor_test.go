@@ -22,6 +22,7 @@ func TestDPORStatesOnPanic(t *testing.T) {
 		t.Fatal(stats, err)
 	}
 }
+
 // TestDynamicOrderClock checks that dynamic order does not probe a clock
 // advance as if it were an actor step.
 func TestDynamicOrderClock(t *testing.T) {
