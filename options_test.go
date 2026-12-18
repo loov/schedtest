@@ -44,6 +44,10 @@ func TestExplainWorkers(t *testing.T) {
 	if mode := m.Explain(Options{Workers: 2, MaxRuns: 1}); !strings.Contains(mode, "serial") {
 		t.Error(mode)
 	}
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	if mode := m.Explain(Options{Workers: 2}); !strings.Contains(mode, "serial") {
+		t.Error(mode)
+	}
 }
 
 // TestVerifyTransitionChecks checks that verification skips reductions that

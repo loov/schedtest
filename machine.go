@@ -353,10 +353,17 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 }
 
 // validate rejects option combinations that Explore cannot run on m. Explain
-// and Verify use it to report or skip a mode without starting a search.
+// and Verify use it to report or skip a mode without starting a search, so
+// every check that needs only the machine and the options belongs here.
 func (m *Machine[Snapshot]) validate(opts Options) error {
 	if err := opts.validate(); err != nil {
 		return err
+	}
+	if _, err := parseSchedule(opts.Schedule); err != nil {
+		return err
+	}
+	if opts.Verify && (opts.MaxRuns > 0 || opts.Exhaustive || opts.Schedule != "" || opts.Workers > 1) {
+		return fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}
 	for i, r := range m.Responses {
 		if r.Name == "" || r.When == nil || r.Then == nil {
