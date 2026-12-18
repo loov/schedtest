@@ -108,7 +108,10 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		}
 		result.Schedule = Schedule(route)
 		var actual []Choice
-		_, result.Native = Explore(t, setup, Options{Schedule: result.Schedule, MaxSteps: len(route), Trace: func(path []Choice) { actual = path }})
+		// Call search directly. Explore would minimize the failure and
+		// repeat the scenario's external calls on every retry.
+		scenario := func(r *Run) { r.scenario = true; setup(&Scenario{r}) }
+		_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route), Trace: func(path []Choice) { actual = path }})
 		if len(actual) != len(route) {
 			return result, fmt.Errorf("schedtest: native replay stopped after %d of %d steps", len(actual), len(route))
 		}

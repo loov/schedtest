@@ -755,3 +755,38 @@ func TestReplayNativeInvariant(t *testing.T) {
 		t.Fatalf("native replay did not match: %v\nmodel: %v\nnative: %v", err, failure, replay.Native)
 	}
 }
+
+var nativeSetups int
+
+// countSetup counts native setups. The model replaces it with skipCount.
+func countSetup() { nativeSetups++ }
+
+// skipCount stands in for countSetup in the model.
+func skipCount() {}
+
+// countedLostUpdate counts native setups of stepLostUpdate.
+func countedLostUpdate(s *schedtest.Scenario, _ struct{}) {
+	countSetup()
+	stepLostUpdate(s)
+}
+
+// TestReplayNativeRunsOnce checks that native replay runs the schedule once,
+// even when report minimization is on, since each run repeats external calls.
+func TestReplayNativeRunsOnce(t *testing.T) {
+	t.Setenv("SCHEDTEST_REPORT_DIR", t.TempDir())
+	t.Setenv("SCHEDTEST_MINIMIZE", "1")
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": schedtest.Replacement(skipCount)}}
+	m, err := schedtest.CompileCaseWithConfig(cfg, struct{}{}, countedLostUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	if failure == nil {
+		t.Fatal("missed the lost update")
+	}
+	nativeSetups = 0
+	replay, err := m.ReplayNative(t, failure)
+	if err != nil || !replay.Reproduced || nativeSetups != 1 {
+		t.Fatalf("setups %d: %v %+v", nativeSetups, err, replay)
+	}
+}
