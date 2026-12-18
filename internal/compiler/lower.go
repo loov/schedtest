@@ -273,10 +273,10 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if i.op == token.DEFINE {
 			i.op = token.ASSIGN
 		}
-		if _, ok := p.info.TypeOf(x.Lhs[0]).(*types.Chan); ok {
+		if _, ok := p.info.TypeOf(x.Lhs[0]).Underlying().(*types.Chan); ok {
 			p.fail(x, "channel reassignment is unsupported")
 		}
-		if _, ok := p.info.TypeOf(x.Lhs[0]).(*types.Slice); ok {
+		if _, ok := p.info.TypeOf(x.Lhs[0]).Underlying().(*types.Slice); ok {
 			call, ok := x.Rhs[0].(*ast.CallExpr)
 			if !ok || !p.builtin(call, "append") || len(call.Args) != 2 || call.Ellipsis.IsValid() || p.identity(x.Lhs[0]) == "" || p.identity(x.Lhs[0]) != p.identity(call.Args[0]) {
 				p.fail(x, "only append one value to the same bounded slice")

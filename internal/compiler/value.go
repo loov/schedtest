@@ -42,7 +42,7 @@ func (p *program) indexedRef(a *ast.AssignStmt) {
 	if !ok {
 		return
 	}
-	if _, ok := p.info.TypeOf(x.X).(*types.Array); !ok {
+	if _, ok := p.info.TypeOf(x.X).Underlying().(*types.Array); !ok {
 		return
 	}
 	base := p.expr(x.X)
