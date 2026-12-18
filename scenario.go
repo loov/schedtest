@@ -42,7 +42,9 @@ func (s *Scenario) register(name string, fn func(*Actor)) {
 }
 
 // Group registers n actors that run the same function, named name[0]
-// to name[n-1].
+// to name[n-1]. n must be positive, so skip the call for an empty group,
+// for example when a matrix axis reaches zero. The interpreter accepts at
+// most 1024 members and generated machines at most 1048576.
 func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 	if n < 1 {
 		panic("schedtest: empty group")
@@ -54,6 +56,9 @@ func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 
 // Invariant checks a predicate after every scheduled operation.
 func (s *Scenario) Invariant(ok func() bool) {
+	if ok == nil {
+		panic("schedtest: nil invariant")
+	}
 	_, file, line, _ := runtime.Caller(1)
 	prev := s.Check
 	s.Check = func() error {
@@ -156,6 +161,9 @@ func (a *Actor) Fatalf(format string, args ...any) { panic(Violation(fmt.Sprintf
 // Return a self-contained value such as an integer or a struct of counters.
 // Both callbacks must be read-only.
 func Transition[T comparable](s *Scenario, observe func() T, valid func(before, after T) bool) {
+	if observe == nil || valid == nil {
+		panic("schedtest: nil transition callback")
+	}
 	_, file, line, _ := runtime.Caller(1)
 	var before T
 	prevBefore, prevCheck := s.Before, s.Check
@@ -185,8 +193,8 @@ var interpreterOnly = func(method string) {
 }
 
 // Can reports whether an operation returns true on a private copy of
-// the interpreted state. Acquiring a locked Mutex or waiting on a Cond
-// returns false. Use a deterministic operation without actor choices,
+// the interpreted state. Acquiring a locked sync.Mutex or waiting on a
+// sync.Cond returns false. Use a deterministic operation without actor choices,
 // channel communication, timer waits or goroutine creation.
 func (s *Scenario) Can(operation func() bool) bool {
 	interpreterOnly("Can")

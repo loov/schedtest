@@ -58,8 +58,20 @@ func (s *Script) Advance(delay time.Duration) {
 }
 
 // Predicate names a read-only condition for Script.Expect and Script.Until.
-// Register it during setup. Ordinary searches and native runs ignore it.
-func (s *Scenario) Predicate(name string, ok func() bool) {}
+// Register it during setup with a unique name. Ordinary searches and
+// native runs do not evaluate it.
+func (s *Scenario) Predicate(name string, ok func() bool) {
+	if name == "" || ok == nil {
+		panic("schedtest: expected a named predicate")
+	}
+	if s.predicates[name] {
+		panic("schedtest: duplicate predicate " + name)
+	}
+	if s.predicates == nil {
+		s.predicates = make(map[string]bool)
+	}
+	s.predicates[name] = true
+}
 
 // Expect checks a named predicate without advancing the schedule.
 func (s *Script) Expect(name string) {
