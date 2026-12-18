@@ -184,7 +184,8 @@ execute.
   `%w` in `fmt.Errorf`. `errors.As` can find a boxed concrete error or traverse
   modeled error nodes. A custom error without `Is`, `As` or `Unwrap`
   matches only itself. Custom matching and unwrap methods are outside
-  this subset.
+  this subset. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`
+  satisfy `net.Error`, and their `Timeout` and `Temporary` return true.
   Keep invariants read-only. A panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
   same limit per actor stack. An actor can run 1,048,576 instructions
