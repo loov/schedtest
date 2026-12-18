@@ -2,8 +2,11 @@ package schedtest
 
 import (
 	"errors"
+	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // TestWorkers compares serial and parallel coverage and counts one trace per
@@ -67,5 +70,38 @@ func TestSharedStateIDs(t *testing.T) {
 	}
 	if got := m.Search(t, Options{Workers: 4}); got != want {
 		t.Fatal(got, want)
+	}
+}
+
+// TestWorkersOverlap checks that workers run callbacks concurrently, which
+// the other tests cannot tell apart from a serial search.
+func TestWorkersOverlap(t *testing.T) {
+	if runtime.GOMAXPROCS(0) < 2 {
+		t.Skip("parallel search needs GOMAXPROCS of at least 2")
+	}
+	var active, most atomic.Int32
+	m := Machine[uint64]{Actors: 8,
+		Offer: func(s uint64, i int) (string, int) {
+			if s&(1<<i) == 0 {
+				return "set", 1
+			}
+			return "", 0
+		},
+		Resume: func(s uint64, c Choice) uint64 { return s | 1<<c.Actor },
+		Check: func(uint64) error {
+			n := active.Add(1)
+			for {
+				prev := most.Load()
+				if n <= prev || most.CompareAndSwap(prev, n) {
+					break
+				}
+			}
+			time.Sleep(100 * time.Microsecond)
+			active.Add(-1)
+			return nil
+		},
+	}
+	if st := m.Search(t, Options{Workers: 4}); !st.Complete || most.Load() < 2 {
+		t.Fatal(st, most.Load())
 	}
 }
