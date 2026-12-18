@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
 )
@@ -134,6 +135,23 @@ func queuedWriters(s *schedtest.Scenario) {
 	})
 }
 
+// stoppedTicker stops a ticker that has a tick waiting in its channel. Since
+// Go 1.23, Stop discards the tick. Native runs cannot sleep inside an actor,
+// so only the model runs it.
+func stoppedTicker(s *schedtest.Scenario) {
+	s.Go("", func(a *schedtest.Actor) {
+		tick := time.NewTicker(time.Second)
+		time.Sleep(2 * time.Second)
+		tick.Stop()
+		select {
+		case <-tick.C:
+			a.Step("out/stale")
+		default:
+			a.Step("out/empty")
+		}
+	})
+}
+
 // TestSemantics compares the interpreted outcomes of small scenarios with
 // the outcomes Go allows. Each case documents why Go reaches its outcomes.
 func TestSemantics(t *testing.T) {
@@ -144,6 +162,7 @@ func TestSemantics(t *testing.T) {
 	}{
 		"fused send":     {fusedSend, true, []string{"", "received ", "default "}},
 		"fused writer":   {fusedWriter, true, []string{"", "read0 ", "read1 "}},
+		"stopped ticker": {stoppedTicker, false, []string{"empty "}},
 		"queued writers": {queuedWriters, false, []string{"read0 ", "read1 ", "read2 "}},
 	} {
 		t.Run(name, func(t *testing.T) {
