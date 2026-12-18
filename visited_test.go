@@ -51,3 +51,31 @@ func TestDictionaryIDs(t *testing.T) {
 		}
 	}
 }
+
+// TestVisitedWidth checks that the table refuses rows of a different width
+// and use before reserve, which would compare across row boundaries.
+func TestVisitedWidth(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		reserve bool
+		ids     []uint32
+	}{
+		{"short", true, []uint32{1}},
+		{"long", true, []uint32{1, 2, 3}},
+		{"unreserved", false, []uint32{1, 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var v visited
+			if tc.reserve {
+				v.reserve(0, 2)
+				v.known(0, []uint32{1, 2})
+			}
+			defer func() {
+				if recover() == nil {
+					t.Fatal("accepted a row of the wrong width")
+				}
+			}()
+			v.known(0, tc.ids)
+		})
+	}
+}
