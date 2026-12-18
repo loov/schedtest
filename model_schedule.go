@@ -71,7 +71,7 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		switch name {
 		case "time.Now", "time.Since":
 			v.tracking.Read |= clockBit
-		case "time.AfterFunc", "time.Timer.Reset", "time.Timer.Stop":
+		case "time.AfterFunc", "time.Timer.Reset", "time.Timer.Stop", "time.Ticker.Reset", "time.Ticker.Stop":
 			v.tracking.Write |= clockBit
 		}
 	}
@@ -103,10 +103,9 @@ func (v *Executor) clock(name string, args []int64) int64 {
 			if v.Load(ch+2) != 0 {
 				active = true
 			}
-			if tm.period == 0 || name == "time.Ticker.Reset" {
-				v.Store(ch+2, 0)
-				v.Store(ch+3, 0)
-			}
+			// Since Go 1.23, Stop and Reset discard an undelivered value.
+			v.Store(ch+2, 0)
+			v.Store(ch+3, 0)
 		}
 		tm.due = 0
 		if name == "time.Ticker.Reset" {

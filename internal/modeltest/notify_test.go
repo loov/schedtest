@@ -78,3 +78,23 @@ func TestTimerChannels(t *testing.T) {
 		}, schedtest.Options{})
 	}
 }
+
+// TestTickerStopDrains checks that a tick buffered before Ticker.Stop is not
+// received afterwards, as in Go 1.23 and later.
+func TestTickerStopDrains(t *testing.T) {
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		cfg := schedtest.ModelConfig{Mode: mode}
+		cfg.Check(t, func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				tick := time.NewTicker(time.Second)
+				time.Sleep(2 * time.Second)
+				tick.Stop()
+				select {
+				case <-tick.C:
+					panic("stale tick after Stop")
+				default:
+				}
+			})
+		}, schedtest.Options{})
+	}
+}
