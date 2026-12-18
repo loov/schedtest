@@ -76,6 +76,19 @@ func (v *Executor) errorText(x int64) string {
 	panic(limitation("error text unavailable for opaque error"))
 }
 
+// errorLabel is errorText for failure messages. A configured sentinel
+// whose text the model cannot compute prints as its configured name.
+func (v *Executor) errorLabel(x int64) string {
+	if _, ok := v.sentinelText[x]; !ok && kindOf(x) == wordSentinel {
+		for g, id := range v.sentinels {
+			if _, ok := sentinelText(g); id == x && !ok {
+				return configName(v.program.root, g.Pkg.Pkg, g.Name())
+			}
+		}
+	}
+	return v.errorText(x)
+}
+
 // sentinelText finds the errors.New text stored in g by its package init.
 func sentinelText(g *ssa.Global) (string, bool) {
 	if g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
