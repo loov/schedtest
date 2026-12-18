@@ -1,0 +1,127 @@
+package modeltest
+
+import (
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+// outcomes collects the out/ step labels of every complete interpreted path
+// and, if native, checks that native Go reaches no outcome the model misses.
+// Native runs switch goroutines only at steps, so they can reach fewer
+// outcomes. A native goroutine must not step while it holds a sync lock,
+// because synctest cannot tell when the others are blocked on it.
+func outcomes(t *testing.T, setup func(*schedtest.Scenario), native bool) map[string]bool {
+	t.Helper()
+	m, err := schedtest.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen map[string]bool
+	opts := schedtest.Options{Exhaustive: true, Trace: func(path []schedtest.Choice) {
+		var trace string
+		for _, c := range path {
+			if label, ok := strings.CutPrefix(c.Label, "out/"); ok {
+				trace += label + " "
+			}
+		}
+		seen[trace] = true
+	}}
+	seen = map[string]bool{}
+	if native {
+		if _, err := schedtest.Explore(t, setup, opts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reached := seen
+	seen = map[string]bool{}
+	if _, err := m.Explore(opts); err != nil {
+		t.Fatal(err)
+	}
+	for trace := range reached {
+		if !seen[trace] {
+			t.Errorf("native outcome %q missing from %v", trace, seen)
+		}
+	}
+	return seen
+}
+
+// fusedSend publishes a flag in the same step that reaches an unbuffered
+// send. Go can preempt the sender between the two, so a select that sees
+// the flag can still find no waiting sender.
+func fusedSend(s *schedtest.Scenario) {
+	var ready atomic.Bool
+	ch := make(chan int)
+	s.Go("sender", func(a *schedtest.Actor) {
+		ready.Store(true)
+		ch <- 1
+	})
+	s.Go("poller", func(a *schedtest.Actor) {
+		if !ready.Load() {
+			<-ch
+			return
+		}
+		select {
+		case <-ch:
+			a.Step("out/received")
+		default:
+			a.Step("out/default")
+			<-ch
+		}
+	})
+}
+
+// fusedWriter publishes a flag in the same step that reaches RWMutex.Lock.
+// Go can preempt the writer between the two, so a reader that sees the flag
+// can still take the read lock before the writer.
+func fusedWriter(s *schedtest.Scenario) {
+	var mu sync.RWMutex
+	var flag atomic.Bool
+	var x int
+	s.Go("writer", func(a *schedtest.Actor) {
+		flag.Store(true)
+		mu.Lock()
+		x = 1
+		mu.Unlock()
+	})
+	s.Go("reader", func(a *schedtest.Actor) {
+		if !flag.Load() {
+			return
+		}
+		mu.RLock()
+		if x == 0 {
+			a.Step("out/read0")
+		} else {
+			a.Step("out/read1")
+		}
+		mu.RUnlock()
+	})
+}
+
+// TestSemantics compares the interpreted outcomes of small scenarios with
+// the outcomes Go allows. Each case documents why Go reaches its outcomes.
+func TestSemantics(t *testing.T) {
+	for name, tc := range map[string]struct {
+		setup  func(*schedtest.Scenario)
+		native bool
+		want   []string
+	}{
+		"fused send":   {fusedSend, true, []string{"", "received ", "default "}},
+		"fused writer": {fusedWriter, true, []string{"", "read0 ", "read1 "}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := outcomes(t, tc.setup, tc.native)
+			for _, w := range tc.want {
+				if !got[w] {
+					t.Errorf("missing %q in %v", w, got)
+				}
+			}
+			if len(got) != len(tc.want) {
+				t.Errorf("got %v, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -9,6 +9,7 @@ const (
 	groupWait
 	communication
 	delivered
+	writerArrived
 )
 
 // ready checks whether the actor's pending synchronization operation can
@@ -29,6 +30,8 @@ func (s *image) ready(t *thread) bool {
 		return true
 	case onceDo:
 		return state != 1
+	case writerArrived:
+		return true
 	default:
 		return state == 0
 	}
@@ -43,6 +46,16 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 	if v.setup {
 		if !v.ready(&thread{mutex: addr, variants: guard}) {
 			panic("blocked " + name + " during setup")
+		}
+		return false
+	}
+	// A writer queues in a step of its own. Go can preempt it between its
+	// earlier writes and Lock, so readers that see those writes can still
+	// take the lock first.
+	if guard == writeLock && v.t.variants != writerArrived {
+		if v.park(name, writerArrived) {
+			v.t.mutex = addr
+			return true
 		}
 		return false
 	}

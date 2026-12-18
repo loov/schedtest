@@ -207,10 +207,15 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		}
 		*v = Executor{image: s, t: t, variant: int64(c.Variant), work: w}
 		builtin := !t.started && t.gate == spawnBuiltin
-		v.resuming = t.started && t.variants != delivered
+		v.resuming = t.started && t.variants != delivered && t.variants != writerArrived
 		t.wake = 0
 		t.started = true
+		arrived := t.variants == writerArrived
 		t.gate, t.variants, t.mutex, t.signal = "", 0, 0, 0
+		if arrived {
+			// The writer's guard queues it on this resume.
+			t.variants = writerArrived
+		}
 		if builtin {
 			v.runBuiltin()
 		} else {
