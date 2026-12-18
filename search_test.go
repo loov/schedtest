@@ -460,3 +460,20 @@ func TestCoverageCountsNewSteps(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// TestBoundedStates checks that a preemption bound counts each state once,
+// although it records a cost per state and last actor.
+func TestBoundedStates(t *testing.T) {
+	bound := 5
+	for _, opts := range []Options{{}, {PreemptionBound: &bound}} {
+		stats := Search(t, func(r *Run) {
+			for range 2 {
+				r.Go(func(a *Actor) { a.Step("step") })
+			}
+			r.State = func(*State) {}
+		}, opts)
+		if stats.States != 3 {
+			t.Fatalf("bound=%v: %+v", opts.PreemptionBound != nil, stats)
+		}
+	}
+}

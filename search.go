@@ -110,7 +110,7 @@ func (o *Options) defaults() {
 // Stats counts work across all paths, including steps repeated during replay.
 type Stats struct {
 	Runs, Steps int
-	States      int  // distinct states recorded by the search
+	States      int  // distinct states reached, also counted under Exhaustive
 	Complete    bool // false for a limited, failed or single-schedule run
 	// BoundComplete means every path within the requested preemption
 	// bound was checked. Complete can still be false if the bound cut paths.
@@ -252,7 +252,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 				needsStop = needsStop || r.nativeWait && r.Stop == nil
 			})
 		}()
-		x.States = len(x.seen) + len(x.costs)
+		x.States = len(x.seen)
 		// Release large buffers between runs.
 		if cap(scratch.buf) > 1<<20 {
 			scratch.buf = nil
@@ -263,7 +263,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 				path[i] = d.selected()
 			}
 			if opts.Trace != nil {
-				opts.Trace(slices.Clone(path))
+				opts.Trace(path)
 			}
 			if err != nil {
 				f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route}
@@ -463,6 +463,10 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		if r.pending {
 			continue
 		}
+		// Record the state even when it cannot prune, so States counts
+		// distinct states as the value machine does.
+		known := x.seen[h]
+		x.seen[h] = true
 		if x.opts.PreemptionBound != nil {
 			if r.scratch.ids != nil {
 				s := r.scratch
@@ -478,9 +482,8 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			}
 			continue
 		}
-		if !x.exhaustive && x.seen[h] {
+		if !x.exhaustive && known {
 			return nil
 		}
-		x.seen[h] = true
 	}
 }
