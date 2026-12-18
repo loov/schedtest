@@ -56,7 +56,8 @@ method or scenario. The helpers are private to the test package.
 `schedgen` defaults to `-in . -tests -out schedtest_gen_test.go`. It reads
 the active Go files and same-package tests selected by `go list`, excluding
 the output. Package mode requires pure Go. Use `-explain` to check support
-without writing files. `schedtest explain .` prints the same report, and
+without writing files. It excludes the same output file, so a stale
+`schedtest_gen_test.go` does not affect the report. `schedtest explain .` prints the same report, and
 `schedtest explain -native Queue .` checks the methods a [native
 wrapper](#wrap-a-native-method) would cover. Use `-tests=false` to exclude tests from the input.
 

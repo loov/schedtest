@@ -4,19 +4,28 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
 // Explain checks the input in memory and reports unsupported fields and
-// native scheduling points. It writes no files.
+// native scheduling points. It writes no files. An empty out means
+// DefaultOutput beside the input, as for schedgen, so Explain reads the
+// same files that Generate would.
 func (o Options) Explain(in, out string) (string, error) {
+	if out == "" {
+		out = DefaultOutput
+		if info, err := os.Stat(in); err == nil && info.IsDir() {
+			out = filepath.Join(in, out)
+		} else {
+			out = filepath.Join(filepath.Dir(in), out)
+		}
+	}
 	files, dir, err := load(in, out, o.Tests)
 	if err != nil {
 		return "", err
 	}
-	// Without an output file the previous output stays in the input. The
-	// final check drops a generated file that declares the same names as
-	// the new code and keeps the others, such as native wrappers.
 	var report strings.Builder
 	o.report = &report
 	o.output = out
