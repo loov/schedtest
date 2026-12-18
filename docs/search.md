@@ -2,7 +2,9 @@
 
 Start with `schedtest.Options{}`. For a first test, the most useful
 options [limit the work](#limit-the-work) or [replay one schedule](replay.md).
-Use the same options with `Check`, `CheckCase`, `Test` and `plan.Test`.
+`Check`, `CheckCase`, `Test` and `plan.Test` accept the same options.
+The [native runner](goroutines.md) rejects the options that need a saved
+state, such as workers, reductions, checkpoints and graphs.
 
 The [interpreted](model.md) and [generated](schedgen.md) runners can
 save a state and return to it later. This guide calls that a **value
@@ -77,8 +79,9 @@ A preemption switches away from an actor that could still run. Blocking
 and completion allow a free switch. This example starts at zero
 preemptions and tries up to two. Coverage tries less frequently visited
 choices first. It counts by actor, label and variant, including the
-source location when the machine provides one. The seed shuffles
-individual outcomes of `Choose` and breaks coverage ties reproducibly. For one pass, omit `Iterative`. A nil `PreemptionBound`
+source location when the machine provides one. A nonzero seed shuffles
+which actor runs next and the individual outcomes of `Choose`, and breaks
+coverage ties reproducibly. For one pass, omit `Iterative`. A nil `PreemptionBound`
 allows any number of preemptions. Use `new(0)` to allow none.
 
 - Check `Stats.Complete`. A path or time budget can stop a successful
@@ -359,7 +362,9 @@ order, err := schedtest.Linearize(int64(0), history, addSequential)
 
 The order `[]int{1, 0}` explains both results: the second call ran
 first. Linearize accepts up to
-64 completed calls and returns a `schedtest.Violation` if no order works.
+64 completed calls. If no order works, it returns an error wrapping a
+`schedtest.Violation("history is not linearizable")` that shows where
+the longest order stopped.
 The reference step must be deterministic and leave its input unchanged.
 Use comparable state and outputs. Include the history in the search
 state if a check depends on it.

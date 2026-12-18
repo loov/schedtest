@@ -9,8 +9,8 @@ calls can both run, but at most one can succeed. The first push
 fills an empty queue. The second must report that the queue was full. The `linear` package checks every result against a
 sequential model of the queue.
 
-For a short example, run `go test ./examples/linear` from the repository
-root. The [one-slot queue](../examples/linear/queue_test.go) uses a
+For a short example, run `go test ./examples/queue` from the repository
+root. The [one-slot queue](../examples/queue/queue_test.go) uses a
 buffered channel. The example below tests a queue with a mutex and
 a configurable capacity.
 
@@ -148,7 +148,8 @@ and records invocation and return around the implementation. In the
 case above, each of two actors makes one call and chooses between
 pushing 1, pushing 2 and popping. To give actors different calls, list
 a script per actor. The first actor below pushes 1 or 2 and then pops.
-The second pops once.
+The second pops once. The actors are named `call0`, `call1` and so on,
+so `m.ActorID("call1")` and a script can select one.
 
 ```go
 c.Actors = []linear.Script[Call]{
@@ -240,7 +241,9 @@ To keep the reduced case as a regression test, extract the
 file with
 `small.WriteRegression(w, "queue", "TestQueueFailure", "queueSpec", f)`.
 The test refers to the package-level `queueSpec`. The writer accepts
-scalar values and named structs declared in the test package.
+scalar values and named package-level structs from a single import path.
+It rejects NaN, infinite and negative zero floats, which Go literals
+cannot express.
 
 ## Checking operation order
 
