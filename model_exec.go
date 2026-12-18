@@ -186,47 +186,66 @@ func narrow(x int64, t types.Type) int64 {
 // binary evaluates a binary operation using the operands' Go types.
 func (v *Executor) binary(i *ssa.BinOp) int64 {
 	x, y := v.eval(i.X), v.eval(i.Y)
+	t := i.X.Type()
 	switch i.Op {
 	case token.EQL:
 		return boolWord(x == y)
 	case token.NEQ:
 		return boolWord(x != y)
+	case token.LSS:
+		return boolWord(v.less(t, x, y))
+	case token.GTR:
+		return boolWord(v.less(t, y, x))
+	case token.LEQ:
+		return boolWord(!v.less(t, y, x))
+	case token.GEQ:
+		return boolWord(!v.less(t, x, y))
 	}
-	if b, ok := i.X.Type().Underlying().(*types.Basic); ok {
-		if b.Info()&types.IsString != 0 {
-			switch i.Op {
-			case token.ADD:
-				return v.str(v.text[x] + v.text[y])
-			case token.LSS:
-				return boolWord(v.text[x] < v.text[y])
-			case token.GTR:
-				return boolWord(v.text[x] > v.text[y])
-			case token.LEQ:
-				return boolWord(v.text[x] <= v.text[y])
-			case token.GEQ:
-				return boolWord(v.text[x] >= v.text[y])
-			}
+	if isText(t) && i.Op == token.ADD {
+		return v.str(v.text[x] + v.text[y])
+	}
+	unsigned := hasInfo(t, types.IsUnsigned)
+	if (i.Op == token.SHL || i.Op == token.SHR) && hasInfo(i.Y.Type(), types.IsUnsigned) {
+		// An unsigned count can exceed the signed word. Shifting by the
+		// full count gives Go's result for counts of 64 or more.
+		n := uint64(y)
+		switch {
+		case i.Op == token.SHL:
+			return x << n
+		case unsigned:
+			return int64(uint64(x) >> n)
 		}
-		if b.Info()&types.IsUnsigned != 0 {
-			switch i.Op {
-			case token.LSS:
-				return boolWord(uint64(x) < uint64(y))
-			case token.GTR:
-				return boolWord(uint64(x) > uint64(y))
-			case token.LEQ:
-				return boolWord(uint64(x) <= uint64(y))
-			case token.GEQ:
-				return boolWord(uint64(x) >= uint64(y))
-			case token.QUO:
-				return int64(uint64(x) / uint64(y))
-			case token.REM:
-				return int64(uint64(x) % uint64(y))
-			case token.SHR:
-				return int64(uint64(x) >> y)
-			}
+		return x >> n
+	}
+	if unsigned {
+		switch i.Op {
+		case token.QUO:
+			return int64(uint64(x) / uint64(y))
+		case token.REM:
+			return int64(uint64(x) % uint64(y))
+		case token.SHR:
+			return int64(uint64(x) >> y)
 		}
 	}
 	return integer(i.Op, x, y)
+}
+
+// hasInfo reports whether t is a basic type with any of the given flags.
+func hasInfo(t types.Type, info types.BasicInfo) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&info != 0
+}
+
+// less orders two register words of type t. Strings compare by text and
+// unsigned integers by their unsigned value, not by the raw word.
+func (v *Executor) less(t types.Type, x, y int64) bool {
+	switch {
+	case isText(t):
+		return v.text[x] < v.text[y]
+	case hasInfo(t, types.IsUnsigned):
+		return uint64(x) < uint64(y)
+	}
+	return x < y
 }
 
 // integer applies an integer operator to two register words.
@@ -738,6 +757,14 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return a + j*size
 	case *ssa.Index:
+		if isText(i.X.Type()) {
+			text := v.text[v.eval(i.X)]
+			j := v.eval(i.Index)
+			if j < 0 || j >= int64(len(text)) {
+				panic("index out of range")
+			}
+			return int64(text[j])
+		}
 		t, ok := i.X.Type().Underlying().(*types.Array)
 		if !ok {
 			panic("expected array")
@@ -755,6 +782,20 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return v.pack(v.allocate(c*size, i.Type().Underlying().(*types.Slice).Elem()), n, c)
 	case *ssa.Slice:
+		if isText(i.X.Type()) {
+			text := v.text[v.eval(i.X)]
+			low, high := int64(0), int64(len(text))
+			if i.Low != nil {
+				low = v.eval(i.Low)
+			}
+			if i.High != nil {
+				high = v.eval(i.High)
+			}
+			if low < 0 || low > high || high > int64(len(text)) {
+				panic("slice bounds out of range")
+			}
+			return v.str(text[low:high])
+		}
 		a, n, c, size := v.slice(i.X)
 		var low int64
 		if i.Low != nil {

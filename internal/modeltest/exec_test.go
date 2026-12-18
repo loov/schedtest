@@ -129,3 +129,39 @@ func TestCancelFuncConversion(t *testing.T) {
 		})
 	}
 }
+
+// TestOperatorSemantics runs operators whose results depend on the operand
+// type rather than the raw register word.
+func TestOperatorSemantics(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("ops", func(a *schedtest.Actor) {
+			big, small := uint64(1)<<63, uint64(1)
+			if min(big, small) != small || max(big, small) != big {
+				panic("unsigned min/max")
+			}
+			b, c := "b", "a"
+			if min(b, c) != "a" || max(c, b) != "b" {
+				panic("string min/max")
+			}
+			count := uint64(1) << 63
+			if x := 1 << count; x != 0 {
+				panic("left shift by huge count")
+			}
+			if y := -8 >> count; y != -1 {
+				panic("right shift by huge count")
+			}
+			text := "hello"
+			n := len(text) - 1
+			if text[1] != 'e' || text[1:n] != "ell" || text[n:] != "o" {
+				panic("string index or slice")
+			}
+			a.Step("done")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
