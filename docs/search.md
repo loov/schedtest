@@ -242,8 +242,9 @@ to merge equivalent workers throughout the run.
 
 Use `m = m.Interchangeable(first, count)` before enabling `Symmetry` if
 permuting a contiguous group of actors **and their data** preserves
-the protocol. The machine must supply `Unstarted`. The search tries
-first entries in registration order. All later choices stay available.
+the protocol. Set `Offer` and `Unstarted` before the call. The search
+tries first entries in registration order, skipping unstarted peers
+that cannot run yet. All later choices stay available.
 A priority reader, an index-dependent check or a callback that treats
 one worker differently can invalidate the declaration.
 

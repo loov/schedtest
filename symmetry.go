@@ -4,21 +4,25 @@ import "fmt"
 
 // Interchangeable declares that any permutation of these actors and
 // their associated data preserves the behavior and checks of m. With
-// Symmetry enabled they take their first steps in registration order.
+// Symmetry enabled an unstarted actor waits for earlier unstarted peers
+// in the group that can run, so first steps follow registration order.
 // Later steps remain unrestricted. Only use this for roles with no
 // distinguished member, priority or ordering by actor ID.
 func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
-	if first < 0 || count < 2 || first > m.Actors-count || m.Unstarted == nil {
+	if first < 0 || count < 2 || first > m.Actors-count || m.Unstarted == nil || m.Offer == nil {
 		panic("schedtest: expected a group of unstarted actors")
 	}
 	if m.Canonical == nil {
 		m.symmetryReason = fmt.Sprintf("actors %d..%d use registration order on first entry", first, first+count-1)
 	}
-	previous := m.Representative
+	offer, unstarted, previous := m.Offer, m.Unstarted, m.Representative
 	m.Representative = func(s Snapshot, id int) bool {
-		if first <= id && id < first+count && m.Unstarted(s, id) {
+		if first <= id && id < first+count && unstarted(s, id) {
 			for j := first; j < id; j++ {
-				if m.Unstarted(s, j) {
+				if !unstarted(s, j) {
+					continue
+				}
+				if _, n := offer(s, j); n > 0 {
 					return false
 				}
 			}

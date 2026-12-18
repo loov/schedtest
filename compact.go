@@ -191,9 +191,6 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			}
 			n = 1
 		} else {
-			if x.opts.Symmetry && x.views.Representative != nil && !x.views.Representative(s, id) {
-				continue
-			}
 			c.Actor = id
 			c.Label, n = ops.Offer(s, id)
 			if x.opts.Audit {
@@ -204,6 +201,11 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		}
 		if n < 0 {
 			return false, x.planBug("negative variant count for actor %d", id)
+		}
+		// An enabled actor skipped by symmetry still makes s an inner node.
+		if n > 0 && c.Actor >= 0 && x.opts.Symmetry && x.views.Representative != nil && !x.views.Representative(s, id) {
+			leaf = false
+			continue
 		}
 		for v := range n {
 			leaf = false
