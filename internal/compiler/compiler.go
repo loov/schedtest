@@ -376,6 +376,14 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 	used := map[string]bool{}
 	for _, id := range unresolved.Unresolved {
 		used[id.Name] = true
+		// Generated code shares the package scope and calls built-ins
+		// such as len and max by name.
+		if types.Universe.Lookup(id.Name) == nil {
+			continue
+		}
+		if obj := s.pkg.Scope().Lookup(id.Name); obj != nil {
+			return nil, fmt.Errorf("%v: package-level %s shadows a predeclared identifier used by generated code", s.fs.Position(obj.Pos()), id.Name)
+		}
 	}
 	var imports []string
 	for _, alias := range slices.Sorted(maps.Keys(s.imports)) {

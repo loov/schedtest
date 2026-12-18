@@ -77,13 +77,6 @@ func (p *program) validate(root ast.Node) {
 	if p.entry < 0 {
 		p.fail(root, "empty actor")
 	}
-	// Generated code shares the package scope and calls built-ins such as
-	// len, copy and max by name.
-	for _, name := range types.Universe.Names() {
-		if obj := p.pkg.Scope().Lookup(name); obj != nil {
-			p.fail(&ast.Ident{NamePos: obj.Pos()}, "package-level "+name+" shadows a predeclared identifier used by generated code")
-		}
-	}
 	first := p.code[p.entry]
 	if first.variants == 0 && !first.acquire {
 		p.fail(root, "actor must begin with Step, Choose or Lock")

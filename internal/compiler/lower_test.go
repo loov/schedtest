@@ -176,21 +176,31 @@ func TestDiscardedChoose(t *testing.T) {
 }
 
 // TestShadowedBuiltin checks that a package-level declaration hiding a
-// predeclared identifier is rejected, since generated code calls built-ins by
-// name.
+// predeclared identifier is rejected in every mode when the generated code
+// refers to that identifier, and accepted otherwise.
 func TestShadowedBuiltin(t *testing.T) {
-	_, err := compile("actor.go", []byte(`package demo
+	for _, tt := range []struct {
+		opts       Options
+		decl, want string
+	}{
+		{Options{}, "func max(xs ...float64) float64 { return 0 }", ""},
+		{Options{Tests: true}, "func max(xs ...float64) float64 { return 0 }", ""},
+		{Options{}, "func panic(v any) {}", "actor.go:4:7: package-level panic shadows"},
+		{Options{State: "Log"}, "func cap(v any) int { return 0 }", "actor.go:4:7: package-level cap shadows"},
+	} {
+		_, err := tt.opts.compile("actor.go", []byte(`package demo
  import "github.com/loov/schedtest"
- type World struct{ Count int }
- func max(xs ...float64) float64 { return 0 }
+ type World struct{ Count int }; type Log struct{ Items []int }
+ `+tt.decl+`
  //schedtest:actor
  func Run(a *schedtest.Actor,w *World){
  a.Step("start")
  w.Count++
  }
  `))
-	if err == nil || !strings.Contains(err.Error(), "actor.go:4:7: package-level max shadows") {
-		t.Fatal(err)
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%+v %s: %v", tt.opts, tt.decl, err)
+		}
 	}
 }
 
