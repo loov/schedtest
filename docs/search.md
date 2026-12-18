@@ -430,5 +430,5 @@ available in `Result.Covered`, including witnesses saved in a checkpoint.
 bounded byte streams. A capacity of zero waits for the receiver. Use
 CloseWrite to deliver EOF after buffered bytes, FailWrite to interrupt
 a write after a byte count and SetDeadline to exercise timeouts.
-A deadline reports context.DeadlineExceeded. In interpreted scenarios
+A deadline reports os.ErrDeadlineExceeded. In interpreted scenarios
 deadlines use logical time.

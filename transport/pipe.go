@@ -1,11 +1,20 @@
 // Package transport provides bounded in-memory connections for schedule tests.
 // Use small capacities and payloads to keep the state graph manageable.
+//
+// As with net.Pipe, operations on an endpoint after its own Close return
+// io.ErrClosedPipe. After the peer closes, reads return the buffered
+// bytes and then io.EOF, and writes return io.ErrClosedPipe. Expired
+// deadlines return os.ErrDeadlineExceeded.
+//
+// A pipe owns channels, so create it inside the synctest bubble or
+// scenario that uses it. A pipe created outside a bubble blocks forever
+// or panics when used inside one.
 package transport
 
 import (
-	"context"
 	"io"
 	"net"
+	"os"
 	"sync"
 	"time"
 )
@@ -13,6 +22,13 @@ import (
 // Conn is one endpoint. A direction has one reader and one writer at a
 // time. Close and deadline changes can interrupt either of them.
 type Conn struct{ in, out *direction }
+
+var _ net.Conn = (*Conn)(nil)
+
+type pipeAddr struct{}
+
+func (pipeAddr) Network() string { return "pipe" }
+func (pipeAddr) String() string  { return "pipe" }
 
 type direction struct {
 	read, write, mu             sync.Mutex
@@ -30,7 +46,7 @@ type direction struct {
 // With zero capacity, Write waits for Read to accept each byte.
 func Pipe(capacity int) (*Conn, *Conn) {
 	if capacity < 0 {
-		panic("negative capacity")
+		panic("transport: negative capacity")
 	}
 	a := &direction{limit: capacity, changed: make(chan struct{})}
 	b := &direction{limit: capacity, changed: make(chan struct{})}
@@ -51,6 +67,7 @@ func (d *direction) wait(at time.Time) {
 	} else {
 		select {
 		case <-ch:
+		// The model supports time.Since but not time.Until.
 		case <-time.After(-time.Since(at)):
 		}
 	}
@@ -59,6 +76,9 @@ func (d *direction) wait(at time.Time) {
 
 func expired(at time.Time) bool { return !at.IsZero() && time.Since(at) >= 0 }
 
+// Read reads buffered bytes written by the peer. It waits while the
+// direction is empty and returns io.EOF after the peer calls CloseWrite
+// and the buffer drains.
 func (c *Conn) Read(p []byte) (int, error) {
 	d := c.in
 	d.read.Lock()
@@ -70,7 +90,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 			return 0, io.ErrClosedPipe
 		}
 		if expired(d.readDeadline) {
-			return 0, context.DeadlineExceeded
+			return 0, os.ErrDeadlineExceeded
 		}
 		if len(p) == 0 {
 			return 0, nil
@@ -98,10 +118,11 @@ func (c *Conn) Read(p []byte) (int, error) {
 }
 
 // FailWrite makes the next write fail after the specified number of
-// additional bytes have been accepted. The error persists until cleared.
+// additional bytes have been accepted. The error persists until cleared
+// by calling FailWrite with a nil error.
 func (c *Conn) FailWrite(after int, err error) {
 	if after < 0 {
-		panic("negative byte count")
+		panic("transport: negative byte count")
 	}
 	d := c.out
 	d.mu.Lock()
@@ -115,6 +136,9 @@ func (c *Conn) FailWrite(after int, err error) {
 	d.notify()
 }
 
+// Write waits until the peer has room for p and returns the number of
+// bytes accepted before an error. With zero capacity a byte counts as
+// written once the peer reads it.
 func (c *Conn) Write(p []byte) (int, error) {
 	d := c.out
 	d.write.Lock()
@@ -127,7 +151,7 @@ func (c *Conn) Write(p []byte) (int, error) {
 			return n, io.ErrClosedPipe
 		}
 		if expired(d.writeDeadline) {
-			return n, context.DeadlineExceeded
+			return n, os.ErrDeadlineExceeded
 		}
 		if d.failure != nil && d.remaining == 0 {
 			return n, d.failure
@@ -164,7 +188,9 @@ func (c *Conn) Write(p []byte) (int, error) {
 	return n, nil
 }
 
-// WriteBuffers consumes the successfully written prefix, including on error.
+// WriteBuffers writes bufs in order and consumes the successfully written
+// prefix, including on error. net.Buffers.WriteTo does not call it, so
+// call it directly to get this behavior.
 func (c *Conn) WriteBuffers(bufs *net.Buffers) (int64, error) {
 	var total int64
 	for len(*bufs) > 0 {
@@ -184,6 +210,8 @@ func (c *Conn) WriteBuffers(bufs *net.Buffers) (int64, error) {
 	return total, nil
 }
 
+// CloseWrite makes the peer read io.EOF after the buffered bytes. With
+// zero capacity it withdraws a pending write offer.
 func (c *Conn) CloseWrite() error {
 	d := c.out
 	d.mu.Lock()
@@ -196,6 +224,8 @@ func (c *Conn) CloseWrite() error {
 	return nil
 }
 
+// CloseRead discards buffered input and makes later reads and the
+// peer's writes return io.ErrClosedPipe.
 func (c *Conn) CloseRead() error {
 	d := c.in
 	d.mu.Lock()
@@ -206,8 +236,18 @@ func (c *Conn) CloseRead() error {
 	return nil
 }
 
+// Close closes both directions of this endpoint.
 func (c *Conn) Close() error { c.CloseRead(); return c.CloseWrite() }
 
+// LocalAddr returns a placeholder address, like net.Pipe.
+func (c *Conn) LocalAddr() net.Addr { return pipeAddr{} }
+
+// RemoteAddr returns a placeholder address, like net.Pipe.
+func (c *Conn) RemoteAddr() net.Addr { return pipeAddr{} }
+
+// SetReadDeadline sets when pending and future reads fail with
+// os.ErrDeadlineExceeded. A zero time clears it. A blocked Read
+// observes the change.
 func (c *Conn) SetReadDeadline(at time.Time) error {
 	d := c.in
 	d.mu.Lock()
@@ -217,6 +257,8 @@ func (c *Conn) SetReadDeadline(at time.Time) error {
 	return nil
 }
 
+// SetWriteDeadline sets when pending and future writes fail with
+// os.ErrDeadlineExceeded. A zero time clears it.
 func (c *Conn) SetWriteDeadline(at time.Time) error {
 	d := c.out
 	d.mu.Lock()
@@ -226,4 +268,5 @@ func (c *Conn) SetWriteDeadline(at time.Time) error {
 	return nil
 }
 
+// SetDeadline sets both the read and write deadlines.
 func (c *Conn) SetDeadline(at time.Time) error { c.SetReadDeadline(at); return c.SetWriteDeadline(at) }
