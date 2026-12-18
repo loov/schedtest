@@ -6,7 +6,6 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
@@ -140,6 +139,7 @@ type image struct {
 	timers    []timer
 	shift     uint8
 	violation bool
+	limited   bool // failure is a model limitation, see limit
 	failure   string
 	tracking  *Access
 }
@@ -261,7 +261,7 @@ const maxWords = 1 << 20
 // alloc reserves consecutive words and returns the first address.
 func (s *image) alloc(size int64) int64 {
 	if size < 0 || size > maxWords-s.size {
-		panic("model allocation limit exceeded")
+		panic(limitation("model allocation limit exceeded"))
 	}
 	base := s.size
 	s.size += size
@@ -398,7 +398,7 @@ func width(t types.Type) int64 {
 	case *types.Array:
 		size := width(u.Elem())
 		if u.Len() > maxWords/size {
-			panic("array exceeds model allocation limit")
+			panic(limitation("array exceeds model allocation limit"))
 		}
 		return max(1, u.Len()*size)
 	}
@@ -411,7 +411,7 @@ func offset(t *types.Struct, field int) int64 {
 	for i := range field {
 		n += width(t.Field(i).Type())
 		if n > maxWords {
-			panic("struct exceeds model allocation limit")
+			panic(limitation("struct exceeds model allocation limit"))
 		}
 	}
 	return n
@@ -687,9 +687,7 @@ func (s *image) checkError() error {
 		if s.violation {
 			return Violation(msg)
 		}
-		// Limitations and internal errors carry the "model: " prefix.
-		// Scenario failures start with their source site instead.
-		if strings.HasPrefix(msg, "model: ") {
+		if s.limited {
 			return Limitation(msg)
 		}
 		return Fault(msg)

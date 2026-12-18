@@ -92,9 +92,9 @@ func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 		case u.Info()&types.IsInteger != 0:
 			v.Store(addr, x.Int())
 		default:
-			panic("unsupported case scalar " + t.String())
+			panic(limitation("unsupported case scalar " + t.String()))
 		}
 		return
 	}
-	panic(fmt.Sprintf("unsupported case input %s", t))
+	panic(limitation(fmt.Sprintf("unsupported case input %s", t)))
 }

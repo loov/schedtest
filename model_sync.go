@@ -94,7 +94,7 @@ func (v *Executor) release(name string, addr int64) {
 	case "sync.WaitGroup.Done":
 		v.add(addr, -1)
 	default:
-		panic("unsupported release " + name)
+		panic(limitation("unsupported release " + name))
 	}
 }
 

@@ -42,7 +42,7 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	}
 	elem := x.Type().Underlying().(*types.Pointer).Elem()
 	if gcSizes.Sizeof(elem) == 0 {
-		panic("unsafe.Slice of zero-size elements is unsupported")
+		panic(limitation("unsafe.Slice of zero-size elements is unsupported"))
 	}
 	for _, obj := range v.objects {
 		if base < obj.base || base >= obj.base+obj.size {
@@ -52,7 +52,7 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 		for !types.Identical(t, elem) {
 			arr, ok := t.Underlying().(*types.Array)
 			if !ok {
-				panic("unsafe.Slice element type " + elem.String() + " differs from the allocation's " + obj.elem.String())
+				panic(limitation("unsafe.Slice element type " + elem.String() + " differs from the allocation's " + obj.elem.String()))
 			}
 			t = arr.Elem()
 		}
@@ -61,11 +61,11 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 			panic("unsafe.Slice pointer is not at an element boundary")
 		}
 		if n > (obj.base+obj.size-base)/size {
-			panic(fmt.Sprintf("unsafe.Slice length %d exceeds the allocation", n))
+			panic(fmt.Sprintf("unsafe.Slice length %d runs past the end of the allocation", n))
 		}
 		return v.pack(base, n, n)
 	}
-	panic("unsafe.Slice outside a modeled allocation")
+	panic(limitation("unsafe.Slice outside a modeled allocation"))
 }
 
 var gcSizes = types.SizesFor("gc", "amd64")

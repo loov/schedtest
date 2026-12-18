@@ -3,6 +3,7 @@ package modeltest
 import (
 	"context"
 	"errors"
+	"math/bits"
 	"strconv"
 	"strings"
 	"sync"
@@ -300,5 +301,56 @@ func TestPanicValue(t *testing.T) {
 		if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("expected %q, got %v", want, err)
 		}
+	}
+}
+
+// TestModelLimitKinds checks that the interpreter's instruction and
+// allocation limits come back as a Limitation, and that a Go runtime
+// panic the scenario would also raise natively comes back as a Fault.
+func TestModelLimitKinds(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		setup func(*schedtest.Scenario)
+		limit bool
+		text  string
+	}{
+		{"instructions", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				n := 0
+				for i := range 3 << 20 {
+					n += i
+				}
+				a.Step(strconv.Itoa(n))
+			})
+		}, true, "no scheduling point within"},
+		{"allocation", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				total := 0
+				for range 40 {
+					total += len(make([]int, 1<<16))
+				}
+				a.Step(strconv.Itoa(total))
+			})
+		}, true, "allocation limit"},
+		{"Div64", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				hi := uint64(5)
+				q, _ := bits.Div64(hi, 0, 3)
+				a.Step(strconv.Itoa(int(q)))
+			})
+		}, false, "runtime error: integer overflow"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			m, err := schedtest.Compile(test.setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = m.Explore(schedtest.Options{})
+			_, limit := errors.AsType[schedtest.Limitation](err)
+			_, fault := errors.AsType[schedtest.Fault](err)
+			if err == nil || !strings.Contains(err.Error(), test.text) || limit != test.limit || fault == test.limit {
+				t.Fatalf("got limitation=%v fault=%v: %v", limit, fault, err)
+			}
+		})
 	}
 }

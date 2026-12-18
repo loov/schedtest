@@ -177,7 +177,7 @@ func (v *Executor) contextMethod(a int64, name string) int64 {
 		}
 		return v.pack(d, boolWord(d != 0))
 	default:
-		panic("unsupported context method " + name)
+		panic(limitation("unsupported context method " + name))
 	}
 	return 0
 }

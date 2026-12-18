@@ -71,7 +71,7 @@ func (v *Executor) errorText(x int64) string {
 			}
 		}
 	}
-	panic("error text unavailable for opaque error")
+	panic(limitation("error text unavailable for opaque error"))
 }
 
 // sentinelText finds the errors.New text stored in g by its package init.
@@ -110,7 +110,7 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 		// Both deadline errors report true for each.
 		return boolWord(true)
 	}
-	panic("unsupported method " + name + " of a built-in error")
+	panic(limitation("unsupported method " + name + " of a built-in error"))
 }
 
 // errorIs searches the wrapped error tree for the target identity. A custom
@@ -136,7 +136,7 @@ func (v *Executor) errorIs(err, target int64) bool {
 			return false
 		}
 		if customUnwrap(v.dynamicType(err), "Is") {
-			panic("custom error matching is unsupported")
+			panic(limitation("custom error matching is unsupported"))
 		}
 	}
 	return false
@@ -156,7 +156,7 @@ func (v *Executor) combineErrors(name string, args []ssa.Value) int64 {
 		format := v.text[v.eval(args[0])]
 		before, after, ok := strings.Cut(format, "%w")
 		if n != 1 || !ok || strings.Contains(before+after, "%") {
-			panic("fmt.Errorf requires a single %w")
+			panic(limitation("fmt.Errorf requires a single %w and no other verbs"))
 		}
 		x := v.Load(base)
 		text := "%!w(<nil>)"
@@ -224,7 +224,7 @@ func (v *Executor) as(err, dst int64, t types.Type) bool {
 		}
 	case wordBox:
 		if customUnwrap(typ, "As") {
-			panic("custom error traversal is unsupported")
+			panic(limitation("custom error traversal is unsupported"))
 		}
 	}
 	return false

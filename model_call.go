@@ -657,8 +657,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(boolWord(v.errorAs(a[0], a[1])))
 	case "slices.Grow":
 		base, n, capacity, size := v.slice(c.Args[0])
-		if a[1] < 0 || a[1] > maxWords/size-n {
-			panic("invalid growth")
+		if a[1] < 0 {
+			panic("cannot be negative")
+		}
+		if a[1] > maxWords/size-n {
+			panic(limitation("slices.Grow exceeds model allocation limit"))
 		}
 		if n+a[1] <= capacity {
 			return done(a[0])
