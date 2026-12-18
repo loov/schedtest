@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -575,16 +576,23 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			}
 			return addr
 		}
-		base := int64(len(v.t.stack))
+		// Go zeroes a local Alloc in place each time it executes, so a
+		// loop reuses the slot instead of growing the stack.
+		f := v.t.top()
+		base := int64(f.base) + op.offset
 		if n < 0 || base+n > maxWords {
 			panic("stack allocation limit")
 		}
-		v.t.stack = append(v.t.stack, make([]int64, n)...)
-		if v.work != nil {
-			v.work.stack = v.t.stack
+		if end := base + n; end > int64(len(v.t.stack)) {
+			v.t.stack = append(v.t.stack, make([]int64, end-int64(len(v.t.stack)))...)
+			if v.work != nil {
+				v.work.stack = v.t.stack
+			}
 		}
-		f := v.t.top()
-		f.locals = v.work.addLocal(len(v.t.frames)-1, f.locals, object{base, n, elem})
+		clear(v.t.stack[base : base+n])
+		if !slices.ContainsFunc(f.locals, func(o object) bool { return o.base == base && o.size == n }) {
+			f.locals = v.work.addLocal(len(v.t.frames)-1, f.locals, object{base, n, elem})
+		}
 		return stackBase + base
 	case *ssa.MakeMap:
 		return v.backingStore(1, mapStorage, i.Type().Underlying().(*types.Map).Elem())

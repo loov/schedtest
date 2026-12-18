@@ -238,6 +238,7 @@ func (p *program) function(fn *ssa.Function) *function {
 	f.sourceNames()
 	f.liveness()
 	f.ops = make([]operands, len(f.code))
+	var frameWords int64
 	for pc, ins := range f.code {
 		op := &f.ops[pc]
 		if v, ok := ins.(ssa.Value); ok {
@@ -254,6 +255,12 @@ func (p *program) function(fn *ssa.Function) *function {
 			}
 		case *ssa.Alloc:
 			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
+			if !i.Heap {
+				// A local Alloc names one variable per call, so each
+				// gets a fixed slot after the frame's base.
+				op.offset = frameWords
+				frameWords += op.size
+			}
 		case *ssa.UnOp:
 			if i.Op == token.MUL {
 				op.size = width(i.Type())
