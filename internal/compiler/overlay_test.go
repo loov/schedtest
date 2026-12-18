@@ -207,3 +207,48 @@ func Fill(s *schedtest.Scenario) {}
 		t.Fatal("expected a detached directive error", err)
 	}
 }
+
+// TestOverlayTrackedSymmetry runs a generated plan whose interchangeable
+// actors write an index-tracked array, with rollback audit and symmetry.
+func TestOverlayTrackedSymmetry(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"write_test.go": `package write
+import ("testing"; "github.com/loov/schedtest")
+//schedtest:scenario
+func Write(s *schedtest.Scenario){
+	var table [129]int
+	var marker string
+	s.Group("write",3,func(a *schedtest.Actor){
+		i:=a.Choose("slot",3)
+		a.Step("update")
+		table[i]++
+		a.Step("flag")
+		marker="done"
+	})
+	s.Invariant(func()bool{return marker==""||table[0]+table[1]+table[2]>0})
+}
+func TestWrite(t *testing.T){
+	full := newWrite().Test(t, schedtest.Options{Compact:true, Audit:true})
+	sym := newWrite().Test(t, schedtest.Options{Compact:true, Audit:true, Symmetry:true})
+	if sym.States >= full.States { t.Fatalf("symmetry kept %d of %d states", sym.States, full.States) }
+}
+`,
+	})
+	out, err := testOverlay(t)
+	if err != nil {
+		t.Fatal(err, out)
+	}
+	if strings.Contains(out, "no test files") {
+		t.Fatal(out)
+	}
+	src, err := os.ReadFile("write_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, err := (Options{Tests: true}).compile("write_test.go", src)
+	for _, part := range []string{"TrackArray", "ApplyTracked", "plan.Canonical"} {
+		if err != nil || !strings.Contains(string(code), part) {
+			t.Fatal("generated plan lacks", part, err)
+		}
+	}
+}
