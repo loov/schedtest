@@ -132,6 +132,7 @@ func (p *program) lower(f *function) {
 	}
 	for pc, ins := range f.code {
 		ok := true
+		literals, edges := len(f.literals), len(f.edges)
 		arg := func(x ssa.Value) int32 {
 			if r, found := f.slots[x]; found {
 				return int32(r)
@@ -238,7 +239,10 @@ func (p *program) lower(f *function) {
 		case *ssa.If:
 			op.kind, op.x, op.dst, op.y = branchOp, arg(i.Cond), target(0), target(1)
 		}
-		if ok {
+		if !ok {
+			// Drop the operands of an instruction left to the interpreter.
+			f.literals, f.edges = f.literals[:literals], f.edges[:edges]
+		} else {
 			f.fast[pc] = op
 			// Keep the branch instruction for other incoming edges and
 			// generated blocks, which stop before control flow.
