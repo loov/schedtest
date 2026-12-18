@@ -1,6 +1,7 @@
 package schedtest_test
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -136,7 +137,8 @@ func TestSignalSite(t *testing.T) {
 }
 
 // TestSyncMisuse checks that misuse of controlled primitives fails the path
-// with a clear message.
+// with a clear message. Only an unlock of an unlocked mutex, which sync
+// also rejects, matches as a failure of the code under test.
 func TestSyncMisuse(t *testing.T) {
 	for _, tc := range []struct {
 		want  string
@@ -199,6 +201,10 @@ func TestSyncMisuse(t *testing.T) {
 			_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { tc.setup(s.Run) }, schedtest.Options{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+			f, ok := errors.AsType[*schedtest.Failure](err)
+			if want := tc.want == "unlock of unlocked mutex"; !ok || f.Matches(err) != want {
+				t.Errorf("Matches = %v, want %v", !want, want)
 			}
 		})
 	}

@@ -31,7 +31,7 @@ func (s *Scenario) Go(name string, fn func(*Actor)) {
 // their caller's position, since fn has not started yet.
 func (s *Scenario) register(name string, fn func(*Actor)) {
 	if fn == nil {
-		panic("schedtest: nil actor")
+		panic(misuse("schedtest: nil actor"))
 	}
 	var site [1]uintptr
 	runtime.Callers(3, site[:])
@@ -51,7 +51,7 @@ func (s *Scenario) register(name string, fn func(*Actor)) {
 // most 1024 members and generated machines at most 1048576.
 func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 	if n < 1 {
-		panic("schedtest: empty group")
+		panic(misuse("schedtest: empty group"))
 	}
 	for i := range n {
 		s.register(fmt.Sprintf("%s[%d]", name, i), fn)
@@ -61,7 +61,7 @@ func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 // Invariant checks a predicate after every scheduled operation.
 func (s *Scenario) Invariant(ok func() bool) {
 	if ok == nil {
-		panic("schedtest: nil invariant")
+		panic(misuse("schedtest: nil invariant"))
 	}
 	_, file, line, _ := runtime.Caller(1)
 	prev := s.Check
@@ -150,7 +150,7 @@ func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 // on every path. A native cycle requires a complete Run.State fingerprint.
 func (s *Scenario) Eventually(ok func() bool) {
 	if s.progress != nil || ok == nil {
-		panic("schedtest: expected one eventual condition")
+		panic(misuse("schedtest: expected one eventual condition"))
 	}
 	s.progress = ok
 }
@@ -166,7 +166,7 @@ func (a *Actor) Fatalf(format string, args ...any) { panic(Violation(fmt.Sprintf
 // Both callbacks must be read-only.
 func Transition[T comparable](s *Scenario, observe func() T, valid func(before, after T) bool) {
 	if observe == nil || valid == nil {
-		panic("schedtest: nil transition callback")
+		panic(misuse("schedtest: nil transition callback"))
 	}
 	_, file, line, _ := runtime.Caller(1)
 	var before T
@@ -193,7 +193,7 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 // These calls return when the interpreter executes them. Use a function
 // variable so static analysis can also see the code after each call.
 var interpreterOnly = func(method string) {
-	panic("schedtest: " + method + " requires the interpreted runner")
+	panic(misuse("schedtest: " + method + " requires the interpreted runner"))
 }
 
 // Can reports whether an operation returns true on a private copy of
