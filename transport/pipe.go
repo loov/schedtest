@@ -67,8 +67,7 @@ func (d *direction) wait(at time.Time) {
 	} else {
 		select {
 		case <-ch:
-		// The model supports time.Since but not time.Until.
-		case <-time.After(-time.Since(at)):
+		case <-time.After(time.Until(at)):
 		}
 	}
 	d.mu.Lock()

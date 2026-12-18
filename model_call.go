@@ -103,6 +103,7 @@ var intrinsics = map[string]intrinsicUse{
 	"time.AfterFunc":    needsClock,
 	"time.Now":          0,
 	"time.Since":        0,
+	"time.Until":        0,
 	"time.Time.Before":  0,
 	"time.Time.Add":     0,
 	"time.Time.IsZero":  0,
