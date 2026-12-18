@@ -41,7 +41,7 @@ func (s *image) expire() {
 		slots := s.actors[len(s.actors)-callbackSlots:]
 		index := slices.IndexFunc(slots, func(t thread) bool { return len(t.frames) == 0 })
 		if index < 0 {
-			s.failure = "model: too many simultaneous timer callbacks"
+			s.limit("too many simultaneous timer callbacks")
 			return
 		}
 		if s.tracking != nil {
@@ -121,7 +121,7 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		}
 		return boolWord(active)
 	}
-	panic("unsupported call " + name)
+	panic(limitation("unsupported call " + name))
 }
 
 // delay returns the wait until the next relevant clock event, or zero if none

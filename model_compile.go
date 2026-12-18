@@ -205,7 +205,7 @@ func (p *program) function(fn *ssa.Function) *function {
 		return f
 	}
 	if len(fn.Blocks) == 0 {
-		panic("unsupported external call " + fn.String())
+		panic(limitation("unsupported external call " + fn.String()))
 	}
 	// Publish f only once it is complete. A panic below leaves no
 	// half-built function for a later call to find.

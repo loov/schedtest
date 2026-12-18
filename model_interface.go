@@ -234,9 +234,9 @@ func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	}
 	if kindOf(x) != wordBox {
 		if v.builtinError(x) {
-			panic("method " + c.Method.Name() + " of a built-in error is supported only in a direct call")
+			panic(limitation("method " + c.Method.Name() + " of a built-in error is supported only in a direct call"))
 		}
-		panic("unsupported method " + c.Method.Name() + " on a built-in value")
+		panic(limitation("unsupported method " + c.Method.Name() + " on a built-in value"))
 	}
 	box := v.values[-stackBase-x]
 	fn := v.tables[box[0]-1].methods[c.Method.Id()]

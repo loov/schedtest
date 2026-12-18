@@ -30,7 +30,7 @@ func (s *image) child(t thread) {
 			return
 		}
 	}
-	s.failure = fmt.Sprintf("model: exceeded %d concurrent goroutines", s.children)
+	s.limit(fmt.Sprintf("exceeded %d concurrent goroutines", s.children))
 }
 
 // spawn starts a closure as a new actor with an optional WaitGroup to release

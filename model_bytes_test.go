@@ -112,7 +112,7 @@ func TestUnsafeSliceErrors(t *testing.T) {
 		want  string
 		setup func(*Scenario)
 	}{
-		{"unsafe.Slice length 3 exceeds the allocation", func(s *Scenario) {
+		{"unsafe.Slice length 3 runs past the end of the allocation", func(s *Scenario) {
 			s.Go("", func(*Actor) {
 				var a [2]int
 				_ = unsafe.Slice(&a[0], 3)

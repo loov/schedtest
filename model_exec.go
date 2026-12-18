@@ -362,11 +362,16 @@ type implementsKey struct {
 	iface *types.Interface
 }
 
+// limit records a model limitation as the image's failure. checkError
+// reports it as a Limitation rather than a Fault.
+func (s *image) limit(msg string) {
+	s.failure, s.limited = "model: "+msg, true
+}
+
 // recoverFailure records a panic from the running actor as the image's
 // failure. Scenario panics keep their message. Model limitations and
-// host runtime errors from the interpreter get a "model:" prefix, which
-// checkError reports as a Limitation rather than a Fault. Call it directly
-// with defer.
+// host runtime errors from the interpreter are recorded with limit. Call
+// it directly with defer.
 func (v *Executor) recoverFailure() {
 	e := recover()
 	if e == nil {
@@ -375,14 +380,16 @@ func (v *Executor) recoverFailure() {
 	site := v.t.site()
 	switch e := e.(type) {
 	case limitation:
-		v.failure = fmt.Sprintf("model: %s: %s", site, string(e))
+		v.limit(site + ": " + string(e))
 	case runtime.Error:
 		switch msg := e.Error(); msg {
-		case "runtime error: integer divide by zero", "runtime error: negative shift amount":
-			// Integer operators run on the host and panic as Go would.
+		case "runtime error: integer divide by zero", "runtime error: negative shift amount",
+			"runtime error: integer overflow":
+			// Integer operators and math/bits run on the host and panic
+			// as Go would.
 			v.failure = site + ": " + msg
 		default:
-			v.failure = fmt.Sprintf("model: internal error at %s: %v", site, e)
+			v.limit(fmt.Sprintf("internal error at %s: %v", site, e))
 		}
 	default:
 		v.failure = fmt.Sprintf("%s: %v", site, e)
@@ -404,7 +411,7 @@ func (v *Executor) run() {
 				switch op.kind {
 				case nativeBlock:
 					if steps+int(op.x)-1 > instructionLimit {
-						panic(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit))
+						panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit)))
 					}
 					f.native[f.pc](v, &f.pc, f.regs, f.literals)
 					steps += int(op.x) - 1
@@ -468,7 +475,7 @@ func (v *Executor) run() {
 			}
 		}
 		if steps > instructionLimit {
-			panic(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit))
+			panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit)))
 		}
 		if v.stepSSA(f) {
 			return
@@ -823,8 +830,11 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	case *ssa.MakeSlice:
 		n, c := v.eval(i.Len), v.eval(i.Cap)
 		size := width(i.Type().Underlying().(*types.Slice).Elem())
-		if n < 0 || n > c || c > maxWords/size {
-			panic("invalid slice size")
+		if n < 0 || n > c {
+			panic("makeslice: len out of range")
+		}
+		if c > maxWords/size {
+			panic(limitation("slice exceeds model allocation limit"))
 		}
 		return v.pack(v.allocate(c*size, i.Type().Underlying().(*types.Slice).Elem()), n, c)
 	case *ssa.Slice:
@@ -853,7 +863,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		if i.Max != nil {
 			m := v.eval(i.Max)
 			if m > c {
-				panic("slice capacity exceeded")
+				panic(fmt.Sprintf("runtime error: slice bounds out of range [::%d] with capacity %d", m, c))
 			}
 			c = m
 		}
