@@ -121,3 +121,21 @@ func TestNamedArrayField(t *testing.T) {
 		}
 	}
 }
+
+// TestConvertedPrimitiveArgument checks that a primitive operation accepts a
+// conversion of a local, which reads no shared state.
+func TestConvertedPrimitiveArgument(t *testing.T) {
+	_, err := compile("actor.go", []byte(`package demo
+ import ("github.com/loov/schedtest"; "sync/atomic")
+ type World struct{ n atomic.Int64; d int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ d := w.d + 1
+ w.n.Add(int64(d))
+ }
+ `))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
