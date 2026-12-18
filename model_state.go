@@ -49,6 +49,7 @@ type program struct {
 	tuples          map[string]int64
 	values          [][]int64
 	receivers       map[*ssa.Global]int64
+	receiverWords   map[int64]bool // addresses in receivers
 	globalValues    map[*ssa.Global]int64
 	sentinels       map[*ssa.Global]int64
 	states          snapshotIndex
@@ -230,8 +231,9 @@ func (p *program) save(t *thread) {
 	if shared := p.continuations[t.frameID]; shared != nil {
 		t.frames = shared
 	} else {
-		// Popped frames in the backing array may still refer to locals.
 		p.retained += bytesOf(t.frames)
+		// Copy the live frames. Popped frames in the backing array
+		// may still refer to locals.
 		t.frames = p.frames.save(t.frames)
 		p.continuations[t.frameID] = t.frames
 	}
@@ -267,10 +269,15 @@ func (s *image) alloc(size int64) int64 {
 }
 
 // Load reads a word from the actor stack or modeled heap.
-// Pointers are word offsets. Slices and interior pointers survive a fork
-// without copying or rebasing the rest of the heap.
+// Pointers are word offsets. A fork shares the heap without copying it.
+// An address holds only until the step ends: the collector then moves
+// objects allocated after setup and rewrites every reference to them,
+// keeping offsets within an object.
 func (v *Executor) Load(addr int64) int64 {
 	if addr >= stackBase {
+		if addr-stackBase >= int64(len(v.t.stack)) {
+			panic("invalid stack read")
+		}
 		return v.t.stack[addr-stackBase]
 	}
 	if addr <= 0 || addr >= v.size {
@@ -294,6 +301,9 @@ func (v *Executor) Load(addr int64) int64 {
 // Store writes a word to the actor stack or modeled heap.
 func (v *Executor) Store(addr, x int64) {
 	if addr >= stackBase {
+		if addr-stackBase >= int64(len(v.t.stack)) {
+			panic("invalid stack write")
+		}
 		v.t.stack[addr-stackBase] = x
 		return
 	}
@@ -310,12 +320,8 @@ func (v *Executor) Store(addr, x int64) {
 	if addr <= 0 || addr >= v.size {
 		panic("invalid memory write")
 	}
-	if len(v.receivers) > 0 {
-		for _, a := range v.receivers {
-			if a == addr {
-				panic("write to global receiver")
-			}
-		}
+	if v.receiverWords[addr] {
+		panic("write to global receiver")
 	}
 	if v.work != nil && v.work.record != nil {
 		v.work.record.touch(addr)
@@ -344,10 +350,40 @@ func special(t types.Type) string {
 	return ""
 }
 
+// specialKinds lists the types the model keeps in one word and how the
+// collector traces that word. Actor and Scenario are handles that the
+// scenario only reaches through pointers.
+var specialKinds = map[string]traceKind{
+	"sync/atomic.Value": traceBox,
+
+	"sync/atomic.Pointer":     traceAddress,
+	"sync.Cond":               traceAddress,
+	"sync.Locker":             traceAddress,
+	"context.Context":         traceAddress,
+	"context.CancelFunc":      traceAddress,
+	"context.CancelCauseFunc": traceAddress,
+
+	"sync/atomic.Bool":    traceScalar,
+	"sync/atomic.Int32":   traceScalar,
+	"sync/atomic.Int64":   traceScalar,
+	"sync/atomic.Uint32":  traceScalar,
+	"sync/atomic.Uint64":  traceScalar,
+	"sync/atomic.Uintptr": traceScalar,
+	"testing.T":           traceScalar,
+	"sync.Mutex":          traceScalar,
+	"sync.WaitGroup":      traceScalar,
+	"sync.Once":           traceScalar,
+	"sync.RWMutex":        traceScalar,
+	"time.Time":           traceScalar,
+	"time.Timer":          traceScalar,
+
+	"github.com/loov/schedtest.Actor":    traceHandle,
+	"github.com/loov/schedtest.Scenario": traceHandle,
+}
+
 // width counts the words occupied by a value of t in memory.
 func width(t types.Type) int64 {
-	switch special(t) {
-	case "sync/atomic.Bool", "sync/atomic.Int32", "sync/atomic.Int64", "sync/atomic.Uint32", "sync/atomic.Uint64", "sync/atomic.Uintptr", "sync/atomic.Pointer", "testing.T", "sync.Mutex", "sync.WaitGroup", "sync.Once", "sync.RWMutex", "sync.Cond", "time.Time", "time.Timer":
+	if k, ok := specialKinds[special(t)]; ok && k != traceHandle {
 		return 1
 	}
 	switch u := t.Underlying().(type) {
@@ -706,12 +742,10 @@ func (s *image) can(fn int64) bool {
 		defer copy(s.scratchWords, slices.Clone(s.scratchWords))
 	}
 	n := s.copyAll()
-	n.log, n.tracking = nil, nil
+	n.log, n.tracking, n.writes = nil, nil, nil
 	if n.flat == nil {
 		n.flat = make([]int64, s.size)
-		for addr := range s.size {
-			n.flat[addr] = s.load(addr)
-		}
+		s.readWords(0, n.flat)
 	}
 	v := Executor{image: n, t: new(thread), probe: true}
 	v.invoke(fn)
