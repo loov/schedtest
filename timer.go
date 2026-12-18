@@ -16,6 +16,7 @@ func (r *Run) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
 	t := &Timer{deadline: time.Now().Add(d)}
 	actor := r.Go(func(a *Actor) {
 		if a.park(offer{label: "fire " + name, variants: 1, timer: t}) >= 0 {
+			a.stepped = false
 			fn(a)
 		}
 	})

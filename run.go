@@ -74,6 +74,7 @@ type Actor struct {
 	published  atomic.Uint32
 	inbox      offer
 	stopped    bool // actor has already seen its gate close
+	stepped    bool // actor has parked since its entry; Track is too late
 
 	// An actor publishes its offer before blocking on the gate.
 	offer
@@ -152,6 +153,7 @@ func (a *Actor) park(o offer) int {
 	if a.stopped {
 		return -1
 	}
+	a.stepped = true
 	a.inbox = o
 	a.published.Store(1)
 	v, ok := <-a.gate

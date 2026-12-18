@@ -138,3 +138,71 @@ func TestDefaultActorNames(t *testing.T) {
 		t.Fatalf("interpreted: %v", err)
 	}
 }
+
+// trackedInt is an Encoder for one actor local.
+type trackedInt int
+
+func (n *trackedInt) EncodeState(s *State) { s.Int(int(*n)) }
+
+// TestTrackAfterStep checks that Track panics once the actor has taken a
+// step, while scenario actors and timer callbacks may call it first thing.
+func TestTrackAfterStep(t *testing.T) {
+	_, err := runScenario(t, func(r *Run) {
+		r.Go(func(a *Actor) {
+			var n trackedInt
+			if a.Step("first") {
+				a.Track(&n)
+			}
+		})
+		r.State = func(*State) {}
+	}, Options{})
+	if err == nil || !strings.Contains(err.Error(), "before the first step") {
+		t.Fatal(err)
+	}
+	Test(t, func(s *Scenario) {
+		s.Go("actor", func(a *Actor) { var n trackedInt; a.Track(&n); a.Step("work") })
+		s.AfterFunc("timer", 0, func(a *Actor) { var n trackedInt; a.Track(&n); a.Step("work") })
+		s.State = func(*State) {}
+	}, Options{})
+}
+
+// TestEnterArgumentsAudit checks that Enter encodes its arguments with the
+// search's encoding, so an audit sees a stale Fragment in them.
+func TestEnterArgumentsAudit(t *testing.T) {
+	_, err := runScenario(t, func(r *Run) {
+		var args Fragment
+		r.Go(func(a *Actor) {
+			for i := range 2 {
+				a.Enter("call", func(s *State) { args.Append(s, func(s *State) { s.Int(i) }) })()
+			}
+		})
+		r.State = func(*State) {}
+	}, Options{Audit: true})
+	if err == nil || !strings.Contains(err.Error(), "stale fragment") {
+		t.Fatal(err)
+	}
+}
+
+// TestFragmentAudit checks that an audit catches a write without
+// Invalidate and that Invalidate picks up the new contents.
+func TestFragmentAudit(t *testing.T) {
+	var f Fragment
+	n := 0
+	encode := func(s *State) { s.Int(n) }
+	s := State{encoding: encoding{audit: true}}
+	f.Append(&s, encode)
+	first := f.digest
+	n++
+	f.Invalidate()
+	f.Append(&s, encode)
+	if f.digest == first {
+		t.Fatal("Invalidate kept the old digest")
+	}
+	n++
+	defer func() {
+		if r := recover(); r == nil || !strings.Contains(r.(string), "stale fragment") {
+			t.Fatal(r)
+		}
+	}()
+	f.Append(&s, encode)
+}

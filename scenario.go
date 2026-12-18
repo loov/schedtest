@@ -37,6 +37,7 @@ func (s *Scenario) register(name string, fn func(*Actor)) {
 	runtime.Callers(3, site[:])
 	a := s.Run.Go(func(a *Actor) {
 		if a.park(offer{label: name, variants: 1, site: site[0]}) >= 0 {
+			a.stepped = false
 			fn(a)
 		}
 	})
