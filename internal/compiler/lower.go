@@ -48,6 +48,7 @@ type program struct {
 	allocations []allocation
 	*source
 	name, world           string
+	member                string // entry label of a group member as an expression of its actor id
 	fields, locals, temps []variable
 	names                 map[types.Object]string
 	active                map[*ast.FuncDecl]bool

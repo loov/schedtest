@@ -179,6 +179,13 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 				p.entry = len(p.code) - 1
 			}
 			p.validate(lit)
+			// Name members like Scenario.Group and Scenario.Go do.
+			switch {
+			case sel.Sel.Name == "Group":
+				p.member = fmt.Sprintf(`%s+"["+strconv.Itoa(id-%d)+"]"`, strconv.Quote(constant.StringVal(label)), q.count)
+			case sel.Sel.Name == "Go" && n > 1 && constant.StringVal(s.info.Types[call.Args[0]].Value) == "":
+				p.member = `"actor"+strconv.Itoa(id)`
+			}
 			q.add(p, constant.StringVal(label), n)
 			if sel.Sel.Name == "AfterFunc" {
 				v := s.info.Types[call.Args[1]].Value
@@ -333,6 +340,9 @@ func (q *scenario) write(b *bytes.Buffer) {
 		if g.delay != 0 {
 			prefix = fmt.Sprintf("if s.Timer%d>0{return \"\",0};if s.Timer%d==0{return %q,1}\n", g.start, g.start, "fire "+g.label)
 		}
+		if g.actor.member != "" {
+			prefix = fmt.Sprintf("if %s.PC==0{return %s,1}\n", f, g.actor.member)
+		}
 		if p.controlled || p.queued {
 			return prefix + "return " + f + ".Offer(&s.World,id)"
 		}
@@ -383,13 +393,19 @@ func (q *scenario) sites(b *bytes.Buffer, state string) {
 		if g.delay > 0 {
 			fmt.Fprintf(&buf, "if s.Timer%d==0{return %q}\n", g.start, g.label+" timer")
 		}
+		label := strconv.Quote(g.label)
+		site := func(at string) string { return strconv.Quote(g.label + " " + at) }
+		if m := g.actor.member; m != "" {
+			label = m
+			site = func(at string) string { return m + "+" + strconv.Quote(" "+at) }
+		}
 		fmt.Fprintf(&buf, "switch %s.PC{\n", f)
 		for pc, i := range g.actor.code {
 			if i.gate() {
-				fmt.Fprintf(&buf, "case %d:return schedtest.Location(%q,%s)\n", g.actor.pc(pc), g.label+" "+i.site, f)
+				fmt.Fprintf(&buf, "case %d:return schedtest.Location(%s,%s)\n", g.actor.pc(pc), site(i.site), f)
 			}
 		}
-		return buf.String() + "};return " + strconv.Quote(g.label)
+		return buf.String() + "};return " + label
 	})
 	b.WriteString("}\n")
 }
