@@ -2,8 +2,7 @@ package schedtest
 
 import "go/types"
 
-// newTimer stores C in the timer handle and keeps one pending delivery private
-// so Stop and Reset can withdraw it before a receive.
+// newTimer registers tm under a fresh one-word handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
 	if v.check {
 		panic("timer in invariant")
@@ -14,7 +13,8 @@ func (v *Executor) newTimer(tm timer) int64 {
 }
 
 // channelTimer schedules a timer or ticker and returns the handle or channel
-// requested by the caller.
+// requested by the caller. The handle stores C, a channel with room for one
+// delivery, so Stop and Reset can withdraw an unreceived value.
 func (v *Executor) channelTimer(name string, d int64) int64 {
 	tm := timer{due: v.deadline(d)}
 	if name == "time.NewTicker" || name == "time.Tick" {
@@ -37,9 +37,11 @@ func (v *Executor) channelTimer(name string, d int64) int64 {
 
 // findTimer locates the timer associated with a Go timer handle.
 func (v *Executor) findTimer(handle int64) *timer {
-	for i := range v.timers {
-		if handle != 0 && v.timers[i].handle == handle {
-			return &v.timers[i]
+	if handle != 0 {
+		for i := range v.timers {
+			if v.timers[i].handle == handle {
+				return &v.timers[i]
+			}
 		}
 	}
 	panic("uninitialized timer")
@@ -76,7 +78,11 @@ func (s *image) tickerNeeded(ch int64) bool {
 const stopCallback int64 = -1
 
 // afterContext registers a cancellation callback and returns a function that
-// can stop it.
+// can stop it. The stop function holds the timer's index, so a callback's
+// entry stays in the timer list after it runs or stops, and collection keeps
+// every timer while contexts exist. A scenario that registers callbacks in a
+// loop grows every later state. Stop functions that hold a handle instead
+// would let collection drop them.
 func (v *Executor) afterContext(ctx, fn int64) int64 {
 	if ctx == 0 || fn == 0 || v.check {
 		panic("invalid context.AfterFunc")
