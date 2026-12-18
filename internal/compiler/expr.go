@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"strings"
@@ -47,21 +48,27 @@ func sharedType(t types.Type) bool {
 // shared fields.
 func (p *program) expr(x ast.Expr) *operand {
 	v := &operand{typ: p.info.TypeOf(x)}
-	switch e := ast.Unparen(x).(type) {
-	case *ast.BasicLit:
-		v.name = e.Value
+	if val := p.info.Types[x].Value; val != nil {
+		// Print the value go/types folded for the whole constant expression.
+		// Its operands may be floats or names a generated local could shadow.
+		if basicValue(v.typ) && v.typ.Underlying().(*types.Basic).Info()&types.IsInteger != 0 {
+			val = constant.ToInt(val)
+		}
+		switch val.Kind() {
+		case constant.Int, constant.Bool, constant.String:
+		default:
+			p.fail(x, "unsupported constant")
+		}
+		v.name = val.ExactString()
+		if p.typedConstant(x) {
+			v.name = p.valueName(v.typ) + "(" + v.name + ")"
+		}
 		return v
+	}
+	switch e := ast.Unparen(x).(type) {
 	case *ast.Ident:
 		if p.refs[p.info.ObjectOf(e)] != nil {
 			p.fail(e, "indexed pointer can only be dereferenced")
-		}
-		if c, ok := p.info.ObjectOf(e).(*types.Const); ok && c.Pkg() == p.pkg {
-			// A generated local such as variant could shadow the original name.
-			v.name = c.Val().ExactString()
-			if b, ok := c.Type().Underlying().(*types.Basic); ok && b.Info()&types.IsUntyped == 0 {
-				v.name = p.valueName(c.Type()) + "(" + v.name + ")"
-			}
-			return v
 		}
 		binding := p.identity(e)
 		switch {
@@ -72,10 +79,6 @@ func (p *program) expr(x ast.Expr) *operand {
 		case strings.HasPrefix(binding, "f."):
 			v.kind = private
 			v.name = binding[2:]
-			return v
-		}
-		if obj := p.info.ObjectOf(e); obj == types.Universe.Lookup("true") || obj == types.Universe.Lookup("false") {
-			v.name = e.Name
 			return v
 		}
 	case *ast.StarExpr:
@@ -141,6 +144,26 @@ func (p *program) expr(x ast.Expr) *operand {
 	}
 	p.fail(x, "unsupported expression or untracked state")
 	return nil
+}
+
+// typedConstant reports whether a constant expression names a typed constant
+// or converts to a type, so its folded value needs the same conversion.
+func (p *program) typedConstant(x ast.Expr) bool {
+	typed := false
+	ast.Inspect(x, func(n ast.Node) bool {
+		switch e := n.(type) {
+		case *ast.Ident:
+			if c, ok := p.info.Uses[e].(*types.Const); ok && c.Type().Underlying().(*types.Basic).Info()&types.IsUntyped == 0 {
+				typed = true
+			}
+		case *ast.CallExpr:
+			if p.info.Types[e.Fun].IsType() {
+				typed = true
+			}
+		}
+		return !typed
+	})
+	return typed
 }
 
 // render prints a bound operand using the frame for locals that survive
