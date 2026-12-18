@@ -182,7 +182,7 @@ Use `Cause` to inspect the underlying error. See
   Select a step to follow earlier steps of that actor, shared writes
   it observed and notifications that woke it. The checkbox hides
   unrelated steps. The interpreted runner shows source lines and live scalar
-  values. They also record synchronization events and draw blocked
+  values. The reports also record synchronization events and draw blocked
   actors and resources using [layout](https://github.com/loov/layout).
 - `failure.WriteWaitGraph(w)` writes just the SVG. A mutex points to its
   last observed acquirer. Go permits a different goroutine to unlock

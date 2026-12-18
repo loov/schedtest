@@ -175,7 +175,8 @@ comparisons. Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.
 
-`BenchmarkTransfer` measures repeated searches on a compiled machine.
+`BenchmarkTransfer` in `internal/modeltest` measures repeated searches on
+a compiled machine.
 `BenchmarkRetained` estimates live bytes per state after collection
 for a fresh machine with a large, sparsely written slice. It includes
 machine metadata. Use the same toolchain and machine for comparisons.
