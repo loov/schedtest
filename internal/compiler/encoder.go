@@ -7,7 +7,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
 )
 
 // marked looks for an exact schedtest directive in a declaration's comments.
@@ -38,7 +37,7 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 		for _, spec := range decl.Specs {
 			ts := spec.(*ast.TypeSpec)
 			if s.State != "" {
-				if !slices.Contains(strings.Split(s.State, ","), ts.Name.Name) {
+				if !slices.Contains(s.states, ts.Name.Name) {
 					continue
 				}
 			} else if !marked(decl.Doc, "state") && !marked(ts.Doc, "state") {
@@ -51,7 +50,7 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 			done[obj.Name()] = true
 			encoderHeader(b, obj.Name())
 			prefix := ""
-			if strings.Contains(s.State, ",") {
+			if len(s.states) > 1 {
 				prefix = obj.Name()
 			}
 			s.encode(b, ts, obj.Type(), "w", prefix, 0, map[types.Type]bool{})

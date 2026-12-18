@@ -79,8 +79,8 @@ func (s *source) worlds(file *ast.File) map[string]bool {
 		names[s.Native] = true
 		return names
 	}
-	for name := range strings.SplitSeq(s.State, ",") {
-		names[strings.TrimSpace(name)] = true
+	for _, name := range s.states {
+		names[name] = true
 	}
 	local := func(e ast.Expr) {
 		if star, ok := e.(*ast.StarExpr); ok {

@@ -137,14 +137,21 @@ func TestExistingState(t *testing.T) {
  import "sync"
  type Queue struct{ mu sync.Mutex; items []struct{ n int; wake chan int } }
  `)
-	for _, omit := range []string{"mu", "mu,items[].wake,missing", "mu,items[].wake"} {
-		code, err := (Options{State: "Queue", Omit: omit}).compile("queue.go", src)
-		if omit == "mu,items[].wake" {
+	for _, tt := range []struct{ state, omit, want string }{
+		{"Queue", "mu", "unsupported state at w.items[i0].wake"},
+		{"Queue", "mu,items[].wake,missing", `unmatched omitted field "missing"`},
+		{"Queue", "mu,items[].wake", ""},
+		{" Queue ", "mu, items[].wake,", ""},
+		{",", "", "-state names no types"},
+		{"Queue,Other", "Queue.mu,Queue.items[].wake", `unknown state type "Other"`},
+	} {
+		code, err := (Options{State: tt.state, Omit: tt.omit}).compile("queue.go", src)
+		if tt.want == "" {
 			if err != nil || !bytes.Contains(code, []byte(".n)")) || bytes.Contains(code, []byte(".wake")) {
-				t.Fatal(string(code), err)
+				t.Fatal(tt, string(code), err)
 			}
-		} else if err == nil {
-			t.Fatal(omit)
+		} else if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Fatal(tt, err)
 		}
 	}
 }
