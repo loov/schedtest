@@ -74,8 +74,15 @@ which captures and slices the model recognized.
 
 Keep the index fixed. If it has a named type, reserve the type for
 the actor's own ID. Other actors and checks must treat every permutation
-of workers and their data identically. Inference checks how the workers
-index the slices. It cannot prove that the entire program is symmetric.
+of workers and their data identically. Symmetry is unavailable when
+the worker closure, or a closure nested in it, subscripts any other
+slice, array, string or map with its index or with arithmetic and
+conversions of it. A named index wins over a plain int counter, but two
+captures of the same kind that both count the workers are ambiguous.
+Inference checks how the workers index the slices. Neither check
+follows the index through calls, struct fields, interfaces, tuple
+results or local variables whose address is taken, so they cannot
+prove that the entire program is symmetric.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
