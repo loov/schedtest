@@ -49,14 +49,16 @@ func TestMachineLimits(t *testing.T) {
 // copied state change another.
 func TestMachineRejectsSharedReferences(t *testing.T) {
 	// state contains a pointer that a shallow copy would share.
-	type state struct{ Pointer *int }
+	type inner struct{ Pointer *int }
+	type state struct{ Rows [2]inner }
 	m := Machine[state]{
 		Actors: 1,
 		Offer:  func(state, int) (string, int) { return "", 0 },
 		Resume: func(s state, _ Choice) state { return s },
 	}
-	if _, err := m.Explore(Options{}); err == nil || !strings.Contains(err.Error(), "Pointer") {
-		t.Fatal(err)
+	want := "schedtest: unsupported snapshot type *int in field Rows[].Pointer"
+	if _, err := m.Explore(Options{}); err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
 	}
 }
 
