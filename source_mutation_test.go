@@ -77,3 +77,38 @@ func TestSourceMutationStepLimit(t *testing.T) {
 		t.Fatal("step limit counted as detection")
 	}
 }
+
+func mutationDepth(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return mutationDepth(n-1) + 1
+}
+
+func limitExample(s *Scenario, n int) {
+	s.Go("actor", func(a *Actor) {
+		if mutationDepth(n) != n {
+			a.Fatal("bad depth")
+		}
+	})
+}
+
+// TestSourceMutationLimitation keeps a mutation that only exceeds the
+// model's call depth from counting as detected.
+func TestSourceMutationLimitation(t *testing.T) {
+	search := func(cfg ModelConfig) (Stats, error) {
+		m, err := CompileCaseWithConfig(cfg, 10, limitExample)
+		if err != nil {
+			return Stats{}, err
+		}
+		return m.Explore(Options{})
+	}
+	if _, err := search(ModelConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	change := SourceMutation{"source_mutation_test.go", "mutationDepth(n) != " + "n", "mutationDepth(n+200) != n+200"}
+	r, err := change.Run(search)
+	if r.Failure != nil || !errors.As(err, new(Limitation)) {
+		t.Fatalf("%+v %v", r, err)
+	}
+}

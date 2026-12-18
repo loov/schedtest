@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -63,8 +64,8 @@ func (f *frame) site() string {
 
 // push puts captured values and arguments in consecutive registers.
 func (v *Executor) push(f *function, captures, args []int64) {
-	if len(v.t.frames) > 128 {
-		panic("model call depth exceeded")
+	if len(v.t.frames) > maxCallDepth {
+		panic(limitation(fmt.Sprintf("call depth exceeds %d frames", maxCallDepth)))
 	}
 	if len(captures)+len(args) != len(f.fn.Params)+len(f.fn.FreeVars) {
 		panic("invalid argument count for " + f.fn.String())
@@ -119,7 +120,7 @@ func (p *program) constant(x *ssa.Const) int64 {
 			return int64(n)
 		}
 	}
-	panic("unsupported constant " + x.String())
+	panic(limitation("unsupported constant " + x.String()))
 }
 
 // eval reads a value from the active frame or the program's constants.
@@ -136,7 +137,7 @@ func (v *Executor) eval(x ssa.Value) int64 {
 		if addr := v.receivers[x]; addr != 0 {
 			return addr
 		}
-		panic("unsupported mutable global " + x.String())
+		panic(limitation("unsupported mutable global " + x.String()))
 	}
 	f := v.t.top()
 	for _, input := range f.ops[f.pc].inputs {
@@ -262,7 +263,7 @@ func integer(op token.Token, x, y int64) int64 {
 	case token.SHR:
 		return x >> y
 	}
-	panic("unsupported operator " + op.String())
+	panic(limitation("unsupported operator " + op.String()))
 }
 
 // branch stages all phi inputs before assigning registers so a loop edge can
@@ -318,15 +319,48 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	return false
 }
 
+// instructionLimit bounds the instructions an actor may run between two
+// scheduling points, so a loop that never parks fails instead of hanging.
 const instructionLimit = 1 << 20
+
+// maxCallDepth bounds the frames of one actor. Go grows stacks on demand,
+// so exceeding it is a model limitation rather than a stack overflow.
+const maxCallDepth = 128
+
+// limitation is a panic value for Go behavior the interpreter does not
+// model. It reports a gap in schedtest, not a bug in the scenario.
+type limitation string
+
+// recoverFailure records a panic from the running actor as the image's
+// failure. Scenario panics keep their message. Model limitations and
+// host runtime errors from the interpreter get a "model:" prefix, which
+// checkError reports as a Limitation rather than a Fault. Call it directly
+// with defer.
+func (v *Executor) recoverFailure() {
+	e := recover()
+	if e == nil {
+		return
+	}
+	site := v.t.site()
+	switch e := e.(type) {
+	case limitation:
+		v.failure = fmt.Sprintf("model: %s: %s", site, string(e))
+	case runtime.Error:
+		switch msg := e.Error(); msg {
+		case "runtime error: integer divide by zero", "runtime error: negative shift amount":
+			// Integer operators run on the host and panic as Go would.
+			v.failure = site + ": " + msg
+		default:
+			v.failure = fmt.Sprintf("model: internal error at %s: %v", site, e)
+		}
+	default:
+		v.failure = fmt.Sprintf("%s: %v", site, e)
+	}
+}
 
 // run executes the current actor until it parks or exits.
 func (v *Executor) run() {
-	defer func() {
-		if e := recover(); e != nil {
-			v.failure = fmt.Sprintf("%s: %v", v.t.site(), e)
-		}
-	}()
+	defer v.recoverFailure()
 	for steps := 0; len(v.t.frames) > 0; steps++ {
 		f := v.t.top()
 		if !v.reference {
@@ -339,7 +373,7 @@ func (v *Executor) run() {
 				switch op.kind {
 				case nativeBlock:
 					if steps+int(op.x)-1 > instructionLimit {
-						panic("no scheduling point within 1048576 instructions")
+						panic(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit))
 					}
 					f.native[f.pc](v, &f.pc, f.regs, f.literals)
 					steps += int(op.x) - 1
@@ -401,7 +435,7 @@ func (v *Executor) run() {
 			}
 		}
 		if steps > instructionLimit {
-			panic("no scheduling point within 1048576 instructions")
+			panic(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit))
 		}
 		if v.stepSSA(f) {
 			return
@@ -554,7 +588,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 	default:
 		value, ok := ins.(ssa.Value)
 		if !ok {
-			panic("unsupported instruction " + ins.String())
+			panic(limitation("unsupported instruction " + ins.String()))
 		}
 		op := &f.ops[f.pc]
 		f.regs[op.dst] = v.value(value, op)
@@ -581,7 +615,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		f := v.t.top()
 		base := int64(f.base) + op.offset
 		if n < 0 || base+n > maxWords {
-			panic("stack allocation limit")
+			panic(limitation("stack allocation limit"))
 		}
 		if end := base + n; end > int64(len(v.t.stack)) {
 			v.t.stack = append(v.t.stack, make([]int64, end-int64(len(v.t.stack)))...)
@@ -663,7 +697,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		from, ok := i.X.Type().Underlying().(*types.Basic)
 		to, ok2 := i.Type().Underlying().(*types.Basic)
 		if !ok || !ok2 || from.Info()&types.IsInteger == 0 || to.Info()&types.IsInteger == 0 {
-			panic("unsupported conversion " + i.String())
+			panic(limitation("unsupported conversion " + i.String()))
 		}
 		return narrow(v.eval(i.X), i.Type())
 	case *ssa.UnOp:
@@ -744,7 +778,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return v.pack(a+low*size, n-low, c-low)
 	}
-	panic(fmt.Sprintf("unsupported %T: %s", x, x))
+	panic(limitation(fmt.Sprintf("unsupported %T: %s", x, x)))
 }
 
 // slice decodes a slice into its base address, length, capacity and element

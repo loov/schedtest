@@ -154,7 +154,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		case "delete":
 			v.update(x, args[1], nil)
 		default:
-			panic("unsupported map builtin")
+			panic(limitation("unsupported map builtin"))
 		}
 		return 0
 	}
@@ -219,7 +219,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 			if m > c-n {
 				c = max(n+m, 2*c)
 				if c > maxWords/size {
-					panic("append exceeds model allocation limit")
+					panic(limitation("append exceeds model allocation limit"))
 				}
 				a := v.allocate(c*size, x.Type().Underlying().(*types.Slice).Elem())
 				for i := range n * size {
@@ -257,7 +257,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		}
 		return y
 	}
-	panic("unsupported builtin " + name)
+	panic(limitation("unsupported builtin " + name))
 }
 
 // lock reports whether the actor parked before acquiring the mutex.
@@ -296,7 +296,7 @@ func (v *Executor) unlock(addr int64) {
 // resume.
 func (v *Executor) park(label string, n int) bool {
 	if v.probe {
-		panic("unsupported scheduling point in Can: " + label)
+		panic(limitation("unsupported scheduling point in Can: " + label))
 	}
 	if v.setup || v.check {
 		panic("scheduling point outside actor: " + label)
@@ -456,7 +456,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(x)
 	}
 	if strings.HasPrefix(name, "context.") && len(a) > 0 && special(c.Args[0].Type()) == "context.Context" && a[0] < -stackBase {
-		panic("custom context parent is unsupported")
+		panic(limitation("custom context parent is unsupported"))
 	}
 	if name == "sync.Pool.Get" || name == "sync.Pool.Put" {
 		if v.check {
@@ -756,7 +756,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if strings.HasPrefix(name, "time.") {
 			return done(v.clock(name, a))
 		}
-		panic(fmt.Sprintf("unsupported call %s", name))
+		panic(limitation("unsupported call " + name))
 	}
 	return done(0)
 }
