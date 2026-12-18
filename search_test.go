@@ -204,14 +204,17 @@ func TestFailures(t *testing.T) {
 // TestSleepingActor checks that logical time can wake an actor after it starts
 // sleeping.
 func TestSleepingActor(t *testing.T) {
-	Search(t, func(r *Run) {
+	awake := 0
+	stats := Search(t, func(r *Run) {
 		var sleeping atomic.Bool
 		r.Go(func(a *Actor) {
 			if a.Step("start") {
 				sleeping.Store(true)
 				time.Sleep(time.Second)
 				sleeping.Store(false)
-				a.Step("awake")
+				if a.Step("awake") {
+					awake++
+				}
 			}
 		})
 		r.Delay = func() time.Duration {
@@ -222,6 +225,9 @@ func TestSleepingActor(t *testing.T) {
 		}
 		r.State = func(s *State) { s.Add("sleeping", sleeping.Load()) }
 	}, Options{})
+	if awake != 1 || !stats.Complete || stats.Steps != 3 {
+		t.Fatal(awake, stats)
+	}
 }
 
 // TestTimerCycleAfterActor detects a repeating timer after the actor that
