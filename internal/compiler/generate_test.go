@@ -46,12 +46,12 @@ func TestAtomicBlankResult(t *testing.T) {
 }
 
 // TestAllocationBounds checks the diagnostics for malformed bounded
-// allocations, including ones that only tolerate type errors.
+// allocations. The type checker reports the ones that are not valid Go.
 func TestAllocationBounds(t *testing.T) {
 	for _, tc := range []struct{ alloc, want string }{
 		{"make(chan int, 0)", "allocation bound"},
-		{"make([]int, 2, -1)", "allocation bound"},
-		{"make([]int)", "bounded slice"},
+		{"make([]int, 2, -1)", "must not be negative"},
+		{"make([]int)", "expects 2 or 3 arguments"},
 	} {
 		_, err := (Options{Tests: true}).compile("actors_test.go", []byte(`package demo
  import "github.com/loov/schedtest"
