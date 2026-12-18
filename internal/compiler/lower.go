@@ -70,10 +70,18 @@ func (s *source) lower(root *ast.FuncDecl) *program {
 }
 
 // validate checks that an actor starts at a gate and reaches one on every loop
-// iteration.
+// iteration. It then runs liveness, which assigns frame storage and renders
+// every instruction, so call it once after the actor is fully lowered.
 func (p *program) validate(root ast.Node) {
 	if p.entry < 0 {
 		p.fail(root, "empty actor")
+	}
+	// Generated code shares the package scope and calls built-ins such as
+	// len, copy and max by name.
+	for _, name := range types.Universe.Names() {
+		if obj := p.pkg.Scope().Lookup(name); obj != nil {
+			p.fail(&ast.Ident{NamePos: obj.Pos()}, "package-level "+name+" shadows a predeclared identifier used by generated code")
+		}
 	}
 	first := p.code[p.entry]
 	if first.variants == 0 && !first.acquire {

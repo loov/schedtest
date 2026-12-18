@@ -156,3 +156,22 @@ func TestDiscardedChoose(t *testing.T) {
 		t.Fatal(err, string(code))
 	}
 }
+
+// TestShadowedBuiltin checks that a package-level declaration hiding a
+// predeclared identifier is rejected, since generated code calls built-ins by
+// name.
+func TestShadowedBuiltin(t *testing.T) {
+	_, err := compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type World struct{ Count int }
+ func max(xs ...float64) float64 { return 0 }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ w.Count++
+ }
+ `))
+	if err == nil || !strings.Contains(err.Error(), "actor.go:4:7: package-level max shadows") {
+		t.Fatal(err)
+	}
+}

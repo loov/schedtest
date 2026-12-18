@@ -152,6 +152,8 @@ fields can also contain nested structs and arrays.
 A pointer such as `entry := &w.Accounts[i]` stores the index into the
 fixed array. Use it only to dereference the element or select a field.
 Avoid pointers to locals, arbitrary heap aliases and recursion.
+Generated code calls built-ins such as `len` and `max` by name, so the
+package must not redeclare a predeclared identifier at package level.
 
 Use `//schedtest:atomic Ledger.deposit` in the test to run a method
 inside one step. For a test helper, you can also put `//schedtest:atomic`
