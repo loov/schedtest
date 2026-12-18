@@ -73,10 +73,24 @@ func (c Checkpoint) save(p *packed, stats Stats, n int, goals []string, covered 
 	if _, err := f.Write(digest.Sum(nil)); err != nil {
 		return err
 	}
+	// Without a sync, a crash after the rename can leave a truncated file
+	// that fails its checksum and blocks every later run.
+	if err := f.Sync(); err != nil {
+		return err
+	}
 	if err := f.Close(); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), c.File)
+	if err := os.Rename(f.Name(), c.File); err != nil {
+		return err
+	}
+	// Persist the rename. Some platforms cannot sync a directory, so
+	// ignore that error; the file contents are already durable.
+	if dir, err := os.Open(filepath.Dir(c.File)); err == nil {
+		dir.Sync()
+		dir.Close()
+	}
+	return nil
 }
 
 func (c Checkpoint) load(p *packed, n int, goals []string, covered map[string][]Step) (Stats, error) {
@@ -116,6 +130,8 @@ func (c Checkpoint) load(p *packed, n int, goals []string, covered map[string][]
 	if h.Version != 1 || h.ID != c.ID || h.Responses != n || !slices.Equal(h.Goals, goals) {
 		return zero, fmt.Errorf("protocol: incompatible checkpoint")
 	}
+	// Entries do not store their shard byte, the stream position implies
+	// it. The checksum is the only guard against misplaced entries.
 	var entries []uint64
 	count := 0
 	for i := range p.shards {
