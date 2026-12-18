@@ -33,7 +33,7 @@ func overlayModule(t *testing.T, files map[string]string) {
 // tests with it.
 func testOverlay(t *testing.T) (string, error) {
 	t.Helper()
-	path, err := TestOverlay(".", t.TempDir(), false)
+	path, _, err := TestOverlay(".", t.TempDir(), false)
 	if err != nil {
 		return "", err
 	}
@@ -83,15 +83,36 @@ func TestFill(t *testing.T){newFill().Test(t, schedtest.Options{})}
 	}
 }
 
-// TestOverlayExternalNative checks that directives in external test packages
-// are rejected instead of ignored.
+// TestOverlayExternalNative checks that native directives in external test
+// packages are not ignored.
 func TestOverlayExternalNative(t *testing.T) {
 	overlayModule(t, map[string]string{
 		"box.go":         overlayBox,
 		"native_test.go": strings.Replace(overlayNative, "package box", "package box_test", 1),
 	})
-	_, err := TestOverlay(".", t.TempDir(), false)
+	_, _, err := TestOverlay(".", t.TempDir(), false)
 	if err == nil || !strings.Contains(err.Error(), "external test") {
 		t.Fatal("expected external native tests to be rejected", err)
+	}
+}
+
+// TestStageNames checks that staged files never overwrite each other and that
+// a destination cannot be replaced twice.
+func TestStageNames(t *testing.T) {
+	dir := t.TempDir()
+	replace := map[string]string{}
+	for _, dst := range []string{"a_test.go", "b_test.go"} {
+		if err := stage(dir, dst, []byte(dst), replace); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if replace["a_test.go"] == replace["b_test.go"] {
+		t.Fatal("shared staged file", replace)
+	}
+	if err := stage(dir, "a_test.go", nil, replace); err == nil {
+		t.Fatal("staged a destination twice")
+	}
+	if data, err := os.ReadFile(replace["a_test.go"]); err != nil || string(data) != "a_test.go" {
+		t.Fatal("overwrote staged file", err)
 	}
 }
