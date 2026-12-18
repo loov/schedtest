@@ -2,8 +2,11 @@ package race
 
 import (
 	"errors"
+	"fmt"
 	"maps"
+	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -11,8 +14,9 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// TestGenerated compares generated search with replay and checks the
-// interpreter with and without compiled blocks.
+// TestGenerated compares generated search with replay and checks that the
+// interpreter, with and without compiled blocks, visits the same states and
+// steps as the generated plan. docs/architecture.md quotes these counts.
 func TestGenerated(t *testing.T) {
 	p := newPageHits()
 	measure := func(name string, run func() schedtest.Stats) schedtest.Stats {
@@ -31,23 +35,38 @@ func TestGenerated(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("compile: %s", time.Since(start))
-	// The interpreter also schedules entry into each actor.
+	t.Logf("compile: %s, %d compiled blocks", time.Since(start), m.CompiledBlocks)
 	got := measure("model", func() schedtest.Stats { return m.Search(t, schedtest.Options{}) })
-	if m.CompiledBlocks > 0 {
-		t.Logf("%d compiled blocks", m.CompiledBlocks)
-		interp, err := (schedtest.ModelConfig{Interpret: true}).Compile(PageHits)
-		if err != nil {
-			t.Fatal(err)
-		}
-		want := measure("interpreter", func() schedtest.Stats { return interp.Search(t, schedtest.Options{}) })
-		if got != want || interp.CompiledBlocks != 0 {
-			t.Fatal(got, want)
-		}
+	interp, err := (schedtest.ModelConfig{Interpret: true}).Compile(PageHits)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if a.States != 1120 || a.Runs != 1688 || a.States != b.States || a.Runs != b.Runs {
+	want := measure("interpreter", func() schedtest.Stats { return interp.Search(t, schedtest.Options{}) })
+	if got != want || interp.CompiledBlocks != 0 {
+		t.Fatal(got, want)
+	}
+	if a.Runs != 1688 || a.States != b.States || a.Runs != b.Runs {
 		t.Fatal(a, b)
 	}
+	doc, err := os.ReadFile("../../docs/architecture.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, st := range map[string]schedtest.Stats{"Generated": a, "Interpreted": got, "Native replay of the generated plan": b} {
+		row := fmt.Sprintf("| %s | %s | %s |", name, thousands(st.States), thousands(st.Steps))
+		if !strings.Contains(string(doc), row) {
+			t.Errorf("docs/architecture.md lacks %q", row)
+		}
+	}
+}
+
+// thousands formats n with comma separators as in the documentation tables.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
 }
 
 // BenchmarkPageHits measures the cost of exploring four competing hit
@@ -121,7 +140,7 @@ func TestPartialOrder(t *testing.T) {
 	all, full := explore(schedtest.Options{Exhaustive: true})
 	reduced, st := explore(schedtest.Options{Reduction: schedtest.ReductionPartialOrder})
 	t.Log(full, st)
-	if !maps.Equal(all, reduced) || st.Steps >= 2804 {
+	if !maps.Equal(all, reduced) || st.Steps >= full.Steps {
 		t.Fatal(full, st)
 	}
 }
