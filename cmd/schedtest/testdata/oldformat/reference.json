@@ -1,0 +1,6 @@
+{
+  "Package": "example.test/oldformat",
+  "Test": "TestReference",
+  "Schedule": "0",
+  "Cause": "schedtest.Violation invariant failed at reference mismatch: got 2 at 1"
+}

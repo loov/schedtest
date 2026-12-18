@@ -307,6 +307,20 @@ func TestViolationText(t *testing.T) {
 	}
 }
 
+// TestOldSignature covers the old causes that the oldformat fixtures in
+// cmd/schedtest cannot produce.
+func TestOldSignature(t *testing.T) {
+	for err, want := range map[error]string{
+		Limitation("model: x"): "schedtest.Fault model: x",
+		fmt.Errorf("%w in a native wait before its first step", Deadlock(1)): `*fmt.wrapError deadlock: actor 1 is blocked at ""`,
+		Violation("a_test.go:3 x"): "schedtest.Violation invariant failed at a_test.go:3 x",
+	} {
+		if got := oldSignature(err); got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 // TestHistoryLimit panics on the call that Linearize could not check.
 func TestHistoryLimit(t *testing.T) {
 	var h History[int, int]

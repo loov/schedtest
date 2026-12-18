@@ -1,0 +1,6 @@
+{
+  "Package": "example.test/oldformat",
+  "Test": "TestCycle",
+  "Schedule": "0,0",
+  "Cause": "schedtest.ProgressError eventual condition unmet in cycle starting after 0 steps"
+}
