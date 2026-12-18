@@ -11,8 +11,135 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// intrinsic returns the model's operation name for a recognized Go function.
+// intrinsicUse records what a modeled call needs from analysis.
+type intrinsicUse uint8
+
+const (
+	needsBacking intrinsicUse = 1 << iota
+	needsGuard
+	needsContexts
+	needsClock
+	needsWaiters
+	needsProbes
+	needsPool
+	deferrable
+)
+
+// intrinsics lists the library and schedtest calls that Executor.call
+// runs itself, apart from the bits and atomic families, which have
+// their own tables. intrinsic returns no other names, so analysis
+// interprets or rejects every other call at load. TestIntrinsicTable
+// checks that call handles each entry.
+var intrinsics = map[string]intrinsicUse{
+	"runtime.Gosched":        0,
+	"testing.common.Helper":  0,
+	"testing.common.Fatal":   0,
+	"testing.common.Fatalf":  0,
+	"testing.common.Error":   0,
+	"testing.common.Errorf":  0,
+	"schedtest.Actor.Fatal":  0,
+	"schedtest.Actor.Fatalf": 0,
+
+	"sync.Pool.Put":              needsPool | needsBacking,
+	"sync.Pool.Get":              needsPool | needsBacking,
+	"schedtest.Scenario.Waiters": needsWaiters,
+	"schedtest.Scenario.Can":     needsProbes,
+
+	"sync.WaitGroup.Go":    needsGuard,
+	"sync.WaitGroup.Add":   needsGuard,
+	"sync.WaitGroup.Done":  needsGuard | deferrable,
+	"sync.WaitGroup.Wait":  needsGuard,
+	"sync.Once.Do":         needsGuard,
+	"sync.RWMutex.RLock":   needsGuard,
+	"sync.RWMutex.Lock":    needsGuard,
+	"sync.RWMutex.RUnlock": needsGuard | deferrable,
+	"sync.RWMutex.Unlock":  needsGuard | deferrable,
+	"sync.Mutex.TryLock":   0,
+	"sync.Mutex.Lock":      deferrable,
+	"sync.Mutex.Unlock":    deferrable,
+	"sync.NewCond":         0,
+	"sync.Cond.Wait":       0,
+	"sync.Cond.Broadcast":  0,
+	"sync.Cond.Signal":     0,
+
+	"syscall.Errno.Error": needsBacking,
+	"slices.Grow":         needsBacking,
+	"slices.Contains":     0,
+	"strings.ToLower":     needsBacking,
+	"strings.Contains":    needsBacking,
+	"strconv.Itoa":        0,
+	"strconv.FormatBool":  0,
+	"trace.IsEnabled":     needsBacking,
+	"trace.NewTask":       needsBacking,
+	"trace.End":           needsBacking | deferrable,
+	"errors.New":          needsBacking,
+	"errors.Join":         needsBacking,
+	"errors.Unwrap":       needsBacking,
+	"errors.Is":           needsBacking,
+	"errors.As":           needsBacking,
+	"fmt.Errorf":          needsBacking,
+
+	"context.Background":        needsBacking | needsGuard | needsContexts,
+	"context.TODO":              needsBacking | needsGuard | needsContexts,
+	"context.WithValue":         needsBacking | needsGuard | needsContexts,
+	"context.WithoutCancel":     needsBacking | needsGuard | needsContexts,
+	"context.AfterFunc":         needsBacking | needsGuard | needsContexts,
+	"context.Cause":             needsBacking | needsGuard | needsContexts,
+	"context.WithCancel":        needsBacking | needsGuard | needsContexts,
+	"context.WithCancelCause":   needsBacking | needsGuard | needsContexts,
+	"context.WithTimeout":       needsBacking | needsGuard | needsContexts | needsClock,
+	"context.WithTimeoutCause":  needsBacking | needsGuard | needsContexts | needsClock,
+	"context.WithDeadline":      needsBacking | needsGuard | needsContexts | needsClock,
+	"context.WithDeadlineCause": needsBacking | needsGuard | needsContexts | needsClock,
+
+	"time.NewTimer":     needsBacking | needsGuard | needsClock,
+	"time.After":        needsBacking | needsGuard | needsClock,
+	"time.NewTicker":    needsBacking | needsGuard | needsClock,
+	"time.Tick":         needsBacking | needsGuard | needsClock,
+	"time.Ticker.Reset": needsBacking | needsGuard | needsClock,
+	"time.Ticker.Stop":  needsBacking | needsGuard | needsClock | deferrable,
+	"time.Sleep":        needsClock,
+	"time.AfterFunc":    needsClock,
+	"time.Now":          0,
+	"time.Since":        0,
+	"time.Time.Before":  0,
+	"time.Time.Add":     0,
+	"time.Time.IsZero":  0,
+	"time.Timer.Reset":  0,
+	"time.Timer.Stop":   deferrable,
+
+	"schedtest.InferLanes":          0,
+	"schedtest.Scratch":             0,
+	"schedtest.Lanes":               0,
+	"schedtest.Transition":          0,
+	"schedtest.Scenario.Go":         0,
+	"schedtest.Scenario.Group":      0,
+	"schedtest.Scenario.Invariant":  0,
+	"schedtest.Scenario.Predicate":  0,
+	"schedtest.Scenario.Cover":      0,
+	"schedtest.Scenario.Eventually": 0,
+	"schedtest.Scenario.LeadsTo":    0,
+	"schedtest.History.Begin":       0,
+	"schedtest.History.End":         0,
+	"schedtest.Actor.Index":         0,
+	"schedtest.Actor.Step":          0,
+	"schedtest.Actor.Choose":        0,
+	"schedtest.Actor.ChooseNamed":   0,
+}
+
+// intrinsic returns the model's operation name for a function that the
+// model executes itself, or an empty string.
 func intrinsic(fn *ssa.Function) string {
+	name := intrinsicName(fn)
+	if _, ok := intrinsics[name]; ok || strings.HasPrefix(name, "bits.") || strings.HasPrefix(name, "atomic.") {
+		return name
+	}
+	return ""
+}
+
+// intrinsicName spells a recognized Go function the way the model names
+// its operations, whether or not the model implements it.
+func intrinsicName(fn *ssa.Function) string {
 	if fn != nil {
 		base := fn
 		if orig := fn.Origin(); orig != nil {

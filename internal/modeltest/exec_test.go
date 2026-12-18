@@ -184,3 +184,57 @@ func TestFloatRejected(t *testing.T) {
 		t.Fatalf("expected load error, got %v", err)
 	}
 }
+
+// TestUnmodeledLibraryCall checks that library calls the model does not
+// implement fail at load instead of when an actor reaches them.
+func TestUnmodeledLibraryCall(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"sync.OnceFunc": func(s *schedtest.Scenario) {
+			s.Go("once", func(*schedtest.Actor) { sync.OnceFunc(func() {})() })
+		},
+		"sync.Map": func(s *schedtest.Scenario) {
+			s.Go("map", func(*schedtest.Actor) {
+				var m sync.Map
+				m.Store(1, 2)
+			})
+		},
+		"time.Duration.String": func(s *schedtest.Scenario) {
+			s.Go("duration", func(a *schedtest.Actor) { a.Step(time.Duration(a.Choose("d", 2)).String()) })
+		},
+		"time.Time.Sub": func(s *schedtest.Scenario) {
+			s.Go("sub", func(a *schedtest.Actor) {
+				start := time.Now()
+				if end := time.Now(); end.Sub(start) != 0 {
+					a.Step("moved")
+				}
+			})
+		},
+		"Actor.Ready": func(s *schedtest.Scenario) {
+			s.Go("ready", func(a *schedtest.Actor) {
+				if a.Ready() {
+					a.Step("ready")
+				}
+			})
+		},
+		"Actor.Await": func(s *schedtest.Scenario) {
+			s.Go("await", func(a *schedtest.Actor) { a.Await("wait", func() int { return 1 }) })
+		},
+		"sync.RWMutex.TryLock": func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			s.Go("try", func(a *schedtest.Actor) {
+				if mu.TryLock() {
+					a.Step("locked")
+				}
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, err := schedtest.Compile(setup)
+			if err == nil {
+				_, err = m.Explore(schedtest.Options{})
+				t.Fatalf("expected load error, got %v", err)
+			}
+			t.Log(err)
+		})
+	}
+}
