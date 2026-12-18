@@ -221,10 +221,19 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
+	// Claim the checkpoint before reading its coverage and hold it until
+	// the coverage is written back.
+	var cp *Checkpoint
+	if opts.policy() && route == nil {
+		if cp, err = x.openCheckpoint(); err != nil {
+			return Stats{}, err
+		}
+		defer cp.busy.Store(false)
+	}
 	var covered *coverage[Snapshot]
 	if len(m.goals) > 0 || opts.Checkpoint != nil && len(opts.Checkpoint.data.Goals) > 0 {
 		covered = &coverage[Snapshot]{pending: slices.Clone(m.goals)}
-		if cp := opts.Checkpoint; cp != nil && cp.data.Version != 0 {
+		if opts.Checkpoint != nil {
 			if err := covered.restore(&cp.data); err != nil {
 				return Stats{}, err
 			}
@@ -232,13 +241,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if err := covered.attach(&x); err != nil {
 			return Stats{}, err
 		}
-	}
-	var cp *Checkpoint
-	if opts.policy() && route == nil {
-		if cp, err = x.openCheckpoint(); err != nil {
-			return Stats{}, err
-		}
-		defer cp.busy.Store(false)
 	}
 	// Report storage once the options are accepted. A retry reports its
 	// own run, and verify reports through the searches it starts.
@@ -334,12 +336,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return x.stats, f
 	}
 	if covered != nil {
-		if cp := opts.Checkpoint; cp != nil {
-			if cp.data.Goals == nil {
-				for _, g := range m.goals {
-					cp.data.Goals = append(cp.data.Goals, g.name)
-				}
-			}
+		if opts.Checkpoint != nil {
 			cp.data.Covered = covered.hits
 			if !cp.Done() {
 				return x.stats, nil
