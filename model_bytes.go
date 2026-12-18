@@ -1,7 +1,9 @@
 package schedtest
 
 import (
+	"fmt"
 	"go/types"
+
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -25,7 +27,8 @@ func (v *Executor) bytes(text string) int64 {
 }
 
 // Only expose typed elements of a single tracked allocation. This excludes
-// reinterpretation, stack pointers and manufactured addresses.
+// reinterpretation, stack pointers and manufactured addresses. Nested
+// arrays count as one run of their innermost matching element.
 func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	base := v.eval(x)
 	if n < 0 {
@@ -38,19 +41,31 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 		return v.pack(base, 0, 0)
 	}
 	elem := x.Type().Underlying().(*types.Pointer).Elem()
+	if gcSizes.Sizeof(elem) == 0 {
+		panic("unsafe.Slice of zero-size elements is unsupported")
+	}
 	for _, obj := range v.objects {
 		if base < obj.base || base >= obj.base+obj.size {
 			continue
 		}
 		t := obj.elem
-		if arr, ok := t.Underlying().(*types.Array); ok {
+		for !types.Identical(t, elem) {
+			arr, ok := t.Underlying().(*types.Array)
+			if !ok {
+				panic("unsafe.Slice element type " + elem.String() + " differs from the allocation's " + obj.elem.String())
+			}
 			t = arr.Elem()
 		}
 		size := width(elem)
-		if !types.Identical(t, elem) || (base-obj.base)%size != 0 || n > (obj.base+obj.size-base)/size {
-			break
+		if (base-obj.base)%size != 0 {
+			panic("unsafe.Slice pointer is not at an element boundary")
+		}
+		if n > (obj.base+obj.size-base)/size {
+			panic(fmt.Sprintf("unsafe.Slice length %d exceeds the allocation", n))
 		}
 		return v.pack(base, n, n)
 	}
 	panic("unsafe.Slice outside a modeled allocation")
 }
+
+var gcSizes = types.SizesFor("gc", "amd64")
