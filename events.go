@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -37,15 +38,32 @@ type Fault string
 func (f Fault) Error() string { return string(f) }
 
 // Violation describes a failed invariant. Generated checks include the
-// source location and expression.
+// source location and expression. Other violations, such as Actor.Fatal
+// or a linearizability check, hold a message.
 type Violation string
 
-// Error reports the invariant that failed.
-func (v Violation) Error() string { return "invariant failed at " + string(v) }
+// Error reports the invariant that failed, at its location when the
+// violation starts with one.
+func (v Violation) Error() string {
+	if loc := sourceLocation.FindStringIndex(string(v)); loc != nil && loc[0] == 0 {
+		return "invariant failed at " + string(v)
+	}
+	return "invariant failed: " + string(v)
+}
+
+// violationReason recovers the violation from a message produced by
+// Violation.Error, such as a native panic.
+func violationReason(message string) (string, bool) {
+	if reason, ok := strings.CutPrefix(message, "invariant failed at "); ok {
+		return reason, true
+	}
+	return strings.CutPrefix(message, "invariant failed: ")
+}
 
 // WaitEdge links a blocked actor to a synchronization object. AcquiredBy
 // is the last observed acquirer of a held mutex, or -1 if unknown. Go
-// allows another goroutine to unlock it.
+// allows another goroutine to unlock it. A WaitEdge built by hand must
+// set AcquiredBy to -1, since the zero value names actor 0.
 type WaitEdge struct {
 	Actor               int
 	Resource, Operation string

@@ -17,6 +17,8 @@ type History[Input any, Output comparable] struct {
 }
 
 // Begin records the input just before a call and returns its index.
+// A history holds at most 64 calls, the most Linearize can check, and
+// Begin panics on the 65th.
 func (h *History[Input, Output]) Begin(input Input) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
