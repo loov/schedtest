@@ -112,3 +112,37 @@ func TestSourceMutationLimitation(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+// TestSourceMutationScript counts an unmet script expectation as
+// detection and returns a script mistake, such as an unknown predicate,
+// as an error.
+func TestSourceMutationScript(t *testing.T) {
+	m := Machine[ModelState]{
+		model: &program{entryLabels: []string{"writer"}}, Actors: 1,
+		Offer: func(s ModelState, i int) (string, int) {
+			if s != 0 {
+				return "", 0
+			}
+			return "write", 1
+		},
+		Resume: func(s ModelState, c Choice) ModelState { return 1 },
+	}
+	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	run := func(s Script) (MutationResult, error) {
+		return change.Run(func(ModelConfig) (Stats, error) {
+			_, err := s.Resolve(m)
+			return Stats{}, err
+		})
+	}
+	var twice Script
+	twice.Run("writer")
+	twice.Run("writer")
+	if r, err := run(twice); err != nil || r.Failure == nil {
+		t.Fatalf("unmet expectation: %+v %v", r, err)
+	}
+	var unknown Script
+	unknown.Expect("missing")
+	if r, err := run(unknown); err == nil || r.Failure != nil {
+		t.Fatalf("unknown predicate: %+v %v", r, err)
+	}
+}
