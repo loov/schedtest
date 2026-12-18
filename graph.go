@@ -49,22 +49,28 @@ func recordGraph[S comparable](m Machine[S], g *StateGraph) Machine[S] {
 		if g.Truncated {
 			return next
 		}
+		// Resume may start from a state that no recorded edge produced.
+		// Give it its own node rather than drawing the edge from start.
+		from, known := ids[s]
 		id, ok := ids[next]
-		if !ok {
-			id = len(ids)
-		}
-		e := stateEdge{from: ids[s], to: id, choice: c}
-		if seen[e] {
+		if known && ok && seen[stateEdge{from: from, to: id, choice: c}] {
 			return next
 		}
 		if len(g.edges) >= limit {
 			g.Truncated = true
 			return next
 		}
-		if !ok {
+		if !known {
+			from = len(ids)
+			ids[s] = from
+			g.states++
+		}
+		if id, ok = ids[next]; !ok {
+			id = len(ids)
 			ids[next] = id
 			g.states++
 		}
+		e := stateEdge{from: from, to: id, choice: c}
 		seen[e] = true
 		g.edges = append(g.edges, e)
 		return next

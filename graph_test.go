@@ -69,3 +69,31 @@ func TestGraphParallelEdges(t *testing.T) {
 		t.Fatal("missing parallel edges", err)
 	}
 }
+
+// TestGraphUnknownSource checks that a transition from a state the graph
+// never recorded gets its own node instead of starting at the initial
+// state.
+func TestGraphUnknownSource(t *testing.T) {
+	var g StateGraph
+	m := recordGraph(Machine[int]{Resume: func(s int, c Choice) int { return s + 1 }}, &g)
+	m.Resume(5, Choice{})
+	if len(g.edges) != 1 || g.edges[0].from == 0 || g.edges[0].to == 0 || g.States() != 3 {
+		t.Fatal(g.edges, g.States())
+	}
+}
+
+// TestWaitGraphSharedEdge checks that select cases on one channel share an
+// edge that names each operation once.
+func TestWaitGraphSharedEdge(t *testing.T) {
+	recv := WaitEdge{Actor: 0, Resource: "channel at 7", Operation: "receive", AcquiredBy: -1}
+	send := recv
+	send.Operation = "send"
+	f := &Failure{WaitFor: []WaitEdge{recv, send, recv}}
+	var b strings.Builder
+	if err := f.WriteWaitGraph(&b); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(b.String(), "receive") != 1 || strings.Count(b.String(), "send") != 1 {
+		t.Fatal(b.String())
+	}
+}
