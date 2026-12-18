@@ -11,9 +11,14 @@ import (
 // TestExamplesCurrent compares checked-in plans with fresh output and keeps
 // generator dependencies out of production files.
 func TestExamplesCurrent(t *testing.T) {
-	for _, name := range []string{"counter", "mailbox", "race", "selectcase", "ledger", "barrier", "indexed", "rowbuffer"} {
-		dir := filepath.Join("..", "..", "examples", name)
-		src, dir, err := load(dir, filepath.Join(dir, DefaultOutput), true)
+	outputs, err := filepath.Glob(filepath.Join("..", "..", "examples", "*", DefaultOutput))
+	if err != nil || len(outputs) == 0 {
+		t.Fatal(err, outputs)
+	}
+	for _, out := range outputs {
+		dir := filepath.Dir(out)
+		name := filepath.Base(dir)
+		src, dir, err := load(dir, out, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -301,7 +306,7 @@ func TestEventualPlan(t *testing.T) {
  }
  `))
 	if err != nil || !bytes.Contains(code, []byte("plan.Eventually")) {
-		t.Fatal(err)
+		t.Fatal(err, string(code))
 	}
 }
 
