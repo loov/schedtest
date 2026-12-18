@@ -262,3 +262,25 @@ func TestRepeat(t *testing.T) {
 		t.Fatal(actors)
 	}
 }
+
+// TestMinimizeSkipsDuplicates runs each distinct candidate once. Removing
+// either of two identical actors gives the same case.
+func TestMinimizeSkipsDuplicates(t *testing.T) {
+	compiles := 0
+	spec := linear.Spec[int, int, int, int]{Initial: func(n int) int { compiles++; return n }, Step: swap,
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
+			calls := 0
+			linear.Run(s, h, p, func(v int) int {
+				calls++
+				if calls > 1 {
+					return -1
+				}
+				return 0
+			})
+		},
+	}
+	_, err := spec.Minimize(linear.Case[int, int]{Actors: linear.Repeat(2, 1, 1)}, schedtest.Options{}, linear.Shrink[int, int]{})
+	if err == nil || compiles != 2 {
+		t.Fatal(compiles, err)
+	}
+}

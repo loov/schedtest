@@ -51,9 +51,19 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 		}
 		return false
 	}
+	// Identical actors and repeated shrink results yield the same case
+	// more than once. Searches are deterministic, so skip repeats instead
+	// of spending budget. The key is the %#v text, which every comparable
+	// value has.
+	seen := map[string]bool{fmt.Sprintf("%#v", c): true}
 	for budget := 256; budget > 0; {
 		changed := false
 		for candidate := range shrink.smaller(c) {
+			key := fmt.Sprintf("%#v", candidate)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
 			budget--
 			trial := run(candidate)
 			if same(trial) {
