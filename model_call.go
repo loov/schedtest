@@ -344,7 +344,12 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		} else {
 			start = n
 			if m > c-n {
-				c = max(n+m, 2*c)
+				// Growth doubles, or takes the requested length if that
+				// is larger, rather than following Go's size classes.
+				// Docs tell users not to rely on the resulting capacity.
+				// Doubling stops at the allocation limit, so an append
+				// that fits is not refused because of spare capacity.
+				c = max(n+m, min(2*c, maxWords/size))
 				if c > maxWords/size {
 					panic(limitation("append exceeds model allocation limit"))
 				}
@@ -565,6 +570,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(0)
 	}
 	if assertion(name) {
+		// Error and Errorf stop the actor like Fatal. The path ends at
+		// the first failure either way, so later output would not show.
 		v.failure = fmt.Sprintf("%s: %s", v.t.site(), v.assertionMessage(name, c.Args))
 		v.violation = true
 		return true
