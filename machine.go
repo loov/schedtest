@@ -367,6 +367,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
 	}
+	if _, ok := errors.AsType[*planError](err); ok {
+		return x.stats, err
+	}
 	if err != nil {
 		if route == nil && !x.tracing {
 			x.finish()
