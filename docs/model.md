@@ -180,8 +180,11 @@ execute.
   `Time.IsZero`, `time.Sleep`, `time.AfterFunc` and the Stop and Reset
   methods of `Timer` and `Ticker`. Channels from After, NewTimer, Tick
   and NewTicker use logical time. Stop and Reset discard a value that
-  was sent but not received, as in Go 1.23 and later. Idle tickers skip ticks until a receiver waits
-  or another deadline advances the clock.
+  was sent but not received, as in Go 1.23 and later. When the
+  module's go line is older than 1.23 they keep it, as Go does for
+  such modules. A `GODEBUG` setting of `asynctimerchan` is not read.
+  Idle tickers skip ticks until a receiver waits or another deadline
+  advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
   `io.EOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and a single
   `%w` in `fmt.Errorf`. `errors.As` can find a boxed concrete error or traverse
