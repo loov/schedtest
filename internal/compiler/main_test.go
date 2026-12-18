@@ -735,6 +735,33 @@ func TestSourceErrors(t *testing.T) {
 			t.Errorf("%s: %v", tt.body, err)
 		}
 	}
+	// Helpers and plan methods are lowered too, so an undefined name in
+	// them is a source error rather than a hole in the type information.
+	for _, tt := range []struct{ src, want string }{
+		{`//schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ a.Step("start"); bump(a, w) }
+ func bump(a *schedtest.Actor,w *World){
+ a.Step("bump")
+ missing = 1
+ }
+ //schedtest:scenario Q Run`, "actors_test.go:9:2: undefined: missing"},
+		{`func (w *World) Put(){
+ w.mu.Lock()
+ defer w.mu.Unlock()
+ missing = 1
+ }
+ //schedtest:scenario Q World.Put*2`, "actors_test.go:8:2: undefined: missing"},
+	} {
+		_, err := (Options{Tests: true}).compile("actors_test.go", []byte(`package demo
+ import ("sync"; "testing"; "github.com/loov/schedtest")
+ type World struct{ mu sync.Mutex; Count int }
+ func TestQ(t *testing.T){ newQ().Test(t, schedtest.Options{}) }
+ `+tt.src+`
+ `))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", tt.src, err)
+		}
+	}
 }
 
 // TestGeneratedCollisions checks that a generated name used twice is

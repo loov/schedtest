@@ -133,6 +133,7 @@ type source struct {
 	functions map[*types.Func]*ast.FuncDecl
 	atomic    map[*ast.FuncDecl]bool
 	generated map[*ast.File]bool // input files written by schedgen
+	undefined []types.Error      // references that may name generated declarations
 }
 
 // diagnostic carries a source error out of a nested compiler pass.
@@ -141,6 +142,17 @@ type diagnostic string
 // fail stops generation with a diagnostic at n's source position.
 func (s *source) fail(n ast.Node, msg string) {
 	panic(diagnostic(fmt.Sprintf("%v: %s", s.fs.Position(n.Pos()), msg)))
+}
+
+// defined fails at the first undefined name inside a declaration that is
+// about to be lowered. Generated names stay undefined until the final
+// check, but code that is lowered cannot refer to them.
+func (s *source) defined(decl ast.Node) {
+	for _, e := range s.undefined {
+		if decl.Pos() <= e.Pos && e.Pos < decl.End() {
+			panic(diagnostic(e.Error()))
+		}
+	}
 }
 
 // typeOf returns the type of x. Lowering reads types through it so an
@@ -206,7 +218,6 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	// and a stale earlier output may not match the source any more. Any
 	// other error would leave holes in the type information that lowering
 	// reports misleadingly, so stop at it.
-	var undefined []types.Error
 	if o.Tests || o.State != "" || o.Native != "" || o.rewritten != nil {
 		stale := map[string]bool{}
 		for f := range s.generated {
@@ -218,7 +229,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 				return
 			}
 			if strings.HasPrefix(e.Msg, "undefined: ") {
-				undefined = append(undefined, e)
+				s.undefined = append(s.undefined, e)
 			} else if firstErr == nil {
 				firstErr = err
 			}
@@ -249,14 +260,6 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		}
 		if marked(fn.Doc, "actor") {
 			roots = append(roots, fn)
-		}
-		// Actors and scenarios cannot refer to generated declarations.
-		if marked(fn.Doc, "actor") || marked(fn.Doc, "scenario") {
-			for _, e := range undefined {
-				if fn.Pos() <= e.Pos && e.Pos < fn.End() {
-					return nil, e
-				}
-			}
 		}
 	}
 	if o.rewritten != nil {

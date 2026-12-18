@@ -60,6 +60,7 @@ func (s *source) count(e ast.Expr) int {
 // scenario uses go/types to distinguish scenario variables from other free
 // variables. Only scenario variables can become shared fields.
 func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
+	s.defined(fn)
 	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
 	if fn.Recv != nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Scenario" || sig.Results().Len() != 0 {
 		s.fail(fn, "expected func(*schedtest.Scenario)")
