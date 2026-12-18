@@ -174,3 +174,18 @@ func TestX(t *testing.T) {
 		t.Fatal(err, out)
 	}
 }
+
+// TestNativeImportNames checks that generated import names avoid package
+// declarations.
+func TestNativeImportNames(t *testing.T) {
+	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package example
+ import ("context"; "sync"; "time")
+ var dep0, dep2 = 1, 2
+ type Box struct{m sync.Mutex; d time.Duration}
+ func(b *Box) Wait(d time.Duration){b.m.Lock();defer b.m.Unlock();b.d=d}
+ func(b *Box) Ctx(c context.Context){b.m.Lock();defer b.m.Unlock();_=c}
+ `))
+	if err != nil || !strings.Contains(string(code), `"time"`) || !strings.Contains(string(code), `"context"`) {
+		t.Fatal(err, string(code))
+	}
+}
