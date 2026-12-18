@@ -30,12 +30,17 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 		return nil, 0, err
 	}
 	blocks := map[string][]instruction{}
+	// interpret keeps blocks registered in this binary out of the output.
 	p := &program{funcs: map[*ssa.Function]*function{}, strings: map[string]int64{}}
+	p.interpret = true
 	visitScenarios(pkg, func(fn *ssa.Function) {
+		// The selected test reports preflight errors and unsupported
+		// code, so one such scenario must not drop the others' blocks.
+		defer func() { _ = recover() }()
 		a, err := analyze(fn, ModelConfig{})
 		if err != nil {
 			return
-		} // The selected test reports preflight errors.
+		}
 		for _, target := range a.functions {
 			p.function(target).blocks(func(_ int, key string, ops []instruction) { blocks[key] = ops })
 		}
