@@ -42,6 +42,7 @@ func (m *Machine[Snapshot]) observers() Observers[Snapshot] {
 	o.Check = observer(m.Check, b.check, o.Check)
 	o.Terminal = observer(m.Terminal, b.terminal, o.Terminal)
 	o.Delay = observer(m.Delay, b.delay, o.Delay)
+	// Compare closures as in observer.
 	if o.Representative == nil || m.Representative == nil || reflect.ValueOf(m.Representative) != reflect.ValueOf(b.representative) {
 		o.Representative = nil
 		if f := m.Representative; f != nil {
@@ -52,7 +53,10 @@ func (m *Machine[Snapshot]) observers() Observers[Snapshot] {
 }
 
 // observer uses the pointer callback while the original value callback is
-// installed and otherwise calls the replacement.
+// installed and otherwise calls the replacement. Comparing reflect.Value
+// structs compares the closure pointers they hold, unlike Value.Pointer,
+// which returns only the code address shared by every closure of one
+// function literal.
 func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 	if f == nil {
 		return nil
@@ -66,21 +70,49 @@ func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 // bindSymmetricWalk supplies a fresh machine for symmetry searches.
 // Its states only need to survive until DFS returns to their parent.
 // Canonical keys must remain valid for the entire walk. Replays, graph
-// recording and verification always use the original machine.
+// recording and verification always use the original machine. A caller
+// that changes any exported field after binding gets its own machine
+// back, since the fresh walk would ignore the change.
 func (m *Machine[Snapshot]) bindSymmetricWalk(newWalk func() Machine[Snapshot]) {
 	original := *m
 	m.walkFactory = func(current Machine[Snapshot]) Machine[Snapshot] {
-		if current.Initial != original.Initial || current.Actors != original.Actors ||
-			reflect.ValueOf(current.Offer) != reflect.ValueOf(original.Offer) ||
-			reflect.ValueOf(current.Resume) != reflect.ValueOf(original.Resume) ||
-			reflect.ValueOf(current.Check) != reflect.ValueOf(original.Check) ||
-			reflect.ValueOf(current.Terminal) != reflect.ValueOf(original.Terminal) ||
-			reflect.ValueOf(current.Delay) != reflect.ValueOf(original.Delay) ||
-			reflect.ValueOf(current.StorageBytes) != reflect.ValueOf(original.StorageBytes) ||
-			reflect.ValueOf(current.Canonical) != reflect.ValueOf(original.Canonical) ||
-			reflect.ValueOf(current.Representative) != reflect.ValueOf(original.Representative) {
+		if !sameExported(current, original) {
 			return current
 		}
 		return newWalk()
 	}
+}
+
+// sameExported reports whether two structs hold the same exported fields.
+// Functions compare as closures, see observer, slices by their backing
+// array and length, and maps by identity.
+func sameExported(a, b any) bool {
+	x, y := reflect.ValueOf(a), reflect.ValueOf(b)
+	for i := range x.NumField() {
+		if !x.Type().Field(i).IsExported() {
+			continue
+		}
+		f, g := x.Field(i), y.Field(i)
+		switch f.Kind() {
+		case reflect.Func:
+			if reflect.ValueOf(f.Interface()) != reflect.ValueOf(g.Interface()) {
+				return false
+			}
+		case reflect.Slice:
+			if f.Len() != g.Len() || f.UnsafePointer() != g.UnsafePointer() {
+				return false
+			}
+		case reflect.Map:
+			if f.UnsafePointer() != g.UnsafePointer() {
+				return false
+			}
+		default:
+			// A value that cannot be compared, such as a struct holding
+			// a slice, counts as changed.
+			if !f.Comparable() || !g.Comparable() || !f.Equal(g) {
+				return false
+			}
+		}
+	}
+	return true
 }
