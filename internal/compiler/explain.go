@@ -1,7 +1,6 @@
 package compiler
 
 import (
-	"bytes"
 	"fmt"
 	"go/ast"
 	"go/types"
@@ -15,21 +14,9 @@ func (o Options) Explain(in, out string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	// Without an output file, drop generated files so scenario mode can
-	// regenerate them. Native wrappers and state encoders leave scenario
-	// helpers out, so keep the other generated files for them.
-	if out == "" && o.Native == "" && o.State == "" {
-		inputs := files[:0]
-		for _, f := range files {
-			if !bytes.HasPrefix(f.data, []byte(header)) {
-				inputs = append(inputs, f)
-			}
-		}
-		files = inputs
-	}
-	if len(files) == 0 {
-		return "", fmt.Errorf("schedgen: no input declarations")
-	}
+	// Without an output file the previous output stays in the input. The
+	// final check drops a generated file that declares the same names as
+	// the new code and keeps the others, such as native wrappers.
 	var report strings.Builder
 	o.report = &report
 	o.output = out

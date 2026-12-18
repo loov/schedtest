@@ -400,6 +400,14 @@ func TestExplainNativeWithScenarios(t *testing.T) {
 	if err != nil || !strings.Contains(report, "scheduledBoxAdd") {
 		t.Fatal(err, report)
 	}
+	// Scenario mode keeps the native wrappers that a test refers to.
+	use := "package demo\nfunc use(){ _ = scheduledBoxAdd }\n"
+	if err := os.WriteFile(filepath.Join(dir, "use_test.go"), []byte(use), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if report, err := (Options{Tests: true}).Explain(dir, ""); err != nil {
+		t.Fatal(err, report)
+	}
 }
 
 // TestCompoundMethodResult checks that a compound assignment keeps the result
