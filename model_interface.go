@@ -172,7 +172,7 @@ func (v *Executor) dynamicType(x int64) types.Type {
 		}
 		return stringError
 	case wordSentinel:
-		if x == deadlineExceeded {
+		if v.timeoutSentinel(x) {
 			return timeoutErr
 		}
 		return stringError
@@ -200,6 +200,20 @@ func (v *Executor) equalWords(x, y int64) bool {
 func nilConst(x ssa.Value) bool {
 	c, ok := x.(*ssa.Const)
 	return ok && c.IsNil()
+}
+
+// timeoutSentinel reports whether x is context.DeadlineExceeded or
+// os.ErrDeadlineExceeded, whose Go types have Timeout and Temporary methods.
+func (v *Executor) timeoutSentinel(x int64) bool {
+	if x == deadlineExceeded {
+		return true
+	}
+	for g, id := range v.sentinels {
+		if id == x {
+			return g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded"
+		}
+	}
+	return false
 }
 
 // builtinError reports whether the word holds an error whose text the model

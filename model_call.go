@@ -551,9 +551,10 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(v.builtin(b.Name(), c.Args))
 	}
 	if c.IsInvoke() {
-		if name := c.Method.Name(); name == "Error" || name == "Unwrap" {
+		switch c.Method.Name() {
+		case "Error", "Unwrap", "Timeout", "Temporary":
 			if x := v.eval(c.Value); v.builtinError(x) {
-				return done(v.errorMethod(x, name))
+				return done(v.errorMethod(x, c.Method.Name()))
 			}
 		}
 		if special(c.Value.Type()) == "context.Context" && v.eval(c.Value) >= -stackBase {

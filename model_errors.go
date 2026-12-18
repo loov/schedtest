@@ -106,6 +106,9 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 		return v.str(v.errorText(x))
 	case name == "Unwrap" && kindOf(x) == wordError && v.Load(errorTag-x+1) == 1:
 		return v.Load(errorTag - x + 2)
+	case (name == "Timeout" || name == "Temporary") && v.timeoutSentinel(x):
+		// Both deadline errors report true for each.
+		return boolWord(true)
 	}
 	panic("unsupported method " + name + " of a built-in error")
 }

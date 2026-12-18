@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -128,4 +130,30 @@ func TestNilValueMethod(t *testing.T) {
 	if want := "value method syscall.Errno.Error called using nil *Errno pointer"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want %q, got %v", want, err)
 	}
+}
+
+// TestDeadlineTimeout checks that both deadline sentinels report a timeout
+// through type assertions, errors.As and the Timeout method.
+func TestDeadlineTimeout(t *testing.T) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			for _, err := range []error{os.ErrDeadlineExceeded, context.DeadlineExceeded} {
+				var x any = err
+				if to, ok := x.(interface{ Timeout() bool }); !ok || !to.Timeout() {
+					panic("not a timeout")
+				}
+				if tmp, ok := x.(interface{ Temporary() bool }); !ok || !tmp.Temporary() {
+					panic("not temporary")
+				}
+				var ne net.Error
+				if !errors.As(fmt.Errorf("read: %w", err), &ne) || !ne.Timeout() {
+					panic("not a net.Error")
+				}
+			}
+			var x any = io.EOF
+			if _, ok := x.(net.Error); ok {
+				panic("EOF is a net.Error")
+			}
+		})
+	}, schedtest.Options{})
 }
