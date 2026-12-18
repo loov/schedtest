@@ -202,6 +202,12 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	if opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry {
 		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
 	}
+	if opts.Auto || opts.Stutter || opts.OnCover != nil || opts.Storage != nil {
+		return Stats{}, fmt.Errorf("schedtest: Auto, Stutter, OnCover and Storage require a value machine")
+	}
+	if opts.ExpectedStates < 0 {
+		return Stats{}, fmt.Errorf("schedtest: negative ExpectedStates")
+	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	route, parseErr := parseSchedule(opts.Schedule)
 	if parseErr != nil {
