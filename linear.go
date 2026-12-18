@@ -16,8 +16,12 @@ type Operation[Input any, Output comparable] struct {
 
 // Linearize finds a sequential order of up to 64 completed operations
 // consistent with both real time and the observed results. It returns
-// indices into history, or a Violation if no order works. The reference
-// step must be deterministic and leave its input state unchanged.
+// indices into history. If no order works, the error wraps a Violation
+// and lists the calls that could not continue; use errors.As to tell it
+// apart from an error about invalid input. The reference step must be
+// deterministic and leave its input state unchanged. Reference states are
+// used as map keys, so an interface field holding a slice, map or func
+// panics.
 func Linearize[Reference comparable, Input any, Output comparable](initial Reference, history []Operation[Input, Output], step func(Reference, Input) (Reference, Output)) ([]int, error) {
 	if step == nil || len(history) > 64 {
 		return nil, fmt.Errorf("schedtest: expected a reference step and up to 64 calls")

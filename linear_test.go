@@ -86,3 +86,32 @@ func TestExplainHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestLinearizeInput checks the 64 call limit and that invalid input is not
+// reported as a Violation.
+func TestLinearizeInput(t *testing.T) {
+	step := func(old, x int) (int, int) { return x, old }
+	var calls []Operation[int, int]
+	for i := range 65 {
+		calls = append(calls, Operation[int, int]{2*i + 1, 2*i + 2, i + 1, i})
+	}
+	if order, err := Linearize(0, calls[:64], step); err != nil || len(order) != 64 || order[63] != 63 {
+		t.Fatal(order, err)
+	}
+	empty, err := Linearize(0, calls[:0], step)
+	if err != nil || len(empty) != 0 {
+		t.Fatal(empty, err)
+	}
+	for name, err := range map[string]error{
+		"65 calls":       second(Linearize(0, calls, step)),
+		"nil step":       second(Linearize[int, int, int](0, calls[:1], nil)),
+		"empty interval": second(Linearize(0, []Operation[int, int]{{2, 2, 1, 0}}, step)),
+	} {
+		var v Violation
+		if err == nil || errors.As(err, &v) {
+			t.Errorf("%s: got %v, want an input error", name, err)
+		}
+	}
+}
+
+func second[T any](_ T, err error) error { return err }
