@@ -25,6 +25,24 @@ func TestFoldedConstants(t *testing.T) {
 	if !bytes.Contains(code, []byte("w.Count = int(1)")) {
 		t.Fatal(string(code))
 	}
+	// Comparing typed constants gives an untyped bool, which needs no
+	// conversion.
+	for _, cond := range []string{"Limit > 2", "len(w.Items) == Limit", `Name == "x"`} {
+		_, err := compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ const Limit int = 3
+ const Name string = "x"
+ type World struct{ Count int; Items [3]int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ if `+cond+` { w.Count++ }
+ }
+ `))
+		if err != nil {
+			t.Error(cond, err)
+		}
+	}
 }
 
 // TestUserUnlockMethod checks that a user method named like a mutex
@@ -223,6 +241,14 @@ func TestRejectLowering(t *testing.T) {
 		{actor, "a.Step(\"x\"); w.rw.TryLock()", "unsupported RWMutex operation"},
 		{actor, "a.Step(\"x\"); w.wg.Go(func(){})", "unsupported WaitGroup operation"},
 		{actor, "a.Step(\"x\"); w.n.Add(int64(w.Count))", "capture the shared value in a local"},
+		{actor, "a.Step(\"x\"); _ = w.Count", "unsupported expression _"},
+		{actor, "a.Step(\"x\"); if w.Count > 0 { _ = w.Count }", "unsupported expression _"},
+		{actor, "a.Step(\"x\"); _ = 1", "unsupported expression _"},
+		{actor, "a.Step(\"x\"); c, d := 1, 2; w.Count = c + d", "use single assignments"},
+		{actor, "a.Step(\"x\"); go func(){}()", "unsupported actor statement"},
+		{actor, "a.Step(\"x\"); for range 3 { a.Step(\"y\") }", "unsupported actor statement"},
+		{actor, "a.Step(\"x\"); w.Count = func() int { return 1 }()", "unsupported expression or untracked state"},
+		{scenario, "s.Go(\"set\", func(a *schedtest.Actor){ ch <- 1; _ = got }); s.Invariant(func() bool { return got >= 0 })", "unsupported expression _"},
 		{scenario, "s.Go(\"recv\", func(a *schedtest.Actor){ select { case v, ok := <-ch: if ok { got = v } } }); s.Invariant(func() bool { return got >= 0 })", "unsupported select case"},
 		{scenario, "s.Go(\"send\", func(a *schedtest.Actor){ ch <- got }); s.Invariant(func() bool { return got >= 0 })", "send a literal or a previously captured local"},
 		{scenario, "s.Go(\"send\", func(a *schedtest.Actor){ ch <- 1 }); s.Invariant(func() bool { return len(ch) > got })", "len of channel"},

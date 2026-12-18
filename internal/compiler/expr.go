@@ -47,7 +47,7 @@ func sharedType(t types.Type) bool {
 // expr binds an expression to the current helper's locals and the actor's
 // shared fields.
 func (p *program) expr(x ast.Expr) *operand {
-	v := &operand{typ: p.info.TypeOf(x)}
+	v := &operand{typ: p.typeOf(x)}
 	if val := p.info.Types[x].Value; val != nil {
 		// Print the value go/types folded for the whole constant expression.
 		// Its operands may be floats or names a generated local could shadow.
@@ -60,7 +60,8 @@ func (p *program) expr(x ast.Expr) *operand {
 			p.fail(x, "unsupported constant")
 		}
 		v.name = val.ExactString()
-		if p.typedConstant(x) {
+		// A comparison of typed constants is still an untyped bool.
+		if b, ok := v.typ.(*types.Basic); (!ok || b.Info()&types.IsUntyped == 0) && p.typedConstant(x) {
 			v.name = p.valueName(v.typ) + "(" + v.name + ")"
 		}
 		return v
@@ -117,7 +118,7 @@ func (p *program) expr(x ast.Expr) *operand {
 			return v
 		}
 	case *ast.IndexExpr:
-		switch p.info.TypeOf(e.X).Underlying().(type) {
+		switch p.typeOf(e.X).Underlying().(type) {
 		case *types.Array, *types.Slice:
 			v.op = token.LBRACK
 			v.x = p.expr(e.X)
@@ -127,7 +128,7 @@ func (p *program) expr(x ast.Expr) *operand {
 			}
 		}
 	case *ast.BinaryExpr:
-		if _, ok := p.info.TypeOf(e.X).Underlying().(*types.Chan); ok {
+		if _, ok := p.typeOf(e.X).Underlying().(*types.Chan); ok {
 			p.fail(e, "channel identity comparisons are unsupported")
 		}
 		v.op = e.Op
