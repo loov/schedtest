@@ -22,8 +22,9 @@ func load(in, out string, tests bool) ([]input, string, error) {
 		return nil, "", err
 	}
 	if !info.IsDir() {
+		// Resolve imports in the file's module, not the working directory's.
 		data, err := os.ReadFile(in)
-		return []input{{in, data}}, "", err
+		return []input{{in, data}}, filepath.Dir(in), err
 	}
 	pkg, err := gosource.List(in)
 	if err != nil {

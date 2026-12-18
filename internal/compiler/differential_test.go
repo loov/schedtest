@@ -15,6 +15,9 @@ func FuzzActorSchedules(f *testing.F) {
 	f.Add(uint8(3), uint8(2))
 	f.Add(uint8(6), uint8(7))
 	f.Fuzz(func(t *testing.T, operator, branch uint8) {
+		if testing.Short() {
+			t.Skip("needs go test and the module cache")
+		}
 		op := []string{"+", "-", "^", "|", "&", "*"}[operator%6]
 		condition := []string{"true", "old == 0", "w.Next == n", "old < w.Next"}[branch%4]
 		size := 2

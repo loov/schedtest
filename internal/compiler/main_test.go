@@ -196,14 +196,7 @@ func TestIndexedAccess(t *testing.T) {
 // TestPackageMethods checks that generation resolves methods across files in a
 // package.
 func TestPackageMethods(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	dir := t.TempDir()
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := map[string]string{
-		"go.mod": "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+	dir := module(t, map[string]string{
 		"model.go": `package demo
  import "sync"
  type Model struct{ first,second sync.Mutex; count int }
@@ -220,12 +213,7 @@ func TestPackageMethods(t *testing.T) {
  }
  //schedtest:scenario TransferTest Transfer*2
  `,
-	}
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	for range 2 {
 		if err := (Options{}).Generate(dir, filepath.Join(dir, DefaultOutput)); err != nil {
 			t.Fatal(err)
@@ -324,21 +312,13 @@ func TestScheduledCancellation(t *testing.T) {
 // TestTestOnlyEncoders checks that the generator can encode types declared in
 // same-package tests.
 func TestTestOnlyEncoders(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	dir := t.TempDir()
-	root, _ := filepath.Abs("../..")
-	for file, body := range map[string]string{
-		"go.mod":   "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+	dir := module(t, map[string]string{
 		"model.go": "package demo\ntype Model struct{log func(); X int}\nfunc (*Model) EncodeState() {}",
 		"probe_test.go": `package demo
  import "github.com/loov/schedtest"
  type locals struct{wait bool}
  func save(s *schedtest.State,w *Model,l *locals){ encodeModel(w,s);encodeLocals(l,s) }`,
-	} {
-		if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	out := filepath.Join(dir, "gen_test.go")
 	for range 2 {
 		if err := (Options{Tests: true, State: "Model,locals", Omit: "Model.log"}).Generate(dir, out); err != nil {
@@ -378,13 +358,10 @@ func TestDirtyArray(t *testing.T) {
 // TestExplain checks that the compiler explains which declarations it can
 // handle and why others fail.
 func TestExplain(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "box.go")
-	if err := os.WriteFile(file, []byte(`package example
+	file := filepath.Join(module(t, map[string]string{"box.go": `package example
  import "sync"
  type Box struct{ mu *sync.Mutex; items []int; note func() }
- func(b *Box) Get(){b.mu.Lock();b.mu.Unlock()}`), 0600); err != nil {
-		t.Fatal(err)
-	}
+ func(b *Box) Get(){b.mu.Lock();b.mu.Unlock()}`}), "box.go")
 	report, err := (Options{Native: "Box"}).Explain(file, "")
 	if err != nil {
 		t.Fatal(err)
@@ -400,14 +377,7 @@ func TestExplain(t *testing.T) {
 // native and state analysis while excluding stale wrappers that would collide
 // with new ones.
 func TestExplainNativeWithScenarios(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	dir := t.TempDir()
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	files := map[string]string{
-		"go.mod": "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+	dir := module(t, map[string]string{
 		"box.go": `package demo
  import "sync"
  type Box struct{ mu sync.Mutex; n int }
@@ -418,12 +388,7 @@ func TestExplainNativeWithScenarios(t *testing.T) {
  //schedtest:scenario Pair Box.Add*2
  func TestPair(t *testing.T){ newPair().Test(t, schedtest.Options{}) }
  `,
-	}
-	for name, data := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	if err := (Options{Tests: true}).Generate(dir, filepath.Join(dir, DefaultOutput)); err != nil {
 		t.Fatal(err)
 	}
@@ -549,6 +514,55 @@ func Paren(s *schedtest.Scenario) {
 	if err != nil || !bytes.Contains(code, []byte("WritePercent: 100")) {
 		t.Fatal(err, string(code))
 	}
+}
+
+// TestSingleFileModule checks that a single input file resolves imports in
+// its own module rather than the working directory's.
+func TestSingleFileModule(t *testing.T) {
+	dir := module(t, map[string]string{
+		"inner/inner.go": "package inner\nconst Max = 2\n",
+		"actors.go": `package demo
+ import ("demo/inner"; "github.com/loov/schedtest")
+ var _ = inner.Max
+ type World struct{ N int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ w.N=1
+ }
+ //schedtest:scenario Q Run
+ `,
+	})
+	if err := (Options{}).Generate(filepath.Join(dir, "actors.go"), filepath.Join(dir, "gen.go")); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// module writes files into a temporary module that uses this checkout of
+// schedtest. Loading it runs go list, which may need the module cache, so
+// short tests skip it.
+func module(t *testing.T, files map[string]string) string {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("needs go list and the module cache")
+	}
+	t.Setenv("GOFLAGS", "-mod=mod")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files["go.mod"] = "module demo\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n"
+	for name, data := range files {
+		name = filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
 }
 
 // compile generates code for one in-memory Go file using default options.
