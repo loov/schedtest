@@ -36,6 +36,7 @@ func (s *image) initScratch() {
 				panic("overlapping Scratch declarations")
 			}
 			s.scratchWords[addr] = 2
+			s.scratchDirty = append(s.scratchDirty, addr)
 		}
 	}
 	s.resetScratch()
@@ -43,14 +44,11 @@ func (s *image) initScratch() {
 
 // Clear the words before collection so stale pointers cannot keep objects
 // alive. The mask still rejects reads until the next write.
+// Only words written since the last reset need clearing.
 func (s *image) resetScratch() {
-	for _, tmp := range s.scratchRanges {
-		for j := range tmp.size {
-			addr := tmp.base + j
-			if s.scratchWords[addr] == 2 {
-				s.store(addr, 0)
-				s.scratchWords[addr] = 1
-			}
-		}
+	for _, addr := range s.scratchDirty {
+		s.store(addr, 0)
+		s.scratchWords[addr] = 1
 	}
+	s.scratchDirty = s.scratchDirty[:0]
 }
