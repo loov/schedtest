@@ -116,3 +116,61 @@ func TestStageNames(t *testing.T) {
 		t.Fatal("overwrote staged file", err)
 	}
 }
+
+// rewriteNative runs the native overlay rewrite on one test file next to
+// overlayBox.
+func rewriteNative(test string) (string, error) {
+	edits := map[string][]byte{}
+	_, err := Options{rewritten: edits}.build([]input{{"box.go", []byte(overlayBox)}, {"box_test.go", []byte(test)}}, "")
+	return string(edits["box_test.go"]), err
+}
+
+// TestNativeRewriteRejects checks that native calls the rewrite cannot gate
+// correctly fail instead of running unscheduled.
+func TestNativeRewriteRejects(t *testing.T) {
+	for name, tc := range map[string]struct{ head, body, want string }{
+		"nested":   {"", `func(){ b.Add(1) }()`, "nested function literals"},
+		"go":       {"", `go b.Add(1)`, "go statements"},
+		"dot":      {"", `b.Add(1)`, "by name"},
+		"shadowed": {"", `st := 1; _ = st; b.Add(1)`, "shadowed"},
+		"generic": {"type G[T any] struct{ mu sync.Mutex }\nfunc (g *G[T]) Add(){ g.mu.Lock(); g.mu.Unlock() }\n",
+			`var g G[int]; g.Add()`, "non-generic"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			imp := `st "github.com/loov/schedtest"`
+			if name == "dot" {
+				imp = `. "github.com/loov/schedtest"`
+			}
+			src := "package box\nimport (\"sync\"; \"testing\"; " + imp + ")\nvar _ sync.Mutex\n" + tc.head +
+				"//schedtest:native\nfunc TestX(t *testing.T) {\n\tst.Search(t, func(r *st.Run) {\n\t\tvar b Box\n\t\tr.Go(func(a *st.Actor) {\n\t\t\t" + tc.body + "\n\t\t})\n\t}, st.Options{})\n}\n"
+			if name == "dot" {
+				src = strings.ReplaceAll(src, "st.", "")
+			}
+			out, err := rewriteNative(src)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("got %v, want %q\n%s", err, tc.want, out)
+			}
+		})
+	}
+}
+
+// TestNativeRewriteLabels checks that a nested actor literal is rewritten and
+// that the gate label does not depend on the schedtest import name.
+func TestNativeRewriteLabels(t *testing.T) {
+	out, err := rewriteNative(`package box
+import ("testing"; sched "github.com/loov/schedtest")
+type alias = Box
+//schedtest:native
+func TestX(t *testing.T) {
+	sched.Search(t, func(r *sched.Run) {
+		var b alias
+		r.Go(func(a *sched.Actor) {
+			r.Go(func(c *sched.Actor) { n := 1; b.Add(n) })
+		})
+	}, sched.Options{})
+}
+`)
+	if err != nil || !strings.Contains(out, `c.Enter("Box.Add",func(_schedState *sched.State){`) || !strings.Contains(out, `_schedState.Add("n",n)`) {
+		t.Fatal(err, out)
+	}
+}

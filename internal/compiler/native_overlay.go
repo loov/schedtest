@@ -26,59 +26,80 @@ func nativeFile(file *ast.File) bool {
 // and arguments still run once in order before the gate. Preserving line
 // numbers lets schedtest.Check find inline scenarios.
 func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
-	imports := map[string]string{}
+	imports := map[string]*types.PkgName{}
 	for _, spec := range file.Imports {
 		obj := s.info.Implicits[spec]
 		if spec.Name != nil {
 			obj = s.info.Defs[spec.Name]
 		}
-		name := obj.(*types.PkgName)
-		imports[name.Imported().Path()] = name.Name()
+		if name, ok := obj.(*types.PkgName); ok {
+			imports[name.Imported().Path()] = name
+		}
+	}
+	// One prefix for the whole file keeps wrapper names clear of every
+	// identifier in the package.
+	prefix := "_sched"
+	for collision := true; collision; {
+		collision = false
+		for id := range s.info.Defs {
+			if strings.HasPrefix(id.Name, prefix) {
+				collision = true
+				prefix += "_"
+				break
+			}
+		}
 	}
 	var out bytes.Buffer
 	offset := 0
-	ast.Inspect(file, func(node ast.Node) bool {
-		lit, ok := node.(*ast.FuncLit)
-		if !ok {
-			return true
-		}
-		sig := s.info.TypeOf(lit).(*types.Signature)
-		if sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
-			return true
-		}
-		actor := sig.Params().At(0)
-		ast.Inspect(lit.Body, func(node ast.Node) bool {
+	// walk rewrites native calls made directly by an actor literal. Calls in
+	// nested literals or go statements would run on another goroutine or
+	// after the actor returns, so they are rejected rather than unwrapped.
+	var walk func(root ast.Node, lit *ast.FuncLit, actor *types.Var, nested bool)
+	walk = func(root ast.Node, lit *ast.FuncLit, actor *types.Var, nested bool) {
+		ast.Inspect(root, func(node ast.Node) bool {
 			switch n := node.(type) {
 			case *ast.FuncLit:
-				return false
+				if n == root {
+					return true
+				}
+				if a := s.actorParam(n); a != nil {
+					walk(n, n, a, false)
+					return false
+				}
+				if actor != nil {
+					walk(n, lit, actor, true)
+					return false
+				}
+			case *ast.GoStmt:
+				if actor != nil && s.nativeMethod(n.Call) != nil {
+					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
+				}
 			case *ast.CallExpr:
-				sel, ok := n.Fun.(*ast.SelectorExpr)
-				if !ok {
+				if actor == nil {
 					return true
 				}
-				selected := s.info.Selections[sel]
-				if selected == nil || selected.Kind() != types.MethodVal {
+				method := s.nativeMethod(n)
+				if method == nil {
 					return true
 				}
-				method, _ := selected.Obj().(*types.Func)
-				decl := s.functions[method]
-				if decl == nil || !s.locksOnEntry(decl) {
-					return true
+				if nested {
+					s.fail(n, "native calls in nested function literals are unsupported; call the method directly from the actor")
 				}
+				sel := n.Fun.(*ast.SelectorExpr)
 				id, ok := sel.X.(*ast.Ident)
-				if !ok || len(selected.Index()) != 1 {
+				if !ok || len(s.info.Selections[sel].Index()) != 1 {
 					s.fail(sel, "native overlay requires a direct method on a named variable")
 				}
 				first := s.fs.Position(n.Pos()).Offset
 				out.Write(data[offset:first])
-				s.nativeCall(&out, lit, actor, id, method, imports)
+				s.nativeCall(&out, lit, actor, id, method, imports, prefix)
 				offset = s.fs.Position(n.Lparen).Offset + 1
 				out.Write(bytes.Repeat([]byte{'\n'}, bytes.Count(data[first:offset], []byte{'\n'})))
 			}
 			return true
 		})
-		return false
-	})
+	}
+	walk(file, nil, nil, false)
 	if offset == 0 {
 		s.fail(file, "no direct calls to methods starting with sync.Mutex.Lock inside native actors")
 	}
@@ -86,9 +107,42 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 	return out.Bytes()
 }
 
+// actorParam returns the parameter of a literal that takes only a
+// *schedtest.Actor.
+func (s *source) actorParam(lit *ast.FuncLit) *types.Var {
+	sig, _ := s.info.TypeOf(lit).(*types.Signature)
+	if sig == nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
+		return nil
+	}
+	return sig.Params().At(0)
+}
+
+// nativeMethod returns the method a call selects when it takes the lock on
+// entry. Methods of generic types resolve to their declaration so they are
+// rejected instead of silently left unwrapped.
+func (s *source) nativeMethod(call *ast.CallExpr) *types.Func {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+	selected := s.info.Selections[sel]
+	if selected == nil || selected.Kind() != types.MethodVal {
+		return nil
+	}
+	method, _ := selected.Obj().(*types.Func)
+	if method == nil {
+		return nil
+	}
+	method = method.Origin()
+	if decl := s.functions[method]; decl == nil || !s.locksOnEntry(decl) {
+		return nil
+	}
+	return method
+}
+
 // nativeCall emits a wrapper for a call from an actor literal to a native
 // method.
-func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Var, recv *ast.Ident, method *types.Func, imports map[string]string) {
+func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Var, recv *ast.Ident, method *types.Func, imports map[string]*types.PkgName, prefix string) {
 	sig := method.Signature()
 	ptr, ok := sig.Recv().Type().(*types.Pointer)
 	if !ok || sig.Variadic() || sig.RecvTypeParams().Len() > 0 {
@@ -98,29 +152,23 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	if _, obj := scope.LookupParent(actor.Name(), recv.Pos()); obj != actor {
 		s.fail(recv, "name the actor parameter and keep it in scope")
 	}
+	// The wrapper is spliced in at the call, so each package must be
+	// reachable by its import name at that position.
+	pkgName := func(path string) string {
+		name := imports[path]
+		if name == nil || name.Name() == "." || name.Name() == "_" {
+			s.fail(recv, "import "+path+" by name for the native method wrapper")
+		}
+		if _, obj := scope.LookupParent(name.Name(), recv.Pos()); obj != name {
+			s.fail(recv, "the import name "+name.Name()+" is shadowed at this native call")
+		}
+		return name.Name()
+	}
 	qualify := func(pkg *types.Package) string {
 		if pkg == s.pkg {
 			return ""
 		}
-		name := imports[pkg.Path()]
-		if name == "" || name == "." || name == "_" {
-			s.fail(recv, "import "+pkg.Path()+" by name for the native method signature")
-		}
-		return name
-	}
-	prefix := "_sched"
-	for {
-		collision := false
-		for id := range s.info.Defs {
-			if strings.HasPrefix(id.Name, prefix) {
-				collision = true
-				break
-			}
-		}
-		if !collision {
-			break
-		}
-		prefix += "_"
+		return pkgName(pkg.Path())
 	}
 	var args, results []string
 	var encode strings.Builder
@@ -139,22 +187,32 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	for v := range sig.Results().Variables() {
 		results = append(results, types.TypeString(v.Type(), qualify))
 	}
+	// Encode the basic locals the actor declared before this call, walking
+	// only the scopes between the call and the literal.
 	var locals []string
-	for id, obj := range s.info.Defs {
-		v, ok := obj.(*types.Var)
-		if !ok || id.Pos() <= lit.Body.Lbrace || id.Pos() >= recv.Pos() || !basicValue(v.Type()) {
-			continue
+	top := s.info.Scopes[lit.Type]
+	for sc := scope; sc != nil; sc = sc.Parent() {
+		for _, name := range sc.Names() {
+			v, ok := sc.Lookup(name).(*types.Var)
+			if !ok || v.Pos() <= lit.Body.Lbrace || v.Pos() >= recv.Pos() || !basicValue(v.Type()) {
+				continue
+			}
+			if _, visible := scope.LookupParent(name, recv.Pos()); visible == v {
+				locals = append(locals, name)
+			}
 		}
-		if _, visible := scope.LookupParent(id.Name, recv.Pos()); visible == v {
-			locals = append(locals, id.Name)
+		if sc == top {
+			break
 		}
 	}
 	slices.Sort(locals)
 	for _, name := range locals {
 		fmt.Fprintf(&encode, "%sState.Add(%q,%s);", prefix, name, name)
 	}
-	label := types.TypeString(ptr.Elem(), qualify) + "." + method.Name()
-	fmt.Fprintf(out, ")(%s){defer %s.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), actor.Name(), label, prefix, imports["github.com/loov/schedtest"], encode.String())
+	// Match the labels of generated native wrappers, which do not depend
+	// on how the test spells the receiver type.
+	label := types.Unalias(ptr.Elem()).(*types.Named).Obj().Name() + "." + method.Name()
+	fmt.Fprintf(out, ")(%s){defer %s.Enter(%q,func(%sState *%s.State){%s})();", strings.Join(results, ","), actor.Name(), label, prefix, pkgName("github.com/loov/schedtest"), encode.String())
 	if len(results) > 0 {
 		out.WriteString("return ")
 	}
