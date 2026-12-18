@@ -552,11 +552,13 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.invoke(fn, args...)
 		return false
 	}
-	if special(c.Value.Type()) == "context.CancelFunc" {
+	// special allocates for named types from modeled packages, so look
+	// the callee type up once.
+	switch special(c.Value.Type()) {
+	case "context.CancelFunc":
 		v.cancel(v.eval(c.Value), 0)
 		return done(0)
-	}
-	if special(c.Value.Type()) == "context.CancelCauseFunc" {
+	case "context.CancelCauseFunc":
 		v.cancel(v.eval(c.Value), v.eval(c.Args[0]))
 		return done(0)
 	}
