@@ -93,6 +93,10 @@ func TestCheckpointCover(t *testing.T) {
 		t.Fatal(got)
 	}
 	for _, w := range got {
+		// An empty schedule means a full search, not a zero-step replay.
+		if Schedule(w.Path) == "" || Schedule(w.Reduced) == "" {
+			t.Fatalf("witness %q lost its path: %#v", w.Name, w)
+		}
 		hit := false
 		_, err = m.Explore(Options{Schedule: Schedule(w.Path), OnCover: func(other Witness) { hit = hit || other.Name == w.Name }})
 		if err != nil || !hit {
