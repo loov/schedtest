@@ -177,9 +177,9 @@ func boundary(root *types.Package, fn *ssa.Function) (string, *types.Signature) 
 	name := fn.Name()
 	sig := fn.Signature
 	if r := sig.Recv(); r != nil {
-		typ := r.Type()
+		typ := types.Unalias(r.Type())
 		if p, ok := typ.(*types.Pointer); ok {
-			typ = p.Elem()
+			typ = types.Unalias(p.Elem())
 		}
 		name = typ.(*types.Named).Obj().Name() + "." + name
 		args := []*types.Var{r}

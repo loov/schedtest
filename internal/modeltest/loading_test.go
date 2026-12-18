@@ -6,6 +6,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/loov/schedtest"
 )
 
 // TestLoading runs the packages in testdata/loading as their own module.
@@ -33,4 +35,38 @@ func TestLoading(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
+}
+
+type aliased struct{ n int }
+
+type alias = aliased
+
+func (a *alias) get() int { return a.n }
+
+// fixedGet replaces the method declared on the alias.
+func fixedGet(*aliased) int { return 3 }
+
+// TestAliasReceiver names a method declared through an alias receiver.
+func TestAliasReceiver(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.aliased.get": schedtest.Replacement(fixedGet)}}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		var v alias
+		s.Go("read", func(*schedtest.Actor) {
+			if v.get() != 3 {
+				panic("replacement not applied")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+// TestAliasMethod calls a method declared through an alias receiver.
+func TestAliasMethod(t *testing.T) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		v := alias{n: 2}
+		s.Go("read", func(*schedtest.Actor) {
+			if v.get() != 2 {
+				panic("wrong value")
+			}
+		})
+	}, schedtest.Options{})
 }
