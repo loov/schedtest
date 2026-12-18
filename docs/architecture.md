@@ -65,12 +65,13 @@ and loading the package source, which took 79 ms on the first run.
 | Runner | States | Steps | Search |
 | --- | ---: | ---: | ---: |
 | Generated | 1,120 | 2,804 | 0.22 ms |
-| Interpreted | 1,827 | 4,920 | 2.7 ms |
+| Interpreted | 1,120 | 2,804 | 1.7 ms |
 | Native replay of the generated plan | 1,120 | 14,156 | 14 ms |
 
-The interpreter schedules entry into each actor. Replay repeats the
-steps leading to each branch. The different step counts matter when
-comparing search times.
+The interpreter visits the same states and steps as the generated
+plan. Replay repeats the steps leading to each branch, so it takes more
+steps for the same states. `TestGenerated` checks the counts in this
+table.
 
 Use SSA for new support for ordinary Go methods. Keep the generator for
 fixed layouts. Its direct field accesses and typed copies still pay off
