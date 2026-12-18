@@ -617,3 +617,26 @@ func TestLaneMutexKey(t *testing.T) {
 		t.Fatal(got, full)
 	}
 }
+
+// TestLanesRange names the problem with a Lanes declaration that does
+// not describe a group of actors.
+func TestLanesRange(t *testing.T) {
+	short := func(s *schedtest.Scenario) {
+		slots := make([]int, 1)
+		s.Go("worker", func(*schedtest.Actor) { slots[0]++ })
+		schedtest.Lanes(s, 0, slots)
+	}
+	if _, err := schedtest.Compile(short); err == nil || !strings.Contains(err.Error(), "at least two elements") {
+		t.Fatal(err)
+	}
+	outside := func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for id := range worker(2) {
+			s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
+		}
+		schedtest.Lanes(s, 1, slots)
+	}
+	if _, err := schedtest.Compile(outside); err == nil || !strings.Contains(err.Error(), "outside the 2 registered actors") {
+		t.Fatal(err)
+	}
+}
