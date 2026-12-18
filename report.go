@@ -331,7 +331,9 @@ func replayable(cause error) bool {
 // failureSignature identifies an error across replays and smaller inputs.
 // A violation or fault is its own text without wrapped detail, such as a
 // linearizability history, and a deadlock ignores which actor blocked
-// because removing an actor renumbers the rest. A panic drops its stack.
+// because removing an actor renumbers the rest. A progress failure keeps
+// only whether the path stops or cycles, since a smaller input moves the
+// cycle. A panic drops its stack.
 func failureSignature(err error) string {
 	if v, ok := errors.AsType[Violation](err); ok {
 		return fmt.Sprintf("%T %s", v, string(v))
@@ -341,6 +343,9 @@ func failureSignature(err error) string {
 	}
 	if d, ok := errors.AsType[Deadlock](err); ok {
 		return fmt.Sprintf("%T", d)
+	}
+	if p, ok := errors.AsType[ProgressError](err); ok {
+		return fmt.Sprintf("%T cycle=%v", p, p.CycleStart >= 0)
 	}
 	text := err.Error()
 	if p, ok := errors.AsType[*panicFailure](err); ok {

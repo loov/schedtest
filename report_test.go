@@ -307,6 +307,18 @@ func TestViolationText(t *testing.T) {
 	}
 }
 
+// TestProgressMatch ignores where a cycle starts, which a smaller input
+// moves, but tells a cycle from a path that stops.
+func TestProgressMatch(t *testing.T) {
+	f := &Failure{Cause: ProgressError{3}}
+	if !f.Matches(&Failure{Cause: ProgressError{1}}) {
+		t.Error("cycles at different steps differ")
+	}
+	if f.Matches(&Failure{Cause: ProgressError{-1}}) {
+		t.Error("a cycle matches a stopped path")
+	}
+}
+
 // TestOldSignature covers the old causes that the oldformat fixtures in
 // cmd/schedtest cannot produce.
 func TestOldSignature(t *testing.T) {
