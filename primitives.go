@@ -2,6 +2,10 @@ package schedtest
 
 // RWLockState is a copyable, writer-preferring lock for generated plans.
 // Each writer announces its intent before competing for exclusive access.
+// A pending writer also blocks readers that began waiting while an earlier
+// writer held the lock, which sync.RWMutex would admit first. A waiting
+// reader has done nothing visible, so a schedule where it arrives after
+// the writer reaches the same outcomes.
 type RWLockState struct {
 	Readers, Pending int
 	Writing          bool

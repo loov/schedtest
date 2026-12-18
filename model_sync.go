@@ -14,6 +14,12 @@ const (
 
 // ready checks whether the actor's pending synchronization operation can
 // proceed.
+//
+// A queued writer blocks every parked reader, even one that parked while
+// an earlier writer held the lock. Go admits such readers before the next
+// writer, but a parked reader has done nothing visible since it arrived, so
+// the schedule that parks it after the next writer reaches the same
+// outcomes. TestSemantics pins this.
 func (s *image) ready(t *thread) bool {
 	state := s.load(t.mutex)
 	switch t.variants {
