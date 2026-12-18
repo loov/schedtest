@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"go/types"
 	"slices"
+	"sort"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -42,7 +43,9 @@ func (v *Executor) mapWrite(addr, x int64, mask uint64) {
 }
 
 // entries reads the interned, sorted key/value pairs behind a map handle.
-// Updates replace the list so forks can share earlier versions.
+// Updates replace the list so forks can share earlier versions. Range
+// visits keys in this sorted order, never Go's randomized order, so a
+// program that depends on iteration order is checked with one order only.
 func (v *Executor) entries(addr int64) []int64 {
 	if addr == 0 {
 		return nil
@@ -50,23 +53,25 @@ func (v *Executor) entries(addr int64) []int64 {
 	return v.values[v.mapRead(addr, mapAll(addr))]
 }
 
-// find locates a key or its insertion point in a sorted entry list.
+// find locates a key or its insertion point in a sorted entry list. A nil
+// map has no entries, so its key type is never inspected. Maps that hold
+// entries have integer, string or boolean keys, checked at load.
 func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
-	kind := typ.Underlying().(*types.Basic).Info()
-	for i := 0; i < len(data); i += 2 {
-		x := data[i]
-		order := cmp.Compare(x, key)
-		if kind&types.IsString != 0 {
-			order = strings.Compare(v.text[x], v.text[key])
-		}
-		if kind&types.IsUnsigned != 0 {
-			order = cmp.Compare(uint64(x), uint64(key))
-		}
-		if order >= 0 {
-			return i, order == 0
-		}
+	if len(data) == 0 {
+		return 0, false
 	}
-	return len(data), false
+	kind := typ.Underlying().(*types.Basic).Info()
+	compare := func(x int64) int {
+		switch {
+		case kind&types.IsString != 0:
+			return strings.Compare(v.text[x], v.text[key])
+		case kind&types.IsUnsigned != 0:
+			return cmp.Compare(uint64(x), uint64(key))
+		}
+		return cmp.Compare(x, key)
+	}
+	i := sort.Search(len(data)/2, func(i int) bool { return compare(data[2*i]) >= 0 })
+	return 2 * i, i < len(data)/2 && compare(data[2*i]) == 0
 }
 
 // update copies the map's entries to insert or replace a key without changing
