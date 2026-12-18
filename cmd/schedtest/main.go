@@ -232,9 +232,12 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		argv = append(argv, "-cpuprofile", c.cpu, "-o", binary)
 	}
 	if c.overlay {
-		path, err := compiler.TestOverlay(target, overlay, c.compiled)
+		path, blocks, err := compiler.TestOverlay(target, overlay, c.compiled)
 		if err != nil {
 			return err
+		}
+		if c.compiled {
+			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", blocks)
 		}
 		if path != "" {
 			argv = append(argv, "-overlay="+path)
