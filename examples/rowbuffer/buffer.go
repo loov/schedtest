@@ -24,7 +24,8 @@ type Buffer struct {
 }
 
 // Write claims a column and fills it in row order, waiting for readers to free
-// space.
+// space. Call it from exactly two goroutines. A third call has no column to
+// claim and panics.
 func (b *Buffer) Write() {
 	b.mu.Lock()
 	column := b.writers

@@ -1,6 +1,7 @@
 package mailbox
 
 import (
+	"fmt"
 	"reflect"
 	"testing"
 
@@ -87,20 +88,26 @@ func compare[S comparable](t *testing.T, p schedtest.Plan[S]) {
 		states = append(states, s)
 		return nil
 	}
+	// Trace runs inside the search, so record the first mismatch and fail
+	// after Replay returns.
+	var mismatch error
 	p.Replay(t, schedtest.Options{Trace: func(path []schedtest.Choice) {
 		replayed = append(replayed, path)
-		if len(states) != len(path) {
-			t.Fatal(states, path)
+		if mismatch == nil && len(states) != len(path) {
+			mismatch = fmt.Errorf("%v: %d states for %d steps", path, len(states), len(path))
 		}
 		s := p.Initial
 		for j, c := range path {
 			s = p.Resume(s, c)
-			if s != states[j] {
-				t.Fatalf("after %v: got %+v, want %+v", path[:j+1], states[j], s)
+			if mismatch == nil && j < len(states) && s != states[j] {
+				mismatch = fmt.Errorf("after %v: got %+v, want %+v", path[:j+1], states[j], s)
 			}
 		}
 		states = states[:0]
 	}})
+	if mismatch != nil {
+		t.Fatal(mismatch)
+	}
 	if !reflect.DeepEqual(copied, replayed) {
 		t.Fatal(copied, replayed)
 	}

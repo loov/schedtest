@@ -155,9 +155,9 @@ func TestDeadlineRace(t *testing.T) {
 	}
 }
 
-// BenchmarkTransfer measures the search modes on a transfer that reuses a ring
-// slot.
-func BenchmarkTransfer(b *testing.B) {
+// BenchmarkInterruptible measures the search modes on the interruptible
+// transfer, which reuses a ring slot.
+func BenchmarkInterruptible(b *testing.B) {
 	m := newInterruptible()
 	m.Check = func(s interruptibleState) error { return check(s.World) }
 	for _, mode := range []string{"copy", "compact", "symmetry", "auto"} {

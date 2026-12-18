@@ -32,7 +32,7 @@ func JobResult(s *schedtest.Scenario) {
 	s.Invariant(func() bool { return len(outcomes) <= 1 })
 }
 
-// QueuedResult starts the waiter first, so it parks in the select
+// QueuedResult starts the waiter first, so it can park in the select
 // before the worker or the cancellation is ready.
 //
 //schedtest:queued
@@ -51,7 +51,10 @@ func QueuedResult(s *schedtest.Scenario) {
 	})
 	s.Go("worker", func(a *schedtest.Actor) { results <- 7; unread = len(results) })
 	s.Go("cancel", func(a *schedtest.Actor) { close(cancel) })
-	s.Invariant(func() bool { return got != 7 || unread <= 1 })
+	// A delivered value leaves the buffer. Otherwise the buffer holds what
+	// the worker saw after its send.
+	s.Invariant(func() bool { return got != 7 || len(results) == 0 })
+	s.Invariant(func() bool { return got == 7 || len(results) == unread })
 }
 
 // Stream sends three records through a one-slot buffer. The consumer

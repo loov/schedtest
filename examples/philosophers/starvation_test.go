@@ -78,12 +78,13 @@ func TestStarvation(t *testing.T) {
 	t.Run("search", func(t *testing.T) {
 		_, err := m.Explore(schedtest.Options{WeakFair: true})
 		cycle, ok := errors.AsType[schedtest.ProgressError](err)
-		if !ok || cycle.CycleStart < 0 {
+		failure, isFailure := errors.AsType[*schedtest.Failure](err)
+		if !ok || !isFailure || cycle.CycleStart < 0 {
 			t.Fatalf("expected a starvation cycle, got %v", err)
 		}
 		// If 0 were still thinking, the scheduler simply skipped a turn.
 		s := m.Initial
-		for _, c := range err.(*schedtest.Failure).Path[:cycle.CycleStart] {
+		for _, c := range failure.Path[:cycle.CycleStart] {
 			s = m.Resume(s, c)
 		}
 		if s[0] != hungry {

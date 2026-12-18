@@ -9,8 +9,10 @@ import (
 
 var expected = [rows][2]int{{10, 11}, {20, 21}, {30, 31}}
 
-// TestNative runs the original sync.Cond methods and delays the second writer
-// so a stop can catch both readers and writers asleep.
+// TestNative runs the original sync.Cond methods. The first writer fills the
+// ring and both readers wait for the missing column. Only the complete case
+// starts the second writer, so a cancellation or timeout finds the first
+// writer and both readers asleep.
 func TestNative(t *testing.T) {
 	for _, name := range []string{"complete", "cancelled", "timeout"} {
 		t.Run(name, func(t *testing.T) {
