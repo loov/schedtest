@@ -1,9 +1,14 @@
 // Command schedgen generates scheduling tests from Go declarations.
+//
+// The exit status is 0 on success, 1 when generation fails and 2 for a
+// usage error.
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -13,15 +18,27 @@ import (
 // main generates a test file or explains which declarations prevent
 // generation.
 func main() {
-	in := flag.String("in", ".", "Go file or package directory")
-	out := flag.String("out", "", "generated Go file (default "+compiler.DefaultOutput+" beside the input)")
-	explain := flag.Bool("explain", false, "check support and list generation blockers without writing")
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run parses args, generates or explains, and returns the exit status.
+func run(args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("schedgen", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	in := flags.String("in", ".", "Go file or package directory")
+	out := flags.String("out", "", "generated Go file (default "+compiler.DefaultOutput+" beside the input)")
+	explain := flags.Bool("explain", false, "check support and list generation blockers without writing")
 	var opts compiler.Options
-	flag.BoolVar(&opts.Tests, "tests", true, "include same-package test files")
-	flag.StringVar(&opts.State, "state", "", "comma-separated struct names for state encoders")
-	flag.StringVar(&opts.Omit, "omit", "", "comma-separated field paths to exclude from -state")
-	flag.StringVar(&opts.Native, "native", "", "wrap exported methods starting with sync.Mutex.Lock")
-	flag.Parse()
+	flags.BoolVar(&opts.Tests, "tests", true, "include same-package test files")
+	flags.StringVar(&opts.State, "state", "", "comma-separated struct names for state encoders")
+	flags.StringVar(&opts.Omit, "omit", "", "comma-separated field paths to exclude from -state")
+	flags.StringVar(&opts.Native, "native", "", "receiver type whose exported pointer methods starting with a sync.Mutex Lock get native wrappers")
+	if err := flags.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 	if *out == "" && !*explain {
 		dir := *in
 		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
@@ -29,21 +46,49 @@ func main() {
 		}
 		*out = filepath.Join(dir, compiler.DefaultOutput)
 	}
-	if flag.NArg() != 0 || *in == "" || *out != "" && filepath.Clean(*in) == filepath.Clean(*out) {
-		flag.Usage()
-		os.Exit(2)
+	if err := check(flags.Args(), *in, *out); err != nil {
+		fmt.Fprintln(stderr, "schedgen:", err)
+		flags.Usage()
+		return 2
 	}
 	if *explain {
 		report, err := opts.Explain(*in, *out)
-		fmt.Print(report)
+		fmt.Fprint(stdout, report)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
+			fmt.Fprintln(stderr, err)
+			return 1
 		}
-		return
+		return 0
 	}
 	if err := opts.Generate(*in, *out); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, err)
+		return 1
 	}
+	return 0
+}
+
+// check rejects positional arguments and an output that would replace the
+// input.
+func check(args []string, in, out string) error {
+	if len(args) != 0 {
+		return fmt.Errorf("unexpected arguments %q; use -in for the input", args)
+	}
+	if in == "" {
+		return errors.New("-in is empty")
+	}
+	if out == "" {
+		return nil
+	}
+	inAbs, err := filepath.Abs(in)
+	if err != nil {
+		return err
+	}
+	outAbs, err := filepath.Abs(out)
+	if err != nil {
+		return err
+	}
+	if inAbs == outAbs {
+		return fmt.Errorf("-out %s would replace the input", out)
+	}
+	return nil
 }
