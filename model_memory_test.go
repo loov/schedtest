@@ -32,7 +32,7 @@ func TestPageRollback(t *testing.T) {
 			n.store(i, 0)
 		}
 		n.commitPages()
-		if n.root != s.root {
+		if n.root != s.root || n.shift != s.shift {
 			t.Fatal("zero pages survived rollback")
 		}
 	}
@@ -392,5 +392,45 @@ func TestIteratorValues(t *testing.T) {
 	y := m.Resume(s, Choice{Actor: 0, Variant: 1})
 	if x != y {
 		t.Fatal("iterator kept stale map values", x, y)
+	}
+}
+
+// TestForkUnsealed checks that a fork cannot share uncommitted pages with
+// its parent.
+func TestForkUnsealed(t *testing.T) {
+	p := &program{pages: map[page]int64{}}
+	p.intern(page{})
+	s := &image{program: p, size: 64}
+	s.store(40, 1)
+	for name, fork := range map[string]func(){
+		"fork":      func() { s.fork(-1) },
+		"workspace": func() { new(workspace).fork(new(image), s) },
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error(name, "shared uncommitted writes")
+				}
+			}()
+			fork()
+		}()
+	}
+	s.commitPages()
+	n := s.fork(-1)
+	n.store(40, 2)
+	if s.load(40) != 1 {
+		t.Fatal("child write reached parent")
+	}
+}
+
+// TestWorkspaceForkPaged checks that a paged source does not leave the
+// destination's old flat buffer behind.
+func TestWorkspaceForkPaged(t *testing.T) {
+	p := &program{pages: map[page]int64{}}
+	p.intern(page{})
+	dst := &image{program: p, flat: make([]int64, 4)}
+	new(workspace).fork(dst, &image{program: p})
+	if dst.flat != nil {
+		t.Fatal("paged fork became flat")
 	}
 }

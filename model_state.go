@@ -189,6 +189,7 @@ func (s *image) fork(id int) *image {
 	if s.flat != nil {
 		return s.copyAll()
 	}
+	s.mustBeSealed()
 	n := *s
 	n.objects = slices.Clip(s.objects)
 	n.actors = slices.Clone(s.actors)
@@ -197,6 +198,15 @@ func (s *image) fork(id int) *image {
 	}
 	n.timers = slices.Clone(s.timers)
 	return &n
+}
+
+// mustBeSealed rejects copying an image with uncommitted page writes. The
+// copy would share the dirty pages and each side would see the other's
+// stores.
+func (s *image) mustBeSealed() {
+	if s.writes != nil {
+		panic("fork of an image with uncommitted writes")
+	}
 }
 
 // save retains only registers live across this gate. Different continuations

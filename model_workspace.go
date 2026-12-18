@@ -54,6 +54,9 @@ func (w *workspace) addLocal(depth int, locals []object, next object) []object {
 
 // restore expands a suspended thread's live registers into the workspace.
 func (w *workspace) restore(t *thread) {
+	if t.frameID == 0 && len(t.frames) > 0 {
+		panic("restore of a running thread")
+	}
 	w.frames = append(w.frames[:0], t.frames...)
 	w.stack = append(w.stack[:0], t.stack...)
 	t.frames, t.stack, t.frameID = w.frames, w.stack, 0
@@ -70,9 +73,17 @@ func (w *workspace) restore(t *thread) {
 // fork copies a small heap into the next depth's storage to avoid interning
 // pages that would live only until backtracking.
 func (w *workspace) fork(dst, src *image) {
+	if src.flat == nil {
+		src.mustBeSealed()
+	}
 	actors := append(dst.actors[:0], src.actors...)
 	timers := append(dst.timers[:0], src.timers...)
-	flat := append(dst.flat[:0], src.flat...)
+	// A paged source must not leave an empty flat heap in dst, which
+	// would switch it to the flat runner.
+	var flat []int64
+	if src.flat != nil {
+		flat = append(dst.flat[:0], src.flat...)
+	}
 	*dst = *src
 	dst.objects = slices.Clip(src.objects)
 	dst.actors, dst.timers, dst.flat = actors, timers, flat
