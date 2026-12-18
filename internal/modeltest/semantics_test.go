@@ -101,6 +101,39 @@ func fusedWriter(s *schedtest.Scenario) {
 	})
 }
 
+// queuedWriters parks a reader and a second writer behind the first writer.
+// Go admits the reader when the first writer unlocks, while the model keeps
+// it behind the queued writer. The reader shows nothing while parked, so the
+// model can always order its arrival after the second writer instead, and
+// both reach the same outcomes.
+func queuedWriters(s *schedtest.Scenario) {
+	var mu sync.RWMutex
+	var x int
+	s.Go("first", func(a *schedtest.Actor) {
+		mu.Lock()
+		x = 1
+		a.Step("first")
+		mu.Unlock()
+	})
+	s.Go("second", func(a *schedtest.Actor) {
+		mu.Lock()
+		x = 2
+		mu.Unlock()
+	})
+	s.Go("reader", func(a *schedtest.Actor) {
+		mu.RLock()
+		switch x {
+		case 0:
+			a.Step("out/read0")
+		case 1:
+			a.Step("out/read1")
+		default:
+			a.Step("out/read2")
+		}
+		mu.RUnlock()
+	})
+}
+
 // TestSemantics compares the interpreted outcomes of small scenarios with
 // the outcomes Go allows. Each case documents why Go reaches its outcomes.
 func TestSemantics(t *testing.T) {
@@ -109,8 +142,9 @@ func TestSemantics(t *testing.T) {
 		native bool
 		want   []string
 	}{
-		"fused send":   {fusedSend, true, []string{"", "received ", "default "}},
-		"fused writer": {fusedWriter, true, []string{"", "read0 ", "read1 "}},
+		"fused send":     {fusedSend, true, []string{"", "received ", "default "}},
+		"fused writer":   {fusedWriter, true, []string{"", "read0 ", "read1 "}},
+		"queued writers": {queuedWriters, false, []string{"read0 ", "read1 ", "read2 "}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := outcomes(t, tc.setup, tc.native)
