@@ -279,14 +279,12 @@ func (f *jobResultActor1Frame) Resume(w *jobResultWorld, variant int) {
 
 // jobResultActor2Frame holds a suspended actor. A negative PC marks completion.
 type jobResultActor2Frame struct {
-	PC        int
-	V0_result int
+	PC int8
 }
 
 // EncodeState appends the saved continuation to the state key.
 func (f *jobResultActor2Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
-	s.Int(f.V0_result)
 }
 
 // Offer reports the pending operation and its enabled choice count.
@@ -328,11 +326,14 @@ func (f *jobResultActor2Frame) Resume(w *jobResultWorld, variant int) {
 	if _, n := f.Offer(w); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
+	var t struct {
+		V0_result int
+	}
 	switch f.PC {
 	case 2:
 		if w.results.Closed || w.results.N > 0 {
 			if variant == 0 {
-				f.V0_result = w.results.receive()
+				t.V0_result = w.results.receive()
 				f.PC = 3
 				break
 			}
@@ -352,7 +353,7 @@ func (f *jobResultActor2Frame) Resume(w *jobResultWorld, variant int) {
 	for f.PC >= 0 {
 		switch f.PC {
 		case 3:
-			w.outcomes.append(f.V0_result)
+			w.outcomes.append(t.V0_result)
 			f.PC = -1
 		case 1:
 			w.outcomes.append(-1)
@@ -566,14 +567,12 @@ func encodeQueuedResultWorld(w *queuedResultWorld, s *schedtest.State) {
 
 // queuedResultActor0Frame holds a suspended actor. A negative PC marks completion.
 type queuedResultActor0Frame struct {
-	PC        int
-	V0_result int
+	PC int8
 }
 
 // EncodeState appends the saved continuation to the state key.
 func (f *queuedResultActor0Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
-	s.Int(f.V0_result)
 }
 
 // Offer reports the pending operation and its enabled choice count.
@@ -626,10 +625,13 @@ func (f *queuedResultActor0Frame) Resume(w *queuedResultWorld, id, variant int) 
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
+	var t struct {
+		V0_result int
+	}
 	switch f.PC {
 	case 2:
 		if w.results.Slots[id].Done {
-			f.V0_result = w.results.view().Take(id)
+			t.V0_result = w.results.view().Take(id)
 			f.PC = 3
 			break
 		}
@@ -640,7 +642,7 @@ func (f *queuedResultActor0Frame) Resume(w *queuedResultWorld, id, variant int) 
 		}
 		if w.results.view().CanReceive() {
 			if variant == 0 {
-				f.V0_result = w.results.view().Receive(w.cancelWait)
+				t.V0_result = w.results.view().Receive(w.cancelWait)
 				f.PC = 3
 				break
 			}
@@ -662,7 +664,7 @@ func (f *queuedResultActor0Frame) Resume(w *queuedResultWorld, id, variant int) 
 	for f.PC >= 0 {
 		switch f.PC {
 		case 3:
-			w.got = f.V0_result
+			w.got = t.V0_result
 			f.PC = -1
 		case 1:
 			w.got = -1
@@ -1214,7 +1216,6 @@ type streamActor1Frame struct {
 	PC        int
 	V0_first  int
 	V1_second int
-	V2_third  int
 }
 
 // EncodeState appends the saved continuation to the state key.
@@ -1222,7 +1223,6 @@ func (f *streamActor1Frame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
 	s.Int(f.V0_first)
 	s.Int(f.V1_second)
-	s.Int(f.V2_third)
 }
 
 // Offer reports the pending operation and its enabled choice count.
@@ -1300,6 +1300,9 @@ func (f *streamActor1Frame) Resume(w *streamWorld, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
+	var t struct {
+		V2_third int
+	}
 	switch f.PC {
 	case 5:
 		if w.ack.Slots[id].Done {
@@ -1318,13 +1321,13 @@ func (f *streamActor1Frame) Resume(w *streamWorld, id, variant int) {
 		return
 	case 2:
 		if w.records.Slots[id].Done {
-			f.V2_third = w.records.view().Take(id)
+			t.V2_third = w.records.view().Take(id)
 			f.PC = 1
 			break
 		}
 		if w.records.view().CanReceive() {
 			if variant == 0 {
-				f.V2_third = w.records.view().Receive(w.cancelWait)
+				t.V2_third = w.records.view().Receive(w.cancelWait)
 				f.PC = 1
 				break
 			}
@@ -1369,18 +1372,22 @@ func (f *streamActor1Frame) Resume(w *streamWorld, id, variant int) {
 		case 5:
 			f.V0_first = 0
 			f.V1_second = 0
-			f.V2_third = 0
 			return
 		case 1:
-			w.order = (((f.V0_first * 100) + (f.V1_second * 10)) + f.V2_third)
+			w.order = (((f.V0_first * 100) + (f.V1_second * 10)) + t.V2_third)
 			f.PC = 5
 		case 2:
 			return
 		case 3:
+			f.V1_second = 0
 			return
 		case 4:
+			f.V0_first = 0
+			f.V1_second = 0
 			return
 		case 0:
+			f.V0_first = 0
+			f.V1_second = 0
 			return
 		default:
 			return

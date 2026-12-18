@@ -228,9 +228,11 @@ func (i *instruction) read(v *operand) {
 func (i *instruction) analyze() {
 	i.live = map[string]bool{}
 	if i.invoke != nil {
-		if i.invoke.op != token.ASSIGN && i.invoke.op != token.DEFINE {
-			for _, v := range i.invoke.results {
+		for _, v := range i.invoke.results {
+			if i.invoke.op != token.ASSIGN && i.invoke.op != token.DEFINE {
 				i.read(v)
+			} else {
+				i.defs = append(i.defs, v.name)
 			}
 		}
 		for _, v := range i.invoke.args {
@@ -240,7 +242,10 @@ func (i *instruction) analyze() {
 	i.read(i.condition)
 	i.read(i.rhs)
 	for _, c := range i.cases {
-		i.read(c.value)
+		// A receive writes its target only when that case fires.
+		if c.method == "send" {
+			i.read(c.value)
+		}
 	}
 	if i.target == nil {
 		return
@@ -253,7 +258,7 @@ func (i *instruction) analyze() {
 	if dst.kind == shared {
 		i.write = dst.name
 	} else {
-		i.def = dst.name
+		i.defs = append(i.defs, dst.name)
 	}
 	if i.op != token.ASSIGN || i.appendValue {
 		i.read(dst)

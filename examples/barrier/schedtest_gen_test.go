@@ -106,14 +106,12 @@ func (f *poolWorkFrame) Resume(w *poolSnapshot, id, variant int) {
 
 // poolReportFrame holds a suspended actor. A negative PC marks completion.
 type poolReportFrame struct {
-	PC   int
-	V0_n int64
+	PC int8
 }
 
 // EncodeState appends the saved continuation to the state key.
 func (f *poolReportFrame) EncodeState(s *schedtest.State) {
 	s.Int(int(f.PC))
-	s.Uint64(uint64(f.V0_n))
 }
 
 // Run waits for each operation to become ready before resuming the actor.
@@ -152,9 +150,12 @@ func (f *poolReportFrame) Resume(w *poolSnapshot, id, variant int) {
 	if _, n := f.Offer(w, id); variant < 0 || variant >= n {
 		panic("invalid variant")
 	}
+	var t struct {
+		V0_n int64
+	}
 	switch f.PC {
 	case 2:
-		f.V0_n = w.processed.Load()
+		t.V0_n = w.processed.Load()
 		f.PC = 1
 	case 3:
 		w.stats.AcquireWrite()
@@ -171,7 +172,7 @@ func (f *poolReportFrame) Resume(w *poolSnapshot, id, variant int) {
 			w.stats.Unlock()
 			f.PC = -1
 		case 1:
-			w.reported = int(f.V0_n)
+			w.reported = int(t.V0_n)
 			f.PC = 5
 		case 2:
 			return

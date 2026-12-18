@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"slices"
 )
 
 // gate reports whether the scheduler can suspend the actor at this
@@ -21,23 +22,27 @@ func (p *program) liveness() {
 	for changed := true; changed; {
 		changed = false
 		for _, i := range p.code {
-			merge := func(pc int) {
+			merge := func(pc int, defs []string) {
 				if pc < 0 {
 					return
 				}
 				for name := range p.code[pc].live {
-					if name != i.def && !i.live[name] {
+					if !slices.Contains(defs, name) && !i.live[name] {
 						i.live[name] = true
 						changed = true
 					}
 				}
 			}
-			merge(i.next)
+			merge(i.next, i.defs)
 			for _, c := range i.cases {
-				merge(c.next)
+				var defs []string
+				if c.method == "receive" && c.value != nil && c.value.kind == private {
+					defs = []string{c.value.name}
+				}
+				merge(c.next, defs)
 			}
 			if i.condition != nil {
-				merge(i.other)
+				merge(i.other, i.defs)
 			}
 		}
 	}
@@ -49,6 +54,9 @@ func (p *program) liveness() {
 			}
 		}
 	}
+	// Case operands render with the frame set: a receive target need not be
+	// live at its own gate.
+	p.frame = keep
 	locals := p.locals
 	p.locals = nil
 	for _, v := range locals {

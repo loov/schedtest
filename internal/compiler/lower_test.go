@@ -45,3 +45,56 @@ func TestUserUnlockMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestAssignedResultsEndLiveness checks that a local overwritten by an atomic
+// result or a receive is not saved across the gate before the write.
+func TestAssignedResultsEndLiveness(t *testing.T) {
+	for _, tt := range []struct {
+		src  string
+		dead int
+	}{{`package demo
+ import "github.com/loov/schedtest"
+ type World struct{ Count int }
+ //schedtest:atomic
+ func (w *World) get() int { return w.Count }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ a.Step("start")
+ x := 1
+ for x > 0 {
+ a.Step("one")
+ x = w.get()
+ a.Step("two")
+ w.Count = x
+ }
+ }
+ `, 2}, {`package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Run(s *schedtest.Scenario){
+ ch := make(chan int, 2)
+ var seen int
+ s.Go("send", func(a *schedtest.Actor){ ch <- 1; ch <- 0 })
+ s.Go("recv", func(a *schedtest.Actor){
+ a.Step("start")
+ x := 1
+ for x > 0 {
+ a.Step("one")
+ x = <-ch
+ a.Step("two")
+ seen = x
+ }
+ })
+ s.Invariant(func() bool { return seen >= 0 })
+ }
+ `, 4}} {
+		code, err := compile("actor.go", []byte(tt.src))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// x is dead at every gate between its last read and the write.
+		if bytes.Count(code, []byte("f.V0_x = 0")) != tt.dead {
+			t.Error(string(code))
+		}
+	}
+}
