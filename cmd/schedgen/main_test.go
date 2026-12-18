@@ -6,6 +6,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -100,4 +101,54 @@ func TestFill(t *testing.T){
 	}
 	run(dir, "build", ".")
 	run(dir, "test", ".")
+}
+
+// TestRun checks usage errors, -explain and the refusal to overwrite a file
+// that schedgen did not generate.
+func TestRun(t *testing.T) {
+	t.Setenv("GOFLAGS", "-mod=mod")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for name, data := range map[string]string{
+		"go.mod":            fmt.Sprintf("module example.test/box\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root),
+		"box.go":            "package box\nimport \"sync\"\ntype Box struct{ mu sync.Mutex; n int }\nfunc (b *Box) Put(){ b.mu.Lock(); defer b.mu.Unlock(); b.n++ }\n",
+		"box_sched_test.go": "package box\n//schedtest:scenario Fill Box.Put*2\n",
+	} {
+		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		args       []string
+		code       int
+		stdout     string
+		stderr     string
+		unexpected string
+	}{
+		{args: []string{"-h"}, code: 0, stderr: "-native"},
+		{args: []string{"box.go"}, code: 2, stderr: "unexpected arguments"},
+		{args: []string{"-in", ""}, code: 2, stderr: "-in is empty"},
+		{args: []string{"-in", "box.go", "-out", filepath.Join(dir, "box.go")}, code: 2, stderr: "would replace the input"},
+		{args: []string{"-explain"}, code: 0, stdout: "selects Box.Put"},
+	} {
+		var stdout, stderr bytes.Buffer
+		code := run(tc.args, &stdout, &stderr)
+		if code != tc.code || !strings.Contains(stdout.String(), tc.stdout) || !strings.Contains(stderr.String(), tc.stderr) {
+			t.Errorf("%q: status %d\nstdout: %s\nstderr: %s", tc.args, code, &stdout, &stderr)
+		}
+	}
+	if _, err := os.Stat(compiler.DefaultOutput); !os.IsNotExist(err) {
+		t.Fatal("-explain wrote a file", err)
+	}
+	if err := os.WriteFile(compiler.DefaultOutput, []byte("package box\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var stderr bytes.Buffer
+	if code := run(nil, io.Discard, &stderr); code != 1 || !strings.Contains(stderr.String(), "refusing to overwrite") {
+		t.Fatalf("status %d: %s", code, &stderr)
+	}
 }
