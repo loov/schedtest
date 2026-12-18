@@ -165,3 +165,36 @@ func BenchmarkHashActors(b *testing.B) {
 		})
 	}
 }
+
+// TestStateRejectsBadAdd checks that Add panics on an omitted path that
+// names no field and on a uintptr, which usually holds an address.
+func TestStateRejectsBadAdd(t *testing.T) {
+	type reader struct{ wake chan int }
+	type queue struct{ readers []reader }
+	for _, tc := range []struct {
+		name string
+		add  func(*State)
+		want string
+	}{
+		{"typo", func(s *State) { s.Add("q", queue{}, "readers[].wkae") }, `omitted path "readers[].wkae"`},
+		{"missing elem", func(s *State) { s.Add("q", queue{}, "readers.wake") }, `omitted path "readers.wake"`},
+		{"elements", func(s *State) { s.Add("q", queue{}, "readers[]") }, `omitted path "readers[]"`},
+		{"uintptr", func(s *State) { s.Add("p", struct{ addr uintptr }{}) }, "p.addr (uintptr)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				if got := fmt.Sprint(recover()); !strings.Contains(got, tc.want) {
+					t.Fatalf("got %q, want %q", got, tc.want)
+				}
+			}()
+			r := Run{State: tc.add}
+			r.hash()
+		})
+	}
+	// Valid paths into nested slices and the value itself still work.
+	r := Run{State: func(s *State) {
+		s.Add("q", queue{readers: []reader{{wake: nil}}}, "readers[].wake")
+		s.Add("r", []reader{}, "[].wake")
+	}}
+	r.hash()
+}
