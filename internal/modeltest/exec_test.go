@@ -165,3 +165,22 @@ func TestOperatorSemantics(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestFloatRejected checks that floating-point arithmetic and constants fail
+// at load rather than computing on raw words.
+func TestFloatRejected(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("float", func(a *schedtest.Actor) {
+			x := 0.5
+			if a.Choose("x", 2) == 1 {
+				x = 2.5
+			}
+			if x*1.5 > 1 {
+				a.Step("big")
+			}
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "floating-point") {
+		t.Fatalf("expected load error, got %v", err)
+	}
+}
