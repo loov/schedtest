@@ -77,8 +77,12 @@ func compareThreads(a, b thread) int {
 		cmp.Compare(a.wake, b.wake), cmp.Compare(boolWord(a.started), boolWord(b.started)))
 }
 
-// reductions groups actors only when their initial continuations match within
-// the same Group. A live actor index distinguishes their registers.
+// reductions installs the access sets used by partial order reduction and
+// the strongest symmetry the scenario allows. A Lanes declaration takes over
+// symmetry, and dynamic goroutines rule it out. Otherwise actors merge only
+// when their initial continuations match within the same Group, since a
+// live actor index distinguishes their registers. When symmetry is limited
+// or unavailable, symmetryReason says why for Explain and Explore.
 func (p *program) reductions(m *Machine[ModelState]) {
 	m.Access = func(state ModelState, id int) Access {
 		p.mu.Lock()
