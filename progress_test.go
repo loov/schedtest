@@ -309,3 +309,18 @@ func TestFairReplayCost(t *testing.T) {
 		t.Fatalf("%d offers for %d steps", calls, steps)
 	}
 }
+
+// TestProgressBudget fails loudly if a budget ever stops the progress
+// search, instead of truncating the parent's path.
+func TestProgressBudget(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer:      func(s, i int) (string, int) { return "step", 1 },
+		Resume:     func(s int, c Choice) int { return min(s+1, 3) },
+		Eventually: func(s int) bool { return false },
+	}
+	x := traversal[int]{machine: m, opts: Options{MaxRuns: 1, MaxSteps: 10}, stats: Stats{Runs: 1}, seen: map[int]struct{}{}}
+	err := x.progress(false)
+	if _, isPanic := errors.AsType[*panicFailure](err); err == nil || isPanic || x.stats.Complete {
+		t.Fatal(err)
+	}
+}
