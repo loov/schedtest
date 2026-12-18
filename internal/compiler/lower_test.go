@@ -98,3 +98,26 @@ func TestAssignedResultsEndLiveness(t *testing.T) {
 		}
 	}
 }
+
+// TestNamedArrayField checks that indexing a field of a named array type
+// lowers like an unnamed array.
+func TestNamedArrayField(t *testing.T) {
+	for _, body := range []string{"w.Values[n] = 1", "cell := &w.Values[n]; *cell = 1"} {
+		code, err := compile("actor.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type Row [2]int
+ type Buffer struct{ Values Row; Next int }
+ //schedtest:actor
+ func Put(a *schedtest.Actor,w *Buffer){
+ a.Step("start")
+ n := w.Next
+ a.Step("store")
+ `+body+`
+ }
+ //schedtest:scenario Queue Put*2
+ `))
+		if err != nil || !bytes.Contains(code, []byte("w.Values[")) {
+			t.Error(body, err)
+		}
+	}
+}

@@ -111,13 +111,13 @@ func (p *program) expr(x ast.Expr) *operand {
 			v.op = token.LPAREN
 			v.name = e.Fun.(*ast.Ident).Name
 			v.x = p.expr(e.Args[0])
-			if _, ok := v.x.typ.(*types.Chan); ok && v.name == "len" && !p.queued {
+			if _, ok := v.x.typ.Underlying().(*types.Chan); ok && v.name == "len" && !p.queued {
 				p.fail(e, "len of channel can observe a native handoff and is unsupported")
 			}
 			return v
 		}
 	case *ast.IndexExpr:
-		switch p.info.TypeOf(e.X).(type) {
+		switch p.info.TypeOf(e.X).Underlying().(type) {
 		case *types.Array, *types.Slice:
 			v.op = token.LBRACK
 			v.x = p.expr(e.X)
@@ -127,7 +127,7 @@ func (p *program) expr(x ast.Expr) *operand {
 			}
 		}
 	case *ast.BinaryExpr:
-		if _, ok := p.info.TypeOf(e.X).(*types.Chan); ok {
+		if _, ok := p.info.TypeOf(e.X).Underlying().(*types.Chan); ok {
 			p.fail(e, "channel identity comparisons are unsupported")
 		}
 		v.op = e.Op
@@ -186,8 +186,8 @@ func (v *operand) render(frame map[string]bool) string {
 		return x + "." + v.name
 	}
 	if v.op == token.LPAREN {
-		_, channel := v.x.typ.(*types.Chan)
-		if _, ok := v.x.typ.(*types.Slice); ok || channel {
+		_, channel := v.x.typ.Underlying().(*types.Chan)
+		if _, ok := v.x.typ.Underlying().(*types.Slice); ok || channel {
 			if v.name == "len" {
 				return x + ".N"
 			}
@@ -200,7 +200,7 @@ func (v *operand) render(frame map[string]bool) string {
 	}
 	y := v.y.render(frame)
 	if v.op == token.LBRACK {
-		if _, ok := v.x.typ.(*types.Slice); ok {
+		if _, ok := v.x.typ.Underlying().(*types.Slice); ok {
 			x += ".Data[:" + x + ".N]"
 		}
 		return x + "[" + y + "]"

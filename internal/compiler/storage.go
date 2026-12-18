@@ -51,7 +51,11 @@ func (p *program) allocate(x *ast.AssignStmt) {
 		return 0
 	}
 	a := allocation{field: id.Name, typ: fmt.Sprintf("%sStorage%d", p.world, len(p.allocations))}
-	switch t := p.info.TypeOf(call).(type) {
+	var typ types.Type
+	if t := p.info.TypeOf(call); t != nil {
+		typ = t.Underlying()
+	}
+	switch t := typ.(type) {
 	case *types.Chan:
 		if !scalar(t.Elem()) || !p.queued && len(call.Args) != 2 {
 			p.fail(call, "expected buffered scalar channel")
