@@ -10,7 +10,11 @@ import (
 // Nudge. Bytes counts snapshot bytes before hashing, excluding the contents
 // of nested frames and fragments. Use a new Profile for each search.
 type Profile struct {
-	Setups, Replayed, Checks, Snapshots, Bytes int
+	Setups    int // runs started, each restarting the test from the beginning
+	Replayed  int // steps re-executed to reach the start of a new branch
+	Checks    int // calls to the Run.Check invariant
+	Snapshots int // states encoded for the visited table or audit
+	Bytes     int // total encoded snapshot bytes
 }
 
 // encoding holds the digest policy and exact snapshot IDs shared across one
