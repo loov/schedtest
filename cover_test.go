@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -140,4 +141,28 @@ func TestCoverageAfterReduction(t *testing.T) {
 	if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "right alone") {
 		t.Fatal(err)
 	}
+}
+
+// TestCheckpointCoverConcurrent checks that concurrent searches on one
+// checkpoint get the in-use error instead of racing on its coverage. Run
+// it with -race.
+func TestCheckpointCoverConcurrent(t *testing.T) {
+	m, err := Compile(coverExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cp := &Checkpoint{ID: "goals"}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 50 {
+				_, err := m.Explore(Options{Checkpoint: cp, MaxRuns: 1})
+				if err != nil && !strings.Contains(err.Error(), "in use") {
+					t.Error(err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

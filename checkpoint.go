@@ -135,6 +135,9 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	config := fmt.Sprintf("%T/%d/%d/%d/%t/%t/%d/", x.machine.Initial, x.machine.Actors, x.opts.MaxSteps, x.opts.Seed, x.opts.Coverage, x.opts.Exhaustive, limit) + c.key(&x.machine.Initial, -1)
 	if c.Version == 0 {
 		cp.data = frontier{Version: 2, ID: cp.ID, Config: config, Machine: x.machine.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
+		for _, g := range x.machine.goals {
+			cp.data.Goals = append(cp.data.Goals, g.name)
+		}
 		if c.Machine != 0 {
 			c.Process = checkpointProcess
 		}
