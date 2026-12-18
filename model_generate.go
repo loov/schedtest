@@ -36,7 +36,14 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 	visitScenarios(pkg, func(fn *ssa.Function) {
 		// The selected test reports preflight errors and unsupported
 		// code, so one such scenario must not drop the others' blocks.
-		defer func() { _ = recover() }()
+		// Any other panic is a bug and fails the generation.
+		defer func() {
+			if e := recover(); e != nil {
+				if _, ok := e.(limitation); !ok {
+					panic(e)
+				}
+			}
+		}()
 		a, err := analyze(fn, ModelConfig{})
 		if err != nil {
 			return
