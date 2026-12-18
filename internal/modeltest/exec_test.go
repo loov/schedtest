@@ -354,3 +354,19 @@ func TestModelLimitKinds(t *testing.T) {
 		})
 	}
 }
+
+func applyInt(f func(int) string, n int) string { return f(n) }
+
+// TestIntrinsicFunctionValue checks that a model intrinsic used as a
+// function value is rejected when the model loads. The interpreter runs
+// intrinsics only as the callee of a call, defer or go statement.
+func TestIntrinsicFunctionValue(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("a", func(a *schedtest.Actor) {
+			a.Step(applyInt(strconv.Itoa, a.Choose("n", 2)))
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "strconv.Itoa") || !strings.Contains(err.Error(), "function value") {
+		t.Fatalf("expected load error for strconv.Itoa as a function value, got %v", err)
+	}
+}

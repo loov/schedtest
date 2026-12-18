@@ -228,6 +228,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						visit(target, path)
 						continue
 					}
+					// The interpreter dispatches intrinsics by the static
+					// callee, so a function value would reach no handler.
+					if call, ok := ins.(ssa.CallInstruction); !ok || call.Common().StaticCallee() != target {
+						report("unsupported function value " + name)
+						continue
+					}
 					if strings.HasPrefix(name, "atomic.") {
 						continue
 					}
