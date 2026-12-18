@@ -9,7 +9,8 @@ import (
 )
 
 // Error nodes have identity. Store the message, a signed child count
-// (negative for Join) and links to the underlying errors.
+// (negative for Join, whose message is built from the children when read)
+// and links to the underlying errors.
 const errorTag int64 = -2 * stackBase
 
 // newError allocates a distinct error node and uses a negative child count for
@@ -43,8 +44,17 @@ func (v *Executor) errorText(x int64) string {
 	case 0:
 		panic("nil error")
 	}
-	if x < errorTag {
-		return v.text[v.Load(errorTag-x)]
+	if kindOf(x) == wordError {
+		a := errorTag - x
+		if n := v.Load(a + 1); n < 0 {
+			// errors.Join reads the text when asked, as Go does.
+			parts := make([]string, -n)
+			for i := range parts {
+				parts[i] = v.errorText(v.Load(a + 2 + int64(i)))
+			}
+			return strings.Join(parts, "\n")
+		}
+		return v.text[v.Load(a)]
 	}
 	if v.isErrno(x) {
 		return syscall.Errno(v.values[-stackBase-x][1]).Error()
@@ -88,7 +98,8 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 	panic("unsupported method " + name + " of a built-in error")
 }
 
-// errorIs searches the wrapped error tree for the target identity.
+// errorIs searches the wrapped error tree for the target identity. A custom
+// error without Is or Unwrap matches only itself.
 func (v *Executor) errorIs(err, target int64) bool {
 	if err == target {
 		return true
@@ -96,23 +107,31 @@ func (v *Executor) errorIs(err, target int64) bool {
 	if err == 0 || target == 0 {
 		return false
 	}
-	if err >= errorTag {
-		if err < -stackBase {
-			if v.isErrno(err) && v.isErrno(target) {
-				return false
+	switch kindOf(err) {
+	case wordError:
+		a := errorTag - err
+		n := v.Load(a + 1)
+		for i := range max(n, -n) {
+			if v.errorIs(v.Load(a+2+i), target) {
+				return true
 			}
-			panic("custom error matching is unsupported")
 		}
-		return false
-	}
-	a := errorTag - err
-	n := v.Load(a + 1)
-	for i := range max(n, -n) {
-		if v.errorIs(v.Load(a+2+i), target) {
-			return true
+	case wordBox:
+		if v.isErrno(err) && v.isErrno(target) {
+			return false
+		}
+		if customUnwrap(v.dynamicType(err), "Is") {
+			panic("custom error matching is unsupported")
 		}
 	}
 	return false
+}
+
+// customUnwrap reports whether a Go error type has a matching method the
+// model cannot call.
+func customUnwrap(t types.Type, match string) bool {
+	methods := types.NewMethodSet(t)
+	return methods.Lookup(nil, match) != nil || methods.Lookup(nil, "Unwrap") != nil
 }
 
 // combineErrors models errors.Join and the single-%w form of fmt.Errorf.
@@ -125,21 +144,23 @@ func (v *Executor) combineErrors(name string, args []ssa.Value) int64 {
 			panic("fmt.Errorf requires a single %w")
 		}
 		x := v.Load(base)
-		msg := before + v.errorText(x) + after
+		text := "%!w(<nil>)"
+		if x != 0 {
+			text = v.errorText(x)
+		}
+		msg := before + text + after
 		return v.newError(v.str(msg), false, []int64{x})
 	}
-	var parts []string
 	var children []int64
 	for i := range n {
 		if x := v.Load(base + i); x != 0 {
-			parts = append(parts, v.errorText(x))
 			children = append(children, x)
 		}
 	}
 	if len(children) == 0 {
 		return 0
 	}
-	return v.newError(v.str(strings.Join(parts, "\n")), true, children)
+	return v.newError(0, true, children)
 }
 
 // errorAs follows modeled error chains and assigns the first matching value.
@@ -147,7 +168,7 @@ func (v *Executor) errorAs(err, target int64) bool {
 	if err == 0 {
 		return false
 	}
-	if target >= -stackBase || target <= errorTag {
+	if kindOf(target) != wordBox {
 		panic("errors.As requires a pointer")
 	}
 	box := v.values[-stackBase-target]
@@ -156,35 +177,38 @@ func (v *Executor) errorAs(err, target int64) bool {
 		panic("errors.As requires a non-nil pointer")
 	}
 	t := ptr.Elem()
-	_, iface := t.Underlying().(*types.Interface)
-	if !iface && !types.Implements(t, types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+	if !types.IsInterface(t) && !types.Implements(t, stringError.(*types.Interface)) {
 		panic("invalid errors.As target")
 	}
-	if iface && types.AssignableTo(types.Universe.Lookup("error").Type(), t) {
-		v.Store(box[1], err)
+	return v.as(err, box[1], t)
+}
+
+// as assigns err or the first error in its tree whose dynamic type is
+// assignable to t.
+func (v *Executor) as(err, dst int64, t types.Type) bool {
+	if err == 0 {
+		return false
+	}
+	typ := v.dynamicType(err)
+	if types.AssignableTo(typ, t) {
+		if types.IsInterface(t) {
+			v.Store(dst, err)
+		} else {
+			v.write(dst, width(t), v.values[-stackBase-err][1])
+		}
 		return true
 	}
-	if err < errorTag {
+	switch kindOf(err) {
+	case wordError:
 		a := errorTag - err
 		n := v.Load(a + 1)
 		for i := range max(n, -n) {
-			if v.errorAs(v.Load(a+2+i), target) {
+			if v.as(v.Load(a+2+i), dst, t) {
 				return true
 			}
 		}
-	} else if err < -stackBase {
-		value := v.values[-stackBase-err]
-		typ := v.tables[value[0]-1].typ
-		if types.AssignableTo(typ, t) {
-			if iface {
-				v.Store(box[1], err)
-			} else {
-				v.write(box[1], width(t), value[1])
-			}
-			return true
-		}
-		methods := types.NewMethodSet(typ)
-		if methods.Lookup(nil, "As") != nil || methods.Lookup(nil, "Unwrap") != nil {
+	case wordBox:
+		if customUnwrap(typ, "As") {
 			panic("custom error traversal is unsupported")
 		}
 	}

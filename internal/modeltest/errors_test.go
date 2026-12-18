@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -54,4 +57,56 @@ func TestReplacementReceiver(t *testing.T) {
 			}
 		})
 	}, schedtest.Options{})
+}
+
+// plainError has neither Is nor Unwrap, so matching uses equality only.
+type plainError struct{ code int }
+
+func (e *plainError) Error() string { return "plain" }
+
+// TestErrorMatching checks errors.Is and errors.As against custom and
+// wrapped errors.
+func TestErrorMatching(t *testing.T) {
+	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			var none error
+			if e := fmt.Errorf("x: %w", none); e.Error() != "x: %!w(<nil>)" || errors.Unwrap(e) != nil {
+				panic("nil %w")
+			}
+			plain := &plainError{1}
+			if errors.Is(plain, io.EOF) || !errors.Is(plain, plain) {
+				panic("plain Is")
+			}
+			var u interface{ Unwrap() error }
+			if !errors.As(fmt.Errorf("a: %w", errors.New("b")), &u) || u.Unwrap().Error() != "b" {
+				panic("As wrap node")
+			}
+			var p *plainError
+			if !errors.As(errors.Join(io.EOF, &plainError{2}), &p) || p.code != 2 {
+				panic("As plain")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+// TestErrnoMatching checks errno text, errors.Is and errors.As through a
+// wrapper.
+func TestErrnoMatching(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			wrapped := fmt.Errorf("read: %w", syscall.ECONNRESET)
+			var errno syscall.Errno
+			if !errors.As(wrapped, &errno) || errno != syscall.ECONNRESET || !errors.Is(wrapped, syscall.ECONNRESET) || errors.Is(wrapped, syscall.EPIPE) {
+				panic("errno match")
+			}
+			a.Fatalf("%v", wrapped)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if want := "read: " + syscall.ECONNRESET.Error(); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want %q, got %v", want, err)
+	}
 }
