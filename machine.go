@@ -482,9 +482,6 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			c = Choice{Actor: -1, Delay: d}
 			count = 1
 		} else {
-			if x.opts.Symmetry && x.machine.Representative != nil && !x.machine.Representative(state, actor) {
-				continue
-			}
 			c.Actor = actor
 			c.Label, count = x.machine.Offer(state, actor)
 		}
@@ -494,7 +491,12 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 		if count == 0 {
 			continue
 		}
+		// An enabled actor makes this state an inner node even when
+		// symmetry leaves its moves to a representative.
 		leaf = false
+		if c.Actor >= 0 && x.opts.Symmetry && x.machine.Representative != nil && !x.machine.Representative(state, actor) {
+			continue
+		}
 		if sleep&(1<<actor) != 0 {
 			continue
 		}
