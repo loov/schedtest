@@ -1,0 +1,22 @@
+version: "2"
+linters:
+  default: none
+  enable:
+    - copyloopvar
+    - errorlint
+    - predeclared
+  settings:
+    errorlint:
+      errorf: false
+      asserts: false
+      comparison: true
+  exclusions:
+    rules:
+      # Tests check exact sentinel identity on purpose, as io contracts
+      # require io.EOF itself.
+      - path: _test\.go
+        linters:
+          - errorlint
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
