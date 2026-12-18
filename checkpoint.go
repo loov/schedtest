@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/gob"
 	"fmt"
+	"sync/atomic"
 )
 
 // Interpreted machine numbers start over in each process.
@@ -12,10 +13,20 @@ var checkpointProcess = rand.Text()
 
 // Checkpoint saves an unfinished serial search. Use an ID that identifies
 // the model, checks and configuration. To continue, reuse the checkpoint
-// with a fresh time or path budget. Only one search may use it at a time.
+// with a fresh time or path budget. Only one search may use it at a time;
+// a second concurrent search returns an error.
+//
+// A checkpoint of a generated or hand-written Machine can be saved with
+// MarshalBinary and resumed in another process. A checkpoint of an
+// interpreted scenario resumes only with the same machine in the process
+// that saved it, because its visited states use that machine's IDs.
+//
+// Each search reports Runs and Steps for its own chunk, but Stats.States
+// counts every state visited since the checkpoint started.
 type Checkpoint struct {
 	ID   string
 	data frontier
+	busy atomic.Bool
 }
 
 // frontier holds the serialized search stack, visited states and choice counts
@@ -66,6 +77,11 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&d); err != nil {
 		return err
 	}
+	if d.Version == 0 && d.ID == "" {
+		// Saved before its first search.
+		c.data = frontier{}
+		return nil
+	}
 	if d.Version != 2 || c.ID == "" || d.ID != c.ID || d.Hits == nil || d.Seen == nil {
 		return fmt.Errorf("schedtest: incompatible checkpoint")
 	}
@@ -92,16 +108,25 @@ func (c *campaign[S]) key(s *S, last int) string {
 	return string(c.scratch.buf)
 }
 
-// budget starts or resumes a serial search. A failed traversal leaves its
-// checkpoint unusable.
-func (x *traversal[S]) budget() (err error) {
-	defer catchPanic(&err)
+// openCheckpoint claims the search's checkpoint and checks that this search
+// can resume it. It runs before the traversal so misuse is reported as an
+// error, not as a model failure.
+func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	cp := x.opts.Checkpoint
 	if cp == nil {
 		cp = &Checkpoint{ID: "temporary"}
 	} else if cp.ID == "" {
-		return fmt.Errorf("schedtest: checkpoint requires a model ID")
+		return nil, fmt.Errorf("schedtest: checkpoint requires a model ID")
 	}
+	if !cp.busy.CompareAndSwap(false, true) {
+		return nil, fmt.Errorf("schedtest: checkpoint %q is in use by another search", cp.ID)
+	}
+	defer func() {
+		if err != nil {
+			cp.busy.Store(false)
+		}
+	}()
+	defer catchPanic(&err)
 	c := campaign[S]{traversal: x, frontier: &cp.data}
 	limit := -1
 	if x.opts.PreemptionBound != nil {
@@ -114,15 +139,25 @@ func (x *traversal[S]) budget() (err error) {
 			c.Process = checkpointProcess
 		}
 	} else if c.Config != config || c.ID != cp.ID {
-		return fmt.Errorf("schedtest: checkpoint configuration changed")
+		return nil, fmt.Errorf("schedtest: checkpoint configuration changed")
 	} else if c.Machine != x.machine.instance || c.Machine != 0 && c.Process != checkpointProcess {
 		// Interpreted scenarios key visited states by IDs that only the
 		// saving machine can interpret.
-		return fmt.Errorf("schedtest: checkpoint belongs to another compiled machine; resume with the machine that saved it")
+		return nil, fmt.Errorf("schedtest: checkpoint belongs to another compiled machine; resume with the machine that saved it")
 	}
 	if c.Failed {
-		return fmt.Errorf("schedtest: cannot resume a failed checkpoint")
+		return nil, fmt.Errorf("schedtest: cannot resume a failed checkpoint")
 	}
+	return cp, nil
+}
+
+// budget continues a serial search from a checkpoint claimed by
+// openCheckpoint and releases it. A failed traversal leaves the checkpoint
+// unusable.
+func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
+	defer cp.busy.Store(false)
+	defer catchPanic(&err)
+	c := campaign[S]{traversal: x, frontier: &cp.data}
 	if !c.Completed {
 		// A panic can leave a branch half explored. Allow
 		// resumption only after the visit returns.
@@ -131,7 +166,7 @@ func (x *traversal[S]) budget() (err error) {
 		c.Failed = err != nil
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil
-	x.stats.BoundComplete = limit >= 0 && c.Completed && err == nil
+	x.stats.BoundComplete = x.opts.PreemptionBound != nil && *x.opts.PreemptionBound >= 0 && c.Completed && err == nil
 	x.stats.States = len(c.Seen)
 	return err
 }
