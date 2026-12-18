@@ -8,6 +8,10 @@ package command
 // cannot know the import path. cmd/schedtest replaces it with the import
 // path before saving the record, so saved failure files always hold an
 // import path.
+//
+// OldCause is the cause in the format earlier releases recorded, so
+// cmd/schedtest can still match their failure files. It is not saved.
 type Record struct {
 	Package, Test, Schedule, Cause string
+	OldCause                       string `json:",omitempty"`
 }

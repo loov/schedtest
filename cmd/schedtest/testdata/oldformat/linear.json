@@ -1,0 +1,6 @@
+{
+  "Package": "example.test/oldformat",
+  "Test": "TestLinear",
+  "Schedule": "0",
+  "Cause": "*fmt.wrapError invariant failed at history is not linearizable: no eligible call matches\n  call 0 (1) returned 2, expected 1"
+}

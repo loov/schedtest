@@ -3,7 +3,9 @@ package schedtest
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
@@ -46,13 +48,46 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 			t.Error(e)
 		}
 	}()
-	cause := failureSignature(f.Cause)
+	cause, old := failureSignature(f.Cause), oldSignature(f.Cause)
 	if f.script != nil {
 		cause = f.script.context + ": " + cause
+		old = f.script.context + ": " + old
 	}
-	if e = json.NewEncoder(file).Encode(command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause}); e != nil {
+	if e = json.NewEncoder(file).Encode(command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause, OldCause: old}); e != nil {
 		t.Error(e)
 	}
+}
+
+// oldSignature is the cause recorded before failureSignature dropped
+// wrapped detail and deadlocked actors. Failure files saved then hold it,
+// with the error text of that release. A violation always read "invariant
+// failed at", a native deadlock named the last step with "at", a stopped
+// progress path did not mention stuttering, and model limitations were
+// faults. testdata/oldformat in cmd/schedtest holds
+// records from that release.
+func oldSignature(err error) string {
+	text := err.Error()
+	if p, ok := errors.AsType[*panicFailure](err); ok {
+		text = strings.TrimSuffix(text, "\n"+p.stack)
+		// Actor.Fatal panics with the violation's text.
+		text = strings.Replace(text, "panic: invariant failed: ", "panic: invariant failed at ", 1)
+	}
+	if v, ok := errors.AsType[Violation](err); ok {
+		text = strings.Replace(text, v.Error(), "invariant failed at "+string(v), 1)
+	}
+	if d, ok := errors.AsType[Deadlock](err); ok {
+		blocked := d.Error()
+		text = strings.Replace(text, blocked+" in a native wait before its first step", blocked+` at ""`, 1)
+		text = strings.Replace(text, blocked+" in a native wait after ", blocked+" at ", 1)
+	}
+	if p, ok := errors.AsType[ProgressError](err); ok && p.CycleStart < 0 {
+		text = strings.Replace(text, p.Error(), "eventual condition unmet at terminal state", 1)
+	}
+	name := fmt.Sprintf("%T", err)
+	if name == fmt.Sprintf("%T", Limitation("")) {
+		name = fmt.Sprintf("%T", Fault(""))
+	}
+	return name + " " + text
 }
 
 // commandOptions applies the command's replay schedule unless the test

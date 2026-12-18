@@ -359,3 +359,56 @@ func TestPredicate(t *testing.T) {
 		}
 	}
 }
+
+// TestOldCause checks that a failure file saved before deadlocks dropped
+// their actor from the recorded cause still reproduces.
+func TestOldCause(t *testing.T) {
+	module(t, "oldcause", map[string]string{
+		"model_test.go": `package example
+ import("testing";"github.com/loov/schedtest")
+ func TestStuck(t *testing.T){schedtest.Machine[int]{Actors:1,
+ Offer:func(s,_ int)(string,int){if s==0{return "step",1};return "",0},
+ Resume:func(int,schedtest.Choice)int{return 1},
+ Terminal:func(int)error{return schedtest.Deadlock(0)}}.Search(t,schedtest.Options{})}`,
+	})
+	if err := run([]string{"explore", "."}); exitCode(err) != 1 {
+		t.Fatal("expected test failure", err)
+	}
+	f := load(t, "failure.json")
+	f.Cause = "schedtest.Deadlock deadlock: actor 0 is blocked"
+	data, err := json.Marshal(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("old.json", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"replay", "-out", "replayed.json", "old.json"}); exitCode(err) != 1 {
+		t.Fatal("expected reproduced failure", err)
+	}
+	if got := load(t, "replayed.json"); got.Cause != "schedtest.Deadlock" {
+		t.Fatalf("replayed %+v", got)
+	}
+}
+
+// TestOldFormat replays failure files written by the release before
+// failure signatures changed. testdata/oldformat holds the test file they
+// came from.
+func TestOldFormat(t *testing.T) {
+	dir, err := filepath.Abs("testdata/oldformat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := os.ReadFile(filepath.Join(dir, "old_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	module(t, "oldformat", map[string]string{"old_test.go": string(source)})
+	for _, name := range []string{"fatal", "nativedeadlock", "linear", "reference", "progress", "cycle"} {
+		t.Run(name, func(t *testing.T) {
+			if err := run([]string{"replay", filepath.Join(dir, name+".json")}); exitCode(err) != 1 {
+				t.Fatal("expected reproduced failure", err)
+			}
+		})
+	}
+}

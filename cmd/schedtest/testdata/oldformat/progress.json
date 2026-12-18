@@ -1,0 +1,6 @@
+{
+  "Package": "example.test/oldformat",
+  "Test": "TestProgress",
+  "Schedule": "0",
+  "Cause": "schedtest.ProgressError eventual condition unmet at terminal state"
+}

@@ -278,7 +278,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	chosen := -1
 	for i, f := range records {
-		if replay == nil || f.Test == replay.Test && f.Package == replay.Package && f.Cause == replay.Cause {
+		if replay == nil || f.Test == replay.Test && f.Package == replay.Package && (f.Cause == replay.Cause || f.OldCause == replay.Cause) {
 			chosen = i
 			break
 		}
@@ -295,6 +295,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		return result
 	}
 	f := records[chosen]
+	f.OldCause = ""
 	if c.out != "" {
 		if err := save(c.out, f); err != nil {
 			return err
