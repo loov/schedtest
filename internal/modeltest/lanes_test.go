@@ -584,3 +584,36 @@ func TestLaneConfigError(t *testing.T) {
 		}
 	}
 }
+
+// lockedSlot holds a mutex inside lane-owned storage.
+type lockedSlot struct {
+	mu sync.Mutex
+	n  int
+}
+
+// TestLaneMutexKey merges workers blocked on the mutex in their own slot.
+// The key has to use the slot offset instead of the raw address.
+func TestLaneMutexKey(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]lockedSlot, 3)
+		for id := range worker(3) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				for range 2 {
+					a.Step("work")
+					slots[id].mu.Lock()
+					slots[id].n++
+					slots[id].mu.Unlock()
+				}
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
+	// Keys that used raw addresses kept 99 of the 215 states.
+	if full := m.Search(t, schedtest.Options{}); got.States*3 > full.States {
+		t.Fatal(got, full)
+	}
+}

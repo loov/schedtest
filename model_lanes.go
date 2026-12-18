@@ -260,6 +260,39 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 	return check(f.fn, regs)
 }
 
+// lane returns the lane whose column slot holds addr, or -1 for other
+// memory.
+func (l *lanes) lane(addr int64) int {
+	for _, c := range l.columns {
+		if addr >= c.base && addr < c.base+int64(l.n)*c.size {
+			return int((addr - c.base) / c.size)
+		}
+	}
+	return -1
+}
+
+// local maps an address in a column slot of lane index to the same offset
+// in lane zero, so equivalent lanes share a key. Other addresses are
+// returned unchanged.
+func (l *lanes) local(addr int64, index int) int64 {
+	for _, c := range l.columns {
+		if addr >= c.base && addr < c.base+int64(l.n)*c.size && (addr-c.base)/c.size == int64(index) {
+			return c.base + (addr-c.base)%c.size
+		}
+	}
+	return addr
+}
+
+// waitAddress maps the mutex, condition or signal an actor waits on like
+// local. One in another lane's slot would stay an absolute address that
+// does not move with the lanes, so it is a laneError.
+func (l *lanes) waitAddress(addr int64, index int) int64 {
+	if owner := l.lane(addr); owner >= 0 && owner != index {
+		panic(laneError(fmt.Sprintf("actor %d waits on another lane", index)))
+	}
+	return l.local(addr, index)
+}
+
 // laneError reports a Lanes declaration that the actors break at run time.
 // The search returns it as a configuration error instead of a failing
 // schedule, because the schedule is valid without symmetry.
@@ -292,13 +325,11 @@ func (p *program) relative(t thread, index int) int64 {
 				if x != 0 && x == l.captures[index] {
 					f.regs[i] = l.captures[0]
 				}
-				for _, c := range l.columns {
-					if x >= c.base && x < c.base+int64(l.n)*c.size {
-						if (x-c.base)/c.size != int64(index) {
-							panic(laneError(fmt.Sprintf("actor %d points into another lane", index)))
-						}
-						f.regs[i] = c.base + (x-c.base)%c.size
+				if owner := l.lane(x); owner >= 0 {
+					if owner != index {
+						panic(laneError(fmt.Sprintf("actor %d points into another lane", index)))
 					}
+					f.regs[i] = l.local(x, index)
 				}
 			}
 			if l.id != nil && types.Identical(f.types[i], l.id) {
@@ -319,7 +350,9 @@ func (s *image) laneKey(index int) int64 {
 	l := s.indexed
 	t := s.actors[l.first+index]
 	var buf [24]int64
-	values := append(buf[:0], s.relative(t, index), boolWord(t.started), t.wake, s.str(t.gate), t.mutex, t.cond, t.signal, int64(t.variants))
+	// A mutex or condition in the actor's own slot moves with it.
+	values := append(buf[:0], s.relative(t, index), boolWord(t.started), t.wake, s.str(t.gate),
+		l.waitAddress(t.mutex, index), l.waitAddress(t.cond, index), l.waitAddress(t.signal, index), int64(t.variants))
 	for _, column := range l.columns {
 		for j := range column.size {
 			values = append(values, s.load(column.base+int64(index)*column.size+j))
