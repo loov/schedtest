@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"maps"
+	"math"
 )
 
 // verify compares a finite value search with exhaustive execution.
@@ -18,8 +19,8 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	run := func(opts Options) (outcomes, Stats, error) {
 		reached := make(map[Snapshot]bool)
 		terminal := make(map[Snapshot]bool)
-		copy := m
-		copy.Terminal = func(s Snapshot) error {
+		probe := m
+		probe.Terminal = func(s Snapshot) error {
 			terminal[s] = true
 			if m.Terminal != nil {
 				return m.Terminal(s)
@@ -27,7 +28,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 			return nil
 		}
 		if opts.Reduction != ReductionEntry {
-			copy.Check = func(s Snapshot) error {
+			probe.Check = func(s Snapshot) error {
 				reached[s] = true
 				if m.Check != nil {
 					return m.Check(s)
@@ -35,13 +36,21 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 				return nil
 			}
 		}
-		st, err := copy.Explore(opts)
+		st, err := probe.Explore(opts)
 		return outcomes{reached, terminal}, st, err
 	}
 	full, _, baseline := run(Options{MaxSteps: o.MaxSteps, Exhaustive: true})
+	if baseline != nil && m.cyclic(o.MaxSteps) {
+		return Stats{}, fmt.Errorf("schedtest: verification requires an acyclic state space")
+	}
 	var result Stats
 	var failure error
 	check := func(name string, opts Options) error {
+		// Skip reductions the machine cannot run, such as any
+		// reduction with transition checks.
+		if name != "selected" && m.validate(opts) != nil {
+			return nil
+		}
 		got, st, err := run(opts)
 		if name == "selected" {
 			result, failure = st, err
@@ -103,31 +112,58 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		return result, err
 	}
 	if o.Reduction == ReductionNone && !o.Symmetry && !o.Compact {
-		if m.Mutation != nil && len(m.goals) == 0 {
-			if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
-				return result, err
-			}
+		if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
+			return result, err
 		}
+		// Only the selected search reports to the callbacks.
 		o.Trace = nil
 		o.OnCover = nil
-		if m.Access != nil && (m.Delay == nil || m.ClockAccess != nil) && m.Actors <= 64 {
-			o.Reduction = ReductionPartialOrder
-			if err := check("partial order", o); err != nil {
-				return result, err
-			}
-			o.Reduction = ReductionNone
+		o.Storage = nil
+		o.Reduction = ReductionPartialOrder
+		if err := check("partial order", o); err != nil {
+			return result, err
 		}
-		if m.Actors <= 64 {
-			if err := check("dynamic order", Options{Reduction: ReductionDynamicOrder, MaxSteps: o.MaxSteps}); err != nil {
-				return result, err
-			}
+		o.Reduction = ReductionNone
+		if err := check("dynamic order", Options{Reduction: ReductionDynamicOrder, MaxSteps: o.MaxSteps}); err != nil {
+			return result, err
 		}
-		if m.Canonical != nil && len(m.goals) == 0 {
-			o.Symmetry = true
-			if err := check("symmetry", o); err != nil {
-				return result, err
-			}
+		o.Symmetry = true
+		if err := check("symmetry", o); err != nil {
+			return result, err
 		}
 	}
 	return result, failure
+}
+
+// cyclic reports whether a merged search reaches a state from itself. Then
+// the exhaustive reference cannot finish and would blame the reduction.
+func (m Machine[Snapshot]) cyclic(maxSteps int) bool {
+	g := &StateGraph{Limit: math.MaxInt}
+	m.Check, m.CheckTransition, m.Terminal = nil, nil, nil
+	m.Explore(Options{MaxSteps: maxSteps, Graph: g})
+	// Remove nodes without incoming edges until only cycles remain.
+	in := make([]int, g.states)
+	out := make([][]int, g.states)
+	for _, e := range g.edges {
+		in[e.to]++
+		out[e.from] = append(out[e.from], e.to)
+	}
+	var ready []int
+	for n, k := range in {
+		if k == 0 {
+			ready = append(ready, n)
+		}
+	}
+	removed := 0
+	for len(ready) > 0 {
+		n := ready[len(ready)-1]
+		ready = ready[:len(ready)-1]
+		removed++
+		for _, to := range out[n] {
+			if in[to]--; in[to] == 0 {
+				ready = append(ready, to)
+			}
+		}
+	}
+	return removed < g.states
 }

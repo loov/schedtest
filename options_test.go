@@ -43,3 +43,37 @@ func TestExplainWorkers(t *testing.T) {
 		t.Error(mode)
 	}
 }
+
+// TestVerifyTransitionChecks checks that verification skips reductions that
+// cannot run with transition checks instead of reporting a mismatch.
+func TestVerifyTransitionChecks(t *testing.T) {
+	m := twoWriters()
+	m.CheckTransition = func(a [2]int, c Choice, b [2]int) error { return nil }
+	if st, err := m.Explore(Options{Verify: true}); err != nil || !st.Complete {
+		t.Fatal(st, err)
+	}
+}
+
+// TestVerifyCycle checks that verification names a cyclic state space as the
+// reason the exhaustive reference failed.
+func TestVerifyCycle(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer:  func(s, i int) (string, int) { return "x", 1 },
+		Resume: func(s int, c Choice) int { return (s + 1) % 2 }}
+	_, err := m.Explore(Options{Verify: true, MaxSteps: 10})
+	if err == nil || !strings.Contains(err.Error(), "acyclic") {
+		t.Fatal(err)
+	}
+}
+
+// TestVerifyStorageOnce checks that the storage callback reports only the
+// selected search, not the reference or the extra reductions.
+func TestVerifyStorageOnce(t *testing.T) {
+	m := twoWriters()
+	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
+	m.StorageBytes = func() int64 { return 0 }
+	calls := 0
+	if _, err := m.Explore(Options{Verify: true, Storage: func(StorageStats) { calls++ }}); err != nil || calls != 1 {
+		t.Fatal(calls, err)
+	}
+}
