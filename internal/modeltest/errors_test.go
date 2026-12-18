@@ -99,7 +99,7 @@ func TestErrnoMatching(t *testing.T) {
 			if !errors.As(wrapped, &errno) || errno != syscall.ECONNRESET || !errors.Is(wrapped, syscall.ECONNRESET) || errors.Is(wrapped, syscall.EPIPE) {
 				panic("errno match")
 			}
-			a.Fatalf("%v", wrapped)
+			a.Fatalf("%s", wrapped.Error())
 		})
 	})
 	if err != nil {
@@ -107,6 +107,25 @@ func TestErrnoMatching(t *testing.T) {
 	}
 	_, err = m.Explore(schedtest.Options{})
 	if want := "read: " + syscall.ECONNRESET.Error(); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want %q, got %v", want, err)
+	}
+}
+
+// TestNilValueMethod checks that calling a value method through a nil
+// pointer panics like Go does.
+func TestNilValueMethod(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			var p *syscall.Errno
+			var e error = p
+			a.Fatalf("%s", e.Error())
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if want := "value method syscall.Errno.Error called using nil *Errno pointer"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want %q, got %v", want, err)
 	}
 }

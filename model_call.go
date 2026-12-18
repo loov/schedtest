@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"go/constant"
 	"go/types"
 	"path/filepath"
 	"strconv"
@@ -391,6 +392,16 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 			}
 		}
 		return y
+	case "ssa:wrapnilchk":
+		// A pointer wrapper for a value method checks its receiver. The
+		// other arguments name the type and method for the panic.
+		p := v.eval(x)
+		if p == 0 {
+			typ := constant.StringVal(args[1].(*ssa.Const).Value)
+			short := typ[strings.LastIndexByte(typ, '.')+1:]
+			panic(fmt.Sprintf("value method %s.%s called using nil *%s pointer", typ, constant.StringVal(args[2].(*ssa.Const).Value), short))
+		}
+		return p
 	}
 	panic(limitation("unsupported builtin " + name))
 }
