@@ -2,21 +2,54 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/command"
 )
+
+// module changes to a new module that requires this checkout and writes
+// files into it.
+func module(t *testing.T, name string, files map[string]string) {
+	t.Helper()
+	t.Setenv("GOFLAGS", "-mod=mod")
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	files["go.mod"] = fmt.Sprintf("module example.test/%s\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", name, root)
+	for path, body := range files {
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// load reads a failure record written by the command.
+func load(t *testing.T, path string) command.Record {
+	t.Helper()
+	var f command.Record
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
 
 // TestWorkflow exercises failure capture, replay and minimization through the
 // command line.
 func TestWorkflow(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	root, _ := filepath.Abs("../..")
-	dir := t.TempDir()
-	t.Chdir(dir)
-	for file, body := range map[string]string{
-		"go.mod": "module example.test/cli\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+	module(t, "cli", map[string]string{
 		"model_test.go": `package example
  import("testing";"github.com/loov/schedtest")
  //schedtest:scenario
@@ -29,24 +62,27 @@ func TestWorkflow(t *testing.T) {
  }
  func TestLost(t *testing.T){newLost().Test(t, schedtest.Options{})}
  func TestPanics(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){panic("broken")})},schedtest.Options{})}
- func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}`,
-	} {
-		if err := os.WriteFile(file, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
+ func TestOther(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}
+ func TestShort(t *testing.T){if testing.Short(){t.Fatal("short")}}`,
+	})
+	// TestLost and TestPanics both fail. The saved record must not depend
+	// on which test binary wrote its report first.
+	if err := run([]string{"explore", "./..."}); exitCode(err) != 1 {
+		t.Fatal("expected test failure", err)
 	}
-	if err := run([]string{"explore", "-run", "TestLost", "./..."}); err == nil {
-		t.Fatal("expected test failure")
+	original := load(t, "failure.json")
+	if original.Schedule != "1,0" || original.Test != "TestLost" || original.Package != "example.test/cli" {
+		t.Fatalf("%+v", original)
 	}
+	// A second run must refuse before it runs the tests and loses the record.
+	if err := run([]string{"explore", "-run", "TestLost", "."}); err == nil || !strings.Contains(err.Error(), "choose a new path with -out") {
+		t.Fatal("expected refusal to overwrite failure.json", err)
+	}
+	// Reports saved before Violation moved to schedtest use its old package name.
 	data, err := os.ReadFile("failure.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var result struct{ Schedule, Test string }
-	if json.Unmarshal(data, &result) != nil || result.Schedule != "1,0" || result.Test != "TestLost" {
-		t.Fatal(string(data))
-	}
-	// Reports saved before Violation moved to schedtest use its old package name.
 	legacy := strings.Replace(string(data), "schedtest.Violation ", "scheduler.Violation ", 1)
 	if legacy == string(data) {
 		t.Fatal(string(data))
@@ -54,39 +90,113 @@ func TestWorkflow(t *testing.T) {
 	if err := os.WriteFile("failure.json", []byte(legacy), 0600); err != nil {
 		t.Fatal(err)
 	}
-	for _, mode := range []string{"replay", "minimize"} {
-		if err := run([]string{mode, "failure.json"}); err == nil {
-			t.Fatal("expected test failure")
-		}
+	if err := run([]string{"replay", "-out", "replayed.json", "failure.json"}); exitCode(err) != 1 {
+		t.Fatal("expected reproduced failure", err)
+	}
+	if got := load(t, "replayed.json"); got != original {
+		t.Fatalf("replayed %+v, want %+v", got, original)
+	}
+	if err := run([]string{"minimize", "failure.json"}); exitCode(err) != 1 {
+		t.Fatal("expected reproduced failure", err)
+	}
+	if got := load(t, "minimized.json"); got.Test != original.Test || got.Package != original.Package || got.Cause != original.Cause || got.Schedule == "" {
+		t.Fatalf("minimized %+v, want %+v", got, original)
+	}
+	// The initial state passes, so the recorded failure cannot reproduce.
+	if err := os.WriteFile("stale.json", []byte(strings.Replace(string(data), `"1,0"`, `"[]"`, 1)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"replay", "stale.json"}); exitCode(err) != statusNotReproduced {
+		t.Fatal("expected a failure that does not reproduce", err)
 	}
 	for _, args := range [][]string{{"explore", "-out", "panic.json", "-run", "TestPanics", "."}, {"minimize", "-out", "panic-min.json", "panic.json"}} {
-		if err := run(args); err == nil {
-			t.Fatal("expected panic")
+		if err := run(args); exitCode(err) != 1 {
+			t.Fatal("expected panic", err)
 		}
 	}
-	if _, err := os.Stat("panic-min.json"); err != nil {
+	if got := load(t, "panic-min.json"); got.Test != "TestPanics" {
+		t.Fatalf("%+v", got)
+	}
+	// Arguments after -- reach go test.
+	if err := run([]string{"explore", "-run", "TestShort", "-out", "short.json", "."}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat("minimized.json"); err != nil {
-		t.Fatal(err)
+	if err := run([]string{"explore", "-run", "TestShort", "-out", "short.json", ".", "--", "-short"}); exitCode(err) != 1 {
+		t.Fatal("expected -short to reach the test", err)
 	}
 	if _, err := os.Stat("schedtest_gen_test.go"); !os.IsNotExist(err) {
 		t.Fatal("exploration wrote a generated file", err)
 	}
 }
 
+// TestUsage checks that command line mistakes exit with status 2 before
+// running anything, and that flags of other commands are rejected.
+func TestUsage(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, tc := range []struct {
+		args []string
+		code int
+	}{
+		{nil, 2},
+		{[]string{"-h"}, 0},
+		{[]string{"explore", "-h"}, 0},
+		{[]string{"bogus"}, 2},
+		{[]string{"explore", "a", "b"}, 2},
+		{[]string{"replay"}, 2},
+		{[]string{"minimize", "a.json", "b.json"}, 2},
+		{[]string{"replay", "-run", "x", "f.json"}, 2},
+		{[]string{"explore", "-cpu", "x.out", "."}, 2},
+		{[]string{"explore", "-native", "Box", "."}, 2},
+		{[]string{"explain", "-out", "x.json"}, 2},
+		{[]string{"explain", ".", "--", "-v"}, 2},
+		{[]string{"explore", "-compiled", "-overlay=false", "."}, 2},
+		{[]string{"profile", "./..."}, 2},
+		{[]string{"replay", "missing.json"}, 1},
+	} {
+		if err := run(tc.args); exitCode(err) != tc.code {
+			t.Errorf("%q: got %v (status %d), want status %d", tc.args, err, exitCode(err), tc.code)
+		}
+	}
+}
+
+// TestProfile checks that profile writes a new CPU profile and refuses to
+// replace one.
+func TestProfile(t *testing.T) {
+	module(t, "profile", map[string]string{
+		"p_test.go": `package p
+import ("testing";"github.com/loov/schedtest")
+func TestPass(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("ok",func(a *schedtest.Actor){})},schedtest.Options{})}`,
+	})
+	if err := run([]string{"profile", "-cpu", "p.cpu", "."}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("p.cpu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"profile", "-cpu", "p.cpu", "."}); err == nil || !strings.Contains(err.Error(), "choose a new path with -cpu") {
+		t.Fatal("expected refusal to overwrite the profile", err)
+	}
+}
+
+// TestExplain checks that explain reports on a package with a scenario.
+func TestExplain(t *testing.T) {
+	module(t, "explain", map[string]string{
+		"box.go":      "package box\nimport \"sync\"\ntype Box struct{ mu sync.Mutex; n int }\nfunc (b *Box) Put(){ b.mu.Lock(); defer b.mu.Unlock(); b.n++ }\n",
+		"box_test.go": "package box\n//schedtest:scenario Fill Box.Put*2\n",
+	})
+	if err := run([]string{"explain"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"explain", "./missing"}); exitCode(err) != 1 {
+		t.Fatal("expected a missing package error", err)
+	}
+}
+
 // TestOverlayPackages checks that each package gets its own generated tests
 // without changing the source files.
 func TestOverlayPackages(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(t.TempDir())
 	const stale = "// Code generated by schedgen. DO NOT EDIT.\npackage box\nvar _ = stale\n"
-	for name, data := range map[string]string{
-		"go.mod": "module example.test/overlay\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+	module(t, "overlay", map[string]string{
 		"box.go": `package box
 import "sync"
 type Box struct{ mu sync.Mutex; n int }
@@ -108,14 +218,7 @@ func TestSingle(t *testing.T){newSingle().Test(t, schedtest.Options{})}
 import "testing"
 func TestLiteral(t *testing.T){ t.Log("//schedtest:scenario") }
 `,
-	} {
-		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	if err := run([]string{"explore", "./..."}); err != nil {
 		t.Fatal(err)
 	}
@@ -136,12 +239,6 @@ func TestLiteral(t *testing.T){ t.Log("//schedtest:scenario") }
 // TestNativeOverlay checks that a wrapped native call evaluates its arguments
 // once and exposes the expected gates.
 func TestNativeOverlay(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(t.TempDir())
 	const source = `package box
 import ("testing"; st "github.com/loov/schedtest")
 //schedtest:native
@@ -161,18 +258,13 @@ func TestBox(t *testing.T) {
 	}, st.Options{Exact:true})
 	if gates!=2 || seen!=3 { t.Fatalf("gates=%d seen=%d",gates,seen) }
 }`
-	for path, body := range map[string]string{
-		"go.mod":      "module example.test/overlay\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+	module(t, "native", map[string]string{
 		"box_test.go": source,
 		"box.go": `package box
 import "sync"
 type Box struct{ mu sync.Mutex; n int }
 func (b *Box) Add(n int) int {b.mu.Lock();defer b.mu.Unlock();b.n+=n;return b.n}`,
-	} {
-		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	if err := run([]string{"explore", "."}); err != nil {
 		t.Fatal(err)
 	}
@@ -184,14 +276,7 @@ func (b *Box) Add(n int) int {b.mu.Lock();defer b.mu.Unlock();b.n+=n;return b.n}
 // TestCompiledOverlay checks that compiled blocks are available in the overlay
 // and can be disabled for comparison.
 func TestCompiledOverlay(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(t.TempDir())
-	files := map[string]string{
-		"go.mod": "module example.test/blocks\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n",
+	module(t, "blocks", map[string]string{
 		"blocks_test.go": `package blocks
 import (
  "testing"
@@ -214,12 +299,7 @@ func TestBlocks(t *testing.T){
  if err!=nil || other.CompiledBlocks!=0 {t.Fatal(err,other.CompiledBlocks)}
  if m.Search(t,schedtest.Options{})!=other.Search(t,schedtest.Options{}) {t.Fatal("different schedules")}
 }`,
-	}
-	for path, body := range files {
-		if err := os.WriteFile(path, []byte(body), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	})
 	if err := run([]string{"explore", "-compiled", "."}); err != nil {
 		t.Fatal(err)
 	}
@@ -228,17 +308,9 @@ func TestBlocks(t *testing.T){
 	}
 }
 
+// TestScriptReports checks that script failures are saved and replayed with
+// the script context in the cause.
 func TestScriptReports(t *testing.T) {
-	t.Setenv("GOFLAGS", "-mod=mod")
-	root, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(t.TempDir())
-	module := "module example.test/script\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + root + "\n"
-	if err := os.WriteFile("go.mod", []byte(module), 0600); err != nil {
-		t.Fatal(err)
-	}
 	const source = `package example
 import ("testing";"github.com/loov/schedtest")
 func TestPredicate(t *testing.T) {
@@ -256,9 +328,7 @@ func TestPredicate(t *testing.T) {
    })
  }
 }`
-	if err := os.WriteFile("script_test.go", []byte(source), 0600); err != nil {
-		t.Fatal(err)
-	}
+	module(t, "script", map[string]string{"script_test.go": source})
 	type record struct{ Test, Schedule, Cause string }
 	for name, want := range map[string]string{"initial": "[]", "after": "0"} {
 		var original record

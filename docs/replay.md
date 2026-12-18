@@ -122,9 +122,15 @@ schedtest minimize -out shorter.json counter.json
 `explore` runs `go test -count=1 -v` and accepts a package pattern such
 as `./...`. A failing test with a recorded schedule produces a JSON
 report with the package, test name, schedule and cause. The default name
-is `failure.json`. Choose a fresh filename. Only replay trusted reports
-from the same checkout. They select which test to run and can contain
-private values.
+is `failure.json`. The runner refuses to start when the `-out` or `-cpu`
+file already exists. If several tests fail, it saves the first by
+package, test name and cause, and prints the others with their replay
+flags. Only replay trusted reports from the same checkout. A report
+selects which test to run and can contain private values.
+
+Each command accepts only its own flags. Run `schedtest explore -h` to
+list them. Arguments after `--` go to `go test`, for example
+`schedtest explore ./... -- -timeout=1h`.
 
 For [test scenarios](schedgen.md), the runner generates a temporary
 `schedtest_gen_test.go` through a Go build overlay. Exploration, replay,
@@ -135,7 +141,10 @@ also runs on test files marked `//schedtest:native`. Use `-overlay=false`
 to run the files on disk. Tests on the [interpreted runner](model.md) load
 their source directly and need no overlay.
 
-A reproduced failure still exits nonzero. For scripts, `minimize`
+The exit status is 0 when the tests pass and 1 when they fail or the
+runner cannot start them. `replay` and `minimize` exit with 1 when the
+recorded failure reproduces and with 3 when the test ran without it.
+Usage errors exit with 2. For scripts, `minimize`
 replays and saves the original path. Removing steps could bypass
 the commands and predicates that define the regression.
 

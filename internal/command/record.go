@@ -3,6 +3,11 @@ package command
 
 // Record identifies the failing test, the schedule that reached it and the
 // failure to expect on replay.
+//
+// A test binary writes Package as the directory it ran in, because it
+// cannot know the import path. cmd/schedtest replaces it with the import
+// path before saving the record, so saved failure files always hold an
+// import path.
 type Record struct {
 	Package, Test, Schedule, Cause string
 }
