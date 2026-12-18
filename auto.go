@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"reflect"
+	"runtime"
 )
 
 // Explain describes the engine and optimization selected for these options.
@@ -14,6 +15,16 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 			return "symmetry unavailable: " + m.symmetryReason
 		}
 		mode += ", " + m.symmetryReason
+	}
+	if err := m.validate(o); err != nil {
+		return "invalid options: " + err.Error()
+	}
+	if o.Workers > 1 && o.Schedule == "" {
+		if o.MaxRuns > 0 {
+			mode += ", serial because MaxRuns limits the paths"
+		} else {
+			mode += fmt.Sprintf(", %d workers", min(o.Workers, runtime.GOMAXPROCS(0)))
+		}
 	}
 	if !o.Auto {
 		return mode
@@ -87,17 +98,27 @@ func (m *Machine[Snapshot]) autoMode(o *Options) string {
 	if m.Actors < 4 {
 		threshold *= 8
 	}
-	mode := "copied states with exact equality"
-	switch {
-	case o.Workers <= 1 && m.Mutation != nil && o.Audit:
-		o.Compact = true
-		return "compact search for rollback audit"
-	case o.Workers <= 1 && m.Mutation != nil && size >= threshold:
-		o.Compact = true
-		mode = "compact search"
-	case m.Access != nil && m.Delay == nil && m.Actors >= 2 && m.Actors <= 64 && writes < 50:
-		o.Reduction = ReductionPartialOrder
-		mode = "partial order using declared dependencies"
+	// Each candidate must pass the same validation as Explore, so an
+	// explicit option such as MaxBytes rules a mode out instead of
+	// failing the search.
+	if m.Mutation != nil && (o.Audit || size >= threshold) {
+		c := *o
+		c.Compact = true
+		if m.validate(c) == nil {
+			*o = c
+			if o.Audit {
+				return "compact search for rollback audit"
+			}
+			return "compact search"
+		}
 	}
-	return mode
+	if m.Access != nil && m.Delay == nil && m.Actors >= 2 && writes < 50 {
+		c := *o
+		c.Reduction = ReductionPartialOrder
+		if m.validate(c) == nil {
+			*o = c
+			return "partial order using declared dependencies"
+		}
+	}
+	return "copied states with exact equality"
 }

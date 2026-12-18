@@ -126,9 +126,13 @@ func checkMode[S comparable](t *testing.T, m Machine[S], want string) {
 }
 
 // TestAutoConstraints checks that explicit options constrain automatic search
-// selection.
+// selection and that Explore accepts every selected mode.
 func TestAutoConstraints(t *testing.T) {
-	m := workloadMachine[[128]byte](8, 1)
+	valid := workloadMachine[[128]byte](8, 1)
+	valid.StorageBytes = func() int64 { return 0 }
+	m := valid
+	mutation := *m.Mutation
+	m.Mutation = &mutation
 	m.Mutation.Access = func(*workload[[128]byte], int) Access { panic("probed mutation") }
 	m.Access = func(workload[[128]byte], int) Access { panic("probed access") }
 	for _, tt := range []struct {
@@ -136,6 +140,7 @@ func TestAutoConstraints(t *testing.T) {
 		want string
 	}{
 		{Options{}, "compact"},
+		{Options{MaxBytes: 1 << 30}, "partial order"},
 		{Options{Workers: 2}, "partial order"},
 		{Options{Reduction: ReductionPartialOrder}, "partial order"},
 		{Options{Reduction: ReductionDynamicOrder}, "dynamic order"},
@@ -148,6 +153,9 @@ func TestAutoConstraints(t *testing.T) {
 		tt.opts.Auto = true
 		if mode := m.Explain(tt.opts); !strings.HasPrefix(mode, tt.want) {
 			t.Errorf("%+v: %s", tt.opts, mode)
+		}
+		if _, err := valid.Explore(tt.opts); err != nil {
+			t.Errorf("%+v: %v", tt.opts, err)
 		}
 	}
 }

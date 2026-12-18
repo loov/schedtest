@@ -84,7 +84,7 @@ type Options struct {
 	Compact         bool                // use the mutation journal
 	ExpectedStates  int                 // initial size of the visited table
 	Verify          bool                // compare reductions with exhaustive search
-	Workers         int                 // parallel traversals, requires concurrency-safe callbacks
+	Workers         int                 // parallel traversals up to GOMAXPROCS, requires concurrency-safe callbacks; serial when MaxRuns is set
 	Symmetry        bool                // use Machine.Canonical for visited states
 	Schedule        string              // run only this sequence of choices
 	Exhaustive      bool                // disable state merging
@@ -177,13 +177,13 @@ type explorer struct {
 // failure.
 func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	opts.defaults()
+	if err := opts.validate(); err != nil {
+		return Stats{}, err
+	}
 	if opts.Iterative {
 		return opts.iterate(func(o Options) (Stats, error) { return search(t, setup, o) })
 	}
-	deadline, err := opts.deadline()
-	if err != nil {
-		return Stats{}, err
-	}
+	deadline := opts.deadline()
 	if opts.Checkpoint != nil {
 		return Stats{}, fmt.Errorf("schedtest: checkpoint requires value machine")
 	}
