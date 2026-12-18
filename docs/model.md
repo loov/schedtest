@@ -26,9 +26,11 @@ schedules have different steps.
 
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`, `Fatal`
 and `Fatalf`. The interpreted runner stops at the first failure, so `Error`
-and `Errorf` end the actor like `Fatal`. Use integers,
-strings or booleans in messages. For tests shared with the native
-runner, use the [actor methods](goroutines.md).
+and `Errorf` end the actor like `Fatal`. Use integers, strings, booleans or
+errors in messages. Errors print their text. The model does not call String
+methods, so a named type such as `time.Duration` prints its underlying
+integer. For tests shared with the native runner, use the
+[actor methods](goroutines.md).
 
 ## Table tests
 

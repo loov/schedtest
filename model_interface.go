@@ -75,11 +75,118 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 	}
 }
 
+// An interface word encodes its dynamic value by range, so the word alone
+// tells which representation holds it:
+//
+//	x < errorTag              error node from errors.New, fmt.Errorf or errors.Join
+//	errorTag < x < -stackBase box: values[-stackBase-x] holds {table, payload}
+//	-stackBase <= x < 0       package error variable such as io.EOF, or the
+//	                          Background and TODO contexts
+//	x == 0                    nil
+//	x > 0                     heap address of a built-in context, or of a
+//	                          *sync.Mutex held as sync.Locker
+type wordKind uint8
+
+const (
+	wordNil wordKind = iota
+	wordBox
+	wordError
+	wordSentinel
+	wordContext
+)
+
+// Root contexts sit outside the sentinel range used by package errors.
+const (
+	backgroundContext int64 = -stackBase / 2
+	todoContext       int64 = backgroundContext + 1
+)
+
+// kindOf classifies an interface word. Every reader of an interface word
+// goes through it instead of testing ranges itself.
+func kindOf(x int64) wordKind {
+	switch {
+	case x == 0:
+		return wordNil
+	case x < errorTag:
+		return wordError
+	case x < -stackBase:
+		return wordBox
+	case x > 0 || x == backgroundContext || x == todoContext:
+		return wordContext
+	}
+	return wordSentinel
+}
+
+// Built-in errors and contexts have no box. Their unexported concrete types
+// are not reliably in export data, so each stands in as an interface with
+// the same method set.
+var (
+	errorType   = types.Universe.Lookup("error").Type()
+	stringError = errorType.Underlying()
+	wrapError   = methodSet("Error", types.Typ[types.String], "Unwrap", errorType)
+	joinError   = methodSet("Error", types.Typ[types.String], "Unwrap", types.NewSlice(errorType))
+	timeoutErr  = methodSet("Error", types.Typ[types.String], "Timeout", types.Typ[types.Bool], "Temporary", types.Typ[types.Bool])
+)
+
+// methodSet builds an interface of methods without parameters from name and
+// result type pairs.
+func methodSet(pairs ...any) *types.Interface {
+	var methods []*types.Func
+	for i := 0; i < len(pairs); i += 2 {
+		result := types.NewTuple(types.NewVar(0, nil, "", pairs[i+1].(types.Type)))
+		methods = append(methods, types.NewFunc(0, nil, pairs[i].(string), types.NewSignatureType(nil, nil, nil, nil, result, false)))
+	}
+	return types.NewInterfaceType(methods, nil).Complete()
+}
+
+// dynamicType returns the concrete type behind a non-nil interface word, or
+// for a built-in error or context an interface with its method set.
+// Contexts share one type, so atomic.Value does not tell a cancelCtx from a
+// valueCtx.
+func (v *Executor) dynamicType(x int64) types.Type {
+	switch kindOf(x) {
+	case wordBox:
+		return v.tables[v.values[-stackBase-x][0]-1].typ
+	case wordError:
+		switch n := v.Load(errorTag - x + 1); {
+		case n > 0:
+			return wrapError
+		case n < 0:
+			return joinError
+		}
+		return stringError
+	case wordSentinel:
+		if x == deadlineExceeded {
+			return timeoutErr
+		}
+		return stringError
+	case wordContext:
+		return v.functions[0].Prog.ImportedPackage("context").Pkg.Scope().Lookup("Context").Type()
+	}
+	panic("missing dynamic type")
+}
+
+// builtinError reports whether the word holds an error whose text the model
+// computes itself.
+func (v *Executor) builtinError(x int64) bool {
+	switch kindOf(x) {
+	case wordError, wordSentinel:
+		return true
+	}
+	return v.isErrno(x)
+}
+
 // method resolves an interface call and prepares its receiver and arguments.
 func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	x := v.eval(c.Value)
 	if x == 0 {
 		panic("nil receiver for " + c.Method.Name())
+	}
+	if kindOf(x) != wordBox {
+		if v.builtinError(x) {
+			panic("method " + c.Method.Name() + " of a built-in error is supported only in a direct call")
+		}
+		panic("unsupported method " + c.Method.Name() + " on a built-in value")
 	}
 	box := v.values[-stackBase-x]
 	fn := v.tables[box[0]-1].methods[c.Method.Id()]
@@ -89,39 +196,32 @@ func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	return v.pack(v.function(fn).id), v.arguments([]int64{box[1]}, c.Args)
 }
 
-// dynamicBox identifies values that need a concrete type tag for a modeled
-// API. Callbacks and assertion arguments use their own encodings.
+// dynamicBox identifies values that need a concrete type tag. Only a value
+// passed straight to panic keeps its raw payload.
 func dynamicBox(i *ssa.MakeInterface) bool {
 	for _, use := range *i.Referrers() {
-		switch ref := use.(type) {
-		case *ssa.Panic:
-			return false
-		case *ssa.Store:
-			if assertion(varargCall(ref)) {
-				return false
-			}
+		switch use.(type) {
+		case *ssa.Panic, *ssa.DebugRef:
+		default:
+			return true
 		}
 	}
-	return true
-}
-
-// dynamicType reads the concrete type tag from a boxed interface value.
-func (v *Executor) dynamicType(x int64) int64 {
-	if x >= -stackBase {
-		panic("missing dynamic type")
-	}
-	return v.values[-stackBase-x][0]
+	return false
 }
 
 // boxed relocates an interface payload or error node and preserves its tag.
 func (g *collector) boxed(x int64) int64 {
-	if x < errorTag {
+	switch kindOf(x) {
+	case wordError:
 		return errorTag - g.address(errorTag-x)
+	case wordBox:
+		box := g.values[-stackBase-x]
+		value := g.value(g.tables[box[0]-1].typ, box[1])
+		return -stackBase - g.pack(box[0], value)
+	case wordContext:
+		if x > 0 {
+			return g.address(x)
+		}
 	}
-	if x >= -stackBase {
-		return x
-	}
-	box := g.values[-stackBase-x]
-	value := g.value(g.tables[box[0]-1].typ, box[1])
-	return -stackBase - g.pack(box[0], value)
+	return x
 }
