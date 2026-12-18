@@ -154,6 +154,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 					changed = true
 					return errors.New("actor entry depends on mutable state")
 				}
+				if check == nil {
+					return nil
+				}
 				return check(s)
 			}
 		}
