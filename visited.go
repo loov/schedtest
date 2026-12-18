@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"math/bits"
 	"slices"
 	"sync/atomic"
@@ -12,6 +13,7 @@ type visited struct {
 	slots []int
 	rows  []uint32
 	count int
+	width int // IDs per row, fixed by reserve
 }
 
 // reserve allocates slots and rows for the expected number of states and
@@ -22,6 +24,7 @@ func (v *visited) reserve(states, width int) {
 	n := 1 << bits.Len(uint(states+(states-1)/3))
 	v.slots = make([]int, n)
 	v.rows = make([]uint32, 0, states*(width+1))
+	v.width = width
 }
 
 // grow doubles the table and rebuilds the probe chains from the stored hash
@@ -43,14 +46,17 @@ func (v *visited) grow() {
 
 	// At the load limit the next doubling needs exactly as many
 	// additional rows as we already have. Grow once for that batch.
-	rows := make([]uint32, len(v.rows), 2*len(v.rows))
-	copy(rows, v.rows)
-	v.rows = rows
+	v.rows = slices.Grow(v.rows, len(v.rows))
 }
 
 // known reports whether the exact sequence of IDs has appeared before and
 // inserts it on a miss.
 func (v *visited) known(hash uint64, ids []uint32) bool {
+	// Rows are compared by position, so every row must have the
+	// reserved width.
+	if len(v.slots) == 0 || len(ids) != v.width {
+		panic(fmt.Sprintf("schedtest: visited row of %d IDs, reserved %d", len(ids), v.width))
+	}
 	key := uint32(hash)
 	mask := len(v.slots) - 1
 	for i := int(key) & mask; ; i = (i + 1) & mask {
