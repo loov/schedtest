@@ -333,6 +333,24 @@ func pointerCast(i *ssa.Convert) types.Type {
 // unsupported describes why the interpreter cannot execute ins, or returns an
 // empty string.
 func unsupported(ins ssa.Instruction) string {
+	// Registers hold integer words. Copying a float field is harmless,
+	// but constants and arithmetic would compute on the raw bits.
+	var operands [8]*ssa.Value
+	for _, op := range ins.Operands(operands[:0]) {
+		if c, ok := (*op).(*ssa.Const); ok && floating(c.Type()) {
+			return "unsupported floating-point or complex constant " + c.String()
+		}
+	}
+	switch i := ins.(type) {
+	case *ssa.BinOp:
+		if floating(i.X.Type()) {
+			return "unsupported floating-point or complex operation " + i.String()
+		}
+	case *ssa.UnOp:
+		if floating(i.X.Type()) && i.Op != token.MUL {
+			return "unsupported floating-point or complex operation " + i.String()
+		}
+	}
 	switch i := ins.(type) {
 	case *ssa.ChangeType:
 		// The model represents a cancel function by its context rather
@@ -408,6 +426,12 @@ func unsupported(ins ssa.Instruction) string {
 		return ""
 	}
 	return "unsupported instruction " + ins.String()
+}
+
+// floating reports whether t is a floating-point or complex type.
+func floating(t types.Type) bool {
+	b, ok := t.Underlying().(*types.Basic)
+	return ok && b.Info()&(types.IsFloat|types.IsComplex) != 0
 }
 
 // cancelFunc reports whether t is context.CancelFunc or

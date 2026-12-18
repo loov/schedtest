@@ -187,7 +187,8 @@ this" from a scenario failure. A limitation is never minimized, and
 reproducible failure. Panics in the scenario remain a `Fault`.
 
 The model supports `strconv.Itoa` and `strconv.FormatBool`.
-Arbitrary external calls, mutable globals and panic
+Floating-point and complex arithmetic, arbitrary external calls,
+mutable globals and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.
