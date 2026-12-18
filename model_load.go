@@ -50,7 +50,7 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 		l.module = meta.Module.Path
 	}
 	l.xtest = len(paths) > 0 && slices.Contains(meta.XTestGoFiles, filepath.Base(paths[0]))
-	root, err := l.check("", paths)
+	root, err := l.check("", paths, meta.Module)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +88,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 			for _, file := range files {
 				paths = append(paths, filepath.Join(meta.Dir, file))
 			}
-			pkg, err := l.check(path, paths)
+			pkg, err := l.check(path, paths, meta.Module)
 			if err != nil {
 				return nil, err
 			}
@@ -100,8 +100,9 @@ func (l *loader) Import(path string) (*types.Package, error) {
 }
 
 // check parses and type-checks a package before creating its SSA
-// representation.
-func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
+// representation. The module's go version and each file's go:build
+// version select the language rules, such as loop variable scope.
+func (l *loader) check(path string, paths []string, module *struct{ Path, GoVersion string }) (*ssa.Package, error) {
 	fs := l.prog.Fset
 	var files []*ast.File
 	for _, path := range paths {
@@ -117,13 +118,14 @@ func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
 		files = append(files, file)
 	}
 	info := &types.Info{
-		Types:      map[ast.Expr]types.TypeAndValue{},
-		Defs:       map[*ast.Ident]types.Object{},
-		Uses:       map[*ast.Ident]types.Object{},
-		Selections: map[*ast.SelectorExpr]*types.Selection{},
-		Instances:  map[*ast.Ident]types.Instance{},
-		Scopes:     map[ast.Node]*types.Scope{},
-		Implicits:  map[ast.Node]types.Object{},
+		Types:        map[ast.Expr]types.TypeAndValue{},
+		Defs:         map[*ast.Ident]types.Object{},
+		Uses:         map[*ast.Ident]types.Object{},
+		Selections:   map[*ast.SelectorExpr]*types.Selection{},
+		Instances:    map[*ast.Ident]types.Instance{},
+		FileVersions: map[*ast.File]string{},
+		Scopes:       map[ast.Node]*types.Scope{},
+		Implicits:    map[ast.Node]types.Object{},
 	}
 
 	if path == "" {
@@ -136,6 +138,9 @@ func (l *loader) check(path string, paths []string) (*ssa.Package, error) {
 		l.exports = gosource.Importer(l.dir, fs, files)
 	}
 	cfg := types.Config{Importer: l}
+	if module != nil && module.GoVersion != "" {
+		cfg.GoVersion = "go" + module.GoVersion
+	}
 	pkg, err := cfg.Check(path, fs, files, info)
 	if err != nil {
 		return nil, err
