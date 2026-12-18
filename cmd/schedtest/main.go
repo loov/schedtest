@@ -24,6 +24,7 @@ import (
 
 	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 const usage = `usage: schedtest command [flags] [package or file] [-- go test flags]
@@ -169,7 +170,19 @@ func run(args []string) error {
 		if c.goTest != nil {
 			return usageError("schedtest explain does not run go test")
 		}
-		text, err := (compiler.Options{Native: c.native, Tests: c.tests}).Explain(cmp.Or(target, "."), "")
+		dir := cmp.Or(target, ".")
+		if strings.Contains(dir, "...") {
+			return usageError("schedtest explain takes one package, not the pattern %q", dir)
+		}
+		// The compiler reads a directory or file, so resolve an import path.
+		if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) && !strings.HasPrefix(dir, ".") && !filepath.IsAbs(dir) {
+			pkg, err := gosource.Resolve(".", dir)
+			if err != nil {
+				return err
+			}
+			dir = pkg.Dir
+		}
+		text, err := (compiler.Options{Native: c.native, Tests: c.tests}).Explain(dir, "")
 		fmt.Print(text)
 		return err
 	case "replay", "minimize":

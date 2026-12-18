@@ -190,6 +190,12 @@ func TestExplain(t *testing.T) {
 	if err := run([]string{"explain", "./missing"}); exitCode(err) != 1 {
 		t.Fatal("expected a missing package error", err)
 	}
+	if err := run([]string{"explain", "example.test/explain"}); err != nil {
+		t.Fatal("import path:", err)
+	}
+	if err := run([]string{"explain", "./..."}); exitCode(err) != 2 {
+		t.Fatal("expected a usage error for a pattern", err)
+	}
 }
 
 // TestOverlayPackages checks that each package gets its own generated tests
