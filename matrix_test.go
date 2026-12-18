@@ -53,4 +53,24 @@ func TestProduct(t *testing.T) {
 	for range Product([]int{1, 2}) {
 		break
 	}
+	if got := slices.Collect(Product[int]()); len(got) != 1 || len(got[0]) != 0 {
+		t.Fatal(got)
+	}
+}
+
+// TestCaseNames checks that names that go test would rewrite to the same
+// subtest name are rejected before any case runs.
+func TestCaseNames(t *testing.T) {
+	id := func(s string) string { return s }
+	for _, pair := range [][]string{{"a b", "a_b"}, {"a\tb", "a_b"}, {"a\x00", `a\x00`}} {
+		if _, err := caseNames(pair, id); err == nil {
+			t.Errorf("accepted %q, which collide after rewriting", pair)
+		}
+	}
+	if _, err := caseNames([]string{"a", ""}, id); err == nil {
+		t.Fatal("accepted an empty name")
+	}
+	if got, err := caseNames([]string{"a", "b"}, id); err != nil || !slices.Equal(got, []string{"a", "b"}) {
+		t.Fatal(got, err)
+	}
 }

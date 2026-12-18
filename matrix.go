@@ -1,13 +1,18 @@
 package schedtest
 
 import (
+	"fmt"
 	"iter"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 // Product enumerates every combination, with the last input varying
-// fastest. The caller owns each returned slice.
+// fastest. The caller owns each returned slice. With no axes it yields one
+// empty combination, and an empty axis yields none.
 func Product[T any](axes ...[]T) iter.Seq[[]T] {
 	return func(yield func([]T) bool) {
 		row := make([]T, len(axes))
@@ -84,19 +89,55 @@ func Pairwise[T any](cases []T, factors func(T) []int) []T {
 }
 
 // CheckCases runs each input as a separately replayable interpreted subtest.
-// Names must be unique. Pass all valid inputs or a subset chosen by Pairwise.
+// Names must be unique after go test replaces spaces with underscores.
+// Pass all valid inputs or a subset chosen by Pairwise. Every case shares
+// opts, including what its pointer fields such as Checkpoint, Graph and
+// Profile refer to.
 func CheckCases[T any](t *testing.T, cases []T, name func(T) string, setup func(*Scenario, T), opts Options) {
 	t.Helper()
+	labels, err := caseNames(cases, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range cases {
+		t.Run(labels[i], func(t *testing.T) { CheckCase(t, c, setup, opts) })
+	}
+}
+
+// caseNames checks every name before any case runs, so a duplicate fails
+// the matrix instead of a run part way through it.
+func caseNames[T any](cases []T, name func(T) string) ([]string, error) {
 	if len(cases) == 0 {
-		t.Fatal("schedtest: empty scenario matrix")
+		return nil, fmt.Errorf("schedtest: empty scenario matrix")
 	}
+	labels := make([]string, len(cases))
 	seen := map[string]bool{}
-	for _, c := range cases {
+	for i, c := range cases {
 		label := name(c)
-		if label == "" || seen[label] {
-			t.Fatalf("schedtest: empty or duplicate case name %q", label)
+		key := subtestName(label)
+		if label == "" || seen[key] {
+			return nil, fmt.Errorf("schedtest: empty or duplicate case name %q", label)
 		}
-		seen[label] = true
-		t.Run(label, func(t *testing.T) { CheckCase(t, c, setup, opts) })
+		seen[key] = true
+		labels[i] = label
 	}
+	return labels, nil
+}
+
+// subtestName rewrites a name as go test does: spaces become underscores
+// and unprintable runes their escapes.
+func subtestName(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case unicode.IsSpace(r):
+			b.WriteByte('_')
+		case !strconv.IsPrint(r):
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
