@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -619,8 +620,8 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	return m
 }
 
-// checkError distinguishes reference mismatches, scenario violations and
-// execution faults.
+// checkError distinguishes reference mismatches, scenario violations,
+// model limitations and execution faults.
 func (s *image) checkError() error {
 	if msg := s.mismatch; msg != "" {
 		return Violation("reference mismatch: " + msg)
@@ -628,6 +629,11 @@ func (s *image) checkError() error {
 	if msg := s.failure; msg != "" {
 		if s.violation {
 			return Violation(msg)
+		}
+		// Limitations and internal errors carry the "model: " prefix.
+		// Scenario failures start with their source site instead.
+		if strings.HasPrefix(msg, "model: ") {
+			return Limitation(msg)
 		}
 		return Fault(msg)
 	}

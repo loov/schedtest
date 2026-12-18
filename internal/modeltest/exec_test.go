@@ -1,6 +1,9 @@
 package modeltest
 
 import (
+	"errors"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -35,5 +38,54 @@ func TestLoopLocal(t *testing.T) {
 	stats, err := m.Explore(schedtest.Options{MaxSteps: 200})
 	if err != nil || !stats.Complete || stats.States > 20 {
 		t.Fatalf("%+v %v", stats, err)
+	}
+}
+
+// TestWaitGroupGoExtraDone checks that a negative counter from the implicit
+// Done of WaitGroup.Go is reported as a fault instead of escaping Explore.
+func TestWaitGroupGoExtraDone(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) {
+			var wg sync.WaitGroup
+			wg.Go(func() { wg.Done() })
+			wg.Wait()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var fault schedtest.Fault
+	if !errors.As(err, &fault) || !strings.Contains(err.Error(), "negative WaitGroup counter") {
+		t.Fatalf("expected negative counter fault, got %v", err)
+	}
+}
+
+func depth(n int) int {
+	if n == 0 {
+		return 0
+	}
+	return depth(n-1) + 1
+}
+
+// TestModelLimitation checks that a limit of the interpreter is reported
+// as a Limitation with a model prefix rather than as a scenario fault.
+func TestModelLimitation(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("deep", func(a *schedtest.Actor) { a.Step(strconv.Itoa(depth(200))) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "model: exec_test.go") || !strings.Contains(err.Error(), "call depth exceeds 128 frames") {
+		t.Fatalf("expected model limitation, got %v", err)
+	}
+	var limit schedtest.Limitation
+	if !errors.As(err, &limit) || errors.As(err, new(schedtest.Fault)) {
+		t.Fatalf("expected Limitation and no Fault, got %#v", err)
+	}
+	if f, ok := errors.AsType[*schedtest.Failure](err); ok && f.Matches(err) {
+		t.Fatal("a limitation must not match as a reproducible failure")
 	}
 }

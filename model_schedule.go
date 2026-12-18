@@ -218,7 +218,13 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		}
 		if len(t.frames) == 0 {
 			if t.join != 0 {
-				v.add(t.join, -1)
+				// WaitGroup.Go releases its counter when the function
+				// returns. An extra Done makes that release panic.
+				t.gate = "WaitGroup.Go"
+				func() {
+					defer v.recoverFailure()
+					v.add(t.join, -1)
+				}()
 			}
 			*t = thread{}
 		}

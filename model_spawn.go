@@ -75,11 +75,7 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 // runBuiltin executes a go statement's built-in or modeled call in the child
 // actor.
 func (v *Executor) runBuiltin() {
-	defer func() {
-		if e := recover(); e != nil {
-			v.failure = fmt.Sprintf("%s: %v", v.t.site(), e)
-		}
-	}()
+	defer v.recoverFailure()
 	f := v.t.top()
 	c := &f.code[f.pc].(*ssa.Go).Call
 	if b, ok := c.Value.(*ssa.Builtin); ok {

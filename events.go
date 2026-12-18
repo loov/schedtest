@@ -37,6 +37,16 @@ type Fault string
 // Error returns the recorded runtime failure with its location.
 func (f Fault) Error() string { return string(f) }
 
+// Limitation reports that the model could not run a path: the scenario
+// reached Go behavior the interpreter does not model, exceeded one of its
+// limits, or hit an internal error. It says nothing about the code under
+// test, so it is never minimized or matched as a reproducible failure.
+// Its text starts with "model:".
+type Limitation string
+
+// Error returns the limitation with its location.
+func (l Limitation) Error() string { return string(l) }
+
 // Violation describes a failed invariant. Generated checks include the
 // source location and expression. Other violations, such as Actor.Fatal
 // or a linearizability check, hold a message.

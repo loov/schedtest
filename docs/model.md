@@ -178,6 +178,14 @@ execute.
   same limit per actor stack. A path also has instruction and call
   depth limits. Exceeding a limit fails the search.
 
+A path that reaches an operation the interpreter cannot execute, exceeds
+one of these limits or hits an internal model error returns a
+`schedtest.Limitation` wrapped in the `*Failure`. Use
+`errors.As(err, new(schedtest.Limitation))` to tell "the model cannot run
+this" from a scenario failure. A limitation is never minimized, and
+`Failure.Matches` and `SourceMutation.Run` do not count it as a
+reproducible failure. Panics in the scenario remain a `Fault`.
+
 The model supports `strconv.Itoa` and `strconv.FormatBool`.
 Arbitrary external calls, mutable globals and panic
 recovery are outside this subset. Use the [native runner](goroutines.md)
