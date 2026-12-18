@@ -201,10 +201,15 @@ func (p *program) lower(f *function) {
 					continue
 				}
 				op.kind, op.aux = integerOp, uint16(i.Op)
-			case token.EQL:
+			case token.EQL, token.NEQ:
+				// Comparing two interfaces can panic. See equalWords.
+				if types.IsInterface(i.X.Type()) && !nilConst(i.X) && !nilConst(i.Y) {
+					continue
+				}
 				op.kind = equal
-			case token.NEQ:
-				op.kind = unequal
+				if i.Op == token.NEQ {
+					op.kind = unequal
+				}
 			default:
 				continue
 			}
