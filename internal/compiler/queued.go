@@ -61,7 +61,7 @@ func (p *program) queuedSelection(b *bytes.Buffer, i instruction) {
 		}
 		fmt.Fprintf(b, "if %s.Slots[id].Done{", c.field)
 		if c.method == "receive" && c.value != nil {
-			fmt.Fprintf(b, "%s=", c.value.render(i.live))
+			fmt.Fprintf(b, "%s=", c.value.render(p.frame))
 		}
 		fmt.Fprintf(b, "%s.view().Take(id);f.PC=%d;break}\n", c.field, p.pc(c.next))
 	}
@@ -74,10 +74,10 @@ func (p *program) queuedSelection(b *bytes.Buffer, i instruction) {
 		case "close":
 			fmt.Fprintf(b, "%s.view().Close(w.cancelWait)", c.field)
 		case "send":
-			fmt.Fprintf(b, "%s.view().Send(%s,w.cancelWait)", c.field, c.value.render(i.live))
+			fmt.Fprintf(b, "%s.view().Send(%s,w.cancelWait)", c.field, c.value.render(p.frame))
 		case "receive":
 			if c.value != nil {
-				fmt.Fprintf(b, "%s=", c.value.render(i.live))
+				fmt.Fprintf(b, "%s=", c.value.render(p.frame))
 			}
 			fmt.Fprintf(b, "%s.view().Receive(w.cancelWait)", c.field)
 		}
@@ -94,7 +94,7 @@ func (p *program) queuedSelection(b *bytes.Buffer, i instruction) {
 		}
 		v := c.field + ".Slots[id].Value"
 		if c.method == "send" {
-			v = c.value.render(i.live)
+			v = c.value.render(p.frame)
 		}
 		fmt.Fprintf(b, "%s.view().Park(id,%d,%t,%s)\n", c.field, j+1, c.method == "send", v)
 	}

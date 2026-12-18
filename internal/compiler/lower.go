@@ -22,7 +22,8 @@ type instruction struct {
 	acquire, wait          bool
 	method                 string
 	live                   map[string]bool
-	def, write             string
+	defs                   []string
+	write                  string
 	target, rhs, condition *operand
 	op                     token.Token
 	receiver               string
@@ -43,6 +44,7 @@ type program struct {
 	queued      bool
 	extended    bool
 	refs        map[types.Object]*operand
+	frame       map[string]bool
 	allocations []allocation
 	*source
 	name, world           string

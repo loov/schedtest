@@ -100,6 +100,8 @@ func (f *depositFrame) Resume(w *Ledger, variant int) {
 			}
 		case 0:
 			f.V1_entryIndex = 0
+			f.V2_total = 0
+			f.V3_ok = false
 			return
 		default:
 			return

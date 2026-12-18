@@ -204,12 +204,12 @@ func (p *program) writeSelection(b *bytes.Buffer, i instruction) {
 		fmt.Fprintf(b, "if %s{if variant==0{\n", c.ready())
 		switch c.method {
 		case "send":
-			fmt.Fprintf(b, "%s.send(%s)\n", c.field, c.value.render(i.live))
+			fmt.Fprintf(b, "%s.send(%s)\n", c.field, c.value.render(p.frame))
 		case "close":
 			fmt.Fprintf(b, "%s.close()\n", c.field)
 		case "receive":
 			if c.value != nil {
-				fmt.Fprintf(b, "%s=", c.value.render(i.live))
+				fmt.Fprintf(b, "%s=", c.value.render(p.frame))
 			}
 			fmt.Fprintf(b, "%s.receive()\n", c.field)
 		}
