@@ -127,22 +127,25 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			if f.Embedded() || f.Name() == "_" {
 				p.fail(fn, "unsupported embedded or blank field")
 			}
-			switch f.Type().String() {
+			// Generated code names the synchronization types directly, so
+			// see through aliases such as type Mutex = sync.Mutex.
+			t := types.Unalias(f.Type())
+			switch t.String() {
 			case "sync.Mutex":
 				locks++
 			case "sync.Cond":
 				conds++
 			default:
-				if primitiveType[f.Type().String()] != "" {
+				if primitiveType[t.String()] != "" {
 					p.extended = true
-					p.fields = append(p.fields, variable{f.Name(), f.Type().String()})
+					p.fields = append(p.fields, variable{f.Name(), t.String()})
 					continue
 				}
-				if !sharedType(f.Type()) {
+				if !sharedType(t) {
 					p.fail(fn, "unsupported shared field "+f.Name())
 				}
 			}
-			p.fields = append(p.fields, variable{f.Name(), p.valueName(f.Type())})
+			p.fields = append(p.fields, variable{f.Name(), p.valueName(t)})
 		}
 		if conds > 0 && locks != 1 {
 			p.fail(fn, "controlled conditions require exactly one mutex")
@@ -175,13 +178,27 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			}
 			unlock, ok := d.Call.Fun.(*ast.SelectorExpr)
 			release := map[string]string{"Lock": "Unlock", "RLock": "RUnlock"}[sel.Sel.Name]
-			if !ok || unlock.Sel.Name != release || types.ExprString(unlock.X) != types.ExprString(sel.X) {
+			if !ok || unlock.Sel.Name != release || !p.sameVar(unlock.X, sel.X) {
 				p.fail(d, "deferred unlock must release the initial lock")
 			}
 		}
 		return true
 	})
 	return p.block(fn.Body, exit, exit)
+}
+
+// sameVar reports whether two expressions name the same variable through
+// the same chain of field selections, ignoring parentheses.
+func (p *program) sameVar(x, y ast.Expr) bool {
+	switch x := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		y, ok := ast.Unparen(y).(*ast.Ident)
+		return ok && p.info.ObjectOf(x) != nil && p.info.ObjectOf(x) == p.info.ObjectOf(y)
+	case *ast.SelectorExpr:
+		y, ok := ast.Unparen(y).(*ast.SelectorExpr)
+		return ok && p.info.ObjectOf(x.Sel) == p.info.ObjectOf(y.Sel) && p.sameVar(x.X, y.X)
+	}
+	return false
 }
 
 // emit appends an instruction and returns its index for use by predecessors.
@@ -368,7 +385,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			}
 		}
 		i.stmt = p.syncCall(call)
-		i.receiver = call.Fun.(*ast.SelectorExpr).X.(*ast.SelectorExpr).Sel.Name
+		i.receiver = ast.Unparen(call.Fun.(*ast.SelectorExpr).X).(*ast.SelectorExpr).Sel.Name
 		i.method = call.Fun.(*ast.SelectorExpr).Sel.Name
 		switch i.method {
 		case "Lock":
@@ -386,7 +403,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		}
 		i.stmt = "defer " + p.syncCall(x.Call)
 		i.deferred = true
-		i.receiver = sel.X.(*ast.SelectorExpr).Sel.Name
+		i.receiver = ast.Unparen(sel.X).(*ast.SelectorExpr).Sel.Name
 	default:
 		p.fail(st, "unsupported actor statement")
 	}
@@ -396,7 +413,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 // syncCall recognizes a no-argument synchronization call on a world field.
 func (p *program) syncCall(call *ast.CallExpr) string {
 	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && len(call.Args) == 0 {
-		if receiver, ok := sel.X.(*ast.SelectorExpr); ok && p.identity(receiver.X) == "w" {
+		if receiver, ok := ast.Unparen(sel.X).(*ast.SelectorExpr); ok && p.identity(receiver.X) == "w" {
 			method := sel.Sel.Name
 			prefix := "w." + receiver.Sel.Name + "." + method
 			// Match the receiver type too: a user type can have an Unlock method.

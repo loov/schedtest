@@ -155,7 +155,8 @@ func (s *source) defined(decl ast.Node) {
 	}
 }
 
-// typeOf returns the type of x. Lowering reads types through it so an
+// typeOf returns the type of x without aliases, since generated code names
+// types such as sync.Mutex directly. Lowering reads types through it so an
 // expression go/types left untyped, such as the blank identifier, fails at
 // its position instead of crashing.
 func (s *source) typeOf(x ast.Expr) types.Type {
@@ -163,7 +164,7 @@ func (s *source) typeOf(x ast.Expr) types.Type {
 	if t == nil {
 		s.fail(x, "unsupported expression "+types.ExprString(x))
 	}
-	return t
+	return types.Unalias(t)
 }
 
 // build generates and checks the requested declarations before returning
