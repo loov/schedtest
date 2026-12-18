@@ -24,6 +24,14 @@ type entryPoint struct {
 
 const flatLimit = 2048
 
+// The transition cache stops recording once one entry point has
+// transitionsPerEntry variants or all entries hold transitionBytes, so a
+// step that reads changing words cannot grow it without bound.
+const (
+	transitionsPerEntry = 32
+	transitionBytes     = 2 << 20
+)
+
 // transitions indexes reusable steps and tracks the words touched while
 // recording a new one.
 type transitions struct {
@@ -70,7 +78,7 @@ func (w *workspace) lookup(src *image, c Choice) (*transition, entryPoint) {
 				return tr, k
 			}
 		}
-		if len(choices) < 32 && w.cache.payload < 2<<20 {
+		if len(choices) < transitionsPerEntry && w.cache.payload < transitionBytes {
 			w.record = &w.cache
 			clear(w.record.marked[:])
 			w.record.touched = w.record.touched[:0]
