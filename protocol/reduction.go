@@ -8,8 +8,8 @@ import "fmt"
 //
 // For every retained A and omitted B, B must remain possible after A,
 // and the reduction must still offer A after B. Both paths must agree.
-// If actions can repeat, supply join to identify the expected final
-// state from the two immediate successors. Return false for a conflict.
+// If actions can repeat, here or after an omitted step, supply join to
+// identify the expected final state from the two immediate successors. Return false for a conflict.
 //
 // This checks local commutation and replay indices. Run both searches
 // to check invariants and progress on the entire model.
@@ -28,12 +28,8 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 		return 0, nil
 	}
 	if join == nil {
-		for i, e := range full.edges {
-			for _, prev := range full.edges[:i] {
-				if e.action == prev.action {
-					return 0, fmt.Errorf("protocol: repeated action %q requires a join function", e.action)
-				}
-			}
+		if err := unique(&full); err != nil {
+			return 0, err
 		}
 	}
 	pairs := 0
@@ -55,8 +51,14 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 			if join != nil {
 				want, ok = join(a.state, b.state)
 			}
-			left, ok1 := successor(ab, b, want, join != nil)
-			right, ok2 := successor(ba, a, want, join != nil)
+			left, ok1, ambiguous1 := successor(ab, b, want, join != nil)
+			right, ok2, ambiguous2 := successor(ba, a, want, join != nil)
+			if ambiguous1 {
+				return pairs, fmt.Errorf("after %v: protocol: repeated action %q requires a join function", Step{a.action, i}, b.action)
+			}
+			if ambiguous2 {
+				return pairs, fmt.Errorf("after %v: protocol: repeated action %q requires a join function", Step{b.action, n + j}, a.action)
+			}
 			if !ok || !ok1 || !ok2 || left != right {
 				return pairs, fmt.Errorf("protocol: %v and %v do not commute", Step{a.action, i}, Step{b.action, n + j})
 			}
@@ -64,6 +66,19 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 		}
 	}
 	return pairs, nil
+}
+
+// unique rejects repeated actions, which make the commuting successor
+// ambiguous without a join function.
+func unique[S comparable](steps *Steps[S]) error {
+	for i, e := range steps.edges {
+		for _, prev := range steps.edges[:i] {
+			if e.action == prev.action {
+				return fmt.Errorf("protocol: repeated action %q requires a join function", e.action)
+			}
+		}
+	}
+	return nil
 }
 
 func checkPrefix[S comparable](full, kept *Steps[S]) error {
@@ -81,17 +96,17 @@ func checkPrefix[S comparable](full, kept *Steps[S]) error {
 	return nil
 }
 
-func successor[S comparable](steps Steps[S], step edge[S], want S, exact bool) (S, bool) {
-	var result S
-	found := false
+// successor finds the unique offer matching step. It reports ambiguous
+// when several matching offers lead to different states.
+func successor[S comparable](steps Steps[S], step edge[S], want S, exact bool) (result S, found, ambiguous bool) {
 	for _, e := range steps.edges {
 		if e.action != step.action || e.required != step.required || exact && e.state != want {
 			continue
 		}
 		if found && result != e.state {
-			return result, false
+			return result, false, true
 		}
 		result, found = e.state, true
 	}
-	return result, found
+	return result, found, false
 }
