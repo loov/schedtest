@@ -17,7 +17,8 @@ type Shrink[Config, Input comparable] struct {
 	Input  func(Input) []Input
 }
 
-// Minimize searches c and tries up to 256 smaller cases if it fails.
+// Minimize searches c and tries up to 256 smaller cases if it fails with a
+// failure that Failure.Matches can compare.
 // It returns a case and the error from that case, including the reduced
 // schedule. The input is left intact. A successful search returns c and nil.
 func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input], opts schedtest.Options, shrink Shrink[Config, Input]) (Case[Config, Input], error) {
@@ -33,23 +34,11 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 		return err
 	}
 	err := run(c)
-	var failure *schedtest.Failure
-	if !errors.As(err, &failure) {
+	// A cause that cannot match, such as a step limit or a model
+	// limitation, would spend the whole budget on candidates.
+	failure, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || !failure.Matches(err) {
 		return c, err
-	}
-	same := func(err error) bool {
-		var other *schedtest.Failure
-		if !errors.As(err, &other) {
-			return false
-		}
-		if v, ok := errors.AsType[schedtest.Violation](failure.Cause); ok {
-			return errors.Is(other.Cause, v)
-		}
-		switch failure.Cause.(type) {
-		case schedtest.Deadlock, schedtest.Fault:
-			return errors.Is(other.Cause, failure.Cause)
-		}
-		return false
 	}
 	// Identical actors and repeated shrink results yield the same case
 	// more than once. Searches are deterministic, so skip repeats instead
@@ -66,7 +55,7 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 			seen[key] = true
 			budget--
 			trial := run(candidate)
-			if same(trial) {
+			if failure.Matches(trial) {
 				c, err = candidate, trial
 				changed = true
 				break

@@ -284,3 +284,15 @@ func TestMinimizeSkipsDuplicates(t *testing.T) {
 		t.Fatal(compiles, err)
 	}
 }
+
+// TestMinimizeUnmatchable stops after the first search when its failure
+// cannot match a smaller case, such as a step limit.
+func TestMinimizeUnmatchable(t *testing.T) {
+	compiles := 0
+	spec := swapSpec
+	spec.Initial = func(s state) int { compiles++; return s.Value }
+	_, err := spec.Minimize(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 2, 1)}, schedtest.Options{MaxSteps: 1}, linear.Shrink[state, int]{})
+	if err == nil || compiles != 1 {
+		t.Fatal(compiles, err)
+	}
+}

@@ -231,18 +231,14 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	if f.needsStop || f.requested != nil && !minimizing() {
 		return
 	}
-	var panicErr *panicFailure
-	var violation Violation
-	var deadlock Deadlock
-	var fault Fault
-	if !errors.As(f.Cause, &violation) && !errors.As(f.Cause, &deadlock) && !errors.As(f.Cause, &panicErr) && !errors.As(f.Cause, &fault) && !errors.Is(f.Cause, errLostWakeup) {
+	// Deleting steps breaks the cycle that witnesses a progress failure.
+	if !modelFailure(f.Cause) || errors.As(f.Cause, new(ProgressError)) {
 		return
 	}
-	signature := failureSignature(f.Cause)
 	path := f.Path
 	accept := func(candidate []Choice) bool {
 		other := retry(candidate)
-		if other == nil || other.Cause == nil || failureSignature(other.Cause) != signature {
+		if other == nil || !f.Matches(other) {
 			return false
 		}
 		if len(other.Path) > len(path) || (len(other.Path) == len(path) && switches(other.Path) >= switches(path)) {
@@ -293,6 +289,47 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 			i++
 		}
 	}
+}
+
+// modelFailure reports whether err comes from the code under test: a
+// violation, deadlock, fault, panic, lost wakeup or unmet progress
+// condition. Invalid options, misuse and exceeded step limits do not.
+func modelFailure(err error) bool {
+	var p *panicFailure
+	return errors.As(err, new(Violation)) || errors.As(err, new(Deadlock)) || errors.As(err, new(Fault)) ||
+		errors.As(err, &p) || errors.As(err, new(ProgressError)) || errors.Is(err, errLostWakeup)
+}
+
+// failureSignature identifies an error across replays and smaller inputs.
+// A violation or fault is its own text without wrapped detail, such as a
+// linearizability history, and a deadlock ignores which actor blocked
+// because removing an actor renumbers the rest. A panic drops its stack.
+func failureSignature(err error) string {
+	if v, ok := errors.AsType[Violation](err); ok {
+		return fmt.Sprintf("%T %s", v, string(v))
+	}
+	if f, ok := errors.AsType[Fault](err); ok {
+		return fmt.Sprintf("%T %s", f, string(f))
+	}
+	if d, ok := errors.AsType[Deadlock](err); ok {
+		return fmt.Sprintf("%T", d)
+	}
+	text := err.Error()
+	if p, ok := errors.AsType[*panicFailure](err); ok {
+		text = strings.TrimSuffix(text, "\n"+p.stack)
+	}
+	return fmt.Sprintf("%T %s", err, text)
+}
+
+// Matches reports whether err is a Failure with the same violation,
+// fault, panic, lost wakeup or progress failure as f, or another deadlock.
+// Detail wrapped around a violation, such as a linearizability history,
+// is ignored so a smaller input can match. Errors from invalid options,
+// misuse or step limits never match.
+func (f *Failure) Matches(err error) bool {
+	other, ok := errors.AsType[*Failure](err)
+	return ok && other != nil && other.Cause != nil && modelFailure(f.Cause) &&
+		failureSignature(f.Cause) == failureSignature(other.Cause)
 }
 
 // switches counts changes of actor across the path, ignoring clock advances.
@@ -396,17 +433,12 @@ func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site
 
 // MinimizeInputs tries smaller inputs in the order suggested by smaller.
 // For each input, run must build a fresh model and return its Explore
-// error. The result pairs a reduced input with a replay of the same
-// violation or deadlock.
+// error. The result pairs a reduced input with a failure that
+// [Failure.Matches] the original.
 func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
 	result := run(input)
-	f, ok := result.(*Failure)
-	if !ok {
-		return input, result
-	}
-	switch f.Cause.(type) {
-	case Violation, Deadlock:
-	default:
+	f, ok := errors.AsType[*Failure](result)
+	if !ok || !modelFailure(f.Cause) {
 		return input, result
 	}
 	tried := map[Case]bool{input: true}
@@ -421,7 +453,7 @@ func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run 
 			}
 			tried[candidate] = true
 			err := run(candidate)
-			if other, ok := err.(*Failure); ok && other.Cause == f.Cause {
+			if f.Matches(err) {
 				input, result = candidate, err
 				changed = true
 				break
