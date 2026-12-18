@@ -409,3 +409,20 @@ func TestBlockedWithoutStop(t *testing.T) {
 		}
 	}
 }
+
+// TestStepAfterStop checks that an actor ignoring a false Step result exits
+// at its next step instead of spinning during teardown.
+func TestStepAfterStop(t *testing.T) {
+	exited := false
+	_, err := search(t, func(r *Run) {
+		r.Go(func(a *Actor) {
+			defer func() { exited = true }()
+			for {
+				a.Step("spin")
+			}
+		})
+	}, Options{MaxSteps: 3})
+	if err == nil || !strings.Contains(err.Error(), "longer than 3 steps") || !exited {
+		t.Fatal(err, exited)
+	}
+}
