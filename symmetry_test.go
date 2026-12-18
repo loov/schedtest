@@ -2,7 +2,10 @@ package schedtest
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 )
 
 // turns passes a turn between two interchangeable actors. Each actor runs
@@ -63,5 +66,123 @@ func TestRepresentativeDisabledPeer(t *testing.T) {
 	}
 	if _, err := m.Explore(Options{Symmetry: true}); err == nil {
 		t.Fatal("missed the only schedule")
+	}
+}
+
+// TestInterchangeableReason checks that the explanation names every group
+// declared without a canonical key.
+func TestInterchangeableReason(t *testing.T) {
+	m := Machine[[4]int]{
+		Actors:    4,
+		Offer:     func([4]int, int) (string, int) { return "", 0 },
+		Resume:    func(s [4]int, _ Choice) [4]int { return s },
+		Unstarted: func(s [4]int, i int) bool { return s[i] == 0 },
+	}
+	m = m.Interchangeable(0, 2).Interchangeable(2, 2)
+	if got, want := m.symmetryReason, "actors 0..1, 2..3 use registration order on first entry"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// TestInterchangeablePanics checks that each invalid declaration names its
+// cause.
+func TestInterchangeablePanics(t *testing.T) {
+	base := turnMachine()
+	for _, tc := range []struct {
+		name  string
+		edit  func(*Machine[turns])
+		first int
+		count int
+		want  string
+	}{
+		{"unstarted", func(m *Machine[turns]) { m.Unstarted = nil }, 0, 2, "requires Unstarted"},
+		{"offer", func(m *Machine[turns]) { m.Offer = nil }, 0, 2, "requires Offer"},
+		{"single", nil, 0, 1, "at least 2"},
+		{"range", nil, 1, 2, "outside 0..1"},
+		{"negative", nil, -1, 2, "outside 0..1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := base
+			if tc.edit != nil {
+				tc.edit(&m)
+			}
+			defer func() {
+				if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), tc.want) {
+					t.Fatalf("panic %v, want %q", r, tc.want)
+				}
+			}()
+			m.Interchangeable(tc.first, tc.count)
+		})
+	}
+}
+
+// TestInterchangeableDelay checks that verification rejects a group whose
+// clock step depends on which actor moved first.
+func TestInterchangeableDelay(t *testing.T) {
+	m := Machine[[3]int]{
+		Actors: 2,
+		Offer: func(s [3]int, i int) (string, int) {
+			if s[i] < 1 {
+				return "write", 1
+			}
+			return "", 0
+		},
+		Resume: func(s [3]int, c Choice) [3]int {
+			if c.Actor < 0 {
+				s[2] = 1
+			} else {
+				s[c.Actor]++
+			}
+			return s
+		},
+		Delay: func(s [3]int) time.Duration {
+			if s[0] == 1 && s[1] == 0 && s[2] == 0 {
+				return time.Millisecond
+			}
+			return 0
+		},
+		Unstarted: func(s [3]int, i int) bool { return s[i] == 0 },
+	}
+	m = m.Interchangeable(0, 2)
+	_, err := m.Explore(Options{Symmetry: true, Verify: true})
+	if err == nil || !strings.Contains(err.Error(), "swapping actors 0 and 1 changes clock") {
+		t.Fatal(err)
+	}
+}
+
+// TestRepresentativeSkipsEnabled checks the leaf rule with a hand-written
+// Representative that skips the only enabled actor. Both the walk and the
+// compact search must treat the state as an inner node, not a deadlock.
+func TestRepresentativeSkipsEnabled(t *testing.T) {
+	type state struct{ Done int }
+	offer := func(s *state, i int) (string, int) {
+		if s.Done != 0 {
+			return "", 0
+		}
+		return "go", 1
+	}
+	m := Machine[state]{
+		Actors:         1,
+		Offer:          func(s state, i int) (string, int) { return offer(&s, i) },
+		Resume:         func(s state, c Choice) state { s.Done = 1; return s },
+		Canonical:      func(s state) state { return s },
+		Representative: func(state, int) bool { return false },
+		Terminal: func(s state) error {
+			if s.Done == 0 {
+				return errors.New("deadlock")
+			}
+			return nil
+		},
+		Mutation: &Mutation[state]{
+			Bind:   func(j *Journal, s *state) { TrackPart(j, &s.Done) },
+			Offer:  offer,
+			Access: func(*state, int) Access { return Access{} },
+			Apply:  func(s *state, c Choice) { s.Done = 1 },
+		},
+	}
+	for _, o := range []Options{{Symmetry: true}, {Symmetry: true, Compact: true}} {
+		if st, err := m.Explore(o); err != nil || st.Runs != 0 {
+			t.Errorf("compact %v: %v %v", o.Compact, st, err)
+		}
 	}
 }

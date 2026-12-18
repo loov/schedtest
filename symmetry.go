@@ -1,6 +1,9 @@
 package schedtest
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Interchangeable declares that any permutation of these actors and
 // their associated data preserves the behavior and checks of m. With
@@ -8,14 +11,26 @@ import "fmt"
 // in the group that can run, so first steps follow registration order.
 // Later steps remain unrestricted. Only use this for roles with no
 // distinguished member, priority or ordering by actor ID.
+//
+// Set Actors, Offer and Unstarted before calling it. The first-entry
+// rule keeps the Offer and Unstarted passed in here, so replacing them
+// later does not change it. It panics if the group has fewer than two
+// actors or lies outside 0..Actors-1, or if Offer or Unstarted is nil.
 func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
-	if first < 0 || count < 2 || first > m.Actors-count || m.Unstarted == nil || m.Offer == nil {
-		panic("schedtest: expected a group of unstarted actors")
+	switch {
+	case m.Unstarted == nil:
+		panic("schedtest: Interchangeable requires Unstarted")
+	case m.Offer == nil:
+		panic("schedtest: Interchangeable requires Offer")
+	case count < 2:
+		panic(fmt.Sprintf("schedtest: interchangeable group of %d actors, need at least 2", count))
+	case first < 0 || first > m.Actors-count:
+		panic(fmt.Sprintf("schedtest: interchangeable actors %d..%d outside 0..%d", first, first+count-1, m.Actors-1))
 	}
-	if m.Canonical == nil {
-		m.symmetryReason = fmt.Sprintf("actors %d..%d use registration order on first entry", first, first+count-1)
-	}
+	// Without a canonical key the reason lists every group declared here.
+	describe := m.Canonical == nil || m.symmetryReason != "" && m.symmetryReason == exchangeReason(m.exchange)
 	offer, unstarted, previous := m.Offer, m.Unstarted, m.Representative
+	// Scans earlier peers, so a group of n costs O(n) per call.
 	m.Representative = func(s Snapshot, id int) bool {
 		if first <= id && id < first+count && unstarted(s, id) {
 			for j := first; j < id; j++ {
@@ -33,14 +48,32 @@ func (m Machine[Snapshot]) Interchangeable(first, count int) Machine[Snapshot] {
 		m.Canonical = func(s Snapshot) Snapshot { return s }
 	}
 	m.exchange = append(m.exchange[:len(m.exchange):len(m.exchange)], actorRange{first, count})
+	if describe {
+		m.symmetryReason = exchangeReason(m.exchange)
+	}
 	return m
+}
+
+// exchangeReason describes groups that only use registration order.
+func exchangeReason(groups []actorRange) string {
+	var b strings.Builder
+	for i, g := range groups {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		fmt.Fprintf(&b, "%d..%d", g.first, g.first+g.count-1)
+	}
+	return "actors " + b.String() + " use registration order on first entry"
 }
 
 // actorRange identifies a contiguous group of interchangeable actors.
 type actorRange struct{ first, count int }
 
 // verifyExchange follows pairs of schedules from the root to check each
-// generating swap independently of first-use pruning.
+// generating swap independently of first-use pruning. Corresponding
+// states must agree on enabled choices and clock steps. Checks need no
+// comparison because verify calls this only after the exhaustive search
+// passed every reachable state on both sides.
 func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 	parent := make(map[Snapshot]Snapshot)
 	find := func(s Snapshot) Snapshot {
@@ -52,16 +85,24 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 			s = p
 		}
 	}
+	type pair struct{ a, b Snapshot }
 	for _, g := range m.exchange {
 		for left := g.first; left < g.first+g.count-1; left++ {
+			swap := func(what string) error {
+				return fmt.Errorf("schedtest: swapping actors %d and %d changes %s", left, left+1, what)
+			}
 			pairs := map[Snapshot]Snapshot{}
-			var visit func(Snapshot, Snapshot) error
-			visit = func(a, b Snapshot) error {
+			// An explicit stack keeps deep state spaces off the call stack.
+			stack := []pair{{m.Initial, m.Initial}}
+			for len(stack) > 0 {
+				p := stack[len(stack)-1]
+				stack = stack[:len(stack)-1]
+				a, b := p.a, p.b
 				if other, ok := pairs[a]; ok {
 					if other != b {
-						return fmt.Errorf("schedtest: swapping actors %d and %d changes state identity", left, left+1)
+						return nil, swap("state identity")
 					}
-					return nil
+					continue
 				}
 				pairs[a] = b
 				x, y := find(a), find(b)
@@ -78,28 +119,22 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 					l, n := m.Offer(a, i)
 					r, k := m.Offer(b, j)
 					if n != k {
-						return fmt.Errorf("schedtest: swapping actors %d and %d changes enabled choices", left, left+1)
+						return nil, swap("enabled choices")
 					}
 					for v := range n {
-						if err := visit(m.Resume(a, Choice{Actor: i, Label: l, Variant: v}), m.Resume(b, Choice{Actor: j, Label: r, Variant: v})); err != nil {
-							return err
-						}
+						stack = append(stack, pair{m.Resume(a, Choice{Actor: i, Label: l, Variant: v}), m.Resume(b, Choice{Actor: j, Label: r, Variant: v})})
 					}
 				}
 				if m.Delay != nil {
 					d := m.Delay(a)
 					if d != m.Delay(b) {
-						return fmt.Errorf("schedtest: swapping actors changes clock")
+						return nil, swap("clock")
 					}
 					if d > 0 {
 						c := Choice{Actor: -1, Delay: d}
-						return visit(m.Resume(a, c), m.Resume(b, c))
+						stack = append(stack, pair{m.Resume(a, c), m.Resume(b, c)})
 					}
 				}
-				return nil
-			}
-			if err := visit(m.Initial, m.Initial); err != nil {
-				return nil, err
 			}
 		}
 	}
