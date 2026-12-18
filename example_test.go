@@ -10,19 +10,26 @@ import (
 )
 
 // ExampleCheck explores both orders in which two callers can claim a job.
+// In a test, schedtest.Check(t, claim, schedtest.Options{}) runs the same
+// search and fails t on the first error. Compile and Explore do it without
+// a testing handle.
 func ExampleCheck() {
-	// In a Test function, use the *testing.T that Go passes in.
-	t := new(testing.T)
-	stats := schedtest.Check(t, func(s *schedtest.Scenario) {
+	claim := func(s *schedtest.Scenario) {
 		var once sync.Once
 		claims := 0
 		s.Group("claim", 2, func(*schedtest.Actor) {
 			once.Do(func() { claims++ })
 		})
 		s.Invariant(func() bool { return claims <= 1 })
-	}, schedtest.Options{})
-	fmt.Println(stats.Complete)
-	// Output: true
+	}
+	m, err := schedtest.Compile(claim)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	stats, err := m.Explore(schedtest.Options{})
+	fmt.Println(stats.Complete, err)
+	// Output: true <nil>
 }
 
 // TestMailbox checks both orders of a send and a blocking receive.

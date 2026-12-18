@@ -9,8 +9,8 @@ import (
 // registeredPlan lets a named scenario run a generated plan without exposing
 // its snapshot type.
 type registeredPlan interface {
-	// Test explores copies of the generated state.
-	Test(*testing.T, Options) Stats
+	// Search explores copies of the generated state.
+	Search(testing.TB, Options) Stats
 	// Replay runs the generated actors as goroutines.
 	Replay(*testing.T, Options) Stats
 }
@@ -50,18 +50,18 @@ func Replay(t *testing.T, setup func(*Scenario), opts Options) Stats {
 // plan is registered for it and on the interpreted runner otherwise.
 // Unsupported operations fail the test during compilation. Use Test for
 // the native runner.
-func Check(t *testing.T, setup func(*Scenario), opts Options) Stats {
+func Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	if plan := lookupPlan(setup); plan != nil {
 		t.Log("schedtest: generated runner")
-		return plan.Test(t, opts)
+		return plan.Search(t, opts)
 	}
 	return ModelConfig{}.Check(t, setup, opts)
 }
 
 // Check runs setup on the interpreted runner using cfg, even if a generated
 // plan exists.
-func (cfg ModelConfig) Check(t *testing.T, setup func(*Scenario), opts Options) Stats {
+func (cfg ModelConfig) Check(t testing.TB, setup func(*Scenario), opts Options) Stats {
 	t.Helper()
 	m, err := cfg.Compile(setup)
 	return checkMachine(t, m, err, opts)
@@ -69,7 +69,7 @@ func (cfg ModelConfig) Check(t *testing.T, setup func(*Scenario), opts Options) 
 
 // CheckCase copies input into a scenario and searches it on the
 // interpreted runner.
-func CheckCase[Case any](t *testing.T, input Case, setup func(*Scenario, Case), opts Options) Stats {
+func CheckCase[Case any](t testing.TB, input Case, setup func(*Scenario, Case), opts Options) Stats {
 	t.Helper()
 	m, err := CompileCase(input, setup)
 	return checkMachine(t, m, err, opts)
@@ -77,7 +77,7 @@ func CheckCase[Case any](t *testing.T, input Case, setup func(*Scenario, Case), 
 
 // checkMachine reports compilation errors and the number of linked blocks
 // before starting the search.
-func checkMachine(t *testing.T, m Machine[ModelState], err error, opts Options) Stats {
+func checkMachine(t testing.TB, m Machine[ModelState], err error, opts Options) Stats {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
