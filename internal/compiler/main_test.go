@@ -130,6 +130,31 @@ func TestStateEncoder(t *testing.T) {
 	}
 }
 
+// TestGroupedStateDirective checks that a state directive above a type
+// group is rejected rather than applied to every type in it.
+func TestGroupedStateDirective(t *testing.T) {
+	_, err := compile("state.go", []byte(`package demo
+ //schedtest:state
+ type (
+ 	World struct{ N int }
+ 	Other struct{ f func() }
+ )
+ `))
+	if err == nil || !strings.Contains(err.Error(), "state.go:3:") || !strings.Contains(err.Error(), "inside the group") {
+		t.Fatal(err)
+	}
+	code, err := compile("state.go", []byte(`package demo
+ type (
+ 	//schedtest:state
+ 	World struct{ N int }
+ 	Other struct{ f func() }
+ )
+ `))
+	if err != nil || !bytes.Contains(code, []byte("encodeWorld")) || bytes.Contains(code, []byte("encodeOther")) {
+		t.Fatal(err, string(code))
+	}
+}
+
 // TestExistingState checks that omitted field paths in existing structs
 // resolve to the intended fields.
 func TestExistingState(t *testing.T) {

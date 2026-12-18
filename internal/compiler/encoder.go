@@ -34,6 +34,11 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 		if !ok || decl.Tok != token.TYPE {
 			continue
 		}
+		// A directive above a grouped declaration would select every type
+		// in the group.
+		if decl.Lparen.IsValid() && marked(decl.Doc, "state") {
+			s.fail(decl, "put //schedtest:state on a type inside the group")
+		}
 		for _, spec := range decl.Specs {
 			ts := spec.(*ast.TypeSpec)
 			if s.State != "" {
@@ -99,14 +104,15 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path strin
 			s.encode(b, n, f.Type(), x+"."+f.Name(), field, depth, stack)
 		}
 	case *types.Array, *types.Slice:
-		if _, ok := v.(*types.Slice); ok {
+		var elem types.Type
+		if sl, ok := v.(*types.Slice); ok {
 			fmt.Fprintf(b, "s.Bool(%s==nil);s.Int(cap(%s));s.Int(len(%s))\n", x, x, x)
+			elem = sl.Elem()
+		} else {
+			elem = v.(*types.Array).Elem()
 		}
 		fmt.Fprintf(b, "for i%d:=range %s{\n_ = i%d\n", depth, x, depth)
-		s.encode(b, n, v.(interface {
-			// Elem returns the element type shared by all entries in the array or slice.
-			Elem() types.Type
-		}).Elem(), fmt.Sprintf("%s[i%d]", x, depth), path+"[]", depth+1, stack)
+		s.encode(b, n, elem, fmt.Sprintf("%s[i%d]", x, depth), path+"[]", depth+1, stack)
 		b.WriteString("}\n")
 	default:
 		s.fail(n, "unsupported state at "+x)
