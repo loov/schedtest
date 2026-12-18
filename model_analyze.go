@@ -401,7 +401,7 @@ func unsupported(ins ssa.Instruction) string {
 				return "unsupported deferred builtin " + b.Name()
 			}
 			switch b.Name() {
-			case "Slice", "SliceData", "StringData", "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max":
+			case "Slice", "SliceData", "StringData", "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max", "ssa:wrapnilchk":
 			default:
 				return "unsupported builtin " + b.Name()
 			}
