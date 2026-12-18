@@ -3,6 +3,7 @@ package compiler
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/format"
@@ -225,7 +226,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 			stale[s.fs.File(f.Pos()).Name()] = true
 		}
 		cfg.Error = func(err error) {
-			e := err.(types.Error)
+			e, _ := errors.AsType[types.Error](err)
 			if e.Soft || stale[s.fs.Position(e.Pos).Filename] {
 				return
 			}

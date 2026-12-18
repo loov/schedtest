@@ -8,12 +8,12 @@ linters:
   settings:
     errorlint:
       errorf: false
-      asserts: false
+      asserts: true
       comparison: true
   exclusions:
     rules:
-      # Tests check exact sentinel identity on purpose, as io contracts
-      # require io.EOF itself.
+      # Tests check exact sentinel identity and dynamic types on purpose,
+      # as io contracts require io.EOF itself.
       - path: _test\.go
         linters:
           - errorlint

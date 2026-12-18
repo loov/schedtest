@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 )
 
@@ -122,7 +123,7 @@ func (m Machine[S]) responseReplay(r Response[S], path []Choice, o Options) erro
 	}
 	start := len(path) + 1 - len(pending)
 	err := m.progressEnd(path[start:], pending, o)
-	if e, ok := err.(ProgressError); ok && e.CycleStart >= 0 {
+	if e, ok := errors.AsType[ProgressError](err); ok && e.CycleStart >= 0 {
 		e.CycleStart += start
 		return e
 	}
