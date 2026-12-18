@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -82,3 +83,38 @@ func (suite) check(t *testing.T) {
 
 // TestMethodScenario finds a scenario literal inside a method.
 func TestMethodScenario(t *testing.T) { suite{}.check(t) }
+
+func (suite) method() int { return 0 }
+
+func generic[T any]() int { return 0 }
+
+// TestReplacementName rejects functions that ModelConfig.Replace cannot
+// name.
+func TestReplacementName(t *testing.T) {
+	if got := schedtest.Replacement(fixedGet); got != "fixedGet" {
+		t.Fatal(got)
+	}
+	for name, fn := range map[string]any{
+		"closure":      func() int { return 0 },
+		"method value": suite{}.method,
+		"generic":      generic[int],
+	} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error(name, "accepted")
+				}
+			}()
+			schedtest.Replacement(fn)
+		}()
+	}
+}
+
+// TestOverlayNotLoaded names every overlay file outside the loaded packages.
+func TestOverlayNotLoaded(t *testing.T) {
+	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"b.go": nil, "a.go": nil}}
+	_, err := cfg.Compile(func(s *schedtest.Scenario) {})
+	if err == nil || !strings.Contains(err.Error(), "a.go, ") || !strings.HasSuffix(err.Error(), "b.go") {
+		t.Fatal(err)
+	}
+}

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"reflect"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -35,6 +36,9 @@ type ModelConfig struct {
 	ReusePools bool
 	// Overlay replaces existing Go files in the interpreter only. Relative
 	// paths start at the scenario package. Every file must be loaded.
+	// An overlay implies Interpret and skips the compiled package cache.
+	// Failures report lines of the overlay, which may differ from the
+	// file on disk.
 	Overlay map[string][]byte
 	// Goroutines bounds simultaneously running children of go statements
 	// and WaitGroup.Go. Zero reserves eight slots when needed.
@@ -63,14 +67,23 @@ type ModelConfig struct {
 
 // Replacement returns the source name of a package-level function for
 // ModelConfig.Replace. Pass a function declared in the scenario package.
+// It panics for a closure, method value or generic function, which the
+// interpreter cannot name.
 func Replacement(fn any) string {
 	v := reflect.ValueOf(fn)
 	if v.Kind() != reflect.Func || v.IsNil() {
 		panic("schedtest: expected a replacement function")
 	}
-	name := runtime.FuncForPC(v.Pointer()).Name()
-	return name[strings.LastIndexByte(name, '.')+1:]
+	full := runtime.FuncForPC(v.Pointer()).Name()
+	name := full[strings.LastIndexByte(full, '.')+1:]
+	if strings.ContainsAny(full, "[(") || strings.HasSuffix(name, "-fm") || closureName.MatchString(full) {
+		panic("schedtest: replacement must be a package-level function, not " + full)
+	}
+	return name
 }
+
+// closureName matches the runtime names of function literals.
+var closureName = regexp.MustCompile(`\.func\d+(\.\d+)*$`)
 
 // Compile prepares a scenario for repeated searches with different options.
 func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
@@ -91,7 +104,9 @@ func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[Mod
 	return CompileCaseWithConfig(ModelConfig{}, input, setup)
 }
 
-// CompileCaseWithConfig applies cfg when compiling a fixed input.
+// CompileCaseWithConfig applies cfg when compiling a fixed input. Each
+// native run gets a shallow copy of a pointer input. Data it references
+// is shared between runs.
 func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
 	m, err := cfg.compile(setup, input)
 	if err == nil {
@@ -102,9 +117,9 @@ func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Sc
 		m.native = nativeRunner(m.model, cfg, func(s *Scenario) {
 			x := input
 			if reflect.TypeOf(input).Kind() == reflect.Pointer {
-				copy := reflect.New(saved.Type())
-				copy.Elem().Set(saved)
-				x = copy.Interface().(Case)
+				fresh := reflect.New(saved.Type())
+				fresh.Elem().Set(saved)
+				x = fresh.Interface().(Case)
 			}
 			setup(s, x)
 		}, nil)

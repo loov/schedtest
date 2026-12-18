@@ -93,6 +93,9 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 	return build(root, cfg.Mode, a), nil
 }
 
+// directories and packages cache go list and type-checking results,
+// errors included, for the life of the process. A test binary's sources
+// do not change while it runs.
 var directories, packages sync.Map
 
 // startDir is the directory the test binary started in, before a test

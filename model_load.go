@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -54,8 +55,9 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 	if err != nil {
 		return nil, err
 	}
-	for name := range l.overlay {
-		return nil, fmt.Errorf("model: overlay file not loaded: %s", name)
+	if len(l.overlay) > 0 {
+		names := slices.Sorted(maps.Keys(l.overlay))
+		return nil, fmt.Errorf("model: overlay replaces only files of the scenario package or its local imports, not %s", strings.Join(names, ", "))
 	}
 	root.Build()
 	return root, nil
