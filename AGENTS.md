@@ -57,3 +57,9 @@ it says nothing about this one. Rewrite or cut it.
 
 Commit each change as soon as it is implemented and builds, one commit
 per logical change.
+
+When fixing a bug, search for the other paths that do the same thing
+before committing. The native runner, the interpreter, generated plans
+and the value search often have twin call sites (Step and Enter,
+errors.Is and errors.Unwrap, Explore and verify), and a fix applied to
+only one of them leaves the bug in the other.
