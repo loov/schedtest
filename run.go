@@ -143,7 +143,7 @@ func (a *Actor) ChooseNamed(label string, names []string) int {
 // choose parks the actor with n alternatives offered at site.
 func (a *Actor) choose(label string, n int, site uintptr) int {
 	if n <= 0 {
-		panic("schedtest: Choose needs at least one variant")
+		panic(misuse("schedtest: Choose needs at least one variant"))
 	}
 	return a.park(offer{label: label, variants: n, site: site})
 }
@@ -182,7 +182,7 @@ func (a *Actor) park(o offer) int {
 // from the actor count.
 func (r *Run) requireSetup(op string) {
 	if r.started {
-		panic("schedtest: call " + op + " during setup, before the actors start")
+		panic(misuse("schedtest: call " + op + " during setup, before the actors start"))
 	}
 }
 
@@ -373,9 +373,16 @@ func catchPanic(err *error) {
 			*err = e
 			return
 		}
-		*err = &panicFailure{message: fmt.Sprintf("panic: %v", v), stack: string(debug.Stack())}
+		_, misused := v.(misuse)
+		*err = &panicFailure{message: fmt.Sprintf("panic: %v", v), stack: string(debug.Stack()), misuse: misused}
 	}
 }
+
+// misuse is the panic value for a call that breaks a schedtest API
+// contract, such as Go after setup. The failure it causes is reported
+// but never matched or minimized, because it says nothing about the code
+// under test.
+type misuse string
 
 // finished reports whether the actor returned or its timer was canceled.
 func (a *Actor) finished() bool {
@@ -394,7 +401,7 @@ func (a *Actor) Await(label string, count func() int) int {
 func (a *Actor) refresh() {
 	n := a.poll()
 	if n < 0 {
-		panic("schedtest: negative ready count")
+		panic(misuse("schedtest: negative ready count"))
 	}
 	if n != a.variants {
 		a.variants = n

@@ -110,8 +110,11 @@ func minimizing() bool {
 }
 
 // panicFailure keeps the panic message separate from the stack so retries can
-// compare messages.
-type panicFailure struct{ message, stack string }
+// compare messages. misuse marks a panic with a misuse value.
+type panicFailure struct {
+	message, stack string
+	misuse         bool
+}
 
 // Error includes the stack captured in the panicking goroutine.
 func (p *panicFailure) Error() string { return p.message + "\n" + p.stack }

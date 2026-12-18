@@ -225,7 +225,8 @@ func TestFailureMatches(t *testing.T) {
 	}{
 		{history("[a b]"), fail(history("[a]")), true},
 		{Deadlock(1), fail(Deadlock(0)), true},
-		{&panicFailure{"panic: x", "goroutine 1"}, fail(&panicFailure{"panic: x", "goroutine 7"}), true},
+		{&panicFailure{message: "panic: x", stack: "goroutine 1"}, fail(&panicFailure{message: "panic: x", stack: "goroutine 7"}), true},
+		{&panicFailure{message: "panic: x", misuse: true}, fail(&panicFailure{message: "panic: x", misuse: true}), false},
 		{errLostWakeup, fail(errLostWakeup), true},
 		{Violation("a"), fail(Violation("b")), false},
 		{Fault("x"), fail(errors.New("x")), false},

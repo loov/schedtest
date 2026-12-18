@@ -316,9 +316,11 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 // violation, deadlock, fault, panic, lost wakeup or unmet progress
 // condition. Invalid options, misuse and exceeded step limits do not.
 func modelFailure(err error) bool {
-	var p *panicFailure
+	if p, ok := errors.AsType[*panicFailure](err); ok {
+		return !p.misuse
+	}
 	return errors.As(err, new(Violation)) || errors.As(err, new(Deadlock)) || errors.As(err, new(Fault)) ||
-		errors.As(err, &p) || errors.As(err, new(ProgressError)) || errors.Is(err, errLostWakeup)
+		errors.As(err, new(ProgressError)) || errors.Is(err, errLostWakeup)
 }
 
 // replayable reports whether following a path without the search can
@@ -358,7 +360,9 @@ func failureSignature(err error) string {
 // fault, panic, lost wakeup or progress failure as f, or another deadlock.
 // Detail wrapped around a violation, such as a linearizability history,
 // is ignored so a smaller input can match. Errors from invalid options,
-// misuse or step limits never match.
+// misuse of the schedtest API or step limits never match. Unlocking an
+// unlocked Mutex, or calling Cond.Wait without it, fails like sync does
+// and matches as a failure of the code under test.
 func (f *Failure) Matches(err error) bool {
 	other, ok := errors.AsType[*Failure](err)
 	return ok && other != nil && other.Cause != nil && modelFailure(f.Cause) &&

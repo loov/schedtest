@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -54,7 +55,7 @@ func TestInterpreterOnly(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() {
-				if got := recover(); got != "schedtest: "+name+" requires the interpreted runner" {
+				if got := fmt.Sprint(recover()); got != "schedtest: "+name+" requires the interpreted runner" {
 					t.Fatalf("unexpected panic: %v", got)
 				}
 			}()

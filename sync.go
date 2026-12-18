@@ -35,7 +35,7 @@ func (m *Mutex) Lock(a *Actor) {
 // including after a condition wait.
 func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 	if a.runOwner != m.run {
-		panic("schedtest: lock belongs to another run")
+		panic(misuse("schedtest: lock belongs to another run"))
 	}
 	// park exits the goroutine itself for scenario actors and for actors
 	// already stopped, so count the cancelled acquisition in a defer.
@@ -99,7 +99,7 @@ func (m *Mutex) NewCond(name string) *Cond {
 // the lock held. If the path ends first, the actor exits and runs its defers.
 func (c *Cond) Wait(a *Actor) {
 	if a.runOwner != c.mu.run {
-		panic("schedtest: condition belongs to another run")
+		panic(misuse("schedtest: condition belongs to another run"))
 	}
 	if c.mu.owner != a {
 		panic("schedtest: Wait requires its mutex")
@@ -116,7 +116,7 @@ func (c *Cond) Wait(a *Actor) {
 // explores each possible recipient in actor registration order.
 func (c *Cond) Signal(a *Actor) {
 	if c.mu.owner != a {
-		panic("schedtest: Signal requires its mutex")
+		panic(misuse("schedtest: Signal requires its mutex"))
 	}
 	n := 0
 	for _, waiting := range c.waiting {
@@ -147,7 +147,7 @@ func (c *Cond) Signal(a *Actor) {
 // not that the caller holds it as Signal does.
 func (c *Cond) Broadcast() {
 	if !c.mu.locked {
-		panic("schedtest: Broadcast requires its mutex")
+		panic(misuse("schedtest: Broadcast requires its mutex"))
 	}
 	clear(c.waiting)
 }
