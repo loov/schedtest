@@ -434,3 +434,68 @@ func TestWorkspaceForkPaged(t *testing.T) {
 		t.Fatal("paged fork became flat")
 	}
 }
+
+// TestFrameRefsReplay checks that a saved frame follows its object when
+// the collector moves it. While a waits, b takes one step, which records
+// a's references, and then frees an object placed before a's, so the
+// replay of those references must notice the move.
+func TestFrameRefsReplay(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		s.Go("b", func(a *Actor) {
+			q := new(int)
+			*q = 1
+			a.Step("one")
+			*q = 2
+			a.Step("two")
+			*q = 3
+		})
+		s.Go("a", func(a *Actor) {
+			p := new(int)
+			*p = 7
+			a.Step("x")
+			if *p != 7 {
+				panic("frame lost its object")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.Initial
+	for _, actor := range []int{0, 1, 0, 0, 0, 1, 1} {
+		s = m.Resume(s, Choice{Actor: actor})
+		if err := m.Check(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Terminal(s); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestSuspendedCallOperand checks that a pointer passed to a blocked send
+// stays live and moves with its object while the sender waits.
+func TestSuspendedCallOperand(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		ch := make(chan *int)
+		s.Go("a", func(a *Actor) {
+			junk := new(int)
+			*junk = 1
+			p := new(int)
+			*p = 5
+			ch <- p
+		})
+		s.Go("b", func(a *Actor) {
+			a.Step("x")
+			if q := <-ch; *q != 5 {
+				panic("send lost its operand")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
