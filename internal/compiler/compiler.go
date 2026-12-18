@@ -137,7 +137,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	cfg := types.Config{Importer: gosource.Importer(dir, s.fs, s.files)}
 	// References to the generated methods may be unresolved until the
 	// second pass. Keep complete type information for source declarations.
-	if o.Tests || o.State != "" || o.Native != "" {
+	if o.Tests || o.State != "" || o.Native != "" || o.rewritten != nil {
 		cfg.Error = func(error) {}
 	}
 	s.pkg, err = cfg.Check(file.Name.Name, s.fs, s.files, &s.info)
