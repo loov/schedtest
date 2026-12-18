@@ -426,3 +426,22 @@ func TestStepAfterStop(t *testing.T) {
 		t.Fatal(err, exited)
 	}
 }
+
+// TestNativeRejectsMachineOptions checks that options only a value machine
+// can honor fail instead of being ignored.
+func TestNativeRejectsMachineOptions(t *testing.T) {
+	for name, opts := range map[string]Options{
+		"stutter":  {Stutter: true},
+		"cover":    {OnCover: func(Witness) {}},
+		"storage":  {Storage: func(StorageStats) {}},
+		"auto":     {Auto: true},
+		"expected": {ExpectedStates: -1},
+	} {
+		_, err := search(t, func(r *Run) {
+			r.Go(func(a *Actor) { a.Step("step") })
+		}, opts)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
