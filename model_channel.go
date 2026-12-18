@@ -8,7 +8,10 @@ import (
 )
 
 // channel stores capacity, closed status and length before the FIFO contents.
-// Address zero denotes a nil channel.
+// Address zero denotes a nil channel. The queue always starts at the first
+// slot, so a receive shifts the rest in O(length). A ring buffer would
+// avoid the shift, but equal contents at different offsets would stop
+// merging unless the state key normalized them.
 func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 	if capacity < 0 || capacity > maxWords-3 {
 		panic("invalid channel capacity")
@@ -84,7 +87,9 @@ func (s *image) parked(t *thread) *Executor {
 }
 
 // transfers lists the channel choices that can complete now, including a
-// default if every case blocks or needs a parked partner.
+// default if every case blocks or needs a parked partner. Each call
+// allocates the endpoint and transfer slices, and offer calls it for every
+// parked actor. Pass in reusable buffers if offers show up in profiles.
 //
 // A partner parks in the same step as its earlier writes, but Go can
 // preempt it between those writes and reaching the channel. A select with
