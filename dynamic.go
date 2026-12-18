@@ -30,7 +30,11 @@ func (m Machine[Snapshot]) commutes(s, next Snapshot, c Choice, actor int) (ok b
 }
 
 // dynamicSleep keeps only sleeping actors whose variants still commute with c.
+// A clock advance wakes every sleeper, since Offer has no clock actor to probe.
 func (m Machine[Snapshot]) dynamicSleep(s, next Snapshot, c Choice, sleep uint64) uint64 {
+	if c.Actor < 0 {
+		return 0
+	}
 	var kept uint64
 	for sleep != 0 {
 		id := bits.TrailingZeros64(sleep)
