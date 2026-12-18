@@ -65,21 +65,42 @@ func markdownFiles(t *testing.T) []string {
 	return files
 }
 
-// prose returns the lines outside fenced code blocks, with inline code
-// removed, so that Go index expressions don't look like links.
+// prose returns the paragraphs outside fenced code blocks. Each paragraph
+// is joined into one line, so a link wrapped across lines still matches, and
+// inline code is removed, so Go index expressions don't look like links.
+// Headings stay on their own line.
 func prose(text string) []string {
-	var lines []string
+	var paragraphs, lines []string
+	flush := func() {
+		if len(lines) > 0 {
+			paragraphs = append(paragraphs, inlineCode.ReplaceAllString(strings.Join(lines, " "), ""))
+			lines = nil
+		}
+	}
 	fenced := false
 	for line := range strings.Lines(text) {
 		if strings.HasPrefix(line, "```") {
+			flush()
 			fenced = !fenced
 			continue
 		}
-		if !fenced {
-			lines = append(lines, inlineCode.ReplaceAllString(line, ""))
+		line = strings.TrimSpace(line)
+		if fenced {
+			continue
+		}
+		heading := strings.HasPrefix(line, "#")
+		if line == "" || heading {
+			flush()
+		}
+		if line != "" {
+			lines = append(lines, line)
+		}
+		if heading {
+			flush()
 		}
 	}
-	return lines
+	flush()
+	return paragraphs
 }
 
 // anchor converts a heading to the fragment GitHub generates for it.
@@ -104,8 +125,14 @@ func anchors(t *testing.T, path string) map[string]bool {
 		t.Fatal(err)
 	}
 	set := map[string]bool{}
-	for _, line := range prose(string(data)) {
-		if h, ok := strings.CutPrefix(line, "#"); ok {
+	fenced := false
+	for line := range strings.Lines(string(data)) {
+		if strings.HasPrefix(line, "```") {
+			fenced = !fenced
+			continue
+		}
+		// GitHub keeps the text of inline code in the anchor.
+		if h, ok := strings.CutPrefix(line, "#"); ok && !fenced {
 			set[anchor(strings.TrimSpace(strings.TrimLeft(h, "#")))] = true
 		}
 	}
