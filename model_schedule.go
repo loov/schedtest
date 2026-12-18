@@ -100,12 +100,13 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		}
 		tm := v.findTimer(args[0])
 		active := tm.due != 0
-		if tm.callback == 0 {
+		// Since Go 1.23, Stop and Reset discard an undelivered value.
+		// Earlier modules keep it in the buffered channel.
+		if tm.callback == 0 && !v.legacyTimers {
 			ch := v.Load(tm.handle)
 			if v.Load(ch+2) != 0 {
 				active = true
 			}
-			// Since Go 1.23, Stop and Reset discard an undelivered value.
 			v.Store(ch+2, 0)
 			v.Store(ch+3, 0)
 		}

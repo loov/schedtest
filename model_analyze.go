@@ -25,6 +25,7 @@ type analysis struct {
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
 	scopes       map[*ssa.Package]*initScope
+	legacyTimers bool
 	functions    []*ssa.Function
 	probes       bool
 	waiters      bool

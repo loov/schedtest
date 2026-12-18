@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"go/version"
 	"os"
 	"path"
 	"path/filepath"
@@ -89,8 +90,18 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 		historyWidth(t)
 	}
 	a.linear = len(history) != 0
+	if meta.Module != nil {
+		a.legacyTimers = legacyTimers(meta.Module.GoVersion)
+	}
 	a.input = reflect.ValueOf(input)
 	return build(root, cfg.Mode, a), nil
+}
+
+// legacyTimers reports whether a module at goVersion gets the timer
+// channels from before Go 1.23, which are buffered and keep a delivered
+// value across Stop and Reset.
+func legacyTimers(goVersion string) bool {
+	return goVersion != "" && version.Compare("go"+goVersion, "go1.23") < 0
 }
 
 // directories and packages cache go list and type-checking results,
