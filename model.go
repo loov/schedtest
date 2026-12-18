@@ -41,7 +41,7 @@ type ModelConfig struct {
 	// file on disk.
 	Overlay map[string][]byte
 	// Goroutines bounds simultaneously running children of go statements
-	// and WaitGroup.Go. Zero reserves eight slots when needed.
+	// and WaitGroup.Go, up to 1024. Zero reserves eight slots when needed.
 	Goroutines int
 	// SharedMemory schedules ordinary loads and stores through pointers
 	// into the modeled heap. Stack accesses stay local to the actor.

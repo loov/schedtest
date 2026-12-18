@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"fmt"
 	"go/constant"
 	"go/token"
@@ -45,6 +46,9 @@ type analysis struct {
 // analyze follows function operands as well as direct calls to find actors,
 // invariants, timer callbacks and bound methods.
 func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
+	if cfg.Goroutines < 0 || cfg.Goroutines > 1024 {
+		return analysis{}, fmt.Errorf("model: Goroutines must be between 0 and 1024, got %d", cfg.Goroutines)
+	}
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	a.root = root.Pkg.Pkg
 	a.pools = map[*ssa.Global]*ssa.Function{}
@@ -84,13 +88,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					name := intrinsic(call.Common().StaticCallee())
 					if spawn || name == "sync.WaitGroup.Go" || name == "context.AfterFunc" {
 						a.guarded = true
-						a.children = cfg.Goroutines
-						if a.children == 0 {
-							a.children = 8
-						}
-						if a.children < 1 || a.children > 1024 {
-							report("Goroutines must be between 1 and 1024")
-						}
+						a.children = cmp.Or(cfg.Goroutines, 8)
 					}
 				}
 				if _, ok := ins.(*ssa.MakeChan); ok || channelOp(ins) {
@@ -190,8 +188,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							_, replace := cfg.Replace[key]
 							if !ok || call.Call.StaticCallee() != target || replace || slices.Contains(cfg.Yield, key) {
 								report("reject requires a direct call without a replacement: " + key)
+							} else {
+								a.reject[target] = key
 							}
-							a.reject[target] = key
 							used[key] = true
 							continue
 						}
@@ -199,8 +198,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							call, ok := ins.(*ssa.Call)
 							if !ok || call.Call.StaticCallee() != target || sig.Results().Len() != 0 || cfg.Replace[key] != "" {
 								report("yield requires a direct call with no results: " + key)
+							} else {
+								a.yields[target] = true
 							}
-							a.yields[target] = true
 							used[key] = true
 							continue
 						}

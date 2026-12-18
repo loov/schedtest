@@ -127,7 +127,7 @@ execute.
   operations, `sync.Once.Do` and `sync.WaitGroup` Add, Done, Wait and Go.
   A `go` statement evaluates arguments in the parent and starts a
   separate actor. Set `ModelConfig.Goroutines` to bound concurrent
-  children (eight by default). Returning frees a slot. Use a closure
+  children (eight by default, at most 1024). Returning frees a slot. Use a closure
   for builtins without direct support. Use wait groups according to the Go contract.
 - Integer functions in `sync/atomic`, typed integers, `atomic.Bool`,
   `atomic.Value` and `atomic.Pointer[T]`. Operations in actors are sequentially consistent

@@ -343,3 +343,17 @@ func TestFormattedDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestGoroutinesRange reports an out-of-range bound once rather than once
+// per go statement.
+func TestGoroutinesRange(t *testing.T) {
+	_, err := (schedtest.ModelConfig{Goroutines: 2000}).Compile(func(s *schedtest.Scenario) {
+		s.Go("spawn", func(*schedtest.Actor) {
+			go func() {}()
+			go func() {}()
+		})
+	})
+	if err == nil || strings.Count(err.Error(), "Goroutines") != 1 {
+		t.Fatal(err)
+	}
+}
