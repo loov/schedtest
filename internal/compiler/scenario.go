@@ -74,8 +74,11 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 		}
 		if d, ok := st.(*ast.DeclStmt); ok {
 			decl := d.Decl.(*ast.GenDecl)
-			if decl.Tok != token.VAR || q.count != 0 {
-				s.fail(d, "declare shared variables first")
+			if decl.Tok != token.VAR {
+				s.fail(d, "expected only var declarations in a scenario, got "+decl.Tok.String())
+			}
+			if q.count != 0 {
+				s.fail(d, "declare shared variables before the first actor")
 			}
 			for _, spec := range decl.Specs {
 				v := spec.(*ast.ValueSpec)
@@ -103,7 +106,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 		}
 		expr, ok := st.(*ast.ExprStmt)
 		if !ok {
-			s.fail(st, "expected Go, Group or Invariant")
+			s.fail(st, "expected Go, Group, AfterFunc, Invariant or Eventually")
 		}
 		call, ok := expr.X.(*ast.CallExpr)
 		if !ok {

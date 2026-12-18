@@ -155,6 +155,26 @@ func TestGroupedStateDirective(t *testing.T) {
 	}
 }
 
+// TestScenarioDiagnostics checks the messages for statements a scenario
+// function cannot hold.
+func TestScenarioDiagnostics(t *testing.T) {
+	for _, tt := range []struct{ body, want string }{
+		{"const n = 1; _ = n", "got const"},
+		{"type T int", "got type"},
+		{`var x int; s.Go("a",func(a *schedtest.Actor){x=1}); var y int; _ = x+y`, "before the first actor"},
+		{`var x int; s.Go("a",func(a *schedtest.Actor){x=1}); x=2; _ = x`, "AfterFunc, Invariant or Eventually"},
+	} {
+		_, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Q(s *schedtest.Scenario){ `+tt.body+` }
+ `))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v", tt.body, err)
+		}
+	}
+}
+
 // TestExistingState checks that omitted field paths in existing structs
 // resolve to the intended fields.
 func TestExistingState(t *testing.T) {
