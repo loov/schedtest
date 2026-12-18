@@ -334,6 +334,14 @@ func pointerCast(i *ssa.Convert) types.Type {
 // empty string.
 func unsupported(ins ssa.Instruction) string {
 	switch i := ins.(type) {
+	case *ssa.ChangeType:
+		// The model represents a cancel function by its context rather
+		// than as a closure, so the value cannot change function type.
+		from, to := cancelFunc(i.X.Type()), cancelFunc(i.Type())
+		if from != to {
+			return fmt.Sprintf("unsupported conversion from %s to %s (call the cancel function from a closure)", i.X.Type(), i.Type())
+		}
+		return ""
 	case *ssa.Range:
 		if _, ok := i.X.Type().Underlying().(*types.Map); ok {
 			return ""
@@ -342,7 +350,7 @@ func unsupported(ins ssa.Instruction) string {
 		if !i.IsString {
 			return ""
 		}
-	case *ssa.MakeMap, *ssa.MapUpdate, *ssa.Lookup, *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.ChangeType, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
+	case *ssa.MakeMap, *ssa.MapUpdate, *ssa.Lookup, *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
 		*ssa.Jump, *ssa.If, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Store, *ssa.RunDefers:
 		return ""
 	case *ssa.MakeInterface:
@@ -400,6 +408,13 @@ func unsupported(ins ssa.Instruction) string {
 		return ""
 	}
 	return "unsupported instruction " + ins.String()
+}
+
+// cancelFunc reports whether t is context.CancelFunc or
+// context.CancelCauseFunc.
+func cancelFunc(t types.Type) bool {
+	name := special(t)
+	return name == "context.CancelFunc" || name == "context.CancelCauseFunc"
 }
 
 // interfaceIssue reports uses of a boxed value that the model cannot

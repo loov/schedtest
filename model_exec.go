@@ -492,7 +492,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 			f.pc++
 			return false
 		}
-		if name := special(i.Call.Value.Type()); name == "context.CancelFunc" || name == "context.CancelCauseFunc" {
+		if cancelFunc(i.Call.Value.Type()) {
 			var cause int64
 			if len(i.Call.Args) > 0 {
 				cause = v.eval(i.Call.Args[0])
