@@ -53,6 +53,8 @@ type program struct {
 	receiverWords   map[int64]bool // addresses in receivers
 	globalValues    map[*ssa.Global]int64
 	sentinels       map[*ssa.Global]int64
+	sentinelText    map[int64]string // errorText results by sentinel ID
+	implements      map[implementsKey]bool
 	states          snapshotIndex
 	copies          []*image // full-copy reference runner
 	actorCount      int
@@ -484,6 +486,8 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		tuples:        map[string]int64{},
 		values:        [][]int64{nil},
 		sentinels:     map[*ssa.Global]int64{},
+		sentinelText:  map[int64]string{},
+		implements:    map[implementsKey]bool{},
 		pages:         map[page]int64{},
 	}
 	p.labels = make(map[int64]string)

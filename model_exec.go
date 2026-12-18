@@ -356,6 +356,12 @@ const maxCallDepth = 128
 // model. It reports a gap in schedtest, not a bug in the scenario.
 type limitation string
 
+// implementsKey caches types.Implements for type assertions to interfaces.
+type implementsKey struct {
+	typ   types.Type
+	iface *types.Interface
+}
+
 // recoverFailure records a panic from the running actor as the image's
 // failure. Scenario panics keep their message. Model limitations and
 // host runtime errors from the interpreter get a "model:" prefix, which
@@ -711,7 +717,12 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		if x != 0 {
 			typ := v.dynamicType(x)
 			if iface, isInterface := i.AssertedType.Underlying().(*types.Interface); isInterface {
-				ok = types.Implements(typ, iface)
+				key := implementsKey{typ, iface}
+				var cached bool
+				if ok, cached = v.implements[key]; !cached {
+					ok = types.Implements(typ, iface)
+					v.implements[key] = ok
+				}
 				value = x
 			} else if ok = types.Identical(typ, i.AssertedType); ok {
 				value = v.values[-stackBase-x][1]

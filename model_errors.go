@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"go/constant"
 	"go/types"
 	"strings"
 	"syscall"
@@ -59,31 +60,42 @@ func (v *Executor) errorText(x int64) string {
 	if v.isErrno(x) {
 		return syscall.Errno(v.values[-stackBase-x][1]).Error()
 	}
+	if text, ok := v.sentinelText[x]; ok {
+		return text
+	}
 	for g, id := range v.sentinels {
-		if id != x {
-			continue
+		if id == x {
+			if text, ok := sentinelText(g); ok {
+				v.sentinelText[x] = text
+				return text
+			}
 		}
-		if g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
-			return "EOF"
-		}
-		if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
-			return "i/o timeout"
-		}
-		if init := g.Pkg.Func("init"); init != nil {
-			for _, b := range init.Blocks {
-				for _, ins := range b.Instrs {
-					if st, ok := ins.(*ssa.Store); ok && st.Addr == g {
-						if c, ok := st.Val.(*ssa.Call); ok && intrinsic(c.Call.StaticCallee()) == "errors.New" {
-							if str, ok := c.Call.Args[0].(*ssa.Const); ok {
-								return v.text[v.constant(str)]
-							}
+	}
+	panic("error text unavailable for opaque error")
+}
+
+// sentinelText finds the errors.New text stored in g by its package init.
+func sentinelText(g *ssa.Global) (string, bool) {
+	if g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
+		return "EOF", true
+	}
+	if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
+		return "i/o timeout", true
+	}
+	if init := g.Pkg.Func("init"); init != nil {
+		for _, b := range init.Blocks {
+			for _, ins := range b.Instrs {
+				if st, ok := ins.(*ssa.Store); ok && st.Addr == g {
+					if c, ok := st.Val.(*ssa.Call); ok && intrinsic(c.Call.StaticCallee()) == "errors.New" {
+						if str, ok := c.Call.Args[0].(*ssa.Const); ok {
+							return constant.StringVal(str.Value), true
 						}
 					}
 				}
 			}
 		}
 	}
-	panic("error text unavailable for opaque error")
+	return "", false
 }
 
 // errorMethod calls Error or Unwrap on an error the model represents
