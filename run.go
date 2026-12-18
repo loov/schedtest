@@ -115,7 +115,8 @@ func (a *Actor) Ready() bool {
 }
 
 // Step waits for permission to perform one operation. Return from the actor
-// if Step returns false, which means the path is being torn down.
+// if Step returns false, which means the path is being torn down. An actor
+// that steps again after that exits as if by runtime.Goexit.
 func (a *Actor) Step(label string) bool { return a.choose(label, 1, callerSite(1)) >= 0 }
 
 // Choose offers n variants of one operation and waits for the scheduler.
@@ -152,10 +153,11 @@ func callerSite(skip int) uintptr {
 }
 
 // park publishes the next operation and waits for a variant or the end of the
-// path.
+// path. A second park after the end exits, so a loop that ignores -1 cannot
+// spin through teardown.
 func (a *Actor) park(o offer) int {
 	if a.stopped {
-		return -1
+		runtime.Goexit()
 	}
 	a.stepped = true
 	a.inbox = o
