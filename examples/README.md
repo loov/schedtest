@@ -10,7 +10,7 @@ The [first test guide](../docs/first-test.md) walks through the counter.
 | --- | --- | --- |
 | [Counter](basic/counter_test.go) | Two callers share a counter. An invariant checks that each call counts once. | `go test -v ./examples/basic` |
 | [Channel](channel/channel_test.go) | A consumer checks the value and the close, even if it runs first. | `go test -v ./examples/channel` |
-| [Queue](linear/queue_test.go) | Two callers push or pop. A sequential model checks the results. | `go test -v ./examples/linear` |
+| [Queue](queue/queue_test.go) | Two callers push or pop. A sequential model checks the results. | `go test -v ./examples/queue` |
 
 Try removing `close(jobs)` from the channel example. The second receive
 will block. Run the test again to see how schedtest reports a deadlock.

@@ -87,7 +87,9 @@ func TestJobResultAgainstGo(t *testing.T) {
 func TestQueuedResult(t *testing.T) {
 	m := newQueuedResult()
 	var got queuedResultState
-	m.Check = func(s queuedResultState) error { got = s; return nil }
+	// Keep the scenario's invariant: replacing Check would drop it.
+	invariant := m.Check
+	m.Check = func(s queuedResultState) error { got = s; return invariant(s) }
 	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,1,1,2,2,0"}); err != nil {
 		t.Fatal(err)
 	}

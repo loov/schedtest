@@ -18,7 +18,7 @@ Run these commands from the repository root.
 
 ```sh
 go test ./examples/rowbuffer -v
-go test ./examples/rowbuffer -run '^$' -bench BenchmarkTransfer -benchmem
+go test ./examples/rowbuffer -run '^$' -bench BenchmarkInterruptible -benchmem
 ```
 
 In `TestDeadlineRace`, writer 0 fills the ring while writer 1 has yet to

@@ -937,8 +937,11 @@ func newQueuedResult() schedtest.Plan[queuedResultState] {
 	check := func(s *queuedResultState) error {
 		w := &s.World
 		_ = w
-		if !((w.got != 7) || (w.unread <= 1)) {
-			return schedtest.Violation("selectcase_sched_test.go:54 ((w.got != 7) || (w.unread <= 1))")
+		if !((w.got != 7) || (w.results.N == 0)) {
+			return schedtest.Violation("selectcase_sched_test.go:56 ((w.got != 7) || (w.results.N == 0))")
+		}
+		if !((w.got == 7) || (w.results.N == w.unread)) {
+			return schedtest.Violation("selectcase_sched_test.go:57 ((w.got == 7) || (w.results.N == w.unread))")
 		}
 		return nil
 	}
@@ -1408,29 +1411,29 @@ func newStream() schedtest.Plan[streamState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 4:
-				return schedtest.Location("producer selectcase_sched_test.go:66", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
 			case 1:
-				return schedtest.Location("producer selectcase_sched_test.go:66", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
 			case 2:
-				return schedtest.Location("producer selectcase_sched_test.go:66", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
 			case 3:
-				return schedtest.Location("producer selectcase_sched_test.go:66", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
 			case 0:
-				return schedtest.Location("producer selectcase_sched_test.go:66", s.A0[id-0])
+				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
 			}
 			return "producer"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 5:
-				return schedtest.Location("consumer selectcase_sched_test.go:72", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:75", s.A1[id-1])
 			case 2:
-				return schedtest.Location("consumer selectcase_sched_test.go:70", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:73", s.A1[id-1])
 			case 3:
-				return schedtest.Location("consumer selectcase_sched_test.go:69", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:72", s.A1[id-1])
 			case 4:
-				return schedtest.Location("consumer selectcase_sched_test.go:68", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:71", s.A1[id-1])
 			case 0:
-				return schedtest.Location("consumer selectcase_sched_test.go:67", s.A1[id-1])
+				return schedtest.Location("consumer selectcase_sched_test.go:70", s.A1[id-1])
 			}
 			return "consumer"
 		default:
@@ -1476,7 +1479,7 @@ func newStream() schedtest.Plan[streamState] {
 		w := &s.World
 		_ = w
 		if !((w.order == 0) || (w.order == 123)) {
-			return schedtest.Violation("selectcase_sched_test.go:74 ((w.order == 0) || (w.order == 123))")
+			return schedtest.Violation("selectcase_sched_test.go:77 ((w.order == 0) || (w.order == 123))")
 		}
 		return nil
 	}
