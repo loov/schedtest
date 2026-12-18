@@ -741,6 +741,63 @@ func TestExternalTestDirectives(t *testing.T) {
 	}
 }
 
+// TestOverwriteRefusal checks that Generate leaves a file it did not write
+// alone and replaces its own output.
+func TestOverwriteRefusal(t *testing.T) {
+	dir := module(t, map[string]string{"actors.go": `package demo
+ import "github.com/loov/schedtest"
+ type World struct{ N int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ a.Step("start"); w.N=1 }
+ //schedtest:scenario Q Run
+ `})
+	in, out := filepath.Join(dir, "actors.go"), filepath.Join(dir, "gen.go")
+	if err := os.WriteFile(out, []byte("package demo\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Options{}).Generate(in, out); err == nil || !strings.Contains(err.Error(), "refusing to overwrite") {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(out); string(data) != "package demo\n" {
+		t.Fatal(string(data))
+	}
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := (Options{}).Generate(in, out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if leftover, _ := filepath.Glob(filepath.Join(dir, ".schedgen-*")); len(leftover) != 0 {
+		t.Fatal(leftover)
+	}
+	if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0644 {
+		t.Fatal(err, info)
+	}
+	// Regeneration keeps the mode of the output and replaces the file
+	// behind a symlink rather than the link.
+	if err := os.Chmod(out, 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, "link.go")
+	if err := os.Symlink("gen.go", link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(out, []byte(header+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Options{}).Generate(in, link); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Fatal("output link replaced", err)
+	}
+	if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0600 || info.Size() < 100 {
+		t.Fatal(err, info)
+	}
+}
+
 // module writes files into a temporary module that uses this checkout of
 // schedtest. Loading it runs go list, which may need the module cache, so
 // short tests skip it.
