@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 )
 
@@ -21,5 +22,46 @@ func TestReplayCacheNamedTypes(t *testing.T) {
  `))
 	if err != nil || !bytes.Contains(code, []byte("part0.Invalidate()")) {
 		t.Fatal(err, string(code))
+	}
+}
+
+// TestAtomicBlankResult checks that discarding an atomic result explains what
+// to do instead.
+func TestAtomicBlankResult(t *testing.T) {
+	_, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ type W struct{ Total int }
+ //schedtest:atomic
+ func(w *W) Read()(int,bool){return 2,true}
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *W){
+ a.Step("start")
+ n:=0
+ n,_=w.Read()
+ w.Total=n
+ }`))
+	if err == nil || !strings.Contains(err.Error(), "blank") {
+		t.Fatal(err)
+	}
+}
+
+// TestAllocationBounds checks the diagnostics for malformed bounded
+// allocations, including ones that only tolerate type errors.
+func TestAllocationBounds(t *testing.T) {
+	for _, tc := range []struct{ alloc, want string }{
+		{"make(chan int, 0)", "allocation bound"},
+		{"make([]int, 2, -1)", "allocation bound"},
+		{"make([]int)", "bounded slice"},
+	} {
+		_, err := (Options{Tests: true}).compile("actors_test.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Fill(s *schedtest.Scenario){
+ values := `+tc.alloc+`
+ s.Go("one",func(a *schedtest.Actor){ a.Step("x"); _ = values })
+ }`))
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: got %v, want %q", tc.alloc, err, tc.want)
+		}
 	}
 }
