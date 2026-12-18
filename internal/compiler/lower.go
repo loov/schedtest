@@ -129,7 +129,6 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 		}
 		locks, conds := 0, 0
 		for f := range st.Fields() {
-			f := f
 			if f.Embedded() || f.Name() == "_" {
 				p.fail(fn, "unsupported embedded or blank field")
 			}
@@ -178,6 +177,11 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			sel, ok := call.Fun.(*ast.SelectorExpr)
 			if !ok || sel.Sel.Name != "Lock" && sel.Sel.Name != "RLock" {
 				p.fail(d, "expected an initial lock")
+			}
+			unlock, ok := d.Call.Fun.(*ast.SelectorExpr)
+			release := map[string]string{"Lock": "Unlock", "RLock": "RUnlock"}[sel.Sel.Name]
+			if !ok || unlock.Sel.Name != release || types.ExprString(unlock.X) != types.ExprString(sel.X) {
+				p.fail(d, "deferred unlock must release the initial lock")
 			}
 		}
 		return true
