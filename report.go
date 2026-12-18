@@ -184,20 +184,28 @@ func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, 
 	return m.checkTerminal(s, details)
 }
 
+// checkTerminal runs Terminal when no actor and no clock can move. Only
+// then does it list the blocked actors, since a path that stops early,
+// such as a progress witness, has no blocked actors to report.
 func (m Machine[Snapshot]) checkTerminal(s Snapshot, details *Failure) error {
-	if m.Terminal != nil {
-		for i := range m.Actors {
-			if label, n := m.Offer(s, i); n != 0 {
-				return nil
-			} else if details != nil && label != "" {
-				details.Waits = append(details.Waits, fmt.Sprintf("actor %d → %s (%s)", i, label, m.Site(s, i)))
-			}
-		}
-		if m.Delay == nil || m.Delay(s) <= 0 {
-			return m.Terminal(s)
+	if m.Terminal == nil {
+		return nil
+	}
+	var waits []string
+	for i := range m.Actors {
+		if label, n := m.Offer(s, i); n != 0 {
+			return nil
+		} else if details != nil && label != "" {
+			waits = append(waits, fmt.Sprintf("actor %d → %s (%s)", i, label, m.Site(s, i)))
 		}
 	}
-	return nil
+	if m.Delay != nil && m.Delay(s) > 0 {
+		return nil
+	}
+	if details != nil {
+		details.Waits = append(details.Waits, waits...)
+	}
+	return m.Terminal(s)
 }
 
 // changes walks unequal snapshot fields to record changes at a single step.
@@ -231,8 +239,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	if f.needsStop || f.requested != nil && !minimizing() {
 		return
 	}
-	// Deleting steps breaks the cycle that witnesses a progress failure.
-	if !modelFailure(f.Cause) || errors.As(f.Cause, new(ProgressError)) {
+	if !replayable(f.Cause) {
 		return
 	}
 	path := f.Path
@@ -298,6 +305,13 @@ func modelFailure(err error) bool {
 	var p *panicFailure
 	return errors.As(err, new(Violation)) || errors.As(err, new(Deadlock)) || errors.As(err, new(Fault)) ||
 		errors.As(err, &p) || errors.As(err, new(ProgressError)) || errors.Is(err, errLostWakeup)
+}
+
+// replayable reports whether following a path without the search can
+// reproduce cause. Following a progress witness only reaches the start of
+// its cycle, and deleting steps breaks the cycle.
+func replayable(cause error) bool {
+	return modelFailure(cause) && !errors.As(cause, new(ProgressError))
 }
 
 // failureSignature identifies an error across replays and smaller inputs.
@@ -377,8 +391,8 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 			return &Failure{Cause: err, Path: actual}
 		})
 	}
-	f.Events = nil
-	m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
+	f.Events, f.Waits, f.WaitFor = nil, nil, nil
+	err := m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
 	if m.History != nil {
 		f.WaitFor = m.History(f.Events)
 		for _, edge := range f.WaitFor {
@@ -386,6 +400,9 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 		}
 	}
 	f.formatDetails()
+	if replayable(f.Cause) && !f.Matches(&Failure{Cause: err}) {
+		f.Details += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %v", err)
+	}
 }
 
 // formatDetails renders the diagnostic events and blocked actors in the order
