@@ -718,7 +718,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	case *ssa.MakeInterface:
 		return v.boxed(i)
 	case *ssa.TypeAssert:
-		x := v.eval(i.X)
+		x := v.lockerBox(i.X.Type(), v.eval(i.X))
 		var value int64
 		ok := false
 		if x != 0 {
@@ -736,6 +736,8 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			}
 			if !ok {
 				value = 0
+			} else if special(i.AssertedType) == "sync.Locker" {
+				value = v.lockerWord(value)
 			}
 		}
 		if i.CommaOk {
@@ -746,7 +748,10 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return value
 	case *ssa.ChangeInterface:
-		return v.eval(i.X)
+		if special(i.Type()) == "sync.Locker" {
+			return v.eval(i.X)
+		}
+		return v.lockerBox(i.X.Type(), v.eval(i.X))
 	case *ssa.ChangeType:
 		return v.eval(i.X)
 	case *ssa.Convert:

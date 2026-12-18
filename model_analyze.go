@@ -32,6 +32,8 @@ type analysis struct {
 	interpret    bool
 	contexts     bool
 	box          map[*ssa.MakeInterface]int64
+	locker       int64      // table of *sync.Mutex for Locker words, see lockerBox
+	contextType  types.Type // context.Context, the dynamic type of built-in contexts
 	tables       []dispatch
 	tableIDs     typeutil.Map // types.Type → index in tables + 1
 	hasBacking   bool
@@ -107,7 +109,19 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				}
 				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {
 					a.hasBacking = true
-					a.boxType(box)
+					a.box[box] = a.table(box.X.Type())
+				}
+				if x, ok := ins.(ssa.Value); ok {
+					switch special(x.Type()) {
+					case "context.Context":
+						a.contextType = x.Type()
+					case "sync.Locker":
+						if a.locker == 0 {
+							mutex := types.Unalias(x.Type()).(*types.Named).Obj().Pkg().Scope().Lookup("Mutex").Type()
+							a.hasBacking = true
+							a.locker = a.table(types.NewPointer(mutex))
+						}
+					}
 				}
 				if sub, ok := ins.(*ssa.Slice); ok {
 					a.noteReslice(sub)

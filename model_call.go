@@ -222,6 +222,10 @@ func intrinsicName(fn *ssa.Function) string {
 	return pkg + "." + fn.Name()
 }
 
+// osDeadlineExceeded is os.ErrDeadlineExceeded. Like the context errors it
+// has a fixed ID, so its Timeout methods and type need no lookup.
+const osDeadlineExceeded int64 = -3
+
 // sentinel gives a package error a stable identity across loads.
 func (v *Executor) sentinel(g *ssa.Global) int64 {
 	if g.Pkg.Pkg.Path() == "context" {
@@ -232,12 +236,15 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 			return deadlineExceeded
 		}
 	}
+	if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
+		return osDeadlineExceeded
+	}
 	if id, ok := v.sentinels[g]; ok {
 		return id
 	}
-	// Negative IDs below the context errors keep sentinels apart from heap
-	// addresses in an interface word. See kindOf.
-	id := deadlineExceeded - 1 - int64(len(v.sentinels))
+	// Negative IDs below the deadline errors keep sentinels apart from
+	// heap addresses in an interface word. See kindOf.
+	id := osDeadlineExceeded - 1 - int64(len(v.sentinels))
 	v.sentinels[g] = id
 	return id
 }
@@ -557,7 +564,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 				return done(v.errorMethod(x, c.Method.Name()))
 			}
 		}
-		if special(c.Value.Type()) == "context.Context" && v.eval(c.Value) >= -stackBase {
+		if special(c.Value.Type()) == "context.Context" && kindOf(v.eval(c.Value)) == wordContext {
 			if c.Method.Name() == "Value" {
 				return done(v.contextValue(v.eval(c.Value), v.eval(c.Args[0])))
 			}
@@ -605,7 +612,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		return done(x)
 	}
-	if strings.HasPrefix(name, "context.") && len(a) > 0 && special(c.Args[0].Type()) == "context.Context" && a[0] < -stackBase {
+	if strings.HasPrefix(name, "context.") && len(a) > 0 && special(c.Args[0].Type()) == "context.Context" && kindOf(a[0]) == wordBox {
 		panic(limitation("custom context parent is unsupported"))
 	}
 	if name == "sync.Pool.Get" || name == "sync.Pool.Put" {
@@ -685,8 +692,15 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "errors.Is":
 		return done(boolWord(v.errorIs(a[0], a[1])))
 	case "errors.Unwrap":
-		if a[0] < errorTag && v.Load(errorTag-a[0]+1) == 1 {
-			return done(v.Load(errorTag - a[0] + 2))
+		switch kindOf(a[0]) {
+		case wordError:
+			if v.Load(errorTag-a[0]+1) == 1 {
+				return done(v.Load(errorTag - a[0] + 2))
+			}
+		case wordBox:
+			if types.Implements(v.dynamicType(a[0]), wrapError) {
+				panic(limitation("errors.Unwrap of a custom error is unsupported"))
+			}
 		}
 		return done(0)
 	case "errors.Join", "fmt.Errorf":

@@ -157,3 +157,28 @@ func TestDeadlineTimeout(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// wrappedError unwraps to its cause, which the model cannot call.
+type wrappedError struct{ cause error }
+
+func (e *wrappedError) Error() string { return "wrapped" }
+func (e *wrappedError) Unwrap() error { return e.cause }
+
+// TestCustomUnwrap checks that errors.Unwrap on an error with its own
+// Unwrap method reports a model limitation instead of returning nil.
+func TestCustomUnwrap(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			if errors.Unwrap(&wrappedError{io.EOF}) != io.EOF {
+				panic("lost cause")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if _, ok := errors.AsType[schedtest.Limitation](err); !ok || !strings.Contains(err.Error(), "errors.Unwrap") {
+		t.Fatalf("expected errors.Unwrap limitation, got %v", err)
+	}
+}
