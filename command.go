@@ -28,6 +28,9 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	}
 	f, ok := errors.AsType[*Failure](err)
 	if !ok || f.Reproducer() == nil {
+		if err != nil {
+			t.Log("schedtest: no replayable schedule for this failure")
+		}
 		return
 	}
 	cwd, e := os.Getwd()
@@ -40,7 +43,11 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		t.Error(e)
 		return
 	}
-	defer file.Close()
+	defer func() {
+		if e := file.Close(); e != nil {
+			t.Error(e)
+		}
+	}()
 	cause := failureSignature(f.Cause)
 	if f.script != nil {
 		cause = f.script.context + ": " + cause
@@ -50,13 +57,13 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	}
 }
 
-// commandOptions applies the command's replay schedule and enables native
-// profiling for command reports.
+// commandOptions applies the command's replay schedule unless the test
+// chose one and enables native profiling for command reports.
 func (o *Options) commandOptions(native bool) {
 	if os.Getenv("SCHEDTEST_REPORT_DIR") == "" {
 		return
 	}
-	if *replayFlag != "" {
+	if o.Schedule == "" {
 		o.Schedule = *replayFlag
 	}
 	if native && o.Profile == nil {
