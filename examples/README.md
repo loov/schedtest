@@ -36,12 +36,13 @@ tests straight away.
 | [ledger](ledger/ledger_sched_test.go) | An existing method called as one atomic step |
 | [barrier](barrier/pool_sched_test.go) | A worker pool and a reporter, using a wait group, a reader-writer lock, Once and atomics |
 | [mailbox](mailbox/mailbox_sched_test.go) | A one-shot job result with waiters, a missing Set and retried Sets on a timer |
+| [signal](signal/signal_sched_test.go) | A result handed to one waiter with Cond.Signal, which may run before anyone waits |
 | [selectcase](selectcase/selectcase_sched_test.go) | A waiter taking a job result or a cancellation with select, including FIFO waiters |
 | [indexed](indexed/indexed_sched_test.go) | A latency histogram with 4,097 buckets, measuring the cost of small writes to a large state |
 | [rowbuffer](rowbuffer/) | A bounded buffer with cancellation and timeouts on the generated runner and its native replay |
 
 Race, counter, selectcase and indexed are test-only models with no
-production code. Ledger, barrier, mailbox and rowbuffer test an ordinary
+production code. Ledger, barrier, mailbox, signal and rowbuffer test an ordinary
 implementation that works without schedtest. The [row buffer
 README](rowbuffer/README.md) walks through its scenarios.
 
