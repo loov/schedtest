@@ -18,6 +18,9 @@ func Encode(path []Step) string {
 
 // Decode reconstructs action names from the model's current offer order.
 func (m Model[S]) Decode(code string) ([]Step, error) {
+	if m.Next == nil {
+		return nil, fmt.Errorf("protocol: missing Next")
+	}
 	buf, err := base64.RawURLEncoding.DecodeString(code)
 	if err != nil {
 		return nil, err
@@ -49,6 +52,9 @@ func (m Model[S]) Witness(path []Step, name string) bool {
 // Removing steps can move a later offer to a different position. Only
 // repair private candidates, never a path supplied for strict replay.
 func (m Model[S]) witness(path []Step, name string, repair bool) bool {
+	if m.Next == nil {
+		return false
+	}
 	s := m.Initial
 	var out Steps[S]
 	var pending uint64
