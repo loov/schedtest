@@ -24,6 +24,7 @@ func (v *Executor) inferLanes(first, n int) {
 	}
 	var names []string
 	var index *ssa.FreeVar
+	declared := map[ssa.Value]bool{}
 	for j, free := range root.fn.FreeVars {
 		ptr, ok := free.Type().(*types.Pointer)
 		if !ok {
@@ -53,6 +54,7 @@ func (v *Executor) inferLanes(first, n int) {
 		}
 		v.declareColumn(first, header[0], header[1], width(slice.Elem()), slice.Elem())
 		names = append(names, free.Name())
+		declared[free] = true
 	}
 	if index == nil {
 		panic("InferLanes: no captured indexed slice")
@@ -63,8 +65,14 @@ func (v *Executor) inferLanes(first, n int) {
 			panic("InferLanes: mutable actor index")
 		}
 		for _, ref := range uses(load) {
-			if a, ok := ref.(*ssa.IndexAddr); !ok || a.Index != load {
+			a, ok := ref.(*ssa.IndexAddr)
+			if !ok || a.Index != load {
 				panic("InferLanes: actor index used outside a slice subscript")
+			}
+			// An array or a slice reached through a field does not
+			// move with the actor.
+			if x, ok := a.X.(*ssa.UnOp); !ok || x.Op != token.MUL || !declared[x.X] {
+				panic("InferLanes: actor index used outside a declared slice")
 			}
 		}
 	}

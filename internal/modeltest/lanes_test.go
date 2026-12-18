@@ -508,3 +508,37 @@ func TestLanesAmbiguousIndex(t *testing.T) {
 	}
 	m.Search(t, schedtest.Options{})
 }
+
+// TestInferLanesOtherStorage rejects an index that also selects storage
+// InferLanes did not declare, such as a captured array or a field slice.
+func TestInferLanesOtherStorage(t *testing.T) {
+	type state struct{ flags []int }
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"array": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			var flags [2]int
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					slots[id] = flags[id]
+					a.Step("pause")
+				})
+			}
+			schedtest.InferLanes(s, 0, 2)
+		},
+		"field": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			st := &state{flags: []int{1, 0}}
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					slots[id] = st.flags[id]
+					a.Step("pause")
+				})
+			}
+			schedtest.InferLanes(s, 0, 2)
+		},
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "outside a declared slice") {
+			t.Error(name, err)
+		}
+	}
+}
