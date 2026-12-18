@@ -152,10 +152,9 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 }
 
 // budget continues a serial search from a checkpoint claimed by
-// openCheckpoint and releases it. A failed traversal leaves the checkpoint
-// unusable.
+// openCheckpoint. Explore releases it after writing back coverage. A failed
+// traversal leaves the checkpoint unusable.
 func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
-	defer cp.busy.Store(false)
 	defer catchPanic(&err)
 	c := campaign[S]{traversal: x, frontier: &cp.data}
 	if !c.Completed {

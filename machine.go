@@ -125,7 +125,17 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return Stats{}, err
 	}
 	if opts.Iterative {
-		return opts.iterate(m.Explore)
+		// Report the storage of the last pass, which holds the most states.
+		report := opts.Storage
+		var last *StorageStats
+		if report != nil {
+			opts.Storage = func(s StorageStats) { last = &s }
+		}
+		st, err := opts.iterate(m.Explore)
+		if last != nil {
+			report(*last)
+		}
+		return st, err
 	}
 	together := opts.Reduction == ReductionPartialOrder && opts.Symmetry
 	deadline := opts.deadline()
@@ -161,19 +171,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			}
 		}
 	}
-	if opts.Storage != nil && m.StorageBytes != nil {
-		defer func() {
-			if changed || together && m.startConflict() {
-				return
-			}
-			if m.storage != nil {
-				program, visited, cache := m.storage()
-				opts.Storage(StorageStats{program, visited, cache})
-			} else {
-				opts.Storage(StorageStats{Snapshots: m.StorageBytes()})
-			}
-		}()
-	}
 	if opts.MaxBytes != 0 {
 		used := m.StorageBytes
 		if used() > opts.MaxBytes {
@@ -192,12 +189,16 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			return nil
 		}
 	}
-	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts, seen: make(map[Snapshot]struct{})}
-	if opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder {
+	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts}
+	// Only walk, parallel and progress call claim. Replay, DPOR, budgets
+	// and compact search keep their own records.
+	switch {
+	case opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder:
 		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
-	} else if m.stateID != nil && m.seenOnResume == nil && !opts.Exhaustive {
+	case opts.Schedule != "" || opts.Reduction == ReductionDPOR || opts.policy() || opts.Compact || m.seenOnResume != nil:
+	case m.stateID != nil && !opts.Exhaustive:
 		x.ids.pages = make(map[uint32]*idPage)
-	} else if opts.ExpectedStates > 0 && !opts.Compact && m.seenOnResume == nil {
+	default:
 		x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
 	}
 	if opts.Graph != nil {
@@ -219,6 +220,28 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			return Stats{}, err
 		}
 	}
+	var cp *Checkpoint
+	if opts.policy() && route == nil {
+		if cp, err = x.openCheckpoint(); err != nil {
+			return Stats{}, err
+		}
+		defer cp.busy.Store(false)
+	}
+	// Report storage once the options are accepted. A retry reports its
+	// own run, and verify reports through the searches it starts.
+	if opts.Storage != nil && m.StorageBytes != nil {
+		defer func() {
+			if changed || together && m.startConflict() {
+				return
+			}
+			if m.storage != nil {
+				program, visited, cache := m.storage()
+				opts.Storage(StorageStats{program, visited, cache})
+			} else {
+				opts.Storage(StorageStats{Snapshots: m.StorageBytes()})
+			}
+		}()
+	}
 	if route != nil {
 		x.stats.Replayed = true
 		// A fair cycle may span several shorter cycles. Replay the
@@ -233,11 +256,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		x.finish()
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
-	} else if opts.policy() {
-		var cp *Checkpoint
-		if cp, err = x.openCheckpoint(); err != nil {
-			return Stats{}, err
-		}
+	} else if cp != nil {
 		err = x.budget(cp)
 	} else if opts.Compact {
 		err = x.compact()
@@ -274,7 +293,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return replay.Explore(opts)
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
-	if opts.MaxBytes > 0 && (err == ErrStorageLimit || err == nil && m.StorageBytes() > opts.MaxBytes) {
+	if opts.MaxBytes > 0 && (errors.Is(err, ErrStorageLimit) || err == nil && m.StorageBytes() > opts.MaxBytes) {
 		x.stats.Complete = false
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit

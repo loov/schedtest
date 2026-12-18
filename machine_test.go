@@ -158,3 +158,37 @@ func TestEntryReductionWithoutCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestStorageReport checks that Storage hears about each search exactly
+// once and not at all when the options are rejected.
+func TestStorageReport(t *testing.T) {
+	m := twoWriters()
+	m.StorageBytes = func() int64 { return 1 }
+	for _, tc := range []struct {
+		opts  Options
+		calls int
+	}{
+		{Options{}, 1},
+		{Options{Verify: true}, 1},
+		{Options{Iterative: true, PreemptionBound: new(2)}, 1},
+		{Options{Schedule: "not a schedule"}, 0},
+		{Options{Graph: &StateGraph{Limit: -1}}, 0},
+		{Options{Checkpoint: &Checkpoint{}}, 0},
+	} {
+		calls := 0
+		tc.opts.Storage = func(StorageStats) { calls++ }
+		m.Explore(tc.opts)
+		if calls != tc.calls {
+			t.Errorf("%+v: %d reports, want %d", tc.opts, calls, tc.calls)
+		}
+	}
+	cp := &Checkpoint{ID: "storage"}
+	if _, err := m.Explore(Options{Checkpoint: cp}); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	_, err := m.Explore(Options{Checkpoint: cp, MaxSteps: 7, Storage: func(StorageStats) { calls++ }})
+	if err == nil || calls != 0 {
+		t.Errorf("changed checkpoint configuration: %d reports, err %v", calls, err)
+	}
+}
