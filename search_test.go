@@ -337,3 +337,49 @@ func TestWakeState(t *testing.T) {
 		}
 	}
 }
+
+// TestEqualLabelsAtDifferentSites checks that two steps with the same label
+// at different lines stay distinct states, so the second one still runs.
+func TestEqualLabelsAtDifferentSites(t *testing.T) {
+	for _, scenario := range []bool{false, true} {
+		var err error
+		if scenario {
+			_, err = Explore(t, func(s *Scenario) {
+				done := false
+				s.Go("a", func(a *Actor) {
+					a.Step("tick")
+					a.Step("tick")
+					done = true
+				})
+				s.Check = func() error {
+					if done {
+						return errors.New("reached")
+					}
+					return nil
+				}
+				s.State = func(st *State) { st.Add("done", done) }
+			}, Options{})
+		} else {
+			_, err = search(t, func(r *Run) {
+				done := false
+				r.Go(func(a *Actor) {
+					a.Step("tick")
+					a.Step("tick")
+					if a.Step("tick") {
+						done = true
+					}
+				})
+				r.Check = func() error {
+					if done {
+						return errors.New("reached")
+					}
+					return nil
+				}
+				r.State = func(st *State) { st.Add("done", done) }
+			}, Options{})
+		}
+		if err == nil || !strings.Contains(err.Error(), "reached") {
+			t.Fatalf("scenario=%t: %v", scenario, err)
+		}
+	}
+}

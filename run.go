@@ -116,35 +116,36 @@ func (a *Actor) Ready() bool {
 
 // Step waits for permission to perform one operation. Return from the actor
 // if Step returns false, which means the path is being torn down.
-func (a *Actor) Step(label string) bool { return a.choose(label, 1) >= 0 }
+func (a *Actor) Step(label string) bool { return a.choose(label, 1, callerSite(1)) >= 0 }
 
 // Choose offers n variants of one operation and waits for the scheduler.
 // It returns a variant in [0,n), or -1 during teardown. Use a stable label
 // identifying the operation so replay can detect changes to the choices.
 func (a *Actor) Choose(label string, n int) int {
-	return a.choose(label, n)
+	return a.choose(label, n, callerSite(1))
 }
 
 // ChooseNamed behaves like Choose with len(names) alternatives. Scripts
 // can select an alternative by name. Keep names unique and unchanged
 // until the call returns.
 func (a *Actor) ChooseNamed(label string, names []string) int {
-	return a.choose(label, len(names))
+	return a.choose(label, len(names), callerSite(1))
 }
 
-// choose records the caller's location and parks the actor with n
-// alternatives.
-func (a *Actor) choose(label string, n int) int {
+// choose parks the actor with n alternatives offered at site.
+func (a *Actor) choose(label string, n int, site uintptr) int {
 	if n <= 0 {
 		panic("schedtest: Choose needs at least one variant")
 	}
-	o := offer{label: label, variants: n}
-	if a.name != "" {
-		var pc [1]uintptr
-		runtime.Callers(3, pc[:])
-		o.site = pc[0]
-	}
-	return a.park(o)
+	return a.park(offer{label: label, variants: n, site: site})
+}
+
+// callerSite returns the call site skip frames above its caller. The state
+// key includes it, so equal labels at different lines stay distinct.
+func callerSite(skip int) uintptr {
+	var pc [1]uintptr
+	runtime.Callers(skip+2, pc[:])
+	return pc[0]
 }
 
 // park publishes the next operation and waits for a variant or the end of the
@@ -347,7 +348,7 @@ func (a *Actor) finished() bool {
 // count while the actors are idle because another step can change which
 // variants are ready.
 func (a *Actor) Await(label string, count func() int) int {
-	return a.park(offer{label: label, poll: count})
+	return a.park(offer{label: label, poll: count, site: callerSite(1)})
 }
 
 // refresh polls the parked operation again and invalidates its cached gate ID
