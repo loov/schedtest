@@ -412,3 +412,20 @@ func TestOldFormat(t *testing.T) {
 		})
 	}
 }
+
+// TestReplayBuildFailure exits with 1, not "did not reproduce", when go
+// test fails without writing a failure record, as when the package does
+// not build.
+func TestReplayBuildFailure(t *testing.T) {
+	module(t, "broken", map[string]string{"model_test.go": "package example\nfunc TestX(t *testing.T) { undefined() }\n"})
+	data, err := json.Marshal(command.Record{Package: "example.test/broken", Test: "TestX", Schedule: "0", Cause: "schedtest.Deadlock"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("failure.json", data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"replay", "failure.json"}); exitCode(err) != 1 {
+		t.Fatal("expected status 1", err)
+	}
+}

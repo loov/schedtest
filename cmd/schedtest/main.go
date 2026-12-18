@@ -289,7 +289,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		}
 	}
 	if chosen < 0 {
-		if replay != nil {
+		// Without any record, a failed go test did not get as far as a
+		// schedtest failure, for example because the package does not build.
+		if replay != nil && (len(records) > 0 || result == nil) {
 			return &exitError{fmt.Errorf("expected failure did not reproduce in %s", replay.Test), statusNotReproduced}
 		}
 		return result
