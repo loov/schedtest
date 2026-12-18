@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"go/types"
 	"strings"
 )
 
@@ -30,7 +31,10 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 	} else {
 		b.WriteString("w:=&s.World\n")
 	}
-	q.replayState(b)
+	// Both the digest cache and timers observe each choice, so they share
+	// one r.Before rather than overwriting each other.
+	var before bytes.Buffer
+	q.replayState(b, &before)
 	for j, g := range q.groups {
 		if p.controlled && !p.extended {
 			fmt.Fprintf(b, "for _,f:=range s.A%d{if f!=(%sFrame{}){panic(\"schedtest: replay requires fresh synchronized frames\")}}\n", j, g.actor.name)
@@ -46,24 +50,35 @@ func (q *scenario) replay(b *bytes.Buffer, state string) {
 		}
 	}
 	if q.timed {
-		b.WriteString("r.Before=func(c schedtest.Choice){if c.Actor<0{\n")
+		before.WriteString("if c.Actor<0{\n")
 		for _, g := range q.groups {
 			if g.delay != 0 {
-				fmt.Fprintf(b, "if s.Timer%d>0{s.Timer%d-=c.Delay}\n", g.start, g.start)
+				fmt.Fprintf(&before, "if s.Timer%d>0{s.Timer%d-=c.Delay}\n", g.start, g.start)
 			}
 		}
-		b.WriteString("}}\n")
+		before.WriteString("}\n")
+	}
+	if before.Len() > 0 {
+		fmt.Fprintf(b, "r.Before=func(c schedtest.Choice){\n%s}\n", before.Bytes())
 	}
 	fmt.Fprintf(b, "if check!=nil{r.Check=func()error{\n%sreturn check(s)}}}\n", syncFields.String())
 }
 
-// replayState encodes small scalar worlds directly. For larger worlds and
-// strings it reuses the digest across steps that leave the data unchanged.
-func (q *scenario) replayState(b *bytes.Buffer) {
+// replayState encodes small scalar worlds directly. For larger worlds,
+// strings and arrays it reuses the digest across steps that leave the data
+// unchanged, invalidating it from before.
+func (q *scenario) replayState(b, before *bytes.Buffer) {
 	p := q.groups[0].actor
 	cache := len(p.fields) >= 8
 	for _, v := range p.fields {
-		cache = cache || v.typ == "string" || strings.HasPrefix(v.typ, "[")
+		if t := p.values[v.typ]; t != nil {
+			switch u := t.Underlying().(type) {
+			case *types.Array:
+				cache = true
+			case *types.Basic:
+				cache = cache || u.Info()&types.IsString != 0
+			}
+		}
 	}
 	if !cache || !q.hasAccess() {
 		if p.controlled {
@@ -82,9 +97,9 @@ func (q *scenario) replayState(b *bytes.Buffer) {
 		p.writeShared(b, v)
 		b.WriteString("})\n")
 	}
-	b.WriteString("}\nr.Before=func(c schedtest.Choice){a:=access(&s,c.Actor)\n")
-	for i := range p.fields {
-		fmt.Fprintf(b, "if a.Unknown||a.Write&%d!=0{part%d.Invalidate()}\n", uint64(1)<<i, i)
-	}
 	b.WriteString("}\n")
+	before.WriteString("a:=access(&s,c.Actor)\n")
+	for i := range p.fields {
+		fmt.Fprintf(before, "if a.Unknown||a.Write&%d!=0{part%d.Invalidate()}\n", uint64(1)<<i, i)
+	}
 }

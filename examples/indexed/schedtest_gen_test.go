@@ -258,6 +258,9 @@ func newLatency() schedtest.Plan[latencyState] {
 				s.String(w.status)
 			})
 		}
+		for i := range s.A0 {
+			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
+		}
 		r.Before = func(c schedtest.Choice) {
 			a := access(&s, c.Actor)
 			if a.Unknown || a.Write&1 != 0 {
@@ -266,9 +269,6 @@ func newLatency() schedtest.Plan[latencyState] {
 			if a.Unknown || a.Write&2 != 0 {
 				part1.Invalidate()
 			}
-		}
-		for i := range s.A0 {
-			r.Go(func(a *schedtest.Actor) { s.A0[i].Run(a, w) })
 		}
 		if check != nil {
 			r.Check = func() error {
