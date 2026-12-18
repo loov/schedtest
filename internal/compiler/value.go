@@ -17,12 +17,7 @@ func basicValue(t types.Type) bool {
 
 // valueName records a type under the name used to spell it in generated code.
 func (p *program) valueName(t types.Type) string {
-	name := types.TypeString(t, func(pkg *types.Package) string {
-		if pkg == p.pkg {
-			return ""
-		}
-		return pkg.Name()
-	})
+	name := types.TypeString(t, p.qualify)
 	p.values[name] = t
 	return name
 }

@@ -32,6 +32,7 @@ func (o Options) Explain(in, out string) (string, error) {
 	}
 	var report strings.Builder
 	o.report = &report
+	o.output = out
 	code, err := o.build(files, dir)
 	if err != nil {
 		return report.String(), err
