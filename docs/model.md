@@ -166,7 +166,7 @@ execute.
   the module requires `golang.org/x/sync`. A function that reaches
   reflection or the runtime, such as `sort.Slice`, fails compilation.
   `maps.Clone` and the methods of `strings.Builder` have models of their
-  own. A copied Builder does not panic.
+  own. Writing to a copy of a used Builder panics as in Go.
   `slices.Contains` accepts booleans, integers and strings. `slices.Grow` retains the old contents
   up to capacity. Byte slices and strings support conversions, append
   and copy. `unsafe.Slice` can view elements of one tracked allocation
