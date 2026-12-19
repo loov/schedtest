@@ -173,20 +173,26 @@ func boolWord(b bool) int64 {
 // narrow truncates an integer to the width and signedness of t.
 func narrow(x int64, t types.Type) int64 {
 	if b, ok := t.Underlying().(*types.Basic); ok {
-		switch b.Kind() {
-		case types.Int8:
-			return int64(int8(x))
-		case types.Int16:
-			return int64(int16(x))
-		case types.Int32:
-			return int64(int32(x))
-		case types.Uint8:
-			return int64(uint8(x))
-		case types.Uint16:
-			return int64(uint16(x))
-		case types.Uint32:
-			return int64(uint32(x))
-		}
+		return narrowKind(x, b.Kind())
+	}
+	return x
+}
+
+// narrowKind wraps x to an integer kind narrower than a word.
+func narrowKind(x int64, kind types.BasicKind) int64 {
+	switch kind {
+	case types.Int8:
+		return int64(int8(x))
+	case types.Int16:
+		return int64(int16(x))
+	case types.Int32:
+		return int64(int32(x))
+	case types.Uint8:
+		return int64(uint8(x))
+	case types.Uint16:
+		return int64(uint16(x))
+	case types.Uint32:
+		return int64(uint32(x))
 	}
 	return x
 }
@@ -517,15 +523,31 @@ frames:
 					v.push(call.callee, nil, args)
 					continue frames
 				case ret:
-					if len(v.t.frames) == 1 {
-						break dispatch
-					}
 					var x int64
 					if op.aux != 0 {
 						x = f.operand(op.x)
 					}
+					if len(v.t.frames) == 1 {
+						v.t.stack = v.t.stack[:f.base]
+						v.t.frames = v.t.frames[:0]
+						v.result = x
+						return false, steps
+					}
 					v.pop(x)
 					continue frames
+				case arrayAddress:
+					base := f.operand(op.x)
+					if base == 0 {
+						panic("nil array")
+					}
+					shape := f.arrays[op.aux]
+					j := f.operand(op.y)
+					if j < 0 || j >= shape.n {
+						panic(indexError(j, shape.n))
+					}
+					f.regs[op.dst] = base + j*shape.size
+				case narrowInteger:
+					f.regs[op.dst] = narrowKind(integer(token.Token(op.aux&0xff), f.operand(op.x), f.operand(op.y)), types.BasicKind(op.aux>>8))
 				case jump:
 					f.pc = f.target(op.dst)
 					continue

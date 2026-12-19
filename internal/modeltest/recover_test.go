@@ -228,12 +228,14 @@ func TestRecoverRuntimeError(t *testing.T) {
 			var p *point
 			var v any = "text"
 			var ch chan int
+			arr := &[3]int{}
 			for _, c := range []struct {
 				f    func()
 				want string
 			}{
 				{func() { _ = xs[i] }, "runtime error: index out of range [5] with length 3"},
 				{func() { _ = xs[1:i] }, "runtime error: slice bounds out of range [:5] with capacity 3"},
+				{func() { _ = arr[i] }, "runtime error: index out of range [5] with length 3"},
 				{func() { _ = 1 / zero }, "runtime error: integer divide by zero"},
 				{func() { m["a"] = 1 }, "assignment to entry in nil map"},
 				{func() { _ = p.x }, "runtime error: invalid memory address or nil pointer dereference"},
