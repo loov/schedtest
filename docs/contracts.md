@@ -1,7 +1,7 @@
 # Contracts in the implementation
 
-Status: design. The [plan](#plan) lists which parts the interpreter
-runs today.
+Status: the interpreter checks `requires` and `ensures`. The rest is
+design, and the [plan](#plan) lists the order it will land in.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The interpreter checks them in
@@ -207,7 +207,8 @@ counts as an acquisition.
 
 ## Plan
 
-1. `requires` and `ensures` without `old`.
+1. `requires` and `ensures` without `old`. Done. A receiver needs a
+   name for `ensures`, because the check is a method called on it.
 2. The lock state methods.
 3. `assert` statements.
 4. `old` and named results.
