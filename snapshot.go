@@ -62,6 +62,10 @@ func (w *Waiters) Wait(m *LockState, id int) {
 	*w |= bit
 }
 
+// Add registers actor id for notification. A condition over an RWMutex
+// calls it after releasing the lock in the same step.
+func (w *Waiters) Add(id int) { *w |= waiter(id) }
+
 // Ready returns one when actor id has been notified and can reacquire m, or
 // zero otherwise.
 func (w Waiters) Ready(m LockState, id int) int {
