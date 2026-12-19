@@ -238,6 +238,12 @@ counts as an acquisition.
    Its edges would come from other paths, so the failing path would not
    reproduce on its own.
 
+[Evaluation](#evaluation) is not done yet. `requires`, `ensures` and
+`assert` run as ordinary code in the actor's step, so a helper they call
+that takes a lock really takes it, and contract reads count as data
+races. Invariants run in the read-only mode of `Scenario.Invariant`, so
+they cannot allocate.
+
 The generated runner can emit the same contract functions later.
 `Held` needs an owner in its lock state. The native runner cannot read
 comments at run time and stays out. A per-function `maintains`, which
