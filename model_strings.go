@@ -1,0 +1,104 @@
+package schedtest
+
+import (
+	"go/types"
+	"strings"
+)
+
+// stringFunc runs a strings function on register words, where strings are
+// text IDs. The arguments are an array value, so the caller's argument
+// buffer does not escape through the table.
+type stringFunc func(v *Executor, a [4]int64) int64
+
+// These strings functions are pure and run on the host.
+var stringFunctions = map[string]stringFunc{
+	"strings.Contains":    textPredicate(strings.Contains),
+	"strings.HasPrefix":   textPredicate(strings.HasPrefix),
+	"strings.HasSuffix":   textPredicate(strings.HasSuffix),
+	"strings.EqualFold":   textPredicate(strings.EqualFold),
+	"strings.ContainsAny": textPredicate(strings.ContainsAny),
+	"strings.Index":       textIndex(strings.Index),
+	"strings.LastIndex":   textIndex(strings.LastIndex),
+	"strings.IndexAny":    textIndex(strings.IndexAny),
+	"strings.Count":       textIndex(strings.Count),
+	"strings.Compare":     textIndex(strings.Compare),
+	"strings.ToLower":     textMap(strings.ToLower),
+	"strings.ToUpper":     textMap(strings.ToUpper),
+	"strings.TrimSpace":   textMap(strings.TrimSpace),
+	"strings.Trim":        textJoin(strings.Trim),
+	"strings.TrimLeft":    textJoin(strings.TrimLeft),
+	"strings.TrimRight":   textJoin(strings.TrimRight),
+	"strings.TrimPrefix":  textJoin(strings.TrimPrefix),
+	"strings.TrimSuffix":  textJoin(strings.TrimSuffix),
+	"strings.ReplaceAll": func(v *Executor, a [4]int64) int64 {
+		return v.str(strings.ReplaceAll(v.text[a[0]], v.text[a[1]], v.text[a[2]]))
+	},
+	"strings.Replace": func(v *Executor, a [4]int64) int64 {
+		return v.str(strings.Replace(v.text[a[0]], v.text[a[1]], v.text[a[2]], int(a[3])))
+	},
+	"strings.Repeat": func(v *Executor, a [4]int64) int64 {
+		return v.str(strings.Repeat(v.text[a[0]], int(a[1])))
+	},
+	"strings.IndexByte": func(v *Executor, a [4]int64) int64 {
+		return int64(strings.IndexByte(v.text[a[0]], byte(a[1])))
+	},
+	"strings.Cut": func(v *Executor, a [4]int64) int64 {
+		before, after, found := strings.Cut(v.text[a[0]], v.text[a[1]])
+		return v.pack(v.str(before), v.str(after), boolWord(found))
+	},
+	"strings.CutPrefix": textCut(strings.CutPrefix),
+	"strings.CutSuffix": textCut(strings.CutSuffix),
+	"strings.Join": func(v *Executor, a [4]int64) int64 {
+		var parts []string
+		if a[0] != 0 {
+			header := v.values[a[0]]
+			parts = make([]string, header[1])
+			for i := range parts {
+				parts[i] = v.text[v.Load(header[0]+int64(i))]
+			}
+		}
+		return v.str(strings.Join(parts, v.text[a[1]]))
+	},
+	"strings.Split": func(v *Executor, a [4]int64) int64 {
+		return v.texts(strings.Split(v.text[a[0]], v.text[a[1]]))
+	},
+	"strings.SplitN": func(v *Executor, a [4]int64) int64 {
+		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], int(a[2])))
+	},
+	"strings.Fields": func(v *Executor, a [4]int64) int64 {
+		return v.texts(strings.Fields(v.text[a[0]]))
+	},
+}
+
+// texts stores strings in a new []string.
+func (v *Executor) texts(parts []string) int64 {
+	n := int64(len(parts))
+	base := v.allocate(n, types.Typ[types.String])
+	for i, s := range parts {
+		v.Store(base+int64(i), v.str(s))
+	}
+	return v.pack(base, n, n)
+}
+
+func textPredicate(f func(string, string) bool) stringFunc {
+	return func(v *Executor, a [4]int64) int64 { return boolWord(f(v.text[a[0]], v.text[a[1]])) }
+}
+
+func textIndex(f func(string, string) int) stringFunc {
+	return func(v *Executor, a [4]int64) int64 { return int64(f(v.text[a[0]], v.text[a[1]])) }
+}
+
+func textMap(f func(string) string) stringFunc {
+	return func(v *Executor, a [4]int64) int64 { return v.str(f(v.text[a[0]])) }
+}
+
+func textJoin(f func(string, string) string) stringFunc {
+	return func(v *Executor, a [4]int64) int64 { return v.str(f(v.text[a[0]], v.text[a[1]])) }
+}
+
+func textCut(f func(string, string) (string, bool)) stringFunc {
+	return func(v *Executor, a [4]int64) int64 {
+		rest, found := f(v.text[a[0]], v.text[a[1]])
+		return v.pack(v.str(rest), boolWord(found))
+	}
+}

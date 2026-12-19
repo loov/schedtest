@@ -224,8 +224,11 @@ this" from a scenario failure. A limitation is never minimized, and
 `Failure.Matches` and `SourceMutation.Run` do not count it as a
 reproducible failure. Panics in the scenario remain a `Fault`.
 
-The model supports `strconv.Itoa`, `strconv.FormatBool`,
-`strings.Contains` and `strings.ToLower`. A `syscall.Errno` works as an
+The model supports `strconv.Itoa`, `strconv.FormatBool` and the
+`strings` functions that take and return strings, integers and
+booleans, such as `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`,
+`Fields` and `Join`. Functions that take a callback or a rune, such as
+`Map` and `IndexRune`, are unsupported. A `syscall.Errno` works as an
 error, with its `Error` text, `errors.Is` and `errors.As`.
 A deferred function can `recover` a value passed to `panic`. The
 function that deferred it then returns normally, and `sync.Once.Do`,
