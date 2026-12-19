@@ -64,8 +64,70 @@ func (f *function) blocks(visit func(int, string, []instruction)) {
 	}
 }
 
+// registerRegion executes register instructions of one function,
+// following its jumps and branches, until control reaches an instruction
+// it does not cover or the budget of instructions runs out. It returns
+// the number of instructions it ran.
+type registerRegion func(e *Executor, pc *int, r, k []int64, budget int) int
+
+var compiledRegions sync.Map
+
+// RegisterRegion installs a function region emitted by schedtest -compiled.
+func RegisterRegion(key string, fn func(e *Executor, pc *int, r, k []int64, budget int) int) {
+	compiledRegions.Store(key, registerRegion(fn))
+	haveBlocks.Store(true)
+}
+
+// inRegion reports whether generated region code can run op.
+func inRegion(op instruction) bool {
+	return op.kind >= address && op.kind < nativeBlock || op.kind == jump || op.kind == branchOp
+}
+
+// regionKey encodes the register code of f with its branches and phi
+// moves. It reports false when f has no branch to compile, which leaves
+// it to straight-line blocks.
+func (f *function) regionKey() (string, bool) {
+	key := []byte("R")
+	branches, ops := 0, 0
+	for _, op := range f.fast {
+		if !inRegion(op) {
+			key = append(key, 0)
+			continue
+		}
+		ops++
+		if op.kind == jump || op.kind == branchOp {
+			branches++
+		}
+		key = append(key, byte(op.kind))
+		for _, arg := range [...]int32{op.dst, op.x, op.y, int32(op.aux)} {
+			key = binary.LittleEndian.AppendUint32(key, uint32(arg))
+		}
+	}
+	for _, edge := range f.edges {
+		key = binary.LittleEndian.AppendUint32(key, uint32(edge.pc))
+		key = append(key, byte(len(edge.moves)))
+		for _, m := range edge.moves {
+			key = binary.LittleEndian.AppendUint32(key, uint32(m.dst))
+			key = binary.LittleEndian.AppendUint32(key, uint32(m.src))
+		}
+	}
+	return string(key), branches > 0 && ops >= 4
+}
+
 // bindBlocks attaches generated code to matching instruction sequences in f.
 func (p *program) bindBlocks(f *function) {
+	if key, ok := f.regionKey(); ok {
+		if region, ok := compiledRegions.Load(key); ok {
+			f.region = region.(registerRegion)
+			for pc, op := range f.fast {
+				if inRegion(op) {
+					f.fast[pc] = instruction{kind: nativeRegion}
+				}
+			}
+			p.boundBlocks++
+			return
+		}
+	}
 	f.blocks(func(pc int, key string, ops []instruction) {
 		if block, ok := compiled.Load(key); ok {
 			if f.native == nil {

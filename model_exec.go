@@ -445,6 +445,9 @@ func (v *Executor) runFrames(start int) (unwound bool, steps int) {
 			for ; steps <= instructionLimit; steps++ {
 				op := fast[f.pc]
 				switch op.kind {
+				case nativeRegion:
+					steps += f.region(v, &f.pc, f.regs, f.literals, instructionLimit-steps) - 1
+					continue
 				case nativeBlock:
 					if steps+int(op.x)-1 > instructionLimit {
 						panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit)))

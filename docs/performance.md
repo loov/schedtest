@@ -100,12 +100,17 @@ time schedtest explore -run '^TestCounter$' .
 time schedtest explore -compiled -run '^TestCounter$' .
 ```
 
-The overlay compiles straight-line sequences of loads, stores, slice
-indexing, integer arithmetic and comparisons. It leaves the package
-files alone. Calls, branches and scheduling still use the interpreter.
-Short searches can spend more time building the overlay than they save
-during the search. Check `m.CompiledBlocks` to see how many blocks a
-machine linked.
+The overlay compiles loads, stores, slice indexing, integer arithmetic
+and comparisons. In a function with branches it also compiles the
+branches and loops between them, so a loop over a slice runs as Go code
+until it reaches a call or a scheduling point. In one measurement, a
+search whose steps summed a slice in nested loops ran 3 times faster
+than interpreted. It stays well behind plain Go, since every heap read
+still goes through the snapshot memory. The overlay leaves the package
+files alone. Calls and scheduling still use the interpreter. Short
+searches can spend more time building the overlay than they save
+during the search. Check `m.CompiledBlocks` to see how many blocks and
+regions a machine linked.
 
 Use `schedtest.ModelConfig{Interpret: true}` to bypass both compiled
 blocks and cached actor transitions, either to compare speed or when you

@@ -191,6 +191,7 @@ type operands struct {
 // points shared by calls to one SSA function.
 type function struct {
 	native   []registerBlock
+	region   registerRegion // runs every register instruction of the function
 	keep     []*registerLayout
 	fast     []instruction
 	edges    []phiEdge

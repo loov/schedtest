@@ -314,6 +314,64 @@ func TestBlocks(t *testing.T){
 	}
 }
 
+// TestCompiledRegion runs loops through compiled regions: nested loops
+// with slice reads, a phi swap on a back edge, and runtime errors inside
+// a loop that a deferred function recovers.
+func TestCompiledRegion(t *testing.T) {
+	module(t, "regions", map[string]string{
+		"regions_test.go": `package regions
+import (
+ "testing"
+ "github.com/loov/schedtest"
+)
+type box struct{ n int }
+func fib(xs []int, rounds int) int {
+ a, b, s := 1, 2, 0
+ for r := 0; r < rounds; r++ {
+  for i := range xs {
+   a, b = b, a
+   s += a * xs[i] % 7
+  }
+ }
+ return s
+}
+func past(xs []int) (n int) {
+ defer func() { if recover() != nil { n = -n } }()
+ for i := 0; ; i++ {
+  n += xs[i]
+ }
+}
+func field(bs []*box) (n int) {
+ defer func() { if recover() != nil { n += 100 } }()
+ for _, b := range bs {
+  n += b.n
+ }
+ return n
+}
+func scenario(s *schedtest.Scenario){
+ xs := []int{3, 1, 4, 1, 5}
+ bs := []*box{{1}, {2}, nil}
+ var got [3]int
+ s.Go("", func(a *schedtest.Actor){
+  got[0] = fib(xs, 9)
+  a.Step("pause")
+  got[1], got[2] = past(xs), field(bs)
+  if got != [3]int{124, -14, 103} { panic("wrong result") }
+ })
+}
+func TestRegions(t *testing.T){
+ xs := []int{3, 1, 4, 1, 5}
+ if got := [3]int{fib(xs, 9), past(xs), field([]*box{{1}, {2}, nil})}; got != [3]int{124, -14, 103} { t.Fatal(got) }
+ m,err:=schedtest.Compile(scenario)
+ if err!=nil || m.CompiledBlocks==0 {t.Fatal(err,m.CompiledBlocks)}
+ m.Search(t,schedtest.Options{})
+}`,
+	})
+	if err := run([]string{"explore", "-compiled", "."}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestScriptReports checks that script failures are saved and replayed with
 // the script context in the cause.
 func TestScriptReports(t *testing.T) {

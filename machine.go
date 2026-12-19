@@ -61,8 +61,9 @@ type Machine[Snapshot comparable] struct {
 	// actions must commute and preserve each other's enabled choices.
 	Access   func(Snapshot, int) Access
 	Mutation *Mutation[Snapshot] // optional generated in-place transitions
-	// CompiledBlocks reports how many straight-line register blocks the
-	// test overlay linked into this machine. The search does not read it.
+	// CompiledBlocks reports how many register blocks and function regions
+	// the test overlay linked into this machine. The search does not read
+	// it.
 	CompiledBlocks int
 
 	model  *program

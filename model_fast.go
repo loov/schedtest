@@ -41,6 +41,7 @@ const (
 	wait
 	signal
 	broadcast
+	nativeRegion
 )
 
 // operand reads a register or, for a negative index, a literal.
