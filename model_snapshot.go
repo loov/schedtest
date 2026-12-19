@@ -44,6 +44,7 @@ func (s *image) freeze() ModelState {
 	k := s.snapshotKey(s.seal())
 	id, added := s.states.intern(k, uint32(maphash.Bytes(seed, k)))
 	if added {
+		s.closedStates = append(s.closedStates, s.closed)
 		indexBytes := reflect.TypeFor[snapshotSlot]().Size() + reflect.TypeFor[int]().Size()
 		s.retained += int64(len(k)) + int64(indexBytes)
 	}
@@ -98,6 +99,7 @@ func (p *program) view(id ModelState) *image {
 		v = &p.views[p.recent]
 		if !v.valid || v.id != id {
 			v.decode(p, p.states.key(id))
+			v.closed = p.closedStates[id]
 			v.id, v.valid = id, true
 		}
 	}
@@ -116,7 +118,8 @@ func (s *image) decode(p *program, data []byte) {
 		return int64(n)
 	}
 	*s = image{program: p, actors: s.actors, timers: s.timers[:0]}
-	s.objects = p.objectLayouts[read()]
+	s.lastLayout = read()
+	s.objects = p.objectLayouts[s.lastLayout]
 	s.size = read()
 	s.first = read()
 	root := read()

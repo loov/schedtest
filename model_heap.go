@@ -45,6 +45,7 @@ type traceBuffers struct {
 	forwarded, data, live, layout   []int64
 	refs                            []heapRef
 	order, pendingTimers, preserved []int
+	heapLive                        []int64
 }
 
 // collector copies reachable objects and rewrites references to their new
@@ -481,8 +482,15 @@ func (p *program) appendRoots(dst []rootCell, base int64, t types.Type, count in
 // layout ID.
 func (s *image) collect() int64 {
 	if len(s.objects) == s.fixed {
+		s.lastLayout, s.closed = 0, false
 		return 0
 	}
+	if s.closed && !s.heapTouched && s.failure == "" {
+		// The heap roots reach the same objects in the same order with
+		// the same live words, and actors and timers keep nothing more.
+		return s.lastLayout
+	}
+	s.closed = false
 	if s.failure != "" {
 		// A fault can leave invalid roots. Preserve the allocation order
 		// without following those roots so diagnostics can reload the state.
@@ -497,6 +505,7 @@ func (s *image) collect() int64 {
 			s.retained += bytesOf(s.objects)
 		}
 		s.objects = s.objectLayouts[id]
+		s.lastLayout = id
 		return id
 	}
 	// Setup addresses never move. Visit only their reference cells
@@ -508,6 +517,12 @@ func (s *image) collect() int64 {
 		}
 		for _, obj := range s.objects[:s.fixed] {
 			s.roots = s.appendRoots(s.roots, obj.base, obj.elem, obj.size/width(obj.elem))
+		}
+		s.rootMask = make([]bool, s.fixedEnd)
+		for _, root := range s.roots {
+			if root.addr < s.fixedEnd {
+				s.rootMask[root.addr] = true
+			}
 		}
 	}
 	g := collector{image: s, traceBuffers: &s.trace}
@@ -529,6 +544,13 @@ func (s *image) collect() int64 {
 		}
 	}
 	g.scan()
+	// Record what the heap roots keep, to tell whether actors and timers
+	// keep more, see image.closed.
+	heapOnly := len(g.order)
+	g.heapLive = g.heapLive[:0]
+	for _, i := range g.order {
+		g.heapLive = append(g.heapLive, g.live[i])
+	}
 	for i, actor := range s.actors {
 		if len(actor.frames) == 0 {
 			continue
@@ -636,6 +658,11 @@ func (s *image) collect() int64 {
 	if s.flat != nil {
 		s.flat = s.flat[:end]
 	}
+	s.closed = len(g.order) == heapOnly
+	for j, i := range g.order[:heapOnly] {
+		s.closed = s.closed && g.live[i] == g.heapLive[j]
+	}
+	s.lastLayout = layout
 	return layout
 }
 

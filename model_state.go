@@ -79,11 +79,15 @@ type program struct {
 	fixed           int
 	fixedEnd        int64
 	roots           []rootCell
-	traceKinds      map[*types.TypeName]traceKind
-	traceLayouts    map[types.Type]traceLayout
-	layouts         map[types.Type]int64
-	identical       typeutil.Map // canonical types, see canonical
-	layoutCount     int64
+	rootMask        []bool // marks the words of roots, see image.heapTouched
+	// closedStates marks the states whose collection the next step can
+	// skip, indexed by state ID. See image.closed.
+	closedStates []bool
+	traceKinds   map[*types.TypeName]traceKind
+	traceLayouts map[types.Type]traceLayout
+	layouts      map[types.Type]int64
+	identical    typeutil.Map // canonical types, see canonical
+	layoutCount  int64
 }
 
 // str interns a Go string for use in registers and heap words.
@@ -144,6 +148,16 @@ type image struct {
 	limited   bool // failure is a model limitation, see limit
 	failure   string
 	tracking  *Access
+	// lastLayout is the object layout ID the last collection returned.
+	lastLayout int64
+	// closed reports that the last collection found every dynamic object
+	// reachable from heap roots, with the same live words, before it
+	// looked at actors and timers. The collection cleared every word the
+	// heap does not keep, so an actor that keeps more of an object only
+	// keeps zeros. heapTouched reports that the step since then allocated
+	// or wrote a root word or a dynamic object. A closed image that is not
+	// touched collects to itself and stays closed.
+	closed, heapTouched bool
 }
 
 // thread holds an actor's call stack and the conditions for resuming it.
@@ -263,6 +277,8 @@ func (p *program) save(t *thread) {
 // seal commits the heap and suspended frames and returns the heap layout ID.
 func (s *image) seal() int64 {
 	layout := s.collect()
+	// The collector's own writes do not count against the next step.
+	s.heapTouched = false
 	s.commitPages()
 	for i := range s.actors {
 		t := &s.actors[i]
@@ -283,6 +299,7 @@ func (s *image) alloc(size int64) int64 {
 	}
 	base := s.size
 	s.size += size
+	s.heapTouched = true
 	if s.flat != nil {
 		s.flat = append(s.flat, make([]int64, size)...)
 	}
