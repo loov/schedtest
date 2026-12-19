@@ -93,10 +93,9 @@ func TestModelLimitation(t *testing.T) {
 	}
 }
 
-// TestCancelFuncConversion checks that converting a CancelFunc to a plain
-// function type is rejected when the model loads. The model represents
-// cancel functions by their context, not as closures.
-func TestCancelFuncConversion(t *testing.T) {
+// TestCancelFuncAsFunc checks that a CancelFunc converted to a plain
+// function type still cancels its context when called.
+func TestCancelFuncAsFunc(t *testing.T) {
 	for name, setup := range map[string]func(*schedtest.Scenario){
 		"AfterFunc": func(s *schedtest.Scenario) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -123,10 +122,7 @@ func TestCancelFuncConversion(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := schedtest.Compile(setup)
-			if err == nil || !strings.Contains(err.Error(), "context.CancelFunc") {
-				t.Fatalf("expected load error, got %v", err)
-			}
+			schedtest.Check(t, setup, schedtest.Options{})
 		})
 	}
 }

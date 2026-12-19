@@ -855,7 +855,14 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return v.lockerBox(i.X.Type(), v.eval(i.X))
 	case *ssa.ChangeType:
-		return v.eval(i.X)
+		x := v.eval(i.X)
+		if fn := v.cancelClosures[special(i.X.Type())]; fn != nil && x != 0 && !cancelFunc(i.Type()) {
+			// The closure captures the cancel function by reference.
+			cell := v.allocate(1, i.X.Type())
+			v.Store(cell, x)
+			return v.pack(v.function(fn).id, cell)
+		}
+		return x
 	case *ssa.Convert:
 		if byteConversion(i) {
 			if isText(i.Type()) {

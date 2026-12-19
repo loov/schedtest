@@ -37,21 +37,24 @@ type analysis struct {
 	condWait     *ssa.Function // Cond.Wait for a Locker other than *sync.Mutex
 	// errorModels holds the libmodel copies of errors.Is, As and Unwrap,
 	// which run when an error has its own methods.
-	errorModels  map[string]*ssa.Function
-	contextType  types.Type // context.Context, the dynamic type of built-in contexts
-	tables       []dispatch
-	tableIDs     typeutil.Map // types.Type → index in tables + 1
-	hasBacking   bool
-	guarded      bool
-	input        reflect.Value
-	linear       bool
-	invariant    *ssa.Function
-	timed        bool
-	children     int
-	yields       map[*ssa.Function]bool
-	reject       map[*ssa.Function]string
-	replacements map[*ssa.Function]*ssa.Function
-	recovers     bool // the scenario can call recover, so panics unwind
+	errorModels map[string]*ssa.Function
+	// cancelClosures holds the libmodel closures that wrap a cancel
+	// function converted to a plain function type, by special type name.
+	cancelClosures map[string]*ssa.Function
+	contextType    types.Type // context.Context, the dynamic type of built-in contexts
+	tables         []dispatch
+	tableIDs       typeutil.Map // types.Type → index in tables + 1
+	hasBacking     bool
+	guarded        bool
+	input          reflect.Value
+	linear         bool
+	invariant      *ssa.Function
+	timed          bool
+	children       int
+	yields         map[*ssa.Function]bool
+	reject         map[*ssa.Function]string
+	replacements   map[*ssa.Function]*ssa.Function
+	recovers       bool // the scenario can call recover, so panics unwind
 }
 
 // analyze follows function operands as well as direct calls to find actors,
@@ -155,6 +158,22 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				}
 				if sub, ok := ins.(*ssa.Slice); ok {
 					a.noteReslice(sub)
+				}
+				if conv, ok := ins.(*ssa.ChangeType); ok && cancelFunc(conv.X.Type()) && !cancelFunc(conv.Type()) {
+					kind := special(conv.X.Type())
+					if a.cancelClosures[kind] == nil {
+						if a.cancelClosures == nil {
+							a.cancelClosures = map[string]*ssa.Function{}
+						}
+						name := "cancelClosure"
+						if kind == "context.CancelCauseFunc" {
+							name = "causeClosure"
+						}
+						outer := root.Prog.ImportedPackage(libModelPath).Func(name)
+						buildPackage(outer)
+						a.cancelClosures[kind] = outer.AnonFuncs[0]
+						visit(outer.AnonFuncs[0], path)
+					}
 				}
 				if call, ok := ins.(*ssa.Call); ok {
 					if b, ok := call.Call.Value.(*ssa.Builtin); ok && (b.Name() == "Slice" || b.Name() == "SliceData" || b.Name() == "StringData") {
@@ -409,9 +428,10 @@ func unsupported(ins ssa.Instruction) string {
 	switch i := ins.(type) {
 	case *ssa.ChangeType:
 		// The model represents a cancel function by its context rather
-		// than as a closure, so the value cannot change function type.
+		// than as a closure. Analysis wraps one that becomes a plain
+		// function, but a plain function cannot become a cancel function.
 		from, to := cancelFunc(i.X.Type()), cancelFunc(i.Type())
-		if from != to {
+		if to && !from {
 			return fmt.Sprintf("unsupported conversion from %s to %s (call the cancel function from a closure)", i.X.Type(), i.Type())
 		}
 		return ""
