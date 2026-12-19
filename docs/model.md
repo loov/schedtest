@@ -210,10 +210,11 @@ execute.
   with at most one `%w`. `fmt.Sprintf`, `Sprint`, `Sprintln` and
   `Errorf` format strings, booleans, integers, nil and modeled errors.
   Operands with methods such as `String`, the verbs `%T`, `%p` and
-  `%#v`, and explicit operand indexes fail as limitations. `errors.As` can find a boxed concrete error or traverse
-  modeled error nodes. A custom error without `Is`, `As` or `Unwrap`
-  matches only itself. Custom matching and unwrap methods are outside
-  this subset. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`
+  `%#v`, and explicit operand indexes fail as limitations. `errors.Is`,
+  `As` and `Unwrap` call the `Is`, `As` and `Unwrap` methods of custom
+  errors in the tree. The text of a custom error, which `fmt.Errorf` and
+  failure messages need, comes from its `Error` method, which the model
+  does not call. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`
   satisfy `net.Error`, and their `Timeout` and `Temporary` return true.
   Keep invariants read-only. An unrecovered panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the

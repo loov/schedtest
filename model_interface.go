@@ -88,7 +88,13 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 		target = impl
 	}
 	d.methods[c.Method.Id()] = target
-	if intrinsic(target) == "syscall.Errno.Error" {
+	recv := d.typ
+	if ptr, ok := recv.(*types.Pointer); ok {
+		recv = ptr.Elem()
+	}
+	if special(recv) == "syscall.Errno" {
+		// Only Error runs. The errors copies in libmodel treat an
+		// Errno as a built-in error and never call its Is.
 		return ""
 	}
 	if target == nil || len(target.Blocks) == 0 {
