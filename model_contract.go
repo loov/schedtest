@@ -69,6 +69,7 @@ type contracts struct {
 	fs    *token.FileSet
 	pkg   *types.Package // the package checked without its contracts
 	count int            // generated functions so far, for unique names
+	olds  int            // saved old values so far, for unique names
 	stubs bool           // contractStubs already added to a file
 }
 
@@ -86,7 +87,7 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 	}
 	text := func(n ast.Node) string { return string(src[tf.Offset(n.Pos()):tf.Offset(n.End())]) }
 
-	check := func(cm *ast.Comment, kind, name string, scope token.Pos) (string, ast.Expr, error) {
+	check := func(cm *ast.Comment, kind, name string, scope token.Pos, old oldFunc) (string, ast.Expr, error) {
 		expr := strings.TrimSpace(strings.TrimPrefix(cm.Text, "//schedtest:"+kind))
 		start := cm.Slash + token.Pos(strings.Index(cm.Text, expr))
 		parsed, err := parser.ParseExpr(expr)
@@ -97,7 +98,10 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 		}
 		pos := fs.Position(cm.Slash)
 		msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, expr)
-		code := c.lockState(expr, parsed, start, scope, at)
+		code, err := c.code(expr, parsed, start, scope, at, old)
+		if err != nil {
+			return "", nil, err
+		}
 		return fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t);", at(cm.Slash), at(start), code, strconv.Quote(msg), kind == "requires"), parsed, nil
 	}
 
@@ -145,14 +149,33 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 		}
 		var body strings.Builder
 		for _, cm := range requires {
-			stmt, _, err := check(cm, "requires", name, fn.Body.Lbrace)
+			stmt, _, err := check(cm, "requires", name, fn.Body.Lbrace, nil)
 			if err != nil {
 				return nil, err
 			}
 			body.WriteString(stmt)
 		}
 		for _, cm := range ensures {
-			stmt, expr, err := check(cm, "ensures", name, fn.Body.Lbrace)
+			// old values become arguments of the deferred call, which Go
+			// evaluates at the defer, on entry.
+			var oldParams, oldArgs []string
+			old := func(src, code string, pos token.Pos) (string, error) {
+				t, err := c.oldType(src, pos, fn.Body.Lbrace)
+				if err != nil {
+					return "", err
+				}
+				missing := ""
+				spelled := types.TypeString(t, c.qualifier(file, &missing))
+				if missing != "" {
+					return "", fmt.Errorf("%s: old(%s) has a type from %s, which this file does not import", fs.Position(pos), src, missing)
+				}
+				c.olds++
+				name := fmt.Sprintf("schedtest_old%d", c.olds)
+				oldParams = append(oldParams, name+" "+spelled)
+				oldArgs = append(oldArgs, at(pos)+code)
+				return name, nil
+			}
+			stmt, expr, err := check(cm, "ensures", name, fn.Body.Lbrace, old)
 			if err != nil {
 				return nil, err
 			}
@@ -190,6 +213,7 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 					}
 				}
 			}
+			params, args = append(params, oldParams...), append(args, oldArgs...)
 			c.count++
 			gen := fmt.Sprintf("schedtest_ensures%d", c.count)
 			typeParams, typeArgs := "", ""
@@ -223,11 +247,38 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 			if !strings.HasPrefix(cm.Text, assertDirective) {
 				continue
 			}
-			fn, err := assertPlace(fs, tf, file, src, cm)
+			place, err := assertPlace(fs, tf, file, src, cm)
 			if err != nil {
 				return nil, err
 			}
-			stmt, _, err := check(cm, "assert", contractName(fn), cm.Slash)
+			// old values in an assert are saved in locals, right after the
+			// lock the function holds at the assert or else on entry.
+			var lock ast.Stmt
+			found := false
+			old := func(src, code string, pos token.Pos) (string, error) {
+				if !found {
+					found = true
+					if lock, err = c.heldLock(place.levels, cm.Slash); err != nil {
+						return "", err
+					}
+				}
+				at0, scope := place.body.Lbrace+1, place.body.Lbrace
+				if lock != nil {
+					at0, scope = lock.End(), lock.End()
+				}
+				if _, err := c.oldType(src, pos, scope); err != nil {
+					return "", err
+				}
+				c.olds++
+				name := fmt.Sprintf("schedtest_old%d", c.olds)
+				text := name + " := " + at(pos) + code + ";" + at(at0)
+				if lock != nil {
+					text = ";" + text
+				}
+				inserts = append(inserts, insertion{tf.Offset(at0), 0, text})
+				return name, nil
+			}
+			stmt, _, err := check(cm, "assert", contractName(place.fn), cm.Slash, old)
 			if err != nil {
 				return nil, err
 			}
@@ -247,30 +298,60 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 	return append(out, appended.String()...), nil
 }
 
-// lockState replaces calls of lock state methods in a contract
-// expression with their stubs. A call is replaced only when its receiver
-// is one of the sync types in lockStateStubs and the type has no real
-// method of that name. Other calls stay, so the type checker reports a
-// method that does not exist. start is the position of expr in the file
-// and scope a position inside the function the contract belongs to.
-func (c *contracts) lockState(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string) string {
+// oldFunc arranges for the value of x to be saved for one old(x) in a
+// contract and returns the name that stands in for the call. src is x as
+// written, code is x with its lock state calls replaced, and pos is where
+// x starts in the file.
+type oldFunc func(src, code string, pos token.Pos) (string, error)
+
+// code turns a contract expression into Go code. It replaces each old(x)
+// with the name that old returns, and each call of a lock state method
+// with its stub. A call is replaced only when its receiver is one of the
+// sync types in lockStateStubs and the type has no real method of that
+// name. Other calls stay, so the type checker reports a method that does
+// not exist. start is the position of expr in the file and scope a
+// position inside the function the contract belongs to. old is nil where
+// old has no meaning.
+func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string, old oldFunc) (string, error) {
 	type edit struct {
 		from, to int
 		text     string
 	}
 	var edits []edit
+	var err error
 	ast.Inspect(parsed, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
+		if !ok || err != nil {
+			return err == nil
+		}
+		from, to := int(call.Pos())-1, int(call.End())-1
+		if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "old" {
+			pos := start + token.Pos(from)
+			switch {
+			case old == nil:
+				err = fmt.Errorf("%s: old has no meaning here", c.fs.Position(pos))
+			case len(call.Args) != 1:
+				err = fmt.Errorf("%s: old takes one value", c.fs.Position(pos))
+			default:
+				arg := call.Args[0]
+				src := expr[arg.Pos()-1 : arg.End()-1]
+				x, _ := parser.ParseExpr(src)
+				var code, name string
+				code, err = c.code(src, x, start+token.Pos(arg.Pos()-1), scope, at, nil)
+				if err == nil {
+					name, err = old(src, code, start+token.Pos(arg.Pos()-1))
+				}
+				edits = append(edits, edit{from, to, name + at(start+token.Pos(to))})
+			}
+			return false
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
 		if !ok || len(call.Args) != 0 {
 			return true
 		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
 		recv := expr[sel.X.Pos()-1 : sel.X.End()-1]
-		tv, err := types.Eval(c.fs, c.pkg, scope, recv)
-		if err != nil || tv.Type == nil {
+		tv, evalErr := types.Eval(c.fs, c.pkg, scope, recv)
+		if evalErr != nil || tv.Type == nil {
 			return true
 		}
 		t, arg := tv.Type, "&("+recv+")"
@@ -285,14 +366,80 @@ func (c *contracts) lockState(expr string, parsed ast.Expr, start, scope token.P
 		if real, _, _ := types.LookupFieldOrMethod(tv.Type, true, c.pkg, sel.Sel.Name); stub == "" || real != nil {
 			return true
 		}
-		end := call.End() - 1
-		edits = append(edits, edit{int(call.Pos()) - 1, int(end), stub + "(" + arg + ")" + at(start+end)})
+		edits = append(edits, edit{from, to, stub + "(" + arg + ")" + at(start+token.Pos(to))})
 		return false
 	})
+	if err != nil {
+		return "", err
+	}
 	for _, e := range slices.Backward(edits) {
 		expr = expr[:e.from] + e.text + expr[e.to:]
 	}
-	return expr
+	return expr, nil
+}
+
+// oldType returns the type of x where it is saved, and rejects a type
+// whose copy would share memory with the original, so a later write
+// would change the old value too.
+func (c *contracts) oldType(src string, pos, scope token.Pos) (types.Type, error) {
+	tv, err := types.Eval(c.fs, c.pkg, scope, src)
+	if err != nil {
+		return nil, fmt.Errorf("%s: old: %v", c.fs.Position(pos), err)
+	}
+	t := types.Default(tv.Type)
+	if !copiesWhole(t) {
+		return nil, fmt.Errorf("%s: old(%s) would share memory with %s; save a number, bool, string or a struct or array of those, such as old(len(%s))", c.fs.Position(pos), src, t, src)
+	}
+	return t, nil
+}
+
+// copiesWhole reports whether assigning a value of type t copies all of
+// it.
+func copiesWhole(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Kind() != types.UnsafePointer && u.Kind() != types.UntypedNil
+	case *types.Array:
+		return copiesWhole(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !copiesWhole(f.Type()) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+// qualifier spells packages by the names file imports them as. A type
+// from a package the file does not import cannot be spelled there, so
+// the qualifier records the package in missing.
+func (c *contracts) qualifier(file *ast.File, missing *string) types.Qualifier {
+	names := map[string]string{}
+	for _, spec := range file.Imports {
+		path, _ := strconv.Unquote(spec.Path.Value)
+		if spec.Name != nil {
+			names[path] = spec.Name.Name
+			continue
+		}
+		for _, imp := range c.pkg.Imports() {
+			if imp.Path() == path {
+				names[path] = imp.Name()
+			}
+		}
+	}
+	return func(p *types.Package) string {
+		if p == c.pkg {
+			return ""
+		}
+		name, ok := names[p.Path()]
+		if !ok || name == "_" || name == "." {
+			*missing = p.Path()
+			return p.Name()
+		}
+		return name
+	}
 }
 
 // contractName names a function in failure messages, with the type of
@@ -317,36 +464,47 @@ func contractName(fn *ast.FuncDecl) string {
 	return fn.Name.Name
 }
 
+// place locates an assert: the declaration whose name failures report,
+// the body of the innermost function around it, and the statement lists
+// that enclose it inside that body, outermost first.
+type place struct {
+	fn     *ast.FuncDecl
+	body   *ast.BlockStmt
+	levels [][]ast.Stmt
+}
+
 // assertPlace checks that an assert comment stands where a statement
-// can, and returns the function declaration that contains it. The comment
-// must be alone on its line, between two statements of a block or case
-// clause, and not right after a return or branch, where it could never
-// run.
-func assertPlace(fs *token.FileSet, tf *token.File, file *ast.File, src []byte, cm *ast.Comment) (*ast.FuncDecl, error) {
+// can, and locates it. The comment must be alone on its line, between two
+// statements of a block or case clause, and not right after a return or
+// branch, where it could never run.
+func assertPlace(fs *token.FileSet, tf *token.File, file *ast.File, src []byte, cm *ast.Comment) (place, error) {
 	pos := cm.Slash
-	var fn *ast.FuncDecl
+	var p place
 	for _, decl := range file.Decls {
 		if d, ok := decl.(*ast.FuncDecl); ok && d.Body != nil && d.Body.Lbrace < pos && pos < d.Body.Rbrace {
-			fn = d
+			p.fn, p.body = d, d.Body
 		}
 	}
-	if fn == nil {
-		return nil, fmt.Errorf("%s: schedtest:assert belongs inside a function body", fs.Position(pos))
+	if p.fn == nil {
+		return p, fmt.Errorf("%s: schedtest:assert belongs inside a function body", fs.Position(pos))
 	}
 	line := tf.LineStart(fs.Position(pos).Line)
 	if len(bytes.TrimSpace(src[tf.Offset(line):tf.Offset(pos)])) != 0 {
-		return nil, fmt.Errorf("%s: schedtest:assert must be on its own line", fs.Position(pos))
+		return p, fmt.Errorf("%s: schedtest:assert must be on its own line", fs.Position(pos))
 	}
-	var list []ast.Stmt
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
+	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
 		if n == nil || pos < n.Pos() || n.End() <= pos {
 			return false
+		}
+		if lit, ok := n.(*ast.FuncLit); ok {
+			p.body, p.levels = lit.Body, nil
+			return true
 		}
 		block, ok := n.(*ast.BlockStmt)
 		if !ok {
 			return true
 		}
-		list = block.List
+		list := block.List
 		// A clause ends at its last statement, but a comment after it up
 		// to the next clause still belongs to its body.
 		for _, stmt := range block.List {
@@ -361,19 +519,21 @@ func assertPlace(fs *token.FileSet, tf *token.File, file *ast.File, src []byte, 
 				}
 			}
 		}
+		p.levels = append(p.levels, list)
 		return true
 	})
+	list := p.levels[len(p.levels)-1]
 	if len(list) > 0 {
 		switch list[0].(type) {
 		case *ast.CaseClause, *ast.CommClause:
 			// Before the first clause of a switch or select.
-			return nil, fmt.Errorf("%s: schedtest:assert must be a statement of its own", fs.Position(pos))
+			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", fs.Position(pos))
 		}
 	}
 	var prev ast.Stmt
 	for _, stmt := range list {
 		if stmt.Pos() < pos && pos < stmt.End() {
-			return nil, fmt.Errorf("%s: schedtest:assert must be a statement of its own", fs.Position(pos))
+			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", fs.Position(pos))
 		}
 		if stmt.End() <= pos {
 			prev = stmt
@@ -381,9 +541,97 @@ func assertPlace(fs *token.FileSet, tf *token.File, file *ast.File, src []byte, 
 	}
 	switch prev := prev.(type) {
 	case *ast.ReturnStmt:
-		return nil, fmt.Errorf("%s: schedtest:assert after return never runs", fs.Position(pos))
+		return p, fmt.Errorf("%s: schedtest:assert after return never runs", fs.Position(pos))
 	case *ast.BranchStmt:
-		return nil, fmt.Errorf("%s: schedtest:assert after %s never runs", fs.Position(pos), prev.Tok)
+		return p, fmt.Errorf("%s: schedtest:assert after %s never runs", fs.Position(pos), prev.Tok)
 	}
-	return fn, nil
+	return p, nil
+}
+
+// heldLock returns the statement that took the lock the function holds
+// at pos, or nil when it holds none. It is the nearest Lock or RLock of a
+// sync mutex among the statements before pos in the enclosing lists,
+// unless a later Unlock or RUnlock of the same mutex released it. A
+// deferred unlock releases nothing before the function returns. When a
+// statement before pos locks or unlocks inside a nested block, the held
+// lock depends on the path, and heldLock reports an error.
+func (c *contracts) heldLock(levels [][]ast.Stmt, pos token.Pos) (ast.Stmt, error) {
+	released := map[string]bool{}
+	for _, list := range slices.Backward(levels) {
+		for _, stmt := range slices.Backward(list) {
+			if stmt.End() > pos {
+				continue
+			}
+			switch stmt.(type) {
+			case *ast.DeferStmt, *ast.CaseClause, *ast.CommClause:
+				// A deferred call runs at return, and an earlier clause
+				// is another path.
+				continue
+			}
+			if recv, method := c.mutexCall(stmt); recv != "" {
+				switch method {
+				case "Lock", "RLock":
+					if !released[recv] {
+						return stmt, nil
+					}
+				default:
+					released[recv] = true
+				}
+				continue
+			}
+			var nested ast.Node
+			ast.Inspect(stmt, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.FuncLit, *ast.DeferStmt:
+					return false
+				case *ast.SelectorExpr:
+					switch n.Sel.Name {
+					case "Lock", "RLock", "Unlock", "RUnlock", "TryLock", "TryRLock":
+						nested = n
+					}
+				}
+				return nested == nil
+			})
+			if nested != nil {
+				return nil, fmt.Errorf("%s: old depends on which path reached it, because %s locks or unlocks inside %s", c.fs.Position(pos), c.fs.Position(nested.Pos()), c.fs.Position(stmt.Pos()))
+			}
+		}
+	}
+	return nil, nil
+}
+
+// mutexCall returns the receiver and method of a statement that is only
+// a Lock, RLock, Unlock or RUnlock call on a sync mutex.
+func (c *contracts) mutexCall(stmt ast.Stmt) (string, string) {
+	expr, ok := stmt.(*ast.ExprStmt)
+	if !ok {
+		return "", ""
+	}
+	call, ok := expr.X.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return "", ""
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", ""
+	}
+	switch sel.Sel.Name {
+	case "Lock", "RLock", "Unlock", "RUnlock":
+	default:
+		return "", ""
+	}
+	recv := types.ExprString(sel.X)
+	tv, err := types.Eval(c.fs, c.pkg, stmt.Pos(), recv)
+	if err != nil {
+		return "", ""
+	}
+	t := tv.Type
+	if ptr, ok := t.Underlying().(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "sync" {
+		return "", ""
+	}
+	return recv, sel.Sel.Name
 }
