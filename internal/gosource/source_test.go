@@ -97,6 +97,31 @@ func TestImporterError(t *testing.T) {
 	}
 }
 
+// TestImporterLists checks that Resolve answers from the Importer's go
+// list call for the packages it covered, without starting go again.
+func TestImporterLists(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"go.mod":         "module m\n\ngo 1.22\n",
+		"inner/inner.go": "package inner\n\nimport _ \"slices\"\n",
+	})
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "x.go", "package x\nimport _ \"m/inner\"\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	Importer(dir, fset, []*ast.File{file})
+	t.Setenv("PATH", "")
+	for _, path := range []string{"m/inner", "slices"} {
+		pkg, err := Resolve(dir, path)
+		if err != nil || len(pkg.GoFiles) == 0 {
+			t.Errorf("%s: got %v, %v", path, pkg.GoFiles, err)
+		}
+	}
+	if _, err := Resolve(dir, "maps"); err == nil {
+		t.Error("maps was not listed, but Resolve did not run go")
+	}
+}
+
 // TestSingleGoList keeps every go list call in this package, where the
 // build flags of the running test are applied.
 func TestSingleGoList(t *testing.T) {

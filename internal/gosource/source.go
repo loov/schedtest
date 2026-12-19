@@ -33,15 +33,28 @@ type Package struct {
 // List returns the Go package selected by the build settings in dir.
 func List(dir string) (Package, error) { return Resolve(dir, ".") }
 
+// packageFields are the go list fields that fill a Package.
+const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
+
+// listed holds the packages that an Importer's go list call already
+// described, keyed by directory and import path, so that Resolve need
+// not start go again for each of them. Like the loaders that use it, it
+// assumes the files do not change while the process runs.
+var listed sync.Map // dir + "\x00" + import path → Package
+
 // Resolve asks Go which files belong to path in the current build.
 func Resolve(dir, path string) (Package, error) {
 	var pkg Package
-	data, err := goList(dir, "-e", "-json=Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors", path)
-	if err != nil {
-		return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
-	}
-	if err := json.Unmarshal(data, &pkg); err != nil {
-		return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
+	if cached, ok := listed.Load(dir + "\x00" + path); ok {
+		pkg = cached.(Package)
+	} else {
+		data, err := goList(dir, "-e", "-json="+packageFields, path)
+		if err != nil {
+			return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
+		}
+		if err := json.Unmarshal(data, &pkg); err != nil {
+			return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
+		}
 	}
 	if pkg.Error != nil {
 		return pkg, fmt.Errorf("loading %s from %s: %s", path, dir, pkg.Error.Err)
@@ -81,7 +94,7 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 	// file can introduce an extra import during a later type check.
 	exports := map[string]string{}
 	var batch error
-	args := []string{"-e", "-deps", "-export", "-f", "{{.ImportPath}}\t{{.Export}}"}
+	args := []string{"-e", "-deps", "-export", "-json=Export," + packageFields}
 	for _, file := range files {
 		for _, spec := range file.Imports {
 			path, err := strconv.Unquote(spec.Path.Value)
@@ -97,10 +110,16 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 	if len(exports) > 0 {
 		data, err := goList(dir, args...)
 		batch = err
-		for line := range strings.SplitSeq(string(data), "\n") {
-			if path, name, ok := strings.Cut(line, "\t"); ok {
-				exports[path] = name
+		for dec := json.NewDecoder(bytes.NewReader(data)); ; {
+			var pkg struct {
+				Package
+				Export string
 			}
+			if dec.Decode(&pkg) != nil {
+				break
+			}
+			exports[pkg.ImportPath] = pkg.Export
+			listed.Store(dir+"\x00"+pkg.ImportPath, pkg.Package)
 		}
 	}
 	return importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
