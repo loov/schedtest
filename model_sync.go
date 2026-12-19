@@ -190,7 +190,9 @@ func (v *Executor) release1(t *thread, entry int64) bool {
 	if i < 0 {
 		return false
 	}
-	held = slices.Delete(slices.Clone(held), i, i+1)
+	// pack copies held, so the edit can use a stack buffer.
+	var buf [8]int64
+	held = slices.Delete(append(buf[:0], held...), i, i+1)
 	t.held = 0
 	if len(held) > 0 {
 		t.held = v.pack(held...)

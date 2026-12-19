@@ -899,7 +899,8 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	case *ssa.MakeChan:
 		return v.channel(v.eval(i.Size), i.Type().Underlying().(*types.Chan).Elem())
 	case *ssa.MakeClosure:
-		return v.pack(append([]int64{v.function(i.Fn.(*ssa.Function)).id}, v.args(i.Bindings)...)...)
+		var buf [8]int64
+		return v.pack(v.arguments(append(buf[:0], v.function(i.Fn.(*ssa.Function)).id), i.Bindings)...)
 	case *ssa.MakeInterface:
 		return v.boxed(i)
 	case *ssa.TypeAssert:
