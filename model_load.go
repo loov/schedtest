@@ -113,6 +113,9 @@ func syncModel(fn *ssa.Function) *ssa.Function {
 	}
 	if r := base.Signature.Recv(); r != nil {
 		ptr, ok := r.Type().(*types.Pointer)
+		if ok && special(ptr.Elem()) == "sync.RWMutex" && base.Name() == "RLocker" {
+			return model.Func("RLocker")
+		}
 		if !ok || special(ptr.Elem()) != "sync.Map" {
 			return nil
 		}
@@ -265,4 +268,30 @@ func boundary(root *types.Package, fn *ssa.Function) (string, *types.Signature) 
 		sig = types.NewSignatureType(nil, nil, nil, types.NewTuple(args...), sig.Results(), sig.Variadic())
 	}
 	return configName(root, fn.Pkg.Pkg, name), sig
+}
+
+// lockerMethod returns the function that runs when a Locker invokes Lock or
+// Unlock on a *sync.Mutex or *sync.RWMutex, or nil.
+func lockerMethod(fn *ssa.Function) *ssa.Function {
+	r := fn.Signature.Recv()
+	if r == nil || fn.Name() != "Lock" && fn.Name() != "Unlock" {
+		return nil
+	}
+	ptr, ok := r.Type().(*types.Pointer)
+	if !ok {
+		return nil
+	}
+	var prefix string
+	switch special(ptr.Elem()) {
+	case "sync.Mutex":
+		prefix = "mutex"
+	case "sync.RWMutex":
+		prefix = "rwMutex"
+	default:
+		return nil
+	}
+	if model := fn.Prog.ImportedPackage(syncModelPath); model != nil {
+		return model.Func(prefix + fn.Name())
+	}
+	return nil
 }
