@@ -34,6 +34,7 @@ const (
 // checks that call handles each entry.
 var intrinsics = map[string]intrinsicUse{
 	"runtime.Gosched":        0,
+	"runtime.Goexit":         0,
 	"libmodel.yield":         0,
 	"libmodel.condJoin":      0,
 	"libmodel.condPark":      0,
@@ -225,8 +226,8 @@ func intrinsicName(fn *ssa.Function) string {
 	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
 		return "bits." + fn.Name()
 	}
-	if pkg == "runtime" && fn.Name() == "Gosched" {
-		return "runtime.Gosched"
+	if pkg == "runtime" && (fn.Name() == "Gosched" || fn.Name() == "Goexit") {
+		return "runtime." + fn.Name()
 	}
 	if pkg != "context" && pkg != "testing" && pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
 		return ""
@@ -905,6 +906,14 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 		return done(0)
+	case "runtime.Goexit":
+		if v.setup || v.check || v.probe {
+			panic("runtime.Goexit outside an actor")
+		}
+		// The run loop runs the deferred calls of every frame, and the
+		// actor ends once the last one returns.
+		f.unwind = exiting
+		return false
 	case "libmodel.yield":
 		// A sync replacement steps like an atomic operation, so it runs
 		// without yielding in setup and checks.
