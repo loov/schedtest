@@ -121,13 +121,21 @@ type traversal[S comparable] struct {
 	seen     map[S]struct{}
 	ids      stateIDs
 	sleeps   map[S]uint64
+	// sleepIDs replaces sleeps, indexed by state ID, with ids marking
+	// the states seen.
+	sleepIDs []uint64
+	// done is the done set of claim's last revisit, see visit.
+	done uint64
 	// sleepAccess holds, by path depth, the accesses of each sleeping or
 	// explored actor when the machine records them from real steps.
 	sleepAccess [][64]Access
 	stepAccess  bool
-	prefix      []Choice
-	path        []Choice
-	tracing     bool
+	// words and sets hold the sleepers' word sets as a stack.
+	words   []int64
+	sets    []wordSet
+	prefix  []Choice
+	path    []Choice
+	tracing bool
 }
 
 // Explore runs the machine without a testing handle. Use errors.As to
@@ -223,6 +231,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	// Only walk, parallel and progress call claim. Replay, DPOR, budgets
 	// and compact search keep their own records.
 	switch {
+	case (opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder) && m.stateID != nil && opts.Workers <= 1:
+		x.ids.pages = make(map[uint32]*idPage)
+		x.sleepIDs = []uint64{}
 	case opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder:
 		x.sleeps = make(map[Snapshot]uint64, opts.ExpectedStates)
 	case opts.Schedule != "" || opts.Reduction == ReductionDPOR || opts.policy() || opts.Compact || m.seenOnResume != nil:
@@ -489,7 +500,7 @@ func (x *traversal[S]) walk() (err error) {
 		x.claim(next, 0)
 		state = next
 	}
-	x.stats.Complete, err = x.visit(state, 0)
+	x.stats.Complete, err = x.visit(state, 0, 0)
 	return err
 }
 
@@ -525,9 +536,13 @@ func (x *traversal[S]) finish() {
 
 // visit explores each enabled variant and leaves the path intact on failure. A
 // false result without an error means the search stopped early.
-func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
+//
+// done holds actors an earlier visit of the state already explored. They
+// are skipped but, unlike sleepers, do not pass on to children.
+func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 	leaf := true
 	depth := len(x.path)
+	words, sets := len(x.words), len(x.sets)
 	for actor := 0; actor <= x.machine.Actors; actor++ {
 		var c Choice
 		var count int
@@ -557,7 +572,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 		if c.Actor >= 0 && x.opts.Symmetry && x.machine.Representative != nil && !x.machine.Representative(state, actor) {
 			continue
 		}
-		if sleep&(1<<actor) != 0 {
+		if (sleep|done)&(1<<actor) != 0 {
 			continue
 		}
 		var independent, probe uint64
@@ -572,7 +587,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 		} else if x.opts.Reduction == ReductionDynamicOrder {
 			probe = sleep
 		}
-		if x.sleeps != nil {
+		if x.sleeps != nil || x.sleepIDs != nil {
 			sleep |= 1 << actor
 		}
 		for v := range count {
@@ -592,6 +607,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			child := independent
 			if x.stepAccess {
 				a, moved := x.machine.stepAccess()
+				a = x.keep(a)
 				union = union.merge(a)
 				child, probe = x.stepSleep(depth, c.Actor, earlier, a, moved)
 			}
@@ -603,6 +619,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				key = x.machine.Canonical(next)
 			}
 			pending, known := x.claim(key, child)
+			done := x.done
 			if x.stepAccess && !known {
 				for e := pending; e != 0; e &= e - 1 {
 					i := bits.TrailingZeros64(e)
@@ -612,7 +629,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			if known {
 				x.finish()
 			} else if x.pool == nil || !x.fork(next, pending) {
-				if complete, err := x.visit(next, pending); !complete || err != nil {
+				if complete, err := x.visit(next, pending, done); !complete || err != nil {
 					return false, err
 				}
 			}
@@ -628,6 +645,7 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			x.sleepAccess[depth][actor] = union
 		}
 	}
+	x.words, x.sets = x.words[:words], x.sets[:sets]
 	if leaf {
 		if x.machine.Terminal != nil {
 			if err := x.machine.Terminal(state); err != nil {
@@ -691,6 +709,19 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		}
 		return child, known
 	}
+	x.done = 0
+	if x.sleepIDs != nil {
+		id := x.machine.stateID(key)
+		if int(id) >= len(x.sleepIDs) {
+			x.sleepIDs = append(x.sleepIDs, make([]uint64, int(id)+1-len(x.sleepIDs))...)
+		}
+		if x.ids.mark(id, nil) {
+			return x.revisit(&x.sleepIDs[id], child)
+		}
+		x.stats.States++
+		x.sleepIDs[id] = child
+		return child, false
+	}
 	if x.ids.pages != nil {
 		known := x.ids.mark(x.machine.stateID(key), x.pool)
 		if !known {
@@ -703,23 +734,32 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		defer x.pool.visited.Unlock()
 	}
 	if x.sleeps != nil {
-		// An earlier visit may have skipped an actor that can now
-		// run. Skip only actors that slept on both visits.
 		prior, known := x.sleeps[key]
 		if known {
-			child &= prior
-			if child == prior {
-				return child, true
-			}
+			child, known = x.revisit(&prior, child)
 		}
 		x.sleeps[key] = child
-		return child, false
+		return child, known
 	}
 	_, known := x.seen[key]
 	if !known {
 		x.seen[key] = struct{}{}
 	}
 	return 0, known && !x.opts.Exhaustive
+}
+
+// revisit handles a state seen before with sleep set *prior. An earlier
+// visit may have skipped an actor that can now run. Skip only actors
+// that slept on both visits, and explore only those that slept on the
+// earlier one (Godefroid's sleep sets with state caching).
+func (x *traversal[S]) revisit(prior *uint64, child uint64) (uint64, bool) {
+	child &= *prior
+	if child == *prior {
+		return child, true
+	}
+	x.done = ^*prior
+	*prior = child
+	return child, false
 }
 
 // checkStep reports a failed operation before inspecting its result.

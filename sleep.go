@@ -1,9 +1,6 @@
 package schedtest
 
-import (
-	"math/bits"
-	"slices"
-)
+import "math/bits"
 
 // Access uses one bit per resource to track reads and writes through
 // the next scheduling point. Include every variant and any effects on
@@ -131,9 +128,16 @@ func (x *traversal[S]) stepSleep(depth, actor int, earlier uint64, a Access, mov
 	return child, probe
 }
 
-// sortedSet returns a sorted copy of xs without duplicates.
-func sortedSet(xs []int64) []int64 {
-	out := slices.Clone(xs)
-	slices.Sort(out)
-	return slices.Compact(out)
+// keep copies a's word sets out of the machine's buffer into the
+// traversal's arena, which visit releases on return.
+func (x *traversal[S]) keep(a Access) Access {
+	if a.exact == nil {
+		return a
+	}
+	start, n := len(x.words), len(a.exact.reads)
+	x.words = append(x.words, a.exact.reads...)
+	x.words = append(x.words, a.exact.writes...)
+	x.sets = append(x.sets, wordSet{x.words[start : start+n : start+n], x.words[start+n : len(x.words) : len(x.words)]})
+	a.exact = &x.sets[len(x.sets)-1]
+	return a
 }
