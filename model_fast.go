@@ -42,7 +42,17 @@ const (
 	signal
 	broadcast
 	nativeRegion
+	callFunc // x indexes function.calls
+	ret      // aux is 1 when x holds the result
 )
+
+// directCall is a call to a function value known at lowering. The callee
+// is resolved on first use, since lowering may still be building it.
+type directCall struct {
+	fn     *ssa.Function
+	callee *function
+	args   []int32
+}
 
 // operand reads a register or, for a negative index, a literal.
 func (f *frame) operand(i int32) int64 {
@@ -222,6 +232,18 @@ func (p *program) lower(f *function) {
 				}
 				break
 			}
+			if callee, ok := i.Call.Value.(*ssa.Function); ok && f.ops[pc].call == "" && len(callee.FreeVars) == 0 {
+				call := directCall{fn: callee}
+				for _, a := range i.Call.Args {
+					call.args = append(call.args, arg(a))
+				}
+				if !ok {
+					break
+				}
+				f.calls = append(f.calls, call)
+				op.kind, op.x = callFunc, int32(len(f.calls)-1)
+				break
+			}
 			switch f.ops[pc].call {
 			case "sync.Mutex.Lock":
 				op.kind = lock
@@ -234,6 +256,13 @@ func (p *program) lower(f *function) {
 				}
 			}
 			op.x = arg(i.Call.Args[0])
+		case *ssa.Return:
+			switch len(i.Results) {
+			case 0:
+				op.kind = ret
+			case 1:
+				op.kind, op.x, op.aux = ret, arg(i.Results[0]), 1
+			}
 		case *ssa.Jump:
 			op.kind, op.dst = jump, target(0)
 		case *ssa.If:

@@ -194,6 +194,7 @@ type function struct {
 	region   registerRegion // runs every register instruction of the function
 	keep     []*registerLayout
 	fast     []instruction
+	calls    []directCall
 	edges    []phiEdge
 	literals []int64
 	id       int64

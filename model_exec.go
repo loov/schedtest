@@ -429,6 +429,7 @@ func (v *Executor) run() {
 // of instructions run so far, which starts at start.
 func (v *Executor) runFrames(start int) (unwound bool, steps int) {
 	defer v.recoverFailure(&unwound)
+frames:
 	for steps = start; len(v.t.frames) > 0; steps++ {
 		f := v.t.top()
 		if f.unwind != 0 {
@@ -438,8 +439,8 @@ func (v *Executor) runFrames(start int) (unwound bool, steps int) {
 			continue
 		}
 		if !v.reference {
-			// Fast instructions cannot push or pop frames. Stay on this
-			// frame until an SSA instruction takes over or the actor parks.
+			// Only calls and returns change frames. They restart the
+			// outer loop, which reloads the top frame.
 			fast := f.fast
 		dispatch:
 			for ; steps <= instructionLimit; steps++ {
@@ -503,6 +504,28 @@ func (v *Executor) runFrames(start int) (unwound bool, steps int) {
 					if v.condition(op.kind, f.operand(op.x)) {
 						return
 					}
+				case callFunc:
+					call := &f.calls[op.x]
+					if call.callee == nil {
+						call.callee = v.function(call.fn)
+					}
+					var buf [8]int64
+					args := buf[:0]
+					for _, a := range call.args {
+						args = append(args, f.operand(a))
+					}
+					v.push(call.callee, nil, args)
+					continue frames
+				case ret:
+					if len(v.t.frames) == 1 {
+						break dispatch
+					}
+					var x int64
+					if op.aux != 0 {
+						x = f.operand(op.x)
+					}
+					v.pop(x)
+					continue frames
 				case jump:
 					f.pc = f.target(op.dst)
 					continue
@@ -525,6 +548,22 @@ func (v *Executor) runFrames(start int) (unwound bool, steps int) {
 		}
 	}
 	return false, steps
+}
+
+// pop returns x from the top frame to a caller, which takes it only when
+// it is stopped at the call rather than running defers.
+func (v *Executor) pop(x int64) {
+	f := v.t.top()
+	v.t.stack = v.t.stack[:f.base]
+	v.t.frames = v.t.frames[:len(v.t.frames)-1]
+	caller := v.t.top()
+	if call, ok := caller.code[caller.pc].(*ssa.Call); ok && caller.unwind == 0 {
+		if caller.ops[caller.pc].call == "sync.Once.Do" {
+			v.Store(v.eval(call.Call.Args[0]), 2)
+		}
+		caller.regs[caller.ops[caller.pc].dst] = x
+		caller.pc++
+	}
 }
 
 // stepSSA executes one instruction and reports whether the actor stopped.
@@ -618,20 +657,13 @@ func (v *Executor) stepSSA(f *frame) bool {
 			var buf [4]int64
 			x = v.pack(v.arguments(buf[:0], i.Results)...)
 		}
-		v.t.stack = v.t.stack[:f.base]
-		v.t.frames = v.t.frames[:len(v.t.frames)-1]
-		if len(v.t.frames) == 0 {
+		if len(v.t.frames) == 1 {
+			v.t.stack = v.t.stack[:f.base]
+			v.t.frames = v.t.frames[:0]
 			v.result = x
 			return true
 		}
-		caller := v.t.top()
-		if call, ok := caller.code[caller.pc].(*ssa.Call); ok && caller.unwind == 0 {
-			if caller.ops[caller.pc].call == "sync.Once.Do" {
-				v.Store(v.eval(call.Call.Args[0]), 2)
-			}
-			caller.regs[caller.ops[caller.pc].dst] = x
-			caller.pc++
-		}
+		v.pop(x)
 	case *ssa.Panic:
 		text := "panic: " + v.panicText(i.X)
 		if !v.recovers {
