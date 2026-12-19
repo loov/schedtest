@@ -60,9 +60,10 @@ func (s *source) describe(file *ast.File) {
 				if !ok {
 					continue
 				}
+				onces := s.bindOnces(st)
 				for f := range st.Fields() {
 					typ := types.Unalias(f.Type()).String()
-					if primitiveType[typ] != "" || typ == "sync.Cond" || typ == "sync.Mutex" {
+					if primitiveType[typ] != "" || typ == "sync.Cond" || typ == "sync.Mutex" || onces[f.Name()].fn != nil {
 						continue
 					}
 					if f.Embedded() || f.Name() == "_" || !sharedType(f.Type()) {

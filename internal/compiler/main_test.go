@@ -466,17 +466,19 @@ func TestExplain(t *testing.T) {
 		t.Fatal(report)
 	}
 
-	// Actor mode reports the world but not unrelated types.
+	// Actor mode reports the world but not unrelated types or functions
+	// that the generator models as OnceFuncs.
 	var b strings.Builder
 	_, err = Options{report: &b}.compile("actors.go", []byte(`package demo
- import "github.com/loov/schedtest"
- type World struct{ N int; log func() }
+ import ("sync"; "github.com/loov/schedtest")
+ type World struct{ N int; log, once func() }
+ func (w *World) bind() { w.once = sync.OnceFunc(func(){}) }
  type Unused struct{ note func() }
  //schedtest:actor
  func Run(a *schedtest.Actor,w *World){ a.Step("start"); w.N=1 }
  //schedtest:scenario Q Run
  `))
-	if !strings.Contains(b.String(), "World.log") || strings.Contains(b.String(), "Unused") {
+	if !strings.Contains(b.String(), "World.log") || strings.Contains(b.String(), "Unused") || strings.Contains(b.String(), "World.once") {
 		t.Fatal(err, b.String())
 	}
 }

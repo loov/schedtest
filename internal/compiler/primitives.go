@@ -3,11 +3,14 @@ package compiler
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
+	"go/types"
 	"strconv"
 	"strings"
 )
 
 var primitiveType = map[string]string{
+	"sync.OnceFunc":        "bool",
 	"sync.RWMutex":         "schedtest.RWLockState",
 	"sync.Once":            "bool",
 	"sync.WaitGroup":       "schedtest.CounterState",
@@ -95,6 +98,150 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 		i.invoke = p.scalarCall(x+"."+method, call, lhs)
 	}
 	return p.emit(i), true
+}
+
+// onceFunc is the function a world field receives from sync.OnceFunc,
+// OnceValue or OnceValues: a literal that names the world through root,
+// or a method value.
+type onceFunc struct {
+	fn      ast.Expr
+	root    types.Object
+	results int
+}
+
+// bindOnces finds world fields assigned x.f = sync.OnceFunc(g), or
+// OnceValue or OnceValues, anywhere in the package.
+func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
+	fields := map[*types.Var]bool{}
+	for f := range st.Fields() {
+		fields[f] = true
+	}
+	bound := map[string]onceFunc{}
+	p.assignments(func(as *ast.AssignStmt, lhs, rhs ast.Expr) {
+		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
+		if !ok {
+			return
+		}
+		v, _ := p.info.Uses[sel.Sel].(*types.Var)
+		call, ok := ast.Unparen(rhs).(*ast.CallExpr)
+		if !fields[v] || !ok || len(call.Args) != 1 {
+			return
+		}
+		fn, ok := callee(p.info, call.Fun)
+		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "sync" || !strings.HasPrefix(fn.Name(), "Once") {
+			return
+		}
+		b := onceFunc{fn: ast.Unparen(call.Args[0]), results: v.Type().Underlying().(*types.Signature).Results().Len()}
+		switch fn := b.fn.(type) {
+		case *ast.FuncLit:
+			root, ok := ast.Unparen(sel.X).(*ast.Ident)
+			if !ok {
+				p.fail(as, "assign the OnceFunc through a variable that holds the world")
+			}
+			b.root = p.info.Uses[root]
+		case *ast.SelectorExpr:
+			m, _ := p.info.Uses[fn.Sel].(*types.Func)
+			if m == nil || p.functions[m] == nil || m.Signature().Recv() == nil {
+				p.fail(as, "OnceFunc needs a function literal or a method of the world")
+			}
+		default:
+			p.fail(as, "OnceFunc needs a function literal or a method of the world")
+		}
+		if _, ok := bound[v.Name()]; ok {
+			p.fail(as, v.Name()+" is assigned two OnceFuncs")
+		}
+		bound[v.Name()] = b
+	})
+	return bound
+}
+
+// callee returns the function a call expression names, if any.
+func callee(info types.Info, fun ast.Expr) (*types.Func, bool) {
+	switch f := ast.Unparen(fun).(type) {
+	case *ast.SelectorExpr:
+		fn, ok := info.Uses[f.Sel].(*types.Func)
+		return fn, ok
+	case *ast.Ident:
+		fn, ok := info.Uses[f].(*types.Func)
+		return fn, ok
+	}
+	return nil, false
+}
+
+// onceType returns the snapshot type for a world field bound by
+// bindOnces.
+func (p *program) onceType(f *types.Var) string {
+	results := f.Type().Underlying().(*types.Signature).Results()
+	if results.Len() == 0 {
+		return "sync.OnceFunc"
+	}
+	args := []string{"struct{}", "struct{}"}
+	for k := range results.Len() {
+		t := results.At(k).Type()
+		if !sharedType(t) {
+			p.fail(p.onces[f.Name()].fn, "OnceValue results must be int, bool or string values")
+		}
+		args[k] = p.valueName(t)
+	}
+	return "schedtest.OnceResult[" + args[0] + "," + args[1] + "]"
+}
+
+// onceCall lowers a call of a world field bound by bindOnces like an
+// inline Once.Do. The function runs in the step that first calls it, and
+// its results stay in the world for later calls.
+func (p *program) onceCall(call *ast.CallExpr, lhs []ast.Expr, next int) (int, bool) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || p.identity(sel.X) != "w" || p.onces[sel.Sel.Name].fn == nil {
+		return 0, false
+	}
+	x := sel.Sel.Name
+	b := p.onces[x]
+	slot := func(name string) *operand {
+		return &operand{op: token.PERIOD, x: &operand{kind: shared, name: x}, name: name}
+	}
+	after := next
+	for k := len(lhs) - 1; k >= 0; k-- {
+		if id, ok := lhs[k].(*ast.Ident); ok && id.Name == "_" {
+			continue
+		}
+		if !strings.HasPrefix(p.identity(lhs[k]), "f.") {
+			p.fail(lhs[k], "capture OnceValue results in locals")
+		}
+		after = p.emit(instruction{site: p.position(call), target: p.expr(lhs[k]), op: token.ASSIGN, rhs: slot([]string{"V", "W"}[k]), next: after})
+	}
+	start := len(p.code)
+	if b.results > 0 {
+		p.onceResults = []*operand{slot("V"), slot("W")}[:b.results]
+		defer func() { p.onceResults = nil }()
+	}
+	var body int
+	switch fn := b.fn.(type) {
+	case *ast.FuncLit:
+		old, had := p.names[b.root]
+		p.names[b.root] = "w"
+		p.private(fn.Body)
+		body = p.block(fn.Body, after, after)
+		if had {
+			p.names[b.root] = old
+		} else {
+			delete(p.names, b.root)
+		}
+	case *ast.SelectorExpr:
+		p.onceMethod = p.functions[p.info.Uses[fn.Sel].(*types.Func)]
+		body = p.function(p.onceMethod, after)
+		p.onceMethod = nil
+	}
+	for _, op := range p.code[start:] {
+		if op.gate() || op.method != "" || op.invoke != nil {
+			p.fail(call, "OnceFunc must finish within one step")
+		}
+	}
+	done := &operand{kind: shared, name: x}
+	if b.results > 0 {
+		done = slot("Done")
+	}
+	set := p.emit(instruction{stmt: done.render(nil) + "=true", next: body})
+	return p.emit(instruction{site: p.position(call), label: strconv.Quote(x + "()"), next: p.emit(instruction{condition: done, next: after, other: set}), variants: 1}), true
 }
 
 // scalarCall binds the operands and destinations of an operation on a modeled

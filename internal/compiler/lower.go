@@ -57,6 +57,9 @@ type program struct {
 	controlled            bool
 	entry                 int
 	lockers               map[string]locker // by condition field
+	onces                 map[string]onceFunc
+	onceResults           []*operand // where a return stores while lowering a OnceValue body
+	onceMethod            *ast.FuncDecl
 }
 
 // scalar recognizes the built-in int, bool and string types.
@@ -96,6 +99,15 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	p.active[fn] = true
 	defer delete(p.active, fn)
 	p.defined(fn)
+	// Only the method bound to a OnceValue field stores its results.
+	results := 0
+	if fn == p.onceMethod {
+		results = len(p.onceResults)
+	} else if p.onceResults != nil {
+		saved := p.onceResults
+		p.onceResults = nil
+		defer func() { p.onceResults = saved }()
+	}
 	sig := p.info.Defs[fn.Name].Type().(*types.Signature)
 	args := sig.Params()
 	var world *types.Var
@@ -107,7 +119,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	default:
 		p.fail(fn, "expected func(*schedtest.Actor, *World) or a method on *World")
 	}
-	if sig.Results().Len() != 0 || args.Len() > 0 && args.At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
+	if sig.Results().Len() != results || args.Len() > 0 && args.At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
 		p.fail(fn, "expected an actor and no return values")
 	}
 	ptr, ok := world.Type().(*types.Pointer)
@@ -125,6 +137,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			p.fail(fn, "expected a shared struct")
 		}
 		locks, conds := 0, 0
+		p.onces = p.bindOnces(st)
 		for f := range st.Fields() {
 			if f.Embedded() || f.Name() == "_" {
 				p.fail(fn, "unsupported embedded or blank field")
@@ -138,6 +151,11 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			case "sync.Cond":
 				conds++
 			default:
+				if p.onces[f.Name()].fn != nil {
+					p.extended = true
+					p.fields = append(p.fields, variable{f.Name(), p.onceType(f)})
+					continue
+				}
 				if primitiveType[t.String()] != "" {
 					p.extended = true
 					p.fields = append(p.fields, variable{f.Name(), t.String()})
@@ -262,6 +280,11 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 	i := instruction{site: p.position(st), next: next}
 	switch x := st.(type) {
 	case *ast.ReturnStmt:
+		if len(x.Results) > 0 && len(p.onceResults) == len(x.Results) {
+			for k := len(x.Results) - 1; k >= 0; k-- {
+				exit = p.emit(instruction{site: i.site, target: p.onceResults[k], op: token.ASSIGN, rhs: p.expr(x.Results[k]), next: exit})
+			}
+		}
 		return exit
 	case *ast.BlockStmt:
 		return p.block(x, next, exit)
@@ -278,6 +301,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 					i.invoke = inv
 					inv.op = x.Tok
 					return p.emit(i)
+				}
+				if step, ok := p.onceCall(c, x.Lhs, next); ok {
+					return step
 				}
 			}
 			if id, ok := x.Lhs[0].(*ast.Ident); ok && p.refs[p.info.ObjectOf(id)] != nil {
@@ -368,6 +394,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			return p.emit(g)
 		}
 		if step, ok := p.primitive(call, nil, next); ok {
+			return step
+		}
+		if step, ok := p.onceCall(call, nil, next); ok {
 			return step
 		}
 		if inv := p.invocation(call, nil); inv != nil {

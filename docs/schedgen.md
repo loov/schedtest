@@ -196,6 +196,12 @@ Generated timers support neither cancellation nor reset.
   `TryRLock` run in the current step and need a local for their result.
   A `sync.Counter[int64]` or `sync.Counter[uint64]` field takes `Add`
   and `Value` the same way.
+- A function field assigned once in the package from `sync.OnceFunc`,
+  `OnceValue` or `OnceValues`, as in `p.open = sync.OnceFunc(p.connect)`,
+  runs like an inline `Once.Do`. Pass a function literal that uses the
+  world or a method of the world, and finish it within one step. Results
+  must be int, bool or string values. The snapshot keeps a OnceFunc field
+  as a bool and the others as `schedtest.OnceResult`.
 
 Both engines use `plan.Initial` and `plan.Check`. Start synchronized
 replay with fresh frames, unlocked mutexes, empty waiter sets and pending
