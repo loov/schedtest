@@ -1,7 +1,8 @@
 # Contracts in the implementation
 
-Status: the interpreter checks `requires` and `ensures`. The rest is
-design, and the [plan](#plan) lists the order it will land in.
+Status: the interpreter checks `requires` and `ensures` and runs the
+lock state methods. The rest is design, and the [plan](#plan) lists
+the order it will land in.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The interpreter checks them in
@@ -209,7 +210,9 @@ counts as an acquisition.
 
 1. `requires` and `ensures` without `old`. Done. A receiver needs a
    name for `ensures`, because the check is a method called on it.
-2. The lock state methods.
+2. The lock state methods. Done. Tracking holders keeps lock owners
+   in the saved state, so the interpreter does it only when a contract
+   calls `Held` or `RHeld`.
 3. `assert` statements.
 4. `old` and named results.
 5. `invariant` on types.

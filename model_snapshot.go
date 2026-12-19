@@ -9,7 +9,7 @@ import (
 // frameID covers the stack, gate, variant count and wake time. Another
 // actor can change the wait addresses without running this continuation.
 type actorKey struct {
-	frame, mutex, cond, signal, join int64
+	frame, mutex, cond, signal, join, held int64
 }
 
 func (p *program) actorID(t *thread) uint32 {
@@ -17,7 +17,7 @@ func (p *program) actorID(t *thread) uint32 {
 	if t.frameID == 0 && len(t.frames) > 0 {
 		panic("snapshot of an unsaved thread")
 	}
-	key := actorKey{t.frameID, t.mutex, t.cond, t.signal, t.join}
+	key := actorKey{t.frameID, t.mutex, t.cond, t.signal, t.join, t.held}
 	if id, ok := p.actorIDs[key]; ok {
 		return id
 	}

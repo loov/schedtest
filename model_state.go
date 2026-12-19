@@ -156,6 +156,10 @@ type thread struct {
 	mutex, cond, signal int64
 	join                int64
 	variants            int
+	// held packs the locks the actor holds, when analysis.holders is set:
+	// a mutex or RWMutex write lock by its address and a read lock by the
+	// negated address.
+	held int64
 }
 
 // frame holds a call's instruction position, registers, locals and deferred

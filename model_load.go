@@ -265,8 +265,9 @@ func (l *loader) Import(path string) (*types.Package, error) {
 func (l *loader) check(path string, paths []string, module *struct{ Path, GoVersion string }) (*ssa.Package, error) {
 	fs := l.prog.Fset
 	var files []*ast.File
-	var contracts contracts
-	for _, path := range paths {
+	sources := make([][]byte, len(paths))
+	directives := false
+	for i, path := range paths {
 		source, ok := l.overlay[path]
 		if ok {
 			delete(l.overlay, path)
@@ -277,11 +278,13 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			}
 			source = data
 		}
-		source, err := contracts.rewrite(path, source)
-		if err != nil {
-			return nil, err
+		sources[i] = source
+		mode := parser.SkipObjectResolution
+		if hasContracts(source) {
+			directives = true
+			mode |= parser.ParseComments
 		}
-		file, err := parser.ParseFile(fs, path, source, parser.SkipObjectResolution)
+		file, err := parser.ParseFile(fs, path, source, mode)
 		if err != nil {
 			return nil, err
 		}
@@ -310,6 +313,29 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 	cfg := types.Config{Importer: l}
 	if module != nil && module.GoVersion != "" {
 		cfg.GoVersion = "go" + module.GoVersion
+	}
+	if directives {
+		// Contracts are comments in the checked source, so the package
+		// type-checks without them. That check gives the rewrite the
+		// types of lock state receivers.
+		pre := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Scopes: map[ast.Node]*types.Scope{}}
+		prePkg, err := cfg.Check(path, fs, files, pre)
+		if err != nil {
+			return nil, err
+		}
+		c := contracts{fs: fs, pkg: prePkg}
+		for i, file := range files {
+			if !hasContracts(sources[i]) {
+				continue
+			}
+			source, err := c.rewrite(paths[i], file, sources[i])
+			if err != nil {
+				return nil, err
+			}
+			if files[i], err = parser.ParseFile(fs, paths[i], source, parser.SkipObjectResolution); err != nil {
+				return nil, err
+			}
+		}
 	}
 	pkg, err := cfg.Check(path, fs, files, info)
 	if err != nil {
