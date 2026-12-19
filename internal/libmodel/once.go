@@ -1,8 +1,8 @@
-// Package syncmodel holds Go versions of sync functions that the
-// interpreter runs in place of the originals. The interpreter loads this
-// file as source, so it may only use what the model supports. It builds as
-// an ordinary package so that the compiler checks it.
-package syncmodel
+// Package libmodel holds Go versions of standard library code that the
+// interpreter runs in place of the originals. The interpreter loads the
+// whole package as source, so every file may only use what the model
+// supports. It builds as an ordinary package so that the compiler checks it.
+package libmodel
 
 import "sync"
 

@@ -133,7 +133,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						_, changed := x.(*ssa.ChangeInterface)
 						_, asserted := x.(*ssa.TypeAssert)
 						if a.condWait == nil && (made && !mutexLocker(box) || changed || asserted) {
-							a.condWait = root.Prog.ImportedPackage(syncModelPath).Func("condWait")
+							a.condWait = root.Prog.ImportedPackage(libModelPath).Func("condWait")
 							buildPackage(a.condWait)
 							visit(a.condWait, path)
 						}
@@ -250,7 +250,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							target = impl
 						}
 					}
-					if impl := syncModel(target); impl != nil {
+					if impl := libModel(target); impl != nil {
 						a.replacements[target] = impl
 						target = impl
 					}

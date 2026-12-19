@@ -1,4 +1,4 @@
-package syncmodel
+package libmodel
 
 // yield is a scheduling point in an actor and does nothing in setup or
 // checks. The interpreter labels the step with op.

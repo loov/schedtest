@@ -68,16 +68,16 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 	return root, nil
 }
 
-// syncModelPath names the package of sync replacements in the program.
-const syncModelPath = "github.com/loov/schedtest/internal/syncmodel"
+// libModelPath names the package of sync replacements in the program.
+const libModelPath = "github.com/loov/schedtest/internal/libmodel"
 
-//go:embed internal/syncmodel/*.go
-var syncModelSource embed.FS
+//go:embed internal/libmodel/*.go
+var libModelSource embed.FS
 
 // loadSyncModel type-checks the sync replacements in the scenario's type
 // universe, so that their sync types match the scenario's.
 func (l *loader) loadSyncModel() error {
-	entries, err := syncModelSource.ReadDir("internal/syncmodel")
+	entries, err := libModelSource.ReadDir("internal/libmodel")
 	if err != nil {
 		return err
 	}
@@ -86,21 +86,21 @@ func (l *loader) loadSyncModel() error {
 	}
 	var paths []string
 	for _, e := range entries {
-		name := "internal/syncmodel/" + e.Name()
-		data, err := syncModelSource.ReadFile(name)
+		name := "internal/libmodel/" + e.Name()
+		data, err := libModelSource.ReadFile(name)
 		if err != nil {
 			return err
 		}
 		l.overlay[name] = data
 		paths = append(paths, name)
 	}
-	_, err = l.check(syncModelPath, paths, nil)
+	_, err = l.check(libModelPath, paths, nil)
 	return err
 }
 
-// syncModel returns the function that runs in place of a sync function
+// libModel returns the function that runs in place of a sync function
 // that returns a closure, or nil.
-func syncModel(fn *ssa.Function) *ssa.Function {
+func libModel(fn *ssa.Function) *ssa.Function {
 	base := fn
 	if orig := fn.Origin(); orig != nil {
 		base = orig
@@ -108,7 +108,7 @@ func syncModel(fn *ssa.Function) *ssa.Function {
 	if base.Pkg == nil || base.Pkg.Pkg.Path() != "sync" {
 		return nil
 	}
-	model := fn.Prog.ImportedPackage(syncModelPath)
+	model := fn.Prog.ImportedPackage(libModelPath)
 	if model == nil {
 		return nil
 	}
@@ -322,7 +322,7 @@ func lockerMethod(fn *ssa.Function) *ssa.Function {
 	default:
 		return nil
 	}
-	if model := fn.Prog.ImportedPackage(syncModelPath); model != nil {
+	if model := fn.Prog.ImportedPackage(libModelPath); model != nil {
 		return model.Func(prefix + fn.Name())
 	}
 	return nil

@@ -33,9 +33,9 @@ const (
 // checks that call handles each entry.
 var intrinsics = map[string]intrinsicUse{
 	"runtime.Gosched":        0,
-	"syncmodel.yield":        0,
-	"syncmodel.condJoin":     0,
-	"syncmodel.condPark":     0,
+	"libmodel.yield":        0,
+	"libmodel.condJoin":     0,
+	"libmodel.condPark":     0,
 	"testing.common.Helper":  0,
 	"testing.common.Fatal":   0,
 	"testing.common.Fatalf":  0,
@@ -185,10 +185,10 @@ func intrinsicName(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
-	if pkg == syncModelPath {
+	if pkg == libModelPath {
 		switch fn.Name() {
 		case "yield", "condJoin", "condPark":
-			return "syncmodel." + fn.Name()
+			return "libmodel." + fn.Name()
 		}
 	}
 	if pkg == "runtime/trace" {
@@ -882,7 +882,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 		return done(0)
-	case "syncmodel.yield":
+	case "libmodel.yield":
 		// A sync replacement steps like an atomic operation, so it runs
 		// without yielding in setup and checks.
 		if !v.setup && !v.check && !v.probe && v.park(v.text[a[0]], 1) {
@@ -968,7 +968,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if v.condition(conditionCode(name), a[0]) {
 			return true
 		}
-	case "syncmodel.condJoin":
+	case "libmodel.condJoin":
 		if v.check {
 			panic("condition operation in read-only check")
 		}
@@ -980,7 +980,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		v.note("wait", a[0])
 		v.t.cond = a[0]
-	case "syncmodel.condPark":
+	case "libmodel.condPark":
 		if v.t.cond != 0 && v.park(condPark, 1) {
 			return true
 		}
