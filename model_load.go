@@ -163,10 +163,10 @@ func libModel(fn *ssa.Function) *ssa.Function {
 	return method(instance(carrier, fn.TypeArgs()), "Once")
 }
 
-// sourceLibrary lists standard packages written in plain Go that the
-// interpreter runs from source. Their functions still fail compilation
-// when they reach something the model lacks, such as reflection in
-// sort.Slice.
+// sourceLibrary lists standard and x/sync packages written in plain Go
+// that the interpreter runs from source. Their functions still fail
+// compilation when they reach something the model lacks, such as
+// reflection in sort.Slice.
 var sourceLibrary = map[string]bool{
 	"cmp":            true,
 	"slices":         true,
@@ -176,6 +176,9 @@ var sourceLibrary = map[string]bool{
 	"container/list": true,
 	"container/ring": true,
 	"unicode/utf8":   true,
+
+	"golang.org/x/sync/errgroup":  true,
+	"golang.org/x/sync/semaphore": true,
 }
 
 // libraryFiles caches the source files of sourceLibrary packages, which
