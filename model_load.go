@@ -4,6 +4,7 @@ import (
 	"embed"
 	"fmt"
 	"go/ast"
+	gobuild "go/build"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -140,9 +141,40 @@ func syncModel(fn *ssa.Function) *ssa.Function {
 	return fn.Prog.MethodValue(types.NewMethodSet(typ).Lookup(model.Pkg, "Once"))
 }
 
+// sourceLibrary lists standard packages written in plain Go that the
+// interpreter runs from source. Their functions still fail compilation
+// when they reach something the model lacks, such as reflection in
+// sort.Slice.
+var sourceLibrary = map[string]bool{
+	"cmp":            true,
+	"slices":         true,
+	"maps":           true,
+	"sort":           true,
+	"container/heap": true,
+	"container/list": true,
+	"container/ring": true,
+	"unicode/utf8":   true,
+}
+
 // Import resolves an import in the same type universe as the scenario.
 func (l *loader) Import(path string) (*types.Package, error) {
 	if pkg := l.local[path]; pkg != nil {
+		return pkg.Pkg, nil
+	}
+	if sourceLibrary[path] {
+		meta, err := gobuild.Import(path, "", 0)
+		if err != nil {
+			return nil, err
+		}
+		var paths []string
+		for _, file := range meta.GoFiles {
+			paths = append(paths, filepath.Join(meta.Dir, file))
+		}
+		pkg, err := l.check(path, paths, nil)
+		if err != nil {
+			return nil, err
+		}
+		l.local[path] = pkg
 		return pkg.Pkg, nil
 	}
 	// Scenario helpers run inside the interpreter even across module boundaries.
