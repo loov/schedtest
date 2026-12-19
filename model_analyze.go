@@ -197,7 +197,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						}
 						load, ok := ins.(*ssa.UnOp)
 						if (!ok || load.Op != token.MUL) && !a.replacedReceiver(ins, global, cfg) || !a.global(global, cfg) {
-							report("unsupported mutable global " + global.String())
+							if !a.mutable(global, cfg) {
+								report("unsupported mutable global " + global.String())
+							}
 						} else if target := a.globalFuncs[global]; target != nil {
 							visit(target, path)
 						}

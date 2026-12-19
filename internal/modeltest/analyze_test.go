@@ -26,6 +26,8 @@ var sharedCounter int
 // TestPreflight checks that analysis reports unsupported operations even
 // inside conditional branches.
 func TestPreflight(t *testing.T) {
+	// The model cannot see this write, so it rejects the global.
+	sharedCounter = 0
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("bad", func(a *schedtest.Actor) {
 			if a.Index() > 0 {
