@@ -282,7 +282,7 @@ func TestRejectLowering(t *testing.T) {
 		{actor, "w.mu.Lock(); w.Count++; defer w.mu.Unlock()", "deferred unlock must immediately follow the initial lock"},
 		{actor, "a.Step(\"x\"); w.once.Do(func(){ a.Step(\"in\") })", "Once callback must finish within one step"},
 		{actor, "a.Step(\"x\"); w.once.Do(func(){ w.mu.Lock() })", "Once callback must finish within one step"},
-		{actor, "a.Step(\"x\"); w.rw.TryLock()", "unsupported RWMutex operation"},
+		{actor, "a.Step(\"x\"); w.rw.RLocker()", "unsupported RWMutex operation"},
 		{actor, "a.Step(\"x\"); w.wg.Go(func(){})", "unsupported WaitGroup operation"},
 		{actor, "a.Step(\"x\"); w.n.Add(int64(w.Count))", "capture the shared value in a local"},
 		{actor, "a.Step(\"x\"); _ = w.Count", "unsupported expression _"},

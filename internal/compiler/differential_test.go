@@ -146,3 +146,51 @@ func TestSchedules(t *testing.T){
  newQueue().Test(t,schedtest.Options{Compact: true, Audit: true})
 }
 `
+
+// TestTryLockSchedules checks generated RWMutex try-locks: a writer never
+// overlaps a reader, and the search reaches runs where every try-lock
+// succeeds and where both writers fail.
+func TestTryLockSchedules(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+ import ("sync"; "github.com/loov/schedtest")
+ type World struct{ rw sync.RWMutex; Reading, Writing, Count int }
+ //schedtest:actor
+ func Write(a *schedtest.Actor,w *World){
+ ok := w.rw.TryLock()
+ if ok {
+ w.Writing++
+ a.Step("write")
+ w.Writing--
+ w.Count++
+ w.rw.Unlock()
+ }
+ }
+ //schedtest:actor
+ func Read(a *schedtest.Actor,w *World){
+ ok := w.rw.TryRLock()
+ if ok {
+ w.Reading++
+ a.Step("read")
+ w.Reading--
+ w.rw.RUnlock()
+ }
+ }
+ //schedtest:scenario Locks Write*2 Read
+ `, `package probe
+import ("errors";"testing";"github.com/loov/schedtest")
+func TestLocks(t *testing.T){
+ seen := map[int]bool{}
+ m:=newLocks()
+ m.Check=func(s locksState)error{
+ if s.World.Writing > 0 && s.World.Reading > 0 || s.World.Writing > 1 { return errors.New("overlap") }
+ seen[s.World.Count] = true
+ return nil
+ }
+ if _, err := m.Explore(schedtest.Options{}); err != nil { t.Fatal(err) }
+ if !seen[0] || !seen[2] { t.Fatal(seen) }
+}
+`)
+}
