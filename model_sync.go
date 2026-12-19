@@ -25,16 +25,7 @@ func (s *image) ready(t *thread) bool {
 	state := s.load(t.mutex)
 	switch t.variants {
 	case readLock:
-		if state < 0 {
-			return false
-		}
-		for i := range s.actors {
-			other := &s.actors[i]
-			if other.variants == writeLock && other.mutex == t.mutex {
-				return false
-			}
-		}
-		return true
+		return state >= 0 && !s.writerParked(t.mutex)
 	case onceDo:
 		return state != 1
 	case writerArrived:
@@ -92,6 +83,36 @@ func (s *image) readerParked(addr int64) bool {
 		}
 	}
 	return false
+}
+
+// writerParked reports whether a writer queues for the RWMutex at addr.
+func (s *image) writerParked(addr int64) bool {
+	for i := range s.actors {
+		if t := &s.actors[i]; t.variants == writeLock && t.mutex == addr {
+			return true
+		}
+	}
+	return false
+}
+
+// tryRWMutex takes the RWMutex at addr if Lock or RLock would not block.
+// A queued writer holds Go's writer mutex and has announced itself to
+// readers, so it makes both attempts fail even while the lock is free.
+func (v *Executor) tryRWMutex(addr int64, write bool) bool {
+	if v.tracking != nil {
+		// A queued writer changes the outcome.
+		v.tracking.Read |= resourceBit(addr)
+	}
+	n := v.Load(addr)
+	if n < 0 || write && n != 0 || v.writerParked(addr) {
+		return false
+	}
+	if write {
+		v.Store(addr, -1)
+	} else {
+		v.Store(addr, n+1)
+	}
+	return true
 }
 
 // release unlocks a reader or writer, or decrements a WaitGroup.

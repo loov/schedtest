@@ -46,22 +46,24 @@ var intrinsics = map[string]intrinsicUse{
 	"schedtest.Scenario.Waiters": needsWaiters,
 	"schedtest.Scenario.Can":     needsProbes,
 
-	"sync.WaitGroup.Go":    needsGuard,
-	"sync.WaitGroup.Add":   needsGuard,
-	"sync.WaitGroup.Done":  needsGuard | deferrable,
-	"sync.WaitGroup.Wait":  needsGuard,
-	"sync.Once.Do":         needsGuard,
-	"sync.RWMutex.RLock":   needsGuard,
-	"sync.RWMutex.Lock":    needsGuard,
-	"sync.RWMutex.RUnlock": needsGuard | deferrable,
-	"sync.RWMutex.Unlock":  needsGuard | deferrable,
-	"sync.Mutex.TryLock":   0,
-	"sync.Mutex.Lock":      deferrable,
-	"sync.Mutex.Unlock":    deferrable,
-	"sync.NewCond":         0,
-	"sync.Cond.Wait":       0,
-	"sync.Cond.Broadcast":  0,
-	"sync.Cond.Signal":     0,
+	"sync.WaitGroup.Go":     needsGuard,
+	"sync.WaitGroup.Add":    needsGuard,
+	"sync.WaitGroup.Done":   needsGuard | deferrable,
+	"sync.WaitGroup.Wait":   needsGuard,
+	"sync.Once.Do":          needsGuard,
+	"sync.RWMutex.RLock":    needsGuard,
+	"sync.RWMutex.Lock":     needsGuard,
+	"sync.RWMutex.RUnlock":  needsGuard | deferrable,
+	"sync.RWMutex.Unlock":   needsGuard | deferrable,
+	"sync.RWMutex.TryLock":  needsGuard,
+	"sync.RWMutex.TryRLock": needsGuard,
+	"sync.Mutex.TryLock":    0,
+	"sync.Mutex.Lock":       deferrable,
+	"sync.Mutex.Unlock":     deferrable,
+	"sync.NewCond":          0,
+	"sync.Cond.Wait":        0,
+	"sync.Cond.Broadcast":   0,
+	"sync.Cond.Signal":      0,
 
 	"syscall.Errno.Error": needsBacking,
 	"slices.Grow":         needsBacking,
@@ -897,6 +899,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 			v.invoke(a[1])
 			return false
 		}
+	case "sync.RWMutex.TryLock", "sync.RWMutex.TryRLock":
+		if !v.setup && !v.probe && v.park("try lock", 1) {
+			return true
+		}
+		return done(boolWord(v.tryRWMutex(a[0], name == "sync.RWMutex.TryLock")))
 	case "sync.Mutex.TryLock":
 		if !v.setup && !v.probe && v.park("try lock", 1) {
 			return true
