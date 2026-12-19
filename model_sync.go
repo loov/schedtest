@@ -1,5 +1,7 @@
 package schedtest
 
+import "slices"
+
 // Negative variant counts mark operations whose readiness depends on the
 // current state. Guards keep the object's address in the mutex slot.
 // Channel operations read their operands from the parked frame instead.
@@ -109,8 +111,10 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 	}
 	if write {
 		v.Store(addr, -1)
+		v.hold(addr)
 	} else {
 		v.Store(addr, n+1)
+		v.hold(-addr)
 	}
 	return true
 }
@@ -124,11 +128,13 @@ func (v *Executor) release(name string, addr int64) {
 			panic("unlock of unlocked RWMutex")
 		}
 		v.Store(addr, 0)
+		v.drop(addr)
 	case "sync.RWMutex.RUnlock":
 		if n <= 0 {
 			panic("RUnlock of unlocked RWMutex")
 		}
 		v.Store(addr, n-1)
+		v.drop(-addr)
 	case "sync.WaitGroup.Done":
 		v.add(addr, -1)
 	default:
@@ -145,4 +151,48 @@ func (v *Executor) add(addr, delta int64) {
 		panic("negative WaitGroup counter")
 	}
 	v.Store(addr, n)
+}
+
+// heldBy returns the locks an actor holds, see thread.held.
+func (s *image) heldBy(t *thread) []int64 {
+	if t.held == 0 {
+		return nil
+	}
+	return s.values[t.held]
+}
+
+// hold records that the current actor took a lock. entry is the address
+// of a mutex or write lock, or the negated address of a read lock.
+func (v *Executor) hold(entry int64) {
+	if v.holders {
+		v.t.held = v.pack(append(slices.Clone(v.heldBy(v.t)), entry)...)
+	}
+}
+
+// drop records a release. Go lets another goroutine unlock a mutex, so a
+// lock the current actor does not hold is taken from its holder.
+func (v *Executor) drop(entry int64) {
+	if !v.holders || v.release1(v.t, entry) {
+		return
+	}
+	for i := range v.actors {
+		if v.release1(&v.actors[i], entry) {
+			return
+		}
+	}
+}
+
+// release1 removes one held entry from t and reports whether it found it.
+func (v *Executor) release1(t *thread, entry int64) bool {
+	held := v.heldBy(t)
+	i := slices.Index(held, entry)
+	if i < 0 {
+		return false
+	}
+	held = slices.Delete(slices.Clone(held), i, i+1)
+	t.held = 0
+	if len(held) > 0 {
+		t.held = v.pack(held...)
+	}
+	return true
 }

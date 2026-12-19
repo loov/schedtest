@@ -74,7 +74,8 @@ func compareThreads(a, b thread) int {
 	return cmp.Or(cmp.Compare(a.frameID, b.frameID), cmp.Compare(a.gate, b.gate),
 		cmp.Compare(a.variants, b.variants), cmp.Compare(a.mutex, b.mutex),
 		cmp.Compare(a.cond, b.cond), cmp.Compare(a.signal, b.signal),
-		cmp.Compare(a.wake, b.wake), cmp.Compare(boolWord(a.started), boolWord(b.started)))
+		cmp.Compare(a.wake, b.wake), cmp.Compare(boolWord(a.started), boolWord(b.started)),
+		cmp.Compare(a.held, b.held))
 }
 
 // reductions installs the access sets used by partial order reduction and

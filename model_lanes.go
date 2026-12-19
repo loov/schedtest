@@ -355,7 +355,10 @@ func (s *image) laneKey(index int) int64 {
 	var buf [24]int64
 	// A mutex or condition in the actor's own slot moves with it.
 	values := append(buf[:0], s.relative(t, index), boolWord(t.started), t.wake, s.str(t.gate),
-		l.waitAddress(t.mutex, index), l.waitAddress(t.cond, index), l.waitAddress(t.signal, index), int64(t.variants))
+		l.waitAddress(t.mutex, index), l.waitAddress(t.cond, index), l.waitAddress(t.signal, index), int64(t.variants),
+		// Held locks keep absolute addresses, which can only keep lanes
+		// apart that symmetry would merge.
+		t.held)
 	for _, column := range l.columns {
 		for j := range column.size {
 			values = append(values, s.load(column.base+int64(index)*column.size+j))

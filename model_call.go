@@ -6,6 +6,7 @@ import (
 	"go/constant"
 	"go/types"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,7 +15,7 @@ import (
 )
 
 // intrinsicUse records what a modeled call needs from analysis.
-type intrinsicUse uint8
+type intrinsicUse uint16
 
 const (
 	needsBacking intrinsicUse = 1 << iota
@@ -24,6 +25,7 @@ const (
 	needsWaiters
 	needsProbes
 	needsPool
+	needsHolders
 	deferrable
 )
 
@@ -37,6 +39,14 @@ var intrinsics = map[string]intrinsicUse{
 	"runtime.Goexit":         0,
 	"contract.check":         0,
 	"contract.unwinding":     0,
+	"contract.Held":          needsHolders,
+	"contract.RHeld":         needsHolders,
+	"contract.MutexLocked":   0,
+	"contract.RWMutexLocked": 0,
+	"contract.Readers":       0,
+	"contract.Count":         0,
+	"contract.Done":          0,
+	"contract.Waiters":       needsWaiters,
 	"libmodel.yield":         0,
 	"libmodel.condJoin":      0,
 	"libmodel.condPark":      0,
@@ -197,16 +207,25 @@ func intrinsicName(fn *ssa.Function) string {
 			}
 		}
 	}
-	if fn == nil || fn.Pkg == nil {
-		return ""
-	}
-	if fn.Signature.Recv() == nil {
-		switch fn.Name() {
+	// The lock state stubs are generic, and their instances have no
+	// package.
+	if fn != nil && fn.Signature.Recv() == nil {
+		base := fn
+		if orig := fn.Origin(); orig != nil {
+			base = orig
+		}
+		switch base.Name() {
 		case "schedtest_contract":
 			return "contract.check"
 		case "schedtest_contractUnwinding":
 			return "contract.unwinding"
+		case "schedtest_Held", "schedtest_RHeld", "schedtest_MutexLocked", "schedtest_RWMutexLocked",
+			"schedtest_Readers", "schedtest_Count", "schedtest_Done", "schedtest_Waiters":
+			return "contract." + strings.TrimPrefix(base.Name(), "schedtest_")
 		}
+	}
+	if fn == nil || fn.Pkg == nil {
+		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
@@ -477,6 +496,7 @@ func (v *Executor) lock(addr int64) bool {
 	}
 	v.note("lock", addr)
 	v.Store(addr, 1)
+	v.hold(addr)
 	return false
 }
 
@@ -487,6 +507,7 @@ func (v *Executor) unlock(addr int64) {
 	}
 	v.note("unlock", addr)
 	v.Store(addr, 0)
+	v.drop(addr)
 }
 
 // park offers n choices on first entry and lets the instruction proceed on
@@ -560,6 +581,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		}
 		v.note("lock", mu)
 		v.Store(mu, 1)
+		v.hold(mu)
 		return false
 	}
 	if kind == signal {
@@ -675,6 +697,28 @@ func (v *Executor) call(i *ssa.Call) bool {
 		n := len(v.t.frames)
 		u := v.t.frames[n-2].unwind
 		return done(boolWord(u == panicking || u == exiting))
+	case "contract.Held":
+		return done(boolWord(slices.Contains(v.heldBy(v.t), a[0])))
+	case "contract.RHeld":
+		return done(boolWord(slices.Contains(v.heldBy(v.t), -a[0])))
+	case "contract.MutexLocked":
+		return done(boolWord(v.Load(a[0]) != 0))
+	case "contract.RWMutexLocked":
+		return done(boolWord(v.Load(a[0]) < 0))
+	case "contract.Readers":
+		return done(max(v.Load(a[0]), 0))
+	case "contract.Count":
+		return done(v.Load(a[0]))
+	case "contract.Done":
+		return done(boolWord(v.Load(a[0]) == 2))
+	case "contract.Waiters":
+		var n int64
+		for i := range v.actors {
+			if v.actors[i].cond == a[0] {
+				n++
+			}
+		}
+		return done(n)
 	}
 	if strings.HasPrefix(name, "bits.") {
 		return done(v.bits(name, a))
@@ -1026,11 +1070,13 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 		v.Store(a[0], -1)
+		v.hold(a[0])
 	case "sync.RWMutex.RLock":
 		if v.guard(a[0], "RWMutex.RLock", readLock) {
 			return true
 		}
 		v.Store(a[0], v.Load(a[0])+1)
+		v.hold(-a[0])
 	case "sync.Once.Do":
 		if v.guard(a[0], "Once.Do", onceDo) {
 			return true
@@ -1054,6 +1100,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		v.Store(a[0], 1)
 		v.note("lock", a[0])
+		v.hold(a[0])
 		return done(1)
 	case "sync.Mutex.Lock":
 		if v.lock(a[0]) {

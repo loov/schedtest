@@ -55,6 +55,7 @@ type analysis struct {
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
 	recovers       bool  // the scenario can call recover, so panics unwind
+	holders        bool  // a contract asks which actor holds a lock, see thread.held
 	runtimeError   int64 // dispatch table of libmodel.RuntimeError when recovers
 }
 
@@ -327,6 +328,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					a.timed = a.timed || use&needsClock != 0
 					a.waiters = a.waiters || use&needsWaiters != 0
 					a.probes = a.probes || use&needsProbes != 0
+					a.holders = a.holders || use&needsHolders != 0
 				}
 			}
 		}

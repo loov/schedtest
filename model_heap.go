@@ -538,6 +538,17 @@ func (s *image) collect() int64 {
 		t.mutex = g.address(t.mutex)
 		t.cond = g.address(t.cond)
 		t.signal = g.address(t.signal)
+		if t.held != 0 {
+			held := slices.Clone(s.values[t.held])
+			for j, entry := range held {
+				if entry < 0 {
+					held[j] = -g.address(-entry)
+				} else {
+					held[j] = g.address(entry)
+				}
+			}
+			t.held = s.pack(held...)
+		}
 		// Interned frames always contain the same pointer words. Trace
 		// their targets in order and unpack only if an address moves.
 		if actor.frameID != 0 {
