@@ -56,7 +56,10 @@ func FuzzActorSchedules(f *testing.F) {
 
 // runProbe generates code for src and runs test against it in a temporary
 // module.
-func runProbe(t *testing.T, src, test string) {
+func runProbe(t *testing.T, src, test string) { runProbeVersion(t, "1.26.0", src, test) }
+
+// runProbeVersion is runProbe with the go version of the temporary module.
+func runProbeVersion(t *testing.T, version, src, test string) {
 	generated, err := compile("actors.go", []byte(src))
 	if err != nil {
 		t.Fatal(err)
@@ -66,7 +69,7 @@ func runProbe(t *testing.T, src, test string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod := fmt.Sprintf("module probe\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root)
+	mod := fmt.Sprintf("module probe\n\ngo %s\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", version, root)
 	for name, content := range map[string]string{"go.mod": mod, "actors.go": src, DefaultOutput: string(generated), "probe_test.go": test} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0600); err != nil {
 			t.Fatal(err)

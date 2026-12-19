@@ -191,6 +191,8 @@ Generated timers support neither cancellation nor reset.
   in `plan.Initial`. Use separate statements for atomic operations on
   Bool, Int32, Int64, Uint32 and Uint64. `RWMutex.TryLock` and
   `TryRLock` run in the current step and need a local for their result.
+  A `sync.Counter[int64]` or `sync.Counter[uint64]` field takes `Add`
+  and `Value` the same way.
 
 Both engines use `plan.Initial` and `plan.Check`. Start synchronized
 replay with fresh frames, unlocked mutexes, empty waiter sets and pending

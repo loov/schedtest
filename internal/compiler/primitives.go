@@ -8,14 +8,16 @@ import (
 )
 
 var primitiveType = map[string]string{
-	"sync.RWMutex":       "schedtest.RWLockState",
-	"sync.Once":          "bool",
-	"sync.WaitGroup":     "schedtest.CounterState",
-	"sync/atomic.Bool":   "schedtest.AtomicState[bool]",
-	"sync/atomic.Int32":  "schedtest.AtomicInteger[int32]",
-	"sync/atomic.Int64":  "schedtest.AtomicInteger[int64]",
-	"sync/atomic.Uint32": "schedtest.AtomicInteger[uint32]",
-	"sync/atomic.Uint64": "schedtest.AtomicInteger[uint64]",
+	"sync.RWMutex":         "schedtest.RWLockState",
+	"sync.Once":            "bool",
+	"sync.WaitGroup":       "schedtest.CounterState",
+	"sync/atomic.Bool":     "schedtest.AtomicState[bool]",
+	"sync/atomic.Int32":    "schedtest.AtomicInteger[int32]",
+	"sync/atomic.Int64":    "schedtest.AtomicInteger[int64]",
+	"sync/atomic.Uint32":   "schedtest.AtomicInteger[uint32]",
+	"sync/atomic.Uint64":   "schedtest.AtomicInteger[uint64]",
+	"sync.Counter[int64]":  "schedtest.CounterValue[int64]",
+	"sync.Counter[uint64]": "schedtest.CounterValue[uint64]",
 }
 
 // primitive turns the scheduling part of a synchronization operation into a
@@ -87,7 +89,7 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 			p.fail(call, "unsupported WaitGroup operation")
 		}
 	default:
-		if !strings.HasPrefix(typ, "sync/atomic.") {
+		if !strings.HasPrefix(typ, "sync/atomic.") && !strings.HasPrefix(typ, "sync.Counter[") {
 			p.fail(call, fmt.Sprintf("unsupported primitive %s", typ))
 		}
 		i.invoke = p.scalarCall(x+"."+method, call, lhs)
