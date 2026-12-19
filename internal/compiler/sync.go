@@ -63,49 +63,37 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		return v.Name()
 	}
 	bound := map[string]locker{}
-	for _, file := range p.files {
-		if p.generated[file] {
-			continue
+	p.assignments(func(as *ast.AssignStmt, lhs, rhs ast.Expr) {
+		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "L" {
+			return
 		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			as, ok := n.(*ast.AssignStmt)
-			if !ok || len(as.Lhs) != len(as.Rhs) {
-				return true
+		cond := field(sel.X, "sync.Cond")
+		if cond == "" {
+			return
+		}
+		var l locker
+		switch rhs := ast.Unparen(rhs).(type) {
+		case *ast.UnaryExpr:
+			if rhs.Op != token.AND {
+				break
 			}
-			for k, lhs := range as.Lhs {
-				sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
-				if !ok || sel.Sel.Name != "L" {
-					continue
-				}
-				cond := field(sel.X, "sync.Cond")
-				if cond == "" {
-					continue
-				}
-				var l locker
-				switch rhs := ast.Unparen(as.Rhs[k]).(type) {
-				case *ast.UnaryExpr:
-					if rhs.Op != token.AND {
-						break
-					}
-					if l.field = field(rhs.X, "sync.Mutex"); l.field == "" {
-						l.field, l.rw = field(rhs.X, "sync.RWMutex"), true
-					}
-				case *ast.CallExpr:
-					if s, ok := rhs.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "RLocker" && len(rhs.Args) == 0 {
-						l = locker{field(s.X, "sync.RWMutex"), true, true}
-					}
-				}
-				if l.field == "" {
-					p.fail(as, cond+".L must be a mutex field of the same world")
-				}
-				if old, ok := bound[cond]; ok && old != l {
-					p.fail(as, cond+".L is bound to two lockers")
-				}
-				bound[cond] = l
+			if l.field = field(rhs.X, "sync.Mutex"); l.field == "" {
+				l.field, l.rw = field(rhs.X, "sync.RWMutex"), true
 			}
-			return true
-		})
-	}
+		case *ast.CallExpr:
+			if s, ok := rhs.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "RLocker" && len(rhs.Args) == 0 {
+				l = locker{field(s.X, "sync.RWMutex"), true, true}
+			}
+		}
+		if l.field == "" {
+			p.fail(as, cond+".L must be a mutex field of the same world")
+		}
+		if old, ok := bound[cond]; ok && old != l {
+			p.fail(as, cond+".L is bound to two lockers")
+		}
+		bound[cond] = l
+	})
 	for f := range st.Fields() {
 		if types.Unalias(f.Type()).String() != "sync.Cond" || bound[f.Name()].field != "" {
 			continue
@@ -116,6 +104,24 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		bound[f.Name()] = locker{field: p.lock()[len("w."):]}
 	}
 	return bound
+}
+
+// assignments calls visit for each single assignment in the package's
+// source files, skipping files that schedgen wrote.
+func (p *source) assignments(visit func(as *ast.AssignStmt, lhs, rhs ast.Expr)) {
+	for _, file := range p.files {
+		if p.generated[file] {
+			continue
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
+				for k := range as.Lhs {
+					visit(as, as.Lhs[k], as.Rhs[k])
+				}
+			}
+			return true
+		})
+	}
 }
 
 // held returns a LockState that is locked while the condition's locker is

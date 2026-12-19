@@ -133,6 +133,14 @@ func (a *AtomicState[Value]) CompareAndSwap(old, next Value) bool {
 	return true
 }
 
+// OnceResult models a function from sync.OnceValue or OnceValues: whether
+// it ran and the results it returned. OnceValue leaves W empty.
+type OnceResult[T, U any] struct {
+	Done bool
+	V    T
+	W    U
+}
+
 // CounterValue models a sync.Counter. Each operation is one scheduler
 // step, like the atomic types.
 type CounterValue[Int int64 | uint64] struct{ N Int }
