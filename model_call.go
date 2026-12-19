@@ -33,6 +33,7 @@ const (
 // checks that call handles each entry.
 var intrinsics = map[string]intrinsicUse{
 	"runtime.Gosched":        0,
+	"syncmodel.yield":        0,
 	"testing.common.Helper":  0,
 	"testing.common.Fatal":   0,
 	"testing.common.Fatalf":  0,
@@ -182,6 +183,9 @@ func intrinsicName(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
+	if pkg == syncModelPath && fn.Name() == "yield" {
+		return "syncmodel.yield"
+	}
 	if pkg == "runtime/trace" {
 		switch fn.Name() {
 		case "IsEnabled", "NewTask":
@@ -857,6 +861,13 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(1)
 	case "runtime.Gosched":
 		if !v.setup && v.park("yield", 1) {
+			return true
+		}
+		return done(0)
+	case "syncmodel.yield":
+		// A sync replacement steps like an atomic operation, so it runs
+		// without yielding in setup and checks.
+		if !v.setup && !v.check && !v.probe && v.park(v.text[a[0]], 1) {
 			return true
 		}
 		return done(0)

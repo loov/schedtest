@@ -1,7 +1,7 @@
 package schedtest
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -70,18 +70,30 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 // syncModelPath names the package of sync replacements in the program.
 const syncModelPath = "github.com/loov/schedtest/internal/syncmodel"
 
-//go:embed internal/syncmodel/once.go
-var syncModelSource []byte
+//go:embed internal/syncmodel/*.go
+var syncModelSource embed.FS
 
 // loadSyncModel type-checks the sync replacements in the scenario's type
 // universe, so that their sync types match the scenario's.
 func (l *loader) loadSyncModel() error {
-	const name = "syncmodel/once.go"
+	entries, err := syncModelSource.ReadDir("internal/syncmodel")
+	if err != nil {
+		return err
+	}
 	if l.overlay == nil {
 		l.overlay = map[string][]byte{}
 	}
-	l.overlay[name] = syncModelSource
-	_, err := l.check(syncModelPath, []string{name}, nil)
+	var paths []string
+	for _, e := range entries {
+		name := "internal/syncmodel/" + e.Name()
+		data, err := syncModelSource.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		l.overlay[name] = data
+		paths = append(paths, name)
+	}
+	_, err = l.check(syncModelPath, paths, nil)
 	return err
 }
 
@@ -92,12 +104,20 @@ func syncModel(fn *ssa.Function) *ssa.Function {
 	if orig := fn.Origin(); orig != nil {
 		base = orig
 	}
-	if base.Pkg == nil || base.Pkg.Pkg.Path() != "sync" || base.Signature.Recv() != nil {
+	if base.Pkg == nil || base.Pkg.Pkg.Path() != "sync" {
 		return nil
 	}
 	model := fn.Prog.ImportedPackage(syncModelPath)
 	if model == nil {
 		return nil
+	}
+	if r := base.Signature.Recv(); r != nil {
+		ptr, ok := r.Type().(*types.Pointer)
+		if !ok || special(ptr.Elem()) != "sync.Map" {
+			return nil
+		}
+		typ := types.NewPointer(model.Pkg.Scope().Lookup("Map").Type())
+		return fn.Prog.MethodValue(types.NewMethodSet(typ).Lookup(model.Pkg, base.Name()))
 	}
 	var carrier string
 	switch base.Name() {

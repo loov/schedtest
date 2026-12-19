@@ -190,12 +190,6 @@ func TestFloatRejected(t *testing.T) {
 // implement fail at load instead of when an actor reaches them.
 func TestUnmodeledLibraryCall(t *testing.T) {
 	for name, setup := range map[string]func(*schedtest.Scenario){
-		"sync.Map": func(s *schedtest.Scenario) {
-			s.Go("map", func(*schedtest.Actor) {
-				var m sync.Map
-				m.Store(1, 2)
-			})
-		},
 		"time.Duration.String": func(s *schedtest.Scenario) {
 			s.Go("duration", func(a *schedtest.Actor) { a.Step(time.Duration(a.Choose("d", 2)).String()) })
 		},

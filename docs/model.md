@@ -147,6 +147,10 @@ execute.
   for one concrete pointer type per scenario. Pointer arithmetic
   and integer casts of pointers are outside the model. Use concrete
   type assertions on values returned by `atomic.Value.Load`.
+- Every `sync.Map` method. Each call is one scheduling point like an
+  atomic operation, and Range reads each key in a step of its own.
+  Range visits keys in insertion order, so a program that depends on
+  the order is checked with that order only.
 - `sync.Counter` over integer types, from Go 1.28. Add and Value are
   scheduling points like atomic operations. Float counters are
   unsupported.

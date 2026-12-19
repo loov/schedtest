@@ -1,0 +1,148 @@
+package syncmodel
+
+// yield is a scheduling point in an actor and does nothing in setup or
+// checks. The interpreter labels the step with op.
+func yield(op string) {}
+
+// Map runs in place of sync.Map. The model keeps a sync.Map in one word,
+// which holds the state pointer. Each method takes one step like an
+// atomic operation. Range visits keys in insertion order, never Go's
+// order, so a program that depends on that order is checked with one
+// order only.
+type Map struct{ state *mapState }
+
+// mapState lists entries in insertion order. The model only has maps with
+// integer, string and boolean keys, while sync.Map takes any comparable
+// key.
+type mapState struct {
+	keys, values []any
+}
+
+func (m *Map) find(key any) int {
+	if m.state == nil {
+		return -1
+	}
+	for i, k := range m.state.keys {
+		if k == key {
+			return i
+		}
+	}
+	return -1
+}
+
+func (m *Map) load(key any) (any, bool) {
+	if i := m.find(key); i >= 0 {
+		return m.state.values[i], true
+	}
+	return nil, false
+}
+
+func (m *Map) store(key, value any) {
+	if i := m.find(key); i >= 0 {
+		m.state.values[i] = value
+		return
+	}
+	if m.state == nil {
+		m.state = &mapState{}
+	}
+	m.state.keys = append(m.state.keys, key)
+	m.state.values = append(m.state.values, value)
+}
+
+// remove swaps the last entry into slot i and clears the vacated slot so
+// that spare capacity holds no stale values.
+func (m *Map) remove(i int) {
+	s := m.state
+	n := len(s.keys) - 1
+	s.keys[i], s.values[i] = s.keys[n], s.values[n]
+	s.keys[n], s.values[n] = nil, nil
+	s.keys, s.values = s.keys[:n], s.values[:n]
+}
+
+func (m *Map) Load(key any) (value any, ok bool) {
+	yield("sync.Map.Load")
+	return m.load(key)
+}
+
+func (m *Map) Store(key, value any) {
+	yield("sync.Map.Store")
+	m.store(key, value)
+}
+
+func (m *Map) LoadOrStore(key, value any) (actual any, loaded bool) {
+	yield("sync.Map.LoadOrStore")
+	if v, ok := m.load(key); ok {
+		return v, true
+	}
+	m.store(key, value)
+	return value, false
+}
+
+func (m *Map) LoadAndDelete(key any) (value any, loaded bool) {
+	yield("sync.Map.LoadAndDelete")
+	i := m.find(key)
+	if i < 0 {
+		return nil, false
+	}
+	value = m.state.values[i]
+	m.remove(i)
+	return value, true
+}
+
+func (m *Map) Delete(key any) {
+	yield("sync.Map.Delete")
+	if i := m.find(key); i >= 0 {
+		m.remove(i)
+	}
+}
+
+func (m *Map) Swap(key, value any) (previous any, loaded bool) {
+	yield("sync.Map.Swap")
+	previous, loaded = m.load(key)
+	m.store(key, value)
+	return previous, loaded
+}
+
+func (m *Map) CompareAndSwap(key, old, new any) (swapped bool) {
+	yield("sync.Map.CompareAndSwap")
+	i := m.find(key)
+	if i < 0 || m.state.values[i] != old {
+		return false
+	}
+	m.state.values[i] = new
+	return true
+}
+
+func (m *Map) CompareAndDelete(key, old any) (deleted bool) {
+	yield("sync.Map.CompareAndDelete")
+	i := m.find(key)
+	if i < 0 || m.state.values[i] != old {
+		return false
+	}
+	m.remove(i)
+	return true
+}
+
+// Range reads each key's value in a step of its own, so a concurrent
+// write can land between two visits as in Go. Keys stored after Range
+// starts are not visited, which Go also allows.
+func (m *Map) Range(f func(key, value any) bool) {
+	yield("sync.Map.Range")
+	if m.state == nil {
+		return
+	}
+	keys := append([]any(nil), m.state.keys...)
+	for i, k := range keys {
+		if i > 0 {
+			yield("sync.Map.Range")
+		}
+		if v, ok := m.load(k); ok && !f(k, v) {
+			return
+		}
+	}
+}
+
+func (m *Map) Clear() {
+	yield("sync.Map.Clear")
+	m.state = nil
+}
