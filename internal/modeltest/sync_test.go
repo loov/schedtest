@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -143,4 +144,40 @@ func TestUncontendedWriteLock(t *testing.T) {
 	if got := m.Search(t, schedtest.Options{}); got.Steps != 2 {
 		t.Fatal(got)
 	}
+}
+
+type onePair struct{ calls, tag int }
+
+// TestOnceFunctions checks that the functions from sync.OnceFunc,
+// OnceValue and OnceValues run their callback once, and that a caller
+// arriving while the callback yields waits for its result.
+func TestOnceFunctions(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		calls := 0
+		f := sync.OnceFunc(func() { calls++ })
+		g := sync.OnceValue(func() onePair {
+			calls++
+			runtime.Gosched()
+			return onePair{calls, 7}
+		})
+		h := sync.OnceValues(func() (int, error) {
+			calls++
+			runtime.Gosched()
+			return calls, nil
+		})
+		s.Group("call", 2, func(a *schedtest.Actor) {
+			f()
+			if p := g(); p != (onePair{2, 7}) {
+				a.Fatalf("OnceValue returned %d, %d", p.calls, p.tag)
+			}
+			if n, err := h(); n != 3 || err != nil {
+				a.Fatalf("OnceValues returned %v, %v", n, err)
+			}
+		})
+		s.Invariant(func() bool { return calls <= 3 })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
 }
