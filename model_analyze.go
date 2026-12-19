@@ -54,7 +54,8 @@ type analysis struct {
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
-	recovers       bool // the scenario can call recover, so panics unwind
+	recovers       bool  // the scenario can call recover, so panics unwind
+	runtimeError   int64 // dispatch table of libmodel.RuntimeError when recovers
 }
 
 // analyze follows function operands as well as direct calls to find actors,
@@ -334,6 +335,11 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a.invariant = invariant(root)
 	if a.invariant != nil {
 		visit(a.invariant, nil)
+	}
+	if a.recovers {
+		model := root.Prog.ImportedPackage(libModelPath)
+		model.Build()
+		a.runtimeError = a.table(model.Type("RuntimeError").Type())
 	}
 	issues = append(issues, a.resolveMethods(root, visit)...)
 	if a.recovers {

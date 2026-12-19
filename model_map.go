@@ -163,7 +163,7 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	addr := v.eval(m)
 	if addr == 0 {
 		if val != nil {
-			panic("assignment to entry in nil map")
+			panic(runtimeError("assignment to entry in nil map"))
 		}
 		return
 	}

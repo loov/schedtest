@@ -381,25 +381,34 @@ func (s *image) limit(msg string) {
 // failure. Scenario panics keep their message. Model limitations and
 // host runtime errors from the interpreter are recorded with limit. Call
 // it directly with defer.
-func (v *Executor) recoverFailure() {
+//
+// With a non-nil unwound, a runtime error that Go lets a deferred
+// function recover starts unwinding the top frame instead, and
+// recoverFailure sets *unwound.
+func (v *Executor) recoverFailure(unwound *bool) {
 	e := recover()
 	if e == nil {
 		return
 	}
 	site := v.t.site()
+	if msg, ok := recoverable(e); ok {
+		// Integer operators and math/bits run on the host and panic as
+		// Go would, like the runtime errors of the interpreter.
+		if unwound != nil && v.recovers && len(v.t.frames) > 0 {
+			f := v.t.top()
+			f.unwind, f.panicText = panicking, v.str(site+": "+msg)
+			f.panicValue = -stackBase - v.pack(v.runtimeError, v.str(msg))
+			*unwound = true
+			return
+		}
+		v.failure = site + ": " + msg
+		return
+	}
 	switch e := e.(type) {
 	case limitation:
 		v.limit(site + ": " + string(e))
 	case runtime.Error:
-		switch msg := e.Error(); msg {
-		case "runtime error: integer divide by zero", "runtime error: negative shift amount",
-			"runtime error: integer overflow":
-			// Integer operators and math/bits run on the host and panic
-			// as Go would.
-			v.failure = site + ": " + msg
-		default:
-			v.limit(fmt.Sprintf("internal error at %s: %v", site, e))
-		}
+		v.limit(fmt.Sprintf("internal error at %s: %v", site, e))
 	default:
 		v.failure = fmt.Sprintf("%s: %v", site, e)
 	}
@@ -407,8 +416,17 @@ func (v *Executor) recoverFailure() {
 
 // run executes the current actor until it parks or exits.
 func (v *Executor) run() {
-	defer v.recoverFailure()
-	for steps := 0; len(v.t.frames) > 0; steps++ {
+	for unwound, steps := v.runFrames(0); unwound; unwound, steps = v.runFrames(steps) {
+	}
+}
+
+// runFrames runs the current actor until it parks, exits or panics with
+// a runtime error that a deferred function may recover. It reports
+// whether the actor started unwinding from such an error and the number
+// of instructions run so far, which starts at start.
+func (v *Executor) runFrames(start int) (unwound bool, steps int) {
+	defer v.recoverFailure(&unwound)
+	for steps = start; len(v.t.frames) > 0; steps++ {
 		f := v.t.top()
 		if f.unwind != 0 {
 			if v.unwind(f) {
@@ -444,7 +462,7 @@ func (v *Executor) run() {
 				case address, fieldLoad:
 					base := f.operand(op.x)
 					if base == 0 {
-						panic("nil field address")
+						panic(nilDereference)
 					}
 					addr := base + int64(op.y)
 					f.regs[op.dst] = addr
@@ -497,9 +515,10 @@ func (v *Executor) run() {
 			panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit)))
 		}
 		if v.stepSSA(f) {
-			return
+			return false, steps
 		}
 	}
+	return false, steps
 }
 
 // stepSSA executes one instruction and reports whether the actor stopped.
@@ -846,7 +865,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			return v.pack(value, boolWord(ok))
 		}
 		if !ok {
-			panic("interface conversion to " + i.AssertedType.String() + " failed")
+			panic(v.assertionError(i.X.Type(), x, i.AssertedType))
 		}
 		return value
 	case *ssa.ChangeInterface:
@@ -913,7 +932,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	case *ssa.FieldAddr:
 		base := v.eval(i.X)
 		if base == 0 {
-			panic("nil field address")
+			panic(nilDereference)
 		}
 		return base + op.offset
 	case *ssa.Field:
@@ -922,7 +941,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		a, n, _, size := v.slice(i.X)
 		j := v.eval(i.Index)
 		if j < 0 || j >= n {
-			panic("index out of range")
+			panic(indexError(j, n))
 		}
 		return a + j*size
 	case *ssa.Index:
@@ -930,7 +949,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			text := v.text[v.eval(i.X)]
 			j := v.eval(i.Index)
 			if j < 0 || j >= int64(len(text)) {
-				panic("index out of range")
+				panic(indexError(j, int64(len(text))))
 			}
 			return int64(text[j])
 		}
@@ -940,14 +959,17 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		j := v.eval(i.Index)
 		if j < 0 || j >= t.Len() {
-			panic("index out of range")
+			panic(indexError(j, t.Len()))
 		}
 		return v.part(v.eval(i.X), op.total, j*op.size, op.size)
 	case *ssa.MakeSlice:
 		n, c := v.eval(i.Len), v.eval(i.Cap)
 		size := width(i.Type().Underlying().(*types.Slice).Elem())
-		if n < 0 || n > c {
-			panic("makeslice: len out of range")
+		if n < 0 {
+			panic(runtimeError("runtime error: makeslice: len out of range"))
+		}
+		if n > c {
+			panic(runtimeError("runtime error: makeslice: cap out of range"))
 		}
 		if c > maxWords/size {
 			panic(limitation("slice exceeds model allocation limit"))
@@ -963,8 +985,8 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			if i.High != nil {
 				high = v.eval(i.High)
 			}
-			if low < 0 || low > high || high > int64(len(text)) {
-				panic("slice bounds out of range")
+			if err := sliceError(low, high, 0, int64(len(text)), false, true); err != "" {
+				panic(err)
 			}
 			return v.str(text[low:high])
 		}
@@ -976,15 +998,12 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		if i.High != nil {
 			n = v.eval(i.High)
 		}
+		bound := c
 		if i.Max != nil {
-			m := v.eval(i.Max)
-			if m > c {
-				panic(fmt.Sprintf("runtime error: slice bounds out of range [::%d] with capacity %d", m, c))
-			}
-			c = m
+			c = v.eval(i.Max)
 		}
-		if low < 0 || low > n || n > c {
-			panic("slice bounds out of range")
+		if err := sliceError(low, n, c, bound, i.Max != nil, false); err != "" {
+			panic(err)
 		}
 		if a == 0 {
 			return 0

@@ -236,7 +236,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 				// returns. An extra Done makes that release panic.
 				t.gate = "WaitGroup.Go"
 				func() {
-					defer v.recoverFailure()
+					defer v.recoverFailure(nil)
 					v.add(t.join, -1)
 				}()
 			}

@@ -296,7 +296,10 @@ func (v *Executor) Load(addr int64) int64 {
 		}
 		return v.t.stack[addr-stackBase]
 	}
-	if addr <= 0 || addr >= v.size {
+	if addr == 0 {
+		panic(nilDereference)
+	}
+	if addr < 0 || addr >= v.size {
 		panic("invalid memory read")
 	}
 	if v.work != nil && v.work.record != nil {
@@ -333,7 +336,10 @@ func (v *Executor) Store(addr, x int64) {
 	if v.check {
 		panic("invariant changed shared state")
 	}
-	if addr <= 0 || addr >= v.size {
+	if addr == 0 {
+		panic(nilDereference)
+	}
+	if addr < 0 || addr >= v.size {
 		panic("invalid memory write")
 	}
 	if v.receiverWords[addr] {

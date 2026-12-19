@@ -25,10 +25,10 @@ func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 // channel.
 func (v *Executor) closeChannel(addr int64) {
 	if addr == 0 {
-		panic("close of nil channel")
+		panic(runtimeError("close of nil channel"))
 	}
 	if v.Load(addr+1) != 0 {
-		panic("close of closed channel")
+		panic(runtimeError("close of closed channel"))
 	}
 	v.Store(addr+1, 1)
 }
@@ -205,7 +205,7 @@ func (v *Executor) communicate() bool {
 		n := v.Load(a + 2)
 		if c.send {
 			if v.Load(a+1) != 0 {
-				panic("send on closed channel")
+				panic(runtimeError("send on closed channel"))
 			}
 			v.Store(a+3+n, c.value)
 			v.Store(a+2, n+1)
