@@ -16,8 +16,12 @@ const pageShift = 4
 type pageWrites struct {
 	first    page
 	hasFirst bool
-	dirty    map[int64]*page
-	pages    []*page
+	// dirty holds the changed copy of a page by page number, and touched
+	// lists those numbers. A slice index beats a map lookup on every
+	// read after the step's first write.
+	dirty   []*page
+	touched []int64
+	pages   []*page
 }
 
 func (s *image) beginWrites() *pageWrites {
@@ -33,7 +37,10 @@ func (s *image) beginWrites() *pageWrites {
 func (s *image) discardWrites() {
 	if w := s.writes; w != nil {
 		w.hasFirst = false
-		clear(w.dirty)
+		for _, i := range w.touched {
+			w.dirty[i] = nil
+		}
+		w.touched = w.touched[:0]
 		s.spareWrites, s.writes = w, nil
 	}
 }
@@ -58,8 +65,8 @@ func (s *image) pageAt(addr int64) *page {
 		}
 		return &s.blocks[s.first]
 	}
-	if s.writes != nil {
-		if b := s.writes.dirty[addr>>pageShift]; b != nil {
+	if w := s.writes; w != nil && addr>>pageShift < int64(len(w.dirty)) {
+		if b := w.dirty[addr>>pageShift]; b != nil {
 			return b
 		}
 	}
@@ -106,22 +113,26 @@ func (s *image) store(addr, x int64) {
 		return
 	}
 	index := addr >> pageShift
-	b := w.dirty[index]
+	var b *page
+	if index < int64(len(w.dirty)) {
+		b = w.dirty[index]
+	}
 	if b == nil {
 		prev := s.pageAt(addr)
 		if prev[addr&15] == x {
 			return
 		}
-		if w.dirty == nil {
-			w.dirty = make(map[int64]*page)
+		if index >= int64(len(w.dirty)) {
+			w.dirty = append(w.dirty, make([]*page, index+1-int64(len(w.dirty)))...)
 		}
-		n := len(w.dirty)
+		n := len(w.touched)
 		if n == len(w.pages) {
 			w.pages = append(w.pages, new(page))
 		}
 		b = w.pages[n]
 		*b = *prev
 		w.dirty[index] = b
+		w.touched = append(w.touched, index)
 	}
 	b[addr&15] = x
 }
@@ -190,10 +201,10 @@ func (s *image) commitPages() {
 	if w.hasFirst {
 		s.first = s.intern(w.first)
 	}
-	if len(w.dirty) > 0 {
+	if len(w.touched) > 0 {
 		var local [8]int64
 		addresses := local[:0]
-		for index := range w.dirty {
+		for _, index := range w.touched {
 			addresses = append(addresses, index<<pageShift)
 		}
 		slices.Sort(addresses)
