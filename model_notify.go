@@ -65,7 +65,8 @@ func (s *image) tickerNeeded(ch int64) bool {
 		if t.variants != communication {
 			continue
 		}
-		cases, _ := s.parked(t).endpoints()
+		var buf [4]endpoint
+		cases, _ := s.parked(t).endpoints(buf[:0])
 		for _, c := range cases {
 			if !c.send && c.addr == ch {
 				return true

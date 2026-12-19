@@ -62,22 +62,22 @@ func (v *Executor) operand(x ssa.Value) int64 {
 
 // endpoints reads the operands SSA evaluated before the select, including send
 // values for cases that lose.
-func (v *Executor) endpoints() ([]endpoint, bool) {
+func (v *Executor) endpoints(dst []endpoint) ([]endpoint, bool) {
 	f := v.t.top()
 	switch i := f.code[f.pc].(type) {
 	case *ssa.Send:
-		return []endpoint{{addr: v.operand(i.Chan), send: true, value: v.operand(i.X)}}, false
+		return append(dst, endpoint{addr: v.operand(i.Chan), send: true, value: v.operand(i.X)}), false
 	case *ssa.UnOp:
-		return []endpoint{{addr: v.operand(i.X)}}, false
+		return append(dst, endpoint{addr: v.operand(i.X)}), false
 	case *ssa.Select:
-		cases := make([]endpoint, len(i.States))
 		for j, c := range i.States {
-			cases[j] = endpoint{index: j, addr: v.operand(c.Chan), send: c.Dir == types.SendOnly}
-			if cases[j].send {
-				cases[j].value = v.operand(c.Send)
+			e := endpoint{index: j, addr: v.operand(c.Chan), send: c.Dir == types.SendOnly}
+			if e.send {
+				e.value = v.operand(c.Send)
 			}
+			dst = append(dst, e)
 		}
-		return cases, !i.Blocking
+		return dst, !i.Blocking
 	}
 	panic("expected channel operation")
 }
@@ -87,16 +87,16 @@ func (s *image) parked(t *thread) *Executor {
 }
 
 // transfers lists the channel choices that can complete now, including a
-// default if every case blocks or needs a parked partner. Each call
-// allocates the endpoint and transfer slices, and offer calls it for every
-// parked actor. Pass in reusable buffers if offers show up in profiles.
+// default if every case blocks or needs a parked partner. It appends to
+// ready, and offer calls it for every parked actor, so callers pass a
+// stack buffer.
 //
 // A partner parks in the same step as its earlier writes, but Go can
 // preempt it between those writes and reaching the channel. A select with
 // a default that sees the writes can therefore still find no partner.
-func (v *Executor) transfers() []transfer {
-	var ready []transfer
-	cases, hasDefault := v.endpoints()
+func (v *Executor) transfers(ready []transfer) []transfer {
+	var buf, peerBuf [4]endpoint
+	cases, hasDefault := v.endpoints(buf[:0])
 	immediate := false
 	for _, c := range cases {
 		if c.addr == 0 {
@@ -112,7 +112,7 @@ func (v *Executor) transfers() []transfer {
 				if t.variants != communication || t == v.t {
 					continue
 				}
-				peers, nonblocking := v.parked(t).endpoints()
+				peers, nonblocking := v.parked(t).endpoints(peerBuf[:0])
 				// A select with a default never queues a waiter. It
 				// can initiate a transfer, but cannot be its partner.
 				if nonblocking {
@@ -160,7 +160,8 @@ func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 func (v *Executor) communicate() bool {
 	if !v.setup && v.park("channel", communication) {
 		if v.tracking != nil {
-			cases, _ := v.endpoints()
+			var buf [4]endpoint
+			cases, _ := v.endpoints(buf[:0])
 			for _, c := range cases {
 				if c.addr != 0 && v.load(c.addr) == 0 {
 					v.tracking.Probe = true
@@ -169,7 +170,8 @@ func (v *Executor) communicate() bool {
 		}
 		return true
 	}
-	ready := v.transfers()
+	var buf [4]transfer
+	ready := v.transfers(buf[:0])
 	if len(ready) == 0 {
 		panic("blocked channel operation in setup")
 	}
