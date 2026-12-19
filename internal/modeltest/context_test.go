@@ -78,3 +78,22 @@ func TestCancelHistory(t *testing.T) {
 		t.Fatal(f.Events)
 	}
 }
+
+// TestCancelFuncConversion checks that a cancel function stored as a
+// plain function still cancels its context.
+func TestCancelFuncConversion(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			ctx, cancel := context.WithCancel(context.Background())
+			var stop func() = cancel
+			cause, cancelCause := context.WithCancelCause(context.Background())
+			var stopCause func(error) = cancelCause
+			stop()
+			stopCause(context.DeadlineExceeded)
+			<-ctx.Done()
+			if context.Cause(cause) != context.DeadlineExceeded {
+				panic("wrong cause")
+			}
+		})
+	}, schedtest.Options{})
+}
