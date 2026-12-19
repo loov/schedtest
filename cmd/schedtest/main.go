@@ -152,7 +152,7 @@ func run(args []string) error {
 		if mode == "profile" {
 			flags.StringVar(&c.cpu, "cpu", "cpu.out", "new file for the CPU profile")
 		}
-		flags.BoolVar(&c.compiled, "compiled", false, "compile straight-line model operations in the test overlay")
+		flags.BoolVar(&c.compiled, "compiled", false, "compile register operations and loops of the model in the test overlay")
 		flags.BoolVar(&c.overlay, "overlay", true, "generate test plans in a temporary build overlay")
 	}
 	if err := flags.Parse(rest); err != nil {

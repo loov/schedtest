@@ -6,8 +6,10 @@ import (
 	"go/format"
 	"go/token"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
@@ -30,6 +32,7 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 		return nil, 0, err
 	}
 	blocks := map[string][]instruction{}
+	regions := map[string]*function{}
 	// interpret keeps blocks registered in this binary out of the output.
 	p := &program{funcs: map[*ssa.Function]*function{}, strings: map[string]int64{}}
 	p.interpret = true
@@ -49,10 +52,15 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 			return
 		}
 		for _, target := range a.functions {
-			p.function(target).blocks(func(_ int, key string, ops []instruction) { blocks[key] = ops })
+			f := p.function(target)
+			if key, ok := f.regionKey(); ok {
+				regions[key] = f
+				continue
+			}
+			f.blocks(func(_ int, key string, ops []instruction) { blocks[key] = ops })
 		}
 	})
-	if len(blocks) == 0 {
+	if len(blocks)+len(regions) == 0 {
 		return nil, 0, nil
 	}
 	var b bytes.Buffer
@@ -70,9 +78,14 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 		}
 		b.WriteString("})\n")
 	}
+	for _, key := range slices.Sorted(maps.Keys(regions)) {
+		fmt.Fprintf(&b, "%sRegisterRegion(%q,", prefix, key)
+		writeRegion(&b, prefix, regions[key])
+		b.WriteString(")\n")
+	}
 	b.WriteString("}\n")
 	code, err = format.Source(b.Bytes())
-	return code, len(blocks), err
+	return code, len(blocks) + len(regions), err
 }
 
 // operand spells a register or literal reference in generated Go code.
@@ -83,8 +96,158 @@ func operand(i int32) string {
 	return "r[" + strconv.Itoa(int(i)) + "]"
 }
 
+// localRegisters rewrites r[i] in region code to the local ri.
+var localRegisters = regexp.MustCompile(`\br\[(\d+)\]`)
+
 // writeOp emits the Go statements for one instruction in a compiled block.
 func writeOp(b *bytes.Buffer, op instruction) {
+	writeStatement(b, op)
+	b.WriteString("(*pc)++\n")
+}
+
+// writeRegion emits a function that runs the register code of f. Every
+// covered pc gets a label, since the interpreter can enter at any of
+// them, and jumps become gotos. Control leaves through a return that
+// stores the next pc. Back edges check the budget, so a loop without a
+// scheduling point still reaches the instruction limit.
+func writeRegion(b *bytes.Buffer, prefix string, f *function) {
+	fmt.Fprintf(b, "func(e *%sExecutor,pc *int,r,k []int64,budget int)(n int){\n", prefix)
+	// Registers live in Go locals inside the region. Every exit stores
+	// the ones the region writes. A runtime panic skips the store, but
+	// the frame never resumes after one, so its registers are dead.
+	used, written := map[int32]bool{}, map[int32]bool{}
+	maxK := int32(-1)
+	note := func(i int32, write bool) {
+		if i < 0 {
+			maxK = max(maxK, ^i)
+			return
+		}
+		used[i] = true
+		written[i] = written[i] || write
+	}
+	for _, op := range f.fast {
+		if !inRegion(op) {
+			continue
+		}
+		switch op.kind {
+		case jump:
+		case branchOp:
+			note(op.x, false)
+		case storeWord:
+			note(op.x, false)
+			note(op.y, false)
+		case address, fieldLoad, loadWord, sliceLength, negate:
+			note(op.dst, true)
+			note(op.x, false)
+		default:
+			note(op.dst, true)
+			note(op.x, false)
+			note(op.y, false)
+		}
+		for _, t := range [...]int32{op.dst, op.y} {
+			if (op.kind == jump || op.kind == branchOp) && t < 0 {
+				for _, m := range f.edges[^t].moves {
+					note(m.dst, true)
+					note(m.src, false)
+				}
+			}
+		}
+	}
+	regs := slices.Sorted(maps.Keys(used))
+	if len(regs) > 0 {
+		fmt.Fprintf(b, "_ = r[%d]\n", regs[len(regs)-1])
+	}
+	if maxK >= 0 {
+		fmt.Fprintf(b, "_ = k[%d]\n", maxK)
+	}
+	for _, i := range regs {
+		fmt.Fprintf(b, "r%d := r[%d]\n", i, i)
+	}
+	var flush strings.Builder
+	for _, i := range regs {
+		if written[i] {
+			// R marks the slice so the local rewrite below skips it.
+			fmt.Fprintf(&flush, "R[%d]=r%d\n", i, i)
+		}
+	}
+	b.WriteString("var t [8]int64\n_ = t\nswitch *pc{\n")
+	for pc, op := range f.fast {
+		if inRegion(op) {
+			fmt.Fprintf(b, "case %d: goto L%d\n", pc, pc)
+		}
+	}
+	b.WriteString("}\npanic(\"region entered outside its code\")\n")
+	// next continues at pc, inside the region or by returning to the
+	// interpreter. A backward jump checks the budget first.
+	next := func(from, pc int) {
+		if pc >= len(f.fast) || !inRegion(f.fast[pc]) {
+			fmt.Fprintf(b, "%s*pc=%d\nreturn\n", flush.String(), pc)
+			return
+		}
+		if pc <= from {
+			fmt.Fprintf(b, "if n>=budget{\n%s*pc=%d\nreturn}\n", flush.String(), pc)
+		}
+		fmt.Fprintf(b, "goto L%d\n", pc)
+	}
+	target := func(from int, t int32) {
+		if t >= 0 {
+			next(from, int(t))
+			return
+		}
+		edge := f.edges[^t]
+		for j, m := range edge.moves {
+			fmt.Fprintf(b, "t[%d]=%s\n", j, operand(m.src))
+		}
+		for j, m := range edge.moves {
+			fmt.Fprintf(b, "r[%d]=t[%d]\n", m.dst, j)
+		}
+		next(from, edge.pc)
+	}
+	body := b
+	b = &bytes.Buffer{}
+	defer func() {
+		code := localRegisters.ReplaceAllString(b.String(), "r$1")
+		body.WriteString(strings.ReplaceAll(code, "R[", "r["))
+	}()
+	for pc, op := range f.fast {
+		if !inRegion(op) {
+			continue
+		}
+		fmt.Fprintf(b, "L%d:\nn++\n", pc)
+		switch op.kind {
+		case jump:
+			target(pc, op.dst)
+			continue
+		case branchOp:
+			fmt.Fprintf(b, "if %s!=0{\n", operand(op.x))
+			target(pc, op.dst)
+			b.WriteString("}\n")
+			target(pc, op.y)
+			continue
+		case address, fieldLoad:
+			// The interpreter reports a runtime panic at the current pc.
+			x := operand(op.x)
+			fmt.Fprintf(b, "if %s==0{*pc=%d\ne.NilDereference()}\n%s=%s+%d\n", x, pc, operand(op.dst), x, op.y)
+		case integerOp:
+			switch token.Token(op.aux) {
+			case token.QUO, token.REM, token.SHL, token.SHR:
+				fmt.Fprintf(b, "*pc=%d\n", pc)
+			}
+		case loadWord, storeWord, sliceAddress:
+			fmt.Fprintf(b, "*pc=%d\n", pc)
+		}
+		if op.kind != address && op.kind != fieldLoad {
+			writeStatement(b, op)
+		}
+		if pc+1 >= len(f.fast) || !inRegion(f.fast[pc+1]) {
+			next(pc, pc+1)
+		}
+	}
+	b.WriteString("}")
+}
+
+// writeStatement emits the Go statements for one register instruction.
+func writeStatement(b *bytes.Buffer, op instruction) {
 	dst, x, y := operand(op.dst), operand(op.x), operand(op.y)
 	switch op.kind {
 	case address, fieldLoad:
@@ -115,5 +278,4 @@ func writeOp(b *bytes.Buffer, op instruction) {
 	default:
 		panic("unexpected register opcode")
 	}
-	b.WriteString("(*pc)++\n")
 }
