@@ -364,6 +364,7 @@ var specialKinds = map[string]traceKind{
 
 	"sync/atomic.Pointer":     traceAddress,
 	"sync.Cond":               traceAddress,
+	"sync.Map":                traceAddress,
 	"sync.Locker":             traceAddress,
 	"context.Context":         traceAddress,
 	"context.CancelFunc":      traceAddress,
