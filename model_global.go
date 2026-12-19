@@ -489,7 +489,7 @@ func (v *Executor) initialValue(init initializer) int64 {
 		}
 		return addr
 	case init.table != nil:
-		return v.backingStore(1, mapStorage, init.table.Type().Underlying().(*types.Map).Elem())
+		return v.mapStore(init.table.Type().Underlying().(*types.Map))
 	}
 	return v.constant(init.value)
 }

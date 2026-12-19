@@ -192,9 +192,10 @@ execute.
   Same-module context wrappers support method calls and type assertions.
   Derive new contexts from a modeled parent.
 - Same-module concrete methods called through nonempty interfaces.
-  Map keys can be integers, strings, booleans, or structs and arrays of
-  them. Pointer, channel and interface keys are unsupported. Range
-  visits keys in sorted order, field by field for structs. A range
+  Map keys can be integers, strings, booleans, structs and arrays of
+  them, pointers or channels. Interface keys and structs with pointer
+  fields are unsupported. Range visits keys in sorted order, field by
+  field for structs and by address for pointers and channels. A range
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
 - `time.Now`, `time.Since`, `time.Until`, `Time.Add`, `Time.Sub`,
