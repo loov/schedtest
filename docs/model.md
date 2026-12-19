@@ -157,7 +157,8 @@ execute.
 - `sync.Counter` over integer types, from Go 1.28. Add and Value are
   scheduling points like atomic operations. Float counters are
   unsupported.
-- `runtime.Gosched` yields to the scheduler. The integer functions in
+- `runtime.Gosched` yields to the scheduler. `runtime.Goexit` runs the
+  actor's deferred calls and ends it. The integer functions in
   `math/bits` execute without yielding. The model runs `cmp`, `slices`,
   `maps`, `sort`, `container/heap`, `container/list`, `container/ring`
   and `unicode/utf8` from their Go source. A function that reaches

@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -79,7 +80,7 @@ func TestRecoverNested(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(schedtest.Options{})
-	if err == nil || !strings.Contains(err.Error(), "recover_test.go:75") || !strings.Contains(err.Error(), "panic: deep") {
+	if err == nil || !strings.Contains(err.Error(), "TestRecoverNested$1$1: panic: deep") {
 		t.Fatal(err)
 	}
 }
@@ -164,6 +165,39 @@ func TestOnceFuncPanic(t *testing.T) {
 			if calls != 2 {
 				panic("callback ran again")
 			}
+		})
+	}, schedtest.Options{})
+}
+
+// TestGoexit checks that runtime.Goexit runs every deferred call, that
+// recover returns nil while it runs and that the actor then ends.
+func TestGoexit(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		deferred := 0
+		wg.Go(func() {
+			defer func() { deferred++ }()
+			func() {
+				defer func() {
+					if recover() != nil {
+						panic("recovered Goexit")
+					}
+					deferred++
+				}()
+				mu.Lock()
+				defer mu.Unlock()
+				runtime.Goexit()
+			}()
+			panic("returned from Goexit")
+		})
+		s.Go("", func(*schedtest.Actor) {
+			wg.Wait()
+			mu.Lock()
+			if deferred != 2 {
+				panic("missed deferred call")
+			}
+			mu.Unlock()
 		})
 	}, schedtest.Options{})
 }
