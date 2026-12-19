@@ -27,7 +27,13 @@ func (f *function) liveness() {
 		pc := len(f.code)
 		for _, block := range slices.Backward(f.fn.Blocks) {
 			clear(work)
-			for _, succ := range block.Succs {
+			succs := block.Succs
+			if r := f.fn.Recover; r != nil && block != r {
+				// A recovered panic jumps to the Recover block from any
+				// instruction, so its inputs stay live everywhere.
+				succs = append(slices.Clip(succs), r)
+			}
+			for _, succ := range succs {
 				for j, w := range f.live[f.start[succ]] {
 					work[j] |= w
 				}

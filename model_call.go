@@ -583,6 +583,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return false
 	}
 	if b, ok := c.Value.(*ssa.Builtin); ok {
+		if b.Name() == "recover" {
+			return done(v.recover())
+		}
 		return done(v.builtin(b.Name(), c.Args))
 	}
 	if c.IsInvoke() {

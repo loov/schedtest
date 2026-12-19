@@ -557,9 +557,12 @@ func (s *image) collect() int64 {
 			g.recording = !seen
 			g.refs = g.refs[:0]
 		}
-		for _, f := range t.frames {
+		for k, f := range t.frames {
 			for _, r := range s.registerRoots(&f) {
 				f.regs[r.addr] = g.word(r.kind, r.typ, f.regs[r.addr])
+			}
+			if f.unwind == panicking {
+				t.frames[k].panicValue = g.word(s.wordKind(anyType), anyType, f.panicValue)
 			}
 			for j, d := range f.defers {
 				f.defers[j] = g.deferred(d)
