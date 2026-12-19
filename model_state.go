@@ -70,6 +70,7 @@ type program struct {
 	responses       []responseCheck
 	checks          []int64
 	checkSites      []string // file:line reported when the check fails
+	typeChecks      []typeCheck
 	entryLabels     []string
 	setupChildren   map[int]bool // go statements executed during setup
 	groups          []group
@@ -560,6 +561,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	p.fixed = len(s.objects)
 	p.fixedEnd = s.size
+	p.typeChecks = s.findTypeChecks(a.typeInvariants)
 	s.initScratch()
 	if a.children > 0 {
 		s.actors = append(s.actors, make([]thread, a.children)...)

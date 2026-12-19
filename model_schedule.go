@@ -270,6 +270,18 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 			return
 		}
 	}
+	for _, c := range s.typeChecks {
+		if !s.atRest(c) {
+			continue
+		}
+		v := Executor{image: s, t: new(thread), check: true}
+		v.invoke(v.pack(c.fn), c.addr)
+		v.run()
+		if s.failure != "" {
+			s.failure += ", for " + s.resource(c.addr)
+			return
+		}
+	}
 }
 
 // nativeStep identifies suspension points shared with native Go, starting with
