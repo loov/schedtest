@@ -42,9 +42,15 @@ const (
 	signal
 	broadcast
 	nativeRegion
-	callFunc // x indexes function.calls
-	ret      // aux is 1 when x holds the result
+	callFunc      // x indexes function.calls
+	ret           // aux is 1 when x holds the result
+	arrayAddress  // x points to an array, aux indexes function.arrays
+	narrowInteger // integerOp with aux token|kind<<8 narrowed to the kind
 )
+
+// arrayShape is the length and element width of an array reached through
+// a pointer.
+type arrayShape struct{ n, size int64 }
 
 // directCall is a call to a function value known at lowering. The callee
 // is resolved on first use, since lowering may still be building it.
@@ -186,12 +192,20 @@ func (p *program) lower(f *function) {
 				}
 			}
 		case *ssa.IndexAddr:
-			if t, ok := i.X.Type().Underlying().(*types.Slice); ok {
+			switch t := i.X.Type().Underlying().(type) {
+			case *types.Slice:
 				size := width(t.Elem())
 				if size > math.MaxUint16 {
 					continue
 				}
 				op.kind, op.x, op.y, op.aux = sliceAddress, arg(i.X), arg(i.Index), uint16(size)
+			case *types.Pointer:
+				arr := t.Elem().Underlying().(*types.Array)
+				if len(f.arrays) == math.MaxUint16 {
+					continue
+				}
+				f.arrays = append(f.arrays, arrayShape{arr.Len(), width(arr.Elem())})
+				op.kind, op.x, op.y, op.aux = arrayAddress, arg(i.X), arg(i.Index), uint16(len(f.arrays)-1)
 			}
 		case *ssa.UnOp:
 			if i.Op == token.NOT {
@@ -208,10 +222,18 @@ func (p *program) lower(f *function) {
 			switch i.Op {
 			case token.ADD, token.SUB, token.MUL, token.REM, token.AND, token.OR, token.XOR, token.AND_NOT, token.LSS, token.GTR, token.LEQ, token.GEQ:
 				t, ok := i.X.Type().Underlying().(*types.Basic)
-				if !ok || (t.Kind() != types.Int && t.Kind() != types.Int64) {
+				if !ok || t.Info()&types.IsInteger == 0 {
 					continue
 				}
-				op.kind, op.aux = integerOp, uint16(i.Op)
+				switch {
+				case t.Kind() == types.Int || t.Kind() == types.Int64:
+					op.kind, op.aux = integerOp, uint16(i.Op)
+				case i.Op == token.REM || i.Op == token.LSS || i.Op == token.GTR || i.Op == token.LEQ || i.Op == token.GEQ:
+					// These depend on signedness. See binary.
+					continue
+				default:
+					op.kind, op.aux = narrowInteger, uint16(i.Op)|uint16(t.Kind())<<8
+				}
 			case token.EQL, token.NEQ:
 				// Comparing two interfaces can panic. See equalParts.
 				if holdsInterface(i.X.Type()) && !nilConst(i.X) && !nilConst(i.Y) {
@@ -245,6 +267,10 @@ func (p *program) lower(f *function) {
 				break
 			}
 			switch f.ops[pc].call {
+			case "schedtest.Actor.Index":
+				// The handle is the actor index plus one.
+				f.literals = append(f.literals, 1)
+				op.kind, op.aux, op.y = integerOp, uint16(token.SUB), -int32(len(f.literals))
 			case "sync.Mutex.Lock":
 				op.kind = lock
 			case "sync.Mutex.Unlock":

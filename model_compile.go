@@ -195,6 +195,7 @@ type function struct {
 	keep     []*registerLayout
 	fast     []instruction
 	calls    []directCall
+	arrays   []arrayShape
 	edges    []phiEdge
 	literals []int64
 	id       int64
