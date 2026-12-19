@@ -429,6 +429,26 @@ func special(t types.Type) string {
 	return ""
 }
 
+// isSpecial reports whether special(t) == path+"."+name without building
+// the string.
+func isSpecial(t types.Type, path, name string) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == path && n.Obj().Name() == name
+}
+
+// specialKind looks up specialKinds[special(t)] without building the
+// name, since width asks for every struct and array on every step.
+func specialKind(t types.Type) (traceKind, bool) {
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok || n.Obj().Pkg() == nil {
+		return 0, false
+	}
+	var buf [64]byte
+	key := append(append(append(buf[:0], n.Obj().Pkg().Path()...), '.'), n.Obj().Name()...)
+	k, ok := specialKinds[string(key)]
+	return k, ok
+}
+
 // specialKinds lists the types the model keeps in one word and how the
 // collector traces that word. Actor and Scenario are handles that the
 // scenario only reaches through pointers.
@@ -468,12 +488,12 @@ func width(t types.Type) int64 {
 	// special name for them, since slice operations ask on every step.
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
-		if k, ok := specialKinds[special(t)]; ok && k != traceHandle {
+		if k, ok := specialKind(t); ok && k != traceHandle {
 			return 1
 		}
 		return max(1, offset(u, u.NumFields()))
 	case *types.Array:
-		if k, ok := specialKinds[special(t)]; ok && k != traceHandle {
+		if k, ok := specialKind(t); ok && k != traceHandle {
 			return 1
 		}
 		size := width(u.Elem())

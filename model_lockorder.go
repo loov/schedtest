@@ -116,7 +116,7 @@ func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
 				if addr < at || addr >= at+width(f.Type()) {
 					continue
 				}
-				if at == addr && (special(f.Type()) == "sync.Mutex" || special(f.Type()) == "sync.RWMutex") {
+				if at == addr && (isSpecial(f.Type(), "sync", "Mutex") || isSpecial(f.Type(), "sync", "RWMutex")) {
 					named, ok := types.Unalias(t).(*types.Named)
 					if !ok {
 						return lockClass{}, 0, nil
@@ -178,3 +178,4 @@ func (v *Executor) lockSite() string {
 	pos := v.t.top().position()
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
+

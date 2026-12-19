@@ -231,7 +231,7 @@ func (v *Executor) equalWords(x, y int64) bool {
 // holdsInterface reports whether == on t compares interface words, which
 // can panic. Types the model keeps in one word hold none.
 func holdsInterface(t types.Type) bool {
-	if _, ok := specialKinds[special(t)]; ok {
+	if _, ok := specialKind(t); ok {
 		return false
 	}
 	switch u := t.Underlying().(type) {
