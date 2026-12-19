@@ -12,10 +12,10 @@ import (
 var (
 	visitsMu sync.Mutex
 	visits   int
-	start  = 10
-	seen   = map[string]int{}
-	racy   int
-	preset int
+	start    = 10
+	seen     = map[string]int{}
+	racy     int
+	preset   int
 )
 
 func hit() {

@@ -158,8 +158,11 @@ execute.
   scheduling points like atomic operations. Float counters are
   unsupported.
 - `runtime.Gosched` yields to the scheduler. The integer functions in
-  `math/bits` execute without yielding. `slices.Contains` accepts
-  booleans, integers and strings. `slices.Grow` retains the old contents
+  `math/bits` execute without yielding. The model runs `cmp`, `slices`,
+  `maps`, `sort`, `container/heap`, `container/list`, `container/ring`
+  and `unicode/utf8` from their Go source. A function that reaches
+  reflection or the runtime, such as `sort.Slice`, fails compilation.
+  `slices.Contains` accepts booleans, integers and strings. `slices.Grow` retains the old contents
   up to capacity. Byte slices and strings support conversions, append
   and copy. `unsafe.Slice` can view elements of one tracked allocation
   through `unsafe.SliceData`. `unsafe.StringData` makes a private copy
