@@ -335,6 +335,16 @@ func fib(xs []int, rounds int) int {
  }
  return s
 }
+func bump(xs []int) (s int) {
+ for r := 0; r < 3; r++ {
+  for i := range xs {
+   x := xs[i]
+   xs[i] = x + 1
+   s += xs[i] * (i + 1)
+  }
+ }
+ return s
+}
 func past(xs []int) (n int) {
  defer func() { if recover() != nil { n = -n } }()
  for i := 0; ; i++ {
@@ -351,17 +361,19 @@ func field(bs []*box) (n int) {
 func scenario(s *schedtest.Scenario){
  xs := []int{3, 1, 4, 1, 5}
  bs := []*box{{1}, {2}, nil}
- var got [3]int
+ ys := make([]int, 40)
+ var got [4]int
  s.Go("", func(a *schedtest.Actor){
   got[0] = fib(xs, 9)
   a.Step("pause")
   got[1], got[2] = past(xs), field(bs)
-  if got != [3]int{124, -14, 103} { panic("wrong result") }
+  got[3] = bump(ys)
+  if got != [4]int{124, -14, 103, 4920} { panic("wrong result") }
  })
 }
 func TestRegions(t *testing.T){
  xs := []int{3, 1, 4, 1, 5}
- if got := [3]int{fib(xs, 9), past(xs), field([]*box{{1}, {2}, nil})}; got != [3]int{124, -14, 103} { t.Fatal(got) }
+ if got := [4]int{fib(xs, 9), past(xs), field([]*box{{1}, {2}, nil}), bump(make([]int, 40))}; got != [4]int{124, -14, 103, 4920} { t.Fatal(got) }
  m,err:=schedtest.Compile(scenario)
  if err!=nil || m.CompiledBlocks==0 {t.Fatal(err,m.CompiledBlocks)}
  m.Search(t,schedtest.Options{})

@@ -15,6 +15,33 @@ func (e *Executor) Index(id, j, width int64) int64 {
 	return e.values[id][0] + j*width
 }
 
+// Slice returns the base address and length of a packed slice, which
+// generated code bounds-checks itself before it calls Index to panic.
+func (e *Executor) Slice(id int64) (base, n int64) {
+	if id == 0 {
+		return 0, 0
+	}
+	v := e.values[id]
+	return v[0], v[1]
+}
+
+// ReadPage returns the heap page that holds addr when generated code may
+// read the rest of that page without calling Load: the page lies wholly
+// inside the heap and past the scratch words, and no reduction probe,
+// access tracking or history watches reads. Otherwise it returns nil
+// and an index no address shifts to.
+func (e *Executor) ReadPage(addr int64) (*[16]int64, uint64) {
+	base := addr &^ 15
+	if base < 16 || addr >= stackBase || base+16 > e.size || base < int64(len(e.scratchWords)) ||
+		e.work != nil && e.work.record != nil || e.tracking != nil || e.log != nil {
+		return nil, ^uint64(0)
+	}
+	if e.flat != nil {
+		return (*[16]int64)(e.flat[base : base+16]), uint64(addr) >> pageShift
+	}
+	return (*[16]int64)(e.pageAt(addr)), uint64(addr) >> pageShift
+}
+
 // Len reads a packed slice's length, treating a nil slice as empty.
 func (e *Executor) Len(id int64) int64 {
 	if id == 0 {

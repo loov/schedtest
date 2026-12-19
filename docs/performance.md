@@ -103,10 +103,11 @@ time schedtest explore -compiled -run '^TestCounter$' .
 The overlay compiles loads, stores, slice indexing, integer arithmetic
 and comparisons. In a function with branches it also compiles the
 branches and loops between them, so a loop over a slice runs as Go code
-until it reaches a call or a scheduling point. In one measurement, a
-search whose steps summed a slice in nested loops ran 3 times faster
-than interpreted. It stays well behind plain Go, since every heap read
-still goes through the snapshot memory. The overlay leaves the package
+until it reaches a call or a scheduling point. Inside a loop, reads
+from the same 16-word heap page skip the snapshot memory, unless a
+reduction probe, access tracking or history watches them. In one
+measurement, a search whose steps read and wrote a slice in nested
+loops ran 3.5 times faster than interpreted. The overlay leaves the package
 files alone. Calls and scheduling still use the interpreter. Short
 searches can spend more time building the overlay than they save
 during the search. Check `m.CompiledBlocks` to see how many blocks and
