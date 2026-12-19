@@ -99,3 +99,52 @@ func TestCompositeMapKeys(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type mapNode struct{ id int }
+
+// TestAddressMapKeys checks pointer and channel map keys across
+// collections, which move the keys and change their order.
+func TestAddressMapKeys(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			ids := map[*mapNode]int{}
+			var keep []*mapNode
+			for i := range 6 {
+				junk := &mapNode{-1}
+				n := &mapNode{i}
+				// The collector reaches keep before the map, so the
+				// keys move in the reverse of their address order.
+				keep = append([]*mapNode{n}, keep...)
+				ids[n] = i
+				_ = junk
+				a.Step("add")
+			}
+			delete(ids, keep[5])
+			keep[5] = nil
+			a.Step("delete")
+			visited := 0
+			for n, id := range ids {
+				a.Step("visit")
+				if n.id != id {
+					panic("pair")
+				}
+				delete(ids, keep[0])
+				visited++
+			}
+			if visited != 4 && visited != 5 {
+				panic("range")
+			}
+			for _, n := range keep[1:5] {
+				if ids[n] != n.id {
+					panic("lookup")
+				}
+			}
+			ch1, ch2 := make(chan int), make(chan int)
+			names := map[chan int]string{ch1: "a", ch2: "b"}
+			a.Step("chan")
+			if names[ch1] != "a" || names[ch2] != "b" || len(names) != 2 {
+				panic("chan")
+			}
+		})
+	}, schedtest.Options{})
+}

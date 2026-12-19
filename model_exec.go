@@ -810,12 +810,16 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return stackBase + base
 	case *ssa.MakeMap:
-		return v.backingStore(1, mapStorage, i.Type().Underlying().(*types.Map).Elem())
+		return v.mapStore(i.Type().Underlying().(*types.Map))
 	case *ssa.Lookup:
 		return v.lookup(i)
 	case *ssa.Range:
 		addr := v.eval(i.X)
-		it := v.backingStore(3, iteratorStorage, nil)
+		var keys types.Type
+		if m, ok := i.X.Type().Underlying().(*types.Map); ok && addressKey(m.Key()) {
+			keys = v.backingType(keysStorage, m.Key(), nil)
+		}
+		it := v.backingStore(3, iteratorStorage, keys)
 		v.Store(it, addr)
 		if addr != 0 {
 			// Next reads only the keys. Values can hold references,

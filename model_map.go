@@ -53,11 +53,30 @@ func (v *Executor) entries(addr int64) []int64 {
 	return v.values[v.mapRead(addr, mapAll(addr))]
 }
 
-// keyKinds lists the basic kind of each word of a map key: a boolean,
-// integer or string, or a struct or array of them. It returns nil for any
-// other key, such as a pointer, whose words collection could move and
-// reorder.
+// addressKey reports whether map keys of type t are addresses, which the
+// collector relocates and re-sorts.
+func addressKey(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Pointer, *types.Chan:
+		return true
+	}
+	return false
+}
+
+// keyKinds lists the basic kind of each word of a map key: a pointer or
+// channel, compared by address, or a boolean, integer or string, or a
+// struct or array of them. It returns nil for any other key, such as an
+// interface, or a struct with a pointer field, which the collector does
+// not relocate.
 func keyKinds(t types.Type) []types.BasicInfo {
+	if addressKey(t) {
+		return []types.BasicInfo{types.IsInteger}
+	}
+	return scalarKinds(t)
+}
+
+// scalarKinds is keyKinds for keys without addresses.
+func scalarKinds(t types.Type) []types.BasicInfo {
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		if u.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
@@ -67,7 +86,7 @@ func keyKinds(t types.Type) []types.BasicInfo {
 	case *types.Struct:
 		var kinds []types.BasicInfo
 		for field := range u.Fields() {
-			k := keyKinds(field.Type())
+			k := scalarKinds(field.Type())
 			if k == nil {
 				return nil
 			}
@@ -79,7 +98,7 @@ func keyKinds(t types.Type) []types.BasicInfo {
 		}
 		return kinds
 	case *types.Array:
-		elem := keyKinds(u.Elem())
+		elem := scalarKinds(u.Elem())
 		if elem == nil {
 			return nil
 		}
