@@ -69,6 +69,8 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 			i.ready = name + ".CanRead()"
 		case "RUnlock", "Unlock":
 			i.variants = 0
+		case "TryLock", "TryRLock":
+			i.invoke = p.scalarCall(x+"."+method, call, lhs)
 		default:
 			p.fail(call, "unsupported RWMutex operation")
 		}

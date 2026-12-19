@@ -189,7 +189,8 @@ Generated timers support neither cancellation nor reset.
   a writer-preferring `sync.RWMutex`, one generation of a `sync.WaitGroup`, a nonblocking
   inline `Once.Do` callback and typed atomics. Set the wait group count
   in `plan.Initial`. Use separate statements for atomic operations on
-  Bool, Int32, Int64, Uint32 and Uint64.
+  Bool, Int32, Int64, Uint32 and Uint64. `RWMutex.TryLock` and
+  `TryRLock` run in the current step and need a local for their result.
 
 Both engines use `plan.Initial` and `plan.Check`. Start synchronized
 replay with fresh frames, unlocked mutexes, empty waiter sets and pending

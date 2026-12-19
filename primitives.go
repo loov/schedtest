@@ -67,6 +67,26 @@ func (l *RWLockState) RUnlock() {
 	l.Readers--
 }
 
+// TryLock takes the write lock if no reader or writer holds it and no
+// writer waits for it, and reports whether it did.
+func (l *RWLockState) TryLock() bool {
+	if l.Writing || l.Readers > 0 || l.Pending > 0 {
+		return false
+	}
+	l.Writing = true
+	return true
+}
+
+// TryRLock takes a read lock if no writer holds or wants the lock, and
+// reports whether it did.
+func (l *RWLockState) TryRLock() bool {
+	if l.CanRead() == 0 {
+		return false
+	}
+	l.Readers++
+	return true
+}
+
 // CounterState models one generation of a WaitGroup.
 type CounterState int
 
