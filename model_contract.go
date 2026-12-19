@@ -23,6 +23,7 @@ const (
 	ensuresDirective   = "//schedtest:ensures "
 	assertDirective    = "//schedtest:assert "
 	invariantDirective = "//schedtest:invariant "
+	lockOrderDirective = "//schedtest:lockorder "
 )
 
 // invariantMethod names the method that checks the invariants of a type.
@@ -46,6 +47,8 @@ func schedtest_Readers[T any](*T) int { return 0 }
 func schedtest_Count[T any](*T) int { return 0 }
 func schedtest_Done[T any](*T) bool { return false }
 func schedtest_Waiters[T any](*T) int { return 0 }
+func schedtest_lockBefore(string, string, string, string, string) {}
+func schedtest_lockBy(string, string, string, string) {}
 `
 
 // lockStateStubs maps a sync type and a method that contracts may call on
@@ -65,7 +68,8 @@ var lockStateStubs = map[[2]string]string{
 // hasContracts reports whether a source file may carry a contract.
 func hasContracts(src []byte) bool {
 	return bytes.Contains(src, []byte(requiresDirective)) || bytes.Contains(src, []byte(ensuresDirective)) ||
-		bytes.Contains(src, []byte(assertDirective)) || bytes.Contains(src, []byte(invariantDirective))
+		bytes.Contains(src, []byte(assertDirective)) || bytes.Contains(src, []byte(invariantDirective)) ||
+		bytes.Contains(src, []byte(lockOrderDirective))
 }
 
 // contracts rewrites the contract directives of one package into Go code
@@ -299,8 +303,22 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 			}
 		}
 	}
+	var orders strings.Builder
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
+			if strings.HasPrefix(cm.Text, lockOrderDirective) {
+				for _, decl := range file.Decls {
+					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Pos() <= cm.Slash && cm.Slash < fn.End() {
+						return nil, fmt.Errorf("%s: schedtest:lockorder belongs at package level", fs.Position(cm.Slash))
+					}
+				}
+				calls, err := c.lockOrder(cm)
+				if err != nil {
+					return nil, err
+				}
+				orders.WriteString(calls)
+				continue
+			}
 			if !attached[cm] && strings.HasPrefix(cm.Text, invariantDirective) {
 				return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", fs.Position(cm.Slash))
 			}
@@ -349,6 +367,12 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 		}
 	}
 
+	if orders.Len() > 0 {
+		// Nothing calls this function. Analysis reads the declared order
+		// from the constant arguments of its calls.
+		c.count++
+		fmt.Fprintf(&appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
+	}
 	slices.SortFunc(inserts, func(a, b insertion) int { return b.offset - a.offset })
 	out := slices.Clone(src)
 	for _, in := range inserts {
@@ -915,4 +939,66 @@ func (c *contracts) guardedFields() map[*types.Var]bool {
 		})
 	}
 	return guarded
+}
+
+// lockOrder parses a lock order directive into calls of the stubs that
+// carry it to analysis. "A.f < B.g < C.h" says an actor takes A.f before
+// B.g and B.g before C.h. "A.f by k" says it takes two A.f locks in
+// increasing order of the integer field k of their values.
+func (c *contracts) lockOrder(cm *ast.Comment) (string, error) {
+	text := strings.TrimSpace(strings.TrimPrefix(cm.Text, lockOrderDirective))
+	pos := c.fs.Position(cm.Slash)
+	site := strconv.Quote(fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
+	fail := func(format string, args ...any) (string, error) {
+		return "", fmt.Errorf("%s: schedtest:lockorder: %s", pos, fmt.Sprintf(format, args...))
+	}
+	// class resolves Type.field to the qualified type and its struct.
+	class := func(name string) (string, string, *types.Struct, error) {
+		name = strings.TrimSpace(name)
+		typ, field, ok := strings.Cut(name, ".")
+		obj, _ := c.pkg.Scope().Lookup(typ).(*types.TypeName)
+		if !ok || obj == nil {
+			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %q is not Type.field of a type in this package", pos, name)
+		}
+		st, _ := obj.Type().Underlying().(*types.Struct)
+		if st != nil {
+			for f := range st.Fields() {
+				if f.Name() == field && (special(f.Type()) == "sync.Mutex" || special(f.Type()) == "sync.RWMutex") {
+					return strconv.Quote(types.TypeString(obj.Type(), nil)), strconv.Quote(field), st, nil
+				}
+			}
+		}
+		return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s has no sync.Mutex or sync.RWMutex field %s", pos, typ, field)
+	}
+	if lock, key, ok := strings.Cut(text, " by "); ok {
+		typ, field, st, err := class(lock)
+		if err != nil {
+			return "", err
+		}
+		key = strings.TrimSpace(key)
+		for f := range st.Fields() {
+			if b, ok := f.Type().Underlying().(*types.Basic); ok && f.Name() == key && b.Info()&types.IsInteger != 0 {
+				return fmt.Sprintf("\tschedtest_lockBy(%s, %s, %q, %s)\n", typ, field, key, site), nil
+			}
+		}
+		typ, _, _ = strings.Cut(strings.TrimSpace(lock), ".")
+		return fail("%s has no integer field %s", typ, key)
+	}
+	names := strings.Split(text, "<")
+	if len(names) < 2 {
+		return fail("write A.f < B.g or A.f by key")
+	}
+	var calls strings.Builder
+	for i := range len(names) - 1 {
+		at, af, _, err := class(names[i])
+		if err != nil {
+			return "", err
+		}
+		bt, bf, _, err := class(names[i+1])
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&calls, "\tschedtest_lockBefore(%s, %s, %s, %s, %s)\n", at, af, bt, bf, site)
+	}
+	return calls.String(), nil
 }
