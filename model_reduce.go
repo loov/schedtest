@@ -55,7 +55,8 @@ func (s *image) parkedAccess(t *thread) Access {
 		}
 	}
 	if t.variants == communication {
-		cases, _ := s.parked(t).endpoints()
+		var buf [4]endpoint
+		cases, _ := s.parked(t).endpoints(buf[:0])
 		for _, c := range cases {
 			if c.addr == 0 {
 				continue

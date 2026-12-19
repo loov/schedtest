@@ -168,7 +168,8 @@ func (s *image) offer(id int) (string, int) {
 		return "Cond.Wait", 0
 	}
 	if t.variants == communication {
-		return t.gate, len(s.parked(t).transfers())
+		var buf [4]transfer
+		return t.gate, len(s.parked(t).transfers(buf[:0]))
 	}
 	if t.variants == delivered {
 		return t.gate, 1

@@ -127,7 +127,8 @@ func (p *program) history(events []Event) []WaitEdge {
 			if _, n := s.offer(id); n != 0 {
 				continue
 			}
-			cases, _ := s.parked(&t).endpoints()
+			var buf [4]endpoint
+			cases, _ := s.parked(&t).endpoints(buf[:0])
 			for _, op := range cases {
 				edge.Operation = "receive"
 				if op.send {
