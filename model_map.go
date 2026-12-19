@@ -193,7 +193,9 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	if val == nil && !found {
 		return
 	}
-	data = slices.Clone(data)
+	// pack copies data, so the edit can use a stack buffer.
+	var buf [16]int64
+	data = append(buf[:0], data...)
 	switch {
 	case val == nil:
 		data = slices.Delete(data, i, i+2)
