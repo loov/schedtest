@@ -133,6 +133,16 @@ func (a *AtomicState[Value]) CompareAndSwap(old, next Value) bool {
 	return true
 }
 
+// CounterValue models a sync.Counter. Each operation is one scheduler
+// step, like the atomic types.
+type CounterValue[Int int64 | uint64] struct{ N Int }
+
+// Add adds delta to the counter.
+func (c *CounterValue[Int]) Add(delta Int) { c.N += delta }
+
+// Value returns the counter.
+func (c CounterValue[Int]) Value() Int { return c.N }
+
 // AtomicInteger adds arithmetic and bitwise operations to the modeled atomic
 // value.
 type AtomicInteger[Int int32 | int64 | uint32 | uint64 | uintptr] struct{ AtomicState[Int] }
