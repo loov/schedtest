@@ -192,8 +192,9 @@ execute.
   Maps with integer, string or boolean keys use sorted iteration. A range
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
-- `time.Now`, `time.Since`, `time.Until`, `Time.Add`, `Time.Before`,
-  `Time.IsZero`, `time.Sleep`, `time.AfterFunc` and the Stop and Reset
+- `time.Now`, `time.Since`, `time.Until`, `Time.Add`, `Time.Sub`,
+  `Time.Before`, `Time.After`, `Time.Equal`, `Time.Compare`,
+  `Time.IsZero`, the integer `Duration` methods, `time.Sleep`, `time.AfterFunc` and the Stop and Reset
   methods of `Timer` and `Ticker`. Channels from After, NewTimer, Tick
   and NewTicker use logical time. Stop and Reset discard a value that
   was sent but not received, as in Go 1.23 and later. When the

@@ -193,14 +193,6 @@ func TestUnmodeledLibraryCall(t *testing.T) {
 		"time.Duration.String": func(s *schedtest.Scenario) {
 			s.Go("duration", func(a *schedtest.Actor) { a.Step(time.Duration(a.Choose("d", 2)).String()) })
 		},
-		"time.Time.Sub": func(s *schedtest.Scenario) {
-			s.Go("sub", func(a *schedtest.Actor) {
-				start := time.Now()
-				if end := time.Now(); end.Sub(start) != 0 {
-					a.Step("moved")
-				}
-			})
-		},
 		"Actor.Ready": func(s *schedtest.Scenario) {
 			s.Go("ready", func(a *schedtest.Actor) {
 				if a.Ready() {

@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"fmt"
 	"go/constant"
 	"go/types"
@@ -33,9 +34,9 @@ const (
 // checks that call handles each entry.
 var intrinsics = map[string]intrinsicUse{
 	"runtime.Gosched":        0,
-	"libmodel.yield":        0,
-	"libmodel.condJoin":     0,
-	"libmodel.condPark":     0,
+	"libmodel.yield":         0,
+	"libmodel.condJoin":      0,
+	"libmodel.condPark":      0,
 	"testing.common.Helper":  0,
 	"testing.common.Fatal":   0,
 	"testing.common.Fatalf":  0,
@@ -110,10 +111,18 @@ var intrinsics = map[string]intrinsicUse{
 	"time.Since":        0,
 	"time.Until":        0,
 	"time.Time.Before":  0,
+	"time.Time.After":   0,
+	"time.Time.Equal":   0,
+	"time.Time.Compare": 0,
+	"time.Time.Sub":     0,
 	"time.Time.Add":     0,
-	"time.Time.IsZero":  0,
-	"time.Timer.Reset":  0,
-	"time.Timer.Stop":   deferrable,
+
+	"time.Duration.Nanoseconds":  0,
+	"time.Duration.Microseconds": 0,
+	"time.Duration.Milliseconds": 0,
+	"time.Time.IsZero":           0,
+	"time.Timer.Reset":           0,
+	"time.Timer.Stop":            deferrable,
 
 	"schedtest.InferLanes":          0,
 	"schedtest.Scratch":             0,
@@ -760,6 +769,20 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(v.newContext(a[0], max(1, a[1]), 0))
 	case "time.Time.Before":
 		return done(boolWord(a[0] < a[1]))
+	case "time.Time.After":
+		return done(boolWord(a[0] > a[1]))
+	case "time.Time.Equal":
+		return done(boolWord(a[0] == a[1]))
+	case "time.Time.Compare":
+		return done(int64(cmp.Compare(a[0], a[1])))
+	case "time.Time.Sub":
+		return done(a[0] - a[1])
+	case "time.Duration.Nanoseconds":
+		return done(a[0])
+	case "time.Duration.Microseconds":
+		return done(a[0] / 1e3)
+	case "time.Duration.Milliseconds":
+		return done(a[0] / 1e6)
 	case "time.Time.Add":
 		return done(a[0] + a[1])
 	case "schedtest.Scratch":
