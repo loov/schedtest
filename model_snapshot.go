@@ -18,7 +18,11 @@ func (p *program) actorID(t *thread) uint32 {
 		panic("snapshot of an unsaved thread")
 	}
 	key := actorKey{t.frameID, t.mutex, t.cond, t.signal, t.join, t.held}
+	if t.savedID != 0 && key == t.savedKey {
+		return t.savedID - 1
+	}
 	if id, ok := p.actorIDs[key]; ok {
+		t.savedKey, t.savedID = key, id+1
 		return id
 	}
 	id := uint32(len(p.savedActors))
@@ -26,6 +30,7 @@ func (p *program) actorID(t *thread) uint32 {
 		panic("too many actor states")
 	}
 	p.actorIDs[key] = id
+	t.savedKey, t.savedID = key, id+1
 	p.savedActors = append(p.savedActors, *t)
 	p.retained += int64(reflect.TypeFor[thread]().Size() + reflect.TypeFor[actorKey]().Size() + 4)
 	return id

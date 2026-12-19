@@ -175,6 +175,10 @@ type thread struct {
 	// a mutex or RWMutex write lock by its address and a read lock by the
 	// negated address.
 	held int64
+	// savedKey and savedID cache the last actorID result. A fork copies
+	// them, so an actor that did not run skips the map lookup.
+	savedKey actorKey
+	savedID  uint32
 }
 
 // frame holds a call's instruction position, registers, locals and deferred
