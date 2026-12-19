@@ -432,13 +432,18 @@ var specialKinds = map[string]traceKind{
 
 // width counts the words occupied by a value of t in memory.
 func width(t types.Type) int64 {
-	if k, ok := specialKinds[special(t)]; ok && k != traceHandle {
-		return 1
-	}
+	// Other types take one word, special or not. Skip building the
+	// special name for them, since slice operations ask on every step.
 	switch u := t.Underlying().(type) {
 	case *types.Struct:
+		if k, ok := specialKinds[special(t)]; ok && k != traceHandle {
+			return 1
+		}
 		return max(1, offset(u, u.NumFields()))
 	case *types.Array:
+		if k, ok := specialKinds[special(t)]; ok && k != traceHandle {
+			return 1
+		}
 		size := width(u.Elem())
 		if u.Len() > maxWords/size {
 			panic(limitation("array exceeds model allocation limit"))
