@@ -46,6 +46,18 @@ type traceBuffers struct {
 	refs                            []heapRef
 	order, pendingTimers, preserved []int
 	heapLive                        []int64
+	// traceType and traceCache remember the previous layout, since
+	// consecutive objects usually share a type.
+	traceType  types.Type
+	traceCache traceLayout
+}
+
+// traceLayout returns the layout of t through a one-entry cache.
+func (g *collector) traceLayout(t types.Type) traceLayout {
+	if t != g.traceType || t == nil {
+		g.traceType, g.traceCache = t, g.program.traceLayout(t)
+	}
+	return g.traceCache
 }
 
 // collector copies reachable objects and rewrites references to their new
