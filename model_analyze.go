@@ -33,8 +33,9 @@ type analysis struct {
 	interpret    bool
 	contexts     bool
 	box          map[*ssa.MakeInterface]int64
-	locker       int64      // table of *sync.Mutex for Locker words, see lockerBox
-	contextType  types.Type // context.Context, the dynamic type of built-in contexts
+	locker       int64         // table of *sync.Mutex for Locker words, see lockerBox
+	condWait     *ssa.Function // Cond.Wait for a Locker other than *sync.Mutex
+	contextType  types.Type    // context.Context, the dynamic type of built-in contexts
 	tables       []dispatch
 	tableIDs     typeutil.Map // types.Type → index in tables + 1
 	hasBacking   bool
@@ -108,7 +109,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						report("map keys must be integers, strings or booleans")
 					}
 				}
-				if box, ok := ins.(*ssa.MakeInterface); ok && special(box.Type()) != "sync.Locker" && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {
+				if box, ok := ins.(*ssa.MakeInterface); ok && !mutexLocker(box) && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {
 					a.hasBacking = true
 					a.box[box] = a.table(box.X.Type())
 				}
@@ -121,6 +122,16 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							mutex := types.Unalias(x.Type()).(*types.Named).Obj().Pkg().Scope().Lookup("Mutex").Type()
 							a.hasBacking = true
 							a.locker = a.table(types.NewPointer(mutex))
+						}
+						// Only these produce a Locker that may hold
+						// something other than a *sync.Mutex address.
+						box, made := x.(*ssa.MakeInterface)
+						_, changed := x.(*ssa.ChangeInterface)
+						_, asserted := x.(*ssa.TypeAssert)
+						if a.condWait == nil && (made && !mutexLocker(box) || changed || asserted) {
+							a.condWait = root.Prog.ImportedPackage(syncModelPath).Func("condWait")
+							buildPackage(a.condWait)
+							visit(a.condWait, path)
 						}
 					}
 				}
@@ -406,9 +417,6 @@ func unsupported(ins ssa.Instruction) string {
 	case *ssa.Call, *ssa.Defer:
 		c := ins.(ssa.CallInstruction).Common()
 		if c.IsInvoke() {
-			if special(c.Value.Type()) == "sync.Locker" {
-				return "use a concrete mutex for Lock and Unlock"
-			}
 			if special(c.Value.Type()) == "context.Context" {
 				switch c.Method.Name() {
 				case "Done", "Err", "Deadline", "Value":
@@ -449,14 +457,18 @@ func cancelFunc(t types.Type) bool {
 	return name == "context.CancelFunc" || name == "context.CancelCauseFunc"
 }
 
+// mutexLocker reports whether i makes a Locker from a *sync.Mutex, which
+// the model keeps as the mutex address instead of a box.
+func mutexLocker(i *ssa.MakeInterface) bool {
+	ptr, ok := i.X.Type().Underlying().(*types.Pointer)
+	return ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker"
+}
+
 // interfaceIssue reports uses of a boxed value that the model cannot
 // represent.
 func interfaceIssue(i *ssa.MakeInterface) string {
-	if ptr, ok := i.X.Type().Underlying().(*types.Pointer); ok && special(ptr.Elem()) == "sync.Mutex" && special(i.Type()) == "sync.Locker" {
+	if mutexLocker(i) {
 		return ""
-	}
-	if special(i.Type()) == "sync.Locker" {
-		return "sync.Cond requires *sync.Mutex"
 	}
 	var uses []ssa.Instruction
 	for _, ref := range *i.Referrers() {

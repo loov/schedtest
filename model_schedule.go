@@ -225,6 +225,11 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		} else {
 			v.run()
 		}
+		if t.cond != 0 && t.gate != "reacquire" && t.gate != condPark && s.failure == "" {
+			// condWait joins the wait list and then calls Unlock. Only a
+			// Locker whose Unlock never blocks keeps both in one step.
+			s.limit(t.site() + ": Locker.Unlock blocked inside Cond.Wait")
+		}
 		if len(t.frames) == 0 {
 			if t.join != 0 {
 				// WaitGroup.Go releases its counter when the function

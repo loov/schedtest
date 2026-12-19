@@ -133,9 +133,12 @@ execute.
   defers, integer and string operations, structs, arrays, pointers and
   slices. Slice growth uses doubling or the requested size, whichever
   is larger. Avoid tests that depend on the allocator's choice of capacity.
-- `sync.Mutex`, `sync.Cond` with a mutex, `sync.RWMutex` lock, unlock
-  and try-lock operations, `sync.Once.Do`, `sync.OnceFunc`,
-  `sync.OnceValue`, `sync.OnceValues` and `sync.WaitGroup` Add, Done, Wait and Go.
+- `sync.Mutex`, `sync.RWMutex` lock, unlock and try-lock operations,
+  `RWMutex.RLocker`, calls through `sync.Locker`, `sync.Cond` with any
+  Locker, `sync.Once.Do`, `sync.OnceFunc`, `sync.OnceValue`,
+  `sync.OnceValues` and `sync.WaitGroup` Add, Done, Wait and Go. Cond.Wait
+  on a Locker other than a `*sync.Mutex` calls its Unlock, which must
+  not reach a scheduling point.
   A `go` statement evaluates arguments in the parent and starts a
   separate actor. Set `ModelConfig.Goroutines` to bound concurrent
   children (eight by default, at most 1024). Returning frees a slot. Use a closure

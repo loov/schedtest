@@ -34,6 +34,8 @@ const (
 var intrinsics = map[string]intrinsicUse{
 	"runtime.Gosched":        0,
 	"syncmodel.yield":        0,
+	"syncmodel.condJoin":     0,
+	"syncmodel.condPark":     0,
 	"testing.common.Helper":  0,
 	"testing.common.Fatal":   0,
 	"testing.common.Fatalf":  0,
@@ -183,8 +185,11 @@ func intrinsicName(fn *ssa.Function) string {
 		return ""
 	}
 	pkg := fn.Pkg.Pkg.Path()
-	if pkg == syncModelPath && fn.Name() == "yield" {
-		return "syncmodel.yield"
+	if pkg == syncModelPath {
+		switch fn.Name() {
+		case "yield", "condJoin", "condPark":
+			return "syncmodel." + fn.Name()
+		}
 	}
 	if pkg == "runtime/trace" {
 		switch fn.Name() {
@@ -475,6 +480,16 @@ func (v *Executor) park(label string, n int) bool {
 	v.t.gate = label
 	v.t.variants = n
 	return true
+}
+
+// condPark labels an actor parked in Cond.Wait on a Locker other than a
+// *sync.Mutex.
+const condPark = "Cond.Wait"
+
+// boxedLock reports whether the Cond at addr has a Locker other than a
+// *sync.Mutex, which Wait must call through the interface.
+func (v *Executor) boxedLock(addr int64) bool {
+	return addr != 0 && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
 }
 
 // conditionCode maps sync.Cond methods to opcodes and returns slow for other
@@ -941,7 +956,29 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.Store(cond, a[0])
 		return done(cond)
 	case "sync.Cond.Wait", "sync.Cond.Signal", "sync.Cond.Broadcast":
+		if name == "sync.Cond.Wait" && v.boxedLock(a[0]) {
+			// Go runs Wait through the Locker. The call returns when
+			// condWait does.
+			v.invoke(v.pack(v.function(v.condWait).id), a[0])
+			return false
+		}
 		if v.condition(conditionCode(name), a[0]) {
+			return true
+		}
+	case "syncmodel.condJoin":
+		if v.check {
+			panic("condition operation in read-only check")
+		}
+		if v.probe {
+			return true
+		}
+		if v.tracking != nil {
+			v.tracking.Write |= resourceBit(a[0])
+		}
+		v.note("wait", a[0])
+		v.t.cond = a[0]
+	case "syncmodel.condPark":
+		if v.t.cond != 0 && v.park(condPark, 1) {
 			return true
 		}
 	default:

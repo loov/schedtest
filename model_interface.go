@@ -80,6 +80,11 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 	sel := types.NewMethodSet(d.typ).Lookup(c.Method.Pkg(), c.Method.Name())
 	target := root.Prog.MethodValue(sel)
 	buildPackage(target)
+	// Only interface calls go through the wrapper. Direct calls to the
+	// same method stay intrinsics.
+	if impl := lockerMethod(target); impl != nil {
+		target = impl
+	}
 	d.methods[c.Method.Id()] = target
 	if intrinsic(target) == "syscall.Errno.Error" {
 		return ""
@@ -101,9 +106,10 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 //	x == 0                    nil
 //	x > 0                     heap address of a built-in context
 //
-// A sync.Locker holds the *sync.Mutex address itself, which sync.Cond
-// stores as its lock. lockerBox gives it a box as soon as it moves to
-// another interface type, so a Locker word never reaches kindOf.
+// A sync.Locker holds a *sync.Mutex address itself, which sync.Cond
+// stores as its lock, and boxes any other Locker. lockerBox gives the
+// address a box as soon as it moves to another interface type or has a
+// method invoked, so the address never reaches kindOf.
 type wordKind uint8
 
 const (
@@ -193,10 +199,9 @@ func (v *Executor) dynamicType(x int64) types.Type {
 	panic("missing dynamic type")
 }
 
-// lockerBox boxes a sync.Locker word as *sync.Mutex when it moves to
-// another interface type.
+// lockerBox boxes a sync.Locker word that holds a *sync.Mutex address.
 func (v *Executor) lockerBox(from types.Type, x int64) int64 {
-	if x == 0 || special(from) != "sync.Locker" {
+	if x <= 0 || special(from) != "sync.Locker" {
 		return x
 	}
 	return -stackBase - v.pack(v.locker, x)
@@ -302,7 +307,7 @@ func (v *Executor) builtinError(x int64) bool {
 
 // method resolves an interface call and prepares its receiver and arguments.
 func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
-	x := v.eval(c.Value)
+	x := v.lockerBox(c.Value.Type(), v.eval(c.Value))
 	if x == 0 {
 		panic("nil receiver for " + c.Method.Name())
 	}
@@ -350,11 +355,11 @@ func (g *collector) boxed(x int64) int64 {
 	return x
 }
 
-// lockerWord unboxes a *sync.Mutex asserted to sync.Locker. The model
-// supports no other Locker.
+// lockerWord unboxes a *sync.Mutex that becomes a sync.Locker and keeps
+// the box of any other Locker.
 func (v *Executor) lockerWord(x int64) int64 {
-	if kindOf(x) != wordBox || v.values[-stackBase-x][0] != v.locker {
-		panic(limitation("sync.Locker requires *sync.Mutex"))
+	if kindOf(x) == wordBox && v.values[-stackBase-x][0] == v.locker {
+		return v.values[-stackBase-x][1]
 	}
-	return v.values[-stackBase-x][1]
+	return x
 }

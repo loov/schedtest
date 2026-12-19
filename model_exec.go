@@ -459,6 +459,10 @@ func (v *Executor) run() {
 				case unlock:
 					v.unlock(f.operand(op.x))
 				case wait, signal, broadcast:
+					if op.kind == wait && v.boxedLock(f.operand(op.x)) {
+						// The SSA call runs Wait through the Locker.
+						break dispatch
+					}
 					if v.condition(op.kind, f.operand(op.x)) {
 						return
 					}
@@ -751,7 +755,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		return value
 	case *ssa.ChangeInterface:
 		if special(i.Type()) == "sync.Locker" {
-			return v.eval(i.X)
+			return v.lockerWord(v.eval(i.X))
 		}
 		return v.lockerBox(i.X.Type(), v.eval(i.X))
 	case *ssa.ChangeType:
