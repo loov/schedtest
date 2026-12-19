@@ -37,7 +37,6 @@ func TestSnapshotViews(t *testing.T) {
 		layouts:       make(map[types.Type]int64),
 		values:        [][]int64{nil},
 		tuples:        make(map[string]int64),
-		pages:         make(map[page]int64),
 	}
 	p.intern(page{})
 	p.str("")
@@ -120,7 +119,6 @@ func TestObjectBufferReuse(t *testing.T) {
 		layouts:       make(map[types.Type]int64),
 		tuples:        make(map[string]int64),
 		values:        [][]int64{nil},
-		pages:         make(map[page]int64),
 	}
 	p.intern(page{})
 	root := &image{program: p, objects: fixed, size: 2}

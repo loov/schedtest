@@ -66,7 +66,7 @@ type program struct {
 	actorCount    int
 	views         [2]snapshotView
 	recent        int
-	pages         map[page]int64
+	pages         pageIndex
 	blocks        []page
 	spareWrites   *pageWrites
 	transitions   []transitionCheck
@@ -568,7 +568,6 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		sentinels:     map[*ssa.Global]int64{},
 		sentinelText:  map[int64]string{},
 		implements:    map[implementsKey]bool{},
-		pages:         map[page]int64{},
 	}
 	p.labels = make(map[int64]string)
 	p.intern(page{})
