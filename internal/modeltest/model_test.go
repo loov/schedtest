@@ -790,3 +790,39 @@ func TestReplayNativeRunsOnce(t *testing.T) {
 		t.Fatalf("setups %d: %v %+v", nativeSetups, err, replay)
 	}
 }
+
+// TestPartialLostUpdate checks that partial-order reduction keeps every
+// interleaving of split updates to one word, while steps on separate
+// words commute.
+func TestPartialLostUpdate(t *testing.T) {
+	type cell struct {
+		mu sync.Mutex
+		n  int
+	}
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		cells := make([]cell, 3)
+		shared := new(int)
+		s.Group("w", 3, func(a *schedtest.Actor) {
+			c := &cells[a.Index()]
+			for range 2 {
+				c.mu.Lock()
+				c.n++
+				c.mu.Unlock()
+			}
+			v := *shared
+			a.Step("add")
+			*shared = v + 1
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, err := m.Explore(schedtest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := m.Explore(schedtest.Options{Verify: true, Reduction: schedtest.ReductionPartialOrder})
+	if err != nil || st.Steps >= full.Steps {
+		t.Fatal(full, st, err)
+	}
+}

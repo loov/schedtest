@@ -47,39 +47,45 @@ type program struct {
 	strings         map[string]int64
 	text            []string
 	tuples          map[string]int64
-	values          [][]int64
-	receivers       map[*ssa.Global]int64
-	receiverWords   map[int64]bool // addresses in receivers
-	globalValues    map[*ssa.Global]int64
-	keyLayouts      map[types.Type][]types.BasicInfo // keyKinds by map key type
-	sentinels       map[*ssa.Global]int64
-	sentinelText    map[int64]string // errorText results by sentinel ID
-	implements      map[implementsKey]bool
-	states          snapshotIndex
-	copies          []*image // full-copy reference runner
-	actorCount      int
-	views           [2]snapshotView
-	recent          int
-	pages           map[page]int64
-	blocks          []page
-	spareWrites     *pageWrites
-	transitions     []transitionCheck
-	predicates      map[string]int64
-	goals           []string
-	eventually      int64
-	responses       []responseCheck
-	checks          []int64
-	checkSites      []string // file:line reported when the check fails
-	typeChecks      []typeCheck
-	entryLabels     []string
-	setupChildren   map[int]bool // go statements executed during setup
-	groups          []group
-	sources         map[string][]string
-	labels          map[int64]string
-	fixed           int
-	fixedEnd        int64
-	roots           []rootCell
-	rootMask        []bool // marks the words of roots, see image.heapTouched
+	// recordAccess makes Resume track the accesses of each step, see
+	// Machine.stepAccess.
+	recordAccess  bool
+	lastAccess    Access
+	lastMoved     bool
+	stepWords     wordSet
+	values        [][]int64
+	receivers     map[*ssa.Global]int64
+	receiverWords map[int64]bool // addresses in receivers
+	globalValues  map[*ssa.Global]int64
+	keyLayouts    map[types.Type][]types.BasicInfo // keyKinds by map key type
+	sentinels     map[*ssa.Global]int64
+	sentinelText  map[int64]string // errorText results by sentinel ID
+	implements    map[implementsKey]bool
+	states        snapshotIndex
+	copies        []*image // full-copy reference runner
+	actorCount    int
+	views         [2]snapshotView
+	recent        int
+	pages         map[page]int64
+	blocks        []page
+	spareWrites   *pageWrites
+	transitions   []transitionCheck
+	predicates    map[string]int64
+	goals         []string
+	eventually    int64
+	responses     []responseCheck
+	checks        []int64
+	checkSites    []string // file:line reported when the check fails
+	typeChecks    []typeCheck
+	entryLabels   []string
+	setupChildren map[int]bool // go statements executed during setup
+	groups        []group
+	sources       map[string][]string
+	labels        map[int64]string
+	fixed         int
+	fixedEnd      int64
+	roots         []rootCell
+	rootMask      []bool // marks the words of roots, see image.heapTouched
 	// closedStates marks the states whose collection the next step can
 	// skip, indexed by state ID. See image.closed.
 	closedStates []bool
@@ -148,6 +154,14 @@ type image struct {
 	limited   bool // failure is a model limitation, see limit
 	failure   string
 	tracking  *Access
+	// moved reports whether the last collection moved or dropped an
+	// object below stepBase, the heap size when the step began, so
+	// addresses recorded before the step no longer hold.
+	moved    bool
+	stepBase int64
+	// exactWords, with tracking, collects word addresses instead of
+	// hashing them into tracking's bit sets.
+	exactWords *wordSet
 	// lastLayout is the object layout ID the last collection returned.
 	lastLayout int64
 	// closed reports that the last collection found every dynamic object
@@ -335,7 +349,15 @@ func (v *Executor) Load(addr int64) int64 {
 		panic(fmt.Sprintf("read of Scratch word %d before overwrite", addr))
 	}
 	if v.tracking != nil {
-		v.tracking.Read |= resourceBit(addr)
+		if v.exactWords != nil {
+			// Words allocated by this step are private to it until
+			// it stores their address into an older word.
+			if addr < v.stepBase {
+				v.exactWords.reads = append(v.exactWords.reads, addr)
+			}
+		} else {
+			v.tracking.Read |= resourceBit(addr)
+		}
 	}
 	if v.log != nil {
 		v.log.after(v.log.writes[addr])
@@ -381,7 +403,13 @@ func (v *Executor) Store(addr, x int64) {
 		v.scratchWords[addr] = 2
 	}
 	if v.tracking != nil {
-		v.tracking.Write |= resourceBit(addr)
+		if v.exactWords != nil {
+			if addr < v.stepBase {
+				v.exactWords.writes = append(v.exactWords.writes, addr)
+			}
+		} else {
+			v.tracking.Write |= resourceBit(addr)
+		}
 	}
 	if v.log != nil {
 		v.log.writes[addr] = v.log.event.Step
@@ -673,8 +701,31 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 			if c.Actor >= 0 {
 				work.restore(&n.actors[c.Actor])
 			}
+			if p.recordAccess {
+				// Record the step's accesses for sleep sets. See
+				// Machine.stepAccess.
+				switch {
+				case src.contexts || src.children != 0 || c.Actor < 0:
+					p.lastAccess = Access{Unknown: true}
+				default:
+					p.lastAccess = src.parkedAccess(&src.actors[c.Actor])
+				}
+				n.tracking = &p.lastAccess
+				p.stepWords.reads, p.stepWords.writes = p.stepWords.reads[:0], p.stepWords.writes[:0]
+				n.exactWords = &p.stepWords
+			}
+			n.stepBase = n.size
 			n.advanceWith(c, &work)
+			if p.recordAccess {
+				n.tracking, n.exactWords = nil, nil
+				w := &wordSet{sortedSet(p.stepWords.reads), sortedSet(p.stepWords.writes)}
+				p.lastAccess.exact = w
+				if n.failure != "" {
+					p.lastAccess = Access{Unknown: true}
+				}
+			}
 			dst.id = n.freeze()
+			p.lastMoved = n.moved
 			dst.valid = true
 			p.recent ^= 1
 			return dst.id
@@ -726,6 +777,10 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	if s.flat == nil && !a.probes && !a.waiters {
 		p.reductions(&m)
 		p.bindEntry(&m)
+	}
+	if s.flat == nil && !p.interpret {
+		m.recordAccess = func(on bool) { p.recordAccess = on }
+		m.stepAccess = func() (Access, bool) { return p.lastAccess, p.lastMoved }
 	}
 	return m
 }
