@@ -318,12 +318,12 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		// Contracts are comments in the checked source, so the package
 		// type-checks without them. That check gives the rewrite the
 		// types of lock state receivers.
-		pre := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Scopes: map[ast.Node]*types.Scope{}}
+		pre := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Scopes: map[ast.Node]*types.Scope{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 		prePkg, err := cfg.Check(path, fs, files, pre)
 		if err != nil {
 			return nil, err
 		}
-		c := contracts{fs: fs, pkg: prePkg}
+		c := contracts{fs: fs, pkg: prePkg, info: pre, files: files}
 		for i, file := range files {
 			if !hasContracts(sources[i]) {
 				continue
