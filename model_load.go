@@ -135,6 +135,11 @@ func libModel(fn *ssa.Function) *ssa.Function {
 			return method(instance("Map", fn.TypeArgs()[1:]), "Clone")
 		}
 		return nil
+	case "errors":
+		if base.Name() == "AsType" {
+			return method(instance("AsTypeOf", fn.TypeArgs()), "AsType")
+		}
+		return nil
 	case "sync":
 	default:
 		return nil

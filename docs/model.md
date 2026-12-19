@@ -213,7 +213,7 @@ execute.
   `Errorf` format strings, booleans, integers, nil and modeled errors.
   Operands with methods such as `String`, the verbs `%T`, `%p` and
   `%#v`, and explicit operand indexes fail as limitations. `errors.Is`,
-  `As` and `Unwrap` call the `Is`, `As` and `Unwrap` methods of custom
+  `As`, `AsType` and `Unwrap` call the `Is`, `As` and `Unwrap` methods of custom
   errors in the tree. The text of a custom error, which `fmt.Errorf` and
   failure messages need, comes from its `Error` method, which the model
   does not call. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`

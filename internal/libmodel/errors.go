@@ -1,5 +1,7 @@
 package libmodel
 
+import "errors"
+
 // The interpreter runs errors.Is, As and Unwrap itself until an error in
 // the tree has its own Is, As or Unwrap method. It then runs these copies
 // of the Go versions, which call those methods. errorChildren and
@@ -100,4 +102,15 @@ func Unwrap(err error) error {
 		return nil
 	}
 	return u.Unwrap()
+}
+
+// AsTypeOf carries the type argument of errors.AsType. Its one field
+// takes the place of the err argument.
+type AsTypeOf[E error] struct{ err error }
+
+// AsType runs in place of errors.AsType.
+func (a AsTypeOf[E]) AsType() (E, bool) {
+	var e E
+	ok := errors.As(a.err, &e)
+	return e, ok
 }

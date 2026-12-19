@@ -217,6 +217,26 @@ func TestCustomErrorMethods(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// TestErrorsAsType checks errors.AsType with a concrete type, an
+// interface filled by an As method and a type that is not in the tree.
+func TestErrorsAsType(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			wrapped := &wrappedError{io.EOF}
+			err := errors.Join(io.EOF, wrapped, codeError{7})
+			if w, ok := errors.AsType[*wrappedError](err); !ok || w != wrapped {
+				panic("concrete")
+			}
+			if c, ok := errors.AsType[coder](err); !ok || c.Code() != 7 {
+				panic("As method")
+			}
+			if v, ok := errors.AsType[codeView](io.EOF); ok || v.code != 0 {
+				panic("missing type")
+			}
+		})
+	}, schedtest.Options{})
+}
+
 // errOpaque is a configured sentinel whose text the model cannot compute.
 var errOpaque = fmt.Errorf("opaque %d", 1)
 
