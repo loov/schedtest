@@ -73,8 +73,6 @@ var intrinsics = map[string]intrinsicUse{
 	"syscall.Errno.Error": needsBacking,
 	"slices.Grow":         needsBacking,
 	"slices.Contains":     0,
-	"strings.ToLower":     needsBacking,
-	"strings.Contains":    needsBacking,
 	"strconv.Itoa":        0,
 	"strconv.FormatBool":  0,
 	"trace.IsEnabled":     needsBacking,
@@ -148,7 +146,7 @@ var intrinsics = map[string]intrinsicUse{
 // model executes itself, or an empty string.
 func intrinsic(fn *ssa.Function) string {
 	name := intrinsicName(fn)
-	if _, ok := intrinsics[name]; ok || strings.HasPrefix(name, "bits.") || strings.HasPrefix(name, "atomic.") {
+	if _, ok := intrinsics[name]; ok || strings.HasPrefix(name, "bits.") || strings.HasPrefix(name, "atomic.") || stringFunctions[name] != nil {
 		return name
 	}
 	return ""
@@ -214,7 +212,7 @@ func intrinsicName(fn *ssa.Function) string {
 	if pkg == "syscall" && fn.Name() == "Error" && fn.Signature.Recv() != nil && special(fn.Signature.Recv().Type()) == "syscall.Errno" {
 		return "syscall.Errno.Error"
 	}
-	if pkg == "strings" && (fn.Name() == "ToLower" || fn.Name() == "Contains") {
+	if pkg == "strings" && stringFunctions["strings."+fn.Name()] != nil {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && fn.Name() == "Errorf" {
@@ -646,6 +644,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 	if strings.HasPrefix(name, "bits.") {
 		return done(v.bits(name, a))
 	}
+	if f := stringFunctions[name]; f != nil {
+		var args [4]int64
+		copy(args[:], a)
+		return done(f(v, args))
+	}
 	if strings.HasPrefix(name, "atomic.") {
 		x, parked := v.atomic(name, a)
 		if parked {
@@ -695,12 +698,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(0)
 	case "trace.NewTask":
 		return done(v.pack(a[0], v.allocate(1, types.Typ[types.Byte])))
-	case "strings.Contains":
-		return done(boolWord(strings.Contains(v.text[a[0]], v.text[a[1]])))
 	case "syscall.Errno.Error":
 		return done(v.str(syscall.Errno(a[0]).Error()))
-	case "strings.ToLower":
-		return done(v.str(strings.ToLower(v.text[a[0]])))
 	case "errors.As":
 		return done(boolWord(v.errorAs(a[0], a[1])))
 	case "slices.Grow":
