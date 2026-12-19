@@ -121,7 +121,7 @@ func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
 					if !ok {
 						return lockClass{}, 0, nil
 					}
-					return lockClass{types.TypeString(named, nil), f.Name()}, base, u
+					return lockClass{s.typeName(named), f.Name()}, base, u
 				}
 				t, base, found = f.Type(), at, true
 				break
@@ -179,3 +179,16 @@ func (v *Executor) lockSite() string {
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
 
+// typeName caches types.TypeString for lock classes, which every lock
+// operation looks up.
+func (p *program) typeName(t *types.Named) string {
+	if name, ok := p.typeNames[t]; ok {
+		return name
+	}
+	if p.typeNames == nil {
+		p.typeNames = make(map[*types.Named]string)
+	}
+	name := types.TypeString(t, nil)
+	p.typeNames[t] = name
+	return name
+}
