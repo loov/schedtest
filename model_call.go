@@ -172,6 +172,11 @@ func intrinsicName(fn *ssa.Function) string {
 		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync/atomic" {
 			return atomicName(base)
 		}
+		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync" {
+			if name := counterName(fn); name != "" {
+				return name
+			}
+		}
 	}
 	if fn == nil || fn.Pkg == nil {
 		return ""

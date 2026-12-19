@@ -29,6 +29,31 @@ func atomicName(fn *ssa.Function) string {
 	return ""
 }
 
+// counterName runs the methods of a sync.Counter over an integer as an
+// atomic add and load. The model has no floating point, so a float
+// counter stays unsupported.
+func counterName(fn *ssa.Function) string {
+	r := fn.Signature.Recv()
+	if r == nil {
+		return ""
+	}
+	t, ok := r.Type().(*types.Pointer)
+	if !ok || special(t.Elem()) != "sync.Counter" {
+		return ""
+	}
+	args := types.Unalias(t.Elem()).(*types.Named).TypeArgs()
+	if args.Len() != 1 || args.At(0).Underlying().(*types.Basic).Info()&types.IsInteger == 0 {
+		return ""
+	}
+	switch fn.Name() {
+	case "Add":
+		return "atomic.AddCounter"
+	case "Value":
+		return "atomic.LoadCounter"
+	}
+	return ""
+}
+
 // atomic parks before the operation and reports whether the caller must retry
 // it.
 func (v *Executor) atomic(name string, a []int64) (int64, bool) {
