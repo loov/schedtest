@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -264,11 +265,21 @@ func (l *loader) Import(path string) (*types.Package, error) {
 func (l *loader) check(path string, paths []string, module *struct{ Path, GoVersion string }) (*ssa.Package, error) {
 	fs := l.prog.Fset
 	var files []*ast.File
+	var contracts contracts
 	for _, path := range paths {
-		var source any
-		if data, ok := l.overlay[path]; ok {
-			source = data
+		source, ok := l.overlay[path]
+		if ok {
 			delete(l.overlay, path)
+		} else {
+			data, err := os.ReadFile(path)
+			if err != nil {
+				return nil, err
+			}
+			source = data
+		}
+		source, err := contracts.rewrite(path, source)
+		if err != nil {
+			return nil, err
 		}
 		file, err := parser.ParseFile(fs, path, source, parser.SkipObjectResolution)
 		if err != nil {

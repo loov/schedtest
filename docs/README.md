@@ -23,6 +23,7 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
 | Check whether a Go operation is supported | [Supported Go subset](model.md#scope) |
 | Use real goroutines and place the steps myself | [Native runner](goroutines.md) |
 | Check results against a sequential specification | [Linearizability](linear.md) |
+| State preconditions and postconditions next to the code | [Contracts](contracts.md) |
 | Save, shorten or inspect a failure | [Replay and diagnostics](replay.md#save-a-failing-run) |
 | Limit a search or continue it later | [Search options](search.md#limit-the-work) |
 | Check that something eventually happens | [Progress checks](search.md#check-progress) |

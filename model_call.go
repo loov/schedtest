@@ -35,6 +35,8 @@ const (
 var intrinsics = map[string]intrinsicUse{
 	"runtime.Gosched":        0,
 	"runtime.Goexit":         0,
+	"contract.check":         0,
+	"contract.unwinding":     0,
 	"libmodel.yield":         0,
 	"libmodel.condJoin":      0,
 	"libmodel.condPark":      0,
@@ -197,6 +199,14 @@ func intrinsicName(fn *ssa.Function) string {
 	}
 	if fn == nil || fn.Pkg == nil {
 		return ""
+	}
+	if fn.Signature.Recv() == nil {
+		switch fn.Name() {
+		case "schedtest_contract":
+			return "contract.check"
+		case "schedtest_contractUnwinding":
+			return "contract.unwinding"
+		}
 	}
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
@@ -648,6 +658,24 @@ func (v *Executor) call(i *ssa.Call) bool {
 	}
 	var buf [6]int64
 	a := v.arguments(buf[:0], c.Args)
+	switch name {
+	case "contract.check":
+		if a[0] != 0 {
+			return done(0)
+		}
+		v.failure = v.text[a[1]]
+		if n := len(v.t.frames); a[2] != 0 && n >= 2 {
+			v.failure += ", called from " + v.t.frames[n-2].site()
+		}
+		v.violation = true
+		return true
+	case "contract.unwinding":
+		// The deferred check runs in its own frame below the function
+		// that carries the contract.
+		n := len(v.t.frames)
+		u := v.t.frames[n-2].unwind
+		return done(boolWord(u == panicking || u == exiting))
+	}
 	if strings.HasPrefix(name, "bits.") {
 		return done(v.bits(name, a))
 	}
