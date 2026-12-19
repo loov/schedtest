@@ -166,6 +166,7 @@ func (s *image) heldBy(t *thread) []int64 {
 func (v *Executor) hold(entry int64) {
 	if v.holders {
 		v.t.held = v.pack(append(slices.Clone(v.heldBy(v.t)), entry)...)
+		v.checkLockOrder(entry)
 	}
 }
 

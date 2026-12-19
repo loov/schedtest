@@ -405,6 +405,9 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		return
 	}
 	switch e := e.(type) {
+	case contractViolation:
+		v.failure = string(e)
+		v.violation = true
 	case limitation:
 		v.limit(site + ": " + string(e))
 	case runtime.Error:

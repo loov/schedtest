@@ -59,7 +59,8 @@ type analysis struct {
 	// typeInvariants maps a type with //schedtest:invariant directives to
 	// the method that checks them.
 	typeInvariants map[types.Type]*ssa.Function
-	runtimeError   int64 // dispatch table of libmodel.RuntimeError when recovers
+	lockOrder      lockOrder // declared with //schedtest:lockorder
+	runtimeError   int64     // dispatch table of libmodel.RuntimeError when recovers
 }
 
 // analyze follows function operands as well as direct calls to find actors,
@@ -344,6 +345,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a.typeInvariants = typeInvariants(root.Prog)
 	for _, fn := range a.typeInvariants {
 		visit(fn, nil)
+	}
+	if order, err := readLockOrder(root.Prog); err != nil {
+		issues = append(issues, err.Error())
+	} else if len(order.before)+len(order.by) > 0 {
+		a.lockOrder = order
+		a.holders = true
 	}
 	if a.recovers {
 		model := root.Prog.ImportedPackage(libModelPath)

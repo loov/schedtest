@@ -1,8 +1,8 @@
 # Contracts in the implementation
 
-Status: the interpreter checks `requires`, `ensures`, `assert` and
-`invariant`, with `old` and the lock state methods. The rest is design,
-and the [plan](#plan) lists the order it will land in.
+Status: the interpreter checks `requires`, `ensures`, `assert`,
+`invariant` and declared lock order, with `old` and the lock state
+methods. The [plan](#plan) notes what each step leaves out.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The interpreter checks them in
@@ -189,10 +189,12 @@ shows up later in production. Lock order catches the cause directly.
 ```
 
 The first line says an actor that holds a `Ledger.mu` and an
-`Account.mu` took the ledger lock first. The second orders two locks of
-the same field by the `id` field of their owners, lowest first. A lock
-class is a type and field. The directive goes in any non-test file of
-the package that declares the first type.
+`Account.mu` took the ledger lock first. A chain such as
+`A.mu < B.mu < C.mu` orders each neighbor and, through them, A before
+C. The second line orders two locks of the same field by the integer
+`id` field of their owners, lowest first. A lock class is a type of the
+package and its mutex field. The directive goes at package level in any
+file of that package.
 
 The interpreter records, for each actor, the locks it holds. When it
 acquires a lock while holding another, the pair must agree with a
@@ -230,7 +232,11 @@ counts as an acquisition.
    writes it and its struct holds a mutex, and the check applies only to
    functions that unlock. A helper whose caller holds the lock may read
    guarded fields in `ensures`.
-7. Lock order.
+7. Lock order. Done for declared orders: taking a lock against them
+   fails the actor at once, so the failure replays like any other.
+   Inferring cycles from undeclared pairs across a search is not done.
+   Its edges would come from other paths, so the failing path would not
+   reproduce on its own.
 
 The generated runner can emit the same contract functions later.
 `Held` needs an owner in its lock state. The native runner cannot read
