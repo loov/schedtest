@@ -85,6 +85,7 @@ var intrinsics = map[string]intrinsicUse{
 	"errors.As":              needsBacking,
 	"libmodel.errorChildren": 0,
 	"libmodel.assignError":   0,
+	"libmodel.errorf":        needsBacking,
 	"fmt.Errorf":             needsBacking,
 	"fmt.Sprintf":            0,
 	"fmt.Sprint":             0,
@@ -200,7 +201,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "yield", "condJoin", "condPark", "errorChildren", "assignError":
+		case "yield", "condJoin", "condPark", "errorChildren", "assignError", "errorf":
 			return "libmodel." + fn.Name()
 		}
 	}
@@ -772,14 +773,25 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(0)
 	case "errors.Join":
 		return done(v.joinErrors(c.Args))
-	case "fmt.Errorf":
-		return done(v.errorf(c.Args))
-	case "fmt.Sprintf":
+	case "fmt.Errorf", "fmt.Sprintf":
+		if v.customOperands(c.Args[1], operandVerbs(v.text[a[0]])) {
+			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0], a[1])
+			return false
+		}
+		if name == "fmt.Errorf" {
+			return done(v.errorf(a[0], c.Args[1], c.Args[1]))
+		}
 		text, _ := v.sprintf(v.text[a[0]], c.Args[1], false)
 		return done(v.str(text))
+	case "libmodel.errorf":
+		return done(v.errorf(a[0], c.Args[1], c.Args[2]))
 	case "fmt.Sprint":
 		return done(v.str(fmt.Sprint(v.formatArgs(c.Args[0])...)))
 	case "fmt.Sprintln":
+		if v.customOperands(c.Args[0], nil) {
+			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0])
+			return false
+		}
 		return done(v.str(fmt.Sprintln(v.formatArgs(c.Args[0])...)))
 	case "context.Background":
 		return done(backgroundContext)

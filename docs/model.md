@@ -211,12 +211,14 @@ execute.
   the exported `io` errors such as `io.EOF` and `io.ErrUnexpectedEOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and `fmt.Errorf`
   with at most one `%w`. `fmt.Sprintf`, `Sprint`, `Sprintln` and
   `Errorf` format strings, booleans, integers, nil and modeled errors.
-  Operands with methods such as `String`, the verbs `%T`, `%p` and
-  `%#v`, and explicit operand indexes fail as limitations. `errors.Is`,
-  `As`, `AsType` and `Unwrap` call the `Is`, `As` and `Unwrap` methods of custom
-  errors in the tree. The text of a custom error, which `fmt.Errorf` and
-  failure messages need, comes from its `Error` method, which the model
-  does not call. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`
+  `Sprintf`, `Sprintln` and `Errorf` call the `Error` method of a custom
+  error with `%v`, `%s`, `%q`, `%x`, `%X` or `%w`. Other operands with
+  methods such as `String`, custom errors in `Sprint`, the verbs `%T`,
+  `%p` and `%#v`, and explicit operand indexes fail as limitations.
+  `errors.Is`, `As`, `AsType` and `Unwrap` call the `Is`, `As` and
+  `Unwrap` methods of custom errors in the tree. Failure messages and
+  the text of `errors.Join` do not call the `Error` method of a custom
+  error. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`
   satisfy `net.Error`, and their `Timeout` and `Temporary` return true.
   Keep invariants read-only. An unrecovered panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the

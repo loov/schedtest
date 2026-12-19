@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/types"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
@@ -36,10 +37,30 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 	return values
 }
 
+// customOperands reports whether an operand of a fmt call is an error of a
+// custom type, whose Error method the model runs in Go. fmt calls Error only
+// for some verbs, so an operand with another verb is a limitation. A nil
+// verbs formats every operand with %v.
+func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
+	base, n, _, _ := v.slice(slice)
+	found := false
+	for i := range n {
+		x := v.Load(base + i)
+		if kindOf(x) != wordBox || v.isErrno(x) || !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
+			continue
+		}
+		if i < int64(len(verbs)) && !strings.ContainsRune("vsqxXw", rune(verbs[i])) {
+			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%c for an error of type %s", verbs[i], v.dynamicType(x))))
+		}
+		found = true
+	}
+	return found
+}
+
 // sprintf formats like fmt.Sprintf and returns the operand index of a %w
 // verb, or -1. Only fmt.Errorf accepts %w.
 func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string, int) {
-	wrap := wrappedOperand(format)
+	wrap := slices.Index(operandVerbs(format), 'w')
 	if wrap >= 0 && !errorf {
 		panic(limitation("%w outside fmt.Errorf"))
 	}
@@ -53,22 +74,25 @@ func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string,
 	return fmt.Sprintf(format, values...), wrap
 }
 
-// errorf models fmt.Errorf with at most one %w.
-func (v *Executor) errorf(args []ssa.Value) int64 {
-	text, wrap := v.sprintf(v.text[v.eval(args[0])], args[1], true)
-	msg := v.str(text)
+// errorf models fmt.Errorf with at most one %w. It formats the operands in
+// text and wraps the one from operands.
+func (v *Executor) errorf(format int64, text, operands ssa.Value) int64 {
+	s, wrap := v.sprintf(v.text[format], text, true)
+	msg := v.str(s)
 	if wrap < 0 {
 		return v.newError(msg, false, nil)
 	}
-	base, _, _, _ := v.slice(args[1])
+	base, _, _, _ := v.slice(operands)
 	return v.newError(msg, false, []int64{v.Load(base + int64(wrap))})
 }
 
-// wrappedOperand returns the operand index of the single %w in format, or
-// -1 without one. It rejects verbs whose output the host values would
-// change: %T, %p and %#v print Go types, and %w only works in Errorf.
-func wrappedOperand(format string) int {
-	wrap, operand := -1, 0
+// operandVerbs returns the verb of each operand in format, with '*' for a
+// width or precision operand. It rejects verbs whose output the host
+// values would change: %T, %p and %#v print Go types, and fmt.Errorf
+// supports a single plain %w.
+func operandVerbs(format string) []byte {
+	var verbs []byte
+	wrap := false
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
@@ -77,15 +101,15 @@ func wrappedOperand(format string) int {
 		start := i
 		for i < len(format) && strings.IndexByte("+-# 0123456789.*[]", format[i]) >= 0 {
 			if format[i] == '*' {
-				operand++
+				verbs = append(verbs, '*')
 			}
 			i++
 		}
 		if i == len(format) {
 			break
 		}
-		flags := format[start:i]
-		switch verb := format[i]; {
+		flags, verb := format[start:i], format[i]
+		switch {
 		case verb == '%':
 			continue
 		case strings.Contains(flags, "["):
@@ -93,12 +117,12 @@ func wrappedOperand(format string) int {
 		case verb == 'T' || verb == 'p' || verb == 'v' && strings.Contains(flags, "#"):
 			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%s%c", flags, verb)))
 		case verb == 'w':
-			if wrap >= 0 || flags != "" {
+			if wrap || flags != "" {
 				panic(limitation("fmt.Errorf supports a single plain %w"))
 			}
-			wrap = operand
+			wrap = true
 		}
-		operand++
+		verbs = append(verbs, verb)
 	}
-	return wrap
+	return verbs
 }
