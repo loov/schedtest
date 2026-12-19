@@ -32,6 +32,10 @@ func reachable(fn *ssa.Function) map[*ssa.BasicBlock]bool {
 		for _, next := range b.Succs {
 			walk(next)
 		}
+		if fn.Recover != nil {
+			// A recovered panic resumes here from any block.
+			walk(fn.Recover)
+		}
 	}
 	if len(fn.Blocks) > 0 {
 		walk(fn.Blocks[0])

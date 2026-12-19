@@ -203,7 +203,7 @@ execute.
   matches only itself. Custom matching and unwrap methods are outside
   this subset. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`
   satisfy `net.Error`, and their `Timeout` and `Temporary` return true.
-  Keep invariants read-only. A panic ends the path.
+  Keep invariants read-only. An unrecovered panic ends the path.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
   same limit per actor stack. An actor can run 1,048,576 instructions
   between scheduling points and nest 128 calls. Exceeding a limit fails
@@ -220,8 +220,12 @@ reproducible failure. Panics in the scenario remain a `Fault`.
 The model supports `strconv.Itoa`, `strconv.FormatBool`,
 `strings.Contains` and `strings.ToLower`. A `syscall.Errno` works as an
 error, with its `Error` text, `errors.Is` and `errors.As`.
-Floating-point and complex arithmetic, arbitrary external calls and
-panic recovery are outside this subset. Use the [native runner](goroutines.md)
+A deferred function can `recover` a value passed to `panic`. The
+function that deferred it then returns normally, and `sync.Once.Do`,
+`OnceFunc`, `OnceValue` and `OnceValues` treat a panicking callback as
+Go does. Runtime errors, such as a nil dereference or an index out of
+range, cannot be recovered and end the path. Floating-point and complex
+arithmetic and arbitrary external calls are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.
 

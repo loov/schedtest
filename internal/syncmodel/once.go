@@ -2,17 +2,32 @@
 // interpreter runs in place of the originals. The interpreter loads this
 // file as source, so it may only use what the model supports. It builds as
 // an ordinary package so that the compiler checks it.
-//
-// A panic in the callback fails the actor, so unlike Go these versions
-// never need to repeat the panic to later callers.
 package syncmodel
 
 import "sync"
 
-// OnceFunc runs in place of sync.OnceFunc.
+// OnceFunc runs in place of sync.OnceFunc. As in Go, a panic in f
+// repeats for every call.
 func OnceFunc(f func()) func() {
 	var once sync.Once
-	return func() { once.Do(f) }
+	var valid bool
+	var p any
+	g := func() {
+		defer func() {
+			p = recover()
+			if !valid {
+				panic(p)
+			}
+		}()
+		f()
+		valid = true
+	}
+	return func() {
+		once.Do(g)
+		if !valid {
+			panic(p)
+		}
+	}
 }
 
 // ValueFunc carries the type argument of sync.OnceValue. The model has no
@@ -22,10 +37,10 @@ type ValueFunc[T any] func() T
 
 // Once runs in place of sync.OnceValue.
 func (f ValueFunc[T]) Once() func() T {
-	var once sync.Once
 	var value T
+	g := OnceFunc(func() { value = f() })
 	return func() T {
-		once.Do(func() { value = f() })
+		g()
 		return value
 	}
 }
@@ -35,11 +50,11 @@ type ValuesFunc[T1, T2 any] func() (T1, T2)
 
 // Once runs in place of sync.OnceValues.
 func (f ValuesFunc[T1, T2]) Once() func() (T1, T2) {
-	var once sync.Once
 	var v1 T1
 	var v2 T2
+	g := OnceFunc(func() { v1, v2 = f() })
 	return func() (T1, T2) {
-		once.Do(func() { v1, v2 = f() })
+		g()
 		return v1, v2
 	}
 }

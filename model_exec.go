@@ -410,6 +410,12 @@ func (v *Executor) run() {
 	defer v.recoverFailure()
 	for steps := 0; len(v.t.frames) > 0; steps++ {
 		f := v.t.top()
+		if f.unwind != 0 {
+			if v.unwind(f) {
+				return
+			}
+			continue
+		}
 		if !v.reference {
 			// Fast instructions cannot push or pop frames. Stay on this
 			// frame until an SSA instruction takes over or the actor parks.
@@ -574,41 +580,11 @@ func (v *Executor) stepSSA(f *frame) bool {
 		}
 		f.pc++
 	case *ssa.RunDefers:
-		n := len(f.defers)
-		if n == 0 {
+		if len(f.defers) == 0 {
 			f.pc++
 			return false
 		}
-		d := v.values[f.defers[n-1]]
-		switch d[0] {
-		case deferredTimer:
-			v.clock(v.text[d[2]], d[1:2])
-		case deferredAtomic:
-			if _, parked := v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1]); parked {
-				return true
-			}
-		case deferredLock:
-			if v.lock(d[1]) {
-				return true
-			}
-		case deferredClose:
-			v.closeChannel(d[1])
-		case deferredCancel:
-			v.cancel(d[1], d[2])
-		case deferredRelease:
-			v.release(v.text[d[2]], d[1])
-		case deferredUnlock:
-			v.unlock(d[1])
-		default:
-			f.defers = f.defers[:n-1]
-			if v.stopFunc(d[0]) {
-				v.stopContext(d[0])
-				return false
-			}
-			v.invoke(d[0], d[1:]...)
-			return false
-		}
-		f.defers = f.defers[:n-1]
+		return v.runDefer(f)
 	case *ssa.Return:
 		var x int64
 		if len(i.Results) == 1 {
@@ -624,7 +600,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 			return true
 		}
 		caller := v.t.top()
-		if call, ok := caller.code[caller.pc].(*ssa.Call); ok {
+		if call, ok := caller.code[caller.pc].(*ssa.Call); ok && caller.unwind == 0 {
 			if caller.ops[caller.pc].call == "sync.Once.Do" {
 				v.Store(v.eval(call.Call.Args[0]), 2)
 			}
@@ -632,7 +608,11 @@ func (v *Executor) stepSSA(f *frame) bool {
 			caller.pc++
 		}
 	case *ssa.Panic:
-		panic("panic: " + v.panicText(i.X))
+		text := "panic: " + v.panicText(i.X)
+		if !v.recovers {
+			panic(text)
+		}
+		f.unwind, f.panicValue, f.panicText = panicking, v.eval(i.X), v.str(v.t.site()+": "+text)
 	default:
 		value, ok := ins.(ssa.Value)
 		if !ok {
@@ -645,29 +625,138 @@ func (v *Executor) stepSSA(f *frame) bool {
 	return false
 }
 
+// runDefer runs the last deferred call of f and reports whether the actor
+// parked. A deferred function runs in a frame of its own.
+func (v *Executor) runDefer(f *frame) bool {
+	n := len(f.defers)
+	d := v.values[f.defers[n-1]]
+	switch d[0] {
+	case deferredTimer:
+		v.clock(v.text[d[2]], d[1:2])
+	case deferredAtomic:
+		if _, parked := v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1]); parked {
+			return true
+		}
+	case deferredLock:
+		if v.lock(d[1]) {
+			return true
+		}
+	case deferredClose:
+		v.closeChannel(d[1])
+	case deferredCancel:
+		v.cancel(d[1], d[2])
+	case deferredRelease:
+		v.release(v.text[d[2]], d[1])
+	case deferredUnlock:
+		v.unlock(d[1])
+	default:
+		f.defers = f.defers[:n-1]
+		if v.stopFunc(d[0]) {
+			v.stopContext(d[0])
+			return false
+		}
+		v.invoke(d[0], d[1:]...)
+		return false
+	}
+	f.defers = f.defers[:n-1]
+	return false
+}
+
+// unwinding says why a frame runs its deferred calls outside RunDefers.
+type unwinding uint8
+
+const (
+	panicking unwinding = 1 + iota
+	recovered           // a deferred call recovered the panic
+	exiting             // runtime.Goexit
+)
+
+// unwind runs the next deferred call of a frame that panicked or exited
+// and reports whether the actor stopped. Once the frame has no deferred
+// calls left, a recovered frame returns through its Recover block, and
+// otherwise the frame passes the panic or exit on to its caller.
+func (v *Executor) unwind(f *frame) bool {
+	if len(f.defers) > 0 {
+		return v.runDefer(f)
+	}
+	switch f.unwind {
+	case recovered:
+		f.unwind, f.panicValue, f.panicText = 0, 0, 0
+		f.pc = f.start[f.fn.Recover]
+		return false
+	case panicking:
+		if len(v.t.frames) == 1 {
+			v.failure = v.text[f.panicText]
+			return true
+		}
+	case exiting:
+		if len(v.t.frames) == 1 {
+			v.t.stack = v.t.stack[:f.base]
+			v.t.frames = v.t.frames[:0]
+			v.result = 0
+			return true
+		}
+	}
+	unwind, value, text := f.unwind, f.panicValue, f.panicText
+	v.t.stack = v.t.stack[:f.base]
+	v.t.frames = v.t.frames[:len(v.t.frames)-1]
+	caller := v.t.top()
+	if caller.ops[caller.pc].call == "sync.Once.Do" {
+		// Do counts a panicking call as done.
+		v.Store(v.eval(caller.code[caller.pc].(*ssa.Call).Call.Args[0]), 2)
+	}
+	caller.unwind, caller.panicValue, caller.panicText = unwind, value, text
+	return false
+}
+
+// recover stops the panic of the frame that called the running deferred
+// function and returns its value. Go returns nil anywhere else.
+func (v *Executor) recover() int64 {
+	n := len(v.t.frames)
+	if n < 2 || v.t.frames[n-2].unwind != panicking {
+		return 0
+	}
+	p := &v.t.frames[n-2]
+	value := p.panicValue
+	p.unwind, p.panicValue, p.panicText = recovered, 0, 0
+	return value
+}
+
 // panicText formats a panic value as Go prints it for strings, integers,
 // booleans and modeled errors, and falls back to the SSA operand.
 func (v *Executor) panicText(x ssa.Value) string {
-	switch x := x.(type) {
-	case *ssa.MakeInterface:
-		w := v.eval(x.X)
-		switch t := x.X.Type(); {
-		case isText(t):
-			return v.text[w]
-		case hasInfo(t, types.IsUnsigned):
-			return strconv.FormatUint(uint64(w), 10)
-		case hasInfo(t, types.IsInteger):
-			return strconv.FormatInt(w, 10)
-		case hasInfo(t, types.IsBoolean):
-			return strconv.FormatBool(w != 0)
-		}
-	case *ssa.ChangeInterface:
-		w := v.eval(x.X)
-		if types.Identical(x.X.Type(), errorType) && v.builtinError(w) {
-			return v.errorText(w)
-		}
+	w, t := v.eval(x), x.Type()
+	if m, ok := x.(*ssa.MakeInterface); ok {
+		w, t = v.eval(m.X), m.X.Type()
+	}
+	if text, ok := v.formatWord(w, t); ok {
+		return text
 	}
 	return x.String()
+}
+
+// formatWord formats a string, integer, boolean or modeled error word of
+// type t, looking through interface boxes.
+func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
+	switch {
+	case types.IsInterface(t):
+		if v.builtinError(w) {
+			return v.errorText(w), true
+		}
+		if kindOf(w) == wordBox {
+			box := v.values[-stackBase-w]
+			return v.formatWord(box[1], v.tables[box[0]-1].typ)
+		}
+	case isText(t):
+		return v.text[w], true
+	case hasInfo(t, types.IsUnsigned):
+		return strconv.FormatUint(uint64(w), 10), true
+	case hasInfo(t, types.IsInteger):
+		return strconv.FormatInt(w, 10), true
+	case hasInfo(t, types.IsBoolean):
+		return strconv.FormatBool(w != 0), true
+	}
+	return "", false
 }
 
 // value evaluates an SSA instruction that produces a register value.

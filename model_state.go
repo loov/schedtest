@@ -166,6 +166,14 @@ type frame struct {
 	defers []int64
 	base   int
 	locals []object
+	// unwind is set while the frame runs its deferred calls because of a
+	// panic or runtime.Goexit, see Executor.unwind.
+	unwind unwinding
+	// panicValue is the value recover returns while unwind is panicking.
+	panicValue int64
+	// panicText is the string ID of the failure an unrecovered panic
+	// reports.
+	panicText int64
 }
 
 // clone copies the stack and expands any saved registers for execution.
@@ -227,7 +235,11 @@ func (p *program) save(t *thread) {
 		defers := p.pack(f.defers...)
 		f.regs = p.values[regs]
 		f.defers = p.values[defers]
-		key = append(key, f.id, int64(f.pc), int64(f.base), p.saveLocals(f), regs, defers)
+		var unwind int64
+		if f.unwind != 0 {
+			unwind = p.pack(int64(f.unwind), f.panicValue, f.panicText)
+		}
+		key = append(key, f.id, int64(f.pc), int64(f.base), p.saveLocals(f), regs, defers, unwind)
 	}
 	t.frameID = p.pack(key...)
 	p.frameKey = key

@@ -48,6 +48,7 @@ type analysis struct {
 	yields       map[*ssa.Function]bool
 	reject       map[*ssa.Function]string
 	replacements map[*ssa.Function]*ssa.Function
+	recovers     bool // the scenario can call recover, so panics unwind
 }
 
 // analyze follows function operands as well as direct calls to find actors,
@@ -91,6 +92,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
 				}
 				if call, ok := ins.(ssa.CallInstruction); ok {
+					if b, ok := call.Common().Value.(*ssa.Builtin); ok && b.Name() == "recover" {
+						a.recovers = true
+					}
 					_, spawn := ins.(*ssa.Go)
 					name := intrinsic(call.Common().StaticCallee())
 					if spawn || name == "sync.WaitGroup.Go" || name == "context.AfterFunc" {
@@ -299,6 +303,22 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		visit(a.invariant, nil)
 	}
 	issues = append(issues, a.resolveMethods(root, visit)...)
+	if a.recovers {
+		// recover returns the panic value, so box values that only a
+		// panic uses.
+		for _, fn := range a.functions {
+			for _, block := range fn.Blocks {
+				for _, ins := range block.Instrs {
+					if p, ok := ins.(*ssa.Panic); ok {
+						if box, ok := p.X.(*ssa.MakeInterface); ok && a.box[box] == 0 {
+							a.hasBacking = true
+							a.box[box] = a.table(box.X.Type())
+						}
+					}
+				}
+			}
+		}
+	}
 	for _, key := range cfg.Yield {
 		if !used[key] {
 			issues = append(issues, "unused yield for "+key)
@@ -436,7 +456,7 @@ func unsupported(ins ssa.Instruction) string {
 				return "unsupported deferred builtin " + b.Name()
 			}
 			switch b.Name() {
-			case "Slice", "SliceData", "StringData", "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max", "ssa:wrapnilchk":
+			case "Slice", "SliceData", "StringData", "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max", "ssa:wrapnilchk", "recover":
 			default:
 				return "unsupported builtin " + b.Name()
 			}
