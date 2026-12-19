@@ -84,6 +84,8 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 	// same method stay intrinsics.
 	if impl := lockerMethod(target); impl != nil {
 		target = impl
+	} else if impl := libModel(target); impl != nil {
+		target = impl
 	}
 	d.methods[c.Method.Id()] = target
 	if intrinsic(target) == "syscall.Errno.Error" {

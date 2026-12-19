@@ -98,18 +98,45 @@ func (l *loader) loadSyncModel() error {
 	return err
 }
 
-// libModel returns the function that runs in place of a sync function
-// that returns a closure, or nil.
+// libModel returns the function from libmodel that runs in place of a
+// standard library function, or nil.
 func libModel(fn *ssa.Function) *ssa.Function {
 	base := fn
 	if orig := fn.Origin(); orig != nil {
 		base = orig
 	}
-	if base.Pkg == nil || base.Pkg.Pkg.Path() != "sync" {
+	if base.Pkg == nil {
 		return nil
 	}
 	model := fn.Prog.ImportedPackage(libModelPath)
 	if model == nil {
+		return nil
+	}
+	method := func(typ types.Type, name string) *ssa.Function {
+		return fn.Prog.MethodValue(types.NewMethodSet(typ).Lookup(model.Pkg, name))
+	}
+	instance := func(carrier string, args []types.Type) types.Type {
+		typ, err := types.Instantiate(nil, model.Pkg.Scope().Lookup(carrier).Type(), args, true)
+		if err != nil {
+			panic(err)
+		}
+		return typ
+	}
+	switch base.Pkg.Pkg.Path() {
+	case "strings":
+		if r := base.Signature.Recv(); r != nil {
+			if ptr, ok := r.Type().(*types.Pointer); ok && types.Unalias(ptr.Elem()).(*types.Named).Obj().Name() == "Builder" {
+				return method(types.NewPointer(model.Pkg.Scope().Lookup("Builder").Type()), base.Name())
+			}
+		}
+		return nil
+	case "maps":
+		if base.Name() == "Clone" {
+			return method(instance("Map", fn.TypeArgs()[1:]), "Clone")
+		}
+		return nil
+	case "sync":
+	default:
 		return nil
 	}
 	if r := base.Signature.Recv(); r != nil {
@@ -120,8 +147,7 @@ func libModel(fn *ssa.Function) *ssa.Function {
 		if !ok || special(ptr.Elem()) != "sync.Map" {
 			return nil
 		}
-		typ := types.NewPointer(model.Pkg.Scope().Lookup("Map").Type())
-		return fn.Prog.MethodValue(types.NewMethodSet(typ).Lookup(model.Pkg, base.Name()))
+		return method(types.NewPointer(model.Pkg.Scope().Lookup("SyncMap").Type()), base.Name())
 	}
 	var carrier string
 	switch base.Name() {
@@ -134,11 +160,7 @@ func libModel(fn *ssa.Function) *ssa.Function {
 	default:
 		return nil
 	}
-	typ, err := types.Instantiate(nil, model.Pkg.Scope().Lookup(carrier).Type(), fn.TypeArgs(), true)
-	if err != nil {
-		panic(err)
-	}
-	return fn.Prog.MethodValue(types.NewMethodSet(typ).Lookup(model.Pkg, "Once"))
+	return method(instance(carrier, fn.TypeArgs()), "Once")
 }
 
 // sourceLibrary lists standard packages written in plain Go that the
