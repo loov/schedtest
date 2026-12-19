@@ -135,6 +135,36 @@ func queuedWriters(s *schedtest.Scenario) {
 	})
 }
 
+// tryBehindWriter tries a read lock while a reader holds the lock and a
+// writer may be queued behind it. Go's TryRLock fails once the writer has
+// announced itself, so the attempt can fail before the reader releases.
+// TryLock fails while anyone holds or awaits the lock. The reader steps
+// while it holds the lock, so only the model runs it.
+func tryBehindWriter(s *schedtest.Scenario) {
+	var mu sync.RWMutex
+	mu.RLock()
+	s.Go("reader", func(a *schedtest.Actor) {
+		a.Step("out/released")
+		mu.RUnlock()
+	})
+	s.Go("writer", func(*schedtest.Actor) {
+		mu.Lock()
+		mu.Unlock()
+	})
+	s.Go("try", func(a *schedtest.Actor) {
+		if mu.TryRLock() {
+			mu.RUnlock()
+			a.Step("out/read")
+		} else {
+			a.Step("out/noread")
+		}
+		if mu.TryLock() {
+			mu.Unlock()
+			a.Step("out/write")
+		}
+	})
+}
+
 // stoppedTicker stops a ticker that has a tick waiting in its channel. Since
 // Go 1.23, Stop discards the tick. Native runs cannot sleep inside an actor,
 // so only the model runs it.
@@ -164,6 +194,10 @@ func TestSemantics(t *testing.T) {
 		"fused writer":   {fusedWriter, true, []string{"", "read0 ", "read1 "}},
 		"stopped ticker": {stoppedTicker, false, []string{"empty "}},
 		"queued writers": {queuedWriters, false, []string{"read0 ", "read1 ", "read2 "}},
+		"try behind writer": {tryBehindWriter, false, []string{
+			"read released ", "noread released ", "released read ", "released noread ", "noread released write ",
+			"read released write ", "released read write ", "released noread write ",
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := outcomes(t, tc.setup, tc.native)

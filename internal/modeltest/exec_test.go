@@ -220,14 +220,6 @@ func TestUnmodeledLibraryCall(t *testing.T) {
 		"Actor.Await": func(s *schedtest.Scenario) {
 			s.Go("await", func(a *schedtest.Actor) { a.Await("wait", func() int { return 1 }) })
 		},
-		"sync.RWMutex.TryLock": func(s *schedtest.Scenario) {
-			var mu sync.RWMutex
-			s.Go("try", func(a *schedtest.Actor) {
-				if mu.TryLock() {
-					a.Step("locked")
-				}
-			})
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, err := schedtest.Compile(setup)
