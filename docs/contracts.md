@@ -1,8 +1,8 @@
 # Contracts in the implementation
 
-Status: the interpreter checks `requires` and `ensures` and runs the
-lock state methods. The rest is design, and the [plan](#plan) lists
-the order it will land in.
+Status: the interpreter checks `requires`, `ensures` and `assert` and
+runs the lock state methods. The rest is design, and the [plan](#plan)
+lists the order it will land in.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The interpreter checks them in
@@ -213,7 +213,9 @@ counts as an acquisition.
 2. The lock state methods. Done. Tracking holders keeps lock owners
    in the saved state, so the interpreter does it only when a contract
    calls `Held` or `RHeld`.
-3. `assert` statements.
+3. `assert` statements. Done. The Go compiler sees an assert as a
+   comment, so a variable that only an assert reads is still "declared
+   and not used".
 4. `old` and named results.
 5. `invariant` on types.
 6. Rejecting a function-level `ensures` that reads lock-guarded fields.

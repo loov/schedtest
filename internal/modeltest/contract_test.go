@@ -254,3 +254,74 @@ func TestLockStateFailures(t *testing.T) {
 		})
 	}
 }
+
+// take checks that the queue is not empty before reading from it.
+func (q *boundedQueue) take() (v int) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	//schedtest:assert len(q.items) > 0 && q.mu.Held()
+	v = q.items[0]
+	q.items = q.items[1:]
+	switch {
+	case v < 0:
+		//schedtest:assert v < 0
+		return 0
+	}
+	return v
+}
+
+// TestAssert checks asserts in a method, a case clause and an actor.
+func TestAssert(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		q := &boundedQueue{limit: 2}
+		s.Go("a", func(*schedtest.Actor) {
+			n, ok := q.put(1)
+			//schedtest:assert !ok || n <= 1
+			if ok && n >= 0 {
+				q.take()
+			}
+		})
+		s.Go("b", func(*schedtest.Actor) { q.put(-0) })
+	}, schedtest.Options{})
+
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		q := &boundedQueue{limit: 1}
+		s.Go("a", func(*schedtest.Actor) { q.take() })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "boundedQueue.take assert len(q.items) > 0 && q.mu.Held()"
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want %q, got %v", want, err)
+	}
+}
+
+// TestAssertLoadErrors checks where an assert cannot stand.
+func TestAssertLoadErrors(t *testing.T) {
+	src, err := os.ReadFile("contract_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const take = "\tv = q.items" + "[0]\n"
+	for _, tt := range []struct{ before, after, want string }{
+		{take, "\tv = q.items[0] //schedtest:assert v > 0\n", "schedtest:assert must be on its own line"},
+		{take, "\tv = q.items[min(0,\n\t//schedtest:assert v > 0\n\t0)]\n", "schedtest:assert must be a statement of its own"},
+		{"\t\treturn " + "0\n", "\t\treturn 0\n\t\t//schedtest:assert v > 0\n", "schedtest:assert after return never runs"},
+		{"// take checks" + " that", "//schedtest:assert true\n//", "schedtest:assert belongs inside a function body"},
+		{"\tswitch " + "{\n", "\tswitch {\n\t//schedtest:assert true\n", "schedtest:assert must be a statement of its own"},
+		{"type lockStats" + " struct {", "//schedtest:assert true\n\ntype lockStats struct {", "schedtest:assert belongs inside a function body"},
+	} {
+		changed := strings.Replace(string(src), tt.before, tt.after, 1)
+		if changed == string(src) {
+			t.Fatalf("%q not found", tt.before)
+		}
+		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"contract_test.go": []byte(changed)}}
+		_, err := cfg.Compile(func(s *schedtest.Scenario) {
+			s.Go("a", func(*schedtest.Actor) { clamp(1) })
+		})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
+		}
+	}
+}
