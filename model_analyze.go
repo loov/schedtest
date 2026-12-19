@@ -108,9 +108,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				}
 				if m, ok := ins.(*ssa.MakeMap); ok {
 					a.hasBacking = true
-					key, ok := m.Type().Underlying().(*types.Map).Key().Underlying().(*types.Basic)
-					if !ok || key.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
-						report("map keys must be integers, strings or booleans")
+					if keyKinds(m.Type().Underlying().(*types.Map).Key()) == nil {
+						report("map keys must be booleans, integers, strings or structs and arrays of them")
 					}
 				}
 				if box, ok := ins.(*ssa.MakeInterface); ok && !mutexLocker(box) && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {
