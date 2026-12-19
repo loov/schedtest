@@ -170,7 +170,8 @@ func writeRegion(b *bytes.Buffer, prefix string, f *function) {
 			fmt.Fprintf(&flush, "R[%d]=r%d\n", i, i)
 		}
 	}
-	b.WriteString("var t [8]int64\n_ = t\nswitch *pc{\n")
+	// pg caches the heap page of the last Load, see Executor.ReadPage.
+	b.WriteString("var t [8]int64\n_ = t\nvar pg *[16]int64\npi := ^uint64(0)\n_, _ = pg, pi\nswitch *pc{\n")
 	for pc, op := range f.fast {
 		if inRegion(op) {
 			fmt.Fprintf(b, "case %d: goto L%d\n", pc, pc)
@@ -233,10 +234,19 @@ func writeRegion(b *bytes.Buffer, prefix string, f *function) {
 			case token.QUO, token.REM, token.SHL, token.SHR:
 				fmt.Fprintf(b, "*pc=%d\n", pc)
 			}
-		case loadWord, storeWord, sliceAddress:
-			fmt.Fprintf(b, "*pc=%d\n", pc)
+		case loadWord:
+			x, dst := operand(op.x), operand(op.dst)
+			fmt.Fprintf(b, "if uint64(%s)>>4==pi{%s=pg[%s&15]}else{*pc=%d\n%s=e.Load(%s)\npg,pi=e.ReadPage(%s)}\n", x, dst, x, pc, dst, x, x)
+		case storeWord:
+			// The store can copy the cached page, so drop it.
+			fmt.Fprintf(b, "*pc=%d\ne.Store(%s,%s)\npi=^uint64(0)\n", pc, operand(op.x), operand(op.y))
+		case sliceAddress:
+			id, j, dst := operand(op.x), operand(op.y), operand(op.dst)
+			fmt.Fprintf(b, "{sb,sn:=e.Slice(%s)\nif uint64(%s)>=uint64(sn){*pc=%d\ne.Index(%s,%s,%d)}\n%s=sb+%s*%d}\n", id, j, pc, id, j, op.aux, dst, j, op.aux)
 		}
-		if op.kind != address && op.kind != fieldLoad {
+		switch op.kind {
+		case address, fieldLoad, loadWord, storeWord, sliceAddress:
+		default:
 			writeStatement(b, op)
 		}
 		if pc+1 >= len(f.fast) || !inRegion(f.fast[pc+1]) {
