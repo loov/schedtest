@@ -84,6 +84,9 @@ var intrinsics = map[string]intrinsicUse{
 	"errors.Is":           needsBacking,
 	"errors.As":           needsBacking,
 	"fmt.Errorf":          needsBacking,
+	"fmt.Sprintf":         0,
+	"fmt.Sprint":          0,
+	"fmt.Sprintln":        0,
 
 	"context.Background":        needsBacking | needsGuard | needsContexts,
 	"context.TODO":              needsBacking | needsGuard | needsContexts,
@@ -215,7 +218,7 @@ func intrinsicName(fn *ssa.Function) string {
 	if pkg == "strings" && stringFunctions["strings."+fn.Name()] != nil {
 		return pkg + "." + fn.Name()
 	}
-	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && fn.Name() == "Errorf" {
+	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && (fn.Name() == "Errorf" || fn.Name() == "Sprintf" || fn.Name() == "Sprint" || fn.Name() == "Sprintln") {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "strconv" && (fn.Name() == "Itoa" || fn.Name() == "FormatBool") {
@@ -743,8 +746,17 @@ func (v *Executor) call(i *ssa.Call) bool {
 			}
 		}
 		return done(0)
-	case "errors.Join", "fmt.Errorf":
-		return done(v.combineErrors(name, c.Args))
+	case "errors.Join":
+		return done(v.joinErrors(c.Args))
+	case "fmt.Errorf":
+		return done(v.errorf(c.Args))
+	case "fmt.Sprintf":
+		text, _ := v.sprintf(v.text[a[0]], c.Args[1], false)
+		return done(v.str(text))
+	case "fmt.Sprint":
+		return done(v.str(fmt.Sprint(v.formatArgs(c.Args[0])...)))
+	case "fmt.Sprintln":
+		return done(v.str(fmt.Sprintln(v.formatArgs(c.Args[0])...)))
 	case "context.Background":
 		return done(backgroundContext)
 	case "context.TODO":
