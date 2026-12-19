@@ -67,7 +67,7 @@ type program struct {
 	views         [2]snapshotView
 	recent        int
 	pages         pageIndex
-	blocks        []page
+	blocks        pageStore
 	spareWrites   *pageWrites
 	transitions   []transitionCheck
 	predicates    map[string]int64

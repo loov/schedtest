@@ -51,22 +51,22 @@ func (s *image) discardWrites() {
 func (p *program) intern(data page) int64 {
 	t := &p.pages
 	if t.count >= len(t.slots)/4*3 {
-		t.grow(p.blocks)
+		t.grow()
 	}
 	hash := uint32(maphash.Comparable(pageSeed, data)) | 1
 	mask := len(t.slots) - 1
 	i := int(hash) & mask
 	for ; t.slots[i].hash != 0; i = (i + 1) & mask {
-		if t.slots[i].hash == hash && p.blocks[t.slots[i].id] == data {
+		if t.slots[i].hash == hash && *p.blocks.at(int64(t.slots[i].id)) == data {
 			return int64(t.slots[i].id)
 		}
 	}
-	id := len(p.blocks)
+	id := p.blocks.len()
 	if uint32(id) != uint32(int64(id)) || id > math.MaxUint32 {
 		panic("too many model pages")
 	}
 	p.retained += int64(reflect.TypeFor[page]().Size()) + 8
-	p.blocks = append(p.blocks, data)
+	p.blocks.add(data)
 	t.slots[i] = pageSlot{hash, uint32(id)}
 	t.count++
 	return int64(id)
@@ -86,7 +86,7 @@ type pageSlot struct {
 	id   uint32
 }
 
-func (t *pageIndex) grow(blocks []page) {
+func (t *pageIndex) grow() {
 	old := t.slots
 	t.slots = make([]pageSlot, max(16, 2*len(old)))
 	mask := len(t.slots) - 1
@@ -108,7 +108,7 @@ func (s *image) pageAt(addr int64) *page {
 		if s.writes != nil && s.writes.hasFirst {
 			return &s.writes.first
 		}
-		return &s.blocks[s.first]
+		return s.blocks.at(s.first)
 	}
 	if w := s.writes; w != nil && addr>>pageShift < int64(len(w.dirty)) {
 		if b := w.dirty[addr>>pageShift]; b != nil {
@@ -117,13 +117,13 @@ func (s *image) pageAt(addr int64) *page {
 	}
 	// Pages above the current root read as zero.
 	if addr>>(s.shift+pageShift) != 0 {
-		return &s.blocks[0]
+		return s.blocks.at(0)
 	}
 	id := s.root
 	for shift := s.shift; shift > 0 && id != 0; shift -= pageShift {
-		id = s.blocks[id][addr>>shift&15]
+		id = s.blocks.at(id)[addr>>shift&15]
 	}
-	return &s.blocks[id]
+	return s.blocks.at(id)
 }
 
 // load reads a word from the active flat or paged heap.
@@ -148,10 +148,10 @@ func (s *image) store(addr, x int64) {
 	w := s.beginWrites()
 	if addr < 16 {
 		if !w.hasFirst {
-			if s.blocks[s.first][addr] == x {
+			if s.blocks.at(s.first)[addr] == x {
 				return
 			}
-			w.first = s.blocks[s.first]
+			w.first = *s.blocks.at(s.first)
 			w.hasFirst = true
 		}
 		w.first[addr] = x
@@ -223,7 +223,7 @@ func (s *image) replace(id int64, shift int, addresses []int64) int64 {
 	if shift == 0 {
 		return s.intern(*s.writes.dirty[addresses[0]>>pageShift])
 	}
-	parent := s.blocks[id]
+	parent := *s.blocks.at(id)
 	for len(addresses) > 0 {
 		i := addresses[0] >> shift & 15
 		end := 1
@@ -265,8 +265,8 @@ func (s *image) commitPages() {
 		}
 		s.root = s.replace(s.root, int(s.shift), addresses)
 		for s.shift > pageShift {
-			parent := &s.blocks[s.root]
-			if !slices.Equal(parent[1:], s.blocks[0][1:]) {
+			parent := s.blocks.at(s.root)
+			if !slices.Equal(parent[1:], s.blocks.at(0)[1:]) {
 				break
 			}
 			s.root = parent[0]
@@ -315,4 +315,27 @@ func (s *image) record() ModelState {
 	id := ModelState(len(s.copies))
 	s.copies = append(s.copies, s)
 	return id
+}
+
+// pageStore holds interned pages in fixed chunks, so growing it never
+// copies the pages already stored.
+type pageStore [][]page
+
+const pageChunk = 4096
+
+func (b pageStore) at(id int64) *page { return &b[id/pageChunk][id%pageChunk] }
+
+func (b pageStore) len() int {
+	if len(b) == 0 {
+		return 0
+	}
+	return (len(b)-1)*pageChunk + len(b[len(b)-1])
+}
+
+func (b *pageStore) add(data page) {
+	if n := len(*b); n == 0 || len((*b)[n-1]) == pageChunk {
+		*b = append(*b, make([]page, 0, pageChunk))
+	}
+	last := &(*b)[len(*b)-1]
+	*last = append(*last, data)
 }
