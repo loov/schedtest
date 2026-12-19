@@ -3,6 +3,7 @@ package schedtest
 import (
 	"errors"
 	"fmt"
+	"math/bits"
 	"reflect"
 	"slices"
 	"testing"
@@ -78,12 +79,18 @@ type Machine[Snapshot comparable] struct {
 	stateID        func(Snapshot) uint32
 	instance       uint64 // distinguishes machines whose state IDs are local
 	walkFactory    func(Machine[Snapshot]) Machine[Snapshot]
-	entry          func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
-	startTogether  func() bool
-	startConflict  func() bool
-	forkWalk       func(Snapshot) Machine[Snapshot]
-	leave          func(Snapshot)
-	storage        func() (int64, int64, int64)
+	// stepAccess returns the accesses of the last Resume and whether its
+	// collection moved objects, while recordAccess(true) is in effect.
+	// Partial order reduction uses it instead of Access for steps the
+	// search runs anyway.
+	recordAccess  func(bool)
+	stepAccess    func() (Access, bool)
+	entry         func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
+	startTogether func() bool
+	startConflict func() bool
+	forkWalk      func(Snapshot) Machine[Snapshot]
+	leave         func(Snapshot)
+	storage       func() (int64, int64, int64)
 }
 
 // Search explores m and fails t on the first error. By default it copies
@@ -114,9 +121,13 @@ type traversal[S comparable] struct {
 	seen     map[S]struct{}
 	ids      stateIDs
 	sleeps   map[S]uint64
-	prefix   []Choice
-	path     []Choice
-	tracing  bool
+	// sleepAccess holds, by path depth, the accesses of each sleeping or
+	// explored actor when the machine records them from real steps.
+	sleepAccess [][64]Access
+	stepAccess  bool
+	prefix      []Choice
+	path        []Choice
+	tracing     bool
 }
 
 // Explore runs the machine without a testing handle. Use errors.As to
@@ -204,6 +215,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 	}
 	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts}
+	if opts.Reduction == ReductionPartialOrder && m.stepAccess != nil && opts.Workers <= 1 && !opts.Symmetry {
+		x.stepAccess = true
+		m.recordAccess(true)
+		defer m.recordAccess(false)
+	}
 	// Only walk, parallel and progress call claim. Replay, DPOR, budgets
 	// and compact search keep their own records.
 	switch {
@@ -511,6 +527,7 @@ func (x *traversal[S]) finish() {
 // false result without an error means the search stopped early.
 func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 	leaf := true
+	depth := len(x.path)
 	for actor := 0; actor <= x.machine.Actors; actor++ {
 		var c Choice
 		var count int
@@ -544,7 +561,13 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			continue
 		}
 		var independent, probe uint64
-		if x.opts.Reduction == ReductionPartialOrder && c.Actor >= 0 {
+		earlier := sleep
+		var union Access
+		if x.stepAccess {
+			for len(x.sleepAccess) <= depth+1 {
+				x.sleepAccess = append(x.sleepAccess, [64]Access{})
+			}
+		} else if x.opts.Reduction == ReductionPartialOrder && c.Actor >= 0 {
 			independent, probe = sleepSet(state, actor, sleep, x.machine.Access)
 		} else if x.opts.Reduction == ReductionDynamicOrder {
 			probe = sleep
@@ -567,6 +590,11 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 			// A clock advance can enable several callbacks. Explore it
 			// after every prefix and wake all sleeping alternatives.
 			child := independent
+			if x.stepAccess {
+				a, moved := x.machine.stepAccess()
+				union = union.merge(a)
+				child, probe = x.stepSleep(depth, c.Actor, earlier, a, moved)
+			}
 			if probe != 0 {
 				child |= x.machine.dynamicSleep(state, next, c, probe)
 			}
@@ -575,6 +603,12 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				key = x.machine.Canonical(next)
 			}
 			pending, known := x.claim(key, child)
+			if x.stepAccess && !known {
+				for e := pending; e != 0; e &= e - 1 {
+					i := bits.TrailingZeros64(e)
+					x.sleepAccess[depth+1][i] = x.sleepAccess[depth][i]
+				}
+			}
 			if known {
 				x.finish()
 			} else if x.pool == nil || !x.fork(next, pending) {
@@ -586,6 +620,12 @@ func (x *traversal[S]) visit(state S, sleep uint64) (bool, error) {
 				x.machine.leave(next)
 			}
 			x.path = x.path[:len(x.path)-1]
+		}
+		if x.stepAccess {
+			if c.Actor < 0 {
+				union = Access{Unknown: true}
+			}
+			x.sleepAccess[depth][actor] = union
 		}
 	}
 	if leaf {

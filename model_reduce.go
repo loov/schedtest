@@ -18,7 +18,33 @@ func (s *image) access(actor int) Access {
 		return Access{Unknown: true}
 	}
 	label, count := s.offer(actor)
-	t := &s.actors[actor]
+	a := s.parkedAccess(&s.actors[actor])
+	if count == 0 || a.Probe {
+		return a
+	}
+	if count > 16 {
+		return Access{Unknown: true}
+	}
+	if len(s.objects) != s.fixed {
+		return Access{Probe: true}
+	}
+	for variant := range count {
+		n := s.fork(actor)
+		n.tracking = &a
+		n.advance(Choice{Actor: actor, Variant: variant, Label: label})
+		n.discardWrites()
+		if a.Unknown || n.failure != "" {
+			return Access{Unknown: true}
+		}
+		if len(n.objects) != s.fixed {
+			return Access{Probe: true}
+		}
+	}
+	return a
+}
+
+// parkedAccess covers what a parked actor waits on before its step runs.
+func (s *image) parkedAccess(t *thread) Access {
 	var a Access
 	if t.wake > s.now {
 		a.Read |= clockBit
@@ -40,27 +66,6 @@ func (s *image) access(actor int) Access {
 			if s.load(c.addr) == 0 {
 				a.Probe = true
 			}
-		}
-	}
-	if count == 0 || a.Probe {
-		return a
-	}
-	if count > 16 {
-		return Access{Unknown: true}
-	}
-	if len(s.objects) != s.fixed {
-		return Access{Probe: true}
-	}
-	for variant := range count {
-		n := s.fork(actor)
-		n.tracking = &a
-		n.advance(Choice{Actor: actor, Variant: variant, Label: label})
-		n.discardWrites()
-		if a.Unknown || n.failure != "" {
-			return Access{Unknown: true}
-		}
-		if len(n.objects) != s.fixed {
-			return Access{Probe: true}
 		}
 	}
 	return a

@@ -493,6 +493,7 @@ func (p *program) appendRoots(dst []rootCell, base int64, t types.Type, count in
 // collect compacts reachable allocations after setup and returns the resulting
 // layout ID.
 func (s *image) collect() int64 {
+	s.moved = false
 	if len(s.objects) == s.fixed {
 		s.lastLayout, s.closed = 0, false
 		return 0
@@ -504,6 +505,7 @@ func (s *image) collect() int64 {
 	}
 	s.closed = false
 	if s.failure != "" {
+		s.moved = true
 		// A fault can leave invalid roots. Preserve the allocation order
 		// without following those roots so diagnostics can reload the state.
 		layout := s.trace.layout[:0]
@@ -637,6 +639,14 @@ func (s *image) collect() int64 {
 			if g.live[i] < obj.size {
 				start := g.forwarded[i] - s.fixedEnd
 				clear(g.data[start+g.live[i] : start+obj.size])
+			}
+		}
+		// Objects allocated in this step have no addresses that a
+		// sibling step could have recorded.
+		for i := s.fixed; i < len(s.objects); i++ {
+			if obj := s.objects[i]; obj.base < s.stepBase && g.forwarded[i] != obj.base {
+				s.moved = true
+				break
 			}
 		}
 		layout = s.pack(g.layout...)
