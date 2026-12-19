@@ -150,3 +150,114 @@ func TestRepeatedRootLayout(t *testing.T) {
 		schedtest.ModelConfig{Mode: mode}.Check(t, setup, schedtest.Options{})
 	}
 }
+
+// holder keeps two heap references in storage made during setup.
+type holder struct {
+	mu   sync.Mutex
+	a, b *int
+}
+
+// swapAndDrop allocates two objects, then only moves references between
+// root words. Each drop and swap changes what the heap keeps or the
+// canonical layout without allocating. Whether another allocation, which
+// always collects, follows a drop depends on the interleaving, so equal
+// states only merge if every root write collects.
+func swapAndDrop(s *schedtest.Scenario) {
+	h := &holder{}
+	s.Go("p", func(*schedtest.Actor) {
+		h.mu.Lock()
+		h.a = new(int)
+		h.mu.Unlock()
+		h.mu.Lock()
+		h.a = nil
+		h.mu.Unlock()
+	})
+	s.Go("q", func(*schedtest.Actor) {
+		h.mu.Lock()
+		h.b = new(int)
+		h.mu.Unlock()
+		h.mu.Lock()
+		h.a, h.b = h.b, h.a
+		h.mu.Unlock()
+		h.mu.Lock()
+		h.a, h.b = nil, nil
+		h.mu.Unlock()
+	})
+}
+
+// dropLocal keeps an object only in an actor's local variable, then lets
+// it die without a heap write. Another actor's allocation, which always
+// collects, may come before or after, so equal states only merge if the
+// collection after the drop runs.
+func dropLocal(s *schedtest.Scenario) {
+	h := &holder{}
+	n := 0
+	s.Go("local", func(*schedtest.Actor) {
+		x := new(int)
+		*x = 1
+		h.mu.Lock()
+		n += *x
+		h.mu.Unlock()
+		h.mu.Lock()
+		n++
+		h.mu.Unlock()
+	})
+	s.Go("alloc", func(*schedtest.Actor) {
+		h.mu.Lock()
+		h.b = new(int)
+		h.mu.Unlock()
+	})
+}
+
+// link is a heap object that refers to another.
+type link struct{ next *link }
+
+// dropNext unlinks an object by writing inside another heap object, which
+// changes what the heap keeps without touching a setup word.
+func dropNext(s *schedtest.Scenario) {
+	h := &holder{}
+	var head *link
+	s.Go("unlink", func(*schedtest.Actor) {
+		h.mu.Lock()
+		head = &link{next: &link{}}
+		h.mu.Unlock()
+		h.mu.Lock()
+		head.next = nil
+		h.mu.Unlock()
+	})
+	s.Go("alloc", func(*schedtest.Actor) {
+		h.mu.Lock()
+		h.b = new(int)
+		h.mu.Unlock()
+	})
+}
+
+// TestCollectWithoutAllocation checks the steps that must collect although
+// they allocate nothing: a write to a root word or inside a heap object,
+// and a step after which an actor no longer holds the only reference to
+// an object. A skipped
+// collection keeps a stale layout or garbage, which splits equal states.
+func TestCollectWithoutAllocation(t *testing.T) {
+	// Counted with a collection after every step.
+	for _, tt := range []struct {
+		name          string
+		setup         func(*schedtest.Scenario)
+		states, steps int
+	}{
+		{"root words", swapAndDrop, 23, 36},
+		{"local", dropLocal, 11, 17},
+		{"dynamic", dropNext, 11, 17},
+	} {
+		m, err := schedtest.Compile(tt.setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r, err := m.Explore(schedtest.Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.States != tt.states || r.Steps != tt.steps {
+			t.Errorf("%s: got %d states and %d steps, want %d and %d", tt.name, r.States, r.Steps, tt.states, tt.steps)
+		}
+	}
+}
