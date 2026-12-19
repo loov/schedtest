@@ -23,6 +23,10 @@ func (e *Executor) Len(id int64) int64 {
 	return e.values[id][1]
 }
 
+// NilDereference panics with the runtime error of a nil field address, which
+// the model can recover like the interpreter's own.
+func (e *Executor) NilDereference() { panic(nilDereference) }
+
 // registerBlock executes a straight-line run of instructions on the current
 // frame's registers.
 type registerBlock func(*Executor, *int, []int64, []int64)

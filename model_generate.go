@@ -88,7 +88,7 @@ func writeOp(b *bytes.Buffer, op instruction) {
 	dst, x, y := operand(op.dst), operand(op.x), operand(op.y)
 	switch op.kind {
 	case address, fieldLoad:
-		fmt.Fprintf(b, "if %s==0{panic(\"nil field address\")}\n%s=%s+%d\n", x, dst, x, op.y)
+		fmt.Fprintf(b, "if %s==0{e.NilDereference()}\n%s=%s+%d\n", x, dst, x, op.y)
 	case loadWord:
 		fmt.Fprintf(b, "%s=e.Load(%s)\n", dst, x)
 	case storeWord:
