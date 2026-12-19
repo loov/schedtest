@@ -1,8 +1,8 @@
 # Contracts in the implementation
 
-Status: the interpreter checks `requires`, `ensures` and `assert`, with
-`old` and the lock state methods. The rest is design, and the
-[plan](#plan) lists the order it will land in.
+Status: the interpreter checks `requires`, `ensures`, `assert` and
+`invariant`, with `old` and the lock state methods. The rest is design,
+and the [plan](#plan) lists the order it will land in.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The interpreter checks them in
@@ -221,7 +221,9 @@ counts as an acquisition.
    import is a load error. A lock taken through a helper such as
    `q.lock()` is not recognized, so an assert after it saves `old` on
    entry.
-5. `invariant` on types.
+5. `invariant` on types. Done for values that setup allocates, including
+   values nested in their fields and arrays. Values that actors
+   allocate later and generic types are not checked yet.
 6. Rejecting a function-level `ensures` that reads lock-guarded fields.
 7. Lock order.
 

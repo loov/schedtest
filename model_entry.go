@@ -29,7 +29,7 @@ func (p *program) bindEntry(m *Machine[ModelState]) {
 // explicit choice is invisible to the other actors. A step that changes
 // any of its inputs invalidates this argument even on a visited edge.
 func (p *program) entryPlan(root *image) ([]Choice, func(ModelState) bool) {
-	if p.guarded || p.fixedEnd > flatLimit || len(p.checks) != 0 || len(root.timers) != 0 {
+	if p.guarded || p.fixedEnd > flatLimit || len(p.checks)+len(p.typeChecks) != 0 || len(root.timers) != 0 {
 		return nil, nil
 	}
 	var prefix []Choice

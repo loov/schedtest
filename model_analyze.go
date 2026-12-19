@@ -54,8 +54,11 @@ type analysis struct {
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
-	recovers       bool  // the scenario can call recover, so panics unwind
-	holders        bool  // a contract asks which actor holds a lock, see thread.held
+	recovers       bool // the scenario can call recover, so panics unwind
+	holders        bool // a contract asks which actor holds a lock, see thread.held
+	// typeInvariants maps a type with //schedtest:invariant directives to
+	// the method that checks them.
+	typeInvariants map[types.Type]*ssa.Function
 	runtimeError   int64 // dispatch table of libmodel.RuntimeError when recovers
 }
 
@@ -337,6 +340,10 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a.invariant = invariant(root)
 	if a.invariant != nil {
 		visit(a.invariant, nil)
+	}
+	a.typeInvariants = typeInvariants(root.Prog)
+	for _, fn := range a.typeInvariants {
+		visit(fn, nil)
 	}
 	if a.recovers {
 		model := root.Prog.ImportedPackage(libModelPath)

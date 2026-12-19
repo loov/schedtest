@@ -536,7 +536,7 @@ func (p *program) laneWalk() Machine[ModelState] {
 	var work workspace
 	// Context cancellation and timer expiry write through an Executor
 	// without the workspace, so the cache would not record those writes.
-	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks) == 0 && !p.interpret && !p.contexts && !p.timed {
+	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks)+len(p.typeChecks) == 0 && !p.interpret && !p.contexts && !p.timed {
 		work.cache.byEntry = make(map[entryPoint][]transition)
 	}
 	return p.walkFrom(root, newOrbitSet(), &work)

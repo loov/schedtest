@@ -12,15 +12,21 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // Contract directives in doc comments of functions and methods. See
 // docs/contracts.md.
 const (
-	requiresDirective = "//schedtest:requires "
-	ensuresDirective  = "//schedtest:ensures "
-	assertDirective   = "//schedtest:assert "
+	requiresDirective  = "//schedtest:requires "
+	ensuresDirective   = "//schedtest:ensures "
+	assertDirective    = "//schedtest:assert "
+	invariantDirective = "//schedtest:invariant "
 )
+
+// invariantMethod names the method that checks the invariants of a type.
+const invariantMethod = "schedtest_invariant"
 
 // contractStubs declares the calls that contract code makes. The
 // interpreter runs both as intrinsics. schedtest_contract fails the run
@@ -59,7 +65,7 @@ var lockStateStubs = map[[2]string]string{
 // hasContracts reports whether a source file may carry a contract.
 func hasContracts(src []byte) bool {
 	return bytes.Contains(src, []byte(requiresDirective)) || bytes.Contains(src, []byte(ensuresDirective)) ||
-		bytes.Contains(src, []byte(assertDirective))
+		bytes.Contains(src, []byte(assertDirective)) || bytes.Contains(src, []byte(invariantDirective))
 }
 
 // contracts rewrites the contract directives of one package into Go code
@@ -70,7 +76,11 @@ type contracts struct {
 	pkg   *types.Package // the package checked without its contracts
 	count int            // generated functions so far, for unique names
 	olds  int            // saved old values so far, for unique names
-	stubs bool           // contractStubs already added to a file
+	// recv replaces a receiver name with an expression of its type while
+	// typing lock state receivers. An invariant's receiver exists in no
+	// scope of the package checked without contracts.
+	recv  [2]string
+	stubs bool // contractStubs already added to a file
 }
 
 // rewrite returns src with its contracts as Go code. requires becomes a
@@ -127,6 +137,8 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 				ensures = append(ensures, cm)
 			case strings.HasPrefix(cm.Text, assertDirective):
 				return nil, fmt.Errorf("%s: schedtest:assert belongs inside a function body", fs.Position(cm.Slash))
+			case strings.HasPrefix(cm.Text, invariantDirective):
+				return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", fs.Position(cm.Slash))
 			default:
 				continue
 			}
@@ -239,8 +251,52 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 		lbrace := fn.Body.Lbrace + 1
 		inserts = append(inserts, insertion{tf.Offset(lbrace), 0, body.String() + at(lbrace)})
 	}
+	for _, decl := range file.Decls {
+		gd, ok := decl.(*ast.GenDecl)
+		if !ok || gd.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range gd.Specs {
+			ts := spec.(*ast.TypeSpec)
+			doc := ts.Doc
+			if doc == nil && !gd.Lparen.IsValid() {
+				doc = gd.Doc
+			}
+			if doc == nil {
+				continue
+			}
+			var body strings.Builder
+			for _, cm := range doc.List {
+				if !strings.HasPrefix(cm.Text, invariantDirective) {
+					continue
+				}
+				attached[cm] = true
+				if ts.TypeParams != nil {
+					return nil, fmt.Errorf("%s: invariants of generic types are not supported yet", fs.Position(cm.Slash))
+				}
+				recv := strings.ToLower(ts.Name.Name[:1])
+				c.recv = [2]string{recv, "(*" + ts.Name.Name + ")(nil)"}
+				stmt, _, err := check(cm, "invariant", ts.Name.Name, ts.Pos(), nil)
+				c.recv = [2]string{}
+				if err != nil {
+					return nil, err
+				}
+				if strings.Contains(stmt, "schedtest_Held(") || strings.Contains(stmt, "schedtest_RHeld(") {
+					return nil, fmt.Errorf("%s: an invariant has no current actor to ask Held or RHeld about", fs.Position(cm.Slash))
+				}
+				body.WriteString(stmt)
+			}
+			if body.Len() > 0 {
+				recv := strings.ToLower(ts.Name.Name[:1])
+				fmt.Fprintf(&appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, invariantMethod, body.String())
+			}
+		}
+	}
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
+			if !attached[cm] && strings.HasPrefix(cm.Text, invariantDirective) {
+				return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", fs.Position(cm.Slash))
+			}
 			if !attached[cm] && (strings.HasPrefix(cm.Text, requiresDirective) || strings.HasPrefix(cm.Text, ensuresDirective)) {
 				return nil, fmt.Errorf("%s: %s belongs in the doc comment of a function", fs.Position(cm.Slash), strings.Fields(cm.Text)[0][2:])
 			}
@@ -350,7 +406,7 @@ func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, a
 			return true
 		}
 		recv := expr[sel.X.Pos()-1 : sel.X.End()-1]
-		tv, evalErr := types.Eval(c.fs, c.pkg, scope, recv)
+		tv, evalErr := types.Eval(c.fs, c.pkg, scope, c.substitute(recv))
 		if evalErr != nil || tv.Type == nil {
 			return true
 		}
@@ -634,4 +690,129 @@ func (c *contracts) mutexCall(stmt ast.Stmt) (string, string) {
 		return "", ""
 	}
 	return recv, sel.Sel.Name
+}
+
+// substitute replaces the identifier c.recv[0] in a receiver expression
+// with c.recv[1].
+func (c *contracts) substitute(recv string) string {
+	if c.recv[0] == "" {
+		return recv
+	}
+	x, err := parser.ParseExpr(recv)
+	if err != nil {
+		return recv
+	}
+	// A selector's field name is not the receiver.
+	fields := map[*ast.Ident]bool{}
+	var spots []int
+	ast.Inspect(x, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			fields[n.Sel] = true
+		case *ast.Ident:
+			if n.Name == c.recv[0] && !fields[n] {
+				spots = append(spots, int(n.Pos())-1)
+			}
+		}
+		return true
+	})
+	for _, at := range slices.Backward(spots) {
+		recv = recv[:at] + c.recv[1] + recv[at+len(c.recv[0]):]
+	}
+	return recv
+}
+
+// typeCheck is one value whose type has invariants. The value lives in
+// memory that setup allocated, so its address never moves.
+type typeCheck struct {
+	addr    int64
+	fn      int64   // function ID of the type's invariant method
+	mutexes []int64 // addresses of the mutexes inside the value
+}
+
+// typeInvariants finds the invariant methods that the contract rewrite
+// added to the types of local packages.
+func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
+	found := map[types.Type]*ssa.Function{}
+	for _, pkg := range prog.AllPackages() {
+		for _, member := range pkg.Members {
+			t, ok := member.(*ssa.Type)
+			if !ok {
+				continue
+			}
+			if sel := types.NewMethodSet(types.NewPointer(t.Type())).Lookup(pkg.Pkg, invariantMethod); sel != nil {
+				found[t.Type()] = prog.MethodValue(sel)
+			}
+		}
+	}
+	return found
+}
+
+// findTypeChecks lists the values with invariants in the memory that setup
+// allocated, including values nested in the fields and elements of other
+// values. Values that actors allocate later are not checked.
+func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCheck {
+	if len(invariants) == 0 {
+		return nil
+	}
+	var checks []typeCheck
+	var walk func(addr int64, t types.Type)
+	walk = func(addr int64, t types.Type) {
+		if fn := invariants[t]; fn != nil {
+			c := typeCheck{addr: addr, fn: s.function(fn).id}
+			mutexes(addr, t, &c.mutexes)
+			checks = append(checks, c)
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			for i := range u.NumFields() {
+				walk(addr+offset(u, i), u.Field(i).Type())
+			}
+		case *types.Array:
+			for i := range u.Len() {
+				walk(addr+i*width(u.Elem()), u.Elem())
+			}
+		}
+	}
+	for _, obj := range s.objects[:s.fixed] {
+		if obj.elem == nil {
+			continue
+		}
+		size := width(obj.elem)
+		for addr := obj.base; addr+size <= obj.base+obj.size; addr += size {
+			walk(addr, obj.elem)
+		}
+	}
+	return checks
+}
+
+// mutexes appends the addresses of the sync.Mutex and sync.RWMutex
+// values stored inside a value of type t at addr.
+func mutexes(addr int64, t types.Type, out *[]int64) {
+	switch special(t) {
+	case "sync.Mutex", "sync.RWMutex":
+		*out = append(*out, addr)
+		return
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		for i := range u.NumFields() {
+			mutexes(addr+offset(u, i), u.Field(i).Type(), out)
+		}
+	case *types.Array:
+		for i := range u.Len() {
+			mutexes(addr+i*width(u.Elem()), u.Elem(), out)
+		}
+	}
+}
+
+// atRest reports whether no actor holds a mutex inside the value, so its
+// invariants must hold.
+func (s *image) atRest(c typeCheck) bool {
+	for _, mu := range c.mutexes {
+		if s.load(mu) != 0 {
+			return false
+		}
+	}
+	return true
 }
