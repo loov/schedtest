@@ -161,7 +161,9 @@ execute.
   actor's deferred calls and ends it. The integer functions in
   `math/bits` execute without yielding. The model runs `cmp`, `slices`,
   `maps`, `sort`, `container/heap`, `container/list`, `container/ring`
-  and `unicode/utf8` from their Go source. A function that reaches
+  and `unicode/utf8` from their Go source, and also
+  `golang.org/x/sync/errgroup` and `golang.org/x/sync/semaphore` when
+  the module requires `golang.org/x/sync`. A function that reaches
   reflection or the runtime, such as `sort.Slice`, fails compilation.
   `maps.Clone` and the methods of `strings.Builder` have models of their
   own. A copied Builder does not panic.
