@@ -146,6 +146,9 @@ execute.
   for one concrete pointer type per scenario. Pointer arithmetic
   and integer casts of pointers are outside the model. Use concrete
   type assertions on values returned by `atomic.Value.Load`.
+- `sync.Counter` over integer types, from Go 1.28. Add and Value are
+  scheduling points like atomic operations. Float counters are
+  unsupported.
 - `runtime.Gosched` yields to the scheduler. The integer functions in
   `math/bits` execute without yielding. `slices.Contains` accepts
   booleans, integers and strings. `slices.Grow` retains the old contents

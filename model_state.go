@@ -376,6 +376,7 @@ var specialKinds = map[string]traceKind{
 	"sync/atomic.Uint64":  traceScalar,
 	"sync/atomic.Uintptr": traceScalar,
 	"testing.T":           traceScalar,
+	"sync.Counter":        traceScalar,
 	"sync.Mutex":          traceScalar,
 	"sync.WaitGroup":      traceScalar,
 	"sync.Once":           traceScalar,
