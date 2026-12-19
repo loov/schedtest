@@ -10,7 +10,7 @@ import (
 // bounds.
 func (e *Executor) Index(id, j, width int64) int64 {
 	if id == 0 || j < 0 || j >= e.values[id][1] {
-		panic("index out of range")
+		panic(indexError(j, e.Len(id)))
 	}
 	return e.values[id][0] + j*width
 }

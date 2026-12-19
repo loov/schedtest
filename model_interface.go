@@ -222,7 +222,7 @@ func (v *Executor) equalWords(x, y int64) bool {
 	if kindOf(x) == wordBox && kindOf(y) == wordBox {
 		id := v.values[-stackBase-x][0]
 		if t := v.tables[id-1].typ; id == v.values[-stackBase-y][0] && !types.Comparable(t) {
-			panic("runtime error: comparing uncomparable type " + t.String())
+			panic(runtimeError("runtime error: comparing uncomparable type " + t.String()))
 		}
 	}
 	return x == y

@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"errors"
 	"runtime"
 	"strings"
 	"sync"
@@ -200,4 +201,90 @@ func TestGoexit(t *testing.T) {
 			mu.Unlock()
 		})
 	}, schedtest.Options{})
+}
+
+// runtimeFailure runs f and returns the text of the runtime error it
+// panicked with, or "" when it did not panic with one.
+func runtimeFailure(f func()) (text string) {
+	defer func() {
+		if e, ok := recover().(runtime.Error); ok {
+			text = e.Error()
+		}
+	}()
+	f()
+	return ""
+}
+
+type point struct{ x int }
+
+// TestRecoverRuntimeError checks that a deferred function recovers the
+// runtime errors of the interpreter with Go's text.
+func TestRecoverRuntimeError(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			xs := []int{1, 2, 3}
+			i, zero := 5, 0
+			var m map[string]int
+			var p *point
+			var v any = "text"
+			var ch chan int
+			for _, c := range []struct {
+				f    func()
+				want string
+			}{
+				{func() { _ = xs[i] }, "runtime error: index out of range [5] with length 3"},
+				{func() { _ = xs[1:i] }, "runtime error: slice bounds out of range [:5] with capacity 3"},
+				{func() { _ = 1 / zero }, "runtime error: integer divide by zero"},
+				{func() { m["a"] = 1 }, "assignment to entry in nil map"},
+				{func() { _ = p.x }, "runtime error: invalid memory address or nil pointer dereference"},
+				{func() { _ = v.(int) }, "interface conversion: interface {} is string, not int"},
+				{func() { close(ch) }, "close of nil channel"},
+			} {
+				if got := runtimeFailure(c.f); got != c.want {
+					panic(got)
+				}
+			}
+		})
+	}, schedtest.Options{})
+}
+
+// TestUnrecoveredRuntimeError checks that a runtime error that no
+// deferred function recovers still fails the path with Go's text.
+func TestUnrecoveredRuntimeError(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			xs := []int{1}
+			i := 2
+			safely(func() {})
+			_ = xs[i]
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "index out of range [2] with length 1") {
+		t.Fatal(err)
+	}
+}
+
+// TestRecoveredRuntimeErrorLoop checks that recovering runtime errors in
+// a loop without a scheduling point still reaches the instruction limit.
+func TestRecoveredRuntimeErrorLoop(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			xs := []int{1}
+			i := 2
+			for {
+				safely(func() { _ = xs[i] })
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "no scheduling point") {
+		t.Fatal(err)
+	}
 }

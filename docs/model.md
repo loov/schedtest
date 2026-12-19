@@ -243,8 +243,10 @@ error, with its `Error` text, `errors.Is` and `errors.As`.
 A deferred function can `recover` a value passed to `panic`. The
 function that deferred it then returns normally, and `sync.Once.Do`,
 `OnceFunc`, `OnceValue` and `OnceValues` treat a panicking callback as
-Go does. Runtime errors, such as a nil dereference or an index out of
-range, cannot be recovered and end the path. Floating-point and complex
+Go does. A deferred function can also recover a runtime error, such as
+a nil dereference, an index out of range, a failed type assertion or a
+write to a nil map. The recovered value is a `runtime.Error` with Go's
+text. Floating-point and complex
 arithmetic and arbitrary external calls are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.
