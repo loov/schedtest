@@ -3,9 +3,11 @@ package modeltest
 import (
 	"container/heap"
 	"container/list"
+	"io"
 	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -55,6 +57,46 @@ func TestSourceLibrary(t *testing.T) {
 			l.PushFront(0)
 			if l.Len() != 2 || l.Front().Value.(int) != 0 {
 				panic("list")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+// TestStringsBuilder checks the strings.Builder model, also through an
+// interface.
+func TestStringsBuilder(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			var b strings.Builder
+			b.WriteString("ab")
+			b.WriteByte('c')
+			b.WriteRune('é')
+			var w io.Writer = &b
+			w.Write([]byte("d"))
+			if b.String() != "abcéd" || b.Len() != 6 {
+				panic(b.String())
+			}
+			b.Reset()
+			if b.String() != "" {
+				panic("reset")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+// TestMapsClone checks that maps.Clone copies entries and keeps nil.
+func TestMapsClone(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		m := map[string]int{"a": 1}
+		s.Go("", func(*schedtest.Actor) {
+			c := maps.Clone(m)
+			c["b"] = 2
+			if len(m) != 1 || len(c) != 2 || c["a"] != 1 {
+				panic("clone")
+			}
+			var empty map[string]int
+			if maps.Clone(empty) != nil {
+				panic("nil clone")
 			}
 		})
 	}, schedtest.Options{})
