@@ -240,7 +240,7 @@ func (p *program) traceKind(t types.Type) traceKind {
 	if k, ok := p.traceKinds[n.Obj()]; ok {
 		return k
 	}
-	k, ok := specialKinds[special(n)]
+	k, ok := specialKind(n)
 	if !ok {
 		k = traceUnderlying
 	}
