@@ -119,7 +119,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 				// Continue checking safety even after progress. A state
 				// seen only in this suffix is still new to visitPending.
 				if !known {
-					if _, err := p.visit(next, 0); err != nil {
+					if _, err := p.visit(next, 0, 0); err != nil {
 						return 0, err
 					}
 				} else if !p.parallel {

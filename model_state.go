@@ -718,7 +718,11 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 			n.advanceWith(c, &work)
 			if p.recordAccess {
 				n.tracking, n.exactWords = nil, nil
-				w := &wordSet{sortedSet(p.stepWords.reads), sortedSet(p.stepWords.writes)}
+				// The set is valid until the next Resume.
+				w := &p.stepWords
+				slices.Sort(w.reads)
+				slices.Sort(w.writes)
+				w.reads, w.writes = slices.Compact(w.reads), slices.Compact(w.writes)
 				p.lastAccess.exact = w
 				if n.failure != "" {
 					p.lastAccess = Access{Unknown: true}

@@ -44,7 +44,7 @@ func (x *traversal[S]) worker(state S, sleep uint64) {
 	var err error
 	func() {
 		defer catchPanic(&err)
-		_, err = x.visit(state, sleep)
+		_, err = x.visit(state, sleep, 0)
 	}()
 	p.finish(x.stats, err, x.path, x.tracing)
 }
