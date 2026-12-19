@@ -1,8 +1,8 @@
 # Contracts in the implementation
 
-Status: the interpreter checks `requires`, `ensures` and `assert` and
-runs the lock state methods. The rest is design, and the [plan](#plan)
-lists the order it will land in.
+Status: the interpreter checks `requires`, `ensures` and `assert`, with
+`old` and the lock state methods. The rest is design, and the
+[plan](#plan) lists the order it will land in.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The interpreter checks them in
@@ -216,7 +216,11 @@ counts as an acquisition.
 3. `assert` statements. Done. The Go compiler sees an assert as a
    comment, so a variable that only an assert reads is still "declared
    and not used".
-4. `old` and named results.
+4. `old` and named results. Done. In `ensures`, the type of `x` must be
+   one the file can spell, so a type from a package the file does not
+   import is a load error. A lock taken through a helper such as
+   `q.lock()` is not recognized, so an assert after it saves `old` on
+   entry.
 5. `invariant` on types.
 6. Rejecting a function-level `ensures` that reads lock-guarded fields.
 7. Lock order.

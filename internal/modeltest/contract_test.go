@@ -25,6 +25,7 @@ func (q *boundedQueue) put(v int) (n int, ok bool) {
 		return n, false
 	}
 	q.items = append(q.items, v)
+	//schedtest:assert len(q.items) == old(len(q.items))+1
 	return n, true
 }
 
@@ -83,13 +84,13 @@ func TestContractFailures(t *testing.T) {
 				s.Go("a", func(*schedtest.Actor) { q.putBroken(1) })
 				s.Go("b", func(*schedtest.Actor) { q.putBroken(2) })
 			},
-			[]string{"contract_test.go:33: boundedQueue.putBroken ensures ok"},
+			[]string{"contract_test.go:34: boundedQueue.putBroken ensures ok"},
 		},
 		"entry value": {
 			func(s *schedtest.Scenario) {
 				s.Go("a", func(*schedtest.Actor) { clamp(-1) })
 			},
-			[]string{"contract_test.go:46: clamp ensures v >= 0"},
+			[]string{"contract_test.go:47: clamp ensures v >= 0"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -126,10 +127,10 @@ func TestContractLoadErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct{ before, after, want string }{
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v >= \n", "contract_test.go:46:25: ensures: expected operand"},
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures w >= 0\n", "contract_test.go:46:21: undefined: w"},
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:46:21: cannot use v"},
-		{"func clamp(v int) int {\n", "func clamp(v int) int {\n//schedtest:requires v > 0\n", "contract_test.go:48:1: schedtest:requires belongs in the doc comment of a function"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v >= \n", "contract_test.go:47:25: ensures: expected operand"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures w >= 0\n", "contract_test.go:47:21: undefined: w"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:47:21: cannot use v"},
+		{"func clamp(v int) int {\n", "func clamp(v int) int {\n//schedtest:requires v > 0\n", "contract_test.go:49:1: schedtest:requires belongs in the doc comment of a function"},
 		{"func (q *boundedQueue) " + "limitOf()", "func (*boundedQueue) limitOf()", "name the receiver of boundedQueue.limitOf"},
 	} {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
@@ -311,6 +312,75 @@ func TestAssertLoadErrors(t *testing.T) {
 		{"// take checks" + " that", "//schedtest:assert true\n//", "schedtest:assert belongs inside a function body"},
 		{"\tswitch " + "{\n", "\tswitch {\n\t//schedtest:assert true\n", "schedtest:assert must be a statement of its own"},
 		{"type lockStats" + " struct {", "//schedtest:assert true\n\ntype lockStats struct {", "schedtest:assert belongs inside a function body"},
+	} {
+		changed := strings.Replace(string(src), tt.before, tt.after, 1)
+		if changed == string(src) {
+			t.Fatalf("%q not found", tt.before)
+		}
+		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"contract_test.go": []byte(changed)}}
+		_, err := cfg.Compile(func(s *schedtest.Scenario) {
+			s.Go("a", func(*schedtest.Actor) { clamp(1) })
+		})
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
+		}
+	}
+}
+
+type tally struct{ n int }
+
+//schedtest:ensures t.n == old(t.n)+d
+func (t *tally) add(d int) {
+	t.n += d
+	//schedtest:assert t.n == old(t.n)+d
+}
+
+//schedtest:ensures t.n == old(t.n)+d
+func (t *tally) addBroken(d int) {
+	t.n += d
+	if d > 1 {
+		t.n--
+	}
+}
+
+// TestOld checks old values on entry and at the lock an assert is under.
+func TestOld(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		q := &boundedQueue{limit: 3}
+		s.Go("a", func(*schedtest.Actor) {
+			q.put(1)
+			var c tally
+			c.add(2)
+		})
+		s.Go("b", func(*schedtest.Actor) { q.put(2) })
+	}, schedtest.Options{})
+
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) {
+			var c tally
+			c.addBroken(2)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "tally.addBroken ensures t.n == old(t.n)+d"
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want %q, got %v", want, err)
+	}
+}
+
+// TestOldLoadErrors checks the old values the loader rejects.
+func TestOldLoadErrors(t *testing.T) {
+	src, err := os.ReadFile("contract_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const takeLock = "\tq.mu.Lock()\n\tdefer q.mu.Unlock()\n\t//schedtest:assert len(q.items) > 0 && q.mu." + "Held()\n"
+	for _, tt := range []struct{ before, after, want string }{
+		{"//schedtest:requires v >= " + "0\n", "//schedtest:requires old(v) >= 0\n", "old has no meaning here"},
+		{"//schedtest:assert t.n == old(t.n)" + "+d\n", "//schedtest:assert old(t) != nil\n", "old(t) would share memory"},
+		{takeLock, "\tif true {\n\t\tq.mu.Lock()\n\t}\n\tdefer q.mu.Unlock()\n\t//schedtest:assert old(len(q.items)) >= 0\n", "old depends on which path reached it"},
 	} {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		if changed == string(src) {
