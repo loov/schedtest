@@ -54,6 +54,12 @@ func TestSprintfLimits(t *testing.T) {
 		"%T": func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf("%T", 1)) })
 		},
+		"custom error with %d": func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf("%d", codeError{1})) })
+		},
+		"custom error in Sprint": func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprint(codeError{1}, 2)) })
+		},
 		"%w": func(s *schedtest.Scenario) {
 			format := "%w"
 			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf(format, errors.New("x"))) })
@@ -69,4 +75,27 @@ func TestSprintfLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFormatCustomError checks that fmt.Errorf, Sprintf and Sprintln
+// print a custom error by its Error method and that Errorf still wraps it.
+func TestFormatCustomError(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			cause := &wrappedError{errors.New("inner")}
+			err := fmt.Errorf("op %d: %w", 3, cause)
+			if err.Error() != "op 3: wrapped" || !errors.Is(err, cause) || errors.Unwrap(err) != cause {
+				panic("Errorf")
+			}
+			if got := fmt.Sprintf("%v|%s|%q|%x", codeError{1}, cause, codeError{2}, codeError{3}); got != `code|wrapped|"code"|636f6465` {
+				panic(got)
+			}
+			if got := fmt.Sprintln(codeError{1}, 2); got != "code 2\n" {
+				panic(got)
+			}
+			if fmt.Errorf("again: %w", err).Error() != "again: op 3: wrapped" {
+				panic("nested")
+			}
+		})
+	}, schedtest.Options{})
 }

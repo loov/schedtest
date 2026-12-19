@@ -104,12 +104,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					_, spawn := ins.(*ssa.Go)
 					name := intrinsic(call.Common().StaticCallee())
 					switch name {
-					case "errors.Is", "errors.As", "errors.Unwrap":
+					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprintln":
 						if a.errorModels[name] == nil {
 							if a.errorModels == nil {
 								a.errorModels = map[string]*ssa.Function{}
 							}
-							fn := root.Prog.ImportedPackage(libModelPath).Func(strings.TrimPrefix(name, "errors."))
+							fn := root.Prog.ImportedPackage(libModelPath).Func(name[strings.IndexByte(name, '.')+1:])
 							a.errorModels[name] = fn
 							buildPackage(fn)
 							visit(fn, path)
