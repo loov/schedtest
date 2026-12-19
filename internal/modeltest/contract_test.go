@@ -395,3 +395,29 @@ func TestOldLoadErrors(t *testing.T) {
 		}
 	}
 }
+
+// TestEnsuresGuardedField checks that an ensures may not read a guarded
+// field after its function unlocks, and may when the caller holds the
+// lock across the check.
+func TestEnsuresGuardedField(t *testing.T) {
+	src, err := os.ReadFile("contract_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ before, after, want string }{
+		{"//schedtest:ensures ok == (n < " + "q.limit)\n", "//schedtest:ensures !ok || len(q.items) > n\n", "ensures reads q.items after put releases the lock that guards it"},
+		{"//schedtest:requires q.mu.Held() && " + "q.mu.Locked()\n", "//schedtest:ensures len(q.items) >= 0\n", ""},
+	} {
+		changed := strings.Replace(string(src), tt.before, tt.after, 1)
+		if changed == string(src) {
+			t.Fatalf("%q not found", tt.before)
+		}
+		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"contract_test.go": []byte(changed)}}
+		_, err := cfg.Compile(func(s *schedtest.Scenario) {
+			s.Go("a", func(*schedtest.Actor) { clamp(1) })
+		})
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%q: want %q, got %v", tt.after, tt.want, err)
+		}
+	}
+}

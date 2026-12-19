@@ -147,8 +147,9 @@ The model rejects a program when:
 - `ensures` or `requires` appears inside a body, or `assert` on a
   function;
 - `Held` or `RHeld` appears in an `invariant`;
-- a function-level `ensures` reads fields guarded by a lock. Use an
-  `assert` inside the critical section or an `invariant` instead.
+- a function-level `ensures` of a function that unlocks reads fields
+  guarded by a lock. Use an `assert` inside the critical section or an
+  `invariant` instead.
 
 ## Reports
 
@@ -225,6 +226,10 @@ counts as an acquisition.
    values nested in their fields and arrays. Values that actors
    allocate later and generic types are not checked yet.
 6. Rejecting a function-level `ensures` that reads lock-guarded fields.
+   Done. A field counts as guarded when an assignment in the package
+   writes it and its struct holds a mutex, and the check applies only to
+   functions that unlock. A helper whose caller holds the lock may read
+   guarded fields in `ensures`.
 7. Lock order.
 
 The generated runner can emit the same contract functions later.

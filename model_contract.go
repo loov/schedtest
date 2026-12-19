@@ -74,8 +74,12 @@ func hasContracts(src []byte) bool {
 type contracts struct {
 	fs    *token.FileSet
 	pkg   *types.Package // the package checked without its contracts
-	count int            // generated functions so far, for unique names
-	olds  int            // saved old values so far, for unique names
+	info  *types.Info    // types and selections from that check
+	files []*ast.File    // the files of that check
+	// guarded holds the fields that a lock guards, see guardedFields.
+	guarded map[*types.Var]bool
+	count   int // generated functions so far, for unique names
+	olds    int // saved old values so far, for unique names
 	// recv replaces a receiver name with an expression of its type while
 	// typing lock state receivers. An invariant's receiver exists in no
 	// scope of the package checked without contracts.
@@ -189,6 +193,9 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 			}
 			stmt, expr, err := check(cm, "ensures", name, fn.Body.Lbrace, old)
 			if err != nil {
+				return nil, err
+			}
+			if err := c.unguarded(fn, cm, expr); err != nil {
 				return nil, err
 			}
 			mentioned := map[string]bool{}
@@ -815,4 +822,97 @@ func (s *image) atRest(c typeCheck) bool {
 		}
 	}
 	return true
+}
+
+// unguarded rejects an ensures of a function that releases a lock when
+// the condition reads a field that a lock guards. The check runs after
+// the release, so another actor may be in the middle of changing the
+// field. A function that never unlocks, such as a helper whose caller
+// holds the lock, keeps it held across the check.
+func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment, expr ast.Expr) error {
+	var unlock ast.Node
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if _, ok := n.(*ast.FuncLit); ok || unlock != nil {
+			return false
+		}
+		if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Unlock" || sel.Sel.Name == "RUnlock") {
+			unlock = n
+		}
+		return true
+	})
+	if unlock == nil {
+		return nil
+	}
+	if c.guarded == nil {
+		c.guarded = c.guardedFields()
+	}
+	// Type the condition again on its own to learn which fields it reads.
+	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	if types.CheckExpr(c.fs, c.pkg, fn.Body.Lbrace, expr, info) != nil {
+		return nil
+	}
+	for sel, s := range info.Selections {
+		if v, ok := s.Obj().(*types.Var); ok && c.guarded[v] {
+			return fmt.Errorf("%s: ensures reads %s after %s releases the lock that guards it, at %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(sel), fn.Name.Name, c.fs.Position(unlock.Pos()))
+		}
+	}
+	return nil
+}
+
+// guardedFields finds the fields that a lock guards: fields that some
+// assignment in the package writes and whose struct also holds a
+// sync.Mutex or sync.RWMutex. A field set only by composite literals
+// does not change after construction and needs no guard.
+func (c *contracts) guardedFields() map[*types.Var]bool {
+	guarded := map[*types.Var]bool{}
+	mark := func(x ast.Expr) {
+		for {
+			switch e := x.(type) {
+			case *ast.IndexExpr:
+				x = e.X
+				continue
+			case *ast.ParenExpr:
+				x = e.X
+				continue
+			case *ast.StarExpr:
+				x = e.X
+				continue
+			case *ast.SelectorExpr:
+				s := c.info.Selections[e]
+				if s == nil || s.Kind() != types.FieldVal {
+					return
+				}
+				recv := s.Recv()
+				if ptr, ok := recv.Underlying().(*types.Pointer); ok {
+					recv = ptr.Elem()
+				}
+				st, ok := recv.Underlying().(*types.Struct)
+				if !ok {
+					return
+				}
+				for f := range st.Fields() {
+					switch special(f.Type()) {
+					case "sync.Mutex", "sync.RWMutex":
+						guarded[s.Obj().(*types.Var)] = true
+						return
+					}
+				}
+			}
+			return
+		}
+	}
+	for _, file := range c.files {
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.AssignStmt:
+				for _, x := range n.Lhs {
+					mark(x)
+				}
+			case *ast.IncDecStmt:
+				mark(n.X)
+			}
+			return true
+		})
+	}
+	return guarded
 }
