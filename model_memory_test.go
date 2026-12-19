@@ -52,13 +52,13 @@ func TestSiblingPages(t *testing.T) {
 		}
 		s.commitPages()
 		// Zero page, five leaves and one parent.
-		if len(p.blocks) != 7 {
-			t.Fatal(len(p.blocks))
+		if p.blocks.len() != 7 {
+			t.Fatal(p.blocks.len())
 		}
 		if start == 0 {
-			want = p.blocks
+			want = p.blocks[0]
 		}
-		if !slices.Equal(p.blocks, want) {
+		if !slices.Equal(p.blocks[0], want) {
 			t.Fatal("unstable page IDs")
 		}
 	}
@@ -96,7 +96,7 @@ func BenchmarkSmallHeap(b *testing.B) {
 		s.store(31, (s.load(31)+1)%256)
 		s.commitPages()
 	}
-	b.ReportMetric(float64(len(p.blocks)), "pages")
+	b.ReportMetric(float64(p.blocks.len()), "pages")
 }
 
 // TestRootHeight checks that growing the page tree preserves low addresses and
