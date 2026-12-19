@@ -38,6 +38,7 @@ type program struct {
 	trace           traceBuffers
 	continuations   map[int64][]frame
 	actorIDs        map[actorKey]uint32
+	typeNames       map[*types.Named]string
 	savedActors     []thread
 	words           arena[int64]
 	frames          arena[frame]
