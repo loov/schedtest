@@ -89,10 +89,21 @@ func (v *Executor) errorLabel(x int64) string {
 	return v.errorText(x)
 }
 
+// ioErrors holds the text of the exported io errors. The model does not
+// load the io package, so their errors.New calls are not visible.
+var ioErrors = map[string]string{
+	"EOF":              "EOF",
+	"ErrUnexpectedEOF": "unexpected EOF",
+	"ErrShortWrite":    "short write",
+	"ErrShortBuffer":   "short buffer",
+	"ErrClosedPipe":    "io: read/write on closed pipe",
+	"ErrNoProgress":    "multiple Read calls return no data or error",
+}
+
 // sentinelText finds the errors.New text stored in g by its package init.
 func sentinelText(g *ssa.Global) (string, bool) {
-	if g.Pkg.Pkg.Path() == "io" && g.Name() == "EOF" {
-		return "EOF", true
+	if text, ok := ioErrors[g.Name()]; ok && g.Pkg.Pkg.Path() == "io" {
+		return text, true
 	}
 	if init := g.Pkg.Func("init"); init != nil {
 		for _, b := range init.Blocks {

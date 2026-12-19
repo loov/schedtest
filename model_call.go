@@ -290,7 +290,8 @@ func isSentinel(g *ssa.Global) bool {
 	if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
 		return true
 	}
-	known := g.Pkg.Pkg.Path() == "io" && (g.Name() == "EOF" || g.Name() == "ErrClosedPipe" || g.Name() == "ErrShortWrite" || g.Name() == "ErrNoProgress")
+	_, known := ioErrors[g.Name()]
+	known = known && g.Pkg.Pkg.Path() == "io"
 	if init := g.Pkg.Func("init"); init != nil {
 		for _, block := range init.Blocks {
 			for _, ins := range block.Instrs {

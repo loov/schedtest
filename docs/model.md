@@ -208,7 +208,7 @@ execute.
   Idle tickers skip ticks until a receiver waits or another deadline
   advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
-  `io.EOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and `fmt.Errorf`
+  the exported `io` errors such as `io.EOF` and `io.ErrUnexpectedEOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and `fmt.Errorf`
   with at most one `%w`. `fmt.Sprintf`, `Sprint`, `Sprintln` and
   `Errorf` format strings, booleans, integers, nil and modeled errors.
   Operands with methods such as `String`, the verbs `%T`, `%p` and

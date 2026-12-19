@@ -237,6 +237,33 @@ func TestErrorsAsType(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// TestIOSentinels checks the identity and text of the io errors.
+func TestIOSentinels(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			for _, c := range []struct {
+				err  error
+				text string
+			}{
+				{io.EOF, "EOF"},
+				{io.ErrUnexpectedEOF, "unexpected EOF"},
+				{io.ErrShortWrite, "short write"},
+				{io.ErrShortBuffer, "short buffer"},
+				{io.ErrClosedPipe, "io: read/write on closed pipe"},
+				{io.ErrNoProgress, "multiple Read calls return no data or error"},
+			} {
+				wrapped := fmt.Errorf("read: %w", c.err)
+				if c.err.Error() != c.text || !errors.Is(wrapped, c.err) || wrapped.Error() != "read: "+c.text {
+					panic(c.text)
+				}
+			}
+			if errors.Is(io.ErrUnexpectedEOF, io.EOF) {
+				panic("distinct")
+			}
+		})
+	}, schedtest.Options{})
+}
+
 // errOpaque is a configured sentinel whose text the model cannot compute.
 var errOpaque = fmt.Errorf("opaque %d", 1)
 
