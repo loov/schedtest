@@ -84,6 +84,38 @@ func TestStringsBuilder(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+// panicText runs f and returns the string it panicked with.
+func panicText(f func()) (text string) {
+	defer func() { text, _ = recover().(string) }()
+	f()
+	return ""
+}
+
+// TestStringsBuilderCopy checks that writing to a copy of a used Builder
+// panics as in Go, and that a copy of a zero Builder works.
+func TestStringsBuilderCopy(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			var zero strings.Builder
+			fresh := zero
+			fresh.WriteString("ok")
+			var b strings.Builder
+			b.WriteString("a")
+			a.Step("write")
+			b.WriteString("b")
+			c := b
+			if text := panicText(func() { c.WriteString("c") }); text != "strings: illegal use of non-zero Builder copied by value" {
+				panic(text)
+			}
+			c.Reset()
+			c.WriteString("c")
+			if b.String() != "ab" || c.String() != "c" || fresh.String() != "ok" {
+				panic("contents")
+			}
+		})
+	}, schedtest.Options{})
+}
+
 // TestMapsClone checks that maps.Clone copies entries and keeps nil.
 func TestMapsClone(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
