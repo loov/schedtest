@@ -189,6 +189,9 @@ execute.
 - `context.Background`, `TODO`, `WithValue`, `WithoutCancel`, `WithCancel`,
   `WithTimeout`, `WithDeadline`, the corresponding cause constructors,
   `Cause`, `AfterFunc` and the resulting Value, Done, Deadline, Err and cancel calls.
+  A cancel function can be stored as a plain `func()` or `func(error)`,
+  but converting a plain function to a cancel function type fails
+  compilation.
   Same-module context wrappers support method calls and type assertions.
   Derive new contexts from a modeled parent.
 - Same-module concrete methods called through nonempty interfaces.
