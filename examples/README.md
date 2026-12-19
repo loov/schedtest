@@ -22,6 +22,12 @@ check for a specific failure. Trace a deadlock through five mutexes,
 try two fixes, then find a cycle that leaves one philosopher hungry
 while everyone else eats.
 
+## Declare the lock order
+
+[Lock order](lockorder/README.md) states in a comment which lock comes
+first. A single transfer that takes its locks the wrong way fails the
+test, without the second actor and the schedule that would deadlock.
+
 ## Explore generated plans
 
 The examples below include a `schedtest_gen_test.go` that `go generate`

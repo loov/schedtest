@@ -204,6 +204,9 @@ fails the test with both acquisition sites, even if no explored
 schedule deadlocked. A lock taken while holding another of the same
 class needs a `by` order.
 
+The [lock order example](../examples/lockorder/README.md) shows both
+forms on a bank and its accounts.
+
 `RLock` takes part like `Lock`, because a waiting writer blocks later
 readers. `TryLock` adds no edge, because it never blocks. `Cond.Wait`
 reacquires its lock while the actor may hold others, so the reacquire
