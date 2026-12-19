@@ -155,6 +155,13 @@ func (v *Executor) eval(x ssa.Value) int64 {
 	return f.regs[i]
 }
 
+// mutableGlobal reports whether g lives in a heap cell the scenario can
+// write.
+func (v *Executor) mutableGlobal(g *ssa.Global) bool {
+	addr := v.receivers[g]
+	return addr != 0 && !v.receiverWords[addr]
+}
+
 // boolWord encodes true as one and false as zero.
 func boolWord(b bool) int64 {
 	if b {
@@ -326,7 +333,7 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 		if op.Op != token.MUL {
 			return false
 		}
-		if _, global := op.X.(*ssa.Global); global {
+		if g, global := op.X.(*ssa.Global); global && !v.mutableGlobal(g) {
 			return false
 		}
 		ptr, kind = op.X, "read"
@@ -788,7 +795,9 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			if x, ok := v.globalValues[g]; ok {
 				return x
 			}
-			return v.sentinel(g)
+			if v.receivers[g] == 0 {
+				return v.sentinel(g)
+			}
 		}
 		a := v.eval(i.X)
 		switch i.Op {

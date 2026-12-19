@@ -16,8 +16,11 @@ type initializer struct {
 	global   *ssa.Global
 	value    *ssa.Const
 	channel  *ssa.MakeChan
+	table    *ssa.MakeMap // an empty map literal
 	closed   bool
 	receiver bool
+	// mutable keeps the global in a heap cell that the scenario may write.
+	mutable bool
 }
 
 // global reports whether g has a known identity or a reproducible initial
@@ -54,7 +57,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 			return false
 		}
 	}
-	if init.channel == nil && init.value == nil {
+	if init.channel == nil && init.value == nil && init.table == nil {
 		// No initializer writes g, so it keeps its zero value.
 		basic, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Basic)
 		if !ok || basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
@@ -62,11 +65,109 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		}
 		init.value = ssa.NewConst(zeroConstant(basic), g.Type().(*types.Pointer).Elem())
 	}
-	if init.channel != nil {
+	if init.channel != nil || init.table != nil {
 		a.hasBacking = true
 	}
 	a.globals = append(a.globals, init)
 	return true
+}
+
+// mutable reports whether the model can keep g in a heap cell that starts
+// each run from its initial value. The initial value must come from a
+// constant, an empty map or channel, or the zero value. Like global, it
+// rejects g when initialization helpers write it, and when a test
+// function writes it, directly or through a helper, since the scenario
+// would then expect a value the model does not reproduce.
+func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
+	for _, init := range a.globals {
+		if init.global == g {
+			return init.mutable
+		}
+	}
+	scope := a.scope(g.Pkg)
+	if !scope.ok {
+		return false
+	}
+	init := initializer{global: g, mutable: true}
+	for _, fn := range scope.init {
+		if fn.Name() == "init" || strings.HasPrefix(fn.Name(), "init#") {
+			if !init.scan(fn) {
+				return false
+			}
+		} else if !a.onlyReads(fn, g, cfg) {
+			return false
+		}
+	}
+	for _, fn := range a.testCode(scope) {
+		if !a.onlyReads(fn, g, cfg) {
+			return false
+		}
+	}
+	if init.channel != nil || init.table != nil {
+		a.hasBacking = true
+	}
+	a.globals = append(a.globals, init)
+	return true
+}
+
+// testCode returns the functions that test, benchmark, fuzz and example
+// functions in scope can run outside a scenario: everything they name,
+// except functions that take a *Scenario and what only those name.
+func (a *analysis) testCode(s *initScope) []*ssa.Function {
+	if s.tests != nil {
+		return s.tests
+	}
+	s.tests = []*ssa.Function{}
+	seen := map[*ssa.Function]bool{}
+	var visit func(*ssa.Function)
+	visit = func(fn *ssa.Function) {
+		if seen[fn] || takesScenario(fn) {
+			return
+		}
+		seen[fn] = true
+		s.tests = append(s.tests, fn)
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				var args [4]*ssa.Value
+				for _, arg := range ins.Operands(args[:0]) {
+					if arg == nil {
+						continue
+					}
+					if next, ok := (*arg).(*ssa.Function); ok {
+						visit(next)
+					}
+				}
+			}
+		}
+	}
+	for _, fn := range s.other {
+		if fn.Parent() == nil && fn.Signature.Recv() == nil && testEntry(fn.Name()) {
+			visit(fn)
+		}
+	}
+	return s.tests
+}
+
+// testEntry reports whether the go test runner can call a top-level
+// function with this name.
+func testEntry(name string) bool {
+	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// takesScenario reports whether fn has a *Scenario parameter, as the
+// scenario functions passed to Compile and Check do.
+func takesScenario(fn *ssa.Function) bool {
+	for param := range fn.Signature.Params().Variables() {
+		if ptr, ok := param.Type().(*types.Pointer); ok && special(ptr.Elem()) == "github.com/loov/schedtest.Scenario" {
+			return true
+		}
+	}
+	return false
 }
 
 // scan checks the uses of the global in one function that package
@@ -96,6 +197,8 @@ type initScope struct {
 	init []*ssa.Function
 	// other holds every remaining function of those packages.
 	other []*ssa.Function
+	// tests holds the code test functions run, see testCode.
+	tests []*ssa.Function
 	// ok is false when an initializer has no body to check.
 	ok bool
 }
@@ -280,7 +383,7 @@ func zeroConstant(t *types.Basic) constant.Value {
 func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 	switch op := ins.(type) {
 	case *ssa.Store:
-		if fn.Name() != "init" || op.Addr != init.global || init.channel != nil || init.value != nil {
+		if fn.Name() != "init" || op.Addr != init.global || init.channel != nil || init.value != nil || init.table != nil {
 			return false
 		}
 		switch x := op.Val.(type) {
@@ -295,6 +398,16 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 				return false
 			}
 			init.channel = x
+		case *ssa.MakeMap:
+			// Entries of a map literal are stored after the make.
+			key, ok := x.Type().Underlying().(*types.Map).Key().Underlying().(*types.Basic)
+			if !ok || key.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 || slices.ContainsFunc(*x.Referrers(), func(ref ssa.Instruction) bool {
+				_, debug := ref.(*ssa.DebugRef)
+				return !debug && ref != op
+			}) {
+				return false
+			}
+			init.table = x
 		default:
 			return false
 		}
@@ -334,12 +447,19 @@ func (v *Executor) initGlobals() {
 			v.globalValues[init.global] = v.allocate(1, types.Universe.Lookup("any").Type())
 		} else if fn := v.globalFuncs[init.global]; fn != nil {
 			v.globalValues[init.global] = v.pack(v.function(fn).id)
-		} else if ch := init.channel; ch != nil {
-			addr := v.channel(v.constant(ch.Size.(*ssa.Const)), ch.Type().Underlying().(*types.Chan).Elem())
-			if init.closed {
-				v.closeChannel(addr)
+		} else if init.mutable {
+			elem := init.global.Type().(*types.Pointer).Elem()
+			addr := v.allocate(width(elem), elem)
+			v.labels[addr] = init.global.Name()
+			if init.value != nil || init.channel != nil || init.table != nil {
+				v.Store(addr, v.initialValue(init))
 			}
-			v.globalValues[init.global] = addr
+			if v.receivers == nil {
+				v.receivers = map[*ssa.Global]int64{}
+			}
+			v.receivers[init.global] = addr
+		} else if init.channel != nil || init.table != nil {
+			v.globalValues[init.global] = v.initialValue(init)
 		} else {
 			v.globalValues[init.global] = v.constant(init.value)
 			if init.receiver {
@@ -356,6 +476,23 @@ func (v *Executor) initGlobals() {
 			}
 		}
 	}
+}
+
+// initialValue creates the value a constant, channel or map initializer
+// assigns.
+func (v *Executor) initialValue(init initializer) int64 {
+	switch {
+	case init.channel != nil:
+		ch := init.channel
+		addr := v.channel(v.constant(ch.Size.(*ssa.Const)), ch.Type().Underlying().(*types.Chan).Elem())
+		if init.closed {
+			v.closeChannel(addr)
+		}
+		return addr
+	case init.table != nil:
+		return v.backingStore(1, mapStorage, init.table.Type().Underlying().(*types.Map).Elem())
+	}
+	return v.constant(init.value)
 }
 
 // functionInitializer resolves a function assigned directly or registered by

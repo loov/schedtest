@@ -220,9 +220,8 @@ reproducible failure. Panics in the scenario remain a `Fault`.
 The model supports `strconv.Itoa`, `strconv.FormatBool`,
 `strings.Contains` and `strings.ToLower`. A `syscall.Errno` works as an
 error, with its `Error` text, `errors.Is` and `errors.As`.
-Floating-point and complex arithmetic, arbitrary external calls,
-mutable globals and panic
-recovery are outside this subset. Use the [native runner](goroutines.md)
+Floating-point and complex arithmetic, arbitrary external calls and
+panic recovery are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.
 
@@ -322,6 +321,16 @@ test that sets it before running the scenario or passes it to
 the external test package of a scenario in an internal test, go unseen.
 For an error that only needs identity comparisons, list its qualified
 name in `ModelConfig.Sentinels`.
+
+A scenario can also write a global, such as a counter guarded by a
+package-level mutex. The initial value must be the zero value of any
+type, a scalar constant, an empty map literal or a channel as above.
+Every run starts from that value. The model rejects the global when
+initialization helpers write it, or when a `Test`, `Benchmark`, `Fuzz`
+or `Example` function writes it outside a scenario, directly or through
+a helper, because the scenario would then start from a value the model
+does not know. Code that a function taking a `*schedtest.Scenario`
+runs counts as part of a scenario.
 
 A retry counter can keep an otherwise identical spin loop from revisiting
 the same state. Use `schedtest.ModelConfig{Yield: []string{"queue.backoff"}}` to
