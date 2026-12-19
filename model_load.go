@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	_ "embed"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -59,8 +60,61 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 		names := slices.Sorted(maps.Keys(l.overlay))
 		return nil, fmt.Errorf("model: overlay replaces only files of the scenario package or its local imports, not %s", strings.Join(names, ", "))
 	}
+	if err := l.loadSyncModel(); err != nil {
+		return nil, err
+	}
 	root.Build()
 	return root, nil
+}
+
+// syncModelPath names the package of sync replacements in the program.
+const syncModelPath = "github.com/loov/schedtest/internal/syncmodel"
+
+//go:embed internal/syncmodel/once.go
+var syncModelSource []byte
+
+// loadSyncModel type-checks the sync replacements in the scenario's type
+// universe, so that their sync types match the scenario's.
+func (l *loader) loadSyncModel() error {
+	const name = "syncmodel/once.go"
+	if l.overlay == nil {
+		l.overlay = map[string][]byte{}
+	}
+	l.overlay[name] = syncModelSource
+	_, err := l.check(syncModelPath, []string{name}, nil)
+	return err
+}
+
+// syncModel returns the function that runs in place of a sync function
+// that returns a closure, or nil.
+func syncModel(fn *ssa.Function) *ssa.Function {
+	base := fn
+	if orig := fn.Origin(); orig != nil {
+		base = orig
+	}
+	if base.Pkg == nil || base.Pkg.Pkg.Path() != "sync" || base.Signature.Recv() != nil {
+		return nil
+	}
+	model := fn.Prog.ImportedPackage(syncModelPath)
+	if model == nil {
+		return nil
+	}
+	var carrier string
+	switch base.Name() {
+	case "OnceFunc":
+		return model.Func("OnceFunc")
+	case "OnceValue":
+		carrier = "ValueFunc"
+	case "OnceValues":
+		carrier = "ValuesFunc"
+	default:
+		return nil
+	}
+	typ, err := types.Instantiate(nil, model.Pkg.Scope().Lookup(carrier).Type(), fn.TypeArgs(), true)
+	if err != nil {
+		panic(err)
+	}
+	return fn.Prog.MethodValue(types.NewMethodSet(typ).Lookup(model.Pkg, "Once"))
 }
 
 // Import resolves an import in the same type universe as the scenario.

@@ -233,6 +233,10 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							target = impl
 						}
 					}
+					if impl := syncModel(target); impl != nil {
+						a.replacements[target] = impl
+						target = impl
+					}
 					name := intrinsic(target)
 					if name == "" {
 						buildPackage(target)
