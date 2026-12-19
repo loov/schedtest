@@ -58,3 +58,44 @@ func TestNilMapStructKey(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// pairKey is a composite map key.
+type pairKey struct {
+	name string
+	id   uint8
+	on   bool
+}
+
+// TestCompositeMapKeys checks struct and array keys, including zero keys,
+// lookups, deletes and the sorted range order.
+func TestCompositeMapKeys(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		m := map[pairKey]int{}
+		grid := map[[2]int]string{}
+		s.Go("", func(*schedtest.Actor) {
+			m[pairKey{"b", 1, true}] = 1
+			m[pairKey{"a", 200, false}] = 2
+			m[pairKey{}] = 3
+			m[pairKey{"b", 1, true}]++
+			if len(m) != 3 || m[pairKey{"b", 1, true}] != 2 || m[pairKey{}] != 3 {
+				panic("lookup")
+			}
+			if _, ok := m[pairKey{"b", 1, false}]; ok {
+				panic("found a missing key")
+			}
+			var order []string
+			for k := range m {
+				order = append(order, k.name)
+			}
+			if len(order) != 3 || order[0] != "" || order[1] != "a" || order[2] != "b" {
+				panic("order")
+			}
+			delete(m, pairKey{"a", 200, false})
+			grid[[2]int{1, -1}] = "x"
+			grid[[2]int{0, 5}] = "y"
+			if len(m) != 2 || grid[[2]int{1, -1}] != "x" || grid[[2]int{0, 5}] != "y" || grid[[2]int{}] != "" {
+				panic("array keys")
+			}
+		})
+	}, schedtest.Options{})
+}

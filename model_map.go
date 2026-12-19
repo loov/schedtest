@@ -53,23 +53,106 @@ func (v *Executor) entries(addr int64) []int64 {
 	return v.values[v.mapRead(addr, mapAll(addr))]
 }
 
+// keyKinds lists the basic kind of each word of a map key: a boolean,
+// integer or string, or a struct or array of them. It returns nil for any
+// other key, such as a pointer, whose words collection could move and
+// reorder.
+func keyKinds(t types.Type) []types.BasicInfo {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		if u.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+			return nil
+		}
+		return []types.BasicInfo{u.Info()}
+	case *types.Struct:
+		var kinds []types.BasicInfo
+		for field := range u.Fields() {
+			k := keyKinds(field.Type())
+			if k == nil {
+				return nil
+			}
+			kinds = append(kinds, k...)
+		}
+		if len(kinds) == 0 {
+			// An empty struct still takes one word, as in width.
+			return []types.BasicInfo{types.IsInteger}
+		}
+		return kinds
+	case *types.Array:
+		elem := keyKinds(u.Elem())
+		if elem == nil {
+			return nil
+		}
+		if u.Len() == 0 {
+			return []types.BasicInfo{types.IsInteger}
+		}
+		var kinds []types.BasicInfo
+		for range u.Len() {
+			kinds = append(kinds, elem...)
+		}
+		return kinds
+	}
+	return nil
+}
+
+// compareKey orders two map keys word by word. A multiword key is a packed
+// aggregate, where zero stands for all zero words.
+func (v *Executor) compareKey(kinds []types.BasicInfo, x, y int64) int {
+	if len(kinds) == 1 {
+		return v.compareWord(kinds[0], x, y)
+	}
+	if x == y {
+		return 0
+	}
+	var xs, ys []int64
+	if x != 0 {
+		xs = v.values[x]
+	}
+	if y != 0 {
+		ys = v.values[y]
+	}
+	for i, kind := range kinds {
+		var a, b int64
+		if xs != nil {
+			a = xs[i]
+		}
+		if ys != nil {
+			b = ys[i]
+		}
+		if c := v.compareWord(kind, a, b); c != 0 {
+			return c
+		}
+	}
+	return 0
+}
+
+// compareWord orders a boolean, integer or string word.
+func (v *Executor) compareWord(kind types.BasicInfo, x, y int64) int {
+	switch {
+	case kind&types.IsString != 0:
+		return strings.Compare(v.text[x], v.text[y])
+	case kind&types.IsUnsigned != 0:
+		return cmp.Compare(uint64(x), uint64(y))
+	}
+	return cmp.Compare(x, y)
+}
+
 // find locates a key or its insertion point in a sorted entry list. A nil
-// map has no entries, so its key type is never inspected. Maps that hold
-// entries have integer, string or boolean keys, checked at load.
+// map has no entries, so its key type is never inspected. Analysis checks
+// that keys have keyKinds.
 func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	if len(data) == 0 {
 		return 0, false
 	}
-	kind := typ.Underlying().(*types.Basic).Info()
-	compare := func(x int64) int {
-		switch {
-		case kind&types.IsString != 0:
-			return strings.Compare(v.text[x], v.text[key])
-		case kind&types.IsUnsigned != 0:
-			return cmp.Compare(uint64(x), uint64(key))
+	kinds := v.keyLayouts[typ]
+	if kinds == nil {
+		if v.keyLayouts == nil {
+			v.keyLayouts = map[types.Type][]types.BasicInfo{}
 		}
-		return cmp.Compare(x, key)
+		kinds = keyKinds(typ)
+		v.keyLayouts[typ] = kinds
 	}
+	compare := func(x int64) int { return v.compareKey(kinds, x, key) }
 	i := sort.Search(len(data)/2, func(i int) bool { return compare(data[2*i]) >= 0 })
 	return 2 * i, i < len(data)/2 && compare(data[2*i]) == 0
 }
