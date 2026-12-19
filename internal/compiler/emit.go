@@ -33,11 +33,9 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 	}
 	name := p.worldType()
 	fmt.Fprintf(b, "\n// %[1]s uses scheduler-controlled locks during replay.\ntype %[1]s struct{\n", name)
-	mu := ""
 	for _, v := range p.fields {
 		typ := v.typ
 		if typ == "sync.Mutex" {
-			mu = v.name
 			typ = "*schedtest.Mutex"
 		}
 		if typ == "sync.Cond" {
@@ -53,7 +51,7 @@ func (p *program) writeWorld(b *bytes.Buffer) {
 	}
 	for _, v := range p.fields {
 		if v.typ == "sync.Cond" {
-			fmt.Fprintf(b, "w.%s=w.%s.NewCond(%q)\n", v.name, mu, v.name)
+			fmt.Fprintf(b, "w.%s=w.%s.NewCond(%q)\n", v.name, p.lockers[v.name].field, v.name)
 		}
 	}
 	b.WriteString("return w}\n")

@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strconv"
 )
 
 // instruction has one successor or two for a branch. A negative successor ends
@@ -55,6 +56,7 @@ type program struct {
 	code                  []instruction
 	controlled            bool
 	entry                 int
+	lockers               map[string]locker // by condition field
 }
 
 // scalar recognizes the built-in int, bool and string types.
@@ -147,8 +149,8 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			}
 			p.fields = append(p.fields, variable{f.Name(), p.valueName(t)})
 		}
-		if conds > 0 && locks != 1 {
-			p.fail(fn, "controlled conditions require exactly one mutex")
+		if conds > 0 {
+			p.lockers = p.bindConds(fn, st, locks)
 		}
 		p.controlled = locks > 0 || p.extended
 	} else if named.Obj().Name() != p.world {
@@ -392,6 +394,12 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			i.acquire = true
 		case "Wait":
 			i.wait = true
+			// RWMutex.Lock announces the writer before it competes, so a
+			// notified waiter first requests the lock, then takes it.
+			if l := p.lockers[i.receiver]; l.rw && !l.read {
+				name := "w." + l.field
+				i.next = p.emit(instruction{site: i.site, label: strconv.Quote(l.field + ".Lock"), ready: name + ".CanWrite()", stmt: name + ".AcquireWrite()", variants: 1, next: next})
+			}
 		}
 	case *ast.DeferStmt:
 		if len(p.active) > 1 || len(x.Call.Args) != 0 {

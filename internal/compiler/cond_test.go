@@ -1,0 +1,144 @@
+package compiler
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestCondLockers runs conditions bound to separate mutexes against native
+// replay. A waiter on each condition must wake after its setter, under its
+// own mutex.
+func TestCondLockers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+ import ("sync"; "github.com/loov/schedtest")
+ type World struct{ a, b sync.Mutex; ca, cb sync.Cond; A, B, Got int }
+ func (w *World) bind() { w.ca.L = &w.a; w.cb.L = &w.b }
+ //schedtest:actor
+ func WaitA(x *schedtest.Actor, w *World){
+ w.a.Lock()
+ for w.A == 0 { w.ca.Wait() }
+ w.Got++
+ w.a.Unlock()
+ }
+ //schedtest:actor
+ func SetA(x *schedtest.Actor, w *World){
+ w.a.Lock()
+ w.A = 1
+ w.ca.Signal()
+ w.a.Unlock()
+ }
+ //schedtest:actor
+ func WaitB(x *schedtest.Actor, w *World){
+ w.b.Lock()
+ for w.B == 0 { w.cb.Wait() }
+ w.Got++
+ w.b.Unlock()
+ }
+ //schedtest:actor
+ func SetB(x *schedtest.Actor, w *World){
+ w.b.Lock()
+ w.B = 1
+ w.cb.Signal()
+ w.b.Unlock()
+ }
+ //schedtest:scenario Conds WaitA SetA WaitB SetB
+ `, `package probe
+import ("errors";"testing";"github.com/loov/schedtest")
+func TestConds(t *testing.T){
+ m:=newConds()
+ m.Check=func(s condsState)error{
+ if s.A0[0].PC < 0 && s.World.A == 0 || s.A2[0].PC < 0 && s.World.B == 0 { return errors.New("woke early") }
+ return nil
+ }
+ copied := m.Test(t, schedtest.Options{})
+ replay := m.Replay(t, schedtest.Options{Exact: true})
+ if copied.States != replay.States || copied.Runs != replay.Runs { t.Fatal(copied, replay) }
+}
+`)
+}
+
+// TestCondRWLockers runs conditions over an RWMutex, one through the write
+// lock and one through RLocker. Both waiters must see the flag, and the
+// writer must hold the lock alone when it updates it.
+func TestCondRWLockers(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+ import ("sync"; "github.com/loov/schedtest")
+ type World struct{ rw sync.RWMutex; ready, seen sync.Cond; Flag, Reading, Writing int }
+ func (w *World) bind() { w.ready.L = &w.rw; w.seen.L = w.rw.RLocker() }
+ //schedtest:actor
+ func Writer(a *schedtest.Actor, w *World){
+ w.rw.Lock()
+ for w.Flag == 0 { w.ready.Wait() }
+ w.Writing++
+ a.Step("update")
+ w.Flag = 2
+ w.Writing--
+ w.rw.Unlock()
+ }
+ //schedtest:actor
+ func Reader(a *schedtest.Actor, w *World){
+ w.rw.RLock()
+ for w.Flag == 0 { w.seen.Wait() }
+ w.Reading++
+ a.Step("read")
+ w.Reading--
+ w.rw.RUnlock()
+ }
+ //schedtest:actor
+ func Set(a *schedtest.Actor, w *World){
+ w.rw.Lock()
+ w.Flag = 1
+ w.ready.Signal()
+ w.seen.Broadcast()
+ w.rw.Unlock()
+ }
+ //schedtest:scenario RW Writer Reader Set
+ `, `package probe
+import ("errors";"testing";"github.com/loov/schedtest")
+func TestRW(t *testing.T){
+ m:=newRW()
+ done := false
+ m.Check=func(s rWState)error{
+ if s.World.Writing > 0 && s.World.Reading > 0 { return errors.New("overlap") }
+ if s.A0[0].PC < 0 && s.A1[0].PC < 0 && s.A2[0].PC < 0 {
+ if s.World.Flag != 2 { return errors.New("writer skipped") }
+ done = true
+ }
+ return nil
+ }
+ if _, err := m.Explore(schedtest.Options{}); err != nil { t.Fatal(err) }
+ if !done { t.Fatal("no run finished") }
+}
+`)
+}
+
+// TestRejectCondLockers checks the diagnostics for conditions whose mutex
+// the generator cannot name.
+func TestRejectCondLockers(t *testing.T) {
+	for _, tt := range []struct{ decl, want string }{
+		{"", "assign c.L to name its mutex"},
+		{"func (w *World) bind(mu *sync.Mutex) { w.c.L = mu }", "c.L must be a mutex field of the same world"},
+		{"func (w *World) bind() { w.c.L = &w.a }\nfunc (w *World) rebind() { w.c.L = &w.b }", "c.L is bound to two lockers"},
+	} {
+		_, err := compile("actor.go", []byte(`package demo
+ import ("sync"; "github.com/loov/schedtest")
+ type World struct{ a, b sync.Mutex; c sync.Cond; Count int }
+ `+tt.decl+`
+ //schedtest:actor
+ func Run(x *schedtest.Actor, w *World){
+ w.a.Lock()
+ w.c.Signal()
+ w.a.Unlock()
+ }
+ `))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: %v", tt.decl, err)
+		}
+	}
+}

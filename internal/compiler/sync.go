@@ -3,6 +3,9 @@ package compiler
 import (
 	"bytes"
 	"fmt"
+	"go/ast"
+	"go/token"
+	"go/types"
 )
 
 // snapshot names the copyable form of the shared world.
@@ -33,6 +36,102 @@ func (p *program) writeSnapshot(b *bytes.Buffer) {
 	b.WriteString("}\n")
 }
 
+// locker names the lock a condition waits on. An RWMutex locker takes the
+// write lock, or the read lock when bound through RLocker.
+type locker struct {
+	field    string
+	rw, read bool
+}
+
+// bindConds finds each condition's locker from assignments such as
+// c.L = &w.mu or c.L = w.rw.RLocker() anywhere in the package. A condition
+// without one uses the world's only sync.Mutex.
+func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[string]locker {
+	fields := map[*types.Var]bool{}
+	for f := range st.Fields() {
+		fields[f] = true
+	}
+	field := func(e ast.Expr, typ string) string {
+		sel, ok := ast.Unparen(e).(*ast.SelectorExpr)
+		if !ok {
+			return ""
+		}
+		v, _ := p.info.Uses[sel.Sel].(*types.Var)
+		if !fields[v] || types.Unalias(v.Type()).String() != typ {
+			return ""
+		}
+		return v.Name()
+	}
+	bound := map[string]locker{}
+	for _, file := range p.files {
+		if p.generated[file] {
+			continue
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			as, ok := n.(*ast.AssignStmt)
+			if !ok || len(as.Lhs) != len(as.Rhs) {
+				return true
+			}
+			for k, lhs := range as.Lhs {
+				sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
+				if !ok || sel.Sel.Name != "L" {
+					continue
+				}
+				cond := field(sel.X, "sync.Cond")
+				if cond == "" {
+					continue
+				}
+				var l locker
+				switch rhs := ast.Unparen(as.Rhs[k]).(type) {
+				case *ast.UnaryExpr:
+					if rhs.Op != token.AND {
+						break
+					}
+					if l.field = field(rhs.X, "sync.Mutex"); l.field == "" {
+						l.field, l.rw = field(rhs.X, "sync.RWMutex"), true
+					}
+				case *ast.CallExpr:
+					if s, ok := rhs.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "RLocker" && len(rhs.Args) == 0 {
+						l = locker{field(s.X, "sync.RWMutex"), true, true}
+					}
+				}
+				if l.field == "" {
+					p.fail(as, cond+".L must be a mutex field of the same world")
+				}
+				if old, ok := bound[cond]; ok && old != l {
+					p.fail(as, cond+".L is bound to two lockers")
+				}
+				bound[cond] = l
+			}
+			return true
+		})
+	}
+	for f := range st.Fields() {
+		if types.Unalias(f.Type()).String() != "sync.Cond" || bound[f.Name()].field != "" {
+			continue
+		}
+		if mutexes != 1 {
+			p.fail(fn, "assign "+f.Name()+".L to name its mutex, or use exactly one sync.Mutex")
+		}
+		bound[f.Name()] = locker{field: p.lock()[len("w."):]}
+	}
+	return bound
+}
+
+// held returns a LockState that is locked while the condition's locker is
+// held, for Count, Signal and Broadcast. A condition over RLocker accepts
+// either side of the RWMutex, since writers usually notify readers.
+func (p *program) held(cond string) string {
+	l := p.lockers[cond]
+	switch {
+	case l.read:
+		return "schedtest.LockState(w." + l.field + ".Writing||w." + l.field + ".Readers>0)"
+	case l.rw:
+		return "schedtest.LockState(w." + l.field + ".Writing)"
+	}
+	return "w." + l.field
+}
+
 // lock returns the expression for the world's mutex, or an empty string if
 // absent.
 func (p *program) lock() string {
@@ -55,9 +154,18 @@ func (p *program) syncOffer(i instruction) string {
 	case "Lock":
 		return fmt.Sprintf("return %q,%s.Ready()", "lock "+i.receiver, "w."+i.receiver)
 	case "Wait":
-		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver, i.receiver, p.lock())
+		// A write locker only needs the notification here. Its lock
+		// gate follows.
+		l, m := p.lockers[i.receiver], p.held(i.receiver)
+		switch {
+		case l.read:
+			m = "schedtest.LockState(w." + l.field + ".CanRead()==0)"
+		case l.rw:
+			m = "false"
+		}
+		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver, i.receiver, m)
 	case "Signal":
-		return fmt.Sprintf("return %q,w.%s.Count(%s)", "signal "+i.receiver, i.receiver, p.lock())
+		return fmt.Sprintf("return %q,w.%s.Count(%s)", "signal "+i.receiver, i.receiver, p.held(i.receiver))
 	}
 	return fmt.Sprintf("return %s,%d", i.label, i.variants)
 }
@@ -95,9 +203,17 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 		case "Lock":
 			i.stmt = "w." + i.receiver + ".Lock()"
 		case "Wait":
-			i.stmt = p.lock() + ".Lock()"
+			l := p.lockers[i.receiver]
+			switch {
+			case l.read:
+				i.stmt = "w." + l.field + ".RLock()"
+			case l.rw:
+				i.stmt = "w." + l.field + ".Request()"
+			default:
+				i.stmt = "w." + l.field + ".Lock()"
+			}
 		case "Signal":
-			i.stmt = fmt.Sprintf("w.%s.Signal(%s,variant)", i.receiver, p.lock())
+			i.stmt = fmt.Sprintf("w.%s.Signal(%s,variant)", i.receiver, p.held(i.receiver))
 		}
 		i.next = p.pc(i.next)
 		i.writeAction(b)
@@ -110,9 +226,17 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 			p.clearDead(b, i)
 			switch i.method {
 			case "Wait":
-				fmt.Fprintf(b, "w.%s.Wait(&%s,id)\n", i.receiver, p.lock())
+				switch l := p.lockers[i.receiver]; {
+				case l.read:
+					fmt.Fprintf(b, "w.%s.RUnlock()\nw.%s.Add(id)\n", l.field, i.receiver)
+				case l.rw:
+					fmt.Fprintf(b, "w.%s.Unlock()\nw.%s.Add(id)\n", l.field, i.receiver)
+				default:
+					fmt.Fprintf(b, "w.%s.Wait(&w.%s,id)\n", i.receiver, l.field)
+				}
 			case "Signal":
-				fmt.Fprintf(b, "if w.%s.Count(%s)>1{return}\nw.%s.Signal(%s,0)\nf.PC=%d\n", i.receiver, p.lock(), i.receiver, p.lock(), p.pc(i.next))
+				m := p.held(i.receiver)
+				fmt.Fprintf(b, "if w.%s.Count(%s)>1{return}\nw.%s.Signal(%s,0)\nf.PC=%d\n", i.receiver, m, i.receiver, m, p.pc(i.next))
 				continue
 			}
 			b.WriteString("return\n")
@@ -123,7 +247,7 @@ func (p *program) writeSyncResume(b *bytes.Buffer, name string) {
 			i.stmt = ""
 		}
 		if i.method == "Broadcast" {
-			i.stmt = fmt.Sprintf("w.%s.Broadcast(%s)", i.receiver, p.lock())
+			i.stmt = fmt.Sprintf("w.%s.Broadcast(%s)", i.receiver, p.held(i.receiver))
 		}
 		i.next, i.other = p.pc(i.next), p.pc(i.other)
 		i.writeAction(b)
