@@ -1,6 +1,8 @@
 package schedtest
 
 import (
+	"hash/maphash"
+	"math"
 	"reflect"
 	"slices"
 )
@@ -47,14 +49,57 @@ func (s *image) discardWrites() {
 
 // intern assigns equal pages the same ID so their parents can share them.
 func (p *program) intern(data page) int64 {
-	if id, ok := p.pages[data]; ok {
-		return id
+	t := &p.pages
+	if t.count >= len(t.slots)/4*3 {
+		t.grow(p.blocks)
 	}
-	id := int64(len(p.blocks))
-	p.retained += 2 * int64(reflect.TypeFor[page]().Size())
-	p.pages[data] = id
+	hash := uint32(maphash.Comparable(pageSeed, data)) | 1
+	mask := len(t.slots) - 1
+	i := int(hash) & mask
+	for ; t.slots[i].hash != 0; i = (i + 1) & mask {
+		if t.slots[i].hash == hash && p.blocks[t.slots[i].id] == data {
+			return int64(t.slots[i].id)
+		}
+	}
+	id := len(p.blocks)
+	if uint32(id) != uint32(int64(id)) || id > math.MaxUint32 {
+		panic("too many model pages")
+	}
+	p.retained += int64(reflect.TypeFor[page]().Size()) + 8
 	p.blocks = append(p.blocks, data)
-	return id
+	t.slots[i] = pageSlot{hash, uint32(id)}
+	t.count++
+	return int64(id)
+}
+
+var pageSeed = maphash.MakeSeed()
+
+// pageIndex finds interned pages by content. Its slots point into
+// program.blocks, so each page is stored once.
+type pageIndex struct {
+	slots []pageSlot
+	count int
+}
+
+type pageSlot struct {
+	hash uint32 // zero marks an empty slot
+	id   uint32
+}
+
+func (t *pageIndex) grow(blocks []page) {
+	old := t.slots
+	t.slots = make([]pageSlot, max(16, 2*len(old)))
+	mask := len(t.slots) - 1
+	for _, slot := range old {
+		if slot.hash == 0 {
+			continue
+		}
+		i := int(slot.hash) & mask
+		for t.slots[i].hash != 0 {
+			i = (i + 1) & mask
+		}
+		t.slots[i] = slot
+	}
 }
 
 // pageAt resolves a word address to its page, preferring uncommitted changes.

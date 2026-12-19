@@ -12,7 +12,7 @@ import (
 // TestPageRollback checks that undoing a write restores the original page root
 // and leaves the parent untouched.
 func TestPageRollback(t *testing.T) {
-	p := &program{pages: map[page]int64{}}
+	p := &program{}
 	p.intern(page{})
 	s := &image{program: p}
 	rng := rand.New(rand.NewPCG(1234, 5678))
@@ -43,7 +43,7 @@ func TestPageRollback(t *testing.T) {
 func TestSiblingPages(t *testing.T) {
 	var want []page
 	for start := range 5 {
-		p := &program{pages: map[page]int64{}}
+		p := &program{}
 		p.intern(page{})
 		s := &image{program: p}
 		for j := range 5 {
@@ -89,7 +89,7 @@ func TestRegisterSnapshots(t *testing.T) {
 // BenchmarkSmallHeap measures the cost of changing and committing a single
 // heap word.
 func BenchmarkSmallHeap(b *testing.B) {
-	p := &program{pages: map[page]int64{}}
+	p := &program{}
 	p.intern(page{})
 	s := &image{program: p}
 	for b.Loop() {
@@ -102,7 +102,7 @@ func BenchmarkSmallHeap(b *testing.B) {
 // TestRootHeight checks that growing the page tree preserves low addresses and
 // isolates the parent.
 func TestRootHeight(t *testing.T) {
-	p := &program{pages: map[page]int64{}}
+	p := &program{}
 	p.intern(page{})
 	s := &image{program: p}
 	s.store(17, 9)
@@ -127,7 +127,7 @@ func TestRootHeight(t *testing.T) {
 }
 
 func TestPrivatePageWrites(t *testing.T) {
-	p := &program{pages: map[page]int64{}}
+	p := &program{}
 	p.intern(page{})
 	root := &image{program: p}
 	left, right := root.fork(-1), root.fork(-1)
@@ -155,7 +155,7 @@ func TestPrivatePageWrites(t *testing.T) {
 // Compare the collector's bulk copies with individual loads and stores.
 // Spans can straddle the first page, dirty pages and missing tree nodes.
 func TestCollectorCopies(t *testing.T) {
-	p := &program{pages: map[page]int64{}}
+	p := &program{}
 	p.intern(page{})
 	root := &image{program: p}
 	for i := int64(0); i < 1024; i += 5 {
@@ -229,7 +229,7 @@ func TestCollectorKeepsLivePrefix(t *testing.T) {
 	word := types.Typ[types.Int]
 	for _, flat := range []bool{false, true} {
 		p := &program{
-			pages: map[page]int64{}, values: [][]int64{nil}, tuples: map[string]int64{},
+			values: [][]int64{nil}, tuples: map[string]int64{},
 			layouts: map[types.Type]int64{}, traceLayouts: map[types.Type]traceLayout{},
 			objectLayouts: map[int64][]object{}, fixedEnd: 4,
 			roots: []rootCell{{1, traceSliceLen, types.NewSlice(word)}, {2, traceSliceLen, types.NewSlice(word)}, {3, traceAddress, types.NewPointer(word)}},
@@ -398,7 +398,7 @@ func TestIteratorValues(t *testing.T) {
 // TestForkUnsealed checks that a fork cannot share uncommitted pages with
 // its parent.
 func TestForkUnsealed(t *testing.T) {
-	p := &program{pages: map[page]int64{}}
+	p := &program{}
 	p.intern(page{})
 	s := &image{program: p, size: 64}
 	s.store(40, 1)
@@ -426,7 +426,7 @@ func TestForkUnsealed(t *testing.T) {
 // TestWorkspaceForkPaged checks that a paged source does not leave the
 // destination's old flat buffer behind.
 func TestWorkspaceForkPaged(t *testing.T) {
-	p := &program{pages: map[page]int64{}}
+	p := &program{}
 	p.intern(page{})
 	dst := &image{program: p, flat: make([]int64, 4)}
 	new(workspace).fork(dst, &image{program: p})
