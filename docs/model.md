@@ -204,8 +204,11 @@ execute.
   Idle tickers skip ticks until a receiver waits or another deadline
   advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
-  `io.EOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and a single
-  `%w` in `fmt.Errorf`. `errors.As` can find a boxed concrete error or traverse
+  `io.EOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and `fmt.Errorf`
+  with at most one `%w`. `fmt.Sprintf`, `Sprint`, `Sprintln` and
+  `Errorf` format strings, booleans, integers, nil and modeled errors.
+  Operands with methods such as `String`, the verbs `%T`, `%p` and
+  `%#v`, and explicit operand indexes fail as limitations. `errors.As` can find a boxed concrete error or traverse
   modeled error nodes. A custom error without `Is`, `As` or `Unwrap`
   matches only itself. Custom matching and unwrap methods are outside
   this subset. `context.DeadlineExceeded` and `os.ErrDeadlineExceeded`

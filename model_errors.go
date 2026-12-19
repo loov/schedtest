@@ -161,23 +161,9 @@ func customUnwrap(t types.Type, match string) bool {
 	return methods.Lookup(nil, match) != nil || methods.Lookup(nil, "Unwrap") != nil
 }
 
-// combineErrors models errors.Join and the single-%w form of fmt.Errorf.
-func (v *Executor) combineErrors(name string, args []ssa.Value) int64 {
+// joinErrors models errors.Join.
+func (v *Executor) joinErrors(args []ssa.Value) int64 {
 	base, n, _, _ := v.slice(args[len(args)-1])
-	if name == "fmt.Errorf" {
-		format := v.text[v.eval(args[0])]
-		before, after, ok := strings.Cut(format, "%w")
-		if n != 1 || !ok || strings.Contains(before+after, "%") {
-			panic(limitation("fmt.Errorf requires a single %w and no other verbs"))
-		}
-		x := v.Load(base)
-		text := "%!w(<nil>)"
-		if x != 0 {
-			text = v.errorText(x)
-		}
-		msg := before + text + after
-		return v.newError(v.str(msg), false, []int64{x})
-	}
 	var children []int64
 	for i := range n {
 		if x := v.Load(base + i); x != 0 {
