@@ -159,29 +159,62 @@ func TestDeadlineTimeout(t *testing.T) {
 	}, schedtest.Options{})
 }
 
-// wrappedError unwraps to its cause, which the model cannot call.
+// wrappedError unwraps to its cause.
 type wrappedError struct{ cause error }
 
 func (e *wrappedError) Error() string { return "wrapped" }
 func (e *wrappedError) Unwrap() error { return e.cause }
 
-// TestCustomUnwrap checks that errors.Unwrap on an error with its own
-// Unwrap method reports a model limitation instead of returning nil.
-func TestCustomUnwrap(t *testing.T) {
-	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+// codeError matches any codeError with the same code.
+type codeError struct{ code int }
+
+func (e codeError) Error() string        { return "code" }
+func (e codeError) Is(target error) bool { t, ok := target.(codeError); return ok && t.code == e.code }
+func (e codeError) As(target any) bool {
+	p, ok := target.(*coder)
+	if ok {
+		*p = codeView{e.code}
+	}
+	return ok
+}
+
+// coder is an errors.As target that only codeError.As fills.
+type coder interface {
+	error
+	Code() int
+}
+
+type codeView struct{ code int }
+
+func (v codeView) Error() string { return "view" }
+func (v codeView) Code() int     { return v.code }
+
+func (e codeError) Unwrap() []error { return []error{io.EOF} }
+
+// TestCustomErrorMethods checks that errors.Is, As and Unwrap call the
+// Is, As and Unwrap methods of errors in the tree, also below built-in
+// errors.
+func TestCustomErrorMethods(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
-			if errors.Unwrap(&wrappedError{io.EOF}) != io.EOF {
+			wrapped := &wrappedError{io.EOF}
+			if errors.Unwrap(wrapped) != io.EOF || !errors.Is(wrapped, io.EOF) {
 				panic("lost cause")
 			}
+			err := &wrappedError{errors.Join(errors.New("short"), codeError{7})}
+			if !errors.Is(err, codeError{7}) || errors.Is(err, codeError{8}) || !errors.Is(err, io.EOF) {
+				panic("Is")
+			}
+			var c coder
+			if !errors.As(err, &c) || c.Code() != 7 {
+				panic("As method")
+			}
+			var w *wrappedError
+			if !errors.As(errors.Join(io.EOF, wrapped), &w) || w != wrapped {
+				panic("As type")
+			}
 		})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = m.Explore(schedtest.Options{})
-	if _, ok := errors.AsType[schedtest.Limitation](err); !ok || !strings.Contains(err.Error(), "errors.Unwrap") {
-		t.Fatalf("expected errors.Unwrap limitation, got %v", err)
-	}
+	}, schedtest.Options{})
 }
 
 // errOpaque is a configured sentinel whose text the model cannot compute.

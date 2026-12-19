@@ -1,0 +1,103 @@
+package libmodel
+
+// The interpreter runs errors.Is, As and Unwrap itself until an error in
+// the tree has its own Is, As or Unwrap method. It then runs these copies
+// of the Go versions, which call those methods. errorChildren and
+// assignError stand in for the parts the interpreter keeps for its own
+// error values.
+
+// errorChildren reports whether err is an error value of the interpreter,
+// such as one from errors.New, fmt.Errorf or errors.Join, and returns the
+// errors it wraps.
+func errorChildren(err error) ([]error, bool) { return nil, false }
+
+// assignError stores err in *target and reports whether the dynamic type
+// of err fits the pointer's element type, as errors.As does.
+func assignError(err error, target any) bool { return false }
+
+// Is runs in place of errors.Is.
+func Is(err, target error) bool {
+	if err == nil || target == nil {
+		return err == target
+	}
+	return is(err, target)
+}
+
+func is(err, target error) bool {
+	for {
+		if err == target {
+			return true
+		}
+		if children, builtin := errorChildren(err); builtin {
+			for _, child := range children {
+				if is(child, target) {
+					return true
+				}
+			}
+			return false
+		}
+		if x, ok := err.(interface{ Is(error) bool }); ok && x.Is(target) {
+			return true
+		}
+		switch x := err.(type) {
+		case interface{ Unwrap() error }:
+			err = x.Unwrap()
+			if err == nil {
+				return false
+			}
+		case interface{ Unwrap() []error }:
+			for _, err := range x.Unwrap() {
+				if err != nil && is(err, target) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+}
+
+// As runs in place of errors.As once the interpreter has checked target.
+func As(err error, target any) bool {
+	for err != nil {
+		if assignError(err, target) {
+			return true
+		}
+		if children, builtin := errorChildren(err); builtin {
+			for _, child := range children {
+				if As(child, target) {
+					return true
+				}
+			}
+			return false
+		}
+		if x, ok := err.(interface{ As(any) bool }); ok && x.As(target) {
+			return true
+		}
+		switch x := err.(type) {
+		case interface{ Unwrap() error }:
+			err = x.Unwrap()
+		case interface{ Unwrap() []error }:
+			for _, err := range x.Unwrap() {
+				if As(err, target) {
+					return true
+				}
+			}
+			return false
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// Unwrap runs in place of errors.Unwrap for an error with its own Unwrap
+// method.
+func Unwrap(err error) error {
+	u, ok := err.(interface{ Unwrap() error })
+	if !ok {
+		return nil
+	}
+	return u.Unwrap()
+}

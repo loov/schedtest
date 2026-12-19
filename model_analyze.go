@@ -35,7 +35,10 @@ type analysis struct {
 	box          map[*ssa.MakeInterface]int64
 	locker       int64         // table of *sync.Mutex for Locker words, see lockerBox
 	condWait     *ssa.Function // Cond.Wait for a Locker other than *sync.Mutex
-	contextType  types.Type    // context.Context, the dynamic type of built-in contexts
+	// errorModels holds the libmodel copies of errors.Is, As and Unwrap,
+	// which run when an error has its own methods.
+	errorModels  map[string]*ssa.Function
+	contextType  types.Type // context.Context, the dynamic type of built-in contexts
 	tables       []dispatch
 	tableIDs     typeutil.Map // types.Type → index in tables + 1
 	hasBacking   bool
@@ -97,6 +100,18 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 					_, spawn := ins.(*ssa.Go)
 					name := intrinsic(call.Common().StaticCallee())
+					switch name {
+					case "errors.Is", "errors.As", "errors.Unwrap":
+						if a.errorModels[name] == nil {
+							if a.errorModels == nil {
+								a.errorModels = map[string]*ssa.Function{}
+							}
+							fn := root.Prog.ImportedPackage(libModelPath).Func(strings.TrimPrefix(name, "errors."))
+							a.errorModels[name] = fn
+							buildPackage(fn)
+							visit(fn, path)
+						}
+					}
 					if spawn || name == "sync.WaitGroup.Go" || name == "context.AfterFunc" {
 						a.guarded = true
 						a.children = cmp.Or(cfg.Goroutines, 8)

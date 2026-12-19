@@ -176,11 +176,9 @@ func (v *Executor) joinErrors(args []ssa.Value) int64 {
 	return v.newError(0, true, children)
 }
 
-// errorAs follows modeled error chains and assigns the first matching value.
-func (v *Executor) errorAs(err, target int64) bool {
-	if err == 0 {
-		return false
-	}
+// asTarget checks an errors.As target and returns the address it points
+// to and the type of that variable.
+func (v *Executor) asTarget(target int64) (int64, types.Type) {
 	if kindOf(target) != wordBox {
 		panic("errors.As requires a pointer")
 	}
@@ -193,7 +191,66 @@ func (v *Executor) errorAs(err, target int64) bool {
 	if !types.IsInterface(t) && !types.Implements(t, stringError.(*types.Interface)) {
 		panic("invalid errors.As target")
 	}
-	return v.as(err, box[1], t)
+	return box[1], t
+}
+
+// assignError stores err at dst when its dynamic type is assignable to t.
+func (v *Executor) assignError(err, dst int64, t types.Type) bool {
+	if !types.AssignableTo(v.dynamicType(err), t) {
+		return false
+	}
+	if types.IsInterface(t) {
+		v.Store(dst, err)
+	} else {
+		v.write(dst, width(t), v.values[-stackBase-err][1])
+	}
+	return true
+}
+
+// customError reports whether err or an error it wraps has its own Is,
+// As or Unwrap method, which errors.Is, As and Unwrap must call. A
+// syscall.Errno counts as a built-in error.
+func (v *Executor) customError(err int64) bool {
+	switch kindOf(err) {
+	case wordError:
+		a := errorTag - err
+		n := v.Load(a + 1)
+		for i := range max(n, -n) {
+			if v.customError(v.Load(a + 2 + i)) {
+				return true
+			}
+		}
+	case wordBox:
+		if v.isErrno(err) {
+			return false
+		}
+		methods := types.NewMethodSet(v.dynamicType(err))
+		for _, name := range []string{"Is", "As", "Unwrap"} {
+			if methods.Lookup(nil, name) != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// errorChildren returns the errors that a built-in error wraps as a
+// []error slice, packed with whether err is built in.
+func (v *Executor) errorChildren(err int64) int64 {
+	if !v.builtinError(err) && !v.isErrno(err) {
+		return v.pack(0, 0)
+	}
+	if kindOf(err) != wordError {
+		return v.pack(0, 1)
+	}
+	a := errorTag - err
+	n := v.Load(a + 1)
+	n = max(n, -n)
+	base := v.allocate(n, errorType)
+	for i := range n {
+		v.Store(base+i, v.Load(a+2+i))
+	}
+	return v.pack(v.pack(base, n, n), 1)
 }
 
 // as assigns err or the first error in its tree whose dynamic type is
@@ -202,15 +259,10 @@ func (v *Executor) as(err, dst int64, t types.Type) bool {
 	if err == 0 {
 		return false
 	}
-	typ := v.dynamicType(err)
-	if types.AssignableTo(typ, t) {
-		if types.IsInterface(t) {
-			v.Store(dst, err)
-		} else {
-			v.write(dst, width(t), v.values[-stackBase-err][1])
-		}
+	if v.assignError(err, dst, t) {
 		return true
 	}
+	typ := v.dynamicType(err)
 	switch kindOf(err) {
 	case wordError:
 		a := errorTag - err

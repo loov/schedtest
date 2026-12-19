@@ -70,23 +70,25 @@ var intrinsics = map[string]intrinsicUse{
 	"sync.Cond.Broadcast":   0,
 	"sync.Cond.Signal":      0,
 
-	"syscall.Errno.Error": needsBacking,
-	"slices.Grow":         needsBacking,
-	"slices.Contains":     0,
-	"strconv.Itoa":        0,
-	"strconv.FormatBool":  0,
-	"trace.IsEnabled":     needsBacking,
-	"trace.NewTask":       needsBacking,
-	"trace.End":           needsBacking | deferrable,
-	"errors.New":          needsBacking,
-	"errors.Join":         needsBacking,
-	"errors.Unwrap":       needsBacking,
-	"errors.Is":           needsBacking,
-	"errors.As":           needsBacking,
-	"fmt.Errorf":          needsBacking,
-	"fmt.Sprintf":         0,
-	"fmt.Sprint":          0,
-	"fmt.Sprintln":        0,
+	"syscall.Errno.Error":    needsBacking,
+	"slices.Grow":            needsBacking,
+	"slices.Contains":        0,
+	"strconv.Itoa":           0,
+	"strconv.FormatBool":     0,
+	"trace.IsEnabled":        needsBacking,
+	"trace.NewTask":          needsBacking,
+	"trace.End":              needsBacking | deferrable,
+	"errors.New":             needsBacking,
+	"errors.Join":            needsBacking,
+	"errors.Unwrap":          needsBacking,
+	"errors.Is":              needsBacking,
+	"errors.As":              needsBacking,
+	"libmodel.errorChildren": 0,
+	"libmodel.assignError":   0,
+	"fmt.Errorf":             needsBacking,
+	"fmt.Sprintf":            0,
+	"fmt.Sprint":             0,
+	"fmt.Sprintln":           0,
 
 	"context.Background":        needsBacking | needsGuard | needsContexts,
 	"context.TODO":              needsBacking | needsGuard | needsContexts,
@@ -198,7 +200,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "yield", "condJoin", "condPark":
+		case "yield", "condJoin", "condPark", "errorChildren", "assignError":
 			return "libmodel." + fn.Name()
 		}
 	}
@@ -704,7 +706,15 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "syscall.Errno.Error":
 		return done(v.str(syscall.Errno(a[0]).Error()))
 	case "errors.As":
-		return done(boolWord(v.errorAs(a[0], a[1])))
+		if a[0] == 0 {
+			return done(0)
+		}
+		dst, t := v.asTarget(a[1])
+		if v.customError(a[0]) {
+			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0], a[1])
+			return false
+		}
+		return done(boolWord(v.as(a[0], dst, t)))
 	case "slices.Grow":
 		base, n, capacity, size := v.slice(c.Args[0])
 		if a[1] < 0 {
@@ -733,8 +743,21 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "errors.New":
 		return done(v.newError(a[0], false, nil))
 	case "errors.Is":
+		if v.customError(a[0]) {
+			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0], a[1])
+			return false
+		}
 		return done(boolWord(v.errorIs(a[0], a[1])))
+	case "libmodel.errorChildren":
+		return done(v.errorChildren(a[0]))
+	case "libmodel.assignError":
+		dst, t := v.asTarget(a[1])
+		return done(boolWord(v.assignError(a[0], dst, t)))
 	case "errors.Unwrap":
+		if kindOf(a[0]) == wordBox && v.customError(a[0]) {
+			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0])
+			return false
+		}
 		switch kindOf(a[0]) {
 		case wordError:
 			if v.Load(errorTag-a[0]+1) == 1 {
