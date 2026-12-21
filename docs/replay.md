@@ -45,6 +45,11 @@ returns `Stats.Complete == false`, because it tried one path rather
 than the whole search. Use `Options.Schedule` to select the
 same path [from Go](../examples/race/doc_test.go).
 
+The other search options can stay as they are. A value machine ignores
+reductions, verification, workers, budgets and ordering policies during
+a replay and still applies `MaxSteps` and the progress options. Only a
+checkpoint has to go. A replay with one fails.
+
 ## Write a regression by name
 
 Register read-only predicates in a compiled scenario to check what a
