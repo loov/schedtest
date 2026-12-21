@@ -3,8 +3,10 @@ package schedtest
 import (
 	"errors"
 	"maps"
+	"slices"
 	"sync"
 	"testing"
+	"time"
 )
 
 // TestCheckpointMisuse checks that a checkpoint the search cannot use is a
@@ -160,5 +162,64 @@ func TestCheckpointDonePolling(t *testing.T) {
 	wg.Wait()
 	if err != nil || !cp.Done() {
 		t.Fatal(err)
+	}
+}
+
+// TestCheckpointVersion pins the order in which a seeded search tries
+// choices. A resumed search has to continue in the order that the saved one
+// started with, so increase checkpointVersion whenever this order or the
+// contents of frontier change, then update the version and paths here.
+func TestCheckpointVersion(t *testing.T) {
+	// Each actor picks one of two variants, and the clock advances once.
+	m := Machine[[3]int]{Actors: 2,
+		Offer: func(s [3]int, i int) (string, int) {
+			if s[i] == 0 {
+				return "pick", 2
+			}
+			return "", 0
+		},
+		Resume: func(s [3]int, c Choice) [3]int {
+			if c.Actor < 0 {
+				s[2] = 1
+			} else {
+				s[c.Actor] = c.Variant + 1
+			}
+			return s
+		},
+		Delay: func(s [3]int) time.Duration { return time.Duration(1 - s[2]) },
+	}
+	var cp *Checkpoint
+	for _, coverage := range []bool{false, true} {
+		var paths []string
+		cp = &Checkpoint{ID: "order"}
+		o := Options{Checkpoint: cp, Seed: 7, Coverage: coverage, Exhaustive: true, MaxRuns: 10,
+			Trace: func(p []Choice) { paths = append(paths, Schedule(p)) }}
+		if _, err := m.Explore(o); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"1,@1ns,0", "1,@1ns,0.1", "1,0.1,@1ns", "1,0,@1ns", "@1ns,1.1,0", "@1ns,1.1,0.1"}
+		if coverage {
+			want = append(want, "@1ns,1,0.1", "@1ns,1,0", "@1ns,0,1.1", "@1ns,0,1")
+		} else {
+			want = append(want, "@1ns,0,1", "@1ns,0,1.1", "@1ns,1,0.1", "@1ns,1,0")
+		}
+		if checkpointVersion != 3 || !slices.Equal(paths, want) {
+			t.Errorf("version %d, coverage %v, order %q", checkpointVersion, coverage, paths)
+		}
+	}
+
+	restore := func() error {
+		data, err := cp.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return (&Checkpoint{ID: cp.ID}).UnmarshalBinary(data)
+	}
+	if err := restore(); err != nil {
+		t.Error(err)
+	}
+	cp.data.Version--
+	if restore() == nil {
+		t.Error("restored a checkpoint with the order of an older version")
 	}
 }
