@@ -812,10 +812,11 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		p.bindEntry(&m)
 	}
 	if s.flat == nil && !p.interpret {
-		own := reflect.ValueOf(m.Resume).Pointer()
+		own := reflect.ValueOf(m.Resume)
 		m.recordResume = func(current func(ModelState, Choice) ModelState, rec *stepRecord) func(ModelState, Choice) ModelState {
-			// Recording would bypass a Resume that the caller wrapped.
-			if reflect.ValueOf(current).Pointer() != own {
+			// Recording would bypass a Resume that the caller replaced.
+			// Compare closures as in observer.
+			if reflect.ValueOf(current) != own {
 				return nil
 			}
 			return func(state ModelState, c Choice) ModelState { return resume(state, c, rec) }
