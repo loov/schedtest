@@ -904,9 +904,17 @@ func mutexes(addr int64, t types.Type, out *[]int64) {
 }
 
 // atRest reports whether no actor holds a mutex inside the value, so its
-// invariants must hold.
+// invariants must hold. A step that locks one of them changes the answer,
+// so the reads count as accesses of the current step.
 func (s *image) atRest(c typeCheck) bool {
 	for _, mu := range c.mutexes {
+		switch {
+		case s.tracking == nil:
+		case s.exactWords != nil:
+			s.exactWords.reads = append(s.exactWords.reads, mu)
+		default:
+			s.tracking.Read |= resourceBit(mu)
+		}
 		if s.load(mu) != 0 {
 			return false
 		}
