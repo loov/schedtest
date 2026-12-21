@@ -600,8 +600,11 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		meter   = "type meter struct {\n\tmu sync.Mutex\n\tn, limit int\n}\n"
 		shop    = "type till struct{ coins, rate int }\ntype slot struct{ left, price int }\ntype ledgered struct{ sales int }\n" +
 			"type shop struct {\n\tmu sync.Mutex\n\ttill till\n\tshelf [2]slot\n\tledgered\n}\n"
-		sell = "func (s *shop) sell() {\n\ts.mu.Lock()\n\ts.till.coins++\n\ts.shelf[0].left--\n\ts.sales++\n\ts.mu.Unlock()\n}\n"
-		inc  = "func (m *meter) inc() {\n\tm.mu.Lock()\n\tm.n++\n\tm.mu.Unlock()\n}\n"
+		sell    = "func (s *shop) sell() {\n\ts.mu.Lock()\n\ts.till.coins++\n\ts.shelf[0].left--\n\ts.sales++\n\ts.mu.Unlock()\n}\n"
+		far     = "type ledgered struct{ sales int }\ntype locked struct{ mu sync.Mutex; n int }\ntype depot struct {\n\tmu sync.Mutex\n\t*ledgered\n\t*locked\n}\n"
+		farSell = "func (d *depot) sell() {\n\td.mu.Lock()\n\td.sales++\n\td.n++\n\td.mu.Unlock()\n}\n"
+		farSwap = "func (d *depot) swap() {\n\td.mu.Lock()\n\td.ledgered = &ledgered{}\n\td.mu.Unlock()\n}\n"
+		inc     = "func (m *meter) inc() {\n\tm.mu.Lock()\n\tm.n++\n\tm.mu.Unlock()\n}\n"
 	)
 	checkLoad(t, []struct{ code, want string }{
 		{meter + slashes + "schedtest:ensures m.n == old(m.n)+1\n" + inc, "ensures reads m.n after inc releases the lock"},
@@ -609,6 +612,14 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		{meter + slashes + "schedtest:ensures old(m.limit) == m.limit && !m.mu.Held()\n" + inc, ""},
 		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.mu.Lock()\n\tdefer func() { m.mu.Unlock() }()\n\tm.n++\n}\n", "ensures reads m.n after inc releases the lock"},
 		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.n++\n\tgo func() { m.mu.Lock(); m.mu.Unlock() }()\n}\n", ""},
+		// An embedded pointer leads to memory that another lock may guard,
+		// whether or not the selector names it. The pointer is a field too.
+		{far + slashes + "schedtest:ensures d.sales > 0\n" + farSell, ""},
+		{far + slashes + "schedtest:ensures d.ledgered.sales > 0\n" + farSell, ""},
+		{far + slashes + "schedtest:ensures d.locked.n > 0\n" + farSell, "ensures reads d.locked.n after sell"},
+		{far + slashes + "schedtest:ensures d.n > 0\n" + farSell, "ensures reads d.n after sell"},
+		{far + slashes + "schedtest:ensures d.sales > 0\n" + farSwap, "ensures reads d.sales after swap"},
+		{far + slashes + "schedtest:ensures d.ledgered.sales > 0\n" + farSwap, "ensures reads d.ledgered after swap"},
 		// Only a method that can release a lock counts, whatever its name.
 		{meter + "type page struct{}\nfunc (page) Unlock(id int) {}\n" + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.n++\n\tpage{}.Unlock(1)\n}\n", ""},
 		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc(l *turnstile) {\n\tl.Lock()\n\tm.n++\n\tl.Unlock()\n}\n", "ensures reads m.n after inc releases the lock"},
