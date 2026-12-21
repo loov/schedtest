@@ -8,9 +8,13 @@ import (
 )
 
 // Encode stores offer indices for replay on the same model and configuration.
+// It panics if a step has a negative index, which no search produces.
 func Encode(path []Step) string {
 	var buf []byte
-	for _, p := range path {
+	for i, p := range path {
+		if p.Index < 0 {
+			panic(fmt.Sprintf("protocol: step %d has a negative index: %v", i, p))
+		}
 		buf = binary.AppendUvarint(buf, uint64(p.Index))
 	}
 	return base64.RawURLEncoding.EncodeToString(buf)

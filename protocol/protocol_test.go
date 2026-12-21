@@ -208,3 +208,14 @@ func TestDecodeOverflow(t *testing.T) {
 		t.Fatal("accepted an overflowing varint")
 	}
 }
+
+// TestEncodeNegative reports a bad index where the caller made the
+// mistake, not as a code that fails to decode later.
+func TestEncodeNegative(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil || !strings.HasPrefix(fmt.Sprint(r), "protocol: ") {
+			t.Fatal("Encode panic:", r)
+		}
+	}()
+	t.Fatal(Encode([]Step{{"ok", 0}, {"bad", -1}}))
+}
