@@ -16,7 +16,7 @@ type input struct {
 
 // load uses Go's build constraints to select files and excludes stale
 // generated declarations during regeneration.
-func load(in, out string, tests bool) ([]input, string, error) {
+func load(build gosource.Build, in, out string, tests bool) ([]input, string, error) {
 	info, err := os.Stat(in)
 	if err != nil {
 		return nil, "", err
@@ -26,7 +26,7 @@ func load(in, out string, tests bool) ([]input, string, error) {
 		data, err := os.ReadFile(in)
 		return []input{{in, data}}, filepath.Dir(in), err
 	}
-	pkg, err := gosource.List(in)
+	pkg, err := build.List(in)
 	if err != nil {
 		return nil, "", err
 	}
