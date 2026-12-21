@@ -3,6 +3,7 @@ package modeltest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"runtime"
@@ -492,6 +493,33 @@ func TestGoBehavior(t *testing.T) {
 				}
 				if !errors.Is(&wrapError{syscall.EINVAL}, syscall.EINVAL) || errors.Is(&wrapError{syscall.EINVAL}, syscall.EPIPE) {
 					a.Fatal("wrong errno")
+				}
+			})
+		}},
+		{name: "fmt names the operand type", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				for _, c := range []struct {
+					format string
+					arg    any
+					want   string
+				}{
+					{"%s", 3, "%!s(int=3)"},
+					{"%s", int8(-3), "%!s(int8=-3)"},
+					{"%s", uint32(3), "%!s(uint32=3)"},
+					{"%s", uint64(3), "%!s(uint64=3)"},
+					{"%d", "x", "%!d(string=x)"},
+					{"x", 3, "x%!(EXTRA int=3)"},
+				} {
+					if got := fmt.Sprintf(c.format, c.arg); got != c.want {
+						a.Fatalf("got %s, want %s", got, c.want)
+					}
+				}
+			})
+		}},
+		{name: "fmt formats an errno with its verb", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if got := fmt.Sprintf("%d %x %v", syscall.EINVAL, syscall.EINVAL, syscall.EINVAL); got != fmt.Sprintf("22 %x ", syscall.EINVAL.Error())+syscall.EINVAL.Error() {
+					a.Fatal(got)
 				}
 			})
 		}},

@@ -6,13 +6,14 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+	"syscall"
 
 	"golang.org/x/tools/go/ssa"
 )
 
 // formatArgs converts the variadic operands of a fmt call to host values
-// that fmt prints the same way: strings, booleans, integers, nil and the
-// text of modeled errors. Values whose type has methods fmt would call,
+// that fmt prints the same way: strings, booleans, integers, nil, errno
+// values and the text of modeled errors. Values whose type has methods fmt would call,
 // such as String, are model limitations.
 func (v *Executor) formatArgs(slice ssa.Value) []any {
 	base, n, _, _ := v.slice(slice)
@@ -21,6 +22,8 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 		x := v.Load(base + int64(i))
 		switch {
 		case x == 0:
+		case v.isErrno(x):
+			values[i] = syscall.Errno(v.values[-stackBase-x][1])
 		case v.builtinError(x):
 			values[i] = errors.New(v.errorText(x))
 		case kindOf(x) == wordBox:
@@ -71,7 +74,28 @@ func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string,
 			values[wrap] = "%!w(<nil>)"
 		}
 	}
-	return fmt.Sprintf(format, values...), wrap
+	text := fmt.Sprintf(format, values...)
+	if strings.Contains(text, "%!") {
+		v.checkTypeNames(slice)
+	}
+	return text, wrap
+}
+
+// checkTypeNames rejects operands whose host value has another type name
+// than in Go. fmt prints the name when a verb does not fit its operand
+// or an operand has no verb.
+func (v *Executor) checkTypeNames(slice ssa.Value) {
+	base, n, _, _ := v.slice(slice)
+	for i := range n {
+		x := v.Load(base + i)
+		if x == 0 || v.isErrno(x) {
+			continue
+		}
+		t := v.dynamicType(x)
+		if _, basic := types.Unalias(t).(*types.Basic); !basic {
+			panic(limitation("fmt names the type of an operand of type " + t.String() + ", which the model does not keep"))
+		}
+	}
 }
 
 // errorf models fmt.Errorf with at most one %w. It formats the operands in
