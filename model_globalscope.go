@@ -328,14 +328,24 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 			if writers[fn] || packageInit(fn) || initFunction(fn) {
 				continue
 			}
-			if s.uses[g][fn] && !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+			if s.uses[g][fn] && !a.onlyReads(fn, g, ModelConfig{}) || references(fn, writers) {
 				writers[fn] = true
 				changed = true
 			}
 		}
 	}
 	for _, fn := range s.other {
-		if s.uses[g][fn] && !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+		if references(fn, writers) {
+			return true
+		}
+		if !s.uses[g][fn] {
+			continue
+		}
+		config := cfg
+		if slices.Contains(s.tests, fn) {
+			config = ModelConfig{}
+		}
+		if !a.onlyReads(fn, g, config) {
 			return true
 		}
 	}

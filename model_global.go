@@ -50,7 +50,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	if isSentinel(g) {
 		fixed, known := a.fixedErrors[g]
 		if !known {
-			fixed = !a.reassigned(g, cfg)
+			fixed = !a.reassigned(g)
 			if a.fixedErrors == nil {
 				a.fixedErrors = map[*ssa.Global]bool{}
 			}
@@ -93,7 +93,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		}
 		init.value = ssa.NewConst(zeroConstant(basic), g.Type().(*types.Pointer).Elem())
 	}
-	if !a.untouched(init, scope, cfg) {
+	if !a.untouched(init, scope) {
 		return false
 	}
 	if init.channel != nil || init.table != nil {
@@ -107,7 +107,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 // variable after its declaration sets it. It reports false for a package
 // without source, or with an importer without source, because their code is
 // not loaded.
-func (a *analysis) reassigned(g *ssa.Global, cfg ModelConfig) bool {
+func (a *analysis) reassigned(g *ssa.Global) bool {
 	declared := g.Pkg.Func("init")
 	if declared == nil || len(declared.Blocks) == 0 {
 		return false
@@ -117,7 +117,7 @@ func (a *analysis) reassigned(g *ssa.Global, cfg ModelConfig) bool {
 		return false
 	}
 	for _, fn := range scope.using(g, scope.init) {
-		if fn != declared && !a.onlyReads(fn, g, cfg) {
+		if fn != declared && !a.onlyReads(fn, g, ModelConfig{}) {
 			return true
 		}
 	}
@@ -139,7 +139,7 @@ func (a *analysis) reassigned(g *ssa.Global, cfg ModelConfig) bool {
 			}
 		}
 	}
-	return !a.untouched(initializer{global: g}, scope, cfg)
+	return !a.untouched(initializer{global: g}, scope)
 }
 
 // mutable reports whether the model can keep g in a heap cell that starts
@@ -148,7 +148,7 @@ func (a *analysis) reassigned(g *ssa.Global, cfg ModelConfig) bool {
 // rejects g when initialization helpers write it, and when a test
 // function writes it, directly or through a helper, since the scenario
 // would then expect a value the model does not reproduce.
-func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
+func (a *analysis) mutable(g *ssa.Global) bool {
 	for _, init := range a.globals {
 		if init.global == g {
 			return init.mutable
@@ -168,11 +168,11 @@ func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
 		}
 	}
 	for _, fn := range helpers {
-		if !a.onlyReads(fn, g, cfg) || !init.keepsContent(fn) {
+		if !a.onlyReads(fn, g, ModelConfig{}) || !init.keepsContent(fn) {
 			return false
 		}
 	}
-	if !a.untouched(init, scope, cfg) {
+	if !a.untouched(init, scope) {
 		return false
 	}
 	if init.channel != nil || init.table != nil {
@@ -186,9 +186,9 @@ func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
 // scenario starts: neither test code nor a method that initialization calls
 // through an interface writes the variable, or fills the map or channel it
 // starts with.
-func (a *analysis) untouched(init initializer, s *initScope, cfg ModelConfig) bool {
+func (a *analysis) untouched(init initializer, s *initScope) bool {
 	for _, fn := range s.using(init.global, slices.Concat(s.indirect, s.tests)) {
-		if !a.onlyReads(fn, init.global, cfg) || !init.keepsContent(fn) {
+		if !a.onlyReads(fn, init.global, ModelConfig{}) || !init.keepsContent(fn) {
 			return false
 		}
 	}
@@ -282,8 +282,10 @@ func (init *initializer) scan(fn *ssa.Function) bool {
 	return true
 }
 
-// onlyReads reports whether fn uses g only to load its value or as the
-// receiver of a replaced method.
+// onlyReads reports whether fn uses g only to load its value, or passes its
+// address to functions that only load through it. A method that cfg replaces
+// counts as well, so pass an empty cfg for code that runs outside the
+// interpreter, where the original method runs.
 func (a *analysis) onlyReads(fn *ssa.Function, g *ssa.Global, cfg ModelConfig) bool {
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
@@ -293,12 +295,67 @@ func (a *analysis) onlyReads(fn *ssa.Function, g *ssa.Global, cfg ModelConfig) b
 			if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL || a.replacedCall(ins, g, cfg) {
 				continue
 			}
+			if call, ok := ins.(*ssa.Call); ok && callReads(&call.Call, g, map[ssa.Value]bool{}) {
+				continue
+			}
 			var args [4]*ssa.Value
 			for _, arg := range ins.Operands(args[:0]) {
 				if arg != nil && *arg == g {
 					return false
 				}
 			}
+		}
+	}
+	return true
+}
+
+// callReads reports whether a call only loads through the address ptr that
+// it gets as an argument.
+func callReads(call *ssa.CallCommon, ptr ssa.Value, seen map[ssa.Value]bool) bool {
+	fn := call.StaticCallee()
+	buildPackage(fn)
+	if fn == nil || len(fn.Blocks) == 0 || call.Value == ptr {
+		return false
+	}
+	for i, arg := range call.Args {
+		if arg == ptr && !onlyLoads(fn.Params[i], seen) {
+			return false
+		}
+	}
+	return true
+}
+
+// onlyLoads reports whether every use of the address ptr loads through it.
+// A map or channel that it loads must keep its content.
+func onlyLoads(ptr ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[ptr] {
+		return true
+	}
+	seen[ptr] = true
+	for _, ref := range *ptr.Referrers() {
+		switch use := ref.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			switch use.Type().Underlying().(type) {
+			case *types.Map, *types.Chan:
+				if !readsContent(use, seen) {
+					return false
+				}
+			}
+		case *ssa.FieldAddr:
+			if !onlyLoads(use, seen) {
+				return false
+			}
+		case *ssa.IndexAddr:
+			if !onlyLoads(use, seen) {
+				return false
+			}
+		case *ssa.Call:
+			if !callReads(&use.Call, ptr, seen) {
+				return false
+			}
+		default:
+			return false
 		}
 	}
 	return true
