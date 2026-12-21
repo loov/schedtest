@@ -30,7 +30,7 @@ func (x *traversal[S]) parallel() error {
 		var mu sync.Mutex
 		x.opts.Trace = func(path []Choice) { mu.Lock(); defer mu.Unlock(); trace(path) }
 	}
-	x.worker(x.machine.Initial, 0)
+	x.worker(x.machine.Initial, 0, 0)
 	p.wg.Wait()
 	x.stats = p.stats
 	x.stats.Complete = p.err == nil
@@ -39,12 +39,13 @@ func (x *traversal[S]) parallel() error {
 }
 
 // worker explores one subtree and publishes its counts and any failure.
-func (x *traversal[S]) worker(state S, sleep uint64) {
+// See visit for sleep and done.
+func (x *traversal[S]) worker(state S, sleep, done uint64) {
 	p := x.pool
 	var err error
 	func() {
 		defer catchPanic(&err)
-		_, err = x.visit(state, sleep, 0)
+		_, err = x.visit(state, sleep, done)
 	}()
 	p.finish(x.stats, err, x.path, x.tracing)
 }
@@ -64,8 +65,8 @@ func (p *pool) finish(stats Stats, err error, path []Choice, tracing bool) {
 }
 
 // fork hands off a subtree if a worker slot is free. Waiting for a slot could
-// stall all active workers.
-func (x *traversal[S]) fork(state S, sleep uint64) bool {
+// stall all active workers. See visit for sleep and done.
+func (x *traversal[S]) fork(state S, sleep, done uint64) bool {
 	p := x.pool
 	select {
 	case p.slots <- struct{}{}:
@@ -78,7 +79,7 @@ func (x *traversal[S]) fork(state S, sleep uint64) bool {
 		}
 		p.wg.Go(func() {
 			defer func() { <-p.slots }()
-			child.worker(state, sleep)
+			child.worker(state, sleep, done)
 		})
 		return true
 	default:
