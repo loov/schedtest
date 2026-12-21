@@ -861,7 +861,7 @@ func (v *Executor) unwind(f *frame) bool {
 	v.t.stack = v.t.stack[:f.base]
 	v.t.frames = v.t.frames[:len(v.t.frames)-1]
 	caller := v.t.top()
-	if caller.ops[caller.pc].call == "sync.Once.Do" {
+	if caller.unwind == 0 && caller.ops[caller.pc].call == "sync.Once.Do" {
 		// Do counts a panicking call as done.
 		v.Store(v.eval(caller.code[caller.pc].(*ssa.Call).Call.Args[0]), 2)
 		v.act()

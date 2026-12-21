@@ -317,6 +317,25 @@ func TestGoBehavior(t *testing.T) {
 				once.Do(func() { a.Fatal("ran again") })
 			})
 		}},
+		{name: "Once reset while a panic unwinds", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var once sync.Once
+				if !safely(func() {
+					defer func() {
+						once = sync.Once{}
+						panic("again")
+					}()
+					once.Do(func() { panic("x") })
+				}) {
+					a.Fatal("no panic")
+				}
+				ran := false
+				once.Do(func() { ran = true })
+				if !ran {
+					a.Fatal("the new Once was done")
+				}
+			})
+		}},
 		{name: "WaitGroup keeps a negative counter", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				const text = "sync: negative WaitGroup counter"
