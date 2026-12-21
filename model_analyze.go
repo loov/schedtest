@@ -240,6 +240,10 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							}
 							continue
 						}
+						if reason := preset(global); reason != "" {
+							report("unsupported global " + global.String() + ", " + reason)
+							continue
+						}
 						load, ok := ins.(*ssa.UnOp)
 						if (!ok || load.Op != token.MUL) && !a.replacedReceiver(ins, global, cfg) || !a.global(global, cfg) {
 							if !a.mutable(global, cfg) {

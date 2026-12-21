@@ -406,6 +406,12 @@ model rejects it when initialization code or a test changes it. For
 another error that only needs identity comparisons, list its qualified
 name in `ModelConfig.Sentinels`.
 
+The model rejects a global whose value comes from outside the Go source,
+through `//go:embed`, `//go:linkname` or `-ldflags=-X`. Pass such a value
+to the scenario with `schedtest.CompileCase` or replace the function that
+reads it. With `-trimpath` the go command does not record `-ldflags` in
+the binary, so the model cannot see `-X` and reads the value in the source.
+
 A scenario can also write a global, such as a counter guarded by a
 package-level mutex. The initial value must be the zero value of any
 type, a scalar constant, an empty map literal or a channel as above.

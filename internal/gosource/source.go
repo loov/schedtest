@@ -341,6 +341,61 @@ func flagsFrom(settings []debug.BuildSetting) []string {
 	return flags
 }
 
+// LinkerSets reports whether this binary was linked with a -X flag for the
+// string variable name, such as example.com/app.version. The go command
+// leaves -ldflags out of the build info under -trimpath.
+func LinkerSets(name string) bool { return !Installed && linkerVars()[name] }
+
+var linkerVars = sync.OnceValue(func() map[string]bool {
+	vars := map[string]bool{}
+	for _, s := range settings() {
+		if s.Key == "-ldflags" {
+			for _, name := range linkerVarsFrom(s.Value) {
+				vars[name] = true
+			}
+		}
+	}
+	return vars
+})
+
+// linkerVarsFrom returns the variables that a value of -ldflags sets. The
+// value is a list of flags, which can have quotes around each and a package
+// pattern in front of the first.
+func linkerVarsFrom(ldflags string) []string {
+	const space = " \t\r\n"
+	ldflags = strings.Trim(ldflags, space)
+	if !strings.HasPrefix(ldflags, "-") {
+		_, ldflags, _ = strings.Cut(ldflags, "=")
+	}
+	var names []string
+	set := false // the previous flag was -X without a value
+	for ldflags = strings.TrimLeft(ldflags, space); ldflags != ""; ldflags = strings.TrimLeft(ldflags, space) {
+		var arg string
+		if quote := ldflags[:1]; quote == "'" || quote == `"` {
+			arg, ldflags, _ = strings.Cut(ldflags[1:], quote)
+		} else if i := strings.IndexAny(ldflags, space); i >= 0 {
+			arg, ldflags = ldflags[:i], ldflags[i:]
+		} else {
+			arg, ldflags = ldflags, ""
+		}
+		if !set {
+			flag, value, joined := strings.Cut(arg, "=")
+			if flag != "-X" && flag != "--X" {
+				continue
+			}
+			if !joined {
+				set = true
+				continue
+			}
+			arg = value
+		}
+		set = false
+		name, _, _ := strings.Cut(arg, "=")
+		names = append(names, name)
+	}
+	return names
+}
+
 // envFrom selects the environment that changes file selection. The target
 // comes from the binary, because the environment can name another one than
 // a cross-compiled binary runs on.
