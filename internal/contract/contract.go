@@ -348,12 +348,9 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		return "", err
 	}
 	mentioned := map[string]bool{}
-	ast.Inspect(expr, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok {
-			mentioned[id.Name] = true
-		}
-		return true
-	})
+	for id := range names(expr) {
+		mentioned[id.Name] = true
+	}
 	var params, args, loads []string
 	for _, field := range fn.Type.Params.List {
 		typ := field.Type
@@ -631,26 +628,32 @@ func (c *Rewriter) renamed(expr string, from, to token.Pos) string {
 		_, obj := c.pkg.Scope().Innermost(pos).LookupParent(name, pos)
 		return obj
 	}
-	found := ""
-	var visit func(n ast.Node) bool
-	visit = func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.SelectorExpr:
-			// Only n.X is looked up in a scope.
-			ast.Inspect(n.X, visit)
-			return false
-		case *ast.KeyValueExpr:
-			ast.Inspect(n.Value, visit)
-			return false
-		case *ast.Ident:
-			if at(n.Name, from) != at(n.Name, to) {
-				found = n.Name
-			}
+	for id := range names(x) {
+		if at(id.Name, from) != at(id.Name, to) {
+			return id.Name
 		}
-		return true
 	}
-	ast.Inspect(x, visit)
-	return found
+	return ""
+}
+
+// names yields the identifiers in x that Go looks up in a scope. The field
+// or method in a selector belongs to a type instead.
+func names(x ast.Expr) iter.Seq[*ast.Ident] {
+	return func(yield func(*ast.Ident) bool) {
+		more := true
+		var visit func(ast.Node) bool
+		visit = func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				ast.Inspect(n.X, visit)
+				return false
+			case *ast.Ident:
+				more = more && yield(n)
+			}
+			return more
+		}
+		ast.Inspect(x, visit)
+	}
 }
 
 // copiesWhole reports whether assigning a value of type t copies all of
@@ -879,20 +882,12 @@ func (c *Rewriter) substitute(recv string) string {
 	if err != nil {
 		return recv
 	}
-	// A selector's field name is not the receiver.
-	fields := map[*ast.Ident]bool{}
 	var spots []int
-	ast.Inspect(x, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.SelectorExpr:
-			fields[n.Sel] = true
-		case *ast.Ident:
-			if n.Name == c.recv[0] && !fields[n] {
-				spots = append(spots, int(n.Pos())-1)
-			}
+	for id := range names(x) {
+		if id.Name == c.recv[0] {
+			spots = append(spots, int(id.Pos())-1)
 		}
-		return true
-	})
+	}
 	for _, at := range slices.Backward(spots) {
 		recv = recv[:at] + c.recv[1] + recv[at+len(c.recv[0]):]
 	}
