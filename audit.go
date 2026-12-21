@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"hash/maphash"
 	"slices"
+	"sync"
 )
 
 // Profile counts work during native searches, including probes after
@@ -20,9 +21,16 @@ type Profile struct {
 // encoding holds the digest policy and exact snapshot IDs shared across one
 // search.
 type encoding struct {
-	ids     map[string]uint64
+	ids     *exactIDs
 	audit   bool
 	profile *Profile
+}
+
+// exactIDs numbers distinct snapshots. Actors that run at the same time in
+// Actor.Enter share it, so a mutex protects the map.
+type exactIDs struct {
+	mu  sync.Mutex
+	ids map[string]uint64
 }
 
 // digest hashes the encoded bytes or assigns distinct byte strings distinct
@@ -31,11 +39,14 @@ func (s *State) digest() uint64 {
 	if s.ids == nil {
 		return maphash.Bytes(seed, s.buf)
 	}
-	if id := s.ids[string(s.buf)]; id != 0 {
+	t := s.ids
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if id := t.ids[string(s.buf)]; id != 0 {
 		return id
 	}
-	id := uint64(len(s.ids)) + 1
-	s.ids[string(s.buf)] = id
+	id := uint64(len(t.ids)) + 1
+	t.ids[string(s.buf)] = id
 	return id
 }
 

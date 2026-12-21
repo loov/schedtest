@@ -142,3 +142,22 @@ func TestEnterSite(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestEnterExactIDs checks that actors that start together can encode
+// fragments in their arguments with exact IDs. Run it with -race.
+func TestEnterExactIDs(t *testing.T) {
+	for _, opts := range []schedtest.Options{{Exact: true}, {Audit: true}} {
+		opts.MaxRuns = 20
+		schedtest.Search(t, func(r *schedtest.Run) {
+			var parts [4]schedtest.Fragment
+			for i := range parts {
+				r.Go(func(a *schedtest.Actor) {
+					defer a.Enter("call", func(s *schedtest.State) {
+						parts[i].Append(s, func(s *schedtest.State) { s.Int(i) })
+					})()
+				})
+			}
+			r.State = func(*schedtest.State) {}
+		}, opts)
+	}
+}

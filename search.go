@@ -220,7 +220,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	scratch.profile = opts.Profile
 	scratch.audit = opts.Audit
 	if opts.Exact || opts.Audit {
-		scratch.ids = map[string]uint64{}
+		scratch.ids = &exactIDs{ids: map[string]uint64{}}
 	}
 	var needsStop bool
 	x := explorer{opts: opts, hits: map[Choice]int{}, route: route, exhaustive: route != nil || opts.Exhaustive, seen: make(map[uint64]bool, opts.ExpectedStates)}
