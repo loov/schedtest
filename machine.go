@@ -336,6 +336,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return replay.Explore(opts)
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
+	// Save the witnesses before any return. A resumed search does not
+	// revisit the states that reached them.
+	if covered != nil && opts.Checkpoint != nil {
+		cp.data.Covered = covered.hits
+	}
 	if opts.MaxBytes > 0 && (errors.Is(err, ErrStorageLimit) || err == nil && m.StorageBytes() > opts.MaxBytes) {
 		x.stats.Complete = false
 		x.stats.BoundComplete = false
@@ -364,11 +369,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return x.stats, f
 	}
 	if covered != nil {
-		if opts.Checkpoint != nil {
-			cp.data.Covered = covered.hits
-			if !cp.Done() {
-				return x.stats, nil
-			}
+		if opts.Checkpoint != nil && !cp.Done() {
+			return x.stats, nil
 		}
 		err = covered.report(m, opts, route != nil)
 		if err != nil {
