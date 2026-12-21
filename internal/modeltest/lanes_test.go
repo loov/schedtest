@@ -696,3 +696,65 @@ func BenchmarkLanes(b *testing.B) {
 		})
 	}
 }
+
+type laneNode struct {
+	next *laneNode
+	slot *int
+}
+
+// BenchmarkLaneData measures the setup data that an indexed symmetry search
+// checks. Each worker has a large buffer, or setup leaves many pointers that
+// lead to no lane, or each worker allocates a list whose tail leads to its
+// slot.
+func BenchmarkLaneData(b *testing.B) {
+	for _, kind := range []string{"buffer", "pointers", "list"} {
+		b.Run(kind, func(b *testing.B) {
+			m, err := schedtest.CompileCase(kind, func(s *schedtest.Scenario, kind string) {
+				slots := make([]int, 4)
+				var total int
+				var nodes []*laneNode
+				if kind == "pointers" {
+					for range 512 {
+						nodes = append(nodes, &laneNode{slot: &total})
+					}
+				}
+				for id := range worker(4) {
+					var buffer []int
+					if kind == "buffer" {
+						buffer = make([]int, 512)
+					}
+					s.Go("worker", func(a *schedtest.Actor) {
+						var list *laneNode
+						if kind == "list" {
+							list = &laneNode{slot: &slots[id]}
+							for range 16 {
+								list = &laneNode{next: list}
+							}
+						}
+						for range 3 {
+							a.Step("add")
+							if buffer != nil {
+								buffer[slots[id]] = 1
+							}
+							slots[id]++
+							total++
+						}
+						if kind == "list" && list.next == nil || kind == "pointers" && nodes[0].slot == nil {
+							panic("lost a pointer")
+						}
+					})
+				}
+				schedtest.Lanes(s, 0, slots)
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			states := 0
+			for b.Loop() {
+				states = m.Search(b, schedtest.Options{Symmetry: true}).States
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(states*b.N), "ns/state")
+			b.ReportMetric(float64(states), "states")
+		})
+	}
+}
