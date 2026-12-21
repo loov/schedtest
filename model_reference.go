@@ -24,8 +24,24 @@ func (s *image) copyAll() *image {
 // difference compares observable behavior at every prefix, including revisits.
 // Heap addresses and interned IDs belong to each runner.
 func (s *image) difference(other *image) string {
+	if s.limited && !other.limited {
+		// The full copy keeps garbage that the other runner collects, so
+		// it can run out of memory first. checkError reports that limit.
+		return ""
+	}
 	if s.failure != other.failure {
 		return fmt.Sprintf("failure %q versus %q", s.failure, other.failure)
+	}
+	// s is the reference runner, and its limit alone returned above.
+	if s.limited != other.limited {
+		return fmt.Sprintf("only the optimized runner hit a limit with %q", s.failure)
+	}
+	if s.violation != other.violation {
+		who := "optimized"
+		if s.violation {
+			who = "reference"
+		}
+		return fmt.Sprintf("only the %s runner reports %q as a violation", who, s.failure)
 	}
 	if s.failure != "" {
 		return ""
@@ -53,7 +69,7 @@ func (s *image) difference(other *image) string {
 	for _, obj := range s.objects[:s.fixed] {
 		for i := range obj.size {
 			_, typ := fieldAt(obj.elem, i%width(obj.elem))
-			if basic, ok := typ.Underlying().(*types.Basic); !ok || basic.Kind() == types.UnsafePointer {
+			if !comparableWord(typ) {
 				continue
 			}
 			addr := obj.base + i
@@ -64,4 +80,15 @@ func (s *image) difference(other *image) string {
 		}
 	}
 	return ""
+}
+
+// comparableWord reports whether two runners store equal values of t as
+// comparable words. Addresses and packed values differ between them, and so
+// do the handles in timers.
+func comparableWord(t types.Type) bool {
+	if k, ok := specialKind(t); ok {
+		return k == traceScalar && !isSpecial(t, "time", "Timer")
+	}
+	basic, ok := t.Underlying().(*types.Basic)
+	return ok && basic.Kind() != types.UnsafePointer
 }
