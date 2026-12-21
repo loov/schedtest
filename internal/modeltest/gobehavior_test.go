@@ -392,6 +392,7 @@ func TestGoBehavior(t *testing.T) {
 				n := -a.Choose("n", 1) - 1
 				panicProgram(a, "cannot be negative", func() { _ = slices.Grow([]int{1}, n) })
 				panicProgram(a, "strings: negative Repeat count", func() { _ = strings.Repeat("x", n) })
+				panicProgram(a, "strings: Repeat output length overflow", func() { _ = strings.Repeat("xx", math.MaxInt) })
 			})
 		}},
 		{name: "recover ticker misuse", setup: func(s *schedtest.Scenario) {

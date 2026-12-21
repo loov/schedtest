@@ -2,6 +2,8 @@ package schedtest
 
 import (
 	"go/types"
+	"math"
+	"math/bits"
 	"strings"
 )
 
@@ -9,6 +11,10 @@ import (
 // text IDs. The arguments are an array value, so the caller's argument
 // buffer does not escape through the table.
 type stringFunc func(v *Executor, a [4]int64) int64
+
+// maxText bounds the result of strings.Repeat, which could otherwise use
+// up the memory of the host.
+const maxText = 1 << 26
 
 // These strings functions are pure and run on the host.
 var stringFunctions = map[string]stringFunc{
@@ -39,6 +45,11 @@ var stringFunctions = map[string]stringFunc{
 	"strings.Repeat": func(v *Executor, a [4]int64) int64 {
 		if a[1] < 0 {
 			panic(libraryPanic("strings: negative Repeat count"))
+		}
+		if hi, n := bits.Mul(uint(len(v.text[a[0]])), uint(a[1])); hi > 0 || n > math.MaxInt {
+			panic(libraryPanic("strings: Repeat output length overflow"))
+		} else if n > maxText {
+			panic(limitation("strings.Repeat exceeds model allocation limit"))
 		}
 		return v.str(strings.Repeat(v.text[a[0]], int(a[1])))
 	},
