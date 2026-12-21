@@ -375,7 +375,6 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		"schedtest.Actor.Index":      "never changes",
 		"schedtest.Scenario.Waiters": reads,
 		"schedtest.Scenario.Can":     reads,
-		"schedtest.History.Begin":    reads,
 		"schedtest.History.End":      "ending a call earlier only orders it before more calls",
 		"sync.Pool.Get":              "parks with ReusePools and is private without",
 		"sync.Pool.Put":              "parks with ReusePools and is private without",
@@ -422,6 +421,9 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 	for name, use := range intrinsics {
 		if use&registers != 0 || pureIntrinsic(name) {
 			continue
+		}
+		if name == "schedtest.History.Begin" {
+			continue // needs CompileLinear, see TestCallsBackToBack
 		}
 		gap := use&(gapBefore|gapUnlock|gapCount) != 0
 		if gap && joined[name] != "" {

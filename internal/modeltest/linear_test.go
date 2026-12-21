@@ -67,6 +67,40 @@ func TestMPSCrsMC(t *testing.T) {
 	}
 }
 
+// TestCallsBackToBack checks that a write in another actor can start and end
+// between two calls of one actor. The second call returns what the first
+// one read, which is stale by then.
+func TestCallsBackToBack(t *testing.T) {
+	step := func(state, input int) (int, int) {
+		if input != 0 {
+			return input, 0
+		}
+		return state, state
+	}
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+		var x atomic.Int32
+		s.Go("read", func(*schedtest.Actor) {
+			id := h.Begin(0)
+			cached := int(x.Load())
+			h.End(id, cached)
+			h.End(h.Begin(0), cached)
+		})
+		s.Go("write", func(*schedtest.Actor) {
+			id := h.Begin(1)
+			x.Store(1)
+			h.End(id, 0)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []schedtest.Options{{}, {Auto: true}, {Reduction: schedtest.ReductionDPOR}} {
+		if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "not linearizable") {
+			t.Errorf("reduction %v: %v", o.Reduction, err)
+		}
+	}
+}
+
 // TestNativeProjection checks that projecting model choices onto a native
 // schedule reproduces the failure.
 func TestNativeProjection(t *testing.T) {

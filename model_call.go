@@ -180,7 +180,7 @@ var intrinsics = map[string]intrinsicUse{
 	"schedtest.Scenario.Cover":      registers,
 	"schedtest.Scenario.Eventually": registers,
 	"schedtest.Scenario.LeadsTo":    registers,
-	"schedtest.History.Begin":       0,
+	"schedtest.History.Begin":       gapBefore,
 	"schedtest.History.End":         0,
 	"schedtest.Actor.Index":         invisible,
 	"schedtest.Actor.Step":          invisible,

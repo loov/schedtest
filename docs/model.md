@@ -77,13 +77,13 @@ a `sync.Pool` with `ReusePools`.
 Some operations get a switch point before them only when the actor has
 already acted in the same step. These are `close`, a context cancel, the
 stop function of `context.AfterFunc`, `Cond.Wait`, `Broadcast`, `Stop`
-and `Reset` of a `Timer` or `Ticker`, `WaitGroup.Go` and a
-`WaitGroup.Add` that raises the counter. It makes no difference whether
-the call is deferred. The clock does not move while an actor waits to
-stop or reset a timer or to stop a context callback, so one that is
-started and stopped in one go never expires in between. An act is
-anything that others can observe, such as an atomic store, an unlock or
-starting a timer. It is also anything whose result others can change,
+and `Reset` of a `Timer` or `Ticker`, `WaitGroup.Go`, a `WaitGroup.Add`
+that raises the counter and `History.Begin`. It makes no difference
+whether the call is deferred. The clock does not move while an actor
+waits to stop or reset a timer or to stop a context callback, so one
+that is started and stopped in one go never expires in between. An act
+is anything that others can observe, such as an atomic store, an unlock
+or starting a timer. It is also anything whose result others can change,
 such as an atomic load, a failed try-lock, passing `WaitGroup.Wait`, a
 select that takes its default, `len(ch)`, a nil `ctx.Err()` or
 `time.Now`. After `if !stopped.Load() { close(ch) }`, another actor can
