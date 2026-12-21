@@ -77,26 +77,21 @@ func TestZeroGlobal(t *testing.T) {
 	}, schedtest.Options{})
 }
 
-// checkHook checks that the model either rejects a hook that an importer's
-// initializer replaced, naming the hook, or runs the replacement.
-func checkHook(t *testing.T, name string, setup func(*schedtest.Scenario)) {
+// rejectHook checks that the model rejects a scenario that calls a hook
+// which an importer's initializer replaced, and names the hook. The hooks
+// have a declared value as well, so the model does not know which of the
+// two assignments runs last.
+func rejectHook(t *testing.T, name string, setup func(*schedtest.Scenario)) {
 	t.Helper()
-	m, err := schedtest.Compile(setup)
-	if err != nil {
-		if !strings.Contains(err.Error(), name) {
-			t.Fatal(err)
-		}
-		return
-	}
-	if _, err := m.Explore(schedtest.Options{}); err != nil {
-		t.Fatal(err)
+	if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), name) {
+		t.Fatalf("want a rejection of %s, got %v", name, err)
 	}
 }
 
 // TestImporterSetsUnexportedHook covers an unexported hook that an
 // importer replaces through an exported setter.
 func TestImporterSetsUnexportedHook(t *testing.T) {
-	checkHook(t, "boundary.direct", func(s *schedtest.Scenario) {
+	rejectHook(t, "boundary.direct", func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
 			if boundary.Direct() != 2 {
 				panic("model ran the declared hook")
@@ -108,7 +103,7 @@ func TestImporterSetsUnexportedHook(t *testing.T) {
 // TestIndirectImporterSetsHook covers a hook that a package replaces
 // through a package it imports, without importing the hook's package.
 func TestIndirectImporterSetsHook(t *testing.T) {
-	checkHook(t, "inner.hook", func(s *schedtest.Scenario) {
+	rejectHook(t, "inner.hook", func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
 			if relay.Hook() != 2 {
 				panic("model ran the declared hook")
@@ -120,7 +115,7 @@ func TestIndirectImporterSetsHook(t *testing.T) {
 // TestGenericInitSetsHook covers a hook that a generic function called
 // from init replaces.
 func TestGenericInitSetsHook(t *testing.T) {
-	checkHook(t, "boundary.generic", func(s *schedtest.Scenario) {
+	rejectHook(t, "boundary.generic", func(s *schedtest.Scenario) {
 		s.Go("", func(*schedtest.Actor) {
 			if boundary.Generic() != 2 {
 				panic("model ran the declared hook")
