@@ -78,9 +78,9 @@ type visitor func(addr, size int64) int64
 // actorRef lies above every heap and stack address.
 const actorRef = 1 << 50
 
-// visitor returns a collector that passes each reference to visit instead of
+// visiting returns a collector that passes each reference to visit instead of
 // moving objects, for code that inspects or renames references.
-func (s *image) visitor(visit visitor) *collector {
+func (s *image) visiting(visit visitor) *collector {
 	return &collector{image: s, traceBuffers: &s.trace, visit: visit}
 }
 
