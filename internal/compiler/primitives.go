@@ -54,11 +54,7 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 		}
 		start := len(p.code)
 		body := p.block(lit.Body, next, next)
-		for _, op := range p.code[start:] {
-			if op.gate() || op.method != "" || op.invoke != nil {
-				p.fail(call, "Once callback must finish within one step")
-			}
-		}
+		p.oneStep(call, start, "Once callback")
 		i.stmt = ""
 		i.next = p.emit(instruction{condition: &operand{kind: shared, name: x}, next: next, other: p.emit(instruction{stmt: name + "=true", next: body})})
 	case "sync.RWMutex":
@@ -98,6 +94,20 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 		i.invoke = p.scalarCall(x+"."+method, call, lhs)
 	}
 	return p.emit(i), true
+}
+
+// oneStep checks the instructions from start on, the body of a function that
+// a sync.Once runs. The generated frame runs a deferred unlock when the
+// actor ends, not when the function returns.
+func (p *program) oneStep(call *ast.CallExpr, start int, what string) {
+	for _, op := range p.code[start:] {
+		if op.deferred {
+			p.fail(call, what+" cannot use defer")
+		}
+		if op.gate() || op.method != "" || op.invoke != nil {
+			p.fail(call, what+" must finish within one step")
+		}
+	}
 }
 
 // onceFunc is the function a world field receives from sync.OnceFunc,
@@ -188,14 +198,23 @@ func (p *program) onceType(f *types.Var) string {
 
 // onceCall lowers a call of a world field bound by bindOnces like an
 // inline Once.Do. The function runs in the step that first calls it, and
-// its results stay in the world for later calls.
-func (p *program) onceCall(call *ast.CallExpr, lhs []ast.Expr, next int) (int, bool) {
+// its results stay in the world for later calls. tok is the operator that
+// assigns them to lhs.
+func (p *program) onceCall(call *ast.CallExpr, lhs []ast.Expr, tok token.Token, next int) (int, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || p.identity(sel.X) != "w" || p.onces[sel.Sel.Name].fn == nil {
 		return 0, false
 	}
 	x := sel.Sel.Name
 	b := p.onces[x]
+	if p.inOnce {
+		p.fail(call, "OnceFunc must finish within one step")
+	}
+	p.inOnce = true
+	defer func() { p.inOnce = false }()
+	if tok == token.DEFINE {
+		tok = token.ASSIGN
+	}
 	slot := func(name string) *operand {
 		return &operand{op: token.PERIOD, x: &operand{kind: shared, name: x}, name: name}
 	}
@@ -207,7 +226,7 @@ func (p *program) onceCall(call *ast.CallExpr, lhs []ast.Expr, next int) (int, b
 		if !strings.HasPrefix(p.identity(lhs[k]), "f.") {
 			p.fail(lhs[k], "capture OnceValue results in locals")
 		}
-		after = p.emit(instruction{site: p.position(call), target: p.expr(lhs[k]), op: token.ASSIGN, rhs: slot([]string{"V", "W"}[k]), next: after})
+		after = p.emit(instruction{site: p.position(call), target: p.expr(lhs[k]), op: tok, rhs: slot([]string{"V", "W"}[k]), next: after})
 	}
 	start := len(p.code)
 	if b.results > 0 {
@@ -231,11 +250,7 @@ func (p *program) onceCall(call *ast.CallExpr, lhs []ast.Expr, next int) (int, b
 		body = p.function(p.onceMethod, after)
 		p.onceMethod = nil
 	}
-	for _, op := range p.code[start:] {
-		if op.gate() || op.method != "" || op.invoke != nil {
-			p.fail(call, "OnceFunc must finish within one step")
-		}
-	}
+	p.oneStep(call, start, "OnceFunc")
 	done := &operand{kind: shared, name: x}
 	if b.results > 0 {
 		done = slot("Done")

@@ -60,6 +60,7 @@ type program struct {
 	onces                 map[string]onceFunc
 	onceResults           []*operand // where a return stores while lowering a OnceValue body
 	onceMethod            *ast.FuncDecl
+	inOnce                bool // while lowering a OnceFunc body
 }
 
 // scalar recognizes the built-in int, bool and string types.
@@ -280,7 +281,10 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 	i := instruction{site: p.position(st), next: next}
 	switch x := st.(type) {
 	case *ast.ReturnStmt:
-		if len(x.Results) > 0 && len(p.onceResults) == len(x.Results) {
+		if len(x.Results) > 0 {
+			if len(p.onceResults) != len(x.Results) {
+				p.fail(x, "return each OnceValues result as its own expression")
+			}
 			for k := len(x.Results) - 1; k >= 0; k-- {
 				exit = p.emit(instruction{site: i.site, target: p.onceResults[k], op: token.ASSIGN, rhs: p.expr(x.Results[k]), next: exit})
 			}
@@ -302,7 +306,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 					inv.op = x.Tok
 					return p.emit(i)
 				}
-				if step, ok := p.onceCall(c, x.Lhs, next); ok {
+				if step, ok := p.onceCall(c, x.Lhs, x.Tok, next); ok {
 					return step
 				}
 			}
@@ -396,7 +400,7 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		if step, ok := p.primitive(call, nil, next); ok {
 			return step
 		}
-		if step, ok := p.onceCall(call, nil, next); ok {
+		if step, ok := p.onceCall(call, nil, token.ASSIGN, next); ok {
 			return step
 		}
 		if inv := p.invocation(call, nil); inv != nil {
