@@ -42,17 +42,15 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 	}
 	// Identical actors and repeated shrink results yield the same case
 	// more than once. Searches are deterministic, so skip repeats instead
-	// of spending budget. The key is the %#v text, which every comparable
-	// value has.
-	seen := map[string]bool{fmt.Sprintf("%#v", c): true}
+	// of spending budget. The budget keeps this list short.
+	seen := []Case[Config, Input]{c}
 	for budget := 256; budget > 0; {
 		changed := false
 		for candidate := range shrink.smaller(c) {
-			key := fmt.Sprintf("%#v", candidate)
-			if seen[key] {
+			if slices.ContainsFunc(seen, candidate.equal) {
 				continue
 			}
-			seen[key] = true
+			seen = append(seen, candidate)
 			budget--
 			trial := run(candidate)
 			if failure.Matches(trial) {
@@ -69,6 +67,14 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 		}
 	}
 	return c, err
+}
+
+// equal compares values with ==. Printed values are no substitute, since a
+// String or GoString method can hide a difference.
+func (c Case[Config, Input]) equal(other Case[Config, Input]) bool {
+	return c.Config == other.Config && slices.EqualFunc(c.Actors, other.Actors, func(a, b Script[Input]) bool {
+		return slices.EqualFunc(a, b, slices.Equal[[]Input])
+	})
 }
 
 // without copies xs and removes element i without modifying the original
