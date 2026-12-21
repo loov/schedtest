@@ -100,6 +100,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	p.active[fn] = true
 	defer delete(p.active, fn)
 	p.defined(fn)
+	p.useCode(fn)
 	// Only the method bound to a OnceValue field stores its results.
 	results := 0
 	if fn == p.onceMethod {
@@ -137,12 +138,14 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 		if !ok {
 			p.fail(fn, "expected a shared struct")
 		}
+		p.useType(named)
 		locks, conds := 0, 0
 		p.onces = p.bindOnces(st)
 		for f := range st.Fields() {
 			if f.Embedded() || f.Name() == "_" {
 				p.fail(fn, "unsupported embedded or blank field")
 			}
+			p.useType(f.Type())
 			// Generated code names the synchronization types directly, so
 			// see through aliases such as type Mutex = sync.Mutex.
 			t := types.Unalias(f.Type())

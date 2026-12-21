@@ -19,6 +19,7 @@ func basicValue(t types.Type) bool {
 func (p *program) valueName(t types.Type) string {
 	name := types.TypeString(t, p.qualify)
 	p.values[name] = t
+	p.useLayout(t)
 	return name
 }
 

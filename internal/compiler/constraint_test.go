@@ -11,11 +11,14 @@ import (
 )
 
 // TestBuildConstraint checks that the output carries the build constraint
-// of the files it was generated from.
+// of the files it was generated from, and of no others.
 func TestBuildConstraint(t *testing.T) {
 	const scenario = "package box\n//schedtest:scenario Fill Box.put*2\n"
 	other := "package box\n//schedtest:scenario Again Box.put\n"
 	host := "box_" + runtime.GOOS + "_test.go"
+	const line = "//go:build !a\n\npackage box\n"
+	const cup = "package box\nimport \"sync\"\ntype Cup struct{ mu sync.Mutex; "
+	const cupTest = "package box\n//schedtest:scenario Sip Cup.Put*2\n"
 	for _, tt := range []struct {
 		name       string
 		files      map[string]string
@@ -30,6 +33,24 @@ func TestBuildConstraint(t *testing.T) {
 		{name: "mixed", files: map[string]string{"box_test.go": "//go:build !a\n\n" + scenario, "again_test.go": other}, fail: `again_test.go is built for "every build" and box_test.go for "!a"`},
 		{name: "unrelated", files: map[string]string{"box_test.go": scenario, "more_test.go": "//go:build !a\n\npackage box\n"}},
 		{name: "state", opts: Options{State: "num"}, files: map[string]string{"num.go": "//go:build !a\n\npackage box\ntype num struct{ N int }\n", "box_test.go": scenario}, want: "//go:build !a"},
+
+		// The constraint also covers the files with the selected code.
+		{name: "named type", files: map[string]string{"box_test.go": cupTest, "cup_" + runtime.GOOS + ".go": cup + "Last item }\ntype item int\nfunc (c *Cup) Put() { c.mu.Lock(); c.Last++; c.mu.Unlock() }\n"}, want: "//go:build " + runtime.GOOS},
+		{name: "method", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\n", "put.go": line + "func (c *Cup) Put() { c.mu.Lock(); c.N++; c.mu.Unlock() }\n"}, want: "//go:build !a"},
+		{name: "helper", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.put(); c.mu.Unlock() }\n", "put.go": line + "func (c *Cup) put() { c.N++ }\n"}, want: "//go:build !a"},
+		{name: "field type", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "P pair }\nfunc (c *Cup) Put() { c.mu.Lock(); c.P.N++; c.mu.Unlock() }\n", "pair.go": line + "type pair struct{ N, M int }\n"}, want: "//go:build !a"},
+		{name: "constant", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\nconst full = size + 1\nfunc (c *Cup) Put() { c.mu.Lock(); if c.N < full { c.N++ }; c.mu.Unlock() }\n", "size.go": line + "const size = 1\n"}, want: "//go:build !a"},
+		{name: "array length", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N [size]int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N[0]++; c.mu.Unlock() }\n", "size.go": line + "const size = 1\n"}, want: "//go:build !a"},
+		{name: "once", files: map[string]string{"box_test.go": "package box\n//schedtest:scenario Sip Cup.Put*2\n", "cup.go": cup + "N int; open func() }\nfunc (c *Cup) Put() { c.mu.Lock(); c.open(); c.mu.Unlock() }\n", "open.go": line + "import \"sync\"\nfunc newCup() *Cup { c := &Cup{}; c.open = sync.OnceFunc(func() { c.N++ }); return c }\n"}, want: "//go:build !a"},
+		{name: "condition", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int; c sync.Cond }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N++; c.c.Signal(); c.mu.Unlock() }\n", "bind.go": line + "func (c *Cup) bind() { c.c.L = &c.mu }\n"}, want: "//go:build !a"},
+		{name: "scenario function", files: map[string]string{"box_test.go": "package box\nimport \"github.com/loov/schedtest\"\n//schedtest:scenario\nfunc Sip(s *schedtest.Scenario) { var n item; s.Go(\"a\", func(a *schedtest.Actor) { n++ }) }\n", "item.go": line + "type item int\n"}, want: "//go:build !a"},
+		{name: "several", files: map[string]string{"box_test.go": "//go:build !a && !b\n\n" + cupTest, "cup.go": "//go:build !b\n\n" + cup + "N item }\n", "put.go": "//go:build !a && !c\n\npackage box\nfunc (c *Cup) Put() { c.mu.Lock(); c.N++; c.mu.Unlock() }\n", "item.go": "package box\ntype item int\n"}, want: "//go:build !a && !b && !c"},
+		{name: "native", opts: Options{Native: "Cup"}, files: map[string]string{"cup.go": cup + "N int }\n", "put.go": line + "func (c *Cup) Put(n int) { c.mu.Lock(); c.N += n; c.mu.Unlock() }\n"}, want: "//go:build !a"},
+		{name: "state field", opts: Options{State: "num"}, files: map[string]string{"num.go": "package box\ntype num struct{ P pair }\n", "pair.go": line + "type pair struct{ N int }\n"}, want: "//go:build !a"},
+		{name: "omitted field", opts: Options{State: "num", Omit: "P"}, files: map[string]string{"num.go": "package box\ntype num struct{ N int; P pair }\n", "pair.go": line + "type pair struct{ N int }\n"}},
+		{name: "unrelated code", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N++; c.mu.Unlock() }\nfunc (c *Cup) log() { print(size) }\n", "size.go": line + "const size = 1\n"}},
+		{name: "old go version", files: map[string]string{"box_test.go": cupTest, "cup.go": "//go:build go1.20\n\n" + cup + "N [2]int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N[0]++; c.mu.Unlock() }\n"}},
+		{name: "line comment", files: map[string]string{host: "//line box.y:1\n" + scenario}, want: "//go:build " + runtime.GOOS},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			tt.files["box.go"] = overlayBox

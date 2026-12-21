@@ -76,6 +76,7 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path strin
 	}
 	stack[t] = true
 	defer delete(stack, t)
+	s.useType(t)
 	switch v := t.Underlying().(type) {
 	case *types.Basic:
 		switch {

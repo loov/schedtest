@@ -135,9 +135,11 @@ type source struct {
 	info      types.Info
 	functions map[*types.Func]*ast.FuncDecl
 	atomic    map[*ast.FuncDecl]bool
-	triesLock bool               // see callsTryLock
-	generated map[*ast.File]bool // input files written by schedgen
-	undefined []types.Error      // references that may name generated declarations
+	triesLock bool                  // see callsTryLock
+	generated map[*ast.File]bool    // input files written by schedgen
+	undefined []types.Error         // references that may name generated declarations
+	used      map[*token.File]bool  // files the output depends on, see constraint
+	constants map[*types.Const]bool // constants whose files are in used
 }
 
 // diagnostic carries a source error out of a nested compiler pass.
