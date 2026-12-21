@@ -345,6 +345,9 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.opts.MaxSteps,
 		missed: r.missed,
 	}}
+	if check {
+		f.weakFair, f.customFair = s.WeakFair, len(s.FairActions) > 0
+	}
 	// Diagnose the steps that ran, then let Reproducer return the
 	// requested replay so the report repeats what the user asked for.
 	r.m.diagnose(f, false)
