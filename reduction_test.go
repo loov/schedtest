@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"maps"
+	"sync"
 	"testing"
 	"time"
 )
@@ -172,5 +173,42 @@ func TestRecordingStandsAside(t *testing.T) {
 	edited.Access = func(ModelState, int) Access { return Access{Unknown: true} }
 	if st := edited.Search(t, reduced); records || st.Steps != full.Steps {
 		t.Error("ignored a replaced Access:", st, full)
+	}
+}
+
+// TestRevisitSkipsExplored checks that partial order runs each choice of a
+// state once, even if a later visit has fewer sleeping actors. A repeated
+// step costs time without changing the states a search reaches.
+func TestRevisitSkipsExplored(t *testing.T) {
+	type step struct {
+		state  randomState
+		choice Choice
+	}
+	for seed := range uint64(100) {
+		p := newRandomProgram(seed)
+		if p.probes {
+			continue // a probe runs steps in both orders
+		}
+		for _, workers := range []int{1, 3} {
+			var mu sync.Mutex
+			steps := map[step]int{}
+			m := p.machine()
+			resume := m.Resume
+			m.Resume = func(s randomState, c Choice) randomState {
+				mu.Lock()
+				defer mu.Unlock()
+				steps[step{s, c}]++
+				return resume(s, c)
+			}
+			if _, err := m.Explore(Options{Reduction: ReductionPartialOrder, Workers: workers}); err != nil {
+				t.Fatal(err)
+			}
+			for at, n := range steps {
+				// The initial state counts as new when a step returns to it.
+				if n > 1 && at.state != m.Initial {
+					t.Fatalf("seed %d, %d workers: ran %v from %+v %d times", seed, workers, at.choice, at.state, n)
+				}
+			}
+		}
 	}
 }
