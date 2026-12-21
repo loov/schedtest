@@ -45,6 +45,7 @@ type randomProgram struct {
 	loops  [3]bool // start over after the last step
 	clock  bool
 	probes bool // declare Probe for opIndirect instead of its cells
+	wide   bool // opPick chooses among all three cells
 	equal  int  // the first actor whose steps all later actors share
 	fault  randomFault
 }
@@ -95,6 +96,7 @@ func newRandomProgram(seed uint64) randomProgram {
 	for i := p.equal + 1; i < len(p.ops); i++ {
 		p.ops[i], p.loops[i] = p.ops[p.equal], p.loops[p.equal]
 	}
+	p.wide = rng.IntN(4) == 0
 	return p
 }
 
@@ -111,6 +113,8 @@ func (p *randomProgram) offer(s randomState, i int) (string, int) {
 	switch op := p.ops[i][s.PC[i]]; {
 	case op.kind == opTake && s.Data[op.r] == 0, op.kind == opLock && s.Data[op.r] != 0:
 		return "", 0
+	case op.kind == opPick && p.wide:
+		return "pick", 3
 	case op.kind == opPick, op.kind == opGrow && s.Data[op.r] != 0:
 		return "pick", 2
 	}
@@ -171,8 +175,11 @@ func (p *randomProgram) machine() Machine[randomState] {
 			if p.probes && op.kind == opIndirect {
 				return Access{Probe: true}
 			}
-			for v := range 2 {
-				// Steps with one variant ignore the second.
+			for v := range 3 {
+				if _, n := p.offer(s, i); op.kind == opPick && v >= n {
+					break
+				}
+				// Steps with fewer variants ignore the rest.
 				_, reads, writes := p.step(s, Choice{Actor: i, Variant: v})
 				for _, cell := range reads {
 					a.Read |= 1 << cell
@@ -265,7 +272,10 @@ func (p *randomProgram) recorded() Machine[randomState] {
 // withStateIDs numbers states in the order the search asks for them.
 func withStateIDs(m Machine[randomState]) Machine[randomState] {
 	ids := map[randomState]uint32{}
+	var mu sync.Mutex
 	m.stateID = func(s randomState) uint32 {
+		mu.Lock()
+		defer mu.Unlock()
 		id, ok := ids[s]
 		if !ok {
 			id = uint32(len(ids))
@@ -323,19 +333,19 @@ func explored(m Machine[randomState], o Options) (reached, terminal map[randomSt
 	m.Check, m.Terminal = add(reached), add(terminal)
 	o.MaxSteps = 1 << 20
 	st, err := m.Explore(o)
-	if cp := o.Checkpoint; err == nil && cp != nil {
+	for err == nil && o.Checkpoint != nil && !o.Checkpoint.Done() {
 		// Continue from saved data, as another process does.
-		data, err := cp.MarshalBinary()
+		data, err := o.Checkpoint.MarshalBinary()
 		if err != nil {
 			return nil, nil, err
 		}
-		o.Checkpoint = &Checkpoint{ID: cp.ID}
+		o.Checkpoint = &Checkpoint{ID: o.Checkpoint.ID}
 		if err := o.Checkpoint.UnmarshalBinary(data); err != nil {
 			return nil, nil, err
 		}
-	}
-	for err == nil && o.Checkpoint != nil && !o.Checkpoint.Done() {
-		st, err = m.Explore(o)
+		if st, err = m.Explore(o); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err == nil && !st.Complete && o.PreemptionBound == nil {
 		err = fmt.Errorf("incomplete: %+v", st)
@@ -386,6 +396,12 @@ func (p *randomProgram) modes(order []randomState, all bool) []randomMode {
 			{"seeded chunks", m, inChunks(Options{Seed: 3, Coverage: true}, runs)},
 			{"compact", m, Options{Compact: true}},
 			{"compact with symmetry", m, Options{Compact: true, Symmetry: true}},
+			{"parallel", m, Options{Workers: 3}},
+			{"parallel with IDs", withStateIDs(m), Options{Workers: 3}},
+			{"parallel dynamic order", m, Options{Reduction: ReductionDynamicOrder, Workers: 3}},
+			{"parallel symmetry", m, Options{Symmetry: true, Workers: 3}},
+			{"partial order with budgets", m, Options{Reduction: ReductionPartialOrder, TimeLimit: time.Hour, MaxRuns: 1 << 30}},
+			{"DPOR with budgets", m, Options{Reduction: ReductionDPOR, TimeLimit: time.Hour, MaxRuns: 1 << 30}},
 			{"goal", withGoal(m, last), Options{}},
 			{"goal in chunks", withGoal(m, last), inChunks(Options{}, runs)},
 			{"goal under partial order", withGoal(m, last), Options{Reduction: ReductionPartialOrder}},
@@ -735,50 +751,88 @@ func TestRareReductions(t *testing.T) {
 	}
 }
 
+// native runs p as goroutines and passes each reached state to check.
+func (p *randomProgram) native(check func(randomState) error) func(*Run) {
+	m := p.machine()
+	return func(r *Run) {
+		var s randomState
+		for i := range p.ops {
+			r.Go(func(a *Actor) {
+				for int(s.PC[i]) < len(p.ops[i]) {
+					v := a.Await("step", func() int { _, n := p.offer(s, i); return n })
+					if v < 0 {
+						return
+					}
+					s, _, _ = p.step(s, Choice{Actor: i, Variant: v})
+				}
+			})
+		}
+		if m.Delay != nil {
+			r.Delay = func() time.Duration { return m.Delay(s) }
+			r.Before = func(c Choice) {
+				if c.Actor < 0 {
+					s, _, _ = p.step(s, c)
+				}
+			}
+		}
+		r.State = func(st *State) { st.Add("state", s) }
+		r.Check = func() error { return check(s) }
+		r.Blocked = func() error { return nil }
+	}
+}
+
 // TestRandomNative compares the states the native runner reaches with the
-// value search, with and without a preemption bound.
+// value search, with and without a preemption bound, and replays failures.
 func TestRandomNative(t *testing.T) {
+	failures := 0
 	for seed := range uint64(100) {
 		p := newRandomProgram(seed)
 		if p.clock && seed >= 20 {
 			continue // clocks add many paths, and each one replays
 		}
-		m := p.machine()
-		for _, o := range []Options{{}, {PreemptionBound: new(0)}, {PreemptionBound: new(1)}} {
-			want, _, err := explored(m, o)
+		modes := []Options{{}, {PreemptionBound: new(0)}, {PreemptionBound: new(1)}}
+		if seed%4 == 0 {
+			modes = append(modes, Options{Exact: true}, Options{Seed: 3}, Options{Coverage: true}, Options{PreemptionBound: new(1), Iterative: true})
+		}
+		for _, o := range modes {
+			want, _, err := explored(p.machine(), Options{PreemptionBound: o.PreemptionBound})
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := map[randomState]bool{}
-			_, err = search(t, func(r *Run) {
-				var s randomState
-				for i := range p.ops {
-					r.Go(func(a *Actor) {
-						for int(s.PC[i]) < len(p.ops[i]) {
-							v := a.Await("step", func() int { _, n := p.offer(s, i); return n })
-							if v < 0 {
-								return
-							}
-							s, _, _ = p.step(s, Choice{Actor: i, Variant: v})
-						}
-					})
-				}
-				if p.clock {
-					r.Delay = func() time.Duration { return m.Delay(s) }
-					r.Before = func(c Choice) {
-						if c.Actor < 0 {
-							s, _, _ = p.step(s, c)
-						}
-					}
-				}
-				r.State = func(st *State) { st.Add("state", s) }
-				r.Check = func() error { got[s] = true; return nil }
-				r.Blocked = func() error { return nil }
-			}, o)
+			_, err = search(t, p.native(func(s randomState) error { got[s] = true; return nil }), o)
 			if err != nil || !maps.Equal(got, want) {
-				t.Fatalf("seed %d, bounded %v: reached %d of %d states: %v\n%+v", seed, o.PreemptionBound != nil, len(got), len(want), err, p)
+				t.Fatalf("seed %d, bounded %v, iterative %v, exact %v, seeded %v, coverage %v: reached %d of %d states: %v\n%+v",
+					seed, o.PreemptionBound != nil, o.Iterative, o.Exact, o.Seed != 0, o.Coverage, len(got), len(want), err, p)
 			}
 		}
+		if seed%4 != 0 {
+			continue
+		}
+		for _, q := range p.failing(seed) {
+			if q.fault.kind == terminalFault || q.fault.kind == terminalPanic {
+				continue // a native path that ends has nothing left to check
+			}
+			setup := q.native(q.machine().Check)
+			_, err := runScenario(t, setup, Options{})
+			if err == nil && (q.fault.kind == offerPanic || q.fault.kind == negativeOffer) {
+				continue // the native runner does not ask an actor that returned
+			}
+			failures++
+			f, ok := err.(*Failure)
+			if !ok {
+				t.Fatalf("seed %d: missed a failure: %v\n%+v", seed, err, *q)
+			}
+			for _, path := range [][]Choice{f.Path, f.Reproducer()} {
+				_, again := runScenario(t, setup, Options{Schedule: Schedule(path)})
+				if g, ok := again.(*Failure); !ok || failureSignature(g.Cause) != failureSignature(f.Cause) {
+					t.Errorf("seed %d: replay of %q ended with %v, want %v\n%+v", seed, Schedule(path), again, err, *q)
+				}
+			}
+		}
+	}
+	if failures == 0 {
+		t.Error("no program failed")
 	}
 }
 
