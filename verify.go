@@ -74,7 +74,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 			if f, ok := errors.AsType[*Failure](b); ok {
 				b = f.Cause
 			}
-			if failureSignature(a) != failureSignature(b) {
+			if failureSignature(a) != failureSignature(b) && !m.fails(err) {
 				return fmt.Errorf("schedtest: %s reported a different failure: %w\nexhaustive: %w", name, err, baseline)
 			}
 			return nil
@@ -141,6 +141,24 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		}
 	}
 	return result, failure
+}
+
+// fails reports whether the path of a reduction's failure fails the same
+// way without the reduction. Then the model has several bugs and the two
+// searches met different ones first. It compares any cause, unlike
+// Failure.Matches, because a check may return a plain error.
+func (m Machine[Snapshot]) fails(err error) bool {
+	f, ok := errors.AsType[*Failure](err)
+	if !ok {
+		return false
+	}
+	if _, ok := errors.AsType[pathLimit](f.Cause); ok {
+		// The path has MaxSteps steps. It must replay and offer another.
+		m.Terminal = func(Snapshot) error { return errors.New("path ended") }
+		return m.follow(f.Path, new(Stats), new([]Choice), nil) == nil
+	}
+	cause := m.follow(f.Path, new(Stats), new([]Choice), nil)
+	return cause != nil && failureSignature(cause) == failureSignature(f.Cause)
 }
 
 // cyclic reports whether a merged search reaches a state from itself. Then

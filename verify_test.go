@@ -208,3 +208,118 @@ func TestVerifyLaneError(t *testing.T) {
 		}
 	}
 }
+
+// TestVerifyTwoBugs checks that a reduction is not blamed for reaching
+// another bug first than the exhaustive search does, whatever error a
+// check returns, and that a bug only the reduction has is still reported.
+func TestVerifyTwoBugs(t *testing.T) {
+	for _, bug := range []func(string) error{
+		func(s string) error { return Violation(s) },
+		errors.New,
+	} {
+		m := Machine[[3]bool]{Actors: 3,
+			Offer: func(s [3]bool, i int) (string, int) {
+				if s[i] {
+					return "", 0
+				}
+				return "write", 1
+			},
+			Resume: func(s [3]bool, c Choice) [3]bool { s[c.Actor] = true; return s },
+			// Actors 0 and 2 conflict. After actor 0 runs, the other two are
+			// independent, so DPOR tries one order and skips the first bug.
+			Access: func(s [3]bool, i int) Access { return Access{Write: 1 << (i % 2)} },
+			Check: func(s [3]bool) error {
+				switch s {
+				case [3]bool{true, false, true}:
+					return bug("first bug")
+				case [3]bool{false, true, false}:
+					return bug("second bug")
+				}
+				return nil
+			},
+		}
+		_, err := m.Explore(Options{Verify: true, Reduction: ReductionDPOR})
+		if f, ok := err.(*Failure); !ok || f.Cause.Error() != bug("second bug").Error() {
+			t.Error(err)
+		}
+		// This mutation runs actor 1 in place of actor 0.
+		wrong := func(s *[3]bool, c Choice) { s[max(c.Actor, 1)] = true }
+		m.Mutation = &Mutation[[3]bool]{
+			Offer:  func(s *[3]bool, i int) (string, int) { return m.Offer(*s, i) },
+			Access: func(*[3]bool, int) Access { return Access{Unknown: true} },
+			Apply:  wrong,
+			Bind: func(j *Journal, s *[3]bool) {
+				for i := range s {
+					TrackPart(j, &s[i])
+				}
+			},
+		}
+		_, err = m.Explore(Options{Verify: true, Compact: true})
+		if err == nil || !strings.Contains(err.Error(), "different failure") {
+			t.Errorf("accepted a wrong mutation: %v", err)
+		}
+	}
+}
+
+// TestVerifyStepLimit checks that verification accepts a reduction that
+// meets a path over MaxSteps before the violation that the exhaustive
+// search found, but not a path that only the reduction has.
+func TestVerifyStepLimit(t *testing.T) {
+	// Actor 1 takes ten steps if it runs before actor 0. If it runs after,
+	// it takes one that is independent of actor 2, so DPOR skips the bug.
+	m := Machine[[3]int]{Actors: 3,
+		Offer: func(s [3]int, i int) (string, int) {
+			if s[i] == 0 || i == 1 && s[1] >= 2 && s[1] < 12 {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume: func(s [3]int, c Choice) [3]int {
+			if c.Actor == 1 && s[0] == 0 && s[1] == 0 {
+				s[1] = 1
+			}
+			s[c.Actor]++
+			return s
+		},
+		Access: func(s [3]int, i int) Access {
+			if i == 1 && s[0] == 0 {
+				return Access{Read: 1, Write: 2}
+			}
+			return Access{Write: 1 << (i % 2)}
+		},
+		Check: func(s [3]int) error {
+			if s == [3]int{1, 0, 1} {
+				return Violation("bug")
+			}
+			return nil
+		},
+	}
+	_, err := m.Explore(Options{Verify: true, Reduction: ReductionDPOR, MaxSteps: 5})
+	if f, ok := err.(*Failure); !ok || f.Cause != pathLimit(5) {
+		t.Error(err)
+	}
+	for name, offer := range map[string]func(*[3]int, int) (string, int){
+		"unavailable step": func(*[3]int, int) (string, int) { return "step", 1 },
+		"extra step": func(s *[3]int, i int) (string, int) {
+			if *s == [3]int{1, 1, 1} {
+				return "step", 1
+			}
+			return m.Offer(*s, i)
+		},
+	} {
+		m.Mutation = &Mutation[[3]int]{
+			Offer:  offer,
+			Access: func(*[3]int, int) Access { return Access{Unknown: true} },
+			Apply:  func(s *[3]int, c Choice) { *s = m.Resume(*s, c) },
+			Bind: func(j *Journal, s *[3]int) {
+				for i := range s {
+					TrackPart(j, &s[i])
+				}
+			},
+		}
+		_, err = m.Explore(Options{Verify: true, Compact: true, MaxSteps: 3})
+		if err == nil || !strings.Contains(err.Error(), "different failure") || !strings.Contains(err.Error(), "longer than 3") {
+			t.Errorf("%s: accepted a wrong mutation: %v", name, err)
+		}
+	}
+}
