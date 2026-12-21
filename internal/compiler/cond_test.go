@@ -70,7 +70,10 @@ func TestCondRWLockers(t *testing.T) {
 	runProbe(t, `package probe
  import ("sync"; "github.com/loov/schedtest")
  type World struct{ rw sync.RWMutex; ready, seen sync.Cond; Flag, Reading, Writing int }
- func (w *World) bind() { w.ready.L = &w.rw; w.seen.L = w.rw.RLocker() }
+ type other struct{ mu sync.Mutex; c *sync.Cond }
+ func (o *other) bind() { o.c.L = &o.mu }
+ func build() *World { return &World{seen: sync.Cond{}} }
+ func (w *World) bind() { w.ready = sync.Cond{L: &w.rw}; w.seen.L = w.rw.RLocker() }
  //schedtest:actor
  func Writer(a *schedtest.Actor, w *World){
  w.rw.Lock()
@@ -121,14 +124,24 @@ func TestRW(t *testing.T){
 // TestRejectCondLockers checks the diagnostics for conditions whose mutex
 // the generator cannot name.
 func TestRejectCondLockers(t *testing.T) {
+	const one = "type World struct{ a sync.Mutex; rw sync.RWMutex; c sync.Cond; Count int }\n"
 	for _, tt := range []struct{ decl, want string }{
 		{"", "assign c.L to name its mutex"},
 		{"func (w *World) bind(mu *sync.Mutex) { w.c.L = mu }", "c.L must be a mutex field of the same world"},
 		{"func (w *World) bind() { w.c.L = &w.a }\nfunc (w *World) rebind() { w.c.L = &w.b }", "c.L is bound to two lockers"},
+		// With one mutex, these would fall back to it.
+		{one + "func (w *World) bind() { c := &w.c; c.L = &w.rw }", "assign c.L directly; a pointer to the condition"},
+		{one + "func set(c *sync.Cond, l sync.Locker) { c.L = l }\nfunc (w *World) bind() { set(&w.c, &w.rw) }", "assign c.L directly; a pointer to the condition"},
+		{one + "func (w *World) bind() { w.c.L = &w.a; c := &w.c; (*c).L = &w.rw }", "assign c.L directly; a pointer to the condition"},
+		{one + "func (w *World) bind() { w.c = *sync.NewCond(&w.rw) }", "assign c.L directly; cannot tell"},
+		{one + "func build(c sync.Cond) *World { return &World{c: c} }", "assign c.L directly; cannot tell"},
+		{one + "func build(l sync.Locker) *World { return &World{c: sync.Cond{L: l}} }", "c.L must be a mutex field of the same world"},
 	} {
+		if !strings.HasPrefix(tt.decl, one) {
+			tt.decl = "type World struct{ a, b sync.Mutex; c sync.Cond; Count int }\n" + tt.decl
+		}
 		_, err := compile("actor.go", []byte(`package demo
  import ("sync"; "github.com/loov/schedtest")
- type World struct{ a, b sync.Mutex; c sync.Cond; Count int }
  `+tt.decl+`
  //schedtest:actor
  func Run(x *schedtest.Actor, w *World){

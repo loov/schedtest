@@ -187,9 +187,10 @@ Generated timers support neither cancellation nor reset.
   immediately after its initial lock. A `sync.Cond` uses the mutex that
   the package assigns to its `L` field, as in `b.ready.L = &b.mu` or
   `b.seen.L = b.rw.RLocker()`. Without such an assignment it uses the
-  world's only `sync.Mutex`. A notified waiter competes to reacquire its
-  lock. Signal and Broadcast must hold that lock, unlike `sync.Cond`.
-  Synchronized plans support up to 64 actors.
+  world's only `sync.Mutex`. The compiler rejects code that may set `L`
+  through a pointer to the condition or by copying one. A notified waiter
+  competes to reacquire its lock. Signal and Broadcast must hold that
+  lock, unlike `sync.Cond`. Synchronized plans support up to 64 actors.
 - The [worker pool example](../examples/barrier/pool_sched_test.go) uses
   a writer-preferring `sync.RWMutex`, one generation of a `sync.WaitGroup`, a nonblocking
   inline `Once.Do` callback and typed atomics. Set the wait group count
