@@ -4,6 +4,9 @@ import (
 	"fmt"
 	"go/types"
 	"runtime"
+	"strconv"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // runtimeError is a panic that Go raises as a runtime error, which a
@@ -18,48 +21,84 @@ type libraryPanic string
 
 const nilDereference runtimeError = "runtime error: invalid memory address or nil pointer dereference"
 
-// indexError reports index j outside a value of length n.
-func indexError(j, n int64) runtimeError {
-	return runtimeError(fmt.Sprintf("runtime error: index out of range [%d] with length %d", j, n))
+// indexBound is an index or slice bound with the signedness of its Go type,
+// which decides whether a word with the top bit set is negative or large.
+type indexBound struct {
+	x        int64
+	unsigned bool
 }
 
-// sliceError returns the error for x[low:high] or x[low:high:max], or ""
-// when the bounds fit. When three is false, bound is the capacity, or the length
-// of a string.
-func sliceError(low, high, most, bound int64, three, text bool) runtimeError {
-	what := "capacity"
-	if text {
-		what = "length"
+// bound evaluates an index or slice bound, or returns x when the program
+// leaves it out.
+func (v *Executor) bound(value ssa.Value, x int64) indexBound {
+	if value == nil {
+		return indexBound{x: x}
 	}
+	return indexBound{v.eval(value), hasInfo(value.Type(), types.IsUnsigned)}
+}
+
+func (b indexBound) negative() bool { return b.x < 0 && !b.unsigned }
+
+// above reports whether the bound is larger than n, which is not negative.
+func (b indexBound) above(n int64) bool { return b.x > n || b.x < 0 && b.unsigned }
+
+func (b indexBound) String() string {
+	if b.unsigned {
+		return strconv.FormatUint(uint64(b.x), 10)
+	}
+	return strconv.FormatInt(b.x, 10)
+}
+
+// indexError reports index j of the current instruction outside a value of
+// length n.
+func (v *Executor) indexError(j, n int64) runtimeError {
+	index := indexBound{x: j}
+	f := v.t.top()
+	switch i := f.code[f.pc].(type) {
+	case *ssa.IndexAddr:
+		index.unsigned = hasInfo(i.Index.Type(), types.IsUnsigned)
+	case *ssa.Index:
+		index.unsigned = hasInfo(i.Index.Type(), types.IsUnsigned)
+	}
+	if index.negative() {
+		return runtimeError(fmt.Sprintf("runtime error: index out of range [%v]", index))
+	}
+	return runtimeError(fmt.Sprintf("runtime error: index out of range [%v] with length %d", index, n))
+}
+
+// sliceError returns the error for x[low:high] or, when three is set,
+// x[low:high:most], or "" when the bounds fit. limit is the capacity of a
+// slice or the length of an array or a string, and what names it.
+func sliceError(low, high, most indexBound, limit int64, what string, three bool) runtimeError {
 	format := func(f string, args ...any) runtimeError {
 		return runtimeError("runtime error: slice bounds out of range " + fmt.Sprintf(f, args...))
 	}
 	if three {
 		switch {
-		case most < 0:
-			return format("[::%d]", most)
-		case most > bound:
-			return format("[::%d] with capacity %d", most, bound)
-		case high < 0:
-			return format("[:%d:]", high)
-		case high > most:
-			return format("[:%d:%d]", high, most)
-		case low < 0:
-			return format("[%d::]", low)
-		case low > high:
-			return format("[%d:%d:]", low, high)
+		case most.negative():
+			return format("[::%v]", most)
+		case most.above(limit):
+			return format("[::%v] with %s %d", most, what, limit)
+		case high.negative():
+			return format("[:%v:]", high)
+		case high.above(most.x):
+			return format("[:%v:%v]", high, most)
+		case low.negative():
+			return format("[%v::]", low)
+		case low.above(high.x):
+			return format("[%v:%v:]", low, high)
 		}
 		return ""
 	}
 	switch {
-	case high < 0:
-		return format("[:%d]", high)
-	case high > bound:
-		return format("[:%d] with %s %d", high, what, bound)
-	case low < 0:
-		return format("[%d:]", low)
-	case low > high:
-		return format("[%d:%d]", low, high)
+	case high.negative():
+		return format("[:%v]", high)
+	case high.above(limit):
+		return format("[:%v] with %s %d", high, what, limit)
+	case low.negative():
+		return format("[%v:]", low)
+	case low.above(high.x):
+		return format("[%v:%v]", low, high)
 	}
 	return ""
 }

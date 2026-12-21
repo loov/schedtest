@@ -616,7 +616,7 @@ frames:
 					shape := f.arrays[op.aux]
 					j := f.operand(op.y)
 					if j < 0 || j >= shape.n {
-						panic(indexError(j, shape.n))
+						panic(v.indexError(j, shape.n))
 					}
 					f.regs[op.dst] = base + j*shape.size
 				case narrowInteger:
@@ -1176,7 +1176,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		a, n, _, size := v.slice(i.X)
 		j := v.eval(i.Index)
 		if j < 0 || j >= n {
-			panic(indexError(j, n))
+			panic(v.indexError(j, n))
 		}
 		return a + j*size
 	case *ssa.Index:
@@ -1184,7 +1184,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			text := v.text[v.eval(i.X)]
 			j := v.eval(i.Index)
 			if j < 0 || j >= int64(len(text)) {
-				panic(indexError(j, int64(len(text))))
+				panic(v.indexError(j, int64(len(text))))
 			}
 			return int64(text[j])
 		}
@@ -1194,7 +1194,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		j := v.eval(i.Index)
 		if j < 0 || j >= t.Len() {
-			panic(indexError(j, t.Len()))
+			panic(v.indexError(j, t.Len()))
 		}
 		return v.part(v.eval(i.X), op.total, j*op.size, op.size)
 	case *ssa.MakeSlice:
@@ -1213,36 +1213,26 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	case *ssa.Slice:
 		if isText(i.X.Type()) {
 			text := v.text[v.eval(i.X)]
-			low, high := int64(0), int64(len(text))
-			if i.Low != nil {
-				low = v.eval(i.Low)
-			}
-			if i.High != nil {
-				high = v.eval(i.High)
-			}
-			if err := sliceError(low, high, 0, int64(len(text)), false, true); err != "" {
+			low, high := v.bound(i.Low, 0), v.bound(i.High, int64(len(text)))
+			if err := sliceError(low, high, indexBound{}, int64(len(text)), "length", false); err != "" {
 				panic(err)
 			}
-			return v.str(text[low:high])
+			return v.str(text[low.x:high.x])
 		}
 		a, n, c, size := v.slice(i.X)
-		var low int64
-		if i.Low != nil {
-			low = v.eval(i.Low)
+		what := "capacity"
+		if _, array := i.X.Type().Underlying().(*types.Pointer); array {
+			what = "length"
 		}
-		if i.High != nil {
-			n = v.eval(i.High)
-		}
-		bound := c
-		if i.Max != nil {
-			c = v.eval(i.Max)
-		}
-		if err := sliceError(low, n, c, bound, i.Max != nil, false); err != "" {
+		lowBound, high, most := v.bound(i.Low, 0), v.bound(i.High, n), v.bound(i.Max, c)
+		if err := sliceError(lowBound, high, most, c, what, i.Max != nil); err != "" {
 			panic(err)
 		}
 		if a == 0 {
 			return 0
 		}
+		low := lowBound.x
+		n, c = high.x, most.x
 		if low == c {
 			// The collector drops the address of a slice without
 			// capacity. Drop it here too so equal states match.

@@ -121,6 +121,40 @@ func TestGoBehavior(t *testing.T) {
 				}
 			})
 		}},
+		{name: "bounds errors", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				const index, bounds = "runtime runtime error: index out of range ", "runtime runtime error: slice bounds out of range "
+				xs, arr, text := make([]int, 2, 3), [3]int{}, "abc"
+				neg, five, large, small := -1, 5, uint64(1<<63+1), uint8(200)
+				array := func() [3]int { return arr }
+				panicProgram(a, index+"[-1]", func() { _ = xs[neg] })
+				panicProgram(a, index+"[-1]", func() { _ = arr[neg] })
+				panicProgram(a, index+"[-1]", func() { _ = array()[neg] })
+				panicProgram(a, index+"[-1]", func() { _ = text[neg] })
+				panicProgram(a, index+"[5] with length 2", func() { _ = xs[five] })
+				panicProgram(a, index+"[200] with length 2", func() { _ = xs[small] })
+				panicProgram(a, index+"[9223372036854775809] with length 2", func() { _ = xs[large] })
+				panicProgram(a, index+"[9223372036854775809] with length 3", func() { _ = arr[large] })
+				panicProgram(a, index+"[9223372036854775809] with length 3", func() { _ = text[large] })
+				panicProgram(a, bounds+"[:5] with capacity 3", func() { _ = xs[:five] })
+				panicProgram(a, bounds+"[:5] with length 3", func() { _ = arr[:five] })
+				panicProgram(a, bounds+"[:5] with length 3", func() { _ = text[:five] })
+				panicProgram(a, bounds+"[:-1]", func() { _ = arr[:neg] })
+				panicProgram(a, bounds+"[-1:]", func() { _ = xs[neg:] })
+				panicProgram(a, bounds+"[5:3]", func() { _ = arr[five:] })
+				panicProgram(a, bounds+"[5:2]", func() { _ = xs[five:] })
+				panicProgram(a, bounds+"[:9223372036854775809] with capacity 3", func() { _ = xs[:large] })
+				panicProgram(a, bounds+"[:9223372036854775809] with length 3", func() { _ = text[:large] })
+				panicProgram(a, bounds+"[9223372036854775809:3]", func() { _ = text[large:] })
+				panicProgram(a, bounds+"[::5] with capacity 3", func() { _ = xs[:1:five] })
+				panicProgram(a, bounds+"[::5] with length 3", func() { _ = arr[:1:five] })
+				panicProgram(a, bounds+"[::-1]", func() { _ = arr[:1:neg] })
+				panicProgram(a, bounds+"[:9223372036854775809:3]", func() { _ = arr[:large:3] })
+				panicProgram(a, bounds+"[:-1:]", func() { _ = arr[:neg:3] })
+				panicProgram(a, bounds+"[-1::]", func() { _ = arr[neg:2:3] })
+				panicProgram(a, bounds+"[5:2:]", func() { _ = arr[five:2:3] })
+			})
+		}},
 		{name: "defer close of nil channel", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				if !safely(func() { var ch chan int; defer close(ch) }) {
