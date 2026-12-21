@@ -269,6 +269,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 	var files []*ast.File
 	sources := make([][]byte, len(paths))
 	directives := false
+	var preset []string
 	for i, path := range paths {
 		source, ok := l.overlay[path]
 		if ok {
@@ -282,7 +283,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		}
 		sources[i] = source
 		mode := parser.SkipObjectResolution
-		if bytes.Contains(source, []byte("schedtest:")) {
+		if bytes.Contains(source, []byte("schedtest:")) || bytes.Contains(source, []byte("//go:embed")) || bytes.Contains(source, []byte("//go:linkname")) {
 			mode |= parser.ParseComments
 		}
 		file, err := parser.ParseFile(fs, path, source, mode)
@@ -293,6 +294,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			return nil, err
 		}
 		directives = directives || contract.Present(file)
+		preset = append(preset, presetVars(file)...)
 		files = append(files, file)
 	}
 	info := &types.Info{
@@ -351,7 +353,55 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			l.prog.CreatePackage(imp, nil, nil, true)
 		}
 	}
-	return l.prog.CreatePackage(pkg, files, info, true), nil
+	created := l.prog.CreatePackage(pkg, files, info, true)
+	for _, name := range preset {
+		if g := created.Var(name); g != nil {
+			created.Members[presetMember+name] = g
+		}
+	}
+	return created, nil
+}
+
+// presetMember prefixes a second entry in Package.Members for a variable
+// that presetVars found. No identifier has a colon.
+const presetMember = "go:"
+
+// presetVars names the variables that a go:embed or go:linkname directive in
+// file gives a value from outside the Go source.
+func presetVars(file *ast.File) []string {
+	var names []string
+	for _, group := range file.Comments {
+		for _, c := range group.List {
+			words := strings.Fields(c.Text)
+			switch {
+			case words[0] == "//go:linkname" && len(words) == 3:
+				names = append(names, words[1])
+			case words[0] == "//go:embed":
+				// The directive applies to the next variable, which other
+				// comments and blank lines can separate from it.
+				if name := varAfter(file, c.End()); name != "" {
+					names = append(names, name)
+				}
+			}
+		}
+	}
+	return names
+}
+
+// varAfter names the first package variable declared after pos.
+func varAfter(file *ast.File, pos token.Pos) string {
+	for _, decl := range file.Decls {
+		d, ok := decl.(*ast.GenDecl)
+		if !ok || d.Tok != token.VAR {
+			continue
+		}
+		for _, spec := range d.Specs {
+			if spec.Pos() > pos {
+				return spec.(*ast.ValueSpec).Names[0].Name
+			}
+		}
+	}
+	return ""
 }
 
 // buildPackage builds a dependency's bodies when analysis first needs one of

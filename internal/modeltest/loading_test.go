@@ -34,6 +34,7 @@ func TestLoading(t *testing.T) {
 	}
 	for _, args := range [][]string{
 		{"test", "-mod=mod", "-count=1", "-tags=schedtestprobe", "-trimpath", "./..."},
+		{"test", "-mod=mod", "-count=1", "-ldflags=-X loading/preset.version=1 '-X=loading/preset.built=a b' --X loading/preset/dep.Version=1 -X=loading/preset/dep.Unset=1", "./preset"},
 		{"run", "-mod=mod", "-tags=schedtestprobe", "./program"},
 	} {
 		cmd := exec.Command("go", args...)

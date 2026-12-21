@@ -5,7 +5,9 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"testing"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -20,6 +22,22 @@ type initializer struct {
 	receiver bool
 	// mutable keeps the global in a heap cell that the scenario may write.
 	mutable bool
+}
+
+// preset explains why the value that g starts with is not in the source, or
+// returns an empty string.
+func preset(g *ssa.Global) string {
+	if g.Pkg.Members[presetMember+g.Name()] != nil {
+		return "a go:embed or go:linkname directive sets it"
+	}
+	if types.Identical(g.Type().(*types.Pointer).Elem(), types.Typ[types.String]) && gosource.LinkerSets(g.Pkg.Pkg.Path()+"."+g.Name()) {
+		return "-ldflags=-X sets it"
+	}
+	// go test compiles a main package under its import path.
+	if g.Pkg.Pkg.Name() == "main" && !testing.Testing() && gosource.LinkerSets("main."+g.Name()) {
+		return "-ldflags=-X sets it"
+	}
+	return ""
 }
 
 // global reports whether g has a known identity or a reproducible initial
