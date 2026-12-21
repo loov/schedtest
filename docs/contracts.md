@@ -144,7 +144,9 @@ the types do not declare them.
 
 The holder of a mutex is the actor whose `Lock` last succeeded, until
 some actor unlocks it. `Held` and `RHeld` need a current actor, so an
-`invariant` cannot use them. A real method of the same name, including
+`invariant` cannot use them. One that asks through the contract of a
+helper fails the run with that message, and so does a
+`Scenario.Invariant`. A real method of the same name, including
 a promoted one, takes precedence. Channels, atomics and contexts need
 nothing extra: use `len(ch)`, `x.Load()` and `ctx.Err()`.
 
