@@ -279,6 +279,82 @@ func TestGlobalBoxed(t *testing.T) {
 	}
 }
 
+// Initialization stores the functions below in variables. Only scenarios run
+// those in the first group. Each fills the map and the counter that share
+// its name.
+var (
+	setupMap, tableMap, hookMap, setterMap = map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
+	setupCount, hookCount                  int
+
+	setupVar = func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			setupMap["x"]++
+			setupCount++
+			if len(setupMap) != 1 || setupCount != 1 {
+				a.Fatal("wrong start")
+			}
+		})
+	}
+	setupTable = []struct{ setup func(*schedtest.Scenario) }{{func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			tableMap["x"]++
+			if len(tableMap) != 1 {
+				a.Fatal("wrong start")
+			}
+		})
+	}}}
+	fillHook   = func() { hookMap["x"]++; hookCount++ }
+	setterHook func()
+
+	ranMap, initRanMap, calledMap, passedMap = map[string]int{}, map[string]int{}, map[string]int{}, map[string]int{}
+
+	ranHook     = func() { ranMap["x"]++ }
+	initRanHook = func() { initRanMap["x"]++ }
+	calledHook  func()
+	passedHook  = func() { passedMap["x"]++ }
+)
+
+func fillSetter()          { setterMap["x"]++ }
+func setSetter(f func())   { setterHook = f }
+func fillCalled()          { calledMap["x"]++ }
+func setAndCall(f func())  { calledHook = f; f() }
+func callNow(f func()) int { f(); return 0 }
+
+func init() { setSetter(fillSetter); initRanHook(); setAndCall(fillCalled) }
+
+// TestGlobalStoredFunction checks that a function that initialization only
+// stores does not count as initialization, unless a test or initialization
+// also calls it.
+func TestGlobalStoredFunction(t *testing.T) {
+	ranHook()
+	callNow(passedHook)
+	if len(ranMap) != 1 || len(initRanMap) != 1 || len(calledMap) != 1 || len(passedMap) != 1 {
+		t.Fatal("the hooks did not run")
+	}
+	schedtest.Check(t, setupVar, schedtest.Options{})
+	schedtest.Check(t, setupTable[0].setup, schedtest.Options{})
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			fillHook()
+			setterHook()
+			if len(hookMap) != 1 || len(setterMap) != 1 || hookCount != 1 {
+				a.Fatal("wrong start")
+			}
+		})
+	}, schedtest.Options{})
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"ranMap":     func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(ranMap) }) },
+		"initRanMap": func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(initRanMap) }) },
+		"calledMap":  func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(calledMap) }) },
+		"passedMap":  func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(passedMap) }) },
+	} {
+		_, err := schedtest.Compile(setup)
+		if err == nil || !strings.Contains(err.Error(), "unsupported mutable global github.com/loov/schedtest/internal/modeltest."+name) {
+			t.Errorf("%s: want a rejection, got %v", name, err)
+		}
+	}
+}
+
 type limit int
 
 func (l *limit) bump()    { *l++ }

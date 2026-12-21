@@ -423,7 +423,10 @@ or `Example` function, or `main` in a program that go test did not
 build, writes it outside a scenario, directly or through a helper,
 because the scenario would then start from a value the model does not
 know. Code that a function taking a `*schedtest.Scenario`
-runs counts as part of a scenario.
+runs counts as part of a scenario, also when a package variable holds
+that function. Any other function that initialization stores in a package
+variable counts as run outside a scenario once a test or initialization
+reads the variable.
 
 The same holds for the contents of a map or channel. Adding a registry
 entry, sending or closing from such code rejects the global. So does
