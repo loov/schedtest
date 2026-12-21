@@ -250,3 +250,23 @@ func TestCloseBothDirections(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// TestWaitStopsTimer requires a read that finished before its deadline to
+// leave no timer behind. The model could otherwise move the clock to it.
+func TestWaitStopsTimer(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		a, b := Pipe(1)
+		b.SetReadDeadline(time.Now().Add(time.Hour))
+		s.Go("write", func(*schedtest.Actor) { a.Write([]byte{1}) })
+		s.Go("read", func(*schedtest.Actor) {
+			if _, e := b.Read(make([]byte, 1)); e != nil {
+				return
+			}
+			start := time.Now()
+			b.SetReadDeadline(time.Time{})
+			if time.Since(start) != 0 {
+				panic("clock moved without a pending timer")
+			}
+		})
+	}, schedtest.Options{})
+}

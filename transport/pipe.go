@@ -95,10 +95,14 @@ func (d *direction) wait(at time.Time) {
 	if at.IsZero() {
 		<-ch
 	} else {
+		timer := time.NewTimer(time.Until(at))
 		select {
 		case <-ch:
-		case <-time.After(time.Until(at)):
+		case <-timer.C:
 		}
+		// A waiter can wake many times before its deadline. A timer left
+		// pending would stay in the model state until it fires.
+		timer.Stop()
 	}
 	d.mu.Lock()
 }
