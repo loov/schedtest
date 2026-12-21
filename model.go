@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"reflect"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -75,15 +74,15 @@ func Replacement(fn any) string {
 		panic("schedtest: expected a replacement function")
 	}
 	full := runtime.FuncForPC(v.Pointer()).Name()
-	name := full[strings.LastIndexByte(full, '.')+1:]
-	if strings.ContainsAny(full, "[(") || strings.HasSuffix(name, "-fm") || closureName.MatchString(full) {
+	// The runtime escapes dots in the last element of an import path, so
+	// a package-level function has one dot there: pkg.name. Closures,
+	// methods and instances such as pkg.f.func1 and pkg.f[...] have more.
+	_, name, _ := strings.Cut(full[strings.LastIndexByte(full, '/')+1:], ".")
+	if strings.Contains(name, ".") {
 		panic("schedtest: replacement must be a package-level function, not " + full)
 	}
 	return name
 }
-
-// closureName matches the runtime names of function literals.
-var closureName = regexp.MustCompile(`\.func\d+(\.\d+)*$`)
 
 // Compile prepares a scenario for repeated searches with different options.
 func Compile(setup func(*Scenario)) (Machine[ModelState], error) {

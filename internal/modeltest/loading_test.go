@@ -88,9 +88,16 @@ func (suite) method() int { return 0 }
 
 func generic[T any]() int { return 0 }
 
+// func1 has the name the compiler gives a function literal, without the
+// enclosing function before it.
+func func1() {}
+
 // TestReplacementName rejects functions that ModelConfig.Replace cannot
 // name.
 func TestReplacementName(t *testing.T) {
+	if got := schedtest.Replacement(func1); got != "func1" {
+		t.Fatal(got)
+	}
 	if got := schedtest.Replacement(fixedGet); got != "fixedGet" {
 		t.Fatal(got)
 	}
@@ -116,5 +123,29 @@ func TestOverlayNotLoaded(t *testing.T) {
 	_, err := cfg.Compile(func(s *schedtest.Scenario) {})
 	if err == nil || !strings.Contains(err.Error(), "a.go, ") || !strings.HasSuffix(err.Error(), "b.go") {
 		t.Fatal(err)
+	}
+}
+
+func genericSetup[T any](s *schedtest.Scenario) {
+	s.Go("", func(*schedtest.Actor) {})
+}
+
+type methodSetup struct{}
+
+func (methodSetup) setup(s *schedtest.Scenario) {
+	s.Go("", func(*schedtest.Actor) {})
+}
+
+// TestSetupForms checks that a setup the model cannot find by name gets an
+// error that says what to pass instead.
+func TestSetupForms(t *testing.T) {
+	for want, setup := range map[string]func(*schedtest.Scenario){
+		"generic function": genericSetup[int],
+		"method value":     methodSetup{}.setup,
+	} {
+		_, err := schedtest.Compile(setup)
+		if err == nil || !strings.Contains(err.Error(), "scenario setup is a "+want) || !strings.Contains(err.Error(), "function literal") {
+			t.Errorf("%s: %v", want, err)
+		}
 	}
 }

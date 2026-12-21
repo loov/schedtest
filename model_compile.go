@@ -32,6 +32,13 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 	if fn == nil {
 		return machine, fmt.Errorf("model: missing scenario")
 	}
+	// The runtime names a method value T.m-fm and an instance f[...], at
+	// positions that do not lead to the source.
+	for suffix, form := range map[string]string{"-fm": "method value", "[...]": "generic function"} {
+		if strings.HasSuffix(fn.Name(), suffix) {
+			return machine, fmt.Errorf("model: scenario setup is a %s, %s (call it from a function literal)", form, fn.Name())
+		}
+	}
 	source, line := fn.FileLine(fn.Entry())
 	source = filepath.Clean(source)
 	if !filepath.IsAbs(source) {
