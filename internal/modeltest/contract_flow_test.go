@@ -13,6 +13,8 @@ import (
 type flow struct {
 	a, b sync.Mutex
 	cond *sync.Cond
+	gate turnstile
+	till register
 	n    int
 }
 
@@ -336,6 +338,36 @@ func (c *flow) nextIteration(want int) {
 	c.a.Unlock()
 }
 
+// turnstile is a lock of the program, and register a type with methods that
+// only have the names of one.
+type turnstile struct{ mu sync.Mutex }
+
+func (t *turnstile) Lock()   { t.mu.Lock() }
+func (t *turnstile) Unlock() { t.mu.Unlock() }
+
+type register struct{ mu sync.Mutex }
+
+func (r *register) Lock() error { r.mu.Lock(); return nil }
+func (r *register) Unlock()     { r.mu.Unlock() }
+
+func (c *flow) ownLock(want int) {
+	c.n++
+	c.gate.Lock()
+	c.n++
+	//schedtest:assert old(c.n) == want
+	c.gate.Unlock()
+}
+
+func (c *flow) noLock(want int) {
+	c.n++
+	c.a.Lock()
+	c.n++
+	c.till.Lock()
+	c.till.Unlock()
+	//schedtest:assert old(c.n) == want
+	c.a.Unlock()
+}
+
 // TestOldFlow checks which value old has under each kind of control flow.
 // Every case also runs with the wrong value, which shows that the assert
 // runs. TestOldPaths has the flows that do not load.
@@ -344,7 +376,7 @@ func TestOldFlow(t *testing.T) {
 		"entry", "lock", "unlocked", "inner", "outer", "crossed", "otherLock", "branchLock",
 		"gotoBefore", "gotoWithin", "gotoAcross", "gotoOut", "gotoIn",
 		"fallsThrough", "otherClause", "continueOuter", "breakOuter", "breakUnlocked", "selects", "typeSwitch",
-		"literal", "literalJump", "unused", "labeledLock", "waitLoop", "nextIteration",
+		"literal", "literalJump", "unused", "labeledLock", "waitLoop", "nextIteration", "ownLock", "noLock",
 	}
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		c := &flow{}
@@ -357,7 +389,7 @@ func TestOldFlow(t *testing.T) {
 				{c.entry, 0}, {c.lock, 1}, {c.unlocked, 0}, {c.inner, 1}, {c.outer, 1}, {c.crossed, 1}, {c.otherLock, 1}, {c.branchLock, 0},
 				{c.gotoBefore, 3}, {c.gotoWithin, 1}, {c.gotoAcross, 3}, {c.gotoOut, 1}, {c.gotoIn, 1},
 				{c.fallsThrough, 1}, {c.otherClause, 1}, {c.continueOuter, 2}, {c.breakOuter, 1}, {c.breakUnlocked, 0}, {c.selects, 1}, {c.typeSwitch, 1},
-				{c.literal, 2}, {c.literalJump, 1}, {c.unused, 1}, {c.labeledLock, 1}, {c.waitLoop, 1}, {c.nextIteration, 1},
+				{c.literal, 2}, {c.literalJump, 1}, {c.unused, 1}, {c.labeledLock, 1}, {c.waitLoop, 1}, {c.nextIteration, 1}, {c.ownLock, 1}, {c.noLock, 1},
 			}
 			i := a.Choose("case", len(cases))
 			cases[i].run(cases[i].want + a.Choose("wrong", 2))

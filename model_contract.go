@@ -750,38 +750,65 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 // lockMethod returns the name of the method that sel selects when it
 // locks or unlocks a mutex or waits on a sync.Cond, and otherwise an
 // empty string. mutex spells the receiver, with the embedded fields that
-// the selector leaves out. known is false for a method that has only the
-// name in common with those of package sync.
-func (c *contracts) lockMethod(sel *ast.SelectorExpr) (mutex, method string, known bool) {
+// the selector leaves out. A type of the program counts as a mutex when it
+// can be locked like a sync.Locker.
+func (c *contracts) lockMethod(sel *ast.SelectorExpr) (mutex, method string) {
+	var partner string
 	name := sel.Sel.Name
 	switch name {
-	case "Lock", "RLock", "Unlock", "RUnlock", "TryLock", "TryRLock", "Wait":
+	case "Lock":
+		partner = "Unlock"
+	case "RLock":
+		partner = "RUnlock"
+	case "Unlock", "TryLock":
+		partner = "Lock"
+	case "RUnlock", "TryRLock":
+		partner = "RLock"
+	case "Wait":
 	default:
-		return "", "", false
+		return "", ""
+	}
+	s := c.info.Selections[sel]
+	if s == nil {
+		return "", ""
 	}
 	mutex = types.ExprString(sel.X)
-	s := c.info.Selections[sel]
-	if s != nil {
-		t := s.Recv()
-		for _, i := range s.Index()[:len(s.Index())-1] {
-			if ptr, ok := t.Underlying().(*types.Pointer); ok {
-				t = ptr.Elem()
-			}
-			f := t.Underlying().(*types.Struct).Field(i)
-			mutex, t = mutex+"."+f.Name(), f.Type()
-		}
-		if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+	t := s.Recv()
+	for _, i := range s.Index()[:len(s.Index())-1] {
+		if ptr, ok := t.Underlying().(*types.Pointer); ok {
 			t = ptr.Elem()
 		}
-		switch special(t) {
-		case "sync.Mutex", "sync.RWMutex", "sync.Locker", "sync.Cond":
-			return mutex, name, true
-		}
+		f := t.Underlying().(*types.Struct).Field(i)
+		mutex, t = mutex+"."+f.Name(), f.Type()
 	}
-	if name == "Wait" {
-		return "", "", false
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		t = ptr.Elem()
 	}
-	return mutex, name, false
+	switch special(t) {
+	case "sync.Mutex", "sync.RWMutex", "sync.Locker", "sync.Cond":
+		return mutex, name
+	}
+	if partner == "" || !lockSignature(s.Obj()) {
+		return "", ""
+	}
+	if other, _, _ := types.LookupFieldOrMethod(t, true, s.Obj().Pkg(), partner); other == nil || !lockSignature(other) {
+		return "", ""
+	}
+	return mutex, name
+}
+
+// lockSignature reports whether obj is a method without parameters that
+// returns nothing, or only a bool when its name starts with Try.
+func lockSignature(obj types.Object) bool {
+	fn, ok := obj.(*types.Func)
+	if !ok || fn.Signature().Params().Len() > 0 {
+		return false
+	}
+	results := fn.Signature().Results()
+	if !strings.HasPrefix(fn.Name(), "Try") {
+		return results.Len() == 0
+	}
+	return results.Len() == 1 && types.Identical(results.At(0).Type(), types.Typ[types.Bool])
 }
 
 // substitute replaces the identifier c.recv[0] in a receiver expression
