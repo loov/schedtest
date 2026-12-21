@@ -325,3 +325,24 @@ func TestNilGenericValueMethod(t *testing.T) {
 		t.Fatalf("want %q, got %v", want, err)
 	}
 }
+
+// TestErrnoIs checks errors.Is of an errno and the sentinels its Is method
+// knows, directly and under a custom wrapper, on both runners.
+func TestErrnoIs(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			for _, err := range []error{syscall.EACCES, &wrapError{syscall.EACCES}} {
+				if !errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist) {
+					a.Fatal("wrong match")
+				}
+			}
+			if !errors.Is(&wrapError{syscall.ENOSYS}, errors.ErrUnsupported) || errors.Is(&wrapError{syscall.EINVAL}, errors.ErrUnsupported) {
+				a.Fatal("wrong support match")
+			}
+		})
+	}
+	if _, err := schedtest.Explore(t, setup, schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	schedtest.ModelConfig{Sentinels: []string{"os.ErrPermission", "os.ErrNotExist", "errors.ErrUnsupported"}}.Check(t, setup, schedtest.Options{})
+}

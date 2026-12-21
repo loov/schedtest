@@ -1,8 +1,10 @@
 package schedtest
 
 import (
+	"errors"
 	"go/constant"
 	"go/types"
+	"io/fs"
 	"strings"
 	"syscall"
 
@@ -139,11 +141,11 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 // errorIs searches the wrapped error tree for the target identity. A custom
 // error without Is or Unwrap matches only itself.
 func (v *Executor) errorIs(err, target int64) bool {
-	if err == target {
-		return true
-	}
 	if err == 0 || target == 0 {
-		return false
+		return err == target
+	}
+	if v.sameError(err, target) {
+		return true
 	}
 	switch kindOf(err) {
 	case wordError:
@@ -155,7 +157,7 @@ func (v *Executor) errorIs(err, target int64) bool {
 			}
 		}
 	case wordBox:
-		if v.isErrno(err) && v.isErrno(target) {
+		if v.isErrno(err) {
 			return false
 		}
 		if customUnwrap(v.dynamicType(err), "Is") {
@@ -163,6 +165,42 @@ func (v *Executor) errorIs(err, target int64) bool {
 		}
 	}
 	return false
+}
+
+// sameError reports whether errors.Is stops at err: when it equals a
+// target of a comparable type, or when it is a syscall.Errno whose Is
+// method accepts the target.
+func (v *Executor) sameError(err, target int64) bool {
+	if types.Comparable(v.dynamicType(target)) && v.equalWords(err, target) {
+		return true
+	}
+	if !v.isErrno(err) || kindOf(target) != wordSentinel {
+		return false
+	}
+	for g, id := range v.sentinels {
+		if id != target {
+			continue
+		}
+		if host, ok := errnoTargets[g.Pkg.Pkg.Path()+"."+g.Name()]; ok {
+			return syscall.Errno(v.values[-stackBase-err][1]).Is(host)
+		}
+		if _, ok := sentinelText(g); !ok {
+			// The sentinel can be another name for one of these.
+			panic(limitation("errors.Is of a syscall.Errno and " + g.String() + ", whose value the model does not know"))
+		}
+	}
+	return false
+}
+
+// errnoTargets lists the errors that syscall.Errno.Is can accept.
+var errnoTargets = map[string]error{
+	"errors.ErrUnsupported": errors.ErrUnsupported,
+	"os.ErrPermission":      fs.ErrPermission,
+	"os.ErrExist":           fs.ErrExist,
+	"os.ErrNotExist":        fs.ErrNotExist,
+	"io/fs.ErrPermission":   fs.ErrPermission,
+	"io/fs.ErrExist":        fs.ErrExist,
+	"io/fs.ErrNotExist":     fs.ErrNotExist,
 }
 
 // customUnwrap reports whether a Go error type has a matching method the
