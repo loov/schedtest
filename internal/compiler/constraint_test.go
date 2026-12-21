@@ -53,6 +53,11 @@ func TestBuildConstraint(t *testing.T) {
 		{name: "plus build", files: map[string]string{"box_test.go": "// +build !a,!b !c\n// +build !d\n\n" + scenario}, want: "//go:build ((!a && !b) || !c) && !d"},
 		{name: "plus build in the package doc", files: map[string]string{"box_test.go": "// +build a\n" + scenario}},
 		{name: "plus build and line", files: map[string]string{"box_test.go": "//go:build !a\n// +build !b\n\n" + scenario}, want: "//go:build !a"},
+		{name: "old go version with directives", files: map[string]string{"box_test.go": "//go:build go1.21\n\n" + scenario, "again_test.go": other}},
+		{name: "old go version in a term", files: map[string]string{"box_test.go": "//go:build (go1.21 && !a) || (go1.20 && !b) || !go1.18\n\n" + scenario}, want: "//go:build !a || !b"},
+		{name: "new go version", files: map[string]string{"box_test.go": "//go:build go1.21 && !go1.99\n\n" + scenario}, want: "//go:build !go1.99"},
+		{name: "always", files: map[string]string{"box_test.go": "//go:build !a || go1.21\n\n" + scenario, "again_test.go": other}},
+		{name: "order", files: map[string]string{"box_test.go": "//go:build !(!c && b) && !a && !a && " + runtime.GOOS + "\n\n" + scenario, "more_" + host: "//go:build !a && (!b || c)\n\n" + other}, want: "//go:build (!b || c) && !a && " + runtime.GOOS},
 		{name: "line comment", files: map[string]string{host: "//line box.y:1\n" + scenario}, want: "//go:build " + runtime.GOOS},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
