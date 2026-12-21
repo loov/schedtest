@@ -162,7 +162,7 @@ func TestTryLockSchedules(t *testing.T) {
  type World struct{ rw sync.RWMutex; Reading, Writing, Count int }
  //schedtest:actor
  func Write(a *schedtest.Actor,w *World){
- ok := w.rw.TryLock()
+ ok := (w.rw).TryLock()
  if ok {
  w.Writing++
  a.Step("write")
@@ -178,7 +178,7 @@ func TestTryLockSchedules(t *testing.T) {
  w.Reading++
  a.Step("read")
  w.Reading--
- w.rw.RUnlock()
+ ((w).rw).RUnlock()
  }
  }
  //schedtest:scenario Locks Write*2 Read

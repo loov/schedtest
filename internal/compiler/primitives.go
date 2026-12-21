@@ -30,7 +30,7 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 	if !ok {
 		return 0, false
 	}
-	field, ok := sel.X.(*ast.SelectorExpr)
+	field, ok := ast.Unparen(sel.X).(*ast.SelectorExpr)
 	if !ok || p.identity(field.X) != "w" {
 		return 0, false
 	}

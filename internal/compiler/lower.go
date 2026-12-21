@@ -238,7 +238,7 @@ func (p *program) block(b *ast.BlockStmt, next, exit int) int {
 
 // identity resolves a parameter name through the active helper bindings.
 func (p *program) identity(x ast.Expr) string {
-	id, ok := x.(*ast.Ident)
+	id, ok := ast.Unparen(x).(*ast.Ident)
 	if !ok {
 		return ""
 	}
