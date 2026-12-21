@@ -212,9 +212,9 @@ Generated timers support neither cancellation nor reset.
   Bool, Int32, Int64, Uint32 and Uint64. Each `RWMutex.TryLock` and
   `TryRLock` is a step of its own, so other actors can run just before it,
   and needs a local for its result. If the package calls either one, each
-  `RWMutex` unlock is also a step of its own. A deferred unlock is not. It
-  runs in the last step of the actor, so a try-lock cannot run just before
-  it.
+  `RWMutex` unlock is also a step of its own, and so is the unlock at the
+  start of a `Cond.Wait`. A deferred unlock is not. It runs in the last
+  step of the actor, so a try-lock cannot run just before it.
   A `sync.Counter[int64]` or `sync.Counter[uint64]` field takes `Add`
   and `Value` the same way.
 - A function field assigned once in the package from `sync.OnceFunc`,
