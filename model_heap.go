@@ -688,6 +688,14 @@ func (s *image) collect() int64 {
 		}
 	}
 	g.traceTimers()
+	// Objects allocated in this step have no addresses that a
+	// sibling step could have recorded. A dropped object counts as moved.
+	for i := s.fixed; i < len(s.objects); i++ {
+		if obj := s.objects[i]; obj.base < s.stepBase && g.forwarded[i] != obj.base {
+			s.moved = true
+			break
+		}
+	}
 	var layout int64
 	if len(g.order) == 0 {
 		s.objects = s.objectLayouts[0]
@@ -698,14 +706,6 @@ func (s *image) collect() int64 {
 			if g.live[i] < obj.size {
 				start := g.forwarded[i] - s.fixedEnd
 				clear(g.data[start+g.live[i] : start+obj.size])
-			}
-		}
-		// Objects allocated in this step have no addresses that a
-		// sibling step could have recorded.
-		for i := s.fixed; i < len(s.objects); i++ {
-			if obj := s.objects[i]; obj.base < s.stepBase && g.forwarded[i] != obj.base {
-				s.moved = true
-				break
 			}
 		}
 		layout = s.pack(g.layout...)
