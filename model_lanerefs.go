@@ -8,7 +8,8 @@ import (
 )
 
 // Symmetry sorts the lanes, so two states with a pair of lanes swapped share
-// a key. The address of a slot does not move with the sort. The lane's own
+// a key. The address of a slot does not move with the sort, and neither does
+// the handle of an actor. The lane's own
 // references are renamed to lane zero's slot. A reference held anywhere else
 // names one particular lane, and states that differ in which lane it names
 // would merge, so it is a laneError.
@@ -59,8 +60,12 @@ func joinLanes(a, b int) int {
 }
 
 // slot returns the lane whose column slot or captured index lies in the size
-// words at addr. A whole column belongs to no lane.
+// words at addr, or whose actor addr stands for. A whole column belongs to no
+// lane.
 func (l *lanes) slot(addr, size int64) int {
+	if i := addr - actorRef - 1 - int64(l.first); i >= 0 && i < int64(l.n) {
+		return int(i) + 1
+	}
 	if addr <= 0 || addr >= stackBase {
 		return 0
 	}
@@ -150,6 +155,9 @@ func (s *image) laneRef(addr, size int64) int {
 // local maps an address in lane index to the same offset in lane zero, so
 // equivalent lanes share a key. Other addresses are returned unchanged.
 func (l *lanes) local(addr int64, index int) int64 {
+	if addr > actorRef {
+		return addr - int64(index)
+	}
 	for _, c := range l.columns {
 		if start := c.base + int64(index)*c.size; addr >= start && addr < start+c.size {
 			return addr - int64(index)*c.size
@@ -171,7 +179,7 @@ func (s *image) ownRefs(index int) *collector {
 		case index + 1:
 			return l.local(addr, index)
 		}
-		panic(laneError(fmt.Sprintf("actor %d points into another lane. An indexed actor may keep a pointer to its own slot only", l.first+index)))
+		panic(laneError(fmt.Sprintf("actor %d refers to another lane. An indexed actor may keep a pointer to its own slot only", l.first+index)))
 	})
 }
 
@@ -180,7 +188,7 @@ func (s *image) ownRefs(index int) *collector {
 func (s *image) sharedRefs(what func() string) *collector {
 	return s.visitor(func(addr, size int64) int64 {
 		if s.laneRef(addr, size) != 0 {
-			panic(laneError(what() + " refers to the slot of one actor. Only that actor may keep such a reference, in its own variables or slot. Otherwise search without Symmetry"))
+			panic(laneError(what() + " refers to one actor or its slot. Only that actor may keep such a reference, in its own variables or slot. Otherwise search without Symmetry"))
 		}
 		return addr
 	})
@@ -190,7 +198,7 @@ func (s *image) sharedRefs(what func() string) *collector {
 func (s *image) otherRefs(id int) *collector {
 	return s.visitor(func(addr, size int64) int64 {
 		if s.slotRef(addr, size) != 0 {
-			panic(laneError(fmt.Sprintf("actor %d keeps a reference to the slot of one indexed actor across a scheduling point. Read the slots in one step, such as under a mutex, or search without Symmetry", id)))
+			panic(laneError(fmt.Sprintf("actor %d keeps a reference to one indexed actor or its slot across a scheduling point. Read the slots in one step, such as under a mutex, or search without Symmetry", id)))
 		}
 		return addr
 	})

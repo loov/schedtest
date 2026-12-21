@@ -140,6 +140,42 @@ func TestLaneReferences(t *testing.T) {
 			}
 			schedtest.Lanes(s, 0, slots)
 		},
+		"actor": func(s *schedtest.Scenario) {
+			var leader *schedtest.Actor
+			slots := make([]int, 2)
+			total, n := 0, 0
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					if leader == nil {
+						leader = a
+					}
+					slots[id] = 1 + a.Choose("value", 2)
+					total += slots[id]
+					n++
+					a.Step("wait")
+					if n == 2 && total == 3 && leader == a && slots[id] == 3 {
+						panic("unreachable")
+					}
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"boxed actor": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			var box any
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) { slots[id]++; box = a })
+			}
+			schedtest.Lanes(s, 0, slots)
+			s.Go("reader", func(*schedtest.Actor) { _ = box })
+		},
+		"other's actor": func(s *schedtest.Scenario) {
+			slots := make([]struct{ peer *schedtest.Actor }, 2)
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) { slots[1-id].peer = a })
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
 		"other's object": func(s *schedtest.Scenario) {
 			slots := make([]node, 3)
 			for id := range worker(3) {
@@ -260,9 +296,10 @@ func TestLaneScan(t *testing.T) {
 }
 
 type ownSlot struct {
-	mu   sync.Mutex
-	n    int
-	self *ownSlot
+	mu    sync.Mutex
+	n     int
+	self  *ownSlot
+	actor *schedtest.Actor
 }
 
 // useOwn refers to the worker's slot across a step in the way kind names.
@@ -280,6 +317,13 @@ func useOwn(a *schedtest.Actor, kind string, own *ownSlot) {
 		own.self = own
 		a.Step("keep")
 		own.self.n++
+	case "actor":
+		own.actor = a
+		a.Step("keep")
+		if own.actor != a {
+			panic("lost the actor")
+		}
+		own.n++
 	case "closure":
 		add := func() { own.n++ }
 		a.Step("keep")
@@ -290,7 +334,7 @@ func useOwn(a *schedtest.Actor, kind string, own *ownSlot) {
 // TestLaneOwnReferences checks that a worker may refer to its own slot from
 // its variables, its slot and an object that only it can reach.
 func TestLaneOwnReferences(t *testing.T) {
-	for _, kind := range []string{"pointer", "defer", "slot", "closure"} {
+	for _, kind := range []string{"pointer", "defer", "slot", "actor", "closure"} {
 		m, err := schedtest.CompileCase(kind, func(s *schedtest.Scenario, kind string) {
 			slots := make([]ownSlot, 3)
 			for id := range worker(3) {
