@@ -541,7 +541,10 @@ func TestEnsuresGuardedForms(t *testing.T) {
 	const (
 		slashes = "//"
 		meter   = "type meter struct {\n\tmu sync.Mutex\n\tn, limit int\n}\n"
-		inc     = "func (m *meter) inc() {\n\tm.mu.Lock()\n\tm.n++\n\tm.mu.Unlock()\n}\n"
+		shop    = "type till struct{ coins, rate int }\ntype slot struct{ left, price int }\ntype ledgered struct{ sales int }\n" +
+			"type shop struct {\n\tmu sync.Mutex\n\ttill till\n\tshelf [2]slot\n\tledgered\n}\n"
+		sell = "func (s *shop) sell() {\n\ts.mu.Lock()\n\ts.till.coins++\n\ts.shelf[0].left--\n\ts.sales++\n\ts.mu.Unlock()\n}\n"
+		inc  = "func (m *meter) inc() {\n\tm.mu.Lock()\n\tm.n++\n\tm.mu.Unlock()\n}\n"
 	)
 	checkLoad(t, []struct{ code, want string }{
 		{meter + slashes + "schedtest:ensures m.n == old(m.n)+1\n" + inc, "ensures reads m.n after inc releases the lock"},
@@ -549,6 +552,15 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		{meter + slashes + "schedtest:ensures old(m.limit) == m.limit && !m.mu.Held()\n" + inc, ""},
 		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.mu.Lock()\n\tdefer func() { m.mu.Unlock() }()\n\tm.n++\n}\n", "ensures reads m.n after inc releases the lock"},
 		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.n++\n\tgo func() { m.mu.Lock(); m.mu.Unlock() }()\n}\n", ""},
+		// Only the outer struct has a mutex.
+		{shop + slashes + "schedtest:ensures s.till.coins > 0\n" + sell, "ensures reads s.till.coins after sell"},
+		{shop + slashes + "schedtest:ensures s.shelf[0].left >= 0\n" + sell, "ensures reads s.shelf[0].left after sell"},
+		{shop + slashes + "schedtest:ensures s.sales >= 0\n" + sell, "ensures reads s.sales after sell"},
+		{shop + slashes + "schedtest:ensures s.till == (till{})\n" + sell, "ensures reads s.till after sell"},
+		{shop + slashes + "schedtest:ensures s.till.rate >= 0 && s.shelf[s.till.rate].price >= 0\n" + sell, ""},
+		// Each method of a generic type sees its own copy of the fields.
+		{"type cell[T comparable] struct {\n\tmu sync.Mutex\n\tv T\n}\nfunc (c *cell[T]) set(v T) {\n\tc.v = v\n}\n" +
+			slashes + "schedtest:ensures c.v == c.v\nfunc (c *cell[U]) get() {\n\tc.mu.Lock()\n\tc.mu.Unlock()\n}\n", "ensures reads c.v after get"},
 		{meter + slashes + "schedtest:ensures m.missing\n" + inc, "ensures: m.missing undefined"},
 	})
 }
