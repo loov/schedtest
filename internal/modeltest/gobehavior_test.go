@@ -11,6 +11,16 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// recoverer has a method that recovers, which programs reach through the
+// wrappers of method values, method expressions and embedding.
+type recoverer struct{ got any }
+
+func (r *recoverer) stop() { r.got = recover() }
+
+type embedsRecoverer struct{ *recoverer }
+
+type stopper interface{ stop() }
+
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
 // Go's behavior itself and calls Fatal when it sees anything else, so
@@ -129,6 +139,55 @@ func TestGoBehavior(t *testing.T) {
 			s.Go("", func(*schedtest.Actor) {
 				defer func() { panic("late") }()
 				runtime.Goexit()
+			})
+		}},
+		{name: "recover in a method value", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				r := &recoverer{}
+				func() {
+					f := r.stop
+					defer f()
+					panic("x")
+				}()
+				if r.got != "x" {
+					a.Fatal("missed the panic")
+				}
+			})
+		}},
+		{name: "recover in a method expression", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				r := &recoverer{}
+				func() {
+					f := (*recoverer).stop
+					defer f(r)
+					panic("x")
+				}()
+				if r.got != "x" {
+					a.Fatal("missed the panic")
+				}
+			})
+		}},
+		{name: "recover in a promoted method", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				r := &recoverer{}
+				var s stopper = embedsRecoverer{r}
+				func() {
+					defer s.stop()
+					panic("x")
+				}()
+				if r.got != "x" {
+					a.Fatal("missed the panic")
+				}
+			})
+		}},
+		{name: "recover in a method value below the deferred call", want: "x", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				r := &recoverer{}
+				defer func() {
+					f := r.stop
+					f()
+				}()
+				panic("x")
 			})
 		}},
 	} {
