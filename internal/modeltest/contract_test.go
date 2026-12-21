@@ -634,3 +634,28 @@ func TestInvariantAccess(t *testing.T) {
 		t.Fatalf("release %+v and write %+v are independent", release, write)
 	}
 }
+
+// TestAssertUnreachable checks which statements control never gets past.
+func TestAssertUnreachable(t *testing.T) {
+	const (
+		slashes = "//"
+		assert  = "\n" + slashes + "schedtest:assert v > 0\n}\n"
+		never   = "control does not get past the statement at"
+	)
+	checkLoad(t, []struct{ code, want string }{
+		{"func f(v int) {\npanic(1)" + assert, never},
+		{"func f(v int) {\nreturn\nv++" + assert, "after return never runs"},
+		{"func f(v int) {\nfor {\nv++\n}" + assert, never},
+		{"func f(v int) {\nfor {\nif v > 1 {\nbreak\n}\n}" + assert, ""},
+		{"func f(v int) {\nfor {\nswitch v {\ncase 1:\nbreak\n}\n}" + assert, never},
+		{"func f(v int) {\nL:\nfor {\nswitch v {\ncase 1:\nbreak L\n}\n}" + assert, ""},
+		{"func f(v int) {\nif v > 1 {\nreturn\n} else {\npanic(1)\n}" + assert, never},
+		{"func f(v int) {\nif v > 1 {\nreturn\n}" + assert, ""},
+		{"func f(v int) {\nswitch v {\ncase 1:\nreturn\ndefault:\npanic(1)\n}" + assert, never},
+		{"func f(v int) {\nswitch v {\ncase 1:\nreturn\n}" + assert, ""},
+		{"func f(v int) {\nselect {}" + assert, never},
+		{"func f(v int) {\nfor {\n}\nif v > 1 {" + assert + "}\n", never},
+		{"func f(v int) {\nif v > 1 {\ngoto L\n}\nreturn\nL:\nv++" + assert, ""},
+		{"func f(v int, panic func(int)) {\npanic(1)" + assert, ""},
+	})
+}
