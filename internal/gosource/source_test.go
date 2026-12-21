@@ -23,6 +23,7 @@ func TestFlagsFrom(t *testing.T) {
 		{Key: "-tags", Value: "foo,bar"},
 		{Key: "-race", Value: "true"},
 		{Key: "-msan", Value: "false"},
+		{Key: "-mod", Value: "vendor"},
 		{Key: "-trimpath", Value: "true"},
 		{Key: "CGO_ENABLED", Value: "0"},
 		{Key: "GOOS", Value: "plan9"},
@@ -30,7 +31,7 @@ func TestFlagsFrom(t *testing.T) {
 		{Key: "GOARM", Value: "6"},
 		{Key: "vcs.modified", Value: "false"},
 	}
-	if got, want := flagsFrom(settings), []string{"-tags=foo,bar", "-race"}; !slices.Equal(got, want) {
+	if got, want := flagsFrom(settings), []string{"-tags=foo,bar", "-race", "-mod=vendor"}; !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
 	if got, want := envFrom(settings), []string{"CGO_ENABLED=0", "GOOS=plan9", "GOARCH=arm", "GOARM=6"}; !slices.Equal(got, want) {

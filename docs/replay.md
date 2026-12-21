@@ -136,7 +136,9 @@ selects which test to run and can contain private values.
 Each command accepts only its own flags. Run `schedtest explore -h` to
 list them. Arguments after `--` go to `go test`, for example
 `schedtest explore ./... -- -timeout=1h`. Build flags there, such as
-`-tags` and `-race`, also select the files the generator reads.
+`-tags`, `-race` and `-modfile`, also select the files that the generator
+and the [interpreted runner](model.md) read. The file for `-overlay`,
+which needs `-overlay=false` before the `--`, must name absolute paths.
 
 For [test scenarios](schedgen.md), the runner generates a temporary
 `schedtest_gen_test.go` through a Go build overlay. Exploration, replay,

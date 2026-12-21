@@ -57,6 +57,14 @@ loads the package, runs setup and saves the state at each scheduling
 point. See [how it copies state](architecture.md#interpreted-state-storage)
 for details.
 
+The interpreter reads the files the test binary was built from. It takes
+the build tags, the race detector and the platform from the binary. The
+binary does not record `-modfile` or `-mod=mod`, so set them for plain
+`go test` with `GOFLAGS` and an absolute path, for example
+`GOFLAGS=-modfile=$PWD/ci.mod go test ./...`. The
+[schedtest command](replay.md) passes its flags on. With plain `go test`
+the interpreter does not see the files of an `-overlay`.
+
 Each actor waits for the scheduler to start it. The scheduler can
 switch actors at a lock attempt, a condition wait, a choice of whom to
 signal, a channel operation, an atomic operation, a sleep, an explicit

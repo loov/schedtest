@@ -556,6 +556,58 @@ func TestLost(t *testing.T){newLost().Test(t, schedtest.Options{})}
 	}
 }
 
+// TestModfile interprets a scenario that depends on another version of a
+// module when the tests are built with another go.mod or overlay file.
+func TestModfile(t *testing.T) {
+	module(t, "modfile", map[string]string{
+		"one/go.mod":  "module example.test/dep\n\ngo 1.26.0\n",
+		"one/dep.go":  "package dep\nconst Version = 1\n",
+		"two/go.mod":  "module example.test/dep\n\ngo 1.26.0\n",
+		"two/dep.go":  "package dep\nconst Version = 2\n",
+		"sub/want.go": "package sub\nconst want = 1\n",
+		"want2":       "package sub\nconst want = 2\n",
+		"sub/sub_test.go": `package sub
+import ("testing";"github.com/loov/schedtest";"example.test/dep")
+func TestVersion(t *testing.T){
+ m,err:=schedtest.CompileCase([2]int{dep.Version,want},func(s *schedtest.Scenario,built [2]int){
+  s.Go("one",func(a *schedtest.Actor){if built[0]!=dep.Version||built[1]!=want{a.Fatal("interpreted",dep.Version,want)}})
+ })
+ if err!=nil {t.Fatal(err)}
+ m.Search(t,schedtest.Options{})
+}`,
+	})
+	data, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, dir := range map[string]string{"go.mod": "one", "ci.mod": "two"} {
+		text := string(data) + "require example.test/dep v0.0.0\nreplace example.test/dep => ./" + dir + "\n"
+		if err := os.WriteFile(name, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "sub/want.go"): filepath.Join(dir, "want2")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("overlay.json", overlay, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, flags := range [][]string{
+		nil,
+		{"-modfile=ci.mod", "-overlay=overlay.json"},
+		{"-modfile", "ci.mod", "--overlay", "overlay.json"},
+	} {
+		if err := run(append([]string{"explore", "-overlay=false", "./sub", "--"}, flags...)); err != nil {
+			t.Errorf("%q: %v", flags, err)
+		}
+	}
+}
+
 // TestOverlayInterpreter interprets a scenario in a package whose plan and
 // native wrappers exist only in the overlay. The interpreter and the block
 // compiler load the package from source and must see the generated files.

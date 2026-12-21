@@ -42,12 +42,20 @@ var Installed bool
 // that are not on disk.
 const OverlayEnv = "SCHEDTEST_OVERLAY"
 
+// FlagsEnv holds go build flags for the interpreter in a test binary, one
+// per line. The schedtest command sets it, because the build info of the
+// binary leaves out -modfile and most uses of -mod.
+const FlagsEnv = "SCHEDTEST_BUILDFLAGS"
+
 // flags returns the build flags for go list.
 func (b Build) flags() []string {
 	if Installed {
 		return b.Flags
 	}
 	flags := flagsFrom(settings())
+	if lines := os.Getenv(FlagsEnv); lines != "" {
+		flags = append(flags, strings.Split(lines, "\n")...)
+	}
 	if path := os.Getenv(OverlayEnv); path != "" {
 		flags = append(flags, "-overlay="+path)
 	}
@@ -307,6 +315,8 @@ func flagsFrom(settings []debug.BuildSetting) []string {
 		switch s.Key {
 		case "-tags":
 			flags = append(flags, "-tags="+s.Value)
+		case "-mod":
+			flags = append(flags, "-mod="+s.Value)
 		case "-race", "-msan", "-asan":
 			if s.Value == "true" {
 				flags = append(flags, s.Key)
