@@ -619,7 +619,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		return false
 	}
 	if kind == signal {
-		if !v.probe && v.park("signal", 1) {
+		if !v.probe && !v.setup && v.park("signal", 1) {
 			v.t.signal = addr
 			return true
 		}

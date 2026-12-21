@@ -181,3 +181,15 @@ func TestOnceFunctions(t *testing.T) {
 	}
 	m.Search(t, schedtest.Options{})
 }
+
+// TestSignalInSetup checks that a notification without waiters does
+// nothing in setup.
+func TestSignalInSetup(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		c := sync.NewCond(&mu)
+		c.Signal()
+		c.Broadcast()
+		s.Go("", func(*schedtest.Actor) { c.Signal() })
+	})
+}
