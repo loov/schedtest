@@ -122,14 +122,15 @@ func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) er
 // Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
 	if f.script != nil {
-		return f.script.writeScenario(w, pkg, test, setup, cfg)
+		return f.script.writeScenario(w, pkg, test, setup, cfg, f.Cause)
 	}
 	call := fmt.Sprintf("cfg := %#v\ncfg.Check(t,%s,opts)", cfg, setup)
 	return f.writeTest(w, pkg, test, setup, call)
 }
 
-func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
-	if s.check && s.customFair {
+func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig, cause error) error {
+	// As in writeTest, only a progress failure depends on fairness.
+	if s.check && s.customFair && errors.As(cause, new(ProgressError)) {
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
 	var body strings.Builder
