@@ -964,6 +964,97 @@ func TestContractReadOnly(t *testing.T) {
 	}, "index out of range")
 }
 
+// nilLocks holds only nil pointers to operate on.
+type nilLocks struct {
+	mu   *sync.Mutex
+	rw   *sync.RWMutex
+	wg   *sync.WaitGroup
+	once *sync.Once
+	cond *sync.Cond
+}
+
+// use calls one operation.
+func (l *nilLocks) use(op int) bool {
+	switch op {
+	case 0:
+		l.mu.Lock()
+	case 1:
+		l.mu.Unlock()
+	case 2:
+		l.mu.TryLock()
+	case 3:
+		l.rw.Lock()
+	case 4:
+		l.rw.Unlock()
+	case 5:
+		l.rw.TryLock()
+	case 6:
+		l.rw.RLock()
+	case 7:
+		l.rw.RUnlock()
+	case 8:
+		l.rw.TryRLock()
+	case 9:
+		l.wg.Done()
+	case 10:
+		l.once.Do(func() {})
+	case 11:
+		defer l.mu.Unlock()
+	case 12:
+		defer l.rw.Unlock()
+	case 13:
+		defer l.rw.RUnlock()
+	}
+	return true
+}
+
+// ask calls one lock state method.
+func (l *nilLocks) ask(op int) {
+	switch op {
+	case 14:
+		//schedtest:assert !l.mu.Held()
+	case 15:
+		//schedtest:assert !l.mu.Locked()
+	case 16:
+		//schedtest:assert !l.rw.Held()
+	case 17:
+		//schedtest:assert !l.rw.RHeld()
+	case 18:
+		//schedtest:assert l.rw.Readers() == 0
+	case 19:
+		//schedtest:assert l.wg.Count() == 0
+	case 20:
+		//schedtest:assert !l.once.Done()
+	case 21:
+		//schedtest:assert l.cond.Waiters() == 0
+	}
+}
+
+//schedtest:requires l.use(op)
+func (l *nilLocks) used(op int) {}
+
+// TestContractNil uses nil pointers to locks in contracts. Lock and Unlock
+// do nothing there, but Go would still panic.
+func TestContractNil(t *testing.T) {
+	const ops = 22
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		l := &nilLocks{}
+		s.Go("a", func(a *schedtest.Actor) {
+			op := a.Choose("case", ops)
+			l.used(op)
+			l.ask(op)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for op := range ops {
+		if err := runCase(t, m, map[string]int{"case": op}, ops); err == nil || !strings.Contains(err.Error(), "nil pointer dereference") {
+			t.Errorf("operation %d: %v", op, err)
+		}
+	}
+}
+
 // TestContractSharedMemory checks that contract reads are not steps of
 // their own, so a contract sees one moment even when the program races.
 func TestContractSharedMemory(t *testing.T) {

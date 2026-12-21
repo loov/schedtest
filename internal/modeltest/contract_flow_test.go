@@ -400,28 +400,29 @@ func TestOldFlow(t *testing.T) {
 	}
 	for i, name := range names {
 		for wrong := range 2 {
-			state, count := m.Initial, 0
-			for m.Check(state) == nil {
-				label, n := m.Offer(state, 0)
-				if n == 0 {
-					break
-				}
-				c := schedtest.Choice{Actor: 0, Label: label}
-				switch label {
-				case "case":
-					c.Variant, count = i, n
-				case "wrong":
-					c.Variant = wrong
-				}
-				state = m.Resume(state, c)
-			}
-			if count != len(names) {
-				t.Fatalf("%d cases, %d names", count, len(names))
-			}
-			err := m.Check(state)
+			err := runCase(t, m, map[string]int{"case": i, "wrong": wrong}, len(names))
 			if wrong == 0 && err != nil || wrong == 1 && (err == nil || !strings.Contains(err.Error(), "flow."+name+" assert old(c.n) == want")) {
 				t.Errorf("%s with %d added: %v", name, wrong, err)
 			}
 		}
 	}
+}
+
+// runCase runs the only actor of m to its end or its first failure. picks
+// gives the variant of each named choice, and count the number of variants
+// the choice "case" must have.
+func runCase(t *testing.T, m schedtest.Machine[schedtest.ModelState], picks map[string]int, count int) error {
+	t.Helper()
+	state := m.Initial
+	for m.Check(state) == nil {
+		label, n := m.Offer(state, 0)
+		if n == 0 {
+			break
+		}
+		if label == "case" && n != count {
+			t.Fatalf("%d cases, %d names", n, count)
+		}
+		state = m.Resume(state, schedtest.Choice{Label: label, Variant: picks[label]})
+	}
+	return m.Check(state)
 }

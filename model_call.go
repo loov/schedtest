@@ -514,8 +514,18 @@ func (v *Executor) lock(addr int64) bool {
 	return false
 }
 
+// notNil returns addr for an operation that does not load the word there,
+// and panics like a load when addr is nil.
+func notNil(addr int64) int64 {
+	if addr == 0 {
+		panic(nilDereference)
+	}
+	return addr
+}
+
 // unlock releases the mutex and fails the actor if it was already unlocked.
 func (v *Executor) unlock(addr int64) {
+	notNil(addr)
 	if v.contract != 0 {
 		return
 	}
@@ -778,9 +788,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 		u := v.t.frames[n-2].unwind
 		return done(boolWord(u.panics() || u == exiting))
 	case "contract.Held":
-		return done(boolWord(slices.Contains(v.ownLocks(), a[0])))
+		return done(boolWord(slices.Contains(v.ownLocks(), notNil(a[0]))))
 	case "contract.RHeld":
-		return done(boolWord(slices.Contains(v.ownLocks(), -a[0])))
+		return done(boolWord(slices.Contains(v.ownLocks(), -notNil(a[0]))))
 	case "contract.MutexLocked":
 		return done(boolWord(v.Load(a[0]) != 0))
 	case "contract.RWMutexLocked":
@@ -792,9 +802,10 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "contract.Done":
 		return done(boolWord(v.Load(a[0]) == 2))
 	case "contract.Waiters":
+		cond := notNil(a[0])
 		var n int64
 		for i := range v.actors {
-			if v.actors[i].cond == a[0] {
+			if v.actors[i].cond == cond {
 				n++
 			}
 		}
@@ -1152,7 +1163,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 	case "sync.RWMutex.Lock":
-		if v.contract != 0 {
+		if notNil(a[0]); v.contract != 0 {
 			return done(0)
 		}
 		if v.guard(a[0], "RWMutex.Lock", writeLock) {
@@ -1161,7 +1172,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.Store(a[0], -1)
 		v.hold(a[0])
 	case "sync.RWMutex.RLock":
-		if v.contract != 0 {
+		if notNil(a[0]); v.contract != 0 {
 			return done(0)
 		}
 		if v.guard(a[0], "RWMutex.RLock", readLock) {

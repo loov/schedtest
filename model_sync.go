@@ -133,6 +133,7 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 
 // release unlocks a reader or writer, or decrements a WaitGroup.
 func (v *Executor) release(name string, addr int64) {
+	notNil(addr)
 	if v.contract != 0 && name != "sync.WaitGroup.Done" {
 		return
 	}
