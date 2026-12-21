@@ -78,7 +78,14 @@ result.
 When paths to an `assert` hold locks taken at different places, `old`
 is a load error. A loop that unlocks and locks again after the assert,
 and an `if mu.TryLock()` around it, both have such paths. A branch that
-unlocks and then returns does not reach the assert and is fine.
+unlocks and then returns does not reach the assert and is fine. Loops,
+labels, `goto` and `fallthrough` count as the paths they are, and every
+condition can go either way.
+
+The value is saved right after the lock. That needs a lock call that is a
+statement of its own, in a block around the `assert`. A lock taken in a
+nested block or in a function literal is a load error, and so is a `goto`
+that jumps over the lock to a label later in the same block.
 
 An `assert` saves `x` on every call that gets to the lock, or on every
 call when the value is the one at entry, also when that call never
