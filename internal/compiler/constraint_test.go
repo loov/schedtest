@@ -2,8 +2,10 @@ package compiler
 
 import (
 	"os"
+	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -19,6 +21,15 @@ func TestBuildConstraint(t *testing.T) {
 	const line = "//go:build !a\n\npackage box\n"
 	const cup = "package box\nimport \"sync\"\ntype Cup struct{ mu sync.Mutex; "
 	const cupTest = "package box\n//schedtest:scenario Sip Cup.Put*2\n"
+	// limited returns a method that compares with a constant expression.
+	limited := func(imports, limit, more string) string {
+		return "package box\nimport (\"sync\"; " + imports + ")\ntype Cup struct{ mu sync.Mutex; N int }\n" + more +
+			"\nfunc (c *Cup) Put() { c.mu.Lock(); if c.N < " + limit + " { c.N++ }; c.mu.Unlock() }\n"
+	}
+	wide := "//go:build !386 && !arm && !mips && !mipsle"
+	if strconv.IntSize == 32 {
+		wide = "//go:build 386 || arm || mips || mipsle"
+	}
 	for _, tt := range []struct {
 		name       string
 		files      map[string]string
@@ -58,6 +69,20 @@ func TestBuildConstraint(t *testing.T) {
 		{name: "new go version", files: map[string]string{"box_test.go": "//go:build go1.21 && !go1.99\n\n" + scenario}, want: "//go:build !go1.99"},
 		{name: "always", files: map[string]string{"box_test.go": "//go:build !a || go1.21\n\n" + scenario, "again_test.go": other}},
 		{name: "order", files: map[string]string{"box_test.go": "//go:build !(!c && b) && !a && !a && " + runtime.GOOS + "\n\n" + scenario, "more_" + host: "//go:build !a && (!b || c)\n\n" + other}, want: "//go:build (!b || c) && !a && " + runtime.GOOS},
+
+		// Values that depend on the size of int, and constants of other
+		// packages.
+		{name: "int size", files: map[string]string{"box_test.go": cupTest, "cup.go": limited(`"strconv"`, "strconv.IntSize", "")}, want: wide},
+		{name: "largest int", files: map[string]string{"box_test.go": cupTest, "cup.go": limited(`"math"`, "math.MaxInt", "")}, want: wide},
+		{name: "own int size", files: map[string]string{"box_test.go": cupTest, "cup.go": limited(``, "bits/8", "const bits = 32 << (^uint(0) >> 63)")}, want: wide},
+		{name: "sizeof", files: map[string]string{"box_test.go": cupTest, "cup.go": limited(`"unsafe"`, "int(unsafe.Sizeof(uintptr(0)))", "")}, want: wide},
+		{name: "int size as a length", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N [size]int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N[0]++; c.mu.Unlock() }\n", "size.go": "package box\nimport \"math/bits\"\nconst size = bits.UintSize\n"}, want: wide},
+		{name: "int size of a package", files: map[string]string{"box_test.go": cupTest, "cup.go": limited(`"example.test/overlay/size"`, "size.Words", ""), "size/size.go": "package size\nimport \"math/bits\"\nconst Words = 4 * bits.UintSize\n"}, want: wide},
+		{name: "array of a package", files: map[string]string{"box_test.go": cupTest, "cup.go": strings.Replace(limited(`"example.test/overlay/size"`, "len(c.S.Words)", ""), "N int", "N int; S size.Set", 1), "size/size.go": "package size\nimport \"strconv\"\ntype Set struct{ Words [128/strconv.IntSize]int }\n"}, want: wide},
+		{name: "scenario int size", files: map[string]string{"box_test.go": "package box\nimport (\"math/bits\"; \"github.com/loov/schedtest\")\n//schedtest:scenario\nfunc Sip(s *schedtest.Scenario) { var n int; s.Group(\"a\", bits.UintSize/32, func(a *schedtest.Actor) { n++ }) }\n"}, want: wide},
+		{name: "system of a package", files: map[string]string{"box_test.go": cupTest, "cup.go": limited(`"example.test/overlay/size"`, "size.Pages", ""), "size/size.go": "package size\nconst Pages = 2 * page\n", "size/page_" + runtime.GOOS + ".go": "package size\nconst page = 4\n"}, want: "//go:build " + runtime.GOOS},
+		{name: "same size everywhere", files: map[string]string{"box_test.go": cupTest, "cup.go": limited(`"math"; "time"; "unicode/utf8"; "strconv"; "unsafe"; "example.test/overlay/size"`, "limit", "const limit = int(time.Second/time.Millisecond)*utf8.UTFMax + math.MaxInt8 + size.Pages + int(unsafe.Sizeof(int32(0)))\nconst big = strconv.IntSize > 16\nfunc init() { if big { print(strconv.IntSize) } }"), "size/size.go": "package size\nconst Pages = int(4)\n", "size/page_" + runtime.GOOS + ".go": "package size\nconst page = 4\n"}},
+		{name: "same result everywhere", files: map[string]string{"box_test.go": cupTest, "cup.go": strings.Replace(limited(`"strconv"`, "9", ""), "c.N < 9", "strconv.IntSize > 16", 1)}},
 		{name: "line comment", files: map[string]string{host: "//line box.y:1\n" + scenario}, want: "//go:build " + runtime.GOOS},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -107,6 +132,40 @@ func TestBuildFlags(t *testing.T) {
 	}
 	if err := opts.Generate(".", DefaultOutput); err != nil {
 		t.Error("generate:", err)
+	}
+}
+
+// TestGoEnvArch checks that an installed command folds constants with the
+// int size of the GOARCH that go env -w sets, which go/build ignores.
+func TestGoEnvArch(t *testing.T) {
+	arch, want := "386", "//go:build 386 || arm || mips || mipsle"
+	if strconv.IntSize == 32 {
+		arch, want = "amd64", "//go:build !386 && !arm && !mips && !mipsle"
+	}
+	overlayModule(t, map[string]string{
+		"box.go":      overlayBox,
+		"box_test.go": "package box\n//schedtest:scenario Sip Cup.Put*2\n",
+		"cup.go":      "package box\nimport (\"sync\"; \"strconv\")\ntype Cup struct{ mu sync.Mutex; N int }\nfunc (c *Cup) Put() { c.mu.Lock(); if c.N < strconv.IntSize { c.N++ }; c.mu.Unlock() }\n",
+		"go.env":      "GOOS=linux\nGOARCH=" + arch + "\n",
+	})
+	env, err := filepath.Abs("go.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOENV", env)
+	t.Setenv("GOOS", "")
+	t.Setenv("GOARCH", "")
+	gosource.Installed = true
+	defer func() { gosource.Installed = false }()
+	if err := (Options{Tests: true}).Generate(".", DefaultOutput); err != nil {
+		t.Fatal(err)
+	}
+	code, err := os.ReadFile(DefaultOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(code), want+"\n") {
+		t.Fatalf("output lacks %q:\n%s", want, code)
 	}
 }
 

@@ -47,6 +47,11 @@ func (s *source) constraint() (string, error) {
 				filepath.Base(first), orAlways(terms), filepath.Base(tf.Name()), orAlways(parts))
 		}
 	}
+	platform, err := s.platform()
+	if err != nil {
+		return "", err
+	}
+	used = append(used, platform...)
 	if terms, _ = operands(join(append(terms, used...), true), false, true); len(terms) == 0 {
 		return "", nil
 	}
@@ -145,9 +150,17 @@ func (s *source) use(pos token.Pos) {
 }
 
 // useCode records the files of a declaration that the output copies or
-// calls and of everything of this package that it names. Generated code
-// holds the values of constants, so those of their operands count too.
+// calls and of everything of this package that it names, and the constants
+// whose values the output holds.
 func (s *source) useCode(n ast.Node) {
+	s.fold(n)
+	s.useNames(n)
+}
+
+// useNames records the files of a declaration and of everything of this
+// package that it names. Generated code holds the values of constants, so
+// those of their operands count too.
+func (s *source) useNames(n ast.Node) {
 	s.use(n.Pos())
 	ast.Inspect(n, func(n ast.Node) bool {
 		id, ok := n.(*ast.Ident)
@@ -156,6 +169,9 @@ func (s *source) useCode(n ast.Node) {
 		}
 		obj := s.info.Uses[id]
 		if obj == nil || obj.Pkg() != s.pkg {
+			if c, ok := obj.(*types.Const); ok {
+				s.useForeign(c)
+			}
 			return true
 		}
 		s.use(obj.Pos())
@@ -165,7 +181,7 @@ func (s *source) useCode(n ast.Node) {
 			}
 			s.constants[c] = true
 			if decl := s.declaration(c); decl != nil {
-				s.useCode(decl)
+				s.useNames(decl)
 			}
 		}
 		return true
@@ -215,25 +231,33 @@ func (s *source) useLayout(t types.Type) {
 }
 
 // declaration returns the part of the source that declares a constant or
-// type of the package, or nil for one declared inside a function. That is
-// the whole group for a constant that repeats the expression of another.
+// type of the package, or nil for one declared inside a function.
 func (s *source) declaration(obj types.Object) ast.Node {
 	for _, file := range s.files {
-		if s.generated[file] || obj.Pos() < file.FileStart || file.FileEnd <= obj.Pos() {
+		if !s.generated[file] {
+			if decl := declaration(file, obj); decl != nil {
+				return decl
+			}
+		}
+	}
+	return nil
+}
+
+// declaration returns the part of the file that declares obj outside a
+// function, or nil. That is the whole group for a constant that repeats the
+// expression of another.
+func declaration(file *ast.File, obj types.Object) ast.Node {
+	for _, d := range file.Decls {
+		d, ok := d.(*ast.GenDecl)
+		if !ok || obj.Pos() < d.Pos() || d.End() <= obj.Pos() {
 			continue
 		}
-		for _, d := range file.Decls {
-			d, ok := d.(*ast.GenDecl)
-			if !ok || obj.Pos() < d.Pos() || d.End() <= obj.Pos() {
-				continue
-			}
-			for _, spec := range d.Specs {
-				if spec.Pos() <= obj.Pos() && obj.Pos() < spec.End() {
-					if v, ok := spec.(*ast.ValueSpec); ok && len(v.Values) == 0 {
-						return d
-					}
-					return spec
+		for _, spec := range d.Specs {
+			if spec.Pos() <= obj.Pos() && obj.Pos() < spec.End() {
+				if v, ok := spec.(*ast.ValueSpec); ok && len(v.Values) == 0 {
+					return d
 				}
+				return spec
 			}
 		}
 	}
