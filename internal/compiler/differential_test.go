@@ -198,6 +198,41 @@ func TestLocks(t *testing.T){
 `)
 }
 
+// TestTryLockSeesHeldLock checks that a try-lock can run after the last
+// operation of a critical section and before its unlock.
+func TestTryLockSeesHeldLock(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+ import ("sync"; "sync/atomic"; "github.com/loov/schedtest")
+ type World struct{ rw sync.RWMutex; flag atomic.Bool; Saw int }
+ //schedtest:actor
+ func Write(a *schedtest.Actor,w *World){
+ w.rw.Lock()
+ w.flag.Store(true)
+ w.rw.Unlock()
+ }
+ //schedtest:actor
+ func Read(a *schedtest.Actor,w *World){
+ set := w.flag.Load()
+ ok := w.rw.TryLock()
+ if ok { w.rw.Unlock() }
+ if set && !ok { w.Saw = 1 }
+ }
+ //schedtest:scenario Gap Write Read
+ `, `package probe
+import ("testing";"github.com/loov/schedtest")
+func TestGap(t *testing.T){
+ m:=newGap()
+ seen := false
+ m.Check=func(s gapState)error{ seen = seen || s.World.Saw == 1; return nil }
+ if _, err := m.Explore(schedtest.Options{}); err != nil { t.Fatal(err) }
+ if !seen { t.Fatal("no run set the flag and still held the lock") }
+}
+`)
+}
+
 // TestArrayLength checks that the length of an array stays a typed int in a
 // shift, where an untyped constant would take the type of the conversion.
 func TestArrayLength(t *testing.T) {

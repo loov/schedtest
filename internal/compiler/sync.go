@@ -6,6 +6,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
+	"strings"
 )
 
 // snapshot names the copyable form of the shared world.
@@ -188,6 +190,24 @@ func (p *source) assignments(visit func(as *ast.AssignStmt, lhs, rhs ast.Expr)) 
 			return true
 		})
 	}
+}
+
+// callsTryLock reports whether the package's source calls TryLock or TryRLock
+// on a sync.RWMutex.
+func (p *source) callsTryLock() bool {
+	return slices.ContainsFunc(p.files, func(file *ast.File) bool {
+		found := false
+		if !p.generated[file] {
+			ast.Inspect(file, func(n ast.Node) bool {
+				if id, ok := n.(*ast.Ident); ok && strings.HasPrefix(id.Name, "Try") {
+					fn, ok := p.info.Uses[id].(*types.Func)
+					found = found || ok && strings.HasPrefix(fn.FullName(), "(*sync.RWMutex).Try")
+				}
+				return !found
+			})
+		}
+		return found
+	})
 }
 
 // held returns a LockState that is locked while the condition's locker is

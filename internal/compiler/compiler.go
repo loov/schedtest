@@ -135,6 +135,7 @@ type source struct {
 	info      types.Info
 	functions map[*types.Func]*ast.FuncDecl
 	atomic    map[*ast.FuncDecl]bool
+	triesLock bool               // see callsTryLock
 	generated map[*ast.File]bool // input files written by schedgen
 	undefined []types.Error      // references that may name generated declarations
 }
@@ -299,6 +300,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		}
 		return s.checked(cfg, file, b.Bytes())
 	}
+	s.triesLock = s.callsTryLock()
 	s.atomic = make(map[*ast.FuncDecl]bool)
 	for _, doc := range file.Comments {
 		for _, c := range doc.List {
