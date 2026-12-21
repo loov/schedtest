@@ -19,7 +19,18 @@ func TestContractPackage(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
 		var g contract.Gauge
 		s.Go("a", func(*schedtest.Actor) { g.Raise(0) })
-	}, "gauge.go:16: Gauge.Raise requires by > 0, called from contract_package_test.go:")
+	}, "gauge.go:18: Gauge.Raise requires by > 0, called from contract_package_test.go:")
+}
+
+type gaugeAlias = contract.Gauge
+
+// TestInvariantAlias checks a value whose field names its type by an
+// alias from another package.
+func TestInvariantAlias(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		var v struct{ g gaugeAlias }
+		s.Go("a", func(*schedtest.Actor) { v.g.Skew() })
+	}, "Gauge invariant g.level <= g.high")
 }
 
 // TestEnsuresGuardedElsewhere reads a field that only an earlier file of
