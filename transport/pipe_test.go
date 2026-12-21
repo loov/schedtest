@@ -187,3 +187,48 @@ func TestAddr(t *testing.T) {
 		t.Fatal(c.LocalAddr(), c.RemoteAddr())
 	}
 }
+
+// TestHalfClosed covers what net.Pipe cannot do: bytes that outlive the
+// peer's Close, one closed direction, and an injected write failure.
+func TestHalfClosed(t *testing.T) {
+	past := time.Now().Add(-time.Second)
+	a, b := Pipe(2)
+	a.Write([]byte("x"))
+	a.Close()
+	if e := b.SetReadDeadline(past); e != nil {
+		t.Fatal("deadline with buffered bytes:", e)
+	}
+	if n, e := b.Read(make([]byte, 1)); n != 0 || e != os.ErrDeadlineExceeded {
+		t.Fatal("expired read:", n, e)
+	}
+	if e := b.SetReadDeadline(time.Time{}); e != nil {
+		t.Fatal(e)
+	}
+	if n, e := b.Read(nil); n != 0 || e != nil {
+		t.Fatal("empty read before the last byte:", n, e)
+	}
+	if n, e := b.Read(make([]byte, 1)); n != 1 || e != nil {
+		t.Fatal("buffered read:", n, e)
+	}
+	if n, e := b.Read(nil); n != 0 || e != io.EOF {
+		t.Fatal("empty read after the last byte:", n, e)
+	}
+	if e := b.SetDeadline(past); e != io.ErrClosedPipe {
+		t.Fatal("deadline after the last byte:", e)
+	}
+
+	a, _ = Pipe(2)
+	a.CloseWrite()
+	if e := a.SetDeadline(time.Time{}); e != nil {
+		t.Fatal("deadline after CloseWrite:", e)
+	}
+	if n, e := a.Write(nil); n != 0 || e != io.ErrClosedPipe {
+		t.Fatal("empty write after CloseWrite:", n, e)
+	}
+
+	a, _ = Pipe(2)
+	a.FailWrite(0, io.ErrShortWrite)
+	if n, e := a.Write(nil); n != 0 || e != io.ErrShortWrite {
+		t.Fatal("empty write after FailWrite:", n, e)
+	}
+}
