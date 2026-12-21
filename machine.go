@@ -257,7 +257,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if cp, err = x.openCheckpoint(); err != nil {
 			return Stats{}, err
 		}
-		defer cp.busy.Store(false)
+		defer cp.release()
 	}
 	var covered *coverage[Snapshot]
 	if len(m.goals) > 0 || opts.Checkpoint != nil && len(opts.Checkpoint.data.Goals) > 0 {
@@ -371,7 +371,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return x.stats, f
 	}
 	if covered != nil {
-		if opts.Checkpoint != nil && !cp.Done() {
+		if opts.Checkpoint != nil && !cp.data.Completed {
 			return x.stats, nil
 		}
 		err = covered.report(m, opts, route != nil)

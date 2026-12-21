@@ -3,6 +3,7 @@ package schedtest
 import (
 	"errors"
 	"maps"
+	"sync"
 	"testing"
 )
 
@@ -135,5 +136,29 @@ func TestCheckpointStorageLimitCoverage(t *testing.T) {
 	}
 	if st, err := m.Explore(Options{Checkpoint: cp, MaxBytes: 1 << 30}); err != nil || !st.Complete {
 		t.Fatal(st, err)
+	}
+}
+
+// TestCheckpointDonePolling checks that another goroutine can poll Done
+// while a search runs. Run it with -race.
+func TestCheckpointDonePolling(t *testing.T) {
+	cp := &Checkpoint{ID: "poll"}
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				cp.Done()
+			}
+		}
+	})
+	_, err := twoWriters().Explore(Options{Checkpoint: cp})
+	close(stop)
+	wg.Wait()
+	if err != nil || !cp.Done() {
+		t.Fatal(err)
 	}
 }
