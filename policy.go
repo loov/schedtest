@@ -112,9 +112,11 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 // mixChoice folds one choice into a path key with FNV-1a steps. The key
 // identifies the node for the seeded shuffle, so siblings at the same depth
 // get independent orders. It must not vary between processes, so
-// checkpoints and replays agree.
+// checkpoints and replays agree. The root key is 0, so actor 0 folds as 1.
+// Otherwise it would keep that key and repeat the root's order at every
+// depth.
 func mixChoice(key uint64, c Choice) uint64 {
-	for _, v := range [...]uint64{uint64(c.Actor), uint64(c.Variant), uint64(c.Delay)} {
+	for _, v := range [...]uint64{uint64(c.Actor + 1), uint64(c.Variant), uint64(c.Delay)} {
 		key = (key ^ v) * 1099511628211
 	}
 	return key
