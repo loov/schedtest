@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -103,34 +104,171 @@ func sliceError(low, high, most indexBound, limit int64, what string, three bool
 	return ""
 }
 
-// typeName returns the name the runtime prints for t, which has only the
-// last element of an import path.
+// typeName returns the name the runtime prints for t. It has only the last
+// element of an import path, except in type arguments, and spells out the
+// predeclared aliases.
 func typeName(t types.Type) string {
-	if i, ok := t.Underlying().(*types.Interface); ok && i.Empty() && types.Unalias(t) == t.Underlying() {
-		return "interface {}"
+	return writeType(t, (*types.Package).Name)
+}
+
+func writeType(t types.Type, qualify func(*types.Package) string) string {
+	name := func(t types.Type) string { return writeType(t, qualify) }
+	list := func(n int, at func(int) string, sep string) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = at(i)
+		}
+		return strings.Join(parts, sep)
 	}
-	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
+	// Struct and interface types print as "struct { a int; b int }" and
+	// "struct {}".
+	body := func(kind string, n int, at func(int) string) string {
+		if n == 0 {
+			return kind + " {}"
+		}
+		return kind + " { " + list(n, at, "; ") + " }"
+	}
+	switch t := types.Unalias(t).(type) {
+	case *types.Basic:
+		return types.Typ[t.Kind()].String() // uint8 for byte
+	case *types.Pointer:
+		return "*" + name(t.Elem())
+	case *types.Slice:
+		return "[]" + name(t.Elem())
+	case *types.Array:
+		return fmt.Sprintf("[%d]%s", t.Len(), name(t.Elem()))
+	case *types.Map:
+		return "map[" + name(t.Key()) + "]" + name(t.Elem())
+	case *types.Chan:
+		elem := name(t.Elem())
+		if inner, ok := types.Unalias(t.Elem()).(*types.Chan); ok && inner.Dir() == types.RecvOnly && t.Dir() != types.RecvOnly {
+			elem = "(" + elem + ")"
+		}
+		return map[types.ChanDir]string{types.SendRecv: "chan ", types.SendOnly: "chan<- ", types.RecvOnly: "<-chan "}[t.Dir()] + elem
+	case *types.Signature:
+		params := list(t.Params().Len(), func(i int) string {
+			p := t.Params().At(i).Type()
+			if t.Variadic() && i == t.Params().Len()-1 {
+				return "..." + name(p.Underlying().(*types.Slice).Elem())
+			}
+			return name(p)
+		}, ", ")
+		results := list(t.Results().Len(), func(i int) string { return name(t.Results().At(i).Type()) }, ", ")
+		switch t.Results().Len() {
+		case 0:
+			return "func(" + params + ")"
+		case 1:
+			return "func(" + params + ") " + results
+		}
+		return "func(" + params + ") (" + results + ")"
+	case *types.Struct:
+		return body("struct", t.NumFields(), func(i int) string {
+			f, text := t.Field(i), ""
+			if !f.Embedded() {
+				text = f.Name() + " "
+			}
+			text += name(f.Type())
+			if tag := t.Tag(i); tag != "" {
+				text += " " + strconv.Quote(tag)
+			}
+			return text
+		})
+	case *types.Interface:
+		return body("interface", t.NumMethods(), func(i int) string {
+			m := t.Method(i)
+			text := m.Name() + strings.TrimPrefix(name(m.Type()), "func")
+			if !m.Exported() {
+				text = qualify(m.Pkg()) + "." + text
+			}
+			return text
+		})
+	case *types.Named:
+		text := t.Obj().Name()
+		if pkg := t.Obj().Pkg(); pkg != nil {
+			text = qualify(pkg) + "." + text
+		}
+		if args := t.TypeArgs(); args.Len() > 0 {
+			text += "[" + list(args.Len(), func(i int) string { return writeType(args.At(i), (*types.Package).Path) }, ",") + "]"
+		}
+		return text
+	}
+	return t.String()
+}
+
+// dynamicTypeName returns the name the runtime prints for the dynamic type
+// of a non-nil interface word. The model keeps no Go type for built-in
+// errors and contexts.
+func (v *Executor) dynamicTypeName(x int64) string {
+	switch kindOf(x) {
+	case wordError:
+		switch n := v.Load(errorTag - x + 1); {
+		case n > 0:
+			return "*fmt.wrapError"
+		case n < 0:
+			return "*errors.joinError"
+		}
+		return "*errors.errorString"
+	case wordSentinel:
+		if x == deadlineExceeded {
+			return "context.deadlineExceededError"
+		}
+		if x == osDeadlineExceeded {
+			return "*poll.DeadlineExceededError"
+		}
+		v.errorText(x) // refuses a sentinel that errors.New did not make
+		return "*errors.errorString"
+	case wordContext:
+		switch {
+		case x == backgroundContext:
+			return "context.backgroundCtx"
+		case x == todoContext:
+			return "context.todoCtx"
+		case v.Load(x+ctxKey) != 0:
+			return "*context.valueCtx"
+		case v.Load(x+ctxDone) == 0:
+			return "context.withoutCancelCtx"
+		}
+		// A child has the deadline of its parent unless its own is earlier.
+		var inherited int64
+		if parent := v.cancelSource(v.Load(x + ctxParent)); parent > 0 {
+			inherited = v.Load(parent + ctxDeadline)
+		}
+		if v.Load(x+ctxDeadline) != inherited {
+			return "*context.timerCtx"
+		}
+		return "*context.cancelCtx"
+	}
+	return typeName(v.dynamicType(x))
 }
 
 // assertionError formats a failed type assertion of x, with static
 // interface type from, to the type to as Go does.
 func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runtimeError {
+	asserted := typeName(to)
 	if x == 0 {
 		// The runtime does not pass on the static type here.
 		static := "interface"
 		if !types.IsInterface(to) {
 			static = typeName(from)
 		}
-		return runtimeError("interface conversion: " + static + " is nil, not " + typeName(to))
+		return runtimeError("interface conversion: " + static + " is nil, not " + asserted)
 	}
-	typ := v.dynamicType(x)
+	typ, concrete := v.dynamicType(x), v.dynamicTypeName(x)
 	if iface, ok := to.Underlying().(*types.Interface); ok {
 		missing, _ := types.MissingMethod(typ, iface, true)
 		if missing != nil {
-			return runtimeError("interface conversion: " + typeName(typ) + " is not " + typeName(to) + ": missing method " + missing.Name())
+			return runtimeError("interface conversion: " + concrete + " is not " + asserted + ": missing method " + missing.Name())
 		}
 	}
-	return runtimeError("interface conversion: " + typeName(from) + " is " + typeName(typ) + ", not " + typeName(to))
+	text := "interface conversion: " + typeName(from) + " is " + concrete + ", not " + asserted
+	if concrete == asserted {
+		if writeType(typ, (*types.Package).Path) != writeType(to, (*types.Package).Path) {
+			text += " (types from different packages)"
+		} else {
+			text += " (types from different scopes)"
+		}
+	}
+	return runtimeError(text)
 }
 
 // recoverable returns the text of a host panic that Go lets a deferred
