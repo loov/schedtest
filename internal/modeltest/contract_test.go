@@ -460,3 +460,14 @@ func TestDirectiveNames(t *testing.T) {
 		{slashes + "schedtest:actor\n" + slashes + "schedtest:requires v > 0\nfunc f(v int) {}\n", ""},
 	})
 }
+
+// TestDirectiveText checks the column of an expression whose text also
+// occurs in the directive name, and a comment after an expression.
+func TestDirectiveText(t *testing.T) {
+	const slashes = "//"
+	checkLoad(t, []struct{ code, want string }{
+		{slashes + "schedtest:requires s\nfunc f(s int) {}\n", ":22: cannot use s"},
+		{slashes + "schedtest:requires v >= 0 // positive\nfunc f(v int) {}\n", ""},
+		{slashes + "schedtest:lockorder boundedQueue.mu by limit // smallest first\n", ""},
+	})
+}
