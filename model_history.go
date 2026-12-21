@@ -112,7 +112,7 @@ func (p *program) history(events []Event) []WaitEdge {
 			// The events come from replaying the same machine, so a
 			// choice it no longer offers is a model bug.
 			if _, n := s.offer(c.Actor); c.Variant < 0 || c.Variant >= n {
-				panic(fmt.Sprintf("model: history replay diverged at step %d", events[i].Step))
+				panic(limitation(fmt.Sprintf("internal error: history replay diverged at step %d", events[i].Step)))
 			}
 		}
 		s.uncounted = s.size
