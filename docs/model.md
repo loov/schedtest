@@ -432,7 +432,11 @@ The same holds for the contents of a map or channel. Adding a registry
 entry, sending or closing from such code rejects the global. So does
 passing the map or channel on, except to a function in a loaded package
 that only reads it. Methods that this code calls through an interface
-count as well, also when a package variable holds the value. A method
+count as well, also when a package variable holds the value. When a test
+hands a value to a library that could call it, all methods of the value
+count. Printing a value with `fmt`, `log` or `testing` counts only
+`Error`, `Format`, `GoString` and `String`. The rejection names the
+function that can change the global. A method
 that only a library calls goes unseen when initialization code puts the
 value in the interface and the test never reads it, as with a handler
 in a package-level `http.Server`.

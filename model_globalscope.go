@@ -228,6 +228,9 @@ func (s *initScope) using(g *ssa.Global, fns []*ssa.Function) []*ssa.Function {
 type boxedMethod struct {
 	prog *ssa.Program
 	sel  *types.Selection
+	// contained marks a value that onlyPrinted accepts, so that no hidden
+	// call can reach the method.
+	contained bool
 }
 
 // reach returns the functions that roots name, directly or through other
@@ -241,7 +244,7 @@ type boxedMethod struct {
 // A method counts when an interface call in the code uses its name. Test
 // code can also hand a value to a library such as net/http, whose calls are
 // not visible. So with test set, every method of a value that the code
-// converts counts. So does every method of an interface value that the code
+// converts counts, unless onlyPrinted follows the value to its end. So does every method of an interface value that the code
 // reads or gets from a call, and the methods that fmt looks for.
 func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
 	var list []*ssa.Function
@@ -272,7 +275,11 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			called[name] = true
 		}
 	}
-	converted := map[types.Type]bool{}
+	type conversion struct {
+		t         types.Type
+		contained bool
+	}
+	converted := map[conversion]bool{}
 	named := 0
 	for next := 0; next < len(list); {
 		for ; next < len(list); next++ {
@@ -285,11 +292,13 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						called[call.Common().Method.Name()] = true
 					}
 					if box, ok := ins.(*ssa.MakeInterface); ok {
-						if t := box.X.Type(); !converted[t] {
-							converted[t] = true
-							for sel := range types.NewMethodSet(t).Methods() {
+						c := conversion{t: box.X.Type()}
+						c.contained = test && onlyPrinted(box, c.t, map[ssa.Value]bool{})
+						if !converted[c] {
+							converted[c] = true
+							for sel := range types.NewMethodSet(c.t).Methods() {
 								if s.imports[sel.Obj().Pkg()] {
-									boxed = append(boxed, boxedMethod{box.Parent().Prog, sel})
+									boxed = append(boxed, boxedMethod{box.Parent().Prog, sel, c.contained})
 								}
 							}
 						}
@@ -344,7 +353,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			named = len(list)
 		}
 		for _, m := range boxed {
-			if test || called[m.sel.Obj().Name()] {
+			if test && !m.contained || called[m.sel.Obj().Name()] {
 				add(m.prog.MethodValue(m.sel))
 			}
 		}
@@ -355,6 +364,106 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 	}
 	return list[:named:named], list[named:], boxed
+}
+
+// onlyPrinted reports whether a value of type t that is converted to the
+// interface x stays in loaded code, whose calls reach follows, or goes to
+// functions such as fmt.Println and testing.T.Log. Those call only the
+// methods that reach always counts. x can also be an argument list with
+// that value or the array behind it.
+func onlyPrinted(x ssa.Value, t types.Type, seen map[ssa.Value]bool) bool {
+	if seen[x] {
+		return true
+	}
+	seen[x] = true
+	refs := x.Referrers()
+	if refs == nil {
+		return false
+	}
+	for _, ref := range *refs {
+		switch use := ref.(type) {
+		case *ssa.DebugRef, *ssa.BinOp:
+		case *ssa.ChangeInterface:
+			if !onlyPrinted(use, t, seen) {
+				return false
+			}
+		case *ssa.Phi:
+			if !onlyPrinted(use, t, seen) {
+				return false
+			}
+		case *ssa.Slice:
+			if !onlyPrinted(use, t, seen) {
+				return false
+			}
+		case *ssa.TypeAssert:
+			if types.IsInterface(use.AssertedType) {
+				return false
+			}
+		case *ssa.IndexAddr:
+			// Building the list stores to its elements.
+			for _, ref := range *use.Referrers() {
+				if store, ok := ref.(*ssa.Store); !ok || store.Addr != use {
+					return false
+				}
+			}
+		case *ssa.Store:
+			elem, ok := use.Addr.(*ssa.IndexAddr)
+			if !ok {
+				return false
+			}
+			if list, ok := elem.X.(*ssa.Alloc); !ok || !onlyPrinted(list, t, seen) {
+				return false
+			}
+		case ssa.CallInstruction:
+			call := use.Common()
+			if prints(call, x, t) || call.IsInvoke() && call.Value == x && !slices.Contains(call.Args, x) {
+				continue
+			}
+			fn := call.StaticCallee()
+			buildPackage(fn)
+			if fn == nil || len(fn.Blocks) == 0 {
+				return false
+			}
+			for i, arg := range call.Args {
+				if arg == x && !onlyPrinted(fn.Params[i], t, seen) {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// prints reports whether call only formats the argument list x, which holds
+// a value of type t, or compares x without calling its methods.
+func prints(call *ssa.CallCommon, x ssa.Value, t types.Type) bool {
+	pkg, name := "", ""
+	if call.IsInvoke() {
+		pkg, name = call.Method.Pkg().Path(), call.Method.Name()
+	} else if fn := call.StaticCallee(); fn != nil && fn.Pkg != nil {
+		pkg, name = fn.Pkg.Pkg.Path(), fn.Name()
+	}
+	if pkg == "reflect" {
+		return name == "DeepEqual"
+	}
+	if _, list := x.Type().Underlying().(*types.Slice); !list {
+		return false
+	}
+	switch pkg {
+	case "fmt":
+		if name == "Errorf" {
+			// The result can wrap an error, whose methods others then call.
+			return !types.Implements(t, types.Universe.Lookup("error").Type().Underlying().(*types.Interface))
+		}
+		return !strings.Contains(name, "can") // Scan calls the method Scan
+	case "log":
+		return strings.HasPrefix(name, "Print") || strings.HasPrefix(name, "Fatal") || strings.HasPrefix(name, "Panic")
+	case "testing":
+		return slices.Contains([]string{"Error", "Errorf", "Fatal", "Fatalf", "Log", "Logf", "Skip", "Skipf"}, name)
+	}
+	return false
 }
 
 // storedFunction returns the package variable and the function that ins

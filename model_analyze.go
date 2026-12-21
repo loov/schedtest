@@ -246,10 +246,13 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						}
 						load, ok := ins.(*ssa.UnOp)
 						if (!ok || load.Op != token.MUL) && !a.replacedReceiver(ins, global, cfg) || !a.global(global, cfg) {
-							if !a.mutable(global) {
+							if known, writer := a.mutable(global); !known {
 								hint := ""
+								if writer != nil {
+									hint = " (" + writer.RelString(root.Pkg.Pkg) + " can change it before the scenario starts)"
+								}
 								if ok && load.Op == token.MUL && types.Identical(global.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
-									hint = fmt.Sprintf(" (if only its identity matters, list %q in ModelConfig.Sentinels)", configName(root.Pkg.Pkg, global.Pkg.Pkg, global.Name()))
+									hint += fmt.Sprintf(" (if only its identity matters, list %q in ModelConfig.Sentinels)", configName(root.Pkg.Pkg, global.Pkg.Pkg, global.Name()))
 								}
 								report("unsupported mutable global " + global.String() + hint)
 							}
