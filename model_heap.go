@@ -83,7 +83,7 @@ func (g *collector) relocate(addr, words int64) int64 {
 	}
 	i := sort.Search(len(g.objects), func(i int) bool { return g.objects[i].base > addr }) - 1
 	if i < 0 || addr >= g.size {
-		panic("invalid heap reference")
+		panic(limitation("internal error: invalid heap reference"))
 	}
 	obj := g.objects[i]
 	if words >= 0 {

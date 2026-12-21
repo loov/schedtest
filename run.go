@@ -373,6 +373,10 @@ func catchPanic(err *error) {
 			*err = e
 			return
 		}
+		if msg, ok := v.(limitation); ok {
+			*err = Limitation("model: " + string(msg))
+			return
+		}
 		_, misused := v.(misuse)
 		*err = &panicFailure{message: fmt.Sprintf("panic: %v", v), stack: string(debug.Stack()), misuse: misused}
 	}

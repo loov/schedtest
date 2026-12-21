@@ -55,7 +55,7 @@ func (w *workspace) addLocal(depth int, locals []object, next object) []object {
 // restore expands a suspended thread's live registers into the workspace.
 func (w *workspace) restore(t *thread) {
 	if t.frameID == 0 && len(t.frames) > 0 {
-		panic("restore of a running thread")
+		panic(limitation("internal error: restore of a running thread"))
 	}
 	w.frames = append(w.frames[:0], t.frames...)
 	w.stack = append(w.stack[:0], t.stack...)
