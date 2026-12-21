@@ -225,7 +225,7 @@ func (v *Executor) equalWords(x, y int64) bool {
 		if a[0] == b[0] {
 			t := v.tables[a[0]-1].typ
 			if !types.Comparable(t) {
-				panic(runtimeError("runtime error: comparing uncomparable type " + t.String()))
+				panic(runtimeError("runtime error: comparing uncomparable type " + typeName(t)))
 			}
 			if holdsInterface(t) {
 				n := width(t)
