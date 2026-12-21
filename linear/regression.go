@@ -19,7 +19,9 @@ import (
 // Config and Input must be built from Go's basic types, arrays and named
 // structs declared at package level in pkg. Reflection cannot tell a type
 // declared inside a function from a package-level one, so a local type
-// passes this check but the generated test does not compile.
+// passes this check but the generated test does not compile. It returns an
+// error if the generated test would shadow spec or one of the types, for
+// example a spec called c, t or opts.
 func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string, f *schedtest.Failure) error {
 	g := generator{pkg: pkg}
 	ctype, err := g.typ(reflect.TypeFor[Config]())
@@ -56,7 +58,7 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 	fmt.Fprintf(&buf, "}}\n%s.Check(t,c,opts)", spec)
 	testFile := gosource.Regression{
 		Package: pkg, Test: test, Target: spec,
-		Import: "github.com/loov/schedtest/linear", Body: buf.String(),
+		Import: "github.com/loov/schedtest/linear", Body: buf.String(), Names: g.names,
 	}
 	path := f.Reproducer()
 	return testFile.Write(w, schedtest.Schedule(path), len(path))
@@ -66,6 +68,7 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 // pkg, other than this one, so the generated test can use bare names.
 type generator struct {
 	pkg, path string
+	names     []string // package-level types in use
 }
 
 // typ returns the Go source for t as seen from inside pkg.
@@ -95,6 +98,7 @@ func (g *generator) typ(t reflect.Type) (string, error) {
 	} else if g.path != t.PkgPath() {
 		return "", fmt.Errorf("linear: types from %s and %s cannot share one regression", g.path, t.PkgPath())
 	}
+	g.names = append(g.names, t.Name())
 	return t.Name(), nil
 }
 
