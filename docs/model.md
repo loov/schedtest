@@ -350,7 +350,9 @@ function in those packages writes or takes the address of, such as a
 test that sets it before running the scenario or passes it to
 `flag.IntVar`. Writes from packages the model does not load, such as
 the external test package of a scenario in an internal test, go unseen.
-For an error that only needs identity comparisons, list its qualified
+An error variable declared with `errors.New` keeps its identity. The
+model rejects it when initialization code or a test changes it. For
+another error that only needs identity comparisons, list its qualified
 name in `ModelConfig.Sentinels`.
 
 A scenario can also write a global, such as a counter guarded by a

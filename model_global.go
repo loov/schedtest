@@ -27,8 +27,19 @@ type initializer struct {
 // value.
 func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	g.Pkg.Build()
-	if isSentinel(g) || (slices.Contains(cfg.Sentinels, configName(a.root, g.Pkg.Pkg, g.Name())) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type())) {
+	if slices.Contains(cfg.Sentinels, configName(a.root, g.Pkg.Pkg, g.Name())) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
 		return true
+	}
+	if isSentinel(g) {
+		fixed, known := a.fixedErrors[g]
+		if !known {
+			fixed = !a.reassigned(g, cfg)
+			if a.fixedErrors == nil {
+				a.fixedErrors = map[*ssa.Global]bool{}
+			}
+			a.fixedErrors[g] = fixed
+		}
+		return fixed
 	}
 	for _, init := range a.globals {
 		if init.global == g {
@@ -73,6 +84,45 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	}
 	a.globals = append(a.globals, init)
 	return true
+}
+
+// reassigned reports whether initialization or test code can change an error
+// variable after its declaration sets it. It reports false for a package
+// without source, or with an importer without source, because their code is
+// not loaded.
+func (a *analysis) reassigned(g *ssa.Global, cfg ModelConfig) bool {
+	declared := g.Pkg.Func("init")
+	if declared == nil || len(declared.Blocks) == 0 {
+		return false
+	}
+	scope := a.scope(g.Pkg)
+	if !scope.ok {
+		return false
+	}
+	for _, fn := range scope.init {
+		if fn != declared && !a.onlyReads(fn, g, cfg) {
+			return true
+		}
+	}
+	for _, block := range declared.Blocks {
+		for _, ins := range block.Instrs {
+			switch op := ins.(type) {
+			case *ssa.DebugRef, *ssa.UnOp:
+				continue
+			case *ssa.Store:
+				if op.Addr == g {
+					continue
+				}
+			}
+			var args [4]*ssa.Value
+			for _, arg := range ins.Operands(args[:0]) {
+				if arg != nil && *arg == g {
+					return true
+				}
+			}
+		}
+	}
+	return !a.untouched(initializer{global: g}, scope, cfg)
 }
 
 // mutable reports whether the model can keep g in a heap cell that starts

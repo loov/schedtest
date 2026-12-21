@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -144,6 +145,62 @@ func TestGlobalContentRead(t *testing.T) {
 			idleCount++
 			if len(kept) != 1 || len(keptChan) != 1 || cap(keptChan) != 1 || idleCount != 1 {
 				a.Fatal("wrong content")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+var (
+	errKept   = errors.New("kept")
+	errInit   = errors.New("init")
+	errHelper = errors.New("helper")
+	errTest   = errors.New("test")
+	errMethod = errors.New("method")
+	errPtr    = errors.New("pointer")
+	errPtrs   = []*error{&errPtr}
+)
+
+func init() { errInit = nil }
+
+func init() { setErr() }
+
+func setErr() { errHelper = errKept }
+
+type errSetter struct{}
+
+func (errSetter) put() { errMethod = errKept }
+
+// resetErr is dead code, so it rejects nothing.
+func resetErr() { errKept = nil }
+
+// TestGlobalSentinel checks that the model rejects an error variable that
+// initialization or a test changes, unless the configuration names it as
+// a sentinel.
+func TestGlobalSentinel(t *testing.T) {
+	errTest = errKept
+	var p putter = errSetter{}
+	p.put()
+	*errPtrs[0] = nil
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"errInit":   func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = errInit == nil }) },
+		"errHelper": func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = errHelper == nil }) },
+		"errTest":   func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = errTest == nil }) },
+		"errMethod": func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = errMethod == nil }) },
+		"errPtr":    func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = errPtr == nil }) },
+	} {
+		_, err := schedtest.Compile(setup)
+		if err == nil || !strings.Contains(err.Error(), "modeltest."+name+" ") || !strings.Contains(err.Error(), `list "modeltest.`+name+`" in ModelConfig.Sentinels`) {
+			t.Errorf("%s: want a rejection, got %v", name, err)
+		}
+		cfg := schedtest.ModelConfig{Sentinels: []string{"modeltest." + name}}
+		if _, err := cfg.Compile(setup); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			if errKept == nil || errKept.Error() != "kept" {
+				a.Fatal("lost the error")
 			}
 		})
 	}, schedtest.Options{})

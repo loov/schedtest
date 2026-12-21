@@ -24,6 +24,7 @@ type analysis struct {
 	resliced     [types.UnsafePointer + 1]bool
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
+	fixedErrors  map[*ssa.Global]bool // error variables checked by reassigned
 	scopes       map[*ssa.Package]*initScope
 	legacyTimers bool
 	functions    []*ssa.Function
@@ -240,7 +241,11 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						load, ok := ins.(*ssa.UnOp)
 						if (!ok || load.Op != token.MUL) && !a.replacedReceiver(ins, global, cfg) || !a.global(global, cfg) {
 							if !a.mutable(global, cfg) {
-								report("unsupported mutable global " + global.String())
+								hint := ""
+								if ok && load.Op == token.MUL && types.Identical(global.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
+									hint = fmt.Sprintf(" (if only its identity matters, list %q in ModelConfig.Sentinels)", configName(root.Pkg.Pkg, global.Pkg.Pkg, global.Name()))
+								}
+								report("unsupported mutable global " + global.String() + hint)
 							}
 						} else if target := a.globalFuncs[global]; target != nil {
 							visit(target, path)
