@@ -58,6 +58,9 @@ it says nothing about this one. Rewrite or cut it.
 Commit each change as soon as it is implemented and builds, one commit
 per logical change.
 
+Some regression tests catch their bug only under the race detector. Run
+`go test -race . ./internal/modeltest` after touching shared state.
+
 When fixing a bug, search for the other paths that do the same thing
 before committing. The native runner, the interpreter, generated plans
 and the value search often have twin call sites (Step and Enter,
