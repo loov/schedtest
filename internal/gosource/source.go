@@ -21,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // Build describes the go command whose view of the source a tool needs.
@@ -37,26 +39,16 @@ type Build struct {
 // select the files that were built into it. A command sets this in main.
 var Installed bool
 
-// OverlayEnv names a go build overlay for the interpreter in a test binary.
-// The schedtest command sets it when the binary contains generated files
-// that are not on disk.
-const OverlayEnv = "SCHEDTEST_OVERLAY"
-
-// FlagsEnv holds go build flags for the interpreter in a test binary, one
-// per line. The schedtest command sets it, because the build info of the
-// binary leaves out -modfile and most uses of -mod.
-const FlagsEnv = "SCHEDTEST_BUILDFLAGS"
-
 // flags returns the build flags for go list.
 func (b Build) flags() []string {
 	if Installed {
 		return b.Flags
 	}
 	flags := flagsFrom(settings())
-	if lines := os.Getenv(FlagsEnv); lines != "" {
+	if lines := os.Getenv(command.FlagsEnv); lines != "" {
 		flags = append(flags, strings.Split(lines, "\n")...)
 	}
-	if path := os.Getenv(OverlayEnv); path != "" {
+	if path := os.Getenv(command.OverlayEnv); path != "" {
 		flags = append(flags, "-overlay="+path)
 	}
 	return append(flags, b.Flags...)
