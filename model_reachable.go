@@ -8,9 +8,8 @@ import (
 )
 
 // reachable excludes dead branches that survive in SSA after generic
-// instantiation or a debug build. It leaves out fn.Recover, which only
-// runs when a deferred call recovers a panic. The model does not
-// support recovery.
+// instantiation or a debug build. It includes fn.Recover, which returns
+// the named results after a deferred call recovers a panic.
 func reachable(fn *ssa.Function) map[*ssa.BasicBlock]bool {
 	live := map[*ssa.BasicBlock]bool{}
 	var walk func(*ssa.BasicBlock)
