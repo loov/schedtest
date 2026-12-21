@@ -486,7 +486,10 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	// Lane checks see only the actor closure. Verify compares the
 	// reduced search with the full graph.
 	m.symmetryReason += "; confirm new Lanes declarations with Verify, which checks the declared swaps but not the lane walk"
-	*m = m.Interchangeable(l.first, l.n)
+	// Representative already skips a worker with the key of an earlier one.
+	// The entry order of Interchangeable would also hold back a worker
+	// whose slot or captured data differs before its first step.
+	m.exchange = append(m.exchange, actorRange{l.first, l.n})
 	m.bindSymmetricWalk(p.laneWalk)
 }
 
