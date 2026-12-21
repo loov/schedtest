@@ -74,15 +74,15 @@ func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 // sprintf formats like fmt.Sprintf and returns the operand index of a %w
 // verb, or -1. Only fmt.Errorf accepts %w.
 func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string, int) {
-	verbs := operandVerbs(format)
+	verbs, at := operandVerbs(format)
 	wrap := slices.Index(verbs, 'w')
 	if wrap >= 0 && !errorf {
 		panic(limitation("%w outside fmt.Errorf"))
 	}
 	values := v.formatArgs(slice)
 	v.checkTypeNames(slice, verbs)
-	if wrap >= 0 {
-		format = strings.Replace(format, "%w", "%v", 1)
+	if wrap >= 0 && wrap < len(values) {
+		format = format[:at] + "v" + format[at+1:]
 		if values[wrap] == nil {
 			values[wrap] = "%!w(<nil>)"
 		}
@@ -128,17 +128,24 @@ func (v *Executor) errorf(format int64, text, operands ssa.Value) int64 {
 	if wrap < 0 {
 		return v.newError(msg, false, nil)
 	}
-	base, _, _, _ := v.slice(operands)
-	return v.newError(msg, false, []int64{v.Load(base + int64(wrap))})
+	base, n, _, _ := v.slice(operands)
+	var x int64
+	if int64(wrap) < n {
+		x = v.Load(base + int64(wrap))
+	}
+	if x != 0 && !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
+		panic(limitation("%w with an operand of type " + v.dynamicType(x).String() + ", which is not an error"))
+	}
+	return v.newError(msg, false, []int64{x})
 }
 
 // operandVerbs returns the verb of each operand in format, with '*' for a
-// width or precision operand. The result is not nil. It rejects verbs whose output the host
-// values would change: %T, %p and %#v print Go types, and fmt.Errorf
-// supports a single plain %w.
-func operandVerbs(format string) []byte {
-	verbs := []byte{}
-	wrap := false
+// width or precision operand, and the position of the w in %w or -1. The
+// verbs are not nil. It rejects verbs whose output the host values would
+// change: %T, %p and %#v print Go types, and fmt.Errorf supports a single
+// plain %w.
+func operandVerbs(format string) (verbs []byte, wrap int) {
+	verbs, wrap = []byte{}, -1
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
@@ -163,12 +170,12 @@ func operandVerbs(format string) []byte {
 		case verb == 'T' || verb == 'p' || verb == 'v' && strings.Contains(flags, "#"):
 			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%s%c", flags, verb)))
 		case verb == 'w':
-			if wrap || flags != "" {
+			if wrap >= 0 || flags != "" {
 				panic(limitation("fmt.Errorf supports a single plain %w"))
 			}
-			wrap = true
+			wrap = i
 		}
 		verbs = append(verbs, verb)
 	}
-	return verbs
+	return verbs, wrap
 }

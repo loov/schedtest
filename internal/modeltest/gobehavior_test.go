@@ -592,11 +592,15 @@ func TestGoBehavior(t *testing.T) {
 					{fmt.Sprintf("%*d", grade(3), grade(4)), "  4"},
 					{fmt.Sprintf("%x %t", levelName("a"), onOff(true)), "61 true"},
 					{fmt.Errorf("90%%! %w", io.EOF).Error(), "90%! EOF"},
+					{fmt.Errorf("100%%w: %w", io.EOF).Error(), "100%w: EOF"},
 					{fmt.Errorf("%d: %w", grade(3), error(nil)).Error(), "3: %!w(<nil>)"},
 				} {
 					if c.got != c.want {
 						a.Fatalf("got %s, want %s", c.got, c.want)
 					}
+				}
+				if err := fmt.Errorf("100%%w: %w", io.EOF); !errors.Is(err, io.EOF) {
+					a.Fatal("does not wrap")
 				}
 			})
 		}},
@@ -611,6 +615,13 @@ func TestGoBehavior(t *testing.T) {
 			s.Go("", func(a *schedtest.Actor) {
 				if got := fmt.Sprintf([]string{"%d"}[0], 1, grade(3)); got != "1%!(EXTRA modeltest.grade=3)" {
 					a.Fatal(got)
+				}
+			})
+		}},
+		{name: "Errorf wraps no other type", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if err := fmt.Errorf([]string{"%w"}[0], 3); err.Error() != "%!w(int=3)" || errors.Unwrap(err) != nil {
+					a.Fatal(err.Error())
 				}
 			})
 		}},

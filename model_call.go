@@ -1007,7 +1007,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "errors.Join":
 		return done(v.joinErrors(c.Args))
 	case "fmt.Errorf", "fmt.Sprintf":
-		if v.customOperands(c.Args[1], operandVerbs(v.text[a[0]])) {
+		verbs, _ := operandVerbs(v.text[a[0]])
+		if v.customOperands(c.Args[1], verbs) {
 			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0], a[1])
 			return false
 		}

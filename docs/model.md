@@ -257,7 +257,8 @@ execute.
   `Sprintf`, `Sprintln` and `Errorf` call the `Error` method of a custom
   error with `%v`, `%s`, `%q`, `%x`, `%X` or `%w`. Other operands with
   methods such as `String`, custom errors in `Sprint`, custom errors
-  with a `Format` method, nil pointers to custom errors, the verbs `%T`,
+  with a `Format` method, nil pointers to custom errors, `%w` for a
+  value that is not an error, the verbs `%T`,
   `%p` and `%#v`, and explicit operand indexes fail as limitations. So
   does a verb that does not fit an operand of a named type, because fmt
   prints the type's name.
