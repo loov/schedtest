@@ -576,8 +576,11 @@ func TestOldLockState(t *testing.T) {
 	}, "countdown.finishBroken ensures c.wg.Count() == old(c.wg.Count())")
 }
 
-// checkRun explores a scenario with both interpreters and compares its
-// failure. An empty want means every schedule passes.
+// checkRun explores a scenario with both interpreters and every reduction,
+// and compares each verdict with want. An empty want means every schedule
+// passes. The interpreters share the code that runs contracts, so they agree
+// on a contract that never ran. A case that passes needs another one that
+// fails in the same place.
 func checkRun(t *testing.T, setup func(*schedtest.Scenario), want string) {
 	t.Helper()
 	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
@@ -585,10 +588,7 @@ func checkRun(t *testing.T, setup func(*schedtest.Scenario), want string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = m.Explore(schedtest.Options{})
-		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
-			t.Fatalf("mode %v: want %q, got %v", mode, want, err)
-		}
+		checkReductions(t, m, want)
 	}
 }
 
@@ -657,8 +657,8 @@ type twinsPointer struct {
 
 type twinsValue struct{ twins }
 
-// TestInvariantEmbedded checks an embedded value at rest, once, and not
-// the struct around it.
+// TestInvariantEmbedded checks an embedded value at rest, and not the
+// struct around it. TestTypeCheckCount counts the checks.
 func TestInvariantEmbedded(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
 		p := &twinsPointer{twins: &twins{}}
@@ -777,6 +777,26 @@ func (b *inbox) take() {
 	//schedtest:assert b.n == old(b.n)-1
 }
 
+// addTwice claims to add one item.
+func (b *inbox) addTwice() {
+	b.Lock()
+	defer b.Unlock()
+	b.n += 2
+	//schedtest:assert b.n == old(b.n)+1
+	b.cond.Signal()
+}
+
+// takeTwice claims to take one item.
+func (b *inbox) takeTwice() {
+	b.Lock()
+	defer b.Unlock()
+	for b.n == 0 {
+		b.cond.Wait()
+	}
+	b.n -= 2
+	//schedtest:assert b.n == old(b.n)-1
+}
+
 // TestOldLocks saves old after a Wait, past an early exit and under an
 // embedded mutex.
 func TestOldLocks(t *testing.T) {
@@ -786,6 +806,18 @@ func TestOldLocks(t *testing.T) {
 		s.Go("take", func(*schedtest.Actor) { b.take() })
 		s.Go("add", func(*schedtest.Actor) { b.add(2) })
 	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		var b inbox
+		b.cond = sync.NewCond(&b.Mutex)
+		s.Go("take", func(*schedtest.Actor) { b.take() })
+		s.Go("add", func(*schedtest.Actor) { b.addTwice() })
+	}, "inbox.addTwice assert b.n == old(b.n)+1")
+	checkRun(t, func(s *schedtest.Scenario) {
+		var b inbox
+		b.cond = sync.NewCond(&b.Mutex)
+		s.Go("take", func(*schedtest.Actor) { b.takeTwice() })
+		s.Go("add", func(*schedtest.Actor) { b.add(2) })
+	}, "inbox.takeTwice assert b.n == old(b.n)-1")
 }
 
 // TestOldPaths checks which code before an assert decides the lock that
@@ -887,6 +919,16 @@ func (r *ring) push(v int) {
 	//schedtest:assert r.size() == old(r.size())+1 && r.mu.Held()
 }
 
+// drop claims to push. Its helpers have to see the change.
+//
+//schedtest:requires r.size() == 1 && r.sorted()
+func (r *ring) drop() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.items = r.items[1:]
+	//schedtest:assert r.size() == old(r.size())+1 && r.mu.Held()
+}
+
 //schedtest:requires r.count()
 func (r *ring) counted() {}
 
@@ -927,6 +969,14 @@ func TestContractReadOnly(t *testing.T) {
 		s.Go("a", func(*schedtest.Actor) { r.push(1) })
 		s.Go("b", func(*schedtest.Actor) { r.push(2) })
 	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{items: []int{3}}
+		s.Go("a", func(*schedtest.Actor) { r.drop() })
+	}, "ring.drop assert r.size() == old(r.size())+1")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.drop() })
+	}, "ring.drop requires r.size() == 1")
 	checkRun(t, func(s *schedtest.Scenario) {
 		r := &ring{}
 		s.Go("a", func(*schedtest.Actor) { r.nested() })
