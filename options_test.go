@@ -45,6 +45,10 @@ func TestExplainWorkers(t *testing.T) {
 	if mode := m.Explain(Options{Workers: 2, MaxRuns: 1}); !strings.Contains(mode, "serial") {
 		t.Error(mode)
 	}
+	// A replay ignores the workers.
+	if mode := m.Explain(Options{Workers: 4, Schedule: "0,1"}); mode != "single schedule" {
+		t.Error(mode)
+	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	if mode := m.Explain(Options{Workers: 2}); !strings.Contains(mode, "serial") {
 		t.Error(mode)
@@ -209,5 +213,19 @@ func TestValueRejectsNativeOptions(t *testing.T) {
 		if _, err := twoWriters().Explore(opts); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// TestScheduleReports checks that a replay still records the graph and
+// reports the storage that the search was asked for.
+func TestScheduleReports(t *testing.T) {
+	m := twoWriters()
+	m.StorageBytes = func() int64 { return 1 }
+	m.Terminal = func([2]int) error { return Deadlock(0) }
+	graph, stored := new(StateGraph), 0
+	_, err := m.Explore(Options{Schedule: "0,1,0,1", Graph: graph, Storage: func(StorageStats) { stored++ }})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || f.Graph == nil || len(graph.edges) != 4 || stored != 1 {
+		t.Fatalf("graph %+v, storage reported %d times: %v", graph, stored, err)
 	}
 }
