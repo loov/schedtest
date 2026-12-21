@@ -210,6 +210,27 @@ func TestGoBehavior(t *testing.T) {
 				panicProgram(a, bounds+"[5:2:]", func() { _ = arr[five:2:3] })
 			})
 		}},
+		{name: "percent sign with an operand index", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				err := fmt.Errorf("%[2]% %w", syscall.EINVAL, syscall.EPERM)
+				if !errors.Is(err, syscall.EPERM) {
+					a.Fatal(err)
+				}
+			})
+		}},
+		{name: "%w without an operand", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				format := "%d %w" // vet rejects the constant
+				err := fmt.Errorf(format, 1)
+				if _, wraps := err.(interface{ Unwrap() error }); wraps || err.Error() != "1 %!w(MISSING)" {
+					a.Fatal(err)
+				}
+				nothing := fmt.Errorf("%w", nil)
+				if _, wraps := nothing.(interface{ Unwrap() error }); !wraps || errors.Unwrap(nothing) != nil {
+					a.Fatal(nothing)
+				}
+			})
+		}},
 		{name: "Cond.L cleared during Wait", setup: func(s *schedtest.Scenario) {
 			var mu sync.Mutex
 			c := sync.NewCond(&mu)
