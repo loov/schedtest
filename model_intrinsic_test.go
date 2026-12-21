@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,5 +72,28 @@ func TestIntrinsicTable(t *testing.T) {
 		if _, ok := intrinsics[name]; !ok && strings.Contains(name, ".") {
 			t.Errorf("Executor.call handles %s but intrinsic never returns it", name)
 		}
+	}
+}
+
+// TestIntrinsicMethods checks that a method of package strings does not
+// pass for the function of the same name.
+func TestIntrinsicMethods(t *testing.T) {
+	m, err := Compile(func(s *Scenario) { s.Go("", func(a *Actor) { a.Step(strings.Replace("a", "a", "b", 1)) }) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range m.model.functions {
+		pkg := fn.Prog.ImportedPackage("strings")
+		if pkg == nil {
+			t.Fatal("strings is not loaded")
+		}
+		method := fn.Prog.LookupMethod(types.NewPointer(pkg.Type("Replacer").Type()), pkg.Pkg, "Replace")
+		if got := intrinsic(method); got != "" {
+			t.Fatalf("(*strings.Replacer).Replace runs as %s", got)
+		}
+		if got := intrinsic(pkg.Func("Replace")); got != "strings.Replace" {
+			t.Fatalf("strings.Replace runs as %q", got)
+		}
+		return
 	}
 }

@@ -254,7 +254,7 @@ func intrinsicName(fn *ssa.Function) string {
 	if pkg == "syscall" && fn.Name() == "Error" && fn.Signature.Recv() != nil && special(fn.Signature.Recv().Type()) == "syscall.Errno" {
 		return "syscall.Errno.Error"
 	}
-	if pkg == "strings" && stringFunctions["strings."+fn.Name()] != nil {
+	if pkg == "strings" && fn.Signature.Recv() == nil && stringFunctions["strings."+fn.Name()] != nil {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && (fn.Name() == "Errorf" || fn.Name() == "Sprintf" || fn.Name() == "Sprint" || fn.Name() == "Sprintln") {
