@@ -301,6 +301,22 @@ func TestGoBehavior(t *testing.T) {
 				panicProgram(a, "sync: negative WaitGroup counter", func() { var wg sync.WaitGroup; wg.Done() })
 			})
 		}},
+		{name: "Once is done after a nil function", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var once sync.Once
+				panicProgram(a, nilText, func() { once.Do(nil) })
+				once.Do(func() { a.Fatal("ran again") })
+			})
+		}},
+		{name: "Once is done after a panic", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var once sync.Once
+				if !safely(func() { once.Do(func() { panic("x") }) }) {
+					a.Fatal("no panic")
+				}
+				once.Do(func() { a.Fatal("ran again") })
+			})
+		}},
 		{name: "recover atomic.Value misuse", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				var v atomic.Value
