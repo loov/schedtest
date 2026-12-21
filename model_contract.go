@@ -1125,11 +1125,19 @@ func (c *contracts) lockOrder(cm *ast.Comment) (string, error) {
 		if !ok || obj == nil {
 			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %q is not Type.field of a type in this package", pos, name)
 		}
-		st, _ := obj.Type().Underlying().(*types.Struct)
-		if st != nil {
+		// Locks have the class of the defined type. An alias has no class
+		// of its own, see lockClassOf.
+		named, ok := types.Unalias(obj.Type()).(*types.Named)
+		if !ok {
+			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s is an alias of a type without a name", pos, typ)
+		}
+		if named.TypeArgs().Len() > 0 {
+			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s is one instance of the generic type %s; the order covers every instance, so name that type in its own package", pos, typ, named.Obj().Name())
+		}
+		if st, ok := named.Underlying().(*types.Struct); ok {
 			for f := range st.Fields() {
 				if f.Name() == field && (special(f.Type()) == "sync.Mutex" || special(f.Type()) == "sync.RWMutex") {
-					return strconv.Quote(types.TypeString(obj.Type(), nil)), strconv.Quote(field), st, nil
+					return strconv.Quote(className(named)), strconv.Quote(field), st, nil
 				}
 			}
 		}

@@ -13,7 +13,8 @@ import (
 )
 
 // lockClass names the mutexes stored in one field of one type, such as
-// Account.mu. The type is qualified by its package path.
+// Account.mu. The type is qualified by its package path. All instances of
+// a generic type share one class.
 type lockClass struct{ typ, field string }
 
 func (c lockClass) String() string {
@@ -156,7 +157,7 @@ func (v *Executor) checkLockOrder(entry int64) {
 	}
 	held := v.heldBy(v.t)
 	for _, h := range held[:len(held)-1] {
-		hclass, hbase, _ := v.lockClassOf(max(h, -h))
+		hclass, hbase, hst := v.lockClassOf(max(h, -h))
 		if site, ok := order.before[[2]lockClass{class, hclass}]; ok {
 			panic(contractViolation(fmt.Sprintf("%s: took %s while holding %s, but the lock order at %s takes %s first", v.lockSite(), class, hclass, site, class)))
 		}
@@ -168,7 +169,8 @@ func (v *Executor) checkLockOrder(entry int64) {
 			if st.Field(j).Name() != key.field {
 				continue
 			}
-			k, hk := v.Load(base+offset(st, j)), v.Load(hbase+offset(st, j))
+			// Instances of a generic type can place the key apart.
+			k, hk := v.Load(base+offset(st, j)), v.Load(hbase+offset(hst, j))
 			if typ := st.Field(j).Type(); !v.less(typ, hk, k) {
 				key1, _ := v.formatWord(k, typ)
 				key2, _ := v.formatWord(hk, typ)
@@ -184,8 +186,10 @@ func (v *Executor) lockSite() string {
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
 
-// typeName caches types.TypeString for lock classes, which every lock
-// operation looks up.
+// className names a type for its lock classes.
+func className(t *types.Named) string { return t.Obj().Pkg().Path() + "." + t.Obj().Name() }
+
+// typeName caches className, which every lock operation looks up.
 func (p *program) typeName(t *types.Named) string {
 	if name, ok := p.typeNames[t]; ok {
 		return name
@@ -193,7 +197,7 @@ func (p *program) typeName(t *types.Named) string {
 	if p.typeNames == nil {
 		p.typeNames = make(map[*types.Named]string)
 	}
-	name := types.TypeString(t, nil)
+	name := className(t)
 	p.typeNames[t] = name
 	return name
 }
