@@ -205,6 +205,8 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 				s.generated = map[*ast.File]bool{}
 			}
 			s.generated[parsed] = true
+		} else if _, _, err := directives(s.fs, parsed); err != nil {
+			return nil, err
 		}
 		file.Name = parsed.Name
 		file.Decls = append(file.Decls, parsed.Decls...)
@@ -300,8 +302,8 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	s.atomic = make(map[*ast.FuncDecl]bool)
 	for _, doc := range file.Comments {
 		for _, c := range doc.List {
-			if name, ok := strings.CutPrefix(c.Text, "//schedtest:atomic "); ok {
-				s.atomic[s.method(c, strings.TrimSpace(name))] = true
+			if tag, name, _ := gosource.Directive(c.Text); tag == "atomic" && name != "" {
+				s.atomic[s.method(c, name)] = true
 			}
 		}
 	}

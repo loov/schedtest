@@ -69,8 +69,7 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 // externalDirectives rejects directives in external test files. The
 // generated file belongs to the package under test, so an external test
 // package cannot use its declarations, and generation would ignore them.
-// It reads directives as the overlay does, so text in string literals does
-// not count and a detached directive does.
+// Contract directives are for the interpreter, which reads external tests.
 func externalDirectives(pkg gosource.Package) error {
 	for _, base := range pkg.XTestGoFiles {
 		name := filepath.Join(pkg.Dir, base)
@@ -78,8 +77,20 @@ func externalDirectives(pkg gosource.Package) error {
 		if err != nil {
 			return err
 		}
-		if gen, native, err := directives(name, data); gen || native || err != nil {
-			return fmt.Errorf("schedgen: %s: external test packages cannot hold //schedtest: directives; move them to a test file of the package", name)
+		fs, file := parseDirectives(name, data)
+		if file == nil {
+			continue
+		}
+		if err := gosource.CheckDirectives(fs, file); err != nil {
+			return err
+		}
+		for _, group := range file.Comments {
+			for _, c := range group.List {
+				switch tag, _, _ := gosource.Directive(c.Text); tag {
+				case "actor", "atomic", "native", "queued", "scenario", "state":
+					return fmt.Errorf("schedgen: %v: external test packages cannot hold //schedtest:%s; move it to a test file of the package", fs.Position(c.Pos()), tag)
+				}
+			}
 		}
 	}
 	return nil
