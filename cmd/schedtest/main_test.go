@@ -608,6 +608,49 @@ func TestVersion(t *testing.T){
 	}
 }
 
+// TestNestedRun runs a go test inside a test. The nested failure must not
+// become a failure of the outer run, and the nested package must not load
+// with the outer build flags. Fuzz workers are copies of the test binary and
+// do need them.
+func TestNestedRun(t *testing.T) {
+	const scenario = `
+func model(s *schedtest.Scenario){s.Go("one",func(a *schedtest.Actor){if value!=want{a.Fatal("wrong file")};a.Step("x");FAIL})}
+`
+	module(t, "nested", map[string]string{
+		"outer/outer_test.go": `package outer
+import ("os/exec";"strings";"testing";"github.com/loov/schedtest")
+const want = 2
+//schedtest:scenario
+func Lost(s *schedtest.Scenario){var n int;s.Go("a",func(a *schedtest.Actor){n++})}
+func TestLost(t *testing.T){newLost().Test(t,schedtest.Options{})}
+func TestNested(t *testing.T){
+ out,err:=exec.Command("go","test","../inner").CombinedOutput()
+ if err==nil||!strings.Contains(string(out),"expected failure") {t.Fatalf("%v\n%s",err,out)}
+}
+func FuzzModel(f *testing.F){
+ f.Add(1)
+ f.Fuzz(func(t *testing.T,n int){schedtest.Check(t,model,schedtest.Options{})})
+}` + strings.Replace(scenario, "FAIL", "", 1),
+		"outer/on.go":  "//go:build extra\n\npackage outer\nconst value = 2\n",
+		"outer/off.go": "//go:build !extra\n\npackage outer\nconst value = 1\n",
+		"inner/inner_test.go": `package inner
+import ("testing";"github.com/loov/schedtest")
+const want = 1
+func TestInner(t *testing.T){schedtest.Check(t,model,schedtest.Options{})}` + strings.Replace(scenario, "FAIL", `a.Fatal("expected failure")`, 1),
+		"inner/on.go":  "//go:build extra\n\npackage inner\nconst value = 2\n",
+		"inner/off.go": "//go:build !extra\n\npackage inner\nconst value = 1\n",
+	})
+	if err := run([]string{"explore", "-run=^$", "./outer", "--", "-tags=extra", "-fuzz=FuzzModel", "-fuzztime=3x"}); err != nil {
+		t.Error(err)
+	}
+	if err := run([]string{"explore", "./outer", "--", "-tags=extra"}); err != nil {
+		t.Error(err)
+	}
+	if _, err := os.Stat("failure.json"); err == nil {
+		t.Errorf("recorded the nested failure: %+v", load(t, "failure.json"))
+	}
+}
+
 // TestOverlayInterpreter interprets a scenario in a package whose plan and
 // native wrappers exist only in the overlay. The interpreter and the block
 // compiler load the package from source and must see the generated files.

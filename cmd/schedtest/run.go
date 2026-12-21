@@ -72,11 +72,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	cmd := exec.CommandContext(ctx, "go", argv...)
 	cmd.WaitDelay = 10 * time.Second
-	cmd.Env = append(os.Environ(), command.ReportEnv+"="+reports, command.MinimizeEnv+"=0", command.OverlayEnv+"="+files.Source,
-		command.FlagsEnv+"="+strings.Join(build.Flags, "\n"))
-	if mode == "minimize" {
-		cmd.Env = append(cmd.Env, command.MinimizeEnv+"=1")
-	}
+	cmd.Env = command.Request{Reports: reports, Minimize: mode == "minimize", Overlay: files.Source, Flags: build.Flags}.Environ(os.Environ())
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	result := proctree.Run(cmd)
