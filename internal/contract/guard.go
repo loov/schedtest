@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/types"
 	"slices"
+	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -18,23 +19,10 @@ import (
 // holds the lock, keeps it held across the check.
 func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	var unlock ast.Node
-	called := map[ast.Expr]bool{} // literals that the function itself calls
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.GoStmt:
-			if _, ok := ast.Unparen(n.Call.Fun).(*ast.FuncLit); ok {
-				return false
-			}
-		case *ast.CallExpr:
-			called[ast.Unparen(n.Fun)] = true
-		case *ast.FuncLit:
-			return called[n]
-		case *ast.SelectorExpr:
-			if method := c.lockMethod(n); unlock == nil && (method == "Unlock" || method == "RUnlock") {
-				unlock = n
-			}
+	newFuncs(c, fn.Body).lockCalls(fn.Body, true, func(sel *ast.SelectorExpr, _ bool) {
+		if unlock == nil && strings.HasSuffix(c.lockMethod(sel), "Unlock") {
+			unlock = sel
 		}
-		return true
 	})
 	if unlock == nil {
 		return nil

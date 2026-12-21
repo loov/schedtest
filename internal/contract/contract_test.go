@@ -107,6 +107,7 @@ func TestRewriteErrors(t *testing.T) {
 // after the function lets go of the lock.
 func TestEnsuresGuarded(t *testing.T) {
 	const (
+		after = "releases the lock that guards it"
 		types = `
 type list struct {
 	mu   sync.Mutex
@@ -135,6 +136,7 @@ func (l *entry) change(m *fact) {
 func (l *list) change() { l.n++ }
 `
 		release = "() { l.mu.Lock(); l.mu.Unlock() }\n"
+		keep    = "//schedtest:ensures l.n > 0\nfunc (l *list) f"
 	)
 	for _, tt := range []struct{ name, code, want string }{
 		// Nothing assigns name, only the field that leads to it.
@@ -148,6 +150,24 @@ func (l *list) change() { l.n++ }
 		{"embedded pointer to a constant", "//schedtest:ensures l.name > 0\nfunc (l *entry) f" + release, "ensures reads l.name after"},
 		{"pointer that never changes", "//schedtest:ensures l.fixed.name > 0\nfunc (l *entry) f" + release, ""},
 		{"value next to a written one", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f" + release, ""},
+
+		{"literal in a variable", keep + "() { unlock := func() { l.mu.Unlock() }; defer unlock(); l.mu.Lock() }\n", after},
+		{"copied literal", keep + "() { unlock := func() { l.mu.Unlock() }; u := unlock; u() }\n", after},
+		{"literal in a field", keep + "() { l.free = func() { l.mu.Unlock() }; l.free() }\n", after},
+		{"passed literal", keep + "() { use(func() { l.mu.Unlock() }) }\n", after},
+		{"argument of defer", keep + "() { defer use(l.mu.Unlock) }\n", after},
+		{"method value", keep + "() { u := l.mu.Unlock; defer u() }\n", after},
+		{"literal within a literal", keep + "() { func() { defer func() { l.mu.Unlock() }() }() }\n", after},
+
+		{"goroutine", keep + "() { go func() { l.mu.Unlock() }() }\n", ""},
+		{"method value on a goroutine", keep + "() { go l.mu.Unlock() }\n", ""},
+		{"variable on a goroutine", keep + "() { work := func() { l.mu.Unlock() }; go work() }\n", ""},
+		{"variable within a goroutine", keep + "() { work := func() { l.mu.Unlock() }; go func() { work() }() }\n", ""},
+		{"wait group", keep + "() { var g sync.WaitGroup; g.Go(func() { l.mu.Lock(); l.mu.Unlock() }) }\n", ""},
+		{"timer", keep + "() { time.AfterFunc(1, func() { l.mu.Lock(); l.mu.Unlock() }) }\n", ""},
+		{"returned literal", keep + "() func() { l.mu.Lock(); return func() { l.mu.Unlock() } }\n", ""},
+		{"returned variable", keep + "() func() { u := func() { l.mu.Unlock() }; return u }\n", ""},
+		{"returned method value", keep + "() func() { l.mu.Lock(); return l.mu.Unlock }\n", ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			_, err := rewrite(t, "", decls+types+tt.code)
