@@ -109,6 +109,9 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 	if n < 0 || write && n != 0 || v.writerParked(addr) {
 		return false
 	}
+	if v.contract != 0 {
+		return true
+	}
 	if write {
 		v.Store(addr, -1)
 		v.holdTried(addr)
@@ -121,6 +124,9 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 
 // release unlocks a reader or writer, or decrements a WaitGroup.
 func (v *Executor) release(name string, addr int64) {
+	if v.contract != 0 && name != "sync.WaitGroup.Done" {
+		return
+	}
 	n := v.Load(addr)
 	switch name {
 	case "sync.RWMutex.Unlock":

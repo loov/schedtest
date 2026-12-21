@@ -37,7 +37,7 @@ func (s *image) child(t thread) {
 // on exit.
 func (v *Executor) spawn(fn int64, args []int64, join int64) {
 	if v.check || v.probe {
-		panic("go in invariant")
+		panic("go in " + v.readOnly())
 	}
 	t := thread{gate: "go", variants: 1, join: join}
 	child := Executor{image: v.image, t: &t}
@@ -49,7 +49,7 @@ func (v *Executor) spawn(fn int64, args []int64, join int64) {
 // its child.
 func (v *Executor) startGo(c *ssa.CallCommon) {
 	if v.check || v.probe {
-		panic("go in invariant")
+		panic("go in " + v.readOnly())
 	}
 	if c.IsInvoke() {
 		fn, args := v.method(c)

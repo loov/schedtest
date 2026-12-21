@@ -17,6 +17,7 @@ type history struct {
 	woken    map[int]int
 	waits    map[int]int
 	signals  map[int64]int
+	contract int // causes of the event before the running contract
 }
 
 // resource names the object and field at addr for a synchronization trace.

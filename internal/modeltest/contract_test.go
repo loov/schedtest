@@ -521,17 +521,19 @@ func TestOldLockState(t *testing.T) {
 	}, "countdown.finishBroken ensures c.wg.Count() == old(c.wg.Count())")
 }
 
-// checkRun explores a scenario and compares its failure. An empty want
-// means every schedule passes.
+// checkRun explores a scenario with both interpreters and compares its
+// failure. An empty want means every schedule passes.
 func checkRun(t *testing.T, setup func(*schedtest.Scenario), want string) {
 	t.Helper()
-	m, err := schedtest.Compile(setup)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = m.Explore(schedtest.Options{})
-	if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
-		t.Fatalf("want %q, got %v", want, err)
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		m, err := schedtest.ModelConfig{Mode: mode}.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Fatalf("mode %v: want %q, got %v", mode, want, err)
+		}
 	}
 }
 
@@ -734,3 +736,150 @@ func TestOldPaths(t *testing.T) {
 		{open + "q.mu.Lock()\nc.Wait()\nq.mu.Unlock()" + assert + "}\n", ""},
 	})
 }
+
+type ring struct {
+	mu    sync.Mutex
+	rw    sync.RWMutex
+	once  sync.Once
+	ch    chan int
+	items []int
+	seen  int
+}
+
+func (r *ring) size() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.rw.RLock()
+	defer r.rw.RUnlock()
+	return len(r.items)
+}
+
+// sorted allocates and writes its own copy.
+func (r *ring) sorted() bool {
+	items := make([]int, len(r.items))
+	copy(items, r.items)
+	for i := range items {
+		items[i]++
+	}
+	return len(items) == r.size()
+}
+
+func (r *ring) count() bool { r.seen++; return true }
+
+func (r *ring) notify() bool { r.ch <- 1; return true }
+
+func (r *ring) background() bool { go r.size(); return true }
+
+func (r *ring) prepare() bool { r.once.Do(func() {}); return true }
+
+func (r *ring) first() int { return r.items[0] }
+
+//schedtest:requires r.first() > 0
+func (r *ring) checkedFirst() int { return r.first() }
+
+// push has contracts that call helpers with locks, while it holds one of
+// them itself.
+//
+//schedtest:requires r.size() < 9 && r.sorted()
+func (r *ring) push(v int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.items = append(r.items, v)
+	//schedtest:assert r.size() == old(r.size())+1 && r.mu.Held()
+}
+
+//schedtest:requires r.count()
+func (r *ring) counted() {}
+
+//schedtest:ensures r.count()
+func (r *ring) countedAfter() {}
+
+func (r *ring) countedInside() {
+	r.size()
+	//schedtest:assert old(r.count())
+}
+
+//schedtest:requires r.notify()
+func (r *ring) notified() {}
+
+//schedtest:requires r.background()
+func (r *ring) spawned() {}
+
+//schedtest:requires r.prepare()
+func (r *ring) prepared() {}
+
+// nested calls a function whose own contract fails. Only the contract of
+// nested counts.
+//
+//schedtest:requires r.nestedOK()
+func (r *ring) nested() {}
+
+func (r *ring) nestedOK() bool { clampPositive(0); return true }
+
+//schedtest:requires v > 0
+//schedtest:ensures v > 0
+func clampPositive(v int) {}
+
+// TestContractReadOnly checks that contract code cannot change the
+// program, wait, or make it recover from a panic in the contract.
+func TestContractReadOnly(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.push(1) })
+		s.Go("b", func(*schedtest.Actor) { r.push(2) })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.nested() })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.counted() })
+	}, "contract changed shared state")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.countedAfter() })
+	}, "contract changed shared state")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.countedInside() })
+	}, "contract changed shared state")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{ch: make(chan int, 1)}
+		s.Go("a", func(*schedtest.Actor) { r.notified() })
+	}, "scheduling point in contract: channel")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.spawned() })
+	}, "go in contract")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.prepared() })
+	}, "scheduling point in contract: Once.Do")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) {
+			defer func() { _ = recover() }()
+			r.checkedFirst()
+		})
+	}, "index out of range")
+}
+
+// TestContractSharedMemory checks that contract reads are not steps of
+// their own, so a contract sees one moment even when the program races.
+func TestContractSharedMemory(t *testing.T) {
+	m, err := schedtest.ModelConfig{SharedMemory: true}.Compile(func(s *schedtest.Scenario) {
+		var c tally
+		s.Go("a", func(*schedtest.Actor) { c.same() })
+		s.Go("b", func(*schedtest.Actor) { c.n++ })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+//schedtest:requires t.n == t.n
+func (t *tally) same() {}

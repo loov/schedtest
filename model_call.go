@@ -39,6 +39,8 @@ var intrinsics = map[string]intrinsicUse{
 	"runtime.Goexit":         0,
 	"contract.check":         0,
 	"contract.unwinding":     0,
+	"contract.begin":         0,
+	"contract.end":           0,
 	"contract.Held":          needsHolders,
 	"contract.RHeld":         needsHolders,
 	"contract.MutexLocked":   0,
@@ -219,6 +221,10 @@ func intrinsicName(fn *ssa.Function) string {
 			return "contract.check"
 		case "schedtest_contractUnwinding":
 			return "contract.unwinding"
+		case "schedtest_contractBegin":
+			return "contract.begin"
+		case "schedtest_contractEnd":
+			return "contract.end"
 		case "schedtest_Held", "schedtest_RHeld", "schedtest_MutexLocked", "schedtest_RWMutexLocked",
 			"schedtest_Readers", "schedtest_Count", "schedtest_Done", "schedtest_Waiters":
 			return "contract." + strings.TrimPrefix(base.Name(), "schedtest_")
@@ -481,6 +487,9 @@ func (v *Executor) lock(addr int64) bool {
 	if addr == 0 || addr >= stackBase {
 		panic("expected shared mutex")
 	}
+	if v.contract != 0 {
+		return false
+	}
 	// Parking records only a local intent. The guard and the resumed
 	// acquisition read the mutex, so they conflict with a release.
 	if v.probe {
@@ -502,6 +511,9 @@ func (v *Executor) lock(addr int64) bool {
 
 // unlock releases the mutex and fails the actor if it was already unlocked.
 func (v *Executor) unlock(addr int64) {
+	if v.contract != 0 {
+		return
+	}
 	if v.Load(addr) == 0 {
 		panic("unlock of unlocked mutex")
 	}
@@ -510,11 +522,26 @@ func (v *Executor) unlock(addr int64) {
 	v.drop(addr)
 }
 
+// endContract leaves the read-only mode of a contract. It does nothing in
+// an invariant, which stays read-only. The reads of a contract that holds
+// do not explain what the program does, so they leave no causes behind.
+func (v *Executor) endContract(holds bool) {
+	if v.contract != 0 {
+		if v.log != nil && holds {
+			v.log.event.Causes = v.log.event.Causes[:v.log.contract]
+		}
+		v.check, v.contract = false, 0
+	}
+}
+
 // park offers n choices on first entry and lets the instruction proceed on
 // resume.
 func (v *Executor) park(label string, n int) bool {
 	if v.probe {
 		panic(limitation("unsupported scheduling point in Can: " + label))
+	}
+	if v.contract != 0 {
+		panic("scheduling point in contract: " + label)
 	}
 	if v.setup || v.check {
 		panic("scheduling point outside actor: " + label)
@@ -681,7 +708,26 @@ func (v *Executor) call(i *ssa.Call) bool {
 	var buf [6]int64
 	a := v.arguments(buf[:0], c.Args)
 	switch name {
+	case "contract.begin":
+		// Code that a contract calls does not check contracts of its own.
+		// An invariant is read-only already.
+		if v.contract != 0 {
+			return done(0)
+		}
+		if !v.check {
+			v.check, v.contract, v.contractDepth = true, v.size, len(v.t.frames)
+			if v.log != nil {
+				v.log.contract = len(v.log.event.Causes)
+			}
+		}
+		return done(1)
+	case "contract.end":
+		if a[0] != 0 {
+			v.endContract(true)
+		}
+		return done(0)
 	case "contract.check":
+		v.endContract(a[0] != 0)
 		if a[0] != 0 {
 			return done(0)
 		}
@@ -740,7 +786,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 	}
 	if name == "sync.Pool.Get" || name == "sync.Pool.Put" {
 		if v.check {
-			panic("pool operation in invariant")
+			panic("pool operation in " + v.readOnly())
 		}
 		if v.reusePools && !v.setup && !v.probe && v.park(name, 1) {
 			return true
@@ -1066,18 +1112,27 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 	case "sync.RWMutex.Lock":
+		if v.contract != 0 {
+			return done(0)
+		}
 		if v.guard(a[0], "RWMutex.Lock", writeLock) {
 			return true
 		}
 		v.Store(a[0], -1)
 		v.hold(a[0])
 	case "sync.RWMutex.RLock":
+		if v.contract != 0 {
+			return done(0)
+		}
 		if v.guard(a[0], "RWMutex.RLock", readLock) {
 			return true
 		}
 		v.Store(a[0], v.Load(a[0])+1)
 		v.hold(-a[0])
 	case "sync.Once.Do":
+		if v.contract != 0 && v.Load(a[0]) == 2 {
+			return done(0)
+		}
 		if v.guard(a[0], "Once.Do", onceDo) {
 			return true
 		}
@@ -1087,16 +1142,19 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return false
 		}
 	case "sync.RWMutex.TryLock", "sync.RWMutex.TryRLock":
-		if !v.setup && !v.probe && v.park("try lock", 1) {
+		if !v.setup && !v.probe && v.contract == 0 && v.park("try lock", 1) {
 			return true
 		}
 		return done(boolWord(v.tryRWMutex(a[0], name == "sync.RWMutex.TryLock")))
 	case "sync.Mutex.TryLock":
-		if !v.setup && !v.probe && v.park("try lock", 1) {
+		if !v.setup && !v.probe && v.contract == 0 && v.park("try lock", 1) {
 			return true
 		}
 		if v.Load(a[0]) != 0 {
 			return done(0)
+		}
+		if v.contract != 0 {
+			return done(1)
 		}
 		v.Store(a[0], 1)
 		v.note("lock", a[0])
