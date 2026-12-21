@@ -216,10 +216,9 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		file.Comments = append(file.Comments, parsed.Comments...)
 	}
 	var firstErr error
-	s.info = types.Info{Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Types: make(map[ast.Expr]types.TypeAndValue)}
+	s.info = types.Info{Defs: make(map[*ast.Ident]types.Object), Uses: make(map[*ast.Ident]types.Object), Types: make(map[ast.Expr]types.TypeAndValue), Selections: make(map[*ast.SelectorExpr]*types.Selection)}
 	if o.rewritten != nil {
 		s.info.Scopes = map[ast.Node]*types.Scope{}
-		s.info.Selections = map[*ast.SelectorExpr]*types.Selection{}
 		s.info.Implicits = map[ast.Node]types.Object{}
 	}
 	cfg := types.Config{Importer: o.Build.Importer(dir, s.fs, s.files)}

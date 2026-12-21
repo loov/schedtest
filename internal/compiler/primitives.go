@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -158,14 +159,20 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		switch fn := b.fn.(type) {
 		case *ast.FuncLit:
 			root, ok := ast.Unparen(sel.X).(*ast.Ident)
-			if !ok {
+			if !ok || pointee(p.info.TypeOf(root)).Underlying() != st {
 				p.fail(as, "assign the OnceFunc through a variable that holds the world")
 			}
 			b.root = p.info.Uses[root]
+			if n := p.rebound(b.root, as); n != nil {
+				p.fail(n, root.Name+" may hold another world when the OnceFunc assigned at "+p.position(as)+" runs; use a separate variable for each world")
+			}
 		case *ast.SelectorExpr:
 			m, _ := p.info.Uses[fn.Sel].(*types.Func)
 			if m == nil || p.functions[m] == nil || m.Signature().Recv() == nil {
 				p.fail(as, "OnceFunc needs a function literal or a method of the world")
+			}
+			if !p.sameVar(sel.X, fn.X) {
+				p.fail(as, "OnceFunc needs a method of the same world; cannot tell that "+types.ExprString(fn.X)+" is "+types.ExprString(sel.X))
 			}
 		default:
 			p.fail(as, "OnceFunc needs a function literal or a method of the world")
@@ -192,7 +199,11 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 			})
 		}
 	})
+	copied := p.copies(st)
 	for name := range bound {
+		if copied != nil {
+			p.fail(copied, "copy of a world whose "+name+" runs on the original")
+		}
 		if as := other[name]; as != nil {
 			p.fail(as, name+" is assigned a OnceFunc and another function")
 		}
@@ -201,6 +212,66 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		}
 	}
 	return bound
+}
+
+// pointee returns the type that t points to, or t itself.
+func pointee(t types.Type) types.Type {
+	if ptr, ok := t.Underlying().(*types.Pointer); ok {
+		return ptr.Elem()
+	}
+	return t
+}
+
+// rebound returns a statement that may point v at another world after as
+// assigned a function literal that uses v, or nil. A literal sees the
+// variable and not the pointer it held.
+func (p *source) rebound(v types.Object, as ast.Node) (found ast.Node) {
+	if _, ok := v.Type().Underlying().(*types.Pointer); !ok {
+		return nil
+	}
+	within := func(pos token.Pos, n ast.Node) bool { return n.Pos() <= pos && pos < n.End() }
+	for _, file := range p.files {
+		if p.generated[file] {
+			continue
+		}
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+			var writes []ast.Expr
+			switch n := n.(type) {
+			case *ast.AssignStmt:
+				writes = n.Lhs
+			case *ast.RangeStmt:
+				writes = []ast.Expr{n.Key, n.Value}
+			case *ast.UnaryExpr:
+				if n.Op == token.AND {
+					writes = []ast.Expr{n.X}
+				}
+			}
+			if !slices.ContainsFunc(writes, func(x ast.Expr) bool {
+				id, ok := ast.Unparen(x).(*ast.Ident)
+				return ok && p.info.Uses[id] == v
+			}) {
+				return true
+			}
+			again := n.Pos() >= as.Pos()
+			for _, outer := range append(stack, n) {
+				if within(v.Pos(), outer) {
+					continue
+				}
+				// The variable outlives this node, so it can run again.
+				switch outer.(type) {
+				case *ast.FuncDecl, *ast.FuncLit:
+					again = true
+				case *ast.ForStmt, *ast.RangeStmt:
+					again = again || within(as.Pos(), outer)
+				}
+			}
+			if again {
+				found = n
+			}
+			return true
+		})
+	}
+	return found
 }
 
 // callee returns the function a call expression names, if any.
