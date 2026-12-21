@@ -100,7 +100,8 @@ allows any number of preemptions. Use `new(0)` to allow none.
 
 Use serial searches without reductions for preemption bounds, ordering
 policies and checkpoints. A time limit alone also works with serial
-safety reductions.
+safety reductions, except `ReductionEntry` and partial order combined
+with Symmetry.
 
 ## Resume a search
 
@@ -203,8 +204,8 @@ Except for `ReductionEntry`, they support at most 64 actors.
 Symmetry also combines with Compact and
 with partial order on the [interpreted runner with indexed
 lanes](performance.md#indexed-slices), as long as the search is serial and has
-no path limit, trace, graph or verification. Dynamic order runs without
-Symmetry.
+no path limit, time limit, trace, graph or verification. Dynamic order runs
+without Symmetry.
 
 - Entry reduction puts read-only starts before the other actors, up to
   the first mutex acquisition, Step or Choose. It checks the words these
