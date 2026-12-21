@@ -641,7 +641,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			}
 			if known {
 				x.finish()
-			} else if x.pool == nil || !x.fork(next, pending) {
+			} else if x.pool == nil || !x.fork(next, pending, done) {
 				if complete, err := x.visit(next, pending, done); !complete || err != nil {
 					return false, err
 				}

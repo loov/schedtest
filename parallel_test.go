@@ -105,3 +105,22 @@ func TestWorkersOverlap(t *testing.T) {
 		t.Fatal(st, most.Load())
 	}
 }
+
+// TestForkKeepsDone checks that a worker that takes over a revisited state
+// skips the actors that an earlier visit explored.
+func TestForkKeepsDone(t *testing.T) {
+	m := twoWriters()
+	for _, done := range []uint64{0, 1, 2} {
+		p := &pool{slots: make(chan struct{}, 1)}
+		first := map[int]bool{}
+		x := traversal[[2]int]{pool: p, machine: m, seen: map[[2]int]struct{}{}}
+		x.opts = Options{MaxSteps: 10, Trace: func(path []Choice) { first[path[0].Actor] = true }}
+		if !x.fork(m.Initial, 0, done) {
+			t.Fatal("no free worker")
+		}
+		p.wg.Wait()
+		if p.err != nil || first[0] == (done&1 != 0) || first[1] == (done&2 != 0) {
+			t.Errorf("done %b: explored %v, %v", done, first, p.err)
+		}
+	}
+}
