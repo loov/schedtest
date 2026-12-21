@@ -214,7 +214,7 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 			if err != nil {
 				return nil, err
 			}
-			if err := c.unguarded(fn, cm, expr); err != nil {
+			if err := c.unguarded(fn, cm); err != nil {
 				return nil, err
 			}
 			mentioned := map[string]bool{}
@@ -917,7 +917,7 @@ func (s *image) atRest(c typeCheck) bool {
 // the release, so another actor may be in the middle of changing the
 // field. A function that never unlocks, such as a helper whose caller
 // holds the lock, keeps it held across the check.
-func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment, expr ast.Expr) error {
+func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	var unlock ast.Node
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
 		if _, ok := n.(*ast.FuncLit); ok || unlock != nil {
@@ -935,9 +935,17 @@ func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment, expr ast.Expr) 
 		c.guarded = c.guardedFields()
 	}
 	// Type the condition again on its own to learn which fields it reads.
+	_, text, _ := gosource.Directive(cm.Text)
+	expr, err := parser.ParseExpr(c.plain(text, fn.Body.Lbrace))
+	if err != nil {
+		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
+	}
 	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	if types.CheckExpr(c.fs, c.pkg, fn.Body.Lbrace, expr, info) != nil {
-		return nil
+	if err := types.CheckExpr(c.fs, c.pkg, fn.Body.Lbrace, expr, info); err != nil {
+		if te, ok := err.(types.Error); ok {
+			return fmt.Errorf("%s: ensures: %s", c.fs.Position(cm.Slash), te.Msg)
+		}
+		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
 	}
 	for sel, s := range info.Selections {
 		if v, ok := s.Obj().(*types.Var); ok && c.guarded[v] {
