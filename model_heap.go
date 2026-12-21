@@ -99,8 +99,8 @@ func (g *collector) relocate(addr, words int64) int64 {
 	if g.recording {
 		g.refs = append(g.refs, heapRef{addr, words})
 	}
-	i := sort.Search(len(g.objects), func(i int) bool { return g.objects[i].base > addr }) - 1
-	if i < 0 || addr >= g.size {
+	i := g.objectAt(addr)
+	if i < 0 {
 		panic(limitation("internal error: invalid heap reference"))
 	}
 	obj := g.objects[i]
@@ -514,8 +514,17 @@ func (g *collector) traceTimer(i int) {
 
 // Timer handles and channels both point at the start of an allocation.
 func (g *collector) reached(addr int64) bool {
-	i := sort.Search(len(g.objects), func(i int) bool { return g.objects[i].base >= addr })
-	return i < len(g.objects) && g.objects[i].base == addr && g.forwarded[i] != 0
+	i := g.objectAt(addr)
+	return i >= 0 && g.objects[i].base == addr && g.forwarded[i] != 0
+}
+
+// objectAt returns the index of the object that holds addr, or -1.
+func (s *image) objectAt(addr int64) int {
+	i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > addr }) - 1
+	if i < 0 || addr >= s.objects[i].base+s.objects[i].size {
+		return -1
+	}
+	return i
 }
 
 // rootCell identifies a heap word or live register and how to relocate it.

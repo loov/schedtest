@@ -7,7 +7,6 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/loov/schedtest/internal/contract"
@@ -123,8 +122,8 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 // value whose field holds it, and that value's struct type. A mutex that
 // is not a field of a named struct type has no class.
 func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
-	i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > addr }) - 1
-	if i < 0 || s.objects[i].elem == nil || addr >= s.objects[i].base+s.objects[i].size {
+	i := s.objectAt(addr)
+	if i < 0 || s.objects[i].elem == nil {
 		return lockClass{}, 0, nil
 	}
 	obj := s.objects[i]
