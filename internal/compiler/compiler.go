@@ -308,11 +308,16 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		}
 	}
 	actors := map[string]*program{}
+	frames := map[string]*ast.FuncDecl{} // by generated name
 	emit := func(name string, fn *ast.FuncDecl) *program {
 		p := s.lower(fn)
 		if receiver, method, ok := strings.Cut(name, "."); ok {
 			p.name = lowerFirst(receiver) + upperFirst(method)
 		}
+		if prev := frames[p.name]; prev != nil {
+			s.fail(fn.Name, "actor "+name+" generates the same "+p.name+"Frame as the actor at "+s.position(prev)+"; rename one")
+		}
+		frames[p.name] = fn
 		actors[name] = p
 		if !worlds[p.worldType()] {
 			p.writeWorld(&b)
