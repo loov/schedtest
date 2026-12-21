@@ -99,7 +99,7 @@ func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 // cancel cancels the context and propagates the cause to its descendants.
 func (v *Executor) cancel(addr, cause int64) {
 	if v.check {
-		panic("cancel in invariant")
+		panic("cancel in " + v.readOnly())
 	}
 	if addr == 0 {
 		panic("nil cancel function")

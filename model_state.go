@@ -382,8 +382,8 @@ func (v *Executor) Store(addr, x int64) {
 			w.conflict = true
 		}
 	}
-	if v.check {
-		panic("invariant changed shared state")
+	if v.check && (v.contract == 0 || addr < v.contract) {
+		panic(v.readOnly() + " changed shared state")
 	}
 	if addr == 0 {
 		panic(nilDereference)

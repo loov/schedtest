@@ -185,6 +185,40 @@ func TestWakeHistory(t *testing.T) {
 	}
 }
 
+//schedtest:requires t.n < limit
+//schedtest:ensures t.n == old(t.n)
+func (t *tally) below(limit int) {}
+
+// TestContractHistory checks that a contract that holds adds no causes to
+// the step that runs it, and that one that fails does.
+func TestContractHistory(t *testing.T) {
+	for _, tt := range []struct {
+		limit  int
+		want   string
+		causes []int
+	}{
+		{9, "stop", []int{2}},
+		{1, "tally.below requires t.n < limit", []int{2, 1}},
+	} {
+		m, err := schedtest.CompileCase(tt.limit, func(s *schedtest.Scenario, limit int) {
+			var c tally
+			s.Go("write", func(*schedtest.Actor) { c.n = 1 })
+			s.Go("check", func(a *schedtest.Actor) { a.Step("check"); c.below(limit); panic("stop") })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{Schedule: "0,1,1"})
+		var f *schedtest.Failure
+		if !errors.As(err, &f) || !strings.Contains(f.Cause.Error(), tt.want) {
+			t.Fatal(err)
+		}
+		if got := f.Events[2].Causes; !slices.Equal(got, tt.causes) {
+			t.Errorf("limit %d: causes %v, want %v", tt.limit, got, tt.causes)
+		}
+	}
+}
+
 // TestChannelHistory traces the received value back to the send that supplied
 // it.
 func TestChannelHistory(t *testing.T) {

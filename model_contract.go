@@ -40,11 +40,19 @@ const invariantMethod = "schedtest_invariant"
 // with the message when the condition is false, naming the caller when
 // the last argument is true.
 //
+// A contract runs between schedtest_contractBegin and either
+// schedtest_contract or schedtest_contractEnd. In between it cannot change
+// the program, see Executor.contract. schedtest_contractBegin returns false
+// inside another contract, which leaves the inner one out, and
+// schedtest_contractEnd takes its result.
+//
 // The other stubs read lock state for the methods that contracts can call
 // on sync values, see lockStateStubs.
 const contractStubs = `
 func schedtest_contract(bool, string, bool) {}
 func schedtest_contractUnwinding() bool { return false }
+func schedtest_contractBegin() bool { return true }
+func schedtest_contractEnd(bool) {}
 func schedtest_Held[T any](*T) bool { return false }
 func schedtest_RHeld[T any](*T) bool { return false }
 func schedtest_MutexLocked[T any](*T) bool { return false }
@@ -135,7 +143,11 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 		if err != nil {
 			return "", nil, err
 		}
-		return fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t);", at(cm.Slash), at(start), code, strconv.Quote(msg), kind == "requires"), parsed, nil
+		stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t);", at(cm.Slash), at(start), code, strconv.Quote(msg), kind == "requires")
+		if kind == "requires" || kind == "assert" {
+			stmt = fmt.Sprintf("%sif schedtest_contractBegin() { %s };", at(cm.Slash), stmt)
+		}
+		return stmt, parsed, nil
 	}
 
 	attached := map[*ast.Comment]bool{}
@@ -270,9 +282,13 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 				recv = "(" + recvName + " " + text(fn.Recv.List[0].Type) + ") "
 				callee = recvName + "." + gen
 			}
-			fmt.Fprintf(&appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() { return }\n\t{ %s %s }\n}\n",
+			fmt.Fprintf(&appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin() { return }\n\t{ %s %s }\n}\n",
 				recv, gen, typeParams, strings.Join(params, ", "), strings.Join(loads, " "), stmt)
-			fmt.Fprintf(&body, "defer %s(%s);", callee, strings.Join(args, ", "))
+			register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
+			if len(oldArgs) > 0 {
+				register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd(true) };"
+			}
+			body.WriteString(register)
 		}
 		lbrace := fn.Body.Lbrace + 1
 		inserts = append(inserts, insertion{tf.Offset(lbrace), 0, body.String() + at(lbrace)})
@@ -368,7 +384,8 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 				}
 				c.olds++
 				name := fmt.Sprintf("schedtest_old%d", c.olds)
-				text := name + " := " + at(pos) + code + ";" + at(at0)
+				began := fmt.Sprintf("schedtest_began%d", c.olds)
+				text := began + " := schedtest_contractBegin(); " + name + " := " + at(pos) + code + "; schedtest_contractEnd(" + began + ");" + at(at0)
 				if lock != nil {
 					text = ";" + text
 				}

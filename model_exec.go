@@ -34,6 +34,20 @@ type Executor struct {
 	setup, check, resuming, probe bool
 	variant                       int64
 	result                        int64
+	// contract is the heap size where the running contract started, or
+	// zero outside one. check is set too, but a contract may allocate, so
+	// it can write addresses from here on. contractDepth is the number of
+	// frames at that time.
+	contract      int64
+	contractDepth int
+}
+
+// readOnly names the read-only mode the executor is in, for failures.
+func (v *Executor) readOnly() string {
+	if v.contract != 0 {
+		return "contract"
+	}
+	return "invariant"
 }
 
 // top returns the active call frame of a running thread.
@@ -400,7 +414,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 	if msg, ok := recoverable(e); ok {
 		// Integer operators and math/bits run on the host and panic as
 		// Go would, like the runtime errors of the interpreter.
-		if unwound != nil && v.recovers && len(v.t.frames) > 0 {
+		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.contract == 0 || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
 			f.unwind, f.panicText = panicking, v.str(site+": "+msg)
 			f.panicValue = -stackBase - v.pack(v.runtimeError, v.str(msg))
@@ -775,6 +789,11 @@ func (v *Executor) unwind(f *frame) bool {
 			v.result = 0
 			return true
 		}
+	}
+	if v.contract != 0 && len(v.t.frames)-1 <= v.contractDepth {
+		// The program must not recover a panic of the contract.
+		v.failure = v.text[f.panicText]
+		return true
 	}
 	unwind, value, text := f.unwind, f.panicValue, f.panicText
 	v.t.stack = v.t.stack[:f.base]

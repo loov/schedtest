@@ -17,7 +17,7 @@ type object struct {
 
 // allocate reserves heap words and records the element type for collection.
 func (v *Executor) allocate(size int64, elem types.Type) int64 {
-	if v.check {
+	if v.check && v.contract == 0 {
 		panic("heap allocation in invariant")
 	}
 	if size == 0 {

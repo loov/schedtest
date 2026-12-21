@@ -88,7 +88,7 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		return v.channelTimer(name, args[0])
 	case "time.AfterFunc":
 		if v.check {
-			panic("timer in invariant")
+			panic("timer in " + v.readOnly())
 		}
 		if args[1] == 0 {
 			panic("nil timer callback")
@@ -96,7 +96,7 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		return v.newTimer(timer{callback: args[1], due: v.deadline(args[0])})
 	case "time.Timer.Stop", "time.Timer.Reset", "time.Ticker.Stop", "time.Ticker.Reset":
 		if v.check {
-			panic("timer in invariant")
+			panic("timer in " + v.readOnly())
 		}
 		tm := v.findTimer(args[0])
 		active := tm.due != 0

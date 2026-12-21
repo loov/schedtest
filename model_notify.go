@@ -5,7 +5,7 @@ import "go/types"
 // newTimer registers tm under a fresh one-word handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
 	if v.check {
-		panic("timer in invariant")
+		panic("timer in " + v.readOnly())
 	}
 	tm.handle = v.allocate(1, opaque)
 	v.timers = append(v.timers, tm)
