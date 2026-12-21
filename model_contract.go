@@ -1000,8 +1000,8 @@ func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 		if !ok || part[sel] {
 			return true
 		}
-		path := guardedPath(info, sel)
-		if path == nil {
+		paths := readPaths(info, sel)
+		if paths == nil {
 			return true
 		}
 		for x := sel.X; ; {
@@ -1020,9 +1020,11 @@ func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 			break
 		}
 		for _, written := range c.guarded {
-			// Either one can contain the other.
-			if n := min(len(path), len(written)); read == nil && slices.Equal(path[:n], written[:n]) {
-				read = sel
+			for _, path := range paths {
+				// Either one can contain the other.
+				if n := min(len(path), len(written)); read == nil && slices.Equal(path[:n], written[:n]) {
+					read = sel
+				}
 			}
 		}
 		return true
@@ -1041,7 +1043,7 @@ func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 func (c *contracts) guardedFields() [][]*types.Var {
 	guarded := [][]*types.Var{}
 	mark := func(x ast.Expr) {
-		if path := guardedPath(c.info, x); path != nil {
+		if path := guardedPath(c.info, x, 0); path != nil {
 			guarded = append(guarded, path)
 		}
 	}
@@ -1061,12 +1063,33 @@ func (c *contracts) guardedFields() [][]*types.Var {
 	return guarded
 }
 
+// readPaths returns the guarded paths of the memory that reading sel
+// loads: the field itself and each embedded pointer that leads to it.
+func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
+	s := info.Selections[sel]
+	if s == nil || s.Kind() != types.FieldVal {
+		return nil
+	}
+	var paths [][]*types.Var
+	for skip := range s.Index() {
+		path := guardedPath(info, sel, skip)
+		if path == nil {
+			continue
+		}
+		if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == 0 {
+			paths = append(paths, path)
+		}
+	}
+	return paths
+}
+
 // guardedPath returns the fields that lead from a struct with a mutex to
 // the memory x names, outermost first. In c.stats.n, where only c holds a
 // mutex, they are stats and n. It returns nil when no enclosing struct
 // value holds a mutex, since a pointer on the way leads to memory that
-// another lock may guard.
-func guardedPath(info *types.Info, x ast.Expr) []*types.Var {
+// another lock may guard. It leaves out the last skip fields that a
+// selector x names or passes through.
+func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 	var path []*types.Var
 	for {
 		switch e := x.(type) {
@@ -1093,9 +1116,13 @@ func guardedPath(info *types.Info, x ast.Expr) []*types.Var {
 			var owners []*types.Struct
 			var fields []*types.Var
 			t := s.Recv()
-			for _, i := range s.Index() {
+			pointer := false
+			index := s.Index()[:len(s.Index())-skip]
+			skip = 0
+			for _, i := range index {
 				if ptr, ok := t.Underlying().(*types.Pointer); ok {
-					t = ptr.Elem()
+					t, pointer = ptr.Elem(), true
+					owners, fields = nil, nil
 				}
 				st, ok := t.Underlying().(*types.Struct)
 				if !ok {
@@ -1109,7 +1136,7 @@ func guardedPath(info *types.Info, x ast.Expr) []*types.Var {
 					return append(fields[i:], path...)
 				}
 			}
-			if _, ok := s.Recv().Underlying().(*types.Pointer); ok {
+			if pointer {
 				return nil
 			}
 			path = append(fields, path...)
