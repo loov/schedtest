@@ -637,10 +637,8 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			}
 			x.path = x.path[:len(x.path)-1]
 		}
-		if x.step != nil {
-			if c.Actor < 0 {
-				union = Access{Unknown: true}
-			}
+		// The clock runs last, so nothing follows that could sleep on it.
+		if x.step != nil && c.Actor >= 0 {
 			x.sleepAccess[depth][actor] = union
 		}
 	}

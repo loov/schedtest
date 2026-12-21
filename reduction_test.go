@@ -1,0 +1,120 @@
+package schedtest
+
+import (
+	"fmt"
+	"maps"
+	"testing"
+	"time"
+)
+
+// limitState is the state of a machine whose first and last three actors run.
+type limitState struct {
+	Done [6]bool
+	Last int // last writer
+	Tick int
+}
+
+// limitMachine has actors that all write one cell, so every order
+// matters, at the lowest and highest indexes.
+func limitMachine(actors int, clock, exact bool) Machine[limitState] {
+	slot := func(i int) int {
+		switch {
+		case i < 3:
+			return i
+		case i >= actors-3:
+			return i - actors + 6
+		}
+		return -1
+	}
+	m := Machine[limitState]{Actors: actors,
+		Offer: func(s limitState, i int) (string, int) {
+			if n := slot(i); n >= 0 && !s.Done[n] {
+				return "write", 1
+			}
+			return "", 0
+		},
+		Resume: func(s limitState, c Choice) limitState {
+			if c.Actor < 0 {
+				s.Tick, s.Last = s.Tick+1, 0
+				return s
+			}
+			s.Done[slot(c.Actor)], s.Last = true, slot(c.Actor)+1
+			return s
+		},
+		Access: func(s limitState, i int) Access {
+			if slot(i) < 0 {
+				return Access{}
+			}
+			return Access{Write: 1}
+		},
+	}
+	if clock {
+		m.Delay = func(s limitState) time.Duration { return time.Duration(max(0, 2-s.Tick)) }
+		m.ClockAccess = func(limitState) Access { return Access{Write: 1} }
+	}
+	if exact {
+		recordSteps(&m, func(_ limitState, c Choice) Access {
+			return Access{exact: &wordSet{writes: []int64{0}}, Unknown: c.Actor < 0}
+		})
+	}
+	return m
+}
+
+// recordSteps makes partial order use the accesses of the steps it runs, as
+// the interpreter does.
+func recordSteps[S comparable](m *Machine[S], access func(S, Choice) Access) {
+	m.recordResume = func(resume func(S, Choice) S, rec *stepRecord) func(S, Choice) S {
+		return func(s S, c Choice) S {
+			rec.access = access(s, c)
+			return resume(s, c)
+		}
+	}
+}
+
+// TestActorLimit checks every reduction just below, at and above the 64
+// actors that fit in a sleep set. A reduction has to reach every terminal
+// state or reject the machine.
+func TestActorLimit(t *testing.T) {
+	terminals := func(m Machine[limitState], opts Options) (map[limitState]bool, error) {
+		seen := map[limitState]bool{}
+		m.Terminal = func(s limitState) error { seen[s] = true; return nil }
+		_, err := m.Explore(opts)
+		return seen, err
+	}
+	for _, actors := range []int{63, 64, 65} {
+		for _, clock := range []bool{false, true} {
+			want, err := terminals(limitMachine(actors, clock, false), Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tt := range []struct {
+				name      string
+				reduction Reduction
+				exact     bool
+			}{
+				{"declared partial order", ReductionPartialOrder, false},
+				{"recorded partial order", ReductionPartialOrder, true},
+				{"dynamic order", ReductionDynamicOrder, false},
+				{"DPOR", ReductionDPOR, false},
+			} {
+				t.Run(fmt.Sprintf("%s/%d/clock=%v", tt.name, actors, clock), func(t *testing.T) {
+					m := limitMachine(actors, clock, tt.exact)
+					opts := Options{Reduction: tt.reduction}
+					limit := 64
+					if clock && tt.reduction == ReductionDPOR {
+						limit-- // the clock takes a slot
+					}
+					if rejected := m.validate(opts) != nil; rejected != (actors > limit) {
+						t.Fatal("rejected:", rejected)
+					} else if rejected {
+						return
+					}
+					got, err := terminals(m, opts)
+					if err != nil || !maps.Equal(got, want) {
+						t.Fatalf("reached %d of %d terminal states: %v", len(got), len(want), err)
+					}
+				})
+			}
+		}
+	}
+}
