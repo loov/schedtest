@@ -1,7 +1,6 @@
 package modeltest
 
 import (
-	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -544,9 +543,9 @@ func TestInferLanesOtherStorage(t *testing.T) {
 	}
 }
 
-// TestLaneConfigError reports a worker that keeps another lane's slot or
-// index as a configuration error rather than a failing schedule.
-func TestLaneConfigError(t *testing.T) {
+// TestLaneOther checks that symmetry accepts a worker that keeps another
+// lane's slot or index.
+func TestLaneOther(t *testing.T) {
 	for name, setup := range map[string]func(*schedtest.Scenario){
 		"pointer": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
@@ -578,7 +577,7 @@ func TestLaneConfigError(t *testing.T) {
 		m.Search(t, schedtest.Options{})
 		for _, workers := range []int{1, 2} {
 			_, err = m.Explore(schedtest.Options{Symmetry: true, Workers: workers})
-			if _, failed := errors.AsType[*schedtest.Failure](err); failed || err == nil || !strings.Contains(err.Error(), "symmetry unavailable") {
+			if err != nil {
 				t.Error(name, workers, err)
 			}
 		}

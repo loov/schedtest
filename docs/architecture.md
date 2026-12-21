@@ -128,12 +128,15 @@ table in models with contexts because their stop functions use indices.
 
 Indexed symmetry sorts the actor continuations and their declared
 columns together. Timers, callback slots and dynamic allocations stay
-in the shared part of the key. Their identities must remain unchanged
-when workers trade places. A reference to one lane's slot in the shared
-part would not, so building the key follows references and stops the
-search with a configuration error if it finds one. Setup data that the
-workers capture separately stays in place as well. The key of a lane
-includes the words of it that changed.
+in the shared part of the key, with their identities unchanged. Building
+the key follows the references in that part and in every actor. A lane
+that something outside it refers to is pinned, which adds its position to
+its key, so only the other lanes trade places. Setup data that belongs to
+a lane stays in place as well. The key of a lane includes the words of it
+that changed, with references to the lane's own data given by position.
+No state shows how far an actor is through the slots, so a scan of the
+code looks for actors that keep an index or a value of one slot over a
+scheduling point. If it finds one, no lanes trade places.
 
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
@@ -179,7 +182,9 @@ changes only the nodes from the element to the root.
 
 Use `go test ./internal/modeltest -fuzz FuzzLaneFull` after changing lane
 keys, actor keys or cached steps. It compares symmetry with the full
-search, while `FuzzLaneWalk` compares two walks that share one key.
+search. `FuzzLaneShape` does the same for workers with setup data and
+`FuzzLaneSync` for contexts, timers and channels, while `FuzzLaneWalk`
+compares two walks that share one key.
 Use `go test . -fuzz FuzzReductions` to check value machines with changing
 resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
 comparisons. Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary

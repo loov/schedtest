@@ -113,23 +113,22 @@ func (w *workspace) step(dst, src *image, c Choice, k entryPoint) int64 {
 	layout := dst.seal()
 	if save {
 		index := c.Actor - dst.indexed.first
-		tr := transition{next: dst.actors[c.Actor], local: true, private: index >= 0 && index < dst.indexed.n}
+		var own laneSet
+		if index >= 0 && index < dst.indexed.n {
+			own = 1 << index
+		}
+		tr := transition{next: dst.actors[c.Actor], local: true, private: own != 0}
 		for _, addr := range w.record.touched {
 			tr.inputs = append(tr.inputs, cell{addr, src.flat[addr]})
 			if dst.flat[addr] != src.flat[addr] {
 				tr.writes = append(tr.writes, cell{addr, dst.flat[addr]})
-				inLane := false
-				for _, col := range dst.indexed.columns {
-					first := col.base + int64(index)*col.size
-					inLane = inLane || (addr >= first && addr < first+col.size)
-					if offset := addr - col.base; offset >= 0 && offset < col.size*int64(dst.indexed.n) && int(offset/col.size)+dst.indexed.first != c.Actor {
-						tr.local = false
-					}
-				}
-				tr.private = tr.private && inLane
-				if reader := dst.indexed.readers[addr]; reader != 0 && reader != index+1 {
+				// A word of another lane is in that lane's key, or a
+				// change to it pins that lane through sharedPins.
+				if set := dst.indexed.names[addr]; set != 0 && set != own {
 					tr.local = false
 				}
+				lane, _ := dst.indexed.column(addr)
+				tr.private = tr.private && lane == index
 			}
 		}
 		w.cache.payload += bytesOf(tr.inputs) + bytesOf(tr.writes) + bytesOf([]transition{tr})

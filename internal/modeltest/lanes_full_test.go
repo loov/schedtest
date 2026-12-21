@@ -1,7 +1,6 @@
 package modeltest
 
 import (
-	"strings"
 	"sync"
 	"testing"
 
@@ -25,13 +24,11 @@ type laneProgram struct {
 }
 
 const (
-	laneOps    = 17
-	laneShared = 11 // this and later operations share a reference to a lane
-	laneWants  = 9
+	laneOps   = 17 // from 11 on they share a reference to a lane
+	laneWants = 9
 )
 
-// laneReaders names the ways the reader keeps something across a step. The
-// last two keep a reference to one lane.
+// laneReaders names the ways the reader keeps something across a step.
 const (
 	readAtOnce = iota
 	readTotal
@@ -228,25 +225,32 @@ func (p laneProgram) read(a *schedtest.Actor, w *laneWorld) {
 		q := w.queue
 		w.pause(a)
 		n = q.slots[0].v + q.slots[1].v
-	case readSlot:
+	}
+	p.finish(w, n)
+}
+
+// readOne is read for a reader that keeps a reference to one lane. No program
+// that contains such code merges states, so the others must not.
+func (p laneProgram) readOne(a *schedtest.Actor, w *laneWorld) {
+	w.mu.Lock()
+	n := 0
+	if p.Reader == readSlot {
 		first, last := &w.slots[0], w.slots[1].v
 		w.pause(a)
 		n = first.v + last
-	case readRecord:
+	} else {
 		first, last := w.recs[0], w.recs[1].slot.v
 		w.pause(a)
 		n = first.slot.v + last
 	}
+	p.finish(w, n)
+}
+
+func (p laneProgram) finish(w *laneWorld, n int) {
 	if (w.done == 2 || p.Reader != readAtOnce) && (n+w.done+w.read())%laneWants == int(p.Want) {
 		panic("reached")
 	}
 	w.mu.Unlock()
-}
-
-// refused reports whether the program keeps a reference to one lane where
-// symmetry cannot move it.
-func (p laneProgram) refused() bool {
-	return p.Ops[0] >= laneShared || p.Ops[1] >= laneShared || p.Reader >= readSlot
 }
 
 func (p laneProgram) uses(op uint8) bool { return p.Ops[0] == op || p.Ops[1] == op }
@@ -287,7 +291,11 @@ func (p laneProgram) setup(s *schedtest.Scenario) {
 			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, set) })
 		}
 	}
-	s.Go("reader", func(a *schedtest.Actor) { p.read(a, w) })
+	if p.Reader >= readSlot {
+		s.Go("reader", func(a *schedtest.Actor) { p.readOne(a, w) })
+	} else {
+		s.Go("reader", func(a *schedtest.Actor) { p.read(a, w) })
+	}
 	schedtest.Lanes(s, 1, w.slots)
 }
 
@@ -306,14 +314,8 @@ func (p laneProgram) check(t *testing.T) int {
 	for name, m := range map[string]schedtest.Machine[schedtest.ModelState]{"walk": m, "snapshots": snapshots} {
 		got, err := m.Explore(schedtest.Options{Symmetry: true})
 		switch {
-		case err != nil && strings.Contains(err.Error(), "symmetry unavailable"):
-			if !p.refused() {
-				t.Errorf("%+v %s: %v", p, name, err)
-			}
 		case (err == nil) != (full == nil):
 			t.Errorf("%+v %s: %v\nfull search: %v", p, name, err, full)
-		case err == nil && p.refused():
-			t.Errorf("%+v %s: symmetry accepted a reference to one lane", p, name)
 		case err == nil:
 			saved = want.States - got.States
 		}
@@ -336,7 +338,7 @@ func TestLaneFull(t *testing.T) {
 	}
 	for reader := range uint8(laneReaders) {
 		for want := range uint8(laneWants) {
-			for op := range uint8(laneShared) {
+			for op := range uint8(laneOps) {
 				laneProgram{Ops: [2]uint8{0, op}, Want: want, Joined: true, Reader: reader}.check(t)
 			}
 		}

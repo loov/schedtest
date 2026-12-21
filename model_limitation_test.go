@@ -101,7 +101,7 @@ func TestPanicClassification(t *testing.T) {
 				return true
 			}
 			if wrap, ok := call.Args[0].(*ast.CallExpr); ok {
-				for _, kind := range []string{"limitation", "runtimeError", "libraryPanic", "contractViolation", "laneError"} {
+				for _, kind := range []string{"limitation", "runtimeError", "libraryPanic", "contractViolation"} {
 					if isIdent(wrap.Fun, kind) {
 						return true
 					}

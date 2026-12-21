@@ -369,10 +369,6 @@ func (r *Run) stop() {
 // tears down the run.
 func catchPanic(err *error) {
 	if v := recover(); v != nil {
-		if e, ok := v.(laneError); ok {
-			*err = e
-			return
-		}
 		if msg, ok := v.(limitation); ok {
 			*err = Limitation("model: " + string(msg))
 			return

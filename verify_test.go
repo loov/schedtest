@@ -183,10 +183,9 @@ func TestInterchangeable(t *testing.T) {
 	}
 }
 
-// TestVerifyLaneError checks that verification reports a broken Lanes
-// declaration as itself, not as a reduction that disagrees with the
-// exhaustive search.
-func TestVerifyLaneError(t *testing.T) {
+// TestVerifyOtherLane checks verification of workers that keep a pointer to
+// each other's slot, which stops symmetry from swapping them.
+func TestVerifyOtherLane(t *testing.T) {
 	m, err := Compile(func(s *Scenario) {
 		slots := make([]int, 2)
 		for id := range 2 {
@@ -202,8 +201,7 @@ func TestVerifyLaneError(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, o := range []Options{{Verify: true}, {Verify: true, Symmetry: true}} {
-		_, err := m.Explore(o)
-		if _, ok := errors.AsType[laneError](err); !ok || strings.Contains(err.Error(), "exhaustive") {
+		if _, err := m.Explore(o); err != nil {
 			t.Errorf("%+v: %v", o, err)
 		}
 	}

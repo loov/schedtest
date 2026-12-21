@@ -2,7 +2,6 @@ package modeltest
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,40 +11,13 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// TestLaneReferences checks that symmetry refuses a reference to one lane's
-// slot in memory that other actors can read. Sorting the lanes would not
-// move the reference, so different states would share a key.
+// TestLaneReferences checks that symmetry accepts a reference to one lane's
+// slot outside that lane. The lane then keeps its place, and other lanes may
+// still trade theirs.
 func TestLaneReferences(t *testing.T) {
 	type node struct {
 		slot *int
 		next *node
-	}
-	wants := map[string]string{
-		"pointer":            "owner refers to one actor",
-		"inferred":           "owner refers to one actor",
-		"slice":              "part refers to one actor",
-		"interface":          "box refers to one actor",
-		"closure":            "add refers to one actor",
-		"channel":            "queue refers to one actor",
-		"allocated":          "list refers to one actor",
-		"setup object":       "owner refers to one actor",
-		"timer":              "a pending timer refers to one actor",
-		"other slot":         "actor 0 refers to another lane",
-		"other actor":        "actor 2 keeps a reference",
-		"kept record":        "actor 2 keeps a reference",
-		"neighbour's record": "actor 0 refers to another lane",
-		"part of a table":    "recs refers to one actor",
-		"map entry":          "byName refers to one actor",
-		"own map":            "last refers to one actor",
-		"atomic pointer":     "owner refers to one actor",
-		"atomic value":       "owner refers to one actor",
-		"context value":      "ctx refers to one actor",
-		"removed map entry":  "the actors changed some of the references",
-		"slice variable":     "actor 0 refers to another lane",
-		"actor":              "leader refers to one actor",
-		"boxed actor":        "box refers to one actor",
-		"other's actor":      "actor 1 refers to another lane",
-		"other's object":     "actor 1 refers to another lane",
 	}
 	for name, setup := range map[string]func(*schedtest.Scenario){
 		"pointer": func(s *schedtest.Scenario) {
@@ -304,51 +276,12 @@ func TestLaneReferences(t *testing.T) {
 			t.Error(name, err)
 			continue
 		}
-		m.Search(t, schedtest.Options{})
-		want := wants[name]
-		if want == "" {
-			t.Errorf("%s has no expected message", name)
-		}
+		full := m.Search(t, schedtest.Options{})
 		for _, o := range []schedtest.Options{{Symmetry: true}, {Symmetry: true, Workers: 2}, {Symmetry: true, Verify: true}} {
-			_, err = m.Explore(o)
-			if _, failed := errors.AsType[*schedtest.Failure](err); failed || err == nil || !strings.Contains(err.Error(), "symmetry unavailable: Lanes: "+want) {
-				t.Errorf("%s %+v: want %q: %v", name, o, want, err)
+			got, err := m.Explore(o)
+			if err != nil || got.States > full.States {
+				t.Errorf("%s %+v: %v %v, full search %v", name, o, got, err, full)
 			}
-		}
-	}
-}
-
-// TestLaneErrorNames checks that a lane error names the variable, field or
-// element that holds the reference as the source does.
-func TestLaneErrorNames(t *testing.T) {
-	type world struct {
-		owner  *int
-		table  []*int
-		byName map[string]*int
-	}
-	for _, want := range []string{"w.owner", "w.table[1]", "w.byName"} {
-		m, err := schedtest.CompileCase(want, func(s *schedtest.Scenario, kind string) {
-			slots := make([]int, 2)
-			w := &world{table: make([]*int, 2), byName: map[string]*int{}}
-			for id := range worker(2) {
-				s.Go("worker", func(*schedtest.Actor) {
-					switch kind {
-					case "w.owner":
-						w.owner = &slots[id]
-					case "w.table[1]":
-						w.table[1] = &slots[id]
-					case "w.byName":
-						w.byName["a"] = &slots[id]
-					}
-				})
-			}
-			schedtest.Lanes(s, 0, slots)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "Lanes: "+want+" refers to") {
-			t.Errorf("want %s: %v", want, err)
 		}
 	}
 }
@@ -391,7 +324,7 @@ func TestLaneClearedPointer(t *testing.T) {
 	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "left the larger one") {
 		t.Fatal(err)
 	}
-	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "changed some of the references") {
+	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "left the larger one") {
 		t.Fatal(err)
 	}
 }
@@ -507,8 +440,272 @@ func TestLaneScan(t *testing.T) {
 	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "missed a worker") {
 		t.Fatal(err)
 	}
-	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "actor 2 keeps a reference") {
+	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "missed a worker") {
 		t.Fatal(err)
+	}
+}
+
+func fired(t *time.Timer) bool {
+	select {
+	case <-t.C:
+		return true
+	default:
+		return false
+	}
+}
+
+// TestLaneMarked checks states in which something other than a slot tells the
+// workers apart. An actor chooses a worker and keeps its index, or it marks or
+// drops something that belongs to it, or setup already made a difference. The
+// reader looks at one position to see that no other worker took its place.
+func TestLaneMarked(t *testing.T) {
+	type record struct {
+		slot *int
+		mark int
+	}
+	type input struct {
+		kind      string
+		at, value int
+	}
+	for _, kind := range []string{"index", "mark", "drop", "field", "link", "weight", "timer"} {
+		for i := range 8 {
+			in := input{kind, i / 2, i % 2}
+			m, err := schedtest.CompileCase(in, func(s *schedtest.Scenario, in input) {
+				var mu sync.Mutex
+				slots := make([]int, 4)
+				recs := []*record{{slot: &slots[0]}, {slot: &slots[1]}, {slot: &slots[2]}, {slot: &slots[3]}}
+				table := struct{ a, b, c, d *int }{&slots[0], &slots[1], &slots[2], &slots[3]}
+				links := make([]*int, 4)
+				if in.kind == "link" {
+					links[(in.at+1)%4], links[(in.at+2)%4] = &slots[in.at], &slots[in.at]
+				}
+				chosen, done := -1, 0
+				var timers []*time.Timer
+				for id := range worker(4) {
+					var timer *time.Timer
+					if in.kind == "timer" {
+						timer = time.NewTimer(time.Second)
+						timers = append(timers, timer)
+					}
+					weight := &laneTally{1}
+					if in.kind == "weight" && int(id) == in.at {
+						weight.v = 2
+					}
+					s.Go("worker", func(a *schedtest.Actor) {
+						v := a.Choose("value", 2)
+						mu.Lock()
+						if weight.v == 2 {
+							chosen = in.at
+						}
+						if timer == nil && in.kind == "timer" {
+							panic("no timer")
+						}
+						slots[id] = v
+						done++
+						mu.Unlock()
+					})
+				}
+				s.Go("marker", func(a *schedtest.Actor) {
+					i := a.Choose("worker", 4)
+					mu.Lock()
+					switch in.kind {
+					case "mark":
+						recs[i].mark = 1
+					case "drop":
+						recs[i] = nil
+					case "timer":
+						timers[i].Reset(2 * time.Second)
+					case "field":
+						switch i {
+						case 0:
+							table.a = nil
+						case 1:
+							table.b = nil
+						case 2:
+							table.c = nil
+						case 3:
+							table.d = nil
+						}
+					}
+					done++
+					mu.Unlock()
+					if in.kind == "index" {
+						mu.Lock()
+						if done == 5 && i == in.at && slots[0]+slots[1]+slots[2]+slots[3] == 1 && slots[i] == in.value {
+							panic("found")
+						}
+						mu.Unlock()
+					}
+				})
+				s.Go("reader", func(*schedtest.Actor) {
+					mu.Lock()
+					r, named := recs[in.at], false
+					switch in.kind {
+					case "mark":
+						named = r.mark == 1
+					case "drop":
+						named = r == nil
+					case "field":
+						named = []*int{table.a, table.b, table.c, table.d}[in.at] == nil
+					case "link":
+						named = links[(in.at+1)%4] == &slots[in.at]
+					case "weight":
+						named = chosen == in.at
+					case "timer":
+						// The others fired first.
+						named = !fired(timers[in.at]) && fired(timers[(in.at+1)%4])
+					}
+					if named && done == 5 && slots[0]+slots[1]+slots[2]+slots[3] == 1 && slots[in.at] == in.value {
+						panic("found")
+					}
+					mu.Unlock()
+				})
+				schedtest.Lanes(s, 0, slots)
+				schedtest.Lanes(s, 0, links)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, o := range []schedtest.Options{{}, {Symmetry: true}, {Symmetry: true, Workers: 2}} {
+				if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "found") {
+					t.Errorf("%+v symmetry=%v workers=%d: %v", in, o.Symmetry, o.Workers, err)
+				}
+			}
+			if why := m.Explain(schedtest.Options{Symmetry: true}); strings.Contains(why, "no states merge") {
+				t.Fatal(in, why)
+			}
+		}
+	}
+}
+
+// TestLaneFirstState checks every way to start a search of a program whose
+// first state already has a reference to one slot outside its lane.
+func TestLaneFirstState(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		slots := make([]int, 2)
+		first := &slots[0]
+		for id := range worker(2) {
+			s.Go("worker", func(*schedtest.Actor) { mu.Lock(); slots[id]++; mu.Unlock() })
+		}
+		s.Go("reader", func(*schedtest.Actor) {
+			mu.Lock()
+			if *first == 1 && slots[0]+slots[1] == 1 {
+				panic("first alone")
+			}
+			mu.Unlock()
+		})
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, o := range map[string]schedtest.Options{
+		"serial":        {},
+		"parallel":      {Workers: 2},
+		"verify":        {Verify: true},
+		"DPOR":          {Reduction: schedtest.ReductionDPOR},
+		"partial order": {Reduction: schedtest.ReductionPartialOrder},
+	} {
+		o.Symmetry = true
+		if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "first alone") {
+			t.Error(name, err)
+		}
+	}
+}
+
+func readLocked(mu *sync.Mutex, values []int, i int) int {
+	mu.Lock()
+	defer mu.Unlock()
+	return values[i]
+}
+
+// TestLaneLockedScan checks readers that visit the slots in one critical
+// section each. They keep a value, a position or a copy between the sections.
+func TestLaneLockedScan(t *testing.T) {
+	for _, kind := range []string{"value", "loop", "call", "helper", "copy"} {
+		m, err := schedtest.CompileCase(kind, func(s *schedtest.Scenario, kind string) {
+			var mu sync.Mutex
+			slots := make([]int, 2)
+			done := 0
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					v := a.Choose("value", 2)
+					mu.Lock()
+					slots[id] = v
+					done++
+					mu.Unlock()
+				})
+			}
+			read := func(i int) int {
+				mu.Lock()
+				defer mu.Unlock()
+				return slots[i]
+			}
+			// The scan passed the first slot too early.
+			check := func(sum int) {
+				if done == 2 && sum == 0 && slots[0] == 1 && slots[1] == 0 {
+					panic("missed a value")
+				}
+			}
+			switch kind {
+			case "value":
+				s.Go("reader", func(*schedtest.Actor) {
+					mu.Lock()
+					x := slots[0]
+					mu.Unlock()
+					mu.Lock()
+					check(x + slots[1])
+					mu.Unlock()
+				})
+			case "loop":
+				s.Go("reader", func(*schedtest.Actor) {
+					sum := 0
+					for i := range slots {
+						mu.Lock()
+						sum += slots[i]
+						if i == len(slots)-1 {
+							check(sum)
+						}
+						mu.Unlock()
+					}
+				})
+			case "call":
+				s.Go("reader", func(*schedtest.Actor) {
+					sum := 0
+					for i := range slots {
+						sum += read(i)
+					}
+					check(sum)
+				})
+			case "helper":
+				other := make([]int, 2)
+				s.Go("reader", func(*schedtest.Actor) {
+					x := readLocked(&mu, other, 0)
+					check(x + readLocked(&mu, slots, 0) + readLocked(&mu, slots, 1))
+				})
+			case "copy":
+				s.Go("reader", func(*schedtest.Actor) {
+					var seen [2]int
+					for i := range slots {
+						seen[i] = read(i)
+					}
+					check(seen[0] + seen[1])
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		})
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		for _, o := range []schedtest.Options{{}, {Symmetry: true}, {Symmetry: true, Workers: 2}} {
+			if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "missed a value") {
+				t.Errorf("%s symmetry=%v workers=%d: %v", kind, o.Symmetry, o.Workers, err)
+			}
+		}
+		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "over several steps at lanes_refs_test.go:") {
+			t.Error(kind, why)
+		}
 	}
 }
 

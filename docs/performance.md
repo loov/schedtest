@@ -84,41 +84,51 @@ follows the index through calls, struct fields, interfaces, tuple
 results or local variables whose address is taken, so they cannot
 prove that the entire program is symmetric.
 
-Only a worker may keep a reference to its own slot, as a pointer, a
-slice or in a closure. It can hold it in its variables, in its slot or
-in an object that nothing else refers to. Symmetry swaps the slots but
-cannot change an address, so a reference elsewhere would make different
-states look the same. The search then stops with a configuration error
-that starts with `symmetry unavailable: Lanes:`. These need another form
-or a search without `Symmetry`:
+Symmetry treats two states as one if trading workers turns one into the
+other. Only the slots and the workers move. If anything else refers to one
+worker, that worker keeps its place until the reference is gone, and only
+the others trade. This never hides a state, but the search visits more of
+them. A worker keeps its place while
 
-- A worker stores its pointer in shared memory, such as
-  `owner = &slots[id]`, sends it on a channel or captures it in a timer
-  callback. An object that setup created around a slot counts as well,
-  and so does the worker's `*schedtest.Actor`, as in `leader = a`.
-- Another actor holds a pointer to a slot, or to an object that setup
-  created around one, across a scheduling point.
-  Loading an atomic field of each slot in a loop does this, because each
-  load is a step. Reading all slots under a mutex does not.
+- shared memory, a channel, a timer callback or another actor refers to
+  its slot, as in `owner = &slots[id]`, to its `*schedtest.Actor`, as in
+  `leader = a`, or to setup data that belongs to it
+- another actor has chosen it, for example with `Choose`, and still needs
+  the index
+- an entry of a table that names it, such as `stats[i]`, no longer has
+  its setup value.
 
-A worker can also have setup data that `Lanes` does not declare, such as
-a counter, a struct or a channel made in the loop that starts the
-workers. Symmetry leaves this data in place and swaps two workers only
-if theirs changed alike, so declaring a slice instead merges more
-states. If a table such as `stats[i]` tells whose struct it is, storing
-one in shared memory counts as a reference to its worker. The search
-does not compare the values that setup gave this data. A reader that
-treats `weight[i]` and `slots[i]` as a pair needs equal weights.
+A worker can hold references to its own slot and data freely. Its data is
+what setup made for it and `Lanes` does not declare, such as a counter, a
+struct, a context or a channel made in the loop that starts the workers.
+Two workers can trade places only if setup gave their data the same
+values, apart from the captured index, and it changed alike since.
+Workers with different weights never trade, even if each weight equals the
+worker's index.
 
-Common data that leads to every slot is not a reference to one of them,
-even if it also has a pointer to a leader.
+An actor that visits the workers in a fixed order over several steps tells
+them apart by its position in the code. Loading an atomic field of each
+slot in a loop does this, because each load is a step, and so does taking
+the lock anew for each slot, and so does reading a slot through a pointer
+that setup stored, as in `x := &slots[0]`, and keeping the value over a
+step. No states merge in such a program, and `Explain` names the line.
+Reading all slots under one lock does not count.
 
-Pointers that setup stores and no actor changes are allowed. In a map
-this holds for each entry, so actors may edit the others. Clearing one
-pointer of a table is refused, because the rest then names particular
-workers. The check follows references only. A worker's index stored in
-shared memory as a number, such as `owner = int(id)`, also names one
-worker and is not detected.
+Symmetry is unavailable, with the reason in `Explain`, for more than 64
+workers and for the undeclared or ambiguous indexing described above.
+
+The search does not detect everything that names a worker:
+
+- a number in shared memory, such as `owner = int(id)`
+- code that treats one position differently, such as a check of `slots[0]`
+  alone, a comparison of the captured index with a constant, as in
+  `if id == 0`, or a loop that picks the first eligible slot
+- an actor that visits the slots over several steps and keeps the results
+  in an array or in shared memory, or finds the slots through an interface
+  or a slice that setup did not store in a variable
+- a table that pairs with the slots by position, such as `weight[i]` or
+  `timers[i]`, if its entries do not lead to the slots and the workers do
+  not capture them.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to

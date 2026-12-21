@@ -21,7 +21,7 @@ type lanes struct {
 	id       types.Type
 	idBase   int64
 	columns  []object
-	frames   map[[2]int64]int64
+	frames   map[[2]int64]laneFrame
 	classes  map[string]ModelState
 	laneRefs
 }
@@ -46,7 +46,7 @@ func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type
 	}
 	l := v.indexed
 	if l == nil {
-		l = &lanes{first: first, n: int(n), frames: map[[2]int64]int64{}, classes: map[string]ModelState{}, laneRefs: laneRefs{heaps: map[laneCheck]struct{}{}}}
+		l = &lanes{first: first, n: int(n), frames: map[[2]int64]laneFrame{}, classes: map[string]ModelState{}}
 		v.indexed = l
 	}
 	if l.first != first || l.n != int(n) {
@@ -264,82 +264,62 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 	return check(f.fn, regs)
 }
 
-// laneError reports a Lanes declaration that the actors break at run time.
-// The search returns it as a configuration error instead of a failing
-// schedule, because the schedule is valid without symmetry.
-type laneError string
-
-func (e laneError) Error() string { return "schedtest: symmetry unavailable: Lanes: " + string(e) }
+// laneFrame is a saved continuation relative to its lane and the other lanes it
+// names.
+type laneFrame struct {
+	id   int64
+	pins laneSet
+}
 
 // relative encodes a suspended frame relative to its lane so equivalent actors
 // can share a key.
-func (s *image) relative(t *thread, index int) int64 {
+func (s *image) relative(t *thread, index int) laneFrame {
 	if t.frameID == 0 {
-		return 0
+		return laneFrame{}
 	}
 	l := s.indexed
 	k := [2]int64{t.frameID, int64(index)}
-	if id, ok := l.frames[k]; ok {
-		return id
+	if f, ok := l.frames[k]; ok {
+		return f
 	}
-	local := t.clone()
-	for _, f := range local.frames {
-		for _, i := range f.keep[f.pc].slots {
-			if l.id != nil && types.Identical(f.types[i], l.id) {
-				if f.regs[i] != l.idBase+int64(index) {
-					panic(laneError(fmt.Sprintf("actor %d holds another actor's index", l.first+index)))
-				}
-				f.regs[i] = 0
-			}
-		}
-	}
-	s.ownRefs(index).continuation(&local)
+	// The waits can change without the frame, so laneActor adds them.
+	local := (thread{started: t.started, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, variants: t.variants}).clone()
+	pins := s.actorRefs(l.first+index, &local)
 	s.save(&local)
-	l.frames[k] = local.frameID
-	return local.frameID
+	l.frames[k] = laneFrame{local.frameID, pins}
+	return l.frames[k]
 }
 
-// laneActor returns the identity of a lane's actor relative to its lane. A
-// mutex or condition in the actor's own slot moves with it.
-func (s *image) laneActor(index int) actorKey {
-	t := s.actors[s.indexed.first+index]
-	t.frameID = s.relative(&t, index)
+// laneActor returns the identity of a lane's actor relative to its lane and
+// the other lanes it names. A mutex or condition in the actor's own slot moves
+// with it.
+func (s *image) laneActor(index int) (actorKey, laneSet) {
+	id := s.indexed.first + index
+	t := s.actors[id]
+	f := s.relative(&t, index)
+	t.frameID = f.id
 	if t.mutex|t.cond|t.signal|t.join|t.held != 0 {
-		s.ownRefs(index).waits(&t)
+		s.naming(id, &f.pins).waits(&t)
 	}
-	return t.key()
+	return t.key(), f.pins
 }
 
-// laneKey combines a lane's continuation and private data into one identity.
-func (s *image) laneKey(index int) int64 {
+// laneKey combines a lane's continuation and private data into one identity. It
+// also returns the other lanes that the lane names.
+func (s *image) laneKey(index int) (int64, laneSet) {
 	l := s.indexed
 	var buf [24]int64
-	actor := s.laneActor(index).words()
+	key, pins := s.laneActor(index)
+	actor := key.words()
 	values := append(buf[:0], actor[:]...)
 	for _, column := range l.columns {
 		for j := range column.size {
 			values = append(values, s.load(column.base+int64(index)*column.size+j))
 		}
 	}
-	var refs *collector
-	for _, c := range l.slotCells[index] {
-		x := &values[len(actor)+c.offset]
-		switch {
-		case *x == 0:
-		case c.foreign && *x == c.initial:
-			// Tell the address of another slot from a renamed one.
-			values = append(values, int64(c.offset))
-		default:
-			if refs == nil {
-				refs = s.slotRefs(index)
-			}
-			*x = refs.word(c.kind, c.typ, *x)
-		}
-	}
-	if id := s.capturedKey(index); id != 0 {
-		values = append(values, -id)
-	}
-	return s.pack(values...)
+	pins |= s.slotRefs(index, values[len(actor):])
+	values = s.ownKey(index, append(values, l.shapes[index]), &pins)
+	return s.pack(values...), pins
 }
 
 // laneEntry keeps the original actor order alongside the sorted identities
@@ -349,6 +329,11 @@ type laneEntry struct {
 	skip   uint64
 	known  bool
 	shared int64
+	// lanes holds the identity of each lane by itself and the lanes it
+	// names, and pins all lanes that anything names. ids adds the position
+	// of each pinned lane.
+	lanes  []laneFrame
+	pins   laneSet
 	ids    []int64
 	sorted []int64
 	spare  *image
@@ -359,7 +344,7 @@ type laneEntry struct {
 
 // unchangedLane reports whether lane i can reuse its parent's identity.
 func (s *image) unchangedLane(parent *laneEntry, i int) bool {
-	if parent == nil || parent.ids == nil || s.flat == nil {
+	if parent.ids == nil || s.flat == nil {
 		return false
 	}
 	l := s.indexed
@@ -373,51 +358,44 @@ func (s *image) unchangedLane(parent *laneEntry, i int) bool {
 			return false
 		}
 	}
-	for _, words := range [2][]laneWord{l.words[i], l.links[i]} {
-		for _, w := range words {
-			if s.flat[w.addr] != parent.s.flat[w.addr] {
-				return false
-			}
+	for _, w := range l.own[i] {
+		if s.flat[w.addr] != parent.s.flat[w.addr] {
+			return false
+		}
+	}
+	for _, tm := range l.timers[i] {
+		if s.timers[tm.index] != parent.s.timers[tm.index] {
+			return false
 		}
 	}
 	return true
 }
 
-// orbitKey combines sorted lane identities with shared state, or returns nil
-// when a full snapshot is needed.
+// orbitKey appends the sorted lane identities and the identity of the shared
+// state to keys, or returns nil when a full snapshot is needed.
 func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
-	l := s.indexed
 	if s.failure != "" {
 		return nil
 	}
-	s.checkLaneRefs()
-	if e != nil {
-		e.ids = e.ids[:0]
-	}
-	for i := range l.n {
-		var key int64
-		if s.unchangedLane(parent, i) {
-			key = parent.ids[i]
-		} else {
-			key = s.laneKey(i)
+	s.laneIDs(e, parent)
+	for i, id := range e.ids {
+		if slices.Contains(e.ids[:i], id) {
+			e.skip |= 1 << (s.indexed.first + i)
 		}
-		if e != nil {
-			if slices.Contains(keys, key) {
-				e.skip |= 1 << (l.first + i)
-			}
-			e.ids = append(e.ids, key)
-		}
-		keys = append(keys, key)
 	}
-	slices.Sort(keys)
-	if e != nil {
-		e.sorted = append(e.sorted[:0], keys...)
-	}
+	e.sorted = append(e.sorted[:0], e.ids...)
+	slices.Sort(e.sorted)
+	return append(append(keys, e.sorted...), e.shared)
+}
+
+// laneIDs identifies the shared state and each lane.
+func (s *image) laneIDs(e, parent *laneEntry) {
+	l := s.indexed
 	var memory [128]int64
 	shared := memory[:0]
 	for i := range s.actors {
 		if i < l.first || i >= l.first+l.n {
-			shared = append(shared, s.otherActor(i))
+			shared = append(shared, int64(s.actorID(&s.actors[i])))
 		}
 	}
 	shared = append(shared, s.now)
@@ -439,11 +417,26 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 			}
 		}
 	}
-	id := s.pack(shared...)
-	if e != nil {
-		e.shared = id
+	e.shared = s.pack(shared...)
+	e.pins = s.sharedPins(e.shared)
+	e.lanes = e.lanes[:0]
+	for i := range l.n {
+		var lane laneFrame
+		if parent != nil && s.unchangedLane(parent, i) {
+			lane = parent.lanes[i]
+		} else {
+			lane.id, lane.pins = s.laneKey(i)
+		}
+		e.lanes = append(e.lanes, lane)
+		e.pins |= lane.pins
 	}
-	return append(keys, id)
+	e.ids = e.ids[:0]
+	for i, lane := range e.lanes {
+		if e.pins>>i&1 != 0 {
+			lane.id = s.pack(lane.id, int64(i))
+		}
+		e.ids = append(e.ids, lane.id)
+	}
 }
 
 // indexedReduction installs symmetry reduction for the declared group of
@@ -454,12 +447,16 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		m.symmetryReason = "Lanes: " + reason
 		return
 	}
+	if l.n > 64 {
+		m.symmetryReason = "Lanes: more than 64 workers"
+		return
+	}
 	p.view(m.Initial).findLaneRefs()
 	m.Canonical = func(id ModelState) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		var buf [65]int64
-		key := p.key(p.view(id).orbitKey(nil, nil, buf[:0]))
+		key := p.key(p.view(id).orbitKey(new(laneEntry), nil, buf[:0]))
 		if len(key) == 0 {
 			return id
 		}
@@ -470,6 +467,11 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		l.classes[string(key)] = id
 		return id
 	}
+	// The search asks about every actor of a state in turn, so keep the
+	// lanes of the last state.
+	var last laneEntry
+	var lastState ModelState
+	cached := false
 	m.Representative = func(state ModelState, id int) bool {
 		i := id - l.first
 		if i <= 0 || i >= l.n {
@@ -477,14 +479,11 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		}
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		s := p.view(state)
-		key := s.laneKey(i)
-		for j := range i {
-			if key == s.laneKey(j) {
-				return false
-			}
+		if !cached || state != lastState {
+			p.view(state).laneIDs(&last, nil)
+			lastState, cached = state, true
 		}
-		return true
+		return !slices.Contains(last.ids[:i], last.ids[i])
 	}
 
 	m.symmetryReason = fmt.Sprintf("actors %d..%d, %d indexed slices, %d scratch slices", l.first, l.first+l.n-1, len(l.columns), len(p.scratchRanges))
@@ -496,6 +495,9 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	}
 	if l.id != nil {
 		m.symmetryReason += ", live " + l.id.String() + " registers"
+	}
+	if l.scan != "" {
+		m.symmetryReason += ", but no states merge because an actor visits the workers over several steps at " + l.scan
 	}
 	// Lane checks see only the actor closure. Verify compares the
 	// reduced search with the full graph.
@@ -635,7 +637,9 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 			e.ids = nil
 			e.known = seen.snapshot(append([]byte{0}, n.snapshotKey(layout)...))
 		} else {
-			if effect != nil {
+			// With a pinned lane in either state, other lanes decide
+			// whether the lanes named by this step stay pinned.
+			if effect != nil && e.pins == 0 {
 				*effect = laneEffect{prev.shared, prev.lane(index), e.shared, e.lane(index)}
 			}
 			e.known = seen.visit(p, key)
@@ -701,7 +705,7 @@ func (e *laneEntry) lane(index int) int64 {
 
 // effectFor finds a cached successor whose inputs still match this lane.
 func (tr *transition) effectFor(prev *laneEntry, index int) *laneEffect {
-	if tr == nil || !tr.local || prev.ids == nil {
+	if tr == nil || !tr.local || prev.ids == nil || prev.pins != 0 {
 		return nil
 	}
 	// After checking every input, a lane-only write gives the same
@@ -735,9 +739,13 @@ func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, 
 	if e.known {
 		return
 	}
+	// Neither state pins a lane.
+	e.pins = 0
 	e.ids = append(e.ids[:0], prev.ids...)
+	e.lanes = append(e.lanes[:0], prev.lanes...)
 	if effect.lane != 0 {
-		e.ids[actor-p.indexed.first] = effect.nextLane
+		index := actor - p.indexed.first
+		e.ids[index], e.lanes[index] = effect.nextLane, laneFrame{id: effect.nextLane}
 	}
 	// The parent cannot run while this branch is active. Borrow its
 	// image until Leave and save just the overwritten cells and actor.
