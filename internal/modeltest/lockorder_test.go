@@ -202,3 +202,56 @@ func TestLockOrderTryLock(t *testing.T) {
 		})
 	}, "took modeltest.outer.rw while holding modeltest.inner.mu")
 }
+
+//schedtest:lockorder crate.mu < sealed.mu
+//schedtest:lockorder crate.mu by id
+
+type crate[T any] struct {
+	mu sync.Mutex
+	v  T
+	id int
+}
+
+type sealed = seal
+
+type seal struct{ mu sync.Mutex }
+
+// TestLockOrderTypes checks an order that names a generic type and an
+// alias.
+func TestLockOrderTypes(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		small, large := &crate[int]{id: 1}, &crate[[3]int]{id: 2}
+		var last seal
+		s.Go("a", func(*schedtest.Actor) {
+			small.mu.Lock()
+			large.mu.Lock()
+			last.mu.Lock()
+		})
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		var b crate[int]
+		var last seal
+		s.Go("a", func(*schedtest.Actor) {
+			last.mu.Lock()
+			b.mu.Lock()
+		})
+	}, "took modeltest.crate.mu while holding modeltest.seal.mu, but")
+	checkRun(t, func(s *schedtest.Scenario) {
+		small, large := &crate[int]{id: 1}, &crate[[3]int]{id: 2}
+		s.Go("a", func(*schedtest.Actor) {
+			large.mu.Lock()
+			small.mu.Lock()
+		})
+	}, "took modeltest.crate.mu with id 1 while holding one with id 2")
+}
+
+// TestLockOrderClasses rejects a class that no lock can have.
+func TestLockOrderClasses(t *testing.T) {
+	const slashes = "//"
+	checkLoad(t, []struct{ code, want string }{
+		{"type boxes = crate[int]\n\n" + slashes + "schedtest:lockorder boxes.mu < ledger.mu\n", "boxes is one instance of the generic type crate"},
+		{"type plain = struct{ mu sync.Mutex }\n\n" + slashes + "schedtest:lockorder plain.mu < ledger.mu\n", "plain is an alias of a type without a name"},
+		{"type held struct{ crate[int] }\n\n" + slashes + "schedtest:lockorder held.mu < ledger.mu\n", "held has no sync.Mutex or sync.RWMutex field mu"},
+		{"type embeds struct{ sync.Mutex }\n\n" + slashes + "schedtest:lockorder embeds.Mutex < ledger.mu\n", ""},
+	})
+}
