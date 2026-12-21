@@ -200,7 +200,7 @@ func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
 		c.Failed = err != nil && !errors.Is(err, ErrStorageLimit)
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil
-	x.stats.BoundComplete = x.opts.PreemptionBound != nil && *x.opts.PreemptionBound >= 0 && c.Completed && err == nil
+	x.stats.BoundComplete = x.opts.PreemptionBound != nil && c.Completed && err == nil
 	x.stats.States = len(c.Seen)
 	return err
 }
