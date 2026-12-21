@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"go/types"
+	"iter"
 
 	"github.com/loov/schedtest/internal/contract"
 	"golang.org/x/tools/go/ssa"
@@ -62,15 +63,8 @@ func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCh
 			mutexes(addr, t, &c.mutexes)
 			checks = append(checks, c)
 		}
-		switch u := t.Underlying().(type) {
-		case *types.Struct:
-			for i := range u.NumFields() {
-				walk(addr+offset(u, i), u.Field(i).Type())
-			}
-		case *types.Array:
-			for i := range u.Len() {
-				walk(addr+i*width(u.Elem()), u.Elem())
-			}
+		for off, part := range parts(t) {
+			walk(addr+off, part)
 		}
 	}
 	for _, obj := range s.objects[:s.fixed] {
@@ -93,14 +87,35 @@ func mutexes(addr int64, t types.Type, out *[]int64) {
 		*out = append(*out, addr)
 		return
 	}
-	switch u := t.Underlying().(type) {
-	case *types.Struct:
-		for i := range u.NumFields() {
-			mutexes(addr+offset(u, i), u.Field(i).Type(), out)
+	for off, part := range parts(t) {
+		mutexes(addr+off, part, out)
+	}
+}
+
+// parts yields the fields of a struct or the elements of an array with
+// their offsets in words. A type that the model keeps in one word, such as
+// sync.Once, has no parts, whatever its Go struct holds.
+func parts(t types.Type) iter.Seq2[int64, types.Type] {
+	return func(yield func(int64, types.Type) bool) {
+		if _, ok := specialKind(t); ok {
+			return
 		}
-	case *types.Array:
-		for i := range u.Len() {
-			mutexes(addr+i*width(u.Elem()), u.Elem(), out)
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			var off int64
+			for f := range u.Fields() {
+				if !yield(off, f.Type()) {
+					return
+				}
+				off += width(f.Type())
+			}
+		case *types.Array:
+			size := width(u.Elem())
+			for i := range u.Len() {
+				if !yield(i*size, u.Elem()) {
+					return
+				}
+			}
 		}
 	}
 }
