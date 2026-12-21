@@ -303,3 +303,20 @@ func TestRejectLowering(t *testing.T) {
 		}
 	}
 }
+
+// TestDuplicateActorNames reports actors whose frames would share a name at
+// the source instead of in the generated code.
+func TestDuplicateActorNames(t *testing.T) {
+	const box = "type Box struct{ N int }\n"
+	for _, tt := range []struct{ src, want string }{
+		{box + "func (b *Box) Put(a *schedtest.Actor){ a.Step(\"x\"); b.N++ }\nfunc (b *Box) put(a *schedtest.Actor){ a.Step(\"x\"); b.N++ }\n//schedtest:scenario Fill Box.Put Box.put\n",
+			"actor.go:5:15: actor Box.put generates the same boxPutFrame as the actor at actor.go:4"},
+		{box + "//schedtest:actor\nfunc (b *Box) Put(a *schedtest.Actor){ a.Step(\"x\"); b.N++ }\ntype Bag struct{ N int }\n//schedtest:actor\nfunc (b *Bag) Put(a *schedtest.Actor){ a.Step(\"x\"); b.N++ }\n",
+			"actor.go:8:15: actor Put generates the same putFrame as the actor at actor.go:5"},
+	} {
+		_, err := compile("actor.go", []byte("package demo\nimport \"github.com/loov/schedtest\"\n"+tt.src))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("got %v, want %q", err, tt.want)
+		}
+	}
+}
