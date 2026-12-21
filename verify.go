@@ -155,9 +155,10 @@ func (m Machine[Snapshot]) fails(err error) bool {
 	if _, ok := errors.AsType[pathLimit](f.Cause); ok {
 		// The path has MaxSteps steps. It must replay and offer another.
 		m.Terminal = func(Snapshot) error { return errors.New("path ended") }
-		return m.follow(f.Path, new(Stats), new([]Choice), nil) == nil
+		_, err := m.follow(f.Path, new(Stats), new([]Choice), nil)
+		return err == nil
 	}
-	cause := m.follow(f.Path, new(Stats), new([]Choice), nil)
+	_, cause := m.follow(f.Path, new(Stats), new([]Choice), nil)
 	return cause != nil && failureSignature(cause) == failureSignature(f.Cause)
 }
 

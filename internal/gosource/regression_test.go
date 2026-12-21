@@ -10,7 +10,7 @@ import (
 // TestRegressionWrite checks the generated test and its replay bound.
 func TestRegressionWrite(t *testing.T) {
 	r := Regression{Package: "p", Test: "TestReplay", Target: "setup", Body: "_ = opts"}
-	for steps, want := range map[int]string{3: "MaxSteps: 1000", 2000: "MaxSteps: 2000"} {
+	for steps, want := range map[int]string{3: "MaxSteps: 1000", 2000: "MaxSteps: 2001"} {
 		var b strings.Builder
 		if err := r.Write(&b, "0.1", steps); err != nil {
 			t.Fatal(err)

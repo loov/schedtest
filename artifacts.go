@@ -185,6 +185,9 @@ func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 		call = "opts.WeakFair = true\n" + call
 	}
 	path := f.Reproducer()
+	if _, ok := errors.AsType[pathLimit](f.Cause); ok {
+		call = fmt.Sprintf("opts.MaxSteps = %d\n%s", len(path), call)
+	}
 	testFile := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: call}
 	if err := testFile.Write(w, Schedule(path), len(path)); err != nil {
 		return fmt.Errorf("schedtest: %w", err)

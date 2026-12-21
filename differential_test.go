@@ -5,6 +5,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -45,6 +46,38 @@ type randomProgram struct {
 	clock  bool
 	probes bool // declare Probe for opIndirect instead of its cells
 	equal  int  // the first actor whose steps all later actors share
+	fault  randomFault
+}
+
+// randomFault makes one callback fail in one state and its permutations.
+type randomFault struct {
+	kind  faultKind
+	state randomState // canonical
+}
+
+type faultKind uint8
+
+const (
+	noFault faultKind = iota
+	checkFault
+	checkPanic
+	terminalFault
+	terminalPanic
+	offerPanic
+	negativeOffer
+	delayPanic
+	faultKinds
+)
+
+// fails reports whether the callback for kind fails in s.
+func (p *randomProgram) fails(kind faultKind, s randomState) bool {
+	return p.fault.kind == kind && p.canonical(s) == p.fault.state
+}
+
+// canonical sorts the actors that share their steps.
+func (p *randomProgram) canonical(s randomState) randomState {
+	slices.Sort(s.PC[p.equal:])
+	return s
 }
 
 // newRandomProgram derives every feature from the seed, so a seed names one
@@ -66,6 +99,12 @@ func newRandomProgram(seed uint64) randomProgram {
 }
 
 func (p *randomProgram) offer(s randomState, i int) (string, int) {
+	if i == 2 && p.fails(offerPanic, s) {
+		panic("bad offer")
+	}
+	if i == 2 && p.fails(negativeOffer, s) {
+		return "", -1
+	}
 	if int(s.PC[i]) == len(p.ops[i]) {
 		return "", 0
 	}
@@ -144,17 +183,38 @@ func (p *randomProgram) machine() Machine[randomState] {
 			}
 			return a
 		}}
-	if p.clock {
+	m.Check = func(s randomState) error {
+		if p.fails(checkPanic, s) {
+			panic("bad check")
+		}
+		if p.fails(checkFault, s) {
+			return Violation("bad")
+		}
+		return nil
+	}
+	m.Terminal = func(s randomState) error {
+		if p.fails(terminalPanic, s) {
+			panic("bad terminal")
+		}
+		if p.fails(terminalFault, s) {
+			return Violation("bad")
+		}
+		return nil
+	}
+	if p.clock || p.fault.kind == delayPanic {
 		// Actor 0 starts the clock, and stops it by starting over.
 		m.Delay = func(s randomState) time.Duration {
-			if s.PC[0] > 0 && s.T < 2 {
+			if p.fails(delayPanic, s) {
+				panic("bad delay")
+			}
+			if p.clock && s.PC[0] > 0 && s.T < 2 {
 				return 1
 			}
 			return 0
 		}
 		m.ClockAccess = func(randomState) Access { return Access{Unknown: true} }
 	}
-	m.Canonical = func(s randomState) randomState { slices.Sort(s.PC[p.equal:]); return s }
+	m.Canonical = p.canonical
 	m.Mutation = &Mutation[randomState]{
 		Offer:  func(s *randomState, i int) (string, int) { return m.Offer(*s, i) },
 		Access: func(s *randomState, i int) Access { return m.Access(*s, i) },
@@ -223,8 +283,8 @@ func withGoal(m Machine[randomState], want randomState) Machine[randomState] {
 }
 
 // reach finds the states after a step and the terminal states without the
-// search engine. It also returns the state it found last.
-func reach[S comparable](m Machine[S]) (reached, terminal map[S]bool, last S) {
+// search engine. It also lists the reached states in the order it found them.
+func reach[S comparable](m Machine[S]) (reached, terminal map[S]bool, order []S) {
 	reached, terminal = map[S]bool{}, map[S]bool{}
 	for queue := []S{m.Initial}; len(queue) > 0; {
 		s := queue[0]
@@ -237,13 +297,14 @@ func reach[S comparable](m Machine[S]) (reached, terminal map[S]bool, last S) {
 			for v := range a.count {
 				a.choice.Variant = v
 				if next := m.Resume(s, a.choice); !reached[next] {
-					reached[next], last = true, next
+					reached[next] = true
+					order = append(order, next)
 					queue = append(queue, next)
 				}
 			}
 		}
 	}
-	return reached, terminal, last
+	return reached, terminal, order
 }
 
 // explored returns the states a search checks and the terminal ones. It
@@ -282,28 +343,25 @@ func explored(m Machine[randomState], o Options) (reached, terminal map[randomSt
 	return reached, terminal, err
 }
 
-// check compares search modes with plain reachability. The reductions run on
-// every program, and all adds the modes that share more of their code.
-func (p *randomProgram) check(all bool) error {
+// randomMode is one way to search a random program.
+type randomMode struct {
+	name string
+	m    Machine[randomState]
+	o    Options
+}
+
+// inChunks makes a search stop and resume after a few paths.
+func inChunks(o Options, runs int) Options {
+	o.Checkpoint, o.MaxRuns = &Checkpoint{ID: "random"}, runs
+	return o
+}
+
+// modes lists searches that must agree with plain reachability. The
+// reductions run on every program, and all adds the modes that share more of
+// their code. The coverage goal is the last of the given states.
+func (p *randomProgram) modes(order []randomState, all bool) []randomMode {
 	m := p.machine()
-	reached, terminal, last := reach(m)
-	chunks := func(o Options) Options {
-		o.Checkpoint, o.MaxRuns = &Checkpoint{ID: "random"}, 1+len(reached)/4
-		return o
-	}
-	canonical := func(set map[randomState]bool) map[randomState]bool {
-		out := map[randomState]bool{}
-		for s := range set {
-			out[m.Canonical(s)] = true
-		}
-		return out
-	}
-	type mode struct {
-		name string
-		m    Machine[randomState]
-		o    Options
-	}
-	modes := []mode{
+	modes := []randomMode{
 		{"unreduced", m, Options{}},
 		{"seed", m, Options{Seed: 3, Coverage: true}},
 		{"loose bound", m, Options{PreemptionBound: new(100)}},
@@ -319,22 +377,40 @@ func (p *randomProgram) check(all bool) error {
 		{"DPOR with symmetry", m, Options{Reduction: ReductionDPOR, Symmetry: true}},
 	}
 	if all {
-		modes = append(modes, []mode{
-			{"chunks", m, chunks(Options{})},
-			{"seeded chunks", m, chunks(Options{Seed: 3, Coverage: true})},
+		runs, last := 1+len(order)/4, m.Initial
+		if len(order) > 0 {
+			last = order[len(order)-1]
+		}
+		modes = append(modes, []randomMode{
+			{"chunks", m, inChunks(Options{}, runs)},
+			{"seeded chunks", m, inChunks(Options{Seed: 3, Coverage: true}, runs)},
 			{"compact", m, Options{Compact: true}},
 			{"compact with symmetry", m, Options{Compact: true, Symmetry: true}},
 			{"goal", withGoal(m, last), Options{}},
-			{"goal in chunks", withGoal(m, last), chunks(Options{})},
+			{"goal in chunks", withGoal(m, last), inChunks(Options{}, runs)},
 			{"goal under partial order", withGoal(m, last), Options{Reduction: ReductionPartialOrder}},
 			{"goal under DPOR", withGoal(m, last), Options{Reduction: ReductionDPOR}},
 		}...)
 	}
-	for _, mode := range modes {
-		if mode.o.Symmetry && (p.equal == 2 || p.equal == 0 && p.clock) {
-			// The clock depends on actor 0, so it cannot swap with others.
-			continue
+	if p.equal == 2 || p.equal == 0 && p.clock {
+		// The clock depends on actor 0, so it cannot swap with others.
+		modes = slices.DeleteFunc(modes, func(mode randomMode) bool { return mode.o.Symmetry })
+	}
+	return modes
+}
+
+// check compares search modes with plain reachability.
+func (p *randomProgram) check(all bool) error {
+	m := p.machine()
+	reached, terminal, order := reach(m)
+	canonical := func(set map[randomState]bool) map[randomState]bool {
+		out := map[randomState]bool{}
+		for s := range set {
+			out[m.Canonical(s)] = true
 		}
+		return out
+	}
+	for _, mode := range p.modes(order, all) {
 		r, end, err := explored(mode.m, mode.o)
 		if err != nil {
 			return fmt.Errorf("%s: %w\n%+v", mode.name, err, *p)
@@ -376,7 +452,7 @@ func (p *randomProgram) check(all bool) error {
 			continue
 		}
 		for name, o := range map[string]Options{
-			"chunks":    chunks(Options{PreemptionBound: &bound}),
+			"chunks":    inChunks(Options{PreemptionBound: &bound}, 1+len(reached)/4),
 			"iterative": {PreemptionBound: &bound, Iterative: true},
 		} {
 			got, end, err := explored(m, o)
@@ -416,6 +492,123 @@ func FuzzRandomReductions(f *testing.F) {
 			t.Fatal(err)
 		}
 	})
+}
+
+// failing returns the programs that p becomes when one callback fails in a
+// state it reaches, one for each callback.
+func (p randomProgram) failing(seed uint64) []*randomProgram {
+	_, terminal, order := reach(p.machine())
+	rng := rand.New(rand.NewPCG(seed, 2))
+	var ends []randomState
+	for _, s := range order {
+		if terminal[s] {
+			ends = append(ends, s)
+		}
+	}
+	var out []*randomProgram
+	for kind := noFault + 1; kind < faultKinds; kind++ {
+		from := order
+		if kind == terminalFault || kind == terminalPanic {
+			from = ends
+		}
+		if len(from) == 0 {
+			continue
+		}
+		q := p
+		q.fault = randomFault{kind, p.canonical(from[rng.IntN(len(from))])}
+		out = append(out, &q)
+	}
+	return out
+}
+
+// search runs a mode to its end, resuming its checkpoint.
+func (mode randomMode) search() error {
+	// A site makes Explore minimize and replay the failure.
+	mode.m.Site = func(randomState, int) string { return "site" }
+	_, err := mode.m.Explore(mode.o)
+	for err == nil && mode.o.Checkpoint != nil && !mode.o.Checkpoint.Done() {
+		_, err = mode.m.Explore(mode.o)
+	}
+	return err
+}
+
+// checkFailure expects every mode to find the fault of p.
+func (p *randomProgram) checkFailure(order []randomState, all bool) error {
+	for _, mode := range p.modes(order, all) {
+		err := mode.search()
+		if err == nil && mode.o.Reduction == ReductionDPOR && p.fault.kind != terminalFault && p.fault.kind != terminalPanic {
+			continue // DPOR may skip intermediate states
+		}
+		if err := p.checkReplay(err, 0); err != nil {
+			return fmt.Errorf("%s: %w\n%+v", mode.name, err, *p)
+		}
+	}
+	return nil
+}
+
+// checkReplay expects a failure whose schedules fail in the same way in a
+// search without reductions.
+func (p *randomProgram) checkReplay(err error, limit int) error {
+	if _, ok := err.(*planError); ok && p.fault.kind == negativeOffer {
+		return nil // a compact search blames the mutation for the count
+	}
+	f, ok := err.(*Failure)
+	if !ok {
+		return fmt.Errorf("expected a failure, got %w", err)
+	}
+	if strings.Contains(f.Details, "did not reproduce") {
+		return err
+	}
+	for _, path := range [][]Choice{f.Path, f.Reproducer()} {
+		_, again := p.machine().Explore(Options{Schedule: Schedule(path), MaxSteps: limit})
+		if g, ok := again.(*Failure); !ok || failureSignature(g.Cause) != failureSignature(f.Cause) {
+			return fmt.Errorf("replay of %q ended with %v, want %w", Schedule(path), again, err)
+		}
+	}
+	return nil
+}
+
+// TestRandomFailures makes one callback of a random program fail in a random
+// state. Every search has to find it, on a path that replays.
+func TestRandomFailures(t *testing.T) {
+	seeds := uint64(80)
+	if testing.Short() {
+		seeds = 20
+	}
+	for seed := range seeds {
+		p := newRandomProgram(seed)
+		_, _, order := reach(p.machine())
+		if len(order) == 0 {
+			continue
+		}
+		for _, q := range p.failing(seed) {
+			if err := q.checkFailure(order, seed%10 == 0); err != nil {
+				t.Errorf("seed %d: %v", seed, err)
+			}
+		}
+	}
+}
+
+// TestRandomStepLimit gives random programs too few steps. A search can
+// still pass by merging a long path into a known state, but a failure has to
+// replay.
+func TestRandomStepLimit(t *testing.T) {
+	for seed := range uint64(200) {
+		p := newRandomProgram(seed)
+		_, _, order := reach(p.machine())
+		if len(order) == 0 {
+			continue
+		}
+		limit := 1 + int(seed%7)
+		for _, mode := range p.modes(order, seed%10 == 0) {
+			mode.o.MaxSteps = limit
+			if err := mode.search(); err == nil {
+				continue
+			} else if err := p.checkReplay(err, limit); err != nil {
+				t.Errorf("seed %d, %s: %v\n%+v", seed, mode.name, err, p)
+			}
+		}
+	}
 }
 
 // TestRareReductions checks programs that need a rule which random

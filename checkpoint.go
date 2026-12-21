@@ -219,14 +219,12 @@ func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 // shuffle, see mixChoice.
 func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, error) {
 	depth := len(c.path)
-	c.offers = c.machine.appendOffers(c.offers[:0], state)
-	offered := c.offers
+	offered, err := c.machine.expand(c.offers[:0], &state)
+	if err != nil {
+		return false, err
+	}
+	c.offers = offered
 	if len(offered) == 0 {
-		if c.machine.Terminal != nil {
-			if err := c.machine.Terminal(state); err != nil {
-				return false, err
-			}
-		}
 		c.finish()
 		return true, nil
 	}

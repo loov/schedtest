@@ -95,9 +95,10 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 			pending = pending && !ref.Eventually(state)
 		}
 		if result.Reference == nil {
-			result.Reference = ref.checkTerminal(state, nil)
+			var offers []alternative
+			offers, result.Reference = ref.expand(nil, &state)
 			if result.Reference == nil && pending {
-				if len(ref.offers(state)) > 0 {
+				if len(offers) > 0 {
 					return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
 				}
 				result.Reference = ProgressError{-1}
@@ -112,9 +113,10 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		result.Schedule = Schedule(route)
 		var actual []Choice
 		// Call search directly. Explore would minimize the failure and
-		// repeat the scenario's external calls on every retry.
+		// repeat the scenario's external calls on every retry. Actors may
+		// have more steps after the route, so leave room in the limit.
 		scenario := func(r *Run) { r.scenario = true; setup(&Scenario{r}) }
-		_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route), Trace: func(path []Choice) { actual = path }})
+		_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route) + 1, Trace: func(path []Choice) { actual = path }})
 		if len(actual) != len(route) {
 			return result, fmt.Errorf("schedtest: native replay stopped after %d of %d steps", len(actual), len(route))
 		}

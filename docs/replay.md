@@ -40,7 +40,9 @@ Use `-schedtest.replay='[]'` to replay the initial state alone. An empty
 schedule string requests a fresh search.
 
 A replay stops at the end of the supplied path, even if more steps are
-possible. An unavailable choice fails the test. A replay that passes
+possible. Only a path that uses up `MaxSteps` then fails, as it does in a
+search. A replay does not call `Access`, `Canonical` or the other
+callbacks of a reduction, so it cannot repeat a panic in one of them. An unavailable choice fails the test. A replay that passes
 returns `Stats.Complete == false`, because it tried one path rather
 than the whole search. Use `Options.Schedule` to select the
 same path [from Go](../examples/race/doc_test.go).
