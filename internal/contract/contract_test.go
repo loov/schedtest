@@ -914,4 +914,22 @@ func f(q *queue) { // saved
 	q.mu.Unlock()
 	//schedtest:assert q.n == old(q.n)
 }`},
+	{name: "type that the code cannot name", code: `
+type size struct{ n int }
+func f(size size) { // saved
+	//schedtest:assert size == old(size)
+}`},
+	{name: "type of the function", code: `
+func f() {
+	type size struct{ n int }
+	var s size
+	var mu sync.Mutex
+	mu.Lock() // saved
+	s.n++
+	//schedtest:assert s != old(s)
+}`},
+	{name: "imported type", code: `
+func f[T any](d time.Duration) { // saved
+	//schedtest:assert d == old(d)
+}`},
 }
