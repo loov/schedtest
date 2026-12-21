@@ -293,6 +293,29 @@ func TestDiagnoseTwice(t *testing.T) {
 	}
 }
 
+// TestDiagnoseNativePanic checks that the value replay of a panic in a native
+// actor counts as the same failure, and another panic does not.
+func TestDiagnoseNativePanic(t *testing.T) {
+	_, err := Explore(t, func(s *Scenario) {
+		s.Go("a", func(*Actor) { panic("boom") })
+	}, Options{})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"boom", "other"} {
+		m := Machine[int]{Actors: 1,
+			Offer:  func(int, int) (string, int) { return "a", 1 },
+			Resume: func(int, Choice) int { panic(text) },
+			Site:   func(int, int) string { return "a.go:1" },
+		}
+		m.diagnose(f, false)
+		if strings.Contains(f.Details, "did not reproduce") != (text == "other") {
+			t.Errorf("replay ending in %q: %s", text, f.Details)
+		}
+	}
+}
+
 // TestViolationText says "at" only before a source location.
 func TestViolationText(t *testing.T) {
 	for v, want := range map[Violation]string{

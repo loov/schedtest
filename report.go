@@ -348,6 +348,14 @@ func failureSignature(err error) string {
 	return signatureType(err) + " " + err.Error()
 }
 
+// samePanic reports whether two errors come from equal panics. The native
+// runner adds the actor to a panic, which gives it another signature.
+func samePanic(a, b error) bool {
+	p, ok := find[*panicFailure](a)
+	q, both := find[*panicFailure](b)
+	return ok && both && p.message == q.message
+}
+
 // withoutStack formats err without the stack of a panic.
 func withoutStack(err error) string {
 	if p, ok := find[*panicFailure](err); ok {
@@ -434,7 +442,7 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	if diverged != nil {
 		f.Details += fmt.Sprintf("\n  no wait graph: %s", withoutStack(diverged))
 	}
-	if replayable(f.Cause) && !f.Matches(&Failure{Cause: err}) {
+	if replayable(f.Cause) && !f.Matches(&Failure{Cause: err}) && !samePanic(f.Cause, err) {
 		f.Details += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
 	}
 }
