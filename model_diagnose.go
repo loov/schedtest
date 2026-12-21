@@ -8,7 +8,6 @@ import (
 	"maps"
 	"os"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -176,7 +175,7 @@ func (s *image) replaced(e *Event) {
 		if addr >= s.fixedEnd || x == y || !s.onlyMoved(addr, x, y) || len(s.scratchWords) > 0 && s.scratchWords[addr] != 0 {
 			continue
 		}
-		i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > addr }) - 1
+		i := s.objectAt(addr)
 		name, t := s.word(s.objects[i], addr-s.objects[i].base)
 		if !slices.ContainsFunc(e.Changes, func(c Change) bool { return c.Field == name }) {
 			e.Changes = append(e.Changes, Change{Field: name, Before: s.display(t, x), After: s.display(t, y)})
