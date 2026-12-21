@@ -76,6 +76,10 @@ func TestOnceValueSchedules(t *testing.T) {
  if ok != (n > 0) { w.Bad++ }
  w.Next = 5
  w.Seen += n
+ a.Step("add")
+ total := 5
+ total += w.first()
+ if total != 15 { w.Bad++ }
  }
  //schedtest:scenario Values Use*2
  `, `package probe
@@ -105,6 +109,9 @@ func TestRejectOnceFunc(t *testing.T) {
 		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}); w.f = sync.OnceFunc(func(){}) }", "f is assigned two OnceFuncs"},
 		{"type World struct{ f func() error }\nfunc (w *World) bind() { w.f = sync.OnceValue(func() error { return nil }) }", "OnceValue results must be int, bool or string values"},
 		{"type World struct{ mu sync.Mutex; f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.slow) }\nfunc (w *World) slow() { w.mu.Lock(); w.Count++; w.mu.Unlock() }", "OnceFunc must finish within one step"},
+		{"type World struct{ f func() (int, bool); Count int }\nfunc (w *World) bind() { w.f = sync.OnceValues(w.both) }\nfunc (w *World) both() (int, bool) { return w.pair() }\nfunc (w *World) pair() (int, bool) { return 3, true }", "return each OnceValues result as its own expression"},
+		{"type World struct{ mu sync.Mutex; f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func() { defer w.mu.Unlock(); w.Count++ }) }", "OnceFunc cannot use defer"},
+		{"type World struct{ f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func() { w.Count++; w.f() }) }", "OnceFunc must finish within one step"},
 	} {
 		_, err := compile("actor.go", []byte(`package demo
  import ("sync"; "github.com/loov/schedtest")
