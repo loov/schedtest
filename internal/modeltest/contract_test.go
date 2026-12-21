@@ -480,3 +480,15 @@ func TestInvariantReceiver(t *testing.T) {
 		{slashes + "schedtest:invariant ü.n >= 0\ntype Ünit struct{ n int }\n", ""},
 	})
 }
+
+// TestContractLineDirective checks contracts after a //line comment, as
+// generated Go files have.
+func TestContractLineDirective(t *testing.T) {
+	const slashes = "//"
+	checkLoad(t, []struct{ code, want string }{
+		{slashes + "line gen.y:9000\nfunc f(v int) {\n\tv++\n\t" + slashes + "schedtest:assert v > 0\n\tv++\n}\n", ""},
+		{slashes + "line gen.y:9000\nfunc f(v int) {\n\tv++\n\t" + slashes + "schedtest:assert w > 0\n\tv++\n}\n", "gen.y:9002: undefined: w"},
+		{slashes + "line gen.y:3\nfunc f(v int) {\n\tv++ " + slashes + "schedtest:assert v > 0\n}\n", "gen.y:4: schedtest:assert must be on its own line"},
+		{slashes + "schedtest:requires v > 0\n" + slashes + "line gen.y:9000\nfunc f(v int) {\n\tw++\n}\n", "gen.y:9001: undefined: w"},
+	})
+}

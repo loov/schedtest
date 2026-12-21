@@ -332,7 +332,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			if !hasContracts(file) {
 				continue
 			}
-			source, err := c.rewrite(paths[i], file, sources[i])
+			source, err := c.rewrite(file, sources[i])
 			if err != nil {
 				return nil, err
 			}
