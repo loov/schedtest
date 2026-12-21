@@ -101,6 +101,28 @@ func TestCheckpointStorageLimit(t *testing.T) {
 	}
 }
 
+// TestCheckpointStorageLimitHits checks that a step stopped by MaxBytes
+// counts once, so a coverage search resumes in its usual order.
+func TestCheckpointStorageLimitHits(t *testing.T) {
+	run := func(limits ...int64) map[Choice]int {
+		m := twoWriters()
+		var steps int64
+		resume := m.Resume
+		m.Resume = func(s [2]int, c Choice) [2]int { steps++; return resume(s, c) }
+		m.StorageBytes = func() int64 { return steps }
+		cp := &Checkpoint{ID: "hits"}
+		for _, limit := range limits {
+			if _, err := m.Explore(Options{Checkpoint: cp, Coverage: true, MaxBytes: limit}); err != nil && !errors.Is(err, ErrStorageLimit) {
+				t.Fatal(err)
+			}
+		}
+		return cp.data.Hits
+	}
+	if got, want := run(1, 3, 5, 100), run(100); !maps.Equal(got, want) {
+		t.Errorf("hits %v, want %v", got, want)
+	}
+}
+
 // TestCheckpointWideHits checks that coverage counts every variant of a
 // choice too wide to spread under the one entry the ordering reads.
 func TestCheckpointWideHits(t *testing.T) {
