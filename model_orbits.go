@@ -8,16 +8,15 @@ type orbitSet struct {
 	blocks             map[uint64]uint64
 	full               map[string]struct{}
 	bytes              int64
+	limits             orbitLimits
 }
 
 // Dense IDs must fit their fields in a block key. Shared memory IDs come
 // from the program's tuple table, which also holds every slice header and
 // closure, so they are renumbered in the order this set meets them.
-const (
-	sharedLimit = 1 << 20
-	suffixLimit = 1 << 24
-	prefixLimit = 1 << 26
-)
+type orbitLimits struct{ shared, suffixes, prefixes int }
+
+var denseLimits = orbitLimits{1 << 20, 1 << 24, 1 << 26}
 
 // newOrbitSet allocates separate indexes for lane halves and full snapshot
 // keys.
@@ -26,6 +25,7 @@ func newOrbitSet() *orbitSet {
 		suffixes: make(map[string]uint64), prefixes: make(map[string]uint64),
 		shared: make(map[int64]uint64),
 		blocks: make(map[uint64]uint64), full: make(map[string]struct{}),
+		limits: denseLimits,
 	}
 }
 
@@ -50,17 +50,17 @@ func (o *orbitSet) half(halves map[string]uint64, key []byte, limit int) (uint64
 func (o *orbitSet) visit(p *program, key []int64) bool {
 	n := len(key) - 1
 	shared, ok := o.shared[key[n]]
-	if !ok && len(o.shared) < sharedLimit {
+	if !ok && len(o.shared) < o.limits.shared {
 		shared, ok = uint64(len(o.shared)), true
 		o.shared[key[n]] = shared
 		o.bytes += 16
 	}
 	var suffix, prefix uint64
 	if ok {
-		suffix, ok = o.half(o.suffixes, p.key(key[n/2:n]), suffixLimit)
+		suffix, ok = o.half(o.suffixes, p.key(key[n/2:n]), o.limits.suffixes)
 	}
 	if ok {
-		prefix, ok = o.half(o.prefixes, p.key(key[:n/2]), prefixLimit)
+		prefix, ok = o.half(o.prefixes, p.key(key[:n/2]), o.limits.prefixes)
 	}
 	// Keep the common case in a machine word. Wider IDs retain the
 	// original tuple in a separate namespace.
