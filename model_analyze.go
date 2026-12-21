@@ -472,8 +472,10 @@ func (a *analysis) recoverTables(prog *ssa.Program) {
 	}
 }
 
-// A slice ending at zero or at the current length cannot expose spare
-// capacity. Any other explicit upper bound may do so through an alias.
+// noteReslice records element types whose slices may expose spare capacity.
+// A slice without an upper bound, or one ending at the constant zero, cannot.
+// Any other upper bound may do so through an alias. That includes
+// s[:len(s)], which this check does not recognize as safe.
 func (a *analysis) noteReslice(sub *ssa.Slice) {
 	sl, ok := sub.X.Type().Underlying().(*types.Slice)
 	if !ok || sub.High == nil {
