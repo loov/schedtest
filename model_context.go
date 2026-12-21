@@ -124,7 +124,7 @@ func (v *Executor) cancel(addr, cause int64) {
 	if addr == 0 {
 		panic(nilDereference)
 	}
-	v.acted = true
+	v.act()
 	v.cancelContexts(addr, cause)
 }
 
@@ -172,6 +172,16 @@ func (s *image) cancelContexts(cancel, cause int64) {
 	}
 }
 
+// contextErr reads an error that cancellation sets once. Only a nil result
+// can change after the read, so any other does not count as an act.
+func (v *Executor) contextErr(addr int64) int64 {
+	err := v.Load(addr)
+	if err == 0 {
+		v.act()
+	}
+	return err
+}
+
 // contextMethod reads a modeled context property by method name.
 func (v *Executor) contextMethod(a int64, name string) int64 {
 	if a == 0 {
@@ -181,7 +191,7 @@ func (v *Executor) contextMethod(a int64, name string) int64 {
 	switch name {
 	case "Cause":
 		if a > 0 {
-			return v.Load(a + ctxCause)
+			return v.contextErr(a + ctxCause)
 		}
 	case "Done":
 		if a > 0 {
@@ -189,7 +199,7 @@ func (v *Executor) contextMethod(a int64, name string) int64 {
 		}
 	case "Err":
 		if a > 0 {
-			return v.Load(a + ctxErr)
+			return v.contextErr(a + ctxErr)
 		}
 	case "Deadline":
 		if a > 0 {
