@@ -32,8 +32,8 @@ type Executor struct {
 	*image
 	t                             *thread
 	setup, check, resuming, probe bool
-	// acted reports that the step has already done something another actor
-	// can observe through synchronization, see gap.
+	// acted reports that the step has done something that another actor can
+	// observe or influence, see gap.
 	acted   bool
 	resumes string // the gate the actor resumes from, see park
 	variant int64
@@ -379,7 +379,6 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 		return true
 	}
 	v.note(kind, addr)
-	v.acted = v.acted || kind == "write"
 	return false
 }
 
@@ -609,7 +608,7 @@ func (v *Executor) pop(x int64) {
 	if call, ok := caller.code[caller.pc].(*ssa.Call); ok && caller.unwind == 0 {
 		if caller.ops[caller.pc].call == "sync.Once.Do" {
 			v.Store(v.eval(call.Call.Args[0]), 2)
-			v.acted = true
+			v.act()
 		}
 		caller.regs[caller.ops[caller.pc].dst] = x
 		caller.pc++
@@ -748,6 +747,7 @@ func (v *Executor) runDefer(f *frame) bool {
 	switch d[0] {
 	case deferredTimer:
 		v.clock(v.text[d[2]], d[1:2])
+		v.act()
 	case deferredAtomic:
 		_, parked = v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1])
 	case deferredLock:
@@ -842,7 +842,7 @@ func (v *Executor) unwind(f *frame) bool {
 	if caller.ops[caller.pc].call == "sync.Once.Do" {
 		// Do counts a panicking call as done.
 		v.Store(v.eval(caller.code[caller.pc].(*ssa.Call).Call.Args[0]), 2)
-		v.acted = true
+		v.act()
 	}
 	if unwind == panicking {
 		unwind = caller.unwind.panicked()

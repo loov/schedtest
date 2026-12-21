@@ -189,6 +189,7 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 type operands struct {
 	inputs              []registerInput
 	call                string
+	use                 intrinsicUse // of call
 	dst                 int
 	offset, size, total int64
 }
@@ -273,6 +274,7 @@ func (p *program) function(fn *ssa.Function) *function {
 			} else if p.replacements[fn] == nil {
 				op.call = intrinsic(fn)
 			}
+			op.use = intrinsicUses(op.call)
 		case *ssa.Alloc:
 			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
 			if !i.Heap {

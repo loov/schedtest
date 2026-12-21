@@ -1,13 +1,74 @@
 package modeltest
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
 )
+
+// startStop starts something unless it was stopped. In Go, stop can run to
+// its end between the check and start, which then comes after quiet. Each
+// check below reads the state that stop changes in another way.
+func startStop(s *schedtest.Scenario, check func() bool, stop func()) {
+	var quiet atomic.Bool
+	started := make(chan int)
+	s.Go("start", func(a *schedtest.Actor) {
+		// With SharedMemory, reading the captured variable is a step.
+		ch := started
+		if check() {
+			close(ch)
+			if quiet.Load() {
+				a.Fatal("started after quiet")
+			}
+		}
+	})
+	s.Go("stop", func(*schedtest.Actor) {
+		stop()
+		if !isClosed(started) {
+			quiet.Store(true)
+		}
+	})
+}
+
+func isClosed(ch chan int) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
+}
+
+//schedtest:requires !hasKey(m)
+func withoutKey(m *sync.Map) {}
+
+func hasKey(m *sync.Map) bool {
+	_, ok := m.Load("key")
+	return ok
+}
+
+// lostWakeup checks a flag that wake sets without the lock, so it can miss
+// both the flag and the notification.
+func lostWakeup(s *schedtest.Scenario, l sync.Locker, wake func(*sync.Cond)) {
+	var ready atomic.Bool
+	c := sync.NewCond(l)
+	s.Go("waiter", func(*schedtest.Actor) {
+		c.L.Lock()
+		if !ready.Load() {
+			c.Wait()
+		}
+		c.L.Unlock()
+	})
+	s.Go("waker", func(*schedtest.Actor) {
+		ready.Store(true)
+		wake(c)
+	})
+}
 
 // twoWaiters steps while it holds the lock that Wait took again.
 func twoWaiters(s *schedtest.Scenario, waiter, waker sync.Locker, limit int) {
@@ -38,11 +99,150 @@ func twoWaiters(s *schedtest.Scenario, waiter, waker sync.Locker, limit int) {
 // allows and requires the interpreter to find it, with every reduction. A
 // program without a failure must pass.
 func TestLitmus(t *testing.T) {
+	const late = "started after quiet"
 	for _, tc := range []struct {
 		name    string
 		failure string
+		config  schedtest.ModelConfig
 		setup   func(*schedtest.Scenario)
 	}{
+		{name: "load then close", failure: late, setup: func(s *schedtest.Scenario) {
+			var stopped atomic.Bool
+			startStop(s, func() bool { return !stopped.Load() }, func() { stopped.Store(true) })
+		}},
+		{name: "plain load then close", failure: late, config: schedtest.ModelConfig{SharedMemory: true}, setup: func(s *schedtest.Scenario) {
+			stopped := false
+			startStop(s, func() bool { return !stopped }, func() { stopped = true })
+		}},
+		{name: "failed CAS then close", failure: late, setup: func(s *schedtest.Scenario) {
+			var stopped atomic.Bool
+			startStop(s, func() bool { return !stopped.CompareAndSwap(true, true) }, func() { stopped.Store(true) })
+		}},
+		{name: "failed TryLock then close", failure: late, setup: func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			mu.Lock()
+			startStop(s, func() bool { return !mu.TryLock() }, mu.Unlock)
+		}},
+		{name: "failed TryRLock then close", failure: late, setup: func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			mu.Lock()
+			startStop(s, func() bool { return !mu.TryRLock() }, func() { mu.Unlock() })
+		}},
+		{name: "default then close", failure: late, setup: func(s *schedtest.Scenario) {
+			stopped := make(chan int)
+			startStop(s, func() bool { return !isClosed(stopped) }, func() { close(stopped) })
+		}},
+		{name: "len then close", failure: late, setup: func(s *schedtest.Scenario) {
+			stopped := make(chan int, 1)
+			startStop(s, func() bool { return len(stopped) == 0 }, func() { stopped <- 1 })
+		}},
+		{name: "sync.Map.Load then close", failure: late, setup: func(s *schedtest.Scenario) {
+			var m sync.Map
+			startStop(s, func() bool { return !hasKey(&m) }, func() { m.Store("key", 1) })
+		}},
+		{name: "harmless contract before close", failure: late, setup: func(s *schedtest.Scenario) {
+			var stopped atomic.Bool
+			var m sync.Map
+			startStop(s, func() bool {
+				ok := !stopped.Load()
+				withoutKey(&m)
+				return ok
+			}, func() { stopped.Store(true) })
+		}},
+		{name: "context.Err then close", failure: late, setup: func(s *schedtest.Scenario) {
+			ctx, cancel := context.WithCancel(context.Background())
+			startStop(s, func() bool { return ctx.Err() == nil }, func() { cancel() })
+		}},
+		{name: "clock then close", failure: late, setup: func(s *schedtest.Scenario) {
+			end := time.Now().Add(time.Second)
+			startStop(s, func() bool { return time.Now().Before(end) }, func() { time.Sleep(time.Second) })
+		}},
+		{name: "load then cancel", failure: "canceled after quiet", setup: func(s *schedtest.Scenario) {
+			var stopped, quiet atomic.Bool
+			ctx, cancel := context.WithCancel(context.Background())
+			s.Go("start", func(a *schedtest.Actor) {
+				if !stopped.Load() {
+					cancel()
+					if quiet.Load() {
+						a.Fatal("canceled after quiet")
+					}
+				}
+			})
+			s.Go("stop", func(*schedtest.Actor) {
+				stopped.Store(true)
+				if ctx.Err() == nil {
+					quiet.Store(true)
+				}
+			})
+		}},
+		{name: "load then Unlock", failure: "held", setup: func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			var stopped, busy atomic.Bool
+			s.Go("holder", func(a *schedtest.Actor) {
+				mu.Lock()
+				ok := !stopped.Load()
+				mu.Unlock()
+				if ok && busy.Load() {
+					a.Fatal("held")
+				}
+			})
+			s.Go("try", func(*schedtest.Actor) {
+				stopped.Store(true)
+				if !mu.TryLock() {
+					busy.Store(true)
+				}
+			})
+		}},
+
+		{name: "lost broadcast", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			lostWakeup(s, new(sync.Mutex), (*sync.Cond).Broadcast)
+		}},
+		{name: "lost signal", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			lostWakeup(s, new(sync.Mutex), (*sync.Cond).Signal)
+		}},
+		{name: "lost wakeup on an RWMutex", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			lostWakeup(s, new(sync.RWMutex), (*sync.Cond).Broadcast)
+		}},
+		{name: "broadcast before close", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			c := sync.NewCond(&mu)
+			done := make(chan int)
+			s.Go("waker", func(*schedtest.Actor) {
+				c.Broadcast()
+				close(done)
+			})
+			s.Go("waiter", func(*schedtest.Actor) {
+				mu.Lock()
+				if !isClosed(done) {
+					c.Wait()
+				}
+				mu.Unlock()
+			})
+		}},
+		{name: "store before Wait", failure: "held", setup: func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			c := sync.NewCond(&mu)
+			var flag atomic.Bool
+			done := false
+			s.Go("waiter", func(*schedtest.Actor) {
+				mu.Lock()
+				for !done {
+					flag.Store(true)
+					c.Wait()
+				}
+				mu.Unlock()
+			})
+			s.Go("waker", func(a *schedtest.Actor) {
+				if !flag.Load() {
+					mu.Lock()
+				} else if !mu.TryLock() {
+					a.Fatal("held")
+				}
+				done = true
+				c.Signal()
+				mu.Unlock()
+			})
+		}},
 		{name: "two waiters on an RWMutex", setup: func(s *schedtest.Scenario) {
 			var mu sync.RWMutex
 			twoWaiters(s, &mu, &mu, 1)
@@ -55,9 +255,49 @@ func TestLitmus(t *testing.T) {
 			l := new(spinLock)
 			twoWaiters(s, l, l, 1)
 		}},
+
+		{name: "AfterFunc then close", failure: "open", setup: func(s *schedtest.Scenario) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			ch := make(chan int)
+			s.Go("", func(a *schedtest.Actor) {
+				context.AfterFunc(ctx, func() {
+					if !isClosed(ch) {
+						panic("open")
+					}
+				})
+				close(ch)
+			})
+		}},
+		{name: "zero timer then close", failure: "open", setup: func(s *schedtest.Scenario) {
+			ch := make(chan int)
+			s.Go("", func(*schedtest.Actor) {
+				time.AfterFunc(0, func() {
+					if !isClosed(ch) {
+						panic("open")
+					}
+				})
+				close(ch)
+			})
+		}},
+		{name: "timer reset to zero then close", failure: "open", setup: func(s *schedtest.Scenario) {
+			ch := make(chan int)
+			tm := time.NewTimer(time.Hour)
+			tm.Stop()
+			s.Go("reset", func(*schedtest.Actor) {
+				tm.Reset(0)
+				close(ch)
+			})
+			s.Go("wait", func(a *schedtest.Actor) {
+				<-tm.C
+				if !isClosed(ch) {
+					a.Fatal("open")
+				}
+			})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := schedtest.Compile(tc.setup)
+			m, err := tc.config.Compile(tc.setup)
 			if err != nil {
 				t.Fatal(err)
 			}

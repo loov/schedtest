@@ -113,6 +113,7 @@ func (v *Executor) stopFunc(fn int64) bool {
 // stopContext removes a cancellation callback and reports whether it was still
 // pending.
 func (v *Executor) stopContext(fn int64) int64 {
+	v.act()
 	tm := &v.timers[v.values[fn][1]]
 	pending := tm.callback != 0
 	*tm = timer{}

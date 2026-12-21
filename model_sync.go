@@ -38,7 +38,10 @@ func (s *image) ready(t *thread) bool {
 }
 
 // guard parks before a guarded operation and rejects attempts to block during
-// setup.
+// setup. Passing the guard does not count as an act. Nobody else can take
+// what the actor holds from then on, so the step could as well start later.
+// That includes WaitGroup.Wait, because Go requires a new Add to happen
+// after Wait returns.
 func (v *Executor) guard(addr int64, name string, guard int) bool {
 	if addr == 0 {
 		panic(nilDereference)
@@ -60,6 +63,7 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 			v.t.mutex = addr
 			return true
 		}
+		v.acted = false
 		return false
 	}
 	// An arrived writer that finds the lock free and no reader waiting
@@ -83,6 +87,7 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 		v.t.mutex = addr
 		return true
 	}
+	v.acted = false
 	return false
 }
 
@@ -166,7 +171,9 @@ func (v *Executor) add(addr, delta int64) {
 	if n < 0 {
 		panic(libraryPanic("sync: negative WaitGroup counter"))
 	}
-	v.acted = v.acted || n == 0
+	if n == 0 {
+		v.act()
+	}
 	v.Store(addr, n)
 }
 

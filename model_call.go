@@ -28,6 +28,10 @@ const (
 	needsPool
 	needsHolders
 	deferrable
+	// invisible marks a call that no other actor can observe or influence
+	// through synchronization, or that calls act itself when one can. See
+	// gap for what depends on it.
+	invisible
 )
 
 // intrinsics lists the library and schedtest calls that Executor.call
@@ -36,85 +40,85 @@ const (
 // interprets or rejects every other call at load. TestIntrinsicTable
 // checks that call handles each entry.
 var intrinsics = map[string]intrinsicUse{
-	"runtime.Gosched":        0,
-	"runtime.Goexit":         0,
-	"contract.check":         0,
-	"contract.unwinding":     0,
-	"contract.begin":         0,
-	"contract.end":           0,
-	"contract.Held":          needsHolders,
-	"contract.RHeld":         needsHolders,
-	"contract.MutexLocked":   0,
-	"contract.RWMutexLocked": 0,
-	"contract.Readers":       0,
-	"contract.Count":         0,
-	"contract.Done":          0,
-	"contract.Waiters":       needsWaiters,
+	"runtime.Gosched":        invisible,
+	"runtime.Goexit":         invisible,
+	"contract.check":         invisible,
+	"contract.unwinding":     invisible,
+	"contract.begin":         invisible,
+	"contract.end":           invisible,
+	"contract.Held":          needsHolders | invisible,
+	"contract.RHeld":         needsHolders | invisible,
+	"contract.MutexLocked":   invisible,
+	"contract.RWMutexLocked": invisible,
+	"contract.Readers":       invisible,
+	"contract.Count":         invisible,
+	"contract.Done":          invisible,
+	"contract.Waiters":       needsWaiters | invisible,
 	"libmodel.yield":         0,
 	"libmodel.condJoin":      0,
 	"libmodel.condPark":      0,
-	"testing.common.Helper":  0,
-	"testing.common.Fatal":   0,
-	"testing.common.Fatalf":  0,
-	"testing.common.Error":   0,
-	"testing.common.Errorf":  0,
-	"schedtest.Actor.Fatal":  0,
-	"schedtest.Actor.Fatalf": 0,
+	"testing.common.Helper":  invisible,
+	"testing.common.Fatal":   invisible,
+	"testing.common.Fatalf":  invisible,
+	"testing.common.Error":   invisible,
+	"testing.common.Errorf":  invisible,
+	"schedtest.Actor.Fatal":  invisible,
+	"schedtest.Actor.Fatalf": invisible,
 
-	"sync.Pool.Put":              needsPool | needsBacking,
-	"sync.Pool.Get":              needsPool | needsBacking,
+	"sync.Pool.Put":              needsPool | needsBacking | invisible,
+	"sync.Pool.Get":              needsPool | needsBacking | invisible,
 	"schedtest.Scenario.Waiters": needsWaiters,
 	"schedtest.Scenario.Can":     needsProbes,
 
 	"sync.WaitGroup.Go":     needsGuard,
-	"sync.WaitGroup.Add":    needsGuard,
-	"sync.WaitGroup.Done":   needsGuard | deferrable,
-	"sync.WaitGroup.Wait":   needsGuard,
-	"sync.Once.Do":          needsGuard,
-	"sync.RWMutex.RLock":    needsGuard,
-	"sync.RWMutex.Lock":     needsGuard,
+	"sync.WaitGroup.Add":    needsGuard | invisible,
+	"sync.WaitGroup.Done":   needsGuard | deferrable | invisible,
+	"sync.WaitGroup.Wait":   needsGuard | invisible,
+	"sync.Once.Do":          needsGuard | invisible,
+	"sync.RWMutex.RLock":    needsGuard | invisible,
+	"sync.RWMutex.Lock":     needsGuard | invisible,
 	"sync.RWMutex.RUnlock":  needsGuard | deferrable,
 	"sync.RWMutex.Unlock":   needsGuard | deferrable,
 	"sync.RWMutex.TryLock":  needsGuard | needsTryLocks,
 	"sync.RWMutex.TryRLock": needsGuard | needsTryLocks,
 	"sync.Mutex.TryLock":    needsTryLocks,
-	"sync.Mutex.Lock":       deferrable,
+	"sync.Mutex.Lock":       deferrable | invisible,
 	"sync.Mutex.Unlock":     deferrable,
-	"sync.NewCond":          0,
-	"sync.Cond.Wait":        0,
+	"sync.NewCond":          invisible,
+	"sync.Cond.Wait":        invisible,
 	"sync.Cond.Broadcast":   0,
 	"sync.Cond.Signal":      0,
 
-	"syscall.Errno.Error":    needsBacking,
-	"slices.Grow":            needsBacking,
-	"slices.Contains":        0,
-	"strconv.Itoa":           0,
-	"strconv.FormatBool":     0,
-	"trace.IsEnabled":        needsBacking,
-	"trace.NewTask":          needsBacking,
-	"trace.End":              needsBacking | deferrable,
-	"errors.New":             needsBacking,
-	"errors.Join":            needsBacking,
-	"errors.Unwrap":          needsBacking,
-	"errors.Is":              needsBacking,
-	"errors.As":              needsBacking,
-	"libmodel.errorChildren": 0,
-	"libmodel.assignError":   0,
-	"libmodel.sameError":     0,
-	"libmodel.errorf":        needsBacking,
-	"fmt.Errorf":             needsBacking,
-	"fmt.Sprintf":            0,
-	"fmt.Sprint":             0,
-	"fmt.Sprintln":           0,
+	"syscall.Errno.Error":    needsBacking | invisible,
+	"slices.Grow":            needsBacking | invisible,
+	"slices.Contains":        invisible,
+	"strconv.Itoa":           invisible,
+	"strconv.FormatBool":     invisible,
+	"trace.IsEnabled":        needsBacking | invisible,
+	"trace.NewTask":          needsBacking | invisible,
+	"trace.End":              needsBacking | deferrable | invisible,
+	"errors.New":             needsBacking | invisible,
+	"errors.Join":            needsBacking | invisible,
+	"errors.Unwrap":          needsBacking | invisible,
+	"errors.Is":              needsBacking | invisible,
+	"errors.As":              needsBacking | invisible,
+	"libmodel.errorChildren": invisible,
+	"libmodel.assignError":   invisible,
+	"libmodel.sameError":     invisible,
+	"libmodel.errorf":        needsBacking | invisible,
+	"fmt.Errorf":             needsBacking | invisible,
+	"fmt.Sprintf":            invisible,
+	"fmt.Sprint":             invisible,
+	"fmt.Sprintln":           invisible,
 
-	"context.Background":        needsBacking | needsGuard | needsContexts,
-	"context.TODO":              needsBacking | needsGuard | needsContexts,
-	"context.WithValue":         needsBacking | needsGuard | needsContexts,
-	"context.WithoutCancel":     needsBacking | needsGuard | needsContexts,
+	"context.Background":        needsBacking | needsGuard | needsContexts | invisible,
+	"context.TODO":              needsBacking | needsGuard | needsContexts | invisible,
+	"context.WithValue":         needsBacking | needsGuard | needsContexts | invisible,
+	"context.WithoutCancel":     needsBacking | needsGuard | needsContexts | invisible,
 	"context.AfterFunc":         needsBacking | needsGuard | needsContexts,
-	"context.Cause":             needsBacking | needsGuard | needsContexts,
-	"context.WithCancel":        needsBacking | needsGuard | needsContexts,
-	"context.WithCancelCause":   needsBacking | needsGuard | needsContexts,
+	"context.Cause":             needsBacking | needsGuard | needsContexts | invisible,
+	"context.WithCancel":        needsBacking | needsGuard | needsContexts | invisible,
+	"context.WithCancelCause":   needsBacking | needsGuard | needsContexts | invisible,
 	"context.WithTimeout":       needsBacking | needsGuard | needsContexts | needsClock,
 	"context.WithTimeoutCause":  needsBacking | needsGuard | needsContexts | needsClock,
 	"context.WithDeadline":      needsBacking | needsGuard | needsContexts | needsClock,
@@ -126,22 +130,22 @@ var intrinsics = map[string]intrinsicUse{
 	"time.Tick":         needsBacking | needsGuard | needsClock,
 	"time.Ticker.Reset": needsBacking | needsGuard | needsClock,
 	"time.Ticker.Stop":  needsBacking | needsGuard | needsClock | deferrable,
-	"time.Sleep":        needsClock,
+	"time.Sleep":        needsClock | invisible,
 	"time.AfterFunc":    needsClock,
 	"time.Now":          0,
 	"time.Since":        0,
 	"time.Until":        0,
-	"time.Time.Before":  0,
-	"time.Time.After":   0,
-	"time.Time.Equal":   0,
-	"time.Time.Compare": 0,
-	"time.Time.Sub":     0,
-	"time.Time.Add":     0,
+	"time.Time.Before":  invisible,
+	"time.Time.After":   invisible,
+	"time.Time.Equal":   invisible,
+	"time.Time.Compare": invisible,
+	"time.Time.Sub":     invisible,
+	"time.Time.Add":     invisible,
 
-	"time.Duration.Nanoseconds":  0,
-	"time.Duration.Microseconds": 0,
-	"time.Duration.Milliseconds": 0,
-	"time.Time.IsZero":           0,
+	"time.Duration.Nanoseconds":  invisible,
+	"time.Duration.Microseconds": invisible,
+	"time.Duration.Milliseconds": invisible,
+	"time.Time.IsZero":           invisible,
 	"time.Timer.Reset":           0,
 	"time.Timer.Stop":            deferrable,
 
@@ -158,10 +162,10 @@ var intrinsics = map[string]intrinsicUse{
 	"schedtest.Scenario.LeadsTo":    0,
 	"schedtest.History.Begin":       0,
 	"schedtest.History.End":         0,
-	"schedtest.Actor.Index":         0,
-	"schedtest.Actor.Step":          0,
-	"schedtest.Actor.Choose":        0,
-	"schedtest.Actor.ChooseNamed":   0,
+	"schedtest.Actor.Index":         invisible,
+	"schedtest.Actor.Step":          invisible,
+	"schedtest.Actor.Choose":        invisible,
+	"schedtest.Actor.ChooseNamed":   invisible,
 }
 
 // intrinsic returns the model's operation name for a function that the
@@ -172,6 +176,15 @@ func intrinsic(fn *ssa.Function) string {
 		return name
 	}
 	return ""
+}
+
+// intrinsicUses returns the uses of an operation. The bits and strings
+// families only compute a result.
+func intrinsicUses(name string) intrinsicUse {
+	if strings.HasPrefix(name, "bits.") || stringFunctions[name] != nil {
+		return invisible
+	}
+	return intrinsics[name]
 }
 
 // intrinsicName spells a recognized Go function the way the model names
@@ -391,6 +404,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 				return 0
 			}
 			if name == "len" {
+				v.act()
 				return v.Load(a + 2)
 			}
 			return v.Load(a)
@@ -501,9 +515,14 @@ func (v *Executor) lock(addr int64) bool {
 		if v.Load(addr) != 0 {
 			return true
 		}
-	} else if !v.setup && v.park("lock", 1) {
-		v.t.mutex = addr
-		return true
+	} else if !v.setup {
+		if v.park("lock", 1) {
+			v.t.mutex = addr
+			return true
+		}
+		// Only a failed attempt or a lock state in a contract shows the
+		// acquisition to others, see holdTried.
+		v.acted = false
 	}
 	if v.Load(addr) != 0 {
 		panic("mutex already locked")
@@ -550,7 +569,8 @@ func (v *Executor) endContract(holds bool) {
 }
 
 // park offers n choices on first entry and lets the instruction proceed on
-// resume.
+// resume. The operation it guards then counts as an act. A caller that
+// knows better clears acted, which holds nothing else yet.
 func (v *Executor) park(label string, n int) bool {
 	if v.probe {
 		panic(limitation("unsupported scheduling point in Can: " + label))
@@ -565,7 +585,7 @@ func (v *Executor) park(label string, n int) bool {
 		if label != v.resumes {
 			panic(limitation("internal error: " + label + " resumed from " + v.resumes))
 		}
-		v.resuming = false
+		v.resuming, v.acted = false, true
 		return false
 	}
 	v.t.gate = label
@@ -573,13 +593,28 @@ func (v *Executor) park(label string, n int) bool {
 	return true
 }
 
-// gap parks before an operation that wakes other actors, if the step has
-// already done something they can observe. Go can preempt the actor between
-// the two, so another actor can see the first and miss the second. Without
-// an earlier act, the schedule that delays the whole step covers the gap.
-// Cond.Wait runs Unlock with the actor on the wait list and never parks.
+// act records that the step did something another actor can observe, or
+// observed something another actor can change. Checks and contracts run
+// between two steps and leave no trace of their own.
+func (v *Executor) act() {
+	if !v.check {
+		v.acted = true
+	}
+}
+
+// gap parks before an operation that other actors can observe, if the step
+// has already acted. Go can preempt the actor between the two, so another
+// actor can see the first act and miss the second, or change what the
+// first one read. Without an earlier act, the schedule that delays the
+// whole step covers the gap. Cond.Wait runs Unlock with the actor on the
+// wait list and never parks. The next step runs the instruction from the
+// start, with nothing done before it.
 func (v *Executor) gap(label string) bool {
-	return (v.acted || v.resuming) && !v.setup && !v.check && !v.probe && v.t.cond == 0 && v.park(label, 1)
+	if !v.acted || v.setup || v.check || v.probe || v.t.cond != 0 {
+		return false
+	}
+	v.t.gate, v.t.variants = label, delivered
+	return true
 }
 
 // unlockGap is the gap before a release. Only TryLock and TryRLock can
@@ -622,6 +657,11 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 	if addr == 0 {
 		panic(nilDereference)
 	}
+	// Without the gap, an actor that decides to wait is on the list before
+	// anyone can notify too early.
+	if kind == wait && v.gap("wait") {
+		return true
+	}
 	if v.tracking != nil {
 		// Waiting and notifying both change the waiter set.
 		v.tracking.Write |= resourceBit(addr)
@@ -643,6 +683,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 			v.t.mutex, v.t.cond = mu, addr
 			return true
 		}
+		v.acted = false
 		v.note("lock", mu)
 		v.Store(mu, 1)
 		v.hold(mu)
@@ -657,6 +698,8 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 	} else {
 		v.note("broadcast", addr)
 	}
+	// This counts without a waiter too. One can join right after it.
+	v.act()
 	// A notification reads and updates other continuations.
 	if v.work != nil {
 		v.work.record = nil
@@ -675,7 +718,6 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		if v.log != nil {
 			v.log.wake(id)
 		}
-		v.acted = true
 		v.actors[id].cond = 0
 		if kind == signal {
 			break
@@ -689,7 +731,11 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 func (v *Executor) call(i *ssa.Call) bool {
 	c := &i.Call
 	f := v.t.top()
+	invisibly := true
 	done := func(x int64) bool {
+		if !invisibly {
+			v.act()
+		}
 		f.regs[f.ops[f.pc].dst] = x
 		f.pc++
 		return false
@@ -752,6 +798,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.violation = true
 		return true
 	}
+	invisibly = f.ops[f.pc].use&invisible != 0
 	var buf [6]int64
 	a := v.arguments(buf[:0], c.Args)
 	switch name {
@@ -1112,6 +1159,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if v.park(v.text[a[1]], n) {
 			return true
 		}
+		v.acted = false
 		if len(a) == 3 {
 			return done(v.variant)
 		}
@@ -1120,6 +1168,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if !v.setup && v.park("yield", 1) {
 			return true
 		}
+		v.acted = false
 		return done(0)
 	case "runtime.Goexit":
 		if v.setup || v.check || v.probe {
@@ -1135,15 +1184,17 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if !v.setup && !v.check && !v.probe && v.park(v.text[a[0]], 1) {
 			return true
 		}
-		v.acted = v.text[a[0]] != "sync.Map.Load" && v.text[a[0]] != "sync.Map.Range"
 		return done(0)
 	case "time.Sleep":
 		if v.tracking != nil {
 			v.tracking.Write |= clockBit
 		}
-		if a[0] > 0 && v.park("wake", 1) {
-			v.t.wake = v.deadline(a[0])
-			return true
+		if a[0] > 0 {
+			if v.park("wake", 1) {
+				v.t.wake = v.deadline(a[0])
+				return true
+			}
+			v.acted = false
 		}
 	case "sync.WaitGroup.Go":
 		v.add(a[0], 1)
@@ -1241,7 +1292,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if v.check {
 			panic("condition operation in read-only check")
 		}
-		if v.probe {
+		if v.probe || v.gap("wait") {
 			return true
 		}
 		if v.tracking != nil {
