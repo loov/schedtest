@@ -99,6 +99,21 @@ type (
 // anyBox is comparable, but its field can hold an uncomparable value.
 type anyBox struct{ v any }
 
+// nilPanic recovers from panic(nil), whose text depends on the Go version.
+func nilPanic(s *schedtest.Scenario, want string) {
+	s.Go("", func(a *schedtest.Actor) {
+		panicProgram(a, "runtime "+want, func() { panic(nil) })
+	})
+}
+
+func TestNilPanic(t *testing.T) {
+	m, err := schedtest.CompileCase(new(runtime.PanicNilError).Error(), nilPanic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}
+
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
 // Go's behavior itself and calls Fatal when it sees anything else, so
