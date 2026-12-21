@@ -227,7 +227,7 @@ func (p *program) onceType(f *types.Var) string {
 	for k := range results.Len() {
 		t := results.At(k).Type()
 		if !sharedType(t) {
-			p.fail(p.onces[f.Name()].fn, "OnceValue results must be int, bool or string values")
+			p.fail(p.onces[f.Name()].fn, "OnceValue results must be integers, booleans, strings, or structs and arrays of them")
 		}
 		args[k] = p.valueName(t)
 	}
