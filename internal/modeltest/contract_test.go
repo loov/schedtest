@@ -968,3 +968,25 @@ func TestContractGeneric(t *testing.T) {
 		s.Go("a", func(*schedtest.Actor) { repeat(1, -1) })
 	}, "repeat requires n >= 0, called from contract_test.go")
 }
+
+// TestContractKinds names the kind of contract that failed.
+func TestContractKinds(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { repeat(1, -1) })
+	}, ": requires failed at contract_test.go:")
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { clamp(-1) })
+	}, ": ensures failed at contract_test.go:47: clamp ensures v >= 0")
+	checkRun(t, func(s *schedtest.Scenario) {
+		q := &boundedQueue{}
+		s.Go("a", func(*schedtest.Actor) { q.take() })
+	}, ": assert failed at contract_test.go:")
+	checkRun(t, func(s *schedtest.Scenario) {
+		var p twins
+		s.Go("a", func(*schedtest.Actor) { p.a++ })
+	}, ": invariant failed at contract_test.go:")
+	checkRun(t, func(s *schedtest.Scenario) {
+		a, b := &account{id: 1}, &account{id: 2}
+		s.Go("a", func(*schedtest.Actor) { moveUnordered(b, a, 1) })
+	}, ": lock order failed at lockorder_test.go:46: took modeltest.account.mu")
+}

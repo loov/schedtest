@@ -143,6 +143,9 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 		if err != nil {
 			return "", nil, err
 		}
+		if kind != "invariant" {
+			msg = kind + " failed at " + msg
+		}
 		stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t);", at(cm.Slash), at(start), code, strconv.Quote(msg), kind == "requires")
 		if kind == "requires" || kind == "assert" {
 			stmt = fmt.Sprintf("%sif schedtest_contractBegin() { %s };", at(cm.Slash), stmt)
