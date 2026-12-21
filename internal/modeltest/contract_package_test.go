@@ -50,3 +50,16 @@ func TestEnsuresGuardedElsewhere(t *testing.T) {
 		t.Fatalf("want %q, got %v", want, err)
 	}
 }
+
+// TestLockOrderPackage takes the locks of an imported package that no
+// scenario calls into.
+func TestLockOrderPackage(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		var first contract.First
+		var second contract.Second
+		s.Go("a", func(*schedtest.Actor) {
+			second.Mu.Lock()
+			first.Mu.Lock()
+		})
+	}, "took contract.First.Mu while holding contract.Second.Mu, but the lock order at locks.go:5")
+}
