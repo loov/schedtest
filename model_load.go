@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
@@ -189,37 +188,21 @@ var sourceLibrary = map[string]bool{
 	"golang.org/x/sync/semaphore": true,
 }
 
-// libraryFiles caches the source files of sourceLibrary packages, which
-// stay the same for the whole process.
-var libraryFiles sync.Map // import path → []string
-
-// librarySource lists the files of a standard package selected by the
-// build flags of the running binary or tool.
-func librarySource(build gosource.Build, dir, path string) ([]string, error) {
-	if files, ok := libraryFiles.Load(path); ok {
-		return files.([]string), nil
-	}
-	meta, err := build.Resolve(dir, path)
-	if err != nil {
-		return nil, err
-	}
-	var paths []string
-	for _, file := range meta.GoFiles {
-		paths = append(paths, filepath.Join(meta.Dir, file))
-	}
-	libraryFiles.Store(path, paths)
-	return paths, nil
-}
-
 // Import resolves an import in the same type universe as the scenario.
 func (l *loader) Import(path string) (*types.Package, error) {
 	if pkg := l.local[path]; pkg != nil {
 		return pkg.Pkg, nil
 	}
 	if sourceLibrary[path] {
-		paths, err := librarySource(l.build, l.dir, path)
+		// The importer's go list call covered this dependency, so this does
+		// not start another one.
+		meta, err := l.build.Resolve(l.dir, path)
 		if err != nil {
 			return nil, err
+		}
+		var paths []string
+		for _, file := range meta.GoFiles {
+			paths = append(paths, filepath.Join(meta.Dir, file))
 		}
 		pkg, err := l.check(path, paths, nil)
 		if err != nil {
