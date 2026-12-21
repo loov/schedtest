@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -108,6 +109,42 @@ func TestCondLockers(t *testing.T) {
 					t.Fatalf("expected a deadlock, got %v", err)
 				}
 			}
+		})
+	}
+}
+
+// TestLockerLoads locks through an interface in a program that nothing else
+// has analyzed yet, so the wrappers for the sync methods have no bodies
+// before this call needs them.
+func TestLockerLoads(t *testing.T) {
+	src, err := os.ReadFile("locker_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"Mutex": func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			c := sync.NewCond(&mu)
+			s.Group("lock", 2, func(*schedtest.Actor) { c.L.Lock(); c.L.Unlock() })
+		},
+		"RWMutex": func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			c := sync.NewCond(&mu)
+			s.Group("lock", 2, func(*schedtest.Actor) { c.L.Lock(); c.L.Unlock() })
+		},
+		"Map": func(s *schedtest.Scenario) {
+			var m interface{ Store(key, value any) } = new(sync.Map)
+			s.Go("store", func(*schedtest.Actor) { m.Store(1, 2) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// A program with an overlay stays out of the package cache.
+			cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"locker_test.go": src}}
+			m, err := cfg.Compile(setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Search(t, schedtest.Options{})
 		})
 	}
 }

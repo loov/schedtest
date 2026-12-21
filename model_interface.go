@@ -79,7 +79,6 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 	}
 	sel := types.NewMethodSet(d.typ).Lookup(c.Method.Pkg(), c.Method.Name())
 	target := root.Prog.MethodValue(sel)
-	buildPackage(target)
 	// Only interface calls go through the wrapper. Direct calls to the
 	// same method stay intrinsics.
 	if impl := lockerMethod(target); impl != nil {
@@ -87,6 +86,7 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 	} else if impl := libModel(target); impl != nil {
 		target = impl
 	}
+	buildPackage(target)
 	d.methods[c.Method.Id()] = target
 	recv := d.typ
 	if ptr, ok := recv.(*types.Pointer); ok {
