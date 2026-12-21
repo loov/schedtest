@@ -3,6 +3,8 @@ package schedtest
 import (
 	"fmt"
 	"slices"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // history tracks synchronization during diagnostic replay. The heap stays in
@@ -19,6 +21,40 @@ type history struct {
 	waits    map[int]int
 	signals  map[int64]int
 	contract int // causes of the event before the running contract
+	olds     []oldRead
+}
+
+// oldRead holds the steps that explain an old value, which the function fn
+// saved at pc. The check that uses the value runs in the same frame or, for
+// ensures, in the one above it.
+type oldRead struct {
+	actor, depth, pc int
+	fn               *ssa.Function
+	causes           []int
+}
+
+// saveOld keeps the causes that the running contract found, which ends
+// without a verdict because it only saved an old value.
+func (h *history) saveOld(t *thread) {
+	id, depth, f := h.event.Choice.Actor, len(t.frames), t.top()
+	h.olds = slices.DeleteFunc(h.olds, func(o oldRead) bool {
+		return o.actor == id && (o.depth > depth || o.depth == depth && (o.fn != f.fn || o.pc == f.pc))
+	})
+	if causes := h.event.Causes[h.contract:]; len(causes) > 0 {
+		h.olds = append(h.olds, oldRead{id, depth, f.pc, f.fn, slices.Clone(causes)})
+	}
+}
+
+// explainOld adds the causes of the old values that a failed check of t can
+// have used.
+func (h *history) explainOld(t *thread) {
+	for _, o := range h.olds {
+		if n := len(t.frames); o.actor == h.event.Choice.Actor && o.depth <= n && o.depth >= n-1 && t.frames[o.depth-1].fn == o.fn {
+			for _, step := range o.causes {
+				h.after(step)
+			}
+		}
+	}
 }
 
 // resource names the object and field at addr for a synchronization trace.
