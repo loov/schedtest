@@ -4,11 +4,22 @@ package main
 
 import (
 	"log"
+	"strings"
 
 	"github.com/loov/schedtest"
 )
 
+// runs is set by main, so the model does not know its value.
+var runs int
+
 func main() {
+	runs = 1
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("write", func(*schedtest.Actor) { runs++ })
+	})
+	if err == nil || !strings.Contains(err.Error(), "unsupported mutable global loading/program.runs") {
+		log.Fatal("want a rejection of runs, got ", err)
+	}
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("read", func(*schedtest.Actor) {
 			if value() != 2 {

@@ -386,9 +386,10 @@ package-level mutex. The initial value must be the zero value of any
 type, a scalar constant, an empty map literal or a channel as above.
 Every run starts from that value. The model rejects the global when
 initialization helpers write it, or when a `Test`, `Benchmark`, `Fuzz`
-or `Example` function writes it outside a scenario, directly or through
-a helper, because the scenario would then start from a value the model
-does not know. Code that a function taking a `*schedtest.Scenario`
+or `Example` function, or `main` in a program that go test did not
+build, writes it outside a scenario, directly or through a helper,
+because the scenario would then start from a value the model does not
+know. Code that a function taking a `*schedtest.Scenario`
 runs counts as part of a scenario.
 
 The same holds for the contents of a map or channel. Adding a registry

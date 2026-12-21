@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+	"testing"
 	"unicode"
 	"unicode/utf8"
 
@@ -249,7 +250,7 @@ func readsContent(x ssa.Value, seen map[ssa.Value]bool) bool {
 }
 
 // testCode returns the functions that test, benchmark, fuzz and example
-// functions in scope can run outside a scenario: everything they name, the
+// functions in scope, or main in a program, can run outside a scenario: everything they name, the
 // methods of the values they convert to interfaces, and those methods of
 // values boxed by initialization that they can call, except functions that
 // take a *Scenario and what only those name.
@@ -270,8 +271,12 @@ func (a *analysis) testCode(s *initScope) []*ssa.Function {
 
 // testEntry reports whether the go test runner can call a top-level
 // function. It applies the rule of go test, which accepts TestFill and
-// Test_fill in a test file, but not Testdata.
+// Test_fill in a test file, but not Testdata. In a binary that go test did
+// not build, only main runs.
 func testEntry(fn *ssa.Function) bool {
+	if !testing.Testing() {
+		return fn.Name() == "main" && fn.Pkg.Pkg.Name() == "main"
+	}
 	file := fn.Prog.Fset.File(fn.Pos())
 	if file == nil || !strings.HasSuffix(file.Name(), "_test.go") {
 		return false
