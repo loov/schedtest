@@ -56,12 +56,19 @@ method or scenario. The helpers are private to the test package.
 `schedgen` defaults to `-in . -tests -out schedtest_gen_test.go`. It reads
 the active Go files and same-package tests selected by `go list`, excluding
 the output. Set build flags through the environment, for example
-`GOFLAGS=-tags=integration`. Package mode requires pure Go. Use `-explain` to check support
-without writing files. An unknown `//schedtest:` name, or a directive in a
-place where nothing reads it, is an error. `-explain` excludes the same output file, so a stale
-`schedtest_gen_test.go` does not affect the report. `schedtest explain .` prints the same report, and
+`GOFLAGS=-tags=integration`. Package mode requires pure Go. An unknown
+`//schedtest:` name, or a directive in a place where nothing reads it, is
+an error. Use `-tests=false` to exclude tests from the input.
+
+The output repeats the build constraint of the files that hold the
+directives, from their `//go:build` line and names such as
+`queue_linux_test.go`. These files must share one constraint.
+
+Use `-explain` to check support without writing files. It excludes the
+same output file, so a stale `schedtest_gen_test.go` does not affect the
+report. `schedtest explain .` prints the same report, and
 `schedtest explain -native Queue .` checks the methods a [native
-wrapper](#wrap-a-native-method) would cover. Use `-tests=false` to exclude tests from the input.
+wrapper](#wrap-a-native-method) would cover.
 
 ## Compile a scenario
 
