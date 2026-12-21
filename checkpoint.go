@@ -280,13 +280,14 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 		known := false
 		if !resume {
 			c.stats.Steps++
-			if c.opts.Coverage {
-				// Count every variant of a wide entry under the
-				// entry that order reads.
-				c.Hits[c.coverageKey(state, a.Choice)]++
-			}
 			if err := c.machine.checkStep(state, choice, next); err != nil {
 				return false, err
+			}
+			if c.opts.Coverage {
+				// Count every variant of a wide entry under the
+				// entry that order reads. A step that MaxBytes
+				// stopped runs again after resuming, so it counts then.
+				c.Hits[c.coverageKey(state, a.Choice)]++
 			}
 			key := c.key(&next, choice.Actor)
 			known = dominated(c.Seen, key, cost) && !c.opts.Exhaustive
