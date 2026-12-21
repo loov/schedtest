@@ -178,7 +178,8 @@ func TestRecordingStandsAside(t *testing.T) {
 
 // TestRevisitSkipsExplored checks that partial order runs each choice of a
 // state once, even if a later visit has fewer sleeping actors. A repeated
-// step costs time without changing the states a search reaches.
+// step costs time without changing the states a search reaches. With 64
+// actors the actor sets have no bit for the clock.
 func TestRevisitSkipsExplored(t *testing.T) {
 	type step struct {
 		state  randomState
@@ -189,24 +190,37 @@ func TestRevisitSkipsExplored(t *testing.T) {
 		if p.probes {
 			continue // a probe runs steps in both orders
 		}
-		for _, workers := range []int{1, 3} {
+		for _, tt := range []struct{ workers, actors int }{{1, 3}, {3, 3}, {1, 64}} {
 			var mu sync.Mutex
 			steps := map[step]int{}
 			m := p.machine()
-			resume := m.Resume
+			resume, offer, access := m.Resume, m.Offer, m.Access
+			m.Actors = tt.actors
+			m.Offer = func(s randomState, i int) (string, int) {
+				if i >= 3 {
+					return "", 0
+				}
+				return offer(s, i)
+			}
+			m.Access = func(s randomState, i int) Access {
+				if i >= 3 {
+					return Access{}
+				}
+				return access(s, i)
+			}
 			m.Resume = func(s randomState, c Choice) randomState {
 				mu.Lock()
 				defer mu.Unlock()
 				steps[step{s, c}]++
 				return resume(s, c)
 			}
-			if _, err := m.Explore(Options{Reduction: ReductionPartialOrder, Workers: workers}); err != nil {
+			if _, err := m.Explore(Options{Reduction: ReductionPartialOrder, Workers: tt.workers}); err != nil {
 				t.Fatal(err)
 			}
 			for at, n := range steps {
 				// The initial state counts as new when a step returns to it.
 				if n > 1 && at.state != m.Initial {
-					t.Fatalf("seed %d, %d workers: ran %v from %+v %d times", seed, workers, at.choice, at.state, n)
+					t.Fatalf("seed %d, %+v: ran %v from %+v %d times", seed, tt, at.choice, at.state, n)
 				}
 			}
 		}
