@@ -1,15 +1,20 @@
 package schedtest
 
 import (
+	"bytes"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 )
 
 // TestReplayOwnFailure feeds the schedule of each failing mode back
-// through the options that found it, as -schedtest.replay does. It must
-// fail the same way.
+// through the options that found it, as -schedtest.replay does, and through
+// the options of the generated regression. Both must fail the same way.
 func TestReplayOwnFailure(t *testing.T) {
 	lanes, err := Compile(func(s *Scenario) {
 		slots := make([]int, 2)
@@ -137,7 +142,8 @@ func replayModes[S comparable](t *testing.T, machine string, m Machine[S], modes
 	}
 }
 
-// replayMode finds a failure and replays it with the flag.
+// replayMode finds a failure and replays it with the flag and with the
+// options of its regression.
 func replayMode(t *testing.T, explore func(Options) (Stats, error), o Options) {
 	_, err := explore(o)
 	f, ok := errors.AsType[*Failure](err)
@@ -151,5 +157,76 @@ func replayMode(t *testing.T, explore func(Options) (Stats, error), o Options) {
 	*replayFlag = previous
 	if !f.Matches(err) || !st.Replayed {
 		t.Errorf("replay with %q: %v\nwant %v", Schedule(f.Reproducer()), err, f)
+	}
+	var source bytes.Buffer
+	if err := f.WriteRegression(&source, "demo", "TestFound", "newPlan"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := explore(regressionOptions(t, source.String())); !f.Matches(err) || !st.Replayed {
+		t.Errorf("regression: %v\nwant %v\n%s", err, f, source.String())
+	}
+}
+
+// regressionOptions reads the options that a generated test passes. It
+// fails on an option it does not know.
+func regressionOptions(t *testing.T, source string) (o Options) {
+	t.Helper()
+	file, err := parser.ParseFile(token.NewFileSet(), "found_test.go", source, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(name string, value ast.Expr) {
+		switch name {
+		case "Schedule":
+			o.Schedule, err = strconv.Unquote(value.(*ast.BasicLit).Value)
+		case "MaxSteps":
+			o.MaxSteps, err = strconv.Atoi(value.(*ast.BasicLit).Value)
+		case "Stutter":
+			o.Stutter = value.(*ast.Ident).Name == "true"
+		case "WeakFair":
+			o.WeakFair = value.(*ast.Ident).Name == "true"
+		default:
+			t.Fatalf("unknown option %s in\n%s", name, source)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.KeyValueExpr:
+			set(n.Key.(*ast.Ident).Name, n.Value)
+		case *ast.AssignStmt:
+			if field, ok := n.Lhs[0].(*ast.SelectorExpr); ok {
+				set(field.Sel.Name, n.Rhs[0])
+			}
+		}
+		return true
+	})
+	return o
+}
+
+// TestRegressionFairActions checks that a failure that depends on a
+// FairActions callback is not written as a test without it.
+func TestRegressionFairActions(t *testing.T) {
+	m := twoWriters()
+	m.Eventually = func([2]int) bool { return false }
+	fair := Options{FairActions: []Action{func(c Choice) bool { return c.Actor == 0 }}}
+	_, err := m.Explore(fair)
+	f, ok := errors.AsType[*Failure](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	if err := f.WriteRegression(new(bytes.Buffer), "demo", "TestFound", "newPlan"); err == nil {
+		t.Error("dropped FairActions")
+	}
+	// A violation does not depend on fairness.
+	m.Check = func([2]int) error { return Violation("bad") }
+	_, err = m.Explore(fair)
+	if f, ok = errors.AsType[*Failure](err); !ok {
+		t.Fatal(err)
+	}
+	if err := f.WriteRegression(new(bytes.Buffer), "demo", "TestFound", "newPlan"); err != nil {
+		t.Error(err)
 	}
 }

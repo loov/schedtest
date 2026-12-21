@@ -202,7 +202,9 @@ Use `Cause` to inspect the underlying error. See
   where the actor waited and the last signal or broadcast.
 - `failure.WriteRegression(w, "race", "TestLostHit", "newPageHits")`
   writes a test for a new `_test.go` file. The zero-argument constructor
-  must recreate the inputs and checks.
+  must recreate the inputs and checks. The test repeats `Stutter` and
+  `WeakFair`. A progress failure found with `FairActions` returns an
+  error, because the callbacks cannot be written out.
 - `failure.WriteScenario(w, "race", "TestLostHit", "PageHits", cfg)`
   writes a test for a package-level scenario. It embeds the model
   settings and reduced schedule. For a script failure it writes the

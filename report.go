@@ -89,6 +89,8 @@ type Failure struct {
 	Cause         error
 	Path, Shorter []Choice
 	Details       string
+	// These options decide whether a path fails its progress conditions.
+	stutter, weakFair, customFair bool
 }
 
 // Unwrap exposes the cause for errors.Is and errors.As.
