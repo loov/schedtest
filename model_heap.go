@@ -67,6 +67,17 @@ type collector struct {
 	*traceBuffers
 	cursor    int
 	recording bool
+	visit     visitor
+}
+
+// visitor receives the address in a reference and the number of words the
+// reference covers. It returns the address to store instead.
+type visitor func(addr, size int64) int64
+
+// visitor returns a collector that passes each reference to visit instead of
+// moving objects, for code that inspects or renames references.
+func (s *image) visitor(visit visitor) *collector {
+	return &collector{image: s, traceBuffers: &s.trace, visit: visit}
 }
 
 // address relocates a pointer while preserving its offset within the object.
@@ -75,6 +86,9 @@ func (g *collector) address(addr int64) int64 {
 }
 
 func (g *collector) relocate(addr, words int64) int64 {
+	if g.visit != nil {
+		return g.visit(addr, 1)
+	}
 	if addr < g.fixedEnd || addr >= stackBase {
 		return addr
 	}
@@ -302,6 +316,9 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 				return g.boxed(x)
 			}
 		}
+		if g.visit != nil {
+			return g.visit(x, pointeeWidth(t))
+		}
 		return g.address(x)
 	case traceBox:
 		return g.boxed(x)
@@ -311,6 +328,17 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 		return g.packed(t.(*backing), x)
 	case traceSlice, traceSliceLen:
 		header := g.values[x]
+		if g.visit != nil {
+			n := header[1]
+			if n == 0 {
+				n = header[2]
+			}
+			if n == 0 {
+				return x
+			}
+			size := n * width(t.Underlying().(*types.Slice).Elem())
+			return g.pack(g.visit(header[0], size), header[1], header[2])
+		}
 		base := int64(-1)
 		if header[2] > 0 {
 			words := int64(-1)
@@ -324,6 +352,20 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 		return g.value(t, x)
 	}
 	return x
+}
+
+// pointeeWidth counts the words behind an address of type t. Handles such as
+// maps and channels point at one object, so any word of it identifies them.
+func pointeeWidth(t types.Type) int64 {
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return width(u.Elem())
+	case *types.Struct:
+		if n, ok := types.Unalias(t).(*types.Named); ok && isSpecial(t, "sync/atomic", "Pointer") {
+			return width(n.TypeArgs().At(0))
+		}
+	}
+	return 1
 }
 
 // A moving object has the same reference offsets on every collection.
@@ -370,6 +412,44 @@ func (g *collector) scan() {
 		for j := int64(0); j < obj.size; j += size {
 			start := g.forwarded[i] - g.fixedEnd + j
 			g.fields(layout.cells, g.data[start:])
+		}
+	}
+}
+
+// waits traces the addresses an actor waits on or holds.
+func (g *collector) waits(t *thread) {
+	t.join = g.address(t.join)
+	t.mutex = g.address(t.mutex)
+	t.cond = g.address(t.cond)
+	t.signal = g.address(t.signal)
+	if t.held != 0 {
+		held := slices.Clone(g.values[t.held])
+		for j, entry := range held {
+			if entry < 0 {
+				held[j] = -g.address(-entry)
+			} else {
+				held[j] = g.address(entry)
+			}
+		}
+		t.held = g.pack(held...)
+	}
+}
+
+// continuation traces the live registers, deferred calls and locals of a thread
+// whose frames the caller owns.
+func (g *collector) continuation(t *thread) {
+	for k, f := range t.frames {
+		for _, r := range g.registerRoots(&f) {
+			f.regs[r.addr] = g.word(r.kind, r.typ, f.regs[r.addr])
+		}
+		if f.unwind.panics() {
+			t.frames[k].panicValue = g.word(g.wordKind(anyType), anyType, f.panicValue)
+		}
+		for j, d := range f.defers {
+			f.defers[j] = g.deferred(d)
+		}
+		for _, local := range f.locals {
+			g.fields(g.program.traceLayout(local.elem).cells, t.stack[local.base:])
 		}
 	}
 }
@@ -490,6 +570,18 @@ func (p *program) appendRoots(dst []rootCell, base int64, t types.Type, count in
 	return dst
 }
 
+// setupRoots lists the setup words that can hold references.
+func (s *image) setupRoots() []rootCell {
+	roots := []rootCell{}
+	if s.contextRoot != 0 {
+		roots = append(roots, rootCell{s.contextRoot, traceAddress, opaque})
+	}
+	for _, obj := range s.objects[:s.fixed] {
+		roots = s.appendRoots(roots, obj.base, obj.elem, obj.size/width(obj.elem))
+	}
+	return roots
+}
+
 // collect compacts reachable allocations after setup and returns the resulting
 // layout ID.
 func (s *image) collect() int64 {
@@ -525,13 +617,7 @@ func (s *image) collect() int64 {
 	// Setup addresses never move. Visit only their reference cells
 	// and reserve space for the moving region before scanning it.
 	if s.roots == nil {
-		s.roots = []rootCell{}
-		if s.contextRoot != 0 {
-			s.roots = append(s.roots, rootCell{s.contextRoot, traceAddress, opaque})
-		}
-		for _, obj := range s.objects[:s.fixed] {
-			s.roots = s.appendRoots(s.roots, obj.base, obj.elem, obj.size/width(obj.elem))
-		}
+		s.roots = s.setupRoots()
 		s.rootMask = make([]bool, s.fixedEnd)
 		for _, root := range s.roots {
 			if root.addr < s.fixedEnd {
@@ -570,21 +656,7 @@ func (s *image) collect() int64 {
 			continue
 		}
 		t := &s.actors[i]
-		t.join = g.address(t.join)
-		t.mutex = g.address(t.mutex)
-		t.cond = g.address(t.cond)
-		t.signal = g.address(t.signal)
-		if t.held != 0 {
-			held := slices.Clone(s.values[t.held])
-			for j, entry := range held {
-				if entry < 0 {
-					held[j] = -g.address(-entry)
-				} else {
-					held[j] = g.address(entry)
-				}
-			}
-			t.held = s.pack(held...)
-		}
+		g.waits(t)
 		// Interned frames always contain the same pointer words. Trace
 		// their targets in order and unpack only if an address moves.
 		if actor.frameID != 0 {
@@ -604,20 +676,7 @@ func (s *image) collect() int64 {
 			g.recording = !seen
 			g.refs = g.refs[:0]
 		}
-		for k, f := range t.frames {
-			for _, r := range s.registerRoots(&f) {
-				f.regs[r.addr] = g.word(r.kind, r.typ, f.regs[r.addr])
-			}
-			if f.unwind.panics() {
-				t.frames[k].panicValue = g.word(s.wordKind(anyType), anyType, f.panicValue)
-			}
-			for j, d := range f.defers {
-				f.defers[j] = g.deferred(d)
-			}
-			for _, local := range f.locals {
-				g.fields(s.traceLayout(local.elem).cells, t.stack[local.base:])
-			}
-		}
+		g.continuation(t)
 		if actor.frameID != 0 {
 			if g.recording {
 				s.frameRefs[actor.frameID] = slices.Clone(g.refs)

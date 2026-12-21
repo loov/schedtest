@@ -23,6 +23,7 @@ type lanes struct {
 	columns  []object
 	frames   map[[2]int64]int64
 	classes  map[string]ModelState
+	laneRefs
 }
 
 // lanes associates a group of actors with their per-actor slices during setup.
@@ -263,39 +264,6 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 	return check(f.fn, regs)
 }
 
-// lane returns the lane whose column slot holds addr, or -1 for other
-// memory.
-func (l *lanes) lane(addr int64) int {
-	for _, c := range l.columns {
-		if addr >= c.base && addr < c.base+int64(l.n)*c.size {
-			return int((addr - c.base) / c.size)
-		}
-	}
-	return -1
-}
-
-// local maps an address in a column slot of lane index to the same offset
-// in lane zero, so equivalent lanes share a key. Other addresses are
-// returned unchanged.
-func (l *lanes) local(addr int64, index int) int64 {
-	for _, c := range l.columns {
-		if addr >= c.base && addr < c.base+int64(l.n)*c.size && (addr-c.base)/c.size == int64(index) {
-			return c.base + (addr-c.base)%c.size
-		}
-	}
-	return addr
-}
-
-// waitAddress maps the mutex, condition or signal an actor waits on like
-// local. One in another lane's slot would stay an absolute address that
-// does not move with the lanes, so it is a laneError.
-func (l *lanes) waitAddress(addr int64, index int) int64 {
-	if owner := l.lane(addr); owner >= 0 && owner != index {
-		panic(laneError(fmt.Sprintf("actor %d waits on another lane", index)))
-	}
-	return l.local(addr, index)
-}
-
 // laneError reports a Lanes declaration that the actors break at run time.
 // The search returns it as a configuration error instead of a failing
 // schedule, because the schedule is valid without symmetry.
@@ -305,11 +273,11 @@ func (e laneError) Error() string { return "schedtest: symmetry unavailable: Lan
 
 // relative encodes a suspended frame relative to its lane so equivalent actors
 // can share a key.
-func (p *program) relative(t thread, index int) int64 {
+func (s *image) relative(t *thread, index int) int64 {
 	if t.frameID == 0 {
 		return 0
 	}
-	l := p.indexed
+	l := s.indexed
 	k := [2]int64{t.frameID, int64(index)}
 	if id, ok := l.frames[k]; ok {
 		return id
@@ -317,55 +285,57 @@ func (p *program) relative(t thread, index int) int64 {
 	local := t.clone()
 	for _, f := range local.frames {
 		for _, i := range f.keep[f.pc].slots {
-			if typ, ptr := f.types[i].Underlying().(*types.Pointer); ptr {
-				if special(typ.Elem()) == "github.com/loov/schedtest.Actor" {
-					if f.regs[i] == int64(l.first+index+1) {
-						f.regs[i] = int64(l.first + 1)
-					}
-					continue
+			if typ, ptr := f.types[i].Underlying().(*types.Pointer); ptr && special(typ.Elem()) == "github.com/loov/schedtest.Actor" {
+				if f.regs[i] == int64(l.first+index+1) {
+					f.regs[i] = int64(l.first + 1)
 				}
-				x := f.regs[i]
-				if x != 0 && x == l.captures[index] {
-					f.regs[i] = l.captures[0]
-				}
-				if owner := l.lane(x); owner >= 0 {
-					if owner != index {
-						panic(laneError(fmt.Sprintf("actor %d points into another lane", index)))
-					}
-					f.regs[i] = l.local(x, index)
-				}
+				continue
 			}
 			if l.id != nil && types.Identical(f.types[i], l.id) {
 				if f.regs[i] != l.idBase+int64(index) {
-					panic(laneError(fmt.Sprintf("actor %d holds another actor's index", index)))
+					panic(laneError(fmt.Sprintf("actor %d holds another actor's index", l.first+index)))
 				}
 				f.regs[i] = 0
 			}
 		}
 	}
-	p.save(&local)
+	s.ownRefs(index).continuation(&local)
+	s.save(&local)
 	l.frames[k] = local.frameID
 	return local.frameID
+}
+
+// laneActor returns the identity of a lane's actor relative to its lane. A
+// mutex or condition in the actor's own slot moves with it.
+func (s *image) laneActor(index int) actorKey {
+	t := s.actors[s.indexed.first+index]
+	t.frameID = s.relative(&t, index)
+	if t.mutex|t.cond|t.signal|t.join|t.held != 0 {
+		s.ownRefs(index).waits(&t)
+	}
+	return t.key()
 }
 
 // laneKey combines a lane's continuation and private data into one identity.
 func (s *image) laneKey(index int) int64 {
 	l := s.indexed
-	t := s.actors[l.first+index]
 	var buf [24]int64
-	// A mutex or condition in the actor's own slot moves with it. Held
-	// locks keep absolute addresses, which can only keep lanes apart that
-	// symmetry would merge.
-	key := t.key()
-	key.frame = s.relative(t, index)
-	key.mutex = l.waitAddress(key.mutex, index)
-	key.cond = l.waitAddress(key.cond, index)
-	key.signal = l.waitAddress(key.signal, index)
-	actor := key.words()
+	actor := s.laneActor(index).words()
 	values := append(buf[:0], actor[:]...)
 	for _, column := range l.columns {
 		for j := range column.size {
 			values = append(values, s.load(column.base+int64(index)*column.size+j))
+		}
+	}
+	for _, c := range l.slotCells[index] {
+		x := &values[len(actor)+c.offset]
+		switch {
+		case *x == 0:
+		case c.foreign && *x == c.initial:
+			// Tell the address of another slot from a renamed one.
+			values = append(values, int64(c.offset))
+		default:
+			*x = s.ownRefs(index).word(c.kind, c.typ, *x)
 		}
 	}
 	return s.pack(values...)
@@ -412,6 +382,7 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 	if s.failure != "" {
 		return nil
 	}
+	s.checkLaneRefs()
 	if e != nil {
 		e.ids = e.ids[:0]
 	}
@@ -436,9 +407,9 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 	}
 	var memory [128]int64
 	shared := memory[:0]
-	for i, t := range s.actors {
+	for i := range s.actors {
 		if i < l.first || i >= l.first+l.n {
-			shared = append(shared, int64(s.actorID(&t)))
+			shared = append(shared, s.otherActor(i))
 		}
 	}
 	shared = append(shared, s.now)
@@ -475,6 +446,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		m.symmetryReason = "Lanes: " + reason
 		return
 	}
+	p.view(m.Initial).findLaneRefs()
 	m.Canonical = func(id ModelState) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
