@@ -153,7 +153,8 @@ func (p *program) lower(f *function) {
 			if r, found := f.slots[x]; found {
 				return int32(r)
 			}
-			if c, constant := x.(*ssa.Const); constant {
+			// Analysis accepts a float constant in a block that never runs.
+			if c, constant := x.(*ssa.Const); constant && !floating(c.Type()) {
 				f.literals = append(f.literals, p.constant(c))
 				return -int32(len(f.literals))
 			}
@@ -254,7 +255,7 @@ func (p *program) lower(f *function) {
 				}
 				break
 			}
-			if callee, ok := i.Call.Value.(*ssa.Function); ok && f.ops[pc].call == "" && len(callee.FreeVars) == 0 {
+			if callee, direct := i.Call.Value.(*ssa.Function); direct && f.ops[pc].call == "" && len(callee.FreeVars) == 0 {
 				call := directCall{fn: callee}
 				for _, a := range i.Call.Args {
 					call.args = append(call.args, arg(a))
