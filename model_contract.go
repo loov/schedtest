@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -215,7 +216,7 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, scope token.Po
 	prefix := len("//schedtest:" + kind)
 	start := cm.Slash + token.Pos(prefix+strings.Index(cm.Text[prefix:], expr))
 	parsed, err := parser.ParseExpr(expr)
-	if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
+	if list, ok := errors.AsType[scanner.ErrorList](err); ok && len(list) > 0 {
 		return "", nil, fmt.Errorf("%s: %s: %s", r.fs.Position(start+token.Pos(list[0].Pos.Column-1)), kind, list[0].Msg)
 	} else if err != nil {
 		return "", nil, fmt.Errorf("%s: %s: %v", r.fs.Position(start), kind, err)
@@ -493,7 +494,7 @@ func (c *contracts) lockState(expr string, call *ast.CallExpr, scope token.Pos) 
 	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "sync" {
 		return "", ""
 	}
-	if real, _, _ := types.LookupFieldOrMethod(tv.Type, true, c.pkg, sel.Sel.Name); real != nil {
+	if method, _, _ := types.LookupFieldOrMethod(tv.Type, true, c.pkg, sel.Sel.Name); method != nil {
 		return "", ""
 	}
 	return lockStateStubs[[2]string{named.Obj().Name(), sel.Sel.Name}], arg
@@ -1335,7 +1336,7 @@ func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	}
 	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	if err := types.CheckExpr(c.fs, c.pkg, fn.Body.Lbrace, expr, info); err != nil {
-		if te, ok := err.(types.Error); ok {
+		if te, ok := errors.AsType[types.Error](err); ok {
 			return fmt.Errorf("%s: ensures: %s", c.fs.Position(cm.Slash), te.Msg)
 		}
 		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
