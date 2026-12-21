@@ -529,6 +529,27 @@ func TestLostRecord(t *testing.T) {
 	}
 }
 
+// TestAlsoFailed checks that the flag printed for an empty schedule works in
+// a shell.
+func TestAlsoFailed(t *testing.T) {
+	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	stdout := os.Stdout
+	os.Stdout = out
+	err = finish([]command.Record{{}, {Package: "p", Test: "TestA", Schedule: "[]"}, {Package: "p", Test: "TestB", Schedule: "0,1.1"}}, nil, "", nil, false)
+	os.Stdout = stdout
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(out.Name())
+	if want := "Also failed: p TestA -schedtest.replay='[]'\nAlso failed: p TestB -schedtest.replay=0,1.1\n"; err != nil || string(data) != want {
+		t.Fatalf("printed %q, want %q: %v", data, want, err)
+	}
+}
+
 // TestOldCause checks that a failure file saved before deadlocks dropped
 // their actor from the recorded cause still reproduces.
 func TestOldCause(t *testing.T) {
