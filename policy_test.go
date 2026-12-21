@@ -277,3 +277,25 @@ func TestBoundCompletion(t *testing.T) {
 		}
 	}
 }
+
+// TestUnboundedPolicySteps checks that a policy search without a preemption
+// bound expands each state once, like the default search.
+func TestUnboundedPolicySteps(t *testing.T) {
+	m := Machine[[3]int]{Actors: 3,
+		Offer: func(s [3]int, i int) (string, int) {
+			if s[i] < 5 {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume: func(s [3]int, c Choice) [3]int { s[c.Actor]++; return s }}
+	want, err := m.Explore(Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []Options{{Seed: 1}, {Seed: 2}, {Coverage: true}, {Checkpoint: &Checkpoint{ID: "steps"}}} {
+		if st, err := m.Explore(o); err != nil || st.States != want.States || st.Steps != want.Steps {
+			t.Errorf("%+v: %+v %v, want %+v", o, st, err, want)
+		}
+	}
+}

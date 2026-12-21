@@ -249,8 +249,10 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 		a := f.Choices[f.Pick]
 		choice := a.Choice
 		choice.Variant += f.Variant
+		// Without a bound every visit costs the same. The key then omits
+		// the last actor, so a cheaper visit would reopen a known state.
 		cost := used
-		if canSwitch && choice.Actor != last {
+		if c.opts.PreemptionBound != nil && canSwitch && choice.Actor != last {
 			cost++
 		}
 		resume := depth+1 < len(c.Frames)

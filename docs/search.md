@@ -119,9 +119,10 @@ for !cp.Done() {
 ```
 
 Runs and steps count work in this chunk. States accumulate across chunks.
-`Done` means the search exhausted its configured bounds. A cheaper visit
-to the same state with the same last actor leaves more preemptions
-available, so the search can reopen that state.
+`Done` means the search exhausted its configured bounds. Under a
+preemption bound a cheaper visit to the same state with the same last
+actor leaves more preemptions available, so the search can reopen that
+state.
 
 Use `cp.MarshalBinary()` to save the pending branches and visited keys.
 Restore trusted data with `cp.UnmarshalBinary(data)` on a fresh checkpoint
