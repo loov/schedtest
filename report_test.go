@@ -374,6 +374,24 @@ func TestHistoryDiverged(t *testing.T) {
 		!strings.Contains(err.Error(), "no wait graph: model: internal error: history replay diverged at step 1") {
 		t.Fatal(err)
 	}
+	m.History = func([]Event) []WaitEdge { panic("broken") }
+	_, err = m.Explore(Options{})
+	if err == nil || !strings.Contains(err.Error(), "no wait graph: panic: broken\n") || strings.Contains(err.Error(), "goroutine") {
+		t.Error(err)
+	}
+	// The diagnostic replay can end in a different panic.
+	failed := false
+	m.Check = func(ModelState) error {
+		if failed {
+			panic("again")
+		}
+		failed = true
+		return Violation("boom")
+	}
+	_, err = m.Explore(Options{})
+	if err == nil || !strings.Contains(err.Error(), "it ended with: panic: again\n") || strings.Contains(err.Error(), "goroutine") {
+		t.Error(err)
+	}
 }
 
 // TestPanicCause checks that a native failure keeps the error an actor

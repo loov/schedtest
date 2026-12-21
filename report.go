@@ -330,8 +330,8 @@ func replayable(cause error) bool {
 // panic value is one of the errors above, as saved failure files expect.
 func failureSignature(err error) string {
 	err = sound(err)
-	if p, ok := find[*panicFailure](err); ok {
-		return signatureType(err) + " " + strings.TrimSuffix(err.Error(), "\n"+p.stack)
+	if has[*panicFailure](err) {
+		return signatureType(err) + " " + withoutStack(err)
 	}
 	if v, ok := find[Violation](err); ok {
 		return fmt.Sprintf("%T %s", v, string(v))
@@ -346,6 +346,14 @@ func failureSignature(err error) string {
 		return fmt.Sprintf("%T cycle=%v", p, p.CycleStart >= 0)
 	}
 	return signatureType(err) + " " + err.Error()
+}
+
+// withoutStack formats err without the stack of a panic.
+func withoutStack(err error) string {
+	if p, ok := find[*panicFailure](err); ok {
+		return strings.TrimSuffix(err.Error(), "\n"+p.stack)
+	}
+	return fmt.Sprint(err)
 }
 
 // Matches reports whether err is a Failure with the same violation,
@@ -424,10 +432,10 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	}
 	f.formatDetails()
 	if diverged != nil {
-		f.Details += fmt.Sprintf("\n  no wait graph: %v", diverged)
+		f.Details += fmt.Sprintf("\n  no wait graph: %s", withoutStack(diverged))
 	}
 	if replayable(f.Cause) && !f.Matches(&Failure{Cause: err}) {
-		f.Details += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %v", err)
+		f.Details += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
 	}
 }
 
