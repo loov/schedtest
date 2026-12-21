@@ -368,6 +368,21 @@ func (c *flow) noLock(want int) {
 	c.a.Unlock()
 }
 
+// shadowed takes the lock of another flow under the same name.
+func (c *flow) shadowed(want int) {
+	other := &flow{}
+	c.n++
+	c.a.Lock()
+	{
+		c := other
+		c.a.Lock()
+		c.a.Unlock()
+	}
+	c.n++
+	//schedtest:assert old(c.n) == want
+	c.a.Unlock()
+}
+
 // TestOldFlow checks which value old has under each kind of control flow.
 // Every case also runs with the wrong value, which shows that the assert
 // runs. TestOldPaths has the flows that do not load.
@@ -377,6 +392,7 @@ func TestOldFlow(t *testing.T) {
 		"gotoBefore", "gotoWithin", "gotoAcross", "gotoOut", "gotoIn",
 		"fallsThrough", "otherClause", "continueOuter", "breakOuter", "breakUnlocked", "selects", "typeSwitch",
 		"literal", "literalJump", "unused", "labeledLock", "waitLoop", "nextIteration", "ownLock", "noLock",
+		"shadowed",
 	}
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		c := &flow{}
@@ -390,6 +406,7 @@ func TestOldFlow(t *testing.T) {
 				{c.gotoBefore, 3}, {c.gotoWithin, 1}, {c.gotoAcross, 3}, {c.gotoOut, 1}, {c.gotoIn, 1},
 				{c.fallsThrough, 1}, {c.otherClause, 1}, {c.continueOuter, 2}, {c.breakOuter, 1}, {c.breakUnlocked, 0}, {c.selects, 1}, {c.typeSwitch, 1},
 				{c.literal, 2}, {c.literalJump, 1}, {c.unused, 1}, {c.labeledLock, 1}, {c.waitLoop, 1}, {c.nextIteration, 1}, {c.ownLock, 1}, {c.noLock, 1},
+				{c.shadowed, 1},
 			}
 			i := a.Choose("case", len(cases))
 			cases[i].run(cases[i].want + a.Choose("wrong", 2))

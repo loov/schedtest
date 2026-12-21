@@ -31,7 +31,7 @@ func rewrite(t *testing.T, version, code string) (string, error) {
 		}
 		return fs, file, pkg
 	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Scopes: map[ast.Node]*types.Scope{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}, Scopes: map[ast.Node]*types.Scope{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	fs, file, pkg := check(code, info)
 	out, err := New(fs, pkg, info, []*ast.File{file}).Rewrite(file, []byte(code))
 	if err != nil {
@@ -44,7 +44,12 @@ func rewrite(t *testing.T, version, code string) (string, error) {
 // decls are the declarations that the code of the table tests uses.
 const decls = `package p
 
-import "sync"
+import (
+	"sync"
+	"time"
+)
+
+var _ time.Time
 
 type queue struct {
 	mu, other sync.Mutex
@@ -86,9 +91,9 @@ func TestOldPlace(t *testing.T) {
 // TestRewriteErrors checks code that the rewrite rejects, and where.
 func TestRewriteErrors(t *testing.T) {
 	for _, tt := range []struct{ name, code, want string }{
-		{"assert between parameters", "func f() {\n_ = func(\n//schedtest:assert true\nx int) {}\n}\n", "p.go:17:1: schedtest:assert must be a statement of its own"},
-		{"assert between results", "func f() {\n_ = func() (\n//schedtest:assert true\nx int) { return 1 }\n}\n", "p.go:17:1: schedtest:assert must be a statement of its own"},
-		{"assert in a type", "func f() {\nvar _ interface {\n//schedtest:assert true\nM()\n}\n}\n", "p.go:17:1: schedtest:assert must be a statement of its own"},
+		{"assert between parameters", "func f() {\n_ = func(\n//schedtest:assert true\nx int) {}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
+		{"assert between results", "func f() {\n_ = func() (\n//schedtest:assert true\nx int) { return 1 }\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
+		{"assert in a type", "func f() {\nvar _ interface {\n//schedtest:assert true\nM()\n}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if out, err := rewrite(t, "", decls+tt.code); err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -170,5 +175,248 @@ func f(q *queue) {
 		q.mu.Lock()
 	}
 	//schedtest:assert old(q.n) == q.n
+}`},
+	{name: "shadowed name", code: `
+func f(q, other *queue) {
+	q.mu.Lock() // saved
+	{
+		q := other
+		q.mu.Lock()
+		q.n++
+		q.mu.Unlock()
+	}
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	q.mu.Unlock()
+}`},
+	{name: "shadowed by a loop", code: `
+func f(q *queue, all []*queue) {
+	q.mu.Lock() // saved
+	for _, q := range all {
+		q.mu.Lock()
+		q.mu.Unlock()
+	}
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	q.mu.Unlock()
+}`},
+	{name: "shadowed by a parameter", code: `
+func f(q *queue) {
+	q.mu.Lock() // saved
+	func(q *queue) {
+		q.n++
+	}(q.next)
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	q.mu.Unlock()
+}`},
+	{name: "reassigned", code: `
+func f(q *queue) {
+	first := q
+	q.mu.Lock() // saved
+	q = q.next
+	q.mu.Lock()
+	q.mu.Unlock()
+	first.n++
+	//schedtest:assert first.n == old(first.n)+1
+}`},
+	{name: "reassigned and released", want: "nothing tells which lock the unlock at p.go:25:2 releases", code: `
+func f(q *queue) {
+	first := q
+	q.mu.Lock()
+	q = q.next
+	first.mu.Unlock()
+	//schedtest:assert first.n == old(first.n)
+}`},
+	{name: "reassigned field", want: "nothing tells which lock the unlock at p.go:24:2 releases", code: `
+func f(q, other *queue) {
+	q.next.mu.Lock()
+	q.next = other
+	q.next.mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "reassigned through a pointer", want: "nothing tells which lock", code: `
+func f(q *queue, advance func(**queue)) {
+	q.mu.Lock()
+	advance(&q)
+	q.mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "reassigned element", want: "nothing tells which lock", code: `
+func f(all []*queue, i int) {
+	all[i].mu.Lock()
+	i++
+	all[i].mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "address of a mutex", code: `
+func f() { // saved
+	var mu sync.Mutex
+	n := 0
+	cond := sync.NewCond(&mu)
+	mu.Lock()
+	n++
+	_ = &mu
+	mu.Unlock()
+	//schedtest:assert old(1) == 1
+	cond.Signal()
+}`},
+	{name: "hand over hand", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	for q.next != nil {
+		next := q.next
+		next.mu.Lock() // saved
+		q.mu.Unlock()
+		q = next
+		q.n++
+		//schedtest:assert old(1) == 1
+	}
+	q.mu.Unlock()
+}`},
+	{name: "all of a slice", code: `
+func f(all []*queue) {
+	for _, q := range all {
+		q.mu.Lock() // saved
+		q.n++
+		//schedtest:assert q.n == old(q.n)+1
+	}
+	for _, q := range all {
+		q.mu.Unlock()
+	}
+}`},
+	{name: "released by another name", want: "nothing tells which lock the unlock at p.go:24:2 releases", code: `
+func f(q *queue) {
+	same := q
+	q.mu.Lock()
+	same.mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "released by a pointer to the mutex", want: "nothing tells which lock the unlock at p.go:24:2 releases", code: `
+func f(q *queue) {
+	mu := &q.mu
+	q.mu.Lock()
+	mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "caller's lock released", code: `
+func f(q *queue) {
+	q.mu.Lock() // saved
+	q.other.Unlock()
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	q.mu.Unlock()
+}`},
+	{name: "conditional second lock", code: `
+func f(q, to *queue) {
+	if q != to {
+		to.mu.Lock()
+	}
+	q.mu.Lock() // saved
+	if q != to {
+		to.mu.Unlock()
+	}
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	q.mu.Unlock()
+}`},
+	{name: "earlier conditional lock", code: `
+func f(q *queue) { // saved
+	if q.n > 0 {
+		q.mu.Lock()
+	}
+	if q.n > 0 {
+		q.mu.Unlock()
+	}
+	q.mu.Lock()
+	q.mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "element", code: `
+func f(all [4]queue, key string) { // saved
+	all[len(key)%4].mu.Lock()
+	all[len(key)%4].mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "result of a call", code: `
+func f(find func(string) *queue, key string) { // saved
+	find(key).mu.Lock()
+	find(key).mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "two results of a call", want: "old depends on which path reached it", code: `
+func f(pick func() *queue, more bool) {
+	pick().mu.Lock()
+	if more {
+		pick().mu.Lock()
+		pick().mu.Unlock()
+		pick().mu.Unlock()
+	} else {
+		pick().mu.Unlock()
+	}
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "read lock twice", code: `
+func f(q *queue) {
+	q.rw.RLock() // saved
+	q.rw.RLock()
+	q.rw.RUnlock()
+	//schedtest:assert q.n == old(q.n)
+	q.rw.RUnlock()
+}`},
+	{name: "read lock twice, both released", code: `
+func f(q *queue) { // saved
+	q.rw.RLock()
+	q.rw.RLock()
+	q.rw.RUnlock()
+	q.rw.RUnlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "read lock in a loop", want: "is not held on every path", code: `
+func f(q *queue) {
+	for range q.n {
+		q.rw.RLock()
+	}
+	for range q.n {
+		q.rw.RUnlock()
+	}
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "read or write lock", code: `
+func f(q *queue, write bool) { // saved
+	if write {
+		q.rw.Lock()
+	} else {
+		q.rw.RLock()
+	}
+	if write {
+		q.rw.Unlock()
+	} else {
+		q.rw.RUnlock()
+	}
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "old names another variable at the lock", want: "old(q.n) means another q at the place where it is saved, p.go:22:13", code: `
+func f(q, other *queue) {
+	q.mu.Lock()
+	{
+		q := other
+		q.n++
+		//schedtest:assert q.n == old(q.n)+1
+	}
+}`},
+	{name: "old names another variable on entry", want: "old(q.n) means another q at the place where it is saved", code: `
+func f(q, other *queue) {
+	{
+		q := other
+		q.n++
+		//schedtest:assert q.n == old(q.n)+1
+	}
+}`},
+	{name: "old names a field like a variable", code: `
+func f(q *queue) { // saved
+	n := 1
+	q.n += n
+	//schedtest:assert q.n == old(q.n)+n
 }`},
 }

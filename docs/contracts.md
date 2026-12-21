@@ -68,7 +68,10 @@ result.
   value when the most recent such lock was taken. That is the nearest
   `Lock` or `RLock` before the assert on every path, with no unlock of
   the same mutex in between. A deferred unlock does not count until the
-  function returns.
+  function returns. Each `RLock` of one mutex needs its own `RUnlock`.
+- The variables and fields in `q.mu` say which mutex it is. After an
+  assignment to one of them, such as `q = q.next`, the same words mean
+  another mutex, and the lock taken before stays held.
 - A type of the program with the methods of `sync.Locker` counts as a
   mutex. A method of another name or signature that takes a lock does
   not, see the [plan](#plan).
@@ -85,7 +88,13 @@ unlocks and then returns does not reach the assert and is fine. Loops,
 labels, `goto` and `fallthrough` count as the paths they are, and every
 condition can go either way.
 
-The value is saved right after the lock. That needs a lock call that is a
+`old` is also a load error when nothing tells which lock an unlock
+releases and the value depends on it. That happens for `r := q;
+q.mu.Lock(); r.mu.Unlock()`, which releases the lock by another name, and
+for an unlock after an assignment to `q`.
+
+The value is saved right after the lock, where each variable in `x` must
+be the one that the `assert` sees. The place needs a lock call that is a
 statement of its own, in a block around the `assert`. A lock taken in a
 nested block or in a function literal is a load error, and so is a `goto`
 that jumps over the lock to a label later in the same block.

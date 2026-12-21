@@ -92,34 +92,98 @@ func (c *Rewriter) panics(call *ast.CallExpr) bool {
 	return ok && id.Name == "panic" && c.info.Types[id].IsBuiltin()
 }
 
+// lock identifies a mutex inside a function.
+type lock struct {
+	// name spells the expression of the mutex together with the variables
+	// and fields that its identifiers stand for. It is empty when the same
+	// expression can name another mutex later.
+	name string
+	// vars holds the declarations of those variables and fields.
+	vars []token.Pos
+	// last declares the variable or field that holds the mutex, or a
+	// pointer to it when pointer is set. Two names can stand for one mutex
+	// when they end in the same field or one of them ends in a pointer.
+	last    token.Pos
+	pointer bool
+	called  bool // a call in the expression can return another mutex each time
+}
+
+// mutex returns the lock that sel calls a method of.
+func (s *lockFlow) mutex(sel *ast.SelectorExpr) lock {
+	l := lock{name: types.ExprString(sel.X), last: s.variable(sel.X)}
+	ast.Inspect(sel.X, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.Ident:
+			if obj := s.info.Uses[n]; obj != nil {
+				l.vars = append(l.vars, obj.Pos())
+			}
+		case *ast.CallExpr:
+			fun := s.info.Types[n.Fun]
+			l.called = l.called || !fun.IsType() && !fun.IsBuiltin()
+		}
+		return true
+	})
+	t := s.info.TypeOf(sel.X)
+	for f := range embedded(s.info.Selections[sel]) {
+		l.name += "." + f.Name()
+		l.vars = append(l.vars, f.Pos())
+		l.last, t = f.Pos(), f.Type()
+	}
+	switch t.Underlying().(type) {
+	case *types.Pointer, *types.Interface:
+		l.pointer = true
+	}
+	l.name = fmt.Sprint(l.name, l.vars)
+	if slices.ContainsFunc(l.vars, func(v token.Pos) bool { return s.captured[v] }) {
+		l.name = ""
+	}
+	return l
+}
+
 // taken is a lock that the function took on one path. save is the statement
 // after which old can be saved, or nil when at, the call that took the
-// lock, is no such statement.
+// lock, is no such statement. why says what makes it uncertain that the
+// function holds the lock.
 type taken struct {
-	mutex string
-	at    ast.Node
-	save  ast.Stmt
+	lock
+	read bool // taken by RLock
+	at   ast.Node
+	save ast.Stmt
+	why  string
 }
 
 // heldKey identifies the locks a path holds.
 func heldKey(held []taken) string {
 	var key strings.Builder
 	for _, t := range held {
-		fmt.Fprintf(&key, " %s@%d", t.mutex, t.at.Pos())
+		fmt.Fprintf(&key, " %s/%d@%d", t.name, t.last, t.at.Pos())
 	}
 	return key.String()
+}
+
+// push returns held with t as the most recent lock. One entry without a name
+// stands for every such lock taken at the same place, or a loop would never
+// stop adding them.
+func push(held []taken, t taken) []taken {
+	if t.name == "" {
+		held = slices.DeleteFunc(slices.Clone(held), func(h taken) bool { return h.name == "" && h.at == t.at && h.last == t.last })
+	}
+	return append(slices.Clip(held), t)
 }
 
 // maxLockPaths bounds the combinations of a block and the locks held there
 // that heldLock follows.
 const maxLockPaths = 1 << 12
 
+// ownStatement tells how to take a lock that heldLock can follow.
+const ownStatement = "take the lock in a statement of its own, in a block around the assert"
+
 // heldLock returns the statement that took the lock the function holds at
 // the assert in p, or nil when it holds none. It is the most recent Lock or
-// RLock on the way to the assert whose mutex no later Unlock or RUnlock
-// released. A Wait on a sync.Cond, or a loop that only waits, counts as
-// taking the lock, since Wait releases it and takes it again. A deferred
-// unlock releases nothing before the function returns.
+// RLock on the way to the assert that no later Unlock or RUnlock released.
+// A Wait on a sync.Cond, or a loop that only waits, counts as taking the
+// lock, since Wait releases it and takes it again. A deferred unlock
+// releases nothing before the function returns.
 //
 // heldLock follows every path through the flow graph. It reports an error
 // when they do not agree on that statement, or when old cannot be saved
@@ -128,25 +192,7 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 	fail := func(format string, args ...any) (ast.Stmt, error) {
 		return nil, fmt.Errorf("%s: old %s", c.fs.Position(pos), fmt.Sprintf(format, args...))
 	}
-	s := lockFlow{Rewriter: c, stmts: map[ast.Node]ast.Stmt{}, scopes: map[ast.Stmt][]ast.Stmt{}, idle: map[ast.Node]bool{}}
-	for _, list := range p.lists {
-		for _, stmt := range *list {
-			if stmt.End() > pos {
-				break
-			}
-			inner := unlabeled(stmt)
-			s.scopes[inner] = *list
-			s.stmts[inner] = inner
-			if sel := callee(inner); sel != nil {
-				s.stmts[sel] = inner
-			}
-		}
-	}
-	for _, b := range p.flow.Blocks {
-		if wait := c.waitLoop(b); wait != nil {
-			s.idle[wait] = true
-		}
-	}
+	s := newLockFlow(c, p, pos)
 
 	type visit struct {
 		block *cfg.Block
@@ -169,6 +215,9 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 		states := [][]taken{v.held}
 		if loop := v.block.Stmt; c.waitLoop(v.block) != nil {
 			states = s.wait(states, loop, s.stmts[loop])
+		}
+		if loop, ok := v.block.Stmt.(*ast.RangeStmt); ok && v.block.Kind == cfg.KindRangeBody {
+			s.assign(states, []ast.Expr{loop.Key, loop.Value})
 		}
 		for _, n := range v.block.Nodes {
 			if n == p.mark {
@@ -196,8 +245,11 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 			first = last
 		}
 		if first.at != last.at {
-			if first.at == nil {
+			if first.at == nil || last.why != "" {
 				first, last = last, first
+			}
+			if first.why != "" {
+				return fail("depends on which path reached it, because %s", first.why)
 			}
 			if last.at == nil {
 				return fail("depends on which path reached it, because the lock taken at %s is not held on every path", c.fs.Position(first.at.Pos()))
@@ -209,7 +261,10 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 		return nil, nil
 	}
 	if first.save == nil {
-		return fail("depends on which path reached it, because %s locks or unlocks inside another statement; take the lock in a statement of its own, in a block around the assert", c.fs.Position(first.at.Pos()))
+		if first.why == "" {
+			first.why = fmt.Sprintf("%s locks or unlocks inside another statement; %s", c.fs.Position(first.at.Pos()), ownStatement)
+		}
+		return fail("depends on which path reached it, because %s", first.why)
 	}
 	if jump := jumpOver(p.body, first.save.End(), s.scopes[first.save]); jump != nil {
 		return fail("cannot be saved after the lock at %s, because the goto at %s jumps over it", c.fs.Position(first.at.Pos()), c.fs.Position(jump.Pos()))
@@ -229,6 +284,51 @@ type lockFlow struct {
 	// idle holds the Waits of the loops that only wait. The end of the
 	// loop stands for them.
 	idle map[ast.Node]bool
+	// locked holds the names of the mutexes that the function takes itself.
+	locked map[string]bool
+	// captured holds the variables that a function literal assigns, which
+	// can change whenever something calls it.
+	captured map[token.Pos]bool
+}
+
+func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
+	s := &lockFlow{c, map[ast.Node]ast.Stmt{}, map[ast.Stmt][]ast.Stmt{}, map[ast.Node]bool{}, map[string]bool{}, map[token.Pos]bool{}}
+	for _, list := range p.lists {
+		for _, stmt := range *list {
+			if stmt.End() > pos {
+				break
+			}
+			inner := unlabeled(stmt)
+			s.scopes[inner] = *list
+			s.stmts[inner] = inner
+			if sel := callee(inner); sel != nil {
+				s.stmts[sel] = inner
+			}
+		}
+	}
+	for _, b := range p.flow.Blocks {
+		if wait := c.waitLoop(b); wait != nil {
+			s.idle[wait] = true
+		}
+	}
+	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.FuncLit); ok && (p.body.Pos() < lit.Pos() || lit.End() < p.body.End()) {
+			for _, x := range s.assigned(lit.Body) {
+				s.captured[s.variable(x)] = true
+			}
+		}
+		return true
+	})
+	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			switch c.lockMethod(sel) {
+			case "Lock", "RLock", "TryLock", "TryRLock":
+				s.locked[s.mutex(sel).name] = true
+			}
+		}
+		return true
+	})
+	return s
 }
 
 // step returns the locks held after n for each of the states before it.
@@ -255,64 +355,166 @@ func (s *lockFlow) step(states [][]taken, n ast.Node) [][]taken {
 		case *ast.CallExpr:
 			called[ast.Unparen(n.Fun)] = true
 		case *ast.SelectorExpr:
-			mutex, method := s.lockMethod(n)
+			method := s.lockMethod(n)
 			if method != "" && !s.idle[n] {
-				if s.info.Selections[n].Kind() != types.MethodVal || !called[n] || literals > 0 {
-					// Nothing says when or how often this one runs.
-					method = ""
-				}
-				states = s.apply(states, n, mutex, method)
+				// Nothing says when or how often one in a literal runs.
+				direct := s.info.Selections[n].Kind() == types.MethodVal && called[n] && literals == 0
+				states = s.apply(states, n, direct)
 			}
 		}
 		_, lit := n.(*ast.FuncLit)
 		stack = append(stack, lit)
 		return true
 	})
+	s.assign(states, s.assigned(n))
 	return states
 }
 
-// apply returns the locks held after a call of method on mutex. Without a
-// method the call can lock or unlock.
-func (s *lockFlow) apply(states [][]taken, at ast.Node, mutex, method string) [][]taken {
-	if method == "Wait" {
-		return s.wait(states, at, s.stmts[at])
+// assigned returns the variables, fields and elements that n assigns or
+// takes the address of, outside of function literals.
+func (s *lockFlow) assigned(n ast.Node) []ast.Expr {
+	var out []ast.Expr
+	ast.Inspect(n, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.AssignStmt:
+			out = append(out, n.Lhs...)
+		case *ast.IncDecStmt:
+			out = append(out, n.X)
+		case *ast.RangeStmt:
+			out = append(out, n.Key, n.Value)
+		case *ast.ValueSpec:
+			for _, name := range n.Names {
+				out = append(out, name)
+			}
+		case *ast.UnaryExpr:
+			// The address of a struct or array keeps the mutex inside it.
+			if n.Op == token.AND && !inPlace(s.info.TypeOf(n.X)) {
+				out = append(out, n.X)
+			}
+		}
+		return true
+	})
+	return out
+}
+
+// inPlace reports whether a value of type t holds its fields or elements
+// itself.
+func inPlace(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Struct, *types.Array:
+		return true
+	}
+	return false
+}
+
+// assign changes states for an assignment to each of vars. A lock whose name
+// mentions one of them stays held, but its name now stands for another
+// mutex.
+func (s *lockFlow) assign(states [][]taken, vars []ast.Expr) {
+	for _, x := range vars {
+		v := s.variable(x)
+		for i, held := range states {
+			var out []taken
+			for _, t := range held {
+				if slices.Contains(t.vars, v) {
+					t.name = ""
+				}
+				out = push(out, t)
+			}
+			states[i] = out
+		}
+	}
+}
+
+// apply returns the locks held after a call of the method that sel selects.
+// Unless the call is direct, a function value makes it at some point, and
+// then the method can have run or not.
+func (s *lockFlow) apply(states [][]taken, sel *ast.SelectorExpr, direct bool) [][]taken {
+	method, mutex := s.lockMethod(sel), s.mutex(sel)
+	if direct && method == "Wait" {
+		return s.wait(states, sel, s.stmts[sel])
+	}
+	t := taken{lock: mutex, read: strings.HasSuffix(method, "RLock"), at: sel}
+	if direct {
+		t.save = s.stmts[sel]
+	} else {
+		if strings.HasPrefix(method, "R") {
+			t.name = "" // nothing tells how many read locks it leaves
+		}
+		t.why = fmt.Sprintf("a function value can lock or unlock at %s; %s", s.fs.Position(sel.Pos()), ownStatement)
 	}
 	var out [][]taken
 	for _, held := range states {
-		i := slices.IndexFunc(held, func(t taken) bool { return t.mutex == mutex })
-		rest := slices.Clone(held)
-		if i >= 0 {
-			rest = slices.Delete(rest, i, i+1)
+		if strings.HasPrefix(method, "Try") {
+			out = append(out, held)
 		}
-		switch method {
-		case "Lock", "RLock":
-			out = append(out, append(rest, taken{mutex, at, s.stmts[at]}))
-		case "TryLock", "TryRLock":
-			out = append(out, held, append(rest, taken{mutex, at, nil}))
-		case "Unlock", "RUnlock":
-			// A Wait without a Lock before it retook a lock of the caller,
-			// and this may be the one.
-			if j := slices.IndexFunc(rest, func(t taken) bool { return t.mutex == "" }); i < 0 && j >= 0 {
-				rest[j] = taken{"", at, nil}
-			}
-			out = append(out, rest)
-		default:
-			out = append(out, append(rest, taken{mutex, at, nil}))
+		if strings.HasSuffix(method, "Unlock") {
+			held = s.release(held, sel, mutex)
 		}
+		if !direct || !strings.HasSuffix(method, "Unlock") {
+			held = take(held, t)
+		}
+		out = append(out, held)
 	}
 	return out
 }
 
-// wait returns the locks held after a Wait at at. It retakes one of the
-// held locks, and only the sync.Cond knows which one.
+// take returns the locks held after a call that took t.
+func take(held []taken, t taken) []taken {
+	var out []taken
+	for _, h := range held {
+		if h.name != "" && h.name == t.name {
+			switch {
+			case t.called || t.read && h.read && h.at == t.at:
+				// A call can return another mutex, and a loop can take the
+				// same read lock any number of times.
+				h.name = ""
+			case !t.read || !h.read:
+				// Lock returned, so nobody held the mutex any more. Only
+				// read locks each need an unlock of their own.
+				continue
+			}
+		}
+		out = push(out, h)
+	}
+	return push(out, t)
+}
+
+// release returns the locks held after an unlock of mutex at sel. An unlock
+// of a mutex that the function does not hold by that name can release a lock
+// of the caller, or one that the function holds by another name.
+func (s *lockFlow) release(held []taken, sel ast.Node, mutex lock) []taken {
+	for i, t := range slices.Backward(held) {
+		if t.name != "" && t.name == mutex.name {
+			return slices.Delete(slices.Clone(held), i, i+1)
+		}
+	}
+	var out []taken
+	for _, t := range held {
+		// An unlock can belong to the lock of that name on another path.
+		if (t.name == "" || mutex.name == "" || !s.locked[mutex.name]) && (t.last == mutex.last || t.pointer || mutex.pointer) {
+			t = taken{lock: lock{pointer: true}, at: sel, why: fmt.Sprintf("nothing tells which lock the unlock at %s releases", s.fs.Position(sel.Pos()))}
+		}
+		out = push(out, t)
+	}
+	return out
+}
+
+// wait returns the locks held after a Wait at at. It retakes one of the held
+// locks, and only the sync.Cond knows which one. Without any, it retakes a
+// lock of the caller.
 func (s *lockFlow) wait(states [][]taken, at ast.Node, save ast.Stmt) [][]taken {
+	why := fmt.Sprintf("nothing tells which lock the Wait at %s takes again", s.fs.Position(at.Pos()))
 	var out [][]taken
 	for _, held := range states {
 		if len(held) == 0 {
-			out = append(out, []taken{{"", at, save}})
+			out = append(out, []taken{{lock: lock{pointer: true}, at: at, save: save, why: why}})
 		}
 		for i, t := range held {
-			out = append(out, append(slices.Delete(slices.Clone(held), i, i+1), taken{t.mutex, at, save}))
+			t.at, t.save, t.why = at, save, why
+			out = append(out, push(slices.Delete(slices.Clone(held), i, i+1), t))
 		}
 	}
 	return out
@@ -329,7 +531,7 @@ func (c *Rewriter) waitLoop(b *cfg.Block) ast.Node {
 		return nil
 	}
 	if sel := callee(loop.Body.List[0]); sel != nil {
-		if _, method := c.lockMethod(sel); method == "Wait" {
+		if c.lockMethod(sel) == "Wait" {
 			return sel
 		}
 	}

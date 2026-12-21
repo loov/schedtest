@@ -30,7 +30,7 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 		case *ast.FuncLit:
 			return called[n]
 		case *ast.SelectorExpr:
-			if _, method := c.lockMethod(n); unlock == nil && (method == "Unlock" || method == "RUnlock") {
+			if method := c.lockMethod(n); unlock == nil && (method == "Unlock" || method == "RUnlock") {
 				unlock = n
 			}
 		}
