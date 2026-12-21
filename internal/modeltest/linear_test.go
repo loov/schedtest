@@ -42,6 +42,26 @@ func TestRecordedCalls(t *testing.T) {
 	m.Search(t, schedtest.Options{Verify: true, Reduction: schedtest.ReductionDPOR})
 }
 
+// TestReplayNativeStepPanic checks that a panic in the reference step is
+// reported by a native replay as it is by the search.
+func TestReplayNativeStepPanic(t *testing.T) {
+	step := func(int, int) (int, int) { panic("bad step") }
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+		s.Go("a", func(a *schedtest.Actor) { a.Step("call"); h.End(h.Begin(1), 1) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	if failure == nil {
+		t.Fatal("missed the panic")
+	}
+	replay, err := m.ReplayNative(t, failure)
+	if err != nil || !replay.Reproduced || !strings.Contains(replay.Native.Error(), "bad step") {
+		t.Errorf("%+v, %v", replay, err)
+	}
+}
+
 // TestMPSCrsMC finds a non-linearizable poll that misses a completed send
 // after refreshing the cursor.
 func TestMPSCrsMC(t *testing.T) {
