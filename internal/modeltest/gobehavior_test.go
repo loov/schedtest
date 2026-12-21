@@ -3,6 +3,7 @@ package modeltest
 import (
 	"context"
 	"errors"
+	"math"
 	"runtime"
 	"slices"
 	"strings"
@@ -361,6 +362,25 @@ func TestGoBehavior(t *testing.T) {
 			s.Go("", func(*schedtest.Actor) {
 				var err error
 				panic(err)
+			})
+		}},
+		{name: "longest timer", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				tm := time.NewTimer(math.MaxInt64)
+				if !tm.Stop() {
+					a.Fatal("the timer fired")
+				}
+				tick := time.NewTicker(math.MaxInt64)
+				tick.Stop()
+			})
+		}},
+		{name: "longest context timeout", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithTimeout(context.Background(), math.MaxInt64)
+				if ctx.Err() != nil {
+					a.Fatal("expired")
+				}
+				cancel()
 			})
 		}},
 	} {

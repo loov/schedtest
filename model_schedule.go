@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -34,7 +35,10 @@ func (s *image) expire() {
 			if tm.period == 0 {
 				tm.due = 0
 			} else {
-				tm.due += ((s.now-tm.due)/tm.period + 1) * tm.period
+				// The next tick is the first after now. late is less than
+				// a period, so only the deadline can overflow.
+				late := (s.now - tm.due) % tm.period
+				tm.due = s.deadline(tm.period - late)
 			}
 			continue
 		}
@@ -56,12 +60,13 @@ func (s *image) expire() {
 }
 
 // deadline converts a relative duration to a deadline on the model clock.
+// Like Go, it caps a deadline that the clock cannot hold.
 func (s *image) deadline(d int64) int64 {
 	if d <= 0 {
 		return s.now
 	}
 	if s.now+d < s.now {
-		panic("timer deadline overflow")
+		return math.MaxInt64
 	}
 	return s.now + d
 }
