@@ -503,15 +503,12 @@ func (s *lockFlow) release(held []taken, sel ast.Node, mutex lock) []taken {
 }
 
 // wait returns the locks held after a Wait at at. It retakes one of the held
-// locks, and only the sync.Cond knows which one. Without any, it retakes a
-// lock of the caller.
+// locks or a lock of the caller, and only the sync.Cond knows which one.
 func (s *lockFlow) wait(states [][]taken, at ast.Node, save ast.Stmt) [][]taken {
 	why := fmt.Sprintf("nothing tells which lock the Wait at %s takes again", s.fs.Position(at.Pos()))
 	var out [][]taken
 	for _, held := range states {
-		if len(held) == 0 {
-			out = append(out, []taken{{lock: lock{pointer: true}, at: at, save: save, why: why}})
-		}
+		out = append(out, push(held, taken{lock: lock{pointer: true}, at: at, save: save, why: why}))
 		for i, t := range held {
 			t.at, t.save, t.why = at, save, why
 			out = append(out, push(slices.Delete(slices.Clone(held), i, i+1), t))

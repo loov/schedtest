@@ -848,7 +848,8 @@ func TestOldPaths(t *testing.T) {
 		// Wait releases the lock and takes it again.
 		{open + "q.mu.Lock()\nfor v > 1 {\nc.Wait()\n}" + assert + "}\n", ""},
 		{open + "q.mu.Lock()\nfor v > 1 {\nv--\nc.Wait()\n}" + assert + "}\n", depends},
-		{open + "q.mu.Lock()\nc.Wait()\nq.mu.Unlock()" + assert + "}\n", ""},
+		// Nothing says that c uses q.mu and not a lock of the caller.
+		{open + "q.mu.Lock()\nc.Wait()\nq.mu.Unlock()" + assert + "}\n", depends},
 		{open + "c.Wait()\nq.mu.Unlock()" + assert + "}\n", depends},
 		{open + "q.mu.Lock()\nr.Lock()\nc.Wait()" + assert + "}\n", ""},
 		{open + "q.mu.Lock()\nr.Lock()\nc.Wait()\nr.Unlock()" + assert + "}\n", depends},

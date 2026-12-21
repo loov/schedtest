@@ -78,7 +78,9 @@ result.
 - `Cond.Wait` releases its lock and takes it again, so it counts as
   taking the lock. The same goes for a `for` loop whose body is only the
   `Wait`. The value is the one after the loop, even when the loop did
-  not wait.
+  not wait. A `Cond` can also wait under a lock of the caller, so `old` is
+  a load error when the function waits, releases its own locks and then
+  asserts without one.
 - Otherwise it is the value at entry.
 
 When paths to an `assert` hold locks taken at different places, `old`
