@@ -419,4 +419,50 @@ func f(q *queue) { // saved
 	q.n += n
 	//schedtest:assert q.n == old(q.n)+n
 }`},
+	{name: "wait under a lock of the caller", want: "nothing tells which lock the Wait at", code: `
+func f(q *queue, r *sync.Mutex) {
+	r.Lock()
+	for q.n == 0 {
+		q.cond.Wait()
+	}
+	r.Unlock()
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+}`},
+	{name: "wait under both locks", code: `
+func f(q *queue, r *sync.Mutex) {
+	r.Lock()
+	for q.n == 0 {
+		q.cond.Wait()
+	} // saved
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	r.Unlock()
+}`},
+	{name: "wait and release", want: "nothing tells which lock the Wait at", code: `
+func newQueue() *queue {
+	q := &queue{}
+	q.cond = sync.NewCond(&q.mu)
+	return q
+}
+func f(q *queue) {
+	q.mu.Lock()
+	for q.n == 0 {
+		q.cond.Wait()
+	}
+	q.mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "wait in a loop of critical sections", code: `
+func f(q *queue) {
+	for {
+		q.mu.Lock()
+		q.cond.Wait()
+		q.mu.Unlock()
+		q.mu.Lock() // saved
+		q.n++
+		//schedtest:assert q.n == old(q.n)+1
+		q.mu.Unlock()
+	}
+}`},
 }
