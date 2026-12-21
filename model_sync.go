@@ -159,6 +159,7 @@ func (v *Executor) add(addr, delta int64) {
 	if n < 0 {
 		panic(libraryPanic("sync: negative WaitGroup counter"))
 	}
+	v.acted = v.acted || n == 0
 	v.Store(addr, n)
 }
 
@@ -173,8 +174,8 @@ func (s *image) heldBy(t *thread) []int64 {
 // hold records that the current actor took a lock. entry is the address
 // of a mutex or write lock, or the negated address of a read lock.
 func (v *Executor) hold(entry int64) {
+	v.holdTried(entry)
 	if v.holders {
-		v.holdTried(entry)
 		v.checkLockOrder(entry)
 	}
 }
@@ -182,6 +183,7 @@ func (v *Executor) hold(entry int64) {
 // holdTried is hold for a lock taken by TryLock. It never blocks, so it
 // cannot deadlock and may break the lock order.
 func (v *Executor) holdTried(entry int64) {
+	v.acted = v.acted || v.tryLocks
 	if v.holders {
 		v.t.held = v.pack(append(slices.Clone(v.heldBy(v.t)), entry)...)
 	}
@@ -190,6 +192,7 @@ func (v *Executor) holdTried(entry int64) {
 // drop records a release. Go lets another goroutine unlock a mutex, so a
 // lock the current actor does not hold is taken from its holder.
 func (v *Executor) drop(entry int64) {
+	v.acted = true
 	if !v.holders || v.release1(v.t, entry) {
 		return
 	}

@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"context"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -165,6 +166,130 @@ func tryBehindWriter(s *schedtest.Scenario) {
 	})
 }
 
+// observe polls after it sees flag. The fused scenarios below set the flag
+// in the same step that reaches the operation that poll looks for. Go can
+// preempt the actor between the two, so poll can miss the operation.
+func observe(s *schedtest.Scenario, flag *atomic.Bool, poll func() bool) {
+	s.Go("poll", func(a *schedtest.Actor) {
+		if !flag.Load() {
+			return
+		}
+		if poll() {
+			a.Step("out/after")
+		} else {
+			a.Step("out/before")
+		}
+	})
+}
+
+func fusedClose(s *schedtest.Scenario) {
+	var flag atomic.Bool
+	ch := make(chan int)
+	s.Go("closer", func(*schedtest.Actor) {
+		flag.Store(true)
+		close(ch)
+	})
+	observe(s, &flag, func() bool {
+		select {
+		case <-ch:
+			return true
+		default:
+			return false
+		}
+	})
+}
+
+// fusedDeferredClose reaches the close after an unlock, both deferred.
+func fusedDeferredClose(s *schedtest.Scenario) {
+	var mu sync.Mutex
+	set := false
+	ch := make(chan int)
+	s.Go("closer", func(*schedtest.Actor) {
+		defer close(ch)
+		mu.Lock()
+		defer mu.Unlock()
+		set = true
+	})
+	s.Go("poll", func(a *schedtest.Actor) {
+		mu.Lock()
+		seen := set
+		mu.Unlock()
+		if !seen {
+			return
+		}
+		select {
+		case <-ch:
+			a.Step("out/after")
+		default:
+			a.Step("out/before")
+		}
+	})
+}
+
+func fusedCancel(s *schedtest.Scenario) {
+	var flag atomic.Bool
+	ctx, cancel := context.WithCancel(context.Background())
+	s.Go("cancel", func(*schedtest.Actor) {
+		flag.Store(true)
+		cancel()
+	})
+	observe(s, &flag, func() bool { return ctx.Err() != nil })
+}
+
+func fusedDeferredCancel(s *schedtest.Scenario) {
+	var flag atomic.Bool
+	ctx, cancel := context.WithCancelCause(context.Background())
+	s.Go("cancel", func(*schedtest.Actor) {
+		defer cancel(nil)
+		flag.Store(true)
+	})
+	observe(s, &flag, func() bool { return ctx.Err() != nil })
+}
+
+func fusedUnlock(s *schedtest.Scenario) {
+	var flag atomic.Bool
+	var mu sync.Mutex
+	s.Go("holder", func(*schedtest.Actor) {
+		mu.Lock()
+		flag.Store(true)
+		mu.Unlock()
+	})
+	observe(s, &flag, mu.TryLock)
+}
+
+func fusedDeferredUnlock(s *schedtest.Scenario) {
+	var flag atomic.Bool
+	var mu sync.Mutex
+	s.Go("holder", func(*schedtest.Actor) {
+		mu.Lock()
+		defer mu.Unlock()
+		flag.Store(true)
+	})
+	observe(s, &flag, mu.TryLock)
+}
+
+func fusedWriteUnlock(s *schedtest.Scenario) {
+	var flag atomic.Bool
+	var mu sync.RWMutex
+	s.Go("holder", func(*schedtest.Actor) {
+		mu.Lock()
+		flag.Store(true)
+		mu.Unlock()
+	})
+	observe(s, &flag, mu.TryRLock)
+}
+
+func fusedReadUnlock(s *schedtest.Scenario) {
+	var flag atomic.Bool
+	var mu sync.RWMutex
+	s.Go("holder", func(*schedtest.Actor) {
+		mu.RLock()
+		defer mu.RUnlock()
+		flag.Store(true)
+	})
+	observe(s, &flag, mu.TryLock)
+}
+
 // stoppedTicker stops a ticker that has a tick waiting in its channel. Since
 // Go 1.23, Stop discards the tick. Native runs cannot sleep inside an actor,
 // so only the model runs it.
@@ -185,15 +310,24 @@ func stoppedTicker(s *schedtest.Scenario) {
 // TestSemantics compares the interpreted outcomes of small scenarios with
 // the outcomes Go allows. Each case documents why Go reaches its outcomes.
 func TestSemantics(t *testing.T) {
+	fused := []string{"", "before ", "after "}
 	for name, tc := range map[string]struct {
 		setup  func(*schedtest.Scenario)
 		native bool
 		want   []string
 	}{
-		"fused send":     {fusedSend, true, []string{"", "received ", "default "}},
-		"fused writer":   {fusedWriter, true, []string{"", "read0 ", "read1 "}},
-		"stopped ticker": {stoppedTicker, false, []string{"empty "}},
-		"queued writers": {queuedWriters, false, []string{"read0 ", "read1 ", "read2 "}},
+		"fused send":            {fusedSend, true, []string{"", "received ", "default "}},
+		"fused writer":          {fusedWriter, true, []string{"", "read0 ", "read1 "}},
+		"fused close":           {fusedClose, true, fused},
+		"fused deferred close":  {fusedDeferredClose, false, fused},
+		"fused cancel":          {fusedCancel, true, fused},
+		"fused deferred cancel": {fusedDeferredCancel, true, fused},
+		"fused unlock":          {fusedUnlock, true, fused},
+		"fused deferred unlock": {fusedDeferredUnlock, true, fused},
+		"fused write unlock":    {fusedWriteUnlock, true, fused},
+		"fused read unlock":     {fusedReadUnlock, true, fused},
+		"stopped ticker":        {stoppedTicker, false, []string{"empty "}},
+		"queued writers":        {queuedWriters, false, []string{"read0 ", "read1 ", "read2 "}},
 		"try behind writer": {tryBehindWriter, false, []string{
 			"read released ", "noread released ", "released read ", "released noread ", "noread released write ",
 			"read released write ", "released read write ", "released noread write ",

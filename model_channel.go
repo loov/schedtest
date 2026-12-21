@@ -33,6 +33,7 @@ func (v *Executor) closeChannel(addr int64) {
 	if v.Load(addr+1) != 0 {
 		panic(runtimeError("close of closed channel"))
 	}
+	v.acted = true
 	v.Store(addr+1, 1)
 }
 
@@ -181,6 +182,7 @@ func (v *Executor) communicate() bool {
 	r := ready[v.variant]
 	c := r.op
 	if r.peer != nil {
+		v.acted = true
 		if v.log != nil {
 			for id := range v.actors {
 				if &v.actors[id] == r.peer {
@@ -212,9 +214,11 @@ func (v *Executor) communicate() bool {
 			if v.Load(a+1) != 0 {
 				panic(runtimeError("send on closed channel"))
 			}
+			v.acted = true
 			v.Store(a+3+n, c.value)
 			v.Store(a+2, n+1)
 		} else if n > 0 {
+			v.acted = true
 			x, ok = v.Load(a+3), true
 			for j := int64(1); j < n; j++ {
 				v.Store(a+2+j, v.Load(a+3+j))

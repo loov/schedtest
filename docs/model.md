@@ -62,6 +62,18 @@ switch actors at a lock attempt, a condition wait, a choice of whom to
 signal, a channel operation, an atomic operation, a sleep, an explicit
 `Step` or `Choose`, or the end of the actor.
 
+It can also switch before a `close` or a context cancel when the actor
+has already done something in the same step that others can observe, such
+as an atomic store or an unlock. An actor that sees the store can then
+still find the channel open or `ctx.Err` nil. `Unlock` and `RUnlock` get
+the same switch point if the scenario calls `TryLock` or `TryRLock`.
+
+Some combinations still run as one step. A `ctx.Err()`, `len(ch)` or
+`cap(ch)` reads its value in the same step as the operation before it.
+`Broadcast` and `WaitGroup.Done` stay joined to that operation too, and
+starting a timer does not count as an earlier act. An `Unlock` that only
+`s.Can` could observe gets no switch point.
+
 Use `ModelConfig{SharedMemory: true}` to also stop before ordinary
 loads and stores on the modeled heap. For example, two
 increments can both read the old count before either writes. The

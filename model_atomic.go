@@ -62,6 +62,7 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 	}
 	addr := a[0]
 	if strings.HasPrefix(name, "atomic.Store") && name != "atomic.StoreValue" {
+		v.acted = true
 		v.Store(addr, atomicWord(name, a[1]))
 		return 0, false
 	}
@@ -115,6 +116,7 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 	if strings.HasPrefix(name, "atomic.Add") {
 		result = x
 	}
+	v.acted = true
 	v.Store(addr, x)
 	return result, false
 }

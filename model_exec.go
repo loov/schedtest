@@ -32,8 +32,11 @@ type Executor struct {
 	*image
 	t                             *thread
 	setup, check, resuming, probe bool
-	variant                       int64
-	result                        int64
+	// acted reports that the step has already done something another actor
+	// can observe through synchronization, see gap.
+	acted   bool
+	variant int64
+	result  int64
 	// contract is the heap size where the running contract started, or
 	// zero outside one. check is set too, but a contract may allocate, so
 	// it can write addresses from here on. contractDepth is the number of
@@ -375,6 +378,7 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 		return true
 	}
 	v.note(kind, addr)
+	v.acted = v.acted || kind == "write"
 	return false
 }
 
@@ -520,6 +524,9 @@ frames:
 						return
 					}
 				case unlock:
+					if v.tryLocks && v.gap("unlock") {
+						return
+					}
 					v.unlock(f.operand(op.x))
 				case wait, signal, broadcast:
 					if op.kind == wait && v.boxedLock(f.operand(op.x)) {
@@ -601,6 +608,7 @@ func (v *Executor) pop(x int64) {
 	if call, ok := caller.code[caller.pc].(*ssa.Call); ok && caller.unwind == 0 {
 		if caller.ops[caller.pc].call == "sync.Once.Do" {
 			v.Store(v.eval(call.Call.Args[0]), 2)
+			v.acted = true
 		}
 		caller.regs[caller.ops[caller.pc].dst] = x
 		caller.pc++
@@ -744,13 +752,21 @@ func (v *Executor) runDefer(f *frame) bool {
 	case deferredLock:
 		parked = v.lock(d[1])
 	case deferredClose:
-		v.closeChannel(d[1])
+		if parked = v.gap("close"); !parked {
+			v.closeChannel(d[1])
+		}
 	case deferredCancel:
-		v.cancel(d[1], d[2])
+		if parked = v.gap("cancel"); !parked {
+			v.cancel(d[1], d[2])
+		}
 	case deferredRelease:
-		v.release(v.text[d[2]], d[1])
+		if parked = v.unlockGap(v.text[d[2]]); !parked {
+			v.release(v.text[d[2]], d[1])
+		}
 	case deferredUnlock:
-		v.unlock(d[1])
+		if parked = v.tryLocks && v.gap("unlock"); !parked {
+			v.unlock(d[1])
+		}
 	default:
 		if v.stopFunc(d[0]) {
 			v.stopContext(d[0])
@@ -825,6 +841,7 @@ func (v *Executor) unwind(f *frame) bool {
 	if caller.ops[caller.pc].call == "sync.Once.Do" {
 		// Do counts a panicking call as done.
 		v.Store(v.eval(caller.code[caller.pc].(*ssa.Call).Call.Args[0]), 2)
+		v.acted = true
 	}
 	if unwind == panicking {
 		unwind = caller.unwind.panicked()
