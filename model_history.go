@@ -10,6 +10,7 @@ import (
 type history struct {
 	event    *Event
 	writes   map[int64]int
+	old      map[int64]int64 // values before the current step wrote them
 	reads    map[[2]int64]int
 	last     map[int]int
 	locks    map[int64]int
@@ -116,7 +117,9 @@ func (p *program) history(events []Event) []WaitEdge {
 			}
 		}
 		s.uncounted = s.size
+		s.log.old = map[int64]int64{}
 		s.advance(c)
+		s.replaced(&events[i])
 		if s.failure != "" {
 			break
 		}

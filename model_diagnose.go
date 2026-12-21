@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"go/ast"
 	"go/types"
+	"maps"
 	"os"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -148,7 +150,8 @@ func (s *image) word(obj object, off int64) (string, types.Type) {
 
 // onlyMoved reports whether the setup word at addr can differ between two
 // states only because the collector moved objects. A step that replaces one
-// allocated object with another looks the same, so changes leaves it out.
+// allocated object with another looks the same, so changes leaves it out and
+// history adds it, see replaced.
 func (p *program) onlyMoved(addr, x, y int64) bool {
 	i, ok := slices.BinarySearchFunc(p.roots, addr, func(r rootCell, addr int64) int { return cmp.Compare(r.addr, addr) })
 	if !ok {
@@ -162,6 +165,23 @@ func (p *program) onlyMoved(addr, x, y int64) bool {
 	})
 	r := p.roots[i]
 	return g.word(r.kind, r.typ, x) == g.word(r.kind, r.typ, y)
+}
+
+// replaced adds the setup words that the last step of a history replay wrote
+// but changes left out. The replay never moves an object, so a word that
+// differs from its old value refers to something else.
+func (s *image) replaced(e *Event) {
+	for _, addr := range slices.Sorted(maps.Keys(s.log.old)) {
+		x, y := s.log.old[addr], s.load(addr)
+		if addr >= s.fixedEnd || x == y || !s.onlyMoved(addr, x, y) || len(s.scratchWords) > 0 && s.scratchWords[addr] != 0 {
+			continue
+		}
+		i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > addr }) - 1
+		name, t := s.word(s.objects[i], addr-s.objects[i].base)
+		if !slices.ContainsFunc(e.Changes, func(c Change) bool { return c.Field == name }) {
+			e.Changes = append(e.Changes, Change{Field: name, Before: s.display(t, x), After: s.display(t, y)})
+		}
+	}
 }
 
 // changes compares setup objects during diagnostic replay. Their addresses

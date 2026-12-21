@@ -415,6 +415,9 @@ func (v *Executor) Store(addr, x int64) {
 	}
 	if v.log != nil {
 		v.log.writes[addr] = v.log.event.Step
+		if _, ok := v.log.old[addr]; !ok {
+			v.log.old[addr] = v.load(addr)
+		}
 	}
 	v.store(addr, x)
 }
