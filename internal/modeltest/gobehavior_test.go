@@ -317,6 +317,19 @@ func TestGoBehavior(t *testing.T) {
 				once.Do(func() { a.Fatal("ran again") })
 			})
 		}},
+		{name: "WaitGroup keeps a negative counter", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				const text = "sync: negative WaitGroup counter"
+				var wg sync.WaitGroup
+				panicProgram(a, text, wg.Done)
+				wg.Add(1)
+				wg.Wait()
+				panicProgram(a, text, func() { wg.Add(-2) })
+				panicProgram(a, text, func() { wg.Add(1) })
+				wg.Add(1)
+				wg.Wait()
+			})
+		}},
 		{name: "recover atomic.Value misuse", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				var v atomic.Value

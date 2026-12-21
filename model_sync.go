@@ -168,13 +168,15 @@ func (v *Executor) release(name string, addr int64) {
 // Wait or reuse before Wait returns.
 func (v *Executor) add(addr, delta int64) {
 	n := int64(int32(v.Load(addr) + delta))
-	if n < 0 {
-		panic(libraryPanic("sync: negative WaitGroup counter"))
-	}
-	if n == 0 || v.syncState {
+	if n <= 0 || v.syncState {
 		v.act()
 	}
 	v.Store(addr, n)
+	if n < 0 {
+		// Go panics after the change too, so a recovered counter stays
+		// negative.
+		panic(libraryPanic("sync: negative WaitGroup counter"))
+	}
 }
 
 // heldBy returns the locks an actor holds, see thread.held.
