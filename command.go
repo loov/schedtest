@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -24,7 +23,7 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	if o.Profile != nil {
 		t.Logf("schedtest native: %+v", *o.Profile)
 	}
-	f, ok := errors.AsType[*Failure](err)
+	f, ok := find[*Failure](err)
 	if !ok || f.Reproducer() == nil {
 		if err != nil {
 			t.Log("schedtest: no replayable schedule for this failure")
@@ -51,23 +50,23 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 // records from that release.
 func oldSignature(err error) string {
 	text := err.Error()
-	if p, ok := errors.AsType[*panicFailure](err); ok {
+	if p, ok := find[*panicFailure](err); ok {
 		text = strings.TrimSuffix(text, "\n"+p.stack)
 		// Actor.Fatal panics with the violation's text.
 		text = strings.Replace(text, "panic: invariant failed: ", "panic: invariant failed at ", 1)
 	}
-	if v, ok := errors.AsType[Violation](err); ok {
+	if v, ok := find[Violation](err); ok {
 		text = strings.Replace(text, v.Error(), "invariant failed at "+string(v), 1)
 	}
-	if d, ok := errors.AsType[Deadlock](err); ok {
+	if d, ok := find[Deadlock](err); ok {
 		blocked := d.Error()
 		text = strings.Replace(text, blocked+" in a native wait before its first step", blocked+` at ""`, 1)
 		text = strings.Replace(text, blocked+" in a native wait after ", blocked+" at ", 1)
 	}
-	if p, ok := errors.AsType[ProgressError](err); ok && p.CycleStart < 0 {
+	if p, ok := find[ProgressError](err); ok && p.CycleStart < 0 {
 		text = strings.Replace(text, p.Error(), "eventual condition unmet at terminal state", 1)
 	}
-	name := fmt.Sprintf("%T", err)
+	name := signatureType(err)
 	if name == fmt.Sprintf("%T", Limitation("")) {
 		name = fmt.Sprintf("%T", Fault(""))
 	}
@@ -107,43 +106,6 @@ func (p *panicFailure) Error() string { return p.message + "\n" + p.stack }
 
 // Unwrap exposes the panic value, such as the Violation of Actor.Fatal.
 func (p *panicFailure) Unwrap() error { return p.value }
-
-// brokenError stands in for an error whose own methods panic, such as a nil
-// pointer in an error interface. The search inspects errors outside any
-// recover, where the panic would end the test binary without a report.
-type brokenError struct{ err error }
-
-// sound returns err, or a stand-in if one of its methods panics.
-func sound(err error) (safe error) {
-	if err == nil {
-		return nil
-	}
-	defer func() {
-		if recover() != nil {
-			safe = &brokenError{err}
-		}
-	}()
-	// No error matches these, so the walks reach every method.
-	errors.Is(err, new(brokenError))
-	errors.As(err, new(*brokenError))
-	_ = err.Error()
-	return err
-}
-
-// Error formats the original error.
-func (b *brokenError) Error() string { return valueText(b.err) }
-
-// Is matches the original error until one of its methods panics.
-func (b *brokenError) Is(target error) (ok bool) {
-	defer func() { _ = recover() }()
-	return errors.Is(b.err, target)
-}
-
-// As matches the original error until one of its methods panics.
-func (b *brokenError) As(target any) (ok bool) {
-	defer func() { _ = recover() }()
-	return errors.As(b.err, target)
-}
 
 // valueText formats v like %v. fmt reports a panic in v's methods as text,
 // but panics itself if the panic value cannot be formatted either.

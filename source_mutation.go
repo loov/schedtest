@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -55,7 +54,7 @@ func (m SourceMutation) Run(search func(ModelConfig) (Stats, error)) (MutationRe
 		return r, nil
 	}
 	// A script's unmet expectation is a detection too.
-	if f, ok := errors.AsType[*Failure](sound(err)); ok && (modelFailure(f.Cause) || f.script != nil && f.script.missed) {
+	if f, ok := find[*Failure](err); ok && (modelFailure(f.Cause) || f.script != nil && f.script.missed) {
 		r.Failure = f
 		return r, nil
 	}

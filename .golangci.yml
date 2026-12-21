@@ -21,6 +21,10 @@ linters:
       - path: internal/libmodel/errors\.go
         linters:
           - errorlint
+      # These copies survive errors whose own methods panic.
+      - path: ^sound\.go
+        linters:
+          - errorlint
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0

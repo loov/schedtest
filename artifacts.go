@@ -4,7 +4,6 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -130,7 +129,7 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 
 func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig, cause error) error {
 	// As in writeTest, only a progress failure depends on fairness.
-	if s.check && s.customFair && errors.As(cause, new(ProgressError)) {
+	if s.check && s.customFair && has[ProgressError](cause) {
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
 	var body strings.Builder
@@ -175,7 +174,7 @@ func durationSource(d time.Duration) string {
 // writeTest writes a Go test that replays the shortest known failing schedule
 // under the progress options that made it fail.
 func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
-	if f.customFair && errors.As(f.Cause, new(ProgressError)) {
+	if f.customFair && has[ProgressError](f.Cause) {
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure")
 	}
 	if f.stutter {
@@ -185,7 +184,7 @@ func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 		call = "opts.WeakFair = true\n" + call
 	}
 	path := f.Reproducer()
-	if _, ok := errors.AsType[pathLimit](f.Cause); ok {
+	if _, ok := find[pathLimit](f.Cause); ok {
 		call = fmt.Sprintf("opts.MaxSteps = %d\n%s", len(path), call)
 	}
 	testFile := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: call}
