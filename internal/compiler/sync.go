@@ -87,6 +87,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		if old, ok := bound[cond]; ok && old != l {
 			p.fail(n, cond+".L is bound to two lockers")
 		}
+		p.use(n.Pos())
 		bound[cond] = l
 	}
 	// set binds a condition field that receives a whole value.

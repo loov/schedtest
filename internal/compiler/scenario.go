@@ -63,6 +63,7 @@ func (s *source) count(e ast.Expr) int {
 // variables. Only scenario variables can become shared fields.
 func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 	s.defined(fn)
+	s.useCode(fn)
 	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
 	if fn.Recv != nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Scenario" || sig.Results().Len() != 0 {
 		s.fail(fn, "expected func(*schedtest.Scenario)")

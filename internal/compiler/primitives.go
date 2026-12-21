@@ -171,6 +171,7 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		if _, ok := bound[v.Name()]; ok {
 			p.fail(as, v.Name()+" is assigned two OnceFuncs")
 		}
+		p.useCode(as)
 		bound[v.Name()] = b
 	})
 	for name := range bound {

@@ -34,6 +34,8 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 		if sig.Variadic() || named.TypeArgs().Len() > 0 {
 			s.fail(fn, "native wrappers require non-generic, non-variadic methods")
 		}
+		s.use(fn.Pos())
+		s.useCode(fn.Type)
 		count++
 		wrapper := "scheduled" + upperFirst(s.Native) + fn.Name.Name
 		if s.report != nil {
