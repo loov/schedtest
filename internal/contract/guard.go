@@ -56,31 +56,30 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
 	}
 	var read ast.Expr
-	part := map[ast.Expr]bool{} // selectors that only lead to a longer one
+	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
 	ast.Inspect(expr, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok || part[sel] {
 			return true
 		}
-		paths := readPaths(info, sel)
-		if paths == nil {
-			return true
-		}
-		for x := sel.X; ; {
-			switch e := x.(type) {
-			case *ast.ParenExpr:
-				x = e.X
-				continue
-			case *ast.IndexExpr:
-				x = e.X
-				continue
-			case *ast.SelectorExpr:
-				part[e] = true
-				x = e.X
-				continue
+		if s := info.Selections[sel]; s != nil && s.Kind() == types.FieldVal {
+			// A struct or array on the way holds the field. A pointer, slice
+			// or map only leads to it, so the expression reads that too.
+			for x := sel.X; x != nil && inPlace(info.TypeOf(x)); {
+				switch e := x.(type) {
+				case *ast.ParenExpr:
+					x = e.X
+				case *ast.IndexExpr:
+					x = e.X
+				case *ast.SelectorExpr:
+					part[e] = true
+					x = e.X
+				default:
+					x = nil
+				}
 			}
-			break
 		}
+		paths := readPaths(info, sel)
 		for _, written := range c.guarded {
 			for _, path := range paths {
 				// Either one can contain the other.
