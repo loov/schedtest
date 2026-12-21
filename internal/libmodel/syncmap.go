@@ -12,9 +12,8 @@ func yield(op string) {}
 type SyncMap struct{ state *mapState }
 
 // mapState lists entries in insertion order until a delete, which moves
-// the last entry into the hole. The model only has maps with
-// integer, string and boolean keys, while sync.Map takes any comparable
-// key.
+// the last entry into the hole. It is not a Go map because the model has
+// no maps with interface keys.
 type mapState struct {
 	keys, values []any
 }

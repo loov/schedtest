@@ -13,8 +13,8 @@ import (
 
 // formatArgs converts the variadic operands of a fmt call to host values
 // that fmt prints the same way: strings, booleans, integers, nil, errno
-// values and the text of modeled errors. Values whose type has methods fmt would call,
-// such as String, are model limitations.
+// values and the text of modeled errors. Values whose type has methods
+// fmt would call, such as String, are model limitations.
 func (v *Executor) formatArgs(slice ssa.Value) []any {
 	base, n, _, _ := v.slice(slice)
 	values := make([]any, n)
