@@ -875,8 +875,22 @@ func laneProgram(s *Scenario, p [3]int) {
 
 // TestLaneReductions compares the reductions of an interpreted machine with
 // plain reachability. The lane walk belongs to the machine and runs only
-// with its own checks, so compare whether the search finds a bad state.
+// with its own checks, so compare whether the search finds a bad state. Every
+// reduction also has to save steps somewhere, or the test would pass even if
+// all of them fell back to a plain search.
 func TestLaneReductions(t *testing.T) {
+	modes := []struct {
+		o    Options
+		over int // the mode with one reduction less
+	}{
+		{Options{}, 0},
+		{Options{Symmetry: true}, 0},
+		{Options{Reduction: ReductionPartialOrder}, 0},
+		{Options{Reduction: ReductionPartialOrder, Symmetry: true}, 1},
+		{Options{Reduction: ReductionDPOR, Symmetry: true}, 0},
+		{Options{Reduction: ReductionEntry}, 0},
+	}
+	saves := make([]bool, len(modes))
 	failing := 0
 	for code := range 25 {
 		for _, bad := range []int{2, 3, 5} {
@@ -893,21 +907,23 @@ func TestLaneReductions(t *testing.T) {
 			if want {
 				failing++
 			}
-			for _, o := range []Options{
-				{},
-				{Symmetry: true},
-				{Reduction: ReductionPartialOrder},
-				{Reduction: ReductionPartialOrder, Symmetry: true},
-				{Reduction: ReductionDPOR, Symmetry: true},
-				{Reduction: ReductionEntry},
-			} {
-				if _, err := m.Explore(o); (err != nil) != want {
-					t.Errorf("%v, reduction %d, symmetry %v: want failure %v, got %v", p, o.Reduction, o.Symmetry, want, err)
+			steps := make([]int, len(modes))
+			for i, mode := range modes {
+				st, err := m.Explore(mode.o)
+				if (err != nil) != want {
+					t.Errorf("%v, reduction %d, symmetry %v: want failure %v, got %v", p, mode.o.Reduction, mode.o.Symmetry, want, err)
 				}
+				steps[i] = st.Steps
+				saves[i] = saves[i] || !want && steps[i] < steps[mode.over]
 			}
 		}
 	}
 	if failing == 0 {
 		t.Error("no program fails")
+	}
+	for i, mode := range modes[1:] {
+		if !saves[i+1] {
+			t.Errorf("reduction %d, symmetry %v never saves a step", mode.o.Reduction, mode.o.Symmetry)
+		}
 	}
 }
