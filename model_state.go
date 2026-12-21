@@ -629,7 +629,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	setup.push(p.function(root), nil, args)
 	setup.run()
 	if s.failure != "" {
-		panic(s.failure)
+		s.raise()
 	}
 	if len(s.actors) == 0 {
 		panic("scenario registered no actors")
@@ -651,10 +651,13 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	s.expire()
 	if s.failure != "" {
-		panic(s.failure)
+		s.raise()
 	}
 	s.checkTypes()
 	if err := s.checkError(); err != nil {
+		if s.limited {
+			panic(limitation("after setup: " + strings.TrimPrefix(s.failure, "model: ")))
+		}
 		panic("after setup: " + err.Error())
 	}
 	return s

@@ -282,7 +282,8 @@ one of these limits or hits an internal model error returns a
 `errors.As(err, new(schedtest.Limitation))` to tell "the model cannot run
 this" from a scenario failure. A limitation is never minimized, and
 `Failure.Matches` and `SourceMutation.Run` do not count it as a
-reproducible failure. Panics in the scenario remain a `Fault`.
+reproducible failure. `Compile` returns the same type when setup or an
+invariant after it reaches a limit. Panics in the scenario remain a `Fault`.
 
 The model supports `strconv.Itoa`, `strconv.FormatBool` and the
 `strings` functions that take and return strings, integers and

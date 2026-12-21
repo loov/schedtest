@@ -20,7 +20,11 @@ import (
 // operation history types.
 func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	defer func() {
-		if e := recover(); e != nil {
+		switch e := recover().(type) {
+		case nil:
+		case limitation:
+			err = Limitation("model: " + string(e))
+		default:
 			err = fmt.Errorf("model: %v", e)
 		}
 	}()
