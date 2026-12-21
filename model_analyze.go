@@ -57,7 +57,7 @@ type analysis struct {
 	recovers       bool // the scenario can call recover, so panics unwind
 	tryLocks       bool // TryLock, TryRLock or a contract can see a held lock
 	syncState      bool // a contract reads a WaitGroup, Once or Cond
-	holders        bool // a contract asks which actor holds a lock, see thread.held
+	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held
 	// typeInvariants maps a type with //schedtest:invariant directives to
 	// the method that checks them.
 	typeInvariants map[types.Type]*ssa.Function

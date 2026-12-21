@@ -324,7 +324,7 @@ counts as an acquisition.
    name for `ensures`, because the check is a method called on it.
 2. The lock state methods. Done. Tracking holders keeps lock owners
    in the saved state, so the interpreter does it only when a contract
-   calls `Held` or `RHeld`.
+   calls `Held` or `RHeld`, or a package declares a lock order.
 3. `assert` statements. Done. The Go compiler sees an assert as a
    comment, so a variable that only an assert reads is still "declared
    and not used".
