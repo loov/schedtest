@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -183,6 +184,35 @@ func TestEnterArgumentsAudit(t *testing.T) {
 	}
 }
 
+// TestMisuse checks that a wrong use of the API fails the search without
+// counting as a failure of the code under test.
+func TestMisuse(t *testing.T) {
+	encoder := encoderFunc(func(*State) {})
+	yes := func() bool { return true }
+	for name, setup := range map[string]func(*Scenario){
+		"unnamed predicate":   func(s *Scenario) { s.Predicate("", yes) },
+		"duplicate predicate": func(s *Scenario) { s.Predicate("p", yes); s.Predicate("p", yes) },
+		"nil frame":           func(s *Scenario) { s.Go("a", func(a *Actor) { a.Track(nil) }) },
+		"late frame":          func(s *Scenario) { s.Go("a", func(a *Actor) { a.Step("x"); a.Track(encoder) }) },
+		"nil state": func(s *Scenario) {
+			s.State = func(st *State) { st.Add("x", nil) }
+			s.Go("a", func(a *Actor) { a.Step("x") })
+		},
+	} {
+		_, err := Explore(t, setup, Options{})
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || !strings.Contains(err.Error(), "schedtest: ") {
+			t.Errorf("%s: %v", name, err)
+		} else if modelFailure(f.Cause) {
+			t.Errorf("%s: blamed the code under test: %v", name, err)
+		}
+	}
+}
+
+type encoderFunc func(*State)
+
+func (f encoderFunc) EncodeState(s *State) { f(s) }
+
 // TestFragmentAudit checks that an audit catches a write without
 // Invalidate and that Invalidate picks up the new contents.
 func TestFragmentAudit(t *testing.T) {
@@ -200,7 +230,7 @@ func TestFragmentAudit(t *testing.T) {
 	}
 	n++
 	defer func() {
-		if r := recover(); r == nil || !strings.Contains(r.(string), "stale fragment") {
+		if r := recover(); r == nil || !strings.Contains(string(r.(misuse)), "stale fragment") {
 			t.Fatal(r)
 		}
 	}()

@@ -141,7 +141,7 @@ func (s *State) Add(name string, value any, omit ...string) {
 		v = v.Elem()
 	}
 	if !v.IsValid() {
-		panic("schedtest: nil state value at " + name)
+		panic(misuse("schedtest: nil state value at " + name))
 	}
 	i := s.index
 	s.index++
