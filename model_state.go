@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/types"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -49,12 +50,7 @@ type program struct {
 	strings         map[string]int64
 	text            []string
 	tuples          map[string]int64
-	// recordAccess makes Resume track the accesses of each step, see
-	// Machine.stepAccess.
-	recordAccess  bool
-	lastAccess    Access
-	lastMoved     bool
-	stepWords     wordSet
+	// values holds interned word lists, such as slice headers, by ID.
 	values        [][]int64
 	receivers     map[*ssa.Global]int64
 	receiverWords map[int64]bool // addresses in receivers
@@ -716,7 +712,10 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		return s.stack(&s.actors[id])
 	}
 	var work workspace
-	m.Resume = func(state ModelState, c Choice) ModelState {
+	// resume records the step's accesses for sleep sets when rec is set.
+	// Each search brings its own record, so concurrent searches cannot
+	// read each other's.
+	resume := func(state ModelState, c Choice, rec *stepRecord) ModelState {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		src := p.view(state)
@@ -730,35 +729,35 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 			if c.Actor >= 0 {
 				work.restore(&n.actors[c.Actor])
 			}
-			if p.recordAccess {
-				// Record the step's accesses for sleep sets. See
-				// Machine.stepAccess.
+			if rec != nil {
 				switch {
 				case src.contexts || src.children != 0 || c.Actor < 0:
-					p.lastAccess = Access{Unknown: true}
+					rec.access = Access{Unknown: true}
 				default:
-					p.lastAccess = src.parkedAccess(&src.actors[c.Actor])
+					rec.access = src.parkedAccess(&src.actors[c.Actor])
 				}
-				n.tracking = &p.lastAccess
-				p.stepWords.reads, p.stepWords.writes = p.stepWords.reads[:0], p.stepWords.writes[:0]
-				n.exactWords = &p.stepWords
+				n.tracking = &rec.access
+				rec.words.reads, rec.words.writes = rec.words.reads[:0], rec.words.writes[:0]
+				n.exactWords = &rec.words
 			}
 			n.stepBase = n.size
 			n.advanceWith(c, &work)
-			if p.recordAccess {
+			if rec != nil {
 				n.tracking, n.exactWords = nil, nil
-				// The set is valid until the next Resume.
-				w := &p.stepWords
+				// The set is valid until the search's next step.
+				w := &rec.words
 				slices.Sort(w.reads)
 				slices.Sort(w.writes)
 				w.reads, w.writes = slices.Compact(w.reads), slices.Compact(w.writes)
-				p.lastAccess.exact = w
+				rec.access.exact = w
 				if n.failure != "" {
-					p.lastAccess = Access{Unknown: true}
+					rec.access = Access{Unknown: true}
 				}
 			}
 			dst.id = n.freeze()
-			p.lastMoved = n.moved
+			if rec != nil {
+				rec.moved = n.moved
+			}
 			dst.valid = true
 			p.recent ^= 1
 			return dst.id
@@ -773,6 +772,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		}
 		return n.freeze()
 	}
+	m.Resume = func(state ModelState, c Choice) ModelState { return resume(state, c, nil) }
 	m.Check = func(state ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -812,8 +812,14 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		p.bindEntry(&m)
 	}
 	if s.flat == nil && !p.interpret {
-		m.recordAccess = func(on bool) { p.recordAccess = on }
-		m.stepAccess = func() (Access, bool) { return p.lastAccess, p.lastMoved }
+		own := reflect.ValueOf(m.Resume).Pointer()
+		m.recordResume = func(current func(ModelState, Choice) ModelState, rec *stepRecord) func(ModelState, Choice) ModelState {
+			// Recording would bypass a Resume that the caller wrapped.
+			if reflect.ValueOf(current).Pointer() != own {
+				return nil
+			}
+			return func(state ModelState, c Choice) ModelState { return resume(state, c, rec) }
+		}
 	}
 	return m
 }

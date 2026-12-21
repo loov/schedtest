@@ -79,12 +79,11 @@ type Machine[Snapshot comparable] struct {
 	stateID        func(Snapshot) uint32
 	instance       uint64 // distinguishes machines whose state IDs are local
 	walkFactory    func(Machine[Snapshot]) Machine[Snapshot]
-	// stepAccess returns the accesses of the last Resume and whether its
-	// collection moved objects, while recordAccess(true) is in effect.
+	// recordResume returns a Resume that writes each step's accesses to
+	// the record, or nil if it cannot stand in for the given Resume.
 	// Partial order reduction uses it instead of Access for steps the
 	// search runs anyway.
-	recordAccess  func(bool)
-	stepAccess    func() (Access, bool)
+	recordResume  func(func(Snapshot, Choice) Snapshot, *stepRecord) func(Snapshot, Choice) Snapshot
 	entry         func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
 	startTogether func() bool
 	startConflict func() bool
@@ -129,7 +128,7 @@ type traversal[S comparable] struct {
 	// sleepAccess holds, by path depth, the accesses of each sleeping or
 	// explored actor when the machine records them from real steps.
 	sleepAccess [][64]Access
-	stepAccess  bool
+	step        *stepRecord
 	// words and sets hold the sleepers' word sets as a stack.
 	words   []int64
 	sets    []wordSet
@@ -223,10 +222,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 	}
 	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts}
-	if opts.Reduction == ReductionPartialOrder && m.stepAccess != nil && opts.Workers <= 1 && !opts.Symmetry {
-		x.stepAccess = true
-		m.recordAccess(true)
-		defer m.recordAccess(false)
+	if opts.Reduction == ReductionPartialOrder && m.recordResume != nil && opts.Workers <= 1 && !opts.Symmetry {
+		rec := new(stepRecord)
+		if resume := m.recordResume(m.Resume, rec); resume != nil {
+			x.step, x.machine.Resume = rec, resume
+		}
 	}
 	// Only walk, parallel and progress call claim. Replay, DPOR, budgets
 	// and compact search keep their own records.
@@ -578,7 +578,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 		var independent, probe uint64
 		earlier := sleep
 		var union Access
-		if x.stepAccess {
+		if x.step != nil {
 			for len(x.sleepAccess) <= depth+1 {
 				x.sleepAccess = append(x.sleepAccess, [64]Access{})
 			}
@@ -605,11 +605,10 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			// A clock advance can enable several callbacks. Explore it
 			// after every prefix and wake all sleeping alternatives.
 			child := independent
-			if x.stepAccess {
-				a, moved := x.machine.stepAccess()
-				a = x.keep(a)
+			if x.step != nil {
+				a := x.keep(x.step.access)
 				union = union.merge(a)
-				child, probe = x.stepSleep(depth, c.Actor, earlier, a, moved)
+				child, probe = x.stepSleep(depth, c.Actor, earlier, a, x.step.moved)
 			}
 			if probe != 0 {
 				child |= x.machine.dynamicSleep(state, next, c, probe)
@@ -620,7 +619,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			}
 			pending, known := x.claim(key, child)
 			done := x.done
-			if x.stepAccess && !known {
+			if x.step != nil && !known {
 				for e := pending; e != 0; e &= e - 1 {
 					i := bits.TrailingZeros64(e)
 					x.sleepAccess[depth+1][i] = x.sleepAccess[depth][i]
@@ -638,7 +637,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			}
 			x.path = x.path[:len(x.path)-1]
 		}
-		if x.stepAccess {
+		if x.step != nil {
 			if c.Actor < 0 {
 				union = Access{Unknown: true}
 			}
