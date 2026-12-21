@@ -424,7 +424,13 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
 	err := m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
 	if m.History != nil {
-		f.WaitFor = m.History(f.Events)
+		events := f.Events
+		if errors.As(f.Cause, new(Limitation)) && len(events) > 0 {
+			// The replay keeps garbage and does not count it against the
+			// allocation limit, so it would run on past the failure.
+			events = events[:len(events)-1]
+		}
+		f.WaitFor = m.History(events)
 		for _, edge := range f.WaitFor {
 			f.Waits = append(f.Waits, edge.String())
 		}

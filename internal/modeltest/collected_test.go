@@ -43,6 +43,36 @@ func TestHistoryKeepsGarbage(t *testing.T) {
 	}
 }
 
+// TestHistoryStopsAtLimit checks that a report on the allocation limit does
+// not describe locks and waits past the point where the run stopped.
+func TestHistoryStopsAtLimit(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		var keep []int
+		s.Go("worker", func(a *schedtest.Actor) {
+			mu.Lock()
+			keep = make([]int, 600_000)
+			a.Step("more")
+			keep[0] = len(make([]int, 600_000))
+			mu.Lock()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || !errors.As(err, new(schedtest.Limitation)) || len(f.Events) != 3 {
+		t.Fatal(err)
+	}
+	if len(f.WaitFor) != 0 {
+		t.Errorf("reported a wait after the limit: %v", err)
+	}
+	if len(f.Events[1].Sync) == 0 {
+		t.Errorf("no synchronization in the completed step: %v", err)
+	}
+}
+
 // TestCompareMemoryLimit checks that the reference runner, which keeps
 // garbage, reports its memory limit instead of a mismatch.
 func TestCompareMemoryLimit(t *testing.T) {
