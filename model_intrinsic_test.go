@@ -1,13 +1,18 @@
 package schedtest
 
 import (
+	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 // TestIntrinsicTable checks that the intrinsics table, which analysis uses
@@ -95,5 +100,197 @@ func TestIntrinsicMethods(t *testing.T) {
 			t.Fatalf("strings.Replace runs as %q", got)
 		}
 		return
+	}
+}
+
+//schedtest:requires run(op)
+func duringContract(op func()) {}
+
+func discard(context.Context, context.CancelFunc) {}
+
+func run(op func()) bool { op(); return true }
+
+// contractRegisters registers an actor in a contract that runs in setup.
+func contractRegisters(s *Scenario) {
+	s.Go("first", func(*Actor) {})
+	duringContract(func() { s.Go("second", func(*Actor) {}) })
+}
+
+// contractOps calls the operation name in a contract if the actor chooses
+// to, and leaves the actor in the same place either way.
+func contractOps(s *Scenario, name string) {
+	var mu, locked sync.Mutex
+	locked.Lock()
+	var rw, read, written sync.RWMutex
+	read.RLock()
+	written.Lock()
+	var wg, busy sync.WaitGroup
+	busy.Add(1)
+	var once sync.Once
+	cond, rwCond := sync.NewCond(&mu), sync.NewCond(&rw)
+	var m sync.Map
+	ctx, cancel := context.WithCancel(context.Background())
+	stop := context.AfterFunc(ctx, func() {})
+	timer, ticker := time.NewTimer(time.Hour), time.NewTicker(time.Hour)
+	s.Go("", func(a *Actor) {
+		op := func() {
+			switch name {
+			case "sync.Mutex.Lock":
+				mu.Lock()
+			case "sync.Mutex.Unlock":
+				locked.Unlock()
+			case "sync.Mutex.TryLock":
+				mu.TryLock()
+			case "sync.RWMutex.Lock":
+				rw.Lock()
+			case "sync.RWMutex.RLock":
+				rw.RLock()
+			case "sync.RWMutex.Unlock":
+				written.Unlock()
+			case "sync.RWMutex.RUnlock":
+				read.RUnlock()
+			case "sync.RWMutex.TryLock":
+				rw.TryLock()
+			case "sync.RWMutex.TryRLock":
+				rw.TryRLock()
+			case "sync.WaitGroup.Go":
+				wg.Go(func() {})
+			case "sync.WaitGroup.Add":
+				wg.Add(1)
+			case "sync.WaitGroup.Done":
+				busy.Done()
+			case "sync.WaitGroup.Wait":
+				wg.Wait()
+			case "sync.Once.Do":
+				once.Do(func() {})
+			case "sync.Cond.Wait":
+				cond.Wait()
+			case "libmodel.condJoin", "libmodel.condPark":
+				rwCond.Wait()
+			case "sync.Cond.Signal":
+				cond.Signal()
+			case "sync.Cond.Broadcast":
+				cond.Broadcast()
+			case "libmodel.yield":
+				m.Store(1, 1)
+			case "context.WithCancel":
+				discard(context.WithCancel(ctx))
+			case "context.WithCancelCause":
+				context.WithCancelCause(ctx)
+			case "context.WithTimeout":
+				discard(context.WithTimeout(ctx, time.Second))
+			case "context.WithTimeoutCause":
+				context.WithTimeoutCause(ctx, time.Second, nil)
+			case "context.WithDeadline":
+				discard(context.WithDeadline(ctx, time.Time{}))
+			case "context.WithDeadlineCause":
+				context.WithDeadlineCause(ctx, time.Time{}, nil)
+			case "context.AfterFunc":
+				context.AfterFunc(ctx, func() {})
+			case "cancel function":
+				cancel()
+			case "stop function":
+				stop()
+			case "time.NewTimer":
+				time.NewTimer(time.Second)
+			case "time.After":
+				time.After(time.Second)
+			case "time.NewTicker":
+				time.NewTicker(time.Second)
+			case "time.Tick":
+				time.Tick(time.Second)
+			case "time.AfterFunc":
+				time.AfterFunc(time.Second, func() {})
+			case "time.Sleep":
+				time.Sleep(time.Second)
+			case "time.Timer.Stop":
+				timer.Stop()
+			case "time.Timer.Reset":
+				timer.Reset(time.Second)
+			case "time.Ticker.Stop":
+				ticker.Stop()
+			case "time.Ticker.Reset":
+				ticker.Reset(time.Second)
+			case "runtime.Gosched":
+				runtime.Gosched()
+			case "runtime.Goexit":
+				runtime.Goexit()
+			case "schedtest.Actor.Step":
+				a.Step("inside")
+			case "schedtest.Actor.Choose":
+				a.Choose("inside", 2)
+			case "schedtest.Actor.ChooseNamed":
+				a.ChooseNamed("inside", []string{"x", "y"})
+			default:
+				panic("missing operation")
+			}
+		}
+		if a.Choose("call", 2) == 0 {
+			op = func() {}
+		}
+		duringContract(op)
+		op = nil
+		a.Step("after")
+	})
+}
+
+// TestIntrinsicReadOnly checks that no intrinsic changes anything when a
+// contract calls it. A call either fails the contract or leaves the state
+// that no call at all leaves.
+func TestIntrinsicReadOnly(t *testing.T) {
+	// The rest needs a reason not to appear in contractOps.
+	exempt := map[string]string{
+		"sync.Pool.Put":              "panics in a check",
+		"sync.Pool.Get":              "panics in a check",
+		"schedtest.Scenario.Can":     "runs on a copy of the state",
+		"schedtest.History.Begin":    "Executor.Store refuses the write",
+		"schedtest.History.End":      "Executor.Store refuses the write",
+		"sync.NewCond":               "allocates",
+		"context.Background":         "computes a result",
+		"context.TODO":               "computes a result",
+		"context.WithValue":          "allocates",
+		"context.WithoutCancel":      "allocates",
+		"context.Cause":              "reads",
+		"schedtest.Scenario.Waiters": "reads",
+		"schedtest.Actor.Index":      "reads",
+		"schedtest.Actor.Fatal":      "fails the contract",
+		"schedtest.Actor.Fatalf":     "fails the contract",
+		"time.Now":                   "reads",
+		"time.Since":                 "reads",
+		"time.Until":                 "reads",
+	}
+	pure := []string{"contract.", "testing.", "errors.", "fmt.", "strconv.", "slices.", "syscall.", "trace.", "time.Time.", "time.Duration."}
+	names := []string{"cancel function", "stop function"}
+	for name, use := range intrinsics {
+		switch {
+		case use&registers != 0 || exempt[name] != "":
+		case slices.ContainsFunc(pure, func(prefix string) bool { return strings.HasPrefix(name, prefix) }):
+		case strings.HasPrefix(name, "libmodel.") && use&invisible != 0:
+		default:
+			names = append(names, name)
+		}
+	}
+	if _, err := Compile(contractRegisters); err == nil || !strings.Contains(err.Error(), "registration in contract") {
+		t.Errorf("registered an actor in a contract: %v", err)
+	}
+	for _, name := range names {
+		m, err := CompileCase(name, contractOps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := m.Resume(m.Initial, Choice{Actor: 0})
+		none := m.Resume(state, Choice{Actor: 0, Variant: 0})
+		if err := m.Check(none); err != nil {
+			t.Fatal(err)
+		}
+		called := m.Resume(state, Choice{Actor: 0, Variant: 1})
+		switch err := m.Check(called); {
+		case err != nil && strings.Contains(err.Error(), "missing operation"):
+			t.Errorf("%s: add it to contractOps or exempt it", name)
+		case err == nil && called != none:
+			t.Errorf("%s changes the state in a contract", name)
+		case err != nil:
+			t.Logf("%s: %v", name, err)
+		}
 	}
 }

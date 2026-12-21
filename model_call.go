@@ -29,6 +29,9 @@ const (
 	needsHolders
 	needsSyncState
 	deferrable
+	// registers marks a call that changes the scenario, which only setup
+	// can do.
+	registers
 	// invisible marks a call that no other actor can observe or influence
 	// through synchronization, or that calls act itself when one can. See
 	// gap for what depends on it.
@@ -150,17 +153,17 @@ var intrinsics = map[string]intrinsicUse{
 	"time.Timer.Reset":           0,
 	"time.Timer.Stop":            deferrable,
 
-	"schedtest.InferLanes":          0,
-	"schedtest.Scratch":             0,
-	"schedtest.Lanes":               0,
-	"schedtest.Transition":          0,
-	"schedtest.Scenario.Go":         0,
-	"schedtest.Scenario.Group":      0,
-	"schedtest.Scenario.Invariant":  0,
-	"schedtest.Scenario.Predicate":  0,
-	"schedtest.Scenario.Cover":      0,
-	"schedtest.Scenario.Eventually": 0,
-	"schedtest.Scenario.LeadsTo":    0,
+	"schedtest.InferLanes":          registers,
+	"schedtest.Scratch":             registers,
+	"schedtest.Lanes":               registers,
+	"schedtest.Transition":          registers,
+	"schedtest.Scenario.Go":         registers,
+	"schedtest.Scenario.Group":      registers,
+	"schedtest.Scenario.Invariant":  registers,
+	"schedtest.Scenario.Predicate":  registers,
+	"schedtest.Scenario.Cover":      registers,
+	"schedtest.Scenario.Eventually": registers,
+	"schedtest.Scenario.LeadsTo":    registers,
 	"schedtest.History.Begin":       0,
 	"schedtest.History.End":         0,
 	"schedtest.Actor.Index":         invisible,
@@ -809,7 +812,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.violation = true
 		return true
 	}
-	invisibly = f.ops[f.pc].use&invisible != 0
+	use := f.ops[f.pc].use
+	invisibly = use&invisible != 0
+	if v.check && use&registers != 0 {
+		panic("registration in " + v.readOnly())
+	}
 	var buf [6]int64
 	a := v.arguments(buf[:0], c.Args)
 	switch name {

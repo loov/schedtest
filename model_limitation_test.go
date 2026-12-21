@@ -74,6 +74,8 @@ var faults = map[string]string{
 	"cancel in ":                                                 "checks must not write",
 	"timer in ":                                                  "checks must not write",
 	"context.AfterFunc in ":                                      "checks must not write",
+	"context.AfterFunc stop in ":                                 "checks must not write",
+	"registration in ":                                           "checks must not write",
 	"go in ":                                                     "checks must not write",
 	"heap allocation in invariant":                               "checks must not write",
 	" changed shared state":                                      "checks must not write",
