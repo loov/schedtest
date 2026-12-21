@@ -46,6 +46,8 @@ type Options struct {
 	rewritten map[string][]byte
 	output    string
 
+	// Build selects the dependencies.
+	Build gosource.Build
 	// State lists, comma-separated, existing struct types to generate
 	// state encoders for instead of actors and scenarios.
 	State string
@@ -215,7 +217,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		s.info.Selections = map[*ast.SelectorExpr]*types.Selection{}
 		s.info.Implicits = map[ast.Node]types.Object{}
 	}
-	cfg := types.Config{Importer: gosource.Importer(dir, s.fs, s.files)}
+	cfg := types.Config{Importer: o.Build.Importer(dir, s.fs, s.files)}
 	// References to generated names stay undefined until the final check,
 	// and a stale earlier output may not match the source any more. Any
 	// other error would leave holes in the type information that lowering

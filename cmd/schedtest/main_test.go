@@ -505,3 +505,32 @@ func TestReplayBuildFailure(t *testing.T) {
 		t.Fatal("expected status 1", err)
 	}
 }
+
+// TestBuildFlags explores a scenario behind a build tag. The tag after --
+// must reach the overlay, the block compiler and the listing of the failed
+// package, not only go test.
+func TestBuildFlags(t *testing.T) {
+	module(t, "tagged", map[string]string{
+		"model_test.go": `//go:build integration
+
+package tagged
+import ("testing";"github.com/loov/schedtest")
+//schedtest:scenario
+func Lost(s *schedtest.Scenario){
+ var x int
+ s.Go("one",func(a *schedtest.Actor){x++})
+ s.Invariant(func()bool{return x==0})
+}
+func TestLost(t *testing.T){newLost().Test(t, schedtest.Options{})}
+`,
+	})
+	for _, flags := range [][]string{{"-tags=integration"}, {"-v", "--tags", "integration"}} {
+		os.Remove("failure.json")
+		if err := run(append([]string{"explore", ".", "--"}, flags...)); exitCode(err) != 1 {
+			t.Fatal("expected a violation", err)
+		}
+		if got := load(t, "failure.json"); got.Test != "TestLost" || got.Package != "example.test/tagged" {
+			t.Fatalf("%q: %+v", flags, got)
+		}
+	}
+}

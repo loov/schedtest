@@ -21,6 +21,7 @@ import (
 // loader shares a file set and importer across local packages. The
 // reachability walk decides which dependencies need SSA bodies.
 type loader struct {
+	build             gosource.Build
 	overlay           map[string][]byte
 	dir, module, root string
 	xtest             bool
@@ -36,7 +37,7 @@ func loadPackage(meta gosource.Package, paths []string) (*ssa.Package, error) {
 }
 
 func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byte) (*ssa.Package, error) {
-	l := &loader{dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
+	l := &loader{build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
 	if len(overlay) > 0 {
 		l.overlay = make(map[string][]byte, len(overlay))
 		for name, src := range overlay {
@@ -192,12 +193,12 @@ var sourceLibrary = map[string]bool{
 var libraryFiles sync.Map // import path → []string
 
 // librarySource lists the files of a standard package selected by the
-// build flags of the running binary.
-func librarySource(dir, path string) ([]string, error) {
+// build flags of the running binary or tool.
+func librarySource(build gosource.Build, dir, path string) ([]string, error) {
 	if files, ok := libraryFiles.Load(path); ok {
 		return files.([]string), nil
 	}
-	meta, err := gosource.Resolve(dir, path)
+	meta, err := build.Resolve(dir, path)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +216,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 		return pkg.Pkg, nil
 	}
 	if sourceLibrary[path] {
-		paths, err := librarySource(l.dir, path)
+		paths, err := librarySource(l.build, l.dir, path)
 		if err != nil {
 			return nil, err
 		}
@@ -230,7 +231,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 	driver := path == "github.com/loov/schedtest/linear" || path == "github.com/loov/schedtest/transport"
 	local := l.module != "" && (path == l.module || strings.HasPrefix(path, l.module+"/"))
 	if driver || local && path != "github.com/loov/schedtest" {
-		meta, err := gosource.Resolve(l.dir, path)
+		meta, err := l.build.Resolve(l.dir, path)
 		if err != nil {
 			return nil, err
 		}
@@ -308,7 +309,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if l.xtest {
 			path += "_test"
 		}
-		l.exports = gosource.Importer(l.dir, fs, files)
+		l.exports = l.build.Importer(l.dir, fs, files)
 	}
 	cfg := types.Config{Importer: l}
 	if module != nil && module.GoVersion != "" {

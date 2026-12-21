@@ -244,8 +244,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if mode == "profile" {
 		argv = append(argv, "-cpuprofile", c.cpu, "-o", binary)
 	}
+	build := gosource.Build{Context: ctx, Flags: buildFlags(c.goTest)}
 	if c.overlay {
-		path, blocks, err := compiler.TestOverlay(target, overlay, c.compiled)
+		path, blocks, err := compiler.TestOverlay(build, target, overlay, c.compiled)
 		if err != nil {
 			return err
 		}
@@ -285,7 +286,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 			}
 		}
 	}
-	records, err := collect(reports)
+	records, err := collect(build, reports)
 	if err != nil {
 		return err
 	}
@@ -323,6 +324,33 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	return result
 }
 
+// packageFlags names the go test flags that change which files or export
+// data belong to a package. The value tells whether the flag needs one.
+var packageFlags = map[string]bool{
+	"tags": true, "mod": true, "modfile": true, "compiler": true, "installsuffix": true, "pkgdir": true,
+	"race": false, "msan": false, "asan": false,
+}
+
+// buildFlags picks the flags for go list from the arguments for go test, so
+// both see the same files.
+func buildFlags(args []string) []string {
+	var flags []string
+	for i := 0; i < len(args); i++ {
+		name, ok := strings.CutPrefix(args[i], "-")
+		name, _, joined := strings.Cut(strings.TrimPrefix(name, "-"), "=")
+		value, known := packageFlags[name]
+		if !ok || !known {
+			continue
+		}
+		flags = append(flags, args[i])
+		if value && !joined && i+1 < len(args) {
+			i++
+			flags = append(flags, args[i])
+		}
+	}
+	return flags
+}
+
 // fresh reports an error unless path is empty or names no file yet.
 func fresh(path, flagName string) error {
 	if path == "" {
@@ -343,7 +371,7 @@ func fresh(path, flagName string) error {
 // replaces each test directory with its import path and sorts the records
 // by package, test and cause, so the saved one does not depend on file
 // names or on which test finished first.
-func collect(dir string) ([]command.Record, error) {
+func collect(build gosource.Build, dir string) ([]command.Record, error) {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
@@ -357,16 +385,11 @@ func collect(dir string) ([]command.Record, error) {
 		}
 		path, ok := paths[f.Package]
 		if !ok {
-			list := exec.Command("go", "list", "-f", "{{.ImportPath}}", ".")
-			list.Dir = f.Package
-			out, err := list.Output()
+			pkg, err := build.List(f.Package)
 			if err != nil {
-				if e, ok := errors.AsType[*exec.ExitError](err); ok {
-					err = fmt.Errorf("%w\n%s", err, e.Stderr)
-				}
-				return nil, fmt.Errorf("go list in %s: %w", f.Package, err)
+				return nil, err
 			}
-			path = strings.TrimSpace(string(out))
+			path = pkg.ImportPath
 			paths[f.Package] = path
 		}
 		f.Package = path

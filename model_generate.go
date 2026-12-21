@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"go/format"
 	"go/token"
@@ -18,12 +19,18 @@ import (
 // GenerateBlocks emits test-only straight-line code for reachable scenarios.
 // Calls, branches and suspension points stay in the shared interpreter.
 func GenerateBlocks(dir string, paths []string) (code []byte, count int, err error) {
+	return GenerateBlocksContext(context.Background(), dir, paths)
+}
+
+// GenerateBlocksContext is GenerateBlocks for the files that the go command
+// selects with the given build flags, such as -tags=integration.
+func GenerateBlocksContext(ctx context.Context, dir string, paths []string, buildFlags ...string) (code []byte, count int, err error) {
 	defer func() {
 		if e := recover(); e != nil {
 			err = fmt.Errorf("compiling blocks: %v", e)
 		}
 	}()
-	meta, err := gosource.List(dir)
+	meta, err := gosource.Build{Context: ctx, Flags: buildFlags}.List(dir)
 	if err != nil {
 		return nil, 0, err
 	}

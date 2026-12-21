@@ -8,7 +8,6 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,20 +19,13 @@ import (
 // TestOverlay prepares a go test -overlay file in the caller's temporary
 // directory. An empty path means no package needs generation. With compiled,
 // blocks counts the compiled interpreter blocks added to the overlay.
-func TestOverlay(pattern, dir string, compiled bool) (path string, blocks int, err error) {
-	cmd := exec.Command("go", "list", "-e", "-json=Dir,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles", pattern)
-	cmd.Stderr = os.Stderr
-	data, err := cmd.Output()
+func TestOverlay(build gosource.Build, pattern, dir string, compiled bool) (path string, blocks int, err error) {
+	pkgs, err := build.Match(pattern)
 	if err != nil {
-		return "", 0, fmt.Errorf("listing %s: %w", pattern, err)
+		return "", 0, err
 	}
 	replace := make(map[string]string)
-	dec := json.NewDecoder(bytes.NewReader(data))
-	for dec.More() {
-		var pkg gosource.Package
-		if err := dec.Decode(&pkg); err != nil {
-			return "", 0, err
-		}
+	for _, pkg := range pkgs {
 		if compiled {
 			n, err := compileBlocks(pkg, dir, replace)
 			if err != nil {
@@ -58,7 +50,7 @@ func TestOverlay(pattern, dir string, compiled bool) (path string, blocks int, e
 				return "", 0, err
 			}
 			edits := make(map[string][]byte)
-			if _, err := (Options{rewritten: edits}).build(files, pkg.Dir); err != nil {
+			if _, err := (Options{Build: build, rewritten: edits}).build(files, pkg.Dir); err != nil {
 				return "", 0, err
 			}
 			for dst, code := range edits {
@@ -74,7 +66,7 @@ func TestOverlay(pattern, dir string, compiled bool) (path string, blocks int, e
 		if err != nil {
 			return "", 0, err
 		}
-		code, err := (Options{Tests: true}).build(files, pkg.Dir)
+		code, err := (Options{Build: build, Tests: true}).build(files, pkg.Dir)
 		if err != nil {
 			return "", 0, err
 		}
@@ -85,7 +77,7 @@ func TestOverlay(pattern, dir string, compiled bool) (path string, blocks int, e
 	if len(replace) == 0 {
 		return "", blocks, nil
 	}
-	data, err = json.Marshal(struct{ Replace map[string]string }{replace})
+	data, err := json.Marshal(struct{ Replace map[string]string }{replace})
 	if err != nil {
 		return "", 0, err
 	}
@@ -217,7 +209,7 @@ func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) 
 		if err != nil {
 			return 0, err
 		}
-		code, n, err := schedtest.GenerateBlocks(pkg.Dir, paths)
+		code, n, err := schedtest.GenerateBlocksContext(pkg.Build.Context, pkg.Dir, paths, pkg.Build.Flags...)
 		if err != nil {
 			return 0, err
 		}
