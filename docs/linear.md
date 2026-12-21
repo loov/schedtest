@@ -6,8 +6,9 @@ order. If one call finishes before another starts, it must come first.
 
 Take a queue that holds at most one value. Two overlapping `TryPush`
 calls can both run, but at most one can succeed. The first push
-fills an empty queue. The second must report that the queue was full. The `linear` package checks every result against a
-sequential model of the queue.
+fills an empty queue. The second must report that the queue was full.
+The `linear` package checks every result against a sequential model of
+the queue.
 
 For a short example, run `go test ./examples/queue` from the repository
 root. The [one-slot queue](../examples/queue/queue_test.go) uses a
