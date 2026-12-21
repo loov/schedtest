@@ -62,7 +62,7 @@ func (p *program) intern(data page) int64 {
 		}
 	}
 	id := p.blocks.len()
-	if uint32(id) != uint32(int64(id)) || id > math.MaxUint32 {
+	if uint64(id) > math.MaxUint32 {
 		panic("too many model pages")
 	}
 	p.retained += int64(reflect.TypeFor[page]().Size()) + 8
