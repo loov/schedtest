@@ -169,8 +169,10 @@ func (v *Executor) checkLockOrder(entry int64) {
 				continue
 			}
 			k, hk := v.Load(base+offset(st, j)), v.Load(hbase+offset(st, j))
-			if k <= hk {
-				panic(contractViolation(fmt.Sprintf("%s: took %s with %s %d while holding one with %s %d, but the lock order at %s takes them by increasing %s", v.lockSite(), class, key.field, k, key.field, hk, key.site, key.field)))
+			if typ := st.Field(j).Type(); !v.less(typ, hk, k) {
+				key1, _ := v.formatWord(k, typ)
+				key2, _ := v.formatWord(hk, typ)
+				panic(contractViolation(fmt.Sprintf("%s: took %s with %s %s while holding one with %s %s, but the lock order at %s takes them by increasing %s", v.lockSite(), class, key.field, key1, key.field, key2, key.site, key.field)))
 			}
 		}
 	}

@@ -128,3 +128,28 @@ func TestLockOrderLoadErrors(t *testing.T) {
 		}
 	}
 }
+
+//schedtest:lockorder shard.mu by hash
+
+type shard struct {
+	hash uint64
+	mu   sync.Mutex
+}
+
+// TestLockOrderUnsigned orders keys that do not fit in an int64.
+func TestLockOrderUnsigned(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		a, b := &shard{hash: 1}, &shard{hash: 1 << 63}
+		s.Go("a", func(*schedtest.Actor) {
+			a.mu.Lock()
+			b.mu.Lock()
+		})
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		a, b := &shard{hash: 1}, &shard{hash: 1 << 63}
+		s.Go("a", func(*schedtest.Actor) {
+			b.mu.Lock()
+			a.mu.Lock()
+		})
+	}, "took modeltest.shard.mu with hash 1 while holding one with hash 9223372036854775808,")
+}
