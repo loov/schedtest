@@ -1259,6 +1259,12 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 		if v.Load(a[0]) == 0 {
+			if a[1] == 0 {
+				// Do counts the call of a nil function as done.
+				v.act()
+				v.Store(a[0], 2)
+				panic(nilDereference)
+			}
 			v.Store(a[0], 1)
 			v.invoke(a[1])
 			return false
