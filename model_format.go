@@ -135,18 +135,16 @@ func (v *Executor) checkTypeNames(slice ssa.Value, verbs []byte) {
 }
 
 // errorf models fmt.Errorf with at most one %w. It formats the operands in
-// text and wraps the one from operands.
+// text and wraps the one from operands. A %w without an operand wraps
+// nothing.
 func (v *Executor) errorf(format int64, text, operands ssa.Value) int64 {
 	s, wrap := v.sprintf(v.text[format], text, true)
 	msg := v.str(s)
-	if wrap < 0 {
+	base, n, _, _ := v.slice(operands)
+	if wrap < 0 || int64(wrap) >= n {
 		return v.newError(msg, false, nil)
 	}
-	base, n, _, _ := v.slice(operands)
-	var x int64
-	if int64(wrap) < n {
-		x = v.Load(base + int64(wrap))
-	}
+	x := v.Load(base + int64(wrap))
 	if x != 0 && !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
 		panic(limitation("%w with an operand of type " + v.dynamicType(x).String() + ", which is not an error"))
 	}
@@ -177,10 +175,11 @@ func operandVerbs(format string) (verbs []byte, wrap int) {
 		}
 		flags, verb := format[start:i], format[i]
 		switch {
+		case strings.Contains(flags, "["):
+			// An index moves the operand position even before %.
+			panic(limitation("explicit fmt operand indexes are unsupported"))
 		case verb == '%':
 			continue
-		case strings.Contains(flags, "["):
-			panic(limitation("explicit fmt operand indexes are unsupported"))
 		case verb == 'T' || verb == 'p' || verb == 'v' && strings.Contains(flags, "#"):
 			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%s%c", flags, verb)))
 		case verb == 'w':
