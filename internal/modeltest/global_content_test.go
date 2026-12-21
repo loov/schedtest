@@ -278,3 +278,24 @@ func TestGlobalBoxed(t *testing.T) {
 		}
 	}
 }
+
+// BenchmarkCompileSentinel compiles a scenario that reads package-level
+// variables, whose checks look at all test and initialization code.
+func BenchmarkCompileSentinel(b *testing.B) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			if errKept == nil {
+				kept["x"]++
+				idleCount++
+			}
+		})
+	}
+	if _, err := schedtest.Compile(setup); err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		if _, err := schedtest.Compile(setup); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
