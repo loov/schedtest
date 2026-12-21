@@ -327,7 +327,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if err != nil {
 			return nil, err
 		}
-		c := contracts{fs: fs, pkg: prePkg, info: pre, files: files}
+		c := contracts{fs: fs, pkg: prePkg, info: pre, files: slices.Clone(files)}
 		for i, file := range files {
 			if !hasContracts(file) {
 				continue

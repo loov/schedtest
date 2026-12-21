@@ -88,7 +88,7 @@ type contracts struct {
 	info  *types.Info    // types and selections from that check
 	files []*ast.File    // the files of that check
 	// guarded holds the fields that a lock guards, see guardedFields.
-	guarded map[*types.Var]bool
+	guarded [][]*types.Var
 	count   int // generated functions so far, for unique names
 	olds    int // saved old values so far, for unique names
 	// recv replaces a receiver name with an expression of its type while
@@ -949,61 +949,63 @@ func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	if err != nil {
 		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
 	}
-	info := &types.Info{Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
 	if err := types.CheckExpr(c.fs, c.pkg, fn.Body.Lbrace, expr, info); err != nil {
 		if te, ok := err.(types.Error); ok {
 			return fmt.Errorf("%s: ensures: %s", c.fs.Position(cm.Slash), te.Msg)
 		}
 		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
 	}
-	for sel, s := range info.Selections {
-		if v, ok := s.Obj().(*types.Var); ok && c.guarded[v] {
-			return fmt.Errorf("%s: ensures reads %s after %s releases the lock that guards it, at %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(sel), fn.Name.Name, c.fs.Position(unlock.Pos()))
+	var read ast.Expr
+	part := map[ast.Expr]bool{} // selectors that only lead to a longer one
+	ast.Inspect(expr, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok || part[sel] {
+			return true
 		}
+		path := guardedPath(info, sel)
+		if path == nil {
+			return true
+		}
+		for x := sel.X; ; {
+			switch e := x.(type) {
+			case *ast.ParenExpr:
+				x = e.X
+				continue
+			case *ast.IndexExpr:
+				x = e.X
+				continue
+			case *ast.SelectorExpr:
+				part[e] = true
+				x = e.X
+				continue
+			}
+			break
+		}
+		for _, written := range c.guarded {
+			// Either one can contain the other.
+			if n := min(len(path), len(written)); read == nil && slices.Equal(path[:n], written[:n]) {
+				read = sel
+			}
+		}
+		return true
+	})
+	if read != nil {
+		return fmt.Errorf("%s: ensures reads %s after %s releases the lock that guards it, at %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, c.fs.Position(unlock.Pos()))
 	}
 	return nil
 }
 
 // guardedFields finds the fields that a lock guards: fields that some
 // assignment in the package writes and whose struct also holds a
-// sync.Mutex or sync.RWMutex. A field set only by composite literals
-// does not change after construction and needs no guard.
-func (c *contracts) guardedFields() map[*types.Var]bool {
-	guarded := map[*types.Var]bool{}
+// sync.Mutex or sync.RWMutex, see guardedPath. A field set only by
+// composite literals does not change after construction and needs no
+// guard.
+func (c *contracts) guardedFields() [][]*types.Var {
+	guarded := [][]*types.Var{}
 	mark := func(x ast.Expr) {
-		for {
-			switch e := x.(type) {
-			case *ast.IndexExpr:
-				x = e.X
-				continue
-			case *ast.ParenExpr:
-				x = e.X
-				continue
-			case *ast.StarExpr:
-				x = e.X
-				continue
-			case *ast.SelectorExpr:
-				s := c.info.Selections[e]
-				if s == nil || s.Kind() != types.FieldVal {
-					return
-				}
-				recv := s.Recv()
-				if ptr, ok := recv.Underlying().(*types.Pointer); ok {
-					recv = ptr.Elem()
-				}
-				st, ok := recv.Underlying().(*types.Struct)
-				if !ok {
-					return
-				}
-				for f := range st.Fields() {
-					switch special(f.Type()) {
-					case "sync.Mutex", "sync.RWMutex":
-						guarded[s.Obj().(*types.Var)] = true
-						return
-					}
-				}
-			}
-			return
+		if path := guardedPath(c.info, x); path != nil {
+			guarded = append(guarded, path)
 		}
 	}
 	for _, file := range c.files {
@@ -1020,6 +1022,77 @@ func (c *contracts) guardedFields() map[*types.Var]bool {
 		})
 	}
 	return guarded
+}
+
+// guardedPath returns the fields that lead from a struct with a mutex to
+// the memory x names, outermost first. In c.stats.n, where only c holds a
+// mutex, they are stats and n. It returns nil when no enclosing struct
+// value holds a mutex, since a pointer on the way leads to memory that
+// another lock may guard.
+func guardedPath(info *types.Info, x ast.Expr) []*types.Var {
+	var path []*types.Var
+	for {
+		switch e := x.(type) {
+		case *ast.ParenExpr:
+			x = e.X
+		case *ast.StarExpr:
+			if path != nil {
+				return nil
+			}
+			x = e.X
+		case *ast.IndexExpr:
+			if path != nil {
+				if _, ok := info.TypeOf(e.X).Underlying().(*types.Array); !ok {
+					return nil
+				}
+			}
+			x = e.X
+		case *ast.SelectorExpr:
+			s := info.Selections[e]
+			if s == nil || s.Kind() != types.FieldVal {
+				return nil
+			}
+			// The selector can pass through embedded fields.
+			var owners []*types.Struct
+			var fields []*types.Var
+			t := s.Recv()
+			for _, i := range s.Index() {
+				if ptr, ok := t.Underlying().(*types.Pointer); ok {
+					t = ptr.Elem()
+				}
+				st, ok := t.Underlying().(*types.Struct)
+				if !ok {
+					return nil
+				}
+				owners, fields = append(owners, st), append(fields, st.Field(i).Origin())
+				t = st.Field(i).Type()
+			}
+			for i, st := range slices.Backward(owners) {
+				if holdsMutex(st) {
+					return append(fields[i:], path...)
+				}
+			}
+			if _, ok := s.Recv().Underlying().(*types.Pointer); ok {
+				return nil
+			}
+			path = append(fields, path...)
+			x = e.X
+		default:
+			return nil
+		}
+	}
+}
+
+// holdsMutex reports whether a field of st is a sync.Mutex or
+// sync.RWMutex.
+func holdsMutex(st *types.Struct) bool {
+	for f := range st.Fields() {
+		switch special(f.Type()) {
+		case "sync.Mutex", "sync.RWMutex":
+			return true
+		}
+	}
+	return false
 }
 
 // lockOrder parses a lock order directive into calls of the stubs that
