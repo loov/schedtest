@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"bytes"
 	"embed"
 	"fmt"
 	"go/ast"
@@ -280,14 +281,17 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		}
 		sources[i] = source
 		mode := parser.SkipObjectResolution
-		if hasContracts(source) {
-			directives = true
+		if bytes.Contains(source, []byte("schedtest:")) {
 			mode |= parser.ParseComments
 		}
 		file, err := parser.ParseFile(fs, path, source, mode)
 		if err != nil {
 			return nil, err
 		}
+		if err := gosource.CheckDirectives(fs, file); err != nil {
+			return nil, err
+		}
+		directives = directives || hasContracts(file)
 		files = append(files, file)
 	}
 	info := &types.Info{
@@ -325,7 +329,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		}
 		c := contracts{fs: fs, pkg: prePkg, info: pre, files: files}
 		for i, file := range files {
-			if !hasContracts(sources[i]) {
+			if !hasContracts(file) {
 				continue
 			}
 			source, err := c.rewrite(paths[i], file, sources[i])

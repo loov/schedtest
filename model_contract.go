@@ -13,18 +13,22 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
-// Contract directives in doc comments of functions and methods. See
+// contractKind returns the kind of contract a comment holds, or an empty
+// string. requires and ensures stand in the doc comment of a function,
+// invariant in that of a type, assert on a line of its own inside a
+// function body, and lockorder anywhere at package level. See
 // docs/contracts.md.
-const (
-	requiresDirective  = "//schedtest:requires "
-	ensuresDirective   = "//schedtest:ensures "
-	assertDirective    = "//schedtest:assert "
-	invariantDirective = "//schedtest:invariant "
-	lockOrderDirective = "//schedtest:lockorder "
-)
+func contractKind(cm *ast.Comment) string {
+	switch name, _, _ := gosource.Directive(cm.Text); name {
+	case "requires", "ensures", "assert", "invariant", "lockorder":
+		return name
+	}
+	return ""
+}
 
 // invariantMethod names the method that checks the invariants of a type.
 const invariantMethod = "schedtest_invariant"
@@ -65,11 +69,12 @@ var lockStateStubs = map[[2]string]string{
 	{"Cond", "Waiters"}:    "schedtest_Waiters",
 }
 
-// hasContracts reports whether a source file may carry a contract.
-func hasContracts(src []byte) bool {
-	return bytes.Contains(src, []byte(requiresDirective)) || bytes.Contains(src, []byte(ensuresDirective)) ||
-		bytes.Contains(src, []byte(assertDirective)) || bytes.Contains(src, []byte(invariantDirective)) ||
-		bytes.Contains(src, []byte(lockOrderDirective))
+// hasContracts reports whether a file parsed with its comments carries a
+// contract.
+func hasContracts(file *ast.File) bool {
+	return slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool {
+		return slices.ContainsFunc(group.List, func(cm *ast.Comment) bool { return contractKind(cm) != "" })
+	})
 }
 
 // contracts rewrites the contract directives of one package into Go code
@@ -106,7 +111,7 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 	text := func(n ast.Node) string { return string(src[tf.Offset(n.Pos()):tf.Offset(n.End())]) }
 
 	check := func(cm *ast.Comment, kind, name string, scope token.Pos, old oldFunc) (string, ast.Expr, error) {
-		expr := strings.TrimSpace(strings.TrimPrefix(cm.Text, "//schedtest:"+kind))
+		_, expr, _ := gosource.Directive(cm.Text)
 		start := cm.Slash + token.Pos(strings.Index(cm.Text, expr))
 		parsed, err := parser.ParseExpr(expr)
 		if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
@@ -138,14 +143,14 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 		}
 		var requires, ensures []*ast.Comment
 		for _, cm := range fn.Doc.List {
-			switch {
-			case strings.HasPrefix(cm.Text, requiresDirective):
+			switch contractKind(cm) {
+			case "requires":
 				requires = append(requires, cm)
-			case strings.HasPrefix(cm.Text, ensuresDirective):
+			case "ensures":
 				ensures = append(ensures, cm)
-			case strings.HasPrefix(cm.Text, assertDirective):
+			case "assert":
 				return nil, fmt.Errorf("%s: schedtest:assert belongs inside a function body", fs.Position(cm.Slash))
-			case strings.HasPrefix(cm.Text, invariantDirective):
+			case "invariant":
 				return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", fs.Position(cm.Slash))
 			default:
 				continue
@@ -278,7 +283,7 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 			}
 			var body strings.Builder
 			for _, cm := range doc.List {
-				if !strings.HasPrefix(cm.Text, invariantDirective) {
+				if contractKind(cm) != "invariant" {
 					continue
 				}
 				attached[cm] = true
@@ -306,7 +311,8 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 	var orders strings.Builder
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
-			if strings.HasPrefix(cm.Text, lockOrderDirective) {
+			kind := contractKind(cm)
+			if kind == "lockorder" {
 				for _, decl := range file.Decls {
 					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Pos() <= cm.Slash && cm.Slash < fn.End() {
 						return nil, fmt.Errorf("%s: schedtest:lockorder belongs at package level", fs.Position(cm.Slash))
@@ -319,13 +325,13 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 				orders.WriteString(calls)
 				continue
 			}
-			if !attached[cm] && strings.HasPrefix(cm.Text, invariantDirective) {
+			if !attached[cm] && kind == "invariant" {
 				return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", fs.Position(cm.Slash))
 			}
-			if !attached[cm] && (strings.HasPrefix(cm.Text, requiresDirective) || strings.HasPrefix(cm.Text, ensuresDirective)) {
-				return nil, fmt.Errorf("%s: %s belongs in the doc comment of a function", fs.Position(cm.Slash), strings.Fields(cm.Text)[0][2:])
+			if !attached[cm] && (kind == "requires" || kind == "ensures") {
+				return nil, fmt.Errorf("%s: schedtest:%s belongs in the doc comment of a function", fs.Position(cm.Slash), kind)
 			}
-			if !strings.HasPrefix(cm.Text, assertDirective) {
+			if kind != "assert" {
 				continue
 			}
 			place, err := assertPlace(fs, tf, file, src, cm)
@@ -946,7 +952,7 @@ func (c *contracts) guardedFields() map[*types.Var]bool {
 // B.g and B.g before C.h. "A.f by k" says it takes two A.f locks in
 // increasing order of the integer field k of their values.
 func (c *contracts) lockOrder(cm *ast.Comment) (string, error) {
-	text := strings.TrimSpace(strings.TrimPrefix(cm.Text, lockOrderDirective))
+	_, text, _ := gosource.Directive(cm.Text)
 	pos := c.fs.Position(cm.Slash)
 	site := strconv.Quote(fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
 	fail := func(format string, args ...any) (string, error) {
@@ -970,18 +976,18 @@ func (c *contracts) lockOrder(cm *ast.Comment) (string, error) {
 		}
 		return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s has no sync.Mutex or sync.RWMutex field %s", pos, typ, field)
 	}
-	if lock, key, ok := strings.Cut(text, " by "); ok {
+	if words := strings.Fields(text); len(words) == 3 && words[1] == "by" {
+		lock, key := words[0], words[2]
 		typ, field, st, err := class(lock)
 		if err != nil {
 			return "", err
 		}
-		key = strings.TrimSpace(key)
 		for f := range st.Fields() {
 			if b, ok := f.Type().Underlying().(*types.Basic); ok && f.Name() == key && b.Info()&types.IsInteger != 0 {
 				return fmt.Sprintf("\tschedtest_lockBy(%s, %s, %q, %s)\n", typ, field, key, site), nil
 			}
 		}
-		typ, _, _ = strings.Cut(strings.TrimSpace(lock), ".")
+		typ, _, _ = strings.Cut(lock, ".")
 		return fail("%s has no integer field %s", typ, key)
 	}
 	names := strings.Split(text, "<")

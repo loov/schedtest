@@ -421,3 +421,42 @@ func TestEnsuresGuardedField(t *testing.T) {
 		}
 	}
 }
+
+// loadWith compiles an empty scenario with code appended to this file.
+func loadWith(t *testing.T, code string) error {
+	t.Helper()
+	src, err := os.ReadFile("contract_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"contract_test.go": append(append(src, '\n'), code...)}}
+	_, err = cfg.Compile(func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { clamp(1) })
+	})
+	return err
+}
+
+// checkLoad compiles each piece of code and compares the load error. An
+// empty want means the code loads.
+func checkLoad(t *testing.T, tests []struct{ code, want string }) {
+	t.Helper()
+	for _, tt := range tests {
+		err := loadWith(t, tt.code)
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s\nwant %q, got %v", tt.code, tt.want, err)
+		}
+	}
+}
+
+// TestDirectiveNames checks that no directive goes unread.
+func TestDirectiveNames(t *testing.T) {
+	const slashes = "//"
+	checkLoad(t, []struct{ code, want string }{
+		{slashes + "schedtest:require v > 0\nfunc f(v int) {}\n", "unknown directive //schedtest:require,"},
+		{slashes + " schedtest:requires v > 0\nfunc f(v int) {}\n", "write //schedtest:requires without a space"},
+		{slashes + "schedtest:requires\tw > 0\nfunc f(v int) {}\n", "undefined: w"},
+		{slashes + "schedtest:requires\nfunc f(v int) {}\n", "requires: expected operand"},
+		{slashes + "schedtest:lockorder\tboundedQueue.mu\n", "write A.f < B.g or A.f by key"},
+		{slashes + "schedtest:actor\n" + slashes + "schedtest:requires v > 0\nfunc f(v int) {}\n", ""},
+	})
+}
