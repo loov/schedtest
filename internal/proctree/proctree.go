@@ -6,7 +6,8 @@ package proctree
 import "os/exec"
 
 // Run is cmd.Run for a cmd from exec.CommandContext. When the context ends,
-// it stops the processes that cmd started as well.
+// it stops the processes that cmd started as well. Run replaces cmd.Cancel
+// and, on Unix, cmd.SysProcAttr.
 //
 // Unix has a process group for them, which gets an interrupt and, after
 // cmd.WaitDelay, a kill. Windows has a job object, which ends them at once,

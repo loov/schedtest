@@ -13,13 +13,19 @@ import (
 // when the context of cmd ends.
 //
 // The group runs in the background of the terminal, so a process in it that
-// reads from /dev/tty hangs.
+// reads from /dev/tty stops, and with "stty tostop" one that writes to it.
 func run(cmd *exec.Cmd) error {
 	canceled := false
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		canceled = true
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		if err == syscall.ESRCH || err == syscall.EPERM {
+			// Every process has ended. Darwin reports EPERM until the
+			// parent has waited for the last one.
+			return os.ErrProcessDone
+		}
+		return err
 	}
 	// Keys in the terminal do not reach the group either. Pass on Ctrl-\,
 	// which makes a Go program print its goroutines, and Ctrl-Z with the
