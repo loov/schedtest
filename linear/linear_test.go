@@ -242,6 +242,23 @@ func TestRegressionTypes(t *testing.T) {
 	}
 }
 
+// opts has the name of a variable in the generated test.
+type opts int
+
+// TestRegressionNames rejects a spec or type that the generated test would
+// shadow with its own names.
+func TestRegressionNames(t *testing.T) {
+	failure := minimizedFailure(t)
+	for _, spec := range []string{"c", "t", "opts", "linear", "schedtest", "testing"} {
+		if err := (linear.Case[state, int]{}).WriteRegression(io.Discard, "linear_test", "TestX", spec, failure); err == nil {
+			t.Error("accepted a spec named", spec)
+		}
+	}
+	if err := (linear.Case[state, opts]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure); err == nil {
+		t.Error("accepted a type named opts")
+	}
+}
+
 func minimizedFailure(t *testing.T) *schedtest.Failure {
 	t.Helper()
 	_, err := swapSpec.Minimize(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(1, 1, 1)}, schedtest.Options{}, linear.Shrink[state, int]{})

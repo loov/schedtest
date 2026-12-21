@@ -2,9 +2,14 @@ package gosource
 
 import (
 	"fmt"
+	"go/ast"
 	"go/format"
+	"go/parser"
 	"go/token"
 	"io"
+	"path"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,6 +23,8 @@ const minReplaySteps = 1000
 type Regression struct {
 	Package, Test, Target string
 	Import, Body          string
+	// Names lists other package-level names that Body uses.
+	Names []string
 }
 
 // Write validates the test name and writes a formatted Go test that replays
@@ -56,6 +63,36 @@ func (r Regression) WriteBody(w io.Writer) error {
 	if err != nil {
 		return err
 	}
+	for _, name := range append([]string{r.Target}, r.Names...) {
+		if err := checkShadowed(src, name); err != nil {
+			return err
+		}
+	}
 	_, err = w.Write(src)
 	return err
+}
+
+// checkShadowed rejects a package-level name that the generated file src
+// imports or declares before every use. A use ahead of the declaration, as
+// in m := run(m), still refers to the package.
+func checkShadowed(src []byte, name string) error {
+	file, err := parser.ParseFile(token.NewFileSet(), "", src, 0)
+	if err != nil {
+		return err
+	}
+	for _, x := range file.Imports {
+		if p, _ := strconv.Unquote(x.Path.Value); path.Base(p) == name {
+			return fmt.Errorf("the generated test imports a package called %s, rename the declaration %s", name, name)
+		}
+	}
+	declared := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		id, ok := n.(*ast.Ident)
+		declared = declared || ok && id.Name == name && id.Obj != nil
+		return true
+	})
+	if declared && !slices.ContainsFunc(file.Unresolved, func(id *ast.Ident) bool { return id.Name == name }) {
+		return fmt.Errorf("the generated test declares its own %s, rename the declaration it hides", name)
+	}
+	return nil
 }

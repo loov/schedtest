@@ -46,3 +46,34 @@ func TestRegressionNames(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestRegressionShadowed rejects a target that the generated file declares
+// itself, and accepts one whose local namesake comes later.
+func TestRegressionShadowed(t *testing.T) {
+	for _, tc := range []struct {
+		target, body string
+		ok           bool
+	}{
+		{"setup", "setup(t)", true},
+		{"m", "m := run(m)\n_ = m", true},
+		{"t", "run(t)", false},
+		{"cfg", "cfg := 1\nrun(cfg)", false},
+		{"schedtest", "schedtest()", false},
+		{"testing", "testing()", false},
+		{"linear", "linear()", false},
+		{"TestReplay", "TestReplay()", false},
+	} {
+		r := Regression{Package: "p", Test: "TestReplay", Target: tc.target, Import: "github.com/loov/schedtest/linear", Body: tc.body}
+		if err := r.WriteBody(new(strings.Builder)); (err == nil) != tc.ok {
+			t.Errorf("%s: %v", tc.target, err)
+		}
+	}
+	r := Regression{Package: "p", Test: "TestReplay", Target: "opts", Body: "run(t, opts)"}
+	if err := r.Write(new(strings.Builder), "0.1", 1); err == nil {
+		t.Error("accepted opts")
+	}
+	r = Regression{Package: "p", Test: "TestReplay", Target: "setup", Names: []string{"t"}, Body: "setup(t(1))"}
+	if err := r.WriteBody(new(strings.Builder)); err == nil {
+		t.Error("accepted a shadowed type")
+	}
+}
