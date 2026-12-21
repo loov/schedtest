@@ -95,8 +95,11 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 			pending = pending && !ref.Eventually(state)
 		}
 		if result.Reference == nil {
-			result.Reference = ref.Terminal(state)
+			result.Reference = ref.checkTerminal(state, nil)
 			if result.Reference == nil && pending {
+				if len(ref.offers(state)) > 0 {
+					return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
+				}
 				result.Reference = ProgressError{-1}
 			}
 		}

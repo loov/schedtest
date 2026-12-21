@@ -235,3 +235,28 @@ func TestWaitersSeesParkedActor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestReplayNativeStutter checks that native replay names stuttering as
+// unsupported. The path stops while actors can still run, which is not a
+// deadlock.
+func TestReplayNativeStutter(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		done := false
+		s.Go("finish", func(a *schedtest.Actor) { a.Step("finish"); done = true })
+		s.Go("other", func(a *schedtest.Actor) { a.Step("other") })
+		s.Eventually(func() bool { return done })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The other actor has to finish, so the path takes steps before it
+	// stutters.
+	fair := func(c schedtest.Choice) bool { return c.Actor == 1 }
+	_, failure := m.Explore(schedtest.Options{Stutter: true, FairActions: []schedtest.Action{fair}})
+	if !errors.As(failure, new(schedtest.ProgressError)) {
+		t.Fatal(failure)
+	}
+	if _, err := m.ReplayNative(t, failure); err == nil || !strings.Contains(err.Error(), "stutter") {
+		t.Fatal(err)
+	}
+}
