@@ -157,7 +157,7 @@ func (p *program) onlyMoved(addr, x, y int64) bool {
 	if !ok {
 		return false
 	}
-	g := (&image{program: p}).visitor(func(addr, _ int64) int64 {
+	g := (&image{program: p}).visiting(func(addr, _ int64) int64 {
 		if addr < stackBase {
 			return min(addr, p.fixedEnd)
 		}

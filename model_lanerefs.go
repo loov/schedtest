@@ -225,7 +225,7 @@ func (s *image) slotRefs(index int) *collector { return s.renameRefs(index, s.st
 
 func (s *image) renameRefs(index int, ref func(addr, size int64) int) *collector {
 	l := s.indexed
-	return s.visitor(func(addr, size int64) int64 {
+	return s.visiting(func(addr, size int64) int64 {
 		switch ref(addr, size) {
 		case 0:
 			return addr
@@ -239,7 +239,7 @@ func (s *image) renameRefs(index int, ref func(addr, size int64) int) *collector
 // sharedRefs rejects references to a lane in memory that several actors can
 // read. what names that memory.
 func (s *image) sharedRefs(what func() string) *collector {
-	return s.visitor(func(addr, size int64) int64 {
+	return s.visiting(func(addr, size int64) int64 {
 		if s.storedRef(addr, size) != 0 {
 			panic(laneError(what() + " refers to one actor or its slot. Only that actor may keep such a reference, in its own variables or slot. Otherwise search without Symmetry"))
 		}
@@ -249,7 +249,7 @@ func (s *image) sharedRefs(what func() string) *collector {
 
 // otherRefs rejects references to a slot in an actor outside the group.
 func (s *image) otherRefs(id int) *collector {
-	return s.visitor(func(addr, size int64) int64 {
+	return s.visiting(func(addr, size int64) int64 {
 		if s.laneRef(addr, size) != 0 {
 			panic(laneError(fmt.Sprintf("actor %d keeps a reference to one indexed actor or its slot across a scheduling point. Read the slots in one step, such as under a mutex, or search without Symmetry", id)))
 		}
@@ -265,7 +265,7 @@ func (s *image) findLaneRefs() {
 	l.owners = make([]int, s.fixedEnd)
 	refers := func(r rootCell, ref func(addr, size int64) int) int {
 		lane := 0
-		s.visitor(func(addr, size int64) int64 {
+		s.visiting(func(addr, size int64) int64 {
 			lane = joinLanes(lane, ref(addr, size))
 			return addr
 		}).word(r.kind, r.typ, s.load(r.addr))
@@ -321,7 +321,7 @@ func (s *image) findCaptured() {
 			if r.typ == nil {
 				continue
 			}
-			s.visitor(func(addr, size int64) int64 {
+			s.visiting(func(addr, size int64) int64 {
 				refs[i] = append(refs[i], ref{addr, size})
 				return addr
 			}).word(r.kind, r.typ, words[i])
@@ -346,7 +346,7 @@ func (s *image) findCaptured() {
 		if !ok || l.n == 2 {
 			return
 		}
-		s.visitor(func(to, size int64) int64 {
+		s.visiting(func(to, size int64) int64 {
 			lanes := l.lanesAt(nil, to, size)
 			for j, named := range lanes {
 				if named && j != i && !lanes.full() {
@@ -429,7 +429,7 @@ func (s *image) findListed() {
 		if l.readers[c.addr] != 0 {
 			continue
 		}
-		s.visitor(func(addr, size int64) int64 {
+		s.visiting(func(addr, size int64) int64 {
 			for at := max(addr, 0); at < min(addr+size, s.fixedEnd); at++ {
 				l.listed[at] = l.readers[at]
 			}
@@ -530,7 +530,7 @@ func (s *image) findOwners() {
 		*elems = slices.DeleteFunc(*elems, func(e *laneElement) bool {
 			set := make(laneSet, l.n)
 			for _, c := range e.cells {
-				s.visitor(func(addr, size int64) int64 {
+				s.visiting(func(addr, size int64) int64 {
 					lanes := l.lanesAt(l.owners, addr, size)
 					if lanes.full() {
 						e.common = true
@@ -683,7 +683,7 @@ func (s *image) checkMap(c *laneCell, b *backing, x int64, g *collector) {
 // namesLane reports whether visit passes a reference to one lane.
 func (s *image) namesLane(visit func(*collector)) bool {
 	found := false
-	visit(s.visitor(func(addr, size int64) int64 {
+	visit(s.visiting(func(addr, size int64) int64 {
 		found = found || s.storedRef(addr, size) != 0
 		return addr
 	}))
@@ -698,7 +698,7 @@ func (s *image) findMoving() bool {
 	l.moving = slices.Grow(l.moving[:0], len(objects))[:len(objects)]
 	clear(l.moving)
 	var lane int
-	g := s.visitor(func(addr, size int64) int64 {
+	g := s.visiting(func(addr, size int64) int64 {
 		lane = joinLanes(lane, s.storedRef(addr, size))
 		return addr
 	})
