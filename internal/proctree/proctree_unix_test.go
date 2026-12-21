@@ -1,0 +1,62 @@
+//go:build unix
+
+package proctree
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"os/signal"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// TestCancelDone checks that a cancel after the command has ended reports
+// that, so that exec.Cmd.Wait keeps the result of the command.
+func TestCancelDone(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "true")
+	if err := Run(cmd); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Cancel(); !errors.Is(err, os.ErrProcessDone) {
+		t.Fatalf("got %v, want %v", err, os.ErrProcessDone)
+	}
+}
+
+// signaler sends a signal to this process when the command prints ready.
+type signaler struct {
+	strings.Builder
+	sig  syscall.Signal
+	sent bool
+}
+
+func (s *signaler) Write(b []byte) (int, error) {
+	n, err := s.Builder.Write(b)
+	if !s.sent && strings.Contains(s.String(), "ready") {
+		s.sent = true
+		syscall.Kill(os.Getpid(), s.sig)
+	}
+	return n, err
+}
+
+// TestKeys checks that the command gets the signals that a terminal sends
+// to this process only. TestSignal in cmd/schedtest covers SIGTSTP, which
+// stops this process too.
+func TestKeys(t *testing.T) {
+	for name, sig := range map[string]syscall.Signal{"QUIT": syscall.SIGQUIT, "CONT": syscall.SIGCONT} {
+		if signal.Ignored(sig) {
+			continue // Run does not pass it on either
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "sh", "-c", "trap 'echo got; exit 0' "+name+"; echo ready; while :; do sleep 0.05; done")
+		out := &signaler{sig: sig}
+		cmd.Stdout = out
+		if err := Run(cmd); err != nil || !strings.HasSuffix(out.String(), "got\n") {
+			t.Errorf("%s: %v, output %q", name, err, out)
+		}
+	}
+}

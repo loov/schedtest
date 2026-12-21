@@ -2,6 +2,7 @@ package proctree
 
 import (
 	"errors"
+	"os"
 	"os/exec"
 	"syscall"
 	"unsafe"
@@ -26,8 +27,12 @@ func run(cmd *exec.Cmd) error {
 	defer syscall.CloseHandle(job)
 	cmd.Cancel = func() error {
 		terminateJobObject.Call(uintptr(job), 1)
-		// The context can end before the process joins the job.
-		return cmd.Process.Kill()
+		// The context can end before the process joins the job. The kill
+		// fails when the process has ended, by itself or with the job.
+		if cmd.Process.Kill() != nil {
+			return os.ErrProcessDone
+		}
+		return nil
 	}
 	if err := cmd.Start(); err != nil {
 		return err
