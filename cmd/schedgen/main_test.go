@@ -152,3 +152,45 @@ func TestRun(t *testing.T) {
 		t.Fatalf("status %d: %s", code, &stderr)
 	}
 }
+
+// TestInstalledBuildSettings runs a schedgen binary that was built with its
+// own tag. The tag must not select files of the package it reads, while a
+// tag from GOFLAGS must.
+func TestInstalledBuildSettings(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "schedgen.exe")
+	if out, err := exec.Command("go", "build", "-tags=tool", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	root, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	const put = "package box\nfunc (b *Box) Put(){ b.mu.Lock(); b.n%s; b.mu.Unlock() }\n"
+	for name, data := range map[string]string{
+		"go.mod":            fmt.Sprintf("module example.test/box\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", root),
+		"box.go":            "package box\nimport \"sync\"\ntype Box struct{ mu sync.Mutex; n int }\n",
+		"tool.go":           "//go:build tool\n\n" + fmt.Sprintf(put, "--"),
+		"plain.go":          "//go:build !tool\n\n" + fmt.Sprintf(put, "++"),
+		"box_sched_test.go": "package box\n//schedtest:scenario Fill Box.Put*2\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for flags, want := range map[string]string{"-mod=mod": "w.n++", "-mod=mod -tags=tool": "w.n--"} {
+		cmd := exec.Command(bin)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOFLAGS="+flags)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		code, err := os.ReadFile(filepath.Join(dir, compiler.DefaultOutput))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Contains(code, []byte(want)) {
+			t.Errorf("GOFLAGS=%s: output lacks %s", flags, want)
+		}
+	}
+}

@@ -1,6 +1,8 @@
 package gosource
 
 import (
+	"context"
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -122,21 +124,29 @@ func TestImporterLists(t *testing.T) {
 	}
 }
 
+// TestCanceledBuild stops go list with its context.
+func TestCanceledBuild(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	b := Build{Context: ctx}
+	if _, err := b.Match("."); !errors.Is(err, context.Canceled) {
+		t.Error("Match:", err)
+	}
+	if _, err := b.List(t.TempDir()); !errors.Is(err, context.Canceled) {
+		t.Error("List:", err)
+	}
+}
+
 // TestSingleGoList keeps every go list call in this package, where the
-// build flags of the running test are applied.
+// context and the build flags of the caller are applied.
 func TestSingleGoList(t *testing.T) {
 	root := filepath.Join("..", "..")
-	// These list packages for a go test command they start themselves.
-	allowed := map[string]bool{
-		filepath.Join("cmd", "schedtest", "main.go"):        true,
-		filepath.Join("internal", "compiler", "overlay.go"): true,
-	}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return err
 		}
 		rel, _ := filepath.Rel(root, path)
-		if filepath.Dir(rel) == filepath.Join("internal", "gosource") || allowed[rel] {
+		if filepath.Dir(rel) == filepath.Join("internal", "gosource") {
 			return nil
 		}
 		data, err := os.ReadFile(path)

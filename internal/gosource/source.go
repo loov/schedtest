@@ -3,6 +3,7 @@ package gosource
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,10 +20,21 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"testing"
+	"time"
 )
+
+// Build describes the go command whose view of the source a tool needs.
+// The zero Build follows the environment, and in a test binary also the
+// flags the binary was built with.
+type Build struct {
+	Context context.Context // stops go list, or nil
+	Flags   []string        // go build flags, such as -tags=integration
+}
 
 // Package contains the files selected by the Go tool for this build.
 type Package struct {
+	Build                                        Build `json:"-"` // what selected the files
 	Dir, ImportPath                              string
 	Module                                       *struct{ Path, GoVersion string }
 	GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
@@ -31,7 +43,10 @@ type Package struct {
 }
 
 // List returns the Go package selected by the build settings in dir.
-func List(dir string) (Package, error) { return Resolve(dir, ".") }
+func List(dir string) (Package, error) { return Build{}.List(dir) }
+
+// List returns the Go package in dir.
+func (b Build) List(dir string) (Package, error) { return b.Resolve(dir, ".") }
 
 // packageFields are the go list fields that fill a Package.
 const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
@@ -40,15 +55,40 @@ const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,Cg
 // described, keyed by directory and import path, so that Resolve need
 // not start go again for each of them. Like the loaders that use it, it
 // assumes the files do not change while the process runs.
-var listed sync.Map // dir + "\x00" + import path → Package
+var listed sync.Map // listKey → Package
+
+func (b Build) listKey(dir, path string) string {
+	return strings.Join(append(slices.Clone(b.Flags), dir, path), "\x00")
+}
+
+// Match lists the packages that a pattern names in the working directory.
+// It leaves errors in a package for go test to report.
+func (b Build) Match(pattern string) ([]Package, error) {
+	data, err := b.goList("", "-e", "-json=Dir,ImportPath,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles", pattern)
+	if err != nil {
+		return nil, fmt.Errorf("listing %s: %w", pattern, err)
+	}
+	var pkgs []Package
+	for dec := json.NewDecoder(bytes.NewReader(data)); dec.More(); {
+		pkg := Package{Build: b}
+		if err := dec.Decode(&pkg); err != nil {
+			return nil, err
+		}
+		pkgs = append(pkgs, pkg)
+	}
+	return pkgs, nil
+}
 
 // Resolve asks Go which files belong to path in the current build.
-func Resolve(dir, path string) (Package, error) {
+func Resolve(dir, path string) (Package, error) { return Build{}.Resolve(dir, path) }
+
+// Resolve asks Go which files belong to path, as imported from dir.
+func (b Build) Resolve(dir, path string) (Package, error) {
 	var pkg Package
-	if cached, ok := listed.Load(dir + "\x00" + path); ok {
+	if cached, ok := listed.Load(b.listKey(dir, path)); ok {
 		pkg = cached.(Package)
 	} else {
-		data, err := goList(dir, "-e", "-json="+packageFields, path)
+		data, err := b.goList(dir, "-e", "-json="+packageFields, path)
 		if err != nil {
 			return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
 		}
@@ -56,6 +96,7 @@ func Resolve(dir, path string) (Package, error) {
 			return pkg, fmt.Errorf("loading %s from %s: %w", path, dir, err)
 		}
 	}
+	pkg.Build = b
 	if pkg.Error != nil {
 		return pkg, fmt.Errorf("loading %s from %s: %s", path, dir, pkg.Error.Err)
 	}
@@ -87,9 +128,14 @@ func (pkg Package) TestFiles(source string) ([]string, error) {
 	return paths, nil
 }
 
+// Importer resolves dependencies with the zero Build.
+func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
+	return Build{}.Importer(dir, fs, files)
+}
+
 // Importer resolves the module's actual dependencies, including local
 // replace directives. Keep it scoped to one type-checking session.
-func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
+func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 	// Ask Go for every direct import in one invocation. A generated
 	// file can introduce an extra import during a later type check.
 	exports := map[string]string{}
@@ -108,7 +154,7 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 		}
 	}
 	if len(exports) > 0 {
-		data, err := goList(dir, args...)
+		data, err := b.goList(dir, args...)
 		batch = err
 		for dec := json.NewDecoder(bytes.NewReader(data)); ; {
 			var pkg struct {
@@ -119,7 +165,7 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 				break
 			}
 			exports[pkg.ImportPath] = pkg.Export
-			listed.Store(dir+"\x00"+pkg.ImportPath, pkg.Package)
+			listed.Store(b.listKey(dir, pkg.ImportPath), pkg.Package)
 		}
 	}
 	return importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
@@ -129,7 +175,7 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 		if name := exports[path]; name != "" {
 			return os.Open(name)
 		}
-		data, err := goList(dir, "-export", "-f", "{{.Export}}", path)
+		data, err := b.goList(dir, "-export", "-f", "{{.Export}}", path)
 		if err == nil && len(bytes.TrimSpace(data)) == 0 {
 			err = errors.New("no export data")
 		}
@@ -140,13 +186,25 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 	})
 }
 
-// goList runs go list with the build flags of the running binary. Every
-// go list call goes through here, so the interpreter selects the same
-// files that were compiled into the test.
-func goList(dir string, args ...string) ([]byte, error) {
-	cmd := exec.Command("go", slices.Concat([]string{"list"}, buildFlags(), args)...)
+// goList runs go list with the flags of b. Every go list call goes through
+// here. A test binary adds the settings it was built with, so that the
+// interpreter selects the files that were compiled into the test. An
+// installed tool was built on its own and must not impose its settings on
+// the user's package.
+func (b Build) goList(dir string, args ...string) ([]byte, error) {
+	ctx := b.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	flags, env := b.Flags, os.Environ()
+	if testing.Testing() {
+		flags = append(flagsFrom(settings()), flags...)
+		env = append(env, envFrom(settings())...)
+	}
+	cmd := exec.CommandContext(ctx, "go", slices.Concat([]string{"list"}, flags, args)...)
+	cmd.WaitDelay = time.Second // for compilers that keep the output open
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), buildEnv()...)
+	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, err := cmd.Output()
@@ -166,9 +224,6 @@ var settings = sync.OnceValue(func() []debug.BuildSetting {
 	}
 	return info.Settings
 })
-
-func buildFlags() []string { return flagsFrom(settings()) }
-func buildEnv() []string   { return envFrom(settings()) }
 
 // flagsFrom selects the go build flags that change which files and
 // export data belong to a package.
