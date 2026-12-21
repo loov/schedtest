@@ -177,6 +177,14 @@ func (s *image) heldBy(t *thread) []int64 {
 	return s.values[t.held]
 }
 
+// ownLocks returns the locks the current actor holds, for a check whose
+// outcome depends on them. The check counts as a read of heldLocks, which
+// only the release of another actor's lock writes.
+func (v *Executor) ownLocks() []int64 {
+	v.trackRead(heldLocks)
+	return v.heldBy(v.t)
+}
+
 // hold records that the current actor took a lock. entry is the address
 // of a mutex or write lock, or the negated address of a read lock.
 func (v *Executor) hold(entry int64) {
@@ -202,6 +210,7 @@ func (v *Executor) drop(entry int64) {
 	if !v.holders || v.release1(v.t, entry) {
 		return
 	}
+	v.trackWrite(heldLocks)
 	// The step depends on the locks other actors hold, and a cached step
 	// restores only its own actor. Not finding a holder counts as well.
 	if v.work != nil {

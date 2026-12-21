@@ -8,6 +8,32 @@ func resourceBit(addr int64) uint64 {
 	return 1 << ((addr ^ (addr >> 6) ^ (addr >> 12) ^ (addr >> 18)) & 63)
 }
 
+// heldLocks stands for the locks that all actors hold, see thread.held. It
+// is negative, so it differs from the address of every word.
+const heldLocks = -1
+
+// trackRead records that the step read a resource that no Load covers.
+func (s *image) trackRead(addr int64) {
+	switch {
+	case s.tracking == nil:
+	case s.exactWords != nil:
+		s.exactWords.reads = append(s.exactWords.reads, addr)
+	default:
+		s.tracking.Read |= resourceBit(addr)
+	}
+}
+
+// trackWrite records that the step wrote a resource that no Store covers.
+func (s *image) trackWrite(addr int64) {
+	switch {
+	case s.tracking == nil:
+	case s.exactWords != nil:
+		s.exactWords.writes = append(s.exactWords.writes, addr)
+	default:
+		s.tracking.Write |= resourceBit(addr)
+	}
+}
+
 // access combines dependencies across all outcomes of an offer. When
 // compaction can renumber objects, the search compares successors directly.
 func (s *image) access(actor int) Access {

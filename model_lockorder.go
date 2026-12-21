@@ -155,7 +155,7 @@ func (v *Executor) checkLockOrder(entry int64) {
 	if class == (lockClass{}) {
 		return
 	}
-	held := v.heldBy(v.t)
+	held := v.ownLocks()
 	for _, h := range held[:len(held)-1] {
 		hclass, hbase, hst := v.lockClassOf(max(h, -h))
 		if site, ok := order.before[[2]lockClass{class, hclass}]; ok {
