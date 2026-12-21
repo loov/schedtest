@@ -828,6 +828,9 @@ func (v *Executor) unwind(f *frame) bool {
 // function and returns its value. Go returns nil anywhere else.
 func (v *Executor) recover() int64 {
 	n := len(v.t.frames) - 2
+	for n >= 0 && wrapper(v.t.frames[n].fn) {
+		n--
+	}
 	if n < 0 || !v.t.frames[n].unwind.panics() {
 		return 0
 	}
@@ -838,6 +841,17 @@ func (v *Executor) recover() int64 {
 	}
 	p.unwind, p.panicValue, p.panicText = next, 0, 0
 	return value
+}
+
+// wrapper reports whether go/ssa made fn to call a method value, method
+// expression or promoted method. Go's recover looks through these.
+func wrapper(fn *ssa.Function) bool {
+	for _, kind := range []string{"bound method wrapper for ", "wrapper for ", "thunk for ", "instantiation wrapper of "} {
+		if strings.HasPrefix(fn.Synthetic, kind) {
+			return true
+		}
+	}
+	return false
 }
 
 // panicText formats a panic value as Go prints it for strings, integers,
