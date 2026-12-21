@@ -194,3 +194,20 @@ func TestVerifyCycleFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestValueRejectsNativeOptions checks that options a value machine cannot
+// honor fail instead of being ignored.
+func TestValueRejectsNativeOptions(t *testing.T) {
+	for name, opts := range map[string]Options{
+		"exact":         {Exact: true},
+		"profile":       {Profile: new(Profile)},
+		"cover":         {OnCover: func(Witness) {}},
+		"storage":       {Storage: func(StorageStats) {}},
+		"replay":        {Exact: true, Schedule: "0"},
+		"replay output": {OnCover: func(Witness) {}, Schedule: "0"},
+	} {
+		if _, err := twoWriters().Explore(opts); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

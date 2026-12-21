@@ -66,14 +66,15 @@ type Options struct {
 	// Stutter permits indefinite waiting when no fair action is enabled.
 	Stutter bool
 	// OnCover receives the first witness for each Scenario.Cover predicate.
+	// It requires at least one.
 	OnCover         func(Witness)
 	Storage         func(StorageStats)  // called at the end of searches with storage accounting
 	Graph           *StateGraph         // optional serial value search graph
 	Auto            bool                // let the machine select a search mode
 	Reduction       Reduction           // how to prune independent orderings
-	Exact           bool                // compare encoded goroutine snapshots
+	Exact           bool                // native: compare encoded snapshots
 	Audit           bool                // native: check state keys without pruning; value: check Compact rollback
-	Profile         *Profile            // count work during goroutine replay
+	Profile         *Profile            // native: count work across runs
 	Iterative       bool                // try each bound from zero through PreemptionBound
 	TimeLimit       time.Duration       // wall-clock budget between steps or paths
 	Seed            int64               // shuffle choices, zero for registration order
