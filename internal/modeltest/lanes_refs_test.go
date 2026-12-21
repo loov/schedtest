@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -18,6 +19,33 @@ func TestLaneReferences(t *testing.T) {
 	type node struct {
 		slot *int
 		next *node
+	}
+	wants := map[string]string{
+		"pointer":            "owner refers to one actor",
+		"inferred":           "owner refers to one actor",
+		"slice":              "part refers to one actor",
+		"interface":          "box refers to one actor",
+		"closure":            "add refers to one actor",
+		"channel":            "queue refers to one actor",
+		"allocated":          "list refers to one actor",
+		"setup object":       "owner refers to one actor",
+		"timer":              "a pending timer refers to one actor",
+		"other slot":         "actor 0 refers to another lane",
+		"other actor":        "actor 2 keeps a reference",
+		"kept record":        "actor 2 keeps a reference",
+		"neighbour's record": "actor 0 refers to another lane",
+		"part of a table":    "recs refers to one actor",
+		"map entry":          "byName refers to one actor",
+		"own map":            "last refers to one actor",
+		"atomic pointer":     "owner refers to one actor",
+		"atomic value":       "owner refers to one actor",
+		"context value":      "ctx refers to one actor",
+		"removed map entry":  "the actors changed some of the references",
+		"slice variable":     "actor 0 refers to another lane",
+		"actor":              "leader refers to one actor",
+		"boxed actor":        "box refers to one actor",
+		"other's actor":      "actor 1 refers to another lane",
+		"other's object":     "actor 1 refers to another lane",
 	}
 	for name, setup := range map[string]func(*schedtest.Scenario){
 		"pointer": func(s *schedtest.Scenario) {
@@ -166,6 +194,41 @@ func TestLaneReferences(t *testing.T) {
 			schedtest.Lanes(s, 0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = byName["last"] })
 		},
+		"own map": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			var last map[string]*int
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { last = map[string]*int{"own": &slots[id]} })
+			}
+			schedtest.Lanes(s, 0, slots)
+			s.Go("reader", func(*schedtest.Actor) { _ = last })
+		},
+		"atomic pointer": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			var owner atomic.Pointer[int]
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { owner.Store(&slots[id]) })
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"atomic value": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			var owner atomic.Value
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { owner.Store(&slots[id]) })
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"context value": func(s *schedtest.Scenario) {
+			type key struct{}
+			slots := make([]int, 2)
+			ctx := context.Background()
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { ctx = context.WithValue(ctx, key{}, &slots[id]) })
+			}
+			schedtest.Lanes(s, 0, slots)
+			s.Go("reader", func(*schedtest.Actor) { _ = ctx })
+		},
 		"removed map entry": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
 			byName := map[string]*int{"a": &slots[0], "b": &slots[1]}
@@ -242,10 +305,14 @@ func TestLaneReferences(t *testing.T) {
 			continue
 		}
 		m.Search(t, schedtest.Options{})
+		want := wants[name]
+		if want == "" {
+			t.Errorf("%s has no expected message", name)
+		}
 		for _, o := range []schedtest.Options{{Symmetry: true}, {Symmetry: true, Workers: 2}, {Symmetry: true, Verify: true}} {
 			_, err = m.Explore(o)
-			if _, failed := errors.AsType[*schedtest.Failure](err); failed || err == nil || !strings.Contains(err.Error(), "symmetry unavailable") {
-				t.Errorf("%s %+v: %v", name, o, err)
+			if _, failed := errors.AsType[*schedtest.Failure](err); failed || err == nil || !strings.Contains(err.Error(), "symmetry unavailable: Lanes: "+want) {
+				t.Errorf("%s %+v: want %q: %v", name, o, want, err)
 			}
 		}
 	}
