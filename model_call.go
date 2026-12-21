@@ -900,8 +900,16 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return done(0)
 		}
 		v.failure = v.text[a[1]]
-		if n := len(v.t.frames); a[2] != 0 && n >= 2 {
-			v.failure += ", called from " + v.t.frames[n-2].site()
+		if a[2] != 0 {
+			// A requires failed. The caller of a method value is below the
+			// wrapper that calls the method.
+			n := len(v.t.frames) - 2
+			for n >= 0 && wrapper(v.t.frames[n].fn) {
+				n--
+			}
+			if n >= 0 {
+				v.failure += ", called from " + v.t.frames[n].site()
+			}
 		}
 		v.violation = true
 		return true

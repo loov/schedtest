@@ -219,6 +219,46 @@ func TestContractHistory(t *testing.T) {
 	}
 }
 
+func callBelow(f func(limit int)) { f(0) }
+
+func deferBelow(t *tally) {
+	below := t.below
+	defer below(0)
+}
+
+type belower interface{ below(limit int) }
+
+func invokeBelow(t belower) { t.below(0) }
+
+type embedsTally struct{ *tally }
+
+// TestRequiresCaller checks that a failed requires names the function that
+// made the call, also when a wrapper runs the method for it.
+func TestRequiresCaller(t *testing.T) {
+	for want, setup := range map[string]func(*schedtest.Scenario){
+		"callBelow": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { callBelow(new(tally).below) })
+		},
+		"deferBelow": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { deferBelow(new(tally)) })
+		},
+		"invokeBelow": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { invokeBelow(embedsTally{new(tally)}) })
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		var f *schedtest.Failure
+		if !errors.As(err, &f) || !strings.Contains(f.Cause.Error(), "tally.below requires t.n < limit, called from diagnose_test.go:") ||
+			!strings.HasSuffix(f.Cause.Error(), " "+want) {
+			t.Errorf("want a call from %s, got %v", want, err)
+		}
+	}
+}
+
 // TestChannelHistory traces the received value back to the send that supplied
 // it.
 func TestChannelHistory(t *testing.T) {
