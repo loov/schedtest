@@ -64,11 +64,10 @@ var (
 	actorArg  = regexp.MustCompile(`^` + ident + `(\.` + ident + `)?(\*\d+|@[\d.a-zµμ]+)?$`)
 )
 
-// wellFormed reports whether args has the syntax of the directive called name,
-// or is empty.
-// A sentence that starts with the name of a directive rarely does. Where it
-// does, as in "scenario names actors", it counts as a directive, since a
-// missing check is worse than a comment to reword.
+// wellFormed reports whether args is empty or has the syntax of the
+// directive called name. A sentence that starts with the name of a directive
+// rarely does. Where it does, as in "scenario names actors", it counts as a
+// directive, since a missing check is worse than a comment to reword.
 func wellFormed(name, args string) bool {
 	if args == "" {
 		return true
