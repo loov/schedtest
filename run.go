@@ -378,7 +378,8 @@ func catchPanic(err *error) {
 			return
 		}
 		_, misused := v.(misuse)
-		*err = &panicFailure{message: fmt.Sprintf("panic: %v", v), stack: string(debug.Stack()), misuse: misused}
+		value, _ := v.(error)
+		*err = &panicFailure{message: "panic: " + valueText(v), stack: string(debug.Stack()), value: sound(value), misuse: misused}
 	}
 }
 

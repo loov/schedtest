@@ -110,11 +110,64 @@ func minimizing() bool {
 }
 
 // panicFailure keeps the panic message separate from the stack so retries can
-// compare messages. misuse marks a panic with a misuse value.
+// compare messages. value holds the panic value if it is an error. misuse
+// marks a panic with a misuse value.
 type panicFailure struct {
 	message, stack string
+	value          error
 	misuse         bool
 }
 
 // Error includes the stack captured in the panicking goroutine.
 func (p *panicFailure) Error() string { return p.message + "\n" + p.stack }
+
+// Unwrap exposes the panic value, such as the Violation of Actor.Fatal.
+func (p *panicFailure) Unwrap() error { return p.value }
+
+// brokenError stands in for an error whose own methods panic, such as a nil
+// pointer in an error interface. The search inspects errors outside any
+// recover, where the panic would end the test binary without a report.
+type brokenError struct{ err error }
+
+// sound returns err, or a stand-in if one of its methods panics.
+func sound(err error) (safe error) {
+	if err == nil {
+		return nil
+	}
+	defer func() {
+		if recover() != nil {
+			safe = &brokenError{err}
+		}
+	}()
+	// No error matches these, so the walks reach every method.
+	errors.Is(err, new(brokenError))
+	errors.As(err, new(*brokenError))
+	_ = err.Error()
+	return err
+}
+
+// Error formats the original error.
+func (b *brokenError) Error() string { return valueText(b.err) }
+
+// Is matches the original error until one of its methods panics.
+func (b *brokenError) Is(target error) (ok bool) {
+	defer func() { _ = recover() }()
+	return errors.Is(b.err, target)
+}
+
+// As matches the original error until one of its methods panics.
+func (b *brokenError) As(target any) (ok bool) {
+	defer func() { _ = recover() }()
+	return errors.As(b.err, target)
+}
+
+// valueText formats v like %v. fmt reports a panic in v's methods as text,
+// but panics itself if the panic value cannot be formatted either.
+func valueText(v any) (text string) {
+	defer func() {
+		if recover() != nil {
+			text = fmt.Sprintf("%T that cannot be formatted", v)
+		}
+	}()
+	return fmt.Sprint(v)
+}

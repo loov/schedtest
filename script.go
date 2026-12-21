@@ -150,7 +150,7 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 		return r.path, r.mismatch
 	}
 	if err != nil {
-		return r.path, r.failure(s, check, err)
+		return r.path, r.failure(s, check, sound(err))
 	}
 	if r.route != nil && len(r.path) != len(r.route) {
 		return r.path, r.shortReplay()
