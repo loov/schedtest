@@ -201,6 +201,24 @@ func TestExplain(t *testing.T) {
 	}
 }
 
+// TestInstalledBuildSettings runs a schedtest binary that was built with
+// its own tag, which must not select files of the package it reads.
+func TestInstalledBuildSettings(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "schedtest.exe")
+	if out, err := exec.Command("go", "build", "-tags=tool", "-o", bin, ".").CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	module(t, "installed", map[string]string{
+		"box.go":      "package box\nimport \"sync\"\ntype Box struct{ mu sync.Mutex; n int }\n",
+		"tool.go":     "//go:build tool\n\npackage box\nfunc (b *Box) Tool(){ b.mu.Lock(); b.n++; b.mu.Unlock() }\n",
+		"plain.go":    "//go:build !tool\n\npackage box\nfunc (b *Box) Put(){ b.mu.Lock(); b.n++; b.mu.Unlock() }\n",
+		"box_test.go": "package box\n//schedtest:scenario Fill Box.Put*2\n",
+	})
+	if out, err := exec.Command(bin, "explain").CombinedOutput(); err != nil || !strings.Contains(string(out), "selects Box.Put") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // TestOverlayPackages checks that each package gets its own generated tests
 // without changing the source files.
 func TestOverlayPackages(t *testing.T) {
