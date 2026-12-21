@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"slices"
 	"strconv"
@@ -261,6 +262,28 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 		}
 		return os.Open(strings.TrimSpace(string(data)))
 	})
+}
+
+// Sizes returns the type sizes of the platform that go list compiles the
+// export data for: the one of this binary, or for an Installed command the
+// one that the go command selects, which can come from go env -w.
+func (b Build) Sizes(dir string) (types.Sizes, error) {
+	compiler, arch := runtime.Compiler, runtime.GOARCH
+	if Installed {
+		data, err := b.goList(dir, "-e", "-f", "{{context.Compiler}} {{context.GOARCH}}", "unsafe")
+		if err != nil {
+			return nil, fmt.Errorf("asking go for the target: %w", err)
+		}
+		compiler, arch, _ = strings.Cut(strings.TrimSpace(string(data)), " ")
+	}
+	if compiler != "gc" {
+		// The importer reads only the export data of gc.
+		return nil, fmt.Errorf("compiler %s is not supported, only gc", compiler)
+	}
+	if sizes := types.SizesFor(compiler, arch); sizes != nil {
+		return sizes, nil
+	}
+	return nil, fmt.Errorf("unknown GOARCH %s", arch)
 }
 
 // goList runs go list with the context and flags of b. Every go list call

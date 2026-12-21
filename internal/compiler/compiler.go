@@ -140,6 +140,11 @@ type source struct {
 	undefined []types.Error         // references that may name generated declarations
 	used      map[*token.File]bool  // files the output depends on, see constraint
 	constants map[*types.Const]bool // constants whose files are in used
+	dir       string                // where imports resolve
+	importer  types.Importer
+	sizes     types.Sizes    // of the platform that go list selects files for
+	folded    []ast.Expr     // constants whose values the output holds, see platform
+	foreign   []types.Object // constants and types of other packages behind them
 }
 
 // diagnostic carries a source error out of a nested compiler pass.
@@ -221,7 +226,11 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		s.info.Scopes = map[ast.Node]*types.Scope{}
 		s.info.Implicits = map[ast.Node]types.Object{}
 	}
-	cfg := types.Config{Importer: o.Build.Importer(dir, s.fs, s.files)}
+	s.dir, s.importer = dir, o.Build.Importer(dir, s.fs, s.files)
+	if s.sizes, err = o.Build.Sizes(dir); err != nil {
+		return nil, err
+	}
+	cfg := types.Config{Importer: s.importer, Sizes: s.sizes}
 	// References to generated names stay undefined until the final check,
 	// and a stale earlier output may not match the source any more. Any
 	// other error would leave holes in the type information that lowering

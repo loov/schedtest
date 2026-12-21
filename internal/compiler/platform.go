@@ -1,0 +1,253 @@
+package compiler
+
+import (
+	"errors"
+	"go/ast"
+	"go/build/constraint"
+	constantvalue "go/constant"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"path/filepath"
+	"slices"
+	"strconv"
+)
+
+// arch32 lists the architectures whose int has 32 bits.
+var arch32 = []string{"386", "arm", "mips", "mipsle"}
+
+// fold records the constant expressions of n, whose values the output
+// holds.
+func (s *source) fold(n ast.Node) {
+	ast.Inspect(n, func(n ast.Node) bool {
+		e, ok := n.(ast.Expr)
+		if !ok || s.info.Types[e].Value == nil {
+			return true
+		}
+		if _, ok := ast.Unparen(e).(*ast.BasicLit); ok {
+			return false
+		}
+		s.folded = append(s.folded, e)
+		// The length of an array and the size of a value come from a type.
+		ast.Inspect(e, func(n ast.Node) bool {
+			x, ok := n.(ast.Expr)
+			if tv := s.info.Types[x]; ok && tv.IsValue() && tv.Value == nil {
+				if t, ok := types.Unalias(pointee(tv.Type)).(*types.Named); ok {
+					s.useForeign(t.Obj())
+				}
+			}
+			return true
+		})
+		return false
+	})
+}
+
+// useForeign records a constant or type of another package that a folded
+// value depends on.
+func (s *source) useForeign(obj types.Object) {
+	if obj.Pkg() != nil && obj.Pkg() != s.pkg {
+		s.foreign = append(s.foreign, obj)
+	}
+}
+
+// platform returns the constraints under which the folded constants keep
+// their values: those of the files in other packages that declare them, and
+// the size of int if a value depends on it.
+func (s *source) platform() ([]constraint.Expr, error) {
+	if len(s.folded) == 0 {
+		return nil, nil
+	}
+	wide := s.sizes.Sizeof(types.Typ[types.Int]) == 8
+	r := resized{source: s, sizes: types.SizesFor("gc", "386"), packages: map[string]*resizedPackage{}, seen: map[string]bool{}}
+	if !wide {
+		r.sizes = types.SizesFor("gc", "amd64")
+	}
+	needs := map[string]bool{}
+	for _, obj := range s.foreign {
+		needs[obj.Pkg().Path()] = true
+	}
+	files := slices.DeleteFunc(slices.Clone(s.files), func(f *ast.File) bool { return s.generated[f] })
+	other := r.check(s.pkg.Path(), files, needs, false)
+	for _, obj := range s.foreign {
+		r.visit(obj.Pkg().Path(), obj.Name())
+	}
+	if r.err != nil {
+		return nil, r.err
+	}
+	for _, e := range s.folded {
+		// An expression without a value there is an overflow, and the
+		// package does not build.
+		x, y := s.info.Types[e].Value, other.info.Types[e].Value
+		if y == nil || y.Kind() == constantvalue.Unknown || x.ExactString() == y.ExactString() {
+			continue
+		}
+		var narrow constraint.Expr
+		for _, arch := range arch32 {
+			tag := &constraint.TagExpr{Tag: arch}
+			if narrow == nil {
+				narrow = tag
+			} else {
+				narrow = &constraint.OrExpr{X: narrow, Y: tag}
+			}
+		}
+		if wide {
+			narrow = &constraint.NotExpr{X: narrow}
+		}
+		return append(r.parts, narrow), nil
+	}
+	return r.parts, nil
+}
+
+// resized type-checks the input again for a platform where int has another
+// size. It reads the packages whose constants matter from source, because
+// their export data holds the values for this platform.
+type resized struct {
+	*source
+	sizes    types.Sizes
+	packages map[string]*resizedPackage
+	seen     map[string]bool // declarations that visit handled
+	parts    []constraint.Expr
+	err      error
+}
+
+type resizedPackage struct {
+	files []*ast.File
+	types *types.Package
+	info  types.Info
+}
+
+type importerFunc func(path string) (*types.Package, error)
+
+func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
+
+// check type-checks files, taking the packages in needs from source. It
+// ignores type errors, since the package need not build on that platform.
+func (r *resized) check(path string, files []*ast.File, needs map[string]bool, declarations bool) *resizedPackage {
+	pkg := &resizedPackage{files: files, info: types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}}}
+	cfg := types.Config{Sizes: r.sizes, FakeImportC: true, IgnoreFuncBodies: declarations, Error: func(error) {}}
+	cfg.Importer = importerFunc(func(path string) (*types.Package, error) {
+		if !needs[path] {
+			return r.importer.Import(path)
+		}
+		pkg, err := r.load(path)
+		if err != nil {
+			r.err = errors.Join(r.err, err)
+			return nil, err
+		}
+		return pkg.types, nil
+	})
+	pkg.types, _ = cfg.Check(path, r.fs, files, &pkg.info)
+	return pkg
+}
+
+// load checks the declarations of an imported package.
+func (r *resized) load(path string) (*resizedPackage, error) {
+	if pkg := r.packages[path]; pkg != nil {
+		return pkg, nil
+	}
+	listed, err := r.Build.Resolve(r.dir, path)
+	if err != nil {
+		return nil, err
+	}
+	var files []*ast.File
+	needs := map[string]bool{}
+	for _, base := range slices.Concat(listed.GoFiles, listed.CgoFiles) {
+		name := filepath.Join(listed.Dir, base)
+		data, err := r.Build.ReadFile(name)
+		if err != nil {
+			return nil, err
+		}
+		file, err := parser.ParseFile(r.fs, name, data, parser.ParseComments)
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, file)
+		used := constantImports(file)
+		for _, spec := range file.Imports {
+			path, err := strconv.Unquote(spec.Path.Value)
+			if err != nil || path == "unsafe" || path == "C" || len(used) == 0 {
+				continue
+			}
+			name := ""
+			if spec.Name != nil {
+				name = spec.Name.Name
+			} else if pkg, err := r.importer.Import(path); err == nil {
+				name = pkg.Name()
+			}
+			if used[name] {
+				needs[path] = true
+			}
+		}
+	}
+	r.packages[path] = r.check(path, files, needs, true)
+	return r.packages[path], nil
+}
+
+// constantImports returns the names before the dot in the selectors that
+// the constants and array lengths of a file's declarations use.
+func constantImports(file *ast.File) map[string]bool {
+	names := map[string]bool{}
+	collect := func(n ast.Node) {
+		ast.Inspect(n, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if id, ok := sel.X.(*ast.Ident); ok {
+					names[id.Name] = true
+				}
+			}
+			return true
+		})
+	}
+	for _, d := range file.Decls {
+		d, ok := d.(*ast.GenDecl)
+		if !ok {
+			continue
+		}
+		if d.Tok == token.CONST {
+			collect(d)
+			continue
+		}
+		ast.Inspect(d, func(n ast.Node) bool {
+			if a, ok := n.(*ast.ArrayType); ok && a.Len != nil {
+				collect(a.Len)
+			}
+			return true
+		})
+	}
+	return names
+}
+
+// visit adds the constraints of the files that declare a constant or type
+// and the ones it is made of.
+func (r *resized) visit(path, name string) {
+	pkg := r.packages[path]
+	if pkg == nil || pkg.types == nil || r.seen[path+"."+name] {
+		return
+	}
+	r.seen[path+"."+name] = true
+	obj := pkg.types.Scope().Lookup(name)
+	if obj == nil {
+		return
+	}
+	for _, file := range pkg.files {
+		decl := declaration(file, obj)
+		if decl == nil {
+			continue
+		}
+		parts, err := fileConstraint(r.fs.File(file.Package).Name(), file)
+		if err != nil {
+			r.err = errors.Join(r.err, err)
+		}
+		r.parts = append(r.parts, parts...)
+		ast.Inspect(decl, func(n ast.Node) bool {
+			if id, ok := n.(*ast.Ident); ok {
+				switch obj := pkg.info.Uses[id].(type) {
+				case *types.Const, *types.TypeName:
+					if obj.Pkg() != nil {
+						r.visit(obj.Pkg().Path(), obj.Name())
+					}
+				}
+			}
+			return true
+		})
+	}
+}
