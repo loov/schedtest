@@ -120,8 +120,10 @@ func writeOp(b *bytes.Buffer, op instruction) {
 func writeRegion(b *bytes.Buffer, prefix string, f *function) {
 	fmt.Fprintf(b, "func(e *%sExecutor,pc *int,r,k []int64,budget int)(n int){\n", prefix)
 	// Registers live in Go locals inside the region. Every exit stores
-	// the ones the region writes. A runtime panic skips the store, but
-	// the frame never resumes after one, so its registers are dead.
+	// the ones the region writes. A runtime panic skips the store. The
+	// frame can still run its deferred calls and return through its Recover
+	// block, but those read only the addresses of named results, which come
+	// from Allocs outside any region.
 	used, written := map[int32]bool{}, map[int32]bool{}
 	maxK := int32(-1)
 	note := func(i int32, write bool) {

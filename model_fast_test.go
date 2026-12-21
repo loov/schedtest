@@ -41,6 +41,9 @@ func interpretBlock(ops []instruction) func(*Executor, *int, []int64, []int64) {
 		for _, op := range ops {
 			switch op.kind {
 			case address, fieldLoad:
+				if get(op.x) == 0 {
+					e.NilDereference()
+				}
 				r[op.dst] = get(op.x) + int64(op.y)
 			case loadWord:
 				r[op.dst] = e.Load(get(op.x))
