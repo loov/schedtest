@@ -127,7 +127,9 @@ columns together. Timers, callback slots and dynamic allocations stay
 in the shared part of the key. Their identities must remain unchanged
 when workers trade places. A reference to one lane's slot in the shared
 part would not, so building the key follows references and stops the
-search with a configuration error if it finds one.
+search with a configuration error if it finds one. Setup data that the
+workers capture separately stays in place as well. The key of a lane
+includes the words of it that changed.
 
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition

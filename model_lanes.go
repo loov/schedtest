@@ -329,8 +329,11 @@ func (s *image) laneKey(index int) int64 {
 			// Tell the address of another slot from a renamed one.
 			values = append(values, int64(c.offset))
 		default:
-			*x = s.ownRefs(index).word(c.kind, c.typ, *x)
+			*x = s.slotRefs(index).word(c.kind, c.typ, *x)
 		}
+	}
+	if id := s.capturedKey(index); id != 0 {
+		values = append(values, -id)
 	}
 	return s.pack(values...)
 }
@@ -364,6 +367,13 @@ func (s *image) unchangedLane(parent *laneEntry, i int) bool {
 		start := col.base + int64(i)*col.size
 		if !slices.Equal(s.flat[start:start+col.size], parent.s.flat[start:start+col.size]) {
 			return false
+		}
+	}
+	for _, words := range [2][]laneWord{l.words[i], l.links[i]} {
+		for _, w := range words {
+			if s.flat[w.addr] != parent.s.flat[w.addr] {
+				return false
+			}
 		}
 	}
 	return true

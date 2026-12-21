@@ -29,6 +29,7 @@ type laneRefs struct {
 	// manyLanes.
 	owners  []int
 	several map[int64][]int
+	captured
 	// moving gives the lane that each object allocated after setup refers
 	// to. It is set only while checkLaneRefs looks at one state.
 	moving []int
@@ -36,6 +37,28 @@ type laneRefs struct {
 	// reference to a lane.
 	accepted []bool
 }
+
+// captured lists the setup data that workers reach through variables of their
+// own, like a per-worker struct made in the loop that starts them. Lanes does
+// not declare it, so it stays in place when symmetry sorts the lanes. The key
+// of a lane includes the words that changed instead. Two lanes then trade
+// places only if their data is alike.
+type captured struct {
+	words [][]laneWord // by lane, equal positions correspond
+	// links lists by lane the words of other lanes that refer to its slot.
+	// The lane keeps its place while such a word has its value from setup.
+	links [][]laneWord
+	// readers gives the lane whose words or links include a setup word, or
+	// manyLanes.
+	readers []int
+	// listed is readers for the captured words that other setup data refers
+	// to, such as a table of the workers' structs, and zero elsewhere.
+	listed  []int
+	reached map[[2]int64]bool // lane and address of each captured word
+}
+
+// laneWord is a setup word and its value after setup.
+type laneWord struct{ addr, initial int64 }
 
 // manyLanes stands for a reference to several lanes but not all.
 const manyLanes = -1
@@ -86,16 +109,16 @@ func (l *lanes) slot(addr, size int64) int {
 
 // owner returns the lane that the setup objects at addr belong to. A
 // reference to objects of every lane is a table and belongs to none.
-func (l *lanes) owner(addr, size int64) int {
-	end := int64(len(l.owners))
+func (l *lanes) owner(owners []int, addr, size int64) int {
+	end := int64(len(owners))
 	if addr <= 0 || addr >= end {
 		return 0
 	}
 	owner := 0
-	for _, o := range l.owners[addr:min(addr+size, end)] {
+	for _, o := range owners[addr:min(addr+size, end)] {
 		owner = joinLanes(owner, o)
 	}
-	if owner == manyLanes && l.lanesAt(addr, size).full() {
+	if owner == manyLanes && l.lanesAt(owners, addr, size).full() {
 		return 0
 	}
 	return owner
@@ -107,7 +130,7 @@ type laneSet []bool
 func (s laneSet) full() bool { return !slices.Contains(s, false) }
 
 // lanesAt lists the lanes that the size words at addr belong to.
-func (l *lanes) lanesAt(addr, size int64) laneSet {
+func (l *lanes) lanesAt(owners []int, addr, size int64) laneSet {
 	set := make(laneSet, l.n)
 	if lane := l.slot(addr, size); lane > 0 {
 		set[lane-1] = true
@@ -119,8 +142,8 @@ func (l *lanes) lanesAt(addr, size int64) laneSet {
 			set[(at-c.base)/c.size] = true
 		}
 	}
-	for at := max(addr, 0); at < min(addr+size, int64(len(l.owners))); at++ {
-		switch o := l.owners[at]; o {
+	for at := max(addr, 0); at < min(addr+size, int64(len(owners))); at++ {
+		switch o := owners[at]; o {
 		case 0:
 		case manyLanes:
 			for _, lane := range l.several[at] {
@@ -150,7 +173,17 @@ func (s *image) laneRef(addr, size int64) int {
 	if lane := s.slotRef(addr, size); lane != 0 {
 		return lane
 	}
-	return s.indexed.owner(addr, size)
+	return s.indexed.owner(s.indexed.owners, addr, size)
+}
+
+// storedRef is laneRef for a reference in memory instead of a variable of an
+// actor. There a worker's captured data names the worker as well, if another
+// actor can tell whose it is.
+func (s *image) storedRef(addr, size int64) int {
+	if lane := s.laneRef(addr, size); lane != 0 {
+		return lane
+	}
+	return s.indexed.owner(s.indexed.listed, addr, size)
 }
 
 // local maps an address in lane index to the same offset in lane zero, so
@@ -170,11 +203,26 @@ func (l *lanes) local(addr int64, index int) int64 {
 	return addr
 }
 
-// ownRefs renames the references that a lane's actor or slot holds.
+// ownRefs renames the references that a lane's actor holds.
 func (s *image) ownRefs(index int) *collector {
+	return s.renameRefs(index, func(addr, size int64) int {
+		lane := s.laneRef(addr, size)
+		if lane != 0 && s.indexed.reached[[2]int64{int64(index), addr}] {
+			// The actor captured this data. If it leads to another lane,
+			// the links keep that one in place.
+			return 0
+		}
+		return lane
+	})
+}
+
+// slotRefs renames the references in a lane's slot.
+func (s *image) slotRefs(index int) *collector { return s.renameRefs(index, s.storedRef) }
+
+func (s *image) renameRefs(index int, ref func(addr, size int64) int) *collector {
 	l := s.indexed
 	return s.visitor(func(addr, size int64) int64 {
-		switch s.laneRef(addr, size) {
+		switch ref(addr, size) {
 		case 0:
 			return addr
 		case index + 1:
@@ -188,7 +236,7 @@ func (s *image) ownRefs(index int) *collector {
 // read. what names that memory.
 func (s *image) sharedRefs(what func() string) *collector {
 	return s.visitor(func(addr, size int64) int64 {
-		if s.laneRef(addr, size) != 0 {
+		if s.storedRef(addr, size) != 0 {
 			panic(laneError(what() + " refers to one actor or its slot. Only that actor may keep such a reference, in its own variables or slot. Otherwise search without Symmetry"))
 		}
 		return addr
@@ -237,7 +285,179 @@ func (s *image) findLaneRefs() {
 			l.sharedCells = append(l.sharedCells, cell)
 		}
 	}
+	s.findCaptured()
+	s.findListed()
 	s.findOwners()
+}
+
+// findCaptured follows the variables that the workers capture, in all lanes
+// at once, and records the data that differs between them. Data that every
+// lane reaches the same way is shared.
+func (s *image) findCaptured() {
+	l := s.indexed
+	l.captured = captured{
+		words: make([][]laneWord, l.n), links: make([][]laneWord, l.n), reached: map[[2]int64]bool{},
+		readers: make([]int, s.fixedEnd), listed: make([]int, s.fixedEnd),
+	}
+	cells := map[int64]rootCell{}
+	for _, r := range s.setupRoots() {
+		cells[r.addr] = r
+	}
+	type ref struct{ addr, size int64 }
+	var queue [][]ref // by lane
+	// follow queues the references in one word of each lane.
+	follow := func(roots []rootCell, words []int64) {
+		refs, most := make([][]ref, l.n), 0
+		for i, r := range roots {
+			if r.typ == nil {
+				continue
+			}
+			s.visitor(func(addr, size int64) int64 {
+				refs[i] = append(refs[i], ref{addr, size})
+				return addr
+			}).word(r.kind, r.typ, words[i])
+			most = max(most, len(refs[i]))
+		}
+		for k := range most {
+			tuple := make([]ref, l.n)
+			for i := range refs {
+				if k < len(refs[i]) {
+					tuple[i] = refs[i][k]
+				}
+			}
+			if slices.ContainsFunc(tuple, func(r ref) bool { return r != tuple[0] }) {
+				queue = append(queue, tuple)
+			}
+		}
+	}
+	// link keeps the lanes in place that the word at addr of lane i refers
+	// to. With two lanes the other one is always the same.
+	link := func(i int, addr int64) {
+		r, ok := cells[addr]
+		if !ok || l.n == 2 {
+			return
+		}
+		s.visitor(func(to, size int64) int64 {
+			lanes := l.lanesAt(nil, to, size)
+			for j, named := range lanes {
+				if named && j != i && !lanes.full() {
+					l.links[j] = append(l.links[j], laneWord{addr, s.load(addr)})
+					l.readers[addr] = joinLanes(l.readers[addr], j+1)
+				}
+			}
+			return to
+		}).word(r.kind, r.typ, s.load(addr))
+	}
+	for i, slots := range l.slotCells {
+		for _, c := range slots {
+			link(i, c.addr)
+		}
+	}
+	frames, most := make([]frame, l.n), 0
+	for i := range frames {
+		if t := s.actors[l.first+i].clone(); len(t.frames) > 0 {
+			frames[i] = t.frames[0]
+			most = max(most, len(frames[i].fn.FreeVars))
+		}
+	}
+	roots, words := make([]rootCell, l.n), make([]int64, l.n)
+	for j := range most {
+		clear(roots)
+		for i, f := range frames {
+			if f.function != nil && j < len(f.fn.FreeVars) {
+				typ := f.fn.FreeVars[j].Type()
+				roots[i], words[i] = rootCell{0, s.wordKind(typ), typ}, f.regs[j]
+			}
+		}
+		follow(roots, words)
+	}
+	for len(queue) > 0 {
+		tuple := queue[0]
+		queue = queue[1:]
+		fresh, most := false, int64(0)
+		for i, r := range tuple {
+			o := sort.Search(len(s.objects), func(o int) bool { return s.objects[o].base > r.addr }) - 1
+			if o < 0 || r.addr <= 0 || r.addr >= s.fixedEnd || slices.Contains(l.lanesAt(nil, r.addr, r.size), true) ||
+				len(s.scratchWords) > 0 && s.scratchWords[r.addr] != 0 {
+				tuple[i] = ref{}
+				continue
+			}
+			if _, ok := s.objects[o].elem.(*backing); ok {
+				r = ref{s.objects[o].base, s.objects[o].size}
+			}
+			tuple[i] = r
+			most = max(most, r.size)
+			for k := range r.size {
+				fresh = fresh || !l.reached[[2]int64{int64(i), r.addr + k}]
+			}
+		}
+		if !fresh {
+			continue
+		}
+		for k := range most {
+			clear(roots)
+			for i, r := range tuple {
+				var w laneWord
+				// The list of all contexts is not part of the program.
+				if c := cells[r.addr+k]; k < r.size && !(k == ctxNext && s.isContext(r.addr)) {
+					w = laneWord{r.addr + k, s.load(r.addr + k)}
+					l.reached[[2]int64{int64(i), w.addr}] = true
+					l.readers[w.addr] = joinLanes(l.readers[w.addr], i+1)
+					roots[i], words[i] = c, w.initial
+					link(i, w.addr)
+				}
+				l.words[i] = append(l.words[i], w)
+			}
+			follow(roots, words)
+		}
+	}
+}
+
+// findListed marks the captured data that setup also stored elsewhere.
+func (s *image) findListed() {
+	l := s.indexed
+	for _, c := range l.sharedCells {
+		if l.readers[c.addr] != 0 {
+			continue
+		}
+		s.visitor(func(addr, size int64) int64 {
+			for at := max(addr, 0); at < min(addr+size, s.fixedEnd); at++ {
+				l.listed[at] = l.readers[at]
+			}
+			return addr
+		}).word(c.kind, c.typ, c.initial)
+	}
+}
+
+// isContext reports whether a context starts at addr.
+func (s *image) isContext(addr int64) bool {
+	i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base >= addr })
+	if i == len(s.objects) || s.objects[i].base != addr {
+		return false
+	}
+	b, ok := s.objects[i].elem.(*backing)
+	return ok && b.kind == contextStorage
+}
+
+// capturedKey returns an ID for the captured words of a lane that changed and
+// the links that keep it in place, or zero.
+func (s *image) capturedKey(index int) int64 {
+	l := s.indexed
+	var changed []int64
+	for k, w := range l.words[index] {
+		if x := s.load(w.addr); x != w.initial {
+			changed = append(changed, int64(k), x)
+		}
+	}
+	for _, w := range l.links[index] {
+		if s.load(w.addr) == w.initial {
+			changed = append(changed, -w.addr)
+		}
+	}
+	if changed == nil {
+		return 0
+	}
+	return s.pack(changed...)
 }
 
 // laneElement is a setup variable, slice element or struct with the words in
@@ -302,7 +522,7 @@ func (s *image) findOwners() {
 			set := make(laneSet, l.n)
 			for _, c := range e.cells {
 				s.visitor(func(addr, size int64) int64 {
-					lanes := l.lanesAt(addr, size)
+					lanes := l.lanesAt(l.owners, addr, size)
 					if lanes.full() {
 						e.common = true
 						return addr
@@ -374,7 +594,12 @@ func (s *image) checkLaneRefs() {
 		if x == 0 || x == c.initial || x == c.clean && !moving {
 			continue
 		}
-		s.sharedRefs(func() string { return s.resource(c.addr) }).word(c.kind, c.typ, x)
+		if lane := l.readers[c.addr]; lane > 0 {
+			// The lane's key includes this word.
+			s.slotRefs(lane-1).word(c.kind, c.typ, x)
+		} else {
+			s.sharedRefs(func() string { return s.resource(c.addr) }).word(c.kind, c.typ, x)
+		}
 		c.clean = x
 	}
 	if !moving {
@@ -389,9 +614,10 @@ func (s *image) checkLaneRefs() {
 		g := s.otherRefs(id)
 		if index := id - l.first; index >= 0 && index < l.n {
 			g = s.ownRefs(index)
+			slot := s.slotRefs(index)
 			for _, c := range l.slotCells[index] {
 				if x := s.load(c.addr); !c.foreign || x != c.initial {
-					g.word(c.kind, c.typ, x)
+					slot.word(c.kind, c.typ, x)
 				}
 			}
 		}
@@ -409,7 +635,7 @@ func (s *image) findMoving() bool {
 	clear(l.moving)
 	var lane int
 	g := s.visitor(func(addr, size int64) int64 {
-		lane = joinLanes(lane, s.laneRef(addr, size))
+		lane = joinLanes(lane, s.storedRef(addr, size))
 		return addr
 	})
 	found := false
