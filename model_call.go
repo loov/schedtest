@@ -690,7 +690,8 @@ func (v *Executor) split(use intrinsicUse, name string, addr, delta int64) bool 
 const condPark = "Cond.Wait"
 
 // boxedLock reports whether the Cond at addr has a Locker other than a
-// *sync.Mutex, which Wait must call through the interface.
+// *sync.Mutex, which Wait must call through the interface. A Wait that
+// resumes began with a *sync.Mutex.
 func (v *Executor) boxedLock(addr int64) bool {
 	return addr != 0 && !v.resuming && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
 }
@@ -730,11 +731,11 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		if mu == 0 {
 			panic(nilDereference)
 		}
-		if mu < 0 || mu >= v.size {
 		if v.resuming && (mu < 0 || v.Load(mu) != 0) {
 			// The actor waited for the lock that L held at the start.
 			panic(limitation("sync.Cond.L changed during Wait"))
 		}
+		if mu < 0 || mu >= v.size {
 			panic(limitation("internal error: expected shared condition mutex"))
 		}
 		if v.park("reacquire", 1) {
@@ -1064,15 +1065,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0])
 			return false
 		}
-		switch kindOf(a[0]) {
-		case wordError:
-			if v.Load(errorTag-a[0]+1) == 1 {
-				return done(v.Load(errorTag - a[0] + 2))
-			}
-		case wordBox:
-			if types.Implements(v.dynamicType(a[0]), wrapError) {
-				panic(limitation("errors.Unwrap of a custom error is unsupported"))
-			}
+		if kindOf(a[0]) == wordError && v.Load(errorTag-a[0]+1) == 1 {
+			return done(v.Load(errorTag - a[0] + 2))
 		}
 		return done(0)
 	case "errors.Join":
