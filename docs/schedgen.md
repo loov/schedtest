@@ -61,13 +61,13 @@ the output. Set build flags through the environment, for example
 an error. Use `-tests=false` to exclude tests from the input.
 
 The output repeats the build constraint of the files that hold the
-directives, from their `//go:build` line and names such as
-`queue_linux_test.go`. These files must share one constraint. The output
-also needs the constraints of every file it takes code from, such as the
-methods, helpers, types and constants that an actor uses. A plan for a
-method in `queue_linux.go` builds only on Linux, so keep the test that
-calls it in a file for Linux too. For a method that differs by system,
-generate one output for each with `-out`.
+directives, from their `//go:build` or `// +build` lines and names such
+as `queue_linux_test.go`. These files must share one constraint. The
+output also needs the constraints of every file it takes code from, such
+as the methods, helpers, types and constants that an actor uses. A plan
+for a method in `queue_linux.go` builds only on Linux, so keep the test
+that calls it in a file for Linux too. For a method that differs by
+system, generate one output for each with `-out`.
 
 Use `-explain` to check support without writing files. It excludes the
 same output file, so a stale `schedtest_gen_test.go` does not affect the

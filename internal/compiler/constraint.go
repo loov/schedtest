@@ -215,9 +215,9 @@ func (s *source) selects(file *ast.File) bool {
 	return false
 }
 
-// fileConstraint returns the conditions in the //go:build line of a file
-// and the operating system and architecture in its name. The file needs all
-// of them.
+// fileConstraint returns the conditions in the //go:build line of a file, or
+// without one in its // +build lines, and the operating system and
+// architecture in its name. The file needs all of them.
 func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 	var parts []constraint.Expr
 	var split func(x constraint.Expr)
@@ -232,16 +232,28 @@ func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 	for _, tag := range nameTags(filepath.Base(name)) {
 		parts = append(parts, &constraint.TagExpr{Tag: tag})
 	}
+	var lines, plus []string
 	for _, group := range file.Comments {
 		for _, c := range group.List {
-			if c.Pos() < file.Package && constraint.IsGoBuild(c.Text) {
-				expr, err := constraint.Parse(c.Text)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", name, err)
-				}
-				split(expr)
+			switch {
+			case c.Pos() > file.Package:
+			case constraint.IsGoBuild(c.Text):
+				lines = append(lines, c.Text)
+			case constraint.IsPlusBuild(c.Text) && group != file.Doc:
+				// Go ignores the line without a blank line after it.
+				plus = append(plus, c.Text)
 			}
 		}
+	}
+	if len(lines) == 0 {
+		lines = plus
+	}
+	for _, line := range lines {
+		expr, err := constraint.Parse(line)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		split(expr)
 	}
 	return parts, nil
 }
