@@ -128,10 +128,13 @@ type entry struct {
 	pair   [2]*fact
 	in     struct{ a, b int; to *fact }
 	*fact
+	key, val int
 }
 func (l *entry) change(m *fact) {
 	l.cur, l.all, l.byName, l.fact, l.in.b = m, nil, nil, m, 1
 	l.pair[0], l.in.to = m, m
+	for l.key, l.val = range []int{1} {
+	}
 }
 func (l *list) change() { l.n++ }
 `
@@ -149,6 +152,8 @@ func (l *list) change() { l.n++ }
 		{"dereference to a constant", "//schedtest:ensures (*l.cur).name > 0\nfunc (l *entry) f" + release, "ensures reads l.cur after"},
 		{"embedded pointer to a constant", "//schedtest:ensures l.name > 0\nfunc (l *entry) f" + release, "ensures reads l.name after"},
 		{"pointer that never changes", "//schedtest:ensures l.fixed.name > 0\nfunc (l *entry) f" + release, ""},
+		{"key of a range", "//schedtest:ensures l.key > 0\nfunc (l *entry) f" + release, "ensures reads l.key after"},
+		{"value of a range", "//schedtest:ensures l.val > 0\nfunc (l *entry) f" + release, "ensures reads l.val after"},
 		{"value next to a written one", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f" + release, ""},
 
 		{"literal in a variable", keep + "() { unlock := func() { l.mu.Unlock() }; defer unlock(); l.mu.Lock() }\n", after},

@@ -105,6 +105,9 @@ func (c *Rewriter) guardedFields() [][]*types.Var {
 				}
 			case *ast.IncDecStmt:
 				mark(n.X)
+			case *ast.RangeStmt:
+				mark(n.Key)
+				mark(n.Value)
 			}
 			return true
 		})
