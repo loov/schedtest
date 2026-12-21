@@ -38,10 +38,10 @@ func (s *image) ready(t *thread) bool {
 }
 
 // guard parks before a guarded operation and rejects attempts to block during
-// setup. Passing the guard does not count as an act. Nobody else can take
-// what the actor holds from then on, so the step could as well start later.
-// That includes WaitGroup.Wait, because Go requires a new Add to happen
-// after Wait returns.
+// setup. Taking a lock or passing a Once does not count as an act. Nobody
+// else can take what the actor holds from then on, so the step could as
+// well start later. WaitGroup.Wait holds nothing, and another actor can
+// raise the counter again before the actor's next operation.
 func (v *Executor) guard(addr int64, name string, guard int) bool {
 	if addr == 0 {
 		panic(nilDereference)
@@ -87,7 +87,7 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 		v.t.mutex = addr
 		return true
 	}
-	v.acted = false
+	v.acted = guard == groupWait
 	return false
 }
 

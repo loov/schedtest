@@ -77,50 +77,50 @@ a `sync.Pool` with `ReusePools`.
 Some operations get a switch point before them only when the actor has
 already acted in the same step. These are `close`, a context cancel, the
 stop function of `context.AfterFunc`, `Cond.Wait`, `Broadcast`, `Stop`
-and `Reset` of a `Timer` or `Ticker`, `WaitGroup.Go` and a `WaitGroup.Add`
-that raises the counter. It makes no difference whether the call is
-deferred. The clock does not move while an actor waits to stop or reset a
-timer or to stop a context callback, so one that is started and stopped in
-one go never expires in between. An act is anything that others can observe, such as an atomic
-store, an unlock or starting a timer. It is also anything whose result
-others can change, such as an atomic load, a failed try-lock, a select
-that takes its default, `len(ch)`, a nil `ctx.Err()` or `time.Now`. After
-`if !stopped.Load() { close(ch) }`, another actor can set `stopped` and
-still find the channel open.
+and `Reset` of a `Timer` or `Ticker`, `WaitGroup.Go` and a
+`WaitGroup.Add` that raises the counter. It makes no difference whether
+the call is deferred. The clock does not move while an actor waits to
+stop or reset a timer or to stop a context callback, so one that is
+started and stopped in one go never expires in between. An act is
+anything that others can observe, such as an atomic store, an unlock or
+starting a timer. It is also anything whose result others can change,
+such as an atomic load, a failed try-lock, passing `WaitGroup.Wait`, a
+select that takes its default, `len(ch)`, a nil `ctx.Err()` or
+`time.Now`. After `if !stopped.Load() { close(ch) }`, another actor can
+set `stopped` and still find the channel open.
 
 An operation that only lets others run gets the same switch point when
 something can observe it. For `Unlock` and `RUnlock` that is a call of
-`TryLock` or `TryRLock` in the scenario or a contract that reads the state
-of a lock. With `Held`, `RHeld` or a [lock
-order](contracts.md#lock-order), only the release of a lock that
-another actor holds gets one. `Done`, any other `Add`, the end of a
-function that `WaitGroup.Go` runs and the end of `Once.Do` get one if a
-contract calls `Count`, `Done` or `Waiters`.
+`TryLock` or `TryRLock` in the scenario or a contract that reads the
+state of a lock. With `Held`, `RHeld` or a [lock
+order](contracts.md#lock-order), only the release of a lock that another
+actor holds gets one. `Done`, any other `Add`, the end of a function
+that `WaitGroup.Go` runs and the end of `Once.Do` get one if a contract
+calls `Count`, `Done` or `Waiters`.
 
-Passing `WaitGroup.Wait` or `Once.Do` and receiving from a closed channel
-are not acts, since the step could as well start later. Neither is taking
-a lock, unless a try-lock or a contract can see it, so
-`mu.Lock(); close(ch)` stays one step in most scenarios. Ordinary loads
-and stores count only with `SharedMemory`, which the race detector
-otherwise covers.
+Passing `Once.Do` and receiving from a closed channel are not acts,
+since the step could as well start later. Neither is taking a lock,
+unless a try-lock or a contract can see it, so `mu.Lock(); close(ch)`
+stays one step in most scenarios. Ordinary loads and stores count only
+with `SharedMemory`, which the race detector otherwise covers.
 
 Some combinations still run as one step. A `ctx.Err()`, `context.Cause`,
-`len(ch)` or `s.Waiters` reads its value in the same step as the operation
-before it, and so does a contract. The same goes for calls that read the
-clock, which include those that start a timer or derive a context with a
-deadline. An `Unlock` that only `s.Can` could observe gets no switch
-point.
+`len(ch)` or `s.Waiters` reads its value in the same step as the
+operation before it, and so does a contract. The same goes for calls
+that read the clock, which include those that start a timer or derive a
+context with a deadline. An `Unlock` that only `s.Can` could observe
+gets no switch point.
 
-Use `ModelConfig{SharedMemory: true}` to also stop before ordinary
-loads and stores on the modeled heap. For example, two
-increments can both read the old count before either writes. The
-interpreter resolves aliases at each access and skips stack locals.
-Escaped private data may add extra steps. Bulk operations, maps and
-library intrinsics still run as units. A load or store of a struct,
-array or string is one step, so torn reads of multi-word values are
-outside this mode. This mode checks assertions
-under sequentially consistent interleavings. Run `go test -race` on
-[tests that use real goroutines](troubleshooting.md#when-should-i-run-the-race-detector).
+Use `ModelConfig{SharedMemory: true}` to also stop before ordinary loads
+and stores on the modeled heap. For example, two increments can both
+read the old count before either writes. The interpreter resolves
+aliases at each access and skips stack locals. Escaped private data may
+add extra steps. Bulk operations, maps and library intrinsics still run
+as units. A load or store of a struct, array or string is one step, so
+torn reads of multi-word values are outside this mode. This mode checks
+assertions under sequentially consistent interleavings. Run `go test
+-race` on [tests that use real
+goroutines](troubleshooting.md#when-should-i-run-the-race-detector).
 
 A condition wait releases the mutex and must reacquire it after a wake.
 Signal can select any current waiter. Broadcast wakes them all.
