@@ -341,3 +341,19 @@ func TestIntrinsicFunctionValue(t *testing.T) {
 		t.Fatalf("expected load error for strconv.Itoa as a function value, got %v", err)
 	}
 }
+
+func halve(f float64) {}
+
+// TestDeadFloatConstant checks that a float constant in a branch that
+// never runs does not stop the function around it.
+func TestDeadFloatConstant(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			const debug = false
+			if debug {
+				halve(1.5)
+			}
+			a.Step("x")
+		})
+	}, schedtest.Options{})
+}
