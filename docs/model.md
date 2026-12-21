@@ -399,7 +399,9 @@ global's package directly or through others. Each run starts from the
 initialized value, so the model also rejects a global that any other
 function in those packages writes or takes the address of, such as a
 test that sets it before running the scenario or passes it to
-`flag.IntVar`. Writes from packages the model does not load, such as
+`flag.IntVar`. Passing the address to a function that only reads through
+it is fine. A method listed in `Replace` still runs its original code in
+tests and initialization, so there a write in it rejects the global. Writes from packages the model does not load, such as
 the external test package of a scenario in an internal test, go unseen.
 An error variable declared with `errors.New` keeps its identity. The
 model rejects it when initialization code or a test changes it. For

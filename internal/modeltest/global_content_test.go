@@ -279,6 +279,62 @@ func TestGlobalBoxed(t *testing.T) {
 	}
 }
 
+type limit int
+
+func (l *limit) bump()    { *l++ }
+func (l *limit) get() int { return int(*l) }
+
+func keepLimit(*limit)      {}
+func fixedLimit(*limit) int { return 7 }
+
+// A test bumps testLimit and initialization bumps initLimit. Only a scenario
+// bumps readLimit.
+var testLimit, initLimit, readLimit limit = 5, 5, 5
+
+func init() { bumpInitLimit() }
+
+func bumpInitLimit() { initLimit.bump() }
+
+// TestGlobalReplaced checks that a replaced method counts as a read only in
+// code the interpreter runs. A test and package initialization call the
+// original, which can change the variable before the scenario starts.
+func TestGlobalReplaced(t *testing.T) {
+	testLimit.bump()
+	if testLimit != 6 || initLimit != 6 || readLimit.get() != 5 {
+		t.Fatal("wrong start values")
+	}
+	bump := map[string]string{"modeltest.limit.bump": schedtest.Replacement(keepLimit)}
+	get := map[string]string{"modeltest.limit.get": schedtest.Replacement(fixedLimit)}
+	for _, tt := range []struct {
+		name    string
+		replace map[string]string
+		reject  bool
+		setup   func(*schedtest.Scenario)
+	}{
+		{"testLimit", bump, true, func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { testLimit.bump() })
+		}},
+		{"testLimit", bump, true, func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { _ = testLimit; testLimit.bump() })
+		}},
+		{"initLimit", bump, true, func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { initLimit.bump() })
+		}},
+		{"readLimit", bump, false, func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { readLimit.bump() })
+		}},
+		// The test reads readLimit with the original method.
+		{"readLimit", get, false, func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { _ = readLimit.get() })
+		}},
+	} {
+		_, err := schedtest.ModelConfig{Replace: tt.replace}.Compile(tt.setup)
+		if tt.reject != (err != nil) || err != nil && !strings.Contains(err.Error(), "modeltest."+tt.name) {
+			t.Errorf("%s %v: got %v, want a rejection: %v", tt.name, tt.replace, err, tt.reject)
+		}
+	}
+}
+
 // BenchmarkCompileSentinel compiles a scenario that reads package-level
 // variables, whose checks look at all test and initialization code.
 func BenchmarkCompileSentinel(b *testing.B) {
