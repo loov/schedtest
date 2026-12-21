@@ -35,14 +35,14 @@ func overlayModule(t *testing.T, files map[string]string) {
 // tests with it.
 func testOverlay(t *testing.T) (string, error) {
 	t.Helper()
-	path, _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	overlay, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
 	if err != nil {
 		return "", err
 	}
-	if path == "" {
+	if overlay.Tests == "" {
 		t.Fatal("no overlay")
 	}
-	out, err := exec.Command("go", "test", "-count=1", "-overlay="+path, ".").CombinedOutput()
+	out, err := exec.Command("go", "test", "-count=1", "-overlay="+overlay.Tests, ".").CombinedOutput()
 	return string(out), err
 }
 
@@ -92,7 +92,7 @@ func TestOverlayExternalNative(t *testing.T) {
 		"box.go":         overlayBox,
 		"native_test.go": strings.Replace(overlayNative, "package box", "package box_test", 1),
 	})
-	_, _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	_, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
 	if err == nil || !strings.Contains(err.Error(), "external test") {
 		t.Fatal("expected external native tests to be rejected", err)
 	}
@@ -204,7 +204,7 @@ import "github.com/loov/schedtest"
 func Fill(s *schedtest.Scenario) {}
 `,
 	})
-	_, _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+	_, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
 	if err == nil || !strings.Contains(err.Error(), "box_test.go:3:1: //schedtest:scenario must be in the doc comment") {
 		t.Fatal("expected a detached directive error", err)
 	}
@@ -221,7 +221,7 @@ func TestExternalTestDirectiveScan(t *testing.T) {
 		{"package box\n", "package box_test\n//schedtest:scenario\n\nfunc Fill() {}\n", "external test"},
 	} {
 		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.internal, "doc_test.go": tt.xtest})
-		_, _, overlayErr := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		_, overlayErr := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
 		genErr := (Options{Tests: true}).Generate(".", DefaultOutput)
 		for _, err := range []error{overlayErr, genErr} {
 			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {

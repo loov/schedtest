@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -532,5 +533,59 @@ func TestLost(t *testing.T){newLost().Test(t, schedtest.Options{})}
 		if got := load(t, "failure.json"); got.Test != "TestLost" || got.Package != "example.test/tagged" {
 			t.Fatalf("%q: %+v", flags, got)
 		}
+	}
+}
+
+// TestOverlayInterpreter interprets a scenario in a package whose plan and
+// native wrappers exist only in the overlay. The interpreter and the block
+// compiler load the package from source and must see the generated files.
+func TestOverlayInterpreter(t *testing.T) {
+	module(t, "mixed", map[string]string{
+		"mixed_test.go": `package mixed
+import ("os";"sync";"testing";"github.com/loov/schedtest")
+//schedtest:native
+type box struct{mu sync.Mutex; n int}
+func (b *box) put(){b.mu.Lock();b.n++;b.mu.Unlock()}
+//schedtest:scenario Fill box.put*2
+func TestPlan(t *testing.T){newFill().Test(t, schedtest.Options{})}
+func TestNative(t *testing.T){
+ schedtest.Search(t,func(r *schedtest.Run){
+  var b box
+  r.Go(func(a *schedtest.Actor){b.put()})
+ },schedtest.Options{Exact:true})
+}
+func model(s *schedtest.Scenario){
+ var n int
+ s.Go("one",func(a *schedtest.Actor){n+=3;a.Step("pause");n--;if n!=2{panic("wrong result")}})
+}
+func TestModel(t *testing.T){
+ m,err:=schedtest.Compile(model)
+ if err!=nil {t.Fatal(err)}
+ m.Search(t,schedtest.Options{})
+ if os.Getenv("WANT_BLOCKS")!="" && m.CompiledBlocks==0 {t.Fatal("no linked blocks")}
+}`,
+		"mixed_x_test.go": `package mixed_test
+import ("testing";"github.com/loov/schedtest";"example.test/mixed")
+var _ = mixed.Exported
+func TestExternal(t *testing.T){
+ schedtest.Check(t,func(s *schedtest.Scenario){
+  var n int
+  s.Go("one",func(a *schedtest.Actor){n++;a.Step("pause");n--})
+ },schedtest.Options{})
+}`,
+		"mixed.go": "package mixed\nconst Exported = 1\n",
+	})
+	if err := run([]string{"explore", "."}); err != nil {
+		t.Fatal(err)
+	}
+	// Block keys cover the source, so linked blocks show that the block
+	// compiler and the interpreter loaded the same files.
+	t.Setenv("WANT_BLOCKS", "1")
+	if err := run([]string{"explore", "-compiled", "-run", "TestModel|TestExternal", "."}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("go", "test", ".").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "undefined: newFill") {
+		t.Fatalf("the plan must exist only in the overlay: %v\n%s", err, out)
 	}
 }

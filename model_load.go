@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"go/types"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -273,7 +272,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if ok {
 			delete(l.overlay, path)
 		} else {
-			data, err := os.ReadFile(path)
+			data, err := l.build.ReadFile(path)
 			if err != nil {
 				return nil, err
 			}
