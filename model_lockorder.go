@@ -49,6 +49,9 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 			if !ok || !strings.HasPrefix(fn.Name(), "schedtest_lockorder") {
 				continue
 			}
+			// Nothing calls fn, so a package that only declares types can
+			// still be without bodies.
+			buildPackage(fn)
 			for _, block := range fn.Blocks {
 				for _, ins := range block.Instrs {
 					call, ok := ins.(*ssa.Call)
