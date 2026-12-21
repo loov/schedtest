@@ -131,7 +131,13 @@ func TestScriptRegression(t *testing.T) {
 			t.Fatalf("missing %s in %s", part, buf.String())
 		}
 	}
+	// A violation does not depend on fairness.
 	f.script.customFair = true
+	f.Cause = Violation("bad")
+	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	f.Cause = ProgressError{1}
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err == nil {
 		t.Fatal("lost FairActions")
 	}

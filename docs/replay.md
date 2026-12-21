@@ -211,10 +211,9 @@ Use `Cause` to inspect the underlying error. See
   writes a test for a package-level scenario. It embeds the model
   settings and reduced schedule. For a script failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
-  scripts since a plan alone cannot replay their predicates. Custom
-  `FairActions` callbacks cannot be generated for `Check`.
-  Keep the setup and any replacement
-  functions in the test package.
+  scripts since a plan alone cannot replay their predicates. A progress
+  failure found with `FairActions` returns an error here too. Keep the
+  setup and any replacement functions in the test package.
 - `schedtest.MinimizeInputs(input, smaller, run)` tries up to 256 smaller
   inputs, such as fewer readers. Return candidates in preference order
   from `smaller`. Rebuild the plan in `run` and return its exploration error.
