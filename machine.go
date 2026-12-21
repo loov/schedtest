@@ -360,7 +360,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if x.path == nil {
 			x.path = []Choice{}
 		}
-		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route}
+		f := &Failure{Run: x.stats.Runs, Cause: err, Path: x.path, requested: route,
+			stutter: opts.Stutter, weakFair: opts.WeakFair, customFair: len(opts.FairActions) > 0}
 		if opts.Graph != nil {
 			opts.Graph.highlight(x.path)
 			g := *opts.Graph

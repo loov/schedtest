@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
@@ -170,8 +171,18 @@ func durationSource(d time.Duration) string {
 	return fmt.Sprintf("%d*time.Nanosecond", d)
 }
 
-// writeTest writes a Go test that replays the shortest known failing schedule.
+// writeTest writes a Go test that replays the shortest known failing schedule
+// under the progress options that made it fail.
 func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
+	if f.customFair && errors.As(f.Cause, new(ProgressError)) {
+		return fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure")
+	}
+	if f.stutter {
+		call = "opts.Stutter = true\n" + call
+	}
+	if f.weakFair {
+		call = "opts.WeakFair = true\n" + call
+	}
 	path := f.Reproducer()
 	testFile := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: call}
 	if err := testFile.Write(w, Schedule(path), len(path)); err != nil {
