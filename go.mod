@@ -3,7 +3,7 @@ module github.com/loov/schedtest
 go 1.26.0
 
 require (
-	github.com/loov/layout v0.4.3
+	github.com/loov/layout v0.4.4
 	golang.org/x/tools v0.54.0
 )
 
