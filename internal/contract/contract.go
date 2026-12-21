@@ -469,7 +469,8 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 		if lock != nil {
 			at0, scope = lock.End(), lock.End()
 		}
-		if _, err := r.oldType(src, pos, scope); err != nil {
+		t, err := r.oldType(src, pos, scope)
+		if err != nil {
 			return "", err
 		}
 		if name := r.renamed(src, scope, cm.Slash); name != "" {
@@ -477,8 +478,17 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 		}
 		r.olds++
 		name := fmt.Sprintf("schedtest_old%d", r.olds)
-		began := fmt.Sprintf("schedtest_began%d", r.olds)
-		text := began + " := schedtest_contractBegin(); " + name + " := " + r.at(pos) + code + "; schedtest_contractEnd(" + began + ");" + r.at(at0)
+		// Within another contract the assert does not run, so x may be
+		// unsafe to evaluate. Skipping it takes a declaration with a type.
+		text := ""
+		missing := ""
+		spelled := types.TypeString(t, r.qualifier(r.file, &missing))
+		if tv, err := types.Eval(r.fs, r.pkg, scope, spelled); missing == "" && err == nil && tv.IsType() && types.Identical(tv.Type, t) {
+			text = "var " + name + " " + spelled + "; if schedtest_contractBegin() { " + name + " = " + r.at(pos) + code + "; schedtest_contractEnd(true) };" + r.at(at0)
+		} else {
+			began := fmt.Sprintf("schedtest_began%d", r.olds)
+			text = began + " := schedtest_contractBegin(); " + name + " := " + r.at(pos) + code + "; schedtest_contractEnd(" + began + ");" + r.at(at0)
+		}
 		if lock != nil {
 			text = ";" + text
 		}

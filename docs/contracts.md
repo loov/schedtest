@@ -176,7 +176,9 @@ between, and the contract cannot affect the program.
 - A panic in contract code fails the run, even when the program would
   recover it.
 - Calls made by contract code do not check contracts. Every other call
-  does, including a method calling another method of the same type.
+  does, including a method calling another method of the same type. An
+  `assert` whose `old` value has a type that the file cannot name still
+  saves that value.
 
 An `invariant` runs after the step, in the read-only mode of
 `Scenario.Invariant`. It follows the same rules, except that it cannot

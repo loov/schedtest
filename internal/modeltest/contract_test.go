@@ -1231,3 +1231,22 @@ func TestContractKinds(t *testing.T) {
 		s.Go("a", func(*schedtest.Actor) { moveUnordered(b, a, 1) })
 	}, ": lock order failed at lockorder_test.go:46: took modeltest.account.mu")
 }
+
+func (q *boundedQueue) firstKept() bool {
+	//schedtest:assert len(q.items) == 0 || q.items[0] == old(q.items[0])
+	return true
+}
+
+//schedtest:requires q.firstKept()
+func (q *boundedQueue) keep() {}
+
+// TestOldNested leaves out the assert of a function that a contract calls,
+// with the value that it saves.
+func TestOldNested(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).keep() })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).firstKept() })
+	}, "index out of range [0] with length 0")
+}
