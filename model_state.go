@@ -812,11 +812,14 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		p.bindEntry(&m)
 	}
 	if s.flat == nil && !p.interpret {
-		own := reflect.ValueOf(m.Resume)
-		m.recordResume = func(current func(ModelState, Choice) ModelState, rec *stepRecord) func(ModelState, Choice) ModelState {
-			// Recording would bypass a Resume that the caller replaced.
+		original := m
+		m.recordResume = func(current Machine[ModelState], rec *stepRecord) func(ModelState, Choice) ModelState {
+			// Recording would bypass a Resume or Access that the caller
+			// replaced, and would miss what a replaced Offer reads.
 			// Compare closures as in observer.
-			if reflect.ValueOf(current) != own {
+			if reflect.ValueOf(current.Resume) != reflect.ValueOf(original.Resume) ||
+				reflect.ValueOf(current.Access) != reflect.ValueOf(original.Access) ||
+				reflect.ValueOf(current.Offer) != reflect.ValueOf(original.Offer) {
 				return nil
 			}
 			return func(state ModelState, c Choice) ModelState { return resume(state, c, rec) }

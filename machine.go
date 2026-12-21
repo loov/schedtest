@@ -80,10 +80,10 @@ type Machine[Snapshot comparable] struct {
 	instance       uint64 // distinguishes machines whose state IDs are local
 	walkFactory    func(Machine[Snapshot]) Machine[Snapshot]
 	// recordResume returns a Resume that writes each step's accesses to
-	// the record, or nil if it cannot stand in for the given Resume.
-	// Partial order reduction uses it instead of Access for steps the
-	// search runs anyway.
-	recordResume  func(func(Snapshot, Choice) Snapshot, *stepRecord) func(Snapshot, Choice) Snapshot
+	// the record, or nil if the caller replaced Resume, Access or Offer in
+	// the given machine. Partial order reduction uses it instead of
+	// Access for steps the search runs anyway.
+	recordResume  func(Machine[Snapshot], *stepRecord) func(Snapshot, Choice) Snapshot
 	entry         func(Machine[Snapshot]) ([]Choice, func(Snapshot) bool)
 	startTogether func() bool
 	startConflict func() bool
@@ -225,7 +225,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts}
 	if opts.Reduction == ReductionPartialOrder && m.recordResume != nil && opts.Workers <= 1 && !opts.Symmetry {
 		rec := new(stepRecord)
-		if resume := m.recordResume(m.Resume, rec); resume != nil {
+		if resume := m.recordResume(m, rec); resume != nil {
 			x.step, x.machine.Resume = rec, resume
 		}
 	}

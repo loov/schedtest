@@ -176,7 +176,7 @@ func (p *randomProgram) machine() Machine[randomState] {
 // a collected heap, it numbers the cells by state, so a step can move them.
 func (p *randomProgram) recorded() Machine[randomState] {
 	m := p.machine()
-	m.recordResume = func(_ func(randomState, Choice) randomState, rec *stepRecord) func(randomState, Choice) randomState {
+	m.recordResume = func(_ Machine[randomState], rec *stepRecord) func(randomState, Choice) randomState {
 		return func(s randomState, c Choice) randomState {
 			next, reads, writes := p.step(s, c)
 			shift := func(s randomState) int64 { return int64(s.Data[1] & 1) }
