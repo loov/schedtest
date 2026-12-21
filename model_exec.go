@@ -430,6 +430,10 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			*unwound = true
 			return
 		}
+		if v.formatting() {
+			v.limit(site + ": " + formatPanic)
+			return
+		}
 		v.failure = site + ": " + msg
 		return
 	}
@@ -739,6 +743,9 @@ func (v *Executor) stepSSA(f *frame) bool {
 		}
 		text := "panic: " + v.panicText(i.X)
 		if !v.recovers {
+			if v.formatting() {
+				panic(limitation(formatPanic))
+			}
 			panic(text)
 		}
 		f.unwind, f.panicValue, f.panicText = panicking, v.eval(i.X), v.str(v.t.site()+": "+text)
@@ -851,6 +858,9 @@ func (v *Executor) unwind(f *frame) bool {
 			v.result = 0
 			return true
 		}
+	}
+	if formatsErrors(v.t.frames[len(v.t.frames)-2].fn) {
+		panic(limitation(formatPanic))
 	}
 	if v.contract != 0 && len(v.t.frames)-1 <= v.contractDepth {
 		// The program must not recover a panic of the contract.

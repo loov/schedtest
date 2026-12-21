@@ -71,6 +71,20 @@ func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 	return found
 }
 
+// formatPanic explains why a panic in an Error method that a fmt call runs
+// ends the path. fmt recovers it and prints it in place of the operand.
+const formatPanic = "fmt operand with an Error method that panics"
+
+// formatsErrors reports whether fn calls Error methods on behalf of fmt.
+func formatsErrors(fn *ssa.Function) bool {
+	return fn.Name() == "errorOperands" && fn.Pkg != nil && fn.Pkg.Pkg.Path() == libModelPath
+}
+
+// formatting reports whether the actor runs an Error method for fmt.
+func (v *Executor) formatting() bool {
+	return slices.ContainsFunc(v.t.frames, func(f frame) bool { return formatsErrors(f.fn) })
+}
+
 // sprintf formats like fmt.Sprintf and returns the operand index of a %w
 // verb, or -1. Only fmt.Errorf accepts %w.
 func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string, int) {
