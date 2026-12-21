@@ -492,3 +492,45 @@ func TestContractLineDirective(t *testing.T) {
 		{slashes + "schedtest:requires v > 0\n" + slashes + "line gen.y:9000\nfunc f(v int) {\n\tw++\n}\n", "gen.y:9001: undefined: w"},
 	})
 }
+
+type countdown struct {
+	mu sync.Mutex
+	wg sync.WaitGroup
+}
+
+// finish releases one count and leaves the lock as it found it.
+//
+//schedtest:ensures c.wg.Count() == old(c.wg.Count())-1
+//schedtest:ensures c.mu.Locked() == old(c.mu.Locked())
+func (c *countdown) finish() { c.wg.Done() }
+
+//schedtest:ensures c.wg.Count() == old(c.wg.Count())
+func (c *countdown) finishBroken() { c.wg.Done() }
+
+// TestOldLockState saves lock state with old.
+func TestOldLockState(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		var c countdown
+		c.wg.Add(1)
+		s.Go("a", func(*schedtest.Actor) { c.finish() })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		var c countdown
+		c.wg.Add(1)
+		s.Go("a", func(*schedtest.Actor) { c.finishBroken() })
+	}, "countdown.finishBroken ensures c.wg.Count() == old(c.wg.Count())")
+}
+
+// checkRun explores a scenario and compares its failure. An empty want
+// means every schedule passes.
+func checkRun(t *testing.T, setup func(*schedtest.Scenario), want string) {
+	t.Helper()
+	m, err := schedtest.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+		t.Fatalf("want %q, got %v", want, err)
+	}
+}
