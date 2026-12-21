@@ -112,25 +112,41 @@ nothing extra: use `len(ch)`, `x.Load()` and `ctx.Err()`.
 
 ## Evaluation
 
-A contract runs in one atomic step and cannot affect the program.
+`requires`, `ensures`, `assert` and the values that `old` saves run
+inside the step of the actor that reaches them. No other actor runs in
+between, and the contract cannot affect the program.
 
-- `Lock` and `Unlock` inside contract code do nothing, so a helper such
-  as `q.Len()` that takes the mutex still works.
-- Contract reads are not data races. The search still counts them as
-  reads when it decides which steps are independent.
-- Contract code may allocate. It must not write memory that existed
-  before it ran, use a channel, wait on a `Cond` or start a goroutine.
+- `Lock`, `RLock` and their unlocks do nothing inside contract code, so
+  a helper such as `q.Len()` that takes the mutex works, also while the
+  caller holds it. `TryLock` reports whether it would succeed. When
+  another actor holds the lock, the contract still reads what the lock
+  guards, so do not call such a helper without the lock.
+- With `SharedMemory`, the reads of a contract are not steps of their
+  own. The search still counts them as reads when it decides which steps
+  are independent.
+- Contract code may allocate and write what it allocated. Writing older
+  memory, sending or receiving on a channel, waiting, starting a
+  goroutine and using a timer all fail the run when control reaches
+  them, with a message such as `contract changed shared state`.
+- A panic in contract code fails the run, even when the program would
+  recover it.
 - Calls made by contract code do not check contracts. Every other call
   does, including a method calling another method of the same type.
 
+An `invariant` runs after the step, in the read-only mode of
+`Scenario.Invariant`. It follows the same rules, except that it cannot
+allocate or call a helper that takes a lock, and the calls it makes do
+check their contracts.
+
 ## Invariants
 
-An invariant covers each object of its type that is reachable from
-shared state once setup has finished: values captured by actors and
-fields of shared objects. An object that is still local, such as one
-half built inside `NewQueue`, is not checked. An invariant the
-interpreter cannot run, such as one with floating-point arithmetic,
-rejects only scenarios that can hold a value of its type.
+An invariant covers each object of its type that setup allocated,
+including objects stored in the fields and arrays of others. It does not
+cover an object that an actor allocates later. A struct that embeds a
+type with an invariant gets no check of its own. The embedded value is
+checked when its own mutexes are free. An invariant the interpreter
+cannot run, such as one with floating-point arithmetic, rejects only
+scenarios that can hold a value of its type.
 
 An object is at rest when no actor holds one of its own `sync.Mutex` or
 `sync.RWMutex` fields. An object without such a field is at rest after
@@ -150,44 +166,66 @@ deferred unlock releases a lock during a panic.
 
 The model rejects a program when:
 
+- a `//schedtest:` comment has an unknown name, or a space stands between
+  the slashes and a known one;
 - an expression does not parse, does not type-check or is not a `bool`;
-- contract code writes existing memory, uses a channel, waits or starts
-  a goroutine;
 - `old` is applied to a value that does not copy completely;
-- an `assert` is not on its own line inside a function body, cannot be
-  reached, or its `old` depends on which path reached it;
+- an `assert` is not on its own line inside a function body, or its `old`
+  depends on which path reached it;
+- an `assert` follows a statement that control never gets past, such as a
+  `return`, a `panic` or a `for` without condition and `break`;
 - `ensures` or `requires` appears inside a body, or `assert` on a
   function;
 - `Held` or `RHeld` appears in an `invariant`;
+- an `invariant` is on a generic type;
+- a `lockorder` names something other than a mutex field of a struct type,
+  or one instance of a generic type;
 - a function-level `ensures` of a function that unlocks reads fields
   guarded by a lock. Use an `assert` inside the critical section or an
   `invariant` instead.
 
+A field counts as guarded when an assignment in the package writes it and
+a struct value around it holds a mutex, so `c.stats.n` is guarded when
+`c` has one. The check looks at the fields that the `ensures` names, not
+at those that its helpers read. A function that does not unlock, such as
+a helper whose caller holds the lock, may read guarded fields.
+
 ## Reports
 
-A failure names the directive, its expression and source position, the
-actor and the step. A failed `requires` also names the caller's line. A
-failed invariant names the path to the object, such as
+A failure names the kind of contract, its expression and source
+position, the actor and the step. A failed `requires` also names the
+caller's line, and a failed invariant names the object, such as
 `world.queues[1]`. The schedule replays like any other failure.
+
+```text
+requires failed at queue.go:12: Queue.TryPut requires v >= 0, called from queue_test.go:20 TestQueue
+```
 
 ## Implementation
 
 The loader finds directives by comment position, parses each expression
-with `go/parser.ParseExpr` and turns it into a function in a generated
-file of the same package:
+with `go/parser.ParseExpr` and adds it to the source before the type
+check, `requires` and `assert` in place and `ensures` as a deferred
+method or function:
 
 ```go
-func schedtest_TryPut_requires1(q *Queue, v int) bool { return v >= 0 }
-func schedtest_TryPut_ensures1(q *Queue, v, n int, ok bool) bool { return ok == (n < q.cap) }
+func (q *Queue) TryPut(v int) (n int, ok bool) {
+	if schedtest_contractBegin() {
+		schedtest_contract(v >= 0, "requires failed at ...", true)
+	}
+	defer q.schedtest_ensures1(v, &n, &ok)
+	...
+}
 ```
 
 Before type checking, a call to one of the lock state methods whose
 receiver is a `sync` type without a real method of that name becomes a
-call to an intrinsic, such as `schedtest_mutexHeld(&q.mu)`. An `assert`
-becomes a call on its own line, so line numbers do not move. The SSA
-build, the read-only analysis and race tracking then treat contracts
-like any other code. Values for `old` live in the frame, only for the
-expressions that use them.
+call to an intrinsic, such as `schedtest_Held(&q.mu)`. All of it goes on
+existing lines, so line numbers do not move. The SSA build and the
+analysis then treat contracts like any other code. Between
+`schedtest_contractBegin` and `schedtest_contract` the interpreter is
+read-only. Values for `old` live in the frame, only for the expressions
+that use them.
 
 ## Lock order
 
@@ -204,23 +242,25 @@ The first line says an actor that holds a `Ledger.mu` and an
 `Account.mu` took the ledger lock first. A chain such as
 `A.mu < B.mu < C.mu` orders each neighbor and, through them, A before
 C. The second line orders two locks of the same field by the integer
-`id` field of their owners, lowest first. A lock class is a type of the
-package and its mutex field. The directive goes at package level in any
-file of that package.
+`id` field of their owners, lowest first. The directive goes at package
+level in any file of the package that declares the types.
 
-The interpreter records, for each actor, the locks it holds. When it
-acquires a lock while holding another, the pair must agree with a
-declared order. Without a declaration, the pair becomes an edge between
-the two classes. When the search finishes, a cycle in those edges
-fails the test with both acquisition sites, even if no explored
-schedule deadlocked. A lock taken while holding another of the same
-class needs a `by` order.
+A lock class is a struct type of the package and its mutex field. All
+instances of a generic type share one class, so name the type without
+type parameters. An alias stands for the type it names, which can be in
+another package.
+
+The interpreter records, for each actor, the locks it holds. When an
+actor acquires a lock against a declared order, the run fails at once
+with the position of the acquisition, even if no explored schedule
+deadlocks. A pair of locks without a declared order is not checked.
 
 The [lock order example](../examples/lockorder/README.md) shows both
 forms on a bank and its accounts.
 
 `RLock` takes part like `Lock`, because a waiting writer blocks later
-readers. `TryLock` adds no edge, because it never blocks. `Cond.Wait`
+readers. `TryLock` may break the order, because it never blocks. The lock
+it takes counts as held for the locks that follow. `Cond.Wait`
 reacquires its lock while the actor may hold others, so the reacquire
 counts as an acquisition.
 
@@ -243,21 +283,16 @@ counts as an acquisition.
    values nested in their fields and arrays. Values that actors
    allocate later and generic types are not checked yet.
 6. Rejecting a function-level `ensures` that reads lock-guarded fields.
-   Done. A field counts as guarded when an assignment in the package
-   writes it and its struct holds a mutex, and the check applies only to
-   functions that unlock. A helper whose caller holds the lock may read
-   guarded fields in `ensures`.
+   Done.
 7. Lock order. Done for declared orders: taking a lock against them
    fails the actor at once, so the failure replays like any other.
-   Inferring cycles from undeclared pairs across a search is not done.
-   Its edges would come from other paths, so the failing path would not
-   reproduce on its own.
-
-[Evaluation](#evaluation) is not done yet. `requires`, `ensures` and
-`assert` run as ordinary code in the actor's step, so a helper they call
-that takes a lock really takes it, and contract reads count as data
-races. Invariants run in the read-only mode of `Scenario.Invariant`, so
-they cannot allocate.
+   Pairs without a declared order could become edges between the two
+   classes, and a cycle in those edges at the end of a search would fail
+   the test. That is not done. The edges would come from other paths, so
+   the failing path would not reproduce on its own.
+8. The read-only [evaluation](#evaluation) of contracts. Done for
+   `requires`, `ensures` and `assert`. Letting an `invariant` allocate and
+   call helpers that take locks is not done.
 
 The generated runner can emit the same contract functions later.
 `Held` needs an owner in its lock state. The native runner cannot read
