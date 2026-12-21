@@ -208,7 +208,7 @@ type frame struct {
 	// unwind is set while the frame runs its deferred calls because of a
 	// panic or runtime.Goexit, see Executor.unwind.
 	unwind unwinding
-	// panicValue is the value recover returns while unwind is panicking.
+	// panicValue is the value recover returns while the frame panics.
 	panicValue int64
 	// panicText is the string ID of the failure an unrecovered panic
 	// reports.
