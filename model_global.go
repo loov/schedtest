@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"unicode"
 	"unicode/utf8"
@@ -66,7 +67,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		return true
 	}
 	init := initializer{global: g}
-	for _, fn := range scope.init {
+	for _, fn := range scope.using(g, scope.init) {
 		if !init.scan(fn) {
 			return false
 		}
@@ -102,7 +103,7 @@ func (a *analysis) reassigned(g *ssa.Global, cfg ModelConfig) bool {
 	if !scope.ok {
 		return false
 	}
-	for _, fn := range scope.init {
+	for _, fn := range scope.using(g, scope.init) {
 		if fn != declared && !a.onlyReads(fn, g, cfg) {
 			return true
 		}
@@ -146,7 +147,7 @@ func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
 	}
 	init := initializer{global: g, mutable: true}
 	var helpers []*ssa.Function
-	for _, fn := range scope.init {
+	for _, fn := range scope.using(g, scope.init) {
 		if !packageInit(fn) && !initFunction(fn) {
 			helpers = append(helpers, fn)
 		} else if !init.scan(fn) {
@@ -173,7 +174,7 @@ func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
 // through an interface writes the variable, or fills the map or channel it
 // starts with.
 func (a *analysis) untouched(init initializer, s *initScope, cfg ModelConfig) bool {
-	for _, fn := range slices.Concat(s.indirect, a.testCode(s)) {
+	for _, fn := range s.using(init.global, slices.Concat(s.indirect, s.tests)) {
 		if !a.onlyReads(fn, init.global, cfg) || !init.keepsContent(fn) {
 			return false
 		}
@@ -250,14 +251,11 @@ func readsContent(x ssa.Value, seen map[ssa.Value]bool) bool {
 }
 
 // testCode returns the functions that test, benchmark, fuzz and example
-// functions in scope, or main in a program, can run outside a scenario: everything they name, the
-// methods of the values they convert to interfaces, and those methods of
-// values boxed by initialization that they can call, except functions that
-// take a *Scenario and what only those name.
-func (a *analysis) testCode(s *initScope) []*ssa.Function {
-	if s.tests != nil {
-		return s.tests
-	}
+// functions in scope, or main in a program, can run outside a scenario:
+// everything they name, the methods of the values they convert to
+// interfaces, and those methods of values boxed by initialization that they
+// can call, except functions that take a *Scenario and what only those name.
+func (s *initScope) testCode() []*ssa.Function {
 	var roots []*ssa.Function
 	for _, fn := range s.other {
 		if fn.Parent() == nil && fn.Signature.Recv() == nil && testEntry(fn) {
@@ -265,8 +263,7 @@ func (a *analysis) testCode(s *initScope) []*ssa.Function {
 		}
 	}
 	direct, indirect, _ := s.reach(roots, takesScenario, true)
-	s.tests = append([]*ssa.Function{}, slices.Concat(direct, indirect)...)
-	return s.tests
+	return slices.Concat(direct, indirect)
 }
 
 // testEntry reports whether the go test runner can call a top-level
@@ -336,21 +333,50 @@ type initScope struct {
 	other []*ssa.Function
 	// tests holds the code test functions run, see testCode.
 	tests []*ssa.Function
+	// uses holds the functions above that name each global, so that a check
+	// of one global does not read the others.
+	uses map[*ssa.Global]map[*ssa.Function]bool
 	// ok is false when an initializer has no body to check.
 	ok bool
 }
 
-// scope returns the initScope of pkg, computing it once per analysis.
-func (a *analysis) scope(pkg *ssa.Package) *initScope {
-	if s := a.scopes[pkg]; s != nil {
-		return s
-	}
-	if a.scopes == nil {
-		a.scopes = map[*ssa.Package]*initScope{}
-	}
-	s := &initScope{ok: true}
-	a.scopes[pkg] = s
+// scopes holds the initScopes of one program. They depend only on its
+// source, so every analysis of the program can share them.
+type scopes struct {
+	mu       sync.Mutex
+	packages map[*ssa.Package]*initScope
+}
 
+// programScopes keeps the scopes of the programs that stay in the packages
+// cache for the life of the process.
+var programScopes sync.Map // *ssa.Program → *scopes
+
+// scope returns the initScope of pkg, computing it once per program in the
+// packages cache and once per analysis of any other program.
+func (a *analysis) scope(pkg *ssa.Package) *initScope {
+	if a.scopes == nil {
+		if shared, ok := programScopes.Load(pkg.Prog); ok {
+			a.scopes = shared.(*scopes)
+		} else {
+			a.scopes = &scopes{}
+		}
+	}
+	a.scopes.mu.Lock()
+	defer a.scopes.mu.Unlock()
+	s := a.scopes.packages[pkg]
+	if s == nil {
+		s = newScope(pkg)
+		if a.scopes.packages == nil {
+			a.scopes.packages = map[*ssa.Package]*initScope{}
+		}
+		a.scopes.packages[pkg] = s
+	}
+	return s
+}
+
+// newScope finds the code that can name the globals of pkg.
+func newScope(pkg *ssa.Package) *initScope {
+	s := &initScope{ok: true}
 	imports := map[*types.Package]bool{pkg.Pkg: true}
 	var importer func(*types.Package) bool
 	importer = func(p *types.Package) bool {
@@ -411,7 +437,39 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 			}
 		}
 	}
+	s.tests = s.testCode()
+
+	s.uses = map[*ssa.Global]map[*ssa.Function]bool{}
+	for _, fn := range slices.Concat(s.init, s.indirect, s.other, s.tests) {
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				var args [4]*ssa.Value
+				for _, arg := range ins.Operands(args[:0]) {
+					if arg == nil {
+						continue
+					}
+					if g, ok := (*arg).(*ssa.Global); ok {
+						if s.uses[g] == nil {
+							s.uses[g] = map[*ssa.Function]bool{}
+						}
+						s.uses[g][fn] = true
+					}
+				}
+			}
+		}
+	}
 	return s
+}
+
+// using returns the functions in fns that name g.
+func (s *initScope) using(g *ssa.Global, fns []*ssa.Function) []*ssa.Function {
+	var found []*ssa.Function
+	for _, fn := range fns {
+		if s.uses[g][fn] {
+			found = append(found, fn)
+		}
+	}
+	return found
 }
 
 // boxedMethod is a method of a value that code converts to an interface.
@@ -460,6 +518,7 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 			called[name] = true
 		}
 	}
+	converted := map[types.Type]bool{}
 	named := 0
 	for next := 0; next < len(list); {
 		for ; next < len(list); next++ {
@@ -469,9 +528,12 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 						called[call.Common().Method.Name()] = true
 					}
 					if box, ok := ins.(*ssa.MakeInterface); ok {
-						for sel := range types.NewMethodSet(box.X.Type()).Methods() {
-							if s.imports[sel.Obj().Pkg()] {
-								boxed = append(boxed, boxedMethod{box.Parent().Prog, sel})
+						if t := box.X.Type(); !converted[t] {
+							converted[t] = true
+							for sel := range types.NewMethodSet(t).Methods() {
+								if s.imports[sel.Obj().Pkg()] {
+									boxed = append(boxed, boxedMethod{box.Parent().Prog, sel})
+								}
 							}
 						}
 					} else if x, ok := ins.(ssa.Value); ok && test {
@@ -523,14 +585,14 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 			if writers[fn] || packageInit(fn) || initFunction(fn) {
 				continue
 			}
-			if !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+			if s.uses[g][fn] && !a.onlyReads(fn, g, cfg) || references(fn, writers) {
 				writers[fn] = true
 				changed = true
 			}
 		}
 	}
 	for _, fn := range s.other {
-		if !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+		if s.uses[g][fn] && !a.onlyReads(fn, g, cfg) || references(fn, writers) {
 			return true
 		}
 	}

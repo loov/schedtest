@@ -68,7 +68,11 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 	} else {
 		cacheKey := strings.Join(paths, "\x00")
 		load, _ := packages.LoadOrStore(cacheKey, sync.OnceValues(func() (*ssa.Package, error) {
-			return loadPackage(meta, paths)
+			pkg, err := loadPackage(meta, paths)
+			if err == nil {
+				programScopes.Store(pkg.Prog, new(scopes))
+			}
+			return pkg, err
 		}))
 		pkg, err = load.(func() (*ssa.Package, error))()
 	}
