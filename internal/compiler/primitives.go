@@ -25,7 +25,8 @@ var primitiveType = map[string]string{
 
 // primitive turns the scheduling part of a synchronization operation into a
 // gate. WaitGroup decrements stay in the current step, and so do unlocks
-// unless the package calls a try-lock.
+// unless the package calls a try-lock. Cond.Wait follows the same rule for the
+// RWMutex it releases, see lowerStmt.
 func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {

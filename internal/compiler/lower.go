@@ -432,9 +432,19 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			i.wait = true
 			// RWMutex.Lock announces the writer before it competes, so a
 			// notified waiter first requests the lock, then takes it.
-			if l := p.lockers[i.receiver]; l.rw && !l.read {
+			l := p.lockers[i.receiver]
+			if l.rw && !l.read {
 				name := "w." + l.field
 				i.next = p.emit(instruction{site: i.site, label: strconv.Quote(l.field + ".Lock"), ready: name + ".CanWrite()", stmt: name + ".AcquireWrite()", variants: 1, next: next})
+			}
+			if l.rw && p.triesLock {
+				// The wait releases the lock, so it needs the same step
+				// before it as an Unlock, see primitive.
+				method := ".Unlock"
+				if l.read {
+					method = ".RUnlock"
+				}
+				return p.emit(instruction{site: i.site, label: strconv.Quote(l.field + method), variants: 1, next: p.emit(i)})
 			}
 		}
 	case *ast.DeferStmt:

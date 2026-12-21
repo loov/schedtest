@@ -233,6 +233,54 @@ func TestGap(t *testing.T){
 `)
 }
 
+// TestTryLockSeesWaiter checks that a try-lock can run after the last
+// operation before Cond.Wait and before the wait releases the lock, for
+// both sides of an RWMutex.
+func TestTryLockSeesWaiter(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	for _, tt := range []struct{ locker, side string }{{"&w.rw", ""}, {"w.rw.RLocker()", "R"}} {
+		runProbe(t, `package probe
+ import ("sync"; "sync/atomic"; "github.com/loov/schedtest")
+ type World struct{ rw sync.RWMutex; cond sync.Cond; flag atomic.Bool; Done bool; Saw int }
+ func (w *World) bind() { w.cond.L = `+tt.locker+` }
+ //schedtest:actor
+ func Wait(a *schedtest.Actor,w *World){
+ w.rw.`+tt.side+`Lock()
+ w.flag.Store(true)
+ for !w.Done { w.cond.Wait() }
+ w.rw.`+tt.side+`Unlock()
+ }
+ //schedtest:actor
+ func Read(a *schedtest.Actor,w *World){
+ set := w.flag.Load()
+ ok := w.rw.TryLock()
+ if ok { w.rw.Unlock() }
+ if set && !ok { w.Saw = 1 }
+ w.rw.Lock()
+ w.Done = true
+ w.cond.Broadcast()
+ w.rw.Unlock()
+ }
+ //schedtest:scenario Gap Wait Read
+ `, `package probe
+import ("testing";"github.com/loov/schedtest")
+func TestGap(t *testing.T){
+ m:=newGap()
+ seen, slept := false, false
+ m.Check=func(s gapState)error{
+ seen = seen || s.World.Saw == 1 && !s.World.Done
+ slept = slept || s.World.cond != 0
+ return nil
+ }
+ if _, err := m.Explore(schedtest.Options{}); err != nil { t.Fatal(err) }
+ if !seen || !slept { t.Fatal("set the flag and still held the lock:", seen, "slept:", slept) }
+}
+`)
+	}
+}
+
 // TestArrayLength checks that the length of an array stays a typed int in a
 // shift, where an untyped constant would take the type of the conversion.
 func TestArrayLength(t *testing.T) {
