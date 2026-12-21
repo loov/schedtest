@@ -1,6 +1,8 @@
 package compiler
 
 import (
+	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -374,5 +376,27 @@ func (b *box) add(n int) {
 	}
 	if err := (Options{Tests: true}).Generate(".", DefaultOutput); err != nil {
 		t.Error("generate:", err)
+	}
+}
+
+// late is a context that ends without stopping the go commands it runs, as
+// when it ends between two of them.
+type late struct{ context.Context }
+
+// Err reports that the context ended.
+func (late) Err() error { return context.Canceled }
+
+// TestOverlayCanceled checks that compiling blocks stops with its context.
+func TestOverlayCanceled(t *testing.T) {
+	overlayModule(t, map[string]string{"box_test.go": "package box\nimport \"github.com/loov/schedtest\"\nfunc model(s *schedtest.Scenario) { n := 0; s.Go(\"a\", func(a *schedtest.Actor) { for i := range 9 { n += i * i } }) }\n"})
+	for _, want := range []error{nil, context.Canceled} {
+		build := gosource.Build{}
+		if want != nil {
+			build.Context = late{context.Background()}
+		}
+		o, err := TestOverlay(build, ".", t.TempDir(), true)
+		if !errors.Is(err, want) || want == nil && o.Blocks == 0 {
+			t.Errorf("compiled %d blocks: got %v, want %v", o.Blocks, err, want)
+		}
 	}
 }
