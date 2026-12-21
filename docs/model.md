@@ -363,6 +363,12 @@ a helper, because the scenario would then start from a value the model
 does not know. Code that a function taking a `*schedtest.Scenario`
 runs counts as part of a scenario.
 
+The same holds for the contents of a map or channel. Adding a registry
+entry, sending or closing from such code rejects the global. So does
+passing the map or channel on, except to a function in a loaded package
+that only reads it. Methods that this code calls through an interface
+count as well.
+
 A retry counter can keep an otherwise identical spin loop from revisiting
 the same state. Use `schedtest.ModelConfig{Yield: []string{"queue.backoff"}}` to
 replace direct calls to that helper with a scheduling point. Arguments
