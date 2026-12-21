@@ -447,3 +447,14 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		}
 	}
 }
+
+// TestHashPanic checks that hash rewords only the panic of an uncomparable
+// key and passes on a failure of the interpreter.
+func TestHashPanic(t *testing.T) {
+	defer func() {
+		if _, ok := recover().(runtime.Error); !ok {
+			t.Error("lost the panic of a word without a box")
+		}
+	}()
+	(&Executor{image: &image{program: &program{}}}).hash(-stackBase - 1)
+}
