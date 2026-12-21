@@ -608,7 +608,7 @@ func (s *image) collect() int64 {
 			for _, r := range s.registerRoots(&f) {
 				f.regs[r.addr] = g.word(r.kind, r.typ, f.regs[r.addr])
 			}
-			if f.unwind == panicking {
+			if f.unwind.panics() {
 				t.frames[k].panicValue = g.word(s.wordKind(anyType), anyType, f.panicValue)
 			}
 			for j, d := range f.defers {

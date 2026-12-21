@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -87,6 +88,47 @@ func TestGoBehavior(t *testing.T) {
 				defer close(ch)
 				safely(func() {})
 				close(ch)
+			})
+		}},
+		{name: "recovered panic during Goexit", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				func() {
+					defer func() { recover() }()
+					defer func() { panic(1) }()
+					runtime.Goexit()
+				}()
+				a.Fatal("the recovery canceled Goexit")
+			})
+		}},
+		{name: "recovered panic during Goexit in a caller", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				func() {
+					defer func() { recover() }()
+					func() {
+						defer func() { panic(1) }()
+						runtime.Goexit()
+					}()
+				}()
+				a.Fatal("the recovery canceled Goexit")
+			})
+		}},
+		{name: "recover inside a call deferred by Goexit", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				func() {
+					defer func() {
+						if !safely(func() { panic(1) }) {
+							a.Fatal("recover missed the panic")
+						}
+					}()
+					runtime.Goexit()
+				}()
+				a.Fatal("the recovery canceled Goexit")
+			})
+		}},
+		{name: "unrecovered panic during Goexit", want: "late", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				defer func() { panic("late") }()
+				runtime.Goexit()
 			})
 		}},
 	} {

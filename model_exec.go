@@ -416,7 +416,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		// Go would, like the runtime errors of the interpreter.
 		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.contract == 0 || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
-			f.unwind, f.panicText = panicking, v.str(site+": "+msg)
+			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
 			f.panicValue = -stackBase - v.pack(v.runtimeError, v.str(msg))
 			*unwound = true
 			return
@@ -760,10 +760,23 @@ func (v *Executor) runDefer(f *frame) bool {
 type unwinding uint8
 
 const (
-	panicking unwinding = 1 + iota
-	recovered           // a deferred call recovered the panic
-	exiting             // runtime.Goexit
+	panicking     unwinding = 1 + iota
+	recovered               // a deferred call recovered the panic
+	exiting                 // runtime.Goexit
+	exitPanicking           // a deferred call panicked during runtime.Goexit
 )
+
+// panics reports whether recover can stop the unwinding.
+func (u unwinding) panics() bool { return u == panicking || u == exitPanicking }
+
+// panicked returns the state of a frame after a call it made panics. A
+// pending runtime.Goexit outlives the panic and resumes on recovery.
+func (u unwinding) panicked() unwinding {
+	if u == exiting || u == exitPanicking {
+		return exitPanicking
+	}
+	return panicking
+}
 
 // unwind runs the next deferred call of a frame that panicked or exited
 // and reports whether the actor stopped. Once the frame has no deferred
@@ -778,7 +791,7 @@ func (v *Executor) unwind(f *frame) bool {
 		f.unwind, f.panicValue, f.panicText = 0, 0, 0
 		f.pc = f.start[f.fn.Recover]
 		return false
-	case panicking:
+	case panicking, exitPanicking:
 		if len(v.t.frames) == 1 {
 			v.failure = v.text[f.panicText]
 			return true
@@ -804,6 +817,9 @@ func (v *Executor) unwind(f *frame) bool {
 		// Do counts a panicking call as done.
 		v.Store(v.eval(caller.code[caller.pc].(*ssa.Call).Call.Args[0]), 2)
 	}
+	if unwind == panicking {
+		unwind = caller.unwind.panicked()
+	}
 	caller.unwind, caller.panicValue, caller.panicText = unwind, value, text
 	return false
 }
@@ -811,13 +827,16 @@ func (v *Executor) unwind(f *frame) bool {
 // recover stops the panic of the frame that called the running deferred
 // function and returns its value. Go returns nil anywhere else.
 func (v *Executor) recover() int64 {
-	n := len(v.t.frames)
-	if n < 2 || v.t.frames[n-2].unwind != panicking {
+	n := len(v.t.frames) - 2
+	if n < 0 || !v.t.frames[n].unwind.panics() {
 		return 0
 	}
-	p := &v.t.frames[n-2]
-	value := p.panicValue
-	p.unwind, p.panicValue, p.panicText = recovered, 0, 0
+	p := &v.t.frames[n]
+	value, next := p.panicValue, recovered
+	if p.unwind == exitPanicking {
+		next = exiting
+	}
+	p.unwind, p.panicValue, p.panicText = next, 0, 0
 	return value
 }
 

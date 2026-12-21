@@ -742,7 +742,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		// that carries the contract.
 		n := len(v.t.frames)
 		u := v.t.frames[n-2].unwind
-		return done(boolWord(u == panicking || u == exiting))
+		return done(boolWord(u.panics() || u == exiting))
 	case "contract.Held":
 		return done(boolWord(slices.Contains(v.heldBy(v.t), a[0])))
 	case "contract.RHeld":
