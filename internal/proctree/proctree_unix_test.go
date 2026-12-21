@@ -14,6 +14,22 @@ import (
 	"time"
 )
 
+// TestStopped checks that the end of the context also ends a stopped
+// command, without the wait for cmd.WaitDelay.
+func TestStopped(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "trap 'exit 1' INT; kill -STOP $$; sleep 60")
+	cmd.WaitDelay = 20 * time.Second
+	start := time.Now()
+	if err := Run(cmd); err == nil {
+		t.Fatal("the command was not stopped")
+	}
+	if d := time.Since(start); d > 15*time.Second {
+		t.Fatalf("returned after %v", d)
+	}
+}
+
 // TestCancelDone checks that a cancel after the command has ended reports
 // that, so that exec.Cmd.Wait keeps the result of the command.
 func TestCancelDone(t *testing.T) {
