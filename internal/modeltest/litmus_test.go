@@ -409,3 +409,63 @@ func TestLitmus(t *testing.T) {
 		})
 	}
 }
+
+//schedtest:requires len(ch) == 0
+func whileEmpty(ch chan int) {}
+
+// joinedClose runs op and then a close.
+func joinedClose(s *schedtest.Scenario, op string) {
+	ch, closed := make(chan int), make(chan int)
+	close(closed)
+	s.Go("", func(a *schedtest.Actor) {
+		var mu sync.Mutex
+		var rw sync.RWMutex
+		var wg sync.WaitGroup
+		var flag atomic.Bool
+		switch op {
+		case "nothing":
+		case "Step":
+			a.Step("x")
+		case "Mutex.Lock":
+			mu.Lock()
+		case "RWMutex.Lock":
+			rw.Lock()
+		case "RWMutex.RLock":
+			rw.RLock()
+		case "WaitGroup.Wait":
+			wg.Wait()
+		case "receive from a closed channel":
+			<-closed
+		case "contract":
+			whileEmpty(ch)
+		case "Mutex.Unlock":
+			mu.Lock()
+			mu.Unlock()
+		case "load":
+			flag.Load()
+		default:
+			a.Fatal("unknown operation")
+		}
+		close(ch)
+	})
+}
+
+// TestJoinedClose checks which operations leave a following close in their
+// step because no other actor can tell the difference. The first step
+// starts the actor.
+func TestJoinedClose(t *testing.T) {
+	for op, steps := range map[string]int{
+		"nothing": 1, "contract": 1,
+		"Step": 2, "Mutex.Lock": 2, "RWMutex.Lock": 2, "RWMutex.RLock": 2, "WaitGroup.Wait": 2, "receive from a closed channel": 2,
+		"Mutex.Unlock": 3, "load": 3,
+	} {
+		m, err := schedtest.CompileCase(op, joinedClose)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := m.Explore(schedtest.Options{})
+		if err != nil || st.Steps != steps {
+			t.Errorf("%s: got %d steps and %v, want %d steps", op, st.Steps, err, steps)
+		}
+	}
+}
