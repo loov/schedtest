@@ -23,7 +23,8 @@ func GenerateBlocks(dir string, paths []string) (code []byte, count int, err err
 }
 
 // GenerateBlocksContext is GenerateBlocks for the files that the go command
-// selects with the given build flags, such as -tags=integration.
+// selects with the given build flags, such as -tags=integration. It stops
+// between scenarios when ctx ends.
 func GenerateBlocksContext(ctx context.Context, dir string, paths []string, buildFlags ...string) (code []byte, count int, err error) {
 	defer func() {
 		if e := recover(); e != nil {
@@ -44,6 +45,9 @@ func GenerateBlocksContext(ctx context.Context, dir string, paths []string, buil
 	p := &program{funcs: map[*ssa.Function]*function{}, strings: map[string]int64{}}
 	p.interpret = true
 	visitScenarios(pkg, func(fn *ssa.Function) {
+		if ctx.Err() != nil {
+			return
+		}
 		// The selected test reports preflight errors and unsupported
 		// code, so one such scenario must not drop the others' blocks.
 		// Any other panic is a bug and fails the generation.
@@ -67,6 +71,9 @@ func GenerateBlocksContext(ctx context.Context, dir string, paths []string, buil
 			f.blocks(func(_ int, key string, ops []instruction) { blocks[key] = ops })
 		}
 	})
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	if len(blocks)+len(regions) == 0 {
 		return nil, 0, nil
 	}

@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -276,6 +277,10 @@ func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) 
 			return 0, err
 		}
 	}
+	ctx := pkg.Build.Context
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	total := 0
 	for i, files := range [][]string{pkg.TestGoFiles, pkg.XTestGoFiles} {
 		if len(files) == 0 {
@@ -285,7 +290,7 @@ func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) 
 		if err != nil {
 			return 0, err
 		}
-		code, n, err := schedtest.GenerateBlocksContext(pkg.Build.Context, pkg.Dir, paths, pkg.Build.Flags...)
+		code, n, err := schedtest.GenerateBlocksContext(ctx, pkg.Dir, paths, pkg.Build.Flags...)
 		if err != nil {
 			return 0, err
 		}
