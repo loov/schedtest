@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/bits"
 	"runtime"
 	"slices"
 	"strings"
@@ -598,6 +599,27 @@ func TestGoBehavior(t *testing.T) {
 				m.Store(anyBox{1}, 1)
 				if _, ok := m.Load(anyBox{1}); !ok {
 					a.Fatal("missing key")
+				}
+			})
+		}},
+		{name: "platform integers wrap", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				one := a.Choose("one", 1) + 1
+				n := math.MaxInt
+				n += one
+				if n != math.MinInt || -n != n || n/-one != n {
+					a.Fatalf("int wrapped to %d", n)
+				}
+				u := uint(0)
+				u -= uint(one)
+				if u != math.MaxUint || u>>(bits.UintSize-1) != 1 || uintptr(0)-uintptr(one) != uintptr(math.MaxUint) {
+					a.Fatalf("uint wrapped to %d", u)
+				}
+				if n := one << (bits.UintSize - 1) << 1; n != 0 {
+					a.Fatalf("shifted to %d", n)
+				}
+				if bits.Len(u) != bits.UintSize || bits.UintSize != 32<<(^uint(0)>>63) {
+					a.Fatal("wrong size")
 				}
 			})
 		}},

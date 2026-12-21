@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"go/types"
+	"runtime"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -71,4 +72,6 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	panic(limitation("unsafe.Slice outside a modeled allocation"))
 }
 
-var gcSizes = types.SizesFor("gc", "amd64")
+// gcSizes gives int, uint and pointers the width they have in the test
+// binary, so constants and arithmetic match the native runner.
+var gcSizes = types.SizesFor("gc", runtime.GOARCH)

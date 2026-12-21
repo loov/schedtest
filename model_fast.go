@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"math"
 	"slices"
+	"strconv"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -227,7 +228,7 @@ func (p *program) lower(f *function) {
 					continue
 				}
 				switch {
-				case t.Kind() == types.Int || t.Kind() == types.Int64:
+				case t.Kind() == types.Int && strconv.IntSize == 64 || t.Kind() == types.Int64:
 					op.kind, op.aux = integerOp, uint16(i.Op)
 				case i.Op == token.REM || i.Op == token.LSS || i.Op == token.GTR || i.Op == token.LEQ || i.Op == token.GEQ:
 					// These depend on signedness. See binary.
