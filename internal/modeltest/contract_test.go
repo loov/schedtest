@@ -471,3 +471,12 @@ func TestDirectiveText(t *testing.T) {
 		{slashes + "schedtest:lockorder boundedQueue.mu by limit // smallest first\n", ""},
 	})
 }
+
+// TestInvariantReceiver names the receiver of a type whose first letter
+// takes two bytes.
+func TestInvariantReceiver(t *testing.T) {
+	const slashes = "//"
+	checkLoad(t, []struct{ code, want string }{
+		{slashes + "schedtest:invariant ü.n >= 0\ntype Ünit struct{ n int }\n", ""},
+	})
+}
