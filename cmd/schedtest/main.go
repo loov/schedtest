@@ -218,6 +218,17 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if c.compiled && !c.overlay {
 		return usageError("-compiled requires -overlay")
 	}
+	for _, arg := range c.goTest {
+		if !strings.HasPrefix(arg, "-") {
+			continue
+		}
+		switch name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); {
+		case name == "args":
+			return usageError("schedtest %s: -args after -- would hide the package from go test; pass test binary flags directly", mode)
+		case name == "overlay" && c.overlay:
+			return usageError("schedtest %s: -overlay after -- would replace the generated overlay; add -overlay=false before --", mode)
+		}
+	}
 	if mode == "profile" && strings.Contains(target, "...") {
 		return usageError("profiling requires one package")
 	}
