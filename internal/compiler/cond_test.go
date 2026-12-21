@@ -134,6 +134,11 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + "func set(c *sync.Cond, l sync.Locker) { c.L = l }\nfunc (w *World) bind() { set(&w.c, &w.rw) }", "assign c.L directly; a pointer to the condition"},
 		{one + "func (w *World) bind() { w.c.L = &w.a; c := &w.c; (*c).L = &w.rw }", "assign c.L directly; a pointer to the condition"},
 		{one + "func (w *World) bind() { w.c = *sync.NewCond(&w.rw) }", "assign c.L directly; cannot tell"},
+		{one + "func pick(w *World) (sync.Locker, error) { return &w.rw, nil }\nfunc (w *World) bind() (err error) { w.c.L, err = pick(w); return err }", "c.L must be a mutex field of the same world"},
+		{one + "func pick() (sync.Cond, error) { return sync.Cond{}, nil }\nfunc (w *World) bind() (err error) { w.c, err = pick(); return err }", "assign c.L directly; cannot tell"},
+		{one + "func (w *World) bind(ls []sync.Locker) { for _, w.c.L = range ls {} }", "c.L must be a mutex field of the same world"},
+		{one + "func (w *World) bind() { p := &w.c.L; *p = &w.rw }", "assign c.L directly; a pointer to it"},
+		{one + "func build(c sync.Cond) []*World { return []*World{{c: c}} }", "assign c.L directly; cannot tell"},
 		{one + "func build(c sync.Cond) *World { return &World{c: c} }", "assign c.L directly; cannot tell"},
 		{one + "func build(l sync.Locker) *World { return &World{c: sync.Cond{L: l}} }", "c.L must be a mutex field of the same world"},
 	} {

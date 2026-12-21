@@ -15,6 +15,7 @@ func TestOnceFuncSchedules(t *testing.T) {
 	runProbe(t, `package probe
  import ("sync"; "github.com/loov/schedtest")
  type World struct{ open, close func(); Opened, Closed, Used int }
+ func build() *World { w := &World{open: nil, Used: 0}; w.bind(); return w }
  func (w *World) bind() {
  w.open = sync.OnceFunc(func() { w.Opened++ })
  w.close = sync.OnceFunc(w.shut)
@@ -104,10 +105,16 @@ func TestValues(t *testing.T){
 // TestRejectOnceFunc checks the diagnostics for OnceFunc bindings the
 // generator cannot inline.
 func TestRejectOnceFunc(t *testing.T) {
+	const once = "type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\n"
 	for _, tt := range []struct{ decl, want string }{
 		{"type World struct{ f func() }\nfunc (w *World) bind(f func()) { w.f = sync.OnceFunc(f) }", "OnceFunc needs a function literal or a method of the world"},
 		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}); w.f = sync.OnceFunc(func(){}) }", "f is assigned two OnceFuncs"},
 		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\nfunc (w *World) reset() { w.f = func(){} }", "f is assigned a OnceFunc and another function"},
+		{once + "func pick() (func(), error) { return nil, nil }\nfunc (w *World) reset() (err error) { w.f, err = pick(); return err }", "f is assigned a OnceFunc and another function"},
+		{once + "func (w *World) reset(fs []func()) { for _, w.f = range fs {} }", "f is assigned a OnceFunc and another function"},
+		{once + "func build(f func()) *World { return &World{f: f} }", "f is assigned a OnceFunc and another function"},
+		{once + "func build(f func()) []*World { return []*World{{f}} }", "f is assigned a OnceFunc and another function"},
+		{once + "func (w *World) reset() { p := &w.f; *p = func(){} }", "assign f directly; a pointer to it may set another function"},
 		{"type World struct{ f func() error }\nfunc (w *World) bind() { w.f = sync.OnceValue(func() error { return nil }) }", "OnceValue results must be int, bool or string values"},
 		{"type World struct{ mu sync.Mutex; f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.slow) }\nfunc (w *World) slow() { w.mu.Lock(); w.Count++; w.mu.Unlock() }", "OnceFunc must finish within one step"},
 		{"type World struct{ f func() (int, bool); Count int }\nfunc (w *World) bind() { w.f = sync.OnceValues(w.both) }\nfunc (w *World) both() (int, bool) { return w.pair() }\nfunc (w *World) pair() (int, bool) { return 3, true }", "return each OnceValues result as its own expression"},
