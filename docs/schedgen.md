@@ -116,7 +116,9 @@ comparisons between the two engines.
 ### What the compiler can capture
 
 - Declare shared variables before registering actors. Start with zero
-  values of type `int`, `bool`, `string` or fixed arrays of those types.
+  values of an integer type, `bool`, `string`, a named version of these,
+  or a struct or fixed array built from them. A struct cannot have
+  embedded or blank fields.
 - Use inline functions with `Go` or `Group`, or put one `Go` inside
   `for range N`. Names and group sizes must be constants.
 - Each actor starts at a step named after it, as with native `Go`. Give
@@ -202,15 +204,16 @@ Generated timers support neither cancellation nor reset.
   a writer-preferring `sync.RWMutex`, one generation of a `sync.WaitGroup`, a nonblocking
   inline `Once.Do` callback and typed atomics. Set the wait group count
   in `plan.Initial`. Use separate statements for atomic operations on
-  Bool, Int32, Int64, Uint32 and Uint64. `RWMutex.TryLock` and
-  `TryRLock` run in the current step and need a local for their result.
+  Bool, Int32, Int64, Uint32 and Uint64. Each `RWMutex.TryLock` and
+  `TryRLock` is a step of its own, so other actors can run just before it,
+  and needs a local for its result.
   A `sync.Counter[int64]` or `sync.Counter[uint64]` field takes `Add`
   and `Value` the same way.
 - A function field assigned once in the package from `sync.OnceFunc`,
   `OnceValue` or `OnceValues`, as in `p.open = sync.OnceFunc(p.connect)`,
   runs like an inline `Once.Do`. Pass a function literal that uses the
   world or a method of the world, and finish it within one step. Results
-  must be int, bool or string values. The snapshot keeps a OnceFunc field
+  must be integers, booleans or strings. The snapshot keeps a OnceFunc field
   as a bool and the others as `schedtest.OnceResult`.
 
 Both engines use `plan.Initial` and `plan.Check`. Start synchronized
