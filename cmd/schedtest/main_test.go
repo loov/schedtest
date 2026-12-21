@@ -135,6 +135,9 @@ func TestWorkflow(t *testing.T) {
 // running anything, and that flags of other commands are rejected.
 func TestUsage(t *testing.T) {
 	t.Chdir(t.TempDir())
+	if err := (command.Record{Package: ".", Test: "TestA", Schedule: "0", Cause: "x"}).Save("saved.json"); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		args []string
 		code int
@@ -155,6 +158,11 @@ func TestUsage(t *testing.T) {
 		{[]string{"profile", "./..."}, 2},
 		{[]string{"explore", ".", "--", "-v", "-args", "-x"}, 2},
 		{[]string{"explore", ".", "--", "-overlay=x.json"}, 2},
+		{[]string{"explore", "-run=A", ".", "--", "-run=B"}, 2},
+		{[]string{"explore", "-run=A", ".", "--", "-test.run", "B"}, 2},
+		{[]string{"replay", "saved.json", "--", "-run=B"}, 2},
+		{[]string{"profile", ".", "--", "-cpuprofile=x.out"}, 2},
+		{[]string{"profile", ".", "--", "--test.cpuprofile", "x.out"}, 2},
 		{[]string{"replay", "missing.json"}, 1},
 	} {
 		if err := run(tc.args); exitCode(err) != tc.code {
@@ -179,6 +187,16 @@ func TestPass(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("o
 	}
 	if err := run([]string{"profile", "-cpu", "p.cpu", "."}); err == nil || !strings.Contains(err.Error(), "choose a new path with -cpu") {
 		t.Fatal("expected refusal to overwrite the profile", err)
+	}
+	// -outputdir must not move the profile, and -c writes none.
+	if err := run([]string{"profile", "-cpu", "q.cpu", ".", "--", "-outputdir=" + t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("q.cpu"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"profile", "-cpu", "r.cpu", ".", "--", "-c"}); err == nil || !strings.Contains(err.Error(), "no CPU profile") {
+		t.Fatal("expected an error for the missing profile", err)
 	}
 }
 

@@ -60,6 +60,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	argv := []string{"test", "-count=1", "-v", "-run", c.filter}
 	binary := filepath.Join(dir, "profile.test")
 	if mode == "profile" {
+		// An absolute path keeps -outputdir from moving the profile.
+		if c.cpu, err = filepath.Abs(c.cpu); err != nil {
+			return err
+		}
 		argv = append(argv, "-cpuprofile", c.cpu, "-o", binary)
 	}
 	if files.Tests != "" {
@@ -109,11 +113,17 @@ func checkRun(mode, target string, c config) error {
 		if !strings.HasPrefix(arg, "-") {
 			continue
 		}
-		switch name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "="); {
+		name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
+		// go test also accepts the names that the test binary uses.
+		switch name = strings.TrimPrefix(name, "test."); {
 		case name == "args":
 			return usageError("schedtest %s: -args after -- would hide the package from go test; pass test binary flags directly", mode)
 		case name == "overlay" && c.overlay:
 			return usageError("schedtest %s: -overlay after -- would replace the generated overlay; add -overlay=false before --", mode)
+		case name == "run" && c.filter != "":
+			return usageError("schedtest %s: -run after -- would replace the pattern %s", mode, c.filter)
+		case name == "cpuprofile" && mode == "profile":
+			return usageError("schedtest profile: -cpuprofile after -- would hide the profile; use -cpu before --")
 		}
 	}
 	if mode == "profile" && strings.Contains(target, "...") {
@@ -134,10 +144,11 @@ func untilStopped() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), stopping...)
 }
 
-// summarize prints the top of a CPU profile. A failed build writes none.
+// summarize prints the top of a CPU profile. It is an error if go test wrote
+// none, as after a failed build or with -c.
 func summarize(ctx context.Context, binary, profile string) error {
 	if _, err := os.Stat(profile); err != nil {
-		return nil
+		return fmt.Errorf("go test wrote no CPU profile: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=12", binary, profile)
 	cmd.Stdout = os.Stdout
