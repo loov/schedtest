@@ -244,8 +244,9 @@ type boxedMethod struct {
 // A method counts when an interface call in the code uses its name. Test
 // code can also hand a value to a library such as net/http, whose calls are
 // not visible. So with test set, every method of a value that the code
-// converts counts, unless onlyPrinted follows the value to its end. So does every method of an interface value that the code
-// reads or gets from a call, and the methods that fmt looks for.
+// converts counts, unless onlyPrinted follows the value to its end. So does
+// every method of an interface value that the code reads or gets from a
+// call, and the methods that fmt looks for.
 func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
 	var list []*ssa.Function
 	seen := map[*ssa.Function]bool{}
