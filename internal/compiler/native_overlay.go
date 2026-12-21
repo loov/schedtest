@@ -78,10 +78,18 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 				if nested {
 					s.fail(n, "native calls in nested function literals are unsupported; call the method directly from the actor")
 				}
-				sel := n.Fun.(*ast.SelectorExpr)
+				sel, ok := n.Fun.(*ast.SelectorExpr)
+				if !ok {
+					s.fail(n, "native overlay requires a call without parentheses around the method")
+				}
 				id, ok := sel.X.(*ast.Ident)
 				if !ok || len(s.info.Selections[sel].Index()) != 1 {
 					s.fail(sel, "native overlay requires a direct method on a named variable")
+				}
+				if len(n.Args) == 1 {
+					if _, ok := s.info.TypeOf(n.Args[0]).(*types.Tuple); ok {
+						s.fail(n.Args[0], "native overlay requires one expression per argument")
+					}
 				}
 				first := s.fs.Position(n.Pos()).Offset
 				out.Write(data[offset:first])
@@ -114,7 +122,7 @@ func (s *source) actorParam(lit *ast.FuncLit) *types.Var {
 // entry. Methods of generic types resolve to their declaration so they are
 // rejected instead of silently left unwrapped.
 func (s *source) nativeMethod(call *ast.CallExpr) *types.Func {
-	sel, ok := call.Fun.(*ast.SelectorExpr)
+	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return nil
 	}

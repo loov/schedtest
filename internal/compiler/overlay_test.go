@@ -136,6 +136,9 @@ func TestNativeRewriteRejects(t *testing.T) {
 		"shadowed": {"", `st := 1; _ = st; b.Add(1)`, "shadowed"},
 		"generic": {"type G[T any] struct{ mu sync.Mutex }\nfunc (g *G[T]) Add(){ g.mu.Lock(); g.mu.Unlock() }\n",
 			`var g G[int]; g.Add()`, "non-generic"},
+		"tuple": {"func (b *Box) Put(x, y int){ b.mu.Lock(); b.n += x*y; b.mu.Unlock() }\nfunc two() (int, int) { return 1, 2 }\n",
+			`b.Put(two())`, "one expression per argument"},
+		"parens": {"", `(b.Add)(1)`, "without parentheses"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			imp := `st "github.com/loov/schedtest"`
