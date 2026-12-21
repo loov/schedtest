@@ -682,15 +682,6 @@ func contractName(fn *ast.FuncDecl) string {
 	return fn.Name.Name
 }
 
-// place locates an assert: the declaration whose name failures report,
-// the body of the innermost function around it, and the statements and
-// clauses that enclose it inside that body, outermost first.
-type place struct {
-	fn     *ast.FuncDecl
-	body   *ast.BlockStmt
-	levels []level
-}
-
 // level is one node around an assert. list holds the statements of a
 // block, or of the clause around the assert when the block is the body of
 // a switch or select.
@@ -723,7 +714,7 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 			return false
 		}
 		if lit, ok := n.(*ast.FuncLit); ok {
-			p.body, p.levels = lit.Body, nil
+			p.body, p.levels, p.lists = lit.Body, nil, nil
 			return true
 		}
 		block, ok := n.(*ast.BlockStmt)
@@ -731,30 +722,26 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 			p.levels = append(p.levels, level{node: n})
 			return true
 		}
-		list := block.List
+		list := &block.List
 		// A clause ends at its last statement, but a comment after it up
 		// to the next clause still belongs to its body.
 		for _, stmt := range block.List {
 			switch clause := stmt.(type) {
 			case *ast.CaseClause:
 				if clause.Colon < pos {
-					list = clause.Body
+					list = &clause.Body
 				}
 			case *ast.CommClause:
 				if clause.Colon < pos {
-					list = clause.Body
+					list = &clause.Body
 				}
 			}
 		}
-		p.levels = append(p.levels, level{block, list})
+		p.levels = append(p.levels, level{block, *list})
+		p.lists = append(p.lists, list)
 		return true
 	})
-	var list []ast.Stmt
-	for _, l := range p.levels {
-		if _, ok := l.node.(*ast.BlockStmt); ok {
-			list = l.list
-		}
-	}
+	list := *p.lists[len(p.lists)-1]
 	if len(list) > 0 {
 		switch list[0].(type) {
 		case *ast.CaseClause, *ast.CommClause:
@@ -767,129 +754,7 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", r.fs.Position(pos))
 		}
 	}
-	for _, l := range p.levels {
-		list := l.list
-		before := slices.IndexFunc(list, func(stmt ast.Stmt) bool { return stmt.End() > pos })
-		if before < 0 {
-			before = len(list)
-		}
-		switch stop := r.stop(list[:before]).(type) {
-		case nil:
-		case *ast.ReturnStmt:
-			return p, fmt.Errorf("%s: schedtest:assert after return never runs", r.fs.Position(pos))
-		case *ast.BranchStmt:
-			return p, fmt.Errorf("%s: schedtest:assert after %s never runs", r.fs.Position(pos), stop.Tok)
-		default:
-			return p, fmt.Errorf("%s: schedtest:assert never runs, because control does not get past the statement at %s", r.fs.Position(pos), r.fs.Position(stop.Pos()))
-		}
-	}
-	return p, nil
-}
-
-// stop returns the statement that keeps control from reaching the end of
-// list, or nil. Only a label after it can let control back in.
-func (c *contracts) stop(list []ast.Stmt) ast.Stmt {
-	var stop ast.Stmt
-	for _, stmt := range list {
-		if _, ok := stmt.(*ast.LabeledStmt); ok {
-			stop = nil
-		}
-		if stop == nil && c.stops(stmt, "") {
-			stop = stmt
-		}
-	}
-	return stop
-}
-
-// stops reports whether control never gets from stmt to the statement
-// after it. These are the terminating statements of the Go specification
-// and the branches. label is the label of stmt.
-func (c *contracts) stops(stmt ast.Stmt, label string) bool {
-	switch s := stmt.(type) {
-	case *ast.ReturnStmt, *ast.BranchStmt:
-		return true
-	case *ast.ExprStmt:
-		return c.panics(s)
-	case *ast.BlockStmt:
-		return c.stop(s.List) != nil && !breaks(s, label, false)
-	case *ast.IfStmt:
-		return s.Else != nil && c.stops(s.Body, label) && c.stops(s.Else, label)
-	case *ast.ForStmt:
-		return s.Cond == nil && !breaks(s.Body, label, true)
-	case *ast.LabeledStmt:
-		return c.stops(s.Stmt, s.Label.Name)
-	case *ast.SwitchStmt:
-		return c.clausesStop(s.Body, label, true)
-	case *ast.TypeSwitchStmt:
-		return c.clausesStop(s.Body, label, true)
-	case *ast.SelectStmt:
-		return c.clausesStop(s.Body, label, false)
-	}
-	return false
-}
-
-// clausesStop reports whether control leaves none of the clauses of a
-// switch or select at its end. A switch without a default can also skip
-// them all.
-func (c *contracts) clausesStop(body *ast.BlockStmt, label string, needDefault bool) bool {
-	for _, clause := range body.List {
-		var list []ast.Stmt
-		switch clause := clause.(type) {
-		case *ast.CaseClause:
-			list = clause.Body
-			needDefault = needDefault && clause.List != nil
-		case *ast.CommClause:
-			list = clause.Body
-		}
-		if c.stop(list) == nil {
-			return false
-		}
-	}
-	return !needDefault && !breaks(body, label, true)
-}
-
-// breaks reports whether body holds a break to label, or one without a
-// label that belongs to the statement around body when own is set.
-func breaks(body ast.Node, label string, own bool) bool {
-	found := false
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.ForStmt, *ast.RangeStmt, *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-			// An unlabeled break inside belongs to n.
-			found = found || label != "" && breaksTo(n, label)
-			return false
-		case *ast.BranchStmt:
-			if n.Tok == token.BREAK {
-				found = found || n.Label == nil && own || n.Label != nil && n.Label.Name == label
-			}
-		}
-		return true
-	})
-	return found
-}
-
-// breaksTo reports whether n holds a break to label.
-func breaksTo(n ast.Node, label string) bool {
-	found := false
-	ast.Inspect(n, func(n ast.Node) bool {
-		b, ok := n.(*ast.BranchStmt)
-		found = found || ok && b.Tok == token.BREAK && b.Label != nil && b.Label.Name == label
-		_, lit := n.(*ast.FuncLit)
-		return !lit
-	})
-	return found
-}
-
-// panics reports whether stmt calls the predeclared panic.
-func (c *contracts) panics(stmt *ast.ExprStmt) bool {
-	call, ok := stmt.X.(*ast.CallExpr)
-	if !ok {
-		return false
-	}
-	id, ok := call.Fun.(*ast.Ident)
-	return ok && id.Name == "panic" && c.info.Types[id].IsBuiltin()
+	return p, r.follow(&p, cm)
 }
 
 // heldLock returns the statement that took the lock the function holds
@@ -1074,7 +939,7 @@ func (s *lockScan) leaving(n ast.Node, loop bool) func([]ast.Stmt) bool {
 		switch last := list[len(list)-1].(type) {
 		case *ast.ReturnStmt, *ast.BranchStmt:
 		case *ast.ExprStmt:
-			if !s.panics(last) {
+			if call, ok := last.X.(*ast.CallExpr); !ok || !s.panics(call) {
 				return false
 			}
 		default:

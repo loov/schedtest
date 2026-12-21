@@ -179,8 +179,9 @@ The model rejects a program when:
 - `old` is applied to a value that does not copy completely;
 - an `assert` is not on its own line inside a function body, or its `old`
   depends on which path reached it;
-- an `assert` follows a statement that control never gets past, such as a
-  `return`, a `panic` or a `for` without condition and `break`;
+- control never reaches an `assert`, because it follows a statement such as
+  a `return`, a `panic` or a `for` without condition and `break`, and no
+  `goto` leads past that statement;
 - `ensures` or `requires` appears inside a body, or `assert` on a
   function;
 - `Held` or `RHeld` appears in an `invariant`;
