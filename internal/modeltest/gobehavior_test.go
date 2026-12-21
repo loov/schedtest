@@ -365,6 +365,52 @@ func TestGoBehavior(t *testing.T) {
 				wg.Wait()
 			})
 		}},
+		{name: "objects work after a recovered panic", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ch := make(chan int, 1)
+				ch <- 1
+				close(ch)
+				panicProgram(a, "runtime send on closed channel", func() { ch <- 2 })
+				panicProgram(a, "runtime close of closed channel", func() { close(ch) })
+				if x, ok := <-ch; x != 1 || !ok {
+					a.Fatal("lost a value")
+				}
+				if _, ok := <-ch; ok {
+					a.Fatal("the channel holds another value")
+				}
+
+				var v atomic.Value
+				v.Store(1)
+				panicProgram(a, "sync/atomic: store of inconsistently typed value into Value", func() { v.Store("x") })
+				if v.Swap(2) != 1 || v.Load() != 2 {
+					a.Fatal("wrong atomic.Value")
+				}
+
+				var none map[int]int
+				panicProgram(a, "runtime assignment to entry in nil map", func() { none[1] = 1 })
+				if len(none) != 0 || none[1] != 0 {
+					a.Fatal("wrong map")
+				}
+
+				tick := time.NewTicker(time.Hour)
+				panicProgram(a, "non-positive interval for Ticker.Reset", func() { tick.Reset(0) })
+				tick.Reset(time.Hour)
+				tick.Stop()
+
+				ctx, cancel := context.WithCancel(context.Background())
+				panicProgram(a, "nil key", func() { _ = context.WithValue(ctx, any(nil), 1) })
+				cancel()
+				if ctx.Err() != context.Canceled {
+					a.Fatal("not canceled")
+				}
+
+				xs := make([]int, 1, 2)
+				panicProgram(a, "runtime runtime error: index out of range [1] with length 1", func() { xs[a.Choose("i", 1)+1] = 1 })
+				if xs = append(xs, 2); len(xs) != 2 || xs[1] != 2 {
+					a.Fatal("wrong slice")
+				}
+			})
+		}},
 		{name: "panic texts name types without their path", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				panicProgram(a, "runtime runtime error: comparing uncomparable type modeltest.multiError", func() {
