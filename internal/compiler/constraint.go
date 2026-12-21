@@ -23,7 +23,7 @@ import (
 // selected code only narrow the constraint, since another build can take
 // the same declarations from other files.
 func (s *source) constraint() (string, error) {
-	first, shared := "", ""
+	first := ""
 	var terms, used []constraint.Expr
 	for _, file := range s.files {
 		tf := s.fs.File(file.Package)
@@ -39,46 +39,101 @@ func (s *source) constraint() (string, error) {
 			used = append(used, parts...)
 			continue
 		}
-		expr := join(parts)
 		if first == "" {
-			first, shared, terms = tf.Name(), expr, parts
+			first, terms = tf.Name(), parts
 		}
-		if expr != shared {
+		if !slices.Equal(sorted(parts), sorted(terms)) {
 			return "", fmt.Errorf("schedgen: %s is built for %q and %s for %q; one output needs the same build constraint for all files with directives or selected types",
-				filepath.Base(first), orAlways(shared), filepath.Base(tf.Name()), orAlways(expr))
+				filepath.Base(first), orAlways(terms), filepath.Base(tf.Name()), orAlways(parts))
 		}
 	}
-	for _, part := range used {
-		same := func(x constraint.Expr) bool { return x.String() == part.String() }
-		if tag, ok := part.(*constraint.TagExpr); ok && version.IsValid(tag.Tag) && version.Compare(tag.Tag, oldestGo) <= 0 {
-			// Always true. In the output it would select an older language.
-			continue
-		}
-		if !slices.ContainsFunc(terms, same) {
-			terms = append(terms, part)
-		}
-	}
-	if len(terms) == 0 {
+	if terms, _ = operands(join(append(terms, used...), true), false, true); len(terms) == 0 {
 		return "", nil
 	}
-	return "//go:build " + join(terms) + "\n\n", nil
+	return "//go:build " + join(terms, true).String() + "\n\n", nil
 }
 
 // oldestGo is the go version of this module, and so the oldest one that can
 // build the output.
 const oldestGo = "go1.26"
 
-// join returns the constraint that needs every part, or an empty string
-// without any.
-func join(parts []constraint.Expr) string {
-	if len(parts) == 0 {
-		return ""
+// operands returns the operands of x, or of !x with not, for the operator &&
+// with and, or else for ||. It resolves the version tags that hold for every
+// build of the output, where go1.21 would select an older language, moves
+// negations to the tags, and drops repeated operands. It reports fixed when
+// one operand decides the result, as false does for &&.
+func operands(x constraint.Expr, not, and bool) (list []constraint.Expr, fixed bool) {
+	pair := func(op bool, x, y constraint.Expr) ([]constraint.Expr, bool) {
+		list, fixed := operands(x, not, op)
+		more, fixed2 := operands(y, not, op)
+		for _, x := range more {
+			if !slices.ContainsFunc(list, func(y constraint.Expr) bool { return x.String() == y.String() }) {
+				list = append(list, x)
+			}
+		}
+		return list, fixed || fixed2
 	}
-	expr := parts[0]
-	for _, part := range parts[1:] {
-		expr = &constraint.AndExpr{X: expr, Y: part}
+	op := and
+	switch x := x.(type) {
+	case nil:
+		return nil, false
+	case *constraint.NotExpr:
+		return operands(x.X, !not, and)
+	case *constraint.TagExpr:
+		if version.IsValid(x.Tag) && version.Compare(x.Tag, oldestGo) <= 0 {
+			return nil, not == and
+		}
+		if not {
+			return []constraint.Expr{&constraint.NotExpr{X: x}}, false
+		}
+		return []constraint.Expr{x}, false
+	case *constraint.AndExpr:
+		op = !not
+		list, fixed = pair(op, x.X, x.Y)
+	case *constraint.OrExpr:
+		op = not
+		list, fixed = pair(op, x.X, x.Y)
 	}
-	return expr.String()
+	switch {
+	case op == and:
+		return list, fixed
+	case fixed:
+		// The value that decides one operator has no effect on the other.
+		return nil, false
+	case len(list) == 0:
+		return nil, true
+	case len(list) == 1:
+		return operands(list[0], false, and)
+	}
+	// Equal constraints get the same spelling in any order.
+	slices.SortFunc(list, func(x, y constraint.Expr) int { return strings.Compare(x.String(), y.String()) })
+	return []constraint.Expr{join(list, op)}, false
+}
+
+// sorted returns the parts of a constraint as text in a fixed order.
+func sorted(parts []constraint.Expr) []string {
+	var list []string
+	for _, part := range parts {
+		list = append(list, part.String())
+	}
+	slices.Sort(list)
+	return list
+}
+
+// join combines the parts with && or else ||. It returns nil without any.
+func join(parts []constraint.Expr, and bool) constraint.Expr {
+	var expr constraint.Expr
+	for _, part := range parts {
+		switch {
+		case expr == nil:
+			expr = part
+		case and:
+			expr = &constraint.AndExpr{X: expr, Y: part}
+		default:
+			expr = &constraint.OrExpr{X: expr, Y: part}
+		}
+	}
+	return expr
 }
 
 // use records that the output depends on the file that holds pos.
@@ -185,11 +240,12 @@ func (s *source) declaration(obj types.Object) ast.Node {
 	return nil
 }
 
-func orAlways(expr string) string {
-	if expr == "" {
+// orAlways describes the builds that satisfy every part.
+func orAlways(parts []constraint.Expr) string {
+	if len(parts) == 0 {
 		return "every build"
 	}
-	return expr
+	return join(parts, true).String()
 }
 
 // selects reports whether the file holds a generator directive, or with
@@ -217,18 +273,10 @@ func (s *source) selects(file *ast.File) bool {
 
 // fileConstraint returns the conditions in the //go:build line of a file, or
 // without one in its // +build lines, and the operating system and
-// architecture in its name. The file needs all of them.
+// architecture in its name, without repeated and always true ones. The file
+// needs all of them.
 func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 	var parts []constraint.Expr
-	var split func(x constraint.Expr)
-	split = func(x constraint.Expr) {
-		if and, ok := x.(*constraint.AndExpr); ok {
-			split(and.X)
-			split(and.Y)
-			return
-		}
-		parts = append(parts, x)
-	}
 	for _, tag := range nameTags(filepath.Base(name)) {
 		parts = append(parts, &constraint.TagExpr{Tag: tag})
 	}
@@ -253,8 +301,9 @@ func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
-		split(expr)
+		parts = append(parts, expr)
 	}
+	parts, _ = operands(join(parts, true), false, true)
 	return parts, nil
 }
 
