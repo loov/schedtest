@@ -1,4 +1,4 @@
-package main
+package proctree
 
 import (
 	"errors"
@@ -15,10 +15,10 @@ var (
 	terminateJobObject       = kernel32.NewProc("TerminateJobObject")
 )
 
-// runTree runs cmd in a job object, which also holds the test binaries that
-// go starts, and ends the whole job when the context of cmd ends. Windows
-// ends it too when this process exits for any other reason.
-func runTree(cmd *exec.Cmd) error {
+// run runs cmd in a job object, which also holds the processes that cmd
+// starts, and ends the whole job when the context of cmd ends. Windows ends
+// it too when this process exits for any other reason.
+func run(cmd *exec.Cmd) error {
 	job, err := newJob()
 	if err != nil {
 		return err
@@ -32,8 +32,8 @@ func runTree(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	// A child started before this call would escape the job, but go first
-	// has to load the packages.
+	// A child that cmd starts before this call escapes the job. The go
+	// command loads packages first, so it is not that fast.
 	var joined error
 	err = cmd.Process.WithHandle(func(process uintptr) {
 		if ok, _, err := assignProcessToJobObject.Call(uintptr(job), process); ok == 0 {
@@ -41,7 +41,7 @@ func runTree(cmd *exec.Cmd) error {
 		}
 	})
 	if err = errors.Join(err, joined); err != nil && cmd.Process.Kill() == nil {
-		// Without the job, an interrupt would leave the tests running. The
+		// Without the job, a cancel would leave the children running. The
 		// kill fails when the process has already ended by itself.
 		cmd.Wait()
 		return err
