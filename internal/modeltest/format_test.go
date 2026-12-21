@@ -44,6 +44,8 @@ type named int
 
 func (n named) String() string { return "named" }
 
+type index int
+
 // TestSprintfLimits checks that operands and verbs the model would print
 // differently fail as limitations.
 func TestSprintfLimits(t *testing.T) {
@@ -63,6 +65,10 @@ func TestSprintfLimits(t *testing.T) {
 		"%w": func(s *schedtest.Scenario) {
 			format := "%w"
 			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf(format, errors.New("x"))) })
+		},
+		"named type with a wrong verb": func(s *schedtest.Scenario) {
+			format := "%s"
+			s.Go("", func(a *schedtest.Actor) { a.Step(fmt.Sprintf(format, index(1))) })
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

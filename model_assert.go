@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/types"
 	"strings"
+	"syscall"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -63,6 +64,8 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 		x := v.Load(base + int64(i))
 		switch {
 		case x == 0:
+		case v.isErrno(x):
+			values[i] = syscall.Errno(v.values[-stackBase-x][1])
 		case v.builtinError(x):
 			values[i] = v.errorLabel(x)
 		case kindOf(x) == wordBox:
@@ -77,7 +80,8 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	return strings.TrimSuffix(fmt.Sprintln(values...), "\n")
 }
 
-// formatArg converts a boxed payload for fmt.
+// formatArg converts a boxed payload for fmt. It keeps the basic type,
+// which fmt names when a verb does not fit.
 func (v *Executor) formatArg(t types.Type, x int64) any {
 	b, ok := t.Underlying().(*types.Basic)
 	switch {
@@ -87,8 +91,28 @@ func (v *Executor) formatArg(t types.Type, x int64) any {
 		return v.text[x]
 	case b.Info()&types.IsBoolean != 0:
 		return x != 0
-	case b.Info()&types.IsUnsigned != 0:
+	}
+	switch b.Kind() {
+	case types.Int:
+		return int(x)
+	case types.Int8:
+		return int8(x)
+	case types.Int16:
+		return int16(x)
+	case types.Int32:
+		return int32(x)
+	case types.Uint:
+		return uint(x)
+	case types.Uint8:
+		return uint8(x)
+	case types.Uint16:
+		return uint16(x)
+	case types.Uint32:
+		return uint32(x)
+	case types.Uint64:
 		return uint64(x)
+	case types.Uintptr:
+		return uintptr(x)
 	}
 	return x
 }
