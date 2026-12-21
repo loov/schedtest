@@ -42,8 +42,10 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 
 // customOperands reports whether an operand of a fmt call is an error of a
 // custom type, whose Error method the model runs in Go. fmt calls Error only
-// for some verbs, so an operand with another verb is a limitation. A nil
-// verbs formats every operand with %v.
+// for some verbs, so an operand with another verb or none is a limitation.
+// So are a Format method, which fmt prefers, and a nil pointer, for which
+// fmt catches the panic of Error. A nil verbs formats every operand with
+// %v.
 func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 	base, n, _, _ := v.slice(slice)
 	found := false
@@ -52,8 +54,17 @@ func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 		if kindOf(x) != wordBox || v.isErrno(x) || !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
 			continue
 		}
-		if i < int64(len(verbs)) && !strings.ContainsRune("vsqxXw", rune(verbs[i])) {
-			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%c for an error of type %s", verbs[i], v.dynamicType(x))))
+		t := v.dynamicType(x)
+		_, pointer := t.Underlying().(*types.Pointer)
+		switch {
+		case verbs != nil && i >= int64(len(verbs)):
+			panic(limitation("fmt operand of type " + t.String() + " without a verb"))
+		case verbs != nil && !strings.ContainsRune("vsqxXw", rune(verbs[i])):
+			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%c for an error of type %s", verbs[i], t)))
+		case types.NewMethodSet(t).Lookup(nil, "Format") != nil:
+			panic(limitation("unsupported fmt operand of type " + t.String() + " with a Format method"))
+		case pointer && v.values[-stackBase-x][1] == 0:
+			panic(limitation("unsupported fmt operand, a nil error of type " + t.String()))
 		}
 		found = true
 	}
@@ -111,11 +122,11 @@ func (v *Executor) errorf(format int64, text, operands ssa.Value) int64 {
 }
 
 // operandVerbs returns the verb of each operand in format, with '*' for a
-// width or precision operand. It rejects verbs whose output the host
+// width or precision operand. The result is not nil. It rejects verbs whose output the host
 // values would change: %T, %p and %#v print Go types, and fmt.Errorf
 // supports a single plain %w.
 func operandVerbs(format string) []byte {
-	var verbs []byte
+	verbs := []byte{}
 	wrap := false
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
