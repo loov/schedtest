@@ -120,13 +120,16 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 }
 
 // atomicWord applies the signed or unsigned truncation required by a 32-bit
-// atomic.
+// atomic, which Uintptr is on a 32-bit target.
 func atomicWord(name string, x int64) int64 {
 	if strings.HasSuffix(name, "Int32") {
 		return int64(int32(x))
 	}
 	if strings.HasSuffix(name, "Uint32") {
 		return int64(uint32(x))
+	}
+	if strings.HasSuffix(name, "Uintptr") {
+		return int64(uint(x))
 	}
 	return x
 }

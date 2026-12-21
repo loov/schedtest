@@ -132,7 +132,8 @@ execute.
 
 - Same-module functions and methods, closures, ordinary returns and
   defers, integer and string operations, structs, arrays, pointers and
-  slices. Slice growth uses doubling or the requested size, whichever
+  slices. An `int`, `uint` or `uintptr` has the width of the platform
+  that runs the test. Slice growth uses doubling or the requested size, whichever
   is larger. Avoid tests that depend on the allocator's choice of capacity.
 - `sync.Mutex`, `sync.RWMutex` lock, unlock and try-lock operations,
   `RWMutex.RLocker`, calls through `sync.Locker`, `sync.Cond` with any

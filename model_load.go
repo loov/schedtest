@@ -314,7 +314,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		}
 		l.exports = l.build.Importer(l.dir, fs, files)
 	}
-	cfg := types.Config{Importer: l}
+	cfg := types.Config{Importer: l, Sizes: gcSizes}
 	if module != nil && module.GoVersion != "" {
 		cfg.GoVersion = "go" + module.GoVersion
 	}

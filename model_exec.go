@@ -192,7 +192,8 @@ func narrow(x int64, t types.Type) int64 {
 	return x
 }
 
-// narrowKind wraps x to an integer kind narrower than a word.
+// narrowKind wraps x to an integer kind narrower than a register. On a
+// 32-bit target that includes int, uint and uintptr.
 func narrowKind(x int64, kind types.BasicKind) int64 {
 	switch kind {
 	case types.Int8:
@@ -207,6 +208,10 @@ func narrowKind(x int64, kind types.BasicKind) int64 {
 		return int64(uint16(x))
 	case types.Uint32:
 		return int64(uint32(x))
+	case types.Int:
+		return int64(int(x))
+	case types.Uint, types.Uintptr:
+		return int64(uint(x))
 	}
 	return x
 }
