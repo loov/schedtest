@@ -352,8 +352,10 @@ func (v *Executor) branch(from, to *ssa.BasicBlock) {
 // memoryGate uses the SSA allocation decision for locals and resolves the
 // address at each access to catch aliases through calls and slice elements.
 // It gates only Load and Store instructions, each as one step whatever its
-// width, so torn reads of multi-word values and the words written by copy,
-// append, maps and intrinsics are not interleaved.
+// width, so torn reads of multi-word values and the words that copy,
+// append, maps and intrinsics that take a slice read or write are not
+// interleaved. Those count as acts, so another actor can still come between
+// them and what follows.
 func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	var ptr ssa.Value
 	var kind string
@@ -369,6 +371,9 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	case *ssa.Store:
 		ptr, kind = op.Addr, "write"
 	default:
+		if f := v.t.top(); readsMemory(ins, f.ops[f.pc].call) {
+			v.act()
+		}
 		return false
 	}
 	addr := v.eval(ptr)
@@ -379,6 +384,39 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 		return true
 	}
 	v.note(kind, addr)
+	return false
+}
+
+// readsMemory reports whether an instruction other than a load or store
+// touches the elements of a map, a slice or a string of bytes. That includes
+// the ones that write. name is the operation that a call runs, if the model
+// runs it itself.
+func readsMemory(ins ssa.Instruction, name string) bool {
+	switch i := ins.(type) {
+	case *ssa.MapUpdate, *ssa.Range, *ssa.Next:
+		return true
+	case *ssa.Lookup:
+		return !isText(i.X.Type())
+	case *ssa.Convert:
+		return byteConversion(i)
+	case *ssa.Call:
+		if b, ok := i.Call.Value.(*ssa.Builtin); ok {
+			switch b.Name() {
+			case "append", "copy", "clear", "delete":
+				return true
+			case "len":
+				_, ok := i.Call.Args[0].Type().Underlying().(*types.Map)
+				return ok
+			}
+			return false
+		}
+		// An intrinsic reads the elements of a slice it takes, such as
+		// the variadic arguments of fmt.Sprint.
+		return name != "" && slices.ContainsFunc(i.Call.Args, func(x ssa.Value) bool {
+			_, ok := x.Type().Underlying().(*types.Slice)
+			return ok
+		})
+	}
 	return false
 }
 

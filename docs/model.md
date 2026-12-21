@@ -116,10 +116,11 @@ and stores on the modeled heap. For example, two increments can both
 read the old count before either writes. The interpreter resolves
 aliases at each access and skips stack locals. Escaped private data may
 add extra steps. Bulk operations, maps and library intrinsics still run
-as units. A load or store of a struct, array or string is one step, so
-torn reads of multi-word values are outside this mode. This mode checks
-assertions under sequentially consistent interleavings. Run `go test
--race` on [tests that use real
+as units, in the same step as the operation before them. A load or store
+of a struct, array or string is one step, so torn reads of multi-word
+values are outside this mode. This mode checks assertions under
+sequentially consistent interleavings. Run `go test -race` on [tests
+that use real
 goroutines](troubleshooting.md#when-should-i-run-the-race-detector).
 
 A condition wait releases the mutex and must reacquire it after a wake.
