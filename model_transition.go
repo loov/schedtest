@@ -14,12 +14,11 @@ type transition struct {
 // cell pairs a touched word's address with its value before or after a step.
 type cell struct{ addr, value int64 }
 
-// entryPoint identifies a choice by the actor's saved continuation and logical
-// time.
+// entryPoint identifies a choice by the actor's state and logical time.
 type entryPoint struct {
-	frame, now     int64
+	key            actorKey
+	now            int64
 	actor, variant int
-	started        bool
 }
 
 const flatLimit = 2048
@@ -70,7 +69,7 @@ func (w *workspace) lookup(src *image, c Choice) (*transition, entryPoint) {
 	var k entryPoint
 	if w.cache.byEntry != nil && c.Actor >= 0 && len(src.objects) == src.fixed && len(src.timers) == 0 {
 		t := &src.actors[c.Actor]
-		k = entryPoint{t.frameID, src.now, c.Actor, c.Variant, t.started}
+		k = entryPoint{t.key(), src.now, c.Actor, c.Variant}
 		choices := w.cache.byEntry[k]
 		for i := range choices {
 			tr := &choices[i]

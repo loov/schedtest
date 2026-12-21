@@ -1,9 +1,6 @@
 package schedtest
 
-import (
-	"cmp"
-	"slices"
-)
+import "slices"
 
 // resourceBit hashes the page as well as the word offset so padded counters
 // can remain independent. Collisions only add dependencies.
@@ -77,11 +74,8 @@ type group struct{ start, end int }
 
 // compareThreads orders actor continuations for symmetry reduction.
 func compareThreads(a, b thread) int {
-	return cmp.Or(cmp.Compare(a.frameID, b.frameID), cmp.Compare(a.gate, b.gate),
-		cmp.Compare(a.variants, b.variants), cmp.Compare(a.mutex, b.mutex),
-		cmp.Compare(a.cond, b.cond), cmp.Compare(a.signal, b.signal),
-		cmp.Compare(a.wake, b.wake), cmp.Compare(boolWord(a.started), boolWord(b.started)),
-		cmp.Compare(a.held, b.held))
+	x, y := a.key().words(), b.key().words()
+	return slices.Compare(x[:], y[:])
 }
 
 // reductions installs the access sets used by partial order reduction and

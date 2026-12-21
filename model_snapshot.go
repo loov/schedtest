@@ -6,10 +6,25 @@ import (
 	"reflect"
 )
 
-// frameID covers the stack, gate, variant count and wake time. Another
-// actor can change the wait addresses without running this continuation.
+// actorKey identifies an actor's state. Every cache, order and symmetry key
+// that tells actors apart starts from thread.key, so a new part of an actor
+// belongs here or in the saved frame.
+//
+// frame is the frameID, which covers the stack, gate, variant count, wake
+// time and started flag. Another actor can change the rest without running
+// this continuation.
 type actorKey struct {
 	frame, mutex, cond, signal, join, held int64
+}
+
+// key returns the identity of a saved actor.
+func (t *thread) key() actorKey {
+	return actorKey{t.frameID, t.mutex, t.cond, t.signal, t.join, t.held}
+}
+
+// words lists every field of the key in the order symmetry sorts actors.
+func (k actorKey) words() [6]int64 {
+	return [6]int64{k.frame, k.mutex, k.cond, k.signal, k.join, k.held}
 }
 
 func (p *program) actorID(t *thread) uint32 {
@@ -17,7 +32,7 @@ func (p *program) actorID(t *thread) uint32 {
 	if t.frameID == 0 && len(t.frames) > 0 {
 		panic(limitation("internal error: snapshot of an unsaved thread"))
 	}
-	key := actorKey{t.frameID, t.mutex, t.cond, t.signal, t.join, t.held}
+	key := t.key()
 	if t.savedID != 0 && key == t.savedKey {
 		return t.savedID - 1
 	}
