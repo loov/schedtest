@@ -95,6 +95,14 @@ releases and the value depends on it. That happens for `r := q;
 q.mu.Lock(); r.mu.Unlock()`, which releases the lock by another name, and
 for an unlock after an assignment to `q`.
 
+The analysis does not follow function literals or method values such as
+`q.mu.Unlock`. When one that contains a lock or unlock call can run before
+the assert, because the function calls it or passes it to a call, `old` is
+a load error until the function takes a lock of its own after it. That
+includes a literal that releases every lock it takes. One that the
+function defers, returns or only stores is fine, and so is one that runs
+on another goroutine, as with `go`, `WaitGroup.Go` or `time.AfterFunc`.
+
 The value is saved right after the lock, where each variable in `x` must
 be the one that the `assert` sees. The place needs a lock call that is a
 statement of its own, in a block around the `assert`. A lock taken in a

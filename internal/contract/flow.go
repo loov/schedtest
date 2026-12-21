@@ -187,7 +187,8 @@ const ownStatement = "take the lock in a statement of its own, in a block around
 //
 // heldLock follows every path through the flow graph. It reports an error
 // when they do not agree on that statement, or when old cannot be saved
-// after it.
+// after it. It does not follow function values. A lock or unlock inside one
+// that can run before the assert is an error while the value depends on it.
 func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 	fail := func(format string, args ...any) (ast.Stmt, error) {
 		return nil, fmt.Errorf("%s: old %s", c.fs.Position(pos), fmt.Sprintf(format, args...))
@@ -217,6 +218,8 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 			states = s.wait(states, loop, s.stmts[loop])
 		}
 		if loop, ok := v.block.Stmt.(*ast.RangeStmt); ok && v.block.Kind == cfg.KindRangeBody {
+			// The loop can range over a function.
+			s.run(loop.X, false, func(sel *ast.SelectorExpr, _ bool) { states = s.apply(states, sel, false) })
 			s.assign(states, []ast.Expr{loop.Key, loop.Value})
 		}
 		for _, n := range v.block.Nodes {
@@ -275,7 +278,7 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 // lockFlow applies statements to the locks that a path holds, the most
 // recent one last.
 type lockFlow struct {
-	*Rewriter
+	*funcs
 	// stmts maps the selector of a lock call to the call statement in a
 	// block around the assert, and a loop there to itself. scopes holds the
 	// list each of them stands in.
@@ -292,7 +295,7 @@ type lockFlow struct {
 }
 
 func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
-	s := &lockFlow{c, map[ast.Node]ast.Stmt{}, map[ast.Stmt][]ast.Stmt{}, map[ast.Node]bool{}, map[string]bool{}, map[token.Pos]bool{}}
+	s := &lockFlow{newFuncs(c, p.fn.Body), map[ast.Node]ast.Stmt{}, map[ast.Stmt][]ast.Stmt{}, map[ast.Node]bool{}, map[string]bool{}, map[token.Pos]bool{}}
 	for _, list := range p.lists {
 		for _, stmt := range *list {
 			if stmt.End() > pos {
@@ -333,38 +336,10 @@ func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
 
 // step returns the locks held after n for each of the states before it.
 func (s *lockFlow) step(states [][]taken, n ast.Node) [][]taken {
-	called := map[ast.Expr]bool{}
-	literals := 0 // literals around the current node that n itself calls
-	var stack []bool
-	ast.Inspect(n, func(n ast.Node) bool {
-		if n == nil {
-			if stack[len(stack)-1] {
-				literals--
-			}
-			stack = stack[:len(stack)-1]
-			return true
+	s.lockCalls(n, false, func(sel *ast.SelectorExpr, direct bool) {
+		if !s.idle[sel] {
+			states = s.apply(states, sel, direct)
 		}
-		switch n := n.(type) {
-		case *ast.DeferStmt, *ast.GoStmt:
-			return false
-		case *ast.FuncLit:
-			if !called[n] {
-				return false
-			}
-			literals++
-		case *ast.CallExpr:
-			called[ast.Unparen(n.Fun)] = true
-		case *ast.SelectorExpr:
-			method := s.lockMethod(n)
-			if method != "" && !s.idle[n] {
-				// Nothing says when or how often one in a literal runs.
-				direct := s.info.Selections[n].Kind() == types.MethodVal && called[n] && literals == 0
-				states = s.apply(states, n, direct)
-			}
-		}
-		_, lit := n.(*ast.FuncLit)
-		stack = append(stack, lit)
-		return true
 	})
 	s.assign(states, s.assigned(n))
 	return states
