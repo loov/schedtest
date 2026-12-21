@@ -17,25 +17,48 @@ type laneProgram struct {
 	Want uint8
 	// Joined runs both operations in one critical section.
 	Joined bool
+	// Reader selects what the reader keeps across a step, see laneReaders.
+	Reader uint8
 	// Lock adds an actor that breaks the declared lock order on one of two
 	// branches that lead to the same step.
 	Lock bool
 }
 
 const (
-	laneOps    = 12
-	laneShared = 8 // this and later operations share a reference to a slot
+	laneOps    = 17
+	laneShared = 11 // this and later operations share a reference to a lane
 	laneWants  = 9
 )
 
+// laneReaders names the ways the reader keeps something across a step. The
+// last two keep a reference to one lane.
+const (
+	readAtOnce = iota
+	readTotal
+	readQueue
+	readSlot
+	readRecord
+	laneReaders
+)
+
 type laneSlot struct {
-	v    int
-	self *laneSlot
-	mu   sync.Mutex
+	v     int
+	self  *laneSlot
+	mu    sync.Mutex
+	actor *schedtest.Actor
 }
 
 // laneRecord is a setup object that belongs to one worker.
 type laneRecord struct{ slot *laneSlot }
+
+// laneStats is storage of one worker that Lanes does not declare.
+type laneStats struct{ v int }
+
+// laneQueue leads to every slot, although it points at one of them as well.
+type laneQueue struct {
+	slots  []laneSlot
+	leader *laneSlot
+}
 
 type laneWorld struct {
 	mu          sync.Mutex
@@ -46,6 +69,14 @@ type laneWorld struct {
 	list  []laneSlot
 	each  func() *laneSlot
 	rec   *laneRecord
+
+	recs    []*laneRecord
+	stats   []*laneStats
+	byName  map[string]*laneSlot
+	queue   *laneQueue
+	current *laneQueue
+	actor   *schedtest.Actor
+	best    *laneStats
 }
 
 // pause releases the lock for one step.
@@ -55,9 +86,15 @@ func (w *laneWorld) pause(a *schedtest.Actor) {
 	w.mu.Lock()
 }
 
-// work runs one operation of worker id. rec is nil unless an operation
-// needs it, because its address alone keeps the workers apart.
-func (w *laneWorld) work(a *schedtest.Actor, op uint8, id worker, rec *laneRecord) {
+// laneOwn is the setup data of one worker. Its parts are nil unless an
+// operation needs them, because their address alone keeps the workers apart.
+type laneOwn struct {
+	rec   *laneRecord
+	stats *laneStats
+}
+
+// work runs one operation of worker id.
+func (w *laneWorld) work(a *schedtest.Actor, op uint8, id worker, set laneOwn) {
 	switch op {
 	case 0:
 		w.slots[id].v = 1 + a.Choose("value", 2)
@@ -89,57 +126,127 @@ func (w *laneWorld) work(a *schedtest.Actor, op uint8, id worker, rec *laneRecor
 		w.slots[id].mu.Unlock()
 		w.mu.Lock()
 	case 7:
-		rec.slot.v += w.total
+		set.rec.slot.v += w.total
 	case 8:
+		// Tie the slot to the statistics, so that the search meets the
+		// slots in a different order for different statistics.
+		set.stats.v = 1 + a.Choose("stats", 2)
+		w.slots[id].v = 1 + (w.slots[id].v+set.stats.v)%2
+	case 9:
+		// The other entries still name the slots as setup left them.
+		w.byName["total"] = nil
+		w.total += w.byName["b"].v + w.byName["a"].v
+	case 10:
+		w.current = w.queue
+	case 11:
 		if w.owner == nil {
 			w.owner = &w.slots[id]
 		}
-	case 9:
+	case 12:
 		if w.list == nil {
 			w.list = w.slots[id : id+1]
 		}
-	case 10:
+	case 13:
 		if w.each == nil {
 			own := &w.slots[id]
 			w.each = func() *laneSlot { return own }
 		}
-	case 11:
+	case 14:
 		if w.rec == nil {
-			w.rec = rec
+			w.rec = set.rec
+		}
+	case 15:
+		w.slots[id].actor = a
+		if w.actor == nil {
+			w.actor = a
+		}
+	case 16:
+		if w.best == nil {
+			w.best = set.stats
 		}
 	}
 }
 
+// leader returns the slot that the shared references name, if any.
+func (w *laneWorld) leader() *laneSlot {
+	switch {
+	case w.owner != nil:
+		return w.owner
+	case w.list != nil:
+		return &w.list[0]
+	case w.each != nil:
+		return w.each()
+	case w.rec != nil:
+		return w.rec.slot
+	}
+	for i := range w.slots {
+		if w.actor != nil && w.slots[i].actor == w.actor || w.best != nil && w.stats[i] == w.best {
+			return &w.slots[i]
+		}
+	}
+	return nil
+}
+
 // read folds the final state into one of laneWants values.
 func (w *laneWorld) read() int {
-	leader := w.owner
-	if w.list != nil {
-		leader = &w.list[0]
-	}
-	if w.each != nil {
-		leader = w.each()
-	}
-	if w.rec != nil {
-		leader = w.rec.slot
-	}
 	n := w.slots[0].v + w.slots[1].v + w.total
-	if leader != nil {
+	for i, st := range w.stats {
+		n += st.v * w.slots[i].v
+	}
+	if w.current != nil {
+		n += len(w.current.slots)
+	}
+	if leader := w.leader(); leader != nil {
 		n = 3*n + leader.v%3
 	}
 	return n % laneWants
 }
 
 // run performs all operations of worker id.
-func (p laneProgram) run(a *schedtest.Actor, w *laneWorld, id worker, rec *laneRecord) {
+func (p laneProgram) run(a *schedtest.Actor, w *laneWorld, id worker, set laneOwn) {
 	w.mu.Lock()
-	w.work(a, p.Ops[0], id, rec)
+	w.work(a, p.Ops[0], id, set)
 	if !p.Joined {
 		w.mu.Unlock()
 		w.mu.Lock()
 	}
-	w.work(a, p.Ops[1], id, rec)
+	w.work(a, p.Ops[1], id, set)
 	w.done++
 	w.mu.Unlock()
+}
+
+// read fails if it computes Want. A reader that pauses also looks at states in
+// which only one worker is done.
+func (p laneProgram) read(a *schedtest.Actor, w *laneWorld) {
+	w.mu.Lock()
+	n := 0
+	switch p.Reader {
+	case readTotal:
+		n = w.slots[0].v + w.slots[1].v
+		w.pause(a)
+	case readQueue:
+		q := w.queue
+		w.pause(a)
+		n = q.slots[0].v + q.slots[1].v
+	case readSlot:
+		first, last := &w.slots[0], w.slots[1].v
+		w.pause(a)
+		n = first.v + last
+	case readRecord:
+		first, last := w.recs[0], w.recs[1].slot.v
+		w.pause(a)
+		n = first.slot.v + last
+	}
+	if (w.done == 2 || p.Reader != readAtOnce) && (n+w.done+w.read())%laneWants == int(p.Want) {
+		panic("reached")
+	}
+	w.mu.Unlock()
+}
+
+// refused reports whether the program keeps a reference to one lane where
+// symmetry cannot move it.
+func (p laneProgram) refused() bool {
+	return p.Ops[0] >= laneShared || p.Ops[1] >= laneShared || p.Reader >= readSlot
 }
 
 func (p laneProgram) uses(op uint8) bool { return p.Ops[0] == op || p.Ops[1] == op }
@@ -160,21 +267,27 @@ func (p laneProgram) setup(s *schedtest.Scenario) {
 	} else {
 		s.Go("idle", func(*schedtest.Actor) {})
 	}
+	w.byName = map[string]*laneSlot{"a": &w.slots[0], "b": &w.slots[1]}
+	w.queue = &laneQueue{w.slots, &w.slots[0]}
+	for i := range w.slots {
+		w.recs = append(w.recs, &laneRecord{&w.slots[i]})
+		w.stats = append(w.stats, new(laneStats))
+	}
 	for id := range worker(2) {
-		if p.uses(7) || p.uses(11) {
-			rec := &laneRecord{&w.slots[id]}
-			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, rec) })
+		var set laneOwn
+		if p.uses(7) || p.uses(14) {
+			set.rec = w.recs[id]
+		}
+		if p.uses(8) || p.uses(16) {
+			set.stats = w.stats[id]
+		}
+		if set == (laneOwn{}) {
+			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, laneOwn{}) })
 		} else {
-			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, nil) })
+			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, set) })
 		}
 	}
-	s.Go("reader", func(*schedtest.Actor) {
-		w.mu.Lock()
-		if w.done == 2 && w.read() == int(p.Want) {
-			panic("reached")
-		}
-		w.mu.Unlock()
-	})
+	s.Go("reader", func(a *schedtest.Actor) { p.read(a, w) })
 	schedtest.Lanes(s, 1, w.slots)
 }
 
@@ -189,17 +302,18 @@ func (p laneProgram) check(t *testing.T) int {
 	// Wrapping a callback forces the general search with persistent IDs.
 	snapshots, check := m, m.Check
 	snapshots.Check = func(s schedtest.ModelState) error { return check(s) }
-	shares := p.Ops[0] >= laneShared || p.Ops[1] >= laneShared
 	saved := 0
 	for name, m := range map[string]schedtest.Machine[schedtest.ModelState]{"walk": m, "snapshots": snapshots} {
 		got, err := m.Explore(schedtest.Options{Symmetry: true})
 		switch {
 		case err != nil && strings.Contains(err.Error(), "symmetry unavailable"):
-			if !shares {
+			if !p.refused() {
 				t.Errorf("%+v %s: %v", p, name, err)
 			}
 		case (err == nil) != (full == nil):
 			t.Errorf("%+v %s: %v\nfull search: %v", p, name, err, full)
+		case err == nil && p.refused():
+			t.Errorf("%+v %s: symmetry accepted a reference to one lane", p, name)
 		case err == nil:
 			saved = want.States - got.States
 		}
@@ -220,6 +334,13 @@ func TestLaneFull(t *testing.T) {
 		}
 		laneProgram{Ops: [2]uint8{op, op}, Lock: true}.check(t)
 	}
+	for reader := range uint8(laneReaders) {
+		for want := range uint8(laneWants) {
+			for op := range uint8(laneShared) {
+				laneProgram{Ops: [2]uint8{0, op}, Want: want, Joined: true, Reader: reader}.check(t)
+			}
+		}
+	}
 	if saved == 0 {
 		t.Error("symmetry merged no states")
 	}
@@ -228,9 +349,13 @@ func TestLaneFull(t *testing.T) {
 // FuzzLaneFull compares symmetry with the full search on any pair of
 // operations.
 func FuzzLaneFull(f *testing.F) {
-	f.Add(uint8(8), uint8(0), uint8(2), true, false)
-	f.Add(uint8(5), uint8(4), uint8(0), false, true)
-	f.Fuzz(func(t *testing.T, first, second, want uint8, joined, lock bool) {
-		laneProgram{Ops: [2]uint8{first % laneOps, second % laneOps}, Want: want % laneWants, Joined: joined, Lock: lock}.check(t)
+	f.Add(uint8(11), uint8(0), uint8(2), uint8(0), true, false)
+	f.Add(uint8(5), uint8(4), uint8(0), uint8(0), false, true)
+	f.Add(uint8(0), uint8(8), uint8(1), uint8(2), true, false)
+	f.Fuzz(func(t *testing.T, first, second, want, reader uint8, joined, lock bool) {
+		laneProgram{
+			Ops: [2]uint8{first % laneOps, second % laneOps}, Want: want % laneWants,
+			Reader: reader % laneReaders, Joined: joined, Lock: lock,
+		}.check(t)
 	})
 }
