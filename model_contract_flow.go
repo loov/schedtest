@@ -255,8 +255,8 @@ func (s *lockFlow) step(states [][]taken, n ast.Node) [][]taken {
 		case *ast.CallExpr:
 			called[ast.Unparen(n.Fun)] = true
 		case *ast.SelectorExpr:
-			mutex, method, known := s.lockMethod(n)
-			if known && !s.idle[n] {
+			mutex, method := s.lockMethod(n)
+			if method != "" && !s.idle[n] {
 				if s.info.Selections[n].Kind() != types.MethodVal || !called[n] || literals > 0 {
 					// Nothing says when or how often this one runs.
 					method = ""
@@ -329,7 +329,7 @@ func (c *contracts) waitLoop(b *cfg.Block) ast.Node {
 		return nil
 	}
 	if sel := callee(loop.Body.List[0]); sel != nil {
-		if _, method, _ := c.lockMethod(sel); method == "Wait" {
+		if _, method := c.lockMethod(sel); method == "Wait" {
 			return sel
 		}
 	}
