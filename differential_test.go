@@ -568,6 +568,30 @@ func (p *randomProgram) checkReplay(err error, limit int) error {
 	return nil
 }
 
+// checkVerify expects verification to accept the reductions of p, which are
+// all correct.
+func (p *randomProgram) checkVerify(limit int) error {
+	m := p.machine()
+	reductions := []Options{{}, {Compact: true}, {Reduction: ReductionPartialOrder}, {Reduction: ReductionDynamicOrder}, {Reduction: ReductionDPOR}}
+	if p.equal < 2 && !(p.equal == 0 && p.clock) {
+		reductions = append(reductions, Options{Symmetry: true}, Options{Reduction: ReductionDPOR, Symmetry: true})
+	}
+	for _, o := range reductions {
+		if o.Reduction == ReductionDPOR && p.fault.kind != noFault && p.fault.kind != terminalFault && p.fault.kind != terminalPanic {
+			continue // Access does not cover the reads of these callbacks
+		}
+		o.Verify, o.MaxSteps = true, limit
+		_, err := m.Explore(o)
+		if err == nil && p.fault.kind == noFault || err != nil && strings.Contains(err.Error(), "raise MaxSteps") {
+			continue
+		}
+		if err := p.checkReplay(err, limit); err != nil {
+			return fmt.Errorf("verify, compact %v, reduction %d, symmetry %v: %w\n%+v", o.Compact, o.Reduction, o.Symmetry, err, *p)
+		}
+	}
+	return nil
+}
+
 // TestRandomFailures makes one callback of a random program fail in a random
 // state. Every search has to find it, on a path that replays.
 func TestRandomFailures(t *testing.T) {
@@ -582,7 +606,11 @@ func TestRandomFailures(t *testing.T) {
 			continue
 		}
 		for _, q := range p.failing(seed) {
-			if err := q.checkFailure(order, seed%10 == 0); err != nil {
+			err := q.checkFailure(order, seed%10 == 0)
+			if err == nil && p.loops == [3]bool{} {
+				err = q.checkVerify(0)
+			}
+			if err != nil {
 				t.Errorf("seed %d: %v", seed, err)
 			}
 		}
@@ -590,10 +618,13 @@ func TestRandomFailures(t *testing.T) {
 }
 
 // TestRandomStepLimit gives random programs too few steps. A search can
-// still pass by merging a long path into a known state, but a failure has to
-// replay.
+// still pass by merging a long path into a known state. A failure has to
+// replay, and verification must not blame a correct reduction.
 func TestRandomStepLimit(t *testing.T) {
-	for seed := range uint64(200) {
+	for seed := range uint64(201) {
+		if seed == 200 {
+			seed = 693 // only the reference search exceeds a limit of 6
+		}
 		p := newRandomProgram(seed)
 		_, _, order := reach(p.machine())
 		if len(order) == 0 {
@@ -608,6 +639,47 @@ func TestRandomStepLimit(t *testing.T) {
 				t.Errorf("seed %d, %s: %v\n%+v", seed, mode.name, err, p)
 			}
 		}
+		if p.loops == [3]bool{} {
+			for limit := range 9 {
+				if err := p.checkVerify(1 + limit); err != nil {
+					t.Errorf("seed %d, limit %d: %v", seed, 1+limit, err)
+				}
+			}
+		}
+	}
+}
+
+// TestRandomWrongReductions verifies mutations that jump to a state where
+// the check fails. The failure looks like the real one, so verification has
+// to follow the path.
+func TestRandomWrongReductions(t *testing.T) {
+	blamed := 0
+	for seed := range uint64(200) {
+		p := newRandomProgram(seed)
+		if p.loops != [3]bool{} {
+			continue
+		}
+		for _, q := range p.failing(seed) {
+			if q.fault.kind != checkFault && q.fault.kind != checkPanic {
+				continue
+			}
+			m := q.machine()
+			m.Mutation.Access = func(*randomState, int) Access { return Access{Unknown: true} }
+			m.Mutation.Apply = func(s *randomState, c Choice) {
+				if *s = m.Resume(*s, c); c.Actor == 2 {
+					*s = q.fault.state
+				}
+			}
+			_, err := m.Explore(Options{Compact: true, Verify: true})
+			if _, ok := err.(*Failure); !ok {
+				blamed++
+			} else if err := q.checkReplay(err, 0); err != nil {
+				t.Errorf("seed %d: accepted a wrong reduction: %v\n%+v", seed, err, *q)
+			}
+		}
+	}
+	if blamed == 0 {
+		t.Error("no wrong reduction was blamed")
 	}
 }
 

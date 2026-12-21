@@ -64,17 +64,23 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 			return err
 		}
 		if baseline != nil {
+			if _, ok := errors.AsType[pathLimit](baseline); ok && err == nil {
+				// Merging states can cut off a path that is too long
+				// for the reference, which then compared nothing.
+				return fmt.Errorf("schedtest: exhaustive search needs more than %d steps on a path; raise MaxSteps to verify", o.MaxSteps)
+			}
 			if err == nil {
 				return fmt.Errorf("schedtest: %s missed exhaustive failure: %w", name, baseline)
 			}
-			a, b := baseline, err
-			if f, ok := errors.AsType[*Failure](a); ok {
-				a = f.Cause
-			}
-			if f, ok := errors.AsType[*Failure](b); ok {
-				b = f.Cause
-			}
-			if failureSignature(a) != failureSignature(b) && !m.fails(err) {
+			// A model can have several bugs, and a wrong reduction can
+			// report any of them on a path that does not fail. Only an
+			// error without a path, such as a missed goal, has to be the
+			// same.
+			if f, ok := errors.AsType[*Failure](err); ok {
+				if !m.fails(f, o.MaxSteps) {
+					return fmt.Errorf("schedtest: %s reported a different failure, which its path does not reproduce without the reduction: %w\nexhaustive: %w", name, err, baseline)
+				}
+			} else if failureSignature(err) != failureSignature(baseline) {
 				return fmt.Errorf("schedtest: %s reported a different failure: %w\nexhaustive: %w", name, err, baseline)
 			}
 			return nil
@@ -144,21 +150,13 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 }
 
 // fails reports whether the path of a reduction's failure fails the same
-// way without the reduction. Then the model has several bugs and the two
-// searches met different ones first. It compares any cause, unlike
+// way without the reduction. It compares any cause, unlike
 // Failure.Matches, because a check may return a plain error.
-func (m Machine[Snapshot]) fails(err error) bool {
-	f, ok := errors.AsType[*Failure](err)
-	if !ok {
-		return false
-	}
+func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) bool {
+	open, cause := m.follow(f.Path, new(Stats), new([]Choice), nil)
 	if _, ok := errors.AsType[pathLimit](f.Cause); ok {
-		// The path has MaxSteps steps. It must replay and offer another.
-		m.Terminal = func(Snapshot) error { return errors.New("path ended") }
-		_, err := m.follow(f.Path, new(Stats), new([]Choice), nil)
-		return err == nil
+		return cause == nil && open && len(f.Path) == maxSteps
 	}
-	_, cause := m.follow(f.Path, new(Stats), new([]Choice), nil)
 	return cause != nil && failureSignature(cause) == failureSignature(f.Cause)
 }
 

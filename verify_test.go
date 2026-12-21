@@ -216,6 +216,8 @@ func TestVerifyTwoBugs(t *testing.T) {
 	for _, bug := range []func(string) error{
 		func(s string) error { return Violation(s) },
 		errors.New,
+		// Both bugs look alike.
+		func(string) error { return Violation("bug") },
 	} {
 		m := Machine[[3]bool]{Actors: 3,
 			Offer: func(s [3]bool, i int) (string, int) {
@@ -258,6 +260,39 @@ func TestVerifyTwoBugs(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "different failure") {
 			t.Errorf("accepted a wrong mutation: %v", err)
 		}
+	}
+}
+
+// TestVerifyReferenceLimit checks that verification does not blame a
+// reduction when only the reference needs more than MaxSteps steps.
+func TestVerifyReferenceLimit(t *testing.T) {
+	// State 0 leads to 3 directly and through 1 and 2. The short way comes
+	// first, so a merged search cuts the long one off at 3.
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, _ int) (string, int) {
+			switch s {
+			case 0:
+				return "way", 2
+			case 6:
+				return "", 0
+			}
+			return "step", 1
+		},
+		Resume: func(s int, c Choice) int {
+			if s == 0 && c.Variant == 0 {
+				return 3
+			}
+			return s + 1
+		},
+	}
+	if _, err := m.Explore(Options{MaxSteps: 4}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(Options{MaxSteps: 4, Verify: true}); err == nil || !strings.Contains(err.Error(), "raise MaxSteps") {
+		t.Error(err)
+	}
+	if _, err := m.Explore(Options{MaxSteps: 6, Verify: true}); err != nil {
+		t.Error(err)
 	}
 }
 

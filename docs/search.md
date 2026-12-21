@@ -289,9 +289,12 @@ compares only their terminal states.
 For symmetry it compares canonical states. With `Lanes` it checks the
 declared swaps on the ordinary search but does not run the lane walk
 that a plain `Symmetry` search uses. If the baseline fails, the reduction
-has to fail too. Its failure can be another bug as long as the same path
-fails without the reduction. Verification blames a cyclic state space only
-when the baseline ran out of steps. Specify a reduction to check
+has to fail too. Its failure can be another bug, so verification always
+replays the failing path without the reduction and rejects the reduction
+unless the path fails in the same way. The baseline does not merge states,
+so it can exceed `MaxSteps` where the reduction passes. Verification then
+asks for a larger limit without blaming the reduction. It blames a cyclic
+state space only when the baseline ran out of steps. Specify a reduction to check
 just that mode.
 
 Use deterministic callbacks and an unlimited serial search. For a manual
