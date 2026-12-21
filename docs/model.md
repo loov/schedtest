@@ -78,11 +78,13 @@ such as an atomic load, a failed try-lock, a select that takes its
 default, `len(ch)`, a nil `ctx.Err()` or `time.Now`. After
 `if !stopped.Load() { close(ch) }`, another actor can set `stopped` and
 still find the channel open. `Unlock` and `RUnlock` get the same switch
-point if the scenario calls `TryLock` or `TryRLock`.
+point if the scenario calls `TryLock` or `TryRLock` or a contract reads
+the state of a lock. `WaitGroup.Add`, `Done` and `Go` and the end of
+`Once.Do` get one if a contract calls `Count`, `Done` or `Waiters`.
 
 Passing `WaitGroup.Wait` or `Once.Do` and receiving from a closed channel
 are not acts, since the step could as well start later. Neither is taking
-a lock, unless a try-lock can see it, so
+a lock, unless a try-lock or a contract can see it, so
 `mu.Lock(); close(ch)` stays one step in most scenarios. Ordinary loads
 and stores count only with `SharedMemory`, which the race detector
 otherwise covers.

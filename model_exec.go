@@ -549,6 +549,9 @@ frames:
 					v.push(call.callee, nil, args)
 					continue frames
 				case ret:
+					if v.returnGap() {
+						return
+					}
 					var x int64
 					if op.aux != 0 {
 						x = f.operand(op.x)
@@ -596,6 +599,19 @@ frames:
 		}
 	}
 	return false, steps
+}
+
+// returnGap is the gap before a return that finishes a Once or releases
+// the counter of WaitGroup.Go.
+func (v *Executor) returnGap() bool {
+	if !v.syncState {
+		return false
+	}
+	if n := len(v.t.frames); n > 1 {
+		caller := &v.t.frames[n-2]
+		return caller.unwind == 0 && caller.ops[caller.pc].call == "sync.Once.Do" && v.gap("Once.Do")
+	}
+	return v.t.join != 0 && v.gap("WaitGroup.Go")
 }
 
 // pop returns x from the top frame to a caller, which takes it only when
@@ -699,6 +715,9 @@ func (v *Executor) stepSSA(f *frame) bool {
 		}
 		return v.runDefer(f)
 	case *ssa.Return:
+		if v.returnGap() {
+			return true
+		}
 		var x int64
 		if len(i.Results) == 1 {
 			x = v.eval(i.Results[0])
@@ -761,7 +780,7 @@ func (v *Executor) runDefer(f *frame) bool {
 			v.cancel(d[1], d[2])
 		}
 	case deferredRelease:
-		if parked = v.unlockGap(v.text[d[2]]); !parked {
+		if parked = v.releaseGap(v.text[d[2]]); !parked {
 			v.release(v.text[d[2]], d[1])
 		}
 	case deferredUnlock:
@@ -811,6 +830,9 @@ func (u unwinding) panicked() unwinding {
 func (v *Executor) unwind(f *frame) bool {
 	if len(f.defers) > 0 {
 		return v.runDefer(f)
+	}
+	if (f.unwind == exiting || len(v.t.frames) > 1) && f.unwind != recovered && v.returnGap() {
+		return true
 	}
 	switch f.unwind {
 	case recovered:
