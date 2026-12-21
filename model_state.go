@@ -161,6 +161,10 @@ type image struct {
 	// addresses recorded before the step no longer hold.
 	moved    bool
 	stepBase int64
+	// uncounted is the part of size that the allocation limit ignores.
+	// The history replay never collects, so it sets this to the size at
+	// the start of each step instead of failing on garbage.
+	uncounted int64
 	// exactWords, with tracking, collects word addresses instead of
 	// hashing them into tracking's bit sets.
 	exactWords *wordSet
@@ -314,7 +318,7 @@ const maxWords = 1 << 20
 
 // alloc reserves consecutive words and returns the first address.
 func (s *image) alloc(size int64) int64 {
-	if size < 0 || size > maxWords-s.size {
+	if size < 0 || size > maxWords-(s.size-s.uncounted) {
 		panic(limitation("model allocation limit exceeded"))
 	}
 	base := s.size

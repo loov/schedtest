@@ -115,6 +115,7 @@ func (p *program) history(events []Event) []WaitEdge {
 				panic(fmt.Sprintf("model: history replay diverged at step %d", events[i].Step))
 			}
 		}
+		s.uncounted = s.size
 		s.advance(c)
 		if s.failure != "" {
 			break
