@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"fmt"
 	"go/ast"
 	"go/types"
@@ -145,6 +146,24 @@ func (s *image) word(obj object, off int64) (string, types.Type) {
 	return name + suffix, t
 }
 
+// onlyMoved reports whether the setup word at addr can differ between two
+// states only because the collector moved objects. A step that replaces one
+// allocated object with another looks the same, so changes leaves it out.
+func (p *program) onlyMoved(addr, x, y int64) bool {
+	i, ok := slices.BinarySearchFunc(p.roots, addr, func(r rootCell, addr int64) int { return cmp.Compare(r.addr, addr) })
+	if !ok {
+		return false
+	}
+	g := (&image{program: p}).visitor(func(addr, _ int64) int64 {
+		if addr < stackBase {
+			return min(addr, p.fixedEnd)
+		}
+		return addr
+	})
+	r := p.roots[i]
+	return g.word(r.kind, r.typ, x) == g.word(r.kind, r.typ, y)
+}
+
 // changes compares setup objects during diagnostic replay. Their addresses
 // stay fixed while later allocations can move between steps.
 func (p *program) changes(before, after ModelState) []Change {
@@ -159,7 +178,7 @@ func (p *program) changes(before, after ModelState) []Change {
 		for i := range obj.size {
 			addr := obj.base + i
 			x, y := a.load(addr), b.load(addr)
-			if x == y {
+			if x == y || p.onlyMoved(addr, x, y) {
 				continue
 			}
 			name, t := a.word(obj, i)
