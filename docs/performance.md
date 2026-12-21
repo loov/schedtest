@@ -96,7 +96,8 @@ or a search without `Symmetry`:
   `owner = &slots[id]`, sends it on a channel or captures it in a timer
   callback. An object that setup created around a slot counts as well,
   and so does the worker's `*schedtest.Actor`, as in `leader = a`.
-- Another actor holds a pointer to a slot across a scheduling point.
+- Another actor holds a pointer to a slot, or to an object that setup
+  created around one, across a scheduling point.
   Loading an atomic field of each slot in a loop does this, because each
   load is a step. Reading all slots under a mutex does not.
 

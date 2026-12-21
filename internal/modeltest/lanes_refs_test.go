@@ -120,6 +120,34 @@ func TestLaneReferences(t *testing.T) {
 			})
 			schedtest.Lanes(s, 0, slots)
 		},
+		"kept record": func(s *schedtest.Scenario) {
+			// The record leads to the slot, so holding it across a step is
+			// the same as holding the slot.
+			slots := make([]int, 2)
+			recs := []*node{{slot: &slots[0]}, {slot: &slots[1]}}
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
+			}
+			s.Go("reader", func(a *schedtest.Actor) {
+				r := recs[0]
+				a.Step("keep")
+				_ = *r.slot
+			})
+			schedtest.Lanes(s, 0, slots)
+		},
+		"neighbour's record": func(s *schedtest.Scenario) {
+			slots := make([]int, 3)
+			recs := []*node{{slot: &slots[0]}, {slot: &slots[1]}, {slot: &slots[2]}}
+			next := func(id worker) *node { return recs[(id+1)%3] }
+			for id := range worker(3) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					r := next(id)
+					a.Step("keep")
+					slots[id] = *r.slot
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
 		"part of a table": func(s *schedtest.Scenario) {
 			slots := make([]int, 3)
 			recs := []*node{{slot: &slots[0]}, {slot: &slots[1]}, {slot: &slots[2]}}

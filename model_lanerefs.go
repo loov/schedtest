@@ -144,7 +144,8 @@ func (s *image) slotRef(addr, size int64) int {
 	return l.moving[i-s.fixed]
 }
 
-// laneRef returns the lane that a reference names. A setup object that belongs to a lane names it like the slot does.
+// laneRef returns the lane that a reference names. Every check goes through
+// it. A setup object that belongs to a lane names it like the slot does.
 func (s *image) laneRef(addr, size int64) int {
 	if lane := s.slotRef(addr, size); lane != 0 {
 		return lane
@@ -173,7 +174,7 @@ func (l *lanes) local(addr int64, index int) int64 {
 func (s *image) ownRefs(index int) *collector {
 	l := s.indexed
 	return s.visitor(func(addr, size int64) int64 {
-		switch s.slotRef(addr, size) {
+		switch s.laneRef(addr, size) {
 		case 0:
 			return addr
 		case index + 1:
@@ -197,7 +198,7 @@ func (s *image) sharedRefs(what func() string) *collector {
 // otherRefs rejects references to a slot in an actor outside the group.
 func (s *image) otherRefs(id int) *collector {
 	return s.visitor(func(addr, size int64) int64 {
-		if s.slotRef(addr, size) != 0 {
+		if s.laneRef(addr, size) != 0 {
 			panic(laneError(fmt.Sprintf("actor %d keeps a reference to one indexed actor or its slot across a scheduling point. Read the slots in one step, such as under a mutex, or search without Symmetry", id)))
 		}
 		return addr
