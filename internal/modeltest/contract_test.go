@@ -606,3 +606,31 @@ func TestInvariantEmbedded(t *testing.T) {
 		s.Go("a", func(*schedtest.Actor) { p.a++ })
 	}, "twins invariant t.a == t.b, for ")
 }
+
+// TestInvariantAccess checks that a step under a held lock depends on the
+// release of that lock, which decides whether the step's check runs.
+func TestInvariantAccess(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var p twins
+		s.Go("holder", func(a *schedtest.Actor) {
+			p.mu.Lock()
+			a.Step("held")
+			p.mu.Unlock()
+		})
+		s.Go("writer", func(a *schedtest.Actor) {
+			a.Step("write")
+			p.a = 1
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := m.Initial
+	for _, actor := range []int{0, 0, 1} {
+		state = m.Resume(state, schedtest.Choice{Actor: actor})
+	}
+	release, write := m.Access(state, 0), m.Access(state, 1)
+	if release.Write&write.Read == 0 {
+		t.Fatalf("release %+v and write %+v are independent", release, write)
+	}
+}
