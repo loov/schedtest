@@ -66,22 +66,27 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		return v.Name()
 	}
 	bound := map[string]locker{}
-	bind := func(n ast.Node, cond string, rhs ast.Expr) {
+	// bind records the locker that cond gets in the given world, which is
+	// nil if no variable holds it yet.
+	bind := func(n ast.Node, world ast.Expr, cond string, rhs ast.Expr) {
 		var l locker
+		var lock ast.Expr
 		switch rhs := ast.Unparen(rhs).(type) {
 		case *ast.UnaryExpr:
 			if rhs.Op != token.AND {
 				break
 			}
-			if l.field = field(rhs.X, "sync.Mutex"); l.field == "" {
-				l.field, l.rw = field(rhs.X, "sync.RWMutex"), true
+			lock = rhs.X
+			if l.field = field(lock, "sync.Mutex"); l.field == "" {
+				l.field, l.rw = field(lock, "sync.RWMutex"), true
 			}
 		case *ast.CallExpr:
 			if s, ok := rhs.Fun.(*ast.SelectorExpr); ok && s.Sel.Name == "RLocker" && len(rhs.Args) == 0 {
-				l = locker{field(s.X, "sync.RWMutex"), true, true}
+				lock = s.X
+				l = locker{field(lock, "sync.RWMutex"), true, true}
 			}
 		}
-		if l.field == "" {
+		if l.field == "" || !p.sameVar(world, base(lock)) {
 			p.fail(n, cond+".L must be a mutex field of the same world")
 		}
 		if old, ok := bound[cond]; ok && old != l {
@@ -91,7 +96,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		bound[cond] = l
 	}
 	// set binds a condition field that receives a whole value.
-	set := func(n ast.Node, cond string, value ast.Expr) {
+	set := func(n ast.Node, world ast.Expr, cond string, value ast.Expr) {
 		lit, ok := ast.Unparen(value).(*ast.CompositeLit)
 		if !ok {
 			p.fail(n, "assign "+cond+".L directly; cannot tell which mutex this value uses")
@@ -99,17 +104,21 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		for _, elt := range lit.Elts {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
 				if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "L" {
-					bind(kv, cond, kv.Value)
+					bind(kv, world, cond, kv.Value)
 				}
 			}
 		}
 	}
 	isCond := func(t types.Type) bool { return t != nil && types.Unalias(t).String() == "sync.Cond" }
-	var indirect ast.Node // sets L through a pointer
+	var indirect ast.Node             // sets L through a pointer
+	worlds := map[ast.Expr]ast.Expr{} // variables by the literal assigned to them
 	p.assignments(func(as ast.Node, lhs, rhs ast.Expr) {
 		if cond := field(lhs, "sync.Cond"); cond != "" {
-			set(as, cond, rhs)
+			set(as, base(lhs), cond, rhs)
 			return
+		}
+		if t := p.info.TypeOf(lhs); rhs != nil && t != nil && t.Underlying() == st {
+			worlds[ast.Unparen(rhs)] = lhs
 		}
 		if star, ok := ast.Unparen(lhs).(*ast.StarExpr); ok && isCond(p.info.TypeOf(star)) {
 			indirect = as
@@ -119,7 +128,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 			return
 		}
 		if cond := field(sel.X, "sync.Cond"); cond != "" {
-			bind(as, cond, rhs)
+			bind(as, base(sel.X), cond, rhs)
 			return
 		}
 		_, star := ast.Unparen(sel.X).(*ast.StarExpr)
@@ -146,17 +155,21 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		case *ast.CompositeLit:
 			p.literalFields(n, st, func(v *types.Var, value ast.Expr) {
 				if isCond(v.Type()) {
-					set(value, v.Name(), value)
+					set(value, worlds[n], v.Name(), value)
 				}
 			})
 		}
 	})
+	copied := p.copies(st)
 	for f := range st.Fields() {
 		if !isCond(f.Type()) {
 			continue
 		}
 		if n := addressed[f.Name()]; n != nil && (indirect != nil || bound[f.Name()].field == "") {
 			p.fail(n, "assign "+f.Name()+".L directly; a pointer to the condition may set another mutex")
+		}
+		if n := copied; n != nil && bound[f.Name()].field != "" {
+			p.fail(n, "copy of a world whose "+f.Name()+".L names the mutex of the original")
 		}
 		if bound[f.Name()].field != "" {
 			continue
@@ -167,6 +180,165 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		bound[f.Name()] = locker{field: p.lock()[len("w."):]}
 	}
 	return bound
+}
+
+// base returns the world expression in a selection of one of its fields or
+// methods.
+func base(sel ast.Expr) ast.Expr { return ast.Unparen(sel).(*ast.SelectorExpr).X }
+
+// sameVar reports whether two expressions name the same variable through
+// the same chain of field selections and indices. It ignores parentheses,
+// & and *, so a pointer and the value it points to count as the same.
+func (p *source) sameVar(x, y ast.Expr) bool {
+	strip := func(x ast.Expr) ast.Expr {
+		for {
+			switch e := x.(type) {
+			case *ast.ParenExpr:
+				x = e.X
+			case *ast.StarExpr:
+				x = e.X
+			case *ast.UnaryExpr:
+				if e.Op != token.AND {
+					return x
+				}
+				x = e.X
+			default:
+				return x
+			}
+		}
+	}
+	switch x := strip(x).(type) {
+	case *ast.Ident:
+		y, ok := strip(y).(*ast.Ident)
+		return ok && p.info.ObjectOf(x) != nil && p.info.ObjectOf(x) == p.info.ObjectOf(y)
+	case *ast.SelectorExpr:
+		y, ok := strip(y).(*ast.SelectorExpr)
+		return ok && p.info.ObjectOf(x.Sel) == p.info.ObjectOf(y.Sel) && p.sameVar(x.X, y.X)
+	case *ast.IndexExpr:
+		y, ok := strip(y).(*ast.IndexExpr)
+		if !ok || !p.sameVar(x.X, y.X) {
+			return false
+		}
+		i, j := p.info.Types[x.Index].Value, p.info.Types[y.Index].Value
+		return i != nil && j != nil && i.ExactString() == j.ExactString() || p.sameVar(x.Index, y.Index)
+	}
+	return false
+}
+
+// holds reports whether a value of type t contains one of st.
+func holds(t types.Type, st *types.Struct) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		if u == st {
+			return true
+		}
+		for f := range u.Fields() {
+			if holds(f.Type(), st) {
+				return true
+			}
+		}
+	case *types.Array:
+		return holds(u.Elem(), st)
+	}
+	return false
+}
+
+// copies returns a place in the package that copies a value holding st from
+// a variable, or nil. The copy keeps the functions and lockers of the
+// original, while a plan has only one world.
+func (p *source) copies(st *types.Struct) (found ast.Node) {
+	for _, file := range p.files {
+		if p.generated[file] {
+			continue
+		}
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+			x, ok := n.(ast.Expr)
+			if !ok || found != nil {
+				return found == nil
+			}
+			if sel, ok := x.(*ast.SelectorExpr); ok && p.copiesReceiver(sel, st) {
+				found = n
+				return false
+			}
+			if t := p.info.TypeOf(x); t == nil || !holds(t, st) {
+				return true
+			}
+			parent := stack[len(stack)-1]
+			if r, ok := parent.(*ast.RangeStmt); ok && r.Value == n {
+				found = n
+				return false
+			}
+			switch n.(type) {
+			case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
+			default:
+				return true
+			}
+			if !p.info.Types[x].IsValue() {
+				return true
+			}
+			switch parent := parent.(type) {
+			case *ast.ParenExpr, *ast.SelectorExpr, *ast.IndexExpr, *ast.SliceExpr, *ast.UnaryExpr:
+			case *ast.AssignStmt:
+				if slices.Contains(parent.Rhs, x) {
+					found = n
+				}
+			case *ast.RangeStmt:
+				if parent.Value != nil {
+					found = n // the loop copies the array and the element
+				}
+			case *ast.CallExpr:
+				if !p.builtin(parent, "len") && !p.builtin(parent, "cap") {
+					found = n
+				}
+			default:
+				found = n
+			}
+			return found == nil
+		})
+	}
+	return found
+}
+
+// copiesReceiver reports whether sel selects a method with a value receiver
+// that holds st, and gets it from a variable. A temporary has no original
+// that the copy could differ from.
+func (p *source) copiesReceiver(sel *ast.SelectorExpr, st *types.Struct) bool {
+	s := p.info.Selections[sel]
+	if s == nil || s.Kind() == types.FieldVal {
+		return false
+	}
+	if iface, ok := s.Recv().Underlying().(*types.Interface); ok {
+		// The interface can hold a pointer to any type of the package.
+		for _, name := range p.pkg.Scope().Names() {
+			obj, ok := p.pkg.Scope().Lookup(name).(*types.TypeName)
+			if !ok {
+				continue
+			}
+			t, ok := obj.Type().(*types.Named)
+			if !ok || t.TypeParams() != nil || types.IsInterface(t) || !types.Implements(types.NewPointer(t), iface) {
+				continue
+			}
+			m, _, _ := types.LookupFieldOrMethod(t, true, p.pkg, sel.Sel.Name)
+			if fn, ok := m.(*types.Func); ok && holds(fn.Signature().Recv().Type(), st) {
+				return true
+			}
+		}
+		return false
+	}
+	if !holds(s.Obj().(*types.Func).Signature().Recv().Type(), st) {
+		return false
+	}
+	if s.Indirect() {
+		return true
+	}
+	if s.Kind() == types.MethodExpr {
+		return false // the call passes the receiver as an argument
+	}
+	switch ast.Unparen(sel.X).(type) {
+	case *ast.Ident, *ast.SelectorExpr, *ast.IndexExpr, *ast.StarExpr:
+		return true
+	}
+	return false
 }
 
 // inspect calls visit for each node of the package's source files, skipping

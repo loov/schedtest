@@ -106,6 +106,7 @@ func TestValues(t *testing.T){
 // generator cannot inline. An empty want accepts the binding.
 func TestRejectOnceFunc(t *testing.T) {
 	const once = "type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\n"
+	const pool = "type World struct{ f func(); Count int }\nfunc (w *World) conn() { w.Count++ }\n"
 	for _, tt := range []struct{ decl, want string }{
 		{"type World struct{ f func() }\nfunc (w *World) bind(f func()) { w.f = sync.OnceFunc(f) }", "OnceFunc needs a function literal or a method of the world"},
 		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}); w.f = sync.OnceFunc(func(){}) }", "f is assigned two OnceFuncs"},
@@ -121,6 +122,43 @@ func TestRejectOnceFunc(t *testing.T) {
 		{"type World struct{ f func() (int, bool); Count int }\nfunc (w *World) bind() { w.f = sync.OnceValues(w.both) }\nfunc (w *World) both() (int, bool) { return w.pair() }\nfunc (w *World) pair() (int, bool) { return 3, true }", "return each OnceValues result as its own expression"},
 		{"type World struct{ mu sync.Mutex; f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func() { defer w.mu.Unlock(); w.Count++ }) }", "OnceFunc cannot use defer"},
 		{"type World struct{ f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func() { w.Count++; w.f() }) }", "OnceFunc must finish within one step"},
+		// The plan has one world, so the function must use the world that
+		// holds it.
+		{pool + "func link(a, b *World) { a.f = sync.OnceFunc(b.conn) }", "cannot tell that b is a"},
+		{pool + "func link(ws []*World) { ws[0].f = sync.OnceFunc(ws[1].conn) }", "cannot tell that ws[1] is ws[0]"},
+		{pool + "func pick() *World { return &World{} }\nfunc link() { pick().f = sync.OnceFunc(pick().conn) }", "cannot tell that pick() is pick()"},
+		{pool + "func link(a, b *World) { a.f = sync.OnceFunc(func() { b.Count++ }) }", "unsupported expression"},
+		{pool + "type pair struct{ *World; Count int }\nfunc (p pair) link() { p.f = sync.OnceFunc(func() { p.Count++ }) }", "assign the OnceFunc through a variable that holds the world"},
+		{pool + "func link(a, b *World) *World { a.f = sync.OnceFunc(func() { a.Count++ }); a = b; return a }", "a may hold another world"},
+		{pool + "func link(n int) (ws []*World) { var w *World; for range n { w = &World{}; w.f = sync.OnceFunc(func() { w.Count++ }); ws = append(ws, w) }; return ws }", "w may hold another world"},
+		{pool + "var last *World\nfunc link() *World { last = &World{}; last.f = sync.OnceFunc(func() { last.Count++ }); return last }", "last may hold another world"},
+		{pool + "func swap(p **World)\nfunc link(a *World) { a.f = sync.OnceFunc(func() { a.Count++ }); swap(&a) }", "a may hold another world"},
+		{pool + "func build() World { w := World{}; w.f = sync.OnceFunc(w.conn); return w }", "copy of a world whose f runs on the original"},
+		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc clone(w *World) *World { c := *w; return &c }", "copy of a world whose f runs on the original"},
+		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc all(ws []World) { for _, w := range ws { w.conn() } }", "copy of a world whose f runs on the original"},
+		{pool + "type fixture struct{ w World }\nfunc build() fixture { p := fixture{}; p.w.f = sync.OnceFunc(p.w.conn); return p }", "copy of a world whose f runs on the original"},
+		{pool + "func build() [2]World { var ws [2]World; for i := range ws { ws[i].f = sync.OnceFunc(ws[i].conn) }; return ws }", "copy of a world whose f runs on the original"},
+		{pool + "func (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc (w *World) look() int { return w.peek() }", "copy of a world whose f runs on the original"},
+		{pool + "func (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc (w *World) later() func() int { return w.peek }", "copy of a world whose f runs on the original"},
+		{pool + "func (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc (w *World) later() func(*World) int { return (*World).peek }", "copy of a world whose f runs on the original"},
+		{pool + "func (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc (w *World) look() int { return World.peek(*w) }", "copy of a world whose f runs on the original"},
+		{pool + "func (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\ntype pair struct{ *World }\nfunc (w *World) look() int { return pair{w}.peek() }", "copy of a world whose f runs on the original"},
+		{pool + "func (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc empty() int { return World{}.peek() + (World{Count: 1}).peek() }", ""},
+		{pool + "func (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\ntype fixture struct{ World }\nfunc empty() int { return fixture{}.peek() }\nfunc later() func(World) int { return World.peek }", ""},
+		{pool + "type peeker interface{ peek() int }\nfunc (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc look(p peeker) int { return p.peek() }", "copy of a world whose f runs on the original"},
+		{pool + "type peeker interface{ peek() int }\nfunc (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\ntype pair struct{ *World }\nfunc look(p interface{ peeker; conn() }) func() int { return p.peek }", "copy of a world whose f runs on the original"},
+		{pool + "type peeker interface{ peek() int }\nfunc (w World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\ntype other struct{}\nfunc (other) Name() string { return \"\" }\nfunc look(p interface{ Name() string }) string { return p.Name() }", ""},
+		{pool + "type peeker interface{ peek() int }\nfunc (w *World) peek() int { return w.Count }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc look(p peeker) int { return p.peek() }", ""},
+		{pool + "type fixture struct{ w World }\nfunc build() *fixture { p := fixture{}; p.w.f = sync.OnceFunc(p.w.conn); return &p }", ""},
+		{pool + "func build(n int) *[2]World { var ws [2]World; for i := range ws { ws[i].f = sync.OnceFunc(ws[i].conn) }; n = len(ws[n:]) + len(ws); return &ws }", ""},
+		{pool + "func build() *World { w := &World{}; w.f = sync.OnceFunc(w.conn); return w }", ""},
+		{pool + "func build() *World { var w World; (&w).f = sync.OnceFunc((w.conn)); return &w }", ""},
+		{pool + "func build() (w *World, err error) { w = &World{Count: 1}; w.f = sync.OnceFunc(func() { w.Count++ }); if w.Count == 0 { return nil, err }; return w, nil }", ""},
+		{pool + "var w World\nfunc init() { w = World{}; w.f = sync.OnceFunc(func() { w.Count++ }) }", ""},
+		{pool + "func link(ws []World) { for i := range ws { ws[i].f = sync.OnceFunc(ws[i].conn) } }", ""},
+		{pool + "func link(ws []*World) { for _, w := range ws { w.f = sync.OnceFunc(func() { w.Count++ }) } }", ""},
+		{pool + "type pair struct{ a, b *World }\nfunc (p pair) link() { p.a.f = sync.OnceFunc((*p.a).conn) }", ""},
+		{pool + "type fixture struct{ *World }\nfunc (p fixture) link() { p.f = sync.OnceFunc(p.conn) }", ""},
 	} {
 		_, err := compile("actor.go", []byte(`package demo
  import ("sync"; "github.com/loov/schedtest")

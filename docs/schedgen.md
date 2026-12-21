@@ -202,7 +202,8 @@ Generated timers support neither cancellation nor reset.
   the package assigns to its `L` field, as in `b.ready.L = &b.mu` or
   `b.seen.L = b.rw.RLocker()`. Without such an assignment it uses the
   world's only `sync.Mutex`. The compiler rejects code that may set `L`
-  through a pointer to the condition or by copying one. A notified waiter
+  through a pointer to the condition, by copying one, or to the mutex of
+  another value than the one that holds the condition. A notified waiter
   competes to reacquire its lock. Signal and Broadcast must hold that
   lock, unlike `sync.Cond`. Synchronized plans support up to 64 actors.
 - The [worker pool example](../examples/barrier/pool_sched_test.go) uses
@@ -220,10 +221,15 @@ Generated timers support neither cancellation nor reset.
 - A function field assigned once in the package from `sync.OnceFunc`,
   `OnceValue` or `OnceValues`, as in `p.open = sync.OnceFunc(p.connect)`,
   runs like an inline `Once.Do`. Pass a function literal that uses the
-  world or a method of the world, and finish it within one step. Results
-  must be integers, booleans, strings, or structs and arrays of them. A
-  local cannot hold a struct or array result, but `plan.Check` can read
-  it. The snapshot keeps a OnceFunc field as a bool and the others as
+  world or a method of the world, and finish it within one step. Name the
+  world by the same variable on both sides, and do not point that variable
+  at another world later. The compiler rejects a package that copies a
+  world with such a field or an `L`, since the copy still uses the
+  original. A method with a value receiver copies it too, also when the
+  package calls it through an interface. Results must be integers,
+  booleans, strings, or structs and arrays of them. A local cannot hold a
+  struct or array result, but `plan.Check` can read it. The snapshot
+  keeps a OnceFunc field as a bool and the others as
   `schedtest.OnceResult`.
 
 Both engines use `plan.Initial` and `plan.Check`. Start synchronized

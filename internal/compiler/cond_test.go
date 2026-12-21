@@ -122,7 +122,7 @@ func TestRW(t *testing.T){
 }
 
 // TestRejectCondLockers checks the diagnostics for conditions whose mutex
-// the generator cannot name.
+// the generator cannot name. An empty want accepts the binding.
 func TestRejectCondLockers(t *testing.T) {
 	const one = "type World struct{ a sync.Mutex; rw sync.RWMutex; c sync.Cond; Count int }\n"
 	for _, tt := range []struct{ decl, want string }{
@@ -141,6 +141,19 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + "func build(c sync.Cond) []*World { return []*World{{c: c}} }", "assign c.L directly; cannot tell"},
 		{one + "func build(c sync.Cond) *World { return &World{c: c} }", "assign c.L directly; cannot tell"},
 		{one + "func build(l sync.Locker) *World { return &World{c: sync.Cond{L: l}} }", "c.L must be a mutex field of the same world"},
+		{one + "func link(a, b *World) { a.c.L = &b.a }", "c.L must be a mutex field of the same world"},
+		{one + "func link(a, b *World) { a.c.L = b.rw.RLocker() }", "c.L must be a mutex field of the same world"},
+		{one + "func link(a, b *World) { a.c = sync.Cond{L: &b.a} }", "c.L must be a mutex field of the same world"},
+		{one + "func link(a, b *World) { a.c.L, b.c.L = &b.a, &a.a }", "c.L must be a mutex field of the same world"},
+		{one + "func link(ws []World) { ws[0].c.L = &ws[1].a }", "c.L must be a mutex field of the same world"},
+		{one + "func build(w *World) *World { return &World{c: sync.Cond{L: &w.a}} }", "c.L must be a mutex field of the same world"},
+		{one + "func build(w *World) *World { w = &World{c: sync.Cond{L: &w.a}}; return w }", "c.L must be a mutex field of the same world"},
+		{one + "func build() World { w := World{}; w.c.L = &w.a; return w }", "copy of a world whose c.L names the mutex of the original"},
+		{one + "func (w World) held() bool { return w.a.TryLock() }\nfunc build() *World { w := &World{}; w.c.L = &w.a; w.held(); return w }", "copy of a world whose c.L names the mutex of the original"},
+		{one + "func link(w *World) { *w = World{c: sync.Cond{L: &w.a}} }", ""},
+		{one + "func link(ws []World) { for i := range ws { ws[i].c.L = &ws[i].a } }", ""},
+		{one + "func build() *World { var w World; w.c = sync.Cond{L: &w.a}; return &w }", ""},
+		{one + "func build() (w *World) { w = &World{}; d := w; d.c.L = d.rw.RLocker(); return w }", ""},
 	} {
 		if !strings.HasPrefix(tt.decl, one) {
 			tt.decl = "type World struct{ a, b sync.Mutex; c sync.Cond; Count int }\n" + tt.decl
@@ -155,7 +168,7 @@ func TestRejectCondLockers(t *testing.T) {
  w.a.Unlock()
  }
  `))
-		if err == nil || !strings.Contains(err.Error(), tt.want) {
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
 			t.Errorf("%q: %v", tt.decl, err)
 		}
 	}

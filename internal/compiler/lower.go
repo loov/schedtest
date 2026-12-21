@@ -211,20 +211,6 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	return p.block(fn.Body, exit, exit)
 }
 
-// sameVar reports whether two expressions name the same variable through
-// the same chain of field selections, ignoring parentheses.
-func (p *program) sameVar(x, y ast.Expr) bool {
-	switch x := ast.Unparen(x).(type) {
-	case *ast.Ident:
-		y, ok := ast.Unparen(y).(*ast.Ident)
-		return ok && p.info.ObjectOf(x) != nil && p.info.ObjectOf(x) == p.info.ObjectOf(y)
-	case *ast.SelectorExpr:
-		y, ok := ast.Unparen(y).(*ast.SelectorExpr)
-		return ok && p.info.ObjectOf(x.Sel) == p.info.ObjectOf(y.Sel) && p.sameVar(x.X, y.X)
-	}
-	return false
-}
-
 // emit appends an instruction and returns its index for use by predecessors.
 func (p *program) emit(i instruction) int {
 	p.code = append(p.code, i)
