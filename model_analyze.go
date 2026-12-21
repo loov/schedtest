@@ -85,6 +85,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 			return
 		}
 		seen[fn] = true
+		buildPackage(fn)
 		a.functions = append(a.functions, fn)
 		path = append(path, fn.RelString(root.Pkg.Pkg))
 		live := reachable(fn)
@@ -117,7 +118,6 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							}
 							fn := root.Prog.ImportedPackage(libModelPath).Func(name[strings.IndexByte(name, '.')+1:])
 							a.errorModels[name] = fn
-							buildPackage(fn)
 							visit(fn, path)
 						}
 					}
@@ -157,7 +157,6 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						_, asserted := x.(*ssa.TypeAssert)
 						if a.condWait == nil && (made && !mutexLocker(box) || changed || asserted) {
 							a.condWait = root.Prog.ImportedPackage(libModelPath).Func("condWait")
-							buildPackage(a.condWait)
 							visit(a.condWait, path)
 						}
 					}
