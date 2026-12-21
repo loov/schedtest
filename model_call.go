@@ -659,7 +659,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 	}
 	// Without the gap, an actor that decides to wait is on the list before
 	// anyone can notify too early.
-	if kind == wait && v.gap("wait") {
+	if kind == wait && v.gap("wait") || kind == broadcast && v.gap("broadcast") {
 		return true
 	}
 	if v.tracking != nil {
