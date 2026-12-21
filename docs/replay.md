@@ -213,7 +213,9 @@ Use `Cause` to inspect the underlying error. See
   writes a test for a new `_test.go` file. The zero-argument constructor
   must recreate the inputs and checks. The test repeats `Stutter` and
   `WeakFair`. A progress failure found with `FairActions` returns an
-  error, because the callbacks cannot be written out.
+  error, because the callbacks cannot be written out. To generate a test
+  of another shape, start from `failure.ReplayOptions()`, which returns the
+  same options as Go source.
 - `failure.WriteScenario(w, "race", "TestLostHit", "PageHits", cfg)`
   writes a test for a package-level scenario. It embeds the model
   settings and reduced schedule. For a script failure it writes the

@@ -172,26 +172,48 @@ func durationSource(d time.Duration) string {
 }
 
 // writeTest writes a Go test that replays the shortest known failing schedule
-// under the progress options that made it fail.
+// under the options that made it fail.
 func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
-	if f.customFair && has[ProgressError](f.Cause) {
-		return fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure")
+	opts, err := f.ReplayOptions()
+	if err != nil {
+		return err
 	}
-	if f.stutter {
-		call = "opts.Stutter = true\n" + call
-	}
-	if f.weakFair {
-		call = "opts.WeakFair = true\n" + call
-	}
-	path := f.Reproducer()
-	if _, ok := find[pathLimit](f.Cause); ok {
-		call = fmt.Sprintf("opts.MaxSteps = %d\n%s", len(path), call)
-	}
-	testFile := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: call}
-	if err := testFile.Write(w, Schedule(path), len(path)); err != nil {
+	r := gosource.Regression{Package: pkg, Test: test, Target: setup, Body: "opts:=" + opts + "\n" + call}
+	if err := r.WriteBody(w); err != nil {
 		return fmt.Errorf("schedtest: %w", err)
 	}
 	return nil
+}
+
+// ReplayOptions returns an Options literal in Go source that replays the
+// shortest known failing schedule under the options that made it fail. Use it
+// to generate a regression test that WriteRegression and WriteScenario do not
+// cover. A FairActions callback has no source, so a progress failure that
+// depends on one returns an error.
+func (f *Failure) ReplayOptions() (string, error) {
+	path := f.Reproducer()
+	switch {
+	case path == nil:
+		return "", fmt.Errorf("schedtest: missing regression schedule")
+	case f.script != nil && !modelFailure(f.Cause):
+		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
+	case f.customFair && has[ProgressError](f.Cause):
+		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure")
+	}
+	// A replay that uses up the step limit fails if more steps are
+	// possible. Leave room for one unless that is the failure.
+	steps := max(defaultMaxSteps, len(path)+1)
+	if has[pathLimit](f.Cause) {
+		steps = len(path)
+	}
+	opts := fmt.Sprintf("schedtest.Options{Schedule:%q,MaxSteps:%d", Schedule(path), steps)
+	if f.stutter {
+		opts += ",Stutter:true"
+	}
+	if f.weakFair {
+		opts += ",WeakFair:true"
+	}
+	return opts + "}", nil
 }
 
 // WriteHTML writes a self-contained report. It includes state values that

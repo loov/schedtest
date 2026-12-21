@@ -35,8 +35,12 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 	if f == nil {
 		return fmt.Errorf("linear: expected a failure")
 	}
+	opts, err := f.ReplayOptions()
+	if err != nil {
+		return err
+	}
 	var buf strings.Builder
-	fmt.Fprintf(&buf, "c:=linear.Case[%s,%s]{Config:", ctype, itype)
+	fmt.Fprintf(&buf, "opts:=%s\nc:=linear.Case[%s,%s]{Config:", opts, ctype, itype)
 	if err := g.literal(&buf, reflect.ValueOf(c.Config)); err != nil {
 		return err
 	}
@@ -60,8 +64,7 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 		Package: pkg, Test: test, Target: spec,
 		Import: "github.com/loov/schedtest/linear", Body: buf.String(), Names: g.names,
 	}
-	path := f.Reproducer()
-	return testFile.Write(w, schedtest.Schedule(path), len(path))
+	return testFile.WriteBody(w)
 }
 
 // generator checks that every named type comes from one package called

@@ -244,7 +244,9 @@ file with
 The test refers to the package-level `queueSpec`. The writer accepts
 scalar values, arrays and named structs. Named types must be declared at
 package level in a single import path. It rejects NaN, infinite and
-negative zero floats, which Go literals cannot express.
+negative zero floats, which Go literals cannot express. Like
+`failure.WriteRegression`, it repeats `Stutter` and `WeakFair` and
+returns an error for a progress failure found with `FairActions`.
 
 ## Checking operation order
 

@@ -101,6 +101,27 @@ func TestRegressionReplaysUnavailableChoice(t *testing.T) {
 	}
 }
 
+// TestReplayOptions checks the step limit of a generated test.
+func TestReplayOptions(t *testing.T) {
+	for _, tt := range []struct {
+		steps int
+		cause error
+		want  string
+	}{
+		{3, Violation("x"), "MaxSteps:1000}"},
+		{1000, Violation("x"), "MaxSteps:1001}"},
+		{3, pathLimit(3), "MaxSteps:3}"},
+	} {
+		f := Failure{Cause: tt.cause, Path: make([]Choice, tt.steps)}
+		if got, err := f.ReplayOptions(); err != nil || !strings.HasSuffix(got, tt.want) {
+			t.Errorf("%d steps, %v: %s, %v", tt.steps, tt.cause, got, err)
+		}
+	}
+	if _, err := (&Failure{Cause: Violation("x")}).ReplayOptions(); err == nil {
+		t.Error("accepted a failure without a schedule")
+	}
+}
+
 func TestInitialRegression(t *testing.T) {
 	var f Failure
 	var buf bytes.Buffer

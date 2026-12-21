@@ -15,10 +15,6 @@ import (
 	"unicode/utf8"
 )
 
-// minReplaySteps matches schedtest's default MaxSteps, so a replay stops
-// where the original search would have.
-const minReplaySteps = 1000
-
 // Regression describes a replay test for a named constructor, setup or spec.
 type Regression struct {
 	Package, Test, Target string
@@ -27,18 +23,8 @@ type Regression struct {
 	Names []string
 }
 
-// Write validates the test name and writes a formatted Go test that replays
-// schedule. The step limit exceeds the schedule, since a replay that uses up
-// the limit fails if more steps are possible.
-func (r Regression) Write(w io.Writer, schedule string, steps int) error {
-	if schedule == "" {
-		return fmt.Errorf("missing regression schedule")
-	}
-	r.Body = fmt.Sprintf("opts:=schedtest.Options{Schedule:%q,MaxSteps:%d}\n%s", schedule, max(minReplaySteps, steps+1), r.Body)
-	return r.WriteBody(w)
-}
-
-// WriteBody formats a complete regression body, including its replay options.
+// WriteBody validates the names and writes a formatted Go test. Body declares
+// its own replay options.
 func (r Regression) WriteBody(w io.Writer) error {
 	for _, name := range []string{r.Package, r.Test, r.Target} {
 		if !token.IsIdentifier(name) || name == "_" {

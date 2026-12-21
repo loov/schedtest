@@ -227,13 +227,8 @@ func regressionOptions(t *testing.T, source string) (o Options) {
 		}
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.KeyValueExpr:
+		if n, ok := n.(*ast.KeyValueExpr); ok {
 			set(n.Key.(*ast.Ident).Name, n.Value)
-		case *ast.AssignStmt:
-			if field, ok := n.Lhs[0].(*ast.SelectorExpr); ok {
-				set(field.Sel.Name, n.Rhs[0])
-			}
 		}
 		return true
 	})

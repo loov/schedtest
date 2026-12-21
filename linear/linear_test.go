@@ -1,6 +1,7 @@
 package linear_test
 
 import (
+	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -256,6 +257,54 @@ func TestRegressionNames(t *testing.T) {
 	}
 	if err := (linear.Case[state, opts]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure); err == nil {
 		t.Error("accepted a type named opts")
+	}
+}
+
+// TestRegressionProgress checks that a regression keeps the options under
+// which a case misses its progress condition.
+func TestRegressionProgress(t *testing.T) {
+	spec := swapSpec
+	spec.Setup = func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[state, int]) {
+		done := false
+		s.Go("wait", func(a *schedtest.Actor) { a.Step("run"); done = true })
+		s.Go("spin", func(a *schedtest.Actor) {
+			for {
+				a.Step("spin")
+			}
+		})
+		s.Eventually(func() bool { return done && p.Config == (state{}) })
+	}
+	c := linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(1, 1, 1)}
+	m, err := spec.Compile(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for want, o := range map[string]schedtest.Options{
+		"Stutter: true":  {Stutter: true},
+		"WeakFair: true": {WeakFair: true},
+		"":               {FairActions: []schedtest.Action{func(schedtest.Choice) bool { return false }}},
+	} {
+		_, err := m.Explore(o)
+		f, ok := err.(*schedtest.Failure)
+		if !ok || !errors.As(err, new(schedtest.ProgressError)) {
+			t.Fatal(err)
+		}
+		var out strings.Builder
+		if err := c.WriteRegression(&out, "linear_test", "TestX", "spec", f); (err != nil) != (want == "") || !strings.Contains(out.String(), want) {
+			t.Errorf("want %q: %v\n%s", want, err, &out)
+		}
+	}
+	var script schedtest.Script
+	script.WeakFair = true
+	script.Run("wait")
+	script.Expect("missing")
+	_, err = script.Resolve(m)
+	f, ok := err.(*schedtest.Failure)
+	if !ok {
+		t.Fatal(err)
+	}
+	if err := c.WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil {
+		t.Error("dropped the expectation of a script")
 	}
 }
 
