@@ -49,6 +49,10 @@ func (p *program) display(t types.Type, x int64) string {
 			return strconv.FormatUint(uint64(x), 10)
 		}
 	}
+	if isSpecial(t, "time", "Time") && x >= timeSplit {
+		// Print the reading that the clock changes in the report use.
+		x -= timeEpoch
+	}
 	return strconv.FormatInt(x, 10)
 }
 

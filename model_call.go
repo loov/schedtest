@@ -932,13 +932,13 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "context.WithCancel", "context.WithCancelCause":
 		return done(v.newContext(a[0], 0, 0))
 	case "context.WithTimeoutCause":
-		return done(v.newContext(a[0], v.deadline(a[1]), a[2]))
+		return done(v.newContext(a[0], timeAt(v.deadline(a[1])), a[2]))
 	case "context.WithDeadlineCause":
-		return done(v.newContext(a[0], max(1, a[1]), a[2]))
+		return done(v.newContext(a[0], contextDeadline(a[1]), a[2]))
 	case "context.WithTimeout":
-		return done(v.newContext(a[0], v.deadline(a[1]), 0))
+		return done(v.newContext(a[0], timeAt(v.deadline(a[1])), 0))
 	case "context.WithDeadline":
-		return done(v.newContext(a[0], max(1, a[1]), 0))
+		return done(v.newContext(a[0], contextDeadline(a[1]), 0))
 	case "time.Time.Before":
 		return done(boolWord(a[0] < a[1]))
 	case "time.Time.After":
@@ -948,7 +948,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "time.Time.Compare":
 		return done(int64(cmp.Compare(a[0], a[1])))
 	case "time.Time.Sub":
-		return done(a[0] - a[1])
+		return done(subTime(a[0], a[1]))
 	case "time.Duration.Nanoseconds":
 		return done(a[0])
 	case "time.Duration.Microseconds":
@@ -956,7 +956,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "time.Duration.Milliseconds":
 		return done(a[0] / 1e6)
 	case "time.Time.Add":
-		return done(a[0] + a[1])
+		return done(addTime(a[0], a[1]))
 	case "schedtest.Scratch":
 		v.scratchSlice(c.Args[1])
 	case "schedtest.InferLanes":

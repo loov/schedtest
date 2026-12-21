@@ -210,6 +210,11 @@ execute.
   was sent but not received, as Go does for every module that can
   require schedtest. A `GODEBUG` setting of `asynctimerchan`, which Go
   1.27 removed, is not read.
+  The zero Time lies long before the start of the clock, as it does
+  natively, so `time.Since` of it returns the longest Duration. The
+  clock ends about 270 years after its start. A later deadline or Time
+  becomes that last moment, and adding more than nine years to a zero
+  Time or going back nine years before the start fails as a limitation.
   Idle tickers skip ticks until a receiver waits or another deadline
   advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
