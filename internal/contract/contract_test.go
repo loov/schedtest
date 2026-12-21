@@ -83,6 +83,21 @@ func TestOldPlace(t *testing.T) {
 	}
 }
 
+// TestRewriteErrors checks code that the rewrite rejects, and where.
+func TestRewriteErrors(t *testing.T) {
+	for _, tt := range []struct{ name, code, want string }{
+		{"assert between parameters", "func f() {\n_ = func(\n//schedtest:assert true\nx int) {}\n}\n", "p.go:17:1: schedtest:assert must be a statement of its own"},
+		{"assert between results", "func f() {\n_ = func() (\n//schedtest:assert true\nx int) { return 1 }\n}\n", "p.go:17:1: schedtest:assert must be a statement of its own"},
+		{"assert in a type", "func f() {\nvar _ interface {\n//schedtest:assert true\nM()\n}\n}\n", "p.go:17:1: schedtest:assert must be a statement of its own"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if out, err := rewrite(t, "", decls+tt.code); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("want %q, got %v\n%s", tt.want, err, out)
+			}
+		})
+	}
+}
+
 // lineOf returns the number of the first line of text that contains part.
 func lineOf(text, part string) int {
 	before, _, ok := strings.Cut(text, part)
