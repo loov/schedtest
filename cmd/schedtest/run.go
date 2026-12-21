@@ -169,7 +169,9 @@ func finish(records []command.Record, replay *command.Record, out string, result
 	}
 	for i, f := range records {
 		if i != chosen {
-			fmt.Printf("Also failed: %s %s -schedtest.replay=%s\n", f.Package, f.Test, f.Schedule)
+			// The schedule of the initial state is [], which a shell expands.
+			schedule := strings.ReplaceAll(f.Schedule, "[]", "'[]'")
+			fmt.Printf("Also failed: %s %s -schedtest.replay=%s\n", f.Package, f.Test, schedule)
 		}
 	}
 	if chosen < 0 {
