@@ -157,6 +157,47 @@ func TestMovedChange(t *testing.T) {
 	}
 }
 
+// TestReplacedChange checks that a trace reports a write that replaces one
+// allocated object with another, and leaves out one that stores the same.
+func TestReplacedChange(t *testing.T) {
+	type node struct{ next *node }
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var head *node
+		var box any
+		s.Go("worker", func(a *schedtest.Actor) {
+			head = &node{}
+			box = head
+			a.Step("push")
+			head = &node{next: head}
+			a.Step("box")
+			box = &node{}
+			a.Step("same")
+			head = head.next
+			head = &node{next: head}
+			box = any(box)
+			a.Step("fail")
+			a.Fatal("stop")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || len(f.Events) != 5 {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"head box", "head", "box", "head", ""} {
+		var got []string
+		for _, c := range f.Events[i].Changes {
+			got = append(got, c.Field)
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("step %d changed %q, want %q", i+1, got, want)
+		}
+	}
+}
+
 // emptySlice selects how TestEmptySliceStates builds its slice.
 type emptySlice struct {
 	limit int
