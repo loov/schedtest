@@ -78,6 +78,16 @@ func (formatError) Error() string { return "error" }
 
 func (formatError) Format(s fmt.State, verb rune) { io.WriteString(s, "formatted") }
 
+// badError panics in Error, which fmt recovers.
+type badError struct{ text bool }
+
+func (e *badError) Error() string {
+	if e.text {
+		panic("boom")
+	}
+	return []string{}[0]
+}
+
 type (
 	grade     int
 	levelName string
@@ -614,6 +624,20 @@ func TestGoBehavior(t *testing.T) {
 		{name: "fmt names a named type without a verb", limited: true, setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				if got := fmt.Sprintf([]string{"%d"}[0], 1, grade(3)); got != "1%!(EXTRA modeltest.grade=3)" {
+					a.Fatal(got)
+				}
+			})
+		}},
+		{name: "fmt catches a panic in Error", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if got := fmt.Sprintf("%v", &badError{true}); got != "%!v(PANIC=Error method: boom)" {
+					a.Fatal(got)
+				}
+			})
+		}},
+		{name: "fmt catches a runtime error in Error", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if got := fmt.Sprintf("%v", &badError{false}); !strings.HasPrefix(got, "%!v(PANIC=Error method: runtime error: index") {
 					a.Fatal(got)
 				}
 			})
