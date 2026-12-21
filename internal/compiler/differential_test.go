@@ -197,3 +197,34 @@ func TestLocks(t *testing.T){
 }
 `)
 }
+
+// TestArrayLength checks that the length of an array stays a typed int in a
+// shift, where an untyped constant would take the type of the conversion.
+func TestArrayLength(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+ import "github.com/loov/schedtest"
+ type World struct{ Arr [3]int; Len, Cap, Str int }
+ //schedtest:actor
+ func Use(a *schedtest.Actor,w *World){
+ a.Step("start")
+ n := 7
+ w.Len = int(uint8(len(w.Arr)<<n>>n))
+ w.Cap = int(uint8((cap(w.Arr)+0)<<n>>n))
+ w.Str = int(uint8(len("abc")<<n>>n))
+ }
+ //schedtest:scenario Lengths Use
+ `, `package probe
+import ("testing";"github.com/loov/schedtest")
+func TestLengths(t *testing.T){
+ var native, plan World
+ schedtest.Search(t, func(r *schedtest.Run){ r.Go(func(a *schedtest.Actor){ Use(a, &native) }) }, schedtest.Options{Exact: true})
+ m := newLengths()
+ m.Check = func(s lengthsState) error { plan = s.World; return nil }
+ m.Test(t, schedtest.Options{})
+ if native != plan || native.Len != 3 { t.Fatal(native, plan) }
+}
+`)
+}
