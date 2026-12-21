@@ -126,8 +126,19 @@ func (h *history) wake(id int) {
 }
 
 // history replays the schedule to annotate events and recover outstanding
-// waits.
-func (p *program) history(events []Event) []WaitEdge {
+// waits. It takes the steps with resume as well, which collects garbage, to
+// learn how much memory the search had left before each step.
+func (p *program) history(events []Event, resume func(ModelState, Choice) ModelState) []WaitEdge {
+	live := make([]int64, len(events))
+	var state ModelState
+	for i := range events {
+		p.mu.Lock()
+		live[i] = p.view(state).size
+		p.mu.Unlock()
+		if i+1 < len(events) {
+			state = resume(state, events[i].Choice)
+		}
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	s := p.view(0).copyAll()
@@ -152,7 +163,7 @@ func (p *program) history(events []Event) []WaitEdge {
 				panic(limitation(fmt.Sprintf("internal error: history replay diverged at step %d", events[i].Step)))
 			}
 		}
-		s.uncounted = s.size
+		s.uncounted = s.size - live[i]
 		s.log.old = map[int64]int64{}
 		s.advance(c)
 		s.replaced(&events[i])
