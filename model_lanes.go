@@ -285,12 +285,6 @@ func (s *image) relative(t *thread, index int) int64 {
 	local := t.clone()
 	for _, f := range local.frames {
 		for _, i := range f.keep[f.pc].slots {
-			if typ, ptr := f.types[i].Underlying().(*types.Pointer); ptr && special(typ.Elem()) == "github.com/loov/schedtest.Actor" {
-				if f.regs[i] == int64(l.first+index+1) {
-					f.regs[i] = int64(l.first + 1)
-				}
-				continue
-			}
 			if l.id != nil && types.Identical(f.types[i], l.id) {
 				if f.regs[i] != l.idBase+int64(index) {
 					panic(laneError(fmt.Sprintf("actor %d holds another actor's index", l.first+index)))
