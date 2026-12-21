@@ -316,12 +316,15 @@ func flagsFrom(settings []debug.BuildSetting) []string {
 	return flags
 }
 
-// envFrom selects the environment that changes file selection.
+// envFrom selects the environment that changes file selection. The target
+// comes from the binary, because the environment can name another one than
+// a cross-compiled binary runs on.
 func envFrom(settings []debug.BuildSetting) []string {
 	var env []string
 	for _, s := range settings {
 		switch s.Key {
-		case "CGO_ENABLED", "GOEXPERIMENT":
+		case "CGO_ENABLED", "GOEXPERIMENT", "GOOS", "GOARCH",
+			"GO386", "GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM":
 			env = append(env, s.Key+"="+s.Value)
 		}
 	}

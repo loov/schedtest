@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -40,6 +41,22 @@ func TestLoading(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Errorf("go %s: %v\n%s", args[0], err, out)
 		}
+	}
+	// A binary for one system can run in an environment that names another.
+	if runtime.GOOS == "plan9" || runtime.GOARCH == "386" {
+		return
+	}
+	bin := filepath.Join(dir, "target.exe")
+	build := exec.Command("go", "test", "-mod=mod", "-c", "-o", bin, "./target")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	cmd := exec.Command(bin)
+	cmd.Dir = filepath.Join(dir, "target")
+	cmd.Env = append(cmd.Environ(), "GOOS=plan9", "GOARCH=386")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Errorf("GOOS=plan9 GOARCH=386: %v\n%s", err, out)
 	}
 }
 
