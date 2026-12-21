@@ -82,6 +82,10 @@ func (r Record) Save(path string) error {
 		if closeErr := dst.Close(); err == nil {
 			err = closeErr
 		}
+		if err != nil {
+			// The next run would refuse to replace a partial file.
+			os.Remove(path)
+		}
 	}
 	if err != nil {
 		return r.Lost(err)
