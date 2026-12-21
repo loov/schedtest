@@ -8,7 +8,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -192,8 +191,8 @@ func run(args []string) error {
 		if target == "" {
 			return usageError("schedtest %s: expected a failure file", mode)
 		}
-		var replay command.Record
-		if err := read(target, &replay); err != nil {
+		replay, err := command.Load(target)
+		if err != nil {
 			return err
 		}
 		if replay.Package == "" || replay.Test == "" || replay.Schedule == "" || replay.Cause == "" {
@@ -288,10 +287,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	cmd := exec.CommandContext(ctx, "go", argv...)
 	cmd.WaitDelay = 10 * time.Second
-	cmd.Env = append(os.Environ(), "SCHEDTEST_REPORT_DIR="+reports, "SCHEDTEST_MINIMIZE=0", gosource.OverlayEnv+"="+files.Source,
-		gosource.FlagsEnv+"="+strings.Join(build.Flags, "\n"))
+	cmd.Env = append(os.Environ(), command.ReportEnv+"="+reports, command.MinimizeEnv+"=0", command.OverlayEnv+"="+files.Source,
+		command.FlagsEnv+"="+strings.Join(build.Flags, "\n"))
 	if mode == "minimize" {
-		cmd.Env = append(cmd.Env, "SCHEDTEST_MINIMIZE=1")
+		cmd.Env = append(cmd.Env, command.MinimizeEnv+"=1")
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -345,7 +344,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	f := records[chosen]
 	f.OldCause = ""
 	if c.out != "" {
-		if err := save(c.out, f); err != nil {
+		if err := f.Save(c.out); err != nil {
 			return err
 		}
 		fmt.Println("Saved", c.out)
@@ -414,21 +413,13 @@ func fresh(path, flagName string) error {
 // by package, test and cause, so the saved one does not depend on file
 // names or on which test finished first.
 func collect(build gosource.Build, dir string) ([]command.Record, error) {
-	files, err := os.ReadDir(dir)
+	records, err := command.Reported(dir)
 	if err != nil {
 		return nil, err
 	}
 	paths := make(map[string]string)
-	var records []command.Record
-	for _, file := range files {
-		// An interrupted test can leave a record it did not write yet.
-		if info, err := file.Info(); err == nil && info.Size() == 0 {
-			continue
-		}
-		var f command.Record
-		if err := read(filepath.Join(dir, file.Name()), &f); err != nil {
-			return nil, err
-		}
+	for i := range records {
+		f := &records[i]
 		path, ok := paths[f.Package]
 		if !ok {
 			pkg, err := build.List(f.Package)
@@ -439,49 +430,9 @@ func collect(build gosource.Build, dir string) ([]command.Record, error) {
 			paths[f.Package] = path
 		}
 		f.Package = path
-		records = append(records, f)
 	}
 	slices.SortFunc(records, func(a, b command.Record) int {
 		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Test, b.Test), cmp.Compare(a.Cause, b.Cause), cmp.Compare(a.Schedule, b.Schedule))
 	})
 	return records, nil
-}
-
-// save writes f to a new file at path. If that fails, the error includes the
-// record, which would otherwise be lost with the temporary directory.
-func save(path string, f command.Record) error {
-	data, err := json.MarshalIndent(f, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err == nil {
-		_, err = dst.Write(data)
-		if closeErr := dst.Close(); err == nil {
-			err = closeErr
-		}
-	}
-	if err != nil {
-		return fmt.Errorf("%w\nfailure record:\n%s", err, data)
-	}
-	return nil
-}
-
-// read loads a failure report and translates cause names from older scheduler
-// packages.
-func read(path string, f *command.Record) error {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, f); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
-	}
-	// Older reports recorded the package that originally defined these errors.
-	switch kind, _, _ := strings.Cut(f.Cause, " "); kind {
-	case "scheduler.Violation", "scheduler.Deadlock", "scheduler.Fault":
-		f.Cause = "schedtest." + strings.TrimPrefix(f.Cause, "scheduler.")
-	}
-	return nil
 }

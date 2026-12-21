@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -14,7 +13,7 @@ import (
 // reportRun writes a separate failure file for each failing test so packages
 // can run concurrently under the CLI.
 func reportRun(t testing.TB, o Options, st Stats, err error) {
-	dir := os.Getenv("SCHEDTEST_REPORT_DIR")
+	dir := os.Getenv(command.ReportEnv)
 	if dir == "" {
 		return
 	}
@@ -38,22 +37,13 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		t.Error(e)
 		return
 	}
-	file, e := os.CreateTemp(dir, "failure-*.json")
-	if e != nil {
-		t.Error(e)
-		return
-	}
-	defer func() {
-		if e := file.Close(); e != nil {
-			t.Error(e)
-		}
-	}()
 	cause, old := failureSignature(f.Cause), oldSignature(f.Cause)
 	if f.script != nil {
 		cause = f.script.context + ": " + cause
 		old = f.script.context + ": " + old
 	}
-	if e = json.NewEncoder(file).Encode(command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause, OldCause: old}); e != nil {
+	r := command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause, OldCause: old}
+	if e := r.Report(dir); e != nil {
 		t.Error(e)
 	}
 }
@@ -93,7 +83,7 @@ func oldSignature(err error) string {
 // commandOptions applies the command's replay schedule unless the test
 // chose one and enables native profiling for command reports.
 func (o *Options) commandOptions(native bool) {
-	if os.Getenv("SCHEDTEST_REPORT_DIR") == "" {
+	if os.Getenv(command.ReportEnv) == "" {
 		return
 	}
 	if o.Schedule == "" {
@@ -106,7 +96,7 @@ func (o *Options) commandOptions(native bool) {
 
 // minimizing reports whether the command requested a shorter reproducer.
 func minimizing() bool {
-	return os.Getenv("SCHEDTEST_REPORT_DIR") != "" && os.Getenv("SCHEDTEST_MINIMIZE") == "1"
+	return os.Getenv(command.ReportEnv) != "" && os.Getenv(command.MinimizeEnv) == "1"
 }
 
 // panicFailure keeps the panic message separate from the stack so retries can

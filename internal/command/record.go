@@ -1,5 +1,16 @@
-// Package command defines the exchange between test binaries and schedtest.
+// Package command defines the exchange between test binaries and the schedtest
+// command: the environment that the command sets and the failure records that
+// the binaries write.
 package command
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
 
 // Record identifies the failing test, the schedule that reached it and the
 // failure to expect on replay.
@@ -14,4 +25,75 @@ package command
 type Record struct {
 	Package, Test, Schedule, Cause string
 	OldCause                       string `json:",omitempty"`
+}
+
+// Report writes r to a new file in dir, so that test binaries of several
+// packages can run at once.
+func (r Record) Report(dir string) error {
+	file, err := os.CreateTemp(dir, "failure-*.json")
+	if err != nil {
+		return err
+	}
+	return errors.Join(json.NewEncoder(file).Encode(r), file.Close())
+}
+
+// Reported reads the records that test binaries wrote to dir.
+func Reported(dir string) ([]Record, error) {
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var records []Record
+	for _, file := range files {
+		// An interrupted test can leave a record it did not write yet.
+		if info, err := file.Info(); err == nil && info.Size() == 0 {
+			continue
+		}
+		r, err := Load(filepath.Join(dir, file.Name()))
+		if err != nil {
+			return nil, err
+		}
+		records = append(records, r)
+	}
+	return records, nil
+}
+
+// Save writes r to a new file at path. If that fails, the error includes the
+// record, which would otherwise be lost with the temporary directory.
+func (r Record) Save(path string) error {
+	data, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err == nil {
+		_, err = dst.Write(data)
+		if closeErr := dst.Close(); err == nil {
+			err = closeErr
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("%w\nfailure record:\n%s", err, data)
+	}
+	return nil
+}
+
+// Load reads the record at path and translates cause names from older
+// scheduler packages.
+func Load(path string) (Record, error) {
+	var r Record
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return r, err
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return r, fmt.Errorf("%s: %w", path, err)
+	}
+	// Older reports recorded the package that originally defined these errors.
+	switch kind, _, _ := strings.Cut(r.Cause, " "); kind {
+	case "scheduler.Violation", "scheduler.Deadlock", "scheduler.Fault":
+		r.Cause = "schedtest." + strings.TrimPrefix(r.Cause, "scheduler.")
+	}
+	return r, nil
 }
