@@ -326,6 +326,49 @@ func TestModelLimitKinds(t *testing.T) {
 	}
 }
 
+// spinner breaks the instruction limit in its invariant unless idle.
+//
+//schedtest:invariant s.idle()
+type spinner struct{ busy bool }
+
+func (s *spinner) idle() bool {
+	for s.busy {
+	}
+	return true
+}
+
+// TestSetupLimitKinds checks that Compile keeps the kind of a failure in
+// setup and in the type invariants that run after it.
+func TestSetupLimitKinds(t *testing.T) {
+	for name, test := range map[string]struct {
+		setup func(*schedtest.Scenario)
+		limit bool
+		text  string
+	}{
+		"setup": {func(s *schedtest.Scenario) {
+			n := 0
+			for range 40 {
+				n += len(make([]int, 1<<16))
+			}
+			s.Go("a", func(a *schedtest.Actor) { a.Step(strconv.Itoa(n)) })
+		}, true, "allocation limit exceeded"},
+		"invariant": {func(s *schedtest.Scenario) {
+			x := &spinner{busy: true}
+			s.Go("a", func(*schedtest.Actor) { x.busy = false })
+		}, true, "model: after setup: exec_test.go:"},
+		"panic": {func(s *schedtest.Scenario) {
+			var p *spinner
+			p.busy = true
+			s.Go("a", func(*schedtest.Actor) {})
+		}, false, "nil pointer dereference"},
+	} {
+		_, err := schedtest.Compile(test.setup)
+		if err == nil || !strings.Contains(err.Error(), test.text) || errors.As(err, new(schedtest.Limitation)) != test.limit {
+			t.Errorf("%s: %#v", name, err)
+		}
+	}
+}
+
 func applyInt(f func(int) string, n int) string { return f(n) }
 
 // TestIntrinsicFunctionValue checks that a model intrinsic used as a
