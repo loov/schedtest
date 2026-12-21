@@ -721,19 +721,19 @@ func (v *Executor) stepSSA(f *frame) bool {
 // runDefer runs the last deferred call of f and reports whether the actor
 // parked. A deferred function runs in a frame of its own.
 func (v *Executor) runDefer(f *frame) bool {
+	// Go takes the call off the list before it runs, so a call that panics
+	// does not run again while the frame unwinds.
 	n := len(f.defers)
 	d := v.values[f.defers[n-1]]
+	f.defers = f.defers[:n-1]
+	parked := false
 	switch d[0] {
 	case deferredTimer:
 		v.clock(v.text[d[2]], d[1:2])
 	case deferredAtomic:
-		if _, parked := v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1]); parked {
-			return true
-		}
+		_, parked = v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1])
 	case deferredLock:
-		if v.lock(d[1]) {
-			return true
-		}
+		parked = v.lock(d[1])
 	case deferredClose:
 		v.closeChannel(d[1])
 	case deferredCancel:
@@ -743,16 +743,17 @@ func (v *Executor) runDefer(f *frame) bool {
 	case deferredUnlock:
 		v.unlock(d[1])
 	default:
-		f.defers = f.defers[:n-1]
 		if v.stopFunc(d[0]) {
 			v.stopContext(d[0])
 			return false
 		}
 		v.invoke(d[0], d[1:]...)
-		return false
 	}
-	f.defers = f.defers[:n-1]
-	return false
+	if parked {
+		// The call resumes from the list.
+		f.defers = f.defers[:n]
+	}
+	return parked
 }
 
 // unwinding says why a frame runs its deferred calls outside RunDefers.
