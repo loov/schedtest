@@ -15,7 +15,8 @@ for a passing example.
 
 Create shared state inside setup. Actors and callbacks can capture
 that state. Use a named setup function or put each inline scenario on
-its own line. Keep invariants read-only. They run after each step.
+its own line. Keep invariants read-only. They run after each step, but
+not between setup and the first step. Every runner does the same.
 
 `Check` logs which runner it selects. A [generated plan](schedgen.md)
 registered for a named setup takes precedence. To force interpretation,

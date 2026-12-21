@@ -120,3 +120,34 @@ func TestTypeInvariantAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestTypeInvariantAfterSetup checks that a value setup leaves broken
+// fails, even when the first step repairs it, unless an actor's lock says
+// it is not at rest.
+func TestTypeInvariantAfterSetup(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		p := &typeonly.Pair{A: 1}
+		s.Go("a", func(*schedtest.Actor) { p.B = 1 })
+	})
+	if err == nil || !strings.Contains(err.Error(), "after setup: invariant failed at typeonly.go:7: Pair invariant p.A == p.B, for complit.A") {
+		t.Fatal(err)
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		p := &pairs{items: []int{1}}
+		p.mu.Lock()
+		s.Go("a", func(*schedtest.Actor) {
+			p.items = append(p.items, 1)
+			p.mu.Unlock()
+		})
+	}, schedtest.Options{})
+}
+
+// TestScenarioInvariantAfterSetup checks that both runners first call a
+// Scenario.Invariant after the first step.
+func TestScenarioInvariantAfterSetup(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		ready := false
+		s.Go("a", func(*schedtest.Actor) { ready = true })
+		s.Invariant(func() bool { return ready })
+	})
+}

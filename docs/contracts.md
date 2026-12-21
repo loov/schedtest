@@ -126,8 +126,9 @@ rejects only scenarios that can hold a value of its type.
 An object is at rest when no actor holds one of its own `sync.Mutex` or
 `sync.RWMutex` fields. An object without such a field is at rest after
 every step. Invariants are checked after setup and after each step that
-leaves a shared object at rest. `Cond.Wait` releases its lock, so an
-invariant must hold at every `Wait`.
+leaves a shared object at rest. An object that setup leaves broken fails
+compilation. `Cond.Wait` releases its lock, so an invariant must hold
+at every `Wait`.
 
 ## Panics
 

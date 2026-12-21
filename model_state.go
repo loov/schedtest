@@ -652,6 +652,10 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if s.failure != "" {
 		panic(s.failure)
 	}
+	s.checkTypes()
+	if err := s.checkError(); err != nil {
+		panic("after setup: " + err.Error())
+	}
 	return s
 }
 

@@ -271,6 +271,12 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 			return
 		}
 	}
+	s.checkTypes()
+}
+
+// checkTypes runs the type invariants of the values that are at rest, until
+// one fails.
+func (s *image) checkTypes() {
 	for _, c := range s.typeChecks {
 		if !s.atRest(c) {
 			continue
