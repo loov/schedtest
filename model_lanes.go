@@ -321,6 +321,7 @@ func (s *image) laneKey(index int) int64 {
 			values = append(values, s.load(column.base+int64(index)*column.size+j))
 		}
 	}
+	var refs *collector
 	for _, c := range l.slotCells[index] {
 		x := &values[len(actor)+c.offset]
 		switch {
@@ -329,7 +330,10 @@ func (s *image) laneKey(index int) int64 {
 			// Tell the address of another slot from a renamed one.
 			values = append(values, int64(c.offset))
 		default:
-			*x = s.slotRefs(index).word(c.kind, c.typ, *x)
+			if refs == nil {
+				refs = s.slotRefs(index)
+			}
+			*x = refs.word(c.kind, c.typ, *x)
 		}
 	}
 	if id := s.capturedKey(index); id != 0 {
