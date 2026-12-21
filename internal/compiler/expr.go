@@ -147,15 +147,24 @@ func (p *program) expr(x ast.Expr) *operand {
 	return nil
 }
 
-// typedConstant reports whether a constant expression names a typed constant
-// or converts to a type, so its folded value needs the same conversion.
+// typedConstant reports whether a constant expression names a typed
+// constant, converts to a type or calls a built-in with a typed result, so
+// its folded value needs the same conversion.
 func (p *program) typedConstant(x ast.Expr) bool {
 	typed := false
 	ast.Inspect(x, func(n ast.Node) bool {
 		switch e := n.(type) {
 		case *ast.Ident:
-			if c, ok := p.info.Uses[e].(*types.Const); ok && c.Type().Underlying().(*types.Basic).Info()&types.IsUntyped == 0 {
-				typed = true
+			switch obj := p.info.Uses[e].(type) {
+			case *types.Const:
+				if obj.Type().Underlying().(*types.Basic).Info()&types.IsUntyped == 0 {
+					typed = true
+				}
+			case *types.Builtin:
+				switch obj.Name() {
+				case "len", "cap", "Sizeof", "Alignof", "Offsetof":
+					typed = true
+				}
 			}
 		case *ast.CallExpr:
 			if p.info.Types[e.Fun].IsType() {
