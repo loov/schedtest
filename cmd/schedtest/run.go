@@ -81,7 +81,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 			return err
 		}
 	}
-	records, err := collect(build, reports)
+	records, lost := collect(build, reports)
 	if ctx.Err() != nil {
 		// The records are lost with the temporary directory, so finish
 		// collecting them. Another signal now ends the process, except a
@@ -89,13 +89,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		signal.Ignore(syscall.SIGHUP)
 		stop()
 		build.Context = nil
-		records, err = collect(build, reports)
+		records, lost = collect(build, reports)
 		result = errInterrupted
 	}
-	if err != nil {
-		return err
-	}
-	return finish(records, replay, c.out, result)
+	return errors.Join(lost, finish(records, replay, c.out, result, lost != nil))
 }
 
 // checkRun rejects arguments that would make a run fail or lose its result.
@@ -149,8 +146,9 @@ func summarize(ctx context.Context, binary, profile string) error {
 }
 
 // finish prints the failures of a run and saves the one that replay asks
-// for, or the first when exploring. result is the error of go test.
-func finish(records []command.Record, replay *command.Record, out string, result error) error {
+// for, or the first when exploring. result is the error of go test. lost
+// tells that records are missing.
+func finish(records []command.Record, replay *command.Record, out string, result error, lost bool) error {
 	chosen := -1
 	for i, f := range records {
 		if replay == nil || f.Test == replay.Test && f.Package == replay.Package && (f.Cause == replay.Cause || f.OldCause == replay.Cause) {
@@ -166,7 +164,7 @@ func finish(records []command.Record, replay *command.Record, out string, result
 	if chosen < 0 {
 		// Without any record, a failed go test did not get as far as a
 		// schedtest failure, for example because the package does not build.
-		if replay != nil && !errors.Is(result, errInterrupted) && (len(records) > 0 || result == nil) {
+		if replay != nil && !lost && !errors.Is(result, errInterrupted) && (len(records) > 0 || result == nil) {
 			return &exitError{fmt.Errorf("expected failure did not reproduce in %s", replay.Test), statusNotReproduced}
 		}
 		return result
@@ -241,28 +239,33 @@ func fresh(path, flagName string) error {
 // collect reads the failure records that test binaries wrote to dir,
 // replaces each test directory with its import path and sorts the records
 // by package, test and cause, so the saved one does not depend on file
-// names or on which test finished first.
+// names or on which test finished first. The error holds the records whose
+// directory has no package, and collect returns the others with it.
 func collect(build gosource.Build, dir string) ([]command.Record, error) {
-	records, err := command.Reported(dir)
-	if err != nil {
-		return nil, err
+	reported, err := command.Reported(dir)
+	errs := []error{err}
+	type listing struct {
+		path string
+		err  error
 	}
-	paths := make(map[string]string)
-	for i := range records {
-		f := &records[i]
-		path, ok := paths[f.Package]
+	listings := make(map[string]listing)
+	var records []command.Record
+	for _, f := range reported {
+		l, ok := listings[f.Package]
 		if !ok {
 			pkg, err := build.List(f.Package)
-			if err != nil {
-				return nil, err
-			}
-			path = pkg.ImportPath
-			paths[f.Package] = path
+			l = listing{pkg.ImportPath, err}
+			listings[f.Package] = l
 		}
-		f.Package = path
+		if l.err != nil {
+			errs = append(errs, f.Lost(l.err))
+			continue
+		}
+		f.Package = l.path
+		records = append(records, f)
 	}
 	slices.SortFunc(records, func(a, b command.Record) int {
 		return cmp.Or(cmp.Compare(a.Package, b.Package), cmp.Compare(a.Test, b.Test), cmp.Compare(a.Cause, b.Cause), cmp.Compare(a.Schedule, b.Schedule))
 	})
-	return records, nil
+	return records, errors.Join(errs...)
 }

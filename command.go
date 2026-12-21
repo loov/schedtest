@@ -3,7 +3,6 @@ package schedtest
 import (
 	"errors"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 
@@ -32,17 +31,12 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		}
 		return
 	}
-	cwd, e := os.Getwd()
-	if e != nil {
-		t.Error(e)
-		return
-	}
 	cause, old := failureSignature(f.Cause), oldSignature(f.Cause)
 	if f.script != nil {
 		cause = f.script.context + ": " + cause
 		old = f.script.context + ": " + old
 	}
-	r := command.Record{Package: cwd, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause, OldCause: old}
+	r := command.Record{Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause, OldCause: old}
 	if e := r.Report(dir); e != nil {
 		t.Error(e)
 	}
