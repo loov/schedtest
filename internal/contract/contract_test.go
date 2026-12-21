@@ -195,6 +195,25 @@ func TestEnsuresResults(t *testing.T) {
 	}
 }
 
+// TestRewriteOldGo rewrites contracts of a module from before generics.
+func TestRewriteOldGo(t *testing.T) {
+	const code = `
+//schedtest:lockorder queue.mu < queue.other
+//schedtest:requires n > 0
+//schedtest:ensures n > 0
+func f(n int) {
+	//schedtest:assert n == old(n)
+}
+`
+	if _, err := rewrite(t, "go1.17", decls+code); err != nil {
+		t.Error(err)
+	}
+	_, err := rewrite(t, "go1.17", decls+"//schedtest:requires !q.mu.Held()\nfunc f(q *queue) {}\n")
+	if want := "p.go:20:23: q.mu.Held() needs go 1.18 or later in go.mod, not 1.17"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want %q, got %v", want, err)
+	}
+}
+
 // lineOf returns the number of the first line of text that contains part.
 func lineOf(text, part string) int {
 	before, _, ok := strings.Cut(text, part)

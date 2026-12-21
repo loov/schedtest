@@ -12,6 +12,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"go/version"
 	"iter"
 	"path/filepath"
 	"slices"
@@ -52,8 +53,7 @@ const InvariantMethod = "schedtest_invariant"
 //
 // The stubs from schedtest_Held to schedtest_Waiters read lock state for
 // the methods that contracts can call on sync values, see lockStateStubs.
-const stubs = `
-func schedtest_contract(bool, string, bool) {}
+const stubs = `func schedtest_contract(bool, string, bool) {}
 func schedtest_contractUnwinding() bool { return false }
 func schedtest_contractBegin() bool { return true }
 func schedtest_contractEnd(bool) {}
@@ -107,14 +107,14 @@ type Rewriter struct {
 	// typing lock state receivers. An invariant's receiver exists in no
 	// scope of the package checked without contracts.
 	recv    [2]string
-	stubbed bool // stubs already added to a file
+	stubbed map[string]bool // stubs already added to a file
 }
 
 // New returns a Rewriter for a package that was checked without its
 // contracts. files holds the files of that check and info its types, uses,
 // scopes and selections.
 func New(fs *token.FileSet, pkg *types.Package, info *types.Info, files []*ast.File) *Rewriter {
-	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files)}
+	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files), stubbed: map[string]bool{}}
 }
 
 // insertion replaces cut bytes at offset with text.
@@ -206,13 +206,18 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 		c.count++
 		fmt.Fprintf(&r.appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
 	}
-	if !c.stubbed {
-		c.stubbed = true
-		r.appended.WriteString(stubs)
-	}
 	// requires was added first, so it runs before an assert saves its old
 	// values on entry.
-	return []byte(splice(string(src), r.inserts) + r.appended.String()), nil
+	out := splice(string(src), r.inserts) + r.appended.String()
+	for stub := range strings.Lines(stubs) {
+		name, _, _ := strings.Cut(strings.TrimPrefix(stub, "func "), "(")
+		name, _, _ = strings.Cut(name, "[")
+		if !c.stubbed[name] && strings.Contains(out, name+"(") {
+			c.stubbed[name] = true
+			out += "\n" + stub
+		}
+	}
+	return []byte(out), nil
 }
 
 // at returns a line directive that places the code after it at p.
@@ -592,6 +597,11 @@ func (c *Rewriter) code(expr string, parsed ast.Expr, start, scope token.Pos, at
 		stub, arg := c.lockState(expr, call, scope)
 		if stub == "" {
 			return true
+		}
+		if v := c.pkg.GoVersion(); v != "" && version.Compare(v, "go1.18") < 0 {
+			// The stub is generic.
+			err = fmt.Errorf("%s: %s needs go 1.18 or later in go.mod, not %s", c.fs.Position(start+token.Pos(from)), expr[from:to], strings.TrimPrefix(v, "go"))
+			return false
 		}
 		edits = append(edits, insertion{from, to - from, stub + "(" + arg + ")" + at(start+token.Pos(to))})
 		return false
