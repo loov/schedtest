@@ -241,7 +241,9 @@ func (v *Executor) equalWords(x, y int64) bool {
 // uncomparable type. Comparing the key with itself finds the same type.
 func (v *Executor) hash(x int64) {
 	defer func() {
-		if e, ok := recover().(runtimeError); ok {
+		switch e := recover().(type) {
+		case nil:
+		case runtimeError:
 			panic(runtimeError(strings.Replace(string(e), "comparing uncomparable", "hash of unhashable", 1)))
 		}
 	}()
