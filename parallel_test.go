@@ -107,20 +107,28 @@ func TestWorkersOverlap(t *testing.T) {
 }
 
 // TestForkKeepsDone checks that a worker that takes over a revisited state
-// skips the actors that an earlier visit explored.
+// skips the actors that an earlier visit explored, but only at that state.
+// They are not asleep, so they run again below it.
 func TestForkKeepsDone(t *testing.T) {
 	m := twoWriters()
-	for _, done := range []uint64{0, 1, 2} {
+	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
+	for actor := range 2 {
 		p := &pool{slots: make(chan struct{}, 1)}
-		first := map[int]bool{}
-		x := traversal[[2]int]{pool: p, machine: m, seen: map[[2]int]struct{}{}}
-		x.opts = Options{MaxSteps: 10, Trace: func(path []Choice) { first[path[0].Actor] = true }}
-		if !x.fork(m.Initial, 0, done) {
+		first, second := map[int]bool{}, map[int]bool{}
+		x := traversal[[2]int]{pool: p, machine: m, sleeps: map[[2]int]uint64{}}
+		x.opts = Options{Reduction: ReductionPartialOrder, MaxSteps: 10}
+		x.opts.Trace = func(path []Choice) {
+			first[path[0].Actor] = true
+			for _, c := range path[1:] {
+				second[c.Actor] = true
+			}
+		}
+		if !x.fork(m.Initial, 0, 1<<actor) {
 			t.Fatal("no free worker")
 		}
 		p.wg.Wait()
-		if p.err != nil || first[0] == (done&1 != 0) || first[1] == (done&2 != 0) {
-			t.Errorf("done %b: explored %v, %v", done, first, p.err)
+		if p.err != nil || first[actor] || !first[1-actor] || !second[actor] {
+			t.Errorf("actor %d done: explored %v, then %v, %v", actor, first, second, p.err)
 		}
 	}
 }
