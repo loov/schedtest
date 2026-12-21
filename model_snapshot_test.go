@@ -230,6 +230,15 @@ func TestObjectBufferReuse(t *testing.T) {
 	if second.collect() != 0 || !slices.Equal(second.objects, fixed) {
 		t.Fatal("dead object retained")
 	}
+	if second.moved {
+		t.Fatal("dropping an object of the same step moved an address")
+	}
+	// The next step drops an object that an earlier one could have used.
+	second.objects = append(slices.Clip(fixed), object{2, 2, types.Typ[types.Bool]})
+	second.size, second.stepBase, second.heapTouched = 4, 4, true
+	if second.collect(); !second.moved {
+		t.Fatal("dropped object not reported")
+	}
 	if first.objects[1].size != 3 || !slices.Equal(first.objects, p.objectLayouts[layout]) {
 		t.Fatal("workspace changed a saved allocation")
 	}
