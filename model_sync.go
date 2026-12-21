@@ -111,10 +111,10 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 	}
 	if write {
 		v.Store(addr, -1)
-		v.hold(addr)
+		v.holdTried(addr)
 	} else {
 		v.Store(addr, n+1)
-		v.hold(-addr)
+		v.holdTried(-addr)
 	}
 	return true
 }
@@ -165,8 +165,16 @@ func (s *image) heldBy(t *thread) []int64 {
 // of a mutex or write lock, or the negated address of a read lock.
 func (v *Executor) hold(entry int64) {
 	if v.holders {
-		v.t.held = v.pack(append(slices.Clone(v.heldBy(v.t)), entry)...)
+		v.holdTried(entry)
 		v.checkLockOrder(entry)
+	}
+}
+
+// holdTried is hold for a lock taken by TryLock. It never blocks, so it
+// cannot deadlock and may break the lock order.
+func (v *Executor) holdTried(entry int64) {
+	if v.holders {
+		v.t.held = v.pack(append(slices.Clone(v.heldBy(v.t)), entry)...)
 	}
 }
 

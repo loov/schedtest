@@ -153,3 +153,52 @@ func TestLockOrderUnsigned(t *testing.T) {
 		})
 	}, "took modeltest.shard.mu with hash 1 while holding one with hash 9223372036854775808,")
 }
+
+//schedtest:lockorder outer.mu < inner.mu
+//schedtest:lockorder outer.rw < inner.mu
+
+type outer struct {
+	mu sync.Mutex
+	rw sync.RWMutex
+}
+
+type inner struct{ mu sync.Mutex }
+
+// TestLockOrderTryLock takes locks against the order with TryLock, which
+// never blocks. A Lock after it still has to follow the order.
+func TestLockOrderTryLock(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		var o outer
+		var i inner
+		s.Go("a", func(a *schedtest.Actor) {
+			i.mu.Lock()
+			if !o.mu.TryLock() || !o.rw.TryLock() {
+				a.Fatal("busy")
+			}
+			o.rw.Unlock()
+			if !o.rw.TryRLock() {
+				a.Fatal("busy")
+			}
+		})
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		var o outer
+		var i inner
+		s.Go("a", func(*schedtest.Actor) {
+			if i.mu.TryLock() {
+				o.mu.Lock()
+			}
+		})
+	}, "took modeltest.outer.mu while holding modeltest.inner.mu")
+	checkRun(t, func(s *schedtest.Scenario) {
+		var o outer
+		var i inner
+		s.Go("a", func(*schedtest.Actor) {
+			if o.rw.TryRLock() {
+				i.mu.Lock()
+				o.rw.RUnlock()
+				o.rw.RLock()
+			}
+		})
+	}, "took modeltest.outer.rw while holding modeltest.inner.mu")
+}

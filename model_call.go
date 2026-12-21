@@ -1100,7 +1100,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		v.Store(a[0], 1)
 		v.note("lock", a[0])
-		v.hold(a[0])
+		v.holdTried(a[0])
 		return done(1)
 	case "sync.Mutex.Lock":
 		if v.lock(a[0]) {
