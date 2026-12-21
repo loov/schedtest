@@ -106,245 +106,52 @@ type contracts struct {
 	stubs bool // contractStubs already added to a file
 }
 
-// rewrite returns src with its contracts as Go code. requires becomes a
-// check at the start of the body. ensures becomes a deferred method or
-// function registered first, so it runs after every other deferred
-// call, and it gets the parameters at entry and pointers to the results
-// it names. file is src parsed with its comments.
+// insertion replaces cut bytes of a file at offset with text.
+type insertion struct {
+	offset, cut int
+	text        string
+}
+
+// fileContracts rewrites the contracts of one file.
+type fileContracts struct {
+	*contracts
+	tf   *token.File
+	file *ast.File
+	src  []byte
+	// attached marks the comments whose place in a doc comment is right.
+	attached map[*ast.Comment]bool
+	inserts  []insertion
+	appended strings.Builder // declarations for the end of the file
+}
+
+// rewrite returns src with its contracts as Go code. file is src parsed
+// with its comments.
 func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
-	fs := c.fs
-	tf := fs.File(file.Pos())
-	at := func(p token.Pos) string {
-		pos := fs.Position(p)
-		if pos.Column == 0 {
-			// A //line comment without a column hides it.
-			return fmt.Sprintf("/*line %s:%d*/", pos.Filename, pos.Line)
-		}
-		return fmt.Sprintf("/*line %s:%d:%d*/", pos.Filename, pos.Line, pos.Column)
-	}
-	text := func(n ast.Node) string { return string(src[tf.Offset(n.Pos()):tf.Offset(n.End())]) }
-
-	check := func(cm *ast.Comment, kind, name string, scope token.Pos, old oldFunc) (string, ast.Expr, error) {
-		_, expr, _ := gosource.Directive(cm.Text)
-		prefix := len("//schedtest:" + kind)
-		start := cm.Slash + token.Pos(prefix+strings.Index(cm.Text[prefix:], expr))
-		parsed, err := parser.ParseExpr(expr)
-		if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
-			return "", nil, fmt.Errorf("%s: %s: %s", fs.Position(start+token.Pos(list[0].Pos.Column-1)), kind, list[0].Msg)
-		} else if err != nil {
-			return "", nil, fmt.Errorf("%s: %s: %v", fs.Position(start), kind, err)
-		}
-		// ParseExpr skips a comment after the expression, which would
-		// hide the code generated after it.
-		expr = expr[:parsed.End()-1]
-		pos := fs.Position(cm.Slash)
-		msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, expr)
-		code, err := c.code(expr, parsed, start, scope, at, old)
-		if err != nil {
-			return "", nil, err
-		}
-		if kind != "invariant" {
-			msg = kind + " failed at " + msg
-		}
-		stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t);", at(cm.Slash), at(start), code, strconv.Quote(msg), kind == "requires")
-		if kind == "requires" || kind == "assert" {
-			stmt = fmt.Sprintf("%sif schedtest_contractBegin() { %s };", at(cm.Slash), stmt)
-		}
-		return stmt, parsed, nil
-	}
-
-	attached := map[*ast.Comment]bool{}
-	// An insertion replaces cut bytes at offset with text.
-	type insertion struct {
-		offset, cut int
-		text        string
-	}
-	var inserts []insertion
-	var appended strings.Builder
+	r := &fileContracts{contracts: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}}
 	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Doc == nil {
-			continue
-		}
-		var requires, ensures []*ast.Comment
-		for _, cm := range fn.Doc.List {
-			switch contractKind(cm) {
-			case "requires":
-				requires = append(requires, cm)
-			case "ensures":
-				ensures = append(ensures, cm)
-			case "assert":
-				return nil, fmt.Errorf("%s: schedtest:assert belongs inside a function body", fs.Position(cm.Slash))
-			case "invariant":
-				return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", fs.Position(cm.Slash))
-			default:
-				continue
-			}
-			attached[cm] = true
-		}
-		if len(requires)+len(ensures) == 0 {
-			continue
-		}
-		if fn.Body == nil {
-			return nil, fmt.Errorf("%s: contract on %s, which has no body", fs.Position(fn.Pos()), fn.Name.Name)
-		}
-		name := contractName(fn)
-		recvName := ""
-		if fn.Recv != nil {
-			if names := fn.Recv.List[0].Names; len(names) > 0 && names[0].Name != "_" {
-				recvName = names[0].Name
-			} else if len(ensures) > 0 {
-				return nil, fmt.Errorf("%s: name the receiver of %s to use ensures", fs.Position(fn.Pos()), name)
-			}
-		}
-		var body strings.Builder
-		for _, cm := range requires {
-			stmt, _, err := check(cm, "requires", name, fn.Body.Lbrace, nil)
-			if err != nil {
+		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Doc != nil {
+			if err := r.function(fn); err != nil {
 				return nil, err
 			}
-			body.WriteString(stmt)
 		}
-		for _, cm := range ensures {
-			// old values become arguments of the deferred call, which Go
-			// evaluates at the defer, on entry.
-			var oldParams, oldArgs []string
-			old := func(src, code string, pos token.Pos) (string, error) {
-				t, err := c.oldType(src, pos, fn.Body.Lbrace)
-				if err != nil {
-					return "", err
-				}
-				missing := ""
-				spelled := types.TypeString(t, c.qualifier(file, &missing))
-				if missing != "" {
-					return "", fmt.Errorf("%s: old(%s) has a type from %s, which this file does not import", fs.Position(pos), src, missing)
-				}
-				c.olds++
-				name := fmt.Sprintf("schedtest_old%d", c.olds)
-				oldParams = append(oldParams, name+" "+spelled)
-				oldArgs = append(oldArgs, at(pos)+code)
-				return name, nil
-			}
-			stmt, expr, err := check(cm, "ensures", name, fn.Body.Lbrace, old)
-			if err != nil {
-				return nil, err
-			}
-			if err := c.unguarded(fn, cm); err != nil {
-				return nil, err
-			}
-			mentioned := map[string]bool{}
-			ast.Inspect(expr, func(n ast.Node) bool {
-				if id, ok := n.(*ast.Ident); ok {
-					mentioned[id.Name] = true
-				}
-				return true
-			})
-			var params, args, loads []string
-			for _, field := range fn.Type.Params.List {
-				typ := field.Type
-				typText := text(typ)
-				if ell, ok := typ.(*ast.Ellipsis); ok {
-					typText = "[]" + text(ell.Elt)
-				}
-				for _, id := range field.Names {
-					if id.Name == "_" {
-						continue
-					}
-					params = append(params, id.Name+" "+typText)
-					args = append(args, id.Name)
-				}
-			}
-			if fn.Type.Results != nil {
-				for _, field := range fn.Type.Results.List {
-					for _, id := range field.Names {
-						if id.Name == "_" || !mentioned[id.Name] {
-							continue
-						}
-						params = append(params, id.Name+" *"+text(field.Type))
-						args = append(args, "&"+id.Name)
-						loads = append(loads, fmt.Sprintf("%[1]s := *%[1]s; _ = %[1]s;", id.Name))
-					}
-				}
-			}
-			params, args = append(params, oldParams...), append(args, oldArgs...)
-			c.count++
-			gen := fmt.Sprintf("schedtest_ensures%d", c.count)
-			typeParams, typeArgs := "", ""
-			if fn.Type.TypeParams != nil {
-				typeParams = text(fn.Type.TypeParams)
-				var names []string
-				for _, field := range fn.Type.TypeParams.List {
-					for _, id := range field.Names {
-						names = append(names, id.Name)
-					}
-				}
-				typeArgs = "[" + strings.Join(names, ", ") + "]"
-			}
-			recv, callee := "", gen+typeArgs
-			if fn.Recv != nil {
-				recv = "(" + recvName + " " + text(fn.Recv.List[0].Type) + ") "
-				callee = recvName + "." + gen
-			}
-			fmt.Fprintf(&appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin() { return }\n\t{ %s %s }\n}\n",
-				recv, gen, typeParams, strings.Join(params, ", "), strings.Join(loads, " "), stmt)
-			register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
-			if len(oldArgs) > 0 {
-				register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd(true) };"
-			}
-			body.WriteString(register)
-		}
-		lbrace := fn.Body.Lbrace + 1
-		inserts = append(inserts, insertion{tf.Offset(lbrace), 0, body.String() + at(lbrace)})
 	}
 	for _, decl := range file.Decls {
-		gd, ok := decl.(*ast.GenDecl)
-		if !ok || gd.Tok != token.TYPE {
-			continue
-		}
-		for _, spec := range gd.Specs {
-			ts := spec.(*ast.TypeSpec)
-			doc := ts.Doc
-			if doc == nil && !gd.Lparen.IsValid() {
-				doc = gd.Doc
-			}
-			if doc == nil {
-				continue
-			}
-			first, _ := utf8.DecodeRuneInString(ts.Name.Name)
-			recv := string(unicode.ToLower(first))
-			var body strings.Builder
-			for _, cm := range doc.List {
-				if contractKind(cm) != "invariant" {
-					continue
-				}
-				attached[cm] = true
-				if ts.TypeParams != nil {
-					return nil, fmt.Errorf("%s: invariants of generic types are not supported yet", fs.Position(cm.Slash))
-				}
-				c.recv = [2]string{recv, "(*" + ts.Name.Name + ")(nil)"}
-				stmt, _, err := check(cm, "invariant", ts.Name.Name, ts.Pos(), nil)
-				c.recv = [2]string{}
-				if err != nil {
+		if gd, ok := decl.(*ast.GenDecl); ok && gd.Tok == token.TYPE {
+			for _, spec := range gd.Specs {
+				if err := r.invariant(gd, spec.(*ast.TypeSpec)); err != nil {
 					return nil, err
 				}
-				if strings.Contains(stmt, "schedtest_Held(") || strings.Contains(stmt, "schedtest_RHeld(") {
-					return nil, fmt.Errorf("%s: an invariant has no current actor to ask Held or RHeld about", fs.Position(cm.Slash))
-				}
-				body.WriteString(stmt)
-			}
-			if body.Len() > 0 {
-				fmt.Fprintf(&appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, invariantMethod, body.String())
 			}
 		}
 	}
 	var orders strings.Builder
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
-			kind := contractKind(cm)
-			if kind == "lockorder" {
+			switch kind := contractKind(cm); kind {
+			case "lockorder":
 				for _, decl := range file.Decls {
 					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Pos() <= cm.Slash && cm.Slash < fn.End() {
-						return nil, fmt.Errorf("%s: schedtest:lockorder belongs at package level", fs.Position(cm.Slash))
+						return nil, fmt.Errorf("%s: schedtest:lockorder belongs at package level", c.fs.Position(cm.Slash))
 					}
 				}
 				calls, err := c.lockOrder(cm)
@@ -352,73 +159,310 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 					return nil, err
 				}
 				orders.WriteString(calls)
-				continue
-			}
-			if !attached[cm] && kind == "invariant" {
-				return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", fs.Position(cm.Slash))
-			}
-			if !attached[cm] && (kind == "requires" || kind == "ensures") {
-				return nil, fmt.Errorf("%s: schedtest:%s belongs in the doc comment of a function", fs.Position(cm.Slash), kind)
-			}
-			if kind != "assert" {
-				continue
-			}
-			place, err := c.assertPlace(fs, tf, file, src, cm)
-			if err != nil {
-				return nil, err
-			}
-			// old values in an assert are saved in locals, right after the
-			// lock the function holds at the assert or else on entry.
-			var lock ast.Stmt
-			found := false
-			old := func(src, code string, pos token.Pos) (string, error) {
-				if !found {
-					found = true
-					if lock, err = c.heldLock(place, cm.Slash); err != nil {
-						return "", err
-					}
+			case "invariant":
+				if !r.attached[cm] {
+					return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", c.fs.Position(cm.Slash))
 				}
-				at0, scope := place.body.Lbrace+1, place.body.Lbrace
-				if lock != nil {
-					at0, scope = lock.End(), lock.End()
+			case "requires", "ensures":
+				if !r.attached[cm] {
+					return nil, fmt.Errorf("%s: schedtest:%s belongs in the doc comment of a function", c.fs.Position(cm.Slash), kind)
 				}
-				if _, err := c.oldType(src, pos, scope); err != nil {
-					return "", err
+			case "assert":
+				if err := r.assert(cm); err != nil {
+					return nil, err
 				}
-				c.olds++
-				name := fmt.Sprintf("schedtest_old%d", c.olds)
-				began := fmt.Sprintf("schedtest_began%d", c.olds)
-				text := began + " := schedtest_contractBegin(); " + name + " := " + at(pos) + code + "; schedtest_contractEnd(" + began + ");" + at(at0)
-				if lock != nil {
-					text = ";" + text
-				}
-				inserts = append(inserts, insertion{tf.Offset(at0), 0, text})
-				return name, nil
 			}
-			stmt, _, err := check(cm, "assert", contractName(place.fn), cm.Slash, old)
-			if err != nil {
-				return nil, err
-			}
-			inserts = append(inserts, insertion{tf.Offset(cm.Slash), len(cm.Text), stmt})
 		}
 	}
-
 	if orders.Len() > 0 {
 		// Nothing calls this function. Analysis reads the declared order
 		// from the constant arguments of its calls.
 		c.count++
-		fmt.Fprintf(&appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
+		fmt.Fprintf(&r.appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
 	}
-	slices.SortFunc(inserts, func(a, b insertion) int { return b.offset - a.offset })
+	slices.SortFunc(r.inserts, func(a, b insertion) int { return b.offset - a.offset })
 	out := slices.Clone(src)
-	for _, in := range inserts {
+	for _, in := range r.inserts {
 		out = slices.Replace(out, in.offset, in.offset+in.cut, []byte(in.text)...)
 	}
 	if !c.stubs {
 		c.stubs = true
-		appended.WriteString(contractStubs)
+		r.appended.WriteString(contractStubs)
 	}
-	return append(out, appended.String()...), nil
+	return append(out, r.appended.String()...), nil
+}
+
+// at returns a line directive that places the code after it at p.
+func (r *fileContracts) at(p token.Pos) string {
+	pos := r.fs.Position(p)
+	if pos.Column == 0 {
+		// A //line comment without a column hides it.
+		return fmt.Sprintf("/*line %s:%d*/", pos.Filename, pos.Line)
+	}
+	return fmt.Sprintf("/*line %s:%d:%d*/", pos.Filename, pos.Line, pos.Column)
+}
+
+// text returns the source of n.
+func (r *fileContracts) text(n ast.Node) string {
+	return string(r.src[r.tf.Offset(n.Pos()):r.tf.Offset(n.End())])
+}
+
+// check turns the contract in cm into a statement that fails the run when
+// it does not hold, and returns its expression too. name is the function
+// or type that failures report, and scope is a position inside it.
+func (r *fileContracts) check(cm *ast.Comment, kind, name string, scope token.Pos, old oldFunc) (string, ast.Expr, error) {
+	_, expr, _ := gosource.Directive(cm.Text)
+	prefix := len("//schedtest:" + kind)
+	start := cm.Slash + token.Pos(prefix+strings.Index(cm.Text[prefix:], expr))
+	parsed, err := parser.ParseExpr(expr)
+	if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
+		return "", nil, fmt.Errorf("%s: %s: %s", r.fs.Position(start+token.Pos(list[0].Pos.Column-1)), kind, list[0].Msg)
+	} else if err != nil {
+		return "", nil, fmt.Errorf("%s: %s: %v", r.fs.Position(start), kind, err)
+	}
+	// ParseExpr skips a comment after the expression, which would
+	// hide the code generated after it.
+	expr = expr[:parsed.End()-1]
+	pos := r.fs.Position(cm.Slash)
+	msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, expr)
+	code, err := r.code(expr, parsed, start, scope, r.at, old)
+	if err != nil {
+		return "", nil, err
+	}
+	if kind != "invariant" {
+		msg = kind + " failed at " + msg
+	}
+	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t);", r.at(cm.Slash), r.at(start), code, strconv.Quote(msg), kind == "requires")
+	if kind == "requires" || kind == "assert" {
+		stmt = fmt.Sprintf("%sif schedtest_contractBegin() { %s };", r.at(cm.Slash), stmt)
+	}
+	return stmt, parsed, nil
+}
+
+// function rewrites the requires and ensures directives of fn into code
+// at the start of its body.
+func (r *fileContracts) function(fn *ast.FuncDecl) error {
+	var requires, ensures []*ast.Comment
+	for _, cm := range fn.Doc.List {
+		switch contractKind(cm) {
+		case "requires":
+			requires = append(requires, cm)
+		case "ensures":
+			ensures = append(ensures, cm)
+		case "assert":
+			return fmt.Errorf("%s: schedtest:assert belongs inside a function body", r.fs.Position(cm.Slash))
+		case "invariant":
+			return fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", r.fs.Position(cm.Slash))
+		default:
+			continue
+		}
+		r.attached[cm] = true
+	}
+	if len(requires)+len(ensures) == 0 {
+		return nil
+	}
+	if fn.Body == nil {
+		return fmt.Errorf("%s: contract on %s, which has no body", r.fs.Position(fn.Pos()), fn.Name.Name)
+	}
+	name := contractName(fn)
+	recvName := ""
+	if fn.Recv != nil {
+		if names := fn.Recv.List[0].Names; len(names) > 0 && names[0].Name != "_" {
+			recvName = names[0].Name
+		} else if len(ensures) > 0 {
+			return fmt.Errorf("%s: name the receiver of %s to use ensures", r.fs.Position(fn.Pos()), name)
+		}
+	}
+	var body strings.Builder
+	for _, cm := range requires {
+		stmt, _, err := r.check(cm, "requires", name, fn.Body.Lbrace, nil)
+		if err != nil {
+			return err
+		}
+		body.WriteString(stmt)
+	}
+	for _, cm := range ensures {
+		stmt, err := r.ensures(fn, cm, name, recvName)
+		if err != nil {
+			return err
+		}
+		body.WriteString(stmt)
+	}
+	lbrace := fn.Body.Lbrace + 1
+	r.inserts = append(r.inserts, insertion{r.tf.Offset(lbrace), 0, body.String() + r.at(lbrace)})
+	return nil
+}
+
+// ensures turns an ensures directive into a deferred method or function
+// that the caller registers first, so it runs after every other deferred
+// call. It gets the parameters at entry and pointers to the results it
+// names. recvName is the name of the receiver, if any.
+func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvName string) (string, error) {
+	// old values become arguments of the deferred call, which Go
+	// evaluates at the defer, on entry.
+	var oldParams, oldArgs []string
+	old := func(src, code string, pos token.Pos) (string, error) {
+		t, err := r.oldType(src, pos, fn.Body.Lbrace)
+		if err != nil {
+			return "", err
+		}
+		missing := ""
+		spelled := types.TypeString(t, r.qualifier(r.file, &missing))
+		if missing != "" {
+			return "", fmt.Errorf("%s: old(%s) has a type from %s, which this file does not import", r.fs.Position(pos), src, missing)
+		}
+		r.olds++
+		name := fmt.Sprintf("schedtest_old%d", r.olds)
+		oldParams = append(oldParams, name+" "+spelled)
+		oldArgs = append(oldArgs, r.at(pos)+code)
+		return name, nil
+	}
+	stmt, expr, err := r.check(cm, "ensures", name, fn.Body.Lbrace, old)
+	if err != nil {
+		return "", err
+	}
+	if err := r.unguarded(fn, cm); err != nil {
+		return "", err
+	}
+	mentioned := map[string]bool{}
+	ast.Inspect(expr, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok {
+			mentioned[id.Name] = true
+		}
+		return true
+	})
+	var params, args, loads []string
+	for _, field := range fn.Type.Params.List {
+		typ := field.Type
+		typText := r.text(typ)
+		if ell, ok := typ.(*ast.Ellipsis); ok {
+			typText = "[]" + r.text(ell.Elt)
+		}
+		for _, id := range field.Names {
+			if id.Name == "_" {
+				continue
+			}
+			params = append(params, id.Name+" "+typText)
+			args = append(args, id.Name)
+		}
+	}
+	if fn.Type.Results != nil {
+		for _, field := range fn.Type.Results.List {
+			for _, id := range field.Names {
+				if id.Name == "_" || !mentioned[id.Name] {
+					continue
+				}
+				params = append(params, id.Name+" *"+r.text(field.Type))
+				args = append(args, "&"+id.Name)
+				loads = append(loads, fmt.Sprintf("%[1]s := *%[1]s; _ = %[1]s;", id.Name))
+			}
+		}
+	}
+	params, args = append(params, oldParams...), append(args, oldArgs...)
+	r.count++
+	gen := fmt.Sprintf("schedtest_ensures%d", r.count)
+	typeParams, typeArgs := "", ""
+	if fn.Type.TypeParams != nil {
+		typeParams = r.text(fn.Type.TypeParams)
+		var names []string
+		for _, field := range fn.Type.TypeParams.List {
+			for _, id := range field.Names {
+				names = append(names, id.Name)
+			}
+		}
+		typeArgs = "[" + strings.Join(names, ", ") + "]"
+	}
+	recv, callee := "", gen+typeArgs
+	if fn.Recv != nil {
+		recv = "(" + recvName + " " + r.text(fn.Recv.List[0].Type) + ") "
+		callee = recvName + "." + gen
+	}
+	fmt.Fprintf(&r.appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin() { return }\n\t{ %s %s }\n}\n",
+		recv, gen, typeParams, strings.Join(params, ", "), strings.Join(loads, " "), stmt)
+	register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
+	if len(oldArgs) > 0 {
+		register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd(true) };"
+	}
+	return register, nil
+}
+
+// invariant adds a method that checks the invariant directives of a type.
+func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
+	doc := ts.Doc
+	if doc == nil && !gd.Lparen.IsValid() {
+		doc = gd.Doc
+	}
+	if doc == nil {
+		return nil
+	}
+	first, _ := utf8.DecodeRuneInString(ts.Name.Name)
+	recv := string(unicode.ToLower(first))
+	var body strings.Builder
+	for _, cm := range doc.List {
+		if contractKind(cm) != "invariant" {
+			continue
+		}
+		r.attached[cm] = true
+		if ts.TypeParams != nil {
+			return fmt.Errorf("%s: invariants of generic types are not supported yet", r.fs.Position(cm.Slash))
+		}
+		r.recv = [2]string{recv, "(*" + ts.Name.Name + ")(nil)"}
+		stmt, _, err := r.check(cm, "invariant", ts.Name.Name, ts.Pos(), nil)
+		r.recv = [2]string{}
+		if err != nil {
+			return err
+		}
+		if strings.Contains(stmt, "schedtest_Held(") || strings.Contains(stmt, "schedtest_RHeld(") {
+			return fmt.Errorf("%s: an invariant has no current actor to ask Held or RHeld about", r.fs.Position(cm.Slash))
+		}
+		body.WriteString(stmt)
+	}
+	if body.Len() > 0 {
+		fmt.Fprintf(&r.appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, invariantMethod, body.String())
+	}
+	return nil
+}
+
+// assert replaces an assert comment with its check.
+func (r *fileContracts) assert(cm *ast.Comment) error {
+	place, err := r.assertPlace(r.fs, r.tf, r.file, r.src, cm)
+	if err != nil {
+		return err
+	}
+	// old values in an assert are saved in locals, right after the
+	// lock the function holds at the assert or else on entry.
+	var lock ast.Stmt
+	found := false
+	old := func(src, code string, pos token.Pos) (string, error) {
+		if !found {
+			found = true
+			if lock, err = r.heldLock(place, cm.Slash); err != nil {
+				return "", err
+			}
+		}
+		at0, scope := place.body.Lbrace+1, place.body.Lbrace
+		if lock != nil {
+			at0, scope = lock.End(), lock.End()
+		}
+		if _, err := r.oldType(src, pos, scope); err != nil {
+			return "", err
+		}
+		r.olds++
+		name := fmt.Sprintf("schedtest_old%d", r.olds)
+		began := fmt.Sprintf("schedtest_began%d", r.olds)
+		text := began + " := schedtest_contractBegin(); " + name + " := " + r.at(pos) + code + "; schedtest_contractEnd(" + began + ");" + r.at(at0)
+		if lock != nil {
+			text = ";" + text
+		}
+		r.inserts = append(r.inserts, insertion{r.tf.Offset(at0), 0, text})
+		return name, nil
+	}
+	stmt, _, err := r.check(cm, "assert", contractName(place.fn), cm.Slash, old)
+	if err != nil {
+		return err
+	}
+	r.inserts = append(r.inserts, insertion{r.tf.Offset(cm.Slash), len(cm.Text), stmt})
+	return nil
 }
 
 // oldFunc arranges for the value of x to be saved for one old(x) in a
