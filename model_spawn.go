@@ -39,6 +39,9 @@ func (v *Executor) spawn(fn int64, args []int64, join int64) {
 	if v.check || v.probe {
 		panic("go in " + v.readOnly())
 	}
+	if fn == 0 {
+		panic("go of nil func value")
+	}
 	t := thread{gate: "go", variants: 1, join: join}
 	child := Executor{image: v.image, t: &t}
 	child.invoke(fn, args...)

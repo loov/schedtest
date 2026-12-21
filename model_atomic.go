@@ -70,13 +70,23 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 		return old, false
 	}
 	if strings.HasSuffix(name, "Value") {
+		verb := "store"
+		switch name {
+		case "atomic.SwapValue":
+			verb = "swap"
+		case "atomic.CompareAndSwapValue":
+			verb = "compare and swap"
+		}
 		newValue := a[len(a)-1]
 		if newValue == 0 {
-			panic("nil store into atomic.Value")
+			panic(libraryPanic("sync/atomic: " + verb + " of nil value into Value"))
 		}
 		typ := v.dynamicType(newValue)
-		if (old != 0 && !types.Identical(v.dynamicType(old), typ)) || (len(a) == 3 && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ)) {
-			panic("inconsistent atomic.Value types")
+		if len(a) == 3 && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ) {
+			panic(libraryPanic("sync/atomic: compare and swap of inconsistently typed values"))
+		}
+		if old != 0 && !types.Identical(v.dynamicType(old), typ) {
+			panic(libraryPanic("sync/atomic: " + verb + " of inconsistently typed value into Value"))
 		}
 	}
 	x := a[1]

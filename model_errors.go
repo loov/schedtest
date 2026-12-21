@@ -45,7 +45,7 @@ func (v *Executor) errorText(x int64) string {
 	case osDeadlineExceeded:
 		return "i/o timeout"
 	case 0:
-		panic("nil error")
+		panic(limitation("internal error: text of a nil error"))
 	}
 	if kindOf(x) == wordError {
 		a := errorTag - x
@@ -190,17 +190,20 @@ func (v *Executor) joinErrors(args []ssa.Value) int64 {
 // asTarget checks an errors.As target and returns the address it points
 // to and the type of that variable.
 func (v *Executor) asTarget(target int64) (int64, types.Type) {
+	if target == 0 {
+		panic(libraryPanic("errors: target cannot be nil"))
+	}
 	if kindOf(target) != wordBox {
-		panic("errors.As requires a pointer")
+		panic(libraryPanic("errors: target must be a non-nil pointer"))
 	}
 	box := v.values[-stackBase-target]
 	ptr, ok := v.tables[box[0]-1].typ.Underlying().(*types.Pointer)
 	if !ok || box[1] == 0 {
-		panic("errors.As requires a non-nil pointer")
+		panic(libraryPanic("errors: target must be a non-nil pointer"))
 	}
 	t := ptr.Elem()
 	if !types.IsInterface(t) && !types.Implements(t, stringError.(*types.Interface)) {
-		panic("invalid errors.As target")
+		panic(libraryPanic("errors: *target must be interface or implement error"))
 	}
 	return box[1], t
 }

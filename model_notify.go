@@ -22,7 +22,7 @@ func (v *Executor) channelTimer(name string, d int64) int64 {
 			if name == "time.Tick" {
 				return 0
 			}
-			panic("non-positive ticker interval")
+			panic(libraryPanic("non-positive interval for NewTicker"))
 		}
 		tm.period = d
 	}
@@ -35,16 +35,18 @@ func (v *Executor) channelTimer(name string, d int64) int64 {
 	return h
 }
 
-// findTimer locates the timer associated with a Go timer handle.
+// findTimer locates the timer associated with a Go timer handle, or nil
+// for a zero Timer or Ticker.
 func (v *Executor) findTimer(handle int64) *timer {
-	if handle != 0 {
-		for i := range v.timers {
-			if v.timers[i].handle == handle {
-				return &v.timers[i]
-			}
+	if handle == 0 {
+		panic(nilDereference)
+	}
+	for i := range v.timers {
+		if v.timers[i].handle == handle {
+			return &v.timers[i]
 		}
 	}
-	panic("uninitialized timer")
+	return nil
 }
 
 // timerChannel reports whether a timer owns the channel's pending delivery.
@@ -85,8 +87,14 @@ const stopCallback int64 = -1
 // loop grows every later state. Stop functions that hold a handle instead
 // would let collection drop them.
 func (v *Executor) afterContext(ctx, fn int64) int64 {
-	if ctx == 0 || fn == 0 || v.check {
-		panic("invalid context.AfterFunc")
+	if v.check {
+		panic("context.AfterFunc in invariant")
+	}
+	if ctx == 0 {
+		panic(nilDereference)
+	}
+	if fn == 0 {
+		panic("nil context.AfterFunc callback")
 	}
 	ctx = v.cancelSource(ctx)
 	v.timers = append(v.timers, timer{ctx: ctx, callback: fn})

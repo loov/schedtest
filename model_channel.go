@@ -13,8 +13,11 @@ import (
 // avoid the shift, but equal contents at different offsets would stop
 // merging unless the state key normalized them.
 func (v *Executor) channel(capacity int64, elem types.Type) int64 {
-	if capacity < 0 || capacity > maxWords-3 {
-		panic("invalid channel capacity")
+	if capacity < 0 {
+		panic(runtimeError("makechan: size out of range"))
+	}
+	if capacity > maxWords-3 {
+		panic(limitation("channel capacity exceeds model allocation limit"))
 	}
 	addr := v.backingStore(3+capacity, queueStorage, elem)
 	v.Store(addr, capacity)
@@ -79,7 +82,7 @@ func (v *Executor) endpoints(dst []endpoint) ([]endpoint, bool) {
 		}
 		return dst, !i.Blocking
 	}
-	panic("expected channel operation")
+	panic(limitation("internal error: expected channel operation"))
 }
 
 func (s *image) parked(t *thread) *Executor {

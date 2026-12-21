@@ -1,7 +1,10 @@
 package modeltest
 
 import (
+	"context"
+	"errors"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +23,34 @@ func (r *recoverer) stop() { r.got = recover() }
 type embedsRecoverer struct{ *recoverer }
 
 type stopper interface{ stop() }
+
+// recoveredText runs f and returns the text it panicked with. Go panics with a
+// runtime.Error or, in the standard library, with a string.
+func recoveredText(f func()) (text string) {
+	defer func() {
+		switch r := recover().(type) {
+		case runtime.Error:
+			text = "runtime " + r.Error()
+		case string:
+			text = r
+		}
+	}()
+	f()
+	return "no panic"
+}
+
+type valueError struct{ text string }
+
+func (e valueError) Error() string { return e.text }
+
+// panicProgram fails the actor when f does not panic with want.
+func panicProgram(a *schedtest.Actor, want string, f func()) {
+	if got := recoveredText(f); got != want {
+		a.Fatalf("want %q, got %q", want, got)
+	}
+}
+
+const nilText = "runtime runtime error: invalid memory address or nil pointer dereference"
 
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
@@ -188,6 +219,115 @@ func TestGoBehavior(t *testing.T) {
 					f()
 				}()
 				panic("x")
+			})
+		}},
+		{name: "recover nil function call", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, nilText, func() { var f func(); f() })
+			})
+		}},
+		{name: "recover nil interface call", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, nilText, func() { var err error; _ = err.Error() })
+			})
+		}},
+		{name: "recover nil array index", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, nilText, func() { var p *[3]int; i := a.Choose("i", 2); p[i] = 1 })
+			})
+		}},
+		{name: "recover nil array slice", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, nilText, func() { var p *[3]int; xs := p[:]; a.Fatalf("%d", len(xs)) })
+			})
+		}},
+		{name: "recover nil lock", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, nilText, func() { var mu *sync.Mutex; mu.Lock() })
+				panicProgram(a, nilText, func() { var mu *sync.RWMutex; mu.RLock() })
+				panicProgram(a, nilText, func() { var c *sync.Cond; c.Broadcast() })
+			})
+		}},
+		{name: "recover nil cancel function", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, nilText, func() { var cancel context.CancelFunc; cancel() })
+			})
+		}},
+		{name: "recover value method on nil pointer", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if !safely(func() { var p *valueError; var err error = p; _ = err.Error() }) {
+					a.Fatal("Error did not panic")
+				}
+			})
+		}},
+		{name: "recover negative channel capacity", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, "runtime makechan: size out of range", func() { n := -a.Choose("n", 1) - 1; _ = make(chan int, n) })
+			})
+		}},
+		{name: "recover negative WaitGroup counter", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, "sync: negative WaitGroup counter", func() { var wg sync.WaitGroup; wg.Done() })
+			})
+		}},
+		{name: "recover atomic.Value misuse", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var v atomic.Value
+				panicProgram(a, "sync/atomic: store of nil value into Value", func() { v.Store(nil) })
+				panicProgram(a, "sync/atomic: compare and swap of inconsistently typed values", func() { v.CompareAndSwap(1, "x") })
+				v.Store(1)
+				panicProgram(a, "sync/atomic: store of inconsistently typed value into Value", func() { v.Store("x") })
+				panicProgram(a, "sync/atomic: swap of inconsistently typed value into Value", func() { v.Swap("x") })
+			})
+		}},
+		{name: "recover negative counts", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				n := -a.Choose("n", 1) - 1
+				panicProgram(a, "cannot be negative", func() { _ = slices.Grow([]int{1}, n) })
+				panicProgram(a, "strings: negative Repeat count", func() { _ = strings.Repeat("x", n) })
+			})
+		}},
+		{name: "recover ticker misuse", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, "non-positive interval for NewTicker", func() { time.NewTicker(0) })
+				tick := time.NewTicker(time.Hour)
+				panicProgram(a, "non-positive interval for Ticker.Reset", func() { tick.Reset(0) })
+				tick.Stop()
+				panicProgram(a, "time: Stop called on uninitialized Timer", func() { new(time.Timer).Stop() })
+				new(time.Ticker).Stop()
+			})
+		}},
+		{name: "recover errors.As target checks", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				err := errors.New("x")
+				var target any
+				panicProgram(a, "errors: target cannot be nil", func() { errors.As(err, target) })
+				panicProgram(a, "errors: target must be a non-nil pointer", func() { target = 1; errors.As(err, target) })
+				panicProgram(a, "errors: *target must be interface or implement error", func() { target = new(int); errors.As(err, target) })
+			})
+		}},
+		{name: "recover context argument checks", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var parent context.Context
+				panicProgram(a, "cannot create context from nil parent", func() { _, cancel := context.WithCancel(parent); cancel() })
+				panicProgram(a, "cannot create context from nil parent", func() { _ = context.WithValue(parent, nil, 1) })
+				var key any
+				panicProgram(a, "nil key", func() { _ = context.WithValue(context.Background(), key, 1) })
+				panicProgram(a, "key is not comparable", func() { key = []int{1}; _ = context.WithValue(context.Background(), key, 1) })
+			})
+		}},
+		{name: "recover runtime error only in an interface method", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				r := &recoverer{}
+				var s stopper = r
+				func() {
+					defer s.stop()
+					xs := []int{}
+					xs[a.Choose("i", 1)]++
+				}()
+				if _, ok := r.got.(runtime.Error); !ok {
+					a.Fatal("missed the panic")
+				}
 			})
 		}},
 	} {

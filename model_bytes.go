@@ -32,9 +32,12 @@ func (v *Executor) bytes(text string) int64 {
 func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	base := v.eval(x)
 	if n < 0 {
-		panic("negative unsafe.Slice length")
+		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))
 	}
-	if base == 0 && n == 0 {
+	if base == 0 {
+		if n > 0 {
+			panic(runtimeError("runtime error: unsafe.Slice: ptr is nil and len is not zero"))
+		}
 		return 0
 	}
 	if base == -1 && n == 0 {
@@ -58,7 +61,7 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 		}
 		size := width(elem)
 		if (base-obj.base)%size != 0 {
-			panic("unsafe.Slice pointer is not at an element boundary")
+			panic(limitation("unsafe.Slice pointer is not at an element boundary"))
 		}
 		if n > (obj.base+obj.size-base)/size {
 			panic(fmt.Sprintf("unsafe.Slice length %d runs past the end of the allocation", n))

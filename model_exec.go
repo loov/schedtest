@@ -83,7 +83,7 @@ func (v *Executor) push(f *function, captures, args []int64) {
 		panic(limitation(fmt.Sprintf("call depth exceeds %d frames", maxCallDepth)))
 	}
 	if len(captures)+len(args) != len(f.fn.Params)+len(f.fn.FreeVars) {
-		panic("invalid argument count for " + f.fn.String())
+		panic(limitation("internal error: invalid argument count for " + f.fn.String()))
 	}
 	regs := v.work.regs(len(v.t.frames), len(f.slots))
 	copy(regs, captures)
@@ -98,7 +98,7 @@ func (v *Executor) push(f *function, captures, args []int64) {
 // arguments.
 func (v *Executor) invoke(fn int64, args ...int64) {
 	if fn == 0 {
-		panic("nil function")
+		panic(nilDereference)
 	}
 	closure := v.values[fn]
 	v.push(v.list[closure[0]], closure[1:], args)
@@ -164,7 +164,7 @@ func (v *Executor) eval(x ssa.Value) int64 {
 	// use the function-wide register map.
 	i, ok := f.slots[x]
 	if !ok {
-		panic("unknown operand " + x.String())
+		panic(limitation("internal error: unknown operand " + x.String()))
 	}
 	return f.regs[i]
 }
@@ -402,8 +402,8 @@ func (s *image) limit(msg string) {
 // host runtime errors from the interpreter are recorded with limit. Call
 // it directly with defer.
 //
-// With a non-nil unwound, a runtime error that Go lets a deferred
-// function recover starts unwinding the top frame instead, and
+// With a non-nil unwound, a panic that Go lets a deferred function
+// recover starts unwinding the top frame instead, and
 // recoverFailure sets *unwound.
 func (v *Executor) recoverFailure(unwound *bool) {
 	e := recover()
@@ -411,13 +411,13 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		return
 	}
 	site := v.t.site()
-	if msg, ok := recoverable(e); ok {
+	if msg, table, ok := v.recoverable(e); ok {
 		// Integer operators and math/bits run on the host and panic as
 		// Go would, like the runtime errors of the interpreter.
 		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.contract == 0 || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
-			f.panicValue = -stackBase - v.pack(v.runtimeError, v.str(msg))
+			f.panicValue = -stackBase - v.pack(table, v.str(msg))
 			*unwound = true
 			return
 		}
@@ -552,7 +552,7 @@ frames:
 				case arrayAddress:
 					base := f.operand(op.x)
 					if base == 0 {
-						panic("nil array")
+						panic(nilDereference)
 					}
 					shape := f.arrays[op.aux]
 					j := f.operand(op.y)
@@ -1073,7 +1073,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		t, ok := i.X.Type().Underlying().(*types.Array)
 		if !ok {
-			panic("expected array")
+			panic(limitation("internal error: expected array"))
 		}
 		j := v.eval(i.Index)
 		if j < 0 || j >= t.Len() {
@@ -1139,7 +1139,7 @@ func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
 	case *types.Pointer:
 		arr := t.Elem().Underlying().(*types.Array)
 		if id == 0 {
-			panic("nil array")
+			panic(nilDereference)
 		}
 		return id, arr.Len(), arr.Len(), width(arr.Elem())
 	case *types.Slice:
@@ -1150,5 +1150,5 @@ func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
 		d := v.values[id]
 		return d[0], d[1], d[2], size
 	}
-	panic("expected slice or pointer to array")
+	panic(limitation("internal error: expected slice or pointer to array"))
 }

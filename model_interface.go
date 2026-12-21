@@ -204,7 +204,7 @@ func (v *Executor) dynamicType(x int64) types.Type {
 	case wordContext:
 		return v.contextType
 	}
-	panic("missing dynamic type")
+	panic(limitation("internal error: missing dynamic type"))
 }
 
 // lockerBox boxes a sync.Locker word that holds a *sync.Mutex address.
@@ -317,7 +317,7 @@ func (v *Executor) builtinError(x int64) bool {
 func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	x := v.lockerBox(c.Value.Type(), v.eval(c.Value))
 	if x == 0 {
-		panic("nil receiver for " + c.Method.Name())
+		panic(nilDereference)
 	}
 	if kindOf(x) != wordBox {
 		if v.builtinError(x) {
@@ -328,7 +328,7 @@ func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	box := v.values[-stackBase-x]
 	fn := v.tables[box[0]-1].methods[c.Method.Id()]
 	if fn == nil {
-		panic("missing method " + c.Method.Name())
+		panic(limitation("internal error: missing method " + c.Method.Name()))
 	}
 	return v.pack(v.function(fn).id), v.arguments([]int64{box[1]}, c.Args)
 }
