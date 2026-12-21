@@ -426,7 +426,7 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 
 // assert replaces an assert comment with its check.
 func (r *fileContracts) assert(cm *ast.Comment) error {
-	place, err := r.assertPlace(r.fs, r.tf, r.file, r.src, cm)
+	place, err := r.assertPlace(cm)
 	if err != nil {
 		return err
 	}
@@ -701,20 +701,20 @@ type level struct {
 // can, and locates it. The comment must be alone on its line, between two
 // statements of a block or case clause, and not after a statement that
 // control never gets past, where it could never run.
-func (c *contracts) assertPlace(fs *token.FileSet, tf *token.File, file *ast.File, src []byte, cm *ast.Comment) (place, error) {
+func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 	pos := cm.Slash
 	var p place
-	for _, decl := range file.Decls {
+	for _, decl := range r.file.Decls {
 		if d, ok := decl.(*ast.FuncDecl); ok && d.Body != nil && d.Body.Lbrace < pos && pos < d.Body.Rbrace {
 			p.fn, p.body = d, d.Body
 		}
 	}
 	if p.fn == nil {
-		return p, fmt.Errorf("%s: schedtest:assert belongs inside a function body", fs.Position(pos))
+		return p, fmt.Errorf("%s: schedtest:assert belongs inside a function body", r.fs.Position(pos))
 	}
-	line := tf.LineStart(tf.PositionFor(pos, false).Line)
-	if len(bytes.TrimSpace(src[tf.Offset(line):tf.Offset(pos)])) != 0 {
-		return p, fmt.Errorf("%s: schedtest:assert must be on its own line", fs.Position(pos))
+	line := r.tf.LineStart(r.tf.PositionFor(pos, false).Line)
+	if len(bytes.TrimSpace(r.src[r.tf.Offset(line):r.tf.Offset(pos)])) != 0 {
+		return p, fmt.Errorf("%s: schedtest:assert must be on its own line", r.fs.Position(pos))
 	}
 	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
 		if n == nil || pos < n.Pos() || n.End() <= pos {
@@ -757,12 +757,12 @@ func (c *contracts) assertPlace(fs *token.FileSet, tf *token.File, file *ast.Fil
 		switch list[0].(type) {
 		case *ast.CaseClause, *ast.CommClause:
 			// Before the first clause of a switch or select.
-			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", fs.Position(pos))
+			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", r.fs.Position(pos))
 		}
 	}
 	for _, stmt := range list {
 		if stmt.Pos() < pos && pos < stmt.End() {
-			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", fs.Position(pos))
+			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", r.fs.Position(pos))
 		}
 	}
 	for _, l := range p.levels {
@@ -771,14 +771,14 @@ func (c *contracts) assertPlace(fs *token.FileSet, tf *token.File, file *ast.Fil
 		if before < 0 {
 			before = len(list)
 		}
-		switch stop := c.stop(list[:before]).(type) {
+		switch stop := r.stop(list[:before]).(type) {
 		case nil:
 		case *ast.ReturnStmt:
-			return p, fmt.Errorf("%s: schedtest:assert after return never runs", fs.Position(pos))
+			return p, fmt.Errorf("%s: schedtest:assert after return never runs", r.fs.Position(pos))
 		case *ast.BranchStmt:
-			return p, fmt.Errorf("%s: schedtest:assert after %s never runs", fs.Position(pos), stop.Tok)
+			return p, fmt.Errorf("%s: schedtest:assert after %s never runs", r.fs.Position(pos), stop.Tok)
 		default:
-			return p, fmt.Errorf("%s: schedtest:assert never runs, because control does not get past the statement at %s", fs.Position(pos), fs.Position(stop.Pos()))
+			return p, fmt.Errorf("%s: schedtest:assert never runs, because control does not get past the statement at %s", r.fs.Position(pos), r.fs.Position(stop.Pos()))
 		}
 	}
 	return p, nil
