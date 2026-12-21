@@ -119,3 +119,21 @@ func TestCheckpointWideHits(t *testing.T) {
 		t.Fatal(cp.data.Hits)
 	}
 }
+
+// TestCheckpointStorageLimitCoverage checks that a goal reached before
+// MaxBytes stopped the search still counts after resuming.
+func TestCheckpointStorageLimitCoverage(t *testing.T) {
+	m := twoWriters()
+	m.goals = []goal[[2]int]{{"left first", func(s [2]int) bool { return s == [2]int{1, 0} }}}
+	var steps int64
+	resume := m.Resume
+	m.Resume = func(s [2]int, c Choice) [2]int { steps++; return resume(s, c) }
+	m.StorageBytes = func() int64 { return steps }
+	cp := &Checkpoint{ID: "storage"}
+	if _, err := m.Explore(Options{Checkpoint: cp, MaxBytes: 2}); !errors.Is(err, ErrStorageLimit) {
+		t.Fatal(err)
+	}
+	if st, err := m.Explore(Options{Checkpoint: cp, MaxBytes: 1 << 30}); err != nil || !st.Complete {
+		t.Fatal(st, err)
+	}
+}
