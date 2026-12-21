@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/types"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -38,6 +39,9 @@ type laneRefs struct {
 	// accepted marks the IDs of actors outside the group that keep no
 	// reference to a lane.
 	accepted []bool
+	// heaps marks the actors that passed the check in a state whose
+	// allocated objects refer to lanes.
+	heaps map[laneCheck]struct{}
 }
 
 // captured lists the setup data that workers reach through variables of their
@@ -62,6 +66,14 @@ type captured struct {
 // laneWord is a setup word and its value after setup.
 type laneWord struct{ addr, initial int64 }
 
+// laneCheck identifies what the references of an actor can reach. heap is the
+// ID that findMoving returned.
+type laneCheck struct {
+	actor actorKey
+	id    int
+	heap  int64
+}
+
 // manyLanes stands for a reference to several lanes but not all.
 const manyLanes = -1
 
@@ -73,6 +85,7 @@ type laneCell struct {
 	foreign bool  // initial refers to another lane
 	names   bool  // initial names a lane and no lane's key includes the word
 	clean   int64 // last shared value that passed the check
+	heap    int64 // ID from findMoving for clean
 	// kept and lost report whether clean still has and no longer has a
 	// reference from setup that names a lane. Only a map can do both.
 	kept, lost bool
@@ -592,7 +605,10 @@ func (s *image) findOwners() {
 func (s *image) checkLaneRefs() {
 	l := s.indexed
 	defer func() { l.moving = l.moving[:0] }()
-	moving := len(s.objects) > s.fixed && s.findMoving()
+	var heap int64
+	if len(s.objects) > s.fixed {
+		heap = s.findMoving()
+	}
 	for _, tm := range s.timers {
 		g := s.sharedRefs(func() string { return "a pending timer" })
 		g.closure(tm.callback)
@@ -607,7 +623,7 @@ func (s *image) checkLaneRefs() {
 			kept = kept || c.names
 			continue
 		}
-		if x != c.clean || moving {
+		if x != c.clean || heap != c.heap {
 			g := s.sharedRefs(func() string { return s.setupName(c.addr) })
 			if lane := l.readers[c.addr]; lane > 0 {
 				// The lane's key includes this word.
@@ -619,34 +635,49 @@ func (s *image) checkLaneRefs() {
 				g.word(c.kind, c.typ, x)
 				c.kept, c.lost = false, c.names
 			}
-			c.clean = x
+			c.clean, c.heap = x, heap
 		}
 		kept, lost = kept || c.kept, lost || c.lost
 	}
 	if kept && lost {
 		panic(laneError("the actors changed some of the references to single slots that setup stored and left others. Search without Symmetry"))
 	}
-	if !moving {
+	if heap == 0 {
 		return
 	}
 	// A lane can reach its slot through an object it allocated, such as a
 	// variable that a nested closure captures. Nothing else may refer to
 	// that object. Which objects those are differs between states, so the
-	// cached results for the actors do not apply.
+	// results for the actors hold only for the same heap ID.
 	for id := range s.actors {
-		t := s.actors[id].clone()
-		g := s.otherRefs(id)
-		if index := id - l.first; index >= 0 && index < l.n {
-			g = s.ownRefs(index)
-			slot := s.slotRefs(index)
+		index := id - l.first
+		if index >= 0 && index < l.n {
+			var g *collector
 			for _, c := range l.slotCells[index] {
-				if x := s.load(c.addr); !c.foreign || x != c.initial {
-					slot.word(c.kind, c.typ, x)
+				if x := s.load(c.addr); x != 0 && (!c.foreign || x != c.initial) {
+					if g == nil {
+						g = s.slotRefs(index)
+					}
+					g.word(c.kind, c.typ, x)
 				}
 			}
 		}
+		if len(s.actors[id].frames) == 0 {
+			continue
+		}
+		check := laneCheck{s.actors[id].key(), id, heap}
+		if _, ok := l.heaps[check]; ok {
+			continue
+		}
+		t := s.actors[id].clone()
+		g := s.otherRefs(id)
+		if index >= 0 && index < l.n {
+			g = s.ownRefs(index)
+		}
 		g.waits(&t)
 		g.continuation(&t)
+		l.heaps[check] = struct{}{}
+		s.retained += int64(reflect.TypeFor[laneCheck]().Size())
 	}
 }
 
@@ -749,9 +780,10 @@ func (s *image) namesLane(visit func(*collector)) bool {
 	return found
 }
 
-// findMoving sets moving for the dynamic objects of a state and reports
-// whether any of them refers to a lane.
-func (s *image) findMoving() bool {
+// findMoving sets moving for the dynamic objects of a state. It returns an ID
+// for the lanes and addresses of these objects, or zero if none of them refers
+// to a lane.
+func (s *image) findMoving() int64 {
 	l := s.indexed
 	objects := s.objects[s.fixed:]
 	l.moving = slices.Grow(l.moving[:0], len(objects))[:len(objects)]
@@ -784,7 +816,14 @@ func (s *image) findMoving() bool {
 			}
 		}
 	}
-	return found
+	if !found {
+		return 0
+	}
+	key := make([]int64, 0, 2*len(objects))
+	for i, obj := range objects {
+		key = append(key, obj.base, int64(l.moving[i]))
+	}
+	return s.pack(key...)
 }
 
 // otherActor returns the ID of an actor outside the group after checking

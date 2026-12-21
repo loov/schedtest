@@ -46,7 +46,7 @@ func (v *Executor) declareColumn(first int, base, n, size int64, elem types.Type
 	}
 	l := v.indexed
 	if l == nil {
-		l = &lanes{first: first, n: int(n), frames: map[[2]int64]int64{}, classes: map[string]ModelState{}}
+		l = &lanes{first: first, n: int(n), frames: map[[2]int64]int64{}, classes: map[string]ModelState{}, laneRefs: laneRefs{heaps: map[laneCheck]struct{}{}}}
 		v.indexed = l
 	}
 	if l.first != first || l.n != int(n) {

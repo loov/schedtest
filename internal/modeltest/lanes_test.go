@@ -640,3 +640,59 @@ func TestLanesRange(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// BenchmarkLanes measures an indexed symmetry search. The workers allocate
+// nothing, or an object that leads to no lane, or a closure that refers to
+// their own slot. Only the last one makes the search follow the references
+// of every actor.
+func BenchmarkLanes(b *testing.B) {
+	for _, kind := range []string{"fixed", "object", "closure"} {
+		b.Run(kind, func(b *testing.B) {
+			m, err := schedtest.CompileCase(kind, func(s *schedtest.Scenario, kind string) {
+				slots := make([]int, 4)
+				table := []*int{&slots[0], &slots[1], &slots[2], &slots[3]}
+				var total int
+				for id := range worker(4) {
+					s.Go("worker", func(a *schedtest.Actor) {
+						add := func() {}
+						var own *int
+						switch kind {
+						case "object":
+							own = new(int)
+						case "closure":
+							slot := &slots[id]
+							add = func() { *slot++ }
+						}
+						for range 3 {
+							a.Step("add")
+							add()
+							if own != nil {
+								*own++
+							}
+							slots[id]++
+							total++
+						}
+					})
+				}
+				s.Go("reader", func(a *schedtest.Actor) {
+					for range 3 {
+						a.Step("read")
+						if *table[0] > 100 {
+							panic("too many")
+						}
+					}
+				})
+				schedtest.Lanes(s, 0, slots)
+			})
+			if err != nil {
+				b.Fatal(err)
+			}
+			states := 0
+			for b.Loop() {
+				states = m.Search(b, schedtest.Options{Symmetry: true}).States
+			}
+			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(states*b.N), "ns/state")
+			b.ReportMetric(float64(states), "states")
+		})
+	}
+}
