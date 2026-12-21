@@ -251,6 +251,41 @@ func TestLaneReferences(t *testing.T) {
 	}
 }
 
+// TestLaneErrorNames checks that a lane error names the variable, field or
+// element that holds the reference as the source does.
+func TestLaneErrorNames(t *testing.T) {
+	type world struct {
+		owner  *int
+		table  []*int
+		byName map[string]*int
+	}
+	for _, want := range []string{"w.owner", "w.table[1]", "w.byName"} {
+		m, err := schedtest.CompileCase(want, func(s *schedtest.Scenario, kind string) {
+			slots := make([]int, 2)
+			w := &world{table: make([]*int, 2), byName: map[string]*int{}}
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) {
+					switch kind {
+					case "w.owner":
+						w.owner = &slots[id]
+					case "w.table[1]":
+						w.table[1] = &slots[id]
+					case "w.byName":
+						w.byName["a"] = &slots[id]
+					}
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "Lanes: "+want+" refers to") {
+			t.Errorf("want %s: %v", want, err)
+		}
+	}
+}
+
 // TestLaneClearedPointer checks a table of slots in which an actor clears one
 // pointer. The pointer that is left names one worker, although it still has
 // its value from setup. Symmetry used to miss the failure.

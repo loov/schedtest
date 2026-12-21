@@ -1,10 +1,12 @@
 package schedtest
 
 import (
+	"cmp"
 	"fmt"
 	"go/types"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // Symmetry sorts the lanes, so two states with a pair of lanes swapped share
@@ -606,7 +608,7 @@ func (s *image) checkLaneRefs() {
 			continue
 		}
 		if x != c.clean || moving {
-			g := s.sharedRefs(func() string { return s.resource(c.addr) })
+			g := s.sharedRefs(func() string { return s.setupName(c.addr) })
 			if lane := l.readers[c.addr]; lane > 0 {
 				// The lane's key includes this word.
 				g = s.slotRefs(lane - 1)
@@ -646,6 +648,63 @@ func (s *image) checkLaneRefs() {
 		g.waits(&t)
 		g.continuation(&t)
 	}
+}
+
+// setupName describes the setup word at addr in terms of the source: a
+// variable, or the fields and elements that lead to the word from one.
+func (s *image) setupName(addr int64) string {
+	if addr == s.contextRoot {
+		return "a context"
+	}
+	if name := s.setupPath(addr, map[int64]bool{}); name != "" {
+		return name
+	}
+	i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > addr }) - 1
+	if b, ok := s.objects[i].elem.(*backing); ok {
+		switch b.kind {
+		case mapStorage:
+			return "a map from setup"
+		case queueStorage:
+			return "a channel from setup"
+		}
+		return "a value from setup"
+	}
+	return "a " + types.TypeString(s.objects[i].elem, func(p *types.Package) string { return p.Name() }) + " from setup"
+}
+
+// setupPath returns the path to addr from a setup variable, or an empty
+// string. seen lists the objects on the path so far.
+func (s *image) setupPath(addr int64, seen map[int64]bool) string {
+	i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > addr }) - 1
+	obj := s.objects[i]
+	path, _ := s.word(obj, addr-obj.base)
+	switch label := s.labels[obj.base]; label {
+	case "", "complit", "new", "slicelit", "makeslice", "varargs":
+		// The compiler names these after the expression that makes them.
+		path = strings.TrimPrefix(path, cmp.Or(label, fmt.Sprintf("heap[%d]", obj.base)))
+	default:
+		return path
+	}
+	if _, ok := obj.elem.(*backing); ok {
+		path = ""
+	}
+	seen[obj.base] = true
+	for _, c := range s.indexed.sharedCells {
+		if from := s.objects[sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > c.addr })-1]; seen[from.base] {
+			continue
+		}
+		found := false
+		s.visiting(func(to, _ int64) int64 {
+			found = found || to == obj.base
+			return to
+		}).word(c.kind, c.typ, c.initial)
+		if found {
+			if parent := s.setupPath(c.addr, seen); parent != "" {
+				return parent + path
+			}
+		}
+	}
+	return ""
 }
 
 // checkMap checks the entries that map cell c did not have after setup.
