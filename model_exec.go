@@ -465,6 +465,9 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
 			f.panicValue = -stackBase - v.pack(table, v.str(msg))
+			// An instruction can panic before it reaches the gate that the
+			// actor resumes from. The deferred functions park on their own.
+			v.resuming = false
 			*unwound = true
 			return
 		}

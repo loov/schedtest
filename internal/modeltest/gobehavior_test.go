@@ -114,6 +114,44 @@ func TestNilPanic(t *testing.T) {
 	m.Search(t, schedtest.Options{})
 }
 
+// TestReplacedCondLock checks that the model refuses a program that gives a
+// Cond another lock during Wait. The native runner cannot run it, because
+// it does not schedule an actor that waits for a held mutex.
+func TestReplacedCondLock(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu, other sync.Mutex
+		c := sync.NewCond(&mu)
+		waiting, done := make(chan int), make(chan int)
+		s.Go("wait", func(a *schedtest.Actor) {
+			mu.Lock()
+			close(waiting)
+			c.Wait()
+			if !isClosed(done) {
+				a.Fatal("took the old lock")
+			}
+			c.L.Unlock()
+		})
+		s.Go("wake", func(a *schedtest.Actor) {
+			<-waiting
+			mu.Lock()
+			other.Lock()
+			c.L = &other
+			c.Broadcast()
+			mu.Unlock()
+			a.Step("hold")
+			close(done)
+			other.Unlock()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "L changed during Wait") {
+		t.Fatal(err)
+	}
+}
+
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
 // Go's behavior itself and calls Fatal when it sees anything else, so
@@ -170,6 +208,28 @@ func TestGoBehavior(t *testing.T) {
 				panicProgram(a, bounds+"[:-1:]", func() { _ = arr[:neg:3] })
 				panicProgram(a, bounds+"[-1::]", func() { _ = arr[neg:2:3] })
 				panicProgram(a, bounds+"[5:2:]", func() { _ = arr[five:2:3] })
+			})
+		}},
+		{name: "Cond.L cleared during Wait", setup: func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			c := sync.NewCond(&mu)
+			waiting := make(chan int)
+			s.Go("wait", func(a *schedtest.Actor) {
+				if got := recoveredText(func() {
+					mu.Lock()
+					close(waiting)
+					c.Wait()
+				}); got != nilText {
+					a.Fatal(got)
+				}
+				a.Step("after")
+			})
+			s.Go("wake", func(*schedtest.Actor) {
+				<-waiting
+				mu.Lock()
+				c.L = nil
+				c.Broadcast()
+				mu.Unlock()
 			})
 		}},
 		{name: "type names in panics", setup: func(s *schedtest.Scenario) {

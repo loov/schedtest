@@ -692,7 +692,7 @@ const condPark = "Cond.Wait"
 // boxedLock reports whether the Cond at addr has a Locker other than a
 // *sync.Mutex, which Wait must call through the interface.
 func (v *Executor) boxedLock(addr int64) bool {
-	return addr != 0 && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
+	return addr != 0 && !v.resuming && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
 }
 
 // conditionCode maps sync.Cond methods to opcodes and returns slow for other
@@ -731,6 +731,10 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 			panic(nilDereference)
 		}
 		if mu < 0 || mu >= v.size {
+		if v.resuming && (mu < 0 || v.Load(mu) != 0) {
+			// The actor waited for the lock that L held at the start.
+			panic(limitation("sync.Cond.L changed during Wait"))
+		}
 			panic(limitation("internal error: expected shared condition mutex"))
 		}
 		if v.park("reacquire", 1) {
