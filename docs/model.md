@@ -251,7 +251,10 @@ function that deferred it then returns normally, and `sync.Once.Do`,
 Go does. A deferred function can also recover a runtime error, such as
 a nil dereference, an index out of range, a failed type assertion or a
 write to a nil map. The recovered value is a `runtime.Error` with Go's
-text. Floating-point and complex
+text. A misused library call, such as a negative `sync.WaitGroup`
+counter or a zero ticker interval, panics with a string as in Go. Errors
+that are fatal in Go, such as unlocking an unlocked mutex, end the path
+and cannot be recovered. Floating-point and complex
 arithmetic and arbitrary external calls are outside this subset. Use the [native runner](goroutines.md)
 to exercise runtime behavior. Keep ordinary Go tests alongside these
 scenarios.

@@ -62,6 +62,7 @@ type analysis struct {
 	typeInvariants map[types.Type]*ssa.Function
 	lockOrder      lockOrder // declared with //schedtest:lockorder
 	runtimeError   int64     // dispatch table of libmodel.RuntimeError when recovers
+	panicString    int64     // dispatch table of string when recovers
 }
 
 // analyze follows function operands as well as direct calls to find actors,
@@ -458,6 +459,7 @@ func (a *analysis) recoverTables(prog *ssa.Program) {
 	model := prog.ImportedPackage(libModelPath)
 	model.Build()
 	a.runtimeError = a.table(model.Type("RuntimeError").Type())
+	a.panicString = a.table(types.Typ[types.String])
 	for _, fn := range a.functions {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {

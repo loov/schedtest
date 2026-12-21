@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -98,7 +99,18 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		if v.check {
 			panic("timer in " + v.readOnly())
 		}
+		if name == "time.Ticker.Reset" && args[1] <= 0 {
+			panic(libraryPanic("non-positive interval for Ticker.Reset"))
+		}
 		tm := v.findTimer(args[0])
+		if tm == nil {
+			kind, method, _ := strings.Cut(strings.TrimPrefix(name, "time."), ".")
+			if name == "time.Ticker.Stop" {
+				// Go tolerates this one.
+				return 0
+			}
+			panic(libraryPanic("time: " + method + " called on uninitialized " + kind))
+		}
 		active := tm.due != 0
 		// Since Go 1.23, Stop and Reset discard an undelivered value.
 		// Earlier modules keep it in the buffered channel.
@@ -112,9 +124,6 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		}
 		tm.due = 0
 		if name == "time.Ticker.Reset" {
-			if args[1] <= 0 {
-				panic("non-positive ticker interval")
-			}
 			tm.period = args[1]
 		}
 		if name == "time.Timer.Reset" || name == "time.Ticker.Reset" {

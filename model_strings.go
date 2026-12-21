@@ -37,6 +37,9 @@ var stringFunctions = map[string]stringFunc{
 		return v.str(strings.Replace(v.text[a[0]], v.text[a[1]], v.text[a[2]], int(a[3])))
 	},
 	"strings.Repeat": func(v *Executor, a [4]int64) int64 {
+		if a[1] < 0 {
+			panic(libraryPanic("strings: negative Repeat count"))
+		}
 		return v.str(strings.Repeat(v.text[a[0]], int(a[1])))
 	},
 	"strings.IndexByte": func(v *Executor, a [4]int64) int64 {

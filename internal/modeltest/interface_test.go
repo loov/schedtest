@@ -146,14 +146,14 @@ func TestBuiltinValueFailures(t *testing.T) {
 				}
 			})
 		}},
-		{"inconsistent atomic.Value", func(s *schedtest.Scenario) {
+		{"inconsistently typed value into Value", func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				var v atomic.Value
 				v.Store(errors.New("a"))
 				v.Store(fmt.Errorf("b: %w", io.EOF))
 			})
 		}},
-		{"inconsistent atomic.Value", func(s *schedtest.Scenario) {
+		{"inconsistently typed value into Value", func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				// The two deadline errors have different Go types.
 				var v atomic.Value

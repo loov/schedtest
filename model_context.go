@@ -27,7 +27,7 @@ const (
 // source.
 func (v *Executor) wrapContext(parent, key, value int64) int64 {
 	if parent == 0 {
-		panic("nil parent context")
+		panic(libraryPanic("cannot create context from nil parent"))
 	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.Store(a+ctxParent, parent)
@@ -48,7 +48,7 @@ func (s *image) cancelSource(a int64) int64 {
 // contextValue returns the nearest binding for key in the parent chain.
 func (v *Executor) contextValue(a, key int64) int64 {
 	if a == 0 {
-		panic("nil context")
+		panic(nilDereference)
 	}
 	if key == 0 {
 		return 0
@@ -64,8 +64,13 @@ func (v *Executor) contextValue(a, key int64) int64 {
 // withValue adds a key and value without changing the parent's cancellation
 // behavior.
 func (v *Executor) withValue(a, key, value int64) int64 {
-	if key == 0 || !types.Comparable(v.dynamicType(key)) {
-		panic("invalid context key")
+	switch {
+	case a == 0:
+		// wrapContext rejects the parent before Go looks at the key.
+	case key == 0:
+		panic(libraryPanic("nil key"))
+	case !types.Comparable(v.dynamicType(key)):
+		panic(libraryPanic("key is not comparable"))
 	}
 	return v.wrapContext(a, key, value)
 }
@@ -74,7 +79,7 @@ func (v *Executor) withValue(a, key, value int64) int64 {
 // cause.
 func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 	if parent == 0 {
-		panic("nil parent context")
+		panic(libraryPanic("cannot create context from nil parent"))
 	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.Store(a+ctxParent, parent)
@@ -102,7 +107,7 @@ func (v *Executor) cancel(addr, cause int64) {
 		panic("cancel in " + v.readOnly())
 	}
 	if addr == 0 {
-		panic("nil cancel function")
+		panic(nilDereference)
 	}
 	v.cancelContexts(addr, cause)
 }
@@ -154,7 +159,7 @@ func (s *image) cancelContexts(cancel, cause int64) {
 // contextMethod reads a modeled context property by method name.
 func (v *Executor) contextMethod(a int64, name string) int64 {
 	if a == 0 {
-		panic("nil context")
+		panic(nilDereference)
 	}
 	a = v.cancelSource(a)
 	switch name {

@@ -280,7 +280,7 @@ func TestNilDeferAcrossGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(Options{})
-	if err == nil || !strings.Contains(err.Error(), "nil function") {
+	if err == nil || !strings.Contains(err.Error(), "nil pointer dereference") {
 		t.Fatal(err)
 	}
 }

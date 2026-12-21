@@ -40,8 +40,11 @@ func (s *image) ready(t *thread) bool {
 // guard parks before a guarded operation and rejects attempts to block during
 // setup.
 func (v *Executor) guard(addr int64, name string, guard int) bool {
-	if addr <= 0 || addr >= stackBase {
-		panic("expected shared synchronization object")
+	if addr == 0 {
+		panic(nilDereference)
+	}
+	if addr < 0 || addr >= stackBase {
+		panic(limitation("internal error: expected shared synchronization object"))
 	}
 	if v.setup {
 		if !v.ready(&thread{mutex: addr, variants: guard}) {
@@ -154,7 +157,7 @@ func (v *Executor) release(name string, addr int64) {
 func (v *Executor) add(addr, delta int64) {
 	n := int64(int32(v.Load(addr) + delta))
 	if n < 0 {
-		panic("negative WaitGroup counter")
+		panic(libraryPanic("sync: negative WaitGroup counter"))
 	}
 	v.Store(addr, n)
 }

@@ -475,7 +475,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 			// Type arguments can hold dots, so search before them.
 			name, _, _ := strings.Cut(typ, "[")
 			short := typ[strings.LastIndexByte(name, '.')+1:]
-			panic(fmt.Sprintf("value method %s.%s called using nil *%s pointer", typ, constant.StringVal(args[2].(*ssa.Const).Value), short))
+			panic(runtimeError(fmt.Sprintf("value method %s.%s called using nil *%s pointer", typ, constant.StringVal(args[2].(*ssa.Const).Value), short)))
 		}
 		return p
 	}
@@ -484,8 +484,11 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 
 // lock reports whether the actor parked before acquiring the mutex.
 func (v *Executor) lock(addr int64) bool {
-	if addr == 0 || addr >= stackBase {
-		panic("expected shared mutex")
+	if addr == 0 {
+		panic(nilDereference)
+	}
+	if addr >= stackBase {
+		panic(limitation("internal error: expected shared mutex"))
 	}
 	if v.contract != 0 {
 		return false
@@ -586,7 +589,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		panic("condition operation in read-only check")
 	}
 	if addr == 0 {
-		panic("nil condition variable")
+		panic(nilDereference)
 	}
 	if v.tracking != nil {
 		// Waiting and notifying both change the waiter set.
@@ -597,8 +600,11 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 			return true
 		}
 		mu := v.Load(addr)
-		if mu <= 0 || mu >= v.size {
-			panic("expected shared condition mutex")
+		if mu == 0 {
+			panic(nilDereference)
+		}
+		if mu < 0 || mu >= v.size {
+			panic(limitation("internal error: expected shared condition mutex"))
 		}
 		if v.park("reacquire", 1) {
 			v.unlock(mu)
@@ -838,7 +844,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "slices.Grow":
 		base, n, capacity, size := v.slice(c.Args[0])
 		if a[1] < 0 {
-			panic("cannot be negative")
+			panic(libraryPanic("cannot be negative"))
 		}
 		if a[1] > maxWords/size-n {
 			panic(limitation("slices.Grow exceeds model allocation limit"))

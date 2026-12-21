@@ -12,6 +12,10 @@ type runtimeError string
 
 func (e runtimeError) Error() string { return string(e) }
 
+// libraryPanic is a string that the standard library passes to panic. A
+// deferred function recovers it as a string.
+type libraryPanic string
+
 const nilDereference runtimeError = "runtime error: invalid memory address or nil pointer dereference"
 
 // indexError reports index j outside a value of length n.
@@ -82,18 +86,20 @@ func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runti
 	return runtimeError("interface conversion: " + name(from) + " is " + name(typ) + ", not " + name(to))
 }
 
-// recoverable returns the text of a host panic that Go raises as a
-// runtime error.
-func recoverable(e any) (string, bool) {
+// recoverable returns the text of a host panic that Go lets a deferred
+// function recover, and the dispatch table for the recovered value.
+func (a *analysis) recoverable(e any) (msg string, table int64, ok bool) {
 	switch e := e.(type) {
 	case runtimeError:
-		return string(e), true
+		return string(e), a.runtimeError, true
+	case libraryPanic:
+		return string(e), a.panicString, true
 	case runtime.Error:
 		switch msg := e.Error(); msg {
 		case "runtime error: integer divide by zero", "runtime error: negative shift amount",
 			"runtime error: integer overflow":
-			return msg, true
+			return msg, a.runtimeError, true
 		}
 	}
-	return "", false
+	return "", 0, false
 }
