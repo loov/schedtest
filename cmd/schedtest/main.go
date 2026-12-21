@@ -287,7 +287,8 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	cmd := exec.CommandContext(ctx, "go", argv...)
 	cmd.WaitDelay = 10 * time.Second
-	cmd.Env = append(os.Environ(), "SCHEDTEST_REPORT_DIR="+reports, "SCHEDTEST_MINIMIZE=0", gosource.OverlayEnv+"="+files.Source)
+	cmd.Env = append(os.Environ(), "SCHEDTEST_REPORT_DIR="+reports, "SCHEDTEST_MINIMIZE=0", gosource.OverlayEnv+"="+files.Source,
+		gosource.FlagsEnv+"="+strings.Join(build.Flags, "\n"))
 	if mode == "minimize" {
 		cmd.Env = append(cmd.Env, "SCHEDTEST_MINIMIZE=1")
 	}
@@ -357,26 +358,36 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 // packageFlags names the go test flags that change which files or export
 // data belong to a package. The value tells whether the flag needs one.
 var packageFlags = map[string]bool{
-	"tags": true, "mod": true, "modfile": true, "compiler": true, "installsuffix": true, "pkgdir": true,
+	"tags": true, "mod": true, "modfile": true, "overlay": true, "compiler": true, "installsuffix": true, "pkgdir": true,
 	"race": false, "msan": false, "asan": false,
 }
 
 // buildFlags picks the flags for go list from the arguments for go test, so
-// both see the same files.
+// both see the same files. go list also runs in other directories, so file
+// names become absolute.
 func buildFlags(args []string) []string {
 	var flags []string
 	for i := 0; i < len(args); i++ {
 		name, ok := strings.CutPrefix(args[i], "-")
-		name, _, joined := strings.Cut(strings.TrimPrefix(name, "-"), "=")
-		value, known := packageFlags[name]
+		name, value, joined := strings.Cut(strings.TrimPrefix(name, "-"), "=")
+		takesValue, known := packageFlags[name]
 		if !ok || !known {
 			continue
 		}
-		flags = append(flags, args[i])
-		if value && !joined && i+1 < len(args) {
-			i++
+		if !takesValue {
 			flags = append(flags, args[i])
+			continue
 		}
+		if !joined && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		if value != "" && (name == "modfile" || name == "overlay" || name == "pkgdir") {
+			if path, err := filepath.Abs(value); err == nil {
+				value = path
+			}
+		}
+		flags = append(flags, "-"+name+"="+value)
 	}
 	return flags
 }
