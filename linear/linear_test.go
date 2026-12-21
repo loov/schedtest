@@ -296,3 +296,43 @@ func TestMinimizeUnmatchable(t *testing.T) {
 		t.Fatal(compiles, err)
 	}
 }
+
+// masked hides its value from every way of printing it.
+type masked int
+
+func (masked) GoString() string { return "masked" }
+func (masked) String() string   { return "masked" }
+
+// TestMinimizeComparesValues tries inputs that print alike as separate
+// cases. Only the last suggestion still fails.
+func TestMinimizeComparesValues(t *testing.T) {
+	spec := linear.Spec[masked, int, masked, int]{
+		Initial: func(masked) int { return 0 },
+		Step:    func(s int, _ masked) (int, int) { return s, 0 },
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[masked, int], p *linear.Plan[masked, masked]) {
+			linear.Run(s, h, p, func(x masked) int {
+				if p.Config != 1 && x != 1 {
+					return 1
+				}
+				return 0
+			})
+		},
+	}
+	got, err := spec.Minimize(linear.Case[masked, masked]{Config: 9, Actors: linear.Repeat[masked](1, 1, 9)}, schedtest.Options{}, linear.Shrink[masked, masked]{
+		Config: func(x masked) []masked {
+			if x == 9 {
+				return []masked{1, 2}
+			}
+			return nil
+		},
+		Input: func(x masked) []masked {
+			if x == 9 {
+				return []masked{1, 2}
+			}
+			return nil
+		},
+	})
+	if err == nil || got.Config != 2 || got.Actors[0][0][0] != 2 {
+		t.Fatal(int(got.Config), int(got.Actors[0][0][0]), err)
+	}
+}
