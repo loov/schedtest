@@ -84,6 +84,29 @@ follows the index through calls, struct fields, interfaces, tuple
 results or local variables whose address is taken, so they cannot
 prove that the entire program is symmetric.
 
+Only a worker may keep a reference to its own slot, as a pointer, a
+slice or in a closure. It can hold it in its variables, in its slot or
+in an object that nothing else refers to. Symmetry swaps the slots but
+cannot change an address, so a reference elsewhere would make different
+states look the same. The search then stops with a configuration error
+that starts with `symmetry unavailable: Lanes:`. These need another form
+or a search without `Symmetry`:
+
+- A worker stores its pointer in shared memory, such as
+  `owner = &slots[id]`, sends it on a channel or captures it in a timer
+  callback. An object that setup created around a slot counts as well.
+- Another actor holds a pointer to a slot across a scheduling point.
+  Loading an atomic field of each slot in a loop does this, because each
+  load is a step. Reading all slots under a mutex does not.
+
+Common data that leads to every slot is not a reference to one of them,
+even if it also has a pointer to a leader.
+
+Pointers that setup stores and no actor changes are allowed. The check
+follows references only. A worker's index stored in shared memory as a
+number, such as `owner = int(id)`, also names one worker and is not
+detected.
+
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
 compare reachable states independently of the sorted key.

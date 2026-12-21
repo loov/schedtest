@@ -125,7 +125,9 @@ table in models with contexts because their stop functions use indices.
 Indexed symmetry sorts the actor continuations and their declared
 columns together. Timers, callback slots and dynamic allocations stay
 in the shared part of the key. Their identities must remain unchanged
-when workers trade places.
+when workers trade places. A reference to one lane's slot in the shared
+part would not, so building the key follows references and stops the
+search with a configuration error if it finds one.
 
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
@@ -134,8 +136,8 @@ can slow a search. The index sorts the lane IDs, interns each half and
 records visited combinations in bitmaps. Each bit identifies both
 halves and the shared memory exactly. Larger IDs fall back to complete
 keys. For small fixed heaps, it can reuse an actor
-transition after matching the continuation, choice, time and every
-heap word touched by that transition.
+transition after matching the actor's state, including the locks it
+holds, the choice, time and every heap word touched by that transition.
 
 The optimized interpreter uses the same exact key for state comparison
 and restoration. It records the heap layout and page roots, actor IDs,
@@ -169,6 +171,9 @@ changes only the nodes from the element to the root.
 
 ## Checks for changes
 
+Use `go test ./internal/modeltest -fuzz FuzzLaneFull` after changing lane
+keys, actor keys or cached steps. It compares symmetry with the full
+search, while `FuzzLaneWalk` compares two walks that share one key.
 Use `go test . -fuzz FuzzReductions` to check value machines with changing
 resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
 comparisons. Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
