@@ -427,6 +427,23 @@ func TestLitmus(t *testing.T) {
 		{name: "store then WaitGroup.Go", failure: "stopped early", setup: func(s *schedtest.Scenario) {
 			stopTooEarly(s, func(wg *sync.WaitGroup, work func()) { wg.Go(work) })
 		}},
+		{name: "Wait then close", failure: "used after close", setup: func(s *schedtest.Scenario) {
+			var wg sync.WaitGroup
+			var closed atomic.Bool
+			done := make(chan int)
+			s.Go("stop", func(*schedtest.Actor) {
+				wg.Wait()
+				close(done)
+				closed.Store(true)
+			})
+			s.Go("use", func(a *schedtest.Actor) {
+				wg.Add(1)
+				defer wg.Done()
+				if !isClosed(done) && closed.Load() {
+					a.Fatal("used after close")
+				}
+			})
+		}},
 		{name: "Add before the store", setup: func(s *schedtest.Scenario) {
 			var started, done atomic.Bool
 			var wg sync.WaitGroup
@@ -619,8 +636,8 @@ func joinedClose(s *schedtest.Scenario, op string) {
 func TestJoinedClose(t *testing.T) {
 	for op, steps := range map[string]int{
 		"nothing": 1, "contract": 1,
-		"Step": 2, "Mutex.Lock": 2, "RWMutex.Lock": 2, "RWMutex.RLock": 2, "WaitGroup.Wait": 2, "receive from a closed channel": 2,
-		"Mutex.Unlock": 3, "load": 3,
+		"Step": 2, "Mutex.Lock": 2, "RWMutex.Lock": 2, "RWMutex.RLock": 2, "receive from a closed channel": 2,
+		"Mutex.Unlock": 3, "load": 3, "WaitGroup.Wait": 3,
 	} {
 		m, err := schedtest.CompileCase(op, joinedClose)
 		if err != nil {
