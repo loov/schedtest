@@ -20,6 +20,14 @@ type Access struct {
 // wordSet holds sorted, distinct word addresses.
 type wordSet struct{ reads, writes []int64 }
 
+// stepRecord holds the accesses of a search's last step and whether its
+// collection moved objects. The word sets are reused by the next step.
+type stepRecord struct {
+	access Access
+	moved  bool
+	words  wordSet
+}
+
 // independent reports whether two known access sets can run in either order
 // without touching a common write.
 func (a Access) independent(b Access) bool {
