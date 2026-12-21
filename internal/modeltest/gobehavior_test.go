@@ -365,6 +365,18 @@ func TestGoBehavior(t *testing.T) {
 				wg.Wait()
 			})
 		}},
+		{name: "panic texts name types without their path", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				panicProgram(a, "runtime runtime error: comparing uncomparable type modeltest.multiError", func() {
+					if x, y := any(multiError{}), any(multiError{}); x == y {
+						a.Step("equal")
+					}
+				})
+				panicProgram(a, "runtime interface conversion: interface is nil, not error", func() { var x any; _ = x.(error) })
+				panicProgram(a, "runtime interface conversion: interface {} is nil, not int", func() { var x any; _ = x.(int) })
+				panicProgram(a, "runtime interface conversion: error is nil, not modeltest.valueError", func() { var x error; _ = x.(valueError) })
+			})
+		}},
 		{name: "recover atomic.Value misuse", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				var v atomic.Value

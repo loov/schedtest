@@ -64,26 +64,34 @@ func sliceError(low, high, most, bound int64, three, text bool) runtimeError {
 	return ""
 }
 
+// typeName returns the name the runtime prints for t, which has only the
+// last element of an import path.
+func typeName(t types.Type) string {
+	if i, ok := t.Underlying().(*types.Interface); ok && i.Empty() && types.Unalias(t) == t.Underlying() {
+		return "interface {}"
+	}
+	return types.TypeString(t, func(p *types.Package) string { return p.Name() })
+}
+
 // assertionError formats a failed type assertion of x, with static
 // interface type from, to the type to as Go does.
 func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runtimeError {
-	name := func(t types.Type) string {
-		if i, ok := t.Underlying().(*types.Interface); ok && i.Empty() && types.Unalias(t) == t.Underlying() {
-			return "interface {}"
-		}
-		return types.TypeString(t, func(p *types.Package) string { return p.Name() })
-	}
 	if x == 0 {
-		return runtimeError("interface conversion: " + name(from) + " is nil, not " + name(to))
+		// The runtime does not pass on the static type here.
+		static := "interface"
+		if !types.IsInterface(to) {
+			static = typeName(from)
+		}
+		return runtimeError("interface conversion: " + static + " is nil, not " + typeName(to))
 	}
 	typ := v.dynamicType(x)
 	if iface, ok := to.Underlying().(*types.Interface); ok {
 		missing, _ := types.MissingMethod(typ, iface, true)
 		if missing != nil {
-			return runtimeError("interface conversion: " + name(typ) + " is not " + name(to) + ": missing method " + missing.Name())
+			return runtimeError("interface conversion: " + typeName(typ) + " is not " + typeName(to) + ": missing method " + missing.Name())
 		}
 	}
-	return runtimeError("interface conversion: " + name(from) + " is " + name(typ) + ", not " + name(to))
+	return runtimeError("interface conversion: " + typeName(from) + " is " + typeName(typ) + ", not " + typeName(to))
 }
 
 // recoverable returns the text of a host panic that Go lets a deferred
