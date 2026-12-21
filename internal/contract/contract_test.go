@@ -103,6 +103,61 @@ func TestRewriteErrors(t *testing.T) {
 	}
 }
 
+// TestEnsuresGuarded checks which ensures read a field that a lock guards
+// after the function lets go of the lock.
+func TestEnsuresGuarded(t *testing.T) {
+	const (
+		types = `
+type list struct {
+	mu   sync.Mutex
+	n    int
+	free func()
+}
+type fact struct {
+	mu   sync.Mutex
+	name int
+}
+func (f *fact) ok() bool { return f.name > 0 }
+type entry struct {
+	mu     sync.Mutex
+	cur    *fact
+	all    []*fact
+	byName map[int]*fact
+	fixed  *fact
+	pair   [2]*fact
+	in     struct{ a, b int; to *fact }
+	*fact
+}
+func (l *entry) change(m *fact) {
+	l.cur, l.all, l.byName, l.fact, l.in.b = m, nil, nil, m, 1
+	l.pair[0], l.in.to = m, m
+}
+func (l *list) change() { l.n++ }
+`
+		release = "() { l.mu.Lock(); l.mu.Unlock() }\n"
+	)
+	for _, tt := range []struct{ name, code, want string }{
+		// Nothing assigns name, only the field that leads to it.
+		{"pointer to a constant", "//schedtest:ensures l.cur.name > 0\nfunc (l *entry) f" + release, "ensures reads l.cur after"},
+		{"slice to a constant", "//schedtest:ensures l.all[0].name > 0\nfunc (l *entry) f" + release, "ensures reads l.all after"},
+		{"map to a constant", "//schedtest:ensures l.byName[1].name > 0\nfunc (l *entry) f" + release, "ensures reads l.byName after"},
+		{"array to a constant", "//schedtest:ensures l.pair[0].name > 0\nfunc (l *entry) f" + release, "ensures reads l.pair after"},
+		{"struct to a constant", "//schedtest:ensures l.in.to.name > 0\nfunc (l *entry) f" + release, "ensures reads l.in.to after"},
+		{"method of a pointer", "//schedtest:ensures l.cur.ok()\nfunc (l *entry) f" + release, "ensures reads l.cur after"},
+		{"dereference to a constant", "//schedtest:ensures (*l.cur).name > 0\nfunc (l *entry) f" + release, "ensures reads l.cur after"},
+		{"embedded pointer to a constant", "//schedtest:ensures l.name > 0\nfunc (l *entry) f" + release, "ensures reads l.name after"},
+		{"pointer that never changes", "//schedtest:ensures l.fixed.name > 0\nfunc (l *entry) f" + release, ""},
+		{"value next to a written one", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f" + release, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := rewrite(t, "", decls+types+tt.code)
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+				t.Fatalf("want %q, got %v", tt.want, err)
+			}
+		})
+	}
+}
+
 // lineOf returns the number of the first line of text that contains part.
 func lineOf(text, part string) int {
 	before, _, ok := strings.Cut(text, part)
