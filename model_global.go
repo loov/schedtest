@@ -249,9 +249,10 @@ func readsContent(x ssa.Value, seen map[ssa.Value]bool) bool {
 }
 
 // testCode returns the functions that test, benchmark, fuzz and example
-// functions in scope can run outside a scenario: everything they name and
-// the methods of the values they convert to interfaces, except functions
-// that take a *Scenario and what only those name.
+// functions in scope can run outside a scenario: everything they name, the
+// methods of the values they convert to interfaces, and those methods of
+// values boxed by initialization that they can call, except functions that
+// take a *Scenario and what only those name.
 func (a *analysis) testCode(s *initScope) []*ssa.Function {
 	if s.tests != nil {
 		return s.tests
@@ -262,9 +263,7 @@ func (a *analysis) testCode(s *initScope) []*ssa.Function {
 			roots = append(roots, fn)
 		}
 	}
-	// Libraries such as net/http call methods of the values a test hands
-	// them, so include methods that no visible code calls.
-	direct, indirect := s.reach(roots, takesScenario, true)
+	direct, indirect, _ := s.reach(roots, takesScenario, true)
 	s.tests = append([]*ssa.Function{}, slices.Concat(direct, indirect)...)
 	return s.tests
 }
@@ -325,6 +324,9 @@ type initScope struct {
 	// those it can only reach by calling a method through an interface.
 	// Methods that library code calls on such a value are not followed.
 	init, indirect []*ssa.Function
+	// boxed lists the methods of the values that init and indirect convert
+	// to interfaces. Other code can call them through a package variable.
+	boxed []boxedMethod
 	// other holds every remaining function of those packages.
 	other []*ssa.Function
 	// tests holds the code test functions run, see testCode.
@@ -373,7 +375,7 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 		}
 		roots = append(roots, init)
 	}
-	s.init, s.indirect = s.reach(roots, func(*ssa.Function) bool { return false }, false)
+	s.init, s.indirect, s.boxed = s.reach(roots, func(*ssa.Function) bool { return false }, false)
 	seen := map[*ssa.Function]bool{}
 	for _, fn := range s.init {
 		seen[fn] = true
@@ -407,14 +409,26 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 	return s
 }
 
+// boxedMethod is a method of a value that code converts to an interface.
+type boxedMethod struct {
+	prog *ssa.Program
+	sel  *types.Selection
+}
+
 // reach returns the functions that roots name, directly or through other
-// functions, and those they reach by converting a value to an interface.
-// The second list holds the methods of such values, limited to the names
-// that an interface call in the code uses unless every is set, and what
-// those methods name in turn. It leaves out functions for which skip
-// returns true.
-func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, every bool) (direct, indirect []*ssa.Function) {
-	var list, methods []*ssa.Function
+// functions, and those they reach through interfaces. The second list holds
+// methods that the code can call on the values it converts to interfaces
+// and on those in s.boxed, and what those methods name in turn. The last
+// result lists all methods of the values the code converts. It leaves out
+// functions for which skip returns true.
+//
+// A method counts when an interface call in the code uses its name. Test
+// code can also hand a value to a library such as net/http, whose calls are
+// not visible. So with test set, every method of a value that the code
+// converts counts. So does every method of an interface value that the code
+// reads or gets from a call, and the methods that fmt looks for.
+func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
+	var list []*ssa.Function
 	seen := map[*ssa.Function]bool{}
 	add := func(fn *ssa.Function) {
 		if fn == nil || seen[fn] || skip(fn) {
@@ -436,6 +450,11 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 		add(fn)
 	}
 	called := map[string]bool{}
+	if test {
+		for _, name := range []string{"Error", "Format", "GoString", "String"} {
+			called[name] = true
+		}
+	}
 	named := 0
 	for next := 0; next < len(list); {
 		for ; next < len(list); next++ {
@@ -447,7 +466,13 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 					if box, ok := ins.(*ssa.MakeInterface); ok {
 						for sel := range types.NewMethodSet(box.X.Type()).Methods() {
 							if s.imports[sel.Obj().Pkg()] {
-								methods = append(methods, box.Parent().Prog.MethodValue(sel))
+								boxed = append(boxed, boxedMethod{box.Parent().Prog, sel})
+							}
+						}
+					} else if x, ok := ins.(ssa.Value); ok && test {
+						if t, ok := x.Type().Underlying().(*types.Interface); ok {
+							for method := range t.Methods() {
+								called[method.Name()] = true
 							}
 						}
 					}
@@ -466,13 +491,18 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 		if named == 0 {
 			named = len(list)
 		}
-		for _, fn := range methods {
-			if fn != nil && (every || called[fn.Name()]) {
-				add(fn)
+		for _, m := range boxed {
+			if test || called[m.sel.Obj().Name()] {
+				add(m.prog.MethodValue(m.sel))
+			}
+		}
+		for _, m := range s.boxed {
+			if called[m.sel.Obj().Name()] {
+				add(m.prog.MethodValue(m.sel))
 			}
 		}
 	}
-	return list[:named:named], list[named:]
+	return list[:named:named], list[named:], boxed
 }
 
 // writtenOutsideInit reports whether a function outside package
