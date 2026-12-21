@@ -701,6 +701,10 @@ func (v *Executor) stepSSA(f *frame) bool {
 		}
 		v.pop(x)
 	case *ssa.Panic:
+		if _, boxed := i.X.(*ssa.MakeInterface); !boxed && v.eval(i.X) == 0 {
+			// recover returns a *runtime.PanicNilError.
+			panic(runtimeError("runtime error: panic called with nil argument"))
+		}
 		text := "panic: " + v.panicText(i.X)
 		if !v.recovers {
 			panic(text)

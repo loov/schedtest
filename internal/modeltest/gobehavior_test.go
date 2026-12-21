@@ -330,6 +330,39 @@ func TestGoBehavior(t *testing.T) {
 				}
 			})
 		}},
+		{name: "recover panic of a nil error", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if !safely(func() { var err error; panic(err) }) {
+					a.Fatal("recover returned nil")
+				}
+				var got any
+				func() {
+					defer func() { got = recover() }()
+					panic(nil)
+				}()
+				if _, ok := got.(runtime.Error); !ok {
+					a.Fatal("recover did not return a runtime error")
+				}
+			})
+		}},
+		{name: "recover panic of a zero value", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var got any
+				func() {
+					defer func() { got = recover() }()
+					panic(0)
+				}()
+				if got != 0 {
+					a.Fatal("wrong value")
+				}
+			})
+		}},
+		{name: "unrecovered nil panic", want: "panic called with nil argument", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var err error
+				panic(err)
+			})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			check := func(runner string, err error) {
