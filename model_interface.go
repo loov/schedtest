@@ -98,7 +98,7 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 		// libmodel treat an Errno as a built-in error otherwise.
 		return ""
 	}
-	if target == nil || len(target.Blocks) == 0 {
+	if len(target.Blocks) == 0 {
 		return "unsupported external method " + c.Method.Name()
 	}
 	visit(target, []string{site.caller.String()})
@@ -245,6 +245,8 @@ func (v *Executor) hash(x int64) {
 		case nil:
 		case runtimeError:
 			panic(runtimeError(strings.Replace(string(e), "comparing uncomparable", "hash of unhashable", 1)))
+		default:
+			panic(e)
 		}
 	}()
 	v.equalWords(x, x)

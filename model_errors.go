@@ -139,7 +139,8 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 }
 
 // errorIs searches the wrapped error tree for the target identity. A custom
-// error without Is or Unwrap matches only itself.
+// error matches only itself, since customError sends a tree with an Is, As
+// or Unwrap method elsewhere.
 func (v *Executor) errorIs(err, target int64) bool {
 	if err == 0 || target == 0 {
 		return err == target
@@ -147,21 +148,14 @@ func (v *Executor) errorIs(err, target int64) bool {
 	if v.sameError(err, target) {
 		return true
 	}
-	switch kindOf(err) {
-	case wordError:
-		a := errorTag - err
-		n := v.Load(a + 1)
-		for i := range max(n, -n) {
-			if v.errorIs(v.Load(a+2+i), target) {
-				return true
-			}
-		}
-	case wordBox:
-		if v.isErrno(err) {
-			return false
-		}
-		if customUnwrap(v.dynamicType(err), "Is") {
-			panic(limitation("custom error matching is unsupported"))
+	if kindOf(err) != wordError {
+		return false
+	}
+	a := errorTag - err
+	n := v.Load(a + 1)
+	for i := range max(n, -n) {
+		if v.errorIs(v.Load(a+2+i), target) {
+			return true
 		}
 	}
 	return false
@@ -201,13 +195,6 @@ var errnoTargets = map[string]error{
 	"io/fs.ErrPermission":   fs.ErrPermission,
 	"io/fs.ErrExist":        fs.ErrExist,
 	"io/fs.ErrNotExist":     fs.ErrNotExist,
-}
-
-// customUnwrap reports whether a Go error type has a matching method the
-// model cannot call.
-func customUnwrap(t types.Type, match string) bool {
-	methods := types.NewMethodSet(t)
-	return methods.Lookup(nil, match) != nil || methods.Lookup(nil, "Unwrap") != nil
 }
 
 // joinErrors models errors.Join.
@@ -319,19 +306,14 @@ func (v *Executor) as(err, dst int64, t types.Type) bool {
 	if v.assignError(err, dst, t) {
 		return true
 	}
-	typ := v.dynamicType(err)
-	switch kindOf(err) {
-	case wordError:
-		a := errorTag - err
-		n := v.Load(a + 1)
-		for i := range max(n, -n) {
-			if v.as(v.Load(a+2+i), dst, t) {
-				return true
-			}
-		}
-	case wordBox:
-		if customUnwrap(typ, "As") {
-			panic(limitation("custom error traversal is unsupported"))
+	if kindOf(err) != wordError {
+		return false
+	}
+	a := errorTag - err
+	n := v.Load(a + 1)
+	for i := range max(n, -n) {
+		if v.as(v.Load(a+2+i), dst, t) {
+			return true
 		}
 	}
 	return false
