@@ -285,5 +285,5 @@ and runs their original implementations. Use it only when those calls
 are safe in a test and actors can stop at explicit steps. Go controls
 locks, atomics and channels between steps. A different outcome can
 come from scheduling or a replacement. Replay rejects clock-driven
-scenarios, dynamic goroutines, automatic memory steps, deadlocks
-and paths with no visible native step.
+scenarios, dynamic goroutines, automatic memory steps, deadlocks,
+failures from `Stutter` and paths with no visible native step.
