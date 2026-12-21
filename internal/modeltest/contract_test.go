@@ -547,6 +547,8 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		{meter + slashes + "schedtest:ensures m.n == old(m.n)+1\n" + inc, "ensures reads m.n after inc releases the lock"},
 		{meter + slashes + "schedtest:ensures m.mu.Locked() || m.n > 0\n" + inc, "ensures reads m.n after inc releases the lock"},
 		{meter + slashes + "schedtest:ensures old(m.limit) == m.limit && !m.mu.Held()\n" + inc, ""},
+		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.mu.Lock()\n\tdefer func() { m.mu.Unlock() }()\n\tm.n++\n}\n", "ensures reads m.n after inc releases the lock"},
+		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.n++\n\tgo func() { m.mu.Lock(); m.mu.Unlock() }()\n}\n", ""},
 		{meter + slashes + "schedtest:ensures m.missing\n" + inc, "ensures: m.missing undefined"},
 	})
 }

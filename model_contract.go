@@ -919,12 +919,21 @@ func (s *image) atRest(c typeCheck) bool {
 // holds the lock, keeps it held across the check.
 func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	var unlock ast.Node
+	called := map[ast.Expr]bool{} // literals that the function itself calls
 	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		if _, ok := n.(*ast.FuncLit); ok || unlock != nil {
-			return false
-		}
-		if sel, ok := n.(*ast.SelectorExpr); ok && (sel.Sel.Name == "Unlock" || sel.Sel.Name == "RUnlock") {
-			unlock = n
+		switch n := n.(type) {
+		case *ast.GoStmt:
+			if _, ok := ast.Unparen(n.Call.Fun).(*ast.FuncLit); ok {
+				return false
+			}
+		case *ast.CallExpr:
+			called[ast.Unparen(n.Fun)] = true
+		case *ast.FuncLit:
+			return called[n]
+		case *ast.SelectorExpr:
+			if unlock == nil && (n.Sel.Name == "Unlock" || n.Sel.Name == "RUnlock") {
+				unlock = n
+			}
 		}
 		return true
 	})
