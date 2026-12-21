@@ -124,6 +124,7 @@ func (v *Executor) cancel(addr, cause int64) {
 	if addr == 0 {
 		panic(nilDereference)
 	}
+	v.acted = true
 	v.cancelContexts(addr, cause)
 }
 

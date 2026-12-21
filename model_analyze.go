@@ -55,6 +55,7 @@ type analysis struct {
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
 	recovers       bool // the scenario can call recover, so panics unwind
+	tryLocks       bool // the scenario can call TryLock or TryRLock
 	holders        bool // a contract asks which actor holds a lock, see thread.held
 	// typeInvariants maps a type with //schedtest:invariant directives to
 	// the method that checks them.
@@ -332,6 +333,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 					a.hasBacking = a.hasBacking || use&needsBacking != 0
 					a.guarded = a.guarded || use&needsGuard != 0
+					a.tryLocks = a.tryLocks || use&needsTryLocks != 0
 					a.contexts = a.contexts || use&needsContexts != 0
 					a.timed = a.timed || use&needsClock != 0
 					a.waiters = a.waiters || use&needsWaiters != 0

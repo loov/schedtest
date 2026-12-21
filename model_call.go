@@ -20,6 +20,7 @@ type intrinsicUse uint16
 const (
 	needsBacking intrinsicUse = 1 << iota
 	needsGuard
+	needsTryLocks
 	needsContexts
 	needsClock
 	needsWaiters
@@ -74,9 +75,9 @@ var intrinsics = map[string]intrinsicUse{
 	"sync.RWMutex.Lock":     needsGuard,
 	"sync.RWMutex.RUnlock":  needsGuard | deferrable,
 	"sync.RWMutex.Unlock":   needsGuard | deferrable,
-	"sync.RWMutex.TryLock":  needsGuard,
-	"sync.RWMutex.TryRLock": needsGuard,
-	"sync.Mutex.TryLock":    0,
+	"sync.RWMutex.TryLock":  needsGuard | needsTryLocks,
+	"sync.RWMutex.TryRLock": needsGuard | needsTryLocks,
+	"sync.Mutex.TryLock":    needsTryLocks,
 	"sync.Mutex.Lock":       deferrable,
 	"sync.Mutex.Unlock":     deferrable,
 	"sync.NewCond":          0,
@@ -559,6 +560,22 @@ func (v *Executor) park(label string, n int) bool {
 	return true
 }
 
+// gap parks before an operation that wakes other actors, if the step has
+// already done something they can observe. Go can preempt the actor between
+// the two, so another actor can see the first and miss the second. Without
+// an earlier act, the schedule that delays the whole step covers the gap.
+// Cond.Wait runs Unlock with the actor on the wait list and never parks.
+func (v *Executor) gap(label string) bool {
+	return (v.acted || v.resuming) && !v.setup && !v.check && !v.probe && v.t.cond == 0 && v.park(label, 1)
+}
+
+// unlockGap is the gap before a release. Only TryLock and TryRLock can
+// tell a lock about to be released from a free one, so other scenarios get
+// no extra states. WaitGroup.Done needs no gap because Wait only blocks.
+func (v *Executor) unlockGap(name string) bool {
+	return v.tryLocks && name != "sync.WaitGroup.Done" && v.gap("unlock")
+}
+
 // condPark labels an actor parked in Cond.Wait on a Locker other than a
 // *sync.Mutex.
 const condPark = "Cond.Wait"
@@ -645,6 +662,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		if v.log != nil {
 			v.log.wake(id)
 		}
+		v.acted = true
 		v.actors[id].cond = 0
 		if kind == signal {
 			break
@@ -666,6 +684,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 	if b, ok := c.Value.(*ssa.Builtin); ok {
 		if b.Name() == "recover" {
 			return done(v.recover())
+		}
+		if b.Name() == "close" && v.gap("close") {
+			return true
 		}
 		return done(v.builtin(b.Name(), c.Args))
 	}
@@ -690,9 +711,15 @@ func (v *Executor) call(i *ssa.Call) bool {
 	// the callee type up once.
 	switch special(c.Value.Type()) {
 	case "context.CancelFunc":
+		if v.gap("cancel") {
+			return true
+		}
 		v.cancel(v.eval(c.Value), 0)
 		return done(0)
 	case "context.CancelCauseFunc":
+		if v.gap("cancel") {
+			return true
+		}
 		v.cancel(v.eval(c.Value), v.eval(c.Args[0]))
 		return done(0)
 	}
@@ -1094,6 +1121,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if !v.setup && !v.check && !v.probe && v.park(v.text[a[0]], 1) {
 			return true
 		}
+		v.acted = v.text[a[0]] != "sync.Map.Load" && v.text[a[0]] != "sync.Map.Range"
 		return done(0)
 	case "time.Sleep":
 		if v.tracking != nil {
@@ -1115,6 +1143,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "sync.WaitGroup.Add":
 		v.add(a[0], a[1])
 	case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+		if v.unlockGap(name) {
+			return true
+		}
 		v.release(name, a[0])
 	case "sync.WaitGroup.Wait":
 		if v.guard(a[0], "WaitGroup.Wait", groupWait) {
@@ -1174,6 +1205,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 	case "sync.Mutex.Unlock":
+		if v.tryLocks && v.gap("unlock") {
+			return true
+		}
 		v.unlock(a[0])
 	case "sync.NewCond":
 		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
