@@ -682,14 +682,6 @@ func contractName(fn *ast.FuncDecl) string {
 	return fn.Name.Name
 }
 
-// level is one node around an assert. list holds the statements of a
-// block, or of the clause around the assert when the block is the body of
-// a switch or select.
-type level struct {
-	node ast.Node
-	list []ast.Stmt
-}
-
 // assertPlace checks that an assert comment stands where a statement
 // can, and locates it. The comment must be alone on its line, between two
 // statements of a block or case clause, and not after a statement that
@@ -714,12 +706,11 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 			return false
 		}
 		if lit, ok := n.(*ast.FuncLit); ok {
-			p.body, p.levels, p.lists = lit.Body, nil, nil
+			p.body, p.lists = lit.Body, nil
 			return true
 		}
 		block, ok := n.(*ast.BlockStmt)
 		if !ok {
-			p.levels = append(p.levels, level{node: n})
 			return true
 		}
 		list := &block.List
@@ -737,7 +728,6 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 				}
 			}
 		}
-		p.levels = append(p.levels, level{block, *list})
 		p.lists = append(p.lists, list)
 		return true
 	})
@@ -755,241 +745,6 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 		}
 	}
 	return p, r.follow(&p, cm)
-}
-
-// heldLock returns the statement that took the lock the function holds
-// at pos, or nil when it holds none. It is the nearest Lock or RLock of a
-// sync mutex among the statements before pos in the enclosing blocks,
-// unless a later Unlock or RUnlock of the same mutex released it. A Wait
-// on a sync.Cond, or a loop that only waits, counts as taking the lock,
-// since Wait releases it and takes it again. A deferred unlock releases
-// nothing before the function returns.
-//
-// When another path to pos changes the locks, through a nested block or
-// the next iteration of a loop, the held lock depends on the path, and
-// heldLock reports an error.
-func (c *contracts) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
-	depends := func(at, within ast.Node) (ast.Stmt, error) {
-		return nil, fmt.Errorf("%s: old depends on which path reached it, because %s locks or unlocks inside %s", c.fs.Position(pos), c.fs.Position(at.Pos()), c.fs.Position(within.Pos()))
-	}
-	s := lockScan{contracts: c, released: map[string]bool{}}
-	jumps := false
-	ast.Inspect(p.body, func(n ast.Node) bool {
-		b, ok := n.(*ast.BranchStmt)
-		jumps = jumps || ok && b.Tok == token.GOTO
-		return !jumps
-	})
-	if jumps {
-		if at := s.scan(p.body, func([]ast.Stmt) bool { return false }); at != nil {
-			return depends(at, p.body)
-		}
-	}
-	for _, l := range slices.Backward(p.levels) {
-		for _, stmt := range slices.Backward(l.list) {
-			if stmt.End() > pos {
-				continue
-			}
-			switch stmt.(type) {
-			case *ast.CaseClause, *ast.CommClause:
-				// An earlier clause is another path.
-				continue
-			}
-			switch mutex, method := c.lockCall(stmt); method {
-			case "Lock", "RLock":
-				if s.released[mutex] {
-					continue
-				}
-				if s.waited != nil {
-					return depends(s.waited, p.body)
-				}
-				return stmt, nil
-			case "Unlock", "RUnlock":
-				s.released[mutex] = true
-				continue
-			}
-			if c.waits(stmt) && len(s.released) == 0 {
-				return stmt, nil
-			}
-			if at := s.find(stmt, false); at != nil {
-				return depends(at, stmt)
-			}
-		}
-		// Control came through the head of the statement around the block,
-		// and in a loop maybe through all of it.
-		var heads []ast.Node
-		switch n := l.node.(type) {
-		case *ast.ForStmt, *ast.RangeStmt:
-			if at := s.find(n, true); at != nil {
-				return depends(at, n)
-			}
-		case *ast.IfStmt:
-			heads = []ast.Node{n.Init, n.Cond}
-		case *ast.SwitchStmt:
-			heads = []ast.Node{n.Init, n.Tag}
-			for _, clause := range n.Body.List {
-				for _, x := range clause.(*ast.CaseClause).List {
-					heads = append(heads, x)
-				}
-			}
-		case *ast.TypeSwitchStmt:
-			heads = []ast.Node{n.Init, n.Assign}
-		}
-		for _, head := range heads {
-			if at := s.find(head, false); at != nil {
-				return depends(at, l.node)
-			}
-		}
-	}
-	return nil, nil
-}
-
-// lockScan looks for calls that change which locks a function holds.
-type lockScan struct {
-	*contracts
-	// released holds the mutexes that every path to the assert unlocks
-	// after the code still to scan, so what that code does to them has no
-	// effect.
-	released map[string]bool
-	// waited is a Wait that may have retaken one of the released mutexes
-	// or another one.
-	waited ast.Node
-}
-
-// find returns a call in n that locks or unlocks a mutex on a path that
-// goes on past the end of n, or nil. When n is a loop around the assert,
-// loop is set, and a path to its next iteration counts too.
-func (s *lockScan) find(n ast.Node, loop bool) ast.Node {
-	if n == nil {
-		return nil
-	}
-	return s.scan(n, s.leaving(n, loop))
-}
-
-// scan returns a call in n that locks or unlocks a mutex, or nil. It skips
-// the statement lists that leaves reports.
-func (s *lockScan) scan(n ast.Node, leaves func([]ast.Stmt) bool) ast.Node {
-	var found ast.Node
-	ast.Inspect(n, func(n ast.Node) bool {
-		if found != nil {
-			return false
-		}
-		switch n := n.(type) {
-		case *ast.FuncLit, *ast.DeferStmt, *ast.GoStmt:
-			return false
-		case *ast.BlockStmt:
-			return !leaves(n.List)
-		case *ast.CaseClause:
-			return !leaves(n.Body)
-		case *ast.CommClause:
-			return !leaves(n.Body)
-		case *ast.CallExpr:
-			if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
-				// A return in it does not leave the function around it.
-				found = s.scan(lit.Body, func([]ast.Stmt) bool { return false })
-			}
-		case *ast.SelectorExpr:
-			mutex, method, _ := s.lockMethod(n)
-			switch {
-			case method == "Wait" && len(s.released) > 0:
-				s.waited = n
-			case method != "" && !s.released[mutex]:
-				found = n
-			}
-		}
-		return found == nil
-	})
-	return found
-}
-
-// leaving returns a function that reports whether control leaves n from a
-// statement list inside it: the list ends in a return, a panic or a branch
-// out of n, and no other branch in it stays in n. With loop set, n is a
-// loop, and a branch to its next iteration stays.
-func (s *lockScan) leaving(n ast.Node, loop bool) func([]ast.Stmt) bool {
-	stays := map[*ast.BranchStmt]bool{}
-	var around []ast.Node
-	ast.Inspect(n, func(n ast.Node) bool {
-		if n == nil {
-			around = around[:len(around)-1]
-			return true
-		}
-		if _, ok := n.(*ast.FuncLit); ok {
-			return false
-		}
-		if b, ok := n.(*ast.BranchStmt); ok {
-			stays[b] = b.Tok == token.GOTO || b.Tok == token.FALLTHROUGH || b.Tok == token.CONTINUE && b.Label != nil && loop
-			for i, outer := range around {
-				switch outer := outer.(type) {
-				case *ast.LabeledStmt:
-					stays[b] = stays[b] || b.Label != nil && b.Label.Name == outer.Label.Name
-				case *ast.ForStmt, *ast.RangeStmt:
-					stays[b] = stays[b] || b.Label == nil && (b.Tok == token.CONTINUE || i > 0 || !loop)
-				case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-					stays[b] = stays[b] || b.Label == nil && b.Tok == token.BREAK
-				}
-			}
-		}
-		around = append(around, n)
-		return true
-	})
-	return func(list []ast.Stmt) bool {
-		if len(list) == 0 {
-			return false
-		}
-		switch last := list[len(list)-1].(type) {
-		case *ast.ReturnStmt, *ast.BranchStmt:
-		case *ast.ExprStmt:
-			if call, ok := last.X.(*ast.CallExpr); !ok || !s.panics(call) {
-				return false
-			}
-		default:
-			return false
-		}
-		for _, stmt := range list {
-			back := false
-			ast.Inspect(stmt, func(n ast.Node) bool {
-				b, ok := n.(*ast.BranchStmt)
-				back = back || ok && stays[b]
-				return !back
-			})
-			if back {
-				return false
-			}
-		}
-		return true
-	}
-}
-
-// waits reports whether stmt is only a Wait on a sync.Cond, or a loop with
-// nothing else in its body.
-func (c *contracts) waits(stmt ast.Stmt) bool {
-	if loop, ok := stmt.(*ast.ForStmt); ok && loop.Init == nil && loop.Post == nil && len(loop.Body.List) == 1 {
-		stmt = loop.Body.List[0]
-	}
-	_, method := c.lockCall(stmt)
-	return method == "Wait"
-}
-
-// lockCall returns the mutex and method of a statement that is only a
-// call of a sync lock method, see lockMethod.
-func (c *contracts) lockCall(stmt ast.Stmt) (mutex, method string) {
-	expr, ok := stmt.(*ast.ExprStmt)
-	if !ok {
-		return "", ""
-	}
-	call, ok := expr.X.(*ast.CallExpr)
-	if !ok {
-		return "", ""
-	}
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
-		return "", ""
-	}
-	mutex, method, known := c.lockMethod(sel)
-	if !known {
-		return "", ""
-	}
-	return mutex, method
 }
 
 // lockMethod returns the name of the method that sel selects when it
