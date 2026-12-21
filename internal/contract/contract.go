@@ -736,6 +736,10 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 		p.lists = append(p.lists, list)
 		return true
 	})
+	if len(p.lists) == 0 {
+		// Between the parameters of a function literal.
+		return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", r.fs.Position(pos))
+	}
 	list := *p.lists[len(p.lists)-1]
 	if len(list) > 0 {
 		switch list[0].(type) {
