@@ -465,4 +465,342 @@ func f(q *queue) {
 		q.mu.Unlock()
 	}
 }`},
+	{name: "released by a literal", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	unlock := func() { q.mu.Unlock() }
+	unlock()
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "released by a method value", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	unlock := q.mu.Unlock
+	unlock()
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "released by a copy of a literal", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	var unlock = func() { q.mu.Unlock() }
+	again := unlock
+	again()
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "released through a field", want: "a function value can lock or unlock at", code: `
+type scope struct{ done func() }
+func f(q *queue) {
+	q.mu.Lock()
+	s := scope{done: func() { q.mu.Unlock() }}
+	s.done()
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "taken by a literal", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	lock := func() { q.mu.Lock() }
+	lock()
+	//schedtest:assert q.n >= old(q.n)
+	q.mu.Unlock()
+}`},
+	{name: "one of two literals", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	leave := func() {}
+	if q.n > 0 {
+		leave = q.mu.Unlock
+	}
+	leave()
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "passed literal", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	use(func() { q.mu.Unlock() })
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "passed method value", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	use(q.mu.Unlock)
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "passed variable", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	unlock := func() { q.mu.Unlock() }
+	use(unlock)
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "function computed for defer", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	defer func() func() {
+		q.mu.Lock()
+		return q.mu.Unlock
+	}()()
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "argument of defer", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	defer print(func() int { q.mu.Lock(); return 1 }())
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "argument of go", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	go print(func() int { q.mu.Lock(); return 1 }())
+	//schedtest:assert q.n >= old(q.n)
+}`},
+	{name: "reassigned by a literal", want: "nothing tells which lock", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	next := func() { q = q.next }
+	next()
+	q.mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "wait in a literal", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	wait := func() { q.cond.Wait() }
+	wait()
+	q.mu.Unlock()
+	q.mu.Lock()
+	q.mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "literal called on the spot", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	func() { q.mu.Unlock() }()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "literal as an iterator", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	all := func(yield func() bool) { q.mu.Unlock() }
+	for range all {
+	}
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "list of functions", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	drops := []func(){q.mu.Unlock}
+	q.mu.Lock()
+	drops[0]()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "range over functions", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	for _, drop := range []func(){q.mu.Unlock} {
+		drop()
+	}
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "appended function", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	var drops []func()
+	drops = append(drops, q.mu.Unlock)
+	q.mu.Lock()
+	drops[0]()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "wrapped function", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	drop := sync.OnceFunc(q.mu.Unlock)
+	q.mu.Lock()
+	drop()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "function from a literal", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	mk := func() (func(), int) { return q.mu.Unlock, 1 }
+	drop, _ := mk()
+	q.mu.Lock()
+	drop()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "function in a passed struct", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	func(j struct{ drop func() }) { j.drop() }(struct{ drop func() }{q.mu.Unlock})
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "read unlock in a function value", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.rw.RLock()
+	q.rw.RLock()
+	use(func() { q.rw.RUnlock() })
+	q.rw.RUnlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "lock after a function value", code: `
+func f(q *queue) {
+	add := func() { q.mu.Lock(); q.n++; q.mu.Unlock() }
+	add()
+	q.mu.Lock() // saved
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	q.mu.Unlock()
+}`},
+	{name: "both released after a function value", code: `
+func f(q *queue) { // saved
+	add := func() { q.mu.Lock(); q.n++; q.mu.Unlock() }
+	add()
+	q.mu.Lock()
+	q.mu.Unlock()
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "on another goroutine", code: `
+func f(q *queue, group *sync.WaitGroup) { // saved
+	add := func() { q.mu.Lock(); q.n++; q.mu.Unlock() }
+	go add()
+	go func() { add() }()
+	group.Go(add)
+	time.AfterFunc(time.Second, func() { add() })
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "function value on another path", code: `
+func f(q *queue) { // saved
+	drop := func() { q.mu.Unlock() }
+	if q.n > 0 {
+		drop()
+		return
+	}
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "deferred variable", code: `
+func f(q *queue) {
+	q.mu.Lock() // saved
+	unlock := func() { q.mu.Unlock() }
+	defer unlock()
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+}`},
+	{name: "deferred method value", code: `
+func f(q *queue) {
+	q.mu.Lock() // saved
+	unlock := q.mu.Unlock
+	defer unlock()
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+}`},
+	{name: "called after the assert", code: `
+func f(q *queue) {
+	q.mu.Lock() // saved
+	unlock := func() { q.mu.Unlock() }
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	unlock()
+}`},
+	{name: "called before a return", code: `
+func f(q *queue) {
+	q.mu.Lock() // saved
+	unlock := func() { q.mu.Unlock() }
+	if q.n > 3 {
+		unlock()
+		return
+	}
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	unlock()
+}`},
+	{name: "returned", code: `
+func f(q *queue) func() {
+	q.mu.Lock() // saved
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	return func() { q.mu.Unlock() }
+}`},
+	{name: "kept for later", code: `
+func f(q *queue, later []func()) []func() {
+	q.mu.Lock() // saved
+	later = append(later, q.mu.Unlock)
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	return later
+}`},
+	{name: "balanced literals", want: "a function value can lock or unlock at", code: `
+func f(q *queue, group *sync.WaitGroup) {
+	n := 0
+	add := func() {
+		q.mu.Lock()
+		defer q.mu.Unlock()
+		n++
+	}
+	add()
+	use(add)
+	use(func() {
+		if !q.mu.TryLock() {
+			return
+		}
+		defer func() { q.mu.Unlock() }()
+		n++
+	})
+	group.Go(func() { q.mu.Lock(); q.cond.Wait(); q.mu.Unlock() })
+	time.AfterFunc(time.Second, q.mu.Unlock)
+	func() { q.mu.Lock(); n++; q.mu.Unlock() }()
+	n++
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "balanced literal registered under the lock", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	q.mu.Lock()
+	use(func() { q.mu.Lock(); q.n++; q.mu.Unlock() })
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+	q.mu.Unlock()
+}`},
+	{name: "recursive literal", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	var visit func(q *queue)
+	visit = func(q *queue) {
+		q.mu.Lock()
+		q.n++
+		q.mu.Unlock()
+		if q.next != nil {
+			visit(q.next)
+		}
+	}
+	visit(q)
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "recursive literal that unlocks", want: "a function value can lock or unlock at", code: `
+func f(q *queue) {
+	var drop func(n int)
+	drop = func(n int) {
+		if n > 0 {
+			drop(n - 1)
+			return
+		}
+		q.mu.Unlock()
+	}
+	q.mu.Lock()
+	drop(3)
+	//schedtest:assert old(1) == 1
+}`},
+	{name: "inside a literal", code: `
+func f(q *queue) {
+	unlock := func() { q.mu.Unlock() }
+	use(func() {
+		q.mu.Lock() // saved
+		defer unlock()
+		q.n++
+		//schedtest:assert q.n == old(q.n)+1
+	})
+}`},
+	{name: "try lock", want: "is not held on every path", code: `
+func f(q *queue) {
+	if !q.mu.TryLock() {
+		return
+	}
+	//schedtest:assert q.n == old(q.n)
+	q.mu.Unlock()
+}`},
+	{name: "try lock released", code: `
+func f(q *queue) { // saved
+	if q.n > 0 && !q.mu.TryLock() || q.n == 0 {
+		return
+	}
+	q.mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
 }
