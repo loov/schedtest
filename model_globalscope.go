@@ -24,7 +24,7 @@ func (s *initScope) testCode() []*ssa.Function {
 			roots = append(roots, fn)
 		}
 	}
-	direct, indirect, _ := s.reach(roots, takesScenario, true)
+	direct, indirect, _ := s.reach(roots, true)
 	return slices.Concat(direct, indirect)
 }
 
@@ -72,6 +72,10 @@ type initScope struct {
 	// boxed lists the methods of the values that init and indirect convert
 	// to interfaces. Other code can call them through a package variable.
 	boxed []boxedMethod
+	// stored holds the functions that initialization only assigns to a
+	// package variable. They run outside a scenario only if code there
+	// reads the variable.
+	stored map[*ssa.Global][]*ssa.Function
 	// other holds every remaining function of those packages.
 	other []*ssa.Function
 	// tests holds the code test functions run, see testCode.
@@ -119,7 +123,7 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 
 // newScope finds the code that can name the globals of pkg.
 func newScope(pkg *ssa.Package) *initScope {
-	s := &initScope{ok: true}
+	s := &initScope{ok: true, stored: map[*ssa.Global][]*ssa.Function{}}
 	imports := map[*types.Package]bool{pkg.Pkg: true}
 	var importer func(*types.Package) bool
 	importer = func(p *types.Package) bool {
@@ -149,7 +153,7 @@ func newScope(pkg *ssa.Package) *initScope {
 		}
 		roots = append(roots, init)
 	}
-	s.init, s.indirect, s.boxed = s.reach(roots, func(*ssa.Function) bool { return false }, false)
+	s.init, s.indirect, s.boxed = s.reach(roots, false)
 	seen := map[*ssa.Function]bool{}
 	for _, fn := range s.init {
 		seen[fn] = true
@@ -162,6 +166,11 @@ func newScope(pkg *ssa.Package) *initScope {
 		}
 		seen[fn] = true
 		s.other = append(s.other, fn)
+		for _, anon := range fn.AnonFuncs {
+			add(anon)
+		}
+	}
+	for _, fn := range s.init {
 		for _, anon := range fn.AnonFuncs {
 			add(anon)
 		}
@@ -226,18 +235,19 @@ type boxedMethod struct {
 // methods that the code can call on the values it converts to interfaces
 // and on those in s.boxed, and what those methods name in turn. The last
 // result lists all methods of the values the code converts. It leaves out
-// functions for which skip returns true.
+// functions that take a *Scenario, and those that initialization only
+// assigns to a package variable, which it records in s.stored.
 //
 // A method counts when an interface call in the code uses its name. Test
 // code can also hand a value to a library such as net/http, whose calls are
 // not visible. So with test set, every method of a value that the code
 // converts counts. So does every method of an interface value that the code
 // reads or gets from a call, and the methods that fmt looks for.
-func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
+func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
 	var list []*ssa.Function
 	seen := map[*ssa.Function]bool{}
 	add := func(fn *ssa.Function) {
-		if fn == nil || seen[fn] || skip(fn) {
+		if fn == nil || seen[fn] || takesScenario(fn) {
 			return
 		}
 		owner := fn.Pkg
@@ -255,6 +265,7 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 	for _, fn := range roots {
 		add(fn)
 	}
+	reads := map[*ssa.Global]bool{}
 	called := map[string]bool{}
 	if test {
 		for _, name := range []string{"Error", "Format", "GoString", "String"} {
@@ -265,6 +276,9 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 	named := 0
 	for next := 0; next < len(list); {
 		for ; next < len(list); next++ {
+			// A debug reference also precedes the store of a function, and
+			// is the only trace of one that the code discards.
+			var mentioned, stored []*ssa.Function
 			for _, block := range list[next].Blocks {
 				for _, ins := range block.Instrs {
 					if call, ok := ins.(ssa.CallInstruction); ok && call.Common().IsInvoke() {
@@ -286,15 +300,43 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 							}
 						}
 					}
+					if g, fn := storedFunction(ins); fn != nil && !test && !reads[g] {
+						s.stored[g] = append(s.stored[g], fn)
+						stored = append(stored, fn)
+						if call, ok := ins.(*ssa.Call); ok {
+							add(call.Call.StaticCallee())
+						}
+						continue
+					}
+					if ref, ok := ins.(*ssa.DebugRef); ok {
+						if fn, ok := ref.X.(*ssa.Function); ok {
+							mentioned = append(mentioned, fn)
+						}
+						continue
+					}
+					store, _ := ins.(*ssa.Store)
 					var args [4]*ssa.Value
 					for _, arg := range ins.Operands(args[:0]) {
 						if arg == nil {
 							continue
 						}
-						if fn, ok := (*arg).(*ssa.Function); ok {
-							add(fn)
+						switch x := (*arg).(type) {
+						case *ssa.Function:
+							add(x)
+						case *ssa.Global:
+							if store == nil || store.Addr != x {
+								reads[x] = true
+								for _, fn := range s.stored[x] {
+									add(fn)
+								}
+							}
 						}
 					}
+				}
+			}
+			for _, fn := range mentioned {
+				if !slices.Contains(stored, fn) {
+					add(fn)
 				}
 			}
 		}
@@ -313,6 +355,43 @@ func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, 
 		}
 	}
 	return list[:named:named], list[named:], boxed
+}
+
+// storedFunction returns the package variable and the function that ins
+// stores in it, directly or through a function that only does that with its
+// parameter.
+func storedFunction(ins ssa.Instruction) (*ssa.Global, *ssa.Function) {
+	switch op := ins.(type) {
+	case *ssa.Store:
+		g, _ := op.Addr.(*ssa.Global)
+		fn, _ := op.Val.(*ssa.Function)
+		if g != nil {
+			return g, fn
+		}
+	case *ssa.Call:
+		callee := op.Call.StaticCallee()
+		if callee == nil || len(callee.Params) != 1 {
+			break
+		}
+		fn, _ := op.Call.Args[0].(*ssa.Function)
+		var g *ssa.Global
+		for _, ref := range *callee.Params[0].Referrers() {
+			if _, debug := ref.(*ssa.DebugRef); debug {
+				continue
+			}
+			store, ok := ref.(*ssa.Store)
+			if !ok || g != nil {
+				return nil, nil
+			}
+			if g, ok = store.Addr.(*ssa.Global); !ok {
+				return nil, nil
+			}
+		}
+		if g != nil {
+			return g, fn
+		}
+	}
+	return nil, nil
 }
 
 // writtenOutsideInit reports whether a function outside package
