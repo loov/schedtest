@@ -50,7 +50,6 @@ func limitMachine(actors int, clock, exact bool) Machine[limitState] {
 	}
 	if clock {
 		m.Delay = func(s limitState) time.Duration { return time.Duration(max(0, 2-s.Tick)) }
-		m.ClockAccess = func(limitState) Access { return Access{Write: 1} }
 	}
 	if exact {
 		recordSteps(&m, func(_ limitState, c Choice) Access {
@@ -100,6 +99,12 @@ func TestActorLimit(t *testing.T) {
 				t.Run(fmt.Sprintf("%s/%d/clock=%v", tt.name, actors, clock), func(t *testing.T) {
 					m := limitMachine(actors, clock, tt.exact)
 					opts := Options{Reduction: tt.reduction}
+					if clock && tt.reduction == ReductionDPOR {
+						if m.validate(opts) == nil {
+							t.Fatal("DPOR accepted a clock without ClockAccess")
+						}
+						m.ClockAccess = func(limitState) Access { return Access{Write: 1} }
+					}
 					limit := 64
 					if clock && tt.reduction == ReductionDPOR {
 						limit-- // the clock takes a slot

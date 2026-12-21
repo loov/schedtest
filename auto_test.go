@@ -3,9 +3,11 @@ package schedtest
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 // block limits the benchmark to fixed-size byte arrays with comparable values.
@@ -110,6 +112,68 @@ func TestAutoWorkload(t *testing.T) {
 	checkMode(t, workloadMachine[[128]byte](8, 1), "compact")
 	checkMode(t, workloadMachine[[128]byte](8, 8), "copied")
 	checkMode(t, workloadMachine[[512]byte](8, 8), "compact")
+	// Partial order runs a timed machine without ClockAccess.
+	timed := workloadMachine[[32]byte](8, 1)
+	timed.Delay = func(workload[[32]byte]) time.Duration { return 0 }
+	checkMode(t, timed, "partial order")
+}
+
+// TestAutoTimed checks that the partial order search that Auto selects for a
+// timed machine without ClockAccess reaches every state of a full search.
+func TestAutoTimed(t *testing.T) {
+	type state = workload[[32]byte]
+	m := workloadMachine[[32]byte](4, 1)
+	const clock = 7
+	m.Delay = func(s state) time.Duration {
+		if s.Data[clock][0] != 0 {
+			return 0
+		}
+		return time.Second
+	}
+	// The clock reads what every actor writes, and actors read the clock,
+	// so no order of the clock and an actor may be skipped.
+	step := m.Resume
+	m.Resume = func(s state, c Choice) state {
+		if c.Actor < 0 {
+			s.Data[clock] = [32]byte{1}
+			for i := range m.Actors {
+				s.Data[clock][i+1] = s.Data[i][0]
+			}
+			return s
+		}
+		s = step(s, c)
+		s.Data[c.Actor][1] = s.Data[clock][0]
+		return s
+	}
+	access := m.Access
+	m.Access = func(s state, id int) Access {
+		a := access(s, id)
+		a.Read |= 1 << clock
+		return a
+	}
+	m.Mutation = nil
+	explore := func(o Options) (map[state]bool, Stats) {
+		reached := map[state]bool{}
+		m.Check = func(s state) error { reached[s] = true; return nil }
+		st, err := m.Explore(o)
+		if err != nil || !st.Complete {
+			t.Fatal(st, err)
+		}
+		return reached, st
+	}
+	if mode := m.Explain(Options{Auto: true}); !strings.HasPrefix(mode, "partial order") {
+		t.Fatal(mode)
+	}
+	want, full := explore(Options{})
+	got, reduced := explore(Options{Auto: true})
+	// An actor steps before the clock, after it or not yet, and the 16
+	// states before the clock include the initial one.
+	if n := 3*3*3*3 + 16 - 1; len(want) != n {
+		t.Fatalf("full search reached %d states, want %d", len(want), n)
+	}
+	if !maps.Equal(got, want) || reduced.Steps >= full.Steps {
+		t.Errorf("Auto reached %d states in %d steps, full search %d in %d", len(got), reduced.Steps, len(want), full.Steps)
+	}
 }
 
 // checkMode compares the predicted mode with the result of exploring the

@@ -211,12 +211,13 @@ Symmetry.
   starts read after every step. A change restarts the search in full.
   Use an interpreted serial search without path or time limits, tracing,
   graph recording or symmetry.
-- Partial order uses access sets. Timed machines need `ClockAccess`.
-  Include every variant and every effect
-  on readiness through the next scheduling point. Omitting a dependency
-  can hide a failure. Use `Access{Unknown: true}` when unsure. Generated
-  sets cover up to 64 shared fields without timers, locks or channels.
-  An indexed store counts as a write to the whole field.
+- Partial order uses access sets. A clock advance wakes every sleeping
+  actor, so timed machines need no `ClockAccess`. Include every variant
+  and every effect on readiness through the next scheduling point.
+  Omitting a dependency can hide a failure. Use `Access{Unknown: true}`
+  when unsure. Generated sets cover up to 64 shared fields without
+  timers, locks or channels. An indexed store counts as a write to the
+  whole field.
 - Dynamic order runs the steps in both orders on copies. It checks that
   choices stay enabled and outcomes agree. Keep `Resume` free of side
   effects. A clock advance clears the sleep set. These extra calls

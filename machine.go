@@ -41,7 +41,7 @@ type Machine[Snapshot comparable] struct {
 	// Delay offers a positive clock advance after the actor choices.
 	Delay func(Snapshot) time.Duration
 	// ClockAccess covers the deadline guard and effects of a clock jump.
-	// It is required for access-based reductions on timed machines.
+	// ReductionDPOR requires it on timed machines.
 	ClockAccess func(Snapshot) Access
 	// Site locates a step in the source for failure reports.
 	Site func(Snapshot, int) string
@@ -440,8 +440,8 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || m.walkFactory == nil {
 				return fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
 			}
-		} else if m.Access == nil || m.Actors > 64 || m.Delay != nil && m.ClockAccess == nil {
-			return fmt.Errorf("schedtest: partial order requires at most 64 actors and access information for actors and any clock")
+		} else if m.Access == nil || m.Actors > 64 {
+			return fmt.Errorf("schedtest: partial order requires at most 64 actors and access information")
 		}
 	case ReductionDynamicOrder:
 		if m.Actors > 64 || opts.Symmetry {
