@@ -78,6 +78,12 @@ func (formatError) Error() string { return "error" }
 
 func (formatError) Format(s fmt.State, verb rune) { io.WriteString(s, "formatted") }
 
+type (
+	grade     int
+	levelName string
+	onOff     bool
+)
+
 // anyBox is comparable, but its field can hold an uncomparable value.
 type anyBox struct{ v any }
 
@@ -573,6 +579,38 @@ func TestGoBehavior(t *testing.T) {
 					if got := fmt.Sprintf(c.format, c.arg); got != c.want {
 						a.Fatalf("got %s, want %s", got, c.want)
 					}
+				}
+			})
+		}},
+		{name: "fmt keeps a percent sign before a verb letter", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				for _, c := range []struct {
+					got, want string
+				}{
+					{fmt.Sprintf("%d%%!", grade(3)), "3%!"},
+					{fmt.Sprintf("%s %d", "%!", grade(3)), "%! 3"},
+					{fmt.Sprintf("%*d", grade(3), grade(4)), "  4"},
+					{fmt.Sprintf("%x %t", levelName("a"), onOff(true)), "61 true"},
+					{fmt.Errorf("90%%! %w", io.EOF).Error(), "90%! EOF"},
+					{fmt.Errorf("%d: %w", grade(3), error(nil)).Error(), "3: %!w(<nil>)"},
+				} {
+					if c.got != c.want {
+						a.Fatalf("got %s, want %s", c.got, c.want)
+					}
+				}
+			})
+		}},
+		{name: "fmt names a named type in a verb error", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if got := fmt.Sprintf([]string{"%s"}[0], grade(3)); got != "%!s(modeltest.grade=3)" {
+					a.Fatal(got)
+				}
+			})
+		}},
+		{name: "fmt names a named type without a verb", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if got := fmt.Sprintf([]string{"%d"}[0], 1, grade(3)); got != "1%!(EXTRA modeltest.grade=3)" {
+					a.Fatal(got)
 				}
 			})
 		}},

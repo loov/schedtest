@@ -74,28 +74,26 @@ func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 // sprintf formats like fmt.Sprintf and returns the operand index of a %w
 // verb, or -1. Only fmt.Errorf accepts %w.
 func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string, int) {
-	wrap := slices.Index(operandVerbs(format), 'w')
+	verbs := operandVerbs(format)
+	wrap := slices.Index(verbs, 'w')
 	if wrap >= 0 && !errorf {
 		panic(limitation("%w outside fmt.Errorf"))
 	}
 	values := v.formatArgs(slice)
+	v.checkTypeNames(slice, verbs)
 	if wrap >= 0 {
 		format = strings.Replace(format, "%w", "%v", 1)
 		if values[wrap] == nil {
 			values[wrap] = "%!w(<nil>)"
 		}
 	}
-	text := fmt.Sprintf(format, values...)
-	if strings.Contains(text, "%!") {
-		v.checkTypeNames(slice)
-	}
-	return text, wrap
+	return fmt.Sprintf(format, values...), wrap
 }
 
 // checkTypeNames rejects operands whose host value has another type name
 // than in Go. fmt prints the name when a verb does not fit its operand
 // or an operand has no verb.
-func (v *Executor) checkTypeNames(slice ssa.Value) {
+func (v *Executor) checkTypeNames(slice ssa.Value, verbs []byte) {
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
 		x := v.Load(base + i)
@@ -103,7 +101,20 @@ func (v *Executor) checkTypeNames(slice ssa.Value) {
 			continue
 		}
 		t := v.dynamicType(x)
-		if _, basic := types.Unalias(t).(*types.Basic); !basic {
+		if _, basic := types.Unalias(t).(*types.Basic); basic {
+			continue
+		}
+		fits := "vsxXqw" // an error
+		switch {
+		case hasInfo(t, types.IsBoolean):
+			fits = "vt"
+		case hasInfo(t, types.IsInteger):
+			fits = "vdboOxXcqU"
+		case hasInfo(t, types.IsString):
+			fits = "vsxXq"
+		}
+		// fmt names no type when '*' takes an operand of another kind.
+		if i >= int64(len(verbs)) || verbs[i] != '*' && strings.IndexByte(fits, verbs[i]) < 0 {
 			panic(limitation("fmt names the type of an operand of type " + t.String() + ", which the model does not keep"))
 		}
 	}
