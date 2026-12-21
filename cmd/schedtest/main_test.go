@@ -152,6 +152,8 @@ func TestUsage(t *testing.T) {
 		{[]string{"explain", ".", "--", "-v"}, 2},
 		{[]string{"explore", "-compiled", "-overlay=false", "."}, 2},
 		{[]string{"profile", "./..."}, 2},
+		{[]string{"explore", ".", "--", "-v", "-args", "-x"}, 2},
+		{[]string{"explore", ".", "--", "-overlay=x.json"}, 2},
 		{[]string{"replay", "missing.json"}, 1},
 	} {
 		if err := run(tc.args); exitCode(err) != tc.code {
