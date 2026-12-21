@@ -1,0 +1,376 @@
+package schedtest
+
+import (
+	"go/types"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// testCode returns the functions that test, benchmark, fuzz and example
+// functions in scope, or main in a program, can run outside a scenario:
+// everything they name, the methods of the values they convert to
+// interfaces, and those methods of values boxed by initialization that they
+// can call, except functions that take a *Scenario and what only those name.
+func (s *initScope) testCode() []*ssa.Function {
+	var roots []*ssa.Function
+	for _, fn := range s.other {
+		if fn.Parent() == nil && fn.Signature.Recv() == nil && testEntry(fn) {
+			roots = append(roots, fn)
+		}
+	}
+	direct, indirect, _ := s.reach(roots, takesScenario, true)
+	return slices.Concat(direct, indirect)
+}
+
+// testEntry reports whether the go test runner can call a top-level
+// function. It applies the rule of go test, which accepts TestFill and
+// Test_fill in a test file, but not Testdata. In a binary that go test did
+// not build, only main runs.
+func testEntry(fn *ssa.Function) bool {
+	if !testing.Testing() {
+		return fn.Name() == "main" && fn.Pkg.Pkg.Name() == "main"
+	}
+	file := fn.Prog.Fset.File(fn.Pos())
+	if file == nil || !strings.HasSuffix(file.Name(), "_test.go") {
+		return false
+	}
+	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
+		if rest, ok := strings.CutPrefix(fn.Name(), prefix); ok {
+			r, _ := utf8.DecodeRuneInString(rest)
+			return !unicode.IsLower(r)
+		}
+	}
+	return false
+}
+
+// takesScenario reports whether fn has a *Scenario parameter, as the
+// scenario functions passed to Compile and Check do.
+func takesScenario(fn *ssa.Function) bool {
+	for param := range fn.Signature.Params().Variables() {
+		if ptr, ok := param.Type().(*types.Pointer); ok && special(ptr.Elem()) == "github.com/loov/schedtest.Scenario" {
+			return true
+		}
+	}
+	return false
+}
+
+// initScope lists the code that can name the globals of one package: the
+// package itself and every loaded package importing it, directly or not.
+type initScope struct {
+	// imports marks the packages that can name the globals.
+	imports map[*types.Package]bool
+	// init holds the functions package initialization names, and indirect
+	// those it can only reach by calling a method through an interface.
+	// Methods that library code calls on such a value are not followed.
+	init, indirect []*ssa.Function
+	// boxed lists the methods of the values that init and indirect convert
+	// to interfaces. Other code can call them through a package variable.
+	boxed []boxedMethod
+	// other holds every remaining function of those packages.
+	other []*ssa.Function
+	// tests holds the code test functions run, see testCode.
+	tests []*ssa.Function
+	// uses holds the functions above that name each global, so that a check
+	// of one global does not read the others.
+	uses map[*ssa.Global]map[*ssa.Function]bool
+	// ok is false when an initializer has no body to check.
+	ok bool
+}
+
+// scopes holds the initScopes of one program. They depend only on its
+// source, so every analysis of the program can share them.
+type scopes struct {
+	mu       sync.Mutex
+	packages map[*ssa.Package]*initScope
+}
+
+// programScopes keeps the scopes of the programs that stay in the packages
+// cache for the life of the process.
+var programScopes sync.Map // *ssa.Program → *scopes
+
+// scope returns the initScope of pkg, computing it once per program in the
+// packages cache and once per analysis of any other program.
+func (a *analysis) scope(pkg *ssa.Package) *initScope {
+	if a.scopes == nil {
+		if shared, ok := programScopes.Load(pkg.Prog); ok {
+			a.scopes = shared.(*scopes)
+		} else {
+			a.scopes = &scopes{}
+		}
+	}
+	a.scopes.mu.Lock()
+	defer a.scopes.mu.Unlock()
+	s := a.scopes.packages[pkg]
+	if s == nil {
+		s = newScope(pkg)
+		if a.scopes.packages == nil {
+			a.scopes.packages = map[*ssa.Package]*initScope{}
+		}
+		a.scopes.packages[pkg] = s
+	}
+	return s
+}
+
+// newScope finds the code that can name the globals of pkg.
+func newScope(pkg *ssa.Package) *initScope {
+	s := &initScope{ok: true}
+	imports := map[*types.Package]bool{pkg.Pkg: true}
+	var importer func(*types.Package) bool
+	importer = func(p *types.Package) bool {
+		if v, ok := imports[p]; ok {
+			return v
+		}
+		imports[p] = false
+		imports[p] = slices.ContainsFunc(p.Imports(), importer)
+		return imports[p]
+	}
+	pkgs := map[*ssa.Package]bool{}
+	for _, p := range pkg.Prog.AllPackages() {
+		if importer(p.Pkg) {
+			pkgs[p] = true
+		}
+	}
+
+	s.imports = imports
+	// The walk crosses packages, so it needs every body up front.
+	var roots []*ssa.Function
+	for p := range pkgs {
+		p.Build()
+		init := p.Func("init")
+		if init == nil || len(init.Blocks) == 0 {
+			s.ok = false
+			return s
+		}
+		roots = append(roots, init)
+	}
+	s.init, s.indirect, s.boxed = s.reach(roots, func(*ssa.Function) bool { return false }, false)
+	seen := map[*ssa.Function]bool{}
+	for _, fn := range s.init {
+		seen[fn] = true
+	}
+
+	var add func(*ssa.Function)
+	add = func(fn *ssa.Function) {
+		if fn == nil || seen[fn] {
+			return
+		}
+		seen[fn] = true
+		s.other = append(s.other, fn)
+		for _, anon := range fn.AnonFuncs {
+			add(anon)
+		}
+	}
+	for p := range pkgs {
+		for _, member := range p.Members {
+			switch m := member.(type) {
+			case *ssa.Function:
+				add(m)
+			case *ssa.Type:
+				if named, ok := m.Type().(*types.Named); ok {
+					for method := range named.Methods() {
+						add(p.Prog.FuncValue(method))
+					}
+				}
+			}
+		}
+	}
+	s.tests = s.testCode()
+
+	s.uses = map[*ssa.Global]map[*ssa.Function]bool{}
+	for _, fn := range slices.Concat(s.init, s.indirect, s.other, s.tests) {
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				var args [4]*ssa.Value
+				for _, arg := range ins.Operands(args[:0]) {
+					if arg == nil {
+						continue
+					}
+					if g, ok := (*arg).(*ssa.Global); ok {
+						if s.uses[g] == nil {
+							s.uses[g] = map[*ssa.Function]bool{}
+						}
+						s.uses[g][fn] = true
+					}
+				}
+			}
+		}
+	}
+	return s
+}
+
+// using returns the functions in fns that name g.
+func (s *initScope) using(g *ssa.Global, fns []*ssa.Function) []*ssa.Function {
+	var found []*ssa.Function
+	for _, fn := range fns {
+		if s.uses[g][fn] {
+			found = append(found, fn)
+		}
+	}
+	return found
+}
+
+// boxedMethod is a method of a value that code converts to an interface.
+type boxedMethod struct {
+	prog *ssa.Program
+	sel  *types.Selection
+}
+
+// reach returns the functions that roots name, directly or through other
+// functions, and those they reach through interfaces. The second list holds
+// methods that the code can call on the values it converts to interfaces
+// and on those in s.boxed, and what those methods name in turn. The last
+// result lists all methods of the values the code converts. It leaves out
+// functions for which skip returns true.
+//
+// A method counts when an interface call in the code uses its name. Test
+// code can also hand a value to a library such as net/http, whose calls are
+// not visible. So with test set, every method of a value that the code
+// converts counts. So does every method of an interface value that the code
+// reads or gets from a call, and the methods that fmt looks for.
+func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
+	var list []*ssa.Function
+	seen := map[*ssa.Function]bool{}
+	add := func(fn *ssa.Function) {
+		if fn == nil || seen[fn] || skip(fn) {
+			return
+		}
+		owner := fn.Pkg
+		if fn.Origin() != nil {
+			owner = fn.Origin().Pkg
+		}
+		// Generic instances, wrappers and thunks have no package; follow
+		// them to the functions they call.
+		if owner != nil && !s.imports[owner.Pkg] {
+			return
+		}
+		seen[fn] = true
+		list = append(list, fn)
+	}
+	for _, fn := range roots {
+		add(fn)
+	}
+	called := map[string]bool{}
+	if test {
+		for _, name := range []string{"Error", "Format", "GoString", "String"} {
+			called[name] = true
+		}
+	}
+	converted := map[types.Type]bool{}
+	named := 0
+	for next := 0; next < len(list); {
+		for ; next < len(list); next++ {
+			for _, block := range list[next].Blocks {
+				for _, ins := range block.Instrs {
+					if call, ok := ins.(ssa.CallInstruction); ok && call.Common().IsInvoke() {
+						called[call.Common().Method.Name()] = true
+					}
+					if box, ok := ins.(*ssa.MakeInterface); ok {
+						if t := box.X.Type(); !converted[t] {
+							converted[t] = true
+							for sel := range types.NewMethodSet(t).Methods() {
+								if s.imports[sel.Obj().Pkg()] {
+									boxed = append(boxed, boxedMethod{box.Parent().Prog, sel})
+								}
+							}
+						}
+					} else if x, ok := ins.(ssa.Value); ok && test {
+						if t, ok := x.Type().Underlying().(*types.Interface); ok {
+							for method := range t.Methods() {
+								called[method.Name()] = true
+							}
+						}
+					}
+					var args [4]*ssa.Value
+					for _, arg := range ins.Operands(args[:0]) {
+						if arg == nil {
+							continue
+						}
+						if fn, ok := (*arg).(*ssa.Function); ok {
+							add(fn)
+						}
+					}
+				}
+			}
+		}
+		if named == 0 {
+			named = len(list)
+		}
+		for _, m := range boxed {
+			if test || called[m.sel.Obj().Name()] {
+				add(m.prog.MethodValue(m.sel))
+			}
+		}
+		for _, m := range s.boxed {
+			if called[m.sel.Obj().Name()] {
+				add(m.prog.MethodValue(m.sel))
+			}
+		}
+	}
+	return list[:named:named], list[named:], boxed
+}
+
+// writtenOutsideInit reports whether a function outside package
+// initialization stores to g, takes its address, or calls a helper that
+// initialization also uses to write g. The model starts every run from the
+// initialized value, so such a write, for example by a test before it runs
+// the scenario, would go unseen.
+func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConfig) bool {
+	writers := map[*ssa.Function]bool{}
+	for changed := true; changed; {
+		changed = false
+		for _, fn := range s.init {
+			if writers[fn] || packageInit(fn) || initFunction(fn) {
+				continue
+			}
+			if s.uses[g][fn] && !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+				writers[fn] = true
+				changed = true
+			}
+		}
+	}
+	for _, fn := range s.other {
+		if s.uses[g][fn] && !a.onlyReads(fn, g, cfg) || references(fn, writers) {
+			return true
+		}
+	}
+	return false
+}
+
+// references reports whether fn names a function in set.
+func references(fn *ssa.Function, set map[*ssa.Function]bool) bool {
+	if len(set) == 0 {
+		return false
+	}
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			var args [4]*ssa.Value
+			for _, arg := range ins.Operands(args[:0]) {
+				if arg == nil {
+					continue
+				}
+				if f, ok := (*arg).(*ssa.Function); ok && set[f] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// packageInit reports whether fn is the synthesized initializer of a
+// package, which assigns its variables. A method can also be named init.
+func packageInit(fn *ssa.Function) bool {
+	return fn.Name() == "init" && fn.Signature.Recv() == nil
+}
+
+// initFunction reports whether fn is an init function that the source
+// declares. A function literal inside one extends its name.
+func initFunction(fn *ssa.Function) bool {
+	return strings.HasPrefix(fn.Name(), "init#") && fn.Parent() == nil
+}
