@@ -662,6 +662,14 @@ func TestGoBehavior(t *testing.T) {
 				}
 			})
 		}},
+		{name: "time too far from the zero Time", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var last time.Time
+				if next := last.Add(time.Hour); !next.Add(math.MaxInt64).After(next) {
+					a.Fatal("time went back")
+				}
+			})
+		}},
 		{name: "fmt formats an errno with its verb", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				if got := fmt.Sprintf("%d %x %v", syscall.EINVAL, syscall.EINVAL, syscall.EINVAL); got != fmt.Sprintf("22 %x ", syscall.EINVAL.Error())+syscall.EINVAL.Error() {
