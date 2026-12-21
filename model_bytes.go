@@ -67,6 +67,10 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 		if n > (obj.base+obj.size-base)/size {
 			panic(fmt.Sprintf("unsafe.Slice length %d runs past the end of the allocation", n))
 		}
+		if n == 0 {
+			// Like a slice expression, an empty slice drops the address.
+			base = -1
+		}
 		return v.pack(base, n, n)
 	}
 	panic(limitation("unsafe.Slice outside a modeled allocation"))

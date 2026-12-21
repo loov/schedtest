@@ -1152,6 +1152,11 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		if a == 0 {
 			return 0
 		}
+		if low == c {
+			// The collector drops the address of a slice without
+			// capacity. Drop it here too so equal states match.
+			return v.pack(-1, 0, 0)
+		}
 		return v.pack(a+low*size, n-low, c-low)
 	}
 	panic(limitation(fmt.Sprintf("unsupported %T: %s", x, x)))
