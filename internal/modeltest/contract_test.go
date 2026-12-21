@@ -659,3 +659,78 @@ func TestAssertUnreachable(t *testing.T) {
 		{"func f(v int, panic func(int)) {\npanic(1)" + assert, ""},
 	})
 }
+
+type inbox struct {
+	sync.Mutex
+	cond *sync.Cond
+	n    int
+}
+
+// add counts items one critical section at a time.
+func (b *inbox) add(items int) {
+	for range items {
+		b.Lock()
+		if b.n > 9 {
+			b.Unlock()
+			continue
+		}
+		b.n++
+		//schedtest:assert b.n == old(b.n)+1
+		b.cond.Signal()
+		b.Unlock()
+	}
+}
+
+// take waits for an item. Another actor changes n while it waits.
+func (b *inbox) take() {
+	b.Lock()
+	defer b.Unlock()
+	for b.n == 0 {
+		b.cond.Wait()
+	}
+	b.n--
+	//schedtest:assert b.n == old(b.n)-1
+}
+
+// TestOldLocks saves old after a Wait, past an early exit and under an
+// embedded mutex.
+func TestOldLocks(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		var b inbox
+		b.cond = sync.NewCond(&b.Mutex)
+		s.Go("take", func(*schedtest.Actor) { b.take() })
+		s.Go("add", func(*schedtest.Actor) { b.add(2) })
+	}, "")
+}
+
+// TestOldPaths checks which code before an assert decides the lock that
+// old refers to.
+func TestOldPaths(t *testing.T) {
+	const (
+		slashes = "//"
+		open    = "func f(q *boundedQueue, c *sync.Cond, v int) {\n"
+		assert  = "\n" + slashes + "schedtest:assert old(q.limit) == q.limit\n"
+		depends = "old depends on which path reached it"
+	)
+	checkLoad(t, []struct{ code, want string }{
+		// A loop reaches the assert again with another lock.
+		{open + "q.mu.Lock()\nfor range v {\nv++" + assert + "q.mu.Unlock()\nq.mu.Lock()\n}\n}\n", depends},
+		{open + "q.mu.Lock()\nfor range v {\nv++" + assert + "}\n}\n", ""},
+		{open + "for range v {\nq.mu.Lock()\nv++\nq.mu.Unlock()" + assert + "}\n}\n", ""},
+		{open + "q.mu.Lock()\nfor range v {\nif v > 1 {\nq.mu.Unlock()\nq.mu.Lock()\ncontinue\n}\nv++" + assert + "}\n}\n", depends},
+		{open + "q.mu.Lock()\nfor range v {\nif v > 1 {\nq.mu.Unlock()\nbreak\n}\nv++" + assert + "}\n}\n", ""},
+		{open + "q.mu.Lock()\nL:\nv++" + assert + "q.mu.Unlock()\nq.mu.Lock()\nif v < 9 {\ngoto L\n}\n}\n", depends},
+		// The head of an enclosing statement takes the lock.
+		{open + "if q.mu.TryLock() {\nv++" + assert + "}\n}\n", depends},
+		{open + "switch {\ncase q.mu.TryLock():\nv++" + assert + "}\n}\n", depends},
+		// A branch that leaves takes its unlock with it.
+		{open + "q.mu.Lock()\nif v > 1 {\nq.mu.Unlock()\nreturn\n}\nv++" + assert + "}\n", ""},
+		{open + "q.mu.Lock()\nif v > 1 {\nq.mu.Unlock()\npanic(v)\n}\nv++" + assert + "}\n", ""},
+		{open + "q.mu.Lock()\nfor {\nif v > 1 {\nq.mu.Unlock()\nbreak\n}\n}\nv++" + assert + "}\n", depends},
+		{open + "q.mu.Lock()\nfunc() {\nq.mu.Unlock()\nreturn\n}()\nv++" + assert + "}\n", depends},
+		// Wait releases the lock and takes it again.
+		{open + "q.mu.Lock()\nfor v > 1 {\nc.Wait()\n}" + assert + "}\n", ""},
+		{open + "q.mu.Lock()\nfor v > 1 {\nv--\nc.Wait()\n}" + assert + "}\n", depends},
+		{open + "q.mu.Lock()\nc.Wait()\nq.mu.Unlock()" + assert + "}\n", ""},
+	})
+}

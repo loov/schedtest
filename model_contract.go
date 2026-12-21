@@ -355,7 +355,7 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 			old := func(src, code string, pos token.Pos) (string, error) {
 				if !found {
 					found = true
-					if lock, err = c.heldLock(place.levels, cm.Slash); err != nil {
+					if lock, err = c.heldLock(place, cm.Slash); err != nil {
 						return "", err
 					}
 				}
@@ -616,12 +616,20 @@ func contractName(fn *ast.FuncDecl) string {
 }
 
 // place locates an assert: the declaration whose name failures report,
-// the body of the innermost function around it, and the statement lists
-// that enclose it inside that body, outermost first.
+// the body of the innermost function around it, and the statements and
+// clauses that enclose it inside that body, outermost first.
 type place struct {
 	fn     *ast.FuncDecl
 	body   *ast.BlockStmt
-	levels [][]ast.Stmt
+	levels []level
+}
+
+// level is one node around an assert. list holds the statements of a
+// block, or of the clause around the assert when the block is the body of
+// a switch or select.
+type level struct {
+	node ast.Node
+	list []ast.Stmt
 }
 
 // assertPlace checks that an assert comment stands where a statement
@@ -653,6 +661,7 @@ func (c *contracts) assertPlace(fs *token.FileSet, tf *token.File, file *ast.Fil
 		}
 		block, ok := n.(*ast.BlockStmt)
 		if !ok {
+			p.levels = append(p.levels, level{node: n})
 			return true
 		}
 		list := block.List
@@ -670,10 +679,15 @@ func (c *contracts) assertPlace(fs *token.FileSet, tf *token.File, file *ast.Fil
 				}
 			}
 		}
-		p.levels = append(p.levels, list)
+		p.levels = append(p.levels, level{block, list})
 		return true
 	})
-	list := p.levels[len(p.levels)-1]
+	var list []ast.Stmt
+	for _, l := range p.levels {
+		if _, ok := l.node.(*ast.BlockStmt); ok {
+			list = l.list
+		}
+	}
 	if len(list) > 0 {
 		switch list[0].(type) {
 		case *ast.CaseClause, *ast.CommClause:
@@ -686,7 +700,8 @@ func (c *contracts) assertPlace(fs *token.FileSet, tf *token.File, file *ast.Fil
 			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", fs.Position(pos))
 		}
 	}
-	for _, list := range p.levels {
+	for _, l := range p.levels {
+		list := l.list
 		before := slices.IndexFunc(list, func(stmt ast.Stmt) bool { return stmt.End() > pos })
 		if before < 0 {
 			before = len(list)
@@ -812,90 +827,274 @@ func (c *contracts) panics(stmt *ast.ExprStmt) bool {
 
 // heldLock returns the statement that took the lock the function holds
 // at pos, or nil when it holds none. It is the nearest Lock or RLock of a
-// sync mutex among the statements before pos in the enclosing lists,
-// unless a later Unlock or RUnlock of the same mutex released it. A
-// deferred unlock releases nothing before the function returns. When a
-// statement before pos locks or unlocks inside a nested block, the held
-// lock depends on the path, and heldLock reports an error.
-func (c *contracts) heldLock(levels [][]ast.Stmt, pos token.Pos) (ast.Stmt, error) {
-	released := map[string]bool{}
-	for _, list := range slices.Backward(levels) {
-		for _, stmt := range slices.Backward(list) {
+// sync mutex among the statements before pos in the enclosing blocks,
+// unless a later Unlock or RUnlock of the same mutex released it. A Wait
+// on a sync.Cond, or a loop that only waits, counts as taking the lock,
+// since Wait releases it and takes it again. A deferred unlock releases
+// nothing before the function returns.
+//
+// When another path to pos changes the locks, through a nested block or
+// the next iteration of a loop, the held lock depends on the path, and
+// heldLock reports an error.
+func (c *contracts) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
+	depends := func(at, within ast.Node) (ast.Stmt, error) {
+		return nil, fmt.Errorf("%s: old depends on which path reached it, because %s locks or unlocks inside %s", c.fs.Position(pos), c.fs.Position(at.Pos()), c.fs.Position(within.Pos()))
+	}
+	s := lockScan{contracts: c, released: map[string]bool{}}
+	jumps := false
+	ast.Inspect(p.body, func(n ast.Node) bool {
+		b, ok := n.(*ast.BranchStmt)
+		jumps = jumps || ok && b.Tok == token.GOTO
+		return !jumps
+	})
+	if jumps {
+		if at := s.scan(p.body, func([]ast.Stmt) bool { return false }); at != nil {
+			return depends(at, p.body)
+		}
+	}
+	for _, l := range slices.Backward(p.levels) {
+		for _, stmt := range slices.Backward(l.list) {
 			if stmt.End() > pos {
 				continue
 			}
 			switch stmt.(type) {
-			case *ast.DeferStmt, *ast.CaseClause, *ast.CommClause:
-				// A deferred call runs at return, and an earlier clause
-				// is another path.
+			case *ast.CaseClause, *ast.CommClause:
+				// An earlier clause is another path.
 				continue
 			}
-			if recv, method := c.mutexCall(stmt); recv != "" {
-				switch method {
-				case "Lock", "RLock":
-					if !released[recv] {
-						return stmt, nil
-					}
-				default:
-					released[recv] = true
+			switch mutex, method := c.lockCall(stmt); method {
+			case "Lock", "RLock":
+				if s.released[mutex] {
+					continue
 				}
+				if s.waited != nil {
+					return depends(s.waited, p.body)
+				}
+				return stmt, nil
+			case "Unlock", "RUnlock":
+				s.released[mutex] = true
 				continue
 			}
-			var nested ast.Node
-			ast.Inspect(stmt, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.FuncLit, *ast.DeferStmt:
-					return false
-				case *ast.SelectorExpr:
-					switch n.Sel.Name {
-					case "Lock", "RLock", "Unlock", "RUnlock", "TryLock", "TryRLock":
-						nested = n
-					}
+			if c.waits(stmt) && len(s.released) == 0 {
+				return stmt, nil
+			}
+			if at := s.find(stmt, false); at != nil {
+				return depends(at, stmt)
+			}
+		}
+		// Control came through the head of the statement around the block,
+		// and in a loop maybe through all of it.
+		var heads []ast.Node
+		switch n := l.node.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			if at := s.find(n, true); at != nil {
+				return depends(at, n)
+			}
+		case *ast.IfStmt:
+			heads = []ast.Node{n.Init, n.Cond}
+		case *ast.SwitchStmt:
+			heads = []ast.Node{n.Init, n.Tag}
+			for _, clause := range n.Body.List {
+				for _, x := range clause.(*ast.CaseClause).List {
+					heads = append(heads, x)
 				}
-				return nested == nil
-			})
-			if nested != nil {
-				return nil, fmt.Errorf("%s: old depends on which path reached it, because %s locks or unlocks inside %s", c.fs.Position(pos), c.fs.Position(nested.Pos()), c.fs.Position(stmt.Pos()))
+			}
+		case *ast.TypeSwitchStmt:
+			heads = []ast.Node{n.Init, n.Assign}
+		}
+		for _, head := range heads {
+			if at := s.find(head, false); at != nil {
+				return depends(at, l.node)
 			}
 		}
 	}
 	return nil, nil
 }
 
-// mutexCall returns the receiver and method of a statement that is only
-// a Lock, RLock, Unlock or RUnlock call on a sync mutex.
-func (c *contracts) mutexCall(stmt ast.Stmt) (string, string) {
+// lockScan looks for calls that change which locks a function holds.
+type lockScan struct {
+	*contracts
+	// released holds the mutexes that every path to the assert unlocks
+	// after the code still to scan, so what that code does to them has no
+	// effect.
+	released map[string]bool
+	// waited is a Wait that may have retaken one of the released mutexes
+	// or another one.
+	waited ast.Node
+}
+
+// find returns a call in n that locks or unlocks a mutex on a path that
+// goes on past the end of n, or nil. When n is a loop around the assert,
+// loop is set, and a path to its next iteration counts too.
+func (s *lockScan) find(n ast.Node, loop bool) ast.Node {
+	if n == nil {
+		return nil
+	}
+	return s.scan(n, s.leaving(n, loop))
+}
+
+// scan returns a call in n that locks or unlocks a mutex, or nil. It skips
+// the statement lists that leaves reports.
+func (s *lockScan) scan(n ast.Node, leaves func([]ast.Stmt) bool) ast.Node {
+	var found ast.Node
+	ast.Inspect(n, func(n ast.Node) bool {
+		if found != nil {
+			return false
+		}
+		switch n := n.(type) {
+		case *ast.FuncLit, *ast.DeferStmt, *ast.GoStmt:
+			return false
+		case *ast.BlockStmt:
+			return !leaves(n.List)
+		case *ast.CaseClause:
+			return !leaves(n.Body)
+		case *ast.CommClause:
+			return !leaves(n.Body)
+		case *ast.CallExpr:
+			if lit, ok := ast.Unparen(n.Fun).(*ast.FuncLit); ok {
+				// A return in it does not leave the function around it.
+				found = s.scan(lit.Body, func([]ast.Stmt) bool { return false })
+			}
+		case *ast.SelectorExpr:
+			mutex, method, _ := s.lockMethod(n)
+			switch {
+			case method == "Wait" && len(s.released) > 0:
+				s.waited = n
+			case method != "" && !s.released[mutex]:
+				found = n
+			}
+		}
+		return found == nil
+	})
+	return found
+}
+
+// leaving returns a function that reports whether control leaves n from a
+// statement list inside it: the list ends in a return, a panic or a branch
+// out of n, and no other branch in it stays in n. With loop set, n is a
+// loop, and a branch to its next iteration stays.
+func (s *lockScan) leaving(n ast.Node, loop bool) func([]ast.Stmt) bool {
+	stays := map[*ast.BranchStmt]bool{}
+	var around []ast.Node
+	ast.Inspect(n, func(n ast.Node) bool {
+		if n == nil {
+			around = around[:len(around)-1]
+			return true
+		}
+		if _, ok := n.(*ast.FuncLit); ok {
+			return false
+		}
+		if b, ok := n.(*ast.BranchStmt); ok {
+			stays[b] = b.Tok == token.GOTO || b.Tok == token.FALLTHROUGH || b.Tok == token.CONTINUE && b.Label != nil && loop
+			for i, outer := range around {
+				switch outer := outer.(type) {
+				case *ast.LabeledStmt:
+					stays[b] = stays[b] || b.Label != nil && b.Label.Name == outer.Label.Name
+				case *ast.ForStmt, *ast.RangeStmt:
+					stays[b] = stays[b] || b.Label == nil && (b.Tok == token.CONTINUE || i > 0 || !loop)
+				case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+					stays[b] = stays[b] || b.Label == nil && b.Tok == token.BREAK
+				}
+			}
+		}
+		around = append(around, n)
+		return true
+	})
+	return func(list []ast.Stmt) bool {
+		if len(list) == 0 {
+			return false
+		}
+		switch last := list[len(list)-1].(type) {
+		case *ast.ReturnStmt, *ast.BranchStmt:
+		case *ast.ExprStmt:
+			if !s.panics(last) {
+				return false
+			}
+		default:
+			return false
+		}
+		for _, stmt := range list {
+			back := false
+			ast.Inspect(stmt, func(n ast.Node) bool {
+				b, ok := n.(*ast.BranchStmt)
+				back = back || ok && stays[b]
+				return !back
+			})
+			if back {
+				return false
+			}
+		}
+		return true
+	}
+}
+
+// waits reports whether stmt is only a Wait on a sync.Cond, or a loop with
+// nothing else in its body.
+func (c *contracts) waits(stmt ast.Stmt) bool {
+	if loop, ok := stmt.(*ast.ForStmt); ok && loop.Init == nil && loop.Post == nil && len(loop.Body.List) == 1 {
+		stmt = loop.Body.List[0]
+	}
+	_, method := c.lockCall(stmt)
+	return method == "Wait"
+}
+
+// lockCall returns the mutex and method of a statement that is only a
+// call of a sync lock method, see lockMethod.
+func (c *contracts) lockCall(stmt ast.Stmt) (mutex, method string) {
 	expr, ok := stmt.(*ast.ExprStmt)
 	if !ok {
 		return "", ""
 	}
 	call, ok := expr.X.(*ast.CallExpr)
-	if !ok || len(call.Args) != 0 {
+	if !ok {
 		return "", ""
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
 		return "", ""
 	}
-	switch sel.Sel.Name {
-	case "Lock", "RLock", "Unlock", "RUnlock":
+	mutex, method, known := c.lockMethod(sel)
+	if !known {
+		return "", ""
+	}
+	return mutex, method
+}
+
+// lockMethod returns the name of the method that sel selects when it
+// locks or unlocks a mutex or waits on a sync.Cond, and otherwise an
+// empty string. mutex spells the receiver, with the embedded fields that
+// the selector leaves out. known is false for a method that has only the
+// name in common with those of package sync.
+func (c *contracts) lockMethod(sel *ast.SelectorExpr) (mutex, method string, known bool) {
+	name := sel.Sel.Name
+	switch name {
+	case "Lock", "RLock", "Unlock", "RUnlock", "TryLock", "TryRLock", "Wait":
 	default:
-		return "", ""
+		return "", "", false
 	}
-	recv := types.ExprString(sel.X)
-	tv, err := types.Eval(c.fs, c.pkg, stmt.Pos(), recv)
-	if err != nil {
-		return "", ""
+	mutex = types.ExprString(sel.X)
+	s := c.info.Selections[sel]
+	if s != nil {
+		t := s.Recv()
+		for _, i := range s.Index()[:len(s.Index())-1] {
+			if ptr, ok := t.Underlying().(*types.Pointer); ok {
+				t = ptr.Elem()
+			}
+			f := t.Underlying().(*types.Struct).Field(i)
+			mutex, t = mutex+"."+f.Name(), f.Type()
+		}
+		if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+			t = ptr.Elem()
+		}
+		switch special(t) {
+		case "sync.Mutex", "sync.RWMutex", "sync.Locker", "sync.Cond":
+			return mutex, name, true
+		}
 	}
-	t := tv.Type
-	if ptr, ok := t.Underlying().(*types.Pointer); ok {
-		t = ptr.Elem()
+	if name == "Wait" {
+		return "", "", false
 	}
-	named, ok := types.Unalias(t).(*types.Named)
-	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "sync" {
-		return "", ""
-	}
-	return recv, sel.Sel.Name
+	return mutex, name, false
 }
 
 // substitute replaces the identifier c.recv[0] in a receiver expression
