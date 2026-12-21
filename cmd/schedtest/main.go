@@ -245,16 +245,17 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		argv = append(argv, "-cpuprofile", c.cpu, "-o", binary)
 	}
 	build := gosource.Build{Context: ctx, Flags: buildFlags(c.goTest)}
+	var files compiler.Overlay
 	if c.overlay {
-		path, blocks, err := compiler.TestOverlay(build, target, overlay, c.compiled)
+		files, err = compiler.TestOverlay(build, target, overlay, c.compiled)
 		if err != nil {
 			return err
 		}
 		if c.compiled {
-			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", blocks)
+			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", files.Blocks)
 		}
-		if path != "" {
-			argv = append(argv, "-overlay="+path)
+		if files.Tests != "" {
+			argv = append(argv, "-overlay="+files.Tests)
 		}
 	}
 	argv = append(argv, c.goTest...)
@@ -265,7 +266,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	cmd := exec.CommandContext(ctx, "go", argv...)
 	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 10 * time.Second
-	cmd.Env = append(os.Environ(), "SCHEDTEST_REPORT_DIR="+reports, "SCHEDTEST_MINIMIZE=0")
+	cmd.Env = append(os.Environ(), "SCHEDTEST_REPORT_DIR="+reports, "SCHEDTEST_MINIMIZE=0", gosource.OverlayEnv+"="+files.Source)
 	if mode == "minimize" {
 		cmd.Env = append(cmd.Env, "SCHEDTEST_MINIMIZE=1")
 	}

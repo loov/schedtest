@@ -2,7 +2,9 @@ package gosource
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -121,6 +123,58 @@ func TestImporterLists(t *testing.T) {
 	}
 	if _, err := Resolve(dir, "maps"); err == nil {
 		t.Error("maps was not listed, but Resolve did not run go")
+	}
+}
+
+// TestReadFileOverlay reads a file through different overlays.
+func TestReadFileOverlay(t *testing.T) {
+	dir := writeModule(t, map[string]string{"a.go": "disk", "one": "one", "two": "two"})
+	read := func(overlay string) (string, error) {
+		data, err := Build{Flags: []string{"-overlay=" + filepath.Join(dir, overlay)}}.ReadFile(filepath.Join(dir, "a.go"))
+		return string(data), err
+	}
+	for _, want := range []string{"one", "two", "one"} {
+		data, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "a.go"): filepath.Join(dir, want)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, want+".json"), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if got, err := read(want + ".json"); err != nil || got != want {
+				t.Fatalf("got %q, %v; want %q", got, err, want)
+			}
+		}
+	}
+	for range 2 {
+		if got, err := read("a.go"); err == nil {
+			t.Fatalf("read %q through a broken overlay", got)
+		}
+	}
+}
+
+func BenchmarkReadFileOverlay(b *testing.B) {
+	dir := b.TempDir()
+	replace := map[string]string{}
+	for i := range 500 {
+		replace[filepath.Join(dir, fmt.Sprint(i, "_test.go"))] = filepath.Join(dir, "generated", fmt.Sprint(i, "_test.go"))
+	}
+	data, err := json.Marshal(map[string]any{"Replace": replace})
+	if err != nil {
+		b.Fatal(err)
+	}
+	overlay, file := filepath.Join(dir, "overlay.json"), filepath.Join(dir, "a.go")
+	for name, data := range map[string][]byte{overlay: data, file: nil} {
+		if err := os.WriteFile(name, data, 0o600); err != nil {
+			b.Fatal(err)
+		}
+	}
+	build := Build{Flags: []string{"-overlay=" + overlay}}
+	for b.Loop() {
+		if _, err := build.ReadFile(file); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 

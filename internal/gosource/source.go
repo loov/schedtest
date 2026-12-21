@@ -32,6 +32,81 @@ type Build struct {
 	Flags   []string        // go build flags, such as -tags=integration
 }
 
+// OverlayEnv names a go build overlay for the interpreter in a test binary.
+// The schedtest command sets it when the binary contains generated files
+// that are not on disk.
+const OverlayEnv = "SCHEDTEST_OVERLAY"
+
+// flags returns the build flags for go list. A test binary adds the
+// settings it was built with, so that the interpreter selects the files
+// that were compiled into the test. An installed tool was built on its own
+// and must not impose its settings on the user's package.
+func (b Build) flags() []string {
+	if !testing.Testing() {
+		return b.Flags
+	}
+	flags := flagsFrom(settings())
+	if path := os.Getenv(OverlayEnv); path != "" {
+		flags = append(flags, "-overlay="+path)
+	}
+	return append(flags, b.Flags...)
+}
+
+// overlays caches the Replace map of each overlay file. Like listed, it
+// assumes the files do not change while the process runs.
+var overlays sync.Map // path → func() (map[string]string, error)
+
+// replacements returns the Replace map of the overlay file at path.
+func replacements(path string) (map[string]string, error) {
+	load, _ := overlays.LoadOrStore(path, sync.OnceValues(func() (map[string]string, error) {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		var overlay struct{ Replace map[string]string }
+		if err := json.Unmarshal(data, &overlay); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+		return overlay.Replace, nil
+	}))
+	return load.(func() (map[string]string, error))()
+}
+
+// ReadFile reads a source file as the go command sees it, through the
+// -overlay flag.
+func (b Build) ReadFile(name string) ([]byte, error) {
+	var path string
+	for _, flag := range b.flags() {
+		if value, ok := strings.CutPrefix(flag, "-overlay="); ok {
+			path = value
+		}
+	}
+	if path == "" {
+		return os.ReadFile(name)
+	}
+	replace, err := replacements(path)
+	if err != nil {
+		return nil, err
+	}
+	for from, to := range replace {
+		if from == name || filepath.Base(from) == filepath.Base(name) && sameDir(from, name) {
+			return os.ReadFile(to)
+		}
+	}
+	return os.ReadFile(name)
+}
+
+// sameDir reports whether two files share a directory, which either path
+// can reach through a symlink.
+func sameDir(a, b string) bool {
+	x, err := os.Stat(filepath.Dir(a))
+	if err != nil {
+		return false
+	}
+	y, err := os.Stat(filepath.Dir(b))
+	return err == nil && os.SameFile(x, y)
+}
+
 // Package contains the files selected by the Go tool for this build.
 type Package struct {
 	Build                                        Build `json:"-"` // what selected the files
@@ -186,22 +261,18 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 	})
 }
 
-// goList runs go list with the flags of b. Every go list call goes through
-// here. A test binary adds the settings it was built with, so that the
-// interpreter selects the files that were compiled into the test. An
-// installed tool was built on its own and must not impose its settings on
-// the user's package.
+// goList runs go list with the context and flags of b. Every go list call
+// goes through here.
 func (b Build) goList(dir string, args ...string) ([]byte, error) {
 	ctx := b.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	flags, env := b.Flags, os.Environ()
+	env := os.Environ()
 	if testing.Testing() {
-		flags = append(flagsFrom(settings()), flags...)
 		env = append(env, envFrom(settings())...)
 	}
-	cmd := exec.CommandContext(ctx, "go", slices.Concat([]string{"list"}, flags, args)...)
+	cmd := exec.CommandContext(ctx, "go", slices.Concat([]string{"list"}, b.flags(), args)...)
 	cmd.WaitDelay = time.Second // for compilers that keep the output open
 	cmd.Dir = dir
 	cmd.Env = env

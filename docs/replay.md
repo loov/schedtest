@@ -139,8 +139,8 @@ minimization and profiling all use the current source. The runner leaves
 checked-in files alone and skips packages with custom schedgen output
 names. The [native overlay](goroutines.md#schedule-native-calls-with-an-overlay)
 also runs on test files marked `//schedtest:native`. Use `-overlay=false`
-to run the files on disk. Tests on the [interpreted runner](model.md) load
-their source directly and need no overlay.
+to run the files on disk. Tests on the [interpreted runner](model.md) read
+their source through the same overlay.
 
 The exit status is 0 when the tests pass and 1 when they fail or the
 runner cannot start them. `replay` and `minimize` exit with 1 when the

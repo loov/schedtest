@@ -16,73 +16,105 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-// TestOverlay prepares a go test -overlay file in the caller's temporary
-// directory. An empty path means no package needs generation. With compiled,
-// blocks counts the compiled interpreter blocks added to the overlay.
-func TestOverlay(build gosource.Build, pattern, dir string, compiled bool) (path string, blocks int, err error) {
+// Overlay names the go build overlay files for one test run. An empty path
+// means that no file needs replacing.
+type Overlay struct {
+	Tests  string // for go test
+	Source string // for the interpreter: Tests without the compiled blocks
+	Blocks int    // compiled interpreter blocks in Tests
+}
+
+// TestOverlay prepares go build overlays in the caller's temporary
+// directory. With compiled, it adds compiled interpreter blocks.
+func TestOverlay(build gosource.Build, pattern, dir string, compiled bool) (o Overlay, err error) {
 	pkgs, err := build.Match(pattern)
 	if err != nil {
-		return "", 0, err
+		return o, err
 	}
 	replace := make(map[string]string)
 	for _, pkg := range pkgs {
-		if compiled {
-			n, err := compileBlocks(pkg, dir, replace)
-			if err != nil {
-				return "", 0, err
-			}
-			blocks += n
-		}
-		needed, native, err := needsOverlay(pkg)
-		if err != nil {
-			return "", 0, err
-		}
-		dst := filepath.Join(pkg.Dir, DefaultOutput)
-		if native {
-			// The overlay replaces a generated file, so its stale
-			// declarations must not take part in the native pass.
-			old := ""
-			if needed {
-				old = dst
-			}
-			files, _, err := loadFiles(pkg, old, true)
-			if err != nil {
-				return "", 0, err
-			}
-			edits := make(map[string][]byte)
-			if _, err := (Options{Build: build, rewritten: edits}).build(files, pkg.Dir); err != nil {
-				return "", 0, err
-			}
-			for dst, code := range edits {
-				if err := stage(dir, dst, code, replace); err != nil {
-					return "", 0, err
-				}
-			}
-		}
-		if !needed {
-			continue
-		}
-		files, _, err := loadFiles(pkg, dst, true)
-		if err != nil {
-			return "", 0, err
-		}
-		code, err := (Options{Build: build, Tests: true}).build(files, pkg.Dir)
-		if err != nil {
-			return "", 0, err
-		}
-		if err := stage(dir, dst, code, replace); err != nil {
-			return "", 0, err
+		if err := generateOverlay(build, pkg, dir, replace); err != nil {
+			return o, err
 		}
 	}
+	if o.Source, err = writeOverlay(filepath.Join(dir, "source.json"), replace); err != nil {
+		return o, err
+	}
+	o.Tests = o.Source
+	if !compiled {
+		return o, nil
+	}
+	// The package may call constructors that exist only in the overlay.
+	if o.Source != "" {
+		build.Flags = append(slices.Clone(build.Flags), "-overlay="+o.Source)
+	}
+	for _, pkg := range pkgs {
+		pkg.Build = build
+		n, err := compileBlocks(pkg, dir, replace)
+		if err != nil {
+			return o, err
+		}
+		o.Blocks += n
+	}
+	if o.Blocks > 0 {
+		o.Tests, err = writeOverlay(filepath.Join(dir, "overlay.json"), replace)
+	}
+	return o, err
+}
+
+// writeOverlay writes an overlay file unless there is nothing to replace.
+func writeOverlay(path string, replace map[string]string) (string, error) {
 	if len(replace) == 0 {
-		return "", blocks, nil
+		return "", nil
 	}
 	data, err := json.Marshal(struct{ Replace map[string]string }{replace})
 	if err != nil {
-		return "", 0, err
+		return "", err
 	}
-	path = filepath.Join(dir, "overlay.json")
-	return path, blocks, os.WriteFile(path, data, 0600)
+	return path, os.WriteFile(path, data, 0600)
+}
+
+// generateOverlay stages the generated plans and native wrappers that pkg
+// needs.
+func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string) error {
+	needed, native, err := needsOverlay(pkg)
+	if err != nil {
+		return err
+	}
+	dst := filepath.Join(pkg.Dir, DefaultOutput)
+	if native {
+		// The overlay replaces a generated file, so its stale
+		// declarations must not take part in the native pass.
+		old := ""
+		if needed {
+			old = dst
+		}
+		files, _, err := loadFiles(pkg, old, true)
+		if err != nil {
+			return err
+		}
+		edits := make(map[string][]byte)
+		if _, err := (Options{Build: build, rewritten: edits}).build(files, pkg.Dir); err != nil {
+			return err
+		}
+		for dst, code := range edits {
+			if err := stage(dir, dst, code, replace); err != nil {
+				return err
+			}
+		}
+	}
+	if !needed {
+		return nil
+	}
+	files, _, err := loadFiles(pkg, dst, true)
+	if err != nil {
+		return err
+	}
+	code, err := (Options{Build: build, Tests: true}).build(files, pkg.Dir)
+	if err != nil {
+		return err
+	}
+	return stage(dir, dst, code, replace)
 }
 
 // stage writes a temporary test file and maps its destination in the build
@@ -200,6 +232,13 @@ func directives(name string, data []byte) (generate, native bool, err error) {
 // compileBlocks adds compiled interpreter blocks for the package's scenarios
 // to the test overlay and returns how many it compiled.
 func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) (int, error) {
+	if replace[filepath.Join(pkg.Dir, DefaultOutput)] != "" {
+		// List the package again to include the generated file.
+		var err error
+		if pkg, err = pkg.Build.List(pkg.Dir); err != nil {
+			return 0, err
+		}
+	}
 	total := 0
 	for i, files := range [][]string{pkg.TestGoFiles, pkg.XTestGoFiles} {
 		if len(files) == 0 {
