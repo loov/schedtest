@@ -49,12 +49,27 @@ func (l Limitation) Error() string { return string(l) }
 
 // Violation describes a failed invariant. Generated checks include the
 // source location and expression. Other violations, such as Actor.Fatal
-// or a linearizability check, hold a message.
+// or a linearizability check, hold a message. A failed contract starts
+// with its kind, such as "requires failed at".
 type Violation string
 
-// Error reports the invariant that failed, at its location when the
-// violation starts with one.
+// contractFailure reports whether message starts like a violation of a
+// contract other than an invariant.
+func contractFailure(message string) bool {
+	for _, kind := range []string{"requires", "ensures", "assert", "lock order"} {
+		if rest, ok := strings.CutPrefix(message, kind); ok && strings.HasPrefix(rest, " failed at ") {
+			return true
+		}
+	}
+	return false
+}
+
+// Error reports the invariant or contract that failed, at its location
+// when the violation starts with one.
 func (v Violation) Error() string {
+	if contractFailure(string(v)) {
+		return string(v)
+	}
 	if loc := sourceLocation.FindStringIndex(string(v)); loc != nil && loc[0] == 0 {
 		return "invariant failed at " + string(v)
 	}
@@ -64,6 +79,9 @@ func (v Violation) Error() string {
 // violationReason recovers the violation from a message produced by
 // Violation.Error, such as a native panic.
 func violationReason(message string) (string, bool) {
+	if contractFailure(message) {
+		return message, true
+	}
 	if reason, ok := strings.CutPrefix(message, "invariant failed at "); ok {
 		return reason, true
 	}

@@ -295,9 +295,15 @@ func TestDiagnoseTwice(t *testing.T) {
 // TestViolationText says "at" only before a source location.
 func TestViolationText(t *testing.T) {
 	for v, want := range map[Violation]string{
-		"case_test.go:17 x > 0":          "invariant failed at case_test.go:17 x > 0",
-		"history is not linearizable":    "invariant failed: history is not linearizable",
-		"reference mismatch: got 2 at 1": "invariant failed: reference mismatch: got 2 at 1",
+		"case_test.go:17 x > 0":               "invariant failed at case_test.go:17 x > 0",
+		"assert failed at a.go:3: f assert x": "assert failed at a.go:3: f assert x",
+		"requires failed at a.go:3: f":        "requires failed at a.go:3: f",
+		"ensures failed at a.go:3: f":         "ensures failed at a.go:3: f",
+		"lock order failed at a.go:3: took A": "lock order failed at a.go:3: took A",
+		"asserts failed at a.go:3":            "invariant failed: asserts failed at a.go:3",
+		"lock order failed":                   "invariant failed: lock order failed",
+		"history is not linearizable":         "invariant failed: history is not linearizable",
+		"reference mismatch: got 2 at 1":      "invariant failed: reference mismatch: got 2 at 1",
 	} {
 		if v.Error() != want {
 			t.Error(v.Error())

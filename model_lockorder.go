@@ -159,7 +159,7 @@ func (v *Executor) checkLockOrder(entry int64) {
 	for _, h := range held[:len(held)-1] {
 		hclass, hbase, hst := v.lockClassOf(max(h, -h))
 		if site, ok := order.before[[2]lockClass{class, hclass}]; ok {
-			panic(contractViolation(fmt.Sprintf("%s: took %s while holding %s, but the lock order at %s takes %s first", v.lockSite(), class, hclass, site, class)))
+			panic(contractViolation(fmt.Sprintf("lock order failed at %s: took %s while holding %s, but the lock order at %s takes %s first", v.lockSite(), class, hclass, site, class)))
 		}
 		key, ok := order.by[class]
 		if !ok || hclass != class {
@@ -174,7 +174,7 @@ func (v *Executor) checkLockOrder(entry int64) {
 			if typ := st.Field(j).Type(); !v.less(typ, hk, k) {
 				key1, _ := v.formatWord(k, typ)
 				key2, _ := v.formatWord(hk, typ)
-				panic(contractViolation(fmt.Sprintf("%s: took %s with %s %s while holding one with %s %s, but the lock order at %s takes them by increasing %s", v.lockSite(), class, key.field, key1, key.field, key2, key.site, key.field)))
+				panic(contractViolation(fmt.Sprintf("lock order failed at %s: took %s with %s %s while holding one with %s %s, but the lock order at %s takes them by increasing %s", v.lockSite(), class, key.field, key1, key.field, key2, key.site, key.field)))
 			}
 		}
 	}
