@@ -929,10 +929,15 @@ func (v *Executor) call(i *ssa.Call) bool {
 		n := len(v.t.frames)
 		u := v.t.frames[n-2].unwind
 		return done(boolWord(u.panics() || u == exiting))
-	case "contract.Held":
+	case "contract.Held", "contract.RHeld":
+		if v.check && v.contract == 0 {
+			// The invariant can get here through the contract of a helper.
+			panic("an invariant has no current actor to ask " + strings.TrimPrefix(name, "contract.") + " about")
+		}
+		if name == "contract.RHeld" {
+			return done(boolWord(slices.Contains(v.ownLocks(), -notNil(a[0]))))
+		}
 		return done(boolWord(slices.Contains(v.ownLocks(), notNil(a[0]))))
-	case "contract.RHeld":
-		return done(boolWord(slices.Contains(v.ownLocks(), -notNil(a[0]))))
 	case "contract.MutexLocked":
 		return done(boolWord(v.Load(a[0]) != 0))
 	case "contract.RWMutexLocked":

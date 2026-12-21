@@ -31,6 +31,7 @@ var faults = map[string]string{
 	"use the history passed to CompileLinear":                    "misuse of the scenario API",
 	"invalid history index":                                      "misuse of the scenario API",
 	"history fields must be exported":                            "misuse of the scenario API",
+	"an invariant has no current actor to ask ":                  "misuse of Held or RHeld",
 	"after setup: ":                                              "a type invariant fails before the first step",
 	"scheduling point in contract: ":                             "contracts must not block",
 	"scheduling point outside actor: ":                           "setup and checks must not block",

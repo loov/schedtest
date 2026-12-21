@@ -3,6 +3,7 @@ package modeltest
 import (
 	"context"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -88,4 +89,46 @@ func TestTypeInvariantSpecial(t *testing.T) {
 		b.inner.fill()
 		s.Go("a", func(*schedtest.Actor) { b.inner.set(2) })
 	}, broken)
+}
+
+// drawer has a helper that wants the lock held. Its invariant calls the
+// helper, although nobody holds the lock then.
+//
+//schedtest:invariant d.valid()
+type drawer struct {
+	mu sync.Mutex
+	n  int
+}
+
+//schedtest:requires d.mu.Held()
+func (d *drawer) valid() bool { return d.n >= 0 }
+
+type shared struct {
+	rw sync.RWMutex
+	n  int
+}
+
+//schedtest:requires s.rw.RHeld() || s.rw.Held()
+func (s *shared) read() int { return s.n }
+
+// TestInvariantHeld reports a question about the current actor that reaches
+// an invariant through the contract of a helper, and answers it for an
+// actor.
+func TestInvariantHeld(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		d := &drawer{}
+		s.Go("a", func(*schedtest.Actor) { d.mu.Lock(); d.valid(); d.mu.Unlock() })
+	})
+	if want := "an invariant has no current actor to ask Held about"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("want %q, got %v", want, err)
+	}
+	checkRun(t, func(s *schedtest.Scenario) {
+		d := &shared{}
+		s.Invariant(func() bool { return d.read() >= 0 })
+		s.Go("a", func(*schedtest.Actor) { d.rw.RLock(); d.read(); d.rw.RUnlock() })
+	}, "an invariant has no current actor to ask RHeld about")
+	checkRun(t, func(s *schedtest.Scenario) {
+		d := &shared{}
+		s.Go("a", func(*schedtest.Actor) { d.rw.RLock(); d.read(); d.rw.RUnlock() })
+	}, "")
 }
