@@ -132,8 +132,9 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		fields[f] = true
 	}
 	bound := map[string]onceFunc{}
-	other := map[string]ast.Node{} // assignments of another function
-	p.assignments(func(as *ast.AssignStmt, lhs, rhs ast.Expr) {
+	other := map[string]ast.Node{}     // assignments of another function
+	addressed := map[string]ast.Node{} // pointers to the field
+	p.assignments(func(as ast.Node, lhs, rhs ast.Expr) {
 		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
 		if !ok {
 			return
@@ -174,9 +175,28 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		p.useCode(as)
 		bound[v.Name()] = b
 	})
+	p.inspect(func(n ast.Node) {
+		switch n := n.(type) {
+		case *ast.UnaryExpr:
+			if sel, ok := ast.Unparen(n.X).(*ast.SelectorExpr); ok && n.Op == token.AND {
+				if v, _ := p.info.Uses[sel.Sel].(*types.Var); fields[v] {
+					addressed[v.Name()] = n
+				}
+			}
+		case *ast.CompositeLit:
+			p.literalFields(n, st, func(v *types.Var, value ast.Expr) {
+				if !p.info.Types[value].IsNil() {
+					other[v.Name()] = value
+				}
+			})
+		}
+	})
 	for name := range bound {
 		if as := other[name]; as != nil {
 			p.fail(as, name+" is assigned a OnceFunc and another function")
+		}
+		if n := addressed[name]; n != nil {
+			p.fail(n, "assign "+name+" directly; a pointer to it may set another function")
 		}
 	}
 	return bound

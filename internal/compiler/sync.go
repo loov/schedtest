@@ -106,7 +106,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 	}
 	isCond := func(t types.Type) bool { return t != nil && types.Unalias(t).String() == "sync.Cond" }
 	var indirect ast.Node // sets L through a pointer
-	p.assignments(func(as *ast.AssignStmt, lhs, rhs ast.Expr) {
+	p.assignments(func(as ast.Node, lhs, rhs ast.Expr) {
 		if cond := field(lhs, "sync.Cond"); cond != "" {
 			set(as, cond, rhs)
 			return
@@ -129,34 +129,28 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		}
 	})
 	addressed := map[string]ast.Node{}
-	for _, file := range p.files {
-		if p.generated[file] {
-			continue
-		}
-		ast.Inspect(file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.UnaryExpr:
-				if cond := field(n.X, "sync.Cond"); n.Op == token.AND && cond != "" {
-					addressed[cond] = n
-				}
-			case *ast.CompositeLit:
-				if t := p.info.TypeOf(n); t == nil || t.Underlying() != st {
-					break
-				}
-				for i, elt := range n.Elts {
-					v := st.Field(i)
-					if kv, ok := elt.(*ast.KeyValueExpr); ok {
-						v, _ = p.info.Uses[kv.Key.(*ast.Ident)].(*types.Var)
-						elt = kv.Value
-					}
-					if fields[v] && isCond(v.Type()) {
-						set(elt, v.Name(), elt)
-					}
+	p.inspect(func(n ast.Node) {
+		switch n := n.(type) {
+		case *ast.UnaryExpr:
+			if n.Op != token.AND {
+				break
+			}
+			if cond := field(n.X, "sync.Cond"); cond != "" {
+				addressed[cond] = n
+			}
+			if sel, ok := ast.Unparen(n.X).(*ast.SelectorExpr); ok && sel.Sel.Name == "L" {
+				if cond := field(sel.X, "sync.Cond"); cond != "" {
+					p.fail(n, "assign "+cond+".L directly; a pointer to it may set another mutex")
 				}
 			}
-			return true
-		})
-	}
+		case *ast.CompositeLit:
+			p.literalFields(n, st, func(v *types.Var, value ast.Expr) {
+				if isCond(v.Type()) {
+					set(value, v.Name(), value)
+				}
+			})
+		}
+	})
 	for f := range st.Fields() {
 		if !isCond(f.Type()) {
 			continue
@@ -175,21 +169,68 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 	return bound
 }
 
-// assignments calls visit for each single assignment in the package's
-// source files, skipping files that schedgen wrote.
-func (p *source) assignments(visit func(as *ast.AssignStmt, lhs, rhs ast.Expr)) {
+// inspect calls visit for each node of the package's source files, skipping
+// files that schedgen wrote.
+func (p *source) inspect(visit func(ast.Node)) {
 	for _, file := range p.files {
 		if p.generated[file] {
 			continue
 		}
 		ast.Inspect(file, func(n ast.Node) bool {
-			if as, ok := n.(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
-				for k := range as.Lhs {
-					visit(as, as.Lhs[k], as.Rhs[k])
-				}
+			if n != nil {
+				visit(n)
 			}
 			return true
 		})
+	}
+}
+
+// assignments calls visit for each assignment in the package's source
+// files. rhs is nil when lhs receives one of several results or a value
+// from a range loop.
+func (p *source) assignments(visit func(as ast.Node, lhs, rhs ast.Expr)) {
+	p.inspect(func(n ast.Node) {
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			for k, lhs := range n.Lhs {
+				var rhs ast.Expr
+				if len(n.Lhs) == len(n.Rhs) {
+					rhs = n.Rhs[k]
+				}
+				visit(n, lhs, rhs)
+			}
+		case *ast.RangeStmt:
+			for _, lhs := range []ast.Expr{n.Key, n.Value} {
+				if lhs != nil {
+					visit(n, lhs, nil)
+				}
+			}
+		}
+	})
+}
+
+// literalFields calls visit for each field that a composite literal of st
+// sets.
+func (p *source) literalFields(lit *ast.CompositeLit, st *types.Struct, visit func(field *types.Var, value ast.Expr)) {
+	t := p.info.TypeOf(lit)
+	if t == nil {
+		return
+	}
+	// The literals in []*World{{}} have the pointer type.
+	if ptr, ok := t.Underlying().(*types.Pointer); ok {
+		t = ptr.Elem()
+	}
+	if t.Underlying() != st {
+		return
+	}
+	for i, elt := range lit.Elts {
+		if kv, ok := elt.(*ast.KeyValueExpr); ok {
+			if v, ok := p.info.Uses[kv.Key.(*ast.Ident)].(*types.Var); ok {
+				visit(v, kv.Value)
+			}
+			continue
+		}
+		visit(st.Field(i), elt)
 	}
 }
 
