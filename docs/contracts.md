@@ -69,7 +69,16 @@ result.
   `Lock` or `RLock` before the assert on every path, with no unlock of
   the same mutex in between. A deferred unlock does not count until the
   function returns.
+- `Cond.Wait` releases its lock and takes it again, so it counts as
+  taking the lock. The same goes for a `for` loop whose body is only the
+  `Wait`. The value is the one after the loop, even when the loop did
+  not wait.
 - Otherwise it is the value at entry.
+
+When paths to an `assert` hold locks taken at different places, `old`
+is a load error. A loop that unlocks and locks again after the assert,
+and an `if mu.TryLock()` around it, both have such paths. A branch that
+unlocks and then returns does not reach the assert and is fine.
 
 `x` must copy completely: a number, bool or string, or a struct or
 array made only of those. Use `old(len(s))` or `old(s[i])` instead of
