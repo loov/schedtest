@@ -50,6 +50,9 @@ func TestBuildConstraint(t *testing.T) {
 		{name: "omitted field", opts: Options{State: "num", Omit: "P"}, files: map[string]string{"num.go": "package box\ntype num struct{ N int; P pair }\n", "pair.go": line + "type pair struct{ N int }\n"}},
 		{name: "unrelated code", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N++; c.mu.Unlock() }\nfunc (c *Cup) log() { print(size) }\n", "size.go": line + "const size = 1\n"}},
 		{name: "old go version", files: map[string]string{"box_test.go": cupTest, "cup.go": "//go:build go1.20\n\n" + cup + "N [2]int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N[0]++; c.mu.Unlock() }\n"}},
+		{name: "plus build", files: map[string]string{"box_test.go": "// +build !a,!b !c\n// +build !d\n\n" + scenario}, want: "//go:build ((!a && !b) || !c) && !d"},
+		{name: "plus build in the package doc", files: map[string]string{"box_test.go": "// +build a\n" + scenario}},
+		{name: "plus build and line", files: map[string]string{"box_test.go": "//go:build !a\n// +build !b\n\n" + scenario}, want: "//go:build !a"},
 		{name: "line comment", files: map[string]string{host: "//line box.y:1\n" + scenario}, want: "//go:build " + runtime.GOOS},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
