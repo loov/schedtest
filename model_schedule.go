@@ -271,7 +271,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 		}
 		*v = Executor{image: s, t: t, variant: int64(c.Variant), work: w}
 		builtin := !t.started && t.gate == spawnBuiltin
-		v.resuming = t.started && t.variants != delivered && t.variants != writerArrived
+		v.resuming, v.resumes = t.started && t.variants != delivered && t.variants != writerArrived, t.gate
 		t.wake = 0
 		t.started = true
 		arrived := t.variants == writerArrived
@@ -284,6 +284,9 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 			v.runBuiltin()
 		} else {
 			v.run()
+			if v.resuming && s.failure == "" {
+				s.limit("internal error: nothing resumed from " + v.resumes)
+			}
 		}
 		if t.cond != 0 && t.gate != "reacquire" && t.gate != condPark && s.failure == "" {
 			// condWait joins the wait list and then calls Unlock. Only a
