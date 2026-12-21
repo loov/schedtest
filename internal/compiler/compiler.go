@@ -411,8 +411,15 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 		}
 		imports = append(imports, fmt.Sprintf("%s %q", alias, path))
 	}
+	constraint := ""
+	if s.output != "" {
+		// An overlay serves only the current build and needs none.
+		if constraint, err = s.constraint(); err != nil {
+			return nil, err
+		}
+	}
 	var b bytes.Buffer
-	fmt.Fprintf(&b, "%s\n\npackage %s\n\n", header, file.Name)
+	fmt.Fprintf(&b, "%s\n\n%spackage %s\n\n", header, constraint, file.Name)
 	switch len(imports) {
 	case 0:
 	case 1:
