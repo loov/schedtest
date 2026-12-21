@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"html"
@@ -375,5 +376,25 @@ func TestOneWordChanges(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("missing %s in %v", want, err)
 		}
+	}
+}
+
+// TestReplacedContext checks the history of a step that cancels one context and
+// creates another, which changes the model's list of contexts.
+func TestReplacedContext(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("worker", func(a *schedtest.Actor) {
+			_, stop := context.WithCancel(context.Background())
+			a.Step("replace")
+			stop()
+			_, stop = context.WithCancel(context.Background())
+			panic("found")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || strings.Contains(err.Error(), "index out of range") {
+		t.Fatal(err)
 	}
 }

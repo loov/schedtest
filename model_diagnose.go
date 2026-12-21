@@ -176,6 +176,9 @@ func (s *image) replaced(e *Event) {
 			continue
 		}
 		i := s.objectAt(addr)
+		if i < 0 {
+			continue // the list of contexts
+		}
 		name, t := s.word(s.objects[i], addr-s.objects[i].base)
 		if !slices.ContainsFunc(e.Changes, func(c Change) bool { return c.Field == name }) {
 			e.Changes = append(e.Changes, Change{Field: name, Before: s.display(t, x), After: s.display(t, y)})
