@@ -70,37 +70,45 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		// precedes any differences introduced by the native runtime.
 		ref := p.fullCopy()
 		var route []Choice
-		state := ref.Initial
-		pending := checkingProgress && ref.Eventually != nil && !ref.Eventually(state)
-		for i, c := range f.Reproducer() {
-			if c.Actor < 0 || c.Actor >= ref.Actors {
-				return result, fmt.Errorf("schedtest: %w", unavailable(i, c))
-			}
-			label, n := ref.Offer(state, c.Actor)
-			if c.Variant < 0 || c.Variant >= n {
-				return result, fmt.Errorf("schedtest: %w", unavailable(i, c))
-			}
-			c.Label = label
-			if native, visible := ref.model.nativeStep(state, c.Actor); visible {
-				c.Label = native
-				route = append(route, c)
-			}
-			next := ref.Resume(state, c)
-			if result.Reference = ref.checkStep(state, c, next); result.Reference != nil {
-				break
-			}
-			state = next
-			pending = pending && !ref.Eventually(state)
-		}
-		if result.Reference == nil {
-			var offers []alternative
-			offers, result.Reference = ref.expand(nil, &state)
-			if result.Reference == nil && pending {
-				if len(offers) > 0 {
-					return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
+		// The checks panic if the reference step of a linear case does.
+		err := func() error {
+			defer catchPanic(&result.Reference)
+			state := ref.Initial
+			pending := checkingProgress && ref.Eventually != nil && !ref.Eventually(state)
+			for i, c := range f.Reproducer() {
+				if c.Actor < 0 || c.Actor >= ref.Actors {
+					return fmt.Errorf("schedtest: %w", unavailable(i, c))
 				}
-				result.Reference = ProgressError{-1}
+				label, n := ref.Offer(state, c.Actor)
+				if c.Variant < 0 || c.Variant >= n {
+					return fmt.Errorf("schedtest: %w", unavailable(i, c))
+				}
+				c.Label = label
+				if native, visible := ref.model.nativeStep(state, c.Actor); visible {
+					c.Label = native
+					route = append(route, c)
+				}
+				next := ref.Resume(state, c)
+				if result.Reference = ref.checkStep(state, c, next); result.Reference != nil {
+					break
+				}
+				state = next
+				pending = pending && !ref.Eventually(state)
 			}
+			if result.Reference == nil {
+				var offers []alternative
+				offers, result.Reference = ref.expand(nil, &state)
+				if result.Reference == nil && pending {
+					if len(offers) > 0 {
+						return fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
+					}
+					result.Reference = ProgressError{-1}
+				}
+			}
+			return nil
+		}()
+		if err != nil {
+			return result, err
 		}
 		if !sameOutcome(f.Cause, result.Reference) {
 			return result, fmt.Errorf("schedtest: full-copy replay disagrees with model: %v", result.Reference)
@@ -124,7 +132,10 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 			}
 		}
 		if result.Native == nil && finish != nil {
-			result.Native = finish()
+			func() {
+				defer catchPanic(&result.Native)
+				result.Native = finish()
+			}()
 		}
 		result.Reproduced = sameOutcome(f.Cause, result.Native)
 		return result, nil
@@ -139,6 +150,9 @@ func sameOutcome(want, got error) bool {
 	}
 	if failure, ok := find[*Failure](got); ok {
 		got = failure.Cause
+	}
+	if samePanic(want, got) {
+		return true
 	}
 	if p, ok := find[*panicFailure](got); ok {
 		message := strings.TrimPrefix(p.message, "panic: ")
