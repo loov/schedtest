@@ -25,10 +25,10 @@ func (s *State) String(x string) { s.str(x) }
 // The entry step of a scenario actor or timer callback does not count.
 func (a *Actor) Track(f Encoder) {
 	if f == nil || a.frame != nil {
-		panic("schedtest: expected one actor frame")
+		panic(misuse("schedtest: expected one actor frame"))
 	}
 	if a.stepped {
-		panic("schedtest: call Track before the first step")
+		panic(misuse("schedtest: call Track before the first step"))
 	}
 	a.frame = &trackedFrame{encoder: f}
 }
@@ -72,7 +72,7 @@ func (f *Fragment) Append(s *State, encode func(*State)) {
 		encode(&f.scratch)
 		next := f.scratch.digest()
 		if f.valid && next != f.digest {
-			panic("schedtest: stale fragment, missing Invalidate")
+			panic(misuse("schedtest: stale fragment, missing Invalidate"))
 		}
 		f.digest = next
 		f.valid = true

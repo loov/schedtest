@@ -62,10 +62,10 @@ func (s *Script) Advance(delay time.Duration) {
 // native runs do not evaluate it.
 func (s *Scenario) Predicate(name string, ok func() bool) {
 	if name == "" || ok == nil {
-		panic("schedtest: expected a named predicate")
+		panic(misuse("schedtest: expected a named predicate"))
 	}
 	if s.predicates[name] {
-		panic("schedtest: duplicate predicate " + name)
+		panic(misuse("schedtest: duplicate predicate " + name))
 	}
 	if s.predicates == nil {
 		s.predicates = make(map[string]bool)
