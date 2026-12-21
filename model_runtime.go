@@ -24,9 +24,9 @@ func indexError(j, n int64) runtimeError {
 }
 
 // sliceError returns the error for x[low:high] or x[low:high:max], or ""
-// when the bounds fit. Without max, bound is the capacity, or the length
+// when the bounds fit. When three is false, bound is the capacity, or the length
 // of a string.
-func sliceError(low, high, max, bound int64, three, text bool) runtimeError {
+func sliceError(low, high, most, bound int64, three, text bool) runtimeError {
 	what := "capacity"
 	if text {
 		what = "length"
@@ -36,14 +36,14 @@ func sliceError(low, high, max, bound int64, three, text bool) runtimeError {
 	}
 	if three {
 		switch {
-		case max < 0:
-			return format("[::%d]", max)
-		case max > bound:
-			return format("[::%d] with capacity %d", max, bound)
+		case most < 0:
+			return format("[::%d]", most)
+		case most > bound:
+			return format("[::%d] with capacity %d", most, bound)
 		case high < 0:
 			return format("[:%d:]", high)
-		case high > max:
-			return format("[:%d:%d]", high, max)
+		case high > most:
+			return format("[:%d:%d]", high, most)
 		case low < 0:
 			return format("[%d::]", low)
 		case low > high:

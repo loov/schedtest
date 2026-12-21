@@ -110,13 +110,13 @@ func (m *SyncMap) Swap(key, value any) (previous any, loaded bool) {
 	return previous, loaded
 }
 
-func (m *SyncMap) CompareAndSwap(key, old, new any) (swapped bool) {
+func (m *SyncMap) CompareAndSwap(key, old, value any) (swapped bool) {
 	yield("sync.Map.CompareAndSwap")
 	i := m.find(key)
 	if i < 0 || m.state.values[i] != old {
 		return false
 	}
-	m.state.values[i] = new
+	m.state.values[i] = value
 	return true
 }
 
