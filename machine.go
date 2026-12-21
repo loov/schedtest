@@ -584,6 +584,11 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 		if (sleep|done)&(1<<actor) != 0 {
 			continue
 		}
+		// With 64 actors the sets have no bit for the clock. It never
+		// sleeps, so an earlier visit has explored it.
+		if c.Actor < 0 && done != 0 {
+			continue
+		}
 		var independent, probe uint64
 		earlier := sleep
 		var union Access
