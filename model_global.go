@@ -259,8 +259,11 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 			}
 		}
 	}
+	// The walk below crosses packages, so it needs every body up front.
 	for p := range pkgs {
 		p.Build()
+	}
+	for p := range pkgs {
 		init := p.Func("init")
 		if init == nil || len(init.Blocks) == 0 {
 			s.ok = false
