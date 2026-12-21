@@ -117,9 +117,8 @@ func (v *Executor) clock(name string, args []int64) int64 {
 			panic(libraryPanic("time: " + method + " called on uninitialized " + kind))
 		}
 		active := tm.due != 0
-		// Since Go 1.23, Stop and Reset discard an undelivered value.
-		// Earlier modules keep it in the buffered channel.
-		if tm.callback == 0 && !v.legacyTimers {
+		// Stop and Reset discard an undelivered value.
+		if tm.callback == 0 {
 			ch := v.Load(tm.handle)
 			if v.Load(ch+2) != 0 {
 				active = true
