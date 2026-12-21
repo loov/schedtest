@@ -196,6 +196,7 @@ func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
 		// stops before the step's state is recorded, like a budget.
 		c.Failed = true
 		c.Completed, err = c.visitBudget(x.machine.Initial, -1, 0, 0)
+		err = sound(err)
 		c.Failed = err != nil && !errors.Is(err, ErrStorageLimit)
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil

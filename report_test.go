@@ -3,6 +3,7 @@ package schedtest
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -352,4 +353,42 @@ func TestHistoryLimit(t *testing.T) {
 		}
 	}()
 	h.Begin(64)
+}
+
+// TestPanicCause checks that a native failure keeps the error an actor
+// panicked with, while its recorded signatures stay the same so saved
+// failure files still match.
+func TestPanicCause(t *testing.T) {
+	custom := errors.New("custom")
+	var none *fs.PathError // its Unwrap panics
+	for _, tt := range []struct {
+		name      string
+		run       func(*Actor)
+		cause     error
+		signature string
+		old       string
+	}{
+		{"Fatal", func(a *Actor) { a.Fatal("boom") }, Violation("boom"),
+			"*fmt.wrapError actor 0: panic: invariant failed: boom",
+			"*fmt.wrapError actor 0: panic: invariant failed at boom"},
+		{"error", func(*Actor) { panic(custom) }, custom,
+			"*fmt.wrapError actor 0: panic: custom",
+			"*fmt.wrapError actor 0: panic: custom"},
+		{"typed nil", func(*Actor) { panic(none) }, none,
+			"*fmt.wrapError actor 0: panic: <nil>",
+			"*fmt.wrapError actor 0: panic: <nil>"},
+	} {
+		_, err := Explore(t, func(s *Scenario) { s.Go("a", tt.run) }, Options{})
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || !errors.Is(err, tt.cause) {
+			t.Errorf("%s: %v does not wrap %v", tt.name, err, tt.cause)
+			continue
+		}
+		if got := failureSignature(f.Cause); got != tt.signature {
+			t.Errorf("%s: signature %q", tt.name, got)
+		}
+		if got := oldSignature(f.Cause); got != tt.old {
+			t.Errorf("%s: old signature %q", tt.name, got)
+		}
+	}
 }

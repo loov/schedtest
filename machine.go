@@ -314,6 +314,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else {
 		err = x.walk()
 	}
+	err = sound(err)
 	if err == nil && len(m.Responses) > 0 && (route != nil || x.stats.Complete) {
 		err = x.responses(route != nil)
 		if err != nil {

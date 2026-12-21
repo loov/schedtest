@@ -77,6 +77,8 @@ func unavailable(j int, c Choice) error {
 
 // Failure records a path ending in a violation, panic or search error.
 // Path is the original trace. Shorter, when present, reproduces the error.
+// If a method of the error panics, Cause holds a stand-in that formats like
+// it and that errors.Is and errors.As can still search.
 type Failure struct {
 	script        *scriptFailure
 	Graph         *StateGraph
@@ -190,11 +192,11 @@ func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, 
 			}
 		}
 		if err := m.checkStep(s, c, next); err != nil {
-			return err
+			return sound(err)
 		}
 		s = next
 	}
-	return m.checkTerminal(s, details)
+	return sound(m.checkTerminal(s, details))
 }
 
 // checkTerminal runs Terminal when no actor and no clock can move. Only
@@ -337,8 +339,12 @@ func replayable(cause error) bool {
 // linearizability history, and a deadlock ignores which actor blocked
 // because removing an actor renumbers the rest. A progress failure keeps
 // only whether the path stops or cycles, since a smaller input moves the
-// cycle. A panic drops its stack.
+// cycle. A panic drops its stack and keeps the rest of its text even if the
+// panic value is one of the errors above, as saved failure files expect.
 func failureSignature(err error) string {
+	if p, ok := errors.AsType[*panicFailure](err); ok {
+		return fmt.Sprintf("%T %s", err, strings.TrimSuffix(err.Error(), "\n"+p.stack))
+	}
 	if v, ok := errors.AsType[Violation](err); ok {
 		return fmt.Sprintf("%T %s", v, string(v))
 	}
@@ -351,11 +357,7 @@ func failureSignature(err error) string {
 	if p, ok := errors.AsType[ProgressError](err); ok {
 		return fmt.Sprintf("%T cycle=%v", p, p.CycleStart >= 0)
 	}
-	text := err.Error()
-	if p, ok := errors.AsType[*panicFailure](err); ok {
-		text = strings.TrimSuffix(text, "\n"+p.stack)
-	}
-	return fmt.Sprintf("%T %s", err, text)
+	return fmt.Sprintf("%T %s", err, err.Error())
 }
 
 // Matches reports whether err is a Failure with the same violation,
@@ -366,7 +368,7 @@ func failureSignature(err error) string {
 // unlocked Mutex, or calling Cond.Wait without it, fails like sync does
 // and matches as a failure of the code under test.
 func (f *Failure) Matches(err error) bool {
-	other, ok := errors.AsType[*Failure](err)
+	other, ok := errors.AsType[*Failure](sound(err))
 	return ok && other != nil && other.Cause != nil && modelFailure(f.Cause) &&
 		failureSignature(f.Cause) == failureSignature(other.Cause)
 }
@@ -482,7 +484,7 @@ func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site
 // [Failure.Matches] the original.
 func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
 	result := run(input)
-	f, ok := errors.AsType[*Failure](result)
+	f, ok := errors.AsType[*Failure](sound(result))
 	if !ok || !modelFailure(f.Cause) {
 		return input, result
 	}

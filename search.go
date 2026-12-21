@@ -253,6 +253,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 				needsStop = needsStop || r.nativeWait && r.Stop == nil
 			})
 		}()
+		err = sound(err)
 		x.States = len(x.seen)
 		// Release large buffers between runs.
 		if cap(scratch.buf) > 1<<20 {
