@@ -145,7 +145,7 @@ func TestCanRejectsChoices(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(schedtest.Options{})
-	if err == nil || !strings.Contains(err.Error(), "unsupported scheduling point in Can") {
+	if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "unsupported scheduling point in Can") {
 		t.Fatal(err)
 	}
 }

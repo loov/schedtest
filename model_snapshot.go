@@ -15,7 +15,7 @@ type actorKey struct {
 func (p *program) actorID(t *thread) uint32 {
 	// Frame ID zero stands for an actor with no frames.
 	if t.frameID == 0 && len(t.frames) > 0 {
-		panic("snapshot of an unsaved thread")
+		panic(limitation("internal error: snapshot of an unsaved thread"))
 	}
 	key := actorKey{t.frameID, t.mutex, t.cond, t.signal, t.join, t.held}
 	if t.savedID != 0 && key == t.savedKey {
@@ -27,7 +27,7 @@ func (p *program) actorID(t *thread) uint32 {
 	}
 	id := uint32(len(p.savedActors))
 	if int(id) != len(p.savedActors) {
-		panic("too many actor states")
+		panic(limitation("too many actor states"))
 	}
 	p.actorIDs[key] = id
 	t.savedKey, t.savedID = key, id+1
@@ -117,7 +117,7 @@ func (s *image) decode(p *program, data []byte) {
 	read := func() int64 {
 		n, size := binary.Uvarint(data)
 		if size <= 0 {
-			panic("invalid snapshot key")
+			panic(limitation("internal error: invalid snapshot key"))
 		}
 		data = data[size:]
 		return int64(n)
@@ -142,6 +142,6 @@ func (s *image) decode(p *program, data []byte) {
 		s.timers = append(s.timers, timer{callback: read(), due: read(), handle: read(), period: read(), ctx: read()})
 	}
 	if len(data) != 0 {
-		panic("invalid snapshot key")
+		panic(limitation("internal error: invalid snapshot key"))
 	}
 }

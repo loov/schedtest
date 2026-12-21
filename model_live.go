@@ -135,7 +135,7 @@ func (p *program) saveRegisters(f *frame) int64 {
 func (l *registerLayout) read(data []int64, slot int) int64 {
 	j, ok := slices.BinarySearch(l.slots, slot)
 	if !ok {
-		panic("channel operand missing from suspended frame")
+		panic(limitation("internal error: channel operand missing from suspended frame"))
 	}
 	if len(data) == len(l.slots) {
 		return data[j]

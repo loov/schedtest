@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -256,7 +257,7 @@ func (s *image) fork(id int) *image {
 // stores.
 func (s *image) mustBeSealed() {
 	if s.writes != nil {
-		panic("fork of an image with uncommitted writes")
+		panic(limitation("internal error: fork of an image with uncommitted writes"))
 	}
 }
 
@@ -333,7 +334,7 @@ func (s *image) alloc(size int64) int64 {
 func (v *Executor) Load(addr int64) int64 {
 	if addr >= stackBase {
 		if addr-stackBase >= int64(len(v.t.stack)) {
-			panic("invalid stack read")
+			panic(limitation("internal error: invalid stack read"))
 		}
 		return v.t.stack[addr-stackBase]
 	}
@@ -341,7 +342,7 @@ func (v *Executor) Load(addr int64) int64 {
 		panic(nilDereference)
 	}
 	if addr < 0 || addr >= v.size {
-		panic("invalid memory read")
+		panic(limitation("internal error: invalid memory read"))
 	}
 	if v.work != nil && v.work.record != nil {
 		v.work.record.touch(addr)
@@ -370,7 +371,7 @@ func (v *Executor) Load(addr int64) int64 {
 func (v *Executor) Store(addr, x int64) {
 	if addr >= stackBase {
 		if addr-stackBase >= int64(len(v.t.stack)) {
-			panic("invalid stack write")
+			panic(limitation("internal error: invalid stack write"))
 		}
 		v.t.stack[addr-stackBase] = x
 		return
@@ -389,7 +390,7 @@ func (v *Executor) Store(addr, x int64) {
 		panic(nilDereference)
 	}
 	if addr < 0 || addr >= v.size {
-		panic("invalid memory write")
+		panic(limitation("internal error: invalid memory write"))
 	}
 	if v.receiverWords[addr] {
 		panic("write to global receiver")
@@ -849,9 +850,18 @@ func (s image) evaluate(fn int64, args ...int64) int64 {
 	v.invoke(fn, args...)
 	v.run()
 	if s.failure != "" {
-		panic(s.failure)
+		s.raise()
 	}
 	return v.result
+}
+
+// raise passes the failure of an isolated run on to the caller and keeps
+// a limitation apart from a fault.
+func (s *image) raise() {
+	if s.limited {
+		panic(limitation(strings.TrimPrefix(s.failure, "model: ")))
+	}
+	panic(s.failure)
 }
 
 // transitionCheck stores the closures and registration site of Transition.
@@ -895,7 +905,7 @@ func (s *image) can(fn int64) bool {
 	v.invoke(fn)
 	v.run()
 	if n.failure != "" {
-		panic(n.failure)
+		n.raise()
 	}
 	return len(v.t.frames) == 0 && v.result != 0
 }

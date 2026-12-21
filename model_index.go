@@ -47,7 +47,7 @@ func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 	}
 	id := ModelState(t.count)
 	if int(id) != t.count {
-		panic("too many model states")
+		panic(limitation("too many model states"))
 	}
 	i := id % snapshotChunk
 	if i == 0 {
