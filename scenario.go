@@ -59,7 +59,8 @@ func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 	}
 }
 
-// Invariant checks a predicate after every scheduled operation.
+// Invariant checks a predicate after every scheduled operation. It is not
+// called on the state that setup leaves, before the first operation.
 func (s *Scenario) Invariant(ok func() bool) {
 	if ok == nil {
 		panic(misuse("schedtest: nil invariant"))
