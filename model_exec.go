@@ -778,8 +778,9 @@ func (v *Executor) stepSSA(f *frame) bool {
 		v.pop(x)
 	case *ssa.Panic:
 		if _, boxed := i.X.(*ssa.MakeInterface); !boxed && v.eval(i.X) == 0 {
-			// recover returns a *runtime.PanicNilError.
-			panic(runtimeError("runtime error: panic called with nil argument"))
+			// Go versions differ in the text. The recovered value is a
+			// runtime.Error but not a *runtime.PanicNilError.
+			panic(runtimeError(new(runtime.PanicNilError).Error()))
 		}
 		text := "panic: " + v.panicText(i.X)
 		if !v.recovers {

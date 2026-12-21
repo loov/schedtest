@@ -303,26 +303,27 @@ reproducible failure. `Compile` returns the same type when setup or an
 invariant after it reaches a limit. Panics in the scenario remain a `Fault`.
 
 The model supports `strconv.Itoa`, `strconv.FormatBool` and the
-`strings` functions that take and return strings, integers and
-booleans, such as `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`,
-`Fields` and `Join`. Functions that take a callback or a rune, such as
-`Map` and `IndexRune`, are unsupported. A `syscall.Errno` works as an
-error, with its `Error` text, `errors.Is` and `errors.As`. `errors.Is`
-matches it with `os.ErrPermission`, `os.ErrExist`, `os.ErrNotExist` and
-`errors.ErrUnsupported`, which must be listed in `ModelConfig.Sentinels`.
-A deferred function can `recover` a value passed to `panic`. The
-function that deferred it then returns normally, and `sync.Once.Do`,
-`OnceFunc`, `OnceValue` and `OnceValues` treat a panicking callback as
-Go does. A deferred function can also recover a runtime error, such as
-a nil dereference, an index out of range, a failed type assertion or a
-write to a nil map. The recovered value is a `runtime.Error` with Go's
-text. A misused library call, such as a negative `sync.WaitGroup`
-counter or a zero ticker interval, panics with a string as in Go. Errors
-that are fatal in Go, such as unlocking an unlocked mutex, end the path
-and cannot be recovered. Floating-point and complex
-arithmetic and arbitrary external calls are outside this subset. Use the [native runner](goroutines.md)
-to exercise runtime behavior. Keep ordinary Go tests alongside these
-scenarios.
+`strings` functions that take and return strings, integers and booleans,
+such as `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`, `Fields` and
+`Join`. Functions that take a callback or a rune, such as `Map` and
+`IndexRune`, are unsupported. A `syscall.Errno` works as an error, with
+its `Error` text, `errors.Is` and `errors.As`. `errors.Is` matches it
+with `os.ErrPermission`, `os.ErrExist`, `os.ErrNotExist` and
+`errors.ErrUnsupported`, which must be listed in
+`ModelConfig.Sentinels`. A deferred function can `recover` a value
+passed to `panic`. The function that deferred it then returns normally,
+and `sync.Once.Do`, `OnceFunc`, `OnceValue` and `OnceValues` treat a
+panicking callback as Go does. A deferred function can also recover a
+runtime error, such as a nil dereference, an index out of range, a
+failed type assertion or a write to a nil map. The recovered value is a
+`runtime.Error` with Go's text, but not a specific type such as
+`*runtime.PanicNilError`. A misused library call, such as a negative
+`sync.WaitGroup` counter or a zero ticker interval, panics with a string
+as in Go. Errors that are fatal in Go, such as unlocking an unlocked
+mutex, end the path and cannot be recovered. Floating-point and complex
+arithmetic and arbitrary external calls are outside this subset. Use the
+[native runner](goroutines.md) to exercise runtime behavior. Keep
+ordinary Go tests alongside these scenarios.
 
 ## External calls
 
