@@ -234,8 +234,11 @@ The model rejects a program when:
 A field counts as guarded when an assignment in the package writes it and
 a struct value around it holds a mutex, so `c.stats.n` is guarded when
 `c` has one. The check looks at the fields that the `ensures` names, not
-at those that its helpers read. A function that does not unlock, such as
-a helper whose caller holds the lock, may read guarded fields.
+at those that its helpers read. Each pointer, slice or map on the way counts
+as a field of its own, so `c.cur.id` also reads `c.cur`. A function that
+does not unlock, such as a helper whose caller holds the lock, may read
+guarded fields. An unlock in a function literal counts, except in one that
+runs on another goroutine or that the function returns.
 
 ## Reports
 
