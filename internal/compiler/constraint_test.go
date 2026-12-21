@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // TestBuildConstraint checks that the output carries the build constraint
@@ -60,6 +62,22 @@ func TestBuildConstraint(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestBuildFlags checks that Generate and Explain read the files that the
+// flags of the build select.
+func TestBuildFlags(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"box.go":      overlayBox,
+		"box_test.go": "//go:build extra\n\npackage box\n//schedtest:scenario Fill Box.put*2\n",
+	})
+	opts := Options{Tests: true, Build: gosource.Build{Flags: []string{"-tags=extra"}}}
+	if report, err := opts.Explain(".", ""); err != nil {
+		t.Error("explain:", report, err)
+	}
+	if err := opts.Generate(".", DefaultOutput); err != nil {
+		t.Error("generate:", err)
 	}
 }
 

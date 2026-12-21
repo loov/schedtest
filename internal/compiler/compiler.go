@@ -46,7 +46,7 @@ type Options struct {
 	rewritten map[string][]byte
 	output    string
 
-	// Build selects the dependencies.
+	// Build selects the files and dependencies.
 	Build gosource.Build
 	// State lists, comma-separated, existing struct types to generate
 	// state encoders for instead of actors and scenarios.
@@ -70,7 +70,7 @@ func (o Options) Generate(in, out string) error {
 	if o.Tests && !strings.HasSuffix(out, "_test.go") {
 		return fmt.Errorf("schedgen: -tests requires a _test.go output")
 	}
-	files, dir, err := load(in, out, o.Tests)
+	files, dir, err := load(o.Build, in, out, o.Tests)
 	if err != nil {
 		return err
 	}

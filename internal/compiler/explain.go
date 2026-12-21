@@ -24,7 +24,7 @@ func (o Options) Explain(in, out string) (string, error) {
 			out = filepath.Join(filepath.Dir(in), out)
 		}
 	}
-	files, dir, err := load(in, out, o.Tests)
+	files, dir, err := load(o.Build, in, out, o.Tests)
 	if err != nil {
 		return "", err
 	}

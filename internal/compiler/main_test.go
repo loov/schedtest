@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // TestExamplesCurrent compares checked-in plans with fresh output and keeps
@@ -18,7 +20,7 @@ func TestExamplesCurrent(t *testing.T) {
 	for _, out := range outputs {
 		dir := filepath.Dir(out)
 		name := filepath.Base(dir)
-		src, dir, err := load(dir, out, true)
+		src, dir, err := load(gosource.Build{}, dir, out, true)
 		if err != nil {
 			t.Fatal(err)
 		}
