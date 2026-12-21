@@ -25,16 +25,17 @@ Use `schedtest.Both(t, setup)` to run the same setup in native and
 interpreted subtests. Compare outcomes across the two runners. Their
 schedules have different steps.
 
-Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`, `Fatal`
-and `Fatalf`. The interpreted runner stops at the first failure, so `Error`
-and `Errorf` end the actor like `Fatal`. Use integers, strings, booleans or
-errors in messages. The model does not call String or Error methods written
-in Go. Built-in errors, such as those from `errors.New` or `fmt.Errorf`,
-print their text. A custom error prints its type name, such as
-`(*example.com/pkg.MyError)`, and a configured sentinel whose text the
-model cannot find prints its configured name. A named type such as
-`time.Duration` prints its underlying integer. For tests shared with the native runner, use the
-[actor methods](goroutines.md).
+Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`,
+`Fatal` and `Fatalf`. The interpreted runner stops at the first failure,
+so `Error` and `Errorf` end the actor like `Fatal`. Use integers,
+strings, booleans or errors in messages. The model does not call String
+or Error methods written in Go. Built-in errors, such as those from
+`errors.New` or `fmt.Errorf`, print their text. A custom error prints
+its type name, such as `(*example.com/pkg.MyError)`, and a configured
+sentinel whose text the model cannot find prints its configured name. A
+named type such as `time.Duration` prints its underlying integer. For
+tests shared with the native runner, use the [actor
+methods](goroutines.md).
 
 ## Table tests
 
@@ -165,8 +166,9 @@ execute.
 - Same-module functions and methods, closures, ordinary returns and
   defers, integer and string operations, structs, arrays, pointers and
   slices. An `int`, `uint` or `uintptr` has the width of the platform
-  that runs the test. Slice growth uses doubling or the requested size, whichever
-  is larger. Avoid tests that depend on the allocator's choice of capacity.
+  that runs the test. Slice growth uses doubling or the requested size,
+  whichever is larger. Avoid tests that depend on the allocator's choice
+  of capacity.
 - `sync.Mutex`, `sync.RWMutex` lock, unlock and try-lock operations,
   `RWMutex.RLocker`, calls through `sync.Locker`, `sync.Cond` with any
   Locker, `sync.Once.Do`, `sync.OnceFunc`, `sync.OnceValue`,
@@ -201,11 +203,12 @@ execute.
   reflection or the runtime, such as `sort.Slice`, fails compilation.
   `maps.Clone` and the methods of `strings.Builder` have models of their
   own. Writing to a copy of a used Builder panics as in Go.
-  `slices.Contains` accepts booleans, integers and strings. `slices.Grow` retains the old contents
-  up to capacity. Byte slices and strings support conversions, append
-  and copy. `unsafe.Slice` can view elements of one tracked allocation
-  through `unsafe.SliceData`. `unsafe.StringData` makes a private copy
-  for read-only access. Avoid relying on string pointer identity.
+  `slices.Contains` accepts booleans, integers and strings.
+  `slices.Grow` retains the old contents up to capacity. Byte slices and
+  strings support conversions, append and copy. `unsafe.Slice` can view
+  elements of one tracked allocation through `unsafe.SliceData`.
+  `unsafe.StringData` makes a private copy for read-only access. Avoid
+  relying on string pointer identity.
 - Tracing is disabled. `trace.IsEnabled` returns false, `trace.NewTask`
   preserves the parent context and `Task.End` has no side effects.
 - For a package-level `sync.Pool`, set `ModelConfig.Pools` to map the
