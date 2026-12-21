@@ -534,3 +534,19 @@ func checkRun(t *testing.T, setup func(*schedtest.Scenario), want string) {
 		t.Fatalf("want %q, got %v", want, err)
 	}
 }
+
+// TestEnsuresGuardedForms finds the read of a guarded field in each form
+// an ensures can take.
+func TestEnsuresGuardedForms(t *testing.T) {
+	const (
+		slashes = "//"
+		meter   = "type meter struct {\n\tmu sync.Mutex\n\tn, limit int\n}\n"
+		inc     = "func (m *meter) inc() {\n\tm.mu.Lock()\n\tm.n++\n\tm.mu.Unlock()\n}\n"
+	)
+	checkLoad(t, []struct{ code, want string }{
+		{meter + slashes + "schedtest:ensures m.n == old(m.n)+1\n" + inc, "ensures reads m.n after inc releases the lock"},
+		{meter + slashes + "schedtest:ensures m.mu.Locked() || m.n > 0\n" + inc, "ensures reads m.n after inc releases the lock"},
+		{meter + slashes + "schedtest:ensures old(m.limit) == m.limit && !m.mu.Held()\n" + inc, ""},
+		{meter + slashes + "schedtest:ensures m.missing\n" + inc, "ensures: m.missing undefined"},
+	})
+}
