@@ -123,3 +123,43 @@ func TestActorLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestRecordingStandsAside checks that partial order records the steps of
+// an interpreted machine only while the caller keeps its Resume. A machine compiled from the same scenario has
+// callbacks with the same code that capture another model.
+func TestRecordingStandsAside(t *testing.T) {
+	setup := func(s *Scenario, step int) {
+		x := make([]int, 3)
+		for i := range x {
+			s.Go("add", func(a *Actor) { a.Step("add"); x[i] += step })
+		}
+	}
+	compile := func(step int) Machine[ModelState] {
+		m, err := CompileCase(step, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	m, other := compile(1), compile(2)
+	reduced := Options{Reduction: ReductionPartialOrder}
+	full := m.Search(t, Options{})
+	records := false
+	record := m.recordResume
+	m.recordResume = func(current func(ModelState, Choice) ModelState, rec *stepRecord) func(ModelState, Choice) ModelState {
+		resume := record(current, rec)
+		records = resume != nil
+		return resume
+	}
+	if st := m.Search(t, reduced); !records || st.Steps >= full.Steps {
+		t.Error("ordinary search does not record:", st, full)
+	}
+
+	// State IDs belong to one machine, so ignore what the other machine's
+	// callbacks make of them.
+	edited := m
+	edited.Resume = other.Resume
+	if edited.Explore(reduced); records {
+		t.Error("recorded with a replaced Resume")
+	}
+}
