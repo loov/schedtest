@@ -891,6 +891,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(1)
 	case "contract.end":
 		if a[0] != 0 {
+			if v.log != nil && v.contract != 0 {
+				v.log.saveOld(v.t)
+			}
 			v.endContract(true)
 		}
 		return done(0)
@@ -910,6 +913,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 			if n >= 0 {
 				v.failure += ", called from " + v.t.frames[n].site()
 			}
+		} else if v.log != nil {
+			v.log.explainOld(v.t)
 		}
 		v.violation = true
 		return true

@@ -259,6 +259,34 @@ func TestRequiresCaller(t *testing.T) {
 	}
 }
 
+//schedtest:ensures t.n == old(t.n)
+func (t *tally) steady(a *schedtest.Actor) { a.Step("inside") }
+
+// TestOldHistory checks that a failed ensures blames the write that its old
+// value read, besides the one that changed the value.
+func TestOldHistory(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var c tally
+		s.Go("first", func(*schedtest.Actor) { c.n = 1 })
+		s.Go("second", func(*schedtest.Actor) { c.n = 2 })
+		s.Go("check", func(a *schedtest.Actor) { c.steady(a) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{Schedule: "0,2,1,2"})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || !strings.Contains(f.Cause.Error(), "tally.steady ensures") {
+		t.Fatal(err)
+	}
+	if got := f.Events[3].Causes; !slices.Equal(got, []int{2, 3, 1}) {
+		t.Errorf("causes %v, want the step before, the second write and the first", got)
+	}
+	if got := f.Events[1].Causes; len(got) != 0 {
+		t.Errorf("saving the old value added causes %v", got)
+	}
+}
+
 // TestChannelHistory traces the received value back to the send that supplied
 // it.
 func TestChannelHistory(t *testing.T) {
