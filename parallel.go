@@ -72,6 +72,7 @@ func (x *traversal[S]) fork(state S, sleep, done uint64) bool {
 	case p.slots <- struct{}{}:
 		child := *x
 		child.path = slices.Clone(x.path)
+		child.offers = nil
 		child.stats = Stats{}
 		if x.machine.forkWalk != nil {
 			child.machine = x.machine.forkWalk(state)

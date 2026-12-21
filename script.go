@@ -171,7 +171,7 @@ func (r *scriptRun) play(commands []scriptCommand, check bool) (err error) {
 	}
 	r.command = len(commands) + 1
 	if check {
-		if err := r.m.checkTerminal(r.state, nil); err != nil {
+		if _, err := r.m.expand(nil, &r.state); err != nil {
 			return err
 		}
 		for _, response := range r.m.Responses {

@@ -129,6 +129,8 @@ type traversal[S comparable] struct {
 	// explored actor when the machine records them from real steps.
 	sleepAccess [][64]Access
 	step        *stepRecord
+	// offers holds the choices of the states on the path as a stack.
+	offers []alternative
 	// words and sets hold the sleepers' word sets as a stack.
 	words   []int64
 	sets    []wordSet
@@ -286,6 +288,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			}
 		}()
 	}
+	var limited bool // the replay used up MaxSteps where the search would go on
 	if route != nil {
 		x.stats.Replayed = true
 		// A fair cycle may span several shorter cycles. Replay the
@@ -293,7 +296,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if len(route) > opts.MaxSteps && !m.hasProgress() {
 			return Stats{}, pathLimit(opts.MaxSteps)
 		}
-		err = x.machine.follow(route, &x.stats, &x.path, nil)
+		var open bool
+		open, err = x.machine.follow(route, &x.stats, &x.path, nil)
+		limited = open && len(route) == opts.MaxSteps
 		if err == nil && m.Eventually != nil {
 			err = m.progressReplay(x.path, opts)
 		}
@@ -320,6 +325,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if err != nil {
 			x.stats.Complete = false
 		}
+	}
+	if err == nil && limited {
+		err = pathLimit(opts.MaxSteps)
 	}
 	// A reduction can omit an intermediate state observed by a goal.
 	// Positive witnesses use actual transitions. Before rejecting a goal
@@ -555,35 +563,21 @@ func (x *traversal[S]) finish() {
 // done holds actors an earlier visit of the state already explored. They
 // are skipped but, unlike sleepers, do not pass on to children.
 func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
-	leaf := true
 	depth := len(x.path)
 	words, sets := len(x.words), len(x.sets)
-	for actor := 0; actor <= x.machine.Actors; actor++ {
-		var c Choice
-		var count int
-		if actor == x.machine.Actors {
-			if x.machine.Delay == nil {
-				break
-			}
-			d := x.machine.Delay(state)
-			if d <= 0 {
-				break
-			}
-			c = Choice{Actor: -1, Delay: d}
-			count = 1
-		} else {
-			c.Actor = actor
-			c.Label, count = x.machine.Offer(state, actor)
+	start := len(x.offers)
+	var err error
+	if x.offers, err = x.machine.expand(x.offers, &state); err != nil {
+		return false, err
+	}
+	end := len(x.offers)
+	for i := start; i < end; i++ {
+		a := &x.offers[i]
+		c, count := a.choice, a.count
+		actor := c.Actor
+		if actor < 0 {
+			actor = x.machine.Actors
 		}
-		if count < 0 {
-			return false, fmt.Errorf("negative variant count for actor %d", actor)
-		}
-		if count == 0 {
-			continue
-		}
-		// An enabled actor makes this state an inner node even when
-		// symmetry leaves its moves to a representative.
-		leaf = false
 		if c.Actor >= 0 && x.opts.Symmetry && x.machine.Representative != nil && !x.machine.Representative(state, actor) {
 			continue
 		}
@@ -657,13 +651,8 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			x.sleepAccess[depth][actor] = union
 		}
 	}
-	x.words, x.sets = x.words[:words], x.sets[:sets]
-	if leaf {
-		if x.machine.Terminal != nil {
-			if err := x.machine.Terminal(state); err != nil {
-				return false, err
-			}
-		}
+	x.words, x.sets, x.offers = x.words[:words], x.sets[:sets], x.offers[:start]
+	if start == end {
 		x.finish()
 	}
 	return true, nil

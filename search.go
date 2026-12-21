@@ -362,13 +362,16 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		if x.route != nil {
 			if x.depth == len(x.route) {
-				if len(choices) == 0 {
+				switch {
+				case len(choices) == 0:
 					return r.terminal(x.depth == 0)
+				case x.depth == limit:
+					return pathLimit(limit)
 				}
 				return nil
 			}
 			if x.depth >= limit {
-				return fmt.Errorf("path longer than %d steps", limit)
+				return pathLimit(limit)
 			}
 			want := x.route[x.depth]
 			pick := slices.IndexFunc(choices, func(a alternative) bool {
@@ -385,7 +388,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		} else if len(choices) == 0 {
 			return r.terminal(x.depth == 0)
 		} else if x.depth >= limit {
-			return fmt.Errorf("path longer than %d steps", limit)
+			return pathLimit(limit)
 		} else {
 			x.path = append(x.path, decision{choices: slices.Clone(choices)})
 		}

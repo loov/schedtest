@@ -1,9 +1,6 @@
 package schedtest
 
-import (
-	"fmt"
-	"math/bits"
-)
+import "math/bits"
 
 // footprint summarizes each actor's reads and writes across possible
 // continuations.
@@ -71,28 +68,25 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 	memo[key] = nil
 	effects := make(footprint, width)
 	var enabled uint64
+	start := len(x.offers)
+	var err error
+	if x.offers, err = m.expand(x.offers, &s); err != nil {
+		return nil, false, err
+	}
+	for _, a := range x.offers[start:] {
+		if a.choice.Actor < 0 {
+			enabled |= 1 << m.Actors
+		} else {
+			enabled |= 1 << a.choice.Actor
+		}
+	}
 	for i := range m.Actors {
-		_, n := m.Offer(s, i)
-		if n < 0 {
-			return nil, false, fmt.Errorf("negative variant count for actor %d", i)
-		}
-		if n > 0 {
-			enabled |= 1 << i
-		}
 		effects[i] = m.Access(s, i)
 	}
 	if m.Delay != nil {
 		effects[m.Actors] = m.ClockAccess(s)
-		if m.Delay(s) > 0 {
-			enabled |= 1 << m.Actors
-		}
 	}
 	if enabled == 0 {
-		if m.Terminal != nil {
-			if err := m.Terminal(s); err != nil {
-				return nil, false, err
-			}
-		}
 		x.finish()
 	}
 	first := bits.TrailingZeros64(enabled)
@@ -100,16 +94,10 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 	for pending != 0 {
 		id := bits.TrailingZeros64(pending)
 		pending &^= 1 << id
-		c := Choice{Actor: id}
-		n := 1
-		if id == m.Actors {
-			c.Actor = -1
-			c.Delay = m.Delay(s)
-		} else {
-			c.Label, n = m.Offer(s, id)
-		}
+		a := x.offers[start+bits.OnesCount64(enabled&(1<<id-1))]
+		c := a.choice
 		op := effects[id]
-		for v := range n {
+		for v := range a.count {
 			c.Variant = v
 			if ok, err := x.beginStep(c); !ok {
 				return nil, false, err
@@ -131,6 +119,7 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 			pending = enabled &^ (1 << id)
 		}
 	}
+	x.offers = x.offers[:start]
 	memo[key] = effects
 	return effects, true, nil
 }

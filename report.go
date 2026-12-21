@@ -155,21 +155,22 @@ func replayFlagText(path []Choice) string {
 
 // follow replays a candidate without pruning. Resolve labels and check
 // availability again because removing a step can change the next choice.
-func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, details *Failure) (err error) {
+// open reports whether the last state offers another step.
+func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, details *Failure) (open bool, err error) {
 	defer catchPanic(&err)
 	s := m.Initial
 	for j, c := range route {
 		if c.Actor < 0 {
 			if m.Delay == nil || m.Delay(s) != c.Delay {
-				return unavailable(j, c)
+				return false, unavailable(j, c)
 			}
 		} else {
 			if c.Actor >= m.Actors {
-				return unavailable(j, c)
+				return false, unavailable(j, c)
 			}
 			label, n := m.Offer(s, c.Actor)
 			if c.Variant >= n {
-				return unavailable(j, c)
+				return false, unavailable(j, c)
 			}
 			c.Label = label
 		}
@@ -192,35 +193,21 @@ func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, 
 			}
 		}
 		if err := m.checkStep(s, c, next); err != nil {
-			return sound(err)
+			return false, sound(err)
 		}
 		s = next
 	}
-	return sound(m.checkTerminal(s, details))
-}
-
-// checkTerminal runs Terminal when no actor and no clock can move. Only
-// then does it list the blocked actors, since a path that stops early,
-// such as a progress witness, has no blocked actors to report.
-func (m Machine[Snapshot]) checkTerminal(s Snapshot, details *Failure) error {
-	if m.Terminal == nil {
-		return nil
-	}
-	var waits []string
-	for i := range m.Actors {
-		if label, n := m.Offer(s, i); n != 0 {
-			return nil
-		} else if details != nil && label != "" {
-			waits = append(waits, fmt.Sprintf("actor %d → %s (%s)", i, label, m.Site(s, i)))
+	// A path that stops early, such as a progress witness, has no blocked
+	// actors to report.
+	if details != nil && m.Terminal != nil && len(m.offers(s)) == 0 {
+		for i := range m.Actors {
+			if label, _ := m.Offer(s, i); label != "" {
+				details.Waits = append(details.Waits, fmt.Sprintf("actor %d → %s (%s)", i, label, m.Site(s, i)))
+			}
 		}
 	}
-	if m.Delay != nil && m.Delay(s) > 0 {
-		return nil
-	}
-	if details != nil {
-		details.Waits = append(details.Waits, waits...)
-	}
-	return m.Terminal(s)
+	offers, err := m.expand(nil, &s)
+	return len(offers) > 0, sound(err)
 }
 
 // changes walks unequal snapshot fields to record changes at a single step.
@@ -417,12 +404,12 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	if shrink {
 		f.minimize(func(candidate []Choice) *Failure {
 			var actual []Choice
-			err := m.follow(candidate, new(Stats), &actual, nil)
+			_, err := m.follow(candidate, new(Stats), &actual, nil)
 			return &Failure{Cause: err, Path: actual}
 		})
 	}
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
-	err := m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
+	_, err := m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
 	var diverged error
 	if m.History != nil {
 		events := f.Events

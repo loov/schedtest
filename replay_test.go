@@ -167,6 +167,40 @@ func replayMode(t *testing.T, explore func(Options) (Stats, error), o Options) {
 	}
 }
 
+// TestReplayStepLimit checks that a path over MaxSteps fails again when its
+// schedule replays, and that a replay with room to spare still passes.
+func TestReplayStepLimit(t *testing.T) {
+	native := func(o Options) (Stats, error) {
+		return Explore(t, func(s *Scenario) {
+			s.Go("a", func(a *Actor) {
+				for range 5 {
+					a.Step("x")
+				}
+			})
+		}, o)
+	}
+	for name, explore := range map[string]func(Options) (Stats, error){"native": native, "value": twoWriters().Explore} {
+		_, err := explore(Options{MaxSteps: 3})
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || len(f.Path) != 3 {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, err := explore(Options{MaxSteps: 3, Schedule: Schedule(f.Path)}); !errors.Is(err, pathLimit(3)) {
+			t.Errorf("%s: replay ended with %v", name, err)
+		}
+		if _, err := explore(Options{MaxSteps: 4, Schedule: Schedule(f.Path)}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		var source bytes.Buffer
+		if err := f.WriteRegression(&source, "demo", "TestFound", "newPlan"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := explore(regressionOptions(t, source.String())); !errors.Is(err, pathLimit(3)) {
+			t.Errorf("%s: regression ended with %v\n%s", name, err, &source)
+		}
+	}
+}
+
 // regressionOptions reads the options that a generated test passes. It
 // fails on an option it does not know.
 func regressionOptions(t *testing.T, source string) (o Options) {

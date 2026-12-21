@@ -74,7 +74,16 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 	low := i
 	cyclic := false
 	var ready [8]alternative
-	offers := p.machine.appendOffers(ready[:0], state)
+	var offers []alternative
+	if p.parallel {
+		// The safety search has already checked this state.
+		offers = p.machine.appendOffers(ready[:0], &state)
+	} else {
+		var err error
+		if offers, err = p.machine.expand(ready[:0], &state); err != nil {
+			return 0, err
+		}
+	}
 	if len(offers) > 0 && p.opts.canStutter(offers) {
 		return 0, ProgressError{-1}
 	}
@@ -138,11 +147,6 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 		}
 	}
 	if len(p.stack[i].edges) == 0 {
-		if !p.parallel && p.machine.Terminal != nil {
-			if err := p.machine.Terminal(state); err != nil {
-				return 0, err
-			}
-		}
 		return 0, ProgressError{-1}
 	}
 	if low == i {
@@ -167,21 +171,33 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 
 // offers lists enabled actor choices and any available clock advance.
 func (m *Machine[Snapshot]) offers(s Snapshot) []alternative {
-	return m.appendOffers(nil, s)
+	return m.appendOffers(nil, &s)
 }
 
-func (m *Machine[Snapshot]) appendOffers(out []alternative, s Snapshot) []alternative {
+// expand appends the choices offered in s and runs Terminal if there are none.
+// The searches and the replay share it, so a schedule that ends in s also
+// reproduces a failure of the callbacks that find the next step.
+func (m *Machine[Snapshot]) expand(out []alternative, s *Snapshot) ([]alternative, error) {
+	n := len(out)
+	out = m.appendOffers(out, s)
+	if len(out) == n && m.Terminal != nil {
+		return out, m.Terminal(*s)
+	}
+	return out, nil
+}
+
+func (m *Machine[Snapshot]) appendOffers(out []alternative, s *Snapshot) []alternative {
 	for actor := range m.Actors {
-		label, n := m.Offer(s, actor)
+		label, n := m.Offer(*s, actor)
 		if n < 0 {
-			panic("negative variant count")
+			panic(misuse(fmt.Sprintf("schedtest: negative variant count for actor %d", actor)))
 		}
 		if n > 0 {
 			out = append(out, alternative{Choice{Actor: actor, Label: label}, n})
 		}
 	}
 	if m.Delay != nil {
-		if d := m.Delay(s); d > 0 {
+		if d := m.Delay(*s); d > 0 {
 			out = append(out, alternative{Choice{Actor: -1, Delay: d}, 1})
 		}
 	}
@@ -323,7 +339,7 @@ func (m *Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Opti
 	counts := make(map[int]int)
 	var offers []alternative
 	for i, state := range states[start:len(path)] {
-		offers = m.appendOffers(offers[:0], state)
+		offers = m.appendOffers(offers[:0], &state)
 		for _, a := range offers {
 			if len(o.FairActions) == 0 {
 				counts[a.choice.Actor]++

@@ -28,12 +28,13 @@ type Regression struct {
 }
 
 // Write validates the test name and writes a formatted Go test that replays
-// schedule.
+// schedule. The step limit exceeds the schedule, since a replay that uses up
+// the limit fails if more steps are possible.
 func (r Regression) Write(w io.Writer, schedule string, steps int) error {
 	if schedule == "" {
 		return fmt.Errorf("missing regression schedule")
 	}
-	r.Body = fmt.Sprintf("opts:=schedtest.Options{Schedule:%q,MaxSteps:%d}\n%s", schedule, max(minReplaySteps, steps), r.Body)
+	r.Body = fmt.Sprintf("opts:=schedtest.Options{Schedule:%q,MaxSteps:%d}\n%s", schedule, max(minReplaySteps, steps+1), r.Body)
 	return r.WriteBody(w)
 }
 
