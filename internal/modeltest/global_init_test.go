@@ -1,0 +1,57 @@
+package modeltest
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+// starter has a method that shares its name with the package initializer.
+type starter struct{ skip bool }
+
+// init assigns the globals only when skip is unset.
+func (s starter) init() starter {
+	if !s.skip {
+		methodSet, methodHook = 5, fastHook
+	}
+	return s
+}
+
+var (
+	_ = starter{skip: true}.init()
+
+	methodSet  int
+	methodHook func() int
+	literalSet func() int
+)
+
+func init() {
+	_ = func() { literalSet = fastHook }
+}
+
+// TestInitLookalikes checks that the model does not take a method named init
+// or a function literal that an init function never calls for package
+// initialization. It cannot tell that neither runs, so it rejects the
+// globals they assign.
+func TestInitLookalikes(t *testing.T) {
+	if methodSet != 0 || methodHook != nil || literalSet != nil {
+		t.Fatal("initialization ran a lookalike")
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"methodSet": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { _ = methodSet })
+		},
+		"methodHook": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { _ = methodHook })
+		},
+		"literalSet": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) { _ = literalSet })
+		},
+	} {
+		_, err := schedtest.Compile(setup)
+		if err == nil || !strings.Contains(err.Error(), "modeltest."+name) {
+			t.Errorf("%s: want a rejection, got %v", name, err)
+		}
+	}
+}

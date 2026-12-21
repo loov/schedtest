@@ -90,7 +90,7 @@ func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
 	}
 	init := initializer{global: g, mutable: true}
 	for _, fn := range scope.init {
-		if fn.Name() == "init" || strings.HasPrefix(fn.Name(), "init#") {
+		if packageInit(fn) || initFunction(fn) {
 			if !init.scan(fn) {
 				return false
 			}
@@ -310,7 +310,7 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 	for changed := true; changed; {
 		changed = false
 		for _, fn := range s.init {
-			if writers[fn] || fn.Name() == "init" || strings.HasPrefix(fn.Name(), "init#") {
+			if writers[fn] || packageInit(fn) || initFunction(fn) {
 				continue
 			}
 			if !a.onlyReads(fn, g, cfg) || references(fn, writers) {
@@ -370,6 +370,18 @@ func (a *analysis) onlyReads(fn *ssa.Function, g *ssa.Global, cfg ModelConfig) b
 	return true
 }
 
+// packageInit reports whether fn is the synthesized initializer of a
+// package, which assigns its variables. A method can also be named init.
+func packageInit(fn *ssa.Function) bool {
+	return fn.Name() == "init" && fn.Signature.Recv() == nil
+}
+
+// initFunction reports whether fn is an init function that the source
+// declares. A function literal inside one extends its name.
+func initFunction(fn *ssa.Function) bool {
+	return strings.HasPrefix(fn.Name(), "init#") && fn.Parent() == nil
+}
+
 // zeroConstant returns the zero value of a boolean, integer or string type.
 func zeroConstant(t *types.Basic) constant.Value {
 	switch {
@@ -386,7 +398,7 @@ func zeroConstant(t *types.Basic) constant.Value {
 func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 	switch op := ins.(type) {
 	case *ssa.Store:
-		if fn.Name() != "init" || op.Addr != init.global || init.channel != nil || init.value != nil || init.table != nil {
+		if !packageInit(fn) || op.Addr != init.global || init.channel != nil || init.value != nil || init.table != nil {
 			return false
 		}
 		switch x := op.Val.(type) {
@@ -415,7 +427,7 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 		}
 		return true
 	case *ssa.UnOp:
-		if op.Op != token.MUL || !strings.HasPrefix(fn.Name(), "init#") || len(fn.Blocks) != 1 || init.closed {
+		if op.Op != token.MUL || !initFunction(fn) || len(fn.Blocks) != 1 || init.closed {
 			return false
 		}
 		for _, ref := range *op.Referrers() {
@@ -511,8 +523,7 @@ func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
 	var result *ssa.Function
 	assign := func(fn *ssa.Function, value ssa.Value) bool {
 		target, ok := value.(*ssa.Function)
-		name := fn.Name()
-		unconditional := name == "init" || strings.HasPrefix(name, "init#") && len(fn.Blocks) == 1
+		unconditional := packageInit(fn) || initFunction(fn) && len(fn.Blocks) == 1
 		if !ok || result != nil || !unconditional {
 			return false
 		}
