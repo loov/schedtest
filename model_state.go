@@ -158,8 +158,8 @@ type image struct {
 	moved    bool
 	stepBase int64
 	// uncounted is the part of size that the allocation limit ignores.
-	// The history replay never collects, so it sets this to the size at
-	// the start of each step instead of failing on garbage.
+	// The history replay never collects, so it sets this to the garbage
+	// that the search dropped before each step.
 	uncounted int64
 	// exactWords, with tracking, collects word addresses instead of
 	// hashing them into tracking's bit sets.
@@ -710,7 +710,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		return n
 	}
 	m.Changes = p.changes
-	m.History = p.history
+	m.History = func(events []Event) []WaitEdge { return p.history(events, m.Resume) }
 	m.Site = func(state ModelState, id int) string {
 		p.mu.Lock()
 		defer p.mu.Unlock()

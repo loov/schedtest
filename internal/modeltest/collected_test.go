@@ -73,6 +73,36 @@ func TestHistoryStopsAtLimit(t *testing.T) {
 	}
 }
 
+// TestHistoryAfterLimitation checks that the report keeps the locks and
+// waits of a step that finished before a check met a model limitation.
+func TestHistoryAfterLimitation(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		locked := false
+		s.Go("worker", func(a *schedtest.Actor) {
+			mu.Lock()
+			locked = true
+			mu.Lock()
+		})
+		schedtest.Transition(s, func() bool { return locked }, func(_, after bool) bool {
+			for after {
+			}
+			return true
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || !errors.As(err, new(schedtest.Limitation)) || len(f.Events) == 0 {
+		t.Fatal(err)
+	}
+	if len(f.Events[len(f.Events)-1].Sync) == 0 || len(f.WaitFor) != 1 {
+		t.Errorf("lost the last step: %v", err)
+	}
+}
+
 // TestCompareMemoryLimit checks that the reference runner, which keeps
 // garbage, reports its memory limit instead of a mismatch.
 func TestCompareMemoryLimit(t *testing.T) {

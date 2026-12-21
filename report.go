@@ -413,16 +413,10 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	_, err := m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
 	var diverged error
 	if m.History != nil {
-		events := f.Events
-		if has[Limitation](f.Cause) && len(events) > 0 {
-			// The replay keeps garbage and does not count it against the
-			// allocation limit, so it would run on past the failure.
-			events = events[:len(events)-1]
-		}
 		func() {
 			// A broken replay must not replace the failure it explains.
 			defer catchPanic(&diverged)
-			f.WaitFor = m.History(events)
+			f.WaitFor = m.History(f.Events)
 		}()
 		for _, edge := range f.WaitFor {
 			f.Waits = append(f.Waits, edge.String())
