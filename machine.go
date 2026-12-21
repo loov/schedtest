@@ -273,7 +273,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	// Report storage once the options are accepted. A retry reports its
 	// own run, and verify reports through the searches it starts.
-	if opts.Storage != nil && m.StorageBytes != nil {
+	if opts.Storage != nil {
 		defer func() {
 			if changed || together && m.startConflict() {
 				return
@@ -390,6 +390,15 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 func (m *Machine[Snapshot]) validate(opts Options) error {
 	if err := opts.validate(); err != nil {
 		return err
+	}
+	if opts.Exact || opts.Profile != nil {
+		return fmt.Errorf("schedtest: Exact and Profile require the native runner")
+	}
+	if opts.OnCover != nil && len(m.goals) == 0 {
+		return fmt.Errorf("schedtest: OnCover requires a Cover goal")
+	}
+	if opts.Storage != nil && m.StorageBytes == nil {
+		return fmt.Errorf("schedtest: Storage requires snapshot storage accounting")
 	}
 	opts = opts.forSchedule()
 	if _, err := parseSchedule(opts.Schedule); err != nil {
