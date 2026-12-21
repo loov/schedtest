@@ -355,6 +355,27 @@ func TestHistoryLimit(t *testing.T) {
 	h.Begin(64)
 }
 
+// TestHistoryDiverged checks that a replay the model cannot follow adds a
+// note to the report instead of replacing the failure with a panic.
+func TestHistoryDiverged(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		s.Go("", func(a *Actor) { a.Step("x"); a.Fatal("boom") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := m.History
+	m.History = func(events []Event) []WaitEdge {
+		events[0].Choice.Variant = 7
+		return history(events)
+	}
+	_, err = m.Explore(Options{})
+	if err == nil || !strings.Contains(err.Error(), "boom") ||
+		!strings.Contains(err.Error(), "no wait graph: model: internal error: history replay diverged at step 1") {
+		t.Fatal(err)
+	}
+}
+
 // TestPanicCause checks that a native failure keeps the error an actor
 // panicked with, while its recorded signatures stay the same so saved
 // failure files still match.
