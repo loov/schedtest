@@ -157,6 +157,24 @@ func TestLaneReferences(t *testing.T) {
 			s.Go("reader", func(*schedtest.Actor) { recs = recs[1:] })
 			schedtest.Lanes(s, 0, slots)
 		},
+		"map entry": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			byName := map[string]*int{"a": &slots[0], "b": &slots[1]}
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { byName["last"] = &slots[id] })
+			}
+			schedtest.Lanes(s, 0, slots)
+			s.Go("reader", func(*schedtest.Actor) { _ = byName["last"] })
+		},
+		"removed map entry": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			byName := map[string]*int{"a": &slots[0], "b": &slots[1]}
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { slots[id]++ })
+			}
+			s.Go("reader", func(*schedtest.Actor) { delete(byName, "a") })
+			schedtest.Lanes(s, 0, slots)
+		},
 		"slice variable": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
 			for id := range worker(2) {
@@ -230,6 +248,75 @@ func TestLaneReferences(t *testing.T) {
 				t.Errorf("%s %+v: %v", name, o, err)
 			}
 		}
+	}
+}
+
+// TestLaneClearedPointer checks a table of slots in which an actor clears one
+// pointer. The pointer that is left names one worker, although it still has
+// its value from setup. Symmetry used to miss the failure.
+func TestLaneClearedPointer(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		table := []*int{&slots[0], &slots[1]}
+		done := 0
+		for id := range worker(2) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				if table[0] != nil && table[1] != nil {
+					return
+				}
+				flip := 0
+				if table[0] == nil {
+					flip = 1
+				}
+				slots[id] = (a.Choose("value", 2) + flip) % 2
+				done++
+			})
+		}
+		s.Go("reader", func(a *schedtest.Actor) {
+			table[a.Choose("clear", 2)] = nil
+			a.Step("read")
+			for _, p := range table {
+				if done == 2 && p != nil && *p == 1 && slots[0]+slots[1] == 1 {
+					panic("left the larger one")
+				}
+			}
+		})
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "left the larger one") {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "changed some of the references") {
+		t.Fatal(err)
+	}
+}
+
+// TestLaneMapEdit checks that an entry without a slot leaves the entries that
+// setup stored in the same map alone.
+func TestLaneMapEdit(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		byName := map[string]*int{"a": &slots[0], "b": &slots[1]}
+		other := new(int)
+		for id := range worker(2) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				byName["c"] = other
+				a.Step("write")
+				slots[id]++
+				delete(byName, "c")
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, got := m.Search(t, schedtest.Options{}), m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
+	if got.States >= full.States {
+		t.Fatal(full, got)
 	}
 }
 

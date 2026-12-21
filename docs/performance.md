@@ -113,10 +113,12 @@ treats `weight[i]` and `slots[i]` as a pair needs equal weights.
 Common data that leads to every slot is not a reference to one of them,
 even if it also has a pointer to a leader.
 
-Pointers that setup stores and no actor changes are allowed. The check
-follows references only. A worker's index stored in shared memory as a
-number, such as `owner = int(id)`, also names one worker and is not
-detected.
+Pointers that setup stores and no actor changes are allowed. In a map
+this holds for each entry, so actors may edit the others. Clearing one
+pointer of a table is refused, because the rest then names particular
+workers. The check follows references only. A worker's index stored in
+shared memory as a number, such as `owner = int(id)`, also names one
+worker and is not detected.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
