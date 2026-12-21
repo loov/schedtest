@@ -112,7 +112,7 @@ func (m *Machine[Snapshot]) autoMode(o *Options) string {
 			return "compact search"
 		}
 	}
-	if m.Access != nil && m.Delay == nil && m.Actors >= 2 && writes < 50 {
+	if m.Access != nil && m.Actors >= 2 && writes < 50 {
 		c := *o
 		c.Reduction = ReductionPartialOrder
 		if m.validate(c) == nil {
