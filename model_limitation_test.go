@@ -13,44 +13,6 @@ import (
 	"testing"
 )
 
-// TestLimitationPanics checks that interpreter panics describing Go
-// behavior the model does not support, or one of its limits, use
-// limitation. A plain panic would come back as a Fault, which blames the
-// scenario for a gap in schedtest.
-func TestLimitationPanics(t *testing.T) {
-	files, err := filepath.Glob("model*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	words := regexp.MustCompile(`(?i)supported|limit|exceed`)
-	fset := token.NewFileSet()
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
-		}
-		f, err := parser.ParseFile(fset, file, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok || !isIdent(call.Fun, "panic") || len(call.Args) != 1 {
-				return true
-			}
-			if wrap, ok := call.Args[0].(*ast.CallExpr); ok && isIdent(wrap.Fun, "limitation") {
-				return true
-			}
-			ast.Inspect(call.Args[0], func(n ast.Node) bool {
-				if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING && words.MatchString(lit.Value) {
-					t.Errorf("%s: panic(%s) describes a model limit; wrap it in limitation", fset.Position(lit.Pos()), lit.Value)
-				}
-				return true
-			})
-			return true
-		})
-	}
-}
-
 // faults lists the messages that the interpreter may pass to panic as
 // plain strings. Such a panic ends the path as a Fault that no deferred
 // function can recover, so it fits only an error that is fatal in Go or
@@ -66,6 +28,9 @@ var faults = map[string]string{
 	"blocked ":                                                   "deadlock in setup",
 	"blocked channel operation in setup":                         "deadlock in setup",
 	"unsafe.Slice length %d runs past the end of the allocation": "undefined in Go",
+	"use the history passed to CompileLinear":                    "misuse of the scenario API",
+	"invalid history index":                                      "misuse of the scenario API",
+	"history fields must be exported":                            "misuse of the scenario API",
 	"after setup: ":                                              "a type invariant fails before the first step",
 	"scheduling point in contract: ":                             "contracts must not block",
 	"scheduling point outside actor: ":                           "setup and checks must not block",
@@ -100,26 +65,29 @@ var faults = map[string]string{
 
 // setupFiles only panic while compiling a scenario, during its setup or
 // in a diagnostic replay, where nothing recovers and every panic comes
-// back as an error.
+// back as an error. They need no entries in faults.
 var setupFiles = map[string]bool{
 	"model.go": true, "model_case.go": true, "model_compile.go": true, "model_generate.go": true, "model_history.go": true,
-	"model_infer.go": true, "model_lanes.go": true, "model_operations.go": true, "model_scratch.go": true,
+	"model_infer.go": true, "model_lanes.go": true, "model_scratch.go": true,
 }
 
 // TestPanicClassification checks that every message the interpreter
 // panics with has one of the types recoverFailure tells apart, or is
 // listed in faults. A new one needs a decision: runtimeError or
 // libraryPanic when Go lets a deferred function recover it, limitation
-// when the model falls short, and an entry in faults otherwise.
+// when the model falls short, and an entry in faults otherwise. A plain
+// panic that describes a gap in the model would come back as a Fault,
+// which blames the scenario.
 func TestPanicClassification(t *testing.T) {
 	files, err := filepath.Glob("model*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
+	limits := regexp.MustCompile(`(?i)supported|limit|exceed`)
 	used := map[string]bool{}
 	fset := token.NewFileSet()
 	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") || setupFiles[file] {
+		if strings.HasSuffix(file, "_test.go") {
 			continue
 		}
 		f, err := parser.ParseFile(fset, file, nil, 0)
@@ -140,12 +108,17 @@ func TestPanicClassification(t *testing.T) {
 			}
 			var text string
 			ast.Inspect(call.Args[0], func(n ast.Node) bool {
-				if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING && text == "" {
-					text, _ = strconv.Unquote(lit.Value)
+				if lit, ok := n.(*ast.BasicLit); ok && lit.Kind == token.STRING {
+					if text == "" {
+						text, _ = strconv.Unquote(lit.Value)
+					}
+					if limits.MatchString(lit.Value) {
+						t.Errorf("%s: panic(%s) describes a model limit; wrap it in limitation", fset.Position(lit.Pos()), lit.Value)
+					}
 				}
 				return true
 			})
-			if text == "" {
+			if text == "" || setupFiles[file] {
 				return true // passes on a value with its own type
 			}
 			used[text] = true
