@@ -161,7 +161,8 @@ ran without the recorded failure.
 An interrupt, SIGTERM or a closed terminal stops the tests. The runner
 then saves the failures recorded so far and exits with 1. Under `nohup`
 the tests keep running when the terminal closes. The tests run in the
-background of the terminal, so one that reads from `/dev/tty` hangs.
+background of the terminal, so one that reads from `/dev/tty` hangs, and
+with `stty tostop` one that writes to it.
 Usage errors exit with 2. For scripts, `minimize`
 replays and saves the original path. Removing steps could bypass
 the commands and predicates that define the regression.

@@ -20,6 +20,8 @@ func run(cmd *exec.Cmd) error {
 	cmd.Cancel = func() error {
 		canceled = true
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		// A stopped process gets the interrupt once it continues.
+		syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT)
 		if err == syscall.ESRCH || err == syscall.EPERM {
 			// Every process has ended. Darwin reports EPERM until the
 			// parent has waited for the last one.
