@@ -183,6 +183,18 @@ func (l *list) change() { l.n++ }
 	}
 }
 
+// TestEnsuresResults checks that an ensures takes the address of only the
+// results that it names.
+func TestEnsuresResults(t *testing.T) {
+	out, err := rewrite(t, "", decls+"//schedtest:ensures q.n >= 0 && next == q.next\nfunc (q *queue) f() (n int, next *queue) { return 1, nil }\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "&n,") || !strings.Contains(out, "&next") {
+		t.Errorf("want the address of next and not of n\n%s", out)
+	}
+}
+
 // lineOf returns the number of the first line of text that contains part.
 func lineOf(text, part string) int {
 	before, _, ok := strings.Cut(text, part)
