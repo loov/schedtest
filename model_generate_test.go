@@ -29,10 +29,11 @@ func TestGenerateBlocksIgnoresRegistered(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	registered := haveBlocks.Load()
 	RegisterBlock(key, func(*Executor, *int, []int64, []int64) { panic("unreachable") })
 	t.Cleanup(func() {
 		compiled.Delete(key)
-		haveBlocks.Store(false)
+		haveBlocks.Store(registered)
 	})
 	after, _, err := GenerateBlocks(".", paths)
 	if err != nil || !bytes.Equal(before, after) {
