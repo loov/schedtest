@@ -119,6 +119,67 @@ func twoWaiters(s *schedtest.Scenario, waiter, waker sync.Locker, limit int) {
 	})
 }
 
+// stopTooEarly announces workers before it adds them to the wait group, so
+// Wait can return while they run.
+func stopTooEarly(s *schedtest.Scenario, start func(wg *sync.WaitGroup, work func())) {
+	var done atomic.Bool
+	var wg sync.WaitGroup
+	whenSet(s, func(started *atomic.Bool) {
+		started.Store(true)
+		start(&wg, func() { done.Store(true) })
+	}, func(a *schedtest.Actor) {
+		wg.Wait()
+		if !done.Load() {
+			a.Fatal("stopped early")
+		}
+	})
+}
+
+// lateStop resets a stopped timer once an actor says it is about to stop
+// it, and then waits for the timer.
+func lateStop(s *schedtest.Scenario, c <-chan time.Time, stop func(closing *atomic.Bool), reset func()) {
+	whenSet(s, stop, func(*schedtest.Actor) {
+		reset()
+		<-c
+	})
+}
+
+// lateReset resets a timer or ticker that another actor stops once it sees
+// that the reset is near.
+func lateReset(s *schedtest.Scenario, c <-chan time.Time, stop, reset func()) {
+	stopped := make(chan int)
+	whenSet(s, func(near *atomic.Bool) {
+		near.Store(true)
+		reset()
+	}, func(*schedtest.Actor) {
+		stop()
+		close(stopped)
+	})
+	s.Go("use", func(a *schedtest.Actor) {
+		<-stopped
+		select {
+		case <-c:
+			a.Fatal("runs after stop")
+		case <-time.After(time.Minute):
+		}
+	})
+}
+
+// stopCallback cancels a context once another actor is about to stop its
+// callback.
+func stopCallback(s *schedtest.Scenario, stop func(closing *atomic.Bool, stop func() bool)) {
+	ctx, cancel := context.WithCancel(context.Background())
+	var ran atomic.Bool
+	f := context.AfterFunc(ctx, func() { ran.Store(true) })
+	whenSet(s, func(closing *atomic.Bool) { stop(closing, f) }, func(a *schedtest.Actor) {
+		cancel()
+		a.Step("callback")
+		if ran.Load() {
+			a.Fatal("ran after closing")
+		}
+	})
+}
+
 // TestLitmus lists small programs that go wrong in one of the schedules Go
 // allows and requires the interpreter to find it, with every reduction. A
 // program without a failure must pass.
@@ -346,6 +407,108 @@ func TestLitmus(t *testing.T) {
 					a.Fatal("open")
 				}
 			})
+		}},
+
+		{name: "store then Add", failure: "stopped early", setup: func(s *schedtest.Scenario) {
+			stopTooEarly(s, func(wg *sync.WaitGroup, work func()) {
+				wg.Add(1)
+				work()
+				wg.Done()
+			})
+		}},
+		{name: "store then Add in a function value", failure: "stopped early", setup: func(s *schedtest.Scenario) {
+			stopTooEarly(s, func(wg *sync.WaitGroup, work func()) {
+				add := func(f func(int)) { f(1) }
+				add(func(n int) { wg.Add(n) })
+				work()
+				wg.Done()
+			})
+		}},
+		{name: "store then WaitGroup.Go", failure: "stopped early", setup: func(s *schedtest.Scenario) {
+			stopTooEarly(s, func(wg *sync.WaitGroup, work func()) { wg.Go(work) })
+		}},
+		{name: "Add before the store", setup: func(s *schedtest.Scenario) {
+			var started, done atomic.Bool
+			var wg sync.WaitGroup
+			s.Go("start", func(*schedtest.Actor) {
+				wg.Add(1)
+				started.Store(true)
+				done.Store(true)
+				wg.Done()
+			})
+			s.Go("stop", func(a *schedtest.Actor) {
+				if started.Load() {
+					wg.Wait()
+					if !done.Load() {
+						a.Fatal("stopped early")
+					}
+				}
+			})
+		}},
+		{name: "store then stop", failure: "ran after closing", setup: func(s *schedtest.Scenario) {
+			stopCallback(s, func(closing *atomic.Bool, stop func() bool) {
+				closing.Store(true)
+				stop()
+			})
+		}},
+		{name: "store then deferred stop", failure: "ran after closing", setup: func(s *schedtest.Scenario) {
+			stopCallback(s, func(closing *atomic.Bool, stop func() bool) {
+				defer stop()
+				closing.Store(true)
+			})
+		}},
+		{name: "store then Timer.Stop", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			tm := time.NewTimer(time.Hour)
+			tm.Stop()
+			lateStop(s, tm.C, func(closing *atomic.Bool) {
+				closing.Store(true)
+				tm.Stop()
+			}, func() { tm.Reset(time.Second) })
+		}},
+		{name: "store then deferred Timer.Stop", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			tm := time.NewTimer(time.Hour)
+			tm.Stop()
+			lateStop(s, tm.C, func(closing *atomic.Bool) {
+				defer tm.Stop()
+				closing.Store(true)
+			}, func() { tm.Reset(time.Second) })
+		}},
+		{name: "store then Ticker.Stop", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			tick := time.NewTicker(time.Hour)
+			tick.Stop()
+			lateStop(s, tick.C, func(closing *atomic.Bool) {
+				stop := tick.Stop
+				closing.Store(true)
+				stop()
+			}, func() { tick.Reset(time.Second) })
+		}},
+		{name: "store then deferred Ticker.Stop", failure: "deadlock", setup: func(s *schedtest.Scenario) {
+			tick := time.NewTicker(time.Hour)
+			tick.Stop()
+			lateStop(s, tick.C, func(closing *atomic.Bool) {
+				defer tick.Stop()
+				closing.Store(true)
+			}, func() { tick.Reset(time.Second) })
+		}},
+		{name: "timer started and stopped", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				stop := context.AfterFunc(ctx, func() {})
+				if !stop() || !time.NewTimer(time.Second).Stop() {
+					panic("expired")
+				}
+			})
+		}},
+		{name: "store then Timer.Reset", failure: "runs after stop", setup: func(s *schedtest.Scenario) {
+			tm := time.NewTimer(time.Hour)
+			tm.Stop()
+			lateReset(s, tm.C, func() { tm.Stop() }, func() { tm.Reset(time.Second) })
+		}},
+		{name: "store then Ticker.Reset", failure: "runs after stop", setup: func(s *schedtest.Scenario) {
+			tick := time.NewTicker(time.Hour)
+			tick.Stop()
+			lateReset(s, tick.C, tick.Stop, func() { tick.Reset(time.Second) })
 		}},
 
 		{name: "contract sees a held Mutex", failure: "afterUnlock requires", setup: func(s *schedtest.Scenario) {

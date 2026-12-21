@@ -36,6 +36,13 @@ const (
 	// through synchronization, or that calls act itself when one can. See
 	// gap for what depends on it.
 	invisible
+	// gapBefore marks a call that needs a gap before it, because running it
+	// together with an earlier act hides an order Go allows. The next two
+	// need one only at times, see split. Every other entry either parks by
+	// itself or has a reason in TestIntrinsicGaps to stay in the step.
+	gapBefore
+	gapUnlock
+	gapCount
 )
 
 // intrinsics lists the library and schedtest calls that Executor.call
@@ -43,7 +50,15 @@ const (
 // their own tables. intrinsic returns no other names, so analysis
 // interprets or rejects every other call at load. TestIntrinsicTable
 // checks that call handles each entry.
+//
+// The first three are not library functions: the close builtin, a call of
+// a context's cancel function and a call of the function that
+// context.AfterFunc returns.
 var intrinsics = map[string]intrinsicUse{
+	"close":          gapBefore | invisible,
+	"context.cancel": gapBefore | invisible,
+	"context.stop":   gapBefore,
+
 	"runtime.Gosched":        invisible,
 	"runtime.Goexit":         invisible,
 	"contract.check":         invisible,
@@ -74,23 +89,23 @@ var intrinsics = map[string]intrinsicUse{
 	"schedtest.Scenario.Waiters": needsWaiters,
 	"schedtest.Scenario.Can":     needsProbes,
 
-	"sync.WaitGroup.Go":     needsGuard,
-	"sync.WaitGroup.Add":    needsGuard | invisible,
-	"sync.WaitGroup.Done":   needsGuard | deferrable | invisible,
+	"sync.WaitGroup.Go":     needsGuard | gapBefore,
+	"sync.WaitGroup.Add":    needsGuard | invisible | gapCount,
+	"sync.WaitGroup.Done":   needsGuard | deferrable | invisible | gapCount,
 	"sync.WaitGroup.Wait":   needsGuard | invisible,
 	"sync.Once.Do":          needsGuard | invisible,
 	"sync.RWMutex.RLock":    needsGuard | invisible,
 	"sync.RWMutex.Lock":     needsGuard | invisible,
-	"sync.RWMutex.RUnlock":  needsGuard | deferrable,
-	"sync.RWMutex.Unlock":   needsGuard | deferrable,
+	"sync.RWMutex.RUnlock":  needsGuard | deferrable | gapUnlock,
+	"sync.RWMutex.Unlock":   needsGuard | deferrable | gapUnlock,
 	"sync.RWMutex.TryLock":  needsGuard | needsTryLocks,
 	"sync.RWMutex.TryRLock": needsGuard | needsTryLocks,
 	"sync.Mutex.TryLock":    needsTryLocks,
 	"sync.Mutex.Lock":       deferrable | invisible,
-	"sync.Mutex.Unlock":     deferrable,
+	"sync.Mutex.Unlock":     deferrable | gapUnlock,
 	"sync.NewCond":          invisible,
-	"sync.Cond.Wait":        invisible,
-	"sync.Cond.Broadcast":   0,
+	"sync.Cond.Wait":        invisible | gapBefore,
+	"sync.Cond.Broadcast":   gapBefore,
 	"sync.Cond.Signal":      0,
 
 	"syscall.Errno.Error":    needsBacking | invisible,
@@ -133,8 +148,8 @@ var intrinsics = map[string]intrinsicUse{
 	"time.After":        needsBacking | needsGuard | needsClock,
 	"time.NewTicker":    needsBacking | needsGuard | needsClock,
 	"time.Tick":         needsBacking | needsGuard | needsClock,
-	"time.Ticker.Reset": needsBacking | needsGuard | needsClock,
-	"time.Ticker.Stop":  needsBacking | needsGuard | needsClock | deferrable,
+	"time.Ticker.Reset": needsBacking | needsGuard | needsClock | gapBefore,
+	"time.Ticker.Stop":  needsBacking | needsGuard | needsClock | deferrable | gapBefore,
 	"time.Sleep":        needsClock | invisible,
 	"time.AfterFunc":    needsClock,
 	"time.Now":          0,
@@ -151,8 +166,8 @@ var intrinsics = map[string]intrinsicUse{
 	"time.Duration.Microseconds": invisible,
 	"time.Duration.Milliseconds": invisible,
 	"time.Time.IsZero":           invisible,
-	"time.Timer.Reset":           0,
-	"time.Timer.Stop":            deferrable,
+	"time.Timer.Reset":           gapBefore,
+	"time.Timer.Stop":            deferrable | gapBefore,
 
 	"schedtest.InferLanes":          registers,
 	"schedtest.Scratch":             registers,
@@ -181,6 +196,19 @@ func intrinsic(fn *ssa.Function) string {
 		return name
 	}
 	return ""
+}
+
+// operationName is intrinsic for a call, and also names the operations that
+// have no function of their own. The stop function of context.AfterFunc is
+// known only when it runs, see stopFunc.
+func operationName(c *ssa.CallCommon) string {
+	if b, ok := c.Value.(*ssa.Builtin); ok && b.Name() == "close" {
+		return "close"
+	}
+	if cancelFunc(c.Value.Type()) {
+		return "context.cancel"
+	}
+	return intrinsic(c.StaticCallee())
 }
 
 // intrinsicUses returns the uses of an operation. The bits and strings
@@ -622,21 +650,39 @@ func (v *Executor) gap(label string) bool {
 	return true
 }
 
-// releaseGap is the gap before a release. Only TryLock, TryRLock and the
-// lock state in a contract can tell a lock about to be released from a
-// free one, so other scenarios get no extra states. WaitGroup.Wait only
-// blocks, so Done needs a gap only if a contract reads the counter.
-func (v *Executor) releaseGap(name string) bool {
-	if name == "sync.WaitGroup.Done" {
-		return v.syncStateGap(name)
+// split is the gap before the operation name when its table entry, use, asks
+// for one. Calls, deferred calls and the fast opcodes all decide here.
+//
+// An unlock only lets others run, so a gap before it shows nothing unless
+// something tells a lock about to be released from a free one. TryLock,
+// TryRLock and a contract on the lock state do. Held and a lock order see
+// only the locks of the actor that asks, so there only the release of
+// another actor's lock counts. An actor's own release needs no gap even if
+// another actor could release the lock first. Without the gap that release
+// comes second, finds the lock free and fails.
+//
+// Taking from the counter of a WaitGroup likewise shows only in a contract.
+// Adding to it decides whether a Wait passes.
+func (v *Executor) split(use intrinsicUse, name string, addr, delta int64) bool {
+	if !v.acted {
+		return false
 	}
-	return v.tryLocks && v.gap("unlock")
-}
-
-// syncStateGap is the gap before a change that only a contract can see, to
-// the counter of a WaitGroup, the waiters of a Cond or a finished Once.
-func (v *Executor) syncStateGap(label string) bool {
-	return v.syncState && v.gap(label)
+	switch {
+	case use&gapUnlock != 0:
+		if name == "sync.RWMutex.RUnlock" {
+			addr = -addr
+		}
+		if !v.tryLocks && (!v.holders || slices.Contains(v.heldBy(v.t), addr)) {
+			return false
+		}
+	case use&gapCount != 0:
+		if delta <= 0 && !v.syncState {
+			return false
+		}
+	case use&gapBefore == 0:
+		return false
+	}
+	return v.gap(name[strings.IndexByte(name, '.')+1:])
 }
 
 // condPark labels an actor parked in Cond.Wait on a Locker other than a
@@ -671,11 +717,6 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 	}
 	if addr == 0 {
 		panic(nilDereference)
-	}
-	// Without the gap, an actor that decides to wait is on the list before
-	// anyone can notify too early.
-	if kind == wait && v.gap("wait") || kind == broadcast && v.gap("broadcast") {
-		return true
 	}
 	if v.tracking != nil {
 		// Waiting and notifying both change the waiter set.
@@ -759,10 +800,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if b.Name() == "recover" {
 			return done(v.recover())
 		}
-		if b.Name() == "close" && v.gap("close") {
-			return true
+		if b.Name() != "close" {
+			return done(v.builtin(b.Name(), c.Args))
 		}
-		return done(v.builtin(b.Name(), c.Args))
 	}
 	if c.IsInvoke() {
 		switch c.Method.Name() {
@@ -780,22 +820,6 @@ func (v *Executor) call(i *ssa.Call) bool {
 		fn, args := v.method(c)
 		v.invoke(fn, args...)
 		return false
-	}
-	// special allocates for named types from modeled packages, so look
-	// the callee type up once.
-	switch special(c.Value.Type()) {
-	case "context.CancelFunc":
-		if v.gap("cancel") {
-			return true
-		}
-		v.cancel(v.eval(c.Value), 0)
-		return done(0)
-	case "context.CancelCauseFunc":
-		if v.gap("cancel") {
-			return true
-		}
-		v.cancel(v.eval(c.Value), v.eval(c.Args[0]))
-		return done(0)
 	}
 	name := f.ops[f.pc].call
 	if name == "reject" {
@@ -820,7 +844,38 @@ func (v *Executor) call(i *ssa.Call) bool {
 	}
 	var buf [6]int64
 	a := v.arguments(buf[:0], c.Args)
+	var fn int64
+	if name == "" {
+		if fn = v.eval(c.Value); v.stopFunc(fn) {
+			name = "context.stop"
+			use = intrinsics[name]
+		}
+	}
+	if v.acted && use&(gapBefore|gapUnlock|gapCount) != 0 {
+		var addr, delta int64
+		if len(a) > 0 {
+			addr = a[0]
+		}
+		if name == "sync.WaitGroup.Add" {
+			delta = a[1]
+		}
+		if v.split(use, name, addr, delta) {
+			return true
+		}
+	}
 	switch name {
+	case "close":
+		v.closeChannel(a[0])
+		return done(0)
+	case "context.cancel":
+		var cause int64
+		if len(a) > 0 {
+			cause = a[0]
+		}
+		v.cancel(v.eval(c.Value), cause)
+		return done(0)
+	case "context.stop":
+		return done(v.stopContext(fn))
 	case "contract.begin":
 		// Code that a contract calls does not check contracts of its own.
 		// An invariant is read-only already.
@@ -927,10 +982,6 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "strconv.FormatBool":
 		return done(v.str(strconv.FormatBool(a[0] != 0)))
 	case "":
-		fn := v.eval(c.Value)
-		if v.stopFunc(fn) {
-			return done(v.stopContext(fn))
-		}
 		v.invoke(fn, a...)
 		return false
 	case "trace.IsEnabled", "trace.End":
@@ -1219,9 +1270,6 @@ func (v *Executor) call(i *ssa.Call) bool {
 			v.acted = false
 		}
 	case "sync.WaitGroup.Go":
-		if v.syncStateGap(name) {
-			return true
-		}
 		v.add(a[0], 1)
 		v.spawn(a[1], nil, a[0])
 		done(0)
@@ -1231,14 +1279,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		return false
 	case "sync.WaitGroup.Add":
-		if v.syncStateGap(name) {
-			return true
-		}
 		v.add(a[0], a[1])
 	case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
-		if v.releaseGap(name) {
-			return true
-		}
 		v.release(name, a[0])
 	case "sync.WaitGroup.Wait":
 		if v.guard(a[0], "WaitGroup.Wait", groupWait) {
@@ -1304,9 +1346,6 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return true
 		}
 	case "sync.Mutex.Unlock":
-		if v.tryLocks && v.gap("unlock") {
-			return true
-		}
 		v.unlock(a[0])
 	case "sync.NewCond":
 		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
@@ -1326,7 +1365,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if v.check {
 			panic("condition operation in read-only check")
 		}
-		if v.probe || v.gap("wait") {
+		if v.probe {
 			return true
 		}
 		if v.tracking != nil {

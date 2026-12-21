@@ -133,10 +133,10 @@ func clock(s *schedtest.Scenario) {
 }
 
 // TestClock checks the step count for advancing time and running the reset
-// callback.
+// callback. The actor stops before each of its three calls on the timer.
 func TestClock(t *testing.T) {
 	stats := schedtest.ModelConfig{}.Check(t, clock, schedtest.Options{})
-	if stats.Steps != 3 {
+	if stats.Steps != 6 {
 		t.Fatal(stats)
 	}
 }

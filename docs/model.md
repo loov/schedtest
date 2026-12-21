@@ -67,21 +67,35 @@ binary does not record `-modfile` or `-mod=mod`, so set them for plain
 the interpreter does not see the files of an `-overlay`.
 
 Each actor waits for the scheduler to start it. The scheduler can
-switch actors at a lock attempt, a condition wait, a choice of whom to
-signal, a channel operation, an atomic operation, a sleep, an explicit
-`Step` or `Choose`, or the end of the actor.
+switch actors at a lock attempt, a try-lock, a condition wait, a choice
+of whom to signal, `WaitGroup.Wait`, `Once.Do`, a channel operation, an
+atomic operation, a `sync.Map` call, a sleep, `runtime.Gosched`, an
+explicit `Step` or `Choose`, or the end of the actor. It can also switch
+right after a `go` statement or `WaitGroup.Go`, and at `Get` and `Put` of
+a `sync.Pool` with `ReusePools`.
 
-It can also switch before a `close`, a context cancel, a `Cond.Wait` or
-a `Broadcast` when the actor has already acted in the same step. An act
-is anything that others can observe, such as an atomic store, an unlock
-or starting a timer. It is also anything whose result others can change,
-such as an atomic load, a failed try-lock, a select that takes its
-default, `len(ch)`, a nil `ctx.Err()` or `time.Now`. After
+Some operations get a switch point before them only when the actor has
+already acted in the same step. These are `close`, a context cancel, the
+stop function of `context.AfterFunc`, `Cond.Wait`, `Broadcast`, `Stop`
+and `Reset` of a `Timer` or `Ticker`, `WaitGroup.Go` and a `WaitGroup.Add`
+that raises the counter. It makes no difference whether the call is
+deferred. The clock does not move while an actor waits to stop or reset a
+timer or to stop a context callback, so one that is started and stopped in
+one go never expires in between. An act is anything that others can observe, such as an atomic
+store, an unlock or starting a timer. It is also anything whose result
+others can change, such as an atomic load, a failed try-lock, a select
+that takes its default, `len(ch)`, a nil `ctx.Err()` or `time.Now`. After
 `if !stopped.Load() { close(ch) }`, another actor can set `stopped` and
-still find the channel open. `Unlock` and `RUnlock` get the same switch
-point if the scenario calls `TryLock` or `TryRLock` or a contract reads
-the state of a lock. `WaitGroup.Add`, `Done` and `Go` and the end of
-`Once.Do` get one if a contract calls `Count`, `Done` or `Waiters`.
+still find the channel open.
+
+An operation that only lets others run gets the same switch point when
+something can observe it. For `Unlock` and `RUnlock` that is a call of
+`TryLock` or `TryRLock` in the scenario or a contract that reads the state
+of a lock. With `Held`, `RHeld` or a [lock
+order](contracts.md#lock-order), only the release of a lock that
+another actor holds gets one. `Done`, any other `Add`, the end of a
+function that `WaitGroup.Go` runs and the end of `Once.Do` get one if a
+contract calls `Count`, `Done` or `Waiters`.
 
 Passing `WaitGroup.Wait` or `Once.Do` and receiving from a closed channel
 are not acts, since the step could as well start later. Neither is taking
@@ -90,10 +104,12 @@ a lock, unless a try-lock or a contract can see it, so
 and stores count only with `SharedMemory`, which the race detector
 otherwise covers.
 
-Some combinations still run as one step. A `ctx.Err()` or `len(ch)`
-reads its value in the same step as the operation before it, and so do
-the clock and a contract. An `Unlock` that only `s.Can` could observe
-gets no switch point.
+Some combinations still run as one step. A `ctx.Err()`, `context.Cause`,
+`len(ch)` or `s.Waiters` reads its value in the same step as the operation
+before it, and so does a contract. The same goes for calls that read the
+clock, which include those that start a timer or derive a context with a
+deadline. An `Unlock` that only `s.Can` could observe gets no switch
+point.
 
 Use `ModelConfig{SharedMemory: true}` to also stop before ordinary
 loads and stores on the modeled heap. For example, two

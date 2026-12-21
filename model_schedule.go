@@ -209,7 +209,19 @@ func (s *image) delay() time.Duration {
 			d = t.wake - s.now
 		}
 	}
+	// The gap before Stop and Reset is for other actors. A timer that an
+	// actor sets and stops in one go does not expire in between, as on the
+	// native runner.
+	if d != 0 && slices.ContainsFunc(s.actors, timerGap) {
+		return 0
+	}
 	return time.Duration(d)
+}
+
+// timerGap reports whether an actor is at the gap before a call that stops
+// or resets a timer or stops a context callback.
+func timerGap(t thread) bool {
+	return t.variants == delivered && (t.gate == "stop" || strings.HasPrefix(t.gate, "Timer.") || strings.HasPrefix(t.gate, "Ticker."))
 }
 
 // offer returns the actor's current gate and the number of enabled choices.
