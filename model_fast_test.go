@@ -100,6 +100,7 @@ func TestBlockAfterFieldLoad(t *testing.T) {
 				}
 			})
 		}
+		defer haveBlocks.Store(haveBlocks.Load())
 		haveBlocks.Store(true)
 		m, err = Compile(scenario)
 		for _, key := range keys {
