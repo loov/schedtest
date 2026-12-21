@@ -103,12 +103,16 @@ type contracts struct {
 // function registered first, so it runs after every other deferred
 // call, and it gets the parameters at entry and pointers to the results
 // it names. file is src parsed with its comments.
-func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, error) {
+func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 	fs := c.fs
 	tf := fs.File(file.Pos())
 	at := func(p token.Pos) string {
 		pos := fs.Position(p)
-		return fmt.Sprintf("/*line %s:%d:%d*/", path, pos.Line, pos.Column)
+		if pos.Column == 0 {
+			// A //line comment without a column hides it.
+			return fmt.Sprintf("/*line %s:%d*/", pos.Filename, pos.Line)
+		}
+		return fmt.Sprintf("/*line %s:%d:%d*/", pos.Filename, pos.Line, pos.Column)
 	}
 	text := func(n ast.Node) string { return string(src[tf.Offset(n.Pos()):tf.Offset(n.End())]) }
 
@@ -587,7 +591,7 @@ func assertPlace(fs *token.FileSet, tf *token.File, file *ast.File, src []byte, 
 	if p.fn == nil {
 		return p, fmt.Errorf("%s: schedtest:assert belongs inside a function body", fs.Position(pos))
 	}
-	line := tf.LineStart(fs.Position(pos).Line)
+	line := tf.LineStart(tf.PositionFor(pos, false).Line)
 	if len(bytes.TrimSpace(src[tf.Offset(line):tf.Offset(pos)])) != 0 {
 		return p, fmt.Errorf("%s: schedtest:assert must be on its own line", fs.Position(pos))
 	}
