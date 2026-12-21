@@ -37,9 +37,10 @@ func contractKind(cm *ast.Comment) string {
 const invariantMethod = "schedtest_invariant"
 
 // contractStubs declares the calls that contract code makes. The
-// interpreter runs both as intrinsics. schedtest_contract fails the run
-// with the message when the condition is false, naming the caller when
-// the last argument is true.
+// interpreter runs them as intrinsics, except for schedtest_lockBefore and
+// schedtest_lockBy, which analysis reads, see readLockOrder.
+// schedtest_contract fails the run with the message when the condition is
+// false, naming the caller when the last argument is true.
 //
 // A contract runs between schedtest_contractBegin and either
 // schedtest_contract or schedtest_contractEnd. In between it cannot change
@@ -47,8 +48,8 @@ const invariantMethod = "schedtest_invariant"
 // inside another contract, which leaves the inner one out, and
 // schedtest_contractEnd takes its result.
 //
-// The other stubs read lock state for the methods that contracts can call
-// on sync values, see lockStateStubs.
+// The stubs from schedtest_Held to schedtest_Waiters read lock state for
+// the methods that contracts can call on sync values, see lockStateStubs.
 const contractStubs = `
 func schedtest_contract(bool, string, bool) {}
 func schedtest_contractUnwinding() bool { return false }
@@ -544,9 +545,9 @@ func (c *contracts) plain(expr string, scope token.Pos) string {
 // code turns a contract expression into Go code. It replaces each old(x)
 // with the name that old returns, and each call of a lock state method
 // with its stub, see lockState. Other calls stay, so the type checker
-// reports a method that does not exist. start is the position of expr in the file and scope a
-// position inside the function the contract belongs to. old is nil where
-// old has no meaning.
+// reports a method that does not exist. start is the position of expr in
+// the file and scope a position inside the function the contract belongs
+// to. old is nil where old has no meaning.
 func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string, old oldFunc) (string, error) {
 	type edit struct {
 		from, to int
