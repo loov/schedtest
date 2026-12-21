@@ -88,7 +88,7 @@ const stopCallback int64 = -1
 // would let collection drop them.
 func (v *Executor) afterContext(ctx, fn int64) int64 {
 	if v.check {
-		panic("context.AfterFunc in invariant")
+		panic("context.AfterFunc in " + v.readOnly())
 	}
 	if ctx == 0 {
 		panic(nilDereference)
