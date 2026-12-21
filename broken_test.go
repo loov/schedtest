@@ -28,6 +28,115 @@ type unprintable struct{}
 
 func (u unprintable) Error() string { panic(u) }
 
+// cyclic wraps itself.
+type cyclic struct{}
+
+func (cyclic) Error() string   { return "cyclic" }
+func (c cyclic) Unwrap() error { return c }
+
+// cyclicList wraps itself twice.
+type cyclicList struct{}
+
+func (cyclicList) Error() string     { return "cyclic list" }
+func (c cyclicList) Unwrap() []error { return []error{c, c} }
+
+// coded compares and copies only its own type.
+type coded struct{ code int }
+
+func (e coded) Error() string        { return fmt.Sprint("code ", e.code) }
+func (e coded) Is(target error) bool { return target.(coded).code == e.code }
+func (e coded) As(target any) bool   { *target.(*coded) = e; return true }
+
+// eager claims to match everything.
+type eager struct{ error }
+
+func (eager) Is(error) bool   { return true }
+func (eager) As(any) bool     { return true }
+func (e eager) Unwrap() error { return e.error }
+
+// delegate forwards As to the error it holds and does not unwrap.
+type delegate struct{ inner error }
+
+func (e delegate) Error() string      { return "delegate: " + e.inner.Error() }
+func (e delegate) As(target any) bool { return errors.As(e.inner, target) }
+
+// TestFindZero checks that find accepts a zero value that an As method
+// sets, and still skips an As method that sets nothing.
+func TestFindZero(t *testing.T) {
+	if v, ok := find[Deadlock](delegate{Deadlock(0)}); !ok || v != 0 {
+		t.Errorf("Deadlock(0): %v %v", v, ok)
+	}
+	if v, ok := find[ProgressError](delegate{ProgressError{}}); !ok || v != (ProgressError{}) {
+		t.Errorf("ProgressError{}: %v %v", v, ok)
+	}
+	if v, ok := find[Violation](delegate{Violation("")}); !ok || v != "" {
+		t.Errorf("Violation(\"\"): %q %v", v, ok)
+	}
+	if has[Deadlock](eager{io.EOF}) || has[ProgressError](eager{io.EOF}) || has[Violation](eager{io.EOF}) {
+		t.Error("found a value that As did not set")
+	}
+	// The same failure matches itself.
+	m := Machine[int]{Actors: 2,
+		Offer: func(s int, _ int) (string, int) {
+			if s == 0 {
+				return "x", 1
+			}
+			return "", 0
+		},
+		Resume:   func(int, Choice) int { return 1 },
+		Site:     func(int, int) string { return "site" },
+		Terminal: func(int) error { return delegate{Deadlock(0)} },
+	}
+	_, err := m.Explore(Options{})
+	if f, ok := errors.AsType[*Failure](err); !ok || !f.Matches(err) {
+		t.Errorf("failure does not match itself: %v", err)
+	}
+}
+
+// TestSoundErrors checks that the search returns an error it can work with
+// unchanged, even if the error panics when it meets other types.
+func TestSoundErrors(t *testing.T) {
+	for _, tt := range []struct {
+		err       error
+		signature string
+	}{
+		{coded{3}, "schedtest.coded code 3"},
+		{fmt.Errorf("wrapped: %w", coded{3}), "*fmt.wrapError wrapped: code 3"},
+		{errors.Join(coded{3}, Violation("x")), "schedtest.Violation x"},
+		{eager{io.EOF}, "schedtest.eager EOF"},
+	} {
+		m := twoWriters()
+		m.Site = func([2]int, int) string { return "site" }
+		m.Check = func([2]int) error { return tt.err }
+		_, err := m.Explore(Options{})
+		f, ok := err.(*Failure)
+		if !ok || f.Cause != tt.err {
+			t.Errorf("%v: got %v", tt.err, err)
+			continue
+		}
+		if got := failureSignature(f.Cause); got != tt.signature {
+			t.Errorf("%v: signature %q", tt.err, got)
+		}
+	}
+	for _, bad := range []error{cyclic{}, cyclicList{}} {
+		m := twoWriters()
+		m.Check = func([2]int) error { return bad }
+		_, err := m.Explore(Options{})
+		if _, ok := err.(*Failure); !ok || !errors.Is(err, bad) || errors.Is(err, fs.ErrClosed) {
+			t.Errorf("%v: got %v", bad, err)
+		}
+	}
+	// A saved failure names the type of the original error.
+	var none *fs.PathError
+	if got, want := failureSignature(sound(none)), "*fs.PathError <nil>"; got != want {
+		t.Errorf("signature %q, want %q", got, want)
+	}
+	// The outer error must not hide the nil below it.
+	if _, ok := sound(eager{none}).(*brokenError); !ok {
+		t.Error("missed a nil pointer below an error that matches everything")
+	}
+}
+
 // TestBrokenErrors checks that a failure caused by an error whose methods
 // panic is reported like any other. The search used to call those methods
 // outside a recover and end the test binary.
@@ -105,6 +214,13 @@ func TestBrokenErrors(t *testing.T) {
 		if f := (&Failure{Cause: Violation("x")}); f.Matches(bad) {
 			t.Errorf("%s: matches a violation", name)
 		}
+		// A caller can build a Failure around any error.
+		f, raw := &Failure{Cause: Violation("x")}, &Failure{Cause: errors.Join(bad, Violation("x"))}
+		raw.Matches(f)
+		f.Matches(raw)
+		if (&Failure{Cause: bad}).Matches(&Failure{Cause: bad}) {
+			t.Errorf("%s: an error that is no model failure matches", name)
+		}
 	}
 }
 
@@ -159,8 +275,19 @@ func TestBrokenReplay(t *testing.T) {
 	if _, err := MinimizeInputs(1, func(int) []int { return nil }, func(int) error { return bad }); err == nil {
 		t.Error("lost the error")
 	}
+	// A nil *Failure is not a failure.
+	none := func(int) error { return (*Failure)(nil) }
+	if x, _ := MinimizeInputs(1, func(int) []int { return []int{0} }, none); x != 1 {
+		t.Error("minimized without a failure")
+	}
+	if (&Failure{Cause: Violation("x")}).Matches(none(1)) {
+		t.Error("matches a nil failure")
+	}
 	mutation := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
 	if _, err := mutation.Run(func(ModelConfig) (Stats, error) { return Stats{}, bad }); err == nil {
 		t.Error("lost the error")
+	}
+	if r, err := mutation.Run(func(ModelConfig) (Stats, error) { return Stats{}, none(1) }); r.Failure != nil || err == nil {
+		t.Error("detected a nil failure")
 	}
 }

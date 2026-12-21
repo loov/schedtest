@@ -121,7 +121,7 @@ func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool) []Choice {
 	}
 	f.minimize(func(candidate []Choice) *Failure {
 		var actual []Choice
-		if _, err := m.follow(candidate, &Stats{}, &actual, nil); errors.Is(err, hit) {
+		if _, err := m.follow(candidate, &Stats{}, &actual, nil); wraps(err, hit) {
 			return &Failure{Path: actual, Cause: cause}
 		}
 		return nil

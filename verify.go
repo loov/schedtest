@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -41,7 +40,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	full, _, baseline := run(Options{MaxSteps: o.MaxSteps, Exhaustive: true})
 	// A cycle makes the reference run out of steps. Any other failure is
 	// real and the reductions must report it too.
-	if _, ok := errors.AsType[pathLimit](baseline); ok && m.cyclic(o.MaxSteps) {
+	if _, ok := find[pathLimit](baseline); ok && m.cyclic(o.MaxSteps) {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an acyclic state space")
 	}
 	var result Stats
@@ -57,14 +56,14 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 			result, failure = st, err
 		}
 		// A configuration error is not a disagreement with the reference.
-		if _, ok := errors.AsType[laneError](err); ok {
+		if _, ok := find[laneError](err); ok {
 			return err
 		}
-		if _, ok := errors.AsType[*planError](err); ok {
+		if _, ok := find[*planError](err); ok {
 			return err
 		}
 		if baseline != nil {
-			if _, ok := errors.AsType[pathLimit](baseline); ok && err == nil {
+			if _, ok := find[pathLimit](baseline); ok && err == nil {
 				// Merging states can cut off a path that is too long
 				// for the reference, which then compared nothing.
 				return fmt.Errorf("schedtest: exhaustive search needs more than %d steps on a path; raise MaxSteps to verify", o.MaxSteps)
@@ -76,7 +75,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 			// report any of them on a path that does not fail. Only an
 			// error without a path, such as a missed goal, has to be the
 			// same.
-			if f, ok := errors.AsType[*Failure](err); ok {
+			if f, ok := find[*Failure](err); ok {
 				if !m.fails(f, o.MaxSteps) {
 					return fmt.Errorf("schedtest: %s reported a different failure, which its path does not reproduce without the reduction: %w\nexhaustive: %w", name, err, baseline)
 				}
@@ -154,7 +153,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 // Failure.Matches, because a check may return a plain error.
 func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) bool {
 	open, cause := m.follow(f.Path, new(Stats), new([]Choice), nil)
-	if _, ok := errors.AsType[pathLimit](f.Cause); ok {
+	if _, ok := find[pathLimit](f.Cause); ok {
 		return cause == nil && open && len(f.Path) == maxSteps
 	}
 	return cause != nil && failureSignature(cause) == failureSignature(f.Cause)

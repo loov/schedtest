@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/rand"
 	"encoding/gob"
-	"errors"
 	"fmt"
 	"sync/atomic"
 )
@@ -197,7 +196,7 @@ func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
 		c.Failed = true
 		c.Completed, err = c.visitBudget(x.machine.Initial, -1, 0, 0)
 		err = sound(err)
-		c.Failed = err != nil && !errors.Is(err, ErrStorageLimit)
+		c.Failed = err != nil && !wraps(err, ErrStorageLimit)
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil
 	x.stats.BoundComplete = x.opts.PreemptionBound != nil && c.Completed && err == nil

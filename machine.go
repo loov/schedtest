@@ -351,15 +351,15 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if covered != nil && opts.Checkpoint != nil {
 		cp.data.Covered = covered.hits
 	}
-	if opts.MaxBytes > 0 && (errors.Is(err, ErrStorageLimit) || err == nil && m.StorageBytes() > opts.MaxBytes) {
+	if opts.MaxBytes > 0 && (wraps(err, ErrStorageLimit) || err == nil && m.StorageBytes() > opts.MaxBytes) {
 		x.stats.Complete = false
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
 	}
-	if _, ok := errors.AsType[*planError](err); ok {
+	if _, ok := find[*planError](err); ok {
 		return x.stats, err
 	}
-	if e, ok := errors.AsType[laneError](err); ok {
+	if e, ok := find[laneError](err); ok {
 		return x.stats, e
 	}
 	if err != nil {

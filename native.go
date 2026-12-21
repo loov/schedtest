@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -24,8 +23,8 @@ type NativeReplay struct {
 // Use only with scenarios that can stop between explicit steps.
 func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeReplay, error) {
 	t.Helper()
-	var f *Failure
-	if !errors.As(failure, &f) || m.native == nil {
+	f, ok := find[*Failure](failure)
+	if !ok || m.native == nil {
 		return NativeReplay{}, fmt.Errorf("schedtest: expected a failure from the interpreted runner")
 	}
 	return m.native(t, f)
@@ -57,15 +56,14 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		if p.probes {
 			return result, fmt.Errorf("schedtest: native projection cannot isolate Can probes")
 		}
-		progress, checkingProgress := errors.AsType[ProgressError](f.Cause)
+		progress, checkingProgress := find[ProgressError](f.Cause)
 		if checkingProgress && progress.CycleStart >= 0 {
 			return result, fmt.Errorf("schedtest: native projection cannot verify progress cycles")
 		}
 		if p.children != 0 {
 			return result, fmt.Errorf("schedtest: native projection does not control dynamic goroutines")
 		}
-		var deadlock Deadlock
-		if p.timed || errors.As(f.Cause, &deadlock) {
+		if p.timed || has[Deadlock](f.Cause) {
 			return result, fmt.Errorf("schedtest: native projection does not support timers or deadlocks")
 		}
 		// Use the full-copy runner for projection. A mismatch here
@@ -139,17 +137,17 @@ func sameOutcome(want, got error) bool {
 	if got == nil {
 		return false
 	}
-	if failure, ok := errors.AsType[*Failure](got); ok {
+	if failure, ok := find[*Failure](got); ok {
 		got = failure.Cause
 	}
-	if p, ok := errors.AsType[*panicFailure](got); ok {
+	if p, ok := find[*panicFailure](got); ok {
 		message := strings.TrimPrefix(p.message, "panic: ")
 		if reason, ok := violationReason(message); ok {
-			var v Violation
-			return errors.As(want, &v) && (string(v) == reason || strings.HasSuffix(string(v), ": "+reason))
+			v, ok := find[Violation](want)
+			return ok && (string(v) == reason || strings.HasSuffix(string(v), ": "+reason))
 		}
-		var fault Fault
-		return errors.As(want, &fault) && strings.HasSuffix(string(fault), ": "+p.message)
+		fault, ok := find[Fault](want)
+		return ok && strings.HasSuffix(string(fault), ": "+p.message)
 	}
 	return failureSignature(want) == failureSignature(got)
 }

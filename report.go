@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"path/filepath"
@@ -77,8 +76,9 @@ func unavailable(j int, c Choice) error {
 
 // Failure records a path ending in a violation, panic or search error.
 // Path is the original trace. Shorter, when present, reproduces the error.
-// If a method of the error panics, Cause holds a stand-in that formats like
-// it and that errors.Is and errors.As can still search.
+// If a method of the error panics even on its own type, or the error wraps
+// itself, Cause holds a stand-in that formats like it and that errors.Is and
+// errors.As can still search.
 type Failure struct {
 	script        *scriptFailure
 	Graph         *StateGraph
@@ -307,18 +307,18 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 // violation, deadlock, fault, panic, lost wakeup or unmet progress
 // condition. Invalid options, misuse and exceeded step limits do not.
 func modelFailure(err error) bool {
-	if p, ok := errors.AsType[*panicFailure](err); ok {
+	if p, ok := find[*panicFailure](err); ok {
 		return !p.misuse
 	}
-	return errors.As(err, new(Violation)) || errors.As(err, new(Deadlock)) || errors.As(err, new(Fault)) ||
-		errors.As(err, new(ProgressError)) || errors.Is(err, errLostWakeup)
+	return has[Violation](err) || has[Deadlock](err) || has[Fault](err) ||
+		has[ProgressError](err) || wraps(err, errLostWakeup)
 }
 
 // replayable reports whether following a path without the search can
 // reproduce cause. Following a progress witness only reaches the start of
 // its cycle, and deleting steps breaks the cycle.
 func replayable(cause error) bool {
-	return modelFailure(cause) && !errors.As(cause, new(ProgressError))
+	return modelFailure(cause) && !has[ProgressError](cause)
 }
 
 // failureSignature identifies an error across replays and smaller inputs.
@@ -329,22 +329,23 @@ func replayable(cause error) bool {
 // cycle. A panic drops its stack and keeps the rest of its text even if the
 // panic value is one of the errors above, as saved failure files expect.
 func failureSignature(err error) string {
-	if p, ok := errors.AsType[*panicFailure](err); ok {
-		return fmt.Sprintf("%T %s", err, strings.TrimSuffix(err.Error(), "\n"+p.stack))
+	err = sound(err)
+	if p, ok := find[*panicFailure](err); ok {
+		return signatureType(err) + " " + strings.TrimSuffix(err.Error(), "\n"+p.stack)
 	}
-	if v, ok := errors.AsType[Violation](err); ok {
+	if v, ok := find[Violation](err); ok {
 		return fmt.Sprintf("%T %s", v, string(v))
 	}
-	if f, ok := errors.AsType[Fault](err); ok {
+	if f, ok := find[Fault](err); ok {
 		return fmt.Sprintf("%T %s", f, string(f))
 	}
-	if d, ok := errors.AsType[Deadlock](err); ok {
+	if d, ok := find[Deadlock](err); ok {
 		return fmt.Sprintf("%T", d)
 	}
-	if p, ok := errors.AsType[ProgressError](err); ok {
+	if p, ok := find[ProgressError](err); ok {
 		return fmt.Sprintf("%T cycle=%v", p, p.CycleStart >= 0)
 	}
-	return fmt.Sprintf("%T %s", err, err.Error())
+	return signatureType(err) + " " + err.Error()
 }
 
 // Matches reports whether err is a Failure with the same violation,
@@ -355,8 +356,8 @@ func failureSignature(err error) string {
 // unlocked Mutex, or calling Cond.Wait without it, fails like sync does
 // and matches as a failure of the code under test.
 func (f *Failure) Matches(err error) bool {
-	other, ok := errors.AsType[*Failure](sound(err))
-	return ok && other != nil && other.Cause != nil && modelFailure(f.Cause) &&
+	other, ok := find[*Failure](err)
+	return ok && other.Cause != nil && modelFailure(f.Cause) &&
 		failureSignature(f.Cause) == failureSignature(other.Cause)
 }
 
@@ -379,7 +380,7 @@ func switches(path []Choice) int {
 // can be reproduced safely.
 func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 	stats, err := search(t, setup, o)
-	if f, ok := errors.AsType[*Failure](err); ok {
+	if f, ok := find[*Failure](err); ok {
 		f.minimize(func(path []Choice) *Failure {
 			if len(path) == 0 {
 				return nil
@@ -388,7 +389,7 @@ func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 			// budgets and search strategy do not apply to one schedule.
 			retry := Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps, Exact: o.Exact}
 			_, err := search(t, setup, retry)
-			failed, _ := errors.AsType[*Failure](err)
+			failed, _ := find[*Failure](err)
 			return failed
 		})
 	}
@@ -413,7 +414,7 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 	var diverged error
 	if m.History != nil {
 		events := f.Events
-		if errors.As(f.Cause, new(Limitation)) && len(events) > 0 {
+		if has[Limitation](f.Cause) && len(events) > 0 {
 			// The replay keeps garbage and does not count it against the
 			// allocation limit, so it would run on past the failure.
 			events = events[:len(events)-1]
@@ -485,7 +486,7 @@ func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site
 // [Failure.Matches] the original.
 func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
 	result := run(input)
-	f, ok := errors.AsType[*Failure](sound(result))
+	f, ok := find[*Failure](result)
 	if !ok || !modelFailure(f.Cause) {
 		return input, result
 	}
