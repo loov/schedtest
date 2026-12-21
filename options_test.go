@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // TestNegativeOptions checks that every engine rejects negative limits with
@@ -158,10 +160,9 @@ func TestSeedOrdersSiblings(t *testing.T) {
 // TestCommandKeepsSchedule checks that the command's replay flag does not
 // replace a schedule the test chose.
 func TestCommandKeepsSchedule(t *testing.T) {
-	t.Setenv("SCHEDTEST_REPORT_DIR", t.TempDir())
-	previous := *replayFlag
-	*replayFlag = "1,1"
-	t.Cleanup(func() { *replayFlag = previous })
+	previous, request := *replayFlag, command.Current
+	t.Cleanup(func() { *replayFlag, command.Current = previous, request })
+	*replayFlag, command.Current = "1,1", command.Request{Reports: t.TempDir()}
 	o := Options{Schedule: "0,0"}
 	o.commandOptions(false)
 	if o.Schedule != "0,0" {

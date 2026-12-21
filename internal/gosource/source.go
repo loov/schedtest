@@ -46,10 +46,8 @@ func (b Build) flags() []string {
 		return b.Flags
 	}
 	flags := flagsFrom(settings())
-	if lines := os.Getenv(command.FlagsEnv); lines != "" {
-		flags = append(flags, strings.Split(lines, "\n")...)
-	}
-	if path := os.Getenv(command.OverlayEnv); path != "" {
+	flags = append(flags, command.Current.Flags...)
+	if path := command.Current.Overlay; path != "" {
 		flags = append(flags, "-overlay="+path)
 	}
 	return append(flags, b.Flags...)

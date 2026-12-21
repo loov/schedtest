@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/command"
 )
 
 var errEmpty = errors.New("empty")
@@ -773,8 +774,9 @@ func countedLostUpdate(s *schedtest.Scenario, _ struct{}) {
 // TestReplayNativeRunsOnce checks that native replay runs the schedule once,
 // even when report minimization is on, since each run repeats external calls.
 func TestReplayNativeRunsOnce(t *testing.T) {
-	t.Setenv("SCHEDTEST_REPORT_DIR", t.TempDir())
-	t.Setenv("SCHEDTEST_MINIMIZE", "1")
+	request := command.Current
+	t.Cleanup(func() { command.Current = request })
+	command.Current = command.Request{Reports: t.TempDir(), Minimize: true}
 	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": schedtest.Replacement(skipCount)}}
 	m, err := schedtest.CompileCaseWithConfig(cfg, struct{}{}, countedLostUpdate)
 	if err != nil {

@@ -13,7 +13,7 @@ import (
 // reportRun writes a separate failure file for each failing test so packages
 // can run concurrently under the CLI.
 func reportRun(t testing.TB, o Options, st Stats, err error) {
-	dir := os.Getenv(command.ReportEnv)
+	dir := command.Current.Reports
 	if dir == "" {
 		return
 	}
@@ -83,7 +83,7 @@ func oldSignature(err error) string {
 // commandOptions applies the command's replay schedule unless the test
 // chose one and enables native profiling for command reports.
 func (o *Options) commandOptions(native bool) {
-	if os.Getenv(command.ReportEnv) == "" {
+	if command.Current.Reports == "" {
 		return
 	}
 	if o.Schedule == "" {
@@ -96,7 +96,7 @@ func (o *Options) commandOptions(native bool) {
 
 // minimizing reports whether the command requested a shorter reproducer.
 func minimizing() bool {
-	return os.Getenv(command.ReportEnv) != "" && os.Getenv(command.MinimizeEnv) == "1"
+	return command.Current.Reports != "" && command.Current.Minimize
 }
 
 // panicFailure keeps the panic message separate from the stack so retries can
