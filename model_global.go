@@ -65,6 +65,9 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		}
 		init.value = ssa.NewConst(zeroConstant(basic), g.Type().(*types.Pointer).Elem())
 	}
+	if !a.untouched(init, scope, cfg) {
+		return false
+	}
 	if init.channel != nil || init.table != nil {
 		a.hasBacking = true
 	}
@@ -89,19 +92,21 @@ func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
 		return false
 	}
 	init := initializer{global: g, mutable: true}
+	var helpers []*ssa.Function
 	for _, fn := range scope.init {
-		if packageInit(fn) || initFunction(fn) {
-			if !init.scan(fn) {
-				return false
-			}
-		} else if !a.onlyReads(fn, g, cfg) {
+		if !packageInit(fn) && !initFunction(fn) {
+			helpers = append(helpers, fn)
+		} else if !init.scan(fn) {
 			return false
 		}
 	}
-	for _, fn := range a.testCode(scope) {
-		if !a.onlyReads(fn, g, cfg) {
+	for _, fn := range helpers {
+		if !a.onlyReads(fn, g, cfg) || !init.keepsContent(fn) {
 			return false
 		}
+	}
+	if !a.untouched(init, scope, cfg) {
+		return false
 	}
 	if init.channel != nil || init.table != nil {
 		a.hasBacking = true
@@ -110,41 +115,105 @@ func (a *analysis) mutable(g *ssa.Global, cfg ModelConfig) bool {
 	return true
 }
 
+// untouched reports whether the initial value of a global survives until a
+// scenario starts: neither test code nor a method that initialization calls
+// through an interface writes the variable, or fills the map or channel it
+// starts with.
+func (a *analysis) untouched(init initializer, s *initScope, cfg ModelConfig) bool {
+	for _, fn := range slices.Concat(s.indirect, a.testCode(s)) {
+		if !a.onlyReads(fn, init.global, cfg) || !init.keepsContent(fn) {
+			return false
+		}
+	}
+	return true
+}
+
+// keepsContent reports whether fn leaves the map or channel that the global
+// starts with as it is. Other initial values refer to no memory.
+func (init *initializer) keepsContent(fn *ssa.Function) bool {
+	if init.channel == nil && init.table == nil {
+		return true
+	}
+	seen := map[ssa.Value]bool{}
+	for _, block := range fn.Blocks {
+		for _, ins := range block.Instrs {
+			if load, ok := ins.(*ssa.UnOp); ok && load.X == init.global && !readsContent(load, seen) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// readsContent reports whether every use of a map or channel x only reads
+// it. Passing x to a function counts when the function only reads it. A
+// use that lets x escape does not count.
+func readsContent(x ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[x] {
+		return true
+	}
+	seen[x] = true
+	for _, ref := range *x.Referrers() {
+		switch use := ref.(type) {
+		case *ssa.DebugRef, *ssa.Lookup, *ssa.Range, *ssa.BinOp, *ssa.UnOp:
+			// A receive leaves a channel that starts empty as it is.
+		case *ssa.Phi:
+			if !readsContent(use, seen) {
+				return false
+			}
+		case *ssa.ChangeType:
+			if !readsContent(use, seen) {
+				return false
+			}
+		case *ssa.Select:
+			for _, state := range use.States {
+				if state.Send == x || state.Chan == x && state.Dir == types.SendOnly {
+					return false
+				}
+			}
+		case ssa.CallInstruction:
+			call := use.Common()
+			if b, ok := call.Value.(*ssa.Builtin); ok {
+				if b.Name() != "len" && b.Name() != "cap" {
+					return false
+				}
+				continue
+			}
+			fn := call.StaticCallee()
+			buildPackage(fn)
+			if fn == nil || len(fn.Blocks) == 0 {
+				return false
+			}
+			for i, arg := range call.Args {
+				if arg == x && !readsContent(fn.Params[i], seen) {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // testCode returns the functions that test, benchmark, fuzz and example
-// functions in scope can run outside a scenario: everything they name,
-// except functions that take a *Scenario and what only those name.
+// functions in scope can run outside a scenario: everything they name and
+// the methods of the values they convert to interfaces, except functions
+// that take a *Scenario and what only those name.
 func (a *analysis) testCode(s *initScope) []*ssa.Function {
 	if s.tests != nil {
 		return s.tests
 	}
-	s.tests = []*ssa.Function{}
-	seen := map[*ssa.Function]bool{}
-	var visit func(*ssa.Function)
-	visit = func(fn *ssa.Function) {
-		if seen[fn] || takesScenario(fn) {
-			return
-		}
-		seen[fn] = true
-		s.tests = append(s.tests, fn)
-		for _, block := range fn.Blocks {
-			for _, ins := range block.Instrs {
-				var args [4]*ssa.Value
-				for _, arg := range ins.Operands(args[:0]) {
-					if arg == nil {
-						continue
-					}
-					if next, ok := (*arg).(*ssa.Function); ok {
-						visit(next)
-					}
-				}
-			}
-		}
-	}
+	var roots []*ssa.Function
 	for _, fn := range s.other {
 		if fn.Parent() == nil && fn.Signature.Recv() == nil && testEntry(fn.Name()) {
-			visit(fn)
+			roots = append(roots, fn)
 		}
 	}
+	// Libraries such as net/http call methods of the values a test hands
+	// them, so include methods that no visible code calls.
+	direct, indirect := s.reach(roots, takesScenario, true)
+	s.tests = append([]*ssa.Function{}, slices.Concat(direct, indirect)...)
 	return s.tests
 }
 
@@ -192,9 +261,12 @@ func (init *initializer) scan(fn *ssa.Function) bool {
 // initScope lists the code that can name the globals of one package: the
 // package itself and every loaded package importing it, directly or not.
 type initScope struct {
-	// init holds the functions package initialization can call. Calls
-	// through interfaces are not followed.
-	init []*ssa.Function
+	// imports marks the packages that can name the globals.
+	imports map[*types.Package]bool
+	// init holds the functions package initialization names, and indirect
+	// those it can only reach by calling a method through an interface.
+	// Methods that library code calls on such a value are not followed.
+	init, indirect []*ssa.Function
 	// other holds every remaining function of those packages.
 	other []*ssa.Function
 	// tests holds the code test functions run, see testCode.
@@ -231,45 +303,22 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 		}
 	}
 
-	seen := map[*ssa.Function]bool{}
-	var visit func(*ssa.Function)
-	visit = func(fn *ssa.Function) {
-		owner := fn.Pkg
-		if fn.Origin() != nil {
-			owner = fn.Origin().Pkg
-		}
-		// Generic instances, wrappers and thunks have no package; follow
-		// them to the functions they call.
-		if seen[fn] || owner != nil && !pkgs[owner] {
-			return
-		}
-		seen[fn] = true
-		s.init = append(s.init, fn)
-		for _, block := range fn.Blocks {
-			for _, ins := range block.Instrs {
-				var args [4]*ssa.Value
-				for _, arg := range ins.Operands(args[:0]) {
-					if arg == nil {
-						continue
-					}
-					if next, ok := (*arg).(*ssa.Function); ok {
-						visit(next)
-					}
-				}
-			}
-		}
-	}
-	// The walk below crosses packages, so it needs every body up front.
+	s.imports = imports
+	// The walk crosses packages, so it needs every body up front.
+	var roots []*ssa.Function
 	for p := range pkgs {
 		p.Build()
-	}
-	for p := range pkgs {
 		init := p.Func("init")
 		if init == nil || len(init.Blocks) == 0 {
 			s.ok = false
 			return s
 		}
-		visit(init)
+		roots = append(roots, init)
+	}
+	s.init, s.indirect = s.reach(roots, func(*ssa.Function) bool { return false }, false)
+	seen := map[*ssa.Function]bool{}
+	for _, fn := range s.init {
+		seen[fn] = true
 	}
 
 	var add func(*ssa.Function)
@@ -298,6 +347,74 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 		}
 	}
 	return s
+}
+
+// reach returns the functions that roots name, directly or through other
+// functions, and those they reach by converting a value to an interface.
+// The second list holds the methods of such values, limited to the names
+// that an interface call in the code uses unless every is set, and what
+// those methods name in turn. It leaves out functions for which skip
+// returns true.
+func (s *initScope) reach(roots []*ssa.Function, skip func(*ssa.Function) bool, every bool) (direct, indirect []*ssa.Function) {
+	var list, methods []*ssa.Function
+	seen := map[*ssa.Function]bool{}
+	add := func(fn *ssa.Function) {
+		if fn == nil || seen[fn] || skip(fn) {
+			return
+		}
+		owner := fn.Pkg
+		if fn.Origin() != nil {
+			owner = fn.Origin().Pkg
+		}
+		// Generic instances, wrappers and thunks have no package; follow
+		// them to the functions they call.
+		if owner != nil && !s.imports[owner.Pkg] {
+			return
+		}
+		seen[fn] = true
+		list = append(list, fn)
+	}
+	for _, fn := range roots {
+		add(fn)
+	}
+	called := map[string]bool{}
+	named := 0
+	for next := 0; next < len(list); {
+		for ; next < len(list); next++ {
+			for _, block := range list[next].Blocks {
+				for _, ins := range block.Instrs {
+					if call, ok := ins.(ssa.CallInstruction); ok && call.Common().IsInvoke() {
+						called[call.Common().Method.Name()] = true
+					}
+					if box, ok := ins.(*ssa.MakeInterface); ok {
+						for sel := range types.NewMethodSet(box.X.Type()).Methods() {
+							if s.imports[sel.Obj().Pkg()] {
+								methods = append(methods, box.Parent().Prog.MethodValue(sel))
+							}
+						}
+					}
+					var args [4]*ssa.Value
+					for _, arg := range ins.Operands(args[:0]) {
+						if arg == nil {
+							continue
+						}
+						if fn, ok := (*arg).(*ssa.Function); ok {
+							add(fn)
+						}
+					}
+				}
+			}
+		}
+		if named == 0 {
+			named = len(list)
+		}
+		for _, fn := range methods {
+			if fn != nil && (every || called[fn.Name()]) {
+				add(fn)
+			}
+		}
+	}
+	return list[:named:named], list[named:]
 }
 
 // writtenOutsideInit reports whether a function outside package
