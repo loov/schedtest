@@ -12,6 +12,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+	"iter"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -96,7 +97,7 @@ func Present(file *ast.File) bool {
 type Rewriter struct {
 	fs    *token.FileSet
 	pkg   *types.Package // the package checked without its contracts
-	info  *types.Info    // types and selections from that check
+	info  *types.Info    // types, uses and selections from that check
 	files []*ast.File    // the files of that check
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded [][]*types.Var
@@ -110,7 +111,7 @@ type Rewriter struct {
 }
 
 // New returns a Rewriter for a package that was checked without its
-// contracts. files holds the files of that check and info its types,
+// contracts. files holds the files of that check and info its types, uses,
 // scopes and selections.
 func New(fs *token.FileSet, pkg *types.Package, info *types.Info, files []*ast.File) *Rewriter {
 	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files)}
@@ -469,6 +470,9 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 		if _, err := r.oldType(src, pos, scope); err != nil {
 			return "", err
 		}
+		if name := r.renamed(src, scope, cm.Slash); name != "" {
+			return "", fmt.Errorf("%s: old(%s) means another %s at the place where it is saved, %s", r.fs.Position(pos), src, name, r.fs.Position(scope))
+		}
 		r.olds++
 		name := fmt.Sprintf("schedtest_old%d", r.olds)
 		began := fmt.Sprintf("schedtest_began%d", r.olds)
@@ -616,6 +620,39 @@ func (c *Rewriter) oldType(src string, pos, scope token.Pos) (types.Type, error)
 	return t, nil
 }
 
+// renamed returns an identifier in expr that names something else at from
+// than at to, or an empty string.
+func (c *Rewriter) renamed(expr string, from, to token.Pos) string {
+	x, err := parser.ParseExpr(expr)
+	if err != nil {
+		return ""
+	}
+	at := func(name string, pos token.Pos) types.Object {
+		_, obj := c.pkg.Scope().Innermost(pos).LookupParent(name, pos)
+		return obj
+	}
+	found := ""
+	var visit func(n ast.Node) bool
+	visit = func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			// Only n.X is looked up in a scope.
+			ast.Inspect(n.X, visit)
+			return false
+		case *ast.KeyValueExpr:
+			ast.Inspect(n.Value, visit)
+			return false
+		case *ast.Ident:
+			if at(n.Name, from) != at(n.Name, to) {
+				found = n.Name
+			}
+		}
+		return true
+	}
+	ast.Inspect(x, visit)
+	return found
+}
+
 // copiesWhole reports whether assigning a value of type t copies all of
 // it.
 func copiesWhole(t types.Type) bool {
@@ -758,10 +795,9 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 
 // lockMethod returns the name of the method that sel selects when it
 // locks or unlocks a mutex or waits on a sync.Cond, and otherwise an
-// empty string. mutex spells the receiver, with the embedded fields that
-// the selector leaves out. A type of the program counts as a mutex when it
-// can be locked like a sync.Locker.
-func (c *Rewriter) lockMethod(sel *ast.SelectorExpr) (mutex, method string) {
+// empty string. A type of the program counts as a mutex when it can be
+// locked like a sync.Locker.
+func (c *Rewriter) lockMethod(sel *ast.SelectorExpr) string {
 	var partner string
 	name := sel.Sel.Name
 	switch name {
@@ -775,35 +811,48 @@ func (c *Rewriter) lockMethod(sel *ast.SelectorExpr) (mutex, method string) {
 		partner = "RLock"
 	case "Wait":
 	default:
-		return "", ""
+		return ""
 	}
 	s := c.info.Selections[sel]
 	if s == nil {
-		return "", ""
+		return ""
 	}
-	mutex = types.ExprString(sel.X)
 	t := s.Recv()
-	for _, i := range s.Index()[:len(s.Index())-1] {
-		if ptr, ok := t.Underlying().(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
-		f := t.Underlying().(*types.Struct).Field(i)
-		mutex, t = mutex+"."+f.Name(), f.Type()
+	for f := range embedded(s) {
+		t = f.Type()
 	}
 	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
 	switch syncType(t) {
 	case "sync.Mutex", "sync.RWMutex", "sync.Locker", "sync.Cond":
-		return mutex, name
+		return name
 	}
 	if partner == "" || !lockSignature(s.Obj()) {
-		return "", ""
+		return ""
 	}
 	if other, _, _ := types.LookupFieldOrMethod(t, true, s.Obj().Pkg(), partner); other == nil || !lockSignature(other) {
-		return "", ""
+		return ""
 	}
-	return mutex, name
+	return name
+}
+
+// embedded yields the embedded fields that s passes through and its
+// selector leaves out.
+func embedded(s *types.Selection) iter.Seq[*types.Var] {
+	return func(yield func(*types.Var) bool) {
+		t := s.Recv()
+		for _, i := range s.Index()[:len(s.Index())-1] {
+			if ptr, ok := t.Underlying().(*types.Pointer); ok {
+				t = ptr.Elem()
+			}
+			f := t.Underlying().(*types.Struct).Field(i)
+			if !yield(f) {
+				return
+			}
+			t = f.Type()
+		}
+	}
 }
 
 // lockSignature reports whether obj is a method without parameters that
@@ -848,6 +897,30 @@ func (c *Rewriter) substitute(recv string) string {
 		recv = recv[:at] + c.recv[1] + recv[at+len(c.recv[0]):]
 	}
 	return recv
+}
+
+// variable returns the declaration of the variable or field that x names
+// or that holds the element x, or token.NoPos.
+func (c *Rewriter) variable(x ast.Expr) token.Pos {
+	for {
+		switch e := x.(type) {
+		case *ast.ParenExpr:
+			x = e.X
+		case *ast.StarExpr:
+			x = e.X
+		case *ast.IndexExpr:
+			x = e.X
+		case *ast.SelectorExpr:
+			x = e.Sel
+		case *ast.Ident:
+			if obj := c.info.Uses[e]; obj != nil {
+				return obj.Pos()
+			}
+			return e.Pos()
+		default:
+			return token.NoPos
+		}
+	}
 }
 
 // syncType returns the qualified name of a type from package sync, such as
