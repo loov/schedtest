@@ -11,6 +11,16 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
+// Analysis finds the declared lock order in the functions whose names start
+// with LockOrderPrefix. LockBefore takes the type and field of both locks,
+// LockBy those of one lock and its key. The position of the directive comes
+// last.
+const (
+	LockOrderPrefix = "schedtest_lockorder"
+	LockBefore      = "schedtest_lockBefore"
+	LockBy          = "schedtest_lockBy"
+)
+
 // lockOrder parses a lock order directive into calls of the stubs that
 // carry it to analysis. "A.f < B.g < C.h" says an actor takes A.f before
 // B.g and B.g before C.h. "A.f by k" says it takes two A.f locks in
@@ -57,7 +67,7 @@ func (c *Rewriter) lockOrder(cm *ast.Comment) (string, error) {
 		}
 		for f := range st.Fields() {
 			if b, ok := f.Type().Underlying().(*types.Basic); ok && f.Name() == key && b.Info()&types.IsInteger != 0 {
-				return fmt.Sprintf("\tschedtest_lockBy(%s, %s, %q, %s)\n", typ, field, key, site), nil
+				return fmt.Sprintf("\t%s(%s, %s, %q, %s)\n", LockBy, typ, field, key, site), nil
 			}
 		}
 		typ, _, _ = strings.Cut(lock, ".")
@@ -77,7 +87,7 @@ func (c *Rewriter) lockOrder(cm *ast.Comment) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&calls, "\tschedtest_lockBefore(%s, %s, %s, %s, %s)\n", at, af, bt, bf, site)
+		fmt.Fprintf(&calls, "\t%s(%s, %s, %s, %s, %s)\n", LockBefore, at, af, bt, bf, site)
 	}
 	return calls.String(), nil
 }

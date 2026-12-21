@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/loov/schedtest/internal/contract"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -264,18 +265,8 @@ func intrinsicName(fn *ssa.Function) string {
 		if orig := fn.Origin(); orig != nil {
 			base = orig
 		}
-		switch base.Name() {
-		case "schedtest_contract":
-			return "contract.check"
-		case "schedtest_contractUnwinding":
-			return "contract.unwinding"
-		case "schedtest_contractBegin":
-			return "contract.begin"
-		case "schedtest_contractEnd":
-			return "contract.end"
-		case "schedtest_Held", "schedtest_RHeld", "schedtest_MutexLocked", "schedtest_RWMutexLocked",
-			"schedtest_Readers", "schedtest_Count", "schedtest_Done", "schedtest_Waiters":
-			return "contract." + strings.TrimPrefix(base.Name(), "schedtest_")
+		if op := contract.Operations[base.Name()]; op != "" {
+			return "contract." + op
 		}
 	}
 	if fn == nil || fn.Pkg == nil {
