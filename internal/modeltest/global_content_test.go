@@ -2,6 +2,8 @@ package modeltest
 
 import (
 	"errors"
+	"fmt"
+	"sort"
 	"strings"
 	"testing"
 
@@ -204,4 +206,75 @@ func TestGlobalSentinel(t *testing.T) {
 			}
 		})
 	}, schedtest.Options{})
+}
+
+// Package initialization puts the values below in interfaces, and a test
+// calls their methods. Each method fills the map and the counter that
+// share its name. No initialization code calls a method named store.
+var (
+	inVar     storer         = boxedVar{}
+	inField                  = &storerField{&boxedField{}}
+	inMap                    = map[string]storer{"a": &boxedGeneric[int]{}}
+	inFunc                   = newStorer()
+	inSorter  sort.Interface = boxedSorter{}
+	inPrinter any            = boxedPrinter{}
+
+	varMap, fieldMap, genericMap = map[string]int{}, map[string]int{}, map[string]int{}
+	funcMap, sorterMap, printMap = map[string]int{}, map[string]int{}, map[string]int{}
+
+	varCount, fieldCount, genericCount, funcCount, sorterCount, printCount int
+)
+
+type storer interface{ store() }
+
+type (
+	boxedVar            struct{}
+	boxedField          struct{}
+	boxedGeneric[T any] struct{ _ T }
+	boxedFunc           struct{}
+	boxedSorter         struct{}
+	boxedPrinter        struct{}
+	storerField         struct{ p storer }
+)
+
+func newStorer() storer { return boxedFunc{} }
+
+func (boxedVar) store()             { varCount++; varMap["x"] = 1 }
+func (*boxedField) store()          { fieldCount++; fieldMap["x"] = 1 }
+func (*boxedGeneric[T]) store()     { genericCount++; genericMap["x"] = 1 }
+func (boxedFunc) store()            { funcCount++; funcMap["x"] = 1 }
+func (boxedSorter) Len() int        { sorterCount++; sorterMap["x"] = 1; return 0 }
+func (boxedPrinter) String() string { printCount++; printMap["x"] = 1; return "" }
+
+func (boxedSorter) Less(i, j int) bool { return false }
+func (boxedSorter) Swap(i, j int)      {}
+
+// TestGlobalBoxed checks that the model rejects a global that a test fills
+// through an interface value created by package initialization.
+func TestGlobalBoxed(t *testing.T) {
+	inVar.store()
+	inField.p.store()
+	inMap["a"].store()
+	inFunc.store()
+	sort.Sort(inSorter)
+	_ = fmt.Sprint(inPrinter)
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"varMap":       func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(varMap) }) },
+		"fieldMap":     func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(fieldMap) }) },
+		"genericMap":   func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(genericMap) }) },
+		"funcMap":      func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(funcMap) }) },
+		"sorterMap":    func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(sorterMap) }) },
+		"printMap":     func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = len(printMap) }) },
+		"varCount":     func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { varCount++ }) },
+		"fieldCount":   func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { fieldCount++ }) },
+		"genericCount": func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { genericCount++ }) },
+		"funcCount":    func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { funcCount++ }) },
+		"sorterCount":  func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { sorterCount++ }) },
+		"printCount":   func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { printCount++ }) },
+	} {
+		_, err := schedtest.Compile(setup)
+		if err == nil || !strings.Contains(err.Error(), "unsupported mutable global github.com/loov/schedtest/internal/modeltest."+name) {
+			t.Errorf("%s: want a rejection, got %v", name, err)
+		}
+	}
 }
