@@ -714,6 +714,20 @@ func TestAssertUnreachable(t *testing.T) {
 		{"func f(v int) {\nfor {\n}\nif v > 1 {" + assert + "}\n", never},
 		{"func f(v int) {\nif v > 1 {\ngoto L\n}\nreturn\nL:\nv++" + assert, ""},
 		{"func f(v int, panic func(int)) {\npanic(1)" + assert, ""},
+		// A jump to a label comes back after the statement before it, also
+		// for an assert inside the labeled statement.
+		{"func f(v int) {\nif v > 1 {\ngoto L\n}\nreturn\nL:\nfor range v {\nv++" + assert + "}\n", ""},
+		{"func f(v int) {\nif v > 1 {\ngoto L\n}\nreturn\nL:\nfor range v {\nif v > 2 {\nreturn\n}\nv++" + assert + "}\n", ""},
+		{"func f(v int) {\nif v > 1 {\ngoto L\n}\nreturn\nL:\nfor {\nreturn" + assert + "}\n", "after return never runs"},
+		{"func f(v int) {\nL:\nfor {\nfor range v {\nif v > 1 {\nbreak L\n}\n}\n}" + assert, ""},
+		{"func f(v int) {\nL:\nfor {\nfor {\nif v > 1 {\ncontinue L\n}\n}" + assert + "}\n", never},
+		{"func f(v int) {\nL:\nv++\ngoto L" + assert, "after goto never runs"},
+		{"func f(v int) {\nswitch v {\ncase 1:\nv++\nfallthrough\ndefault:\nreturn\n}" + assert, never},
+		{"func f(v int) {\nswitch v {\ncase 1:\nfallthrough\ncase 2:\nv++" + assert + "}\n", ""},
+		{"func f(v int, c chan int) {\nselect {\ncase <-c:\nreturn\ncase c <- 1:\npanic(1)\n}" + assert, never},
+		{"func f(v int, c chan int) {\nselect {\ncase <-c:\nbreak\ncase c <- 1:\nreturn\n}" + assert, ""},
+		{"func f(v int) {\nfunc() {\nreturn\n}()" + assert, ""},
+		{"func f(v int) {\nreturn\n_ = func() {\nv++" + assert + "}\n", ""},
 	})
 }
 
