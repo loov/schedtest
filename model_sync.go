@@ -69,6 +69,12 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 		v.t.variants = 0
 		return false
 	}
+	// A parking reader changes readerParked, which an arriving writer reads,
+	// without recording it. The two orders reach the same states. If the
+	// writer arrives first it takes the free lock in that step. If the
+	// reader parks first the writer queues, which blocks the reader and
+	// fails every Try call like a held lock does, until the writer's next
+	// step takes the lock.
 	if v.park(name, guard) {
 		// Queuing a writer changes the readiness of every reader.
 		if guard == writeLock && v.tracking != nil {

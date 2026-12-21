@@ -154,6 +154,11 @@ func (p *program) reductions(m *Machine[ModelState]) {
 		if n == nil {
 			return state
 		}
+		// The collection in freeze follows the new order and can renumber
+		// objects, which changes frame IDs, so the actors may no longer be
+		// sorted. Two equivalent states can then keep different
+		// representatives and cost an extra visit. Each representative is a
+		// permutation of its own state, so different states never merge.
 		return n.freeze()
 	}
 }
