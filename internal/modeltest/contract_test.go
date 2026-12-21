@@ -391,6 +391,40 @@ func TestOldAfterRequires(t *testing.T) {
 	}, "")
 }
 
+func (q *boundedQueue) raise() {
+	if len(q.items) > 0 {
+		q.items[0]++
+		//schedtest:assert q.items[0] == old(q.items[0])+1
+	}
+}
+
+func (q *boundedQueue) raiseSafely() {
+	if len(q.items) > 0 {
+		q.items[0]++
+		//schedtest:assert q.items[0] == old(q.head())+1
+	}
+}
+
+// head returns the first item, or zero without one.
+func (q *boundedQueue) head() int {
+	if len(q.items) == 0 {
+		return 0
+	}
+	return q.items[0]
+}
+
+// TestOldUnreached saves old values for an assert that the call does not
+// reach.
+func TestOldUnreached(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).raise() })
+	}, "raise: runtime error: index out of range [0] with length 0")
+	checkRun(t, func(s *schedtest.Scenario) {
+		q := &boundedQueue{items: []int{3}}
+		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).raiseSafely(); q.raiseSafely() })
+	}, "")
+}
+
 // TestOldLoadErrors checks the old values the loader rejects.
 func TestOldLoadErrors(t *testing.T) {
 	src, err := os.ReadFile("contract_test.go")

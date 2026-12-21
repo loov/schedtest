@@ -80,6 +80,13 @@ is a load error. A loop that unlocks and locks again after the assert,
 and an `if mu.TryLock()` around it, both have such paths. A branch that
 unlocks and then returns does not reach the assert and is fine.
 
+An `assert` saves `x` on every call that gets to the lock, or on every
+call when the value is the one at entry, also when that call never
+reaches the assert. A failed `requires` stops the call first. `x` must be
+safe to evaluate at that point. For an `assert` that runs only when `xs`
+has elements, `old(xs[0])` still fails the run when `xs` is empty. Save
+`old(len(xs))` or call a helper that checks the length instead.
+
 `x` must copy completely: a number, bool or string, or a struct or
 array made only of those. Use `old(len(s))` or `old(s[i])` instead of
 `old(s)`.
