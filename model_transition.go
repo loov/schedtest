@@ -127,6 +127,9 @@ func (w *workspace) step(dst, src *image, c Choice, k entryPoint) int64 {
 					}
 				}
 				tr.private = tr.private && inLane
+				if reader := dst.indexed.readers[addr]; reader != 0 && reader != index+1 {
+					tr.local = false
+				}
 			}
 		}
 		w.cache.payload += bytesOf(tr.inputs) + bytesOf(tr.writes) + bytesOf([]transition{tr})

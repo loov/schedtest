@@ -101,6 +101,15 @@ or a search without `Symmetry`:
   Loading an atomic field of each slot in a loop does this, because each
   load is a step. Reading all slots under a mutex does not.
 
+A worker can also have setup data that `Lanes` does not declare, such as
+a counter, a struct or a channel made in the loop that starts the
+workers. Symmetry leaves this data in place and swaps two workers only
+if theirs changed alike, so declaring a slice instead merges more
+states. If a table such as `stats[i]` tells whose struct it is, storing
+one in shared memory counts as a reference to its worker. The search
+does not compare the values that setup gave this data. A reader that
+treats `weight[i]` and `slots[i]` as a pair needs equal weights.
+
 Common data that leads to every slot is not a reference to one of them,
 even if it also has a pointer to a leader.
 
