@@ -37,13 +37,15 @@ func (r Record) Report(dir string) error {
 	return errors.Join(json.NewEncoder(file).Encode(r), file.Close())
 }
 
-// Reported reads the records that test binaries wrote to dir.
+// Reported reads the records that test binaries wrote to dir. If it cannot
+// read some of them, it returns the others with an error.
 func Reported(dir string) ([]Record, error) {
 	files, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
 	var records []Record
+	var errs []error
 	for _, file := range files {
 		// An interrupted test can leave a record it did not write yet.
 		if info, err := file.Info(); err == nil && info.Size() == 0 {
@@ -51,15 +53,23 @@ func Reported(dir string) ([]Record, error) {
 		}
 		r, err := Load(filepath.Join(dir, file.Name()))
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+			continue
 		}
 		records = append(records, r)
 	}
-	return records, nil
+	return records, errors.Join(errs...)
+}
+
+// Lost adds r to the error that keeps it from a file. The record would
+// otherwise go with the temporary directory.
+func (r Record) Lost(err error) error {
+	data, _ := json.MarshalIndent(r, "", "  ") // strings always encode
+	return fmt.Errorf("%w\nfailure record:\n%s", err, data)
 }
 
 // Save writes r to a new file at path. If that fails, the error includes the
-// record, which would otherwise be lost with the temporary directory.
+// record.
 func (r Record) Save(path string) error {
 	data, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
@@ -74,7 +84,7 @@ func (r Record) Save(path string) error {
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("%w\nfailure record:\n%s", err, data)
+		return r.Lost(err)
 	}
 	return nil
 }

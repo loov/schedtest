@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // module changes to a new module that requires this checkout and writes
@@ -454,6 +455,59 @@ func TestPredicate(t *testing.T) {
 				t.Fatalf("replayed %+v, want %+v", got, original)
 			}
 		}
+	}
+}
+
+// TestRecordDirectory checks that a failing test that changed the directory
+// is recorded under its own package.
+func TestRecordDirectory(t *testing.T) {
+	module(t, "moved", map[string]string{
+		"moved_test.go": `package moved
+import("testing";"github.com/loov/schedtest")
+func setup(s *schedtest.Scenario){s.Go("a",func(*schedtest.Actor){panic("bad")})}
+func TestA(t *testing.T){t.Chdir("other");schedtest.Test(t,setup,schedtest.Options{})}
+func TestB(t *testing.T){t.Chdir(t.TempDir());schedtest.Check(t,setup,schedtest.Options{})}`,
+		"other/other.go": "package other\n",
+	})
+	for _, test := range []string{"TestA", "TestB"} {
+		if err := run([]string{"explore", "-out", test + ".json", "-run", test, "."}); err == nil || err.Error() != "exit status 1" {
+			t.Fatal(err)
+		}
+		if got := load(t, test+".json"); got.Package != "example.test/moved" || got.Test != test {
+			t.Errorf("saved %+v", got)
+		}
+	}
+}
+
+// TestLostRecord checks that a record that cannot be read, or whose
+// directory has no package, does not hide the others.
+func TestLostRecord(t *testing.T) {
+	module(t, "lost", map[string]string{"lost.go": "package lost\n"})
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reports := t.TempDir()
+	gone := filepath.Join(dir, "gone")
+	for _, r := range []command.Record{{Package: gone, Test: "TestGone", Schedule: "1", Cause: "x"}, {Package: dir, Test: "TestKept", Schedule: "2", Cause: "x"}} {
+		if err := r.Report(reports); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(reports, "failure-0.json"), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	records, err := collect(gosource.Build{}, reports)
+	if len(records) != 1 || records[0].Test != "TestKept" || records[0].Package != "example.test/lost" {
+		t.Errorf("collected %+v", records)
+	}
+	if err == nil || !strings.Contains(err.Error(), "TestGone") || !strings.Contains(err.Error(), "failure-0.json") {
+		t.Errorf("got %v, want an error for each lost record", err)
+	}
+	// The lost record can be the one to reproduce.
+	replay := command.Record{Package: "example.test/lost", Test: "TestGone", Schedule: "1", Cause: "x"}
+	if err := finish(records, &replay, "", nil, true); exitCode(err) == statusNotReproduced {
+		t.Error(err)
 	}
 }
 
