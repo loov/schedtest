@@ -66,6 +66,44 @@ func TestRecoverValue(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+type attempt interface{ do(f func()) string }
+
+// guard recovers in a method that scenarios reach only through attempt.
+type guard struct{}
+
+func (guard) do(f func()) (text string) {
+	defer func() {
+		if err, ok := recover().(error); ok {
+			text = err.Error()
+		}
+	}()
+	f()
+	return ""
+}
+
+// coded is an error that the scenario only passes to panic.
+type coded struct{ code string }
+
+func (c coded) Error() string { return c.code }
+
+// TestRecoverInInterfaceMethod checks a recover that analysis finds only
+// when it resolves interface methods, for a runtime error and for a
+// value that only a panic uses.
+func TestRecoverInInterfaceMethod(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			var try attempt = guard{}
+			var p *int
+			if text := try.do(func() { *p = 1 }); text != "runtime error: invalid memory address or nil pointer dereference" {
+				a.Fatal(text)
+			}
+			if text := try.do(func() { panic(coded{"boom"}) }); text != "boom" {
+				a.Fatal(text)
+			}
+		})
+	})
+}
+
 // TestRecoverNested checks that recover only works directly in the
 // deferred function and that an unrecovered panic reports its site.
 func TestRecoverNested(t *testing.T) {

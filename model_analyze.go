@@ -351,27 +351,14 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		a.lockOrder = order
 		a.holders = true
 	}
-	if a.recovers {
-		model := root.Prog.ImportedPackage(libModelPath)
-		model.Build()
-		a.runtimeError = a.table(model.Type("RuntimeError").Type())
-	}
-	issues = append(issues, a.resolveMethods(root, visit)...)
-	if a.recovers {
-		// recover returns the panic value, so box values that only a
-		// panic uses.
-		for _, fn := range a.functions {
-			for _, block := range fn.Blocks {
-				for _, ins := range block.Instrs {
-					if p, ok := ins.(*ssa.Panic); ok {
-						if box, ok := p.X.(*ssa.MakeInterface); ok && a.box[box] == 0 {
-							a.hasBacking = true
-							a.box[box] = a.table(box.X.Type())
-						}
-					}
-				}
-			}
+	// A method can be the first to call recover, and recovered values need
+	// tables that bring in more methods. Repeat until nothing is new.
+	for functions, tables := 0, 0; functions < len(a.functions) || tables < len(a.tables); {
+		functions, tables = len(a.functions), len(a.tables)
+		if a.recovers {
+			a.recoverTables(root.Prog)
 		}
+		issues = append(issues, a.resolveMethods(root, visit)...)
 	}
 	for _, key := range cfg.Yield {
 		if !used[key] {
@@ -393,6 +380,27 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		return a, fmt.Errorf("model: %s", strings.Join(slices.Compact(issues), "\n"))
 	}
 	return a, nil
+}
+
+// recoverTables creates the dispatch tables of the values recover can
+// return: runtime errors and the panic values of the functions found so
+// far. Other uses of a boxed value already have a table.
+func (a *analysis) recoverTables(prog *ssa.Program) {
+	model := prog.ImportedPackage(libModelPath)
+	model.Build()
+	a.runtimeError = a.table(model.Type("RuntimeError").Type())
+	for _, fn := range a.functions {
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				if p, ok := ins.(*ssa.Panic); ok {
+					if box, ok := p.X.(*ssa.MakeInterface); ok && a.box[box] == 0 {
+						a.hasBacking = true
+						a.box[box] = a.table(box.X.Type())
+					}
+				}
+			}
+		}
+	}
 }
 
 // A slice ending at zero or at the current length cannot expose spare
