@@ -156,6 +156,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if err := m.validate(opts); err != nil {
 		return Stats{}, err
 	}
+	opts = opts.forSchedule()
 	if opts.Iterative {
 		// Report the storage of the last pass, which holds the most states.
 		report := opts.Storage
@@ -175,7 +176,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return m.verify(opts)
 	}
 	replay := m
-	if opts.Symmetry && opts.Reduction != ReductionDPOR && opts.Graph == nil && opts.Schedule == "" && !opts.Compact && m.walkFactory != nil {
+	if opts.Symmetry && opts.Reduction != ReductionDPOR && opts.Graph == nil && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
 	}
 	if together {
@@ -186,7 +187,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	var prefix []Choice
 	var changed bool
-	if opts.Reduction == ReductionEntry && opts.Schedule == "" {
+	if opts.Reduction == ReductionEntry {
 		var stable func(Snapshot) bool
 		prefix, stable = m.entry(m)
 		if stable != nil {
@@ -389,10 +390,11 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if err := opts.validate(); err != nil {
 		return err
 	}
+	opts = opts.forSchedule()
 	if _, err := parseSchedule(opts.Schedule); err != nil {
 		return err
 	}
-	if opts.Verify && (opts.MaxRuns > 0 || opts.Exhaustive || opts.Schedule != "" || opts.Workers > 1) {
+	if opts.Verify && (opts.MaxRuns > 0 || opts.Exhaustive || opts.Workers > 1) {
 		return fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}
 	for i, r := range m.Responses {
@@ -408,7 +410,7 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if opts.Stutter && !m.hasProgress() {
 		return fmt.Errorf("schedtest: stuttering requires a progress condition")
 	}
-	if len(m.Responses) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.policy() || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Exhaustive || opts.Graph != nil || opts.budgeted() || opts.MaxBytes != 0 || opts.MaxRuns != 0 && opts.Schedule == "") {
+	if len(m.Responses) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.policy() || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Exhaustive || opts.Graph != nil || opts.budgeted() || opts.MaxBytes != 0 || opts.MaxRuns != 0) {
 		return fmt.Errorf("schedtest: responses require the full value graph")
 	}
 
@@ -434,7 +436,7 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	case ReductionNone:
 	case ReductionPartialOrder:
 		if opts.Symmetry {
-			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || opts.Schedule != "" || m.walkFactory == nil {
+			if opts.Workers > 1 || opts.Verify || opts.Trace != nil || opts.Graph != nil || opts.budgeted() || opts.MaxRuns != 0 || m.walkFactory == nil {
 				return fmt.Errorf("schedtest: partial order with symmetry requires an unlimited serial lane search")
 			}
 		} else if m.Access == nil || m.Actors > 64 || m.Delay != nil && m.ClockAccess == nil {
@@ -480,7 +482,7 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if opts.Graph != nil && (opts.Workers > 1 || opts.Compact || opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder || m.Eventually != nil) {
 		return fmt.Errorf("schedtest: graph recording requires a serial safety search without speculative steps")
 	}
-	if opts.Schedule == "" && m.Eventually != nil && opts.MaxRuns > 0 {
+	if m.Eventually != nil && opts.MaxRuns > 0 {
 		return fmt.Errorf("schedtest: progress requires an unlimited path count")
 	}
 	return nil

@@ -10,13 +10,14 @@ import (
 func (m Machine[Snapshot]) Explain(o Options) string {
 	o.defaults()
 	mode := m.selectMode(&o)
-	if o.Symmetry && m.symmetryReason != "" && m.Canonical != nil {
-		mode += ", " + m.symmetryReason
-	}
 	if err := m.validate(o); err != nil {
 		return "invalid options: " + err.Error()
 	}
-	if o.Workers > 1 && o.Schedule == "" {
+	o = o.forSchedule()
+	if o.Symmetry && m.symmetryReason != "" && m.Canonical != nil {
+		mode += ", " + m.symmetryReason
+	}
+	if o.Workers > 1 {
 		if o.MaxRuns > 0 {
 			mode += ", serial because MaxRuns limits the paths"
 		} else if n := min(o.Workers, runtime.GOMAXPROCS(0)); n > 1 {

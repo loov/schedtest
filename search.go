@@ -87,7 +87,7 @@ type Options struct {
 	Verify          bool                // compare reductions with exhaustive search
 	Workers         int                 // parallel traversals up to GOMAXPROCS, requires concurrency-safe callbacks; serial when MaxRuns is set
 	Symmetry        bool                // use Machine.Canonical for visited states
-	Schedule        string              // run only this sequence of choices
+	Schedule        string              // run only these choices; a value machine then ignores search strategy and budgets
 	Exhaustive      bool                // disable state merging
 	MaxBytes        int64               // estimated retained snapshot bytes, zero for no limit
 	MaxRuns         int                 // maximum paths to try, zero for no limit

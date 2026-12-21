@@ -2,6 +2,28 @@ package schedtest
 
 import "fmt"
 
+// forSchedule keeps only the options that apply to a single schedule on a
+// value machine, so a test can replay its failure without changing its
+// search options. A checkpoint stays for validate to reject, because a
+// loop that waits for Checkpoint.Done would never end.
+func (o Options) forSchedule() Options {
+	if o.Schedule == "" {
+		return o
+	}
+	return Options{
+		Schedule:    o.Schedule,
+		MaxSteps:    o.MaxSteps,
+		Stutter:     o.Stutter,
+		WeakFair:    o.WeakFair,
+		FairActions: o.FairActions,
+		Checkpoint:  o.Checkpoint,
+		Graph:       o.Graph,
+		OnCover:     o.OnCover,
+		Storage:     o.Storage,
+		Trace:       o.Trace,
+	}
+}
+
 // validate rejects option values that no engine accepts. The native search
 // calls it before it starts, and Machine.validate calls it and adds the
 // constraints of value searches.
