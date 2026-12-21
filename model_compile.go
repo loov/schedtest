@@ -70,10 +70,16 @@ func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (ma
 		return machine, err
 	}
 	root := pkg.Func(name)
-	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Line != line {
+	if root != nil {
+		// A function named like a literal, such as func1, is not it.
+		if pos := pkg.Prog.Fset.Position(root.Pos()); pos.Filename != source || pos.Line != line {
+			root = nil
+		}
+	}
+	if root == nil {
 		root = inline(pkg, source, line, reflect.TypeOf(scenario).NumIn())
 	}
-	if root == nil || pkg.Prog.Fset.Position(root.Pos()).Filename != source {
+	if root == nil {
 		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
 	}
 	for _, free := range root.FreeVars {
