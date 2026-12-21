@@ -3,6 +3,9 @@ package modeltest
 import (
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -191,7 +194,7 @@ func TestGlobalSentinel(t *testing.T) {
 		"errPtr":    func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = errPtr == nil }) },
 	} {
 		_, err := schedtest.Compile(setup)
-		if err == nil || !strings.Contains(err.Error(), "modeltest."+name+" ") || !strings.Contains(err.Error(), `list "modeltest.`+name+`" in ModelConfig.Sentinels`) {
+		if err == nil || !strings.Contains(err.Error(), "modeltest."+name+" ") || name == "errTest" && !strings.Contains(err.Error(), "(TestGlobalSentinel can change it") || !strings.Contains(err.Error(), `list "modeltest.`+name+`" in ModelConfig.Sentinels`) {
 			t.Errorf("%s: want a rejection, got %v", name, err)
 		}
 		cfg := schedtest.ModelConfig{Sentinels: []string{"modeltest." + name}}
@@ -351,6 +354,99 @@ func TestGlobalStoredFunction(t *testing.T) {
 		_, err := schedtest.Compile(setup)
 		if err == nil || !strings.Contains(err.Error(), "unsupported mutable global github.com/loov/schedtest/internal/modeltest."+name) {
 			t.Errorf("%s: want a rejection, got %v", name, err)
+		}
+	}
+}
+
+// The methods below change a counter that shares their type's name. Tests
+// convert values of the types to interfaces.
+var (
+	printedCount, loggedCount, helpedCount, comparedCount, assertedCount int
+	stringCount, wrappedCount, sortedCount, keptCount, writtenCount      int
+)
+
+type (
+	printedType  struct{ n int }
+	loggedType   struct{ n int }
+	helpedType   struct{ n int }
+	comparedType struct{ n int }
+	assertedType struct{ n int }
+	stringType   struct{ n int }
+	wrappedType  struct{ n int }
+	sortedType   struct{ n int }
+	keptType     struct{ n int }
+	writtenType  struct{ n int }
+)
+
+func (p *printedType) push()                       { printedCount++ }
+func (p *loggedType) push()                        { loggedCount++ }
+func (p *helpedType) push()                        { helpedCount++ }
+func (p *helpedType) size() int                    { return p.n }
+func (p *comparedType) push()                      { comparedCount++ }
+func (p *assertedType) push()                      { assertedCount++ }
+func (p stringType) String() string                { stringCount++; return "" }
+func (p wrappedType) Error() string                { return "" }
+func (p wrappedType) Is(error) bool                { wrappedCount++; return false }
+func (p sortedType) Len() int                      { sortedCount++; return 0 }
+func (p sortedType) Less(i, j int) bool            { return false }
+func (p sortedType) Swap(i, j int)                 {}
+func (p keptType) push()                           { keptCount++ }
+func (p *writtenType) Write(b []byte) (int, error) { writtenCount++; return len(b), nil }
+
+var keptValue any
+
+// logSized logs v and reads its size.
+func logSized(tb testing.TB, v interface{ size() int }, args ...any) {
+	tb.Log(v)
+	tb.Logf("size %d %v", v.size(), args[:len(args):len(args)])
+}
+
+// logAll passes its arguments on.
+func logAll(tb testing.TB, args ...any) { tb.Log(args...) }
+
+// TestGlobalPrinted checks that printing or comparing a value in a test does
+// not count as running its methods, except those that print it.
+func TestGlobalPrinted(t *testing.T) {
+	printed, logged, helped, compared := &printedType{}, &loggedType{}, &helpedType{}, &comparedType{}
+	t.Logf("%+v", printed)
+	defer t.Log(printed)
+	_, _ = fmt.Sprint(printed), fmt.Errorf("%v", printed)
+	log.New(io.Discard, "", 0).Print(logged)
+	logAll(t, logged)
+	logSized(t, helped)
+	if !reflect.DeepEqual(compared, &comparedType{}) || any(compared) == nil {
+		t.Fatal("not equal")
+	}
+	if v, ok := any(&assertedType{}).(*assertedType); !ok {
+		t.Fatal(v)
+	}
+	_ = fmt.Sprint(stringType{})
+	_ = errors.Is(fmt.Errorf("%w", wrappedType{}), errKept)
+	sort.Sort(sortedType{})
+	keptValue = keptType{}
+	fmt.Fprint(&writtenType{}, "x")
+	if stringCount != 1 || wrappedCount != 1 || sortedCount != 1 || writtenCount != 1 {
+		t.Fatal("the methods did not run")
+	}
+	for _, tt := range []struct {
+		name, writer string
+		setup        func(*schedtest.Scenario)
+	}{
+		{"printedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(printedType).push() }) }},
+		{"loggedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(loggedType).push() }) }},
+		{"helpedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(helpedType).push() }) }},
+		{"comparedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(comparedType).push() }) }},
+		{"assertedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(assertedType).push() }) }},
+		{"stringCount", "(stringType).String", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { stringCount++ }) }},
+		{"wrappedCount", "(wrappedType).Is", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { wrappedCount++ }) }},
+		{"sortedCount", "(sortedType).Len", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { sortedCount++ }) }},
+		{"keptCount", "(keptType).push", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { keptCount++ }) }},
+		{"writtenCount", "(*writtenType).Write", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { writtenCount++ }) }},
+	} {
+		_, err := schedtest.Compile(tt.setup)
+		want := "modeltest." + tt.name + " (" + tt.writer + " can change it before the scenario starts)"
+		if tt.writer == "" && err != nil || tt.writer != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: got %v, want a rejection: %q", tt.name, err, tt.writer)
 		}
 	}
 }

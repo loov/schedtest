@@ -93,7 +93,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		}
 		init.value = ssa.NewConst(zeroConstant(basic), g.Type().(*types.Pointer).Elem())
 	}
-	if !a.untouched(init, scope) {
+	if a.changedBy(init, scope) != nil {
 		return false
 	}
 	if init.channel != nil || init.table != nil {
@@ -139,7 +139,7 @@ func (a *analysis) reassigned(g *ssa.Global) bool {
 			}
 		}
 	}
-	return !a.untouched(initializer{global: g}, scope)
+	return a.changedBy(initializer{global: g}, scope) != nil
 }
 
 // mutable reports whether the model can keep g in a heap cell that starts
@@ -148,51 +148,54 @@ func (a *analysis) reassigned(g *ssa.Global) bool {
 // rejects g when initialization helpers write it, and when a test
 // function writes it, directly or through a helper, since the scenario
 // would then expect a value the model does not reproduce.
-func (a *analysis) mutable(g *ssa.Global) bool {
+//
+// If a function changes g before the scenario, mutable returns it as well.
+func (a *analysis) mutable(g *ssa.Global) (ok bool, writer *ssa.Function) {
 	for _, init := range a.globals {
 		if init.global == g {
-			return init.mutable
+			return init.mutable, nil
 		}
 	}
 	scope := a.scope(g.Pkg)
 	if !scope.ok {
-		return false
+		return false, nil
 	}
 	init := initializer{global: g, mutable: true}
+	known := true
 	var helpers []*ssa.Function
 	for _, fn := range scope.using(g, scope.init) {
 		if !packageInit(fn) && !initFunction(fn) {
 			helpers = append(helpers, fn)
-		} else if !init.scan(fn) {
-			return false
+		} else {
+			known = init.scan(fn) && known
 		}
 	}
 	for _, fn := range helpers {
 		if !a.onlyReads(fn, g, ModelConfig{}) || !init.keepsContent(fn) {
-			return false
+			return false, fn
 		}
 	}
-	if !a.untouched(init, scope) {
-		return false
+	if writer := a.changedBy(init, scope); writer != nil || !known {
+		return false, writer
 	}
 	if init.channel != nil || init.table != nil {
 		a.hasBacking = true
 	}
 	a.globals = append(a.globals, init)
-	return true
+	return true, nil
 }
 
-// untouched reports whether the initial value of a global survives until a
-// scenario starts: neither test code nor a method that initialization calls
-// through an interface writes the variable, or fills the map or channel it
-// starts with.
-func (a *analysis) untouched(init initializer, s *initScope) bool {
+// changedBy returns a function that can change the initial value of a global
+// before a scenario starts, or nil. It is test code or a method that
+// initialization calls through an interface, and it writes the variable, or
+// fills the map or channel that the variable starts with.
+func (a *analysis) changedBy(init initializer, s *initScope) *ssa.Function {
 	for _, fn := range s.using(init.global, slices.Concat(s.indirect, s.tests)) {
 		if !a.onlyReads(fn, init.global, ModelConfig{}) || !init.keepsContent(fn) {
-			return false
+			return fn
 		}
 	}
-	return true
+	return nil
 }
 
 // keepsContent reports whether fn leaves the map or channel that the global
