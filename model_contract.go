@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
@@ -285,6 +287,8 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 			if doc == nil {
 				continue
 			}
+			first, _ := utf8.DecodeRuneInString(ts.Name.Name)
+			recv := string(unicode.ToLower(first))
 			var body strings.Builder
 			for _, cm := range doc.List {
 				if contractKind(cm) != "invariant" {
@@ -294,7 +298,6 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 				if ts.TypeParams != nil {
 					return nil, fmt.Errorf("%s: invariants of generic types are not supported yet", fs.Position(cm.Slash))
 				}
-				recv := strings.ToLower(ts.Name.Name[:1])
 				c.recv = [2]string{recv, "(*" + ts.Name.Name + ")(nil)"}
 				stmt, _, err := check(cm, "invariant", ts.Name.Name, ts.Pos(), nil)
 				c.recv = [2]string{}
@@ -307,7 +310,6 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 				body.WriteString(stmt)
 			}
 			if body.Len() > 0 {
-				recv := strings.ToLower(ts.Name.Name[:1])
 				fmt.Fprintf(&appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, invariantMethod, body.String())
 			}
 		}
