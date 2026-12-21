@@ -24,7 +24,8 @@ var primitiveType = map[string]string{
 }
 
 // primitive turns the scheduling part of a synchronization operation into a
-// gate. Unlocks and WaitGroup decrements stay in the current step.
+// gate. WaitGroup decrements stay in the current step, and so do unlocks
+// unless the package calls a try-lock.
 func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, bool) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok {
@@ -69,7 +70,11 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 		case "RLock":
 			i.ready = name + ".CanRead()"
 		case "RUnlock", "Unlock":
-			i.variants = 0
+			// Only a try-lock can tell a lock about to be released from a
+			// free one, so other plans need no choice before the release.
+			if !p.triesLock {
+				i.variants = 0
+			}
 		case "TryLock", "TryRLock":
 			i.invoke = p.scalarCall(x+"."+method, call, lhs)
 		default:
