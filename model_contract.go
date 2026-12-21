@@ -1212,8 +1212,17 @@ func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 			if !ok {
 				continue
 			}
-			if sel := types.NewMethodSet(types.NewPointer(t.Type())).Lookup(pkg.Pkg, invariantMethod); sel != nil && len(sel.Index()) == 1 {
-				found[types.Unalias(t.Type())] = prog.MethodValue(sel)
+			// Method sets are slow to build, so look for the declared
+			// method first. That also leaves out promoted ones.
+			named, ok := types.Unalias(t.Type()).(*types.Named)
+			if !ok {
+				continue
+			}
+			for m := range named.Methods() {
+				if m.Name() == invariantMethod {
+					sel := types.NewMethodSet(types.NewPointer(named)).Lookup(m.Pkg(), invariantMethod)
+					found[named] = prog.MethodValue(sel)
+				}
 			}
 		}
 	}
