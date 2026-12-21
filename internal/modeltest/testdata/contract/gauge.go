@@ -30,3 +30,14 @@ func (g *Gauge) Skew() {
 	defer g.mu.Unlock()
 	g.level = g.high + 1
 }
+
+// Panel and Dial have the invariant method of the Gauge they embed.
+type Panel struct {
+	*Gauge
+	N int
+}
+
+type Dial struct {
+	Gauge
+	N int
+}
