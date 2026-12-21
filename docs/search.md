@@ -287,8 +287,9 @@ check those modes. Both skip intermediate states, so verification
 compares only their terminal states.
 For symmetry it compares canonical states. With `Lanes` it checks the
 declared swaps on the ordinary search but does not run the lane walk
-that a plain `Symmetry` search uses. If the baseline fails, it compares
-the first failure from each run, and it blames a cyclic state space only
+that a plain `Symmetry` search uses. If the baseline fails, the reduction
+has to fail too. Its failure can be another bug as long as the same path
+fails without the reduction. Verification blames a cyclic state space only
 when the baseline ran out of steps. Specify a reduction to check
 just that mode.
 
