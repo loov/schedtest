@@ -576,6 +576,31 @@ func TestGoBehavior(t *testing.T) {
 				panicProgram(a, "runtime runtime error: comparing uncomparable type []int", func() { ctx.Value(anyBox{[]int{1}}) })
 			})
 		}},
+		{name: "sync.Map with an uncomparable key", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var m sync.Map
+				key := any([]int{1})
+				for _, f := range []func(){
+					func() { m.Store(key, 1) },
+					func() { m.Load(key) },
+					func() { m.LoadOrStore(key, 1) },
+					func() { m.LoadAndDelete(key) },
+					func() { m.Delete(key) },
+					func() { m.Swap(key, 1) },
+					func() { m.CompareAndSwap(key, 1, 2) },
+					func() { m.CompareAndDelete(key, 1) },
+					func() { m.Store(anyBox{key}, 1) },
+				} {
+					if !safely(f) {
+						a.Fatal("no panic")
+					}
+				}
+				m.Store(anyBox{1}, 1)
+				if _, ok := m.Load(anyBox{1}); !ok {
+					a.Fatal("missing key")
+				}
+			})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			check := func(runner string, err error) {

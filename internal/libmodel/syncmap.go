@@ -6,19 +6,26 @@ func yield(op string) {}
 
 // SyncMap runs in place of sync.Map. The model keeps a sync.Map in one word,
 // which holds the state pointer. Each method takes one step like an
-// atomic operation. Range visits keys in insertion order, never Go's
+// atomic operation. Range visits keys in a fixed order, never Go's
 // order, so a program that depends on that order is checked with one
 // order only.
 type SyncMap struct{ state *mapState }
 
-// mapState lists entries in insertion order. The model only has maps with
+// mapState lists entries in insertion order until a delete, which moves
+// the last entry into the hole. The model only has maps with
 // integer, string and boolean keys, while sync.Map takes any comparable
 // key.
 type mapState struct {
 	keys, values []any
 }
 
+// find returns the index of key or -1. Go hashes the key even when the
+// map is empty, which panics for an uncomparable type. Comparing the key
+// with itself panics for the same types.
 func (m *SyncMap) find(key any) int {
+	if key != key {
+		return -1
+	}
 	if m.state == nil {
 		return -1
 	}
