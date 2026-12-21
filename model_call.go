@@ -109,6 +109,7 @@ var intrinsics = map[string]intrinsicUse{
 	"libmodel.errorChildren": invisible,
 	"libmodel.assignError":   invisible,
 	"libmodel.sameError":     invisible,
+	"libmodel.hash":          invisible,
 	"libmodel.errorf":        needsBacking | invisible,
 	"fmt.Errorf":             needsBacking | invisible,
 	"fmt.Sprintf":            invisible,
@@ -255,7 +256,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf":
+		case "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf", "hash":
 			return "libmodel." + fn.Name()
 		}
 	}
@@ -985,6 +986,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(v.errorChildren(a[0]))
 	case "libmodel.sameError":
 		return done(boolWord(v.sameError(a[0], a[1])))
+	case "libmodel.hash":
+		v.hash(a[0])
 	case "libmodel.assignError":
 		dst, t := v.asTarget(a[1])
 		return done(boolWord(v.assignError(a[0], dst, t)))

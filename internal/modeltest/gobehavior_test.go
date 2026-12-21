@@ -725,9 +725,7 @@ func TestGoBehavior(t *testing.T) {
 					func() { m.CompareAndDelete(key, 1) },
 					func() { m.Store(anyBox{key}, 1) },
 				} {
-					if !safely(f) {
-						a.Fatal("no panic")
-					}
+					panicProgram(a, "runtime runtime error: hash of unhashable type []int", f)
 				}
 				m.Store(anyBox{1}, 1)
 				if _, ok := m.Load(anyBox{1}); !ok {
