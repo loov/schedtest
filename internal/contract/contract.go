@@ -69,6 +69,23 @@ func schedtest_lockBefore(string, string, string, string, string) {}
 func schedtest_lockBy(string, string, string, string) {}
 `
 
+// Operations maps each stub that the interpreter runs to the name of its
+// operation.
+var Operations = map[string]string{
+	"schedtest_contract":          "check",
+	"schedtest_contractUnwinding": "unwinding",
+	"schedtest_contractBegin":     "begin",
+	"schedtest_contractEnd":       "end",
+	"schedtest_Held":              "Held",
+	"schedtest_RHeld":             "RHeld",
+	"schedtest_MutexLocked":       "MutexLocked",
+	"schedtest_RWMutexLocked":     "RWMutexLocked",
+	"schedtest_Readers":           "Readers",
+	"schedtest_Count":             "Count",
+	"schedtest_Done":              "Done",
+	"schedtest_Waiters":           "Waiters",
+}
+
 // lockStateStubs maps a sync type and a method that contracts may call on
 // it to the stub that the interpreter runs in its place.
 var lockStateStubs = map[[2]string]string{
@@ -101,12 +118,8 @@ type Rewriter struct {
 	files []*ast.File    // the files of that check
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded [][]*types.Var
-	count   int // generated functions so far, for unique names
-	olds    int // saved old values so far, for unique names
-	// recv replaces a receiver name with an expression of its type while
-	// typing lock state receivers. An invariant's receiver exists in no
-	// scope of the package checked without contracts.
-	recv    [2]string
+	count   int             // generated functions so far, for unique names
+	olds    int             // saved old values so far, for unique names
 	stubbed map[string]bool // stubs already added to a file
 }
 
@@ -150,8 +163,9 @@ type fileContracts struct {
 	appended strings.Builder // declarations for the end of the file
 }
 
-// Rewrite returns src with its contracts as Go code. file is src parsed
-// with its comments.
+// Rewrite returns src with its contracts as Go code. file must be one of the
+// files given to New, parsed from src with its comments, since the types of
+// that check belong to its nodes.
 func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 	r := &fileContracts{Rewriter: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}}
 	for _, decl := range file.Decls {
@@ -204,7 +218,7 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 		// Nothing calls this function. Analysis reads the declared order
 		// from the constant arguments of its calls.
 		c.count++
-		fmt.Fprintf(&r.appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
+		fmt.Fprintf(&r.appended, "\nfunc %s%d() {\n%s}\n", LockOrderPrefix, c.count, orders.String())
 	}
 	// requires was added first, so it runs before an assert saves its old
 	// values on entry.
@@ -235,10 +249,19 @@ func (r *fileContracts) text(n ast.Node) string {
 	return string(r.src[r.tf.Offset(n.Pos()):r.tf.Offset(n.End())])
 }
 
+// scope is where the expression of a contract stands.
+type scope struct {
+	pos token.Pos // a position inside the function or type
+	// An invariant's receiver exists in no scope of the package checked
+	// without contracts. An expression of its type replaces it while typing
+	// lock state receivers.
+	recv, recvValue string
+}
+
 // check turns the contract in cm into a statement that fails the run when
 // it does not hold, and returns its expression too. name is the function
-// or type that failures report, and scope is a position inside it.
-func (r *fileContracts) check(cm *ast.Comment, kind, name string, scope token.Pos, old oldFunc) (string, ast.Expr, error) {
+// or type that failures report.
+func (r *fileContracts) check(cm *ast.Comment, kind, name string, in scope, old oldFunc) (string, ast.Expr, error) {
 	_, expr, _ := gosource.Directive(cm.Text)
 	prefix := len("//schedtest:" + kind)
 	start := cm.Slash + token.Pos(prefix+strings.Index(cm.Text[prefix:], expr))
@@ -253,7 +276,7 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, scope token.Po
 	expr = expr[:parsed.End()-1]
 	pos := r.fs.Position(cm.Slash)
 	msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, expr)
-	code, err := r.code(expr, parsed, start, scope, r.at, old)
+	code, err := r.code(expr, parsed, start, in, r.at, old)
 	if err != nil {
 		return "", nil, err
 	}
@@ -303,7 +326,7 @@ func (r *fileContracts) function(fn *ast.FuncDecl) error {
 	}
 	var body strings.Builder
 	for _, cm := range requires {
-		stmt, _, err := r.check(cm, "requires", name, fn.Body.Lbrace, nil)
+		stmt, _, err := r.check(cm, "requires", name, scope{pos: fn.Body.Lbrace}, nil)
 		if err != nil {
 			return err
 		}
@@ -345,7 +368,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		oldArgs = append(oldArgs, r.at(pos)+code)
 		return name, nil
 	}
-	stmt, expr, err := r.check(cm, "ensures", name, fn.Body.Lbrace, old)
+	stmt, expr, err := r.check(cm, "ensures", name, scope{pos: fn.Body.Lbrace}, old)
 	if err != nil {
 		return "", err
 	}
@@ -431,9 +454,7 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		if ts.TypeParams != nil {
 			return fmt.Errorf("%s: invariants of generic types are not supported yet", r.fs.Position(cm.Slash))
 		}
-		r.recv = [2]string{recv, "(*" + ts.Name.Name + ")(nil)"}
-		stmt, _, err := r.check(cm, "invariant", ts.Name.Name, ts.Pos(), nil)
-		r.recv = [2]string{}
+		stmt, _, err := r.check(cm, "invariant", ts.Name.Name, scope{ts.Pos(), recv, "(*" + ts.Name.Name + ")(nil)"}, nil)
 		if err != nil {
 			return err
 		}
@@ -465,16 +486,16 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 				return "", err
 			}
 		}
-		at0, scope := place.body.Lbrace+1, place.body.Lbrace
+		at0, from := place.body.Lbrace+1, place.body.Lbrace
 		if lock != nil {
-			at0, scope = lock.End(), lock.End()
+			at0, from = lock.End(), lock.End()
 		}
-		t, err := r.oldType(src, pos, scope)
+		t, err := r.oldType(src, pos, from)
 		if err != nil {
 			return "", err
 		}
-		if name := r.renamed(src, scope, cm.Slash); name != "" {
-			return "", fmt.Errorf("%s: old(%s) means another %s at the place where it is saved, %s", r.fs.Position(pos), src, name, r.fs.Position(scope))
+		if name := r.renamed(src, from, cm.Slash); name != "" {
+			return "", fmt.Errorf("%s: old(%s) means another %s at the place where it is saved, %s", r.fs.Position(pos), src, name, r.fs.Position(from))
 		}
 		r.olds++
 		name := fmt.Sprintf("schedtest_old%d", r.olds)
@@ -483,7 +504,7 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 		text := ""
 		missing := ""
 		spelled := types.TypeString(t, r.qualifier(r.file, &missing))
-		if tv, err := types.Eval(r.fs, r.pkg, scope, spelled); missing == "" && err == nil && tv.IsType() && types.Identical(tv.Type, t) {
+		if tv, err := types.Eval(r.fs, r.pkg, from, spelled); missing == "" && err == nil && tv.IsType() && types.Identical(tv.Type, t) {
 			text = "var " + name + " " + spelled + "; if schedtest_contractBegin() { " + name + " = " + r.at(pos) + code + "; schedtest_contractEnd(true) };" + r.at(at0)
 		} else {
 			began := fmt.Sprintf("schedtest_began%d", r.olds)
@@ -495,7 +516,7 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 		r.inserts = append(r.inserts, insertion{r.tf.Offset(at0), 0, text})
 		return name, nil
 	}
-	stmt, _, err := r.check(cm, "assert", contractName(place.fn), cm.Slash, old)
+	stmt, _, err := r.check(cm, "assert", contractName(place.fn), scope{pos: cm.Slash}, old)
 	if err != nil {
 		return err
 	}
@@ -513,13 +534,13 @@ type oldFunc func(src, code string, pos token.Pos) (string, error)
 // method and the pointer to pass it. The stub is empty unless the
 // receiver is one of the sync types in lockStateStubs and the type has no
 // real method of that name. call is part of expr, parsed on its own.
-func (c *Rewriter) lockState(expr string, call *ast.CallExpr, scope token.Pos) (stub, arg string) {
+func (c *Rewriter) lockState(expr string, call *ast.CallExpr, in scope) (stub, arg string) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || len(call.Args) != 0 {
 		return "", ""
 	}
 	recv := expr[sel.X.Pos()-1 : sel.X.End()-1]
-	tv, err := types.Eval(c.fs, c.pkg, scope, c.substitute(recv))
+	tv, err := types.Eval(c.fs, c.pkg, in.pos, in.substitute(recv))
 	if err != nil || tv.Type == nil {
 		return "", ""
 	}
@@ -540,7 +561,7 @@ func (c *Rewriter) lockState(expr string, call *ast.CallExpr, scope token.Pos) (
 // plain returns expr in a form that type-checks in the package without
 // its contracts. old(x) becomes (x), and a call of a lock state method
 // becomes a call of a nil function with the same result type.
-func (c *Rewriter) plain(expr string, scope token.Pos) string {
+func (c *Rewriter) plain(expr string, in scope) string {
 	parsed, err := parser.ParseExpr(expr)
 	if err != nil {
 		return expr
@@ -556,7 +577,7 @@ func (c *Rewriter) plain(expr string, scope token.Pos) string {
 			edits = append(edits, insertion{from, len("old"), ""})
 			return true
 		}
-		switch stub, _ := c.lockState(expr, call, scope); stub {
+		switch stub, _ := c.lockState(expr, call, in); stub {
 		case "":
 			return true
 		case "schedtest_Readers", "schedtest_Count", "schedtest_Waiters":
@@ -573,9 +594,8 @@ func (c *Rewriter) plain(expr string, scope token.Pos) string {
 // with the name that old returns, and each call of a lock state method
 // with its stub, see lockState. Other calls stay, so the type checker
 // reports a method that does not exist. start is the position of expr in
-// the file and scope a position inside the function the contract belongs
-// to. old is nil where old has no meaning.
-func (c *Rewriter) code(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string, old oldFunc) (string, error) {
+// the file. old is nil where old has no meaning.
+func (c *Rewriter) code(expr string, parsed ast.Expr, start token.Pos, in scope, at func(token.Pos) string, old oldFunc) (string, error) {
 	var edits []insertion
 	var err error
 	ast.Inspect(parsed, func(n ast.Node) bool {
@@ -596,7 +616,7 @@ func (c *Rewriter) code(expr string, parsed ast.Expr, start, scope token.Pos, at
 				src := expr[arg.Pos()-1 : arg.End()-1]
 				x, _ := parser.ParseExpr(src)
 				var code, name string
-				code, err = c.code(src, x, start+token.Pos(arg.Pos()-1), scope, at, nil)
+				code, err = c.code(src, x, start+token.Pos(arg.Pos()-1), in, at, nil)
 				if err == nil {
 					name, err = old(src, code, start+token.Pos(arg.Pos()-1))
 				}
@@ -604,7 +624,7 @@ func (c *Rewriter) code(expr string, parsed ast.Expr, start, scope token.Pos, at
 			}
 			return false
 		}
-		stub, arg := c.lockState(expr, call, scope)
+		stub, arg := c.lockState(expr, call, in)
 		if stub == "" {
 			return true
 		}
@@ -625,8 +645,8 @@ func (c *Rewriter) code(expr string, parsed ast.Expr, start, scope token.Pos, at
 // oldType returns the type of x where it is saved, and rejects a type
 // whose copy would share memory with the original, so a later write
 // would change the old value too.
-func (c *Rewriter) oldType(src string, pos, scope token.Pos) (types.Type, error) {
-	tv, err := types.Eval(c.fs, c.pkg, scope, c.plain(src, scope))
+func (c *Rewriter) oldType(src string, pos, from token.Pos) (types.Type, error) {
+	tv, err := types.Eval(c.fs, c.pkg, from, c.plain(src, scope{pos: from}))
 	if err != nil {
 		return nil, fmt.Errorf("%s: old: %v", c.fs.Position(pos), err)
 	}
@@ -892,10 +912,9 @@ func lockSignature(obj types.Object) bool {
 	return results.Len() == 1 && types.Identical(results.At(0).Type(), types.Typ[types.Bool])
 }
 
-// substitute replaces the identifier c.recv[0] in a receiver expression
-// with c.recv[1].
-func (c *Rewriter) substitute(recv string) string {
-	if c.recv[0] == "" {
+// substitute replaces the receiver of an invariant in the expression recv.
+func (s scope) substitute(recv string) string {
+	if s.recv == "" {
 		return recv
 	}
 	x, err := parser.ParseExpr(recv)
@@ -904,12 +923,12 @@ func (c *Rewriter) substitute(recv string) string {
 	}
 	var spots []int
 	for id := range names(x) {
-		if id.Name == c.recv[0] {
+		if id.Name == s.recv {
 			spots = append(spots, int(id.Pos())-1)
 		}
 	}
 	for _, at := range slices.Backward(spots) {
-		recv = recv[:at] + c.recv[1] + recv[at+len(c.recv[0]):]
+		recv = recv[:at] + s.recvValue + recv[at+len(s.recv):]
 	}
 	return recv
 }

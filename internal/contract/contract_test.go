@@ -214,6 +214,25 @@ func f(n int) {
 	}
 }
 
+// TestOperations checks that every stub has an operation, except the two
+// that only analysis reads.
+func TestOperations(t *testing.T) {
+	declared := map[string]bool{LockBefore: true, LockBy: true}
+	for stub := range Operations {
+		declared[stub] = true
+	}
+	for stub := range strings.Lines(stubs) {
+		name := strings.FieldsFunc(stub, func(r rune) bool { return strings.ContainsRune(" [(", r) })[1]
+		if !declared[name] {
+			t.Errorf("%s has no operation", name)
+		}
+		delete(declared, name)
+	}
+	for name := range declared {
+		t.Errorf("no stub declares %s", name)
+	}
+}
+
 // lineOf returns the number of the first line of text that contains part.
 func lineOf(text, part string) int {
 	before, _, ok := strings.Cut(text, part)

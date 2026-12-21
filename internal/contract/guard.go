@@ -32,7 +32,7 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	}
 	// Type the condition again on its own to learn which fields it reads.
 	_, text, _ := gosource.Directive(cm.Text)
-	expr, err := parser.ParseExpr(c.plain(text, fn.Body.Lbrace))
+	expr, err := parser.ParseExpr(c.plain(text, scope{pos: fn.Body.Lbrace}))
 	if err != nil {
 		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
 	}

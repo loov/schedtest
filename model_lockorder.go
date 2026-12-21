@@ -50,7 +50,7 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 	var fns []*ssa.Function
 	for _, pkg := range prog.AllPackages() {
 		for _, member := range pkg.Members {
-			if fn, ok := member.(*ssa.Function); ok && strings.HasPrefix(fn.Name(), "schedtest_lockorder") {
+			if fn, ok := member.(*ssa.Function); ok && strings.HasPrefix(fn.Name(), contract.LockOrderPrefix) {
 				fns = append(fns, fn)
 			}
 		}
@@ -73,12 +73,12 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 					args = append(args, constant.StringVal(arg.(*ssa.Const).Value))
 				}
 				switch call.Call.StaticCallee().Name() {
-				case "schedtest_lockBefore":
+				case contract.LockBefore:
 					pair := [2]lockClass{{args[0], args[1]}, {args[2], args[3]}}
 					if _, ok := order.before[pair]; !ok {
 						order.before[pair] = args[4]
 					}
-				case "schedtest_lockBy":
+				case contract.LockBy:
 					class, key := lockClass{args[0], args[1]}, lockKey{args[2], args[3]}
 					first, ok := order.by[class]
 					if ok && first.field != key.field {
