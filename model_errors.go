@@ -247,9 +247,14 @@ func (v *Executor) asTarget(target int64) (int64, types.Type) {
 }
 
 // assignError stores err at dst when its dynamic type is assignable to t.
+// With SharedMemory that is a store like any other, unless dst is a local
+// of the actor.
 func (v *Executor) assignError(err, dst int64, t types.Type) bool {
 	if !types.AssignableTo(v.dynamicType(err), t) {
 		return false
+	}
+	if v.sharedMemory && dst < stackBase {
+		v.act()
 	}
 	if types.IsInterface(t) {
 		v.Store(dst, err)

@@ -2,6 +2,10 @@ package modeltest
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -587,6 +591,113 @@ func TestLitmus(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// bulkThenClose reaches shared memory without loading a variable first and
+// then closes a channel.
+// The first two operations read no memory.
+func bulkThenClose(s *schedtest.Scenario) {
+	ops := []string{
+		"nothing", "length of a slice", "map lookup", "map update", "map length", "map delete", "map clear",
+		"map range", "copy", "append", "clear", "string", "slices.Contains", "slices.Grow",
+		"strings.Join", "errors.Join", "fmt.Sprint",
+		"errors.As", "errors.As wrapped",
+	}
+	sharedMap, sharedInts, sharedBytes, sharedCh := map[int]int{1: 1}, []int{0, 1}, []byte("a"), make(chan int)
+	sharedTexts, sharedErrors, sharedValues := []string{"a"}, []error{io.EOF}, []any{1}
+	var sharedErr, sharedWrapped error = valueError{"a"}, &wrapError{valueError{"a"}}
+	var sharedTarget valueError
+	s.Go("", func(a *schedtest.Actor) {
+		m, x, b, ch := sharedMap, sharedInts, sharedBytes, sharedCh
+		texts, errs, values := sharedTexts, sharedErrors, sharedValues
+		err, wrapped, target := sharedErr, sharedWrapped, &sharedTarget
+		op := ops[a.ChooseNamed("operation", ops)]
+		a.Step("ready")
+		switch op {
+		case "nothing":
+		case "length of a slice":
+			_ = len(x)
+		case "map lookup":
+			_ = m[1]
+		case "map update":
+			m[1] = 2
+		case "map length":
+			_ = len(m)
+		case "map delete":
+			delete(m, 1)
+		case "map clear":
+			clear(m)
+		case "map range":
+			for range m {
+			}
+		case "copy":
+			copy(x, x[1:])
+		case "append":
+			_ = append(x[:0], x[1:]...)
+		case "clear":
+			clear(x)
+		case "string":
+			_ = string(b)
+		case "slices.Contains":
+			_ = slices.Contains(x, 1)
+		case "slices.Grow":
+			_ = slices.Grow(x, 4)
+		case "strings.Join":
+			_ = strings.Join(texts, ",")
+		case "errors.Join":
+			_ = errors.Join(errs...)
+		case "fmt.Sprint":
+			_ = fmt.Sprint(values...)
+		case "errors.As":
+			errors.As(err, target)
+		case "errors.As wrapped":
+			errors.As(wrapped, target)
+		default:
+			a.Fatal("unknown operation")
+		}
+		close(ch)
+	})
+}
+
+// TestBulkThenClose checks that with SharedMemory a close gets a switch
+// point after an operation on a map, a slice or bytes or an assignment by
+// errors.As, as after a load or store.
+func TestBulkThenClose(t *testing.T) {
+	m, err := schedtest.ModelConfig{SharedMemory: true}.Compile(bulkThenClose)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// until runs the actor up to a gate and returns its number of choices.
+	until := func(state schedtest.ModelState, want string) (schedtest.ModelState, int) {
+		for {
+			gate, n := m.Offer(state, 0)
+			if gate == want {
+				return state, n
+			}
+			state = m.Resume(state, schedtest.Choice{Actor: 0})
+		}
+	}
+	state, n := until(m.Initial, "operation")
+	for op := range n {
+		end, _ := until(m.Resume(state, schedtest.Choice{Actor: 0, Variant: op}), "ready")
+		end = m.Resume(end, schedtest.Choice{Actor: 0})
+		if err := m.Check(end); err != nil {
+			t.Fatal(err)
+		}
+		want := "close"
+		if op < 2 {
+			want = ""
+		}
+		gate, _ := m.Offer(end, 0)
+		for gate == "read" {
+			// errors.As calls an Unwrap method that loads a field.
+			end = m.Resume(end, schedtest.Choice{Actor: 0})
+			gate, _ = m.Offer(end, 0)
+		}
+		if gate != want {
+			t.Errorf("operation %d: the actor stops at %q, want %q", op, gate, want)
+		}
 	}
 }
 
