@@ -407,12 +407,77 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 // x starts in the file.
 type oldFunc func(src, code string, pos token.Pos) (string, error)
 
+// lockState returns the stub that stands in for a call of a lock state
+// method and the pointer to pass it. The stub is empty unless the
+// receiver is one of the sync types in lockStateStubs and the type has no
+// real method of that name. call is part of expr, parsed on its own.
+func (c *contracts) lockState(expr string, call *ast.CallExpr, scope token.Pos) (stub, arg string) {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || len(call.Args) != 0 {
+		return "", ""
+	}
+	recv := expr[sel.X.Pos()-1 : sel.X.End()-1]
+	tv, err := types.Eval(c.fs, c.pkg, scope, c.substitute(recv))
+	if err != nil || tv.Type == nil {
+		return "", ""
+	}
+	t, arg := tv.Type, "&("+recv+")"
+	if ptr, ok := t.Underlying().(*types.Pointer); ok {
+		t, arg = ptr.Elem(), recv
+	}
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "sync" {
+		return "", ""
+	}
+	if real, _, _ := types.LookupFieldOrMethod(tv.Type, true, c.pkg, sel.Sel.Name); real != nil {
+		return "", ""
+	}
+	return lockStateStubs[[2]string{named.Obj().Name(), sel.Sel.Name}], arg
+}
+
+// plain returns expr in a form that type-checks in the package without
+// its contracts. old(x) becomes (x), and a call of a lock state method
+// becomes a call of a nil function with the same result type.
+func (c *contracts) plain(expr string, scope token.Pos) string {
+	parsed, err := parser.ParseExpr(expr)
+	if err != nil {
+		return expr
+	}
+	type edit struct {
+		from, to int
+		text     string
+	}
+	var edits []edit
+	ast.Inspect(parsed, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		from, to := int(call.Pos())-1, int(call.End())-1
+		if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "old" {
+			edits = append(edits, edit{from, from + len("old"), ""})
+			return true
+		}
+		switch stub, _ := c.lockState(expr, call, scope); stub {
+		case "":
+			return true
+		case "schedtest_Readers", "schedtest_Count", "schedtest_Waiters":
+			edits = append(edits, edit{from, to, "(func() int)(nil)()"})
+		default:
+			edits = append(edits, edit{from, to, "(func() bool)(nil)()"})
+		}
+		return false
+	})
+	for _, e := range slices.Backward(edits) {
+		expr = expr[:e.from] + e.text + expr[e.to:]
+	}
+	return expr
+}
+
 // code turns a contract expression into Go code. It replaces each old(x)
 // with the name that old returns, and each call of a lock state method
-// with its stub. A call is replaced only when its receiver is one of the
-// sync types in lockStateStubs and the type has no real method of that
-// name. Other calls stay, so the type checker reports a method that does
-// not exist. start is the position of expr in the file and scope a
+// with its stub, see lockState. Other calls stay, so the type checker
+// reports a method that does not exist. start is the position of expr in the file and scope a
 // position inside the function the contract belongs to. old is nil where
 // old has no meaning.
 func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string, old oldFunc) (string, error) {
@@ -448,25 +513,8 @@ func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, a
 			}
 			return false
 		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || len(call.Args) != 0 {
-			return true
-		}
-		recv := expr[sel.X.Pos()-1 : sel.X.End()-1]
-		tv, evalErr := types.Eval(c.fs, c.pkg, scope, c.substitute(recv))
-		if evalErr != nil || tv.Type == nil {
-			return true
-		}
-		t, arg := tv.Type, "&("+recv+")"
-		if ptr, ok := t.Underlying().(*types.Pointer); ok {
-			t, arg = ptr.Elem(), recv
-		}
-		named, ok := types.Unalias(t).(*types.Named)
-		if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "sync" {
-			return true
-		}
-		stub := lockStateStubs[[2]string{named.Obj().Name(), sel.Sel.Name}]
-		if real, _, _ := types.LookupFieldOrMethod(tv.Type, true, c.pkg, sel.Sel.Name); stub == "" || real != nil {
+		stub, arg := c.lockState(expr, call, scope)
+		if stub == "" {
 			return true
 		}
 		edits = append(edits, edit{from, to, stub + "(" + arg + ")" + at(start+token.Pos(to))})
@@ -485,7 +533,7 @@ func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, a
 // whose copy would share memory with the original, so a later write
 // would change the old value too.
 func (c *contracts) oldType(src string, pos, scope token.Pos) (types.Type, error) {
-	tv, err := types.Eval(c.fs, c.pkg, scope, src)
+	tv, err := types.Eval(c.fs, c.pkg, scope, c.plain(src, scope))
 	if err != nil {
 		return nil, fmt.Errorf("%s: old: %v", c.fs.Position(pos), err)
 	}
