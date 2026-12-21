@@ -52,6 +52,31 @@ func needsReader(mu *sync.RWMutex) {}
 //schedtest:requires wg.Count() == 1
 func needsCount(wg *sync.WaitGroup) {}
 
+//schedtest:requires !mu.Held()
+func needsNoWriteLock(mu *sync.RWMutex) {}
+
+//schedtest:requires !mu.RHeld()
+func needsNoReadLock(mu *sync.RWMutex) {}
+
+// foreignRelease takes a lock and lets another actor release it. The holder
+// runs check once that actor has set a flag.
+func foreignRelease(s *schedtest.Scenario, lock, unlock, check func()) {
+	var flag atomic.Bool
+	took := make(chan int, 1)
+	s.Go("holder", func(*schedtest.Actor) {
+		lock()
+		took <- 1
+		if flag.Load() {
+			check()
+		}
+	})
+	s.Go("releaser", func(*schedtest.Actor) {
+		<-took
+		flag.Store(true)
+		unlock()
+	})
+}
+
 // TestLockStateReductions checks contracts whose outcome depends on whether
 // another actor has already released a lock. Each reduction has to try both
 // orders of the release and the contract, whichever actor comes first.
@@ -108,6 +133,41 @@ func TestLockStateReductions(t *testing.T) {
 				l.mu.Lock()
 			})
 		}, "took modeltest.ledger.mu while holding modeltest.account.mu"},
+		// The release follows an atomic store without a step in between.
+		"not held after a store": {func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			foreignRelease(s, mu.Lock, mu.Unlock, func() { needsNoLock(&mu) })
+		}, "needsNoLock requires"},
+		"not held after a store, deferred": {func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			var flag atomic.Bool
+			took := make(chan int, 1)
+			s.Go("releaser", func(*schedtest.Actor) {
+				<-took
+				defer mu.Unlock()
+				flag.Store(true)
+			})
+			s.Go("holder", func(*schedtest.Actor) {
+				mu.Lock()
+				took <- 1
+				if flag.Load() {
+					needsNoLock(&mu)
+				}
+			})
+		}, "needsNoLock requires"},
+		"not write held after a store": {func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			foreignRelease(s, mu.Lock, mu.Unlock, func() { needsNoWriteLock(&mu) })
+		}, "needsNoWriteLock requires"},
+		"not read held after a store": {func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			foreignRelease(s, mu.RLock, mu.RUnlock, func() { needsNoReadLock(&mu) })
+		}, "needsNoReadLock requires"},
+		"lock order after a store": {func(s *schedtest.Scenario) {
+			var l ledger
+			var a account
+			foreignRelease(s, a.mu.Lock, a.mu.Unlock, l.mu.Lock)
+		}, "took modeltest.ledger.mu while holding modeltest.account.mu"},
 		"locked": {func(s *schedtest.Scenario) {
 			var mu sync.Mutex
 			took := make(chan int, 1)
@@ -137,6 +197,28 @@ func TestLockStateReductions(t *testing.T) {
 			}
 			checkReductions(t, m, tt.want)
 		})
+	}
+}
+
+// TestOwnRelease checks that an actor's release of its own lock stays in the
+// step of the store before it, although a contract asks for lock holders.
+func TestOwnRelease(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		var flag atomic.Bool
+		s.Go("", func(*schedtest.Actor) {
+			mu.Lock()
+			needsLock(&mu)
+			flag.Store(true)
+			mu.Unlock()
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The actor starts, takes the lock, and stores and unlocks.
+	if st := m.Search(t, schedtest.Options{}); st.Steps != 3 {
+		t.Errorf("got %d steps, want 3", st.Steps)
 	}
 }
 

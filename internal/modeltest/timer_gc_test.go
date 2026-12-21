@@ -28,6 +28,10 @@ func TestDiscardStoppedTimer(t *testing.T) {
 	s := m.Resume(m.Initial, schedtest.Choice{Actor: 0})
 	x := m.Resume(s, schedtest.Choice{Actor: 0})
 	y := m.Resume(s, schedtest.Choice{Actor: 0, Variant: 1})
+	if gate, _ := m.Offer(y, 0); gate != "Timer.Stop" {
+		t.Fatalf("stopped at %q", gate)
+	}
+	y = m.Resume(y, schedtest.Choice{Actor: 0})
 	if x != y {
 		t.Fatal("stopped timer retained its callback", m.Check(y))
 	}

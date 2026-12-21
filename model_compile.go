@@ -276,7 +276,7 @@ func (p *program) function(fn *ssa.Function) *function {
 			} else if p.yields[fn] {
 				op.call = "runtime.Gosched"
 			} else if p.replacements[fn] == nil {
-				op.call = intrinsic(fn)
+				op.call = operationName(i.Common())
 			}
 			op.use = intrinsicUses(op.call)
 		case *ssa.Alloc:

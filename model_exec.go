@@ -528,16 +528,18 @@ frames:
 						return
 					}
 				case unlock:
-					if v.tryLocks && v.gap("unlock") {
+					addr := f.operand(op.x)
+					if v.split(gapUnlock, "sync.Mutex.Unlock", addr, 0) {
 						return
 					}
-					v.unlock(f.operand(op.x))
+					v.unlock(addr)
 				case wait, signal, broadcast:
 					if op.kind == wait && v.boxedLock(f.operand(op.x)) {
 						// The SSA call runs Wait through the Locker.
 						break dispatch
 					}
-					if v.condition(op.kind, f.operand(op.x)) {
+					call := &f.ops[f.pc]
+					if v.split(call.use, call.call, 0, 0) || v.condition(op.kind, f.operand(op.x)) {
 						return
 					}
 				case callFunc:
@@ -768,6 +770,11 @@ func (v *Executor) runDefer(f *frame) bool {
 	// does not run again while the frame unwinds.
 	n := len(f.defers)
 	d := v.values[f.defers[n-1]]
+	if v.acted {
+		if name, addr := v.deferredCall(d); v.split(intrinsics[name], name, addr, 0) {
+			return true
+		}
+	}
 	f.defers = f.defers[:n-1]
 	parked := false
 	switch d[0] {
@@ -779,21 +786,13 @@ func (v *Executor) runDefer(f *frame) bool {
 	case deferredLock:
 		parked = v.lock(d[1])
 	case deferredClose:
-		if parked = v.gap("close"); !parked {
-			v.closeChannel(d[1])
-		}
+		v.closeChannel(d[1])
 	case deferredCancel:
-		if parked = v.gap("cancel"); !parked {
-			v.cancel(d[1], d[2])
-		}
+		v.cancel(d[1], d[2])
 	case deferredRelease:
-		if parked = v.releaseGap(v.text[d[2]]); !parked {
-			v.release(v.text[d[2]], d[1])
-		}
+		v.release(v.text[d[2]], d[1])
 	case deferredUnlock:
-		if parked = v.tryLocks && v.gap("unlock"); !parked {
-			v.unlock(d[1])
-		}
+		v.unlock(d[1])
 	default:
 		if v.stopFunc(d[0]) {
 			v.stopContext(d[0])
@@ -806,6 +805,27 @@ func (v *Executor) runDefer(f *frame) bool {
 		f.defers = f.defers[:n]
 	}
 	return parked
+}
+
+// deferredCall returns the operation that a deferred call runs and the
+// object it runs on. A deferred function has no operation of its own.
+func (v *Executor) deferredCall(d []int64) (name string, addr int64) {
+	switch d[0] {
+	case deferredClose:
+		return "close", d[1]
+	case deferredCancel:
+		return "context.cancel", d[1]
+	case deferredUnlock:
+		return "sync.Mutex.Unlock", d[1]
+	case deferredRelease, deferredTimer:
+		return v.text[d[2]], d[1]
+	case deferredLock, deferredAtomic:
+		return "", 0 // these park by themselves
+	}
+	if v.stopFunc(d[0]) {
+		return "context.stop", 0
+	}
+	return "", 0
 }
 
 // unwinding says why a frame runs its deferred calls outside RunDefers.

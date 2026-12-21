@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -106,6 +107,9 @@ func TestIntrinsicMethods(t *testing.T) {
 //schedtest:requires run(op)
 func duringContract(op func()) {}
 
+//schedtest:requires wg.Count() > 0
+func whileBusy(wg *sync.WaitGroup) {}
+
 func discard(context.Context, context.CancelFunc) {}
 
 func run(op func()) bool { op(); return true }
@@ -116,9 +120,11 @@ func contractRegisters(s *Scenario) {
 	duringContract(func() { s.Go("second", func(*Actor) {}) })
 }
 
-// contractOps calls the operation name in a contract if the actor chooses
-// to, and leaves the actor in the same place either way.
-func contractOps(s *Scenario, name string) {
+// intrinsicOps calls the operation c[0]. When c[1] is empty, it runs in a
+// contract if the actor chooses to, and leaves the actor in the same place
+// either way. Otherwise it follows an atomic store, as a call or a
+// deferred call.
+func intrinsicOps(s *Scenario, c [2]string) {
 	var mu, locked sync.Mutex
 	locked.Lock()
 	var rw, read, written sync.RWMutex
@@ -132,9 +138,13 @@ func contractOps(s *Scenario, name string) {
 	ctx, cancel := context.WithCancel(context.Background())
 	stop := context.AfterFunc(ctx, func() {})
 	timer, ticker := time.NewTimer(time.Hour), time.NewTicker(time.Hour)
+	ch := make(chan int)
+	var flag atomic.Bool
 	s.Go("", func(a *Actor) {
 		op := func() {
-			switch name {
+			switch c[0] {
+			case "close":
+				close(ch)
 			case "sync.Mutex.Lock":
 				mu.Lock()
 			case "sync.Mutex.Unlock":
@@ -159,6 +169,8 @@ func contractOps(s *Scenario, name string) {
 				wg.Add(1)
 			case "sync.WaitGroup.Done":
 				busy.Done()
+			case "contract.Count":
+				whileBusy(&busy)
 			case "sync.WaitGroup.Wait":
 				wg.Wait()
 			case "sync.Once.Do":
@@ -187,9 +199,9 @@ func contractOps(s *Scenario, name string) {
 				context.WithDeadlineCause(ctx, time.Time{}, nil)
 			case "context.AfterFunc":
 				context.AfterFunc(ctx, func() {})
-			case "cancel function":
+			case "context.cancel":
 				cancel()
-			case "stop function":
+			case "context.stop":
 				stop()
 			case "time.NewTimer":
 				time.NewTimer(time.Second)
@@ -225,6 +237,41 @@ func contractOps(s *Scenario, name string) {
 				panic("missing operation")
 			}
 		}
+		if c[1] != "" {
+			if c[1] == "defer" {
+				op = func() {
+					switch c[0] {
+					case "close":
+						defer close(ch)
+					case "sync.Mutex.Lock":
+						defer mu.Lock()
+					case "sync.Mutex.Unlock":
+						defer locked.Unlock()
+					case "sync.RWMutex.Unlock":
+						defer written.Unlock()
+					case "sync.RWMutex.RUnlock":
+						defer read.RUnlock()
+					case "sync.WaitGroup.Done":
+						defer busy.Done()
+					case "context.cancel":
+						defer cancel()
+					case "context.stop":
+						defer stop()
+					case "time.Timer.Stop":
+						defer timer.Stop()
+					case "time.Ticker.Stop":
+						defer ticker.Stop()
+					default:
+						panic("missing operation")
+					}
+				}
+			}
+			flag.Store(true)
+			op()
+			op = nil
+			a.Step("after")
+			return
+		}
 		if a.Choose("call", 2) == 0 {
 			op = func() {}
 		}
@@ -232,6 +279,17 @@ func contractOps(s *Scenario, name string) {
 		op = nil
 		a.Step("after")
 	})
+}
+
+// pureIntrinsic reports whether an intrinsic computes a result, reads for a
+// contract or ends the path.
+func pureIntrinsic(name string) bool {
+	for _, prefix := range []string{"contract.", "testing.", "errors.", "fmt.", "strconv.", "slices.", "syscall.", "trace.", "time.Time.", "time.Duration."} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return strings.HasPrefix(name, "libmodel.") && intrinsics[name]&invisible != 0
 }
 
 // TestIntrinsicReadOnly checks that no intrinsic changes anything when a
@@ -259,13 +317,11 @@ func TestIntrinsicReadOnly(t *testing.T) {
 		"time.Since":                 "reads",
 		"time.Until":                 "reads",
 	}
-	pure := []string{"contract.", "testing.", "errors.", "fmt.", "strconv.", "slices.", "syscall.", "trace.", "time.Time.", "time.Duration."}
-	names := []string{"cancel function", "stop function"}
+	var names []string
 	for name, use := range intrinsics {
 		switch {
 		case use&registers != 0 || exempt[name] != "":
-		case slices.ContainsFunc(pure, func(prefix string) bool { return strings.HasPrefix(name, prefix) }):
-		case strings.HasPrefix(name, "libmodel.") && use&invisible != 0:
+		case pureIntrinsic(name):
 		default:
 			names = append(names, name)
 		}
@@ -274,7 +330,7 @@ func TestIntrinsicReadOnly(t *testing.T) {
 		t.Errorf("registered an actor in a contract: %v", err)
 	}
 	for _, name := range names {
-		m, err := CompileCase(name, contractOps)
+		m, err := CompileCase([2]string{name}, intrinsicOps)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -286,11 +342,106 @@ func TestIntrinsicReadOnly(t *testing.T) {
 		called := m.Resume(state, Choice{Actor: 0, Variant: 1})
 		switch err := m.Check(called); {
 		case err != nil && strings.Contains(err.Error(), "missing operation"):
-			t.Errorf("%s: add it to contractOps or exempt it", name)
+			t.Errorf("%s: add it to intrinsicOps or exempt it", name)
 		case err == nil && called != none:
 			t.Errorf("%s changes the state in a contract", name)
 		case err != nil:
 			t.Logf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestIntrinsicGaps checks that each intrinsic either lets other actors run
+// between an earlier act and itself or has a reason not to. A new entry
+// needs a gap in the table, a call to park or a line here. The reference
+// executor runs Unlock, Wait and Broadcast through call, where the
+// default runs them as fast operations.
+func TestIntrinsicGaps(t *testing.T) {
+	for name, mode := range map[string]ModelMode{"optimized": ModelOptimized, "reference": ModelReference} {
+		t.Run(name, func(t *testing.T) { intrinsicGaps(t, ModelConfig{Mode: mode}) })
+	}
+}
+
+func intrinsicGaps(t *testing.T, cfg ModelConfig) {
+	const (
+		reads  = "reads in the step of the earlier act, see docs/model.md"
+		clock  = "reads the clock like time.Now, and nobody else has the timer yet"
+		parent = "a cancel of the parent right after it has the same effect as one before it"
+	)
+	joined := map[string]string{
+		"runtime.Goexit":             "ends the actor",
+		"schedtest.Actor.Fatal":      "ends the path",
+		"schedtest.Actor.Fatalf":     "ends the path",
+		"schedtest.Actor.Index":      "never changes",
+		"schedtest.Scenario.Waiters": reads,
+		"schedtest.Scenario.Can":     reads,
+		"schedtest.History.Begin":    reads,
+		"schedtest.History.End":      "ending a call earlier only orders it before more calls",
+		"sync.Pool.Get":              "parks with ReusePools and is private without",
+		"sync.Pool.Put":              "parks with ReusePools and is private without",
+		"sync.NewCond":               "allocates",
+		"context.Background":         "never changes",
+		"context.TODO":               "never changes",
+		"context.WithValue":          "allocates",
+		"context.WithoutCancel":      "allocates",
+		"context.Cause":              reads,
+		"context.WithCancel":         parent,
+		"context.WithCancelCause":    parent,
+		"context.AfterFunc":          parent,
+		"context.WithTimeout":        clock,
+		"context.WithTimeoutCause":   clock,
+		"context.WithDeadline":       clock,
+		"context.WithDeadlineCause":  clock,
+		"time.NewTimer":              clock,
+		"time.After":                 clock,
+		"time.NewTicker":             clock,
+		"time.Tick":                  clock,
+		"time.AfterFunc":             clock,
+		"time.Now":                   reads,
+		"time.Since":                 reads,
+		"time.Until":                 reads,
+	}
+	// after returns the gate where the step with the atomic store ends, or
+	// ok false when intrinsicOps does not know the operation.
+	after := func(name, where string) (gate string, ok bool) {
+		m, err := CompileCaseWithConfig(cfg, [2]string{name, where}, intrinsicOps)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state := m.Resume(m.Initial, Choice{Actor: 0})
+		state = m.Resume(state, Choice{Actor: 0})
+		if err := m.Check(state); err != nil {
+			if strings.Contains(err.Error(), "missing operation") {
+				return "", false
+			}
+			t.Fatalf("%s: %v", name, err)
+		}
+		gate, _ = m.Offer(state, 0)
+		return gate, true
+	}
+	for name, use := range intrinsics {
+		if use&registers != 0 || pureIntrinsic(name) {
+			continue
+		}
+		gap := use&(gapBefore|gapUnlock|gapCount) != 0
+		if gap && joined[name] != "" {
+			t.Errorf("%s has both a gap and a reason not to have one", name)
+		}
+		want := name[strings.IndexByte(name, '.')+1:]
+		gate, ok := after(name, "call")
+		switch stays := gate == "after" || gate == ""; {
+		case !ok && joined[name] == "":
+			t.Errorf("%s: add it to intrinsicOps or say why it needs no gap", name)
+		case ok && stays != (joined[name] != ""):
+			t.Errorf("%s: the step before it ends at %q, but the reason to stay in the step is %q", name, gate, joined[name])
+		case gap && gate != want:
+			t.Errorf("%s: the step before it ends at %q, want %q", name, gate, want)
+		}
+		if !gap || use&deferrable == 0 && !slices.Contains([]string{"close", "context.cancel", "context.stop"}, name) {
+			continue
+		}
+		if gate, _ := after(name, "defer"); gate != want {
+			t.Errorf("deferred %s: the step before it ends at %q, want %q", name, gate, want)
 		}
 	}
 }
