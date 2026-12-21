@@ -1,4 +1,4 @@
-package schedtest
+package contract
 
 import (
 	"fmt"
@@ -87,7 +87,7 @@ func (r *fileContracts) follow(p *place, cm *ast.Comment) error {
 }
 
 // panics reports whether call calls the predeclared panic.
-func (c *contracts) panics(call *ast.CallExpr) bool {
+func (c *Rewriter) panics(call *ast.CallExpr) bool {
 	id, ok := call.Fun.(*ast.Ident)
 	return ok && id.Name == "panic" && c.info.Types[id].IsBuiltin()
 }
@@ -124,11 +124,11 @@ const maxLockPaths = 1 << 12
 // heldLock follows every path through the flow graph. It reports an error
 // when they do not agree on that statement, or when old cannot be saved
 // after it.
-func (c *contracts) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
+func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 	fail := func(format string, args ...any) (ast.Stmt, error) {
 		return nil, fmt.Errorf("%s: old %s", c.fs.Position(pos), fmt.Sprintf(format, args...))
 	}
-	s := lockFlow{contracts: c, stmts: map[ast.Node]ast.Stmt{}, scopes: map[ast.Stmt][]ast.Stmt{}, idle: map[ast.Node]bool{}}
+	s := lockFlow{Rewriter: c, stmts: map[ast.Node]ast.Stmt{}, scopes: map[ast.Stmt][]ast.Stmt{}, idle: map[ast.Node]bool{}}
 	for _, list := range p.lists {
 		for _, stmt := range *list {
 			if stmt.End() > pos {
@@ -220,7 +220,7 @@ func (c *contracts) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 // lockFlow applies statements to the locks that a path holds, the most
 // recent one last.
 type lockFlow struct {
-	*contracts
+	*Rewriter
 	// stmts maps the selector of a lock call to the call statement in a
 	// block around the assert, and a loop there to itself. scopes holds the
 	// list each of them stands in.
@@ -320,7 +320,7 @@ func (s *lockFlow) wait(states [][]taken, at ast.Node, save ast.Stmt) [][]taken 
 
 // waitLoop returns the selector of the Wait when b follows a loop with
 // nothing else in its body, or nil.
-func (c *contracts) waitLoop(b *cfg.Block) ast.Node {
+func (c *Rewriter) waitLoop(b *cfg.Block) ast.Node {
 	if b.Kind != cfg.KindForDone {
 		return nil
 	}

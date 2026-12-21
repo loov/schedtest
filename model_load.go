@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
@@ -291,7 +292,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if err := gosource.CheckDirectives(fs, file); err != nil {
 			return nil, err
 		}
-		directives = directives || hasContracts(file)
+		directives = directives || contract.Present(file)
 		files = append(files, file)
 	}
 	info := &types.Info{
@@ -327,12 +328,12 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if err != nil {
 			return nil, err
 		}
-		c := contracts{fs: fs, pkg: prePkg, info: pre, files: slices.Clone(files)}
+		c := contract.New(fs, prePkg, pre, files)
 		for i, file := range files {
-			if !hasContracts(file) {
+			if !contract.Present(file) {
 				continue
 			}
-			source, err := c.rewrite(file, sources[i])
+			source, err := c.Rewrite(file, sources[i])
 			if err != nil {
 				return nil, err
 			}

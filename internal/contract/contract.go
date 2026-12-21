@@ -1,4 +1,7 @@
-package schedtest
+// Package contract turns contract directives in Go source, such as
+// //schedtest:requires, into Go code that the interpreter runs. It only
+// rewrites source. See docs/contracts.md for the directives.
+package contract
 
 import (
 	"bytes"
@@ -17,15 +20,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/loov/schedtest/internal/gosource"
-	"golang.org/x/tools/go/ssa"
 )
 
-// contractKind returns the kind of contract a comment holds, or an empty
-// string. requires and ensures stand in the doc comment of a function,
-// invariant in that of a type, assert on a line of its own inside a
-// function body, and lockorder anywhere at package level. See
-// docs/contracts.md.
-func contractKind(cm *ast.Comment) string {
+// kind returns the kind of contract a comment holds, or an empty string.
+// requires and ensures stand in the doc comment of a function, invariant in
+// that of a type, assert on a line of its own inside a function body, and
+// lockorder anywhere at package level. See docs/contracts.md.
+func kind(cm *ast.Comment) string {
 	switch name, _, _ := gosource.Directive(cm.Text); name {
 	case "requires", "ensures", "assert", "invariant", "lockorder":
 		return name
@@ -33,24 +34,24 @@ func contractKind(cm *ast.Comment) string {
 	return ""
 }
 
-// invariantMethod names the method that checks the invariants of a type.
-const invariantMethod = "schedtest_invariant"
+// InvariantMethod names the method that checks the invariants of a type.
+const InvariantMethod = "schedtest_invariant"
 
-// contractStubs declares the calls that contract code makes. The
-// interpreter runs them as intrinsics, except for schedtest_lockBefore and
-// schedtest_lockBy, which analysis reads, see readLockOrder.
-// schedtest_contract fails the run with the message when the condition is
-// false, naming the caller when the last argument is true.
+// stubs declares the calls that contract code makes. The interpreter runs
+// them as intrinsics, except for schedtest_lockBefore and schedtest_lockBy,
+// which its analysis reads. schedtest_contract fails the run with the
+// message when the condition is false, naming the caller when the last
+// argument is true.
 //
 // A contract runs between schedtest_contractBegin and either
 // schedtest_contract or schedtest_contractEnd. In between it cannot change
-// the program, see Executor.contract. schedtest_contractBegin returns false
-// inside another contract, which leaves the inner one out, and
-// schedtest_contractEnd takes its result.
+// the program. schedtest_contractBegin returns false inside another
+// contract, which leaves the inner one out, and schedtest_contractEnd takes
+// its result.
 //
 // The stubs from schedtest_Held to schedtest_Waiters read lock state for
 // the methods that contracts can call on sync values, see lockStateStubs.
-const contractStubs = `
+const stubs = `
 func schedtest_contract(bool, string, bool) {}
 func schedtest_contractUnwinding() bool { return false }
 func schedtest_contractBegin() bool { return true }
@@ -81,18 +82,18 @@ var lockStateStubs = map[[2]string]string{
 	{"Cond", "Waiters"}:    "schedtest_Waiters",
 }
 
-// hasContracts reports whether a file parsed with its comments carries a
+// Present reports whether a file parsed with its comments carries a
 // contract.
-func hasContracts(file *ast.File) bool {
+func Present(file *ast.File) bool {
 	return slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool {
-		return slices.ContainsFunc(group.List, func(cm *ast.Comment) bool { return contractKind(cm) != "" })
+		return slices.ContainsFunc(group.List, func(cm *ast.Comment) bool { return kind(cm) != "" })
 	})
 }
 
-// contracts rewrites the contract directives of one package into Go code
+// Rewriter rewrites the contract directives of one package into Go code
 // before type checking. The rewrite keeps the line and column of every
 // original token, and line directives place contract code at its comment.
-type contracts struct {
+type Rewriter struct {
 	fs    *token.FileSet
 	pkg   *types.Package // the package checked without its contracts
 	info  *types.Info    // types and selections from that check
@@ -104,8 +105,15 @@ type contracts struct {
 	// recv replaces a receiver name with an expression of its type while
 	// typing lock state receivers. An invariant's receiver exists in no
 	// scope of the package checked without contracts.
-	recv  [2]string
-	stubs bool // contractStubs already added to a file
+	recv    [2]string
+	stubbed bool // stubs already added to a file
+}
+
+// New returns a Rewriter for a package that was checked without its
+// contracts. files holds the files of that check and info its types,
+// scopes and selections.
+func New(fs *token.FileSet, pkg *types.Package, info *types.Info, files []*ast.File) *Rewriter {
+	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files)}
 }
 
 // insertion replaces cut bytes at offset with text.
@@ -131,7 +139,7 @@ func splice(src string, edits []insertion) string {
 
 // fileContracts rewrites the contracts of one file.
 type fileContracts struct {
-	*contracts
+	*Rewriter
 	tf   *token.File
 	file *ast.File
 	src  []byte
@@ -141,10 +149,10 @@ type fileContracts struct {
 	appended strings.Builder // declarations for the end of the file
 }
 
-// rewrite returns src with its contracts as Go code. file is src parsed
+// Rewrite returns src with its contracts as Go code. file is src parsed
 // with its comments.
-func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
-	r := &fileContracts{contracts: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}}
+func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
+	r := &fileContracts{Rewriter: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}}
 	for _, decl := range file.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Doc != nil {
 			if err := r.function(fn); err != nil {
@@ -164,7 +172,7 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 	var orders strings.Builder
 	for _, group := range file.Comments {
 		for _, cm := range group.List {
-			switch kind := contractKind(cm); kind {
+			switch kind := kind(cm); kind {
 			case "lockorder":
 				for _, decl := range file.Decls {
 					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Pos() <= cm.Slash && cm.Slash < fn.End() {
@@ -197,9 +205,9 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 		c.count++
 		fmt.Fprintf(&r.appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
 	}
-	if !c.stubs {
-		c.stubs = true
-		r.appended.WriteString(contractStubs)
+	if !c.stubbed {
+		c.stubbed = true
+		r.appended.WriteString(stubs)
 	}
 	// requires was added first, so it runs before an assert saves its old
 	// values on entry.
@@ -258,7 +266,7 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, scope token.Po
 func (r *fileContracts) function(fn *ast.FuncDecl) error {
 	var requires, ensures []*ast.Comment
 	for _, cm := range fn.Doc.List {
-		switch contractKind(cm) {
+		switch kind(cm) {
 		case "requires":
 			requires = append(requires, cm)
 		case "ensures":
@@ -413,7 +421,7 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 	recv := string(unicode.ToLower(first))
 	var body strings.Builder
 	for _, cm := range doc.List {
-		if contractKind(cm) != "invariant" {
+		if kind(cm) != "invariant" {
 			continue
 		}
 		r.attached[cm] = true
@@ -432,7 +440,7 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		body.WriteString(stmt)
 	}
 	if body.Len() > 0 {
-		fmt.Fprintf(&r.appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, invariantMethod, body.String())
+		fmt.Fprintf(&r.appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, InvariantMethod, body.String())
 	}
 	return nil
 }
@@ -489,7 +497,7 @@ type oldFunc func(src, code string, pos token.Pos) (string, error)
 // method and the pointer to pass it. The stub is empty unless the
 // receiver is one of the sync types in lockStateStubs and the type has no
 // real method of that name. call is part of expr, parsed on its own.
-func (c *contracts) lockState(expr string, call *ast.CallExpr, scope token.Pos) (stub, arg string) {
+func (c *Rewriter) lockState(expr string, call *ast.CallExpr, scope token.Pos) (stub, arg string) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || len(call.Args) != 0 {
 		return "", ""
@@ -516,7 +524,7 @@ func (c *contracts) lockState(expr string, call *ast.CallExpr, scope token.Pos) 
 // plain returns expr in a form that type-checks in the package without
 // its contracts. old(x) becomes (x), and a call of a lock state method
 // becomes a call of a nil function with the same result type.
-func (c *contracts) plain(expr string, scope token.Pos) string {
+func (c *Rewriter) plain(expr string, scope token.Pos) string {
 	parsed, err := parser.ParseExpr(expr)
 	if err != nil {
 		return expr
@@ -551,7 +559,7 @@ func (c *contracts) plain(expr string, scope token.Pos) string {
 // reports a method that does not exist. start is the position of expr in
 // the file and scope a position inside the function the contract belongs
 // to. old is nil where old has no meaning.
-func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string, old oldFunc) (string, error) {
+func (c *Rewriter) code(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string, old oldFunc) (string, error) {
 	var edits []insertion
 	var err error
 	ast.Inspect(parsed, func(n ast.Node) bool {
@@ -596,7 +604,7 @@ func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, a
 // oldType returns the type of x where it is saved, and rejects a type
 // whose copy would share memory with the original, so a later write
 // would change the old value too.
-func (c *contracts) oldType(src string, pos, scope token.Pos) (types.Type, error) {
+func (c *Rewriter) oldType(src string, pos, scope token.Pos) (types.Type, error) {
 	tv, err := types.Eval(c.fs, c.pkg, scope, c.plain(src, scope))
 	if err != nil {
 		return nil, fmt.Errorf("%s: old: %v", c.fs.Position(pos), err)
@@ -630,7 +638,7 @@ func copiesWhole(t types.Type) bool {
 // qualifier spells packages by the names file imports them as. A type
 // from a package the file does not import cannot be spelled there, so
 // the qualifier records the package in missing.
-func (c *contracts) qualifier(file *ast.File, missing *string) types.Qualifier {
+func (c *Rewriter) qualifier(file *ast.File, missing *string) types.Qualifier {
 	names := map[string]string{}
 	for _, spec := range file.Imports {
 		path, _ := strconv.Unquote(spec.Path.Value)
@@ -749,7 +757,7 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 // empty string. mutex spells the receiver, with the embedded fields that
 // the selector leaves out. A type of the program counts as a mutex when it
 // can be locked like a sync.Locker.
-func (c *contracts) lockMethod(sel *ast.SelectorExpr) (mutex, method string) {
+func (c *Rewriter) lockMethod(sel *ast.SelectorExpr) (mutex, method string) {
 	var partner string
 	name := sel.Sel.Name
 	switch name {
@@ -781,7 +789,7 @@ func (c *contracts) lockMethod(sel *ast.SelectorExpr) (mutex, method string) {
 	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = ptr.Elem()
 	}
-	switch special(t) {
+	switch syncType(t) {
 	case "sync.Mutex", "sync.RWMutex", "sync.Locker", "sync.Cond":
 		return mutex, name
 	}
@@ -810,7 +818,7 @@ func lockSignature(obj types.Object) bool {
 
 // substitute replaces the identifier c.recv[0] in a receiver expression
 // with c.recv[1].
-func (c *contracts) substitute(recv string) string {
+func (c *Rewriter) substitute(recv string) string {
 	if c.recv[0] == "" {
 		return recv
 	}
@@ -838,394 +846,11 @@ func (c *contracts) substitute(recv string) string {
 	return recv
 }
 
-// typeCheck is one value whose type has invariants. The value lives in
-// memory that setup allocated, so its address never moves.
-type typeCheck struct {
-	addr    int64
-	fn      int64   // function ID of the type's invariant method
-	mutexes []int64 // addresses of the mutexes inside the value
-}
-
-// typeInvariants finds the invariant methods that the contract rewrite
-// added to the types of local packages. A type that embeds one of them has
-// the method too, but the invariant is about the embedded value, whose
-// mutexes say when it is at rest.
-func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
-	found := map[types.Type]*ssa.Function{}
-	for _, pkg := range prog.AllPackages() {
-		for _, member := range pkg.Members {
-			t, ok := member.(*ssa.Type)
-			if !ok {
-				continue
-			}
-			// Method sets are slow to build, so look for the declared
-			// method first. That also leaves out promoted ones.
-			named, ok := types.Unalias(t.Type()).(*types.Named)
-			if !ok {
-				continue
-			}
-			for m := range named.Methods() {
-				if m.Name() == invariantMethod {
-					sel := types.NewMethodSet(types.NewPointer(named)).Lookup(m.Pkg(), invariantMethod)
-					found[named] = prog.MethodValue(sel)
-				}
-			}
-		}
+// syncType returns the qualified name of a type from package sync, such as
+// sync.Mutex, or an empty string.
+func syncType(t types.Type) string {
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "sync" {
+		return "sync." + n.Obj().Name()
 	}
-	return found
-}
-
-// findTypeChecks lists the values with invariants in the memory that setup
-// allocated, including values nested in the fields and elements of other
-// values. Values that actors allocate later are not checked. Setup memory is
-// never collected, so the list also has objects that setup dropped. Leaving
-// them out would take a trace of every root, and a missed root would drop
-// a check without notice.
-func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCheck {
-	if len(invariants) == 0 {
-		return nil
-	}
-	var checks []typeCheck
-	var walk func(addr int64, t types.Type)
-	walk = func(addr int64, t types.Type) {
-		if fn := invariants[types.Unalias(t)]; fn != nil {
-			c := typeCheck{addr: addr, fn: s.function(fn).id}
-			mutexes(addr, t, &c.mutexes)
-			checks = append(checks, c)
-		}
-		switch u := t.Underlying().(type) {
-		case *types.Struct:
-			for i := range u.NumFields() {
-				walk(addr+offset(u, i), u.Field(i).Type())
-			}
-		case *types.Array:
-			for i := range u.Len() {
-				walk(addr+i*width(u.Elem()), u.Elem())
-			}
-		}
-	}
-	for _, obj := range s.objects[:s.fixed] {
-		if obj.elem == nil {
-			continue
-		}
-		size := width(obj.elem)
-		for addr := obj.base; addr+size <= obj.base+obj.size; addr += size {
-			walk(addr, obj.elem)
-		}
-	}
-	return checks
-}
-
-// mutexes appends the addresses of the sync.Mutex and sync.RWMutex
-// values stored inside a value of type t at addr.
-func mutexes(addr int64, t types.Type, out *[]int64) {
-	switch special(t) {
-	case "sync.Mutex", "sync.RWMutex":
-		*out = append(*out, addr)
-		return
-	}
-	switch u := t.Underlying().(type) {
-	case *types.Struct:
-		for i := range u.NumFields() {
-			mutexes(addr+offset(u, i), u.Field(i).Type(), out)
-		}
-	case *types.Array:
-		for i := range u.Len() {
-			mutexes(addr+i*width(u.Elem()), u.Elem(), out)
-		}
-	}
-}
-
-// atRest reports whether no actor holds a mutex inside the value, so its
-// invariants must hold. A step that locks one of them changes the answer,
-// so the reads count as accesses of the current step.
-func (s *image) atRest(c typeCheck) bool {
-	for _, mu := range c.mutexes {
-		s.trackRead(mu)
-		if s.load(mu) != 0 {
-			return false
-		}
-	}
-	return true
-}
-
-// unguarded rejects an ensures of a function that releases a lock when
-// the condition reads a field that a lock guards. The check runs after
-// the release, so another actor may be in the middle of changing the
-// field. A function that never unlocks, such as a helper whose caller
-// holds the lock, keeps it held across the check.
-func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
-	var unlock ast.Node
-	called := map[ast.Expr]bool{} // literals that the function itself calls
-	ast.Inspect(fn.Body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.GoStmt:
-			if _, ok := ast.Unparen(n.Call.Fun).(*ast.FuncLit); ok {
-				return false
-			}
-		case *ast.CallExpr:
-			called[ast.Unparen(n.Fun)] = true
-		case *ast.FuncLit:
-			return called[n]
-		case *ast.SelectorExpr:
-			if _, method := c.lockMethod(n); unlock == nil && (method == "Unlock" || method == "RUnlock") {
-				unlock = n
-			}
-		}
-		return true
-	})
-	if unlock == nil {
-		return nil
-	}
-	if c.guarded == nil {
-		c.guarded = c.guardedFields()
-	}
-	// Type the condition again on its own to learn which fields it reads.
-	_, text, _ := gosource.Directive(cm.Text)
-	expr, err := parser.ParseExpr(c.plain(text, fn.Body.Lbrace))
-	if err != nil {
-		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
-	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	if err := types.CheckExpr(c.fs, c.pkg, fn.Body.Lbrace, expr, info); err != nil {
-		if te, ok := errors.AsType[types.Error](err); ok {
-			return fmt.Errorf("%s: ensures: %s", c.fs.Position(cm.Slash), te.Msg)
-		}
-		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
-	}
-	var read ast.Expr
-	part := map[ast.Expr]bool{} // selectors that only lead to a longer one
-	ast.Inspect(expr, func(n ast.Node) bool {
-		sel, ok := n.(*ast.SelectorExpr)
-		if !ok || part[sel] {
-			return true
-		}
-		paths := readPaths(info, sel)
-		if paths == nil {
-			return true
-		}
-		for x := sel.X; ; {
-			switch e := x.(type) {
-			case *ast.ParenExpr:
-				x = e.X
-				continue
-			case *ast.IndexExpr:
-				x = e.X
-				continue
-			case *ast.SelectorExpr:
-				part[e] = true
-				x = e.X
-				continue
-			}
-			break
-		}
-		for _, written := range c.guarded {
-			for _, path := range paths {
-				// Either one can contain the other.
-				if n := min(len(path), len(written)); read == nil && slices.Equal(path[:n], written[:n]) {
-					read = sel
-				}
-			}
-		}
-		return true
-	})
-	if read != nil {
-		return fmt.Errorf("%s: ensures reads %s after %s releases the lock that guards it, at %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, c.fs.Position(unlock.Pos()))
-	}
-	return nil
-}
-
-// guardedFields finds the fields that a lock guards: fields that some
-// assignment in the package writes and whose struct also holds a
-// sync.Mutex or sync.RWMutex, see guardedPath. A field set only by
-// composite literals does not change after construction and needs no
-// guard.
-func (c *contracts) guardedFields() [][]*types.Var {
-	guarded := [][]*types.Var{}
-	mark := func(x ast.Expr) {
-		if path := guardedPath(c.info, x, 0); path != nil {
-			guarded = append(guarded, path)
-		}
-	}
-	for _, file := range c.files {
-		ast.Inspect(file, func(n ast.Node) bool {
-			switch n := n.(type) {
-			case *ast.AssignStmt:
-				for _, x := range n.Lhs {
-					mark(x)
-				}
-			case *ast.IncDecStmt:
-				mark(n.X)
-			}
-			return true
-		})
-	}
-	return guarded
-}
-
-// readPaths returns the guarded paths of the memory that reading sel
-// loads: the field itself and each embedded pointer that leads to it.
-func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
-	s := info.Selections[sel]
-	if s == nil || s.Kind() != types.FieldVal {
-		return nil
-	}
-	var paths [][]*types.Var
-	for skip := range s.Index() {
-		path := guardedPath(info, sel, skip)
-		if path == nil {
-			continue
-		}
-		if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == 0 {
-			paths = append(paths, path)
-		}
-	}
-	return paths
-}
-
-// guardedPath returns the fields that lead from a struct with a mutex to
-// the memory x names, outermost first. In c.stats.n, where only c holds a
-// mutex, they are stats and n. It returns nil when no enclosing struct
-// value holds a mutex, since a pointer on the way leads to memory that
-// another lock may guard. It leaves out the last skip fields that a
-// selector x names or passes through.
-func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
-	var path []*types.Var
-	for {
-		switch e := x.(type) {
-		case *ast.ParenExpr:
-			x = e.X
-		case *ast.StarExpr:
-			if path != nil {
-				return nil
-			}
-			x = e.X
-		case *ast.IndexExpr:
-			if path != nil {
-				if _, ok := info.TypeOf(e.X).Underlying().(*types.Array); !ok {
-					return nil
-				}
-			}
-			x = e.X
-		case *ast.SelectorExpr:
-			s := info.Selections[e]
-			if s == nil || s.Kind() != types.FieldVal {
-				return nil
-			}
-			// The selector can pass through embedded fields.
-			var owners []*types.Struct
-			var fields []*types.Var
-			t := s.Recv()
-			pointer := false
-			index := s.Index()[:len(s.Index())-skip]
-			skip = 0
-			for _, i := range index {
-				if ptr, ok := t.Underlying().(*types.Pointer); ok {
-					t, pointer = ptr.Elem(), true
-					owners, fields = nil, nil
-				}
-				st, ok := t.Underlying().(*types.Struct)
-				if !ok {
-					return nil
-				}
-				owners, fields = append(owners, st), append(fields, st.Field(i).Origin())
-				t = st.Field(i).Type()
-			}
-			for i, st := range slices.Backward(owners) {
-				if holdsMutex(st) {
-					return append(fields[i:], path...)
-				}
-			}
-			if pointer {
-				return nil
-			}
-			path = append(fields, path...)
-			x = e.X
-		default:
-			return nil
-		}
-	}
-}
-
-// holdsMutex reports whether a field of st is a sync.Mutex or
-// sync.RWMutex.
-func holdsMutex(st *types.Struct) bool {
-	for f := range st.Fields() {
-		switch special(f.Type()) {
-		case "sync.Mutex", "sync.RWMutex":
-			return true
-		}
-	}
-	return false
-}
-
-// lockOrder parses a lock order directive into calls of the stubs that
-// carry it to analysis. "A.f < B.g < C.h" says an actor takes A.f before
-// B.g and B.g before C.h. "A.f by k" says it takes two A.f locks in
-// increasing order of the integer field k of their values.
-func (c *contracts) lockOrder(cm *ast.Comment) (string, error) {
-	_, text, _ := gosource.Directive(cm.Text)
-	text, _, _ = strings.Cut(text, "//")
-	pos := c.fs.Position(cm.Slash)
-	site := strconv.Quote(fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
-	fail := func(format string, args ...any) (string, error) {
-		return "", fmt.Errorf("%s: schedtest:lockorder: %s", pos, fmt.Sprintf(format, args...))
-	}
-	// class resolves Type.field to the qualified type and its struct.
-	class := func(name string) (string, string, *types.Struct, error) {
-		name = strings.TrimSpace(name)
-		typ, field, ok := strings.Cut(name, ".")
-		obj, _ := c.pkg.Scope().Lookup(typ).(*types.TypeName)
-		if !ok || obj == nil {
-			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %q is not Type.field of a type in this package", pos, name)
-		}
-		// Locks have the class of the defined type. An alias has no class
-		// of its own, see lockClassOf.
-		named, ok := types.Unalias(obj.Type()).(*types.Named)
-		if !ok {
-			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s is an alias of a type without a name", pos, typ)
-		}
-		if named.TypeArgs().Len() > 0 {
-			return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s is one instance of the generic type %s; the order covers every instance, so name that type in its own package", pos, typ, named.Obj().Name())
-		}
-		if st, ok := named.Underlying().(*types.Struct); ok {
-			for f := range st.Fields() {
-				if f.Name() == field && (special(f.Type()) == "sync.Mutex" || special(f.Type()) == "sync.RWMutex") {
-					return strconv.Quote(className(named)), strconv.Quote(field), st, nil
-				}
-			}
-		}
-		return "", "", nil, fmt.Errorf("%s: schedtest:lockorder: %s has no sync.Mutex or sync.RWMutex field %s", pos, typ, field)
-	}
-	if words := strings.Fields(text); len(words) == 3 && words[1] == "by" {
-		lock, key := words[0], words[2]
-		typ, field, st, err := class(lock)
-		if err != nil {
-			return "", err
-		}
-		for f := range st.Fields() {
-			if b, ok := f.Type().Underlying().(*types.Basic); ok && f.Name() == key && b.Info()&types.IsInteger != 0 {
-				return fmt.Sprintf("\tschedtest_lockBy(%s, %s, %q, %s)\n", typ, field, key, site), nil
-			}
-		}
-		typ, _, _ = strings.Cut(lock, ".")
-		return fail("%s has no integer field %s", typ, key)
-	}
-	names := strings.Split(text, "<")
-	if len(names) < 2 {
-		return fail("write A.f < B.g or A.f by key")
-	}
-	var calls strings.Builder
-	for i := range len(names) - 1 {
-		at, af, _, err := class(names[i])
-		if err != nil {
-			return "", err
-		}
-		bt, bf, _, err := class(names[i+1])
-		if err != nil {
-			return "", err
-		}
-		fmt.Fprintf(&calls, "\tschedtest_lockBefore(%s, %s, %s, %s, %s)\n", at, af, bt, bf, site)
-	}
-	return calls.String(), nil
+	return ""
 }

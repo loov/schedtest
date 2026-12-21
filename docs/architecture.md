@@ -42,6 +42,10 @@ changes for opaque snapshots. Both source tools use `internal/gosource`
 for build selection and package imports. The native runner executes
 Go code directly.
 
+Before type checking, `internal/contract` turns the
+[contract](contracts.md) comments of a package into Go code that calls
+interpreter intrinsics.
+
 ## Why keep three runners?
 
 Native tests check the actual runtime and external dependencies. A
