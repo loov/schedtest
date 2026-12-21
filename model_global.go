@@ -6,6 +6,8 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -256,7 +258,7 @@ func (a *analysis) testCode(s *initScope) []*ssa.Function {
 	}
 	var roots []*ssa.Function
 	for _, fn := range s.other {
-		if fn.Parent() == nil && fn.Signature.Recv() == nil && testEntry(fn.Name()) {
+		if fn.Parent() == nil && fn.Signature.Recv() == nil && testEntry(fn) {
 			roots = append(roots, fn)
 		}
 	}
@@ -268,11 +270,17 @@ func (a *analysis) testCode(s *initScope) []*ssa.Function {
 }
 
 // testEntry reports whether the go test runner can call a top-level
-// function with this name.
-func testEntry(name string) bool {
+// function. It applies the rule of go test, which accepts TestFill and
+// Test_fill in a test file, but not Testdata.
+func testEntry(fn *ssa.Function) bool {
+	file := fn.Prog.Fset.File(fn.Pos())
+	if file == nil || !strings.HasSuffix(file.Name(), "_test.go") {
+		return false
+	}
 	for _, prefix := range []string{"Test", "Benchmark", "Fuzz", "Example"} {
-		if strings.HasPrefix(name, prefix) {
-			return true
+		if rest, ok := strings.CutPrefix(fn.Name(), prefix); ok {
+			r, _ := utf8.DecodeRuneInString(rest)
+			return !unicode.IsLower(r)
 		}
 	}
 	return false

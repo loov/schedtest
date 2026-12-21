@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/modeltest/testdata/boundary"
 )
 
 var (
@@ -87,4 +88,24 @@ func TestTestWritesGlobalThroughHelper(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "modeltest.preset") {
 		t.Fatal(err)
 	}
+}
+
+// Testify has a name that go test does not take for a test.
+func Testify() { testified++ }
+
+var testified int
+
+// TestOrdinaryWriter checks that functions which only look like tests do
+// not count as code that runs before a scenario.
+func TestOrdinaryWriter(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			Testify()
+			boundary.FuzzyMatch()
+			boundary.TestMatch()
+			if testified != 1 || boundary.Matches != 2 {
+				a.Fatal("wrong start")
+			}
+		})
+	}, schedtest.Options{})
 }
