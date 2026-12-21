@@ -108,10 +108,25 @@ type contracts struct {
 	stubs bool // contractStubs already added to a file
 }
 
-// insertion replaces cut bytes of a file at offset with text.
+// insertion replaces cut bytes at offset with text.
 type insertion struct {
 	offset, cut int
 	text        string
+}
+
+// splice applies edits that do not overlap to src. Those at one offset keep
+// their order.
+func splice(src string, edits []insertion) string {
+	slices.SortStableFunc(edits, func(a, b insertion) int { return a.offset - b.offset })
+	var out strings.Builder
+	at := 0
+	for _, e := range edits {
+		out.WriteString(src[at:e.offset])
+		out.WriteString(e.text)
+		at = e.offset + e.cut
+	}
+	out.WriteString(src[at:])
+	return out.String()
 }
 
 // fileContracts rewrites the contracts of one file.
@@ -182,18 +197,13 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 		c.count++
 		fmt.Fprintf(&r.appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
 	}
-	// Insertions at one offset keep the order they were added in, so
-	// requires runs before an assert saves its old values on entry.
-	slices.SortStableFunc(r.inserts, func(a, b insertion) int { return a.offset - b.offset })
-	out := slices.Clone(src)
-	for _, in := range slices.Backward(r.inserts) {
-		out = slices.Replace(out, in.offset, in.offset+in.cut, []byte(in.text)...)
-	}
 	if !c.stubs {
 		c.stubs = true
 		r.appended.WriteString(contractStubs)
 	}
-	return append(out, r.appended.String()...), nil
+	// requires was added first, so it runs before an assert saves its old
+	// values on entry.
+	return []byte(splice(string(src), r.inserts) + r.appended.String()), nil
 }
 
 // at returns a line directive that places the code after it at p.
@@ -511,11 +521,7 @@ func (c *contracts) plain(expr string, scope token.Pos) string {
 	if err != nil {
 		return expr
 	}
-	type edit struct {
-		from, to int
-		text     string
-	}
-	var edits []edit
+	var edits []insertion
 	ast.Inspect(parsed, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
 		if !ok {
@@ -523,23 +529,20 @@ func (c *contracts) plain(expr string, scope token.Pos) string {
 		}
 		from, to := int(call.Pos())-1, int(call.End())-1
 		if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "old" {
-			edits = append(edits, edit{from, from + len("old"), ""})
+			edits = append(edits, insertion{from, len("old"), ""})
 			return true
 		}
 		switch stub, _ := c.lockState(expr, call, scope); stub {
 		case "":
 			return true
 		case "schedtest_Readers", "schedtest_Count", "schedtest_Waiters":
-			edits = append(edits, edit{from, to, "(func() int)(nil)()"})
+			edits = append(edits, insertion{from, to - from, "(func() int)(nil)()"})
 		default:
-			edits = append(edits, edit{from, to, "(func() bool)(nil)()"})
+			edits = append(edits, insertion{from, to - from, "(func() bool)(nil)()"})
 		}
 		return false
 	})
-	for _, e := range slices.Backward(edits) {
-		expr = expr[:e.from] + e.text + expr[e.to:]
-	}
-	return expr
+	return splice(expr, edits)
 }
 
 // code turns a contract expression into Go code. It replaces each old(x)
@@ -549,11 +552,7 @@ func (c *contracts) plain(expr string, scope token.Pos) string {
 // the file and scope a position inside the function the contract belongs
 // to. old is nil where old has no meaning.
 func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, at func(token.Pos) string, old oldFunc) (string, error) {
-	type edit struct {
-		from, to int
-		text     string
-	}
-	var edits []edit
+	var edits []insertion
 	var err error
 	ast.Inspect(parsed, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -577,7 +576,7 @@ func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, a
 				if err == nil {
 					name, err = old(src, code, start+token.Pos(arg.Pos()-1))
 				}
-				edits = append(edits, edit{from, to, name + at(start+token.Pos(to))})
+				edits = append(edits, insertion{from, to - from, name + at(start+token.Pos(to))})
 			}
 			return false
 		}
@@ -585,16 +584,13 @@ func (c *contracts) code(expr string, parsed ast.Expr, start, scope token.Pos, a
 		if stub == "" {
 			return true
 		}
-		edits = append(edits, edit{from, to, stub + "(" + arg + ")" + at(start+token.Pos(to))})
+		edits = append(edits, insertion{from, to - from, stub + "(" + arg + ")" + at(start+token.Pos(to))})
 		return false
 	})
 	if err != nil {
 		return "", err
 	}
-	for _, e := range slices.Backward(edits) {
-		expr = expr[:e.from] + e.text + expr[e.to:]
-	}
-	return expr, nil
+	return splice(expr, edits), nil
 }
 
 // oldType returns the type of x where it is saved, and rejects a type
