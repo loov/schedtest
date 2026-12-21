@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"fmt"
 	"go/constant"
 	"go/types"
@@ -41,33 +42,49 @@ type contractViolation string
 
 // readLockOrder collects the declared lock order from the functions the
 // contract rewrite generated, see contracts.lockOrder. It reports a
-// declared order that contradicts itself.
+// declared order that contradicts itself. It visits the functions in name
+// order, so an order declared twice keeps the same site.
 func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 	order := lockOrder{before: map[[2]lockClass]string{}, by: map[lockClass]lockKey{}}
+	var fns []*ssa.Function
 	for _, pkg := range prog.AllPackages() {
 		for _, member := range pkg.Members {
-			fn, ok := member.(*ssa.Function)
-			if !ok || !strings.HasPrefix(fn.Name(), "schedtest_lockorder") {
-				continue
+			if fn, ok := member.(*ssa.Function); ok && strings.HasPrefix(fn.Name(), "schedtest_lockorder") {
+				fns = append(fns, fn)
 			}
-			// Nothing calls fn, so a package that only declares types can
-			// still be without bodies.
-			buildPackage(fn)
-			for _, block := range fn.Blocks {
-				for _, ins := range block.Instrs {
-					call, ok := ins.(*ssa.Call)
-					if !ok || call.Call.StaticCallee() == nil {
-						continue
+		}
+	}
+	slices.SortFunc(fns, func(a, b *ssa.Function) int {
+		return cmp.Or(strings.Compare(a.Pkg.Pkg.Path(), b.Pkg.Pkg.Path()), strings.Compare(a.Name(), b.Name()))
+	})
+	for _, fn := range fns {
+		// Nothing calls fn, so a package that only declares types can
+		// still be without bodies.
+		buildPackage(fn)
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				call, ok := ins.(*ssa.Call)
+				if !ok || call.Call.StaticCallee() == nil {
+					continue
+				}
+				var args []string
+				for _, arg := range call.Call.Args {
+					args = append(args, constant.StringVal(arg.(*ssa.Const).Value))
+				}
+				switch call.Call.StaticCallee().Name() {
+				case "schedtest_lockBefore":
+					pair := [2]lockClass{{args[0], args[1]}, {args[2], args[3]}}
+					if _, ok := order.before[pair]; !ok {
+						order.before[pair] = args[4]
 					}
-					var args []string
-					for _, arg := range call.Call.Args {
-						args = append(args, constant.StringVal(arg.(*ssa.Const).Value))
+				case "schedtest_lockBy":
+					class, key := lockClass{args[0], args[1]}, lockKey{args[2], args[3]}
+					first, ok := order.by[class]
+					if ok && first.field != key.field {
+						return order, fmt.Errorf("lock order at %s takes %s by %s, but the one at %s takes them by %s", first.site, class, first.field, key.site, key.field)
 					}
-					switch call.Call.StaticCallee().Name() {
-					case "schedtest_lockBefore":
-						order.before[[2]lockClass{{args[0], args[1]}, {args[2], args[3]}}] = args[4]
-					case "schedtest_lockBy":
-						order.by[lockClass{args[0], args[1]}] = lockKey{args[2], args[3]}
+					if !ok {
+						order.by[class] = key
 					}
 				}
 			}
@@ -78,7 +95,9 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 	for pair := range order.before {
 		classes = append(classes, pair[0], pair[1])
 	}
-	slices.SortFunc(classes, func(a, b lockClass) int { return strings.Compare(a.String(), b.String()) })
+	slices.SortFunc(classes, func(a, b lockClass) int {
+		return cmp.Or(strings.Compare(a.typ, b.typ), strings.Compare(a.field, b.field))
+	})
 	classes = slices.Compact(classes)
 	for _, k := range classes {
 		for _, i := range classes {

@@ -198,6 +198,7 @@ The model rejects a program when:
 - an `invariant` is on a generic type;
 - a `lockorder` names something other than a mutex field of a struct type,
   or one instance of a generic type;
+- two `lockorder` directives order one lock class by different fields;
 - a function-level `ensures` of a function that unlocks reads fields
   guarded by a lock. Use an `assert` inside the critical section or an
   `invariant` instead.

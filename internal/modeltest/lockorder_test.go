@@ -252,6 +252,8 @@ func TestLockOrderClasses(t *testing.T) {
 		{"type boxes = crate[int]\n\n" + slashes + "schedtest:lockorder boxes.mu < ledger.mu\n", "boxes is one instance of the generic type crate"},
 		{"type plain = struct{ mu sync.Mutex }\n\n" + slashes + "schedtest:lockorder plain.mu < ledger.mu\n", "plain is an alias of a type without a name"},
 		{"type held struct{ crate[int] }\n\n" + slashes + "schedtest:lockorder held.mu < ledger.mu\n", "held has no sync.Mutex or sync.RWMutex field mu"},
+		{"type twoKeys struct{ mu sync.Mutex; id, seq int }\n\n" + slashes + "schedtest:lockorder twoKeys.mu by id\n" + slashes + "schedtest:lockorder ledger.mu < twoKeys.mu\n" + slashes + "schedtest:lockorder twoKeys.mu by id\n", ""},
+		{"type twoKeys struct{ mu sync.Mutex; id, seq int }\n\n" + slashes + "schedtest:lockorder twoKeys.mu by id\n" + slashes + "schedtest:lockorder twoKeys.mu by seq\n", "takes modeltest.twoKeys.mu by id, but the one at contract_test.go:"},
 		{"type embeds struct{ sync.Mutex }\n\n" + slashes + "schedtest:lockorder embeds.Mutex < ledger.mu\n", ""},
 	})
 }
