@@ -299,3 +299,55 @@ func TestUnboundedPolicySteps(t *testing.T) {
 		}
 	}
 }
+
+// TestSeedOrdersDepth checks that a seed shuffles each step of one path
+// independently. Few seeds should run one actor to completion first.
+func TestSeedOrdersDepth(t *testing.T) {
+	const steps, seeds = 10, 400
+	m := Machine[[2]int]{Actors: 2,
+		Offer: func(s [2]int, i int) (string, int) {
+			if s[i] < steps {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume: func(s [2]int, c Choice) [2]int { s[c.Actor]++; return s }}
+	native := func(s *Scenario) {
+		s.Group("actor", 2, func(a *Actor) {
+			for range steps - 1 {
+				a.Step("step")
+			}
+		})
+	}
+	for _, runner := range []struct {
+		name string
+		run  func(Options) (Stats, error)
+	}{
+		{"value", m.Explore},
+		{"native", func(o Options) (Stats, error) { return Explore(t, native, o) }},
+	} {
+		var first, unbroken [2]int
+		for seed := int64(1); seed <= seeds; seed++ {
+			trace := func(p []Choice) {
+				n := 1
+				for n < len(p) && p[n].Actor == p[0].Actor {
+					n++
+				}
+				first[p[0].Actor]++
+				if n >= steps {
+					unbroken[p[0].Actor]++
+				}
+			}
+			if _, err := runner.run(Options{Seed: seed, MaxRuns: 1, Trace: trace}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if min(first[0], first[1]) < seeds/4 {
+			t.Errorf("%s: first steps by actor %v", runner.name, first)
+		}
+		// Independent orders give about one unbroken run in 512 seeds.
+		if unbroken[0]+unbroken[1] > seeds/50 {
+			t.Errorf("%s: %v of %d seeds ran one actor to completion first", runner.name, unbroken, seeds)
+		}
+	}
+}

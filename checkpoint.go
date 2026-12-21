@@ -9,6 +9,10 @@ import (
 	"sync/atomic"
 )
 
+// checkpointVersion changes when saved data or the order of choices does. A
+// resumed search has to continue in the order it started with.
+const checkpointVersion = 3
+
 // Interpreted machine numbers start over in each process.
 var checkpointProcess = rand.Text()
 
@@ -92,7 +96,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 		c.data = frontier{}
 		return nil
 	}
-	if d.Version != 2 || c.ID == "" || d.ID != c.ID || d.Hits == nil || d.Seen == nil {
+	if d.Version != checkpointVersion || c.ID == "" || d.ID != c.ID || d.Hits == nil || d.Seen == nil {
 		return fmt.Errorf("schedtest: incompatible checkpoint")
 	}
 	c.data = d
@@ -152,7 +156,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	}
 	config := fmt.Sprintf("%T/%d/%d/%d/%t/%t/%d/", x.machine.Initial, x.machine.Actors, x.opts.MaxSteps, x.opts.Seed, x.opts.Coverage, x.opts.Exhaustive, limit) + c.key(&x.machine.Initial, -1)
 	if c.Version == 0 {
-		cp.data = frontier{Version: 2, ID: cp.ID, Config: config, Machine: x.machine.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
+		cp.data = frontier{Version: checkpointVersion, ID: cp.ID, Config: config, Machine: x.machine.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
 		for _, g := range x.machine.goals {
 			cp.data.Goals = append(cp.data.Goals, g.name)
 		}
