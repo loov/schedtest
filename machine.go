@@ -129,7 +129,8 @@ type traversal[S comparable] struct {
 	// explored actor when the machine records them from real steps.
 	sleepAccess [][64]Access
 	step        *stepRecord
-	// offers holds the choices of the states on the path as a stack.
+	// offers holds the choices of the states on the path of a DPOR search as
+	// a stack.
 	offers []alternative
 	// words and sets hold the sleepers' word sets as a stack.
 	words   []int64
@@ -562,19 +563,36 @@ func (x *traversal[S]) finish() {
 func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 	depth := len(x.path)
 	words, sets := len(x.words), len(x.sets)
-	start := len(x.offers)
-	var err error
-	if x.offers, err = x.machine.expand(x.offers, &state); err != nil {
-		return false, err
-	}
-	end := len(x.offers)
-	for i := start; i < end; i++ {
-		a := &x.offers[i]
-		c, count := a.choice, a.count
-		actor := c.Actor
-		if actor < 0 {
-			actor = x.machine.Actors
+	leaf := true
+	// This loop lists the offers like expand, which it repeats rather than
+	// calls, because a call per offer costs up to 17 percent of a plain
+	// search. The random tests in differential_test.go replay the paths
+	// that searches report, which catches the two drifting apart.
+	for actor := 0; actor <= x.machine.Actors; actor++ {
+		var c Choice
+		var count int
+		if actor == x.machine.Actors {
+			if x.machine.Delay == nil {
+				break
+			}
+			d := x.machine.Delay(state)
+			if d <= 0 {
+				break
+			}
+			c = Choice{Actor: -1, Delay: d}
+			count = 1
+		} else {
+			c.Actor = actor
+			if c.Label, count = x.machine.Offer(state, actor); count < 0 {
+				panic(misuse(fmt.Sprintf("schedtest: negative variant count for actor %d", actor)))
+			}
 		}
+		if count == 0 {
+			continue
+		}
+		// An enabled actor makes this state an inner node even when
+		// symmetry leaves its moves to a representative.
+		leaf = false
 		if c.Actor >= 0 && x.opts.Symmetry && x.machine.Representative != nil && !x.machine.Representative(state, actor) {
 			continue
 		}
@@ -653,8 +671,13 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			x.sleepAccess[depth][actor] = union
 		}
 	}
-	x.words, x.sets, x.offers = x.words[:words], x.sets[:sets], x.offers[:start]
-	if start == end {
+	x.words, x.sets = x.words[:words], x.sets[:sets]
+	if leaf {
+		if x.machine.Terminal != nil {
+			if err := x.machine.Terminal(state); err != nil {
+				return false, err
+			}
+		}
 		x.finish()
 	}
 	return true, nil
