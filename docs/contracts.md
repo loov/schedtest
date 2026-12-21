@@ -102,7 +102,9 @@ array made only of those. Use `old(len(s))` or `old(s[i])` instead of
 `old(s)`.
 
 Contracts on generic functions are allowed. Interface methods and
-function literals cannot carry contracts.
+function literals cannot carry `requires` or `ensures`. An `assert` works
+inside a literal, where `old` without a lock is the value when the
+literal starts.
 
 ## Lock state
 
@@ -141,6 +143,11 @@ between, and the contract cannot affect the program.
 - With `SharedMemory`, the reads of a contract are not steps of their
   own. The search still counts them as reads when it decides which steps
   are independent.
+- An `ensures` that names a result takes its address. With `SharedMemory`,
+  the function's own reads and writes of that result then become steps,
+  as for any variable whose address is taken. That adds schedules to
+  explore and changes the step numbers of a replay, but no outcome,
+  since no other actor can reach the result.
 - Contract code may allocate and write what it allocated. Writing older
   memory, sending or receiving on a channel, waiting, starting a
   goroutine and using a timer all fail the run when control reaches
