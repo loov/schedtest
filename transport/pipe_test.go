@@ -232,3 +232,21 @@ func TestHalfClosed(t *testing.T) {
 		t.Fatal("empty write after FailWrite:", n, e)
 	}
 }
+
+// TestCloseBothDirections requires the peer to see both directions close
+// at once, and allows both endpoints to close at the same time.
+func TestCloseBothDirections(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		a, b := Pipe(1)
+		b.SetReadDeadline(time.Now())
+		s.Go("close", func(*schedtest.Actor) { a.Close() })
+		s.Go("peer", func(*schedtest.Actor) {
+			if _, e := b.Write([]byte{1}); e == io.ErrClosedPipe {
+				if _, e := b.Read(make([]byte, 1)); e != io.EOF {
+					panic("one direction closed before the other")
+				}
+			}
+			b.Close()
+		})
+	}, schedtest.Options{})
+}

@@ -248,31 +248,44 @@ func (c *Conn) WriteBuffers(bufs *net.Buffers) (int64, error) {
 // CloseWrite makes the peer read io.EOF after the buffered bytes. With
 // zero capacity it withdraws a pending write offer.
 func (c *Conn) CloseWrite() error {
-	d := c.out
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	c.out.mu.Lock()
+	defer c.out.mu.Unlock()
+	c.out.closeWrite()
+	return nil
+}
+
+func (d *direction) closeWrite() {
 	d.writeClosed = true
 	if d.limit == 0 {
 		d.buf = nil
 	}
 	d.notify()
-	return nil
 }
 
 // CloseRead discards buffered input and makes later reads and the
 // peer's writes return io.ErrClosedPipe.
 func (c *Conn) CloseRead() error {
-	d := c.in
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.readClosed = true
-	d.buf = nil
-	d.notify()
+	c.in.mu.Lock()
+	defer c.in.mu.Unlock()
+	c.in.closeRead()
 	return nil
 }
 
-// Close closes both directions of this endpoint.
-func (c *Conn) Close() error { c.CloseRead(); return c.CloseWrite() }
+func (d *direction) closeRead() {
+	d.readClosed = true
+	d.buf = nil
+	d.notify()
+}
+
+// Close closes both directions of this endpoint in one step, so the peer
+// never sees only one of them closed.
+func (c *Conn) Close() error {
+	c.lockBoth()
+	defer c.unlockBoth()
+	c.in.closeRead()
+	c.out.closeWrite()
+	return nil
+}
 
 // LocalAddr returns a placeholder address, like net.Pipe.
 func (c *Conn) LocalAddr() net.Addr { return pipeAddr{} }
