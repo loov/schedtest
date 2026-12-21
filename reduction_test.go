@@ -62,10 +62,10 @@ func limitMachine(actors int, clock, exact bool) Machine[limitState] {
 // recordSteps makes partial order use the accesses of the steps it runs, as
 // the interpreter does.
 func recordSteps[S comparable](m *Machine[S], access func(S, Choice) Access) {
-	m.recordResume = func(resume func(S, Choice) S, rec *stepRecord) func(S, Choice) S {
+	m.recordResume = func(m Machine[S], rec *stepRecord) func(S, Choice) S {
 		return func(s S, c Choice) S {
 			rec.access = access(s, c)
-			return resume(s, c)
+			return m.Resume(s, c)
 		}
 	}
 }
@@ -125,7 +125,8 @@ func TestActorLimit(t *testing.T) {
 }
 
 // TestRecordingStandsAside checks that partial order records the steps of
-// an interpreted machine only while the caller keeps its Resume. A machine compiled from the same scenario has
+// an interpreted machine only while the caller keeps the callbacks that the
+// recording stands in for. A machine compiled from the same scenario has
 // callbacks with the same code that capture another model.
 func TestRecordingStandsAside(t *testing.T) {
 	setup := func(s *Scenario, step int) {
@@ -146,7 +147,7 @@ func TestRecordingStandsAside(t *testing.T) {
 	full := m.Search(t, Options{})
 	records := false
 	record := m.recordResume
-	m.recordResume = func(current func(ModelState, Choice) ModelState, rec *stepRecord) func(ModelState, Choice) ModelState {
+	m.recordResume = func(current Machine[ModelState], rec *stepRecord) func(ModelState, Choice) ModelState {
 		resume := record(current, rec)
 		records = resume != nil
 		return resume
@@ -158,8 +159,18 @@ func TestRecordingStandsAside(t *testing.T) {
 	// State IDs belong to one machine, so ignore what the other machine's
 	// callbacks make of them.
 	edited := m
+	edited.Offer = other.Offer
+	if edited.Explore(reduced); records {
+		t.Error("recorded with a replaced Offer")
+	}
+	edited, records = m, true
 	edited.Resume = other.Resume
 	if edited.Explore(reduced); records {
 		t.Error("recorded with a replaced Resume")
+	}
+	edited, records = m, true
+	edited.Access = func(ModelState, int) Access { return Access{Unknown: true} }
+	if st := edited.Search(t, reduced); records || st.Steps != full.Steps {
+		t.Error("ignored a replaced Access:", st, full)
 	}
 }
