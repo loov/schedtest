@@ -69,7 +69,11 @@ type laneCell struct {
 	offset  int   // position within a lane's columns
 	initial int64 // value after setup
 	foreign bool  // initial refers to another lane
+	names   bool  // initial names a lane and no lane's key includes the word
 	clean   int64 // last shared value that passed the check
+	// kept and lost report whether clean still has and no longer has a
+	// reference from setup that names a lane. Only a map can do both.
+	kept, lost bool
 }
 
 func joinLanes(a, b int) int {
@@ -268,7 +272,8 @@ func (s *image) findLaneRefs() {
 		return lane
 	}
 	for _, r := range s.setupRoots() {
-		cell := laneCell{rootCell: r, initial: s.load(r.addr)}
+		x := s.load(r.addr)
+		cell := laneCell{rootCell: r, initial: x, clean: x}
 		offset, index := int64(0), -1
 		for _, c := range l.columns {
 			if at := r.addr - c.base; at >= 0 && at < int64(l.n)*c.size {
@@ -288,6 +293,10 @@ func (s *image) findLaneRefs() {
 	s.findCaptured()
 	s.findListed()
 	s.findOwners()
+	for i := range l.sharedCells {
+		c := &l.sharedCells[i]
+		c.names = l.readers[c.addr] == 0 && s.namesLane(func(g *collector) { g.word(c.kind, c.typ, c.initial) })
+	}
 }
 
 // findCaptured follows the variables that the workers capture, in all lanes
@@ -588,19 +597,32 @@ func (s *image) checkLaneRefs() {
 		g.address(tm.handle)
 		g.address(tm.ctx)
 	}
+	kept, lost := false, false
 	for i := range l.sharedCells {
 		c := &l.sharedCells[i]
 		x := s.load(c.addr)
-		if x == 0 || x == c.initial || x == c.clean && !moving {
+		if x == c.initial {
+			kept = kept || c.names
 			continue
 		}
-		if lane := l.readers[c.addr]; lane > 0 {
-			// The lane's key includes this word.
-			s.slotRefs(lane-1).word(c.kind, c.typ, x)
-		} else {
-			s.sharedRefs(func() string { return s.resource(c.addr) }).word(c.kind, c.typ, x)
+		if x != c.clean || moving {
+			g := s.sharedRefs(func() string { return s.resource(c.addr) })
+			if lane := l.readers[c.addr]; lane > 0 {
+				// The lane's key includes this word.
+				g = s.slotRefs(lane - 1)
+			}
+			if b, ok := c.typ.(*backing); ok && b.kind == mapStorage {
+				s.checkMap(c, b, x, g)
+			} else {
+				g.word(c.kind, c.typ, x)
+				c.kept, c.lost = false, c.names
+			}
+			c.clean = x
 		}
-		c.clean = x
+		kept, lost = kept || c.kept, lost || c.lost
+	}
+	if kept && lost {
+		panic(laneError("the actors changed some of the references to single slots that setup stored and left others. Search without Symmetry"))
 	}
 	if !moving {
 		return
@@ -624,6 +646,48 @@ func (s *image) checkLaneRefs() {
 		g.waits(&t)
 		g.continuation(&t)
 	}
+}
+
+// checkMap checks the entries that map cell c did not have after setup.
+func (s *image) checkMap(c *laneCell, b *backing, x int64, g *collector) {
+	word := func(g *collector, key, value int64) {
+		if b.key != nil {
+			g.word(g.wordKind(b.key), b.key, key)
+		}
+		g.value(b.elem, value)
+	}
+	old, now := s.values[c.initial], s.values[x]
+	same := map[[2]int64]bool{}
+	for i := 0; i < len(old); i += 2 {
+		same[[2]int64{old[i], old[i+1]}] = false
+	}
+	for i := 0; i < len(now); i += 2 {
+		e := [2]int64{now[i], now[i+1]}
+		if _, ok := same[e]; ok {
+			same[e] = true
+			continue
+		}
+		word(g, e[0], e[1])
+	}
+	c.kept, c.lost = false, false
+	if !c.names {
+		return
+	}
+	for e, ok := range same {
+		if s.namesLane(func(g *collector) { word(g, e[0], e[1]) }) {
+			c.kept, c.lost = c.kept || ok, c.lost || !ok
+		}
+	}
+}
+
+// namesLane reports whether visit passes a reference to one lane.
+func (s *image) namesLane(visit func(*collector)) bool {
+	found := false
+	visit(s.visitor(func(addr, size int64) int64 {
+		found = found || s.storedRef(addr, size) != 0
+		return addr
+	}))
+	return found
 }
 
 // findMoving sets moving for the dynamic objects of a state and reports
