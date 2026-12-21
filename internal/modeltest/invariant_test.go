@@ -109,6 +109,19 @@ func TestTypeInvariantFailures(t *testing.T) {
 	}
 }
 
+// TestTypeInvariantSetup checks every value that setup leaves broken, also
+// one that nothing refers to any more.
+func TestTypeInvariantSetup(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		draft := &mirror{a: 1}
+		kept := &mirror{a: draft.a, b: draft.a}
+		s.Go("a", func(*schedtest.Actor) { _ = kept.a })
+	})
+	if want := "mirror invariant m.a == m.b"; err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("want %q, got %v", want, err)
+	}
+}
+
 // TestTypeInvariantLoadErrors checks invariants the loader rejects.
 func TestTypeInvariantLoadErrors(t *testing.T) {
 	src, err := os.ReadFile("invariant_test.go")
