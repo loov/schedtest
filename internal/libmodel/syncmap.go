@@ -19,13 +19,13 @@ type mapState struct {
 	keys, values []any
 }
 
+// hash panics for a key that Go cannot hash.
+func hash(key any) {}
+
 // find returns the index of key or -1. Go hashes the key even when the
-// map is empty, which panics for an uncomparable type. Comparing the key
-// with itself panics for the same types.
+// map is empty.
 func (m *SyncMap) find(key any) int {
-	if key != key {
-		return -1
-	}
+	hash(key)
 	if m.state == nil {
 		return -1
 	}

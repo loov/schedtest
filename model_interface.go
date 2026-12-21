@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/types"
 	"slices"
+	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -234,6 +235,17 @@ func (v *Executor) equalWords(x, y int64) bool {
 		}
 	}
 	return x == y
+}
+
+// hash panics like Go when a map hashes an interface key that holds an
+// uncomparable type. Comparing the key with itself finds the same type.
+func (v *Executor) hash(x int64) {
+	defer func() {
+		if e, ok := recover().(runtimeError); ok {
+			panic(runtimeError(strings.Replace(string(e), "comparing uncomparable", "hash of unhashable", 1)))
+		}
+	}()
+	v.equalWords(x, x)
 }
 
 // holdsInterface reports whether == on t compares interface words, which
