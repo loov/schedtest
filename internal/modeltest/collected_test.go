@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unsafe"
 
 	"github.com/loov/schedtest"
 )
@@ -123,5 +124,51 @@ func TestMovedChange(t *testing.T) {
 	}
 	if got := names(f.Events[2]); got != "p.list" {
 		t.Errorf("append changed %q", got)
+	}
+}
+
+// emptySlice selects how TestEmptySliceStates builds its slice.
+type emptySlice struct {
+	limit int
+	raw   bool
+}
+
+// TestEmptySliceStates checks that a slice without capacity does not split
+// states by whether a collection has seen it.
+func TestEmptySliceStates(t *testing.T) {
+	states := func(limit int, raw bool) int {
+		m, err := schedtest.CompileCase(emptySlice{limit, raw}, func(s *schedtest.Scenario, in emptySlice) {
+			var arr [4]int
+			var p *int
+			s.Go("allocate", func(a *schedtest.Actor) {
+				c := a.Choose("value", 2)
+				a.Step("allocate")
+				p = new(int)
+				*p = c
+				a.Step("end")
+				p = nil
+			})
+			s.Go("hold", func(a *schedtest.Actor) {
+				e := arr[1:1:in.limit]
+				if in.raw {
+					e = unsafe.Slice(&arr[1], 0)
+				}
+				a.Step("hold")
+				if len(e) != 0 {
+					panic("not empty")
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m.Search(t, schedtest.Options{}).States
+	}
+	empty := states(1, false)
+	if spare := states(2, false); empty != spare {
+		t.Errorf("%d states without capacity, %d with", empty, spare)
+	}
+	if raw := states(1, true); empty != raw {
+		t.Errorf("%d states without capacity, %d from unsafe.Slice", empty, raw)
 	}
 }
