@@ -147,6 +147,10 @@ runner cannot start them. `replay` and `minimize` exit with 1 when the
 recorded failure reproduces or go test fails before recording any
 failure, as when the package does not build, and with 3 when the test
 ran without the recorded failure.
+An interrupt, SIGTERM or a closed terminal stops the tests. The runner
+then saves the failures recorded so far and exits with 1. Under `nohup`
+the tests keep running when the terminal closes. The tests run in the
+background of the terminal, so one that reads from `/dev/tty` hangs.
 Usage errors exit with 2. For scripts, `minimize`
 replays and saves the original path. Removing steps could bypass
 the commands and predicates that define the regression.
