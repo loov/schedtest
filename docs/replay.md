@@ -139,6 +139,10 @@ list them. Arguments after `--` go to `go test`, for example
 `-tags`, `-race` and `-modfile`, also select the files that the generator
 and the [interpreted runner](model.md) read. The file for `-overlay`,
 which needs `-overlay=false` before the `--`, must name absolute paths.
+Set the test pattern with `-run` before the `--`, where `replay` and
+`minimize` take it from the failure file, and the profile with `-cpu`. The
+runner refuses `-run` and `-cpuprofile` after the `--` when they would
+replace its own.
 
 For [test scenarios](schedgen.md), the runner generates a temporary
 `schedtest_gen_test.go` through a Go build overlay. Exploration, replay,
