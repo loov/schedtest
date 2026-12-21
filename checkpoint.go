@@ -33,6 +33,7 @@ type Checkpoint struct {
 	ID   string
 	data frontier
 	busy atomic.Bool
+	done atomic.Bool // data.Completed at the last release
 }
 
 // frontier holds the serialized search stack, visited states and choice counts
@@ -64,7 +65,8 @@ type branch struct {
 }
 
 // Done reports whether every path within the configured bounds was tried.
-func (c *Checkpoint) Done() bool { return c.data.Completed }
+// It can be called during a search and changes when the search returns.
+func (c *Checkpoint) Done() bool { return c.done.Load() }
 
 // MarshalBinary serializes the DFS stack and exact visited keys. Only
 // use checkpoints from a trusted source with the same model version.
@@ -72,7 +74,7 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 	if err := c.claim(); err != nil {
 		return nil, err
 	}
-	defer c.busy.Store(false)
+	defer c.release()
 	if c.data.Failed {
 		return nil, fmt.Errorf("schedtest: failed checkpoint cannot be saved")
 	}
@@ -86,7 +88,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	if err := c.claim(); err != nil {
 		return err
 	}
-	defer c.busy.Store(false)
+	defer c.release()
 	var d frontier
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&d); err != nil {
 		return err
@@ -109,6 +111,12 @@ func (c *Checkpoint) claim() error {
 		return fmt.Errorf("schedtest: checkpoint %q is in use by another search", c.ID)
 	}
 	return nil
+}
+
+// release publishes the result for Done and ends the claim.
+func (c *Checkpoint) release() {
+	c.done.Store(c.data.Completed)
+	c.busy.Store(false)
 }
 
 // campaign pairs a traversal with its checkpoint. It stores keys as owned
@@ -145,7 +153,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	}
 	defer func() {
 		if err != nil {
-			cp.busy.Store(false)
+			cp.release()
 		}
 	}()
 	defer catchPanic(&err)
