@@ -243,6 +243,34 @@ func TestLitmus(t *testing.T) {
 				mu.Unlock()
 			})
 		}},
+		{name: "Unlock before Broadcast", failure: "woken early", setup: func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			c := sync.NewCond(&mu)
+			ready, late := false, false
+			checked := make(chan int)
+			s.Go("waker", func(*schedtest.Actor) {
+				mu.Lock()
+				ready = true
+				mu.Unlock()
+				c.Broadcast()
+				<-checked
+				mu.Lock()
+				late = true
+				c.Broadcast()
+				mu.Unlock()
+			})
+			s.Go("waiter", func(a *schedtest.Actor) {
+				mu.Lock()
+				defer mu.Unlock()
+				close(checked)
+				if ready {
+					c.Wait()
+					if !late {
+						a.Fatal("woken early")
+					}
+				}
+			})
+		}},
 		{name: "two waiters on an RWMutex", setup: func(s *schedtest.Scenario) {
 			var mu sync.RWMutex
 			twoWaiters(s, &mu, &mu, 1)

@@ -70,10 +70,10 @@ switch actors at a lock attempt, a condition wait, a choice of whom to
 signal, a channel operation, an atomic operation, a sleep, an explicit
 `Step` or `Choose`, or the end of the actor.
 
-It can also switch before a `close`, a context cancel or a `Cond.Wait`
-when the actor has already acted in the same step. An act is anything
-that others can observe, such as an atomic store, an unlock or starting
-a timer. It is also anything whose result others can change,
+It can also switch before a `close`, a context cancel, a `Cond.Wait` or
+a `Broadcast` when the actor has already acted in the same step. An act
+is anything that others can observe, such as an atomic store, an unlock
+or starting a timer. It is also anything whose result others can change,
 such as an atomic load, a failed try-lock, a select that takes its
 default, `len(ch)`, a nil `ctx.Err()` or `time.Now`. After
 `if !stopped.Load() { close(ch) }`, another actor can set `stopped` and
@@ -90,7 +90,7 @@ otherwise covers.
 Some combinations still run as one step. A `ctx.Err()` or `len(ch)`
 reads its value in the same step as the operation before it, and so do
 the clock and a contract. An `Unlock` that only `s.Can` could observe
-gets no switch point, and neither does a `Broadcast`.
+gets no switch point.
 
 Use `ModelConfig{SharedMemory: true}` to also stop before ordinary
 loads and stores on the modeled heap. For example, two
