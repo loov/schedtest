@@ -58,6 +58,10 @@ func (s *image) freeze() ModelState {
 	if s.flat != nil {
 		if s.peer != nil {
 			s.mismatch = s.difference(s.peer)
+			if s.limited && !s.peer.limited && s.peer.failure != "" {
+				// The failure is real, so do not hide it behind the limit.
+				s.failure += "; the optimized runner failed with: " + s.peer.failure
+			}
 		}
 		return s.record()
 	}

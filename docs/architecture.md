@@ -190,7 +190,11 @@ machine metadata. Use the same toolchain and machine for comparisons.
 
 `(schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(setup)` checks each prefix
 against a second run with a full heap and stack copy. It compares
-readiness, frame positions, clock, failures and scalar setup fields.
+readiness, frame positions, clock, failures and scalar setup fields,
+including atomics, mutexes, wait groups and times. It does not compare
+registers, pending timers, objects allocated after setup or words that
+hold references. The reference runner keeps garbage, so it can reach the
+allocation limit first, which the search reports as a limitation.
 `Mode: schedtest.ModelReference` runs the full-copy version alone. It keeps dead
 registers and unreachable objects and never merges prefixes. Use small
 inputs or a path budget. The reference runner bypasses the optimized

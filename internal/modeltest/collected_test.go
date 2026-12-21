@@ -42,6 +42,42 @@ func TestHistoryKeepsGarbage(t *testing.T) {
 	}
 }
 
+// TestCompareMemoryLimit checks that the reference runner, which keeps
+// garbage, reports its memory limit instead of a mismatch.
+func TestCompareMemoryLimit(t *testing.T) {
+	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(churn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if _, ok := errors.AsType[schedtest.Limitation](err); !ok || strings.Contains(err.Error(), "mismatch") {
+		t.Fatal(err)
+	}
+}
+
+// TestCompareLimitFailure checks that the comparison reports a failure of
+// the optimized runner in the step where the reference runs out of memory.
+func TestCompareLimitFailure(t *testing.T) {
+	m, err := (schedtest.ModelConfig{Mode: schedtest.ModelCompare}).Compile(func(s *schedtest.Scenario) {
+		s.Go("worker", func(a *schedtest.Actor) {
+			for i := range 6 {
+				buf := make([]int, 200_000)
+				if i == 5 && buf[i] == 0 {
+					panic("last round")
+				}
+				a.Step("next")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "allocation limit") || !strings.Contains(err.Error(), "last round") {
+		t.Fatal(err)
+	}
+}
+
 // TestMovedChange checks that a trace does not report a variable as written
 // when the collector only moved the object it points to.
 func TestMovedChange(t *testing.T) {
