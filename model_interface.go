@@ -217,12 +217,20 @@ func (v *Executor) lockerBox(from types.Type, x int64) int64 {
 
 // equalWords compares interface words like Go's ==, which panics when both
 // hold the same uncomparable type. Boxes of one type share a table, and
-// equal payloads intern to the same box.
+// equal payloads intern to the same box. A payload that holds interfaces
+// compares part by part, since an inner comparison can panic.
 func (v *Executor) equalWords(x, y int64) bool {
 	if kindOf(x) == wordBox && kindOf(y) == wordBox {
-		id := v.values[-stackBase-x][0]
-		if t := v.tables[id-1].typ; id == v.values[-stackBase-y][0] && !types.Comparable(t) {
-			panic(runtimeError("runtime error: comparing uncomparable type " + t.String()))
+		a, b := v.values[-stackBase-x], v.values[-stackBase-y]
+		if a[0] == b[0] {
+			t := v.tables[a[0]-1].typ
+			if !types.Comparable(t) {
+				panic(runtimeError("runtime error: comparing uncomparable type " + t.String()))
+			}
+			if holdsInterface(t) {
+				n := width(t)
+				return v.equalParts(t, v.words(a[1], n), v.words(b[1], n))
+			}
 		}
 	}
 	return x == y

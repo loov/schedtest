@@ -77,6 +77,9 @@ func (formatError) Error() string { return "error" }
 
 func (formatError) Format(s fmt.State, verb rune) { io.WriteString(s, "formatted") }
 
+// anyBox is comparable, but its field can hold an uncomparable value.
+type anyBox struct{ v any }
+
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
 // Go's behavior itself and calls Fatal when it sees anything else, so
@@ -555,6 +558,22 @@ func TestGoBehavior(t *testing.T) {
 				if got := fmt.Sprintf([]string{"x"}[0], valueError{"y"}); got != "x%!(EXTRA modeltest.valueError=y)" {
 					a.Fatal(got)
 				}
+			})
+		}},
+		{name: "compare boxed structs with an uncomparable field", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				x, y := any(anyBox{[]int{1}}), any(anyBox{[]int{1}})
+				panicProgram(a, "runtime runtime error: comparing uncomparable type []int", func() {
+					if x == y {
+						a.Step("equal")
+					}
+				})
+				x, y = any(anyBox{1}), any(anyBox{1})
+				if x != y || x == any(anyBox{2}) || x == any(anyBox{"x"}) || any(anyBox{}) != any(anyBox{}) {
+					a.Fatal("wrong comparison")
+				}
+				ctx := context.WithValue(context.Background(), anyBox{[]int{1}}, 1)
+				panicProgram(a, "runtime runtime error: comparing uncomparable type []int", func() { ctx.Value(anyBox{[]int{1}}) })
 			})
 		}},
 	} {
