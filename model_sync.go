@@ -196,6 +196,11 @@ func (v *Executor) drop(entry int64) {
 	if !v.holders || v.release1(v.t, entry) {
 		return
 	}
+	// The step depends on the locks other actors hold, and a cached step
+	// restores only its own actor. Not finding a holder counts as well.
+	if v.work != nil {
+		v.work.record = nil
+	}
 	for i := range v.actors {
 		if v.release1(&v.actors[i], entry) {
 			return

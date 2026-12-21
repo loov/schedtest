@@ -2,8 +2,10 @@ package schedtest
 
 import (
 	"go/types"
+	"reflect"
 	"slices"
 	"testing"
+	"unsafe"
 )
 
 func TestActorIdentity(t *testing.T) {
@@ -11,6 +13,7 @@ func TestActorIdentity(t *testing.T) {
 	actors := []thread{
 		{}, {frameID: 1}, {frameID: 1, mutex: 17}, {frameID: 1, cond: 17},
 		{frameID: 1, signal: 17}, {frameID: 1, join: 17}, {frameID: 2, mutex: 17},
+		{frameID: 1, held: 17},
 	}
 	for i := range actors {
 		if got := p.actorID(&actors[i]); int(got) != i {
@@ -22,6 +25,96 @@ func TestActorIdentity(t *testing.T) {
 	waiting.cond = 0
 	if got := p.actorID(&waiting); got != 1 || p.savedActors[3].cond != 17 {
 		t.Fatal(got)
+	}
+}
+
+// savedInFrame lists the fields of a thread that save folds into frameID.
+var savedInFrame = []string{"started", "wake", "frames", "stack", "gate", "variants"}
+
+// TestActorKey checks that the actor key and its word list cover every part
+// of a thread. Snapshots, symmetry and cached steps all start from the key,
+// so a field it misses merges actors that behave differently.
+func TestActorKey(t *testing.T) {
+	cached := []string{"savedKey", "savedID"}
+	covered := 0
+	for f := range reflect.TypeFor[thread]().Fields() {
+		if slices.Contains(savedInFrame, f.Name) || slices.Contains(cached, f.Name) {
+			continue
+		}
+		var a, b thread
+		if f.Type.Kind() != reflect.Int64 {
+			t.Fatalf("thread.%s is in neither the key nor the saved frame", f.Name)
+		}
+		*(*int64)(unsafe.Add(unsafe.Pointer(&b), f.Offset)) = 17
+		if a.key() == b.key() || a.key().words() == b.key().words() || compareThreads(a, b) == 0 {
+			t.Errorf("the key misses thread.%s", f.Name)
+		}
+		covered++
+	}
+	if n := reflect.TypeFor[actorKey]().NumField(); covered != n {
+		t.Errorf("%d fields of actorKey, %d of thread", n, covered)
+	}
+}
+
+// TestFrameKey checks that the ID of a saved continuation covers every part of
+// a frame and the parts of a thread that the actor key leaves to it.
+func TestFrameKey(t *testing.T) {
+	first := &function{id: 1, live: [][]uint64{{1}, {1}}, keep: make([]*registerLayout, 2)}
+	second := &function{id: 2, live: first.live, keep: make([]*registerLayout, 2)}
+	continuation := func() thread {
+		return thread{frames: []frame{{function: first, regs: []int64{0}, unwind: 1}}}
+	}
+	frames := map[string]func(f *frame){
+		"function":   func(f *frame) { f.function = second },
+		"pc":         func(f *frame) { f.pc = 1 },
+		"regs":       func(f *frame) { f.regs[0] = 17 },
+		"defers":     func(f *frame) { f.defers = []int64{17} },
+		"base":       func(f *frame) { f.base = 17 },
+		"locals":     func(f *frame) { f.locals = []object{{base: 17, size: 1, elem: types.Typ[types.Int]}} },
+		"unwind":     func(f *frame) { f.unwind = 2 },
+		"panicValue": func(f *frame) { f.panicValue = 17 },
+		"panicText":  func(f *frame) { f.panicText = 17 },
+	}
+	threads := map[string]func(t *thread){
+		"started":  func(t *thread) { t.started = true },
+		"wake":     func(t *thread) { t.wake = 17 },
+		"frames":   func(t *thread) { t.frames = append(t.frames, t.frames[0]) },
+		"stack":    func(t *thread) { t.stack = []int64{17} },
+		"gate":     func(t *thread) { t.gate = "gate" },
+		"variants": func(t *thread) { t.variants = 17 },
+	}
+	p := &program{
+		strings:       make(map[string]int64),
+		tuples:        make(map[string]int64),
+		values:        [][]int64{nil},
+		layouts:       make(map[types.Type]int64),
+		localLayouts:  make(map[int64][]object),
+		continuations: make(map[int64][]frame),
+	}
+	p.str("")
+	seen := make(map[int64]string)
+	check := func(name string, a thread) {
+		p.save(&a)
+		if other, ok := seen[a.frameID]; ok {
+			t.Errorf("%s has the ID of %s", name, other)
+		}
+		seen[a.frameID] = name
+	}
+	check("the original", continuation())
+	for f := range reflect.TypeFor[frame]().Fields() {
+		change := frames[f.Name]
+		if change == nil {
+			t.Errorf("no test for frame.%s", f.Name)
+			continue
+		}
+		a := continuation()
+		change(&a.frames[0])
+		check("frame."+f.Name, a)
+	}
+	for _, name := range savedInFrame {
+		a := continuation()
+		threads[name](&a)
+		check("thread."+name, a)
 	}
 }
 
@@ -57,7 +150,7 @@ func TestSnapshotViews(t *testing.T) {
 	next.objects = append(next.objects, object{base: 320, size: 1, elem: types.Typ[types.Int]})
 	next.size++
 	next.failure = "failed"
-	next.violation = true
+	next.violation, next.limited = true, true
 	third := next.freeze()
 	for _, id := range []ModelState{first, second, third, first, third, second, first} {
 		s := p.view(id)
@@ -75,7 +168,7 @@ func TestSnapshotViews(t *testing.T) {
 		} else if s.load(310) != 0 || s.actors[0].cond != 0 || s.actors[1].signal != 64 || len(s.timers) != 0 {
 			t.Fatal(id, "stale state")
 		}
-		if (id == third) != s.violation || (id == third) != (s.failure == "failed") {
+		if (id == third) != s.violation || (id == third) != s.limited || (id == third) != (s.failure == "failed") {
 			t.Fatal(id, "wrong failure")
 		}
 		if got := s.fork(-1).freeze(); got != id {
