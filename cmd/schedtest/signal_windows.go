@@ -1,0 +1,72 @@
+package main
+
+import (
+	"errors"
+	"os/exec"
+	"syscall"
+	"unsafe"
+)
+
+var (
+	kernel32                 = syscall.NewLazyDLL("kernel32.dll")
+	createJobObject          = kernel32.NewProc("CreateJobObjectW")
+	setInformationJobObject  = kernel32.NewProc("SetInformationJobObject")
+	assignProcessToJobObject = kernel32.NewProc("AssignProcessToJobObject")
+	terminateJobObject       = kernel32.NewProc("TerminateJobObject")
+)
+
+// runTree runs cmd in a job object, which also holds the test binaries that
+// go starts, and ends the whole job when the context of cmd ends. Windows
+// ends it too when this process exits for any other reason.
+func runTree(cmd *exec.Cmd) error {
+	job, err := newJob()
+	if err != nil {
+		return err
+	}
+	defer syscall.CloseHandle(job)
+	cmd.Cancel = func() error {
+		terminateJobObject.Call(uintptr(job), 1)
+		// The context can end before the process joins the job.
+		return cmd.Process.Kill()
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// A child started before this call would escape the job, but go first
+	// has to load the packages.
+	var joined error
+	err = cmd.Process.WithHandle(func(process uintptr) {
+		if ok, _, err := assignProcessToJobObject.Call(uintptr(job), process); ok == 0 {
+			joined = err
+		}
+	})
+	if err = errors.Join(err, joined); err != nil && cmd.Process.Kill() == nil {
+		// Without the job, an interrupt would leave the tests running. The
+		// kill fails when the process has already ended by itself.
+		cmd.Wait()
+		return err
+	}
+	return cmd.Wait()
+}
+
+// newJob creates a job object that ends its processes when its last handle
+// closes.
+func newJob() (syscall.Handle, error) {
+	job, _, err := createJobObject.Call(0, 0)
+	if job == 0 {
+		return 0, err
+	}
+	// JOBOBJECT_EXTENDED_LIMIT_INFORMATION has 144 bytes, or 112 with
+	// 32-bit pointers. Its LimitFlags are at offset 16.
+	const (
+		extendedLimitInformation = 9
+		killOnJobClose           = 0x2000
+		size                     = 80 + 8*unsafe.Sizeof(uintptr(0))
+	)
+	limits := [18]uint64{2: killOnJobClose}
+	if ok, _, err := setInformationJobObject.Call(job, extendedLimitInformation, uintptr(unsafe.Pointer(&limits)), size); ok == 0 {
+		syscall.CloseHandle(syscall.Handle(job))
+		return 0, err
+	}
+	return syscall.Handle(job), nil
+}

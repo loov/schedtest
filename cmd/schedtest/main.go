@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
@@ -206,6 +207,8 @@ func run(args []string) error {
 	return runTests(mode, cmp.Or(target, "."), c, nil)
 }
 
+var errInterrupted = errors.New("interrupted")
+
 // runTests runs go test on target and saves the failure record. replay is
 // the record to reproduce, or nil when exploring.
 func runTests(mode, target string, c config, replay *command.Record) error {
@@ -226,7 +229,11 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err := fresh(c.cpu, "-cpu"); err != nil {
 		return err
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	stopping := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) { // as under nohup
+		stopping = append(stopping, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stopping...)
 	defer stop()
 	dir, err := os.MkdirTemp("", "schedtest-*")
 	if err != nil {
@@ -248,6 +255,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	var files compiler.Overlay
 	if c.overlay {
 		files, err = compiler.TestOverlay(build, target, overlay, c.compiled)
+		if ctx.Err() != nil {
+			return errInterrupted
+		}
 		if err != nil {
 			return err
 		}
@@ -264,7 +274,6 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		argv = append(argv, "-args", "-schedtest.replay="+replay.Schedule)
 	}
 	cmd := exec.CommandContext(ctx, "go", argv...)
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Env = append(os.Environ(), "SCHEDTEST_REPORT_DIR="+reports, "SCHEDTEST_MINIMIZE=0", gosource.OverlayEnv+"="+files.Source)
 	if mode == "minimize" {
@@ -272,22 +281,30 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	result := cmd.Run()
-	if ctx.Err() != nil {
-		return errors.New("interrupted")
-	}
-	if mode == "profile" {
+	result := runTree(cmd)
+	if mode == "profile" && ctx.Err() == nil {
 		// A failed build writes no profile to summarize.
 		if _, err := os.Stat(c.cpu); err == nil {
 			summary := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=12", binary, c.cpu)
 			summary.Stdout = os.Stdout
 			summary.Stderr = os.Stderr
-			if err := summary.Run(); err != nil && result == nil {
+			if err := summary.Run(); err != nil && result == nil && ctx.Err() == nil {
 				return err
 			}
 		}
 	}
 	records, err := collect(build, reports)
+	interrupted := ctx.Err() != nil
+	if interrupted {
+		// The records are lost with the temporary directory, so finish
+		// collecting them. Another signal now ends the process, except a
+		// hangup, which both the terminal and its shell send.
+		signal.Ignore(syscall.SIGHUP)
+		stop()
+		build.Context = nil
+		records, err = collect(build, reports)
+		result = errInterrupted
+	}
 	if err != nil {
 		return err
 	}
@@ -306,7 +323,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if chosen < 0 {
 		// Without any record, a failed go test did not get as far as a
 		// schedtest failure, for example because the package does not build.
-		if replay != nil && (len(records) > 0 || result == nil) {
+		if replay != nil && !interrupted && (len(records) > 0 || result == nil) {
 			return &exitError{fmt.Errorf("expected failure did not reproduce in %s", replay.Test), statusNotReproduced}
 		}
 		return result
@@ -380,6 +397,10 @@ func collect(build gosource.Build, dir string) ([]command.Record, error) {
 	paths := make(map[string]string)
 	var records []command.Record
 	for _, file := range files {
+		// An interrupted test can leave a record it did not write yet.
+		if info, err := file.Info(); err == nil && info.Size() == 0 {
+			continue
+		}
 		var f command.Record
 		if err := read(filepath.Join(dir, file.Name()), &f); err != nil {
 			return nil, err
