@@ -171,7 +171,7 @@ func (v *Executor) add(addr, delta int64) {
 	if n < 0 {
 		panic(libraryPanic("sync: negative WaitGroup counter"))
 	}
-	if n == 0 {
+	if n == 0 || v.syncState {
 		v.act()
 	}
 	v.Store(addr, n)

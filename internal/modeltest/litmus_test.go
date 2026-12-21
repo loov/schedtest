@@ -52,6 +52,30 @@ func hasKey(m *sync.Map) bool {
 	return ok
 }
 
+//schedtest:requires !mu.Locked()
+func afterUnlock(mu *sync.Mutex) {}
+
+//schedtest:requires mu.Readers() == 0
+func afterRUnlock(mu *sync.RWMutex) {}
+
+//schedtest:requires wg.Count() == 0
+func afterDone(wg *sync.WaitGroup) {}
+
+//schedtest:requires once.Done()
+func afterOnce(once *sync.Once) {}
+
+// whenSet runs after in a second actor once it sees the flag that first
+// sets.
+func whenSet(s *schedtest.Scenario, first func(flag *atomic.Bool), after func(a *schedtest.Actor)) {
+	var flag atomic.Bool
+	s.Go("first", func(*schedtest.Actor) { first(&flag) })
+	s.Go("after", func(a *schedtest.Actor) {
+		if flag.Load() {
+			after(a)
+		}
+	})
+}
+
 // lostWakeup checks a flag that wake sets without the lock, so it can miss
 // both the flag and the notification.
 func lostWakeup(s *schedtest.Scenario, l sync.Locker, wake func(*sync.Cond)) {
@@ -322,6 +346,47 @@ func TestLitmus(t *testing.T) {
 					a.Fatal("open")
 				}
 			})
+		}},
+
+		{name: "contract sees a held Mutex", failure: "afterUnlock requires", setup: func(s *schedtest.Scenario) {
+			var mu sync.Mutex
+			whenSet(s, func(flag *atomic.Bool) {
+				mu.Lock()
+				flag.Store(true)
+				mu.Unlock()
+			}, func(*schedtest.Actor) { afterUnlock(&mu) })
+		}},
+		{name: "contract sees a reader", failure: "afterRUnlock requires", setup: func(s *schedtest.Scenario) {
+			var mu sync.RWMutex
+			whenSet(s, func(flag *atomic.Bool) {
+				mu.RLock()
+				defer mu.RUnlock()
+				flag.Store(true)
+			}, func(*schedtest.Actor) { afterRUnlock(&mu) })
+		}},
+		{name: "contract sees a counter before Done", failure: "afterDone requires", setup: func(s *schedtest.Scenario) {
+			var wg sync.WaitGroup
+			wg.Add(1)
+			whenSet(s, func(flag *atomic.Bool) {
+				flag.Store(true)
+				wg.Done()
+			}, func(*schedtest.Actor) { afterDone(&wg) })
+		}},
+		{name: "contract sees a counter before WaitGroup.Go ends", failure: "afterDone requires", setup: func(s *schedtest.Scenario) {
+			var wg sync.WaitGroup
+			var flag atomic.Bool
+			s.Go("", func(*schedtest.Actor) {
+				wg.Go(func() { flag.Store(true) })
+				if flag.Load() {
+					afterDone(&wg)
+				}
+			})
+		}},
+		{name: "contract sees a running Once", failure: "afterOnce requires", setup: func(s *schedtest.Scenario) {
+			var once sync.Once
+			whenSet(s, func(flag *atomic.Bool) {
+				once.Do(func() { flag.Store(true) })
+			}, func(*schedtest.Actor) { afterOnce(&once) })
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -27,6 +27,7 @@ const (
 	needsProbes
 	needsPool
 	needsHolders
+	needsSyncState
 	deferrable
 	// invisible marks a call that no other actor can observe or influence
 	// through synchronization, or that calls act itself when one can. See
@@ -48,12 +49,12 @@ var intrinsics = map[string]intrinsicUse{
 	"contract.end":           invisible,
 	"contract.Held":          needsHolders | invisible,
 	"contract.RHeld":         needsHolders | invisible,
-	"contract.MutexLocked":   invisible,
-	"contract.RWMutexLocked": invisible,
-	"contract.Readers":       invisible,
-	"contract.Count":         invisible,
-	"contract.Done":          invisible,
-	"contract.Waiters":       needsWaiters | invisible,
+	"contract.MutexLocked":   invisible | needsTryLocks,
+	"contract.RWMutexLocked": invisible | needsTryLocks,
+	"contract.Readers":       invisible | needsTryLocks,
+	"contract.Count":         invisible | needsSyncState,
+	"contract.Done":          invisible | needsSyncState,
+	"contract.Waiters":       needsWaiters | invisible | needsSyncState,
 	"libmodel.yield":         0,
 	"libmodel.condJoin":      0,
 	"libmodel.condPark":      0,
@@ -617,11 +618,21 @@ func (v *Executor) gap(label string) bool {
 	return true
 }
 
-// unlockGap is the gap before a release. Only TryLock and TryRLock can
-// tell a lock about to be released from a free one, so other scenarios get
-// no extra states. WaitGroup.Done needs no gap because Wait only blocks.
-func (v *Executor) unlockGap(name string) bool {
-	return v.tryLocks && name != "sync.WaitGroup.Done" && v.gap("unlock")
+// releaseGap is the gap before a release. Only TryLock, TryRLock and the
+// lock state in a contract can tell a lock about to be released from a
+// free one, so other scenarios get no extra states. WaitGroup.Wait only
+// blocks, so Done needs a gap only if a contract reads the counter.
+func (v *Executor) releaseGap(name string) bool {
+	if name == "sync.WaitGroup.Done" {
+		return v.syncStateGap(name)
+	}
+	return v.tryLocks && v.gap("unlock")
+}
+
+// syncStateGap is the gap before a change that only a contract can see, to
+// the counter of a WaitGroup, the waiters of a Cond or a finished Once.
+func (v *Executor) syncStateGap(label string) bool {
+	return v.syncState && v.gap(label)
 }
 
 // condPark labels an actor parked in Cond.Wait on a Locker other than a
@@ -1197,6 +1208,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 			v.acted = false
 		}
 	case "sync.WaitGroup.Go":
+		if v.syncStateGap(name) {
+			return true
+		}
 		v.add(a[0], 1)
 		v.spawn(a[1], nil, a[0])
 		done(0)
@@ -1206,9 +1220,12 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		return false
 	case "sync.WaitGroup.Add":
+		if v.syncStateGap(name) {
+			return true
+		}
 		v.add(a[0], a[1])
 	case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
-		if v.unlockGap(name) {
+		if v.releaseGap(name) {
 			return true
 		}
 		v.release(name, a[0])
