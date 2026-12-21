@@ -69,7 +69,7 @@ func (v *Executor) contextValue(a, key int64) int64 {
 		return 0
 	}
 	for ; a > 0; a = v.Load(a + ctxParent) {
-		if v.Load(a+ctxKey) == key {
+		if v.equalWords(v.Load(a+ctxKey), key) {
 			return v.Load(a + ctxValue)
 		}
 	}
