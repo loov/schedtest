@@ -119,7 +119,9 @@ A contract runs in one atomic step and cannot affect the program.
 An invariant covers each object of its type that is reachable from
 shared state once setup has finished: values captured by actors and
 fields of shared objects. An object that is still local, such as one
-half built inside `NewQueue`, is not checked.
+half built inside `NewQueue`, is not checked. An invariant the
+interpreter cannot run, such as one with floating-point arithmetic,
+rejects only scenarios that can hold a value of its type.
 
 An object is at rest when no actor holds one of its own `sync.Mutex` or
 `sync.RWMutex` fields. An object without such a field is at rest after

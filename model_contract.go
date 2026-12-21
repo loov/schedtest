@@ -789,7 +789,7 @@ func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCh
 	var checks []typeCheck
 	var walk func(addr int64, t types.Type)
 	walk = func(addr int64, t types.Type) {
-		if fn := invariants[t]; fn != nil {
+		if fn := invariants[types.Unalias(t)]; fn != nil {
 			c := typeCheck{addr: addr, fn: s.function(fn).id}
 			mutexes(addr, t, &c.mutexes)
 			checks = append(checks, c)

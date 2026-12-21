@@ -341,24 +341,32 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	if a.invariant != nil {
 		visit(a.invariant, nil)
 	}
-	a.typeInvariants = typeInvariants(root.Prog)
-	for _, fn := range a.typeInvariants {
-		visit(fn, nil)
-	}
 	if order, err := readLockOrder(root.Prog); err != nil {
 		issues = append(issues, err.Error())
 	} else if len(order.before)+len(order.by) > 0 {
 		a.lockOrder = order
 		a.holders = true
 	}
+	declared := typeInvariants(root.Prog)
+	a.typeInvariants = map[types.Type]*ssa.Function{}
 	// A method can be the first to call recover, and recovered values need
-	// tables that bring in more methods. Repeat until nothing is new.
+	// tables that bring in more methods. Methods and invariants can also
+	// allocate more types with invariants. Repeat until nothing is new.
 	for functions, tables := 0, 0; functions < len(a.functions) || tables < len(a.tables); {
 		functions, tables = len(a.functions), len(a.tables)
 		if a.recovers {
 			a.recoverTables(root.Prog)
 		}
 		issues = append(issues, a.resolveMethods(root, visit)...)
+		if len(declared) > len(a.typeInvariants) {
+			held := a.heldTypes(root)
+			for t, fn := range declared {
+				if held[types.Unalias(t)] {
+					a.typeInvariants[t] = fn
+					visit(fn, nil)
+				}
+			}
+		}
 	}
 	for _, key := range cfg.Yield {
 		if !used[key] {
@@ -380,6 +388,62 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		return a, fmt.Errorf("model: %s", strings.Join(slices.Compact(issues), "\n"))
 	}
 	return a, nil
+}
+
+// heldTypes returns the types of the objects that the analyzed functions,
+// the globals they use and the input of root can hold, including fields and
+// elements stored by value. Only instructions that allocate create objects.
+// Types that are named, or pointed to by a value the code only reads, are
+// left out, because no such object exists.
+func (a *analysis) heldTypes(root *ssa.Function) map[types.Type]bool {
+	held := map[types.Type]bool{}
+	var add func(types.Type)
+	add = func(t types.Type) {
+		t = types.Unalias(t)
+		if held[t] {
+			return
+		}
+		held[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			for f := range u.Fields() {
+				add(f.Type())
+			}
+		case *types.Array:
+			add(u.Elem())
+		}
+	}
+	object := func(t types.Type) {
+		switch u := t.Underlying().(type) {
+		case *types.Pointer:
+			add(u.Elem())
+		case *types.Slice:
+			add(u.Elem())
+		}
+	}
+	for _, param := range root.Params {
+		add(param.Type())
+		object(param.Type())
+	}
+	for _, init := range a.globals {
+		object(init.global.Type())
+	}
+	for _, fn := range a.functions {
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				switch x := ins.(type) {
+				case *ssa.Alloc, *ssa.MakeSlice:
+					object(ins.(ssa.Value).Type())
+				case *ssa.Call:
+					// Both allocate elements of the slice they return.
+					if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "append" || intrinsic(x.Call.StaticCallee()) == "slices.Grow" {
+						object(x.Type())
+					}
+				}
+			}
+		}
+	}
+	return held
 }
 
 // recoverTables creates the dispatch tables of the values recover can
