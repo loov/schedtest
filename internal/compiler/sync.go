@@ -44,8 +44,9 @@ type locker struct {
 }
 
 // bindConds finds each condition's locker from assignments such as
-// c.L = &w.mu or c.L = w.rw.RLocker() anywhere in the package. A condition
-// without one uses the world's only sync.Mutex.
+// c.L = &w.mu, c.L = w.rw.RLocker() or c = sync.Cond{L: &w.mu} anywhere in
+// the package. A condition without one uses the world's only sync.Mutex,
+// so it fails for code that may set L in a way it cannot follow.
 func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[string]locker {
 	fields := map[*types.Var]bool{}
 	for f := range st.Fields() {
@@ -63,15 +64,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		return v.Name()
 	}
 	bound := map[string]locker{}
-	p.assignments(func(as *ast.AssignStmt, lhs, rhs ast.Expr) {
-		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "L" {
-			return
-		}
-		cond := field(sel.X, "sync.Cond")
-		if cond == "" {
-			return
-		}
+	bind := func(n ast.Node, cond string, rhs ast.Expr) {
 		var l locker
 		switch rhs := ast.Unparen(rhs).(type) {
 		case *ast.UnaryExpr:
@@ -87,15 +80,88 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 			}
 		}
 		if l.field == "" {
-			p.fail(as, cond+".L must be a mutex field of the same world")
+			p.fail(n, cond+".L must be a mutex field of the same world")
 		}
 		if old, ok := bound[cond]; ok && old != l {
-			p.fail(as, cond+".L is bound to two lockers")
+			p.fail(n, cond+".L is bound to two lockers")
 		}
 		bound[cond] = l
+	}
+	// set binds a condition field that receives a whole value.
+	set := func(n ast.Node, cond string, value ast.Expr) {
+		lit, ok := ast.Unparen(value).(*ast.CompositeLit)
+		if !ok {
+			p.fail(n, "assign "+cond+".L directly; cannot tell which mutex this value uses")
+		}
+		for _, elt := range lit.Elts {
+			if kv, ok := elt.(*ast.KeyValueExpr); ok {
+				if key, ok := kv.Key.(*ast.Ident); ok && key.Name == "L" {
+					bind(kv, cond, kv.Value)
+				}
+			}
+		}
+	}
+	isCond := func(t types.Type) bool { return t != nil && types.Unalias(t).String() == "sync.Cond" }
+	var indirect ast.Node // sets L through a pointer
+	p.assignments(func(as *ast.AssignStmt, lhs, rhs ast.Expr) {
+		if cond := field(lhs, "sync.Cond"); cond != "" {
+			set(as, cond, rhs)
+			return
+		}
+		if star, ok := ast.Unparen(lhs).(*ast.StarExpr); ok && isCond(p.info.TypeOf(star)) {
+			indirect = as
+		}
+		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "L" {
+			return
+		}
+		if cond := field(sel.X, "sync.Cond"); cond != "" {
+			bind(as, cond, rhs)
+			return
+		}
+		_, star := ast.Unparen(sel.X).(*ast.StarExpr)
+		ptr, ok := types.Unalias(p.info.TypeOf(sel.X)).(*types.Pointer)
+		if star && isCond(p.info.TypeOf(sel.X)) || ok && isCond(ptr.Elem()) {
+			indirect = as
+		}
 	})
+	addressed := map[string]ast.Node{}
+	for _, file := range p.files {
+		if p.generated[file] {
+			continue
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.UnaryExpr:
+				if cond := field(n.X, "sync.Cond"); n.Op == token.AND && cond != "" {
+					addressed[cond] = n
+				}
+			case *ast.CompositeLit:
+				if t := p.info.TypeOf(n); t == nil || t.Underlying() != st {
+					break
+				}
+				for i, elt := range n.Elts {
+					v := st.Field(i)
+					if kv, ok := elt.(*ast.KeyValueExpr); ok {
+						v, _ = p.info.Uses[kv.Key.(*ast.Ident)].(*types.Var)
+						elt = kv.Value
+					}
+					if fields[v] && isCond(v.Type()) {
+						set(elt, v.Name(), elt)
+					}
+				}
+			}
+			return true
+		})
+	}
 	for f := range st.Fields() {
-		if types.Unalias(f.Type()).String() != "sync.Cond" || bound[f.Name()].field != "" {
+		if !isCond(f.Type()) {
+			continue
+		}
+		if n := addressed[f.Name()]; n != nil && (indirect != nil || bound[f.Name()].field == "") {
+			p.fail(n, "assign "+f.Name()+".L directly; a pointer to the condition may set another mutex")
+		}
+		if bound[f.Name()].field != "" {
 			continue
 		}
 		if mutexes != 1 {

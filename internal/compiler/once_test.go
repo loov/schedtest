@@ -107,6 +107,7 @@ func TestRejectOnceFunc(t *testing.T) {
 	for _, tt := range []struct{ decl, want string }{
 		{"type World struct{ f func() }\nfunc (w *World) bind(f func()) { w.f = sync.OnceFunc(f) }", "OnceFunc needs a function literal or a method of the world"},
 		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}); w.f = sync.OnceFunc(func(){}) }", "f is assigned two OnceFuncs"},
+		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\nfunc (w *World) reset() { w.f = func(){} }", "f is assigned a OnceFunc and another function"},
 		{"type World struct{ f func() error }\nfunc (w *World) bind() { w.f = sync.OnceValue(func() error { return nil }) }", "OnceValue results must be int, bool or string values"},
 		{"type World struct{ mu sync.Mutex; f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.slow) }\nfunc (w *World) slow() { w.mu.Lock(); w.Count++; w.mu.Unlock() }", "OnceFunc must finish within one step"},
 		{"type World struct{ f func() (int, bool); Count int }\nfunc (w *World) bind() { w.f = sync.OnceValues(w.both) }\nfunc (w *World) both() (int, bool) { return w.pair() }\nfunc (w *World) pair() (int, bool) { return 3, true }", "return each OnceValues result as its own expression"},

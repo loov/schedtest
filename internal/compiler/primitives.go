@@ -127,18 +127,24 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		fields[f] = true
 	}
 	bound := map[string]onceFunc{}
+	other := map[string]ast.Node{} // assignments of another function
 	p.assignments(func(as *ast.AssignStmt, lhs, rhs ast.Expr) {
 		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
 		if !ok {
 			return
 		}
 		v, _ := p.info.Uses[sel.Sel].(*types.Var)
+		if !fields[v] {
+			return
+		}
 		call, ok := ast.Unparen(rhs).(*ast.CallExpr)
-		if !fields[v] || !ok || len(call.Args) != 1 {
+		if !ok || len(call.Args) != 1 {
+			other[v.Name()] = as
 			return
 		}
 		fn, ok := callee(p.info, call.Fun)
 		if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "sync" || !strings.HasPrefix(fn.Name(), "Once") {
+			other[v.Name()] = as
 			return
 		}
 		b := onceFunc{fn: ast.Unparen(call.Args[0]), results: v.Type().Underlying().(*types.Signature).Results().Len()}
@@ -162,6 +168,11 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		}
 		bound[v.Name()] = b
 	})
+	for name := range bound {
+		if as := other[name]; as != nil {
+			p.fail(as, name+" is assigned a OnceFunc and another function")
+		}
+	}
 	return bound
 }
 
