@@ -3,12 +3,14 @@ package modeltest
 import (
 	"context"
 	"errors"
+	"io"
 	"math"
 	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -52,6 +54,21 @@ func panicProgram(a *schedtest.Actor, want string, f func()) {
 }
 
 const nilText = "runtime runtime error: invalid memory address or nil pointer dereference"
+
+// multiError has an uncomparable type, so errors.Is never compares it.
+type multiError []error
+
+func (multiError) Error() string { return "multi" }
+
+type unwrapMulti []error
+
+func (unwrapMulti) Error() string     { return "multi" }
+func (m unwrapMulti) Unwrap() []error { return m }
+
+type wrapError struct{ err error }
+
+func (e *wrapError) Error() string { return "wrapped" }
+func (e *wrapError) Unwrap() error { return e.err }
 
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
@@ -453,6 +470,28 @@ func TestGoBehavior(t *testing.T) {
 				}
 				if d, ok := context.Background().Deadline(); ok || !d.IsZero() {
 					a.Fatal("unexpected deadline")
+				}
+			})
+		}},
+		{name: "errors.Is with an uncomparable target", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var target error = multiError{}
+				if errors.Is(target, target) || errors.Is(&wrapError{target}, target) {
+					a.Fatal("matched an uncomparable error")
+				}
+				target = unwrapMulti{io.EOF}
+				if errors.Is(target, target) || !errors.Is(target, io.EOF) {
+					a.Fatal("matched an uncomparable error")
+				}
+			})
+		}},
+		{name: "errors.Is of an errno and another error", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if errors.Is(syscall.EINVAL, io.EOF) || errors.Is(&wrapError{syscall.EINVAL}, io.EOF) || errors.Is(syscall.EINVAL, errors.New("x")) {
+					a.Fatal("EINVAL matches")
+				}
+				if !errors.Is(&wrapError{syscall.EINVAL}, syscall.EINVAL) || errors.Is(&wrapError{syscall.EINVAL}, syscall.EPIPE) {
+					a.Fatal("wrong errno")
 				}
 			})
 		}},

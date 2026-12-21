@@ -93,8 +93,8 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 		recv = ptr.Elem()
 	}
 	if special(recv) == "syscall.Errno" {
-		// Only Error runs. The errors copies in libmodel treat an
-		// Errno as a built-in error and never call its Is.
+		// Only Error runs. sameError covers Is, and the errors copies in
+		// libmodel treat an Errno as a built-in error otherwise.
 		return ""
 	}
 	if target == nil || len(target.Blocks) == 0 {

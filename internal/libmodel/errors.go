@@ -4,9 +4,9 @@ import "errors"
 
 // The interpreter runs errors.Is, As and Unwrap itself until an error in
 // the tree has its own Is, As or Unwrap method. It then runs these copies
-// of the Go versions, which call those methods. errorChildren and
-// assignError stand in for the parts the interpreter keeps for its own
-// error values.
+// of the Go versions, which call those methods. errorChildren,
+// assignError and sameError stand in for the parts the interpreter keeps
+// for its own error values.
 
 // errorChildren reports whether err is an error value of the interpreter,
 // such as one from errors.New, fmt.Errorf or errors.Join, and returns the
@@ -16,6 +16,10 @@ func errorChildren(err error) ([]error, bool) { return nil, false }
 // assignError stores err in *target and reports whether the dynamic type
 // of err fits the pointer's element type, as errors.As does.
 func assignError(err error, target any) bool { return false }
+
+// sameError reports whether err equals a comparable target or is a
+// syscall.Errno that matches it.
+func sameError(err, target error) bool { return false }
 
 // Is runs in place of errors.Is.
 func Is(err, target error) bool {
@@ -27,7 +31,7 @@ func Is(err, target error) bool {
 
 func is(err, target error) bool {
 	for {
-		if err == target {
+		if sameError(err, target) {
 			return true
 		}
 		if children, builtin := errorChildren(err); builtin {
