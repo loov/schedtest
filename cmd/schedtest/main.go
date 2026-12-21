@@ -26,6 +26,7 @@ import (
 	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/compiler"
 	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/proctree"
 )
 
 const usage = `usage: schedtest command [flags] [package or file] [-- go test flags]
@@ -294,7 +295,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	result := runTree(cmd)
+	result := proctree.Run(cmd)
 	if mode == "profile" && ctx.Err() == nil {
 		// A failed build writes no profile to summarize.
 		if _, err := os.Stat(c.cpu); err == nil {

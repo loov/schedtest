@@ -1,6 +1,6 @@
 //go:build unix
 
-package main
+package proctree
 
 import (
 	"os"
@@ -9,13 +9,12 @@ import (
 	"syscall"
 )
 
-// runTree runs cmd in its own process group and interrupts the whole group
-// when the context of cmd ends. The go command does not pass a signal on,
-// so its test binary would keep running.
+// run runs cmd in its own process group and interrupts the whole group
+// when the context of cmd ends.
 //
-// The group runs in the background of the terminal, so a test that reads
-// from /dev/tty hangs.
-func runTree(cmd *exec.Cmd) error {
+// The group runs in the background of the terminal, so a process in it that
+// reads from /dev/tty hangs.
+func run(cmd *exec.Cmd) error {
 	canceled := false
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -23,7 +22,7 @@ func runTree(cmd *exec.Cmd) error {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
 	}
 	// Keys in the terminal do not reach the group either. Pass on Ctrl-\,
-	// which prints the goroutines of a test that hangs, and Ctrl-Z with the
+	// which makes a Go program print its goroutines, and Ctrl-Z with the
 	// SIGCONT that ends it.
 	keys := make(chan os.Signal, 4)
 	for _, sig := range []os.Signal{syscall.SIGQUIT, syscall.SIGTSTP, syscall.SIGCONT} {
