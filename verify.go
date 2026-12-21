@@ -56,9 +56,6 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 			result, failure = st, err
 		}
 		// A configuration error is not a disagreement with the reference.
-		if _, ok := find[laneError](err); ok {
-			return err
-		}
 		if _, ok := find[*planError](err); ok {
 			return err
 		}

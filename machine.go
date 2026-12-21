@@ -359,9 +359,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if _, ok := find[*planError](err); ok {
 		return x.stats, err
 	}
-	if e, ok := find[laneError](err); ok {
-		return x.stats, e
-	}
 	if err != nil {
 		if route == nil && !x.tracing {
 			x.finish()
