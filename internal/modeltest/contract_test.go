@@ -883,3 +883,88 @@ func TestContractSharedMemory(t *testing.T) {
 
 //schedtest:requires t.n == t.n
 func (t *tally) same() {}
+
+type parking struct {
+	mu   sync.Mutex
+	cond *sync.Cond
+	open bool
+}
+
+// enter waits for release.
+func (p *parking) enter() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for !p.open {
+		p.cond.Wait()
+	}
+}
+
+// release opens the gate and expects want actors to wait at it.
+//
+//schedtest:requires p.cond.Waiters() == want
+//schedtest:ensures p.cond.Waiters() == 0
+func (p *parking) release(want int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.open = true
+	p.cond.Broadcast()
+}
+
+// TestWaiters counts actors parked in Wait.
+func TestWaiters(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		p := &parking{}
+		p.cond = sync.NewCond(&p.mu)
+		s.Go("a", func(*schedtest.Actor) { p.enter() })
+		s.Go("b", func(*schedtest.Actor) { p.enter() })
+		s.Go("release", func(a *schedtest.Actor) { p.release(s.Waiters(p.cond)) })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		p := &parking{}
+		p.cond = sync.NewCond(&p.mu)
+		s.Go("a", func(*schedtest.Actor) { p.enter() })
+		s.Go("release", func(*schedtest.Actor) { p.release(0) })
+	}, "parking.release requires p.cond.Waiters() == want, called from")
+}
+
+type pile[T any] struct {
+	mu    sync.Mutex
+	items []T
+}
+
+//schedtest:ensures ok || p.capacity() == 0
+func (p *pile[T]) add(v T) (ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.items = append(p.items, v)
+	//schedtest:assert len(p.items) == old(len(p.items))+1 && p.mu.Held()
+	return true
+}
+
+func (p *pile[T]) capacity() int { return 4 }
+
+//schedtest:requires n >= 0
+//schedtest:ensures len(out) == n && n == old(n)
+func repeat[T any](v T, n int) (out []T) {
+	for range n % 3 {
+		out = append(out, v)
+	}
+	return out
+}
+
+// TestContractGeneric checks contracts on a generic function and on a
+// method of a generic type.
+func TestContractGeneric(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		var numbers pile[int]
+		var names pile[string]
+		s.Go("a", func(*schedtest.Actor) { numbers.add(1); names.add("a") })
+		s.Go("b", func(*schedtest.Actor) { numbers.add(2); repeat("b", 2) })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { repeat("a", 3) })
+	}, "repeat ensures len(out) == n && n == old(n)")
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { repeat(1, -1) })
+	}, "repeat requires n >= 0, called from contract_test.go")
+}
