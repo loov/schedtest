@@ -94,7 +94,7 @@ func addTime(t, d int64) int64 {
 	if t >= timeSplit && d > 0 && sum < t {
 		return math.MaxInt64
 	}
-	if t < timeSplit != (sum < timeSplit) || d < 0 && sum > t {
+	if t < timeSplit != (sum < timeSplit) || d < 0 && sum > t || d > 0 && sum < t {
 		panic(limitation("time.Time.Add leaves the years the model can represent"))
 	}
 	return sum
