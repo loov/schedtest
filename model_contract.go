@@ -968,7 +968,7 @@ func (c *contracts) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 		case *ast.FuncLit:
 			return called[n]
 		case *ast.SelectorExpr:
-			if unlock == nil && (n.Sel.Name == "Unlock" || n.Sel.Name == "RUnlock") {
+			if _, method := c.lockMethod(n); unlock == nil && (method == "Unlock" || method == "RUnlock") {
 				unlock = n
 			}
 		}

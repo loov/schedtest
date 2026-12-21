@@ -609,6 +609,9 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		{meter + slashes + "schedtest:ensures old(m.limit) == m.limit && !m.mu.Held()\n" + inc, ""},
 		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.mu.Lock()\n\tdefer func() { m.mu.Unlock() }()\n\tm.n++\n}\n", "ensures reads m.n after inc releases the lock"},
 		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.n++\n\tgo func() { m.mu.Lock(); m.mu.Unlock() }()\n}\n", ""},
+		// Only a method that can release a lock counts, whatever its name.
+		{meter + "type page struct{}\nfunc (page) Unlock(id int) {}\n" + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc() {\n\tm.n++\n\tpage{}.Unlock(1)\n}\n", ""},
+		{meter + slashes + "schedtest:ensures m.n > 0\nfunc (m *meter) inc(l *turnstile) {\n\tl.Lock()\n\tm.n++\n\tl.Unlock()\n}\n", "ensures reads m.n after inc releases the lock"},
 		// Only the outer struct has a mutex.
 		{shop + slashes + "schedtest:ensures s.till.coins > 0\n" + sell, "ensures reads s.till.coins after sell"},
 		{shop + slashes + "schedtest:ensures s.shelf[0].left >= 0\n" + sell, "ensures reads s.shelf[0].left after sell"},
