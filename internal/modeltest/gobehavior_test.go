@@ -71,16 +71,24 @@ type wrapError struct{ err error }
 func (e *wrapError) Error() string { return "wrapped" }
 func (e *wrapError) Unwrap() error { return e.err }
 
+type formatError struct{}
+
+func (formatError) Error() string { return "error" }
+
+func (formatError) Format(s fmt.State, verb rune) { io.WriteString(s, "formatted") }
+
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
 // Go's behavior itself and calls Fatal when it sees anything else, so
 // the native run also shows that the check describes Go. A program with
-// want must fail with that text on both runners.
+// want must fail with that text on both runners. The interpreter may
+// refuse a program it would get wrong, which limited records.
 func TestGoBehavior(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		want  string
-		setup func(*schedtest.Scenario)
+		name    string
+		want    string
+		limited bool // the interpreter rejects the program
+		setup   func(*schedtest.Scenario)
 	}{
 		{name: "defer close of closed channel", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
@@ -523,6 +531,32 @@ func TestGoBehavior(t *testing.T) {
 				}
 			})
 		}},
+		{name: "fmt prefers a Format method", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if got := fmt.Sprintf("%v", formatError{}); got != "formatted" {
+					a.Fatal(got)
+				}
+			})
+		}},
+		{name: "fmt catches the panic of a nil error", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var err *wrapError
+				if got := fmt.Sprintf("%v", error(err)); got != "wrapped" {
+					a.Fatal(got)
+				}
+				var nilValue *valueError
+				if got := fmt.Sprintf("%v", error(nilValue)); got != "<nil>" {
+					a.Fatal(got)
+				}
+			})
+		}},
+		{name: "custom error without a verb", limited: true, setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				if got := fmt.Sprintf([]string{"x"}[0], valueError{"y"}); got != "x%!(EXTRA modeltest.valueError=y)" {
+					a.Fatal(got)
+				}
+			})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			check := func(runner string, err error) {
@@ -545,6 +579,12 @@ func TestGoBehavior(t *testing.T) {
 			}()
 			select {
 			case err := <-done:
+				if tc.limited {
+					if !errors.As(err, new(schedtest.Limitation)) {
+						t.Errorf("want a limitation, got %v", err)
+					}
+					return
+				}
 				check("interpreted", err)
 			case <-time.After(time.Minute):
 				t.Fatal("the interpreter hangs")

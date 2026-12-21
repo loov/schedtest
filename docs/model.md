@@ -223,8 +223,11 @@ execute.
   `Errorf` format strings, booleans, integers, nil and modeled errors.
   `Sprintf`, `Sprintln` and `Errorf` call the `Error` method of a custom
   error with `%v`, `%s`, `%q`, `%x`, `%X` or `%w`. Other operands with
-  methods such as `String`, custom errors in `Sprint`, the verbs `%T`,
-  `%p` and `%#v`, and explicit operand indexes fail as limitations.
+  methods such as `String`, custom errors in `Sprint`, custom errors
+  with a `Format` method, nil pointers to custom errors, the verbs `%T`,
+  `%p` and `%#v`, and explicit operand indexes fail as limitations. So
+  does a verb that does not fit an operand of a named type, because fmt
+  prints the type's name.
   `errors.Is`, `As`, `AsType` and `Unwrap` call the `Is`, `As` and
   `Unwrap` methods of custom errors in the tree. Failure messages and
   the text of `errors.Join` do not call the `Error` method of a custom
@@ -249,7 +252,9 @@ The model supports `strconv.Itoa`, `strconv.FormatBool` and the
 booleans, such as `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`,
 `Fields` and `Join`. Functions that take a callback or a rune, such as
 `Map` and `IndexRune`, are unsupported. A `syscall.Errno` works as an
-error, with its `Error` text, `errors.Is` and `errors.As`.
+error, with its `Error` text, `errors.Is` and `errors.As`. `errors.Is`
+matches it with `os.ErrPermission`, `os.ErrExist`, `os.ErrNotExist` and
+`errors.ErrUnsupported`, which must be listed in `ModelConfig.Sentinels`.
 A deferred function can `recover` a value passed to `panic`. The
 function that deferred it then returns normally, and `sync.Once.Do`,
 `OnceFunc`, `OnceValue` and `OnceValues` treat a panicking callback as
