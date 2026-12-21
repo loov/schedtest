@@ -20,29 +20,31 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"testing"
 	"time"
 )
 
 // Build describes the go command whose view of the source a tool needs.
-// The zero Build follows the environment, and in a test binary also the
-// flags the binary was built with.
+// The zero Build follows the environment and, unless Installed is set, the
+// flags this binary was built with.
 type Build struct {
 	Context context.Context // stops go list, or nil
 	Flags   []string        // go build flags, such as -tags=integration
 }
+
+// Installed marks a command that was built on its own, such as schedgen. It
+// must not impose the settings it was built with on the user's package. Any
+// other binary contains the scenarios it compiles, so the interpreter has to
+// select the files that were built into it. A command sets this in main.
+var Installed bool
 
 // OverlayEnv names a go build overlay for the interpreter in a test binary.
 // The schedtest command sets it when the binary contains generated files
 // that are not on disk.
 const OverlayEnv = "SCHEDTEST_OVERLAY"
 
-// flags returns the build flags for go list. A test binary adds the
-// settings it was built with, so that the interpreter selects the files
-// that were compiled into the test. An installed tool was built on its own
-// and must not impose its settings on the user's package.
+// flags returns the build flags for go list.
 func (b Build) flags() []string {
-	if !testing.Testing() {
+	if Installed {
 		return b.Flags
 	}
 	flags := flagsFrom(settings())
@@ -268,14 +270,15 @@ func (b Build) goList(dir string, args ...string) ([]byte, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	env := os.Environ()
-	if testing.Testing() {
-		env = append(env, envFrom(settings())...)
-	}
 	cmd := exec.CommandContext(ctx, "go", slices.Concat([]string{"list"}, b.flags(), args)...)
 	cmd.WaitDelay = time.Second // for compilers that keep the output open
 	cmd.Dir = dir
-	cmd.Env = env
+	// Environ sets PWD to dir. Without it go list resolves symlinks in the
+	// directory and reports other paths than the compiler recorded.
+	cmd.Env = cmd.Environ()
+	if !Installed {
+		cmd.Env = append(cmd.Env, envFrom(settings())...)
+	}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, err := cmd.Output()

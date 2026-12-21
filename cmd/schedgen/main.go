@@ -13,11 +13,13 @@ import (
 	"path/filepath"
 
 	"github.com/loov/schedtest/internal/compiler"
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // main generates a test file or explains which declarations prevent
 // generation.
 func main() {
+	gosource.Installed = true
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

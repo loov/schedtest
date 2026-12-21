@@ -70,6 +70,7 @@ func usageError(format string, args ...any) error {
 
 // main prints a command failure to standard error and exits with its status.
 func main() {
+	gosource.Installed = true
 	err := run(os.Args[1:])
 	if e, ok := errors.AsType[*exitError](err); err != nil && !(ok && e.err == nil) {
 		fmt.Fprintln(os.Stderr, err)
