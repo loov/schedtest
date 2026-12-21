@@ -562,6 +562,9 @@ func (v *Executor) park(label string, n int) bool {
 		panic("scheduling point outside actor: " + label)
 	}
 	if v.resuming {
+		if label != v.resumes {
+			panic(limitation("internal error: " + label + " resumed from " + v.resumes))
+		}
 		v.resuming = false
 		return false
 	}
@@ -1247,7 +1250,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.note("wait", a[0])
 		v.t.cond = a[0]
 	case "libmodel.condPark":
-		if v.t.cond != 0 && v.park(condPark, 1) {
+		// A notification clears cond before the actor resumes here.
+		if (v.t.cond != 0 || v.resuming) && v.park(condPark, 1) {
 			return true
 		}
 	default:

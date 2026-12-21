@@ -35,6 +35,7 @@ type Executor struct {
 	// acted reports that the step has already done something another actor
 	// can observe through synchronization, see gap.
 	acted   bool
+	resumes string // the gate the actor resumes from, see park
 	variant int64
 	result  int64
 	// contract is the heap size where the running contract started, or
