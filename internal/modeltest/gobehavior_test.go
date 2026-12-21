@@ -55,6 +55,8 @@ func panicProgram(a *schedtest.Actor, want string, f func()) {
 	}
 }
 
+type boxOf[T any] struct{ xs []T }
+
 const nilText = "runtime runtime error: invalid memory address or nil pointer dereference"
 
 // multiError has an uncomparable type, so errors.Is never compares it.
@@ -153,6 +155,84 @@ func TestGoBehavior(t *testing.T) {
 				panicProgram(a, bounds+"[:-1:]", func() { _ = arr[:neg:3] })
 				panicProgram(a, bounds+"[-1::]", func() { _ = arr[neg:2:3] })
 				panicProgram(a, bounds+"[5:2:]", func() { _ = arr[five:2:3] })
+			})
+		}},
+		{name: "type names in panics", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				type local struct{}
+				uncomparable := func(want string, x any) {
+					panicProgram(a, "runtime runtime error: comparing uncomparable type "+want, func() { _ = x == x })
+				}
+				uncomparable("[]interface {}", []any{1})
+				uncomparable("[]uint8", []byte{1})
+				uncomparable("[]error", []error{nil})
+				uncomparable("map[string]interface {}", map[string]any{})
+				uncomparable("[2][]int32", [2][]rune{})
+				uncomparable("struct { a int; b []int }", struct {
+					a int
+					b []int
+				}{})
+				uncomparable("struct { modeltest.multiError; N int \"k:\\\"v\\\"\" }", struct {
+					multiError
+					N int `k:"v"`
+				}{})
+				uncomparable("func()", func() {})
+				uncomparable("func(int, ...string) (bool, error)", func(int, ...string) (bool, error) { return false, nil })
+				uncomparable("[]func(modeltest.grade) *modeltest.point", []func(grade) *point{})
+				uncomparable("[]chan (<-chan int)", []chan (<-chan int){})
+				uncomparable("[]<-chan chan<- int", []<-chan chan<- int{})
+				uncomparable("[]struct {}", []struct{}{})
+				uncomparable("[]interface { Error() string; Unwrap() error }", []interface {
+					Unwrap() error
+					Error() string
+				}{})
+				uncomparable("[]interface { modeltest.stop() }", []interface{ stop() }{})
+				uncomparable("modeltest.multiError", multiError{})
+				uncomparable("modeltest.boxOf[int]", boxOf[int]{})
+				uncomparable("modeltest.boxOf[github.com/loov/schedtest/internal/modeltest.point]", boxOf[point]{})
+				uncomparable("modeltest.boxOf[[]interface {}]", boxOf[[]any]{})
+
+				const conversion = "runtime interface conversion: "
+				asserts := func(want string, x any) {
+					panicProgram(a, conversion+"interface {} is "+want+", not modeltest.valueError", func() { _ = x.(valueError) })
+				}
+				asserts("*errors.errorString", errors.New("x"))
+				asserts("*errors.errorString", io.EOF)
+				asserts("*errors.errorString", fmt.Errorf("x"))
+				asserts("*fmt.wrapError", fmt.Errorf("%w", io.EOF))
+				asserts("*errors.joinError", errors.Join(io.EOF))
+				asserts("*errors.errorString", context.Canceled)
+				asserts("context.deadlineExceededError", context.DeadlineExceeded)
+				asserts("syscall.Errno", syscall.EINVAL)
+				asserts("[]interface {}", []any{})
+				panicProgram(a, conversion+"error is *errors.errorString, not modeltest.valueError", func() { _ = errors.New("x").(valueError) })
+				panicProgram(a, conversion+"interface {} is nil, not modeltest.valueError", func() { var x any; _ = x.(valueError) })
+				panicProgram(a, conversion+"*errors.errorString is not modeltest.stopper: missing method stop", func() {
+					var x any = errors.New("x")
+					_ = x.(stopper)
+				})
+				panicProgram(a, conversion+"interface {} is modeltest.local, not modeltest.local (types from different scopes)", func() {
+					var x any = local{}
+					func() {
+						type local struct{ x int }
+						_ = x.(local)
+					}()
+				})
+
+				background := context.Background()
+				canceled, cancel := context.WithCancel(background)
+				defer cancel()
+				timed, stop := context.WithTimeout(background, time.Hour)
+				defer stop()
+				child, stopChild := context.WithCancel(timed)
+				defer stopChild()
+				asserts("context.backgroundCtx", background)
+				asserts("context.todoCtx", context.TODO())
+				asserts("*context.cancelCtx", canceled)
+				asserts("*context.timerCtx", timed)
+				asserts("*context.cancelCtx", child)
+				asserts("*context.valueCtx", context.WithValue(timed, grade(1), 1))
+				asserts("context.withoutCancelCtx", context.WithoutCancel(timed))
 			})
 		}},
 		{name: "defer close of nil channel", setup: func(s *schedtest.Scenario) {
