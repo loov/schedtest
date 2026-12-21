@@ -880,7 +880,10 @@ func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 
 // findTypeChecks lists the values with invariants in the memory that setup
 // allocated, including values nested in the fields and elements of other
-// values. Values that actors allocate later are not checked.
+// values. Values that actors allocate later are not checked. Setup memory is
+// never collected, so the list also has objects that setup dropped. Leaving
+// them out would take a trace of every root, and a missed root would drop
+// a check without notice.
 func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCheck {
 	if len(invariants) == 0 {
 		return nil
