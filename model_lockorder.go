@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/loov/schedtest/internal/contract"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -41,7 +42,7 @@ type lockKey struct{ field, site string }
 type contractViolation string
 
 // readLockOrder collects the declared lock order from the functions the
-// contract rewrite generated, see contracts.lockOrder. It reports a
+// contract rewrite generated, see package contract. It reports a
 // declared order that contradicts itself. It visits the functions in name
 // order, so an order declared twice keeps the same site.
 func readLockOrder(prog *ssa.Program) (lockOrder, error) {
@@ -205,10 +206,7 @@ func (v *Executor) lockSite() string {
 	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
 }
 
-// className names a type for its lock classes.
-func className(t *types.Named) string { return t.Obj().Pkg().Path() + "." + t.Obj().Name() }
-
-// typeName caches className, which every lock operation looks up.
+// typeName caches contract.ClassName, which every lock operation looks up.
 func (p *program) typeName(t *types.Named) string {
 	if name, ok := p.typeNames[t]; ok {
 		return name
@@ -216,7 +214,7 @@ func (p *program) typeName(t *types.Named) string {
 	if p.typeNames == nil {
 		p.typeNames = make(map[*types.Named]string)
 	}
-	name := className(t)
+	name := contract.ClassName(t)
 	p.typeNames[t] = name
 	return name
 }
