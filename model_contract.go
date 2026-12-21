@@ -181,9 +181,11 @@ func (c *contracts) rewrite(file *ast.File, src []byte) ([]byte, error) {
 		c.count++
 		fmt.Fprintf(&r.appended, "\nfunc schedtest_lockorder%d() {\n%s}\n", c.count, orders.String())
 	}
-	slices.SortFunc(r.inserts, func(a, b insertion) int { return b.offset - a.offset })
+	// Insertions at one offset keep the order they were added in, so
+	// requires runs before an assert saves its old values on entry.
+	slices.SortStableFunc(r.inserts, func(a, b insertion) int { return a.offset - b.offset })
 	out := slices.Clone(src)
-	for _, in := range r.inserts {
+	for _, in := range slices.Backward(r.inserts) {
 		out = slices.Replace(out, in.offset, in.offset+in.cut, []byte(in.text)...)
 	}
 	if !c.stubs {

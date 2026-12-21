@@ -370,6 +370,27 @@ func TestOld(t *testing.T) {
 	}
 }
 
+//schedtest:requires q != nil
+//schedtest:ensures q == nil || old(q.limit) == q.limit
+func (q *boundedQueue) grow(v int) {
+	q.items = append(q.items, v)
+	//schedtest:assert len(q.items) == old(len(q.items))+1 && old(q.limit) == q.limit
+}
+
+// TestOldAfterRequires checks requires before it saves old values on entry,
+// so a nil argument blames the caller.
+func TestOldAfterRequires(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) {
+			var q *boundedQueue
+			q.grow(1)
+		})
+	}, "requires failed at contract_test.go:")
+	checkRun(t, func(s *schedtest.Scenario) {
+		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).grow(1) })
+	}, "")
+}
+
 // TestOldLoadErrors checks the old values the loader rejects.
 func TestOldLoadErrors(t *testing.T) {
 	src, err := os.ReadFile("contract_test.go")
