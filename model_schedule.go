@@ -30,7 +30,7 @@ func (s *image) expire() {
 			if s.load(ch+2) == 0 {
 				v := Executor{image: s}
 				v.Store(ch+2, 1)
-				v.Store(ch+3, tm.due)
+				v.Store(ch+3, timeAt(tm.due))
 			}
 			if tm.period == 0 {
 				tm.due = 0
@@ -71,6 +71,52 @@ func (s *image) deadline(d int64) int64 {
 	return s.now + d
 }
 
+// A time.Time word counts nanoseconds, and zero is Go's zero Time. The
+// model starts its clock two thousand years later than that, as the native
+// runner does, which an int64 cannot span. Words from timeSplit on are
+// clock readings, with timeEpoch at clock zero, and words below it lie
+// that far from the zero Time. Words order as the times do, and the
+// search never sees two words for one time.
+const (
+	timeSplit = 1 << 58 // nine years
+	timeEpoch = 1 << 59
+)
+
+// timeAt returns the Time word of a clock reading.
+func timeAt(clock int64) int64 {
+	return min(clock, math.MaxInt64-timeEpoch) + timeEpoch
+}
+
+// addTime models Time.Add. A result past the end of the clock becomes the
+// last Time, which stands for never.
+func addTime(t, d int64) int64 {
+	sum := t + d
+	if t >= timeSplit && d > 0 && sum < t {
+		return math.MaxInt64
+	}
+	if t < timeSplit != (sum < timeSplit) || d < 0 && sum > t {
+		panic(limitation("time.Time.Add leaves the years the model can represent"))
+	}
+	return sum
+}
+
+// subTime models Time.Sub, which caps a difference that a Duration cannot
+// hold.
+func subTime(t, u int64) int64 {
+	switch d := t - u; {
+	case t == u:
+		return 0
+	case u < timeSplit && t >= timeSplit || t > u && (d < 0 || t == math.MaxInt64):
+		return math.MaxInt64
+	case t < timeSplit && u >= timeSplit || t < u && d > 0:
+		return math.MinInt64
+	case u == math.MaxInt64:
+		return -math.MaxInt64
+	default:
+		return d
+	}
+}
+
 // clock implements time package calls against the scenario's logical clock.
 func (v *Executor) clock(name string, args []int64) int64 {
 	if v.tracking != nil {
@@ -83,11 +129,11 @@ func (v *Executor) clock(name string, args []int64) int64 {
 	}
 	switch name {
 	case "time.Now":
-		return v.now
+		return timeAt(v.now)
 	case "time.Since":
-		return v.now - args[0]
+		return subTime(timeAt(v.now), args[0])
 	case "time.Until":
-		return args[0] - v.now
+		return subTime(args[0], timeAt(v.now))
 	case "time.Time.IsZero":
 		return boolWord(args[0] == 0)
 	case "time.After", "time.Tick", "time.NewTimer", "time.NewTicker":
@@ -145,8 +191,8 @@ func (s *image) delay() time.Duration {
 	if s.contextRoot != 0 {
 		for a := s.load(s.contextRoot); a != 0; a = s.load(a + ctxNext) {
 			due := s.load(a + ctxDeadline)
-			if due > s.now && s.load(a+ctxErr) == 0 && (d == 0 || due-s.now < d) {
-				d = due - s.now
+			if now := timeAt(s.now); due > now && s.load(a+ctxErr) == 0 && (d == 0 || due-now < d) {
+				d = due - now
 			}
 		}
 	}

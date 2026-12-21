@@ -1,6 +1,9 @@
 package schedtest
 
-import "go/types"
+import (
+	"go/types"
+	"math"
+)
 
 // Contexts live in the copied heap. Parents precede children in
 // allocation order, so cancellation can propagate in one forward pass.
@@ -21,6 +24,18 @@ const (
 	canceled         int64 = -1
 	deadlineExceeded int64 = -2
 )
+
+// A context keeps its deadline as a time.Time word, and zero stands for no
+// deadline. zeroDeadline stands for the zero Time.
+const zeroDeadline int64 = math.MinInt64
+
+// contextDeadline encodes the deadline passed to WithDeadline.
+func contextDeadline(t int64) int64 {
+	if t == 0 {
+		return zeroDeadline
+	}
+	return t
+}
 
 // wrapContext keeps the parent's values. A value wrapper inherits
 // cancellation, while WithoutCancel drops the deadline and cancellation
@@ -134,7 +149,7 @@ func (s *image) cancelContexts(cancel, cause int64) {
 		if a == cancel {
 			err, reason = canceled, cause
 		}
-		if due := s.load(a + ctxDeadline); err == 0 && due != 0 && due <= s.now {
+		if due := s.load(a + ctxDeadline); err == 0 && due != 0 && due <= timeAt(s.now) {
 			err, reason = deadlineExceeded, s.load(a+ctxTimeoutCause)
 		}
 		if err != 0 {
@@ -176,11 +191,16 @@ func (v *Executor) contextMethod(a int64, name string) int64 {
 			return v.Load(a + ctxErr)
 		}
 	case "Deadline":
-		var d int64
 		if a > 0 {
-			d = v.Load(a + ctxDeadline)
+			switch d := v.Load(a + ctxDeadline); d {
+			case 0:
+			case zeroDeadline:
+				return v.pack(0, 1)
+			default:
+				return v.pack(d, 1)
+			}
 		}
-		return v.pack(d, boolWord(d != 0))
+		return v.pack(0, 0)
 	default:
 		panic(limitation("unsupported context method " + name))
 	}

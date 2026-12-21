@@ -383,6 +383,79 @@ func TestGoBehavior(t *testing.T) {
 				cancel()
 			})
 		}},
+		{name: "zero Time is long ago", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var last time.Time
+				if time.Since(last) != math.MaxInt64 || time.Until(last) != math.MinInt64 {
+					a.Fatalf("since %d, until %d", time.Since(last), time.Until(last))
+				}
+				now := time.Now()
+				if now.Sub(last) != math.MaxInt64 || last.Sub(now) != math.MinInt64 || last.Sub(last) != 0 {
+					a.Fatal("wrong difference")
+				}
+				if !last.Before(now) || last.After(now) || !now.After(last) || now.Compare(last) != 1 || last.Equal(now) {
+					a.Fatal("wrong order")
+				}
+				if !last.IsZero() || now.IsZero() {
+					a.Fatal("wrong zero")
+				}
+			})
+		}},
+		{name: "time near the zero Time", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var last time.Time
+				next := last.Add(time.Hour)
+				if next.IsZero() || next.Sub(last) != time.Hour || last.Sub(next) != -time.Hour || !next.Add(-time.Hour).IsZero() {
+					a.Fatal("wrong difference")
+				}
+				if !next.Before(time.Now()) || !next.After(last) || time.Since(next) != math.MaxInt64 {
+					a.Fatal("wrong order")
+				}
+				if early := last.Add(-time.Hour); !early.Before(last) || last.Sub(early) != time.Hour || early.IsZero() {
+					a.Fatal("wrong earlier time")
+				}
+			})
+		}},
+		{name: "time arithmetic around now", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				now := time.Now()
+				if d := now.Add(-time.Hour); now.Sub(d) != time.Hour || !d.Before(now) || time.Until(d) != -time.Hour || d.IsZero() {
+					a.Fatal("wrong past")
+				}
+				never := now.Add(math.MaxInt64)
+				if !never.After(now.Add(1000*time.Hour)) || never.Sub(now) != math.MaxInt64 || now.Sub(never) != -math.MaxInt64 {
+					a.Fatal("wrong future")
+				}
+			})
+		}},
+		{name: "context deadline in the past", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithDeadline(context.Background(), time.Time{})
+				defer cancel()
+				if ctx.Err() != context.DeadlineExceeded {
+					a.Fatal("not expired")
+				}
+				var last time.Time
+				ctx, cancel = context.WithDeadline(context.Background(), last.Add(time.Hour))
+				defer cancel()
+				if d, ok := ctx.Deadline(); ctx.Err() != context.DeadlineExceeded || !ok || !d.Before(time.Now()) {
+					a.Fatal("not expired")
+				}
+			})
+		}},
+		{name: "context deadline", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				now := time.Now()
+				ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+				defer cancel()
+				if d, ok := ctx.Deadline(); !ok || d.Sub(now) != time.Hour || ctx.Err() != nil {
+					a.Fatal("wrong deadline")
+				}
+				if d, ok := context.Background().Deadline(); ok || !d.IsZero() {
+					a.Fatal("unexpected deadline")
+				}
+			})
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			check := func(runner string, err error) {
