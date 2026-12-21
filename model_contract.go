@@ -112,13 +112,17 @@ func (c *contracts) rewrite(path string, file *ast.File, src []byte) ([]byte, er
 
 	check := func(cm *ast.Comment, kind, name string, scope token.Pos, old oldFunc) (string, ast.Expr, error) {
 		_, expr, _ := gosource.Directive(cm.Text)
-		start := cm.Slash + token.Pos(strings.Index(cm.Text, expr))
+		prefix := len("//schedtest:" + kind)
+		start := cm.Slash + token.Pos(prefix+strings.Index(cm.Text[prefix:], expr))
 		parsed, err := parser.ParseExpr(expr)
 		if list, ok := err.(scanner.ErrorList); ok && len(list) > 0 {
 			return "", nil, fmt.Errorf("%s: %s: %s", fs.Position(start+token.Pos(list[0].Pos.Column-1)), kind, list[0].Msg)
 		} else if err != nil {
 			return "", nil, fmt.Errorf("%s: %s: %v", fs.Position(start), kind, err)
 		}
+		// ParseExpr skips a comment after the expression, which would
+		// hide the code generated after it.
+		expr = expr[:parsed.End()-1]
 		pos := fs.Position(cm.Slash)
 		msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, expr)
 		code, err := c.code(expr, parsed, start, scope, at, old)
@@ -953,6 +957,7 @@ func (c *contracts) guardedFields() map[*types.Var]bool {
 // increasing order of the integer field k of their values.
 func (c *contracts) lockOrder(cm *ast.Comment) (string, error) {
 	_, text, _ := gosource.Directive(cm.Text)
+	text, _, _ = strings.Cut(text, "//")
 	pos := c.fs.Position(cm.Slash)
 	site := strconv.Quote(fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
 	fail := func(format string, args ...any) (string, error) {
