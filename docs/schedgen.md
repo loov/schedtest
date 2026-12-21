@@ -57,7 +57,8 @@ method or scenario. The helpers are private to the test package.
 the active Go files and same-package tests selected by `go list`, excluding
 the output. Set build flags through the environment, for example
 `GOFLAGS=-tags=integration`. Package mode requires pure Go. Use `-explain` to check support
-without writing files. It excludes the same output file, so a stale
+without writing files. An unknown `//schedtest:` name, or a directive in a
+place where nothing reads it, is an error. `-explain` excludes the same output file, so a stale
 `schedtest_gen_test.go` does not affect the report. `schedtest explain .` prints the same report, and
 `schedtest explain -native Queue .` checks the methods a [native
 wrapper](#wrap-a-native-method) would cover. Use `-tests=false` to exclude tests from the input.

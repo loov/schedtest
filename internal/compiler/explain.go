@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // Explain checks the input in memory and reports unsupported fields and
@@ -112,7 +114,7 @@ func (s *source) worlds(file *ast.File) map[string]bool {
 	}
 	for _, doc := range file.Comments {
 		for _, c := range doc.List {
-			if args, ok := strings.CutPrefix(c.Text, "//schedtest:scenario "); ok {
+			if name, args, _ := gosource.Directive(c.Text); name == "scenario" {
 				for _, arg := range strings.Fields(args) {
 					if typ, _, ok := strings.Cut(arg, "."); ok {
 						names[typ] = true

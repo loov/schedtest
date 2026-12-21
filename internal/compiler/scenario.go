@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // group assigns consecutive actor IDs to instances of the same program.
@@ -243,16 +245,17 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Comment, string) *program) {
 	for _, doc := range file.Comments {
 		for _, c := range doc.List {
-			if !strings.HasPrefix(c.Text, "//schedtest:scenario ") {
+			tag, list, _ := gosource.Directive(c.Text)
+			if tag != "scenario" || list == "" {
 				continue
 			}
-			args := strings.Fields(c.Text)
-			if len(args) < 3 || !token.IsIdentifier(args[1]) {
+			args := strings.Fields(list)
+			if len(args) < 2 || !token.IsIdentifier(args[0]) {
 				s.fail(c, "expected scenario name and actors")
 			}
-			q := scenario{name: args[1]}
+			q := scenario{name: args[0]}
 			s.claim(c, q.name)
-			for _, arg := range args[2:] {
+			for _, arg := range args[1:] {
 				arg, duration, timed := strings.Cut(arg, "@")
 				name, count, many := strings.Cut(arg, "*")
 				p := resolve(c, name)

@@ -12,14 +12,7 @@ import (
 
 // nativeFile reports whether the file requests native method wrappers.
 func nativeFile(file *ast.File) bool {
-	for _, group := range file.Comments {
-		for _, comment := range group.List {
-			if comment.Text == "//schedtest:native" {
-				return true
-			}
-		}
-	}
-	return false
+	return slices.ContainsFunc(file.Comments, func(group *ast.CommentGroup) bool { return marked(group, "native") })
 }
 
 // nativeCalls replaces just the callee and opening parenthesis. The receiver

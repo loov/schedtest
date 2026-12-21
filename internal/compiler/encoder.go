@@ -7,13 +7,16 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
-// marked looks for an exact schedtest directive in a declaration's comments.
+// marked looks for a schedtest directive without arguments in a
+// declaration's comments.
 func marked(doc *ast.CommentGroup, tag string) bool {
 	if doc != nil {
 		for _, c := range doc.List {
-			if c.Text == "//schedtest:"+tag {
+			if name, args, _ := gosource.Directive(c.Text); name == tag && args == "" {
 				return true
 			}
 		}

@@ -154,7 +154,11 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 			continue
 		}
 		conflict = conflict || base == DefaultOutput
-		gen, nat, err := directives(filepath.Join(pkg.Dir, base), data)
+		fs, file := parseDirectives(filepath.Join(pkg.Dir, base), data)
+		if file == nil {
+			continue
+		}
+		gen, nat, err := directives(fs, file)
 		if err != nil {
 			return false, false, err
 		}
@@ -171,37 +175,48 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 	return generate, native, nil
 }
 
-// directives reads directives the way the generator does: actor, scenario and
-// state tags count only in declaration doc comments, and examples inside
-// string literals never count. A detached tag would be ignored by the
-// generator, so it is reported instead.
-func directives(name string, data []byte) (generate, native bool, err error) {
-	if !bytes.Contains(data, []byte("//schedtest:")) {
-		return false, false, nil
+// parseDirectives parses a source file and checks its directives. It
+// returns nil for a file without any, and for a file with a syntax error,
+// which go test reports with the rest of the build.
+func parseDirectives(name string, data []byte) (*token.FileSet, *ast.File) {
+	if !bytes.Contains(data, []byte("schedtest:")) {
+		return nil, nil
 	}
 	fs := token.NewFileSet()
 	file, err := parser.ParseFile(fs, name, data, parser.ParseComments)
 	if err != nil {
-		// go test reports the syntax error with the rest of the build.
-		return false, false, nil
+		return nil, nil
 	}
-	attached := map[*ast.Comment]bool{}
+	return fs, file
+}
+
+// directives checks every //schedtest: comment in a file and reports
+// whether the generator reads one and whether the file wants native
+// wrappers. The overlay, Generate and Explain all use it, so none of them
+// ignores a directive that another rejects. Examples inside string literals
+// do not count.
+func directives(fs *token.FileSet, file *ast.File) (generate, native bool, err error) {
+	if err := gosource.CheckDirectives(fs, file); err != nil {
+		return false, false, err
+	}
+	// place maps the comments in declaration docs to the directives that
+	// have an effect there.
+	place := map[*ast.Comment][]string{}
 	attach := func(doc *ast.CommentGroup, tags ...string) {
-		if doc == nil {
-			return
-		}
-		for _, c := range doc.List {
-			for _, tag := range tags {
-				if c.Text == "//schedtest:"+tag {
-					attached[c] = true
-				}
+		if doc != nil {
+			for _, c := range doc.List {
+				place[c] = tags
 			}
 		}
 	}
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
-			attach(d.Doc, "actor", "scenario")
+			tags := []string{"actor", "scenario", "atomic"}
+			if marked(d.Doc, "scenario") {
+				tags = append(tags, "queued")
+			}
+			attach(d.Doc, tags...)
 		case *ast.GenDecl:
 			if d.Tok == token.TYPE {
 				attach(d.Doc, "state")
@@ -213,14 +228,36 @@ func directives(name string, data []byte) (generate, native bool, err error) {
 	}
 	for _, group := range file.Comments {
 		for _, c := range group.List {
-			switch {
-			case c.Text == "//schedtest:native":
+			name, args, ok := gosource.Directive(c.Text)
+			if !ok {
+				continue
+			}
+			fail := func(msg string) (bool, bool, error) {
+				return false, false, fmt.Errorf("%v: //schedtest:%s %s", fs.Position(c.Pos()), name, msg)
+			}
+			switch name {
+			case "native":
+				if args != "" {
+					return fail("takes no arguments")
+				}
+				if !strings.HasSuffix(fs.File(c.Pos()).Name(), "_test.go") {
+					return fail("must be in a test file")
+				}
 				native = true
-			case strings.HasPrefix(c.Text, "//schedtest:scenario "):
-				generate = true
-			case c.Text == "//schedtest:actor" || c.Text == "//schedtest:state" || c.Text == "//schedtest:scenario":
-				if !attached[c] {
-					return false, false, fmt.Errorf("%v: %s must be in the doc comment of its declaration", fs.Position(c.Pos()), c.Text)
+			case "scenario", "atomic":
+				if args == "" && !slices.Contains(place[c], name) {
+					return fail("must be in the doc comment of its declaration")
+				}
+				generate = generate || name == "scenario"
+			case "actor", "state", "queued":
+				if args != "" {
+					return fail("takes no arguments")
+				}
+				if !slices.Contains(place[c], name) {
+					if name == "queued" {
+						return fail("must be next to //schedtest:scenario in the doc comment of a function")
+					}
+					return fail("must be in the doc comment of its declaration")
 				}
 				generate = true
 			}
