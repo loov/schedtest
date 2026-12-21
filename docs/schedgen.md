@@ -221,8 +221,10 @@ Generated timers support neither cancellation nor reset.
   `OnceValue` or `OnceValues`, as in `p.open = sync.OnceFunc(p.connect)`,
   runs like an inline `Once.Do`. Pass a function literal that uses the
   world or a method of the world, and finish it within one step. Results
-  must be integers, booleans or strings. The snapshot keeps a OnceFunc field
-  as a bool and the others as `schedtest.OnceResult`.
+  must be integers, booleans, strings, or structs and arrays of them. A
+  local cannot hold a struct or array result, but `plan.Check` can read
+  it. The snapshot keeps a OnceFunc field as a bool and the others as
+  `schedtest.OnceResult`.
 
 Both engines use `plan.Initial` and `plan.Check`. Start synchronized
 replay with fresh frames, unlocked mutexes, empty waiter sets and pending

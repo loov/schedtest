@@ -103,7 +103,7 @@ func TestValues(t *testing.T){
 }
 
 // TestRejectOnceFunc checks the diagnostics for OnceFunc bindings the
-// generator cannot inline.
+// generator cannot inline. An empty want accepts the binding.
 func TestRejectOnceFunc(t *testing.T) {
 	const once = "type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\n"
 	for _, tt := range []struct{ decl, want string }{
@@ -115,7 +115,8 @@ func TestRejectOnceFunc(t *testing.T) {
 		{once + "func build(f func()) *World { return &World{f: f} }", "f is assigned a OnceFunc and another function"},
 		{once + "func build(f func()) []*World { return []*World{{f}} }", "f is assigned a OnceFunc and another function"},
 		{once + "func (w *World) reset() { p := &w.f; *p = func(){} }", "assign f directly; a pointer to it may set another function"},
-		{"type World struct{ f func() error }\nfunc (w *World) bind() { w.f = sync.OnceValue(func() error { return nil }) }", "OnceValue results must be int, bool or string values"},
+		{"type World struct{ f func() error }\nfunc (w *World) bind() { w.f = sync.OnceValue(func() error { return nil }) }", "OnceValue results must be integers, booleans, strings, or structs and arrays of them"},
+		{"type cfg struct{ N [2]int }\ntype World struct{ f func() cfg; c cfg }\nfunc (w *World) bind() { w.f = sync.OnceValue(func() cfg { return w.c }) }", ""},
 		{"type World struct{ mu sync.Mutex; f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(w.slow) }\nfunc (w *World) slow() { w.mu.Lock(); w.Count++; w.mu.Unlock() }", "OnceFunc must finish within one step"},
 		{"type World struct{ f func() (int, bool); Count int }\nfunc (w *World) bind() { w.f = sync.OnceValues(w.both) }\nfunc (w *World) both() (int, bool) { return w.pair() }\nfunc (w *World) pair() (int, bool) { return 3, true }", "return each OnceValues result as its own expression"},
 		{"type World struct{ mu sync.Mutex; f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func() { defer w.mu.Unlock(); w.Count++ }) }", "OnceFunc cannot use defer"},
@@ -130,7 +131,7 @@ func TestRejectOnceFunc(t *testing.T) {
  w.f()
  }
  `))
-		if err == nil || !strings.Contains(err.Error(), tt.want) {
+		if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
 			t.Errorf("%q: %v", tt.decl, err)
 		}
 	}
