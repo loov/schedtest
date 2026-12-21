@@ -143,6 +143,7 @@ func TestLockStateReductions(t *testing.T) {
 type gate struct {
 	mu     sync.Mutex
 	rw     sync.RWMutex
+	seen   sync.Map
 	once   sync.Once
 	opened atomic.Bool
 	done   chan int
@@ -159,7 +160,8 @@ func (g *gate) quiet() bool {
 	}
 	g.rw.Lock()
 	g.rw.Unlock()
-	return g.opened.Load() || cap(g.done) == 0
+	_, seen := g.seen.Load(1)
+	return !seen && (g.opened.Load() || cap(g.done) == 0)
 }
 
 // open sets opened before it closes done. The assert must not tie the two

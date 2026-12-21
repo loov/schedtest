@@ -21,6 +21,7 @@ type shelf struct {
 	flag atomic.Bool
 	stop context.CancelFunc
 	ch   chan int
+	off  func() bool // stops an AfterFunc
 }
 
 // use calls one operation.
@@ -66,6 +67,8 @@ func (s *shelf) use(op int) bool {
 		s.cond.Wait()
 	case 15:
 		close(s.ch)
+	case 16:
+		s.off()
 	}
 	return true
 }
@@ -82,6 +85,7 @@ func TestContractReadOnlySync(t *testing.T) {
 		6: "contract changed shared state", 7: "contract changed shared state", 8: "contract changed shared state", 9: "contract changed shared state",
 		10: "contract changed shared state", 11: "contract changed shared state", 12: "contract", 13: "condition operation in read-only check",
 		14: "condition operation in read-only check", 15: "contract",
+		16: "context.AfterFunc stop in contract",
 	}
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("a", func(a *schedtest.Actor) {
@@ -92,7 +96,8 @@ func TestContractReadOnlySync(t *testing.T) {
 			v.ch = make(chan int)
 			ctx, stop := context.WithCancel(context.Background())
 			v.stop = stop
-			v.used(a.Choose("case", 16))
+			v.off = context.AfterFunc(ctx, func() {})
+			v.used(a.Choose("case", 17))
 			if x, ok := v.m.Load(1); x != 1 || !ok {
 				a.Fatal("map changed")
 			}
