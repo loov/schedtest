@@ -564,3 +564,45 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		{meter + slashes + "schedtest:ensures m.missing\n" + inc, "ensures: m.missing undefined"},
 	})
 }
+
+//schedtest:invariant t.a == t.b
+type twins struct {
+	mu   sync.Mutex
+	a, b int
+}
+
+func (p *twins) bump(a *schedtest.Actor) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.a++
+	a.Step("between")
+	p.b++
+}
+
+type twinsPointer struct {
+	*twins
+	n int
+}
+
+type twinsValue struct{ twins }
+
+// TestInvariantEmbedded checks an embedded value at rest, once, and not
+// the struct around it.
+func TestInvariantEmbedded(t *testing.T) {
+	checkRun(t, func(s *schedtest.Scenario) {
+		p := &twinsPointer{twins: &twins{}}
+		s.Go("a", func(a *schedtest.Actor) { p.bump(a) })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		p := &twinsPointer{}
+		s.Go("a", func(*schedtest.Actor) { p.n++ })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		p := &twinsValue{}
+		s.Go("a", func(a *schedtest.Actor) { p.bump(a) })
+	}, "")
+	checkRun(t, func(s *schedtest.Scenario) {
+		p := &twinsPointer{twins: &twins{}}
+		s.Go("a", func(*schedtest.Actor) { p.a++ })
+	}, "twins invariant t.a == t.b, for ")
+}

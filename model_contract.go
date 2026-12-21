@@ -826,7 +826,9 @@ type typeCheck struct {
 }
 
 // typeInvariants finds the invariant methods that the contract rewrite
-// added to the types of local packages.
+// added to the types of local packages. A type that embeds one of them has
+// the method too, but the invariant is about the embedded value, whose
+// mutexes say when it is at rest.
 func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 	found := map[types.Type]*ssa.Function{}
 	for _, pkg := range prog.AllPackages() {
@@ -835,8 +837,8 @@ func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 			if !ok {
 				continue
 			}
-			if sel := types.NewMethodSet(types.NewPointer(t.Type())).Lookup(pkg.Pkg, invariantMethod); sel != nil {
-				found[t.Type()] = prog.MethodValue(sel)
+			if sel := types.NewMethodSet(types.NewPointer(t.Type())).Lookup(pkg.Pkg, invariantMethod); sel != nil && len(sel.Index()) == 1 {
+				found[types.Unalias(t.Type())] = prog.MethodValue(sel)
 			}
 		}
 	}

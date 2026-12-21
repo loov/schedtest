@@ -4,6 +4,8 @@ package contract
 import "sync"
 
 // Gauge tracks a level and the highest level it reached.
+//
+//schedtest:invariant g.level <= g.high
 type Gauge struct {
 	mu        sync.Mutex
 	level     int
@@ -20,4 +22,11 @@ func (g *Gauge) Raise(by int) {
 	g.level += by
 	//schedtest:assert g.level == old(g.level)+by
 	g.high = max(g.high, g.level)
+}
+
+// Skew breaks the invariant.
+func (g *Gauge) Skew() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.level = g.high + 1
 }
