@@ -445,7 +445,9 @@ func TestLaneCapturedData(t *testing.T) {
 		}
 		full := m.Search(t, schedtest.Options{})
 		walk := m.Search(t, schedtest.Options{Symmetry: true})
-		if name == "channels" != (walk.States == full.States) { // the coordinator has a fixed order
+		// The coordinator has a fixed order, and so does a table that a worker
+		// builds.
+		if ordered := name == "channels" || name == "table"; ordered != (walk.States == full.States) {
 			t.Error(name, full, walk, m.Explain(schedtest.Options{Symmetry: true}))
 		}
 		if name == "channels" {

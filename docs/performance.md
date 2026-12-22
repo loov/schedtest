@@ -93,13 +93,15 @@ and their results. A worker may use its index only to select its own lane:
 It may also compare the index if the result is the same for every worker, as
 in `if id >= len(slots)`, or to skip its own lane in a loop that starts at
 the first slot and visits all of them, as in
-`for i := range slots { if i != id && slots[i] > 0 {`.
+`for i := range slots { if i != id && slots[i] > 0 {`. The loop counter may
+then select only from slices that Lanes or Scratch declares.
 
 Any other use makes symmetry unavailable, and the reason names the line.
 This includes other comparisons, as in `if id == 0` or
 `&slots[id] == &slots[0]`, a subscript of an undeclared slice, array,
-string or map, other slices of the lanes such as `slots[id:]`, a change of
-the index, and a conversion to an interface, as for `fmt.Println(id)`.
+string or map, a map keyed by `&slots[id]`, other slices of the lanes such
+as `slots[id:]`, a change of the index, and a conversion to an interface, as
+for `fmt.Println(id)`.
 Storing or passing the index is fine as long as the model can follow it,
 so not through a channel, a map or a function without Go code, such as
 `strconv.Itoa`.
@@ -126,40 +128,43 @@ values, apart from the captured index, and it changed alike since.
 Workers with different weights never trade, even if each weight equals the
 worker's index.
 
-An actor that visits the workers in a fixed order over several steps tells
-them apart by its position in the code. Loading an atomic field of each
-slot in a loop does this, because each load is a step, and so does taking
-the lock anew for each slot. An actor also tells them apart if it keeps
-what it read at some position over a step, as `x := slots[0]` or
-`old := slices.Clone(slots)` do, or stores it in shared memory. No states
-merge in such a program, and `Explain` names the line.
+No states merge, and `Explain` names the line, if an actor can tell the
+workers apart by position. It does if it keeps what it read at some
+position over a step, as `x := slots[0]` or `old := slices.Clone(slots)`
+do, or stores it in shared memory. It does too if it checks one position,
+such as `slots[0] > 0` or `slots[0] && slots[1]`, even within a step. This
+holds for invariants as well. Write such a check as a loop over all slots.
 
-Reading all slots under one lock does not count, and the result can be
-kept if the loop treats them alike. The model accepts a loop over all
-slots that adds up, counts, combines bits with `|` or `&`, takes the
-largest or smallest value, or looks for any match. It does not accept a
-loop whose result depends on the order, such as `n = 10*n + slots[i]`, or
-one that starts after the first slot. Code that recovers from a panic sees
-how far a loop got, so no states merge if a program with such a loop calls
-`recover`. A worker is one of the lanes itself, so it cannot check a fixed
-slot such as `slots[0]` either, even within a step. No states merge either if setup gave
-every worker different data, such as a weight.
+A loop over all slots has to treat them alike. The model accepts one that
+runs within a step, so under one lock and without atomics, and does any of
+these with values that it computes from the slot of the iteration alone:
+
+- `x = x op t` with `+`, `-`, `*`, `&`, `|` or `^` on integers, or `min` or
+  `max`
+- `if t > x { x = t }` with any order comparison
+- `x = c` with the same `c` everywhere, `x = x || t` or `x = x && t`
+- a change of the slot itself
+- a failure if a slot has some property
+- leaving early with the same result from everywhere, as a search for any
+  match does, if the loop does none of the above.
+
+Conditions on the slot can guard all of these, and functions that the loop
+calls may not change anything. A loop inside another one may compare the two
+counters, as in `if i != j && slots[i] && slots[j]`, to look at every pair.
+In any other loop over the slots no states merge. This includes loops that
+use another table by position, such as `sum += weights[i] * slots[i]`,
+change a variable through a closure or a method, keep the position of a
+match, or range over a function. The same goes for a table whose entries
+lead to the slots but hold different data for each. Code that recovers from
+a panic sees how far a loop got, so no states merge either if a program that
+reads slots by position calls `recover`, or if setup gave every worker
+different data, such as a weight.
 
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
 workers and for the uses of the index described above.
 
-The search does not detect everything that names a worker:
-
-- a number in shared memory that names a worker but does not come from its
-  index, such as a counter that hands out slots
-- a check of one position, such as `slots[0]` alone, within a step of an
-  actor other than the workers or in an invariant
-- a loop within a step that takes the first eligible slot
-- an actor that visits the slots over several steps and finds them through
-  an interface or a slice that setup did not store in a variable
-- a table that pairs with the slots by position, such as `weight[i]` or
-  `timers[i]`, if its entries do not lead to the slots and the workers do
-  not capture them.
+The search does not detect a number in shared memory that names a worker but
+does not come from its index, such as a counter that hands out slots.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to

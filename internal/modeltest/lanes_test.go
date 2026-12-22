@@ -932,10 +932,8 @@ func TestLanesIndexUses(t *testing.T) {
 			slots := make([]int, 2)
 			for id := range worker(2) {
 				s.Go("worker", func(*schedtest.Actor) {
-					for j := range worker(2) {
-						if j != id {
-							slots[j]++
-						}
+					if id == 1 {
+						slots[id]++
 					}
 				})
 			}

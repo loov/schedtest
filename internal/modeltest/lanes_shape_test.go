@@ -26,7 +26,7 @@ type laneShape struct {
 
 const (
 	shapeOps     = 20
-	shapeScans   = 4 // this and later readers visit the slots in order
+	shapeScans   = 4 // this and later readers visit the slots in order, as 3 does
 	shapeReaders = 11
 	shapeWants   = 11
 )
@@ -54,6 +54,9 @@ type shapeWorld struct {
 	best        *laneStats
 	total, done int
 	started     int
+	// The parts of fold that use the data of a kind of operation. They are nil
+	// without one, since nothing else shows which worker the data belongs to.
+	foldStats, foldPeers, foldLead func() int
 }
 
 // shapeOwn is what a worker captures. The parts are nil unless an operation
@@ -165,17 +168,13 @@ func (p laneShape) runLast(a *schedtest.Actor, w *shapeWorld, id worker, own sha
 	w.mu.Unlock()
 }
 
-// fold treats the workers alike. It pairs each slot with the other data of the
-// same worker.
+// fold treats the workers alike.
 func (w *shapeWorld) fold() int {
 	n := w.total
 	for i := range w.slots {
 		s := &w.slots[i]
-		x := (1 + s.v) * (1 + 2*w.stats[i].v)
-		if w.peers != nil {
-			x *= 1 + 4*w.peers[i].v
-		}
-		if w.lead != nil && w.lead.id == i || w.cur == s || w.best == w.stats[i] {
+		x := 1 + s.v
+		if w.cur == s {
 			x *= 3
 		}
 		if s.next != nil {
@@ -183,7 +182,54 @@ func (w *shapeWorld) fold() int {
 		}
 		n += x
 	}
+	if w.foldStats != nil {
+		n += w.foldStats()
+	}
+	if w.foldPeers != nil {
+		n += w.foldPeers()
+	}
+	if w.foldLead != nil {
+		n += w.foldLead()
+	}
 	return n
+}
+
+// pairs sets the functions that pair each slot with the other data of the same
+// worker.
+func (p laneShape) pairs(w *shapeWorld) {
+	if p.uses(1, 2, 7, 13) {
+		w.foldStats = func() int {
+			n := 0
+			for i, st := range w.stats {
+				x := 2 * st.v
+				if w.best == st {
+					x += 3
+				}
+				n += x * (1 + w.slots[i].v)
+			}
+			return n
+		}
+	}
+	if w.peers != nil {
+		w.foldPeers = func() int {
+			n := 0
+			for i, peer := range w.peers {
+				n += 4 * peer.v * (1 + w.slots[i].v)
+			}
+			return n
+		}
+	}
+	if p.uses(3) {
+		w.foldLead = func() int {
+			n := 0
+			for i := range w.slots {
+				if w.lead != nil && w.lead.id == i {
+					n += 3 * (1 + w.slots[i].v)
+				}
+			}
+			return n
+		}
+	}
 }
 
 // pause releases the lock for one step.
@@ -205,8 +251,18 @@ func (p laneShape) read(a *schedtest.Actor, w *shapeWorld, x, y *shapeSlot) {
 		first := w.slots[i].v
 		w.pause(a)
 		n = 3*first + w.slots[i].v
+	}
+	p.finish(w, n)
+}
+
+// scan visits the slots in order over several steps, or keeps the first of
+// several that are alike. Symmetry merges no states
+// of a program that contains such code, so the other readers must not.
+func (p laneShape) scan(a *schedtest.Actor, w *shapeWorld) {
+	w.mu.Lock()
+	n := 0
+	switch p.Reader {
 	case 3:
-		// Not a visit in order, so only the state in between names a lane.
 		var last *shapeSlot
 		for i := range w.slots {
 			if last == nil || w.slots[i].v > last.v {
@@ -215,16 +271,6 @@ func (p laneShape) read(a *schedtest.Actor, w *shapeWorld, x, y *shapeSlot) {
 		}
 		w.pause(a)
 		n = last.v
-	}
-	p.finish(w, n)
-}
-
-// scan visits the slots in order over several steps. Symmetry merges no states
-// of a program that contains such code, so the other readers must not.
-func (p laneShape) scan(a *schedtest.Actor, w *shapeWorld) {
-	w.mu.Lock()
-	n := 0
-	switch p.Reader {
 	case shapeScans:
 		for i := range w.slots {
 			n = 3*n + w.slots[i].v
@@ -278,6 +324,7 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 			w.peers = append(w.peers, peer)
 		}
 	}
+	p.pairs(w)
 	slots := w.slots
 	for id := range worker(p.Workers) {
 		var own shapeOwn
@@ -348,7 +395,7 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 			w.pause(a)
 			p.finish(w, 3*seen+first+5*w.slots[1].v)
 		})
-	case p.Reader >= shapeScans:
+	case p.Reader == 3 || p.Reader >= shapeScans:
 		s.Go("reader", func(a *schedtest.Actor) { p.scan(a, w) })
 	case p.Reader == 1:
 		s.Go("reader", func(a *schedtest.Actor) { p.read(a, w, x, y) })

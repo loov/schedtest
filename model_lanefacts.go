@@ -28,18 +28,24 @@ type laneFact struct {
 	free []*laneFact
 	// parts holds the known words of a struct or elements of a tuple.
 	parts []lanePart
-	laneTaint
-	id int // of the shared copy
+	// fixed tells that the value depends on the position of a lane.
+	fixed bool
+	// place tells that vals lead to a lane at some position. The value depends
+	// on that position once the scan no longer knows vals.
+	place  bool
+	choice int  // the number of the choice that a number comes from, or 0
+	own    bool // an interface with a pointer to the own lane or the other of two
+	id     int  // of the shared copy
 }
 
 // factKey identifies the contents of a fact.
 type factKey struct {
-	index, leads, null, ordered, vague bool
-	object                             *laneObject
-	offset                             int64
-	fn                                 *ssa.Function
-	kept                               laneKept
-	lists                              string // vals, origins, free and parts
+	index, leads, null, fixed, place, own bool
+	object                                *laneObject
+	offset                                int64
+	fn                                    *ssa.Function
+	choice                                int
+	lists                                 string // vals, free and parts
 }
 
 type lanePart struct {
@@ -51,11 +57,11 @@ type lanePart struct {
 // makes. Its cells hold what the scanned code stores there at any time.
 type laneObject struct {
 	alloc  ssa.Value
+	owner  string              // the call that makes it, if it is known
 	cells  map[int64]*laneFact // from the previous pass
 	stores map[int64][]laneStore
 	// escaped tells that code the scan does not follow can reach the object.
 	escaped bool
-	kept    laneKept
 	group   laneGroup
 }
 
@@ -71,10 +77,6 @@ func (c *laneScan) fact(f laneFact) *laneFact {
 	for _, v := range f.vals {
 		lists = binary.AppendVarint(lists, v)
 	}
-	lists = binary.AppendVarint(lists, int64(len(f.origins)))
-	for _, o := range f.origins {
-		lists = binary.AppendVarint(lists, int64(o))
-	}
 	lists = binary.AppendVarint(lists, int64(len(f.free)))
 	for _, g := range f.free {
 		lists = binary.AppendVarint(lists, int64(g.number()))
@@ -82,7 +84,7 @@ func (c *laneScan) fact(f laneFact) *laneFact {
 	for _, p := range f.parts {
 		lists = binary.AppendVarint(binary.AppendVarint(lists, p.at), int64(p.number()))
 	}
-	key := factKey{f.index, f.leads, f.null, f.ordered, f.vague, f.object, f.offset, f.fn, f.kept, string(lists)}
+	key := factKey{f.index, f.leads, f.null, f.fixed, f.place, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
 	if old := c.facts[key]; old != nil {
 		return old
 	}
@@ -164,11 +166,11 @@ func (c *laneScan) join(a, b *laneFact) (*laneFact, bool) {
 		return a, true
 	case a.null && !b.index && !b.leads:
 		// Using a nil value panics, so only the other one matters.
-		return c.taint(b, joinTaints(a, b)), true
+		return c.settled(b, a), true
 	case b.null && !a.index && !a.leads:
-		return c.taint(a, joinTaints(a, b)), true
+		return c.settled(a, b), true
 	}
-	f := laneFact{index: a.index, leads: a.leads}
+	f := laneFact{index: a.index, leads: a.leads, place: a.place && b.place, own: a.own || b.own, choice: a.choice}
 	if a.index != b.index || a.leads != b.leads || (a.index || a.leads) && !slices.Equal(a.vals, b.vals) {
 		return c.fact(laneFact{index: true}), false
 	}
@@ -202,8 +204,23 @@ func (c *laneScan) join(a, b *laneFact) (*laneFact, bool) {
 		}
 	}
 	slices.SortFunc(f.parts, func(a, b lanePart) int { return int(a.at - b.at) })
-	f.laneTaint = joinTaints(a, b)
+	f.fixed = a.fixed || b.fixed
+	for _, was := range []*laneFact{a, b} {
+		if was.vals != nil && f.vals == nil || was.object != nil && (f.object == nil || f.offset < 0) || was.fn != nil && f.fn == nil {
+			f.fixed = f.fixed || c.tells(was)
+		}
+	}
+	if a.choice != b.choice {
+		f.fixed, f.choice = f.fixed || c.named(a) || c.named(b), 0
+	}
 	return c.fact(f), ok
+}
+
+// settled returns f with what a value adds that it may be instead.
+func (c *laneScan) settled(f, other *laneFact) *laneFact {
+	next := *f
+	next.fixed = f.fixed || other.fixed
+	return c.fact(next)
 }
 
 // lost reports whether a join of a fact dropped an object or a closure, whose
@@ -223,26 +240,65 @@ func (o *laneObject) store(at int64, f *laneFact, ins ssa.Instruction) {
 	o.stores[at] = append(o.stores[at], laneStore{f, ins})
 }
 
+// split returns a struct or an array as the parts that its fields and elements
+// hold, so that a read of one of them finds what is known of it.
+func (c *laneScan) split(f *laneFact, t types.Type) *laneFact {
+	n := width(t)
+	if n < 2 {
+		return f
+	}
+	var parts []lanePart
+	var add func(t types.Type, at int64)
+	add = func(t types.Type, at int64) {
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			if special(t) == "" {
+				for i := range u.NumFields() {
+					add(u.Field(i).Type(), at+offset(u, i))
+				}
+				return
+			}
+		case *types.Array:
+			for i := range u.Len() {
+				add(u.Elem(), at+i*width(u.Elem()))
+			}
+			return
+		}
+		for i := at; i < at+width(t); i++ {
+			p := f.part(i)
+			if p == nil {
+				p = c.clean
+			}
+			if f.vals != nil {
+				vals := make([]int64, len(f.vals))
+				for k, id := range f.vals {
+					vals[k] = c.values[id][i]
+				}
+				p = c.known(vals, t)
+			}
+			parts = append(parts, lanePart{i, c.settled(p, f)})
+		}
+	}
+	add(t, 0)
+	return c.fact(laneFact{parts: parts})
+}
+
 // load returns what a read of n words at an offset gives.
 func (c *laneScan) loadObject(o *laneObject, at, n int64) *laneFact {
 	if n > 1 {
 		var parts []lanePart
+		fixed := false
 		for off, f := range o.cells {
-			if at >= 0 && off >= at && off < at+n {
+			if at < 0 || off < 0 {
+				fixed = fixed || c.tells(f)
+			} else if off >= at && off < at+n {
 				parts = append(parts, lanePart{off - at, f})
 			}
 		}
-		f := c.structured(parts)
-		if o.kept.on && len(parts) == 0 {
-			f = c.taint(f, laneTaint{kept: o.kept})
-		}
-		return f
-	}
-	if o.escaped && !o.kept.on {
-		return c.clean
+		return c.settled(c.structured(parts), &laneFact{fixed: fixed})
 	}
 	if o.escaped {
-		return c.taint(c.clean, laneTaint{kept: o.kept})
+		return c.clean
 	}
 	var f *laneFact
 	ok := true
@@ -291,15 +347,11 @@ func (c *laneScan) settle(o *laneObject) bool {
 		}
 		cells[at] = f
 	}
-	kept := c.keptCells(cells)
-	if o.escaped && kept.on && kept.fixed {
-		c.visits(position(o.alloc.(ssa.Instruction)))
-	}
-	changed := len(cells) != len(o.cells) || kept != o.kept
+	changed := len(cells) != len(o.cells)
 	for at, f := range cells {
 		changed = changed || o.cells[at] != f
 	}
-	o.cells, o.kept, o.stores = cells, kept, map[int64][]laneStore{}
+	o.cells, o.stores = cells, map[int64][]laneStore{}
 	return changed
 }
 

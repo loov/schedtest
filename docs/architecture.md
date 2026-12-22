@@ -146,7 +146,11 @@ a lane stays in place as well. The key of a lane includes the words of it
 that changed, with references to the lane's own data given by position.
 No state shows how far an actor is through the slots, so a scan of the
 code looks for actors that keep an index or a value of one slot over a
-scheduling point. If it finds one, no lanes trade places.
+scheduling point, and for actors and invariants that check one position.
+If it finds one, no lanes trade places. The result of an instruction
+depends on a position if any operand does. `laneBody.visit` has the
+exceptions, `laneLoop` the forms of loops whose result does not, and
+`laneScan.suspends` tells where a step can end.
 
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
@@ -197,7 +201,10 @@ search. `FuzzLaneShape` does the same for workers with setup data and
 compares two walks that share one key.
 Use `go test . -fuzz FuzzReductions` to check value machines with changing
 resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
-comparisons. Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
+comparisons. `TestLaneInstructions` needs a program in `laneThrough` for every
+kind of SSA instruction that the interpreter supports. Add an operation that
+ends a step to `laneSteps`.
+Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.
 `TestGoTexts` compares values, panic texts and crashes of generated

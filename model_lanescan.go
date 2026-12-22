@@ -81,8 +81,9 @@ func (g *laneGroup) worker() bool { return g.members != nil || g.anyone }
 // laneCall summarizes a call with certain arguments.
 type laneCall struct {
 	parks   bool // the call can reach a scheduling point
+	acts    bool // the call changes something outside itself
+	fails   bool // the call can end the run
 	result  *laneFact
-	indexes []bool // the parameters that select a lane
 	running bool
 	used    bool // while running
 }
@@ -214,6 +215,31 @@ func (c *laneScan) scanActors() {
 		}
 		c.call(r.fn, free, args, false)
 	}
+	for _, id := range c.checks {
+		data := c.values[id]
+		r := &root{c.list[data[0]].fn, nil, [][]int64{data[1:]}}
+		if result := c.call(r.fn, enter(r), nil, false).result; result != nil && c.holds(result) {
+			c.visits(position(r.fn.Blocks[0].Instrs[0]))
+		}
+	}
+	// The invariant of a type looks at each value of it. Those inside the slots
+	// belong together, like the workers do.
+	for _, tc := range c.typeChecks {
+		r := &root{fn: c.list[tc.fn].fn}
+		vals := []int64{tc.addr}
+		if lane, _ := l.column(tc.addr); lane > 0 {
+			continue // found with the first slot
+		} else if lane == 0 {
+			i := slices.IndexFunc(l.columns, func(o object) bool { return tc.addr >= o.base && tc.addr < o.base+o.size })
+			vals = nil
+			for k := range l.n {
+				r.members = append(r.members, k)
+				vals = append(vals, tc.addr+int64(k)*l.columns[i].size)
+			}
+		}
+		enter(r)
+		c.call(r.fn, nil, []*laneFact{c.known(vals, r.fn.Params[0].Type())}, false)
+	}
 	// A closure that captures the index of a worker is part of its lane.
 	// Another actor, a timer or code that the scan does not follow can run it.
 	var closures []int64
@@ -293,7 +319,18 @@ func (c *laneScan) known(vals []int64, t types.Type) *laneFact {
 			return c.fact(laneFact{vals: vals})
 		}
 	}
-	return c.clean
+	// The scan loses what the value refers to.
+	lanes := make([]laneSet, len(vals))
+	named := false
+	for i, x := range vals {
+		c.visiting(func(to, size int64) int64 {
+			lanes[i] |= c.indexed.named(-1, to, size)
+			return to
+		}).value(t, x)
+		named = named || lanes[i] != 0
+	}
+	own := named && c.alike(vals, func(i int) laneSet { return lanes[i] }) && !slices.Contains(lanes, c.indexed.all)
+	return c.fact(laneFact{fixed: named && !own, own: own})
 }
 
 // fixedWords reports whether every address is ordinary setup memory of n words. The
@@ -368,9 +405,7 @@ func (c *laneScan) call(fn *ssa.Function, free, args []*laneFact, escaped bool) 
 		args = slices.Clone(args)
 		for i, f := range args {
 			if f.vals != nil && !f.index && hasInfo(fn.Params[i].Type(), types.IsInteger) {
-				t := f.laneTaint
-				t.ordered = true
-				args[i] = c.fact(laneFact{laneTaint: t})
+				args[i] = c.fact(laneFact{fixed: f.fixed, choice: f.choice})
 			}
 		}
 	}
@@ -404,19 +439,19 @@ func (c *laneScan) call(fn *ssa.Function, free, args []*laneFact, escaped bool) 
 	if c.contexts[fn]++; c.contexts[fn] > 50 && !c.wide[fn] {
 		c.wide[fn], c.grew = true, true
 	}
-	r := &laneCall{indexes: make([]bool, len(fn.Params)), running: true}
+	r := &laneCall{running: true}
 	if c.depth > 200 || len(c.guess) > scanLimit {
 		c.giveUp()
 	}
 	if c.gaveUp {
-		return &laneCall{parks: true, result: c.clean, indexes: r.indexes}
+		return &laneCall{parks: true, acts: true, fails: true, result: c.clean}
 	}
 	c.guess[key] = r
 	mark := len(c.order)
 	for range 20 {
 		next := c.body(key, fn, free, args, escaped)
 		used := r.used
-		if !used || next.parks == r.parks && next.result == r.result && slices.Equal(next.indexes, r.indexes) {
+		if !used || next.parks == r.parks && next.acts == r.acts && next.fails == r.fails && next.result == r.result {
 			c.guess[key] = next
 			c.order = append(c.order, key)
 			return next
@@ -426,7 +461,7 @@ func (c *laneScan) call(fn *ssa.Function, free, args []*laneFact, escaped bool) 
 			delete(c.guess, k)
 		}
 		c.order = c.order[:mark]
-		r = &laneCall{parks: next.parks, result: next.result, indexes: next.indexes, running: true}
+		r = &laneCall{parks: next.parks, acts: next.acts, fails: next.fails, result: next.result, running: true}
 		c.guess[key] = r
 	}
 	c.giveUp()
@@ -450,9 +485,9 @@ func (c *laneScan) body(key string, fn *ssa.Function, free, args []*laneFact, es
 	c.depth++
 	defer func() { c.depth-- }()
 	b := &laneBody{
-		laneScan: c, laneCall: &laneCall{indexes: make([]bool, len(fn.Params))},
+		laneScan: c, laneCall: &laneCall{},
 		key: key, f: c.program.function(fn), fn: fn, escaped: escaped, env: map[ssa.Value]*laneFact{},
-		bodyVisits: bodyVisits{counters: map[*ssa.BasicBlock]int{}, roles: map[ssa.Value]bool{}},
+		bodyVisits: bodyVisits{acting: map[ssa.Instruction]bool{}, failing: map[ssa.Instruction]bool{}},
 	}
 	for i, v := range fn.FreeVars {
 		b.env[v] = free[i]
@@ -481,6 +516,7 @@ func (c *laneScan) body(key string, fn *ssa.Function, free, args []*laneFact, es
 // pass evaluates every instruction and reports whether a fact changed.
 func (b *laneBody) pass() bool {
 	b.laneCall.result, b.stops, b.deferred = nil, b.stops[:0], false
+	b.loops = map[*laneNest]bool{}
 	changed := false
 	for pc, ins := range b.f.code {
 		f := b.eval(pc, ins)
@@ -531,6 +567,8 @@ func (b *laneBody) value(x ssa.Value) *laneFact {
 			}
 		case *types.Pointer, *types.Slice, *types.Signature, *types.Map, *types.Chan, *types.Interface:
 			return b.fact(laneFact{null: true})
+		case *types.Struct:
+			return b.structured(b.zero(nil, t, 0))
 		}
 	case *ssa.Function:
 		return b.fact(laneFact{fn: x})
@@ -544,6 +582,20 @@ func (b *laneBody) value(x ssa.Value) *laneFact {
 		}
 	}
 	return b.clean
+}
+
+// zero appends the nil pointers in the zero value of a struct at a position.
+func (b *laneBody) zero(parts []lanePart, t *types.Struct, at int64) []lanePart {
+	for i := range t.NumFields() {
+		next := at + offset(t, i)
+		switch f := t.Field(i).Type().Underlying().(type) {
+		case *types.Pointer:
+			parts = append(parts, lanePart{next, b.fact(laneFact{null: true})})
+		case *types.Struct:
+			parts = b.zero(parts, f, next)
+		}
+	}
+	return parts
 }
 
 func (c *laneScan) mutable(g *ssa.Global) bool {
@@ -561,6 +613,9 @@ const (
 // case follows the index or refuses it.
 func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 	f := b.clean
+	if _, call := ins.(ssa.CallInstruction); !call && b.suspends(ins, "") {
+		b.stops = append(b.stops, pc)
+	}
 	switch x := ins.(type) {
 	case *ssa.Alloc:
 		f = b.fact(laneFact{object: b.object(x)})
@@ -579,17 +634,11 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 		if x.Op == token.MUL {
 			f = b.loadFrom(x)
 		}
-		if x.Op == token.ARROW || x.Op == token.MUL && b.sharedMemory {
-			b.stops = append(b.stops, pc)
-		}
 		if x.Op != token.MUL {
 			b.reject(ins, x.X)
 		}
 	case *ssa.Store:
 		b.store(x, b.value(x.Addr), b.value(x.Val))
-		if b.sharedMemory {
-			b.stops = append(b.stops, pc)
-		}
 	case *ssa.FieldAddr:
 		f = b.fieldAddr(x)
 	case *ssa.Field:
@@ -620,10 +669,8 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 			b.stops = append(b.stops, pc)
 		}
 	case *ssa.Send:
-		b.stops = append(b.stops, pc)
 		b.leave(ins, storedIndex, x.X)
 	case *ssa.Select:
-		b.stops = append(b.stops, pc)
 		for _, s := range x.States {
 			if s.Send != nil {
 				b.leave(ins, storedIndex, s.Send)
@@ -652,7 +699,7 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 	default:
 		b.leave(ins, "the actor index flows into "+kindName(ins)+", which the check does not follow", operandsOf(ins)...)
 	}
-	return b.visit(pc, ins, f)
+	return b.visit(ins, f)
 }
 
 func operandsOf(ins ssa.Instruction) []ssa.Value {
@@ -711,6 +758,9 @@ func pointed(x *ssa.FieldAddr) *types.Var {
 // leave handles values that go where the scan does not follow them.
 func (b *laneBody) leave(ins ssa.Instruction, why string, xs ...ssa.Value) {
 	for _, x := range xs {
+		if b.placed(x) {
+			b.visits(position(ins))
+		}
 		b.escape(b.value(x), ins, why)
 	}
 }
@@ -739,16 +789,35 @@ func (c *laneScan) escape(f *laneFact, ins ssa.Instruction, why string) {
 
 // object returns what stands for the memory that an instruction allocates.
 func (b *laneBody) object(x ssa.Value) *laneObject {
-	key := b.key + " " + x.Name()
+	key, owner := b.key+" "+x.Name(), b.key
 	if b.wide[b.fn] {
+		owner = ""
 		key = fmt.Sprintf("%d %p %s", b.id, b.fn, x.Name())
 	}
 	o := b.objects[key]
 	if o == nil {
-		o = &laneObject{alloc: x, stores: map[int64][]laneStore{}, group: b.laneGroup}
+		o = &laneObject{alloc: x, owner: owner, stores: map[int64][]laneStore{}, group: b.laneGroup}
 		b.objects[key] = o
 	}
 	return o
+}
+
+// read returns what n words of an object hold. A pointer or a closure that the
+// scan can no longer tell from others escapes, since anything can use it then.
+func (b *laneBody) read(ins ssa.Instruction, o *laneObject, at, n int64) *laneFact {
+	f := b.loadObject(o, at, n)
+	for off, cell := range o.cells {
+		to := f
+		if n > 1 {
+			if to = b.clean; at >= 0 && off >= 0 {
+				to = cell
+			}
+		}
+		if (at < 0 || off < 0 || off >= at && off < at+n) && lost(cell, to) {
+			b.escape(cell, ins, mixedIndex)
+		}
+	}
+	return f
 }
 
 func (b *laneBody) phi(x *ssa.Phi) *laneFact {
@@ -779,7 +848,7 @@ func (b *laneBody) loadFrom(x *ssa.UnOp) *laneFact {
 	t, n := x.Type(), width(x.Type())
 	switch {
 	case ptr.object != nil:
-		return b.loadObject(ptr.object, ptr.offset, n)
+		return b.read(x, ptr.object, ptr.offset, n)
 	case ptr.leads:
 		vals := make([]int64, len(ptr.vals))
 		for i, addr := range ptr.vals {
@@ -864,23 +933,21 @@ func (b *laneBody) store(x *ssa.Store, ptr, f *laneFact) {
 	b.writes(x.Addr, ptr, width(t), t)
 	if o := ptr.object; o != nil {
 		if !b.quiet {
-			o.store(ptr.offset, b.stored(f, x.Addr, x.Val, x), x)
+			o.store(ptr.offset, b.split(f, t), x)
 		}
 		if !o.escaped {
 			return
 		}
-		// The variable as a whole tells what it keeps of the lanes.
-		t := f.laneTaint
-		t.kept = laneKept{}
-		f = b.taint(f, t)
 	}
-	b.escape(b.stored(b.update(ptr, f), x.Addr, x.Val, x), x, storedIndex)
+	b.leave(x, storedIndex, x.Val)
 }
 
 func (b *laneBody) fieldAddr(x *ssa.FieldAddr) *laneFact {
 	ptr := b.value(x.X)
 	at := offset(x.X.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Struct), x.Field)
 	switch {
+	case ptr.null:
+		return ptr // using it panics
 	case ptr.object != nil:
 		if ptr.offset < 0 {
 			at = -1
@@ -973,7 +1040,7 @@ func (b *laneBody) indexAddr(x *ssa.IndexAddr) *laneFact {
 	}
 	switch {
 	case coll.null:
-		// Every worker panics.
+		return b.fact(laneFact{null: true}) // using it panics
 	case index.holdsIndex():
 		if addrs == nil || b.relate(addrs, size) == unrelated {
 			if addrs != nil && b.namesLanes(addrs) {
@@ -1068,10 +1135,16 @@ func (b *laneBody) binOp(x *ssa.BinOp) *laneFact {
 	l, r := b.value(x.X), b.value(x.Y)
 	index := l.holdsIndex() || r.holdsIndex()
 	if comparison(x.Op) {
-		if index && !b.agree(x.Op, l, r) && b.others(x) == nil {
+		if others := b.others(x); others != nil {
+			b.loops[others.laneNest], b.reads = true, b.reads || !b.quiet
+		} else if pair := b.pair(x); pair != nil {
+			for _, l := range pair {
+				b.loops[l.laneNest], b.reads = true, b.reads || !b.quiet
+			}
+		} else if index && !b.agree(x.Op, l, r) {
 			b.refuse(x, "the actor index is compared with a value, which can tell the workers apart")
 		}
-		b.compareLanes(x, l, r)
+		b.compareLanes(x)
 		return b.clean
 	}
 	if l.vals != nil && r.vals != nil && (!index || len(b.members) > 1 || b.indexed.n == 1) {
@@ -1117,47 +1190,12 @@ func (b *laneBody) agree(op token.Token, l, r *laneFact) bool {
 	return true
 }
 
-// others returns the counter of a loop over all lanes that x compares with the
-// lane of the actor, to treat its own lane differently from the others.
-func (b *laneBody) others(x *ssa.BinOp) *laneFact {
-	if x.Op != token.EQL && x.Op != token.NEQ || b.members == nil {
-		return nil
-	}
-	for _, ins := range uses(x) {
-		switch ins.(type) {
-		case *ssa.If, *ssa.BinOp, *ssa.UnOp, *ssa.Phi, *ssa.DebugRef:
-		default:
-			return nil // the result leaves the loop in another way
-		}
-	}
-	for _, way := range [][2]ssa.Value{{x.X, x.Y}, {x.Y, x.X}} {
-		id, counter := b.value(way[0]), plain(way[1])
-		if !id.index || !slices.EqualFunc(id.vals, b.members, func(v int64, i int) bool { return v == int64(i) }) {
-			continue
-		}
-		for header, body := range b.findLoops() {
-			end := endingIf(header)
-			if end == nil || !body[x.Block()] || b.counts(header) != int64(b.indexed.n) {
-				continue
-			}
-			if cond, ok := end.Cond.(*ssa.BinOp); ok && plain(cond.X) == counter {
-				return b.value(counter)
-			}
-		}
-	}
-	return nil
-}
-
-// compareLanes refuses to compare the address of the own lane with that of a
-// lane at a fixed position, which is a comparison of their indices.
-func (b *laneBody) compareLanes(x *ssa.BinOp, l, r *laneFact) {
-	ptr, ok := x.X.Type().Underlying().(*types.Pointer)
-	if !ok || b.members == nil {
-		return
-	}
-	size := width(ptr.Elem())
-	for _, f := range [][2]*laneFact{{l, r}, {r, l}} {
-		if f[0].vals != nil && b.relate(f[0].vals, size) == ownLane && (f[1].vals != nil && b.relate(f[1].vals, size) == unrelated || f[1].kept.on) {
+// compareLanes refuses to compare the address of the own lane, or of the other
+// one of two, with that of a lane at a fixed position. That is a comparison of
+// their indices.
+func (b *laneBody) compareLanes(x *ssa.BinOp) {
+	for _, v := range [][2]ssa.Value{{x.X, x.Y}, {x.Y, x.X}} {
+		if b.ownPointer(v[0]) && (b.placed(v[1]) || b.value(v[1]).fixed) {
 			b.refuse(x, "the actor's lane is compared with one at a fixed position")
 		}
 	}
@@ -1177,7 +1215,6 @@ func (b *laneBody) returns(x *ssa.Return) {
 	if b.escaped {
 		b.leave(x, "a closure returns the actor index where the check does not follow it", x.Results...)
 	}
-	f = b.visitResult(x, f)
 	old := b.laneCall.result
 	next, ok := b.join(old, f)
 	if !ok {
@@ -1234,17 +1271,20 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *laneFact {
 			b.deferred = true
 		}
 	}
+	fn, free := b.callee(com)
+	name := intrinsic(fn)
+	if fn == nil || cancelFunc(com.Value.Type()) {
+		name = operationName(com)
+	}
+	if b.suspends(ins, name) {
+		stop()
+	}
 	if fn, ok := com.Value.(*ssa.Builtin); ok {
 		return b.builtin(ins, fn.Name(), com.Args)
 	}
-	fn, free := b.callee(com)
-	name := intrinsic(fn)
-	if cancelFunc(com.Value.Type()) {
-		name = "context.cancel"
-	}
 	switch {
 	case name != "":
-		if canPark(name) || b.yields[fn] {
+		if b.yields[fn] {
 			stop()
 		}
 		return b.intrinsic(ins, name, com.Args)
@@ -1252,10 +1292,7 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *laneFact {
 		return b.clean // it panics
 	case fn == nil || len(fn.Blocks) == 0:
 		stop()
-		if com.IsInvoke() {
-			b.leave(ins, passedIndex, com.Value)
-		}
-		b.leave(ins, passedIndex, com.Args...)
+		b.leave(ins, passedIndex, append(slices.Clip(com.Args), com.Value)...)
 		b.anyCall(com)
 		return b.clean
 	}
@@ -1267,7 +1304,7 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *laneFact {
 	if r.parks || b.yields[fn] {
 		stop()
 	}
-	b.selected(r, com.Args)
+	b.acting[ins], b.failing[ins] = r.acts, r.fails
 	if r.result == nil {
 		return b.clean
 	}
@@ -1308,7 +1345,7 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 			return b.clean
 		}
 		if !b.quiet {
-			f.object.store(-1, b.stored(b.copied(args[1]), nil, args[1], ins), ins)
+			f.object.store(-1, b.copied(ins, args[1]), ins)
 		}
 		return b.fact(laneFact{object: f.object, offset: -1})
 	case "copy", "clear":
@@ -1323,11 +1360,11 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 		}
 		if o := b.value(args[0]).object; o != nil && !o.escaped {
 			if !b.quiet {
-				o.store(-1, b.stored(b.copied(args[1]), nil, args[1], ins), ins)
+				o.store(-1, b.copied(ins, args[1]), ins)
 			}
 			break
 		}
-		b.escape(b.copied(args[1]), ins, storedIndex)
+		b.escape(b.copied(ins, args[1]), ins, storedIndex)
 	case "max", "min":
 		b.reject(ins, args...)
 	default:
@@ -1357,12 +1394,11 @@ func (b *laneBody) intrinsic(ins ssa.Instruction, name string, args []ssa.Value)
 		return b.clean
 	}
 	for i, x := range args {
-		f := b.value(x)
 		// A lock or an atomic keeps to its own words.
-		if ptr, ok := x.Type().Underlying().(*types.Pointer); ok && i == 0 && f.object != nil && special(ptr.Elem()) != "" {
+		if ptr, ok := x.Type().Underlying().(*types.Pointer); ok && i == 0 && b.value(x).object != nil && special(ptr.Elem()) != "" {
 			continue
 		}
-		b.escape(f, ins, passedIndex)
+		b.leave(ins, passedIndex, x)
 	}
 	return b.clean
 }
