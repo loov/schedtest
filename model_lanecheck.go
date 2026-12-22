@@ -684,9 +684,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 				}
 				set(dst, x)
 			}
-			if i == j {
-				continue
-			}
+			// The data of a lane that keeps its place can refer to one that moves.
 			if len(l.own[i]) != len(l.own[j]) || len(l.timers[i]) != len(l.timers[j]) {
 				return nil, false
 			}
