@@ -96,3 +96,43 @@ func TestResponsesShareWalk(t *testing.T) {
 		t.Fatal(one, three)
 	}
 }
+
+// TestResponsePanicPath checks that a panic in a response condition reports
+// the path to the state that panicked, and that the path replays.
+func TestResponsePanicPath(t *testing.T) {
+	line := func(when, then func(int) bool) Machine[int] {
+		return Machine[int]{Actors: 1,
+			Offer: func(s, _ int) (string, int) {
+				if s < 4 {
+					return "x", 1
+				}
+				return "", 0
+			},
+			Resume:    func(s int, _ Choice) int { return s + 1 },
+			Responses: []Response[int]{{Name: "first", When: func(int) bool { return false }, Then: func(int) bool { return true }}, {Name: "r", When: when, Then: then}},
+		}
+	}
+	// at returns a condition that holds in state n and panics in state 3.
+	at := func(n int) func(int) bool {
+		return func(s int) bool {
+			if s == 3 {
+				panic("condition")
+			}
+			return s == n
+		}
+	}
+	for name, m := range map[string]Machine[int]{
+		"then while pending": line(func(s int) bool { return s == 1 }, at(9)),
+		"then at trigger":    line(func(s int) bool { return s == 3 }, at(9)),
+	} {
+		_, err := m.Explore(Options{})
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || Schedule(f.Path) != "0,0,0" {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if _, err := m.Explore(Options{Schedule: Schedule(f.Path)}); !f.Matches(err) {
+			t.Errorf("%s: replay ended with %v", name, err)
+		}
+	}
+}
