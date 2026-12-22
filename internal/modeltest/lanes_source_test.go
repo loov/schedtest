@@ -585,7 +585,7 @@ func find(slots []int, id worker) bool {
 }
 
 func TestSources(t *testing.T) {
-	correct, accepted, failing := 0, 0, 0
+	correct, accepted, failing, ordered := 0, 0, 0, 0
 	for i, setup := range all {
 		m, err := config.Compile(setup)
 		if err != nil {
@@ -597,6 +597,16 @@ func TestSources(t *testing.T) {
 		refused := err != nil && strings.Contains(err.Error(), "symmetry unavailable")
 		if !refused && (err == nil) != (full == nil) {
 			t.Errorf("program %d: %v\nfull search: %v", i, err, full)
+		}
+		if got.SymmetryDropped != "" && full == nil {
+			t.Errorf("program %d: %s, full search %v", i, got.SymmetryDropped, full)
+		}
+		order, oerr := m.Explore(schedtest.Options{Symmetry: true, Reduction: schedtest.ReductionPartialOrder})
+		if oerr == nil || !strings.Contains(oerr.Error(), "schedtest: partial order") && !refused {
+			ordered++
+			if (oerr == nil) != (full == nil) || order.SymmetryDropped != "" && full == nil {
+				t.Errorf("program %d: partial order %v %s\nfull search: %v", i, oerr, order.SymmetryDropped, full)
+			}
 		}
 		if refused && full == nil {
 			t.Log(i, err) // correct but refused
@@ -612,7 +622,7 @@ func TestSources(t *testing.T) {
 			correct++
 		}
 	}
-	t.Logf("%d fail, %d pass, symmetry reduces %d", failing, correct, accepted)
+	t.Logf("%d fail, %d pass, symmetry reduces %d, partial order runs %d", failing, correct, accepted, ordered)
 }
 `
 
