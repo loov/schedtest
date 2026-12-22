@@ -534,6 +534,7 @@ func TestInvariantReceiver(t *testing.T) {
 	checkLoad(t, []struct{ code, want string }{
 		{slashes + "schedtest:invariant ü.n >= 0\ntype Ünit struct{ n int }\n", ""},
 		{slashes + "schedtest:invariant y.n >= 0\ntype _yield struct{ n int }\n", ""},
+		{"type Aunit struct{ n int }\n\n" + slashes + "schedtest:invariant b.n >= 0\ntype Balias = Aunit\n", ""},
 		{slashes + "schedtest:invariant true\ntype _9 struct{ n int }\n", ""},
 		{"func z() int { return 1 }\n\n" + slashes + "schedtest:invariant z() == 1\ntype Zcount struct{ n int }\n", "because the receiver z hides func z() int"},
 		{"func z() int { return 1 }\n\n" + slashes + "schedtest:invariant z() == 1\ntype Zcount struct{ n int }\n", ":23: invariant: invalid operation"},

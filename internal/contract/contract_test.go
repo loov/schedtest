@@ -94,6 +94,13 @@ func TestRewriteErrors(t *testing.T) {
 		{"assert between parameters", "func f() {\n_ = func(\n//schedtest:assert true\nx int) {}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
 		{"assert between results", "func f() {\n_ = func() (\n//schedtest:assert true\nx int) { return 1 }\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
 		{"assert in a type", "func f() {\nvar _ interface {\n//schedtest:assert true\nM()\n}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
+		{"invariant on an interface", "//schedtest:invariant true\ntype I interface{ M() }\n", "p.go:20:1: an invariant cannot be on a pointer or interface type"},
+		{"invariant on a pointer", "type T struct{}\n\n//schedtest:invariant true\ntype P *T\n", "p.go:22:1: an invariant cannot be on a pointer or interface type"},
+		{"invariant on an alias of a pointer", "type T struct{ n int }\n\n//schedtest:invariant a.n >= 0\ntype A = *T\n", "p.go:22:1: an invariant cannot be on A, which stands for *T"},
+		{"invariant on an alias of another package", "//schedtest:invariant true\ntype A = sync.Mutex\n", "p.go:20:1: an invariant cannot be on A, which stands for sync.Mutex"},
+		{"invariant on a blank type", "//schedtest:invariant true\ntype _ struct{ n int }\n", "p.go:20:1: an invariant cannot be on _, since no value has that type"},
+		{"invariant on a local type", "func f() {\n//schedtest:invariant t.n >= 0\ntype T struct{ n int }\n_ = T{}\n}\n", "p.go:21:1: invariants of types declared inside a function are not supported"},
+		{"invariant on a local type in a group", "func f() {\ntype (\n//schedtest:invariant t.n >= 0\nT struct{ n int }\n)\n_ = T{}\n}\n", "p.go:22:1: invariants of types declared inside a function are not supported"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if out, err := rewrite(t, "", decls+tt.code); err == nil || !strings.Contains(err.Error(), tt.want) {

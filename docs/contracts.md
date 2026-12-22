@@ -231,7 +231,9 @@ The model rejects a program when:
 - `ensures` or `requires` appears inside a body, or `assert` on a
   function;
 - `Held` or `RHeld` appears in an `invariant`;
-- an `invariant` is on a generic type;
+- an `invariant` is on a generic type, a pointer or interface type, a type
+  declared inside a function, or an alias of a type that cannot have
+  methods in the package;
 - a `lockorder` names something other than a mutex field of a struct type,
   or one instance of a generic type;
 - two `lockorder` directives order one lock class by different fields;
