@@ -135,10 +135,17 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		{"DPOR", Options{Reduction: ReductionDPOR}, false},
 		{"auto", Options{Auto: true}, false},
 		{"symmetry", Options{Symmetry: true}, false},
+		{"partial order with symmetry", Options{Reduction: ReductionPartialOrder, Symmetry: true}, false},
 		{"two workers", Options{Workers: 2}, true},
 	} {
 		if m.validate(mode.opts) != nil {
 			continue
+		}
+		if mode.opts.Reduction == ReductionPartialOrder && mode.opts.Symmetry {
+			// Explore refuses this mode for steps that the walk cannot cache.
+			if walk := m.walkFactory(m); walk.startTogether == nil || !walk.startTogether() {
+				continue
+			}
 		}
 		got, err := m.Explore(mode.opts)
 		if (err == nil) != (fail == nil) {
