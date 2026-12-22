@@ -179,7 +179,9 @@ then saves the failures recorded so far and exits with 1. Under `nohup`
 the tests keep running when the terminal closes. The tests run in the
 background of the terminal, so one that opens `/dev/tty` hangs when it
 reads, and with `stty tostop` when it writes. Their standard output and
-error reach the terminal through the runner.
+error reach the terminal through the runner. A process that the tests
+leave behind keeps that pipe open. The runner then waits 10 seconds after
+`go test` ends and drops later output.
 Usage errors exit with 2. For scripts, `minimize`
 replays and saves the original path. Removing steps could bypass
 the commands and predicates that define the regression.
