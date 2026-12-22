@@ -11,9 +11,20 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1.2,@1s")
+
+// flagSchedule returns the schedule of the replay flag. Read the flag only
+// here, because it does not apply while an input is minimized.
+func flagSchedule() string {
+	if command.Fresh() {
+		return ""
+	}
+	return *replayFlag
+}
 
 // Schedule encodes a path for Options.Schedule or -schedtest.replay.
 // A non-nil empty path encodes as "[]" to replay zero steps. A nil
@@ -513,8 +524,10 @@ func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site
 // MinimizeInputs tries smaller inputs in the order suggested by smaller.
 // For each input, run must build a fresh model and return its Explore
 // error. The result pairs a reduced input with a failure that
-// [Failure.Matches] the original.
+// [Failure.Matches] the original. Searches ignore -schedtest.replay until
+// MinimizeInputs returns, since the flag holds a schedule for one input.
 func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
+	defer command.SearchFresh()()
 	result := run(input)
 	f, ok := find[*Failure](result)
 	if !ok || !modelFailure(f.Cause) {

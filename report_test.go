@@ -111,6 +111,39 @@ func TestMinimizeInputs(t *testing.T) {
 	}
 }
 
+// TestMinimizeInputsReplayFlag checks that every candidate gets a full search
+// while -schedtest.replay holds the schedule of one input, and that the flag
+// applies again afterwards, also when a search panics.
+func TestMinimizeInputsReplayFlag(t *testing.T) {
+	previous := *replayFlag
+	t.Cleanup(func() { *replayFlag = previous })
+	*replayFlag = "0"
+	m := twoWriters()
+	m.Check = func(s [2]int) error {
+		if s[1] == 2 {
+			return Violation("bad")
+		}
+		return nil
+	}
+	run := func(int) error {
+		st, err := m.Explore(Options{})
+		if st.Replayed {
+			t.Error("replayed a candidate")
+		}
+		return err
+	}
+	if small, err := MinimizeInputs(3, func(n int) []int { return []int{max(n-1, 0)} }, run); small != 0 || err == nil {
+		t.Error(small, err)
+	}
+	func() {
+		defer func() { _ = recover() }()
+		MinimizeInputs(3, nil, func(int) error { panic("stop") })
+	}()
+	if st, err := m.Explore(Options{}); err != nil || !st.Replayed {
+		t.Error(st, err)
+	}
+}
+
 // TestReplayFlagSkipsSymmetryWalk checks that the replay flag follows concrete
 // actors without entering the symmetry search.
 func TestReplayFlagSkipsSymmetryWalk(t *testing.T) {

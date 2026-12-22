@@ -234,11 +234,12 @@ Use `Cause` to inspect the underlying error. See
 - `schedtest.MinimizeInputs(input, smaller, run)` tries up to 256 smaller
   inputs, such as fewer readers. Return candidates in preference order
   from `smaller`. Rebuild the plan in `run` and return its exploration error.
-  A candidate is kept when `failure.Matches(err)`. That accepts the same
-  violation, fault or panic message, or any deadlock, and ignores detail
-  such as a linearizability history. Option errors and exceeded step
-  limits never match. Schedule minimization and `linear.Minimize` use
-  the same test.
+  Searches in `run` ignore `-schedtest.replay`, which holds a schedule
+  for a single input. A candidate is kept when `failure.Matches(err)`.
+  That accepts the same violation, fault or panic message, or any
+  deadlock, and ignores detail such as a linearizability history. Option
+  errors and exceeded step limits never match. Schedule minimization and
+  `linear.Minimize` use the same test.
 
 ## Inspect a search
 
