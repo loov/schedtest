@@ -610,7 +610,8 @@ type oldFunc func(src, code string, pos token.Pos) (string, error)
 // lockState returns the stub that stands in for a call of a lock state
 // method and the pointer to pass it. The stub is empty unless the
 // receiver is one of the sync types in lockStateStubs and the type has no
-// real method of that name. call is part of expr, parsed on its own.
+// real method of that name. The pointer is empty when the receiver has no
+// address. call is part of expr, parsed on its own.
 func (c *Rewriter) lockState(expr string, call *ast.CallExpr, in scope) (stub, arg string) {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
 	if !ok || len(call.Args) != 0 {
@@ -624,6 +625,8 @@ func (c *Rewriter) lockState(expr string, call *ast.CallExpr, in scope) (stub, a
 	t, arg := tv.Type, "&("+recv+")"
 	if ptr, ok := t.Underlying().(*types.Pointer); ok {
 		t, arg = ptr.Elem(), recv
+	} else if !tv.Addressable() {
+		arg = ""
 	}
 	named, ok := types.Unalias(t).(*types.Named)
 	if !ok || named.Obj().Pkg() == nil || named.Obj().Pkg().Path() != "sync" {
@@ -704,6 +707,11 @@ func (c *Rewriter) code(expr string, parsed ast.Expr, start token.Pos, in scope,
 		stub, arg := c.lockState(expr, call, in)
 		if stub == "" {
 			return true
+		}
+		if arg == "" {
+			sel := call.Fun.(*ast.SelectorExpr)
+			err = fmt.Errorf("%s: %s reads the mutex in place, and %s has no address", c.fs.Position(start+token.Pos(from)), sel.Sel.Name, expr[sel.X.Pos()-1:sel.X.End()-1])
+			return false
 		}
 		if v := c.pkg.GoVersion(); v != "" && version.Compare(v, "go1.18") < 0 {
 			// The stub is generic.

@@ -94,6 +94,7 @@ func TestRewriteErrors(t *testing.T) {
 		{"assert between parameters", "func f() {\n_ = func(\n//schedtest:assert true\nx int) {}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
 		{"assert between results", "func f() {\n_ = func() (\n//schedtest:assert true\nx int) { return 1 }\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
 		{"assert in a type", "func f() {\nvar _ interface {\n//schedtest:assert true\nM()\n}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
+		{"lock state of a value without an address", "func get() queue { return queue{} }\n\n//schedtest:requires !get().mu.Locked()\nfunc f() {}\n", "p.go:22:23: Locked reads the mutex in place, and get().mu has no address"},
 		{"invariant on an interface", "//schedtest:invariant true\ntype I interface{ M() }\n", "p.go:20:1: an invariant cannot be on a pointer or interface type"},
 		{"invariant on a pointer", "type T struct{}\n\n//schedtest:invariant true\ntype P *T\n", "p.go:22:1: an invariant cannot be on a pointer or interface type"},
 		{"invariant on an alias of a pointer", "type T struct{ n int }\n\n//schedtest:invariant a.n >= 0\ntype A = *T\n", "p.go:22:1: an invariant cannot be on A, which stands for *T"},
