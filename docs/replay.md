@@ -149,9 +149,14 @@ and must name absolute paths.
 Set the test pattern with `-run` before the `--`, where `replay` and
 `minimize` take it from the failure file, and the profile with `-cpu`. The
 runner refuses `-run` and `-cpuprofile` after the `--` when they would
-replace its own. It also refuses `-args`, which would hide the package,
-`-c`, `-n` and `-list`, which run no test, `-C`, `-skip` in `replay` and
-`minimize`, and `-o` in `profile`.
+replace its own. It also refuses `-c`, `-n` and `-list`, which run no
+test, `-C`, `-skip` and `-schedtest.replay` in `replay` and `minimize`,
+and `-o` in `profile`.
+
+A flag that `go test` does not know goes to the test binary, as in
+`schedtest explore ./queue -- -queue.size=4`. Put other arguments for the
+tests after `-args`. The package belongs before the `--`, since the
+generated overlay covers only that one.
 
 For [test scenarios](schedgen.md), the runner generates a temporary
 `schedtest_gen_test.go` through a Go build overlay. Exploration, replay,

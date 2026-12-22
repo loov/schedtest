@@ -156,7 +156,14 @@ func TestUsage(t *testing.T) {
 		{[]string{"explain", ".", "--", "-v"}, 2},
 		{[]string{"explore", "-compiled", "-overlay=false", "."}, 2},
 		{[]string{"profile", "./..."}, 2},
-		{[]string{"explore", ".", "--", "-v", "-args", "-x"}, 2},
+		{[]string{"explore", ".", "--", "./sub"}, 2},
+		{[]string{"explore", ".", "--", "-v", "./sub"}, 2},
+		{[]string{"explore", ".", "--", "-timeout", "1h", "./sub"}, 2},
+		{[]string{"explore", ".", "--", "-myflag", "value", "./sub"}, 2},
+		{[]string{"explore", ".", "--", "-myflag", "value", "-c"}, 2},
+		{[]string{"explore", ".", "--", "-args", "-myflag", "-test.list=."}, 2},
+		{[]string{"replay", "saved.json", "--", "-schedtest.replay=1"}, 2},
+		{[]string{"replay", "saved.json", "--", "-args", "-schedtest.replay", "1"}, 2},
 		{[]string{"explore", ".", "--", "-overlay=x.json"}, 2},
 		{[]string{"explore", "-run=A", ".", "--", "-run=B"}, 2},
 		{[]string{"explore", "-run=A", ".", "--", "-test.run", "B"}, 2},
@@ -177,6 +184,8 @@ func TestUsage(t *testing.T) {
 		{[]string{"explore", ".", "--", "-c", "-c=false"}, 1},
 		{[]string{"explore", ".", "--", "-timeout", "1h", "-c"}, 2},
 		{[]string{"replay", "saved.json", "--", "-skip="}, 1},
+		{[]string{"explore", ".", "--", "-myflag", "value", "-v", "-args", "-c", "-x", "./sub"}, 1},
+		{[]string{"explore", ".", "--", "-v", "--", "-c"}, 1},
 		{[]string{"replay", "missing.json"}, 1},
 	} {
 		if err := run(tc.args); exitCode(err) != tc.code {
@@ -763,6 +772,44 @@ func TestVersion(t *testing.T){
 	}
 	if err := run([]string{"explore", "./sub"}); exitCode(err) != 2 {
 		t.Errorf("quoted GOFLAGS with the generated overlay: got %v", err)
+	}
+}
+
+// TestOwnFlags passes flags and arguments of the tests after --. They must
+// not hide the package or the schedule to replay.
+func TestOwnFlags(t *testing.T) {
+	module(t, "own", map[string]string{
+		"own.go": "package own\n",
+		"sub/sub_test.go": `package sub
+import ("flag";"strings";"testing";"github.com/loov/schedtest")
+var mine = flag.String("myflag","","")
+var bad = flag.Bool("bad",false,"")
+func TestMine(t *testing.T){
+ if *mine!="1" || flag.Arg(0)!="" && strings.Join(flag.Args()," ")!="a -b" {t.Fatal(*mine,flag.Args())}
+ if !*bad {return}
+ runs := 0
+ defer func(){ if flag.Lookup("schedtest.replay").Value.String()!="" && runs!=1 {panic("searched")} }()
+ schedtest.Test(t,func(s *schedtest.Scenario){
+  runs++
+  s.Go("one",func(a *schedtest.Actor){a.Step("x");a.Fatal("bad")})
+ },schedtest.Options{})
+}`,
+	})
+	for _, args := range [][]string{{"-myflag=1"}, {"-myflag", "1", "-short"}, {"-args", "-myflag", "1", "a", "-b"}} {
+		os.Remove("failure.json")
+		if err := run(append([]string{"explore", "./sub", "--"}, args...)); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+		args = append([]string{"-bad"}, args...)
+		if err := run(append([]string{"explore", "./sub", "--"}, args...)); exitCode(err) != 1 {
+			t.Errorf("%q: %v", args, err)
+		}
+		if err := run(append([]string{"replay", "failure.json", "--"}, args...)); exitCode(err) != 1 {
+			t.Errorf("replay with %q: %v", args, err)
+		}
+	}
+	if err := run([]string{"explore", "./sub", "--", "-myflag=2"}); exitCode(err) != 1 {
+		t.Error("the flag did not reach the test:", err)
 	}
 }
 
