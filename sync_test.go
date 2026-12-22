@@ -162,7 +162,7 @@ func TestSyncMisuse(t *testing.T) {
 				}
 			})
 		}},
-		{"unlock of unlocked mutex", func(r *schedtest.Run) {
+		{"sync: unlock of unlocked mutex", func(r *schedtest.Run) {
 			// A pruned path ends with the first actor holding the lock.
 			// Its teardown unlocks twice.
 			mu := r.NewMutex("m")
@@ -203,10 +203,30 @@ func TestSyncMisuse(t *testing.T) {
 				t.Fatalf("got %v, want %q", err, tc.want)
 			}
 			f, ok := errors.AsType[*schedtest.Failure](err)
-			if want := tc.want == "unlock of unlocked mutex"; !ok || f.Matches(err) != want {
+			if want := tc.want == "sync: unlock of unlocked mutex"; !ok || f.Matches(err) != want {
 				t.Errorf("Matches = %v, want %v", !want, want)
 			}
 		})
+	}
+}
+
+// TestStateMisuse checks that the values in generated plans panic with the
+// texts of package sync, as the interpreter does.
+func TestStateMisuse(t *testing.T) {
+	for want, misuse := range map[string]func(){
+		"sync: unlock of unlocked mutex":    new(schedtest.LockState).Unlock,
+		"sync: Unlock of unlocked RWMutex":  new(schedtest.RWLockState).Unlock,
+		"sync: RUnlock of unlocked RWMutex": new(schedtest.RWLockState).RUnlock,
+		"sync: negative WaitGroup counter":  new(schedtest.CounterState).Done,
+	} {
+		func() {
+			defer func() {
+				if got := recover(); got != want {
+					t.Errorf("got %v, want %q", got, want)
+				}
+			}()
+			misuse()
+		}()
 	}
 }
 

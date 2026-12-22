@@ -67,7 +67,7 @@ func (m *Mutex) Unlock() {
 			m.abandoned--
 			return
 		}
-		panic("schedtest: unlock of unlocked mutex")
+		panic("sync: unlock of unlocked mutex")
 	}
 	m.locked = false
 	m.owner = nil

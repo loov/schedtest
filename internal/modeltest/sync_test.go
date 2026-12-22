@@ -95,7 +95,7 @@ func TestMisuse(t *testing.T) {
 				mu.RUnlock()
 			})
 		},
-		"negative WaitGroup counter": func(s *schedtest.Scenario) {
+		"sync: negative WaitGroup counter": func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				var wg sync.WaitGroup
 				wg.Done()
