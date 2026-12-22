@@ -397,8 +397,39 @@ func TestOverlayCustomOutput(t *testing.T) {
 			"plans_test.go": header + "\n\n" + line + "package box\n",
 		})
 		overlay, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
-		if err != nil || overlay.Tests != "" {
+		if err != nil || overlay.Tests != "" || overlay.Skipped["example.test/overlay"] != "plans_test.go" {
 			t.Errorf("%q: got %+v, %v", line, overlay, err)
+		}
+	}
+}
+
+// TestOverlayOtherOutput checks that schedgen output under another name
+// leaves out only the plans it holds. Encoders and native wrappers are no
+// plans.
+func TestOverlayOtherOutput(t *testing.T) {
+	const fill = "package box\nimport (\"testing\"; \"github.com/loov/schedtest\")\n//schedtest:scenario Fill Box.put*2\nfunc TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }\n"
+	const kept = "package box\n//schedtest:state\ntype kept struct{ N int }\n"
+	for _, tt := range []struct {
+		name, test string
+		opts       Options
+		skipped    string
+	}{
+		{name: "encoders", test: fill, opts: Options{State: "Box", Omit: "mu"}},
+		{name: "wrappers", test: fill, opts: Options{Native: "Box"}},
+		{name: "encoders of a directive", test: kept, opts: Options{Tests: true}, skipped: "other_test.go"},
+		{name: "plans", test: fill, opts: Options{Tests: true}, skipped: "other_test.go"},
+	} {
+		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.test})
+		if err := tt.opts.Generate(".", "other_test.go"); err != nil {
+			t.Fatal(tt.name, err)
+		}
+		o, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		if err != nil || o.Skipped["example.test/overlay"] != tt.skipped || (o.Tests == "") != (tt.skipped != "") {
+			t.Errorf("%s: got %+v, %v", tt.name, o, err)
+			continue
+		}
+		if out, err := exec.Command("go", "test", "-count=1", "-overlay="+o.Tests, ".").CombinedOutput(); err != nil {
+			t.Errorf("%s: %v\n%s", tt.name, err, out)
 		}
 	}
 }

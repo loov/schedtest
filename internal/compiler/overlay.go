@@ -23,6 +23,10 @@ type Overlay struct {
 	Tests  string // for go test
 	Source string // for the interpreter: Tests without the compiled blocks
 	Blocks int    // compiled interpreter blocks in Tests
+
+	// Skipped maps the packages that need plans to the schedgen output under
+	// another name that is there to hold them.
+	Skipped map[string]string
 }
 
 // TestOverlay prepares go build overlays in the caller's temporary
@@ -33,9 +37,14 @@ func TestOverlay(build gosource.Build, pattern, dir string, compiled bool) (o Ov
 		return o, err
 	}
 	replace := make(map[string]string)
+	o.Skipped = make(map[string]string)
 	for _, pkg := range pkgs {
-		if err := generateOverlay(build, pkg, dir, replace); err != nil {
+		custom, err := generateOverlay(build, pkg, dir, replace)
+		if err != nil {
 			return o, err
+		}
+		if custom != "" {
+			o.Skipped[pkg.ImportPath] = custom
 		}
 	}
 	if o.Source, err = writeOverlay(filepath.Join(dir, "source.json"), replace); err != nil {
@@ -76,11 +85,12 @@ func writeOverlay(path string, replace map[string]string) (string, error) {
 }
 
 // generateOverlay stages the generated plans and native wrappers that pkg
-// needs.
-func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string) error {
-	needed, native, err := needsOverlay(pkg)
+// needs. It returns the name of the custom output that keeps it from
+// generating plans.
+func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string) (custom string, err error) {
+	needed, native, custom, err := needsOverlay(pkg)
 	if err != nil {
-		return err
+		return "", err
 	}
 	dst := filepath.Join(pkg.Dir, DefaultOutput)
 	if native {
@@ -92,30 +102,30 @@ func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, rep
 		}
 		files, _, err := loadFiles(pkg, old, true)
 		if err != nil {
-			return err
+			return "", err
 		}
 		edits := make(map[string][]byte)
 		if _, err := (Options{Build: build, rewritten: edits}).build(files, pkg.Dir); err != nil {
-			return err
+			return "", err
 		}
 		for dst, code := range edits {
 			if err := stage(dir, dst, code, replace); err != nil {
-				return err
+				return "", err
 			}
 		}
 	}
 	if !needed {
-		return nil
+		return custom, nil
 	}
 	files, _, err := loadFiles(pkg, dst, true)
 	if err != nil {
-		return err
+		return "", err
 	}
 	code, err := (Options{Build: build, Tests: true}).build(files, pkg.Dir)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return stage(dir, dst, code, replace)
+	return "", stage(dir, dst, code, replace)
 }
 
 // stage writes a temporary test file and maps its destination in the build
@@ -139,19 +149,32 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 	return nil
 }
 
-// needsOverlay inspects package tests for generated plans and native wrappers.
-func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
-	var custom, conflict bool
+// needsOverlay inspects package tests for generated plans and native
+// wrappers. It leaves plans to schedgen output under another name than
+// DefaultOutput and returns that name.
+func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, err error) {
+	var plans, state, conflict bool
+	var encoders string // custom output from -state or -native
+	output := func(base string, data []byte) {
+		// These have functions only, while each actor has a frame type.
+		if bytes.Contains(data, []byte("\nfunc ")) && !bytes.Contains(data, []byte("\ntype ")) {
+			encoders = base
+		} else {
+			custom = base
+		}
+	}
 	// Generation reads the package files and its internal tests. Native
 	// rewrites apply to test files only.
 	for i, base := range slices.Concat(pkg.TestGoFiles, pkg.GoFiles) {
 		test := i < len(pkg.TestGoFiles)
 		data, err := pkg.Build.ReadFile(filepath.Join(pkg.Dir, base))
 		if err != nil {
-			return false, false, err
+			return false, false, "", err
 		}
 		if bytes.HasPrefix(data, []byte(header)) {
-			custom = custom || base != DefaultOutput
+			if base != DefaultOutput {
+				output(base, data)
+			}
 			continue
 		}
 		conflict = conflict || base == DefaultOutput
@@ -159,12 +182,13 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 		if file == nil {
 			continue
 		}
-		gen, nat, err := directives(fs, file)
+		p, s, n, err := directives(fs, file)
 		if err != nil {
-			return false, false, err
+			return false, false, "", err
 		}
-		generate = generate || gen
-		native = native || nat && test
+		plans = plans || p
+		state = state || s
+		native = native || n && test
 	}
 	// Output for another build keeps the package out of the overlay too.
 	for _, base := range pkg.IgnoredGoFiles {
@@ -173,18 +197,26 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 		}
 		data, err := pkg.Build.ReadFile(filepath.Join(pkg.Dir, base))
 		if err != nil {
-			return false, false, err
+			return false, false, "", err
 		}
-		custom = custom || bytes.HasPrefix(data, []byte(header))
+		if bytes.HasPrefix(data, []byte(header)) {
+			output(base, data)
+		}
 	}
 	if err := externalDirectives(pkg); err != nil {
-		return false, false, err
+		return false, false, "", err
 	}
-	generate = generate && !custom
-	if generate && conflict {
-		return false, false, fmt.Errorf("refusing to shadow %s", filepath.Join(pkg.Dir, DefaultOutput))
+	if !plans && custom == "" {
+		// The encoders can be the ones that //schedtest:state asks for.
+		custom = encoders
 	}
-	return generate, native, nil
+	if !plans && !state {
+		return false, native, "", nil
+	}
+	if custom == "" && conflict {
+		return false, false, "", fmt.Errorf("refusing to shadow %s", filepath.Join(pkg.Dir, DefaultOutput))
+	}
+	return custom == "", native, custom, nil
 }
 
 // parseDirectives parses a source file and checks its directives. It
@@ -203,13 +235,13 @@ func parseDirectives(name string, data []byte) (*token.FileSet, *ast.File) {
 }
 
 // directives checks every //schedtest: comment in a file and reports
-// whether the generator reads one and whether the file wants native
-// wrappers. The overlay, Generate and Explain all use it, so none of them
+// whether one asks for actors or plans, whether one asks for a state
+// encoder and whether the file wants native wrappers. The overlay, Generate and Explain all use it, so none of them
 // ignores a directive that another rejects. Examples inside string literals
 // do not count.
-func directives(fs *token.FileSet, file *ast.File) (generate, native bool, err error) {
+func directives(fs *token.FileSet, file *ast.File) (plans, state, native bool, err error) {
 	if err := gosource.CheckDirectives(fs, file); err != nil {
-		return false, false, err
+		return false, false, false, err
 	}
 	// place maps the comments in declaration docs to the directives that
 	// have an effect there.
@@ -244,8 +276,8 @@ func directives(fs *token.FileSet, file *ast.File) (generate, native bool, err e
 			if !ok {
 				continue
 			}
-			fail := func(msg string) (bool, bool, error) {
-				return false, false, fmt.Errorf("%v: //schedtest:%s %s", fs.Position(c.Pos()), name, msg)
+			fail := func(msg string) (bool, bool, bool, error) {
+				return false, false, false, fmt.Errorf("%v: //schedtest:%s %s", fs.Position(c.Pos()), name, msg)
 			}
 			switch name {
 			case "native":
@@ -260,7 +292,7 @@ func directives(fs *token.FileSet, file *ast.File) (generate, native bool, err e
 				if args == "" && !slices.Contains(place[c], name) {
 					return fail("must be in the doc comment of its declaration")
 				}
-				generate = generate || name == "scenario"
+				plans = plans || name == "scenario"
 			case "actor", "state", "queued":
 				if args != "" {
 					return fail("takes no arguments")
@@ -271,11 +303,15 @@ func directives(fs *token.FileSet, file *ast.File) (generate, native bool, err e
 					}
 					return fail("must be in the doc comment of its declaration")
 				}
-				generate = true
+				if name == "state" {
+					state = true
+				} else {
+					plans = true
+				}
 			}
 		}
 	}
-	return generate, native, nil
+	return plans, state, native, nil
 }
 
 // compileBlocks adds compiled interpreter blocks for the package's scenarios
