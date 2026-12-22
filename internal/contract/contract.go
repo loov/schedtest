@@ -60,18 +60,18 @@ const SnapshotPrefix = "schedtest_snapshot"
 // The stubs from schedtest_Held to schedtest_Waiters read lock state for
 // the methods that contracts can call on sync values, see lockStateStubs.
 const stubs = `func schedtest_contract(bool, string, bool, bool) {}
-func schedtest_contractUnwinding() bool { return false }
-func schedtest_contractBegin() bool { return true }
+func schedtest_contractUnwinding() bool { return 0 != 0 }
+func schedtest_contractBegin() bool { return 0 == 0 }
 func schedtest_contractEnd(bool) {}
-func schedtest_snapshot[T any](x T) T { return x }
-func schedtest_Held[T any](*T) bool { return false }
-func schedtest_RHeld[T any](*T) bool { return false }
-func schedtest_MutexLocked[T any](*T) bool { return false }
-func schedtest_RWMutexLocked[T any](*T) bool { return false }
-func schedtest_Readers[T any](*T) int { return 0 }
-func schedtest_Count[T any](*T) int { return 0 }
-func schedtest_Done[T any](*T) bool { return false }
-func schedtest_Waiters[T any](*T) int { return 0 }
+func schedtest_snapshot[T interface{}](x T) T { return x }
+func schedtest_Held[T interface{}](*T) bool { return 0 != 0 }
+func schedtest_RHeld[T interface{}](*T) bool { return 0 != 0 }
+func schedtest_MutexLocked[T interface{}](*T) bool { return 0 != 0 }
+func schedtest_RWMutexLocked[T interface{}](*T) bool { return 0 != 0 }
+func schedtest_Readers[T interface{}](*T) int { return 0 }
+func schedtest_Count[T interface{}](*T) int { return 0 }
+func schedtest_Done[T interface{}](*T) bool { return 0 != 0 }
+func schedtest_Waiters[T interface{}](*T) int { return 0 }
 func schedtest_lockBefore(string, string, string, string, string) {}
 func schedtest_lockBy(string, string, string, string) {}
 `
@@ -246,6 +246,12 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 		name, _, _ := strings.Cut(strings.TrimPrefix(stub, "func "), "(")
 		name, _, _ = strings.Cut(name, "[")
 		if !c.stubbed[name] && strings.Contains(out, name+"(") {
+			// Go lets a package declare these names anew.
+			for _, typ := range []string{"bool", "int", "string"} {
+				if _, obj := c.info.Scopes[file].LookupParent(typ, token.NoPos); obj != types.Universe.Lookup(typ) && strings.Contains(stub, typ) {
+					return nil, fmt.Errorf("%s: contracts need the predeclared %s", c.fs.Position(obj.Pos()), typ)
+				}
+			}
 			c.stubbed[name] = true
 			out += "\n" + stub
 		}
@@ -282,6 +288,14 @@ func (r *fileContracts) parse(cm *ast.Comment, kind, expr string, in scope) (*ty
 	return r.typed(expr[:parsed.End()-1], start, in)
 }
 
+// flag spells a bool, since the program can declare something named true.
+func flag(b bool) string {
+	if b {
+		return "0 == 0"
+	}
+	return "0 != 0"
+}
+
 // check turns the contract t in cm into a statement that fails the run when
 // it does not hold. name is the function or type that failures report.
 func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old oldFunc) (string, error) {
@@ -295,7 +309,7 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old 
 	if kind != "invariant" {
 		msg = kind + " failed at " + msg
 	}
-	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t, %t);", r.at(cm.Slash), r.at(t.start), code, strconv.Quote(msg), kind == "requires", usesOld)
+	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %s, %s);", r.at(cm.Slash), r.at(t.start), code, strconv.Quote(msg), flag(kind == "requires"), flag(usesOld))
 	if kind == "requires" || kind == "assert" {
 		stmt = fmt.Sprintf("%sif schedtest_contractBegin() { %s };", r.at(cm.Slash), stmt)
 	}
@@ -469,7 +483,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		recv, gen, typeParams, strings.Join(params, ", "), strings.Join(loads, " "), stmt)
 	register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
 	if len(oldArgs) > 0 {
-		register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd(true) };"
+		register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd(" + flag(true) + ") };"
 	}
 	return register, nil
 }
@@ -664,8 +678,8 @@ func (r *fileContracts) snapshot(cm *ast.Comment) error {
 	r.snapshots[v] = true
 	saved := fmt.Sprintf("%s%d", SnapshotPrefix, len(r.snapshots))
 	r.inserts = append(r.inserts, insertion{r.tf.Offset(cm.Slash), len(cm.Text), fmt.Sprintf(
-		"%[1]svar %[2]s %[3]s; if schedtest_contractBegin() { %[2]s = %[4]s%[5]s; schedtest_contractEnd(true) }; %[6]s%[7]s := schedtest_snapshot(%[2]s);",
-		r.at(cm.Slash), saved, spelled, r.at(x.start), code, r.at(at), name)})
+		"%[1]svar %[2]s %[3]s; if schedtest_contractBegin() { %[2]s = %[4]s%[5]s; schedtest_contractEnd(%[8]s) }; %[6]s%[7]s := schedtest_snapshot(%[2]s);",
+		r.at(cm.Slash), saved, spelled, r.at(x.start), code, r.at(at), name, flag(true))})
 	return nil
 }
 

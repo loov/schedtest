@@ -106,6 +106,15 @@ func f(c *counter) {
 		//schedtest:assert x == y
 	}
 }`, "f(newCounter())"},
+	{"true with another meaning", `
+func f(c *counter) {
+	true := false
+	_ = true
+	x := c.n
+	//schedtest:snapshot y = c.n
+	c.n++
+	//schedtest:assert x == y && !true
+}`, "f(newCounter())"},
 	{"type of another package", `
 func f(c *counter) {
 	x := c.wait

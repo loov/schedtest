@@ -229,6 +229,8 @@ The model rejects a program when:
 - a `snapshot` has a name that already means something at its line or that
   the program declares later in the same block, no directive uses it, or
   a directive uses the name out of its scope;
+- the package or an import gives `bool`, `int` or `string` another
+  meaning, since the generated declarations use them;
 - the type of a `snapshot` has no name at its line, for example because the
   file does not import its package;
 - a `goto` jumps over a `snapshot` in its block;
@@ -287,12 +289,15 @@ method or function:
 ```go
 func (q *Queue) TryPut(v int) (n int, ok bool) {
 	if schedtest_contractBegin() {
-		schedtest_contract(v >= 0, "requires failed at ...", true)
+		schedtest_contract(v >= 0, "requires failed at ...", 0 == 0, 0 != 0)
 	}
 	defer q.schedtest_ensures1(v, &n, &ok)
 	...
 }
 ```
+
+The flags are comparisons because a program can declare something named
+`true`.
 
 A `snapshot` becomes a variable of its name, so the type checker applies
 the scope rules of Go and finds an unused one. The temporary variable keeps
@@ -303,7 +308,7 @@ the write out of the contract, since a function literal can capture
 var schedtest_snapshot1 int
 if schedtest_contractBegin() {
 	schedtest_snapshot1 = c.n
-	schedtest_contractEnd(true)
+	schedtest_contractEnd(0 == 0)
 }
 before := schedtest_snapshot(schedtest_snapshot1)
 ```

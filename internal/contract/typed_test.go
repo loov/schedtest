@@ -83,3 +83,30 @@ func TestTypeErrors(t *testing.T) {
 		t.Error("function literal within old:", err)
 	}
 }
+
+// TestHiddenNames checks contracts in a program that gives predeclared names
+// another meaning.
+func TestHiddenNames(t *testing.T) {
+	const f = `
+//schedtest:requires q.n == 0
+//schedtest:ensures q.n == old(q.n)+1 && !q.mu.Locked()
+func f(q *queue) {
+	//schedtest:snapshot a = q.n
+	q.n++
+	//schedtest:assert a == q.n-1
+}
+`
+	for _, tt := range []struct{ code, want string }{
+		{"const true, false = 1 == 2, 1 == 1", ""},
+		{"func true() {}", ""},
+		{"type any int", ""},
+		{"type nil int", ""},
+		{"type bool int", "p.go:20:6: contracts need the predeclared bool"},
+		{"type string []byte", "p.go:20:6: contracts need the predeclared string"},
+		{"type int int32", "p.go:20:6: contracts need the predeclared int"},
+	} {
+		if _, err := rewrite(t, "", decls+tt.code+"\n"+f); tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s: want %q, got %v", tt.code, tt.want, err)
+		}
+	}
+}
