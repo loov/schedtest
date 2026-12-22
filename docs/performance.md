@@ -196,6 +196,38 @@ slot.
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
 workers and for the uses of the index described above.
 
+A search with `Symmetry` tests this while it runs. It swaps the workers of a
+state, takes the same step from there and compares the result, for each of
+the first 300 states and for a shrinking share of the later ones. It also
+tests that a skipped worker has the same state as an explored one. If a test
+fails, the search starts again without merging, and `Stats.SymmetryDropped`
+tells why. `Search` logs the reason too, and `Explain` gives it from then on.
+The second search visits as many states as one without `Symmetry`. Both share
+`TimeLimit` and `MaxRuns`, so the result can be incomplete.
+
+This is a test and not a proof. It can miss a difference that only a few
+states of a large search show, or one that needs more than two workers to
+trade places at once when there are more than three. A dropped reduction does
+not mean that the program is wrong. The workers may differ in something that
+no check reads.
+
+The test runs for `Lanes` and for a `Group`, with `ReductionDPOR`,
+`ReductionPartialOrder`, `Workers` and a recorded graph as well. Two cases
+differ.
+
+- After you replace a callback of a compiled machine, such as `Check`, the
+  search does not merge states. The new callback can tell the workers apart,
+  and the test does not see that.
+- A hand-written machine or a generated plan has no workers that the search
+  could swap. After a search with `Interchangeable` or `Canonical` passes, it
+  walks part of the full graph, about as many states as the search visited and
+  at least 300, and compares the states that have one key.
+
+The test costs a small search the most, since it takes several steps for each
+one of the search. Searches of 70 to 1700 states took 3 to 17 times as long,
+which was 6 to 170 milliseconds. Those with 50,000 states or more took 2 to
+24 percent longer.
+
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
 compare reachable states independently of the sorted key. After a swap
