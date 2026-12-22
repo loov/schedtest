@@ -74,11 +74,20 @@ type Machine[Snapshot comparable] struct {
 	// or why symmetry is unavailable when Canonical is nil.
 	symmetryReason string
 	exchange       []actorRange
-	bound          *boundObservers[Snapshot]
-	seenOnResume   func(Snapshot) bool
-	stateID        func(Snapshot) uint32
-	instance       uint64 // distinguishes machines whose state IDs are local
-	walkFactory    func(Machine[Snapshot]) Machine[Snapshot]
+	// built is the compiled machine before the caller could change it.
+	built *Machine[Snapshot]
+	// testSymmetry returns a test of the assumption behind Symmetry for the
+	// states of one search. It returns nil if the machine runs the test in
+	// Resume or merges nothing.
+	testSymmetry func() func(Snapshot) error
+	// untested searches merge states without that test, because the caller
+	// compares them with the full search.
+	untested     bool
+	bound        *boundObservers[Snapshot]
+	seenOnResume func(Snapshot) bool
+	stateID      func(Snapshot) uint32
+	instance     uint64 // distinguishes machines whose state IDs are local
+	walkFactory  func(Machine[Snapshot]) Machine[Snapshot]
 	// recordResume returns a Resume that writes each step's accesses to
 	// the record, or nil if the caller replaced Resume, Access or Offer in
 	// the given machine. Partial order reduction uses it instead of
@@ -148,9 +157,9 @@ type traversal[S comparable] struct {
 // initial state counts only if a step returns to it, and the search then
 // expands it a second time. ReductionDPOR instead counts the states it
 // expanded other than the initial state. When a reduction turns out to
-// depend on mutable entry state, or misses a coverage goal, Explore
-// repeats the search without it. Trace and OnCover then see both
-// attempts.
+// depend on mutable entry state, misses a coverage goal or merges states
+// that differ, Explore repeats the search without it. Trace and OnCover then
+// see both attempts.
 func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	opts.defaults()
 	if opts.Auto {
@@ -179,6 +188,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return m.verify(opts)
 	}
 	original := m
+	if opts.Symmetry {
+		if why := m.untestable(); why != "" {
+			return original.withoutSymmetry(opts, deadline, Stats{}, why)
+		}
+	}
+	asked := opts
 	if opts.Symmetry && opts.Reduction != ReductionDPOR && opts.Graph == nil && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
 	}
@@ -186,6 +201,20 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		opts.Reduction = ReductionNone
 		if m.startTogether == nil || !m.startTogether() {
 			return Stats{}, fmt.Errorf("schedtest: partial order with symmetry requires cacheable lane steps")
+		}
+	}
+	if opts.Symmetry && !original.untested && m.testSymmetry != nil {
+		if test := m.testSymmetry(); test != nil {
+			// The test keeps what it finds in the initial state for the
+			// next call.
+			test(m.Initial)
+			check := m.Check
+			m.Check = func(s Snapshot) error {
+				if err := test(s); err != nil || check == nil {
+					return err
+				}
+				return check(s)
+			}
 		}
 	}
 	var prefix []Choice
@@ -275,7 +304,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	// own run, and verify reports through the searches it starts.
 	if opts.Storage != nil {
 		defer func() {
-			if changed || together && m.startConflict() {
+			if changed || has[*asymmetry](err) || together && m.startConflict() {
 				return
 			}
 			if m.storage != nil {
@@ -332,6 +361,18 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if changed {
 		opts.Reduction, opts.Auto = ReductionNone, false
 		return original.Explore(opts)
+	}
+	if wrong, ok := find[*asymmetry](err); ok {
+		why := wrong.what
+		if len(x.path) > 0 {
+			why = fmt.Sprintf("%s, after steps %v", why, x.path)
+		}
+		if p := original.model; p != nil {
+			p.mu.Lock()
+			p.asymmetric = why
+			p.mu.Unlock()
+		}
+		return original.withoutSymmetry(asked, deadline, x.stats, why)
 	}
 	if together && m.startConflict() {
 		// Discard the speculative walk and its visited keys. The ordinary

@@ -118,6 +118,10 @@ type Stats struct {
 	// bound was checked. Complete can still be false if the bound cut paths.
 	BoundComplete bool
 	Replayed      bool // a schedule was requested explicitly or via -schedtest.replay
+	// SymmetryDropped tells why the search did not use Options.Symmetry, or
+	// repeated its work without it. The actors can differ in something that
+	// no check reads, so it does not mean that the program is wrong.
+	SymmetryDropped string
 }
 
 // Search calls setup once per path, starts the actors and fails t on the

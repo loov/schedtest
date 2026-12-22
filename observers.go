@@ -120,13 +120,19 @@ var machineHooks = [...]struct {
 // unchanged reports whether two machines agree in the fields with the given
 // use.
 func (m *Machine[Snapshot]) unchanged(original *Machine[Snapshot], use hookUse) bool {
+	return m.changed(original, use) == ""
+}
+
+// changed returns the name of the first field with the given use in which two
+// machines differ, or an empty string.
+func (m *Machine[Snapshot]) changed(original *Machine[Snapshot], use hookUse) string {
 	a, b := reflect.ValueOf(m).Elem(), reflect.ValueOf(original).Elem()
 	for _, row := range machineHooks {
 		if row.use&use != 0 && !sameField(a.FieldByName(row.name), b.FieldByName(row.name)) {
-			return false
+			return row.name
 		}
 	}
-	return true
+	return ""
 }
 
 // sameField compares functions as closures, see observer, slices by their

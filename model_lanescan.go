@@ -1064,7 +1064,8 @@ func (c *laneScan) assign(roles map[*ssa.Function]map[int]*laneRole, fn *ssa.Fun
 	if loose {
 		next.words, next.unknown = c.indexWords(f, t)
 	}
-	if !next.choice && !next.unknown && len(next.words) == 0 {
+	next.numbers = c.indexNumbers(f, t)
+	if !next.choice && !next.unknown && len(next.words)+len(next.numbers) == 0 {
 		return
 	}
 	if roles[fn] == nil {
@@ -1074,6 +1075,16 @@ func (c *laneScan) assign(roles map[*ssa.Function]map[int]*laneRole, fn *ssa.Fun
 	if r == nil {
 		r = &laneRole{}
 		roles[fn][i] = r
+	}
+	for _, w := range next.numbers {
+		k := slices.IndexFunc(r.numbers, func(old indexNumber) bool { return slices.Equal(old.path, w.path) })
+		if k < 0 {
+			r.numbers = append(r.numbers, w)
+			continue
+		}
+		for n, set := range w.lanes {
+			r.numbers[k].lanes[n] |= set
+		}
 	}
 	r.choice, r.unknown = r.choice || next.choice, r.unknown || next.unknown
 	for _, w := range next.words {
@@ -1086,6 +1097,52 @@ func (c *laneScan) assign(roles map[*ssa.Function]map[int]*laneRole, fn *ssa.Fun
 			r.words[k].lanes[n] |= set
 		}
 	}
+}
+
+// indexNumbers returns the numbers computed from the index of a worker that a
+// value of type t leads to. It leaves out those that it cannot locate, and
+// those of a closure, which have a role of their own. laneChecker then takes
+// two states for different, which only costs time.
+func (c *laneScan) indexNumbers(f *laneFact, t types.Type) (out []indexNumber) {
+	seen := map[*laneObject]bool{}
+	left := 1000 // objects that refer to each other can have many paths
+	var walk func(f *laneFact, path []indexStep, packed bool)
+	walk = func(f *laneFact, path []indexStep, packed bool) {
+		if left--; left < 0 {
+			return
+		}
+		if f.index && len(f.vals) == len(c.members) {
+			w := indexNumber{slices.Clone(path), map[int64]laneSet{}}
+			for k, n := range f.vals {
+				w.lanes[n] |= 1 << c.members[k]
+			}
+			out = append(out, w)
+			return
+		}
+		if o := f.object; o != nil && f.offset >= 0 && !seen[o] {
+			seen[o] = true
+			for off, cell := range o.cells {
+				if off >= 0 {
+					walk(cell, append(path, indexStep{behind, off - f.offset}), false)
+				}
+			}
+			seen[o] = false
+		}
+		for _, p := range f.parts {
+			switch at := slices.Clone(path); {
+			case packed:
+				walk(p.laneFact, append(at, indexStep{inStruct, p.at}), false)
+			case len(at) > 0: // memory holds the words of a struct one by one
+				at[len(at)-1].at += p.at
+				walk(p.laneFact, at, false)
+			default:
+				walk(p.laneFact, nil, false)
+			}
+		}
+	}
+	_, tuple := t.(*types.Tuple)
+	walk(f, nil, tuple || width(t) > 1)
+	return out
 }
 
 // indexWords returns the words that hold a number that comes from the index of a

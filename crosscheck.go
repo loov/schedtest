@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+
+	"github.com/loov/schedtest/internal/symcheck"
 )
 
 // With the tag crosscheck, compiling a scenario also searches it with every
@@ -57,6 +59,9 @@ var crossExempt = map[string]struct{ fails, reason string }{
 var crossSeen sync.Map
 
 func checkModes(cfg ModelConfig, scenario, input any) error {
+	if symcheck.Fault != 0 {
+		return nil // the reduction is wrong on purpose
+	}
 	if len(cfg.Overlay) > 0 {
 		// Each compile loads every package again.
 		return nil
@@ -125,6 +130,10 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 	}
 	all, err := m.Explore(Options{Exhaustive: true, MaxRuns: crossVerify, MaxSteps: crossSteps})
 	verify := err == nil && all.Complete
+	// Compare the searches without the test of the symmetry, which would hide
+	// a wrong merge by starting over.
+	raw := m
+	raw.untested = true
 	for _, mode := range []struct {
 		name  string
 		opts  Options
@@ -147,7 +156,7 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 				continue
 			}
 		}
-		got, err := m.Explore(mode.opts)
+		got, err := raw.Explore(mode.opts)
 		if (err == nil) != (fail == nil) {
 			wrong = append(wrong, fmt.Errorf("%s returns %v, and the plain search %v", mode.name, err, fail))
 			continue

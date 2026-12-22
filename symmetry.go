@@ -3,6 +3,9 @@ package schedtest
 import (
 	"fmt"
 	"strings"
+	"time"
+
+	"github.com/loov/schedtest/internal/symcheck"
 )
 
 // Interchangeable declares that any permutation of these actors and
@@ -154,4 +157,48 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 		parent[k] = find(k)
 	}
 	return parent, nil
+}
+
+// untestable tells why a search may not merge states, although the machine has
+// a canonical key. The test of a compiled machine knows only the callbacks that
+// the interpreter made.
+func (m *Machine[Snapshot]) untestable() string {
+	p := m.model
+	if m.untested || p == nil || m.built == nil || symcheck.States <= 0 {
+		return ""
+	}
+	if name := m.changed(m.built, inWalk); name != "" {
+		return "the test of the symmetry does not know the replaced Machine." + name
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.asymmetric
+}
+
+// withoutSymmetry repeats a search that did the work in done. Both together
+// keep to the limits of the options.
+func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done Stats, why string) (Stats, error) {
+	o.Symmetry, o.Auto = false, false
+	if m.validate(o) != nil {
+		o.Reduction = ReductionNone // such as Access for more than 64 actors
+	}
+	left := true
+	if !deadline.IsZero() {
+		o.TimeLimit = time.Until(deadline)
+		left = o.TimeLimit > 0
+	}
+	if o.MaxRuns > 0 {
+		o.MaxRuns -= done.Runs
+		left = left && o.MaxRuns > 0
+	}
+	if !left {
+		done.Complete, done.BoundComplete = false, false
+		done.SymmetryDropped = why
+		return done, nil
+	}
+	st, err := m.Explore(o)
+	st.Runs += done.Runs
+	st.Steps += done.Steps
+	st.SymmetryDropped = why
+	return st, err
 }

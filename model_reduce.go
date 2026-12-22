@@ -138,6 +138,14 @@ func (s *image) sortedActors(g group, groups []group) []thread {
 	return sorted
 }
 
+// groupChecker tests that the members of g can trade places.
+func (p *program) groupChecker(g group) *laneChecker {
+	n := g.end - g.start
+	return newLaneChecker(p, &lanes{first: g.start, n: n, laneRefs: laneRefs{
+		own: make([][]laneWord, n), timers: make([][]laneTimer, n), slots: make([][]laneCell, n),
+	}}, true)
+}
+
 // reductions installs the access sets used by partial order reduction and
 // the strongest symmetry the scenario allows. A Lanes declaration takes over
 // symmetry, and dynamic goroutines rule it out. Otherwise actors merge only
@@ -196,6 +204,15 @@ func (p *program) reductions(m *Machine[ModelState]) {
 			}
 		}
 		return true
+	}
+	m.testSymmetry = func() func(ModelState) error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		var checkers []*laneChecker
+		for _, g := range groups {
+			checkers = append(checkers, p.groupChecker(g))
+		}
+		return p.visitTest(checkers)
 	}
 	canonical := map[ModelState]ModelState{} // the states that need sortedActors
 	m.Canonical = func(state ModelState) (to ModelState) {

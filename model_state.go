@@ -17,6 +17,11 @@ import (
 // program holds compiled functions and intern tables shared by every image in
 // one search.
 type program struct {
+	// asymmetric tells why a search dropped the symmetry reduction, so that
+	// later ones do not start with it.
+	asymmetric string
+	// laneWords is the buffer of laneIDs.
+	laneWords     []int64
 	fullCopy      func() Machine[ModelState]
 	backings      map[backing]*backing
 	scratchWords  []byte
@@ -816,6 +821,8 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 	}
 	if s.flat == nil && !a.probes && !a.waiters {
 		p.reductions(&m)
+		built := m
+		m.built = &built
 		p.bindEntry(&m)
 	}
 	if s.flat == nil && !p.interpret {

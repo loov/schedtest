@@ -1,12 +1,16 @@
 package schedtest
 
 import (
+	"fmt"
 	"go/token"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
+
+	"github.com/loov/schedtest/internal/symcheck"
 )
 
 // TestLaneWaitAddress checks that the lane key maps a mutex in the actor's
@@ -106,5 +110,158 @@ func TestTotal(t *testing.T) {
 	}
 	if found == 0 {
 		t.Error("nothing panics")
+	}
+}
+
+type checkedWorker int
+
+// laneReader starts three workers that mark their slots, and a reader. A
+// further actor multiplies the states that the search visits by steps.
+func laneReader(s *Scenario, read func(a *Actor, mu *sync.Mutex, slots []int, total *int), steps int) {
+	var mu sync.Mutex
+	slots, total := make([]int, 3), 0
+	for id := range checkedWorker(3) {
+		s.Go("worker", func(*Actor) {
+			mu.Lock()
+			slots[id] = 1
+			total++
+			mu.Unlock()
+		})
+	}
+	s.Go("reader", func(a *Actor) { read(a, &mu, slots, &total) })
+	Lanes(s, 0, slots)
+	s.Go("other", func(a *Actor) {
+		for range steps {
+			a.Step("other")
+		}
+	})
+}
+
+// TestLaneChecker makes the reduction wrong, so that only the tests during the
+// walk can tell. The search must find each failure, and it must pass a program
+// without one.
+func TestLaneChecker(t *testing.T) {
+	defer func() { symcheck.Fault = 0 }()
+	for _, test := range []struct {
+		name  string
+		fault int
+		drops bool // the search must notice the fault
+		fails bool
+		setup func(*Scenario)
+	}{
+		{"one position", symcheck.Scan, true, true, func(s *Scenario) {
+			laneReader(s, func(a *Actor, mu *sync.Mutex, slots []int, total *int) {
+				mu.Lock()
+				if slots[2] == 1 && *total == 1 {
+					panic("found")
+				}
+				mu.Unlock()
+			}, 200)
+		}},
+		// Only the state shows the difference before the last step.
+		{"two steps later", symcheck.Scan, true, true, func(s *Scenario) {
+			laneReader(s, func(a *Actor, mu *sync.Mutex, slots []int, total *int) {
+				mu.Lock()
+				first, n := slots[2], *total
+				mu.Unlock()
+				a.Step("one")
+				a.Step("two")
+				if first == 1 && n == 1 {
+					panic("found")
+				}
+			}, 200)
+		}},
+		{"unused difference", symcheck.Scan, true, false, func(s *Scenario) {
+			laneReader(s, func(a *Actor, mu *sync.Mutex, slots []int, total *int) {
+				mu.Lock()
+				first := slots[2]
+				mu.Unlock()
+				a.Step("one")
+				if first > 1 {
+					panic("found")
+				}
+			}, 200)
+		}},
+		{"loop", symcheck.Scan, false, false, func(s *Scenario) {
+			laneReader(s, func(a *Actor, mu *sync.Mutex, slots []int, total *int) {
+				mu.Lock()
+				n := 0
+				for i := range slots {
+					n += slots[i]
+				}
+				if n != *total {
+					panic("found")
+				}
+				mu.Unlock()
+			}, 200)
+		}},
+		{"chosen index", symcheck.Index, true, true, func(s *Scenario) {
+			laneReader(s, func(a *Actor, mu *sync.Mutex, slots []int, total *int) {
+				i := checkedWorker(a.Choose("slot", len(slots)))
+				a.Step("chosen")
+				mu.Lock()
+				if slots[i] == 1 && *total == 1 {
+					panic("found")
+				}
+				mu.Unlock()
+			}, 200)
+		}},
+	} {
+		symcheck.Fault = test.fault
+		checkLanes(t, test.name, test.setup, test.drops, test.fails)
+	}
+
+	// Each worker publishes its slot, and a later step of the others
+	// compares it.
+	publish := func(s *Scenario) {
+		var mu sync.Mutex
+		slots, done := make([]int, 3), false
+		var p *int
+		for id := range checkedWorker(3) {
+			s.Go("worker", func(*Actor) {
+				mu.Lock()
+				if p == nil {
+					p = &slots[id]
+				}
+				mu.Unlock()
+				mu.Lock()
+				if !done && p != &slots[id] {
+					panic("found")
+				}
+				done = true
+				mu.Unlock()
+			})
+		}
+		Lanes(s, 0, slots)
+	}
+	for _, fault := range []int{symcheck.Ref, symcheck.Skip} {
+		symcheck.Fault = fault
+		checkLanes(t, fmt.Sprintf("publish with fault %d", fault), publish, true, true)
+	}
+	// Without a fault nothing drops the symmetry.
+	symcheck.Fault = 0
+	checkLanes(t, "publish", publish, false, true)
+}
+
+func checkLanes(t *testing.T, name string, setup func(*Scenario), drops, fails bool) {
+	t.Helper()
+	m, err := Compile(setup)
+	if err != nil {
+		t.Fatal(name, err)
+	}
+	for _, off := range []bool{true, false} {
+		m.untested = off
+		got, err := m.Explore(Options{Symmetry: true})
+		if off {
+			// The search tries every index, so it finds this failure anyway.
+			if drops && fails && err != nil && symcheck.Fault != symcheck.Index {
+				t.Errorf("%s: the fault hides no failure: %v", name, err)
+			}
+			continue
+		}
+		if drops != (got.SymmetryDropped != "") || fails != (err != nil) || !fails && !got.Complete {
+			t.Errorf("%s: %+v %v", name, got, err)
+		}
+		t.Log(name, got.SymmetryDropped)
 	}
 }

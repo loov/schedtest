@@ -40,10 +40,8 @@ func TestLaneCachedOutsider(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// Wrapping a callback forces the general search with persistent IDs.
-		snapshots, check := m, m.Check
-		snapshots.Check = func(s schedtest.ModelState) error { return check(s) }
-		want := snapshots.Search(t, schedtest.Options{Symmetry: true})
+		// A graph forces the general search with persistent IDs.
+		want := m.Search(t, schedtest.Options{Symmetry: true, Graph: new(schedtest.StateGraph)})
 		if got := m.Search(t, schedtest.Options{Symmetry: true}); got != want {
 			t.Errorf("%d actors before the group: %v, want %v", before, got, want)
 		}
