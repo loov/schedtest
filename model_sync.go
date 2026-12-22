@@ -66,19 +66,15 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 		v.acted = false
 		return false
 	}
-	// An arrived writer that finds the lock free and no reader waiting
-	// takes it in the same step, as Go's Lock does when no reader holds
-	// the lock. Only a held lock leaves it queued.
-	if guard == writeLock && v.Load(addr) == 0 && !v.readerParked(addr) {
+	// An arrived writer that finds the lock free takes it in the same step,
+	// as Go's Lock does when no reader holds the lock. Only a held lock
+	// leaves it queued. A reader that is parked at the free lock does not
+	// matter. The step cannot depend on it, since parking records no write
+	// that would keep partial order from swapping the two.
+	if guard == writeLock && v.Load(addr) == 0 {
 		v.t.variants = 0
 		return false
 	}
-	// A parking reader changes readerParked, which an arriving writer reads,
-	// without recording it. The two orders reach the same states. If the
-	// writer arrives first it takes the free lock in that step. If the
-	// reader parks first the writer queues, which blocks the reader and
-	// fails every Try call like a held lock does, until the writer's next
-	// step takes the lock.
 	if v.park(name, guard) {
 		// Queuing a writer changes the readiness of every reader.
 		if guard == writeLock && v.tracking != nil {
@@ -92,16 +88,6 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 	// this step would have blocked it.
 	v.Load(addr)
 	v.acted = guard == groupWait
-	return false
-}
-
-// readerParked reports whether a reader waits for the RWMutex at addr.
-func (s *image) readerParked(addr int64) bool {
-	for i := range s.actors {
-		if t := &s.actors[i]; t.variants == readLock && t.mutex == addr {
-			return true
-		}
-	}
 	return false
 }
 

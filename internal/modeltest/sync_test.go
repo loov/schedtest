@@ -199,3 +199,45 @@ func TestSignalInSetup(t *testing.T) {
 		s.Go("", func(*schedtest.Actor) { c.Signal() })
 	})
 }
+
+// TestParkedReader checks that a writer that finds the lock free takes it in
+// one step, whether or not a reader is parked at the lock. Parking is no
+// write that another step could depend on, so a writer that behaves
+// differently for a parked reader has states that partial order skips.
+func TestParkedReader(t *testing.T) {
+	for _, op := range []string{"RLock", "RLocker", "TryRLock", "Lock"} {
+		m, err := schedtest.CompileCase(op, func(s *schedtest.Scenario, op string) {
+			var rw sync.RWMutex
+			s.Go("writer", func(*schedtest.Actor) {
+				rw.Lock()
+				rw.Unlock()
+			})
+			s.Go(op, func(*schedtest.Actor) {
+				switch op {
+				case "RLock":
+					rw.RLock()
+					rw.RUnlock()
+				case "RLocker":
+					l := rw.RLocker()
+					l.Lock()
+					l.Unlock()
+				case "TryRLock":
+					if rw.TryRLock() {
+						rw.RUnlock()
+					}
+				case "Lock":
+					rw.Lock()
+					rw.Unlock()
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, reduction := range []schedtest.Reduction{schedtest.ReductionPartialOrder, schedtest.ReductionDynamicOrder, schedtest.ReductionDPOR} {
+			if _, err := m.Explore(schedtest.Options{Reduction: reduction, Verify: true}); err != nil {
+				t.Errorf("%s, reduction %d: %v", op, reduction, err)
+			}
+		}
+	}
+}
