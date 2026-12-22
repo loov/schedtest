@@ -405,23 +405,40 @@ func TestOverlayCustomOutput(t *testing.T) {
 
 // TestOverlayOtherOutput checks that schedgen output under another name
 // leaves out only the plans it holds. Encoders and native wrappers are no
-// plans.
+// plans, and output for another build does not update the default output.
 func TestOverlayOtherOutput(t *testing.T) {
 	const fill = "package box\nimport (\"testing\"; \"github.com/loov/schedtest\")\n//schedtest:scenario Fill Box.put*2\nfunc TestFill(t *testing.T){ newFill().Test(t, schedtest.Options{}) }\n"
 	const kept = "package box\n//schedtest:state\ntype kept struct{ N int }\n"
 	for _, tt := range []struct {
 		name, test string
 		opts       Options
+		constraint string
+		stale      bool
 		skipped    string
 	}{
 		{name: "encoders", test: fill, opts: Options{State: "Box", Omit: "mu"}},
 		{name: "wrappers", test: fill, opts: Options{Native: "Box"}},
 		{name: "encoders of a directive", test: kept, opts: Options{Tests: true}, skipped: "other_test.go"},
 		{name: "plans", test: fill, opts: Options{Tests: true}, skipped: "other_test.go"},
+		{name: "plans of another build", test: fill, opts: Options{Tests: true}, constraint: "//go:build other\n\n", stale: true},
 	} {
 		overlayModule(t, map[string]string{"box.go": overlayBox, "box_test.go": tt.test})
 		if err := tt.opts.Generate(".", "other_test.go"); err != nil {
 			t.Fatal(tt.name, err)
+		}
+		if tt.constraint != "" {
+			code, err := os.ReadFile("other_test.go")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile("other_test.go", []byte(strings.Replace(string(code), "package box", tt.constraint+"package box", 1)), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if tt.stale {
+			if err := os.WriteFile(DefaultOutput, []byte(header+"\n\npackage box\n\nvar _ = stale\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
 		}
 		o, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
 		if err != nil || o.Skipped["example.test/overlay"] != tt.skipped || (o.Tests == "") != (tt.skipped != "") {
