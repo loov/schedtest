@@ -37,7 +37,23 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 			panic(limitation("unsupported fmt operand of type " + v.dynamicType(x).String()))
 		}
 	}
+	checkOperands(values)
 	return values
+}
+
+// checkOperands limits the text that fmt operands hold together. fmt itself
+// caps the width of each verb.
+func checkOperands(values []any) {
+	n := int64(0)
+	for _, x := range values {
+		switch x := x.(type) {
+		case string:
+			n += int64(len(x))
+		case error:
+			n += int64(len(x.Error()))
+		}
+	}
+	checkText("fmt operand text", n)
 }
 
 // customOperands reports whether an operand of a fmt call is an error of a

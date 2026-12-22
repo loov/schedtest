@@ -3,6 +3,7 @@ package modeltest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -330,6 +331,68 @@ func TestModelLimitKinds(t *testing.T) {
 				a.Step(text)
 			})
 		}, true, "string concatenation exceeds model allocation limit"},
+		{"Sprint", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				x := strings.Repeat("x", 1<<25)
+				a.Step(fmt.Sprint(x, x, x))
+			})
+		}, true, "fmt operand text exceeds model allocation limit"},
+		{"Sprintln", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				x := strings.Repeat("x", 1<<25)
+				a.Step(fmt.Sprintln(x, x))
+			})
+		}, true, "a string exceeds model allocation limit"},
+		{"Sprintf", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Step(fmt.Sprintf("%x", strings.Repeat("x", 1<<26)))
+			})
+		}, true, "a string exceeds model allocation limit"},
+		{"Errorf", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				err := errors.New("x")
+				for range 40 {
+					err = fmt.Errorf("%w %v", err, err)
+				}
+				a.Step("done")
+			})
+		}, true, "exceeds model allocation limit"},
+		{"Fatal", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				x := strings.Repeat("x", 1<<25)
+				a.Fatal(x, x, x)
+			})
+		}, true, "fmt operand text exceeds model allocation limit"},
+		{"errors.Join", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				err := errors.New(strings.Repeat("x", 1<<16))
+				for range 40 {
+					err = errors.Join(err, err)
+				}
+				a.Step(err.Error())
+			})
+		}, true, "errors.Join exceeds model allocation limit"},
+		{"ToUpper", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				// The upper case of this letter takes one more byte.
+				a.Step(strings.ToUpper(strings.Repeat("\u0250", 1<<25)))
+			})
+		}, true, "a string exceeds model allocation limit"},
+		{"Split", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Step(strings.Split(strings.Repeat("x", 1<<26), "")[0])
+			})
+		}, true, "model allocation limit exceeded"},
+		{"SplitN", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Step(strings.SplitN(strings.Repeat("x", 1<<26), "", -1)[0])
+			})
+		}, true, "model allocation limit exceeded"},
+		{"Fields", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Step(strings.Fields(strings.Repeat("x ", 1<<25))[0])
+			})
+		}, true, "model allocation limit exceeded"},
 		{"Div64", func(s *schedtest.Scenario) {
 			s.Go("a", func(a *schedtest.Actor) {
 				hi := uint64(5)

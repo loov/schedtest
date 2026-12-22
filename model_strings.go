@@ -12,9 +12,17 @@ import (
 // buffer does not escape through the table.
 type stringFunc func(v *Executor, a [4]int64) int64
 
-// maxText bounds the strings that the host builds for Repeat, Replace,
-// Join and concatenation, which could otherwise use up its memory.
+// maxText bounds the strings that the host builds for a program, which
+// could otherwise use up its memory. str checks every result. An operation
+// whose result can be much longer than one operand also checks before it
+// builds the string.
 const maxText = 1 << 26
+
+// str interns a string that the running program computed.
+func (v *Executor) str(s string) int64 {
+	checkText("a string", int64(len(s)))
+	return v.program.str(s)
+}
 
 // checkText fails as a model limitation when what would build a string of
 // n bytes on the host.
@@ -96,17 +104,28 @@ var stringFunctions = map[string]stringFunc{
 		return v.str(strings.Join(parts, v.text[a[1]]))
 	},
 	"strings.Split": func(v *Executor, a [4]int64) int64 {
-		return v.texts(strings.Split(v.text[a[0]], v.text[a[1]]))
+		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], maxWords+1))
 	},
 	"strings.SplitN": func(v *Executor, a [4]int64) int64 {
-		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], int(a[2])))
+		n := int(a[2])
+		if n < 0 || n > maxWords {
+			n = maxWords + 1
+		}
+		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], n))
 	},
 	"strings.Fields": func(v *Executor, a [4]int64) int64 {
-		return v.texts(strings.Fields(v.text[a[0]]))
+		var parts []string
+		for part := range strings.FieldsSeq(v.text[a[0]]) {
+			if parts = append(parts, part); len(parts) > maxWords {
+				break
+			}
+		}
+		return v.texts(parts)
 	},
 }
 
-// texts stores strings in a new []string.
+// texts stores strings in a new []string. The callers stop past maxWords
+// strings, which allocate refuses.
 func (v *Executor) texts(parts []string) int64 {
 	n := int64(len(parts))
 	base := v.allocate(n, types.Typ[types.String])
