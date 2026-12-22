@@ -141,7 +141,7 @@ func (p Plan[Snapshot]) replay(t *testing.T, o Options) (Stats, error) {
 		}
 	}, o)
 	if f, ok := find[*Failure](err); ok {
-		p.diagnose(f, false)
+		p.diagnose(f, o, false)
 	}
 	return stats, err
 }

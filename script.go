@@ -110,15 +110,12 @@ func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 }
 
 type scriptRun struct {
-	opts     Options
+	*replay[ModelState]
+	maxSteps int
 	route    []Choice
 	mismatch error
 	command  int
-	m        Machine[ModelState]
-	state    ModelState
-	path     []Choice
-	pending  []ModelState // prefix on which Eventually has not yet held
-	missed   bool         // the error is an unmet expectation, not a script mistake
+	missed   bool // the error is an unmet expectation, not a script mistake
 }
 
 // expect marks err as an expectation the scenario did not meet.
@@ -138,7 +135,13 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 			return nil, err
 		}
 	}
-	r := scriptRun{m: m, state: m.Initial, opts: opts, path: []Choice{}}
+	r := scriptRun{maxSteps: opts.MaxSteps}
+	opts.MaxSteps = 0 // a script may stop at the limit
+	m.goals = nil
+	if !check {
+		m.Eventually, m.Responses = nil, nil
+	}
+	r.replay = m.newReplay(opts)
 	if check {
 		r.route, err = parseSchedule(opts.Schedule)
 		if err != nil {
@@ -160,8 +163,8 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 
 func (r *scriptRun) play(commands []scriptCommand, check bool) (err error) {
 	defer catchPanic(&err)
-	if check && r.m.Eventually != nil && !r.m.Eventually(r.state) {
-		r.pending = []ModelState{r.state}
+	if err := r.start(); err != nil {
+		return err
 	}
 	for i, cmd := range commands {
 		r.command = i + 1
@@ -171,17 +174,7 @@ func (r *scriptRun) play(commands []scriptCommand, check bool) (err error) {
 	}
 	r.command = len(commands) + 1
 	if check {
-		if _, err := r.m.expand(nil, &r.state); err != nil {
-			return err
-		}
-		for _, response := range r.m.Responses {
-			if err := r.m.responseReplay(response, r.path, r.opts); err != nil {
-				return fmt.Errorf("%s: %w", response.Name, err)
-			}
-		}
-		if r.pending != nil {
-			return r.m.progressEnd(r.path, r.pending, r.opts)
-		}
+		return r.end()
 	}
 	return nil
 }
@@ -258,8 +251,8 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 }
 
 func (r *scriptRun) step(c Choice) error {
-	if len(r.path) >= r.opts.MaxSteps {
-		return fmt.Errorf("script exceeded %d steps", r.opts.MaxSteps)
+	if len(r.path) >= r.maxSteps {
+		return fmt.Errorf("script exceeded %d steps", r.maxSteps)
 	}
 	if i := len(r.path); r.route != nil {
 		switch {
@@ -272,20 +265,7 @@ func (r *scriptRun) step(c Choice) error {
 			return r.mismatch
 		}
 	}
-	r.path = append(r.path, c)
-	next := r.m.Resume(r.state, c)
-	if err := r.m.checkStep(r.state, c, next); err != nil {
-		return err
-	}
-	r.state = next
-	if r.pending != nil {
-		if r.m.Eventually(next) {
-			r.pending = nil
-		} else {
-			r.pending = append(r.pending, next)
-		}
-	}
-	return nil
+	return r.replay.step(c)
 }
 
 func sameStep(c, want Choice) bool {
@@ -342,13 +322,13 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 	}
 	f := &Failure{Run: 1, Path: r.path, Cause: err, requested: r.route, script: &scriptFailure{
 		commands: append([]scriptCommand(nil), s.commands...), context: context,
-		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.opts.MaxSteps,
+		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.maxSteps,
 		missed: r.missed,
 	}}
 	if check {
 		f.weakFair, f.customFair = s.WeakFair, len(s.FairActions) > 0
 	}
-	r.m.diagnose(f, false)
+	r.m.diagnose(f, r.opts, false)
 	var history strings.Builder
 	if n := len(r.path); n != 0 {
 		fmt.Fprintf(&history, "\nlast step: %d. %s", n, r.path[n-1])

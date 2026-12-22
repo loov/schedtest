@@ -51,22 +51,24 @@ func (c *coverage[S]) restore(f *frontier) error {
 	return nil
 }
 
-func (c *coverage[S]) attach(x *traversal[S]) (err error) {
+// attach makes m.Check collect witnesses, for which path holds the steps
+// so far.
+func (c *coverage[S]) attach(m *Machine[S], path *[]Choice) (err error) {
 	defer catchPanic(&err)
-	check := x.machine.Check
+	check := m.Check
 	observe := func(state S) {
 		c.pending = slices.DeleteFunc(c.pending, func(g goal[S]) bool {
 			if !g.holds(state) {
 				return false
 			}
-			c.hits = append(c.hits, Witness{Name: g.name, Path: slices.Clone(x.path)})
+			c.hits = append(c.hits, Witness{Name: g.name, Path: slices.Clone(*path)})
 			return true
 		})
 		if len(c.pending) == 0 {
-			x.machine.Check = check
+			m.Check = check
 		}
 	}
-	x.machine.Check = func(s S) error {
+	m.Check = func(s S) error {
 		if check != nil {
 			if err := check(s); err != nil {
 				return err
@@ -75,7 +77,7 @@ func (c *coverage[S]) attach(x *traversal[S]) (err error) {
 		observe(s)
 		return nil
 	}
-	observe(x.machine.Initial)
+	observe(m.Initial)
 	return nil
 }
 
@@ -87,7 +89,7 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay bool) error {
 			// saved empty path as nil. Keep zero-step witnesses
 			// replayable.
 			w.Path = append([]Choice{}, w.Path...)
-			w.Reduced = append([]Choice{}, m.reduceWitness(w.Path, m.goals[i].holds)...)
+			w.Reduced = append([]Choice{}, m.reduceWitness(w.Path, m.goals[i].holds, opts)...)
 			opts.OnCover(w)
 		}
 	}
@@ -103,7 +105,7 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay bool) error {
 
 // Reuse the failure reducer. A candidate succeeds only when replay reaches
 // the same predicate through valid choices and successful safety checks.
-func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool) []Choice {
+func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool, o Options) []Choice {
 	hit := errors.New("coverage witness")
 	const cause = Violation("coverage witness")
 	f := Failure{Path: path, Cause: cause}
@@ -120,9 +122,9 @@ func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool) []Choice {
 		return nil
 	}
 	f.minimize(func(candidate []Choice) *Failure {
-		var actual []Choice
-		if _, err := m.follow(candidate, &Stats{}, &actual, nil); wraps(err, hit) {
-			return &Failure{Path: actual, Cause: cause}
+		r := m.newReplay(o)
+		if wraps(r.run(candidate), hit) {
+			return &Failure{Path: r.path, Cause: cause}
 		}
 		return nil
 	})

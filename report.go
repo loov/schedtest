@@ -175,64 +175,38 @@ func replayFlagText(path []Choice) string {
 	return "-schedtest.replay=" + Schedule(path)
 }
 
-// follow replays a candidate without pruning. Resolve labels and check
-// availability again because removing a step can change the next choice.
-// open reports whether the last state offers another step.
-func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, details *Failure) (open bool, err error) {
-	defer catchPanic(&err)
-	s := m.Initial
-	for j, c := range route {
-		if c.Actor < 0 {
-			if m.Delay == nil || m.Delay(s) != c.Delay {
-				return false, unavailable(j, c)
-			}
+// recording returns m with callbacks that add the steps and the blocked
+// actors of a replay to f.
+func (m Machine[Snapshot]) recording(f *Failure) Machine[Snapshot] {
+	resume := m.Resume
+	m.Resume = func(s Snapshot, c Choice) Snapshot {
+		where := "clock"
+		if c.Actor >= 0 {
+			where = m.Site(s, c.Actor)
+		}
+		f.Events = append(f.Events, Event{Step: len(f.Events) + 1, Choice: c, Site: where})
+		next := resume(s, c)
+		event := &f.Events[len(f.Events)-1]
+		if m.Changes != nil {
+			event.Changes = m.Changes(s, next)
 		} else {
-			if c.Actor >= m.Actors {
-				return false, unavailable(j, c)
-			}
-			label, n := m.Offer(s, c.Actor)
-			if n < 0 {
-				negativeCount(c.Actor)
-			}
-			if c.Variant >= n {
-				return false, unavailable(j, c)
-			}
-			c.Label = label
+			changes(event, "", reflect.ValueOf(s), reflect.ValueOf(next))
 		}
-		if details != nil {
-			where := "clock"
-			if c.Actor >= 0 {
-				where = m.Site(s, c.Actor)
-			}
-			details.Events = append(details.Events, Event{Step: j + 1, Choice: c, Site: where})
-		}
-		*path = append(*path, c)
-		stats.Steps++
-		next := m.Resume(s, c)
-		if details != nil {
-			event := &details.Events[len(details.Events)-1]
-			if m.Changes != nil {
-				event.Changes = m.Changes(s, next)
-			} else {
-				changes(event, "", reflect.ValueOf(s), reflect.ValueOf(next))
-			}
-		}
-		if err := m.checkStep(s, c, next); err != nil {
-			return false, sound(err)
-		}
-		s = next
+		return next
 	}
 	// A path that stops early, such as a progress witness, has no blocked
 	// actors to report.
-	if details != nil && m.Terminal != nil && len(m.offers(s)) == 0 {
-		for i := range m.Actors {
-			if label, _ := m.Offer(s, i); label != "" {
-				details.Waits = append(details.Waits, fmt.Sprintf("actor %d → %s (%s)", i, label, m.Site(s, i)))
+	if terminal := m.Terminal; terminal != nil {
+		m.Terminal = func(s Snapshot) error {
+			for i := range m.Actors {
+				if label, _ := m.Offer(s, i); label != "" {
+					f.Waits = append(f.Waits, fmt.Sprintf("actor %d → %s (%s)", i, label, m.Site(s, i)))
+				}
 			}
+			return terminal(s)
 		}
 	}
-	offers, err := m.expand(nil, &s)
-	return len(offers) > 0, sound(err)
+	return m
 }
 
 // changes walks unequal snapshot fields to record changes at a single step.
@@ -445,19 +419,18 @@ func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 
 // diagnose replays failures on machines with source information to collect
 // events and waits. It leaves ordinary callbacks single-shot.
-func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
+func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	if m.Site == nil || len(f.Path) == 0 {
 		return
 	}
 	if shrink {
 		f.minimize(func(candidate []Choice) *Failure {
-			var actual []Choice
-			_, err := m.follow(candidate, new(Stats), &actual, nil)
-			return &Failure{Cause: err, Path: actual}
+			r := m.newReplay(o)
+			return &Failure{Cause: r.run(candidate), Path: r.path}
 		})
 	}
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
-	_, err := m.follow(f.ran(), new(Stats), new([]Choice), f)
+	err := m.recording(f).newReplay(o).run(f.ran())
 	var diverged error
 	if m.History != nil {
 		func() {

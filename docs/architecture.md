@@ -36,6 +36,13 @@ in `machine.go`.
 | Generated | Code emitted by schedgen | Copy a Go value or undo journaled writes |
 | Interpreted | The SSA interpreter in schedtest | Select a saved state ID |
 
+A value search calls the callbacks of a machine after each step in one
+order, which is `Check`, coverage goals, `CheckTransition`, `Eventually`
+and, in a state without choices, `Terminal`. Everything that follows a
+known path goes through `replay.go`, which keeps that order, so the path
+fails for the same reason as in the search. `TestRandomReplay` compares the
+two on machines whose callbacks fail in random states.
+
 Keep choice numbering, replay, failure formatting and search options
 shared. A machine supplies its own step locations and can supply field
 changes for opaque snapshots. Both source tools use `internal/gosource`

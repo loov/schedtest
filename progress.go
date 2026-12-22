@@ -299,25 +299,6 @@ func cycleWitness(g []vertex, ids []int, o Options) []Choice {
 	return cycle
 }
 
-// progressReplay checks whether the path ends in a terminal state or a
-// qualifying cycle without ever satisfying Eventually.
-func (m Machine[Snapshot]) progressReplay(path []Choice, o Options) (err error) {
-	defer catchPanic(&err)
-	s := m.Initial
-	states := []Snapshot{s}
-	if m.Eventually(s) {
-		return nil
-	}
-	for _, c := range path {
-		s = m.Resume(s, c)
-		if m.Eventually(s) {
-			return nil
-		}
-		states = append(states, s)
-	}
-	return m.progressEnd(path, states, o)
-}
-
 // progressEnd checks the end of a path on which Eventually never held.
 func (m *Machine[Snapshot]) progressEnd(path []Choice, states []Snapshot, o Options) error {
 	s := states[len(path)]

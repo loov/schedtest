@@ -149,10 +149,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 // way without the reduction. It compares any cause, unlike
 // Failure.Matches, because a check may return a plain error.
 func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) bool {
-	open, cause := m.follow(f.Path, new(Stats), new([]Choice), nil)
-	if _, ok := find[pathLimit](f.Cause); ok {
-		return cause == nil && open && len(f.Path) == maxSteps
-	}
+	cause := m.newReplay(Options{MaxSteps: maxSteps}).run(f.Path)
 	return cause != nil && failureSignature(cause) == failureSignature(f.Cause)
 }
 

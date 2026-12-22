@@ -1,0 +1,152 @@
+package schedtest
+
+import (
+	"fmt"
+	"slices"
+)
+
+// replay runs one path of a machine again. It calls the callbacks in the
+// order of a serial search, so a path that a search reports fails in the
+// same way. Everything that follows a path on a value machine uses it.
+type replay[S comparable] struct {
+	m     Machine[S]
+	opts  Options // MaxSteps and the fairness options apply, no MaxSteps means no limit
+	state S
+	path  []Choice
+	// states holds the states along path if a progress condition needs them.
+	states  []S
+	due     bool // Eventually has not held yet
+	open    bool // the last state offers a step, set by end
+	covered *coverage[S]
+}
+
+// newReplay returns a replay that stands at the initial state.
+func (m Machine[S]) newReplay(o Options) *replay[S] {
+	return &replay[S]{m: m, opts: o, state: m.Initial, path: []Choice{}}
+}
+
+// run follows route to its end or to the first failure.
+func (r *replay[S]) run(route []Choice) (err error) {
+	defer catchPanic(&err)
+	if err := r.start(); err != nil {
+		return err
+	}
+	for i, c := range route {
+		// A search fails at the limit if the path can go on. If it cannot,
+		// the next step is unavailable, which takes precedence over
+		// Terminal as it does below the limit. A fair cycle may span
+		// several shorter ones, so a progress witness replays in full.
+		if r.opts.MaxSteps > 0 && i == r.opts.MaxSteps && !r.m.hasProgress() {
+			if len(r.m.offers(r.state)) == 0 {
+				return unavailable(i, c)
+			}
+			return pathLimit(i)
+		}
+		if err := r.step(c); err != nil {
+			return err
+		}
+	}
+	return r.end()
+}
+
+// start checks the conditions that a search evaluates in the initial state.
+func (r *replay[S]) start() (err error) {
+	defer catchPanic(&err)
+	if len(r.m.goals) > 0 {
+		r.covered = &coverage[S]{pending: slices.Clone(r.m.goals)}
+		if err := r.covered.attach(&r.m, &r.path); err != nil {
+			return err
+		}
+	}
+	r.due = r.m.Eventually != nil && !r.m.Eventually(r.state)
+	r.states = append(r.states, r.state)
+	return nil
+}
+
+// step takes c if the state offers it. It resolves the label again, because
+// removing a step can change the next choice.
+func (r *replay[S]) step(c Choice) (err error) {
+	defer catchPanic(&err)
+	m := &r.m
+	if c.Actor < 0 {
+		if m.Delay == nil || m.Delay(r.state) != c.Delay {
+			return unavailable(len(r.path), c)
+		}
+	} else {
+		if c.Actor >= m.Actors {
+			return unavailable(len(r.path), c)
+		}
+		label, n := m.Offer(r.state, c.Actor)
+		if n < 0 {
+			negativeCount(c.Actor)
+		}
+		if c.Variant >= n {
+			return unavailable(len(r.path), c)
+		}
+		c.Label = label
+	}
+	r.path = append(r.path, c)
+	next := m.Resume(r.state, c)
+	if err := m.checkStep(r.state, c, next); err != nil {
+		return sound(err)
+	}
+	r.state = next
+	r.due = r.due && !m.Eventually(next)
+	if r.due || len(m.Responses) > 0 {
+		r.states = append(r.states, next)
+	}
+	return nil
+}
+
+// end checks the last state like a search that looks for the next step, and
+// then the progress conditions of the whole path.
+func (r *replay[S]) end() (err error) {
+	defer catchPanic(&err)
+	offers, err := r.m.expand(nil, &r.state)
+	r.open = len(offers) > 0
+	if err != nil {
+		return sound(err)
+	}
+	if r.due {
+		if err := r.m.progressEnd(r.path, r.states, r.opts); err != nil {
+			return err
+		}
+	}
+	if err := r.responses(); err != nil {
+		return err
+	}
+	if n := r.opts.MaxSteps; n > 0 && (len(r.path) > n || len(r.path) == n && r.open) {
+		return pathLimit(n)
+	}
+	return nil
+}
+
+// responses checks the responses on the path alone. Like the search, it
+// follows a pending response to its end before it asks the next condition,
+// since a condition can panic in a state where the search does not ask it.
+func (r *replay[S]) responses() error {
+	checked := make([]int, len(r.m.Responses)) // states before it need no search of their own
+	for i, s := range r.states {
+		for j, q := range r.m.Responses {
+			if i < checked[j] || !q.When(s) || q.Then(s) {
+				continue
+			}
+			end := i + 1
+			for end < len(r.states) && !q.Then(r.states[end]) {
+				end++
+			}
+			checked[j] = end + 1
+			if end < len(r.states) {
+				continue
+			}
+			err := r.m.progressEnd(r.path[i:], r.states[i:], r.opts)
+			if e, ok := find[ProgressError](err); ok && e.CycleStart >= 0 {
+				err = ProgressError{e.CycleStart + i}
+			}
+			if err != nil {
+				return fmt.Errorf("%s: %w", q.Name, err)
+			}
+		}
+	}
+	return nil
+}
