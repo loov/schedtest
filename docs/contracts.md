@@ -195,8 +195,10 @@ An invariant covers each object of its type that setup allocated,
 including objects stored in the fields and arrays of others. That takes
 in temporary objects that nothing refers to once setup ends, so a value
 that setup breaks and drops still fails compilation. It does not cover
-an object that an actor allocates later. A struct that embeds a
-type with an invariant gets no check of its own. The embedded value is
+an object that an actor allocates later, nor a value stored as such in a
+map, a channel or an interface, which holds a copy rather than the
+object. Store a pointer there to have the object checked. A struct that
+embeds a type with an invariant gets no check of its own. The embedded value is
 checked when its own mutexes are free. An invariant the interpreter
 cannot run, such as one with floating-point arithmetic, rejects only
 scenarios that can hold a value of its type.
