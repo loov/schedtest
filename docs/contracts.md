@@ -186,14 +186,24 @@ between, and the contract cannot affect the program.
   remains of them once the check holds. A change that another actor could
   make right after the check can as well come before the whole step, and
   the search tries that schedule too.
-- A directive gets no switch point before it, also where the same read in
-  the program would have one, such as `x.Load()`. An `assert` right after
-  an operation that lets others run, such as `Unlock` or `close`, sees the
-  state before they do. In
-  `mu.Unlock()` followed by `assert x.Load() == before`, another actor that
-  waits for `mu` to change `x` always comes after the check. Put the check
-  after the next operation that can switch actors, or write it in Go, to
-  see the change.
+- A directive that may run an atomic operation, a `sync.Map` call,
+  `Once.Do` or a `TryLock`, itself or through what it calls, gets one switch
+  point before the whole expression if the actor has already
+  [acted](model.md) in the step. In `mu.Unlock()` followed by
+  `assert x.Load() == before`, another actor that waits for `mu` to change
+  `x` can come before the check, as with the same `if` in the program. The
+  expression then runs without a stop, so `x.Load() == x.Load()` always
+  holds. A call through an interface or a function value counts if any
+  function of the program that fits does. `old` in an `ensures` gets its
+  own switch point when the function starts.
+- No other directive gets a switch point. The program has none before
+  `len(ch)`, `ctx.Err()` or the state of a lock either, but with
+  `SharedMemory` it has one before it reads a plain variable. So an
+  `assert c.n == 0` right after `close(done)` sees `c.n` before an actor
+  that waits for `done` changes it, while `if c.n != 0` can see the change.
+  Put the check after the next operation that can switch actors, or write
+  it in Go, to see it. `Lock` and `RLock` in a helper give no switch point
+  either, since the contract does not wait for them.
 - An `ensures` that names a result takes its address. With `SharedMemory`,
   the function's own reads and writes of that result then become steps,
   as for any variable whose address is taken. That adds schedules to

@@ -293,6 +293,9 @@ func (p *program) function(fn *ssa.Function) *function {
 				op.call = operationName(i.Common())
 			}
 			op.use = intrinsicUses(op.call)
+			if (op.call == "contract.begin" || op.call == "contract.snapshotBegin") && p.directiveParks(i) {
+				op.use |= gapBefore
+			}
 		case *ssa.Alloc:
 			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
 			if !i.Heap {

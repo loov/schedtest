@@ -40,7 +40,8 @@ const (
 	// gapBefore marks a call that needs a gap before it, because running it
 	// together with an earlier act hides an order Go allows. The next two
 	// need one only at times, see split. Every other entry either parks by
-	// itself or has a reason in TestIntrinsicGaps to stay in the step.
+	// itself or has a reason in TestIntrinsicGaps to stay in the step. The
+	// start of a contract gets it from directiveParks.
 	gapBefore
 	gapUnlock
 	gapCount
@@ -708,6 +709,9 @@ func (v *Executor) split(use intrinsicUse, name string, addr, delta int64) bool 
 		}
 	case use&gapBefore == 0:
 		return false
+	}
+	if strings.HasPrefix(name, "contract.") {
+		name = "contract"
 	}
 	return v.gap(name[strings.IndexByte(name, '.')+1:])
 }
