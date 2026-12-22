@@ -92,3 +92,21 @@ func TestTerminalPipe(t *testing.T) {
 		t.Fatal("output is not a pipe:", err)
 	}
 }
+
+// TestLeftover checks that a process that keeps the pipe to a terminal open
+// does not turn a command that succeeded into a failure, nor hide one.
+func TestLeftover(t *testing.T) {
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	for script, fails := range map[string]bool{"sleep 3 &": false, "sleep 3 & exit 3": true} {
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
+		cmd.WaitDelay = 100 * time.Millisecond
+		cmd.Stdout, cmd.Stderr = null, null
+		if err := Run(cmd); (err != nil) != fails {
+			t.Errorf("%s: %v", script, err)
+		}
+	}
+}

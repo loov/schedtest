@@ -3,7 +3,10 @@
 // an interrupt on to the test binaries it runs.
 package proctree
 
-import "os/exec"
+import (
+	"errors"
+	"os/exec"
+)
 
 // Run is cmd.Run for a cmd from exec.CommandContext. When the context ends,
 // it stops the processes that cmd started as well. Run replaces cmd.Cancel
@@ -15,4 +18,15 @@ import "os/exec"
 // keep running there. Windows has a job object, which ends them at once,
 // also when this process dies, and ends those left over when Run returns.
 // Other systems interrupt only cmd itself.
-func Run(cmd *exec.Cmd) error { return run(cmd) }
+//
+// A process that outlives cmd and holds a pipe for its output delays Run by
+// cmd.WaitDelay at most. That is not an error, but Run then drops what the
+// process still writes.
+func Run(cmd *exec.Cmd) error {
+	err := run(cmd)
+	if errors.Is(err, exec.ErrWaitDelay) {
+		// Wait returns this only after cmd itself succeeded.
+		return nil
+	}
+	return err
+}
