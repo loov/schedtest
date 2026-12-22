@@ -78,8 +78,12 @@ func (x *traversal[S]) responses(replay bool) (err error) {
 				continue
 			}
 			p.path = x.path
-			_, err := p.visitPending(s)
-			x.path = p.path
+			err := func() error {
+				// A panic must report the path of the pending search.
+				defer func() { x.path = p.path }()
+				_, err := p.visitPending(s)
+				return err
+			}()
 			if err != nil {
 				return fmt.Errorf("%s: %w", r.Name, err)
 			}
