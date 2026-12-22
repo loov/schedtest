@@ -213,10 +213,10 @@ that setup breaks and drops still fails compilation. It does not cover
 an object that an actor allocates later, nor a value stored as such in a
 map, a channel or an interface, which holds a copy rather than the
 object. Store a pointer there to have the object checked. A struct that
-embeds a type with an invariant gets no check of its own. The embedded value is
-checked when its own mutexes are free. An invariant the interpreter
-cannot run, such as one with floating-point arithmetic, rejects only
-scenarios that can hold a value of its type.
+embeds a type with an invariant gets no check of its own. The embedded
+value is checked when its own mutexes are free. An invariant the
+interpreter cannot run, such as one with floating-point arithmetic,
+rejects only scenarios that can hold a value of its type.
 
 An object is at rest when no actor holds one of its own `sync.Mutex` or
 `sync.RWMutex` fields. An object without such a field is at rest after
@@ -262,15 +262,16 @@ The model rejects a program when:
   guarded by a lock. Use an `assert` inside the critical section or an
   `invariant` instead.
 
-A field counts as guarded when an assignment in the package writes it and
-a struct value around it holds a mutex or a pointer to one, so
+A field counts as guarded when an assignment in the package writes it
+and a struct value around it holds a mutex or a pointer to one, so
 `c.stats.n` is guarded when `c` has one. In `cursor{in *list; at int}`,
-where `list` embeds a mutex, that mutex guards the list and not `at`. The check looks at the fields that the `ensures` names, not
-at those that its helpers read. Each pointer, slice or map on the way counts
-as a field of its own, so `c.cur.id` also reads `c.cur`. A function that
-does not unlock, such as a helper whose caller holds the lock, may read
-guarded fields. An unlock in a function literal counts, except in one that
-runs on another goroutine or that the function returns.
+where `list` embeds a mutex, that mutex guards the list and not `at`.
+The check looks at the fields that the `ensures` names, not at those
+that its helpers read. Each pointer, slice or map on the way counts as a
+field of its own, so `c.cur.id` also reads `c.cur`. A function that does
+not unlock, such as a helper whose caller holds the lock, may read
+guarded fields. An unlock in a function literal counts, except in one
+that runs on another goroutine or that the function returns.
 
 ## Reports
 
@@ -329,10 +330,9 @@ level in any file of the package that declares the types.
 
 A lock class is a struct type declared at package level and its mutex
 field. A type declared inside a function has no class, even when it has
-the name of an ordered type. All
-instances of a generic type share one class, so name the type without
-type parameters. An alias stands for the type it names, which can be in
-another package.
+the name of an ordered type. All instances of a generic type share one
+class, so name the type without type parameters. An alias stands for the
+type it names, which can be in another package.
 
 The interpreter records, for each actor, the locks it holds. When an
 actor acquires a lock against a declared order, the run fails at once
