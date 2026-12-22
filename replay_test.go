@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -226,6 +227,26 @@ func TestReplayStepLimitProgress(t *testing.T) {
 	m.Eventually = func(s int) bool { return s == 3 }
 	if _, err := m.Explore(Options{MaxSteps: 2, Schedule: "0,0,0,0"}); !errors.As(err, new(ProgressError)) {
 		t.Errorf("long witness ended with %v", err)
+	}
+}
+
+// TestReplayNegativeCount checks that a replay through a state whose Offer
+// returns a negative count reports the misuse that the search reports.
+func TestReplayNegativeCount(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s int, _ int) (string, int) {
+			if s == 1 {
+				return "x", -1
+			}
+			return "x", 1
+		},
+		Resume: func(s int, _ Choice) int { return s + 1 },
+	}
+	for _, schedule := range []string{"", "0", "0,0"} {
+		_, err := m.Explore(Options{Schedule: schedule})
+		if f, ok := errors.AsType[*Failure](err); !ok || !strings.Contains(f.Cause.Error(), "negative variant count for actor 0") {
+			t.Errorf("schedule %q ended with %v", schedule, err)
+		}
 	}
 }
 

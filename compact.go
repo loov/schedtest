@@ -193,14 +193,16 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 		} else {
 			c.Actor = id
 			c.Label, n = ops.Offer(s, id)
-			if x.opts.Audit {
+			// A negative count is the caller's mistake only if the machine
+			// returns it too.
+			if x.opts.Audit || n < 0 {
 				if name, count := m.Offer(*s, id); name != c.Label || count != n {
 					return false, x.planBug("offer for actor %d is %q/%d, expected %q/%d", id, c.Label, n, name, count)
 				}
 			}
 		}
 		if n < 0 {
-			return false, x.planBug("negative variant count for actor %d", id)
+			negativeCount(id)
 		}
 		// An enabled actor skipped by symmetry still makes s an inner node.
 		if n > 0 && c.Actor >= 0 && x.opts.Symmetry && x.views.Representative != nil && !x.views.Representative(s, id) {
