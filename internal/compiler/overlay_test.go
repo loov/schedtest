@@ -160,6 +160,70 @@ func TestNativeRewriteRejects(t *testing.T) {
 	}
 }
 
+// TestNativeRewriteReach checks that the rewrite refuses every way an actor
+// can run a native method without a step, and nothing else. An empty want
+// accepts the actor.
+func TestNativeRewriteReach(t *testing.T) {
+	const add = "may run Box.Add (box.go:4) without a step"
+	const adder = "type adder interface{ Add(int) int }\n"
+	for _, tt := range []struct{ name, head, setup, body, want string }{
+		{"method value", "", "", "f := b.Add; f(1); f(1)", add},
+		{"method expression", "", "", "f := (*Box).Add; f(b, 1)", add},
+		{"called method expression", "", "", "(*Box).Add(b, 1)", add},
+		{"helper", "func twice(b *Box) { b.Add(1); b.Add(1) }\n", "", "twice(b)", add},
+		{"nested helper", "func twice(b *Box) { once(b) }\nfunc once(b *Box) { b.Add(1) }\n", "", "twice(b)", add},
+		{"recursive helper", "func even(b *Box, n int) { if n > 0 { odd(b, n-1) } }\nfunc odd(b *Box, n int) { even(b, n-1); b.Add(1) }\n", "", "even(b, 3)", add},
+		{"helper in go", "func once(b *Box) { b.Add(1) }\n", "", "go once(b)", add},
+		{"deferred helper", "func once(b *Box) { b.Add(1) }\n", "", "defer once(b)", add},
+		{"helper in closure", "func once(b *Box) { b.Add(1) }\n", "", "func() { once(b) }()", add},
+		{"helper as an argument", "func once(b *Box) { b.Add(1) }\nfunc call(f func(*Box), b *Box) { f(b) }\n", "", "call(once, b)", add},
+		{"generic helper", adder + "func each[T adder](x T) { x.Add(1) }\n", "", "each(b)", add},
+		{"sibling method", "func (b *Box) Two() { b.Add(1); b.Add(1) }\n", "", "b.Two()", add},
+		{"interface", adder, "", "var i adder = b; i.Add(1)", add},
+		{"interface over a wrapper", adder + "type wrap struct{ b *Box }\nfunc (w wrap) Add(n int) int { return w.b.Add(n) }\n", "var i adder = wrap{b}", "i.Add(1)", add},
+		{"interface of another package", "type list struct{ Box }\nfunc (l *list) Len() int { return l.Add(1) }\nfunc (l *list) Less(i, j int) bool { return i < j }\nfunc (l *list) Swap(i, j int) {}\n", "l := new(list)", "sort.Sort(l)", add},
+		{"value from setup", "", "f := b.Add", "f(1)", add},
+		{"closure from setup", "", "f := func() { b.Add(1) }", "f()", add},
+		{"closure in a slice", "", "fs := []func(){func() { b.Add(1) }}", "fs[0]()", add},
+		{"closure from a call", "func pick(b *Box) func() { return func() { b.Add(1) } }\n", "", "pick(b)()", add},
+		{"wrapped closure", "", "f := sync.OnceFunc(func() { b.Add(1) })", "f()", add},
+		{"closure in a field", "type hook struct{ run func() }\n", "h := hook{run: func() { b.Add(1) }}", "h.run()", add},
+		{"field of another package", "", "r.Stop = func() { b.Add(1) }", "r.Stop()", add},
+		{"range over a method", "func (b *Box) Each(yield func(int) bool) { b.mu.Lock(); b.mu.Unlock(); yield(b.n) }\n", "", "for range b.Each {}", "may run Box.Each"},
+		{"declared actor", "func work(a *st.Actor) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
+		{"method actor", "func (b *Box) work(a *st.Actor) { b.Add(1) }\n", "r.Go(b.work)", "b.Add(1)", add},
+		{"native method inside a native method", "func (b *Box) Late() { b.mu.Lock(); b.mu.Unlock(); b.Add(1) }\n", "", "b.Late()", "Late runs Box.Add (box.go:4) without a step of its own"},
+
+		{"defer", "", "", "defer b.Add(1)", ""},
+		{"argument", "", "", "b.Add(b.Add(1))", ""},
+		{"nested actor", "", "", "r.Go(func(c *st.Actor) { b.Add(1) })", ""},
+		{"helper without a native call", "func bump(n int) int { return n + 1 }\n", "", "b.Add(bump(1))", ""},
+		{"interface without a native method", "type namer interface{ Name() string }\ntype tag struct{}\nfunc (tag) Name() string { return \"\" }\n", "var i namer = tag{}", "b.Add(len(i.Name()))", ""},
+		{"calls outside actors", "func once(b *Box) { b.Add(1) }\n", "once(b); defer func() { f := b.Add; f(1) }(); t.Cleanup(func() { once(b) }); r.Stop = func() { once(b) }", "ctx, cancel := context.WithCancel(t.Context()); b.Add(1); cancel(); _ = ctx", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := rewriteNative(`package box
+import ("context"; "sort"; "sync"; "testing"; st "github.com/loov/schedtest")
+var _ sync.Mutex
+var _ = sort.Sort
+var _ context.Context
+` + tt.head + `//schedtest:native
+func TestX(t *testing.T) {
+	st.Search(t, func(r *st.Run) {
+		b := new(Box)
+		` + tt.setup + `
+		r.Go(func(a *st.Actor) { b.Add(1) })
+		r.Go(func(a *st.Actor) { ` + tt.body + ` })
+	}, st.Options{})
+}
+`)
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want) || !strings.HasPrefix(err.Error(), "box_test.go:")) {
+				t.Fatalf("got %v, want %q\n%s", err, tt.want, out)
+			}
+		})
+	}
+}
+
 // TestNativeRewriteLabels checks that a nested actor literal is rewritten and
 // that the gate label does not depend on the schedtest import name.
 func TestNativeRewriteLabels(t *testing.T) {

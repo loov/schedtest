@@ -190,11 +190,21 @@ method starts by locking a `sync.Mutex`. Replay uses the same overlay.
 Plain `go test` runs the source as written, without the inserted steps.
 
 The receiver must be a variable. The method must have a pointer receiver,
-a fixed parameter list and no type parameters. The overlay skips calls
-through method values and helpers. It rejects calls inside nested function
-literals or `go` statements within an actor, and directives in external
-`package x_test` files. It leaves the method body alone, so Go decides
-which native waiter runs after a broadcast.
+a fixed parameter list and no type parameters. The overlay leaves the
+method body alone, so Go decides which native waiter runs after a
+broadcast.
+
+The command stops with an error at anything else in an actor that may
+run such a method, since the call would run without a step. That covers
+method values and expressions, helpers, interfaces, function values,
+nested function literals, `go` statements, actors that are declared
+functions, and a method that calls another one that takes a lock first.
+The check looks at names and argument counts, so it can refuse an
+interface or a function value that never leads to such a method. Move
+those tests to a file without the directive and add the steps by hand.
+It cannot see calls through reflection, such as `fmt` calling `String`.
+Setup and checks outside the actors can call the methods in any way. The
+command also rejects directives in external `package x_test` files.
 
 With `Run.State`, a call records its location, scalar arguments and visible
 scalar locals declared inside the actor. Scalars here are integers,

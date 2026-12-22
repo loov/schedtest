@@ -44,9 +44,13 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 	}
 	var out bytes.Buffer
 	offset := 0
+	reach := s.nativeReach()
+	stepped := map[*ast.Ident]bool{} // methods of the calls that walk rewrote
 	// walk rewrites native calls made directly by an actor literal. Calls in
 	// nested literals or go statements would run on another goroutine or
 	// after the actor returns, so they are rejected rather than unwrapped.
+	// It also rejects whatever else in the actor may run a native method,
+	// which would run without a step.
 	var walk func(root ast.Node, lit *ast.FuncLit, actor *types.Var, nested bool)
 	walk = func(root ast.Node, lit *ast.FuncLit, actor *types.Var, nested bool) {
 		ast.Inspect(root, func(node ast.Node) bool {
@@ -68,12 +72,9 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
 				}
 			case *ast.CallExpr:
-				if actor == nil {
-					return true
-				}
 				method := s.nativeMethod(n)
-				if method == nil {
-					return true
+				if actor == nil || method == nil {
+					break
 				}
 				if nested {
 					s.fail(n, "native calls in nested function literals are unsupported; call the method directly from the actor")
@@ -94,8 +95,26 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 				first := s.fs.Position(n.Pos()).Offset
 				out.Write(data[offset:first])
 				s.nativeCall(&out, lit, actor, id, method, imports, prefix)
+				stepped[sel.Sel] = true
+				if inner := reach.within(s.functions[method].Body); inner != nil {
+					s.fail(n, method.Name()+" runs "+s.nativeName(inner)+" without a step of its own; schedule this call by hand in a file without //schedtest:native")
+				}
 				offset = s.fs.Position(n.Lparen).Offset + 1
 				out.Write(bytes.Repeat([]byte{'\n'}, bytes.Count(data[first:offset], []byte{'\n'})))
+			}
+			id, _ := node.(*ast.Ident)
+			if stepped[id] {
+				return true
+			}
+			if actor == nil {
+				// A declared function can be an actor too.
+				fn, ok := s.info.Uses[id].(*types.Func)
+				if !ok || !takesActor(fn.Signature()) {
+					return true
+				}
+			}
+			if method := reach.from(node, map[ast.Node]bool{}); method != nil {
+				s.fail(node, "this may run "+s.nativeName(method)+" without a step; call the method directly from a function literal that is the actor")
 			}
 			return true
 		})
@@ -112,10 +131,15 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 // *schedtest.Actor.
 func (s *source) actorParam(lit *ast.FuncLit) *types.Var {
 	sig, _ := s.info.TypeOf(lit).(*types.Signature)
-	if sig == nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
+	if sig == nil || !takesActor(sig) {
 		return nil
 	}
 	return sig.Params().At(0)
+}
+
+// takesActor reports whether the only parameter is a *schedtest.Actor.
+func takesActor(sig *types.Signature) bool {
+	return sig.Params().Len() == 1 && sig.Params().At(0).Type().String() == "*github.com/loov/schedtest.Actor"
 }
 
 // nativeMethod returns the method a call selects when it takes the lock on
