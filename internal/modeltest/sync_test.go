@@ -77,13 +77,19 @@ func TestMisuse(t *testing.T) {
 				ch <- 1
 			})
 		},
-		"unlock of unlocked RWMutex": func(s *schedtest.Scenario) {
+		"sync: unlock of unlocked mutex": func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				var mu sync.Mutex
+				mu.Unlock()
+			})
+		},
+		"sync: Unlock of unlocked RWMutex": func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				var mu sync.RWMutex
 				mu.Unlock()
 			})
 		},
-		"RUnlock of unlocked RWMutex": func(s *schedtest.Scenario) {
+		"sync: RUnlock of unlocked RWMutex": func(s *schedtest.Scenario) {
 			s.Go("", func(*schedtest.Actor) {
 				var mu sync.RWMutex
 				mu.RUnlock()

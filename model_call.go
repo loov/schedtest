@@ -576,7 +576,7 @@ func (v *Executor) unlock(addr int64) {
 		return
 	}
 	if v.Load(addr) == 0 {
-		panic("unlock of unlocked mutex")
+		panic("sync: unlock of unlocked mutex")
 	}
 	v.note("unlock", addr)
 	v.Store(addr, 0)

@@ -146,13 +146,13 @@ func (v *Executor) release(name string, addr int64) {
 	switch name {
 	case "sync.RWMutex.Unlock":
 		if n != -1 {
-			panic("unlock of unlocked RWMutex")
+			panic("sync: Unlock of unlocked RWMutex")
 		}
 		v.Store(addr, 0)
 		v.drop(addr)
 	case "sync.RWMutex.RUnlock":
 		if n <= 0 {
-			panic("RUnlock of unlocked RWMutex")
+			panic("sync: RUnlock of unlocked RWMutex")
 		}
 		v.Store(addr, n-1)
 		v.drop(-addr)

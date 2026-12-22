@@ -18,9 +18,9 @@ import (
 // function can recover, so it fits only an error that is fatal in Go or
 // a scenario that breaks a rule of schedtest.
 var faults = map[string]string{
-	"unlock of unlocked mutex":                                   "fatal in Go",
-	"unlock of unlocked RWMutex":                                 "fatal in Go",
-	"RUnlock of unlocked RWMutex":                                "fatal in Go",
+	"sync: unlock of unlocked mutex":                             "fatal in Go",
+	"sync: Unlock of unlocked RWMutex":                           "fatal in Go",
+	"sync: RUnlock of unlocked RWMutex":                          "fatal in Go",
 	"go of nil func value":                                       "fatal in Go",
 	"mutex already locked":                                       "deadlock in setup",
 	"blocked ":                                                   "deadlock in setup",
