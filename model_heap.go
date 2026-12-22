@@ -220,8 +220,9 @@ func (g *collector) value(t types.Type, x int64) int64 {
 	if x == 0 {
 		return 0
 	}
+	var buf [8]int64 // keeps most copies off the heap
 	if tuple, ok := t.(*types.Tuple); ok {
-		data := slices.Clone(g.values[x])
+		data := append(buf[:0], g.values[x]...)
 		for i := range tuple.Len() {
 			data[i] = g.value(tuple.At(i).Type(), data[i])
 		}
@@ -236,7 +237,7 @@ func (g *collector) value(t types.Type, x int64) int64 {
 		g.fields(layout.cells, data[:])
 		return data[0]
 	}
-	data := slices.Clone(g.values[x])
+	data := append(buf[:0], g.values[x]...)
 	g.fields(layout.cells, data)
 	return g.pack(data...)
 }
@@ -442,7 +443,8 @@ func (g *collector) waits(t *thread) {
 	t.cond = g.address(t.cond)
 	t.signal = g.address(t.signal)
 	if t.held != 0 {
-		held := slices.Clone(g.values[t.held])
+		var buf [8]int64
+		held := append(buf[:0], g.values[t.held]...)
 		for j, entry := range held {
 			if entry < 0 {
 				held[j] = -g.address(-entry)
