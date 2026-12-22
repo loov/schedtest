@@ -296,7 +296,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		r := x.machine.newReplay(opts)
 		err = r.run(route)
 		x.path, x.stats.Steps, covered = r.path, len(r.path), r.covered
-		x.finish()
+		if failed := x.finishLast(); err == nil {
+			err = failed
+		}
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
 	} else if cp != nil {
@@ -367,7 +369,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 					err, x.path = first, r.path
 				}
 			}
-			x.finish()
+			x.finishLast() // err came first
 		}
 		if x.path == nil {
 			x.path = []Choice{}
@@ -561,6 +563,14 @@ func (x *traversal[S]) finish() {
 		x.opts.Trace(slices.Clone(x.path))
 		x.tracing = false
 	}
+}
+
+// finishLast calls finish where no search is left to recover from a panic of
+// the trace callback.
+func (x *traversal[S]) finishLast() (err error) {
+	defer catchPanic(&err)
+	x.finish()
+	return nil
 }
 
 // visit explores each enabled variant and leaves the path intact on failure. A

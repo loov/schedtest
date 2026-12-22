@@ -95,6 +95,18 @@ func TestReplayOrder(t *testing.T) {
 	}
 }
 
+// TestTracePanic checks that a panic in Trace is a failure of the path, also
+// when the path replays. It must not hide an earlier failure.
+func TestTracePanic(t *testing.T) {
+	o := Options{Trace: func([]Choice) { panic("trace") }}
+	m := twoWriters()
+	_, err := m.Explore(o)
+	failsLike(t, "search", m, o, err, "trace")
+	m.Check = func([2]int) error { return Violation("check") }
+	_, err = m.Explore(o)
+	failsLike(t, "check", m, o, err, "check")
+}
+
 // TestScriptOrder checks that a script reports what a search finds first:
 // Eventually before a response.
 func TestScriptOrder(t *testing.T) {
