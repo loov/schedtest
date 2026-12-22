@@ -260,9 +260,6 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		return nil, err
 	}
 	cfg.Error = nil
-	if o.report != nil {
-		s.describe(file)
-	}
 	var roots, scenarios []*ast.FuncDecl
 	for _, d := range file.Decls {
 		fn, ok := d.(*ast.FuncDecl)
@@ -278,6 +275,9 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		if marked(fn.Doc, "actor") {
 			roots = append(roots, fn)
 		}
+	}
+	if o.report != nil {
+		s.describe(file)
 	}
 	if o.rewritten != nil {
 		for i, f := range s.files {

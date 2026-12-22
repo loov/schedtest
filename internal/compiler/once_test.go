@@ -174,3 +174,22 @@ func TestRejectOnceFunc(t *testing.T) {
 		}
 	}
 }
+
+// TestExplainOnceFunc checks that the report accepts a OnceFunc that runs a
+// method, like generation does.
+func TestExplainOnceFunc(t *testing.T) {
+	overlayModule(t, map[string]string{"pool.go": `package demo
+ import ("sync"; "github.com/loov/schedtest")
+ type World struct{ f func(); Count int }
+ func (w *World) conn() { w.Count++ }
+ func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }
+ //schedtest:actor
+ func Run(a *schedtest.Actor, w *World){
+ a.Step("start")
+ w.f()
+ }
+ `})
+	if report, err := (Options{}).Explain("pool.go", ""); err != nil || strings.Contains(report, "World.f") {
+		t.Fatal(err, report)
+	}
+}
