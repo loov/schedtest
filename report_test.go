@@ -356,7 +356,10 @@ func TestOldSignature(t *testing.T) {
 	for err, want := range map[error]string{
 		Limitation("model: x"): "schedtest.Fault model: x",
 		fmt.Errorf("%w in a native wait before its first step", Deadlock(1)): `*fmt.wrapError deadlock: actor 1 is blocked at ""`,
-		Violation("a_test.go:3 x"): "schedtest.Violation invariant failed at a_test.go:3 x",
+		Violation("a_test.go:3 x"):                                                  "schedtest.Violation invariant failed at a_test.go:3 x",
+		Violation("requires failed at a.go:3: f requires x > 0"):                    "schedtest.Violation a.go:3: f requires x > 0",
+		fmt.Errorf("wrapped: %w", Violation("assert failed at a.go:3: f assert x")): "schedtest.Violation a.go:3: f assert x",
+		Violation("lock order failed at a.go:3: took p.a.mu while holding p.b.mu"):  "schedtest.Violation a.go:3: took p.a.mu while holding p.b.mu",
 	} {
 		if got := oldSignature(err); got != want {
 			t.Errorf("got %q, want %q", got, want)
