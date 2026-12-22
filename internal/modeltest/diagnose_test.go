@@ -263,21 +263,36 @@ func TestRequiresCaller(t *testing.T) {
 //schedtest:ensures t.n == old(t.n)
 func (t *tally) steady(a *schedtest.Actor) { a.Step("inside") }
 
+//schedtest:ensures t.n == old (t.n)
+func (t *tally) steadySpaced(a *schedtest.Actor) { a.Step("inside") }
+
 // TestOldHistory checks that a failed ensures blames the write that its old
 // value read, besides the one that changed the value.
 func TestOldHistory(t *testing.T) {
-	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+	for _, spaced := range []bool{false, true} {
+		testOldHistory(t, spaced)
+	}
+}
+
+func testOldHistory(t *testing.T, spaced bool) {
+	m, err := schedtest.CompileCase(spaced, func(s *schedtest.Scenario, spaced bool) {
 		var c tally
 		s.Go("first", func(*schedtest.Actor) { c.n = 1 })
 		s.Go("second", func(*schedtest.Actor) { c.n = 2 })
-		s.Go("check", func(a *schedtest.Actor) { c.steady(a) })
+		s.Go("check", func(a *schedtest.Actor) {
+			if spaced {
+				c.steadySpaced(a)
+			} else {
+				c.steady(a)
+			}
+		})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(schedtest.Options{Schedule: "0,2,1,2"})
 	var f *schedtest.Failure
-	if !errors.As(err, &f) || !strings.Contains(f.Cause.Error(), "tally.steady ensures") {
+	if !errors.As(err, &f) || !strings.Contains(f.Cause.Error(), "ensures t.n == old") {
 		t.Fatal(err)
 	}
 	if got := f.Events[3].Causes; !slices.Equal(got, []int{2, 3, 1}) {
@@ -415,6 +430,14 @@ func (t *tally) checksNew(a *schedtest.Actor) {
 	//schedtest:assert t.n < 2
 }
 
+func threshold(n int) bool { return n < 2 }
+
+//schedtest:ensures old(t.n) >= 0
+func (t *tally) checksThreshold(a *schedtest.Actor) {
+	a.Step("inside")
+	//schedtest:assert threshold(t.n)
+}
+
 func (t *tally) locksOnce(a *schedtest.Actor, mu *sync.Mutex, lock bool) {
 	if lock {
 		mu.Lock()
@@ -426,12 +449,14 @@ func (t *tally) locksOnce(a *schedtest.Actor, mu *sync.Mutex, lock bool) {
 }
 
 // TestOldHistoryScope checks that a failed check blames only the old
-// values it can use: none for a check without old, none of a caller, and
-// none that an earlier call saved.
+// values it can use: none for a check without old, even if it calls a
+// function whose name ends in old, none of a caller, and none that an
+// earlier call saved.
 func TestOldHistoryScope(t *testing.T) {
 	for name, schedule := range map[string]string{
 		"callee": "0,3,2,3",
 		"no old": "0,3,2,3",
+		"suffix": "0,3,2,3",
 		"stale":  "0,3,3,1,3,2,3",
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -446,6 +471,8 @@ func TestOldHistoryScope(t *testing.T) {
 						c.callsCheck(a)
 					case "no old":
 						c.checksNew(a)
+					case "suffix":
+						c.checksThreshold(a)
 					default:
 						var mu sync.Mutex
 						c.locksOnce(a, &mu, true)
