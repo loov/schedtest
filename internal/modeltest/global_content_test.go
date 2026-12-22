@@ -361,8 +361,8 @@ func TestGlobalStoredFunction(t *testing.T) {
 // The methods below change a counter that shares their type's name. Tests
 // convert values of the types to interfaces.
 var (
-	printedCount, loggedCount, helpedCount, comparedCount, assertedCount int
-	stringCount, wrappedCount, sortedCount, keptCount, writtenCount      int
+	printedCount, loggedCount, helpedCount, readCount, comparedCount, assertedCount int
+	stringCount, wrappedCount, sortedCount, keptCount, writtenCount                 int
 )
 
 type (
@@ -373,6 +373,7 @@ type (
 	assertedType struct{ n int }
 	stringType   struct{ n int }
 	wrappedType  struct{ n int }
+	readType     struct{ n int }
 	sortedType   struct{ n int }
 	keptType     struct{ n int }
 	writtenType  struct{ n int }
@@ -387,6 +388,8 @@ func (p *assertedType) push()                      { assertedCount++ }
 func (p stringType) String() string                { stringCount++; return "" }
 func (p wrappedType) Error() string                { return "" }
 func (p wrappedType) Is(error) bool                { wrappedCount++; return false }
+func (p *readType) push()                          { readCount++ }
+func (p *readType) Error() string                  { return "" }
 func (p sortedType) Len() int                      { sortedCount++; return 0 }
 func (p sortedType) Less(i, j int) bool            { return false }
 func (p sortedType) Swap(i, j int)                 {}
@@ -401,6 +404,9 @@ func logSized(tb testing.TB, v interface{ size() int }, args ...any) {
 	tb.Logf("size %d %v", v.size(), args[:len(args):len(args)])
 }
 
+// errorText calls a method that belongs to no package.
+func errorText(err error) string { return err.Error() }
+
 // logAll passes its arguments on.
 func logAll(tb testing.TB, args ...any) { tb.Log(args...) }
 
@@ -414,6 +420,7 @@ func TestGlobalPrinted(t *testing.T) {
 	log.New(io.Discard, "", 0).Print(logged)
 	logAll(t, logged)
 	logSized(t, helped)
+	_ = errorText(&readType{})
 	if !reflect.DeepEqual(compared, &comparedType{}) || any(compared) == nil {
 		t.Fatal("not equal")
 	}
@@ -435,6 +442,7 @@ func TestGlobalPrinted(t *testing.T) {
 		{"printedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(printedType).push() }) }},
 		{"loggedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(loggedType).push() }) }},
 		{"helpedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(helpedType).push() }) }},
+		{"readCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(readType).push() }) }},
 		{"comparedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(comparedType).push() }) }},
 		{"assertedCount", "", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { new(assertedType).push() }) }},
 		{"stringCount", "(stringType).String", func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { stringCount++ }) }},

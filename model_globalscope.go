@@ -442,7 +442,9 @@ func onlyPrinted(x ssa.Value, t types.Type, seen map[ssa.Value]bool) bool {
 func prints(call *ssa.CallCommon, x ssa.Value, t types.Type) bool {
 	pkg, name := "", ""
 	if call.IsInvoke() {
-		pkg, name = call.Method.Pkg().Path(), call.Method.Name()
+		if p := call.Method.Pkg(); p != nil { // error.Error has none
+			pkg, name = p.Path(), call.Method.Name()
+		}
 	} else if fn := call.StaticCallee(); fn != nil && fn.Pkg != nil {
 		pkg, name = fn.Pkg.Pkg.Path(), fn.Name()
 	}
