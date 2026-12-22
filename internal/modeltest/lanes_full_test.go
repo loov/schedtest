@@ -1,7 +1,9 @@
 package modeltest
 
 import (
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -324,27 +326,29 @@ func (p laneProgram) check(t *testing.T) int {
 }
 
 // TestLaneFull runs each operation next to one that changes the worker's slot
-// and one that reads it. FuzzLaneFull covers the other pairs.
+// and one that reads it. FuzzLaneFull covers the other pairs. The operations
+// run in parallel, since the race detector makes the searches take minutes.
 func TestLaneFull(t *testing.T) {
-	saved := 0
+	var saved atomic.Int64
+	t.Cleanup(func() {
+		if saved.Load() == 0 {
+			t.Error("symmetry merged no states")
+		}
+	})
 	for op := range uint8(laneOps) {
-		for want := range uint8(laneWants) {
-			for _, ops := range [][2]uint8{{op, 0}, {0, op}, {op, 1}} {
-				saved += laneProgram{Ops: ops, Want: want, Joined: true}.check(t)
-				saved += laneProgram{Ops: ops, Want: want}.check(t)
+		t.Run(fmt.Sprint("op", op), func(t *testing.T) {
+			t.Parallel()
+			for want := range uint8(laneWants) {
+				for _, ops := range [][2]uint8{{op, 0}, {0, op}, {op, 1}} {
+					saved.Add(int64(laneProgram{Ops: ops, Want: want, Joined: true}.check(t)))
+					saved.Add(int64(laneProgram{Ops: ops, Want: want}.check(t)))
+				}
+				for reader := range uint8(laneReaders) {
+					laneProgram{Ops: [2]uint8{0, op}, Want: want, Joined: true, Reader: reader}.check(t)
+				}
 			}
-		}
-		laneProgram{Ops: [2]uint8{op, op}, Lock: true}.check(t)
-	}
-	for reader := range uint8(laneReaders) {
-		for want := range uint8(laneWants) {
-			for op := range uint8(laneOps) {
-				laneProgram{Ops: [2]uint8{0, op}, Want: want, Joined: true, Reader: reader}.check(t)
-			}
-		}
-	}
-	if saved == 0 {
-		t.Error("symmetry merged no states")
+			laneProgram{Ops: [2]uint8{op, op}, Lock: true}.check(t)
+		})
 	}
 }
 

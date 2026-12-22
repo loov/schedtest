@@ -462,6 +462,7 @@ func fired(t *time.Timer) bool {
 // drops something that belongs to it, or setup already made a difference. The
 // reader looks at one position to see that no other worker took its place.
 func TestLaneMarked(t *testing.T) {
+	t.Parallel()
 	type record struct {
 		slot *int
 		mark int
