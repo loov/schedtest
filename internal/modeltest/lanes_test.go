@@ -1218,8 +1218,10 @@ func BenchmarkLanes(b *testing.B) {
 				s.Go("reader", func(a *schedtest.Actor) {
 					for range 3 {
 						a.Step("read")
-						if *table[0] > 100 {
-							panic("too many")
+						for _, slot := range table {
+							if *slot > 100 {
+								panic("too many")
+							}
 						}
 					}
 				})
