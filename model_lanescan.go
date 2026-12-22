@@ -856,11 +856,16 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 			f = b.clean
 		}
 		f = b.fact(laneFact{object: f.object, offset: f.offset, fn: f.fn, free: f.free, parts: f.parts})
-	case *ssa.If, *ssa.Jump, *ssa.Panic, *ssa.Range, *ssa.Next, *ssa.MakeMap, *ssa.MakeChan:
+	case *ssa.Panic:
+		b.reject(ins, x.X)
+		if b.image.recovers && b.value(x.X).traced() {
+			b.leave(ins, storedIndex, x.X)
+		}
+	case *ssa.If, *ssa.Jump, *ssa.Range, *ssa.Next, *ssa.MakeMap, *ssa.MakeChan:
 		b.reject(ins, operandsOf(ins)...)
 	case *ssa.TypeAssert:
 		// The value can be used through its new type unseen.
-		if o := b.value(x.X); o.object != nil || o.fn != nil {
+		if b.value(x.X).traced() {
 			b.leave(ins, storedIndex, x.X)
 		}
 	case *ssa.MapUpdate:
@@ -868,6 +873,9 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 		b.leave(ins, storedIndex, x.Key, x.Value)
 	case *ssa.Index:
 		b.reject(ins, x.X)
+		if b.value(x.X).traced() {
+			b.leave(ins, storedIndex, x.X)
+		}
 		b.subscript(ins, x.X, x.Index)
 	case *ssa.Lookup:
 		b.subscript(ins, x.X, x.Index)

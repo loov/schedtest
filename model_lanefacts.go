@@ -230,7 +230,19 @@ func (c *laneScan) settled(f, other *laneFact) *laneFact {
 // lost reports whether a join of a fact dropped an object or a closure, whose
 // uses the scan then no longer sees.
 func lost(from, to *laneFact) bool {
-	return from != nil && (from.object != nil && to.object == nil || from.fn != nil && to.fn == nil)
+	return from != nil && (from.object != nil && to.object == nil || from.fn != nil && to.fn == nil ||
+		slices.ContainsFunc(from.parts, func(p lanePart) bool {
+			if next := to.part(p.at); next != nil {
+				return lost(p.laneFact, next)
+			}
+			return p.traced()
+		}))
+}
+
+// traced reports whether the scan knows a variable or a closure in the value, so
+// that it has to see every use.
+func (f *laneFact) traced() bool {
+	return f.object != nil || f.fn != nil || slices.ContainsFunc(f.parts, func(p lanePart) bool { return p.traced() })
 }
 
 // store records that the scanned code writes f at an offset of the object.
