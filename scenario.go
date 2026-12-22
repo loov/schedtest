@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -112,8 +113,14 @@ func (p Plan[Snapshot]) replay(t *testing.T, o Options) (Stats, error) {
 	if p.Setup == nil {
 		return Stats{}, fmt.Errorf("schedtest: missing replay setup")
 	}
-	if len(p.Responses) > 0 || len(p.goals) > 0 {
-		return Stats{}, fmt.Errorf("schedtest: replay with goroutines cannot check Responses or Cover")
+	m := reflect.ValueOf(p.Machine)
+	for _, row := range machineHooks {
+		if row.use&notInPlan != 0 && !m.FieldByName(row.name).IsZero() {
+			return Stats{}, fmt.Errorf("schedtest: replay with goroutines cannot check %s", row.name)
+		}
+	}
+	if len(p.goals) > 0 {
+		return Stats{}, fmt.Errorf("schedtest: replay with goroutines cannot check Cover")
 	}
 	stats, err := runScenario(t, func(r *Run) {
 		var check func(Snapshot) error

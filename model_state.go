@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/types"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -822,13 +821,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		m.recordResume = func(current Machine[ModelState], rec *stepRecord) func(ModelState, Choice) ModelState {
 			// Recording would bypass a Resume or Access that the caller
 			// replaced, and would miss what a replaced Offer reads.
-			// Comparing reflect.Value structs compares the closure
-			// pointers they hold, as in observer. Value.Pointer gives
-			// only the code address that every interpreted machine
-			// shares.
-			if reflect.ValueOf(current.Resume) != reflect.ValueOf(original.Resume) ||
-				reflect.ValueOf(current.Access) != reflect.ValueOf(original.Access) ||
-				reflect.ValueOf(current.Offer) != reflect.ValueOf(original.Offer) {
+			if !current.unchanged(&original, inRecord) {
 				return nil
 			}
 			return func(state ModelState, c Choice) ModelState { return resume(state, c, rec) }
