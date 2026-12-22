@@ -30,27 +30,53 @@ var goTestFlags = func() map[string]bool {
 // and no "test." prefix, which go test accepts too.
 type testFlag struct{ name, value string }
 
-// parseTestFlags returns the flags in args.
-func parseTestFlags(args []string) []testFlag {
-	var flags []testFlag
+// parseTestFlags returns the flags in args, which follow the package. The
+// test binary gets the flags that go test does not know and everything
+// after -args, where only its own flags with the "test." prefix count. An
+// argument that is neither a flag nor a value stops the test binary from
+// reading more of them, so before -args it is returned as stray.
+func parseTestFlags(args []string) (flags []testFlag, stray string) {
+	binary := false // after -args
 	for i := 0; i < len(args); i++ {
-		name, ok := strings.CutPrefix(args[i], "-")
-		if !ok {
+		if args[i] == "--" {
+			return flags, ""
+		}
+		if !isFlag(args[i]) {
+			if binary {
+				return flags, ""
+			}
+			return flags, args[i]
+		}
+		name, value, joined := strings.Cut(strings.TrimPrefix(args[i][1:], "-"), "=")
+		if name == "args" && !joined && !binary {
+			binary = true
 			continue
 		}
-		name, value, joined := strings.Cut(strings.TrimPrefix(name, "-"), "=")
-		name = strings.TrimPrefix(name, "test.")
-		if takesValue, known := goTestFlags[name]; known && !joined {
-			if !takesValue {
+		short := strings.TrimPrefix(name, "test.")
+		takesValue, known := goTestFlags[short]
+		known = known && (!binary || short != name)
+		if !joined {
+			switch {
+			case known && !takesValue:
 				value = "true"
-			} else if i+1 < len(args) {
+			case i+1 < len(args) && (known || !isFlag(args[i+1]) && args[i+1] != "--"):
+				// Whether a flag of the tests takes a value is not known.
 				i++
 				value = args[i]
 			}
 		}
-		flags = append(flags, testFlag{name, value})
+		if known || strings.HasPrefix(name, "schedtest.") {
+			flags = append(flags, testFlag{short, value})
+		}
 	}
-	return flags
+	return flags, ""
+}
+
+// isFlag reports whether go test reads arg as a flag.
+func isFlag(arg string) bool {
+	arg, ok := strings.CutPrefix(arg, "-")
+	arg = strings.TrimPrefix(arg, "-")
+	return ok && arg != "" && arg[0] != '-' && arg[0] != '='
 }
 
 // refusal is a flag that would make a run fail or lose its result.
@@ -61,10 +87,10 @@ type refusal struct {
 }
 
 var refusals = []refusal{
-	{"args", always, "would hide the package from go test; pass test binary flags directly"},
 	{"overlay", func(_ string, c config, _ string) bool { return c.overlay }, "would replace the generated overlay; add -overlay=false before --"},
 	{"run", func(_ string, c config, _ string) bool { return c.filter != "" }, "would replace the pattern of this command"},
 	{"skip", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could skip the test of the failure file"},
+	{"schedtest.replay", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the schedule of the failure file"},
 	{"cpuprofile", profiles, "would hide the profile; use -cpu before --"},
 	{"o", profiles, "would move the test binary that the profile needs"},
 	{"c", enabled, "would run no test"},
@@ -90,8 +116,12 @@ func replays(mode string) bool { return mode == "replay" || mode == "minimize" }
 // checkFlags applies the refusals to the arguments for go test. The last
 // use of a flag counts.
 func checkFlags(mode string, c config) error {
+	flags, stray := parseTestFlags(c.goTest)
+	if stray != "" {
+		return usageError("schedtest %s: unexpected %q after --; name the package before -- and put arguments for the tests after -args", mode, stray)
+	}
 	last := map[string]string{}
-	for _, f := range parseTestFlags(c.goTest) {
+	for _, f := range flags {
 		last[f.name] = f.value
 	}
 	for _, r := range refusals {
@@ -111,7 +141,8 @@ var packageFlags = []string{"tags", "mod", "modfile", "overlay", "compiler", "in
 // names become absolute.
 func buildFlags(args []string) []string {
 	var flags []string
-	for _, f := range parseTestFlags(args) {
+	given, _ := parseTestFlags(args)
+	for _, f := range given {
 		if !slices.Contains(packageFlags, f.name) {
 			continue
 		}

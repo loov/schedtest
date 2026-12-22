@@ -32,7 +32,8 @@ Commands:
   explain   list declarations that prevent generated test plans
 
 Run "schedtest command -h" for the flags of a command. Arguments after
-"--" go to go test before the package, for example -timeout=1h.
+"--" go to go test after the package, for example -timeout=1h. They can
+include flags of the tests.
 `
 
 // statusNotReproduced is the exit status when replay or minimize ran the

@@ -79,11 +79,13 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if files.Tests != "" {
 		argv = append(argv, "-overlay="+files.Tests)
 	}
-	argv = append(argv, c.goTest...)
+	// A flag that go test does not know ends the list of packages, and an
+	// argument for the tests ends the flags.
 	argv = append(argv, target)
 	if replay != nil {
-		argv = append(argv, "-args", "-schedtest.replay="+replay.Schedule)
+		argv = append(argv, "-schedtest.replay="+replay.Schedule)
 	}
+	argv = append(argv, c.goTest...)
 	cmd := exec.CommandContext(ctx, "go", argv...)
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Env = command.Request{Reports: reports, Minimize: mode == "minimize", Overlay: files.Source, Flags: build.Flags}.Environ(os.Environ())
