@@ -93,7 +93,10 @@ condition can go either way.
 `old` is also a load error when nothing tells which lock an unlock
 releases and the value depends on it. That happens for `r := q;
 q.mu.Lock(); r.mu.Unlock()`, which releases the lock by another name, and
-for an unlock after an assignment to `q`.
+for an unlock after an assignment to `q`. An unlock of a mutex that a path
+does not hold by that name leaves the other locks of that path alone
+only when another path holds the mutex by that name at the unlock, as
+when two `if` statements test the same condition.
 
 The analysis does not follow function literals or method values such as
 `q.mu.Unlock`. When one that contains a lock or unlock call can run before
