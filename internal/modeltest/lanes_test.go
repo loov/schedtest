@@ -1009,7 +1009,8 @@ func TestLanesIndexUses(t *testing.T) {
 	if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "no states merge because setup gave every worker different data") {
 		t.Error("weights:", why)
 	}
-	// A number in shared memory names a worker that the key does not pin.
+	// The key does not follow an index in shared memory, so none can get there.
+	// TestLaneForms has numbers from elsewhere that select a slot.
 	m, err = schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 2)
 		owner := -1

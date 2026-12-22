@@ -177,7 +177,9 @@ func (r laneSource) reader() (keep, check string) {
 	slot := fmt.Sprintf("slots[%d]", i)
 	seen := "seen == " + r.pick("0", "1", "1", "2", "4", "5")
 	check = seen + " && sum(slots) " + r.pick("== 1", "== 1", "> 2", "< 2")
-	switch r.IntN(12) {
+	switch r.IntN(15) {
+	case 9, 10, 11:
+		return r.counter()
 	case 0:
 		return slot, seen + fmt.Sprintf(" && slots[%d] == 0", (i+1)%r.n)
 	case 1:
@@ -205,6 +207,19 @@ func (r laneSource) reader() (keep, check string) {
 		keep = r.visit("")
 	}
 	return keep, check
+}
+
+// counter returns a step that moves a number in shared memory, and a check of
+// the slot that the number selects, or one that treats all slots alike.
+func (r laneSource) counter() (keep, check string) {
+	turn := r.pick("turn", "turn", "(turn+1)%n", "(n-1-turn)", "max(turn, 0)")
+	read := r.pick("slots[T]", "slots[T:][0]", "at(slots, T)", "slices.Clone(slots)[T]", "func() int { p := &slots[0]; if T > 0 { p = &slots[n-1] }; return *p }()",
+		"func() int { switch T { case 0: return slots[0] }; return slots[n-1] }()", "func() int { x := 0; for i := range slots { if i "+r.compare()+" T { x += slots[i] } }; return x }()",
+		"func() int { x := 0; for i := range slots { if weights[i] == T { x += slots[i] } }; return x }()", "func() int { x := 0; for i, v := range slots { x += v * (i + T) }; return x }()",
+		"func() int { x, k := 0, T; for i := range slots { k--; if k == 0 { x = slots[i] } }; return x }()",
+		"sum(slots[:T])", "sum(slots)", "func() int { x := 0; for i := range slots { if slots[i] <= T { x++ } }; return x }()")
+	keep = "func() int { turn = " + r.pick("(turn+1)%n", "(turn+1)%n", "n-1", "done%n", "a.Choose(\"turn\", 2)") + "; return 0 }()"
+	return keep, "seen == 0 && " + strings.ReplaceAll(read, "T", turn) + " == " + r.pick("0", "1", "1", "2") + " && sum(slots) == " + r.pick("1", "2", "3")
 }
 
 // refs returns a call of a function that puts references to the slots together
@@ -274,7 +289,7 @@ func (r laneSource) scenario(i int) string {
 	}
 	loss := r.pick("panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "a.Fatal(\"asymmetric\")", "a.Fatalf(\"asymmetric %d\", id)", "a.Fatal(\"asymmetric\", int(id))",
 		"panic(fmt.Sprintf(\"asymmetric %d\", a.Index()))", "panic(fmt.Errorf(\"asymmetric %d\", id))", "panic(errors.New(fmt.Sprint(\"asymmetric\", int(id))))")
-	return fmt.Sprintf(laneScenario, i, r.n, keep, check, loss, seen, later)
+	return fmt.Sprintf(laneScenario, i, r.n, r.IntN(2), keep, check, loss, seen, later)
 }
 
 // through passes a number through random code.
@@ -301,7 +316,7 @@ func s%d(s *schedtest.Scenario) {
 	const n = %d
 	slots, table, weights, last := make([]int, n), make([]int, n), []int{0, 2, 5}, worker(n-1)
 	place, end := map[*int]int{&slots[0]: 0, &slots[1]: 1, &slots[n-1]: 2}, &slots[n-1]
-	done := 0
+	done, turn := 0, 0
 	for id := range worker(n) {
 		own := func() worker { return id }
 		peer, own1 := &slots[(id+1)%%n], &slots[id]
@@ -311,6 +326,7 @@ func s%d(s *schedtest.Scenario) {
 			done++
 			order := done
 			slots[id]++
+			turn = (turn + %d) %% n
 			seen := %s
 			mu.Unlock()
 			a.Step("pause")
