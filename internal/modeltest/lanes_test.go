@@ -504,6 +504,8 @@ func laneFirst(a *schedtest.Actor, done *int, last func() bool) {
 
 func (id worker) last() bool { return id == 1 }
 
+var packageSlots []int
+
 func isOne[T ~int](x T) bool { return x == 1 }
 
 func pick(weights []int, id worker) int { return weights[id] }
@@ -740,6 +742,16 @@ func TestLanesIndexUses(t *testing.T) {
 				}
 				return slots[id] > 0
 			})
+		},
+		"slots in a package variable": func(s *schedtest.Scenario) {
+			packageSlots = make([]int, 2)
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					a.Step("pause")
+					packageSlots[id] = 1
+				})
+			}
+			schedtest.Lanes(s, 0, packageSlots)
 		},
 		"slots of the others": func(s *schedtest.Scenario) {
 			laneIndexUse(s, func(id worker, slots []int) bool {
