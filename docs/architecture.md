@@ -219,6 +219,16 @@ inputs or a path budget. The reference runner bypasses the optimized
 register instructions. Both runners share the SSA front end and
 synchronization rules.
 
+### Cross-check the search modes
+
+`go test -tags crosscheck . ./internal/modeltest ./examples/...` searches
+every scenario that those tests compile again with each reduction, with
+two workers and with `SharedMemory`, and with `Verify` when the scenario
+is small. A mode that disagrees with the plain search fails the test that
+owns the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
+is right to treat differently, with the reason. The run takes over three
+minutes, so it is not part of an ordinary `go test`.
+
 Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
 compare native Go, generated plans, full copies, interpreted registers
 and compiled blocks on small programs. Each input builds a test binary.

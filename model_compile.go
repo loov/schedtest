@@ -16,9 +16,22 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// compile builds the selected machine from a scenario, its input and any
+// crossCheck compares the search modes on a scenario that compiled. Only a
+// build with the tag crosscheck sets it, see crosscheck.go.
+var crossCheck func(cfg ModelConfig, scenario, input any) error
+
+// compile builds the machine for a scenario.
+func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (Machine[ModelState], error) {
+	m, err := cfg.prepare(scenario, input, history...)
+	if err == nil && crossCheck != nil && len(history) == 0 {
+		err = crossCheck(cfg, scenario, input)
+	}
+	return m, err
+}
+
+// prepare builds the selected machine from a scenario, its input and any
 // operation history types.
-func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (machine Machine[ModelState], err error) {
+func (cfg ModelConfig) prepare(scenario, input any, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	defer func() {
 		switch e := recover().(type) {
 		case nil:
