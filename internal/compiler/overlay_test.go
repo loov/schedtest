@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -166,6 +167,7 @@ func TestNativeRewriteRejects(t *testing.T) {
 func TestNativeRewriteReach(t *testing.T) {
 	const add = "may run Box.Add (box.go:4) without a step"
 	const adder = "type adder interface{ Add(int) int }\n"
+	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
 	for _, tt := range []struct{ name, head, setup, body, want string }{
 		{"method value", "", "", "f := b.Add; f(1); f(1)", add},
 		{"method expression", "", "", "f := (*Box).Add; f(b, 1)", add},
@@ -178,7 +180,7 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"helper in closure", "func once(b *Box) { b.Add(1) }\n", "", "func() { once(b) }()", add},
 		{"helper as an argument", "func once(b *Box) { b.Add(1) }\nfunc call(f func(*Box), b *Box) { f(b) }\n", "", "call(once, b)", add},
 		{"generic helper", adder + "func each[T adder](x T) { x.Add(1) }\n", "", "each(b)", add},
-		{"sibling method", "func (b *Box) Two() { b.Add(1); b.Add(1) }\n", "", "b.Two()", add},
+		{"sibling method", "func (b *Box) Two() { b.Add(1); b.Add(1) }\n", "", "b.Two()", "Two runs Box.Add (box.go:4) without a step of its own"},
 		{"interface", adder, "", "var i adder = b; i.Add(1)", add},
 		{"interface over a wrapper", adder + "type wrap struct{ b *Box }\nfunc (w wrap) Add(n int) int { return w.b.Add(n) }\n", "var i adder = wrap{b}", "i.Add(1)", add},
 		{"interface of another package", "type list struct{ Box }\nfunc (l *list) Len() int { return l.Add(1) }\nfunc (l *list) Less(i, j int) bool { return i < j }\nfunc (l *list) Swap(i, j int) {}\n", "l := new(list)", "sort.Sort(l)", add},
@@ -193,8 +195,19 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"declared actor", "func work(a *st.Actor) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
 		{"method actor", "func (b *Box) work(a *st.Actor) { b.Add(1) }\n", "r.Go(b.work)", "b.Add(1)", add},
 		{"native method inside a native method", "func (b *Box) Late() { b.mu.Lock(); b.mu.Unlock(); b.Add(1) }\n", "", "b.Late()", "Late runs Box.Add (box.go:4) without a step of its own"},
+		{"value receiver", "type gauge struct{ n *atomic.Int64 }\nfunc (g gauge) Get() int64 { return g.n.Load() }\n", "g := gauge{new(atomic.Int64)}", "g.Get()", "requires a non-generic pointer method"},
+		{"function that sends", "func send(ch chan int) { ch <- 1 }\n", "ch := make(chan int, 2)", "send(ch)", "may run send (box_test.go:6) without a step"},
+		{"closure that receives", "", "ch := make(chan int, 2); f := func() { <-ch }", "f()", "may run the function at box_test.go:10 without a step"},
+		{"second operation in a helper", locked + "func (l *Locked) Both() { l.send(); l.send() }\n", "l := new(Locked)", "l.Both()", "Both runs Locked.send"},
+		{"operation in a helper in a loop", locked + "func (l *Locked) Many() { for range 2 { l.send() } }\n", "l := new(Locked)", "l.Many()", "Many runs Locked.send"},
+		{"lock after an atomic operation", locked + "func (l *Locked) Late() { l.n.Add(1); l.lock(); l.unlock() }\n", "l := new(Locked)", "l.Late()", "Late runs Locked.lock"},
+		{"recursive method", locked + "func (l *Locked) Again(n int) { if n > 0 { l.Again(n-1) }; l.n.Add(1) }\n", "l := new(Locked)", "l.Again(2)", "Again runs Locked.Again"},
+		{"once method", "type gate struct{ open func() }\nfunc (g *gate) Open() { g.open() }\nvar shared = gate{open: sync.OnceFunc(func() {})}\n", "g := &shared", "f := g.Open; f()", "may run the function at box_test.go:8"},
 
 		{"defer", "", "", "defer b.Add(1)", ""},
+		{"helpers under a lock", locked + "func (l *Locked) Pop() { l.lock(); defer l.unlock(); l.wait(); l.n.Add(1) }\n", "l := new(Locked)", "l.Pop()", ""},
+		{"method that does not synchronize", "type plain struct{ n int }\nfunc (p *plain) Bump() { p.n++ }\n", "p := new(plain)", "p.Bump(); f := p.Bump; f(); b.Add(1)", ""},
+		{"cancel beside closures that lock", "", "f := func() { b.Add(1) }; f()", "ctx, cancel := context.WithCancel(t.Context()); b.Add(1); cancel(); _ = ctx", ""},
 		{"argument", "", "", "b.Add(b.Add(1))", ""},
 		{"nested actor", "", "", "r.Go(func(c *st.Actor) { b.Add(1) })", ""},
 		{"helper without a native call", "func bump(n int) int { return n + 1 }\n", "", "b.Add(bump(1))", ""},
@@ -203,10 +216,10 @@ func TestNativeRewriteReach(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			out, err := rewriteNative(`package box
-import ("context"; "sort"; "sync"; "testing"; st "github.com/loov/schedtest")
+import ("context"; "sort"; "sync"; "sync/atomic"; "testing"; st "github.com/loov/schedtest")
 var _ sync.Mutex
 var _ = sort.Sort
-var _ context.Context
+var _ context.Context; var _ atomic.Bool
 ` + tt.head + `//schedtest:native
 func TestX(t *testing.T) {
 	st.Search(t, func(r *st.Run) {
@@ -221,6 +234,55 @@ func TestX(t *testing.T) {
 				t.Fatalf("got %v, want %q\n%s", err, tt.want, out)
 			}
 		})
+	}
+}
+
+// TestOverlayNativeMethods runs each method after one that locks on entry.
+// Two actors that take two steps each have 20 schedules. A method that does
+// not synchronize gets no step, which leaves 6.
+func TestOverlayNativeMethods(t *testing.T) {
+	var methods, runs strings.Builder
+	for _, tt := range []struct {
+		name, body string
+		paths      int
+	}{
+		{"Mutex", "s.mu.Lock(); s.n++; s.mu.Unlock()", 20},
+		{"Write", "s.rw.Lock(); defer s.rw.Unlock(); s.n++", 20},
+		{"Read", "s.rw.RLock(); defer s.rw.RUnlock(); _ = s.n", 20},
+		{"Try", "if s.rw.TryLock() { s.rw.Unlock() }", 20},
+		{"Early", "if s.off { return }; s.mu.Lock(); defer s.mu.Unlock(); s.n++", 20},
+		{"Compute", "d := s.n + 1; s.mu.Lock(); s.n += d; s.mu.Unlock()", 20},
+		{"Helper", "s.lock(); defer s.mu.Unlock(); s.n++", 20},
+		{"Send", "s.ch <- 1", 20},
+		{"Select", "select { case <-s.ch: default: }", 20},
+		{"Wait", "s.wg.Wait()", 20},
+		{"Broadcast", "s.cond.Broadcast()", 20},
+		{"Atomic", "s.at.Add(1)", 20},
+		{"Once", "s.once.Do(func() { s.n++ })", 20},
+		{"Plain", "s.n++", 6},
+	} {
+		methods.WriteString("func (s *Set) " + tt.name + "() { " + tt.body + " }\n")
+		runs.WriteString("\tcheck(t, \"" + tt.name + "\", " + strconv.Itoa(tt.paths) + ", func(r *schedtest.Scenario) { s := &Set{ch: make(chan int, 2)}; r.Group(\"w\", 2, func(a *schedtest.Actor) { s.First(); s." + tt.name + "() }) })\n")
+	}
+	overlayModule(t, map[string]string{
+		"set.go": `package set
+import ("sync"; "sync/atomic")
+type Set struct{ mu sync.Mutex; rw sync.RWMutex; wg sync.WaitGroup; once sync.Once; cond sync.Cond; at atomic.Int64; ch chan int; n int; off bool }
+func (s *Set) First() { s.mu.Lock(); defer s.mu.Unlock(); s.n++ }
+func (s *Set) lock() { s.mu.Lock() }
+` + methods.String(),
+		"set_test.go": `package set
+import ("testing"; "github.com/loov/schedtest")
+func check(t *testing.T, name string, want int, setup func(*schedtest.Scenario)) {
+	st, err := schedtest.Explore(t, setup, schedtest.Options{Exhaustive: true})
+	if err != nil || st.Runs != want { t.Errorf("%s: %d paths, want %d: %v", name, st.Runs, want, err) }
+}
+//schedtest:native
+func TestSet(t *testing.T) {
+` + runs.String() + "}\n",
+	})
+	if out, err := testOverlay(t); err != nil {
+		t.Fatal(err, out)
 	}
 }
 
