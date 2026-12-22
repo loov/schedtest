@@ -425,14 +425,25 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	gen := fmt.Sprintf("schedtest_ensures%d", r.count)
 	typeParams, typeArgs := "", ""
 	if fn.Type.TypeParams != nil {
-		typeParams = r.text(fn.Type.TypeParams)
-		var names []string
+		// Nothing can name a blank type parameter, so the check does not
+		// depend on it.
+		var decls, names []string
 		for _, field := range fn.Type.TypeParams.List {
+			var some []string
 			for _, id := range field.Names {
-				names = append(names, id.Name)
+				if id.Name != "_" {
+					some = append(some, id.Name)
+				}
+			}
+			if len(some) > 0 {
+				decls = append(decls, strings.Join(some, ", ")+" "+r.text(field.Type))
+				names = append(names, some...)
 			}
 		}
-		typeArgs = "[" + strings.Join(names, ", ") + "]"
+		if len(names) > 0 {
+			typeParams = "[" + strings.Join(decls, ", ") + "]"
+			typeArgs = "[" + strings.Join(names, ", ") + "]"
+		}
 	}
 	recv, callee := "", gen+typeArgs
 	if fn.Recv != nil {
