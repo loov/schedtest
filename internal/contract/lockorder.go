@@ -92,5 +92,12 @@ func (c *Rewriter) lockOrder(cm *ast.Comment) (string, error) {
 	return calls.String(), nil
 }
 
-// ClassName names a type for its lock classes.
-func ClassName(t *types.Named) string { return t.Obj().Pkg().Path() + "." + t.Obj().Name() }
+// ClassName names a type for its lock classes. A type declared inside a
+// function has none, since a lock order cannot name it.
+func ClassName(t *types.Named) string {
+	obj := t.Obj()
+	if obj.Pkg() == nil || obj.Pkg().Scope().Lookup(obj.Name()) != obj {
+		return ""
+	}
+	return obj.Pkg().Path() + "." + obj.Name()
+}

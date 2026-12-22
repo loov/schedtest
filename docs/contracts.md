@@ -309,7 +309,9 @@ C. The second line orders two locks of the same field by the integer
 `id` field of their owners, lowest first. The directive goes at package
 level in any file of the package that declares the types.
 
-A lock class is a struct type of the package and its mutex field. All
+A lock class is a struct type declared at package level and its mutex
+field. A type declared inside a function has no class, even when it has
+the name of an ordered type. All
 instances of a generic type share one class, so name the type without
 type parameters. An alias stands for the type it names, which can be in
 another package.

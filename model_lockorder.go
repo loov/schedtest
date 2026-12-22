@@ -120,7 +120,8 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 
 // lockClassOf finds the class of the mutex at addr, the address of the
 // value whose field holds it, and that value's struct type. A mutex that
-// is not a field of a named struct type has no class.
+// is not a field of a named struct type declared at package level has no
+// class.
 func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
 	i := s.objectAt(addr)
 	if i < 0 || s.objects[i].elem == nil {
@@ -140,11 +141,14 @@ func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
 					continue
 				}
 				if at == addr && (isSpecial(f.Type(), "sync", "Mutex") || isSpecial(f.Type(), "sync", "RWMutex")) {
-					named, ok := types.Unalias(t).(*types.Named)
-					if !ok {
+					var name string
+					if named, ok := types.Unalias(t).(*types.Named); ok {
+						name = s.typeName(named)
+					}
+					if name == "" {
 						return lockClass{}, 0, nil
 					}
-					return lockClass{s.typeName(named), f.Name()}, base, u
+					return lockClass{name, f.Name()}, base, u
 				}
 				t, base, found = f.Type(), at, true
 				break
