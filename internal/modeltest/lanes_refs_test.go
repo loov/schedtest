@@ -971,6 +971,143 @@ func TestLaneKept(t *testing.T) {
 				return x
 			}, slotChanged)
 		},
+		"skipped slot": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for i := range slots {
+					if i == 1 {
+						continue
+					}
+					x += slots[i]
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"weights": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				weights, x := []int{1, 0}, 0
+				mu.Lock()
+				for i, v := range slots {
+					x += weights[i] * v
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"list": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				var list []int
+				mu.Lock()
+				for _, v := range slots {
+					list = append(list, v)
+				}
+				mu.Unlock()
+				return list[0]
+			}, slotChanged)
+		},
+		"marks": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				marks := make([]bool, 2)
+				mu.Lock()
+				for i, v := range slots {
+					if v == 1 {
+						marks[i] = true
+					}
+				}
+				mu.Unlock()
+				if marks[0] {
+					return 1
+				}
+				return 0
+			}, slotChanged)
+		},
+		"text": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				text := ""
+				mu.Lock()
+				for _, v := range slots {
+					if v == 1 {
+						text += "1"
+					} else {
+						text += "0"
+					}
+				}
+				mu.Unlock()
+				if text[0] == '1' {
+					return 1
+				}
+				return 0
+			}, slotChanged)
+		},
+		"digits in memory": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				for _, v := range slots {
+					keptSlot *= 2
+					keptSlot += v
+				}
+				x := keptSlot
+				mu.Unlock()
+				return x / 2
+			}, slotChanged)
+		},
+		"flag of a position": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for i := range slots {
+					if (slots[i] > 0) != (i == 1) {
+						x++
+					}
+				}
+				mu.Unlock()
+				return x - 1
+			}, slotChanged)
+		},
+		"both of a pair": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 1
+				mu.Lock()
+				for i := range slots {
+					if [2]int{slots[i], i} == [2]int{1, 0} {
+						x = 0
+					}
+				}
+				mu.Unlock()
+				return 1 - x
+			}, slotChanged)
+		},
+		"count at a position": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for i := range slots {
+					if slots[i] > 0 && i == 0 {
+						x++
+					}
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"recovered loop": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				func() {
+					defer func() { _ = recover() }()
+					full := 1
+					for i := range slots {
+						_ = full / slots[i]
+						x++
+					}
+				}()
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
 		"bits": func(s *schedtest.Scenario) {
 			laneRead(s, func(mu *sync.Mutex, slots []int) int {
 				x := 0

@@ -69,7 +69,11 @@ type laneOrigin struct {
 }
 
 type laneVisits struct {
-	found     string // position of the first visit over several steps
+	found string // position of the first visit over several steps
+	// reads tells that an actor reads lanes by position. A panic that ends
+	// such a loop shows the position to the code that recovers.
+	reads     bool
+	recovers  string // position of a call of recover
 	sources   []laneOrigin
 	originIDs map[string]int
 	laneTypes []types.Type
@@ -121,7 +125,7 @@ func (c *laneScan) elementType(addr int64) types.Type {
 }
 
 func (c *laneScan) resetVisits() {
-	c.found = ""
+	c.found, c.reads, c.recovers = "", false, ""
 	c.indexed.indexes = map[*ssa.Function][]int{}
 	for i, o := range c.sources {
 		c.sources[i] = laneOrigin{loop: o.loop, count: o.count, uneven: o.uneven}
@@ -133,6 +137,9 @@ func (c *laneScan) finishVisits() {
 		if o.selected && o.bad != "" {
 			c.visits(o.bad)
 		}
+	}
+	if c.reads && c.recovers != "" {
+		c.visits(c.recovers)
 	}
 	if c.gaveUp {
 		c.visits("code too large to follow")
@@ -425,8 +432,8 @@ func (b *laneBody) sums(v ssa.Value, self func(ssa.Value) bool, loops []int) (ki
 		return !f.kept.fixed && !slices.ContainsFunc(f.origins, func(o int) bool { return slices.Contains(loops, o) })
 	}
 	seen := map[ssa.Value]bool{}
-	if ptr, ok := v.Type().Underlying().(*types.Pointer); ok && b.leadsToLanes(ptr.Elem()) {
-		return "", true // the state shows which lane it names
+	if b.namesLane(v) {
+		return "", true // the state shows which one
 	}
 	var walk func(ssa.Value) bool
 	edges := func(x *ssa.Phi, in map[*ssa.BasicBlock]bool) bool {
@@ -613,6 +620,7 @@ func (c *laneScan) fixedLanes(vals []int64) laneKept {
 	if lanes == 0 || own || other {
 		return laneKept{}
 	}
+	c.reads = c.reads || !c.quiet
 	return laneKept{on: true, fixed: true, lanes: lanes, form: "lane"}
 }
 
@@ -701,6 +709,7 @@ func (b *laneBody) selects(ins ssa.Instruction, f *laneFact, n int64) laneKept {
 		return laneKept{} // the state names the lane
 	}
 	fixed = fixed || loops == ""
+	b.reads = b.reads || !b.quiet
 	return laneKept{on: true, fixed: fixed, form: unlike, loops: loops}
 }
 
@@ -942,7 +951,81 @@ func (b *laneBody) visitBinOp(x *ssa.BinOp) laneTaint {
 	default:
 		t.kept = b.combine(l.kept, r.kept, x.Op.String())
 	}
+	switch {
+	case comparison(x.Op) && (b.holds(l).on && assembled(x.X) || b.holds(r).on && assembled(x.Y)),
+		b.positioned(x, l, x.Y, r), b.positioned(x, r, x.X, l):
+		t.kept = uneven
+	}
 	return t
+}
+
+// positioned reports whether x combines data that a loop read from a lane with
+// the number other that depends on the position of the lane, such as the counter
+// of the loop. The running value that a loop adds to or finds the largest with
+// is no such number.
+func (b *laneBody) positioned(x *ssa.BinOp, data *laneFact, other ssa.Value, f *laneFact) bool {
+	if f.kept.on || !slices.ContainsFunc(b.loopsOf(data.kept), func(o int) bool { return slices.Contains(f.origins, o) }) {
+		return false
+	}
+	phi, ok := plain(other).(*ssa.Phi)
+	if !ok || b.findLoops()[phi.Block()] == nil || b.steps(phi) {
+		return true
+	}
+	return comparison(x.Op) && !slices.ContainsFunc(uses(x), func(ins ssa.Instruction) bool {
+		at, ok := ins.(*ssa.If)
+		if !ok {
+			return false
+		}
+		largest, _, _ := b.larger(at)
+		return largest != nil
+	})
+}
+
+// steps reports whether a loop changes x by the same amount each time.
+func (b *laneBody) steps(x *ssa.Phi) bool {
+	body := b.findLoops()[x.Block()]
+	for i, p := range x.Block().Preds {
+		if !body[p] {
+			continue
+		}
+		add, ok := x.Edges[i].(*ssa.BinOp)
+		if !ok || add.X != x {
+			return false
+		}
+		if _, ok := add.Y.(*ssa.Const); !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// plain returns the number that x converts.
+func plain(x ssa.Value) ssa.Value {
+	for {
+		switch v := x.(type) {
+		case *ssa.Convert:
+			x = v.X
+		case *ssa.ChangeType:
+			x = v.X
+		default:
+			return x
+		}
+	}
+}
+
+// assembled reports whether x is a struct or array that the function built in a
+// variable, which can hold the number of a loop next to what it read.
+func assembled(x ssa.Value) bool {
+	switch x.Type().Underlying().(type) {
+	case *types.Array, *types.Struct:
+		load, ok := x.(*ssa.UnOp)
+		if !ok {
+			return false
+		}
+		_, ok = load.X.(*ssa.Alloc)
+		return ok
+	}
+	return false
 }
 
 func (b *laneBody) visitCall(x ssa.CallInstruction, f *laneFact) *laneFact {
@@ -960,6 +1043,11 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, f *laneFact) *laneFact {
 	name := intrinsic(fn)
 	t := f.laneTaint
 	switch {
+	case builtin != nil && builtin.Name() == "recover":
+		if !b.quiet {
+			b.recovers = position(x)
+		}
+		return f
 	case builtin == nil && name == "":
 		return f
 	case name == "schedtest.Actor.Choose" || name == "schedtest.Actor.ChooseNamed":
@@ -1051,7 +1139,7 @@ func (b *laneBody) visitPhi(x *ssa.Phi, f *laneFact) *laneFact {
 		}
 	}
 	if !t.kept.on && usedOutside(x, b.loops[header]) && b.readsLanes(header) {
-		if _, ok := b.sums(x, self, []int{o}); !ok || b.stopsEarly(header) {
+		if _, ok := b.sums(x, self, []int{o}); !ok || b.stopsEarly(header) || !b.namesLane(x) && b.hasFavorite(header) {
 			t.kept = uneven
 		}
 	}
@@ -1105,6 +1193,23 @@ func (b *laneBody) singles(x ssa.Value) bool {
 func (b *laneBody) readsLanes(header *ssa.BasicBlock) bool {
 	for at := range b.findLoops()[header] {
 		if x := endingIf(at); x != nil && at != header && b.value(x.Cond).kept.on {
+			return true
+		}
+	}
+	return false
+}
+
+// namesLane reports whether v points to a lane.
+func (b *laneBody) namesLane(v ssa.Value) bool {
+	ptr, ok := v.Type().Underlying().(*types.Pointer)
+	return ok && b.leadsToLanes(ptr.Elem())
+}
+
+// hasFavorite reports whether a loop treats what it read from a lane differently
+// by the position of the lane.
+func (b *laneBody) hasFavorite(header *ssa.BasicBlock) bool {
+	for at := range b.findLoops()[header] {
+		if x := endingIf(at); x != nil && at != header && b.value(x.Cond).kept.fixed {
 			return true
 		}
 	}
