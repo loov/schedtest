@@ -4,14 +4,26 @@ linters:
   enable:
     - copyloopvar
     - errorlint
+    - forbidigo
     - predeclared
   settings:
     errorlint:
       errorf: false
       asserts: true
       comparison: true
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # It prints m[key{1}] and m[key{2}] alike.
+        - pattern: ^types\.(ExprString|WriteExpr)$
+          pkg: ^go/types$
+          msg: "it shortens literals, so use the source text or lockFlow.value outside messages"
   exclusions:
     rules:
+      # A message may shorten an expression.
+      - source: \.(Errorf|fail)\(
+        linters:
+          - forbidigo
       # Tests check exact sentinel identity and dynamic types on purpose,
       # as io contracts require io.EOF itself.
       - path: _test\.go
