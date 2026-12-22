@@ -290,6 +290,52 @@ func TestNilFuncStarts(t *testing.T) {
 				time.Sleep(2 * time.Second)
 			})
 		}},
+		"cancel before a failure": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				context.AfterFunc(ctx, nil)
+				defer func() { _ = recover() }()
+				cancel()
+				a.Fatal("ran on after a fatal error")
+			})
+		}},
+		"canceled before a failure": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				context.AfterFunc(ctx, nil)
+				a.Fatal("ran on after a fatal error")
+			})
+		}},
+		"deferred cancel": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				context.AfterFunc(ctx, nil)
+				defer func() { a.Fatal("ran on after a fatal error") }()
+				defer cancel()
+			})
+		}},
+		"go cancel": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				context.AfterFunc(ctx, nil)
+				go cancel()
+			})
+		}},
+		"failure before the timer": {"first", func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				time.AfterFunc(0, nil)
+				a.Fatal("first")
+			})
+		}},
+		"failure before the callbacks": {"first", func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				for range 5 {
+					time.AfterFunc(0, func() {})
+				}
+				a.Fatal("first")
+			})
+		}},
 		"WaitGroup.Go": {nilText[len("runtime "):], func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				defer func() {
