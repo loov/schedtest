@@ -186,6 +186,11 @@ element type of the slots stops the merging too, since the scan does not
 know that the slice is another one. A copy of a struct that holds the slots
 reads all of them, also through a pointer, as in `t := *table.Load()`.
 
+The same goes for a comparison with a reference to a slot that setup left in
+an atomic or in an error, as in `leader.CompareAndSwap(&slots[id], nil)` or
+`errors.Is(err, slots[id].err)`, and for `errors.As` if setup data refers to a
+slot.
+
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
 workers and for the uses of the index described above.
 

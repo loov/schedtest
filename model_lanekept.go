@@ -43,11 +43,12 @@ type laneVisits struct {
 	// initial gives the lanes that setup words name, and hiddenTypes the types
 	// of these words. A state does not name the lanes until the words change.
 	// If opaque is set, some lie where only modeled operations read them.
-	initial     map[int64]laneCell
-	matching    map[[2]int64]bool // tables by address and element size
-	hiddenTypes map[types.Type]bool
-	opaque      bool
-	codes       map[*ssa.Function]*laneCode
+	initial      map[int64]laneCell
+	matching     map[[2]int64]bool // tables by address and element size
+	hiddenTypes  map[types.Type]bool
+	opaque       bool
+	hiddenErrors bool // an error node of setup leads to a lane
+	codes        map[*ssa.Function]*laneCode
 }
 
 func (c *laneScan) startVisits() {
@@ -70,8 +71,9 @@ func (c *laneScan) startVisits() {
 		if cell.lanes != 0 {
 			c.initial[cell.addr] = cell
 			c.hiddenTypes[c.canonical(cell.typ)] = true
-			_, inside := c.image.objects[c.objectAt(cell.addr)].elem.(*backing)
+			b, inside := c.image.objects[c.objectAt(cell.addr)].elem.(*backing)
 			c.opaque = c.opaque || inside || special(cell.typ) != ""
+			c.hiddenErrors = c.hiddenErrors || inside && b.kind == errorStorage
 		}
 	}
 }
@@ -751,7 +753,9 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 	case *ssa.Select, *ssa.Lookup, *ssa.Next:
 	case *ssa.Call:
 		fn, _ := b.callee(&x.Call)
-		if name := intrinsic(fn); fn != nil && len(fn.Blocks) > 0 && name == "" || name == "fmt.Errorf" || name != "" && b.pure(name) {
+		if name := intrinsic(fn); name != "" && b.compares(name, x) {
+			return true
+		} else if fn != nil && len(fn.Blocks) > 0 && name == "" || name == "fmt.Errorf" || name != "" && b.pure(name) {
 			return false
 		}
 	default:
@@ -763,6 +767,36 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 		return slices.ContainsFunc(slices.Collect(tuple.Variables()), func(v *types.Var) bool { return refers(v.Type()) })
 	}
 	return refers(ins.(ssa.Value).Type())
+}
+
+// compares reports whether a modeled call can compare a reference to a lane that
+// setup left behind, so that a result without a reference tells which lane it is.
+func (b *laneBody) compares(name string, x *ssa.Call) bool {
+	for _, prefix := range []string{"bits.", "close", "context.", "contract.", "fmt.", "runtime.", "schedtest.", "slices.", "strconv.", "sync.", "syscall.", "testing.", "time.", "trace."} {
+		if strings.HasPrefix(name, prefix) {
+			return false // no comparison, or one of its arguments alone
+		}
+	}
+	if !strings.HasPrefix(name, "atomic.") {
+		return stringFunctions[name] == nil && b.hiddenErrors
+	}
+	if !strings.Contains(name, "CompareAndSwap") {
+		return false // it returns what it read, if anything
+	}
+	addr := x.Call.Args[0]
+	elem := addr.Type().Underlying().(*types.Pointer).Elem()
+	f := b.value(addr)
+	if len(b.traceLayout(elem).cells) == 0 || f.null || f.object != nil || b.path(addr) != nil {
+		return false
+	}
+	return f.vals == nil || slices.ContainsFunc(f.vals, func(at int64) bool {
+		for i := at; i < at+width(elem); i++ {
+			if b.initial[i].lanes != 0 {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // ownPointer reports whether x points to the worker's own lane or to the other
@@ -1054,6 +1088,9 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 		return b.value(com.Args[0]).vals == nil, false, false
 	case assertion(name):
 		return false, false, true
+	case (name == "errors.As" || name == "libmodel.assignError") && len(b.hiddenTypes) > 0:
+		b.visits(position(x)) // it can fill a variable with a reference that setup left in an error
+		return true, true, true
 	case name != "" && !unordered(name) && slices.ContainsFunc(com.Args, func(v ssa.Value) bool { return b.ordered(b.value(v)) }):
 		if !b.pure(name) {
 			b.visits(position(x))
