@@ -70,7 +70,13 @@ func swappedMachine() Machine[swapped] {
 	}
 	m.StorageBytes = func() int64 { return 1 }
 	m.Mutation = &Mutation[swapped]{
-		Bind:   func(j *Journal, s *swapped) { TrackPart(j, s) },
+		Bind: func(j *Journal, s *swapped) {
+			var frames [2]int // the actors keep nothing of their own
+			TrackPart(j, &s.Order)
+			TrackPart(j, &s.Done)
+			TrackPart(j, &frames[0])
+			TrackPart(j, &frames[1])
+		},
 		Offer:  func(s *swapped, i int) (string, int) { return m.Offer(*s, i) },
 		Access: func(*swapped, int) Access { return Access{Unknown: true} },
 		Apply:  func(s *swapped, c Choice) { *s = m.Resume(*s, c) },
@@ -224,7 +230,7 @@ func runSymmetryMode[S comparable](t *testing.T, ran map[string]int, kind, name 
 		ran[kind]++
 	case err == nil:
 		t.Errorf("%s with %s passes: %+v", kind, name, st)
-	case m.validate(o) == nil && !strings.Contains(err.Error(), "schedtest: "):
+	case m.validate(o) == nil && (!strings.Contains(err.Error(), "schedtest: ") || strings.Contains(err.Error(), "plan bug")):
 		t.Errorf("%s with %s: %v", kind, name, err)
 	}
 }
@@ -259,6 +265,77 @@ func TestSymmetryGroupTest(t *testing.T) {
 			if st, err := m.Explore(o); err != nil || !st.Complete || same != (st.SymmetryDropped == "") {
 				t.Errorf("same %v: %+v %v", same, st, err)
 			}
+		}
+	}
+}
+
+// counting is the state of two actors that count to a limit. Order tells who
+// made both reach one.
+type counting struct{ A, B, Order int }
+
+// countingMachine lets the first actor hang halfway if the second one reached
+// one last. Its key leaves Order out, so a search with it finds no failure.
+func countingMachine(n int) Machine[counting] {
+	m := Machine[counting]{
+		Actors: 2,
+		Offer: func(s counting, i int) (string, int) {
+			c := s.A
+			if i == 1 {
+				c = s.B
+			}
+			if c == n || c == n/2 && i == 0 && s.Order == 2 {
+				return "", 0
+			}
+			return "count", 1
+		},
+		Resume: func(s counting, c Choice) counting {
+			if c.Actor == 0 {
+				s.A++
+			} else {
+				s.B++
+			}
+			if s.A == 1 && s.B == 1 {
+				s.Order = c.Actor + 1
+			}
+			return s
+		},
+		Terminal: func(s counting) error {
+			if s.A != n || s.B != n {
+				return errors.New("stuck")
+			}
+			return nil
+		},
+		Canonical: func(s counting) counting { return counting{min(s.A, s.B), max(s.A, s.B), 0} },
+		Access:    func(counting, int) Access { return Access{Unknown: true} },
+	}
+	m.Mutation = &Mutation[counting]{
+		Bind: func(j *Journal, s *counting) {
+			TrackPart(j, &s.Order)
+			TrackPart(j, &s.A)
+			TrackPart(j, &s.B)
+		},
+		Offer:  func(s *counting, i int) (string, int) { return m.Offer(*s, i) },
+		Access: func(*counting, int) Access { return Access{Unknown: true} },
+		Apply:  func(s *counting, c Choice) { *s = m.Resume(*s, c) },
+	}
+	return m
+}
+
+// TestSymmetrySampleSize gives a machine a wrong key whose states differ only
+// after more steps than the smallest sample covers. The sample has to grow with
+// the search in every mode.
+func TestSymmetrySampleSize(t *testing.T) {
+	m := countingMachine(50)
+	for _, mode := range []Options{{}, {Workers: 3}, {Reduction: ReductionDPOR}, {Compact: true}, {Compact: true, Audit: true}, {MaxRuns: 1 << 20}, {Graph: new(StateGraph)}} {
+		mode.Symmetry = true
+		m.untested = true
+		// DPOR and several workers can reach a failing state first.
+		if st, err := m.Explore(mode); mode.Workers == 0 && mode.Reduction == ReductionNone && (err != nil || st.States <= symcheck.States) {
+			t.Fatalf("%+v: %+v %v", mode, st, err)
+		}
+		m.untested = false
+		if st, err := m.Explore(mode); err == nil {
+			t.Errorf("%+v passes: %+v", mode, st)
 		}
 	}
 }
