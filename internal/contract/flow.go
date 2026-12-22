@@ -183,10 +183,18 @@ type taken struct {
 // uncertain reports whether something can have released t.
 func (t taken) uncertain() bool { return t.why != "" && t.save == nil }
 
+// outcome is what a path knows about a condition: how its last test came out.
+// It ends when something writes what the condition reads.
+type outcome struct {
+	cond  path
+	holds bool
+}
+
 // state is what a path knows when it gets to a statement: the locks it holds,
-// the most recent one last.
+// the most recent one last, and the conditions it tested.
 type state struct {
-	held []taken
+	held  []taken
+	conds []outcome
 }
 
 // key identifies the state.
@@ -198,6 +206,9 @@ func (st state) key() string {
 			fmt.Fprintf(&out, " %s", p.text)
 		}
 		out.WriteByte('\n')
+	}
+	for _, c := range st.conds {
+		fmt.Fprintf(&out, "%s %t\n", c.cond.text, c.holds)
 	}
 	return out.String()
 }
@@ -232,24 +243,22 @@ const ownStatement = "take the lock in a statement of its own, in a block around
 // releases nothing before the function returns.
 //
 // heldLock follows every path through the flow graph. An unlock releases the
-// lock that is sure to have the same mutex. When no path holds one there,
-// each lock that could have it becomes uncertain. heldLock reports an error
-// when the paths do not agree on the statement, when the lock there is
-// uncertain, or when old cannot be saved after it. It does not follow
-// function values. A lock or unlock inside one that can run before the assert
-// is an error while the value depends on it.
+// lock that is sure to have the same mutex. When none is, each lock that
+// could have it becomes uncertain. heldLock reports an error when the paths
+// do not agree on the statement, when the lock there is uncertain, or when
+// old cannot be saved after it. It does not follow function values. A lock or
+// unlock inside one that can run before the assert is an error while the
+// value depends on it.
 func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 	fail := func(format string, args ...any) (ast.Stmt, error) {
 		return nil, fmt.Errorf("%s: old %s", c.fs.Position(pos), fmt.Sprintf(format, args...))
 	}
 	s := newLockFlow(c, p, pos)
-
-	// The first walk finds the names that each unlock can release, the
-	// second one walks with them.
-	var ends [][]taken
-	for range 2 {
-		s.known, s.reach = s.reach, map[ast.Node]map[string]bool{}
-		var ok bool
+	ends, ok := s.walk(p)
+	if !ok || len(ends) == 0 {
+		// Conditions only rule paths out. Without them there are fewer states,
+		// and an assert that no condition lets run has a path again.
+		clear(s.branches)
 		if ends, ok = s.walk(p); !ok {
 			return fail("depends on too many paths through the locks of this function")
 		}
@@ -340,13 +349,37 @@ func (s *lockFlow) walk(p place) ([][]taken, bool) {
 			slices.SortFunc(states, func(a, b state) int { return strings.Compare(a.key(), b.key()) })
 			states = slices.CompactFunc(states, func(a, b state) bool { return a.key() == b.key() })
 		}
-		for _, next := range v.block.Succs {
+		for i, next := range v.block.Succs {
 			for _, st := range states {
-				work = append(work, visit{next, st})
+				if st, ok := s.follow(st, v.block, i == 0); ok {
+					work = append(work, visit{next, st})
+				}
 			}
 		}
 	}
 	return ends, true
+}
+
+// follow returns st after the condition at the end of b was true or false. It
+// reports false when the path tested the same condition before and it came
+// out the other way.
+func (s *lockFlow) follow(st state, b *cfg.Block, holds bool) (state, bool) {
+	if len(b.Succs) != 2 || len(b.Nodes) == 0 {
+		return st, true
+	}
+	c, ok := s.branches[b.Nodes[len(b.Nodes)-1]]
+	if !ok {
+		return st, true
+	}
+	c.holds = c.holds == holds
+	for _, o := range st.conds {
+		if o.cond.text == c.cond.text {
+			return st, o.holds == c.holds
+		}
+	}
+	conds := append(slices.Clip(st.conds), c)
+	slices.SortFunc(conds, func(a, b outcome) int { return strings.Compare(a.cond.text, b.cond.text) })
+	return state{st.held, conds}, true
 }
 
 // lockFlow applies statements to the states of a path.
@@ -360,10 +393,9 @@ type lockFlow struct {
 	// idle holds the Waits of the loops that only wait. The end of the
 	// loop stands for them.
 	idle map[ast.Node]bool
-	// reach maps each unlock to the names of the locks that a path holds
-	// when it gets there. known is reach of the walk before, or nil in the
-	// first walk.
-	reach, known map[ast.Node]map[string]bool
+	// branches holds the conditions that the function tests more than once,
+	// with what they come out as when the expression is true.
+	branches map[ast.Node]outcome
 	// exposed holds the local variables that other code can write, since a
 	// function literal assigns them or something takes their address.
 	exposed map[string]bool
@@ -373,12 +405,13 @@ type lockFlow struct {
 
 func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
 	s := &lockFlow{
-		funcs:   newFuncs(c, p.fn.Body),
-		stmts:   map[ast.Node]ast.Stmt{},
-		scopes:  map[ast.Stmt][]ast.Stmt{},
-		idle:    map[ast.Node]bool{},
-		exposed: map[string]bool{},
-		changed: map[ast.Node]change{},
+		funcs:    newFuncs(c, p.fn.Body),
+		stmts:    map[ast.Node]ast.Stmt{},
+		scopes:   map[ast.Stmt][]ast.Stmt{},
+		idle:     map[ast.Node]bool{},
+		branches: map[ast.Node]outcome{},
+		exposed:  map[string]bool{},
+		changed:  map[ast.Node]change{},
 	}
 	for _, list := range p.lists {
 		for _, stmt := range *list {
@@ -403,6 +436,13 @@ func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
 			s.exposed[key(v)] = true
 		}
 	}
+	tests := map[string]int{}
+	test := func(tag, x ast.Expr) {
+		if c := s.condition(tag, x); c.cond.text != "" && !c.cond.called {
+			s.branches[x] = c
+			tests[c.cond.text]++
+		}
+	}
 	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
@@ -423,10 +463,52 @@ func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
 					expose(n.X)
 				}
 			}
+		case *ast.IfStmt:
+			test(nil, n.Cond)
+		case *ast.ForStmt:
+			if n.Cond != nil {
+				test(nil, n.Cond)
+			}
+		case *ast.SwitchStmt:
+			for _, clause := range n.Body.List {
+				for _, x := range clause.(*ast.CaseClause).List {
+					test(n.Tag, x)
+				}
+			}
 		}
 		return true
 	})
+	for x, c := range s.branches {
+		if tests[c.cond.text] < 2 {
+			delete(s.branches, x)
+		}
+	}
 	return s
+}
+
+// condition returns the condition x, or tag == x in a switch with a tag. x
+// and !x are one condition with another outcome, and so are a == b and b != a.
+func (s *lockFlow) condition(tag, x ast.Expr) outcome {
+	holds := true
+	x = ast.Unparen(x)
+	for tag == nil {
+		not, ok := x.(*ast.UnaryExpr)
+		if !ok || not.Op != token.NOT {
+			break
+		}
+		x, holds = ast.Unparen(not.X), !holds
+	}
+	if cmp, ok := x.(*ast.BinaryExpr); ok && tag == nil && (cmp.Op == token.EQL || cmp.Op == token.NEQ) {
+		tag, x, holds = cmp.X, cmp.Y, holds == (cmp.Op == token.EQL)
+	}
+	if tag == nil {
+		return outcome{s.value(x), holds}
+	}
+	a, b := s.value(tag), s.value(x)
+	if a.text > b.text {
+		a, b = b, a
+	}
+	return outcome{a.with(" == ", b), holds}
 }
 
 // step returns the states after n for each of the states before it.
@@ -462,7 +544,7 @@ func (s *lockFlow) change(states []state, ch change, n ast.Node) []state {
 		for _, t := range st.held {
 			held = push(held, s.rename(t, ch, n))
 		}
-		out = append(out, state{held})
+		out = append(out, state{held, s.forget(st.conds, ch)})
 	}
 	return out
 }
@@ -479,6 +561,13 @@ func (s *lockFlow) rename(t taken, ch change, n ast.Node) taken {
 	slices.SortFunc(names, func(p, q path) int { return strings.Compare(p.text, q.text) })
 	t.names = slices.CompactFunc(names, func(p, q path) bool { return p.text == q.text })
 	return t
+}
+
+// forget returns the outcomes that still hold after ch.
+func (s *lockFlow) forget(conds []outcome, ch change) []outcome {
+	return slices.DeleteFunc(slices.Clone(conds), func(c outcome) bool {
+		return slices.ContainsFunc(c.cond.reads, func(r cell) bool { return s.changes(ch, r) })
+	})
 }
 
 // inPlace reports whether a value of type t holds its fields or elements
@@ -552,20 +641,7 @@ func (s *lockFlow) release(st state, sel ast.Node, mutex lock) state {
 	// Another actor can now change what the released lock guards. Whatever
 	// the path to a lock from before reads, something else guards.
 	other := change{unknown: true}
-	var out state
-	names := s.reach[sel]
-	if names == nil {
-		names = map[string]bool{}
-		s.reach[sel] = names
-	}
-	for _, t := range st.held {
-		for _, p := range t.names {
-			names[p.text] = true
-		}
-	}
-	// An unlock can belong to the lock of that name that another path holds
-	// there, as when two ifs test one condition.
-	elsewhere := s.known == nil || slices.ContainsFunc(mutex.names, func(p path) bool { return s.known[sel][p.text] })
+	out := state{conds: s.forget(st.conds, other)}
 	released, sure := -1, false
 	for i, t := range slices.Backward(st.held) {
 		if _, ok := t.same(mutex); ok {
@@ -582,7 +658,7 @@ func (s *lockFlow) release(st state, sel ast.Node, mutex lock) state {
 		case i > released:
 			t = s.rename(t, other, nil)
 		}
-		if !sure && !(elsewhere && released < 0 && len(t.names) > 0) && !t.apart(mutex) {
+		if !sure && !t.apart(mutex) {
 			if t.why == "" { // a lock that was uncertain before keeps its reason
 				t.why = fmt.Sprintf("nothing tells which lock the unlock at %s releases", s.fs.Position(sel.Pos()))
 			}
@@ -599,10 +675,10 @@ func (s *lockFlow) wait(states []state, at ast.Node, save ast.Stmt) []state {
 	why := fmt.Sprintf("nothing tells which lock the Wait at %s takes again", s.fs.Position(at.Pos()))
 	var out []state
 	for _, st := range s.change(states, change{unknown: true}, nil) {
-		out = append(out, state{push(st.held, taken{at: at, save: save, why: why})})
+		out = append(out, state{push(st.held, taken{at: at, save: save, why: why}), st.conds})
 		for i, t := range st.held {
 			t.at, t.save, t.why = at, save, why
-			out = append(out, state{push(slices.Delete(slices.Clone(st.held), i, i+1), t)})
+			out = append(out, state{push(slices.Delete(slices.Clone(st.held), i, i+1), t), st.conds})
 		}
 	}
 	return out

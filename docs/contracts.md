@@ -98,17 +98,21 @@ When paths to an `assert` hold locks taken at different places, `old`
 is a load error. A loop that unlocks and locks again after the assert,
 and an `if mu.TryLock()` around it, both have such paths. A branch that
 unlocks and then returns does not reach the assert and is fine. Loops,
-labels, `goto` and `fallthrough` count as the paths they are, and every
-condition can go either way.
+labels, `goto` and `fallthrough` count as the paths they are.
+
+A condition can go either way, except when the path tested the same one
+before and nothing it reads can have changed since. So `if q != to {
+to.mu.Lock() }` and a later `if q != to { to.mu.Unlock() }` belong
+together. That also goes for the cases of two `switch` statements, and
+for `!c`, `a != b` and `b == a`, but not for a condition with a call.
 
 `old` is also a load error when nothing tells which lock an unlock
 releases and the value depends on it. That happens for `r := q;
 q.mu.Lock(); r.mu.Unlock()`, which releases the lock by another name, and
 for an unlock after an assignment to `q`. A pointer, an interface and an
-element of a slice can each be a mutex that has another name. An unlock of
-a mutex that a path does not hold by that name leaves the other locks of
-that path alone only when another path holds the mutex by that name at the
-unlock, as when two `if` statements test the same condition.
+element of a slice can each be a mutex that has another name. The unlock in
+`q.mu.Lock(); if q != to { to.mu.Lock() }; to.mu.Unlock()` is an error
+too, since it releases `q.mu` when `q == to`.
 
 The analysis does not follow function literals or method values such as
 `q.mu.Unlock`. When one that contains a lock or unlock call can run before
