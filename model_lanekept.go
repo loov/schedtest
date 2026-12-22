@@ -925,6 +925,11 @@ func (b *laneBody) visitBinOp(x *ssa.BinOp) laneTaint {
 		alike = false
 	}
 	if comparison(x.Op) {
+		if j := b.others(x); j != nil {
+			// Like something that the loop reads from a lane.
+			t.kept = b.selects(x, j, int64(b.indexed.n))
+			return t
+		}
 		t.origins = depends(l, r).origins
 	} else {
 		t = depends(l, r)
@@ -1151,20 +1156,30 @@ func (b *laneBody) visitPhi(x *ssa.Phi, f *laneFact) *laneFact {
 	return b.fact(next)
 }
 
-// visitIf notes branches that treat the numbers of a loop in different ways.
+// visitIf notes branches that treat the numbers of a loop in different ways. A
+// worker is one of the lanes, so it cannot treat one position differently, even
+// within a step.
 func (b *laneBody) visitIf(x *ssa.If) {
 	if b.quiet {
 		return
+	}
+	if k := b.value(x.Cond).kept; b.members != nil && k.on && k.fixed {
+		at := ssa.Instruction(x)
+		if cond, ok := x.Cond.(ssa.Instruction); ok {
+			at = cond // a branch has no position
+		}
+		b.visits(position(at))
 	}
 	header := -1
 	if b.findLoops()[x.Block()] != nil {
 		header = b.counter(x.Block())
 	}
 	for at := range b.findLoops() {
-		// A loop that stops for another reason than a lane skips some.
+		// A loop that stops for another reason than a lane skips some, and
+		// so does one that stops at the worker's own lane.
 		if o := b.counter(at); !b.sources[o].uneven {
 			for from := range b.exits(at) {
-				if end := endingIf(from); end == nil || !b.value(end.Cond).kept.on {
+				if end := endingIf(from); end == nil || !b.value(end.Cond).kept.on || b.stopsAtOwn(at, end.Cond) {
 					b.sources[o].uneven, b.grew = true, true
 				}
 			}
@@ -1180,6 +1195,25 @@ func (b *laneBody) visitIf(x *ssa.If) {
 		}
 		src.uneven, b.grew = true, true
 	}
+}
+
+// stopsAtOwn reports whether a loop can end because it got to the worker's own
+// lane.
+func (b *laneBody) stopsAtOwn(header *ssa.BasicBlock, cond ssa.Value) bool {
+	for not, ok := cond.(*ssa.UnOp); ok && not.Op == token.NOT; not, ok = cond.(*ssa.UnOp) {
+		cond = not.X
+	}
+	if x, ok := cond.(*ssa.BinOp); ok && !hasInfo(x.X.Type(), types.IsBoolean) {
+		return b.others(x) != nil
+	}
+	for at := range b.findLoops()[header] {
+		for _, ins := range at.Instrs {
+			if x, ok := ins.(*ssa.BinOp); ok && b.others(x) != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // singles reports whether a condition compares a counter with a number from the

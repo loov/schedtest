@@ -90,8 +90,13 @@ and their results. A worker may use its index only to select its own lane:
   `slots[(id+1)%2]`. With three workers `slots[(id+1)%3]` puts them in a
   ring, which not every permutation keeps.
 
+It may also compare the index if the result is the same for every worker, as
+in `if id >= len(slots)`, or to skip its own lane in a loop that starts at
+the first slot and visits all of them, as in
+`for i := range slots { if i != id && slots[i] > 0 {`.
+
 Any other use makes symmetry unavailable, and the reason names the line.
-This includes a comparison, as in `if id == 0`, `j != id` or
+This includes other comparisons, as in `if id == 0` or
 `&slots[id] == &slots[0]`, a subscript of an undeclared slice, array,
 string or map, other slices of the lanes such as `slots[id:]`, a change of
 the index, and a conversion to an interface, as for `fmt.Println(id)`.
@@ -136,7 +141,8 @@ largest or smallest value, or looks for any match. It does not accept a
 loop whose result depends on the order, such as `n = 10*n + slots[i]`, or
 one that starts after the first slot. Code that recovers from a panic sees
 how far a loop got, so no states merge if a program with such a loop calls
-`recover`. No states merge either if setup gave
+`recover`. A worker is one of the lanes itself, so it cannot check a fixed
+slot such as `slots[0]` either, even within a step. No states merge either if setup gave
 every worker different data, such as a weight.
 
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
@@ -146,8 +152,9 @@ The search does not detect everything that names a worker:
 
 - a number in shared memory that names a worker but does not come from its
   index, such as a counter that hands out slots
-- code that treats one position differently, such as a check of `slots[0]`
-  alone or a loop that picks the first eligible slot
+- a check of one position, such as `slots[0]` alone, within a step of an
+  actor other than the workers or in an invariant
+- a loop within a step that takes the first eligible slot
 - an actor that visits the slots over several steps and finds them through
   an interface or a slice that setup did not store in a variable
 - a table that pairs with the slots by position, such as `weight[i]` or
