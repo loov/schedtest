@@ -71,12 +71,15 @@ func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 // Its states only need to survive until DFS returns to their parent.
 // Canonical keys must remain valid for the entire walk. Replays, graph
 // recording and verification always use the original machine. A caller
-// that changes any exported field after binding gets its own machine
-// back, since the fresh walk would ignore the change.
+// that changes an exported field after binding gets its own machine back,
+// since the fresh walk would ignore the change. The fields that only
+// describe a failure do not matter, because its replay uses the original.
 func (m *Machine[Snapshot]) bindSymmetricWalk(newWalk func() Machine[Snapshot]) {
 	original := *m
 	m.walkFactory = func(current Machine[Snapshot]) Machine[Snapshot] {
-		if !sameExported(current, original) {
+		o := original
+		o.Site, o.Changes, o.History = current.Site, current.Changes, current.History
+		if !sameExported(current, o) {
 			return current
 		}
 		return newWalk()

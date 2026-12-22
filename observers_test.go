@@ -55,7 +55,7 @@ func TestObserverOverrides(t *testing.T) {
 }
 
 // TestSymmetricWalkOverrides returns the caller's machine when it changed
-// any exported field after binding, including Access and Mutation.
+// any exported field that a search reads, including Access and Mutation.
 func TestSymmetricWalkOverrides(t *testing.T) {
 	m := Machine[int]{Actors: 2, Offer: func(int, int) (string, int) { return "", 0 }}
 	m.bindSymmetricWalk(func() Machine[int] { return Machine[int]{Actors: 99} })
@@ -76,6 +76,14 @@ func TestSymmetricWalkOverrides(t *testing.T) {
 		if current.walkFactory(current).Actors == 99 {
 			t.Error(name)
 		}
+	}
+	// These only describe a failure that the walk already found.
+	reported := m
+	reported.Site = func(int, int) string { return "" }
+	reported.Changes = func(int, int) []Change { return nil }
+	reported.History = func([]Event) []WaitEdge { return nil }
+	if reported.walkFactory(reported).Actors != 99 {
+		t.Error("a machine with other reports lost the fresh walk")
 	}
 }
 

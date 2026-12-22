@@ -110,6 +110,10 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 	// Without sites a failure is not minimized, which takes longer than
 	// finding it.
 	m.Site = nil
+	// The lane walk only runs for a machine without changes that affect it.
+	if m.walkFactory != nil && m.walkFactory(m).seenOnResume == nil {
+		wrong = append(wrong, errors.New("symmetry does not use the lane walk"))
+	}
 	limit := Options{MaxRuns: crossRuns}
 	if m.validate(limit) != nil {
 		// A progress condition needs the whole graph.
@@ -117,7 +121,7 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 	}
 	full, fail := m.Explore(limit)
 	if fail == nil && !full.Complete {
-		return nil, false, nil
+		return nil, false, wrong
 	}
 	all, err := m.Explore(Options{Exhaustive: true, MaxRuns: crossVerify, MaxSteps: crossSteps})
 	verify := err == nil && all.Complete
