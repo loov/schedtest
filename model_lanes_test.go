@@ -456,3 +456,38 @@ func checkLanes(t *testing.T, name string, setup func(*Scenario), drops, fails b
 		t.Log(name, got.SymmetryDropped)
 	}
 }
+
+// BenchmarkLaneChecker measures the test on 52,000 and 91,000 states whose steps
+// the walk mostly takes from its cache, so the test costs a large share.
+func BenchmarkLaneChecker(b *testing.B) {
+	for _, steps := range []int{30, 35} {
+		for _, test := range []bool{false, true} {
+			b.Run(fmt.Sprintf("steps=%d/check=%v", steps, test), func(b *testing.B) {
+				m, err := CompileCase(steps, func(s *Scenario, steps int) {
+					slots := make([]int, 4)
+					for id := range checkedWorker(4) {
+						s.Go("worker", func(a *Actor) {
+							for range steps {
+								a.Step("add")
+								slots[id]++
+							}
+						})
+					}
+					Lanes(s, 0, slots)
+				})
+				if err != nil {
+					b.Fatal(err)
+				}
+				m.untested = !test
+				var st Stats
+				for b.Loop() {
+					st, err = m.Explore(Options{Symmetry: true})
+					if err != nil || !st.Complete || st.SymmetryDropped != "" {
+						b.Fatal(st, err)
+					}
+				}
+				b.ReportMetric(float64(st.States), "states")
+			})
+		}
+	}
+}

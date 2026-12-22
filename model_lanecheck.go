@@ -69,6 +69,7 @@ type laneChecker struct {
 	turn   int
 	// sorted holds a hash of the state with sorted lanes by key.
 	sorted map[string]uint64
+	entry  laneEntry // reused by checkKey
 	// images, steps and work hold the states of a check.
 	images [2]image
 	next   image
@@ -280,10 +281,10 @@ func (k *laneChecker) checkKey(s *image, key []int64, known bool) {
 	if known && !seen {
 		return // the first one was not selected
 	}
-	var e laneEntry
-	s.laneIDs(&e, nil)
-	to := make([]int, len(e.ids))
-	var free, lanes []int
+	e := &k.entry
+	s.laneIDs(e, nil)
+	var buf [3][64]int // no declaration has more workers
+	to, free, lanes := buf[0][:len(e.ids)], buf[1][:0], buf[2][:0]
 	for i := range to {
 		if to[i] = i; e.pins>>i&1 == 0 {
 			free, lanes = append(free, i), append(lanes, i)
@@ -389,6 +390,12 @@ func (k *laneChecker) match(s, m, next *image, c, d Choice, n int, to []int) {
 	}
 	if !named {
 		k.fail(unnamed)
+		return
+	}
+	if n == 1 {
+		if !sameImage(want[0], got[0]) {
+			k.fail("leads to another state")
+		}
 		return
 	}
 	for v := range n {
