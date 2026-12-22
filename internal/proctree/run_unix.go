@@ -19,12 +19,16 @@ import (
 func run(cmd *exec.Cmd) error {
 	canceled := false
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	for _, w := range []*io.Writer{&cmd.Stdout, &cmd.Stderr} {
-		if f, ok := (*w).(*os.File); ok {
-			if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-				*w = struct{ io.Writer }{f} // not an *os.File, so exec copies it
-			}
-		}
+	stdout, stderr := terminal(cmd.Stdout), terminal(cmd.Stderr)
+	if stdout != nil {
+		cmd.Stdout = struct{ io.Writer }{cmd.Stdout} // not an *os.File, so exec copies it
+	}
+	if stderr != nil {
+		cmd.Stderr = struct{ io.Writer }{cmd.Stderr}
+	}
+	if stdout != nil && stderr != nil && os.SameFile(stdout, stderr) {
+		// Equal writers share one pipe, which keeps the output in order.
+		cmd.Stderr = cmd.Stdout
 	}
 	cmd.Cancel = func() error {
 		canceled = true
@@ -66,4 +70,14 @@ func run(cmd *exec.Cmd) error {
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
 	return err
+}
+
+// terminal describes w if it is a character device, or returns nil.
+func terminal(w io.Writer) os.FileInfo {
+	if f, ok := w.(*os.File); ok {
+		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			return info
+		}
+	}
+	return nil
 }

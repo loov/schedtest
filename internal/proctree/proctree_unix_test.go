@@ -93,6 +93,29 @@ func TestTerminalPipe(t *testing.T) {
 	}
 }
 
+// TestTerminalOrder checks that standard output and error share one pipe
+// when they are the same terminal, so that lines keep their order.
+func TestTerminalOrder(t *testing.T) {
+	open := func(name string) *os.File {
+		f, err := os.OpenFile(name, os.O_WRONLY, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { f.Close() })
+		return f
+	}
+	for _, tt := range []struct {
+		out, err string
+		same     bool
+	}{{os.DevNull, os.DevNull, true}, {os.DevNull, "/dev/zero", false}} {
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", "test /dev/fd/1 -ef /dev/fd/2")
+		cmd.Stdout, cmd.Stderr = open(tt.out), open(tt.err)
+		if err := Run(cmd); (err == nil) != tt.same {
+			t.Errorf("%s and %s: %v, want one pipe %v", tt.out, tt.err, err, tt.same)
+		}
+	}
+}
+
 // TestLeftover checks that a process that keeps the pipe to a terminal open
 // does not turn a command that succeeded into a failure, nor hide one.
 func TestLeftover(t *testing.T) {
