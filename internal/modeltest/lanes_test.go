@@ -57,8 +57,12 @@ func TestLanes(t *testing.T) {
 	// A caller can keep the state IDs it observes and replay from them.
 	var states []schedtest.ModelState
 	m.Check = func(s schedtest.ModelState) error { states = append(states, s); return nil }
-	if m.Search(t, schedtest.Options{Symmetry: true}) != got || len(states) != got.Steps {
-		t.Fatal(states)
+	// No test tells whether that Check treats the workers alike, so the search
+	// does not merge their states.
+	full = m.Search(t, schedtest.Options{})
+	states = nil
+	if st := m.Search(t, schedtest.Options{Symmetry: true}); !strings.HasSuffix(st.SymmetryDropped, "Machine.Check") || st.States != full.States || len(states) != st.Steps {
+		t.Fatal(st, states)
 	}
 	for _, s := range states {
 		m.Offer(s, 0)
@@ -134,9 +138,7 @@ func TestLaneWalkMatchesPersistentStates(t *testing.T) {
 	}
 	o := schedtest.Options{Symmetry: true}
 	got := m.Search(t, o)
-	// Wrapping a callback forces the general search with persistent IDs.
-	check := m.Check
-	m.Check = func(s schedtest.ModelState) error { return check(s) }
+	o.Graph = new(schedtest.StateGraph) // needs the persistent states
 	if want := m.Search(t, o); got != want {
 		t.Fatal(got, want)
 	}
@@ -201,9 +203,8 @@ func TestCachedWalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := m.Search(t, schedtest.Options{Symmetry: true})
-	// Observing stable state IDs forces the full snapshot path.
-	m.Check = func(schedtest.ModelState) error { return nil }
-	want := m.Search(t, schedtest.Options{Symmetry: true})
+	// A graph needs the persistent states.
+	want := m.Search(t, schedtest.Options{Symmetry: true, Graph: new(schedtest.StateGraph)})
 	if got != want {
 		t.Fatal(got, want)
 	}
@@ -252,8 +253,7 @@ func FuzzLaneWalk(f *testing.F) {
 		}
 		opts := schedtest.Options{Symmetry: true}
 		got := m.Search(t, opts)
-		check := m.Check
-		m.Check = func(s schedtest.ModelState) error { return check(s) }
+		opts.Graph = new(schedtest.StateGraph) // needs the persistent states
 		if want := m.Search(t, opts); got != want {
 			t.Fatal(got, want)
 		}

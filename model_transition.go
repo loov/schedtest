@@ -133,6 +133,7 @@ func (w *workspace) step(dst, src *image, c Choice, k entryPoint) int64 {
 		}
 		w.cache.payload += bytesOf(tr.inputs) + bytesOf(tr.writes) + bytesOf([]transition{tr})
 		w.cache.byEntry[k] = append(w.cache.byEntry[k], tr)
+		w.saved = true
 	}
 	return layout
 }

@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"golang.org/x/tools/go/ssa"
+
+	"github.com/loov/schedtest/internal/symcheck"
 )
 
 // lanes describes the actors, private slice elements and shared words in an
@@ -203,10 +205,14 @@ func (s *image) laneKey(index int) (int64, laneSet) {
 // laneEntry keeps the original actor order alongside the sorted identities
 // used for comparison.
 type laneEntry struct {
-	s      *image
-	skip   uint64
-	known  bool
-	shared int64
+	s     *image
+	skip  uint64
+	known bool
+	// checked tells that laneChecker tests the steps from the state, and
+	// wrong is what it found so far.
+	checked bool
+	wrong   *asymmetry
+	shared  int64
 	// lanes holds the identity of each lane by itself and the lanes it
 	// names, and pins all lanes that anything names. ids adds the position
 	// of each pinned lane.
@@ -256,21 +262,25 @@ func (s *image) orbitKey(e, parent *laneEntry, keys []int64) []int64 {
 		return nil
 	}
 	s.laneIDs(e, parent)
-	for i, id := range e.ids {
-		if slices.Contains(e.ids[:i], id) {
-			e.skip |= 1 << (s.indexed.first + i)
-		}
-	}
+	e.skipLanes(s.indexed.first)
 	e.sorted = append(e.sorted[:0], e.ids...)
 	slices.Sort(e.sorted)
 	return append(append(keys, e.sorted...), e.shared)
 }
 
+// skipLanes marks each lane with the identity of an earlier one.
+func (e *laneEntry) skipLanes(first int) {
+	for i, id := range e.ids {
+		if slices.Contains(e.ids[:i], id) || symcheck.Fault == symcheck.Skip && i == 1 {
+			e.skip |= 1 << (first + i)
+		}
+	}
+}
+
 // laneIDs identifies the shared state and each lane.
 func (s *image) laneIDs(e, parent *laneEntry) {
 	l := s.indexed
-	var memory [128]int64
-	shared := memory[:0]
+	shared := s.laneWords[:0]
 	for i := range s.actors {
 		if i < l.first || i >= l.first+l.n {
 			shared = append(shared, int64(s.actorID(&s.actors[i])))
@@ -296,6 +306,7 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 		}
 	}
 	e.shared = s.pack(shared...)
+	s.laneWords = shared
 	e.pins = s.sharedPins(e.shared)
 	e.lanes = e.lanes[:0]
 	for i := range l.n {
@@ -393,6 +404,11 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	// The entry order of Interchangeable would also hold back a worker
 	// whose slot or captured data differs before its first step.
 	m.exchange = append(m.exchange, actorRange{l.first, l.n})
+	m.testSymmetry = func() func(ModelState) error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.visitTest([]*laneChecker{newLaneChecker(p, l, false)})
+	}
 	m.bindSymmetricWalk(p.laneWalk)
 }
 
@@ -494,7 +510,17 @@ func (p *program) laneWalk() Machine[ModelState] {
 	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks)+len(p.typeChecks) == 0 && !p.interpret && !p.contexts && !p.timed {
 		work.cache.byEntry = make(map[entryPoint][]transition)
 	}
-	return p.walkFrom(root, newOrbitSet(), &work)
+	m := p.walkFrom(root, newOrbitSet(), &work)
+	m.testSymmetry = func() func(ModelState) error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		// The walk itself reports what this finds, see walkFrom.
+		if work.check = newLaneChecker(p, p.indexed, false); work.check != nil {
+			work.checkRoot()
+		}
+		return nil
+	}
+	return m
 }
 
 // walkFrom forks the current image for a worker with its own path and undo
@@ -504,7 +530,12 @@ func (p *program) laneWalk() Machine[ModelState] {
 func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine[ModelState] {
 	path := []laneEntry{{s: root}}
 	var keys [65]int64
-	root.orbitKey(&path[0], nil, keys[:0])
+	key := root.orbitKey(&path[0], nil, keys[:0])
+	work.checkRoot = func() {
+		if key != nil {
+			path[0].checked = work.check.arrived(slices.Clone(key), path[0].skip, false, func() *image { return root })
+		}
+	}
 	m := newModelMachine(len(root.actors))
 	// Snapshots here are path depths, so they cannot serve as state IDs.
 	m.stateID = nil
@@ -567,7 +598,22 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		index := c.Actor - p.indexed.first
 		effect := tr.effectFor(prev, index)
 		if effect != nil && effect.matches(prev, index) {
+			if prev.checked {
+				work.fork(n, prev.s)
+				tr.apply(n, c.Actor)
+				work.check.mirror(prev.s, n, c)
+			}
 			e.replay(prev, tr, effect, c.Actor, seen)
+			if k := work.check; k != nil {
+				e.checked = k.arrived(append(e.sorted, e.shared), e.skip, e.known, func() *image {
+					if e.known {
+						work.fork(n, prev.s)
+						tr.apply(n, c.Actor)
+					}
+					return e.s
+				})
+				e.wrong = k.err
+			}
 			if work.starts != nil && !e.known {
 				work.preferLocal(e, c.Actor)
 			}
@@ -575,6 +621,7 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		}
 		work.fork(n, prev.s)
 		var layout int64
+		work.saved = false
 		if tr != nil {
 			tr.apply(n, c.Actor)
 		} else {
@@ -610,6 +657,15 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 			}
 			e.known = seen.visit(p, key)
 		}
+		if k := work.check; k != nil {
+			e.checked = key != nil && k.arrived(key, e.skip, e.known, func() *image { return n })
+			// Test a new step in any state. The renamed one may read other
+			// words, so that is not enough for all states with its inputs.
+			if work.saved || prev.checked {
+				k.mirror(prev.s, n, c)
+			}
+			e.wrong = k.err
+		}
 		return d + 1
 	}
 	m.seenOnResume = func(d ModelState) bool { return path[d].known }
@@ -633,6 +689,9 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 	m.Check = func(d ModelState) error {
 		if work.conflict {
 			return fmt.Errorf("actor entry depends on mutable state")
+		}
+		if err := path[d].wrong; err != nil {
+			return err
 		}
 		if path[d].known {
 			return nil
@@ -722,11 +781,7 @@ func (e *laneEntry) replay(prev *laneEntry, tr *transition, effect *laneEffect, 
 		e.undo = append(e.undo, cell{c.addr, e.s.flat[c.addr]})
 	}
 	tr.apply(e.s, actor)
-	for i, id := range e.ids {
-		if slices.Contains(e.ids[:i], id) {
-			e.skip |= 1 << (p.indexed.first + i)
-		}
-	}
+	e.skipLanes(p.indexed.first)
 }
 
 // replaceSorted moves one changed key through the sorted slice, preserving

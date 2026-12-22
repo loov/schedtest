@@ -18,6 +18,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		reached := make(map[Snapshot]bool)
 		terminal := make(map[Snapshot]bool)
 		probe := m
+		probe.untested = true
 		probe.Terminal = func(s Snapshot) error {
 			terminal[s] = true
 			if m.Terminal != nil {

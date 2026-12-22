@@ -628,11 +628,12 @@ func sameFailures[P any](t *testing.T, p P, setup func(*schedtest.Scenario, P)) 
 	if (err == nil) != (full == nil) {
 		t.Errorf("%+v: %v\nfull search: %v", p, err, full)
 	}
-	// Wrapping a callback forces the general search with persistent IDs,
-	// which reuses neither keys nor steps.
-	check := m.Check
-	m.Check = func(s schedtest.ModelState) error { return check(s) }
-	if general, _ := m.Explore(schedtest.Options{Symmetry: true}); err == nil && general != got {
+	if got.SymmetryDropped != "" {
+		t.Errorf("%+v: %s", p, got.SymmetryDropped)
+	}
+	// A graph forces the general search with persistent IDs, which reuses
+	// neither keys nor steps.
+	if general, _ := m.Explore(schedtest.Options{Symmetry: true, Graph: new(schedtest.StateGraph)}); err == nil && general != got {
 		t.Errorf("%+v: %v, general search %v", p, got, general)
 	}
 	if _, perr := m.Explore(schedtest.Options{Symmetry: true, Workers: 2}); (perr == nil) != (full == nil) {

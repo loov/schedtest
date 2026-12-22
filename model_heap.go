@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // object describes a heap allocation. Setup addresses stay fixed. Later
@@ -71,6 +73,8 @@ type collector struct {
 	recording bool
 	visit     visitor
 	found     func(closure int64) // if set, gets every closure
+	// captured, if set, replaces the value of a captured variable.
+	captured func(fn *ssa.Function, i int, x int64) int64
 }
 
 // visitor receives the address in a reference and the number of words the
@@ -149,7 +153,11 @@ func (g *collector) closure(id int64) int64 {
 		return id
 	}
 	for i, v := range g.list[data[0]].fn.FreeVars {
-		if next := g.value(v.Type(), data[i+1]); next != data[i+1] {
+		x := data[i+1]
+		if g.captured != nil {
+			x = g.captured(g.list[data[0]].fn, i, x)
+		}
+		if next := g.value(v.Type(), x); next != data[i+1] {
 			if changed == nil {
 				changed = slices.Clone(data)
 			}

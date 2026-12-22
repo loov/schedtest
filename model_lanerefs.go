@@ -6,6 +6,8 @@ import (
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
+
+	"github.com/loov/schedtest/internal/symcheck"
 )
 
 // Symmetry sorts the lanes, so two states share a key if some permutation of
@@ -67,6 +69,11 @@ type laneRefs struct {
 	// loaded tells that the lanes that an actor names depend on memory, and
 	// not on its own state alone.
 	loaded bool
+	// renamings, partners and partnerAt belong to laneChecker. See
+	// findPartners.
+	renamings map[string]*renaming
+	partners  [][]laneWord // by lane
+	partnerAt map[int64]partnerWord
 	// pins and actors cache the lanes that a shared part and an actor
 	// outside the group name.
 	pins   map[int64]laneSet
@@ -85,6 +92,9 @@ type laneWord struct {
 	initial  int64
 }
 
+// partnerWord is a position in laneRefs.partners.
+type partnerWord struct{ lane, index int }
+
 // laneCell is a setup word that can hold a reference.
 type laneCell struct {
 	rootCell
@@ -101,6 +111,21 @@ type laneRole struct {
 	// know which words those are.
 	words   []indexWord
 	unknown bool
+	// numbers lists every number that a worker computed from its index and
+	// that the value leads to, whoever runs the code. Only laneChecker uses
+	// it, to rename them.
+	numbers []indexNumber
+}
+
+// indexNumber is a number that a worker computed from its index.
+type indexNumber struct {
+	path  []indexStep       // from the value to the number
+	lanes map[int64]laneSet // by number
+}
+
+type indexStep struct {
+	in indexPlace
+	at int64
 }
 
 // indexWord is a word with a number that a worker computed from its index.
@@ -265,6 +290,9 @@ func (s *image) actorRefs(id int, t *thread) laneSet {
 	var pins laneSet
 	own := l.lane(index)
 	for _, f := range t.frames {
+		if symcheck.Fault == symcheck.Index {
+			break
+		}
 		roles := l.roles[f.fn]
 		for _, i := range f.keep[f.pc].slots {
 			x := f.regs[i]
@@ -357,7 +385,7 @@ func (s *image) sharedPins(id int64) laneSet {
 	}
 	for _, c := range l.cells {
 		x := s.load(c.addr)
-		if x == c.initial {
+		if x == c.initial || symcheck.Fault == symcheck.Ref {
 			continue
 		}
 		if b, ok := c.typ.(*backing); ok && b.kind == mapStorage {
@@ -500,6 +528,9 @@ func (s *image) findLaneRefs() string {
 	if l.reslices && !l.spare {
 		l.spare = true
 		return s.findLaneRefs()
+	}
+	if symcheck.Fault == symcheck.Scan {
+		l.scan = ""
 	}
 	s.findShapes(cells)
 	return reason

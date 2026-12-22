@@ -17,6 +17,14 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 	if o.Symmetry && m.symmetryReason != "" && m.Canonical != nil {
 		mode += ", " + m.symmetryReason
 	}
+	if o.Symmetry && !o.Verify && m.model != nil {
+		switch why := m.untestable(); {
+		case why != "":
+			mode += ", not used because " + why
+		default:
+			mode += ", tested on some states during the search"
+		}
+	}
 	if o.Workers > 1 {
 		if o.MaxRuns > 0 {
 			mode += ", serial because MaxRuns limits the paths"

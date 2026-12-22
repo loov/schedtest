@@ -11,6 +11,10 @@ import (
 // reportRun writes a separate failure file for each failing test so packages
 // can run concurrently under the CLI.
 func reportRun(t testing.TB, o Options, st Stats, err error) {
+	if st.SymmetryDropped != "" {
+		t.Helper()
+		t.Logf("schedtest: searched without merging symmetric states: %s", st.SymmetryDropped)
+	}
 	dir := command.Current.Reports
 	if dir == "" {
 		return
