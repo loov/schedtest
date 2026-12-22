@@ -245,8 +245,9 @@ The model rejects a program when:
   `invariant` instead.
 
 A field counts as guarded when an assignment in the package writes it and
-a struct value around it holds a mutex, so `c.stats.n` is guarded when
-`c` has one. The check looks at the fields that the `ensures` names, not
+a struct value around it holds a mutex or a pointer to one, so
+`c.stats.n` is guarded when `c` has one. In `cursor{in *list; at int}`,
+where `list` embeds a mutex, that mutex guards the list and not `at`. The check looks at the fields that the `ensures` names, not
 at those that its helpers read. Each pointer, slice or map on the way counts
 as a field of its own, so `c.cur.id` also reads `c.cur`. A function that
 does not unlock, such as a helper whose caller holds the lock, may read
