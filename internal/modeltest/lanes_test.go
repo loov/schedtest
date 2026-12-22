@@ -733,6 +733,37 @@ func TestLanesIndexUses(t *testing.T) {
 			}
 			schedtest.Lanes(s, 0, slots)
 		},
+		"slot after a check": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				if int(id) >= len(slots) {
+					return true
+				}
+				return slots[id] > 0
+			})
+		},
+		"slots of the others": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				n := 0
+				for i := range slots {
+					if i != int(id) {
+						n += slots[i]
+					}
+				}
+				return n > 0
+			})
+		},
+		"stored closure in a map": func(s *schedtest.Scenario) {
+			done := 0
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				uses := map[string]func() bool{"last": func() bool { return id == 1 }}
+				s.Go("worker", func(a *schedtest.Actor) {
+					slots[id] = 1
+					laneFirst(a, &done, uses["last"])
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
 		"stored pointer": func(s *schedtest.Scenario) {
 			done := 0
 			slots := make([]int, 2)
@@ -798,9 +829,62 @@ func TestLanesIndexUses(t *testing.T) {
 		case alike && err != nil:
 			t.Error(name, err)
 		case alike && stats.States >= m.Search(t, schedtest.Options{}).States:
-			t.Error(name, "symmetry merged no states")
+			t.Error(name, "symmetry merged no states", m.Explain(schedtest.Options{Symmetry: true}))
+		case name == "counter of the same type":
+			// Unlike the others this use is allowed, and keeps states apart.
+			if err == nil || !strings.Contains(err.Error(), "asymmetric") {
+				t.Error(name, err)
+			}
 		case !alike && (err == nil || !strings.Contains(err.Error(), "symmetry unavailable")):
 			t.Error(name, err)
+		}
+	}
+	// A worker that treats one position differently is allowed, but no states
+	// merge.
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"first slot": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				slots[id] = 1
+				return slots[0] == 1 && slots[1] == 0
+			})
+		},
+		"slot before its own": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				slots[id] = 1
+				for i := range slots {
+					if i == int(id) {
+						break
+					}
+					if slots[i] == 0 {
+						return true
+					}
+				}
+				return false
+			})
+		},
+		"its own slot is first": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				slots[id] = 1
+				n := 7
+				for i := range slots {
+					if (i == int(id)) != (i == 0) {
+						n = 0
+					}
+				}
+				return n == 7
+			})
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for _, workers := range []int{0, 2} {
+			for _, symmetry := range []bool{false, true} {
+				if _, err := m.Explore(schedtest.Options{Symmetry: symmetry, Workers: workers}); err == nil {
+					t.Error(name, workers, symmetry, "missed the failure")
+				}
+			}
 		}
 	}
 	// The index of a plain loop, compared in the closure itself.

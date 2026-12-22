@@ -1068,7 +1068,7 @@ func (b *laneBody) binOp(x *ssa.BinOp) *laneFact {
 	l, r := b.value(x.X), b.value(x.Y)
 	index := l.holdsIndex() || r.holdsIndex()
 	if comparison(x.Op) {
-		if index {
+		if index && !b.agree(x.Op, l, r) && b.others(x) == nil {
 			b.refuse(x, "the actor index is compared with a value, which can tell the workers apart")
 		}
 		b.compareLanes(x, l, r)
@@ -1083,6 +1083,69 @@ func (b *laneBody) binOp(x *ssa.BinOp) *laneFact {
 		b.refuse(x, "the actor index takes part in arithmetic that the check does not follow")
 	}
 	return b.clean
+}
+
+// agree reports whether a comparison gives every worker the same result, as a
+// check of the index against the number of lanes does.
+func (b *laneBody) agree(op token.Token, l, r *laneFact) bool {
+	if l.vals == nil || r.vals == nil || len(b.members) < 2 && b.indexed.n > 1 {
+		return false
+	}
+	var first bool
+	for i, x := range l.vals {
+		y := r.vals[i]
+		var same bool
+		switch op {
+		case token.EQL:
+			same = x == y
+		case token.NEQ:
+			same = x != y
+		case token.LSS:
+			same = x < y
+		case token.LEQ:
+			same = x <= y
+		case token.GTR:
+			same = x > y
+		case token.GEQ:
+			same = x >= y
+		}
+		if i > 0 && same != first {
+			return false
+		}
+		first = same
+	}
+	return true
+}
+
+// others returns the counter of a loop over all lanes that x compares with the
+// lane of the actor, to treat its own lane differently from the others.
+func (b *laneBody) others(x *ssa.BinOp) *laneFact {
+	if x.Op != token.EQL && x.Op != token.NEQ || b.members == nil {
+		return nil
+	}
+	for _, ins := range uses(x) {
+		switch ins.(type) {
+		case *ssa.If, *ssa.BinOp, *ssa.UnOp, *ssa.Phi, *ssa.DebugRef:
+		default:
+			return nil // the result leaves the loop in another way
+		}
+	}
+	for _, way := range [][2]ssa.Value{{x.X, x.Y}, {x.Y, x.X}} {
+		id, counter := b.value(way[0]), plain(way[1])
+		if !id.index || !slices.EqualFunc(id.vals, b.members, func(v int64, i int) bool { return v == int64(i) }) {
+			continue
+		}
+		for header, body := range b.findLoops() {
+			end := endingIf(header)
+			if end == nil || !body[x.Block()] || b.counts(header) != int64(b.indexed.n) {
+				continue
+			}
+			if cond, ok := end.Cond.(*ssa.BinOp); ok && plain(cond.X) == counter {
+				return b.value(counter)
+			}
+		}
+	}
+	return nil
 }
 
 // compareLanes refuses to compare the address of the own lane with that of a
