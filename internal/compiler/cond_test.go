@@ -125,6 +125,7 @@ func TestRW(t *testing.T){
 // the generator cannot name. An empty want accepts the binding.
 func TestRejectCondLockers(t *testing.T) {
 	const one = "type World struct{ a sync.Mutex; rw sync.RWMutex; c sync.Cond; Count int }\n"
+	const rebind = "func (w *World) bind() { w.c.L = &w.a }\nfunc store[T any](p *T, v T) { *p = v }\n"
 	for _, tt := range []struct{ decl, want string }{
 		{"", "assign c.L to name its mutex"},
 		{"func (w *World) bind(mu *sync.Mutex) { w.c.L = mu }", "c.L must be a mutex field of the same world"},
@@ -150,6 +151,16 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + "func build(w *World) *World { w = &World{c: sync.Cond{L: &w.a}}; return w }", "c.L must be a mutex field of the same world"},
 		{one + "func build() World { w := World{}; w.c.L = &w.a; return w }", "copy of a world whose c.L names the mutex of the original"},
 		{one + "func (w World) held() bool { return w.a.TryLock() }\nfunc build() *World { w := &World{}; w.c.L = &w.a; w.held(); return w }", "copy of a world whose c.L names the mutex of the original"},
+		// Any pointer to the condition can reach code that sets L.
+		{one + rebind + "func (w *World) rebind() { store(&w.c, sync.Cond{L: &w.rw}) }", "assign c.L directly; a pointer to the condition"},
+		{one + rebind + "func (w *World) rebind() { c := &w.c; store(&c.L, sync.Locker(&w.rw)) }", "assign c.L directly; a pointer to the condition"},
+		{one + rebind + "type box struct{ *sync.Cond }\nfunc (w *World) rebind() { box{&w.c}.L = &w.rw }", "assign c.L directly; a pointer to the condition"},
+		{one + rebind + "type cond sync.Cond\nfunc (w *World) rebind() { (*cond)(&w.c).L = &w.rw }", "assign c.L directly; a pointer to the condition"},
+		{one + rebind + "func (w *World) rebind() { for _, c := range []*sync.Cond{&w.c} { c.L = &w.rw } }", "assign c.L directly; a pointer to the condition"},
+		{one + rebind + "func clone[T any](p *T) *T { v := *p; return &v }\nfunc link(w *World) *World { return clone(w) }", "copy of a world whose c.L names the mutex of the original"},
+		{one + rebind + "func link(a, b *World) { store(a, World{}) }", "copy of a world whose c.L names the mutex of the original"},
+		{one + rebind + "type box[T any] struct{ v T }\nfunc (b *box[T]) get() T { return b.v }\nvar worlds box[World]", "copy of a world whose c.L names the mutex of the original"},
+		{one + rebind + "var last atomic.Pointer[World]\nfunc keep[T any](p T) T { return p }\nfunc (w *World) save() { last.Store(keep(w)) }", ""},
 		{one + "func link(w *World) { *w = World{c: sync.Cond{L: &w.a}} }", ""},
 		{one + "func link(ws []World) { for i := range ws { ws[i].c.L = &ws[i].a } }", ""},
 		{one + "func build() *World { var w World; w.c = sync.Cond{L: &w.a}; return &w }", ""},
@@ -159,7 +170,8 @@ func TestRejectCondLockers(t *testing.T) {
 			tt.decl = "type World struct{ a, b sync.Mutex; c sync.Cond; Count int }\n" + tt.decl
 		}
 		_, err := compile("actor.go", []byte(`package demo
- import ("sync"; "github.com/loov/schedtest")
+ import ("sync"; "sync/atomic"; "github.com/loov/schedtest")
+ var _ atomic.Bool
  `+tt.decl+`
  //schedtest:actor
  func Run(x *schedtest.Actor, w *World){
