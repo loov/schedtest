@@ -192,7 +192,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	original := m
 	if opts.Symmetry {
 		if why := m.untestable(); why != "" {
-			return original.withoutSymmetry(opts, deadline, Stats{}, why)
+			st, _, err := original.withoutSymmetry(opts, deadline, Stats{}, why)
+			return st, err
 		}
 	}
 	asked := opts
@@ -306,7 +307,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	// own run, and verify reports through the searches it starts.
 	if opts.Storage != nil {
 		defer func() {
-			if changed || has[*asymmetry](err) || together && m.startConflict() {
+			if changed || together && m.startConflict() {
 				return
 			}
 			if m.storage != nil {
@@ -355,9 +356,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 	}
 	if err == nil && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
-		if why := original.sampleSymmetry(x.stats.States, deadline); why != "" {
+		if err = original.sampleSymmetry(x.stats.States, deadline, opts.MaxBytes); err != nil {
 			x.path = nil
-			err = &asymmetry{why}
 		}
 	}
 	// A reduction can omit an intermediate state observed by a goal.
@@ -381,7 +381,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			p.asymmetric = why
 			p.mu.Unlock()
 		}
-		return original.withoutSymmetry(asked, deadline, x.stats, why)
+		var st Stats
+		st, changed, err = original.withoutSymmetry(asked, deadline, x.stats, why)
+		return st, err
 	}
 	if together && m.startConflict() {
 		// Discard the speculative walk and its visited keys. The ordinary
