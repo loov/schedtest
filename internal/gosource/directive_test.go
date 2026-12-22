@@ -20,6 +20,13 @@ func TestCheckDirectives(t *testing.T) {
 		{"//schedtest: actor", "unknown directive"},
 		{"// schedtest:requires n > 0", "without a space"},
 		{"//\tschedtest:actor", "without a space"},
+		{"/*schedtest:actor*/", "write //schedtest:actor as a line comment"},
+		{"/*schedtest:requires n > 0*/", "write //schedtest:requires as a line comment"},
+		{"/* schedtest:requires n > 0 */", "write //schedtest:requires as a line comment"},
+		{"/* schedtest:requires is checked before the call. */", ""},
+		{"/*schedtest:requires\nn > 0*/", "write //schedtest:requires as a line comment"},
+		{"/*schedtest:foo*/", "unknown directive //schedtest:foo, want"},
+		{"/*schedtest: some prose */", "unknown directive //schedtest:, want"},
 	} {
 		fs := token.NewFileSet()
 		file, err := parser.ParseFile(fs, "a.go", "package a\n\n"+tt.comment+"\nfunc f() {}\n", parser.ParseComments)
@@ -78,6 +85,17 @@ func TestDirectiveProse(t *testing.T) {
 		{"// schedtest:assert n > 0", body, true},
 		{"// schedtest:assert would fail here.", body, false},
 		{"// schedtest:assert n > 0", detached, false},
+		{"/*schedtest:assert n > 0*/", body, true},
+		{"/* schedtest:assert n > 0 */", body, true},
+		{"/* schedtest:assert would fail here. */", body, false},
+		{"/*\nschedtest:assert n > 0\n*/", body, true},
+		{"/*\n\t * schedtest:assert n > 0\n\t */", body, true},
+		{"/* schedtest:assert n > 0 &&\n\tn < 9 */", body, true},
+		{"/* Checks n.\n\tschedtest:assert n > 0\n\tHere n is set. */", body, true},
+		{"/*\nschedtest:assert would fail here.\n*/", body, false},
+		{"/*\n//schedtest:assert n > 0\n*/", body, false},
+		{"/* schedtest:native\n*/", detached, true},
+		{"/*\nPackage a has\nschedtest:actor directives.\n*/", detached, false},
 		{"// schedtest:lockorder a.mu < b.mu", detached, true},
 		{"// schedtest:lockorder a.mu<b.mu < c.mu // see c", doc, true},
 		{"// schedtest:lockorder a.mu by id", spec, true},
@@ -94,6 +112,19 @@ func TestDirectiveProse(t *testing.T) {
 		if err := CheckDirectives(fs, file); (err != nil) != tt.reject {
 			t.Errorf("%q in %q: got %v, want an error: %v", tt.comment, tt.place, err, tt.reject)
 		}
+	}
+}
+
+// TestDirectivePosition checks that an error in a block comment names the
+// line of the directive.
+func TestDirectivePosition(t *testing.T) {
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "a.go", "package a\n\n/*\nf runs once.\n\n\tschedtest:actor\n*/\nfunc f() {}\n", parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err, want := CheckDirectives(fs, file), "a.go:6:2: write //schedtest:actor as a line comment"; err == nil || err.Error() != want {
+		t.Errorf("got %v, want %s", err, want)
 	}
 }
 

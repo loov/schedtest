@@ -220,7 +220,8 @@ deferred unlock releases a lock during a panic.
 The model rejects a program when:
 
 - a `//schedtest:` comment has an unknown name, or a space stands between
-  the slashes and a known one;
+  the slashes and a known one, or a directive is written on a line of a
+  `/* */` comment;
 - an expression does not parse, does not type-check or is not a `bool`;
 - `old` is applied to a value that does not copy completely;
 - an `assert` is not on its own line inside a function body, or its `old`
