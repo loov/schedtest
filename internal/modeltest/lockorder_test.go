@@ -245,6 +245,20 @@ func TestLockOrderTypes(t *testing.T) {
 	}, "took modeltest.crate.mu with id 1 while holding one with id 2")
 }
 
+// TestLockOrderLocalType gives no class to a type declared in a function,
+// although it has the name of an ordered type.
+func TestLockOrderLocalType(t *testing.T) {
+	type account struct{ mu sync.Mutex }
+	checkRun(t, func(s *schedtest.Scenario) {
+		var l ledger
+		var a account
+		s.Go("a", func(*schedtest.Actor) {
+			a.mu.Lock()
+			l.mu.Lock()
+		})
+	}, "")
+}
+
 // TestLockOrderClasses rejects a class that no lock can have.
 func TestLockOrderClasses(t *testing.T) {
 	const slashes = "//"
