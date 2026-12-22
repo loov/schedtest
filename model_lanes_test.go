@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"go/token"
+	"reflect"
 	"runtime"
 	"strings"
 	"sync"
@@ -357,6 +358,59 @@ func TestLaneCheckerFault(t *testing.T) {
 		if checks[test.check](); k.err == nil || !strings.Contains(k.err.what, test.want) {
 			t.Error(test.check, k.err)
 		}
+	}
+}
+
+// TestSameImage has a decision for each field of image. One that differs has to
+// make sameImage return false, unless the reason says why it does not matter.
+// TestActorKey and TestFrameKey do the same for the parts of a thread.
+func TestSameImage(t *testing.T) {
+	const derived, transient = "follows from the compared fields", "only used within a step"
+	fields := map[string]any{
+		"flat":      func(s *image) { s.flat = []int64{1} },
+		"root":      func(s *image) { s.root++ },
+		"first":     func(s *image) { s.first++ },
+		"size":      func(s *image) { s.size++ },
+		"actors":    func(s *image) { s.actors = make([]thread, 1) },
+		"now":       func(s *image) { s.now++ },
+		"timers":    func(s *image) { s.timers = make([]timer, 1) },
+		"shift":     func(s *image) { s.shift++ },
+		"violation": func(s *image) { s.violation = true },
+		"limited":   func(s *image) { s.limited = true },
+		"failure":   func(s *image) { s.failure = "found" },
+		// The layout ID stands for the address, size and type of each
+		// object of the moving heap. The others never change.
+		"lastLayout":  func(s *image) { s.lastLayout++ },
+		"objects":     "lastLayout names them",
+		"program":     "both images belong to one program",
+		"log":         "only a replay for a report writes it",
+		"peer":        "only ModelCompare has one, and it merges no states",
+		"mismatch":    "only ModelCompare sets it",
+		"writes":      transient, // seal commits them to root
+		"tracking":    transient,
+		"exactWords":  transient,
+		"moved":       transient,
+		"stepBase":    transient,
+		"uncounted":   "only the replay for a report sets it",
+		"closed":      derived, // from the heap roots
+		"heapTouched": transient,
+	}
+	typ := reflect.TypeFor[image]()
+	for i := range typ.NumField() {
+		name := typ.Field(i).Name
+		var a, b image
+		switch f := fields[name].(type) {
+		case nil:
+			t.Errorf("sameImage has no decision for image.%s", name)
+		case func(*image):
+			if f(&b); !sameImage(&a, &a) || sameImage(&a, &b) || sameImage(&b, &a) {
+				t.Errorf("sameImage ignores image.%s", name)
+			}
+		}
+		delete(fields, name)
+	}
+	if len(fields) > 0 {
+		t.Errorf("no such fields: %v", fields)
 	}
 }
 
