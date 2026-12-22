@@ -190,7 +190,7 @@ func (m *Machine[Snapshot]) appendOffers(out []alternative, s *Snapshot) []alter
 	for actor := range m.Actors {
 		label, n := m.Offer(*s, actor)
 		if n < 0 {
-			panic(misuse(fmt.Sprintf("schedtest: negative variant count for actor %d", actor)))
+			negativeCount(actor)
 		}
 		if n > 0 {
 			out = append(out, alternative{Choice{Actor: actor, Label: label}, n})

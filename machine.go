@@ -586,7 +586,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 		} else {
 			c.Actor = actor
 			if c.Label, count = x.machine.Offer(state, actor); count < 0 {
-				panic(misuse(fmt.Sprintf("schedtest: negative variant count for actor %d", actor)))
+				negativeCount(actor)
 			}
 		}
 		if count == 0 {
@@ -813,6 +813,13 @@ func (m Machine[S]) validateFairness(opts Options) error {
 		return fmt.Errorf("schedtest: weak fairness requires Eventually or Responses")
 	}
 	return nil
+}
+
+// negativeCount reports the misuse of an Offer that returned a negative
+// variant count for actor. Callers compare the count themselves, so the
+// search pays for a call only on the failing path.
+func negativeCount(actor int) {
+	panic(misuse(fmt.Sprintf("schedtest: negative variant count for actor %d", actor)))
 }
 
 // pathLimit reports a path that needs more than MaxSteps steps.

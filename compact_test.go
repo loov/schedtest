@@ -225,3 +225,22 @@ func TestCompactSymmetry(t *testing.T) {
 		t.Fatal(full, want, got)
 	}
 }
+
+// TestCompactNegativeCount checks who gets the blame for a negative variant
+// count. The machine's own Offer is the caller's mistake, and a mutation that
+// returns one alone disagrees with its machine.
+func TestCompactNegativeCount(t *testing.T) {
+	for _, audit := range []bool{false, true} {
+		m := tableMachine()
+		m.Mutation.Offer = func(*tableState, int) (string, int) { return "add", -1 }
+		_, err := m.Explore(Options{Compact: true, Audit: audit})
+		if _, ok := errors.AsType[*planError](err); !ok || !strings.Contains(err.Error(), `offer for actor 0 is "add"/-1, expected "add"/1`) {
+			t.Errorf("audit %v: mutation ended with %v", audit, err)
+		}
+		m.Offer = func(tableState, int) (string, int) { return "add", -1 }
+		_, err = m.Explore(Options{Compact: true, Audit: audit})
+		if f, ok := errors.AsType[*Failure](err); !ok || !strings.Contains(f.Cause.Error(), "negative variant count for actor 0") {
+			t.Errorf("audit %v: machine ended with %v", audit, err)
+		}
+	}
+}

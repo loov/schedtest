@@ -565,9 +565,6 @@ func (p *randomProgram) checkFailure(order []randomState, all bool) error {
 // checkReplay expects a failure whose schedules fail in the same way in a
 // search without reductions.
 func (p *randomProgram) checkReplay(err error, limit int) error {
-	if _, ok := err.(*planError); ok && p.fault.kind == negativeOffer {
-		return nil // a compact search blames the mutation for the count
-	}
 	f, ok := err.(*Failure)
 	if !ok {
 		return fmt.Errorf("expected a failure, got %w", err)

@@ -169,6 +169,9 @@ func (m Machine[Snapshot]) follow(route []Choice, stats *Stats, path *[]Choice, 
 				return false, unavailable(j, c)
 			}
 			label, n := m.Offer(s, c.Actor)
+			if n < 0 {
+				negativeCount(c.Actor)
+			}
 			if c.Variant >= n {
 				return false, unavailable(j, c)
 			}
