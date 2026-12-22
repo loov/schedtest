@@ -166,6 +166,17 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 		generate = generate || gen
 		native = native || nat && test
 	}
+	// Output for another build keeps the package out of the overlay too.
+	for _, base := range pkg.IgnoredGoFiles {
+		if base == DefaultOutput {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
+		if err != nil {
+			return false, false, err
+		}
+		custom = custom || bytes.HasPrefix(data, []byte(header))
+	}
 	if err := externalDirectives(pkg); err != nil {
 		return false, false, err
 	}

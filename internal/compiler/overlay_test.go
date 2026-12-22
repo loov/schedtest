@@ -386,6 +386,23 @@ type late struct{ context.Context }
 // Err reports that the context ended.
 func (late) Err() error { return context.Canceled }
 
+// TestOverlayCustomOutput checks that the overlay leaves out a package
+// with schedgen output under another name, also when that output belongs
+// to another build.
+func TestOverlayCustomOutput(t *testing.T) {
+	for _, line := range []string{"", "//go:build other\n\n"} {
+		overlayModule(t, map[string]string{
+			"box.go":        overlayBox,
+			"box_test.go":   "package box\n//schedtest:scenario Fill Box.put*2\n",
+			"plans_test.go": header + "\n\n" + line + "package box\n",
+		})
+		overlay, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+		if err != nil || overlay.Tests != "" {
+			t.Errorf("%q: got %+v, %v", line, overlay, err)
+		}
+	}
+}
+
 // TestOverlayCanceled checks that compiling blocks stops with its context.
 func TestOverlayCanceled(t *testing.T) {
 	overlayModule(t, map[string]string{"box_test.go": "package box\nimport \"github.com/loov/schedtest\"\nfunc model(s *schedtest.Scenario) { n := 0; s.Go(\"a\", func(a *schedtest.Actor) { for i := range 9 { n += i * i } }) }\n"})

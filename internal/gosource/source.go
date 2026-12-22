@@ -125,6 +125,7 @@ type Package struct {
 	Dir, ImportPath                              string
 	Module                                       *struct{ Path, GoVersion string }
 	GoFiles, TestGoFiles, XTestGoFiles, CgoFiles []string
+	IgnoredGoFiles                               []string // left out by build constraints
 	Error                                        *struct{ Err string }
 	DepsErrors                                   []*struct{ Err string }
 }
@@ -151,7 +152,7 @@ func (b Build) listKey(dir, path string) string {
 // Match lists the packages that a pattern names in the working directory.
 // It leaves errors in a package for go test to report.
 func (b Build) Match(pattern string) ([]Package, error) {
-	data, err := b.goList("", "-e", "-json=Dir,ImportPath,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles", pattern)
+	data, err := b.goList("", "-e", "-json=Dir,ImportPath,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,IgnoredGoFiles", pattern)
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", pattern, err)
 	}
