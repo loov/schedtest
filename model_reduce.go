@@ -1,6 +1,9 @@
 package schedtest
 
-import "slices"
+import (
+	"bytes"
+	"slices"
+)
 
 // resourceBit hashes the page as well as the word offset so padded counters
 // can remain independent. Collisions only add dependencies.
@@ -104,6 +107,37 @@ func compareThreads(a, b thread) int {
 	return slices.Compare(x[:], y[:])
 }
 
+// sortedActors returns the members of g in an order that is the same for all
+// permutations of them, or nil if they already have it. It compares each member
+// as if it were the only one, for objects that only one leads to. groups lists
+// all groups whose members can trade places.
+func (s *image) sortedActors(g group, groups []group) []thread {
+	actors := s.actors[g.start:g.end]
+	type member struct {
+		key   []byte
+		actor thread
+	}
+	members := make([]member, len(actors))
+	for i, t := range actors {
+		n := s.fork(-1)
+		for _, other := range groups {
+			clear(n.actors[other.start:other.end])
+		}
+		n.actors[g.start] = t
+		members[i] = member{slices.Clone(n.snapshotKey(n.seal())), t}
+	}
+	byKey := func(a, b member) int { return bytes.Compare(a.key, b.key) }
+	if slices.IsSortedFunc(members, byKey) {
+		return nil
+	}
+	slices.SortStableFunc(members, byKey)
+	sorted := make([]thread, len(members))
+	for i, m := range members {
+		sorted[i] = m.actor
+	}
+	return sorted
+}
+
 // reductions installs the access sets used by partial order reduction and
 // the strongest symmetry the scenario allows. A Lanes declaration takes over
 // symmetry, and dynamic goroutines rule it out. Otherwise actors merge only
@@ -163,28 +197,51 @@ func (p *program) reductions(m *Machine[ModelState]) {
 		}
 		return true
 	}
-	m.Canonical = func(state ModelState) ModelState {
+	canonical := map[ModelState]ModelState{} // the states that need sortedActors
+	m.Canonical = func(state ModelState) (to ModelState) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
+		if to, ok := canonical[state]; ok {
+			return to
+		}
 		s := p.view(state)
 		var n *image
+		// The address of an object that only an actor leads to depends on the
+		// actors before it. If shared memory leads to all objects, the saved
+		// states do not depend on the order of the actors.
+		private := len(s.objects) > s.fixed && !s.closed && s.failure == "" && s.flat == nil
+		if private {
+			defer func() {
+				canonical[state] = to
+				p.retained += 16
+			}()
+		}
 		for _, g := range groups {
-			if slices.IsSortedFunc(s.actors[g.start:g.end], compareThreads) {
+			var sorted []thread
+			if private {
+				if sorted = s.sortedActors(g, groups); sorted == nil {
+					continue
+				}
+			} else if slices.IsSortedFunc(s.actors[g.start:g.end], compareThreads) {
 				continue
 			}
 			if n == nil {
 				n = s.fork(-1)
 			}
-			slices.SortFunc(n.actors[g.start:g.end], compareThreads)
+			if private {
+				copy(n.actors[g.start:g.end], sorted)
+			} else {
+				slices.SortFunc(n.actors[g.start:g.end], compareThreads)
+			}
 		}
 		if n == nil {
 			return state
 		}
-		// The collection in freeze follows the new order and can renumber
-		// objects, which changes frame IDs, so the actors may no longer be
-		// sorted. Two equivalent states can then keep different
-		// representatives and cost an extra visit. Each representative is a
-		// permutation of its own state, so different states never merge.
+		// The collection in freeze follows the new order. Two equivalent
+		// states can still keep different representatives if members of a
+		// group share an object that nothing else leads to. That costs an
+		// extra visit. Each representative is a permutation of its own
+		// state, so different states never merge.
 		return n.freeze()
 	}
 }
