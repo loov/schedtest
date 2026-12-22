@@ -10,7 +10,6 @@ import (
 	"strings"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/loov/schedtest"
 )
@@ -306,25 +305,6 @@ func TestCustomErrorFailureText(t *testing.T) {
 type box[T any] struct{ _ T }
 
 func (b box[T]) Error() string { return "box" }
-
-// TestNilGenericValueMethod checks the type name in the nil receiver
-// panic for a generic type, whose name holds dots inside brackets.
-func TestNilGenericValueMethod(t *testing.T) {
-	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
-		s.Go("", func(a *schedtest.Actor) {
-			var p *box[time.Duration]
-			var e error = p
-			a.Fatalf("%s", e.Error())
-		})
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = m.Explore(schedtest.Options{})
-	if want := "called using nil *box[time.Duration] pointer"; err == nil || !strings.Contains(err.Error(), want) {
-		t.Fatalf("want %q, got %v", want, err)
-	}
-}
 
 // TestErrnoIs checks errors.Is of an errno and the sentinels its Is method
 // knows, directly and under a custom wrapper, on both runners.

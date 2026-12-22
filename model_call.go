@@ -512,9 +512,12 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		p := v.eval(x)
 		if p == 0 {
 			typ := constant.StringVal(args[1].(*ssa.Const).Value)
-			// Type arguments can hold dots, so search before them.
-			name, _, _ := strings.Cut(typ, "[")
-			short := typ[strings.LastIndexByte(name, '.')+1:]
+			if strings.Contains(typ, "[") {
+				// Go's wrapper for a method of a generic type
+				// dereferences the receiver without naming the method.
+				panic(nilDereference)
+			}
+			short := typ[strings.LastIndexByte(typ, '.')+1:]
 			panic(runtimeError(fmt.Sprintf("value method %s.%s called using nil *%s pointer", typ, constant.StringVal(args[2].(*ssa.Const).Value), short)))
 		}
 		return p
