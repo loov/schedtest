@@ -206,7 +206,8 @@ Use `go test . -fuzz FuzzReductions` to check value machines with changing
 resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
 comparisons. `TestLaneContainers` passes every kind of value that leads to a slot
 through every container, and `TestLaneCarry` combines them at random. Add new
-kinds to `carriedThrough`. `TestLaneInstructions` needs a program in `laneThrough` for every
+kinds to `carriedThrough`. `TestLaneOrigins` has programs that read all slots
+at once. `TestLaneInstructions` needs a program in `laneThrough` for every
 kind of SSA instruction that the interpreter supports. Add an operation that
 ends a step to `laneSteps`.
 Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
