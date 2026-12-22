@@ -191,7 +191,9 @@ execute.
   Locker, `sync.Once.Do`, `sync.OnceFunc`, `sync.OnceValue`,
   `sync.OnceValues` and `sync.WaitGroup` Add, Done, Wait and Go. Cond.Wait
   on a Locker other than a `*sync.Mutex` calls its Unlock, which must
-  not reach a scheduling point.
+  not reach a scheduling point. Wait locks whatever `c.L` holds at the
+  wakeup. Giving `c.L` a held lock after that, which races with the read
+  in Go, fails as a model limitation.
   A `go` statement evaluates arguments in the parent and starts a
   separate actor. Set `ModelConfig.Goroutines` to bound concurrent
   children (eight by default, at most 1024). Returning frees a slot. Use a closure

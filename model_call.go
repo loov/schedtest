@@ -681,10 +681,9 @@ func (v *Executor) split(use intrinsicUse, name string, addr, delta int64) bool 
 const condPark = "Cond.Wait"
 
 // boxedLock reports whether the Cond at addr has a Locker other than a
-// *sync.Mutex, which Wait must call through the interface. A Wait that
-// resumes began with a *sync.Mutex.
+// *sync.Mutex, which Wait must call through the interface.
 func (v *Executor) boxedLock(addr int64) bool {
-	return addr != 0 && !v.resuming && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
+	return addr != 0 && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
 }
 
 // conditionCode maps sync.Cond methods to opcodes and returns slow for other
@@ -722,9 +721,10 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		if mu == 0 {
 			panic(nilDereference)
 		}
-		if v.resuming && (mu < 0 || v.Load(mu) != 0) {
-			// The actor waited for the lock that L held at the start.
-			panic(limitation("sync.Cond.L changed during Wait"))
+		if v.resuming && v.Load(mu) != 0 {
+			// The wakeup read L, see wake. Another actor gave it a held
+			// lock after that, which races with this read in Go.
+			panic(limitation("sync.Cond.L changed after the wakeup"))
 		}
 		if mu < 0 || mu >= v.size {
 			panic(limitation("internal error: expected shared condition mutex"))
@@ -770,12 +770,27 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		if v.log != nil {
 			v.log.wake(id)
 		}
-		v.actors[id].cond = 0
+		v.wake(&v.actors[id], addr)
 		if kind == signal {
 			break
 		}
 	}
 	return false
+}
+
+// wake removes t from the wait list of the Cond at addr. Go locks c.L
+// after the wakeup, so a waiter that began with a *sync.Mutex now waits
+// for the lock that L holds. A nil L or another Locker leaves it ready to
+// panic or to call condLock.
+func (v *Executor) wake(t *thread, addr int64) {
+	t.cond = 0
+	if t.mutex == 0 {
+		return
+	}
+	t.mutex = 0
+	if mu := v.Load(addr); mu > 0 && mu < v.size {
+		t.mutex = mu
+	}
 }
 
 // call keeps the caller at the call instruction until the result is ready. A
@@ -1361,8 +1376,14 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "sync.Cond.Wait", "sync.Cond.Signal", "sync.Cond.Broadcast":
 		if name == "sync.Cond.Wait" && v.boxedLock(a[0]) {
 			// Go runs Wait through the Locker. The call returns when
-			// condWait does.
-			v.invoke(v.pack(v.function(v.condWait).id), a[0])
+			// condWait does. A Wait that began with a *sync.Mutex locks
+			// the Locker that L holds after the wakeup.
+			wait := v.condWait
+			if v.resuming {
+				v.park("reacquire", 1)
+				wait = wait.Pkg.Func("condLock")
+			}
+			v.invoke(v.pack(v.function(wait).id), a[0])
 			return false
 		}
 		if v.condition(conditionCode(name), a[0]) {
