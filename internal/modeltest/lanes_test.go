@@ -1134,6 +1134,7 @@ type lockedSlot struct {
 // TestLaneMutexKey merges workers blocked on the mutex in their own slot.
 // The key has to use the slot offset instead of the raw address.
 func TestLaneMutexKey(t *testing.T) {
+	t.Parallel()
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]lockedSlot, 3)
 		for id := range worker(3) {
