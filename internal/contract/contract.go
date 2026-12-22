@@ -42,8 +42,8 @@ const InvariantMethod = "schedtest_invariant"
 // stubs declares the calls that contract code makes. The interpreter runs
 // them as intrinsics, except for schedtest_lockBefore and schedtest_lockBy,
 // which its analysis reads. schedtest_contract fails the run with the
-// message when the condition is false, naming the caller when the last
-// argument is true.
+// message when the condition is false, naming the caller when the first
+// flag is true. The second flag says that the condition uses old values.
 //
 // A contract runs between schedtest_contractBegin and either
 // schedtest_contract or schedtest_contractEnd. In between it cannot change
@@ -53,7 +53,7 @@ const InvariantMethod = "schedtest_invariant"
 //
 // The stubs from schedtest_Held to schedtest_Waiters read lock state for
 // the methods that contracts can call on sync values, see lockStateStubs.
-const stubs = `func schedtest_contract(bool, string, bool) {}
+const stubs = `func schedtest_contract(bool, string, bool, bool) {}
 func schedtest_contractUnwinding() bool { return false }
 func schedtest_contractBegin() bool { return true }
 func schedtest_contractEnd(bool) {}
@@ -279,6 +279,13 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, in scope, old 
 	expr = expr[:parsed.End()-1]
 	pos := r.fs.Position(cm.Slash)
 	msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, expr)
+	usesOld := false
+	if save := old; save != nil {
+		old = func(src, code string, pos token.Pos) (string, error) {
+			usesOld = true
+			return save(src, code, pos)
+		}
+	}
 	code, err := r.code(expr, parsed, start, in, r.at, old)
 	if err != nil {
 		return "", nil, err
@@ -286,7 +293,7 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, in scope, old 
 	if kind != "invariant" {
 		msg = kind + " failed at " + msg
 	}
-	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t);", r.at(cm.Slash), r.at(start), code, strconv.Quote(msg), kind == "requires")
+	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %t, %t);", r.at(cm.Slash), r.at(start), code, strconv.Quote(msg), kind == "requires", usesOld)
 	if kind == "requires" || kind == "assert" {
 		stmt = fmt.Sprintf("%sif schedtest_contractBegin() { %s };", r.at(cm.Slash), stmt)
 	}
