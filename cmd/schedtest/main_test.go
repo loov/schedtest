@@ -737,6 +737,11 @@ func TestVersion(t *testing.T){
 			t.Errorf("%q: %v", flags, err)
 		}
 	}
+	// The interpreter reads the same files when go test runs on its own.
+	t.Setenv("GOFLAGS", "-mod=mod -overlay="+filepath.Join(dir, "overlay.json"))
+	if out, err := exec.Command("go", "test", "./sub").CombinedOutput(); err != nil {
+		t.Errorf("go test: %v\n%s", err, out)
+	}
 	// The generated overlay would replace one from GOFLAGS.
 	t.Setenv("GOFLAGS", "-mod=mod -overlay=overlay.json")
 	if err := run([]string{"explore", "-overlay=false", "./sub"}); err != nil {

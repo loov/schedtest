@@ -417,3 +417,45 @@ func TestOverlayCanceled(t *testing.T) {
 		}
 	}
 }
+
+// TestSourceOverlay generates, explains and stages a plan for a method that
+// only an -overlay in GOFLAGS has. The overlay file has a relative path,
+// which the go command resolves in the current directory.
+func TestSourceOverlay(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"box/box.go":      overlayBox,
+		"box/box_test.go": "package box\n",
+		"new_box":         overlayBox + "func (b *Box) late(){ b.mu.Lock(); b.n++; b.mu.Unlock() }\n",
+		"new_test":        "package box\n//schedtest:scenario Fill Box.late*2\n",
+		"new_gen":         header + "\npackage box\nvar _ = stale\n",
+	})
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	replace := map[string]string{}
+	for name, from := range map[string]string{"box.go": "new_box", "box_test.go": "new_test", DefaultOutput: "new_gen"} {
+		replace[filepath.Join(dir, "box", name)] = filepath.Join(dir, from)
+	}
+	if _, err := writeOverlay("overlay.json", replace); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOFLAGS", "-mod=mod -overlay=overlay.json")
+	report, err := (Options{Tests: true}).Explain("box", "")
+	if err != nil || !strings.Contains(report, "selects Box.late") {
+		t.Error("explain:", report, err)
+	}
+	overlay, err := TestOverlay(gosource.Build{}, "./box", t.TempDir(), false)
+	if err != nil || overlay.Tests == "" {
+		t.Errorf("overlay: %+v, %v", overlay, err)
+	}
+	if err := (Options{State: "Box", Omit: "mu"}).Generate("box/box.go", "box/state.go"); err != nil {
+		t.Error("generate from a file:", err)
+	}
+	if err := (Options{Tests: true}).Generate("box", filepath.Join("box", DefaultOutput)); err != nil {
+		t.Error("generate:", err)
+	}
+	if data, err := os.ReadFile(filepath.Join("box", DefaultOutput)); err != nil || !strings.Contains(string(data), "Box.late") {
+		t.Errorf("generated %v\n%s", err, data)
+	}
+}

@@ -6,11 +6,11 @@ import (
 	"go/ast"
 	"go/types"
 	"maps"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -66,7 +66,7 @@ func (p *program) source(f *frame) string {
 	}
 	lines, ok := p.sources[pos.Filename]
 	if !ok {
-		data, _ := os.ReadFile(pos.Filename)
+		data, _ := gosource.Build{}.ReadFile(pos.Filename)
 		lines = strings.Split(string(data), "\n")
 		p.sources[pos.Filename] = lines
 	}

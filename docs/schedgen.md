@@ -56,7 +56,8 @@ method or scenario. The helpers are private to the test package.
 `schedgen` defaults to `-in . -tests -out schedtest_gen_test.go`. It reads
 the active Go files and same-package tests selected by `go list`, excluding
 the output. Set build flags through the environment, for example
-`GOFLAGS=-tags=integration`. Package mode requires pure Go. An unknown
+`GOFLAGS=-tags=integration`. An `-overlay` there also replaces the source
+that `schedgen` reads. Package mode requires pure Go. An unknown
 `//schedtest:` name, or a directive in a place where nothing reads it, is
 an error. Use `-tests=false` to exclude tests from the input.
 
