@@ -138,7 +138,9 @@ workers apart by position. It does if it keeps what it read at some
 position over a step, as `x := slots[0]` or `old := slices.Clone(slots)`
 do, or stores it in shared memory. It does too if it checks one position,
 such as `slots[0] > 0` or `slots[0] && slots[1]`, even within a step. This
-holds for invariants as well. Write such a check as a loop over all slots.
+holds for invariants as well. A number that selects a slot, such as a turn
+counter in shared memory, counts as a position too. Write such a check as a
+loop over all slots.
 
 A loop over all slots has to treat them alike. The model accepts one that
 runs within a step, so under one lock and without atomics, and does any of
@@ -167,9 +169,6 @@ different data, such as a weight.
 
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
 workers and for the uses of the index described above.
-
-The search does not detect a number in shared memory that names a worker but
-does not come from its index, such as a counter that hands out slots.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
