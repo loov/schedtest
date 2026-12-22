@@ -398,3 +398,76 @@ func TestReplacedContext(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+//schedtest:ensures old(t.n) >= 0
+func (t *tally) callsCheck(a *schedtest.Actor) {
+	a.Step("inside")
+	t.small()
+}
+
+func (t *tally) small() {
+	//schedtest:assert t.n < old(t.n)
+}
+
+//schedtest:ensures old(t.n) >= 0
+func (t *tally) checksNew(a *schedtest.Actor) {
+	a.Step("inside")
+	//schedtest:assert t.n < 2
+}
+
+func (t *tally) locksOnce(a *schedtest.Actor, mu *sync.Mutex, lock bool) {
+	if lock {
+		mu.Lock()
+		//schedtest:assert old(t.n) >= 0
+		mu.Unlock()
+	}
+	a.Step("inside")
+	//schedtest:assert t.n < old(t.n)+2
+}
+
+// TestOldHistoryScope checks that a failed check blames only the old
+// values it can use: none for a check without old, none of a caller, and
+// none that an earlier call saved.
+func TestOldHistoryScope(t *testing.T) {
+	for name, schedule := range map[string]string{
+		"callee": "0,3,2,3",
+		"no old": "0,3,2,3",
+		"stale":  "0,3,3,1,3,2,3",
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, err := schedtest.CompileCase(name, func(s *schedtest.Scenario, name string) {
+				var c tally
+				s.Go("decoy", func(*schedtest.Actor) { c.n = 1 })
+				s.Go("mid", func(*schedtest.Actor) { c.n = 0 })
+				s.Go("break", func(*schedtest.Actor) { c.n = 5 })
+				s.Go("check", func(a *schedtest.Actor) {
+					switch name {
+					case "callee":
+						c.callsCheck(a)
+					case "no old":
+						c.checksNew(a)
+					default:
+						var mu sync.Mutex
+						c.locksOnce(a, &mu, true)
+						c.locksOnce(a, &mu, false)
+					}
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = m.Explore(schedtest.Options{Schedule: schedule})
+			var f *schedtest.Failure
+			if !errors.As(err, &f) {
+				t.Fatal(err)
+			}
+			t.Log(err)
+			last := f.Events[len(f.Events)-1]
+			for _, step := range last.Causes {
+				if f.Events[step-1].Choice.Actor == 0 {
+					t.Errorf("causes %v blame the write of decoy at step %d", last.Causes, step)
+				}
+			}
+		})
+	}
+}

@@ -96,6 +96,9 @@ func (v *Executor) push(f *function, captures, args []int64) {
 	if v.work != nil {
 		v.work.frames = v.t.frames
 	}
+	if v.log != nil {
+		v.log.enter(v.image, v.t)
+	}
 }
 
 // invoke calls a closure with its captured values before the explicit

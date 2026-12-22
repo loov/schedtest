@@ -927,7 +927,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 			if n >= 0 {
 				v.failure += ", called from " + v.t.frames[n].site()
 			}
-		} else if v.log != nil {
+		} else if v.log != nil && strings.Contains(v.failure, "old(") {
 			v.log.explainOld(v.t)
 		}
 		v.violation = true

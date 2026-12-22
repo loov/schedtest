@@ -26,7 +26,7 @@ type history struct {
 
 // oldRead holds the steps that explain an old value, which the function fn
 // saved at pc. The check that uses the value runs in the same frame or, for
-// ensures, in the one above it.
+// ensures, in a deferred call above it. A new frame at depth drops it.
 type oldRead struct {
 	actor, depth, pc int
 	fn               *ssa.Function
@@ -48,13 +48,33 @@ func (h *history) saveOld(t *thread) {
 // explainOld adds the causes of the old values that a failed check of t can
 // have used.
 func (h *history) explainOld(t *thread) {
+	n := len(t.frames)
+	// An ensures runs in a deferred call of the function that saved.
+	deferred := n > 1 && (t.frames[n-2].unwind != 0 || isRunDefers(t.frames[n-2]))
 	for _, o := range h.olds {
-		if n := len(t.frames); o.actor == h.event.Choice.Actor && o.depth <= n && o.depth >= n-1 && t.frames[o.depth-1].fn == o.fn {
+		if o.actor == h.event.Choice.Actor && (o.depth == n || deferred && o.depth == n-1) && t.frames[o.depth-1].fn == o.fn {
 			for _, step := range o.causes {
 				h.after(step)
 			}
 		}
 	}
+}
+
+// isRunDefers reports whether f runs its deferred calls before a return.
+func isRunDefers(f frame) bool {
+	_, ok := f.code[f.pc].(*ssa.RunDefers)
+	return ok
+}
+
+// enter drops the old values of returned calls when the actor of the step
+// pushes t's top frame. Other threads start in its step, but the children
+// that a step starts have no old values yet.
+func (h *history) enter(s *image, t *thread) {
+	id, depth := h.event.Choice.Actor, len(t.frames)
+	if len(h.olds) == 0 || id < 0 || t != &s.actors[id] {
+		return
+	}
+	h.olds = slices.DeleteFunc(h.olds, func(o oldRead) bool { return o.actor == id && o.depth >= depth })
 }
 
 // resource names the object and field at addr for a synchronization trace.
