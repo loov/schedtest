@@ -7,7 +7,6 @@ import (
 	"go/parser"
 	"go/types"
 	"slices"
-	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -19,8 +18,8 @@ import (
 // holds the lock, keeps it held across the check.
 func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	var unlock ast.Node
-	newFuncs(c, fn.Body).lockCalls(fn.Body, true, func(sel *ast.SelectorExpr, _ bool) {
-		if unlock == nil && strings.HasSuffix(c.lockMethod(sel), "Unlock") {
+	newFuncs(c, fn.Body).unlockCalls(fn.Body, func(sel *ast.SelectorExpr) {
+		if unlock == nil {
 			unlock = sel
 		}
 	})
@@ -200,9 +199,9 @@ func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 }
 
 // holdsMutex reports whether a field of st is a mutex or a pointer to one.
-// Like lockMethod, it counts a sync.Locker and a type of the program with
-// its methods. A field that points to a struct with an embedded mutex is not
-// a mutex of st but leads to another object, unless st embeds it too.
+// It counts a sync.Locker and a type of the program with a method that
+// locks or unlocks. A field that points to a struct with an embedded mutex
+// is not a mutex of st but leads to another object, unless st embeds it too.
 func holdsMutex(st *types.Struct) bool {
 	for f := range st.Fields() {
 		t := f.Type()
@@ -210,16 +209,11 @@ func holdsMutex(st *types.Struct) bool {
 		if pointer {
 			t = ptr.Elem()
 		}
-		switch syncType(t) {
-		case "sync.Mutex", "sync.RWMutex", "sync.Locker":
-			return true
-		}
-		own := func(name string) bool {
+		for _, name := range []string{"Lock", "Unlock", "RLock", "RUnlock"} {
 			method, index, _ := types.LookupFieldOrMethod(t, true, nil, name)
-			return method != nil && lockSignature(method) && (len(index) == 1 || !pointer || f.Embedded())
-		}
-		if own("Lock") && own("Unlock") {
-			return true
+			if method != nil && lockSignature(method) && (len(index) == 1 || !pointer || f.Embedded()) {
+				return true
+			}
 		}
 	}
 	return false

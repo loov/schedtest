@@ -136,6 +136,38 @@ type bySpin struct {
 	mu spin
 	n  int
 }
+type onlyUnlock struct{ mu sync.Mutex }
+func (o *onlyUnlock) Unlock() { o.mu.Unlock() }
+type byOnlyUnlock struct {
+	mu onlyUnlock
+	n  int
+}
+type onlyLock struct{ mu sync.Mutex }
+func (o *onlyLock) Lock() { o.mu.Lock() }
+type byOnlyLock struct {
+	mu onlyLock
+	n  int
+}
+type onlyRUnlock struct{ mu sync.RWMutex }
+func (o *onlyRUnlock) RUnlock() { o.mu.RUnlock() }
+type byOnlyRUnlock struct {
+	mu *onlyRUnlock
+	n  int
+}
+type byUnlocker struct {
+	mu interface{ Unlock() }
+	n  int
+}
+type byEmbeddedOnly struct {
+	*onlyUnlock
+	n int
+}
+type door struct{ open int }
+func (d *door) Unlock(key int) bool { d.open = key; return true }
+type house struct {
+	front door
+	n     int
+}
 type embeds struct {
 	sync.Mutex
 	n int
@@ -163,6 +195,12 @@ func (l *bySpinPointer) change() { l.n++ }
 func (l *byPointer) change() { l.n++ }
 func (l *byLocker) change()  { l.n++ }
 func (l *bySpin) change()    { l.n++ }
+func (l *byOnlyUnlock) change()   { l.n++ }
+func (l *byOnlyLock) change()     { l.n++ }
+func (l *byOnlyRUnlock) change()  { l.n++ }
+func (l *byUnlocker) change()     { l.n++ }
+func (l *byEmbeddedOnly) change() { l.n++ }
+func (l *house) change()          { l.n++ }
 `
 		release = "() { l.mu.Lock(); l.mu.Unlock() }\n"
 		keep    = "//schedtest:ensures l.n > 0\nfunc (l *list) f"
@@ -184,6 +222,14 @@ func (l *bySpin) change()    { l.n++ }
 		{"locker", "//schedtest:ensures l.n > 0\nfunc (l *byLocker) f" + release, "ensures reads l.n after"},
 		{"mutex of the program", "//schedtest:ensures l.n > 0\nfunc (l *bySpin) f" + release, "ensures reads l.n after"},
 		{"pointer to a mutex of the program", "//schedtest:ensures l.n > 0\nfunc (l *bySpinPointer) f" + release, "ensures reads l.n after"},
+		{"type that only unlocks", "//schedtest:ensures l.n > 0\nfunc (l *byOnlyUnlock) f() { l.mu.mu.Lock(); l.mu.Unlock() }\n", "ensures reads l.n after"},
+		{"type that only locks", "//schedtest:ensures l.n > 0\nfunc (l *byOnlyLock) f() { l.mu.Lock(); l.mu.mu.Unlock() }\n", "ensures reads l.n after"},
+		{"type that only unlocks for reading", "//schedtest:ensures l.n > 0\nfunc (l *byOnlyRUnlock) f() { l.mu.mu.RLock(); defer l.mu.RUnlock() }\n", "ensures reads l.n after"},
+		{"interface that only unlocks", "//schedtest:ensures l.n > 0\nfunc (l *byUnlocker) f() { l.mu.Unlock() }\n", "ensures reads l.n after"},
+		{"embedded type that only unlocks", "//schedtest:ensures l.n > 0\nfunc (l *byEmbeddedOnly) f() { l.mu.Lock(); l.Unlock() }\n", "ensures reads l.n after"},
+		{"method expression", "//schedtest:ensures l.n > 0\nfunc (l *byOnlyUnlock) f() { (*onlyUnlock).Unlock(&l.mu) }\n", "ensures reads l.n after"},
+		{"type that only unlocks, left locked", "//schedtest:ensures l.n > 0\nfunc (l *byOnlyUnlock) f() { l.mu.mu.Lock() }\n", ""},
+		{"unrelated method named Unlock", "//schedtest:ensures l.n > 0\nfunc (l *house) f() { l.front.Unlock(1) }\n", ""},
 		{"struct with an embedded mutex", "//schedtest:ensures l.n > 0\nfunc (l *held) f" + release, "ensures reads l.n after"},
 		{"embedded pointer to one", "//schedtest:ensures l.at > 0\nfunc (l *byEmbedded) f() { l.Lock(); l.Unlock() }\n", "ensures reads l.at after"},
 		{"pointer to one", "//schedtest:ensures l.n > 0\nfunc (l *cursor) g() { l.in.Lock(); l.in.Unlock() }\n", ""},
