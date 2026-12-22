@@ -154,7 +154,8 @@ func Lanes[Elem any](s *Scenario, first int, data []Elem) {}
 // InferLanes declares count interchangeable actors starting at first.
 // Each must run the same closure and index each captured slice directly
 // by its own zero-based loop variable. Checks and other actors must
-// preserve the symmetry. Use Lanes for fields and indirect indexing.
+// preserve the symmetry. For slices in struct fields, slices indexed in
+// called functions or an index that starts at first, use Lanes.
 func InferLanes(s *Scenario, first, count int) {}
 
 // Scratch marks the current elements of data as temporary during setup.
