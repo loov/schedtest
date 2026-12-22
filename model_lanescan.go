@@ -1307,8 +1307,8 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 			b.leave(ins, storedIndex, args...)
 			return b.clean
 		}
-		if added := b.copied(args[1]); !b.quiet {
-			f.object.store(-1, b.stored(added, nil, args[1], ins), ins)
+		if !b.quiet {
+			f.object.store(-1, b.stored(b.copied(args[1]), nil, args[1], ins), ins)
 		}
 		return b.fact(laneFact{object: f.object, offset: -1})
 	case "copy", "clear":
