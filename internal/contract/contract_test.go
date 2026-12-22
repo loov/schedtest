@@ -67,7 +67,12 @@ func use(f func()) {}
 // comment "saved" marks it, and want is part of the error for code where the
 // place depends on more than the code tells.
 func TestOldPlace(t *testing.T) {
-	for _, tt := range oldPlaces {
+	checkPlaces(t, decls, oldPlaces)
+}
+
+// checkPlaces rewrites the code of each test after decls.
+func checkPlaces(t *testing.T, decls string, tests []placeTest) {
+	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			code := decls + tt.code
 			out, err := rewrite(t, "", code)
@@ -300,8 +305,11 @@ func lineOf(text, part string) int {
 	return strings.Count(before, "\n") + 1
 }
 
+// placeTest is a case of TestOldPlace.
+type placeTest struct{ name, code, want string }
+
 // oldPlaces are the cases of TestOldPlace.
-var oldPlaces = []struct{ name, code, want string }{
+var oldPlaces = []placeTest{
 	{name: "entry", code: `
 func f(q *queue) { // saved
 	q.n++
