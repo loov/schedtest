@@ -67,55 +67,94 @@ func observer[S, R any](f, original func(S) R, view func(*S) R) func(*S) R {
 	return func(s *S) R { return f(*s) }
 }
 
+// hookUse says what relies on a field of Machine.
+type hookUse uint8
+
+const (
+	inWalk     hookUse = 1 << iota // the lane walk, which would ignore a change
+	inEntry                        // the proof behind ReductionEntry
+	inRecord                       // the recorded accesses of ReductionPartialOrder
+	inPlan                         // Plan.Replay calls it, or gets the same from Setup
+	notInPlan                      // Plan.Replay refuses a plan that sets it
+	searchOnly                     // only the search or the report of a failure uses it
+)
+
+// machineHooks has a row for each exported field of Machine. A shortcut
+// that replaces the machine or a callback is off if the caller changed a
+// field that it relies on.
+var machineHooks = [...]struct {
+	name string
+	use  hookUse
+}{
+	{"Initial", inWalk | inEntry | inPlan},
+	{"Actors", inWalk | inEntry | inPlan},
+	{"Offer", inWalk | inEntry | inRecord | inPlan},
+	{"Resume", inWalk | inEntry | inRecord | inPlan},
+	// A replacement Check can observe actor positions directly.
+	{"Check", inWalk | inEntry | inPlan},
+	// Explore refuses a reduction with CheckTransition, Eventually or
+	// Responses, so ReductionEntry does not rely on them.
+	{"CheckTransition", inWalk | inPlan},
+	// ReductionEntry keeps every terminal state, so Terminal sees the same
+	// states. Verify relies on that.
+	{"Terminal", inWalk | inPlan},
+	{"Eventually", inWalk | inPlan},
+	{"Responses", inWalk | notInPlan},
+	{"Delay", inWalk | inEntry | inPlan},
+	{"ClockAccess", inWalk | searchOnly},
+	// The replay of a failure uses the machine of the caller, so the walk
+	// does not need Site, Changes and History.
+	{"Site", searchOnly},
+	{"StorageBytes", inWalk | searchOnly},
+	{"Changes", searchOnly},
+	{"History", searchOnly},
+	// Canonical only applies with symmetry, which ReductionEntry refuses.
+	{"Canonical", inWalk | searchOnly},
+	{"Unstarted", inWalk | searchOnly},
+	{"Representative", inWalk | searchOnly},
+	{"Access", inWalk | inRecord | searchOnly},
+	{"Mutation", inWalk | searchOnly},
+	{"CompiledBlocks", inWalk | searchOnly},
+}
+
+// unchanged reports whether two machines agree in the fields with the given
+// use.
+func (m *Machine[Snapshot]) unchanged(original *Machine[Snapshot], use hookUse) bool {
+	a, b := reflect.ValueOf(m).Elem(), reflect.ValueOf(original).Elem()
+	for _, row := range machineHooks {
+		if row.use&use != 0 && !sameField(a.FieldByName(row.name), b.FieldByName(row.name)) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameField compares functions as closures, see observer, slices by their
+// backing array and length, and maps by identity.
+func sameField(f, g reflect.Value) bool {
+	switch f.Kind() {
+	case reflect.Func:
+		return reflect.ValueOf(f.Interface()) == reflect.ValueOf(g.Interface())
+	case reflect.Slice:
+		return f.Len() == g.Len() && f.UnsafePointer() == g.UnsafePointer()
+	case reflect.Map:
+		return f.UnsafePointer() == g.UnsafePointer()
+	}
+	// A value that cannot be compared, such as a struct holding a slice,
+	// counts as changed.
+	return f.Comparable() && g.Comparable() && f.Equal(g)
+}
+
 // bindSymmetricWalk supplies a fresh machine for symmetry searches.
 // Its states only need to survive until DFS returns to their parent.
 // Canonical keys must remain valid for the entire walk. Replays, graph
-// recording and verification always use the original machine. A caller
-// that changes an exported field after binding gets its own machine back,
-// since the fresh walk would ignore the change. The fields that only
-// describe a failure do not matter, because its replay uses the original.
+// recording and verification always use the original machine.
 func (m *Machine[Snapshot]) bindSymmetricWalk(newWalk func() Machine[Snapshot]) {
 	original := *m
 	m.walkFactory = func(current Machine[Snapshot]) Machine[Snapshot] {
-		o := original
-		o.Site, o.Changes, o.History = current.Site, current.Changes, current.History
-		if !sameExported(current, o) {
+		if !current.unchanged(&original, inWalk) {
 			return current
 		}
 		return newWalk()
 	}
-}
-
-// sameExported reports whether two structs hold the same exported fields.
-// Functions compare as closures, see observer, slices by their backing
-// array and length, and maps by identity.
-func sameExported(a, b any) bool {
-	x, y := reflect.ValueOf(a), reflect.ValueOf(b)
-	for i := range x.NumField() {
-		if !x.Type().Field(i).IsExported() {
-			continue
-		}
-		f, g := x.Field(i), y.Field(i)
-		switch f.Kind() {
-		case reflect.Func:
-			if reflect.ValueOf(f.Interface()) != reflect.ValueOf(g.Interface()) {
-				return false
-			}
-		case reflect.Slice:
-			if f.Len() != g.Len() || f.UnsafePointer() != g.UnsafePointer() {
-				return false
-			}
-		case reflect.Map:
-			if f.UnsafePointer() != g.UnsafePointer() {
-				return false
-			}
-		default:
-			// A value that cannot be compared, such as a struct holding
-			// a slice, counts as changed.
-			if !f.Comparable() || !g.Comparable() || !f.Equal(g) {
-				return false
-			}
-		}
-	}
-	return true
 }

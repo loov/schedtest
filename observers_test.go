@@ -1,6 +1,8 @@
 package schedtest
 
 import (
+	"math/bits"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -55,7 +57,7 @@ func TestObserverOverrides(t *testing.T) {
 }
 
 // TestSymmetricWalkOverrides returns the caller's machine when it changed
-// any exported field that a search reads, including Access and Mutation.
+// a field that the walk relies on, including Access and Mutation.
 func TestSymmetricWalkOverrides(t *testing.T) {
 	m := Machine[int]{Actors: 2, Offer: func(int, int) (string, int) { return "", 0 }}
 	m.bindSymmetricWalk(func() Machine[int] { return Machine[int]{Actors: 99} })
@@ -87,24 +89,43 @@ func TestSymmetricWalkOverrides(t *testing.T) {
 	}
 }
 
-// TestSameExportedKinds compares fields of every kind without panicking, so
-// a new Machine field cannot break the symmetric walk. Maps compare by
-// identity, and values that cannot be compared count as changed.
-func TestSameExportedKinds(t *testing.T) {
-	type fields struct {
-		Map    map[int]int
-		Nested struct{ S []int }
-		Any    any
+// TestSameField compares fields of every kind without panicking. Maps
+// compare by identity, and values that cannot be compared count as changed.
+func TestSameField(t *testing.T) {
+	type nested struct{ S []int }
+	same := func(a, b any) bool {
+		return sameField(reflect.ValueOf(&a).Elem().Elem(), reflect.ValueOf(&b).Elem().Elem())
 	}
-	a := fields{Map: map[int]int{}, Any: []int{}}
-	if sameExported(a, a) {
+	if n := (nested{[]int{1}}); same(n, n) {
 		t.Error("uncomparable fields compare equal")
 	}
-	type maps struct{ Map map[int]int }
-	if !sameExported(maps{a.Map}, maps{a.Map}) {
+	a, b := map[int]int{}, map[int]int{}
+	if !same(a, a) {
 		t.Error("a map differs from itself")
 	}
-	if sameExported(maps{a.Map}, maps{map[int]int{}}) {
+	if same(a, b) {
 		t.Error("different maps compare equal")
+	}
+}
+
+// TestMachineHooks checks that every exported field of Machine has a row
+// that says which shortcuts rely on it and what Plan.Replay does with it.
+func TestMachineHooks(t *testing.T) {
+	rows := map[string]hookUse{}
+	for _, row := range machineHooks {
+		rows[row.name] = row.use
+	}
+	fields := 0
+	for f := range reflect.TypeFor[Machine[int]]().Fields() {
+		if !f.IsExported() {
+			continue
+		}
+		fields++
+		if use := rows[f.Name] & (inPlan | notInPlan | searchOnly); bits.OnesCount8(uint8(use)) != 1 {
+			t.Errorf("%s needs one of inPlan, notInPlan and searchOnly, got %b", f.Name, use)
+		}
+	}
+	if fields != len(rows) || len(rows) != len(machineHooks) {
+		t.Errorf("%d fields and %d rows", fields, len(machineHooks))
 	}
 }
