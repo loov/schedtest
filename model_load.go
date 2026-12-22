@@ -27,6 +27,7 @@ type loader struct {
 	xtest             bool
 	prog              *ssa.Program
 	exports           types.Importer
+	sizes             types.Sizes // of the platform that build selects
 	local             map[string]*ssa.Package
 }
 
@@ -55,6 +56,10 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 		l.module = meta.Module.Path
 	}
 	l.xtest = len(paths) > 0 && slices.Contains(meta.XTestGoFiles, filepath.Base(paths[0]))
+	var err error
+	if l.sizes, err = l.build.Sizes(l.dir); err != nil {
+		return nil, err
+	}
 	root, err := l.check("", paths, meta.Module)
 	if err != nil {
 		return nil, err
@@ -300,7 +305,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		}
 		l.exports = l.build.Importer(l.dir, fs, files)
 	}
-	cfg := types.Config{Importer: l, Sizes: gcSizes}
+	cfg := types.Config{Importer: l, Sizes: l.sizes}
 	if module != nil && module.GoVersion != "" {
 		cfg.GoVersion = "go" + module.GoVersion
 	}
