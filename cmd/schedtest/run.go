@@ -119,22 +119,8 @@ func checkRun(mode, target string, c config) error {
 	if c.compiled && !c.overlay {
 		return usageError("-compiled requires -overlay")
 	}
-	for _, arg := range c.goTest {
-		if !strings.HasPrefix(arg, "-") {
-			continue
-		}
-		name, _, _ := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		// go test also accepts the names that the test binary uses.
-		switch name = strings.TrimPrefix(name, "test."); {
-		case name == "args":
-			return usageError("schedtest %s: -args after -- would hide the package from go test; pass test binary flags directly", mode)
-		case name == "overlay" && c.overlay:
-			return usageError("schedtest %s: -overlay after -- would replace the generated overlay; add -overlay=false before --", mode)
-		case name == "run" && c.filter != "":
-			return usageError("schedtest %s: -run after -- would replace the pattern %s", mode, c.filter)
-		case name == "cpuprofile" && mode == "profile":
-			return usageError("schedtest profile: -cpuprofile after -- would hide the profile; use -cpu before --")
-		}
+	if err := checkFlags(mode, c); err != nil {
+		return err
 	}
 	if mode == "profile" && strings.Contains(target, "...") {
 		return usageError("profiling requires one package")
@@ -170,7 +156,7 @@ func untilStopped() (context.Context, context.CancelFunc) {
 }
 
 // summarize prints the top of a CPU profile. It is an error if go test wrote
-// none, as after a failed build or with -c.
+// none, as after a failed build.
 func summarize(ctx context.Context, binary, profile string) error {
 	if _, err := os.Stat(profile); err != nil {
 		return fmt.Errorf("go test wrote no CPU profile: %w", err)
@@ -219,43 +205,6 @@ func finish(records []command.Record, replay *command.Record, out string, result
 		fmt.Println("Reproduced", f.Test, f.Schedule)
 	}
 	return result
-}
-
-// packageFlags names the go test flags that change which files or export
-// data belong to a package. The value tells whether the flag needs one.
-var packageFlags = map[string]bool{
-	"tags": true, "mod": true, "modfile": true, "overlay": true, "compiler": true, "installsuffix": true, "pkgdir": true,
-	"race": false, "msan": false, "asan": false,
-}
-
-// buildFlags picks the flags for go list from the arguments for go test, so
-// both see the same files. go list also runs in other directories, so file
-// names become absolute.
-func buildFlags(args []string) []string {
-	var flags []string
-	for i := 0; i < len(args); i++ {
-		name, ok := strings.CutPrefix(args[i], "-")
-		name, value, joined := strings.Cut(strings.TrimPrefix(name, "-"), "=")
-		takesValue, known := packageFlags[name]
-		if !ok || !known {
-			continue
-		}
-		if !takesValue {
-			flags = append(flags, args[i])
-			continue
-		}
-		if !joined && i+1 < len(args) {
-			i++
-			value = args[i]
-		}
-		if value != "" && (name == "modfile" || name == "overlay" || name == "pkgdir") {
-			if path, err := filepath.Abs(value); err == nil {
-				value = path
-			}
-		}
-		flags = append(flags, "-"+name+"="+value)
-	}
-	return flags
 }
 
 // fresh reports an error unless path is empty or names no file yet.
