@@ -443,8 +443,13 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 	if doc == nil {
 		return nil
 	}
-	first, _ := utf8.DecodeRuneInString(ts.Name.Name)
-	recv := string(unicode.ToLower(first))
+	// A name without a letter, such as _9, leaves no name for the receiver.
+	letter := strings.IndexFunc(ts.Name.Name, unicode.IsLetter)
+	recv := "_"
+	if letter >= 0 {
+		first, _ := utf8.DecodeRuneInString(ts.Name.Name[letter:])
+		recv = string(unicode.ToLower(first))
+	}
 	var body strings.Builder
 	for _, cm := range doc.List {
 		if kind(cm) != "invariant" {
@@ -454,8 +459,12 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		if ts.TypeParams != nil {
 			return fmt.Errorf("%s: invariants of generic types are not supported yet", r.fs.Position(cm.Slash))
 		}
-		stmt, _, err := r.check(cm, "invariant", ts.Name.Name, scope{ts.Pos(), recv, "(*" + ts.Name.Name + ")(nil)"}, nil)
+		in := scope{ts.Pos(), recv, "(*" + ts.Name.Name + ")(nil)"}
+		stmt, parsed, err := r.check(cm, "invariant", ts.Name.Name, in, nil)
 		if err != nil {
+			return err
+		}
+		if err := r.hidden(cm, parsed, in, ts.Name.Name); err != nil {
 			return err
 		}
 		if strings.Contains(stmt, "schedtest_Held(") || strings.Contains(stmt, "schedtest_RHeld(") {
@@ -467,6 +476,39 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		fmt.Fprintf(&r.appended, "\nfunc (%s *%s) %s() {\n\t%s\n}\n", recv, ts.Name.Name, InvariantMethod, body.String())
 	}
 	return nil
+}
+
+// hidden rejects the invariant x in cm when it is valid only without its
+// receiver, which hides something of the package with the same name. The
+// check after the rewrite would not say so.
+func (r *fileContracts) hidden(cm *ast.Comment, x ast.Expr, in scope, name string) error {
+	_, obj := r.pkg.Scope().Innermost(in.pos).LookupParent(in.recv, in.pos)
+	if obj == nil {
+		return nil
+	}
+	_, text, _ := gosource.Directive(cm.Text)
+	start := cm.Slash + token.Pos(strings.LastIndex(cm.Text, text))
+	text = text[:x.End()-1]
+	lit := fmt.Sprintf("func(%s *%s) bool { return %s }", in.recv, name, r.plain(text, in))
+	_, err := types.Eval(token.NewFileSet(), r.pkg, in.pos, lit)
+	if err == nil {
+		return nil
+	}
+	lit = fmt.Sprintf("func() bool { return %s }", r.plain(text, scope{pos: in.pos}))
+	if _, other := types.Eval(token.NewFileSet(), r.pkg, in.pos, lit); other != nil {
+		return nil
+	}
+	for id := range names(x) {
+		if id.Name == in.recv {
+			start += id.Pos() - 1
+			break
+		}
+	}
+	msg := err.Error()
+	if te, ok := errors.AsType[types.Error](err); ok {
+		msg = te.Msg
+	}
+	return fmt.Errorf("%s: invariant: %s, because the receiver %s hides %s", r.fs.Position(start), msg, in.recv, types.ObjectString(obj, types.RelativeTo(r.pkg)))
 }
 
 // assert replaces an assert comment with its check.

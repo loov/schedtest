@@ -527,12 +527,19 @@ func TestDirectiveText(t *testing.T) {
 	})
 }
 
-// TestInvariantReceiver names the receiver of a type whose first letter
-// takes two bytes.
+// TestInvariantReceiver names the receiver of a type after its first
+// letter, also one that takes two bytes or follows an underscore.
 func TestInvariantReceiver(t *testing.T) {
 	const slashes = "//"
 	checkLoad(t, []struct{ code, want string }{
 		{slashes + "schedtest:invariant ü.n >= 0\ntype Ünit struct{ n int }\n", ""},
+		{slashes + "schedtest:invariant y.n >= 0\ntype _yield struct{ n int }\n", ""},
+		{slashes + "schedtest:invariant true\ntype _9 struct{ n int }\n", ""},
+		{"func z() int { return 1 }\n\n" + slashes + "schedtest:invariant z() == 1\ntype Zcount struct{ n int }\n", "because the receiver z hides func z() int"},
+		{"func z() int { return 1 }\n\n" + slashes + "schedtest:invariant z() == 1\ntype Zcount struct{ n int }\n", ":23: invariant: invalid operation"},
+		{"var z = 1\n\ntype zpos struct{ x, y int }\n\n" + slashes + "schedtest:invariant z.at != (zpos{1, 2})\ntype Zspot struct{ at zpos }\n\nvar _ = z\n", ""},
+		{"var z = 1\n\n" + slashes + "schedtest:invariant z.at >= 0 && z.typo > 0\ntype Ztypo struct{ at int }\n\nvar _ = z\n", ":38: z.typo undefined (type *Ztypo has no field or method typo)"},
+		{"var w = 1\n\n" + slashes + "schedtest:invariant !w.mu.Locked() || w.n >= 0\ntype Wcount struct {\n\tmu sync.Mutex\n\tn  int\n}\n", ""},
 	})
 }
 
