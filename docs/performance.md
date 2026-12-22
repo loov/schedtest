@@ -179,7 +179,8 @@ No states merge for code that reads all slots at once, such as
 `copy`, `append` or an assignment that writes several slots. `clear(slots)`
 and `slots = [3]slot{}` are fine. Appending to a shared slice with the
 element type of the slots stops the merging too, since the scan does not
-know that the slice is another one.
+know that the slice is another one. A copy of a struct that holds the slots
+reads all of them, also through a pointer, as in `t := *table.Load()`.
 
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
 workers and for the uses of the index described above.

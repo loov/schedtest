@@ -59,7 +59,7 @@ func (c *laneScan) startVisits() {
 		if set == 0 {
 			continue
 		}
-		if typ := c.elementType(int64(addr)); typ == nil {
+		if typ := c.laneType(int64(addr)); typ == nil {
 			c.laneObjects = true
 		} else if !slices.Contains(c.laneTypes, typ) {
 			c.laneTypes = append(c.laneTypes, typ)
@@ -199,22 +199,37 @@ func (c *laneScan) outlives(f *laneFact, ins ssa.Instruction) {
 	}
 }
 
-// elementType returns the element type of the setup object at addr.
-func (c *laneScan) elementType(addr int64) types.Type {
+// laneType returns the type of the variable at addr that belongs to one lane, or
+// nil for a channel, a map or the like. Lanes can lie in an array inside a
+// larger variable.
+func (c *laneScan) laneType(addr int64) types.Type {
 	i := c.objectAt(addr)
 	if i < 0 {
 		return nil
 	}
-	typ := c.image.objects[i].elem
+	at, typ := c.image.objects[i].base, c.image.objects[i].elem
+	if _, ok := typ.(*backing); ok {
+		return nil
+	}
 	for {
-		if _, ok := typ.(*backing); ok {
-			return nil
-		}
-		a, ok := typ.Underlying().(*types.Array)
-		if !ok || special(typ) != "" {
+		size := width(typ)
+		at += (addr - at) / size * size // the element of a slice or an array
+		if special(typ) != "" {
 			return c.canonical(typ)
 		}
-		typ = a.Elem()
+		if a, ok := typ.Underlying().(*types.Array); ok {
+			typ = a.Elem()
+			continue
+		}
+		record, ok := typ.Underlying().(*types.Struct)
+		if set := c.names(at, size); !ok || set&(set-1) == 0 {
+			return c.canonical(typ)
+		}
+		k := record.NumFields() - 1
+		for at+offset(record, k) > addr {
+			k--
+		}
+		at, typ = at+offset(record, k), record.Field(k).Type()
 	}
 }
 
@@ -837,8 +852,8 @@ func (b *laneBody) visitLoad(x *ssa.UnOp, f *laneFact) bool {
 			}
 		}
 	case b.path(x.X) == nil:
-		if b.hides(x.Type()) {
-			return true // possibly a word that setup filled
+		if b.hides(x.Type()) || b.arrays(x.Type(), b.isLane) {
+			return true // possibly a word that setup filled, or all lanes
 		}
 	}
 	return ptr.fixed || f.fixed
