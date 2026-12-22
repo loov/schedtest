@@ -55,7 +55,8 @@ An expression is type-checked in the scope of what it is attached to.
 `requires` and `ensures` see the receiver, the parameters, the named
 results and the package. `assert` sees the variables in scope at its
 line. `invariant` sees a receiver named after the first letter of the
-type, lowercased, and the package.
+type, lowercased, and the package. The receiver hides a package-level
+name spelled the same.
 
 In `ensures`, a parameter means its value at entry and a result means
 its final value. A contract that mentions a result needs a named
