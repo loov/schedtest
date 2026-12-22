@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math/rand/v2"
@@ -84,8 +85,8 @@ type actorRange struct{ first, count int }
 //
 // With a limit it stops after that many pairs for each swap. It then takes the
 // pairs in a random order, so that they do not all lie on one path, and also
-// compares what the checks say.
-func (m Machine[Snapshot]) verifyExchange(limit int, deadline time.Time) (map[Snapshot]Snapshot, error) {
+// compares what the checks say. The error of stop, if not nil, ends it before.
+func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Snapshot]Snapshot, error) {
 	random := rand.New(rand.NewPCG(1, 2))
 	parent := make(map[Snapshot]Snapshot)
 	find := func(s Snapshot) Snapshot {
@@ -106,8 +107,11 @@ func (m Machine[Snapshot]) verifyExchange(limit int, deadline time.Time) (map[Sn
 			pairs := map[Snapshot]Snapshot{}
 			// An explicit stack keeps deep state spaces off the call stack.
 			stack := []pair{{m.Initial, m.Initial}}
-			for len(stack) > 0 && (limit == 0 || len(pairs) < limit && !past(deadline)) {
+			for len(stack) > 0 && (limit == 0 || len(pairs) < limit) {
 				if limit > 0 {
+					if err := stop(); err != nil {
+						return nil, err
+					}
 					i, last := random.IntN(len(stack)), len(stack)-1
 					stack[i], stack[last] = stack[last], stack[i]
 				}
@@ -173,8 +177,6 @@ func (m Machine[Snapshot]) verifyExchange(limit int, deadline time.Time) (map[Sn
 	return parent, nil
 }
 
-func past(deadline time.Time) bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
-
 // stateError returns what the checks say about one state.
 func (m *Machine[Snapshot]) stateError(s Snapshot) error {
 	if m.Check != nil {
@@ -205,8 +207,9 @@ func (m *Machine[Snapshot]) untestable() string {
 }
 
 // withoutSymmetry repeats a search that did the work in done. Both together
-// keep to the limits of the options.
-func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done Stats, why string) (Stats, error) {
+// keep to the limits of the options. If the first one used them up, it returns
+// done as an incomplete search and false.
+func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done Stats, why string) (st Stats, repeated bool, err error) {
 	o.Symmetry, o.Auto = false, false
 	if m.validate(o) != nil {
 		o.Reduction = ReductionNone // such as Access for more than 64 actors
@@ -223,13 +226,13 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 	if !left {
 		done.Complete, done.BoundComplete = false, false
 		done.SymmetryDropped = why
-		return done, nil
+		return done, false, nil
 	}
-	st, err := m.Explore(o)
+	st, err = m.Explore(o)
 	st.Runs += done.Runs
 	st.Steps += done.Steps
 	st.SymmetryDropped = why
-	return st, err
+	return st, true, err
 }
 
 // sampleSymmetry tests the symmetry that the caller of a hand-written machine
@@ -237,26 +240,36 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 // rename the actors of such a state, so it walks part of the graph without any
 // reduction and compares each state with the first one that has its key. It
 // takes about as many states as the search, and at least symcheck.States. It
-// returns the difference or an empty string.
-func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time) (why string) {
+// returns the difference as an asymmetry. A test that the deadline cuts says
+// nothing about the rest, so that is an asymmetry too. The states of the test
+// count toward maxBytes.
+func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxBytes int64) (err error) {
 	if symcheck.States <= 0 {
-		return ""
+		return nil
 	}
 	limit := max(states, symcheck.States)
-	var err error
 	defer func() {
-		if err != nil {
-			why = err.Error()
+		if err != nil && err != ErrStorageLimit {
+			err = &asymmetry{err.Error()}
 		}
 	}()
 	defer catchPanic(&err)
+	stop := func() error {
+		if !deadline.IsZero() && !time.Now().Before(deadline) {
+			return errors.New("the time limit ended the test of the symmetry")
+		}
+		if maxBytes > 0 && m.StorageBytes() > maxBytes {
+			return ErrStorageLimit
+		}
+		return nil
+	}
 	if len(m.exchange) > 0 {
 		swaps := 0
 		for _, g := range m.exchange {
 			swaps += g.count - 1
 		}
-		if _, err = m.verifyExchange(max(limit/swaps, symcheck.States), deadline); err != nil {
-			return ""
+		if _, err := m.verifyExchange(max(limit/swaps, symcheck.States), stop); err != nil {
+			return err
 		}
 	}
 	// after lists the successors of s, and the keys of those that the search
@@ -282,30 +295,33 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time) (why s
 	seen := map[Snapshot]bool{m.Initial: true}
 	open := []Snapshot{m.Initial}
 	random := rand.New(rand.NewPCG(1, 2))
-	for n := 0; n < limit && len(open) > 0 && !past(deadline); n++ {
+	for n := 0; n < limit && len(open) > 0; n++ {
+		if err := stop(); err != nil {
+			return err
+		}
 		i, last := random.IntN(len(open)), len(open)-1
 		s := open[i]
 		open[i], open = open[last], open[:last]
 		if s != m.Initial {
 			if failure := m.stateError(s); failure != nil {
-				return "a state that the search left out fails: " + failure.Error()
+				return fmt.Errorf("a state that the search left out fails: %s", failure)
 			}
 		}
 		next, followed, all := after(s)
 		// Interchangeable holds actors back whose steps come later, which
 		// verifyExchange covers.
 		if len(m.exchange) == 0 && !maps.Equal(followed, all) {
-			return "Representative leaves out a step that no other actor stands for"
+			return errors.New("Representative leaves out a step that no other actor stands for")
 		}
 		key := m.Canonical(s)
 		if was, ok := first[key]; !ok {
 			first[key] = s
 		} else {
 			if _, _, before := after(was); !maps.Equal(before, all) {
-				return "states with one canonical key lead to different states"
+				return errors.New("states with one canonical key lead to different states")
 			}
 			if m.Delay != nil && m.Delay(was) != m.Delay(s) {
-				return "states with one canonical key have different clock steps"
+				return errors.New("states with one canonical key have different clock steps")
 			}
 		}
 		for _, n := range next {
@@ -315,5 +331,5 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time) (why s
 			}
 		}
 	}
-	return ""
+	return nil
 }

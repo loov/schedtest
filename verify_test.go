@@ -6,7 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 )
 
 // TestVerifyReductions catches a missing dependency between actors that
@@ -304,7 +303,7 @@ func TestVerifySwaps(t *testing.T) {
 		if _, err := probe.Explore(Options{}); err != nil {
 			t.Fatal(kind, err)
 		}
-		classes, err := m.verifyExchange(0, time.Time{})
+		classes, err := m.verifyExchange(0, nil)
 		if err != nil {
 			t.Fatal(kind, err)
 		}

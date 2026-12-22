@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -336,6 +337,63 @@ func TestSymmetrySampleSize(t *testing.T) {
 		m.untested = false
 		if st, err := m.Explore(mode); err == nil {
 			t.Errorf("%+v passes: %+v", mode, st)
+		}
+	}
+}
+
+// TestSymmetryCut ends the test of a hand-written machine by each limit of the
+// search. The result may not count as complete then, and it has to tell why. No
+// time limit goes with Workers.
+func TestSymmetryCut(t *testing.T) {
+	exchanged := swappedMachine().Interchangeable(0, 2)
+	unordered := swappedMachine()
+	unordered.Canonical = func(s swapped) swapped { s.Order = 0; return s }
+	for name, m := range map[string]Machine[swapped]{"Interchangeable": exchanged, "Canonical": unordered} {
+		for _, mode := range []Options{{}, {Reduction: ReductionDPOR}, {Compact: true}} {
+			mode.Symmetry = true
+			var steps, search atomic.Int64
+			var late time.Time
+			resume := m.Resume
+			m := m
+			m.Check = nil // it would fail, which ends the search before the test
+			m.Resume = func(s swapped, c Choice) swapped {
+				if steps.Add(1) > search.Load() {
+					time.Sleep(time.Until(late))
+				}
+				return resume(s, c)
+			}
+			m.StorageBytes = func() int64 {
+				if n := search.Load(); n > 0 && steps.Load() > n {
+					return 100
+				}
+				return 1
+			}
+			m.untested = true
+			full, err := m.Explore(mode)
+			if err != nil || !full.Complete {
+				t.Fatal(full, err)
+			}
+			// The mutation plan of Compact does not call Resume.
+			search.Store(max(steps.Swap(0), 1))
+			m.untested = false
+			reports := 0
+			mode.Storage = func(StorageStats) { reports++ }
+
+			mode.TimeLimit = 100 * time.Millisecond
+			late = time.Now().Add(mode.TimeLimit)
+			st, err := m.Explore(mode)
+			if err != nil || st.Complete || st.BoundComplete || !strings.Contains(st.SymmetryDropped, "the time limit ended") || st.States != full.States || reports != 1 {
+				t.Errorf("%s %+v: %+v %v, %d reports", name, mode, st, err, reports)
+			}
+
+			if !mode.Compact {
+				mode.TimeLimit, mode.MaxBytes, late, reports = 0, 10, time.Time{}, 0
+				steps.Store(0)
+				st, err = m.Explore(mode)
+				if err != ErrStorageLimit || st.Complete || reports != 1 {
+					t.Errorf("%s %+v: %+v %v, %d reports", name, mode, st, err, reports)
+				}
+			}
 		}
 	}
 }
