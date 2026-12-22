@@ -524,7 +524,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 	steady := !varies && !l.decided(ins.Block(), nil)
 	switch x := ins.(type) {
 	case *ssa.Store:
-		return steady || l.local(x.Addr) != nil || slices.Contains(l.stores, x)
+		return steady || !l.failing[ins] && (l.local(x.Addr) != nil || slices.Contains(l.stores, x))
 	case *ssa.If:
 		return !varies || x.Block() == l.test || l.folds[x]
 	case *ssa.IndexAddr:
@@ -532,6 +532,9 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 		_, array := x.X.Type().Underlying().(*types.Pointer)
 		return l.selects(x) && !l.varies[x.X] || constant && array || steady && !early
 	case *ssa.UnOp:
+		if l.failing[ins] && (!steady || early) {
+			return false // the pointer can be nil
+		}
 		if x.Op != token.MUL || l.local(x.X) != nil || l.memory(x.X) || l.inLoop(x.X) {
 			return true
 		}
@@ -550,7 +553,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 			return !l.acting[ins]
 		}
 		fn, _ := l.callee(&x.Call)
-		return !l.acting[ins] && (l.pure(intrinsic(fn)) || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
+		return !l.acting[ins] && (l.pure(intrinsic(fn)) && !l.failing[ins] || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
 	case *ssa.Range, *ssa.Next:
 		return false
 	}

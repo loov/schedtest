@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -583,7 +584,7 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 		return nil // a phi before the code that computes its edges
 	}
 	next := *f
-	acts, fails := false, false
+	acts, fails := false, b.panics(ins)
 	for _, x := range operandsOf(ins) {
 		o := b.value(x)
 		next.fixed = next.fixed || o.fixed || b.named(o)
@@ -641,8 +642,6 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 		acts = x.Op == token.ARROW
 	case *ssa.BinOp:
 		next.fixed = b.visitBinOp(x)
-		_, constant := x.Y.(*ssa.Const)
-		fails = (x.Op == token.QUO || x.Op == token.REM) && !constant
 	case *ssa.MakeInterface:
 		next.own = b.ownPointer(x.X)
 		next.view = b.value(x.X).view
@@ -656,14 +655,9 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 	case ssa.CallInstruction:
 		next.fixed, acts, fails = b.visitCall(x, f.fixed, &next)
 	case *ssa.Panic:
-		fails = true
 		b.reads = b.reads || !b.quiet && b.tells(b.value(x.X)) // see recovers
-	case *ssa.TypeAssert:
-		fails = !x.CommaOk
 	case *ssa.Index:
-		next.fixed, fails = next.fixed || b.tells(b.value(x.X)), true
-	case *ssa.Slice, *ssa.MakeSlice:
-		fails = true
+		next.fixed = next.fixed || b.tells(b.value(x.X))
 	case *ssa.Send, *ssa.Select, *ssa.RunDefers:
 		acts = true
 	}
@@ -732,8 +726,6 @@ func (b *laneBody) breaks(ins ssa.Instruction, fails bool) bool {
 		return unknown(x.Addr)
 	case *ssa.UnOp:
 		return x.Op == token.MUL && unknown(x.X)
-	case *ssa.BinOp:
-		fails = fails || x.Op == token.SHL || x.Op == token.SHR
 	case *ssa.Panic:
 		return false
 	case ssa.CallInstruction:
@@ -1096,24 +1088,177 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 	case (name == "errors.As" || name == "libmodel.assignError") && len(b.hiddenTypes) > 0:
 		b.visits(position(x)) // it can fill a variable with a reference that setup left in an error
 		return true, true, true
-	case name != "" && !unordered(name) && slices.ContainsFunc(com.Args, func(v ssa.Value) bool { return b.ordered(b.value(v)) }):
+	case name != "" && !b.unordered(name) && slices.ContainsFunc(com.Args, func(v ssa.Value) bool { return b.ordered(b.value(v)) }):
 		if !b.pure(name) {
 			b.visits(position(x))
 		}
 		return true, !b.pure(name), true
 	case b.pure(name):
-		return all, false, false
+		return all, false, b.panics(x)
 	case name != "" || fn == nil || len(fn.Blocks) == 0:
 		return all, true, true
 	}
-	return returned, b.acting[x], b.failing[x]
+	return returned, b.acting[x], b.failing[x] || b.value(com.Value).maybe
 }
 
 // unordered reports whether the result and the effect of a modeled operation do
 // not depend on the order of what its arguments lead to. An atomic only keeps a
-// reference.
-func unordered(name string) bool {
-	return name == "slices.Contains" || strings.HasPrefix(name, "atomic.")
+// reference. A comparison that panics can depend on what comes before it.
+func (c *laneScan) unordered(name string) bool {
+	return name == "slices.Contains" && c.comparable(anything) || strings.HasPrefix(name, "atomic.")
+}
+
+// anything is the type any.
+var anything = types.NewInterfaceType(nil, nil)
+
+// comparable reports whether no comparison of two values of type t can panic,
+// since the program puts nothing in an interface there that Go cannot compare.
+func (c *laneScan) comparable(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		if !slices.ContainsFunc(c.tables, func(d dispatch) bool { return !types.Comparable(d.typ) }) {
+			return true
+		}
+		return !slices.ContainsFunc(c.tables, func(d dispatch) bool {
+			_, record := d.typ.Underlying().(*types.Struct)
+			_, array := d.typ.Underlying().(*types.Array)
+			// A struct or an array can hold an interface again.
+			return types.Implements(d.typ, u) && (record || array || !types.Comparable(d.typ))
+		})
+	case *types.Struct:
+		for field := range u.Fields() {
+			if !c.comparable(field.Type()) {
+				return false
+			}
+		}
+	case *types.Array:
+		return c.comparable(u.Elem())
+	}
+	return true
+}
+
+// panics reports whether an instruction can panic. It lists those that cannot. A
+// call of a function in the program has instructions of its own.
+func (b *laneBody) panics(ins ssa.Instruction) bool {
+	// all reports whether every actor has a number that is fine.
+	all := func(x ssa.Value, fine func(n int64) bool) bool {
+		vals := b.value(x).vals
+		return vals != nil && !slices.ContainsFunc(vals, func(n int64) bool { return !fine(n) })
+	}
+	// valid reports whether a pointer is not nil.
+	valid := func(ptr ssa.Value) bool {
+		switch ptr.(type) {
+		case *ssa.Alloc, *ssa.FieldAddr, *ssa.FreeVar, *ssa.Global, *ssa.IndexAddr:
+			return true
+		}
+		f := b.value(ptr)
+		return b.path(ptr) != nil || !f.null && !f.maybe && (f.object != nil || f.vals != nil && !slices.Contains(f.vals, 0))
+	}
+	switch x := ins.(type) {
+	case *ssa.Alloc, *ssa.ChangeInterface, *ssa.ChangeType, *ssa.Convert, *ssa.DebugRef, *ssa.Extract, *ssa.Field, *ssa.If, *ssa.Jump,
+		*ssa.MakeClosure, *ssa.MakeInterface, *ssa.MakeMap, *ssa.Next, *ssa.Phi, *ssa.Range, *ssa.Return:
+		return false
+	case *ssa.FieldAddr:
+		return !valid(x.X)
+	case *ssa.Store:
+		return !valid(x.Addr)
+	case *ssa.UnOp:
+		return x.Op == token.ARROW || x.Op == token.MUL && !valid(x.X)
+	case *ssa.IndexAddr:
+		if b.path(x) != nil {
+			return false // a loop selects a lane
+		}
+		if a, ok := x.X.Type().Underlying().(*types.Pointer); ok {
+			n := a.Elem().Underlying().(*types.Array).Len()
+			return !valid(x.X) || !all(x.Index, func(i int64) bool { return i >= 0 && i < n }) && !ranges(x)
+		}
+		_, n := b.elements(x.X)
+		return (len(n) == 0 || !all(x.Index, func(i int64) bool { return i >= 0 && i < slices.Min(n) })) && !ranges(x)
+	case *ssa.BinOp:
+		switch x.Op {
+		case token.QUO, token.REM:
+			return !all(x.Y, func(n int64) bool { return n != 0 })
+		case token.SHL, token.SHR:
+			return !hasInfo(x.Y.Type(), types.IsUnsigned) && !all(x.Y, func(n int64) bool { return n >= 0 })
+		case token.EQL, token.NEQ:
+			return !b.value(x.X).null && !b.value(x.Y).null && !b.comparable(x.X.Type())
+		}
+		return false
+	case *ssa.Lookup:
+		m, ok := x.X.Type().Underlying().(*types.Map)
+		return !ok || !b.comparable(m.Key())
+	case *ssa.MakeChan:
+		return !all(x.Size, func(n int64) bool { return n >= 0 })
+	case *ssa.TypeAssert:
+		return !x.CommaOk
+	case *ssa.Call:
+		if fn, ok := x.Call.Value.(*ssa.Builtin); ok {
+			switch fn.Name() {
+			case "len", "cap", "min", "max", "recover":
+				return false
+			}
+			return true
+		}
+		fn, _ := b.callee(&x.Call)
+		name := intrinsic(fn)
+		if name == "slices.Contains" || name == "errors.Is" {
+			return !b.comparable(anything)
+		}
+		return !b.pure(name) || !total(name)
+	}
+	return true
+}
+
+// ranges reports whether x selects an element with the counter of a loop that
+// ends at the length of the same slice or array.
+func ranges(x *ssa.IndexAddr) bool {
+	next, ok := x.Index.(*ssa.BinOp)
+	if !ok || next.Op != token.ADD || !next.Block().Dominates(x.Block()) {
+		return false
+	}
+	counter, _ := next.X.(*ssa.Phi)
+	if counter == nil || !slices.ContainsFunc(counter.Edges, func(v ssa.Value) bool { return isNumber(v, -1) }) || !isNumber(next.Y, 1) ||
+		slices.ContainsFunc(counter.Edges, func(v ssa.Value) bool { return !isNumber(v, -1) && v != next }) {
+		return false
+	}
+	end, _ := next.Block().Instrs[len(next.Block().Instrs)-1].(*ssa.If)
+	if end == nil || len(next.Block().Succs) != 2 || !next.Block().Succs[0].Dominates(x.Block()) {
+		return false
+	}
+	cond, _ := end.Cond.(*ssa.BinOp)
+	if cond == nil || cond.Op != token.LSS || cond.X != next {
+		return false
+	}
+	if ptr, ok := x.X.Type().Underlying().(*types.Pointer); ok {
+		return isNumber(cond.Y, ptr.Elem().Underlying().(*types.Array).Len())
+	}
+	size, _ := cond.Y.(*ssa.Call)
+	if size == nil {
+		return false
+	}
+	fn, _ := size.Call.Value.(*ssa.Builtin)
+	return fn != nil && fn.Name() == "len" && size.Call.Args[0] == x.X
+}
+
+// isNumber reports whether v is a constant with the value n.
+func isNumber(v ssa.Value, n int64) bool {
+	x, ok := v.(*ssa.Const)
+	return ok && x.Value != nil && x.Value.Kind() == constant.Int && x.Int64() == n
+}
+
+// total reports whether a modeled call that only computes a value does so for all
+// arguments. TestTotal checks the names with tables.
+func total(name string) bool {
+	switch name {
+	case "strings.Repeat", "strings.Replace", "strings.ReplaceAll", "strings.Join":
+		return false // a negative count, or a result that is too long
+	case "errors.New", "fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "strconv.Itoa", "strconv.FormatBool":
+		return true
+	}
+	if op, ok := strings.CutPrefix(name, "bits."); ok {
+		return !strings.HasPrefix(op, "Div") && !strings.HasPrefix(op, "Rem")
+	}
+	return strings.HasPrefix(name, "time.Time.") || strings.HasPrefix(name, "time.Duration.") || stringFunctions[name] != nil
 }
 
 func (c *laneScan) choiceID(key string) int {

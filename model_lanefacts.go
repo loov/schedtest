@@ -21,6 +21,7 @@ type laneFact struct {
 	leads bool // the address of a variable that holds an actor's index
 	null  bool // the nil constant
 	empty bool // that constant for a slice, which has a length
+	maybe bool // the value can be nil instead of what the rest tells
 	// object is what the value points to if the scanned code allocated it,
 	// and offset the word in it, or -1 for an unknown one.
 	object *laneObject
@@ -46,12 +47,12 @@ type laneFact struct {
 
 // factKey identifies the contents of a fact.
 type factKey struct {
-	index, leads, null, empty, fixed, place, view, own bool
-	object                                             *laneObject
-	offset                                             int64
-	fn                                                 *ssa.Function
-	choice                                             int
-	lists                                              string // vals, free and parts
+	index, leads, null, empty, maybe, fixed, place, view, own bool
+	object                                                    *laneObject
+	offset                                                    int64
+	fn                                                        *ssa.Function
+	choice                                                    int
+	lists                                                     string // vals, free and parts
 }
 
 type lanePart struct {
@@ -91,7 +92,7 @@ func (c *laneScan) fact(f laneFact) *laneFact {
 	for _, p := range f.parts {
 		lists = binary.AppendVarint(binary.AppendVarint(lists, p.at), int64(p.number()))
 	}
-	key := factKey{f.index, f.leads, f.null, f.empty, f.fixed, f.place, f.view, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
+	key := factKey{f.index, f.leads, f.null, f.empty, f.maybe, f.fixed, f.place, f.view, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
 	if old := c.facts[key]; old != nil {
 		return old
 	}
@@ -175,11 +176,11 @@ func (c *laneScan) join(a, b *laneFact) (*laneFact, bool) {
 		// Both lengths are possible.
 	case a.null && !b.index && !b.leads:
 		// Using a nil value panics, so only the other one matters.
-		return c.settled(b, a), true
+		return c.orNil(b, a), true
 	case b.null && !a.index && !a.leads:
-		return c.settled(a, b), true
+		return c.orNil(a, b), true
 	}
-	f := laneFact{index: a.index, leads: a.leads, place: a.place && b.place, view: a.view || b.view, own: a.own || b.own, choice: a.choice}
+	f := laneFact{index: a.index, leads: a.leads, place: a.place && b.place, view: a.view || b.view, own: a.own || b.own, choice: a.choice, maybe: a.maybe || b.maybe || a.null || b.null}
 	if a.index != b.index || a.leads != b.leads || (a.index || a.leads) && !slices.Equal(a.vals, b.vals) {
 		return c.fact(laneFact{index: true}), false
 	}
@@ -229,6 +230,13 @@ func (c *laneScan) join(a, b *laneFact) (*laneFact, bool) {
 func (c *laneScan) settled(f, other *laneFact) *laneFact {
 	next := *f
 	next.fixed = f.fixed || other.fixed
+	return c.fact(next)
+}
+
+// orNil returns f for a value that can also be nil.
+func (c *laneScan) orNil(f, null *laneFact) *laneFact {
+	next := *c.settled(f, null)
+	next.maybe = !f.null
 	return c.fact(next)
 }
 
