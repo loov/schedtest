@@ -611,7 +611,12 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 		text := ""
 		missing := ""
 		spelled := types.TypeString(t, r.qualifier(r.file, &missing))
-		if tv, err := types.Eval(r.fs, r.pkg, from, spelled); missing == "" && err == nil && tv.IsType() && types.Identical(tv.Type, t) {
+		declared := missing == ""
+		if declared {
+			tv, err := types.Eval(r.fs, r.pkg, from, spelled)
+			declared = err == nil && tv.IsType() && types.Identical(tv.Type, t)
+		}
+		if declared {
 			text = "var " + name + " " + spelled + "; if schedtest_contractBegin() { " + name + " = " + r.at(pos) + code + "; schedtest_contractEnd(true) };" + r.at(at0)
 		} else {
 			began := fmt.Sprintf("schedtest_began%d", r.olds)
