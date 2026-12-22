@@ -153,7 +153,7 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 // wrappers. It leaves plans to schedgen output under another name than
 // DefaultOutput and returns that name.
 func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, err error) {
-	var plans, state, conflict bool
+	var plans, state, conflict, stale bool
 	var encoders string // custom output from -state or -native
 	output := func(base string, data []byte) {
 		// These have functions only, while each actor has a frame type.
@@ -172,7 +172,9 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, e
 			return false, false, "", err
 		}
 		if bytes.HasPrefix(data, []byte(header)) {
-			if base != DefaultOutput {
+			if base == DefaultOutput {
+				stale = true
+			} else {
 				output(base, data)
 			}
 			continue
@@ -190,9 +192,10 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, e
 		state = state || s
 		native = native || n && test
 	}
-	// Output for another build keeps the package out of the overlay too.
+	// Output for another build keeps the package out of the overlay too,
+	// unless this build has a DefaultOutput, which can be out of date.
 	for _, base := range pkg.IgnoredGoFiles {
-		if base == DefaultOutput {
+		if base == DefaultOutput || stale {
 			continue
 		}
 		data, err := pkg.Build.ReadFile(filepath.Join(pkg.Dir, base))
