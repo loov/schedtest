@@ -236,7 +236,7 @@ func places(r *rand.Rand, steps []lockStep, entry int) map[int]bool {
 // but not for every program that has one place.
 func TestOldPlaceRandom(t *testing.T) {
 	const count = 4000
-	wrong, clear, placed := 0, 0, 0
+	wrong, single, placed := 0, 0, 0
 	for seed := range count {
 		g := &lockProgram{rand: rand.New(rand.NewPCG(uint64(seed), 1)), line: lineOf(lockDecls+"@", "@") - 1}
 		theme := pick(g.rand, lockThemes)
@@ -259,7 +259,7 @@ func TestOldPlaceRandom(t *testing.T) {
 		}
 		out, err := rewrite(t, "", code)
 		if len(lines) == 1 {
-			clear++
+			single++
 		}
 		if err != nil {
 			if !strings.Contains(err.Error(), ": old ") {
@@ -276,9 +276,9 @@ func TestOldPlaceRandom(t *testing.T) {
 			}
 		}
 	}
-	t.Logf("%d wrong places, %d of %d programs with one place loaded", wrong, placed, clear)
-	if placed*5 < clear*4 {
-		t.Errorf("only %d of %d programs with one place loaded", placed, clear)
+	t.Logf("%d wrong places, %d of %d programs with one place loaded", wrong, placed, single)
+	if placed*5 < single*4 {
+		t.Errorf("only %d of %d programs with one place loaded", placed, single)
 	}
 }
 
