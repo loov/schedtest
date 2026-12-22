@@ -2,12 +2,14 @@ package modeltest
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram"
 )
 
 // reading has methods that take snapshots.
@@ -125,6 +127,85 @@ func TestSnapshotStates(t *testing.T) {
 				t.Errorf("%d states with snapshots, %d without", states[1], states[0])
 			}
 		})
+	}
+}
+
+// TestSnapshotActs lets another actor change a value between a directive that
+// keeps it and an operation in the same step. Each schedule without a switch
+// there passes.
+func TestSnapshotActs(t *testing.T) {
+	const program = `package snapshotprogram
+
+import ("context"; "sync"; "sync/atomic")
+import "github.com/loov/schedtest"
+
+type world struct {
+	mu     sync.Mutex
+	rw     sync.RWMutex
+	once   sync.Once
+	cond   *sync.Cond
+	group  sync.WaitGroup
+	at     atomic.Int32
+	hits   chan int
+	done   chan int
+	ctx    context.Context
+	cancel func()
+	n      int
+}
+
+//LINE
+func Setup(s *schedtest.Scenario) {
+	w := &world{hits: make(chan int, 1), done: make(chan int)}
+	w.cond = sync.NewCond(&w.mu)
+	w.ctx, w.cancel = context.WithCancel(context.Background())
+	s.Go("a", func(*schedtest.Actor) { FIRST(w) })
+	s.Go("b", func(*schedtest.Actor) { CHANGE })
+}
+
+func snapshot(w *world) {
+	//schedtest:snapshot before = READ
+	ACT
+	//schedtest:assert READ == before
+}
+
+//schedtest:ensures READ == old(READ)
+func ensures(w *world) { ACT }
+`
+	src, err := os.ReadFile("testdata/snapshotprogram/program.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setup := bytes.Count(src[:bytes.Index(src, []byte("func Setup"))], []byte("\n")) + 1
+	for _, tt := range []struct {
+		read, change, act string
+		shared            bool
+	}{
+		{"len(w.hits)", "w.hits <- 1", "close(w.done)", false},
+		{"len(w.hits)", "w.hits <- 1", "w.cancel()", false},
+		{"len(w.hits)", "w.hits <- 1", "w.cond.Broadcast()", false},
+		{"len(w.hits)", "w.hits <- 1", "w.group.Add(1)", false},
+		{"w.at.Load()", "w.at.Add(1)", "close(w.done)", false},
+		{"w.ctx.Err() == nil", "w.cancel()", "close(w.done)", false},
+		{"w.mu.Locked()", "w.mu.Lock()", "close(w.done)", false},
+		{"w.rw.Locked()", "w.rw.Lock()", "close(w.done)", false},
+		{"w.rw.Readers()", "w.rw.RLock()", "close(w.done)", false},
+		{"w.group.Count()", "w.group.Add(1)", "close(w.done)", false},
+		{"w.once.Done()", "w.once.Do(func() {})", "close(w.done)", false},
+		{"w.n", "w.n++", "close(w.done)", true},
+	} {
+		for _, first := range []string{"snapshot", "ensures"} {
+			t.Run(first+" "+tt.read+" "+tt.act, func(t *testing.T) {
+				t.Parallel()
+				text := strings.NewReplacer("READ", tt.read, "CHANGE", tt.change, "ACT", tt.act, "FIRST", first, "//LINE", fmt.Sprintf("//line program.go:%d", setup)).Replace(program)
+				m, err := schedtest.ModelConfig{SharedMemory: tt.shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(snapshotprogram.Setup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), " failed at program.go") {
+					t.Error("want a failed check, got", err)
+				}
+			})
+		}
 	}
 }
 

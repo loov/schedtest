@@ -44,6 +44,7 @@ type Executor struct {
 	// frames at that time.
 	contract      int64
 	contractDepth int
+	keeps         bool // the contract saves what it reads for a later one
 }
 
 // readOnly names the read-only mode the executor is in, for failures.
@@ -389,6 +390,13 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	if f.unshared {
 		return false
 	}
+	if v.check {
+		// A contract writes only what no other actor can reach.
+		if kind == "read" {
+			v.act()
+		}
+		return false
+	}
 	if v.park(kind, 1) {
 		return true
 	}
@@ -690,7 +698,7 @@ func (v *Executor) pop(x int64) {
 // stepSSA executes one instruction and reports whether the actor stopped.
 func (v *Executor) stepSSA(f *frame) bool {
 	ins := f.code[f.pc]
-	if v.sharedMemory && !v.setup && !v.check && !v.probe && v.memoryGate(ins) {
+	if v.sharedMemory && !v.setup && !v.probe && (!v.check || v.contract != 0 && v.keeps) && v.memoryGate(ins) {
 		return true
 	}
 	if channelOp(ins) {

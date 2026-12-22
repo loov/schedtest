@@ -86,8 +86,9 @@ is anything that others can observe, such as an atomic store, an unlock
 or starting a timer. It is also anything whose result others can change,
 such as an atomic load, a failed try-lock, passing `WaitGroup.Wait`, a
 select that takes its default, `len(ch)`, a nil `ctx.Err()` or
-`time.Now`. After `if !stopped.Load() { close(ch) }`, another actor can
-set `stopped` and still find the channel open.
+`time.Now`. A read by a [snapshot or `old`](contracts.md#evaluation) is no
+different. After `if !stopped.Load() { close(ch) }`, another actor can set
+`stopped` and still find the channel open.
 
 An operation that only lets others run gets the same switch point when
 something can observe it. For `Unlock` and `RUnlock` that is a call of

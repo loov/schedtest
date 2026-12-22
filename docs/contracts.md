@@ -175,6 +175,25 @@ between, and the contract cannot affect the program.
   statement before it, while each plain access after it is a step. So when
   no lock guards `c.n`, another actor can write it between a snapshot and the
   `c.n++` that follows.
+- A `snapshot` and `old` keep what they read for a later check, so reading
+  something that others can change counts as an
+  [act](model.md) like the same read in the program: an atomic, `len(ch)`,
+  a nil `ctx.Err()`, the state of a lock and, with `SharedMemory`, any
+  shared memory. An operation such as `close`, a cancel, `Broadcast` or
+  `WaitGroup.Add` later in the step then gets a switch point before it, and
+  the check sees what other actors do in between.
+- Reads of an `assert`, `requires` or `ensures` are no acts, since nothing
+  remains of them once the check holds. A change that another actor could
+  make right after the check can as well come before the whole step, and
+  the search tries that schedule too.
+- A directive gets no switch point before it, also where the same read in
+  the program would have one, such as `x.Load()`. An `assert` right after
+  an operation that lets others run, such as `Unlock` or `close`, sees the
+  state before they do. In
+  `mu.Unlock()` followed by `assert x.Load() == before`, another actor that
+  waits for `mu` to change `x` always comes after the check. Put the check
+  after the next operation that can switch actors, or write it in Go, to
+  see the change.
 - An `ensures` that names a result takes its address. With `SharedMemory`,
   the function's own reads and writes of that result then become steps,
   as for any variable whose address is taken. That adds schedules to
@@ -295,7 +314,7 @@ method or function:
 
 ```go
 func (q *Queue) TryPut(v int) (n int, ok bool) {
-	if schedtest_contractBegin() {
+	if schedtest_contractBegin(0 != 0) {
 		schedtest_contract(v >= 0, "requires failed at ...", 0 == 0, 0 != 0)
 	}
 	defer q.schedtest_ensures1(v, &n, &ok)
@@ -304,7 +323,8 @@ func (q *Queue) TryPut(v int) (n int, ok bool) {
 ```
 
 The flags are comparisons because a program can declare something named
-`true`.
+`true`. The first one of `schedtest_contractBegin` says whether the contract
+keeps what it reads.
 
 A `snapshot` becomes a variable of its name, so the type checker applies
 the scope rules of Go and finds an unused one:

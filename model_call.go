@@ -587,13 +587,14 @@ func (v *Executor) unlock(addr int64) {
 
 // beginContract enters the read-only mode of a contract. It reports false in
 // a contract, since the code that one calls does not check contracts of its
-// own. An invariant is read-only already.
-func (v *Executor) beginContract() bool {
+// own. An invariant is read-only already. keeps says that a value it reads
+// is for a later check.
+func (v *Executor) beginContract(keeps bool) bool {
 	if v.contract != 0 {
 		return false
 	}
 	if !v.check {
-		v.check, v.contract, v.contractDepth = true, v.size, len(v.t.frames)
+		v.check, v.contract, v.contractDepth, v.keeps = true, v.size, len(v.t.frames), keeps
 		if v.log != nil {
 			v.log.contract = len(v.log.event.Causes)
 		}
@@ -652,9 +653,12 @@ func (v *Executor) park(label string, n int) bool {
 
 // act records that the step did something another actor can observe, or
 // observed something another actor can change. Checks and contracts leave no
-// trace of their own.
+// trace of their own. If another actor changes what one of them read later in
+// the step, the schedule in which it does so before the step fails the same
+// check. A snapshot and old carry what they read past the change, which no
+// other schedule shows, so there it counts as in any other code.
 func (v *Executor) act() {
-	if !v.check {
+	if !v.check || v.contract != 0 && v.keeps {
 		v.acted = true
 	}
 }
@@ -943,7 +947,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "context.stop":
 		return done(v.stopContext(fn))
 	case "contract.begin":
-		return done(boolWord(v.beginContract()))
+		return done(boolWord(v.beginContract(a[0] != 0)))
 	case "contract.end", "contract.snapshotEnd":
 		if v.log != nil && v.contract != 0 {
 			v.log.saveOld(v.t)
@@ -951,7 +955,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.endContract(true)
 		return done(0)
 	case "contract.snapshotBegin":
-		if !v.beginContract() {
+		if !v.beginContract(true) {
 			f.skipSnapshot(a[0])
 			return false
 		}
@@ -984,6 +988,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		u := v.t.frames[n-2].unwind
 		return done(boolWord(u.panics() || u == exiting))
 	case "contract.Held", "contract.RHeld":
+		v.act()
 		if v.check && v.contract == 0 {
 			// The invariant can get here through the contract of a helper.
 			panic("an invariant has no current actor to ask " + strings.TrimPrefix(name, "contract.") + " about")
@@ -993,16 +998,22 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		return done(boolWord(slices.Contains(v.ownLocks(), notNil(a[0]))))
 	case "contract.MutexLocked":
+		v.act()
 		return done(boolWord(v.Load(a[0]) != 0))
 	case "contract.RWMutexLocked":
+		v.act()
 		return done(boolWord(v.Load(a[0]) < 0))
 	case "contract.Readers":
+		v.act()
 		return done(max(v.Load(a[0]), 0))
 	case "contract.Count":
+		v.act()
 		return done(v.Load(a[0]))
 	case "contract.Done":
+		v.act()
 		return done(boolWord(v.Load(a[0]) == 2))
 	case "contract.Waiters":
+		v.act()
 		cond := notNil(a[0])
 		var n int64
 		for i := range v.actors {
