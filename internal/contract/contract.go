@@ -26,11 +26,11 @@ import (
 
 // kind returns the kind of contract a comment holds, or an empty string.
 // requires and ensures stand in the doc comment of a function, invariant in
-// that of a type, assert on a line of its own inside a function body, and
-// lockorder anywhere at package level. See docs/contracts.md.
+// that of a type, assert and snapshot on a line of their own inside a function
+// body, and lockorder anywhere at package level. See docs/contracts.md.
 func kind(cm *ast.Comment) string {
 	switch name, _, _ := gosource.Directive(cm.Text); name {
-	case "requires", "ensures", "assert", "invariant", "lockorder":
+	case "requires", "ensures", "assert", "snapshot", "invariant", "lockorder":
 		return name
 	}
 	return ""
@@ -48,17 +48,25 @@ const WhyPrefix = "schedtest_why"
 // can still release the lock of another goroutine.
 const NoStart = "old needs the value from the start of the function, which is not saved because a lock is always held; does Wait run without its lock?"
 
+// SnapshotPrefix begins the name of a variable that holds the value of a
+// snapshot until the contract that computes it ends.
+const SnapshotPrefix = "schedtest_snapshot"
+
 // stubs declares the calls that contract code makes. The interpreter runs
 // them as intrinsics, except for schedtest_lockBefore and schedtest_lockBy,
 // which its analysis reads, and schedtest_oldThen. schedtest_contract fails the run with the
 // message when the condition is false, naming the caller when the first
-// flag is true. The second flag says that the condition uses old values.
+// flag is true. The second flag says that the condition uses old values or
+// snapshots.
 //
 // A contract runs between schedtest_contractBegin and either
 // schedtest_contract or schedtest_contractEnd. In between it cannot change
 // the program. schedtest_contractBegin returns false inside another
 // contract, which leaves the inner one out, and schedtest_contractEnd takes
 // its result.
+//
+// schedtest_snapshot returns its argument, the value of the variable that a
+// snapshot declares. Storing its result is no step of the program.
 //
 // The stubs with old in their name save and load the values of old in a
 // function that takes locks. schedtest_oldStart and schedtest_oldTaken start
@@ -72,6 +80,7 @@ const stubs = `func schedtest_contract(bool, string, bool, bool) {}
 func schedtest_contractUnwinding() bool { return false }
 func schedtest_contractBegin() bool { return true }
 func schedtest_contractEnd(bool) {}
+func schedtest_snapshot[T any](x T) T { return x }
 func schedtest_Held[T any](*T) bool { return false }
 func schedtest_RHeld[T any](*T) bool { return false }
 func schedtest_MutexLocked[T any](*T) bool { return false }
@@ -98,6 +107,7 @@ var Operations = map[string]string{
 	"schedtest_contractUnwinding": "unwinding",
 	"schedtest_contractBegin":     "begin",
 	"schedtest_contractEnd":       "end",
+	"schedtest_snapshot":          "snapshot",
 	"schedtest_oldStart":          "oldStart",
 	"schedtest_oldEntry":          "oldEntry",
 	"schedtest_oldTaken":          "oldTaken",
@@ -146,9 +156,11 @@ type Rewriter struct {
 	files []*ast.File    // the files of that check
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded [][]*types.Var
-	count   int             // generated functions so far, for unique names
-	olds    int             // saved old values so far, for unique names
-	stubbed map[string]bool // stubs already added to a file
+	count   int // generated functions so far, for unique names
+	olds    int // saved old values so far, for unique names
+	// snapshots holds the variables that snapshots declare, see snapshot.
+	snapshots map[types.Object]bool
+	stubbed   map[string]bool // stubs already added to a file
 	// checked holds the declaration, of the type or an alias, that has the
 	// invariants of each type.
 	checked map[*types.TypeName]*ast.TypeSpec
@@ -158,7 +170,7 @@ type Rewriter struct {
 // contracts. files holds the files of that check and info its types, uses,
 // scopes and selections.
 func New(fs *token.FileSet, pkg *types.Package, info *types.Info, files []*ast.File) *Rewriter {
-	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files), stubbed: map[string]bool{}, checked: map[*types.TypeName]*ast.TypeSpec{}}
+	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files), snapshots: map[types.Object]bool{}, stubbed: map[string]bool{}, checked: map[*types.TypeName]*ast.TypeSpec{}}
 }
 
 // insertion replaces cut bytes at offset with text.
@@ -246,6 +258,10 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 				if err := r.assert(cm); err != nil {
 					return nil, err
 				}
+			case "snapshot":
+				if err := r.snapshot(cm); err != nil {
+					return nil, err
+				}
 			}
 		}
 	}
@@ -292,6 +308,21 @@ type scope struct {
 	// without contracts. An expression of its type replaces it while typing
 	// lock state receivers.
 	recv, recvValue string
+	place           *place // of an assert or a snapshot
+}
+
+// parse parses the expression that ends the comment cm. It returns the
+// expression without a comment after it, which would hide the code that the
+// rewrite adds, and where it starts in the file.
+func (r *fileContracts) parse(cm *ast.Comment, kind, expr string) (string, ast.Expr, token.Pos, error) {
+	start := cm.Slash + token.Pos(len(strings.TrimSpace(cm.Text))-len(expr))
+	parsed, err := parser.ParseExpr(expr)
+	if list, ok := errors.AsType[scanner.ErrorList](err); ok && len(list) > 0 {
+		return "", nil, 0, fmt.Errorf("%s: %s: %s", r.fs.Position(start+token.Pos(list[0].Pos.Column-1)), kind, list[0].Msg)
+	} else if err != nil {
+		return "", nil, 0, fmt.Errorf("%s: %s: %v", r.fs.Position(start), kind, err)
+	}
+	return expr[:parsed.End()-1], parsed, start, nil
 }
 
 // check turns the contract in cm into a statement that fails the run when
@@ -299,20 +330,13 @@ type scope struct {
 // or type that failures report.
 func (r *fileContracts) check(cm *ast.Comment, kind, name string, in scope, old oldFunc) (string, ast.Expr, error) {
 	_, expr, _ := gosource.Directive(cm.Text)
-	prefix := len("//schedtest:" + kind)
-	start := cm.Slash + token.Pos(prefix+strings.Index(cm.Text[prefix:], expr))
-	parsed, err := parser.ParseExpr(expr)
-	if list, ok := errors.AsType[scanner.ErrorList](err); ok && len(list) > 0 {
-		return "", nil, fmt.Errorf("%s: %s: %s", r.fs.Position(start+token.Pos(list[0].Pos.Column-1)), kind, list[0].Msg)
-	} else if err != nil {
-		return "", nil, fmt.Errorf("%s: %s: %v", r.fs.Position(start), kind, err)
+	expr, parsed, start, err := r.parse(cm, kind, expr)
+	if err != nil {
+		return "", nil, err
 	}
-	// ParseExpr skips a comment after the expression, which would
-	// hide the code generated after it.
-	expr = expr[:parsed.End()-1]
 	pos := r.fs.Position(cm.Slash)
 	msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, expr)
-	usesOld := false
+	usesOld := in.place != nil && r.usesSnapshot(parsed, *in.place, in.pos) != ""
 	if save := old; save != nil {
 		old = func(src, code string, pos token.Pos) (string, error) {
 			usesOld = true
@@ -343,8 +367,8 @@ func (r *fileContracts) function(fn *ast.FuncDecl) error {
 			requires = append(requires, cm)
 		case "ensures":
 			ensures = append(ensures, cm)
-		case "assert":
-			return fmt.Errorf("%s: schedtest:assert belongs inside a function body", r.fs.Position(cm.Slash))
+		case "assert", "snapshot":
+			return fmt.Errorf("%s: schedtest:%s belongs inside a function body", r.fs.Position(cm.Slash), kind(cm))
 		case "invariant":
 			return fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", r.fs.Position(cm.Slash))
 		default:
@@ -550,7 +574,7 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 			return fmt.Errorf("%s: %s and %s are one type, which has invariants at %s; put all of them there", r.fs.Position(cm.Slash), other.Name.Name, ts.Name.Name, r.fs.Position(other.Pos()))
 		}
 		r.checked[named] = ts
-		in := scope{ts.Pos(), recv, "(*" + ts.Name.Name + ")(nil)"}
+		in := scope{pos: ts.Pos(), recv: recv, recvValue: "(*" + ts.Name.Name + ")(nil)"}
 		stmt, parsed, err := r.check(cm, "invariant", ts.Name.Name, in, nil)
 		if err != nil {
 			return err
@@ -595,20 +619,30 @@ func (r *fileContracts) hidden(cm *ast.Comment, x ast.Expr, in scope, name strin
 			break
 		}
 	}
-	msg := err.Error()
+	return fmt.Errorf("%s: invariant: %s, because the receiver %s hides %s", r.fs.Position(start), message(err), in.recv, types.ObjectString(obj, types.RelativeTo(r.pkg)))
+}
+
+// message returns the text of an error of types.Eval without a position, which
+// is not one in the file.
+func message(err error) string {
 	if te, ok := errors.AsType[types.Error](err); ok {
-		msg = te.Msg
+		return te.Msg
 	}
-	return fmt.Errorf("%s: invariant: %s, because the receiver %s hides %s", r.fs.Position(start), msg, in.recv, types.ObjectString(obj, types.RelativeTo(r.pkg)))
+	return err.Error()
 }
 
 // assert replaces an assert comment with its check.
 func (r *fileContracts) assert(cm *ast.Comment) error {
-	place, err := r.assertPlace(cm)
+	place, err := r.bodyPlace(cm)
 	if err != nil {
 		return err
 	}
 	old := func(src, code string, pos token.Pos) (string, error) {
+		if x, err := parser.ParseExpr(src); err == nil {
+			if name := r.usesSnapshot(x, place, cm.Slash); name != "" {
+				return "", fmt.Errorf("%s: old(%s) needs a value from before the snapshot %s", r.fs.Position(pos), src, name)
+			}
+		}
 		t, err := r.oldType(src, pos, cm.Slash)
 		if err != nil {
 			return "", err
@@ -669,12 +703,114 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 		}
 		return name, nil
 	}
-	stmt, _, err := r.check(cm, "assert", contractName(place.fn), scope{pos: cm.Slash}, old)
+	stmt, _, err := r.check(cm, "assert", contractName(place.fn), scope{pos: cm.Slash, place: &place}, old)
 	if err != nil {
 		return err
 	}
 	r.inserts = append(r.inserts, insertion{r.tf.Offset(cm.Slash), len(cm.Text), stmt})
 	return nil
+}
+
+// snapshot replaces a snapshot comment with a variable of its name, so Go
+// finds a use out of its scope and a snapshot without a use. The rest of the
+// program cannot use the variable, because it compiles without it.
+func (r *fileContracts) snapshot(cm *ast.Comment) error {
+	place, err := r.bodyPlace(cm)
+	if err != nil {
+		return err
+	}
+	fail := func(pos token.Pos, format string, args ...any) error {
+		return fmt.Errorf("%s: snapshot: %s", r.fs.Position(pos), fmt.Sprintf(format, args...))
+	}
+	_, args, _ := gosource.Directive(cm.Text)
+	name, text, ok := gosource.Snapshot(args)
+	if !ok {
+		return fail(cm.Slash, "want //schedtest:snapshot name = expression")
+	}
+	at := cm.Slash + token.Pos(strings.Index(cm.Text, args))
+	if name == "_" || strings.HasPrefix(name, "schedtest_") {
+		return fail(at, "%s cannot be its name", name)
+	}
+	_, obj := place.scope.LookupParent(name, cm.Slash)
+	if obj == nil {
+		// Go would find the other declaration to be the wrong one.
+		obj = place.scope.Lookup(name)
+	}
+	if obj != nil {
+		where := "is predeclared"
+		if obj.Pos().IsValid() {
+			where = "is already declared at " + r.fs.Position(obj.Pos()).String()
+		}
+		return fail(at, "%s %s", name, where)
+	}
+	if v := r.pkg.GoVersion(); v != "" && version.Compare(v, "go1.18") < 0 {
+		// The stub is generic.
+		return fail(at, "needs go 1.18 or later in go.mod, not %s", strings.TrimPrefix(v, "go"))
+	}
+	expr, parsed, start, err := r.parse(cm, "snapshot", text)
+	if err != nil {
+		return err
+	}
+	in := scope{pos: cm.Slash, place: &place}
+	code, err := r.code(expr, parsed, start, in, r.at, nil)
+	if err != nil {
+		return err
+	}
+	tv, err := place.eval(r.pkg, cm.Slash, r.plain(expr, in))
+	if err != nil {
+		return fail(start, "%s", message(err))
+	}
+	if !tv.IsValue() {
+		return fail(start, "%s is not a value", expr)
+	}
+	t := types.Default(tv.Type)
+	if !copies(t, true, nil) {
+		return fail(start, "%s would share memory with %s; save a number, bool, string or a struct or array of those, such as a field or a length", name, types.TypeString(t, types.RelativeTo(r.pkg)))
+	}
+	// The variable is declared also where another contract calls the
+	// function, which does not compute the value. That takes a type.
+	missing := ""
+	spelled := types.TypeString(t, r.qualifier(r.file, &missing))
+	if missing != "" {
+		return fail(start, "%s has a type from %s, which this file does not import", expr, missing)
+	}
+	if tv, err := place.eval(r.pkg, cm.Slash, spelled); err != nil || !tv.IsType() || !types.Identical(tv.Type, t) {
+		return fail(start, "%s has the type %s, which has another meaning here", expr, spelled)
+	}
+	v := types.NewVar(at, r.pkg, name, t)
+	place.scope.Insert(v)
+	r.snapshots[v] = true
+	saved := fmt.Sprintf("%s%d", SnapshotPrefix, len(r.snapshots))
+	r.inserts = append(r.inserts, insertion{r.tf.Offset(cm.Slash), len(cm.Text), fmt.Sprintf(
+		"%[1]svar %[2]s %[3]s; if schedtest_contractBegin() { %[2]s = %[4]s%[5]s; schedtest_contractEnd(true) }; %[6]s%[7]s := schedtest_snapshot(%[2]s);",
+		r.at(cm.Slash), saved, spelled, r.at(start), code, r.at(at), name)})
+	return nil
+}
+
+// usesSnapshot returns the name of a snapshot that x uses at pos, or an empty
+// string.
+func (r *fileContracts) usesSnapshot(x ast.Expr, p place, pos token.Pos) string {
+	for id := range names(x) {
+		if _, obj := p.scope.LookupParent(id.Name, pos); obj != nil && r.snapshots[obj] {
+			return id.Name
+		}
+	}
+	return ""
+}
+
+// eval returns the type of an expression at pos, which types.Eval does not
+// find after the last statement of a case clause. It knows the snapshots
+// before pos.
+func (p place) eval(pkg *types.Package, pos token.Pos, expr string) (types.TypeAndValue, error) {
+	seen := types.NewPackage(pkg.Path(), pkg.Name())
+	for scope := p.scope; scope != nil && scope != types.Universe; scope = scope.Parent() {
+		for _, name := range scope.Names() {
+			if _, obj := p.scope.LookupParent(name, pos); obj != nil {
+				seen.Scope().Insert(obj)
+			}
+		}
+	}
+	return types.Eval(token.NewFileSet(), seen, token.NoPos, expr)
 }
 
 // oldFunc arranges for the value of x to be saved for one old(x) in a
@@ -859,19 +995,36 @@ func names(x ast.Expr) iter.Seq[*ast.Ident] {
 
 // copiesWhole reports whether assigning a value of type t copies all of
 // it.
-func copiesWhole(t types.Type) bool {
+func copiesWhole(t types.Type) bool { return copies(t, false, nil) }
+
+// copies is copiesWhole. With params, a type parameter copies when each type
+// that it can stand for does. within holds the type parameters around t,
+// because a constraint can mention its own.
+func copies(t types.Type, params bool, within []*types.TypeParam) bool {
+	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+		if !params || slices.Contains(within, p) {
+			return false
+		}
+		within = append(slices.Clip(within), p)
+	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		return u.Kind() != types.UnsafePointer && u.Kind() != types.UntypedNil
 	case *types.Array:
-		return copiesWhole(u.Elem())
+		return copies(u.Elem(), params, within)
 	case *types.Struct:
 		for f := range u.Fields() {
-			if !copiesWhole(f.Type()) {
+			if !copies(f.Type(), params, within) {
 				return false
 			}
 		}
 		return true
+	case *types.Interface:
+		// The constraint of a type parameter. Each element that it embeds
+		// limits the types, so one that all copy is enough.
+		return len(within) > 0 && slices.ContainsFunc(slices.Collect(u.EmbeddedTypes()), func(e types.Type) bool { return copies(e, params, within) })
+	case *types.Union:
+		return !slices.ContainsFunc(slices.Collect(u.Terms()), func(e *types.Term) bool { return !copies(e.Type(), params, within) })
 	}
 	return false
 }
@@ -928,36 +1081,40 @@ func contractName(fn *ast.FuncDecl) string {
 	return fn.Name.Name
 }
 
-// assertPlace checks that an assert comment stands where a statement
+// bodyPlace checks that an assert or a snapshot stands where a statement
 // can, and locates it. The comment must be alone on its line, between two
 // statements of a block or case clause, and not after a statement that
 // control never gets past, where it could never run.
-func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
+func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 	pos := cm.Slash
-	var p place
+	p := place{kind: kind(cm)}
 	for _, decl := range r.file.Decls {
 		if d, ok := decl.(*ast.FuncDecl); ok && d.Body != nil && d.Body.Lbrace < pos && pos < d.Body.Rbrace {
-			p.fn, p.body = d, d.Body
+			p.fn, p.body, p.scope = d, d.Body, r.info.Scopes[d.Type]
 		}
 	}
 	if p.fn == nil {
-		return p, fmt.Errorf("%s: schedtest:assert belongs inside a function body", r.fs.Position(pos))
+		return p, fmt.Errorf("%s: schedtest:%s belongs inside a function body", r.fs.Position(pos), p.kind)
 	}
 	line := r.tf.LineStart(r.tf.PositionFor(pos, false).Line)
 	if len(bytes.TrimSpace(r.src[r.tf.Offset(line):r.tf.Offset(pos)])) != 0 {
-		return p, fmt.Errorf("%s: schedtest:assert must be on its own line", r.fs.Position(pos))
+		return p, fmt.Errorf("%s: schedtest:%s must be on its own line", r.fs.Position(pos), p.kind)
 	}
 	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
 		if n == nil || pos < n.Pos() || n.End() <= pos {
 			return false
 		}
 		if lit, ok := n.(*ast.FuncLit); ok {
-			p.body, p.lists = lit.Body, nil
+			p.body, p.lists, p.scope = lit.Body, nil, r.info.Scopes[lit.Type]
 			return true
 		}
 		block, ok := n.(*ast.BlockStmt)
 		if !ok {
 			return true
+		}
+		// The body of a function has the scope of its type.
+		if scope := r.info.Scopes[block]; scope != nil {
+			p.scope = scope
 		}
 		list := &block.List
 		// A clause ends at its last statement, but a comment after it up
@@ -966,11 +1123,11 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 			switch clause := stmt.(type) {
 			case *ast.CaseClause:
 				if clause.Colon < pos {
-					list = &clause.Body
+					list, p.scope = &clause.Body, r.info.Scopes[clause]
 				}
 			case *ast.CommClause:
 				if clause.Colon < pos {
-					list = &clause.Body
+					list, p.scope = &clause.Body, r.info.Scopes[clause]
 				}
 			}
 		}
@@ -979,19 +1136,19 @@ func (r *fileContracts) assertPlace(cm *ast.Comment) (place, error) {
 	})
 	if len(p.lists) == 0 {
 		// Between the parameters of a function literal.
-		return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", r.fs.Position(pos))
+		return p, fmt.Errorf("%s: schedtest:%s must be a statement of its own", r.fs.Position(pos), p.kind)
 	}
 	list := *p.lists[len(p.lists)-1]
 	if len(list) > 0 {
 		switch list[0].(type) {
 		case *ast.CaseClause, *ast.CommClause:
 			// Before the first clause of a switch or select.
-			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", r.fs.Position(pos))
+			return p, fmt.Errorf("%s: schedtest:%s must be a statement of its own", r.fs.Position(pos), p.kind)
 		}
 	}
 	for _, stmt := range list {
 		if stmt.Pos() < pos && pos < stmt.End() {
-			return p, fmt.Errorf("%s: schedtest:assert must be a statement of its own", r.fs.Position(pos))
+			return p, fmt.Errorf("%s: schedtest:%s must be a statement of its own", r.fs.Position(pos), p.kind)
 		}
 	}
 	return p, r.follow(&p, cm)

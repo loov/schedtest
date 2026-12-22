@@ -12,11 +12,14 @@ import (
 	"golang.org/x/tools/go/cfg"
 )
 
-// place locates an assert: the declaration whose name failures report,
-// the body of the innermost function around it, and the statement lists
-// that enclose it inside that body, outermost first. flow is the control
-// flow of the body, in which mark stands for the assert.
+// place locates an assert or a snapshot, which kind names: the declaration
+// whose name failures report, the body of the innermost function around it,
+// and the statement lists that enclose it inside that body, outermost first.
+// flow is the control flow of the body, in which mark stands for the
+// directive. scope is the Go scope of the innermost list.
 type place struct {
+	kind  string
+	scope *types.Scope
 	fn    *ast.FuncDecl
 	body  *ast.BlockStmt
 	lists []*[]ast.Stmt
@@ -24,10 +27,10 @@ type place struct {
 	mark  ast.Stmt
 }
 
-// follow builds the control flow of the body around the assert at cm, and
-// rejects an assert that control never reaches.
+// follow builds the control flow of the body around the directive at cm, and
+// rejects one that control never reaches.
 func (r *fileContracts) follow(p *place, cm *ast.Comment) error {
-	// An assert is a comment, so the flow graph needs a statement in its
+	// A directive is a comment, so the flow graph needs a statement in its
 	// place. A mark before each earlier statement tells where control stops.
 	marks := make([][]ast.Stmt, len(p.lists))
 	before := make([]int, len(p.lists))
@@ -77,14 +80,14 @@ func (r *fileContracts) follow(p *place, cm *ast.Comment) error {
 		}
 		switch stop := (*list)[n-1].(type) {
 		case *ast.ReturnStmt:
-			return fmt.Errorf("%s: schedtest:assert after return never runs", pos)
+			return fmt.Errorf("%s: schedtest:%s after return never runs", pos, p.kind)
 		case *ast.BranchStmt:
-			return fmt.Errorf("%s: schedtest:assert after %s never runs", pos, stop.Tok)
+			return fmt.Errorf("%s: schedtest:%s after %s never runs", pos, p.kind, stop.Tok)
 		default:
-			return fmt.Errorf("%s: schedtest:assert never runs, because control does not get past the statement at %s", pos, r.fs.Position(stop.Pos()))
+			return fmt.Errorf("%s: schedtest:%s never runs, because control does not get past the statement at %s", pos, p.kind, r.fs.Position(stop.Pos()))
 		}
 	}
-	return fmt.Errorf("%s: schedtest:assert never runs", pos)
+	return fmt.Errorf("%s: schedtest:%s never runs", pos, p.kind)
 }
 
 // panics reports whether call calls the predeclared panic.

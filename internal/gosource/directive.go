@@ -15,7 +15,7 @@ import (
 // and the interpreter the others, but both reject a name missing here.
 var directives = map[string]bool{
 	"actor": true, "atomic": true, "native": true, "queued": true, "scenario": true, "state": true,
-	"assert": true, "ensures": true, "invariant": true, "lockorder": true, "requires": true,
+	"assert": true, "ensures": true, "invariant": true, "lockorder": true, "requires": true, "snapshot": true,
 }
 
 // Directive splits a //schedtest: comment into its name and arguments. Any
@@ -112,10 +112,24 @@ func wellFormed(name, args string) bool {
 		args, _, _ = strings.Cut(args, "//")
 		words := strings.Fields(args)
 		return strings.Contains(args, "<") || len(words) == 3 && words[1] == "by" && methodArg.MatchString(words[0])
+	case "snapshot":
+		_, expr, ok := Snapshot(args)
+		if !ok {
+			return false
+		}
+		args = expr
 	}
 	// The others hold a contract.
 	_, err := parser.ParseExpr(args)
 	return err == nil
+}
+
+// Snapshot splits the arguments of a snapshot into its name and expression.
+// It reports false when they do not have the form name = expression.
+func Snapshot(args string) (name, expr string, ok bool) {
+	name, expr, ok = strings.Cut(args, "=")
+	name, expr = strings.TrimSpace(name), strings.TrimSpace(expr)
+	return name, expr, ok && token.IsIdentifier(name) && expr != "" && expr[0] != '='
 }
 
 // applies reports whether a tool would read the directive at c.
@@ -133,7 +147,7 @@ func applies(file *ast.File, c *ast.Comment, name, args string) bool {
 	}
 	in := func(doc *ast.CommentGroup) bool { return doc != nil && slices.Contains(doc.List, c) }
 	for _, decl := range file.Decls {
-		if decl.Pos() <= c.Pos() && c.Pos() < decl.End() && name == "assert" {
+		if decl.Pos() <= c.Pos() && c.Pos() < decl.End() && (name == "assert" || name == "snapshot") {
 			return true
 		}
 		switch d := decl.(type) {
@@ -142,7 +156,7 @@ func applies(file *ast.File, c *ast.Comment, name, args string) bool {
 			case d.Pos() <= c.Pos() && c.Pos() < d.End():
 				return false
 			case in(d.Doc):
-				return !slices.Contains([]string{"assert", "invariant", "state"}, name)
+				return !slices.Contains([]string{"assert", "invariant", "snapshot", "state"}, name)
 			}
 		case *ast.GenDecl:
 			if d.Tok != token.TYPE {

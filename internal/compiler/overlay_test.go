@@ -485,8 +485,9 @@ type box struct{ a, b sync.Mutex; n int }
 //schedtest:requires n > 0
 //schedtest:ensures b.n > 0
 func (b *box) add(n int) {
+	//schedtest:snapshot before = b.n
 	b.n += n
-	//schedtest:assert b.n > 0
+	//schedtest:assert b.n == before + n
 }
 `
 	overlayModule(t, map[string]string{
