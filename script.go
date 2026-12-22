@@ -340,7 +340,7 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 	if r.route != nil && len(r.path) < len(r.route) {
 		context += fmt.Sprintf(" (%v)", r.shortReplay())
 	}
-	f := &Failure{Run: 1, Path: r.path, Cause: err, script: &scriptFailure{
+	f := &Failure{Run: 1, Path: r.path, Cause: err, requested: r.route, script: &scriptFailure{
 		commands: append([]scriptCommand(nil), s.commands...), context: context,
 		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.opts.MaxSteps,
 		missed: r.missed,
@@ -348,10 +348,7 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 	if check {
 		f.weakFair, f.customFair = s.WeakFair, len(s.FairActions) > 0
 	}
-	// Diagnose the steps that ran, then let Reproducer return the
-	// requested replay so the report repeats what the user asked for.
 	r.m.diagnose(f, false)
-	f.requested = r.route
 	var history strings.Builder
 	if n := len(r.path); n != 0 {
 		fmt.Fprintf(&history, "\nlast step: %d. %s", n, r.path[n-1])

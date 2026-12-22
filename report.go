@@ -110,6 +110,17 @@ func (f *Failure) Reproducer() []Choice {
 	return f.Path
 }
 
+// ran returns the steps that led to the failure: the reduced schedule if
+// available, otherwise the original path. A requested replay can hold more
+// steps than ran, so reports that describe the failure use this and only
+// instructions to repeat it use Reproducer.
+func (f *Failure) ran() []Choice {
+	if f.Shorter != nil {
+		return f.Shorter
+	}
+	return f.Path
+}
+
 // Error shows the original path, any reduction and the flag that replays the
 // failure.
 func (f *Failure) Error() string {
@@ -429,7 +440,7 @@ func (m Machine[Snapshot]) diagnose(f *Failure, shrink bool) {
 		})
 	}
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
-	_, err := m.follow(f.Reproducer(), new(Stats), new([]Choice), f)
+	_, err := m.follow(f.ran(), new(Stats), new([]Choice), f)
 	var diverged error
 	if m.History != nil {
 		func() {
