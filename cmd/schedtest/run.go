@@ -32,6 +32,16 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	ctx, stop := untilStopped()
 	defer stop()
+	if path, err := goFlagsOverlay(ctx); err != nil {
+		return err
+	} else if path != "" {
+		if c.overlay {
+			return usageError("schedtest %s: GOFLAGS sets -overlay, which the generated overlay would replace; add -overlay=false before --", mode)
+		}
+		// go test takes it from GOFLAGS. As a flag it also reaches go list
+		// in other directories and the interpreter.
+		c.goTest = append([]string{"-overlay=" + path}, c.goTest...)
+	}
 	dir, err := os.MkdirTemp("", "schedtest-*")
 	if err != nil {
 		return err
@@ -133,6 +143,21 @@ func checkRun(mode, target string, c config) error {
 		return err
 	}
 	return fresh(c.cpu, "-cpu")
+}
+
+// goFlagsOverlay returns the -overlay in GOFLAGS.
+func goFlagsOverlay(ctx context.Context) (string, error) {
+	flags, err := gosource.Build{Context: ctx}.GOFLAGS()
+	if ctx.Err() != nil {
+		return "", errInterrupted
+	}
+	path := ""
+	for _, flag := range flags {
+		if value, ok := strings.CutPrefix(strings.TrimLeft(flag, "-"), "overlay="); ok {
+			path = value
+		}
+	}
+	return path, err
 }
 
 // untilStopped returns a context that ends with the first signal to stop.

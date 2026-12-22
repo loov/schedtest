@@ -220,8 +220,38 @@ func TestCanceledBuild(t *testing.T) {
 	}
 }
 
-// TestSingleGoList keeps every go list call in this package, where the
-// context and the build flags of the caller are applied.
+// TestGOFLAGS splits GOFLAGS like the go command, which reports each value
+// it cannot read when it runs go list.
+func TestGOFLAGS(t *testing.T) {
+	dir := writeModule(t, map[string]string{"go.mod": "module m\n\ngo 1.22\n", "m.go": "package m\n", "env": "GOFLAGS='-tags=from file'\n"})
+	for _, tt := range []struct {
+		value, env string
+		want       []string
+		err        string
+	}{
+		{value: "", env: "off"},
+		{value: " -race\t--tags=a,b ", want: []string{"-race", "--tags=a,b"}},
+		{value: `'-ldflags=-X "p.v=1"' "-tags=a 'b'"`, want: []string{`-ldflags=-X "p.v=1"`, "-tags=a 'b'"}},
+		{value: `-installsuffix='a`, want: []string{"-installsuffix='a"}},
+		{env: filepath.Join(dir, "env"), want: []string{"-tags=from file"}},
+		{value: "'-tags=a", err: "unterminated ' string"},
+		{value: "-C=sub", err: "-C flag must be first flag"}, // from standard error
+	} {
+		t.Setenv("GOFLAGS", tt.value)
+		t.Setenv("GOENV", tt.env)
+		got, err := Build{}.GOFLAGS()
+		_, listErr := List(dir)
+		if !slices.Equal(got, tt.want) || (err == nil) != (tt.err == "") || err != nil && !strings.Contains(err.Error(), tt.err) {
+			t.Errorf("%q: got %q, %v", tt.value, got, err)
+		}
+		if tt.err != "" && (listErr == nil || !strings.Contains(listErr.Error(), tt.err)) || tt.err == "" && listErr != nil {
+			t.Errorf("%q: go list: %v", tt.value, listErr)
+		}
+	}
+}
+
+// TestSingleGoList keeps every go list and go env call in this package,
+// where the context of the caller applies and errors hold the output.
 func TestSingleGoList(t *testing.T) {
 	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -236,8 +266,10 @@ func TestSingleGoList(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(string(data), `"go", "list"`) {
-			t.Errorf("%s runs go list directly; use internal/gosource", rel)
+		for _, name := range []string{"list", "env"} {
+			if strings.Contains(string(data), `"go", "`+name+`"`) {
+				t.Errorf("%s runs go %s directly; use internal/gosource", rel, name)
+			}
 		}
 		return nil
 	})
