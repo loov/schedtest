@@ -2,6 +2,7 @@ package linear
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"iter"
 	"slices"
@@ -21,8 +22,10 @@ type Shrink[Config, Input comparable] struct {
 // failure that Failure.Matches can compare.
 // It returns a case and the error from that case, including the reduced
 // schedule. The input is left intact. A successful search returns c and nil.
+// It refuses to run with -schedtest.replay, which would replay the same
+// schedule in every candidate.
 func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input], opts schedtest.Options, shrink Shrink[Config, Input]) (Case[Config, Input], error) {
-	if opts.Schedule != "" || opts.Checkpoint != nil || opts.Graph != nil {
+	if opts.Schedule != "" || flag.Lookup("schedtest.replay").Value.String() != "" || opts.Checkpoint != nil || opts.Graph != nil {
 		return c, fmt.Errorf("linear: minimization requires a fresh search without a graph or replay")
 	}
 	run := func(x Case[Config, Input]) error {
