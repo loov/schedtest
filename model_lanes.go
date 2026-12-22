@@ -372,6 +372,11 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	}
 	if l.scan != "" {
 		m.symmetryReason += ", but no states merge because an actor visits the workers over several steps at " + l.scan
+	} else if shapes := slices.Clone(l.shapes); l.n > 1 {
+		slices.Sort(shapes)
+		if len(slices.Compact(shapes)) == l.n {
+			m.symmetryReason += ", but no states merge because setup gave every worker different data"
+		}
 	}
 	// Lane checks see only the actor closure. Verify compares the
 	// reduced search with the full graph.

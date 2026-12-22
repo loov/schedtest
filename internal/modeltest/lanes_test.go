@@ -876,6 +876,21 @@ func TestLanesIndexUses(t *testing.T) {
 	if full, got := m.Search(t, schedtest.Options{}), m.Search(t, schedtest.Options{Symmetry: true, Verify: true}); got.States >= full.States {
 		t.Error("counter:", got, full, m.Explain(schedtest.Options{Symmetry: true}))
 	}
+	// Workers that setup tells apart never trade places, and Explain says so.
+	m, err = schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for id := range worker(2) {
+			weight := int(id)
+			s.Go("worker", func(*schedtest.Actor) { slots[id] += weight })
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "no states merge because setup gave every worker different data") {
+		t.Error("weights:", why)
+	}
 	// A number in shared memory names a worker that the key does not pin.
 	m, err = schedtest.Compile(func(s *schedtest.Scenario) {
 		slots := make([]int, 2)

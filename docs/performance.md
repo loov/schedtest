@@ -134,7 +134,8 @@ kept if the loop treats them alike. The model accepts a loop over all
 slots that adds up, counts, combines bits with `|` or `&`, takes the
 largest or smallest value, or looks for any match. It does not accept a
 loop whose result depends on the order, such as `n = 10*n + slots[i]`, or
-one that starts after the first slot.
+one that starts after the first slot. No states merge either if setup gave
+every worker different data, such as a weight.
 
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
 workers and for the uses of the index described above.
