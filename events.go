@@ -51,6 +51,11 @@ func (l Limitation) Error() string { return string(l) }
 // source location and expression. Other violations, such as Actor.Fatal
 // or a linearizability check, hold a message. A failed contract starts
 // with its kind, such as "requires failed at".
+//
+// Actor.Fatal("boom") reads "invariant failed: boom" in the native
+// runner, after "actor 0: panic: ", and "invariant failed at x_test.go:12
+// fn: boom" in the interpreter, which knows the call site. Saved failure
+// files record that text, so it stays.
 type Violation string
 
 // contractFailure reports whether message starts like a violation of a
