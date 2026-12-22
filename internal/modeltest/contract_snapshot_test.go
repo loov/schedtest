@@ -128,6 +128,16 @@ func f(c *counter) {
 		//schedtest:assert x == y
 	}
 }`, "f(newCounter())"},
+	{"lock state at the end of a case", `
+func f(c *counter) {
+	switch c.n {
+	case 1:
+		x, own := true, newCounter()
+		own.mu.Lock()
+		//schedtest:snapshot y = own.mu.Held()
+		//schedtest:assert x == y && own.mu.Held()
+	}
+}`, "f(newCounter())"},
 	{"select", `
 func f(c *counter) {
 	c.ch <- 7
@@ -332,7 +342,7 @@ func f(c *counter) { c.twice() }`, "f(newCounter())"},
 
 // snapshotPlain matches the declaration of a plain variable that a program
 // compares a snapshot with. Go does not see the assert that uses it.
-var snapshotPlain = regexp.MustCompile(`(?m)^(\s*)([xz]) := .*$`)
+var snapshotPlain = regexp.MustCompile(`(?m)^(\s*)([xz])(?:, own)? := .*$`)
 
 // compileSnapshots loads the programs together. A program declares f and
 // perhaps a type or method of its own.
