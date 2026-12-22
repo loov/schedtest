@@ -96,6 +96,10 @@ var refusals = []refusal{
 	{"c", enabled, "would run no test"},
 	{"n", enabled, "would run no test"},
 	{"list", func(_ string, _ config, value string) bool { return value != "" }, "would run no test"},
+	{"count", func(_ string, _ config, value string) bool {
+		n, err := strconv.ParseInt(value, 0, 64)
+		return err == nil && n == 0
+	}, "would run no test"},
 	{"C", always, "must be the first go flag; run schedtest in that directory"},
 }
 

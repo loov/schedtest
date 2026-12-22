@@ -149,9 +149,9 @@ and must name absolute paths.
 Set the test pattern with `-run` before the `--`, where `replay` and
 `minimize` take it from the failure file, and the profile with `-cpu`. The
 runner refuses `-run` and `-cpuprofile` after the `--` when they would
-replace its own. It also refuses `-c`, `-n` and `-list`, which run no
-test, `-C`, `-skip` and `-schedtest.replay` in `replay` and `minimize`,
-and `-o` in `profile`.
+replace its own. It also refuses `-c`, `-n`, `-list` and `-count=0`, which
+run no test, `-C`, `-skip` and `-schedtest.replay` in `replay` and
+`minimize`, and `-o` in `profile`.
 
 A flag that `go test` does not know goes to the test binary, as in
 `schedtest explore ./queue -- -queue.size=4`. Put other arguments for the
