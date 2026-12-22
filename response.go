@@ -111,10 +111,14 @@ func (m Machine[S]) responseReplay(r Response[S], path []Choice, o Options) erro
 	s := m.Initial
 	var pending []S
 	for i := 0; ; i++ {
-		if r.Then(s) {
-			pending = pending[:0]
-		} else if len(pending) > 0 || r.When(s) {
-			pending = append(pending, s)
+		// Call the conditions in the order of the search, since a condition
+		// can panic on a state where the search does not ask it.
+		if len(pending) > 0 || r.When(s) {
+			if r.Then(s) {
+				pending = pending[:0]
+			} else {
+				pending = append(pending, s)
+			}
 		}
 		if i == len(path) {
 			break

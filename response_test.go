@@ -121,9 +121,11 @@ func TestResponsePanicPath(t *testing.T) {
 			return s == n
 		}
 	}
+	always := func(int) bool { return true }
 	for name, m := range map[string]Machine[int]{
 		"then while pending": line(func(s int) bool { return s == 1 }, at(9)),
 		"then at trigger":    line(func(s int) bool { return s == 3 }, at(9)),
+		"when":               line(at(9), always),
 	} {
 		_, err := m.Explore(Options{})
 		f, ok := errors.AsType[*Failure](err)
@@ -134,5 +136,21 @@ func TestResponsePanicPath(t *testing.T) {
 		if _, err := m.Explore(Options{Schedule: Schedule(f.Path)}); !f.Matches(err) {
 			t.Errorf("%s: replay ended with %v", name, err)
 		}
+	}
+	// The search asks Then only while a response is due, so a replay of the
+	// same path must not fail elsewhere.
+	m := line(func(s int) bool { return s == 4 }, func(s int) bool {
+		if s < 4 {
+			panic("not due")
+		}
+		return false
+	})
+	_, err := m.Explore(Options{})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || !errors.As(err, new(ProgressError)) {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(Options{Schedule: Schedule(f.Path)}); !f.Matches(err) {
+		t.Errorf("replay ended with %v", err)
 	}
 }
