@@ -90,7 +90,7 @@ func (o *Options) commandOptions(native bool) {
 		return
 	}
 	if o.Schedule == "" {
-		o.Schedule = *replayFlag
+		o.Schedule = flagSchedule()
 	}
 	if native && o.Profile == nil {
 		o.Profile = new(Profile)

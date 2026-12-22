@@ -105,7 +105,7 @@ func (o *Options) defaults() {
 		o.MaxSteps = defaultMaxSteps
 	}
 	if o.Schedule == "" {
-		o.Schedule = *replayFlag
+		o.Schedule = flagSchedule()
 	}
 }
 

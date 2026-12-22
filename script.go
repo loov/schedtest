@@ -90,7 +90,7 @@ func (s *Script) Until(actor, name string) {
 func (s Script) Check(t testing.TB, m Machine[ModelState]) []Choice {
 	t.Helper()
 	path, err := s.execute(m, true)
-	reportRun(t, Options{}, Stats{Runs: 1, Steps: len(path), Replayed: *replayFlag != ""}, err)
+	reportRun(t, Options{}, Stats{Runs: 1, Steps: len(path), Replayed: flagSchedule() != ""}, err)
 	if err != nil {
 		t.Fatal(err)
 	}
