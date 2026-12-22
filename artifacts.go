@@ -17,14 +17,14 @@ import (
 	"github.com/loov/schedtest/internal/gosource"
 )
 
-// events returns the diagnostic replay or, if unavailable, the choices in the
-// reproducer.
+// events returns the diagnostic replay or, if unavailable, the choices that
+// ran.
 func (f *Failure) events() []Event {
 	if len(f.Events) != 0 {
 		return f.Events
 	}
 	var events []Event
-	for i, c := range f.Reproducer() {
+	for i, c := range f.ran() {
 		events = append(events, Event{Step: i + 1, Choice: c})
 	}
 	return events

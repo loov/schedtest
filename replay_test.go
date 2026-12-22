@@ -329,7 +329,8 @@ func TestRegressionFairActions(t *testing.T) {
 }
 
 // TestReplayLongSchedule replays schedules with more steps than the path
-// takes. The value and native runners must agree on the cause.
+// takes. The value and native runners must agree on the cause, and the
+// regression must repeat it.
 func TestReplayLongSchedule(t *testing.T) {
 	// The actor takes three steps after its entry and then stays blocked.
 	explore := func(t *testing.T, bad int) map[string]func(Options) (Stats, error) {
@@ -349,7 +350,10 @@ func TestReplayLongSchedule(t *testing.T) {
 			Resume:   func(s int, _ Choice) int { return s + 1 },
 			Check:    check,
 			Terminal: func(int) error { return Deadlock(0) },
+			Site:     func(int, int) string { return "x.go:1" },
 		}
+		plain := value
+		plain.Site = nil
 		native := func(o Options) (Stats, error) {
 			return Explore(t, func(s *Scenario) {
 				n := 0
@@ -364,7 +368,7 @@ func TestReplayLongSchedule(t *testing.T) {
 				})
 			}, o)
 		}
-		return map[string]func(Options) (Stats, error){"value": value.Explore, "native": native}
+		return map[string]func(Options) (Stats, error){"value": value.Explore, "plain": plain.Explore, "native": native}
 	}
 	for _, tt := range []struct {
 		name     string
@@ -388,6 +392,16 @@ func TestReplayLongSchedule(t *testing.T) {
 				f, ok := errors.AsType[*Failure](err)
 				if !ok || f.Cause.Error() != tt.cause || len(f.Path) != tt.steps {
 					t.Fatalf("got %v, want %q after %d steps", err, tt.cause, tt.steps)
+				}
+				// The report shows the steps that ran, not the rest of the
+				// schedule.
+				for i, e := range f.events() {
+					if i >= len(f.Path) || e.Choice != f.Path[i] {
+						t.Errorf("event %d is %v, path %v", i+1, e.Choice, f.Path)
+					}
+				}
+				if lines := strings.Count(f.Timeline(), "\n"); lines != tt.steps+1 {
+					t.Errorf("%d timeline lines for %d steps\n%s", lines, tt.steps, f.Timeline())
 				}
 				rerun(t, f, explore)
 			})
