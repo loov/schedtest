@@ -244,9 +244,11 @@ Generated timers support neither cancellation nor reset.
   keeps a OnceFunc field as a bool and the others as
   `schedtest.OnceResult`.
 
-Both engines use `plan.Initial` and `plan.Check`. Start synchronized
-replay with fresh frames, unlocked mutexes, empty waiter sets and pending
-timers. Include the history used by checks in the state.
+Both engines use `plan.Initial`, `plan.Check`, `plan.CheckTransition`,
+`plan.Terminal` and `plan.Eventually`. `plan.Replay` refuses a plan with
+`Responses`. Start synchronized replay with fresh frames, unlocked
+mutexes, empty waiter sets and pending timers. Include the history used
+by checks in the state.
 
 The [warehouse test](../examples/counter/counter_test.go) also shows how to
 build a `Machine` by hand. `Offer` reports a label and variant count.

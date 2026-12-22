@@ -51,6 +51,7 @@ type Run struct {
 	started  bool
 	progress func() bool
 	pending  bool
+	final    func() error // Machine.Terminal of a plan
 	actors   []*Actor
 	locks    []*Mutex
 	conds    []*Cond
@@ -309,8 +310,15 @@ func (r *Run) nudge(h uint64) error {
 }
 
 // terminal checks for blocked actors and unmet progress conditions when no
-// choices remain.
+// choices remain. The Terminal of a plan decides whether actors may stay
+// blocked. A deadlock it reports gets the label of the blocked actor.
 func (r *Run) terminal(initial bool) error {
+	var final error
+	if r.final != nil {
+		if final = r.final(); final != nil && !has[Deadlock](final) {
+			return final
+		}
+	}
 	for i, a := range r.actors {
 		if !a.finished() {
 			if initial && r.Nudge != nil {
@@ -324,6 +332,9 @@ func (r *Run) terminal(initial bool) error {
 				}
 				break
 			}
+			if r.final != nil && final == nil {
+				break
+			}
 			if a.variants == 0 && a.poll == nil {
 				// The label belongs to the step before the native wait.
 				if a.label == "" {
@@ -334,10 +345,10 @@ func (r *Run) terminal(initial bool) error {
 			return fmt.Errorf("%w at %q", Deadlock(i), a.label)
 		}
 	}
-	if r.pending {
+	if final == nil && r.pending {
 		return ProgressError{-1}
 	}
-	return nil
+	return final
 }
 
 // stop runs the cleanup hook and releases parked actors before leaving the

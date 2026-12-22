@@ -93,36 +93,57 @@ func (p Plan[Snapshot]) Test(t *testing.T, opts Options) Stats {
 }
 
 // Replay runs the generated actors as goroutines in a fresh synctest
-// bubble for each path. Set Options.Schedule to run just one path.
+// bubble for each path. Set Options.Schedule to run just one path. It
+// checks the plan's Check, CheckTransition, Terminal and Eventually on the
+// snapshots that Setup passes to its check callback, and refuses a plan
+// with Responses.
 func (p Plan[Snapshot]) Replay(t *testing.T, o Options) Stats {
 	t.Helper()
-	if p.Setup == nil {
-		t.Fatal("schedtest: missing replay setup")
-	}
 	o.commandOptions(true)
-	stats, err := runScenario(t, func(r *Run) {
-		check := p.Check
-		if p.Eventually != nil {
-			current := p.Initial
-			r.progress = func() bool { return p.Eventually(current) }
-			check = func(s Snapshot) error {
-				current = s
-				if p.Check != nil {
-					return p.Check(s)
-				}
-				return nil
-			}
-		}
-		p.Setup(r, p.Initial, check)
-	}, o)
+	stats, err := p.replay(t, o)
 	reportRun(t, o, stats, err)
 	if err != nil {
-		if f, ok := find[*Failure](err); ok {
-			p.diagnose(f, false)
-		}
 		t.Fatal(err)
 	}
 	return stats
+}
+
+func (p Plan[Snapshot]) replay(t *testing.T, o Options) (Stats, error) {
+	if p.Setup == nil {
+		return Stats{}, fmt.Errorf("schedtest: missing replay setup")
+	}
+	if len(p.Responses) > 0 || len(p.goals) > 0 {
+		return Stats{}, fmt.Errorf("schedtest: replay with goroutines cannot check Responses or Cover")
+	}
+	stats, err := runScenario(t, func(r *Run) {
+		var check func(Snapshot) error
+		var choice Choice
+		before, current := p.Initial, p.Initial
+		if p.Check != nil || p.CheckTransition != nil || p.Terminal != nil || p.Eventually != nil {
+			check = func(s Snapshot) error {
+				current = s
+				return p.checkStep(before, choice, s)
+			}
+		}
+		if p.Eventually != nil {
+			r.progress = func() bool { return p.Eventually(current) }
+		}
+		if p.Terminal != nil {
+			r.final = func() error { return p.Terminal(current) }
+		}
+		p.Setup(r, p.Initial, check)
+		observe := r.Before
+		r.Before = func(c Choice) {
+			before, choice = current, c
+			if observe != nil {
+				observe(c)
+			}
+		}
+	}, o)
+	if f, ok := find[*Failure](err); ok {
+		p.diagnose(f, false)
+	}
+	return stats, err
 }
 
 // Test runs the scenario with goroutines in a fresh synctest bubble per path.

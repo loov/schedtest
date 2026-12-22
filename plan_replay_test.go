@@ -1,0 +1,131 @@
+package schedtest
+
+import (
+	"errors"
+	"testing"
+)
+
+// writersPlan runs twoWriters as goroutines too.
+func writersPlan() Plan[[2]int] {
+	return Plan[[2]int]{Machine: twoWriters(), Setup: func(r *Run, s [2]int, check func([2]int) error) {
+		for i := range s {
+			r.Go(func(a *Actor) {
+				for s[i] < 2 && a.Step("write") {
+					s[i]++
+				}
+			})
+		}
+		r.State = func(st *State) { st.Add("s", s) }
+		if check != nil {
+			r.Check = func() error { return check(s) }
+		}
+	}}
+}
+
+// TestPlanReplayCallbacks checks that the goroutines of a plan fail on the
+// same callback as the search of its machine.
+func TestPlanReplayCallbacks(t *testing.T) {
+	bad := errors.New("bad")
+	for name, change := range map[string]func(*Machine[[2]int]){
+		"none":  func(*Machine[[2]int]) {},
+		"check": func(m *Machine[[2]int]) { m.Check = func(s [2]int) error { return when(s == [2]int{1, 2}, bad) } },
+		"transition": func(m *Machine[[2]int]) {
+			m.CheckTransition = func(a [2]int, c Choice, b [2]int) error {
+				return when(a == [2]int{1, 1} && c.Actor == 1 && c.Label == "write" && b == [2]int{1, 2}, bad)
+			}
+		},
+		"holding transition": func(m *Machine[[2]int]) {
+			m.CheckTransition = func(a [2]int, c Choice, b [2]int) error {
+				a[c.Actor]++
+				return when(a != b, bad)
+			}
+		},
+		"check before transition": func(m *Machine[[2]int]) {
+			m.Check = func(s [2]int) error { return when(s == [2]int{1, 2}, Violation("check")) }
+			m.CheckTransition = func(_ [2]int, _ Choice, b [2]int) error { return when(b == [2]int{1, 2}, bad) }
+		},
+		"terminal": func(m *Machine[[2]int]) { m.Terminal = func(s [2]int) error { return when(s == [2]int{2, 2}, bad) } },
+		"terminal deadlock": func(m *Machine[[2]int]) {
+			m.Terminal = func(s [2]int) error { return when(s == [2]int{2, 2}, error(Deadlock(0))) }
+		},
+		"terminal before eventually": func(m *Machine[[2]int]) {
+			m.Terminal = func(s [2]int) error { return bad }
+			m.Eventually = func([2]int) bool { return false }
+		},
+		"eventually": func(m *Machine[[2]int]) { m.Eventually = func([2]int) bool { return false } },
+		"eventually before terminal": func(m *Machine[[2]int]) {
+			m.Terminal = func(s [2]int) error { return bad }
+			m.Eventually = func(s [2]int) bool {
+				if s == [2]int{2, 2} {
+					panic("eventually")
+				}
+				return false
+			}
+		},
+	} {
+		p := writersPlan()
+		change(&p.Machine)
+		_, want := p.Explore(Options{})
+		_, got := p.replay(t, Options{})
+		if (want == nil) != (got == nil) {
+			t.Errorf("%s: goroutines returned %v, want %v", name, got, want)
+		} else if want != nil {
+			f, _ := errors.AsType[*Failure](want)
+			g, ok := errors.AsType[*Failure](got)
+			if !ok || failureSignature(g.Cause) != failureSignature(f.Cause) && !samePanic(g.Cause, f.Cause) {
+				t.Errorf("%s: goroutines returned %v, want %v", name, got, want)
+			}
+		}
+	}
+}
+
+// when returns err if bad holds.
+func when(bad bool, err error) error {
+	if bad {
+		return err
+	}
+	return nil
+}
+
+// TestPlanReplayBlocked checks that Terminal decides whether a blocked actor
+// is a failure, like in the search.
+func TestPlanReplayBlocked(t *testing.T) {
+	p := Plan[int]{Machine: Machine[int]{Actors: 1, Offer: func(int, int) (string, int) { return "wait", 0 }},
+		Setup: func(r *Run, _ int, check func(int) error) {
+			r.Go(func(a *Actor) { a.Await("wait", func() int { return 0 }) })
+		}}
+	if _, err := p.replay(t, Options{}); !errors.Is(err, Deadlock(0)) {
+		t.Errorf("no Terminal: %v", err)
+	}
+	p.Terminal = func(int) error { return Deadlock(0) }
+	if _, err := p.replay(t, Options{}); !errors.Is(err, Deadlock(0)) {
+		t.Errorf("deadlock: %v", err)
+	}
+	p.Terminal = func(int) error { return nil }
+	if _, err := p.replay(t, Options{}); err != nil {
+		t.Errorf("accepted wait: %v", err)
+	}
+}
+
+// TestPlanReplayRefuses checks that a replay does not skip conditions that
+// goroutines cannot check.
+func TestPlanReplayRefuses(t *testing.T) {
+	yes := func([2]int) bool { return true }
+	p := writersPlan()
+	p.Responses = []Response[[2]int]{{"r", yes, yes}}
+	if _, err := p.replay(t, Options{}); err == nil {
+		t.Error("skipped Responses")
+	}
+	p = writersPlan()
+	p.goals = []goal[[2]int]{{"g", yes}}
+	if _, err := p.replay(t, Options{}); err == nil {
+		t.Error("skipped goals")
+	}
+	for name, o := range map[string]Options{"weak": {WeakFair: true}, "actions": {FairActions: []Action{func(Choice) bool { return true }}}, "stutter": {Stutter: true}} {
+		p := writersPlan()
+		p.Eventually = yes
+		if _, err := p.replay(t, o); err == nil {
+			t.Errorf("%s: ignored", name)
+		}
+	}
+}
