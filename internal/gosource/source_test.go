@@ -130,6 +130,31 @@ func TestImporterLists(t *testing.T) {
 	}
 }
 
+// TestRelativeOverlay lists and reads a package in another directory
+// through an overlay that a relative path names, as the go command run here
+// would.
+func TestRelativeOverlay(t *testing.T) {
+	dir := writeModule(t, map[string]string{"go.mod": "module m\n\ngo 1.22\n", "c/c.go": "package c\n", "new": "package c\n\nconst New = 1\n"})
+	data, err := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(dir, "c/new.go"): filepath.Join(dir, "new")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "overlay.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, flag := range []string{"-overlay=overlay.json", "--overlay=overlay.json"} {
+		build := Build{Flags: []string{flag}}
+		pkg, err := build.List(filepath.Join(dir, "c"))
+		if err != nil || !slices.Equal(pkg.GoFiles, []string{"c.go", "new.go"}) {
+			t.Errorf("%s: listed %v, %v", flag, pkg.GoFiles, err)
+		}
+		if data, err := build.ReadFile(filepath.Join(dir, "c/new.go")); err != nil || !strings.Contains(string(data), "New") {
+			t.Errorf("%s: read %q, %v", flag, data, err)
+		}
+	}
+}
+
 // TestReadFileOverlay reads a file through different overlays.
 func TestReadFileOverlay(t *testing.T) {
 	dir := writeModule(t, map[string]string{"a.go": "disk", "one": "one", "two": "two"})

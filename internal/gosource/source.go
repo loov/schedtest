@@ -40,17 +40,28 @@ type Build struct {
 // select the files that were built into it. A command sets this in main.
 var Installed bool
 
-// flags returns the build flags for go list.
+// flags returns the build flags for go list. go list runs in other
+// directories than this process, so the files that flags name become
+// absolute.
 func (b Build) flags() []string {
-	if Installed {
-		return b.Flags
+	var flags []string
+	if !Installed {
+		flags = flagsFrom(settings())
+		flags = append(flags, command.Current.Flags...)
+		if path := command.Current.Overlay; path != "" {
+			flags = append(flags, "-overlay="+path)
+		}
 	}
-	flags := flagsFrom(settings())
-	flags = append(flags, command.Current.Flags...)
-	if path := command.Current.Overlay; path != "" {
-		flags = append(flags, "-overlay="+path)
+	for _, flag := range b.Flags {
+		name, value, _ := strings.Cut(strings.TrimLeft(flag, "-"), "=")
+		if (name == "overlay" || name == "modfile" || name == "pkgdir") && value != "" {
+			if path, err := filepath.Abs(value); err == nil {
+				flag = "-" + name + "=" + path
+			}
+		}
+		flags = append(flags, flag)
 	}
-	return append(flags, b.Flags...)
+	return flags
 }
 
 // overlays caches the Replace map of each overlay file. Like listed, it
@@ -134,7 +145,7 @@ const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,Cg
 var listed sync.Map // listKey → Package
 
 func (b Build) listKey(dir, path string) string {
-	return strings.Join(append(slices.Clone(b.Flags), dir, path), "\x00")
+	return strings.Join(append(b.flags(), dir, path), "\x00")
 }
 
 // Match lists the packages that a pattern names in the working directory.
