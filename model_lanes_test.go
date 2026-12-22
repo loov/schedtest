@@ -361,6 +361,26 @@ func TestLaneCheckerFault(t *testing.T) {
 	}
 }
 
+// TestLaneCheckerRate checks how many of the states with these counts the test
+// takes. It takes all up to symcheck.States and half as many again after each
+// doubling.
+func TestLaneCheckerRate(t *testing.T) {
+	const keys = 4096
+	n := symcheck.States
+	for _, test := range []struct{ states, share int }{{0, 1}, {1, 1}, {n, 1}, {n + 1, 2}, {2 * n, 2}, {2*n + 1, 4}, {4 * n, 4}, {4*n + 1, 8}} {
+		k := laneChecker{every: n, states: test.states}
+		took := 0
+		for key := range int64(keys) {
+			if k.selected([]int64{key}) {
+				took++
+			}
+		}
+		if want := keys / test.share; took < want*9/10 || took > want*11/10 {
+			t.Errorf("%d of %d keys at state %d, want one in %d", took, keys, test.states, test.share)
+		}
+	}
+}
+
 // TestSameImage has a decision for each field of image. One that differs has to
 // make sameImage return false, unless the reason says why it does not matter.
 // TestActorKey and TestFrameKey do the same for the parts of a thread.
