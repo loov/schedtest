@@ -46,7 +46,8 @@ fails the same way, except that a progress witness replays in full and
 fails with its progress failure if it shows one. A replay does not call
 `Access`, `Canonical` or the other callbacks of a reduction, so it
 cannot repeat a panic in one of them. An unavailable choice fails the
-test. A replay that passes returns `Stats.Complete == false`, because it
+test, and so does a step after the point where every actor has returned
+or blocked. A replay that passes returns `Stats.Complete == false`, because it
 tried one path rather than the whole search. Use `Options.Schedule` to
 select the same path [from Go](../examples/race/doc_test.go).
 

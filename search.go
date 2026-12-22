@@ -370,7 +370,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 				}
 				return nil
 			}
-			if x.depth >= limit {
+			if x.depth >= limit && len(choices) > 0 {
 				return pathLimit(limit)
 			}
 			want := x.route[x.depth]
