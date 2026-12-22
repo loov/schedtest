@@ -96,6 +96,11 @@ the first slot and visits all of them, as in
 `for i := range slots { if i != id && slots[i] > 0 {`. The loop counter may
 then select only from slices that Lanes or Scratch declares.
 
+A worker may name itself in the message of a failure, as in
+`a.Fatalf("worker %d", id)` or `panic(fmt.Sprintf("worker %d", id))`. The
+search reports one of the failures that differ in this number alone. Such a
+panic makes symmetry unavailable if the program calls `recover`.
+
 Any other use makes symmetry unavailable, and the reason names the line.
 This includes other comparisons, as in `if id == 0` or
 `&slots[id] == &slots[0]`, a subscript of an undeclared slice, array,

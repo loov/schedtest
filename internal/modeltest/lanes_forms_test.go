@@ -339,6 +339,13 @@ var laneSymmetric = map[string][][4]string{
 		{"x := []int{slots[0].n, slots[1].n, slots[2].n}; slices.Sort(x)", "x[2] > 1"},
 	},
 	"worker": {
+		{"if slots[id].n != 1 { a.Fatalf(\"worker %d lost\", id) }"},
+		{"if slots[id].n != 1 { a.Fatal(\"lost\", int(id)) }"},
+		{"if slots[id].n != 1 { a.Fatalf(\"worker %d lost\", a.Index()) }"},
+		{"if slots[id].n != 1 { panic(id) }"},
+		{"if slots[id].n != 1 { panic(fmt.Sprintf(\"worker %d lost\", id)) }"},
+		{"if slots[id].n != 1 { panic(fmt.Errorf(\"worker %d\", id)) }"},
+		{"if slots[id].n != 1 { panic(errors.New(fmt.Sprint(\"worker\", id))) }"},
 		{"for i := range slots { if i == int(id) { continue }; if slots[i].n > 1 { panic(\"peer\") } }"},
 		{"for i := range slots { if worker(i) == id { continue }; if slots[i].n > 1 { panic(\"peer\") } }"},
 		{"me := &slots[id]; for i := range slots { if &slots[i] == me { continue }; if slots[i].n > 1 { panic(\"peer\") } }"},
@@ -481,7 +488,7 @@ func TestLaneForms(t *testing.T) {
 			t.Errorf("%d asymmetric programs pass the full search", n[1])
 		}
 	}
-	if n := run(laneSymmetric, false, false); n[0] > 0 || n[2] < 35 {
+	if n := run(laneSymmetric, false, false); n[0] > 0 || n[2] < 42 {
 		t.Errorf("%d correct programs fail, and symmetry reduces %d of %d", n[0], n[2], n[1])
 	}
 }

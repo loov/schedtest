@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"fmt"
 	"iter"
 	"strconv"
 	"strings"
@@ -14,6 +15,11 @@ import (
 // worker marks an actor index so ordinary integers keep their meaning under
 // permutation.
 type worker int
+
+// lostWorker is an error that names a worker.
+type lostWorker worker
+
+func (w lostWorker) Error() string { return strconv.Itoa(int(w)) }
 
 // indexed gives each worker a private slot and scratch space that expires at
 // the next step.
@@ -927,6 +933,24 @@ func TestLanesIndexUses(t *testing.T) {
 				})
 			}
 			schedtest.Lanes(s, 0, slots[:2])
+		},
+		"recover a panic that shows the actor index": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) {
+					defer func() { slots[id] = recover().(int) }()
+					panic(int(id))
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		// The method can tell the workers apart.
+		"converted to an interface": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) { panic(fmt.Sprintf("lost %v", lostWorker(id))) })
+			}
+			schedtest.Lanes(s, 0, slots)
 		},
 		"compared with a value": func(s *schedtest.Scenario) {
 			slots := make([]int, 2)
