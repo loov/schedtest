@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -12,8 +13,10 @@ import (
 // operation at which the program itself would let other actors run first. The
 // directive runs as a whole, so it needs the gap before it, see gap.
 //
-// Lock and RLock do not count. They do nothing in a contract, which would
-// read what another actor is about to change where the program waits for it.
+// A directive that may take a lock never gets one. The program would wait for
+// the lock there, but a contract does not. Without the gap it runs before
+// another actor can take the lock that this one just released, and with it a
+// correct program could fail on what that actor has half changed.
 func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 	block := begin.Block()
 	// A snapshot goes on with the next instruction, and any other directive
@@ -25,29 +28,22 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 	} else if intrinsic(begin.Common().StaticCallee()) == "contract.begin" {
 		return true
 	}
+	parks, locks := false, false
 	seen := map[*ssa.BasicBlock]bool{}
-	var visit func(*ssa.BasicBlock) bool
-	var run func([]ssa.Instruction, []*ssa.BasicBlock) bool
-	call := func(c ssa.CallInstruction) bool {
-		return slices.ContainsFunc(p.targets(c.Common()), func(fn *ssa.Function) bool {
-			switch name := intrinsic(fn); {
-			case strings.HasPrefix(name, "atomic."), name == "libmodel.yield", name == "sync.Once.Do", strings.Contains(name, ".Try"):
-				return true
-			case name != "":
-				return false
+	var run func([]ssa.Instruction, []*ssa.BasicBlock)
+	visit := func(blocks []*ssa.BasicBlock) {
+		for _, b := range blocks {
+			if !seen[b] {
+				seen[b] = true
+				run(b.Instrs, b.Succs)
 			}
-			return slices.ContainsFunc(fn.Blocks, visit)
-		})
-	}
-	visit = func(b *ssa.BasicBlock) bool {
-		if seen[b] {
-			return false
 		}
-		seen[b] = true
-		return run(b.Instrs, b.Succs)
 	}
-	run = func(code []ssa.Instruction, next []*ssa.BasicBlock) bool {
+	run = func(code []ssa.Instruction, next []*ssa.BasicBlock) {
 		for _, ins := range code {
+			if load, ok := ins.(*ssa.UnOp); ok && p.loadParks(load) {
+				parks = true
+			}
 			c, ok := ins.(ssa.CallInstruction)
 			if !ok {
 				continue
@@ -55,19 +51,58 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 			if ins.Parent() == begin.Parent() {
 				switch intrinsic(c.Common().StaticCallee()) {
 				case "contract.check", "contract.end", "contract.snapshotEnd":
-					return false
+					return
 				}
 				if _, ok := ins.(*ssa.Defer); ok {
 					continue // registers an ensures, whose check starts on its own
 				}
 			}
-			if call(c) {
-				return true
+			// A sync.Locker keeps a *sync.Mutex without a dispatch table.
+			if m := c.Common().Method; m != nil && (m.Name() == "Lock" || m.Name() == "RLock") {
+				locks = true
+			}
+			for _, fn := range p.targets(c.Common()) {
+				switch name := intrinsic(fn); {
+				case name == "sync.Mutex.Lock", name == "sync.RWMutex.Lock", name == "sync.RWMutex.RLock":
+					locks = true
+				case strings.HasPrefix(name, "atomic."), name == "libmodel.yield", name == "sync.Once.Do", strings.Contains(name, ".Try"):
+					parks = true
+				case name == "":
+					visit(fn.Blocks)
+				}
 			}
 		}
-		return slices.ContainsFunc(next, visit)
+		visit(next)
 	}
-	return run(first, block.Succs)
+	run(first, block.Succs)
+	return parks && !locks
+}
+
+// loadParks reports whether the program may stop before load, as memoryGate
+// decides for the address that it reads.
+func (p *program) loadParks(load *ssa.UnOp) bool {
+	if !p.sharedMemory || load.Op != token.MUL || libraryStep(load.Parent()) {
+		return false
+	}
+	if g, ok := load.X.(*ssa.Global); ok {
+		return slices.ContainsFunc(p.globals, func(init initializer) bool { return init.global == g && init.mutable })
+	}
+	addr := load.X
+	for {
+		switch x := addr.(type) {
+		case *ssa.FieldAddr:
+			addr = x.X
+			continue
+		case *ssa.IndexAddr:
+			if _, ok := x.X.Type().Underlying().(*types.Pointer); ok {
+				addr = x.X
+				continue
+			}
+		case *ssa.Alloc:
+			return x.Heap
+		}
+		return true
+	}
 }
 
 // targets returns the functions of the program and the modeled ones that c can

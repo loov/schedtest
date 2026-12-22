@@ -16,12 +16,12 @@ import (
 // channel, which is no step with SharedMemory either.
 const snapshotWorld = `package snapshotprogram
 
-import ("context"; "runtime"; "sync"; "sync/atomic")
+import ("context"; "sync"; "sync/atomic")
 import "github.com/loov/schedtest"
 
 // Setup is on the line that it has in the file.
 func Setup(s *schedtest.Scenario) {
-	w, count := &world{}, make(chan int, 99)
+	w, count := &world{slots: make([]int, 2)}, make(chan int, 99)
 	w.cond = sync.NewCond(&w.mu)
 	_, w.cancel = context.WithCancel(context.Background())
 	ACTORS
@@ -34,12 +34,15 @@ type world struct {
 	cancel           func()
 	at               atomic.Int32
 	n                int
+	slots            []int
 }
+
+type worker int
 
 func use(f func()) { f() }
 func seq(yield func(int) bool) { _ = yield(1) && yield(2) }
 
-var _, _, _ = use, seq, runtime.Gosched
+var _, _ = use, seq
 `
 
 // snapshotProgram writes one program twice: with directives, and with plain
@@ -50,13 +53,16 @@ type snapshotProgram struct {
 	marked, plain strings.Builder
 	shared        bool // with SharedMemory
 	counter       string
-	// stops puts a switch point before each directive, where plain code has
-	// one for reading a field.
-	stops bool
-	acts  bool // the program has an operation that a read before it can split
-	guard bool // the program adds only while it holds mu
-	count int
+	lanes         bool // each actor has a slot
+	acts          bool // the program has an operation that a read before it can split
+	guard         bool // the program adds only while it holds mu
+	count         int
+	// calls holds functions with a requires and an ensures.
+	calls []snapshotCall
 }
+
+// snapshotCall declares a function in both programs.
+type snapshotCall struct{ marked, plain string }
 
 func (g *snapshotProgram) both(format string, args ...any) {
 	fmt.Fprintf(&g.marked, format+"\n", args...)
@@ -65,9 +71,6 @@ func (g *snapshotProgram) both(format string, args ...any) {
 
 // directive writes one with plain code in its place.
 func (g *snapshotProgram) directive(directive, plain string) {
-	if g.stops {
-		g.marked.WriteString("runtime.Gosched()\n")
-	}
 	g.marked.WriteString("//sched" + "test:" + directive + "\n")
 	g.plain.WriteString(plain + "\n")
 }
@@ -101,6 +104,27 @@ func (g *snapshotProgram) add(held bool) {
 	}
 }
 
+// call calls a new function with a requires and an ensures that has an old.
+// The plain one checks the same in its body and in a deferred call with
+// arguments, since a literal would move what it captures to the heap.
+func (g *snapshotProgram) call(held bool) {
+	name := fmt.Sprintf("call%d", len(g.calls))
+	body := choose(g.rand, []string{"ADD", "defer func() { ADD }()", "close(make(chan int))", "w.cancel()", ""})
+	if g.guard && !held && strings.Contains(body, "ADD") || !held && g.rand.IntN(2) == 0 {
+		body = choose(g.rand, []string{"bump(w, count, id)", "defer bump(w, count, id)"})
+	}
+	requires := choose(g.rand, []string{"N >= 0", "N != 1", "N < 4"})
+	ensures := choose(g.rand, []string{"N >= BEFORE", "N <= BEFORE+1", "N <= BEFORE+1", "N != BEFORE+2"})
+	head := fmt.Sprintf("func %s(w *world, count chan int, id worker) {\n", name)
+	g.calls = append(g.calls, snapshotCall{
+		marked: "//sched" + "test:requires " + requires + "\n//sched" + "test:ensures " + strings.ReplaceAll(ensures, "BEFORE", "old(N)") + "\n" + head + body + "\n}\n",
+		plain: head + "if !(" + requires + ") { panic(\"assert failed\") }\ndefer " + name + "ensures(w, count, id, N)\n" + body + "\n}\n" +
+			"func " + name + "ensures(w *world, count chan int, id worker, before int) { if !(" + strings.ReplaceAll(ensures, "BEFORE", "before") + ") { panic(\"assert failed\") } }\n",
+	})
+	g.acts = true // the plain check of a requires is an act
+	g.both("%s(w, count, id)", name)
+}
+
 // block writes statements. names are the snapshots in scope, and held says
 // that the program holds mu.
 func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
@@ -108,7 +132,7 @@ func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
 	from := len(names)
 	for range 1 + g.rand.IntN(size) {
 		inner := func(held bool) { g.block(2, depth+1, names, held) }
-		switch k := g.rand.IntN(24); {
+		switch k := g.rand.IntN(27); {
 		case k < 5:
 			x := "N"
 			if len(names) > 0 && g.rand.IntN(3) == 0 {
@@ -119,6 +143,8 @@ func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
 			g.add(held)
 		case k < 12 && len(names) > 0:
 			g.check(names)
+		case k > 23:
+			g.call(held)
 		case k > 20:
 			g.acts = true
 			names = append(names, g.snapshot("N"))
@@ -181,11 +207,16 @@ func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
 }
 
 // machines compiles both programs. group runs the first function in two
-// interchangeable actors, and otherwise two functions run.
+// interchangeable actors, or in two that own a lane each, and otherwise two
+// functions run.
 func (g *snapshotProgram) machines(group bool) (marked, plain schedtest.Machine[schedtest.ModelState], err error) {
-	actors := `s.Go("a", func(*schedtest.Actor) { f0(w, count) }); s.Go("b", func(*schedtest.Actor) { f1(w, count) })`
+	actors := `s.Go("a", func(*schedtest.Actor) { f0(w, count, 0) }); s.Go("b", func(*schedtest.Actor) { f1(w, count, 1) })`
 	if group {
-		actors = `s.Group("a", 2, func(*schedtest.Actor) { f0(w, count) })`
+		actors = `s.Group("a", 2, func(*schedtest.Actor) { f0(w, count, 0) })`
+	}
+	if g.lanes {
+		actors = `for id := range worker(2) { s.Go("a", func(*schedtest.Actor) { f0(w, count, id) }) }
+	schedtest.Lanes(s, 0, w.slots)`
 	}
 	n, add := "w.n", "w.n++; w.cond.Broadcast()"
 	switch g.counter {
@@ -194,12 +225,20 @@ func (g *snapshotProgram) machines(group bool) (marked, plain schedtest.Machine[
 	case "atomic":
 		n, add = "int(w.at.Load())", "w.at.Add(1); w.cond.Broadcast()"
 	}
+	if g.lanes {
+		add = "w.slots[id]++; " + add
+	}
+	directives, variables := g.marked.String(), g.plain.String()
+	for _, c := range g.calls {
+		directives, variables = directives+c.marked, variables+c.plain
+	}
+	const bump = "func bump(w *world, count chan int, id worker) {\nw.mu.Lock()\nADD\nw.mu.Unlock()\n}\nvar _ = bump\n"
 	compile := func(body string) (schedtest.Machine[schedtest.ModelState], error) {
 		text := strings.Replace(snapshotWorld, "ACTORS", actors, 1) + strings.NewReplacer("ADD", add, "N", n).Replace(body)
 		return schedtest.ModelConfig{SharedMemory: g.shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(snapshotprogram.Setup)
 	}
-	if marked, err = compile(g.marked.String()); err == nil {
-		plain, err = compile(g.plain.String())
+	if marked, err = compile(directives + bump); err == nil {
+		plain, err = compile(variables + bump)
 	}
 	return marked, plain, err
 }
@@ -210,38 +249,33 @@ func choose[T any](r *rand.Rand, list []T) T { return list[r.IntN(len(list))] }
 // ones with plain variables. Both visit as many states in every mode, and
 // both fail or neither does.
 //
-// With SharedMemory, plain code has a switch point before it reads a field, and
-// a directive has none. So those programs get one before each directive and
-// only have to fail alike. Without it a directive can miss a failure, but not
-// find one that the plain program does not have. There the full search is what
-// the other modes have to agree with.
-//
-// Plain code also has a switch point before it reads an atomic. A directive has
-// it only where the step has done something before, and an assert is no act as
-// a plain read is. So the directives take fewer steps then, but fail alike.
+// Plain code has a switch point before it reads an atomic or, with
+// SharedMemory, a field. A directive has it only where the step has done
+// something before, and an assert is no act as a plain read is. So the
+// directives take fewer steps then, but fail alike.
 func TestSnapshotRandom(t *testing.T) {
 	modes := []struct {
 		counter       string
-		shared, stops bool
+		shared, lanes bool
 	}{
-		{"field", false, false}, {"field", true, false}, {"field", true, true}, {"length", true, false}, {"length", false, false}, {"length", false, false},
-		{"atomic", false, false}, {"atomic", true, false},
+		{"field", false, false}, {"field", true, false}, {"field", true, true}, {"length", true, false}, {"length", false, false}, {"length", false, true},
+		{"atomic", false, false}, {"atomic", true, true},
 	}
 	for part := range 8 {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
 			t.Parallel()
-			failed, passed := 0, 0
+			failed, passed, merged := 0, 0, 0
 			for i, mode := range modes {
 				seed := len(modes)*part + i
-				g := &snapshotProgram{rand: rand.New(rand.NewPCG(uint64(seed), 7)), counter: mode.counter, shared: mode.shared, stops: mode.stops, guard: mode.counter == "atomic"}
-				group := (part+i)%2 == 0
+				g := &snapshotProgram{rand: rand.New(rand.NewPCG(uint64(seed), 10)), counter: mode.counter, shared: mode.shared, lanes: mode.lanes, guard: mode.counter == "atomic" || i == 2}
+				group := (part+i)%2 == 0 || mode.lanes
 				steps := g.counter == "atomic" || g.counter == "field" && g.shared // each plain access is one
 				size := 5
 				if steps {
 					size = 3
 				}
 				for i := range 2 {
-					g.both("func f%d(w *world, count chan int) {", i)
+					g.both("func f%d(w *world, count chan int, id worker) {", i)
 					g.block(size, 0, nil, false)
 					g.both("}")
 				}
@@ -251,10 +285,10 @@ func TestSnapshotRandom(t *testing.T) {
 				}
 				more, plainErr := plain.Explore(schedtest.Options{})
 				less, fullErr := marked.Explore(schedtest.Options{})
-				if g.counter != "field" && plainErr == nil && less.States > more.States {
+				if (steps || g.acts) && plainErr == nil && less.States > more.States {
 					t.Errorf("seed %d %+v: directives visit %d states, plain variables %d\n%s", seed, mode, less.States, more.States, g.marked.String())
 				}
-				if found, want := snapshotOutcome(fullErr), snapshotOutcome(plainErr); found != want && (g.stops || g.counter != "field" || !g.shared || found != "passes") {
+				if found, want := snapshotOutcome(fullErr), snapshotOutcome(plainErr); found != want {
 					t.Errorf("seed %d %+v: got %v, want %v\n%s", seed, mode, fullErr, plainErr, g.marked.String())
 				}
 				for _, opts := range []schedtest.Options{
@@ -275,6 +309,9 @@ func TestSnapshotRandom(t *testing.T) {
 						t.Errorf("%s: got %v, want %v\n%s", name, gotErr, fullErr, g.marked.String())
 						break
 					}
+					if opts.Symmetry && mode.lanes && got.States < less.States {
+						merged++
+					}
 					if gotErr != nil {
 						failed++
 					} else {
@@ -290,7 +327,7 @@ func TestSnapshotRandom(t *testing.T) {
 					}
 				}
 			}
-			t.Log(failed, "searches fail and", passed, "pass")
+			t.Log(failed, "searches fail and", passed, "pass,", merged, "merge lanes")
 		})
 	}
 }
@@ -301,7 +338,7 @@ func snapshotOutcome(err error) string {
 	switch {
 	case err == nil:
 		return "passes"
-	case strings.Contains(err.Error(), "assert failed"):
+	case strings.Contains(err.Error(), "assert failed"), strings.Contains(err.Error(), "requires failed"), strings.Contains(err.Error(), "ensures failed"):
 		return "assert"
 	case strings.Contains(err.Error(), "deadlock"):
 		return "deadlock"

@@ -42,7 +42,7 @@ func (q *Queue) TryPut(v int) (n int, ok bool) {
 | Directive | Placed on | Checked | A failure blames |
 | --- | --- | --- | --- |
 | `requires E` | A function or method | At entry | The caller |
-| `ensures E` | A function or method | After a normal return, once the defers have run, before another actor runs | The function |
+| `ensures E` | A function or method | After a normal return, once the defers have run | The function |
 | `assert E` | Its own line in a function body | When control reaches that line | The function |
 | `invariant E` | A type declaration | Whenever an object of the type is shared and at rest | The type, with the path to the object |
 
@@ -131,7 +131,8 @@ A directive inside a function literal that names a variable of the function
 around it captures the variable, as any other code in the literal does. If
 nothing else captures it, the directive moves it to the heap. With
 `SharedMemory` the function's own reads and writes of it then become steps,
-which adds states but no outcome.
+which adds states. That changes no outcome unless the directive calls a
+helper that takes a [lock](#evaluation), which another actor can then hold.
 
 ## Lock state
 
@@ -161,8 +162,8 @@ nothing extra: use `len(ch)`, `x.Load()` and `ctx.Err()`.
 ## Evaluation
 
 `requires`, `ensures`, `assert`, `snapshot` and the values that `old` saves
-run inside the step of the actor that reaches them. No other actor runs in
-between, and the contract cannot affect the program.
+run as a whole when an actor reaches them. No other actor runs while one of
+them does, and the contract cannot affect the program.
 
 - `Lock`, `RLock` and their unlocks do nothing inside contract code, so
   a helper such as `q.Len()` that takes the mutex works, also while the
@@ -171,9 +172,8 @@ between, and the contract cannot affect the program.
   guards, so do not call such a helper without the lock.
 - With `SharedMemory`, the reads of a contract are not steps of their
   own. The search still counts them as reads when it decides which steps
-  are independent. A `snapshot` or an `assert` runs in the step of the
-  statement before it, while each plain access after it is a step. So when
-  no lock guards `c.n`, another actor can write it between a snapshot and the
+  are independent. Each plain access of the program is a step, so when no
+  lock guards `c.n`, another actor can write it between a snapshot and the
   `c.n++` that follows.
 - A `snapshot` and `old` keep what they read for a later check, so reading
   something that others can change counts as an
@@ -189,26 +189,30 @@ between, and the contract cannot affect the program.
 - A directive that may run an atomic operation, a `sync.Map` call,
   `Once.Do` or a `TryLock`, itself or through what it calls, gets one switch
   point before the whole expression if the actor has already
-  [acted](model.md) in the step. In `mu.Unlock()` followed by
+  [acted](model.md) in the step. With `SharedMemory` the same goes for one
+  that may load a shared variable. In `mu.Unlock()` followed by
   `assert x.Load() == before`, another actor that waits for `mu` to change
   `x` can come before the check, as with the same `if` in the program. The
   expression then runs without a stop, so `x.Load() == x.Load()` always
   holds. A call through an interface or a function value counts if any
   function of the program that fits does. `old` in an `ensures` gets its
   own switch point when the function starts.
-- No other directive gets a switch point. The program has none before
-  `len(ch)`, `ctx.Err()` or the state of a lock either, but with
-  `SharedMemory` it has one before it reads a plain variable. So an
-  `assert c.n == 0` right after `close(done)` sees `c.n` before an actor
-  that waits for `done` changes it, while `if c.n != 0` can see the change.
-  Put the check after the next operation that can switch actors, or write
-  it in Go, to see it. `Lock` and `RLock` in a helper give no switch point
-  either, since the contract does not wait for them.
+- A directive that may call `Lock` or `RLock`, itself or through a helper,
+  gets no switch point. The program would wait there for an actor that has
+  changed half of what the lock guards, but a contract would read it, and a
+  correct program would fail. So in `mu.Unlock()` followed by
+  `assert q.Len() == 0`, where `Len` locks `mu`, the check sees the state
+  before other actors change it. Write the check in Go to see the change.
+  An operation of the program between the two that can switch actors still
+  lets the check run while another actor holds the lock.
+- No other directive gets a switch point, and the program has none either
+  before `len(ch)`, `ctx.Err()` or the state of a lock.
 - An `ensures` that names a result takes its address. With `SharedMemory`,
   the function's own reads and writes of that result then become steps,
   as for any variable whose address is taken. That adds schedules to
-  explore and changes the step numbers of a replay, but no outcome,
-  since no other actor can reach the result.
+  explore and changes the step numbers of a replay. No other actor can
+  reach the result, so it changes no outcome, unless another actor takes a
+  lock at such a step and the `ensures` calls a helper that takes it too.
 - Contract code may allocate and write what it allocated. Writing older
   memory, sending or receiving on a channel, waiting, starting a
   goroutine and using a timer all fail the run when control reaches

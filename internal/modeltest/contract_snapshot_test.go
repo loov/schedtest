@@ -569,9 +569,9 @@ func f(c *counter) {
 	}
 }
 
-// TestSnapshotSteps checks that directives add no scheduling point. The
-// programs differ only in directives, whose values are always the same, so
-// that they do not tell states apart.
+// TestSnapshotSteps checks that directives add no scheduling point, or with
+// SharedMemory no more than the same checks in Go. The values are always the
+// same, so that they do not tell states apart.
 func TestSnapshotSteps(t *testing.T) {
 	const plain = `func f(c *counter) {
 	c.n++
@@ -589,6 +589,10 @@ func TestSnapshotSteps(t *testing.T) {
 		"{\n\tc.n++\n\tc.n++", "{\n\tc.n++\n\t//schedtest:snapshot y = c.n*0 + 1\n\t//schedtest:snapshot p = c.pos\n\tc.n++",
 		"\t\tc.n++\n", "\t\tc.n++\n\t\t//schedtest:assert y == 1 && p.y == 2\n",
 		"\tc.mu.Unlock()", "\t//schedtest:assert y == 1 && p == c.pos\n\tc.mu.Unlock()").Replace(plain)
+	written := strings.NewReplacer(
+		"//schedtest:snapshot y =", "y :=", "//schedtest:snapshot p =", "p :=",
+		"//schedtest:assert y == 1 && p.y == 2", "if y != 1 || p.y != 2 { panic(1) }",
+		"//schedtest:assert y == 1 && p == c.pos", "if y != 1 || p != c.pos { panic(1) }").Replace(marked)
 	for _, shared := range []bool{false, true} {
 		explore := func(code string) (states, steps int) {
 			m, err := compileSnapshots(shared, []snapshotCase{{"", code, "f(helper); start <- 1"}})
@@ -602,8 +606,14 @@ func TestSnapshotSteps(t *testing.T) {
 			return got.States, got.Steps
 		}
 		states, steps := explore(marked)
+		if shared {
+			if most, _ := explore(written); states >= most {
+				t.Errorf("%d states with directives, and %d with the same checks in Go", states, most)
+			}
+			continue
+		}
 		if wantStates, wantSteps := explore(plain); states != wantStates || steps != wantSteps {
-			t.Errorf("shared %t: %d states in %d steps with directives, want %d in %d", shared, states, steps, wantStates, wantSteps)
+			t.Errorf("%d states in %d steps with directives, want %d in %d", states, steps, wantStates, wantSteps)
 		}
 	}
 }
