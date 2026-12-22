@@ -2,20 +2,36 @@ package compiler
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 )
 
-// nativeReach finds the code that may run a native method, one that takes
-// its lock on entry. It follows every mention of a function of the package
-// rather than calls only, so it needs no flow analysis. It does not see
-// calls that another package makes through reflection.
+// nativeReach finds the functions of the package that synchronize, by
+// themselves or through another one. A direct call of such a method gets a
+// step. The search follows every mention of a function rather than calls
+// only, so it needs no flow analysis. It does not see the source of other
+// packages or calls that they make through reflection.
 type nativeReach struct {
 	*source
 	declared []*types.Func   // methods of the package in source order
-	methods  []*types.Func   // the native ones
 	values   []functionValue // functions that a variable can hold
 }
+
+// syncOp ranks what an operation does to other goroutines.
+type syncOp int
+
+const (
+	noSync   syncOp = iota
+	releases        // only unlocks
+	syncs           // blocks, wakes others or accesses shared data atomically
+	locks           // enters a critical section
+)
+
+// reached describes the function with an operation that a search found.
+// The zero value means that it found none.
+type reached struct{ name string }
 
 // functionValue is a function literal or the name of a function outside of
 // a call.
@@ -35,18 +51,15 @@ func (s *source) nativeReach() *nativeReach {
 		}
 	}
 	slices.SortFunc(r.declared, func(a, b *types.Func) int { return int(a.Pos() - b.Pos()) })
-	for _, fn := range r.declared {
-		if s.locksOnEntry(s.functions[fn]) {
-			r.methods = append(r.methods, fn)
-		}
-	}
+	var wrapped []functionValue // after the others, which name the code that runs
 	for _, file := range s.files {
 		if s.generated[file] {
 			continue
 		}
 		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 			value, ok := n.(ast.Expr)
-			if id, named := n.(*ast.Ident); named {
+			id, named := n.(*ast.Ident)
+			if named {
 				_, ok = s.info.Uses[id].(*types.Func)
 			} else if _, lit := n.(*ast.FuncLit); !lit {
 				ok = false
@@ -76,6 +89,13 @@ func (s *source) nativeReach() *nativeReach {
 			}
 			switch parent := stack[at].(type) {
 			case *ast.CallExpr:
+				if fn, ok := s.info.Uses[id].(*types.Func); ok && parent.Fun == value && fn.Pkg() != nil && fn.Pkg().Path() == "sync" {
+					// The function that sync.OnceFunc returns blocks.
+					if v.sig, ok = s.info.TypeOf(parent).(*types.Signature); ok {
+						wrapped = append(wrapped, v)
+					}
+					return true
+				}
 				if parent.Fun == value || s.keeps(parent) {
 					return true
 				}
@@ -94,6 +114,7 @@ func (s *source) nativeReach() *nativeReach {
 			return true
 		})
 	}
+	r.values = append(r.values, wrapped...)
 	return r
 }
 
@@ -122,24 +143,155 @@ func (s *source) foreignField(id *ast.Ident) *types.Var {
 	return nil
 }
 
-// within returns a native method that the code in root may run, or nil.
-func (r *nativeReach) within(root ast.Node) *types.Func {
-	return r.search(root, map[ast.Node]bool{})
+// operation returns what n does itself, leaving out its children and calls
+// of functions with source.
+func (s *source) operation(n ast.Node) syncOp {
+	channel := func(x ast.Expr) bool {
+		t := s.info.TypeOf(x)
+		if t == nil {
+			return false
+		}
+		_, ok := t.Underlying().(*types.Chan)
+		return ok
+	}
+	switch n := n.(type) {
+	case *ast.SendStmt, *ast.SelectStmt:
+		return syncs
+	case *ast.UnaryExpr:
+		if n.Op == token.ARROW {
+			return syncs
+		}
+	case *ast.RangeStmt:
+		if channel(n.X) {
+			return syncs
+		}
+	case *ast.CallExpr:
+		if s.builtin(n, "close") || s.builtin(n, "len") && channel(n.Args[0]) {
+			return syncs
+		}
+	case *ast.Ident:
+		fn, _ := s.info.Uses[n].(*types.Func)
+		if fn == nil || fn.Pkg() == nil {
+			break
+		}
+		switch path := fn.Pkg().Path(); {
+		case path == "sync/atomic":
+			return syncs
+		case path != "sync":
+		case fn.Signature().Recv() == nil:
+			if strings.HasPrefix(fn.Name(), "Once") {
+				return syncs
+			}
+		case fn.Name() == "Unlock" || fn.Name() == "RUnlock":
+			return releases
+		case fn.Name() == "RLocker":
+		case strings.HasSuffix(fn.Name(), "Lock"):
+			return locks
+		default:
+			return syncs
+		}
+	}
+	return noSync
 }
 
-func (r *nativeReach) search(root ast.Node, seen map[ast.Node]bool) (found *types.Func) {
+// covered reports whether one step before a call of fn is enough, and
+// otherwise names a function that fn runs without a step of its own. The
+// step stands for the first operation of fn, which can be in a function that
+// it calls once. Go decides about the rest of the body. That includes
+// helpers that a method calls under its lock, but not another locking one.
+func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reached {
+	decl := r.functions[fn]
+	if active[fn] {
+		return reached{r.nativeName(fn)}
+	}
+	active[fn] = true
+	defer delete(active, fn)
+	started, holds := false, false
+	var bad reached
+	r.each(decl.Body, func(n ast.Node, stack []ast.Node) {
+		if bad.name != "" {
+			return
+		}
+		if op := r.operation(n); op >= syncs {
+			holds = holds || !started && op == locks
+			started = true
+			return
+		}
+		inner := r.from(n, syncs, map[ast.Node]bool{})
+		if inner.name == "" {
+			return
+		}
+		locking := r.from(n, locks, map[ast.Node]bool{})
+		if started {
+			if !holds || locking.name != "" {
+				bad = inner
+			}
+			return
+		}
+		started, holds = true, locking.name != ""
+		id, _ := n.(*ast.Ident)
+		callee, _ := r.info.Uses[id].(*types.Func)
+		once := callee != nil && r.functions[callee.Origin()] != nil && called(id, stack)
+		for _, outer := range stack {
+			switch outer.(type) {
+			case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit, *ast.GoStmt:
+				once = false
+			}
+		}
+		if !once {
+			bad = inner
+		} else {
+			bad = r.covered(callee.Origin(), active)
+		}
+	})
+	return bad
+}
+
+// called reports whether id, with the given ancestors, names the function
+// of a call.
+func called(id *ast.Ident, stack []ast.Node) bool {
+	x := ast.Expr(id)
+	for i := len(stack) - 1; i >= 0; i-- {
+		switch outer := stack[i].(type) {
+		case *ast.SelectorExpr, *ast.ParenExpr, *ast.IndexExpr, *ast.IndexListExpr:
+			x = outer.(ast.Expr)
+		case *ast.CallExpr:
+			return outer.Fun == x
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// each calls visit for the nodes under root with their ancestors, leaving
+// out actors that the overlay checks on their own.
+func (r *nativeReach) each(root ast.Node, visit func(n ast.Node, stack []ast.Node)) {
+	ast.PreorderStack(root, nil, func(n ast.Node, stack []ast.Node) bool {
+		if lit, ok := n.(*ast.FuncLit); ok && r.actorParam(lit) != nil && r.rewrites(lit) {
+			return false
+		}
+		visit(n, stack)
+		return true
+	})
+}
+
+// search finds an operation of at least the given rank that the code in
+// root may run. name is the function that holds the code.
+func (r *nativeReach) search(root ast.Node, name string, rank syncOp, seen map[ast.Node]bool) (found reached) {
 	if seen[root] {
-		return nil
+		return found
 	}
 	seen[root] = true
-	ast.Inspect(root, func(n ast.Node) bool {
-		if lit, ok := n.(*ast.FuncLit); ok && r.actorParam(lit) != nil && r.rewrites(lit) {
-			return false // the overlay checks this actor on its own
+	r.each(root, func(n ast.Node, _ []ast.Node) {
+		if found.name != "" {
+			return
 		}
-		if found == nil && n != nil {
-			found = r.from(n, seen)
+		if r.operation(n) >= rank {
+			found.name = name
+			return
 		}
-		return found == nil
+		found = r.from(n, rank, seen)
 	})
 	return found
 }
@@ -151,26 +303,26 @@ func (s *source) rewrites(n ast.Node) bool {
 	})
 }
 
-// from returns a native method that n itself may run, leaving out its
+// from is search for the functions that n itself may run, leaving out its
 // children.
-func (r *nativeReach) from(n ast.Node, seen map[ast.Node]bool) *types.Func {
+func (r *nativeReach) from(n ast.Node, rank syncOp, seen map[ast.Node]bool) (found reached) {
 	switch n := n.(type) {
 	case *ast.Ident:
 		switch obj := r.info.Uses[n].(type) {
 		case *types.Func:
-			return r.function(obj.Origin(), seen)
+			return r.function(obj.Origin(), rank, seen)
 		case *types.Var:
-			return r.held(obj.Type(), obj, seen)
+			return r.held(obj.Type(), obj, rank, seen)
 		}
-		return nil
+		return found
 	case *ast.CallExpr:
 		if fn, ok := callee(r.info, n.Fun); ok && fn.Pkg() != r.pkg {
 			// Another package can call the methods of an argument.
 			for v := range fn.Signature().Params().Variables() {
 				if iface, ok := v.Type().Underlying().(*types.Interface); ok {
 					for m := range iface.Methods() {
-						if method := r.function(m, seen); method != nil {
-							return method
+						if found = r.function(m, rank, seen); found.name != "" {
+							return found
 						}
 					}
 				}
@@ -178,56 +330,104 @@ func (r *nativeReach) from(n ast.Node, seen map[ast.Node]bool) *types.Func {
 		}
 	case *ast.IndexExpr:
 		if _, ok := callee(r.info, n.X); ok {
-			return nil // type arguments of a generic function
+			return found // type arguments of a generic function
 		}
 	case *ast.TypeAssertExpr, *ast.UnaryExpr:
 	default:
-		return nil
+		return found
 	}
 	if x := n.(ast.Expr); r.info.Types[x].IsValue() {
-		return r.held(r.info.TypeOf(x), nil, seen)
+		return r.held(r.info.TypeOf(x), nil, rank, seen)
 	}
-	return nil
+	return found
 }
 
-// function returns the native method that a call of fn may run. A call
-// through an interface can select every native method of that name.
-func (r *nativeReach) function(fn *types.Func, seen map[ast.Node]bool) *types.Func {
+// function is search for a call of fn. A call through an interface can
+// select every method of that name.
+func (r *nativeReach) function(fn *types.Func, rank syncOp, seen map[ast.Node]bool) (found reached) {
 	if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 		for _, m := range r.declared {
 			if m.Name() == fn.Name() && sameArity(m.Signature(), fn.Signature()) {
-				if method := r.function(m, seen); method != nil {
-					return method
+				if found = r.function(m, rank, seen); found.name != "" {
+					return found
 				}
 			}
 		}
-		return nil
-	}
-	if slices.Contains(r.methods, fn) {
-		return fn
+		return found
 	}
 	if decl := r.functions[fn]; decl != nil && decl.Body != nil {
-		return r.search(decl.Body, seen)
+		return r.search(decl.Body, r.nativeName(fn), rank, seen)
 	}
-	return nil
+	return found
 }
 
-// held returns the native method that a function of type t may run when a
-// variable or an expression supplies it.
-func (r *nativeReach) held(t types.Type, v *types.Var, seen map[ast.Node]bool) *types.Func {
+// held is search for a function of type t that a variable or an expression
+// supplies.
+func (r *nativeReach) held(t types.Type, v *types.Var, rank syncOp, seen map[ast.Node]bool) (found reached) {
 	sig, ok := t.Underlying().(*types.Signature)
-	if !ok {
-		return nil
+	if !ok || v != nil && r.foreign(v) {
+		return found
 	}
 	for _, value := range r.values {
 		if value.into != nil && value.into != v || !sameArity(value.sig, sig) {
 			continue
 		}
-		if m := r.search(value.node, seen); m != nil {
-			return m
+		if found = r.search(value.node, "the function at "+r.position(value.node), rank, seen); found.name != "" {
+			return found
 		}
 	}
-	return nil
+	return found
+}
+
+// foreign reports whether v only ever holds functions that other packages
+// made, such as the cancel function of a context.
+func (r *nativeReach) foreign(v *types.Var) bool {
+	if v.IsField() || v.Parent() == r.pkg.Scope() {
+		return false
+	}
+	writes, other := 0, 0
+	r.inspect(func(n ast.Node, _ []ast.Node) {
+		names := func(x ast.Expr) bool {
+			id, ok := ast.Unparen(x).(*ast.Ident)
+			return ok && r.info.ObjectOf(id) == v
+		}
+		switch n := n.(type) {
+		case *ast.AssignStmt:
+			if !slices.ContainsFunc(n.Lhs, names) {
+				return
+			}
+			writes++
+			call, ok := ast.Unparen(n.Rhs[0]).(*ast.CallExpr)
+			if !ok || len(n.Rhs) != 1 {
+				other++
+				return
+			}
+			fn, ok := callee(r.info, call.Fun)
+			if !ok || fn.Pkg() == nil || fn.Pkg() == r.pkg || slices.ContainsFunc(call.Args, func(x ast.Expr) bool {
+				t := r.info.TypeOf(x)
+				if t == nil {
+					return true
+				}
+				_, ok := t.Underlying().(*types.Signature)
+				return ok
+			}) {
+				other++
+			}
+		case *ast.ValueSpec:
+			if len(n.Values) > 0 && slices.ContainsFunc(n.Names, func(id *ast.Ident) bool { return names(id) }) {
+				other++
+			}
+		case *ast.UnaryExpr:
+			if n.Op == token.AND && names(n.X) {
+				other++
+			}
+		case *ast.RangeStmt:
+			if n.Key != nil && names(n.Key) || n.Value != nil && names(n.Value) {
+				other++
+			}
+		}
+	})
+	return writes > 0 && other == 0
 }
 
 // sameArity compares only the number of parameters and results, because a
@@ -236,7 +436,12 @@ func sameArity(a, b *types.Signature) bool {
 	return a.Params().Len() == b.Params().Len() && a.Results().Len() == b.Results().Len()
 }
 
-// nativeName names a native method and its position for a diagnostic.
-func (s *source) nativeName(method *types.Func) string {
-	return types.TypeString(pointee(method.Signature().Recv().Type()), func(*types.Package) string { return "" }) + "." + method.Name() + " (" + s.position(s.functions[method]) + ")"
+// nativeName names a function of the package and its position for a
+// diagnostic.
+func (s *source) nativeName(fn *types.Func) string {
+	name := fn.Name()
+	if recv := fn.Signature().Recv(); recv != nil {
+		name = types.TypeString(pointee(recv.Type()), func(*types.Package) string { return "" }) + "." + name
+	}
+	return name + " (" + s.position(s.functions[fn]) + ")"
 }

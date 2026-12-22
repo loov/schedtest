@@ -68,11 +68,11 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 					return false
 				}
 			case *ast.GoStmt:
-				if actor != nil && s.nativeMethod(n.Call) != nil {
+				if actor != nil && reach.nativeMethod(n.Call) != nil {
 					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
 				}
 			case *ast.CallExpr:
-				method := s.nativeMethod(n)
+				method := reach.nativeMethod(n)
 				if actor == nil || method == nil {
 					break
 				}
@@ -96,8 +96,8 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 				out.Write(data[offset:first])
 				s.nativeCall(&out, lit, actor, id, method, imports, prefix)
 				stepped[sel.Sel] = true
-				if inner := reach.within(s.functions[method].Body); inner != nil {
-					s.fail(n, method.Name()+" runs "+s.nativeName(inner)+" without a step of its own; schedule this call by hand in a file without //schedtest:native")
+				if inner := reach.covered(method, map[*types.Func]bool{}); inner.name != "" {
+					s.fail(n, method.Name()+" runs "+inner.name+" without a step of its own; schedule this call by hand in a file without //schedtest:native")
 				}
 				offset = s.fs.Position(n.Lparen).Offset + 1
 				out.Write(bytes.Repeat([]byte{'\n'}, bytes.Count(data[first:offset], []byte{'\n'})))
@@ -113,15 +113,15 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 					return true
 				}
 			}
-			if method := reach.from(node, map[ast.Node]bool{}); method != nil {
-				s.fail(node, "this may run "+s.nativeName(method)+" without a step; call the method directly from a function literal that is the actor")
+			if found := reach.from(node, releases, map[ast.Node]bool{}); found.name != "" {
+				s.fail(node, "this may run "+found.name+" without a step; call the method directly from a function literal that is the actor")
 			}
 			return true
 		})
 	}
 	walk(file, nil, nil, false)
 	if offset == 0 {
-		s.fail(file, "no direct calls to methods starting with sync.Mutex.Lock inside native actors")
+		s.fail(file, "no direct calls to methods that synchronize inside native actors")
 	}
 	out.Write(data[offset:])
 	return out.Bytes()
@@ -142,10 +142,10 @@ func takesActor(sig *types.Signature) bool {
 	return sig.Params().Len() == 1 && sig.Params().At(0).Type().String() == "*github.com/loov/schedtest.Actor"
 }
 
-// nativeMethod returns the method a call selects when it takes the lock on
-// entry. Methods of generic types resolve to their declaration so they are
+// nativeMethod returns the method a call selects when it synchronizes, by
+// itself or through what it calls in the package. Methods of generic types resolve to their declaration so they are
 // rejected instead of silently left unwrapped.
-func (s *source) nativeMethod(call *ast.CallExpr) *types.Func {
+func (s *nativeReach) nativeMethod(call *ast.CallExpr) *types.Func {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return nil
@@ -159,7 +159,7 @@ func (s *source) nativeMethod(call *ast.CallExpr) *types.Func {
 		return nil
 	}
 	method = method.Origin()
-	if decl := s.functions[method]; decl == nil || !s.locksOnEntry(decl) {
+	if types.IsInterface(method.Signature().Recv().Type()) || s.function(method, releases, map[ast.Node]bool{}).name == "" {
 		return nil
 	}
 	return method

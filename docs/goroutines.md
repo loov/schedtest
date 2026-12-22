@@ -186,19 +186,27 @@ during setup. Calls to `time.AfterFunc` keep their usual Go behavior.
 Put `//schedtest:native` on its own line in a same-package test file.
 Run `schedtest explore .`. The command inserts a step before each direct
 call like `q.Pop()` inside a `func(a *schedtest.Actor)` literal when the
-method starts by locking a `sync.Mutex`. Replay uses the same overlay.
+method synchronizes. That means it, or a function of the package that it
+calls, uses a channel, `sync` or `sync/atomic`. Replay uses the same overlay.
 Plain `go test` runs the source as written, without the inserted steps.
 
 The receiver must be a variable. The method must have a pointer receiver,
-a fixed parameter list and no type parameters. The overlay leaves the
-method body alone, so Go decides which native waiter runs after a
-broadcast.
+a fixed parameter list and no type parameters. A call gets one step, for
+the first operation of the method. The overlay leaves the method body
+alone, so Go decides which native waiter runs after a broadcast and what
+runs between two operations of one method.
 
 The command stops with an error at anything else in an actor that may
-run such a method, since the call would run without a step. That covers
-method values and expressions, helpers, interfaces, function values,
-nested function literals, `go` statements, actors that are declared
-functions, and a method that calls another one that takes a lock first.
+run a function of the package that synchronizes, since it would run
+without a step. That covers method values and expressions, helpers,
+interfaces, function values, nested function literals, `go` statements
+and actors that are declared functions. It also covers a method that
+synchronizes in more than one function that it calls. A method that
+starts by taking a lock can call helpers that wait or use atomics, but
+not one that takes another lock. A method that does not synchronize runs
+without a step. So do operations that the actor performs itself, such as
+`<-done` or `mu.Lock()`, and calls of other packages. Put an `a.Step`
+before those.
 The check looks at names and argument counts, so it can refuse an
 interface or a function value that never leads to such a method. Move
 those tests to a file without the directive and add the steps by hand.
