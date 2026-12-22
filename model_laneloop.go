@@ -348,6 +348,12 @@ func (b *laneBody) path(x ssa.Value) *lanePath {
 	return p
 }
 
+// selects reports whether x is the lane that a loop selects from a table.
+func (l *laneLoop) selects(x *ssa.IndexAddr) bool {
+	base, n := l.elements(x.X)
+	return base != nil && l.table(base, n, width(x.Type().Underlying().(*types.Pointer).Elem())) && l.counting(x.Index, x.Block()) != nil
+}
+
 // inLoop reports whether the loop selects the lane that x points into.
 func (l *laneLoop) inLoop(x ssa.Value) bool {
 	p := l.path(x)
@@ -524,7 +530,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 	case *ssa.IndexAddr:
 		_, constant := x.Index.(*ssa.Const)
 		_, array := x.X.Type().Underlying().(*types.Pointer)
-		return l.lane(x) || constant && array || steady && !early
+		return l.selects(x) && !l.varies[x.X] || constant && array || steady && !early
 	case *ssa.UnOp:
 		if x.Op != token.MUL || l.local(x.X) != nil || l.memory(x.X) || l.inLoop(x.X) {
 			return true
@@ -598,8 +604,10 @@ func (l *laneLoop) spread() {
 				case *ssa.UnOp:
 					varies = varies || x.Op == token.MUL && l.memory(x.X)
 				case *ssa.IndexAddr:
-					if l.counting(x.Index, at) != nil && l.inLoop(x) {
-						varies = false
+					// The number of an iteration selects its lane, and only in a
+					// table of the lanes.
+					if l.selects(x) && l.inLoop(x) {
+						varies = l.varies[x.X]
 					}
 				case *ssa.BinOp:
 					if in := l.others(x); in != nil && in.laneNest == l.laneNest {
