@@ -218,6 +218,7 @@ type function struct {
 	types    []types.Type
 	slots    map[ssa.Value]int
 	start    map[*ssa.BasicBlock]int
+	unshared bool // loads and stores do not park, see libraryStep
 }
 
 // function compiles fn once per program and reuses its register layout on
@@ -234,7 +235,7 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	// Publish f only once it is complete. A panic below leaves no
 	// half-built function for a later call to find.
-	f := &function{id: int64(len(p.list)), fn: fn, slots: map[ssa.Value]int{}, start: map[*ssa.BasicBlock]int{}}
+	f := &function{id: int64(len(p.list)), fn: fn, slots: map[ssa.Value]int{}, start: map[*ssa.BasicBlock]int{}, unshared: libraryStep(fn)}
 	for _, v := range fn.FreeVars {
 		f.slots[v] = len(f.slots)
 	}

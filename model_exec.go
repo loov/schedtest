@@ -359,7 +359,8 @@ func (v *Executor) branch(from, to *ssa.BasicBlock) {
 // width, so torn reads of multi-word values and the words that copy,
 // append, maps and intrinsics that take a slice read or write are not
 // interleaved. Those count as acts, so another actor can still come between
-// them and what follows.
+// them and what follows. The model's code for a library call is no different,
+// see libraryStep.
 func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	var ptr ssa.Value
 	var kind string
@@ -382,6 +383,9 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	}
 	addr := v.eval(ptr)
 	if addr <= 0 || addr >= stackBase {
+		return false
+	}
+	if v.t.top().unshared {
 		return false
 	}
 	if v.park(kind, 1) {
