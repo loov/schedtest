@@ -315,12 +315,12 @@ func TestDiagnoseTwice(t *testing.T) {
 	if !ok || len(f.Waits) != 1 || len(f.Events) != 1 || len(f.Events[0].Changes) != 1 || f.Events[0].Changes[0].Field != "state" {
 		t.Fatal(err)
 	}
-	m.diagnose(f, false)
+	m.diagnose(f, Options{}, false)
 	if len(f.Waits) != 1 || strings.Contains(f.Details, "did not reproduce") {
 		t.Fatal(f.Waits, f.Details)
 	}
 	m.Terminal = func(int) error { return nil }
-	m.diagnose(f, false)
+	m.diagnose(f, Options{}, false)
 	if !strings.Contains(f.Details, "did not reproduce") {
 		t.Fatal(f.Details)
 	}
@@ -342,7 +342,7 @@ func TestDiagnoseNativePanic(t *testing.T) {
 			Resume: func(int, Choice) int { panic(text) },
 			Site:   func(int, int) string { return "a.go:1" },
 		}
-		m.diagnose(f, false)
+		m.diagnose(f, Options{}, false)
 		if strings.Contains(f.Details, "did not reproduce") != (text == "other") {
 			t.Errorf("replay ending in %q: %s", text, f.Details)
 		}

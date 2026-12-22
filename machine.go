@@ -178,7 +178,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Verify {
 		return m.verify(opts)
 	}
-	replay := m
+	original := m
 	if opts.Symmetry && opts.Reduction != ReductionDPOR && opts.Graph == nil && !opts.Compact && m.walkFactory != nil {
 		m = m.walkFactory(m)
 	}
@@ -270,9 +270,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 				return Stats{}, err
 			}
 		}
-		if err := covered.attach(&x); err != nil {
-			return Stats{}, err
-		}
 	}
 	// Report storage once the options are accepted. A retry reports its
 	// own run, and verify reports through the searches it starts.
@@ -289,27 +286,16 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			}
 		}()
 	}
-	var limited bool // the replay used up MaxSteps where the search would go on
-	if route != nil {
+	if covered != nil && route == nil {
+		err = covered.attach(&x.machine, &x.path)
+	}
+	if err != nil {
+		// A coverage goal failed in the initial state.
+	} else if route != nil {
 		x.stats.Replayed = true
-		// A fair cycle may span several shorter cycles. Replay the
-		// full witness even if it exceeds the search depth limit. Other
-		// routes stop at the limit, where the search fails if the path
-		// can go on. If it cannot, the next step is unavailable, which
-		// takes precedence over Terminal as it does below the limit.
-		steps, walk := route, x.machine
-		if len(route) > opts.MaxSteps && !m.hasProgress() {
-			steps, walk.Terminal = route[:opts.MaxSteps], nil
-		}
-		var open bool
-		open, err = walk.follow(steps, &x.stats, &x.path, nil)
-		if n := len(steps); err == nil && !open && n < len(route) {
-			err = unavailable(n, route[n])
-		}
-		limited = len(route) > opts.MaxSteps || open && len(route) == opts.MaxSteps
-		if err == nil && m.Eventually != nil {
-			err = m.progressReplay(x.path, opts)
-		}
+		r := x.machine.newReplay(opts)
+		err = r.run(route)
+		x.path, x.stats.Steps, covered = r.path, len(r.path), r.covered
 		x.finish()
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
@@ -328,14 +314,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		err = x.walk()
 	}
 	err = sound(err)
-	if err == nil && len(m.Responses) > 0 && (route != nil || x.stats.Complete) {
-		err = x.responses(route != nil)
+	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
+		err = x.responses()
 		if err != nil {
 			x.stats.Complete = false
 		}
-	}
-	if err == nil && limited {
-		err = pathLimit(opts.MaxSteps)
 	}
 	// A reduction can omit an intermediate state observed by a goal.
 	// Positive witnesses use actual transitions. Before rejecting a goal
@@ -346,12 +329,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	if changed {
 		opts.Reduction, opts.Auto = ReductionNone, false
-		return replay.Explore(opts)
+		return original.Explore(opts)
 	}
 	if together && m.startConflict() {
 		// Discard the speculative walk and its visited keys. The ordinary
 		// symmetry search explores every ordering of actor registration.
-		return replay.Explore(opts)
+		return original.Explore(opts)
 	}
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	// Save the witnesses before any return. A resumed search does not
@@ -369,6 +352,21 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	if err != nil {
 		if route == nil && !x.tracing {
+			// Workers check safety before Eventually, a response search
+			// does not repeat a condition in a merged state, and a goal is
+			// not asked again once it holds. At the step limit, a plain
+			// search does not ask the actors after the first ready one.
+			// The path shows none of this, so report what its replay
+			// finds first.
+			_, limited := find[pathLimit](err)
+			if limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0 {
+				r := original.newReplay(opts)
+				first := r.run(x.path)
+				// A path of a wrong Mutation may not replay at all.
+				if modelFailure(first) || has[*panicFailure](first) || has[pathLimit](first) {
+					err, x.path = first, r.path
+				}
+			}
 			x.finish()
 		}
 		if x.path == nil {
@@ -381,7 +379,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			g := *opts.Graph
 			f.Graph = &g
 		}
-		replay.diagnose(f, route == nil || minimizing())
+		original.diagnose(f, opts, route == nil || minimizing())
 		return x.stats, f
 	}
 	if covered != nil {

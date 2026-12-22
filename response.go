@@ -49,16 +49,8 @@ func (o Options) canStutter(offers []alternative) bool {
 // condition never replaces the machine's Eventually. Pending searches
 // share Tarjan positions, but never mark a state reached without an
 // obligation as already checked with an obligation.
-func (x *traversal[S]) responses(replay bool) (err error) {
+func (x *traversal[S]) responses() (err error) {
 	defer catchPanic(&err)
-	if replay {
-		for _, r := range x.machine.Responses {
-			if err := x.machine.responseReplay(r, x.path, x.opts); err != nil {
-				return fmt.Errorf("%s: %w", r.Name, err)
-			}
-		}
-		return nil
-	}
 	searches := make([]progressSearch[S], len(x.machine.Responses))
 	for i, r := range x.machine.Responses {
 		t := *x
@@ -105,34 +97,4 @@ func (x *traversal[S]) responses(replay bool) (err error) {
 		return nil
 	}
 	return visit(x.machine.Initial)
-}
-
-func (m Machine[S]) responseReplay(r Response[S], path []Choice, o Options) error {
-	s := m.Initial
-	var pending []S
-	for i := 0; ; i++ {
-		// Call the conditions in the order of the search, since a condition
-		// can panic on a state where the search does not ask it.
-		if len(pending) > 0 || r.When(s) {
-			if r.Then(s) {
-				pending = pending[:0]
-			} else {
-				pending = append(pending, s)
-			}
-		}
-		if i == len(path) {
-			break
-		}
-		s = m.Resume(s, path[i])
-	}
-	if len(pending) == 0 {
-		return nil
-	}
-	start := len(path) + 1 - len(pending)
-	err := m.progressEnd(path[start:], pending, o)
-	if e, ok := find[ProgressError](err); ok && e.CycleStart >= 0 {
-		e.CycleStart += start
-		return e
-	}
-	return err
 }

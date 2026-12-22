@@ -70,45 +70,19 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		// precedes any differences introduced by the native runtime.
 		ref := p.fullCopy()
 		var route []Choice
-		// The checks panic if the reference step of a linear case does.
-		err := func() error {
-			defer catchPanic(&result.Reference)
-			state := ref.Initial
-			pending := checkingProgress && ref.Eventually != nil && !ref.Eventually(state)
-			for i, c := range f.Reproducer() {
-				if c.Actor < 0 || c.Actor >= ref.Actors {
-					return fmt.Errorf("schedtest: %w", unavailable(i, c))
-				}
-				label, n := ref.Offer(state, c.Actor)
-				if c.Variant < 0 || c.Variant >= n {
-					return fmt.Errorf("schedtest: %w", unavailable(i, c))
-				}
-				c.Label = label
-				if native, visible := ref.model.nativeStep(state, c.Actor); visible {
-					c.Label = native
-					route = append(route, c)
-				}
-				next := ref.Resume(state, c)
-				if result.Reference = ref.checkStep(state, c, next); result.Reference != nil {
-					break
-				}
-				state = next
-				pending = pending && !ref.Eventually(state)
+		// Goroutines cannot check these.
+		ref.goals, ref.Responses = nil, nil
+		resume := ref.Resume
+		ref.Resume = func(state ModelState, c Choice) ModelState {
+			if label, visible := ref.model.nativeStep(state, c.Actor); visible {
+				route = append(route, Choice{Actor: c.Actor, Variant: c.Variant, Label: label})
 			}
-			if result.Reference == nil {
-				var offers []alternative
-				offers, result.Reference = ref.expand(nil, &state)
-				if result.Reference == nil && pending {
-					if len(offers) > 0 {
-						return fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
-					}
-					result.Reference = ProgressError{-1}
-				}
-			}
-			return nil
-		}()
-		if err != nil {
-			return result, err
+			return resume(state, c)
+		}
+		r := ref.newReplay(Options{Stutter: f.stutter})
+		result.Reference = r.run(f.Reproducer())
+		if checkingProgress && r.due && r.open {
+			return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
 		}
 		if !sameOutcome(f.Cause, result.Reference) {
 			return result, fmt.Errorf("schedtest: full-copy replay disagrees with model: %v", result.Reference)
@@ -159,6 +133,10 @@ func sameOutcome(want, got error) bool {
 		if reason, ok := violationReason(message); ok {
 			v, ok := find[Violation](want)
 			return ok && (string(v) == reason || strings.HasSuffix(string(v), ": "+reason))
+		}
+		// The model adds the location to a panic in a condition.
+		if w, ok := find[*panicFailure](want); ok {
+			return strings.HasSuffix(w.message, ": "+p.message)
 		}
 		fault, ok := find[Fault](want)
 		return ok && strings.HasSuffix(string(fault), ": "+p.message)
