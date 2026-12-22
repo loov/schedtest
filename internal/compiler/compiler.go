@@ -213,7 +213,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 				s.generated = map[*ast.File]bool{}
 			}
 			s.generated[parsed] = true
-		} else if _, _, err := directives(s.fs, parsed); err != nil {
+		} else if _, _, _, err := directives(s.fs, parsed); err != nil {
 			return nil, err
 		}
 		file.Name = parsed.Name

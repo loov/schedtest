@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -61,6 +62,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		}
 		if err != nil {
 			return err
+		}
+		for _, path := range slices.Sorted(maps.Keys(files.Skipped)) {
+			fmt.Fprintf(os.Stderr, "schedtest: no plans generated for %s, which has its schedgen output in %s\n", path, files.Skipped[path])
 		}
 		if c.compiled {
 			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", files.Blocks)
