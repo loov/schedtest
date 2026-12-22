@@ -41,3 +41,8 @@ type Dial struct {
 	Gauge
 	N int
 }
+
+// Rack has an invariant that looks at one of its slots by position.
+//
+//schedtest:invariant r.Slots[2] != 1 || r.Slots[0]+r.Slots[1] != 0
+type Rack struct{ Slots []int }

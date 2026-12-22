@@ -4,104 +4,129 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
-	"iter"
-	"math/bits"
 	"slices"
-	"strconv"
 	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
 
-// An actor that looks at the lanes one step at a time sees some of them before
-// a step and others after it, so lanes stop being alike before it starts. No
-// state shows that, only the code does.
+// Two states share a key if trading lanes turns one into the other. That is
+// safe if every step does the same to both, up to the same trade. So the scan
+// follows the values that depend on the position of a lane, such as slots[0].
+// No lanes trade places if one of them decides a branch or a failure, or reaches
+// memory or a later step.
 //
-// Within one step the scenario promises to treat the lanes alike. So the scan
-// looks for a value that comes from a lane at a fixed position and is still in
-// use after a step, and for a loop that selects lanes by its counter and takes
-// a step in between. The result of a loop over all lanes that takes no step
-// depends on their positions too, unless the scan recognizes a sum, a largest
-// value or the like. A sum of the same value of every lane does not.
-//
-// A pointer to a lane or a chosen index is fine to keep, since the state shows
-// which lane it names.
+// A loop over all lanes has to have one of the forms that laneLoop accepts.
+// Then its results are the same for every order of the lanes, and what it reads
+// from the lane of an iteration is no different from what the state names. If a
+// loop has another form, no lanes trade places.
 
-// laneTaint tells how a value depends on the position of a lane.
-type laneTaint struct {
-	kept laneKept
-	// origins lists where a number comes from: loop counters, choices and
-	// constants of the setup. Ordered numbers depend on nothing else but
-	// constants. A vague one also depends on something unknown.
-	origins []int
-	ordered bool
-	vague   bool
-}
-
-// laneKept describes a value read from lanes at positions that the code fixes.
-type laneKept struct {
-	on    bool
-	fixed bool    // apart from loop counters
-	lanes laneSet // that it comes from
-	// form spells what was done to the value of each lane and op what
-	// combined them. Two values of the same form are alike apart from the
-	// lanes.
-	form, op string
-	loops    string // origins of the counters that selected a lane
-}
-
-// unlike is the form of a value that treats the lanes in different ways.
-const unlike = "?"
-
-// laneOrigin is a place that numbers come from. If a number selects a lane and
-// the origin is bad for that, no lanes trade places.
-type laneOrigin struct {
-	choice   bool
-	selected bool
-	bad      string // position
-	// loop is the loop that counts, if any, and count how many numbers it
-	// goes through, starting at 0, or -1 if that is not known.
-	loop  map[*ssa.BasicBlock]bool
-	count int64
-	// uneven tells that the loop does not treat all numbers alike. Later
-	// passes have to know.
-	uneven bool
-}
-
+// laneVisits is the part of the scan that all functions share.
 type laneVisits struct {
-	found string // position of the first visit over several steps
+	found string // position of the first code that tells the lanes apart
 	// reads tells that an actor reads lanes by position. A panic that ends
 	// such a loop shows the position to the code that recovers.
-	reads     bool
-	recovers  string // position of a call of recover
-	sources   []laneOrigin
-	originIDs map[string]int
+	reads    bool
+	recovers string // position of a call of recover
+	// choices tells by number which choices select a lane. Later passes have
+	// to know.
+	choices   []bool
+	choiceIDs map[string]int
 	laneTypes []types.Type
 	leading   map[types.Type]bool
+	// initial gives the lanes that setup words name, and hiddenTypes the types
+	// of these words. A state does not name the lanes until the words change.
+	// If opaque is set, some lie where only modeled operations read them.
+	initial     map[int64]laneCell
+	matching    map[[2]int64]bool // tables by address and element size
+	hiddenTypes map[types.Type]bool
+	opaque      bool
+	codes       map[*ssa.Function]*laneCode
 }
-
-type bodyVisits struct {
-	loops    map[*ssa.BasicBlock]map[*ssa.BasicBlock]bool // blocks by header
-	counters map[*ssa.BasicBlock]int
-	roles    map[ssa.Value]bool // registers that select a lane, and if ordered
-	deferred bool               // a deferred call can suspend the actor
-	holding  ssa.Instruction    // a deferred call that keeps a value of a lane
-}
-
-// settled is the origin of numbers that setup fixed and no actor changes.
-const settled = 0
 
 func (c *laneScan) startVisits() {
-	c.originIDs, c.leading = map[string]int{}, map[types.Type]bool{}
-	c.origin("settled")
+	c.choices, c.choiceIDs = []bool{false}, map[string]int{}
+	c.leading, c.codes = map[types.Type]bool{}, map[*ssa.Function]*laneCode{}
+	c.initial, c.hiddenTypes, c.matching = map[int64]laneCell{}, map[types.Type]bool{}, map[[2]int64]bool{}
 	for addr, set := range c.indexed.names {
 		if set == 0 {
 			continue
 		}
-		typ := c.elementType(int64(addr))
-		if typ != nil && !slices.Contains(c.laneTypes, typ) {
+		if typ := c.elementType(int64(addr)); typ != nil && !slices.Contains(c.laneTypes, typ) {
 			c.laneTypes = append(c.laneTypes, typ)
 		}
+	}
+	for _, cell := range c.indexed.cells {
+		if cell.lanes != 0 {
+			c.initial[cell.addr] = cell
+			c.hiddenTypes[c.canonical(cell.typ)] = true
+			_, inside := c.image.objects[c.objectAt(cell.addr)].elem.(*backing)
+			c.opaque = c.opaque || inside || special(cell.typ) != ""
+		}
+	}
+}
+
+func (c *laneScan) resetVisits() {
+	c.found, c.reads, c.recovers = "", false, ""
+	c.indexed.indexes = map[*ssa.Function][]int{}
+}
+
+func (c *laneScan) finishVisits() {
+	if c.reads && c.recovers != "" {
+		c.visits(c.recovers)
+	}
+	if c.gaveUp {
+		c.visits("code too large to follow")
+	}
+	c.indexed.scan = c.found
+}
+
+// visits records code that tells the lanes apart.
+func (c *laneScan) visits(at string) {
+	if !c.quiet && c.found == "" {
+		c.found = at
+	}
+}
+
+// named reports whether a number came from a choice that selects a lane. The
+// state shows the lane only as long as an actor holds the number itself.
+func (c *laneScan) named(f *laneFact) bool { return c.choices[f.choice] }
+
+// holds reports whether a value, or what it leads to, depends on the position of
+// a lane.
+func (c *laneScan) holds(f *laneFact) bool { return c.within(f, c.named) }
+
+// tells reports whether an actor can tell the position of a lane from a value
+// that may be this one or another.
+func (c *laneScan) tells(f *laneFact) bool {
+	known := func(f *laneFact) bool { return f.place || c.named(f) }
+	return known(f) || c.within(f, known)
+}
+
+// within reports whether a value depends on the position of a lane, or if it
+// leads to one that does or that is accepted.
+func (c *laneScan) within(f *laneFact, accept func(*laneFact) bool) bool {
+	seen := map[*laneObject]bool{}
+	var walk func(*laneFact) bool
+	inner := func(f *laneFact) bool { return accept(f) || walk(f) }
+	walk = func(f *laneFact) bool {
+		if o := f.object; o != nil && !seen[o] {
+			seen[o] = true
+			for _, cell := range o.cells {
+				if inner(cell) {
+					return true
+				}
+			}
+		}
+		return f.fixed || slices.ContainsFunc(f.free, inner) || slices.ContainsFunc(f.parts, func(p lanePart) bool { return inner(p.laneFact) })
+	}
+	return walk(f)
+}
+
+// outlives handles a value that goes to memory that a later step can read.
+func (c *laneScan) outlives(f *laneFact, ins ssa.Instruction) {
+	if c.named(f) || c.holds(f) {
+		c.visits(position(ins))
 	}
 }
 
@@ -124,221 +149,190 @@ func (c *laneScan) elementType(addr int64) types.Type {
 	}
 }
 
-func (c *laneScan) resetVisits() {
-	c.found, c.reads, c.recovers = "", false, ""
-	c.indexed.indexes = map[*ssa.Function][]int{}
-	for i, o := range c.sources {
-		c.sources[i] = laneOrigin{loop: o.loop, count: o.count, uneven: o.uneven}
-	}
+// leadsToLanes reports whether a value of type t is data of a lane, or can refer
+// to some.
+func (c *laneScan) leadsToLanes(t types.Type) bool {
+	return slices.Contains(c.laneTypes, c.canonical(t)) || c.refersToLanes(t)
 }
 
-func (c *laneScan) finishVisits() {
-	for _, o := range c.sources {
-		if o.selected && o.bad != "" {
-			c.visits(o.bad)
+func (c *laneScan) refersToLanes(t types.Type) bool {
+	t = c.canonical(t)
+	if known, ok := c.leading[t]; ok {
+		return known
+	}
+	c.leading[t] = false
+	r := false
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		r = c.leadsToLanes(u.Elem())
+	case *types.Slice:
+		r = c.leadsToLanes(u.Elem())
+	case *types.Map:
+		r = c.leadsToLanes(u.Elem())
+	case *types.Array:
+		r = c.refersToLanes(u.Elem())
+	case *types.Struct:
+		for i := range u.NumFields() {
+			r = r || c.refersToLanes(u.Field(i).Type())
 		}
 	}
-	if c.reads && c.recovers != "" {
-		c.visits(c.recovers)
-	}
-	if c.gaveUp {
-		c.visits("code too large to follow")
-	}
-	c.indexed.scan = c.found
+	c.leading[t] = r
+	return r
 }
 
-func (c *laneScan) visits(at string) {
-	if !c.quiet && c.found == "" {
-		c.found = at
+// names returns the lanes that the n setup words at addr name. An element of a
+// Scratch slice with one element for each worker counts as part of its lane.
+func (c *laneScan) names(addr, n int64) laneSet {
+	var set laneSet
+	for at := max(addr, 0); at < min(addr+n, int64(len(c.indexed.names))); at++ {
+		set |= c.indexed.names[at]
 	}
+	for _, r := range c.scratchRanges {
+		if size := r.size / int64(c.indexed.n); size*int64(c.indexed.n) == r.size {
+			for at := max(addr, r.base); at < min(addr+n, r.base+r.size); at++ {
+				set |= 1 << ((at - r.base) / size)
+			}
+		}
+	}
+	return set
 }
 
-// origin returns the number of the origin with a key.
-func (c *laneScan) origin(key string) int {
-	id, ok := c.originIDs[key]
+// placed reports whether x points to lanes that setup fixed, unless every worker
+// finds its own or that of the other of two.
+func (b *laneBody) placed(x ssa.Value) bool {
+	vals, size := b.value(x).vals, int64(0)
+	var length []int64
+	switch t := x.Type().Underlying().(type) {
+	case *types.Pointer:
+		if b.traceKind(t.Elem()) == traceHandle {
+			return false
+		}
+		size = width(t.Elem())
+	case *types.Slice:
+		size = width(t.Elem())
+		vals, length = b.elements(x)
+	default:
+		return false
+	}
+	return !b.alike(vals, func(i int) laneSet {
+		if length != nil {
+			size = length[i] * width(x.Type().Underlying().(*types.Slice).Elem())
+		}
+		return b.names(vals[i], size)
+	})
+}
+
+// alike reports whether setup addresses belong to no lane, or to all of them, or
+// each worker has that of its own or of the other of two. of gives the lanes for
+// each actor.
+func (c *laneScan) alike(vals []int64, of func(i int) laneSet) bool {
+	none, own, other := true, c.members != nil, c.members != nil && c.indexed.n == 2
+	for i := range vals {
+		set := of(i)
+		none = none && (set == 0 || set == c.indexed.all)
+		own = own && set == 1<<c.members[i]
+		other = other && set == 1<<(1-c.members[i])
+	}
+	return none || own || other
+}
+
+// readsFixed reports whether n words at setup addresses lie in lanes at fixed
+// positions.
+func (c *laneScan) readsFixed(vals []int64, n int64) bool {
+	for at := range n {
+		if !c.alike(vals, func(i int) laneSet { return c.names(vals[i]+at, 1) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// leads returns the lanes that n setup words name or refer to.
+func (c *laneScan) leads(addr, n int64) laneSet {
+	set := c.names(addr, n)
+	for at := addr; at < addr+n; at++ {
+		set |= c.initial[at].lanes
+	}
+	return set
+}
+
+// table reports whether a slice has one element for each lane, and all are alike.
+// A table outside the lanes stays where it is when lanes trade places.
+func (c *laneScan) table(base, n []int64, size int64) bool {
+	if !same(base) || n[0] != int64(c.indexed.n) {
+		return false
+	}
+	key := [2]int64{base[0], size}
+	known, ok := c.matching[key]
 	if !ok {
-		id = len(c.sources)
-		c.originIDs[key] = id
-		c.sources = append(c.sources, laneOrigin{})
+		addrs := make([]int64, n[0])
+		for i := range addrs {
+			addrs[i] = base[0] + int64(i)*size
+		}
+		known = size > 0 && c.corresponds(addrs, size, map[string]bool{})
+		c.matching[key] = known
 	}
-	return id
+	return known
 }
 
-func (c *laneScan) spoil(origins []int, ins ssa.Instruction) {
-	for _, o := range origins {
-		if !c.quiet && c.sources[o].choice && c.sources[o].bad == "" {
-			c.sources[o].bad = position(ins)
+// corresponds reports whether the n words at an address for each lane belong to
+// that lane, and are the same after setup but for references to corresponding
+// data. A change to one of them pins its lane.
+func (c *laneScan) corresponds(addrs []int64, n int64, seen map[string]bool) bool {
+	for at := range n {
+		var first, refs []int64
+		var elem types.Type
+		for i, addr := range addrs {
+			addr += at
+			if c.names(addr, 1) != 1<<i && c.initial[addr].lanes != 1<<i {
+				return false
+			}
+			word := []int64{c.load(addr)}
+			if lane, _ := c.indexed.column(addr); lane >= 0 {
+				word = nil
+			} else if place := c.indexed.place[addr]; place != 0 {
+				word = []int64{-2, place}
+			} else if cell, ok := c.initial[addr]; ok {
+				word[0] = c.visiting(func(to, size int64) int64 {
+					if own := c.indexed.local(to, size, i); own != 0 {
+						return own
+					}
+					if ptr, ok := cell.typ.Underlying().(*types.Pointer); ok && special(cell.typ) == "" && c.names(to, 1) == 1<<i {
+						elem, refs = ptr.Elem(), append(refs, to)
+						return -1
+					}
+					return to
+				}).word(cell.kind, cell.typ, cell.initial)
+			}
+			if i == 0 {
+				first = word
+			} else if !slices.Equal(first, word) {
+				return false
+			}
+		}
+		if key := fmt.Sprint(refs); len(refs) > 0 && !seen[key] {
+			seen[key] = true
+			if len(refs) != len(addrs) || !c.corresponds(refs, width(elem), seen) {
+				return false
+			}
 		}
 	}
+	return true
 }
 
-// taint returns f with another taint.
-func (c *laneScan) taint(f *laneFact, t laneTaint) *laneFact {
-	next := *f
-	next.laneTaint = t
-	return c.fact(next)
+// bodyVisits is the part of the analysis of one call.
+type bodyVisits struct {
+	acting   map[ssa.Instruction]bool // that change something outside the call
+	failing  map[ssa.Instruction]bool // that can end the run
+	loops    map[*laneNest]bool       // over all lanes that select them
+	deferred bool                     // a deferred call can suspend the actor
 }
 
-// inOrder reports whether a number is constant or follows a counter.
-func (f *laneFact) inOrder() bool {
-	return f.ordered || f.null || f.vals != nil && !f.index
-}
-
-func (f *laneFact) unclear() bool {
-	return f.vague || !f.inOrder() && !f.index && len(f.origins) == 0
-}
-
-// depends combines what two numbers come from.
-func depends(a, b *laneFact) laneTaint {
-	t := laneTaint{origins: slices.Concat(a.origins, b.origins), ordered: a.inOrder() && b.inOrder()}
-	slices.Sort(t.origins)
-	t.origins = slices.Compact(t.origins)
-	if len(t.origins) == 0 {
-		t.origins = nil
-	}
-	t.vague = (a.unclear() || b.unclear()) && len(t.origins) > 0
-	return t
-}
-
-// joinTaints returns the taint of a value that is either a or b.
-func joinTaints(a, b *laneFact) laneTaint {
-	t := depends(a, b)
-	t.kept = a.kept.or(b.kept)
-	return t
-}
-
-func joinLoops(a, b string) string {
-	for _, l := range strings.Fields(b) {
-		if !slices.Contains(strings.Fields(a), l) {
-			a = strings.TrimSpace(a + " " + l)
-		}
-	}
-	return a
-}
-
-// or returns what holds for one of two values.
-func (k laneKept) or(o laneKept) laneKept {
-	if k == o {
-		return k
-	}
-	return laneKept{on: true, fixed: k.fixed || o.fixed, lanes: k.lanes | o.lanes, form: unlike, loops: joinLoops(k.loops, o.loops)}
-}
-
-// then returns what holds after an operation on the value.
-func (k laneKept) then(step string) laneKept {
-	if !k.on || k.form == unlike {
-		return k
-	}
-	if k.op != "" {
-		k.form, k.op = fmt.Sprintf("(%s%s%d)", k.form, k.op, bits.OnesCount64(uint64(k.lanes))), ""
-	}
-	if k.form += step; len(k.form) > 200 {
-		k.form = unlike
-	}
-	return k
-}
-
-// combine returns what holds after an operation whose operands can trade
-// places. Once it has treated every lane alike, nothing is left.
-func (c *laneScan) combine(a, b laneKept, op string) laneKept {
-	switch {
-	case !a.on && !b.on:
-		return a
-	case !a.on:
-		a, b = b, a
-		fallthrough
-	case !b.on:
-		if a.op != op {
-			a = a.then("")
-		}
-		a.op = op
-		return a
-	case a.form == unlike || a.form != b.form || a.op != "" && a.op != op || b.op != "" && b.op != op || a.lanes&b.lanes != 0 || a.loops != b.loops:
-		return laneKept{on: true, fixed: a.fixed || b.fixed, lanes: a.lanes | b.lanes, form: unlike, loops: joinLoops(a.loops, b.loops)}
-	}
-	a.lanes, a.op = a.lanes|b.lanes, op
-	if a.lanes == c.indexed.all && a.loops == "" {
-		return laneKept{}
-	}
-	return a
-}
-
-// holds returns what a value keeps, directly or in what it points to.
-func (c *laneScan) holds(f *laneFact) laneKept {
-	k := f.kept
-	add := func(o laneKept) {
-		if o.on && !k.on {
-			k = o
-		} else if o.on {
-			k = k.or(o)
-		}
-	}
-	if f.object != nil {
-		add(f.object.kept)
-	}
-	for _, g := range f.free {
-		add(c.holds(g))
-	}
-	for _, p := range f.parts {
-		add(c.holds(p.laneFact))
-	}
-	return k
-}
-
-// keptCells returns what the contents of a variable keep. A table with the same
-// value of every lane treats them alike.
-func (c *laneScan) keptCells(cells map[int64]*laneFact) laneKept {
-	addrs := make([]int64, 0, len(cells))
-	for at := range cells {
-		addrs = append(addrs, at)
-	}
-	slices.Sort(addrs)
-	var k laneKept
-	for _, at := range addrs {
-		if cell := c.holds(cells[at]); cell.on {
-			k = c.combine(k, cell, ",")
-		}
-	}
-	return k
-}
-
-// stored returns what a variable keeps of f. A loop over the lanes that adds up
-// what it reads treats them alike.
-func (b *laneBody) stored(f *laneFact, addr ssa.Value, val ssa.Value, ins ssa.Instruction) *laneFact {
-	t := f.laneTaint
-	self := func(v ssa.Value) bool {
-		load, ok := v.(*ssa.UnOp)
-		return ok && load.Op == token.MUL && addr != nil && sameAddress(load.X, addr)
-	}
-	if t.kept.on && !t.kept.fixed {
-		switch {
-		case b.sumsAll(val, addr, self, b.loopsOf(t.kept)):
-			t.kept = laneKept{}
-		case addr != nil && b.within(addr, t.kept):
-		default:
-			t.kept = uneven
-		}
-	}
-	if !t.kept.on && (addr == nil || !b.value(addr).kept.on) {
-		origins := t.origins
-		if addr != nil {
-			origins = slices.Concat(origins, b.value(addr).origins)
-		}
-		if b.found(ins.Block(), origins) || b.partly(ins, addr, val, self) {
-			t.kept = uneven
-		}
-	}
-	return b.taint(f, t)
-}
-
-// uneven is what a loop keeps that does not treat the lanes alike.
-var uneven = laneKept{on: true, fixed: true, form: unlike}
-
-// copied returns what a copy of the elements of x keeps.
-func (b *laneBody) copied(x ssa.Value) *laneFact {
+// copied returns what a copy of the elements of x holds.
+func (b *laneBody) copied(ins ssa.Instruction, x ssa.Value) *laneFact {
 	f := b.value(x)
 	if f.object != nil {
-		f = b.loadObject(f.object, -1, 1)
+		f = b.read(ins, f.object, -1, 1)
 	}
 	s, ok := x.Type().Underlying().(*types.Slice)
 	if !ok {
@@ -350,1174 +344,494 @@ func (b *laneBody) copied(x ssa.Value) *laneFact {
 		lanes = lanes || b.names(base[i], n[i]*width(s.Elem())) != 0
 	}
 	if lanes {
-		return b.fact(laneFact{laneTaint: laneTaint{kept: uneven}})
+		return b.fact(laneFact{fixed: true})
 	}
 	return f
 }
 
-// loopsOf returns the counters that selected a lane.
-func (c *laneScan) loopsOf(k laneKept) []int {
-	var out []int
-	for _, l := range strings.Fields(k.loops) {
-		o, _ := strconv.Atoi(l)
-		out = append(out, o)
+// visit adds to the result f of an instruction whether it depends on the
+// position of a lane, and records what the instruction does.
+func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
+	if f == nil {
+		return nil // a phi before the code that computes its edges
 	}
-	return out
-}
-
-// within reports whether every loop that selected a lane makes a new variable
-// addr each time.
-func (b *laneBody) within(addr ssa.Value, k laneKept) bool {
-	for f, ok := addr.(*ssa.FieldAddr); ok; f, ok = addr.(*ssa.FieldAddr) {
-		addr = f.X
-	}
-	alloc, ok := addr.(*ssa.Alloc)
-	for _, o := range b.loopsOf(k) {
-		if b.local(o) {
-			ok = ok && b.sources[o].loop[alloc.Block()]
+	next := *f
+	acts, fails := false, false
+	for _, x := range operandsOf(ins) {
+		o := b.value(x)
+		next.fixed = next.fixed || o.fixed || b.named(o)
+		switch ins.(type) {
+		case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Slice, *ssa.Phi:
+		default:
+			next.fixed = next.fixed || b.holds(o)
 		}
 	}
-	return ok
-}
-
-// sameAddress reports whether two expressions name the same variable.
-func sameAddress(a, b ssa.Value) bool {
-	if a == b {
-		return true
-	}
-	switch a := a.(type) {
-	case *ssa.FieldAddr:
-		b, ok := b.(*ssa.FieldAddr)
-		return ok && a.Field == b.Field && sameAddress(a.X, b.X)
-	case *ssa.UnOp:
-		b, ok := b.(*ssa.UnOp)
-		return ok && a.Op == token.MUL && b.Op == token.MUL && sameAddress(a.X, b.X)
-	}
-	return false
-}
-
-// sumsAll reports whether v and what else a loop stores at addr sum up in the
-// same way.
-func (b *laneBody) sumsAll(v, addr ssa.Value, self func(ssa.Value) bool, loops []int) bool {
-	kind, ok := b.sums(v, self, loops)
-	for _, o := range loops {
-		if !b.local(o) {
-			continue
-		}
-		for at := range b.sources[o].loop {
-			for _, ins := range at.Instrs {
-				if x, stores := ins.(*ssa.Store); ok && stores && addr != nil && sameAddress(x.Addr, addr) {
-					var other string
-					other, ok = b.sums(x.Val, self, loops)
-					ok = ok && other == kind
-				}
+	switch x := ins.(type) {
+	case *ssa.Store:
+		acts = b.visitStore(x)
+	case *ssa.If:
+		if b.value(x.Cond).fixed {
+			// Nothing may treat one position differently, even within a step. So
+			// what the branch decides needs no look.
+			at := ssa.Instruction(x)
+			if cond, ok := x.Cond.(ssa.Instruction); ok {
+				at = cond // a branch has no position
 			}
+			b.visits(position(at))
 		}
-	}
-	return ok
-}
-
-// sums reports whether v adds something to the running value self that depends
-// on neither the order of the lanes nor their positions, given the counters of
-// the loops.
-func (b *laneBody) sums(v ssa.Value, self func(ssa.Value) bool, loops []int) (kind string, ok bool) {
-	alike := func(k string) bool {
-		if kind == "" {
-			kind = k
-		}
-		return kind == k
-	}
-	term := func(v ssa.Value) bool {
-		f := b.value(v)
-		return !f.kept.fixed && !slices.ContainsFunc(f.origins, func(o int) bool { return slices.Contains(loops, o) })
-	}
-	seen := map[ssa.Value]bool{}
-	if b.namesLane(v) {
-		return "", true // the state shows which one
-	}
-	var walk func(ssa.Value) bool
-	edges := func(x *ssa.Phi, in map[*ssa.BasicBlock]bool) bool {
-		done := map[int]bool{}
-		for _, p := range x.Block().Preds {
-			at, _ := p.Instrs[len(p.Instrs)-1].(*ssa.If)
-			if at == nil {
-				continue
-			}
-			if phi, i, j := b.larger(at); phi == x && (self(x.Edges[i]) && term(x.Edges[j]) || self(x.Edges[j]) && term(x.Edges[i])) {
-				if !alike(fmt.Sprint("larger ", x.Name(), i)) {
-					return false
-				}
-				done[i], done[j] = true, true
-			}
-		}
+	case *ssa.MakeClosure, *ssa.Return:
+		return f
+	case *ssa.Phi:
+		next.fixed = f.fixed
 		for i, p := range x.Block().Preds {
-			if !done[i] && (in == nil || in[p]) && !walk(x.Edges[i]) {
+			next.fixed = next.fixed || f.vals == nil && b.placed(x.Edges[i])
+			if x.Block().Dominates(p) && hasInfo(x.Type(), types.IsInteger) {
+				next.vals = nil // a counter does not keep its first value
+			}
+		}
+	case *ssa.Extract:
+		if o := b.value(x.Tuple); o.part(int64(x.Index)) != nil {
+			next.fixed = o.fixed || b.holds(f)
+		}
+	case *ssa.Convert, *ssa.ChangeType:
+		o := b.value(*ins.Operands(nil)[0])
+		next.fixed, next.choice = o.fixed, o.choice
+	case *ssa.IndexAddr:
+		next.fixed = b.visitIndex(x, f)
+	case *ssa.UnOp:
+		if x.Op == token.MUL {
+			next.fixed = b.visitLoad(x, f)
+		}
+	case *ssa.BinOp:
+		next.fixed = b.visitBinOp(x)
+		_, constant := x.Y.(*ssa.Const)
+		fails = (x.Op == token.QUO || x.Op == token.REM) && !constant
+	case *ssa.MakeInterface:
+		next.own = b.ownPointer(x.X)
+		next.fixed = next.fixed || b.placed(x.X)
+	case *ssa.Lookup:
+		if m, ok := x.X.Type().Underlying().(*types.Map); ok {
+			b.keyed(ins, m, x.Index)
+		}
+	case *ssa.MapUpdate:
+		acts = true
+		b.keyed(ins, x.Map.Type().Underlying().(*types.Map), x.Key)
+	case ssa.CallInstruction:
+		next.fixed, acts, fails = b.visitCall(x, f.fixed, &next)
+	case *ssa.Panic:
+		fails = true
+	case *ssa.TypeAssert:
+		fails = !x.CommaOk
+	case *ssa.Index:
+		next.fixed, fails = next.fixed || b.tells(b.value(x.X)), true
+	case *ssa.Slice, *ssa.MakeSlice:
+		fails = true
+	case *ssa.Send, *ssa.Select, *ssa.RunDefers:
+		acts = true
+	}
+	if b.breaks(ins, fails) {
+		b.visits(position(ins))
+	}
+	b.acting[ins], b.failing[ins] = acts, fails
+	if _, ok := ins.(ssa.Value); !ok {
+		return f
+	}
+	next.fixed = next.fixed && !next.index
+	if b.opaque && b.unpacks(ins) {
+		next.fixed, b.reads = true, b.reads || !b.quiet
+	}
+	if x, ok := ins.(ssa.Value); ok {
+		next.place = b.place(x, &next)
+	}
+	return b.fact(next)
+}
+
+// breaks reports whether an instruction can panic for one position and not for
+// another. fails tells that visit found that it can end the run. A function that
+// it calls has instructions of its own, and a message may show anything.
+func (b *laneBody) breaks(ins ssa.Instruction, fails bool) bool {
+	placed := func(v ssa.Value) bool { return b.value(v).fixed || b.named(b.value(v)) }
+	// unknown reports whether a pointer can be nil for one position. Not if
+	// setup fixed it, or if the word that holds it does not depend on one.
+	unknown := func(ptr ssa.Value) bool {
+		switch ptr := ptr.(type) {
+		case *ssa.FieldAddr, *ssa.IndexAddr:
+			return false
+		case *ssa.UnOp:
+			if from := b.value(ptr.X); ptr.Op == token.MUL && from.vals == nil && !from.fixed {
 				return false
 			}
 		}
-		return true
+		return b.value(ptr).fixed && b.value(ptr).vals == nil
 	}
-	walk = func(v ssa.Value) bool {
-		if seen[v] || self(v) {
-			return true
+	switch x := ins.(type) {
+	case *ssa.IndexAddr:
+		if b.named(b.value(x.Index)) {
+			_, n := b.elements(x.X)
+			return !b.value(x.X).null && (n == nil || slices.Min(n) < int64(b.indexed.n))
 		}
-		seen[v] = true
-		if b.outside(v, loops) {
-			return alike(v.Name())
+		return unknown(x.X) || b.value(x.Index).fixed
+	case *ssa.FieldAddr:
+		return unknown(x.X)
+	case *ssa.Store:
+		return unknown(x.Addr)
+	case *ssa.UnOp:
+		return x.Op == token.MUL && unknown(x.X)
+	case *ssa.BinOp:
+		fails = fails || x.Op == token.SHL || x.Op == token.SHR
+	case *ssa.Panic:
+		return false
+	case ssa.CallInstruction:
+		fn, _ := b.callee(x.Common())
+		name := intrinsic(fn)
+		if _, builtin := x.Common().Value.(*ssa.Builtin); !builtin && (name == "" || assertion(name) || strings.HasPrefix(name, "fmt.") || strings.HasPrefix(name, "errors.")) {
+			return false
 		}
-		switch v := v.(type) {
-		case *ssa.Phi:
-			return edges(v, nil)
-		case *ssa.BinOp:
-			switch v.Op {
-			case token.ADD, token.MUL, token.AND, token.OR, token.XOR:
-				if isText(v.Type()) || !alike(v.Op.String()) {
-					return false
-				}
-				return term(v.Y) && walk(v.X) || term(v.X) && walk(v.Y)
-			case token.SUB:
-				return alike("+") && term(v.Y) && walk(v.X)
-			}
-		case *ssa.Call:
-			if fn, ok := v.Call.Value.(*ssa.Builtin); ok && (fn.Name() == "max" || fn.Name() == "min") && len(v.Call.Args) == 2 {
-				x, y := v.Call.Args[0], v.Call.Args[1]
-				return alike(fn.Name()) && (term(y) && walk(x) || term(x) && walk(y))
-			}
+		fails = true
+	}
+	return fails && slices.ContainsFunc(operandsOf(ins), placed)
+}
+
+// unpacks reports whether an instruction can read a reference to a lane that
+// setup left in a channel, a map or an atomic.
+func (b *laneBody) unpacks(ins ssa.Instruction) bool {
+	switch x := ins.(type) {
+	case *ssa.UnOp:
+		if x.Op != token.ARROW {
+			return false
 		}
+	case *ssa.Select, *ssa.Lookup, *ssa.Next:
+	case *ssa.Call:
+		fn, _ := b.callee(&x.Call)
+		if name := intrinsic(fn); name == "" || name == "fmt.Errorf" || b.pure(name) {
+			return false
+		}
+	default:
 		return false
 	}
-	if x, ok := v.(*ssa.Phi); ok && self(x) {
-		ok = edges(x, b.loops[x.Block()])
-		return kind, ok
-	}
-	ok = walk(v)
-	return kind, ok
-}
-
-// outside reports whether v has the same value while the loops run.
-func (b *laneBody) outside(v ssa.Value, loops []int) bool {
-	ins, ok := v.(ssa.Instruction)
-	return !ok || !slices.ContainsFunc(loops, func(o int) bool { return !b.local(o) || b.sources[o].loop[ins.Block()] })
-}
-
-// larger returns the variable that a branch sets to the larger or smaller one of
-// the values it compares, and the two edges that bring them.
-func (b *laneBody) larger(at *ssa.If) (x *ssa.Phi, i, j int) {
-	cond, _ := at.Cond.(*ssa.BinOp)
-	if cond == nil || !comparison(cond.Op) || cond.Op == token.EQL || cond.Op == token.NEQ {
-		return nil, 0, 0
-	}
-	for _, way := range at.Block().Succs {
-		if len(way.Preds) != 1 || len(way.Succs) != 1 {
-			continue
+	var refers func(t types.Type) bool
+	refers = func(t types.Type) bool {
+		if tuple, ok := t.(*types.Tuple); ok {
+			return slices.ContainsFunc(slices.Collect(tuple.Variables()), func(v *types.Var) bool { return refers(v.Type()) })
 		}
-		to := way.Succs[0]
-		i, j := slices.Index(to.Preds, at.Block()), slices.Index(to.Preds, way)
-		for _, ins := range to.Instrs {
-			x, ok := ins.(*ssa.Phi)
-			if !ok || i < 0 {
-				break
-			}
-			if l, r := x.Edges[i], x.Edges[j]; cond.X == l && cond.Y == r || cond.X == r && cond.Y == l {
-				return x, i, j
-			}
-		}
+		return types.IsInterface(t) || b.refersToLanes(t)
 	}
-	return nil, 0, 0
+	return refers(ins.(ssa.Value).Type())
 }
 
-// partly reports whether what a loop or a branch reads from the lanes decides
-// in some unfair way whether a store runs.
-func (b *laneBody) partly(ins ssa.Instruction, addr, val ssa.Value, self func(ssa.Value) bool) bool {
-	for header, body := range b.findLoops() {
-		if body[ins.Block()] && b.stopsEarly(header) {
-			return true
-		}
+// place reports whether setup fixed a value that leads to a lane at one position.
+func (b *laneBody) place(x ssa.Value, f *laneFact) bool {
+	if f.vals == nil || f.index {
+		return false
 	}
-	for x := range b.deciding(ins.Block()) {
-		k := b.value(x.Cond).kept
-		if k.on && (k.fixed || !b.sumsAll(val, addr, self, b.loopsOf(k))) {
-			return true
-		}
-	}
-	return false
-}
-
-// deciding returns the branches that decide whether a block runs.
-func (b *laneBody) deciding(at *ssa.BasicBlock) iter.Seq[*ssa.If] {
-	return func(yield func(*ssa.If) bool) {
-		for ; at != nil; at = at.Idom() {
-			if len(at.Preds) == 1 {
-				if x := endingIf(at.Preds[0]); x != nil && !yield(x) {
-					return
-				}
-			}
-		}
-	}
-}
-
-// endingIf returns the branch at the end of a block, if it has one.
-func endingIf(at *ssa.BasicBlock) *ssa.If {
-	x, _ := at.Instrs[len(at.Instrs)-1].(*ssa.If)
-	return x
-}
-
-// found reports whether a branch on what a loop read from a lane decides that a
-// block runs, and one of the numbers tells which lane that was.
-func (b *laneBody) found(at *ssa.BasicBlock, origins []int) bool {
-	for x := range b.deciding(at) {
-		if b.tells(x, origins) {
-			return true
-		}
-	}
-	return false
-}
-
-func (b *laneBody) tells(x *ssa.If, origins []int) bool {
-	return slices.ContainsFunc(b.loopsOf(b.value(x.Cond).kept), func(o int) bool { return slices.Contains(origins, o) })
-}
-
-// outlives handles a value that goes to memory that a later step can read.
-func (c *laneScan) outlives(f *laneFact, ins ssa.Instruction) {
-	if c.holds(f).on {
-		c.visits(position(ins))
-	}
-	c.spoil(f.origins, ins)
-}
-
-// update returns f without what it keeps if a store puts it back into the lanes
-// that it comes from.
-func (b *laneBody) update(ptr, f *laneFact) *laneFact {
-	target := ptr.kept
-	if !target.on {
-		target = b.fixedLanes(ptr.vals)
-	}
-	if t := f.laneTaint; t.kept.on && t.kept.lanes&^target.lanes == 0 && target.on {
-		t.kept = laneKept{}
-		return b.taint(f, t)
-	}
-	return f
-}
-
-// fixedLanes tells which lanes the setup words at vals name, unless every
-// worker finds its own or that of the other of two.
-func (c *laneScan) fixedLanes(vals []int64) laneKept {
-	l := c.indexed
-	var lanes laneSet
-	own, other := c.members != nil, c.members != nil && l.n == 2
-	for i, addr := range vals {
-		if addr <= 0 || addr >= int64(len(l.names)) {
-			return laneKept{}
-		}
-		set := l.names[addr]
-		if set == 0 || set == l.all {
-			continue
-		}
-		lanes |= set
-		own = own && set>>c.members[i]&1 != 0
-		other = other && set == 1<<(1-c.members[i])
-	}
-	if lanes == 0 || own || other {
-		return laneKept{}
-	}
-	c.reads = c.reads || !c.quiet
-	return laneKept{on: true, fixed: true, lanes: lanes, form: "lane"}
-}
-
-// leadsToLanes reports whether a value of type t is data of a lane, or can refer
-// to some.
-func (c *laneScan) leadsToLanes(t types.Type) bool {
-	t = c.canonical(t)
-	if slices.Contains(c.laneTypes, t) {
-		return true
-	}
-	if known, ok := c.leading[t]; ok {
-		return known
-	}
-	c.leading[t] = false
-	r := false
-	switch u := t.Underlying().(type) {
+	switch t := x.Type().Underlying().(type) {
 	case *types.Pointer:
-		r = c.leadsToLanes(u.Elem())
+		return b.traceKind(t.Elem()) != traceHandle &&
+			!b.alike(f.vals, func(i int) laneSet { return b.leads(f.vals[i], width(t.Elem())) })
 	case *types.Slice:
-		r = c.leadsToLanes(u.Elem())
-	case *types.Array:
-		r = c.leadsToLanes(u.Elem())
-	case *types.Map:
-		r = c.leadsToLanes(u.Elem())
-	case *types.Struct:
-		for i := range u.NumFields() {
-			if _, basic := u.Field(i).Type().Underlying().(*types.Basic); !basic {
-				r = r || c.leadsToLanes(u.Field(i).Type())
-			}
-		}
+		return !b.alike(f.vals, func(i int) laneSet {
+			h := b.values[f.vals[i]]
+			return b.leads(h[0], h[1]*width(t.Elem()))
+		})
+	case *types.Basic, *types.Map:
+		return false // a value read from a map is unknown anyway
 	}
-	c.leading[t] = r
-	return r
+	return true
 }
 
-// role marks the registers that select a lane.
-func (b *laneBody) role(x ssa.Value) {
-	if _, ok := x.(*ssa.Const); ok || b.value(x).index {
-		return
-	}
-	if i, ok := x.(*ssa.Parameter); ok {
-		b.indexes[slices.Index(b.fn.Params, i)] = true
-	}
-	if _, ok := b.roles[x]; ok {
-		return
-	}
-	if _, ok := b.f.slots[x]; !ok {
-		return
-	}
-	b.roles[x] = b.value(x).inOrder()
-	switch x := x.(type) {
-	case *ssa.BinOp:
-		b.role(x.X)
-		b.role(x.Y)
-	case *ssa.Convert:
-		b.role(x.X)
-	case *ssa.ChangeType:
-		b.role(x.X)
+// ownPointer reports whether x points to the worker's own lane or to the other
+// one of two.
+func (b *laneBody) ownPointer(x ssa.Value) bool {
+	f := b.value(x)
+	_, ok := x.Type().Underlying().(*types.Pointer)
+	return f.own || ok && b.members != nil && f.vals != nil && b.names(f.vals[0], 1) != 0 && !b.placed(x)
+}
+
+// keyed refuses a map that is keyed by pointers to lanes, which can hold
+// something different for each of them.
+func (b *laneBody) keyed(ins ssa.Instruction, m *types.Map, key ssa.Value) {
+	if b.ownPointer(key) {
+		b.refuse(ins, "the actor's lane is the key of a map, which can tell the workers apart")
+	} else if b.refersToLanes(m.Key()) {
+		b.visits(position(ins))
 	}
 }
 
-// selects records that a number picks a lane and returns what the lane's data
-// keeps of that. All lanes together have n numbers.
-func (b *laneBody) selects(ins ssa.Instruction, f *laneFact, n int64) laneKept {
-	if !b.quiet {
-		for _, o := range f.origins {
-			b.sources[o].selected = true
-		}
-		if f.unclear() {
-			b.visits(position(ins))
-		}
-	}
-	if !f.inOrder() {
-		return laneKept{}
-	}
-	loops, chosen, fixed := "", false, false
-	for _, o := range f.origins {
-		if src := b.sources[o]; src.loop != nil {
-			loops = joinLoops(loops, fmt.Sprint(o))
-			fixed = fixed || src.uneven || src.count != n
-		} else if o != settled {
-			chosen = true
-		}
-	}
-	if loops == "" && chosen {
-		return laneKept{} // the state names the lane
-	}
-	fixed = fixed || loops == ""
-	b.reads = b.reads || !b.quiet
-	return laneKept{on: true, fixed: fixed, form: unlike, loops: loops}
-}
-
-// through returns what data behind a pointer keeps.
-func (b *laneBody) through(ins ssa.Instruction, x ssa.Value, step string) laneKept {
-	ptr := b.value(x)
-	if ptr.kept.on {
-		return ptr.kept.then(step)
-	}
-	if ptr.vals != nil {
-		return b.fixedLanes(ptr.vals).then(step)
-	}
-	if ptr.object == nil && ptr.ordered && len(ptr.origins) > 0 && b.leadsToLanes(x.Type().Underlying().(*types.Pointer).Elem()) {
-		return b.selects(ins, ptr, everything)
-	}
-	return laneKept{}
-}
-
-// visit adds to the result f of an instruction how it depends on the position
-// of a lane.
-func (b *laneBody) visit(pc int, ins ssa.Instruction, f *laneFact) *laneFact {
-	if f.index {
-		return f
-	}
-	t := f.laneTaint
-	switch x := ins.(type) {
-	case *ssa.Alloc, *ssa.MakeSlice, *ssa.MakeMap, *ssa.MakeChan, *ssa.MakeClosure, *ssa.Store, *ssa.Extract, *ssa.Return, *ssa.Select:
-		return f
-	case *ssa.If:
-		b.visitIf(x)
-		return f
-	case *ssa.MapUpdate:
-		if b.holds(b.stored(b.value(x.Value), nil, x.Value, x)).on || b.found(x.Block(), b.value(x.Key).origins) {
-			b.visits(position(x))
-		}
-		return f
-	case *ssa.Phi:
-		return b.visitPhi(x, f)
-	case *ssa.FieldAddr:
-		t.kept = b.through(ins, x.X, fmt.Sprint(".", x.Field))
-		b.follow(x.X, &t)
-	case *ssa.Field:
-		if x := b.value(x.X); !t.kept.on {
-			t.kept = x.kept.then(fmt.Sprint(".", ins.(*ssa.Field).Field))
-			t.origins, t.vague = x.origins, x.vague
-		}
-	case *ssa.UnOp:
-		switch {
-		case x.Op == token.ARROW:
-			return f
-		case x.Op != token.MUL:
-			t.kept = b.value(x.X).kept.then(x.Op.String())
-			t.origins = b.value(x.X).origins
-		case b.value(x.X).object == nil:
-			ptr := b.value(x.X)
-			t.kept = b.through(ins, x.X, "*")
-			b.follow(x.X, &t)
-			if n := width(x.Type()); b.fixedWords(ptr.vals, n) && !b.changes(x, ptr.vals) {
-				t.origins = append([]int{settled}, t.origins...)
-			}
-		default:
-			t.origins = depends(f, b.value(x.X)).origins
-		}
-	case *ssa.IndexAddr:
-		t.kept = b.visitIndex(x, f)
-		if base, _ := b.elements(x.X); base == nil || !t.kept.on {
-			t.origins = b.value(x.Index).origins // the position tells the value
-		}
-	case *ssa.Slice:
-		t.kept = b.value(x.X).kept.then("[:]")
-	case *ssa.Lookup:
-		return b.visitLookup(x, f)
-	case *ssa.Next:
-		return b.visitNext(x)
-	case *ssa.BinOp:
-		if f.vals != nil {
-			return f
-		}
-		t = b.visitBinOp(x)
-	case *ssa.MakeInterface:
-		t = b.value(x.X).laneTaint
-	case *ssa.Convert, *ssa.ChangeType:
-		t = b.value(*ins.Operands(nil)[0]).laneTaint
-		t.kept = t.kept.then(ins.(ssa.Value).Type().String())
-	case ssa.CallInstruction:
-		return b.visitCall(x, f)
-	default:
-		if _, ok := ins.(ssa.Value); !ok {
-			return f
-		}
-		for _, op := range ins.Operands(nil) {
-			if *op != nil && b.value(*op).kept.on {
-				t.kept = t.kept.or(b.value(*op).kept).then(fmt.Sprintf("%T", ins))
-			}
-		}
-	}
-	return b.taint(f, t)
-}
-
-// follow lets a pointer in the data behind a pointer that a loop moves count as
-// moved by the loop, as in a list.
-func (b *laneBody) follow(x ssa.Value, t *laneTaint) {
-	if ptr := b.value(x); ptr.object == nil && ptr.ordered && len(ptr.origins) > 0 {
-		t.origins, t.ordered = ptr.origins, true
-	}
-}
-
-func (b *laneBody) visitIndex(x *ssa.IndexAddr, f *laneFact) laneKept {
+// visitIndex reports whether an index selects a lane by its position.
+func (b *laneBody) visitIndex(x *ssa.IndexAddr, f *laneFact) bool {
 	coll, index := b.value(x.X), b.value(x.Index)
-	kept := coll.kept.then("[]")
+	fixed := coll.fixed || index.fixed
+	if index.index || coll.null || coll.object != nil || f.vals != nil {
+		return fixed || b.named(index)
+	}
 	elem := x.Type().Underlying().(*types.Pointer).Elem()
+	size := width(elem)
 	base, n := b.elements(x.X)
-	lanes, count := false, int64(b.indexed.n)
-	switch {
-	case base != nil:
-		if count = n[0]; !same(n) || b.names(base[0], n[0]*width(elem)) != b.indexed.all {
-			count = -2
-		}
-		for i, at := range base {
-			set := b.names(at, n[i]*width(elem))
-			lanes = lanes || set != 0 && (b.members == nil || set != 1<<b.members[i])
-		}
-	case coll.object == nil && !coll.null:
-		lanes = b.leadsToLanes(elem)
+	// An array in the lane that a loop selects is part of the lane.
+	lanes := base == nil && b.leadsToLanes(elem) && b.path(x.X) == nil
+	for i := range base {
+		set := b.leads(base[i], n[i]*size)
+		lanes = lanes || set != 0 && (b.members == nil || set != 1<<b.members[i])
 	}
 	if !lanes {
-		return kept
+		return fixed || b.named(index)
 	}
-	var own laneKept
-	switch {
-	case f.vals != nil:
-		own = b.fixedLanes(f.vals)
-	case index.vals != nil:
-		own = laneKept{on: true, fixed: true, form: unlike}
-	default:
-		b.role(x.Index)
-		own = b.selects(x, index, count)
-	}
-	if !kept.on || !own.on {
-		return laneKept{on: kept.on || own.on, fixed: kept.fixed || own.fixed, lanes: kept.lanes | own.lanes, form: kept.form + own.form, op: kept.op + own.op, loops: kept.loops + own.loops}
-	}
-	return kept.or(own)
-}
-
-// names returns the lanes that the n setup words at addr name.
-func (c *laneScan) names(addr, n int64) laneSet {
-	var set laneSet
-	for at := max(addr, 0); at < min(addr+n, int64(len(c.indexed.names))); at++ {
-		set |= c.indexed.names[at]
-	}
-	return set
-}
-
-// everything is the count of a loop that visits all of a map or list.
-const everything = -3
-
-func (b *laneBody) visitLookup(x *ssa.Lookup, f *laneFact) *laneFact {
-	m, ok := x.X.Type().Underlying().(*types.Map)
-	key := b.value(x.Index)
-	if !ok || !b.leadsToLanes(m.Elem()) {
-		t := f.laneTaint
-		t.origins = key.origins
-		return b.taint(f, t)
-	}
-	var t laneTaint
-	c, fixed := x.Index.(*ssa.Const)
-	if at := b.value(x.X).vals; fixed && at != nil && same(at) && at[0] < b.fixedEnd && c.Value != nil {
-		entries := b.values[b.load(at[0])]
-		for i := 0; i+1 < len(entries); i += 2 {
-			if entries[i] == b.constant(c) && width(m.Elem()) == 1 {
-				t.kept = b.fixedLanes(slices.Repeat(entries[i+1:i+2], b.width()))
+	b.reads = b.reads || !b.quiet
+	if base != nil && b.table(base, n, size) {
+		if l := b.counting(x.Index, x.Block()); l != nil {
+			b.loops[l.laneNest] = true
+			return fixed
+		}
+		if index.choice != 0 {
+			if !b.quiet && !b.choices[index.choice] {
+				b.choices[index.choice], b.grew = true, true
 			}
-		}
-	} else if fixed || key.inOrder() {
-		t.kept = b.selects(x, key, int64(b.indexed.n))
-		t.origins = key.origins // of a map that may hold no lanes
-	}
-	f = b.taint(f, t)
-	if x.CommaOk {
-		return b.structured([]lanePart{{0, f}})
-	}
-	return f
-}
-
-func (b *laneBody) visitNext(x *ssa.Next) *laneFact {
-	if x.IsString {
-		return b.clean
-	}
-	m := x.Iter.(*ssa.Range).X.Type().Underlying().(*types.Map)
-	loop := b.innermost(x.Block())
-	if loop == nil {
-		return b.clean
-	}
-	pos := b.fact(laneFact{laneTaint: laneTaint{origins: []int{b.counter(loop)}, ordered: true}})
-	value := pos
-	if b.leadsToLanes(m.Elem()) {
-		t := pos.laneTaint
-		t.kept = b.selects(x, pos, everything)
-		value = b.taint(pos, t)
-	}
-	return b.structured([]lanePart{{1, pos}, {2, value}})
-}
-
-func (b *laneBody) visitBinOp(x *ssa.BinOp) laneTaint {
-	l, r := b.value(x.X), b.value(x.Y)
-	var t laneTaint
-	alike := !isText(x.X.Type()) || comparison(x.Op)
-	switch x.Op {
-	case token.ADD, token.MUL, token.AND, token.OR, token.XOR:
-	case token.EQL, token.NEQ:
-		alike = b.indexed.n == 2 && l.kept.op == "" && r.kept.op == ""
-	default:
-		alike = false
-	}
-	if comparison(x.Op) {
-		if j := b.others(x); j != nil {
-			// Like something that the loop reads from a lane.
-			t.kept = b.selects(x, j, int64(b.indexed.n))
-			return t
-		}
-		t.origins = depends(l, r).origins
-	} else {
-		t = depends(l, r)
-		if b.indexed.n > 2 {
-			// Workers i and i+1 are not any two workers.
-			b.spoil(t.origins, x)
-		}
-	}
-	operand := func(o ssa.Value) string {
-		if c, ok := o.(*ssa.Const); ok {
-			return c.String()
-		}
-		return unlike
-	}
-	switch {
-	case !l.kept.on && !r.kept.on:
-	case !r.kept.on && (!alike || operand(x.Y) != unlike):
-		t.kept = l.kept.then(x.Op.String() + operand(x.Y))
-	case !l.kept.on && (!alike || operand(x.X) != unlike):
-		t.kept = r.kept.then(operand(x.X) + x.Op.String())
-	case !alike:
-		t.kept = l.kept.or(r.kept)
-		t.kept.form, t.kept.op = unlike, ""
-	default:
-		t.kept = b.combine(l.kept, r.kept, x.Op.String())
-	}
-	switch {
-	case comparison(x.Op) && (b.holds(l).on && assembled(x.X) || b.holds(r).on && assembled(x.Y)),
-		b.positioned(x, l, x.Y, r), b.positioned(x, r, x.X, l):
-		t.kept = uneven
-	}
-	return t
-}
-
-// positioned reports whether x combines data that a loop read from a lane with
-// the number other that depends on the position of the lane, such as the counter
-// of the loop. The running value that a loop adds to or finds the largest with
-// is no such number.
-func (b *laneBody) positioned(x *ssa.BinOp, data *laneFact, other ssa.Value, f *laneFact) bool {
-	if f.kept.on || !slices.ContainsFunc(b.loopsOf(data.kept), func(o int) bool { return slices.Contains(f.origins, o) }) {
-		return false
-	}
-	phi, ok := plain(other).(*ssa.Phi)
-	if !ok || b.findLoops()[phi.Block()] == nil || b.steps(phi) {
-		return true
-	}
-	return comparison(x.Op) && !slices.ContainsFunc(uses(x), func(ins ssa.Instruction) bool {
-		at, ok := ins.(*ssa.If)
-		if !ok {
-			return false
-		}
-		largest, _, _ := b.larger(at)
-		return largest != nil
-	})
-}
-
-// steps reports whether a loop changes x by the same amount each time.
-func (b *laneBody) steps(x *ssa.Phi) bool {
-	body := b.findLoops()[x.Block()]
-	for i, p := range x.Block().Preds {
-		if !body[p] {
-			continue
-		}
-		add, ok := x.Edges[i].(*ssa.BinOp)
-		if !ok || add.X != x {
-			return false
-		}
-		if _, ok := add.Y.(*ssa.Const); !ok {
-			return false
+			return fixed
 		}
 	}
 	return true
 }
 
-// plain returns the number that x converts.
-func plain(x ssa.Value) ssa.Value {
-	for {
-		switch v := x.(type) {
-		case *ssa.Convert:
-			x = v.X
-		case *ssa.ChangeType:
-			x = v.X
-		default:
-			return x
-		}
-	}
-}
-
-// assembled reports whether x is a struct or array that the function built in a
-// variable, which can hold the number of a loop next to what it read.
-func assembled(x ssa.Value) bool {
-	switch x.Type().Underlying().(type) {
-	case *types.Array, *types.Struct:
-		load, ok := x.(*ssa.UnOp)
-		if !ok {
-			return false
-		}
-		_, ok = load.X.(*ssa.Alloc)
-		return ok
-	}
-	return false
-}
-
-func (b *laneBody) visitCall(x ssa.CallInstruction, f *laneFact) *laneFact {
-	com := x.Common()
-	if _, ok := x.(*ssa.Defer); ok {
-		for _, v := range append([]ssa.Value{com.Value}, com.Args...) {
-			if b.holds(b.value(v)).on {
-				b.holding = x
-			}
-		}
-		return f
-	}
-	builtin, _ := com.Value.(*ssa.Builtin)
-	fn, _ := b.callee(com)
-	name := intrinsic(fn)
-	t := f.laneTaint
+// visitLoad reports whether a read depends on the position of a lane.
+func (b *laneBody) visitLoad(x *ssa.UnOp, f *laneFact) bool {
+	ptr := b.value(x.X)
+	n := width(x.Type())
 	switch {
-	case builtin != nil && builtin.Name() == "recover":
-		if !b.quiet {
-			b.recovers = position(x)
+	case ptr.null:
+		return false // it panics
+	case b.readsFixed(ptr.vals, n):
+		b.reads = b.reads || !b.quiet
+		return true
+	case ptr.object != nil || ptr.fixed:
+	case ptr.vals != nil:
+		if b.fixedWords(ptr.vals, n) && !b.changes(x, ptr.vals) {
+			break // setup fixed the value
 		}
-		return f
-	case builtin == nil && name == "":
-		return f
-	case name == "schedtest.Actor.Choose" || name == "schedtest.Actor.ChooseNamed":
-		o := b.origin(fmt.Sprintf("%p %s", b.fn, x.(*ssa.Call).Name()))
-		if !b.quiet {
-			b.sources[o].choice = true
-			if n := b.value(com.Args[2]).vals; name == "schedtest.Actor.Choose" && n != nil && n[0] != int64(b.indexed.n) {
-				b.spoil([]int{o}, x)
-			}
-		}
-		t.origins = []int{o}
-		return b.taint(f, t)
-	case name == "schedtest.Actor.Index":
-		if vals := b.value(com.Args[0]).vals; vals != nil {
-			return b.number(vals[0] - 1)
-		}
-		// The number names a lane like the actor does.
-		t.kept = laneKept{on: true, fixed: true, form: unlike}
-		return b.taint(f, t)
-	case assertion(name):
-		return f
-	}
-	stops := name != "" && canPark(name)
-	measures := builtin != nil && (builtin.Name() == "len" || builtin.Name() == "cap")
-	for _, v := range com.Args {
-		k := b.holds(b.value(v))
-		if measures {
-			k = b.value(v).kept // what the elements hold does not matter
-		}
-		if !k.on {
-			continue
-		}
-		if name != "" && !stops && k.fixed && intrinsicUses(name)&invisible == 0 {
-			b.visits(position(x))
-		}
-		t.kept = t.kept.or(k).then("call")
-	}
-	if measures && f.vals == nil {
-		t.ordered, t.origins = true, []int{settled}
-	}
-	return b.taint(f, t)
-}
-
-// selected marks the arguments that a call uses to select a lane.
-func (b *laneBody) selected(r *laneCall, args []ssa.Value) {
-	for i, v := range args {
-		if r.indexes[i] {
-			b.role(v)
-		}
-	}
-}
-
-func (b *laneBody) visitPhi(x *ssa.Phi, f *laneFact) *laneFact {
-	if f == nil {
-		return nil
-	}
-	t := f.laneTaint
-	header := x.Block()
-	if b.findLoops()[header] == nil {
-		if k := b.branches(header); k.on {
-			t.kept = t.kept.or(k)
-		}
-		for i, p := range header.Preds {
-			at, e := endingIf(p), b.value(x.Edges[i])
-			if !b.sameEdges(x) && (b.found(p, e.origins) || at != nil && b.tells(at, e.origins)) {
-				t.kept = uneven
-			}
-		}
-		if t.kept == f.kept {
-			return f
-		}
-		return b.taint(f, t)
-	}
-	o := b.counter(header)
-	t.ordered = f.inOrder()
-	t.origins = append(slices.Clone(t.origins), o)
-	slices.Sort(t.origins)
-	t.origins = slices.Compact(t.origins)
-	if f.unclear() {
-		t.vague = true
-	}
-	loops := slices.DeleteFunc(strings.Fields(t.kept.loops), func(l string) bool { return l == fmt.Sprint(o) })
-	t.kept.loops = strings.Join(loops, " ")
-	self := func(v ssa.Value) bool { return v == x }
-	if t.kept.on && !t.kept.fixed && len(loops) == 0 {
-		t.kept = laneKept{}
-		if _, ok := b.sums(x, self, []int{o}); !ok {
-			t.kept = uneven
-		}
-	}
-	if !t.kept.on && usedOutside(x, b.loops[header]) && b.readsLanes(header) {
-		if _, ok := b.sums(x, self, []int{o}); !ok || b.stopsEarly(header) || !b.namesLane(x) && b.hasFavorite(header) {
-			t.kept = uneven
-		}
-	}
-	next := *f
-	next.laneTaint = t
-	if hasInfo(x.Type(), types.IsInteger) {
-		next.vals = nil // the counter does not keep its first value
-	}
-	return b.fact(next)
-}
-
-// visitIf notes branches that treat the numbers of a loop in different ways. A
-// worker is one of the lanes, so it cannot treat one position differently, even
-// within a step.
-func (b *laneBody) visitIf(x *ssa.If) {
-	if b.quiet {
-		return
-	}
-	if k := b.value(x.Cond).kept; b.members != nil && k.on && k.fixed {
-		at := ssa.Instruction(x)
-		if cond, ok := x.Cond.(ssa.Instruction); ok {
-			at = cond // a branch has no position
-		}
-		b.visits(position(at))
-	}
-	header := -1
-	if b.findLoops()[x.Block()] != nil {
-		header = b.counter(x.Block())
-	}
-	for at := range b.findLoops() {
-		// A loop that stops for another reason than a lane skips some, and
-		// so does one that stops at the worker's own lane.
-		if o := b.counter(at); !b.sources[o].uneven {
-			for from := range b.exits(at) {
-				if end := endingIf(from); end == nil || !b.value(end.Cond).kept.on || b.stopsAtOwn(at, end.Cond) {
-					b.sources[o].uneven, b.grew = true, true
-				}
-			}
-		}
-	}
-	for _, o := range b.value(x.Cond).origins {
-		src := &b.sources[o]
-		if src.loop == nil || src.uneven || o == header {
-			continue
-		}
-		if picks, _, _ := b.larger(x); picks != nil || b.singles(x.Cond) || b.local(o) && !src.loop[x.Block()] {
-			continue
-		}
-		src.uneven, b.grew = true, true
-	}
-}
-
-// stopsAtOwn reports whether a loop can end because it got to the worker's own
-// lane.
-func (b *laneBody) stopsAtOwn(header *ssa.BasicBlock, cond ssa.Value) bool {
-	for not, ok := cond.(*ssa.UnOp); ok && not.Op == token.NOT; not, ok = cond.(*ssa.UnOp) {
-		cond = not.X
-	}
-	if x, ok := cond.(*ssa.BinOp); ok && !hasInfo(x.X.Type(), types.IsBoolean) {
-		return b.others(x) != nil
-	}
-	for at := range b.findLoops()[header] {
-		for _, ins := range at.Instrs {
-			if x, ok := ins.(*ssa.BinOp); ok && b.others(x) != nil {
+		for at := range n {
+			of := func(i int) laneSet { return b.initial[ptr.vals[i]+at].lanes }
+			if !b.alike(ptr.vals, of) || of(0) == b.indexed.all {
 				return true
 			}
 		}
+	case b.path(x.X) == nil:
+		if t := b.canonical(x.Type()); b.hiddenTypes[t] || n > 1 && len(b.hiddenTypes) > 0 && b.refersToLanes(t) {
+			return true // possibly a word that setup filled
+		}
+	}
+	return ptr.fixed || f.fixed
+}
+
+func (b *laneBody) visitBinOp(x *ssa.BinOp) bool {
+	l, r := b.value(x.X), b.value(x.Y)
+	fixed := b.holds(l) || b.holds(r)
+	if !comparison(x.Op) {
+		return fixed && !b.sumsAll(x) || b.named(l) || b.named(r)
+	}
+	if b.named(l) || b.named(r) {
+		// Two choices are the same lane or not in every order.
+		return !b.named(l) || !b.named(r) || x.Op != token.EQL && x.Op != token.NEQ
+	}
+	if _, ptr := x.X.Type().Underlying().(*types.Pointer); !ptr && !l.null && !r.null && b.refersToLanes(x.X.Type()) {
+		return true // the pointers inside tell the lanes apart
+	}
+	return fixed || b.placed(x.X) && !r.null || b.placed(x.Y) && !l.null
+}
+
+// sumsAll reports whether x sums up the same word of every lane, read in one
+// step.
+func (b *laneBody) sumsAll(x *ssa.BinOp) bool {
+	if !commutes(x.Op) || !hasInfo(x.Type(), types.IsInteger) {
+		return false
+	}
+	var set laneSet
+	var word int64
+	instrs := x.Block().Instrs
+	first := len(instrs)
+	var walk func(v ssa.Value) bool
+	walk = func(v ssa.Value) bool {
+		if sum, ok := v.(*ssa.BinOp); ok && sum.Op == x.Op {
+			return walk(sum.X) && walk(sum.Y)
+		}
+		load, ok := v.(*ssa.UnOp)
+		if !ok || load.Op != token.MUL || load.Block() != x.Block() || !same(b.value(load.X).vals) {
+			return false
+		}
+		lane, at := b.indexed.column(b.value(load.X).vals[0])
+		if lane < 0 || set>>lane&1 != 0 || set != 0 && at != word {
+			return false
+		}
+		first = min(first, slices.Index(instrs, ssa.Instruction(load)))
+		set, word = set|1<<lane, at
+		return true
+	}
+	return walk(x) && set == b.indexed.all && !slices.ContainsFunc(instrs[first:slices.Index(instrs, ssa.Instruction(x))], writes)
+}
+
+// commutes reports whether op combines integers in any order.
+func commutes(op token.Token) bool {
+	switch op {
+	case token.ADD, token.MUL, token.AND, token.OR, token.XOR:
+		return true
 	}
 	return false
 }
 
-// singles reports whether a condition compares a counter with a number from the
-// state, which can only name a lane.
-func (b *laneBody) singles(x ssa.Value) bool {
-	cond, ok := x.(*ssa.BinOp)
-	return ok && (cond.Op == token.EQL || cond.Op == token.NEQ) && (!b.value(cond.X).inOrder() || !b.value(cond.Y).inOrder())
+// writes reports whether an instruction can change memory.
+func writes(ins ssa.Instruction) bool {
+	switch ins.(type) {
+	case *ssa.Store, *ssa.MapUpdate, ssa.CallInstruction, *ssa.Send, *ssa.Select, *ssa.RunDefers:
+		return true
+	}
+	return false
 }
 
-// readsLanes reports whether what a loop read from a lane decides what it does.
-func (b *laneBody) readsLanes(header *ssa.BasicBlock) bool {
-	for at := range b.findLoops()[header] {
-		if x := endingIf(at); x != nil && at != header && b.value(x.Cond).kept.on {
+// visitStore records what a store leaves behind and reports whether it does more
+// than set a variable of this call.
+func (b *laneBody) visitStore(x *ssa.Store) bool {
+	ptr := b.value(x.Addr)
+	if o := ptr.object; o != nil && !o.escaped {
+		return o.owner != b.key
+	}
+	if ptr.fixed || b.placed(x.Addr) {
+		b.visits(position(x))
+	}
+	return true
+}
+
+// pure reports whether a modeled call only computes a value from its arguments
+// and keeps none of them.
+func (c *laneScan) pure(name string) bool {
+	switch name {
+	case "fmt.Sprint", "errors.New", "slices.Contains":
+		return true
+	case "fmt.Sprintf", "fmt.Sprintln", "errors.Is":
+		// They run the methods of the errors that the program defines.
+		return !slices.ContainsFunc(c.tables, func(d dispatch) bool { return types.Implements(d.typ, errorType.Underlying().(*types.Interface)) })
+	}
+	for _, prefix := range []string{"bits.", "strconv.", "time.Time.", "time.Duration."} {
+		if strings.HasPrefix(name, prefix) {
 			return true
 		}
 	}
-	return false
+	return stringFunctions[name] != nil
 }
 
-// namesLane reports whether v points to a lane.
-func (b *laneBody) namesLane(v ssa.Value) bool {
-	ptr, ok := v.Type().Underlying().(*types.Pointer)
-	return ok && b.leadsToLanes(ptr.Elem())
-}
-
-// hasFavorite reports whether a loop treats what it read from a lane differently
-// by the position of the lane.
-func (b *laneBody) hasFavorite(header *ssa.BasicBlock) bool {
-	for at := range b.findLoops()[header] {
-		if x := endingIf(at); x != nil && at != header && b.value(x.Cond).kept.fixed {
-			return true
+// visitCall reports whether the result of a call depends on the position of a
+// lane, whether the call changes anything, and whether it can panic.
+func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) (fixed, acts, fails bool) {
+	com := x.Common()
+	args := operandsOf(x)
+	all := slices.ContainsFunc(args, func(v ssa.Value) bool { return b.named(b.value(v)) || b.holds(b.value(v)) || b.placed(v) })
+	if _, ok := x.(*ssa.Call); !ok {
+		if all {
+			b.visits(position(x)) // the call runs later
 		}
+		return false, true, true
 	}
-	return false
-}
-
-// stopsEarly reports whether a loop can end before its first block decides so,
-// because of what it read from a lane.
-func (b *laneBody) stopsEarly(header *ssa.BasicBlock) bool {
-	for at := range b.exits(header) {
-		if x := endingIf(at); x != nil && b.value(x.Cond).kept.on {
-			return true
-		}
-	}
-	return false
-}
-
-// exits returns the blocks apart from the first one that leave a loop, other
-// than to panic.
-func (b *laneBody) exits(header *ssa.BasicBlock) iter.Seq[*ssa.BasicBlock] {
-	body := b.findLoops()[header]
-	return func(yield func(*ssa.BasicBlock) bool) {
-		for at := range body {
-			for _, to := range at.Succs {
-				if _, dies := to.Instrs[len(to.Instrs)-1].(*ssa.Panic); at != header && !body[to] && !dies && !yield(at) {
-					return
-				}
+	if fn, ok := com.Value.(*ssa.Builtin); ok {
+		switch fn.Name() {
+		case "recover":
+			if !b.quiet {
+				b.recovers = position(x)
+			}
+			return false, true, false
+		case "len", "cap", "min", "max":
+			return f.fixed, false, false
+		case "delete":
+			b.keyed(x, com.Args[0].Type().Underlying().(*types.Map), com.Args[1])
+			if all {
+				b.visits(position(x))
 			}
 		}
+		return all, true, true
 	}
+	fn, _ := b.callee(com)
+	switch name := intrinsic(fn); {
+	case name == "schedtest.Actor.Choose", name == "schedtest.Actor.ChooseNamed":
+		n := b.value(com.Args[2]).vals
+		if name != "schedtest.Actor.Choose" {
+			_, n = b.elements(com.Args[2])
+		}
+		if same(n) && n[0] == int64(b.indexed.n) {
+			f.choice = b.choiceID(fmt.Sprintf("%p %s", b.fn, x.(*ssa.Call).Name()))
+		}
+		return false, true, false
+	case name == "schedtest.Actor.Index":
+		// The number of an unknown actor names a lane like the actor does.
+		return b.value(com.Args[0]).vals == nil, false, false
+	case assertion(name):
+		return false, false, true
+	case b.pure(name):
+		return all, false, false
+	case name != "" || fn == nil || len(fn.Blocks) == 0:
+		return all, true, true
+	}
+	return returned, b.acting[x], b.failing[x]
 }
 
-func usedOutside(x ssa.Value, body map[*ssa.BasicBlock]bool) bool {
-	return slices.ContainsFunc(uses(x), func(ins ssa.Instruction) bool { return !body[ins.Block()] })
-}
-
-func (b *laneBody) sameEdges(x *ssa.Phi) bool {
-	return !slices.ContainsFunc(x.Edges, func(e ssa.Value) bool { return e != x.Edges[0] })
-}
-
-// branches returns what decides between the ways into a block.
-func (b *laneBody) branches(to *ssa.BasicBlock) laneKept {
-	var kept laneKept
-	from := to.Idom()
-	seen := map[*ssa.BasicBlock]bool{to: true}
-	var walk func(*ssa.BasicBlock)
-	walk = func(at *ssa.BasicBlock) {
-		if at == nil || seen[at] {
-			return
-		}
-		seen[at] = true
-		if k := b.condition(at); k.on {
-			kept = kept.or(k)
-		}
-		if at != from {
-			for _, p := range at.Preds {
-				walk(p)
-			}
-		}
-	}
-	for _, p := range to.Preds {
-		walk(p)
-	}
-	return kept
-}
-
-// condition returns what the branch at the end of a block keeps from lanes at
-// fixed positions.
-func (b *laneBody) condition(at *ssa.BasicBlock) laneKept {
-	if len(at.Instrs) > 0 {
-		if x, ok := at.Instrs[len(at.Instrs)-1].(*ssa.If); ok {
-			if k := b.value(x.Cond).kept; k.on && k.fixed {
-				return k
-			}
-		}
-	}
-	return laneKept{}
-}
-
-// visitResult adds what decides between several results.
-func (b *laneBody) visitResult(x *ssa.Return, f *laneFact) *laneFact {
-	returns := 0
-	var kept laneKept
-	for _, at := range b.fn.Blocks {
-		if k := b.condition(at); k.on {
-			kept = kept.or(k)
-		}
-		if cond, ok := at.Instrs[len(at.Instrs)-1].(*ssa.If); ok && b.tells(cond, f.origins) {
-			kept = uneven
-		}
-		if _, ok := at.Instrs[len(at.Instrs)-1].(*ssa.Return); ok {
-			returns++
-		}
-	}
-	if len(x.Results) == 0 || f.index {
-		return f
-	}
-	t := f.laneTaint
-	if returns >= 2 && kept.on {
-		t.kept = t.kept.or(kept)
-	}
-	// Whether a loop is over tells nothing about its counter.
-	t.origins = nil
-	for _, o := range f.origins {
-		if !b.local(o) {
-			t.origins = append(t.origins, o)
-		}
-	}
-	if len(t.origins) < len(f.origins) {
-		t.ordered = false
-	}
-	return b.taint(f, t)
-}
-
-// local reports whether a loop of the function itself counts the origin.
-func (b *laneBody) local(o int) bool {
-	for header := range b.sources[o].loop {
-		return header.Parent() == b.fn
-	}
-	return false
-}
-
-// findLoops returns the blocks of each loop by its first block.
-func (b *laneBody) findLoops() map[*ssa.BasicBlock]map[*ssa.BasicBlock]bool {
-	if b.loops != nil {
-		return b.loops
-	}
-	b.loops = map[*ssa.BasicBlock]map[*ssa.BasicBlock]bool{}
-	for _, from := range b.fn.Blocks {
-		for _, header := range from.Succs {
-			if !header.Dominates(from) {
-				continue
-			}
-			body := b.loops[header]
-			if body == nil {
-				body = map[*ssa.BasicBlock]bool{header: true}
-				b.loops[header] = body
-			}
-			work := []*ssa.BasicBlock{from}
-			for len(work) > 0 {
-				at := work[len(work)-1]
-				work = work[:len(work)-1]
-				if !body[at] {
-					body[at] = true
-					work = append(work, at.Preds...)
-				}
-			}
-		}
-	}
-	return b.loops
-}
-
-func (b *laneBody) innermost(at *ssa.BasicBlock) *ssa.BasicBlock {
-	var best *ssa.BasicBlock
-	for header, body := range b.findLoops() {
-		if body[at] && (best == nil || len(body) < len(b.loops[best])) {
-			best = header
-		}
-	}
-	return best
-}
-
-// counter returns the origin of the numbers that a loop counts.
-func (b *laneBody) counter(header *ssa.BasicBlock) int {
-	o, ok := b.counters[header]
+func (c *laneScan) choiceID(key string) int {
+	id, ok := c.choiceIDs[key]
 	if !ok {
-		n := b.counts(header)
-		o = b.origin(fmt.Sprintf("%p %d %d", b.fn, header.Index, n))
-		b.counters[header] = o
-		b.sources[o].loop, b.sources[o].count = b.findLoops()[header], n
+		id = len(c.choices)
+		c.choiceIDs[key] = id
+		c.choices = append(c.choices, false)
 	}
-	return o
-}
-
-// counts returns how many numbers a loop goes through one by one from 0, or -1
-// if it does something else.
-func (b *laneBody) counts(header *ssa.BasicBlock) int64 {
-	body := b.findLoops()[header]
-	test, ok := header.Instrs[len(header.Instrs)-1].(*ssa.If)
-	if !ok || body[header.Succs[1]] {
-		return -1
-	}
-	if next, ok := test.Cond.(*ssa.Extract); ok {
-		if _, ok := next.Tuple.(*ssa.Next); ok {
-			return everything
-		}
-	}
-	cond, ok := test.Cond.(*ssa.BinOp)
-	if !ok || cond.Op != token.LSS {
-		return -1
-	}
-	next := func(v ssa.Value, phi *ssa.Phi) bool {
-		add, ok := v.(*ssa.BinOp)
-		return ok && add.Op == token.ADD && add.X == phi && same(b.value(add.Y).vals) && b.value(add.Y).vals[0] == 1
-	}
-	first := int64(0)
-	phi, ok := cond.X.(*ssa.Phi)
-	if add, isAdd := cond.X.(*ssa.BinOp); isAdd {
-		first = -1
-		if phi, ok = add.X.(*ssa.Phi); ok && !next(add, phi) {
-			return -1
-		}
-	}
-	if !ok || phi.Block() != header {
-		return -1
-	}
-	for i, p := range header.Preds {
-		if c, ok := phi.Edges[i].(*ssa.Const); body[p] && !next(phi.Edges[i], phi) || !body[p] && (!ok || c.Int64() != first) {
-			return -1
-		}
-	}
-	return b.fixedNumber(cond.Y)
-}
-
-// fixedNumber returns a number that setup fixed, or -2.
-func (b *laneBody) fixedNumber(x ssa.Value) int64 {
-	vals := b.value(x).vals
-	if load, ok := x.(*ssa.UnOp); ok && load.Op == token.MUL && vals == nil {
-		if ptr := b.value(load.X).vals; b.fixedWords(ptr, 1) && !b.changes(load, ptr) {
-			for _, addr := range ptr {
-				vals = append(vals, b.load(addr))
-			}
-		}
-	}
-	if !same(vals) {
-		return -2
-	}
-	return vals[0]
+	return id
 }
 
 // finish checks what is still in use at the scheduling points of the body.
 func (b *laneBody) finish() {
+	for _, ins := range b.f.code {
+		b.acts = b.acts || b.acting[ins]
+		b.fails = b.fails || b.failing[ins]
+	}
 	if b.quiet {
 		return
 	}
 	regs := b.indexed.indexes
-	for v := range b.roles {
-		if i := b.f.slots[v]; !slices.Contains(regs[b.f.fn], i) {
+	for v, i := range b.f.slots {
+		if f := b.env[v]; f != nil && b.named(f) && !slices.Contains(regs[b.f.fn], i) {
 			regs[b.f.fn] = append(regs[b.f.fn], i)
 		}
 	}
-	if b.holding != nil && len(b.stops) > 0 {
-		b.visits(position(b.holding))
+	for _, nest := range b.code(b.fn).loops {
+		if b.loops[nest] {
+			if bad := b.counts(nest).check(); bad != nil {
+				b.visits(position(bad))
+			}
+		}
 	}
 	for _, pc := range b.stops {
 		ins := b.f.code[pc]
-		for header, body := range b.findLoops() {
-			if o := &b.sources[b.counter(header)]; body[ins.Block()] && o.bad == "" {
-				o.bad = position(ins)
-			}
-		}
+		bad := false
 		for v, i := range b.f.slots {
-			f := b.env[v]
-			if f == nil || b.f.live[pc][i/64]>>(i%64)&1 == 0 {
-				continue
-			}
-			if b.holds(f).on || b.roles[v] {
-				b.visits(position(ins))
-			}
-			if f.object != nil {
-				for _, cell := range f.object.cells {
-					b.spoil(cell.origins, ins)
-				}
-			}
+			bad = bad || b.env[v] != nil && b.f.live[pc][i/64]>>(i%64)&1 != 0 && b.holds(b.env[v])
+		}
+		if bad {
+			b.visits(position(ins))
 		}
 	}
 }
 
-// canPark reports whether an actor can suspend in a modeled call.
-func canPark(name string) bool {
-	for _, prefix := range []string{"sync.", "atomic.", "context.", "runtime.", "time.Sleep", "time.Timer.", "time.Ticker.", "libmodel.yield", "libmodel.cond", "schedtest.Actor."} {
-		if strings.HasPrefix(name, prefix) {
-			return name != "schedtest.Actor.Index" && !assertion(name)
+// suspends reports whether an actor can take a step at an instruction, apart
+// from the steps of a function that it calls. name is the operation that a call
+// runs, if the model runs it itself. An operation takes a step unless it is
+// known to compute something from its arguments alone.
+func (c *laneScan) suspends(ins ssa.Instruction, name string) bool {
+	if channelOp(ins) {
+		return true
+	}
+	if c.sharedMemory {
+		switch x := ins.(type) {
+		case *ssa.Store:
+			return true
+		case *ssa.UnOp:
+			return x.Op == token.MUL
+		}
+		if readsMemory(ins, name) {
+			return true
 		}
 	}
-	return false
+	_, spawns := ins.(*ssa.Go)
+	return spawns || name != "" && !c.pure(name) && !assertion(name) && name != "schedtest.Actor.Index"
 }

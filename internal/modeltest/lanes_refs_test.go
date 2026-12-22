@@ -396,7 +396,7 @@ func TestLaneCommonData(t *testing.T) {
 			held := index
 			a.Step("switch")
 			last = held
-			if len(table) != 3 || *q.leader > 2 || last != index {
+			if len(table) != 3 || q.leader == nil || last != index {
 				panic("wrong table")
 			}
 		})
@@ -460,31 +460,51 @@ func fired(t *time.Timer) bool {
 // TestLaneMarked checks states in which something other than a slot tells the
 // workers apart. An actor chooses a worker and keeps its index, or it marks or
 // drops something that belongs to it, or setup already made a difference. The
-// reader looks at one position to see that no other worker took its place.
+// reader fails if the slot of that worker has a certain value and the others
+// have not, so it sees if another worker took its place. The first worker marks
+// itself before any has a value, so the search meets every value of a worker
+// that it already marked.
 func TestLaneMarked(t *testing.T) {
 	t.Parallel()
 	type record struct {
 		slot *int
 		mark int
 	}
+	type entry struct{ slot *int }
 	type input struct {
 		kind      string
 		at, value int
 	}
-	for _, kind := range []string{"index", "mark", "drop", "field", "link", "weight", "timer"} {
-		for i := range 8 {
+	for _, kind := range []string{"index", "mark", "drop", "field", "link", "weight", "actor", "timer"} {
+		for i := range 9 {
 			in := input{kind, i / 2, i % 2}
+			if i == 8 {
+				if in = (input{kind, 0, 2}); kind != "mark" && kind != "field" {
+					break
+				}
+			}
 			m, err := schedtest.CompileCase(in, func(s *schedtest.Scenario, in input) {
 				var mu sync.Mutex
 				slots := make([]int, 4)
 				recs := []*record{{slot: &slots[0]}, {slot: &slots[1]}, {slot: &slots[2]}, {slot: &slots[3]}}
-				table := struct{ a, b, c, d *int }{&slots[0], &slots[1], &slots[2], &slots[3]}
+				drops := []*entry{{slot: &slots[0]}, {slot: &slots[1]}, {slot: &slots[2]}, {slot: &slots[3]}}
+				table := struct{ each [4]*int }{[4]*int{&slots[0], &slots[1], &slots[2], &slots[3]}}
 				links := make([]*int, 4)
 				if in.kind == "link" {
 					links[(in.at+1)%4], links[(in.at+2)%4] = &slots[in.at], &slots[in.at]
 				}
 				chosen, done := -1, 0
+				var first *int
+				begun := false
 				var timers []*time.Timer
+				// late tells that the other timers fired first. Only one kind has
+				// it, since it looks at one position.
+				var late func() bool
+				if in.kind == "timer" {
+					late = func() bool {
+						return !fired(timers[in.at]) && fired(timers[(in.at+1)%4]) && slots[in.at] == in.value
+					}
+				}
 				for id := range worker(4) {
 					var timer *time.Timer
 					if in.kind == "timer" {
@@ -496,10 +516,37 @@ func TestLaneMarked(t *testing.T) {
 						weight.v = 2
 					}
 					s.Go("worker", func(a *schedtest.Actor) {
+						mu.Lock()
+						if !begun {
+							begun = true
+							switch in.kind {
+							case "mark":
+								for i := range recs {
+									if i == int(id) {
+										recs[i].mark = 1
+									}
+								}
+							case "drop":
+								for i := range drops {
+									if i == int(id) {
+										drops[i] = nil
+									}
+								}
+							case "field":
+								for i := range table.each {
+									if i == int(id) {
+										table.each[i] = nil
+									}
+								}
+							case "actor":
+								first = &slots[id]
+							}
+						}
+						mu.Unlock()
 						v := a.Choose("value", 2)
 						mu.Lock()
 						if weight.v == 2 {
-							chosen = in.at
+							chosen = v
 						}
 						if timer == nil && in.kind == "timer" {
 							panic("no timer")
@@ -512,30 +559,19 @@ func TestLaneMarked(t *testing.T) {
 				s.Go("marker", func(a *schedtest.Actor) {
 					i := a.Choose("worker", 4)
 					mu.Lock()
-					switch in.kind {
-					case "mark":
-						recs[i].mark = 1
-					case "drop":
-						recs[i] = nil
-					case "timer":
+					if in.kind == "timer" {
 						timers[i].Reset(2 * time.Second)
-					case "field":
-						switch i {
-						case 0:
-							table.a = nil
-						case 1:
-							table.b = nil
-						case 2:
-							table.c = nil
-						case 3:
-							table.d = nil
-						}
 					}
-					done++
+					held := first
+					first = nil
+					done += 4
 					mu.Unlock()
-					if in.kind == "index" {
+					if in.kind == "index" || held != nil {
 						mu.Lock()
-						if done == 5 && i == in.at && slots[0]+slots[1]+slots[2]+slots[3] == 1 && slots[i] == in.value {
+						if held == nil {
+							held = &slots[i]
+						}
+						if done == 8 && slots[0]+slots[1]+slots[2]+slots[3] == 1 && *held == in.value {
 							panic("found")
 						}
 						mu.Unlock()
@@ -543,24 +579,40 @@ func TestLaneMarked(t *testing.T) {
 				})
 				s.Go("reader", func(*schedtest.Actor) {
 					mu.Lock()
-					r, named := recs[in.at], false
+					one := done == 8 && slots[0]+slots[1]+slots[2]+slots[3] == 1
 					switch in.kind {
 					case "mark":
-						named = r.mark == 1
+						for i := range recs {
+							if recs[i].mark == 1 && slots[i] == in.value && one {
+								panic("found")
+							}
+						}
 					case "drop":
-						named = r == nil
+						for i := range drops {
+							if drops[i] == nil && slots[i] == in.value && one {
+								panic("found")
+							}
+						}
 					case "field":
-						named = []*int{table.a, table.b, table.c, table.d}[in.at] == nil
+						for i := range table.each {
+							if table.each[i] == nil && slots[i] == in.value && one {
+								panic("found")
+							}
+						}
 					case "link":
-						named = links[(in.at+1)%4] == &slots[in.at]
+						for i := range links {
+							if links[i] != nil && *links[i] == in.value && one {
+								panic("found")
+							}
+						}
 					case "weight":
-						named = chosen == in.at
+						if chosen == in.value && one {
+							panic("found")
+						}
 					case "timer":
-						// The others fired first.
-						named = !fired(timers[in.at]) && fired(timers[(in.at+1)%4])
-					}
-					if named && done == 5 && slots[0]+slots[1]+slots[2]+slots[3] == 1 && slots[in.at] == in.value {
-						panic("found")
+						if late() && one {
+							panic("found")
+						}
 					}
 					mu.Unlock()
 				})
@@ -570,12 +622,21 @@ func TestLaneMarked(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if i == 8 {
+				// No slot has the value 2. The first worker can be any, so a search
+				// that merges too much still finds the failures above.
+				if got := m.Search(t, schedtest.Options{Symmetry: true}); got.States != 90116 {
+					t.Errorf("%s: %d states", kind, got.States)
+				}
+				continue
+			}
 			for _, o := range []schedtest.Options{{}, {Symmetry: true}, {Symmetry: true, Workers: 2}} {
 				if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "found") {
 					t.Errorf("%+v symmetry=%v workers=%d: %v", in, o.Symmetry, o.Workers, err)
 				}
 			}
-			if why := m.Explain(schedtest.Options{Symmetry: true}); strings.Contains(why, "no states merge") {
+			// The reader looks at two timers in two steps.
+			if why := m.Explain(schedtest.Options{Symmetry: true}); strings.Contains(why, "no states merge") != (kind == "timer") {
 				t.Fatal(in, why)
 			}
 		}
@@ -1195,7 +1256,7 @@ func TestLaneKept(t *testing.T) {
 				t.Errorf("%s symmetry=%v workers=%d: %v", name, o.Symmetry, o.Workers, err)
 			}
 		}
-		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "over several steps at lanes_refs_test.go:") {
+		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "over several steps at "+map[bool]string{true: "iter.go:", false: "lanes_refs_test.go:"}[name == "iterator"]) {
 			t.Error(name, why)
 		}
 	}

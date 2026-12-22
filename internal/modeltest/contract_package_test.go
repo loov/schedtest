@@ -63,3 +63,37 @@ func TestLockOrderPackage(t *testing.T) {
 		})
 	}, "took contract.First.Mu while holding contract.Second.Mu, but the lock order at locks.go:5")
 }
+
+// TestLaneTypeInvariant checks that symmetry merges workers whose slots have an
+// invariant, but not if the invariant of a type tells the slots apart.
+func TestLaneTypeInvariant(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]contract.Gauge, 3)
+		for id := range worker(3) {
+			s.Go("worker", func(*schedtest.Actor) { slots[id].Raise(1) })
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	full, got := m.Search(t, schedtest.Options{}), m.Search(t, schedtest.Options{Symmetry: true})
+	if got.States >= full.States {
+		t.Error(full, got, m.Explain(schedtest.Options{Symmetry: true}))
+	}
+	m, err = schedtest.Compile(func(s *schedtest.Scenario) {
+		rack := &contract.Rack{Slots: make([]int, 3)}
+		for id := range worker(3) {
+			s.Go("worker", func(*schedtest.Actor) { rack.Slots[id]++ })
+		}
+		schedtest.Lanes(s, 0, rack.Slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, o := range []schedtest.Options{{}, {Symmetry: true}} {
+		if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "Rack invariant") {
+			t.Errorf("symmetry=%v: %v", o.Symmetry, err)
+		}
+	}
+}

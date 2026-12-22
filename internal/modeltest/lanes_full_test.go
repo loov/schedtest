@@ -76,6 +76,13 @@ type laneWorld struct {
 	current *laneQueue
 	actor   *schedtest.Actor
 	best    *laneStats
+	// tally combines each slot with the statistics of its worker. It is nil
+	// unless an operation uses them, since nothing else shows whose they are.
+	tally func() int
+	// first returns the value of the slot that list, each or rec leads to. It
+	// is nil as well unless an operation sets one of them, since the scan does
+	// not know that they lead to the same slot wherever it is.
+	first func() int
 }
 
 // pause releases the lock for one step.
@@ -134,7 +141,6 @@ func (w *laneWorld) work(a *schedtest.Actor, op uint8, id worker, set laneOwn) {
 	case 9:
 		// The other entries still name the slots as setup left them.
 		w.byName["total"] = nil
-		w.total += w.byName["b"].v + w.byName["a"].v
 	case 10:
 		w.current = w.queue
 	case 11:
@@ -166,38 +172,36 @@ func (w *laneWorld) work(a *schedtest.Actor, op uint8, id worker, set laneOwn) {
 	}
 }
 
-// leader returns the slot that the shared references name, if any.
-func (w *laneWorld) leader() *laneSlot {
+// leader returns the value of the slot that the shared references name, if any.
+func (w *laneWorld) leader() (v int, ok bool) {
 	switch {
 	case w.owner != nil:
-		return w.owner
-	case w.list != nil:
-		return &w.list[0]
-	case w.each != nil:
-		return w.each()
-	case w.rec != nil:
-		return w.rec.slot
+		return w.owner.v, true
+	case w.list != nil || w.each != nil || w.rec != nil:
+		return w.first(), true
 	}
 	for i := range w.slots {
-		if w.actor != nil && w.slots[i].actor == w.actor || w.best != nil && w.stats[i] == w.best {
-			return &w.slots[i]
+		if w.actor != nil && w.slots[i].actor == w.actor {
+			v += w.slots[i].v
+			ok = true
 		}
 	}
-	return nil
+	return v, ok
 }
 
 // read folds the final state into one of laneWants values.
 func (w *laneWorld) read() int {
 	n := w.slots[0].v + w.slots[1].v + w.total
-	for i, st := range w.stats {
-		n += st.v * w.slots[i].v
+	if w.tally != nil {
+		n += w.tally()
 	}
 	if w.current != nil {
 		n += len(w.current.slots)
 	}
-	if leader := w.leader(); leader != nil {
-		n = 3*n + leader.v%3
+	if v, ok := w.leader(); ok {
+		n = 3*n + v%3
 	}
+	n += len(w.byName)
 	return n % laneWants
 }
 
@@ -278,6 +282,30 @@ func (p laneProgram) setup(s *schedtest.Scenario) {
 	for i := range w.slots {
 		w.recs = append(w.recs, &laneRecord{&w.slots[i]})
 		w.stats = append(w.stats, new(laneStats))
+	}
+	if p.uses(8) || p.uses(16) {
+		w.tally = func() int {
+			n := 0
+			for i := range w.slots {
+				x := w.stats[i].v
+				if w.stats[i] == w.best {
+					x += 2
+				}
+				n += x * w.slots[i].v
+			}
+			return n
+		}
+	}
+	if p.uses(12) || p.uses(13) || p.uses(14) {
+		w.first = func() int {
+			switch {
+			case w.list != nil:
+				return w.list[0].v
+			case w.each != nil:
+				return w.each().v
+			}
+			return w.rec.slot.v
+		}
 	}
 	for id := range worker(2) {
 		var set laneOwn
