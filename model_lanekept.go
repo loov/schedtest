@@ -90,7 +90,7 @@ func (c *laneScan) addParts(t types.Type) {
 
 func (c *laneScan) resetVisits() {
 	c.found, c.reads, c.recovers, c.told = "", false, "", ""
-	c.indexed.indexes = map[*ssa.Function][]int{}
+	c.indexed.roles, c.indexed.captured = map[*ssa.Function]map[int]*laneRole{}, map[*ssa.Function]map[int]*laneRole{}
 }
 
 func (c *laneScan) finishVisits() {
@@ -1093,10 +1093,12 @@ func (b *laneBody) finish() {
 	if b.quiet {
 		return
 	}
-	regs := b.indexed.indexes
 	for v, i := range b.f.slots {
-		if f := b.env[v]; f != nil && b.named(f) && !slices.Contains(regs[b.f.fn], i) {
-			regs[b.f.fn] = append(regs[b.f.fn], i)
+		if f := b.env[v]; f != nil {
+			b.assign(b.indexed.roles, b.fn, i, v.Type(), f, b.loose)
+			if b.loose {
+				b.holdIndex(f)
+			}
 		}
 	}
 	for _, nest := range b.code(b.fn).loops {

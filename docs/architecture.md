@@ -152,8 +152,14 @@ depends on a position if any operand does. `laneBody.visit` has the
 exceptions. A value that leads to a slot at some position, or to several
 slots in order, counts as such a value once an instruction loses track of
 it. `laneScan.typed` decides that from the type, and yes is the answer for
-whatever it does not know. `laneLoop` has the forms of loops whose result does not, and
-`laneScan.suspends` tells where a step can end.
+whatever it does not know. `laneLoop` has the forms of loops whose result
+does not, and `laneScan.suspends` tells where a step can end.
+
+A number can name a lane as well as a reference can. The scan records which
+registers hold a choice of a lane, and which registers and captured values
+hold the index of a worker in code that other actors can run. `laneRole`
+keeps that, and the key pins the lanes that these numbers name. The value of
+a number never decides where it came from.
 
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
@@ -207,7 +213,7 @@ resource dependencies. Run `go test ./...` for the differential seeds and small 
 comparisons. `TestLaneContainers` passes every kind of value that leads to a slot
 through every container, and `TestLaneCarry` combines them at random. Add new
 kinds to `carriedThrough`. `TestLaneOrigins` has programs that read all slots
-at once. `TestLaneInstructions` needs a program in `laneThrough` for every
+at once, or keep an index in a closure or a choice. `TestLaneInstructions` needs a program in `laneThrough` for every
 kind of SSA instruction that the interpreter supports. Add an operation that
 ends a step to `laneSteps`.
 Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary

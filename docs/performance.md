@@ -104,7 +104,8 @@ panic makes symmetry unavailable if the program calls `recover`.
 Any other use makes symmetry unavailable, and the reason names the line.
 This includes other comparisons, as in `if id == 0` or
 `&slots[id] == &slots[0]`, a subscript of an undeclared slice, array,
-string or map, a map keyed by `&slots[id]`, other slices of the lanes such
+string or map, a map keyed by `&slots[id]`, an argument of `defer` in a
+function that a timer or another actor runs, other slices of the lanes such
 as `slots[id:]`, a change of the index, and a conversion to an interface, as
 for `fmt.Println(id)`.
 Storing or passing the index is fine as long as the model can follow it,
@@ -122,6 +123,9 @@ them. A worker keeps its place while
   `leader = a`, or to setup data that belongs to it
 - another actor has chosen it, for example with `Choose`, and still needs
   the index
+- a function that captured its index is in shared memory, a timer or a
+  channel, as after `i := id; hook = func() bool { return slots[i] > 0 }`,
+  or another actor runs that function
 - an entry of a table that names it, such as `stats[i]`, no longer has
   its setup value.
 
