@@ -125,13 +125,16 @@ type Rewriter struct {
 	count   int             // generated functions so far, for unique names
 	olds    int             // saved old values so far, for unique names
 	stubbed map[string]bool // stubs already added to a file
+	// checked holds the declaration, of the type or an alias, that has the
+	// invariants of each type.
+	checked map[*types.TypeName]*ast.TypeSpec
 }
 
 // New returns a Rewriter for a package that was checked without its
 // contracts. files holds the files of that check and info its types, uses,
 // scopes and selections.
 func New(fs *token.FileSet, pkg *types.Package, info *types.Info, files []*ast.File) *Rewriter {
-	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files), stubbed: map[string]bool{}}
+	return &Rewriter{fs: fs, pkg: pkg, info: info, files: slices.Clone(files), stubbed: map[string]bool{}, checked: map[*types.TypeName]*ast.TypeSpec{}}
 }
 
 // insertion replaces cut bytes at offset with text.
@@ -516,6 +519,11 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		case *types.Pointer, *types.Interface:
 			return fmt.Errorf("%s: an invariant cannot be on a pointer or interface type", r.fs.Position(cm.Slash))
 		}
+		named := types.Unalias(t).(*types.Named).Obj()
+		if other, ok := r.checked[named]; ok && other != ts {
+			return fmt.Errorf("%s: %s and %s are one type, which has invariants at %s; put all of them there", r.fs.Position(cm.Slash), other.Name.Name, ts.Name.Name, r.fs.Position(other.Pos()))
+		}
+		r.checked[named] = ts
 		in := scope{ts.Pos(), recv, "(*" + ts.Name.Name + ")(nil)"}
 		stmt, parsed, err := r.check(cm, "invariant", ts.Name.Name, in, nil)
 		if err != nil {

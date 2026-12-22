@@ -104,6 +104,7 @@ func TestRewriteErrors(t *testing.T) {
 		{"invariant on a pointer", "type T struct{}\n\n//schedtest:invariant true\ntype P *T\n", "p.go:22:1: an invariant cannot be on a pointer or interface type"},
 		{"invariant on an alias of a pointer", "type T struct{ n int }\n\n//schedtest:invariant a.n >= 0\ntype A = *T\n", "p.go:22:1: an invariant cannot be on A, which stands for *T"},
 		{"invariant on an alias of another package", "//schedtest:invariant true\ntype A = sync.Mutex\n", "p.go:20:1: an invariant cannot be on A, which stands for sync.Mutex"},
+		{"invariants on a type and its alias", "//schedtest:invariant t.n >= 0\ntype T struct{ n int }\n\n//schedtest:invariant a.n >= 0\ntype A = T\n", "p.go:23:1: T and A are one type, which has invariants at p.go:21:6; put all of them there"},
 		{"invariant on a blank type", "//schedtest:invariant true\ntype _ struct{ n int }\n", "p.go:20:1: an invariant cannot be on _, since no value has that type"},
 		{"invariant on a local type", "func f() {\n//schedtest:invariant t.n >= 0\ntype T struct{ n int }\n_ = T{}\n}\n", "p.go:21:1: invariants of types declared inside a function are not supported"},
 		{"invariant on a local type in a group", "func f() {\ntype (\n//schedtest:invariant t.n >= 0\nT struct{ n int }\n)\n_ = T{}\n}\n", "p.go:22:1: invariants of types declared inside a function are not supported"},

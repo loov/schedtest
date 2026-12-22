@@ -252,8 +252,9 @@ The model rejects a program when:
 - a lock state method is called on a mutex without an address, such as
   `get().mu.Locked()`;
 - an `invariant` is on a generic type, a pointer or interface type, a type
-  declared inside a function, or an alias of a type that cannot have
-  methods in the package;
+  named `_`, a type declared inside a function, or an alias of a type that
+  cannot have methods in the package;
+- a type and an alias of it both have an `invariant`;
 - a `lockorder` names something other than a mutex field of a struct type,
   or one instance of a generic type;
 - two `lockorder` directives order one lock class by different fields;
