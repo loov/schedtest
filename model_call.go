@@ -633,11 +633,10 @@ func (v *Executor) act() {
 // has already acted. Go can preempt the actor between the two, so another
 // actor can see the first act and miss the second, or change what the
 // first one read. Without an earlier act, the schedule that delays the
-// whole step covers the gap. Cond.Wait runs Unlock with the actor on the
-// wait list and never parks. The next step runs the instruction from the
+// whole step covers the gap. The next step runs the instruction from the
 // start, with nothing done before it.
 func (v *Executor) gap(label string) bool {
-	if !v.acted || v.setup || v.check || v.probe || v.t.cond != 0 {
+	if !v.acted || v.setup || v.check || v.probe {
 		return false
 	}
 	v.t.gate, v.t.variants = label, delivered
@@ -733,6 +732,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 			panic(limitation("internal error: expected shared condition mutex"))
 		}
 		if v.park("reacquire", 1) {
+			v.mustNotWait()
 			v.unlock(mu)
 			v.note("wait", addr)
 			v.t.mutex, v.t.cond = mu, addr
@@ -781,13 +781,35 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 	return false
 }
 
+// waiting reports whether the actor is blocked until a notification. An
+// actor that is still in the Unlock of its Locker is on the wait list too,
+// but it can run, and what it waits for is up to Unlock.
+func (t *thread) waiting() bool {
+	if t.cond == 0 {
+		return false
+	}
+	f := t.top()
+	call := f.ops[f.pc].call
+	return call == "sync.Cond.Wait" || call == "libmodel.condPark"
+}
+
+// mustNotWait rejects a Cond.Wait of an actor that is on a wait list
+// already. The Unlock of a Locker can call Wait itself, or panic and leave
+// the actor on the list.
+func (v *Executor) mustNotWait() {
+	if v.t.cond != 0 {
+		panic(limitation("Cond.Wait before the Locker.Unlock of an earlier Wait returned"))
+	}
+}
+
 // wake removes t from the wait list of the Cond at addr. Go locks c.L
 // after the wakeup, so a waiter that began with a *sync.Mutex now waits
 // for the lock that L holds. A nil L or another Locker leaves it ready to
 // panic or to call condLock.
 func (v *Executor) wake(t *thread, addr int64) {
+	waiting := t.waiting()
 	t.cond = 0
-	if t.mutex == 0 {
+	if !waiting || t.mutex == 0 {
 		return
 	}
 	t.mutex = 0
@@ -1406,6 +1428,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if v.tracking != nil {
 			v.tracking.Write |= resourceBit(a[0])
 		}
+		v.mustNotWait()
 		v.note("wait", a[0])
 		v.t.cond = a[0]
 	case "libmodel.condPark":

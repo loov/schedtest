@@ -245,7 +245,7 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 					edge.Reason = fmt.Sprintf("%d active read locks", n)
 				}
 			}
-		case t.cond != 0:
+		case t.waiting():
 			edge.Resource = s.resource(t.cond)
 			edge.Operation = "Cond.Wait"
 			edge.Since = s.log.waits[id]

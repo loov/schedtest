@@ -190,9 +190,10 @@ execute.
   `RWMutex.RLocker`, calls through `sync.Locker`, `sync.Cond` with any
   Locker, `sync.Once.Do`, `sync.OnceFunc`, `sync.OnceValue`,
   `sync.OnceValues` and `sync.WaitGroup` Add, Done, Wait and Go. Cond.Wait
-  on a Locker other than a `*sync.Mutex` calls its Unlock, which must
-  not reach a scheduling point. Wait locks whatever `c.L` holds at the
-  wakeup. Giving `c.L` a held lock after that, which races with the read
+  on a Locker other than a `*sync.Mutex` joins the wait list and then
+  calls Unlock, which can block. An Unlock that waits on a condition of
+  its own or ends the actor there fails as a model limitation. Wait
+  locks whatever `c.L` holds at the wakeup. Giving `c.L` a held lock after that, which races with the read
   in Go, fails as a model limitation.
   A `go` statement evaluates arguments in the parent and starts a
   separate actor. Set `ModelConfig.Goroutines` to bound concurrent

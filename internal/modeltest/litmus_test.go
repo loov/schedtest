@@ -590,20 +590,27 @@ func TestLitmus(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m, err := tc.config.Compile(tc.setup)
-			if err != nil {
-				t.Fatal(err)
+			configs := []schedtest.ModelConfig{tc.config}
+			if !tc.config.SharedMemory {
+				tc.config.SharedMemory = true
+				configs = append(configs, tc.config)
 			}
-			for _, opts := range []schedtest.Options{
-				{},
-				{Reduction: schedtest.ReductionPartialOrder},
-				{Reduction: schedtest.ReductionDynamicOrder},
-				{Reduction: schedtest.ReductionDPOR},
-				{Auto: true},
-			} {
-				_, err := m.Explore(opts)
-				if tc.failure == "" && err != nil || tc.failure != "" && (err == nil || !strings.Contains(err.Error(), tc.failure)) {
-					t.Errorf("reduction %v, auto %v: want %q, got %v", opts.Reduction, opts.Auto, tc.failure, err)
+			for _, cfg := range configs {
+				m, err := cfg.Compile(tc.setup)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, opts := range []schedtest.Options{
+					{},
+					{Reduction: schedtest.ReductionPartialOrder},
+					{Reduction: schedtest.ReductionDynamicOrder},
+					{Reduction: schedtest.ReductionDPOR},
+					{Auto: true},
+				} {
+					_, err := m.Explore(opts)
+					if tc.failure == "" && err != nil || tc.failure != "" && (err == nil || !strings.Contains(err.Error(), tc.failure)) {
+						t.Errorf("shared memory %v, reduction %v, auto %v: want %q, got %v", cfg.SharedMemory, opts.Reduction, opts.Auto, tc.failure, err)
+					}
 				}
 			}
 		})
