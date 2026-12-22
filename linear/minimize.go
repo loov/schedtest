@@ -2,12 +2,12 @@ package linear
 
 import (
 	"errors"
-	"flag"
 	"fmt"
 	"iter"
 	"slices"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/command"
 )
 
 // Shrink supplies domain-specific simplifications. Config can reduce a
@@ -22,12 +22,13 @@ type Shrink[Config, Input comparable] struct {
 // failure that Failure.Matches can compare.
 // It returns a case and the error from that case, including the reduced
 // schedule. The input is left intact. A successful search returns c and nil.
-// It refuses to run with -schedtest.replay, which would replay the same
-// schedule in every candidate.
+// The trials ignore -schedtest.replay, which holds a schedule for one case. A
+// later search of the reduced case replays it.
 func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input], opts schedtest.Options, shrink Shrink[Config, Input]) (Case[Config, Input], error) {
-	if opts.Schedule != "" || flag.Lookup("schedtest.replay").Value.String() != "" || opts.Checkpoint != nil || opts.Graph != nil {
+	if opts.Schedule != "" || opts.Checkpoint != nil || opts.Graph != nil {
 		return c, fmt.Errorf("linear: minimization requires a fresh search without a graph or replay")
 	}
+	defer command.SearchFresh()()
 	run := func(x Case[Config, Input]) error {
 		m, err := spec.Compile(x)
 		if err != nil {

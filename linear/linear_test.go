@@ -352,19 +352,34 @@ func TestMinimizeSkipsDuplicates(t *testing.T) {
 	}
 }
 
-// TestMinimizeReplayFlag refuses to minimize while -schedtest.replay
-// would make every candidate replay the same schedule.
+// TestMinimizeReplayFlag runs a test that minimizes a case and then searches
+// the reduced case, once to find a failure and once to replay it as
+// schedtest replay does. The flag applies only to the second search.
 func TestMinimizeReplayFlag(t *testing.T) {
-	if err := flag.Set("schedtest.replay", "0"); err != nil {
+	c := linear.Case[state, int]{Config: state{5, 17}, Actors: linear.Repeat(3, 2, 7, 0)}
+	test := func() (linear.Case[state, int], schedtest.Stats, *schedtest.Failure) {
+		small, _ := swapSpec.Minimize(c, schedtest.Options{}, linear.Shrink[state, int]{
+			Config: func(s state) []state { return []state{{1, 0}} },
+		})
+		m, err := swapSpec.Compile(small)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stats, err := m.Explore(schedtest.Options{})
+		f, ok := err.(*schedtest.Failure)
+		if !ok {
+			t.Fatal(err)
+		}
+		return small, stats, f
+	}
+	want, _, found := test()
+	if err := flag.Set("schedtest.replay", schedtest.Schedule(found.Reproducer())); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = flag.Set("schedtest.replay", "") })
-	compiles := 0
-	spec := swapSpec
-	spec.Initial = func(s state) int { compiles++; return s.Value }
-	_, err := spec.Minimize(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 1, 1)}, schedtest.Options{}, linear.Shrink[state, int]{})
-	if err == nil || !strings.Contains(err.Error(), "replay") || compiles != 0 {
-		t.Fatal(compiles, err)
+	got, stats, again := test()
+	if !reflect.DeepEqual(got, want) || reflect.DeepEqual(got, c) || !stats.Replayed || !found.Matches(again) {
+		t.Fatal(got, want, stats, again)
 	}
 }
 
