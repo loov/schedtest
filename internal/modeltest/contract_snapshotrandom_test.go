@@ -8,13 +8,13 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
-	"github.com/loov/schedtest/internal/modeltest/testdata/oldprogram"
+	"github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram"
 )
 
 // snapshotWorld declares what the random programs share. N stands for the
 // expression that reads the counter: a field, or the length of a channel, which
 // is no step with SharedMemory either.
-const snapshotWorld = `package oldprogram
+const snapshotWorld = `package snapshotprogram
 
 import "sync"
 import "github.com/loov/schedtest"
@@ -47,7 +47,6 @@ type snapshotProgram struct {
 	shared        bool // with SharedMemory
 	field         bool // the counter is a field
 	count         int
-	last          int // the last number that a snapshot or an assert added
 }
 
 func (g *snapshotProgram) both(format string, args ...any) {
@@ -156,13 +155,15 @@ func (g *snapshotProgram) machines(group bool) (marked, plain schedtest.Machine[
 	}
 	compile := func(body string) (schedtest.Machine[schedtest.ModelState], error) {
 		text := strings.Replace(snapshotWorld, "ACTORS", actors, 1) + strings.NewReplacer("ADD", add, "N", n).Replace(body)
-		return schedtest.ModelConfig{SharedMemory: g.shared, Overlay: map[string][]byte{"old.go": []byte(text)}}.Compile(oldprogram.Setup)
+		return schedtest.ModelConfig{SharedMemory: g.shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(snapshotprogram.Setup)
 	}
 	if marked, err = compile(g.marked.String()); err == nil {
 		plain, err = compile(g.plain.String())
 	}
 	return marked, plain, err
 }
+
+func choose[T any](r *rand.Rand, list []T) T { return list[r.IntN(len(list))] }
 
 // TestSnapshotRandom compares random programs with directives and the same
 // ones with plain variables. Both visit as many states in every mode, and

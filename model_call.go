@@ -16,7 +16,7 @@ import (
 )
 
 // intrinsicUse records what a modeled call needs from analysis.
-type intrinsicUse uint32
+type intrinsicUse uint16
 
 const (
 	needsBacking intrinsicUse = 1 << iota
@@ -28,7 +28,6 @@ const (
 	needsProbes
 	needsPool
 	needsHolders
-	needsOlds
 	needsSyncState
 	deferrable
 	// registers marks a call that changes the scenario, which only setup
@@ -70,13 +69,6 @@ var intrinsics = map[string]intrinsicUse{
 	"contract.snapshot":      invisible,
 	"contract.Held":          needsHolders | invisible,
 	"contract.RHeld":         needsHolders | invisible,
-	"contract.oldStart":      needsOlds | invisible,
-	"contract.oldEntry":      needsOlds | invisible,
-	"contract.oldTaken":      needsOlds | invisible,
-	"contract.oldSkip":       needsOlds | invisible,
-	"contract.oldSave":       needsOlds | invisible,
-	"contract.oldMissing":    needsOlds | invisible,
-	"contract.oldLoad":       needsOlds | invisible,
 	"contract.MutexLocked":   invisible | needsTryLocks,
 	"contract.RWMutexLocked": invisible | needsTryLocks,
 	"contract.Readers":       invisible | needsTryLocks,
@@ -640,7 +632,6 @@ func (v *Executor) park(label string, n int) bool {
 		v.resuming, v.acted = false, true
 		return false
 	}
-	v.dropOlds()
 	v.t.gate = label
 	v.t.variants = n
 	return true
@@ -903,9 +894,6 @@ func (v *Executor) call(i *ssa.Call) bool {
 	invisibly = use&invisible != 0
 	if v.check && use&registers != 0 {
 		panic("registration in " + v.readOnly())
-	}
-	if use&needsOlds != 0 {
-		return done(v.oldOperation(name, &f.ops[f.pc], c.Args))
 	}
 	var buf [6]int64
 	a := v.arguments(buf[:0], c.Args)

@@ -421,7 +421,8 @@ func (t *tally) callsCheck(a *schedtest.Actor) {
 }
 
 func (t *tally) small() {
-	//schedtest:assert t.n < old(t.n)
+	//schedtest:snapshot before = t.n
+	//schedtest:assert t.n < before
 }
 
 //schedtest:ensures old(t.n) >= 0
@@ -438,18 +439,18 @@ func (t *tally) checksThreshold(a *schedtest.Actor) {
 	//schedtest:assert threshold(t.n)
 }
 
-func (t *tally) locksOnce(a *schedtest.Actor, mu *sync.Mutex, lock bool) {
-	if lock {
-		mu.Lock()
-		//schedtest:assert old(t.n) >= 0
-		mu.Unlock()
+func (t *tally) checksTwice(a *schedtest.Actor, first bool) {
+	if first {
+		//schedtest:snapshot earlier = t.n
+		//schedtest:assert earlier >= 0
 	}
+	//schedtest:snapshot before = t.n
 	a.Step("inside")
-	//schedtest:assert t.n < old(t.n)+2
+	//schedtest:assert t.n < before+2
 }
 
-// TestOldHistoryScope checks that a failed check blames only the old
-// values it can use: none for a check without old, even if it calls a
+// TestOldHistoryScope checks that a failed check blames only the saved
+// values it can use: none for a check without any, even if it calls a
 // function whose name ends in old, none of a caller, and none that an
 // earlier call saved.
 func TestOldHistoryScope(t *testing.T) {
@@ -457,7 +458,7 @@ func TestOldHistoryScope(t *testing.T) {
 		"callee": "0,3,2,3",
 		"no old": "0,3,2,3",
 		"suffix": "0,3,2,3",
-		"stale":  "0,3,3,1,3,2,3",
+		"stale":  "0,3,1,3,2,3",
 	} {
 		t.Run(name, func(t *testing.T) {
 			m, err := schedtest.CompileCase(name, func(s *schedtest.Scenario, name string) {
@@ -474,9 +475,8 @@ func TestOldHistoryScope(t *testing.T) {
 					case "suffix":
 						c.checksThreshold(a)
 					default:
-						var mu sync.Mutex
-						c.locksOnce(a, &mu, true)
-						c.locksOnce(a, &mu, false)
+						c.checksTwice(a, true)
+						c.checksTwice(a, false)
 					}
 				})
 			})

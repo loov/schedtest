@@ -78,8 +78,6 @@ func TestRewriteErrors(t *testing.T) {
 		{"invariant on a blank type", "//schedtest:invariant true\ntype _ struct{ n int }\n", "p.go:20:1: an invariant cannot be on _, since no value has that type"},
 		{"invariant on a local type", "func f() {\n//schedtest:invariant t.n >= 0\ntype T struct{ n int }\n_ = T{}\n}\n", "p.go:21:1: invariants of types declared inside a function are not supported"},
 		{"invariant on a local type in a group", "func f() {\ntype (\n//schedtest:invariant t.n >= 0\nT struct{ n int }\n)\n_ = T{}\n}\n", "p.go:22:1: invariants of types declared inside a function are not supported"},
-		{"old of another variable than at the lock", "func f(q, other *queue) {\nq.mu.Lock()\n{\nq := other\nq.n++\n//schedtest:assert q.n == old(q.n)+1\n}\n}\n", "p.go:25:31: old(q.n) means another q at the start of the function, and no lock statement has a value to save"},
-		{"old of another variable than at the start", "func f(q, other *queue) {\n{\nq := other\nq.n++\n//schedtest:assert q.n == old(q.n)+1\n}\n}\n", "old(q.n) means another q at the start of the function"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			if out, err := rewrite(t, "", decls+tt.code); err == nil || !strings.Contains(err.Error(), tt.want) {
@@ -250,9 +248,9 @@ func TestRewriteOldGo(t *testing.T) {
 	const code = `
 //schedtest:lockorder queue.mu < queue.other
 //schedtest:requires n > 0
-//schedtest:ensures n > 0
+//schedtest:ensures n == old(n)
 func f(n int) {
-	//schedtest:assert n == old(n)
+	//schedtest:assert n > 0
 }
 `
 	if _, err := rewrite(t, "go1.17", decls+code); err != nil {
@@ -265,9 +263,9 @@ func f(n int) {
 }
 
 // TestOperations checks that every stub has an operation, except the two
-// that only analysis reads and the one that is an ordinary function.
+// that only analysis reads.
 func TestOperations(t *testing.T) {
-	declared := map[string]bool{LockBefore: true, LockBy: true, "schedtest_oldThen": true}
+	declared := map[string]bool{LockBefore: true, LockBy: true}
 	for stub := range Operations {
 		declared[stub] = true
 	}

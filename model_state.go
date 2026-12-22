@@ -34,27 +34,26 @@ type program struct {
 	reference     bool
 	retained      int64
 	analysis
-	mu               sync.RWMutex
-	scratch          []byte
-	heldBuf, markBuf []int64 // for remark
-	parts, frameKey  []int64
-	delta            []int64
-	frameRefs        map[int64][]heapRef
-	objectLayouts    map[int64][]object
-	localLayouts     map[int64][]object
-	trace            traceBuffers
-	continuations    map[int64][]frame
-	actorIDs         map[actorKey]uint32
-	typeNames        map[*types.Named]string
-	savedActors      []thread
-	words            arena[int64]
-	frames           arena[frame]
-	inputs           arena[registerInput]
-	funcs            map[*ssa.Function]*function
-	list             []*function
-	strings          map[string]int64
-	text             []string
-	tuples           map[string]int64
+	mu              sync.RWMutex
+	scratch         []byte
+	parts, frameKey []int64
+	delta           []int64
+	frameRefs       map[int64][]heapRef
+	objectLayouts   map[int64][]object
+	localLayouts    map[int64][]object
+	trace           traceBuffers
+	continuations   map[int64][]frame
+	actorIDs        map[actorKey]uint32
+	typeNames       map[*types.Named]string
+	savedActors     []thread
+	words           arena[int64]
+	frames          arena[frame]
+	inputs          arena[registerInput]
+	funcs           map[*ssa.Function]*function
+	list            []*function
+	strings         map[string]int64
+	text            []string
+	tuples          map[string]int64
 	// values holds interned word lists, such as slice headers, by ID.
 	values        [][]int64
 	receivers     map[*ssa.Global]int64
@@ -194,8 +193,7 @@ type thread struct {
 	variants            int
 	// held packs the locks the actor holds, when analysis.holders is set:
 	// a mutex or RWMutex write lock by its address and a read lock by the
-	// negated address. When analysis.olds is set, as many marks follow, see
-	// marksOf.
+	// negated address.
 	held int64
 	// savedKey and savedID cache the last actorID result. A fork copies
 	// them, so an actor that did not run skips the map lookup.
