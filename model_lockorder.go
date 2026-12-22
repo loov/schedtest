@@ -101,10 +101,15 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 	classes = slices.Compact(classes)
 	for _, k := range classes {
 		for _, i := range classes {
+			ik, ok := order.before[[2]lockClass{i, k}]
+			if !ok {
+				continue
+			}
 			for _, j := range classes {
-				ik, iok := order.before[[2]lockClass{i, k}]
-				_, kok := order.before[[2]lockClass{k, j}]
-				if _, ok := order.before[[2]lockClass{i, j}]; iok && kok && !ok {
+				if _, ok := order.before[[2]lockClass{k, j}]; !ok {
+					continue
+				}
+				if _, ok := order.before[[2]lockClass{i, j}]; !ok {
 					order.before[[2]lockClass{i, j}] = ik
 				}
 			}
