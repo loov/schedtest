@@ -74,14 +74,22 @@ which captures and slices the model recognized.
 
 Keep the index fixed. If it has a named type, reserve the type for
 the actor's own ID. Other actors and checks must treat every permutation
-of workers and their data identically. Symmetry is unavailable when
-the worker closure, or a closure nested in it, subscripts any other
-slice, array, string or map with its index or with arithmetic and
-conversions of it. A named index wins over a plain int counter, but two
-captures of the same kind that both count the workers are ambiguous.
-Inference checks how the workers index the slices. Neither check
-follows the index through calls, struct fields, interfaces, tuple
-results or local variables whose address is taken, so they cannot
+of workers and their data identically. The model follows the captured
+index through the worker closure, the closures nested in it and the
+functions they call. The index may subscript a Lanes or Scratch slice,
+take part in arithmetic and be compared with another value computed from
+the index. Symmetry is unavailable when the worker closure, or a closure
+nested in it, subscripts any other slice, array, string or map with the
+index. It is also unavailable when any of that code compares the index
+with a constant or another value, as in `if id == 0`, `switch id` or
+`id == len(slots)-1`, or when the index leaves that code. It leaves when
+it is stored, sent, returned, converted to an interface, as for
+`fmt.Println(id)`, or passed to a function without Go code, such as
+`strconv.Itoa`. Subscripts in called functions are not checked. A named
+index wins over a plain int counter, but two captures of the same kind
+that both count the workers are ambiguous. Inference checks how the
+workers index the slices. Neither check sees a worker number that does
+not come from the captured index, such as `a.Index()`, so they cannot
 prove that the entire program is symmetric.
 
 Symmetry treats two states as one if trading workers turns one into the
@@ -119,10 +127,10 @@ workers and for the undeclared or ambiguous indexing described above.
 
 The search does not detect everything that names a worker:
 
-- a number in shared memory, such as `owner = int(id)`
+- a number in shared memory that does not come from the captured index,
+  such as `owner = a.Index()`
 - code that treats one position differently, such as a check of `slots[0]`
-  alone, a comparison of the captured index with a constant, as in
-  `if id == 0`, or a loop that picks the first eligible slot
+  alone or a loop that picks the first eligible slot
 - an actor that visits the slots over several steps and keeps the results
   in an array or in shared memory, or finds the slots through an interface
   or a slice that setup did not store in a variable

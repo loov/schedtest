@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -467,6 +468,133 @@ func TestLanesUndeclaredIndex(t *testing.T) {
 	}
 }
 
+// laneIndexUse runs two workers that each check use(id) after a step. The
+// check fails for the worker that finished first if use tells the workers
+// apart.
+func laneIndexUse(s *schedtest.Scenario, use func(id worker, slots []int) bool) {
+	var mu sync.Mutex
+	slots := make([]int, 2)
+	done := 0
+	for id := range worker(2) {
+		s.Go("worker", func(a *schedtest.Actor) {
+			mu.Lock()
+			done++
+			order := done
+			mu.Unlock()
+			a.Step("pause")
+			if use(id, slots) && order == 1 {
+				panic("asymmetric")
+			}
+		})
+	}
+	schedtest.Lanes(s, 0, slots)
+}
+
+// TestLanesIndexUses checks how a worker may use its index. Selecting a lane
+// treats the workers alike. A comparison with a constant or with anything
+// but another index, or a value that leaves the code the check reads, can
+// tell them apart, so symmetry is unavailable.
+func TestLanesIndexUses(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"constant": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return id == 1 })
+		},
+		"remainder": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return id%2 == 1 })
+		},
+		"last": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return int(id) == len(slots)-1 })
+		},
+		"helper": func(s *schedtest.Scenario) {
+			half := func(id worker) bool { return id == 1 }
+			laneIndexUse(s, func(id worker, _ []int) bool { return half(id) })
+		},
+		"text": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return strconv.Itoa(int(id)) == "1" })
+		},
+		"switch": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool {
+				switch id {
+				case 1:
+					return true
+				}
+				return false
+			})
+		},
+		"mixed": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				j := worker(1)
+				if slots[id] < 0 {
+					j = id
+				}
+				return slots[j] == 0
+			})
+		},
+		"slot": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return slots[id] > 1 })
+		},
+		"other slot": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return slots[1-id] > 1 })
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		_, full := m.Explore(schedtest.Options{})
+		alike := strings.Contains(name, "slot")
+		if (full == nil) != alike {
+			t.Fatal(name, full)
+		}
+		stats, err := m.Explore(schedtest.Options{Symmetry: true})
+		switch {
+		case alike && err != nil:
+			t.Error(name, err)
+		case alike && stats.States >= m.Search(t, schedtest.Options{}).States:
+			t.Error(name, "symmetry merged no states")
+		case !alike && (err == nil || !strings.Contains(err.Error(), "symmetry unavailable")):
+			t.Error(name, err)
+		}
+	}
+	// The index of a plain loop, compared in the closure itself.
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for id := range 2 {
+			s.Go("worker", func(*schedtest.Actor) {
+				if id == 0 {
+					slots[id]++
+				}
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "compared with a value") {
+		t.Error("plain index:", err)
+	}
+	// A number in shared memory names a worker that the key does not pin.
+	m, err = schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		owner := -1
+		for id := range worker(2) {
+			s.Go("worker", func(*schedtest.Actor) {
+				slots[id]++
+				owner = int(id)
+			})
+		}
+		s.Go("reader", func(*schedtest.Actor) { _ = owner })
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "stored") {
+		t.Error("stored index:", err)
+	}
+}
+
 // TestLanesAmbiguousIndex prefers a named index over a plain loop counter
 // and refuses symmetry, without failing Compile, when two captures of the
 // same kind both count the actors.
@@ -476,7 +604,7 @@ func TestLanesAmbiguousIndex(t *testing.T) {
 		for i := range 2 {
 			id := worker(i)
 			s.Go("worker", func(a *schedtest.Actor) {
-				slots[i] = int(id)
+				slots[i] = slots[id] + 1
 				a.Step("pause")
 			})
 		}
@@ -564,7 +692,7 @@ func TestLaneOther(t *testing.T) {
 				s.Go("worker", func(a *schedtest.Actor) {
 					other := 1 - id
 					a.Step("pause")
-					slots[id] = int(other)
+					slots[other] = 1
 				})
 			}
 			schedtest.Lanes(s, 0, slots)
