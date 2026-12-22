@@ -81,7 +81,7 @@ type Machine[Snapshot comparable] struct {
 	// testSymmetry returns a test of the assumption behind Symmetry for the
 	// states of one search. It returns nil if the machine runs the test in
 	// Resume or merges nothing.
-	testSymmetry func() func(Snapshot) error
+	testSymmetry func(deadline time.Time) func(Snapshot) error
 	// untested searches merge states without that test, because the caller
 	// compares them with the full search.
 	untested     bool
@@ -207,7 +207,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 	}
 	if opts.Symmetry && !original.untested && m.testSymmetry != nil {
-		if test := m.testSymmetry(); test != nil {
+		if test := m.testSymmetry(deadline); test != nil {
 			// The test keeps what it finds in the initial state for the
 			// next call.
 			test(m.Initial)
@@ -373,10 +373,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	if wrong, ok := find[*asymmetry](err); ok {
 		why := wrong.what
-		if len(x.path) > 0 {
+		if len(x.path) > 0 && !wrong.cut {
 			why = fmt.Sprintf("%s, after steps %v", why, x.path)
 		}
-		if p := original.model; p != nil {
+		if p := original.model; p != nil && !wrong.cut {
 			p.mu.Lock()
 			p.asymmetric = why
 			p.mu.Unlock()

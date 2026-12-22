@@ -404,10 +404,10 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	// The entry order of Interchangeable would also hold back a worker
 	// whose slot or captured data differs before its first step.
 	m.exchange = append(m.exchange, actorRange{l.first, l.n})
-	m.testSymmetry = func() func(ModelState) error {
+	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
-		return p.visitTest([]*laneChecker{newLaneChecker(p, l, false)})
+		return p.visitTest([]*laneChecker{newLaneChecker(p, l, false, deadline)})
 	}
 	m.bindSymmetricWalk(p.laneWalk)
 }
@@ -511,11 +511,11 @@ func (p *program) laneWalk() Machine[ModelState] {
 		work.cache.byEntry = make(map[entryPoint][]transition)
 	}
 	m := p.walkFrom(root, newOrbitSet(), &work)
-	m.testSymmetry = func() func(ModelState) error {
+	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		// The walk itself reports what this finds, see walkFrom.
-		if work.check = newLaneChecker(p, p.indexed, false); work.check != nil {
+		if work.check = newLaneChecker(p, p.indexed, false, deadline); work.check != nil {
 			work.checkRoot()
 		}
 		return nil
