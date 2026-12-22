@@ -114,32 +114,130 @@ func TestNilPanic(t *testing.T) {
 	m.Search(t, schedtest.Options{})
 }
 
-// TestReplacedCondLock checks that the model refuses a program that gives a
-// Cond another lock during Wait. The native runner cannot run it, because
-// it does not schedule an actor that waits for a held mutex.
-func TestReplacedCondLock(t *testing.T) {
+// lockChange names the kinds of the locks that a Cond has before and
+// after another actor replaces c.L during Wait.
+type lockChange struct{ from, to string }
+
+// condLocks returns the old and new lock of a lockChange. The new one is
+// nil for "nil".
+func condLocks(k lockChange) (sync.Locker, sync.Locker) {
+	old, _ := lockers(k.from)
+	if k.to == "nil" {
+		return old, nil
+	}
+	next, _ := lockers(k.to)
+	return old, next
+}
+
+// replaceFreeCondLock holds the old lock until Wait returns, which takes
+// the new lock or panics on nil.
+func replaceFreeCondLock(s *schedtest.Scenario, k lockChange) {
+	old, next := condLocks(k)
+	c := sync.NewCond(old)
+	waiting, done := make(chan int), make(chan int)
+	s.Go("wait", func(a *schedtest.Actor) {
+		c.L.Lock()
+		close(waiting)
+		if got := recoveredText(c.Wait); next == nil && got != nilText || next != nil && got != "no panic" {
+			a.Fatal(got)
+		}
+		close(done)
+		if next != nil {
+			next.Unlock()
+		}
+	})
+	s.Go("wake", func(*schedtest.Actor) {
+		<-waiting
+		old.Lock()
+		c.L = next
+		c.Broadcast()
+		<-done
+		old.Unlock()
+	})
+}
+
+// replaceHeldCondLock holds the new lock past the wakeup.
+func replaceHeldCondLock(s *schedtest.Scenario, k lockChange) {
+	old, next := condLocks(k)
+	c := sync.NewCond(old)
+	waiting, done := make(chan int), make(chan int)
+	s.Go("wait", func(a *schedtest.Actor) {
+		c.L.Lock()
+		close(waiting)
+		c.Wait()
+		if !isClosed(done) {
+			a.Fatal("took the new lock while the waker held it")
+		}
+		c.L.Unlock()
+	})
+	s.Go("wake", func(a *schedtest.Actor) {
+		<-waiting
+		old.Lock()
+		next.Lock()
+		c.L = next
+		c.Broadcast()
+		old.Unlock()
+		a.Step("hold")
+		close(done)
+		next.Unlock()
+	})
+}
+
+// TestCondLockChange gives a Cond another lock while an actor waits. Go
+// locks whatever c.L holds after the wakeup. A *sync.Mutex takes the fused
+// step of Wait and an RWMutex the call through the Locker, so each case
+// starts and ends with either. The native runner cannot run
+// replaceHeldCondLock, because it does not schedule an actor that waits
+// for a held mutex.
+func TestCondLockChange(t *testing.T) {
+	kinds := []string{"Mutex", "RWMutex", "nil"}
+	for _, from := range kinds[:2] {
+		for _, to := range kinds {
+			k := lockChange{from, to}
+			t.Run(from+" to "+to, func(t *testing.T) {
+				_, err := schedtest.Explore(t, func(s *schedtest.Scenario) { replaceFreeCondLock(s, k) }, schedtest.Options{})
+				if err != nil {
+					t.Fatalf("native: %v", err)
+				}
+				setups := []func(*schedtest.Scenario, lockChange){replaceFreeCondLock}
+				if to != "nil" {
+					setups = append(setups, replaceHeldCondLock)
+				}
+				for _, setup := range setups {
+					m, err := schedtest.CompileCase(k, setup)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if _, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil {
+						t.Error(err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// TestCondLockAfterWakeup gives a Cond a held lock after the wakeup. The
+// fused step of Wait has read L at the wakeup, so the model refuses it.
+func TestCondLockAfterWakeup(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var mu, other sync.Mutex
 		c := sync.NewCond(&mu)
-		waiting, done := make(chan int), make(chan int)
-		s.Go("wait", func(a *schedtest.Actor) {
+		waiting := make(chan int)
+		s.Go("wait", func(*schedtest.Actor) {
 			mu.Lock()
 			close(waiting)
 			c.Wait()
-			if !isClosed(done) {
-				a.Fatal("took the old lock")
-			}
 			c.L.Unlock()
 		})
 		s.Go("wake", func(a *schedtest.Actor) {
 			<-waiting
 			mu.Lock()
+			c.Broadcast()
 			other.Lock()
 			c.L = &other
-			c.Broadcast()
 			mu.Unlock()
 			a.Step("hold")
-			close(done)
 			other.Unlock()
 		})
 	})
@@ -147,7 +245,7 @@ func TestReplacedCondLock(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, err = m.Explore(schedtest.Options{})
-	if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "L changed during Wait") {
+	if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "L changed after the wakeup") {
 		t.Fatal(err)
 	}
 }
@@ -229,28 +327,6 @@ func TestGoBehavior(t *testing.T) {
 				if _, wraps := nothing.(interface{ Unwrap() error }); !wraps || errors.Unwrap(nothing) != nil {
 					a.Fatal(nothing)
 				}
-			})
-		}},
-		{name: "Cond.L cleared during Wait", setup: func(s *schedtest.Scenario) {
-			var mu sync.Mutex
-			c := sync.NewCond(&mu)
-			waiting := make(chan int)
-			s.Go("wait", func(a *schedtest.Actor) {
-				if got := recoveredText(func() {
-					mu.Lock()
-					close(waiting)
-					c.Wait()
-				}); got != nilText {
-					a.Fatal(got)
-				}
-				a.Step("after")
-			})
-			s.Go("wake", func(*schedtest.Actor) {
-				<-waiting
-				mu.Lock()
-				c.L = nil
-				c.Broadcast()
-				mu.Unlock()
 			})
 		}},
 		{name: "type names in panics", setup: func(s *schedtest.Scenario) {

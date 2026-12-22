@@ -25,12 +25,16 @@ func RLocker(rw *sync.RWMutex) sync.Locker { return (*rlocker)(rw) }
 // order Go uses. Joining the wait list before Unlock means a notification
 // between the two is not lost.
 func condWait(c *sync.Cond) {
-	l := c.L
 	condJoin(c)
-	l.Unlock()
+	c.L.Unlock()
 	condPark(c)
-	l.Lock()
+	condLock(c)
 }
+
+// condLock locks whatever c.L holds after the wakeup, as Go does. A Wait
+// that began with a *sync.Mutex calls it when c.L has become another
+// Locker since.
+func condLock(c *sync.Cond) { c.L.Lock() }
 
 // condJoin adds the actor to the wait list of c.
 func condJoin(c *sync.Cond) {}
