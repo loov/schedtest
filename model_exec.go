@@ -1108,6 +1108,9 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			return v.pack(value, boolWord(ok))
 		}
 		if !ok {
+			if methodValueCheck(i) {
+				panic(nilDereference)
+			}
 			panic(v.assertionError(i.X.Type(), x, i.AssertedType))
 		}
 		return value
@@ -1249,6 +1252,17 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		return v.pack(a+low*size, n-low, c-low)
 	}
 	panic(limitation(fmt.Sprintf("unsupported %T: %s", x, x)))
+}
+
+// methodValueCheck reports whether i is not an assertion in the source but
+// the nil check that package ssa adds before it binds a method of an
+// interface. The check has the position of the method value, or none for a
+// type parameter.
+func methodValueCheck(i *ssa.TypeAssert) bool {
+	return !i.Pos().IsValid() || slices.ContainsFunc(i.Block().Instrs, func(next ssa.Instruction) bool {
+		bound, ok := next.(*ssa.MakeClosure)
+		return ok && bound.Pos() == i.Pos()
+	})
 }
 
 // slice decodes a slice into its base address, length, capacity and element

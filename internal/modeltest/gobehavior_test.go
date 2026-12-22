@@ -29,6 +29,8 @@ type embedsRecoverer struct{ *recoverer }
 
 type stopper interface{ stop() }
 
+type embedsStopper struct{ stopper }
+
 // recoveredText runs f and returns the text it panicked with. Go panics with a
 // runtime.Error or, in the standard library, with a string.
 func recoveredText(f func()) (text string) {
@@ -43,6 +45,9 @@ func recoveredText(f func()) (text string) {
 	f()
 	return "no panic"
 }
+
+// bindError makes a method value of a type parameter.
+func bindError[T error](err T) { f := err.Error; _ = f() }
 
 type valueError struct{ text string }
 
@@ -679,6 +684,21 @@ func TestGoBehavior(t *testing.T) {
 		{name: "recover nil interface call", setup: func(s *schedtest.Scenario) {
 			s.Go("", func(a *schedtest.Actor) {
 				panicProgram(a, nilText, func() { var err error; _ = err.Error() })
+			})
+		}},
+		{name: "recover method value of nil interface", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				var err error
+				var st stopper
+				var nested embedsStopper
+				panicProgram(a, nilText, func() { f := err.Error; _ = f() })
+				panicProgram(a, nilText, func() { _ = err.Error })
+				panicProgram(a, nilText, func() { defer st.stop() })
+				panicProgram(a, nilText, func() { f := nested.stop; f() })
+				panicProgram(a, nilText, func() { f := embedsStopper.stop; f(nested) })
+				panicProgram(a, nilText, func() { bindError(err) })
+				panicProgram(a, "runtime interface conversion: interface is nil, not error", func() { _ = err.(error) })
+				panicProgram(a, "runtime interface conversion: interface is nil, not error", func() { f := err.(error).Error; _ = f() })
 			})
 		}},
 		{name: "recover nil array index", setup: func(s *schedtest.Scenario) {
