@@ -1,7 +1,9 @@
 package modeltest
 
 import (
+	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -22,15 +24,56 @@ func lockers(kind string) (sync.Locker, sync.Locker) {
 	case "RLocker":
 		var mu sync.RWMutex
 		return mu.RLocker(), &mu
+	case "pointer":
+		l := pointerLock{new(sync.Mutex)}
+		return l, l
+	case "queue":
+		l := new(queueLock)
+		return l, l
+	case "channel":
+		l := make(chanLock, 1)
+		return l, l
 	}
 	l := new(spinLock)
 	return l, l
 }
 
+// pointerLock is a Locker whose Unlock loads the lock.
+type pointerLock struct{ mu *sync.Mutex }
+
+func (l pointerLock) Lock()   { l.mu.Lock() }
+func (l pointerLock) Unlock() { l.mu.Unlock() }
+
+// queueLock is a Locker whose Unlock takes a lock of its own.
+type queueLock struct {
+	mu    sync.Mutex
+	freed sync.WaitGroup
+	held  bool
+}
+
+func (l *queueLock) Lock() {
+	l.mu.Lock()
+	for l.held {
+		l.mu.Unlock()
+		l.freed.Wait()
+		l.mu.Lock()
+	}
+	l.held = true
+	l.freed.Add(1)
+	l.mu.Unlock()
+}
+
+func (l *queueLock) Unlock() {
+	l.mu.Lock()
+	l.held = false
+	l.freed.Done()
+	l.mu.Unlock()
+}
+
 // TestLockerCalls checks that Lock and Unlock through a sync.Locker exclude
 // each other for a Mutex, an RWMutex and a read locker against a writer.
 func TestLockerCalls(t *testing.T) {
-	for _, kind := range []string{"Mutex", "RWMutex", "RLocker", "custom"} {
+	for _, kind := range []string{"Mutex", "RWMutex", "RLocker", "custom", "pointer", "queue", "channel"} {
 		t.Run(kind, func(t *testing.T) {
 			m, err := schedtest.CompileCase(kind, func(s *schedtest.Scenario, kind string) {
 				reader, writer := lockers(kind)
@@ -68,13 +111,13 @@ func (l *spinLock) Unlock() { l.mu.Unlock() }
 // loop must see the flag, and a waiter that misses the signal deadlocks.
 func TestCondLockers(t *testing.T) {
 	type condCase struct {
-		kind string
-		loop bool
+		kind         string
+		loop, shared bool
 	}
-	for _, kind := range []string{"RWMutex", "RLocker", "custom"} {
+	for _, kind := range []string{"Mutex", "RWMutex", "RLocker", "custom", "pointer", "queue", "channel"} {
 		t.Run(kind, func(t *testing.T) {
-			for _, loop := range []bool{true, false} {
-				m, err := schedtest.CompileCase(condCase{kind, loop}, func(s *schedtest.Scenario, cc condCase) {
+			for _, c := range []condCase{{kind, true, false}, {kind, false, false}, {kind, true, true}, {kind, false, true}} {
+				m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{SharedMemory: c.shared}, c, func(s *schedtest.Scenario, cc condCase) {
 					wait, signal := lockers(cc.kind)
 					c := sync.NewCond(wait)
 					ready := false
@@ -101,11 +144,11 @@ func TestCondLockers(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				_, err = m.Explore(schedtest.Options{})
-				if loop && err != nil {
+				_, err = m.Explore(schedtest.Options{Verify: c.loop && !c.shared})
+				if c.loop && err != nil {
 					t.Fatal(err)
 				}
-				if !loop && (err == nil || !strings.Contains(err.Error(), "deadlock")) {
+				if !c.loop && (err == nil || !strings.Contains(err.Error(), "deadlock")) {
 					t.Fatalf("expected a deadlock, got %v", err)
 				}
 			}
@@ -155,9 +198,9 @@ type chanLock chan struct{}
 func (l chanLock) Lock()   { l <- struct{}{} }
 func (l chanLock) Unlock() { <-l }
 
-// TestCondBlockingUnlock checks that a Locker whose Unlock is a scheduling
-// point fails as a model limitation in Cond.Wait.
-func TestCondBlockingUnlock(t *testing.T) {
+// TestCondUnlockWaits checks a Locker whose Unlock parks after Wait joined
+// the wait list. A signal in between counts for the waiter.
+func TestCondUnlockWaits(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		l := make(chanLock, 1)
 		c := sync.NewCond(l)
@@ -171,7 +214,54 @@ func TestCondBlockingUnlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "Unlock blocked inside Cond.Wait") {
-		t.Fatal(err)
+	// The signal runs after Wait joined and before Unlock returned.
+	if _, err := m.Explore(schedtest.Options{Schedule: "0,0,0,1,1,0,0,0"}); err != nil {
+		t.Error(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "deadlock") {
+		t.Errorf("expected a lost signal, got %v", err)
+	}
+}
+
+// nestedLock is a Locker whose Unlock waits on another condition.
+type nestedLock struct {
+	sync.Mutex
+	c *sync.Cond
+}
+
+func (l *nestedLock) Unlock() {
+	l.c.L.Lock()
+	l.c.Wait()
+	l.c.L.Unlock()
+	l.Mutex.Unlock()
+}
+
+// goexitLock is a Locker whose Unlock ends the actor.
+type goexitLock struct{ sync.Mutex }
+
+func (l *goexitLock) Unlock() { runtime.Goexit() }
+
+// TestCondUnlockLimits checks that the model refuses a Locker that leaves
+// an actor on two wait lists or on one after it ended.
+func TestCondUnlockLimits(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"Cond.Wait before the Locker.Unlock": func(s *schedtest.Scenario) {
+			var l sync.Locker = &nestedLock{c: sync.NewCond(new(sync.RWMutex))}
+			c := sync.NewCond(l)
+			s.Go("waiter", func(*schedtest.Actor) { l.Lock(); c.Wait() })
+		},
+		"an actor ended in the Locker.Unlock": func(s *schedtest.Scenario) {
+			var l sync.Locker = new(goexitLock)
+			c := sync.NewCond(l)
+			s.Go("waiter", func(*schedtest.Actor) { l.Lock(); c.Wait() })
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), name) {
+			t.Errorf("want a limitation with %q, got %v", name, err)
+		}
 	}
 }

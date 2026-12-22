@@ -237,7 +237,7 @@ func (s *image) offer(id int) (string, int) {
 	}
 	// Labels of disabled actors are never chosen. Keep them constant so
 	// polling offers does not format a string per blocked actor.
-	if t.cond != 0 {
+	if t.waiting() {
 		return "Cond.Wait", 0
 	}
 	if t.variants == communication {
@@ -302,12 +302,12 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 				s.limit("internal error: nothing resumed from " + v.resumes)
 			}
 		}
-		if t.cond != 0 && t.gate != "reacquire" && t.gate != condPark && s.failure == "" {
-			// condWait joins the wait list and then calls Unlock. Only a
-			// Locker whose Unlock never blocks keeps both in one step.
-			s.limit(t.site() + ": Locker.Unlock blocked inside Cond.Wait")
-		}
 		if len(t.frames) == 0 {
+			if t.cond != 0 && s.failure == "" {
+				// Go keeps the actor on the wait list, where it uses up
+				// a Signal.
+				s.limit("an actor ended in the Locker.Unlock of Cond.Wait")
+			}
 			if t.join != 0 {
 				// WaitGroup.Go releases its counter when the function
 				// returns. An extra Done makes that release panic.

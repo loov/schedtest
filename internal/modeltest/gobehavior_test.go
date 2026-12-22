@@ -204,12 +204,14 @@ func TestCondLockChange(t *testing.T) {
 					setups = append(setups, replaceHeldCondLock)
 				}
 				for _, setup := range setups {
-					m, err := schedtest.CompileCase(k, setup)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if _, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil {
-						t.Error(err)
+					for _, shared := range []bool{false, true} {
+						m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{SharedMemory: shared}, k, setup)
+						if err != nil {
+							t.Fatal(err)
+						}
+						if _, err := m.Explore(schedtest.Options{Exhaustive: !shared}); err != nil {
+							t.Errorf("shared memory %v: %v", shared, err)
+						}
 					}
 				}
 			})
