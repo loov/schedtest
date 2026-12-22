@@ -221,12 +221,14 @@ differ.
 - A hand-written machine or a generated plan has no workers that the search
   could swap. After a search with `Interchangeable` or `Canonical` passes, it
   walks part of the full graph, about as many states as the search visited and
-  at least 300, and compares the states that have one key.
+  at least 300, and compares the states that have one key. If `TimeLimit` ends
+  this walk, `Complete` is false and `SymmetryDropped` says so.
 
 The test costs a small search the most, since it takes several steps for each
 one of the search. Searches of 70 to 1700 states took 3 to 17 times as long,
-which was 6 to 170 milliseconds. Those with 50,000 states or more took 2 to
-24 percent longer.
+which was 6 to 170 milliseconds. Those with 50,000 states or more took 2 to 35
+percent longer, and one with 82,000 states whose four workers each start a
+timer took 54 percent longer, or 0.15 seconds.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
