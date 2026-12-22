@@ -25,7 +25,7 @@ type laneShape struct {
 }
 
 const (
-	shapeOps     = 15
+	shapeOps     = 16
 	shapeScans   = 4 // this and later readers visit the slots in order
 	shapeReaders = 10
 	shapeWants   = 11
@@ -278,9 +278,22 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 			weight := int(id)
 			own.weight = &weight
 		}
-		if own == (shapeOwn{}) {
+		switch {
+		case p.uses(15):
+			// Operation 15 compares the index with a constant after
+			// the other operations. It counts whether worker 1
+			// finished first.
+			s.Go("worker", func(a *schedtest.Actor) {
+				p.run(a, w, id, own)
+				w.mu.Lock()
+				if id == 1 && w.done == 1 {
+					w.total++
+				}
+				w.mu.Unlock()
+			})
+		case own == (shapeOwn{}):
 			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, shapeOwn{}) })
-		} else {
+		default:
 			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, own) })
 		}
 	}
@@ -526,6 +539,10 @@ func sameFailures[P any](t *testing.T, p P, setup func(*schedtest.Scenario, P)) 
 		t.Fatalf("%+v: %v", p, full)
 	}
 	got, err := m.Explore(schedtest.Options{Symmetry: true})
+	if err != nil && strings.Contains(err.Error(), "symmetry unavailable") {
+		// A refusal never hides a failure.
+		return full != nil, 0
+	}
 	if (err == nil) != (full == nil) {
 		t.Errorf("%+v: %v\nfull search: %v", p, err, full)
 	}
@@ -593,6 +610,9 @@ func FuzzLaneShape(f *testing.F) {
 	// The weight of a worker equals its index.
 	f.Add(uint8(0), uint8(0), uint8(14), uint8(8), uint8(2), uint8(4), false)
 	f.Add(uint8(1), uint8(0), uint8(14), uint8(8), uint8(2), uint8(9), false)
+	// The worker compares its index with a constant.
+	f.Add(uint8(0), uint8(15), uint8(0), uint8(0), uint8(0), uint8(7), false)
+	f.Add(uint8(1), uint8(15), uint8(0), uint8(0), uint8(0), uint8(10), false)
 	f.Fuzz(func(t *testing.T, workers, a, b, c, reader, want uint8, links bool) {
 		sameFailures(t, laneShape{
 			Workers: 2 + int(workers%2), Ops: [3]uint8{a % shapeOps, b % shapeOps, c % shapeOps},

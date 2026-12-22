@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/tools/go/ssa"
@@ -139,13 +141,14 @@ func (p *program) findCaptures(s *image) string {
 	return p.laneIndexing(s, f, capture)
 }
 
-// laneIndexing checks that every subscript computed from the actor's index
-// in its closure, or in closures nested in it, selects a Lanes or Scratch
-// slice. Other storage indexed by the actor stays in place when actors are
-// permuted, so the sorted key would merge states that behave differently.
-// The index is followed through arithmetic, conversions and phis only, not
-// through calls, struct fields, interfaces, tuple results or locals whose
-// address is taken.
+// laneIndexing checks how the actor's closure, the closures nested in it and
+// the functions it calls use the actor's index. Workers trade places only if
+// renaming their indices changes nothing, so the index may select a Lanes or
+// Scratch slice, take part in arithmetic and be compared with another index.
+// Other storage indexed by the actor stays in place when actors are permuted,
+// and a comparison with a constant or a value that leaves the code this check
+// reads can tell the workers apart. Subscripts in called functions select
+// storage that this check cannot see, so it does not check them.
 func (p *program) laneIndexing(s *image, f frame, capture int) string {
 	l := p.indexed
 	// declared reports whether a captured slice overlaps lane-owned
@@ -181,13 +184,48 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 		}
 		return false
 	}
-	var check func(fn *ssa.Function, regs map[*ssa.FreeVar]int) string
-	check = func(fn *ssa.Function, regs map[*ssa.FreeVar]int) string {
-		derived := map[ssa.Value]bool{}
+	type visit struct {
+		fn           *ssa.Function
+		free, params uint64
+		called       bool
+	}
+	visited := map[visit]bool{}
+	// check reads fn. regs gives the setup registers of its free variables,
+	// addrs the free variables that hold the address of an index, and
+	// params the parameters that hold an index.
+	var check func(fn *ssa.Function, regs map[*ssa.FreeVar]int, addrs, params map[ssa.Value]bool, called bool) string
+	check = func(fn *ssa.Function, regs map[*ssa.FreeVar]int, addrs, params map[ssa.Value]bool, called bool) string {
+		key := visit{fn: fn, called: called}
+		for i, v := range fn.FreeVars {
+			if addrs[v] && i < 64 {
+				key.free |= 1 << i
+			}
+		}
+		for i, v := range fn.Params {
+			if params[v] && i < 64 {
+				key.params |= 1 << i
+			}
+		}
+		if visited[key] {
+			return ""
+		}
+		visited[key] = true
+		derived, addr := map[ssa.Value]bool{}, map[ssa.Value]bool{}
+		maps.Copy(derived, params)
+		maps.Copy(addr, addrs)
+		for free, reg := range regs {
+			addr[free] = addr[free] || reg == capture
+		}
 		for changed := true; changed; {
 			changed = false
 			for _, b := range fn.Blocks {
 				for _, ins := range b.Instrs {
+					if st, ok := ins.(*ssa.Store); ok {
+						if _, local := st.Addr.(*ssa.Alloc); local && derived[st.Val] && !addr[st.Addr] {
+							addr[st.Addr], changed = true, true
+						}
+						continue
+					}
 					v, ok := ins.(ssa.Value)
 					if !ok || derived[v] {
 						continue
@@ -195,15 +233,13 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 					mark := l.id != nil && types.Identical(v.Type(), l.id)
 					switch x := v.(type) {
 					case *ssa.UnOp:
-						free, _ := x.X.(*ssa.FreeVar)
-						reg, ok := regs[free]
-						mark = mark || x.Op == token.MUL && free != nil && ok && reg == capture || x.Op != token.MUL && derived[x.X]
+						mark = mark || x.Op == token.MUL && addr[x.X] || x.Op != token.MUL && derived[x.X]
 					case *ssa.Convert:
 						mark = mark || derived[x.X]
 					case *ssa.ChangeType:
 						mark = mark || derived[x.X]
 					case *ssa.BinOp:
-						mark = mark || derived[x.X] || derived[x.Y]
+						mark = mark || !comparison(x.Op) && (derived[x.X] || derived[x.Y])
 					case *ssa.Phi:
 						mark = mark || slices.ContainsFunc(x.Edges, func(e ssa.Value) bool { return derived[e] })
 					}
@@ -215,43 +251,134 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 		}
 		for _, b := range fn.Blocks {
 			for _, ins := range b.Instrs {
-				var x, index ssa.Value
-				switch op := ins.(type) {
-				case *ssa.IndexAddr:
-					if declared(op.X, regs) {
-						continue
-					}
-					x, index = op.X, op.Index
-				case *ssa.Index:
-					x, index = op.X, op.Index
-				case *ssa.Lookup:
-					x, index = op.X, op.Index
-				case *ssa.MapUpdate:
-					x, index = op.Map, op.Key
-				case *ssa.MakeClosure:
+				pos := fn.Prog.Fset.Position(ins.Pos())
+				if !pos.IsValid() {
+					pos = fn.Prog.Fset.Position(fn.Pos())
+				}
+				at := fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+				if mc, ok := ins.(*ssa.MakeClosure); ok {
 					inner := map[*ssa.FreeVar]int{}
-					for k, bound := range op.Bindings {
+					held := map[ssa.Value]bool{}
+					callee := mc.Fn.(*ssa.Function)
+					for k, bound := range mc.Bindings {
 						if free, ok := bound.(*ssa.FreeVar); ok {
 							if reg, ok := regs[free]; ok {
-								inner[op.Fn.(*ssa.Function).FreeVars[k]] = reg
+								inner[callee.FreeVars[k]] = reg
+							}
+						}
+						if addr[bound] {
+							held[callee.FreeVars[k]] = true
+						} else if derived[bound] {
+							return at + ": a closure captures a copy of the actor index"
+						}
+					}
+					if reason := check(callee, inner, held, nil, called); reason != "" {
+						return reason
+					}
+					continue
+				}
+				uses := false
+				for _, op := range ins.Operands(nil) {
+					uses = uses || *op != nil && (derived[*op] || addr[*op])
+				}
+				if !uses {
+					continue
+				}
+				switch x := ins.(type) {
+				case *ssa.IndexAddr, *ssa.Slice, *ssa.Index, *ssa.Lookup, *ssa.MapUpdate:
+					var coll ssa.Value
+					switch x := x.(type) {
+					case *ssa.IndexAddr:
+						coll = x.X
+						if called || declared(x.X, regs) {
+							continue
+						}
+					case *ssa.Slice:
+						coll = x.X
+						if derived[x.X] {
+							return at + ": the actor index is sliced"
+						}
+						if called || declared(x.X, regs) {
+							continue
+						}
+					case *ssa.Index:
+						coll = x.X
+					case *ssa.Lookup:
+						coll = x.X
+					case *ssa.MapUpdate:
+						if derived[x.Value] {
+							return at + ": the actor index is stored in a map"
+						}
+						coll = x.Map
+					}
+					if called {
+						continue
+					}
+					if load, ok := coll.(*ssa.UnOp); ok && load.Op == token.MUL {
+						coll = load.X
+					}
+					what := "storage"
+					switch coll.(type) {
+					case *ssa.FreeVar, *ssa.Global, *ssa.Parameter:
+						what = coll.Name()
+					}
+					return fmt.Sprintf("%s: %s indexed by the actor is not declared with Lanes or Scratch", at, what)
+				case *ssa.BinOp:
+					if comparison(x.Op) && !(derived[x.X] && derived[x.Y]) {
+						return at + ": the actor index is compared with a value that is not an actor index"
+					}
+				case *ssa.Phi:
+					if slices.ContainsFunc(x.Edges, func(e ssa.Value) bool { return !derived[e] }) {
+						return at + ": the actor index is mixed with another value"
+					}
+				case *ssa.UnOp, *ssa.Convert, *ssa.ChangeType, *ssa.DebugRef:
+				case *ssa.Store:
+					if !addr[x.Addr] || !derived[x.Val] {
+						return at + ": the actor index is stored where the check does not follow it"
+					}
+				case ssa.CallInstruction:
+					c := x.Common()
+					callee := c.StaticCallee()
+					if load, ok := c.Value.(*ssa.UnOp); ok && callee == nil && load.Op == token.MUL && !cancelFunc(c.Value.Type()) {
+						// A closure that setup stored in a captured variable.
+						if free, ok := load.X.(*ssa.FreeVar); ok {
+							if reg, ok := regs[free]; ok {
+								if id := s.load(f.regs[reg]); id > 0 && id < int64(len(p.values)) && len(p.values[id]) > 0 && p.values[id][0] >= 0 && p.values[id][0] < int64(len(p.list)) {
+									callee = p.list[p.values[id][0]].fn
+								}
 							}
 						}
 					}
-					if reason := check(op.Fn.(*ssa.Function), inner); reason != "" {
+					if callee == nil || c.IsInvoke() || len(callee.Blocks) == 0 || intrinsic(callee) != "" || p.replacements[callee] != nil || addr[c.Value] || derived[c.Value] {
+						return at + ": the actor index is passed to a call that the check does not follow"
+					}
+					args := c.Args
+					if len(args) != len(callee.Params) {
+						return at + ": the actor index is passed to a call that the check does not follow"
+					}
+					held := map[ssa.Value]bool{}
+					for i, a := range args {
+						if addr[a] {
+							return at + ": the address of the actor index is passed to a call"
+						}
+						if derived[a] {
+							held[callee.Params[i]] = true
+						}
+					}
+					inner := map[*ssa.FreeVar]int{}
+					freeAddrs := map[ssa.Value]bool{}
+					if mc, ok := c.Value.(*ssa.MakeClosure); ok {
+						for k, bound := range mc.Bindings {
+							if addr[bound] {
+								freeAddrs[callee.FreeVars[k]] = true
+							}
+						}
+					}
+					if reason := check(callee, inner, freeAddrs, held, true); reason != "" {
 						return reason
 					}
-				}
-				if index != nil && derived[index] {
-					if load, ok := x.(*ssa.UnOp); ok && load.Op == token.MUL {
-						x = load.X
-					}
-					what := "storage"
-					switch x.(type) {
-					case *ssa.FreeVar, *ssa.Global, *ssa.Parameter:
-						what = x.Name()
-					}
-					pos := fn.Prog.Fset.Position(ins.Pos())
-					return fmt.Sprintf("%s:%d: %s indexed by the actor is not declared with Lanes or Scratch", filepath.Base(pos.Filename), pos.Line, what)
+				default:
+					return fmt.Sprintf("%s: the actor index flows into %s, which the check does not follow", at, strings.TrimPrefix(fmt.Sprintf("%T", ins), "*ssa."))
 				}
 			}
 		}
@@ -261,7 +388,16 @@ func (p *program) laneIndexing(s *image, f frame, capture int) string {
 	for j, free := range f.fn.FreeVars {
 		regs[free] = j
 	}
-	return check(f.fn, regs)
+	return check(f.fn, regs, nil, nil, false)
+}
+
+// comparison reports whether op compares two values.
+func comparison(op token.Token) bool {
+	switch op {
+	case token.EQL, token.NEQ, token.LSS, token.LEQ, token.GTR, token.GEQ:
+		return true
+	}
+	return false
 }
 
 // laneFrame is a saved continuation relative to its lane and the other lanes it
