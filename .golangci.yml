@@ -18,10 +18,44 @@ linters:
         - pattern: ^types\.(ExprString|WriteExpr)$
           pkg: ^go/types$
           msg: "it shortens literals, so use the source text or lockFlow.value outside messages"
+        # The go command reads source through -overlay, which can replace,
+        # add or remove a file. The rest of these read a file or list a
+        # directory from disk like os.ReadFile.
+        - pattern: ^os\.(ReadFile|Open|OpenFile|OpenInRoot|OpenRoot|ReadDir|DirFS|CopyFS)$
+          pkg: ^os$
+          msg: "it misses -overlay, so read Go source with gosource.Build.ReadFile"
+        - pattern: ^ioutil\.
+          pkg: ^io/ioutil$
+          msg: "it misses -overlay, so read Go source with gosource.Build.ReadFile"
   exclusions:
     rules:
       # A message may shorten an expression.
       - source: \.(Errorf|fail)\(
+        linters:
+          - forbidigo
+      # It implements the reader and opens export data.
+      - path: ^internal/gosource/
+        text: it misses -overlay
+        linters:
+          - forbidigo
+      # Tests read files they wrote and golden files.
+      - path: _test\.go
+        text: it misses -overlay
+        linters:
+          - forbidigo
+      # Records of failed runs are not source.
+      - path: ^internal/command/record\.go
+        text: it misses -overlay
+        linters:
+          - forbidigo
+      # A search checkpoint is not source.
+      - path: ^protocol/checkpoint\.go
+        text: it misses -overlay
+        linters:
+          - forbidigo
+      # The generator replaces this file on disk, not in the overlay.
+      - path: ^internal/compiler/compiler\.go
+        source: os\.ReadFile\(out\)
         linters:
           - forbidigo
       # Tests check exact sentinel identity and dynamic types on purpose,
