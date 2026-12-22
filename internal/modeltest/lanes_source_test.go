@@ -272,7 +272,9 @@ func (r laneSource) scenario(i int) string {
 		keep, check = "slots[id]", "seen > 1 || "+r.fair()
 		seen, later = "sum(slots)", "seen > 3"
 	}
-	return fmt.Sprintf(laneScenario, i, r.n, keep, check, seen, later)
+	loss := r.pick("panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "a.Fatal(\"asymmetric\")", "a.Fatalf(\"asymmetric %d\", id)", "a.Fatal(\"asymmetric\", int(id))",
+		"panic(fmt.Sprintf(\"asymmetric %d\", a.Index()))", "panic(fmt.Errorf(\"asymmetric %d\", id))", "panic(errors.New(fmt.Sprint(\"asymmetric\", int(id))))")
+	return fmt.Sprintf(laneScenario, i, r.n, keep, check, loss, seen, later)
 }
 
 // through passes a number through random code.
@@ -313,7 +315,7 @@ func s%d(s *schedtest.Scenario) {
 			mu.Unlock()
 			a.Step("pause")
 			if (%s) && order == 1 {
-				panic("asymmetric")
+				%s
 			}
 			_ = seen
 		})

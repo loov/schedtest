@@ -677,7 +677,9 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 			}
 		}
 	case *ssa.MakeInterface:
-		if f = b.value(x.X); f.holdsIndex() {
+		if f = b.value(x.X); f.index && b.reports(x) {
+			f = b.clean
+		} else if f.holdsIndex() {
 			b.refuse(ins, "the actor index is converted to an interface")
 			f = b.clean
 		}
@@ -700,6 +702,52 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 		b.leave(ins, "the actor index flows into "+kindName(ins)+", which the check does not follow", operandsOf(ins)...)
 	}
 	return b.visit(ins, f)
+}
+
+// reports reports whether a value goes nowhere but into the message of a
+// failure, which ends the run. The failures of two workers can then differ in
+// that text alone, and any of them is a correct report.
+func (b *laneBody) reports(v ssa.Value) bool {
+	call := func(use ssa.Instruction) bool {
+		x, ok := use.(*ssa.Call)
+		if !ok {
+			return false
+		}
+		switch name := intrinsic(x.Call.StaticCallee()); name {
+		case "fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "fmt.Errorf", "errors.New":
+			return b.pure("fmt.Sprintf") && b.reports(x)
+		default:
+			return assertion(name)
+		}
+	}
+	return !slices.ContainsFunc(uses(v), func(use ssa.Instruction) bool {
+		switch use := use.(type) {
+		case *ssa.Panic:
+			if !b.quiet {
+				b.told = position(use)
+			}
+			return false
+		case *ssa.MakeInterface:
+			return !b.reports(use)
+		case *ssa.ChangeInterface:
+			return !b.reports(use)
+		case *ssa.Store:
+			// An element of the operands of a call.
+			at, ok := use.Addr.(*ssa.IndexAddr)
+			if !ok {
+				return true
+			}
+			args, ok := at.X.(*ssa.Alloc)
+			return !ok || slices.ContainsFunc(uses(args), func(ins ssa.Instruction) bool {
+				if at, ok := ins.(*ssa.IndexAddr); ok {
+					return slices.ContainsFunc(uses(at), func(ref ssa.Instruction) bool { return !onlyStores(ref, at) })
+				}
+				list, ok := ins.(*ssa.Slice)
+				return !ok || slices.ContainsFunc(uses(list), func(ins ssa.Instruction) bool { return !call(ins) })
+			})
+		}
+		return !call(use)
+	})
 }
 
 func operandsOf(ins ssa.Instruction) []ssa.Value {

@@ -28,6 +28,7 @@ type laneVisits struct {
 	// such a loop shows the position to the code that recovers.
 	reads    bool
 	recovers string // position of a call of recover
+	told     string // position of a panic that shows an actor index
 	// choices tells by number which choices select a lane. Later passes have
 	// to know.
 	choices   []bool
@@ -67,7 +68,7 @@ func (c *laneScan) startVisits() {
 }
 
 func (c *laneScan) resetVisits() {
-	c.found, c.reads, c.recovers = "", false, ""
+	c.found, c.reads, c.recovers, c.told = "", false, "", ""
 	c.indexed.indexes = map[*ssa.Function][]int{}
 }
 
@@ -77,6 +78,9 @@ func (c *laneScan) finishVisits() {
 	}
 	if c.gaveUp {
 		c.visits("code too large to follow")
+	}
+	if c.told != "" && c.image.recovers && c.reason == "" {
+		c.reason = c.told + ": the program can recover a panic that shows the actor index"
 	}
 	c.indexed.scan = c.found
 }
