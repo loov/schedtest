@@ -40,28 +40,45 @@ type Build struct {
 // select the files that were built into it. A command sets this in main.
 var Installed bool
 
+// pathFlags names the build flags whose value is a file or directory.
+var pathFlags = []string{"overlay", "modfile", "pkgdir"}
+
 // flags returns the build flags for go list. go list runs in other
 // directories than this process, so the files that flags name become
-// absolute.
+// absolute, also those in GOFLAGS.
 func (b Build) flags() []string {
 	var flags []string
 	if !Installed {
 		flags = flagsFrom(settings())
+	}
+	// go list reports an error in GOFLAGS itself.
+	env, _ := b.GOFLAGS()
+	for _, flag := range env {
+		if name, _, _ := strings.Cut(strings.TrimLeft(flag, "-"), "="); slices.Contains(pathFlags, name) {
+			flags = append(flags, absolute(flag))
+		}
+	}
+	if !Installed {
 		flags = append(flags, command.Current.Flags...)
 		if path := command.Current.Overlay; path != "" {
 			flags = append(flags, "-overlay="+path)
 		}
 	}
 	for _, flag := range b.Flags {
-		name, value, _ := strings.Cut(strings.TrimLeft(flag, "-"), "=")
-		if (name == "overlay" || name == "modfile" || name == "pkgdir") && value != "" {
-			if path, err := filepath.Abs(value); err == nil {
-				flag = "-" + name + "=" + path
-			}
-		}
-		flags = append(flags, flag)
+		flags = append(flags, absolute(flag))
 	}
 	return flags
+}
+
+// absolute makes the path in a flag absolute.
+func absolute(flag string) string {
+	name, value, _ := strings.Cut(strings.TrimLeft(flag, "-"), "=")
+	if slices.Contains(pathFlags, name) && value != "" {
+		if path, err := filepath.Abs(value); err == nil {
+			return "-" + name + "=" + path
+		}
+	}
+	return flag
 }
 
 // overlays caches the Replace map of each overlay file. Like listed, it
@@ -85,7 +102,7 @@ func replacements(path string) (map[string]string, error) {
 }
 
 // ReadFile reads a source file as the go command sees it, through the
-// -overlay flag.
+// -overlay flag, which can come from GOFLAGS.
 func (b Build) ReadFile(name string) ([]byte, error) {
 	var path string
 	for _, flag := range b.flags() {

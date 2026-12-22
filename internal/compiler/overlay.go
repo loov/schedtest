@@ -146,7 +146,7 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 	// rewrites apply to test files only.
 	for i, base := range slices.Concat(pkg.TestGoFiles, pkg.GoFiles) {
 		test := i < len(pkg.TestGoFiles)
-		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
+		data, err := pkg.Build.ReadFile(filepath.Join(pkg.Dir, base))
 		if err != nil {
 			return false, false, err
 		}
@@ -171,7 +171,7 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, err error) {
 		if base == DefaultOutput {
 			continue
 		}
-		data, err := os.ReadFile(filepath.Join(pkg.Dir, base))
+		data, err := pkg.Build.ReadFile(filepath.Join(pkg.Dir, base))
 		if err != nil {
 			return false, false, err
 		}

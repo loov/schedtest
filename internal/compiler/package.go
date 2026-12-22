@@ -23,7 +23,7 @@ func load(build gosource.Build, in, out string, tests bool) ([]input, string, er
 	}
 	if !info.IsDir() {
 		// Resolve imports in the file's module, not the working directory's.
-		data, err := os.ReadFile(in)
+		data, err := build.ReadFile(in)
 		return []input{{in, data}}, filepath.Dir(in), err
 	}
 	pkg, err := build.List(in)
@@ -40,8 +40,10 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 		return nil, "", fmt.Errorf("schedgen: cgo packages unsupported")
 	}
 	// Compare files rather than paths, since go list reports the package
-	// directory with symlinks resolved.
+	// directory with symlinks resolved. An output that only an -overlay
+	// holds has just the path.
 	dst, _ := os.Stat(out)
+	path, _ := filepath.Abs(out)
 	if err := externalDirectives(pkg); err != nil {
 		return nil, "", err
 	}
@@ -51,10 +53,10 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 	var files []input
 	for _, base := range pkg.GoFiles {
 		name := filepath.Join(pkg.Dir, base)
-		if info, err := os.Stat(name); err == nil && dst != nil && os.SameFile(info, dst) {
+		if info, err := os.Stat(name); err == nil && dst != nil && os.SameFile(info, dst) || name == path {
 			continue
 		}
-		data, err := os.ReadFile(name)
+		data, err := pkg.Build.ReadFile(name)
 		if err != nil {
 			return nil, "", err
 		}
@@ -73,7 +75,7 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 func externalDirectives(pkg gosource.Package) error {
 	for _, base := range pkg.XTestGoFiles {
 		name := filepath.Join(pkg.Dir, base)
-		data, err := os.ReadFile(name)
+		data, err := pkg.Build.ReadFile(name)
 		if err != nil {
 			return err
 		}

@@ -3,8 +3,9 @@ package schedtest
 import (
 	"bytes"
 	"fmt"
-	"os"
 	"path/filepath"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // SourceMutation changes one unambiguous occurrence in an existing Go file.
@@ -14,7 +15,7 @@ type SourceMutation struct {
 
 // Apply returns the changed source. It never writes to the checkout.
 func (m SourceMutation) Apply() ([]byte, error) {
-	src, err := os.ReadFile(m.File)
+	src, err := gosource.Build{}.ReadFile(m.File)
 	if err != nil {
 		return nil, err
 	}
