@@ -58,9 +58,12 @@ type laneScan struct {
 	// recursive sort, wide tells to ignore the values of numbers and which
 	// call made a variable.
 	contexts map[*ssa.Function]int
-	wide     map[*ssa.Function]bool
-	done     map[string]*laneCall
-	depth    int
+	// checkIndex gives the lane for each variable that holds the number of the
+	// lane of an invariant that the scan looks at.
+	checkIndex map[int64]int
+	wide       map[*ssa.Function]bool
+	done       map[string]*laneCall
+	depth      int
 
 	laneVisits
 }
@@ -73,6 +76,9 @@ type laneGroup struct {
 	handles []int64
 	// anyone tells that a worker can run the code too.
 	anyone bool
+	// check tells that the code is an invariant, one for each lane. If it uses
+	// its index in another way than to select its lane, no lanes trade places.
+	check bool
 }
 
 // worker reports whether a worker runs the code.
@@ -215,13 +221,29 @@ func (c *laneScan) scanActors() {
 		}
 		c.call(r.fn, free, args, false)
 	}
-	for _, id := range c.checks {
-		data := c.values[id]
-		r := &root{c.list[data[0]].fn, nil, [][]int64{data[1:]}}
-		if result := c.call(r.fn, enter(r), nil, false).result; result != nil && c.holds(result) {
+	check := func(r *root, free, args []*laneFact) {
+		got := c.call(r.fn, free, args, false)
+		if got.result != nil && c.holds(got.result) {
 			c.visits(position(r.fn.Blocks[0].Instrs[0]))
 		}
 	}
+	for _, ids := range c.checkGroups() {
+		r := &root{fn: c.list[c.values[ids[0]][0]].fn}
+		for k, id := range ids {
+			r.regs = append(r.regs, c.values[id][1:])
+			if len(ids) > 1 {
+				r.members = append(r.members, k)
+			}
+		}
+		c.checkIndex = nil
+		if len(ids) > 1 {
+			c.checkIndex = c.lanesOf(ids)
+		}
+		free := enter(r)
+		c.check = len(ids) > 1
+		check(r, free, nil)
+	}
+	c.checkIndex, c.check = nil, false
 	// The invariant of a type looks at each value of it. Those inside the slots
 	// belong together, like the workers do.
 	for _, tc := range c.typeChecks {
@@ -238,7 +260,7 @@ func (c *laneScan) scanActors() {
 			}
 		}
 		enter(r)
-		c.call(r.fn, nil, []*laneFact{c.known(vals, r.fn.Params[0].Type())}, false)
+		check(r, nil, []*laneFact{c.known(vals, r.fn.Params[0].Type())})
 	}
 	// A closure that captures the index of a worker is part of its lane.
 	// Another actor, a timer or code that the scan does not follow can run it.
@@ -269,6 +291,103 @@ func (c *laneScan) scanActors() {
 	}
 }
 
+// checkGroups returns the invariants to scan together. Setup can register the
+// same one once for every lane. If lanes trade places, one of them still fails if
+// one did before, and the report can only name another lane. The list of such a
+// group is in the order of the lanes. Any other invariant is alone.
+func (c *laneScan) checkGroups() [][]int64 {
+	var groups [][]int64
+	same := map[int64][]int{} // indices of the invariants by function
+	for i, id := range c.checks {
+		fn := c.values[id][0]
+		same[fn] = append(same[fn], i)
+	}
+	for i, id := range c.checks {
+		all := same[c.values[id][0]]
+		ids := make([]int64, len(all))
+		for k, at := range all {
+			ids[k] = c.checks[at]
+		}
+		if len(all) != c.indexed.n || c.lanesOf(ids) == nil {
+			groups = append(groups, []int64{id})
+		} else if i == all[0] {
+			slices.SortFunc(ids, func(a, b int64) int { return c.laneOf(ids, a) - c.laneOf(ids, b) })
+			groups = append(groups, ids)
+		}
+	}
+	return groups
+}
+
+// lanesOf returns the variables that hold the numbers of the lanes that some
+// closures of one function captured, or nil if the closures differ in more than
+// the lane or do not cover each lane once.
+func (c *laneScan) lanesOf(ids []int64) map[int64]int {
+	index := map[int64]int{}
+	seen := make([]bool, c.indexed.n)
+	for _, id := range ids {
+		lane := c.laneOf(ids, id)
+		if lane < 0 || seen[lane] {
+			return nil
+		}
+		seen[lane] = true
+		fn := c.list[c.values[id][0]].fn
+		for j, v := range fn.FreeVars {
+			if x := c.values[id][1+j]; c.differs(ids, j) && c.numberAt(v.Type(), x) {
+				index[x] = lane
+			}
+		}
+	}
+	return index
+}
+
+// differs reports whether closures captured different values at j.
+func (c *laneScan) differs(ids []int64, j int) bool {
+	return slices.ContainsFunc(ids, func(id int64) bool { return c.values[id][1+j] != c.values[ids[0]][1+j] })
+}
+
+// numberAt reports whether t is a pointer to an integer variable and x the
+// address of one outside the lanes.
+func (c *laneScan) numberAt(t types.Type, x int64) bool {
+	ptr, ok := t.Underlying().(*types.Pointer)
+	return ok && hasInfo(ptr.Elem(), types.IsInteger) && c.fixedWords([]int64{x}, 1)
+}
+
+// laneOf returns the lane that one of some closures is for, or -1. Whatever the
+// closures do not share is the number of the lane, a pointer to one word of the
+// lane, or a variable that holds one of them and never changes.
+func (c *laneScan) laneOf(ids []int64, id int64) int {
+	lane := -1
+	for j, v := range c.list[c.values[id][0]].fn.FreeVars {
+		if !c.differs(ids, j) {
+			continue
+		}
+		at, first := c.values[id][1+j], c.values[ids[0]][1+j]
+		ptr, ok := v.Type().Underlying().(*types.Pointer)
+		if !ok {
+			return -1
+		}
+		own, offset := c.indexed.column(at)
+		_, want := c.indexed.column(first)
+		if own < 0 {
+			t := ptr.Elem()
+			if !c.fixedWords([]int64{at, first}, 1) || c.changed[at] || slices.ContainsFunc(c.changedTypes, func(old types.Type) bool { return types.Identical(t, old) }) {
+				return -1
+			}
+			if _, ok := t.Underlying().(*types.Pointer); ok {
+				own, offset = c.indexed.column(c.load(at))
+				_, want = c.indexed.column(c.load(first))
+			} else if x := c.load(at); hasInfo(t, types.IsInteger) && 0 <= x && x < int64(c.indexed.n) {
+				own, offset, want = int(x), 0, 0
+			}
+		}
+		if own < 0 || offset != want || lane >= 0 && lane != own {
+			return -1
+		}
+		lane = own
+	}
+	return lane
+}
+
 // position formats where an instruction is.
 func position(ins ssa.Instruction) string {
 	fn := ins.Parent()
@@ -281,6 +400,10 @@ func position(ins ssa.Instruction) string {
 
 // refuse records why symmetry is unavailable. Only the workers have an index.
 func (c *laneScan) refuse(ins ssa.Instruction, why string) {
+	if c.check {
+		c.visits(position(ins))
+		return
+	}
 	if !c.quiet && c.reason == "" {
 		c.reason = position(ins) + ": " + why
 	}
@@ -290,6 +413,9 @@ func (c *laneScan) refuse(ins ssa.Instruction, why string) {
 func (c *laneScan) capture(addr int64) int {
 	if addr <= 0 {
 		return -1
+	}
+	if lane, ok := c.checkIndex[addr]; ok {
+		return lane
 	}
 	return slices.Index(c.indexed.captures, addr)
 }
@@ -1366,7 +1492,10 @@ func (b *laneBody) anyCall(com *ssa.CallCommon) {
 		return
 	}
 	if !com.IsInvoke() {
-		b.unresolved = b.unresolved || b.worker()
+		if b.check {
+			b.visits(position(b.fn.Blocks[0].Instrs[0]))
+		}
+		b.unresolved = b.unresolved || b.worker() && !b.check
 		return
 	}
 	iface := com.Value.Type().Underlying().(*types.Interface)

@@ -142,6 +142,12 @@ holds for invariants as well. A number that selects a slot, such as a turn
 counter in shared memory, counts as a position too. Write such a check as a
 loop over all slots.
 
+An invariant can also check one slot if setup registers it for every slot,
+as in
+`for i := range slots { s.Invariant(func() bool { return slots[i].n < 2 }) }`.
+The functions may capture different values only for the number of the slot
+and for pointers into it.
+
 A loop over all slots has to treat them alike. The model accepts one that
 runs within a step, so under one lock and without atomics, and does any of
 these with values that it computes from the slot of the iteration alone:
