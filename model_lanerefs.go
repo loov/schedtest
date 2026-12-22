@@ -53,11 +53,16 @@ type laneRefs struct {
 	slots       [][]laneCell // by lane, with addresses relative to its columns
 	setupTimers []timer
 	// ownIndex marks the registers of each function that hold the index of the
-	// actor in all calls, and indexes lists those that select a lane. scan
-	// is the position of code that visits the lanes over several steps.
+	// actor in all calls. roles tells which registers hold a number that names
+	// a lane, and captured does so for what a closure captured, by position.
+	// scan is the position of code that visits the lanes over several steps.
 	ownIndex map[*ssa.Function]map[int]bool
-	indexes  map[*ssa.Function][]int
+	roles    map[*ssa.Function]map[int]*laneRole
+	captured map[*ssa.Function]map[int]*laneRole
 	scan     string
+	// loaded tells that the lanes that an actor names depend on memory, and
+	// not on its own state alone.
+	loaded bool
 	// pins and actors cache the lanes that a shared part and an actor
 	// outside the group name.
 	pins   map[int64]laneSet
@@ -81,6 +86,61 @@ type laneCell struct {
 	rootCell
 	initial int64
 	lanes   laneSet // that the initial value names
+}
+
+// laneRole tells where the numbers in a register or a captured value come from.
+// The number alone does not show whether it is an index or a choice.
+type laneRole struct {
+	choice bool // the number of a choice that selects a lane
+	// words lists the indices that code gets there which another actor can
+	// run than the worker they belong to. If unknown is set, the scan does not
+	// know which words those are.
+	words   []indexWord
+	unknown bool
+}
+
+// indexWord is a word with a number that a worker computed from its index.
+type indexWord struct {
+	in    indexPlace
+	at    int64             // offset
+	lanes map[int64]laneSet // by the number in the word
+}
+
+// indexPlace tells where an indexWord is.
+type indexPlace int
+
+const (
+	inValue  indexPlace = iota // it is the value itself
+	inStruct                   // the value is a struct with several words
+	behind                     // the value is a pointer
+)
+
+// lanes returns the lanes that x names by the numbers in it.
+func (r *laneRole) lanes(s *image, x int64) laneSet {
+	if r.unknown {
+		return s.indexed.all
+	}
+	var pins laneSet
+	for _, w := range r.words {
+		n := x
+		switch {
+		case w.in != inValue && x <= 0:
+			continue // no struct or pointer yet
+		case w.in == inStruct:
+			n = s.values[x][w.at]
+		case w.in == behind:
+			n = s.load(x + w.at)
+			if x+w.at >= s.fixedEnd { // setup words with an index never change
+				s.indexed.loaded = true
+			}
+		}
+		if set, ok := w.lanes[n]; ok {
+			pins |= set
+		} else {
+			pins = s.indexed.all
+		}
+	}
+	return pins
 }
 
 type laneTimer struct {
@@ -150,13 +210,34 @@ func (s *image) naming(id int, pins *laneSet) *collector {
 	if index >= l.n {
 		index = -1
 	}
-	return s.visiting(func(addr, size int64) int64 {
+	g := s.visiting(func(addr, size int64) int64 {
 		if to := l.local(addr, size, index); to != 0 {
 			return to
 		}
 		*pins |= l.named(index, addr, size)
 		return addr
 	})
+	if len(l.captured) > 0 {
+		// A closure can name a lane by a number that it captured.
+		g.found = func(id int64) {
+			data := s.values[id]
+			if data[0] < 0 {
+				return
+			}
+			for j, role := range l.captured[s.list[data[0]].fn] {
+				*pins |= role.lanes(s, data[1+j]) &^ l.lane(index)
+			}
+		}
+	}
+	return g
+}
+
+// lane returns the set of one lane, or none for an actor outside the group.
+func (l *lanes) lane(index int) laneSet {
+	if index < 0 || index >= l.n {
+		return 0
+	}
+	return 1 << index
 }
 
 // actorRefs renames the references of a suspended actor and returns the lanes
@@ -165,13 +246,21 @@ func (s *image) actorRefs(id int, t *thread) laneSet {
 	l := s.indexed
 	index := id - l.first
 	var pins laneSet
+	own := l.lane(index)
 	for _, f := range t.frames {
-		roles := l.indexes[f.fn]
+		roles := l.roles[f.fn]
 		for _, i := range f.keep[f.pc].slots {
 			x := f.regs[i]
-			switch {
-			case l.id != nil && types.Identical(f.types[i], l.id):
-				if x -= l.idBase; index >= 0 && index < l.n {
+			role := roles[i]
+			if role != nil {
+				pins |= role.lanes(s, x) &^ own
+				if role.choice && (own == 0 || x != int64(index)) {
+					pins = l.all
+				}
+			}
+			// A choice counts from zero, whatever its type.
+			if (role == nil || !role.choice) && l.id != nil && types.Identical(f.types[i], l.id) {
+				if x -= l.idBase; own != 0 {
 					if x == int64(index) && l.ownIndex[f.fn][i] {
 						f.regs[i] = 0
 						continue
@@ -184,8 +273,6 @@ func (s *image) actorRefs(id int, t *thread) laneSet {
 				if x >= 0 && x < int64(l.n) {
 					pins |= 1 << x
 				}
-			case slices.Contains(roles, i) && (index < 0 || index >= l.n || x != int64(index) && x != int64(id)):
-				pins = l.all
 			}
 		}
 	}
@@ -229,9 +316,12 @@ func (s *image) sharedPins(id int64) laneSet {
 		set, ok := l.actors[key]
 		if !ok {
 			t := s.actors[i].clone()
+			l.loaded = false
 			set = s.actorRefs(i, &t)
-			l.actors[key] = set
-			s.retained += int64(reflect.TypeFor[laneActor]().Size()) + 8
+			if !l.loaded {
+				l.actors[key] = set
+				s.retained += int64(reflect.TypeFor[laneActor]().Size()) + 8
+			}
 		}
 		pins |= set
 	}

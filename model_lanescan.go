@@ -82,6 +82,9 @@ type laneGroup struct {
 	// check tells that the code is an invariant, one for each lane. If it uses
 	// its index in another way than to select its lane, no lanes trade places.
 	check bool
+	// loose tells that any actor can run the code, and not only the worker
+	// whose index it uses. The state then has to name the lane.
+	loose bool
 }
 
 // worker reports whether a worker runs the code.
@@ -293,7 +296,7 @@ func (c *laneScan) scanActors() {
 			continue
 		}
 		free := enter(r)
-		c.anyone = c.unresolved
+		c.anyone, c.loose = c.unresolved, true
 		c.call(fn, free, nil, true)
 	}
 }
@@ -584,7 +587,7 @@ func (c *laneScan) call(fn *ssa.Function, free, args []*laneFact, escaped bool) 
 	for len(args) < len(fn.Params) {
 		args = append(slices.Clip(args), c.fact(c.typed(laneFact{}, fn.Params[len(args)].Type())))
 	}
-	key := fmt.Sprintf("%d %p %v", c.id, fn, escaped)
+	key := fmt.Sprintf("%d %p %v %v", c.id, fn, escaped, c.loose)
 	for _, f := range slices.Concat(free, args) {
 		key += fmt.Sprintf(" %p", f)
 	}
@@ -998,8 +1001,114 @@ func (c *laneScan) escape(f *laneFact, ins ssa.Instruction, why string) {
 		c.escape(p.laneFact, ins, why)
 	}
 	if f.fn != nil && len(f.fn.Blocks) > 0 && intrinsic(f.fn) == "" {
+		c.holdIndex(f)
+		was := c.loose
+		c.loose = true
 		c.call(f.fn, f.free, nil, true)
+		c.loose = was
 	}
+}
+
+// holdIndex records which numbers the closures that a value leads to captured, if
+// they come from the actor's index.
+func (c *laneScan) holdIndex(f *laneFact) {
+	seen := map[*laneObject]bool{}
+	var walk func(f *laneFact)
+	walk = func(f *laneFact) {
+		if o := f.object; o != nil && !seen[o] {
+			seen[o] = true
+			for _, cell := range o.cells {
+				walk(cell)
+			}
+		}
+		for _, p := range f.parts {
+			walk(p.laneFact)
+		}
+		for j, g := range f.free {
+			c.assign(c.indexed.captured, f.fn, j, f.fn.FreeVars[j].Type(), g, true)
+			walk(g)
+		}
+	}
+	walk(f)
+}
+
+// assign adds what the code knows of a register or a captured value to its role.
+// The index of a worker matters only if other actors can run the code.
+func (c *laneScan) assign(roles map[*ssa.Function]map[int]*laneRole, fn *ssa.Function, i int, t types.Type, f *laneFact, loose bool) {
+	next := laneRole{choice: c.named(f)}
+	if loose {
+		next.words, next.unknown = c.indexWords(f, t)
+	}
+	if !next.choice && !next.unknown && len(next.words) == 0 {
+		return
+	}
+	if roles[fn] == nil {
+		roles[fn] = map[int]*laneRole{}
+	}
+	r := roles[fn][i]
+	if r == nil {
+		r = &laneRole{}
+		roles[fn][i] = r
+	}
+	r.choice, r.unknown = r.choice || next.choice, r.unknown || next.unknown
+	for _, w := range next.words {
+		k := slices.IndexFunc(r.words, func(old indexWord) bool { return old.in == w.in && old.at == w.at })
+		if k < 0 {
+			r.words = append(r.words, w)
+			continue
+		}
+		for n, set := range w.lanes {
+			r.words[k].lanes[n] |= set
+		}
+	}
+}
+
+// indexWords returns the words that hold a number that comes from the index of a
+// worker, for a value of type t. It reports true if there may be others.
+func (c *laneScan) indexWords(f *laneFact, t types.Type) (words []indexWord, unknown bool) {
+	add := func(in indexPlace, at int64, f *laneFact) {
+		switch {
+		case f.index && len(f.vals) == len(c.members):
+			w := indexWord{in, at, map[int64]laneSet{}}
+			for k, n := range f.vals {
+				w.lanes[n] |= 1 << c.members[k]
+			}
+			words = append(words, w)
+		case f.holdsIndex():
+			unknown = true
+		}
+	}
+	switch {
+	case f.leads:
+		w := indexWord{behind, 0, map[int64]laneSet{}}
+		for _, addr := range f.vals {
+			lane := c.capture(addr)
+			if lane < 0 {
+				return nil, true
+			}
+			w.lanes[c.load(addr)] |= 1 << lane
+		}
+		return []indexWord{w}, false
+	case f.object != nil:
+		for off, cell := range f.object.cells {
+			if off < 0 || f.offset < 0 {
+				unknown = unknown || cell.holdsIndex()
+			} else {
+				add(behind, off-f.offset, cell)
+			}
+		}
+	case len(f.parts) > 0:
+		in := inStruct
+		if _, tuple := t.(*types.Tuple); !tuple && width(t) == 1 {
+			in = inValue
+		}
+		for _, p := range f.parts {
+			add(in, p.at, p.laneFact)
+		}
+	default:
+		add(inValue, 0, f)
+	}
+	return words, unknown
 }
 
 // object returns what stands for the memory that an instruction allocates.
@@ -1499,6 +1608,9 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *laneFact {
 	args := make([]*laneFact, len(com.Args))
 	for i, v := range com.Args {
 		args[i] = b.value(v)
+	}
+	if _, ok := ins.(*ssa.Defer); ok && b.loose {
+		b.reject(ins, com.Args...) // no register shows where a saved argument comes from
 	}
 	r := b.call(fn, free, args, false)
 	if r.parks || b.yields[fn] {
