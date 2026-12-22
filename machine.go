@@ -347,6 +347,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		err = x.walk()
 	}
 	err = sound(err)
+	x.stats.States += len(x.seen) + len(x.sleeps)
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
 		err = x.responses()
 		if err != nil {
@@ -387,7 +388,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		// symmetry search explores every ordering of actor registration.
 		return original.Explore(opts)
 	}
-	x.stats.States += len(x.seen) + len(x.sleeps)
 	// Save the witnesses before any return. A resumed search does not
 	// revisit the states that reached them.
 	if covered != nil && opts.Checkpoint != nil {
