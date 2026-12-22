@@ -47,10 +47,16 @@ func turnMachine() Machine[turns] {
 // still keeps the state from being reported as a deadlock.
 func TestRepresentativeLeaf(t *testing.T) {
 	m := turnMachine()
+	m.untested = true // the actors differ, but this is about the leaf
 	for _, opts := range []Options{{}, {Symmetry: true}} {
 		if st, err := m.Explore(opts); err != nil || st.Runs != 1 {
 			t.Fatalf("symmetry %v: %v %v", opts.Symmetry, st, err)
 		}
+	}
+	// No state fails, so only following the swaps shows the difference.
+	m.untested = false
+	if st, err := m.Explore(Options{Symmetry: true}); err != nil || !strings.Contains(st.SymmetryDropped, "swapping actors 0 and 1") {
+		t.Errorf("%+v %v", st, err)
 	}
 }
 
@@ -180,6 +186,7 @@ func TestRepresentativeSkipsEnabled(t *testing.T) {
 			Apply:  func(s *state, c Choice) { s.Done = 1 },
 		},
 	}
+	m.untested = true // the test would notice the missing step
 	for _, o := range []Options{{Symmetry: true}, {Symmetry: true, Compact: true}} {
 		if st, err := m.Explore(o); err != nil || st.Runs != 0 {
 			t.Errorf("compact %v: %v %v", o.Compact, st, err)

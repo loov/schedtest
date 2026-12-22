@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"time"
 )
 
 // verify compares a finite value search with exhaustive execution.
@@ -87,7 +88,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		}
 		var exchange map[Snapshot]Snapshot
 		if opts.Symmetry && len(m.exchange) > 0 {
-			exchange, err = m.verifyExchange()
+			exchange, err = m.verifyExchange(0, time.Time{})
 			if err != nil {
 				return err
 			}
