@@ -125,6 +125,9 @@ handle. Its channel may also outlive the handle. The collector traces
 these references before dropping an inactive timer, including references
 from other callbacks. It keeps setup timers and preserves the timer
 table in models with contexts because their stop functions use indices.
+Timers that a step started with `time.After`, `NewTimer`, `Tick` or
+`NewTicker` sort by the address of their channel, so it makes no
+difference which actor started one first.
 
 Indexed symmetry sorts the actor continuations and their declared
 columns together. Timers, callback slots and dynamic allocations stay

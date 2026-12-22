@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"go/types"
 	"slices"
 	"sort"
@@ -45,6 +46,7 @@ type traceBuffers struct {
 	forwarded, data, live, layout   []int64
 	refs                            []heapRef
 	order, pendingTimers, preserved []int
+	channelTimers                   []timer
 	heapLive                        []int64
 	// traceType and traceCache remember the previous layout, since
 	// consecutive objects usually share a type.
@@ -471,23 +473,41 @@ func (g *collector) continuation(t *thread) {
 // An inactive timer only matters if its handle can be reset or its channel
 // can still be observed. A callback can capture its own timer, so trace
 // such closures only after reaching their handles from elsewhere.
+//
+// It also puts the timers in an order that does not depend on which actor
+// started one first, since starting a channel timer is not a write that
+// other steps conflict with. Channel timers follow the callbacks, by the
+// address of their channel. Those whose channel nothing can reach differ
+// only in what channelOrder compares. Callbacks keep their order, because
+// it decides which actor slot runs each one.
 func (g *collector) traceTimers() {
-	pending := g.pendingTimers[:0]
-	for i, tm := range g.timers {
-		// Stop functions returned by context.AfterFunc store timer indices.
-		if g.contexts || tm.due != 0 || tm.handle < g.fixedEnd {
+	// Setup timers keep their index for the lanes, and stop functions
+	// returned by context.AfterFunc store timer indices.
+	first := 0
+	for first < len(g.timers) && (g.contexts || g.timers[first].handle < g.fixedEnd) {
+		g.traceTimer(first)
+		first++
+	}
+	pending, channels := g.pendingTimers[:0], g.channelTimers[:0]
+	kept := g.timers[:first]
+	for _, tm := range g.timers[first:] {
+		if tm.callback == 0 {
+			channels = append(channels, tm)
+			continue
+		}
+		kept = append(kept, tm)
+		if i := len(kept) - 1; tm.due != 0 {
 			g.traceTimer(i)
 		} else {
 			pending = append(pending, i)
 		}
 	}
 	g.scan()
-	g.pendingTimers = pending[:0]
+	g.pendingTimers, g.channelTimers = pending[:0], channels[:0]
 	for len(pending) > 0 {
 		rest := pending[:0]
 		for _, i := range pending {
-			tm := g.timers[i]
-			if g.reached(tm.handle) || tm.callback == 0 && g.reached(g.load(tm.handle)) {
+			if g.reached(kept[i].handle) != 0 {
 				g.traceTimer(i)
 			} else {
 				rest = append(rest, i)
@@ -495,15 +515,43 @@ func (g *collector) traceTimers() {
 		}
 		if len(rest) == len(pending) {
 			for _, i := range rest {
-				g.timers[i] = timer{}
+				kept[i] = timer{}
 			}
-			g.timers = slices.DeleteFunc(g.timers, func(tm timer) bool { return tm.handle == 0 })
-			return
+			callbacks := slices.DeleteFunc(kept[first:], func(tm timer) bool { return tm.handle == 0 })
+			kept = kept[:first+len(callbacks)]
+			break
 		}
 		// A newly reachable closure can retain another stopped timer.
 		g.scan()
 		pending = rest
 	}
+	// A channel holds no references, so no more timers become reachable.
+	if len(channels) > 1 {
+		slices.SortFunc(channels, g.channelOrder)
+	}
+	for _, tm := range channels {
+		if tm.due != 0 || g.reached(g.load(tm.handle)) != 0 {
+			kept = append(kept, tm)
+			g.traceTimer(len(kept) - 1)
+		}
+	}
+	g.timers = kept
+	g.scan()
+}
+
+// channelOrder compares two channel timers by the new address of the
+// channel, with unreachable ones last, and those by the state that decides
+// when they tick.
+func (g *collector) channelOrder(a, b timer) int {
+	x, y := g.load(a.handle), g.load(b.handle)
+	return cmp.Or(
+		// Unreachable channels have address zero, which wraps to the top.
+		cmp.Compare(uint64(g.reached(x)-1), uint64(g.reached(y)-1)),
+		cmp.Compare(a.due, b.due),
+		cmp.Compare(a.period, b.period),
+		cmp.Compare(g.load(x+2), g.load(y+2)),
+		cmp.Compare(g.load(x+3), g.load(y+3)),
+	)
 }
 
 func (g *collector) traceTimer(i int) {
@@ -513,10 +561,14 @@ func (g *collector) traceTimer(i int) {
 	tm.ctx = g.address(tm.ctx)
 }
 
-// Timer handles and channels both point at the start of an allocation.
-func (g *collector) reached(addr int64) bool {
+// reached returns the new address of a timer handle or channel, which both
+// point at the start of an allocation, or zero if nothing refers to it yet.
+func (g *collector) reached(addr int64) int64 {
 	i := g.objectAt(addr)
-	return i >= 0 && g.objects[i].base == addr && g.forwarded[i] != 0
+	if i < 0 || g.objects[i].base != addr {
+		return 0
+	}
+	return g.forwarded[i]
 }
 
 // objectAt returns the index of the object that holds addr, or -1.
