@@ -258,6 +258,20 @@ func TestEnsuresResults(t *testing.T) {
 	}
 }
 
+// TestEnsuresTypeParameters checks that the code for an ensures compiles for
+// each way to declare type parameters.
+func TestEnsuresTypeParameters(t *testing.T) {
+	for _, params := range []string{"[_ any]", "[_, T any]", "[T, _ any, K interface{ ~int }]", "[_, _ any]", "[S ~[]T, T any]"} {
+		if _, err := rewrite(t, "", decls+"//schedtest:ensures r > old(n)\nfunc f"+params+"(n int) (r int) { return n + 1 }\n"); err != nil {
+			t.Errorf("%s: %v", params, err)
+		}
+	}
+	const box = "type box[T any] struct{ v T }\n\n//schedtest:ensures r > 0\nfunc (b *box[_]) f() (r int) { return 1 }\n"
+	if _, err := rewrite(t, "", decls+box); err != nil {
+		t.Error(err)
+	}
+}
+
 // TestRewriteOldGo rewrites contracts of a module from before generics.
 func TestRewriteOldGo(t *testing.T) {
 	const code = `
