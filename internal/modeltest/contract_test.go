@@ -956,6 +956,14 @@ func (r *ring) notified() {}
 //schedtest:requires r.background()
 func (r *ring) spawned() {}
 
+//schedtest:requires r.nothing()
+func (r *ring) spawnedNil() {}
+
+func (r *ring) nothing() bool {
+	new(sync.WaitGroup).Go(nil)
+	return true
+}
+
 //schedtest:requires r.prepare()
 func (r *ring) prepared() {}
 
@@ -1010,6 +1018,10 @@ func TestContractReadOnly(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
 		r := &ring{}
 		s.Go("a", func(*schedtest.Actor) { r.spawned() })
+	}, "go in contract")
+	checkRun(t, func(s *schedtest.Scenario) {
+		r := &ring{}
+		s.Go("a", func(*schedtest.Actor) { r.spawnedNil() })
 	}, "go in contract")
 	checkRun(t, func(s *schedtest.Scenario) {
 		r := &ring{}

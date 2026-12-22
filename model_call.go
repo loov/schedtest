@@ -1293,7 +1293,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 	case "sync.WaitGroup.Go":
 		v.add(a[0], 1)
-		v.spawn(a[1], nil, a[0])
+		if a[1] == 0 {
+			v.goBuiltin(a[0])
+		} else {
+			v.spawn(a[1], nil, a[0])
+		}
 		done(0)
 		if !v.setup {
 			v.t.gate, v.t.variants = "spawn", delivered

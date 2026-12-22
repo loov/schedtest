@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -147,6 +148,35 @@ func TestCanRejectsChoices(t *testing.T) {
 	_, err = m.Explore(schedtest.Options{})
 	if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "unsupported scheduling point in Can") {
 		t.Fatal(err)
+	}
+}
+
+// TestCanRejectsGo starts a goroutine in a probe, which cannot run it.
+func TestCanRejectsGo(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var wg sync.WaitGroup
+		ch := make(chan int)
+		s.Go("probe", func(a *schedtest.Actor) {
+			switch a.Choose("start", 4) {
+			case 0:
+				s.Can(func() bool { go func() {}(); return true })
+			case 1:
+				s.Can(func() bool { go close(ch); return true })
+			case 2:
+				s.Can(func() bool { wg.Go(func() {}); return true })
+			case 3:
+				s.Can(func() bool { wg.Go(nil); return true })
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 4 {
+		_, err = m.Explore(schedtest.Options{Schedule: fmt.Sprintf("0,0.%d", i)})
+		if err == nil || !strings.Contains(err.Error(), "go in invariant") {
+			t.Errorf("choice %d: %v", i, err)
+		}
 	}
 }
 
