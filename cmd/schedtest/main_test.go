@@ -163,11 +163,48 @@ func TestUsage(t *testing.T) {
 		{[]string{"replay", "saved.json", "--", "-run=B"}, 2},
 		{[]string{"profile", ".", "--", "-cpuprofile=x.out"}, 2},
 		{[]string{"profile", ".", "--", "--test.cpuprofile", "x.out"}, 2},
+		{[]string{"explore", ".", "--", "-c"}, 2},
+		{[]string{"explore", ".", "--", "-n"}, 2},
+		{[]string{"explore", ".", "--", "-list=."}, 2},
+		{[]string{"explore", ".", "--", "-test.list", "."}, 2},
+		{[]string{"explore", ".", "--", "-C", "sub"}, 2},
+		{[]string{"profile", ".", "--", "-o", "x.test"}, 2},
+		{[]string{"replay", "saved.json", "--", "-skip=TestA"}, 2},
+		{[]string{"minimize", "saved.json", "--", "--test.skip", "TestA"}, 2},
+		// Without a refusal, these fail because the directory has no module.
+		{[]string{"explore", ".", "--", "-gcflags", "-c=1"}, 1},
+		{[]string{"explore", ".", "--", "-c=false", "-n=0", "-list="}, 1},
+		{[]string{"explore", ".", "--", "-c", "-c=false"}, 1},
+		{[]string{"explore", ".", "--", "-timeout", "1h", "-c"}, 2},
+		{[]string{"replay", "saved.json", "--", "-skip="}, 1},
 		{[]string{"replay", "missing.json"}, 1},
 	} {
 		if err := run(tc.args); exitCode(err) != tc.code {
 			t.Errorf("%q: got %v (status %d), want status %d", tc.args, err, exitCode(err), tc.code)
 		}
+	}
+}
+
+// TestGoTestFlags compares the table of go test flags with the usage of the
+// go command, which names the value of each flag that needs one. The table
+// can hold flags of newer releases.
+func TestGoTestFlags(t *testing.T) {
+	out, _ := exec.Command("go", "test", "-h").CombinedOutput()
+	found := 0
+	for line := range strings.Lines(string(out)) {
+		line, ok := strings.CutPrefix(line, "  -")
+		if !ok {
+			continue
+		}
+		line, _, _ = strings.Cut(line, "\t") // the help of a flag with one letter
+		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		if takesValue, known := goTestFlags[strings.TrimPrefix(name, "test.")]; !known || takesValue != (value != "") {
+			t.Errorf("-%s %s: goTestFlags has %v, %v", name, value, takesValue, known)
+		}
+		found++
+	}
+	if found == 0 {
+		t.Skip("go test -h lists no flags before Go 1.28")
 	}
 }
 
@@ -188,15 +225,16 @@ func TestPass(t *testing.T){schedtest.Test(t,func(s *schedtest.Scenario){s.Go("o
 	if err := run([]string{"profile", "-cpu", "p.cpu", "."}); err == nil || !strings.Contains(err.Error(), "choose a new path with -cpu") {
 		t.Fatal("expected refusal to overwrite the profile", err)
 	}
-	// -outputdir must not move the profile, and -c writes none.
+	// -outputdir must not move the profile, and -c, which writes none, is
+	// refused.
 	if err := run([]string{"profile", "-cpu", "q.cpu", ".", "--", "-outputdir=" + t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat("q.cpu"); err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"profile", "-cpu", "r.cpu", ".", "--", "-c"}); err == nil || !strings.Contains(err.Error(), "no CPU profile") {
-		t.Fatal("expected an error for the missing profile", err)
+	if err := run([]string{"profile", "-cpu", "r.cpu", ".", "--", "-c"}); exitCode(err) != 2 || !strings.Contains(err.Error(), "would run no test") {
+		t.Fatal("expected a refusal of -c", err)
 	}
 }
 
