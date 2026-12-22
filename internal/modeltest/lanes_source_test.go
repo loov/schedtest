@@ -504,11 +504,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+	"unsafe"
 
 	"github.com/loov/schedtest"
 )
 
 var (
+	_ unsafe.Pointer
 	_ = context.Background
 	_ = errors.New
 	_ = fmt.Sprint

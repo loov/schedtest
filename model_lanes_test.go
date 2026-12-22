@@ -2,6 +2,8 @@ package schedtest
 
 import (
 	"go/token"
+	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
@@ -57,5 +59,52 @@ func TestLaneSuspends(t *testing.T) {
 	}
 	if inside == 0 {
 		t.Error("the scan suspends at every call")
+	}
+}
+
+// TestTotal checks that the scan knows which of the calls that only compute a
+// value can panic.
+func TestTotal(t *testing.T) {
+	var v Executor
+	v.image = &image{program: &program{tuples: map[string]int64{}, strings: map[string]int64{}}}
+	args := []int64{v.program.str(""), v.program.str("a"), -1 << 63, -1, 0, 1, 1<<63 - 1}
+	try := func(call func()) (failed bool) {
+		defer func() {
+			switch e := recover().(type) {
+			case limitation, libraryPanic:
+				failed = true
+			case runtime.Error:
+				// A text that does not exist is no argument of a program.
+				failed = !strings.Contains(e.Error(), "index out of range")
+			}
+		}()
+		call()
+		return false
+	}
+	found := 0
+	check := func(name string, call func(a [4]int64)) {
+		for _, x := range args {
+			for _, y := range args {
+				for _, z := range args {
+					a := [4]int64{x, y, z, y}
+					if try(func() { call(a) }) {
+						if found++; total(name) {
+							t.Fatalf("%s%v panics", name, a)
+						}
+					}
+				}
+			}
+		}
+	}
+	for name := range stringFunctions {
+		if name != "strings.Join" && !strings.HasPrefix(name, "strings.Split") && name != "strings.Fields" { // these need memory
+			check(name, func(a [4]int64) { stringFunctions[name](&v, a) })
+		}
+	}
+	for name := range bitFunctions {
+		check(name, func(a [4]int64) { bitFunctions[name](&v, [3]int64(a[:3])) })
+	}
+	if found == 0 {
+		t.Error("nothing panics")
 	}
 }

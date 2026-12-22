@@ -218,7 +218,9 @@ behind. `TestLaneOriginsCarried` combines them. `TestLaneValues` has programs
 in which a number, a length or an address is not what it seems.
 `TestLaneInstructions` needs a program in `laneThrough` for every kind of SSA
 instruction that the interpreter supports. Add an operation that ends a step
-to `laneSteps`.
+to `laneSteps`. An instruction or a modeled call counts as one that can panic
+unless `laneBody.panics` or `total` says otherwise. `TestLanePanics` needs a
+program in `panicking` for every panic text of the interpreter.
 Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.
