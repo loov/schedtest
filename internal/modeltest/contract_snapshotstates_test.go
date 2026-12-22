@@ -233,8 +233,10 @@ type world struct {
 	done     chan int
 	ctx      context.Context
 	cancel   func()
-	n        int
+	n, k     int
 }
+
+var total, limit = 0, 9
 
 type loader interface{ Load() int32 }
 type fixed int32
@@ -247,6 +249,16 @@ func present(m *sync.Map) bool { _, ok := m.Load(1); return ok }
 func try(mu *sync.Mutex) bool { if mu.TryLock() { mu.Unlock(); return true }; return false }
 func late(w *world) (n int32) { defer func() { n = w.at.Load() }(); return 0 }
 func double(n int32) int32 { return 2 * n }
+func count(w *world) int { return w.n }
+
+// The two counters of a pair change together under a lock.
+func whole(w *world) bool { w.mu.Lock(); defer w.mu.Unlock(); return w.n == w.k }
+func wholeRead(w *world) bool { w.rw.RLock(); defer w.rw.RUnlock(); return w.n == w.k }
+func wholeAt(w *world) bool { w.mu.Lock(); defer w.mu.Unlock(); return w.at.Load() == w.go1.Load() }
+func locked(w *world, l sync.Locker) bool { l.Lock(); defer l.Unlock(); return w.n == w.k }
+func wholeMutex(w *world) bool { return locked(w, &w.mu) }
+func wholeCond(w *world) bool { return locked(w, w.cond.L) }
+func wholeLocker(w *world) bool { return locked(w, w.rw.RLocker()) }
 
 //LINE
 func Setup(s *schedtest.Scenario) {
@@ -293,6 +305,11 @@ func plain(w *world) {
 // is what enables the other actor.
 func TestDirectiveStarts(t *testing.T) {
 	const add = "w.at.Add(1)"
+	type directiveCase struct {
+		act, check, change string
+		shared             bool
+	}
+	var cases []directiveCase
 	for _, tt := range []struct{ act, check, change string }{
 		{"close(w.done)", "w.at.Load() == 0", "<-w.done; " + add},
 		{"w.go1.Store(1)", "w.at.Load() == 0", "if w.go1.Load() == 1 { " + add + " }"},
@@ -310,13 +327,29 @@ func TestDirectiveStarts(t *testing.T) {
 		{"close(w.done)", "!present(&w.seen)", "<-w.done; w.seen.Store(1, 1)"},
 		{"close(w.done)", "try(&w.busy)", "<-w.done; w.busy.Lock()"},
 	} {
+		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, false})
+	}
+	// With SharedMemory a plain variable is no different.
+	for _, tt := range []struct{ act, check, change string }{
+		{"close(w.done)", "w.n == 0", "<-w.done; w.n++"},
+		{"w.k++", "w.n == 0", "if w.k == 1 { w.n++ }"},
+		{"w.mu.Lock(); w.k++; w.mu.Unlock()", "count(w) == 0", "w.mu.Lock(); if w.k == 1 { w.n++ }; w.mu.Unlock()"},
+		{"close(w.done)", "count(w) == 0", "<-w.done; w.n++"},
+		{"close(w.done)", "func(f func(*world) int) bool { return f(w) == 0 }(count)", "<-w.done; w.n++"},
+		{"close(w.done)", "func(p *int) bool { return *p == 0 }(&w.n)", "<-w.done; w.n++"},
+		{"close(w.done)", "total == 0", "<-w.done; total++"},
+		{"close(w.done)", "w.at.Load() == 0", "<-w.done; " + add},
+	} {
+		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, true})
+	}
+	for _, tt := range cases {
 		for _, first := range []string{"plain", "assert", "snapshot", "requires", "ensures", "deferred", "old"} {
 			if first == "deferred" && strings.HasPrefix(tt.act, "w.hits") {
 				continue
 			}
-			t.Run(first+" "+tt.act+" "+tt.check, func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s %s %s %t", first, tt.act, tt.check, tt.shared), func(t *testing.T) {
 				t.Parallel()
-				m := compileDirectives(t, false, strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", tt.check, "CHANGE", tt.change, "FIRST", first+"(w)").Replace(directiveProgram))
+				m := compileDirectives(t, tt.shared, strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", tt.check, "CHANGE", tt.change, "FIRST", first+"(w)").Replace(directiveProgram))
 				for _, opts := range []schedtest.Options{{}, {Reduction: schedtest.ReductionPartialOrder, Verify: true}, {Reduction: schedtest.ReductionDynamicOrder}, {Reduction: schedtest.ReductionDPOR}, {Auto: true}} {
 					_, err := m.Explore(opts)
 					if err == nil || !strings.Contains(err.Error(), " failed") || strings.Contains(err.Error(), "TestDirective") {
@@ -343,7 +376,8 @@ func TestDirectiveStays(t *testing.T) {
 		{"close(w.done)", "len(w.hits) == 0", later, false},
 		{"close(w.done)", "w.ctx.Err() == nil", "<-w.done; w.cancel()", false},
 		{"close(w.done)", "!w.busy.Locked()", "<-w.done; w.busy.Lock()", false},
-		{"close(w.done)", "w.n == 0", later, true},
+		{"close(w.done)", "limit == 9", later, true}, // nothing writes it
+		{"close(w.done)", "func(a [2]int, i int) bool { return a[i] == 0 }([2]int{}, 1)", later, true},
 		{"close(w.done)", "func(f func(int32) int32) bool { return f(1) == 2 }(double)", later, false},
 		{"close(w.done)", "func(l loader) bool { return len(w.hits) == 0 }(fixed(1))", later, false},
 		{"w.busy.Lock()", "w.at.Load() >= 0", "w.at.Add(1)", false},
@@ -363,6 +397,41 @@ func TestDirectiveStays(t *testing.T) {
 				}
 				if more := strings.Count(tt.check, "at.Load") == 2; states[1] > states[0] != more {
 					t.Errorf("%d states, and %d with a check that reads nothing", states[1], states[0])
+				}
+			})
+		}
+	}
+}
+
+// TestDirectiveLocks checks a correct program whose directive calls a helper
+// that takes the lock. The program would wait there for an actor that has
+// changed half of the pair, and the contract would read it.
+func TestDirectiveLocks(t *testing.T) {
+	const (
+		pair   = "w.mu.Lock(); w.n++; w.k++; w.mu.Unlock()"
+		read   = "w.rw.Lock(); w.n++; w.k++; w.rw.Unlock()"
+		atomic = "w.mu.Lock(); w.at.Add(1); w.go1.Add(1); w.mu.Unlock()"
+	)
+	for _, tt := range []struct {
+		act, check string
+		shared     bool
+	}{
+		{pair, "whole(w)", true},
+		{read, "wholeRead(w)", true},
+		{atomic, "wholeAt(w)", false},
+		{atomic, "wholeAt(w)", true},
+		{pair, "wholeMutex(w)", true},
+		{pair, "wholeCond(w)", true},
+		{read, "wholeLocker(w)", true},
+		{pair, "func(w *world, f func(*world) bool) bool { return f(w) }(w, whole)", true},
+		{pair, "count(w) >= 0 && whole(w)", true},
+	} {
+		for _, first := range []string{"plain", "assert", "snapshot", "requires", "ensures", "deferred"} {
+			t.Run(fmt.Sprintf("%s %s %t", first, tt.check, tt.shared), func(t *testing.T) {
+				t.Parallel()
+				m := compileDirectives(t, tt.shared, strings.NewReplacer("ACT", tt.act, "CHECK", tt.check, "PLAIN", tt.check, "CHANGE", tt.act, "FIRST", first+"(w)").Replace(directiveProgram))
+				if _, err := m.Explore(schedtest.Options{Verify: true}); err != nil {
+					t.Error(err)
 				}
 			})
 		}

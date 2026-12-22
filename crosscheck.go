@@ -53,6 +53,7 @@ var crossExempt = map[string]struct{ fails, reason string }{
 	"modeltest.TestDiscardStoppedTimer.func1":         {"already stopped", "loads the timer between AfterFunc and Stop, where an hour can pass"},
 	"modeltest.TestTimerReachability.func1":           {"lost first timer", "loads the timer between Reset and Stop, where an hour can pass"},
 	"modeltest.TestTimerReachability.func3":           {"lost fired timer", "loads the timer between Reset and Stop, where an hour can pass"},
+	"modeltest.TestWaiters.func1":                     {"requires failed", "counts the waiters twice without a lock, once for the argument and once for the contract"},
 	"modeltest.TestRecoveredRuntimeErrorLoop.func1":   {"no scheduling point", "loops without a scheduling point, which its loads then add"},
 }
 
