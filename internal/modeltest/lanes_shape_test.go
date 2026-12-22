@@ -608,7 +608,7 @@ func TestLaneShapes(t *testing.T) {
 	if testing.Short() {
 		runs = min(runs, 60)
 	}
-	rng := rand.New(rand.NewPCG(1, 2))
+	rng := rand.New(rand.NewPCG(1, 5))
 	pick := func(n int) uint8 { return uint8(rng.IntN(n)) }
 	failed, saved := 0, 0
 	for range runs {
