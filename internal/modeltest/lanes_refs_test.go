@@ -479,7 +479,7 @@ func TestLaneMarked(t *testing.T) {
 		for i := range 9 {
 			in := input{kind, i / 2, i % 2}
 			if i == 8 {
-				if in = (input{kind, 0, 2}); kind != "mark" && kind != "field" {
+				if in = (input{kind, 0, 2}); kind != "mark" && kind != "field" || raced() {
 					break
 				}
 			}
@@ -630,7 +630,11 @@ func TestLaneMarked(t *testing.T) {
 				}
 				continue
 			}
-			for _, o := range []schedtest.Options{{}, {Symmetry: true}, {Symmetry: true, Workers: 2}} {
+			searches := []schedtest.Options{{Symmetry: true, Workers: 2}, {Symmetry: true}, {}}
+			if raced() {
+				searches = searches[:1] // one worker cannot race
+			}
+			for _, o := range searches {
 				if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "found") {
 					t.Errorf("%+v symmetry=%v workers=%d: %v", in, o.Symmetry, o.Workers, err)
 				}

@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -700,10 +701,20 @@ func TestLaneSteps(t *testing.T) {
 	t.Logf("%d of %d programs fail", n[0], len(programs))
 }
 
+// raced reports whether the race detector is on. Tests leave out long searches
+// with one worker then, since these cannot race.
+func raced() bool {
+	info, ok := debug.ReadBuildInfo()
+	return ok && slices.Contains(info.Settings, debug.BuildSetting{Key: "-race", Value: "true"})
+}
+
 // testLaneSources compares symmetry with the full search. It returns how many
 // programs fail and pass, and how many of the latter symmetry reduces.
 func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConfig) (n [3]int) {
 	t.Helper()
+	if raced() {
+		t.Skip("the programs run in a process without the race detector")
+	}
 	src, list := laneSources+strings.Join(programs, ""), "\nvar all = []func(*schedtest.Scenario){\n"
 	for i := range programs {
 		list += fmt.Sprintf("s%d,\n", i)
