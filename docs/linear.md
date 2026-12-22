@@ -207,7 +207,9 @@ keeping the same violation. It removes actors, calls and input
 alternatives. Supply smaller valid configurations and inputs to reduce
 capacities, initial contents or payloads. Each trial starts a fresh
 search with the given options. Use small bounds if a successful trial
-would be expensive.
+would be expensive. Minimize refuses to run with `-schedtest.replay`,
+because every trial would replay that one schedule. Replay the reduced
+case instead.
 
 ```go
 small, failure := queueSpec.Minimize(c, schedtest.Options{}, linear.Shrink[int, Call]{

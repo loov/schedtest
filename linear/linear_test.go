@@ -2,6 +2,7 @@ package linear_test
 
 import (
 	"errors"
+	"flag"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -347,6 +348,22 @@ func TestMinimizeSkipsDuplicates(t *testing.T) {
 	}
 	_, err := spec.Minimize(linear.Case[int, int]{Actors: linear.Repeat(2, 1, 1)}, schedtest.Options{}, linear.Shrink[int, int]{})
 	if err == nil || compiles != 2 {
+		t.Fatal(compiles, err)
+	}
+}
+
+// TestMinimizeReplayFlag refuses to minimize while -schedtest.replay
+// would make every candidate replay the same schedule.
+func TestMinimizeReplayFlag(t *testing.T) {
+	if err := flag.Set("schedtest.replay", "0"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = flag.Set("schedtest.replay", "") })
+	compiles := 0
+	spec := swapSpec
+	spec.Initial = func(s state) int { compiles++; return s.Value }
+	_, err := spec.Minimize(linear.Case[state, int]{Config: state{1, 0}, Actors: linear.Repeat(2, 1, 1)}, schedtest.Options{}, linear.Shrink[state, int]{})
+	if err == nil || !strings.Contains(err.Error(), "replay") || compiles != 0 {
 		t.Fatal(compiles, err)
 	}
 }
