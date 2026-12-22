@@ -410,7 +410,10 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 // the globals they use and the input of root can hold, including fields and
 // elements stored by value. Only instructions that allocate create objects.
 // Types that are named, or pointed to by a value the code only reads, are
-// left out, because no such object exists.
+// left out, because no such object exists. A map, a channel or an
+// interface holds copies of its values, not objects, and findTypeChecks
+// does not look into them, so MakeMap, MakeChan and MakeInterface add
+// nothing.
 func (a *analysis) heldTypes(root *ssa.Function) map[types.Type]bool {
 	held := map[types.Type]bool{}
 	var add func(types.Type)
