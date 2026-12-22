@@ -177,7 +177,7 @@ func (k *laneChecker) mirrorAll(s *image) {
 // also selected before.
 func (k *laneChecker) selected(key []int64) bool {
 	rate := uint64(1)
-	for n := k.states / k.every; n > 0; n /= 2 {
+	for n := (k.states - 1) / k.every; n > 0; n /= 2 {
 		rate *= 2
 	}
 	if rate == 1 {
