@@ -45,6 +45,21 @@ var syncBuilds = []string{
 	`ws := make([]World#, 2); for i := range ws { w := &ws[i]; w.c.L = LOCK; w.f = sync.OnceFunc(w.conn) }; w := &ws[1]; EXTRA; return w`,
 }
 
+// syncCopies bind the fields of one world and return a copy of it.
+var syncCopies = []string{
+	`v := make([]World#, 1); { w := &v[0]; BIND }; v = append(v, World#{}); return &v[0]`,
+	`v := make([]World#, 1); { w := &v[0]; BIND }; d := make([]World#, 1); copy(d, v); return &d[0]`,
+	`v := make([]World#, 1); { w := &v[0]; BIND }; d := [1]World#(v); return &d[0]`,
+	`named := func() (v World#) { w := &v; BIND; return }; v := named(); return &v`,
+	`plain := func() World# { v := World#{}; w := &v; BIND; return v }; v := plain(); return &v`,
+	`var kept *World#; for v := (World#{}); v.N < 2; v.N++ { if v.N == 0 { w := &v; BIND }; kept = &v }; kept.N = 0; return kept`,
+	`v := &World#{}; { w := v; BIND }; ch := make(chan World#, 1); ch <- *v; d := <-ch; return &d`,
+	`v := &World#{}; { w := v; BIND }; var i any = *v; d := i.(World#); return &d`,
+	`v := &World#{}; { w := v; BIND }; m := map[int]World#{1: *v}; d := m[1]; return &d`,
+	`v := struct{ World# }{}; { w := &v.World#; BIND }; d := v; return &d.World#`,
+	`type twin struct{ a, b sync.Mutex; rw sync.RWMutex; c sync.Cond; wg sync.WaitGroup; once sync.Once; f func(); N, Ran, Log int }; w := &World#{}; BIND; t := (*twin)(w); t.c.L = &t.b; t.N = 0; return w`,
+}
+
 // syncExtras may change what a build bound. Each one is valid Go.
 var syncExtras = []string{
 	`w.c.L = WRONG`,
@@ -98,6 +113,7 @@ func syncProgram(r *rand.Rand, id int, build string) string {
 	lock, wrong := lockers[k], lockers[(k+1+r.IntN(len(lockers)-1))%len(lockers)]
 	var b strings.Builder
 	b.WriteString(syncWorld)
+	build = strings.Replace(build, "BIND", "w.c.L = LOCK; w.f = sync.OnceFunc(w.conn)", 1)
 	fmt.Fprintf(&b, "func build#() *World# { %s }\n", build)
 	var directive, setup string
 	for i := range 2 + r.IntN(3) {
@@ -137,6 +153,7 @@ func FuzzSyncPlans(f *testing.F) {
 		for range 25 {
 			builds = append(builds, plain(""))
 		}
+		builds = append(builds, syncCopies...)
 		for _, extra := range syncExtras {
 			builds = append(builds, plain(extra))
 		}

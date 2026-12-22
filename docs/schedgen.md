@@ -228,10 +228,17 @@ Generated timers support neither cancellation nor reset.
   runs like an inline `Once.Do`. Pass a function literal that uses the
   world or a method of the world, and finish it within one step. Name the
   world by the same variable on both sides, and do not point that variable
-  at another world later. The compiler rejects a package that copies a
+  at another world later. The compiler rejects a package that may copy a
   world with such a field or an `L`, since the copy still uses the
-  original. A method with a value receiver copies it too, also when the
-  package calls it through an interface. Results must be integers,
+  original. Assigning, passing or returning a variable that holds the
+  world copies it, and so do `append` and `copy` on a slice of worlds, a
+  named result, a variable of a `for` clause and a conversion to another
+  struct type. A generic function or type that takes the world itself as
+  its type argument may copy it, apart from `atomic.Pointer`. A
+  method with a value receiver copies it too, also when the package calls
+  it through an interface. Pass pointers to the world instead. A new value
+  such as `World{}` can go anywhere. The compiler cannot see code that
+  uses reflection or `unsafe` on a pointer to the world. Results must be integers,
   booleans, strings, or structs and arrays of them. A local cannot hold a
   struct or array result, but `plan.Check` can read it. The snapshot
   keeps a OnceFunc field as a bool and the others as
