@@ -48,7 +48,17 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 // progress path did not mention stuttering, and model limitations were
 // faults. testdata/oldformat in cmd/schedtest holds
 // records from that release.
+//
+// That release had no contracts. A failed contract gets the cause of the
+// later release that recorded the violation alone, before its text started
+// with the kind of contract.
 func oldSignature(err error) string {
+	if v, ok := find[Violation](err); ok {
+		if contractFailure(string(v)) {
+			_, rest, _ := strings.Cut(string(v), " failed at ")
+			return fmt.Sprintf("%T %s", v, rest)
+		}
+	}
 	text := err.Error()
 	if p, ok := find[*panicFailure](err); ok {
 		text = strings.TrimSuffix(text, "\n"+p.stack)
