@@ -60,6 +60,10 @@ type laneRefs struct {
 	roles    map[*ssa.Function]map[int]*laneRole
 	captured map[*ssa.Function]map[int]*laneRole
 	scan     string
+	// scratch lists the Scratch slices, and scratchOwn tells which worker uses
+	// a word in them as its own.
+	scratch    []object
+	scratchOwn map[int64]laneSet
 	// loaded tells that the lanes that an actor names depend on memory, and
 	// not on its own state alone.
 	loaded bool
@@ -164,6 +168,19 @@ func (l *lanes) named(index int, addr, size int64) laneSet {
 	}
 	if addr <= 0 {
 		return 0
+	}
+	for _, r := range l.scratch {
+		// A step clears the words, but their addresses still differ.
+		if addr >= r.base+r.size || addr+size <= r.base || addr <= r.base && addr+size >= r.base+r.size {
+			continue
+		}
+		var set laneSet
+		for at := addr; at < addr+size; at++ {
+			if set |= l.scratchOwn[at]; l.scratchOwn[at] == 0 {
+				return l.all
+			}
+		}
+		return set &^ l.lane(index)
 	}
 	var all, other laneSet
 	for _, set := range l.names[min(addr, int64(len(l.names))):min(addr+size, int64(len(l.names)))] {
@@ -421,6 +438,7 @@ func (s *image) findLaneRefs() string {
 		timers: make([][]laneTimer, l.n), shapes: make([]int64, l.n), slots: make([][]laneCell, l.n),
 		setupTimers: slices.Clone(s.timers), place: map[int64]int64{},
 		pins: map[int64]laneSet{}, actors: map[laneActor]laneSet{},
+		scratch: s.scratchRanges, scratchOwn: map[int64]laneSet{},
 	}
 	for _, c := range l.columns {
 		for i := range l.n {
@@ -442,7 +460,9 @@ func (s *image) findLaneRefs() string {
 		}
 	}
 	for addr, mark := range s.scratchWords {
-		hidden[int64(addr)] = hidden[int64(addr)] || mark != 0
+		if mark != 0 {
+			hidden[int64(addr)] = true
+		}
 	}
 	for addr := range hidden {
 		delete(cells, addr)

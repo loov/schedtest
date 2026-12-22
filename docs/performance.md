@@ -120,7 +120,8 @@ them. A worker keeps its place while
 
 - shared memory, a channel, a timer callback or another actor refers to
   its slot, as in `owner = &slots[id]`, to its `*schedtest.Actor`, as in
-  `leader = a`, or to setup data that belongs to it
+  `leader = a`, to its element of a Scratch slice, or to setup data that
+  belongs to it
 - another actor has chosen it, for example with `Choose`, and still needs
   the index
 - a function that captured its index is in shared memory, a timer or a

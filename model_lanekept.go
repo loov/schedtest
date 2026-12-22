@@ -420,17 +420,22 @@ func (c *laneScan) viewed(t types.Type, vals []int64) bool {
 	return false
 }
 
-// names returns the lanes that the n setup words at addr name. An element of a
-// Scratch slice with one element for each worker counts as part of its lane.
+// names returns the lanes that the n setup words at addr name. The lanes divide a
+// Scratch slice evenly. If that is impossible, an element counts as part of a
+// lane once a worker selects it with its index.
 func (c *laneScan) names(addr, n int64) laneSet {
 	var set laneSet
 	for at := max(addr, 0); at < min(addr+n, int64(len(c.indexed.names))); at++ {
 		set |= c.indexed.names[at]
 	}
 	for _, r := range c.scratchRanges {
-		if size := r.size / int64(c.indexed.n); size*int64(c.indexed.n) == r.size {
-			for at := max(addr, r.base); at < min(addr+n, r.base+r.size); at++ {
+		size := r.size / int64(c.indexed.n)
+		even := size*int64(c.indexed.n) == r.size
+		for at := max(addr, r.base); at < min(addr+n, r.base+r.size); at++ {
+			if even {
 				set |= 1 << ((at - r.base) / size)
+			} else if own := c.indexed.scratchOwn[at]; own != 0 {
+				set |= own & -own // if several share it, any one makes it a position
 			}
 		}
 	}
