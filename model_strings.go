@@ -12,9 +12,28 @@ import (
 // buffer does not escape through the table.
 type stringFunc func(v *Executor, a [4]int64) int64
 
-// maxText bounds the result of strings.Repeat, which could otherwise use
-// up the memory of the host.
+// maxText bounds the strings that the host builds for Repeat, Replace,
+// Join and concatenation, which could otherwise use up its memory.
 const maxText = 1 << 26
+
+// checkText fails as a model limitation when what would build a string of
+// n bytes on the host.
+func checkText(what string, n int64) {
+	if n > maxText {
+		panic(limitation(what + " exceeds model allocation limit"))
+	}
+}
+
+// replace runs strings.Replace after checking the length of its result.
+func replace(v *Executor, what string, a [4]int64, n int) int64 {
+	s, old, next := v.text[a[0]], v.text[a[1]], v.text[a[2]]
+	m := int64(strings.Count(s, old))
+	if n >= 0 && int64(n) < m {
+		m = int64(n)
+	}
+	checkText(what, int64(len(s))+m*int64(len(next)-len(old)))
+	return v.str(strings.Replace(s, old, next, n))
+}
 
 // These strings functions are pure and run on the host.
 var stringFunctions = map[string]stringFunc{
@@ -37,10 +56,10 @@ var stringFunctions = map[string]stringFunc{
 	"strings.TrimPrefix":  textJoin(strings.TrimPrefix),
 	"strings.TrimSuffix":  textJoin(strings.TrimSuffix),
 	"strings.ReplaceAll": func(v *Executor, a [4]int64) int64 {
-		return v.str(strings.ReplaceAll(v.text[a[0]], v.text[a[1]], v.text[a[2]]))
+		return replace(v, "strings.ReplaceAll", a, -1)
 	},
 	"strings.Replace": func(v *Executor, a [4]int64) int64 {
-		return v.str(strings.Replace(v.text[a[0]], v.text[a[1]], v.text[a[2]], int(a[3])))
+		return replace(v, "strings.Replace", a, int(a[3]))
 	},
 	"strings.Repeat": func(v *Executor, a [4]int64) int64 {
 		if a[1] < 0 {
@@ -48,8 +67,8 @@ var stringFunctions = map[string]stringFunc{
 		}
 		if hi, n := bits.Mul(uint(len(v.text[a[0]])), uint(a[1])); hi > 0 || n > math.MaxInt {
 			panic(libraryPanic("strings: Repeat output length overflow"))
-		} else if n > maxText {
-			panic(limitation("strings.Repeat exceeds model allocation limit"))
+		} else {
+			checkText("strings.Repeat", int64(n))
 		}
 		return v.str(strings.Repeat(v.text[a[0]], int(a[1])))
 	},
@@ -64,13 +83,16 @@ var stringFunctions = map[string]stringFunc{
 	"strings.CutSuffix": textCut(strings.CutSuffix),
 	"strings.Join": func(v *Executor, a [4]int64) int64 {
 		var parts []string
+		n := int64(0)
 		if a[0] != 0 {
 			header := v.values[a[0]]
 			parts = make([]string, header[1])
 			for i := range parts {
 				parts[i] = v.text[v.Load(header[0]+int64(i))]
+				n += int64(len(parts[i]) + len(v.text[a[1]]))
 			}
 		}
+		checkText("strings.Join", n-int64(len(v.text[a[1]])))
 		return v.str(strings.Join(parts, v.text[a[1]]))
 	},
 	"strings.Split": func(v *Executor, a [4]int64) int64 {

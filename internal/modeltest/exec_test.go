@@ -303,6 +303,33 @@ func TestModelLimitKinds(t *testing.T) {
 				a.Step(strconv.Itoa(total))
 			})
 		}, true, "allocation limit"},
+		{"Repeat", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) { a.Step(strings.Repeat("ab", 1<<26)) })
+		}, true, "strings.Repeat exceeds model allocation limit"},
+		{"ReplaceAll", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Step(strings.ReplaceAll(strings.Repeat("a", 1<<13), "", strings.Repeat("b", 1<<14)))
+			})
+		}, true, "strings.ReplaceAll exceeds model allocation limit"},
+		{"Replace", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Step(strings.Replace(strings.Repeat("a", 1<<13), "a", strings.Repeat("b", 1<<14), -1))
+			})
+		}, true, "strings.Replace exceeds model allocation limit"},
+		{"Join", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Step(strings.Join(make([]string, 1<<10), strings.Repeat("x", 1<<17)))
+			})
+		}, true, "strings.Join exceeds model allocation limit"},
+		{"concatenation", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				text := "a"
+				for range 27 {
+					text += text
+				}
+				a.Step(text)
+			})
+		}, true, "string concatenation exceeds model allocation limit"},
 		{"Div64", func(s *schedtest.Scenario) {
 			s.Go("a", func(a *schedtest.Actor) {
 				hi := uint64(5)

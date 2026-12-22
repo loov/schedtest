@@ -246,6 +246,7 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 		return boolWord(!v.less(t, x, y))
 	}
 	if isText(t) && i.Op == token.ADD {
+		checkText("string concatenation", int64(len(v.text[x]))+int64(len(v.text[y])))
 		return v.str(v.text[x] + v.text[y])
 	}
 	unsigned := hasInfo(t, types.IsUnsigned)
