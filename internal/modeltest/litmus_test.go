@@ -283,6 +283,22 @@ func TestLitmus(t *testing.T) {
 			})
 		}},
 
+		{name: "Wait before the next Add", failure: "busy", setup: func(s *schedtest.Scenario) {
+			var wg sync.WaitGroup
+			var busy atomic.Bool
+			s.Go("worker", func(*schedtest.Actor) {
+				wg.Add(1)
+				busy.Store(true)
+				busy.Store(false)
+				wg.Done()
+			})
+			s.Go("waiter", func(a *schedtest.Actor) {
+				wg.Wait()
+				if busy.Load() {
+					a.Fatal("busy")
+				}
+			})
+		}},
 		{name: "lost broadcast", failure: "deadlock", setup: func(s *schedtest.Scenario) {
 			lostWakeup(s, new(sync.Mutex), (*sync.Cond).Broadcast)
 		}},

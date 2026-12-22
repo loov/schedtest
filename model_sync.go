@@ -87,6 +87,10 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 		v.t.mutex = addr
 		return true
 	}
+	// The step could run because of what the object held. A Wait has no
+	// other use for it, and partial order needs to know that an Add before
+	// this step would have blocked it.
+	v.Load(addr)
 	v.acted = guard == groupWait
 	return false
 }
