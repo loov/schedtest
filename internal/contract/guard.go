@@ -79,7 +79,7 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 		return true
 	})
 	if read != nil {
-		return fmt.Errorf("%s: ensures reads %s after %s releases the lock that guards it, at %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, c.fs.Position(unlock.Pos()))
+		return fmt.Errorf("%s: ensures reads %s after %s unlocks at %s, and a lock guards it; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, c.fs.Position(unlock.Pos()))
 	}
 	return nil
 }
