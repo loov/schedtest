@@ -27,7 +27,7 @@ func (m *LockState) Lock() {
 // Unlock releases the modeled mutex and panics if it was already free.
 func (m *LockState) Unlock() {
 	if !*m {
-		panic("schedtest: unlock of unlocked mutex")
+		panic("sync: unlock of unlocked mutex")
 	}
 	*m = false
 }

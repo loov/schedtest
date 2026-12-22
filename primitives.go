@@ -54,7 +54,7 @@ func (l *RWLockState) RLock() {
 // Unlock releases the write lock and panics if no writer holds it.
 func (l *RWLockState) Unlock() {
 	if !l.Writing {
-		panic("unlock of unlocked RWMutex")
+		panic("sync: Unlock of unlocked RWMutex")
 	}
 	l.Writing = false
 }
@@ -62,7 +62,7 @@ func (l *RWLockState) Unlock() {
 // RUnlock releases one read lock and panics if there are no readers.
 func (l *RWLockState) RUnlock() {
 	if l.Readers == 0 {
-		panic("RUnlock of unlocked RWMutex")
+		panic("sync: RUnlock of unlocked RWMutex")
 	}
 	l.Readers--
 }
@@ -95,7 +95,7 @@ type CounterState int
 func (n *CounterState) Add(delta int) {
 	*n += CounterState(delta)
 	if *n < 0 {
-		panic("negative WaitGroup counter")
+		panic("sync: negative WaitGroup counter")
 	}
 }
 
