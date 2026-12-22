@@ -356,3 +356,20 @@ func TestVerifyStepLimit(t *testing.T) {
 		}
 	}
 }
+
+// TestVerifyReference checks that Verify refuses the runners that give every
+// path states of its own. Two searches of one never reach equal states.
+func TestVerifyReference(t *testing.T) {
+	for _, mode := range []ModelMode{ModelOptimized, ModelReference, ModelCompare} {
+		m, err := ModelConfig{Mode: mode}.Compile(func(s *Scenario) {
+			s.Go("a", func(a *Actor) { a.Step("x") })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(Options{Verify: true})
+		if refused := err != nil && strings.Contains(err.Error(), "merged states"); refused != (mode != ModelOptimized) || !refused && err != nil {
+			t.Errorf("mode %d: %v", mode, err)
+		}
+	}
+}

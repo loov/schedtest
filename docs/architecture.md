@@ -213,7 +213,8 @@ registers, pending timers, objects allocated after setup or words that
 hold references. The reference runner keeps garbage, so it can reach the
 allocation limit first, which the search reports as a limitation.
 `Mode: schedtest.ModelReference` runs the full-copy version alone. It keeps dead
-registers and unreachable objects and never merges prefixes. Use small
+registers and unreachable objects. Neither mode merges prefixes, so
+`Options.Verify`, which compares states, refuses both. Use small
 inputs or a path budget. The reference runner bypasses the optimized
 register instructions. Both runners share the SSA front end and
 synchronization rules.

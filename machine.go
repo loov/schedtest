@@ -421,6 +421,9 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if opts.Verify && (opts.MaxRuns > 0 || opts.Exhaustive || opts.Workers > 1) {
 		return fmt.Errorf("schedtest: verification requires an unlimited serial value search")
 	}
+	if opts.Verify && m.model != nil && m.model.reference {
+		return fmt.Errorf("schedtest: verification compares merged states, which ModelReference and ModelCompare never have")
+	}
 	for i, r := range m.Responses {
 		if r.Name == "" || r.When == nil || r.Then == nil {
 			return fmt.Errorf("schedtest: invalid response %d", i)
