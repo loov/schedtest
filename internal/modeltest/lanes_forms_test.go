@@ -63,6 +63,11 @@ var laneAsymmetric = map[string][][4]string{
 		{"x := 1", "x == 1 && func() bool { for i := range slots { if slots[i].n > 0 && weights[i] == 5 { return true } }; return false }()", ""},
 	},
 	"reader alone": {
+		// An invariant for each slot looks at another slot later.
+		{"if total(ptrs) == 0 { set[0](); set[1](); moved = true }", "false", "var set []func(); moved := false; for i := range slots { j := i; set = append(set, func() { j = 2 }); s.Invariant(func() bool { return slots[j].n < 1 || total(ptrs) != 1 || !moved }) }"},
+		{"if total(ptrs) == 0 { *set[0], *set[1], moved = 2, 2, true }", "false", "var set []*int; moved := false; for i := range slots { j := i; set = append(set, &j); s.Invariant(func() bool { return slots[j].n < 1 || total(ptrs) != 1 || !moved }) }"},
+		{"if total(ptrs) == 0 { set[0](); set[1](); moved = true }", "false", "var set []func(); moved := false; for i := range slots { p, q := &slots[i], &slots[2]; set = append(set, func() { p = q }); s.Invariant(func() bool { return p.n < 1 || total(ptrs) != 1 || !moved }) }"},
+		{"g := f; f = nil; f = g", "false", "f := func(p *slot) bool { return p.n == 0 || p != &slots[2] || total(ptrs) != 1 }; for i := range slots { s.Invariant(func() bool { return f == nil || f(&slots[i]) }) }"},
 		{"x := make([]slot, 3); copy(x, slots)", "x[2].n == 1 && total(ptrs) == 1"},
 		{"x := append([]slot{{}}, slots...)", "x[3].n == 1 && total(ptrs) == 1"},
 		// It takes a step while it holds something else than a value.
@@ -314,6 +319,30 @@ var laneAsymmetric = map[string][][4]string{
 		{"", "func() bool { x := [2]*slot{&slots[id], &slots[1-id]}; return x[1] == begin }()"},
 		{"", "pos[&slots[1-id]] == 1"},
 	},
+	"invariant for each slot": {
+		// They miss a slot, visit one twice or differ in more than the slot.
+		{"", "false", "for i := range 2 { s.Invariant(func() bool { return slots[i].n > 0 || total(ptrs) != 2 }) }"},
+		{"", "false", "ps := []*int{&slots[0].m, &slots[1].m, &slots[2].n}; for i := range slots { p := ps[i]; s.Invariant(func() bool { return *p < 1 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range slots { s.Invariant(func() bool { return slots[i].n < 5 && slots[2].n < 1 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range slots { s.Invariant(func() bool { return max(slots[i].n, slots[2].n*(4-total(ptrs))) < 3 }) }"},
+		{"", "false", "var g getter = &slots[2]; for i := range slots { s.Invariant(func() bool { return slots[i].n == 0 || g.val() == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range slots { s.Invariant(func() bool { return slots[i].n == 0 || i != 2 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range 2 { s.Invariant(func() bool { return slots[i+1].n == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "w := []int{0, 0, 1}; for i := range slots { s.Invariant(func() bool { return slots[i].n*w[i] == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range slots { w := i / 2; s.Invariant(func() bool { return slots[i].n*w == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range slots { w := new(int); *w = i / 2; s.Invariant(func() bool { return slots[i].n**w == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range slots { w := []int{i / 2}; s.Invariant(func() bool { return slots[i].n*w[0] == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "for _, i := range []int{1, 1, 2} { s.Invariant(func() bool { return slots[i].n == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := 1; i < 3; i++ { s.Invariant(func() bool { return slots[i].n == 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "watch := func(i int, limit int) { s.Invariant(func() bool { return slots[i].n < limit || total(ptrs) != 1 }) }; watch(0, 2); watch(1, 2); watch(2, 1)"},
+		{"", "false", "for i := range slots { p, k := &slots[i], (i+1)%3; s.Invariant(func() bool { return p.n == 0 || k != 0 || total(ptrs) != 1 }) }"},
+		{"", "false", "ks := []*int{new(int), new(int), new(int)}; for i := range slots { k := ks[i]; s.Invariant(func() bool { return slots[i].n == 0 || *k == 0 || total(ptrs) != 1 }) }; *ks[2] = 1"},
+		{"", "false", "fs := []func() bool{func() bool { return true }, func() bool { return true }, func() bool { return total(ptrs) != 1 }}; for i := range slots { f := fs[i]; s.Invariant(func() bool { return slots[i].n == 0 || f() }) }"},
+		{"", "false", "kinds := []string{\"a\", \"b\", \"c\"}; for i := range slots { nm := kinds[i]; s.Invariant(func() bool { return slots[i].n == 0 || nm != \"c\" || total(ptrs) != 1 }) }"},
+		{"", "false", "for i := range slots { s.Invariant(func() bool { return slots[i].n == 0 || i*slots[i].n < 2 || total(ptrs) != 1 }) }"},
+		{"", "false", "v := &view{s: slots}; for i := range slots { v.k = i; u := *v; s.Invariant(func() bool { return u.s[2].n == 0 || total(ptrs) != 1 || u.k == 9 }) }"},
+		{"", "false", "w := 1; for i := range slots { w := w; if i == 2 { w = 0 }; s.Invariant(func() bool { return slots[i].n <= w || total(ptrs) != 1 }) }"},
+	},
 }
 
 // laneSharedAsymmetric lists what takes steps only with SharedMemory.
@@ -383,6 +412,15 @@ var laneSymmetric = map[string][][4]string{
 		// This one lets a deferred function see how far the loop got.
 		{"func() { defer func() { recover() }(); for i := range slots { if slots[i].n > 9 { panic(\"x\") } } }()"},
 	},
+	"invariant for each slot": {
+		{"", "", "for i := range slots { s.Invariant(func() bool { return slots[i].n < 2 }) }"},
+		{"", "", "for i := range slots { own := &slots[i]; s.Invariant(func() bool { return own.n < 2 }) }"},
+		{"", "", "for i := range slots { s.Invariant(slots[i].ok) }"},
+		{"", "", "watch := func(i int) { s.Invariant(func() bool { return slots[i].n < 2 }) }; watch(2); watch(0); watch(1)"},
+		{"", "", "for i := range slots { s.Invariant(func() bool { n := 0; for j := range slots { if i != j { n += slots[j].n } }; return n < 3 }) }"},
+		{"", "", "for i := range slots { s.Invariant(func() bool { return countAt(slots, i) < 2 }) }"},
+		{"", "", "for i := range slots { p, k := &slots[i], i; s.Invariant(func() bool { return p.n + slots[k].n < 3 }) }"},
+	},
 }
 
 const laneForm = `
@@ -437,6 +475,10 @@ type node struct {
 	next *node
 }
 type trio struct{ a, b, c int }
+type view struct {
+	s []slot
+	k int
+}
 type stack struct{ v []int }
 
 type getter interface{ val() int }
@@ -446,6 +488,8 @@ type conf struct {
 }
 
 func (s *slot) val() int        { return s.n }
+func (s *slot) ok() bool        { return s.n < 2 }
+func countAt(s []slot, i int) int { return s[i].n }
 
 // Each of these finds another slot.
 type ptrer interface{ ptr() *slot }
@@ -506,7 +550,7 @@ func TestLaneForms(t *testing.T) {
 			t.Errorf("%d asymmetric programs pass the full search", n[1])
 		}
 	}
-	if n := run(laneSymmetric, false, false); n[0] > 0 || n[2] < 42 {
+	if n := run(laneSymmetric, false, false); n[0] > 0 || n[2] < 49 {
 		t.Errorf("%d correct programs fail, and symmetry reduces %d of %d", n[0], n[2], n[1])
 	}
 }

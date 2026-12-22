@@ -222,6 +222,24 @@ func (r laneSource) counter() (keep, check string) {
 	return keep, "seen == 0 && " + strings.ReplaceAll(read, "T", turn) + " == " + r.pick("0", "1", "1", "2") + " && sum(slots) == " + r.pick("1", "2", "3")
 }
 
+// invariants registers a condition in a loop. Most of the loops register it
+// once for each slot.
+func (r laneSource) invariants() string {
+	loop := r.pick("i := range slots", "i := range slots", "i := range slots", "i := range n - 1", "_, i := range []int{0, 1, n - 1}", "i := 1; i < n; i++")
+	extra := r.pick("", "", "p := &slots[i]; ", "k := i; ", "w := weights[i]; ", "k := (i + 1) % n; ", "p := &slots[n-1-i]; ", "w := 2; ")
+	use := "slots[i]"
+	switch {
+	case strings.HasPrefix(extra, "p"):
+		use = r.pick("*p", "(*p + slots[i])")
+	case strings.HasPrefix(extra, "k"):
+		use = r.pick("slots[k]", "slots[i]*(1+slots[k])")
+	case strings.HasPrefix(extra, "w"):
+		use = r.pick("slots[i]*w", "(slots[i] + w)")
+	}
+	cond := use + r.pick(" < 2", " < 1", " != 2", " < i+1", " < 9") + r.pick("", " || sum(slots) != 1", " || sum(slots) != 2", " || i > 0")
+	return "for " + loop + " { " + extra + "s.Invariant(func() bool { return " + cond + " }) }"
+}
+
 // refs returns a call of a function that puts references to the slots together
 // and follows them in order.
 func (r laneSource) refs() string {
@@ -289,7 +307,11 @@ func (r laneSource) scenario(i int) string {
 	}
 	loss := r.pick("panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "panic(\"asymmetric\")", "a.Fatal(\"asymmetric\")", "a.Fatalf(\"asymmetric %d\", id)", "a.Fatal(\"asymmetric\", int(id))",
 		"panic(fmt.Sprintf(\"asymmetric %d\", a.Index()))", "panic(fmt.Errorf(\"asymmetric %d\", id))", "panic(errors.New(fmt.Sprint(\"asymmetric\", int(id))))")
-	return fmt.Sprintf(laneScenario, i, r.n, r.IntN(2), keep, check, loss, seen, later)
+	invariants := ""
+	if r.IntN(6) == 0 {
+		keep, check, seen, later, invariants = "0", "false", "0", "seen < 0", r.invariants()
+	}
+	return fmt.Sprintf(laneScenario, i, r.n, r.IntN(2), keep, check, loss, seen, later, invariants)
 }
 
 // through passes a number through random code.
@@ -349,6 +371,7 @@ func s%d(s *schedtest.Scenario) {
 		mu.Unlock()
 	})
 	_, _, _, _, _ = weights, last, table, place, end
+	%s
 	schedtest.Lanes(s, 0, slots)
 	schedtest.Lanes(s, 0, table)
 }
