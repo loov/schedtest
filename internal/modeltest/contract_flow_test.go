@@ -313,7 +313,7 @@ take:
 	c.a.Unlock()
 }
 
-// waitLoop counts as taking the lock, also when it does not wait.
+// waitLoop does not wait, so the value is the one from the lock.
 func (c *flow) waitLoop(want int) {
 	c.a.Lock()
 	c.n++
@@ -405,7 +405,7 @@ func TestOldFlow(t *testing.T) {
 				{c.entry, 0}, {c.lock, 1}, {c.unlocked, 0}, {c.inner, 1}, {c.outer, 1}, {c.crossed, 1}, {c.otherLock, 1}, {c.branchLock, 0},
 				{c.gotoBefore, 3}, {c.gotoWithin, 1}, {c.gotoAcross, 3}, {c.gotoOut, 1}, {c.gotoIn, 1},
 				{c.fallsThrough, 1}, {c.otherClause, 1}, {c.continueOuter, 2}, {c.breakOuter, 1}, {c.breakUnlocked, 0}, {c.selects, 1}, {c.typeSwitch, 1},
-				{c.literal, 2}, {c.literalJump, 1}, {c.unused, 1}, {c.labeledLock, 1}, {c.waitLoop, 1}, {c.nextIteration, 1}, {c.ownLock, 1}, {c.noLock, 1},
+				{c.literal, 2}, {c.literalJump, 1}, {c.unused, 1}, {c.labeledLock, 1}, {c.waitLoop, 0}, {c.nextIteration, 1}, {c.ownLock, 1}, {c.noLock, 1},
 				{c.shadowed, 1},
 			}
 			i := a.Choose("case", len(cases))

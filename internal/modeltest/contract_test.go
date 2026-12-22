@@ -431,11 +431,9 @@ func TestOldLoadErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const takeLock = "\tq.mu.Lock()\n\tdefer q.mu.Unlock()\n\t//schedtest:assert len(q.items) > 0 && q.mu." + "Held()\n"
 	for _, tt := range []struct{ before, after, want string }{
 		{"//schedtest:requires v >= " + "0\n", "//schedtest:requires old(v) >= 0\n", "old has no meaning here"},
 		{"//schedtest:assert t.n == old(t.n)" + "+d\n", "//schedtest:assert old(t) != nil\n", "old(t) would share memory"},
-		{takeLock, "\tif true {\n\t\tq.mu.Lock()\n\t}\n\tdefer q.mu.Unlock()\n\t//schedtest:assert old(len(q.items)) >= 0\n", "old depends on which path reached it"},
 	} {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		if changed == string(src) {
@@ -827,55 +825,6 @@ func TestOldLocks(t *testing.T) {
 		s.Go("take", func(*schedtest.Actor) { b.takeTwice() })
 		s.Go("add", func(*schedtest.Actor) { b.add(2) })
 	}, "inbox.takeTwice assert b.n == old(b.n)-1")
-}
-
-// TestOldPaths checks which code before an assert decides the lock that
-// old refers to.
-func TestOldPaths(t *testing.T) {
-	const (
-		slashes = "//"
-		open    = "func f(q *boundedQueue, r *sync.Mutex, c *sync.Cond, v int) {\n"
-		assert  = "\n" + slashes + "schedtest:assert old(q.limit) == q.limit\n"
-		depends = "old depends on which path reached it"
-	)
-	checkLoad(t, []struct{ code, want string }{
-		// A loop reaches the assert again with another lock.
-		{open + "q.mu.Lock()\nfor range v {\nv++" + assert + "q.mu.Unlock()\nq.mu.Lock()\n}\n}\n", depends},
-		{open + "q.mu.Lock()\nfor range v {\nv++" + assert + "}\n}\n", ""},
-		{open + "for range v {\nq.mu.Lock()\nv++\nq.mu.Unlock()" + assert + "}\n}\n", ""},
-		{open + "q.mu.Lock()\nfor range v {\nif v > 1 {\nq.mu.Unlock()\nq.mu.Lock()\ncontinue\n}\nv++" + assert + "}\n}\n", depends},
-		{open + "q.mu.Lock()\nfor range v {\nif v > 1 {\nq.mu.Unlock()\nbreak\n}\nv++" + assert + "}\n}\n", ""},
-		{open + "q.mu.Lock()\nL:\nv++" + assert + "q.mu.Unlock()\nq.mu.Lock()\nif v < 9 {\ngoto L\n}\n}\n", depends},
-		// The head of an enclosing statement takes the lock.
-		{open + "if q.mu.TryLock() {\nv++" + assert + "}\n}\n", depends},
-		{open + "switch {\ncase q.mu.TryLock():\nv++" + assert + "}\n}\n", depends},
-		// A branch that leaves takes its unlock with it.
-		{open + "q.mu.Lock()\nif v > 1 {\nq.mu.Unlock()\nreturn\n}\nv++" + assert + "}\n", ""},
-		{open + "q.mu.Lock()\nif v > 1 {\nq.mu.Unlock()\npanic(v)\n}\nv++" + assert + "}\n", ""},
-		{open + "q.mu.Lock()\nfor {\nif v > 1 {\nq.mu.Unlock()\nbreak\n}\n}\nv++" + assert + "}\n", ""},
-		{open + "q.mu.Lock()\nfunc() {\nq.mu.Unlock()\nreturn\n}()\nv++" + assert + "}\n", depends},
-		// Wait releases the lock and takes it again.
-		{open + "q.mu.Lock()\nfor v > 1 {\nc.Wait()\n}" + assert + "}\n", ""},
-		{open + "q.mu.Lock()\nfor v > 1 {\nv--\nc.Wait()\n}" + assert + "}\n", depends},
-		// Nothing says that c uses q.mu and not a lock of the caller.
-		{open + "q.mu.Lock()\nc.Wait()\nq.mu.Unlock()" + assert + "}\n", depends},
-		{open + "c.Wait()\nq.mu.Unlock()" + assert + "}\n", depends},
-		{open + "q.mu.Lock()\nr.Lock()\nc.Wait()" + assert + "}\n", ""},
-		{open + "q.mu.Lock()\nr.Lock()\nc.Wait()\nr.Unlock()" + assert + "}\n", depends},
-		// A clause that falls through leads to the assert too.
-		{open + "q.mu.Lock()\nswitch v {\ncase 1:\nq.mu.Unlock()\nq.mu.Lock()\nfallthrough\ncase 2:\nv++" + assert + "}\n}\n", depends},
-		{open + "switch v {\ncase 1:\nq.mu.Lock()\nfallthrough\ncase 2:\nv++" + assert + "}\n}\n", depends},
-		{open + "q.mu.Lock()\nL:\nfor {\nfor range v {\nif v > 1 {\nq.mu.Unlock()\nq.mu.Lock()\ncontinue L\n}\nv++" + assert + "}\n}\n}\n", depends},
-		{open + "q.mu.Lock()\nselect {\ndefault:\nif q.mu.TryLock() {\nbreak\n}\n}" + assert + "}\n", depends},
-		// A goto takes the lock on one path, or skips the saved value.
-		{open + "if v > 1 {\ngoto L\n}\nq.mu.Lock()\nL:\nv++" + assert + "}\n", depends},
-		{open + "if v > 1 {\ngoto L\n}\nq.mu.Lock()\nv++" + assert + "q.mu.Unlock()\nL:\nv++\n}\n", "old cannot be saved after the lock at "},
-		{open + "if v > 1 {\ngoto L\n}\nif v < 1 {\nq.mu.Lock()\nv++" + assert + "q.mu.Unlock()\n}\nL:\nv++\n}\n", ""},
-		// Old needs a place for the value between the lock and the assert.
-		{open + "{\nq.mu.Lock()\n}\nv++" + assert + "}\n", "in a statement of its own"},
-		{open + "if q.mu.Lock(); v > 1 {\nv++" + assert + "}\n}\n", "in a statement of its own"},
-		{open + "q.mu.Lock()\nunlock := q.mu.Unlock\nunlock()" + assert + "}\n", "in a statement of its own"},
-	})
 }
 
 type ring struct {

@@ -174,7 +174,11 @@ func (s *image) heldBy(t *thread) []int64 {
 	if t.held == 0 {
 		return nil
 	}
-	return s.values[t.held]
+	held := s.values[t.held]
+	if s.olds {
+		held = held[:len(held)/2]
+	}
+	return held
 }
 
 // ownLocks returns the locks the current actor holds, for a check whose
@@ -199,7 +203,14 @@ func (v *Executor) hold(entry int64) {
 func (v *Executor) holdTried(entry int64) {
 	v.acted = v.acted || v.tryLocks
 	if v.holders {
-		v.t.held = v.pack(append(slices.Clone(v.heldBy(v.t)), entry)...)
+		// pack copies held, so it can use a stack buffer.
+		var buf [16]int64
+		held := append(append(buf[:0], v.heldBy(v.t)...), entry)
+		if v.olds {
+			v.taken = int64(len(v.t.frames))
+			held = append(append(held, v.marksOf(v.t)...), v.pack(v.taken))
+		}
+		v.t.held = v.pack(held...)
 	}
 }
 
@@ -230,9 +241,21 @@ func (v *Executor) release1(t *thread, entry int64) bool {
 	if i < 0 {
 		return false
 	}
+	marks := v.marksOf(t)
+	if v.olds {
+		// An RUnlock releases the read lock that the actor took last.
+		for j := i + 1; j < len(held); j++ {
+			if held[j] == entry {
+				i = j
+			}
+		}
+	}
 	// pack copies held, so the edit can use a stack buffer.
 	var buf [8]int64
 	held = slices.Delete(append(buf[:0], held...), i, i+1)
+	if v.olds {
+		held = append(append(held, marks[:i]...), marks[i+1:]...)
+	}
 	t.held = 0
 	if len(held) > 0 {
 		t.held = v.pack(held...)

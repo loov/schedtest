@@ -224,3 +224,13 @@ func holdsMutex(st *types.Struct) bool {
 	}
 	return false
 }
+
+// inPlace reports whether a value of type t holds its fields or elements
+// itself.
+func inPlace(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Struct, *types.Array:
+		return true
+	}
+	return false
+}

@@ -209,6 +209,7 @@ type operands struct {
 	use                 intrinsicUse // of call
 	dst                 int
 	offset, size, total int64
+	old                 oldCall
 }
 
 // function holds the instruction stream, register assignments and suspension
@@ -227,11 +228,14 @@ type function struct {
 	code     []ssa.Instruction
 	ops      []operands
 	live     [][]uint64
+	olds     [][]int64 // the numbers of the olds that each instruction can lead to
 	names    []string
-	types    []types.Type
-	slots    map[ssa.Value]int
-	start    map[*ssa.BasicBlock]int
-	unshared bool // loads and stores do not park, see libraryStep
+	// passesLocks says that a lock taken by a call belongs to its caller.
+	passesLocks bool
+	types       []types.Type
+	slots       map[ssa.Value]int
+	start       map[*ssa.BasicBlock]int
+	unshared    bool // loads and stores do not park, see libraryStep
 }
 
 // function compiles fn once per program and reuses its register layout on
@@ -276,6 +280,10 @@ func (p *program) function(fn *ssa.Function) *function {
 	}
 	f.sourceNames()
 	f.liveness()
+	if p.olds {
+		f.liveOlds()
+		f.passesLocks = passesLocks(fn)
+	}
 	f.ops = make([]operands, len(f.code))
 	var frameWords int64
 	for pc, ins := range f.code {
@@ -293,6 +301,9 @@ func (p *program) function(fn *ssa.Function) *function {
 				op.call = operationName(i.Common())
 			}
 			op.use = intrinsicUses(op.call)
+			if op.use&needsOlds != 0 {
+				p.compileOld(op, i.Common().Args)
+			}
 		case *ssa.Alloc:
 			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())
 			if !i.Heap {

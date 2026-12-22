@@ -445,7 +445,7 @@ func (g *collector) waits(t *thread) {
 	if t.held != 0 {
 		var buf [8]int64
 		held := append(buf[:0], g.values[t.held]...)
-		for j, entry := range held {
+		for j, entry := range g.heldBy(t) {
 			if entry < 0 {
 				held[j] = -g.address(-entry)
 			} else {

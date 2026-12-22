@@ -39,9 +39,18 @@ func kind(cm *ast.Comment) string {
 // InvariantMethod names the method that checks the invariants of a type.
 const InvariantMethod = "schedtest_invariant"
 
+// WhyPrefix begins the name of a variable that says why old has no value from
+// the start of a call.
+const WhyPrefix = "schedtest_why"
+
+// NoStart is the reason that old has no value from the start of a call when
+// the interpreter found that a lock is always held at the asserts. A Wait
+// can still release the lock of another goroutine.
+const NoStart = "old needs the value from the start of the function, which is not saved because a lock is always held; does Wait run without its lock?"
+
 // stubs declares the calls that contract code makes. The interpreter runs
 // them as intrinsics, except for schedtest_lockBefore and schedtest_lockBy,
-// which its analysis reads. schedtest_contract fails the run with the
+// which its analysis reads, and schedtest_oldThen. schedtest_contract fails the run with the
 // message when the condition is false, naming the caller when the first
 // flag is true. The second flag says that the condition uses old values.
 //
@@ -50,6 +59,12 @@ const InvariantMethod = "schedtest_invariant"
 // the program. schedtest_contractBegin returns false inside another
 // contract, which leaves the inner one out, and schedtest_contractEnd takes
 // its result.
+//
+// The stubs with old in their name save and load the values of old in a
+// function that takes locks. schedtest_oldStart and schedtest_oldTaken start
+// a contract that computes one, like schedtest_contractBegin, and
+// schedtest_oldEntry, schedtest_oldSave and schedtest_oldMissing end it. See
+// model_old.go.
 //
 // The stubs from schedtest_Held to schedtest_Waiters read lock state for
 // the methods that contracts can call on sync values, see lockStateStubs.
@@ -65,6 +80,13 @@ func schedtest_Readers[T any](*T) int { return 0 }
 func schedtest_Count[T any](*T) int { return 0 }
 func schedtest_Done[T any](*T) bool { return false }
 func schedtest_Waiters[T any](*T) int { return 0 }
+func schedtest_oldStart(int) bool { return true }
+func schedtest_oldEntry[T any](x T) (T, string) { return x, "" }
+func schedtest_oldTaken(int, string, bool) bool { return true }
+func schedtest_oldSave[T any](int, T) bool { return true }
+func schedtest_oldMissing(int, string) bool { return true }
+func schedtest_oldLoad[T any](_ int, _ string, x T) T { return x }
+func schedtest_oldThen[T any](_ bool, x T) T { return x }
 func schedtest_lockBefore(string, string, string, string, string) {}
 func schedtest_lockBy(string, string, string, string) {}
 `
@@ -76,6 +98,12 @@ var Operations = map[string]string{
 	"schedtest_contractUnwinding": "unwinding",
 	"schedtest_contractBegin":     "begin",
 	"schedtest_contractEnd":       "end",
+	"schedtest_oldStart":          "oldStart",
+	"schedtest_oldEntry":          "oldEntry",
+	"schedtest_oldTaken":          "oldTaken",
+	"schedtest_oldSave":           "oldSave",
+	"schedtest_oldMissing":        "oldMissing",
+	"schedtest_oldLoad":           "oldLoad",
 	"schedtest_Held":              "Held",
 	"schedtest_RHeld":             "RHeld",
 	"schedtest_MutexLocked":       "MutexLocked",
@@ -118,10 +146,6 @@ type Rewriter struct {
 	files []*ast.File    // the files of that check
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded [][]*types.Var
-	// decls holds the functions with a body by the position of their name,
-	// see declaration, and written what they write, see packageWrites.
-	decls   map[token.Pos]*ast.FuncDecl
-	written []cell
 	count   int             // generated functions so far, for unique names
 	olds    int             // saved old values so far, for unique names
 	stubbed map[string]bool // stubs already added to a file
@@ -167,14 +191,15 @@ type fileContracts struct {
 	// attached marks the comments whose place in a doc comment is right.
 	attached map[*ast.Comment]bool
 	inserts  []insertion
-	appended strings.Builder // declarations for the end of the file
+	appended strings.Builder                // declarations for the end of the file
+	sites    map[*ast.BlockStmt][]*lockSite // see lockSites
 }
 
 // Rewrite returns src with its contracts as Go code. file must be one of the
 // files given to New, parsed from src with its comments, since the types of
 // that check belong to its nodes.
 func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
-	r := &fileContracts{Rewriter: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}}
+	r := &fileContracts{Rewriter: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}, sites: map[*ast.BlockStmt][]*lockSite{}}
 	for _, decl := range file.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Doc != nil {
 			if err := r.function(fn); err != nil {
@@ -230,6 +255,7 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 		c.count++
 		fmt.Fprintf(&r.appended, "\nfunc %s%d() {\n%s}\n", LockOrderPrefix, c.count, orders.String())
 	}
+	r.saveOlds()
 	// requires was added first, so it runs before an assert saves its old
 	// values on entry.
 	out := splice(string(src), r.inserts) + r.appended.String()
@@ -582,50 +608,65 @@ func (r *fileContracts) assert(cm *ast.Comment) error {
 	if err != nil {
 		return err
 	}
-	// old values in an assert are saved in locals, right after the
-	// lock the function holds at the assert or else on entry.
-	var lock ast.Stmt
-	found := false
 	old := func(src, code string, pos token.Pos) (string, error) {
-		if !found {
-			found = true
-			if lock, err = r.heldLock(place, cm.Slash); err != nil {
-				return "", err
-			}
-		}
-		at0, from := place.body.Lbrace+1, place.body.Lbrace
-		if lock != nil {
-			at0, from = lock.End(), lock.End()
-		}
-		t, err := r.oldType(src, pos, from)
+		t, err := r.oldType(src, pos, cm.Slash)
 		if err != nil {
 			return "", err
 		}
-		if name := r.renamed(src, from, cm.Slash); name != "" {
-			return "", fmt.Errorf("%s: old(%s) means another %s at the place where it is saved, %s", r.fs.Position(pos), src, name, r.fs.Position(from))
+		sites, start := r.lockSites(place.body), place.body.Lbrace+1
+		if v := r.pkg.GoVersion(); len(sites) > 0 && v != "" && version.Compare(v, "go1.18") < 0 {
+			// The stubs are generic.
+			return "", fmt.Errorf("%s: old in a function that takes locks needs go 1.18 or later in go.mod, not %s", r.fs.Position(pos), strings.TrimPrefix(v, "go"))
 		}
 		r.olds++
-		name := fmt.Sprintf("schedtest_old%d", r.olds)
+		name, why := fmt.Sprintf("schedtest_old%d", r.olds), fmt.Sprintf("%s%d", WhyPrefix, r.olds)
+		code = r.at(pos) + code
+		at := r.fs.Position(cm.Slash)
+		another := func(name, where string) string {
+			return fmt.Sprintf("%s:%d: old(%s) means another %s %s", filepath.Base(at.Filename), at.Line, src, name, where)
+		}
+		saved := 0
+		for _, s := range sites {
+			save := lockSave{number: r.olds, code: code}
+			if other := r.renamed(src, s.after, cm.Slash); other != "" {
+				line := fmt.Sprintf("after the lock at line %d", r.fs.Position(s.after).Line)
+				save.code, save.missing = "", another(other, line)
+			} else {
+				saved++
+			}
+			s.saves = append(s.saves, save)
+		}
+		missing := ""
+		spelled := types.TypeString(t, r.qualifier(r.file, &missing))
+		declared := func(at token.Pos) bool {
+			tv, err := types.Eval(r.fs, r.pkg, at, spelled)
+			return missing == "" && err == nil && tv.IsType() && types.Identical(tv.Type, t)
+		}
+		if other := r.renamed(src, place.body.Lbrace, cm.Slash); other != "" {
+			if saved == 0 || !declared(cm.Slash) {
+				return "", fmt.Errorf("%s: old(%s) means another %s at the start of the function, and no lock statement has a value to save", r.fs.Position(pos), src, other)
+			}
+			reason := strconv.Quote(another(other, "at the start of the function"))
+			return fmt.Sprintf("schedtest_oldLoad(%d, %s, *new(%s))", r.olds, reason, spelled), nil
+		}
 		// Within another contract the assert does not run, so x may be
 		// unsafe to evaluate. Skipping it takes a declaration with a type.
 		text := ""
-		missing := ""
-		spelled := types.TypeString(t, r.qualifier(r.file, &missing))
-		declared := missing == ""
-		if declared {
-			tv, err := types.Eval(r.fs, r.pkg, from, spelled)
-			declared = err == nil && tv.IsType() && types.Identical(tv.Type, t)
+		switch began := fmt.Sprintf("schedtest_began%d", r.olds); {
+		case len(sites) > 0 && declared(place.body.Lbrace):
+			text = fmt.Sprintf("var %s %s; var %s = %q; if schedtest_oldStart(%d) { %s, %s = schedtest_oldEntry(%s) };", name, spelled, why, NoStart, r.olds, name, why, code)
+		case len(sites) > 0:
+			// The interpreter cannot leave out this one, so its number is 0.
+			text = fmt.Sprintf("schedtest_oldStart(0); %s, %s := schedtest_oldEntry(%s);", name, why, code)
+		case declared(place.body.Lbrace):
+			text = "var " + name + " " + spelled + "; if schedtest_contractBegin() { " + name + " = " + code + "; schedtest_contractEnd(true) };"
+		default:
+			text = began + " := schedtest_contractBegin(); " + name + " := " + code + "; schedtest_contractEnd(" + began + ");"
 		}
-		if declared {
-			text = "var " + name + " " + spelled + "; if schedtest_contractBegin() { " + name + " = " + r.at(pos) + code + "; schedtest_contractEnd(true) };" + r.at(at0)
-		} else {
-			began := fmt.Sprintf("schedtest_began%d", r.olds)
-			text = began + " := schedtest_contractBegin(); " + name + " := " + r.at(pos) + code + "; schedtest_contractEnd(" + began + ");" + r.at(at0)
+		r.inserts = append(r.inserts, insertion{r.tf.Offset(start), 0, text + r.at(start)})
+		if len(sites) > 0 {
+			return fmt.Sprintf("schedtest_oldLoad(%d, %s, %s)", r.olds, why, name), nil
 		}
-		if lock != nil {
-			text = ";" + text
-		}
-		r.inserts = append(r.inserts, insertion{r.tf.Offset(at0), 0, text})
 		return name, nil
 	}
 	stmt, _, err := r.check(cm, "assert", contractName(place.fn), scope{pos: cm.Slash}, old)
@@ -998,6 +1039,22 @@ func (c *Rewriter) lockMethod(sel *ast.SelectorExpr) string {
 		return ""
 	}
 	return name
+}
+
+// TakesLock reports whether method is Lock, RLock, TryLock or TryRLock of a
+// type recv that can be locked like a sync.Mutex. A lock that such a method
+// takes belongs to its caller.
+func TakesLock(recv types.Type, method types.Object) bool {
+	partner := "Unlock"
+	switch method.Name() {
+	case "RLock", "TryRLock":
+		partner = "RUnlock"
+	case "Lock", "TryLock":
+	default:
+		return false
+	}
+	other, _, _ := types.LookupFieldOrMethod(recv, true, method.Pkg(), partner)
+	return lockSignature(method) && other != nil && lockSignature(other)
 }
 
 // embedded yields the embedded fields that s passes through and its

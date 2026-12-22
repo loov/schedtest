@@ -44,6 +44,12 @@ type Executor struct {
 	// frames at that time.
 	contract      int64
 	contractDepth int
+	// saving is set while a contract computes an old value.
+	saving bool
+	// taken is the depth of the call that just took a lock for which it can
+	// still save old values, or 0. No actor parks before it does, so this is
+	// no part of a state.
+	taken int64
 }
 
 // readOnly names the read-only mode the executor is in, for failures.
@@ -479,6 +485,11 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			*unwound = true
 			return
 		}
+		if v.saving && unwound != nil {
+			v.failSave(msg)
+			*unwound = true
+			return
+		}
 		if v.formatting() {
 			v.limit(site + ": " + formatPanic)
 			return
@@ -612,6 +623,7 @@ frames:
 						x = f.operand(op.x)
 					}
 					if len(v.t.frames) == 1 {
+						v.returned()
 						v.t.stack = v.t.stack[:f.base]
 						v.t.frames = v.t.frames[:0]
 						v.result = x
@@ -672,6 +684,7 @@ func (v *Executor) returnGap() bool {
 // pop returns x from the top frame to a caller, which takes it only when
 // it is stopped at the call rather than running defers.
 func (v *Executor) pop(x int64) {
+	v.returned()
 	f := v.t.top()
 	v.t.stack = v.t.stack[:f.base]
 	v.t.frames = v.t.frames[:len(v.t.frames)-1]
@@ -781,6 +794,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 			x = v.pack(v.arguments(buf[:0], i.Results)...)
 		}
 		if len(v.t.frames) == 1 {
+			v.returned()
 			v.t.stack = v.t.stack[:f.base]
 			v.t.frames = v.t.frames[:0]
 			v.result = x
@@ -923,6 +937,7 @@ func (v *Executor) unwind(f *frame) bool {
 		}
 	case exiting:
 		if len(v.t.frames) == 1 {
+			v.returned()
 			v.t.stack = v.t.stack[:f.base]
 			v.t.frames = v.t.frames[:0]
 			v.result = 0
@@ -934,9 +949,14 @@ func (v *Executor) unwind(f *frame) bool {
 	}
 	if v.contract != 0 && len(v.t.frames)-1 <= v.contractDepth {
 		// The program must not recover a panic of the contract.
+		if v.saving {
+			v.failSave(v.text[f.panicText])
+			return false
+		}
 		v.failure = v.text[f.panicText]
 		return true
 	}
+	v.returned()
 	unwind, value, text := f.unwind, f.panicValue, f.panicText
 	v.t.stack = v.t.stack[:f.base]
 	v.t.frames = v.t.frames[:len(v.t.frames)-1]
