@@ -157,11 +157,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	}()
 	defer catchPanic(&err)
 	c := campaign[S]{traversal: x, frontier: &cp.data}
-	limit := -1
-	if x.opts.PreemptionBound != nil {
-		limit = *x.opts.PreemptionBound
-	}
-	config := fmt.Sprintf("%T/%d/%d/%d/%t/%t/%d/", x.machine.Initial, x.machine.Actors, x.opts.MaxSteps, x.opts.Seed, x.opts.Coverage, x.opts.Exhaustive, limit) + c.key(&x.machine.Initial, -1)
+	config := fmt.Sprintf("%T/%d/%s", x.machine.Initial, x.machine.Actors, x.opts.saved()) + c.key(&x.machine.Initial, -1)
 	if c.Version == 0 {
 		cp.data = frontier{Version: checkpointVersion, ID: cp.ID, Config: config, Machine: x.machine.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
 		for _, g := range x.machine.goals {

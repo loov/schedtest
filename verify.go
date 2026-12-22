@@ -121,24 +121,18 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	if err := check("selected", o); err != nil {
 		return result, err
 	}
+	// Only the selected search reports to the callbacks of the caller.
 	if o.Reduction == ReductionNone && !o.Symmetry && !o.Compact {
 		if err := check("compact", Options{Compact: true, MaxSteps: o.MaxSteps}); err != nil {
 			return result, err
 		}
-		// Only the selected search reports to the callbacks.
-		o.Trace = nil
-		o.OnCover = nil
-		o.Storage = nil
-		o.Reduction = ReductionPartialOrder
-		if err := check("partial order", o); err != nil {
+		if err := check("partial order", Options{Reduction: ReductionPartialOrder, MaxSteps: o.MaxSteps}); err != nil {
 			return result, err
 		}
-		o.Reduction = ReductionNone
 		if err := check("dynamic order", Options{Reduction: ReductionDynamicOrder, MaxSteps: o.MaxSteps}); err != nil {
 			return result, err
 		}
-		o.Symmetry = true
-		if err := check("symmetry", o); err != nil {
+		if err := check("symmetry", Options{Symmetry: true, MaxSteps: o.MaxSteps}); err != nil {
 			return result, err
 		}
 	}
