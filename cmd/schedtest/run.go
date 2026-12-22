@@ -27,19 +27,18 @@ var errInterrupted = errors.New("interrupted")
 // runTests runs go test on target and saves the failure record. replay is
 // the record to reproduce, or nil when exploring.
 func runTests(mode, target string, c config, replay *command.Record) error {
-	if err := checkRun(mode, target, c); err != nil {
-		return err
-	}
 	ctx, stop := untilStopped()
 	defer stop()
-	if path, err := goFlagsOverlay(ctx); err != nil {
+	env, err := goFlags(ctx)
+	if err != nil {
 		return err
-	} else if path != "" {
-		if c.overlay {
-			return usageError("schedtest %s: GOFLAGS sets -overlay, which the generated overlay would replace; add -overlay=false before --", mode)
-		}
-		// go test takes it from GOFLAGS. As a flag it also reaches go list
-		// in other directories and the interpreter.
+	}
+	if err := checkRun(mode, target, c, env); err != nil {
+		return err
+	}
+	if path := env["overlay"]; path != "" {
+		// go test takes it from GOFLAGS. As a flag it also reaches the
+		// interpreter, which runs in the directory of the package.
 		c.goTest = append([]string{"-overlay=" + path}, c.goTest...)
 	}
 	dir, err := os.MkdirTemp("", "schedtest-*")
@@ -112,16 +111,17 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 }
 
 // checkRun rejects arguments that would make a run fail or lose its result.
+// env holds the flags in GOFLAGS.
 // A run can take minutes and its record lives in a temporary directory, so
 // this includes the output files.
-func checkRun(mode, target string, c config) error {
+func checkRun(mode, target string, c config, env map[string]string) error {
 	if strings.HasPrefix(target, "-") {
 		return usageError("invalid package %q", target)
 	}
 	if c.compiled && !c.overlay {
 		return usageError("-compiled requires -overlay")
 	}
-	if err := checkFlags(mode, c); err != nil {
+	if err := checkFlags(mode, c, env); err != nil {
 		return err
 	}
 	if mode == "profile" && strings.Contains(target, "...") {
@@ -131,21 +131,6 @@ func checkRun(mode, target string, c config) error {
 		return err
 	}
 	return fresh(c.cpu, "-cpu")
-}
-
-// goFlagsOverlay returns the -overlay in GOFLAGS.
-func goFlagsOverlay(ctx context.Context) (string, error) {
-	flags, err := gosource.Build{Context: ctx}.GOFLAGS()
-	if ctx.Err() != nil {
-		return "", errInterrupted
-	}
-	path := ""
-	for _, flag := range flags {
-		if value, ok := strings.CutPrefix(strings.TrimLeft(flag, "-"), "overlay="); ok {
-			path = value
-		}
-	}
-	return path, err
 }
 
 // untilStopped returns a context that ends with the first signal to stop.

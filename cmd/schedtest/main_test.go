@@ -198,6 +198,42 @@ func TestUsage(t *testing.T) {
 	}
 }
 
+// TestGoFlagsRefused checks that GOFLAGS cannot make a run pass without
+// running the test, and that flags with no effect stay allowed.
+func TestGoFlagsRefused(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := (command.Record{Package: ".", Test: "TestA", Schedule: "0", Cause: "x"}).Save("saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		env    string
+		args   []string
+		refuse bool
+	}{
+		{"-skip=TestSub", []string{"replay", "saved.json"}, true},
+		{"--test.skip=TestSub", []string{"minimize", "saved.json"}, true},
+		{"'-skip=A B'", []string{"replay", "saved.json"}, true},
+		{"-list=.", []string{"explore"}, true},
+		{"-c", []string{"explore"}, true},
+		{"-n", []string{"profile"}, true},
+		{"-overlay=x.json", []string{"explore"}, true},
+		{"-skip=TestSub", []string{"explore"}, false},
+		{"-skip=TestSub", []string{"replay", "saved.json", "--", "-skip="}, false},
+		{"-skip=TestSub -skip=", []string{"replay", "saved.json"}, false},
+		{"-c=false -list= -overlay=", []string{"explore"}, false},
+		{"-c", []string{"explore", ".", "--", "-c=false"}, false},
+		// The command overrides these.
+		{"-count=0 -run=B", []string{"replay", "saved.json"}, false},
+		{"-cpuprofile=x -o=y", []string{"profile"}, false},
+	} {
+		t.Setenv("GOFLAGS", tc.env)
+		// Without a refusal, a run fails because the directory has no module.
+		if err := run(tc.args); (exitCode(err) == 2) != tc.refuse || err == nil {
+			t.Errorf("GOFLAGS=%s %q: got %v, want a refusal %v", tc.env, tc.args, err, tc.refuse)
+		}
+	}
+}
+
 // TestGoTestFlags compares the table of go test flags with the usage of the
 // go command, which names the value of each flag that needs one. The table
 // can hold flags of newer releases.

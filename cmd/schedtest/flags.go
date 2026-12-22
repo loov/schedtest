@@ -1,10 +1,13 @@
 package main
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // goTestFlags holds the flags of go test. The value tells whether a flag
@@ -117,20 +120,47 @@ func enabled(_ string, _ config, value string) bool {
 // replays reports whether mode runs the test of a failure file.
 func replays(mode string) bool { return mode == "replay" || mode == "minimize" }
 
-// checkFlags applies the refusals to the arguments for go test. The last
-// use of a flag counts.
-func checkFlags(mode string, c config) error {
-	flags, stray := parseTestFlags(c.goTest)
+// goFlags returns the flags in GOFLAGS that go test applies. The last use
+// of a flag counts, and an empty value is the default.
+func goFlags(ctx context.Context) (map[string]string, error) {
+	env, err := gosource.Build{Context: ctx}.GOFLAGS()
+	if ctx.Err() != nil {
+		return nil, errInterrupted
+	}
+	flags := map[string]string{}
+	for _, arg := range env {
+		parsed, _ := parseTestFlags([]string{arg}) // go test reports the rest
+		for _, f := range parsed {
+			flags[f.name] = f.value
+			if f.value == "" {
+				delete(flags, f.name)
+			}
+		}
+	}
+	return flags, err
+}
+
+// checkFlags applies the refusals to the flags in GOFLAGS and to the
+// arguments for go test, which override those.
+func checkFlags(mode string, c config, env map[string]string) error {
+	given, stray := parseTestFlags(c.goTest)
 	if stray != "" {
 		return usageError("schedtest %s: unexpected %q after --; name the package before -- and put arguments for the tests after -args", mode, stray)
 	}
 	last := map[string]string{}
-	for _, f := range flags {
+	for _, f := range given {
 		last[f.name] = f.value
 	}
 	for _, r := range refusals {
-		if value, ok := last[r.name]; ok && r.when(mode, c, value) {
-			return usageError("schedtest %s: -%s after -- %s", mode, r.name, r.why)
+		where := "after --"
+		value, ok := last[r.name]
+		if !ok && !slices.Contains([]string{"run", "count", "cpuprofile", "o"}, r.name) {
+			// runTests passes those four itself.
+			where = "in GOFLAGS"
+			value, ok = env[r.name]
+		}
+		if ok && r.when(mode, c, value) {
+			return usageError("schedtest %s: -%s %s %s", mode, r.name, where, r.why)
 		}
 	}
 	return nil
