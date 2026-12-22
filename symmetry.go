@@ -71,7 +71,9 @@ type actorRange struct{ first, count int }
 
 // verifyExchange follows pairs of schedules from the root to check each
 // generating swap independently of first-use pruning. Corresponding
-// states must agree on enabled choices and clock steps. Checks need no
+// states must agree on enabled choices and clock steps. A choice of one
+// of the swapped actors or its slot corresponds to that of the other, and
+// any other choice to the same one. Checks need no
 // comparison because verify calls this only after the exhaustive search
 // passed every reachable state on both sides.
 func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
@@ -121,8 +123,18 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 					if n != k {
 						return nil, swap("enabled choices")
 					}
+					var same []int
+					if x, ok := any(a).(ModelState); ok && n > 1 && m.model != nil && m.model.indexed != nil {
+						if same = m.model.swapVariants(x, any(b).(ModelState), i, j, left); same == nil {
+							return nil, swap("enabled choices")
+						}
+					}
 					for v := range n {
-						stack = append(stack, pair{m.Resume(a, Choice{Actor: i, Label: l, Variant: v}), m.Resume(b, Choice{Actor: j, Label: r, Variant: v})})
+						w := v
+						if same != nil {
+							w = same[v]
+						}
+						stack = append(stack, pair{m.Resume(a, Choice{Actor: i, Label: l, Variant: v}), m.Resume(b, Choice{Actor: j, Label: r, Variant: w})})
 					}
 				}
 				if m.Delay != nil {

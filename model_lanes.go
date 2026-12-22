@@ -393,6 +393,85 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 	m.bindSymmetricWalk(p.laneWalk)
 }
 
+// variantID tells what one variant of a suspended operation does, apart from
+// the order in which the variants are listed.
+type variantID struct {
+	number int // of a choice, or of the case in a channel operation
+	lane   int // that the choice selects, or -1
+	peer   int // the actor that a Signal wakes or a channel operation meets, or -1
+	other  int // the case of the peer
+}
+
+// variantIDs identifies the variants that actor id offers.
+func (s *image) variantIDs(id int) []variantID {
+	var out []variantID
+	t := &s.actors[id]
+	_, n := s.offer(id)
+	switch {
+	case t.variants == communication:
+		for _, r := range s.parked(t).transfers(nil) {
+			v := variantID{number: r.op.index, lane: -1, peer: -1, other: r.other.index}
+			for i := range s.actors {
+				if r.peer == &s.actors[i] {
+					v.peer = i
+				}
+			}
+			out = append(out, v)
+		}
+	case t.signal != 0:
+		for i := range s.actors {
+			if s.actors[i].cond == t.signal {
+				out = append(out, variantID{lane: -1, peer: i})
+			}
+		}
+	default:
+		f := t.top()
+		call, _ := f.code[f.pc].(*ssa.Call)
+		role := s.indexed.roles[f.fn][f.slots[call]]
+		lane := call != nil && role != nil && role.choice && n == s.indexed.n
+		for i := range n {
+			v := variantID{number: i, lane: -1, peer: -1}
+			if lane {
+				v.lane = i
+			}
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// swapVariants gives for each variant of actor i in state a the one of actor j in
+// state b that does the same after actors left and left+1 trade places. It
+// returns nil if there is none.
+func (p *program) swapVariants(a, b ModelState, i, j, left int) []int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	swap := func(x, left int) int {
+		switch x {
+		case left:
+			return left + 1
+		case left + 1:
+			return left
+		}
+		return x
+	}
+	to := p.view(b).variantIDs(j)
+	var out []int
+	for _, v := range p.view(a).variantIDs(i) {
+		v.peer = swap(v.peer, left)
+		if v.lane >= 0 {
+			v.lane = swap(v.lane, left-p.indexed.first)
+			v.number = v.lane
+		}
+		w := slices.Index(to, v)
+		if w < 0 {
+			return nil
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
 // laneWalk keeps runnable images on the recursion path and interns sorted keys
 // separately so back edges preserve actor numbering.
 func (p *program) laneWalk() Machine[ModelState] {

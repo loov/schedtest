@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -203,6 +204,140 @@ func TestVerifyOtherLane(t *testing.T) {
 	for _, o := range []Options{{Verify: true}, {Verify: true, Symmetry: true}} {
 		if _, err := m.Explore(o); err != nil {
 			t.Errorf("%+v: %v", o, err)
+		}
+	}
+}
+
+// choosing describes a scenario in which another actor picks a worker or its slot.
+// Every worker keeps the number of its turn.
+type choosing = struct {
+	Kind    string
+	Workers int
+}
+
+func choose(s *Scenario, c choosing) {
+	kind, workers := c.Kind, c.Workers
+	var mu sync.Mutex
+	all, next := sync.NewCond(&mu), sync.NewCond(&mu)
+	queue := make(chan int)
+	slots := make([]struct{ turn, picked int }, workers)
+	waiting, turns := 0, 0
+	s.Go("other", func(a *Actor) {
+		switch kind {
+		case "choose":
+			k := a.Choose("slot", len(slots))
+			slots[k].picked = 1
+		case "lock":
+			k := a.Choose("slot", len(slots))
+			mu.Lock()
+			slots[k].picked = 1
+			mu.Unlock()
+		case "signal":
+			mu.Lock()
+			for waiting < workers {
+				all.Wait()
+			}
+			mu.Unlock()
+			next.Signal()
+		case "channel":
+			for range workers {
+				<-queue
+			}
+		}
+	})
+	for id := range workers {
+		s.Go("worker", func(a *Actor) {
+			if kind == "channel" {
+				queue <- 1
+			}
+			mu.Lock()
+			if kind == "signal" {
+				waiting++
+				all.Signal()
+				next.Wait()
+			}
+			turns++
+			slots[id].turn = turns
+			next.Signal()
+			mu.Unlock()
+		})
+	}
+	Lanes(s, 1, slots)
+}
+
+// TestVerifyLaneChoice checks verification of programs that choose a slot or a
+// waiting worker. After two workers traded places, the choice of one of them
+// corresponds to that of the other.
+func TestVerifyLaneChoice(t *testing.T) {
+	for _, c := range []choosing{{"choose", 2}, {"choose", 3}, {"lock", 2}, {"signal", 2}, {"channel", 2}} {
+		m, err := CompileCase(c, choose)
+		if err != nil {
+			t.Fatal(c, err)
+		}
+		full, err := m.Explore(Options{})
+		if err != nil {
+			t.Fatal(c, err)
+		}
+		got, err := m.Explore(Options{Symmetry: true, Verify: true})
+		if err != nil || got.States >= full.States {
+			t.Errorf("%v: %d of %d states, %v", c, got.States, full.States, err)
+		}
+	}
+}
+
+// TestVerifySwaps checks which final states Verify takes for the same one. They
+// have to hold the same slots in another order. A search that merged others,
+// such as those that differ in whether the picked worker ran first, has to fail.
+func TestVerifySwaps(t *testing.T) {
+	for _, kind := range []string{"choose", "lock", "signal", "channel"} {
+		m, err := CompileCase(choosing{kind, 3}, choose)
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		var final []ModelState
+		probe := m
+		probe.Terminal = func(s ModelState) error {
+			final = append(final, s)
+			return m.Terminal(s)
+		}
+		if _, err := probe.Explore(Options{}); err != nil {
+			t.Fatal(kind, err)
+		}
+		classes, err := m.verifyExchange()
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		slots := func(s ModelState) [3][2]int64 {
+			var out [3][2]int64
+			for i := range out {
+				at := m.model.indexed.columns[0].base + 2*int64(i)
+				out[i] = [2]int64{m.model.view(s).load(at), m.model.view(s).load(at + 1)}
+			}
+			slices.SortFunc(out[:], func(a, b [2]int64) int { return slices.Compare(a[:], b[:]) })
+			return out
+		}
+		same, different := 0, 0
+		for i, a := range final {
+			for _, b := range final[:i] {
+				x, y := a, b
+				if v, ok := classes[a]; ok {
+					x = v
+				}
+				if v, ok := classes[b]; ok {
+					y = v
+				}
+				if (x == y) != (slots(a) == slots(b)) {
+					t.Fatalf("%s: states with the slots %v and %v count as the same: %v", kind, slots(a), slots(b), x == y)
+				}
+				if x == y {
+					same++
+				} else {
+					different++
+				}
+			}
+		}
+		if same == 0 || (kind == "choose" || kind == "lock") && different == 0 {
+			t.Errorf("%s: %d pairs of equal states and %d of others", kind, same, different)
 		}
 	}
 }

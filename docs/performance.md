@@ -196,7 +196,9 @@ workers and for the uses of the index described above.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
-compare reachable states independently of the sorted key.
+compare reachable states independently of the sorted key. After a swap
+the choice of one of the two workers, or of its slot, corresponds to the
+choice of the other.
 
 ## Speed and memory
 
