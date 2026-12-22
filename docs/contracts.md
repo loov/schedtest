@@ -72,7 +72,17 @@ result.
   function returns. Each `RLock` of one mutex needs its own `RUnlock`.
 - The variables and fields in `q.mu` say which mutex it is. After an
   assignment to one of them, such as `q = q.next`, the same words mean
-  another mutex, and the lock taken before stays held.
+  another mutex, and the lock taken before stays held. After `next := q`
+  under the lock, `next.mu` means that mutex too.
+- A call can change a field too. In `l.cur.mu`, that is every call that
+  leads to an assignment to `cur` in the package. A call of a function
+  value or an interface method counts as one that can run any code of
+  the package. A function of another package counts as one too, unless
+  it gets only numbers, bools and strings. Other actors can change `cur`
+  during a channel operation, a `Wait`, or after an unlock of a lock
+  taken before `l.cur.mu`. Building a `list{cur: q}` assigns nothing.
+- A call in the expression, such as `s.shard(key).mu`, counts as
+  returning the same value for the same arguments.
 - A type of the program with the methods of `sync.Locker` counts as a
   mutex. A method of another name or signature that takes a lock does
   not, see the [plan](#plan).
@@ -94,10 +104,11 @@ condition can go either way.
 `old` is also a load error when nothing tells which lock an unlock
 releases and the value depends on it. That happens for `r := q;
 q.mu.Lock(); r.mu.Unlock()`, which releases the lock by another name, and
-for an unlock after an assignment to `q`. An unlock of a mutex that a path
-does not hold by that name leaves the other locks of that path alone
-only when another path holds the mutex by that name at the unlock, as
-when two `if` statements test the same condition.
+for an unlock after an assignment to `q`. A pointer, an interface and an
+element of a slice can each be a mutex that has another name. An unlock of
+a mutex that a path does not hold by that name leaves the other locks of
+that path alone only when another path holds the mutex by that name at the
+unlock, as when two `if` statements test the same condition.
 
 The analysis does not follow function literals or method values such as
 `q.mu.Unlock`. When one that contains a lock or unlock call can run before

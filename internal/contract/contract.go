@@ -118,6 +118,10 @@ type Rewriter struct {
 	files []*ast.File    // the files of that check
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded [][]*types.Var
+	// decls holds the functions with a body by the position of their name,
+	// see declaration, and written what they write, see packageWrites.
+	decls   map[token.Pos]*ast.FuncDecl
+	written []cell
 	count   int             // generated functions so far, for unique names
 	olds    int             // saved old values so far, for unique names
 	stubbed map[string]bool // stubs already added to a file
