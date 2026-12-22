@@ -195,46 +195,14 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 	}
 	s := newLockFlow(c, p, pos)
 
-	type visit struct {
-		block *cfg.Block
-		held  []taken
-	}
+	// The first walk finds the names that each unlock can release, the
+	// second one walks with them.
 	var ends [][]taken
-	seen := map[string]bool{}
-	work := []visit{{p.flow.Blocks[0], nil}}
-	for len(work) > 0 {
-		v := work[len(work)-1]
-		work = work[:len(work)-1]
-		key := fmt.Sprint(v.block.Index, heldKey(v.held))
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		if len(seen) > maxLockPaths {
+	for range 2 {
+		s.known, s.reach = s.reach, map[ast.Node]map[string]bool{}
+		var ok bool
+		if ends, ok = s.walk(p); !ok {
 			return fail("depends on too many paths through the locks of this function")
-		}
-		states := [][]taken{v.held}
-		if loop := v.block.Stmt; c.waitLoop(v.block) != nil {
-			states = s.wait(states, loop, s.stmts[loop])
-		}
-		if loop, ok := v.block.Stmt.(*ast.RangeStmt); ok && v.block.Kind == cfg.KindRangeBody {
-			// The loop can range over a function.
-			s.run(loop.X, false, func(sel *ast.SelectorExpr, _ bool) { states = s.apply(states, sel, false) })
-			s.assign(states, []ast.Expr{loop.Key, loop.Value})
-		}
-		for _, n := range v.block.Nodes {
-			if n == p.mark {
-				ends = append(ends, states...)
-				continue
-			}
-			states = s.step(states, n)
-			slices.SortFunc(states, func(a, b []taken) int { return strings.Compare(heldKey(a), heldKey(b)) })
-			states = slices.CompactFunc(states, func(a, b []taken) bool { return heldKey(a) == heldKey(b) })
-		}
-		for _, next := range v.block.Succs {
-			for _, held := range states {
-				work = append(work, visit{next, held})
-			}
 		}
 	}
 
@@ -275,6 +243,55 @@ func (c *Rewriter) heldLock(p place, pos token.Pos) (ast.Stmt, error) {
 	return first.save, nil
 }
 
+// walk follows every path through the flow graph of p and returns the
+// locks held at the assert on each of them. It reports false when there
+// are too many paths to follow.
+func (s *lockFlow) walk(p place) ([][]taken, bool) {
+	type visit struct {
+		block *cfg.Block
+		held  []taken
+	}
+	var ends [][]taken
+	seen := map[string]bool{}
+	work := []visit{{p.flow.Blocks[0], nil}}
+	for len(work) > 0 {
+		v := work[len(work)-1]
+		work = work[:len(work)-1]
+		key := fmt.Sprint(v.block.Index, heldKey(v.held))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if len(seen) > maxLockPaths {
+			return nil, false
+		}
+		states := [][]taken{v.held}
+		if loop := v.block.Stmt; s.waitLoop(v.block) != nil {
+			states = s.wait(states, loop, s.stmts[loop])
+		}
+		if loop, ok := v.block.Stmt.(*ast.RangeStmt); ok && v.block.Kind == cfg.KindRangeBody {
+			// The loop can range over a function.
+			s.run(loop.X, false, func(sel *ast.SelectorExpr, _ bool) { states = s.apply(states, sel, false) })
+			s.assign(states, []ast.Expr{loop.Key, loop.Value})
+		}
+		for _, n := range v.block.Nodes {
+			if n == p.mark {
+				ends = append(ends, states...)
+				continue
+			}
+			states = s.step(states, n)
+			slices.SortFunc(states, func(a, b []taken) int { return strings.Compare(heldKey(a), heldKey(b)) })
+			states = slices.CompactFunc(states, func(a, b []taken) bool { return heldKey(a) == heldKey(b) })
+		}
+		for _, next := range v.block.Succs {
+			for _, held := range states {
+				work = append(work, visit{next, held})
+			}
+		}
+	}
+	return ends, true
+}
+
 // lockFlow applies statements to the locks that a path holds, the most
 // recent one last.
 type lockFlow struct {
@@ -287,15 +304,17 @@ type lockFlow struct {
 	// idle holds the Waits of the loops that only wait. The end of the
 	// loop stands for them.
 	idle map[ast.Node]bool
-	// locked holds the names of the mutexes that the function takes itself.
-	locked map[string]bool
+	// reach maps each unlock to the names of the locks that a path holds
+	// when it gets there. known is reach of the walk before, or nil in the
+	// first walk.
+	reach, known map[ast.Node]map[string]bool
 	// captured holds the variables that a function literal assigns, which
 	// can change whenever something calls it.
 	captured map[token.Pos]bool
 }
 
 func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
-	s := &lockFlow{newFuncs(c, p.fn.Body), map[ast.Node]ast.Stmt{}, map[ast.Stmt][]ast.Stmt{}, map[ast.Node]bool{}, map[string]bool{}, map[token.Pos]bool{}}
+	s := &lockFlow{newFuncs(c, p.fn.Body), map[ast.Node]ast.Stmt{}, map[ast.Stmt][]ast.Stmt{}, map[ast.Node]bool{}, nil, nil, map[token.Pos]bool{}}
 	for _, list := range p.lists {
 		for _, stmt := range *list {
 			if stmt.End() > pos {
@@ -318,15 +337,6 @@ func newLockFlow(c *Rewriter, p place, pos token.Pos) *lockFlow {
 		if lit, ok := n.(*ast.FuncLit); ok && (p.body.Pos() < lit.Pos() || lit.End() < p.body.End()) {
 			for _, x := range s.assigned(lit.Body) {
 				s.captured[s.variable(x)] = true
-			}
-		}
-		return true
-	})
-	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok {
-			switch c.lockMethod(sel) {
-			case "Lock", "RLock", "TryLock", "TryRLock":
-				s.locked[s.mutex(sel).name] = true
 			}
 		}
 		return true
@@ -461,6 +471,14 @@ func take(held []taken, t taken) []taken {
 // of a mutex that the function does not hold by that name can release a lock
 // of the caller, or one that the function holds by another name.
 func (s *lockFlow) release(held []taken, sel ast.Node, mutex lock) []taken {
+	names := s.reach[sel]
+	if names == nil {
+		names = map[string]bool{}
+		s.reach[sel] = names
+	}
+	for _, t := range held {
+		names[t.name] = true
+	}
 	for i, t := range slices.Backward(held) {
 		if t.name != "" && t.name == mutex.name {
 			return slices.Delete(slices.Clone(held), i, i+1)
@@ -468,9 +486,15 @@ func (s *lockFlow) release(held []taken, sel ast.Node, mutex lock) []taken {
 	}
 	var out []taken
 	for _, t := range held {
-		// An unlock can belong to the lock of that name on another path.
-		if (t.name == "" || mutex.name == "" || !s.locked[mutex.name]) && (t.last == mutex.last || t.pointer || mutex.pointer) {
-			t = taken{lock: lock{pointer: true}, at: sel, why: fmt.Sprintf("nothing tells which lock the unlock at %s releases", s.fs.Position(sel.Pos()))}
+		// An unlock can belong to the lock of that name that another path
+		// holds there, as when two ifs test one condition.
+		other := s.known == nil || s.known[sel][mutex.name]
+		if (t.name == "" || mutex.name == "" || !other) && (t.last == mutex.last || t.pointer || mutex.pointer) {
+			why := t.why // a lock that was uncertain before keeps its reason
+			if why == "" {
+				why = fmt.Sprintf("nothing tells which lock the unlock at %s releases", s.fs.Position(sel.Pos()))
+			}
+			t = taken{lock: lock{pointer: true}, at: sel, why: why}
 		}
 		out = push(out, t)
 	}

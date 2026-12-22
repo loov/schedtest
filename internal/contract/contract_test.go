@@ -450,6 +450,79 @@ func f(q, to *queue) {
 	//schedtest:assert q.n == old(q.n)+1
 	q.mu.Unlock()
 }`},
+	{name: "released by another name also locked", want: "nothing tells which lock the unlock at p.go:30:2 releases", code: `
+func f(q *queue, cond bool) {
+	r := q
+	if cond {
+		r.mu.Lock()
+		r.n++
+		r.mu.Unlock()
+	}
+	q.mu.Lock()
+	q.n++
+	r.mu.Unlock()
+	q.n++
+	//schedtest:assert q.n == old(q.n)+2
+}`},
+	{name: "released by a parameter also locked", want: "nothing tells which lock", code: `
+func f(q, r *queue, cond bool) {
+	if cond {
+		r.mu.Lock()
+		r.mu.Unlock()
+	}
+	q.mu.Lock()
+	r.mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "released by a field copy also locked", want: "nothing tells which lock", code: `
+type holder struct{ q *queue }
+
+func f(q *queue, cond bool) {
+	h := holder{q}
+	if cond {
+		h.q.mu.Lock()
+		h.q.mu.Unlock()
+	}
+	q.mu.Lock()
+	h.q.mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "conditionally released by another name also locked", want: "nothing tells which lock", code: `
+func f(q *queue, cond bool) {
+	r := q
+	if cond {
+		r.mu.Lock()
+		r.mu.Unlock()
+	}
+	q.mu.Lock()
+	if cond {
+		r.mu.Unlock()
+	}
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "released by another name in a loop", want: "nothing tells which lock", code: `
+func f(q *queue, n int) {
+	r := q
+	for range n {
+		r.mu.Lock()
+		r.mu.Unlock()
+	}
+	q.mu.Lock()
+	r.mu.Unlock()
+	//schedtest:assert q.n == old(q.n)
+}`},
+	{name: "deferred release by another name also locked", code: `
+func f(q *queue, cond bool) {
+	r := q
+	if cond {
+		r.mu.Lock()
+		r.mu.Unlock()
+	}
+	q.mu.Lock() // saved
+	defer r.mu.Unlock()
+	q.n++
+	//schedtest:assert q.n == old(q.n)+1
+}`},
 	{name: "earlier conditional lock", code: `
 func f(q *queue) { // saved
 	if q.n > 0 {
