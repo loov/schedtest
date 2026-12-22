@@ -1414,6 +1414,7 @@ func (c *laneScan) namesLanes(addrs []int64) bool {
 func (b *laneBody) slice(x *ssa.Slice) *laneFact {
 	coll := b.value(x.X)
 	base, n := b.elements(x.X)
+	b.indexed.reslices = b.indexed.reslices || b.extends(x)
 	index := false
 	bounds := [3][]int64{}
 	known := base != nil
@@ -1472,6 +1473,24 @@ func (b *laneBody) slice(x *ssa.Slice) *laneFact {
 		return b.clean
 	}
 	return b.fact(laneFact{vals: heads})
+}
+
+// extends reports whether code can take more elements than a slice from setup
+// has, up to its capacity.
+func (b *laneBody) extends(x *ssa.Slice) bool {
+	_, list := x.X.Type().Underlying().(*types.Slice)
+	coll := b.value(x.X)
+	if !list || x.High == nil || coll.null || coll.object != nil {
+		return false
+	}
+	_, n := b.elements(x.X)
+	high := b.value(x.High).vals
+	for i := range high {
+		if high[i] > 0 && (n == nil || high[i] > n[i]) {
+			return true
+		}
+	}
+	return high == nil
 }
 
 func (b *laneBody) binOp(x *ssa.BinOp) *laneFact {
