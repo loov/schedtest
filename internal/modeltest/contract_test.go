@@ -652,7 +652,7 @@ func TestEnsuresGuardedForms(t *testing.T) {
 		// Each method of a generic type sees its own copy of the fields.
 		{"type cell[T comparable] struct {\n\tmu sync.Mutex\n\tv T\n}\nfunc (c *cell[T]) set(v T) {\n\tc.v = v\n}\n" +
 			slashes + "schedtest:ensures c.v == c.v\nfunc (c *cell[U]) get() {\n\tc.mu.Lock()\n\tc.mu.Unlock()\n}\n", "ensures reads c.v after get"},
-		{meter + slashes + "schedtest:ensures m.missing\n" + inc, "ensures: m.missing undefined"},
+		{meter + slashes + "schedtest:ensures m.missing\n" + inc, "m.missing undefined"},
 	})
 }
 

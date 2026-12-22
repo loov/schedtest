@@ -1,14 +1,10 @@
 package contract
 
 import (
-	"errors"
 	"fmt"
 	"go/ast"
-	"go/parser"
 	"go/types"
 	"slices"
-
-	"github.com/loov/schedtest/internal/gosource"
 )
 
 // unguarded rejects an ensures of a function that releases a lock when
@@ -16,7 +12,7 @@ import (
 // the release, so another actor may be in the middle of changing the
 // field. A function that never unlocks, such as a helper whose caller
 // holds the lock, keeps it held across the check.
-func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
+func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed) error {
 	var unlock ast.Node
 	newFuncs(c, fn.Body).unlockCalls(fn.Body, func(sel *ast.SelectorExpr) {
 		if unlock == nil {
@@ -29,22 +25,10 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment) error {
 	if c.guarded == nil {
 		c.guarded = c.guardedFields()
 	}
-	// Type the condition again on its own to learn which fields it reads.
-	_, text, _ := gosource.Directive(cm.Text)
-	expr, err := parser.ParseExpr(c.plain(text, scope{pos: fn.Body.Lbrace, old: true}))
-	if err != nil {
-		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
-	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	if err := types.CheckExpr(c.fs, c.pkg, fn.Body.Lbrace, expr, info); err != nil {
-		if te, ok := errors.AsType[types.Error](err); ok {
-			return fmt.Errorf("%s: ensures: %s", c.fs.Position(cm.Slash), te.Msg)
-		}
-		return fmt.Errorf("%s: ensures: %v", c.fs.Position(cm.Slash), err)
-	}
+	info := t.info
 	var read ast.Expr
 	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
-	ast.Inspect(expr, func(n ast.Node) bool {
+	ast.Inspect(t.checked, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok || part[sel] {
 			return true

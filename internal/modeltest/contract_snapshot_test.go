@@ -16,7 +16,7 @@ type snapshotCase struct{ name, code, do string }
 
 const snapshotDecls = `package snapshotprogram
 
-import "sync"
+import ("sync"; "sync/atomic"; "time")
 import "github.com/loov/schedtest"
 
 // Setup is on the line that it has in the file.
@@ -33,11 +33,14 @@ type counter struct {
 	pos  point
 	all  []int
 	ch   chan int
+	wait time.Duration
+	at   atomic.Int32
+	ages map[string]int
 }
 type point struct{ x, y int }
 
 func newCounter() *counter {
-	c := &counter{n: 1, pos: point{1, 2}, all: []int{1, 2, 3}, ch: make(chan int, 1)}
+	c := &counter{n: 1, pos: point{1, 2}, all: []int{1, 2, 3}, ch: make(chan int, 1), wait: time.Second, ages: map[string]int{"a": 1}}
 	c.cond = sync.NewCond(&c.mu)
 	return c
 }
@@ -102,6 +105,36 @@ func f(c *counter) {
 		c.n++
 		//schedtest:assert x == y
 	}
+}`, "f(newCounter())"},
+	{"type of another package", `
+func f(c *counter) {
+	x := c.wait
+	//schedtest:snapshot y = c.wait
+	//schedtest:snapshot whole = int(c.wait / time.Second)
+	c.wait++
+	//schedtest:assert x == y && y == time.Second && whole == 1
+}`, "f(newCounter())"},
+	{"atomic", `
+func f(c *counter) {
+	x := c.at.Load()
+	//schedtest:snapshot y = c.at.Load()
+	c.at.Add(1)
+	//schedtest:assert x == y && y == 0
+}`, "f(newCounter())"},
+	{"literal of a struct", `
+func f(c *counter) {
+	x := point{c.n, 2}
+	//schedtest:snapshot y = point{c.n, 2}
+	c.n++
+	//schedtest:assert x == y && y == point{1, 2}
+}`, "f(newCounter())"},
+	{"map", `
+func f(c *counter) {
+	x := c.ages["a"]
+	//schedtest:snapshot y = c.ages["a"]
+	//schedtest:snapshot size = len(c.ages)
+	delete(c.ages, "a")
+	//schedtest:assert x == y && y == 1 && size == 1 && len(c.ages) == 0
 }`, "f(newCounter())"},
 	{"twice", `
 func f(c *counter) {
@@ -479,7 +512,7 @@ func TestSnapshotFailures(t *testing.T) {
 		{"old in a snapshot", `func f(c *counter) {
 	//schedtest:snapshot y = old(c.n)
 	//schedtest:assert y == 1
-}`, "program.go:2:27: snapshot: undefined: old"},
+}`, "program.go:2:27: undefined: old"},
 		{"used in ensures", `//schedtest:ensures y == 1
 func f(c *counter) {
 	//schedtest:snapshot y = c.n

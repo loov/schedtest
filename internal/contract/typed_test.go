@@ -1,0 +1,85 @@
+package contract
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestTypes checks expressions whose types the rewrite has to find, in each
+// kind of contract.
+func TestTypes(t *testing.T) {
+	const types = `
+type point struct{ x, y int }
+type world struct {
+	queue
+	d    time.Duration
+	at   atomic.Int32
+	p    point
+	once sync.Once
+}
+type held struct{ point }
+var _ context.Context
+func (held) Held() int { return 1 }
+func pick(q *queue, p point) *sync.Mutex { return &q.mu }
+`
+	code := strings.Replace(decls, `"sync"`, "\"context\"\n\t\"sync\"\n\t\"sync/atomic\"", 1) + types
+	for _, expr := range []string{
+		"w.d < time.Second",
+		"int(w.d/time.Second) == 0",
+		"context.Background().Err() == nil",
+		"w.at.Load() == 0",
+		"w.p == point{1, 2}",
+		"w.p == point{y: 1, x: 2}",
+		"!pick(&w.queue, point{1, 2}).Locked()",
+		"!pick(w.next, point{x: w.rw.Readers(), y: 2}).Locked()",
+		"func(m *sync.Mutex) bool { return !m.Locked() }(&w.mu)",
+		"func(w held) bool { return w.Held() == 1 }(held{})",
+		"w.d == time.Duration(w.rw.Readers()) && !w.once.Done()",
+	} {
+		t.Run(expr, func(t *testing.T) {
+			for _, src := range []string{
+				"//schedtest:requires " + expr + "\nfunc f(w *world) {}\n",
+				"//schedtest:ensures " + expr + "\nfunc f(w *world) {}\n",
+				"//schedtest:ensures old(" + expr + ")\nfunc f(w *world) {}\n",
+				"func f(w *world) {\n//schedtest:assert " + expr + "\n}\n",
+				"func f(w *world) {\n//schedtest:snapshot a = " + expr + "\n//schedtest:assert a\n}\n",
+				"func f(w *world, k int) {\nswitch k {\ncase 1:\nk := 2\n_ = k\n//schedtest:snapshot a = " + expr + "\n//schedtest:assert a && k == 2\n}\n}\n",
+			} {
+				if _, err := rewrite(t, "", code+src); err != nil {
+					t.Errorf("%v\n%s", err, src)
+				}
+			}
+			if _, err := rewrite(t, "", code+"//schedtest:invariant "+expr+"\ntype W struct{ world }\n"); err != nil {
+				t.Errorf("invariant: %v", err)
+			}
+		})
+	}
+}
+
+// TestTypeErrors checks that no error in an expression gets lost, and where the
+// rewrite reports it.
+func TestTypeErrors(t *testing.T) {
+	const f = "func f(q *queue, k int) {\n"
+	for _, tt := range []struct{ name, code, want string }{
+		{"receiver", f + "//schedtest:assert !q.nu.Locked()\n}\n", "p.go:21:23: q.nu undefined"},
+		{"next to a lock state", f + "//schedtest:assert !q.mu.Locked() && q.nu\n}\n", "p.go:21:40: q.nu undefined"},
+		{"wrong type of a lock state", f + "//schedtest:assert q.mu.Locked() == 1\n}\n", "p.go:21:"},
+		{"argument on the way to one", f + "//schedtest:assert func(m *sync.Mutex) bool { return m.Locked() }(q)\n}\n", "p.go:21:"},
+		{"parameter without lock state", f + "//schedtest:assert func(q queue) bool { return q.Locked() }(*q)\n}\n", "q.Locked undefined"},
+		{"parameter that hides a mutex", "func f(m *sync.Mutex) {\n//schedtest:assert func(m int) bool { return m.Held() }(1)\n}\n", "m.Held undefined (type int"},
+		{"requires", "//schedtest:requires q.mu.Free()\nfunc g(q *queue) {}\n", "p.go:20:27: q.mu.Free undefined"},
+		{"invariant", "//schedtest:invariant l.q.mu.Free()\ntype L struct{ q queue }\n", "p.go:20:30: l.q.mu.Free undefined"},
+		{"old of a parameter in the contract", "//schedtest:ensures func(k int) bool { return old(k) == 1 }(2)\nfunc g(k int) {}\n", "p.go:20:51: old: k has no value on entry"},
+		{"old of a variable in the contract", "//schedtest:ensures func() bool { k := 1; return old(k+q.n) == k }()\nfunc g(q *queue) {}\n", "p.go:20:54: old: k has no value on entry"},
+		{"old without a value", "//schedtest:ensures old() == 1\nfunc g(k int) {}\n", "p.go:20:21: old takes one value"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if out, err := rewrite(t, "", decls+tt.code); err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("want %q, got %v\n%s", tt.want, err, out)
+			}
+		})
+	}
+	if _, err := rewrite(t, "", decls+"//schedtest:ensures old(func(k int) int { return k }(k)) == k\nfunc g(k int) {}\n"); err != nil {
+		t.Error("function literal within old:", err)
+	}
+}
