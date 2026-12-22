@@ -161,6 +161,23 @@ hold the index of a worker in code that other actors can run. `laneRole`
 keeps that, and the key pins the lanes that these numbers name. The value of
 a number never decides where it came from.
 
+The scan can be wrong, so `laneChecker` tests its answer during the search. If
+the step from a renamed state always leads to the renamed next state, every
+reachable state is a renamed one that the search visits. A skipped actor needs
+a swap with an explored one that leaves the state as it is. The tests take
+whole states, not the pairs that the search merged, since the search drops one
+state of each pair and never sees the steps that follow from it.
+
+`Explore` starts the test in every mode that merges states. The lane walk
+calls the checker from `Resume`, and `visitTest` wraps `Check` for the
+searches that keep persistent states, which are DPOR, a recorded graph and
+all searches of a `Group`. `untestable` refuses a compiled machine whose
+callbacks changed. `sampleSymmetry` runs after the search of a machine that
+the interpreter did not build. `Verify` and the `crosscheck` build tag set
+`untested`, because they compare the merged states themselves and a second
+search would hide what they look for. `TestSymmetryModes` fails for a new
+option, reduction or callback until it knows about it.
+
 Each worker in an indexed symmetry search keeps runnable snapshots
 along its current path. Workers share the visited index and transition
 cache. They serialize access to interned program data, so adding workers
