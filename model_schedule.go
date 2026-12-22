@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"strings"
@@ -43,6 +44,10 @@ func (s *image) expire() {
 			continue
 		}
 		tm.due = 0
+		if tm.callback == nilFunc {
+			s.failure = "go of nil func value"
+			return
+		}
 		slots := s.actors[len(s.actors)-callbackSlots:]
 		index := slices.IndexFunc(slots, func(t thread) bool { return len(t.frames) == 0 })
 		if index < 0 {
@@ -142,10 +147,7 @@ func (v *Executor) clock(name string, args []int64) int64 {
 		if v.check {
 			panic("timer in " + v.readOnly())
 		}
-		if args[1] == 0 {
-			panic("nil timer callback")
-		}
-		return v.newTimer(timer{callback: args[1], due: v.deadline(args[0])})
+		return v.newTimer(timer{callback: cmp.Or(args[1], nilFunc), due: v.deadline(args[0])})
 	case "time.Timer.Stop", "time.Timer.Reset", "time.Ticker.Stop", "time.Ticker.Reset":
 		if v.check {
 			panic("timer in " + v.readOnly())
