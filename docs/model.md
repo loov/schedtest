@@ -107,10 +107,12 @@ with `SharedMemory`, which the race detector otherwise covers.
 
 Some combinations still run as one step. A `ctx.Err()`, `context.Cause`,
 `len(ch)` or `s.Waiters` reads its value in the same step as the
-operation before it, and so does a contract. The same goes for calls
-that read the clock, which include those that start a timer or derive a
-context with a deadline. An `Unlock` that only `s.Can` could observe
-gets no switch point.
+operation before it. The same goes for calls that read the clock, which
+include those that start a timer or derive a context with a deadline. An
+`Unlock` that only `s.Can` could observe gets no switch point. A contract
+gets one after an act if it [may run an atomic
+operation](contracts.md#evaluation), and otherwise runs in the step of
+the operation before it.
 
 Use `ModelConfig{SharedMemory: true}` to also stop before ordinary loads
 and stores on the modeled heap. For example, two increments can both

@@ -51,9 +51,10 @@ type snapshotProgram struct {
 	shared        bool // with SharedMemory
 	counter       string
 	// stops puts a switch point before each directive, where plain code has
-	// one for reading a field or an atomic.
+	// one for reading a field.
 	stops bool
 	acts  bool // the program has an operation that a read before it can split
+	guard bool // the program adds only while it holds mu
 	count int
 }
 
@@ -92,6 +93,14 @@ func (g *snapshotProgram) check(names []string) {
 	}))
 }
 
+func (g *snapshotProgram) add(held bool) {
+	if g.guard && !held {
+		g.both("w.mu.Lock()\nADD\nw.mu.Unlock()")
+	} else {
+		g.both("ADD")
+	}
+}
+
 // block writes statements. names are the snapshots in scope, and held says
 // that the program holds mu.
 func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
@@ -107,7 +116,7 @@ func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
 			}
 			names = append(names, g.snapshot(x))
 		case k < 9:
-			g.both("ADD")
+			g.add(held)
 		case k < 12 && len(names) > 0:
 			g.check(names)
 		case k > 20:
@@ -119,11 +128,11 @@ func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
 			g.both("w.mu.Lock()")
 			names = append(names, g.snapshot("N"))
 			g.both("w.mu.Unlock()")
-			g.check(names)
+			g.assert(names[len(names)-1] + " == N")
 		case k == 12:
 			g.both("w.pause.Lock()\nw.pause.Unlock()")
 		case depth > 1:
-			g.both("ADD")
+			g.add(held)
 		case k == 13 && !held:
 			g.both("w.mu.Lock()")
 			inner(true)
@@ -158,7 +167,11 @@ func (g *snapshotProgram) block(size, depth int, names []string, held bool) {
 			inner(held)
 			g.both("}")
 		default:
-			g.both("w.other.Lock()\nADD\nw.other.Unlock()")
+			if g.guard && !held {
+				g.add(held) // mu inside other could deadlock
+			} else {
+				g.both("w.other.Lock()\nADD\nw.other.Unlock()")
+			}
 		}
 	}
 	// Go wants a use of each variable.
@@ -197,19 +210,22 @@ func choose[T any](r *rand.Rand, list []T) T { return list[r.IntN(len(list))] }
 // ones with plain variables. Both visit as many states in every mode, and
 // both fail or neither does.
 //
-// Plain code has a switch point before it reads an atomic, or a field with
-// SharedMemory, and a directive has none. So those programs get one before
-// each directive and only have to fail alike. Without it a directive can miss
-// a failure, but not find one that the plain program does not have. There the
-// full search is what the other modes have to agree with. An assert is no act
-// as a plain read is, so when that can split a step, states differ too.
+// With SharedMemory, plain code has a switch point before it reads a field, and
+// a directive has none. So those programs get one before each directive and
+// only have to fail alike. Without it a directive can miss a failure, but not
+// find one that the plain program does not have. There the full search is what
+// the other modes have to agree with.
+//
+// Plain code also has a switch point before it reads an atomic. A directive has
+// it only where the step has done something before, and an assert is no act as
+// a plain read is. So the directives take fewer steps then, but fail alike.
 func TestSnapshotRandom(t *testing.T) {
 	modes := []struct {
 		counter       string
 		shared, stops bool
 	}{
 		{"field", false, false}, {"field", true, false}, {"field", true, true}, {"length", true, false}, {"length", false, false}, {"length", false, false},
-		{"atomic", false, false}, {"atomic", false, true},
+		{"atomic", false, false}, {"atomic", true, false},
 	}
 	for part := range 8 {
 		t.Run(fmt.Sprint(part), func(t *testing.T) {
@@ -217,7 +233,7 @@ func TestSnapshotRandom(t *testing.T) {
 			failed, passed := 0, 0
 			for i, mode := range modes {
 				seed := len(modes)*part + i
-				g := &snapshotProgram{rand: rand.New(rand.NewPCG(uint64(seed), 7)), counter: mode.counter, shared: mode.shared, stops: mode.stops}
+				g := &snapshotProgram{rand: rand.New(rand.NewPCG(uint64(seed), 7)), counter: mode.counter, shared: mode.shared, stops: mode.stops, guard: mode.counter == "atomic"}
 				group := (part+i)%2 == 0
 				steps := g.counter == "atomic" || g.counter == "field" && g.shared // each plain access is one
 				size := 5
@@ -233,9 +249,12 @@ func TestSnapshotRandom(t *testing.T) {
 				if err != nil {
 					t.Fatalf("%v\n%s", err, g.marked.String())
 				}
-				_, plainErr := plain.Explore(schedtest.Options{})
-				_, fullErr := marked.Explore(schedtest.Options{})
-				if found, want := snapshotOutcome(fullErr), snapshotOutcome(plainErr); found != want && (g.stops || !steps || found != "passes") {
+				more, plainErr := plain.Explore(schedtest.Options{})
+				less, fullErr := marked.Explore(schedtest.Options{})
+				if g.counter != "field" && plainErr == nil && less.States > more.States {
+					t.Errorf("seed %d %+v: directives visit %d states, plain variables %d\n%s", seed, mode, less.States, more.States, g.marked.String())
+				}
+				if found, want := snapshotOutcome(fullErr), snapshotOutcome(plainErr); found != want && (g.stops || g.counter != "field" || !g.shared || found != "passes") {
 					t.Errorf("seed %d %+v: got %v, want %v\n%s", seed, mode, fullErr, plainErr, g.marked.String())
 				}
 				for _, opts := range []schedtest.Options{
