@@ -1,6 +1,7 @@
 package compiler
 
 import (
+	"go/version"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -194,6 +195,23 @@ func TestCgoConstraint(t *testing.T) {
 	if !strings.Contains(string(code), "//go:build cgo\n") {
 		t.Fatalf("output lacks the cgo constraint:\n%s", code)
 	}
+}
+
+// TestOldestGo checks that oldestGo is the language version of go.mod.
+func TestOldestGo(t *testing.T) {
+	data, err := os.ReadFile("../../go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for line := range strings.Lines(string(data)) {
+		if v, ok := strings.CutPrefix(strings.TrimSpace(line), "go "); ok {
+			if got := version.Lang("go" + v); got != oldestGo {
+				t.Fatalf("go.mod has %s, oldestGo is %s", got, oldestGo)
+			}
+			return
+		}
+	}
+	t.Fatal("go.mod has no go line")
 }
 
 // TestNameTags compares file names with the rules of go/build.
