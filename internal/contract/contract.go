@@ -200,6 +200,9 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 				}
 				orders.WriteString(calls)
 			case "invariant":
+				if local(file, cm) {
+					return nil, fmt.Errorf("%s: invariants of types declared inside a function are not supported", c.fs.Position(cm.Slash))
+				}
 				if !r.attached[cm] {
 					return nil, fmt.Errorf("%s: schedtest:invariant belongs in the doc comment of a type", c.fs.Position(cm.Slash))
 				}
@@ -434,6 +437,29 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	return register, nil
 }
 
+// local reports whether cm is in the doc comment of a type declared inside
+// a function.
+func local(file *ast.File, cm *ast.Comment) bool {
+	found := false
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.File:
+			return true
+		case *ast.DeclStmt:
+			gd := n.Decl.(*ast.GenDecl)
+			for _, spec := range gd.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok {
+					if doc := gosource.TypeDoc(gd, ts); doc != nil && slices.Contains(doc.List, cm) {
+						found = true
+					}
+				}
+			}
+		}
+		return n != nil && n.Pos() <= cm.Slash && cm.Slash < n.End()
+	})
+	return found
+}
+
 // invariant adds a method that checks the invariant directives of a type.
 func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 	doc := gosource.TypeDoc(gd, ts)
@@ -455,6 +481,18 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		r.attached[cm] = true
 		if ts.TypeParams != nil {
 			return fmt.Errorf("%s: invariants of generic types are not supported yet", r.fs.Position(cm.Slash))
+		}
+		// The check is a method, so the type must be one that can have them.
+		if ts.Name.Name == "_" {
+			return fmt.Errorf("%s: an invariant cannot be on _, since no value has that type", r.fs.Position(cm.Slash))
+		}
+		t := r.pkg.Scope().Lookup(ts.Name.Name).Type()
+		if named, ok := types.Unalias(t).(*types.Named); !ok || named.Obj().Pkg() != r.pkg || named.TypeArgs().Len() > 0 {
+			return fmt.Errorf("%s: an invariant cannot be on %s, which stands for %s", r.fs.Position(cm.Slash), ts.Name.Name, types.TypeString(types.Unalias(t), types.RelativeTo(r.pkg)))
+		}
+		switch t.Underlying().(type) {
+		case *types.Pointer, *types.Interface:
+			return fmt.Errorf("%s: an invariant cannot be on a pointer or interface type", r.fs.Position(cm.Slash))
 		}
 		in := scope{ts.Pos(), recv, "(*" + ts.Name.Name + ")(nil)"}
 		stmt, parsed, err := r.check(cm, "invariant", ts.Name.Name, in, nil)
