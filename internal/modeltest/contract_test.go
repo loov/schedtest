@@ -24,8 +24,9 @@ func (q *boundedQueue) put(v int) (n int, ok bool) {
 	if n >= q.limit {
 		return n, false
 	}
+	//schedtest:snapshot before = len(q.items)
 	q.items = append(q.items, v)
-	//schedtest:assert len(q.items) == old(len(q.items))+1
+	//schedtest:assert len(q.items) == before+1
 	return n, true
 }
 
@@ -84,13 +85,13 @@ func TestContractFailures(t *testing.T) {
 				s.Go("a", func(*schedtest.Actor) { q.putBroken(1) })
 				s.Go("b", func(*schedtest.Actor) { q.putBroken(2) })
 			},
-			[]string{"contract_test.go:34: boundedQueue.putBroken ensures ok"},
+			[]string{"contract_test.go:35: boundedQueue.putBroken ensures ok"},
 		},
 		"entry value": {
 			func(s *schedtest.Scenario) {
 				s.Go("a", func(*schedtest.Actor) { clamp(-1) })
 			},
-			[]string{"contract_test.go:47: clamp ensures v >= 0"},
+			[]string{"contract_test.go:48: clamp ensures v >= 0"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -127,10 +128,10 @@ func TestContractLoadErrors(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct{ before, after, want string }{
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v >= \n", "contract_test.go:47:25: ensures: expected operand"},
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures w >= 0\n", "contract_test.go:47:21: undefined: w"},
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:47:21: cannot use v"},
-		{"func clamp(v int) int {\n", "func clamp(v int) int {\n//schedtest:requires v > 0\n", "contract_test.go:49:1: schedtest:requires belongs in the doc comment of a function"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v >= \n", "contract_test.go:48:25: ensures: expected operand"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures w >= 0\n", "contract_test.go:48:21: undefined: w"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:48:21: cannot use v"},
+		{"func clamp(v int) int {\n", "func clamp(v int) int {\n//schedtest:requires v > 0\n", "contract_test.go:50:1: schedtest:requires belongs in the doc comment of a function"},
 		{"func (q *boundedQueue) " + "limitOf()", "func (*boundedQueue) limitOf()", "name the receiver of boundedQueue.limitOf"},
 	} {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
@@ -331,8 +332,9 @@ type tally struct{ n int }
 
 //schedtest:ensures t.n == old(t.n)+d
 func (t *tally) add(d int) {
+	//schedtest:snapshot before = t.n
 	t.n += d
-	//schedtest:assert t.n == old(t.n)+d
+	//schedtest:assert t.n == before+d
 }
 
 //schedtest:ensures t.n == old(t.n)+d
@@ -343,7 +345,7 @@ func (t *tally) addBroken(d int) {
 	}
 }
 
-// TestOld checks old values on entry and at the lock an assert is under.
+// TestOld checks old values on entry.
 func TestOld(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		q := &boundedQueue{limit: 3}
@@ -373,8 +375,9 @@ func TestOld(t *testing.T) {
 //schedtest:requires q != nil
 //schedtest:ensures q == nil || old(q.limit) == q.limit
 func (q *boundedQueue) grow(v int) {
+	//schedtest:snapshot before = len(q.items)
 	q.items = append(q.items, v)
-	//schedtest:assert len(q.items) == old(len(q.items))+1 && old(q.limit) == q.limit
+	//schedtest:assert len(q.items) == before+1
 }
 
 // TestOldAfterRequires checks requires before it saves old values on entry,
@@ -391,17 +394,17 @@ func TestOldAfterRequires(t *testing.T) {
 	}, "")
 }
 
+//schedtest:ensures len(q.items) == 0 || q.items[0] == old(q.items[0])+1
 func (q *boundedQueue) raise() {
 	if len(q.items) > 0 {
 		q.items[0]++
-		//schedtest:assert q.items[0] == old(q.items[0])+1
 	}
 }
 
+//schedtest:ensures len(q.items) == 0 || q.items[0] == old(q.head())+1
 func (q *boundedQueue) raiseSafely() {
 	if len(q.items) > 0 {
 		q.items[0]++
-		//schedtest:assert q.items[0] == old(q.head())+1
 	}
 }
 
@@ -413,8 +416,8 @@ func (q *boundedQueue) head() int {
 	return q.items[0]
 }
 
-// TestOldUnreached saves old values for an assert that the call does not
-// reach.
+// TestOldUnreached saves old values for an ensures that does not look at
+// them.
 func TestOldUnreached(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
 		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).raise() })
@@ -425,15 +428,19 @@ func TestOldUnreached(t *testing.T) {
 	}, "")
 }
 
-// TestOldLoadErrors checks the old values the loader rejects.
+// TestOldLoadErrors checks the old values the loader rejects. Only ensures
+// has old.
 func TestOldLoadErrors(t *testing.T) {
 	src, err := os.ReadFile("contract_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, tt := range []struct{ before, after, want string }{
-		{"//schedtest:requires v >= " + "0\n", "//schedtest:requires old(v) >= 0\n", "old has no meaning here"},
-		{"//schedtest:assert t.n == old(t.n)" + "+d\n", "//schedtest:assert old(t) != nil\n", "old(t) would share memory"},
+		{"//schedtest:requires v >= " + "0\n", "//schedtest:requires old(v) >= 0\n", "undefined: old"},
+		{"//schedtest:assert t.n == before" + "+d\n", "//schedtest:assert t.n == old(t.n)+d\n", "undefined: old"},
+		{"//schedtest:snapshot before = t.n" + "\n", "//schedtest:snapshot before = old(t.n)\n", "undefined: old"},
+		{"//schedtest:ensures t.n == old(t.n)" + "+d\n", "//schedtest:ensures old(t) != nil\n", "old(t) would share memory"},
+		{"//schedtest:ensures t.n == old(t.n)" + "+d\n", "//schedtest:ensures t.n == old(old(t.n))+d\n", "undefined: old"},
 	} {
 		changed := strings.Replace(string(src), tt.before, tt.after, 1)
 		if changed == string(src) {
@@ -539,6 +546,7 @@ func TestInvariantReceiver(t *testing.T) {
 		{"func z() int { return 1 }\n\n" + slashes + "schedtest:invariant z() == 1\ntype Zcount struct{ n int }\n", ":23: invariant: invalid operation"},
 		{"var z = 1\n\ntype zpos struct{ x, y int }\n\n" + slashes + "schedtest:invariant z.at != (zpos{1, 2})\ntype Zspot struct{ at zpos }\n\nvar _ = z\n", ""},
 		{"var z = 1\n\n" + slashes + "schedtest:invariant z.at >= 0 && z.typo > 0\ntype Ztypo struct{ at int }\n\nvar _ = z\n", ":38: z.typo undefined (type *Ztypo has no field or method typo)"},
+		{slashes + "schedtest:invariant old(o.n) >= 0\ntype Oldie struct{ n int }\n", "undefined: old"},
 		{"var w = 1\n\n" + slashes + "schedtest:invariant !w.mu.Locked() || w.n >= 0\ntype Wcount struct {\n\tmu sync.Mutex\n\tn  int\n}\n", ""},
 	})
 }
@@ -554,6 +562,11 @@ func TestContractLineDirective(t *testing.T) {
 		{slashes + "schedtest:requires v > 0\n" + slashes + "line gen.y:9000\nfunc f(v int) {\n\tw++\n}\n", "gen.y:9001: undefined: w"},
 	})
 }
+
+type turnstile struct{ mu sync.Mutex }
+
+func (t *turnstile) Lock()   { t.mu.Lock() }
+func (t *turnstile) Unlock() { t.mu.Unlock() }
 
 type countdown struct {
 	mu sync.Mutex
@@ -766,8 +779,9 @@ func (b *inbox) add(items int) {
 			b.Unlock()
 			continue
 		}
+		//schedtest:snapshot before = b.n
 		b.n++
-		//schedtest:assert b.n == old(b.n)+1
+		//schedtest:assert b.n == before+1
 		b.cond.Signal()
 		b.Unlock()
 	}
@@ -780,16 +794,18 @@ func (b *inbox) take() {
 	for b.n == 0 {
 		b.cond.Wait()
 	}
+	//schedtest:snapshot before = b.n
 	b.n--
-	//schedtest:assert b.n == old(b.n)-1
+	//schedtest:assert b.n == before-1
 }
 
 // addTwice claims to add one item.
 func (b *inbox) addTwice() {
 	b.Lock()
 	defer b.Unlock()
+	//schedtest:snapshot before = b.n
 	b.n += 2
-	//schedtest:assert b.n == old(b.n)+1
+	//schedtest:assert b.n == before+1
 	b.cond.Signal()
 }
 
@@ -800,13 +816,14 @@ func (b *inbox) takeTwice() {
 	for b.n == 0 {
 		b.cond.Wait()
 	}
+	//schedtest:snapshot before = b.n
 	b.n -= 2
-	//schedtest:assert b.n == old(b.n)-1
+	//schedtest:assert b.n == before-1
 }
 
-// TestOldLocks saves old after a Wait, past an early exit and under an
+// TestSnapshotLocks takes snapshots after a Wait, past an early exit and under an
 // embedded mutex.
-func TestOldLocks(t *testing.T) {
+func TestSnapshotLocks(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
 		var b inbox
 		b.cond = sync.NewCond(&b.Mutex)
@@ -818,13 +835,13 @@ func TestOldLocks(t *testing.T) {
 		b.cond = sync.NewCond(&b.Mutex)
 		s.Go("take", func(*schedtest.Actor) { b.take() })
 		s.Go("add", func(*schedtest.Actor) { b.addTwice() })
-	}, "inbox.addTwice assert b.n == old(b.n)+1")
+	}, "inbox.addTwice assert b.n == before+1")
 	checkRun(t, func(s *schedtest.Scenario) {
 		var b inbox
 		b.cond = sync.NewCond(&b.Mutex)
 		s.Go("take", func(*schedtest.Actor) { b.takeTwice() })
 		s.Go("add", func(*schedtest.Actor) { b.add(2) })
-	}, "inbox.takeTwice assert b.n == old(b.n)-1")
+	}, "inbox.takeTwice assert b.n == before-1")
 }
 
 type ring struct {
@@ -874,8 +891,9 @@ func (r *ring) checkedFirst() int { return r.first() }
 func (r *ring) push(v int) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	//schedtest:snapshot before = r.size()
 	r.items = append(r.items, v)
-	//schedtest:assert r.size() == old(r.size())+1 && r.mu.Held()
+	//schedtest:assert r.size() == before+1 && r.mu.Held()
 }
 
 // drop claims to push. Its helpers have to see the change.
@@ -884,8 +902,9 @@ func (r *ring) push(v int) {
 func (r *ring) drop() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	//schedtest:snapshot before = r.size()
 	r.items = r.items[1:]
-	//schedtest:assert r.size() == old(r.size())+1 && r.mu.Held()
+	//schedtest:assert r.size() == before+1 && r.mu.Held()
 }
 
 //schedtest:requires r.count()
@@ -896,7 +915,8 @@ func (r *ring) countedAfter() {}
 
 func (r *ring) countedInside() {
 	r.size()
-	//schedtest:assert old(r.count())
+	//schedtest:snapshot counted = r.count()
+	//schedtest:assert counted
 }
 
 //schedtest:requires r.notify()
@@ -939,7 +959,7 @@ func TestContractReadOnly(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
 		r := &ring{items: []int{3}}
 		s.Go("a", func(*schedtest.Actor) { r.drop() })
-	}, "ring.drop assert r.size() == old(r.size())+1")
+	}, "ring.drop assert r.size() == before+1")
 	checkRun(t, func(s *schedtest.Scenario) {
 		r := &ring{}
 		s.Go("a", func(*schedtest.Actor) { r.drop() })
@@ -1147,8 +1167,9 @@ type pile[T any] struct {
 func (p *pile[T]) add(v T) (ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	//schedtest:snapshot before = len(p.items)
 	p.items = append(p.items, v)
-	//schedtest:assert len(p.items) == old(len(p.items))+1 && p.mu.Held()
+	//schedtest:assert len(p.items) == before+1 && p.mu.Held()
 	return true
 }
 
@@ -1187,7 +1208,7 @@ func TestContractKinds(t *testing.T) {
 	}, ": requires failed at contract_test.go:")
 	checkRun(t, func(s *schedtest.Scenario) {
 		s.Go("a", func(*schedtest.Actor) { clamp(-1) })
-	}, ": ensures failed at contract_test.go:47: clamp ensures v >= 0")
+	}, ": ensures failed at contract_test.go:48: clamp ensures v >= 0")
 	checkRun(t, func(s *schedtest.Scenario) {
 		q := &boundedQueue{}
 		s.Go("a", func(*schedtest.Actor) { q.take() })
@@ -1203,20 +1224,40 @@ func TestContractKinds(t *testing.T) {
 }
 
 func (q *boundedQueue) firstKept() bool {
-	//schedtest:assert len(q.items) == 0 || q.items[0] == old(q.items[0])
+	//schedtest:snapshot first = q.items[0]
+	//schedtest:assert len(q.items) == 0 || q.items[0] == first
 	return true
 }
 
 //schedtest:requires q.firstKept()
 func (q *boundedQueue) keep() {}
 
-// TestOldNested leaves out the assert of a function that a contract calls,
-// with the value that it saves.
-func TestOldNested(t *testing.T) {
+// TestSnapshotNested leaves out the assert and the snapshot of a function that
+// a contract calls.
+func TestSnapshotNested(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
 		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).keep() })
 	}, "")
 	checkRun(t, func(s *schedtest.Scenario) {
 		s.Go("a", func(*schedtest.Actor) { new(boundedQueue).firstKept() })
 	}, "index out of range [0] with length 0")
+}
+
+// runCase runs the only actor of m to its end or its first failure. picks
+// gives the variant of each named choice, and count the number of variants
+// the choice "case" must have.
+func runCase(t *testing.T, m schedtest.Machine[schedtest.ModelState], picks map[string]int, count int) error {
+	t.Helper()
+	state := m.Initial
+	for m.Check(state) == nil {
+		label, n := m.Offer(state, 0)
+		if n == 0 {
+			break
+		}
+		if label == "case" && n != count {
+			t.Fatalf("%d cases, %d names", n, count)
+		}
+		state = m.Resume(state, schedtest.Choice{Label: label, Variant: picks[label]})
+	}
+	return m.Check(state)
 }

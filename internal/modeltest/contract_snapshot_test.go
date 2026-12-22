@@ -7,14 +7,14 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
-	"github.com/loov/schedtest/internal/modeltest/testdata/oldprogram"
+	"github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram"
 )
 
 // snapshotCase is a program with a function f that saves the value of a
 // snapshot in a plain variable too and compares them with x == y.
 type snapshotCase struct{ name, code, do string }
 
-const snapshotDecls = `package oldprogram
+const snapshotDecls = `package snapshotprogram
 
 import "sync"
 import "github.com/loov/schedtest"
@@ -60,16 +60,48 @@ func f(c *counter, k int) {
 	//schedtest:assert x == y && c.n == y+k
 	c.mu.Unlock()
 }`, "f(newCounter(), 2)"},
-	{"with old", `
+	{"function named old", `
+func old(n int) int { return n + 100 }
+
 func f(c *counter) {
+	x := c.n + 100
+	//schedtest:snapshot y = old(c.n)
 	c.n++
-	c.mu.Lock()
+	//schedtest:assert x == y && old(c.n) == y + 1
+}`, "f(newCounter())"},
+	{"goto", `
+func f(c *counter) {
+again:
 	x := c.n
 	//schedtest:snapshot y = c.n
 	c.n++
-	//schedtest:assert x == y && old(c.n) == y && old(c.n) + 1 == c.n
-	c.mu.Unlock()
-	//schedtest:assert old(c.n) == y - 1
+	//schedtest:assert x == y && c.n == y + 1
+	if c.n < 4 {
+		goto again
+	}
+}`, "f(newCounter())"},
+	{"fallthrough", `
+func f(c *counter) {
+	x := c.n
+	//schedtest:snapshot y = c.n
+	switch {
+	case c.n > 0:
+		c.n++
+		fallthrough
+	case c.n > 9:
+		c.n++
+		//schedtest:assert x == y && c.n == y + 2
+	}
+}`, "f(newCounter())"},
+	{"type switch", `
+func f(c *counter) {
+	switch v := any(c).(type) {
+	case *counter:
+		x := v.n
+		//schedtest:snapshot y = v.n
+		c.n++
+		//schedtest:assert x == y
+	}
 }`, "f(newCounter())"},
 	{"twice", `
 func f(c *counter) {
@@ -355,7 +387,31 @@ func compileSnapshots(shared bool, cases []snapshotCase) (schedtest.Machine[sche
 		fmt.Fprintf(&calls, "case %d:\n%s\n", i, strings.ReplaceAll(do, " f(", fmt.Sprintf(" f%d(", i)))
 	}
 	text := strings.Replace(snapshotDecls, "COUNT", fmt.Sprint(len(cases)), 1) + src.String() + "func snapshotRun(i int, start chan int, helper *counter) {\nswitch i {\n" + calls.String() + "}\n}\n"
-	return schedtest.ModelConfig{SharedMemory: shared, Overlay: map[string][]byte{"old.go": []byte(text)}}.Compile(oldprogram.Setup)
+	return schedtest.ModelConfig{SharedMemory: shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(snapshotprogram.Setup)
+}
+
+// runProgram runs one case until the first actor is done. The other actors only
+// go on while it waits.
+func runProgram(m schedtest.Machine[schedtest.ModelState], number int) error {
+	state := m.Initial
+	for m.Check(state) == nil {
+		actor, label, n := 0, "", 0
+		for ; actor < m.Actors && n == 0; actor++ {
+			label, n = m.Offer(state, actor)
+		}
+		if label == "done" {
+			return nil
+		}
+		if n == 0 {
+			return fmt.Errorf("f does not return")
+		}
+		choice := schedtest.Choice{Actor: actor - 1, Label: label}
+		if label == "case" {
+			choice.Variant = number
+		}
+		state = m.Resume(state, choice)
+	}
+	return m.Check(state)
 }
 
 // TestSnapshot compares snapshots with plain variables that get the same
@@ -375,10 +431,10 @@ func TestSnapshot(t *testing.T) {
 			t.Fatal(err)
 		}
 		for i, c := range snapshotCases {
-			if err := runOld(right, i); err != nil {
+			if err := runProgram(right, i); err != nil {
 				t.Errorf("%s: %v\n%s", c.name, err, c.code)
 			}
-			if err := runOld(wrong, i); err == nil || !strings.Contains(err.Error(), "assert failed at old.go:") {
+			if err := runProgram(wrong, i); err == nil || !strings.Contains(err.Error(), "assert failed at program.go:") {
 				t.Errorf("%s: want a failed assert, got %v\n%s", c.name, err, c.code)
 			}
 		}
@@ -391,18 +447,18 @@ func TestSnapshotFailures(t *testing.T) {
 	for _, tt := range []struct{ name, code, want string }{
 		{"unused", `func f(c *counter) {
 	//schedtest:snapshot y = c.n
-}`, "old.go:2:23: declared and not used: y"},
+}`, "program.go:2:23: declared and not used: y"},
 		{"only used by an unused one", `func f(c *counter) {
 	//schedtest:snapshot x = c.n
 	//schedtest:snapshot y = x
-}`, "old.go:3:23: declared and not used: y"},
+}`, "program.go:3:23: declared and not used: y"},
 		{"used after its block", `func f(c *counter) {
 	{
 		//schedtest:snapshot y = c.n
 		//schedtest:assert y == 1
 	}
 	//schedtest:assert y == 1
-}`, "old.go:6:21: undefined: y"},
+}`, "program.go:6:21: undefined: y"},
 		{"used in another case", `func f(c *counter) {
 	switch c.n {
 	case 1:
@@ -411,17 +467,24 @@ func TestSnapshotFailures(t *testing.T) {
 	case 2:
 		//schedtest:assert y == 1
 	}
-}`, "old.go:7:22: undefined: y"},
+}`, "program.go:7:22: undefined: y"},
 		{"used before", `func f(c *counter) {
 	//schedtest:assert y == 1
 	//schedtest:snapshot y = c.n
 	//schedtest:assert y == 1
-}`, "old.go:2:21: undefined: y"},
+}`, "program.go:2:21: undefined: y"},
+		{"old", `func f(c *counter) {
+	//schedtest:assert old(c.n) == 1
+}`, "program.go:2:21: undefined: old"},
+		{"old in a snapshot", `func f(c *counter) {
+	//schedtest:snapshot y = old(c.n)
+	//schedtest:assert y == 1
+}`, "program.go:2:27: snapshot: undefined: old"},
 		{"used in ensures", `//schedtest:ensures y == 1
 func f(c *counter) {
 	//schedtest:snapshot y = c.n
 	//schedtest:assert y == 1
-}`, "old.go:1:21: undefined: y"},
+}`, "program.go:1:21: undefined: y"},
 		{"goto over it", `func f(c *counter) {
 	if c.n > 1 {
 		goto end
@@ -429,17 +492,17 @@ func f(c *counter) {
 	//schedtest:snapshot y = c.n
 	//schedtest:assert y == 1
 end:
-}`, "old.go:3:8: goto end jumps over variable declaration at line 5"},
+}`, "program.go:3:8: goto end jumps over variable declaration at line 5"},
 		{"panic", `func f(c *counter) {
 	c = nil
 	//schedtest:snapshot y = c.n
 	//schedtest:assert y == 1
-}`, "old.go:3 f: runtime error: invalid memory address or nil pointer dereference"},
+}`, "program.go:3 f: runtime error: invalid memory address or nil pointer dereference"},
 		{"panic that the program recovers", `func f(c *counter) {
 	defer func() { recover() }()
 	//schedtest:snapshot y = c.all[c.n+2]
 	//schedtest:assert y == 1
-}`, "old.go:3 f: runtime error: index out of range [3] with length 3"},
+}`, "program.go:3 f: runtime error: index out of range [3] with length 3"},
 		{"write to shared state", `func (c *counter) more() int { c.n++; return c.n }
 func f(c *counter) {
 	//schedtest:snapshot y = c.more()
@@ -449,13 +512,13 @@ func f(c *counter) {
 	c.ch <- 1
 	//schedtest:snapshot y = <-c.ch
 	//schedtest:assert y == 1
-}`, "old.go:3"},
+}`, "program.go:3"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			const first = "//line old.go:1:1\n"
+			const first = "//line program.go:1:1\n"
 			m, err := compileSnapshots(false, []snapshotCase{{tt.name, first + tt.code, "f(newCounter())"}})
 			if err == nil {
-				err = runOld(m, 0)
+				err = runProgram(m, 0)
 			}
 			if err == nil || !strings.Contains(strings.ReplaceAll(err.Error(), "f0", "f"), tt.want) {
 				t.Errorf("want %q, got %v", tt.want, err)

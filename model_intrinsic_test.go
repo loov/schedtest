@@ -22,14 +22,14 @@ func TestIntrinsicTable(t *testing.T) {
 	handled := map[string]bool{}
 	cases := map[string]bool{}
 	fset := token.NewFileSet()
-	for _, file := range []string{"model_call.go", "model_schedule.go", "model_assert.go", "model_old.go"} {
+	for _, file := range []string{"model_call.go", "model_schedule.go", "model_assert.go"} {
 		f, err := parser.ParseFile(fset, file, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != "call" && fn.Name.Name != "clock" && fn.Name.Name != "assertion" && fn.Name.Name != "oldOperation" {
+			if !ok || fn.Name.Name != "call" && fn.Name.Name != "clock" && fn.Name.Name != "assertion" {
 				continue
 			}
 			// A name counts as handled only where the code dispatches on

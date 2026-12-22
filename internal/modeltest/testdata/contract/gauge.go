@@ -19,8 +19,9 @@ type Gauge struct {
 func (g *Gauge) Raise(by int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	//schedtest:snapshot before = g.level
 	g.level += by
-	//schedtest:assert g.level == old(g.level)+by
+	//schedtest:assert g.level == before+by
 	g.high = max(g.high, g.level)
 }
 

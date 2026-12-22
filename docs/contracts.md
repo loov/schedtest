@@ -30,8 +30,9 @@ func (q *Queue) TryPut(v int) (n int, ok bool) {
 	if n >= q.cap {
 		return n, false
 	}
+	//schedtest:snapshot before = len(q.items)
 	q.items = append(q.items, v)
-	//schedtest:assert len(q.items) == old(len(q.items)) + 1
+	//schedtest:assert len(q.items) == before+1
 	return n, true
 }
 ```
@@ -65,66 +66,16 @@ In `ensures`, a parameter means its value at entry and a result means
 its final value. A contract that mentions a result needs a named
 result.
 
-`old(x)` is the value of `x` at an earlier moment, copied then.
-
-- In `ensures` it is the value at entry.
-- In `assert`, if the call holds a lock that it took itself, it is the
-  value when it took the most recent such lock.
-- Otherwise, in `assert`, it is the value when the function started.
-
-The interpreter knows which locks each call holds, so the names and
-paths that lead to a lock make no difference. An unlock counts whoever
-does it: the function by another name for the mutex, a helper, a
-function literal or another goroutine.
-
-- A `Lock`, `RLock`, `TryLock` or `TryRLock` counts for the function that
-  calls it, also through an interface or a method value such as
-  `lock := mu.Lock`. A lock taken by a function literal or a helper such as
-  `q.lock()` counts for that one, not for its caller.
-- `Cond.Wait` releases its lock and takes it again. When the loop
-  `for !ready { c.Wait() }` never waits, the value is the one from the
-  `Lock` before it.
-- `RUnlock` releases the read lock that the goroutine took last.
-- A type of the program with the methods of `sync.Locker` counts as a lock
-  when its `Lock` takes one from package `sync`. A spin lock on atomics does
-  not, and an `assert` with `old` that comes after its `Lock` fails the run
-  with the line of the call.
-
-The function computes `x` at the start and after each lock it takes. A
-panic in `x` fails the run only when an `assert` uses that value. A function
-that takes no lock is the exception: there `x` must be safe to evaluate at
-the start. `old` has no value where `x` names a variable that is declared
-later than the lock, or after the start when no lock is held. That is an
-error when loading if it goes for each lock and the start, and fails the
-run otherwise.
-
-Saved values are part of the state, so they can make a search larger. The
-interpreter leaves out a value when no `assert` can use it:
-
-- the value from the start, when each path to the `assert` holds a lock
-  that the function took, and each unlock of that mutex field in the
-  program comes after a lock of the same variable in the same function,
-  or in the one that calls it;
-- the value from a `Lock` or `TryLock`, when each path to the `assert`
-  unlocks the same variable first;
-- each value once control cannot reach its `assert` any more, and each
-  value from a lock when the lock is released.
-
-In the first two, `q.mu` is the same variable while `q` is. After an
-assignment to `q` it is not. In `s.q.mu` it is when the program sets the
-field `q` only while it creates the struct. An unlock in a helper such as
-`q.unlock()` or in a function literal counts for the caller when the
-program only calls or defers it. When the program also uses the helper as a
-value or through an interface, it keeps the values from the start.
-
-`x` must copy completely: a number, bool or string, or a struct or
+In `ensures`, `old(x)` is the value of `x` at entry. The function computes
+it there, so `x` must be safe to evaluate then, and a panic in it fails the
+run. `x` must copy completely: a number, bool or string, or a struct or
 array made only of those. Use `old(len(s))` or `old(s[i])` instead of
-`old(s)`.
+`old(s)`. In any other directive, `old` is a name like any other. An
+`assert` compares with a [snapshot](#snapshots) instead.
 
 Contracts on generic functions are allowed. Interface methods and
 function literals cannot carry `requires` or `ensures`. An `assert` works
-inside a literal, where `old` without a lock is the value when the
-literal starts.
+inside a literal.
 
 ## Snapshots
 
@@ -230,9 +181,7 @@ between, and the contract cannot affect the program.
 - A panic in contract code fails the run, even when the program would
   recover it.
 - Calls made by contract code do not check contracts. Every other call
-  does, including a method calling another method of the same type. An
-  `assert` whose `old` value has a type that the file cannot name still
-  saves that value.
+  does, including a method calling another method of the same type.
 
 An `invariant` runs after the step, in the read-only mode of
 `Scenario.Invariant`. It follows the same rules, except that it cannot
@@ -284,8 +233,7 @@ The model rejects a program when:
   file does not import its package;
 - a `goto` jumps over a `snapshot` in its block;
 - an `assert` or a `snapshot` is not on its own line inside a function
-  body, or the `old` of an `assert` names a variable that exists neither
-  at the start nor at a lock;
+  body;
 - control never reaches an `assert` or a `snapshot`, because it follows a
   statement such as a `return`, a `panic` or a `for` without condition and
   `break`, and no `goto` leads past that statement;
@@ -367,9 +315,8 @@ call to an intrinsic, such as `schedtest_Held(&q.mu)`. All of it goes on
 existing lines, so line numbers do not move. The SSA build and the
 analysis then treat contracts like any other code. Between
 `schedtest_contractBegin` and `schedtest_contract` the interpreter is
-read-only. The value of `old` from the start lives in the frame. The ones
-from a lock are kept with the lock, in the list of locks that the actor
-holds.
+read-only. The values of `old` are arguments of the deferred call, which Go
+computes at entry.
 
 ## Lock order
 
@@ -415,13 +362,12 @@ counts as an acquisition.
    name for `ensures`, because the check is a method called on it.
 2. The lock state methods. Done. Tracking holders keeps lock owners
    in the saved state, so the interpreter does it only when a contract
-   calls `Held` or `RHeld`, an `assert` uses `old` in a function that
-   takes locks, or a package declares a lock order.
+   calls `Held` or `RHeld` or a package declares a lock order.
 3. `assert` statements. Done. The Go compiler sees an assert as a
    comment, so a variable that only an assert reads is still "declared
    and not used".
-4. `old` and named results. Done. In `ensures`, the type of `x` must be
-   one the file can spell, so a type from a package the file does not
+4. `old` and named results. Done. The type of `x` must be one the file
+   can spell, so a type from a package the file does not
    import is a load error.
 5. `invariant` on types. Done for values that setup allocates, including
    values nested in their fields and arrays. Values that actors
