@@ -57,6 +57,11 @@ func panicProgram(a *schedtest.Actor, want string, f func()) {
 
 type boxOf[T any] struct{ xs []T }
 
+// opaque hides the dynamic type of an interface from the compiler.
+//
+//go:noinline
+func opaque[T any](x T) T { return x }
+
 const nilText = "runtime runtime error: invalid memory address or nil pointer dereference"
 
 // multiError has an uncomparable type, so errors.Is never compares it.
@@ -703,8 +708,13 @@ func TestGoBehavior(t *testing.T) {
 				if !safely(func() { var p *valueError; var err error = p; _ = err.Error() }) {
 					a.Fatal("Error did not panic")
 				}
-				// Go names no method for a generic type.
-				panicProgram(a, nilText, func() { var p *box[time.Duration]; var err error = p; _ = err.Error() })
+				// opaque stops the compiler from calling the method
+				// directly, which panics with nilText.
+				const pkg = "github.com/loov/schedtest/internal/modeltest"
+				panicProgram(a, "runtime value method "+pkg+".valueError.Error called using nil *valueError pointer", func() { _ = opaque[error]((*valueError)(nil)).Error() })
+				panicProgram(a, "runtime value method "+pkg+".box[...].Error called using nil *box[...] pointer", func() { _ = opaque[error]((*box[time.Duration])(nil)).Error() })
+				panicProgram(a, "runtime value method "+pkg+".box[...].Error called using nil *box[...] pointer", func() { _ = opaque((*box[int]).Error)(nil) })
+				panicProgram(a, nilText, func() { _ = opaque((*box[int])(nil)).Error() })
 			})
 		}},
 		{name: "stopped nil callbacks", setup: func(s *schedtest.Scenario) {
