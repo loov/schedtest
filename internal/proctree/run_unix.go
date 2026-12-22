@@ -3,6 +3,7 @@
 package proctree
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -13,10 +14,18 @@ import (
 // when the context of cmd ends.
 //
 // The group runs in the background of the terminal, so a process in it that
-// reads from /dev/tty stops, and with "stty tostop" one that writes to it.
+// opens /dev/tty stops when it reads, and with "stty tostop" when it writes.
+// For that reason output to a terminal goes through a pipe to this process.
 func run(cmd *exec.Cmd) error {
 	canceled := false
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	for _, w := range []*io.Writer{&cmd.Stdout, &cmd.Stderr} {
+		if f, ok := (*w).(*os.File); ok {
+			if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+				*w = struct{ io.Writer }{f} // not an *os.File, so exec copies it
+			}
+		}
+	}
 	cmd.Cancel = func() error {
 		canceled = true
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
