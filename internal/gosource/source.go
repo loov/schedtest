@@ -298,11 +298,17 @@ func (b Build) Sizes(dir string) (types.Sizes, error) {
 // goList runs go list with the context and flags of b. Every go list call
 // goes through here.
 func (b Build) goList(dir string, args ...string) ([]byte, error) {
+	return b.goCommand(dir, slices.Concat([]string{"list"}, b.flags(), args)...)
+}
+
+// goCommand returns the output of a go command, or an error with what it
+// wrote to standard error. It stops with the context of b.
+func (b Build) goCommand(dir string, args ...string) ([]byte, error) {
 	ctx := b.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	cmd := exec.CommandContext(ctx, "go", slices.Concat([]string{"list"}, b.flags(), args)...)
+	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.WaitDelay = time.Second // for compilers that keep the output open
 	cmd.Dir = dir
 	// Environ sets PWD to dir. Without it go list resolves symlinks in the
@@ -321,6 +327,54 @@ func (b Build) goList(dir string, args ...string) ([]byte, error) {
 		return data, err
 	}
 	return data, nil
+}
+
+// goflags caches the result of GOFLAGS by the environment that selects it.
+// Like listed, it assumes that no go env -w runs while the process does.
+var goflags sync.Map // [2]string → []string
+
+// GOFLAGS returns the flags that the go command takes from the environment
+// or from go env -w. go list and go test apply them on their own, so only
+// a caller that acts on one of them needs this.
+func (b Build) GOFLAGS() ([]string, error) {
+	key := [2]string{os.Getenv("GOFLAGS"), os.Getenv("GOENV")}
+	if flags, ok := goflags.Load(key); ok {
+		return flags.([]string), nil
+	}
+	// The value does not depend on the directory, and a test can have
+	// removed the current one.
+	data, err := b.goCommand(os.TempDir(), "env", "GOFLAGS")
+	if err != nil {
+		return nil, fmt.Errorf("go env GOFLAGS: %w", err)
+	}
+	flags, err := splitQuoted(string(data))
+	if err != nil {
+		return nil, fmt.Errorf("parsing GOFLAGS: %w", err)
+	}
+	goflags.Store(key, flags)
+	return flags, nil
+}
+
+// splitQuoted splits a list of flags like the go command does. Quotes can
+// surround a whole field, and nothing inside them is an escape.
+func splitQuoted(s string) ([]string, error) {
+	const space = " \t\r\n"
+	var fields []string
+	for s = strings.TrimLeft(s, space); s != ""; s = strings.TrimLeft(s, space) {
+		var field string
+		if quote := s[:1]; quote == "'" || quote == `"` {
+			var closed bool
+			if field, s, closed = strings.Cut(s[1:], quote); !closed {
+				return nil, fmt.Errorf("unterminated %s string", quote)
+			}
+		} else if i := strings.IndexAny(s, space); i >= 0 {
+			field, s = s[:i], s[i:]
+		} else {
+			field, s = s, ""
+		}
+		fields = append(fields, field)
+	}
+	return fields, nil
 }
 
 var settings = sync.OnceValue(func() []debug.BuildSetting {
@@ -371,22 +425,15 @@ var linkerVars = sync.OnceValue(func() map[string]bool {
 // value is a list of flags, which can have quotes around each and a package
 // pattern in front of the first.
 func linkerVarsFrom(ldflags string) []string {
-	const space = " \t\r\n"
-	ldflags = strings.Trim(ldflags, space)
+	ldflags = strings.TrimSpace(ldflags)
 	if !strings.HasPrefix(ldflags, "-") {
 		_, ldflags, _ = strings.Cut(ldflags, "=")
 	}
+	// The go command could not have linked with a value it cannot split.
+	args, _ := splitQuoted(ldflags)
 	var names []string
 	set := false // the previous flag was -X without a value
-	for ldflags = strings.TrimLeft(ldflags, space); ldflags != ""; ldflags = strings.TrimLeft(ldflags, space) {
-		var arg string
-		if quote := ldflags[:1]; quote == "'" || quote == `"` {
-			arg, ldflags, _ = strings.Cut(ldflags[1:], quote)
-		} else if i := strings.IndexAny(ldflags, space); i >= 0 {
-			arg, ldflags = ldflags[:i], ldflags[i:]
-		} else {
-			arg, ldflags = ldflags, ""
-		}
+	for _, arg := range args {
 		if !set {
 			flag, value, joined := strings.Cut(arg, "=")
 			if flag != "-X" && flag != "--X" {

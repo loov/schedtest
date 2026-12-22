@@ -133,3 +133,18 @@ func TestHangs(t *testing.T){
 		})
 	}
 }
+
+// TestEarlySignal interrupts the command while it asks go for GOFLAGS,
+// before the tests start.
+func TestEarlySignal(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte("#!/bin/sh\nkill -INT $PPID\nexec sleep 20\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(t.TempDir())
+	t.Setenv("GOFLAGS", "-tags=early")
+	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	if err := run([]string{"explore", "."}); err != errInterrupted {
+		t.Fatal("got", err)
+	}
+}

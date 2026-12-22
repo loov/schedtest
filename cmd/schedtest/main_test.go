@@ -699,6 +699,28 @@ func TestVersion(t *testing.T){
 			t.Errorf("%q: %v", flags, err)
 		}
 	}
+	// The generated overlay would replace one from GOFLAGS.
+	t.Setenv("GOFLAGS", "-mod=mod -overlay=overlay.json")
+	if err := run([]string{"explore", "-overlay=false", "./sub"}); err != nil {
+		t.Errorf("GOFLAGS: %v", err)
+	}
+	if err := run([]string{"explore", "./sub"}); exitCode(err) != 2 {
+		t.Errorf("GOFLAGS with the generated overlay: got %v", err)
+	}
+	// Quotes let the path have a space.
+	if err := os.Mkdir("my dir", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename("overlay.json", "my dir/overlay.json"); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOFLAGS", "-mod=mod '-overlay=my dir/overlay.json'")
+	if err := run([]string{"explore", "-overlay=false", "./sub"}); err != nil {
+		t.Errorf("quoted GOFLAGS: %v", err)
+	}
+	if err := run([]string{"explore", "./sub"}); exitCode(err) != 2 {
+		t.Errorf("quoted GOFLAGS with the generated overlay: got %v", err)
+	}
 }
 
 // TestNestedRun runs a go test inside a test. The nested failure must not
