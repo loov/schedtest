@@ -231,6 +231,8 @@ The model rejects a program when:
 - `ensures` or `requires` appears inside a body, or `assert` on a
   function;
 - `Held` or `RHeld` appears in an `invariant`;
+- a lock state method is called on a mutex without an address, such as
+  `get().mu.Locked()`;
 - an `invariant` is on a generic type, a pointer or interface type, a type
   declared inside a function, or an alias of a type that cannot have
   methods in the package;
