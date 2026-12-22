@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -166,6 +167,32 @@ func TestGoEnvArch(t *testing.T) {
 	}
 	if !strings.Contains(string(code), want+"\n") {
 		t.Fatalf("output lacks %q:\n%s", want, code)
+	}
+}
+
+// TestCgoConstraint checks that a constant from a file that imports "C"
+// limits the output to builds with cgo, as go/build does for the file.
+func TestCgoConstraint(t *testing.T) {
+	if out, err := exec.Command("go", "env", "CGO_ENABLED").Output(); err != nil || strings.TrimSpace(string(out)) != "1" {
+		t.Skip("cgo is disabled", err)
+	}
+	overlayModule(t, map[string]string{
+		"box.go":           overlayBox,
+		"box_test.go":      "package box\n//schedtest:scenario Sip Cup.Put*2\n",
+		"cup.go":           "package box\nimport (\"sync\"; \"example.test/overlay/size\")\ntype Cup struct{ mu sync.Mutex; N int }\nfunc (c *Cup) Put() { c.mu.Lock(); if c.N < size.Pages { c.N++ }; c.mu.Unlock() }\n",
+		"size/size.go":     "package size\nconst Pages = 2 * page\n",
+		"size/page.go":     "package size\nimport \"C\"\nconst page = 4\n",
+		"size/page_off.go": "//go:build !cgo\n\npackage size\nconst page = 8\n",
+	})
+	if err := (Options{Tests: true}).Generate(".", DefaultOutput); err != nil {
+		t.Fatal(err)
+	}
+	code, err := os.ReadFile(DefaultOutput)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(code), "//go:build cgo\n") {
+		t.Fatalf("output lacks the cgo constraint:\n%s", code)
 	}
 }
 

@@ -296,9 +296,9 @@ func (s *source) selects(file *ast.File) bool {
 }
 
 // fileConstraint returns the conditions in the //go:build line of a file, or
-// without one in its // +build lines, and the operating system and
-// architecture in its name, without repeated and always true ones. The file
-// needs all of them.
+// without one in its // +build lines, the operating system and architecture
+// in its name, and cgo for a file that imports "C", without repeated and
+// always true ones. The file needs all of them.
 func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 	var parts []constraint.Expr
 	for _, tag := range nameTags(filepath.Base(name)) {
@@ -326,6 +326,11 @@ func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 			return nil, fmt.Errorf("%s: %w", name, err)
 		}
 		parts = append(parts, expr)
+	}
+	for _, spec := range file.Imports {
+		if spec.Path.Value == `"C"` {
+			parts = append(parts, &constraint.TagExpr{Tag: "cgo"})
+		}
 	}
 	parts, _ = operands(join(parts, true), false, true)
 	return parts, nil
