@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -195,6 +196,20 @@ func TestLaneChecker(t *testing.T) {
 				mu.Unlock()
 			}, 200)
 		}},
+		// A step from the renamed state runs the invariants on what it leads to.
+		{"invariant", symcheck.Scan, true, true, func(s *Scenario) {
+			var mu sync.Mutex
+			slots := make([]int, 3)
+			for id := range checkedWorker(3) {
+				s.Go("worker", func(*Actor) {
+					mu.Lock()
+					slots[id]++
+					mu.Unlock()
+				})
+			}
+			Lanes(s, 0, slots)
+			s.Invariant(func() bool { return slots[2] == 0 || slots[0]+slots[1] > 0 })
+		}},
 		{"chosen index", symcheck.Index, true, true, func(s *Scenario) {
 			laneReader(s, func(a *Actor, mu *sync.Mutex, slots []int, total *int) {
 				i := checkedWorker(a.Choose("slot", len(slots)))
@@ -238,9 +253,111 @@ func TestLaneChecker(t *testing.T) {
 		symcheck.Fault = fault
 		checkLanes(t, fmt.Sprintf("publish with fault %d", fault), publish, true, true)
 	}
+	// Here no worker is skipped for another one that p tells apart, so only
+	// the keys show that states with different values behind p were merged.
+	symcheck.Fault = symcheck.Ref
+	checkLanes(t, "value behind a pointer", func(s *Scenario) {
+		var mu sync.Mutex
+		slots, total := make([]int, 2), 0
+		var p *int
+		for id := range checkedWorker(2) {
+			s.Go("worker", func(a *Actor) {
+				publish := a.Choose("publish", 2) == 0
+				mu.Lock()
+				total++
+				slots[id] = total
+				if publish && p == nil {
+					p = &slots[id]
+				}
+				mu.Unlock()
+			})
+		}
+		s.Go("reader", func(*Actor) {
+			mu.Lock()
+			if total == 2 && p != nil && *p == 2 {
+				panic("found")
+			}
+			mu.Unlock()
+		})
+		Lanes(s, 0, slots)
+	}, true, true)
 	// Without a fault nothing drops the symmetry.
 	symcheck.Fault = 0
 	checkLanes(t, "publish", publish, false, true)
+}
+
+// TestLaneCheckerFault renames the lanes of one state wrongly, in ways that no
+// known program does. The checks of the choices and of the clock compare what
+// the renamed state offers before they take a step from it, which can only
+// start with a choice that it has.
+func TestLaneCheckerFault(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		slots := make([]int, 2)
+		for id := range checkedWorker(2) {
+			s.Go("worker", func(a *Actor) { slots[id] = a.Choose("value", 2) })
+		}
+		s.Go("sleeper", func(*Actor) { time.Sleep(3) })
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := m.model
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	k := newLaneChecker(p, p.indexed, false)
+	s := p.view(m.Initial)
+	for actor := range s.actors {
+		n := new(image)
+		if !k.step(n, s, Choice{Actor: actor}) || n.failure != "" {
+			t.Fatal(n.failure)
+		}
+		s = n
+	}
+	r := k.l.newRenaming(k.orders[0])
+	fault := func(*image) {}
+	k.l.renamings[string([]byte{1, 0, 0, 0})] = &renaming{apply: func(s, n *image) (*image, bool) {
+		out, ok := r.apply(s, n)
+		fault(out)
+		return out, ok
+	}}
+	offer := func(n *image) { n.actors[1].variants++ }
+	clock := func(n *image) { n.actors[2].wake++ }
+	checks := map[string]func(){
+		"checkOffers": func() { k.checkOffers(s) },
+		"choice": func() {
+			c := Choice{Actor: 0}
+			if !k.step(&k.next, s, c) {
+				t.Fatal(k.next.failure)
+			}
+			k.mirror(s, &k.next, c)
+		},
+		"clock": func() {
+			c := Choice{Actor: -1, Delay: s.delay()}
+			if !k.step(&k.next, s, c) {
+				t.Fatal(k.next.failure)
+			}
+			k.mirror(s, &k.next, c)
+		},
+	}
+	for _, test := range []struct {
+		check string
+		fault func(*image)
+		want  string
+	}{
+		{"checkOffers", offer, "the choices of actor 0 depend on"},
+		{"choice", offer, "actor 0 has 2 choices, but 3 as actor 1"},
+		{"clock", clock, "the clock depends on"},
+	} {
+		k.err, fault = nil, func(*image) {}
+		if checks[test.check](); k.err != nil {
+			t.Error(test.check, k.err)
+		}
+		fault = test.fault
+		if checks[test.check](); k.err == nil || !strings.Contains(k.err.what, test.want) {
+			t.Error(test.check, k.err)
+		}
+	}
 }
 
 func checkLanes(t *testing.T, name string, setup func(*Scenario), drops, fails bool) {

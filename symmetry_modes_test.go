@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -398,8 +399,170 @@ func TestSymmetryCut(t *testing.T) {
 	}
 }
 
-// TestSymmetryDropped checks that both searches together keep to the limits of
-// the options, and that Explain knows about the first one.
+// apart is the state of two actors that take one step each, and Who the actor
+// that came first or last.
+type apart struct{ Who, Steps int }
+
+// TestSymmetrySampleChecks breaks one condition of the symmetry at a time, so
+// that only one part of the test can notice.
+func TestSymmetrySampleChecks(t *testing.T) {
+	first := func() Machine[apart] {
+		return Machine[apart]{
+			Actors:    2,
+			Unstarted: func(s apart, i int) bool { return s.Who != i+1 && s.Steps < 2 },
+			Offer:     func(s apart, i int) (string, int) { return "go", max(1-s.Steps, 0) },
+			Resume: func(s apart, c Choice) apart {
+				if s.Steps++; s.Steps == 1 {
+					return apart{c.Actor + 1, 1}
+				}
+				return apart{0, s.Steps}
+			},
+		}
+	}
+	keyed := func(m Machine[apart]) Machine[apart] {
+		m.Canonical = func(s apart) apart { s.Who = 0; return s }
+		return m
+	}
+	waits := func(s apart) time.Duration { return time.Duration(s.Who) }
+	for _, test := range []struct {
+		want string
+		m    func() Machine[apart]
+	}{
+		{"states with one canonical key have different clock steps", func() Machine[apart] {
+			m := keyed(first())
+			m.Delay = waits
+			return m
+		}},
+		{"Representative leaves out a step that no other actor stands for", func() Machine[apart] {
+			m := first()
+			m.Canonical = func(s apart) apart { return s }
+			m.Representative = func(s apart, i int) bool { return s.Steps > 0 || i == 0 }
+			return m
+		}},
+		{"swapping actors 0 and 1 changes clock", func() Machine[apart] {
+			m := first()
+			m.Delay = waits
+			return m.Interchangeable(0, 2)
+		}},
+		{"swapping actors 0 and 1 changes the checks", func() Machine[apart] {
+			m := first()
+			m.Check = func(s apart) error {
+				if s.Who == 2 {
+					return errors.New("found")
+				}
+				return nil
+			}
+			return m.Interchangeable(0, 2)
+		}},
+		{"swapping actors 0 and 1 changes enabled choices", func() Machine[apart] {
+			m := first()
+			offer := m.Offer
+			m.Offer = func(s apart, i int) (string, int) {
+				if s.Who == 2 && i == 0 {
+					return "more", 1
+				}
+				return offer(s, i)
+			}
+			return m.Interchangeable(0, 2)
+		}},
+		{"swapping actors 0 and 1 changes state identity", func() Machine[apart] {
+			// Both actors have two steps. The last one leads to the same
+			// state for either order, except after two of the first actor.
+			m := first()
+			m.Offer = func(s apart, i int) (string, int) { return "go", max(2-s.Steps, 0) }
+			resume := m.Resume
+			m.Resume = func(s apart, c Choice) apart {
+				if s.Who == 1 && c.Actor == 0 {
+					return apart{3, 2}
+				}
+				return resume(s, c)
+			}
+			return m.Interchangeable(0, 2)
+		}},
+	} {
+		m := test.m()
+		m.untested = true
+		if st, err := m.Explore(Options{Symmetry: true}); err != nil || !st.Complete {
+			t.Errorf("%s: %+v %v", test.want, st, err)
+		}
+		m.untested = false
+		if st, _ := m.Explore(Options{Symmetry: true}); !strings.HasSuffix(st.SymmetryDropped, test.want) {
+			t.Errorf("%s: %+v", test.want, st)
+		}
+	}
+}
+
+// TestSymmetrySampleLimit counts the states that the test looks at. Without
+// symmetry the actors reach far more states than with it.
+func TestSymmetrySampleLimit(t *testing.T) {
+	const actors, steps = 4, 7
+	checks := 0
+	m := Machine[[actors]int]{
+		Actors:    actors,
+		Unstarted: func(s [actors]int, i int) bool { return s[i] == 0 },
+		Offer:     func(s [actors]int, i int) (string, int) { return "go", min(steps-s[i], 1) },
+		Resume:    func(s [actors]int, c Choice) [actors]int { s[c.Actor]++; return s },
+		Check:     func([actors]int) error { checks++; return nil },
+		Canonical: func(s [actors]int) [actors]int { slices.Sort(s[:]); return s },
+	}
+	for name, m := range map[string]Machine[[actors]int]{"Canonical": m, "Interchangeable": m.Interchangeable(0, actors)} {
+		m.untested, checks = true, 0
+		m.Explore(Options{Symmetry: true})
+		search := checks
+		m.untested, checks = false, 0
+		st, err := m.Explore(Options{Symmetry: true})
+		if err != nil || !st.Complete || st.SymmetryDropped != "" {
+			t.Fatal(name, st, err)
+		}
+		// The swaps share one more sample and check both states of a pair.
+		limit := st.States + 1
+		if name == "Interchangeable" {
+			limit += 2 * max(st.States, (actors-1)*symcheck.States)
+		}
+		if checks -= search; checks > limit || checks < limit-10 {
+			t.Errorf("%s: the test makes %d checks for %d states, want %d", name, checks, st.States, limit)
+		}
+	}
+}
+
+// TestSymmetryRestartTime lets the first search take most of the time. The
+// second one never ends by itself.
+func TestSymmetryRestartTime(t *testing.T) {
+	const limit, first = 600 * time.Millisecond, 500 * time.Millisecond
+	steps := 0
+	m := Machine[apart]{
+		Actors: 2,
+		Offer:  func(apart, int) (string, int) { return "go", 1 },
+		Resume: func(s apart, c Choice) apart {
+			if steps++; steps == 1 {
+				time.Sleep(first)
+			}
+			time.Sleep(time.Millisecond)
+			if s.Steps++; s.Steps == 1 {
+				s.Who = c.Actor + 1
+			}
+			return s
+		},
+		Canonical: func(s apart) apart {
+			if s.Steps == 1 {
+				s.Who = 0
+			}
+			s.Steps = min(s.Steps, 2)
+			return s
+		},
+	}
+	start := time.Now()
+	st, err := m.Explore(Options{Symmetry: true, TimeLimit: limit})
+	if err != nil || st.Complete || st.SymmetryDropped == "" || st.States < 5 {
+		t.Errorf("%+v %v", st, err)
+	}
+	if d := time.Since(start); d > limit+first/2 {
+		t.Errorf("both searches took %s", d)
+	}
+}
+
+// TestSymmetryDropped checks that both searches together keep to MaxRuns, that
+// Storage hears of one of them, and that Explain knows about the first one.
 func TestSymmetryDropped(t *testing.T) {
 	defer func() { symcheck.Fault = 0 }()
 	symcheck.Fault = symcheck.Scan
@@ -423,7 +586,12 @@ func TestSymmetryDropped(t *testing.T) {
 		t.Error(s)
 	}
 	full, _ := m.Explore(Options{})
+	reports := 0
+	o.Storage = func(StorageStats) { reports++ }
 	st, err := m.Explore(o)
+	if reports != 1 {
+		t.Errorf("%d reports of the storage", reports)
+	}
 	if err != nil || !st.Complete || st.SymmetryDropped == "" || st.States != full.States || st.Runs <= full.Runs || st.Steps <= full.Steps {
 		t.Errorf("%+v %v, without Symmetry %+v", st, err, full)
 	}
@@ -436,17 +604,10 @@ func TestSymmetryDropped(t *testing.T) {
 	}
 	for _, runs := range []int{1, full.Runs / 2, full.Runs} {
 		m, _ := Compile(setup)
-		st, err := m.Explore(Options{Symmetry: true, MaxRuns: runs})
-		if err != nil || st.Complete || st.Runs > runs {
+		reports = 0
+		st, err := m.Explore(Options{Symmetry: true, MaxRuns: runs, Storage: o.Storage})
+		if err != nil || st.Complete || st.Runs > runs || reports != 1 {
 			t.Errorf("%d runs: %+v %v", runs, st, err)
-		}
-	}
-	for _, limit := range []time.Duration{time.Nanosecond, time.Millisecond, 5 * time.Millisecond} {
-		m, _ := Compile(setup)
-		start := time.Now()
-		st, err := m.Explore(Options{Symmetry: true, TimeLimit: limit})
-		if err != nil || st.Complete && time.Since(start) > limit+time.Second {
-			t.Errorf("%s: %+v %v", limit, st, err)
 		}
 	}
 }
