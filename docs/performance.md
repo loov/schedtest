@@ -226,9 +226,11 @@ differ.
 
 The test costs a small search the most, since it takes several steps for each
 one of the search. Searches of 70 to 1700 states took 3 to 17 times as long,
-which was 6 to 170 milliseconds. Those with 50,000 states or more took 2 to 35
-percent longer, and one with 82,000 states whose four workers each start a
-timer took 54 percent longer, or 0.15 seconds.
+which was 6 to 170 milliseconds. For those with 50,000 states or more the
+share depends on how fast the search itself is. Most took 2 to 54 percent
+longer, or 0.05 to 0.5 seconds. Workers that only count in their own slots
+took 110 percent longer for 52,000 states and 74 percent for 91,000, which
+was 0.02 seconds.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
