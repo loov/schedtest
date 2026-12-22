@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"errors"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -228,5 +229,31 @@ func TestScheduleReports(t *testing.T) {
 	f, ok := errors.AsType[*Failure](err)
 	if !ok || f.Graph == nil || len(graph.edges) != 4 || stored != 1 {
 		t.Fatalf("graph %+v, storage reported %d times: %v", graph, stored, err)
+	}
+}
+
+// TestOptionTable checks that every option has a row that says where it
+// applies. A new option has to be classified before it compiles into a
+// search that ignores it.
+func TestOptionTable(t *testing.T) {
+	typ := reflect.TypeFor[Options]()
+	if typ.NumField() != len(optionTable) {
+		t.Errorf("%d rows for %d options", len(optionTable), typ.NumField())
+	}
+	for i := range min(typ.NumField(), len(optionTable)) {
+		row := optionTable[i]
+		if name := typ.Field(i).Name; row.name != name {
+			t.Fatalf("row %d is %q, want %q", i, row.name, name)
+		}
+		if row.use&(onNative|onValue) == 0 {
+			t.Errorf("no runner supports %s", row.name)
+		}
+	}
+	// Changing this makes saved checkpoints useless.
+	if got := (Options{MaxSteps: 7, Seed: 3, Coverage: true}).saved(); got != "7/3/true/false/-1/" {
+		t.Error(got)
+	}
+	if got := (Options{PreemptionBound: new(2), Exhaustive: true, TimeLimit: 1, MaxRuns: 9}).saved(); got != "0/0/false/true/2/" {
+		t.Error(got)
 	}
 }

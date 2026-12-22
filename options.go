@@ -1,6 +1,110 @@
 package schedtest
 
-import "fmt"
+import (
+	"fmt"
+	"reflect"
+	"strings"
+)
+
+// optionUse says where an option applies.
+type optionUse uint8
+
+const (
+	onNative     optionUse = 1 << iota // the native runner supports it
+	onValue                            // value machines support it
+	withProgress                       // it can be combined with Eventually and Responses, which need the graph of all states
+	onReplay                           // it still applies when a value machine replays one schedule
+	onShrink                           // it changes what the native runner reports for one schedule
+)
+
+// optionTable has a row for each field of Options, in the same order. The
+// searches refuse, keep and save options by this table.
+var optionTable = [...]struct {
+	name string
+	use  optionUse
+	// saved is the position of the option in the configuration of a
+	// checkpoint. Zero means that a resumed search may change it.
+	saved int
+}{
+	{"Stutter", onValue | withProgress | onReplay, 0},
+	{"OnCover", onValue | withProgress | onReplay, 0},
+	{"Storage", onValue | withProgress | onReplay, 0},
+	{"Graph", onValue | onReplay, 0},
+	{"Auto", onValue | withProgress, 0},
+	{"Reduction", onValue, 0},
+	{"Exact", onNative | onShrink, 0},
+	{"Audit", onNative | onValue, 0},
+	{"Profile", onNative, 0},
+	{"Iterative", onNative | onValue, 0},
+	{"TimeLimit", onNative | onValue, 0},
+	{"Seed", onNative | onValue, 2},
+	{"Coverage", onNative | onValue, 3},
+	{"PreemptionBound", onNative | onValue, 5},
+	{"Checkpoint", onValue | onReplay, 0},
+	{"FairActions", onValue | withProgress | onReplay, 0},
+	{"WeakFair", onValue | withProgress | onReplay, 0},
+	{"Compact", onValue, 0},
+	{"ExpectedStates", onNative | onValue | withProgress, 0},
+	{"Verify", onValue, 0},
+	{"Workers", onValue | withProgress, 0},
+	{"Symmetry", onValue, 0},
+	{"Schedule", onNative | onValue | withProgress | onReplay, 0},
+	{"Exhaustive", onNative | onValue, 4},
+	{"MaxBytes", onValue, 0},
+	{"MaxRuns", onNative | onValue, 0},
+	{"MaxSteps", onNative | onValue | withProgress | onReplay | onShrink, 1},
+	{"Trace", onNative | onValue | withProgress | onReplay, 0},
+}
+
+// only returns the options with the given use and drops the others.
+func (o Options) only(use optionUse) Options {
+	v := reflect.ValueOf(&o).Elem()
+	for i, row := range optionTable {
+		if row.use&use == 0 {
+			v.Field(i).SetZero()
+		}
+	}
+	return o
+}
+
+// without returns the name of an option that is set and lacks the given use,
+// or an empty string.
+func (o Options) without(use optionUse) string {
+	if o.Workers <= 1 {
+		o.Workers = 0 // a serial search
+	}
+	if len(o.FairActions) == 0 {
+		o.FairActions = nil
+	}
+	v := reflect.ValueOf(&o).Elem()
+	for i, row := range optionTable {
+		if row.use&use == 0 && !v.Field(i).IsZero() {
+			return row.name
+		}
+	}
+	return ""
+}
+
+// saved formats the options that a resumed search must repeat.
+func (o Options) saved() string {
+	var parts [len(optionTable) + 1]string
+	v := reflect.ValueOf(&o).Elem()
+	for i, row := range optionTable {
+		if row.saved == 0 {
+			continue
+		}
+		f := v.Field(i)
+		switch {
+		case f.Kind() != reflect.Pointer:
+			parts[row.saved] = fmt.Sprint(f, "/")
+		case f.IsNil():
+			parts[row.saved] = "-1/"
+		default:
+			parts[row.saved] = fmt.Sprint(f.Elem(), "/")
+		}
+	}
+	return strings.Join(parts[:], "")
+}
 
 // forSchedule keeps only the options that apply to a single schedule on a
 // value machine, so a test can replay its failure without changing its
@@ -10,18 +114,7 @@ func (o Options) forSchedule() Options {
 	if o.Schedule == "" {
 		return o
 	}
-	return Options{
-		Schedule:    o.Schedule,
-		MaxSteps:    o.MaxSteps,
-		Stutter:     o.Stutter,
-		WeakFair:    o.WeakFair,
-		FairActions: o.FairActions,
-		Checkpoint:  o.Checkpoint,
-		Graph:       o.Graph,
-		OnCover:     o.OnCover,
-		Storage:     o.Storage,
-		Trace:       o.Trace,
-	}
+	return o.only(onReplay)
 }
 
 // validate rejects option values that no engine accepts. The native search

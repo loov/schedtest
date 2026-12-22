@@ -405,8 +405,8 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if err := opts.validate(); err != nil {
 		return err
 	}
-	if opts.Exact || opts.Profile != nil {
-		return fmt.Errorf("schedtest: Exact and Profile require the native runner")
+	if name := opts.without(onValue); name != "" {
+		return fmt.Errorf("schedtest: %s requires the native runner", name)
 	}
 	if opts.OnCover != nil && len(m.goals) == 0 {
 		return fmt.Errorf("schedtest: OnCover requires a Cover goal")
@@ -437,8 +437,10 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if opts.Stutter && !m.hasProgress() {
 		return fmt.Errorf("schedtest: stuttering requires a progress condition")
 	}
-	if len(m.Responses) > 0 && (opts.Iterative || opts.Checkpoint != nil || opts.policy() || opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry || opts.Exhaustive || opts.Graph != nil || opts.budgeted() || opts.MaxBytes != 0 || opts.MaxRuns != 0) {
-		return fmt.Errorf("schedtest: responses require the full value graph")
+	if m.hasProgress() {
+		if name := opts.without(withProgress); name != "" {
+			return fmt.Errorf("schedtest: progress requires the full value graph, without %s", name)
+		}
 	}
 
 	if opts.Graph != nil && (opts.Iterative || opts.Verify || opts.Checkpoint != nil) {
@@ -456,7 +458,7 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if m.CheckTransition != nil && (opts.Reduction != ReductionNone || opts.Compact || opts.Symmetry) {
 		return fmt.Errorf("schedtest: transition checks require unreduced copied states")
 	}
-	if opts.Reduction != ReductionNone && (opts.Exhaustive || opts.Compact || opts.policy() || m.Eventually != nil) {
+	if opts.Reduction != ReductionNone && (opts.Exhaustive || opts.Compact || opts.policy()) {
 		return fmt.Errorf("schedtest: order reduction requires a safety search with state merging and no compact storage or ordering policy")
 	}
 	switch opts.Reduction {
@@ -494,23 +496,17 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 	if opts.Audit && !opts.Compact {
 		return fmt.Errorf("schedtest: value audit requires compact mode")
 	}
-	if m.Eventually != nil && (opts.Symmetry || opts.Verify || opts.Compact || opts.Exhaustive) {
-		return fmt.Errorf("schedtest: progress requires the full value graph")
-	}
 	if err := m.validateFairness(opts); err != nil {
 		return err
 	}
-	if opts.policy() && (opts.Compact || opts.Symmetry) || opts.budgeted() && (opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
+	if opts.policy() && (opts.Compact || opts.Symmetry) || opts.budgeted() && (opts.Verify || opts.Workers > 1) {
 		return fmt.Errorf("schedtest: budgeted value search requires serial safety exploration without reductions")
 	}
-	if opts.MaxBytes != 0 && (m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1 || m.Eventually != nil) {
+	if opts.MaxBytes != 0 && (m.StorageBytes == nil || opts.Compact || opts.Verify || opts.Workers > 1) {
 		return fmt.Errorf("schedtest: MaxBytes requires a serial safety machine with storage accounting")
 	}
-	if opts.Graph != nil && (opts.Workers > 1 || opts.Compact || opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder || m.Eventually != nil) {
+	if opts.Graph != nil && (opts.Workers > 1 || opts.Compact || opts.Reduction == ReductionPartialOrder || opts.Reduction == ReductionDynamicOrder) {
 		return fmt.Errorf("schedtest: graph recording requires a serial safety search without speculative steps")
-	}
-	if m.Eventually != nil && opts.MaxRuns > 0 {
-		return fmt.Errorf("schedtest: progress requires an unlimited path count")
 	}
 	return nil
 }

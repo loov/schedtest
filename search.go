@@ -188,26 +188,8 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		return opts.iterate(func(o Options) (Stats, error) { return search(t, setup, o) })
 	}
 	deadline := opts.deadline()
-	if opts.Checkpoint != nil {
-		return Stats{}, fmt.Errorf("schedtest: checkpoint requires value machine")
-	}
-	if opts.Graph != nil {
-		return Stats{}, fmt.Errorf("schedtest: graph recording requires a value machine")
-	}
-	if opts.MaxBytes != 0 {
-		return Stats{}, fmt.Errorf("schedtest: MaxBytes requires snapshot storage accounting")
-	}
-	if opts.WeakFair || len(opts.FairActions) > 0 {
-		return Stats{}, fmt.Errorf("schedtest: weak fairness requires a value machine")
-	}
-	if opts.Workers > 1 {
-		return Stats{}, fmt.Errorf("schedtest: workers require a value machine")
-	}
-	if opts.Reduction != ReductionNone || opts.Compact || opts.Verify || opts.Symmetry {
-		return Stats{}, fmt.Errorf("schedtest: reductions require a value machine")
-	}
-	if opts.Auto || opts.Stutter || opts.OnCover != nil || opts.Storage != nil {
-		return Stats{}, fmt.Errorf("schedtest: Auto, Stutter, OnCover and Storage require a value machine")
+	if name := opts.without(onNative); name != "" {
+		return Stats{}, fmt.Errorf("schedtest: %s requires a value machine", name)
 	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	route, parseErr := parseSchedule(opts.Schedule)

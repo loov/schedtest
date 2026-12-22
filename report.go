@@ -408,7 +408,8 @@ func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 			}
 			// Keep options that change what a replay reports. Callbacks,
 			// budgets and search strategy do not apply to one schedule.
-			retry := Options{Schedule: Schedule(path), MaxSteps: o.MaxSteps, Exact: o.Exact}
+			retry := o.only(onShrink)
+			retry.Schedule = Schedule(path)
 			_, err := search(t, setup, retry)
 			failed, _ := find[*Failure](err)
 			return failed
