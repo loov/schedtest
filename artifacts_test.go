@@ -111,6 +111,7 @@ func TestReplayOptions(t *testing.T) {
 		{3, Violation("x"), "MaxSteps:1000}"},
 		{1000, Violation("x"), "MaxSteps:1001}"},
 		{3, pathLimit(3), "MaxSteps:3}"},
+		{3, pathLimit(2), "MaxSteps:2}"}, // replayed a schedule past the limit
 	} {
 		f := Failure{Cause: tt.cause, Path: make([]Choice, tt.steps)}
 		if got, err := f.ReplayOptions(); err != nil || !strings.HasSuffix(got, tt.want) {
