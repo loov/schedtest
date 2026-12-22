@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
@@ -33,7 +32,7 @@ func (f *function) sourceNames() {
 			}
 			id, named := d.Expr.(*ast.Ident)
 			slot, found := f.slots[d.X]
-			if named && found && f.names[slot] == "" && !strings.HasPrefix(id.Name, contract.SnapshotPrefix) {
+			if named && found && f.names[slot] == "" {
 				f.names[slot] = id.Name
 			}
 		}

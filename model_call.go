@@ -66,7 +66,8 @@ var intrinsics = map[string]intrinsicUse{
 	"contract.unwinding":     invisible,
 	"contract.begin":         invisible,
 	"contract.end":           invisible,
-	"contract.snapshot":      invisible,
+	"contract.snapshotBegin": invisible,
+	"contract.snapshotEnd":   invisible,
 	"contract.Held":          needsHolders | invisible,
 	"contract.RHeld":         needsHolders | invisible,
 	"contract.MutexLocked":   invisible | needsTryLocks,
@@ -612,6 +613,18 @@ func (v *Executor) endContract(holds bool) {
 	}
 }
 
+// skipSnapshot continues after snapshot n of the function without computing
+// its value. Only contracts can read the variable, and they are left out too.
+func (f *frame) skipSnapshot(n int64) {
+	for pc, ins := range f.code {
+		if c, ok := ins.(*ssa.Call); ok && f.ops[pc].call == "contract.snapshotEnd" && c.Call.Args[0].(*ssa.Const).Int64() == n {
+			f.pc = pc + 1
+			return
+		}
+	}
+	panic(limitation("internal error: snapshot without an end"))
+}
+
 // park offers n choices on first entry and lets the instruction proceed on
 // resume. The operation it guards then counts as an act. A caller that
 // knows better clears acted, which holds nothing else yet.
@@ -638,8 +651,8 @@ func (v *Executor) park(label string, n int) bool {
 }
 
 // act records that the step did something another actor can observe, or
-// observed something another actor can change. Checks and contracts run
-// between two steps and leave no trace of their own.
+// observed something another actor can change. Checks and contracts leave no
+// trace of their own.
 func (v *Executor) act() {
 	if !v.check {
 		v.acted = true
@@ -931,16 +944,18 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return done(v.stopContext(fn))
 	case "contract.begin":
 		return done(boolWord(v.beginContract()))
-	case "contract.end":
-		if a[0] != 0 {
-			if v.log != nil && v.contract != 0 {
-				v.log.saveOld(v.t)
-			}
-			v.endContract(true)
+	case "contract.end", "contract.snapshotEnd":
+		if v.log != nil && v.contract != 0 {
+			v.log.saveOld(v.t)
+		}
+		v.endContract(true)
+		return done(0)
+	case "contract.snapshotBegin":
+		if !v.beginContract() {
+			f.skipSnapshot(a[0])
+			return false
 		}
 		return done(0)
-	case "contract.snapshot":
-		return done(a[0])
 	case "contract.check":
 		v.endContract(a[0] != 0)
 		if a[0] != 0 {

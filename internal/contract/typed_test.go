@@ -110,3 +110,17 @@ func f(q *queue) {
 		}
 	}
 }
+
+// TestTypeOfOtherPackage checks a value whose type the file cannot name. The
+// variable of a snapshot takes the type of its value. A value of old becomes a
+// parameter, which needs a name.
+func TestTypeOfOtherPackage(t *testing.T) {
+	code := strings.Replace(decls, `"sync"`, "\"os\"\n\t\"sync\"", 1) + "var mode = os.ModeDir\n"
+	if _, err := rewrite(t, "", code+"func f() {\n//schedtest:snapshot a = mode\n//schedtest:assert a == mode\n}\n"); err != nil {
+		t.Error(err)
+	}
+	_, err := rewrite(t, "", code+"//schedtest:ensures old(mode) == mode\nfunc f() {}\n")
+	if err == nil || !strings.Contains(err.Error(), "p.go:22:25: old(mode) has a type from io/fs, which this file does not import") {
+		t.Error(err)
+	}
+}

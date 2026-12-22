@@ -136,11 +136,12 @@ type laneTable struct {
 
 // own keeps the value of the slot of the worker itself.
 func (w *laneTable) own(a *schedtest.Actor, id worker) {
+	//schedtest:snapshot me = id
 	w.mu.Lock()
 	//schedtest:snapshot before = w.slots[id]
 	a.Step("work")
 	w.slots[id]++
-	//schedtest:assert w.slots[id] == before+1
+	//schedtest:assert w.slots[id] == before+1 && me == id
 	w.mu.Unlock()
 }
 

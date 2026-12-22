@@ -386,7 +386,7 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 		return false
 	}
 	f := v.t.top()
-	if f.unshared || f.ops[f.pc].call == "contract.snapshot" {
+	if f.unshared {
 		return false
 	}
 	if v.park(kind, 1) {

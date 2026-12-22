@@ -12,7 +12,6 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
-	"go/version"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -38,10 +37,6 @@ func kind(cm *ast.Comment) string {
 // InvariantMethod names the method that checks the invariants of a type.
 const InvariantMethod = "schedtest_invariant"
 
-// SnapshotPrefix begins the name of a variable that holds the value of a
-// snapshot until the contract that computes it ends.
-const SnapshotPrefix = "schedtest_snapshot"
-
 // stubs declares the calls that contract code makes. The interpreter runs
 // them as intrinsics, except for schedtest_lockBefore and schedtest_lockBy,
 // which its analysis reads. schedtest_contract fails the run with the message
@@ -51,19 +46,21 @@ const SnapshotPrefix = "schedtest_snapshot"
 // A contract runs between schedtest_contractBegin and either
 // schedtest_contract or schedtest_contractEnd. In between it cannot change
 // the program. schedtest_contractBegin returns false inside another
-// contract, which leaves the inner one out, and schedtest_contractEnd takes
-// its result.
+// contract, which leaves the inner one out.
 //
-// schedtest_snapshot returns its argument, the value of the variable that a
-// snapshot declares. Storing its result is no step of the program.
+// schedtest_snapshotBegin and schedtest_snapshotEnd do the same around the
+// variable that a snapshot declares. Inside another contract the first one
+// continues at the second with the same number. A branch in Go could do that
+// as well, but then the variable would hold one of two values.
 //
 // The stubs from schedtest_Held to schedtest_Waiters read lock state for
 // the methods that contracts can call on sync values, see lockStateStubs.
 const stubs = `func schedtest_contract(bool, string, bool, bool) {}
 func schedtest_contractUnwinding() bool { return 0 != 0 }
 func schedtest_contractBegin() bool { return 0 == 0 }
-func schedtest_contractEnd(bool) {}
-func schedtest_snapshot[T interface{}](x T) T { return x }
+func schedtest_contractEnd() {}
+func schedtest_snapshotBegin(int) {}
+func schedtest_snapshotEnd(int) {}
 func schedtest_Held[T interface{}](*T) bool { return 0 != 0 }
 func schedtest_RHeld[T interface{}](*T) bool { return 0 != 0 }
 func schedtest_MutexLocked[T interface{}](*T) bool { return 0 != 0 }
@@ -83,7 +80,8 @@ var Operations = map[string]string{
 	"schedtest_contractUnwinding": "unwinding",
 	"schedtest_contractBegin":     "begin",
 	"schedtest_contractEnd":       "end",
-	"schedtest_snapshot":          "snapshot",
+	"schedtest_snapshotBegin":     "snapshotBegin",
+	"schedtest_snapshotEnd":       "snapshotEnd",
 	"schedtest_Held":              "Held",
 	"schedtest_RHeld":             "RHeld",
 	"schedtest_MutexLocked":       "MutexLocked",
@@ -483,7 +481,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		recv, gen, typeParams, strings.Join(params, ", "), strings.Join(loads, " "), stmt)
 	register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
 	if len(oldArgs) > 0 {
-		register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd(" + flag(true) + ") };"
+		register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd() };"
 	}
 	return register, nil
 }
@@ -642,12 +640,7 @@ func (r *fileContracts) snapshot(cm *ast.Comment) error {
 		}
 		return fail(at, "%s %s", name, where)
 	}
-	if v := r.pkg.GoVersion(); v != "" && version.Compare(v, "go1.18") < 0 {
-		// The stub is generic.
-		return fail(at, "needs go 1.18 or later in go.mod, not %s", strings.TrimPrefix(v, "go"))
-	}
-	in := scope{Scope: place.scope, pos: cm.Slash}
-	x, err := r.parse(cm, "snapshot", text, in)
+	x, err := r.parse(cm, "snapshot", text, scope{Scope: place.scope, pos: cm.Slash})
 	if err != nil {
 		return err
 	}
@@ -663,23 +656,12 @@ func (r *fileContracts) snapshot(cm *ast.Comment) error {
 	if !copies(t, true, nil) {
 		return fail(x.start, "%s would share memory with %s; save a number, bool, string or a struct or array of those, such as a field or a length", name, types.TypeString(t, types.RelativeTo(r.pkg)))
 	}
-	// The variable is declared also where another contract calls the
-	// function, which does not compute the value. That takes a type.
-	missing := ""
-	spelled := types.TypeString(t, r.qualifier(r.file, &missing))
-	if missing != "" {
-		return fail(x.start, "%s has a type from %s, which this file does not import", x.src, missing)
-	}
-	if typ, err := r.typed(spelled, x.start, in); err != nil || !typ.info.Types[typ.checked].IsType() || !types.Identical(typ.info.TypeOf(typ.checked), t) {
-		return fail(x.start, "%s has the type %s, which has another meaning here", x.src, spelled)
-	}
 	v := types.NewVar(at, r.pkg, name, t)
 	place.scope.Insert(v)
 	r.snapshots[v] = true
-	saved := fmt.Sprintf("%s%d", SnapshotPrefix, len(r.snapshots))
 	r.inserts = append(r.inserts, insertion{r.tf.Offset(cm.Slash), len(cm.Text), fmt.Sprintf(
-		"%[1]svar %[2]s %[3]s; if schedtest_contractBegin() { %[2]s = %[4]s%[5]s; schedtest_contractEnd(%[8]s) }; %[6]s%[7]s := schedtest_snapshot(%[2]s);",
-		r.at(cm.Slash), saved, spelled, r.at(x.start), code, r.at(at), name, flag(true))})
+		"%[1]sschedtest_snapshotBegin(%[2]d); %[3]s%[4]s := %[5]s%[6]s; %[1]sschedtest_snapshotEnd(%[2]d);",
+		r.at(cm.Slash), len(r.snapshots), r.at(at), name, r.at(x.start), code)})
 	return nil
 }
 
@@ -779,6 +761,9 @@ func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 	pos := cm.Slash
 	p := place{kind: kind(cm)}
 	for _, decl := range r.file.Decls {
+		if d, ok := decl.(*ast.GenDecl); ok && d.Tok == token.VAR && d.Pos() < pos && pos < d.End() {
+			return p, fmt.Errorf("%s: schedtest:%s belongs inside a declared function, not in the value of a package variable", r.fs.Position(pos), p.kind)
+		}
 		if d, ok := decl.(*ast.FuncDecl); ok && d.Body != nil && d.Body.Lbrace < pos && pos < d.Body.Rbrace {
 			p.fn, p.body, p.scope = d, d.Body, r.info.Scopes[d.Type]
 		}
