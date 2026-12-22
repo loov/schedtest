@@ -287,6 +287,7 @@ func (s *image) relative(t *thread, index int) laneFrame {
 	pins := s.actorRefs(l.first+index, &local)
 	s.save(&local)
 	l.frames[k] = laneFrame{local.frameID, pins}
+	s.retained += 32
 	return l.frames[k]
 }
 
