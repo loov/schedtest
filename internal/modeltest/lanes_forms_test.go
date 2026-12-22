@@ -63,6 +63,11 @@ var laneAsymmetric = map[string][][4]string{
 		{"x := 1", "x == 1 && func() bool { for i := range slots { if slots[i].n > 0 && weights[i] == 5 { return true } }; return false }()", ""},
 	},
 	"reader alone": {
+		// The counter of a loop also selects something in the slot.
+		{"x := 0; for i := range slots { x += slots[i].row[i] }", "x == 1 && total(ptrs) == 1", "", "slots[id].row[2] = 1"},
+		{"x := 0; for i := range slots { p := &slots[i]; if p.row[i] > 0 { x = 1 } }", "x == 1 && total(ptrs) == 1", "", "slots[id].row[2] = 1"},
+		{"x := 0; for i := range slots { r := slots[i].row[:]; x = max(x, r[i]) }", "x == 1 && total(ptrs) == 1", "", "slots[id].row[2] = 1"},
+		{"for i := range slots { slots[i].row[i] += slots[i].n }; x := 0; for i := range slots { x += slots[i].row[2] }", "x == 1 && total(ptrs) == 1"},
 		// An invariant for each slot looks at another slot later.
 		{"if total(ptrs) == 0 { set[0](); set[1](); moved = true }", "false", "var set []func(); moved := false; for i := range slots { j := i; set = append(set, func() { j = 2 }); s.Invariant(func() bool { return slots[j].n < 1 || total(ptrs) != 1 || !moved }) }"},
 		{"if total(ptrs) == 0 { *set[0], *set[1], moved = 2, 2, true }", "false", "var set []*int; moved := false; for i := range slots { j := i; set = append(set, &j); s.Invariant(func() bool { return slots[j].n < 1 || total(ptrs) != 1 || !moved }) }"},
@@ -468,7 +473,10 @@ func s%d(s *schedtest.Scenario) {
 `
 
 const laneFormHelpers = `
-type slot struct{ n, m int }
+type slot struct {
+	n, m int
+	row  [3]int
+}
 type marker interface{ mark(*slot) }
 type node struct {
 	s    *slot
