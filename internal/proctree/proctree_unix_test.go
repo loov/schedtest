@@ -76,3 +76,19 @@ func TestKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestTerminalPipe checks that a command writes to a pipe instead of a
+// character device such as a terminal, which would stop its group in the
+// background under "stty tostop".
+func TestTerminalPipe(t *testing.T) {
+	null, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "test -p /dev/fd/1 && test -p /dev/fd/2")
+	cmd.Stdout, cmd.Stderr = null, null
+	if err := Run(cmd); err != nil {
+		t.Fatal("output is not a pipe:", err)
+	}
+}
