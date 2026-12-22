@@ -33,7 +33,7 @@ func (f *function) sourceNames() {
 			}
 			id, named := d.Expr.(*ast.Ident)
 			slot, found := f.slots[d.X]
-			if named && found && f.names[slot] == "" && !strings.HasPrefix(id.Name, contract.WhyPrefix) {
+			if named && found && f.names[slot] == "" && !strings.HasPrefix(id.Name, contract.WhyPrefix) && !strings.HasPrefix(id.Name, contract.SnapshotPrefix) {
 				f.names[slot] = id.Name
 			}
 		}

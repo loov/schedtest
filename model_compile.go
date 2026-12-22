@@ -321,6 +321,11 @@ func (p *program) function(fn *ssa.Function) *function {
 			}
 		case *ssa.Store:
 			op.size = width(i.Val.Type())
+			// A function literal captures the variable of a snapshot. No
+			// other actor can have its address yet, see memoryGate.
+			if c, ok := i.Val.(*ssa.Call); ok && operationName(&c.Call) == "contract.snapshot" {
+				op.call = "contract.snapshot"
+			}
 		case *ssa.FieldAddr:
 			elem := i.X.Type().Underlying().(*types.Pointer).Elem()
 			st := elem.Underlying().(*types.Struct)

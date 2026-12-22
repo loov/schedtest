@@ -1,8 +1,8 @@
 # Contracts in the implementation
 
 Status: the interpreter checks `requires`, `ensures`, `assert`,
-`invariant` and declared lock order, with `old` and the lock state
-methods. The [plan](#plan) notes what each step leaves out.
+`invariant` and declared lock order, with `snapshot`, `old` and the lock
+state methods. The [plan](#plan) notes what each step leaves out.
 
 Production code can state what it expects and what it guarantees in
 comment directives next to the code. The interpreter checks them in
@@ -44,6 +44,9 @@ func (q *Queue) TryPut(v int) (n int, ok bool) {
 | `ensures E` | A function or method | After a normal return, once the defers have run, before another actor runs | The function |
 | `assert E` | Its own line in a function body | When control reaches that line | The function |
 | `invariant E` | A type declaration | Whenever an object of the type is shared and at rest | The type, with the path to the object |
+
+A `snapshot` checks nothing. It [saves a value](#snapshots) for the
+directives after it.
 
 Each directive holds one Go expression of type `bool`. When a function
 has several directives, all of them must hold, and a failure names the
@@ -123,6 +126,56 @@ function literals cannot carry `requires` or `ensures`. An `assert` works
 inside a literal, where `old` without a lock is the value when the
 literal starts.
 
+## Snapshots
+
+A snapshot names the value that an expression has at its line, so that
+a later directive can compare with it.
+
+```go
+func (c *Counter) Add(k int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	//schedtest:snapshot before = c.n
+	c.n += k
+	//schedtest:assert c.n == before+k
+}
+```
+
+The function computes the expression each time control passes the line.
+Place the snapshot where the value counts. After a `Cond.Wait` that is
+behind the loop, because other actors change the state during the wait:
+
+```go
+func (q *Queue) Take() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for len(q.items) == 0 {
+		q.ready.Wait()
+	}
+	//schedtest:snapshot before = len(q.items)
+	v := q.items[0]
+	q.items = q.items[1:]
+	//schedtest:assert len(q.items) == before-1
+	return v
+}
+```
+
+The name works like a variable that Go code declares at that line. Later
+directives of the same block see it, as do those in the blocks and
+function literals inside, and each pass of a loop has its own. The program
+cannot use it. `ensures` cannot either, since it belongs to the function
+and not to a place in the body. Use `old` there.
+
+An expression can use earlier snapshots. Its value must copy completely,
+as for `old`. A value of a type parameter does when each type that its
+constraint allows does. A panic in the expression fails the run at the line
+of the snapshot.
+
+The interpreter keeps the value in the state as long as it would keep a
+variable, until control passes the last directive that uses it. A function
+literal that uses the name keeps the value for as long as the program can
+reach the literal.
+
 ## Lock state
 
 Contracts can call these methods on synchronization values, although
@@ -150,8 +203,8 @@ nothing extra: use `len(ch)`, `x.Load()` and `ctx.Err()`.
 
 ## Evaluation
 
-`requires`, `ensures`, `assert` and the values that `old` saves run
-inside the step of the actor that reaches them. No other actor runs in
+`requires`, `ensures`, `assert`, `snapshot` and the values that `old` saves
+run inside the step of the actor that reaches them. No other actor runs in
 between, and the contract cannot affect the program.
 
 - `Lock`, `RLock` and their unlocks do nothing inside contract code, so
@@ -161,7 +214,10 @@ between, and the contract cannot affect the program.
   guards, so do not call such a helper without the lock.
 - With `SharedMemory`, the reads of a contract are not steps of their
   own. The search still counts them as reads when it decides which steps
-  are independent.
+  are independent. A `snapshot` or an `assert` runs in the step of the
+  statement before it, while each plain access after it is a step. So when
+  no lock guards `c.n`, another actor can write it between a snapshot and the
+  `c.n++` that follows.
 - An `ensures` that names a result takes its address. With `SharedMemory`,
   the function's own reads and writes of that result then become steps,
   as for any variable whose address is taken. That adds schedules to
@@ -219,12 +275,20 @@ The model rejects a program when:
   the slashes and a known one, or a directive is written on a line of a
   `/* */` comment;
 - an expression does not parse, does not type-check or is not a `bool`;
-- `old` is applied to a value that does not copy completely;
-- an `assert` is not on its own line inside a function body, or its `old`
-  names a variable that exists neither at the start nor at a lock;
-- control never reaches an `assert`, because it follows a statement such as
-  a `return`, a `panic` or a `for` without condition and `break`, and no
-  `goto` leads past that statement;
+- `old` or a `snapshot` is applied to a value that does not copy
+  completely;
+- a `snapshot` has a name that already means something at its line or that
+  the program declares later in the same block, no directive uses it, or
+  a directive uses the name out of its scope;
+- the type of a `snapshot` has no name at its line, for example because the
+  file does not import its package;
+- a `goto` jumps over a `snapshot` in its block;
+- an `assert` or a `snapshot` is not on its own line inside a function
+  body, or the `old` of an `assert` names a variable that exists neither
+  at the start nor at a lock;
+- control never reaches an `assert` or a `snapshot`, because it follows a
+  statement such as a `return`, a `panic` or a `for` without condition and
+  `break`, and no `goto` leads past that statement;
 - `ensures` or `requires` appears inside a body, or `assert` on a
   function;
 - `Held` or `RHeld` appears in an `invariant`;
@@ -279,6 +343,23 @@ func (q *Queue) TryPut(v int) (n int, ok bool) {
 	...
 }
 ```
+
+A `snapshot` becomes a variable of its name, so the type checker applies
+the scope rules of Go and finds an unused one. The temporary variable keeps
+the write out of the contract, since a function literal can capture
+`before` and so move it to the heap:
+
+```go
+var schedtest_snapshot1 int
+if schedtest_contractBegin() {
+	schedtest_snapshot1 = c.n
+	schedtest_contractEnd(true)
+}
+before := schedtest_snapshot(schedtest_snapshot1)
+```
+
+`schedtest_snapshot` returns its argument. It marks the store, which is no
+step with `SharedMemory`.
 
 Before type checking, a call to one of the lock state methods whose
 receiver is a `sync` type without a real method of that name becomes a
@@ -353,7 +434,8 @@ counts as an acquisition.
    classes, and a cycle in those edges at the end of a search would fail
    the test. That is not done. The edges would come from other paths, so
    the failing path would not reproduce on its own.
-8. The read-only [evaluation](#evaluation) of contracts. Done for
+8. `snapshot`. Done.
+9. The read-only [evaluation](#evaluation) of contracts. Done for
    `requires`, `ensures` and `assert`. Letting an `invariant` allocate and
    call helpers that take locks is not done.
 

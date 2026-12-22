@@ -85,6 +85,11 @@ func TestDirectiveProse(t *testing.T) {
 		{"// schedtest:assert n > 0", body, true},
 		{"// schedtest:assert would fail here.", body, false},
 		{"// schedtest:assert n > 0", detached, false},
+		{"// schedtest:snapshot before = n", body, true},
+		{"/* schedtest:snapshot before = n */", body, true},
+		{"// schedtest:snapshot before = n", detached, false},
+		{"// schedtest:snapshot before = the value of n.", body, false},
+		{"// schedtest:snapshot of n", body, false},
 		{"/*schedtest:assert n > 0*/", body, true},
 		{"/* schedtest:assert n > 0 */", body, true},
 		{"/* schedtest:assert would fail here. */", body, false},
@@ -125,6 +130,28 @@ func TestDirectivePosition(t *testing.T) {
 	}
 	if err, want := CheckDirectives(fs, file), "a.go:6:2: write //schedtest:actor as a line comment"; err == nil || err.Error() != want {
 		t.Errorf("got %v, want %s", err, want)
+	}
+}
+
+// TestSnapshot checks how the arguments of a snapshot split.
+func TestSnapshot(t *testing.T) {
+	for _, tt := range []struct {
+		args, name, expr string
+		ok               bool
+	}{
+		{"a = b.n", "a", "b.n", true},
+		{"a=b == c", "a", "b == c", true},
+		{"a = ", "a", "", false},
+		{"= b", "", "b", false},
+		{"a := b", "a :", "b", false},
+		{"a == b", "a", "= b", false},
+		{"a, b = c, d", "a, b", "c, d", false},
+		{"func = b", "func", "b", false},
+		{"a", "a", "", false},
+	} {
+		if name, expr, ok := Snapshot(tt.args); name != tt.name || expr != tt.expr || ok != tt.ok {
+			t.Errorf("%q: got %q, %q, %v", tt.args, name, expr, ok)
+		}
 	}
 }
 

@@ -67,6 +67,7 @@ var intrinsics = map[string]intrinsicUse{
 	"contract.unwinding":     invisible,
 	"contract.begin":         invisible,
 	"contract.end":           invisible,
+	"contract.snapshot":      invisible,
 	"contract.Held":          needsHolders | invisible,
 	"contract.RHeld":         needsHolders | invisible,
 	"contract.oldStart":      needsOlds | invisible,
@@ -950,6 +951,8 @@ func (v *Executor) call(i *ssa.Call) bool {
 			v.endContract(true)
 		}
 		return done(0)
+	case "contract.snapshot":
+		return done(a[0])
 	case "contract.check":
 		v.endContract(a[0] != 0)
 		if a[0] != 0 {
