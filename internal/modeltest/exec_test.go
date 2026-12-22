@@ -393,6 +393,16 @@ func TestModelLimitKinds(t *testing.T) {
 				a.Step(strings.Fields(strings.Repeat("x ", 1<<25))[0])
 			})
 		}, true, "model allocation limit exceeded"},
+		{"goroutines", func(s *schedtest.Scenario) {
+			s.Go("a", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				for range 9 {
+					context.AfterFunc(ctx, func() {})
+				}
+				cancel()
+				a.Fatal("ran on past the limit")
+			})
+		}, true, "exceeded 8 concurrent goroutines"},
 		{"Div64", func(s *schedtest.Scenario) {
 			s.Go("a", func(a *schedtest.Actor) {
 				hi := uint64(5)

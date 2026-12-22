@@ -18,8 +18,23 @@ const clockBit uint64 = 1 << 63
 type timer struct{ callback, due, handle, period, ctx int64 }
 
 // expire processes deadlines, deliveries and callbacks due at the current
-// logical time.
+// logical time. No actor starts these callbacks, so a failure to start one
+// has no site.
 func (s *image) expire() {
+	if len(s.timers) == 0 && s.contextRoot == 0 {
+		return
+	}
+	defer func() {
+		switch e := recover().(type) {
+		case nil:
+		case string:
+			s.failure = e
+		case limitation:
+			s.limit(string(e))
+		default:
+			panic(e)
+		}
+	}()
 	s.cancelContexts(0, 0)
 	for i := range s.timers {
 		tm := &s.timers[i]
@@ -45,14 +60,12 @@ func (s *image) expire() {
 		}
 		tm.due = 0
 		if tm.callback == nilFunc {
-			s.failure = "go of nil func value"
-			return
+			panic("go of nil func value")
 		}
 		slots := s.actors[len(s.actors)-callbackSlots:]
 		index := slices.IndexFunc(slots, func(t thread) bool { return len(t.frames) == 0 })
 		if index < 0 {
-			s.limit("too many simultaneous timer callbacks")
-			return
+			panic(limitation("too many simultaneous timer callbacks"))
 		}
 		if s.tracking != nil {
 			s.tracking.Unknown = true
@@ -323,7 +336,10 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	if s.scratchWords != nil {
 		s.resetScratch()
 	}
-	s.expire()
+	// The actor failed before anything that is due now could start.
+	if s.failure == "" {
+		s.expire()
+	}
 	if s.failure != "" {
 		return
 	}

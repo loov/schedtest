@@ -134,11 +134,7 @@ func (s *image) startCallbacks(ctx int64) {
 			continue
 		}
 		s.timers[i] = timer{}
-		if tm.callback == nilFunc {
-			s.failure = "go of nil func value"
-			return
-		}
 		v := Executor{image: s}
-		v.spawn(tm.callback, nil, 0)
+		v.spawn(max(tm.callback, 0), nil, 0) // nilFunc fails like go with nil
 	}
 }
