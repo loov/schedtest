@@ -74,6 +74,7 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 			values[i] = "(" + v.dynamicType(x).String() + ")"
 		}
 	}
+	checkOperands(values)
 	if strings.HasSuffix(name, "f") {
 		return fmt.Sprintf(v.text[v.eval(args[1])], values...)
 	}

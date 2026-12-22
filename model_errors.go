@@ -54,8 +54,11 @@ func (v *Executor) errorText(x int64) string {
 		if n := v.Load(a + 1); n < 0 {
 			// errors.Join reads the text when asked, as Go does.
 			parts := make([]string, -n)
+			size := int64(-1)
 			for i := range parts {
 				parts[i] = v.errorText(v.Load(a + 2 + int64(i)))
+				size += int64(len(parts[i])) + 1
+				checkText("errors.Join", size)
 			}
 			return strings.Join(parts, "\n")
 		}
