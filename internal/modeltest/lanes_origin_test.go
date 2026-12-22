@@ -117,6 +117,11 @@ var hookCopies = [][2]string{
 	{"g := constant(N)", "func() int { return slots[g()].n }"},
 	{"i := N; g := func() int { return slots[i].n }", "func() int { return g() }"},
 	{"var g func(int) int; i := N; g = func(k int) int { if k > 0 { return g(k-1) }; return slots[i].n }", "func() int { return g(1) }"},
+	// The scan has to follow the function through a struct or an array.
+	{"i := N", "pairOf(func() int { return slots[i].n })[1]"},
+	{"i := N", "any(with[func() int]{func() int { return slots[i].n }, 1}).(with[func() int]).v"},
+	{"i := N; one, two := with[func() int]{func() int { return slots[i].n }, 1}, with[func() int]{func() int { return slots[i].n + 0 }, 1}; if done > 5 { one = two }", "one.v"},
+	{"i := N", "func() (f func() int) { defer func() { f = recover().(with[func() int]).v }(); panic(with[func() int]{func() int { return slots[i].n }, 1}) }()"},
 }
 
 // hookPlaces lists where the worker leaves the function V, and how the reader gets
