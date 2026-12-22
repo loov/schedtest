@@ -115,7 +115,7 @@ func TestRewriteErrors(t *testing.T) {
 // after the function lets go of the lock.
 func TestEnsuresGuarded(t *testing.T) {
 	const (
-		after = "releases the lock that guards it"
+		after = "and a lock guards it"
 		types = `
 type list struct {
 	mu   sync.Mutex

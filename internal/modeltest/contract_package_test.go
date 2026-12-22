@@ -46,7 +46,7 @@ func TestEnsuresGuardedElsewhere(t *testing.T) {
 	_, err = cfg.Compile(func(s *schedtest.Scenario) {
 		s.Go("a", func(*schedtest.Actor) {})
 	})
-	if want := "ensures reads g.high after Lower releases the lock"; err == nil || !strings.Contains(err.Error(), want) {
+	if want := "ensures reads g.high after Lower unlocks at"; err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("want %q, got %v", want, err)
 	}
 }
