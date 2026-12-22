@@ -193,6 +193,9 @@ resource dependencies. Run `go test ./...` for the differential seeds and small 
 comparisons. Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.
+`TestGoTexts` compares values, panic texts and crashes of generated
+programs without a schedule. Add a pattern to `goTexts` when the
+interpreter learns an operation, and run the test after a Go upgrade.
 
 `BenchmarkTransfer` in `internal/modeltest` measures repeated searches on
 a compiled machine.
