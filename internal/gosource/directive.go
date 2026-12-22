@@ -25,7 +25,7 @@ func Directive(comment string) (name, args string, ok bool) {
 	if !ok {
 		return "", "", false
 	}
-	if i := strings.IndexAny(rest, " \t\r"); i >= 0 {
+	if i := strings.IndexAny(rest, " \t\r\n"); i >= 0 {
 		return rest[:i], strings.TrimSpace(rest[i:]), true
 	}
 	return rest, "", true
@@ -37,14 +37,41 @@ func Directive(comment string) (name, args string, ok bool) {
 // without notice. With a space it can also be prose, so that is an error only
 // where the directive would have an effect.
 func CheckDirectives(fs *token.FileSet, file *ast.File) error {
+	unknown := func(pos token.Pos, name string) error {
+		return fmt.Errorf("%s: unknown directive //schedtest:%s, want one of %s",
+			fs.Position(pos), name, strings.Join(slices.Sorted(maps.Keys(directives)), ", "))
+	}
 	for _, group := range file.Comments {
 		for _, c := range group.List {
 			if name, _, ok := Directive(c.Text); ok && !directives[name] {
-				return fmt.Errorf("%s: unknown directive //schedtest:%s, want one of %s",
-					fs.Position(c.Pos()), name, strings.Join(slices.Sorted(maps.Keys(directives)), ", "))
+				return unknown(c.Pos(), name)
 			}
-			rest, ok := strings.CutPrefix(c.Text, "//")
-			if text := strings.TrimLeft(rest, " \t"); ok && text != rest {
+			if rest, ok := strings.CutPrefix(c.Text, "/*"); ok {
+				// No tool reads a block comment, but a line of one can look
+				// like a directive that checks something.
+				rest = strings.TrimSuffix(rest, "*/")
+				if name, _, ok := Directive("//" + rest); ok && !directives[name] {
+					return unknown(c.Pos(), name)
+				}
+				for at := 0; at < len(rest); {
+					line, _, _ := strings.Cut(rest[at:], "\n")
+					text := strings.TrimLeft(line, " \t*")
+					name, args, ok := Directive("//" + text)
+					// The arguments can go on after the line.
+					_, all, _ := Directive("//" + strings.TrimLeft(rest[at:], " \t*"))
+					if ok && (at == 0 && text == line || directives[name] && (applies(file, c, name, args) || applies(file, c, name, all))) {
+						pos := c.Pos()
+						if at > 0 {
+							pos += token.Pos(len("/*") + at + len(line) - len(text))
+						}
+						return fmt.Errorf("%s: write //schedtest:%s as a line comment", fs.Position(pos), name)
+					}
+					at += len(line) + 1
+				}
+				continue
+			}
+			rest := strings.TrimPrefix(c.Text, "//")
+			if text := strings.TrimLeft(rest, " \t"); text != rest {
 				if name, args, ok := Directive("//" + text); ok && directives[name] && applies(file, c, name, args) {
 					return fmt.Errorf("%s: write //schedtest:%s without a space after the slashes", fs.Position(c.Pos()), name)
 				}
