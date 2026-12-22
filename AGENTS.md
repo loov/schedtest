@@ -66,3 +66,20 @@ before committing. The native runner, the interpreter, generated plans
 and the value search often have twin call sites (Step and Enter,
 errors.Is and errors.Unwrap, Explore and verify), and a fix applied to
 only one of them leaves the bug in the other.
+
+A check that decides whether something is safe lists the shapes it knows
+are safe and refuses every other one with an error that names the line.
+A list of unsafe shapes lets the next new shape through.
+
+Before fixing a bug, write down the other shapes of the same cause: through
+a helper, a closure, a pointer, an alias, a loop, a generic type. Test each
+one, and test correct programs that the fix must still accept.
+
+Do not compare printed expressions, names or messages to decide whether two
+things are the same. Compare the types.Object or the position, or keep a
+flag.
+
+Run a change to locks, waits, timers or shared memory with SharedMemory
+and with each reduction under Verify, not just with the default options.
+
+If you write a random test to check a fix, commit it with the fix.
