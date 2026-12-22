@@ -350,7 +350,7 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 		header := g.values[x]
 		if g.visit != nil {
 			n := header[1]
-			if n == 0 {
+			if n == 0 || g.indexed != nil && g.indexed.spare {
 				n = header[2]
 			}
 			if n == 0 {

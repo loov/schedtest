@@ -136,7 +136,8 @@ struct, a context or a channel made in the loop that starts the workers.
 Two workers can trade places only if setup gave their data the same
 values, apart from the captured index, and it changed alike since.
 Workers with different weights never trade, even if each weight equals the
-worker's index.
+worker's index. If a worker extends a slice, as in `buf[:n]`, that includes
+the elements between the length and the capacity of every slice from setup.
 
 No states merge, and `Explain` names the line, if an actor can tell the
 workers apart by position. It does if it keeps what it read at some

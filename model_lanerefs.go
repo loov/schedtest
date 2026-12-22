@@ -497,6 +497,10 @@ func (s *image) findLaneRefs() string {
 		}
 	}
 	reason := s.scanLanes(cells)
+	if l.reslices && !l.spare {
+		l.spare = true
+		return s.findLaneRefs()
+	}
 	s.findShapes(cells)
 	return reason
 }

@@ -22,6 +22,9 @@ type lanes struct {
 	frames   map[[2]int64]laneFrame
 	classes  map[string]ModelState
 	laneRefs
+	// reslices tells that a worker can extend a slice from setup, and spare that
+	// a reference to a slice covers its capacity for this reason.
+	reslices, spare bool
 }
 
 // lanes associates a group of actors with their per-actor slices during setup.

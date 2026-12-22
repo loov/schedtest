@@ -54,6 +54,19 @@ func s%d(s *schedtest.Scenario) {
 // valueBodies has setup code, setup code for each worker, and what a worker
 // does. The names of the kinds tell what the scan has to know.
 var valueBodies = map[string][][3]string{
+	// A slice leads to more elements than its length tells.
+	"capacity": {
+		{"", "v := []int{0, i}[:1]", "check(!later && v[:2][1] == 1)"},
+		{"", "v := []int{0, i}[:1]", "check(!later && v[:cap(v)][1] == 1)"},
+		{"", "v := []int{0, i}[:0]", "check(!later && v[:2][1] == 1)"},
+		{"", "v := []entry{{}, {n: i}}[:1]", "check(!later && v[:2][1].n == 1)"},
+		{"", "v := entry{l: []int{0, i}[:1]}", "check(!later && v.l[:2][1] == 1)"},
+		{"", "v := []int{0, i}[:1]", "grow := func(x []int, n int) []int { return x[:n] }; check(!later && grow(v, 2)[1] == 1)"},
+		{"", "v := []int{0, 0, i}[:1]", "check(!later && v[1:3][1] == 1)"},
+		{"", "v := []int{0, i}[:1]", "check(!later && v[0:2:2][1] == 1)"},
+		{"all := []int{0, 0, 0, 1}", "v := all[2*i : 2*i+1]", "check(!later && v[:2][1] == 1)"},
+		{"var all [][]int; for i := range 2 { all = append(all, []int{0, i}[:1]) }", "v := all[i]", "check(!later && v[:2][1] == 1)"},
+	},
 	// The number of words in a Scratch slice does not divide evenly.
 	"scratch": {
 		{"tmp := make([]int, 3); schedtest.Scratch(s, tmp)", "", "clear(tmp); tmp[i] = 1; check(!later && tmp[1] == 1)"},
