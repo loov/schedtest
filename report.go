@@ -275,6 +275,12 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 		f.Events, f.Details = other.Events, other.Details
 		return true
 	}
+	// Drop the steps of a requested schedule that lie after the failure.
+	if len(path) < len(f.requested) {
+		if other := retry(path); other != nil && f.Matches(other) && len(other.Path) == len(path) {
+			f.Shorter = path
+		}
+	}
 	budget := 192
 	for size := len(path) / 2; size > 0 && budget > 0; size /= 2 {
 		for j := 0; j+size <= len(path) && budget > 0; {
