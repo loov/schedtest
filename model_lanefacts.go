@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -19,6 +20,7 @@ type laneFact struct {
 	index bool // computed from the actor's own index
 	leads bool // the address of a variable that holds an actor's index
 	null  bool // the nil constant
+	empty bool // that constant for a slice, which has a length
 	// object is what the value points to if the scanned code allocated it,
 	// and offset the word in it, or -1 for an unknown one.
 	object *laneObject
@@ -44,12 +46,12 @@ type laneFact struct {
 
 // factKey identifies the contents of a fact.
 type factKey struct {
-	index, leads, null, fixed, place, view, own bool
-	object                                      *laneObject
-	offset                                      int64
-	fn                                          *ssa.Function
-	choice                                      int
-	lists                                       string // vals, free and parts
+	index, leads, null, empty, fixed, place, view, own bool
+	object                                             *laneObject
+	offset                                             int64
+	fn                                                 *ssa.Function
+	choice                                             int
+	lists                                              string // vals, free and parts
 }
 
 type lanePart struct {
@@ -64,6 +66,7 @@ type laneObject struct {
 	owner  string              // the call that makes it, if it is known
 	cells  map[int64]*laneFact // from the previous pass
 	stores map[int64][]laneStore
+	zero   map[int64]bool // the cells that code may read before it stores there
 	// escaped tells that code the scan does not follow can reach the object.
 	escaped bool
 	group   laneGroup
@@ -88,7 +91,7 @@ func (c *laneScan) fact(f laneFact) *laneFact {
 	for _, p := range f.parts {
 		lists = binary.AppendVarint(binary.AppendVarint(lists, p.at), int64(p.number()))
 	}
-	key := factKey{f.index, f.leads, f.null, f.fixed, f.place, f.view, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
+	key := factKey{f.index, f.leads, f.null, f.empty, f.fixed, f.place, f.view, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
 	if old := c.facts[key]; old != nil {
 		return old
 	}
@@ -168,6 +171,8 @@ func (c *laneScan) join(a, b *laneFact) (*laneFact, bool) {
 		return b, true
 	case b == nil:
 		return a, true
+	case a.empty && b.vals != nil, b.empty && a.vals != nil:
+		// Both lengths are possible.
 	case a.null && !b.index && !b.leads:
 		// Using a nil value panics, so only the other one matters.
 		return c.settled(b, a), true
@@ -264,22 +269,7 @@ func (c *laneScan) split(f *laneFact, t types.Type) *laneFact {
 		return f
 	}
 	var parts []lanePart
-	var add func(t types.Type, at int64)
-	add = func(t types.Type, at int64) {
-		switch u := t.Underlying().(type) {
-		case *types.Struct:
-			if special(t) == "" {
-				for i := range u.NumFields() {
-					add(u.Field(i).Type(), at+offset(u, i))
-				}
-				return
-			}
-		case *types.Array:
-			for i := range u.Len() {
-				add(u.Elem(), at+i*width(u.Elem()))
-			}
-			return
-		}
+	leaves(t, 0, func(at int64, t types.Type) {
 		for i := at; i < at+width(t); i++ {
 			p := f.part(i)
 			if p == nil {
@@ -294,9 +284,37 @@ func (c *laneScan) split(f *laneFact, t types.Type) *laneFact {
 			}
 			parts = append(parts, lanePart{i, c.settled(p, f)})
 		}
-	}
-	add(t, 0)
+	})
 	return c.fact(laneFact{parts: parts})
+}
+
+// leaves calls visit for each value in t that is no struct or array, with its
+// position after at.
+func leaves(t types.Type, at int64, visit func(at int64, t types.Type)) {
+	switch u := t.Underlying().(type) {
+	case *types.Struct:
+		if special(t) == "" {
+			for i := range u.NumFields() {
+				leaves(u.Field(i).Type(), at+offset(u, i), visit)
+			}
+			return
+		}
+	case *types.Array:
+		for i := range u.Len() {
+			leaves(u.Elem(), at+i*width(u.Elem()), visit)
+		}
+		return
+	}
+	visit(at, t)
+}
+
+// unset reports whether code may read the word at an offset after base before it
+// stores there.
+func (o *laneObject) unset(base, at int64) bool {
+	if base >= 0 && !o.zero[-1] {
+		return o.zero[base+at]
+	}
+	return len(o.zero) > 0
 }
 
 // load returns what a read of n words at an offset gives.
@@ -338,7 +356,7 @@ func (c *laneScan) loadObject(o *laneObject, at, n int64) *laneFact {
 // reports whether they changed.
 func (c *laneScan) settle(o *laneObject) bool {
 	c.laneGroup = o.group
-	cells := map[int64]*laneFact{}
+	cells, zero := map[int64]*laneFact{}, map[int64]bool{}
 	for at, stores := range o.stores {
 		var f *laneFact
 		index := false
@@ -355,6 +373,9 @@ func (c *laneScan) settle(o *laneObject) bool {
 			}
 			f, index = next, index || s.index
 		}
+		if at < 0 || !slices.ContainsFunc(stores, func(s laneStore) bool { return initializes(s.ins, o.alloc) }) {
+			zero[at] = true
+		}
 		if index && !slices.ContainsFunc(stores, func(s laneStore) bool { return s.index && initializes(s.ins, o.alloc) }) {
 			c.refuse(stores[0].ins, "a variable gets the actor index after other uses")
 		}
@@ -363,11 +384,11 @@ func (c *laneScan) settle(o *laneObject) bool {
 		}
 		cells[at] = f
 	}
-	changed := len(cells) != len(o.cells)
+	changed := len(cells) != len(o.cells) || !maps.Equal(zero, o.zero)
 	for at, f := range cells {
 		changed = changed || o.cells[at] != f
 	}
-	o.cells, o.stores = cells, map[int64][]laneStore{}
+	o.cells, o.zero, o.stores = cells, zero, map[int64][]laneStore{}
 	return changed
 }
 

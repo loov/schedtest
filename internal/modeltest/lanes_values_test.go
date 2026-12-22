@@ -54,6 +54,30 @@ func s%d(s *schedtest.Scenario) {
 // valueBodies has setup code, setup code for each worker, and what a worker
 // does. The names of the kinds tell what the scan has to know.
 var valueBodies = map[string][][3]string{
+	// A variable can still have its zero value.
+	"zero": {
+		{"", "", "var x []int; if later { x = slots }; check(!later && i == len(x)+1)"},
+		{"", "", "var x []int; if later { x = slots }; check(!later && i == len(x[0:])+1)"},
+		{"", "", "var x []int; if later { x = slots }; check(!later && i == cap(x)+1)"},
+		{"", "", "x := []int(nil); if !later { x = nil } else { x = slots[:] }; check(!later && i == len(x)+1)"},
+		{"", "", "check(!later && i == len(late(later, slots))+1)"},
+		{"", "", "var x []int; set := func() { x = slots }; if later { set() }; check(!later && i == len(x)+1)"},
+		{"", "", "x := new([]int); if later { *x = slots }; check(!later && i == len(*x)+1)"},
+		{"", "", "var x entry; if later { x = entry{5, slots} }; check(!later && i == len(x.l)+1)"},
+		{"", "", "var x entry; if later { x = entry{5, slots} }; check(!later && i == x.n+1)"},
+		{"", "", "var x entry; p := &x; if later { p.l = slots }; check(!later && i == func() int { return len(p.l) }()+1)"},
+		{"", "", "m := map[int][]int{}; if later { m[0] = slots }; check(!later && i == len(m[0])+1)"},
+		{"", "", "k := 0; if later { k = 5 }; check(!later && i == k+1)"},
+		{"", "", "k := 0; set := func() { k = 5 }; if later { set() }; check(!later && i == k+1)"},
+		{"", "", "k := new(int); if later { *k = 5 }; check(!later && i == *k+1)"},
+		{"", "", "x := new(entry); get := func() int { return x.n }; if later { x.n = 5 }; check(!later && i == get()+1)"},
+		{"", "", "var x [2]int; get := func(k int) int { return x[k] }; if later { x[0], x[1] = 5, 5 }; check(!later && i == get(1)+1)"},
+		{"", "", "x := make([]int, 2); if later { x[0], x[1] = 5, 5 }; check(!later && i == x[1]+1)"},
+		{"", "", "var x any; if later { x = 5 }; k, _ := x.(int); check(!later && i == k+1)"},
+		{"", "", "f := func() (k int) { if later { k = 5 }; return }; check(!later && i == f()+1)"},
+		{"", "", "f := func() (k int) { defer func() { recover() }(); if !later { panic(1) }; k = 5; return k }; check(!later && i == f()+1)"},
+		{"", "", "f := func() (k int) { defer func() { recover() }(); if !later { panic(1) }; return 5 }; check(!later && i == f()+1)"},
+	},
 	// A conversion drops the upper bits.
 	"narrow": {
 		{"", "", "check(!later && same8(i, 257))"},

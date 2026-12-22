@@ -745,8 +745,10 @@ func (b *laneBody) value(x ssa.Value) *laneFact {
 			if t.Info()&types.IsInteger != 0 && x.Value != nil {
 				return b.number(b.constant(x))
 			}
-		case *types.Pointer, *types.Slice, *types.Signature, *types.Map, *types.Chan, *types.Interface:
+		case *types.Pointer, *types.Signature, *types.Map, *types.Chan, *types.Interface:
 			return b.fact(laneFact{null: true})
+		case *types.Slice:
+			return b.fact(laneFact{null: true, empty: true})
 		case *types.Struct:
 			return b.structured(b.zero(nil, t, 0))
 		}
@@ -1195,7 +1197,7 @@ func (b *laneBody) loadFrom(x *ssa.UnOp) *laneFact {
 	t, n := x.Type(), width(x.Type())
 	switch {
 	case ptr.object != nil:
-		return b.read(x, ptr.object, ptr.offset, n)
+		return b.orZero(b.read(x, ptr.object, ptr.offset, n), ptr, t)
 	case ptr.leads:
 		vals := make([]int64, len(ptr.vals))
 		for i, addr := range ptr.vals {
@@ -1224,6 +1226,35 @@ func (b *laneBody) loadFrom(x *ssa.UnOp) *laneFact {
 		b.refuse(x, "a pointer that the check does not follow can lead to the actor index")
 	}
 	return b.clean
+}
+
+// orZero returns what a load of type t through ptr gives, if f tells what code
+// stored there. Some of the words can still be zero.
+func (b *laneBody) orZero(f, ptr *laneFact, t types.Type) *laneFact {
+	n := width(t)
+	var parts []lanePart
+	leaves(t, 0, func(at int64, t types.Type) {
+		p := f
+		if n > 1 {
+			if p = f.part(at); p == nil {
+				return
+			}
+		}
+		// A nil pointer, map or function needs no look, see join.
+		_, list := t.Underlying().(*types.Slice)
+		zero := b.fact(laneFact{null: true, empty: list})
+		if _, basic := t.Underlying().(*types.Basic); basic {
+			zero = b.number(0)
+		}
+		if !p.holdsIndex() && ptr.object.unset(ptr.offset, at) {
+			p, _ = b.join(p, zero)
+		}
+		parts = append(parts, lanePart{at, p})
+	})
+	if n == 1 {
+		return parts[0].laneFact
+	}
+	return b.settled(b.structured(parts), f)
 }
 
 // changes reports whether an actor can write the words that x loads.
