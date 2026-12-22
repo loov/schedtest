@@ -267,21 +267,29 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 	return st, true, err
 }
 
+// sampleSize returns how many states to sample after a search of that many. The
+// full graph has up to n! times as many for n actors, and a wrong key can show
+// in few of them. Eight times the search found every wrong key of the machines
+// tried, where a sample of its size missed four in ten. Beyond 50,000 states
+// that would take too long, so there the factor falls to one.
+func sampleSize(states int) int {
+	return max(states, min(8*states, 50_000), symcheck.States)
+}
+
 // sampleSymmetry tests the symmetry that the caller of a hand-written machine
 // or a generated plan declared, after a search with it passed. It has no way to
 // rename the actors of such a state, so it walks part of the graph without any
 // reduction and compares each state with the first one that has its key. It
-// takes about as many states as the search, and at least symcheck.States. It
-// returns the difference as an asymmetry. A test that the deadline cuts says
-// nothing about the rest, so that is an asymmetry too. The states of the test
-// count toward maxBytes.
+// takes sampleSize states. It returns the difference as an asymmetry. A test
+// that the deadline cuts says nothing about the rest, so that is an asymmetry
+// too. The states of the test count toward maxBytes.
 func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxBytes int64) (err error) {
 	if symcheck.States <= 0 {
 		return nil
 	}
-	limit := max(states, symcheck.States)
+	limit := sampleSize(states)
 	defer func() {
-		if err != nil && err != ErrStorageLimit {
+		if err != nil && !errors.Is(err, ErrStorageLimit) {
 			err = &asymmetry{what: err.Error()}
 		}
 	}()

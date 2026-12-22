@@ -516,9 +516,9 @@ func TestSymmetrySampleLimit(t *testing.T) {
 			t.Fatal(name, st, err)
 		}
 		// The swaps share one more sample and check both states of a pair.
-		limit := st.States + 1
+		limit := sampleSize(st.States) + 1
 		if name == "Interchangeable" {
-			limit += 2 * max(st.States, (actors-1)*symcheck.States)
+			limit += 2 * max(sampleSize(st.States), (actors-1)*symcheck.States)
 		}
 		if checks -= search; checks > limit || checks < limit-10 {
 			t.Errorf("%s: the test makes %d checks for %d states, want %d", name, checks, st.States, limit)
