@@ -74,23 +74,30 @@ which captures and slices the model recognized.
 
 Keep the index fixed. If it has a named type, reserve the type for
 the actor's own ID. Other actors and checks must treat every permutation
-of workers and their data identically. The model follows the captured
-index through the worker closure, the closures nested in it and the
-functions they call. The index may subscript a Lanes or Scratch slice,
-take part in arithmetic and be compared with another value computed from
-the index. Symmetry is unavailable when the worker closure, or a closure
-nested in it, subscripts any other slice, array, string or map with the
-index. It is also unavailable when any of that code compares the index
-with a constant or another value, as in `if id == 0`, `switch id` or
-`id == len(slots)-1`, or when the index leaves that code. It leaves when
-it is stored, sent, returned, converted to an interface, as for
-`fmt.Println(id)`, or passed to a function without Go code, such as
-`strconv.Itoa`. Subscripts in called functions are not checked. A named
-index wins over a plain int counter, but two captures of the same kind
-that both count the workers are ambiguous. Inference checks how the
-workers index the slices. Neither check sees a worker number that does
-not come from the captured index, such as `a.Index()`, so they cannot
-prove that the entire program is symmetric.
+of workers and their data identically. A named index wins over a plain
+int counter, but two captures of the same kind that both count the
+workers are ambiguous.
+
+The model follows the captured index and `a.Index()` through conversions,
+locals, fields, pointers, closures, the functions that the workers call
+and their results. A worker may use its index only to select its own lane:
+
+- `slots[id]`, `&slots[id]` or `w.slots[id]` in a slice that Lanes or
+  Scratch declares
+- `slots[id : id+1 : id+1]`. Without the third number the capacity, and so
+  the index, would show.
+- the lane of the other worker of two, as in `slots[1-id]` or
+  `slots[(id+1)%2]`. With three workers `slots[(id+1)%3]` puts them in a
+  ring, which not every permutation keeps.
+
+Any other use makes symmetry unavailable, and the reason names the line.
+This includes a comparison, as in `if id == 0`, `j != id` or
+`&slots[id] == &slots[0]`, a subscript of an undeclared slice, array,
+string or map, other slices of the lanes such as `slots[id:]`, a change of
+the index, and a conversion to an interface, as for `fmt.Println(id)`.
+Storing or passing the index is fine as long as the model can follow it,
+so not through a channel, a map or a function without Go code, such as
+`strconv.Itoa`.
 
 Symmetry treats two states as one if trading workers turns one into the
 other. Only the slots and the workers move. If anything else refers to one
@@ -117,23 +124,29 @@ worker's index.
 An actor that visits the workers in a fixed order over several steps tells
 them apart by its position in the code. Loading an atomic field of each
 slot in a loop does this, because each load is a step, and so does taking
-the lock anew for each slot, and so does reading a slot through a pointer
-that setup stored, as in `x := &slots[0]`, and keeping the value over a
-step. No states merge in such a program, and `Explain` names the line.
-Reading all slots under one lock does not count.
+the lock anew for each slot. An actor also tells them apart if it keeps
+what it read at some position over a step, as `x := slots[0]` or
+`old := slices.Clone(slots)` do, or stores it in shared memory. No states
+merge in such a program, and `Explain` names the line.
+
+Reading all slots under one lock does not count, and the result can be
+kept if the loop treats them alike. The model accepts a loop over all
+slots that adds up, counts, combines bits with `|` or `&`, takes the
+largest or smallest value, or looks for any match. It does not accept a
+loop whose result depends on the order, such as `n = 10*n + slots[i]`, or
+one that starts after the first slot.
 
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
-workers and for the undeclared or ambiguous indexing described above.
+workers and for the uses of the index described above.
 
 The search does not detect everything that names a worker:
 
-- a number in shared memory that does not come from the captured index,
-  such as `owner = a.Index()`
+- a number in shared memory that names a worker but does not come from its
+  index, such as a counter that hands out slots
 - code that treats one position differently, such as a check of `slots[0]`
   alone or a loop that picks the first eligible slot
-- an actor that visits the slots over several steps and keeps the results
-  in an array or in shared memory, or finds the slots through an interface
-  or a slice that setup did not store in a variable
+- an actor that visits the slots over several steps and finds them through
+  an interface or a slice that setup did not store in a variable
 - a table that pairs with the slots by position, such as `weight[i]` or
   `timers[i]`, if its entries do not lead to the slots and the workers do
   not capture them.

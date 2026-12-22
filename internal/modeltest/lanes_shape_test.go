@@ -25,9 +25,9 @@ type laneShape struct {
 }
 
 const (
-	shapeOps     = 16
+	shapeOps     = 20
 	shapeScans   = 4 // this and later readers visit the slots in order
-	shapeReaders = 10
+	shapeReaders = 11
 	shapeWants   = 11
 )
 
@@ -53,6 +53,7 @@ type shapeWorld struct {
 	cur         *shapeSlot
 	best        *laneStats
 	total, done int
+	started     int
 }
 
 // shapeOwn is what a worker captures. The parts are nil unless an operation
@@ -147,6 +148,20 @@ func (p laneShape) run(a *schedtest.Actor, w *shapeWorld, id worker, own shapeOw
 	}
 	w.mu.Lock()
 	w.done++
+	w.mu.Unlock()
+}
+
+// runLast also counts whether the last worker starts first.
+func (p laneShape) runLast(a *schedtest.Actor, w *shapeWorld, id worker, own shapeOwn, last func() bool) {
+	w.mu.Lock()
+	w.started++
+	first := w.started == 1
+	w.mu.Unlock()
+	p.run(a, w, id, own)
+	w.mu.Lock()
+	if first && last() {
+		w.total++
+	}
 	w.mu.Unlock()
 }
 
@@ -256,9 +271,14 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 	}
 	if p.uses(9) || p.Reader == shapeScans+3 {
 		for i := range w.slots {
-			w.peers = append(w.peers, &shapePeer{id: i, slot: &w.slots[i]})
+			peer := &shapePeer{slot: &w.slots[i]}
+			if p.uses(3) {
+				peer.id = i // tells the workers apart
+			}
+			w.peers = append(w.peers, peer)
 		}
 	}
+	slots := w.slots
 	for id := range worker(p.Workers) {
 		var own shapeOwn
 		switch {
@@ -279,18 +299,22 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 			own.weight = &weight
 		}
 		switch {
+		// Operations 15 to 19 use the index in different ways to tell which
+		// worker is last, after the other operations. A closure of its own
+		// for each keeps one from hiding another.
 		case p.uses(15):
-			// Operation 15 compares the index with a constant after
-			// the other operations. It counts whether worker 1
-			// finished first.
+			s.Go("worker", func(a *schedtest.Actor) { p.runLast(a, w, id, own, func() bool { return id == 1 }) })
+		case p.uses(16):
 			s.Go("worker", func(a *schedtest.Actor) {
-				p.run(a, w, id, own)
-				w.mu.Lock()
-				if id == 1 && w.done == 1 {
-					w.total++
-				}
-				w.mu.Unlock()
+				p.runLast(a, w, id, own, func() bool { return id == worker(len(w.slots)-1) })
 			})
+		case p.uses(17):
+			s.Go("worker", func(a *schedtest.Actor) { p.runLast(a, w, id, own, func() bool { return &slots[id/2] != &slots[id] }) })
+		case p.uses(18):
+			s.Go("worker", func(a *schedtest.Actor) { p.runLast(a, w, id, own, func() bool { return len(slots[id:]) == 1 }) })
+		case p.uses(19):
+			last := func() bool { return id == 1 }
+			s.Go("worker", func(a *schedtest.Actor) { p.runLast(a, w, id, own, last) })
 		case own == (shapeOwn{}):
 			s.Go("worker", func(a *schedtest.Actor) { p.run(a, w, id, shapeOwn{}) })
 		default:
@@ -316,6 +340,14 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 			w.pause(a)
 			p.finish(w, 3*seen+first+5*pair.y.v)
 		})
+	case p.Reader == shapeScans+6:
+		front := func() int { return slots[0].v }
+		s.Go("reader", func(a *schedtest.Actor) {
+			w.mu.Lock()
+			first, seen := front(), w.done
+			w.pause(a)
+			p.finish(w, 3*seen+first+5*w.slots[1].v)
+		})
 	case p.Reader >= shapeScans:
 		s.Go("reader", func(a *schedtest.Actor) { p.scan(a, w) })
 	case p.Reader == 1:
@@ -323,7 +355,10 @@ func (p laneShape) setup(s *schedtest.Scenario) {
 	default:
 		s.Go("reader", func(a *schedtest.Actor) { p.read(a, w, nil, nil) })
 	}
-	schedtest.Lanes(s, 0, w.slots)
+	schedtest.Lanes(s, 0, slots)
+	if w.peers != nil {
+		schedtest.Lanes(s, 0, w.peers)
+	}
 }
 
 // laneSync is laneShape for contexts, timers and channels, which turn off the
@@ -611,8 +646,15 @@ func FuzzLaneShape(f *testing.F) {
 	f.Add(uint8(0), uint8(0), uint8(14), uint8(8), uint8(2), uint8(4), false)
 	f.Add(uint8(1), uint8(0), uint8(14), uint8(8), uint8(2), uint8(9), false)
 	// The worker compares its index with a constant.
-	f.Add(uint8(0), uint8(15), uint8(0), uint8(0), uint8(0), uint8(7), false)
-	f.Add(uint8(1), uint8(15), uint8(0), uint8(0), uint8(0), uint8(10), false)
+	f.Add(uint8(0), uint8(15), uint8(6), uint8(6), uint8(0), uint8(3), false)
+	f.Add(uint8(1), uint8(15), uint8(6), uint8(6), uint8(0), uint8(4), false)
+	// The other ways to tell which worker is last.
+	f.Add(uint8(0), uint8(16), uint8(6), uint8(6), uint8(0), uint8(3), false)
+	f.Add(uint8(0), uint8(17), uint8(6), uint8(6), uint8(0), uint8(3), false)
+	f.Add(uint8(0), uint8(18), uint8(6), uint8(6), uint8(0), uint8(3), false)
+	f.Add(uint8(0), uint8(19), uint8(6), uint8(6), uint8(0), uint8(3), false)
+	// The reader keeps a value that a function returned.
+	f.Add(uint8(0), uint8(0), uint8(8), uint8(0), uint8(shapeScans+6), uint8(2), false)
 	f.Fuzz(func(t *testing.T, workers, a, b, c, reader, want uint8, links bool) {
 		sameFailures(t, laneShape{
 			Workers: 2 + int(workers%2), Ops: [3]uint8{a % shapeOps, b % shapeOps, c % shapeOps},

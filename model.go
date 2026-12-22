@@ -141,7 +141,14 @@ func newModelMachine(actors int) Machine[ModelState] {
 // scenario. Actor first+i owns data[i]. A captured index of a named
 // int type can start at zero or first. Reserve that type for the
 // actor's own index. Call once per parallel slice.
-// Permuting these actors and their data must preserve every check.
+//
+// Permuting these actors and their data must preserve every check. An
+// actor may use its index to select its own element, as in data[id] or
+// data[id:id+1:id+1], or that of the other actor of two, as in data[1-id].
+// Symmetry is unavailable if it does something else with the index, such
+// as comparing it, subscripting another slice, slicing data[id:], changing
+// it or passing it to code that the model cannot follow. Explain names the
+// line. The same goes for Actor.Index.
 func Lanes[Elem any](s *Scenario, first int, data []Elem) {}
 
 // InferLanes declares count interchangeable actors starting at first.
