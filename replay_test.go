@@ -191,6 +191,12 @@ func TestReplayStepLimit(t *testing.T) {
 		if _, err := explore(Options{MaxSteps: 4, Schedule: Schedule(f.Path)}); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
+		// A schedule longer than MaxSteps fails like the search, with a
+		// Failure that names the steps within the limit.
+		st, err := explore(Options{MaxSteps: 2, Schedule: Schedule(f.Path)})
+		if f, ok := errors.AsType[*Failure](err); !ok || !errors.Is(err, pathLimit(2)) || len(f.Path) != 2 || !st.Replayed {
+			t.Errorf("%s: long replay ended with %v, %+v", name, err, st)
+		}
 		var source bytes.Buffer
 		if err := f.WriteRegression(&source, "demo", "TestFound", "newPlan"); err != nil {
 			t.Fatal(err)
@@ -198,6 +204,28 @@ func TestReplayStepLimit(t *testing.T) {
 		if _, err := explore(regressionOptions(t, source.String())); !errors.Is(err, pathLimit(3)) {
 			t.Errorf("%s: regression ended with %v\n%s", name, err, &source)
 		}
+	}
+}
+
+// TestReplayStepLimitProgress checks that a progress replay longer than
+// MaxSteps fails unless it shows a progress failure.
+func TestReplayStepLimitProgress(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer:      func(int, int) (string, int) { return "inc", 1 },
+		Resume:     func(s int, _ Choice) int { return (s + 1) % 3 },
+		Eventually: func(s int) bool { return s == 2 },
+	}
+	if _, err := m.Explore(Options{MaxSteps: 3, Schedule: "0,0,0"}); !errors.Is(err, pathLimit(3)) {
+		t.Errorf("replay at the limit ended with %v", err)
+	}
+	st, err := m.Explore(Options{MaxSteps: 3, Schedule: "0,0,0,0,0,0,0,0,0,0"})
+	if f, ok := errors.AsType[*Failure](err); !ok || !errors.Is(err, pathLimit(3)) || len(f.Path) != 10 || !st.Replayed {
+		t.Errorf("long replay ended with %v, %+v", err, st)
+	}
+	// A fair cycle witness may be longer than MaxSteps.
+	m.Eventually = func(s int) bool { return s == 3 }
+	if _, err := m.Explore(Options{MaxSteps: 2, Schedule: "0,0,0,0"}); !errors.As(err, new(ProgressError)) {
+		t.Errorf("long witness ended with %v", err)
 	}
 }
 

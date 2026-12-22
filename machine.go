@@ -293,13 +293,15 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if route != nil {
 		x.stats.Replayed = true
 		// A fair cycle may span several shorter cycles. Replay the
-		// full witness even if it exceeds the search depth limit.
+		// full witness even if it exceeds the search depth limit. Other
+		// routes stop at the limit, where the search fails.
+		steps := route
 		if len(route) > opts.MaxSteps && !m.hasProgress() {
-			return Stats{}, pathLimit(opts.MaxSteps)
+			steps = route[:opts.MaxSteps]
 		}
 		var open bool
-		open, err = x.machine.follow(route, &x.stats, &x.path, nil)
-		limited = open && len(route) == opts.MaxSteps
+		open, err = x.machine.follow(steps, &x.stats, &x.path, nil)
+		limited = len(route) > opts.MaxSteps || open && len(route) == opts.MaxSteps
 		if err == nil && m.Eventually != nil {
 			err = m.progressReplay(x.path, opts)
 		}
