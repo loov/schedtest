@@ -2,4 +2,4 @@
 
 package modeltest
 
-func init() { shapeRuns = 20 }
+func init() { shapeRuns, randomRuns = 20, 40 }
