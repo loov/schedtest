@@ -655,6 +655,8 @@ func TestGoBehavior(t *testing.T) {
 				if !safely(func() { var p *valueError; var err error = p; _ = err.Error() }) {
 					a.Fatal("Error did not panic")
 				}
+				// Go names no method for a generic type.
+				panicProgram(a, nilText, func() { var p *box[time.Duration]; var err error = p; _ = err.Error() })
 			})
 		}},
 		{name: "stopped nil callbacks", setup: func(s *schedtest.Scenario) {
