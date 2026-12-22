@@ -525,6 +525,57 @@ func TestSymmetrySampleLimit(t *testing.T) {
 	}
 }
 
+// TestSymmetrySampleReturn has a check that fails when a step returns to the
+// initial state. The search applies it there, though not before the first step.
+func TestSymmetrySampleReturn(t *testing.T) {
+	failure := errors.New("returned to the start")
+	atStart := func(s int) error {
+		if s == 0 {
+			return failure
+		}
+		return nil
+	}
+	// States 0 and 3 lead to 1 and 2. State 1 leads to 3 and state 2 to 0, but
+	// the search merges state 2 into state 1.
+	m := Machine[int]{
+		Actors: 1,
+		Offer:  func(s, i int) (string, int) { return "go", 1 + boolCount(s == 0 || s == 3) },
+		Resume: func(s int, c Choice) int {
+			switch s {
+			case 1:
+				return 3
+			case 2:
+				return 0
+			}
+			return c.Variant + 1
+		},
+		Canonical: func(s int) int { return min(s, 3-s) },
+		Check:     atStart,
+	}
+	st, err := m.Explore(Options{Symmetry: true})
+	if st.Complete || !strings.Contains(st.SymmetryDropped, "left out") || !errors.Is(err, failure) {
+		t.Errorf("%+v %v", st, err)
+	}
+
+	loop := Machine[int]{
+		Actors:    2,
+		Offer:     func(s, i int) (string, int) { return "loop", 1 },
+		Resume:    func(s int, c Choice) int { return s },
+		Unstarted: func(s, i int) bool { return false },
+		Check:     atStart,
+	}.Interchangeable(0, 2)
+	if _, err := loop.verifyExchange(2, func() error { return nil }); err == nil {
+		t.Error("the swaps miss it")
+	}
+}
+
+func boolCount(x bool) int {
+	if x {
+		return 1
+	}
+	return 0
+}
+
 // TestSymmetryRestartTime lets the first search take most of the time. The
 // second one never ends by itself.
 func TestSymmetryRestartTime(t *testing.T) {
