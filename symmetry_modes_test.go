@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/loov/schedtest/internal/symcheck"
@@ -257,8 +258,8 @@ func TestSymmetryGroupTest(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		m.testSymmetry = func() func(ModelState) error {
-			return m.model.visitTest([]*laneChecker{m.model.groupChecker(group{0, 3})})
+		m.testSymmetry = func(deadline time.Time) func(ModelState) error {
+			return m.model.visitTest([]*laneChecker{m.model.groupChecker(group{0, 3}, deadline)})
 		}
 		m.Canonical = func(s ModelState) ModelState { return s }
 		m.built = nil
@@ -574,6 +575,108 @@ func boolCount(x bool) int {
 		return 1
 	}
 	return 0
+}
+
+// TestSymmetrySlowSteps uses up each limit with the first of many steps from one
+// state. The test may not take another one then, as the search would not.
+func TestSymmetrySlowSteps(t *testing.T) {
+	for _, exchange := range []bool{false, true} {
+		for _, storage := range []bool{false, true} {
+			synctest.Test(t, func(t *testing.T) {
+				sampling, calls := false, 0
+				m := Machine[int]{
+					Actors: 2,
+					Offer:  func(s, i int) (string, int) { return "go", 50 * (1 - s) },
+					Resume: func(int, Choice) int {
+						if sampling {
+							calls++
+							time.Sleep(time.Second)
+						}
+						return 1
+					},
+					Canonical:    func(s int) int { return s },
+					Unstarted:    func(s, i int) bool { return s == 0 },
+					StorageBytes: func() int64 { return int64(calls + 1) },
+				}
+				if exchange {
+					m = m.Interchangeable(0, 2)
+				}
+				// Nothing calls Resume between the last path and the test.
+				paths := 0
+				o := Options{Symmetry: true, Trace: func([]Choice) { paths++ }}
+				full, err := m.Explore(o)
+				if err != nil || !full.Complete {
+					t.Fatal(full, err)
+				}
+				paths = 0
+				o.Trace = func([]Choice) { paths++; sampling = paths == full.Runs }
+				var want error
+				if o.TimeLimit = time.Second; storage {
+					o.TimeLimit, o.MaxBytes, want = 0, 1, ErrStorageLimit
+				}
+				st, err := m.Explore(o)
+				if err != want || st.Complete || st.BoundComplete || st.States != full.States || calls != 1 || !storage && st.SymmetryDropped != outOfTime {
+					t.Errorf("exchange %v, storage %v: %+v %v, %d calls", exchange, storage, st, err, calls)
+				}
+			})
+		}
+	}
+}
+
+// TestSymmetryLateEnd lets the time run out in the last callback, after which
+// nothing is left to do. That is a complete search, and a complete test.
+func TestSymmetryLateEnd(t *testing.T) {
+	for _, symmetry := range []bool{false, true} {
+		synctest.Test(t, func(t *testing.T) {
+			slow := !symmetry
+			m := Machine[int]{
+				Actors:    1,
+				Offer:     func(s, i int) (string, int) { return "go", 1 - s },
+				Resume:    func(int, Choice) int { return 1 },
+				Canonical: func(s int) int { return s },
+				Terminal: func(int) error {
+					if slow {
+						time.Sleep(time.Second)
+					}
+					return nil
+				},
+			}
+			st, err := m.Explore(Options{Symmetry: symmetry, TimeLimit: time.Second, Trace: func([]Choice) { slow = true }})
+			if err != nil || !st.Complete || st.SymmetryDropped != "" {
+				t.Errorf("symmetry %v: %+v %v", symmetry, st, err)
+			}
+		})
+	}
+}
+
+// TestSymmetryCompiledCut ends the test of a compiled program between two
+// steps. It found nothing then, so a later search may merge states.
+func TestSymmetryCompiledCut(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		slots := make([]int, 3)
+		for id := range checkedWorker(3) {
+			s.Go("worker", func(*Actor) { slots[id] = 1 })
+		}
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := Options{Symmetry: true, Graph: new(StateGraph)}
+	want, err := m.Explore(o)
+	if err != nil || want.SymmetryDropped != "" {
+		t.Fatal(want, err)
+	}
+	late := m
+	late.testSymmetry = func(time.Time) func(ModelState) error { return m.testSymmetry(time.Unix(1, 0)) }
+	o.Graph = new(StateGraph)
+	if st, err := late.Explore(o); err != nil || st.SymmetryDropped != outOfTime {
+		t.Errorf("%+v %v", st, err)
+	}
+	o.Graph = new(StateGraph)
+	if st, err := m.Explore(o); err != nil || st != want {
+		t.Errorf("%+v %v, want %+v", st, err, want)
+	}
 }
 
 // TestSymmetryRestartTime lets the first search take most of the time. The

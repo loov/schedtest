@@ -98,6 +98,15 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 			s = p
 		}
 	}
+	step := func(s Snapshot, c Choice) (next Snapshot, err error) {
+		if limit > 0 {
+			err = stop()
+		}
+		if err == nil {
+			next = m.Resume(s, c)
+		}
+		return next, err
+	}
 	type pair struct{ a, b Snapshot }
 	for _, g := range m.exchange {
 		for left := g.first; left < g.first+g.count-1; left++ {
@@ -107,6 +116,15 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 			pairs := map[Snapshot]Snapshot{}
 			// An explicit stack keeps deep state spaces off the call stack.
 			stack := []pair{{m.Initial, m.Initial}}
+			push := func(a, b Snapshot, c, d Choice) error {
+				var next pair
+				var err error
+				if next.a, err = step(a, c); err == nil {
+					next.b, err = step(b, d)
+				}
+				stack = append(stack, next)
+				return err
+			}
 			for len(stack) > 0 && (limit == 0 || len(pairs) < limit) {
 				if limit > 0 {
 					if err := stop(); err != nil {
@@ -160,7 +178,9 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 						if same != nil {
 							w = same[v]
 						}
-						stack = append(stack, pair{m.Resume(a, Choice{Actor: i, Label: l, Variant: v}), m.Resume(b, Choice{Actor: j, Label: r, Variant: w})})
+						if err := push(a, b, Choice{Actor: i, Label: l, Variant: v}, Choice{Actor: j, Label: r, Variant: w}); err != nil {
+							return nil, err
+						}
 					}
 				}
 				if m.Delay != nil {
@@ -170,7 +190,9 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 					}
 					if d > 0 {
 						c := Choice{Actor: -1, Delay: d}
-						stack = append(stack, pair{m.Resume(a, c), m.Resume(b, c)})
+						if err := push(a, b, c, c); err != nil {
+							return nil, err
+						}
 					}
 				}
 			}
@@ -181,6 +203,11 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 	}
 	return parent, nil
 }
+
+// outOfTime is what a test reports if the deadline ends it.
+const outOfTime = "the time limit ended the test of the symmetry"
+
+func past(deadline time.Time) bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
 
 // stateError returns what the checks say about one state.
 func (m *Machine[Snapshot]) stateError(s Snapshot) error {
@@ -255,13 +282,14 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxByt
 	limit := max(states, symcheck.States)
 	defer func() {
 		if err != nil && err != ErrStorageLimit {
-			err = &asymmetry{err.Error()}
+			err = &asymmetry{what: err.Error()}
 		}
 	}()
 	defer catchPanic(&err)
+	// The search looks at its limits before each step too.
 	stop := func() error {
-		if !deadline.IsZero() && !time.Now().Before(deadline) {
-			return errors.New("the time limit ended the test of the symmetry")
+		if past(deadline) {
+			return errors.New(outOfTime)
 		}
 		if maxBytes > 0 && m.StorageBytes() > maxBytes {
 			return ErrStorageLimit
@@ -279,10 +307,13 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxByt
 	}
 	// after lists the successors of s, and the keys of those that the search
 	// follows and of all.
-	after := func(s Snapshot) (next []Snapshot, followed, all map[Snapshot]bool) {
+	after := func(s Snapshot) (next []Snapshot, followed, all map[Snapshot]bool, err error) {
 		followed, all = map[Snapshot]bool{}, map[Snapshot]bool{}
 		for _, a := range m.offers(s) {
 			for v := range a.count {
+				if err := stop(); err != nil {
+					return nil, nil, nil, err
+				}
 				c := a.choice
 				c.Variant = v
 				n := m.Resume(s, c)
@@ -294,7 +325,7 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxByt
 				}
 			}
 		}
-		return next, followed, all
+		return next, followed, all, nil
 	}
 	first := map[Snapshot]Snapshot{}
 	// The checks apply to the initial state only after a step back to it, so
@@ -314,7 +345,10 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxByt
 				return fmt.Errorf("a state that the search left out fails: %s", failure)
 			}
 		}
-		next, followed, all := after(s)
+		next, followed, all, err := after(s)
+		if err != nil {
+			return err
+		}
 		// Interchangeable holds actors back whose steps come later, which
 		// verifyExchange covers.
 		if len(m.exchange) == 0 && !maps.Equal(followed, all) {
@@ -324,7 +358,11 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxByt
 		if was, ok := first[key]; !ok {
 			first[key] = s
 		} else {
-			if _, _, before := after(was); !maps.Equal(before, all) {
+			_, _, before, err := after(was)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(before, all) {
 				return errors.New("states with one canonical key lead to different states")
 			}
 			if m.Delay != nil && m.Delay(was) != m.Delay(s) {

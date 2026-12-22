@@ -8,6 +8,7 @@ import (
 	"maps"
 	"math/bits"
 	"slices"
+	"time"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -23,7 +24,10 @@ const laneCheckOrders = 6
 // workers changes what the program does or the search skipped too much.
 // Explore then searches without merging. An error would reject programs that
 // never look at the difference.
-type asymmetry struct{ what string }
+type asymmetry struct {
+	what string
+	cut  bool // the time limit ended the test, which found nothing
+}
 
 func (e *asymmetry) Error() string { return e.what }
 
@@ -54,9 +58,10 @@ type laneChecker struct {
 	l *lanes
 	// group tells that l stands for actors with the same code and registers,
 	// which declared no lanes. Such actors trade places without a key.
-	group  bool
-	every  int // see symcheck.States
-	states int
+	group    bool
+	deadline time.Time
+	every    int // see symcheck.States
+	states   int
 	// orders lists ways to rename the lanes, which are all of them for up to
 	// three lanes and otherwise those that trade two. turn is the first one
 	// for the next step.
@@ -73,11 +78,11 @@ type laneChecker struct {
 }
 
 // newLaneChecker returns nil if no lanes trade places or the test is off.
-func newLaneChecker(p *program, l *lanes, group bool) *laneChecker {
+func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneChecker {
 	if symcheck.States <= 0 || l.scan != "" {
 		return nil
 	}
-	k := &laneChecker{p: p, l: l, group: group, every: symcheck.States, sorted: map[string]uint64{}}
+	k := &laneChecker{p: p, l: l, group: group, deadline: deadline, every: symcheck.States, sorted: map[string]uint64{}}
 	for i := range l.n {
 		for j := range i {
 			if !group && l.shapes[i] != l.shapes[j] {
@@ -315,6 +320,11 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 	}
 	l := k.l
 	for range min(len(k.orders), laneCheckOrders) {
+		// All orders for all steps of one state can take long.
+		if past(k.deadline) {
+			k.err = &asymmetry{outOfTime, true}
+			return
+		}
 		to := k.orders[k.turn%len(k.orders)]
 		k.turn++
 		m, ok := s.renamed(&k.images[0], k.l, to)
@@ -402,7 +412,7 @@ func (k *laneChecker) step(n, s *image, c Choice) bool {
 	return !n.limited
 }
 
-func (k *laneChecker) fail(what string) { k.err = &asymmetry{what} }
+func (k *laneChecker) fail(what string) { k.err = &asymmetry{what: what} }
 
 // sameImage compares two sealed images of one program. TestSameImage lists the
 // fields that it leaves out.

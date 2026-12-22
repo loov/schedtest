@@ -306,7 +306,7 @@ func TestLaneCheckerFault(t *testing.T) {
 	p := m.model
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	k := newLaneChecker(p, p.indexed, false)
+	k := newLaneChecker(p, p.indexed, false, time.Time{})
 	s := p.view(m.Initial)
 	for actor := range s.actors {
 		n := new(image)

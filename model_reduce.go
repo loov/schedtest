@@ -3,6 +3,7 @@ package schedtest
 import (
 	"bytes"
 	"slices"
+	"time"
 )
 
 // resourceBit hashes the page as well as the word offset so padded counters
@@ -139,11 +140,11 @@ func (s *image) sortedActors(g group, groups []group) []thread {
 }
 
 // groupChecker tests that the members of g can trade places.
-func (p *program) groupChecker(g group) *laneChecker {
+func (p *program) groupChecker(g group, deadline time.Time) *laneChecker {
 	n := g.end - g.start
 	return newLaneChecker(p, &lanes{first: g.start, n: n, laneRefs: laneRefs{
 		own: make([][]laneWord, n), timers: make([][]laneTimer, n), slots: make([][]laneCell, n),
-	}}, true)
+	}}, true, deadline)
 }
 
 // reductions installs the access sets used by partial order reduction and
@@ -205,12 +206,12 @@ func (p *program) reductions(m *Machine[ModelState]) {
 		}
 		return true
 	}
-	m.testSymmetry = func() func(ModelState) error {
+	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		var checkers []*laneChecker
 		for _, g := range groups {
-			checkers = append(checkers, p.groupChecker(g))
+			checkers = append(checkers, p.groupChecker(g, deadline))
 		}
 		return p.visitTest(checkers)
 	}
