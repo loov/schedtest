@@ -81,5 +81,8 @@ flag.
 
 Run a change to locks, waits, timers or shared memory with SharedMemory
 and with each reduction under Verify, not just with the default options.
+`go test -tags crosscheck -timeout 20m . ./internal/modeltest ./examples/...`
+does that for every scenario of the tests in about four minutes. Run it
+before handing back such a change.
 
 If you write a random test to check a fix, commit it with the fix.
