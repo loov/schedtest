@@ -22,8 +22,6 @@ var faults = map[string]string{
 	"unlock of unlocked RWMutex":                                 "fatal in Go",
 	"RUnlock of unlocked RWMutex":                                "fatal in Go",
 	"go of nil func value":                                       "fatal in Go",
-	"nil timer callback":                                         "fatal in Go when the timer fires",
-	"nil context.AfterFunc callback":                             "fatal in Go when the context ends",
 	"mutex already locked":                                       "deadlock in setup",
 	"blocked ":                                                   "deadlock in setup",
 	"blocked channel operation in setup":                         "deadlock in setup",

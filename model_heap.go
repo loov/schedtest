@@ -133,8 +133,9 @@ func (g *collector) relocate(addr, words int64) int64 {
 
 // closure rewrites the references captured by a packed function value.
 func (g *collector) closure(id int64) int64 {
-	if id == 0 {
-		return 0
+	if id <= 0 {
+		// Zero is a nil function and nilFunc a nil callback.
+		return id
 	}
 	data := g.values[id]
 	var changed []int64

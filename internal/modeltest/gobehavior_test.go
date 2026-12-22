@@ -250,6 +250,57 @@ func TestCondLockAfterWakeup(t *testing.T) {
 	}
 }
 
+// TestNilFuncStarts starts a nil callback, which is fatal in Go when the
+// goroutine starts. The native runner would crash with it. A stopped
+// callback in TestGoBehavior never starts.
+func TestNilFuncStarts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		want  string
+		setup func(*schedtest.Scenario)
+	}{
+		"timer": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				time.AfterFunc(time.Second, nil)
+				time.Sleep(2 * time.Second)
+			})
+		}},
+		"cancel": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				context.AfterFunc(ctx, nil)
+				a.Step("registered")
+				cancel()
+			})
+		}},
+		"canceled": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				cancel()
+				context.AfterFunc(ctx, nil)
+			})
+		}},
+		"deadline": {"go of nil func value", func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				context.AfterFunc(ctx, nil)
+				time.Sleep(2 * time.Second)
+			})
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m, err := schedtest.Compile(tc.setup)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = m.Explore(schedtest.Options{})
+			if err == nil || errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("want %q, got %v", tc.want, err)
+			}
+		})
+	}
+}
+
 // TestGoBehavior runs small programs on the native runner and in the
 // interpreter and requires the same outcome from both. A program checks
 // Go's behavior itself and calls Fatal when it sees anything else, so
@@ -591,6 +642,16 @@ func TestGoBehavior(t *testing.T) {
 				if !safely(func() { var p *valueError; var err error = p; _ = err.Error() }) {
 					a.Fatal("Error did not panic")
 				}
+			})
+		}},
+		{name: "stopped nil callbacks", setup: func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				ctx, cancel := context.WithCancel(context.Background())
+				stop := context.AfterFunc(ctx, nil)
+				if !time.AfterFunc(time.Second, nil).Stop() || !stop() {
+					a.Fatal("Stop found nothing to stop")
+				}
+				cancel()
 			})
 		}},
 		{name: "recover negative channel capacity", setup: func(s *schedtest.Scenario) {

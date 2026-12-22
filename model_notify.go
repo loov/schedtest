@@ -1,6 +1,9 @@
 package schedtest
 
-import "go/types"
+import (
+	"cmp"
+	"go/types"
+)
 
 // newTimer registers tm under a fresh one-word handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
@@ -93,17 +96,18 @@ func (v *Executor) afterContext(ctx, fn int64) int64 {
 	if ctx == 0 {
 		panic(nilDereference)
 	}
-	if fn == 0 {
-		panic("nil context.AfterFunc callback")
-	}
 	ctx = v.cancelSource(ctx)
-	v.timers = append(v.timers, timer{ctx: ctx, callback: fn})
+	v.timers = append(v.timers, timer{ctx: ctx, callback: cmp.Or(fn, nilFunc)})
 	stop := v.pack(stopCallback, int64(len(v.timers)-1))
 	if ctx > 0 && v.Load(ctx+ctxErr) != 0 {
 		v.startCallbacks(ctx)
 	}
 	return stop
 }
+
+// nilFunc is the callback of a timer or context.AfterFunc registered with a
+// nil function. Go fails only when it starts the callback, which is fatal.
+const nilFunc int64 = -1
 
 // stopFunc recognizes the closure returned by context.AfterFunc.
 func (v *Executor) stopFunc(fn int64) bool {
@@ -130,6 +134,10 @@ func (s *image) startCallbacks(ctx int64) {
 			continue
 		}
 		s.timers[i] = timer{}
+		if tm.callback == nilFunc {
+			s.failure = "go of nil func value"
+			return
+		}
 		v := Executor{image: s}
 		v.spawn(tm.callback, nil, 0)
 	}
