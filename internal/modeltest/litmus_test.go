@@ -617,6 +617,11 @@ func TestLitmus(t *testing.T) {
 	}
 }
 
+// closingError closes a channel in its Error method.
+type closingError struct{ ch chan int }
+
+func (e closingError) Error() string { close(e.ch); return "closed" }
+
 // bulkThenClose reaches shared memory without loading a variable first and
 // then closes a channel.
 // The first two operations read no memory.
@@ -625,16 +630,18 @@ func bulkThenClose(s *schedtest.Scenario) {
 		"nothing", "length of a slice", "map lookup", "map update", "map length", "map delete", "map clear",
 		"map range", "copy", "append", "clear", "string", "slices.Contains", "slices.Grow",
 		"strings.Join", "errors.Join", "fmt.Sprint",
-		"errors.As", "errors.As wrapped",
+		"errors.As", "errors.As wrapped", "fmt.Sprint of an error",
 	}
 	sharedMap, sharedInts, sharedBytes, sharedCh := map[int]int{1: 1}, []int{0, 1}, []byte("a"), make(chan int)
 	sharedTexts, sharedErrors, sharedValues := []string{"a"}, []error{io.EOF}, []any{1}
 	var sharedErr, sharedWrapped error = valueError{"a"}, &wrapError{valueError{"a"}}
 	var sharedTarget valueError
+	sharedClosing := []any{closingError{sharedCh}}
 	s.Go("", func(a *schedtest.Actor) {
 		m, x, b, ch := sharedMap, sharedInts, sharedBytes, sharedCh
 		texts, errs, values := sharedTexts, sharedErrors, sharedValues
 		err, wrapped, target := sharedErr, sharedWrapped, &sharedTarget
+		closing := sharedClosing
 		op := ops[a.ChooseNamed("operation", ops)]
 		a.Step("ready")
 		switch op {
@@ -676,6 +683,8 @@ func bulkThenClose(s *schedtest.Scenario) {
 			errors.As(err, target)
 		case "errors.As wrapped":
 			errors.As(wrapped, target)
+		case "fmt.Sprint of an error":
+			_ = fmt.Sprintf("%v", closing...)
 		default:
 			a.Fatal("unknown operation")
 		}

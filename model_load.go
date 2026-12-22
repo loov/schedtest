@@ -430,6 +430,27 @@ func boundary(root *types.Package, fn *ssa.Function) (string, *types.Signature) 
 	return configName(root, fn.Pkg.Pkg, name), sig
 }
 
+// libraryStep reports whether fn is libmodel code whose loads and stores
+// belong to the step around them. Such code stands for one library operation,
+// and what it reads and writes is the model's own bookkeeping, which no Go
+// program can see half done. The functions of the program that it calls are
+// not part of it and keep their scheduling points. A strings.Builder is not
+// safe for concurrent use, so two actors that share one do race on its
+// fields.
+func libraryStep(fn *ssa.Function) bool {
+	for fn.Parent() != nil {
+		fn = fn.Parent()
+	}
+	if orig := fn.Origin(); orig != nil {
+		fn = orig
+	}
+	if fn.Pkg == nil || fn.Pkg.Pkg.Path() != libModelPath {
+		return false
+	}
+	r := fn.Signature.Recv()
+	return r == nil || !types.Identical(r.Type(), types.NewPointer(fn.Pkg.Type("Builder").Type()))
+}
+
 // lockerMethod returns the function that runs when a Locker invokes Lock or
 // Unlock on a *sync.Mutex or *sync.RWMutex, or nil.
 func lockerMethod(fn *ssa.Function) *ssa.Function {
