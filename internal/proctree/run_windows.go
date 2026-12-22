@@ -18,7 +18,8 @@ var (
 
 // run runs cmd in a job object, which also holds the processes that cmd
 // starts, and ends the whole job when the context of cmd ends. Windows ends
-// it too when this process exits for any other reason.
+// it too when the job handle closes: when run returns, also after cmd ended
+// by itself, and when this process exits for any other reason.
 func run(cmd *exec.Cmd) error {
 	job, err := newJob()
 	if err != nil {
