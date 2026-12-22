@@ -32,7 +32,11 @@ type laneFact struct {
 	fixed bool
 	// place tells that vals lead to a lane at some position. The value depends
 	// on that position once the scan no longer knows vals.
-	place  bool
+	place bool
+	// view tells that the value can lead to several lanes, such as a slice of
+	// the slots. Code that reads all of them other than with a loop that the
+	// scan accepts can depend on their order.
+	view   bool
 	choice int  // the number of the choice that a number comes from, or 0
 	own    bool // an interface with a pointer to the own lane or the other of two
 	id     int  // of the shared copy
@@ -40,12 +44,12 @@ type laneFact struct {
 
 // factKey identifies the contents of a fact.
 type factKey struct {
-	index, leads, null, fixed, place, own bool
-	object                                *laneObject
-	offset                                int64
-	fn                                    *ssa.Function
-	choice                                int
-	lists                                 string // vals, free and parts
+	index, leads, null, fixed, place, view, own bool
+	object                                      *laneObject
+	offset                                      int64
+	fn                                          *ssa.Function
+	choice                                      int
+	lists                                       string // vals, free and parts
 }
 
 type lanePart struct {
@@ -84,7 +88,7 @@ func (c *laneScan) fact(f laneFact) *laneFact {
 	for _, p := range f.parts {
 		lists = binary.AppendVarint(binary.AppendVarint(lists, p.at), int64(p.number()))
 	}
-	key := factKey{f.index, f.leads, f.null, f.fixed, f.place, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
+	key := factKey{f.index, f.leads, f.null, f.fixed, f.place, f.view, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
 	if old := c.facts[key]; old != nil {
 		return old
 	}
@@ -170,7 +174,7 @@ func (c *laneScan) join(a, b *laneFact) (*laneFact, bool) {
 	case b.null && !a.index && !a.leads:
 		return c.settled(a, b), true
 	}
-	f := laneFact{index: a.index, leads: a.leads, place: a.place && b.place, own: a.own || b.own, choice: a.choice}
+	f := laneFact{index: a.index, leads: a.leads, place: a.place && b.place, view: a.view || b.view, own: a.own || b.own, choice: a.choice}
 	if a.index != b.index || a.leads != b.leads || (a.index || a.leads) && !slices.Equal(a.vals, b.vals) {
 		return c.fact(laneFact{index: true}), false
 	}
@@ -285,6 +289,9 @@ func (c *laneScan) split(f *laneFact, t types.Type) *laneFact {
 
 // load returns what a read of n words at an offset gives.
 func (c *laneScan) loadObject(o *laneObject, at, n int64) *laneFact {
+	if o.escaped {
+		return c.clean
+	}
 	if n > 1 {
 		var parts []lanePart
 		fixed := false
@@ -296,9 +303,6 @@ func (c *laneScan) loadObject(o *laneObject, at, n int64) *laneFact {
 			}
 		}
 		return c.settled(c.structured(parts), &laneFact{fixed: fixed})
-	}
-	if o.escaped {
-		return c.clean
 	}
 	var f *laneFact
 	ok := true

@@ -34,7 +34,12 @@ type laneVisits struct {
 	choices   []bool
 	choiceIDs map[string]int
 	laneTypes []types.Type
-	leading   map[types.Type]bool
+	// laneParts holds the types of everything in the lanes that a pointer can
+	// lead to. If laneObjects is set, a lane has a channel, a map or the like.
+	laneParts   map[types.Type]bool
+	laneObjects bool
+	leading     map[types.Type]bool // see refersToLanes
+	listing     map[types.Type]bool // see lists
 	// initial gives the lanes that setup words name, and hiddenTypes the types
 	// of these words. A state does not name the lanes until the words change.
 	// If opaque is set, some lie where only modeled operations read them.
@@ -47,14 +52,18 @@ type laneVisits struct {
 
 func (c *laneScan) startVisits() {
 	c.choices, c.choiceIDs = []bool{false}, map[string]int{}
-	c.leading, c.codes = map[types.Type]bool{}, map[*ssa.Function]*laneCode{}
+	c.leading, c.listing, c.codes = map[types.Type]bool{}, map[types.Type]bool{}, map[*ssa.Function]*laneCode{}
 	c.initial, c.hiddenTypes, c.matching = map[int64]laneCell{}, map[types.Type]bool{}, map[[2]int64]bool{}
+	c.laneParts = map[types.Type]bool{}
 	for addr, set := range c.indexed.names {
 		if set == 0 {
 			continue
 		}
-		if typ := c.elementType(int64(addr)); typ != nil && !slices.Contains(c.laneTypes, typ) {
+		if typ := c.elementType(int64(addr)); typ == nil {
+			c.laneObjects = true
+		} else if !slices.Contains(c.laneTypes, typ) {
 			c.laneTypes = append(c.laneTypes, typ)
+			c.addParts(typ)
 		}
 	}
 	for _, cell := range c.indexed.cells {
@@ -63,6 +72,18 @@ func (c *laneScan) startVisits() {
 			c.hiddenTypes[c.canonical(cell.typ)] = true
 			_, inside := c.image.objects[c.objectAt(cell.addr)].elem.(*backing)
 			c.opaque = c.opaque || inside || special(cell.typ) != ""
+		}
+	}
+}
+
+func (c *laneScan) addParts(t types.Type) {
+	c.laneParts[c.canonical(t)] = true
+	switch u := t.Underlying().(type) {
+	case *types.Array:
+		c.addParts(u.Elem())
+	case *types.Struct:
+		for f := range u.Fields() {
+			c.addParts(f.Type())
 		}
 	}
 }
@@ -107,6 +128,50 @@ func (c *laneScan) tells(f *laneFact) bool {
 	return known(f) || c.within(f, known)
 }
 
+// ordered reports whether code that reads everything that a value leads to can
+// depend on the order of the lanes. A closure reads nothing until it runs, and
+// the scan looks at its code.
+func (c *laneScan) ordered(f *laneFact) bool {
+	seen := map[*laneObject]bool{}
+	var walk func(f *laneFact) bool
+	walk = func(f *laneFact) bool {
+		if o := f.object; o != nil && !seen[o] {
+			seen[o] = true
+			for _, cell := range o.cells {
+				if walk(cell) {
+					return true
+				}
+			}
+		}
+		return f.view || slices.ContainsFunc(f.parts, func(p lanePart) bool { return walk(p.laneFact) })
+	}
+	return walk(f)
+}
+
+// carries reports whether memory that gets a value leads to a lane because of
+// its position. What a closure captured does not count, since the scan looks at
+// its code with these values.
+func (c *laneScan) carries(f *laneFact) bool {
+	if f.fn != nil {
+		return c.holds(f)
+	}
+	return f.place || c.named(f) || c.holds(f) || f.object != nil && !f.object.escaped && c.carriesAny(f.object, map[*laneObject]bool{}) ||
+		slices.ContainsFunc(f.parts, func(p lanePart) bool { return c.carries(p.laneFact) })
+}
+
+func (c *laneScan) carriesAny(o *laneObject, seen map[*laneObject]bool) bool {
+	if seen[o] {
+		return false
+	}
+	seen[o] = true
+	for _, f := range o.cells {
+		if f.object == nil && c.carries(f) || f.object != nil && c.carriesAny(f.object, seen) {
+			return true
+		}
+	}
+	return false
+}
+
 // within reports whether a value depends on the position of a lane, or if it
 // leads to one that does or that is accepted.
 func (c *laneScan) within(f *laneFact, accept func(*laneFact) bool) bool {
@@ -129,7 +194,7 @@ func (c *laneScan) within(f *laneFact, accept func(*laneFact) bool) bool {
 
 // outlives handles a value that goes to memory that a later step can read.
 func (c *laneScan) outlives(f *laneFact, ins ssa.Instruction) {
-	if c.named(f) || c.holds(f) {
+	if c.carries(f) {
 		c.visits(position(ins))
 	}
 }
@@ -155,33 +220,187 @@ func (c *laneScan) elementType(addr int64) types.Type {
 
 // leadsToLanes reports whether a value of type t is data of a lane, or can refer
 // to some.
-func (c *laneScan) leadsToLanes(t types.Type) bool {
-	return slices.Contains(c.laneTypes, c.canonical(t)) || c.refersToLanes(t)
+func (c *laneScan) leadsToLanes(t types.Type) bool { return c.isLane(t) || c.refersToLanes(t) }
+
+// isLane reports whether t is the type of a slot or of other data that belongs
+// to a lane.
+func (c *laneScan) isLane(t types.Type) bool {
+	for {
+		a, ok := t.Underlying().(*types.Array)
+		if !ok || special(t) != "" {
+			return slices.Contains(c.laneTypes, c.canonical(t))
+		}
+		t = a.Elem()
+	}
 }
 
+// refersToLanes reports whether a value of type t can refer to a lane.
 func (c *laneScan) refersToLanes(t types.Type) bool {
-	t = c.canonical(t)
-	if known, ok := c.leading[t]; ok {
+	return c.reaches(c.leading, t, c.isLane, c.isLane)
+}
+
+// lists reports whether a value of type t can lead to several lanes in the order
+// of their positions.
+func (c *laneScan) lists(t types.Type) bool {
+	return c.reaches(c.listing, t, func(types.Type) bool { return false }, c.leadsToLanes) || c.arrays(t, c.refersToLanes)
+}
+
+// reaches reports whether following a value of type t can end at a word that
+// setup filled with a reference to a lane, or at a variable of a type that one
+// accepts or at several elements of a type that many accepts.
+func (c *laneScan) reaches(cache map[types.Type]bool, t types.Type, one, many func(elem types.Type) bool) bool {
+	if t = c.canonical(t); t == nil {
+		return false
+	}
+	if known, ok := cache[t]; ok {
 		return known
 	}
-	c.leading[t] = false
-	r := false
+	seen := map[types.Type]bool{}
+	var walk func(t types.Type) bool
+	walk = func(t types.Type) bool {
+		if t = c.canonical(t); seen[t] {
+			return false
+		}
+		seen[t] = true
+		if c.hiddenTypes[t] {
+			return true
+		}
+		if ptr, ok := t.Underlying().(*types.Pointer); special(t) != "" || ok && special(ptr.Elem()) != "" {
+			// A lock, a timer or an atomic. What an atomic holds is unknown
+			// when code loads it.
+			return types.IsInterface(t) && c.boxes(t, walk)
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Basic, *types.Signature:
+			return false // the scan looks at the code of every function
+		case *types.Pointer:
+			return one(u.Elem()) || c.arrays(u.Elem(), many) || walk(u.Elem())
+		case *types.Slice:
+			return many(u.Elem()) || walk(u.Elem())
+		case *types.Array:
+			return walk(u.Elem())
+		case *types.Map:
+			return many(u.Elem()) || walk(u.Key()) || walk(u.Elem())
+		case *types.Chan:
+			return walk(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if walk(f.Type()) {
+					return true
+				}
+			}
+			return false
+		case *types.Tuple:
+			return slices.ContainsFunc(slices.Collect(u.Variables()), func(v *types.Var) bool { return walk(v.Type()) })
+		case *types.Interface:
+			return c.boxes(t, walk)
+		}
+		return true
+	}
+	r := walk(t)
+	cache[t] = r
+	return r
+}
+
+// arrays reports whether is holds for the elements of an array in a value of type
+// t.
+func (c *laneScan) arrays(t types.Type, is func(elem types.Type) bool) bool {
+	if special(t) != "" {
+		return false
+	}
 	switch u := t.Underlying().(type) {
-	case *types.Pointer:
-		r = c.leadsToLanes(u.Elem())
-	case *types.Slice:
-		r = c.leadsToLanes(u.Elem())
-	case *types.Map:
-		r = c.leadsToLanes(u.Elem())
 	case *types.Array:
-		r = c.refersToLanes(u.Elem())
+		return u.Len() > 1 && is(u.Elem()) || c.arrays(u.Elem(), is)
 	case *types.Struct:
-		for i := range u.NumFields() {
-			r = r || c.refersToLanes(u.Field(i).Type())
+		return slices.ContainsFunc(slices.Collect(u.Fields()), func(f *types.Var) bool { return c.arrays(f.Type(), is) })
+	}
+	return false
+}
+
+// boxes reports whether is holds for a type that the program converts to the
+// interface t.
+func (c *laneScan) boxes(t types.Type, is func(types.Type) bool) bool {
+	return slices.ContainsFunc(c.tables, func(d dispatch) bool {
+		return types.Implements(d.typ, t.Underlying().(*types.Interface)) && is(d.typ)
+	})
+}
+
+// hides reports whether a value of type t has a word like one that setup filled
+// with a reference to a lane.
+func (c *laneScan) hides(t types.Type) bool {
+	return slices.ContainsFunc(c.traceLayout(t).cells, func(r rootCell) bool { return c.hiddenTypes[c.canonical(r.typ)] })
+}
+
+// typed returns f with what follows from the type of the value for place and
+// view. Every value gets them here, and a type that says nothing about the lanes
+// is the only reason to leave them out.
+func (c *laneScan) typed(f laneFact, t types.Type) laneFact {
+	if basic, ok := t.Underlying().(*types.Basic); f.null || f.index || ok && basic.Kind() != types.UnsafePointer {
+		return f
+	}
+	f.place = f.vals != nil && f.fn == nil && c.positional(t, f.vals)
+	switch {
+	case f.vals != nil:
+		f.view = f.fn == nil && c.viewed(t, f.vals)
+	case f.object == nil && f.fn == nil && len(f.parts) == 0 && !f.own:
+		f.view = f.view || c.lists(t)
+	}
+	return f
+}
+
+// reference is an address with the number of words behind it.
+type reference struct{ addr, size int64 }
+
+// references lists the memory that a value of type t refers to directly.
+func (c *laneScan) references(t types.Type, x int64) []reference {
+	var out []reference
+	c.visiting(func(addr, size int64) int64 {
+		out = append(out, reference{addr, size})
+		return addr
+	}).value(t, x)
+	return out
+}
+
+// positional reports whether what the scanned actors hold refers to lanes at
+// certain positions. No reference may name a lane, unless each worker has one to
+// its own or to the other of two. A reference to other memory that leads to a
+// lane does not count, since the type of the word that names the lane shows in
+// hides or unpacks when code reads it.
+func (c *laneScan) positional(t types.Type, vals []int64) bool {
+	refs := make([][]reference, len(vals))
+	for i, x := range vals {
+		if refs[i] = c.references(t, x); len(refs[i]) != len(refs[0]) {
+			return true
 		}
 	}
-	c.leading[t] = r
-	return r
+	for k := range refs[0] {
+		if !c.alike(vals, func(i int) laneSet { return c.names(refs[i][k].addr, refs[i][k].size) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// viewed reports whether what the scanned actors hold leads to several lanes.
+func (c *laneScan) viewed(t types.Type, vals []int64) bool {
+	for _, x := range vals {
+		for _, r := range c.references(t, x) {
+			if set := c.names(r.addr, r.size); set&(set-1) != 0 {
+				return true
+			}
+			i := c.objectAt(r.addr)
+			if i < 0 {
+				continue
+			}
+			// The words behind it can lead further, and change.
+			if _, ok := c.image.objects[i].elem.(*backing); ok || len(c.traceLayout(c.image.objects[i].elem).cells) > 0 {
+				if c.lists(t) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // names returns the lanes that the n setup words at addr name. An element of a
@@ -201,29 +420,11 @@ func (c *laneScan) names(addr, n int64) laneSet {
 	return set
 }
 
-// placed reports whether x points to lanes that setup fixed, unless every worker
-// finds its own or that of the other of two.
+// placed reports whether x points into lanes at positions that setup fixed,
+// unless every worker finds its own or that of the other of two.
 func (b *laneBody) placed(x ssa.Value) bool {
-	vals, size := b.value(x).vals, int64(0)
-	var length []int64
-	switch t := x.Type().Underlying().(type) {
-	case *types.Pointer:
-		if b.traceKind(t.Elem()) == traceHandle {
-			return false
-		}
-		size = width(t.Elem())
-	case *types.Slice:
-		size = width(t.Elem())
-		vals, length = b.elements(x)
-	default:
-		return false
-	}
-	return !b.alike(vals, func(i int) laneSet {
-		if length != nil {
-			size = length[i] * width(x.Type().Underlying().(*types.Slice).Elem())
-		}
-		return b.names(vals[i], size)
-	})
+	f := b.value(x)
+	return f.vals != nil && !f.index && b.positional(x.Type(), f.vals)
 }
 
 // alike reports whether setup addresses belong to no lane, or to all of them, or
@@ -342,15 +543,15 @@ func (b *laneBody) copied(ins ssa.Instruction, x ssa.Value) *laneFact {
 	if !ok {
 		return f
 	}
+	if f.null || b.value(x).object != nil {
+		return f
+	}
 	base, n := b.elements(x)
-	lanes := f.vals == nil && b.value(x).object == nil && !f.null && b.leadsToLanes(s.Elem())
+	lanes := f.fixed || base == nil && b.leadsToLanes(s.Elem())
 	for i := range base {
-		lanes = lanes || b.names(base[i], n[i]*width(s.Elem())) != 0
+		lanes = lanes || b.leads(base[i], n[i]*width(s.Elem())) != 0
 	}
-	if lanes {
-		return b.fact(laneFact{fixed: true})
-	}
-	return f
+	return b.fact(b.typed(laneFact{fixed: lanes}, s.Elem()))
 }
 
 // visit adds to the result f of an instruction whether it depends on the
@@ -366,8 +567,9 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 		next.fixed = next.fixed || o.fixed || b.named(o)
 		switch ins.(type) {
 		case *ssa.FieldAddr, *ssa.IndexAddr, *ssa.Slice, *ssa.Phi:
+			// They keep what they know of a value, see eval, or join it.
 		default:
-			next.fixed = next.fixed || b.holds(o)
+			next.fixed = next.fixed || b.tells(o)
 		}
 	}
 	switch x := ins.(type) {
@@ -388,7 +590,7 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 	case *ssa.Phi:
 		next.fixed = f.fixed
 		for i, p := range x.Block().Preds {
-			next.fixed = next.fixed || f.vals == nil && b.placed(x.Edges[i])
+			next.fixed = next.fixed || f.vals == nil && f.object == nil && f.fn == nil && b.tells(b.value(x.Edges[i]))
 			if x.Block().Dominates(p) && hasInfo(x.Type(), types.IsInteger) {
 				next.vals = nil // a counter does not keep its first value
 			}
@@ -397,22 +599,31 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 		if o := b.value(x.Tuple); o.part(int64(x.Index)) != nil {
 			next.fixed = o.fixed || b.holds(f)
 		}
-	case *ssa.Convert, *ssa.ChangeType:
-		o := b.value(*ins.Operands(nil)[0])
+	case *ssa.ChangeType:
+		o := b.value(x.X)
 		next.fixed, next.choice = o.fixed, o.choice
+	case *ssa.Convert:
+		o := b.value(x.X)
+		next.fixed = o.fixed || b.ordered(o) || !hasInfo(x.X.Type(), types.IsInteger) && b.tells(o)
+		next.choice = o.choice
+	case *ssa.Field:
+		// The scan knows the field as well as the struct.
+		o := b.value(x.X)
+		next.fixed = o.fixed || b.holds(f)
 	case *ssa.IndexAddr:
 		next.fixed = b.visitIndex(x, f)
 	case *ssa.UnOp:
 		if x.Op == token.MUL {
 			next.fixed = b.visitLoad(x, f)
 		}
+		acts = x.Op == token.ARROW
 	case *ssa.BinOp:
 		next.fixed = b.visitBinOp(x)
 		_, constant := x.Y.(*ssa.Const)
 		fails = (x.Op == token.QUO || x.Op == token.REM) && !constant
 	case *ssa.MakeInterface:
 		next.own = b.ownPointer(x.X)
-		next.fixed = next.fixed || b.placed(x.X)
+		next.view = b.value(x.X).view
 	case *ssa.Lookup:
 		if m, ok := x.X.Type().Underlying().(*types.Map); ok {
 			b.keyed(ins, m, x.Index)
@@ -424,6 +635,7 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 		next.fixed, acts, fails = b.visitCall(x, f.fixed, &next)
 	case *ssa.Panic:
 		fails = true
+		b.reads = b.reads || !b.quiet && b.tells(b.value(x.X)) // see recovers
 	case *ssa.TypeAssert:
 		fails = !x.CommaOk
 	case *ssa.Index:
@@ -433,7 +645,7 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 	case *ssa.Send, *ssa.Select, *ssa.RunDefers:
 		acts = true
 	}
-	if b.breaks(ins, fails) {
+	if acts && !b.follows(ins) && slices.ContainsFunc(operandsOf(ins), func(v ssa.Value) bool { return b.carries(b.value(v)) }) || b.breaks(ins, fails) {
 		b.visits(position(ins))
 	}
 	b.acting[ins], b.failing[ins] = acts, fails
@@ -444,10 +656,27 @@ func (b *laneBody) visit(ins ssa.Instruction, f *laneFact) *laneFact {
 	if b.opaque && b.unpacks(ins) {
 		next.fixed, b.reads = true, b.reads || !b.quiet
 	}
-	if x, ok := ins.(ssa.Value); ok {
-		next.place = b.place(x, &next)
+	if x, ok := ins.(*ssa.MakeInterface); ok {
+		next.view = b.value(x.X).view
+		return b.fact(next)
 	}
-	return b.fact(next)
+	return b.fact(b.typed(next, ins.(ssa.Value).Type()))
+}
+
+// follows reports whether the scan looks at what an instruction changes. Any
+// other one that gets a value that leads to one lane can change that lane.
+func (b *laneBody) follows(ins ssa.Instruction) bool {
+	switch x := ins.(type) {
+	case *ssa.Store:
+		return true
+	case ssa.CallInstruction:
+		if fn, ok := x.Common().Value.(*ssa.Builtin); ok {
+			return fn.Name() == "append" || fn.Name() == "copy" // see visitBulk
+		}
+		fn, _ := b.callee(x.Common())
+		return fn != nil && len(fn.Blocks) > 0 && intrinsic(fn) == ""
+	}
+	return false
 }
 
 // breaks reports whether an instruction can panic for one position and not for
@@ -507,40 +736,18 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 	case *ssa.Select, *ssa.Lookup, *ssa.Next:
 	case *ssa.Call:
 		fn, _ := b.callee(&x.Call)
-		if name := intrinsic(fn); name == "" || name == "fmt.Errorf" || b.pure(name) {
+		if name := intrinsic(fn); fn != nil && len(fn.Blocks) > 0 && name == "" || name == "fmt.Errorf" || name != "" && b.pure(name) {
 			return false
 		}
 	default:
 		return false
 	}
-	var refers func(t types.Type) bool
-	refers = func(t types.Type) bool {
-		if tuple, ok := t.(*types.Tuple); ok {
-			return slices.ContainsFunc(slices.Collect(tuple.Variables()), func(v *types.Var) bool { return refers(v.Type()) })
-		}
-		return types.IsInterface(t) || b.refersToLanes(t)
+	// The type of the word need not be that of the result.
+	refers := func(t types.Type) bool { return len(b.traceLayout(t).cells) > 0 }
+	if tuple, ok := ins.(ssa.Value).Type().(*types.Tuple); ok {
+		return slices.ContainsFunc(slices.Collect(tuple.Variables()), func(v *types.Var) bool { return refers(v.Type()) })
 	}
 	return refers(ins.(ssa.Value).Type())
-}
-
-// place reports whether setup fixed a value that leads to a lane at one position.
-func (b *laneBody) place(x ssa.Value, f *laneFact) bool {
-	if f.vals == nil || f.index {
-		return false
-	}
-	switch t := x.Type().Underlying().(type) {
-	case *types.Pointer:
-		return b.traceKind(t.Elem()) != traceHandle &&
-			!b.alike(f.vals, func(i int) laneSet { return b.leads(f.vals[i], width(t.Elem())) })
-	case *types.Slice:
-		return !b.alike(f.vals, func(i int) laneSet {
-			h := b.values[f.vals[i]]
-			return b.leads(h[0], h[1]*width(t.Elem()))
-		})
-	case *types.Basic, *types.Map:
-		return false // a value read from a map is unknown anyway
-	}
-	return true
 }
 
 // ownPointer reports whether x points to the worker's own lane or to the other
@@ -556,9 +763,21 @@ func (b *laneBody) ownPointer(x ssa.Value) bool {
 func (b *laneBody) keyed(ins ssa.Instruction, m *types.Map, key ssa.Value) {
 	if b.ownPointer(key) {
 		b.refuse(ins, "the actor's lane is the key of a map, which can tell the workers apart")
-	} else if b.refersToLanes(m.Key()) {
+	} else if b.identifies(m.Key()) {
 		b.visits(position(ins))
 	}
+}
+
+// identifies reports whether a value of type t can be a reference to a lane, or
+// to a part or an object of it.
+func (c *laneScan) identifies(t types.Type) bool {
+	return c.refersToLanes(t) || slices.ContainsFunc(c.traceLayout(t).cells, func(r rootCell) bool {
+		if ptr, ok := r.typ.Underlying().(*types.Pointer); ok {
+			a, array := ptr.Elem().Underlying().(*types.Array)
+			return c.laneParts[c.canonical(ptr.Elem())] || array && c.isLane(a.Elem())
+		}
+		return c.laneObjects || types.IsInterface(r.typ)
+	})
 }
 
 // visitIndex reports whether an index selects a lane by its position.
@@ -618,7 +837,7 @@ func (b *laneBody) visitLoad(x *ssa.UnOp, f *laneFact) bool {
 			}
 		}
 	case b.path(x.X) == nil:
-		if t := b.canonical(x.Type()); b.hiddenTypes[t] || n > 1 && len(b.hiddenTypes) > 0 && b.refersToLanes(t) {
+		if b.hides(x.Type()) {
 			return true // possibly a word that setup filled
 		}
 	}
@@ -638,7 +857,7 @@ func (b *laneBody) visitBinOp(x *ssa.BinOp) bool {
 	if _, ptr := x.X.Type().Underlying().(*types.Pointer); !ptr && !l.null && !r.null && b.refersToLanes(x.X.Type()) {
 		return true // the pointers inside tell the lanes apart
 	}
-	return fixed || b.placed(x.X) && !r.null || b.placed(x.Y) && !l.null
+	return fixed || b.tells(l) && !r.null || b.tells(r) && !l.null
 }
 
 // sumsAll reports whether x sums up the same word of every lane, read in one
@@ -696,10 +915,55 @@ func (b *laneBody) visitStore(x *ssa.Store) bool {
 	if o := ptr.object; o != nil && !o.escaped {
 		return o.owner != b.key
 	}
-	if ptr.fixed || b.placed(x.Addr) {
+	if _, constant := x.Val.(*ssa.Const); ptr.fixed || b.placed(x.Addr) || !constant && b.covers(x.Addr) {
 		b.visits(position(x))
 	}
 	return true
+}
+
+// covers reports whether x points to several lanes at once. A write to all of
+// them has to leave the same in each.
+func (b *laneBody) covers(x ssa.Value) bool {
+	t := x.Type().Underlying().(*types.Pointer).Elem()
+	if vals := b.value(x).vals; vals != nil {
+		return b.several(vals, width(t))
+	}
+	return b.path(x) == nil && b.arrays(t, b.isLane)
+}
+
+// several reports whether n words at one of some setup addresses lie in more
+// than one lane.
+func (c *laneScan) several(vals []int64, n int64) bool {
+	return slices.ContainsFunc(vals, func(at int64) bool { set := c.names(at, n); return set&(set-1) != 0 })
+}
+
+// visitBulk reports whether copy, append or clear can change a lane because of
+// its position.
+func (b *laneBody) visitBulk(name string, dst ssa.Value) bool {
+	f := b.value(dst)
+	elem := dst.Type().Underlying().(*types.Slice).Elem()
+	switch {
+	case f.null || f.object != nil || name == "append" && f.vals != nil && !slices.ContainsFunc(f.vals, func(id int64) bool { return b.values[id][2] > 0 }):
+		return false
+	case f.fixed:
+		return true
+	case f.vals == nil:
+		return b.isLane(elem)
+	}
+	for i, id := range f.vals {
+		n := b.values[id][1]
+		if name == "append" {
+			n = b.values[id][2]
+		}
+		set := b.names(b.values[id][0], n*width(elem))
+		if name == "clear" && set == b.indexed.all {
+			continue
+		}
+		if set&(set-1) != 0 || set != 0 && (b.members == nil || set != 1<<b.members[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 // pure reports whether a modeled call only computes a value from its arguments
@@ -725,7 +989,7 @@ func (c *laneScan) pure(name string) bool {
 func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) (fixed, acts, fails bool) {
 	com := x.Common()
 	args := operandsOf(x)
-	all := slices.ContainsFunc(args, func(v ssa.Value) bool { return b.named(b.value(v)) || b.holds(b.value(v)) || b.placed(v) })
+	all := slices.ContainsFunc(args, func(v ssa.Value) bool { return b.tells(b.value(v)) })
 	if _, ok := x.(*ssa.Call); !ok {
 		if all {
 			b.visits(position(x)) // the call runs later
@@ -741,6 +1005,16 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 			return false, true, false
 		case "len", "cap", "min", "max":
 			return f.fixed, false, false
+		case "append", "copy":
+			content := b.copied(x, com.Args[1])
+			if b.visitBulk(fn.Name(), com.Args[0]) {
+				b.visits(position(x))
+			}
+			return all || b.holds(content), true, true
+		case "clear":
+			if _, ok := com.Args[0].Type().Underlying().(*types.Slice); ok && b.visitBulk("clear", com.Args[0]) {
+				b.visits(position(x))
+			}
 		case "delete":
 			b.keyed(x, com.Args[0].Type().Underlying().(*types.Map), com.Args[1])
 			if all {
@@ -765,12 +1039,24 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 		return b.value(com.Args[0]).vals == nil, false, false
 	case assertion(name):
 		return false, false, true
+	case name != "" && !unordered(name) && slices.ContainsFunc(com.Args, func(v ssa.Value) bool { return b.ordered(b.value(v)) }):
+		if !b.pure(name) {
+			b.visits(position(x))
+		}
+		return true, !b.pure(name), true
 	case b.pure(name):
 		return all, false, false
 	case name != "" || fn == nil || len(fn.Blocks) == 0:
 		return all, true, true
 	}
 	return returned, b.acting[x], b.failing[x]
+}
+
+// unordered reports whether the result and the effect of a modeled operation do
+// not depend on the order of what its arguments lead to. An atomic only keeps a
+// reference.
+func unordered(name string) bool {
+	return name == "slices.Contains" || strings.HasPrefix(name, "atomic.")
 }
 
 func (c *laneScan) choiceID(key string) int {

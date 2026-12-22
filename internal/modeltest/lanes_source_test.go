@@ -637,6 +637,33 @@ func TestLaneSources(t *testing.T) {
 // instruction. Symmetry has to find what a worker or a reader does with it, or
 // be unavailable, and it may not take the sum of the slots for such a value.
 func TestLaneInstructions(t *testing.T) {
+	kinds := instructionKinds(t)
+	var programs []string
+	add := func(worker, reader, check string) {
+		programs = append(programs, fmt.Sprintf(laneInstruction, len(programs), worker, reader, check))
+	}
+	for _, kind := range slices.Sorted(maps.Keys(kinds)) {
+		if len(laneThrough[kind]) == 0 {
+			t.Errorf("no program for ssa.%s", kind)
+		}
+		for _, code := range laneThrough[kind] {
+			of := func(v string) string { return passThrough(code, v) }
+			kept := "seen == " + of("1") + " && seen != " + of("0")
+			add("false", of("slots[2]"), kept)
+			add(of("slots[2]")+" == "+of("1")+" && "+of("0")+" != "+of("1"), "0", "seen > 0")
+			add("false", of("sum(slots)"), kept+" && sum(slots) > 3")
+		}
+	}
+	n := testLaneSources(t, programs, schedtest.ModelConfig{})
+	if n[0] < len(programs)/2 {
+		t.Errorf("%d of %d programs fail, want half", n[0], len(programs))
+	}
+	t.Logf("symmetry reduces %d of %d correct programs", n[2], n[1])
+}
+
+// instructionKinds returns the kinds of instructions that the interpreter runs.
+func instructionKinds(t *testing.T) map[string]bool {
+	t.Helper()
 	kinds := map[string]bool{}
 	for _, name := range []string{"../../model_exec.go", "../../model_channel.go"} {
 		file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
@@ -659,27 +686,7 @@ func TestLaneInstructions(t *testing.T) {
 	for _, name := range []string{"Const", "Function", "Global", "Type"} {
 		delete(kinds, name) // not instructions
 	}
-	var programs []string
-	add := func(worker, reader, check string) {
-		programs = append(programs, fmt.Sprintf(laneInstruction, len(programs), worker, reader, check))
-	}
-	for _, kind := range slices.Sorted(maps.Keys(kinds)) {
-		if len(laneThrough[kind]) == 0 {
-			t.Errorf("no program for ssa.%s", kind)
-		}
-		for _, code := range laneThrough[kind] {
-			of := func(v string) string { return passThrough(code, v) }
-			kept := "seen == " + of("1") + " && seen != " + of("0")
-			add("false", of("slots[2]"), kept)
-			add(of("slots[2]")+" == "+of("1")+" && "+of("0")+" != "+of("1"), "0", "seen > 0")
-			add("false", of("sum(slots)"), kept+" && sum(slots) > 3")
-		}
-	}
-	n := testLaneSources(t, programs, schedtest.ModelConfig{})
-	if n[0] < len(programs)/2 {
-		t.Errorf("%d of %d programs fail, want half", n[0], len(programs))
-	}
-	t.Logf("symmetry reduces %d of %d correct programs", n[2], n[1])
+	return kinds
 }
 
 // TestLaneSteps keeps the value of a slot over every operation that can end a
