@@ -451,6 +451,20 @@ func TestOverlayOtherOutput(t *testing.T) {
 	}
 }
 
+// TestOverlayTarget compiles blocks of a package that builds only where int
+// has 32 bits, on a command that was built for another platform.
+func TestOverlayTarget(t *testing.T) {
+	const model = "package box\nimport (\"unsafe\"; \"github.com/loov/schedtest\")\nconst _ = uint(4 - unsafe.Sizeof(0))\nfunc model(s *schedtest.Scenario) { var n int32; s.Go(\"a\", func(a *schedtest.Actor) { for i := range int32(9) { n += i * i } }) }\n"
+	overlayModule(t, map[string]string{"box_test.go": model})
+	t.Setenv("GOOS", "linux")
+	t.Setenv("GOARCH", "386")
+	gosource.Installed = true
+	defer func() { gosource.Installed = false }()
+	if o, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil || o.Blocks == 0 {
+		t.Fatalf("compiled %d blocks: %v", o.Blocks, err)
+	}
+}
+
 // TestOverlayCanceled checks that compiling blocks stops with its context.
 func TestOverlayCanceled(t *testing.T) {
 	overlayModule(t, map[string]string{"box_test.go": "package box\nimport \"github.com/loov/schedtest\"\nfunc model(s *schedtest.Scenario) { n := 0; s.Go(\"a\", func(a *schedtest.Actor) { for i := range 9 { n += i * i } }) }\n"})
