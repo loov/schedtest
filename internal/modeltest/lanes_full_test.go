@@ -116,7 +116,7 @@ func (w *laneWorld) work(a *schedtest.Actor, op uint8, id worker, set laneOwn) {
 			w.slots[i].v++
 		}
 	case 6:
-		own := w.slots[id : id+1]
+		own := w.slots[id : id+1 : id+1]
 		w.mu.Unlock()
 		w.slots[id].mu.Lock()
 		own[0].v += 2
@@ -141,7 +141,7 @@ func (w *laneWorld) work(a *schedtest.Actor, op uint8, id worker, set laneOwn) {
 		}
 	case 12:
 		if w.list == nil {
-			w.list = w.slots[id : id+1]
+			w.list = w.slots[id : id+1 : id+1]
 		}
 	case 13:
 		if w.each == nil {

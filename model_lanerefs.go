@@ -52,10 +52,12 @@ type laneRefs struct {
 	cells       []laneCell
 	slots       [][]laneCell // by lane, with addresses relative to its columns
 	setupTimers []timer
-	// indexes lists the registers of each function that select a lane, and
-	// scan is the position of code that visits the lanes over several steps.
-	indexes map[*ssa.Function][]int
-	scan    string
+	// ownIndex marks the registers of each function that hold the index of the
+	// actor in all calls, and indexes lists those that select a lane. scan
+	// is the position of code that visits the lanes over several steps.
+	ownIndex map[*ssa.Function]map[int]bool
+	indexes  map[*ssa.Function][]int
+	scan     string
 	// pins and actors cache the lanes that a shared part and an actor
 	// outside the group name.
 	pins   map[int64]laneSet
@@ -170,7 +172,7 @@ func (s *image) actorRefs(id int, t *thread) laneSet {
 			switch {
 			case l.id != nil && types.Identical(f.types[i], l.id):
 				if x -= l.idBase; index >= 0 && index < l.n {
-					if x == int64(index) {
+					if x == int64(index) && l.ownIndex[f.fn][i] {
 						f.regs[i] = 0
 						continue
 					}
@@ -322,7 +324,7 @@ func (s *image) ownKey(index int, key []int64, pins *laneSet) []int64 {
 
 // findLaneRefs decides which setup data belongs to which lanes. It runs once,
 // on the initial state.
-func (s *image) findLaneRefs() {
+func (s *image) findLaneRefs() string {
 	l := s.indexed
 	l.laneRefs = laneRefs{
 		all: 1<<l.n - 1, names: make([]laneSet, s.fixedEnd), own: make([][]laneWord, l.n),
@@ -384,8 +386,9 @@ func (s *image) findLaneRefs() {
 			l.tied = append(l.tied, laneWord{rootCell{addr: int64(addr)}, s.load(int64(addr))})
 		}
 	}
-	l.scan = s.findLaneScans()
+	reason := s.scanLanes(cells)
 	s.findShapes(cells)
+	return reason
 }
 
 // column returns the lane whose slot holds addr and the offset within its

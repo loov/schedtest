@@ -70,6 +70,7 @@ type collector struct {
 	cursor    int
 	recording bool
 	visit     visitor
+	found     func(closure int64) // if set, gets every closure
 }
 
 // visitor receives the address in a reference and the number of words the
@@ -138,6 +139,9 @@ func (g *collector) closure(id int64) int64 {
 	if id <= 0 {
 		// Zero is a nil function and nilFunc a nil callback.
 		return id
+	}
+	if g.found != nil {
+		g.found(id)
 	}
 	data := g.values[id]
 	var changed []int64

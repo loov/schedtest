@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"iter"
 	"strconv"
 	"strings"
 	"sync"
@@ -490,9 +491,37 @@ func laneIndexUse(s *schedtest.Scenario, use func(id worker, slots []int) bool) 
 	schedtest.Lanes(s, 0, slots)
 }
 
-// TestLanesIndexUses checks how a worker may use its index. Selecting a lane
-// treats the workers alike. A comparison with a constant or with anything
-// but another index, or a value that leaves the code the check reads, can
+// laneFirst fails for the worker that comes first if last says that it is the
+// last one.
+func laneFirst(a *schedtest.Actor, done *int, last func() bool) {
+	*done++
+	order := *done
+	a.Step("pause")
+	if last() && order == 1 {
+		panic("asymmetric")
+	}
+}
+
+func (id worker) last() bool { return id == 1 }
+
+func isOne[T ~int](x T) bool { return x == 1 }
+
+func pick(weights []int, id worker) int { return weights[id] }
+
+func pickAddress(slots []int, id worker) *int { return &slots[id] }
+
+func seqTo(n int) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		for i := 0; i < n; i++ {
+			if !yield(i) {
+				return
+			}
+		}
+	}
+}
+
+// TestLanesIndexUses checks how a worker may use its index. Selecting its own
+// lane, or the other one of two, treats the workers alike. Anything else can
 // tell them apart, so symmetry is unavailable.
 func TestLanesIndexUses(t *testing.T) {
 	for name, setup := range map[string]func(*schedtest.Scenario){
@@ -536,6 +565,224 @@ func TestLanesIndexUses(t *testing.T) {
 		"other slot": func(s *schedtest.Scenario) {
 			laneIndexUse(s, func(id worker, slots []int) bool { return slots[1-id] > 1 })
 		},
+		"number of the same type": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return id == worker(len(slots)-1) })
+		},
+		"captured number of the same type": func(s *schedtest.Scenario) {
+			last := worker(1)
+			laneIndexUse(s, func(id worker, _ []int) bool { return id == last })
+		},
+		"counter of the same type": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				before := 0
+				for i := range slots {
+					if worker(i) == id {
+						break
+					}
+					before++
+				}
+				return before == 1
+			})
+		},
+		"next compared": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return (id+1)%2 < id })
+		},
+		"tail": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return len(slots[id:]) == 1 })
+		},
+		"tail loop": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				after := 0
+				for range slots[id+1:] {
+					after++
+				}
+				return after == 0
+			})
+		},
+		"capacity": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return cap(slots[id:id+1]) == 1 })
+		},
+		"half": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return &slots[id/2] != &slots[id] })
+		},
+		"parameter of a closure": func(s *schedtest.Scenario) {
+			weights := []int{0, 1}
+			laneIndexUse(s, func(id worker, _ []int) bool { return func(i int) bool { return weights[i] == 1 }(int(id)) })
+		},
+		"parameter of a function": func(s *schedtest.Scenario) {
+			weights := []int{0, 1}
+			laneIndexUse(s, func(id worker, _ []int) bool { return pick(weights, id) == 1 })
+		},
+		"local table": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return []int{0, 1}[id] == 1 })
+		},
+		"map": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return map[worker]int{1: 1}[id] == 1 })
+		},
+		"letter": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return "ab"[id] == 'b' })
+		},
+		"address": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return &slots[id] == &slots[1] })
+		},
+		"method value": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool {
+				last := id.last
+				return last()
+			})
+		},
+		"struct": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool {
+				x := struct{ id worker }{id}
+				y := &x
+				return y.id == 1
+			})
+		},
+		"deferred": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) (last bool) {
+				defer func(i worker) { last = i == 1 }(id)
+				return false
+			})
+		},
+		"iterator": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool {
+				n := 0
+				for range seqTo(int(id)) {
+					n++
+				}
+				return n == 1
+			})
+		},
+		"generic": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool { return isOne(id) })
+		},
+		"channel": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, _ []int) bool {
+				c := make(chan worker, 1)
+				c <- id
+				return <-c == 1
+			})
+		},
+		"outside the declared part": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return cap(slots[:id+1]) == 2 && len(slots[:id+1]) == 2 })
+		},
+		"slot by plain number": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return slots[int(uint8(id))] > 1 })
+		},
+		"slot by pointer": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				p := &id
+				return *pickAddress(slots, *p) > 1
+			})
+		},
+		"slot by slice": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return slots[id : id+1 : id+1][0] > 1 })
+		},
+		"slot by closure": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				own := func(i int) *int { return &slots[i] }
+				defer func(i worker) { slots[i] = 0 }(id)
+				return *own(int(id)) > 1
+			})
+		},
+		"slot by struct": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool {
+				x := struct {
+					id  worker
+					own *int
+				}{id, &slots[id]}
+				y := x
+				return slots[y.id] > 1 || *y.own > 1
+			})
+		},
+		"other slot by remainder": func(s *schedtest.Scenario) {
+			laneIndexUse(s, func(id worker, slots []int) bool { return slots[(id+1)%2] > 1 })
+		},
+		"slot of a field": func(s *schedtest.Scenario) {
+			w := &struct{ slots []int }{make([]int, 2)}
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					w.slots[id]++
+					a.Step("pause")
+					w.slots[a.Index()]++
+				})
+			}
+			schedtest.Lanes(s, 0, w.slots)
+		},
+		"slot of a stored closure": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				add := func() { slots[id]++ }
+				s.Go("worker", func(a *schedtest.Actor) {
+					add()
+					a.Step("pause")
+					slots[id]++
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"stored closure": func(s *schedtest.Scenario) {
+			done := 0
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				last := func() bool { return id == 1 }
+				s.Go("worker", func(a *schedtest.Actor) {
+					slots[id] = 1
+					laneFirst(a, &done, last)
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"stored pointer": func(s *schedtest.Scenario) {
+			done := 0
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				p := &id
+				s.Go("worker", func(a *schedtest.Actor) {
+					slots[id] = 1
+					laneFirst(a, &done, func() bool { return *p == 1 })
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"number of the actor": func(s *schedtest.Scenario) {
+			done := 0
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					slots[id] = 1
+					laneFirst(a, &done, func() bool { return a.Index() == 1 })
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"next of three": func(s *schedtest.Scenario) {
+			slots := make([]int, 3)
+			for id := range worker(3) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					slots[id] = 1
+					a.Step("pause")
+					if slots[(id+1)%3] == 1 && slots[(id+2)%3] == 0 {
+						slots[id] = 2
+					}
+					if slots[id] == 2 {
+						panic("asymmetric")
+					}
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+		"undeclared neighbor": func(s *schedtest.Scenario) {
+			done := 0
+			slots := make([]int, 3)
+			slots[2] = 1
+			for id := range worker(2) {
+				s.Go("worker", func(a *schedtest.Actor) {
+					laneFirst(a, &done, func() bool { return slots[id+1] == 1 })
+				})
+			}
+			schedtest.Lanes(s, 0, slots[:2])
+		},
 	} {
 		m, err := schedtest.Compile(setup)
 		if err != nil {
@@ -573,6 +820,61 @@ func TestLanesIndexUses(t *testing.T) {
 	}
 	if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), "compared with a value") {
 		t.Error("plain index:", err)
+	}
+	for want, setup := range map[string]func(*schedtest.Scenario){
+		"the actor index changes": func(s *schedtest.Scenario) {
+			slots := make([]int, 3)
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) {
+					slots[id]++
+					id++
+				})
+			}
+			schedtest.Lanes(s, 0, slots[:2])
+		},
+		"compared with a value": func(s *schedtest.Scenario) {
+			slots := make([]int, 2)
+			for id := range worker(2) {
+				s.Go("worker", func(*schedtest.Actor) {
+					for j := range worker(2) {
+						if j != id {
+							slots[j]++
+						}
+					}
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(want, err)
+		}
+		if _, err := m.Explore(schedtest.Options{Symmetry: true}); err == nil || !strings.Contains(err.Error(), want) {
+			t.Error(want, err)
+		}
+	}
+	// A loop that counts in the type of the index is no use of the index.
+	m, err = schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		slots := make([]int, 2)
+		for id := range worker(2) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				mu.Lock()
+				slots[id]++
+				for j := range worker(2) {
+					slots[j]++
+				}
+				mu.Unlock()
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if full, got := m.Search(t, schedtest.Options{}), m.Search(t, schedtest.Options{Symmetry: true, Verify: true}); got.States >= full.States {
+		t.Error("counter:", got, full, m.Explain(schedtest.Options{Symmetry: true}))
 	}
 	// A number in shared memory names a worker that the key does not pin.
 	m, err = schedtest.Compile(func(s *schedtest.Scenario) {

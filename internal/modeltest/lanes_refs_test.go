@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -42,7 +43,7 @@ func TestLaneReferences(t *testing.T) {
 			slots := make([]int, 2)
 			var part []int
 			for id := range worker(2) {
-				s.Go("worker", func(*schedtest.Actor) { part = slots[:id+1] })
+				s.Go("worker", func(*schedtest.Actor) { part = slots[id : id+1 : id+1] })
 			}
 			schedtest.Lanes(s, 0, slots)
 			s.Go("reader", func(*schedtest.Actor) { _ = part })
@@ -136,10 +137,10 @@ func TestLaneReferences(t *testing.T) {
 			schedtest.Lanes(s, 0, slots)
 		},
 		"neighbour's record": func(s *schedtest.Scenario) {
-			slots := make([]int, 3)
-			recs := []*node{{slot: &slots[0]}, {slot: &slots[1]}, {slot: &slots[2]}}
-			next := func(id worker) *node { return recs[(id+1)%3] }
-			for id := range worker(3) {
+			slots := make([]int, 2)
+			recs := []*node{{slot: &slots[0]}, {slot: &slots[1]}}
+			next := func(id worker) *node { return recs[1-id] }
+			for id := range worker(2) {
 				s.Go("worker", func(a *schedtest.Actor) {
 					r := next(id)
 					a.Step("keep")
@@ -147,6 +148,7 @@ func TestLaneReferences(t *testing.T) {
 				})
 			}
 			schedtest.Lanes(s, 0, slots)
+			schedtest.Lanes(s, 0, recs)
 		},
 		"part of a table": func(s *schedtest.Scenario) {
 			slots := make([]int, 3)
@@ -214,7 +216,7 @@ func TestLaneReferences(t *testing.T) {
 			slots := make([]int, 2)
 			for id := range worker(2) {
 				s.Go("worker", func(a *schedtest.Actor) {
-					p := slots[1-id : 2-id]
+					p := slots[1-id : 2-id : 2-id]
 					a.Step("keep")
 					p[0]++
 				})
@@ -258,14 +260,14 @@ func TestLaneReferences(t *testing.T) {
 			schedtest.Lanes(s, 0, slots)
 		},
 		"other's object": func(s *schedtest.Scenario) {
-			slots := make([]node, 3)
-			for id := range worker(3) {
+			slots := make([]node, 2)
+			for id := range worker(2) {
 				s.Go("worker", func(a *schedtest.Actor) {
 					// The slot of another worker leads here through an
 					// object that this worker allocated.
-					slots[(id+1)%3].next = &node{slot: slots[id].slot}
+					slots[1-id].next = &node{slot: slots[id].slot}
 					slots[id].slot = new(int)
-					slots[(id+1)%3].next.next = &slots[id]
+					slots[1-id].next.next = &slots[id]
 				})
 			}
 			schedtest.Lanes(s, 0, slots)
@@ -399,6 +401,7 @@ func TestLaneCommonData(t *testing.T) {
 			}
 		})
 		schedtest.Lanes(s, 0, slots)
+		schedtest.Lanes(s, 0, q.recs)
 		s.Invariant(func() bool { return current == nil || len(current.recs) == 3 })
 	})
 	if err != nil {
@@ -742,6 +745,410 @@ func useOwn(a *schedtest.Actor, kind string, own *ownSlot) {
 		add := func() { own.n++ }
 		a.Step("keep")
 		add()
+	}
+}
+
+var keptSlot int
+
+type slotReader struct{ v int }
+
+func (r *slotReader) take(slots []int) { r.v = slots[0] }
+
+func firstSlot(slots []int) int       { return slots[0] }
+func firstSlotTo(p *int, slots []int) { *p = slots[0] }
+
+func sumSlots(slots []int) int {
+	sum := 0
+	for i := range slots {
+		sum += slots[i]
+	}
+	return sum
+}
+
+func visitSlots(mu *sync.Mutex, slots []int, i int) int {
+	if i == len(slots) {
+		return 0
+	}
+	mu.Lock()
+	v := slots[i]
+	mu.Unlock()
+	return v<<(1-i) + visitSlots(mu, slots, i+1)
+}
+
+// laneRead has a reader that calls read, which looks at the slots, and then
+// checks them again in another step.
+func laneRead(s *schedtest.Scenario, read func(mu *sync.Mutex, slots []int) int, check func(x int, slots []int) bool) {
+	var mu sync.Mutex
+	slots := make([]int, 2)
+	done := 0
+	keptSlot = 0
+	for id := range worker(2) {
+		s.Go("worker", func(a *schedtest.Actor) {
+			v := a.Choose("value", 2)
+			mu.Lock()
+			slots[id] = v
+			done++
+			mu.Unlock()
+		})
+	}
+	s.Go("reader", func(*schedtest.Actor) {
+		x := read(&mu, slots)
+		mu.Lock()
+		if done == 2 && check(x, slots) {
+			panic("missed a value")
+		}
+		mu.Unlock()
+	})
+	schedtest.Lanes(s, 0, slots)
+}
+
+// slotChanged finds that the first slot got a value after the reader saw none.
+func slotChanged(x int, slots []int) bool { return x == 0 && slots[0] == 1 && slots[1] == 0 }
+
+func tooMany(x int, slots []int) bool { return x > 2 || slots[0]+slots[1] > 2 }
+
+// TestLaneKept checks what an actor can keep of the slots over a step. A value
+// that depends on the position of a slot, however it travels, keeps states from
+// merging. A sum over all slots does not.
+func TestLaneKept(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"result": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				x := firstSlot(slots)
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"result by pointer": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				firstSlotTo(&x, slots)
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"method result": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				var r slotReader
+				mu.Lock()
+				r.take(slots)
+				mu.Unlock()
+				return r.v
+			}, slotChanged)
+		},
+		"merge": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				if slots[0] == 1 {
+					x = 1
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"branch": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				if slots[0] == 1 {
+					mu.Unlock()
+					return 1
+				}
+				mu.Unlock()
+				return 0
+			}, slotChanged)
+		},
+		"order": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				less := slots[0] < slots[1] || slots[0] > slots[1]
+				mu.Unlock()
+				if less {
+					return 1
+				}
+				return 0
+			}, slotChanged)
+		},
+		"difference": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				x := slots[0] - 0*slots[1]
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"package variable": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				keptSlot = slots[0]
+				mu.Unlock()
+				mu.Lock()
+				x := keptSlot
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"captured counter": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x, i := 0, 0
+				next := func() { i++ }
+				for i < 2 {
+					mu.Lock()
+					if i == 0 {
+						x = slots[i]
+					}
+					mu.Unlock()
+					next()
+				}
+				return x
+			}, slotChanged)
+		},
+		"shrinking slice": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				for rest := slots; len(rest) > 0; rest = rest[1:] {
+					mu.Lock()
+					x = 2*x + rest[0]
+					mu.Unlock()
+				}
+				return x / 2
+			}, slotChanged)
+		},
+		"recursion": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				return visitSlots(mu, slots, 0) / 2
+			}, slotChanged)
+		},
+		"clone": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				c := slices.Clone(slots)
+				mu.Unlock()
+				return c[0]
+			}, slotChanged)
+		},
+		"copy of a slice": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				c := make([]int, 2)
+				mu.Lock()
+				copy(c, slots)
+				mu.Unlock()
+				return c[0]
+			}, slotChanged)
+		},
+		"map": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				m := map[int]int{}
+				mu.Lock()
+				for i, v := range slots {
+					m[i] = v
+				}
+				mu.Unlock()
+				return m[0]
+			}, slotChanged)
+		},
+		"head": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for _, v := range slots[:1] {
+					x += v
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"half": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for i := 0; i < len(slots)/2; i++ {
+					x += slots[i]
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"bits": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for i, v := range slots {
+					x |= v << i
+				}
+				mu.Unlock()
+				return x & 1
+			}, slotChanged)
+		},
+		"digits": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for _, v := range slots {
+					x = 2*x + v
+				}
+				mu.Unlock()
+				return x / 2
+			}, slotChanged)
+		},
+		"even": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for i, v := range slots {
+					if i%2 == 0 {
+						x += v
+					}
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"iterator": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for i, v := range slices.All(slots) {
+					if i == 0 {
+						x = v
+					}
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"position": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 1
+				mu.Lock()
+				for i, v := range slots {
+					if v == 0 {
+						x = i
+						break
+					}
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+		"count until": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for _, v := range slots {
+					if v == 0 {
+						break
+					}
+					x++
+				}
+				mu.Unlock()
+				return x
+			}, slotChanged)
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		for _, o := range []schedtest.Options{{}, {Symmetry: true}, {Symmetry: true, Workers: 2}} {
+			if _, err := m.Explore(o); err == nil || !strings.Contains(err.Error(), "missed a value") {
+				t.Errorf("%s symmetry=%v workers=%d: %v", name, o.Symmetry, o.Workers, err)
+			}
+		}
+		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "over several steps at lanes_refs_test.go:") {
+			t.Error(name, why)
+		}
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"sum": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for _, v := range slots {
+					x += v
+				}
+				mu.Unlock()
+				return x
+			}, tooMany)
+		},
+		"count": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for _, v := range slots {
+					if v == 1 {
+						x++
+					}
+				}
+				mu.Unlock()
+				return x
+			}, tooMany)
+		},
+		"any": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for _, v := range slots {
+					if v == 1 {
+						x = 1
+						break
+					}
+				}
+				mu.Unlock()
+				return x
+			}, tooMany)
+		},
+		"largest": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				x := 0
+				mu.Lock()
+				for _, v := range slots {
+					if v > x {
+						x = v
+					}
+				}
+				mu.Unlock()
+				return x
+			}, tooMany)
+		},
+		"largest in memory": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				keptSlot = 0
+				for _, v := range slots {
+					keptSlot = max(keptSlot, v)
+				}
+				x := keptSlot
+				mu.Unlock()
+				return x
+			}, tooMany)
+		},
+		"sum in a function": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				x := sumSlots(slots)
+				mu.Unlock()
+				return x
+			}, tooMany)
+		},
+		"both": func(s *schedtest.Scenario) {
+			laneRead(s, func(mu *sync.Mutex, slots []int) int {
+				mu.Lock()
+				x := slots[0] + slots[1]
+				mu.Unlock()
+				return x
+			}, tooMany)
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(name, err)
+		}
+		if full, got := m.Search(t, schedtest.Options{}), m.Search(t, schedtest.Options{Symmetry: true, Verify: true}); got.States >= full.States {
+			t.Errorf("%s: %d of %d states, %s", name, got.States, full.States, m.Explain(schedtest.Options{Symmetry: true}))
+		}
 	}
 }
 
