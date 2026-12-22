@@ -117,6 +117,24 @@ func TestSymmetry(t *testing.T) {
 	}
 }
 
+// TestWrongSymmetry makes the key of the plan leave out what a handler read, so
+// that it merges states which lead to different counts.
+func TestWrongSymmetry(t *testing.T) {
+	p := newPageHits()
+	want := p.Test(t, schedtest.Options{})
+	key := p.Canonical
+	p.Canonical = func(s pageHitsState) pageHitsState {
+		for i := range s.A0 {
+			s.A0[i].V0_seen = 0
+		}
+		return key(s)
+	}
+	got := p.Test(t, schedtest.Options{Symmetry: true})
+	if got.SymmetryDropped == "" || got.States != want.States || !got.Complete {
+		t.Fatalf("%+v, want %+v", got, want)
+	}
+}
+
 // BenchmarkSymmetry measures search with interchangeable request handlers.
 func BenchmarkSymmetry(b *testing.B) {
 	p := newPageHits()
