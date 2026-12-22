@@ -833,6 +833,13 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 		if f = b.value(x.X); !hasInfo(x.X.Type(), types.IsInteger) || !hasInfo(x.Type(), types.IsInteger) {
 			b.reject(ins, x.X)
 			f = b.clean
+		} else if f.vals != nil {
+			next := *f
+			next.vals = make([]int64, len(f.vals))
+			for i, n := range f.vals {
+				next.vals[i] = narrow(n, x.Type())
+			}
+			f = b.fact(next)
 		}
 	case *ssa.ChangeType:
 		f = b.value(x.X)
