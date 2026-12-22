@@ -54,6 +54,17 @@ func s%d(s *schedtest.Scenario) {
 // valueBodies has setup code, setup code for each worker, and what a worker
 // does. The names of the kinds tell what the scan has to know.
 var valueBodies = map[string][][3]string{
+	// A conversion drops the upper bits.
+	"narrow": {
+		{"", "", "check(!later && same8(i, 257))"},
+		{"", "", "check(!later && same32(i, 1<<32+1))"},
+		{"", "", "check(!later && uint8(i) == byteOf(257))"},
+		{"", "", "check(!later && uint8(i) == to[uint8](257))"},
+		{"", "", "k := 257; x := &k; check(!later && uint8(i) == uint8(*x))"},
+		{"k := 257", "", "check(!later && uint8(i) == uint8(k))"},
+		{"", "", "check(!later && i == int(int8(byteOf(257))))"},
+		{"", "", "check(!later && i == -int(int8(byteOf(255))))"},
+	},
 	// A slice leads to more elements than its length tells.
 	"capacity": {
 		{"", "v := []int{0, i}[:1]", "check(!later && v[:2][1] == 1)"},
