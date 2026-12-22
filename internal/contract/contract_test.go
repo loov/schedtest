@@ -145,6 +145,48 @@ func (l *entry) change(m *fact) {
 	}
 }
 func (l *list) change() { l.n++ }
+type spin struct{ held bool }
+func (s *spin) Lock()   {}
+func (s *spin) Unlock() {}
+type byPointer struct {
+	mu *sync.Mutex
+	n  int
+}
+type byLocker struct {
+	mu sync.Locker
+	n  int
+}
+type bySpin struct {
+	mu spin
+	n  int
+}
+type embeds struct {
+	sync.Mutex
+	n int
+}
+type cursor struct {
+	in *embeds
+	n  int
+}
+type held struct {
+	mu embeds
+	n  int
+}
+type byEmbedded struct {
+	*embeds
+	at int
+}
+type bySpinPointer struct {
+	mu *spin
+	n  int
+}
+func (l *cursor) f()         { l.in.Lock(); l.n++; l.in.Unlock() }
+func (l *held) change()      { l.n++ }
+func (l *byEmbedded) change() { l.at++ }
+func (l *bySpinPointer) change() { l.n++ }
+func (l *byPointer) change() { l.n++ }
+func (l *byLocker) change()  { l.n++ }
+func (l *bySpin) change()    { l.n++ }
 `
 		release = "() { l.mu.Lock(); l.mu.Unlock() }\n"
 		keep    = "//schedtest:ensures l.n > 0\nfunc (l *list) f"
@@ -162,6 +204,14 @@ func (l *list) change() { l.n++ }
 		{"pointer that never changes", "//schedtest:ensures l.fixed.name > 0\nfunc (l *entry) f" + release, ""},
 		{"key of a range", "//schedtest:ensures l.key > 0\nfunc (l *entry) f" + release, "ensures reads l.key after"},
 		{"value of a range", "//schedtest:ensures l.val > 0\nfunc (l *entry) f" + release, "ensures reads l.val after"},
+		{"pointer to a mutex", "//schedtest:ensures l.n > 0\nfunc (l *byPointer) f" + release, "ensures reads l.n after"},
+		{"locker", "//schedtest:ensures l.n > 0\nfunc (l *byLocker) f" + release, "ensures reads l.n after"},
+		{"mutex of the program", "//schedtest:ensures l.n > 0\nfunc (l *bySpin) f" + release, "ensures reads l.n after"},
+		{"pointer to a mutex of the program", "//schedtest:ensures l.n > 0\nfunc (l *bySpinPointer) f" + release, "ensures reads l.n after"},
+		{"struct with an embedded mutex", "//schedtest:ensures l.n > 0\nfunc (l *held) f" + release, "ensures reads l.n after"},
+		{"embedded pointer to one", "//schedtest:ensures l.at > 0\nfunc (l *byEmbedded) f() { l.Lock(); l.Unlock() }\n", "ensures reads l.at after"},
+		{"pointer to one", "//schedtest:ensures l.n > 0\nfunc (l *cursor) g() { l.in.Lock(); l.in.Unlock() }\n", ""},
+		{"count behind a pointer to one", "//schedtest:ensures l.in.n > 0\nfunc (l *cursor) g() { l.in.Lock(); l.in.n++; l.in.Unlock() }\n", "ensures reads l.in.n after"},
 		{"value next to a written one", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f" + release, ""},
 
 		{"literal in a variable", keep + "() { unlock := func() { l.mu.Unlock() }; defer unlock(); l.mu.Lock() }\n", after},

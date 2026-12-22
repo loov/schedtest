@@ -199,12 +199,26 @@ func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 	}
 }
 
-// holdsMutex reports whether a field of st is a sync.Mutex or
-// sync.RWMutex.
+// holdsMutex reports whether a field of st is a mutex or a pointer to one.
+// Like lockMethod, it counts a sync.Locker and a type of the program with
+// its methods. A field that points to a struct with an embedded mutex is not
+// a mutex of st but leads to another object, unless st embeds it too.
 func holdsMutex(st *types.Struct) bool {
 	for f := range st.Fields() {
-		switch syncType(f.Type()) {
-		case "sync.Mutex", "sync.RWMutex":
+		t := f.Type()
+		ptr, pointer := types.Unalias(t).(*types.Pointer)
+		if pointer {
+			t = ptr.Elem()
+		}
+		switch syncType(t) {
+		case "sync.Mutex", "sync.RWMutex", "sync.Locker":
+			return true
+		}
+		own := func(name string) bool {
+			method, index, _ := types.LookupFieldOrMethod(t, true, nil, name)
+			return method != nil && lockSignature(method) && (len(index) == 1 || !pointer || f.Embedded())
+		}
+		if own("Lock") && own("Unlock") {
 			return true
 		}
 	}
