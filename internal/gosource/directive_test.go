@@ -37,6 +37,7 @@ func TestCheckDirectives(t *testing.T) {
 // directive where that directive would have no effect, and only there.
 func TestDirectiveProse(t *testing.T) {
 	const doc, spec, body, detached = "%s\nfunc f() {}\n", "type (\n\t%s\n\tt struct{}\n)\n", "func f() {\n\t%s\n}\n", "%s\n\nfunc f() {}\n"
+	const group = "%s\ntype (\n\tt struct{}\n)\n"
 	for _, tt := range []struct {
 		comment, place string
 		reject         bool
@@ -70,6 +71,9 @@ func TestDirectiveProse(t *testing.T) {
 		{"// schedtest:ensures n > 0", detached, false},
 		{"// schedtest:invariant n > 0", spec, true},
 		{"// schedtest:invariant holds between steps.", detached, false},
+		{"// schedtest:invariant n > 0", group, false},
+		{"// schedtest:state", group, true},
+		{"// schedtest:lockorder a.mu by id", group, true},
 		{"// schedtest:invariant holds between steps.", spec, false},
 		{"// schedtest:assert n > 0", body, true},
 		{"// schedtest:assert would fail here.", body, false},

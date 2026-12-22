@@ -121,14 +121,25 @@ func applies(file *ast.File, c *ast.Comment, name, args string) bool {
 			if d.Tok != token.TYPE {
 				break
 			}
-			doc := in(d.Doc)
 			for _, spec := range d.Specs {
-				doc = doc || in(spec.(*ast.TypeSpec).Doc)
+				if in(TypeDoc(d, spec.(*ast.TypeSpec))) {
+					return slices.Contains([]string{"invariant", "lockorder", "state"}, name)
+				}
 			}
-			if doc {
-				return slices.Contains([]string{"invariant", "lockorder", "state"}, name)
+			if in(d.Doc) {
+				// The doc of a group belongs to none of its types.
+				return slices.Contains([]string{"lockorder", "state"}, name)
 			}
 		}
 	}
 	return name == "lockorder"
+}
+
+// TypeDoc returns the doc comment of the type that ts declares in gd. The
+// doc comment of a parenthesized group belongs to none of its types.
+func TypeDoc(gd *ast.GenDecl, ts *ast.TypeSpec) *ast.CommentGroup {
+	if ts.Doc == nil && !gd.Lparen.IsValid() {
+		return gd.Doc
+	}
+	return ts.Doc
 }

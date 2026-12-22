@@ -436,10 +436,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 
 // invariant adds a method that checks the invariant directives of a type.
 func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
-	doc := ts.Doc
-	if doc == nil && !gd.Lparen.IsValid() {
-		doc = gd.Doc
-	}
+	doc := gosource.TypeDoc(gd, ts)
 	if doc == nil {
 		return nil
 	}
