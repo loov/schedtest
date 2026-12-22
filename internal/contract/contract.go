@@ -1040,80 +1040,26 @@ func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 	return p, r.follow(&p, cm)
 }
 
-// lockMethod returns the name of the method that sel selects when it
-// locks or unlocks a mutex or waits on a sync.Cond, and otherwise an
-// empty string. A type of the program counts as a mutex when it can be
-// locked like a sync.Locker.
-func (c *Rewriter) lockMethod(sel *ast.SelectorExpr) string {
-	var partner string
-	name := sel.Sel.Name
-	switch name {
-	case "Lock":
-		partner = "Unlock"
-	case "RLock":
-		partner = "RUnlock"
-	case "Unlock", "TryLock":
-		partner = "Lock"
-	case "RUnlock", "TryRLock":
-		partner = "RLock"
-	case "Wait":
-	default:
-		return ""
-	}
+// unlocks reports whether sel selects a method that releases a lock. That
+// is a method Unlock or RUnlock like the ones in sync, whatever else its
+// type can do, since the type may leave the locking to the mutex inside it.
+func (c *Rewriter) unlocks(sel *ast.SelectorExpr) bool {
 	s := c.info.Selections[sel]
-	if s == nil {
-		return ""
-	}
-	t := s.Recv()
-	for f := range embedded(s) {
-		t = f.Type()
-	}
-	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
-		t = ptr.Elem()
-	}
-	switch syncType(t) {
-	case "sync.Mutex", "sync.RWMutex", "sync.Locker", "sync.Cond":
-		return name
-	}
-	if partner == "" || !lockSignature(s.Obj()) {
-		return ""
-	}
-	if other, _, _ := types.LookupFieldOrMethod(t, true, s.Obj().Pkg(), partner); other == nil || !lockSignature(other) {
-		return ""
-	}
-	return name
+	return s != nil && strings.HasSuffix(sel.Sel.Name, "Unlock") && lockSignature(s.Obj())
 }
 
-// embedded yields the embedded fields that s passes through and its
-// selector leaves out.
-func embedded(s *types.Selection) iter.Seq[*types.Var] {
-	return func(yield func(*types.Var) bool) {
-		t := s.Recv()
-		for _, i := range s.Index()[:len(s.Index())-1] {
-			if ptr, ok := t.Underlying().(*types.Pointer); ok {
-				t = ptr.Elem()
-			}
-			f := t.Underlying().(*types.Struct).Field(i)
-			if !yield(f) {
-				return
-			}
-			t = f.Type()
-		}
-	}
-}
-
-// lockSignature reports whether obj is a method without parameters that
-// returns nothing, or only a bool when its name starts with Try.
+// lockSignature reports whether obj is a method that locks or unlocks like
+// the ones in sync, without parameters and results.
 func lockSignature(obj types.Object) bool {
 	fn, ok := obj.(*types.Func)
-	if !ok || fn.Signature().Params().Len() > 0 {
+	if !ok || fn.Signature().Params().Len() > 0 || fn.Signature().Results().Len() > 0 {
 		return false
 	}
-	results := fn.Signature().Results()
-	if !strings.HasPrefix(fn.Name(), "Try") {
-		return results.Len() == 0
+	switch fn.Name() {
+	case "Lock", "Unlock", "RLock", "RUnlock":
+		return true
 	}
-	return results.Len() == 1 && types.Identical(results.At(0).Type(), types.Typ[types.Bool])
+	return false
 }
 
 // substitute replaces the receiver of an invariant in the expression recv.

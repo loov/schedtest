@@ -18,13 +18,13 @@ var spawners = []string{
 	"(*github.com/loov/schedtest.Scenario).Go",
 }
 
-// funcs finds the lock calls of one declaration, also those in function
+// funcs finds the unlock calls of one declaration, also those in function
 // values.
 type funcs struct {
 	*Rewriter
 	// values holds what the declaration stores in a variable or field.
 	values map[token.Pos][]ast.Expr
-	inside map[token.Pos]bool // variables that lockCalls looks into
+	inside map[token.Pos]bool // variables that unlockCalls looks into
 }
 
 func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
@@ -57,11 +57,11 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 	return f
 }
 
-// lockCalls passes to yield each method of a lock that can run when n does:
-// one that n calls directly, or one in a function value that n calls or
-// passes to a call. A function value that n stores, returns or starts on
-// another goroutine does not run. Deferred calls run when defers is set.
-func (f *funcs) lockCalls(n ast.Node, defers bool, yield func(sel *ast.SelectorExpr, direct bool)) {
+// unlockCalls passes to yield each method that releases a lock and can run
+// when n does: one that n calls directly or defers, or one in a function
+// value that n calls or passes to a call. A function value that n stores,
+// returns or starts on another goroutine does not run.
+func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 	ast.Inspect(n, func(n ast.Node) bool {
 		var call *ast.CallExpr
 		runs := true
@@ -69,11 +69,11 @@ func (f *funcs) lockCalls(n ast.Node, defers bool, yield func(sel *ast.SelectorE
 		case *ast.FuncLit:
 			return false
 		case *ast.RangeStmt:
-			f.run(n.X, false, yield)
+			f.run(n.X, yield)
 		case *ast.GoStmt:
 			call, runs = n.Call, false
 		case *ast.DeferStmt:
-			call, runs = n.Call, defers
+			call = n.Call
 		case *ast.CallExpr:
 			call = n
 			fun := f.info.Types[n.Fun]
@@ -87,32 +87,30 @@ func (f *funcs) lockCalls(n ast.Node, defers bool, yield func(sel *ast.SelectorE
 			return true
 		}
 		if runs {
-			f.run(call.Fun, true, yield)
+			f.run(call.Fun, yield)
 		}
 		for _, arg := range call.Args {
 			if runs {
-				f.run(arg, false, yield)
+				f.run(arg, yield)
 			}
-			f.lockCalls(arg, defers, yield)
+			f.unlockCalls(arg, yield)
 		}
 		// go and defer compute the function right away, too.
-		f.lockCalls(call.Fun, defers, yield)
+		f.unlockCalls(call.Fun, yield)
 		return false
 	})
 }
 
-// run passes to yield the lock calls that x makes when something calls it, or
-// calls a function that it holds. direct says that the call is on the spot,
-// with nothing around the lock call.
-func (f *funcs) run(x ast.Expr, direct bool, yield func(sel *ast.SelectorExpr, direct bool)) {
-	inside := func(sel *ast.SelectorExpr, _ bool) { yield(sel, false) }
+// run passes to yield the unlock calls that x makes when something calls it,
+// or calls a function that it holds.
+func (f *funcs) run(x ast.Expr, yield func(sel *ast.SelectorExpr)) {
 	switch x := ast.Unparen(x).(type) {
 	case *ast.FuncLit:
-		f.lockCalls(x.Body, true, inside)
+		f.unlockCalls(x.Body, yield)
 		ast.Inspect(x.Body, func(n ast.Node) bool {
 			if ret, ok := n.(*ast.ReturnStmt); ok {
 				for _, result := range ret.Results {
-					f.run(result, false, inside)
+					f.run(result, yield)
 				}
 			}
 			_, lit := n.(*ast.FuncLit)
@@ -122,7 +120,7 @@ func (f *funcs) run(x ast.Expr, direct bool, yield func(sel *ast.SelectorExpr, d
 		// The function in the result can come from anywhere in the call.
 		if holdsFunc(f.info.TypeOf(x)) {
 			for _, part := range append([]ast.Expr{x.Fun}, x.Args...) {
-				f.run(part, false, inside)
+				f.run(part, yield)
 			}
 		}
 	case *ast.CompositeLit:
@@ -130,23 +128,23 @@ func (f *funcs) run(x ast.Expr, direct bool, yield func(sel *ast.SelectorExpr, d
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
 				elt = kv.Value
 			}
-			f.run(elt, false, inside)
+			f.run(elt, yield)
 		}
 	case *ast.UnaryExpr:
-		f.run(x.X, false, inside)
+		f.run(x.X, yield)
 	case *ast.SliceExpr:
-		f.run(x.X, false, inside)
+		f.run(x.X, yield)
 	case *ast.TypeAssertExpr:
-		f.run(x.X, false, inside)
+		f.run(x.X, yield)
 	case *ast.SelectorExpr, *ast.Ident, *ast.IndexExpr, *ast.StarExpr:
-		if sel, ok := x.(*ast.SelectorExpr); ok && f.lockMethod(sel) != "" {
-			yield(sel, direct && f.info.Selections[sel].Kind() == types.MethodVal)
+		if sel, ok := x.(*ast.SelectorExpr); ok && f.unlocks(sel) {
+			yield(sel)
 			return
 		}
 		if v := f.variable(x); !f.inside[v] {
 			f.inside[v] = true
 			for _, value := range f.values[v] {
-				f.run(value, false, inside)
+				f.run(value, yield)
 			}
 			delete(f.inside, v)
 		}
