@@ -46,7 +46,8 @@ const InvariantMethod = "schedtest_invariant"
 // A contract runs between schedtest_contractBegin and either
 // schedtest_contract or schedtest_contractEnd. In between it cannot change
 // the program. schedtest_contractBegin returns false inside another
-// contract, which leaves the inner one out.
+// contract, which leaves the inner one out. Its argument says that the
+// contract keeps the values it reads, as old does.
 //
 // schedtest_snapshotBegin and schedtest_snapshotEnd do the same around the
 // variable that a snapshot declares. Inside another contract the first one
@@ -57,7 +58,7 @@ const InvariantMethod = "schedtest_invariant"
 // the methods that contracts can call on sync values, see lockStateStubs.
 const stubs = `func schedtest_contract(bool, string, bool, bool) {}
 func schedtest_contractUnwinding() bool { return 0 != 0 }
-func schedtest_contractBegin() bool { return 0 == 0 }
+func schedtest_contractBegin(bool) bool { return 0 == 0 }
 func schedtest_contractEnd() {}
 func schedtest_snapshotBegin(int) {}
 func schedtest_snapshotEnd(int) {}
@@ -309,7 +310,7 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old 
 	}
 	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %s, %s);", r.at(cm.Slash), r.at(t.start), code, strconv.Quote(msg), flag(kind == "requires"), flag(usesOld))
 	if kind == "requires" || kind == "assert" {
-		stmt = fmt.Sprintf("%sif schedtest_contractBegin() { %s };", r.at(cm.Slash), stmt)
+		stmt = fmt.Sprintf("%sif schedtest_contractBegin(%s) { %s };", r.at(cm.Slash), flag(false), stmt)
 	}
 	return stmt, nil
 }
@@ -477,11 +478,11 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		recv = "(" + recvName + " " + r.text(fn.Recv.List[0].Type) + ") "
 		callee = recvName + "." + gen
 	}
-	fmt.Fprintf(&r.appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin() { return }\n\t{ %s %s }\n}\n",
-		recv, gen, typeParams, strings.Join(params, ", "), strings.Join(loads, " "), stmt)
+	fmt.Fprintf(&r.appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin(%s) { return }\n\t{ %s %s }\n}\n",
+		recv, gen, typeParams, strings.Join(params, ", "), flag(false), strings.Join(loads, " "), stmt)
 	register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
 	if len(oldArgs) > 0 {
-		register = "if schedtest_contractBegin() { " + register + " schedtest_contractEnd() };"
+		register = "if schedtest_contractBegin(" + flag(true) + ") { " + register + " schedtest_contractEnd() };"
 	}
 	return register, nil
 }
