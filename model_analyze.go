@@ -54,11 +54,12 @@ type analysis struct {
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
-	recovers       bool // the scenario can call recover, so panics unwind
-	tryLocks       bool // TryLock, TryRLock or a contract can see a held lock
-	syncState      bool // a contract reads a WaitGroup, Once or Cond
-	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held
-	olds           bool // an assert compares with a value from the last lock, see marksOf
+	recovers       bool                     // the scenario can call recover, so panics unwind
+	tryLocks       bool                     // TryLock, TryRLock or a contract can see a held lock
+	syncState      bool                     // a contract reads a WaitGroup, Once or Cond
+	holders        bool                     // a contract or lock order needs to know who holds a lock, see thread.held
+	olds           bool                     // an assert compares with a value from the last lock, see marksOf
+	oldSkips       map[ssa.Instruction]bool // see skipOlds
 	// typeInvariants maps a type with //schedtest:invariant directives to
 	// the method that checks them.
 	typeInvariants map[types.Type]*ssa.Function
@@ -400,6 +401,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		if !used[key] {
 			issues = append(issues, "unused replacement for "+key)
 		}
+	}
+	if a.olds && len(issues) == 0 {
+		a.skipOlds()
 	}
 	if len(issues) > 0 {
 		slices.Sort(issues)
