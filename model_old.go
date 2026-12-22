@@ -336,6 +336,12 @@ func (p *program) compileOld(op *operands, args []ssa.Value) {
 func (v *Executor) oldOperation(name string, op *operands, args []ssa.Value) int64 {
 	old := op.old
 	switch name {
+	case "contract.oldSkip":
+		// skipOlds left out an oldStart or oldTaken.
+		if old.last {
+			v.taken = 0
+		}
+		return 0
 	case "contract.oldStart":
 		return boolWord(v.startOld())
 	case "contract.oldEntry":

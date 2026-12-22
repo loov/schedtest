@@ -72,6 +72,7 @@ var intrinsics = map[string]intrinsicUse{
 	"contract.oldStart":      needsOlds | invisible,
 	"contract.oldEntry":      needsOlds | invisible,
 	"contract.oldTaken":      needsOlds | invisible,
+	"contract.oldSkip":       needsOlds | invisible,
 	"contract.oldSave":       needsOlds | invisible,
 	"contract.oldMissing":    needsOlds | invisible,
 	"contract.oldLoad":       needsOlds | invisible,

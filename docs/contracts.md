@@ -96,8 +96,23 @@ error when loading if it goes for each lock and the start, and fails the
 run otherwise.
 
 Saved values are part of the state, so they can make a search larger. The
-interpreter drops a value once control cannot reach its `assert` any more,
-and a value from a lock when the lock is released.
+interpreter leaves out a value when no `assert` can use it:
+
+- the value from the start, when each path to the `assert` holds a lock
+  that the function took, and each unlock of that mutex field in the
+  program comes after a lock of the same variable in the same function,
+  or in the one that calls it;
+- the value from a `Lock` or `TryLock`, when each path to the `assert`
+  unlocks the same variable first;
+- each value once control cannot reach its `assert` any more, and each
+  value from a lock when the lock is released.
+
+In the first two, `q.mu` is the same variable while `q` is. After an
+assignment to `q` it is not. In `s.q.mu` it is when the program sets the
+field `q` only while it creates the struct. An unlock in a helper such as
+`q.unlock()` or in a function literal counts for the caller when the
+program only calls or defers it. When the program also uses the helper as a
+value or through an interface, it keeps the values from the start.
 
 `x` must copy completely: a number, bool or string, or a struct or
 array made only of those. Use `old(len(s))` or `old(s[i])` instead of

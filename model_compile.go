@@ -300,6 +300,9 @@ func (p *program) function(fn *ssa.Function) *function {
 			} else if p.replacements[fn] == nil {
 				op.call = operationName(i.Common())
 			}
+			if p.oldSkips[ins] {
+				op.call = "contract.oldSkip"
+			}
 			op.use = intrinsicUses(op.call)
 			if op.use&needsOlds != 0 {
 				p.compileOld(op, i.Common().Args)
