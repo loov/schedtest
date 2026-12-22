@@ -110,7 +110,6 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		}
 	}
 	isCond := func(t types.Type) bool { return t != nil && types.Unalias(t).String() == "sync.Cond" }
-	var indirect ast.Node             // sets L through a pointer
 	worlds := map[ast.Expr]ast.Expr{} // variables by the literal assigned to them
 	p.assignments(func(as ast.Node, lhs, rhs ast.Expr) {
 		if cond := field(lhs, "sync.Cond"); cond != "" {
@@ -120,24 +119,14 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		if t := p.info.TypeOf(lhs); rhs != nil && t != nil && t.Underlying() == st {
 			worlds[ast.Unparen(rhs)] = lhs
 		}
-		if star, ok := ast.Unparen(lhs).(*ast.StarExpr); ok && isCond(p.info.TypeOf(star)) {
-			indirect = as
-		}
 		sel, ok := ast.Unparen(lhs).(*ast.SelectorExpr)
 		if !ok || sel.Sel.Name != "L" {
 			return
 		}
 		if cond := field(sel.X, "sync.Cond"); cond != "" {
 			bind(as, base(sel.X), cond, rhs)
-			return
-		}
-		_, star := ast.Unparen(sel.X).(*ast.StarExpr)
-		ptr, ok := types.Unalias(p.info.TypeOf(sel.X)).(*types.Pointer)
-		if star && isCond(p.info.TypeOf(sel.X)) || ok && isCond(ptr.Elem()) {
-			indirect = as
 		}
 	})
-	addressed := map[string]ast.Node{}
 	p.inspect(func(n ast.Node) {
 		switch n := n.(type) {
 		case *ast.UnaryExpr:
@@ -145,7 +134,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 				break
 			}
 			if cond := field(n.X, "sync.Cond"); cond != "" {
-				addressed[cond] = n
+				p.fail(n, "assign "+cond+".L directly; a pointer to the condition may set another mutex")
 			}
 			if sel, ok := ast.Unparen(n.X).(*ast.SelectorExpr); ok && sel.Sel.Name == "L" {
 				if cond := field(sel.X, "sync.Cond"); cond != "" {
@@ -164,9 +153,6 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 	for f := range st.Fields() {
 		if !isCond(f.Type()) {
 			continue
-		}
-		if n := addressed[f.Name()]; n != nil && (indirect != nil || bound[f.Name()].field == "") {
-			p.fail(n, "assign "+f.Name()+".L directly; a pointer to the condition may set another mutex")
 		}
 		if n := copied; n != nil && bound[f.Name()].field != "" {
 			p.fail(n, "copy of a world whose "+f.Name()+".L names the mutex of the original")
@@ -256,6 +242,15 @@ func (p *source) copies(st *types.Struct) (found ast.Node) {
 			if !ok || found != nil {
 				return found == nil
 			}
+			// A generic function can copy a value of its type argument.
+			if id, ok := x.(*ast.Ident); ok {
+				for t := range p.info.Instances[id].TypeArgs.Types() {
+					if holds(t, st) && !atomicPointer(p.info.Uses[id]) {
+						found = n
+						return false
+					}
+				}
+			}
 			if sel, ok := x.(*ast.SelectorExpr); ok && p.copiesReceiver(sel, st) {
 				found = n
 				return false
@@ -297,6 +292,12 @@ func (p *source) copies(st *types.Struct) (found ast.Node) {
 		})
 	}
 	return found
+}
+
+// atomicPointer reports whether obj is sync/atomic.Pointer, which never
+// copies the value it points to.
+func atomicPointer(obj types.Object) bool {
+	return obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "sync/atomic" && obj.Name() == "Pointer"
 }
 
 // copiesReceiver reports whether sel selects a method with a value receiver
