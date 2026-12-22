@@ -449,6 +449,38 @@ func (t *tally) checksTwice(a *schedtest.Actor, first bool) {
 	//schedtest:assert t.n < before+2
 }
 
+// moves saves a value and compares it with what another actor wrote before.
+func (c *tally) moves(a *schedtest.Actor) {
+	//schedtest:snapshot earlier = c.n
+	a.Step("between")
+	//schedtest:assert earlier == 0
+}
+
+// TestSnapshotHistory checks that a failed check shows the value of a snapshot
+// and blames the step that wrote it.
+func TestSnapshotHistory(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var c tally
+		s.Go("write", func(*schedtest.Actor) { c.n = 7 })
+		s.Go("check", func(a *schedtest.Actor) { c.moves(a) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) {
+		t.Fatal(err)
+	}
+	last := f.Events[len(f.Events)-1]
+	if !slices.ContainsFunc(last.Causes, func(step int) bool { return f.Events[step-1].Choice.Actor == 0 }) {
+		t.Errorf("causes %v do not blame the write\n%v", last.Causes, err)
+	}
+	if !strings.Contains(err.Error(), "earlier=7") || strings.Contains(err.Error(), "schedtest_") {
+		t.Errorf("want the value of the snapshot, got %v", err)
+	}
+}
+
 // TestOldHistoryScope checks that a failed check blames only the saved
 // values it can use: none for a check without any, even if it calls a
 // function whose name ends in old, none of a caller, and none that an

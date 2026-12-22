@@ -127,6 +127,12 @@ variable, until control passes the last directive that uses it. A function
 literal that uses the name keeps the value for as long as the program can
 reach the literal.
 
+A directive inside a function literal that names a variable of the function
+around it captures the variable, as any other code in the literal does. If
+nothing else captures it, the directive moves it to the heap. With
+`SharedMemory` the function's own reads and writes of it then become steps,
+which adds states but no outcome.
+
 ## Lock state
 
 Contracts can call these methods on synchronization values, although
@@ -229,13 +235,14 @@ The model rejects a program when:
 - a `snapshot` has a name that already means something at its line or that
   the program declares later in the same block, no directive uses it, or
   a directive uses the name out of its scope;
+- `old` saves a value whose type comes from a package that the file does
+  not import;
 - the package or an import gives `bool`, `int` or `string` another
   meaning, since the generated declarations use them;
-- the type of a `snapshot` has no name at its line, for example because the
-  file does not import its package;
 - a `goto` jumps over a `snapshot` in its block;
 - an `assert` or a `snapshot` is not on its own line inside a function
-  body;
+  body, or that body is a literal in the declaration of a package variable
+  and not in a declared function;
 - control never reaches an `assert` or a `snapshot`, because it follows a
   statement such as a `return`, a `panic` or a `for` without condition and
   `break`, and no `goto` leads past that statement;
@@ -300,30 +307,24 @@ The flags are comparisons because a program can declare something named
 `true`.
 
 A `snapshot` becomes a variable of its name, so the type checker applies
-the scope rules of Go and finds an unused one. The temporary variable keeps
-the write out of the contract, since a function literal can capture
-`before` and so move it to the heap:
+the scope rules of Go and finds an unused one:
 
 ```go
-var schedtest_snapshot1 int
-if schedtest_contractBegin() {
-	schedtest_snapshot1 = c.n
-	schedtest_contractEnd(0 == 0)
-}
-before := schedtest_snapshot(schedtest_snapshot1)
+schedtest_snapshotBegin(1); before := c.n; schedtest_snapshotEnd(1)
 ```
 
-`schedtest_snapshot` returns its argument. It marks the store, which is no
-step with `SharedMemory`.
+When another contract calls the function, the interpreter continues at the
+call with the same number.
 
-Before type checking, a call to one of the lock state methods whose
+The rewrite types each expression on its own first, in the package checked
+without contracts. There a call to one of the lock state methods whose
 receiver is a `sync` type without a real method of that name becomes a
-call to an intrinsic, such as `schedtest_Held(&q.mu)`. All of it goes on
-existing lines, so line numbers do not move. The SSA build and the
-analysis then treat contracts like any other code. Between
-`schedtest_contractBegin` and `schedtest_contract` the interpreter is
-read-only. The values of `old` are arguments of the deferred call, which Go
-computes at entry.
+call to an intrinsic, such as `schedtest_Held(&q.mu)`. An error found there
+is reported at its place in the comment. All of the generated code goes on
+existing lines, so line numbers do not move. The SSA build and the analysis
+then treat contracts like any other code. Between `schedtest_contractBegin`
+and `schedtest_contract` the interpreter is read-only. The values of `old`
+are arguments of the deferred call, which Go computes at entry.
 
 ## Lock order
 

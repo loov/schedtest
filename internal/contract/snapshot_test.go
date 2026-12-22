@@ -38,9 +38,9 @@ func TestSnapshotErrors(t *testing.T) {
 		{"nil", f + "//schedtest:snapshot a = nil\n}\n", "p.go:21:26: snapshot: a would share memory with untyped nil"},
 		{"any type", "func f[T any](x T) {\n//schedtest:snapshot a = x\n}\n", "p.go:21:26: snapshot: a would share memory with T"},
 		{"type parameter in its own constraint", "func f[T interface{ [1]T }](x T) {\n//schedtest:snapshot a = x\n}\n", "p.go:21:26: snapshot: a would share memory with T"},
-		{"hidden type", "type num int\nfunc f(x num) {\ntype num string\n//schedtest:snapshot a = x\n}\n", "p.go:23:26: snapshot: x has the type num, which has another meaning here"},
 		{"doc comment", "//schedtest:snapshot a = 1\nfunc f() {}\n", "p.go:20:1: schedtest:snapshot belongs inside a function body"},
 		{"package level", "//schedtest:snapshot a = 1\n\nfunc f() {}\n", "p.go:20:1: schedtest:snapshot belongs inside a function body"},
+		{"package variable", "var _ = func() {\n//schedtest:snapshot a = 1\n}\n", "p.go:21:1: schedtest:snapshot belongs inside a declared function, not in the value of a package variable"},
 		{"end of a line", f + "k++ //schedtest:snapshot a = q.n\n}\n", "p.go:21:5: schedtest:snapshot must be on its own line"},
 		{"inside a statement", f + "use(\n//schedtest:snapshot a = q.n\nnil)\n}\n", "p.go:22:1: schedtest:snapshot must be a statement of its own"},
 		{"after a label", f + "here:\n//schedtest:snapshot a = q.n\nfor k < 9 {\nk++\ncontinue here\n}\n}\n", "p.go:22:1: schedtest:snapshot must be a statement of its own"},
@@ -52,8 +52,5 @@ func TestSnapshotErrors(t *testing.T) {
 				t.Errorf("want %q, got %v\n%s", tt.want, err, out)
 			}
 		})
-	}
-	if _, err := rewrite(t, "go1.17", decls+f+"//schedtest:snapshot a = q.n\n}\n"); err == nil || !strings.Contains(err.Error(), "p.go:21:22: snapshot: needs go 1.18 or later in go.mod, not 1.17") {
-		t.Error(err)
 	}
 }
