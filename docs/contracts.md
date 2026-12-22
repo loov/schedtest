@@ -65,75 +65,39 @@ result.
 `old(x)` is the value of `x` at an earlier moment, copied then.
 
 - In `ensures` it is the value at entry.
-- In `assert`, if the function holds a lock it took itself, it is the
-  value when the most recent such lock was taken. That is the nearest
-  `Lock` or `RLock` before the assert on every path, with no unlock of
-  the same mutex in between. A deferred unlock does not count until the
-  function returns. Each `RLock` of one mutex needs its own `RUnlock`.
-- The variables and fields in `q.mu` say which mutex it is. After an
-  assignment to one of them, such as `q = q.next`, the same words mean
-  another mutex, and the lock taken before stays held. After `next := q`
-  under the lock, `next.mu` means that mutex too.
-- A call can change a field too. In `l.cur.mu`, that is every call that
-  leads to an assignment to `cur` in the package. A call of a function
-  value or an interface method counts as one that can run any code of
-  the package. A function of another package counts as one too, unless
-  it gets only numbers, bools and strings. Other actors can change `cur`
-  during a channel operation, a `Wait`, or after an unlock of a lock
-  taken before `l.cur.mu`. Building a `list{cur: q}` assigns nothing.
-- A call in the expression, such as `s.shard(key).mu`, counts as
-  returning the same value for the same arguments.
-- A type of the program with the methods of `sync.Locker` counts as a
-  mutex. A method of another name or signature that takes a lock does
-  not, see the [plan](#plan).
-- `Cond.Wait` releases its lock and takes it again, so it counts as
-  taking the lock. The same goes for a `for` loop whose body is only the
-  `Wait`. The value is the one after the loop, even when the loop did
-  not wait. A `Cond` can also wait under a lock of the caller, so `old` is
-  a load error when the function waits, releases its own locks and then
-  asserts without one.
-- Otherwise it is the value at entry.
+- In `assert`, if the call holds a lock that it took itself, it is the
+  value when it took the most recent such lock.
+- Otherwise, in `assert`, it is the value when the function started.
 
-When paths to an `assert` hold locks taken at different places, `old`
-is a load error. A loop that unlocks and locks again after the assert,
-and an `if mu.TryLock()` around it, both have such paths. A branch that
-unlocks and then returns does not reach the assert and is fine. Loops,
-labels, `goto` and `fallthrough` count as the paths they are.
+The interpreter knows which locks each call holds, so the names and
+paths that lead to a lock make no difference. An unlock counts whoever
+does it: the function by another name for the mutex, a helper, a
+function literal or another goroutine.
 
-A condition can go either way, except when the path tested the same one
-before and nothing it reads can have changed since. So `if q != to {
-to.mu.Lock() }` and a later `if q != to { to.mu.Unlock() }` belong
-together. That also goes for the cases of two `switch` statements, and
-for `!c`, `a != b` and `b == a`, but not for a condition with a call.
+- A `Lock`, `RLock`, `TryLock` or `TryRLock` counts for the function that
+  calls it, also through an interface or a method value such as
+  `lock := mu.Lock`. A lock taken by a function literal or a helper such as
+  `q.lock()` counts for that one, not for its caller.
+- `Cond.Wait` releases its lock and takes it again. When the loop
+  `for !ready { c.Wait() }` never waits, the value is the one from the
+  `Lock` before it.
+- `RUnlock` releases the read lock that the goroutine took last.
+- A type of the program with the methods of `sync.Locker` counts as a lock
+  when its `Lock` takes one from package `sync`. A spin lock on atomics does
+  not, and an `assert` with `old` that comes after its `Lock` fails the run
+  with the line of the call.
 
-`old` is also a load error when nothing tells which lock an unlock
-releases and the value depends on it. That happens for `r := q;
-q.mu.Lock(); r.mu.Unlock()`, which releases the lock by another name, and
-for an unlock after an assignment to `q`. A pointer, an interface and an
-element of a slice can each be a mutex that has another name. The unlock in
-`q.mu.Lock(); if q != to { to.mu.Lock() }; to.mu.Unlock()` is an error
-too, since it releases `q.mu` when `q == to`.
+The function computes `x` at the start and after each lock it takes. A
+panic in `x` fails the run only when an `assert` uses that value. A function
+that takes no lock is the exception: there `x` must be safe to evaluate at
+the start. `old` has no value where `x` names a variable that is declared
+later than the lock, or after the start when no lock is held. That is an
+error when loading if it goes for each lock and the start, and fails the
+run otherwise.
 
-The analysis does not follow function literals or method values such as
-`q.mu.Unlock`. When one that contains a lock or unlock call can run before
-the assert, because the function calls it or passes it to a call, `old` is
-a load error until the function takes a lock of its own after it. That
-includes a literal that releases every lock it takes. One that the
-function defers, returns or only stores is fine, and so is one that runs
-on another goroutine, as with `go`, `WaitGroup.Go` or `time.AfterFunc`.
-
-The value is saved right after the lock, where each variable in `x` must
-be the one that the `assert` sees. The place needs a lock call that is a
-statement of its own, in a block around the `assert`. A lock taken in a
-nested block or in a function literal is a load error, and so is a `goto`
-that jumps over the lock to a label later in the same block.
-
-An `assert` saves `x` on every call that gets to the lock, or on every
-call when the value is the one at entry, also when that call never
-reaches the assert. A failed `requires` stops the call first. `x` must be
-safe to evaluate at that point. For an `assert` that runs only when `xs`
-has elements, `old(xs[0])` still fails the run when `xs` is empty. Save
-`old(len(xs))` or call a helper that checks the length instead.
+Saved values are part of the state, so they can make a search larger. The
+interpreter drops a value once control cannot reach its `assert` any more,
+and a value from a lock when the lock is released.
 
 `x` must copy completely: a number, bool or string, or a struct or
 array made only of those. Use `old(len(s))` or `old(s[i])` instead of
@@ -242,7 +206,7 @@ The model rejects a program when:
 - an expression does not parse, does not type-check or is not a `bool`;
 - `old` is applied to a value that does not copy completely;
 - an `assert` is not on its own line inside a function body, or its `old`
-  depends on which path reached it;
+  names a variable that exists neither at the start nor at a lock;
 - control never reaches an `assert`, because it follows a statement such as
   a `return`, a `panic` or a `for` without condition and `break`, and no
   `goto` leads past that statement;
@@ -307,8 +271,9 @@ call to an intrinsic, such as `schedtest_Held(&q.mu)`. All of it goes on
 existing lines, so line numbers do not move. The SSA build and the
 analysis then treat contracts like any other code. Between
 `schedtest_contractBegin` and `schedtest_contract` the interpreter is
-read-only. Values for `old` live in the frame, only for the expressions
-that use them.
+read-only. The value of `old` from the start lives in the frame. The ones
+from a lock are kept with the lock, in the list of locks that the actor
+holds.
 
 ## Lock order
 
@@ -354,15 +319,14 @@ counts as an acquisition.
    name for `ensures`, because the check is a method called on it.
 2. The lock state methods. Done. Tracking holders keeps lock owners
    in the saved state, so the interpreter does it only when a contract
-   calls `Held` or `RHeld`, or a package declares a lock order.
+   calls `Held` or `RHeld`, an `assert` uses `old` in a function that
+   takes locks, or a package declares a lock order.
 3. `assert` statements. Done. The Go compiler sees an assert as a
    comment, so a variable that only an assert reads is still "declared
    and not used".
 4. `old` and named results. Done. In `ensures`, the type of `x` must be
    one the file can spell, so a type from a package the file does not
-   import is a load error. A lock taken through a helper such as
-   `q.lock()` is not recognized, so an assert after it saves `old` on
-   entry.
+   import is a load error.
 5. `invariant` on types. Done for values that setup allocates, including
    values nested in their fields and arrays. Values that actors
    allocate later and generic types are not checked yet.

@@ -31,6 +31,7 @@ var faults = map[string]string{
 	"history fields must be exported":                            "misuse of the scenario API",
 	"an invariant has no current actor to ask ":                  "misuse of Held or RHeld",
 	"after setup: ":                                              "a type invariant fails before the first step",
+	"old has no value from the ":                                 "a contract panics",
 	"scheduling point in contract: ":                             "contracts must not block",
 	"scheduling point outside actor: ":                           "setup and checks must not block",
 	"condition operation in read-only check":                     "checks must not write",

@@ -16,7 +16,7 @@ import (
 )
 
 // intrinsicUse records what a modeled call needs from analysis.
-type intrinsicUse uint16
+type intrinsicUse uint32
 
 const (
 	needsBacking intrinsicUse = 1 << iota
@@ -28,6 +28,7 @@ const (
 	needsProbes
 	needsPool
 	needsHolders
+	needsOlds
 	needsSyncState
 	deferrable
 	// registers marks a call that changes the scenario, which only setup
@@ -68,6 +69,12 @@ var intrinsics = map[string]intrinsicUse{
 	"contract.end":           invisible,
 	"contract.Held":          needsHolders | invisible,
 	"contract.RHeld":         needsHolders | invisible,
+	"contract.oldStart":      needsOlds | invisible,
+	"contract.oldEntry":      needsOlds | invisible,
+	"contract.oldTaken":      needsOlds | invisible,
+	"contract.oldSave":       needsOlds | invisible,
+	"contract.oldMissing":    needsOlds | invisible,
+	"contract.oldLoad":       needsOlds | invisible,
 	"contract.MutexLocked":   invisible | needsTryLocks,
 	"contract.RWMutexLocked": invisible | needsTryLocks,
 	"contract.Readers":       invisible | needsTryLocks,
@@ -583,6 +590,22 @@ func (v *Executor) unlock(addr int64) {
 	v.drop(addr)
 }
 
+// beginContract enters the read-only mode of a contract. It reports false in
+// a contract, since the code that one calls does not check contracts of its
+// own. An invariant is read-only already.
+func (v *Executor) beginContract() bool {
+	if v.contract != 0 {
+		return false
+	}
+	if !v.check {
+		v.check, v.contract, v.contractDepth = true, v.size, len(v.t.frames)
+		if v.log != nil {
+			v.log.contract = len(v.log.event.Causes)
+		}
+	}
+	return true
+}
+
 // endContract leaves the read-only mode of a contract. It does nothing in
 // an invariant, which stays read-only. The reads of a contract that holds
 // do not explain what the program does, so they leave no causes behind.
@@ -615,6 +638,7 @@ func (v *Executor) park(label string, n int) bool {
 		v.resuming, v.acted = false, true
 		return false
 	}
+	v.dropOlds()
 	v.t.gate = label
 	v.t.variants = n
 	return true
@@ -878,6 +902,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 	if v.check && use&registers != 0 {
 		panic("registration in " + v.readOnly())
 	}
+	if use&needsOlds != 0 {
+		return done(v.oldOperation(name, &f.ops[f.pc], c.Args))
+	}
 	var buf [6]int64
 	a := v.arguments(buf[:0], c.Args)
 	var fn int64
@@ -913,18 +940,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 	case "context.stop":
 		return done(v.stopContext(fn))
 	case "contract.begin":
-		// Code that a contract calls does not check contracts of its own.
-		// An invariant is read-only already.
-		if v.contract != 0 {
-			return done(0)
-		}
-		if !v.check {
-			v.check, v.contract, v.contractDepth = true, v.size, len(v.t.frames)
-			if v.log != nil {
-				v.log.contract = len(v.log.event.Causes)
-			}
-		}
-		return done(1)
+		return done(boolWord(v.beginContract()))
 	case "contract.end":
 		if a[0] != 0 {
 			if v.log != nil && v.contract != 0 {
