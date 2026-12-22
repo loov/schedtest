@@ -2,6 +2,8 @@ package modeltest
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -239,6 +241,68 @@ var choices = []string{
 	"func() worker { x := worker(a.Choose(\"slot\", 3)); return x }()",
 }
 
+// compareScenario lets each worker compare its slot with one that setup left in H.
+const compareScenario = `
+func s%d(s *schedtest.Scenario) {
+	var mu sync.Mutex
+	slots, total, done := make([]place, 3), 0, 0
+	_ = done
+	for i := range slots {
+		slots[i].e = errors.New("a")
+	}
+	%s
+	_ = &H
+	for id := range worker(3) {
+		s.Go("worker", func(a *schedtest.Actor) {
+			mu.Lock()
+			total++
+			slots[id].n = 1
+			if %s && total == %d {
+				panic("asymmetric")
+			}
+			mu.Unlock()
+		})
+	}
+	schedtest.Lanes(s, 0, slots)
+}
+`
+
+// comparisons lists what setup leaves behind, and conditions that hold for the
+// last worker alone.
+var comparisons = [][2]string{
+	{"var H atomic.Pointer[place]; H.Store(&slots[2])", "H.CompareAndSwap(&slots[id], nil)"},
+	{"var H atomic.Pointer[place]; H.Store(&slots[2])", "H.CompareAndSwap(&slots[id], &slots[id])"},
+	{"var H atomic.Pointer[place]; H.Store(&slots[2])", "func() bool { p := &H; ok := p.CompareAndSwap(&slots[id], nil); return ok }()"},
+	{"var H atomic.Pointer[place]; H.Store(&slots[2])", "func(p *atomic.Pointer[place]) bool { return p.CompareAndSwap(&slots[id], nil) }(&H)"},
+	{"var H atomic.Pointer[place]; H.Store(&slots[2])", "H.Load() == &slots[id]"},
+	{"var H atomic.Pointer[place]; H.Store(&slots[2])", "func() bool { p := H.Swap(nil); H.Store(p); return p == &slots[id] }()"},
+	{"var H atomic.Pointer[int]; H.Store(&slots[2].n)", "H.CompareAndSwap(&slots[id].n, nil)"},
+	{"var H atomic.Value; H.Store(&slots[2])", "H.CompareAndSwap(&slots[id], &slots[id])"},
+	{"var H atomic.Value; H.Store(slots[2].e)", "H.CompareAndSwap(slots[id].e, slots[id].e)"},
+	{"H := &struct { p atomic.Pointer[place]; k int }{}; H.p.Store(&slots[2])", "H.p.CompareAndSwap(&slots[id], nil)"},
+	{"var H [2]atomic.Pointer[place]; H[1].Store(&slots[2])", "H[1].CompareAndSwap(&slots[id], nil)"},
+	{"H := make([]atomic.Pointer[place], 2); H[1].Store(&slots[2])", "H[total*0+1].CompareAndSwap(&slots[id], nil)"},
+	{"H := map[string]*atomic.Pointer[place]{\"x\": new(atomic.Pointer[place])}; H[\"x\"].Store(&slots[2])", "H[\"x\"].CompareAndSwap(&slots[id], nil)"},
+	{"var p atomic.Pointer[place]; p.Store(&slots[2]); var H *atomic.Pointer[place]", "func() bool { H = &p; return H.CompareAndSwap(&slots[id], nil) }()"},
+	{"var H sync.Map; H.Store(1, &slots[2])", "H.CompareAndSwap(1, &slots[id], nil)"},
+	{"var H sync.Map; H.Store(1, &slots[2])", "H.CompareAndDelete(1, &slots[id])"},
+	{"H := fmt.Errorf(\"x: %%w\", slots[2].e)", "errors.Is(H, slots[id].e)"},
+	{"H := errors.Join(errors.New(\"b\"), slots[2].e)", "errors.Is(H, slots[id].e)"},
+	{"H := fmt.Errorf(\"y: %%w\", fmt.Errorf(\"x: %%w\", slots[2].e))", "errors.Is(H, slots[id].e)"},
+	{"H := []error{fmt.Errorf(\"x: %%w\", slots[2].e)}", "errors.Is(H[0], slots[id].e)"},
+	{"H := error(wrapped{slots[2].e})", "errors.Is(H, slots[id].e)"},
+	{"H := fmt.Errorf(\"x: %%w\", slots[2].e)", "errors.Unwrap(H) == slots[id].e"},
+	{"H := fmt.Errorf(\"x: %%w\", wrapped{slots[2].e})", "func() bool { var w wrapped; return errors.As(H, &w) && w.e == slots[id].e }()"},
+	{"H := fmt.Errorf(\"x: %%w\", wrapped{slots[2].e})", "func() bool { var w wrapped; errors.As(H, &w); return w.e == slots[id].e }()"},
+	{"H := error(wrapped{slots[2].e})", "func() bool { var w wrapped; errors.As(H, &w); return w.e == slots[id].e }()"},
+	{"H := error(wrapped{failure[*place]{&slots[2]}})", "func() bool { var w failure[*place]; errors.As(H, &w); return w.v == &slots[id] }()"},
+	{"H := error(&failure[*place]{&slots[2]})", "func() bool { var w *failure[*place]; errors.As(H, &w); return w.v == &slots[id] }()"},
+	{"H := []*place{&slots[2]}", "slices.Contains(H, &slots[id])"},
+	{"H := struct{ l []*place }{[]*place{&slots[2]}}", "func() bool { l := H.l; H.l = l; return slices.Contains(H.l, &slots[id]) }()"},
+	{"H := make(chan *place, 1); H <- &slots[2]", "func() bool { select { case p := <-H: H <- p; return p == &slots[id]; default: return false } }()"},
+	{"H := context.WithValue(context.Background(), 1, slots[2].e)", "H.Value(1) == slots[id].e"},
+}
+
 // tableScenario keeps the slots in an array. The reader looks at all of them at
 // once.
 const tableScenario = `
@@ -334,6 +398,11 @@ func originPrograms(wants ...int) map[string][]string {
 			}
 		}
 	}
+	for _, c := range comparisons {
+		for _, turn := range []int{1, 3} {
+			add("compare", strings.ReplaceAll(compareScenario, "\t%s\n\t_", "\t"+c[0]+"\n\t_"), c[1], turn)
+		}
+	}
 	for _, p := range tablePointers {
 		for _, use := range tableUses {
 			add("table", tableScenario, p[0], strings.ReplaceAll(use, "(P)", "("+p[1]+")"))
@@ -353,6 +422,63 @@ func TestLaneOrigins(t *testing.T) {
 				t.Errorf("%d programs pass the full search", n[1])
 			}
 		})
+	}
+}
+
+// carriedOwn matches the slot of a worker as an argument.
+var carriedOwn = regexp.MustCompile(`&slots\[id\],`)
+
+// origin writes a program of one of these kinds, with the function, the number or
+// the pointer in it passed through containers. It fails for one position.
+func (r *carrier) origin(i int) string {
+	r.setup, r.names = "", 0
+	want, first := r.IntN(2), r.IntN(3)
+	number := func(code string) string {
+		for strings.Contains(code, "N") {
+			code = strings.Replace(code, "N", "("+strings.ReplaceAll(r.through("int", "(int(id)-F)", 1), "N", "\x00")+")", 1)
+		}
+		return strings.ReplaceAll(strings.ReplaceAll(code, "\x00", "N"), "\x01", "WANT")
+	}
+	wanted := func(code string) string { return strings.ReplaceAll(code, "WANT", fmt.Sprint(want)) }
+	setup := func(first string) string { return first + "; " + strings.TrimPrefix(r.setup, "; ") }
+	c := hookCopies[r.IntN(len(hookCopies))]
+	switch k := r.IntN(6); k {
+	case 0, 1:
+		read := r.through("func() int", number(c[1]), 1)
+		before := number(c[0])
+		if k == 0 {
+			run := carriedValue.ReplaceAllLiteralString(wanted(hookRuns[0]), read)
+			return fmt.Sprintf(hookScenario, i, first, setup(""), before+"; "+run, "(func() int)(nil)", want)
+		}
+		p := hookPlaces[r.IntN(len(hookPlaces))]
+		return fmt.Sprintf(hookScenario, i, first, setup(p[0]), before+"; "+carriedValue.ReplaceAllLiteralString(p[1], read), p[2], want)
+	case 2:
+		run := number(strings.ReplaceAll(indexRuns[r.IntN(11)], "WANT", "\x01"))
+		return fmt.Sprintf(hookScenario, i, first, setup(""), wanted(run), "(func() int)(nil)", want)
+	case 3:
+		pick := r.through("int", "int("+choices[r.IntN(len(choices))]+")", 1)
+		return fmt.Sprintf(choiceScenario, i, first+1, r.IntN(2)*(first+1), setup(""), pick, want, r.IntN(2) == 0)
+	case 4:
+		c := comparisons[r.IntN(len(comparisons))]
+		own := r.through("*place", "&slots[id]", 1)
+		return fmt.Sprintf(compareScenario, i, setup(strings.ReplaceAll(c[0], "%%", "%")), carriedOwn.ReplaceAllLiteralString(c[1], own+","), 1+2*r.IntN(2))
+	}
+	p := tablePointers[r.IntN(len(tablePointers))]
+	table := r.through("*table", "("+p[1]+")", 1)
+	return fmt.Sprintf(tableScenario, i, setup(p[0]), strings.ReplaceAll(tableUses[r.IntN(len(tableUses))], "(P)", "("+table+")"))
+}
+
+// TestLaneOriginsCarried passes the numbers and references in such programs
+// through containers, calls and instructions.
+func TestLaneOriginsCarried(t *testing.T) {
+	r := &carrier{Rand: rand.New(rand.NewPCG(5, 6))}
+	var programs []string
+	for i := range 300 {
+		programs = append(programs, r.origin(i))
+	}
+	programs[0] = originHelpers + programs[0]
+	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[0] < 250 {
+		t.Errorf("%d programs fail", n[0])
 	}
 }
 
