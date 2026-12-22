@@ -830,7 +830,11 @@ func (c *Rewriter) lockState(expr string, call *ast.CallExpr, in scope) (stub, a
 		return "", ""
 	}
 	recv := expr[sel.X.Pos()-1 : sel.X.End()-1]
-	tv, err := types.Eval(c.fs, c.pkg, in.pos, in.substitute(recv))
+	eval := func(expr string) (types.TypeAndValue, error) { return types.Eval(c.fs, c.pkg, in.pos, expr) }
+	if in.place != nil {
+		eval = func(expr string) (types.TypeAndValue, error) { return in.place.eval(c.pkg, in.pos, expr) }
+	}
+	tv, err := eval(in.substitute(recv))
 	if err != nil || tv.Type == nil {
 		return "", ""
 	}
