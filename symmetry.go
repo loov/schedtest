@@ -122,6 +122,11 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 					if other != b {
 						return nil, swap("state identity")
 					}
+					// A step returned to the initial state, which the
+					// first pair does not check.
+					if limit > 0 && a == m.Initial && m.stateError(a) != nil {
+						return nil, swap("the checks")
+					}
 					continue
 				}
 				pairs[a] = b
@@ -292,7 +297,9 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxByt
 		return next, followed, all
 	}
 	first := map[Snapshot]Snapshot{}
-	seen := map[Snapshot]bool{m.Initial: true}
+	// The checks apply to the initial state only after a step back to it, so
+	// it counts as seen from then on.
+	seen := map[Snapshot]bool{}
 	open := []Snapshot{m.Initial}
 	random := rand.New(rand.NewPCG(1, 2))
 	for n := 0; n < limit && len(open) > 0; n++ {
@@ -302,7 +309,7 @@ func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxByt
 		i, last := random.IntN(len(open)), len(open)-1
 		s := open[i]
 		open[i], open = open[last], open[:last]
-		if s != m.Initial {
+		if n > 0 {
 			if failure := m.stateError(s); failure != nil {
 				return fmt.Errorf("a state that the search left out fails: %s", failure)
 			}
