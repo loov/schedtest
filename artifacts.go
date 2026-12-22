@@ -203,8 +203,8 @@ func (f *Failure) ReplayOptions() (string, error) {
 	// A replay that uses up the step limit fails if more steps are
 	// possible. Leave room for one unless that is the failure.
 	steps := max(defaultMaxSteps, len(path)+1)
-	if has[pathLimit](f.Cause) {
-		steps = len(path)
+	if limit, ok := find[pathLimit](f.Cause); ok {
+		steps = int(limit)
 	}
 	opts := fmt.Sprintf("schedtest.Options{Schedule:%q,MaxSteps:%d", Schedule(path), steps)
 	if f.stutter {

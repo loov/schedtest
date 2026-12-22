@@ -220,13 +220,32 @@ func TestReplayStepLimitProgress(t *testing.T) {
 		t.Errorf("replay at the limit ended with %v", err)
 	}
 	st, err := m.Explore(Options{MaxSteps: 3, Schedule: "0,0,0,0,0,0,0,0,0,0"})
-	if f, ok := errors.AsType[*Failure](err); !ok || !errors.Is(err, pathLimit(3)) || len(f.Path) != 10 || !st.Replayed {
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || !errors.Is(err, pathLimit(3)) || len(f.Path) != 10 || !st.Replayed {
 		t.Errorf("long replay ended with %v, %+v", err, st)
+	}
+	if f != nil {
+		rerun(t, f, m.Explore)
 	}
 	// A fair cycle witness may be longer than MaxSteps.
 	m.Eventually = func(s int) bool { return s == 3 }
 	if _, err := m.Explore(Options{MaxSteps: 2, Schedule: "0,0,0,0"}); !errors.As(err, new(ProgressError)) {
 		t.Errorf("long witness ended with %v", err)
+	}
+}
+
+// rerun writes a regression for f and checks that it fails for the same
+// reason after the same steps.
+func rerun(t *testing.T, f *Failure, explore func(Options) (Stats, error)) {
+	t.Helper()
+	var source bytes.Buffer
+	if err := f.WriteRegression(&source, "demo", "TestFound", "newPlan"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := explore(regressionOptions(t, source.String()))
+	again, ok := errors.AsType[*Failure](err)
+	if !ok || again.Cause.Error() != f.Cause.Error() || Schedule(again.Path) != Schedule(f.Path) {
+		t.Errorf("regression ended with %v\nwant %v\n%s", err, f, &source)
 	}
 }
 
@@ -370,6 +389,7 @@ func TestReplayLongSchedule(t *testing.T) {
 				if !ok || f.Cause.Error() != tt.cause || len(f.Path) != tt.steps {
 					t.Fatalf("got %v, want %q after %d steps", err, tt.cause, tt.steps)
 				}
+				rerun(t, f, explore)
 			})
 		}
 	}
