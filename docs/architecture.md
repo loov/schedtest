@@ -229,6 +229,10 @@ owns the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
 is right to treat differently, with the reason. The run takes over three
 minutes, so it is not part of an ordinary `go test`.
 
+Use `go test ./internal/compiler -fuzz FuzzSyncPlans` after changing how
+the generator binds locks and OnceFuncs. It builds random programs that
+alias, rebind and copy them, and compares each plan with the interpreter.
+
 Run `go test ./internal/modeltest -fuzz=FuzzRunnerAgreement -fuzztime=1m` to
 compare native Go, generated plans, full copies, interpreted registers
 and compiled blocks on small programs. Each input builds a test binary.
