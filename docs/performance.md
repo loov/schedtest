@@ -165,13 +165,21 @@ Conditions on the slot can guard all of these, and functions that the loop
 calls may not change anything. A loop inside another one may compare the two
 counters, as in `if i != j && slots[i] && slots[j]`, to look at every pair.
 In any other loop over the slots no states merge. This includes loops that
-use another table by position, such as `sum += weights[i] * slots[i]`,
+use another table by position, such as `sum += weights[i] * slots[i]` or
+`slots[i].row[i]`,
 change a variable through a closure or a method, keep the position of a
 match, or range over a function. The same goes for a table whose entries
 lead to the slots but hold different data for each. Code that recovers from
 a panic sees how far a loop got, so no states merge either if a program that
 reads slots by position calls `recover`, or if setup gave every worker
 different data, such as a weight.
+
+No states merge for code that reads all slots at once, such as
+`string(slots)`, `strings.Join(slots, ",")` or `fmt.Sprint(slots)`, and for
+`copy`, `append` or an assignment that writes several slots. `clear(slots)`
+and `slots = [3]slot{}` are fine. Appending to a shared slice with the
+element type of the slots stops the merging too, since the scan does not
+know that the slice is another one.
 
 Symmetry is unavailable, with the reason in `Explain`, for more than 64
 workers and for the uses of the index described above.

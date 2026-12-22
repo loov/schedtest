@@ -33,16 +33,19 @@ type laneScan struct {
 	facts    map[factKey]*laneFact
 	clean    *laneFact
 	closures map[int64]bool // that setup stored in memory
-	hidden   bool           // setup data outside the actors' closures leads to an index
-	reason   string
-	own      map[*ssa.Function]map[int]bool // registers that hold the own index in all calls
-	objects  map[string]*laneObject
+	// scanned holds the functions with a known caller, and unknown the types of
+	// the function values that code calls without the scan knowing which.
+	scanned map[*ssa.Function]bool
+	unknown []types.Type
+	hidden  bool // setup data outside the actors' closures leads to an index
+	reason  string
+	own     map[*ssa.Function]map[int]bool // registers that hold the own index in all calls
+	objects map[string]*laneObject
 	// changed holds the setup words that the actors write, by address, struct
 	// field or type of the pointer. Their value after setup says little.
 	changed       map[int64]bool
 	changedFields map[*types.Var]bool
 	changedTypes  []types.Type
-	scanned       map[*ssa.Function]bool
 	unresolved    bool // a worker calls a closure that the scan does not know
 
 	laneGroup
@@ -282,7 +285,11 @@ func (c *laneScan) scanActors() {
 				r.members = []int{i}
 			}
 		}
-		if len(fn.Blocks) == 0 || intrinsic(fn) != "" || k >= len(c.timers) && c.scanned[fn] {
+		// Code that calls it by name gets the result that the scan knows.
+		named := c.scanned[fn] && !slices.ContainsFunc(c.unknown, func(t types.Type) bool {
+			return types.Identical(t, types.NewSignatureType(nil, nil, nil, fn.Signature.Params(), fn.Signature.Results(), fn.Signature.Variadic()))
+		})
+		if len(fn.Blocks) == 0 || intrinsic(fn) != "" || k >= len(c.timers) && named {
 			continue
 		}
 		free := enter(r)
@@ -420,10 +427,33 @@ func (c *laneScan) capture(addr int64) int {
 	return slices.Index(c.indexed.captures, addr)
 }
 
+// closureOf returns the function and the captured values of closures that setup
+// made, or nil if they differ.
+func (c *laneScan) closureOf(ids []int64) (fn *ssa.Function, free []*laneFact) {
+	for _, id := range ids {
+		if id <= 0 || c.values[id][0] < 0 || fn != nil && fn != c.list[c.values[id][0]].fn {
+			return nil, nil
+		}
+		fn = c.list[c.values[id][0]].fn
+	}
+	for j, v := range fn.FreeVars {
+		vals := make([]int64, len(ids))
+		for i, id := range ids {
+			vals[i] = c.values[id][1+j]
+		}
+		free = append(free, c.known(vals, v.Type()))
+	}
+	return fn, free
+}
+
 // known returns the fact for a value of type t that setup fixed. The value of a
 // number can matter to a worker only through an index, which has a place of
 // its own.
 func (c *laneScan) known(vals []int64, t types.Type) *laneFact {
+	return c.fact(c.typed(*c.fixedValue(vals, t), t))
+}
+
+func (c *laneScan) fixedValue(vals []int64, t types.Type) *laneFact {
 	zero := !slices.ContainsFunc(vals, func(x int64) bool { return x != 0 })
 	switch u := t.Underlying().(type) {
 	case *types.Pointer:
@@ -437,7 +467,20 @@ func (c *laneScan) known(vals []int64, t types.Type) *laneFact {
 		if leads || !slices.Contains(vals, 0) {
 			return c.fact(laneFact{vals: vals, leads: leads})
 		}
-	case *types.Slice, *types.Signature, *types.Map, *types.Struct:
+	case *types.Signature:
+		if special(t) != "" {
+			break // the function that cancels a context
+		}
+		if zero {
+			return c.fact(laneFact{null: true})
+		}
+		if fn, free := c.closureOf(vals); fn != nil {
+			return c.fact(laneFact{vals: vals, fn: fn, free: free})
+		}
+		if !slices.Contains(vals, 0) {
+			return c.fact(laneFact{vals: vals})
+		}
+	case *types.Slice, *types.Map, *types.Struct:
 		if _, record := u.(*types.Struct); zero && !record {
 			return c.fact(laneFact{null: true})
 		}
@@ -536,10 +579,10 @@ func (c *laneScan) call(fn *ssa.Function, free, args []*laneFact, escaped bool) 
 		}
 	}
 	for len(free) < len(fn.FreeVars) {
-		free = append(slices.Clip(free), c.clean)
+		free = append(slices.Clip(free), c.fact(c.typed(laneFact{}, fn.FreeVars[len(free)].Type())))
 	}
 	for len(args) < len(fn.Params) {
-		args = append(slices.Clip(args), c.clean)
+		args = append(slices.Clip(args), c.fact(c.typed(laneFact{}, fn.Params[len(args)].Type())))
 	}
 	key := fmt.Sprintf("%d %p %v", c.id, fn, escaped)
 	for _, f := range slices.Concat(free, args) {
@@ -700,7 +743,7 @@ func (b *laneBody) value(x ssa.Value) *laneFact {
 		return b.fact(laneFact{fn: x})
 	case *ssa.Global:
 		if b.mutable(x) {
-			return b.fact(laneFact{vals: slices.Repeat([]int64{b.receivers[x]}, b.width())})
+			return b.known(slices.Repeat([]int64{b.receivers[x]}, b.width()), x.Type())
 		}
 	default:
 		if f := b.env[x]; f != nil {
@@ -821,6 +864,7 @@ func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 		b.subscript(ins, x.Map, x.Key)
 		b.leave(ins, storedIndex, x.Key, x.Value)
 	case *ssa.Index:
+		b.reject(ins, x.X)
 		b.subscript(ins, x.X, x.Index)
 	case *ssa.Lookup:
 		b.subscript(ins, x.X, x.Index)
@@ -932,9 +976,6 @@ func pointed(x *ssa.FieldAddr) *types.Var {
 // leave handles values that go where the scan does not follow them.
 func (b *laneBody) leave(ins ssa.Instruction, why string, xs ...ssa.Value) {
 	for _, x := range xs {
-		if b.placed(x) {
-			b.visits(position(ins))
-		}
 		b.escape(b.value(x), ins, why)
 	}
 }
@@ -1150,6 +1191,9 @@ func (b *laneBody) field(x *ssa.Field) *laneFact {
 	f := b.value(x.X)
 	at := offset(x.X.Type().Underlying().(*types.Struct), x.Field)
 	n := width(x.Type())
+	if width(x.X.Type()) == 1 && n == 1 && len(f.parts) == 0 {
+		return f // the same word
+	}
 	if f.vals != nil {
 		vals := make([]int64, len(f.vals))
 		for i, id := range f.vals {
@@ -1412,24 +1456,6 @@ func (b *laneBody) callee(com *ssa.CallCommon) (*ssa.Function, []*laneFact) {
 		return nil, nil
 	case fn == nil && f.fn != nil:
 		fn = f.fn
-	case fn == nil && f.vals != nil:
-		for _, id := range f.vals {
-			if id <= 0 {
-				return nil, nil
-			}
-			data := b.values[id]
-			if data[0] < 0 || fn != nil && fn != b.list[data[0]].fn {
-				return nil, nil
-			}
-			fn = b.list[data[0]].fn
-		}
-		for j, v := range fn.FreeVars {
-			vals := make([]int64, len(f.vals))
-			for i, id := range f.vals {
-				vals[i] = b.values[id][1+j]
-			}
-			free = append(free, b.known(vals, v.Type()))
-		}
 	}
 	if impl := b.replacements[fn]; impl != nil {
 		fn = impl
@@ -1492,6 +1518,9 @@ func (b *laneBody) anyCall(com *ssa.CallCommon) {
 		return
 	}
 	if !com.IsInvoke() {
+		if t := com.Value.Type().Underlying(); !slices.ContainsFunc(b.unknown, func(old types.Type) bool { return types.Identical(t, old) }) {
+			b.unknown, b.grew = append(b.unknown, t), true
+		}
 		if b.check {
 			b.visits(position(b.fn.Blocks[0].Instrs[0]))
 		}
@@ -1514,11 +1543,12 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 		}
 	case "append":
 		f, call := b.value(args[0]), ins.(*ssa.Call)
-		if f.null {
-			f = b.fact(laneFact{object: b.object(call)})
+		if f.null || f.vals != nil && !slices.ContainsFunc(f.vals, func(id int64) bool { return b.values[id][2] > 0 }) {
+			f = b.fact(laneFact{object: b.object(call)}) // it cannot use the array of the first operand
 		}
 		if f.object == nil || f.object.escaped {
-			b.leave(ins, storedIndex, args...)
+			b.escape(b.copied(ins, args[1]), ins, storedIndex)
+			b.leave(ins, storedIndex, args[0])
 			return b.clean
 		}
 		if !b.quiet {

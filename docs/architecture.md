@@ -149,7 +149,10 @@ code looks for actors that keep an index or a value of one slot over a
 scheduling point, and for actors and invariants that check one position.
 If it finds one, no lanes trade places. The result of an instruction
 depends on a position if any operand does. `laneBody.visit` has the
-exceptions, `laneLoop` the forms of loops whose result does not, and
+exceptions. A value that leads to a slot at some position, or to several
+slots in order, counts as such a value once an instruction loses track of
+it. `laneScan.typed` decides that from the type, and yes is the answer for
+whatever it does not know. `laneLoop` has the forms of loops whose result does not, and
 `laneScan.suspends` tells where a step can end.
 
 Each worker in an indexed symmetry search keeps runnable snapshots
@@ -201,7 +204,9 @@ search. `FuzzLaneShape` does the same for workers with setup data and
 compares two walks that share one key.
 Use `go test . -fuzz FuzzReductions` to check value machines with changing
 resource dependencies. Run `go test ./...` for the differential seeds and small exhaustive
-comparisons. `TestLaneInstructions` needs a program in `laneThrough` for every
+comparisons. `TestLaneContainers` passes every kind of value that leads to a slot
+through every container, and `TestLaneCarry` combines them at random. Add new
+kinds to `carriedThrough`. `TestLaneInstructions` needs a program in `laneThrough` for every
 kind of SSA instruction that the interpreter supports. Add an operation that
 ends a step to `laneSteps`.
 Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
