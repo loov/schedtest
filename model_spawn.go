@@ -51,9 +51,6 @@ func (v *Executor) spawn(fn int64, args []int64, join int64) {
 // startGo captures a go statement's arguments in the parent before launching
 // its child.
 func (v *Executor) startGo(c *ssa.CallCommon) {
-	if v.check || v.probe {
-		panic("go in " + v.readOnly())
-	}
 	if c.IsInvoke() {
 		fn, args := v.method(c)
 		v.spawn(fn, args, 0)
@@ -61,16 +58,25 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 	}
 	_, builtin := c.Value.(*ssa.Builtin)
 	if builtin || cancelFunc(c.Value.Type()) || intrinsic(c.StaticCallee()) != "" || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
-		// Retain the evaluated operands at the launch site until selected.
-		f := *v.t.top()
-		f.regs = append([]int64(nil), f.regs...)
-		f.defers = nil
-		f.locals = nil
-		f.base = 0
-		v.child(thread{gate: spawnBuiltin, variants: 1, frames: []frame{f}})
+		v.goBuiltin(0)
 		return
 	}
 	v.spawn(v.eval(c.Value), v.args(c.Args), 0)
+}
+
+// goBuiltin starts a child that runs the call at the current instruction
+// in runBuiltin. The child keeps the operands evaluated at the launch site
+// until it is selected.
+func (v *Executor) goBuiltin(join int64) {
+	if v.check || v.probe {
+		panic("go in " + v.readOnly())
+	}
+	f := *v.t.top()
+	f.regs = append([]int64(nil), f.regs...)
+	f.defers = nil
+	f.locals = nil
+	f.base = 0
+	v.child(thread{gate: spawnBuiltin, variants: 1, join: join, frames: []frame{f}})
 }
 
 // runBuiltin executes a go statement's built-in or modeled call in the child
@@ -78,7 +84,7 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 func (v *Executor) runBuiltin() {
 	defer v.recoverFailure(nil)
 	f := v.t.top()
-	c := &f.code[f.pc].(*ssa.Go).Call
+	c := f.code[f.pc].(ssa.CallInstruction).Common()
 	b, builtin := c.Value.(*ssa.Builtin)
 	switch name := intrinsic(c.StaticCallee()); {
 	case builtin:
@@ -87,6 +93,10 @@ func (v *Executor) runBuiltin() {
 		v.release(name, v.eval(c.Args[0]))
 	case name == "sync.Mutex.Unlock":
 		v.unlock(v.eval(c.Args[0]))
+	case name == "sync.WaitGroup.Go" && v.t.join != 0:
+		// WaitGroup.Go started this goroutine with a nil function, which
+		// panics when it calls it. A go statement leaves join unset.
+		panic(nilDereference)
 	case cancelFunc(c.Value.Type()):
 		var cause int64
 		if len(c.Args) > 0 {

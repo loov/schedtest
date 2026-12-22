@@ -251,8 +251,9 @@ func TestCondLockAfterWakeup(t *testing.T) {
 }
 
 // TestNilFuncStarts starts a nil callback, which is fatal in Go when the
-// goroutine starts. The native runner would crash with it. A stopped
-// callback in TestGoBehavior never starts.
+// goroutine starts, and WaitGroup.Go with nil, whose goroutine panics. The
+// native runner would crash with them. A stopped callback in
+// TestGoBehavior never starts.
 func TestNilFuncStarts(t *testing.T) {
 	for name, tc := range map[string]struct {
 		want  string
@@ -285,6 +286,18 @@ func TestNilFuncStarts(t *testing.T) {
 				defer cancel()
 				context.AfterFunc(ctx, nil)
 				time.Sleep(2 * time.Second)
+			})
+		}},
+		"WaitGroup.Go": {nilText[len("runtime "):], func(s *schedtest.Scenario) {
+			s.Go("", func(a *schedtest.Actor) {
+				defer func() {
+					if recover() != nil {
+						a.Fatal("the parent recovered the panic of the child")
+					}
+				}()
+				var wg sync.WaitGroup
+				wg.Go(nil)
+				wg.Wait()
 			})
 		}},
 	} {
