@@ -36,6 +36,48 @@ func publishScenario(s *Scenario) {
 	Lanes(s, 0, slots)
 }
 
+// swapped is the state of a machine that fails in its last step if the second
+// actor ran first.
+type swapped struct{ Order, Done int }
+
+func swappedMachine() Machine[swapped] {
+	m := Machine[swapped]{
+		Actors: 2,
+		Offer: func(s swapped, i int) (string, int) {
+			if i == 0 && s.Done == 3 {
+				return "last", 1
+			}
+			return "go", max(1-s.Done>>i&1-s.Done>>2, 0)
+		},
+		Resume: func(s swapped, c Choice) swapped {
+			if s.Done == 0 {
+				s.Order = c.Actor + 1
+			}
+			if c.Label == "last" {
+				s.Done = 7
+			}
+			s.Done |= 1 << c.Actor
+			return s
+		},
+		Check: func(s swapped) error {
+			if s.Done == 7 && s.Order == 2 {
+				return errors.New("found")
+			}
+			return nil
+		},
+		Unstarted: func(s swapped, i int) bool { return s.Done>>i&1 == 0 },
+		Access:    func(swapped, int) Access { return Access{Unknown: true} },
+	}
+	m.StorageBytes = func() int64 { return 1 }
+	m.Mutation = &Mutation[swapped]{
+		Bind:   func(j *Journal, s *swapped) { TrackPart(j, s) },
+		Offer:  func(s *swapped, i int) (string, int) { return m.Offer(*s, i) },
+		Access: func(*swapped, int) Access { return Access{Unknown: true} },
+		Apply:  func(s *swapped, c Choice) { *s = m.Resume(*s, c) },
+	}
+	return m
+}
+
 // symmetryModes gives a value for each option that a search with Symmetry can
 // be combined with, or none if the option does not change how it merges.
 var symmetryModes = map[string][]any{
@@ -70,8 +112,8 @@ var symmetryModes = map[string][]any{
 }
 
 // TestSymmetryModes combines Symmetry with every other option, every pair of
-// them and every callback that a caller can replace, on a program whose workers
-// the reduction wrongly takes for interchangeable. Each search has to find the failure or
+// them and every callback that a caller can replace, on machines whose actors
+// only seem to be interchangeable. Each search has to find the failure or
 // refuse. A new option, reduction or callback fails the test until it is here.
 func TestSymmetryModes(t *testing.T) {
 	var single []func(*Options)
@@ -144,8 +186,26 @@ func TestSymmetryModes(t *testing.T) {
 	runSymmetryMode(t, ran, "lanes", "Interchangeable", compiled().Interchangeable(0, 3), Options{Symmetry: true})
 	symcheck.Fault = 0
 
-	if ran["lanes"] < 50 {
-		t.Errorf("only %d searches ran", ran["lanes"])
+	hand := swappedMachine().Interchangeable(0, 2)
+	keyed := swappedMachine()
+	keyed.Canonical = func(s swapped) swapped { s.Order = 0; return s }
+	picked := swappedMachine()
+	picked.Canonical = func(s swapped) swapped { return s }
+	picked.Representative = func(s swapped, i int) bool { return s.Done != 0 || i == 0 }
+	for kind, m := range map[string]Machine[swapped]{"Interchangeable": hand, "Canonical": keyed, "Representative": picked} {
+		m.untested = true
+		if _, err := m.Explore(Options{Symmetry: true}); err != nil {
+			t.Fatal(kind, "hides no failure:", err)
+		}
+		m.untested = false
+		for i, o := range modes {
+			runSymmetryMode(t, ran, kind, labels[i], m, o)
+		}
+	}
+	for _, kind := range []string{"lanes", "Interchangeable", "Canonical", "Representative"} {
+		if ran[kind] < 50 {
+			t.Errorf("only %d searches of %s ran", ran[kind], kind)
+		}
 	}
 	t.Log(ran)
 }

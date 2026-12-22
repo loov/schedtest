@@ -52,6 +52,8 @@ type Machine[Snapshot comparable] struct {
 	// History annotates the final failure replay with synchronization events.
 	History func([]Event) []WaitEdge
 	// Canonical maps symmetric states to a common key, preserving behavior.
+	// A search with Options.Symmetry that passes then walks part of the full
+	// graph to test that, which calls Check and the other callbacks again.
 	Canonical func(Snapshot) Snapshot
 	// Unstarted reports whether the actor is still at its initial entry.
 	// Once false it must remain false along that path.
@@ -349,6 +351,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		err = x.responses()
 		if err != nil {
 			x.stats.Complete = false
+		}
+	}
+	if err == nil && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
+		if why := original.sampleSymmetry(x.stats.States, deadline); why != "" {
+			x.path = nil
+			err = &asymmetry{why}
 		}
 	}
 	// A reduction can omit an intermediate state observed by a goal.

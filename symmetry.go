@@ -2,6 +2,8 @@ package schedtest
 
 import (
 	"fmt"
+	"maps"
+	"math/rand/v2"
 	"strings"
 	"time"
 
@@ -79,7 +81,12 @@ type actorRange struct{ first, count int }
 // any other choice to the same one. Checks need no
 // comparison because verify calls this only after the exhaustive search
 // passed every reachable state on both sides.
-func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
+//
+// With a limit it stops after that many pairs for each swap. It then takes the
+// pairs in a random order, so that they do not all lie on one path, and also
+// compares what the checks say.
+func (m Machine[Snapshot]) verifyExchange(limit int, deadline time.Time) (map[Snapshot]Snapshot, error) {
+	random := rand.New(rand.NewPCG(1, 2))
 	parent := make(map[Snapshot]Snapshot)
 	find := func(s Snapshot) Snapshot {
 		for {
@@ -99,7 +106,11 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 			pairs := map[Snapshot]Snapshot{}
 			// An explicit stack keeps deep state spaces off the call stack.
 			stack := []pair{{m.Initial, m.Initial}}
-			for len(stack) > 0 {
+			for len(stack) > 0 && (limit == 0 || len(pairs) < limit && !past(deadline)) {
+				if limit > 0 {
+					i, last := random.IntN(len(stack)), len(stack)-1
+					stack[i], stack[last] = stack[last], stack[i]
+				}
 				p := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
 				a, b := p.a, p.b
@@ -110,6 +121,9 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 					continue
 				}
 				pairs[a] = b
+				if limit > 0 && a != m.Initial && (m.stateError(a) != nil || m.stateError(b) != nil) {
+					return nil, swap("the checks")
+				}
 				x, y := find(a), find(b)
 				if x != y {
 					parent[y] = x
@@ -159,6 +173,21 @@ func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 	return parent, nil
 }
 
+func past(deadline time.Time) bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
+
+// stateError returns what the checks say about one state.
+func (m *Machine[Snapshot]) stateError(s Snapshot) error {
+	if m.Check != nil {
+		if err := m.Check(s); err != nil {
+			return err
+		}
+	}
+	if m.Terminal != nil && len(m.offers(s)) == 0 {
+		return m.Terminal(s)
+	}
+	return nil
+}
+
 // untestable tells why a search may not merge states, although the machine has
 // a canonical key. The test of a compiled machine knows only the callbacks that
 // the interpreter made.
@@ -201,4 +230,90 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 	st.Steps += done.Steps
 	st.SymmetryDropped = why
 	return st, err
+}
+
+// sampleSymmetry tests the symmetry that the caller of a hand-written machine
+// or a generated plan declared, after a search with it passed. It has no way to
+// rename the actors of such a state, so it walks part of the graph without any
+// reduction and compares each state with the first one that has its key. It
+// takes about as many states as the search, and at least symcheck.States. It
+// returns the difference or an empty string.
+func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time) (why string) {
+	if symcheck.States <= 0 {
+		return ""
+	}
+	limit := max(states, symcheck.States)
+	var err error
+	defer func() {
+		if err != nil {
+			why = err.Error()
+		}
+	}()
+	defer catchPanic(&err)
+	if len(m.exchange) > 0 {
+		swaps := 0
+		for _, g := range m.exchange {
+			swaps += g.count - 1
+		}
+		if _, err = m.verifyExchange(max(limit/swaps, symcheck.States), deadline); err != nil {
+			return ""
+		}
+	}
+	// after lists the successors of s, and the keys of those that the search
+	// follows and of all.
+	after := func(s Snapshot) (next []Snapshot, followed, all map[Snapshot]bool) {
+		followed, all = map[Snapshot]bool{}, map[Snapshot]bool{}
+		for _, a := range m.offers(s) {
+			for v := range a.count {
+				c := a.choice
+				c.Variant = v
+				n := m.Resume(s, c)
+				next = append(next, n)
+				key := m.Canonical(n)
+				all[key] = true
+				if c.Actor < 0 || m.Representative == nil || m.Representative(s, c.Actor) {
+					followed[key] = true
+				}
+			}
+		}
+		return next, followed, all
+	}
+	first := map[Snapshot]Snapshot{}
+	seen := map[Snapshot]bool{m.Initial: true}
+	open := []Snapshot{m.Initial}
+	random := rand.New(rand.NewPCG(1, 2))
+	for n := 0; n < limit && len(open) > 0 && !past(deadline); n++ {
+		i, last := random.IntN(len(open)), len(open)-1
+		s := open[i]
+		open[i], open = open[last], open[:last]
+		if s != m.Initial {
+			if failure := m.stateError(s); failure != nil {
+				return "a state that the search left out fails: " + failure.Error()
+			}
+		}
+		next, followed, all := after(s)
+		// Interchangeable holds actors back whose steps come later, which
+		// verifyExchange covers.
+		if len(m.exchange) == 0 && !maps.Equal(followed, all) {
+			return "Representative leaves out a step that no other actor stands for"
+		}
+		key := m.Canonical(s)
+		if was, ok := first[key]; !ok {
+			first[key] = s
+		} else {
+			if _, _, before := after(was); !maps.Equal(before, all) {
+				return "states with one canonical key lead to different states"
+			}
+			if m.Delay != nil && m.Delay(was) != m.Delay(s) {
+				return "states with one canonical key have different clock steps"
+			}
+		}
+		for _, n := range next {
+			if !seen[n] {
+				seen[n] = true
+				open = append(open, n)
+			}
+		}
+	}
+	return ""
 }

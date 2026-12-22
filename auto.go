@@ -17,10 +17,12 @@ func (m Machine[Snapshot]) Explain(o Options) string {
 	if o.Symmetry && m.symmetryReason != "" && m.Canonical != nil {
 		mode += ", " + m.symmetryReason
 	}
-	if o.Symmetry && !o.Verify && m.model != nil {
+	if o.Symmetry && !o.Verify {
 		switch why := m.untestable(); {
 		case why != "":
 			mode += ", not used because " + why
+		case m.model == nil:
+			mode += ", tested on some states after the search"
 		default:
 			mode += ", tested on some states during the search"
 		}
