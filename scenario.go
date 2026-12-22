@@ -156,7 +156,8 @@ func (s *Scenario) Eventually(ok func() bool) {
 	s.progress = ok
 }
 
-// Fatal ends the current path with an assertion failure.
+// Fatal ends the current path with an assertion failure. The report
+// reads it as a failed invariant, see Violation.
 func (a *Actor) Fatal(args ...any) { panic(Violation(strings.TrimSuffix(fmt.Sprintln(args...), "\n"))) }
 
 // Fatalf ends the current path with a formatted assertion failure.
