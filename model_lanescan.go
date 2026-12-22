@@ -564,6 +564,14 @@ func (c *laneScan) relate(vals []int64, size int64) relation {
 		if all(func(i, addr int64) bool {
 			return addr >= r.base && addr+size <= r.base+r.size && addr-i*size == vals[0]-int64(c.members[0])*size
 		}) {
+			for k, i := range c.members {
+				for at := vals[k]; at < vals[k]+size; at++ {
+					if l.scratchOwn[at]>>i&1 == 0 {
+						l.scratchOwn[at] |= 1 << i
+						c.grew = true // names knows more
+					}
+				}
+			}
 			return ownLane
 		}
 	}

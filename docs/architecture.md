@@ -213,10 +213,12 @@ resource dependencies. Run `go test ./...` for the differential seeds and small 
 comparisons. `TestLaneContainers` passes every kind of value that leads to a slot
 through every container, and `TestLaneCarry` combines them at random. Add new
 kinds to `carriedThrough`. `TestLaneOrigins` has programs that read all slots
-at once, or keep an index in a closure or a choice, or
-compare what setup left behind. `TestLaneOriginsCarried` combines them. `TestLaneInstructions` needs a program in `laneThrough` for every
-kind of SSA instruction that the interpreter supports. Add an operation that
-ends a step to `laneSteps`.
+at once, keep an index in a closure or a choice, or compare what setup left
+behind. `TestLaneOriginsCarried` combines them. `TestLaneValues` has programs
+in which a number, a length or an address is not what it seems.
+`TestLaneInstructions` needs a program in `laneThrough` for every kind of SSA
+instruction that the interpreter supports. Add an operation that ends a step
+to `laneSteps`.
 Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.
