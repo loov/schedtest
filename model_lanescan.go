@@ -914,7 +914,7 @@ func (b *laneBody) reports(v ssa.Value) bool {
 		op := intrinsicOf(x.Call.StaticCallee())
 		switch op.String() {
 		case "fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "fmt.Errorf", "errors.New":
-			return b.pure("fmt.Sprintf") && b.reports(x)
+			return b.pure(intrinsics["fmt.Sprintf"]) && b.reports(x)
 		default:
 			return op.has(asserts)
 		}

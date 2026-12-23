@@ -6,7 +6,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -731,8 +730,7 @@ func (b *laneBody) breaks(ins ssa.Instruction, fails bool) bool {
 	case ssa.CallInstruction:
 		fn, _ := b.callee(x.Common())
 		op := intrinsicOf(fn)
-		name := op.String()
-		if _, builtin := x.Common().Value.(*ssa.Builtin); !builtin && (op == nil || op.has(asserts) || strings.HasPrefix(name, "fmt.") || strings.HasPrefix(name, "errors.")) {
+		if _, builtin := x.Common().Value.(*ssa.Builtin); !builtin && (op == nil || op.has(asserts|describes)) {
 			return false
 		}
 		fails = true
@@ -751,9 +749,9 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 	case *ssa.Select, *ssa.Lookup, *ssa.Next:
 	case *ssa.Call:
 		fn, _ := b.callee(&x.Call)
-		if name := intrinsicOf(fn).String(); name != "" && b.compares(name, x) {
+		if op := intrinsicOf(fn); op != nil && b.compares(op, x) {
 			return true
-		} else if fn != nil && len(fn.Blocks) > 0 && name == "" || name == "fmt.Errorf" || name != "" && b.pure(name) {
+		} else if op == nil && fn != nil && len(fn.Blocks) > 0 || op.is("fmt.Errorf") || b.pure(op) {
 			return false
 		}
 	default:
@@ -769,17 +767,12 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 
 // compares reports whether a modeled call can compare a reference to a lane that
 // setup left behind, so that a result without a reference tells which lane it is.
-func (b *laneBody) compares(name string, x *ssa.Call) bool {
-	for _, prefix := range []string{"bits.", "close", "context.", "contract.", "fmt.", "runtime.", "schedtest.", "slices.", "strconv.", "sync.", "syscall.", "testing.", "time.", "trace."} {
-		if strings.HasPrefix(name, prefix) {
-			return false // no comparison, or one of its arguments alone
-		}
+func (b *laneBody) compares(op *intrinsic, x *ssa.Call) bool {
+	if op.has(comparesNone) {
+		return false
 	}
-	if !strings.HasPrefix(name, "atomic.") {
-		return stringFunctions[name] == nil && b.hiddenErrors
-	}
-	if !strings.Contains(name, "CompareAndSwap") {
-		return false // it returns what it read, if anything
+	if !op.has(comparesWord) {
+		return b.hiddenErrors
 	}
 	addr := x.Call.Args[0]
 	elem := addr.Type().Underlying().(*types.Pointer).Elem()
@@ -1015,20 +1008,8 @@ func (b *laneBody) visitBulk(name string, dst ssa.Value) bool {
 
 // pure reports whether a modeled call only computes a value from its arguments
 // and keeps none of them.
-func (c *laneScan) pure(name string) bool {
-	switch name {
-	case "fmt.Sprint", "errors.New", "slices.Contains":
-		return true
-	case "fmt.Sprintf", "fmt.Sprintln", "errors.Is":
-		// They run the methods of the errors that the program defines.
-		return !slices.ContainsFunc(c.tables, func(d dispatch) bool { return types.Implements(d.typ, errorType.Underlying().(*types.Interface)) })
-	}
-	for _, prefix := range []string{"bits.", "strconv.", "time.Time.", "time.Duration."} {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return stringFunctions[name] != nil
+func (c *laneScan) pure(op *intrinsic) bool {
+	return op.has(computes) || op.has(computesPlain) && !slices.ContainsFunc(c.tables, func(d dispatch) bool { return types.Implements(d.typ, errorType.Underlying().(*types.Interface)) })
 }
 
 // visitCall reports whether the result of a call depends on the position of a
@@ -1090,24 +1071,23 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 	case (name == "errors.As" || name == "libmodel.assignError") && len(b.hiddenTypes) > 0:
 		b.visits(position(x)) // it can fill a variable with a reference that setup left in an error
 		return true, true, true
-	case name != "" && !b.unordered(name) && slices.ContainsFunc(com.Args, func(v ssa.Value) bool { return b.ordered(b.value(v)) }):
-		if !b.pure(name) {
+	case op != nil && !b.unordered(op) && slices.ContainsFunc(com.Args, func(v ssa.Value) bool { return b.ordered(b.value(v)) }):
+		if !b.pure(op) {
 			b.visits(position(x))
 		}
-		return true, !b.pure(name), true
-	case b.pure(name):
+		return true, !b.pure(op), true
+	case b.pure(op):
 		return all, false, b.panics(x)
-	case name != "" || fn == nil || len(fn.Blocks) == 0:
+	case op != nil || fn == nil || len(fn.Blocks) == 0:
 		return all, true, true
 	}
 	return returned, b.acting[x], b.failing[x] || b.value(com.Value).maybe
 }
 
-// unordered reports whether the result and the effect of a modeled operation do
-// not depend on the order of what its arguments lead to. An atomic only keeps a
-// reference. A comparison that panics can depend on what comes before it.
-func (c *laneScan) unordered(name string) bool {
-	return name == "slices.Contains" && c.comparable(anything) || strings.HasPrefix(name, "atomic.")
+// unordered reports whether a modeled operation has the flag unordered. A
+// comparison that panics can depend on what comes before it.
+func (c *laneScan) unordered(op *intrinsic) bool {
+	return op.has(unordered) && (!op.has(comparesAny) || c.comparable(anything))
 }
 
 // anything is the type any.
@@ -1202,11 +1182,11 @@ func (b *laneBody) panics(ins ssa.Instruction) bool {
 			return true
 		}
 		fn, _ := b.callee(&x.Call)
-		name := intrinsicOf(fn).String()
-		if name == "slices.Contains" || name == "errors.Is" {
+		op := intrinsicOf(fn)
+		if op.has(comparesAny) {
 			return !b.comparable(anything)
 		}
-		return !b.pure(name) || !total(name)
+		return !b.pure(op) || !op.has(total)
 	}
 	return true
 }
@@ -1246,21 +1226,6 @@ func ranges(x *ssa.IndexAddr) bool {
 func isNumber(v ssa.Value, n int64) bool {
 	x, ok := v.(*ssa.Const)
 	return ok && x.Value != nil && x.Value.Kind() == constant.Int && x.Int64() == n
-}
-
-// total reports whether a modeled call that only computes a value does so for all
-// arguments. TestTotal checks the names with tables.
-func total(name string) bool {
-	switch name {
-	case "strings.Repeat", "strings.Replace", "strings.ReplaceAll", "strings.Join":
-		return false // a negative count, or a result that is too long
-	case "errors.New", "fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "strconv.Itoa", "strconv.FormatBool":
-		return true
-	}
-	if op, ok := strings.CutPrefix(name, "bits."); ok {
-		return !strings.HasPrefix(op, "Div") && !strings.HasPrefix(op, "Rem")
-	}
-	return strings.HasPrefix(name, "time.Time.") || strings.HasPrefix(name, "time.Duration.") || stringFunctions[name] != nil
 }
 
 func (c *laneScan) choiceID(key string) int {
@@ -1329,5 +1294,5 @@ func (c *laneScan) suspends(ins ssa.Instruction, op *intrinsic) bool {
 		}
 	}
 	_, spawns := ins.(*ssa.Go)
-	return spawns || op != nil && !c.pure(op.name) && !op.has(asserts) && !op.is("schedtest.Actor.Index")
+	return spawns || op != nil && !c.pure(op) && !op.has(asserts) && !op.is("schedtest.Actor.Index")
 }
