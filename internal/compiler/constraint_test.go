@@ -69,6 +69,8 @@ func TestBuildConstraint(t *testing.T) {
 		{name: "old go version with directives", files: map[string]string{"box_test.go": "//go:build go1.21\n\n" + scenario, "again_test.go": other}},
 		{name: "old go version in a term", files: map[string]string{"box_test.go": "//go:build (go1.21 && !a) || (go1.20 && !b) || !go1.18\n\n" + scenario}, want: "//go:build !a || !b"},
 		{name: "new go version", files: map[string]string{"box_test.go": "//go:build go1.21 && !go1.99\n\n" + scenario}, want: "//go:build !go1.99"},
+		{name: "patch tag", files: map[string]string{"box_test.go": "//go:build !go1.25.1\n\n" + scenario}, want: "//go:build !go1.25.1"},
+		{name: "candidate tag", files: map[string]string{"box_test.go": "//go:build !go1.25rc1\n\n" + scenario}, want: "//go:build !go1.25rc1"},
 		{name: "always", files: map[string]string{"box_test.go": "//go:build !a || go1.21\n\n" + scenario, "again_test.go": other}},
 		{name: "order", files: map[string]string{"box_test.go": "//go:build !(!c && b) && !a && !a && " + runtime.GOOS + "\n\n" + scenario, "more_" + host: "//go:build !a && (!b || c)\n\n" + other}, want: "//go:build (!b || c) && !a && " + runtime.GOOS},
 

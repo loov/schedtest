@@ -85,7 +85,7 @@ func operands(x constraint.Expr, not, and bool) (list []constraint.Expr, fixed b
 	case *constraint.NotExpr:
 		return operands(x.X, !not, and)
 	case *constraint.TagExpr:
-		if version.IsValid(x.Tag) && version.Compare(x.Tag, oldestGo) <= 0 {
+		if slices.Contains(build.Default.ReleaseTags, x.Tag) && version.Compare(x.Tag, oldestGo) <= 0 {
 			return nil, not == and
 		}
 		if not {
