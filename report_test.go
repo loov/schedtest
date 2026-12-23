@@ -509,3 +509,25 @@ func TestMinimizeRetryBudget(t *testing.T) {
 		t.Fatalf("%d retries", retries)
 	}
 }
+
+func TestParallelMinimizeReplay(t *testing.T) {
+	previous := *replayFlag
+	*replayFlag = "0"
+	defer func() { *replayFlag = previous }()
+	started, resume, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		MinimizeInputs(0, nil, func(int) error {
+			close(started)
+			<-resume
+			return nil
+		})
+	}()
+	<-started
+	st, err := twoWriters().Explore(Options{})
+	close(resume)
+	<-done
+	if err != nil || !st.Replayed {
+		t.Fatal(st, err)
+	}
+}

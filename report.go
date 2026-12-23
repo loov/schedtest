@@ -20,7 +20,7 @@ var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1
 // flagSchedule returns the schedule of the replay flag. Read the flag only
 // here, because it does not apply while an input is minimized.
 func flagSchedule() string {
-	if command.Fresh() {
+	if *replayFlag != "" && command.Fresh() {
 		return ""
 	}
 	return *replayFlag
@@ -502,11 +502,11 @@ func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site
 // MinimizeInputs tries smaller inputs in the order suggested by smaller.
 // For each input, run must build a fresh model and return its Explore
 // error. The result pairs a reduced input with a failure that
-// [Failure.Matches] the original. Searches ignore -schedtest.replay until
-// MinimizeInputs returns, since the flag holds a schedule for one input.
+// [Failure.Matches] the original. Searches called synchronously by run ignore
+// -schedtest.replay, since the flag holds a schedule for one input.
 func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
-	defer command.SearchFresh()()
-	result := run(input)
+	search := func(x Case) error { return command.SearchFresh(func() error { return run(x) }) }
+	result := search(input)
 	f, ok := find[*Failure](result)
 	if !ok || !modelFailure(f.Cause) {
 		return input, result
@@ -522,7 +522,7 @@ func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run 
 				break
 			}
 			tried[candidate] = true
-			err := run(candidate)
+			err := search(candidate)
 			if f.Matches(err) {
 				input, result = candidate, err
 				changed = true
