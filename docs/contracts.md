@@ -223,8 +223,9 @@ them does, and the contract cannot affect the program.
 - An `ensures` that names a result takes its address. With `SharedMemory`,
   the function's own reads and writes of that result then become steps,
   as for any variable whose address is taken. That adds schedules to
-  explore and changes the step numbers of a replay. No other actor can
-  reach the result, so it changes no outcome.
+  explore and changes the step numbers of a replay. The address
+  added by the rewrite stays private. Another actor can reach the
+  result if the program itself shares its address.
 - Contract code may allocate and write what it allocated. Writing older
   memory, sending or receiving on a channel, waiting, starting a
   goroutine and using a timer all fail the run when control reaches
@@ -271,9 +272,12 @@ deferred unlock releases a lock during a panic.
 
 The model rejects a program when:
 
-- a `//schedtest:` comment has an unknown name, or a space stands between
-  the slashes and a known one, or a directive is written on a line of a
-  `/* */` comment;
+- a `//schedtest:` comment has an unknown name or a block comment starts
+  with `/*schedtest:`. The model also checks for misplaced spaces after
+  `//` and directive lines inside block comments where the directive
+  would apply. Elsewhere it allows prose, including a detached
+  `// schedtest:ensures n > 0` and examples of line comments inside a
+  block comment;
 - an expression does not parse, does not type-check or is not a `bool`;
 - `old` or a `snapshot` is applied to a value that does not copy
   completely;
@@ -318,7 +322,10 @@ that its helpers read. Each pointer, slice or map on the way counts as a
 field of its own, so `c.cur.id` also reads `c.cur`. A function that does
 not unlock, such as a helper whose caller holds the lock, may read
 guarded fields. An unlock in a function literal counts, except in one
-that runs on another goroutine or that the function returns.
+that runs on another goroutine or that the function returns. The
+check follows callback assignments and arguments across the package.
+A callback variable with no known binding can release a lock too.
+Reads saved by `old` run on entry and need no post-return check.
 
 ## Reports
 
