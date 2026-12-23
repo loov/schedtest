@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 
@@ -207,6 +208,7 @@ type operands struct {
 	inputs              []registerInput
 	op                  *intrinsic   // what a call runs, or nil
 	use                 intrinsicUse // of op, and what directiveParks adds
+	deferred            int64        // of a defer statement with an op, its place in program.deferred plus one
 	dst                 int
 	offset, size, total int64
 }
@@ -232,6 +234,34 @@ type function struct {
 	slots    map[ssa.Value]int
 	start    map[*ssa.BasicBlock]int
 	unshared bool // loads and stores do not park, see libraryStep
+}
+
+// deferredOperation is an operation that a defer statement calls, with the
+// types of its operands, which the collector needs to find references.
+type deferredOperation struct {
+	op       *intrinsic
+	operands []types.Type
+}
+
+// deferOperation returns the place of a deferred operation in program.deferred
+// plus one. Calls with the same types share it, so that where the program
+// deferred a call does not tell two states apart.
+func (p *program) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
+	d := deferredOperation{op: op}
+	if op.has(takesCallee) {
+		d.operands = append(d.operands, c.Value.Type())
+	}
+	for _, x := range c.Args {
+		d.operands = append(d.operands, x.Type())
+	}
+	i := slices.IndexFunc(p.deferred, func(old deferredOperation) bool {
+		return old.op == op && slices.EqualFunc(old.operands, d.operands, types.Identical)
+	})
+	if i < 0 {
+		i = len(p.deferred)
+		p.deferred = append(p.deferred, d)
+	}
+	return int64(i + 1)
 }
 
 // function compiles fn once per program and reuses its register layout on
@@ -298,6 +328,9 @@ func (p *program) function(fn *ssa.Function) *function {
 			}
 			if op.op != nil {
 				op.use = op.op.use
+			}
+			if _, ok := i.(*ssa.Defer); ok && op.op != nil {
+				op.deferred = p.deferOperation(op.op, c)
 			}
 			if op.op.startsDirective() {
 				parks, locks := p.directiveParks(i)

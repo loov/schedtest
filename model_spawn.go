@@ -79,36 +79,24 @@ func (v *Executor) goBuiltin(join int64) {
 	v.child(thread{gate: spawnBuiltin, variants: 1, join: join, frames: []frame{f}})
 }
 
-// runBuiltin executes a go statement's built-in or modeled call in the child
-// actor.
+// runBuiltin executes a go statement's modeled call in the child actor. A call
+// without an operation of its own is the stop function of context.AfterFunc,
+// see startGo.
 func (v *Executor) runBuiltin() {
 	defer v.recoverFailure(nil)
 	f := v.t.top()
-	c := f.code[f.pc].(ssa.CallInstruction).Common()
-	b, builtin := c.Value.(*ssa.Builtin)
-	switch op := f.ops[f.pc].op; {
-	case builtin:
-		v.builtin(b.Name(), c.Args)
-	case op.is("sync.WaitGroup.Done"):
-		v.add(notNil(v.eval(c.Args[0])), -1)
-	case op.is("sync.Mutex.Unlock"):
-		v.unlock(v.eval(c.Args[0]))
-	case op.is("sync.WaitGroup.Go") && v.t.join != 0:
+	if v.t.join != 0 {
 		// WaitGroup.Go started this goroutine with a nil function, which
 		// panics when it calls it. A go statement leaves join unset.
 		panic(nilDereference)
-	case cancelFunc(c.Value.Type()):
-		var cause int64
-		if len(c.Args) > 0 {
-			cause = v.eval(c.Args[0])
-		}
-		v.cancel(v.eval(c.Value), cause)
-	case c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)):
-		v.stopContext(v.eval(c.Value))
-	default:
-		// startGo routes only the cases above here. Fail loudly if
-		// the two drift apart instead of treating the call as cancel.
-		panic(limitation("unsupported go call " + c.String()))
+	}
+	op := f.ops[f.pc].op
+	if op == nil {
+		op = intrinsics["context.stop"]
+	}
+	c := f.code[f.pc].(ssa.CallInstruction).Common()
+	if _, out := v.operate(op, op.use, c, v.operands(op, c)); out != finished {
+		panic(limitation("internal error: a goroutine cannot start with " + op.name))
 	}
 	*v.t = thread{}
 }

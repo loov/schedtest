@@ -14,16 +14,6 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-const (
-	deferredLock    int64 = -1
-	deferredUnlock  int64 = -2
-	deferredRelease int64 = -3
-	deferredCancel  int64 = -4
-	deferredClose   int64 = -5
-	deferredAtomic  int64 = -6
-	deferredTimer   int64 = -7
-)
-
 // Executor runs interpreted instructions and compiled register blocks.
 // Its memory operations check addresses and track accesses for both.
 type Executor struct {
@@ -720,49 +710,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 	case *ssa.Call:
 		return v.call(i)
 	case *ssa.Defer:
-		name := f.ops[f.pc].op.String()
-		if name == "trace.End" {
-			f.pc++
-			return false
-		}
-		if strings.HasPrefix(name, "atomic.") {
-			data := v.arguments([]int64{deferredAtomic}, i.Call.Args)
-			f.defers = append(f.defers, v.pack(append(data, v.str(name))...))
-			f.pc++
-			return false
-		}
-		if b, ok := i.Call.Value.(*ssa.Builtin); ok && b.Name() == "close" {
-			f.defers = append(f.defers, v.pack(deferredClose, v.eval(i.Call.Args[0])))
-			f.pc++
-			return false
-		}
-		if cancelFunc(i.Call.Value.Type()) {
-			var cause int64
-			if len(i.Call.Args) > 0 {
-				cause = v.eval(i.Call.Args[0])
-			}
-			f.defers = append(f.defers, v.pack(deferredCancel, v.eval(i.Call.Value), cause))
-			f.pc++
-			return false
-		}
-		if i.Call.IsInvoke() {
-			fn, args := v.method(&i.Call)
-			f.defers = append(f.defers, v.pack(append([]int64{fn}, args...)...))
-			f.pc++
-			return false
-		}
-		switch name {
-		case "time.Timer.Stop", "time.Ticker.Stop":
-			f.defers = append(f.defers, v.pack(deferredTimer, v.eval(i.Call.Args[0]), v.str(name)))
-		case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
-			f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(name)))
-		case "sync.Mutex.Unlock":
-			f.defers = append(f.defers, v.pack(deferredUnlock, v.eval(i.Call.Args[0])))
-		case "sync.Mutex.Lock":
-			f.defers = append(f.defers, v.pack(deferredLock, v.eval(i.Call.Args[0])))
-		default:
-			f.defers = append(f.defers, v.pack(append([]int64{v.eval(i.Call.Value)}, v.args(i.Call.Args)...)...))
-		}
+		v.deferCall(f, &i.Call)
 		f.pc++
 	case *ssa.RunDefers:
 		if len(f.defers) == 0 {
@@ -814,6 +762,28 @@ func (v *Executor) stepSSA(f *frame) bool {
 	return false
 }
 
+// deferCall puts the call at the current instruction on the list of f with the
+// operands it has now. The first word of an entry is the function to call or,
+// for an operation of the model, a negative number that stands for an element
+// of program.deferred.
+func (v *Executor) deferCall(f *frame, c *ssa.CallCommon) {
+	var buf [8]int64
+	data := buf[:0]
+	switch op := &f.ops[f.pc]; {
+	case op.op.has(dropped):
+		return
+	case op.op != nil:
+		a := v.operands(op.op, c)
+		data = append(append(data, -op.deferred), a[:len(v.deferred[op.deferred-1].operands)]...)
+	case c.IsInvoke():
+		fn, args := v.method(c)
+		data = append(append(data, fn), args...)
+	default:
+		data = v.arguments(append(data, v.eval(c.Value)), c.Args)
+	}
+	f.defers = append(f.defers, v.pack(data...))
+}
+
 // runDefer runs the last deferred call of f and reports whether the actor
 // parked. A deferred function runs in a frame of its own.
 func (v *Executor) runDefer(f *frame) bool {
@@ -821,65 +791,25 @@ func (v *Executor) runDefer(f *frame) bool {
 	// does not run again while the frame unwinds.
 	n := len(f.defers)
 	d := v.values[f.defers[n-1]]
-	if v.acted {
-		if name, addr := v.deferredCall(d); name != "" && v.split(intrinsics[name].use, name, addr, 0) {
-			return true
-		}
-	}
 	f.defers = f.defers[:n-1]
-	parked := false
-	switch d[0] {
-	case deferredTimer:
-		intrinsics[v.text[d[2]]].run(v, nil, words{d[1]})
-		v.act()
-	case deferredAtomic:
-		var a words
-		copy(a[:], d[1:len(d)-1])
-		_, out := v.atomic(v.text[d[len(d)-1]], a)
-		parked = out == stopped
-	case deferredLock:
-		parked = v.lock(d[1])
-	case deferredClose:
-		v.closeChannel(d[1])
-	case deferredCancel:
-		v.cancel(d[1], d[2])
-	case deferredRelease:
-		intrinsics[v.text[d[2]]].run(v, nil, words{d[1]})
-	case deferredUnlock:
-		v.unlock(d[1])
+	var op *intrinsic
+	var a words
+	switch {
+	case d[0] < 0:
+		op = v.deferred[-d[0]-1].op
+		copy(a[:], d[1:])
+	case v.stopFunc(d[0]):
+		op, a[0] = intrinsics["context.stop"], d[0]
 	default:
-		if v.stopFunc(d[0]) {
-			v.stopContext(d[0])
-			return false
-		}
 		v.invoke(d[0], d[1:]...)
+		return false
 	}
-	if parked {
+	_, out := v.operate(op, op.use, nil, a)
+	if out == stopped {
 		// The call resumes from the list.
 		f.defers = f.defers[:n]
 	}
-	return parked
-}
-
-// deferredCall returns the operation that a deferred call runs and the
-// object it runs on. A deferred function has no operation of its own.
-func (v *Executor) deferredCall(d []int64) (name string, addr int64) {
-	switch d[0] {
-	case deferredClose:
-		return "close", d[1]
-	case deferredCancel:
-		return "context.cancel", d[1]
-	case deferredUnlock:
-		return "sync.Mutex.Unlock", d[1]
-	case deferredRelease, deferredTimer:
-		return v.text[d[2]], d[1]
-	case deferredLock, deferredAtomic:
-		return "", 0 // these park by themselves
-	}
-	if v.stopFunc(d[0]) {
-		return "context.stop", 0
-	}
-	return "", 0
+	return out == stopped
 }
 
 // unwinding says why a frame runs its deferred calls outside RunDefers.
