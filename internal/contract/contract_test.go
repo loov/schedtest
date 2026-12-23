@@ -333,6 +333,12 @@ func (l *house) change()          { l.n++ }
 		{"live index", "type box struct{mu sync.Mutex; i int; a [1]struct{n int}}\n//schedtest:ensures old(x.a)[x.i].n==1\nfunc(x *box) f(){x.i=0;x.mu.Unlock()}\n", after},
 		{"entry receiver", "type box struct{mu sync.Mutex; guard *sync.Mutex}\n//schedtest:ensures old(x.guard.Locked())\nfunc(x *box) f(){x.guard=nil;x.mu.Unlock()}\n", ""},
 		{"entry and after", "//schedtest:ensures old(l.n)==l.n\nfunc(l *list) f(){l.mu.Unlock()}\n", after},
+		{"array slice", "type box struct{mu sync.Mutex; a [2]int}\n//schedtest:ensures x.a[0]==0\nfunc(x *box) f(){x.a[:][0]=1;x.mu.Unlock()}\n", after},
+		{"array slice alias", "type box struct{mu sync.Mutex; a [2]int}\n//schedtest:ensures x.a[0]==0\nfunc(x *box) f(){s:=x.a[:];s[0]++;x.mu.Unlock()}\n", after},
+		{"slice copy", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==0\nfunc(x *box) f(){copy(x.a,[]int{1});x.mu.Unlock()}\n", after},
+		{"map clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear(x.a);x.mu.Unlock()}\n", after},
+		{"map delete", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){(delete)(x.a,0);x.mu.Unlock()}\n", after},
+		{"shadow clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear:=func(map[int]int){};clear(x.a);x.mu.Unlock()}\n", ""},
 		// Nothing assigns name, only the field that leads to it.
 		{"mutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.guard = &x.mu; x.mu.Unlock() }\n", "ensures reads x.guard after"},
 		{"immutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},

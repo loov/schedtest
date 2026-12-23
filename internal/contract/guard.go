@@ -136,6 +136,19 @@ func (c *Rewriter) guardedFields() fieldWrites {
 	for _, file := range c.files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch n := n.(type) {
+			case *ast.SliceExpr:
+				// Slicing an array exposes its elements through a mutable alias.
+				if _, ok := c.info.TypeOf(n.X).Underlying().(*types.Array); ok {
+					mark(n.X)
+				}
+			case *ast.CallExpr:
+				id, _ := ast.Unparen(n.Fun).(*ast.Ident)
+				if b, ok := c.info.Uses[id].(*types.Builtin); ok {
+					switch b.Name() {
+					case "copy", "clear", "delete":
+						mark(n.Args[0])
+					}
+				}
 			case *ast.AssignStmt:
 				for _, x := range n.Lhs {
 					mark(x)
@@ -219,6 +232,8 @@ func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 	for {
 		switch e := x.(type) {
 		case *ast.ParenExpr:
+			x = e.X
+		case *ast.SliceExpr:
 			x = e.X
 		case *ast.StarExpr:
 			if path != nil {
