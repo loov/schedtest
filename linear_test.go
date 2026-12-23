@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -115,3 +116,17 @@ func TestLinearizeInput(t *testing.T) {
 }
 
 func second[T any](_ T, err error) error { return err }
+
+func TestLinearizeSignedZero(t *testing.T) {
+	type state struct{ x any }
+	ops := []Operation[int, bool]{{1, 3, 0, false}, {1, 3, 1, false}, {3, 4, 2, true}}
+	order, err := Linearize(state{}, ops, func(s state, i int) (state, bool) {
+		if i == 2 {
+			return s, math.Signbit(imag(s.x.([1]complex128)[0]))
+		}
+		return state{[1]complex128{complex(0, math.Copysign(0, float64(i-1)))}}, false
+	})
+	if err != nil || !slices.Equal(order, []int{1, 0, 2}) {
+		t.Fatal(order, err)
+	}
+}
