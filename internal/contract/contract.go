@@ -151,17 +151,20 @@ type insertion struct {
 
 // splice applies edits that do not overlap to src. Those at one offset keep
 // their order.
-func splice(src string, edits []insertion) string {
+func splice(src []byte, edits []insertion) []byte {
 	slices.SortStableFunc(edits, func(a, b insertion) int { return a.offset - b.offset })
-	var out strings.Builder
+	n := len(src)
+	for _, e := range edits {
+		n += len(e.text) - e.cut
+	}
+	out := make([]byte, 0, n)
 	at := 0
 	for _, e := range edits {
-		out.WriteString(src[at:e.offset])
-		out.WriteString(e.text)
+		out = append(out, src[at:e.offset]...)
+		out = append(out, e.text...)
 		at = e.offset + e.cut
 	}
-	out.WriteString(src[at:])
-	return out.String()
+	return append(out, src[at:]...)
 }
 
 // fileContracts rewrites the contracts of one file.
@@ -250,7 +253,6 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 		c.count++
 		fmt.Fprintf(&r.appended, "\nfunc %s%d() {\n%s}\n", LockOrderPrefix, c.count, orders.String())
 	}
-	out := splice(string(src), r.inserts) + r.appended.String()
 	for stub := range strings.Lines(stubs) {
 		name, _, _ := strings.Cut(strings.TrimPrefix(stub, "func "), "(")
 		name, _, _ = strings.Cut(name, "[")
@@ -262,10 +264,12 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 				}
 			}
 			c.stubbed[name] = true
-			out += "\n" + stub
+			r.appended.WriteByte('\n')
+			r.appended.WriteString(stub)
 		}
 	}
-	return []byte(out), nil
+	r.inserts = append(r.inserts, insertion{len(src), 0, r.appended.String()})
+	return splice(src, r.inserts), nil
 }
 
 // at returns a line directive that places the code after it at p.

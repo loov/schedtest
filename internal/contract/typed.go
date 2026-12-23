@@ -327,5 +327,8 @@ func (r *fileContracts) codeOf(t *typed, x ast.Expr, old oldFunc) (string, error
 	if err != nil {
 		return "", err
 	}
-	return splice(src, edits), nil
+	if len(edits) == 0 {
+		return src, nil
+	}
+	return string(splice([]byte(src), edits)), nil
 }
