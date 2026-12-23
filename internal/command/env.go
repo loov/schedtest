@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -60,7 +61,15 @@ func (r Request) Environ(env []string) []string {
 	if r.Legacy {
 		legacy = "1"
 	}
-	return append(slices.Clone(env), legacyEnv+"="+legacy, reportEnv+"="+r.Reports, minimizeEnv+"="+minimize, overlayEnv+"="+r.Overlay, flagsEnv+"="+strings.Join(r.Flags, "\n"))
+	// Keep the original format for ordinary flags, since the test binary
+	// may use an older version of the package.
+	flags := slices.Clone(r.Flags)
+	for i, arg := range flags {
+		if strings.Contains(arg, "\n") || strings.HasPrefix(arg, `"`) {
+			flags[i] = strconv.Quote(arg)
+		}
+	}
+	return append(slices.Clone(env), legacyEnv+"="+legacy, reportEnv+"="+r.Reports, minimizeEnv+"="+minimize, overlayEnv+"="+r.Overlay, flagsEnv+"="+strings.Join(flags, "\n"))
 }
 
 // take reads the request and removes it from the environment. A fuzzing
@@ -70,6 +79,13 @@ func take() Request {
 	r := Request{Legacy: os.Getenv(legacyEnv) == "1", Reports: os.Getenv(reportEnv), Minimize: os.Getenv(minimizeEnv) == "1", Overlay: os.Getenv(overlayEnv)}
 	if flags := os.Getenv(flagsEnv); flags != "" {
 		r.Flags = strings.Split(flags, "\n")
+		for i, arg := range r.Flags {
+			if strings.HasPrefix(arg, `"`) {
+				if value, err := strconv.Unquote(arg); err == nil {
+					r.Flags[i] = value
+				}
+			}
+		}
 	}
 	if r.Reports == "" || !slices.Contains(os.Args[1:], r.Marker()) {
 		r = Request{}
