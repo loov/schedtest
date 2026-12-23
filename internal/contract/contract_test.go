@@ -66,6 +66,9 @@ func use(f func()) {}
 // TestRewriteErrors checks code that the rewrite rejects, and where.
 func TestRewriteErrors(t *testing.T) {
 	for _, tt := range []struct{ name, code, want string }{
+		{"lockorder in literal", "var f = func() {\n//schedtest:lockorder queue.mu < queue.other\n}\n", "p.go:21:1: schedtest:lockorder belongs at package level"},
+		{"assert after parenthesized panic", "func f() { (panic)(1)\n//schedtest:assert false\n}\n", "p.go:21:1: schedtest:assert never runs"},
+		{"snapshot after parenthesized panic", "func f() { ((panic))(1)\n//schedtest:snapshot x = 1\n//schedtest:assert x > 0\n}\n", "p.go:21:1: schedtest:snapshot never runs"},
 		{"assert between parameters", "func f() {\n_ = func(\n//schedtest:assert true\nx int) {}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
 		{"assert between results", "func f() {\n_ = func() (\n//schedtest:assert true\nx int) { return 1 }\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
 		{"assert in a type", "func f() {\nvar _ interface {\n//schedtest:assert true\nM()\n}\n}\n", "p.go:22:1: schedtest:assert must be a statement of its own"},
@@ -84,6 +87,12 @@ func TestRewriteErrors(t *testing.T) {
 				t.Fatalf("want %q, got %v\n%s", tt.want, err, out)
 			}
 		})
+	}
+}
+
+func TestShadowedPanic(t *testing.T) {
+	if _, err := rewrite(t, "", decls+"func f(panic func(int)) { (panic)(1)\n//schedtest:assert true\n}\n"); err != nil {
+		t.Fatal(err)
 	}
 }
 

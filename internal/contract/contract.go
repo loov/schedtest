@@ -202,10 +202,19 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 		for _, cm := range group.List {
 			switch kind := kind(cm); kind {
 			case "lockorder":
-				for _, decl := range file.Decls {
-					if fn, ok := decl.(*ast.FuncDecl); ok && fn.Pos() <= cm.Slash && cm.Slash < fn.End() {
-						return nil, fmt.Errorf("%s: schedtest:lockorder belongs at package level", c.fs.Position(cm.Slash))
+				inFunc := false
+				ast.Inspect(file, func(n ast.Node) bool {
+					if n == nil || n.Pos() > cm.Slash || cm.Slash >= n.End() {
+						return false
 					}
+					switch n.(type) {
+					case *ast.FuncDecl, *ast.FuncLit:
+						inFunc = true
+					}
+					return !inFunc
+				})
+				if inFunc {
+					return nil, fmt.Errorf("%s: schedtest:lockorder belongs at package level", c.fs.Position(cm.Slash))
 				}
 				calls, err := c.lockOrder(cm)
 				if err != nil {
