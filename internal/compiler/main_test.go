@@ -904,10 +904,19 @@ func TestOverwriteRefusal(t *testing.T) {
 	if err := os.Remove(out); err != nil {
 		t.Fatal(err)
 	}
+	var first os.FileInfo
 	for range 2 {
 		if err := (Options{}).Generate(in, out); err != nil {
 			t.Fatal(err)
 		}
+		info, err := os.Stat(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first != nil && !os.SameFile(first, info) {
+			t.Fatal("regeneration replaced unchanged output")
+		}
+		first = info
 	}
 	if leftover, _ := filepath.Glob(filepath.Join(dir, ".schedgen-*")); len(leftover) != 0 {
 		t.Fatal(leftover)

@@ -93,6 +93,9 @@ func (o Options) Generate(in, out string) error {
 	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
+	if err == nil && bytes.Equal(current, code) {
+		return nil
+	}
 	// Replace the file a symlink points to, not the link, and keep the
 	// mode of an existing output.
 	perm, exists := os.FileMode(0644), err == nil
