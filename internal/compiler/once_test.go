@@ -102,6 +102,19 @@ func TestValues(t *testing.T){
 `)
 }
 
+func TestOnceFuncInterfaceField(t *testing.T) {
+	_, err := compile("actor.go", []byte(`package demo
+ import ("sync"; "github.com/loov/schedtest")
+ type World struct{ F any }
+ func (w *World) bind() { w.F = sync.OnceFunc(func(){}) }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ a.Step("start") }
+ `))
+	if err == nil || !strings.Contains(err.Error(), "actor.go:4:") || !strings.Contains(err.Error(), "function field") {
+		t.Fatal(err)
+	}
+}
+
 // TestRejectOnceFunc checks the diagnostics for OnceFunc bindings the
 // generator cannot inline. An empty want accepts the binding.
 func TestRejectOnceFunc(t *testing.T) {

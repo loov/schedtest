@@ -255,7 +255,11 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		if _, ok := bound[name]; ok {
 			p.fail(u.at, name+" is assigned two OnceFuncs")
 		}
-		bound[name] = p.onceFunc(st, u, call.Args[0], v.Type().Underlying().(*types.Signature).Results().Len())
+		sig, ok := v.Type().Underlying().(*types.Signature)
+		if !ok {
+			p.fail(u.at, "OnceFunc requires a function field")
+		}
+		bound[name] = p.onceFunc(st, u, call.Args[0], sig.Results().Len())
 	})
 	copied := p.copies(st)
 	for f := range st.Fields() {
