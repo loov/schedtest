@@ -46,13 +46,11 @@ var pathFlags = []string{"overlay", "modfile", "pkgdir"}
 // flags returns the build flags for go list. go list runs in other
 // directories than this process, so the files that flags name become
 // absolute, also those in GOFLAGS.
-func (b Build) flags() []string {
+func (b Build) flags(env []string) []string {
 	var flags []string
 	if !Installed {
 		flags = flagsFrom(settings())
 	}
-	// go list reports an error in GOFLAGS itself.
-	env, _ := b.GOFLAGS()
 	for _, flag := range env {
 		if name, _, _ := strings.Cut(strings.TrimLeft(flag, "-"), "="); slices.Contains(pathFlags, name) {
 			flags = append(flags, absolute(flag))
@@ -116,31 +114,50 @@ func replacements(path string) (*overlayFiles, error) {
 	return load.(func() (*overlayFiles, error))()
 }
 
-// overlay returns the active replacement map. Relative entries change
-// meaning when go list runs in another directory.
-func overlay(flags []string) (*overlayFiles, error) {
-	var path string
-	for _, flag := range flags {
-		if value, ok := strings.CutPrefix(flag, "-overlay="); ok {
-			path = value
+// overlay looks for the last overlay flag in the same order as flags.
+// The binary build settings never contain an overlay.
+func (b Build) overlay(env []string) (*overlayFiles, error) {
+	find := func(flags []string) (string, bool) {
+		for _, flag := range slices.Backward(flags) {
+			if path, ok := strings.CutPrefix(strings.TrimLeft(flag, "-"), "overlay="); ok {
+				return path, true
+			}
 		}
+		return "", false
+	}
+	path, ok := find(b.Flags)
+	if !ok && !Installed {
+		if command.Current.Overlay != "" {
+			path, ok = command.Current.Overlay, true
+		} else {
+			path, ok = find(command.Current.Flags)
+		}
+	}
+	if !ok {
+		path, _ = find(env)
 	}
 	if path == "" {
 		return nil, nil
 	}
-	return replacements(path)
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	return replacements(abs)
 }
 
 // CheckOverlay verifies the replacement paths before starting go test.
 func (b Build) CheckOverlay() error {
-	_, err := overlay(b.flags())
+	env, _ := b.GOFLAGS()
+	_, err := b.overlay(env)
 	return err
 }
 
 // ReadFile reads a source file as the go command sees it, through the
 // -overlay flag, which can come from GOFLAGS.
 func (b Build) ReadFile(name string) ([]byte, error) {
-	replace, err := overlay(b.flags())
+	env, _ := b.GOFLAGS()
+	replace, err := b.overlay(env)
 	if err != nil {
 		return nil, err
 	}
@@ -199,7 +216,7 @@ type listKey struct{ dir, path, flags, goflags string }
 func (b Build) listKey(dir, path string) listKey {
 	// go list also applies the flags that flags() leaves in GOFLAGS.
 	env, _ := b.GOFLAGS()
-	return listKey{dir, path, strings.Join(b.flags(), "\x00"), strings.Join(env, "\x00")}
+	return listKey{dir, path, strings.Join(b.flags(env), "\x00"), strings.Join(env, "\x00")}
 }
 
 // Match lists the packages that a pattern names in the working directory.
@@ -297,6 +314,7 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 	if len(exports) > 0 {
 		data, err := b.goList(dir, args...)
 		batch = err
+		key := b.listKey(dir, "")
 		for dec := json.NewDecoder(bytes.NewReader(data)); ; {
 			var pkg struct {
 				Package
@@ -306,7 +324,8 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 				break
 			}
 			exports[pkg.ImportPath] = pkg.Export
-			listed.Store(b.listKey(dir, pkg.ImportPath), pkg.Package)
+			key.path = pkg.ImportPath
+			listed.Store(key, pkg.Package)
 		}
 	}
 	return importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
@@ -352,11 +371,11 @@ func (b Build) Sizes(dir string) (types.Sizes, error) {
 // goList runs go list with the context and flags of b. Every go list call
 // goes through here.
 func (b Build) goList(dir string, args ...string) ([]byte, error) {
-	flags := b.flags()
-	if _, err := overlay(flags); err != nil {
+	env, _ := b.GOFLAGS()
+	if _, err := b.overlay(env); err != nil {
 		return nil, err
 	}
-	return b.goCommand(dir, slices.Concat([]string{"list"}, flags, args)...)
+	return b.goCommand(dir, slices.Concat([]string{"list"}, b.flags(env), args)...)
 }
 
 // goCommand returns the output of a go command, or an error with what it
