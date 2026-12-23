@@ -334,11 +334,11 @@ func (v *Executor) errorChildren(err int64) int64 {
 	a := errorTag - err
 	n := v.Load(a + 1)
 	n = max(n, -n)
-	base := v.allocate(n, errorType)
-	for i := range n {
-		v.Store(base+i, v.Load(a+2+i))
+	if n == 0 {
+		return v.pack(0, 1)
 	}
-	return v.pack(v.pack(base, n, n), 1)
+	// A custom Is or As can change the next child through Unwrap.
+	return v.pack(v.pack(a+2, n, n), 1)
 }
 
 // as assigns err or the first error in its tree whose dynamic type is
