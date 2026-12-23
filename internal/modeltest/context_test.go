@@ -74,7 +74,9 @@ func TestCancelHistory(t *testing.T) {
 			canceled = e.Step
 		}
 	}
-	if last := f.Events[len(f.Events)-1]; canceled == 0 || !slices.Contains(last.Causes, canceled) {
+	// If cancellation came first, Done reads the shared closed channel
+	// before the receive. The dependency then goes through that read.
+	if canceled == 0 || !slices.ContainsFunc(f.CausalChain(len(f.Events)), func(e schedtest.Event) bool { return e.Step == canceled }) {
 		t.Fatal(f.Events)
 	}
 }
