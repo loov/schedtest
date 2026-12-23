@@ -114,7 +114,7 @@ func (c *Checkpoint) claim() error {
 
 // release publishes the result for Done and ends the claim.
 func (c *Checkpoint) release() {
-	c.done.Store(c.data.Completed)
+	c.done.Store(c.data.Completed && !c.data.Failed)
 	c.busy.Store(false)
 }
 
