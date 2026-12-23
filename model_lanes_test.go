@@ -107,6 +107,9 @@ func TestTotal(t *testing.T) {
 			check(name, func(a [4]int64) { stringFunctions[name](&v, a) })
 		}
 	}
+	for _, name := range []string{"time.Time.Add", "time.Time.Sub"} {
+		check(name, func(a [4]int64) { intrinsics[name].run(&v, runs, nil, a) })
+	}
 	for name := range bitFunctions {
 		check(name, func(a [4]int64) { bitFunctions[name](&v, a) })
 	}
