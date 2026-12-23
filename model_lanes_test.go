@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"go/token"
+	"go/types"
 	"reflect"
 	"runtime"
 	"strings"
@@ -26,8 +27,9 @@ func TestLaneWaitAddress(t *testing.T) {
 		l.names[10], l.names[11], l.names[12], l.names[13] = 1, 1, 2, 2
 		s := &image{program: &program{indexed: l}, actors: make([]thread, 2)}
 		s.actors[index].mutex = addr
-		key, pins := s.laneActor(index)
-		return key.mutex, pins
+		n := laneNamer{image: s, index: index}
+		key, pins := n.laneActor()
+		return key.mutex, pins | *n.pins
 	}
 	first, pins := wait(0, 11)
 	if second, other := wait(1, 13); first != second || first == 11 || pins|other != 0 {
@@ -636,5 +638,29 @@ func TestLaneForkChecks(t *testing.T) {
 		if e, ok := err.(*asymmetry); !ok || !e.cut {
 			t.Errorf("%d forks: %v", forks, err)
 		}
+	}
+}
+
+// BenchmarkLaneKey exercises a warm lane with no references, then one
+// with both a wait and a pointer into another lane.
+func BenchmarkLaneKey(b *testing.B) {
+	for _, refs := range []bool{false, true} {
+		b.Run(fmt.Sprintf("pointers=%v", refs), func(b *testing.B) {
+			l := &lanes{n: 2, captures: make([]int64, 2), columns: []object{{base: 1, size: 1}}, laneRefs: laneRefs{
+				names: []laneSet{0, 1, 2}, slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2), shapes: make([]int64, 2),
+			}}
+			s := &image{program: &program{indexed: l, values: [][]int64{nil}, tuples: map[string]int64{}}, actors: make([]thread, 2), flat: []int64{0, 2, 0}}
+			if refs {
+				s.actors[0].mutex = 1
+				l.slots[0] = []laneCell{{rootCell: rootCell{0, traceAddress, types.NewPointer(types.Typ[types.Int])}}}
+			}
+			id, pins := s.laneKey(0)
+			b.ReportAllocs()
+			for b.Loop() {
+				if got, set := s.laneKey(0); got != id || set != pins {
+					b.Fatal(got, set)
+				}
+			}
+		})
 	}
 }

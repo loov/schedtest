@@ -170,16 +170,33 @@ func (s *image) relative(t *thread, index int) laneFrame {
 	return f
 }
 
+// laneNamer shares a collector between the wait, slots and private words
+// of one lane. The callbacks capture pins, so allocate it only when a
+// reference actually needs renaming.
+type laneNamer struct {
+	*image
+	index int
+	pins  *laneSet
+	g     *collector
+}
+
+func (n *laneNamer) refs() *collector {
+	if n.g == nil {
+		n.pins = new(laneSet)
+		n.g = n.naming(n.indexed.first+n.index, n.pins)
+	}
+	return n.g
+}
+
 // laneActor returns the identity of a lane's actor relative to its lane and
-// the other lanes it names. A mutex or condition in the actor's own slot moves
-// with it.
-func (s *image) laneActor(index int) (actorKey, laneSet) {
-	id := s.indexed.first + index
-	t := s.actors[id]
-	f := s.relative(&t, index)
+// lanes its frame names. The collector records references from waits
+// separately since a wait can change without changing the frame.
+func (n *laneNamer) laneActor() (actorKey, laneSet) {
+	t := n.actors[n.indexed.first+n.index]
+	f := n.relative(&t, n.index)
 	t.frameID = f.id
 	if t.mutex|t.cond|t.signal|t.join|t.held != 0 {
-		s.naming(id, &f.pins).waits(&t)
+		n.refs().waits(&t)
 	}
 	return t.key(), f.pins
 }
@@ -189,7 +206,8 @@ func (s *image) laneActor(index int) (actorKey, laneSet) {
 func (s *image) laneKey(index int) (int64, laneSet) {
 	l := s.indexed
 	var buf [24]int64
-	key, pins := s.laneActor(index)
+	n := laneNamer{image: s, index: index}
+	key, pins := n.laneActor()
 	actor := key.words()
 	values := append(buf[:0], actor[:]...)
 	for _, column := range l.columns {
@@ -197,8 +215,11 @@ func (s *image) laneKey(index int) (int64, laneSet) {
 			values = append(values, s.load(column.base+int64(index)*column.size+j))
 		}
 	}
-	pins |= s.slotRefs(index, values[len(actor):])
-	values = s.ownKey(index, append(values, l.shapes[index]), &pins)
+	n.slotRefs(values[len(actor):])
+	values = n.ownKey(append(values, l.shapes[index]))
+	if n.pins != nil {
+		pins |= *n.pins
+	}
 	return s.pack(values...), pins
 }
 

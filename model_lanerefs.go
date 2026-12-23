@@ -334,22 +334,14 @@ func (s *image) actorRefs(id int, t *thread) laneSet {
 	return pins
 }
 
-// slotRefs renames the references in a lane's slot, given its column words, and
-// returns the other lanes they name. A link that setup stored keeps its
-// address, and the shapes of the lanes cover it.
-func (s *image) slotRefs(index int, words []int64) laneSet {
-	l := s.indexed
-	var pins laneSet
-	var g *collector
-	for _, c := range l.slots[index] {
+// slotRefs renames the references in a lane's slot. A link that setup
+// stored keeps its address, and the shapes of the lanes cover it.
+func (n *laneNamer) slotRefs(words []int64) {
+	for _, c := range n.indexed.slots[n.index] {
 		if x := words[c.addr]; x != 0 && (x != c.initial || c.lanes == 0) {
-			if g == nil {
-				g = s.naming(l.first+index, &pins)
-			}
-			words[c.addr] = g.word(c.kind, c.typ, x)
+			words[c.addr] = n.refs().word(c.kind, c.typ, x)
 		}
 	}
-	return pins
 }
 
 // sharedPins returns the lanes that the shared part of a state names. id
@@ -444,21 +436,20 @@ func (s *image) mapRefs(b *backing, before, after int64, g *collector) {
 	visit(old, now)
 }
 
-// ownKey appends the setup data of a lane that changed and adds the other lanes
-// it names to pins.
-func (s *image) ownKey(index int, key []int64, pins *laneSet) []int64 {
-	l := s.indexed
-	for k, w := range l.own[index] {
-		if x := s.load(w.addr); x != w.initial {
+// ownKey appends the setup data of a lane that changed and records
+// the other lanes it names.
+func (n *laneNamer) ownKey(key []int64) []int64 {
+	for k, w := range n.indexed.own[n.index] {
+		if x := n.load(w.addr); x != w.initial {
 			if w.typ != nil {
-				x = s.naming(l.first+index, pins).word(w.kind, w.typ, x)
+				x = n.refs().word(w.kind, w.typ, x)
 			}
 			key = append(key, int64(k), x)
 		}
 	}
-	for k, tm := range l.timers[index] {
-		if x := s.timers[tm.index]; x.due != tm.due || x.period != tm.period {
-			key = append(key, -1-int64(k), s.pack(x.due, x.period))
+	for k, tm := range n.indexed.timers[n.index] {
+		if x := n.timers[tm.index]; x.due != tm.due || x.period != tm.period {
+			key = append(key, -1-int64(k), n.pack(x.due, x.period))
 		}
 	}
 	return key
