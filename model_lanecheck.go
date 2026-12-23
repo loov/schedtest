@@ -131,7 +131,6 @@ func (p *program) visitTest(checkers []*laneChecker) func(ModelState) error {
 			return firstAsymmetry(checkers)
 		}
 		seen[id] = true
-		p.retained += 8
 		var e laneEntry
 		key := []int64{int64(id)}
 		known := false
@@ -307,7 +306,6 @@ func (k *laneChecker) checkKey(s *image, key []int64, known bool) {
 	sum := maphash.Bytes(seed, n.snapshotKey(n.lastLayout))
 	if !seen {
 		k.sorted[id] = sum
-		k.p.retained += int64(len(id)) + 8
 	} else if was != sum {
 		k.fail("an earlier state differs in more than the order of the workers")
 	}
@@ -676,7 +674,10 @@ func (l *lanes) newRenaming(to []int) *renaming {
 					own = renamedThread{local.frameID, local.frames, local.stack, ok}
 					if len(behindWords) == found {
 						r.frames[k] = own // depends on nothing but the frame
-						s.retained += 64
+						// Group checkers own their renamings for one search.
+						if l == s.indexed {
+							s.retained += 64
+						}
 					}
 					ok = all
 				}
