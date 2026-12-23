@@ -1064,12 +1064,12 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return value
 	case *ssa.ChangeInterface:
-		if special(i.Type()) == "sync.Locker" {
-			return v.lockerWord(v.eval(i.X))
-		}
-		return v.lockerBox(i.X.Type(), v.eval(i.X))
+		return v.changeInterface(i.X.Type(), i.Type(), v.eval(i.X))
 	case *ssa.ChangeType:
 		x := v.eval(i.X)
+		if types.IsInterface(i.Type()) {
+			return v.changeInterface(i.X.Type(), i.Type(), x)
+		}
 		if fn := v.cancelClosures[special(i.X.Type())]; fn != nil && x != 0 && !cancelFunc(i.Type()) {
 			// The closure captures the cancel function by reference.
 			cell := v.allocate(1, i.X.Type())
