@@ -61,6 +61,7 @@ func (s *Script) Advance(delay time.Duration) {
 // Register it during setup with a unique name. Ordinary searches and
 // native runs do not evaluate it.
 func (s *Scenario) Predicate(name string, ok func() bool) {
+	s.requireSetup("Predicate")
 	if name == "" || ok == nil {
 		panic(misuse("schedtest: expected a named predicate"))
 	}

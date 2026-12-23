@@ -178,7 +178,7 @@ func (a *Actor) park(o offer) int {
 	return v
 }
 
-// requireSetup panics once the actors have started. The scheduler reads the actor,
+// requireSetup panics after setup returns. The scheduler reads the actor,
 // lock and condition lists without synchronization and sizes waiter sets
 // from the actor count.
 func (r *Run) requireSetup(op string) {
@@ -189,7 +189,6 @@ func (r *Run) requireSetup(op string) {
 
 // start launches the registered actors inside the current synctest bubble.
 func (r *Run) start() {
-	r.started = true
 	for _, a := range r.actors {
 		go func() {
 			defer a.published.Store(2)
