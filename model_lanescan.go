@@ -1602,7 +1602,7 @@ func (b *laneBody) binOp(x *ssa.BinOp) *laneFact {
 			for _, l := range pair {
 				b.loops[l.laneNest], b.reads = true, b.reads || !b.quiet
 			}
-		} else if index && !b.agree(x.Op, l, r) {
+		} else if index && !b.agree(x, l, r) {
 			b.refuse(x, "the actor index is compared with a value, which can tell the workers apart")
 		}
 		b.compareLanes(x)
@@ -1621,27 +1621,28 @@ func (b *laneBody) binOp(x *ssa.BinOp) *laneFact {
 
 // agree reports whether a comparison gives every worker the same result, as a
 // check of the index against the number of lanes does.
-func (b *laneBody) agree(op token.Token, l, r *laneFact) bool {
+func (b *laneBody) agree(ins *ssa.BinOp, l, r *laneFact) bool {
 	if l.vals == nil || r.vals == nil || len(b.members) < 2 && b.indexed.n > 1 {
 		return false
 	}
+	t := ins.X.Type()
 	var first bool
 	for i, x := range l.vals {
 		y := r.vals[i]
 		var same bool
-		switch op {
+		switch ins.Op {
 		case token.EQL:
 			same = x == y
 		case token.NEQ:
 			same = x != y
 		case token.LSS:
-			same = x < y
+			same = b.less(t, x, y)
 		case token.LEQ:
-			same = x <= y
+			same = !b.less(t, y, x)
 		case token.GTR:
-			same = x > y
+			same = b.less(t, y, x)
 		case token.GEQ:
-			same = x >= y
+			same = !b.less(t, x, y)
 		}
 		if i > 0 && same != first {
 			return false

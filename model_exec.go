@@ -295,7 +295,7 @@ func hasInfo(t types.Type, info types.BasicInfo) bool {
 
 // less orders two register words of type t. Strings compare by text and
 // unsigned integers by their unsigned value, not by the raw word.
-func (v *Executor) less(t types.Type, x, y int64) bool {
+func (v *program) less(t types.Type, x, y int64) bool {
 	switch {
 	case isText(t):
 		return v.text[x] < v.text[y]

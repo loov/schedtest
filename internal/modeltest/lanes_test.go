@@ -1373,3 +1373,27 @@ func TestLaneEmptyStruct(t *testing.T) {
 	}
 	m.Search(t, schedtest.Options{Symmetry: true})
 }
+
+// Index 128 becomes -128 as an int8 and a large positive uint64.
+func TestLaneUnsignedComparison(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		for range 127 {
+			s.Go("other", func(*schedtest.Actor) {})
+		}
+		slots := make([]int, 2)
+		for id := range 2 {
+			s.Go("worker", func(a *schedtest.Actor) {
+				if uint64(int8(a.Index())) < 128 {
+					slots[id] = 1
+				}
+			})
+		}
+		schedtest.Lanes(s, 127, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Representative != nil && !m.Representative(m.Initial, 128) {
+		t.Fatal("workers 127 and 128 take different branches")
+	}
+}
