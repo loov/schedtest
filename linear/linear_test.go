@@ -159,10 +159,10 @@ func typecheck(t *testing.T, src string) {
 	t.Helper()
 	fset := token.NewFileSet()
 	var files []*ast.File
-	// mixed exercises literals for arrays, floats and complex numbers.
+	// mixed exercises literals for arrays and strings.
 	const mixed = `package linear_test
 import "github.com/loov/schedtest/linear"
-var mixed linear.Spec[[2]float32, int, complex64, int]`
+var mixed linear.Spec[[2]int, int, string, int]`
 	for name, text := range map[string]any{"linear_test.go": nil, "mixed_test.go": mixed, "regression_test.go": src} {
 		f, err := parser.ParseFile(fset, name, text, 0)
 		if err != nil {
@@ -204,8 +204,8 @@ func TestMinimize(t *testing.T) {
 	typecheck(t, buf.String())
 
 	buf.Reset()
-	floats := linear.Case[[2]float32, complex64]{Config: [2]float32{0.1, -2.5e10}, Actors: []linear.Script[complex64]{{{complex(1.5, -0.25)}}}}
-	if e := floats.WriteRegression(&buf, "linear_test", "TestMixed", "mixed", failure); e != nil {
+	mixed := linear.Case[[2]int, string]{Config: [2]int{1, -2}, Actors: linear.Repeat(1, 1, "mixed")}
+	if e := mixed.WriteRegression(&buf, "linear_test", "TestMixed", "mixed", failure); e != nil {
 		t.Fatal(e)
 	}
 	typecheck(t, buf.String())
@@ -233,6 +233,12 @@ func TestRegressionTypes(t *testing.T) {
 		},
 		"pointer": func() error {
 			return linear.Case[state, *int]{}.WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure)
+		},
+		"float": func() error {
+			return linear.Case[[2]float32, int]{}.WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure)
+		},
+		"complex": func() error {
+			return linear.Case[int, complex64]{Actors: linear.Repeat[complex64](1, 1, 1i)}.WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure)
 		},
 		"NaN": func() error {
 			return linear.Case[float64, int]{Config: math.NaN()}.WriteRegression(io.Discard, "linear_test", "TestX", "spec", failure)
@@ -283,7 +289,7 @@ func TestRegressionProgress(t *testing.T) {
 	for want, o := range map[string]schedtest.Options{
 		"Stutter: 0 == 0":  {Stutter: true},
 		"WeakFair: 0 == 0": {WeakFair: true},
-		"":               {FairActions: []schedtest.Action{func(schedtest.Choice) bool { return false }}},
+		"":                 {FairActions: []schedtest.Action{func(schedtest.Choice) bool { return false }}},
 	} {
 		_, err := m.Explore(o)
 		f, ok := err.(*schedtest.Failure)

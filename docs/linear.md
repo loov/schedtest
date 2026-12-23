@@ -244,9 +244,9 @@ To keep the reduced case as a regression test, extract the
 file with
 `small.WriteRegression(w, "queue", "TestQueueFailure", "queueSpec", f)`.
 The test refers to the package-level `queueSpec`. The writer accepts
-scalar values, arrays and named structs. Named types must be declared at
-package level in a single import path. It rejects NaN, infinite and
-negative zero floats, which Go literals cannot express. Like
+booleans, integers, strings, arrays and named structs. Named types must
+be declared at package level in a single import path. The interpreter
+cannot load floating-point or complex case values. Like
 `failure.WriteRegression`, it repeats `Stutter` and `WeakFair` and
 returns an error for a progress failure found with `FairActions`.
 

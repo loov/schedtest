@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"io"
-	"math"
 	"reflect"
-	"strconv"
 	"strings"
 
 	"github.com/loov/schedtest"
@@ -16,7 +14,7 @@ import (
 // WriteRegression writes a test that replays this case against a
 // package-level Spec. Use the case and failure returned by Minimize.
 //
-// Config and Input must be built from Go's basic types, arrays and named
+// Config and Input must be built from booleans, integers, strings, arrays and named
 // structs declared at package level in pkg. Reflection cannot tell a type
 // declared inside a function from a package-level one, so a local type
 // passes this check but the generated test does not compile. It returns an
@@ -82,8 +80,7 @@ func (g *generator) typ(t reflect.Type) (string, error) {
 			elem, err := g.typ(t.Elem())
 			return fmt.Sprintf("[%d]%s", t.Len(), elem), err
 		case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
-			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr,
-			reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128:
+			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 			if t.Name() != "" {
 				return t.Name(), nil
 			}
@@ -117,23 +114,6 @@ func (g *generator) literal(b *strings.Builder, v reflect.Value) error {
 		b.WriteString(gosource.Bool(v.Bool()))
 	case reflect.String:
 		fmt.Fprintf(b, "%q", v.String())
-	case reflect.Float32, reflect.Float64:
-		s, err := float(v.Float(), v.Type().Bits())
-		if err != nil {
-			return err
-		}
-		b.WriteString(s)
-	case reflect.Complex64, reflect.Complex128:
-		x := v.Complex()
-		re, err := float(real(x), v.Type().Bits()/2)
-		if err != nil {
-			return err
-		}
-		im, err := float(imag(x), v.Type().Bits()/2)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(b, "complex(%s,%s)", re, im)
 	case reflect.Array:
 		t, err := g.typ(v.Type())
 		if err != nil {
@@ -169,15 +149,4 @@ func (g *generator) literal(b *strings.Builder, v reflect.Value) error {
 		return fmt.Errorf("linear: unsupported regression value %s", v.Kind())
 	}
 	return nil
-}
-
-// float formats a finite value so it converts back to the same bits.
-func float(x float64, bits int) (string, error) {
-	if math.IsInf(x, 0) || math.IsNaN(x) {
-		return "", fmt.Errorf("linear: cannot write %v as a constant", x)
-	}
-	if x == 0 && math.Signbit(x) {
-		return "", fmt.Errorf("linear: cannot write negative zero as a constant")
-	}
-	return strconv.FormatFloat(x, 'g', -1, bits), nil
 }
