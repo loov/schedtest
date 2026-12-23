@@ -253,7 +253,10 @@ func directives(fs *token.FileSet, file *ast.File) (plans, state, native bool, e
 	for _, d := range file.Decls {
 		switch d := d.(type) {
 		case *ast.FuncDecl:
-			tags := []string{"actor", "scenario", "atomic"}
+			tags := []string{"actor", "scenario"}
+			if d.Recv != nil {
+				tags = append(tags, "atomic")
+			}
 			if marked(d.Doc, "scenario") {
 				tags = append(tags, "queued")
 			}
@@ -287,6 +290,9 @@ func directives(fs *token.FileSet, file *ast.File) (plans, state, native bool, e
 				native = true
 			case "scenario", "atomic":
 				if args == "" && !slices.Contains(place[c], name) {
+					if name == "atomic" {
+						return fail("must be in the doc comment of a method")
+					}
 					return fail("must be in the doc comment of its declaration")
 				}
 				plans = plans || name == "scenario"
