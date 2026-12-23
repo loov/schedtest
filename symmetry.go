@@ -180,8 +180,11 @@ func (m *Machine[Snapshot]) swapSteps(a, b Snapshot, left int, visit func(c, d C
 	return nil
 }
 
-// outOfTime is what a test reports if the deadline ends it.
-const outOfTime = "the time limit ended the test of the symmetry"
+// outOfTime and outOfBytes are what a test reports if a limit ends it.
+const (
+	outOfTime  = "the time limit ended the test of the symmetry"
+	outOfBytes = "MaxBytes ended the test of the symmetry"
+)
 
 func past(deadline time.Time) bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
 
@@ -315,7 +318,7 @@ func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, maxByt
 		return nil
 	}
 	defer func() {
-		if err != nil && !has[*asymmetry](err) && !errors.Is(err, ErrStorageLimit) {
+		if err != nil && !has[*asymmetry](err) {
 			err = &asymmetry{what: err.Error()}
 		}
 	}()
@@ -327,7 +330,7 @@ func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, maxByt
 			return &asymmetry{outOfTime, true}
 		}
 		if maxBytes > 0 && m.StorageBytes() > maxBytes {
-			return ErrStorageLimit
+			return &asymmetry{outOfBytes, true}
 		}
 		return nil
 	}

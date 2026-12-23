@@ -90,7 +90,7 @@ type Options struct {
 	Symmetry        bool                // use Machine.Canonical for visited states
 	Schedule        string              // run only these choices; a value machine then ignores search strategy and budgets
 	Exhaustive      bool                // disable state merging
-	MaxBytes        int64               // estimated retained snapshot bytes, zero for no limit
+	MaxBytes        int64               // limit for what StorageBytes reports, zero for no limit
 	MaxRuns         int                 // maximum paths to try, zero for no limit
 	MaxSteps        int                 // maximum steps per path, default 1000
 	Trace           func(path []Choice) // called after each path
