@@ -1376,8 +1376,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 		return false
 	case "sync.WaitGroup.Add":
 		v.add(a[0], a[1])
-	case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+	case "sync.WaitGroup.Done":
 		v.release(name, a[0])
+	case "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
+		v.release(name, a[0])
+		invisibly = true // see drop
 	case "sync.WaitGroup.Wait":
 		if v.guard(a[0], "WaitGroup.Wait", groupWait) {
 			return true
@@ -1443,6 +1446,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 	case "sync.Mutex.Unlock":
 		v.unlock(a[0])
+		invisibly = true // see drop
 	case "sync.NewCond":
 		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
 		v.Store(cond, a[0])
