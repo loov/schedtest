@@ -692,7 +692,12 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace, checked
 		}
 		return path[d].s.checkError()
 	}
-	m.Terminal = func(d ModelState) error { return path[d].s.terminal() }
+	m.Terminal = func(d ModelState) error {
+		// Deadlock checks read shared pages and interned sets of held locks.
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return path[d].s.terminal()
+	}
 	m.storage = func() (int64, int64, int64) {
 		p.mu.Lock()
 		defer p.mu.Unlock()
