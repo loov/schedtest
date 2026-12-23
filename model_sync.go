@@ -4,7 +4,8 @@ import "slices"
 
 // Negative variant counts mark operations whose readiness depends on the
 // current state. Guards keep the object's address in the mutex slot.
-// Channel operations read their operands from the parked frame instead.
+// Channel operations read their operands from the parked frame instead. An
+// actor that has delivered or a later one runs its instruction from the start.
 const (
 	readLock = -1 - iota
 	writeLock
@@ -13,6 +14,8 @@ const (
 	communication
 	delivered
 	writerArrived
+	directiveLock
+	directiveRLock
 )
 
 // ready checks whether the actor's pending synchronization operation can
@@ -28,6 +31,8 @@ func (s *image) ready(t *thread) bool {
 	switch t.variants {
 	case readLock:
 		return state >= 0 && !s.writerParked(t.mutex)
+	case directiveRLock:
+		return state >= 0
 	case onceDo:
 		return state != 1
 	case writerArrived:
@@ -89,6 +94,125 @@ func (v *Executor) guard(addr int64, name string, guard int) bool {
 	v.Load(addr)
 	v.acted = guard == groupWait
 	return false
+}
+
+// restart is the actor at the start of a directive that may take a lock.
+type restart struct {
+	frame       frame
+	regs, stack []int64
+}
+
+// saveRestart keeps the actor for waitLock. The directive runs in the top frame
+// and above it, so the frames below stay as they are.
+func (v *Executor) saveRestart() {
+	v.restart = nil
+	if f := v.t.top(); !v.setup && !v.probe && f.ops[f.pc].use&mayLock != 0 {
+		v.restart = &restart{*f, slices.Clone(f.regs), slices.Clone(v.t.stack)}
+	}
+}
+
+// waitLock runs a Lock or RLock in a directive. It takes nothing, so it only
+// has to see what the lock guards whole. If another actor holds the lock, the
+// actor goes back to the start of the directive and parks there until the lock
+// is free, and waitLock reports true. All that the directive read counts for
+// partial order. What it allocated is garbage.
+//
+// The directive ignores a lock that its actor holds in any mode. Nobody else
+// can write what the lock guards then. It does not wait for a queued writer
+// either, which has changed nothing yet.
+func (v *Executor) waitLock(addr int64, mode int) bool {
+	if v.setup {
+		return false // no actor runs yet
+	}
+	if own := v.ownLocks(); slices.Contains(own, addr) || slices.Contains(own, -addr) {
+		return false
+	}
+	v.Load(addr)
+	if v.ready(&thread{mutex: addr, variants: mode}) {
+		// The program would release the lock again, which is an act.
+		v.act()
+		return false
+	}
+	if v.probe {
+		return true // Can reports false, as for a lock of the program
+	}
+	r, t := v.restart, v.t
+	if r == nil {
+		panic(limitation("internal error: unexpected lock in a contract"))
+	}
+	t.frames = t.frames[:v.contractDepth]
+	f := t.top()
+	regs := f.regs
+	*f = r.frame
+	f.regs = regs
+	copy(regs, r.regs)
+	t.stack = append(t.stack[:0], r.stack...)
+	v.endContract(true)
+	t.gate, t.variants, t.mutex = "contract lock", mode, addr
+	return true
+}
+
+// inDirective reports whether the actor waits for a lock in a directive.
+func (t *thread) inDirective() bool { return t.variants <= directiveLock }
+
+// blockedByDirectives reports which actors wait in a directive or only for
+// actors that do, directly or through others.
+func (s *image) blockedByDirectives() []bool {
+	caused := make([]bool, len(s.actors))
+	for changed := true; changed; {
+		changed = false
+		for i := range s.actors {
+			t := &s.actors[i]
+			if caused[i] || len(t.frames) == 0 {
+				continue
+			}
+			blockers := s.blockers(t)
+			caused[i] = t.inDirective() || len(blockers) > 0 && !slices.ContainsFunc(blockers, func(j int) bool { return !caused[j] })
+			changed = changed || caused[i]
+		}
+	}
+	return caused
+}
+
+// blockers returns the actors that have to go on before t gets the lock that it
+// waits for. It returns none if t waits for something else, or for a read lock
+// that no running actor holds, which stays taken.
+func (s *image) blockers(t *thread) (ids []int) {
+	if t.mutex == 0 || t.waiting() {
+		return nil
+	}
+	readers := s.load(t.mutex)
+	queued, shared := t.variants == readLock && readers >= 0, false
+	for i := range s.actors {
+		other := &s.actors[i]
+		held := s.heldBy(other)
+		for _, entry := range held {
+			if entry == -t.mutex {
+				readers, shared = readers-1, true
+			}
+		}
+		switch {
+		case queued:
+			// Only a writer in the queue stops a reader then.
+			if other.variants == writeLock && other.mutex == t.mutex {
+				ids = append(ids, i)
+			}
+		case slices.Contains(held, t.mutex) || slices.Contains(held, -t.mutex):
+			ids = append(ids, i)
+		}
+	}
+	if shared && !queued && readers > 0 {
+		return nil
+	}
+	return ids
+}
+
+// holder returns an actor that holds the lock at addr, or -1.
+func (s *image) holder(addr int64) int {
+	return slices.IndexFunc(s.actors, func(t thread) bool {
+		held := s.heldBy(&t)
+		return slices.Contains(held, addr) || slices.Contains(held, -addr)
+	})
 }
 
 // writerParked reports whether a writer queues for the RWMutex at addr.

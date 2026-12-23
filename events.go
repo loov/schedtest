@@ -66,8 +66,11 @@ func contractFailure(message string) bool {
 			return true
 		}
 	}
-	return false
+	return strings.HasPrefix(message, directiveWait)
 }
+
+// directiveWait starts the violation of a directive that waits forever.
+const directiveWait = "contract blocked at "
 
 // Error reports the invariant or contract that failed, at its location
 // when the violation starts with one.

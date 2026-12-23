@@ -10,13 +10,9 @@ import (
 
 // directiveParks reports whether the directive that begin starts may run an
 // operation at which the program itself would let other actors run first. The
-// directive runs as a whole, so it needs the gap before it, see gap.
-//
-// A directive that may take a lock never gets one. The program would wait for
-// the lock there, but a contract does not. Without the gap it runs before
-// another actor can take the lock that this one just released, and with it a
-// correct program could fail on what that actor has half changed.
-func (p *program) directiveParks(begin ssa.CallInstruction) bool {
+// directive runs as a whole, so it needs the gap before it, see gap. locks
+// reports whether it may take a lock, see waitLock.
+func (p *program) directiveParks(begin ssa.CallInstruction) (parks, locks bool) {
 	block := begin.Block()
 	// A snapshot goes on with the next instruction, and any other directive
 	// with the first arm of a branch.
@@ -25,9 +21,8 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 		block = block.Succs[0]
 		first = block.Instrs
 	} else if intrinsic(begin.Common().StaticCallee()) == "contract.begin" {
-		return true
+		return true, false
 	}
-	parks, locks := false, false
 	seen := map[*ssa.BasicBlock]bool{}
 	var run func([]ssa.Instruction, []*ssa.BasicBlock)
 	visit := func(blocks []*ssa.BasicBlock) {
@@ -61,7 +56,7 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 					run(afterDirective(c))
 					return
 				case name == "sync.Mutex.Lock", name == "sync.RWMutex.Lock", name == "sync.RWMutex.RLock":
-					locks = true
+					parks, locks = true, true
 				case p.errorModels[name] != nil:
 					call(p.errorModels[name])
 				case name == "":
@@ -74,7 +69,27 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 		visit(next)
 	}
 	run(first, block.Succs)
-	return parks && !locks
+	return parks, locks
+}
+
+// directivesLock reports whether a directive of the program may take a lock.
+func (p *program) directivesLock() bool {
+	for _, fn := range p.functions {
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				if c, ok := ins.(*ssa.Call); ok && startsDirective(operationName(&c.Call)) {
+					if _, locks := p.directiveParks(c); locks {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
+func startsDirective(name string) bool {
+	return name == "contract.begin" || name == "contract.snapshotBegin"
 }
 
 // afterDirective returns the code that runs when begin is in the code of
@@ -140,14 +155,22 @@ func (p *program) memoryParks(ins ssa.Instruction) bool {
 // targets returns the functions of the program and the modeled ones that c can
 // call. Without a static callee, these are all the ones that fit.
 func (p *program) targets(c *ssa.CallCommon) []*ssa.Function {
+	fns := p.callees(c)
+	for i, fn := range fns {
+		if impl := p.replacements[fn]; impl != nil {
+			fns[i] = impl
+		}
+	}
+	return fns
+}
+
+// callees is targets before ModelConfig.Replace.
+func (p *program) callees(c *ssa.CallCommon) []*ssa.Function {
 	var fns []*ssa.Function
 	if _, ok := c.Value.(*ssa.Builtin); ok {
 		return nil
 	}
 	if fn := c.StaticCallee(); fn != nil {
-		if impl := p.replacements[fn]; impl != nil {
-			fn = impl
-		}
 		return []*ssa.Function{fn}
 	}
 	if c.IsInvoke() {
