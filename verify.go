@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"time"
 )
 
 // verify compares a finite value search with exhaustive execution.
@@ -90,6 +91,11 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		if err != nil {
 			return fmt.Errorf("schedtest: %s failed but exhaustive search passed: %w", name, err)
 		}
+		if opts.Symmetry && m.model == nil {
+			if err := m.verifyKeys(full.reached); err != nil {
+				return err
+			}
+		}
 		var exchange map[Snapshot]Snapshot
 		if opts.Symmetry && len(m.exchange) > 0 {
 			exchange, err = m.verifyExchange()
@@ -143,6 +149,53 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		}
 	}
 	return result, failure
+}
+
+// verifyKeys checks the successor sets of hand-written and generated
+// keys before comparing the reduced graph through those same keys.
+func (m Machine[S]) verifyKeys(states map[S]bool) error {
+	type behavior struct {
+		next  map[S]bool
+		delay time.Duration
+	}
+	first := map[S]behavior{}
+	check := func(s S) error {
+		var b behavior
+		b.next = map[S]bool{}
+		followed := map[S]bool{}
+		for _, a := range m.offers(s) {
+			c := a.choice
+			if c.Actor < 0 {
+				b.delay = c.Delay
+			}
+			keep := c.Actor < 0 || m.Representative == nil || m.Representative(s, c.Actor)
+			for c.Variant = range a.count {
+				key := m.Canonical(m.Resume(s, c))
+				b.next[key] = true
+				if keep {
+					followed[key] = true
+				}
+			}
+		}
+		if len(m.exchange) == 0 && !maps.Equal(b.next, followed) {
+			return fmt.Errorf("schedtest: Representative omits a successor")
+		}
+		key := m.Canonical(s)
+		if prev, ok := first[key]; ok && (prev.delay != b.delay || !maps.Equal(prev.next, b.next)) {
+			return fmt.Errorf("schedtest: states with one canonical key have different successors or delays")
+		}
+		first[key] = b
+		return nil
+	}
+	if err := check(m.Initial); err != nil {
+		return err
+	}
+	for s := range states {
+		if err := check(s); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fails reports whether the path of a reduction's failure fails the same

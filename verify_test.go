@@ -522,3 +522,41 @@ func TestVerifyKeyPanic(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+// Both branches have the same terminal state, but the second takes a detour.
+func TestVerifyKeySuccessors(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s == 0 {
+				return "pick", 2
+			}
+			if s == 4 {
+				return "", 0
+			}
+			return "step", 1
+		},
+		Resume: func(s int, c Choice) int {
+			switch s {
+			case 0:
+				return c.Variant + 1
+			case 2:
+				return 3
+			}
+			return 4
+		},
+		Canonical: func(s int) int {
+			if s == 2 {
+				return 1
+			}
+			if s == 3 {
+				return 4
+			}
+			return s
+		},
+	}
+	for _, opts := range []Options{{Verify: true}, {Verify: true, Symmetry: true}} {
+		if st, err := m.Explore(opts); err == nil || st.Complete {
+			t.Errorf("%+v %v", st, err)
+		}
+	}
+}
