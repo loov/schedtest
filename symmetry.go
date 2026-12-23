@@ -364,6 +364,8 @@ func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, maxByt
 	return x.keys(visits)
 }
 
+var errSwapDone = errors.New("swap sample complete")
+
 // swap follows pairs of states that differ in the places of the actors left and
 // left+1 until only the given number of steps is left.
 func (x *symmetrySample[S]) swap(left, until, visits int) error {
@@ -378,12 +380,16 @@ func (x *symmetrySample[S]) swap(left, until, visits int) error {
 			if p.a == p.b && c.Actor == left+1 {
 				return nil // the step of left led to the same pair
 			}
+			both := p.a != p.b || c != d
+			if x.steps <= until || both && x.steps == until+1 {
+				return errSwapDone
+			}
 			a, err := x.resume(p.a, c)
 			if err != nil {
 				return err
 			}
 			b := a
-			if p.a != p.b || c != d {
+			if both {
 				if b, err = x.resume(p.b, d); err != nil {
 					return err
 				}
@@ -406,6 +412,9 @@ func (x *symmetrySample[S]) swap(left, until, visits int) error {
 			}
 			return nil
 		})
+		if err == errSwapDone {
+			return nil
+		}
 		if err != nil {
 			return err
 		}
@@ -434,6 +443,9 @@ func (x *symmetrySample[S]) keys(visits int) error {
 			c := a.choice
 			follow := c.Actor < 0 || x.Representative == nil || x.Representative(s, c.Actor)
 			for c.Variant = range a.count {
+				if x.steps == 0 {
+					return nil
+				}
 				next, err := x.resume(s, c)
 				if err != nil {
 					return err
