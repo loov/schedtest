@@ -31,15 +31,17 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 		return nil, fmt.Errorf("schedtest: expected a reference step and up to 64 calls")
 	}
 	var before [64]uint64
-	for i, a := range history {
-		if !reflect.ValueOf(&a.Output).Elem().Comparable() {
+	checkOutput := statekey.NeedsCheck(reflect.TypeFor[Output]())
+	for i := range history {
+		a := &history[i]
+		if checkOutput && !statekey.Comparable(a.Output) {
 			return nil, fmt.Errorf("schedtest: output of operation %d must be comparable", i)
 		}
 		if a.Start >= a.End {
 			return nil, fmt.Errorf("schedtest: invalid interval for operation %d", i)
 		}
-		for j, b := range history {
-			if b.End <= a.Start {
+		for j := range history {
+			if history[j].End <= a.Start {
 				before[i] |= 1 << j
 			}
 		}
@@ -59,7 +61,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 	var stuck key
 	var visit func(Reference, uint64) (bool, error)
 	visit = func(s Reference, pending uint64) (bool, error) {
-		if check && !reflect.ValueOf(&s).Elem().Comparable() {
+		if check && !statekey.Comparable(s) {
 			return false, errReferenceState
 		}
 		if pending == 0 {
@@ -78,7 +80,7 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 				continue
 			}
 			next, out := step(s, history[i].Input)
-			if !reflect.ValueOf(&out).Elem().Comparable() {
+			if checkOutput && !statekey.Comparable(out) {
 				return false, fmt.Errorf("schedtest: reference output for operation %d must be comparable", i)
 			}
 			if out != history[i].Output {

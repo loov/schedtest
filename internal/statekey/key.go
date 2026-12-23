@@ -29,6 +29,11 @@ func UnequalField(t reflect.Type) reflect.Type {
 	return nil
 }
 
+// Comparable reports whether x can be compared, including a nil interface.
+func Comparable(x any) bool {
+	return x == nil || reflect.ValueOf(x).Comparable()
+}
+
 // Signs distinguishes otherwise equal keys by the signs of their zeroes.
 func Signs(x any) string {
 	var signs []byte

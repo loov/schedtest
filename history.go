@@ -121,7 +121,8 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 		state = p.states[len(p.states)-1]
 	}
 	check := statekey.NeedsCheck(reflect.TypeFor[S]())
-	if check && !reflect.ValueOf(&state).Elem().Comparable() {
+	checkOutput := statekey.NeedsCheck(reflect.TypeFor[O]())
+	if check && !statekey.Comparable(state) {
 		return errReferenceState
 	}
 	for i := len(p.states); i < len(p.calls); i++ {
@@ -131,8 +132,11 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 			return err
 		}
 		next, out := step(state, op.Input)
-		if check && !reflect.ValueOf(&next).Elem().Comparable() {
+		if check && !statekey.Comparable(next) {
 			return errReferenceState
+		}
+		if checkOutput && (!statekey.Comparable(out) || !statekey.Comparable(op.Output)) {
+			return fmt.Errorf("schedtest: output of operation %d must be comparable", i)
 		}
 		if out != op.Output {
 			return Violation("history is not linearizable")

@@ -132,7 +132,16 @@ func TestLinearizeSignedZero(t *testing.T) {
 }
 
 func TestLinearizeDynamicOutput(t *testing.T) {
+	var p linearPrefix[int, int, any]
+	p.calls = []Operation[int, any]{{1, 2, 1, nil}}
+	if err := p.check(0, 0, func(int, int) (int, any) { return 0, nil }); err != nil {
+		t.Fatal(err)
+	}
 	for _, bad := range []any{[]int{1}, struct{ X any }{map[int]int{}}} {
+		p.calls[0].Output = bad
+		if err := p.check(0, 0, func(int, int) (int, any) { return 0, bad }); err == nil {
+			t.Fatal("accepted incomparable result")
+		}
 		_, err := Linearize(0, []Operation[int, any]{{0, 1, 1, nil}}, func(int, int) (int, any) { return 0, bad })
 		if err == nil || !strings.Contains(err.Error(), "comparable") {
 			t.Error(err)
@@ -162,5 +171,23 @@ func TestLinearizeDynamicState(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// A static integer history needs space for the result, but no heap objects
+// per call just to check that its values can be compared.
+func TestLinearizeAllocations(t *testing.T) {
+	var ops [64]Operation[int, int]
+	for i := range ops {
+		ops[i] = Operation[int, int]{2*i + 1, 2*i + 2, i + 1, i}
+	}
+	step := func(old, x int) (int, int) { return x, old }
+	allocs := testing.AllocsPerRun(10, func() {
+		if _, err := Linearize(0, ops[:], step); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if allocs >= float64(len(ops)) {
+		t.Fatalf("%.0f allocations for %d integer calls", allocs, len(ops))
 	}
 }
