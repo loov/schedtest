@@ -1,6 +1,10 @@
 package schedtest
 
-import "slices"
+import (
+	"slices"
+
+	"golang.org/x/tools/go/ssa"
+)
 
 // Negative variant counts mark operations whose readiness depends on the
 // current state. Guards keep the object's address in the mutex slot.
@@ -250,31 +254,96 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 	return true
 }
 
-// release unlocks a reader or writer, or decrements a WaitGroup.
-func (v *Executor) release(name string, addr int64) {
+// unlockRW releases a read lock or the write lock of the RWMutex at addr.
+func (v *Executor) unlockRW(addr int64, write bool) {
 	notNil(addr)
-	if v.contract != 0 && name != "sync.WaitGroup.Done" {
+	if v.contract != 0 {
 		return
 	}
 	n := v.Load(addr)
-	switch name {
-	case "sync.RWMutex.Unlock":
+	if write {
 		if n != -1 {
 			panic("sync: Unlock of unlocked RWMutex")
 		}
 		v.Store(addr, 0)
 		v.drop(addr)
-	case "sync.RWMutex.RUnlock":
-		if n <= 0 {
-			panic("sync: RUnlock of unlocked RWMutex")
-		}
-		v.Store(addr, n-1)
-		v.drop(-addr)
-	case "sync.WaitGroup.Done":
-		v.add(addr, -1)
-	default:
-		panic(limitation("unsupported release " + name))
+		return
 	}
+	if n <= 0 {
+		panic("sync: RUnlock of unlocked RWMutex")
+	}
+	v.Store(addr, n-1)
+	v.drop(-addr)
+}
+
+func (v *Executor) writeLock(a words) bool {
+	if notNil(a[0]); v.contract != 0 {
+		return v.waitLock(a[0], directiveLock)
+	}
+	if v.guard(a[0], "RWMutex.Lock", writeLock) {
+		return true
+	}
+	v.Store(a[0], -1)
+	v.hold(a[0])
+	return false
+}
+
+func (v *Executor) readLock(a words) bool {
+	if notNil(a[0]); v.contract != 0 {
+		return v.waitLock(a[0], directiveRLock)
+	}
+	if v.guard(a[0], "RWMutex.RLock", readLock) {
+		return true
+	}
+	v.Store(a[0], v.Load(a[0])+1)
+	v.hold(-a[0])
+	return false
+}
+
+// tryMutex takes the mutex at addr if it is free.
+func (v *Executor) tryMutex(addr int64) bool {
+	if v.Load(addr) != 0 {
+		return false
+	}
+	if v.contract == 0 {
+		v.Store(addr, 1)
+		v.note("lock", addr)
+		v.holdTried(addr)
+	}
+	return true
+}
+
+// once runs Once.Do. The word is 1 while the function runs and 2 after it, see
+// pop and unwind.
+func (v *Executor) once(_ *ssa.CallCommon, a words) (int64, outcome) {
+	if v.contract != 0 && v.Load(a[0]) == 2 {
+		return 0, finished
+	}
+	if v.guard(a[0], "Once.Do", onceDo) {
+		return 0, stopped
+	}
+	if v.Load(a[0]) != 0 {
+		return 0, finished
+	}
+	if a[1] == 0 {
+		// Do counts the call of a nil function as done.
+		v.act()
+		v.Store(a[0], 2)
+		panic(nilDereference)
+	}
+	v.Store(a[0], 1)
+	v.invoke(a[1])
+	return 0, entered
+}
+
+func (v *Executor) groupGo(_ *ssa.CallCommon, a words) (int64, outcome) {
+	v.add(a[0], 1)
+	if a[1] == 0 {
+		v.goBuiltin(a[0])
+	} else {
+		v.spawn(a[1], nil, a[0])
+	}
+	return 0, spawned
 }
 
 // add applies a WaitGroup delta and rejects a negative counter. It does

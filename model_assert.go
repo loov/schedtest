@@ -32,17 +32,6 @@ func (v *Executor) handle(t types.Type) int64 {
 	return addr
 }
 
-// assertion reports whether a call can fail the current actor through
-// testing.T or Actor.
-func assertion(name string) bool {
-	switch name {
-	case "testing.common.Fatal", "testing.common.Fatalf", "testing.common.Error", "testing.common.Errorf",
-		"schedtest.Actor.Fatal", "schedtest.Actor.Fatalf":
-		return true
-	}
-	return false
-}
-
 // boxed tags an interface value for dispatch and for reading its dynamic
 // type.
 func (v *Executor) boxed(i *ssa.MakeInterface) int64 {

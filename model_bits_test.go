@@ -33,11 +33,11 @@ func TestBitFunctions(t *testing.T) {
 		for _, x := range fn.Call(in) {
 			want = append(want, x.Convert(reflect.TypeFor[int64]()).Int())
 		}
-		var a []int64
-		for _, x := range in {
-			a = append(a, x.Convert(reflect.TypeFor[int64]()).Int())
+		var a words
+		for i, x := range in {
+			a[i] = x.Convert(reflect.TypeFor[int64]()).Int()
 		}
-		got := []int64{v.bits("bits."+key.String(), a)}
+		got := []int64{bitFunctions["bits."+key.String()](&v, a)}
 		if len(want) == 2 {
 			got = v.values[got[0]]
 		}

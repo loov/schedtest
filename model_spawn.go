@@ -57,7 +57,7 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 		return
 	}
 	f := v.t.top()
-	if f.ops[f.pc].call != "" || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
+	if f.ops[f.pc].op != nil || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
 		v.goBuiltin(0)
 		return
 	}
@@ -86,14 +86,14 @@ func (v *Executor) runBuiltin() {
 	f := v.t.top()
 	c := f.code[f.pc].(ssa.CallInstruction).Common()
 	b, builtin := c.Value.(*ssa.Builtin)
-	switch name := intrinsic(c.StaticCallee()); {
+	switch op := f.ops[f.pc].op; {
 	case builtin:
 		v.builtin(b.Name(), c.Args)
-	case name == "sync.WaitGroup.Done":
-		v.release(name, v.eval(c.Args[0]))
-	case name == "sync.Mutex.Unlock":
+	case op.is("sync.WaitGroup.Done"):
+		v.add(notNil(v.eval(c.Args[0])), -1)
+	case op.is("sync.Mutex.Unlock"):
 		v.unlock(v.eval(c.Args[0]))
-	case name == "sync.WaitGroup.Go" && v.t.join != 0:
+	case op.is("sync.WaitGroup.Go") && v.t.join != 0:
 		// WaitGroup.Go started this goroutine with a nil function, which
 		// panics when it calls it. A go statement leaves join unset.
 		panic(nilDereference)

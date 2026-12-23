@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"cmp"
 	"math"
 	"slices"
 	"strings"
@@ -135,68 +134,39 @@ func subTime(t, u int64) int64 {
 	}
 }
 
-// clock implements time package calls against the scenario's logical clock.
-func (v *Executor) clock(name string, args []int64) int64 {
-	if v.tracking != nil {
-		switch name {
-		case "time.Now", "time.Since", "time.Until":
-			v.tracking.Read |= clockBit
-		case "time.AfterFunc", "time.Timer.Reset", "time.Timer.Stop", "time.Ticker.Reset", "time.Ticker.Stop":
-			v.tracking.Write |= clockBit
-		}
+// changeTimer runs Stop or Reset of a timer or ticker, with the duration d for
+// Reset, and reports whether it was still active.
+func (v *Executor) changeTimer(name string, handle, d int64) int64 {
+	if name == "time.Ticker.Reset" && d <= 0 {
+		panic(libraryPanic("non-positive interval for Ticker.Reset"))
 	}
-	switch name {
-	case "time.Now":
-		return timeAt(v.now)
-	case "time.Since":
-		return subTime(timeAt(v.now), args[0])
-	case "time.Until":
-		return subTime(args[0], timeAt(v.now))
-	case "time.Time.IsZero":
-		return boolWord(args[0] == 0)
-	case "time.After", "time.Tick", "time.NewTimer", "time.NewTicker":
-		return v.channelTimer(name, args[0])
-	case "time.AfterFunc":
-		if v.check {
-			panic("timer in " + v.readOnly())
+	tm := v.findTimer(handle)
+	if tm == nil {
+		kind, method, _ := strings.Cut(strings.TrimPrefix(name, "time."), ".")
+		if name == "time.Ticker.Stop" {
+			// Go tolerates this one.
+			return 0
 		}
-		return v.newTimer(timer{callback: cmp.Or(args[1], nilFunc), due: v.deadline(args[0])})
-	case "time.Timer.Stop", "time.Timer.Reset", "time.Ticker.Stop", "time.Ticker.Reset":
-		if v.check {
-			panic("timer in " + v.readOnly())
-		}
-		if name == "time.Ticker.Reset" && args[1] <= 0 {
-			panic(libraryPanic("non-positive interval for Ticker.Reset"))
-		}
-		tm := v.findTimer(args[0])
-		if tm == nil {
-			kind, method, _ := strings.Cut(strings.TrimPrefix(name, "time."), ".")
-			if name == "time.Ticker.Stop" {
-				// Go tolerates this one.
-				return 0
-			}
-			panic(libraryPanic("time: " + method + " called on uninitialized " + kind))
-		}
-		active := tm.due != 0
-		// Stop and Reset discard an undelivered value.
-		if tm.callback == 0 {
-			ch := v.Load(tm.handle)
-			if v.Load(ch+2) != 0 {
-				active = true
-			}
-			v.Store(ch+2, 0)
-			v.Store(ch+3, 0)
-		}
-		tm.due = 0
-		if name == "time.Ticker.Reset" {
-			tm.period = args[1]
-		}
-		if name == "time.Timer.Reset" || name == "time.Ticker.Reset" {
-			tm.due = v.deadline(args[1])
-		}
-		return boolWord(active)
+		panic(libraryPanic("time: " + method + " called on uninitialized " + kind))
 	}
-	panic(limitation("unsupported call " + name))
+	active := tm.due != 0
+	// Stop and Reset discard an undelivered value.
+	if tm.callback == 0 {
+		ch := v.Load(tm.handle)
+		if v.Load(ch+2) != 0 {
+			active = true
+		}
+		v.Store(ch+2, 0)
+		v.Store(ch+3, 0)
+	}
+	tm.due = 0
+	if name == "time.Ticker.Reset" {
+		tm.period = d
+	}
+	if name == "time.Timer.Reset" || name == "time.Ticker.Reset" {
+		tm.due = v.deadline(d)
+	}
+	return boolWord(active)
 }
 
 // delay returns the wait until the next relevant clock event, or zero if none
@@ -399,8 +369,7 @@ func (p *program) nativeStep(state ModelState, id int) (string, bool) {
 		return "", false
 	}
 	f := t.top()
-	switch f.ops[f.pc].call {
-	case "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed":
+	if f.ops[f.pc].op.chooses() {
 		return t.gate, true
 	}
 	return "", false

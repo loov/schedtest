@@ -7,10 +7,8 @@ import (
 	"strings"
 )
 
-// stringFunc runs a strings function on register words, where strings are
-// text IDs. The arguments are an array value, so the caller's argument
-// buffer does not escape through the table.
-type stringFunc func(v *Executor, a [4]int64) int64
+// wordFunc computes a register word from the operands, without waiting.
+type wordFunc func(v *Executor, a words) int64
 
 // maxText bounds the strings that the host builds for a program, which
 // could otherwise use up its memory. str checks every result. An operation
@@ -33,7 +31,7 @@ func checkText(what string, n int64) {
 }
 
 // replace runs strings.Replace after checking the length of its result.
-func replace(v *Executor, what string, a [4]int64, n int) int64 {
+func replace(v *Executor, what string, a words, n int) int64 {
 	s, old, next := v.text[a[0]], v.text[a[1]], v.text[a[2]]
 	m := int64(strings.Count(s, old))
 	if n >= 0 && int64(n) < m {
@@ -43,8 +41,8 @@ func replace(v *Executor, what string, a [4]int64, n int) int64 {
 	return v.str(strings.Replace(s, old, next, n))
 }
 
-// These strings functions are pure and run on the host.
-var stringFunctions = map[string]stringFunc{
+// These strings functions are pure and run on the host. Strings are text IDs.
+var stringFunctions = map[string]wordFunc{
 	"strings.Contains":    textPredicate(strings.Contains),
 	"strings.HasPrefix":   textPredicate(strings.HasPrefix),
 	"strings.HasSuffix":   textPredicate(strings.HasSuffix),
@@ -63,13 +61,13 @@ var stringFunctions = map[string]stringFunc{
 	"strings.TrimRight":   textJoin(strings.TrimRight),
 	"strings.TrimPrefix":  textJoin(strings.TrimPrefix),
 	"strings.TrimSuffix":  textJoin(strings.TrimSuffix),
-	"strings.ReplaceAll": func(v *Executor, a [4]int64) int64 {
+	"strings.ReplaceAll": func(v *Executor, a words) int64 {
 		return replace(v, "strings.ReplaceAll", a, -1)
 	},
-	"strings.Replace": func(v *Executor, a [4]int64) int64 {
+	"strings.Replace": func(v *Executor, a words) int64 {
 		return replace(v, "strings.Replace", a, int(a[3]))
 	},
-	"strings.Repeat": func(v *Executor, a [4]int64) int64 {
+	"strings.Repeat": func(v *Executor, a words) int64 {
 		if a[1] < 0 {
 			panic(libraryPanic("strings: negative Repeat count"))
 		}
@@ -80,16 +78,16 @@ var stringFunctions = map[string]stringFunc{
 		}
 		return v.str(strings.Repeat(v.text[a[0]], int(a[1])))
 	},
-	"strings.IndexByte": func(v *Executor, a [4]int64) int64 {
+	"strings.IndexByte": func(v *Executor, a words) int64 {
 		return int64(strings.IndexByte(v.text[a[0]], byte(a[1])))
 	},
-	"strings.Cut": func(v *Executor, a [4]int64) int64 {
+	"strings.Cut": func(v *Executor, a words) int64 {
 		before, after, found := strings.Cut(v.text[a[0]], v.text[a[1]])
 		return v.pack(v.str(before), v.str(after), boolWord(found))
 	},
 	"strings.CutPrefix": textCut(strings.CutPrefix),
 	"strings.CutSuffix": textCut(strings.CutSuffix),
-	"strings.Join": func(v *Executor, a [4]int64) int64 {
+	"strings.Join": func(v *Executor, a words) int64 {
 		var parts []string
 		n := int64(0)
 		if a[0] != 0 {
@@ -103,17 +101,17 @@ var stringFunctions = map[string]stringFunc{
 		checkText("strings.Join", n-int64(len(v.text[a[1]])))
 		return v.str(strings.Join(parts, v.text[a[1]]))
 	},
-	"strings.Split": func(v *Executor, a [4]int64) int64 {
+	"strings.Split": func(v *Executor, a words) int64 {
 		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], maxWords+1))
 	},
-	"strings.SplitN": func(v *Executor, a [4]int64) int64 {
+	"strings.SplitN": func(v *Executor, a words) int64 {
 		n := int(a[2])
 		if n < 0 || n > maxWords {
 			n = maxWords + 1
 		}
 		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], n))
 	},
-	"strings.Fields": func(v *Executor, a [4]int64) int64 {
+	"strings.Fields": func(v *Executor, a words) int64 {
 		var parts []string
 		for part := range strings.FieldsSeq(v.text[a[0]]) {
 			if parts = append(parts, part); len(parts) > maxWords {
@@ -135,24 +133,24 @@ func (v *Executor) texts(parts []string) int64 {
 	return v.pack(base, n, n)
 }
 
-func textPredicate(f func(string, string) bool) stringFunc {
-	return func(v *Executor, a [4]int64) int64 { return boolWord(f(v.text[a[0]], v.text[a[1]])) }
+func textPredicate(f func(string, string) bool) wordFunc {
+	return func(v *Executor, a words) int64 { return boolWord(f(v.text[a[0]], v.text[a[1]])) }
 }
 
-func textIndex(f func(string, string) int) stringFunc {
-	return func(v *Executor, a [4]int64) int64 { return int64(f(v.text[a[0]], v.text[a[1]])) }
+func textIndex(f func(string, string) int) wordFunc {
+	return func(v *Executor, a words) int64 { return int64(f(v.text[a[0]], v.text[a[1]])) }
 }
 
-func textMap(f func(string) string) stringFunc {
-	return func(v *Executor, a [4]int64) int64 { return v.str(f(v.text[a[0]])) }
+func textMap(f func(string) string) wordFunc {
+	return func(v *Executor, a words) int64 { return v.str(f(v.text[a[0]])) }
 }
 
-func textJoin(f func(string, string) string) stringFunc {
-	return func(v *Executor, a [4]int64) int64 { return v.str(f(v.text[a[0]], v.text[a[1]])) }
+func textJoin(f func(string, string) string) wordFunc {
+	return func(v *Executor, a words) int64 { return v.str(f(v.text[a[0]], v.text[a[1]])) }
 }
 
-func textCut(f func(string, string) (string, bool)) stringFunc {
-	return func(v *Executor, a [4]int64) int64 {
+func textCut(f func(string, string) (string, bool)) wordFunc {
+	return func(v *Executor, a words) int64 {
 		rest, found := f(v.text[a[0]], v.text[a[1]])
 		return v.pack(v.str(rest), boolWord(found))
 	}

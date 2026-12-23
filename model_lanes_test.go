@@ -46,20 +46,20 @@ func TestLaneWaitAddress(t *testing.T) {
 func TestLaneSuspends(t *testing.T) {
 	c := &laneScan{image: &image{program: &program{}}}
 	inside := 0
-	for name, flags := range intrinsics {
-		if !c.suspends(&ssa.Call{}, name) {
-			if inside++; flags&invisible == 0 || flags&(gapBefore|gapCount) != 0 {
+	for name, op := range intrinsics {
+		if !c.suspends(&ssa.Call{}, op) {
+			if inside++; !op.has(invisible) || op.has(gapBefore|gapCount) {
 				t.Errorf("the scan lets no other actor run at %s", name)
 			}
 		}
 	}
-	if !c.suspends(&ssa.Go{}, "") {
+	if !c.suspends(&ssa.Go{}, nil) {
 		t.Error("the scan lets no other actor run at a go statement")
 	}
 	// With SharedMemory the interpreter stops at whatever touches the heap.
 	shared := &laneScan{image: &image{program: &program{analysis: analysis{sharedMemory: true}}}}
 	for _, ins := range []ssa.Instruction{&ssa.Store{}, &ssa.UnOp{Op: token.MUL}, &ssa.MapUpdate{}, &ssa.Next{}} {
-		if c.suspends(ins, "") || !shared.suspends(ins, "") {
+		if c.suspends(ins, nil) || !shared.suspends(ins, nil) {
 			t.Errorf("%T: a step can end there only with SharedMemory", ins)
 		}
 	}
@@ -108,7 +108,7 @@ func TestTotal(t *testing.T) {
 		}
 	}
 	for name := range bitFunctions {
-		check(name, func(a [4]int64) { bitFunctions[name](&v, [3]int64(a[:3])) })
+		check(name, func(a [4]int64) { bitFunctions[name](&v, a) })
 	}
 	if found == 0 {
 		t.Error("nothing panics")

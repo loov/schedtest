@@ -114,7 +114,7 @@ func sentinelText(g *ssa.Global) (string, bool) {
 		for _, b := range init.Blocks {
 			for _, ins := range b.Instrs {
 				if st, ok := ins.(*ssa.Store); ok && st.Addr == g {
-					if c, ok := st.Val.(*ssa.Call); ok && intrinsic(c.Call.StaticCallee()) == "errors.New" {
+					if c, ok := st.Val.(*ssa.Call); ok && intrinsicOf(c.Call.StaticCallee()).is("errors.New") {
 						if str, ok := c.Call.Args[0].(*ssa.Const); ok {
 							return constant.StringVal(str.Value), true
 						}

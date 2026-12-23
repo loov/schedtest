@@ -20,7 +20,7 @@ func (p *program) directiveParks(begin ssa.CallInstruction) (parks, locks bool) 
 	if branch, ok := block.Instrs[len(block.Instrs)-1].(*ssa.If); ok && branch.Cond == begin.Value() {
 		block = block.Succs[0]
 		first = block.Instrs
-	} else if intrinsic(begin.Common().StaticCallee()) == "contract.begin" {
+	} else if intrinsicOf(begin.Common().StaticCallee()).is("contract.begin") {
 		return true, false
 	}
 	seen := map[*ssa.BasicBlock]bool{}
@@ -48,20 +48,20 @@ func (p *program) directiveParks(begin ssa.CallInstruction) (parks, locks bool) 
 				continue
 			}
 			for _, fn := range p.targets(c.Common()) {
-				switch name := intrinsic(fn); {
-				case name == "contract.check", name == "contract.end", name == "contract.snapshotEnd":
+				switch op := intrinsicOf(fn); {
+				case op == nil:
+					call(fn)
+				case op.is("contract.check"), op.is("contract.end"), op.is("contract.snapshotEnd"):
 					return
-				case name == "contract.begin", name == "contract.snapshotBegin":
+				case op.startsDirective():
 					// A contract leaves out the ones in what it calls.
 					run(afterDirective(c))
 					return
-				case name == "sync.Mutex.Lock", name == "sync.RWMutex.Lock", name == "sync.RWMutex.RLock":
+				case op.is("sync.Mutex.Lock"), op.is("sync.RWMutex.Lock"), op.is("sync.RWMutex.RLock"):
 					parks, locks = true, true
-				case p.errorModels[name] != nil:
-					call(p.errorModels[name])
-				case name == "":
-					call(fn)
-				case intrinsicUses(name)&quiet == 0:
+				case p.errorModels[op.name] != nil:
+					call(p.errorModels[op.name])
+				case op.use&quiet == 0:
 					parks = true
 				}
 			}
@@ -77,7 +77,7 @@ func (p *program) directivesLock() bool {
 	for _, fn := range p.functions {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
-				if c, ok := ins.(*ssa.Call); ok && startsDirective(operationName(&c.Call)) {
+				if c, ok := ins.(*ssa.Call); ok && operationOf(&c.Call).startsDirective() {
 					if _, locks := p.directiveParks(c); locks {
 						return true
 					}
@@ -88,14 +88,10 @@ func (p *program) directivesLock() bool {
 	return false
 }
 
-func startsDirective(name string) bool {
-	return name == "contract.begin" || name == "contract.snapshotBegin"
-}
-
 // afterDirective returns the code that runs when begin is in the code of
 // another contract: the rest of a block and the blocks after it.
 func afterDirective(begin ssa.CallInstruction) ([]ssa.Instruction, []*ssa.BasicBlock) {
-	if intrinsic(begin.Common().StaticCallee()) == "contract.begin" {
+	if intrinsicOf(begin.Common().StaticCallee()).is("contract.begin") {
 		block := begin.Block()
 		branch, ok := block.Instrs[len(block.Instrs)-1].(*ssa.If)
 		if !ok || branch.Cond != begin.Value() {
@@ -106,7 +102,7 @@ func afterDirective(begin ssa.CallInstruction) ([]ssa.Instruction, []*ssa.BasicB
 	n := begin.Common().Args[0].(*ssa.Const).Int64()
 	for _, block := range begin.Parent().Blocks {
 		for i, ins := range block.Instrs {
-			if c, ok := ins.(*ssa.Call); ok && intrinsic(c.Call.StaticCallee()) == "contract.snapshotEnd" && c.Call.Args[0].(*ssa.Const).Int64() == n {
+			if c, ok := ins.(*ssa.Call); ok && intrinsicOf(c.Call.StaticCallee()).is("contract.snapshotEnd") && c.Call.Args[0].(*ssa.Const).Int64() == n {
 				return block.Instrs[i+1:], block.Succs
 			}
 		}

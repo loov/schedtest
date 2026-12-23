@@ -1,339 +1,15 @@
 package schedtest
 
 import (
-	"cmp"
 	"fmt"
 	"go/constant"
 	"go/types"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
 
-	"github.com/loov/schedtest/internal/contract"
 	"golang.org/x/tools/go/ssa"
 )
-
-// intrinsicUse records what a modeled call needs from analysis.
-type intrinsicUse uint32
-
-const (
-	needsBacking intrinsicUse = 1 << iota
-	needsGuard
-	needsTryLocks
-	needsContexts
-	needsClock
-	needsWaiters
-	needsProbes
-	needsPool
-	needsHolders
-	needsSyncState
-	deferrable
-	// registers marks a call that changes the scenario, which only setup
-	// can do.
-	registers
-	// invisible marks a call that no other actor can observe or influence
-	// through synchronization, or that calls act itself when one can. See
-	// gap for what depends on it.
-	invisible
-	// gapBefore marks a call that needs a gap before it, because running it
-	// together with an earlier act hides an order Go allows. The next two
-	// need one only at times, see split. Every other entry either parks by
-	// itself or has a reason in TestIntrinsicGaps to stay in the step. The
-	// start of a contract gets it from directiveParks.
-	gapBefore
-	gapUnlock
-	gapCount
-	// quiet marks a call that runs no code of the program and before which the
-	// program has no switch point, so that a directive needs none for it. See
-	// directiveParks, which follows those with a copy in errorModels.
-	quiet
-	// mayLock marks the start of a directive that may take a lock, see waitLock.
-	mayLock
-)
-
-// intrinsics lists the library and schedtest calls that Executor.call
-// runs itself, apart from the bits and atomic families, which have
-// their own tables. intrinsic returns no other names, so analysis
-// interprets or rejects every other call at load. TestIntrinsicTable
-// checks that call handles each entry.
-//
-// The first three are not library functions: the close builtin, a call of
-// a context's cancel function and a call of the function that
-// context.AfterFunc returns.
-var intrinsics = map[string]intrinsicUse{
-	"close":          gapBefore | invisible,
-	"context.cancel": gapBefore | invisible,
-	"context.stop":   gapBefore,
-
-	"runtime.Gosched":        invisible,
-	"runtime.Goexit":         invisible,
-	"contract.check":         invisible | quiet,
-	"contract.unwinding":     invisible | quiet,
-	"contract.begin":         invisible | quiet,
-	"contract.end":           invisible | quiet,
-	"contract.snapshotBegin": invisible | quiet,
-	"contract.snapshotEnd":   invisible | quiet,
-	"contract.Held":          needsHolders | invisible | quiet,
-	"contract.RHeld":         needsHolders | invisible | quiet,
-	"contract.MutexLocked":   invisible | needsTryLocks | quiet,
-	"contract.RWMutexLocked": invisible | needsTryLocks | quiet,
-	"contract.Readers":       invisible | needsTryLocks | quiet,
-	"contract.Count":         invisible | needsSyncState | quiet,
-	"contract.Done":          invisible | needsSyncState | quiet,
-	"contract.Waiters":       needsWaiters | invisible | needsSyncState | quiet,
-	"libmodel.yield":         0,
-	"libmodel.condJoin":      0,
-	"libmodel.condPark":      0,
-	"testing.common.Helper":  invisible | quiet,
-	"testing.common.Fatal":   invisible | quiet,
-	"testing.common.Fatalf":  invisible | quiet,
-	"testing.common.Error":   invisible | quiet,
-	"testing.common.Errorf":  invisible | quiet,
-	"schedtest.Actor.Fatal":  invisible,
-	"schedtest.Actor.Fatalf": invisible,
-
-	"sync.Pool.Put":              needsPool | needsBacking | invisible,
-	"sync.Pool.Get":              needsPool | needsBacking | invisible,
-	"schedtest.Scenario.Waiters": needsWaiters | quiet,
-	"schedtest.Scenario.Can":     needsProbes,
-
-	"sync.WaitGroup.Go":     needsGuard | gapBefore,
-	"sync.WaitGroup.Add":    needsGuard | invisible | gapCount,
-	"sync.WaitGroup.Done":   needsGuard | deferrable | invisible | gapCount,
-	"sync.WaitGroup.Wait":   needsGuard | invisible,
-	"sync.Once.Do":          needsGuard | invisible,
-	"sync.RWMutex.RLock":    needsGuard | invisible,
-	"sync.RWMutex.Lock":     needsGuard | invisible,
-	"sync.RWMutex.RUnlock":  needsGuard | deferrable | gapUnlock,
-	"sync.RWMutex.Unlock":   needsGuard | deferrable | gapUnlock,
-	"sync.RWMutex.TryLock":  needsGuard | needsTryLocks,
-	"sync.RWMutex.TryRLock": needsGuard | needsTryLocks,
-	"sync.Mutex.TryLock":    needsTryLocks,
-	"sync.Mutex.Lock":       deferrable | invisible,
-	"sync.Mutex.Unlock":     deferrable | gapUnlock,
-	"sync.NewCond":          invisible | quiet,
-	"sync.Cond.Wait":        invisible | gapBefore,
-	"sync.Cond.Broadcast":   gapBefore,
-	"sync.Cond.Signal":      0,
-
-	"syscall.Errno.Error":    needsBacking | invisible | quiet,
-	"slices.Grow":            needsBacking | invisible | quiet,
-	"slices.Contains":        invisible | quiet,
-	"strconv.Itoa":           invisible | quiet,
-	"strconv.FormatBool":     invisible | quiet,
-	"trace.IsEnabled":        needsBacking | invisible | quiet,
-	"trace.NewTask":          needsBacking | invisible | quiet,
-	"trace.End":              needsBacking | deferrable | invisible | quiet,
-	"errors.New":             needsBacking | invisible | quiet,
-	"errors.Join":            needsBacking | invisible | quiet,
-	"errors.Unwrap":          needsBacking | invisible,
-	"errors.Is":              needsBacking | invisible,
-	"errors.As":              needsBacking | invisible,
-	"libmodel.errorChildren": invisible | quiet,
-	"libmodel.assignError":   invisible | quiet,
-	"libmodel.sameError":     invisible | quiet,
-	"libmodel.hash":          invisible | quiet,
-	"libmodel.errorf":        needsBacking | invisible | quiet,
-	"fmt.Errorf":             needsBacking | invisible,
-	"fmt.Sprintf":            invisible,
-	"fmt.Sprint":             invisible | quiet,
-	"fmt.Sprintln":           invisible,
-
-	"context.Background":        needsBacking | needsGuard | needsContexts | invisible | quiet,
-	"context.TODO":              needsBacking | needsGuard | needsContexts | invisible | quiet,
-	"context.WithValue":         needsBacking | needsGuard | needsContexts | invisible | quiet,
-	"context.WithoutCancel":     needsBacking | needsGuard | needsContexts | invisible | quiet,
-	"context.AfterFunc":         needsBacking | needsGuard | needsContexts,
-	"context.Cause":             needsBacking | needsGuard | needsContexts | invisible | quiet,
-	"context.WithCancel":        needsBacking | needsGuard | needsContexts | invisible,
-	"context.WithCancelCause":   needsBacking | needsGuard | needsContexts | invisible,
-	"context.WithTimeout":       needsBacking | needsGuard | needsContexts | needsClock,
-	"context.WithTimeoutCause":  needsBacking | needsGuard | needsContexts | needsClock,
-	"context.WithDeadline":      needsBacking | needsGuard | needsContexts | needsClock,
-	"context.WithDeadlineCause": needsBacking | needsGuard | needsContexts | needsClock,
-
-	"time.NewTimer":     needsBacking | needsGuard | needsClock,
-	"time.After":        needsBacking | needsGuard | needsClock,
-	"time.NewTicker":    needsBacking | needsGuard | needsClock,
-	"time.Tick":         needsBacking | needsGuard | needsClock,
-	"time.Ticker.Reset": needsBacking | needsGuard | needsClock | gapBefore,
-	"time.Ticker.Stop":  needsBacking | needsGuard | needsClock | deferrable | gapBefore,
-	"time.Sleep":        needsClock | invisible,
-	"time.AfterFunc":    needsClock,
-	"time.Now":          quiet,
-	"time.Since":        quiet,
-	"time.Until":        quiet,
-	"time.Time.Before":  invisible | quiet,
-	"time.Time.After":   invisible | quiet,
-	"time.Time.Equal":   invisible | quiet,
-	"time.Time.Compare": invisible | quiet,
-	"time.Time.Sub":     invisible | quiet,
-	"time.Time.Add":     invisible | quiet,
-
-	"time.Duration.Nanoseconds":  invisible | quiet,
-	"time.Duration.Microseconds": invisible | quiet,
-	"time.Duration.Milliseconds": invisible | quiet,
-	"time.Time.IsZero":           invisible | quiet,
-	"time.Timer.Reset":           gapBefore,
-	"time.Timer.Stop":            deferrable | gapBefore,
-
-	"schedtest.InferLanes":          registers,
-	"schedtest.Scratch":             registers,
-	"schedtest.Lanes":               registers,
-	"schedtest.Transition":          registers,
-	"schedtest.Scenario.Go":         registers,
-	"schedtest.Scenario.Group":      registers,
-	"schedtest.Scenario.Invariant":  registers,
-	"schedtest.Scenario.Predicate":  registers,
-	"schedtest.Scenario.Cover":      registers,
-	"schedtest.Scenario.Eventually": registers,
-	"schedtest.Scenario.LeadsTo":    registers,
-	"schedtest.History.Begin":       gapBefore,
-	"schedtest.History.End":         0,
-	"schedtest.Actor.Index":         invisible | quiet,
-	"schedtest.Actor.Step":          invisible,
-	"schedtest.Actor.Choose":        invisible,
-	"schedtest.Actor.ChooseNamed":   invisible,
-}
-
-// intrinsic returns the model's operation name for a function that the
-// model executes itself, or an empty string.
-func intrinsic(fn *ssa.Function) string {
-	name := intrinsicName(fn)
-	if _, ok := intrinsics[name]; ok || strings.HasPrefix(name, "bits.") || strings.HasPrefix(name, "atomic.") || stringFunctions[name] != nil {
-		return name
-	}
-	return ""
-}
-
-// operationName is intrinsic for a call, and also names the operations that
-// have no function of their own. The stop function of context.AfterFunc is
-// known only when it runs, see stopFunc.
-func operationName(c *ssa.CallCommon) string {
-	if b, ok := c.Value.(*ssa.Builtin); ok && b.Name() == "close" {
-		return "close"
-	}
-	if cancelFunc(c.Value.Type()) {
-		return "context.cancel"
-	}
-	return intrinsic(c.StaticCallee())
-}
-
-// intrinsicUses returns the uses of an operation. The bits and strings
-// families only compute a result.
-func intrinsicUses(name string) intrinsicUse {
-	if strings.HasPrefix(name, "bits.") || stringFunctions[name] != nil {
-		return invisible | quiet
-	}
-	return intrinsics[name]
-}
-
-// intrinsicName spells a recognized Go function the way the model names
-// its operations, whether or not the model implements it.
-func intrinsicName(fn *ssa.Function) string {
-	if fn != nil {
-		base := fn
-		if orig := fn.Origin(); orig != nil {
-			base = orig
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "github.com/loov/schedtest" {
-			if recv := base.Signature.Recv(); recv != nil {
-				if ptr, ok := recv.Type().(*types.Pointer); ok && special(ptr.Elem()) == "github.com/loov/schedtest.History" {
-					return "schedtest.History." + base.Name()
-				}
-			} else {
-				switch base.Name() {
-				case "Lanes", "Scratch", "InferLanes", "Transition":
-					return "schedtest." + base.Name()
-				}
-			}
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Grow" {
-			return "slices.Grow"
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "slices" && base.Name() == "Contains" {
-			if t, ok := fn.Signature.Params().At(1).Type().Underlying().(*types.Basic); ok && t.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
-				return "slices.Contains"
-			}
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync/atomic" {
-			return atomicName(base)
-		}
-		if base.Pkg != nil && base.Pkg.Pkg.Path() == "sync" {
-			if name := counterName(fn); name != "" {
-				return name
-			}
-		}
-	}
-	// The lock state stubs are generic, and their instances have no
-	// package.
-	if fn != nil && fn.Signature.Recv() == nil {
-		base := fn
-		if orig := fn.Origin(); orig != nil {
-			base = orig
-		}
-		if op := contract.Operations[base.Name()]; op != "" {
-			return "contract." + op
-		}
-	}
-	if fn == nil || fn.Pkg == nil {
-		return ""
-	}
-	pkg := fn.Pkg.Pkg.Path()
-	if pkg == libModelPath {
-		switch fn.Name() {
-		case "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf", "hash":
-			return "libmodel." + fn.Name()
-		}
-	}
-	if pkg == "runtime/trace" {
-		switch fn.Name() {
-		case "IsEnabled", "NewTask":
-			return "trace." + fn.Name()
-		case "End":
-			if fn.Signature.Recv() != nil && strings.HasSuffix(fn.Signature.Recv().Type().String(), ".Task") {
-				return "trace.End"
-			}
-		}
-	}
-	if pkg == "syscall" && fn.Name() == "Error" && fn.Signature.Recv() != nil && special(fn.Signature.Recv().Type()) == "syscall.Errno" {
-		return "syscall.Errno.Error"
-	}
-	if pkg == "strings" && fn.Signature.Recv() == nil && stringFunctions["strings."+fn.Name()] != nil {
-		return pkg + "." + fn.Name()
-	}
-	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && (fn.Name() == "Errorf" || fn.Name() == "Sprintf" || fn.Name() == "Sprint" || fn.Name() == "Sprintln") {
-		return pkg + "." + fn.Name()
-	}
-	if pkg == "strconv" && (fn.Name() == "Itoa" || fn.Name() == "FormatBool") {
-		return pkg + "." + fn.Name()
-	}
-	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
-		return "bits." + fn.Name()
-	}
-	if pkg == "runtime" && (fn.Name() == "Gosched" || fn.Name() == "Goexit") {
-		return "runtime." + fn.Name()
-	}
-	if pkg != "context" && pkg != "testing" && pkg != "sync" && pkg != "time" && pkg != "github.com/loov/schedtest" {
-		return ""
-	}
-	if pkg == "github.com/loov/schedtest" {
-		pkg = "schedtest"
-	}
-	if recv := fn.Signature.Recv(); recv != nil {
-		t := recv.Type()
-		if ptr, ok := t.(*types.Pointer); ok {
-			t = ptr.Elem()
-		}
-		pkg += "." + t.(*types.Named).Obj().Name()
-	}
-	if strings.HasPrefix(pkg, "schedtest") && pkg != "schedtest.Scenario" && pkg != "schedtest.Actor" && pkg != "schedtest.History" {
-		return ""
-	}
-	return pkg + "." + fn.Name()
-}
 
 // osDeadlineExceeded is os.ErrDeadlineExceeded. Like the context errors it
 // has a fixed ID, so its Timeout methods and type need no lookup.
@@ -626,7 +302,7 @@ func (v *Executor) endContract(holds bool) {
 // its value. Only contracts can read the variable, and they are left out too.
 func (f *frame) skipSnapshot(n int64) {
 	for pc, ins := range f.code {
-		if c, ok := ins.(*ssa.Call); ok && f.ops[pc].call == "contract.snapshotEnd" && c.Call.Args[0].(*ssa.Const).Int64() == n {
+		if c, ok := ins.(*ssa.Call); ok && f.ops[pc].op.is("contract.snapshotEnd") && c.Call.Args[0].(*ssa.Const).Int64() == n {
 			f.pc = pc + 1
 			return
 		}
@@ -834,8 +510,8 @@ func (t *thread) waiting() bool {
 		return false
 	}
 	f := t.top()
-	call := f.ops[f.pc].call
-	return call == "sync.Cond.Wait" || call == "libmodel.condPark"
+	op := f.ops[f.pc].op
+	return op.is("sync.Cond.Wait") || op.is("libmodel.condPark")
 }
 
 // mustNotWait rejects a Cond.Wait of an actor that is on a wait list
@@ -868,628 +544,430 @@ func (v *Executor) wake(t *thread, addr int64) {
 func (v *Executor) call(i *ssa.Call) bool {
 	c := &i.Call
 	f := v.t.top()
-	invisibly := true
-	done := func(x int64) bool {
-		if !invisibly {
-			v.act()
+	site := &f.ops[f.pc]
+	op, use := site.op, site.use
+	if op == nil {
+		if b, ok := c.Value.(*ssa.Builtin); ok {
+			x := int64(0)
+			if b.Name() == "recover" {
+				x = v.recover()
+			} else {
+				x = v.builtin(b.Name(), c.Args)
+			}
+			return v.finish(f, x, finished)
 		}
-		f.regs[f.ops[f.pc].dst] = x
-		f.pc++
+		if c.IsInvoke() {
+			switch c.Method.Name() {
+			case "Error", "Unwrap", "Timeout", "Temporary":
+				if x := v.eval(c.Value); v.builtinError(x) {
+					return v.finish(f, v.errorMethod(x, c.Method.Name()), finished)
+				}
+			}
+			if special(c.Value.Type()) == "context.Context" && kindOf(v.eval(c.Value)) == wordContext {
+				if c.Method.Name() == "Value" {
+					return v.finish(f, v.contextValue(v.eval(c.Value), v.eval(c.Args[0])), finished)
+				}
+				return v.finish(f, v.contextMethod(v.eval(c.Value), c.Method.Name()), finished)
+			}
+			fn, args := v.method(c)
+			v.invoke(fn, args...)
+			return false
+		}
+		fn := v.eval(c.Value)
+		if !v.stopFunc(fn) {
+			var buf [6]int64
+			v.invoke(fn, v.arguments(buf[:0], c.Args)...)
+			return false
+		}
+		op = intrinsics["context.stop"]
+		use = op.use
+	}
+	x, out := v.operate(op, use, c, v.operands(op, c))
+	return v.finish(f, x, out)
+}
+
+// finish takes the result of a call at the current instruction of f and
+// reports whether the actor stopped.
+func (v *Executor) finish(f *frame, x int64, out outcome) bool {
+	switch out {
+	case stopped:
+		return true
+	case entered:
 		return false
 	}
-	if b, ok := c.Value.(*ssa.Builtin); ok {
-		if b.Name() == "recover" {
-			return done(v.recover())
-		}
-		if b.Name() != "close" {
-			return done(v.builtin(b.Name(), c.Args))
-		}
-	}
-	if c.IsInvoke() {
-		switch c.Method.Name() {
-		case "Error", "Unwrap", "Timeout", "Temporary":
-			if x := v.eval(c.Value); v.builtinError(x) {
-				return done(v.errorMethod(x, c.Method.Name()))
-			}
-		}
-		if special(c.Value.Type()) == "context.Context" && kindOf(v.eval(c.Value)) == wordContext {
-			if c.Method.Name() == "Value" {
-				return done(v.contextValue(v.eval(c.Value), v.eval(c.Args[0])))
-			}
-			return done(v.contextMethod(v.eval(c.Value), c.Method.Name()))
-		}
-		fn, args := v.method(c)
-		v.invoke(fn, args...)
-		return false
-	}
-	name := f.ops[f.pc].call
-	if name == "reject" {
-		v.failure = fmt.Sprintf("%s: unexpected call to %s", v.t.site(), v.reject[c.StaticCallee()])
-		v.violation = true
+	f.regs[f.ops[f.pc].dst] = x
+	f.pc++
+	if out == spawned && !v.setup {
+		v.t.gate, v.t.variants = "spawn", delivered
 		return true
 	}
-	if name == "testing.common.Helper" {
-		return done(0)
+	return false
+}
+
+// operands evaluates what a call passes to op.
+func (v *Executor) operands(op *intrinsic, c *ssa.CallCommon) (a words) {
+	n := 0
+	if op.use&takesCallee != 0 {
+		a[0], n = v.eval(c.Value), 1
 	}
-	if assertion(name) {
-		// Error and Errorf stop the actor like Fatal. The path ends at
-		// the first failure either way, so later output would not show.
-		v.failure = fmt.Sprintf("%s: %s", v.t.site(), v.assertionMessage(name, c.Args))
-		v.violation = true
-		return true
+	// Only a function named in ModelConfig can have more arguments, and
+	// nothing reads those. See function.
+	for _, x := range c.Args[:min(len(c.Args), len(a)-n)] {
+		a[n] = v.eval(x)
+		n++
 	}
-	use := f.ops[f.pc].use
-	invisibly = use&invisible != 0
+	return a
+}
+
+// operate runs an operation of the model, after the gap that use asks for.
+func (v *Executor) operate(op *intrinsic, use intrinsicUse, c *ssa.CallCommon, a words) (int64, outcome) {
+	if v.acted && v.split(use, op.name, a[0], a[1]) {
+		return 0, stopped
+	}
 	if v.check && use&registers != 0 {
 		panic("registration in " + v.readOnly())
 	}
-	var buf [6]int64
-	a := v.arguments(buf[:0], c.Args)
-	var fn int64
-	if name == "" {
-		if fn = v.eval(c.Value); v.stopFunc(fn) {
-			name = "context.stop"
-			use = intrinsics[name]
-		}
-	}
-	if v.acted && use&(gapBefore|gapUnlock|gapCount) != 0 {
-		var addr, delta int64
-		if len(a) > 0 {
-			addr = a[0]
-		}
-		if name == "sync.WaitGroup.Add" {
-			delta = a[1]
-		}
-		if v.split(use, name, addr, delta) {
-			return true
-		}
-	}
-	switch name {
-	case "close":
-		v.closeChannel(a[0])
-		return done(0)
-	case "context.cancel":
-		var cause int64
-		if len(a) > 0 {
-			cause = a[0]
-		}
-		v.cancel(v.eval(c.Value), cause)
-		return done(0)
-	case "context.stop":
-		return done(v.stopContext(fn))
-	case "contract.begin":
-		return done(boolWord(v.beginContract(a[0] != 0)))
-	case "contract.end", "contract.snapshotEnd":
-		if v.log != nil && v.contract != 0 {
-			v.log.saveOld(v.t)
-		}
-		v.endContract(true)
-		return done(0)
-	case "contract.snapshotBegin":
-		if !v.beginContract(true) {
-			f.skipSnapshot(a[0])
-			return false
-		}
-		return done(0)
-	case "contract.check":
-		v.endContract(a[0] != 0)
-		if a[0] != 0 {
-			return done(0)
-		}
-		v.failure = v.text[a[1]]
-		if a[2] != 0 {
-			// A requires failed. The caller of a method value is below the
-			// wrapper that calls the method.
-			n := len(v.t.frames) - 2
-			for n >= 0 && wrapper(v.t.frames[n].fn) {
-				n--
-			}
-			if n >= 0 {
-				v.failure += ", called from " + v.t.frames[n].site()
-			}
-		} else if v.log != nil && a[3] != 0 {
-			v.log.explainOld(v.t)
-		}
-		v.violation = true
-		return true
-	case "contract.unwinding":
-		// The deferred check runs in its own frame below the function
-		// that carries the contract.
-		n := len(v.t.frames)
-		u := v.t.frames[n-2].unwind
-		return done(boolWord(u.panics() || u == exiting))
-	case "contract.Held", "contract.RHeld":
-		v.act()
-		if v.check && v.contract == 0 {
-			// The invariant can get here through the contract of a helper.
-			panic("an invariant has no current actor to ask " + strings.TrimPrefix(name, "contract.") + " about")
-		}
-		if name == "contract.RHeld" {
-			return done(boolWord(slices.Contains(v.ownLocks(), -notNil(a[0]))))
-		}
-		return done(boolWord(slices.Contains(v.ownLocks(), notNil(a[0]))))
-	case "contract.MutexLocked":
-		v.act()
-		return done(boolWord(v.Load(a[0]) != 0))
-	case "contract.RWMutexLocked":
-		v.act()
-		return done(boolWord(v.Load(a[0]) < 0))
-	case "contract.Readers":
-		v.act()
-		return done(max(v.Load(a[0]), 0))
-	case "contract.Count":
-		v.act()
-		return done(v.Load(a[0]))
-	case "contract.Done":
-		v.act()
-		return done(boolWord(v.Load(a[0]) == 2))
-	case "contract.Waiters":
-		v.act()
-		cond := notNil(a[0])
-		var n int64
-		for i := range v.actors {
-			if v.actors[i].cond == cond {
-				n++
-			}
-		}
-		return done(n)
-	}
-	if strings.HasPrefix(name, "bits.") {
-		return done(v.bits(name, a))
-	}
-	if f := stringFunctions[name]; f != nil {
-		var args [4]int64
-		copy(args[:], a)
-		return done(f(v, args))
-	}
-	if strings.HasPrefix(name, "atomic.") {
-		x, parked := v.atomic(name, a)
-		if parked {
-			return true
-		}
-		return done(x)
-	}
-	if strings.HasPrefix(name, "context.") && len(a) > 0 && special(c.Args[0].Type()) == "context.Context" && kindOf(a[0]) == wordBox {
+	if use&needsContexts != 0 && kindOf(a[0]) == wordBox {
 		panic(limitation("custom context parent is unsupported"))
 	}
-	if name == "sync.Pool.Get" || name == "sync.Pool.Put" {
-		if v.check {
-			panic("pool operation in " + v.readOnly())
-		}
-		if v.reusePools && !v.setup && !v.probe && v.park(name, 1) {
-			return true
-		}
+	x, out := op.run(v, c, a)
+	if use&invisible == 0 && (out == finished || out == spawned) {
+		v.act()
 	}
-	switch name {
-	case "sync.Pool.Put":
-		if v.reusePools && a[1] != 0 {
-			v.Store(a[0], a[1])
-		}
-		return done(0)
-	case "sync.Pool.Get":
-		if x := v.Load(a[0]); x != 0 {
-			v.Store(a[0], 0)
-			return done(x)
-		}
-		if f := v.pools[c.Args[0].(*ssa.Global)]; f != nil {
-			v.invoke(v.pack(v.function(f).id))
-			return false
-		}
-		return done(0)
-	case "strconv.Itoa":
-		return done(v.str(strconv.Itoa(int(a[0]))))
-	case "strconv.FormatBool":
-		return done(v.str(strconv.FormatBool(a[0] != 0)))
-	case "":
-		v.invoke(fn, a...)
-		return false
-	case "trace.IsEnabled", "trace.End":
-		return done(0)
-	case "trace.NewTask":
-		return done(v.pack(a[0], v.allocate(1, types.Typ[types.Byte])))
-	case "syscall.Errno.Error":
-		return done(v.str(syscall.Errno(a[0]).Error()))
-	case "errors.As":
-		if a[0] == 0 {
-			return done(0)
-		}
-		dst, t := v.asTarget(a[1])
-		if v.customError(a[0]) {
-			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0], a[1])
-			return false
-		}
-		return done(boolWord(v.as(a[0], dst, t)))
-	case "slices.Grow":
-		base, n, capacity, size := v.slice(c.Args[0])
-		if a[1] < 0 {
-			panic(libraryPanic("cannot be negative"))
-		}
-		if a[1] > maxWords/size-n {
-			panic(limitation("slices.Grow exceeds model allocation limit"))
-		}
-		if n+a[1] <= capacity {
-			return done(a[0])
-		}
-		grown := max(n+a[1], min(2*capacity, maxWords/size))
-		addr := v.allocate(grown*size, c.Args[0].Type().Underlying().(*types.Slice).Elem())
-		for j := range capacity * size {
-			v.Store(addr+j, v.Load(base+j))
-		}
-		return done(v.pack(addr, n, grown))
-	case "slices.Contains":
-		base, n, _, _ := v.slice(c.Args[0])
-		for j := range n {
-			if v.Load(base+j) == a[1] {
-				return done(1)
-			}
-		}
-		return done(0)
-	case "errors.New":
-		return done(v.newError(a[0], false, nil))
-	case "errors.Is":
-		if v.customError(a[0]) {
-			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0], a[1])
-			return false
-		}
-		return done(boolWord(v.errorIs(a[0], a[1])))
-	case "libmodel.errorChildren":
-		return done(v.errorChildren(a[0]))
-	case "libmodel.sameError":
-		return done(boolWord(v.sameError(a[0], a[1])))
-	case "libmodel.hash":
-		v.hash(a[0])
-	case "libmodel.assignError":
-		dst, t := v.asTarget(a[1])
-		return done(boolWord(v.assignError(a[0], dst, t)))
-	case "errors.Unwrap":
-		if kindOf(a[0]) == wordBox && v.customError(a[0]) {
-			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0])
-			return false
-		}
-		if kindOf(a[0]) == wordError && v.Load(errorTag-a[0]+1) == 1 {
-			return done(v.Load(errorTag - a[0] + 2))
-		}
-		return done(0)
-	case "errors.Join":
-		return done(v.joinErrors(c.Args))
-	case "fmt.Errorf", "fmt.Sprintf":
-		verbs, _ := operandVerbs(v.text[a[0]])
-		if v.customOperands(c.Args[1], verbs) {
-			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0], a[1])
-			return false
-		}
-		if name == "fmt.Errorf" {
-			return done(v.errorf(a[0], c.Args[1], c.Args[1]))
-		}
-		text, _ := v.sprintf(v.text[a[0]], c.Args[1], false)
-		return done(v.str(text))
-	case "libmodel.errorf":
-		return done(v.errorf(a[0], c.Args[1], c.Args[2]))
-	case "fmt.Sprint":
-		return done(v.str(fmt.Sprint(v.formatArgs(c.Args[0])...)))
-	case "fmt.Sprintln":
-		if v.customOperands(c.Args[0], nil) {
-			v.invoke(v.pack(v.function(v.errorModels[name]).id), a[0])
-			return false
-		}
-		return done(v.str(fmt.Sprintln(v.formatArgs(c.Args[0])...)))
-	case "context.Background":
-		return done(backgroundContext)
-	case "context.TODO":
-		return done(todoContext)
-	case "context.WithValue":
-		return done(v.withValue(a[0], a[1], a[2]))
-	case "context.WithoutCancel":
-		return done(v.wrapContext(a[0], 0, 0))
-	case "context.AfterFunc":
-		return done(v.afterContext(a[0], a[1]))
-	case "context.Cause":
-		return done(v.contextMethod(a[0], "Cause"))
-	case "context.WithCancel", "context.WithCancelCause":
-		return done(v.newContext(a[0], 0, 0))
-	case "context.WithTimeoutCause":
-		return done(v.newContext(a[0], timeAt(v.deadline(a[1])), a[2]))
-	case "context.WithDeadlineCause":
-		return done(v.newContext(a[0], contextDeadline(a[1]), a[2]))
-	case "context.WithTimeout":
-		return done(v.newContext(a[0], timeAt(v.deadline(a[1])), 0))
-	case "context.WithDeadline":
-		return done(v.newContext(a[0], contextDeadline(a[1]), 0))
-	case "time.Time.Before":
-		return done(boolWord(a[0] < a[1]))
-	case "time.Time.After":
-		return done(boolWord(a[0] > a[1]))
-	case "time.Time.Equal":
-		return done(boolWord(a[0] == a[1]))
-	case "time.Time.Compare":
-		return done(int64(cmp.Compare(a[0], a[1])))
-	case "time.Time.Sub":
-		return done(subTime(a[0], a[1]))
-	case "time.Duration.Nanoseconds":
-		return done(a[0])
-	case "time.Duration.Microseconds":
-		return done(a[0] / 1e3)
-	case "time.Duration.Milliseconds":
-		return done(a[0] / 1e6)
-	case "time.Time.Add":
-		return done(addTime(a[0], a[1]))
-	case "schedtest.Scratch":
-		v.scratchSlice(c.Args[1])
-	case "schedtest.InferLanes":
-		v.inferLanes(int(a[1]), int(a[2]))
-	case "schedtest.Lanes":
-		v.lanes(c.Args)
-	case "schedtest.Scenario.Go", "schedtest.Scenario.Group":
-		if !v.setup {
-			panic("register actors during setup")
-		}
-		count := int64(1)
-		if len(a) == 4 {
-			count = a[2]
-		}
-		if count <= 0 || count > 1024 {
-			panic("invalid group size")
-		}
-		if count > 1 {
-			v.groups = append(v.groups, group{len(v.actors), len(v.actors) + int(count)})
-		}
-		label := a[1]
-		fn := a[len(a)-1]
-		if name == "schedtest.Scenario.Go" && v.text[label] == "" {
-			label = v.str(fmt.Sprintf("actor%d", len(v.actors)-len(v.setupChildren)))
-		}
-		if fn == 0 {
-			panic("nil actor")
-		}
-		for index := range count {
-			entry := v.text[label]
-			if name == "schedtest.Scenario.Group" {
-				entry = fmt.Sprintf("%s[%d]", entry, index)
-			}
-			v.entryLabels = append(v.entryLabels, entry)
-			child := Executor{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
-			child.invoke(fn, int64(len(v.actors)+1))
-			v.actors = append(v.actors, *child.t)
-		}
-	case "schedtest.History.Begin", "schedtest.History.End":
-		return done(v.operation(a))
-	case "schedtest.Scenario.Waiters":
-		if a[1] == 0 {
-			panic("nil condition variable")
-		}
-		var n int64
-		for i := range v.actors {
-			if v.actors[i].cond == a[1] {
-				n++
-			}
-		}
-		return done(n)
-	case "schedtest.Scenario.Can":
-		if v.setup || v.probe || a[1] == 0 {
-			panic("invalid Can probe")
-		}
-		return done(boolWord(v.image.can(a[1])))
-	case "schedtest.Transition":
-		if !v.setup || a[1] == 0 || a[2] == 0 {
-			panic("register a transition check during setup")
-		}
-		pos := v.t.top().position()
-		v.transitions = append(v.transitions, transitionCheck{a[1], a[2], fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)})
-	case "schedtest.Scenario.Predicate", "schedtest.Scenario.Cover":
-		label := v.text[a[1]]
-		if !v.setup || label == "" || a[2] == 0 {
-			panic("register a named predicate during setup")
-		}
-		if v.predicates == nil {
-			v.predicates = make(map[string]int64)
-		}
-		if _, ok := v.predicates[label]; ok {
-			panic("duplicate predicate " + label)
-		}
-		v.predicates[label] = a[2]
-		if name == "schedtest.Scenario.Cover" {
-			v.goals = append(v.goals, label)
-		}
-	case "schedtest.Scenario.LeadsTo":
-		if !v.setup || a[2] == 0 || a[3] == 0 {
-			panic("register response conditions during setup")
-		}
-		v.responses = append(v.responses, responseCheck{v.text[a[1]], a[2], a[3]})
-	case "schedtest.Scenario.Eventually":
-		if !v.setup || v.eventually != 0 || a[1] == 0 {
-			panic("register one eventual condition during setup")
-		}
-		v.eventually = a[1]
-	case "schedtest.Scenario.Invariant":
-		if !v.setup || a[1] == 0 {
-			panic("register invariants during setup")
-		}
-		v.checks = append(v.checks, a[1])
-		pos := v.t.top().position()
-		v.checkSites = append(v.checkSites, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line))
-	case "schedtest.Actor.Index":
-		return done(a[0] - 1)
-	case "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed":
-		n := 1
-		if len(a) == 3 {
-			n = int(a[2])
-			if name == "schedtest.Actor.ChooseNamed" {
-				_, count, _, _ := v.slice(c.Args[2])
-				n = int(count)
-			}
-		}
-		if n < 1 {
-			panic("invalid choice count")
-		}
-		if v.park(v.text[a[1]], n) {
+	return x, out
+}
+
+// gosched runs runtime.Gosched and the functions that ModelConfig.Yield names.
+func (v *Executor) gosched(words) bool {
+	if !v.setup && v.park("yield", 1) {
+		return true
+	}
+	v.acted = false
+	return false
+}
+
+// yieldNamed steps a sync replacement like an atomic operation, so it runs
+// without yielding in setup and checks.
+func (v *Executor) yieldNamed(a words) bool {
+	return !v.setup && !v.check && !v.probe && v.park(v.text[a[0]], 1)
+}
+
+func (v *Executor) goexit(*ssa.CallCommon, words) (int64, outcome) {
+	if v.setup || v.check || v.probe {
+		panic("runtime.Goexit outside an actor")
+	}
+	// The run loop runs the deferred calls of every frame, and the
+	// actor ends once the last one returns.
+	v.t.top().unwind = exiting
+	return 0, entered
+}
+
+func (v *Executor) sleep(a words) bool {
+	if v.tracking != nil {
+		v.tracking.Write |= clockBit
+	}
+	if a[0] > 0 {
+		if v.park("wake", 1) {
+			v.t.wake = v.deadline(a[0])
 			return true
 		}
 		v.acted = false
-		if len(a) == 3 {
-			return done(v.variant)
-		}
-		return done(1)
-	case "runtime.Gosched":
-		if !v.setup && v.park("yield", 1) {
-			return true
-		}
-		v.acted = false
-		return done(0)
-	case "runtime.Goexit":
-		if v.setup || v.check || v.probe {
-			panic("runtime.Goexit outside an actor")
-		}
-		// The run loop runs the deferred calls of every frame, and the
-		// actor ends once the last one returns.
-		f.unwind = exiting
-		return false
-	case "libmodel.yield":
-		// A sync replacement steps like an atomic operation, so it runs
-		// without yielding in setup and checks.
-		if !v.setup && !v.check && !v.probe && v.park(v.text[a[0]], 1) {
-			return true
-		}
-		return done(0)
-	case "time.Sleep":
-		if v.tracking != nil {
-			v.tracking.Write |= clockBit
-		}
-		if a[0] > 0 {
-			if v.park("wake", 1) {
-				v.t.wake = v.deadline(a[0])
-				return true
-			}
-			v.acted = false
-		}
-	case "sync.WaitGroup.Go":
-		v.add(a[0], 1)
-		if a[1] == 0 {
-			v.goBuiltin(a[0])
-		} else {
-			v.spawn(a[1], nil, a[0])
-		}
-		done(0)
-		if !v.setup {
-			v.t.gate, v.t.variants = "spawn", delivered
-			return true
-		}
-		return false
-	case "sync.WaitGroup.Add":
-		v.add(a[0], a[1])
-	case "sync.WaitGroup.Done":
-		v.release(name, a[0])
-	case "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
-		v.release(name, a[0])
-		invisibly = true // see drop
-	case "sync.WaitGroup.Wait":
-		if v.guard(a[0], "WaitGroup.Wait", groupWait) {
-			return true
-		}
-	case "sync.RWMutex.Lock":
-		if notNil(a[0]); v.contract != 0 {
-			return v.waitLock(a[0], directiveLock) || done(0)
-		}
-		if v.guard(a[0], "RWMutex.Lock", writeLock) {
-			return true
-		}
-		v.Store(a[0], -1)
-		v.hold(a[0])
-	case "sync.RWMutex.RLock":
-		if notNil(a[0]); v.contract != 0 {
-			return v.waitLock(a[0], directiveRLock) || done(0)
-		}
-		if v.guard(a[0], "RWMutex.RLock", readLock) {
-			return true
-		}
-		v.Store(a[0], v.Load(a[0])+1)
-		v.hold(-a[0])
-	case "sync.Once.Do":
-		if v.contract != 0 && v.Load(a[0]) == 2 {
-			return done(0)
-		}
-		if v.guard(a[0], "Once.Do", onceDo) {
-			return true
-		}
-		if v.Load(a[0]) == 0 {
-			if a[1] == 0 {
-				// Do counts the call of a nil function as done.
-				v.act()
-				v.Store(a[0], 2)
-				panic(nilDereference)
-			}
-			v.Store(a[0], 1)
-			v.invoke(a[1])
-			return false
-		}
-	case "sync.RWMutex.TryLock", "sync.RWMutex.TryRLock":
-		if !v.setup && !v.probe && v.contract == 0 && v.park("try lock", 1) {
-			return true
-		}
-		return done(boolWord(v.tryRWMutex(a[0], name == "sync.RWMutex.TryLock")))
-	case "sync.Mutex.TryLock":
-		if !v.setup && !v.probe && v.contract == 0 && v.park("try lock", 1) {
-			return true
-		}
-		if v.Load(a[0]) != 0 {
-			return done(0)
-		}
-		if v.contract != 0 {
-			return done(1)
-		}
-		v.Store(a[0], 1)
-		v.note("lock", a[0])
-		v.holdTried(a[0])
-		return done(1)
-	case "sync.Mutex.Lock":
-		if v.lock(a[0]) {
-			return true
-		}
-	case "sync.Mutex.Unlock":
-		v.unlock(a[0])
-		invisibly = true // see drop
-	case "sync.NewCond":
-		cond := v.allocate(1, i.Type().Underlying().(*types.Pointer).Elem())
-		v.Store(cond, a[0])
-		return done(cond)
-	case "sync.Cond.Wait", "sync.Cond.Signal", "sync.Cond.Broadcast":
-		if name == "sync.Cond.Wait" && v.boxedLock(a[0]) {
-			// Go runs Wait through the Locker. The call returns when
-			// condWait does. A Wait that began with a *sync.Mutex locks
-			// the Locker that L holds after the wakeup.
-			wait := v.condWait
-			if v.resuming {
-				v.park("reacquire", 1)
-				wait = wait.Pkg.Func("condLock")
-			}
-			v.invoke(v.pack(v.function(wait).id), a[0])
-			return false
-		}
-		if v.condition(conditionCode(name), a[0]) {
-			return true
-		}
-	case "libmodel.condJoin":
-		if v.check {
-			panic("condition operation in read-only check")
-		}
-		if v.probe {
-			return true
-		}
-		if v.tracking != nil {
-			v.tracking.Write |= resourceBit(a[0])
-		}
-		v.mustNotWait()
-		v.note("wait", a[0])
-		v.t.cond = a[0]
-	case "libmodel.condPark":
-		// A notification clears cond before the actor resumes here.
-		if (v.t.cond != 0 || v.resuming) && v.park(condPark, 1) {
-			return true
-		}
-	default:
-		if strings.HasPrefix(name, "time.") {
-			return done(v.clock(name, a))
-		}
-		panic(limitation("unsupported call " + name))
 	}
-	return done(0)
+	return false
+}
+
+// choose runs a step with n choices and returns the chosen one.
+func (v *Executor) choose(label, n int64) (int64, outcome) {
+	if int(n) < 1 {
+		panic("invalid choice count")
+	}
+	if v.park(v.text[label], int(n)) {
+		return 0, stopped
+	}
+	v.acted = false
+	return v.variant, finished
+}
+
+// checkContract ends a contract with its verdict a[0]. The other operands are
+// the text of the failure, whether it is a requires and whether it reads old
+// values.
+func (v *Executor) checkContract(_ *ssa.CallCommon, a words) (int64, outcome) {
+	v.endContract(a[0] != 0)
+	if a[0] != 0 {
+		return 0, finished
+	}
+	v.failure = v.text[a[1]]
+	if a[2] != 0 {
+		// A requires failed. The caller of a method value is below the
+		// wrapper that calls the method.
+		n := len(v.t.frames) - 2
+		for n >= 0 && wrapper(v.t.frames[n].fn) {
+			n--
+		}
+		if n >= 0 {
+			v.failure += ", called from " + v.t.frames[n].site()
+		}
+	} else if v.log != nil && a[3] != 0 {
+		v.log.explainOld(v.t)
+	}
+	v.violation = true
+	return 0, stopped
+}
+
+// leaveContract ends a contract without a verdict.
+func (v *Executor) leaveContract() {
+	if v.log != nil && v.contract != 0 {
+		v.log.saveOld(v.t)
+	}
+	v.endContract(true)
+}
+
+func (v *Executor) beginSnapshot(_ *ssa.CallCommon, a words) (int64, outcome) {
+	if !v.beginContract(true) {
+		v.t.top().skipSnapshot(a[0])
+		return 0, entered
+	}
+	return 0, finished
+}
+
+// unwinding reports whether the function that carries the running contract
+// panics or exits. The deferred check runs in its own frame below it.
+func (v *Executor) unwinding() bool {
+	u := v.t.frames[len(v.t.frames)-2].unwind
+	return u.panics() || u == exiting
+}
+
+// parkPool lets other actors run before a pool operation that they can
+// influence.
+func (v *Executor) parkPool(name string) bool {
+	if v.check {
+		panic("pool operation in " + v.readOnly())
+	}
+	return v.reusePools && !v.setup && !v.probe && v.park(name, 1)
+}
+
+func (v *Executor) putPool(a words) bool {
+	if v.parkPool("sync.Pool.Put") {
+		return true
+	}
+	if v.reusePools && a[1] != 0 {
+		v.Store(a[0], a[1])
+	}
+	return false
+}
+
+func (v *Executor) getPool(c *ssa.CallCommon, a words) (int64, outcome) {
+	if v.parkPool("sync.Pool.Get") {
+		return 0, stopped
+	}
+	if x := v.Load(a[0]); x != 0 {
+		v.Store(a[0], 0)
+		return x, finished
+	}
+	if f := v.pools[c.Args[0].(*ssa.Global)]; f != nil {
+		v.invoke(v.pack(v.function(f).id))
+		return 0, entered
+	}
+	return 0, finished
+}
+
+func (v *Executor) growSlice(c *ssa.CallCommon, a words) (int64, outcome) {
+	base, n, capacity, size := v.slice(c.Args[0])
+	if a[1] < 0 {
+		panic(libraryPanic("cannot be negative"))
+	}
+	if a[1] > maxWords/size-n {
+		panic(limitation("slices.Grow exceeds model allocation limit"))
+	}
+	if n+a[1] <= capacity {
+		return a[0], finished
+	}
+	grown := max(n+a[1], min(2*capacity, maxWords/size))
+	addr := v.allocate(grown*size, c.Args[0].Type().Underlying().(*types.Slice).Elem())
+	for j := range capacity * size {
+		v.Store(addr+j, v.Load(base+j))
+	}
+	return v.pack(addr, n, grown), finished
+}
+
+func (v *Executor) containsElement(c *ssa.CallCommon, a words) (int64, outcome) {
+	base, n, _, _ := v.slice(c.Args[0])
+	for j := range n {
+		if v.Load(base+j) == a[1] {
+			return 1, finished
+		}
+	}
+	return 0, finished
+}
+
+// runCopy calls the Go copy of a library function that runs methods of the
+// program.
+func (v *Executor) runCopy(name string, args ...int64) {
+	v.invoke(v.pack(v.function(v.errorModels[name]).id), args...)
+}
+
+func (v *Executor) isError(_ *ssa.CallCommon, a words) (int64, outcome) {
+	if v.customError(a[0]) {
+		v.runCopy("errors.Is", a[0], a[1])
+		return 0, entered
+	}
+	return boolWord(v.errorIs(a[0], a[1])), finished
+}
+
+func (v *Executor) asError(_ *ssa.CallCommon, a words) (int64, outcome) {
+	if a[0] == 0 {
+		return 0, finished
+	}
+	dst, t := v.asTarget(a[1])
+	if v.customError(a[0]) {
+		v.runCopy("errors.As", a[0], a[1])
+		return 0, entered
+	}
+	return boolWord(v.as(a[0], dst, t)), finished
+}
+
+func (v *Executor) unwrapError(_ *ssa.CallCommon, a words) (int64, outcome) {
+	if kindOf(a[0]) == wordBox && v.customError(a[0]) {
+		v.runCopy("errors.Unwrap", a[0])
+		return 0, entered
+	}
+	if kindOf(a[0]) == wordError && v.Load(errorTag-a[0]+1) == 1 {
+		return v.Load(errorTag - a[0] + 2), finished
+	}
+	return 0, finished
+}
+
+// formatsOwn starts the copy of a formatting function if one of its operands
+// has methods of the program.
+func (v *Executor) formatsOwn(name string, c *ssa.CallCommon, a words) bool {
+	verbs, _ := operandVerbs(v.text[a[0]])
+	if !v.customOperands(c.Args[1], verbs) {
+		return false
+	}
+	v.runCopy(name, a[0], a[1])
+	return true
+}
+
+// waiters counts the actors on the wait list of the Cond at addr.
+func (v *Executor) waiters(addr int64) int64 {
+	var n int64
+	for i := range v.actors {
+		if v.actors[i].cond == addr {
+			n++
+		}
+	}
+	return n
+}
+
+func (v *Executor) newCond(c *ssa.CallCommon, a words) (int64, outcome) {
+	cond := v.allocate(1, c.Signature().Results().At(0).Type().Underlying().(*types.Pointer).Elem())
+	v.Store(cond, a[0])
+	return cond, finished
+}
+
+func (v *Executor) waitCond(_ *ssa.CallCommon, a words) (int64, outcome) {
+	if v.boxedLock(a[0]) {
+		// Go runs Wait through the Locker. The call returns when
+		// condWait does. A Wait that began with a *sync.Mutex locks
+		// the Locker that L holds after the wakeup.
+		wait := v.condWait
+		if v.resuming {
+			v.park("reacquire", 1)
+			wait = wait.Pkg.Func("condLock")
+		}
+		v.invoke(v.pack(v.function(wait).id), a[0])
+		return 0, entered
+	}
+	if v.condition(wait, a[0]) {
+		return 0, stopped
+	}
+	return 0, finished
+}
+
+// condJoin puts the actor on the wait list of a Cond with another Locker.
+func (v *Executor) condJoin(a words) bool {
+	if v.check {
+		panic("condition operation in read-only check")
+	}
+	if v.probe {
+		return true
+	}
+	if v.tracking != nil {
+		v.tracking.Write |= resourceBit(a[0])
+	}
+	v.mustNotWait()
+	v.note("wait", a[0])
+	v.t.cond = a[0]
+	return false
+}
+
+// condPark waits until a notification clears cond.
+func (v *Executor) condPark(words) bool {
+	return (v.t.cond != 0 || v.resuming) && v.park(condPark, 1)
+}
+
+// registerActors adds the actors of Go, or of Group, which numbers them.
+func (v *Executor) registerActors(label, count, fn int64, numbered bool) {
+	if !v.setup {
+		panic("register actors during setup")
+	}
+	if count <= 0 || count > 1024 {
+		panic("invalid group size")
+	}
+	if count > 1 {
+		v.groups = append(v.groups, group{len(v.actors), len(v.actors) + int(count)})
+	}
+	if !numbered && v.text[label] == "" {
+		label = v.str(fmt.Sprintf("actor%d", len(v.actors)-len(v.setupChildren)))
+	}
+	if fn == 0 {
+		panic("nil actor")
+	}
+	for index := range count {
+		entry := v.text[label]
+		if numbered {
+			entry = fmt.Sprintf("%s[%d]", entry, index)
+		}
+		v.entryLabels = append(v.entryLabels, entry)
+		child := Executor{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
+		child.invoke(fn, int64(len(v.actors)+1))
+		v.actors = append(v.actors, *child.t)
+	}
+}
+
+// callSite returns the file and line of the current instruction.
+func (v *Executor) callSite() string {
+	pos := v.t.top().position()
+	return fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Line)
+}
+
+func (v *Executor) registerTransition(a words) {
+	if !v.setup || a[1] == 0 || a[2] == 0 {
+		panic("register a transition check during setup")
+	}
+	v.transitions = append(v.transitions, transitionCheck{a[1], a[2], v.callSite()})
+}
+
+func (v *Executor) registerInvariant(a words) {
+	if !v.setup || a[1] == 0 {
+		panic("register invariants during setup")
+	}
+	v.checks = append(v.checks, a[1])
+	v.checkSites = append(v.checkSites, v.callSite())
+}
+
+// registerPredicate adds a named predicate and returns its name.
+func (v *Executor) registerPredicate(a words) string {
+	label := v.text[a[1]]
+	if !v.setup || label == "" || a[2] == 0 {
+		panic("register a named predicate during setup")
+	}
+	if v.predicates == nil {
+		v.predicates = make(map[string]int64)
+	}
+	if _, ok := v.predicates[label]; ok {
+		panic("duplicate predicate " + label)
+	}
+	v.predicates[label] = a[2]
+	return label
 }
