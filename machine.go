@@ -356,7 +356,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 	}
 	if err == nil && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
-		if err = original.sampleSymmetry(x.stats.States, deadline, opts.MaxBytes); err != nil {
+		if err = original.sampleSymmetry(x.stats, deadline, opts.MaxBytes); err != nil {
 			x.path = nil
 		}
 	}

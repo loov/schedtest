@@ -3,8 +3,9 @@ package schedtest
 import (
 	"errors"
 	"fmt"
-	"maps"
+	"hash/maphash"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -76,18 +77,11 @@ func exchangeReason(groups []actorRange) string {
 type actorRange struct{ first, count int }
 
 // verifyExchange follows pairs of schedules from the root to check each
-// generating swap independently of first-use pruning. Corresponding
-// states must agree on enabled choices and clock steps. A choice of one
-// of the swapped actors or its slot corresponds to that of the other, and
-// any other choice to the same one. Checks need no
+// generating swap independently of first-use pruning. Checks need no
 // comparison because verify calls this only after the exhaustive search
-// passed every reachable state on both sides.
-//
-// With a limit it stops after that many pairs for each swap. It then takes the
-// pairs in a random order, so that they do not all lie on one path, and also
-// compares what the checks say. The error of stop, if not nil, ends it before.
-func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Snapshot]Snapshot, error) {
-	random := rand.New(rand.NewPCG(1, 2))
+// passed every reachable state on both sides. sampleSymmetry follows some of
+// the pairs instead.
+func (m Machine[Snapshot]) verifyExchange() (map[Snapshot]Snapshot, error) {
 	parent := make(map[Snapshot]Snapshot)
 	find := func(s Snapshot) Snapshot {
 		for {
@@ -98,102 +92,33 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 			s = p
 		}
 	}
-	step := func(s Snapshot, c Choice) (next Snapshot, err error) {
-		if limit > 0 {
-			err = stop()
-		}
-		if err == nil {
-			next = m.Resume(s, c)
-		}
-		return next, err
-	}
 	type pair struct{ a, b Snapshot }
 	for _, g := range m.exchange {
 		for left := g.first; left < g.first+g.count-1; left++ {
-			swap := func(what string) error {
-				return fmt.Errorf("schedtest: swapping actors %d and %d changes %s", left, left+1, what)
-			}
 			pairs := map[Snapshot]Snapshot{}
 			// An explicit stack keeps deep state spaces off the call stack.
 			stack := []pair{{m.Initial, m.Initial}}
-			push := func(a, b Snapshot, c, d Choice) error {
-				var next pair
-				var err error
-				if next.a, err = step(a, c); err == nil {
-					next.b, err = step(b, d)
-				}
-				stack = append(stack, next)
-				return err
-			}
-			for len(stack) > 0 && (limit == 0 || len(pairs) < limit) {
-				if limit > 0 {
-					if err := stop(); err != nil {
-						return nil, err
-					}
-					i, last := random.IntN(len(stack)), len(stack)-1
-					stack[i], stack[last] = stack[last], stack[i]
-				}
+			for len(stack) > 0 {
 				p := stack[len(stack)-1]
 				stack = stack[:len(stack)-1]
 				a, b := p.a, p.b
 				if other, ok := pairs[a]; ok {
 					if other != b {
-						return nil, swap("state identity")
-					}
-					// A step returned to the initial state, which the
-					// first pair does not check.
-					if limit > 0 && a == m.Initial && m.stateError(a) != nil {
-						return nil, swap("the checks")
+						return nil, swapError(left, "state identity")
 					}
 					continue
 				}
 				pairs[a] = b
-				if limit > 0 && a != m.Initial && (m.stateError(a) != nil || m.stateError(b) != nil) {
-					return nil, swap("the checks")
-				}
 				x, y := find(a), find(b)
 				if x != y {
 					parent[y] = x
 				}
-				for i := range m.Actors {
-					j := i
-					if i == left {
-						j++
-					} else if i == left+1 {
-						j--
-					}
-					l, n := m.Offer(a, i)
-					r, k := m.Offer(b, j)
-					if n != k {
-						return nil, swap("enabled choices")
-					}
-					var same []int
-					if x, ok := any(a).(ModelState); ok && n > 1 && m.model != nil && m.model.indexed != nil {
-						if same = m.model.swapVariants(x, any(b).(ModelState), i, j, left); same == nil {
-							return nil, swap("enabled choices")
-						}
-					}
-					for v := range n {
-						w := v
-						if same != nil {
-							w = same[v]
-						}
-						if err := push(a, b, Choice{Actor: i, Label: l, Variant: v}, Choice{Actor: j, Label: r, Variant: w}); err != nil {
-							return nil, err
-						}
-					}
-				}
-				if m.Delay != nil {
-					d := m.Delay(a)
-					if d != m.Delay(b) {
-						return nil, swap("clock")
-					}
-					if d > 0 {
-						c := Choice{Actor: -1, Delay: d}
-						if err := push(a, b, c, c); err != nil {
-							return nil, err
-						}
-					}
+				err := m.swapSteps(a, b, left, func(c, d Choice) error {
+					stack = append(stack, pair{m.Resume(a, c), m.Resume(b, d)})
+					return nil
+				})
+				if err != nil {
+					return nil, err
 				}
 			}
 		}
@@ -202,6 +127,57 @@ func (m Machine[Snapshot]) verifyExchange(limit int, stop func() error) (map[Sna
 		parent[k] = find(k)
 	}
 	return parent, nil
+}
+
+func swapError(left int, what string) error {
+	return fmt.Errorf("schedtest: swapping actors %d and %d changes %s", left, left+1, what)
+}
+
+// swapSteps calls visit with each choice of a and the one of b that corresponds
+// to it if the actors left and left+1 trade places. Corresponding
+// states must agree on enabled choices and clock steps. A choice of one
+// of the swapped actors or its slot corresponds to that of the other, and
+// any other choice to the same one.
+func (m *Machine[Snapshot]) swapSteps(a, b Snapshot, left int, visit func(c, d Choice) error) error {
+	for i := range m.Actors {
+		j := i
+		if i == left {
+			j++
+		} else if i == left+1 {
+			j--
+		}
+		l, n := m.Offer(a, i)
+		r, k := m.Offer(b, j)
+		if n != k {
+			return swapError(left, "enabled choices")
+		}
+		var same []int
+		if x, ok := any(a).(ModelState); ok && n > 1 && m.model != nil && m.model.indexed != nil {
+			if same = m.model.swapVariants(x, any(b).(ModelState), i, j, left); same == nil {
+				return swapError(left, "enabled choices")
+			}
+		}
+		for v := range n {
+			w := v
+			if same != nil {
+				w = same[v]
+			}
+			if err := visit(Choice{Actor: i, Label: l, Variant: v}, Choice{Actor: j, Label: r, Variant: w}); err != nil {
+				return err
+			}
+		}
+	}
+	if m.Delay != nil {
+		d := m.Delay(a)
+		if d != m.Delay(b) {
+			return swapError(left, "clock")
+		}
+		if d > 0 {
+			c := Choice{Actor: -1, Delay: d}
+			return visit(c, c)
+		}
+	}
+	return nil
 }
 
 // outOfTime is what a test reports if the deadline ends it.
@@ -267,121 +243,229 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 	return st, true, err
 }
 
-// sampleSize returns how many states to sample after a search of that many. The
-// full graph has up to n! times as many for n actors, and a wrong key can show
-// in few of them. Eight times the search found every wrong key of the machines
-// tried, where a sample of its size missed four in ten. Beyond 50,000 states
-// that would take too long, so there the factor falls to one.
-func sampleSize(states int) int {
-	return max(states, min(8*states, 50_000), symcheck.States)
+// sampleSteps returns how many steps the test may take after a search that took
+// that many. The full graph has up to n! times as many for n actors, and a wrong
+// key can show in few of them. Out of 65 wrong keys, a test with the steps of the
+// search missed about 30, with four times as many about 4 and with six times as
+// many none. That would take too long for a large search, so the factor falls
+// from 8 to 1 between 12,500 and 100,000 steps. The limit counts steps and not
+// time, so that a test finds the same each time it runs.
+func sampleSteps(steps int) int {
+	return max(steps, min(8*steps, 100_000), symcheck.States)
+}
+
+// reservoir holds what a sample can visit next. It keeps limit elements, a random
+// choice of all that were added and not taken, so that take returns each of
+// these with the same probability as if it kept them all.
+type reservoir[T any] struct {
+	random *rand.Rand
+	limit  int
+	open   []T
+	total  int
+}
+
+func (f *reservoir[T]) add(x T) {
+	f.total++
+	if len(f.open) == f.total-1 && len(f.open) < f.limit {
+		f.open = append(f.open, x)
+	} else if i := f.random.IntN(f.total); i < len(f.open) {
+		f.open[i] = x
+	}
+}
+
+func (f *reservoir[T]) take() T {
+	i, last := f.random.IntN(len(f.open)), len(f.open)-1
+	x := f.open[i]
+	f.open[i], f.open = f.open[last], f.open[:last]
+	f.total--
+	return x
+}
+
+// symmetrySample tests the symmetry of a machine on part of its graph. It keeps
+// 64-bit hashes of the states that it has seen, which are smaller than the
+// states. If two states ever share a hash, the test can miss a difference or
+// report one that is not there. The latter only costs a search without symmetry.
+type symmetrySample[S comparable] struct {
+	*Machine[S]
+	random *rand.Rand
+	steps  int // left to take
+	stop   func() error
+}
+
+func (x *symmetrySample[S]) resume(s S, c Choice) (S, error) {
+	if err := x.stop(); err != nil {
+		return s, err
+	}
+	x.steps--
+	return x.Resume(s, c), nil
 }
 
 // sampleSymmetry tests the symmetry that the caller of a hand-written machine
 // or a generated plan declared, after a search with it passed. It has no way to
 // rename the actors of such a state, so it walks part of the graph without any
-// reduction and compares each state with the first one that has its key. It
-// takes sampleSize states. It returns the difference as an asymmetry. A test
-// that the deadline cuts says nothing about the rest, so that is an asymmetry
-// too. The states of the test count toward maxBytes.
-func (m Machine[Snapshot]) sampleSymmetry(states int, deadline time.Time, maxBytes int64) (err error) {
+// reduction and compares each state with the first one that has its key. With
+// Interchangeable it also spends half of its steps on pairs of states whose
+// actors trade places.
+//
+// It returns a difference as an asymmetry. A test that a limit cuts says nothing
+// about the rest, so that is an asymmetry too. What the test keeps does not
+// count toward maxBytes, but what its steps add to StorageBytes does.
+func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, maxBytes int64) (err error) {
 	if symcheck.States <= 0 {
 		return nil
 	}
-	limit := sampleSize(states)
 	defer func() {
-		if err != nil && !errors.Is(err, ErrStorageLimit) {
+		if err != nil && !has[*asymmetry](err) && !errors.Is(err, ErrStorageLimit) {
 			err = &asymmetry{what: err.Error()}
 		}
 	}()
 	defer catchPanic(&err)
+	x := symmetrySample[Snapshot]{Machine: &m, random: rand.New(rand.NewPCG(1, 2)), steps: sampleSteps(done.Steps)}
 	// The search looks at its limits before each step too.
-	stop := func() error {
+	x.stop = func() error {
 		if past(deadline) {
-			return errors.New(outOfTime)
+			return &asymmetry{outOfTime, true}
 		}
 		if maxBytes > 0 && m.StorageBytes() > maxBytes {
 			return ErrStorageLimit
 		}
 		return nil
 	}
-	if len(m.exchange) > 0 {
-		swaps := 0
+	// The full graph has about as many steps for each state as the search, or
+	// more if Representative left some out.
+	visits := int(float64(x.steps)*float64(done.States)/float64(max(done.Steps, 1))) + symcheck.States
+	swaps := 0
+	for _, g := range m.exchange {
+		swaps += g.count - 1
+	}
+	if swaps > 0 {
+		half := x.steps - x.steps/2
 		for _, g := range m.exchange {
-			swaps += g.count - 1
-		}
-		if _, err := m.verifyExchange(max(limit/swaps, symcheck.States), stop); err != nil {
-			return err
-		}
-	}
-	// after lists the successors of s, and the keys of those that the search
-	// follows and of all.
-	after := func(s Snapshot) (next []Snapshot, followed, all map[Snapshot]bool, err error) {
-		followed, all = map[Snapshot]bool{}, map[Snapshot]bool{}
-		for _, a := range m.offers(s) {
-			for v := range a.count {
-				if err := stop(); err != nil {
-					return nil, nil, nil, err
+			for left := g.first; left < g.first+g.count-1; left++ {
+				// A swap with few states leaves its steps to the others.
+				if err := x.swap(left, x.steps-(x.steps-half)/swaps, visits); err != nil {
+					return err
 				}
-				c := a.choice
-				c.Variant = v
-				n := m.Resume(s, c)
-				next = append(next, n)
-				key := m.Canonical(n)
-				all[key] = true
-				if c.Actor < 0 || m.Representative == nil || m.Representative(s, c.Actor) {
-					followed[key] = true
-				}
+				swaps--
 			}
 		}
-		return next, followed, all, nil
 	}
-	first := map[Snapshot]Snapshot{}
-	// The checks apply to the initial state only after a step back to it, so
-	// it counts as seen from then on.
-	seen := map[Snapshot]bool{}
-	open := []Snapshot{m.Initial}
-	random := rand.New(rand.NewPCG(1, 2))
-	for n := 0; n < limit && len(open) > 0; n++ {
-		if err := stop(); err != nil {
-			return err
-		}
-		i, last := random.IntN(len(open)), len(open)-1
-		s := open[i]
-		open[i], open = open[last], open[:last]
-		if n > 0 {
-			if failure := m.stateError(s); failure != nil {
-				return fmt.Errorf("a state that the search left out fails: %s", failure)
+	return x.keys(visits)
+}
+
+// swap follows pairs of states that differ in the places of the actors left and
+// left+1 until only the given number of steps is left.
+func (x *symmetrySample[S]) swap(left, until, visits int) error {
+	type pair struct{ a, b S }
+	open := reservoir[pair]{random: x.random, limit: visits}
+	open.add(pair{x.Initial, x.Initial})
+	start := maphash.Comparable(seed, x.Initial)
+	pairs := map[uint64]uint64{start: start}
+	for len(open.open) > 0 && x.steps > until {
+		p := open.take()
+		err := x.swapSteps(p.a, p.b, left, func(c, d Choice) error {
+			if p.a == p.b && c.Actor == left+1 {
+				return nil // the step of left led to the same pair
 			}
-		}
-		next, followed, all, err := after(s)
-		if err != nil {
-			return err
-		}
-		// Interchangeable holds actors back whose steps come later, which
-		// verifyExchange covers.
-		if len(m.exchange) == 0 && !maps.Equal(followed, all) {
-			return errors.New("Representative leaves out a step that no other actor stands for")
-		}
-		key := m.Canonical(s)
-		if was, ok := first[key]; !ok {
-			first[key] = s
-		} else {
-			_, _, before, err := after(was)
+			a, err := x.resume(p.a, c)
 			if err != nil {
 				return err
 			}
-			if !maps.Equal(before, all) {
-				return errors.New("states with one canonical key lead to different states")
+			b := a
+			if p.a != p.b || c != d {
+				if b, err = x.resume(p.b, d); err != nil {
+					return err
+				}
 			}
-			if m.Delay != nil && m.Delay(was) != m.Delay(s) {
-				return errors.New("states with one canonical key have different clock steps")
+			// Trading the actors again leads back, so the pair stands for
+			// its reverse too.
+			i, j := maphash.Comparable(seed, a), maphash.Comparable(seed, b)
+			was, known := pairs[i]
+			back, reverse := pairs[j]
+			if known && was != j || reverse && back != i {
+				return swapError(left, "state identity")
+			}
+			// The checks apply to the initial state too after a step back.
+			if (!known || i == start) && (x.stateError(a) != nil || x.stateError(b) != nil) {
+				return swapError(left, "the checks")
+			}
+			if !known {
+				pairs[i], pairs[j] = j, i
+				open.add(pair{a, b})
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// keys compares states that have one canonical key. They have to lead to states
+// with the same keys.
+func (x *symmetrySample[S]) keys(visits int) error {
+	type sorted struct {
+		next  uint64 // a hash of the keys that follow
+		delay time.Duration
+	}
+	first := map[uint64]sorted{}
+	start := maphash.Comparable(seed, x.Initial)
+	seen := map[uint64]bool{start: true}
+	open := reservoir[S]{random: x.random, limit: visits}
+	open.add(x.Initial)
+	var offers []alternative
+	var all, followed []uint64
+	for len(open.open) > 0 && x.steps > 0 {
+		s := open.take()
+		offers, all, followed = x.appendOffers(offers[:0], &s), all[:0], followed[:0]
+		for _, a := range offers {
+			c := a.choice
+			follow := c.Actor < 0 || x.Representative == nil || x.Representative(s, c.Actor)
+			for c.Variant = range a.count {
+				next, err := x.resume(s, c)
+				if err != nil {
+					return err
+				}
+				key := maphash.Comparable(seed, x.Canonical(next))
+				all = append(all, key)
+				if follow {
+					followed = append(followed, key)
+				}
+				h := maphash.Comparable(seed, next)
+				if !seen[h] || h == start { // as in swap
+					if failure := x.stateError(next); failure != nil {
+						return fmt.Errorf("a state that the search left out fails: %s", failure)
+					}
+				}
+				if !seen[h] {
+					seen[h] = true
+					open.add(next)
+				}
 			}
 		}
-		for _, n := range next {
-			if !seen[n] {
-				seen[n] = true
-				open = append(open, n)
-			}
+		slices.Sort(all)
+		slices.Sort(followed)
+		all, followed = slices.Compact(all), slices.Compact(followed)
+		// Interchangeable holds actors back whose steps come later, which
+		// swap covers.
+		if len(x.exchange) == 0 && !slices.Equal(followed, all) {
+			return errors.New("Representative leaves out a step that no other actor stands for")
+		}
+		var is sorted
+		for _, key := range all {
+			is.next = maphash.Comparable(seed, [2]uint64{is.next, key})
+		}
+		if x.Delay != nil {
+			is.delay = x.Delay(s)
+		}
+		key := maphash.Comparable(seed, x.Canonical(s))
+		if was, ok := first[key]; !ok {
+			first[key] = is
+		} else if was.next != is.next {
+			return errors.New("states with one canonical key lead to different states")
+		} else if was.delay != is.delay {
+			return errors.New("states with one canonical key have different clock steps")
 		}
 	}
 	return nil

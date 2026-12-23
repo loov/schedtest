@@ -303,7 +303,7 @@ func TestVerifySwaps(t *testing.T) {
 		if _, err := probe.Explore(Options{}); err != nil {
 			t.Fatal(kind, err)
 		}
-		classes, err := m.verifyExchange(0, nil)
+		classes, err := m.verifyExchange()
 		if err != nil {
 			t.Fatal(kind, err)
 		}
