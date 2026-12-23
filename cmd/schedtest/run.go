@@ -76,7 +76,8 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", files.Blocks)
 		}
 	}
-	argv := []string{"test", "-count=1", "-v", "-run", c.filter}
+	req := command.Request{Reports: reports, Minimize: mode == "minimize", Overlay: files.Source, Flags: build.Flags}
+	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", c.filter}
 	binary := filepath.Join(dir, "profile.test")
 	profile := filepath.Join(dir, "cpu.out")
 	if mode == "profile" {
@@ -95,7 +96,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	argv = append(argv, c.goTest...)
 	cmd := exec.CommandContext(ctx, "go", argv...)
 	cmd.WaitDelay = 10 * time.Second
-	cmd.Env = command.Request{Reports: reports, Minimize: mode == "minimize", Overlay: files.Source, Flags: build.Flags}.Environ(os.Environ())
+	cmd.Env = req.Environ(os.Environ())
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	result := proctree.Run(cmd)

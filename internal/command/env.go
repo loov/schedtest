@@ -2,6 +2,7 @@ package command
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -37,6 +38,15 @@ type Request struct {
 // Tests can assign another request.
 var Current = take()
 
+// Marker distinguishes the test binaries run by this request from nested
+// go test commands that inherit the environment. Even packages that do not
+// import schedtest must accept the flag. Go forwards repeated -run flags in
+// order to test binaries and their fuzz workers. Pass this one before the
+// actual filter so only the latter selects tests.
+func (r Request) Marker() string {
+	return "-test.run=" + filepath.Base(filepath.Dir(r.Reports))
+}
+
 // Environ returns env with r for the test binaries.
 func (r Request) Environ(env []string) []string {
 	minimize := ""
@@ -54,7 +64,9 @@ func take() Request {
 	if flags := os.Getenv(flagsEnv); flags != "" {
 		r.Flags = strings.Split(flags, "\n")
 	}
-	if fuzzing(os.Args[1:]) {
+	if r.Reports == "" || !slices.Contains(os.Args[1:], r.Marker()) {
+		r = Request{}
+	} else if fuzzing(os.Args[1:]) {
 		return r
 	}
 	for _, name := range []string{reportEnv, minimizeEnv, overlayEnv, flagsEnv} {
