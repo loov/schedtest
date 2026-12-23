@@ -78,7 +78,11 @@ func (c *Checkpoint) MarshalBinary() ([]byte, error) {
 		return nil, fmt.Errorf("schedtest: failed checkpoint cannot be saved")
 	}
 	var buf bytes.Buffer
-	err := gob.NewEncoder(&buf).Encode(c.data)
+	data := c.data
+	if data.Version == 0 {
+		data.ID = c.ID
+	}
+	err := gob.NewEncoder(&buf).Encode(data)
 	return buf.Bytes(), err
 }
 
@@ -92,7 +96,7 @@ func (c *Checkpoint) UnmarshalBinary(b []byte) error {
 	if err := gob.NewDecoder(bytes.NewReader(b)).Decode(&d); err != nil {
 		return err
 	}
-	if d.Version == 0 && d.ID == "" {
+	if d.Version == 0 && d.ID != "" && d.ID == c.ID {
 		// Saved before its first search.
 		c.data = frontier{}
 		return nil

@@ -267,3 +267,17 @@ func TestCheckpointCallbackLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestUnusedCheckpointID(t *testing.T) {
+	data, err := (&Checkpoint{ID: "a"}).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, maxRuns := range []int{0, 1} {
+		cp := &Checkpoint{ID: "b"}
+		st := twoWriters().Search(t, Options{Checkpoint: cp, MaxRuns: maxRuns})
+		if err := cp.UnmarshalBinary(data); err == nil || cp.Done() != st.Complete || len(cp.data.Seen) != st.States {
+			t.Errorf("runs %d: restore %v, done %t, states %d", maxRuns, err, cp.Done(), len(cp.data.Seen))
+		}
+	}
+}
