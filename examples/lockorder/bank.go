@@ -37,8 +37,12 @@ func (b *Bank) Open(id, balance int) *Account {
 }
 
 // Transfer moves amount between two accounts. It records the transfer
-// after releasing the account locks.
+// after releasing the account locks. A transfer to the same account
+// does nothing and does not count as a transfer.
 func (b *Bank) Transfer(from, to *Account, amount int) {
+	if from == to {
+		return
+	}
 	first, second := from, to
 	if second.ID < first.ID {
 		first, second = second, first
