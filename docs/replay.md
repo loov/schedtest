@@ -229,15 +229,19 @@ of calls can differ. See
   last observed acquirer. Go permits a different goroutine to unlock
   it. A condition has no owner. Inspect `failure.WaitFor` for the step
   where the actor waited and the last signal or broadcast.
-- `failure.WriteRegression(w, "race", "TestLostHit", "newPageHits")`
-  writes a test for a new `_test.go` file. The zero-argument constructor
-  must recreate the inputs and checks. The test repeats `Stutter` and
+- `failure.WriteRegression(w, "race", "TestRestoreSavedPlan", "newRestore")`
+  writes a test for a new `_test.go` file. This example uses a failure
+  from `newRestore().Explore(schedtest.Options{})`. The zero-argument
+  constructor must recreate the inputs and checks. In particular,
+  `newPageHits` alone would omit the extra check in `TestLostHit`.
+  The test repeats `Stutter` and
   `WeakFair`. A progress failure found with `FairActions` returns an
   error, because the callbacks cannot be written out. To generate a test
   of another shape, start from `failure.ReplayOptions()`, which returns the
   same options as Go source.
-- `failure.WriteScenario(w, "race", "TestLostHit", "PageHits", cfg)`
-  writes a test for a package-level scenario. It embeds the model
+- `failure.WriteScenario(w, "race", "TestRestoreSavedScenario", "Restore", cfg)`
+  writes a test for a package-level scenario such as
+  [Restore](../examples/race/race_sched_test.go). It embeds the model
   settings and reduced schedule. For a script failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
   scripts since a plan alone cannot replay their predicates. A progress
