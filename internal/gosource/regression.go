@@ -15,6 +15,15 @@ import (
 	"unicode/utf8"
 )
 
+// Bool returns an untyped boolean constant even in packages that
+// redeclare true or false.
+func Bool(v bool) string {
+	if v {
+		return "0==0"
+	}
+	return "0!=0"
+}
+
 // Regression describes a replay test for a named constructor, setup or spec.
 type Regression struct {
 	Package, Test, Target string

@@ -77,7 +77,7 @@ func TestScenarioRegression(t *testing.T) {
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "twoWriters", cfg); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"Schedule: \"1\"", "SharedMemory: true", "\"pkg.Work\": \"work\"", "cfg.Check(t, twoWriters"} {
+	for _, part := range []string{"Schedule: \"1\"", "SharedMemory: 0 == 0", "\"pkg.Work\": \"work\"", "cfg.Check(t, twoWriters"} {
 		if !strings.Contains(buf.String(), part) {
 			t.Fatal(buf.String())
 		}
@@ -148,7 +148,7 @@ func TestScriptRegression(t *testing.T) {
 	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", ModelConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"MaxSteps: 12", "WeakFair: true", "script.Advance(1 * time.Second)", `"time"`, `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
+	for _, part := range []string{"MaxSteps: 12", "WeakFair: 0 == 0", "script.Advance(1 * time.Second)", `"time"`, `script.Until("reader", "held")`, `script.Expect("done")`, "script.Check(t, m)"} {
 		if !strings.Contains(buf.String(), part) {
 			t.Fatalf("missing %s in %s", part, buf.String())
 		}
@@ -237,5 +237,17 @@ func TestWaitEdgeString(t *testing.T) {
 	e = WaitEdge{Actor: 0, Resource: "cond@4", Operation: "Wait", AcquiredBy: 2, Since: 3, LastNotify: 1}
 	if got := e.String(); got != "actor 0 → Wait cond@4 → last acquired by actor 2 since step 3 (no signal or broadcast since wait)" {
 		t.Error(got)
+	}
+}
+
+func TestRegressionBooleans(t *testing.T) {
+	f := Failure{Path: []Choice{{Actor: 0}}, stutter: true, weakFair: true}
+	var buf bytes.Buffer
+	cfg := ModelConfig{SharedMemory: true, Replace: map[string]string{"true": "false"}}
+	if err := f.WriteScenario(&buf, "demo", "TestFound", "setup", cfg); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), ": true") || strings.Contains(buf.String(), ": false") || !strings.Contains(buf.String(), `"true": "false"`) {
+		t.Fatal(&buf)
 	}
 }

@@ -114,7 +114,7 @@ func (g *generator) literal(b *strings.Builder, v reflect.Value) error {
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 		fmt.Fprint(b, v.Uint())
 	case reflect.Bool:
-		fmt.Fprint(b, v.Bool())
+		b.WriteString(gosource.Bool(v.Bool()))
 	case reflect.String:
 		fmt.Fprintf(b, "%q", v.String())
 	case reflect.Float32, reflect.Float64:

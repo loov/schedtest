@@ -296,9 +296,9 @@ func regressionOptions(t *testing.T, source string) (o Options) {
 		case "MaxSteps":
 			o.MaxSteps, err = strconv.Atoi(value.(*ast.BasicLit).Value)
 		case "Stutter":
-			o.Stutter = value.(*ast.Ident).Name == "true"
+			o.Stutter = value.(*ast.BinaryExpr).Op == token.EQL
 		case "WeakFair":
-			o.WeakFair = value.(*ast.Ident).Name == "true"
+			o.WeakFair = value.(*ast.BinaryExpr).Op == token.EQL
 		default:
 			t.Fatalf("unknown option %s in\n%s", name, source)
 		}

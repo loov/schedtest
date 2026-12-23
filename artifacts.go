@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -116,6 +117,28 @@ func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) er
 	return f.writeTest(w, pkg, test, constructor, constructor+"().Test(t,opts)")
 }
 
+// configSource omits zero fields and protects booleans from shadowing.
+func configSource(cfg ModelConfig) string {
+	var b strings.Builder
+	b.WriteString("schedtest.ModelConfig{")
+	v := reflect.ValueOf(cfg)
+	for i := range v.NumField() {
+		field := v.Field(i)
+		if field.IsZero() {
+			continue
+		}
+		b.WriteString(v.Type().Field(i).Name + ":")
+		if field.Kind() == reflect.Bool {
+			b.WriteString(gosource.Bool(field.Bool()))
+		} else {
+			fmt.Fprintf(&b, "%#v", field.Interface())
+		}
+		b.WriteByte(',')
+	}
+	b.WriteByte('}')
+	return b.String()
+}
+
 // WriteScenario writes a replay test for a named setup in the same
 // package. It includes the model settings and shortest known schedule.
 // Script failures replay the commands, including predicate checks.
@@ -123,7 +146,7 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 	if f.script != nil {
 		return f.script.writeScenario(w, pkg, test, setup, cfg, f.Cause)
 	}
-	call := fmt.Sprintf("cfg := %#v\ncfg.Check(t,%s,opts)", cfg, setup)
+	call := fmt.Sprintf("cfg := %s\ncfg.Check(t,%s,opts)", configSource(cfg), setup)
 	return f.writeTest(w, pkg, test, setup, call)
 }
 
@@ -134,8 +157,8 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg 
 	}
 	var body strings.Builder
 	var imports string
-	fmt.Fprintf(&body, "cfg := %#v\nm,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", cfg, setup)
-	fmt.Fprintf(&body, "script:=schedtest.Script{MaxSteps:%d,WeakFair:%t}\n", s.maxSteps, s.weakFair)
+	fmt.Fprintf(&body, "cfg := %s\nm,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", configSource(cfg), setup)
+	fmt.Fprintf(&body, "script:=schedtest.Script{MaxSteps:%d,WeakFair:%s}\n", s.maxSteps, gosource.Bool(s.weakFair))
 	for _, c := range s.commands {
 		if c.kind == advanceClock {
 			imports = "time"
@@ -208,10 +231,10 @@ func (f *Failure) ReplayOptions() (string, error) {
 	}
 	opts := fmt.Sprintf("schedtest.Options{Schedule:%q,MaxSteps:%d", Schedule(path), steps)
 	if f.stutter {
-		opts += ",Stutter:true"
+		opts += ",Stutter:" + gosource.Bool(true)
 	}
 	if f.weakFair {
-		opts += ",WeakFair:true"
+		opts += ",WeakFair:" + gosource.Bool(true)
 	}
 	return opts + "}", nil
 }

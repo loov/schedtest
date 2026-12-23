@@ -281,8 +281,8 @@ func TestRegressionProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want, o := range map[string]schedtest.Options{
-		"Stutter: true":  {Stutter: true},
-		"WeakFair: true": {WeakFair: true},
+		"Stutter: 0 == 0":  {Stutter: true},
+		"WeakFair: 0 == 0": {WeakFair: true},
 		"":               {FairActions: []schedtest.Action{func(schedtest.Choice) bool { return false }}},
 	} {
 		_, err := m.Explore(o)
@@ -442,5 +442,16 @@ func TestDynamicInput(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "comparable") {
 			t.Error(err)
 		}
+	}
+}
+
+func TestBooleanRegression(t *testing.T) {
+	var buf strings.Builder
+	c := linear.Case[bool, bool]{Config: true, Actors: linear.Repeat(1, 1, false)}
+	if err := c.WriteRegression(&buf, "demo", "TestFound", "spec", minimizedFailure(t)); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(buf.String(), "true") || strings.Contains(buf.String(), "false") {
+		t.Fatal(buf.String())
 	}
 }
