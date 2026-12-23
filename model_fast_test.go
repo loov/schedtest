@@ -56,7 +56,7 @@ func interpretBlock(ops []instruction) func(*Executor, *int, []int64, []int64) {
 			case unequal:
 				r[op.dst] = boolWord(get(op.x) != get(op.y))
 			case integerOp:
-				r[op.dst] = integer(token.Token(op.aux), get(op.x), get(op.y))
+				r[op.dst] = e.Integer(token.Token(op.aux), get(op.x), get(op.y))
 			case sliceAddress:
 				r[op.dst] = e.Index(get(op.x), get(op.y), int64(op.aux))
 			case sliceLength:

@@ -48,9 +48,9 @@ var bitFunctions = map[string]wordFunc{
 	"bits.Mul":             bits2(bits.Mul),
 	"bits.Mul32":           bits2(bits.Mul32),
 	"bits.Mul64":           bits2(bits.Mul64),
-	"bits.Div":             bits3(bits.Div),
-	"bits.Div32":           bits3(bits.Div32),
-	"bits.Div64":           bits3(bits.Div64),
+	"bits.Div":             bitsDiv(bits.Div),
+	"bits.Div32":           bitsDiv(bits.Div32),
+	"bits.Div64":           bitsDiv(bits.Div64),
 	"bits.Rem":             bitsRem(bits.Rem),
 	"bits.Rem32":           bitsRem(bits.Rem32),
 	"bits.Rem64":           bitsRem(bits.Rem64),
@@ -83,6 +83,25 @@ func bits3[T word](f func(T, T, T) (T, T)) wordFunc {
 	}
 }
 
+func bitsDiv[T word](f func(T, T, T) (T, T)) wordFunc {
+	return func(v *Executor, a words) int64 {
+		hi, lo, y := T(a[0]), T(a[1]), T(a[2])
+		if y == 0 {
+			panic(divideByZero)
+		}
+		if hi >= y {
+			panic(integerOverflow)
+		}
+		q, r := f(hi, lo, y)
+		return v.pack(int64(q), int64(r))
+	}
+}
+
 func bitsRem[T word](f func(T, T, T) T) wordFunc {
-	return func(_ *Executor, a words) int64 { return int64(f(T(a[0]), T(a[1]), T(a[2]))) }
+	return func(_ *Executor, a words) int64 {
+		if T(a[2]) == 0 {
+			panic(divideByZero)
+		}
+		return int64(f(T(a[0]), T(a[1]), T(a[2])))
+	}
 }

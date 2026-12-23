@@ -3,7 +3,6 @@ package schedtest
 import (
 	"fmt"
 	"go/types"
-	"runtime"
 	"strconv"
 	"strings"
 
@@ -20,7 +19,12 @@ func (e runtimeError) Error() string { return string(e) }
 // deferred function recovers it as a string.
 type libraryPanic string
 
-const nilDereference runtimeError = "runtime error: invalid memory address or nil pointer dereference"
+const (
+	nilDereference  runtimeError = "runtime error: invalid memory address or nil pointer dereference"
+	divideByZero    runtimeError = "runtime error: integer divide by zero"
+	integerOverflow runtimeError = "runtime error: integer overflow"
+	negativeShift   runtimeError = "runtime error: negative shift amount"
+)
 
 // indexBound is an index or slice bound with the signedness of its Go type,
 // which decides whether a word with the top bit set is negative or large.
@@ -290,7 +294,7 @@ func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runti
 	return runtimeError(text)
 }
 
-// recoverable returns the text of a host panic that Go lets a deferred
+// recoverable returns the text of a modeled panic that Go lets a deferred
 // function recover, and the dispatch table for the recovered value.
 func (a *analysis) recoverable(e any) (msg string, table int64, ok bool) {
 	switch e := e.(type) {
@@ -298,12 +302,6 @@ func (a *analysis) recoverable(e any) (msg string, table int64, ok bool) {
 		return string(e), a.runtimeError, true
 	case libraryPanic:
 		return string(e), a.panicString, true
-	case runtime.Error:
-		switch msg := e.Error(); msg {
-		case "runtime error: integer divide by zero", "runtime error: negative shift amount",
-			"runtime error: integer overflow":
-			return msg, a.runtimeError, true
-		}
 	}
 	return "", 0, false
 }

@@ -3,6 +3,7 @@ package modeltest
 import (
 	"context"
 	"errors"
+	"math/bits"
 	"runtime"
 	"runtime/trace"
 	"strings"
@@ -264,6 +265,7 @@ func TestRecoverRuntimeError(t *testing.T) {
 		s.Go("", func(*schedtest.Actor) {
 			xs := []int{1, 2, 3}
 			i, zero := 5, 0
+			negative := -1
 			var m map[string]int
 			var p *point
 			var v any = "text"
@@ -277,6 +279,14 @@ func TestRecoverRuntimeError(t *testing.T) {
 				{func() { _ = xs[1:i] }, "runtime error: slice bounds out of range [:5] with capacity 3"},
 				{func() { _ = arr[i] }, "runtime error: index out of range [5] with length 3"},
 				{func() { _ = 1 / zero }, "runtime error: integer divide by zero"},
+				{func() { _ = uint(1) / uint(zero) }, "runtime error: integer divide by zero"},
+				{func() { _ = 1 % zero }, "runtime error: integer divide by zero"},
+				{func() { _ = uint(1) % uint(zero) }, "runtime error: integer divide by zero"},
+				{func() { _ = 1 << negative }, "runtime error: negative shift amount"},
+				{func() { _ = uint(1) >> negative }, "runtime error: negative shift amount"},
+				{func() { _, _ = bits.Div64(1, 1, 1) }, "runtime error: integer overflow"},
+				{func() { _, _ = bits.Div32(1, 1, 0) }, "runtime error: integer divide by zero"},
+				{func() { _ = bits.Rem(1, 1, 0) }, "runtime error: integer divide by zero"},
 				{func() { m["a"] = 1 }, "assignment to entry in nil map"},
 				{func() { _ = p.x }, "runtime error: invalid memory address or nil pointer dereference"},
 				{func() { _ = v.(int) }, "interface conversion: interface {} is string, not int"},

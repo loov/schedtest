@@ -27,3 +27,18 @@ func TestAssertionPackages(t *testing.T) {
 		}
 	}
 }
+
+// A bug in the interpreter itself must not become a recoverable panic
+// in the scenario, even when the arithmetic error has the same text.
+func TestHostArithmeticPanic(t *testing.T) {
+	var a analysis
+	defer func() {
+		if e := recover(); e == nil {
+			t.Fatal("no host panic")
+		} else if _, _, ok := a.recoverable(e); ok {
+			t.Errorf("accepted host panic %v", e)
+		}
+	}()
+	zero := 0
+	_ = 1 / zero
+}

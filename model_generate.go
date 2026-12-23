@@ -296,9 +296,12 @@ func writeStatement(b *bytes.Buffer, op instruction) {
 		fmt.Fprintf(b, "if %s%s%s{%s=1}else{%s=0}\n", x, sign, y, dst, dst)
 	case integerOp:
 		op := token.Token(op.aux)
-		if op == token.LSS || op == token.GTR || op == token.LEQ || op == token.GEQ {
+		switch op {
+		case token.QUO, token.REM, token.SHL, token.SHR:
+			fmt.Fprintf(b, "%s=e.Integer(%d,%s,%s)\n", dst, op, x, y)
+		case token.LSS, token.GTR, token.LEQ, token.GEQ:
 			fmt.Fprintf(b, "if %s%s%s{%s=1}else{%s=0}\n", x, op, y, dst, dst)
-		} else {
+		default:
 			fmt.Fprintf(b, "%s=%s%s%s\n", dst, x, op, y)
 		}
 	case sliceAddress:

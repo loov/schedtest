@@ -267,14 +267,23 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 	if unsigned {
 		switch i.Op {
 		case token.QUO:
+			if y == 0 {
+				panic(divideByZero)
+			}
 			return int64(uint64(x) / uint64(y))
 		case token.REM:
+			if y == 0 {
+				panic(divideByZero)
+			}
 			return int64(uint64(x) % uint64(y))
 		case token.SHR:
+			if y < 0 {
+				panic(negativeShift)
+			}
 			return int64(uint64(x) >> y)
 		}
 	}
-	return integer(i.Op, x, y)
+	return v.Integer(i.Op, x, y)
 }
 
 // hasInfo reports whether t is a basic type with any of the given flags.
@@ -295,8 +304,9 @@ func (v *Executor) less(t types.Type, x, y int64) bool {
 	return x < y
 }
 
-// integer applies an integer operator to two register words.
-func integer(op token.Token, x, y int64) int64 {
+// Integer applies a signed integer operator to two register words.
+// Generated blocks also use it when the operation can panic.
+func (*Executor) Integer(op token.Token, x, y int64) int64 {
 	switch op {
 	case token.LSS:
 		return boolWord(x < y)
@@ -313,8 +323,14 @@ func integer(op token.Token, x, y int64) int64 {
 	case token.MUL:
 		return x * y
 	case token.QUO:
+		if y == 0 {
+			panic(divideByZero)
+		}
 		return x / y
 	case token.REM:
+		if y == 0 {
+			panic(divideByZero)
+		}
 		return x % y
 	case token.AND:
 		return x & y
@@ -325,8 +341,14 @@ func integer(op token.Token, x, y int64) int64 {
 	case token.AND_NOT:
 		return x &^ y
 	case token.SHL:
+		if y < 0 {
+			panic(negativeShift)
+		}
 		return x << y
 	case token.SHR:
+		if y < 0 {
+			panic(negativeShift)
+		}
 		return x >> y
 	}
 	panic(limitation("unsupported operator " + op.String()))
@@ -476,8 +498,6 @@ func (v *Executor) recoverFailure(unwound *bool) {
 	}
 	site := v.t.site()
 	if msg, table, ok := v.recoverable(e); ok {
-		// Integer operators and math/bits run on the host and panic as
-		// Go would, like the runtime errors of the interpreter.
 		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
@@ -572,7 +592,7 @@ frames:
 					steps += int(op.x) - 1
 					continue
 				case integerOp:
-					f.regs[op.dst] = integer(token.Token(op.aux), f.operand(op.x), f.operand(op.y))
+					f.regs[op.dst] = v.Integer(token.Token(op.aux), f.operand(op.x), f.operand(op.y))
 				case sliceAddress:
 					f.regs[op.dst] = v.Index(f.operand(op.x), f.operand(op.y), int64(op.aux))
 				case sliceLength:
@@ -655,7 +675,7 @@ frames:
 					}
 					f.regs[op.dst] = base + j*shape.size
 				case narrowInteger:
-					f.regs[op.dst] = narrowKind(integer(token.Token(op.aux&0xff), f.operand(op.x), f.operand(op.y)), types.BasicKind(op.aux>>8))
+					f.regs[op.dst] = narrowKind(v.Integer(token.Token(op.aux&0xff), f.operand(op.x), f.operand(op.y)), types.BasicKind(op.aux>>8))
 				case jump:
 					f.pc = f.target(op.dst)
 					continue
