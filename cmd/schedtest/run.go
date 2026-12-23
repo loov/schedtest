@@ -311,6 +311,10 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 	if replay != nil {
 		fmt.Fprintln(w, "Reproduced", f.Test, f.Schedule)
 	}
+	// TestMain or an execution wrapper can mask a failing exit status.
+	if result == nil {
+		return fmt.Errorf("%s failed despite a successful go test exit", f.Test)
+	}
 	return result
 }
 

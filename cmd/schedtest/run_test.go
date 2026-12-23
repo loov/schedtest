@@ -20,7 +20,7 @@ func TestSameFailureDifferentSchedule(t *testing.T) {
 		t.Fatal(err)
 	}
 	record.Requested = replay.Schedule
-	if err := finish(os.Stdout, []command.Record{record}, &replay, "", nil, false); err != nil {
+	if err := finish(os.Stdout, []command.Record{record}, &replay, "", nil, false); exitCode(err) != 1 {
 		t.Fatal(err)
 	}
 }
@@ -55,7 +55,7 @@ func TestCauseCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := finish(os.Stdout, []command.Record{f}, &legacy, "", nil, false); err != nil {
+	if err := finish(os.Stdout, []command.Record{f}, &legacy, "", nil, false); exitCode(err) != 1 {
 		t.Fatalf("legacy cause: %v", err)
 	}
 }
@@ -295,5 +295,19 @@ func TestVersion(t *testing.T) {
 	t.Setenv("GOFLAGS", "-mod=mod '-ldflags="+set+"'")
 	if err := run([]string{"explore", "-overlay=false", "./sub", "--", "-ldflags=other=-s"}); err != nil {
 		t.Error(err)
+	}
+}
+
+func TestMaskedFailure(t *testing.T) {
+	module(t, "masked", map[string]string{"boom_test.go": `package masked
+import("testing";"os";st "github.com/loov/schedtest")
+func TestMain(m *testing.M){m.Run(); os.Exit(0)}
+func TestBoom(t *testing.T){st.Test(t,func(s *st.Scenario){s.Go("boom",func(a *st.Actor){a.Fatal("boom")})},st.Options{})}
+`})
+	for _, args := range [][]string{{"explore", "-out", "x.json", "."}, {"replay", "x.json"}, {"minimize", "-out", "y.json", "x.json"}} {
+		e := run(args)
+		if exitCode(e) != 1 {
+			t.Errorf("%v: got %v, want status 1", args, e)
+		}
 	}
 }

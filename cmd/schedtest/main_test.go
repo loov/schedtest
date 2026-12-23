@@ -639,7 +639,7 @@ func TestLostRecord(t *testing.T) {
 func TestAlsoFailed(t *testing.T) {
 	var out strings.Builder
 	err := finish(&out, []command.Record{{}, {Package: "p", Test: "TestA", Schedule: "[]"}, {Package: "p", Test: "TestB", Schedule: "0,1.1"}}, nil, "", nil, false)
-	if err != nil {
+	if exitCode(err) != 1 {
 		t.Fatal(err)
 	}
 	if want := "Also failed: p TestA -schedtest.replay='[]'\nAlso failed: p TestB -schedtest.replay=0,1.1\n"; out.String() != want {
