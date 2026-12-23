@@ -48,10 +48,8 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	if gcSizes.Sizeof(elem) == 0 {
 		panic(limitation("unsafe.Slice of zero-size elements is unsupported"))
 	}
-	for _, obj := range v.objects {
-		if base < obj.base || base >= obj.base+obj.size {
-			continue
-		}
+	if i := v.objectAt(base); i >= 0 {
+		obj := v.objects[i]
 		t := obj.elem
 		for !types.Identical(t, elem) {
 			arr, ok := t.Underlying().(*types.Array)
