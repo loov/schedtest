@@ -46,12 +46,9 @@ func Explore64[S comparable](m Model[S], opts Options64[S]) (Result, error) {
 			covered = make(map[string][]Step)
 		}
 		var err error
-		start, err = c.load(memo, len(m.Progress), goals, covered)
+		start, err = c.load(memo, len(m.Progress), m.Limit, goals, covered)
 		if err != nil {
 			return Result{}, err
-		}
-		if m.Limit > 0 && start.States > m.Limit {
-			return Result{}, fmt.Errorf("protocol: checkpoint exceeds state limit")
 		}
 		for _, g := range m.Cover {
 			path, ok := covered[g.Name]
