@@ -362,7 +362,7 @@ func (v *Executor) gap(label string) bool {
 }
 
 // split is the gap before the operation name when its table entry, use, asks
-// for one. Calls, deferred calls and the fast opcodes all decide here.
+// for one. Calls, deferred calls and the fast operations all decide here.
 //
 // An unlock only lets others run, so a gap before it shows nothing unless
 // something tells a lock about to be released from a free one. TryLock,
@@ -409,23 +409,9 @@ func (v *Executor) boxedLock(addr int64) bool {
 	return addr != 0 && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
 }
 
-// conditionCode maps sync.Cond methods to opcodes and returns slow for other
-// calls.
-func conditionCode(name string) opcode {
-	switch name {
-	case "sync.Cond.Wait":
-		return wait
-	case "sync.Cond.Signal":
-		return signal
-	case "sync.Cond.Broadcast":
-		return broadcast
-	}
-	return slow
-}
-
-// condition executes a wait or notification and reports whether the actor
-// suspended.
-func (v *Executor) condition(kind opcode, addr int64) bool {
+// changeWaiters checks an operation on the Cond at addr. Waiting and notifying
+// both change its waiter set.
+func (v *Executor) changeWaiters(addr int64) {
 	if v.check {
 		panic("condition operation in read-only check")
 	}
@@ -433,39 +419,48 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		panic(nilDereference)
 	}
 	if v.tracking != nil {
-		// Waiting and notifying both change the waiter set.
 		v.tracking.Write |= resourceBit(addr)
 	}
-	if kind == wait {
-		if v.probe {
-			return true
-		}
-		mu := v.Load(addr)
-		if mu == 0 {
-			panic(nilDereference)
-		}
-		if v.resuming && v.Load(mu) != 0 {
-			// The wakeup read L, see wake. Another actor gave it a held
-			// lock after that, which races with this read in Go.
-			panic(limitation("sync.Cond.L changed after the wakeup"))
-		}
-		if mu < 0 || mu >= v.size {
-			panic(limitation("internal error: expected shared condition mutex"))
-		}
-		if v.park("reacquire", 1) {
-			v.mustNotWait()
-			v.unlock(mu)
-			v.note("wait", addr)
-			v.t.mutex, v.t.cond = mu, addr
-			return true
-		}
-		v.acted = false
-		v.note("lock", mu)
-		v.Store(mu, 1)
-		v.hold(mu)
-		return false
+}
+
+// waitMutex runs Wait of a Cond whose Locker is a *sync.Mutex and reports
+// whether the actor suspended.
+func (v *Executor) waitMutex(addr int64) bool {
+	v.changeWaiters(addr)
+	if v.probe {
+		return true
 	}
-	if kind == signal {
+	mu := v.Load(addr)
+	if mu == 0 {
+		panic(nilDereference)
+	}
+	if v.resuming && v.Load(mu) != 0 {
+		// The wakeup read L, see wake. Another actor gave it a held
+		// lock after that, which races with this read in Go.
+		panic(limitation("sync.Cond.L changed after the wakeup"))
+	}
+	if mu < 0 || mu >= v.size {
+		panic(limitation("internal error: expected shared condition mutex"))
+	}
+	if v.park("reacquire", 1) {
+		v.mustNotWait()
+		v.unlock(mu)
+		v.note("wait", addr)
+		v.t.mutex, v.t.cond = mu, addr
+		return true
+	}
+	v.acted = false
+	v.note("lock", mu)
+	v.Store(mu, 1)
+	v.hold(mu)
+	return false
+}
+
+// notify wakes one actor that waits on the Cond at addr, or all of them, and
+// reports whether the actor suspended first.
+func (v *Executor) notify(addr int64, one bool) bool {
+	v.changeWaiters(addr)
+	if one {
 		if !v.probe && !v.setup && v.park("signal", 1) {
 			v.t.signal = addr
 			return true
@@ -487,7 +482,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 		if v.actors[id].cond != addr {
 			continue
 		}
-		if kind == signal && skip > 0 {
+		if one && skip > 0 {
 			skip--
 			continue
 		}
@@ -495,7 +490,7 @@ func (v *Executor) condition(kind opcode, addr int64) bool {
 			v.log.wake(id)
 		}
 		v.wake(&v.actors[id], addr)
-		if kind == signal {
+		if one {
 			break
 		}
 	}
@@ -878,7 +873,7 @@ func (v *Executor) waitCond(_ *ssa.CallCommon, a words) (int64, outcome) {
 		v.invoke(v.pack(v.function(wait).id), a[0])
 		return 0, entered
 	}
-	if v.condition(wait, a[0]) {
+	if v.waitMutex(a[0]) {
 		return 0, stopped
 	}
 	return 0, finished

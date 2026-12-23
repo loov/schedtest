@@ -294,8 +294,8 @@ func TestIntrinsicReadOnly(t *testing.T) {
 // TestIntrinsicGaps checks that each intrinsic either lets other actors run
 // between an earlier act and itself or has a reason not to. A new entry
 // needs a gap in the table, a call to park or a line here. The reference
-// executor runs Unlock, Wait and Broadcast through call, where the
-// default runs them as fast operations.
+// executor evaluates the operands in call, where the default has operands
+// of a fast operation.
 func TestIntrinsicGaps(t *testing.T) {
 	for name, mode := range map[string]ModelMode{"optimized": ModelOptimized, "reference": ModelReference} {
 		t.Run(name, func(t *testing.T) { intrinsicGaps(t, ModelConfig{Mode: mode}) })

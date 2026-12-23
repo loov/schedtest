@@ -581,25 +581,16 @@ frames:
 					f.regs[op.dst] = boolWord(f.operand(op.x) == f.operand(op.y))
 				case unequal:
 					f.regs[op.dst] = boolWord(f.operand(op.x) != f.operand(op.y))
-				case lock:
-					if v.lock(f.operand(op.x)) {
-						return
+				case modeled:
+					site := &f.ops[f.pc]
+					x, out := v.operate(site.op, site.use, &f.code[f.pc].(*ssa.Call).Call, words{f.operand(op.x)})
+					if out != finished {
+						if v.finish(f, x, out) {
+							return
+						}
+						continue frames
 					}
-				case unlock:
-					addr := f.operand(op.x)
-					if v.split(gapUnlock, "sync.Mutex.Unlock", addr, 0) {
-						return
-					}
-					v.unlock(addr)
-				case wait, signal, broadcast:
-					if op.kind == wait && v.boxedLock(f.operand(op.x)) {
-						// The SSA call runs Wait through the Locker.
-						break dispatch
-					}
-					call := &f.ops[f.pc]
-					if v.split(call.use, call.op.name, 0, 0) || v.condition(op.kind, f.operand(op.x)) {
-						return
-					}
+					f.regs[op.dst] = x
 				case callFunc:
 					call := &f.calls[op.x]
 					if call.callee == nil {

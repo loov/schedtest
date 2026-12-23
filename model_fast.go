@@ -37,11 +37,7 @@ const (
 	nativeBlock
 	jump
 	branchOp
-	lock
-	unlock
-	wait
-	signal
-	broadcast
+	modeled // an operation of the model on the object that x points to
 	nativeRegion
 	callFunc      // x indexes function.calls
 	ret           // aux is 1 when x holds the result
@@ -268,20 +264,18 @@ func (p *program) lower(f *function) {
 				op.kind, op.x = callFunc, int32(len(f.calls)-1)
 				break
 			}
-			switch f.ops[pc].op.String() {
-			case "schedtest.Actor.Index":
+			if f.ops[pc].op == nil || len(i.Call.Args) != 1 {
+				continue
+			}
+			if _, pointer := i.Call.Args[0].Type().Underlying().(*types.Pointer); !pointer {
+				continue
+			}
+			if f.ops[pc].op.is("schedtest.Actor.Index") {
 				// The handle is the actor index plus one.
 				f.literals = append(f.literals, 1)
 				op.kind, op.aux, op.y = integerOp, uint16(token.SUB), -int32(len(f.literals))
-			case "sync.Mutex.Lock":
-				op.kind = lock
-			case "sync.Mutex.Unlock":
-				op.kind = unlock
-			default:
-				op.kind = conditionCode(f.ops[pc].op.String())
-				if op.kind == slow {
-					continue
-				}
+			} else {
+				op.kind = modeled
 			}
 			op.x = arg(i.Call.Args[0])
 		case *ssa.Return:
