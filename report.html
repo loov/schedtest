@@ -11,7 +11,7 @@ button,a,summary{cursor:pointer;color:var(--link)}button:hover,button:focus{bord
 details{margin-top:1rem}summary{font-weight:600}small{color:#425a72}
 table{width:100%;border-collapse:collapse;text-align:left}th{background:#edf3f8}
 th,td{padding:.55rem;vertical-align:top;border-bottom:1px solid var(--line)}
-tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}tr.cause td:first-child::after{content:' cause';font-size:.8rem}
+.selected{background:#fff0c7}.cause{background:#ddf4ec}tr.cause td:first-child::after{content:' cause';font-size:.8rem}
 .scroll{overflow:auto}img{display:block;max-width:100%;cursor:zoom-in}img.large{max-width:none;cursor:zoom-out}
 #timeline{display:grid;gap:4px;padding:.4rem 0;max-height:22rem}
 #timeline span{position:sticky;left:0;white-space:nowrap;background:white;padding:.3rem .6rem}
@@ -95,7 +95,7 @@ for(const e of events){
   b.style.gridArea=actors.get(id)+' / '+(e.Step+1)
   b.textContent=e.Step+' '+(id<0?'advance':e.Choice.Label)
   b.title=e.Site
-  b.onclick=()=>{location.hash='step-'+e.Step; select(e.Step)}
+  b.onclick=()=>select(e.Step)
   buttons.push(b)
   timeline.append(b)
 }
@@ -138,8 +138,9 @@ document.addEventListener('keydown',e=>{
     select(Number(position.value)+(e.key==='ArrowLeft'?-1:1))
   }
 })
-function select(step){
+function select(step,save=true){
   if(!events[step-1])return
+  if(save)history.replaceState(null,'','#step-'+step)
   position.value=String(step)
   get('prev').disabled=step===1
   get('next').disabled=step===events.length
@@ -162,7 +163,7 @@ function select(step){
   timeline.scrollLeft=current.offsetLeft-timeline.offsetLeft-timeline.clientWidth/2
   if(location.hash==='#step-'+step)rows[step-1].scrollIntoView({block:'nearest'})
 }
-function follow(){select(Number(location.hash.slice(6))||events.length)}
+function follow(){select(Number(location.hash.slice(6))||events.length,false)}
 get('chain').onchange=filter
 input.oninput=filter
 window.onhashchange=follow
