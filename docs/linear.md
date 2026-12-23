@@ -146,8 +146,11 @@ reference is `queueModel`, the input is a `Call` and the output is its
 real queue and the model start alike. `Step` returns the model's next
 state and the result the real queue should have produced. It must not
 change its arguments. Here the value receiver copies the entire array.
-If the model contains a slice, map or pointer, a copy still shares the
-underlying data. Copy that data before changing it.
+The reference state must be comparable. Use an array of comparable
+elements for a fixed-size buffer. A slice or map cannot be a field of
+the state itself. A pointer can refer to either, but every state must
+keep its data immutable. Copy the data before changing it and return a
+pointer to the new copy.
 Only the implementation in `Setup` runs on the interpreted runner. A
 struct with an operation tag, like `Call`, covers several methods.
 
