@@ -16,6 +16,7 @@ import (
 
 // Model describes a protocol. Next must emit successors in deterministic order.
 // Check returns the name of a violated invariant or an empty string.
+// Invariant names must differ from response names and "deadlock".
 //
 // The search recurses once per step of the current path, so goroutine stack
 // use grows with the longest path in the protocol.
@@ -119,6 +120,10 @@ func exploreMap[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 	return explore(m, f, make(dictionary[K, uint64]), 0, nil, Stats{}, nil)
 }
 
+func (m Model[S]) reserved(name string) bool {
+	return name == "deadlock" || slices.ContainsFunc(m.Progress, func(p Response[S]) bool { return p.Name == name })
+}
+
 func (m Model[S]) validate(limit int) error {
 	if m.Next == nil || m.Limit < 0 {
 		return fmt.Errorf("protocol: invalid model or state limit")
@@ -201,6 +206,9 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 		}
 		if m.Check != nil {
 			if name := m.Check(*s); name != "" {
+				if m.reserved(name) {
+					return 0, fmt.Errorf("protocol: invariant uses reserved name %q", name)
+				}
 				return 0, fail(name)
 			}
 		}

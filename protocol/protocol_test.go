@@ -260,3 +260,13 @@ func TestDecodeFreshOffers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAmbiguousViolation(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {}, Check: func(int) string { return "done" }, Progress: []Response[int]{{"done", nil, func(int) bool { return false }}}}
+	if r, err := m.Explore(); err == nil || r.Violation == "done" {
+		t.Error(r, err)
+	}
+	if m.Witness(nil, "done") {
+		t.Error("ambiguous response witness")
+	}
+}
