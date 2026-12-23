@@ -560,3 +560,17 @@ func TestLongTimerCycle(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+func TestIdleProgress(t *testing.T) {
+	for _, held := range []bool{false, true} {
+		_, err := search(t, func(r *Run) {
+			r.Delay = func() time.Duration { return time.Second }
+			r.State = func(s *State) { s.Int(1) }
+			r.progress = func() bool { return held }
+		}, Options{})
+		f, ok := find[*Failure](err)
+		if !ok || has[ProgressError](err) == held || f.Matches(err) == held {
+			t.Errorf("held %t: %v", held, err)
+		}
+	}
+}

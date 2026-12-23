@@ -461,14 +461,6 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			}
 			prior = h
 		}
-		switch {
-		case c.Actor >= 0 || len(choices) > 1:
-			clear(idle)
-		case idle[h]:
-			return fmt.Errorf("livelock: only time can advance and the state repeats")
-		default:
-			idle[h] = true
-		}
 		if r.pending {
 			// Count pending states without letting them prune a path
 			// on which the condition has already held.
@@ -479,6 +471,14 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 				return ProgressError{start}
 			}
 			pending[h] = x.depth
+		}
+		switch {
+		case c.Actor >= 0 || len(choices) > 1:
+			clear(idle)
+		case idle[h]:
+			return fmt.Errorf("livelock: only time can advance and the state repeats")
+		default:
+			idle[h] = true
 		}
 		// The last saved decision selects a new alternative. Only
 		// earlier steps must match the previous run.
