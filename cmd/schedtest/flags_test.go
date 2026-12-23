@@ -37,6 +37,9 @@ func TestJSONOverride(t *testing.T) {
 // argument, which stops the test binary from seeing later overrides.
 func TestAmbiguousOverrides(t *testing.T) {
 	for _, args := range [][]string{
+		{"-args", "-custom", "--", "-test.count=0"},
+		{"-custom", "-x", "-args", "--", "-test.count=0"},
+		{"-args", "-custom", "-test.run", "-test.count=0"},
 		{"-args", "-test.count=0", "-custom", "value", "-test.count=1"},
 		{"-test.list=.", "-custom", "value", "-test.list="},
 		{"-args", "-test.count=0", "-custom", "-test.count=1"},
@@ -48,6 +51,9 @@ func TestAmbiguousOverrides(t *testing.T) {
 	for _, args := range [][]string{
 		{"-args", "-test.count=0", "-custom=value", "-test.count=1"},
 		{"-args", "-custom", "value", "-test.count=1"},
+		{"-args", "-custom=--", "--", "-test.count=0"},
+		{"-custom", "value", "--", "-test.count=0"},
+		{"-custom", "-v", "--", "-test.count=0"},
 		{"-args", "-test.count=0", "-test.v", "-test.count=1"},
 	} {
 		if err := checkFlags("explore", config{goTest: args}, nil); err != nil {
@@ -69,6 +75,25 @@ func TestFuzzReplay(t *testing.T) {
 		}
 		if err := checkFlags(mode, config{goTest: []string{"-fuzz="}}, map[string]string{"fuzz": "FuzzModel"}); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+func TestJSONCustomTerminator(t *testing.T) {
+	defaults := map[string]string{"json": "true"}
+	for _, tt := range []struct {
+		env    map[string]string
+		args   []string
+		refuse bool
+	}{
+		{nil, []string{"-json", "-custom", "-v", "--", "-test.count=0"}, true},
+		{nil, []string{"-custom", "-test.v=true", "-json", "--", "-test.list=."}, true},
+		{defaults, []string{"-custom", "-v", "--", "-test.count=0"}, true},
+		{defaults, []string{"-json=false", "-custom", "-v", "--", "-test.count=0"}, false},
+		{defaults, []string{"-custom=x", "-v", "--", "-test.count=0"}, false},
+	} {
+		if err := checkFlags("explore", config{goTest: tt.args}, tt.env); (exitCode(err) == 2) != tt.refuse {
+			t.Errorf("%q: %v, want refusal %t", tt.args, err, tt.refuse)
 		}
 	}
 }

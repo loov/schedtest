@@ -38,12 +38,24 @@ type testFlag struct{ name, value string }
 // test binary gets the flags that go test does not know and everything
 // after -args, where only its own flags with the "test." prefix count. An
 // argument that is neither a flag nor a value stops the test binary from
-// reading more of them, so before -args it is returned as stray.
-func parseTestFlags(args []string) (flags []testFlag, stray string) {
+// reading more of them. Return stray for a positional argument before
+// -args or a flag with an ambiguous argument after it.
+func parseTestFlags(args []string) ([]testFlag, string) {
+	return testFlags(args, false)
+}
+
+func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 	binary := false // after -args
+	custom := false // the previous argument reaching the binary may take a value
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--" {
-			return flags, ""
+			if !custom {
+				return flags, ""
+			}
+			// A string flag can consume the terminator. Check the
+			// remaining arguments as flags of the test binary too.
+			binary, custom = true, false
+			continue
 		}
 		if !isFlag(args[i]) {
 			if binary {
@@ -66,6 +78,18 @@ func parseTestFlags(args []string) (flags []testFlag, stray string) {
 		} else if binary {
 			known = false
 		}
+		if binary && custom && known && takesValue && !joined && i+1 < len(args) && isFlag(args[i+1]) {
+			// The custom flag could consume this flag and expose its
+			// value as another flag. Ask for an unambiguous spelling.
+			return flags, args[i]
+		}
+		// In JSON mode go test can remove explicit -v flags and
+		// inject its own earlier in the argument list. A custom
+		// string flag may then consume the terminator after -v.
+		_, forwarded := command.TestFlags[short]
+		if binary || !known || forwarded && !(json && short == "v") {
+			custom = !known && !joined
+		}
 		if !joined {
 			// A custom flag may consume the next flag as a value, or
 			// leave a positional argument that ends flag parsing.
@@ -76,7 +100,9 @@ func parseTestFlags(args []string) (flags []testFlag, stray string) {
 			case known && !takesValue:
 				value = "true"
 			case i+1 < len(args) && (known || !isFlag(args[i+1]) && args[i+1] != "--"):
-				// Whether a flag of the tests takes a value is not known.
+				if !known {
+					custom = false
+				}
 				i++
 				value = args[i]
 			}
@@ -173,7 +199,10 @@ func jsonOutput(env map[string]string, args []string) bool {
 // checkFlags applies the refusals to the flags in GOFLAGS and to the
 // arguments for go test, which override those.
 func checkFlags(mode string, c config, env map[string]string) error {
-	given, stray := parseTestFlags(c.goTest)
+	given, stray := testFlags(c.goTest, jsonOutput(env, c.goTest))
+	if isFlag(stray) {
+		return usageError("schedtest %s: ambiguous value for %s after -args; use -name=value for custom flags", mode, stray)
+	}
 	if stray != "" {
 		return usageError("schedtest %s: unexpected %q after --; name the package before -- and put arguments for the tests after -args", mode, stray)
 	}
