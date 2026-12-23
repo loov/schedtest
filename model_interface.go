@@ -251,15 +251,15 @@ func (v *Executor) hash(x int64) {
 }
 
 // holdsInterface reports whether == on t compares interface words, which
-// can panic. Types the model keeps in one word hold none.
+// can panic. Even a special interface like sync.Locker can hold a box.
 func holdsInterface(t types.Type) bool {
-	if _, ok := specialKind(t); ok {
-		return false
-	}
 	switch u := t.Underlying().(type) {
 	case *types.Interface:
 		return true
 	case *types.Struct:
+		if _, ok := specialKind(t); ok {
+			return false
+		}
 		for f := range u.Fields() {
 			if holdsInterface(f.Type()) {
 				return true
