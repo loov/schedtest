@@ -5,12 +5,12 @@ import (
 	"go/types"
 )
 
-// newTimer registers tm under a fresh one-word handle and returns the handle.
+// newTimer registers tm under a fresh handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
 	if v.mode == inInvariant || v.mode == inContract {
 		panic("timer in " + v.readOnly())
 	}
-	tm.handle = v.allocate(1, opaque)
+	tm.handle = v.allocate(1+boolWord(tm.callback == 0), opaque)
 	v.timers = append(v.timers, tm)
 	return tm.handle
 }
@@ -32,6 +32,8 @@ func (v *Executor) channelTimer(name string, d int64) int64 {
 	h := v.newTimer(tm)
 	ch := v.channel(1, types.Typ[types.Int64])
 	v.Store(h, ch)
+	// Assigning to C cannot redirect delivery, Stop or Reset.
+	v.Store(h+1, ch)
 	if name == "time.After" || name == "time.Tick" {
 		return ch
 	}
@@ -55,7 +57,7 @@ func (v *Executor) findTimer(handle int64) *timer {
 // timerChannel reports whether a timer owns the channel's pending delivery.
 func (v *Executor) timerChannel(ch int64) bool {
 	for _, tm := range v.timers {
-		if tm.handle != 0 && tm.callback == 0 && v.load(tm.handle) == ch {
+		if tm.handle != 0 && tm.callback == 0 && v.load(tm.handle+1) == ch {
 			return true
 		}
 	}
