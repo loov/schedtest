@@ -157,7 +157,7 @@ func (s *State) Add(name string, value any, omit ...string) {
 	if c.typ != v.Type() || !slices.Equal(c.omit, omit) {
 		for _, path := range omit {
 			if !hasPath(v.Type(), path) {
-				panic(fmt.Sprintf("schedtest: omitted path %q not found in %s at %s", path, v.Type(), name))
+				panic(misuse(fmt.Sprintf("schedtest: omitted path %q not found in %s at %s", path, v.Type(), name)))
 			}
 		}
 		*c = slot{v.Type(), slices.Clone(omit), compile(v.Type(), "", omit)}
@@ -295,7 +295,7 @@ func (s *State) value(name string, p *plan, v reflect.Value, omit []string) {
 			name += "."
 		}
 		name += path
-		panic(fmt.Sprintf("schedtest: cannot hash %s (%s), provide a stable representation", name, v.Kind()))
+		panic(misuse(fmt.Sprintf("schedtest: cannot hash %s (%s), provide a stable representation", name, v.Kind())))
 	}
 }
 
