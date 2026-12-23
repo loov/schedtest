@@ -3,6 +3,7 @@ package linear
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strconv"
 	"testing"
@@ -83,6 +84,9 @@ func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]
 				return zero, fmt.Errorf("linear: actor %d call %d has no inputs", i, j)
 			}
 			for _, input := range inputs {
+				if !reflect.ValueOf(&input).Elem().Comparable() {
+					return zero, fmt.Errorf("linear: actor %d call %d input must be comparable", i, j)
+				}
 				id, ok := ids[input]
 				if !ok {
 					id = len(ids)

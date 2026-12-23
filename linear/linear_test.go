@@ -434,3 +434,13 @@ func TestMinimizeComparesValues(t *testing.T) {
 		t.Fatal(int(got.Config), int(got.Actors[0][0][0]), err)
 	}
 }
+
+func TestDynamicInput(t *testing.T) {
+	spec := linear.Spec[int, int, any, int]{Initial: func(int) int { return 0 }, Step: func(int, any) (int, int) { return 0, 0 }, Setup: func(*schedtest.Scenario, *schedtest.History[any, int], *linear.Plan[int, any]) {}}
+	for _, bad := range []any{[]int{1}, struct{ X any }{map[int]int{}}} {
+		_, err := spec.Compile(linear.Case[int, any]{Actors: linear.Repeat[any](1, 1, bad)})
+		if err == nil || !strings.Contains(err.Error(), "comparable") {
+			t.Error(err)
+		}
+	}
+}
