@@ -61,6 +61,10 @@ that `schedgen` reads. Package mode requires pure Go. An unknown
 `//schedtest:` name, or a directive in a place where nothing reads it, is
 an error. Use `-tests=false` to exclude tests from the input.
 
+Generated plans do not check [contracts](contracts.md), and `schedgen` does
+not type-check their expressions, so it does not notice a misspelled name in
+one. The interpreter does both. Run it on a scenario of the package as well.
+
 The output repeats the build constraint of the files that hold the
 directives, from their `//go:build` or `// +build` lines and names such
 as `queue_linux_test.go`. These files must share one constraint. The
