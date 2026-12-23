@@ -19,6 +19,7 @@ import (
 func (v *Executor) formatArgs(slice ssa.Value) []any {
 	base, n, _, _ := v.slice(slice)
 	values := make([]any, n)
+	var size int64
 	for i := range values {
 		x := v.Load(base + int64(i))
 		switch {
@@ -37,23 +38,22 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 		default:
 			panic(limitation("unsupported fmt operand of type " + v.dynamicType(x).String()))
 		}
+		size = checkOperand(size, values[i])
 	}
-	checkOperands(values)
 	return values
 }
 
-// checkOperands limits the text that fmt operands hold together.
-func checkOperands(values []any) {
-	n := int64(0)
-	for _, x := range values {
-		switch x := x.(type) {
-		case string:
-			n += int64(len(x))
-		case error:
-			n += int64(len(x.Error()))
-		}
+// checkOperand limits the total text before formatting another operand,
+// which may itself require building a large joined error message.
+func checkOperand(size int64, x any) int64 {
+	switch x := x.(type) {
+	case string:
+		size += int64(len(x))
+	case error:
+		size += int64(len(x.Error()))
 	}
-	checkText("fmt operand text", n)
+	checkText("fmt operand text", size)
+	return size
 }
 
 // customOperands reports whether an operand of a fmt call is an error of a
