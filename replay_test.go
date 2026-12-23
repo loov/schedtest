@@ -474,3 +474,29 @@ func TestValueReplayStats(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+func TestRegressionFairStepLimit(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, _ int) (string, int) {
+			if s < 2 {
+				return "work", 1
+			}
+			return "", 0
+		},
+		Resume:     func(s int, _ Choice) int { return s + 1 },
+		Eventually: func(s int) bool { return s == 2 },
+	}
+	o := Options{Stutter: true, MaxSteps: 1, FairActions: []Action{func(Choice) bool { return true }}}
+	_, err := m.Explore(o)
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || !has[pathLimit](err) {
+		t.Fatal(err)
+	}
+	o.Schedule, o.FairActions = Schedule(f.Reproducer()), nil
+	if _, err := m.Explore(o); !has[ProgressError](err) {
+		t.Fatal(err)
+	}
+	if _, err := f.ReplayOptions(); err == nil {
+		t.Error("exported a step limit as a progress failure")
+	}
+}

@@ -167,7 +167,7 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config stri
 	if setup == "nil" {
 		return fmt.Errorf("schedtest: setup nil hides nil in the script checks")
 	}
-	// As in writeTest, only a progress failure depends on fairness.
+	// Script replay has no path limit, only progress depends on fairness.
 	if s.check && s.customFair && progressFailure(cause) {
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
@@ -227,8 +227,8 @@ func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 // ReplayOptions returns an Options literal in Go source that replays the
 // shortest known failing schedule under the options that made it fail. Use it
 // to generate a regression test that WriteRegression and WriteScenario do not
-// cover. A FairActions callback has no source, so a progress failure that
-// depends on one returns an error.
+// cover. A FairActions callback has no source. Omitting it can turn a
+// step limit into a progress failure, since replay checks progress first.
 func (f *Failure) ReplayOptions() (string, error) {
 	if p, ok := find[*panicFailure](f.Cause); ok && p.trace {
 		return "", fmt.Errorf("schedtest: cannot generate a failing Trace callback")
@@ -241,8 +241,8 @@ func (f *Failure) ReplayOptions() (string, error) {
 		return "", fmt.Errorf("schedtest: use WriteScenario to preserve the failing script predicate")
 	case f.script != nil && !modelFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
-	case f.customFair && progressFailure(f.Cause):
-		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure")
+	case f.customFair && (progressFailure(f.Cause) || has[pathLimit](f.Cause)):
+		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure or step limit")
 	}
 	// A replay that uses up the step limit fails if more steps are
 	// possible. Leave room for one unless that is the failure.
