@@ -51,25 +51,28 @@ func run(cmd *exec.Cmd) error {
 			signal.Notify(keys, sig)
 		}
 	}
-	defer close(keys)
 	defer signal.Stop(keys)
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	go func() {
-		for sig := range keys {
-			syscall.Kill(-cmd.Process.Pid, sig.(syscall.Signal))
-			if sig == syscall.SIGTSTP {
+	// Forward keys here so no signal can reach a reused process group
+	// or stop this process after Run has returned.
+	done := make(chan error)
+	go func() { done <- cmd.Wait() }()
+	for {
+		select {
+		case err := <-done:
+			if canceled {
+				// Wait gave up on processes that ignore the interrupt.
+				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			}
+			return err
+		case sig := <-keys:
+			if err := syscall.Kill(-cmd.Process.Pid, sig.(syscall.Signal)); err == nil && sig == syscall.SIGTSTP {
 				syscall.Kill(os.Getpid(), syscall.SIGSTOP)
 			}
 		}
-	}()
-	err := cmd.Wait()
-	if canceled {
-		// Wait gave up on processes that ignore the interrupt.
-		syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 	}
-	return err
 }
 
 // terminal describes w if it is a character device, or returns nil.
