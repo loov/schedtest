@@ -300,6 +300,10 @@ func TestCheckpointTerminalStorage(t *testing.T) {
 	if err = saved.UnmarshalBinary(data); err != nil || saved.Done() {
 		t.Fatalf("restored done %v: %v", saved.Done(), err)
 	}
+	again, err := m.Explore(Options{Checkpoint: saved, MaxBytes: 1})
+	if !errors.Is(err, ErrStorageLimit) || again.States == 0 || again.States != st.States || again.Steps != 0 || again.Runs != 0 {
+		t.Fatalf("resume %+v after %+v: %v", again, st, err)
+	}
 	st, err = m.Explore(Options{Checkpoint: saved, MaxBytes: 2})
 	if err == nil || st.Steps != 0 || st.Runs != 0 || saved.Done() {
 		t.Fatalf("%+v done %v: %v", st, saved.Done(), err)

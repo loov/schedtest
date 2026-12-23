@@ -327,7 +327,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}()
 	}
 	if opts.MaxBytes > 0 && m.StorageBytes() > opts.MaxBytes {
-		return Stats{}, ErrStorageLimit
+		if cp != nil {
+			x.stats.States = len(cp.data.Seen)
+		}
+		return x.stats, ErrStorageLimit
 	}
 	// A second pass checks paths already counted and traced by the first.
 	secondPass := false
