@@ -802,8 +802,8 @@ func transitionValue(t types.Type, seen map[types.Type]bool) bool {
 		return true
 	}
 	seen[t] = true
-	if isSpecial(t, "time", "Time") {
-		return true
+	if kind, ok := specialKind(t); ok {
+		return kind == traceScalar
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:

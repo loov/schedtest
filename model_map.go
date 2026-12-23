@@ -81,6 +81,11 @@ func keyKinds(t types.Type) []types.BasicInfo {
 
 // scalarKinds is keyKinds for keys without addresses.
 func scalarKinds(t types.Type) []types.BasicInfo {
+	// Even a struct with only integer fields can hold a movable model
+	// address, as a copied trace.Task does.
+	if kind, ok := specialKind(t); ok && kind != traceScalar {
+		return nil
+	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		if u.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {

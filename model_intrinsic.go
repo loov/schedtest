@@ -299,8 +299,14 @@ func init() {
 		"strconv.FormatBool": {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 
 		"trace.IsEnabled": {run: effect(func(*Executor, words) {}), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"trace.NewTask":   {run: compute(func(v *Executor, a words) int64 { return v.pack(notNil(a[0]), v.allocate(1, types.Typ[types.Byte])) }), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"trace.End":       {run: effect(func(_ *Executor, a words) { notNil(a[0]) }), use: needsBacking | deferrable | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"trace.NewTask": {run: compute(func(v *Executor, a words) int64 {
+			ctx := notNil(a[0])
+			// A copied Task keeps the identity alive even after End.
+			task := v.allocate(1, opaque)
+			v.Store(task, task)
+			return v.pack(ctx, task)
+		}), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"trace.End": {run: effect(func(_ *Executor, a words) { notNil(a[0]) }), use: needsBacking | deferrable | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 
 		"errors.New": {run: compute(func(v *Executor, a words) int64 { return v.newError(a[0], false, nil) }), use: needsBacking | invisible | quiet | computes | total | describes, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"errors.Join": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
