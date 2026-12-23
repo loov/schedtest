@@ -80,26 +80,21 @@ func absolute(flag string) string {
 	return flag
 }
 
-type overlayFiles struct {
-	Replace map[string]string
-	byBase  map[string][]string
-}
-
 // overlays caches the Replace map of each overlay file. Like listed, it
 // assumes the files do not change while the process runs.
-var overlays sync.Map // path → func() (*overlayFiles, error)
+var overlays sync.Map // path → func() (map[string]string, error)
 
 // replacements returns the Replace map of the overlay file at path.
-func replacements(path string) (*overlayFiles, error) {
+func replacements(path string) (map[string]string, error) {
 	if load, ok := overlays.Load(path); ok {
-		return load.(func() (*overlayFiles, error))()
+		return load.(func() (map[string]string, error))()
 	}
-	load, _ := overlays.LoadOrStore(path, sync.OnceValues(func() (*overlayFiles, error) {
+	load, _ := overlays.LoadOrStore(path, sync.OnceValues(func() (map[string]string, error) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
 		}
-		overlay := overlayFiles{byBase: make(map[string][]string)}
+		var overlay struct{ Replace map[string]string }
 		if err := json.Unmarshal(data, &overlay); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
@@ -107,17 +102,15 @@ func replacements(path string) (*overlayFiles, error) {
 			if !filepath.IsAbs(from) || to != "" && !filepath.IsAbs(to) {
 				return nil, fmt.Errorf("%s: overlay replacement %q -> %q must use absolute paths", path, from, to)
 			}
-			base := filepath.Base(from)
-			overlay.byBase[base] = append(overlay.byBase[base], from)
 		}
-		return &overlay, nil
+		return overlay.Replace, nil
 	}))
-	return load.(func() (*overlayFiles, error))()
+	return load.(func() (map[string]string, error))()
 }
 
 // overlay looks for the last overlay flag in the same order as flags.
 // The binary build settings never contain an overlay.
-func (b Build) overlay(env []string) (*overlayFiles, error) {
+func (b Build) overlay(env []string) (map[string]string, error) {
 	find := func(flags []string) (string, bool) {
 		for _, flag := range slices.Backward(flags) {
 			if path, ok := strings.CutPrefix(strings.TrimLeft(flag, "-"), "overlay="); ok {
@@ -168,28 +161,12 @@ func (b Build) ReadFile(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if replace != nil {
-		if to, ok := replace.Replace[name]; ok {
-			return os.ReadFile(to)
-		}
-		for _, from := range replace.byBase[filepath.Base(name)] {
-			if sameDir(from, name) {
-				return os.ReadFile(replace.Replace[from])
-			}
-		}
+	// Go keys overlays by path. A symlink to a package directory
+	// can name a different package with its own replacements.
+	if to, ok := replace[name]; ok {
+		return os.ReadFile(to)
 	}
 	return os.ReadFile(name)
-}
-
-// sameDir reports whether two files share a directory, which either path
-// can reach through a symlink.
-func sameDir(a, b string) bool {
-	x, err := os.Stat(filepath.Dir(a))
-	if err != nil {
-		return false
-	}
-	y, err := os.Stat(filepath.Dir(b))
-	return err == nil && os.SameFile(x, y)
 }
 
 // Package contains the files selected by the Go tool for this build.

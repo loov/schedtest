@@ -207,10 +207,14 @@ func TestReadFileOverlay(t *testing.T) {
 	}
 }
 
-// TestOverlayAlias checks both the exact and symlink fallback paths when
-// several packages have a file of the same name.
+// TestOverlayAlias checks that go list and ReadFile both apply an
+// overlay only to the spelling of the path in its Replace map.
 func TestOverlayAlias(t *testing.T) {
-	dir := writeModule(t, map[string]string{"a/x.go": "disk", "b/x.go": "disk", "new": "replacement"})
+	const disk, replacement = "package a\n", "//go:build ignore\n\npackage a\n"
+	dir := writeModule(t, map[string]string{
+		"go.mod": "module m\n\ngo 1.26\n",
+		"a/x.go": disk, "a/y.go": disk, "b/x.go": disk, "new": replacement,
+	})
 	if err := os.Symlink(filepath.Join(dir, "a"), filepath.Join(dir, "alias")); err != nil {
 		t.Skip(err)
 	}
@@ -226,8 +230,12 @@ func TestOverlayAlias(t *testing.T) {
 		t.Fatal(err)
 	}
 	build := Build{Flags: []string{"-overlay=missing", "--overlay=" + path}}
-	for _, name := range []string{"a/x.go", "alias/x.go"} {
-		if got, err := build.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != "replacement" {
+	for name, want := range map[string]string{"a": replacement, "alias": disk} {
+		pkg, err := build.Resolve(dir, "./"+name)
+		if err != nil || slices.Contains(pkg.GoFiles, "x.go") != (want == disk) {
+			t.Fatalf("%s: files %v, %v", name, pkg.GoFiles, err)
+		}
+		if got, err := build.ReadFile(filepath.Join(pkg.Dir, "x.go")); err != nil || string(got) != want {
 			t.Fatalf("%s: got %q, %v", name, got, err)
 		}
 	}
