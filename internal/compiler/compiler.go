@@ -67,9 +67,6 @@ type Options struct {
 // generated-code header, and replaces out only once the new code has
 // type-checked, so a failure leaves the previous output in place.
 func (o Options) Generate(in, out string) error {
-	if o.Tests && !strings.HasSuffix(out, "_test.go") {
-		return fmt.Errorf("schedgen: -tests requires a _test.go output")
-	}
 	files, dir, err := load(o.Build, in, out, o.Tests)
 	if err != nil {
 		return err

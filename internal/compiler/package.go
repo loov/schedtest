@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -17,6 +18,9 @@ type input struct {
 // load uses Go's build constraints to select files and excludes stale
 // generated declarations during regeneration.
 func load(build gosource.Build, in, out string, tests bool) ([]input, string, error) {
+	if tests && !strings.HasSuffix(out, "_test.go") {
+		return nil, "", fmt.Errorf("schedgen: -tests requires a _test.go output")
+	}
 	info, err := os.Stat(in)
 	if err != nil {
 		return nil, "", err
