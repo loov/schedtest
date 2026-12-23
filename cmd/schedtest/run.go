@@ -56,6 +56,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		}
 	}
 	build := gosource.Build{Context: ctx, Flags: buildFlags(c.goTest)}
+	if err := build.CheckOverlay(); err != nil {
+		return err
+	}
 	var files compiler.Overlay
 	if c.overlay {
 		files, err = compiler.TestOverlay(build, target, overlay, c.compiled)
