@@ -324,3 +324,40 @@ func TestProgressBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFairActionPanicReplay(t *testing.T) {
+	for _, response := range []bool{false, true} {
+		m := Machine[int]{Actors: 1,
+			Offer: func(s, i int) (string, int) {
+				if s == 1 {
+					return "inner", 2
+				}
+				return "outer", 1
+			},
+			Resume:     func(s int, c Choice) int { return 1 - s },
+			Eventually: func(int) bool { return false },
+		}
+		if response {
+			m.Responses = []Response[int]{{"waiting", func(int) bool { return true }, m.Eventually}}
+			m.Eventually = nil
+		}
+		for _, workers := range []int{1, 2} {
+			o := Options{Workers: workers, FairActions: []Action{func(c Choice) bool {
+				if c.Label == "inner" && c.Variant == 1 {
+					panic("fairness")
+				}
+				return false
+			}}}
+			_, err := m.Explore(o)
+			f, ok := errors.AsType[*Failure](err)
+			if !ok || !has[*panicFailure](err) {
+				t.Fatal(err)
+			}
+			o.Schedule = Schedule(f.Path)
+			_, again := m.Explore(o)
+			if !f.Matches(again) {
+				t.Errorf("path %q for %v replays as %v", o.Schedule, err, again)
+			}
+		}
+	}
+}

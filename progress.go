@@ -155,7 +155,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 			for j := range ids {
 				ids[j] = i + j
 			}
-			if cycle := cycleWitness(p.stack, ids, p.opts); len(cycle) > 0 {
+			if cycle := p.witness(ids); len(cycle) > 0 {
 				start := len(p.path)
 				p.path = append(p.path, cycle...)
 				return 0, ProgressError{start}
@@ -204,9 +204,21 @@ func (m *Machine[Snapshot]) appendOffers(out []alternative, s *Snapshot) []alter
 	return out
 }
 
+// A fairness callback can panic while inspecting any vertex in the
+// component. Replay asks it only on a cycle, so visit all the vertices.
+func (p *progressSearch[S]) witness(ids []int) []Choice {
+	defer func() {
+		if v := recover(); v != nil {
+			p.path = append(p.path, cycleWitness(p.stack, ids, Options{}, true)...)
+			panic(v)
+		}
+	}()
+	return cycleWitness(p.stack, ids, p.opts, false)
+}
+
 // cycleWitness builds a cycle in the component or returns nil if no cycle
 // satisfies the requested fairness rule.
-func cycleWitness(g []vertex, ids []int, o Options) []Choice {
+func cycleWitness(g []vertex, ids []int, o Options, visitAll bool) []Choice {
 	fair := o.WeakFair || len(o.FairActions) > 0
 	inside := map[int]bool{}
 	for _, v := range ids {
@@ -288,7 +300,7 @@ func cycleWitness(g []vertex, ids []int, o Options) []Choice {
 				move(v)
 				cycle = append(cycle, e.choice)
 				at = e.to
-				if !fair {
+				if !fair && !visitAll {
 					move(ids[0])
 					return cycle
 				}
