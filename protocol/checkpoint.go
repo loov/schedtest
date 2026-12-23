@@ -142,9 +142,17 @@ func (c Checkpoint) load(p *packed, n, limit int, goals []string, covered map[st
 			return zero, err
 		}
 		s := &p.shards[i]
-		for len(s.slots)*4 < len(entries)*5 {
-			p.bytes += s.grow()
+		if len(entries) == 0 {
+			continue
 		}
+		// Restoration starts with empty shards. Allocate only the last
+		// size that successive doublings would have reached.
+		size := 8
+		for size*4 < len(entries)*5 {
+			size *= 2
+		}
+		s.slots = make([]uint64, size)
+		p.bytes += int64(size) * 8
 		for _, v := range entries {
 			j := s.find(v &^ 255)
 			if byte(v) == 0 || int(byte(v)) > 1<<n || s.slots[j] != 0 {
