@@ -128,13 +128,13 @@ type campaign[S comparable] struct {
 }
 
 // key encodes the snapshot and, for bounded searches, the last actor that ran.
-func (c *campaign[S]) key(s *S, last int) string {
+func (c *campaign[S]) key(s *S, last int) []byte {
 	c.scratch.reset()
 	if c.opts.PreemptionBound != nil {
 		c.scratch.Int(last)
 	}
 	c.scratch.Add("", s)
-	return string(c.scratch.buf)
+	return c.scratch.buf
 }
 
 // openCheckpoint claims the search's checkpoint and checks that this search
@@ -157,7 +157,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 	}()
 	defer catchPanic(&err)
 	c := campaign[S]{traversal: x, frontier: &cp.data}
-	config := fmt.Sprintf("%T/%d/%s", x.machine.Initial, x.machine.Actors, x.opts.saved()) + c.key(&x.machine.Initial, -1)
+	config := fmt.Sprintf("%T/%d/%s", x.machine.Initial, x.machine.Actors, x.opts.saved()) + string(c.key(&x.machine.Initial, -1))
 	if c.Version == 0 {
 		cp.data = frontier{Version: checkpointVersion, ID: cp.ID, Config: config, Machine: x.machine.instance, Hits: map[Choice]int{}, Seen: make(map[string]int, x.opts.ExpectedStates)}
 		for _, g := range x.machine.goals {
@@ -286,7 +286,13 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 				c.Hits[c.coverageKey(state, a.Choice)]++
 			}
 			key := c.key(&next, choice.Actor)
-			known = dominated(c.Seen, key, cost) && !c.opts.Exhaustive
+			// The scratch bytes are valid until the next key. Only
+			// the cheapest visit needs an owned copy.
+			if best, ok := c.Seen[string(key)]; ok && best <= cost {
+				known = !c.opts.Exhaustive
+			} else {
+				c.Seen[string(key)] = cost
+			}
 		}
 		if known {
 			c.finish()
