@@ -3,7 +3,10 @@ package schedtest
 import (
 	"fmt"
 	"math/bits"
+	"reflect"
 	"strings"
+
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 // Operation records a completed call. Start and End are event positions
@@ -42,7 +45,9 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 	type key struct {
 		state   Reference
 		pending uint64
+		signs   string
 	}
+	check := statekey.NeedsCheck(reflect.TypeFor[Reference]())
 	failed := make(map[key]bool)
 	order := make([]int, 0, len(history))
 	// Keep a deepest dead end as a witness if every order fails.
@@ -53,7 +58,10 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 		if pending == 0 {
 			return true
 		}
-		k := key{s, pending}
+		k := key{state: s, pending: pending}
+		if check {
+			k.signs = statekey.Signs(s)
+		}
 		if failed[k] {
 			return false
 		}
