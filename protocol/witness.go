@@ -89,7 +89,7 @@ func (m Model[S]) witness(path []Step, name string, p *Response[S], out *Steps[S
 		m.Next(s, out)
 		if depth == len(path) {
 			if len(out.edges) == 0 && m.Terminal != nil && !m.Terminal(s) {
-				return name == "deadlock"
+				return name == deadlockName
 			}
 			return !out.required && pending
 		}

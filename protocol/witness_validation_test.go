@@ -25,3 +25,17 @@ func TestInvalidWitnessModel(t *testing.T) {
 		})
 	}
 }
+
+func TestReservedViolations(t *testing.T) {
+	for _, name := range []string{"deadlock", "state limit reached", "cycle in acyclic protocol", "inconsistent successors during replay", "state key must be comparable and contain no NaN"} {
+		m := Model[int]{Next: func(int, *Steps[int]) {}, Check: func(int) string { return name }}
+		if r, err := m.Explore(); err == nil || r.Violation != "" {
+			t.Errorf("invariant %q: %+v %v", name, r, err)
+		}
+		m.Check = nil
+		m.Progress = []Response[int]{{Name: name, Then: func(int) bool { return true }}}
+		if _, err := m.Explore(); err == nil {
+			t.Errorf("accepted response %q", name)
+		}
+	}
+}

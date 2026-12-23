@@ -16,7 +16,8 @@ import (
 
 // Model describes a protocol. Next must emit successors in deterministic order.
 // Check returns the name of a violated invariant or an empty string.
-// Invariant names must differ from response names and "deadlock".
+// Invariant and response names must differ from one another and from
+// built-in failures such as "deadlock" and "state limit reached".
 //
 // The search recurses once per step of the current path, so goroutine stack
 // use grows with the longest path in the protocol.
@@ -120,8 +121,24 @@ func exploreMap[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 	return explore(m, f, make(dictionary[K, uint64]), 0, nil, Stats{}, nil)
 }
 
+const (
+	deadlockName     = "deadlock"
+	invalidKeyName   = "state key must be comparable and contain no NaN"
+	stateLimitName   = "state limit reached"
+	cycleName        = "cycle in acyclic protocol"
+	inconsistentName = "inconsistent successors during replay"
+)
+
+func builtIn(name string) bool {
+	switch name {
+	case deadlockName, invalidKeyName, stateLimitName, cycleName, inconsistentName:
+		return true
+	}
+	return false
+}
+
 func (m Model[S]) reserved(name string) bool {
-	return name == "deadlock" || slices.ContainsFunc(m.Progress, func(p Response[S]) bool { return p.Name == name })
+	return builtIn(name) || slices.ContainsFunc(m.Progress, func(p Response[S]) bool { return p.Name == name })
 }
 
 func (m Model[S]) validate(limit int) error {
@@ -137,8 +154,8 @@ func (m Model[S]) validate(limit int) error {
 			return fmt.Errorf("protocol: invalid response %d", i)
 		}
 		// Witness matches responses by name, so names must be unique and
-		// distinct from the built-in deadlock.
-		if p.Name == "deadlock" {
+		// distinct from built-in failures.
+		if builtIn(p.Name) {
 			return fmt.Errorf("protocol: response %d uses the reserved name %q", i, p.Name)
 		}
 		if names[p.Name] {
@@ -202,21 +219,21 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 	var visit func(*S, K) (B, error)
 	visit = func(s *S, k K) (B, error) {
 		if check && !validKey(k) {
-			return 0, fail("state key must be comparable and contain no NaN")
+			return 0, fail(invalidKeyName)
 		}
 		var bits B
 		var ok bool
 		if m.Limit > 0 && r.States >= m.Limit {
 			// Existing states still count for cycle detection at the limit.
 			if bits, ok = memo.get(k); !ok {
-				return 0, fail("state limit reached")
+				return 0, fail(stateLimitName)
 			}
 		} else {
 			bits, ok = memo.claim(k, visiting)
 		}
 		if ok {
 			if bits == visiting {
-				return 0, fail("cycle in acyclic protocol")
+				return 0, fail(cycleName)
 			}
 			return bits, nil
 		}
@@ -250,7 +267,7 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 		out.required = false
 		m.Next(*s, out)
 		if len(out.edges) == 0 && m.Terminal != nil && !m.Terminal(*s) {
-			return 0, fail("deadlock")
+			return 0, fail(deadlockName)
 		}
 		// A bit denotes a continuation on which the corresponding response
 		// never occurs. A fair stutter is itself such a continuation.
@@ -296,7 +313,7 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 					}
 				}
 				if len(path) == prev {
-					return 0, fail("inconsistent successors during replay")
+					return 0, fail(inconsistentName)
 				}
 			}
 			return 0, fail(p.Name)
