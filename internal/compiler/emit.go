@@ -219,7 +219,7 @@ func(f *%s) Run(a *schedtest.Actor,w *%s){
 // Resume applies the selected variant and stops at the next gate or return.
 func(f *%s) Resume(w *%s, variant int){
 `, name, p.world, p.memberLabel(), name, p.world)
-		if p.recordsIndices() {
+		if len(p.indices) > 0 {
 			fmt.Fprintf(b, "f.resume(w,variant,nil)}\n\n// resume records indexed writes when the search supplies a journal.\nfunc(f *%s)resume(w *%s,variant int,j *schedtest.Journal){\n", name, p.world)
 		}
 		b.WriteString("if _,n:=f.Offer();variant<0||variant>=n{panic(\"invalid variant\")}\n")

@@ -66,13 +66,19 @@ func (p *program) liveness() {
 			p.temps = append(p.temps, v)
 		}
 	}
+	for j, v := range p.fields {
+		if p.tracked(j) {
+			if p.indices == nil {
+				p.indices = make(map[string]int)
+			}
+			p.indices[v.name] = j
+		}
+	}
 	for pc := range p.code {
 		i := &p.code[pc]
 		i.render(keep)
-		for j, v := range p.fields {
-			if i.write == v.name && p.tracked(j) {
-				i.stmt = fmt.Sprintf("j.Touch(%d,int(%s));%s", j, i.target.y.render(keep), i.stmt)
-			}
+		if j, ok := p.indices[i.write]; ok {
+			i.stmt = fmt.Sprintf("j.Touch(%d,int(%s));%s", j, i.target.y.render(keep), i.stmt)
 		}
 	}
 }

@@ -162,7 +162,7 @@ func (q *scenario) mutation(b *bytes.Buffer, state string, writePercent int) {
 	if tracked {
 		fmt.Fprintf(b, "plan.Mutation.ApplyTracked=func(s *%s,c schedtest.Choice,j *schedtest.Journal){id:=c.Actor\n", state)
 		q.dispatch(b, func(g group, f string) string {
-			if g.actor.recordsIndices() {
+			if len(g.actor.indices) > 0 {
 				return f + ".resume(&s.World,c.Variant,j)"
 			}
 			return f + ".Resume(&s.World,c.Variant)"
@@ -201,24 +201,13 @@ func (p *program) tracked(field int) bool {
 	return found
 }
 
-// recordsIndices reports whether any field needs a record of the indices
-// written by this actor.
-func (p *program) recordsIndices() bool {
-	for j := range p.fields {
-		if p.tracked(j) {
-			return true
-		}
-	}
-	return false
-}
-
 // trackField checks whether any actor can record its writes to field j by
 // index. Steps of other actors make no Touch calls for the field, which makes
 // the journal rescan it.
 func (q *scenario) trackField(j int) bool {
 	if q.hasAccess() {
 		for _, g := range q.groups {
-			if g.actor.tracked(j) {
+			if _, ok := g.actor.indices[g.actor.fields[j].name]; ok {
 				return true
 			}
 		}

@@ -47,6 +47,7 @@ type program struct {
 	extended    bool
 	refs        map[types.Object]*operand
 	frame       map[string]bool
+	indices     map[string]int // array field to journal index for tracked writes
 	allocations []allocation
 	*source
 	name, world           string
