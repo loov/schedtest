@@ -62,3 +62,31 @@ func TestMinimizeDropsUnusedSteps(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A repeated actor after a clock advance cannot move before that clock.
+func TestMinimizeSwitchesClock(t *testing.T) {
+	f := Failure{Cause: Fault("failed"), Path: []Choice{{Actor: 0}, {Actor: 1}, {Actor: -1}, {Actor: 0}, {Actor: 1}, {Actor: 0}}}
+	f.minimize(func(p []Choice) *Failure {
+		if len(p) < len(f.Path) {
+			return nil
+		}
+		if p[2].Actor != -1 {
+			t.Fatal("moved across clock", p)
+		}
+		return &Failure{Path: p, Cause: f.Cause}
+	})
+	if Schedule(f.Shorter) != "0,1,@0s,0,0,1" {
+		t.Fatal(f.Shorter)
+	}
+}
+
+func BenchmarkMinimizeDistinct(b *testing.B) {
+	path := make([]Choice, 8192)
+	for i := range path {
+		path[i].Actor = i
+	}
+	for b.Loop() {
+		f := Failure{Cause: Fault("failed"), Path: path}
+		f.minimize(func([]Choice) *Failure { return nil })
+	}
+}

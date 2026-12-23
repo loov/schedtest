@@ -328,22 +328,33 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	// Join runs of the same actor without changing its local order.
 	// Replay rejects moves across a necessary dependency.
 	budget += 64
+	next := make([]int, len(path))
+	last := make(map[int]int)
 	for i := 1; i < len(path) && budget > 0; {
-		actor := path[i-1].Actor
-		if actor < 0 || path[i].Actor == actor {
-			i++
-			continue
+		if i == 1 {
+			// Index each new path once. Searching the suffix at every
+			// switch was quadratic when no actor ran twice.
+			clear(last)
+			clock := len(path)
+			for k := len(path) - 1; k >= 0; k-- {
+				id := path[k].Actor
+				if id < 0 {
+					clock = k
+				}
+				j := last[id]
+				if j >= clock {
+					j = 0
+				}
+				next[k], last[id] = j, k
+			}
 		}
-		j := i
-		for j < len(path) && path[j].Actor != actor && path[j].Actor >= 0 {
-			j++
-		}
-		if j == len(path) || path[j].Actor != actor {
+		j := next[i-1]
+		if j <= i {
 			i++
 			continue
 		}
 		k := j + 1
-		for k < len(path) && path[k].Actor == actor {
+		for k < len(path) && path[k].Actor == path[j].Actor {
 			k++
 		}
 		candidate := slices.Clone(path)
