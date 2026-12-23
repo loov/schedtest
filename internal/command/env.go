@@ -63,18 +63,41 @@ func take() Request {
 	return r
 }
 
+// TestFlags lists go test flags that the command forwards to the test
+// binary as -test.name. The value tells whether the flag takes an argument.
+var TestFlags = func() map[string]bool {
+	flags := map[string]bool{}
+	for _, name := range strings.Fields("artifacts benchmem failfast fullpath short v") {
+		flags[name] = false
+	}
+	for _, name := range strings.Fields(`bench benchtime blockprofile blockprofilerate count coverprofile cpu cpuprofile
+fuzz fuzzminimizetime fuzztime list memprofile memprofilerate mutexprofile mutexprofilefraction outputdir
+parallel run shuffle skip timeout trace`) {
+		flags[name] = true
+	}
+	return flags
+}()
+
 // fuzzing reports whether args ask the test binary to fuzz.
 func fuzzing(args []string) bool {
 	pattern := ""
-	for i, arg := range args {
-		name, value, joined := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-		if name != "test.fuzz" {
+	for i := 0; i < len(args); i++ {
+		arg, ok := strings.CutPrefix(args[i], "-")
+		if !ok || arg == "" || arg == "-" {
+			break
+		}
+		name, value, joined := strings.Cut(strings.TrimPrefix(arg, "-"), "=")
+		short, binary := strings.CutPrefix(name, "test.")
+		if !binary {
 			continue
 		}
-		if !joined && i+1 < len(args) {
-			value = args[i+1]
+		if !joined && TestFlags[short] && i+1 < len(args) {
+			i++
+			value = args[i]
 		}
-		pattern = value // the last use counts
+		if short == "fuzz" {
+			pattern = value
+		}
 	}
 	return pattern != ""
 }

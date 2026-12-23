@@ -10,6 +10,12 @@ func TestFuzzing(t *testing.T) {
 		want bool
 	}{
 		{nil, false},
+		{[]string{"test.fuzz=FuzzX"}, false},
+		{[]string{"---test.fuzz=FuzzX"}, false},
+		{[]string{"--", "-test.fuzz=FuzzX"}, false},
+		{[]string{"file", "-test.fuzz=FuzzX"}, false},
+		{[]string{"-test.run", "-test.fuzz=FuzzX"}, false},
+		{[]string{"-test.run", "X", "-test.fuzz=FuzzX"}, true},
 		{[]string{"-test.fuzz=FuzzX"}, true},
 		{[]string{"--test.fuzz=FuzzX"}, true},
 		{[]string{"-test.v", "-test.fuzz", "FuzzX"}, true},
