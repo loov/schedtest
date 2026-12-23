@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"go/types"
+	"reflect"
 	"slices"
 	"strings"
 	"syscall"
@@ -41,8 +42,7 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 	return values
 }
 
-// checkOperands limits the text that fmt operands hold together. fmt itself
-// caps the width of each verb.
+// checkOperands limits the text that fmt operands hold together.
 func checkOperands(values []any) {
 	n := int64(0)
 	for _, x := range values {
@@ -117,7 +117,7 @@ func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string,
 			values[wrap] = "%!w(<nil>)"
 		}
 	}
-	return fmt.Sprintf(format, values...), wrap
+	return checkedSprintf(format, values), wrap
 }
 
 // checkTypeNames rejects operands whose host value has another type name
@@ -207,4 +207,96 @@ func operandVerbs(format string) (verbs []byte, wrap int) {
 		verbs = append(verbs, verb)
 	}
 	return verbs, wrap
+}
+
+func checkedSprintf(format string, values []any) string {
+	checkFormat(format, values)
+	s := fmt.Sprintf(format, values...)
+	checkText("a string", int64(len(s)))
+	return s
+}
+
+// checkFormat bounds the cumulative padding before fmt allocates it.
+// fmt limits individual fields, but a loop can request many wide fields.
+// Assertions also accept indexes, which can reuse the same operand.
+func checkFormat(format string, values []any) {
+	arg := 0
+	var size int64
+	for i := 0; i < len(format); i++ {
+		if format[i] != '%' {
+			size++
+			continue
+		}
+		i++
+		var width, prec int64
+		field := &width
+	flags:
+		for i < len(format) {
+			switch c := format[i]; {
+			case c == '#' || c == '+' || c == '-' || c == ' ':
+				i++
+			case c == '.':
+				field = &prec
+				i++
+			case c == '[':
+				i++
+				n := formatNumber(format, &i)
+				if n < 1 || n > int64(len(values)) || i == len(format) || format[i] != ']' {
+					panic(limitation("invalid fmt operand index"))
+				}
+				arg = int(n) - 1
+				i++
+			case c == '*':
+				if arg < len(values) {
+					x := reflect.ValueOf(values[arg])
+					var n int64
+					if x.CanInt() {
+						n = x.Int()
+					} else if x.CanUint() && x.Uint() <= 1e6 {
+						n = int64(x.Uint())
+					}
+					// fmt treats larger dynamic widths as invalid.
+					if n >= -1e6 && n <= 1e6 {
+						*field = max(*field, n, -n)
+					}
+					arg++
+				}
+				i++
+			case '0' <= c && c <= '9':
+				*field = max(*field, formatNumber(format, &i))
+			default:
+				break flags
+			}
+		}
+		if i == len(format) {
+			break
+		}
+		if format[i] == '%' {
+			size++
+			continue
+		}
+		if arg < len(values) {
+			switch x := values[arg].(type) {
+			case string:
+				width = max(width, int64(len(x)))
+			case error:
+				width = max(width, prec, int64(len(x.Error())))
+			default:
+				width = max(width, prec)
+			}
+			size += width
+			checkText("fmt field width", size)
+			arg++
+		}
+	}
+}
+
+// formatNumber reads a decimal field without overflowing on long input.
+func formatNumber(format string, i *int) int64 {
+	var n int64
+	for *i < len(format) && '0' <= format[*i] && format[*i] <= '9' {
+		n = min(maxText+1, n*10+int64(format[*i]-'0'))
+		*i++
+	}
+	return n
 }
