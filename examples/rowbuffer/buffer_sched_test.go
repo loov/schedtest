@@ -59,7 +59,10 @@ func TestTransfer(t *testing.T) {
 		}
 		return nil
 	}
-	compare(t, m)
+	full := m.Test(t, schedtest.Options{})
+	compact := m.Test(t, schedtest.Options{Compact: true, Audit: true})
+	replay := m.Replay(t, schedtest.Options{Exact: true})
+	compareStats(t, full, compact, replay)
 }
 
 // TestInterruptible checks that cancellation and timeout can each win after
@@ -87,7 +90,7 @@ func TestInterruptible(t *testing.T) {
 		}
 		return nil
 	}
-	full := compare(t, m)
+	full := m.Test(t, schedtest.Options{})
 	if !seen[outcome{"", rows}] {
 		t.Fatal("no successful transfer")
 	}
@@ -99,6 +102,18 @@ func TestInterruptible(t *testing.T) {
 		}
 	}
 	want := seen
+	seen = map[outcome]bool{}
+	compact := m.Test(t, schedtest.Options{Compact: true, Audit: true})
+	if !maps.Equal(seen, want) {
+		t.Errorf("compact outcomes %v, want %v", seen, want)
+	}
+	seen = map[outcome]bool{}
+	replay := m.Replay(t, schedtest.Options{Exact: true})
+	if !maps.Equal(seen, want) {
+		t.Errorf("replay outcomes %v, want %v", seen, want)
+	}
+	compareStats(t, full, compact, replay)
+
 	seen = nil
 	// Symmetry probes call Terminal too. Only count actual search paths.
 	got := map[outcome]bool{}
@@ -116,17 +131,13 @@ func TestInterruptible(t *testing.T) {
 	}
 }
 
-// compare compares copying, rollback and replay for the same transfer plan.
-func compare[S comparable](t *testing.T, m schedtest.Plan[S]) schedtest.Stats {
+// compareStats checks copying, rollback and replay for the same transfer plan.
+func compareStats(t *testing.T, full, compact, replay schedtest.Stats) {
 	t.Helper()
-	full := m.Test(t, schedtest.Options{})
-	compact := m.Test(t, schedtest.Options{Compact: true, Audit: true})
-	replay := m.Replay(t, schedtest.Options{Exact: true})
 	if !full.Complete || full != compact || !replay.Complete || replay.Runs != full.Runs || replay.States != full.States {
 		t.Fatalf("copied %+v, compact %+v, replay %+v", full, compact, replay)
 	}
 	t.Logf("%d paths, %d states, %d steps (%d with replay)", full.Runs, full.States, full.Steps, replay.Steps)
-	return full
 }
 
 // TestDeadlineRace blocks a writer and both readers, then races cancellation
