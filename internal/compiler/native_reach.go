@@ -207,7 +207,14 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 	}
 	active[fn] = true
 	defer delete(active, fn)
-	started, holds, jumped := false, false, false
+	started, jumped := false, false
+	var lock *ast.CallExpr
+	start := func(call *ast.CallExpr, stack []ast.Node) {
+		started = true
+		if !jumped && r.acquires(call, stack) {
+			lock = call
+		}
+	}
 	var bad reached
 	r.each(decl.Body, func(n ast.Node, stack []ast.Node) {
 		if bad.name != "" {
@@ -219,13 +226,15 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		id, _ := n.(*ast.Ident)
 		call := called(id, stack)
 		op := r.operation(n)
-		if holds && (op == releases || r.from(n, releases, map[ast.Node]bool{}).name != "") {
-			holds = deferred(call, stack)
+		// Preorder visits a helper's name before its arguments. The
+		// lock only covers calls that follow the entire expression.
+		holds := lock != nil && n.Pos() >= lock.End()
+		if holds && !deferred(call, stack) && (op == releases || r.from(n, releases, map[ast.Node]bool{}).name != "") {
+			lock, holds = nil, false
 		}
 		if op == locks || op == syncs {
 			if !started {
-				holds = !jumped && r.acquires(call, stack)
-				started = true
+				start(call, stack)
 			}
 			return
 		}
@@ -247,7 +256,7 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 			}
 			return
 		}
-		started, holds = true, !jumped && r.acquires(call, stack)
+		start(call, stack)
 		callee, _ := r.info.Uses[id].(*types.Func)
 		once := callee != nil && r.functions[callee.Origin()] != nil && call != nil
 		for _, outer := range stack {

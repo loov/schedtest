@@ -227,6 +227,8 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"unlock through generic", locked + "func drop[T sync.Locker](mu T) { mu.Unlock() }\nfunc (l *Locked) Pop() { l.lock(); drop(&l.mu); l.send() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
 		{"send after return", locked + "func (l *Locked) Pop() { l.lock(); defer l.send(); l.unlock() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
 		{"send in goroutine", locked + "func (l *Locked) Pop() { l.lock(); go l.send(); l.unlock() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
+		{"lock argument", locked + "func (l *Locked) begin(_ int64) { l.mu.Lock() }\nfunc (l *Locked) count() int64 { return l.n.Load() }\nfunc (l *Locked) Pop() { l.begin(l.count()); l.wait() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.count"},
+		{"simple lock argument", locked + "func (l *Locked) begin(_ int64) { l.mu.Lock() }\nfunc (l *Locked) Pop() { l.begin(0); defer l.unlock(); l.wait() }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"deferred unlock", locked + "func (l *Locked) Pop() { mu := &l.mu; mu.Lock(); defer mu.Unlock(); l.wait() }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"helpers under a lock", locked + "func (l *Locked) Pop() { l.lock(); defer l.unlock(); l.wait(); l.n.Add(1) }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"method that does not synchronize", "type plain struct{ n int }\nfunc (p *plain) Bump() { p.n++ }\n", "p := new(plain)", "p.Bump(); f := p.Bump; f(); b.Add(1)", ""},
