@@ -42,3 +42,18 @@ func TestLongTicker(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// TestLastClock checks a difference that fits even when one operand
+// falls exactly at the end of the model clock.
+func TestLastClock(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("clock", func(a *schedtest.Actor) {
+			const span = time.Duration(math.MaxInt64 - (1 << 59))
+			end := time.Now().Add(span)
+			prev := end.Add(-time.Second)
+			if end.Sub(prev) != time.Second || prev.Sub(end) != -time.Second || time.Until(end) != span || time.Since(end) != -span {
+				a.Fatalf("wrong clock difference %d %d %d %d", end.Sub(prev), prev.Sub(end), time.Until(end), time.Since(end))
+			}
+		})
+	}, schedtest.Options{})
+}

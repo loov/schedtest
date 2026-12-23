@@ -290,8 +290,10 @@ execute.
   1.27 removed, is not read.
   The zero Time lies long before the start of the clock, as it does
   natively, so `time.Since` of it returns the longest Duration. The
-  clock ends about 270 years after its start. A later deadline or Time
-  becomes that last moment, and adding more than nine years to a zero
+  clock ends about 270 years after its start. Deadlines beyond that
+  point expire at the last tick. Subtracting a Time beyond the clock
+  from a clock reading returns the negative of the longest Duration,
+  and the reverse returns the longest. Adding more than nine years to a zero
   Time or going back nine years before the start fails as a limitation.
   Idle tickers skip ticks until a receiver waits or another deadline
   advances the clock.

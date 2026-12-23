@@ -95,9 +95,13 @@ func (s *image) deadline(d int64) int64 {
 // that far from the zero Time. Words order as the times do, and the
 // search never sees two words for one time.
 const (
-	timeSplit = 1 << 58 // nine years
-	timeEpoch = 1 << 59
-	lastClock = math.MaxInt64 - timeEpoch
+	timeSplit = 1<<58 - 1     // nine years
+	timeEpoch = timeSplit * 2 // the clock starts at tick one
+	// Reserve a separate word for a Time.Add beyond the clock. The
+	// difference between two clock readings always fits in a Duration.
+	overflowTime = math.MaxInt64
+	lastTime     = overflowTime - 1
+	lastClock    = lastTime - timeEpoch
 )
 
 // timeAt returns the Time word of a clock reading.
@@ -105,12 +109,11 @@ func timeAt(clock int64) int64 {
 	return min(clock, lastClock) + timeEpoch
 }
 
-// addTime models Time.Add. A result past the end of the clock becomes the
-// last representable Time.
+// addTime models Time.Add, saturating beyond the clock.
 func addTime(t, d int64) int64 {
 	sum := t + d
 	if t >= timeSplit && d > 0 && sum < t {
-		return math.MaxInt64
+		return overflowTime
 	}
 	if t < timeSplit != (sum < timeSplit) || d < 0 && sum > t || d > 0 && sum < t {
 		panic(limitation("time.Time.Add leaves the years the model can represent"))
@@ -124,11 +127,11 @@ func subTime(t, u int64) int64 {
 	switch d := t - u; {
 	case t == u:
 		return 0
-	case u < timeSplit && t >= timeSplit || t > u && (d < 0 || t == math.MaxInt64):
+	case u < timeSplit && t >= timeSplit || t > u && (d < 0 || t == overflowTime):
 		return math.MaxInt64
 	case t < timeSplit && u >= timeSplit || t < u && d > 0:
 		return math.MinInt64
-	case u == math.MaxInt64:
+	case u == overflowTime:
 		return -math.MaxInt64
 	default:
 		return d

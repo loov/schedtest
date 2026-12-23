@@ -167,7 +167,7 @@ func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 		}
 	}
 	v.Store(a+ctxDeadlineKind, kind)
-	v.Store(a+ctxDeadline, due)
+	v.Store(a+ctxDeadline, min(due, lastTime))
 	// The clock and the older contexts have not changed. Only this
 	// child can already be due or have a canceled parent.
 	if !v.cancelContext(a, 0, 0) {
