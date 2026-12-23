@@ -128,7 +128,7 @@ func TestAuditOmittedChoice(t *testing.T) {
 // Failure would point at a schedule that passes.
 func planBug(t *testing.T, err error) {
 	t.Helper()
-	if _, ok := errors.AsType[*Failure](err); ok || !strings.Contains(err.Error(), "compact plan") {
+	if _, ok := errors.AsType[*Failure](err); ok || err == nil || !strings.Contains(err.Error(), "compact plan") {
 		t.Fatalf("got %v, want a compact plan error", err)
 	}
 }
@@ -241,6 +241,18 @@ func TestCompactNegativeCount(t *testing.T) {
 		_, err = m.Explore(Options{Compact: true, Audit: audit})
 		if f, ok := errors.AsType[*Failure](err); !ok || !strings.Contains(f.Cause.Error(), "negative variant count for actor 0") {
 			t.Errorf("audit %v: machine ended with %v", audit, err)
+		}
+	}
+}
+
+// Invalid bits can point into an actor frame or past the journal.
+func TestCompactWriteMask(t *testing.T) {
+	for _, write := range []uint64{1 << 2, 1 << 63} {
+		for _, audit := range []bool{false, true} {
+			m := tableMachine()
+			m.Mutation.Access = func(*tableState, int) Access { return Access{Write: write | 2} }
+			_, err := m.Explore(Options{Compact: true, Audit: audit})
+			planBug(t, err)
 		}
 	}
 }
