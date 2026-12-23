@@ -52,17 +52,14 @@ func (s *source) useOperands(n ast.Node) {
 	})
 }
 
-// Array variables can supply constant lengths, even when the variable
-// itself has an unnamed type defined in a different build.
+// A package variable can supply a constant length, size, offset or
+// alignment even when its type has no name.
 func foldedOperand(obj types.Object) bool {
 	switch obj := obj.(type) {
 	case *types.Const, *types.TypeName:
 		return true
 	case *types.Var:
-		if obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope() {
-			_, ok := pointee(obj.Type()).Underlying().(*types.Array)
-			return ok
-		}
+		return obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope()
 	}
 	return false
 }
