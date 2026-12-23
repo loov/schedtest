@@ -218,7 +218,7 @@ func TestTimelineCells(t *testing.T) {
 
 // TestSourceLink accepts file names outside ASCII letters and digits.
 func TestSourceLink(t *testing.T) {
-	for site, file := range map[string]string{"run ./a+b.go:3 x": "a+b.go", "run ./~tmp.go:3": "~tmp.go", "run ./grüße.go:3": "grüße.go", "dir/main.go:3": "main.go"} {
+	for site, file := range map[string]string{"run ./a+b.go:3 x": "a+b.go", "run ./~tmp.go:3": "~tmp.go", "run ./grüße.go:3": "grüße.go", "dir/main.go:3": "main.go", "main.go:3 ./log": "main.go"} {
 		if link := sourceLink(site); len(link) != 4 || link[1] != file || link[2] != "3" {
 			t.Error(site, link)
 		}
@@ -310,5 +310,29 @@ func TestHTMLWithoutCause(t *testing.T) {
 	var b bytes.Buffer
 	if err := f.WriteHTML(&b); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSourceLinkInLabel(t *testing.T) {
+	for _, label := range []string{"literal.go:4", "actor ./old.go:7"} {
+		site := Location(label+" ./right file.go:23", struct{}{})
+		if link := sourceLink(site); len(link) != 4 || link[1] != "right file.go" || link[2] != "23" {
+			t.Error(site, link)
+		}
+	}
+}
+
+func TestSourceLinkInFrame(t *testing.T) {
+	for _, site := range []string{
+		Location("read ./right.go:23", struct{ Path string }{" ./wrong.go:9"}),
+		Location("actor ./old.go:7 ./right.go:23", struct{ Path string }{" ./wrong.go:9 {"}),
+		"right.go:23 read  a.Step(\"go ./wrong.go:9\")",
+		"right.go:23 read  value++ // ./wrong.go:9",
+		"right.go:23 read x=\" ./wrong.go:9\"  value++",
+	} {
+		link := sourceLink(site)
+		if len(link) != 4 || link[1] != "right.go" || link[2] != "23" || link[0]+link[1]+":"+link[2]+link[3] != site {
+			t.Errorf("%q: %v", site, link)
+		}
 	}
 }

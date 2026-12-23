@@ -337,7 +337,13 @@ func diagramURL(draw func(io.Writer) error) (template.URL, error) {
 
 // File names can contain spaces. A slash separates an actor label
 // from the name so that the last word alone never becomes a link.
-var sourceLocation = regexp.MustCompile(`(?:^|[/\\])([^/\\:\n]+[.]go):([0-9]+)`)
+const sourcePosition = `([^/\\:\n]+[.]go):([0-9]+)`
+
+var sourceLocation = regexp.MustCompile(`(?:^|[/\\])` + sourcePosition)
+
+// A native site ends at the line number. Location follows it with a
+// generated frame. The actor label can itself look like a position.
+var labeledSource = regexp.MustCompile(` [.]/` + sourcePosition + `(?:$| \{)`)
 
 // sourceLink splits a site into text before the location, filename, line and
 // remaining text. It returns nil if there is no Go location.
@@ -346,7 +352,13 @@ func sourceLink(site string) []string {
 	if loc == nil {
 		return nil
 	}
-	return []string{site[:loc[2]], site[loc[2]:loc[3]], site[loc[4]:loc[5]], site[loc[1]:]}
+	// The interpreter separates source text from the stack with two
+	// spaces. A path inside the source cannot be an actor's location.
+	if label := labeledSource.FindStringSubmatchIndex(site); label != nil && label[2] > loc[5] &&
+		!strings.Contains(site[loc[5]:label[2]], "  ") {
+		loc = label
+	}
+	return []string{site[:loc[2]], site[loc[2]:loc[3]], site[loc[4]:loc[5]], site[loc[5]:]}
 }
 
 //go:embed report.html
