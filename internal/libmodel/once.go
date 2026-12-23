@@ -15,6 +15,7 @@ func OnceFunc(f func()) func() {
 	g := func() {
 		defer func() {
 			p = recover()
+			f = nil // Release captures even when the initializer panics.
 			if !valid {
 				panic(p)
 			}

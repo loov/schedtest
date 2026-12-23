@@ -6,6 +6,7 @@ import (
 	"math/rand/v2"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -662,4 +663,52 @@ func TestTraceUnchanged(t *testing.T) {
 		return addr
 	}
 	check(p.pack(1, 2, 3, 4, 5, 6, 7, 8, 10))
+}
+
+// TestOnceCapture keeps the wrappers alive after the initializers return
+// or panic. Only the cached values still belong in the snapshot.
+func TestOnceCapture(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		s.Go("once", func(a *Actor) {
+			data := make([]int, 4096)
+			data[0] = 42
+			f := sync.OnceValue(func() int { return data[0] })
+			g := sync.OnceValues(func() (int, int) { return data[0], 13 })
+			h := sync.OnceFunc(func() { panic(data[0]) })
+			for i := 0; i < 2; i++ {
+				if x, y := g(); x != 42 || y != 13 || f() != 42 {
+					panic("bad value")
+				}
+				func() {
+					defer func() {
+						if recover() != 42 {
+							panic("bad panic")
+						}
+					}()
+					h()
+				}()
+				a.Step("cached")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := m.Initial
+	for cached := 0; cached < 2; {
+		state = m.Resume(state, Choice{})
+		if err := m.Check(state); err != nil {
+			t.Fatal(err)
+		}
+		v := m.model.view(state)
+		if len(v.actors[0].frames) == 0 {
+			t.Fatal("did not reach both steps")
+		}
+		if v.actors[0].gate == "cached" {
+			cached++
+			if v.size >= 4096 {
+				t.Fatalf("initializer still holds its slice (%d words)", v.size)
+			}
+		}
+	}
 }
