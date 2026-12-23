@@ -165,6 +165,8 @@ func untilStopped() (context.Context, context.CancelFunc) {
 }
 
 // saveProfile creates the destination only if it is still free.
+//
+//nolint:forbidigo // Profiles are binary output outside the source overlay.
 func saveProfile(profile, path string) error {
 	src, err := os.Open(profile)
 	if err != nil {
