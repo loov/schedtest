@@ -660,3 +660,42 @@ func TestGlobalAddressableElements(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type embeddedField[T any] struct{ Value T }
+type promotedValue struct{}
+type promotedPointer struct{}
+type privateValue struct{}
+
+var promotedWrites, promotedPointerWrites, privateWrites int
+
+func (promotedValue) MarshalJSON() ([]byte, error) { promotedWrites++; return []byte("0"), nil }
+func (*promotedPointer) MarshalJSON() ([]byte, error) {
+	promotedPointerWrites++
+	return []byte("0"), nil
+}
+func (privateValue) MarshalJSON() ([]byte, error) { privateWrites++; return []byte("0"), nil }
+
+func TestGlobalPromotedField(t *testing.T) {
+	type alias = embeddedField[promotedPointer]
+	encodeBox(struct{ embeddedField[promotedValue] }{})
+	encodeBox(struct{ *alias }{new(alias)})
+	encodeBox(struct{ hidden embeddedField[privateValue] }{})
+	if promotedWrites == 0 || promotedPointerWrites == 0 || privateWrites != 0 {
+		t.Fatal("unexpected JSON callbacks")
+	}
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = promotedWrites }) },
+		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = promotedPointerWrites }) },
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "unsupported mutable global") {
+			t.Errorf("want rejection of promoted writer, got %v", err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("read", func(*schedtest.Actor) {
+			if privateWrites != 0 {
+				panic("private field marshaled")
+			}
+		})
+	}, schedtest.Options{})
+}
