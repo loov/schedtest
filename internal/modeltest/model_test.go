@@ -828,3 +828,29 @@ func TestPartialLostUpdate(t *testing.T) {
 		t.Fatal(full, st, err)
 	}
 }
+
+func TestReplayNativeRefusesInterpretedConditions(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": schedtest.Replacement(skipCount)}}
+	for _, cover := range []bool{false, true} {
+		m, err := schedtest.CompileCaseWithConfig(cfg, cover, func(s *schedtest.Scenario, cover bool) {
+			countSetup()
+			if cover {
+				s.Cover("covered", func() bool { return true })
+			} else {
+				s.LeadsTo("response", func() bool { return true }, func() bool { return true })
+			}
+			s.Go("actor", func(a *schedtest.Actor) { a.Fatal("failed") })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		if failure == nil {
+			t.Fatal("missed failure")
+		}
+		nativeSetups = 0
+		if _, err := m.ReplayNative(t, failure); err == nil || nativeSetups != 0 {
+			t.Errorf("cover=%v setups=%d: %v", cover, nativeSetups, err)
+		}
+	}
+}
