@@ -74,6 +74,9 @@ func TestKeys(t *testing.T) {
 		if err := Run(cmd); err != nil || !strings.HasSuffix(out.String(), "got\n") {
 			t.Errorf("%s: %v, output %q", name, err, out)
 		}
+		// Run has handed the command back. With -race this also checks
+		// that the signal forwarder has finished reading Process.
+		cmd.Process = nil
 	}
 }
 
