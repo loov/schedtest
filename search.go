@@ -450,6 +450,11 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			idle = append(idle, h)
 		}
 		if r.pending {
+			// Count pending states without letting them prune a path
+			// on which the condition has already held.
+			if _, seen := x.seen[h]; !seen {
+				x.seen[h] = false
+			}
 			if start, ok := pending[h]; ok {
 				return ProgressError{start}
 			}
