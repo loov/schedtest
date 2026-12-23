@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func overlayExample(s *Scenario, want int) {
@@ -133,6 +134,14 @@ func TestSourceMutationScript(t *testing.T) {
 			_, err := s.Resolve(m)
 			return Stats{}, err
 		})
+	}
+	for _, d := range []int{-1, 0, 1} {
+		var clock Script
+		clock.Advance(time.Duration(d))
+		r, err := run(clock)
+		if (err == nil) != (d > 0) || (r.Failure != nil) != (d > 0) {
+			t.Errorf("advance %d: %+v %v", d, r, err)
+		}
 	}
 	var twice Script
 	twice.Run("writer")

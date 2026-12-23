@@ -187,7 +187,10 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 	switch cmd.kind {
 	case advanceClock:
 		c := Choice{Actor: -1, Delay: cmd.delay}
-		if cmd.delay <= 0 || r.m.Delay == nil || r.m.Delay(r.state) != cmd.delay {
+		if cmd.delay <= 0 {
+			return fmt.Errorf("Advance requires a positive duration")
+		}
+		if r.m.Delay == nil || r.m.Delay(r.state) != cmd.delay {
 			return r.expect(unavailable(len(r.path), c))
 		}
 		return r.step(c)
