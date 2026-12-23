@@ -366,7 +366,7 @@ func init() {
 		"time.Time.Equal":            {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] == a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Time.Compare":          {run: compute(func(_ *Executor, a words) int64 { return int64(cmp.Compare(a[0], a[1])) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Time.Sub":              {run: compute(func(_ *Executor, a words) int64 { return subTime(a[0], a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"time.Time.Add":              {run: compute(func(_ *Executor, a words) int64 { return addTime(a[0], a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
+		"time.Time.Add":              {run: compute(func(_ *Executor, a words) int64 { return addTime(a[0], a[1]) }), use: invisible | quiet | computes | comparesNone, gap: noGap, in: anywhere},
 		"time.Duration.Nanoseconds":  {run: compute(func(_ *Executor, a words) int64 { return a[0] }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Duration.Microseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e3 }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Duration.Milliseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e6 }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
