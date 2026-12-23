@@ -108,6 +108,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 // without source, or with an importer without source, because their code is
 // not loaded.
 func (a *analysis) reassigned(g *ssa.Global) bool {
+	var args []*ssa.Value
 	declared := g.Pkg.Func("init")
 	if declared == nil || len(declared.Blocks) == 0 {
 		return false
@@ -131,8 +132,8 @@ func (a *analysis) reassigned(g *ssa.Global) bool {
 					continue
 				}
 			}
-			var args [4]*ssa.Value
-			for _, arg := range ins.Operands(args[:0]) {
+			args = ins.Operands(args[:0])
+			for _, arg := range args {
 				if arg != nil && *arg == g {
 					return true
 				}
@@ -269,13 +270,14 @@ func readsContent(x ssa.Value, seen map[ssa.Value]bool) bool {
 // scan checks the uses of the global in one function that package
 // initialization can run.
 func (init *initializer) scan(fn *ssa.Function) bool {
+	var args []*ssa.Value
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
 			if _, debug := ins.(*ssa.DebugRef); debug {
 				continue
 			}
-			var args [4]*ssa.Value
-			for _, arg := range ins.Operands(args[:0]) {
+			args = ins.Operands(args[:0])
+			for _, arg := range args {
 				if arg != nil && *arg == init.global && !init.accept(fn, ins) {
 					return false
 				}
@@ -290,6 +292,7 @@ func (init *initializer) scan(fn *ssa.Function) bool {
 // counts as well, so pass an empty cfg for code that runs outside the
 // interpreter, where the original method runs.
 func (a *analysis) onlyReads(fn *ssa.Function, g *ssa.Global, cfg ModelConfig) bool {
+	var args []*ssa.Value
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
 			if _, debug := ins.(*ssa.DebugRef); debug {
@@ -301,8 +304,8 @@ func (a *analysis) onlyReads(fn *ssa.Function, g *ssa.Global, cfg ModelConfig) b
 			if call, ok := ins.(*ssa.Call); ok && callReads(&call.Call, g, map[ssa.Value]bool{}) {
 				continue
 			}
-			var args [4]*ssa.Value
-			for _, arg := range ins.Operands(args[:0]) {
+			args = ins.Operands(args[:0])
+			for _, arg := range args {
 				if arg != nil && *arg == g {
 					return false
 				}
@@ -436,6 +439,7 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 // Any other use of g in initialization code, apart from calling it, makes
 // the initial value unknown.
 func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
+	var args []*ssa.Value
 	setters := map[*ssa.Function]bool{}
 	for _, fn := range fns {
 		if setter(fn, g) {
@@ -480,8 +484,8 @@ func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
 						continue
 					}
 				}
-				var args [4]*ssa.Value
-				for _, arg := range ins.Operands(args[:0]) {
+				args = ins.Operands(args[:0])
+				for _, arg := range args {
 					if arg == nil {
 						continue
 					}
@@ -497,6 +501,7 @@ func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
 
 // setter reports whether fn only stores its single parameter in g.
 func setter(fn *ssa.Function, g *ssa.Global) bool {
+	var args []*ssa.Value
 	if len(fn.Blocks) != 1 || len(fn.Params) != 1 {
 		return false
 	}
@@ -509,8 +514,8 @@ func setter(fn *ssa.Function, g *ssa.Global) bool {
 			found = true
 			continue
 		}
-		var args [4]*ssa.Value
-		for _, arg := range ins.Operands(args[:0]) {
+		args = ins.Operands(args[:0])
+		for _, arg := range args {
 			if arg != nil && *arg == g {
 				return false
 			}

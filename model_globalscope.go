@@ -123,6 +123,7 @@ func (a *analysis) scope(pkg *ssa.Package) *initScope {
 
 // newScope finds the code that can name the globals of pkg.
 func newScope(pkg *ssa.Package) *initScope {
+	var args []*ssa.Value
 	s := &initScope{ok: true, stored: map[*ssa.Global][]*ssa.Function{}}
 	imports := map[*types.Package]bool{pkg.Pkg: true}
 	var importer func(*types.Package) bool
@@ -195,8 +196,8 @@ func newScope(pkg *ssa.Package) *initScope {
 	for _, fn := range slices.Concat(s.init, s.indirect, s.other, s.tests) {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
-				var args [4]*ssa.Value
-				for _, arg := range ins.Operands(args[:0]) {
+				args = ins.Operands(args[:0])
+				for _, arg := range args {
 					if arg == nil {
 						continue
 					}
@@ -249,6 +250,7 @@ type boxedMethod struct {
 // every method of an interface value that the code reads or gets from a
 // call, and the methods that fmt looks for.
 func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []*ssa.Function, boxed []boxedMethod) {
+	var args []*ssa.Value
 	var list []*ssa.Function
 	seen := map[*ssa.Function]bool{}
 	add := func(fn *ssa.Function) {
@@ -332,8 +334,8 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						continue
 					}
 					store, _ := ins.(*ssa.Store)
-					var args [4]*ssa.Value
-					for _, arg := range ins.Operands(args[:0]) {
+					args = ins.Operands(args[:0])
+					for _, arg := range args {
 						if arg == nil {
 							continue
 						}
@@ -585,13 +587,14 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 
 // references reports whether fn names a function in set.
 func references(fn *ssa.Function, set map[*ssa.Function]bool) bool {
+	var args []*ssa.Value
 	if len(set) == 0 {
 		return false
 	}
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
-			var args [4]*ssa.Value
-			for _, arg := range ins.Operands(args[:0]) {
+			args = ins.Operands(args[:0])
+			for _, arg := range args {
 				if arg == nil {
 					continue
 				}
