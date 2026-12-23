@@ -17,8 +17,9 @@ type nativeReach struct {
 	*source
 	prefix      string
 	foreignVars map[*types.Var]bool
-	declared    []*types.Func   // methods of the package in source order
-	values      []functionValue // functions that a variable can hold
+	syncMethods map[string][]*types.Func // possible interface targets by method ID
+	declared    []*types.Func            // methods of the package in source order
+	values      []functionValue          // functions that a variable can hold
 }
 
 // syncOp describes what an operation can do to other goroutines.
@@ -61,6 +62,28 @@ func (s *source) nativeReach() *nativeReach {
 		}
 	}
 	r := &nativeReach{source: s, prefix: prefix, foreignVars: make(map[*types.Var]bool)}
+	// A local interface can dispatch to a standard synchronizer even if
+	// the package has no matching concrete method of its own.
+	r.syncMethods = make(map[string][]*types.Func)
+	for _, path := range []string{"sync", "sync/atomic"} {
+		pkg, err := s.importer.Import(path)
+		if err != nil {
+			s.fail(s.files[0], err.Error())
+		}
+		for _, name := range pkg.Scope().Names() {
+			obj, ok := pkg.Scope().Lookup(name).(*types.TypeName)
+			if !ok || !obj.Exported() {
+				continue
+			}
+			if t, ok := obj.Type().(*types.Named); ok {
+				for m := range t.Methods() {
+					if m.Exported() {
+						r.syncMethods[m.Id()] = append(r.syncMethods[m.Id()], m)
+					}
+				}
+			}
+		}
+	}
 	for fn := range s.functions {
 		if fn.Signature().Recv() != nil {
 			r.declared = append(r.declared, fn)
@@ -178,7 +201,7 @@ func (s *source) foreignField(id *ast.Ident) *types.Var {
 
 // operation returns what n does itself, leaving out its children and calls
 // of functions with source.
-func (s *source) operation(n ast.Node) syncOp {
+func (s *nativeReach) operation(n ast.Node) syncOp {
 	channel := func(x ast.Expr) bool {
 		t := s.info.TypeOf(x)
 		if t == nil {
@@ -208,6 +231,15 @@ func (s *source) operation(n ast.Node) syncOp {
 		fn, _ := s.info.Uses[n].(*types.Func)
 		if fn == nil || fn.Pkg() == nil {
 			break
+		}
+		if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+			for _, m := range s.syncMethods[fn.Id()] {
+				if types.Identical(m.Signature(), fn.Signature()) ||
+					m.Signature().RecvTypeParams().Len() != 0 && sameArity(m.Signature(), fn.Signature()) {
+					fn = m
+					break
+				}
+			}
 		}
 		switch path := fn.Pkg().Path(); {
 		case path == "sync/atomic":
