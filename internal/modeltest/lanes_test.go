@@ -1324,3 +1324,52 @@ func BenchmarkLaneData(b *testing.B) {
 		})
 	}
 }
+
+type empty struct{}
+
+func (empty) zero() int { return 0 }
+
+type hollow struct {
+	empty
+	none  [0]*int
+	inner [3]empty
+}
+
+func (h hollow) size() int { return len(h.none) }
+
+// useEmpty loads, stores and passes on values that hold nothing.
+func useEmpty() int {
+	p, q, list := new(empty), new(hollow), new([0]*int)
+	*q = hollow{}
+	q.empty = empty{}
+	v := *list
+	slots := make([]empty, 2)
+	slots[1] = *p
+	pointers := []*hollow{{}, {}}
+	m := map[int]empty{1: {}}
+	c := make(chan hollow, 1)
+	c <- *q
+	r := <-c
+	var boxed any = *p
+	return p.zero() + q.zero() + q.size() + len(v) + slots[1].zero() + pointers[1].size() + m[1].zero() + r.size() + boxed.(empty).zero()
+}
+
+// TestLaneEmptyStruct checks that a load of a value without fields or elements
+// does not stop the search for lanes.
+func TestLaneEmptyStruct(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for id := range worker(2) {
+			s.Go("worker", func(a *schedtest.Actor) {
+				p := new(empty)
+				a.Step("load")
+				slots[id] += p.zero() + useEmpty()
+			})
+		}
+		schedtest.InferLanes(s, 0, 2)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{Symmetry: true})
+}

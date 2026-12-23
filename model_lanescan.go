@@ -1309,6 +1309,9 @@ func (b *laneBody) orZero(f, ptr *laneFact, t types.Type) *laneFact {
 		}
 		parts = append(parts, lanePart{at, p})
 	})
+	if len(parts) == 0 {
+		return b.clean // an empty struct or array
+	}
 	if n == 1 {
 		return parts[0].laneFact
 	}
