@@ -5,7 +5,6 @@ import (
 	"go/types"
 	"slices"
 	"sort"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -192,19 +191,8 @@ func (g *collector) deferred(id int64) int64 {
 		}
 		return g.pack(0)
 	case orig[0] < 0:
-		set(1, g.address(orig[1]))
-		if orig[0] == deferredCancel {
-			set(2, g.boxed(orig[2]))
-		}
-		if orig[0] == deferredAtomic && strings.HasSuffix(g.text[orig[len(orig)-1]], "Value") {
-			for i := 2; i < len(orig)-1; i++ {
-				set(i, g.boxed(orig[i]))
-			}
-		}
-		if orig[0] == deferredAtomic && strings.HasSuffix(g.text[orig[len(orig)-1]], "Pointer") {
-			for i := 2; i < len(orig)-1; i++ {
-				set(i, g.address(orig[i]))
-			}
+		for i, t := range g.program.deferred[-orig[0]-1].operands {
+			set(i+1, g.value(t, orig[i+1]))
 		}
 	default:
 		fn := g.closure(orig[0])

@@ -51,6 +51,7 @@ type program struct {
 	inputs          arena[registerInput]
 	funcs           map[*ssa.Function]*function
 	list            []*function
+	deferred        []deferredOperation
 	strings         map[string]int64
 	text            []string
 	tuples          map[string]int64

@@ -29,6 +29,7 @@ const (
 	needsSyncState
 	deferrable // a defer statement can call it
 	spawnable  // a go statement can call it
+	dropped    // a defer statement drops it, because it does nothing
 	// asserts marks a call that fails the current actor through testing.T or
 	// Actor.
 	asserts
@@ -202,7 +203,7 @@ func init() {
 
 		"trace.IsEnabled": {run: effect(func(*Executor, words) {}), use: needsBacking | invisible | quiet},
 		"trace.NewTask":   {run: compute(func(v *Executor, a words) int64 { return v.pack(a[0], v.allocate(1, types.Typ[types.Byte])) }), use: needsBacking | invisible | quiet},
-		"trace.End":       {run: effect(func(*Executor, words) {}), use: needsBacking | deferrable | invisible | quiet},
+		"trace.End":       {run: effect(func(*Executor, words) {}), use: dropped | needsBacking | deferrable | invisible | quiet},
 
 		"errors.New": {run: compute(func(v *Executor, a words) int64 { return v.newError(a[0], false, nil) }), use: needsBacking | invisible | quiet},
 		"errors.Join": {run: func(v *Executor, c *ssa.CallCommon, _ words) (int64, outcome) {

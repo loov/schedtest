@@ -524,6 +524,24 @@ func TestDirectiveStays(t *testing.T) {
 	}
 }
 
+// TestSnapshotDeferred checks that an atomic that a snapshot runs in a deferred
+// call counts as an act, as a plain call does. The close after it then lets
+// others run first.
+func TestSnapshotDeferred(t *testing.T) {
+	const helper = "\nfunc loads(w *world) int { defer w.at.Load(); return w.n }" +
+		"\nfunc swaps(w *world) int { defer w.at.CompareAndSwap(7, 1); return w.n }" +
+		"\nfunc direct(w *world) int { w.at.Load(); return w.n }" +
+		"\nfunc nothing(w *world) int { return w.n }\n"
+	for name, want := range map[string]string{"loads": "assert failed", "swaps": "assert failed", "direct": "assert failed", "nothing": ""} {
+		body := "\n//schedtest:snapshot n = " + name + "(w)\nclose(w.done)\n//schedtest:assert w.n == n\n"
+		program := strings.NewReplacer("ACT", "", "CHECK", "true", "PLAIN", "true", "CHANGE", "w.mu.Lock(); w.n++; w.mu.Unlock()", "FIRST", body, "//LINE", helper+"\n//LINE").Replace(directiveProgram)
+		_, err := compileDirectives(t, false, program).Explore(schedtest.Options{})
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%s: want %q, got %v", name, want, err)
+		}
+	}
+}
+
 // TestDirectiveLocks checks a correct program whose directive calls a helper
 // that takes the lock. The directive has to wait there for an actor that has
 // changed half of the pair.

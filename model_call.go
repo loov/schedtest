@@ -100,9 +100,6 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		return base
 	case "Slice":
 		return v.unsafeSlice(x, v.eval(args[1]))
-	case "close":
-		v.closeChannel(v.eval(x))
-		return 0
 	case "len", "cap":
 		if _, ok := x.Type().Underlying().(*types.Chan); ok {
 			a := v.eval(x)
