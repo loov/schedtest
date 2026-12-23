@@ -567,7 +567,8 @@ func prints(call *ssa.CallCommon, x ssa.Value, t types.Type) bool {
 	case "fmt":
 		if name == "Errorf" {
 			// The result can wrap an error, whose methods others then call.
-			return !types.Implements(t, types.Universe.Lookup("error").Type().Underlying().(*types.Interface))
+			// Even an interface with no methods can hold an error.
+			return !types.IsInterface(t) && !types.Implements(t, errorType.Underlying().(*types.Interface))
 		}
 		return slices.Contains([]string{
 			"Append", "Appendf", "Appendln", "Fprint", "Fprintf", "Fprintln",

@@ -699,3 +699,24 @@ func TestGlobalPromotedField(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type wrapCallback struct{}
+
+var wrappedBox any = wrapCallback{}
+var boxedCalls int
+
+func (wrapCallback) Error() string { return "wrapped" }
+func (wrapCallback) Is(error) bool { boxedCalls++; return false }
+
+func TestGlobalWrappedBox(t *testing.T) {
+	format := "%w"
+	wrap := func(x any) error { return fmt.Errorf(format, x) }
+	_ = errors.Is(wrap(wrappedBox), io.EOF)
+	if boxedCalls == 0 {
+		t.Fatal("missing Is call")
+	}
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = boxedCalls }) })
+	if err == nil || !strings.Contains(err.Error(), "unsupported mutable global") {
+		t.Fatalf("want rejection of boxed writer, got %v", err)
+	}
+}
