@@ -8,14 +8,18 @@ import (
 )
 
 // firstUnlock locates the release to report for any ensures of this body.
-func (c *Rewriter) firstUnlock(body *ast.BlockStmt) *ast.SelectorExpr {
+func (c *Rewriter) firstUnlock(body *ast.BlockStmt) ast.Expr {
 	var unlock *ast.SelectorExpr
-	newFuncs(c, body).unlockCalls(body, func(sel *ast.SelectorExpr) {
+	f := newFuncs(c, body)
+	f.unlockCalls(body, func(sel *ast.SelectorExpr) {
 		if unlock == nil {
 			unlock = sel
 		}
 	})
-	return unlock
+	if unlock != nil {
+		return unlock
+	}
+	return f.unknown
 }
 
 // unguarded rejects an ensures of a function that releases a lock when
@@ -23,7 +27,7 @@ func (c *Rewriter) firstUnlock(body *ast.BlockStmt) *ast.SelectorExpr {
 // the release, so another actor may be in the middle of changing the
 // field. A function that never unlocks, such as a helper whose caller
 // holds the lock, keeps it held across the check.
-func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock *ast.SelectorExpr) error {
+func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock ast.Expr) error {
 	if unlock == nil {
 		return nil
 	}
@@ -37,7 +41,11 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 		}
 	}
 	if read != nil {
-		return fmt.Errorf("%s: ensures reads %s after %s unlocks at %s, and a lock guards it; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, c.fs.Position(unlock.Pos()))
+		what := "may unlock"
+		if sel, ok := unlock.(*ast.SelectorExpr); ok && c.unlocks(sel) {
+			what = "unlocks"
+		}
+		return fmt.Errorf("%s: ensures reads %s after %s %s at %s, and a lock guards it; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, what, c.fs.Position(unlock.Pos()))
 	}
 	return nil
 }

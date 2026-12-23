@@ -119,11 +119,12 @@ func Present(file *ast.File) bool {
 // before type checking. The rewrite keeps the line and column of every
 // original token, and line directives place contract code at its comment.
 type Rewriter struct {
-	fs    *token.FileSet
-	pkg   *types.Package              // the package checked without its contracts
-	info  *types.Info                 // types, uses and selections from that check
-	files []*ast.File                 // the files of that check
-	decls map[token.Pos]*ast.FuncDecl // local functions and methods
+	fs     *token.FileSet
+	pkg    *types.Package              // the package checked without its contracts
+	info   *types.Info                 // types, uses and selections from that check
+	files  []*ast.File                 // the files of that check
+	decls  map[token.Pos]*ast.FuncDecl // local functions and methods
+	values map[token.Pos][]ast.Expr    // assignments and callback arguments throughout the package
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded fieldWrites
 	count   int // generated functions so far, for unique names
@@ -425,7 +426,7 @@ func (r *fileContracts) function(fn *ast.FuncDecl) error {
 		}
 		body.WriteString(stmt)
 	}
-	var unlock *ast.SelectorExpr
+	var unlock ast.Expr
 	if len(ensures) > 0 {
 		unlock = r.firstUnlock(fn.Body)
 	}
@@ -445,7 +446,7 @@ func (r *fileContracts) function(fn *ast.FuncDecl) error {
 // that the caller registers first, so it runs after every other deferred
 // call. It gets the parameters it uses at entry and pointers to the results it
 // names. recvName is the name of the receiver, if any.
-func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvName string, unlock *ast.SelectorExpr) (string, error) {
+func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvName string, unlock ast.Expr) (string, error) {
 	_, text, _ := gosource.Directive(cm.Text)
 	x, err := r.parse(cm, "ensures", text, scope{Scope: r.info.Scopes[fn.Type], pos: fn.Body.Lbrace, old: true})
 	if err != nil {

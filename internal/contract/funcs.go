@@ -44,8 +44,7 @@ func spawns(fn *types.Func) bool {
 // values.
 type funcs struct {
 	*Rewriter
-	// values holds what the declaration stores in a variable or field.
-	values   map[token.Pos][]ast.Expr
+	unknown  ast.Expr           // first unresolved function variable
 	body     *ast.BlockStmt     // the declaration we started from
 	visited  map[token.Pos]bool // declarations already checked for calls
 	followed map[callback]bool
@@ -60,14 +59,15 @@ type callback struct {
 func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 	f := &funcs{
 		Rewriter: c,
-		values:   map[token.Pos][]ast.Expr{},
 		body:     body,
 		visited:  map[token.Pos]bool{},
 		followed: map[callback]bool{},
 	}
 	if c.decls == nil {
 		c.decls = map[token.Pos]*ast.FuncDecl{}
+		c.values = map[token.Pos][]ast.Expr{}
 		for _, file := range c.files {
+			f.bind(file)
 			for _, decl := range file.Decls {
 				if fn, ok := decl.(*ast.FuncDecl); ok {
 					c.decls[fn.Name.Pos()] = fn
@@ -75,14 +75,12 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 			}
 		}
 	}
-	f.bind(body)
 	return f
 }
 
-// bind records assignments in body before following calls in it.
-func (f *funcs) bind(body *ast.BlockStmt) {
-	// A helper can assign a callback to a field we already followed.
-	clear(f.followed)
+// bind records callbacks even when a caller or constructor in another
+// file supplies them.
+func (f *funcs) bind(file *ast.File) {
 	// assign stores each value in its target, or one call in all of them.
 	assign := func(targets, values []ast.Expr) {
 		for i, x := range targets {
@@ -91,8 +89,20 @@ func (f *funcs) bind(body *ast.BlockStmt) {
 			}
 		}
 	}
-	ast.Inspect(body, func(n ast.Node) bool {
+	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.CallExpr:
+			// A method expression includes its receiver as the first parameter.
+			sig, ok := f.info.TypeOf(n.Fun).(*types.Signature)
+			if !ok || sig.Params().Len() == 0 {
+				break
+			}
+			for i, arg := range n.Args {
+				p := sig.Params().At(min(i, sig.Params().Len()-1))
+				if p.Pkg() == f.pkg && holdsFunc(p.Type()) {
+					f.values[p.Pos()] = append(f.values[p.Pos()], arg)
+				}
+			}
 		case *ast.AssignStmt:
 			assign(n.Lhs, n.Rhs)
 		case *ast.ValueSpec:
@@ -216,11 +226,21 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
 				if !f.visited[v] {
 					f.visited[v] = true
-					f.bind(fn.Body)
 					f.unlockCalls(fn.Body, yield)
 				}
 				if result {
 					f.results(fn.Type, fn.Body, yield)
+				}
+			}
+			if len(f.values[v]) == 0 && f.unknown == nil {
+				id, _ := x.(*ast.Ident)
+				if sel, ok := x.(*ast.SelectorExpr); ok {
+					id = sel.Sel
+				}
+				if variable, ok := f.info.Uses[id].(*types.Var); ok {
+					if _, ok := variable.Type().Underlying().(*types.Signature); ok {
+						f.unknown = x
+					}
 				}
 			}
 			for _, value := range f.values[v] {

@@ -347,6 +347,12 @@ func (l *house) change()          { l.n++ }
 		{"array result", "func release(l *list) [1]func(){return [1]func(){l.mu.Unlock}}\n" + keep + "(){defer release(l)[0]()}\n", after},
 		{"map result", "func release(l *list) map[int]func(){return map[int]func(){1:l.mu.Unlock}}\n" + keep + "(){defer release(l)[1]()}\n", after},
 		{"unused container", "func release(l *list) any {return l.mu.Unlock}\n" + keep + "(){_ = release(l).(func())}\n", ""},
+		{"parameter callback", "func invoke(l *list){l.f(l.mu.Unlock)}\n" + keep + "(release func()){defer release()}\n", after},
+		{"unresolved callback", keep + "(release func()){defer release()}\n", after},
+		{"safe parameter", "func invoke(l *list){l.f(func(){})}\n" + keep + "(release func()){defer release()}\n", ""},
+		{"constructor callback", "func setup(l *list){l.free=l.mu.Unlock}\n" + keep + "(){defer l.free()}\n", after},
+		{"constructor callback alias", "func setup(l *list){u:=l.mu.Unlock; l.free=u}\n" + keep + "(){defer l.free()}\n", after},
+		{"constructor safe", "func setup(l *list){l.free=func(){}}\n" + keep + "(){defer l.free()}\n", ""},
 		// Nothing assigns name, only the field that leads to it.
 		{"mutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.guard = &x.mu; x.mu.Unlock() }\n", "ensures reads x.guard after"},
 		{"immutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},
