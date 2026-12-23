@@ -495,9 +495,14 @@ func prints(call *ssa.CallCommon, x ssa.Value, t types.Type) bool {
 			// The result can wrap an error, whose methods others then call.
 			return !types.Implements(t, types.Universe.Lookup("error").Type().Underlying().(*types.Interface))
 		}
-		return !strings.Contains(name, "can") // Scan calls the method Scan
+		return slices.Contains([]string{
+			"Append", "Appendf", "Appendln", "Fprint", "Fprintf", "Fprintln",
+			"Print", "Printf", "Println", "Sprint", "Sprintf", "Sprintln",
+		}, name)
 	case "log":
-		return strings.HasPrefix(name, "Print") || strings.HasPrefix(name, "Fatal") || strings.HasPrefix(name, "Panic")
+		return slices.Contains([]string{
+			"Print", "Printf", "Println", "Fatal", "Fatalf", "Fatalln", "Panic", "Panicf", "Panicln",
+		}, name)
 	case "testing":
 		return slices.Contains([]string{"Error", "Errorf", "Fatal", "Fatalf", "Log", "Logf", "Skip", "Skipf"}, name)
 	}
