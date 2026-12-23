@@ -510,33 +510,27 @@ func (p *program) laneWalk() Machine[ModelState] {
 	if root.flat != nil && !p.guarded && !p.hasBacking && len(p.checks)+len(p.typeChecks) == 0 && !p.interpret && !p.contexts && !p.timed {
 		work.cache.byEntry = make(map[entryPoint][]transition)
 	}
-	m := p.walkFrom(root, newOrbitSet(), &work)
-	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		// The walk itself reports what this finds, see walkFrom.
-		if work.check = newLaneChecker(p, p.indexed, false, deadline); work.check != nil {
-			work.checkRoot()
-		}
-		return nil
-	}
-	return m
+	return p.walkFrom(root, newOrbitSet(), &work, false)
 }
 
 // walkFrom forks the current image for a worker with its own path and undo
 // log. The program lock protects the shared tables, cache and bitmap.
 // Forked walkers also share work, including its step buffers and conflict
 // flags, so every use of work must hold p.mu.
-func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine[ModelState] {
-	path := []laneEntry{{s: root}}
+func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace, checked bool) Machine[ModelState] {
+	path := []laneEntry{{s: root, checked: checked}}
 	var keys [65]int64
 	key := root.orbitKey(&path[0], nil, keys[:0])
-	work.checkRoot = func() {
-		if key != nil {
-			path[0].checked = work.check.arrived(slices.Clone(key), path[0].skip, false, func() *image { return root })
-		}
-	}
 	m := newModelMachine(len(root.actors))
+	m.testSymmetry = func(deadline time.Time) func(ModelState) error {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		work.check = newLaneChecker(p, p.indexed, false, deadline)
+		if work.check != nil && key != nil {
+			path[0].checked = work.check.arrived(key, path[0].skip, false, func() *image { return root })
+		}
+		return nil // Resume records the result for Check.
+	}
 	// Snapshots here are path depths, so they cannot serve as state IDs.
 	m.stateID = nil
 	// Every cached write first runs through Store on a cache miss.
@@ -571,7 +565,7 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace) Machine
 		defer p.mu.Unlock()
 		next := new(image)
 		work.fork(next, path[d].s)
-		return p.walkFrom(next, seen, work)
+		return p.walkFrom(next, seen, work, path[d].checked)
 	}
 	m.leave = func(d ModelState) {
 		e := &path[d]

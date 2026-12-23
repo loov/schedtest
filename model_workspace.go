@@ -17,7 +17,6 @@ type workspace struct {
 	record    *transitions
 	saved     bool // step added its result to the cache
 	check     *laneChecker
-	checkRoot func() // tests the initial state
 	frames    []frame
 	registers [][]int64
 	locals    [][]object
