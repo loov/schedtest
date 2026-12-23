@@ -55,3 +55,20 @@ func TestAmbiguousOverrides(t *testing.T) {
 		}
 	}
 }
+
+func TestFuzzReplay(t *testing.T) {
+	for _, mode := range []string{"explore", "replay", "minimize"} {
+		for _, args := range [][]string{{"-fuzz=FuzzModel"}, {"-args", "-test.fuzz", "FuzzModel"}, nil} {
+			var env map[string]string
+			if args == nil {
+				env = map[string]string{"fuzz": "FuzzModel"}
+			}
+			if err := checkFlags(mode, config{goTest: args}, env); (err != nil) != (mode != "explore") {
+				t.Errorf("%s %q: %v", mode, args, err)
+			}
+		}
+		if err := checkFlags(mode, config{goTest: []string{"-fuzz="}}, map[string]string{"fuzz": "FuzzModel"}); err != nil {
+			t.Error(err)
+		}
+	}
+}
