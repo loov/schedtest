@@ -135,3 +135,15 @@ func TestCrosscheckCoverageBudget(t *testing.T) {
 		}
 	}
 }
+func TestCrosscheckRetry(t *testing.T) {
+	prepare := func(bool) Machine[ModelState] {
+		m := crossMachine()
+		m.Access = func(ModelState, int) Access { panic("broken reduction") }
+		return m
+	}
+	for range 2 {
+		if err := checkModes(ModelConfig{}, prepare, nil, false, prepare); err == nil {
+			t.Error("accepted a broken reduction")
+		}
+	}
+}
