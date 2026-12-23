@@ -3,6 +3,8 @@
 package schedtest
 
 import (
+	"bytes"
+	"encoding/gob"
 	"errors"
 	"fmt"
 	"reflect"
@@ -10,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/symcheck"
 )
 
@@ -69,8 +72,21 @@ func checkModes(cfg ModelConfig, scenario, input any) error {
 	}
 	name := runtime.FuncForPC(reflect.ValueOf(scenario).Pointer()).Name()
 	name = name[strings.LastIndexByte(name, '/')+1:]
-	if _, seen := crossSeen.LoadOrStore(fmt.Sprintf("%s %#v %#v", name, cfg, input), true); seen {
-		return nil
+	// A case can implement GoString, and the caller can reuse a pointer.
+	var config bytes.Buffer
+	value := reflect.Indirect(reflect.ValueOf(input))
+	if (!value.IsValid() || value.Comparable()) && gob.NewEncoder(&config).Encode(cfg) == nil {
+		key := struct {
+			scenario uintptr
+			config   string
+			input    any
+		}{reflect.ValueOf(scenario).Pointer(), config.String(), nil}
+		if value.IsValid() {
+			key.input = value.Interface()
+		}
+		if _, seen := crossSeen.LoadOrStore(key, true); seen {
+			return nil
+		}
 	}
 	configs := []ModelConfig{cfg}
 	if !cfg.SharedMemory {
@@ -125,11 +141,19 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		// A progress condition needs the whole graph.
 		limit = Options{}
 	}
-	full, fail := m.Explore(limit)
+	explore := func(m Machine[ModelState], opts Options) (st Stats, err error) {
+		err = command.SearchFresh(func() error {
+			var failure error
+			st, failure = m.Explore(opts)
+			return failure
+		})
+		return st, err
+	}
+	full, fail := explore(m, limit)
 	if fail == nil && !full.Complete {
 		return nil, false, wrong
 	}
-	all, err := m.Explore(Options{Exhaustive: true, MaxRuns: crossVerify, MaxSteps: crossSteps})
+	all, err := explore(m, Options{Exhaustive: true, MaxRuns: crossVerify, MaxSteps: crossSteps})
 	verify := err == nil && all.Complete
 	// Compare the searches without the test of the symmetry, which would hide
 	// a wrong merge by starting over.
@@ -143,6 +167,8 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		{"partial order", Options{Reduction: ReductionPartialOrder}, true},
 		{"dynamic order", Options{Reduction: ReductionDynamicOrder}, true},
 		{"DPOR", Options{Reduction: ReductionDPOR}, false},
+		{"DPOR with symmetry", Options{Reduction: ReductionDPOR, Symmetry: true}, false},
+		{"entry", Options{Reduction: ReductionEntry}, false},
 		{"auto", Options{Auto: true}, false},
 		{"symmetry", Options{Symmetry: true}, false},
 		{"partial order with symmetry", Options{Reduction: ReductionPartialOrder, Symmetry: true}, false},
@@ -157,17 +183,24 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 				continue
 			}
 		}
-		got, err := raw.Explore(mode.opts)
+		got, err := explore(raw, mode.opts)
 		if (err == nil) != (fail == nil) {
 			wrong = append(wrong, fmt.Errorf("%s returns %v, and the plain search %v", mode.name, err, fail))
 			continue
+		}
+		if err != nil {
+			// Several bugs can coexist. Each failure must still replay on the plain machine.
+			f, ok := find[*Failure](err)
+			if ok && !m.fails(f, defaultMaxSteps) || !ok && failureSignature(err) != failureSignature(fail) {
+				wrong = append(wrong, fmt.Errorf("%s reports a different failure: %w", mode.name, err))
+			}
 		}
 		if err == nil && mode.exact && got.States != full.States {
 			wrong = append(wrong, fmt.Errorf("%s visits %d states, and the plain search %d", mode.name, got.States, full.States))
 		}
 		mode.opts.Verify = true
 		if verify && m.validate(mode.opts) == nil {
-			if _, err := m.Explore(mode.opts); err != nil {
+			if _, err := explore(m, mode.opts); err != nil {
 				wrong = append(wrong, fmt.Errorf("%s with Verify: %w", mode.name, err))
 			}
 		}
