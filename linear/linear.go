@@ -3,6 +3,7 @@ package linear
 
 import (
 	"fmt"
+	"math/bits"
 	"reflect"
 	"slices"
 	"strconv"
@@ -128,20 +129,11 @@ func Run[Config, Input, Output comparable](s *schedtest.Scenario, h *schedtest.H
 		s.Go("call"+strconv.Itoa(i), func(a *schedtest.Actor) {
 			for j := start; j < end; j++ {
 				mask := p.choices[j]
-				count := 0
-				for bits := mask; bits != 0; bits &= bits - 1 {
-					count++
-				}
-				n := a.Choose("input", count)
+				n := a.Choose("input", bits.OnesCount64(mask))
 				for ; n > 0; n-- {
 					mask &= mask - 1
 				}
-				k := 0
-				for mask&1 == 0 {
-					k++
-					mask >>= 1
-				}
-				input := p.inputs[k]
+				input := p.inputs[bits.TrailingZeros64(mask)]
 				id := h.Begin(input)
 				h.End(id, apply(input))
 			}
