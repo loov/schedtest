@@ -110,8 +110,19 @@ func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Sc
 	saved := copyCase(input)
 	m, err := cfg.compile(setup, saved)
 	if err == nil {
-		m.native = nativeRunner(m.model, cfg, func(s *Scenario) {
-			setup(s, copyCase(saved))
+		p := m.model
+		m.native = nativeRunner(p, cfg, func(s *Scenario) {
+			x := copyCase(saved)
+			if p.invariant != nil {
+				inv := any(x).(interface{ Invariant() bool })
+				s.Check = func() error {
+					if !inv.Invariant() {
+						return Violation(p.checkSites[0])
+					}
+					return nil
+				}
+			}
+			setup(s, x)
 		}, nil)
 	}
 	return m, err
