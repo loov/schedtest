@@ -29,7 +29,8 @@ var faults = map[string]string{
 	"use the history passed to CompileLinear":                    "misuse of the scenario API",
 	"invalid history index":                                      "misuse of the scenario API",
 	"history fields must be exported":                            "misuse of the scenario API",
-	"an invariant has no current actor to ask ":                  "misuse of Held or RHeld",
+	"an invariant has no current actor to ask Held about":        "misuse of Held",
+	"an invariant has no current actor to ask RHeld about":       "misuse of RHeld",
 	"after setup: ":                                              "a type invariant fails before the first step",
 	"scheduling point in contract: ":                             "contracts must not block",
 	"scheduling point outside actor: ":                           "setup and checks must not block",
@@ -126,6 +127,13 @@ func TestPanicClassification(t *testing.T) {
 			}
 			return true
 		})
+	}
+	for name, op := range intrinsics {
+		text, _, _ := strings.Cut(op.refusal, "%s")
+		used[text] = true
+		if text != "" && (faults[text] == "" || limits.MatchString(text)) {
+			t.Errorf("%s: classify the refusal %q, see faults", name, op.refusal)
+		}
 	}
 	for text := range faults {
 		if !used[text] {

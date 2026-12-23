@@ -3,7 +3,7 @@ package schedtest
 import "golang.org/x/tools/go/ssa"
 
 func (v *Executor) scratchSlice(x ssa.Value) {
-	if !v.setup {
+	if v.mode != inSetup {
 		panic("Scratch belongs in scenario setup")
 	}
 	base, n, _, size := v.slice(x)

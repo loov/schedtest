@@ -162,7 +162,7 @@ func (v *Executor) delivered(c endpoint, x int64, ok bool) {
 // communicate offers a channel operation and completes the chosen transfer on
 // resume.
 func (v *Executor) communicate() bool {
-	if !v.setup && v.park("channel", communication) {
+	if !v.runsIn(inSetup) && v.park("channel", communication) {
 		if v.tracking != nil {
 			var buf [4]endpoint
 			cases, _ := v.endpoints(buf[:0])

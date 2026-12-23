@@ -7,7 +7,7 @@ import (
 
 // newTimer registers tm under a fresh one-word handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
-	if v.check {
+	if v.mode == inInvariant || v.mode == inContract {
 		panic("timer in " + v.readOnly())
 	}
 	tm.handle = v.allocate(1, opaque)
@@ -90,9 +90,6 @@ const stopCallback int64 = -1
 // loop grows every later state. Stop functions that hold a handle instead
 // would let collection drop them.
 func (v *Executor) afterContext(ctx, fn int64) int64 {
-	if v.check {
-		panic("context.AfterFunc in " + v.readOnly())
-	}
 	if ctx == 0 {
 		panic(nilDereference)
 	}
@@ -117,9 +114,6 @@ func (v *Executor) stopFunc(fn int64) bool {
 // stopContext removes a cancellation callback and reports whether it was still
 // pending.
 func (v *Executor) stopContext(fn int64) int64 {
-	if v.check {
-		panic("context.AfterFunc stop in " + v.readOnly())
-	}
 	v.act()
 	tm := &v.timers[v.values[fn][1]]
 	pending := tm.callback != 0

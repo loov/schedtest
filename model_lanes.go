@@ -31,7 +31,7 @@ type lanes struct {
 
 // lanes associates a group of actors with their per-actor slices during setup.
 func (v *Executor) lanes(args []ssa.Value) {
-	if !v.setup {
+	if v.mode != inSetup {
 		panic("Lanes belongs in scenario setup")
 	}
 	first := int(v.eval(args[1]))

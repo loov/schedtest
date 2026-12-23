@@ -175,7 +175,7 @@ func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
 // declared order against a lock it already holds.
 func (v *Executor) checkLockOrder(entry int64) {
 	order := v.lockOrder
-	if len(order.before)+len(order.by) == 0 || v.probe || v.check {
+	if len(order.before)+len(order.by) == 0 || v.mode != inActor && v.mode != inSetup {
 		return
 	}
 	addr := max(entry, -entry)

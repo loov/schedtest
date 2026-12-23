@@ -51,7 +51,8 @@ func contractRegisters(s *Scenario) {
 	duringContract(func() { s.Go("second", func(*Actor) {}) })
 }
 
-// intrinsicOps calls the operation c[0]. When c[1] is empty, it runs in a
+// intrinsicOps calls the operation c[0]. c[1] can name a mode other than that
+// of an actor or a contract. When c[1] is empty, it runs in a
 // contract if the actor chooses to, and leaves the actor in the same place
 // either way. Otherwise it follows an atomic store, as a call or a
 // deferred call.
@@ -72,105 +73,121 @@ func intrinsicOps(s *Scenario, c [2]string) {
 	ch := make(chan int)
 	var flag atomic.Bool
 	var count atomic.Int64
-	s.Go("", func(a *Actor) {
-		op := func() {
-			switch c[0] {
-			case "close":
-				close(ch)
-			case "atomic.AddInt64":
-				count.Add(1)
-			case "sync.Mutex.Lock":
-				mu.Lock()
-			case "sync.Mutex.Unlock":
-				locked.Unlock()
-			case "sync.Mutex.TryLock":
-				mu.TryLock()
-			case "sync.RWMutex.Lock":
-				rw.Lock()
-			case "sync.RWMutex.RLock":
-				rw.RLock()
-			case "sync.RWMutex.Unlock":
-				written.Unlock()
-			case "sync.RWMutex.RUnlock":
-				read.RUnlock()
-			case "sync.RWMutex.TryLock":
-				rw.TryLock()
-			case "sync.RWMutex.TryRLock":
-				rw.TryRLock()
-			case "sync.WaitGroup.Go":
-				wg.Go(func() {})
-			case "sync.WaitGroup.Add":
-				wg.Add(1)
-			case "sync.WaitGroup.Done":
-				busy.Done()
-			case "contract.Count":
-				whileBusy(&busy)
-			case "sync.WaitGroup.Wait":
-				wg.Wait()
-			case "sync.Once.Do":
-				once.Do(func() {})
-			case "sync.Cond.Wait":
-				cond.Wait()
-			case "libmodel.condJoin", "libmodel.condPark":
-				rwCond.Wait()
-			case "sync.Cond.Signal":
-				cond.Signal()
-			case "sync.Cond.Broadcast":
-				cond.Broadcast()
-			case "libmodel.yield":
-				m.Store(1, 1)
-			case "context.WithCancel":
-				discard(context.WithCancel(ctx))
-			case "context.WithCancelCause":
-				context.WithCancelCause(ctx)
-			case "context.WithTimeout":
-				discard(context.WithTimeout(ctx, time.Second))
-			case "context.WithTimeoutCause":
-				context.WithTimeoutCause(ctx, time.Second, nil)
-			case "context.WithDeadline":
-				discard(context.WithDeadline(ctx, time.Time{}))
-			case "context.WithDeadlineCause":
-				context.WithDeadlineCause(ctx, time.Time{}, nil)
-			case "context.AfterFunc":
-				context.AfterFunc(ctx, func() {})
-			case "context.cancel":
-				cancel()
-			case "context.stop":
-				stop()
-			case "time.NewTimer":
-				time.NewTimer(time.Second)
-			case "time.After":
-				time.After(time.Second)
-			case "time.NewTicker":
-				time.NewTicker(time.Second)
-			case "time.Tick":
-				time.Tick(time.Second)
-			case "time.AfterFunc":
-				time.AfterFunc(time.Second, func() {})
-			case "time.Sleep":
-				time.Sleep(time.Second)
-			case "time.Timer.Stop":
-				timer.Stop()
-			case "time.Timer.Reset":
-				timer.Reset(time.Second)
-			case "time.Ticker.Stop":
-				ticker.Stop()
-			case "time.Ticker.Reset":
-				ticker.Reset(time.Second)
-			case "runtime.Gosched":
-				runtime.Gosched()
-			case "runtime.Goexit":
-				runtime.Goexit()
-			case "schedtest.Actor.Step":
-				a.Step("inside")
-			case "schedtest.Actor.Choose":
-				a.Choose("inside", 2)
-			case "schedtest.Actor.ChooseNamed":
-				a.ChooseNamed("inside", []string{"x", "y"})
-			default:
-				panic("missing operation")
-			}
+	names := []string{"x", "y"}
+	call := func(a *Actor) {
+		switch c[0] {
+		case "close":
+			close(ch)
+		case "atomic.AddInt64":
+			count.Add(1)
+		case "sync.Mutex.Lock":
+			mu.Lock()
+		case "sync.Mutex.Unlock":
+			locked.Unlock()
+		case "sync.Mutex.TryLock":
+			mu.TryLock()
+		case "sync.RWMutex.Lock":
+			rw.Lock()
+		case "sync.RWMutex.RLock":
+			rw.RLock()
+		case "sync.RWMutex.Unlock":
+			written.Unlock()
+		case "sync.RWMutex.RUnlock":
+			read.RUnlock()
+		case "sync.RWMutex.TryLock":
+			rw.TryLock()
+		case "sync.RWMutex.TryRLock":
+			rw.TryRLock()
+		case "sync.WaitGroup.Go":
+			wg.Go(func() {})
+		case "sync.WaitGroup.Add":
+			wg.Add(1)
+		case "sync.WaitGroup.Done":
+			busy.Done()
+		case "contract.Count":
+			whileBusy(&busy)
+		case "sync.WaitGroup.Wait":
+			wg.Wait()
+		case "sync.Once.Do":
+			once.Do(func() {})
+		case "sync.Cond.Wait":
+			cond.Wait()
+		case "libmodel.condJoin", "libmodel.condPark":
+			rwCond.Wait()
+		case "sync.Cond.Signal":
+			cond.Signal()
+		case "sync.Cond.Broadcast":
+			cond.Broadcast()
+		case "libmodel.yield":
+			m.Load(1)
+		case "context.WithCancel":
+			discard(context.WithCancel(ctx))
+		case "context.WithCancelCause":
+			context.WithCancelCause(ctx)
+		case "context.WithTimeout":
+			discard(context.WithTimeout(ctx, time.Second))
+		case "context.WithTimeoutCause":
+			context.WithTimeoutCause(ctx, time.Second, nil)
+		case "context.WithDeadline":
+			discard(context.WithDeadline(ctx, time.Time{}))
+		case "context.WithDeadlineCause":
+			context.WithDeadlineCause(ctx, time.Time{}, nil)
+		case "context.AfterFunc":
+			context.AfterFunc(ctx, func() {})
+		case "context.cancel":
+			cancel()
+		case "context.stop":
+			stop()
+		case "time.NewTimer":
+			time.NewTimer(time.Second)
+		case "time.After":
+			time.After(time.Second)
+		case "time.NewTicker":
+			time.NewTicker(time.Second)
+		case "time.Tick":
+			time.Tick(time.Second)
+		case "time.AfterFunc":
+			time.AfterFunc(time.Second, func() {})
+		case "time.Sleep":
+			time.Sleep(time.Second)
+		case "time.Timer.Stop":
+			timer.Stop()
+		case "time.Timer.Reset":
+			timer.Reset(time.Second)
+		case "time.Ticker.Stop":
+			ticker.Stop()
+		case "time.Ticker.Reset":
+			ticker.Reset(time.Second)
+		case "runtime.Gosched":
+			runtime.Gosched()
+		case "schedtest.Scenario.Can":
+			s.Can(func() bool { return true })
+		case "runtime.Goexit":
+			runtime.Goexit()
+		case "schedtest.Actor.Step":
+			a.Step("inside")
+		case "schedtest.Actor.Choose":
+			a.Choose("inside", 2)
+		case "schedtest.Actor.ChooseNamed":
+			a.ChooseNamed("inside", names)
+		default:
+			panic("missing operation")
 		}
+	}
+	switch c[1] {
+	case "setup":
+		call(nil)
+	case "invariant":
+		s.Invariant(func() bool { call(nil); return true })
+	case "probe":
+		s.Invariant(func() bool { s.Can(func() bool { call(nil); return true }); return true })
+	}
+	if c[1] == "setup" || c[1] == "invariant" || c[1] == "probe" {
+		s.Go("", func(*Actor) {})
+		return
+	}
+	s.Go("", func(a *Actor) {
+		op := func() { call(a) }
 		if c[1] != "" {
 			if c[1] == "defer" {
 				op = func() {
@@ -214,6 +231,9 @@ func intrinsicOps(s *Scenario, c [2]string) {
 		a.Step("after")
 	})
 }
+
+// registers reports whether only setup can call op.
+func (op *intrinsic) registers() bool { return op.in[inActor] == fails }
 
 // pureIntrinsic reports whether an intrinsic computes a result, reads for a
 // contract or ends the path.
@@ -260,7 +280,7 @@ func TestIntrinsicReadOnly(t *testing.T) {
 	var names []string
 	for name, op := range intrinsics {
 		switch {
-		case op.has(registers) || exempt[name] != "" || repeated(name):
+		case op.registers() || exempt[name] != "" || repeated(name):
 		case pureIntrinsic(name):
 		default:
 			names = append(names, name)
@@ -287,6 +307,79 @@ func TestIntrinsicReadOnly(t *testing.T) {
 			t.Errorf("%s changes the state in a contract", name)
 		case err != nil:
 			t.Logf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestIntrinsicModes checks that each intrinsic does in each mode what its
+// entry says. TestIntrinsicGaps covers what lets other actors run.
+func TestIntrinsicModes(t *testing.T) {
+	const allocates = "fails in an invariant like any allocation"
+	untested := map[string]string{
+		"sync.Pool.Put":           "needs ModelConfig.Pools",
+		"sync.Pool.Get":           "needs ModelConfig.Pools",
+		"schedtest.History.Begin": "needs CompileLinear",
+		"schedtest.History.End":   "needs CompileLinear",
+		"libmodel.condJoin":       "the Unlock of the Locker runs first",
+		"libmodel.condPark":       "the Unlock of the Locker runs first",
+		"sync.NewCond":            allocates,
+		"context.WithValue":       allocates,
+		"context.WithoutCancel":   allocates,
+	}
+	outcome := func(name, where string) (msg string, ok bool) {
+		m, err := CompileCase([2]string{name, where}, intrinsicOps)
+		if err == nil {
+			// An invariant runs after each step.
+			state := m.Resume(m.Initial, Choice{Actor: 0})
+			if where == "" {
+				state = m.Resume(state, Choice{Actor: 0, Variant: 1})
+			}
+			err = m.Check(state)
+		}
+		if err != nil {
+			msg = err.Error()
+		}
+		return msg, !strings.Contains(msg, "missing operation")
+	}
+	for name, op := range intrinsics {
+		if op.has(spawnable) && op.in[inActor] == parks {
+			t.Errorf("%s parks, so a go statement cannot start with it", name)
+		}
+		for m, where := range []string{inActor: "actor", inSetup: "setup", inInvariant: "invariant", inProbe: "probe", inContract: ""} {
+			how := op.in[m]
+			if how == asAround && mode(m) == inContract {
+				how = op.in[inActor]
+			}
+			if how == 0 || how == asAround {
+				t.Errorf("%s: say in the table what it does in mode %d", name, m)
+				continue
+			}
+			if how == refuses && op.refusal == "" {
+				t.Errorf("%s: no text for the refusal in mode %d", name, m)
+			}
+			if mode(m) == inActor || op.in == anywhere || untested[name] != "" || op.registers() || pureIntrinsic(name) || repeated(name) {
+				continue
+			}
+			msg, ok := outcome(name, where)
+			if !ok {
+				t.Errorf("%s: add it to intrinsicOps", name)
+				continue
+			}
+			want := ""
+			switch how {
+			case parks:
+				want = "scheduling point"
+			case refuses:
+				want, _, _ = strings.Cut(op.refusal, "%s")
+			case fails:
+				if msg == "" || strings.Contains(msg, "scheduling point") {
+					t.Errorf("%s in mode %d gives %q, want a failure", name, m, msg)
+				}
+				continue
+			}
+			if (msg == "") != (want == "") || !strings.Contains(msg, want) {
+				t.Errorf("%s in mode %d gives %q, want %q", name, m, msg, want)
+			}
 		}
 	}
 }
@@ -362,7 +455,7 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		if op.gap == 0 {
 			t.Errorf("%s: say in the table whether it needs a gap", name)
 		}
-		if op.has(registers) || pureIntrinsic(name) || repeated(name) {
+		if op.registers() || pureIntrinsic(name) || repeated(name) {
 			continue
 		}
 		if name == "schedtest.History.Begin" {
@@ -427,7 +520,7 @@ func TestIntrinsicQuiet(t *testing.T) {
 		"schedtest.History.End", "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed",
 	}
 	for name, op := range intrinsics {
-		listed := slices.Contains(copied, name) || slices.Contains(stops, name) || op.has(registers) || strings.HasPrefix(name, "atomic.")
+		listed := slices.Contains(copied, name) || slices.Contains(stops, name) || op.registers() || strings.HasPrefix(name, "atomic.")
 		if listed == op.has(quiet) {
 			t.Errorf("%s: mark it quiet if it runs no code of the program and never lets others run, or list it here", name)
 		}

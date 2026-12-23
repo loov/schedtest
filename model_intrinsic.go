@@ -33,9 +33,6 @@ const (
 	// asserts marks a call that fails the current actor through testing.T or
 	// Actor.
 	asserts
-	// registers marks a call that changes the scenario, which only setup
-	// can do.
-	registers
 	// invisible marks a call that no other actor can observe or influence
 	// through synchronization, or that calls act itself when one can. See
 	// gap for what depends on it.
@@ -64,6 +61,43 @@ const (
 	gapCount   // of a WaitGroup
 )
 
+// mode is where an operation runs.
+type mode uint8
+
+const (
+	inActor mode = iota
+	inSetup
+	inInvariant // also in a predicate, which are both read-only
+	inProbe     // in a predicate that Can runs on a copy of the state
+	inContract  // Executor.outer is the mode around the contract
+	numModes
+)
+
+// behavior is what an operation does in one mode. The zero value is no decision,
+// which TestIntrinsicModes refuses.
+type behavior uint8
+
+const (
+	runs     behavior = 1 + iota
+	parks             // waits for its turn in Executor.park, which fails outside an actor
+	fails             // runs until it does something that the mode forbids, such as a write
+	refuses           // fails with the refusal of the entry before it does anything
+	asAround          // does what it does in the mode around the contract
+	skips             // does nothing, since the contract took nothing to release
+	peeks             // says whether it would get the lock and does not take it
+	waits             // sees the lock free and does not take it, see waitLock
+	blocks            // makes the predicate false
+	tries             // takes a free lock and makes the predicate false otherwise
+)
+
+// modes lists the behavior of an operation in each mode. A call that leaves one
+// out does not compile.
+func modes(actor, setup, invariant, probe, contract behavior) [numModes]behavior {
+	return [numModes]behavior{actor, setup, invariant, probe, contract}
+}
+
+var anywhere = modes(runs, runs, runs, runs, runs)
+
 // intrinsic describes an operation that the model runs itself instead of
 // interpreting a function.
 type intrinsic struct {
@@ -73,11 +107,15 @@ type intrinsic struct {
 	run handler
 	use intrinsicUse
 	gap gapRule // the start of a contract gets its own, see operands
+	in  [numModes]behavior
+	// refusal is the failure in a mode where the entry refuses to run. It can
+	// name the mode with %s.
+	refusal string // listed in faults
 	// label is the gate of an actor that stopped in the gap.
 	label string
 }
 
-type handler func(v *Executor, c *ssa.CallCommon, a words) (int64, outcome)
+type handler func(v *Executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome)
 
 // words holds the operands of an operation. It is an array, so that the
 // caller's copy does not escape through the table.
@@ -129,228 +167,235 @@ var intrinsics map[string]*intrinsic
 // The handlers reach code that looks up an operation, so an initializer in the
 // declaration would be a cycle.
 func init() {
+	registering := modes(fails, runs, refuses, fails, refuses)
 	intrinsics = map[string]*intrinsic{
-		"close": {run: effect(func(v *Executor, a words) { v.closeChannel(a[0]) }), use: deferrable | spawnable | invisible, gap: gapBefore},
+		"close": {run: effect(func(v *Executor, a words) { v.closeChannel(a[0]) }), use: deferrable | spawnable | invisible, gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
 
-		"context.cancel": {run: effect(func(v *Executor, a words) { v.cancel(a[0], a[1]) }), use: deferrable | spawnable | invisible | takesCallee, gap: gapBefore},
-		"context.stop":   {run: compute(func(v *Executor, a words) int64 { return v.stopContext(a[0]) }), use: deferrable | spawnable | takesCallee, gap: gapBefore},
+		"context.cancel": {run: effect(func(v *Executor, a words) { v.cancel(a[0], a[1]) }), use: deferrable | spawnable | invisible | takesCallee, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "cancel in %s"},
+		"context.stop":   {run: compute(func(v *Executor, a words) int64 { return v.stopContext(a[0]) }), use: deferrable | spawnable | takesCallee, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc stop in %s"},
 
-		"runtime.Gosched": {run: blocking((*Executor).gosched), use: invisible, gap: noGap},
-		"runtime.Goexit":  {run: (*Executor).goexit, use: invisible, gap: noGap},
+		"runtime.Gosched": {run: blocking((*Executor).gosched), use: invisible, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
+		"runtime.Goexit":  {run: (*Executor).goexit, use: invisible, gap: noGap, in: modes(runs, refuses, refuses, refuses, refuses), refusal: "runtime.Goexit outside an actor"},
 
-		"contract.check":         {run: (*Executor).checkContract, use: invisible | quiet, gap: noGap},
-		"contract.unwinding":     {run: compute(func(v *Executor, _ words) int64 { return boolWord(v.unwinding()) }), use: invisible | quiet, gap: noGap},
-		"contract.begin":         {run: compute(func(v *Executor, a words) int64 { return boolWord(v.beginContract(a[0] != 0)) }), use: invisible | quiet, gap: noGap},
-		"contract.end":           {run: effect(func(v *Executor, _ words) { v.leaveContract() }), use: invisible | quiet, gap: noGap},
-		"contract.snapshotBegin": {run: (*Executor).beginSnapshot, use: invisible | quiet, gap: noGap},
-		"contract.snapshotEnd":   {run: effect(func(v *Executor, _ words) { v.leaveContract() }), use: invisible | quiet, gap: noGap},
-		"contract.Held":          {run: ownsLock("Held", func(addr int64) int64 { return addr }), use: needsHolders | invisible | quiet, gap: noGap},
-		"contract.RHeld":         {run: ownsLock("RHeld", func(addr int64) int64 { return -addr }), use: needsHolders | invisible | quiet, gap: noGap},
-		"contract.MutexLocked":   {run: lockState(func(n int64) int64 { return boolWord(n != 0) }), use: invisible | needsTryLocks | quiet, gap: noGap},
-		"contract.RWMutexLocked": {run: lockState(func(n int64) int64 { return boolWord(n < 0) }), use: invisible | needsTryLocks | quiet, gap: noGap},
-		"contract.Readers":       {run: lockState(func(n int64) int64 { return max(n, 0) }), use: invisible | needsTryLocks | quiet, gap: noGap},
-		"contract.Count":         {run: lockState(func(n int64) int64 { return n }), use: invisible | needsSyncState | quiet, gap: noGap},
-		"contract.Done":          {run: lockState(func(n int64) int64 { return boolWord(n == 2) }), use: invisible | needsSyncState | quiet, gap: noGap},
-		"contract.Waiters":       {run: compute(func(v *Executor, a words) int64 { v.act(); return v.waiters(notNil(a[0])) }), use: needsWaiters | invisible | needsSyncState | quiet, gap: noGap},
+		"contract.check":         {run: (*Executor).checkContract, use: invisible | quiet, gap: noGap, in: anywhere},
+		"contract.unwinding":     {run: compute(func(v *Executor, _ words) int64 { return boolWord(v.unwinding()) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"contract.begin":         {run: compute(func(v *Executor, a words) int64 { return boolWord(v.beginContract(a[0] != 0)) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"contract.end":           {run: effect(func(v *Executor, _ words) { v.leaveContract() }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"contract.snapshotBegin": {run: (*Executor).beginSnapshot, use: invisible | quiet, gap: noGap, in: anywhere},
+		"contract.snapshotEnd":   {run: effect(func(v *Executor, _ words) { v.leaveContract() }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"contract.Held":          {run: ownsLock(func(addr int64) int64 { return addr }), use: needsHolders | invisible | quiet, gap: noGap, in: modes(runs, runs, refuses, runs, runs), refusal: "an invariant has no current actor to ask Held about"},
+		"contract.RHeld":         {run: ownsLock(func(addr int64) int64 { return -addr }), use: needsHolders | invisible | quiet, gap: noGap, in: modes(runs, runs, refuses, runs, runs), refusal: "an invariant has no current actor to ask RHeld about"},
+		"contract.MutexLocked":   {run: lockState(func(n int64) int64 { return boolWord(n != 0) }), use: invisible | needsTryLocks | quiet, gap: noGap, in: anywhere},
+		"contract.RWMutexLocked": {run: lockState(func(n int64) int64 { return boolWord(n < 0) }), use: invisible | needsTryLocks | quiet, gap: noGap, in: anywhere},
+		"contract.Readers":       {run: lockState(func(n int64) int64 { return max(n, 0) }), use: invisible | needsTryLocks | quiet, gap: noGap, in: anywhere},
+		"contract.Count":         {run: lockState(func(n int64) int64 { return n }), use: invisible | needsSyncState | quiet, gap: noGap, in: anywhere},
+		"contract.Done":          {run: lockState(func(n int64) int64 { return boolWord(n == 2) }), use: invisible | needsSyncState | quiet, gap: noGap, in: anywhere},
+		"contract.Waiters":       {run: compute(func(v *Executor, a words) int64 { v.act(); return v.waiters(notNil(a[0])) }), use: needsWaiters | invisible | needsSyncState | quiet, gap: noGap, in: anywhere},
 
-		"libmodel.yield":    {run: blocking((*Executor).yieldNamed), gap: noGap},
-		"libmodel.condJoin": {run: blocking((*Executor).condJoin), gap: noGap},
-		"libmodel.condPark": {run: blocking((*Executor).condPark), gap: noGap},
+		"libmodel.yield":    {run: blocking((*Executor).yieldNamed), gap: noGap, in: modes(parks, runs, runs, runs, runs)},
+		"libmodel.condJoin": {run: blocking((*Executor).condJoin), gap: noGap, in: modes(runs, runs, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
+		"libmodel.condPark": {run: blocking((*Executor).condPark), gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 
-		"testing.common.Helper": {run: effect(func(*Executor, words) {}), use: invisible | quiet, gap: noGap},
-		"testing.common.Fatal":  {run: fatal("Fatal"), use: asserts | invisible | quiet, gap: noGap},
-		"testing.common.Fatalf": {run: fatal("Fatalf"), use: asserts | invisible | quiet, gap: noGap},
-		"testing.common.Error":  {run: fatal("Error"), use: asserts | invisible | quiet, gap: noGap},
-		"testing.common.Errorf": {run: fatal("Errorf"), use: asserts | invisible | quiet, gap: noGap},
+		"testing.common.Helper": {run: effect(func(*Executor, words) {}), use: invisible | quiet, gap: noGap, in: anywhere},
+		"testing.common.Fatal":  {run: fatal("Fatal"), use: asserts | invisible | quiet, gap: noGap, in: anywhere},
+		"testing.common.Fatalf": {run: fatal("Fatalf"), use: asserts | invisible | quiet, gap: noGap, in: anywhere},
+		"testing.common.Error":  {run: fatal("Error"), use: asserts | invisible | quiet, gap: noGap, in: anywhere},
+		"testing.common.Errorf": {run: fatal("Errorf"), use: asserts | invisible | quiet, gap: noGap, in: anywhere},
 
-		"schedtest.Actor.Fatal":  {run: fatal("Fatal"), use: asserts | invisible, gap: noGap},
-		"schedtest.Actor.Fatalf": {run: fatal("Fatalf"), use: asserts | invisible, gap: noGap},
+		"schedtest.Actor.Fatal":  {run: fatal("Fatal"), use: asserts | invisible, gap: noGap, in: anywhere},
+		"schedtest.Actor.Fatalf": {run: fatal("Fatalf"), use: asserts | invisible, gap: noGap, in: anywhere},
 
-		"sync.Pool.Put": {run: blocking((*Executor).putPool), use: needsPool | needsBacking | invisible, gap: noGap},
-		"sync.Pool.Get": {run: (*Executor).getPool, use: needsPool | needsBacking | invisible, gap: noGap},
+		"sync.Pool.Put": {run: blocking((*Executor).putPool), use: needsPool | needsBacking | invisible, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "pool operation in %s"},
+		"sync.Pool.Get": {run: (*Executor).getPool, use: needsPool | needsBacking | invisible, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "pool operation in %s"},
 
 		"schedtest.Scenario.Waiters": {run: compute(func(v *Executor, a words) int64 {
 			if a[1] == 0 {
 				panic("nil condition variable")
 			}
 			return v.waiters(a[1])
-		}), use: needsWaiters | quiet, gap: noGap},
+		}), use: needsWaiters | quiet, gap: noGap, in: anywhere},
 		"schedtest.Scenario.Can": {run: compute(func(v *Executor, a words) int64 {
-			if v.setup || v.probe || a[1] == 0 {
+			if a[1] == 0 {
 				panic("invalid Can probe")
 			}
 			return boolWord(v.image.can(a[1]))
-		}), use: needsProbes, gap: noGap},
+		}), use: needsProbes, gap: noGap, in: modes(runs, refuses, runs, refuses, asAround), refusal: "invalid Can probe"},
 
-		"sync.WaitGroup.Go":     {run: (*Executor).groupGo, use: needsGuard, gap: gapBefore},
-		"sync.WaitGroup.Add":    {run: effect(func(v *Executor, a words) { v.add(a[0], a[1]) }), use: needsGuard | invisible, gap: gapCount},
-		"sync.WaitGroup.Done":   {run: effect(func(v *Executor, a words) { v.add(notNil(a[0]), -1) }), use: spawnable | needsGuard | deferrable | invisible, gap: gapCount},
-		"sync.WaitGroup.Wait":   {run: blocking(func(v *Executor, a words) bool { return v.guard(a[0], "WaitGroup.Wait", groupWait) }), use: needsGuard | invisible, gap: noGap},
-		"sync.Once.Do":          {run: (*Executor).once, use: needsGuard | invisible, gap: noGap},
-		"sync.RWMutex.RLock":    {run: blocking((*Executor).readLock), use: needsGuard | invisible, gap: noGap},
-		"sync.RWMutex.Lock":     {run: blocking((*Executor).writeLock), use: needsGuard | invisible, gap: noGap},
-		"sync.RWMutex.RUnlock":  {run: effect(func(v *Executor, a words) { v.unlockRW(a[0], false) }), use: needsGuard | deferrable | invisible, gap: gapRUnlock},
-		"sync.RWMutex.Unlock":   {run: effect(func(v *Executor, a words) { v.unlockRW(a[0], true) }), use: needsGuard | deferrable | invisible, gap: gapUnlock},
-		"sync.RWMutex.TryLock":  {run: tryLock(func(v *Executor, addr int64) bool { return v.tryRWMutex(addr, true) }), use: needsGuard | needsTryLocks, gap: noGap},
-		"sync.RWMutex.TryRLock": {run: tryLock(func(v *Executor, addr int64) bool { return v.tryRWMutex(addr, false) }), use: needsGuard | needsTryLocks, gap: noGap},
-		"sync.Mutex.TryLock":    {run: tryLock((*Executor).tryMutex), use: needsTryLocks, gap: noGap},
-		"sync.Mutex.Lock":       {run: blocking(func(v *Executor, a words) bool { return v.lock(a[0]) }), use: deferrable | invisible, gap: noGap},
-		"sync.Mutex.Unlock":     {run: effect(func(v *Executor, a words) { v.unlock(a[0]) }), use: spawnable | deferrable | invisible, gap: gapUnlock},
-		"sync.NewCond":          {run: (*Executor).newCond, use: invisible | quiet, gap: noGap},
-		"sync.Cond.Wait":        {run: (*Executor).waitCond, use: invisible, gap: gapBefore},
-		"sync.Cond.Broadcast":   {run: blocking(func(v *Executor, a words) bool { return v.notify(a[0], false) }), gap: gapBefore},
-		"sync.Cond.Signal":      {run: blocking(func(v *Executor, a words) bool { return v.notify(a[0], true) }), gap: noGap},
+		"sync.WaitGroup.Go":     {run: (*Executor).groupGo, use: needsGuard, gap: gapBefore, in: modes(runs, runs, fails, fails, fails)},
+		"sync.WaitGroup.Add":    {run: effect(func(v *Executor, a words) { v.add(a[0], a[1]) }), use: needsGuard | invisible, gap: gapCount, in: modes(runs, runs, fails, runs, fails)},
+		"sync.WaitGroup.Done":   {run: effect(func(v *Executor, a words) { v.add(notNil(a[0]), -1) }), use: spawnable | needsGuard | deferrable | invisible, gap: gapCount, in: modes(runs, runs, fails, runs, fails)},
+		"sync.WaitGroup.Wait":   {run: blocking(func(v *Executor, how behavior, a words) bool { return v.guard(how, a[0], "WaitGroup.Wait", groupWait) }), use: needsGuard | invisible, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
+		"sync.Once.Do":          {run: (*Executor).once, use: needsGuard | invisible, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
+		"sync.RWMutex.RLock":    {run: acquire(directiveRLock, (*Executor).lockRead), use: needsGuard | invisible, gap: noGap, in: modes(parks, runs, parks, parks, waits)},
+		"sync.RWMutex.Lock":     {run: acquire(directiveLock, (*Executor).lockWrite), use: needsGuard | invisible, gap: noGap, in: modes(parks, runs, parks, parks, waits)},
+		"sync.RWMutex.RUnlock":  {run: release((*Executor).unlockRead), use: needsGuard | deferrable | invisible, gap: gapRUnlock, in: modes(runs, runs, fails, runs, skips)},
+		"sync.RWMutex.Unlock":   {run: release((*Executor).unlockWrite), use: needsGuard | deferrable | invisible, gap: gapUnlock, in: modes(runs, runs, fails, runs, skips)},
+		"sync.RWMutex.TryLock":  {run: tryLock(func(v *Executor, addr int64, take bool) bool { return v.tryRWMutex(addr, true, take) }), use: needsGuard | needsTryLocks, gap: noGap, in: modes(parks, runs, parks, runs, peeks)},
+		"sync.RWMutex.TryRLock": {run: tryLock(func(v *Executor, addr int64, take bool) bool { return v.tryRWMutex(addr, false, take) }), use: needsGuard | needsTryLocks, gap: noGap, in: modes(parks, runs, parks, runs, peeks)},
+		"sync.Mutex.TryLock":    {run: tryLock((*Executor).tryMutex), use: needsTryLocks, gap: noGap, in: modes(parks, runs, parks, runs, peeks)},
+		"sync.Mutex.Lock":       {run: acquire(directiveLock, (*Executor).lock), use: deferrable | invisible, gap: noGap, in: modes(parks, runs, parks, tries, waits)},
+		"sync.Mutex.Unlock":     {run: release((*Executor).unlock), use: spawnable | deferrable | invisible, gap: gapUnlock, in: modes(runs, runs, fails, runs, skips)},
+		"sync.NewCond":          {run: (*Executor).newCond, use: invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"sync.Cond.Wait":        {run: (*Executor).waitCond, use: invisible, gap: gapBefore, in: modes(parks, parks, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
+		"sync.Cond.Broadcast":   {run: blocking(func(v *Executor, _ behavior, a words) bool { return v.notify(runs, a[0], false) }), gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
+		"sync.Cond.Signal":      {run: blocking(func(v *Executor, how behavior, a words) bool { return v.notify(how, a[0], true) }), gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
 
-		"syscall.Errno.Error": {run: compute(func(v *Executor, a words) int64 { return v.str(syscall.Errno(a[0]).Error()) }), use: needsBacking | invisible | quiet, gap: noGap},
+		"syscall.Errno.Error": {run: compute(func(v *Executor, a words) int64 { return v.str(syscall.Errno(a[0]).Error()) }), use: needsBacking | invisible | quiet, gap: noGap, in: anywhere},
 
-		"slices.Grow":     {run: (*Executor).growSlice, use: needsBacking | invisible | quiet, gap: noGap},
-		"slices.Contains": {run: (*Executor).containsElement, use: invisible | quiet, gap: noGap},
+		"slices.Grow":     {run: (*Executor).growSlice, use: needsBacking | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"slices.Contains": {run: (*Executor).containsElement, use: invisible | quiet, gap: noGap, in: anywhere},
 
-		"strconv.Itoa":       {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.Itoa(int(a[0]))) }), use: invisible | quiet, gap: noGap},
-		"strconv.FormatBool": {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) }), use: invisible | quiet, gap: noGap},
+		"strconv.Itoa":       {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.Itoa(int(a[0]))) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"strconv.FormatBool": {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) }), use: invisible | quiet, gap: noGap, in: anywhere},
 
-		"trace.IsEnabled": {run: effect(func(*Executor, words) {}), use: needsBacking | invisible | quiet, gap: noGap},
-		"trace.NewTask":   {run: compute(func(v *Executor, a words) int64 { return v.pack(a[0], v.allocate(1, types.Typ[types.Byte])) }), use: needsBacking | invisible | quiet, gap: noGap},
-		"trace.End":       {run: effect(func(*Executor, words) {}), use: dropped | needsBacking | deferrable | invisible | quiet, gap: noGap},
+		"trace.IsEnabled": {run: effect(func(*Executor, words) {}), use: needsBacking | invisible | quiet, gap: noGap, in: anywhere},
+		"trace.NewTask":   {run: compute(func(v *Executor, a words) int64 { return v.pack(a[0], v.allocate(1, types.Typ[types.Byte])) }), use: needsBacking | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"trace.End":       {run: effect(func(*Executor, words) {}), use: dropped | needsBacking | deferrable | invisible | quiet, gap: noGap, in: anywhere},
 
-		"errors.New": {run: compute(func(v *Executor, a words) int64 { return v.newError(a[0], false, nil) }), use: needsBacking | invisible | quiet, gap: noGap},
-		"errors.Join": {run: func(v *Executor, c *ssa.CallCommon, _ words) (int64, outcome) {
+		"errors.New": {run: compute(func(v *Executor, a words) int64 { return v.newError(a[0], false, nil) }), use: needsBacking | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"errors.Join": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			return v.joinErrors(c.Args), finished
-		}, use: needsBacking | invisible | quiet, gap: noGap},
-		"errors.Unwrap": {run: (*Executor).unwrapError, use: needsBacking | invisible, gap: noGap},
-		"errors.Is":     {run: (*Executor).isError, use: needsBacking | invisible, gap: noGap},
-		"errors.As":     {run: (*Executor).asError, use: needsBacking | invisible, gap: noGap},
+		}, use: needsBacking | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"errors.Unwrap": {run: (*Executor).unwrapError, use: needsBacking | invisible, gap: noGap, in: anywhere},
+		"errors.Is":     {run: (*Executor).isError, use: needsBacking | invisible, gap: noGap, in: anywhere},
+		"errors.As":     {run: (*Executor).asError, use: needsBacking | invisible, gap: noGap, in: anywhere},
 
-		"libmodel.errorChildren": {run: compute(func(v *Executor, a words) int64 { return v.errorChildren(a[0]) }), use: invisible | quiet, gap: noGap},
+		"libmodel.errorChildren": {run: compute(func(v *Executor, a words) int64 { return v.errorChildren(a[0]) }), use: invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.assignError": {run: compute(func(v *Executor, a words) int64 {
 			dst, t := v.asTarget(a[1])
 			return boolWord(v.assignError(a[0], dst, t))
-		}), use: invisible | quiet, gap: noGap},
-		"libmodel.sameError": {run: compute(func(v *Executor, a words) int64 { return boolWord(v.sameError(a[0], a[1])) }), use: invisible | quiet, gap: noGap},
-		"libmodel.hash":      {run: effect(func(v *Executor, a words) { v.hash(a[0]) }), use: invisible | quiet, gap: noGap},
-		"libmodel.errorf": {run: func(v *Executor, c *ssa.CallCommon, a words) (int64, outcome) {
+		}), use: invisible | quiet, gap: noGap, in: anywhere},
+		"libmodel.sameError": {run: compute(func(v *Executor, a words) int64 { return boolWord(v.sameError(a[0], a[1])) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"libmodel.hash":      {run: effect(func(v *Executor, a words) { v.hash(a[0]) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"libmodel.errorf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			return v.errorf(a[0], c.Args[1], c.Args[2]), finished
-		}, use: needsBacking | invisible | quiet, gap: noGap},
+		}, use: needsBacking | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 
-		"fmt.Errorf": {run: func(v *Executor, c *ssa.CallCommon, a words) (int64, outcome) {
+		"fmt.Errorf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			if v.formatsOwn("fmt.Errorf", c, a) {
 				return 0, entered
 			}
 			return v.errorf(a[0], c.Args[1], c.Args[1]), finished
-		}, use: needsBacking | invisible, gap: noGap},
-		"fmt.Sprintf": {run: func(v *Executor, c *ssa.CallCommon, a words) (int64, outcome) {
+		}, use: needsBacking | invisible, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"fmt.Sprintf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			if v.formatsOwn("fmt.Sprintf", c, a) {
 				return 0, entered
 			}
 			text, _ := v.sprintf(v.text[a[0]], c.Args[1], false)
 			return v.str(text), finished
-		}, use: invisible, gap: noGap},
-		"fmt.Sprint": {run: func(v *Executor, c *ssa.CallCommon, _ words) (int64, outcome) {
+		}, use: invisible, gap: noGap, in: anywhere},
+		"fmt.Sprint": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			return v.str(fmt.Sprint(v.formatArgs(c.Args[0])...)), finished
-		}, use: invisible | quiet, gap: noGap},
-		"fmt.Sprintln": {run: func(v *Executor, c *ssa.CallCommon, a words) (int64, outcome) {
+		}, use: invisible | quiet, gap: noGap, in: anywhere},
+		"fmt.Sprintln": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			if v.customOperands(c.Args[0], nil) {
 				v.runCopy("fmt.Sprintln", a[0])
 				return 0, entered
 			}
 			return v.str(fmt.Sprintln(v.formatArgs(c.Args[0])...)), finished
-		}, use: invisible, gap: noGap},
+		}, use: invisible, gap: noGap, in: anywhere},
 
-		"context.Background":        {run: compute(func(*Executor, words) int64 { return backgroundContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap},
-		"context.TODO":              {run: compute(func(*Executor, words) int64 { return todoContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap},
-		"context.WithValue":         {run: compute(func(v *Executor, a words) int64 { return v.withValue(a[0], a[1], a[2]) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap},
-		"context.WithoutCancel":     {run: compute(func(v *Executor, a words) int64 { return v.wrapContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap},
-		"context.AfterFunc":         {run: compute(func(v *Executor, a words) int64 { return v.afterContext(a[0], a[1]) }), use: needsBacking | needsGuard | needsContexts, gap: noGap},
-		"context.Cause":             {run: compute(func(v *Executor, a words) int64 { return v.contextMethod(a[0], "Cause") }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap},
-		"context.WithCancel":        {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible, gap: noGap},
-		"context.WithCancelCause":   {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible, gap: noGap},
-		"context.WithTimeout":       {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], timeAt(v.deadline(a[1])), 0) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap},
-		"context.WithTimeoutCause":  {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], timeAt(v.deadline(a[1])), a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap},
-		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), 0) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap},
-		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap},
+		"context.Background":        {run: compute(func(*Executor, words) int64 { return backgroundContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap, in: anywhere},
+		"context.TODO":              {run: compute(func(*Executor, words) int64 { return todoContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap, in: anywhere},
+		"context.WithValue":         {run: compute(func(v *Executor, a words) int64 { return v.withValue(a[0], a[1], a[2]) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"context.WithoutCancel":     {run: compute(func(v *Executor, a words) int64 { return v.wrapContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"context.AfterFunc":         {run: compute(func(v *Executor, a words) int64 { return v.afterContext(a[0], a[1]) }), use: needsBacking | needsGuard | needsContexts, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc in %s"},
+		"context.Cause":             {run: compute(func(v *Executor, a words) int64 { return v.contextMethod(a[0], "Cause") }), use: needsBacking | needsGuard | needsContexts | invisible | quiet, gap: noGap, in: anywhere},
+		"context.WithCancel":        {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithCancelCause":   {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithTimeout":       {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], timeAt(v.deadline(a[1])), 0) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithTimeoutCause":  {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], timeAt(v.deadline(a[1])), a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), 0) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 
-		"time.NewTimer":     {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.NewTimer", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap},
-		"time.After":        {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.After", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap},
-		"time.NewTicker":    {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.NewTicker", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap},
-		"time.Tick":         {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.Tick", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap},
-		"time.Ticker.Reset": {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Reset", a[0], a[1]) }), use: needsBacking | needsGuard | needsClock, gap: gapBefore},
-		"time.Ticker.Stop":  {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Stop", a[0], a[1]) }), use: needsBacking | needsGuard | needsClock | deferrable, gap: gapBefore},
-		"time.Sleep":        {run: blocking((*Executor).sleep), use: needsClock | invisible, gap: noGap},
+		"time.NewTimer":     {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.NewTimer", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"time.After":        {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.After", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"time.NewTicker":    {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.NewTicker", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"time.Tick":         {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.Tick", a[0]) }), use: needsBacking | needsGuard | needsClock, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"time.Ticker.Reset": {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Reset", a[0], a[1]) }), use: needsBacking | needsGuard | needsClock, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Ticker.Stop":  {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Ticker.Stop", a[0], a[1]) }), use: needsBacking | needsGuard | needsClock | deferrable, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Sleep":        {run: blocking((*Executor).sleep), use: needsClock | invisible, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 		"time.AfterFunc": {run: setClock(func(v *Executor, a words) int64 {
 			return v.newTimer(timer{callback: cmp.Or(a[1], nilFunc), due: v.deadline(a[0])})
-		}), use: needsClock, gap: noGap},
-		"time.Now":                   {run: readClock(func(now int64, _ words) int64 { return now }), use: quiet, gap: noGap},
-		"time.Since":                 {run: readClock(func(now int64, a words) int64 { return subTime(now, a[0]) }), use: quiet, gap: noGap},
-		"time.Until":                 {run: readClock(func(now int64, a words) int64 { return subTime(a[0], now) }), use: quiet, gap: noGap},
-		"time.Time.Before":           {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] < a[1]) }), use: invisible | quiet, gap: noGap},
-		"time.Time.After":            {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] > a[1]) }), use: invisible | quiet, gap: noGap},
-		"time.Time.Equal":            {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] == a[1]) }), use: invisible | quiet, gap: noGap},
-		"time.Time.Compare":          {run: compute(func(_ *Executor, a words) int64 { return int64(cmp.Compare(a[0], a[1])) }), use: invisible | quiet, gap: noGap},
-		"time.Time.Sub":              {run: compute(func(_ *Executor, a words) int64 { return subTime(a[0], a[1]) }), use: invisible | quiet, gap: noGap},
-		"time.Time.Add":              {run: compute(func(_ *Executor, a words) int64 { return addTime(a[0], a[1]) }), use: invisible | quiet, gap: noGap},
-		"time.Duration.Nanoseconds":  {run: compute(func(_ *Executor, a words) int64 { return a[0] }), use: invisible | quiet, gap: noGap},
-		"time.Duration.Microseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e3 }), use: invisible | quiet, gap: noGap},
-		"time.Duration.Milliseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e6 }), use: invisible | quiet, gap: noGap},
-		"time.Time.IsZero":           {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] == 0) }), use: invisible | quiet, gap: noGap},
-		"time.Timer.Reset":           {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Reset", a[0], a[1]) }), gap: gapBefore},
-		"time.Timer.Stop":            {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Stop", a[0], a[1]) }), use: deferrable, gap: gapBefore},
+		}), use: needsClock, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Now":                   {run: readClock(func(now int64, _ words) int64 { return now }), use: quiet, gap: noGap, in: anywhere},
+		"time.Since":                 {run: readClock(func(now int64, a words) int64 { return subTime(now, a[0]) }), use: quiet, gap: noGap, in: anywhere},
+		"time.Until":                 {run: readClock(func(now int64, a words) int64 { return subTime(a[0], now) }), use: quiet, gap: noGap, in: anywhere},
+		"time.Time.Before":           {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] < a[1]) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Time.After":            {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] > a[1]) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Time.Equal":            {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] == a[1]) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Time.Compare":          {run: compute(func(_ *Executor, a words) int64 { return int64(cmp.Compare(a[0], a[1])) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Time.Sub":              {run: compute(func(_ *Executor, a words) int64 { return subTime(a[0], a[1]) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Time.Add":              {run: compute(func(_ *Executor, a words) int64 { return addTime(a[0], a[1]) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Duration.Nanoseconds":  {run: compute(func(_ *Executor, a words) int64 { return a[0] }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Duration.Microseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e3 }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Duration.Milliseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e6 }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Time.IsZero":           {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] == 0) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"time.Timer.Reset":           {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Reset", a[0], a[1]) }), gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		"time.Timer.Stop":            {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Stop", a[0], a[1]) }), use: deferrable, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 
-		"schedtest.InferLanes": {run: effect(func(v *Executor, a words) { v.inferLanes(int(a[1]), int(a[2])) }), use: registers, gap: noGap},
-		"schedtest.Scratch": {run: func(v *Executor, c *ssa.CallCommon, _ words) (int64, outcome) {
+		"schedtest.InferLanes": {run: effect(func(v *Executor, a words) { v.inferLanes(int(a[1]), int(a[2])) }), gap: noGap, in: registering, refusal: "registration in %s"},
+		"schedtest.Scratch": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			v.scratchSlice(c.Args[1])
 			return 0, finished
-		}, use: registers, gap: noGap},
-		"schedtest.Lanes": {run: func(v *Executor, c *ssa.CallCommon, _ words) (int64, outcome) {
+		}, gap: noGap, in: registering, refusal: "registration in %s"},
+		"schedtest.Lanes": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			v.lanes(c.Args)
 			return 0, finished
-		}, use: registers, gap: noGap},
-		"schedtest.Transition": {run: effect((*Executor).registerTransition), use: registers, gap: noGap},
+		}, gap: noGap, in: registering, refusal: "registration in %s"},
+		"schedtest.Transition": {run: effect((*Executor).registerTransition), gap: noGap, in: registering, refusal: "registration in %s"},
 		"schedtest.Scenario.Go": {run: effect(func(v *Executor, a words) {
 			v.registerActors(a[1], 1, a[2], false)
-		}), use: registers, gap: noGap},
+		}), gap: noGap, in: registering, refusal: "registration in %s"},
 		"schedtest.Scenario.Group": {run: effect(func(v *Executor, a words) {
 			v.registerActors(a[1], a[2], a[3], true)
-		}), use: registers, gap: noGap},
-		"schedtest.Scenario.Invariant": {run: effect((*Executor).registerInvariant), use: registers, gap: noGap},
-		"schedtest.Scenario.Predicate": {run: effect(func(v *Executor, a words) { v.registerPredicate(a) }), use: registers, gap: noGap},
+		}), gap: noGap, in: registering, refusal: "registration in %s"},
+		"schedtest.Scenario.Invariant": {run: effect((*Executor).registerInvariant), gap: noGap, in: registering, refusal: "registration in %s"},
+		"schedtest.Scenario.Predicate": {run: effect(func(v *Executor, a words) { v.registerPredicate(a) }), gap: noGap, in: registering, refusal: "registration in %s"},
 		"schedtest.Scenario.Cover": {run: effect(func(v *Executor, a words) {
 			v.goals = append(v.goals, v.registerPredicate(a))
-		}), use: registers, gap: noGap},
+		}), gap: noGap, in: registering, refusal: "registration in %s"},
 		"schedtest.Scenario.Eventually": {run: effect(func(v *Executor, a words) {
-			if !v.setup || v.eventually != 0 || a[1] == 0 {
+			if v.mode != inSetup || v.eventually != 0 || a[1] == 0 {
 				panic("register one eventual condition during setup")
 			}
 			v.eventually = a[1]
-		}), use: registers, gap: noGap},
+		}), gap: noGap, in: registering, refusal: "registration in %s"},
 		"schedtest.Scenario.LeadsTo": {run: effect(func(v *Executor, a words) {
-			if !v.setup || a[2] == 0 || a[3] == 0 {
+			if v.mode != inSetup || a[2] == 0 || a[3] == 0 {
 				panic("register response conditions during setup")
 			}
 			v.responses = append(v.responses, responseCheck{v.text[a[1]], a[2], a[3]})
-		}), use: registers, gap: noGap},
-		"schedtest.History.Begin": {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:2]) }), gap: gapBefore},
-		"schedtest.History.End":   {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:3]) }), gap: noGap},
-		"schedtest.Actor.Index":   {run: compute(func(_ *Executor, a words) int64 { return a[0] - 1 }), use: invisible | quiet, gap: noGap},
-		"schedtest.Actor.Step": {run: func(v *Executor, _ *ssa.CallCommon, a words) (int64, outcome) {
+		}), gap: noGap, in: registering, refusal: "registration in %s"},
+		"schedtest.History.Begin": {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:2]) }), gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
+		"schedtest.History.End":   {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:3]) }), gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"schedtest.Actor.Index":   {run: compute(func(_ *Executor, a words) int64 { return a[0] - 1 }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"schedtest.Actor.Step": {run: func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 			_, out := v.choose(a[1], 1)
 			return 1, out
-		}, use: invisible, gap: noGap},
-		"schedtest.Actor.Choose": {run: func(v *Executor, _ *ssa.CallCommon, a words) (int64, outcome) { return v.choose(a[1], a[2]) }, use: invisible, gap: noGap},
-		"schedtest.Actor.ChooseNamed": {run: func(v *Executor, c *ssa.CallCommon, a words) (int64, outcome) {
+		}, use: invisible, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
+		"schedtest.Actor.Choose": {run: func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+			return v.choose(a[1], a[2])
+		}, use: invisible, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
+		"schedtest.Actor.ChooseNamed": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			_, n, _, _ := v.slice(c.Args[2])
 			return v.choose(a[1], n)
-		}, use: invisible, gap: noGap},
+		}, use: invisible, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 	}
 	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions} {
 		for name, f := range functions {
-			intrinsics[name] = &intrinsic{run: compute(f), use: invisible | quiet, gap: noGap}
+			intrinsics[name] = &intrinsic{run: compute(f), use: invisible | quiet, gap: noGap, in: anywhere}
 		}
 	}
 	for _, op := range []string{"Load", "Store", "Swap", "CompareAndSwap", "Add", "And", "Or"} {
 		for _, typ := range []string{"Int32", "Uint32", "Int64", "Uint64", "Uintptr", "Bool", "Pointer", "Value", "Counter"} {
 			name := "atomic." + op + typ
-			intrinsics[name] = &intrinsic{use: deferrable, gap: noGap, run: func(v *Executor, _ *ssa.CallCommon, a words) (int64, outcome) {
-				return v.atomic(name, a)
+			in := modes(parks, runs, fails, runs, fails)
+			if op == "Load" {
+				in = modes(parks, runs, runs, runs, runs)
+			}
+			intrinsics[name] = &intrinsic{use: deferrable, gap: noGap, in: in, run: func(v *Executor, how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+				return v.atomic(how, name, a)
 			}}
 		}
 	}
@@ -365,14 +410,14 @@ func init() {
 
 // compute makes the handler of an operation that always has a result.
 func compute(f wordFunc) handler {
-	return func(v *Executor, _ *ssa.CallCommon, a words) (int64, outcome) { return f(v, a), finished }
+	return func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) { return f(v, a), finished }
 }
 
 // blocking makes the handler of an operation without a result that reports
 // whether the actor parked.
-func blocking(f func(*Executor, words) bool) handler {
-	return func(v *Executor, _ *ssa.CallCommon, a words) (int64, outcome) {
-		if f(v, a) {
+func blocking(f func(*Executor, behavior, words) bool) handler {
+	return func(v *Executor, how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+		if f(v, how, a) {
 			return 0, stopped
 		}
 		return 0, finished
@@ -381,7 +426,7 @@ func blocking(f func(*Executor, words) bool) handler {
 
 // effect makes the handler of an operation that never waits and has no result.
 func effect(f func(*Executor, words)) handler {
-	return func(v *Executor, _ *ssa.CallCommon, a words) (int64, outcome) {
+	return func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 		f(v, a)
 		return 0, finished
 	}
@@ -389,13 +434,9 @@ func effect(f func(*Executor, words)) handler {
 
 // ownsLock makes the handler of a check for a lock of the current actor. entry
 // turns the address into what thread.held keeps for the lock.
-func ownsLock(name string, entry func(int64) int64) handler {
+func ownsLock(entry func(int64) int64) handler {
 	return compute(func(v *Executor, a words) int64 {
 		v.act()
-		if v.check && v.contract == 0 {
-			// The invariant can get here through the contract of a helper.
-			panic("an invariant has no current actor to ask " + name + " about")
-		}
 		return boolWord(slices.Contains(v.ownLocks(), entry(notNil(a[0]))))
 	})
 }
@@ -409,13 +450,36 @@ func lockState(read func(int64) int64) handler {
 	})
 }
 
-// tryLock makes the handler of a TryLock.
-func tryLock(try func(*Executor, int64) bool) handler {
-	return func(v *Executor, _ *ssa.CallCommon, a words) (int64, outcome) {
-		if !v.setup && !v.probe && v.contract == 0 && v.park("try lock", 1) {
+// acquire makes the handler of Lock or RLock. In a contract it waits like an
+// actor with the given variants.
+func acquire(variants int, lock func(*Executor, behavior, int64) bool) handler {
+	return blocking(func(v *Executor, how behavior, a words) bool {
+		addr := notNil(a[0])
+		if how == waits {
+			return v.waitLock(addr, variants)
+		}
+		return lock(v, how, addr)
+	})
+}
+
+// release makes the handler of Unlock or RUnlock.
+func release(unlock func(*Executor, int64)) handler {
+	return func(v *Executor, how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+		if addr := notNil(a[0]); how != skips {
+			unlock(v, addr)
+		}
+		return 0, finished
+	}
+}
+
+// tryLock makes the handler of a TryLock. try takes the lock only if take is
+// set.
+func tryLock(try func(v *Executor, addr int64, take bool) bool) handler {
+	return func(v *Executor, how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+		if how == parks && v.park("try lock", 1) {
 			return 0, stopped
 		}
-		return boolWord(try(v, a[0])), finished
+		return boolWord(try(v, a[0], how != peeks)), finished
 	}
 }
 
@@ -435,9 +499,6 @@ func setClock(f func(*Executor, words) int64) handler {
 		if v.tracking != nil {
 			v.tracking.Write |= clockBit
 		}
-		if v.check {
-			panic("timer in " + v.readOnly())
-		}
 		return f(v, a)
 	})
 }
@@ -446,7 +507,7 @@ func setClock(f func(*Executor, words) int64) handler {
 // Error and Errorf stop the actor like Fatal. The path ends at the first
 // failure either way, so later output would not show.
 func fatal(name string) handler {
-	return func(v *Executor, c *ssa.CallCommon, _ words) (int64, outcome) {
+	return func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 		v.failure = fmt.Sprintf("%s: %s", v.t.site(), v.assertionMessage(name, c.Args))
 		v.violation = true
 		return 0, stopped
@@ -454,7 +515,7 @@ func fatal(name string) handler {
 }
 
 // rejected fails the path at a function that ModelConfig.Reject names.
-var rejected = &intrinsic{name: "reject", run: func(v *Executor, c *ssa.CallCommon, _ words) (int64, outcome) {
+var rejected = &intrinsic{name: "reject", in: anywhere, run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 	v.failure = fmt.Sprintf("%s: unexpected call to %s", v.t.site(), v.reject[c.StaticCallee()])
 	v.violation = true
 	return 0, stopped

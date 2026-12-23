@@ -20,18 +20,19 @@ type Executor struct {
 	work *workspace
 
 	*image
-	t                             *thread
-	setup, check, resuming, probe bool
+	t        *thread
+	mode     mode
+	outer    mode // around the running contract
+	resuming bool
 	// acted reports that the step has done something that another actor can
 	// observe or influence, see gap.
 	acted   bool
 	resumes string // the gate the actor resumes from, see park
 	variant int64
 	result  int64
-	// contract is the heap size where the running contract started, or
-	// zero outside one. check is set too, but a contract may allocate, so
-	// it can write addresses from here on. contractDepth is the number of
-	// frames at that time.
+	// contract is the heap size where the running contract started. It may
+	// allocate, so it can write addresses from here on. contractDepth is
+	// the number of frames at that time.
 	contract      int64
 	contractDepth int
 	keeps         bool // the contract saves what it reads for a later one
@@ -40,10 +41,15 @@ type Executor struct {
 
 // readOnly names the read-only mode the executor is in, for failures.
 func (v *Executor) readOnly() string {
-	if v.contract != 0 {
+	if v.mode == inContract {
 		return "contract"
 	}
 	return "invariant"
+}
+
+// runsIn reports whether the executor is in mode m or in a contract there.
+func (v *Executor) runsIn(m mode) bool {
+	return v.mode == m || v.mode == inContract && v.outer == m
 }
 
 // top returns the active call frame of a running thread.
@@ -381,7 +387,7 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	if f.unshared {
 		return false
 	}
-	if v.check {
+	if v.mode == inContract {
 		// A contract writes only what no other actor can reach.
 		if kind == "read" {
 			v.act()
@@ -468,7 +474,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 	if msg, table, ok := v.recoverable(e); ok {
 		// Integer operators and math/bits run on the host and panic as
 		// Go would, like the runtime errors of the interpreter.
-		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.contract == 0 || len(v.t.frames) > v.contractDepth) {
+		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
 			f.panicValue = -stackBase - v.pack(table, v.str(msg))
@@ -679,7 +685,7 @@ func (v *Executor) pop(x int64) {
 // stepSSA executes one instruction and reports whether the actor stopped.
 func (v *Executor) stepSSA(f *frame) bool {
 	ins := f.code[f.pc]
-	if v.sharedMemory && !v.setup && !v.probe && (!v.check || v.contract != 0 && v.keeps) && v.memoryGate(ins) {
+	if v.sharedMemory && (v.mode == inActor || v.mode == inContract && v.outer == inActor && v.keeps) && v.memoryGate(ins) {
 		return true
 	}
 	if channelOp(ins) {
@@ -703,7 +709,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 	case *ssa.Go:
 		v.startGo(&i.Call)
 		f.pc++
-		if !v.setup {
+		if v.mode != inSetup {
 			v.t.gate, v.t.variants = "spawn", delivered
 			return true
 		}
@@ -866,7 +872,7 @@ func (v *Executor) unwind(f *frame) bool {
 	if formatsErrors(v.t.frames[len(v.t.frames)-2].fn) {
 		panic(limitation(formatPanic))
 	}
-	if v.contract != 0 && len(v.t.frames)-1 <= v.contractDepth {
+	if v.mode == inContract && len(v.t.frames)-1 <= v.contractDepth {
 		// The program must not recover a panic of the contract.
 		v.failure = v.text[f.panicText]
 		return true
@@ -962,7 +968,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		n := op.size
 		if i.Heap {
 			addr := v.allocate(n, elem)
-			if v.setup {
+			if v.runsIn(inSetup) {
 				v.labels[addr] = i.Comment
 			}
 			return addr

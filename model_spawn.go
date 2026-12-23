@@ -36,7 +36,7 @@ func (s *image) child(t thread) {
 // spawn starts a closure as a new actor with an optional WaitGroup to release
 // on exit.
 func (v *Executor) spawn(fn int64, args []int64, join int64) {
-	if v.check || v.probe {
+	if v.mode != inActor && v.mode != inSetup {
 		panic("go in " + v.readOnly())
 	}
 	if fn == 0 {
@@ -68,7 +68,7 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 // in runBuiltin. The child keeps the operands evaluated at the launch site
 // until it is selected.
 func (v *Executor) goBuiltin(join int64) {
-	if v.check || v.probe {
+	if v.mode != inActor && v.mode != inSetup {
 		panic("go in " + v.readOnly())
 	}
 	f := *v.t.top()

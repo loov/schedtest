@@ -388,7 +388,7 @@ func (v *Executor) Store(addr, x int64) {
 			w.conflict = true
 		}
 	}
-	if v.check && (v.contract == 0 || addr < v.contract) {
+	if v.mode == inInvariant || v.mode == inContract && addr < v.contract {
 		panic(v.readOnly() + " changed shared state")
 	}
 	if addr == 0 {
@@ -614,7 +614,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		p.contextRoot = s.alloc(1)
 	}
 	p.holders = p.holders || p.directivesLock()
-	setup := Executor{image: s, t: new(thread), setup: true}
+	setup := Executor{image: s, t: new(thread), mode: inSetup}
 	setup.initGlobals()
 	var args []int64
 	for _, free := range root.FreeVars {
@@ -882,7 +882,7 @@ func (s *image) terminal() error {
 // evaluate runs a read-only callback on a saved image. Use a value receiver
 // so a fault in the callback cannot change the saved failure field.
 func (s image) evaluate(fn int64, args ...int64) int64 {
-	v := Executor{image: &s, t: new(thread), check: true}
+	v := Executor{image: &s, t: new(thread), mode: inInvariant}
 	v.invoke(fn, args...)
 	v.run()
 	if s.failure != "" {
@@ -937,7 +937,7 @@ func (s *image) can(fn int64) bool {
 		n.flat = make([]int64, s.size)
 		s.readWords(0, n.flat)
 	}
-	v := Executor{image: n, t: new(thread), probe: true}
+	v := Executor{image: n, t: new(thread), mode: inProbe}
 	v.invoke(fn)
 	v.run()
 	if n.failure != "" {

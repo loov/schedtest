@@ -12,7 +12,7 @@ import (
 // inferLanes accepts only direct uses of a captured slice and loop variable.
 // An index expression alone cannot establish ownership across suspensions.
 func (v *Executor) inferLanes(first, n int) {
-	if !v.setup || n < 2 || first < 0 || first > len(v.actors)-n {
+	if v.mode != inSetup || n < 2 || first < 0 || first > len(v.actors)-n {
 		panic("invalid actor range in InferLanes")
 	}
 	group := v.actors[first : first+n]

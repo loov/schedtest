@@ -321,7 +321,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	s.log = nil
 	defer func() { s.log = log }()
 	for i, fn := range s.checks {
-		v := Executor{image: s, t: new(thread), check: true}
+		v := Executor{image: s, t: new(thread), mode: inInvariant}
 		v.invoke(fn)
 		v.run()
 		if s.failure != "" {
@@ -343,7 +343,7 @@ func (s *image) checkTypes() {
 		if !s.atRest(c) {
 			continue
 		}
-		v := Executor{image: s, t: new(thread), check: true}
+		v := Executor{image: s, t: new(thread), mode: inInvariant}
 		v.invoke(v.pack(c.fn), c.addr)
 		v.run()
 		if s.failure != "" {
