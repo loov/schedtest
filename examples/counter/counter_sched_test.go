@@ -21,19 +21,14 @@ func ReturnItem(a *schedtest.Actor, w *Stock) {
 		return
 	}
 	onHand := w.OnHand
-	inspect(a, w)
+	if !a.Step("inspect") {
+		return
+	}
 	if !a.Step("store") {
 		return
 	}
 	w.OnHand = onHand + 1
 	w.Returns++
-}
-
-// inspect checks the returned item before it goes back on the shelf.
-func inspect(a *schedtest.Actor, w *Stock) {
-	if !a.Step("inspect") {
-		return
-	}
 }
 
 // Recount replaces the stock on hand with a shelf count of 0 or 1.
@@ -44,6 +39,8 @@ func Recount(a *schedtest.Actor, w *Stock) {
 	if n < 0 {
 		return
 	}
-	inspect(a, w)
+	if !a.Step("inspect") {
+		return
+	}
 	w.OnHand = n
 }

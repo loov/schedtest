@@ -135,3 +135,17 @@ func TestNativeEquivalence(t *testing.T) {
 		t.Fatalf("native %v, generated %v", want, got)
 	}
 }
+
+// TestCanceledRecount ends the schedule after choosing one item but
+// before inspection authorizes the write.
+func TestCanceledRecount(t *testing.T) {
+	for _, run := range []func(*schedtest.Actor, *Stock){Recount, new(recountFrame).Run} {
+		var w Stock
+		schedtest.Search(t, func(r *schedtest.Run) {
+			r.Go(func(a *schedtest.Actor) { run(a, &w) })
+		}, schedtest.Options{Schedule: "0.1"})
+		if w.OnHand != 0 {
+			t.Errorf("recount wrote %d during cancellation", w.OnHand)
+		}
+	}
+}
