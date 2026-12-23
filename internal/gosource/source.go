@@ -386,7 +386,7 @@ func (b Build) GOFLAGS() ([]string, error) {
 	}
 	// The value does not depend on the directory, and a test can have
 	// removed the current one.
-	data, err := b.goCommand(os.TempDir(), "env", "GOFLAGS")
+	data, err := b.goCommand(os.TempDir(), "env", "-json=false", "GOFLAGS")
 	if err != nil {
 		return nil, fmt.Errorf("go env GOFLAGS: %w", err)
 	}
