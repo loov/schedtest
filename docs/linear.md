@@ -110,7 +110,12 @@ var (
 )
 
 var queueSpec = linear.Spec[int, queueModel, Call, Result]{
-	Initial: func(limit int) queueModel { return queueModel{limit: limit} },
+	Initial: func(limit int) queueModel {
+		if limit < 0 || limit > len(queueModel{}.items) {
+			panic("queue model supports capacities from 0 to 4")
+		}
+		return queueModel{limit: limit}
+	},
 	Step:    queueModel.apply,
 	Setup: func(s *schedtest.Scenario, h *schedtest.History[Call, Result], p *linear.Plan[int, Call]) {
 		q := New(p.Config)
@@ -140,7 +145,9 @@ reference is `queueModel`, the input is a `Call` and the output is its
 `Result`. `Initial` and `Setup` receive the same configuration, so the
 real queue and the model start alike. `Step` returns the model's next
 state and the result the real queue should have produced. It must not
-change its arguments, which a value receiver like `apply` guarantees.
+change its arguments. Here the value receiver copies the entire array.
+If the model contains a slice, map or pointer, a copy still shares the
+underlying data. Copy that data before changing it.
 Only the implementation in `Setup` runs on the interpreted runner. A
 struct with an operation tag, like `Call`, covers several methods.
 
