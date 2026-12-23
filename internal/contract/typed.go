@@ -62,7 +62,8 @@ const (
 // for the next attempt.
 func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope) (*typed, error) {
 	t := &typed{x: parsed, src: src, start: start, in: in, uses: map[types.Object]bool{}, states: map[token.Pos]lockState{}, olds: map[token.Pos]*ast.CallExpr{}}
-	if err := t.oldArguments(c.fs); err != nil {
+	hasOld, err := t.oldArguments(c.fs)
+	if err != nil {
 		return nil, err
 	}
 	at := c.visible(in)
@@ -77,7 +78,7 @@ func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope)
 	}
 	for {
 		t.checked = parsed
-		if in.old || len(t.states) != 0 {
+		if hasOld || len(t.states) != 0 {
 			// Only a rewrite needs fresh syntax nodes.
 			t.checked, _ = parser.ParseExpr(src)
 			t.replace()
@@ -185,18 +186,24 @@ func (t *typed) replace() {
 	}).(ast.Expr)
 }
 
-// oldArguments rejects a call of old without exactly one value.
-func (t *typed) oldArguments(fs *token.FileSet) error {
-	var err error
-	ast.Inspect(t.x, func(n ast.Node) bool {
-		if call, ok := n.(*ast.CallExpr); ok && t.in.old && err == nil && len(call.Args) != 1 {
+// oldArguments reports whether the expression uses old and rejects a call
+// without exactly one value.
+func (t *typed) oldArguments(fs *token.FileSet) (bool, error) {
+	if !t.in.old {
+		return false, nil
+	}
+	found := false
+	for n := range ast.Preorder(t.x) {
+		if call, ok := n.(*ast.CallExpr); ok {
 			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "old" {
-				err = fmt.Errorf("%s: old takes one value", fs.Position(t.start+call.Pos()-1))
+				if len(call.Args) != 1 {
+					return false, fmt.Errorf("%s: old takes one value", fs.Position(t.start+call.Pos()-1))
+				}
+				found = true
 			}
 		}
-		return err == nil
-	})
-	return err
+	}
+	return found, nil
 }
 
 // inner returns an identifier in x that stands for something that a function

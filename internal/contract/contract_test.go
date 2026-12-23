@@ -63,6 +63,23 @@ func use(f func()) {}
 
 `
 
+func TestSimpleEnsures(t *testing.T) {
+	pkg := types.NewPackage("p", "p")
+	c := New(token.NewFileSet(), pkg, nil, nil)
+	const src = "true"
+	parsed, err := parser.ParseExpr(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x, err := c.typed(parsed, src, 1, scope{Scope: pkg.Scope(), old: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.checked != parsed {
+		t.Fatal("reparsed an ensures with no calls to replace")
+	}
+}
+
 // TestRewriteErrors checks code that the rewrite rejects, and where.
 func TestRewriteErrors(t *testing.T) {
 	for _, tt := range []struct{ name, code, want string }{
