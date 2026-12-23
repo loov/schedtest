@@ -84,18 +84,6 @@ func (v Violation) Error() string {
 	return "invariant failed: " + string(v)
 }
 
-// violationReason recovers the violation from a message produced by
-// Violation.Error, such as a native panic.
-func violationReason(message string) (string, bool) {
-	if contractFailure(message) {
-		return message, true
-	}
-	if reason, ok := strings.CutPrefix(message, "invariant failed at "); ok {
-		return reason, true
-	}
-	return strings.CutPrefix(message, "invariant failed: ")
-}
-
 // WaitEdge links a blocked actor to a synchronization object. AcquiredBy
 // is the last observed acquirer of a held mutex, or -1 if unknown. Go
 // allows another goroutine to unlock it. A WaitEdge built by hand must

@@ -290,3 +290,17 @@ func TestReplayNativeStutter(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestReplayNativePanicText(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("panic", func(a *schedtest.Actor) { panic("invariant failed: oops") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	result, err := m.ReplayNative(t, failure)
+	if err != nil || !result.Reproduced {
+		t.Fatal(err, failure, result.Native)
+	}
+}

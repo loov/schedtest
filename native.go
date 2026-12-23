@@ -129,10 +129,9 @@ func sameOutcome(want, got error) bool {
 		return true
 	}
 	if p, ok := find[*panicFailure](got); ok {
-		message := strings.TrimPrefix(p.message, "panic: ")
-		if reason, ok := violationReason(message); ok {
+		if reason, ok := p.value.(Violation); ok {
 			v, ok := find[Violation](want)
-			return ok && (string(v) == reason || strings.HasSuffix(string(v), ": "+reason))
+			return ok && (v == reason || strings.HasSuffix(string(v), ": "+string(reason)))
 		}
 		// The model adds the location to a panic in a condition.
 		if w, ok := find[*panicFailure](want); ok {
