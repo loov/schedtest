@@ -285,3 +285,31 @@ func TestPanicStateCounts(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactPlanPanic(t *testing.T) {
+	for name, change := range map[string]func(*Mutation[tableState]){
+		"bind":   func(p *Mutation[tableState]) { p.Bind = func(*Journal, *tableState) { panic("bind") } },
+		"offer":  func(p *Mutation[tableState]) { p.Offer = func(*tableState, int) (string, int) { panic("offer") } },
+		"access": func(p *Mutation[tableState]) { p.Access = func(*tableState, int) Access { panic("access") } },
+		"apply":  func(p *Mutation[tableState]) { p.Apply = func(*tableState, Choice) { panic("apply") } },
+		"tracked": func(p *Mutation[tableState]) {
+			p.ApplyTracked = func(_ *tableState, _ Choice, j *Journal) { j.Touch(-1, 0) }
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := tableMachine()
+			change(m.Mutation)
+			for _, audit := range []bool{false, true} {
+				_, err := m.Explore(Options{Compact: true, Audit: audit})
+				planBug(t, err)
+			}
+		})
+	}
+	m := tableMachine()
+	m.Mutation.Apply = func(*tableState, Choice) { panic("both") }
+	m.Resume = func(tableState, Choice) tableState { panic("both") }
+	_, err := m.Explore(Options{Compact: true})
+	if !has[*Failure](err) || !has[*panicFailure](err) {
+		t.Fatal(err)
+	}
+}

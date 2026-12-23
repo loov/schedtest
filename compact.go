@@ -157,6 +157,19 @@ func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
 
 // compact binds the initial state to a fresh journal and explores it in place.
 func (x *traversal[S]) compact() (err error) {
+	// Only a panic that also occurs without the journal has a
+	// replayable path. Trace panics belong to the caller.
+	defer func() {
+		if _, ok := err.(*panicFailure); !ok || x.tracing { //nolint:errorlint // Only a panic caught here can be a journal bug.
+			return
+		}
+		r := x.machine.newReplay(x.opts)
+		if failure := r.run(x.path); has[*panicFailure](failure) {
+			err, x.path = failure, r.path
+		} else {
+			err = x.planBug("%v", err)
+		}
+	}()
 	defer catchPanic(&err)
 	x.views = x.machine.observers()
 	state := x.machine.Initial
