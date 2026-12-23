@@ -12,11 +12,11 @@ import (
 
 func TestScenarioHandle(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
-		if s == nil {
+		if s == nil || s.Run == nil {
 			panic("nil scenario")
 		}
 		s.Go("", func(*schedtest.Actor) {
-			if s == nil {
+			if s == nil || s.Run == nil {
 				panic("lost scenario")
 			}
 		})
@@ -115,4 +115,38 @@ func TestSetupChildReturnsSlot(t *testing.T) {
 	if _, err = m.Explore(schedtest.Options{}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestScenarioRun rejects attempts to install native callbacks into
+// the model's opaque Run.
+func TestScenarioRun(t *testing.T) {
+	type view schedtest.Run
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) {
+			s.Check = func() error { return nil }
+			s.Go("", func(*schedtest.Actor) {})
+		},
+		func(s *schedtest.Scenario) {
+			n := 99
+			(*view)(s.Run).Before = nil
+			s.Go("", func(*schedtest.Actor) {
+				if n != 99 {
+					panic("overwrote captured variable")
+				}
+			})
+		},
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "actor_handles_test.go:") || !strings.Contains(err.Error(), "Run") {
+			t.Errorf("want a Run access error, got %v", err)
+		}
+	}
+	type alias = schedtest.Run
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		var r *alias = s.Run
+		s.Go("", func(*schedtest.Actor) {
+			if r != s.Run {
+				panic("lost Run identity")
+			}
+		})
+	}, schedtest.Options{})
 }

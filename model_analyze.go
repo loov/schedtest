@@ -545,6 +545,25 @@ func pointerCast(i *ssa.Convert) types.Type {
 // unsupported describes why the interpreter cannot execute ins, or returns an
 // empty string.
 func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
+	// Scenario.Run has an identity, but its native callbacks and scheduler
+	// internals have no model layout. Only handle the pointer itself.
+	var addr ssa.Value
+	switch i := ins.(type) {
+	case *ssa.FieldAddr:
+		addr = i.X
+	case *ssa.Store:
+		addr = i.Addr
+	case *ssa.UnOp:
+		if i.Op == token.MUL {
+			addr = i.X
+		}
+	}
+	if addr != nil {
+		if ptr, ok := addr.Type().Underlying().(*types.Pointer); ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Run") {
+			return "unsupported access to native Run fields"
+		}
+	}
+
 	// Registers hold integer words. Copying a float field is harmless,
 	// but constants and arithmetic would compute on the raw bits.
 	for _, op := range operands {

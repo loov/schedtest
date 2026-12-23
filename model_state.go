@@ -29,6 +29,7 @@ type program struct {
 	scratchRanges []object
 	scratchDirty  []int64 // scratch words written since the last reset
 	boundBlocks   int
+	runAddr       int64 // opaque native Run embedded in Scenario
 	historyAddr   int64
 	contextRoot   int64
 	contextTail   int64 // heap word pointing to the last live context
@@ -494,6 +495,7 @@ var specialKinds = map[string]traceKind{
 	"sync.RWMutex":        traceScalar,
 	"time.Time":           traceScalar,
 
+	"github.com/loov/schedtest.Run":      traceScalar,
 	"github.com/loov/schedtest.Actor":    traceHandle,
 	"github.com/loov/schedtest.Scenario": traceHandle,
 }
@@ -632,7 +634,10 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	for _, free := range root.FreeVars {
 		args = append(args, setup.handle(free.Type()))
 	}
-	args = append(args, s.alloc(1)) // non-nil *Scenario handle
+	scenario := s.alloc(1)
+	p.runAddr = s.alloc(1)
+	setup.Store(scenario, p.runAddr)
+	args = append(args, scenario)
 	for i, param := range root.Params[1:] {
 		if a.linear && i == 0 {
 			setup.historyAddr = setup.allocate(1, types.Typ[types.Int])
