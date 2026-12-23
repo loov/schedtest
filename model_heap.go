@@ -149,6 +149,9 @@ func (g *collector) closure(id int64) int64 {
 	data := g.values[id]
 	var changed []int64
 	if data[0] == stopCallback {
+		if handle := g.address(data[1]); handle != data[1] {
+			return g.pack(stopCallback, handle)
+		}
 		return id
 	}
 	for i, v := range g.list[data[0]].fn.FreeVars {
@@ -198,7 +201,7 @@ func (g *collector) deferred(id int64) int64 {
 		fn := g.closure(orig[0])
 		set(0, fn)
 		if g.values[fn][0] == stopCallback {
-			return id
+			break
 		}
 		for i, v := range g.list[g.values[fn][0]].fn.Params {
 			set(i+1, g.value(v.Type(), orig[i+1]))
@@ -483,22 +486,24 @@ func (g *collector) continuation(t *thread) {
 // only in what channelOrder compares. Callbacks keep their order, because
 // it decides which actor slot runs each one.
 func (g *collector) traceTimers() {
-	// Setup timers keep their index for the lanes, and stop functions
-	// returned by context.AfterFunc store timer indices.
-	first := 0
-	for first < len(g.timers) && (g.contexts || g.timers[first].handle < g.fixedEnd) {
-		g.traceTimer(first)
-		first++
+	// Setup timers keep their index for the lanes, even after a
+	// context callback has fired or stopped and cleared its entry.
+	first := g.fixedTimers
+	for i := range first {
+		g.traceTimer(i)
 	}
 	pending, channels := g.pendingTimers[:0], g.channelTimers[:0]
 	kept := g.timers[:first]
 	for _, tm := range g.timers[first:] {
+		if tm.handle == 0 {
+			continue // stopped or fired context callback
+		}
 		if tm.callback == 0 {
 			channels = append(channels, tm)
 			continue
 		}
 		kept = append(kept, tm)
-		if i := len(kept) - 1; tm.due != 0 {
+		if i := len(kept) - 1; tm.due != 0 || tm.ctx > 0 && g.load(tm.ctx+ctxDone) != 0 {
 			g.traceTimer(i)
 		} else {
 			pending = append(pending, i)
