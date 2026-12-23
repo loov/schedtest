@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"flag"
 	"fmt"
 	"strings"
 	"testing"
@@ -33,6 +34,14 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 			t.Log("schedtest: no replayable schedule for this failure")
 		}
 		return
+	}
+	// A worker knows the fuzz target but not the corpus name that go
+	// test will assign to the input after minimization.
+	if worker := flag.Lookup("test.fuzzworker"); worker != nil {
+		if value, ok := worker.Value.(flag.Getter); ok && value.Get() == true {
+			t.Log("schedtest: no schedule saved during active fuzzing; rerun explore with -run for the failing corpus entry")
+			return
+		}
 	}
 	cause, old := failureSignature(f.Cause), oldSignature(f.Cause)
 	if f.script != nil {

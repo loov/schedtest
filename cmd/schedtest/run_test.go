@@ -1,6 +1,8 @@
 package main
 
 import (
+	"errors"
+	"os"
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
@@ -68,5 +70,36 @@ func BenchmarkX(b *testing.B){
 		if err := run([]string{mode, "failure.json", "--", "-args", "-test.bench=Other"}); exitCode(err) != 2 {
 			t.Fatalf("%s accepted a second benchmark filter: %v", mode, err)
 		}
+	}
+}
+
+func TestFuzzFailure(t *testing.T) {
+	module(t, "fuzz", map[string]string{
+		"fuzz_test.go": `package fuzz
+import ("testing";"github.com/loov/schedtest")
+func FuzzModel(f *testing.F){
+ f.Add(1)
+ f.Fuzz(func(t *testing.T,n int){
+  schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
+ })
+}`,
+	})
+	if err := run([]string{"explore", ".", "--", "-fuzz=FuzzModel", "-fuzztime=1x"}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("failure.json"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("saved a transient fuzz worker failure: %v", err)
+	}
+	if err := run([]string{"explore", "-run=FuzzModel/seed#0", "."}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	if got := load(t, "failure.json"); got.Test != "FuzzModel/seed#0" {
+		t.Fatal(got)
+	}
+	if err := run([]string{"replay", "-out=replayed.json", "failure.json"}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	if got := load(t, "replayed.json"); got.Test != "FuzzModel/seed#0" {
+		t.Fatal(got)
 	}
 }
