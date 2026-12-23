@@ -180,8 +180,6 @@ func methodSet(pairs ...any) *types.Interface {
 
 // dynamicType returns the concrete type behind a non-nil interface word, or
 // for a built-in error or context an interface with its method set.
-// Contexts share one type, so atomic.Value does not tell a cancelCtx from a
-// valueCtx.
 func (v *Executor) dynamicType(x int64) types.Type {
 	switch kindOf(x) {
 	case wordBox:
@@ -203,7 +201,7 @@ func (v *Executor) dynamicType(x int64) types.Type {
 		}
 		return stringError
 	case wordContext:
-		return v.contextType
+		return v.contextTypes[v.contextKind(x)]
 	}
 	panic(limitation("internal error: missing dynamic type"))
 }

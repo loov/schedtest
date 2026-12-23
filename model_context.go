@@ -17,6 +17,7 @@ const (
 	ctxValue
 	ctxCause
 	ctxTimeoutCause
+	ctxTimer
 	ctxWords
 )
 
@@ -28,6 +29,53 @@ const (
 // A context keeps its deadline as a time.Time word, and zero stands for no
 // deadline. zeroDeadline stands for the zero Time.
 const zeroDeadline int64 = math.MinInt64
+
+// Contexts have the same public methods but distinct dynamic types.
+const (
+	backgroundKind = iota
+	todoKind
+	valueKind
+	detachedKind
+	timerKind
+	cancelKind
+)
+
+var contextNames = [...]string{
+	backgroundKind: "context.backgroundCtx",
+	todoKind:       "context.todoCtx",
+	valueKind:      "*context.valueCtx",
+	detachedKind:   "context.withoutCancelCtx",
+	timerKind:      "*context.timerCtx",
+	cancelKind:     "*context.cancelCtx",
+}
+
+func (a *analysis) initContextTypes(ctx types.Type) {
+	if a.contextTypes[0] != nil {
+		return
+	}
+	stringer := methodSet("String", types.Typ[types.String])
+	methods := types.NewInterfaceType(nil, []types.Type{ctx, stringer}).Complete()
+	for i, name := range contextNames {
+		a.contextTypes[i] = types.NewNamed(types.NewTypeName(0, nil, name, nil), methods, nil)
+	}
+}
+
+func (v *Executor) contextKind(x int64) int {
+	switch {
+	case x == backgroundContext:
+		return backgroundKind
+	case x == todoContext:
+		return todoKind
+	case v.Load(x+ctxKey) != 0:
+		return valueKind
+	case v.Load(x+ctxDone) == 0:
+		return detachedKind
+	case v.Load(x+ctxTimer) != 0:
+		return timerKind
+	default:
+		return cancelKind
+	}
+}
 
 // contextDeadline encodes the deadline passed to WithDeadline.
 func contextDeadline(t int64) int64 {
@@ -43,6 +91,14 @@ func contextDeadline(t int64) int64 {
 func (v *Executor) wrapContext(parent, key, value int64) int64 {
 	if parent == 0 {
 		panic(libraryPanic("cannot create context from nil parent"))
+	}
+	// WithoutCancel returns a comparable value containing just its parent.
+	if key == 0 {
+		for _, obj := range v.objects {
+			if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage && v.contextKind(obj.base) == detachedKind && v.Load(obj.base+ctxParent) == parent {
+				return obj.base
+			}
+		}
 	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.Store(a+ctxParent, parent)
@@ -100,12 +156,15 @@ func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 	v.Store(a+ctxParent, parent)
 	v.Store(a+ctxDone, v.channel(0, nil))
 	v.Store(a+ctxTimeoutCause, timeoutCause)
+	timer := due != 0
 	parent = v.cancelSource(parent)
 	if parent > 0 {
 		if d := v.Load(parent + ctxDeadline); d != 0 && (due == 0 || d < due) {
 			due = d
+			timer = false
 		}
 	}
+	v.Store(a+ctxTimer, boolWord(timer))
 	v.Store(a+ctxDeadline, due)
 	tail := v.contextRoot
 	for v.Load(tail) != 0 {

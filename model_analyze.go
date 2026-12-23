@@ -42,7 +42,7 @@ type analysis struct {
 	// cancelClosures holds the libmodel closures that wrap a cancel
 	// function converted to a plain function type, by special type name.
 	cancelClosures map[string]*ssa.Function
-	contextType    types.Type // context.Context, the dynamic type of built-in contexts
+	contextTypes   [len(contextNames)]types.Type
 	tables         []dispatch
 	tableIDs       typeutil.Map // types.Type → index in tables + 1
 	hasBacking     bool
@@ -147,7 +147,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				if x, ok := ins.(ssa.Value); ok {
 					switch special(x.Type()) {
 					case "context.Context":
-						a.contextType = x.Type()
+						a.initContextTypes(x.Type())
 					case "sync.Locker":
 						if a.locker == 0 {
 							mutex := types.Unalias(x.Type()).(*types.Named).Obj().Pkg().Scope().Lookup("Mutex").Type()
