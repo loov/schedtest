@@ -233,7 +233,8 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 	case token.EQL, token.NEQ:
 		equal := x == y
 		if types.IsInterface(t) {
-			equal = v.equalWords(x, y)
+			// SSA can compare distinct interfaces without converting either.
+			equal = v.equalWords(v.lockerBox(t, x), v.lockerBox(i.Y.Type(), y))
 		} else if holdsInterface(t) {
 			equal = v.equalParts(t, v.words(x, width(t)), v.words(y, width(t)))
 		}

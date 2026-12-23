@@ -19,7 +19,7 @@ func checkLocker(l sync.Locker) {
 	var x lockMethods = l
 	var y sync.Locker = x
 	m, ok := y.(*sync.Mutex)
-	if !ok || m != nil || l != y || any(x) != any(l) {
+	if !ok || m != nil || l != y || l != x || x != l || any(x) != any(l) {
 		panic("lost dynamic type")
 	}
 }
@@ -44,8 +44,12 @@ func TestLockerChange(t *testing.T) {
 			x.Lock()
 			var y sync.Locker = x
 			y.Unlock()
-			if y != l || any(x) != any(l) {
+			if y != l || x != l || l != x || any(x) != any(l) {
 				panic("lost lock identity")
+			}
+			var other lockMethods = new(sync.Mutex)
+			if other == l || l == other {
+				panic("equal distinct locks")
 			}
 		})
 	}, schedtest.Options{})
