@@ -494,7 +494,7 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 		if _, ok := callee(r.info, n.X); ok {
 			return found // type arguments of a generic function
 		}
-	case *ast.TypeAssertExpr, *ast.UnaryExpr:
+	case *ast.TypeAssertExpr, *ast.UnaryExpr, *ast.StarExpr:
 	default:
 		return found
 	}
