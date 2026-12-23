@@ -95,6 +95,9 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if !sameOutcome(f.Cause, result.Reference) {
 			return result, fmt.Errorf("schedtest: full-copy replay disagrees with model: %v", result.Reference)
 		}
+		if typed, ok := payload.(typedPanic); ok && !projectable(typed.typ, false) {
+			return result, fmt.Errorf("schedtest: native projection cannot compare panic payload of type %s", typed.typ)
+		}
 		if len(route) == 0 {
 			return result, fmt.Errorf("schedtest: no visible native step")
 		}
@@ -120,14 +123,18 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			}()
 		}
 		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
-			if named, ok := payload.(namedPanic); ok {
+			if typed, ok := payload.(typedPanic); ok {
 				// Native errors also carry their original value. The
 				// normalized payload keeps only the error text.
 				value := p.payload
 				if p.value != nil {
 					value = p.value
 				}
-				result.Reproduced = named.matches(value)
+				if typed.program.sameType(typed.typ, reflect.TypeOf(value)) {
+					want := reflect.New(reflect.TypeOf(value)).Elem()
+					typed.program.unpackOperation(want, typed.word)
+					result.Reproduced = want.Interface() == value
+				}
 			} else {
 				result.Reproduced = payload == p.payload
 			}
@@ -175,28 +182,101 @@ func nativePayload(value any, text string) any {
 	return value
 }
 
-// namedPanic bridges the interpreter's go/types declaration and the
-// native type descriptor without losing the underlying scalar.
-type namedPanic struct {
-	typ   *types.Named
-	value any
+// typedPanic keeps a packed value until replay provides the native type.
+// The history decoder handles the same scalar, struct and array layouts.
+type typedPanic struct {
+	program *program
+	typ     types.Type
+	word    int64
 }
 
-func (p namedPanic) matches(x any) bool {
-	t := reflect.TypeOf(x)
-	base := reflect.TypeOf(p.value)
-	return t != nil && t.Kind() == base.Kind() && t.PkgPath() == p.typ.Obj().Pkg().Path() && t.Name() == runtimeIdentifier(p.typ) &&
-		reflect.ValueOf(x).Convert(base).Interface() == p.value
+// projectable accepts only values the history decoder can reconstruct.
+// A type argument only contributes its name. Following a named argument's
+// underlying type would loop for T struct{ Field Tag[T] }.
+func projectable(t types.Type, nameOnly bool) bool {
+	if n, ok := types.Unalias(t).(*types.Named); ok {
+		// Reflection omits the enclosing function of local declarations.
+		obj := n.Origin().Obj()
+		if pkg := obj.Pkg(); pkg != nil && obj.Parent() != pkg.Scope() {
+			return false
+		}
+		for arg := range n.TypeArgs().Types() {
+			if !projectable(arg, true) {
+				return false
+			}
+		}
+		if nameOnly {
+			return true
+		}
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Pointer:
+		return nameOnly && projectable(u.Elem(), true)
+	case *types.Slice:
+		return nameOnly && projectable(u.Elem(), true)
+	case *types.Chan:
+		return nameOnly && projectable(u.Elem(), true)
+	case *types.Map:
+		return nameOnly && projectable(u.Key(), true) && projectable(u.Elem(), true)
+	case *types.Interface:
+		return nameOnly && u.Empty()
+	case *types.Basic:
+		return nameOnly || u.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0
+	case *types.Struct:
+		if _, ok := specialKind(t); ok {
+			return false
+		}
+		for f := range u.Fields() {
+			if !f.Exported() || !projectable(f.Type(), nameOnly) {
+				return false
+			}
+		}
+		return true
+	case *types.Array:
+		return projectable(u.Elem(), nameOnly)
+	}
+	return false
+}
+
+// sameType checks the declaration and the complete layout before decoding.
+// For an unnamed struct its field names, tags and embedding matter too.
+func (p *program) sameType(t types.Type, actual reflect.Type) bool {
+	if actual == nil {
+		return false
+	}
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
+		if n.Obj().Pkg().Path() != actual.PkgPath() || runtimeIdentifier(n) != actual.Name() {
+			return false
+		}
+	} else if actual.PkgPath() != "" {
+		return false
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return reflect.TypeOf(p.formatArg(u, 0)).Kind() == actual.Kind()
+	case *types.Array:
+		return actual.Kind() == reflect.Array && int64(actual.Len()) == u.Len() && p.sameType(u.Elem(), actual.Elem())
+	case *types.Struct:
+		if _, ok := specialKind(t); ok {
+			return actual.Kind() == reflect.Struct
+		}
+		if actual.Kind() != reflect.Struct || actual.NumField() != u.NumFields() {
+			return false
+		}
+		for i := range u.NumFields() {
+			f := u.Field(i)
+			field := actual.Field(i)
+			if f.Name() != field.Name || f.Embedded() != field.Anonymous || u.Tag(i) != string(field.Tag) || !p.sameType(f.Type(), field.Type) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }
 
 func (v *Executor) panicPayload(t types.Type, x int64) any {
-	value := v.formatArg(t, x)
-	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
-		if _, basic := n.Underlying().(*types.Basic); basic {
-			return namedPanic{n, value}
-		}
-	}
-	return value
+	return typedPanic{v.program, t, x}
 }
 
 // projectPanic records the value that escaped a deferred call or interface.

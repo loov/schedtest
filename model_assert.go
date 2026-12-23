@@ -76,7 +76,7 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 
 // formatArg converts a boxed payload for fmt. It keeps the basic type,
 // which fmt names when a verb does not fit.
-func (v *Executor) formatArg(t types.Type, x int64) any {
+func (v *program) formatArg(t types.Type, x int64) any {
 	b, ok := t.Underlying().(*types.Basic)
 	switch {
 	case !ok:

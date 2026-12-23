@@ -223,3 +223,116 @@ func TestNativeErrorPanic(t *testing.T) {
 		}
 	}
 }
+
+type panicPair[T any] struct{ Data [2]T }
+
+func pairOne() { panic(panicPair[string]{[2]string{"a", "b"}}) }
+func pairTwo() { panic(panicPair[string]{[2]string{"a", "c"}}) }
+func TestNativeAggregatePanic(t *testing.T) {
+	for i := range 6 {
+		cfg := schedtest.ModelConfig{}
+		if i == 4 {
+			cfg.Replace = map[string]string{"modeltest.pairOne": "pairTwo"}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("panic", func(*schedtest.Actor) {
+				switch i {
+				case 0:
+					panic(struct{ N int }{1})
+				case 1:
+					var x any = [1]int{7}
+					panic(x)
+				case 2:
+					defer pairOne()
+				case 3:
+					panic(struct {
+						A [2]int
+						B bool
+					}{})
+				case 5:
+					panic(struct{ Ptr *int }{})
+				default:
+					pairOne()
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if i == 5 {
+			if err == nil || !strings.Contains(err.Error(), "cannot compare panic payload") {
+				t.Errorf("want unsupported pointer field, got %v", err)
+			}
+			continue
+		}
+		if err != nil || r.Reproduced != (i != 4) {
+			t.Errorf("case %d: reproduced %t, %v", i, r.Reproduced, err)
+		}
+	}
+}
+
+func localPanic() {
+	type code int
+	panic(code(42))
+}
+
+func otherLocalPanic() {
+	type code int
+	panic(code(42))
+}
+
+func TestNativeLocalPanic(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.localPanic": "otherLocalPanic"}}
+	for i := range 4 {
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("panic", func(*schedtest.Actor) {
+				type local int
+				type alias = local
+				switch i {
+				case 1:
+					panic([1]alias{42})
+				case 2:
+					panic(panicNumber[local](42))
+				case 3:
+					panic(panicNumber[*local](42))
+				default:
+					localPanic()
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		if _, err := m.ReplayNative(t, f); err == nil || !strings.Contains(err.Error(), "cannot compare panic payload") {
+			t.Errorf("case %d: want unsupported local type, got %v", i, err)
+		}
+	}
+}
+
+// A phantom type argument identifies the type. Decoding the panic value
+// must not follow the argument's fields back into the same instantiation.
+type recursivePanic struct{ Tag panicNumber[recursivePanic] }
+
+func TestNativePhantomPanic(t *testing.T) {
+	for i := range 2 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			s.Go("actor", func(*schedtest.Actor) {
+				if i == 0 {
+					panic(panicNumber[*recursivePanic](42))
+				}
+				panic(recursivePanic{42})
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		replay, err := m.ReplayNative(t, failure)
+		if err != nil || !replay.Reproduced {
+			t.Fatalf("case %d: %+v, %v", i, replay, err)
+		}
+	}
+}
