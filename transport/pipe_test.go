@@ -12,6 +12,19 @@ import (
 	"github.com/loov/schedtest"
 )
 
+// A deadline update wakes both directions, but an idle pipe has no
+// waiters to notify.
+func TestIdleDeadlineAllocs(t *testing.T) {
+	a, _ := Pipe(1)
+	if allocs := testing.AllocsPerRun(100, func() {
+		if err := a.SetDeadline(time.Time{}); err != nil {
+			t.Fatal(err)
+		}
+	}); allocs != 0 {
+		t.Fatalf("idle deadline change allocated %v times", allocs)
+	}
+}
+
 func TestRendezvous(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		a, b := Pipe(0)

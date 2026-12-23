@@ -76,7 +76,7 @@ func Pipe(capacity int) (*Conn, *Conn) {
 	for i := range both {
 		d := &both[i]
 		d.read, d.write = make(gate, 1), make(gate, 1)
-		d.limit, d.changed = capacity, make(chan struct{})
+		d.limit = capacity
 	}
 	return &Conn{&both[0], &both[1], both}, &Conn{&both[1], &both[0], both}
 }
@@ -94,12 +94,19 @@ func (c *Conn) unlockBoth() {
 }
 
 func (d *direction) notify() {
-	close(d.changed)
-	d.changed = make(chan struct{})
+	if d.changed != nil {
+		close(d.changed)
+		d.changed = nil
+	}
 }
 
 // Waiters recheck the deadline after waking because it can change.
 func (d *direction) wait(at time.Time) {
+	// Register under mu so a change between Unlock and the receive
+	// still wakes us. Callers that never wait need no channel.
+	if d.changed == nil {
+		d.changed = make(chan struct{})
+	}
 	ch := d.changed
 	d.mu.Unlock()
 	if at.IsZero() {
