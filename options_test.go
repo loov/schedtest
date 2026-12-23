@@ -43,6 +43,7 @@ func TestNegativeOptions(t *testing.T) {
 // TestExplainWorkers checks that Explain reports parallel workers and the
 // serial fallback for a path limit.
 func TestExplainWorkers(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
 	m := twoWriters()
 	if mode := m.Explain(Options{Workers: 2}); !strings.Contains(mode, "workers") {
 		t.Error(mode)
@@ -54,7 +55,7 @@ func TestExplainWorkers(t *testing.T) {
 	if mode := m.Explain(Options{Workers: 4, Schedule: "0,1"}); mode != "single schedule" {
 		t.Error(mode)
 	}
-	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	runtime.GOMAXPROCS(1)
 	if mode := m.Explain(Options{Workers: 2}); !strings.Contains(mode, "serial") {
 		t.Error(mode)
 	}
