@@ -31,9 +31,9 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	if c.guarded == nil {
 		c.guarded = c.guardedFields()
 	}
-	read := c.guardedRead(t.checked, t.info)
+	read := c.guardedRead(t.checked, t)
 	for _, state := range t.states {
-		if x := c.guardedRead(state.recv, t.info); x != nil && (read == nil || x.Pos() < read.Pos()) {
+		if x := c.guardedRead(state.recv, t); x != nil && (read == nil || x.Pos() < read.Pos()) {
 			read = x
 		}
 	}
@@ -44,7 +44,8 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 }
 
 // guardedRead finds a read of a field that a lock guards in x.
-func (c *Rewriter) guardedRead(x ast.Expr, info *types.Info) ast.Expr {
+func (c *Rewriter) guardedRead(x ast.Expr, t *typed) ast.Expr {
+	info := t.info
 	var read ast.Expr
 	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
 	ast.Inspect(x, func(n ast.Node) bool {
@@ -52,7 +53,7 @@ func (c *Rewriter) guardedRead(x ast.Expr, info *types.Info) ast.Expr {
 			return false
 		}
 		sel, ok := n.(*ast.SelectorExpr)
-		if !ok || part[sel] {
+		if !ok || part[sel] || t.entry[sel.Sel.Pos()] {
 			return true
 		}
 		if s := info.Selections[sel]; s != nil && s.Kind() == types.FieldVal {
@@ -61,6 +62,9 @@ func (c *Rewriter) guardedRead(x ast.Expr, info *types.Info) ast.Expr {
 			for x := sel.X; x != nil && inPlace(info.TypeOf(x)); {
 				switch e := x.(type) {
 				case *ast.ParenExpr:
+					if t.olds[e.Rparen] != nil {
+						return true // saved value, but an index may still read live fields
+					}
 					x = e.X
 				case *ast.IndexExpr:
 					x = e.X

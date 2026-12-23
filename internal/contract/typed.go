@@ -37,6 +37,7 @@ type typed struct {
 	info    *types.Info
 	uses    map[types.Object]bool       // what the check reads outside old, including lock receivers
 	states  map[token.Pos]lockState     // by the closing parenthesis of the call
+	entry   map[token.Pos]bool          // identifiers used inside old
 	olds    map[token.Pos]*ast.CallExpr // likewise, with old in the way
 }
 
@@ -88,9 +89,8 @@ func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope)
 			// Arguments of old run when the defer is registered. Only their
 			// saved values belong in the deferred call. Match positions since
 			// retries use fresh syntax nodes.
-			var entry map[token.Pos]bool
 			if len(t.olds) != 0 {
-				entry = make(map[token.Pos]bool)
+				t.entry = make(map[token.Pos]bool)
 				ast.Inspect(t.x, func(n ast.Node) bool {
 					call, ok := n.(*ast.CallExpr)
 					if !ok || t.olds[call.Rparen] == nil {
@@ -98,14 +98,14 @@ func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope)
 					}
 					for node := range ast.Preorder(call) {
 						if id, ok := node.(*ast.Ident); ok {
-							entry[id.Pos()] = true
+							t.entry[id.Pos()] = true
 						}
 					}
 					return false
 				})
 			}
 			for id, obj := range t.info.Uses {
-				if !entry[id.Pos()] {
+				if !t.entry[id.Pos()] {
 					t.uses[obj] = true
 				}
 			}

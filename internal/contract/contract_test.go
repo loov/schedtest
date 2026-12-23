@@ -327,6 +327,12 @@ func (l *house) change()          { l.n++ }
 		keep    = "//schedtest:ensures l.n > 0\nfunc (l *list) f"
 	)
 	for _, tt := range []struct{ name, code, want string }{
+		{"entry only", "//schedtest:ensures old(l.n)>0\nfunc(l *list) f(){l.mu.Unlock()}\n", ""},
+		{"saved struct", "type box struct{mu sync.Mutex; stats struct{n int}}\n//schedtest:ensures old(x.stats).n==1\nfunc(x *box) f(){x.stats.n++;x.mu.Unlock()}\n", ""},
+		{"saved array", "type box struct{mu sync.Mutex; a [1]struct{n int}}\n//schedtest:ensures (old(x.a))[0].n==1\nfunc(x *box) f(){x.a[0].n++;x.mu.Unlock()}\n", ""},
+		{"live index", "type box struct{mu sync.Mutex; i int; a [1]struct{n int}}\n//schedtest:ensures old(x.a)[x.i].n==1\nfunc(x *box) f(){x.i=0;x.mu.Unlock()}\n", after},
+		{"entry receiver", "type box struct{mu sync.Mutex; guard *sync.Mutex}\n//schedtest:ensures old(x.guard.Locked())\nfunc(x *box) f(){x.guard=nil;x.mu.Unlock()}\n", ""},
+		{"entry and after", "//schedtest:ensures old(l.n)==l.n\nfunc(l *list) f(){l.mu.Unlock()}\n", after},
 		// Nothing assigns name, only the field that leads to it.
 		{"mutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.guard = &x.mu; x.mu.Unlock() }\n", "ensures reads x.guard after"},
 		{"immutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},
