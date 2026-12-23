@@ -24,6 +24,7 @@ import (
 // OldCause is the cause in the format earlier releases recorded, so
 // cmd/schedtest can still match their failure files. It is not saved.
 type Record struct {
+	Version                        int `json:",omitempty"` // zero for unversioned files that may use OldCause
 	Package, Test, Schedule, Cause string
 	OldCause                       string `json:",omitempty"`
 	Requested                      string `json:",omitempty"` // schedule before minimization, only in reports
@@ -37,7 +38,10 @@ type wireRecord struct {
 	OldCauseBytes []byte `json:",omitempty"`
 }
 
+const version = 1
+
 func (r Record) wire() wireRecord {
+	r.Version = version
 	w := wireRecord{Record: r}
 	if !utf8.ValidString(r.Cause) {
 		w.CauseBytes, w.Cause = []byte(r.Cause), ""
@@ -126,12 +130,18 @@ func Load(path string) (Record, error) {
 	if err := json.Unmarshal(data, &w); err != nil {
 		return r, fmt.Errorf("%s: %w", path, err)
 	}
+	if w.Version != 0 && w.Version != version {
+		return r, fmt.Errorf("%s: unsupported failure file version %d", path, w.Version)
+	}
 	r = w.Record
 	if w.CauseBytes != nil {
 		r.Cause = string(w.CauseBytes)
 	}
 	if w.OldCauseBytes != nil {
 		r.OldCause = string(w.OldCauseBytes)
+	}
+	if r.Version != 0 {
+		return r, nil
 	}
 	// Older reports recorded the package that originally defined these errors.
 	switch kind, _, _ := strings.Cut(r.Cause, " "); kind {

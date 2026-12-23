@@ -200,7 +200,7 @@ func finish(records []command.Record, replay *command.Record, out string, result
 	chosen := -1
 	for i, f := range records {
 		if replay == nil || f.Test == replay.Test && f.Package == replay.Package &&
-			cmp.Or(f.Requested, f.Schedule) == replay.Schedule && (f.Cause == replay.Cause || f.OldCause == replay.Cause) {
+			cmp.Or(f.Requested, f.Schedule) == replay.Schedule && (f.Cause == replay.Cause || replay.Version == 0 && f.OldCause == replay.Cause) {
 			chosen = i
 			break
 		}

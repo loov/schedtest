@@ -85,11 +85,14 @@ func TestWorkflow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy := strings.Replace(string(data), "schedtest.Violation ", "scheduler.Violation ", 1)
-	if legacy == string(data) {
-		t.Fatal(string(data))
+	old := original
+	old.Version = 0
+	old.Cause = strings.Replace(old.Cause, "schedtest.Violation ", "scheduler.Violation ", 1)
+	legacy, err := json.Marshal(old)
+	if err != nil || old.Cause == original.Cause {
+		t.Fatal(err, old)
 	}
-	if err := os.WriteFile("failure.json", []byte(legacy), 0600); err != nil {
+	if err := os.WriteFile("failure.json", legacy, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := run([]string{"replay", "-out", "replayed.json", "failure.json"}); exitCode(err) != 1 {
@@ -652,6 +655,7 @@ func TestOldCause(t *testing.T) {
 		t.Fatal("expected test failure", err)
 	}
 	f := load(t, "failure.json")
+	f.Version = 0
 	f.Cause = "schedtest.Deadlock deadlock: actor 0 is blocked"
 	data, err := json.Marshal(f)
 	if err != nil {
