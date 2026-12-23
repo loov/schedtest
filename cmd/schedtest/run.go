@@ -78,6 +78,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	req := command.Request{Reports: reports, Minimize: mode == "minimize", Overlay: files.Source, Flags: build.Flags}
 	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", c.filter}
+	if replay != nil {
+		argv = append(argv, "-bench", c.bench)
+	}
 	binary := filepath.Join(dir, "profile.test")
 	profile := filepath.Join(dir, "cpu.out")
 	if mode == "profile" {

@@ -99,6 +99,7 @@ type refusal struct {
 var refusals = []refusal{
 	{"overlay", func(_ string, c config, _ string) bool { return c.overlay }, "would replace the generated overlay; add -overlay=false before --"},
 	{"run", func(_ string, c config, _ string) bool { return c.filter != "" }, "would replace the pattern of this command"},
+	{"bench", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the benchmark pattern of this command"},
 	{"skip", func(mode string, _ config, value string) bool { return replays(mode) && value != "" }, "could skip the test of the failure file"},
 	{"schedtest.replay", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the schedule of the failure file"},
 	{"cpuprofile", profiles, "would hide the profile; use -cpu before --"},
@@ -163,8 +164,8 @@ func checkFlags(mode string, c config, env map[string]string) error {
 	for _, r := range refusals {
 		where := "after --"
 		value, ok := last[r.name]
-		if !ok && !slices.Contains([]string{"run", "count", "cpuprofile", "o"}, r.name) {
-			// runTests passes those four itself.
+		if !ok && !slices.Contains([]string{"run", "bench", "count", "cpuprofile", "o"}, r.name) {
+			// runTests passes these itself when the refusal applies.
 			where = "in GOFLAGS"
 			value, ok = env[r.name]
 		}

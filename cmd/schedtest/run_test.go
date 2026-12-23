@@ -38,3 +38,35 @@ func TestCauseCollision(t *testing.T) {
 		t.Fatalf("legacy cause: %v", err)
 	}
 }
+
+func TestReplayBenchmark(t *testing.T) {
+	module(t, "bench", map[string]string{
+		"bench_test.go": `package bench
+import ("testing";"github.com/loov/schedtest")
+func TestOther(t *testing.T){ t.Fatal("unexpected test") }
+func BenchmarkX(b *testing.B){
+ b.Run("case.1",func(b *testing.B){
+  schedtest.Check(b,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
+ })
+}`,
+	})
+	if err := run([]string{"explore", "-run=^$", ".", "--", "-bench=BenchmarkX"}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	saved := load(t, "failure.json")
+	if saved.Test != "BenchmarkX/case.1" {
+		t.Fatal(saved)
+	}
+	t.Setenv("GOFLAGS", "-mod=mod -bench=Other")
+	for _, mode := range []string{"replay", "minimize"} {
+		if err := run([]string{mode, "-out", mode + ".json", "failure.json"}); exitCode(err) != 1 {
+			t.Fatalf("%s: %v", mode, err)
+		}
+		if got := load(t, mode+".json"); got.Test != saved.Test {
+			t.Fatal(got)
+		}
+		if err := run([]string{mode, "failure.json", "--", "-args", "-test.bench=Other"}); exitCode(err) != 2 {
+			t.Fatalf("%s accepted a second benchmark filter: %v", mode, err)
+		}
+	}
+}
