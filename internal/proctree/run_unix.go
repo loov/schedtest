@@ -31,6 +31,9 @@ func run(cmd *exec.Cmd) error {
 		cmd.Stderr = cmd.Stdout
 	}
 	cmd.Cancel = func() error {
+		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
+			return err
+		}
 		canceled = true
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
 		// A stopped process gets the interrupt once it continues.
@@ -55,19 +58,25 @@ func run(cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	// Forward keys here so no signal can reach a reused process group
-	// or stop this process after Run has returned.
+	// Wait can reap the leader long before it finishes copying output.
+	// Check the Process before forwarding a key so we do not keep using
+	// its group number through that interval. Unix provides no atomic
+	// check and group signal, so reuse between the calls is still possible.
 	done := make(chan error)
 	go func() { done <- cmd.Wait() }()
 	for {
 		select {
 		case err := <-done:
-			if canceled {
+			if canceled && syscall.Kill(cmd.Process.Pid, 0) == syscall.ESRCH {
 				// Wait gave up on processes that ignore the interrupt.
+				// Skip this last kill if another leader has the PID.
 				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 			}
 			return err
 		case sig := <-keys:
+			if cmd.Process.Signal(syscall.Signal(0)) != nil {
+				continue
+			}
 			if err := syscall.Kill(-cmd.Process.Pid, sig.(syscall.Signal)); err == nil && sig == syscall.SIGTSTP {
 				syscall.Kill(os.Getpid(), syscall.SIGSTOP)
 			}
