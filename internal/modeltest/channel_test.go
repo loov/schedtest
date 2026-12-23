@@ -113,3 +113,26 @@ func TestDeferredClose(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// Neither select can queue on ch because it already has a ready case.
+func TestSelectCannotPark(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		ch, done := make(chan int), make(chan int)
+		close(done)
+		s.Go("send", func(*schedtest.Actor) {
+			select {
+			case ch <- 1:
+				panic("impossible send")
+			case <-done:
+			}
+		})
+		s.Go("recv", func(*schedtest.Actor) {
+			select {
+			case <-ch:
+				panic("impossible receive")
+			case <-done:
+			}
+		})
+	}
+	outcomes(t, setup, true)
+}
