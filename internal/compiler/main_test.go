@@ -889,14 +889,16 @@ func TestOverwriteRefusal(t *testing.T) {
  //schedtest:scenario Q Run
  `})
 	in, out := filepath.Join(dir, "actors.go"), filepath.Join(dir, "gen.go")
-	if err := os.WriteFile(out, []byte("package demo\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := (Options{}).Generate(in, out); err == nil || !strings.Contains(err.Error(), "refusing to overwrite") {
-		t.Fatal(err)
-	}
-	if data, _ := os.ReadFile(out); string(data) != "package demo\n" {
-		t.Fatal(string(data))
+	for _, src := range []string{"package demo\n", header + " Hand-maintained copy\npackage demo\n"} {
+		if err := os.WriteFile(out, []byte(src), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := (Options{}).Generate(in, out); err == nil || !strings.Contains(err.Error(), "refusing to overwrite") {
+			t.Fatal(err)
+		}
+		if data, _ := os.ReadFile(out); string(data) != src {
+			t.Fatal(string(data))
+		}
 	}
 	if err := os.Remove(out); err != nil {
 		t.Fatal(err)
@@ -921,7 +923,7 @@ func TestOverwriteRefusal(t *testing.T) {
 	if err := os.Symlink("gen.go", link); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(out, []byte(header+"\n"), 0600); err != nil {
+	if err := os.WriteFile(out, []byte(header+"\r\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := (Options{}).Generate(in, link); err != nil {

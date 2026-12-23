@@ -171,7 +171,7 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, e
 		if err != nil {
 			return false, false, "", err
 		}
-		if bytes.HasPrefix(data, []byte(header)) {
+		if generatedFile(data) {
 			if base == DefaultOutput {
 				stale = true
 			} else {
@@ -202,7 +202,7 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, e
 		if err != nil {
 			return false, false, "", err
 		}
-		if bytes.HasPrefix(data, []byte(header)) {
+		if generatedFile(data) {
 			output(base, data)
 		}
 	}
