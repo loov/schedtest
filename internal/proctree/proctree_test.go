@@ -54,7 +54,10 @@ func TestRun(t *testing.T) {
 	if err := Run(cmd); err == nil {
 		t.Fatal("the command was not stopped")
 	}
-	if d := time.Since(start); d < time.Second || d > 15*time.Second {
+	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		t.Fatalf("returned before cancellation: %v", ctx.Err())
+	}
+	if d := time.Since(start); d > 15*time.Second {
 		t.Fatalf("returned after %v", d)
 	}
 }
