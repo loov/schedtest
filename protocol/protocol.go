@@ -31,7 +31,7 @@ type Model[S comparable] struct {
 	// Cover requires a witness for each goal across the whole search.
 	Cover []Goal[S]
 	// Observe runs on newly visited states, excluding restored subgraphs.
-	// Copy the path to retain it.
+	// The path belongs to the search. Copy it before editing or retaining it.
 	Observe func(S, []Step)
 	// Limit bounds distinct states. Zero allows an unlimited search.
 	Limit int
