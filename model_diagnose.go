@@ -64,7 +64,10 @@ func (p *program) source(f *frame) string {
 	if p.sources == nil {
 		p.sources = map[string][]string{}
 	}
-	lines, ok := p.sources[pos.Filename]
+	lines, ok := p.overlay[pos.Filename]
+	if !ok {
+		lines, ok = p.sources[pos.Filename]
+	}
 	if !ok {
 		data, _ := gosource.Build{}.ReadFile(pos.Filename)
 		lines = strings.Split(string(data), "\n")

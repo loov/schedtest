@@ -192,3 +192,25 @@ func TestSetupAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOverlaySourceLine(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("a", func(a *schedtest.Actor) {
+			a.Step("original source line")
+			panic("failed")
+		})
+	}
+	src, err := os.ReadFile("loading_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(string(src), "original source line", "edited source line", 1)
+	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"loading_test.go": []byte(changed)}}
+	m, err := cfg.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), `a.Step("edited source line")`) {
+		t.Fatal(err)
+	}
+}

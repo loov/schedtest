@@ -19,6 +19,7 @@ import (
 // scenario.
 type analysis struct {
 	root         *types.Package
+	overlay      map[string][]string
 	pools        map[*ssa.Global]*ssa.Function
 	reusePools   bool
 	resliced     [types.UnsafePointer + 1]bool

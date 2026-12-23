@@ -37,15 +37,19 @@ func loadPackage(meta gosource.Package, paths []string) (*ssa.Package, error) {
 	return loadOverlay(meta, paths, nil)
 }
 
+func overlayPath(dir, name string) string {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name)
+	}
+	return filepath.Join(dir, name)
+}
+
 func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byte) (*ssa.Package, error) {
 	l := &loader{build: meta.Build, dir: meta.Dir, root: meta.ImportPath, prog: ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug), local: map[string]*ssa.Package{}}
 	if len(overlay) > 0 {
 		l.overlay = make(map[string][]byte, len(overlay))
 		for name, src := range overlay {
-			if !filepath.IsAbs(name) {
-				name = filepath.Join(meta.Dir, name)
-			}
-			name = filepath.Clean(name)
+			name = overlayPath(meta.Dir, name)
 			if _, exists := l.overlay[name]; exists {
 				return nil, fmt.Errorf("model: duplicate overlay for %s", name)
 			}
