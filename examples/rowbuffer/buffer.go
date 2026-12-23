@@ -29,6 +29,10 @@ type Buffer struct {
 // claim and panics.
 func (b *Buffer) Write() {
 	b.mu.Lock()
+	if b.writers == len(b.written) {
+		b.mu.Unlock()
+		panic("rowbuffer: both columns already claimed")
+	}
 	column := b.writers
 	b.writers++
 	b.mu.Unlock()

@@ -95,7 +95,7 @@ func (f *bufferWriteFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 	a.Track(f)
 	for f.PC >= 0 {
 		switch f.PC {
-		case 15:
+		case 18:
 			if f.V1_row < 3 {
 				f.PC = 10
 			} else {
@@ -103,7 +103,7 @@ func (f *bufferWriteFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 			}
 		case 1:
 			w.mu.Unlock()
-			f.PC = 15
+			f.PC = 18
 		case 2:
 			w.ready.Broadcast()
 			f.PC = 1
@@ -139,7 +139,7 @@ func (f *bufferWriteFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 			f.PC = 8
 		case 11:
 			f.V1_row = 0
-			f.PC = 15
+			f.PC = 18
 		case 12:
 			w.mu.Unlock()
 			f.PC = 11
@@ -149,11 +149,22 @@ func (f *bufferWriteFrame) Run(a *schedtest.Actor, w *bufferControlled) {
 		case 14:
 			f.V0_column = w.writers
 			f.PC = 13
+		case 15:
+			panic("rowbuffer: both columns already claimed")
+		case 16:
+			w.mu.Unlock()
+			f.PC = 15
+		case 17:
+			if w.writers == int(2) {
+				f.PC = 16
+			} else {
+				f.PC = 14
+			}
 		case 0:
 			f.V0_column = 0
 			f.V1_row = 0
 			w.mu.Lock(a)
-			f.PC = 14
+			f.PC = 17
 		}
 	}
 	*f = bufferWriteFrame{PC: -1}
@@ -189,11 +200,11 @@ func (f *bufferWriteFrame) Resume(w *bufferSnapshot, id, variant int) {
 		f.PC = 8
 	case 0:
 		w.mu.Lock()
-		f.PC = 14
+		f.PC = 17
 	}
 	for f.PC >= 0 {
 		switch f.PC {
-		case 15:
+		case 18:
 			if f.V1_row < 3 {
 				f.PC = 10
 			} else {
@@ -201,7 +212,7 @@ func (f *bufferWriteFrame) Resume(w *bufferSnapshot, id, variant int) {
 			}
 		case 1:
 			w.mu.Unlock()
-			f.PC = 15
+			f.PC = 18
 		case 2:
 			w.ready.Broadcast(w.mu)
 			f.PC = 1
@@ -236,7 +247,7 @@ func (f *bufferWriteFrame) Resume(w *bufferSnapshot, id, variant int) {
 			return
 		case 11:
 			f.V1_row = 0
-			f.PC = 15
+			f.PC = 18
 		case 12:
 			w.mu.Unlock()
 			f.PC = 11
@@ -246,6 +257,17 @@ func (f *bufferWriteFrame) Resume(w *bufferSnapshot, id, variant int) {
 		case 14:
 			f.V0_column = w.writers
 			f.PC = 13
+		case 15:
+			panic("rowbuffer: both columns already claimed")
+		case 16:
+			w.mu.Unlock()
+			f.PC = 15
+		case 17:
+			if w.writers == int(2) {
+				f.PC = 16
+			} else {
+				f.PC = 14
+			}
 		case 0:
 			f.V0_column = 0
 			f.V1_row = 0
@@ -499,9 +521,9 @@ func newTransfer() schedtest.Plan[transferState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 9:
-				return schedtest.Location("Buffer.Write buffer.go:40", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:44", s.A0[id-0])
 			case 10:
-				return schedtest.Location("Buffer.Write buffer.go:38", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:42", s.A0[id-0])
 			case 0:
 				return schedtest.Location("Buffer.Write buffer.go:31", s.A0[id-0])
 			}
@@ -509,11 +531,11 @@ func newTransfer() schedtest.Plan[transferState] {
 		case id < 4:
 			switch s.A1[id-2].PC {
 			case 1:
-				return schedtest.Location("Buffer.Read buffer.go:61", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:65", s.A1[id-2])
 			case 2:
-				return schedtest.Location("Buffer.Read buffer.go:72", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:76", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Buffer.Read buffer.go:57", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:61", s.A1[id-2])
 			}
 			return "Buffer.Read"
 		default:
@@ -939,9 +961,9 @@ func newInterruptible() schedtest.Plan[interruptibleState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 9:
-				return schedtest.Location("Buffer.Write buffer.go:40", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:44", s.A0[id-0])
 			case 10:
-				return schedtest.Location("Buffer.Write buffer.go:38", s.A0[id-0])
+				return schedtest.Location("Buffer.Write buffer.go:42", s.A0[id-0])
 			case 0:
 				return schedtest.Location("Buffer.Write buffer.go:31", s.A0[id-0])
 			}
@@ -949,17 +971,17 @@ func newInterruptible() schedtest.Plan[interruptibleState] {
 		case id < 4:
 			switch s.A1[id-2].PC {
 			case 1:
-				return schedtest.Location("Buffer.Read buffer.go:61", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:65", s.A1[id-2])
 			case 2:
-				return schedtest.Location("Buffer.Read buffer.go:72", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:76", s.A1[id-2])
 			case 0:
-				return schedtest.Location("Buffer.Read buffer.go:57", s.A1[id-2])
+				return schedtest.Location("Buffer.Read buffer.go:61", s.A1[id-2])
 			}
 			return "Buffer.Read"
 		case id < 5:
 			switch s.A2[id-4].PC {
 			case 0:
-				return schedtest.Location("Buffer.Cancel buffer.go:87", s.A2[id-4])
+				return schedtest.Location("Buffer.Cancel buffer.go:91", s.A2[id-4])
 			}
 			return "Buffer.Cancel"
 		case id < 6:
@@ -968,7 +990,7 @@ func newInterruptible() schedtest.Plan[interruptibleState] {
 			}
 			switch s.A3[id-5].PC {
 			case 0:
-				return schedtest.Location("Buffer.Timeout buffer.go:97", s.A3[id-5])
+				return schedtest.Location("Buffer.Timeout buffer.go:101", s.A3[id-5])
 			}
 			return "Buffer.Timeout"
 		default:
