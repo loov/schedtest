@@ -322,6 +322,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	if covered != nil && route == nil {
 		err = covered.attach(&x.machine, &x.path)
+		if err != nil && cp != nil {
+			cp.data.Failed = true
+		}
 	}
 	if err != nil {
 		// A coverage goal failed in the initial state.
@@ -449,7 +452,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if opts.Checkpoint != nil && !cp.data.Completed {
 			return x.stats, nil
 		}
+		if cp != nil {
+			cp.data.Failed = true
+		}
 		err = covered.report(m, opts, route != nil)
+		if cp != nil {
+			cp.data.Failed = err != nil
+		}
 		if err != nil {
 			if !x.stats.Complete {
 				err = incompleteCoverage{err}

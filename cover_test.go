@@ -167,3 +167,23 @@ func TestCheckpointCoverConcurrent(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestCheckpointFailedCoverage(t *testing.T) {
+	m, err := Compile(coverExample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hold := range []func(ModelState) bool{func(ModelState) bool { panic("goal") }, func(ModelState) bool { return false }} {
+		cp := &Checkpoint{ID: "failed"}
+		m.goals = []goal[ModelState]{{"never", hold}}
+		if _, err := m.Explore(Options{Checkpoint: cp}); err == nil {
+			t.Fatal("missing failure")
+		}
+		if _, err := cp.MarshalBinary(); err == nil || cp.Done() {
+			t.Error("saved failed checkpoint", err, cp.Done())
+		}
+		if _, err := m.Explore(Options{Checkpoint: cp}); err == nil || !strings.Contains(err.Error(), "failed checkpoint") {
+			t.Error("resumed failed checkpoint", err)
+		}
+	}
+}
