@@ -45,7 +45,7 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 	}
 	run = func(code []ssa.Instruction, next []*ssa.BasicBlock) {
 		for _, ins := range code {
-			if load, ok := ins.(*ssa.UnOp); ok && p.loadParks(load) {
+			if p.memoryParks(ins) {
 				parks = true
 			}
 			c, ok := ins.(ssa.CallInstruction)
@@ -99,16 +99,27 @@ func afterDirective(begin ssa.CallInstruction) ([]ssa.Instruction, []*ssa.BasicB
 	panic(limitation("internal error: snapshot without an end"))
 }
 
-// loadParks reports whether the program may stop before load, as memoryGate
-// decides for the address that it reads.
-func (p *program) loadParks(load *ssa.UnOp) bool {
-	if !p.sharedMemory || load.Op != token.MUL || libraryStep(load.Parent()) {
+// memoryParks reports whether the program may stop before ins, as memoryGate
+// decides for the address of a load or a store.
+func (p *program) memoryParks(ins ssa.Instruction) bool {
+	if !p.sharedMemory || libraryStep(ins.Parent()) {
 		return false
 	}
-	if g, ok := load.X.(*ssa.Global); ok {
+	var addr ssa.Value
+	switch ins := ins.(type) {
+	case *ssa.UnOp:
+		if ins.Op != token.MUL {
+			return false
+		}
+		addr = ins.X
+	case *ssa.Store:
+		addr = ins.Addr
+	default:
+		return false
+	}
+	if g, ok := addr.(*ssa.Global); ok {
 		return slices.ContainsFunc(p.globals, func(init initializer) bool { return init.global == g && init.mutable })
 	}
-	addr := load.X
 	for {
 		switch x := addr.(type) {
 		case *ssa.FieldAddr:
