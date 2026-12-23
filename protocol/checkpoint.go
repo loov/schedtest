@@ -165,8 +165,12 @@ func (c Checkpoint) load(p *packed, n, limit int, goals []string, covered map[st
 	} else if len(h.Keys) != 0 {
 		return zero, fmt.Errorf("protocol: missing key decoder")
 	}
+	known := make(map[string]bool, len(goals))
+	for _, name := range goals {
+		known[name] = true
+	}
 	for name, path := range h.Covered {
-		if !slices.Contains(goals, name) {
+		if !known[name] {
 			return zero, fmt.Errorf("protocol: unknown coverage goal %q", name)
 		}
 		covered[name] = path
