@@ -189,6 +189,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 func (x *traversal[S]) budget(cp *Checkpoint, storageStop *bool) (err error) {
 	defer catchPanic(&err)
 	c := campaign[S]{traversal: x, frontier: &cp.data}
+	defer func() { x.stats.States = len(c.Seen) }()
 	if !c.Completed {
 		// A panic can leave a branch half explored. Allow
 		// resumption only after the visit returns. The storage limit
@@ -200,7 +201,6 @@ func (x *traversal[S]) budget(cp *Checkpoint, storageStop *bool) (err error) {
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil
 	x.stats.BoundComplete = x.opts.PreemptionBound != nil && c.Completed && err == nil
-	x.stats.States = len(c.Seen)
 	return err
 }
 

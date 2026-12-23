@@ -166,8 +166,8 @@ func (x *traversal[S]) compact() (err error) {
 		return x.planBug("Bind registered %d parts for %d actor frames", len(j.ids), x.machine.Actors)
 	}
 	j.seen.reserve(x.opts.ExpectedStates, len(j.ids))
+	defer func() { x.stats.States = j.seen.count }()
 	x.stats.Complete, err = x.mutate(&state, &j)
-	x.stats.States = j.seen.count
 	return err
 }
 

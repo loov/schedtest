@@ -275,3 +275,13 @@ func TestCompactIncompletePlan(t *testing.T) {
 		}
 	}
 }
+
+func TestPanicStateCounts(t *testing.T) {
+	for _, opts := range []Options{{Compact: true}, {Checkpoint: &Checkpoint{ID: "trace"}}} {
+		opts.Trace = func([]Choice) { panic("trace") }
+		st, err := tableMachine().Explore(opts)
+		if !has[*panicFailure](err) || st.States == 0 {
+			t.Errorf("compact %t: %d states, %v", opts.Compact, st.States, err)
+		}
+	}
+}
