@@ -8,7 +8,7 @@ the steps and a replay flag.
 --- FAIL: TestCounter (0.00s)
     counter_test.go:26: schedtest: interpreted runner
     counter_test.go:26: schedtest: path 3: invariant failed at counter_test.go:33
-        steps: 0:add/0, 0:lock/0, 1:add/0, 1:lock/0, 0:lock/0, 1:lock/0
+        steps: 0:add/0, 0:lock/0, 1:add/0, 1:lock/0, 1:lock/0, 0:lock/0
         reduced from 3 to 2 actor switches
           1. 0:add/0 counter_test.go:30 TestCounter$1$1  c.Add()
           2. 0:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@2] [unlock c.mu@2]
@@ -19,9 +19,10 @@ the steps and a replay flag.
         replay: -schedtest.replay=0,0,1,1,1,0
 ```
 
-`steps` is the path the search found. The search then looks for a
-shorter schedule or one with fewer actor switches. The numbered list
-and the `replay` flag show that schedule. Both reproduce the failure.
+After finding a failure, the search looks for a shorter schedule or
+one with fewer actor switches. Here it reduced the number of switches
+from three to two. The `steps` line, numbered list and `replay` flag
+all show the reduced schedule.
 
 Read `1:lock/0` as actor 1 taking the lock step with choice 0. The
 arrow `←` leads back to the caller. In steps 5 and 6, both actors
@@ -212,7 +213,9 @@ or a schedule of the same length with fewer actor switches,
 `Shorter` holds it. Use `schedtest.Schedule(failure.Reproducer())` to
 get the schedule printed with the failure. It prefers the reduced path,
 then the requested replay schedule, then the original path.
-Use `Cause` to inspect the underlying error. See
+Use `Cause` to inspect the original error. The report shows the error
+from the reduced schedule when available, so details such as the order
+of calls can differ. See
 [TestLostHit](../examples/race/race_test.go) for a replay of the result.
 
 - `failure.WriteHTML(w)` writes a standalone report. It links fields to

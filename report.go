@@ -100,6 +100,7 @@ type Failure struct {
 	requested     []Choice
 	Run           int
 	Cause         error
+	reducedCause  error
 	Path, Shorter []Choice
 	Details       string
 	warnings      string
@@ -133,16 +134,24 @@ func (f *Failure) ran() []Choice {
 	return f.Path
 }
 
-// Error shows the original path, any reduction and the flag that replays the
-// failure.
+// reportCause keeps wrapped detail such as a history with the path that
+// produced it. Matches deliberately ignores that detail.
+func (f *Failure) reportCause() error {
+	if f.reducedCause != nil {
+		return f.reducedCause
+	}
+	return f.Cause
+}
+
+// Error shows the failing path, any reduction and the flag that replays it.
 func (f *Failure) Error() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "schedtest: path %d: ", f.Run)
 	if f.script != nil {
 		fmt.Fprintf(&b, "%s: ", f.script.context)
 	}
-	fmt.Fprintf(&b, "%v\nsteps: ", f.Cause)
-	for i, c := range f.Path {
+	fmt.Fprintf(&b, "%v\nsteps: ", f.reportCause())
+	for i, c := range f.ran() {
 		if i != 0 {
 			b.WriteString(", ")
 		}
@@ -268,7 +277,9 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 		}
 		path = other.Path
 		f.Shorter = path
+		f.reducedCause = sound(other.Cause)
 		f.Events, f.Details, f.warnings = other.Events, other.Details, other.warnings
+		f.Waits, f.WaitFor = other.Waits, other.WaitFor
 		return true
 	}
 	budget := 192

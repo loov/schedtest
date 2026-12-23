@@ -62,7 +62,7 @@ it. The failure shows the two checks followed by the two bookings.
 
 ```text
 invariant failed at flight_test.go:40
-steps: 0:customer[0]/0, 1:customer[1]/0, 0:book/0, 1:book/0
+steps: 0:customer[0]/0, 1:customer[1]/0, 1:book/0, 0:book/0
 ```
 
 Each number in the replay flag selects the actor that takes the next

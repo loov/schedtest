@@ -91,7 +91,7 @@ counter misses an increment.
 --- FAIL: TestCounter (0.00s)
     counter_test.go:26: schedtest: interpreted runner
     counter_test.go:26: schedtest: path 3: invariant failed at counter_test.go:33
-        steps: 0:add/0, 0:lock/0, 1:add/0, 1:lock/0, 0:lock/0, 1:lock/0
+        steps: 0:add/0, 0:lock/0, 1:add/0, 1:lock/0, 1:lock/0, 0:lock/0
         reduced from 3 to 2 actor switches
           1. 0:add/0 counter_test.go:30 TestCounter$1$1  c.Add()
           2. 0:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@2] [unlock c.mu@2]
@@ -102,8 +102,8 @@ counter misses an increment.
         replay: -schedtest.replay=0,0,1,1,1,0
 ```
 
-The `steps` line shows the first failing schedule. The numbered lines
-show the same failure with fewer switches. In steps 5 and 6, `n=0`
+The first failing schedule switched actors three times. The schedule
+in `steps` needs only two switches. In steps 5 and 6, `n=0`
 is the value each caller saved. See [reading a failure](docs/replay.md)
 for the other fields.
 

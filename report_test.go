@@ -561,3 +561,38 @@ func TestSparseArrayChanges(t *testing.T) {
 		t.Fatalf("%.0f allocations for %+v", n, e.Changes)
 	}
 }
+
+// Both runs fail the same check, but only the longer run passes through
+// the first actor. Keep the original cause available through Unwrap.
+func TestMinimizedDetails(t *testing.T) {
+	m := Machine[int]{Actors: 2,
+		Offer: func(s, i int) (string, int) {
+			if s&(1<<i) == 0 {
+				return "step", 1
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { return s | (1 << c.Actor) },
+		Site:   func(int, int) string { return "step" },
+		Check: func(s int) error {
+			if s&2 != 0 {
+				return fmt.Errorf("%w at state %d", Violation("broken"), s)
+			}
+			return nil
+		},
+	}
+	_, err := m.Explore(Options{})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || Schedule(f.Reproducer()) != "1" || !strings.Contains(f.Unwrap().Error(), "state 3") {
+		t.Fatal(err)
+	}
+	var html strings.Builder
+	if err := f.WriteHTML(&html); err != nil {
+		t.Fatal(err)
+	}
+	for _, output := range []string{f.Error(), html.String()} {
+		if !strings.Contains(output, "state 2") || strings.Contains(output, "state 3") {
+			t.Fatalf("wrong state in %.300s", output)
+		}
+	}
+}
