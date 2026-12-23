@@ -213,7 +213,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 		for _, file := range meta.GoFiles {
 			paths = append(paths, filepath.Join(meta.Dir, file))
 		}
-		pkg, err := l.check(path, paths, nil)
+		pkg, err := l.check(path, paths, meta.Module)
 		if err != nil {
 			return nil, err
 		}
