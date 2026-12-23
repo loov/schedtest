@@ -288,9 +288,15 @@ func replaceFuncs(base, part string) (string, error) {
 		if fn.Recv == nil || len(fn.Recv.List) != 1 {
 			return fn.Name.Name
 		}
-		typ := fn.Recv.List[0].Type
+		typ := ast.Unparen(fn.Recv.List[0].Type)
 		if star, ok := typ.(*ast.StarExpr); ok {
-			typ = star.X
+			typ = ast.Unparen(star.X)
+		}
+		switch x := typ.(type) {
+		case *ast.IndexExpr:
+			typ = x.X
+		case *ast.IndexListExpr:
+			typ = x.X
 		}
 		if id, ok := typ.(*ast.Ident); ok {
 			return id.Name + "." + fn.Name.Name
@@ -452,5 +458,16 @@ func checkReadmeFailure(t *testing.T, dir, pkg, out string) {
 	replayed, err := goTest(dir, "-run", "^TestCounter$", pkg, "-args", m[0])
 	if err == nil || !strings.Contains(replayed, "invariant failed") {
 		t.Errorf("replaying %s did not reproduce the failure:\n%s", m[1], replayed)
+	}
+}
+
+func TestReplaceGenericMethods(t *testing.T) {
+	const base = `package p
+func (*One[A]) Read() { first() }
+func (Two[A,B]) Read() { second() }
+func Read() { third() }`
+	got, err := replaceFuncs(base, "func (*One[T]) Read() { replaced() }")
+	if err != nil || strings.Contains(got, "first()") || !strings.Contains(got, "third()") {
+		t.Fatal(got, err)
 	}
 }
