@@ -195,6 +195,15 @@ type snippet struct {
 	log             string // quoted output that must appear in the failure
 }
 
+// snippetPackage returns the declared package of a complete example.
+func snippetPackage(code string) string {
+	f, err := parser.ParseFile(token.NewFileSet(), "", code, parser.PackageClauseOnly)
+	if err != nil {
+		return ""
+	}
+	return f.Name.Name
+}
+
 // goSnippets assembles Go examples from fenced blocks and applies any function
 // replacements.
 func goSnippets(t *testing.T) []snippet {
@@ -229,12 +238,11 @@ func goSnippets(t *testing.T) []snippet {
 				cur = &snippet{file: file, line: n + 1, fails: flags["fails"]}
 				waiting = -1
 			case cur != nil && line == "```":
-				first, _, _ := strings.Cut(cur.code, "\n")
-				pkg, complete := strings.CutPrefix(first, "package ")
+				pkg := snippetPackage(cur.code)
 				switch {
 				case flags["skip"]:
 					cur = nil
-				case complete:
+				case pkg != "":
 					cur.pkg = pkg
 					base = cur
 				case flags["replaces"]:
@@ -494,5 +502,13 @@ func TestReplaceDuplicate(t *testing.T) {
 	const base = "package p\nfunc (*One[A]) Read() { first() }"
 	if _, err := replaceFuncs(base, "func (One[B]) Read() {}\nfunc (*One[C]) Read() {}"); err == nil {
 		t.Fatal("replaced the same declaration twice")
+	}
+}
+
+func TestSnippetPackage(t *testing.T) {
+	for code, want := range map[string]string{"package queue // example": "queue", "package\tqueue  ": "queue", "\npackage queue": "queue", "q := 1": ""} {
+		if got := snippetPackage(code); got != want {
+			t.Errorf("%q: got %q, want %q", code, got, want)
+		}
 	}
 }
