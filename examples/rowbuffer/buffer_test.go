@@ -17,9 +17,7 @@ func TestNative(t *testing.T) {
 	for _, name := range []string{"complete", "cancelled", "timeout"} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				var b Buffer
-				b.ready.L = &b.mu
-				b.space.L = &b.mu
+				b := NewBuffer()
 				var wg sync.WaitGroup
 				wg.Go(b.Write)
 				wg.Go(b.Read)

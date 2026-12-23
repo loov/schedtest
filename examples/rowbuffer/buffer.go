@@ -9,7 +9,8 @@ const (
 )
 
 // Buffer assembles rows in a two-slot ring. Each writer owns one column and
-// readers share a cursor, so the third row reuses the first slot.
+// readers share a cursor, so the third row reuses the first slot. Create
+// one with NewBuffer.
 type Buffer struct {
 	mu            sync.Mutex
 	ready, space  sync.Cond
@@ -99,4 +100,12 @@ func (b *Buffer) Timeout() {
 		b.reason = "timeout"
 		b.stop()
 	}
+}
+
+// NewBuffer returns an empty buffer ready for readers and writers.
+func NewBuffer() *Buffer {
+	b := new(Buffer)
+	b.ready.L = &b.mu
+	b.space.L = &b.mu
+	return b
 }
