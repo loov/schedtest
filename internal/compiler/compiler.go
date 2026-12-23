@@ -309,9 +309,10 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		s.describe(file)
 	}
 	if o.rewritten != nil {
+		reach := s.nativeReach()
 		for i, f := range s.files {
 			if strings.HasSuffix(inputs[i].name, "_test.go") && nativeFile(f) {
-				o.rewritten[inputs[i].name] = s.nativeCalls(f, inputs[i].data)
+				o.rewritten[inputs[i].name] = reach.nativeCalls(f, inputs[i].data)
 			}
 		}
 		return nil, nil

@@ -18,7 +18,8 @@ func nativeFile(file *ast.File) bool {
 // nativeCalls replaces just the callee and opening parenthesis. The receiver
 // and arguments still run once in order before the gate. Preserving line
 // numbers lets schedtest.Check find inline scenarios.
-func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
+func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
+	s, prefix := reach.source, reach.prefix
 	imports := map[string]*types.PkgName{}
 	for _, spec := range file.Imports {
 		obj := s.info.Implicits[spec]
@@ -29,22 +30,8 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 			imports[name.Imported().Path()] = name
 		}
 	}
-	// One prefix for the whole file keeps wrapper names clear of every
-	// identifier in the package.
-	prefix := "_sched"
-	for collision := true; collision; {
-		collision = false
-		for id := range s.info.Defs {
-			if strings.HasPrefix(id.Name, prefix) {
-				collision = true
-				prefix += "_"
-				break
-			}
-		}
-	}
 	var out bytes.Buffer
 	offset := 0
-	reach := s.nativeReach()
 	stepped := map[*ast.Ident]bool{} // methods of the calls that walk rewrote
 	// walk rewrites native calls made directly by an actor literal. Calls in
 	// nested literals or go statements would run on another goroutine or
@@ -72,8 +59,11 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
 				}
 			case *ast.CallExpr:
+				if actor == nil {
+					break
+				}
 				method := reach.nativeMethod(n)
-				if actor == nil || method == nil {
+				if method == nil {
 					break
 				}
 				if nested {

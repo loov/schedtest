@@ -15,8 +15,10 @@ import (
 // packages or calls that they make through reflection.
 type nativeReach struct {
 	*source
-	declared []*types.Func   // methods of the package in source order
-	values   []functionValue // functions that a variable can hold
+	prefix      string
+	foreignVars map[*types.Var]bool
+	declared    []*types.Func   // methods of the package in source order
+	values      []functionValue // functions that a variable can hold
 }
 
 // syncOp describes what an operation can do to other goroutines.
@@ -45,7 +47,20 @@ type functionValue struct {
 // nativeReach collects the native methods and function values of the
 // package.
 func (s *source) nativeReach() *nativeReach {
-	r := &nativeReach{source: s}
+	// One prefix for the whole package keeps wrapper names clear of every
+	// identifier in the package.
+	prefix := "_sched"
+	for collision := true; collision; {
+		collision = false
+		for id := range s.info.Defs {
+			if strings.HasPrefix(id.Name, prefix) {
+				collision = true
+				prefix += "_"
+				break
+			}
+		}
+	}
+	r := &nativeReach{source: s, prefix: prefix, foreignVars: make(map[*types.Var]bool)}
 	for fn := range s.functions {
 		if fn.Signature().Recv() != nil {
 			r.declared = append(r.declared, fn)
@@ -490,6 +505,9 @@ func (r *nativeReach) foreign(v *types.Var) bool {
 	if v.IsField() || v.Parent() == r.pkg.Scope() {
 		return false
 	}
+	if foreign, ok := r.foreignVars[v]; ok {
+		return foreign
+	}
 	writes, other := 0, 0
 	r.inspect(func(n ast.Node, _ []ast.Node) {
 		names := func(x ast.Expr) bool {
@@ -532,7 +550,9 @@ func (r *nativeReach) foreign(v *types.Var) bool {
 			}
 		}
 	})
-	return writes > 0 && other == 0
+	foreign := writes > 0 && other == 0
+	r.foreignVars[v] = foreign
+	return foreign
 }
 
 // sameArity compares only the number of parameters and results, because a
