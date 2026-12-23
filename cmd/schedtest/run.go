@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"errors"
@@ -271,7 +272,11 @@ func summarize(ctx context.Context, messages io.Writer, binary, profile string) 
 // finish prints the failures of a run and saves the one that replay asks
 // for, or the first when exploring. result is the error of go test. lost
 // tells that records are missing.
-func finish(messages io.Writer, records []command.Record, replay *command.Record, out string, result error, lost bool) error {
+func finish(messages io.Writer, records []command.Record, replay *command.Record, out string, result error, lost bool) (err error) {
+	// Keep saving the primary record even if the summary cannot be
+	// written. Flush reports the first write error too.
+	w := bufio.NewWriter(messages)
+	defer func() { err = errors.Join(err, w.Flush()) }()
 	chosen := -1
 	for i, f := range records {
 		if replay == nil || f.Test == replay.Test && f.Package == replay.Package &&
@@ -284,7 +289,7 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 		if i != chosen {
 			// The schedule of the initial state is [], which a shell expands.
 			schedule := strings.ReplaceAll(f.Schedule, "[]", "'[]'")
-			fmt.Fprintf(messages, "Also failed: %s %s -schedtest.replay=%s\n", f.Package, f.Test, schedule)
+			fmt.Fprintf(w, "Also failed: %s %s -schedtest.replay=%s\n", f.Package, f.Test, schedule)
 		}
 	}
 	if chosen < 0 {
@@ -301,10 +306,10 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 		if err := f.Save(out); err != nil {
 			return err
 		}
-		fmt.Fprintln(messages, "Saved", out)
+		fmt.Fprintln(w, "Saved", out)
 	}
 	if replay != nil {
-		fmt.Fprintln(messages, "Reproduced", f.Test, f.Schedule)
+		fmt.Fprintln(w, "Reproduced", f.Test, f.Schedule)
 	}
 	return result
 }

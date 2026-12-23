@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -224,5 +225,23 @@ func TestMissingOutputDirectory(t *testing.T) {
 		if err := checkRun("profile", ".", c, nil); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("%+v: %v", c, err)
 		}
+	}
+}
+
+// TestFinishOutput checks that an output failure still leaves the primary
+// schedule on disk and reports both errors.
+func TestFinishOutput(t *testing.T) {
+	t.Chdir(t.TempDir())
+	read, write := io.Pipe()
+	read.Close()
+	defer write.Close()
+	runErr := errors.New("test failed")
+	f := command.Record{Test: "TestA", Schedule: "0", Cause: "x"}
+	err := finish(write, []command.Record{f, {Test: "TestB"}}, &f, "saved.json", runErr, false)
+	if !errors.Is(err, io.ErrClosedPipe) || !errors.Is(err, runErr) {
+		t.Errorf("got %v", err)
+	}
+	if got := load(t, "saved.json"); got != f {
+		t.Fatal(got)
 	}
 }
