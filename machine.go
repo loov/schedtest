@@ -158,6 +158,8 @@ type traversal[S comparable] struct {
 // an error before the search starts.
 //
 // Stats.States counts distinct states reached by a transition. The
+// last actor is part of the key under a preemption bound. A single
+// schedule skips the visited table and reports zero states. The
 // initial state counts only if a step returns to it, and the search then
 // expands it a second time. ReductionDPOR instead counts the states it
 // expanded other than the initial state. When a reduction turns out to

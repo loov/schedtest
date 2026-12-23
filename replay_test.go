@@ -463,3 +463,10 @@ func TestReplayNewResponsePastLimit(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestValueReplayStats(t *testing.T) {
+	st, err := twoWriters().Explore(Options{Schedule: "0,0,1,1"})
+	if err != nil || !st.Replayed || st.Steps != 4 || st.States != 0 {
+		t.Fatal(st, err)
+	}
+}

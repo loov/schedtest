@@ -112,8 +112,12 @@ func (o *Options) defaults() {
 // Stats counts work across all paths, including steps repeated during replay.
 type Stats struct {
 	Runs, Steps int
-	States      int  // distinct states reached, also counted under Exhaustive
-	Complete    bool // false for a limited, failed or single-schedule run
+	// States counts distinct states reached, including under Exhaustive.
+	// Value replay keeps no visited table and reports zero. A preemption
+	// bound adds the last actor to the value search key. Native searches
+	// count snapshots alone, including during replay with Run.State.
+	States   int
+	Complete bool // false for a limited, failed or single-schedule run
 	// BoundComplete means every path within the requested preemption
 	// bound was checked. Complete can still be false if the bound cut paths.
 	BoundComplete bool
