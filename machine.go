@@ -160,8 +160,8 @@ type traversal[S comparable] struct {
 // expands it a second time. ReductionDPOR instead counts the states it
 // expanded other than the initial state. When a reduction turns out to
 // depend on mutable entry state, misses a coverage goal or merges states
-// that differ, Explore repeats the search without it. Trace and OnCover then
-// see both attempts.
+// that differ, Explore repeats the search without it. Trace can see both
+// attempts. Only the final search reports witnesses to OnCover.
 func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	opts.defaults()
 	if opts.Auto {
