@@ -213,8 +213,9 @@ shows where each actor took and released the lock.
 keeping the same violation. It removes actors, calls and input
 alternatives. Supply smaller valid configurations and inputs to reduce
 capacities, initial contents or payloads. Each trial starts a fresh
-search with the given options. Use small bounds if a successful trial
-would be expensive. The trials ignore `-schedtest.replay`, so a test that
+search with the given options. If the initial search stops early without
+a failure, Minimize returns the original case and an error. Completing
+all paths within a requested preemption bound counts as success. The trials ignore `-schedtest.replay`, so a test that
 minimizes a case and then searches the reduced one replays only that
 last search.
 

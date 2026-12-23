@@ -22,6 +22,8 @@ type Shrink[Config, Input comparable] struct {
 // failure that Failure.Matches can compare.
 // It returns a case and the error from that case, including the reduced
 // schedule. The input is left intact. A successful search returns c and nil.
+// If the initial search stops before completing the requested scope,
+// Minimize returns c and an error. A complete preemption bound suffices.
 // The trials ignore -schedtest.replay, which holds a schedule for one case. A
 // later search of the reduced case replays it.
 func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input], opts schedtest.Options, shrink Shrink[Config, Input]) (Case[Config, Input], error) {
@@ -34,7 +36,10 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 			return err
 		}
 		return command.SearchFresh(func() error {
-			_, err := m.Explore(opts)
+			stats, err := m.Explore(opts)
+			if err == nil && !stats.Complete && !stats.BoundComplete {
+				return fmt.Errorf("linear: search incomplete after %d runs", stats.Runs)
+			}
 			return err
 		})
 	}
