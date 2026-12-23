@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"bytes"
+	"go/types"
 	"strings"
 	"testing"
 )
@@ -63,5 +64,35 @@ func TestAllocationBounds(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("%s: got %v, want %q", tc.alloc, err, tc.want)
 		}
+	}
+}
+
+// countedType tracks visits to a shared subtype without timing the compiler.
+type countedType struct {
+	types.Type
+	visits int
+}
+
+func (t *countedType) Underlying() types.Type {
+	t.visits++
+	return t.Type.Underlying()
+}
+
+func TestRepeatedFields(t *testing.T) {
+	leaf := &countedType{Type: types.NewStruct(nil, nil)}
+	var tree types.Type = leaf
+	for range 10 {
+		tree = types.NewStruct([]*types.Var{
+			types.NewField(0, nil, "A", tree, false),
+			types.NewField(0, nil, "B", tree, false),
+		}, nil)
+	}
+	s := new(source)
+	s.useLayout(tree)
+	if !sharedType(tree) || holds(tree, types.NewStruct(nil, nil)) || !holds(tree, leaf.Type.(*types.Struct)) {
+		t.Fatal("wrong repeated field classification")
+	}
+	if leaf.visits > 6 {
+		t.Fatalf("visited the same leaf %d times", leaf.visits)
 	}
 }

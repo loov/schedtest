@@ -27,21 +27,52 @@ type operand struct {
 	x, y *operand
 }
 
-// sharedType reports whether a value can be copied into shared state field by
-// field.
-func sharedType(t types.Type) bool {
-	switch u := t.Underlying().(type) {
-	case *types.Array:
-		return sharedType(u.Elem())
-	case *types.Struct:
-		for f := range u.Fields() {
-			if f.Embedded() || f.Name() == "_" || !sharedType(f.Type()) {
-				return false
+// walkValue visits each type stored by value once. A repeated pair of
+// fields at each level would otherwise expand a small layout exponentially.
+// Returning false stops the walk.
+func walkValue(t types.Type, visit func(types.Type) bool) bool {
+	seen := map[types.Type]bool{}
+	var walk func(types.Type) bool
+	walk = func(t types.Type) bool {
+		if seen[t] {
+			return true
+		}
+		seen[t] = true
+		if !visit(t) {
+			return false
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Array:
+			return walk(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if !walk(f.Type()) {
+					return false
+				}
 			}
 		}
 		return true
 	}
-	return basicValue(t)
+	return walk(t)
+}
+
+// sharedType reports whether a value can be copied into shared state field by
+// field.
+func sharedType(t types.Type) bool {
+	return walkValue(t, func(t types.Type) bool {
+		switch u := t.Underlying().(type) {
+		case *types.Array:
+			return true
+		case *types.Struct:
+			for f := range u.Fields() {
+				if f.Embedded() || f.Name() == "_" {
+					return false
+				}
+			}
+			return true
+		}
+		return basicValue(t)
+	})
 }
 
 // expr binds an expression to the current helper's locals and the actor's

@@ -399,20 +399,7 @@ func (p *source) sameVar(x, y ast.Expr) bool {
 
 // holds reports whether a value of type t contains one of st.
 func holds(t types.Type, st *types.Struct) bool {
-	switch u := t.Underlying().(type) {
-	case *types.Struct:
-		if u == st {
-			return true
-		}
-		for f := range u.Fields() {
-			if holds(f.Type(), st) {
-				return true
-			}
-		}
-	case *types.Array:
-		return holds(u.Elem(), st)
-	}
-	return false
+	return !walkValue(t, func(t types.Type) bool { return t.Underlying() != st })
 }
 
 // copiesElements reports whether append or copy can move a world in

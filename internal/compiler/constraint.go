@@ -203,15 +203,10 @@ func (s *source) useType(t types.Type) {
 // useLayout is useType for a type whose fields and elements the output
 // copies as well.
 func (s *source) useLayout(t types.Type) {
-	s.useType(t)
-	switch u := t.Underlying().(type) {
-	case *types.Array:
-		s.useLayout(u.Elem())
-	case *types.Struct:
-		for f := range u.Fields() {
-			s.useLayout(f.Type())
-		}
-	}
+	walkValue(t, func(t types.Type) bool {
+		s.useType(t)
+		return true
+	})
 }
 
 // declaration returns the part of the source that declares a constant or
