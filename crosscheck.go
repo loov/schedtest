@@ -70,6 +70,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 	fullName := runtime.FuncForPC(reflect.ValueOf(scenario).Pointer()).Name()
 	name := fullName[strings.LastIndexByte(fullName, '/')+1:]
 	// A case can implement GoString, and the caller can reuse a pointer.
+	var cacheKey any
 	var config bytes.Buffer
 	value := reflect.Indirect(reflect.ValueOf(input))
 	if !linear && len(cfg.Overlay) == 0 && (!value.IsValid() || value.Comparable()) && gob.NewEncoder(&config).Encode(cfg) == nil {
@@ -81,9 +82,10 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		if value.IsValid() {
 			key.input = value.Interface()
 		}
-		if _, seen := crossSeen.LoadOrStore(key, true); seen {
+		if _, seen := crossSeen.Load(key); seen {
 			return nil
 		}
+		cacheKey = key
 	}
 	var results [2]struct {
 		fail     error
@@ -116,6 +118,9 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		}
 	}
 	if len(wrong) == 0 {
+		if cacheKey != nil {
+			crossSeen.Store(cacheKey, true)
+		}
 		return nil
 	}
 	return fmt.Errorf("crosscheck %s: %w", name, errors.Join(wrong...))
