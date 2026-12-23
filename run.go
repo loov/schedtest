@@ -60,6 +60,8 @@ type Run struct {
 	scratch  *State
 	failure  error
 
+	transition func() error // evaluated after Check, like Machine.CheckTransition
+
 	// predicates holds the Scenario.Predicate names seen during setup.
 	predicates map[string]bool
 }
@@ -276,6 +278,11 @@ func (r *Run) advance(c Choice) error {
 			r.scratch.profile.Checks++
 		}
 		if err := r.Check(); err != nil {
+			return err
+		}
+	}
+	if r.transition != nil {
+		if err := r.transition(); err != nil {
 			return err
 		}
 	}

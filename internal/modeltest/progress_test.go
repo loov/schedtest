@@ -323,3 +323,31 @@ func TestTransitionAddress(t *testing.T) {
 		}
 	}
 }
+
+// Both checks fail at the same step. The invariant takes precedence
+// regardless of where setup registered the transition.
+func TestTransitionOrder(t *testing.T) {
+	for _, first := range []bool{false, true} {
+		m, err := schedtest.CompileCase(first, func(s *schedtest.Scenario, first bool) {
+			transition := func() {
+				schedtest.Transition(s, func() int { return 0 }, func(int, int) bool { return false })
+			}
+			if first {
+				transition()
+			}
+			s.Invariant(func() bool { return false })
+			if !first {
+				transition()
+			}
+			s.Go("step", func(*schedtest.Actor) {})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, failure)
+		if err != nil || !r.Reproduced {
+			t.Errorf("transition first %t: model %v, native %v, replay %v", first, failure, r.Native, err)
+		}
+	}
+}

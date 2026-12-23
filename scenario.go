@@ -214,14 +214,14 @@ func Transition[T comparable](s *Scenario, observe func() T, valid func(before, 
 	}
 	_, file, line, _ := runtime.Caller(1)
 	var before T
-	prevBefore, prevCheck := s.Before, s.Check
+	prevBefore, prevCheck := s.Before, s.transition
 	s.Before = func(c Choice) {
 		if prevBefore != nil {
 			prevBefore(c)
 		}
 		before = observe()
 	}
-	s.Check = func() error {
+	s.transition = func() error {
 		if prevCheck != nil {
 			if err := prevCheck(); err != nil {
 				return err
