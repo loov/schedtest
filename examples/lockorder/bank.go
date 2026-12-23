@@ -59,8 +59,8 @@ func (b *Bank) Transfer(from, to *Account, amount int) {
 	b.mu.Unlock()
 }
 
-// Total sums the balances. It holds every account lock while it adds,
-// so no transfer can move money between two accounts it already read.
+// Total sums the balances as they stood when it acquired the last
+// account lock. It releases each lock after reading that balance.
 func (b *Bank) Total() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
