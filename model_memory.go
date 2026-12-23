@@ -50,7 +50,7 @@ func (s *image) discardWrites() {
 // intern assigns equal pages the same ID so their parents can share them.
 func (p *program) intern(data page) int64 {
 	t := &p.pages
-	if t.count >= len(t.slots)/4*3 {
+	if len(t.slots) == 0 {
 		t.grow()
 	}
 	hash := uint32(maphash.Comparable(pageSeed, data)) | 1
@@ -60,6 +60,10 @@ func (p *program) intern(data page) int64 {
 		if t.slots[i].hash == hash && *p.blocks.at(int64(t.slots[i].id)) == data {
 			return int64(t.slots[i].id)
 		}
+	}
+	if t.count >= len(t.slots)/4*3 {
+		t.grow()
+		i = t.empty(hash)
 	}
 	id := p.blocks.len()
 	if uint64(id) > math.MaxUint32 {
@@ -89,17 +93,21 @@ type pageSlot struct {
 func (t *pageIndex) grow() {
 	old := t.slots
 	t.slots = make([]pageSlot, max(16, 2*len(old)))
-	mask := len(t.slots) - 1
 	for _, slot := range old {
-		if slot.hash == 0 {
-			continue
+		if slot.hash != 0 {
+			t.slots[t.empty(slot.hash)] = slot
 		}
-		i := int(slot.hash) & mask
-		for t.slots[i].hash != 0 {
-			i = (i + 1) & mask
-		}
-		t.slots[i] = slot
 	}
+}
+
+// empty returns the insertion slot for a page known to be absent.
+func (t *pageIndex) empty(hash uint32) int {
+	mask := len(t.slots) - 1
+	i := int(hash) & mask
+	for t.slots[i].hash != 0 {
+		i = (i + 1) & mask
+	}
+	return i
 }
 
 // pageAt resolves a word address to its page, preferring uncommitted changes.

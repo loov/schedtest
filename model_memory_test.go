@@ -521,3 +521,17 @@ func TestPageStorage(t *testing.T) {
 		t.Fatalf("reference heap has %d interned pages", n)
 	}
 }
+
+// TestPageDuplicate checks that a hit at the growth threshold leaves the
+// table alone.
+func TestPageDuplicate(t *testing.T) {
+	var p program
+	p.intern(page{})
+	n := len(p.pages.slots)
+	for p.pages.count < n*3/4 {
+		p.intern(page{int64(p.pages.count)})
+	}
+	if id := p.intern(page{}); id != 0 || len(p.pages.slots) != n {
+		t.Fatal(id, n, len(p.pages.slots))
+	}
+}
