@@ -377,6 +377,29 @@ func holds(t types.Type, st *types.Struct) bool {
 	return false
 }
 
+// copiesElements reports whether append or copy can move a world in
+// the destination slice. A type parameter gets its element type from
+// the slice terms in its constraint.
+func copiesElements(t types.Type, st *types.Struct) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Slice:
+		return holds(u.Elem(), st)
+	case *types.Interface:
+		for e := range u.EmbeddedTypes() {
+			if copiesElements(e, st) {
+				return true
+			}
+		}
+	case *types.Union:
+		for term := range u.Terms() {
+			if copiesElements(term.Type(), st) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // copies returns a place in the package that may copy a value holding st,
 // or nil. The copy keeps the functions and lockers of the original, while a
 // plan has only one world. A new value, from a literal or a call, may go
@@ -411,11 +434,7 @@ func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
 	case *ast.CallExpr:
 		if p.builtin(n, "append") || p.builtin(n, "copy") {
 			t := p.info.TypeOf(n.Args[0])
-			if t == nil {
-				return false
-			}
-			s, ok := t.Underlying().(*types.Slice)
-			return ok && holds(s.Elem(), st)
+			return t != nil && copiesElements(t, st)
 		}
 		if p.info.Types[n.Fun].IsType() && len(n.Args) == 1 {
 			// Another struct with the same fields has other objects for them.
