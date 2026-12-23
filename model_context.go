@@ -18,6 +18,7 @@ const (
 	ctxCause
 	ctxTimeoutCause
 	ctxTimer
+	ctxObserved
 	ctxWords
 )
 
@@ -159,6 +160,7 @@ func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 	timer := due != 0
 	parent = v.cancelSource(parent)
 	if parent > 0 {
+		v.contextDone(parent) // propagation observes the parent channel
 		if d := v.Load(parent + ctxDeadline); d != 0 && (due == 0 || d < due) {
 			due = d
 			timer = false
@@ -216,7 +218,11 @@ func (s *image) cancelContexts(cancel, cause int64) {
 			s.startCallbacks(a)
 			v.Store(a+ctxCause, reason)
 			v.Store(a+ctxErr, err)
-			v.Store(s.load(a+ctxDone)+1, 1)
+			if s.load(a+ctxObserved) == 0 {
+				v.Store(a+ctxDone, s.closedDone)
+			} else {
+				v.Store(s.load(a+ctxDone)+1, 1)
+			}
 			// A canceled context no longer needs clock or parent
 			// notifications. Its callers can still hold it or Done.
 			v.Store(link, s.load(a+ctxNext))
@@ -238,6 +244,16 @@ func (v *Executor) contextErr(addr int64) int64 {
 	return err
 }
 
+// contextDone records when a program first observes a live Done channel.
+// A read-only check can inspect the channel without changing the state.
+func (v *Executor) contextDone(a int64) int64 {
+	done := v.Load(a + ctxDone)
+	if done != 0 && done != v.closedDone && v.mode != inInvariant && v.mode != inContract && v.Load(a+ctxObserved) == 0 {
+		v.Store(a+ctxObserved, 1)
+	}
+	return done
+}
+
 // contextMethod reads a modeled context property by method name.
 func (v *Executor) contextMethod(a int64, name string) int64 {
 	if a == 0 {
@@ -251,7 +267,7 @@ func (v *Executor) contextMethod(a int64, name string) int64 {
 		}
 	case "Done":
 		if a > 0 {
-			return v.Load(a + ctxDone)
+			return v.contextDone(a)
 		}
 	case "Err":
 		if a > 0 {

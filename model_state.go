@@ -30,6 +30,7 @@ type program struct {
 	boundBlocks   int
 	historyAddr   int64
 	contextRoot   int64
+	closedDone    int64 // shared channel for contexts canceled before Done
 	indexed       *lanes
 	reference     bool
 	retained      int64
@@ -615,6 +616,10 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	p.holders = p.holders || p.directivesLock()
 	setup := Executor{image: s, t: new(thread), mode: inSetup}
+	if a.contexts {
+		p.closedDone = setup.channel(0, nil)
+		setup.Store(p.closedDone+1, 1)
+	}
 	setup.initGlobals()
 	var args []int64
 	for _, free := range root.FreeVars {

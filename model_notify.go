@@ -96,6 +96,9 @@ func (v *Executor) afterContext(ctx, fn int64) int64 {
 		panic(nilDereference)
 	}
 	ctx = v.cancelSource(ctx)
+	if ctx > 0 {
+		v.contextDone(ctx)
+	}
 	v.timers = append(v.timers, timer{ctx: ctx, callback: cmp.Or(fn, nilFunc)})
 	stop := v.pack(stopCallback, int64(len(v.timers)-1))
 	if ctx > 0 && v.Load(ctx+ctxErr) != 0 {
