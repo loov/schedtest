@@ -219,6 +219,9 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			a := Access{Unknown: true}
 			if c.Actor >= 0 {
 				a = ops.Access(s, id)
+				if !a.Unknown && !a.Probe && a.Write>>fields != 0 {
+					return false, x.planBug("write mask %#x exceeds %d world parts", a.Write, fields)
+				}
 			}
 			var before *S
 			if x.opts.Audit {
