@@ -42,17 +42,24 @@ func spawns(fn *types.Func) bool {
 type funcs struct {
 	*Rewriter
 	// values holds what the declaration stores in a variable or field.
-	values map[token.Pos][]ast.Expr
-	bodies map[token.Pos]*ast.BlockStmt // local functions and methods not visited yet
-	inside map[token.Pos]bool           // variables that unlockCalls looks into
+	values  map[token.Pos][]ast.Expr
+	decls   map[token.Pos]*ast.FuncDecl // local functions and methods
+	visited map[token.Pos]bool          // declarations already checked for calls
+	inside  map[token.Pos]bool          // variables that unlockCalls looks into
 }
 
 func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
-	f := &funcs{c, map[token.Pos][]ast.Expr{}, map[token.Pos]*ast.BlockStmt{}, map[token.Pos]bool{}}
+	f := &funcs{
+		Rewriter: c,
+		values:   map[token.Pos][]ast.Expr{},
+		decls:    map[token.Pos]*ast.FuncDecl{},
+		visited:  map[token.Pos]bool{},
+		inside:   map[token.Pos]bool{},
+	}
 	for _, file := range c.files {
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != body {
-				f.bodies[fn.Name.Pos()] = fn.Body
+				f.decls[fn.Name.Pos()] = fn
 			}
 		}
 	}
@@ -146,22 +153,23 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 // run passes to yield the unlock calls that x makes when something calls it,
 // or calls a function that it holds.
 func (f *funcs) run(x ast.Expr, yield func(sel *ast.SelectorExpr)) {
+	f.follow(x, false, yield)
+}
+
+// follow also checks the returned functions when the caller uses the
+// result as a function. Merely storing an unlock must leave the lock held.
+func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr)) {
 	switch x := ast.Unparen(x).(type) {
 	case *ast.FuncLit:
 		f.unlockCalls(x.Body, yield)
-		ast.Inspect(x.Body, func(n ast.Node) bool {
-			if ret, ok := n.(*ast.ReturnStmt); ok {
-				for _, result := range ret.Results {
-					f.run(result, yield)
-				}
-			}
-			_, lit := n.(*ast.FuncLit)
-			return !lit
-		})
+		if result {
+			f.results(x.Type, x.Body, yield)
+		}
 	case *ast.CallExpr:
 		// The function in the result can come from anywhere in the call.
 		if holdsFunc(f.info.TypeOf(x)) {
-			for _, part := range append([]ast.Expr{x.Fun}, x.Args...) {
+			f.follow(x.Fun, true, yield)
+			for _, part := range x.Args {
 				f.run(part, yield)
 			}
 		}
@@ -170,37 +178,63 @@ func (f *funcs) run(x ast.Expr, yield func(sel *ast.SelectorExpr)) {
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
 				elt = kv.Value
 			}
-			f.run(elt, yield)
+			f.follow(elt, result, yield)
 		}
 	case *ast.UnaryExpr:
-		f.run(x.X, yield)
+		f.follow(x.X, result, yield)
 	case *ast.IndexExpr:
-		f.run(x.X, yield)
+		f.follow(x.X, result, yield)
 	case *ast.IndexListExpr:
-		f.run(x.X, yield)
+		f.follow(x.X, result, yield)
 	case *ast.SliceExpr:
-		f.run(x.X, yield)
+		f.follow(x.X, result, yield)
 	case *ast.TypeAssertExpr:
-		f.run(x.X, yield)
+		f.follow(x.X, result, yield)
 	case *ast.SelectorExpr, *ast.Ident, *ast.StarExpr:
 		if sel, ok := x.(*ast.SelectorExpr); ok && f.unlocks(sel) {
 			yield(sel)
 			return
 		}
 		if v := f.variable(x); !f.inside[v] {
-			// Remove the declaration before descending through recursive calls.
-			if body := f.bodies[v]; body != nil {
-				delete(f.bodies, v)
-				f.bind(body)
-				f.unlockCalls(body, yield)
-			}
 			f.inside[v] = true
+			if fn := f.decls[v]; fn != nil && fn.Body != nil {
+				if !f.visited[v] {
+					f.visited[v] = true
+					f.bind(fn.Body)
+					f.unlockCalls(fn.Body, yield)
+				}
+				if result {
+					f.results(fn.Type, fn.Body, yield)
+				}
+			}
 			for _, value := range f.values[v] {
-				f.run(value, yield)
+				f.follow(value, result, yield)
 			}
 			delete(f.inside, v)
 		}
 	}
+}
+
+// results follows explicit returns and named results of bare returns.
+func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, yield func(sel *ast.SelectorExpr)) {
+	ast.Inspect(body, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			for _, x := range n.Results {
+				f.run(x, yield)
+			}
+			if len(n.Results) == 0 && typ.Results != nil {
+				for _, field := range typ.Results.List {
+					for _, id := range field.Names {
+						f.run(id, yield)
+					}
+				}
+			}
+		}
+		return true
+	})
 }
 
 // holdsFunc reports whether t is a function, a list of them, or several
