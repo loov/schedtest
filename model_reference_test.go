@@ -28,7 +28,7 @@ func TestDifferenceWords(t *testing.T) {
 		{types.NewPointer(types.Typ[types.Int]), false},
 	} {
 		word := func(x int64) *image {
-			return &image{program: &program{fixed: 1}, flat: []int64{0, x}, objects: []object{{1, 1, tt.typ}}}
+			return &image{program: &program{fixed: []object{{1, 1, tt.typ}}}, flat: []int64{0, x}}
 		}
 		if diff := word(1).difference(word(2)); (diff != "") != tt.compare {
 			t.Errorf("%s: %q", tt.typ, diff)

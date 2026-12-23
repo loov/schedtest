@@ -178,11 +178,11 @@ func (s *image) replaced(e *Event) {
 		if addr >= s.fixedEnd || x == y || !s.onlyMoved(addr, x, y) || len(s.scratchWords) > 0 && s.scratchWords[addr] != 0 {
 			continue
 		}
-		i := s.objectAt(addr)
-		if i < 0 {
+		obj := s.objectAt(addr)
+		if obj == nil {
 			continue // the list of contexts
 		}
-		name, t := s.word(s.objects[i], addr-s.objects[i].base)
+		name, t := s.word(*obj, addr-obj.base)
 		if !slices.ContainsFunc(e.Changes, func(c Change) bool { return c.Field == name }) {
 			e.Changes = append(e.Changes, Change{Field: name, Before: s.display(t, x), After: s.display(t, y)})
 		}
@@ -199,7 +199,7 @@ func (p *program) changes(before, after ModelState) []Change {
 	if a.now != b.now {
 		diff = append(diff, Change{Field: "clock", Before: fmt.Sprint(a.now), After: fmt.Sprint(b.now)})
 	}
-	for _, obj := range a.objects[:p.fixed] {
+	for _, obj := range p.fixed {
 		for i := range obj.size {
 			addr := obj.base + i
 			x, y := a.load(addr), b.load(addr)

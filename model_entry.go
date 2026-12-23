@@ -35,7 +35,7 @@ func (p *program) entryPlan(root *image) ([]Choice, func(ModelState) bool) {
 		n.advanceWith(c, w)
 		n.discardWrites()
 		if a.Write != 0 || a.Read&clockBit != 0 || a.Unknown || a.Probe ||
-			w.record == nil || n.failure != "" || len(n.objects) != p.fixed || len(n.timers) != 0 {
+			w.record == nil || n.failure != "" || len(n.objects) != 0 || len(n.timers) != 0 {
 			continue
 		}
 		next := &n.actors[id]

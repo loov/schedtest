@@ -66,7 +66,7 @@ func (s *image) difference(other *image) string {
 			}
 		}
 	}
-	for _, obj := range s.objects[:s.fixed] {
+	for _, obj := range s.fixed {
 		// The history slot holds a runner-local tuple ID in an int.
 		if obj.base == s.historyAddr {
 			continue

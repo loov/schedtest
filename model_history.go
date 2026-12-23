@@ -79,9 +79,8 @@ func (h *history) enter(s *image, t *thread) {
 
 // resource names the object and field at addr for a synchronization trace.
 func (s *image) resource(addr int64) string {
-	if i := s.objectAt(addr); i >= 0 {
-		obj := s.objects[i]
-		name, _ := s.word(obj, addr-obj.base)
+	if obj := s.objectAt(addr); obj != nil {
+		name, _ := s.word(*obj, addr-obj.base)
 		return fmt.Sprintf("%s@%d", name, addr)
 	}
 	return fmt.Sprintf("heap[%d]", addr)

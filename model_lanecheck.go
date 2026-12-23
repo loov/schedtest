@@ -786,7 +786,7 @@ func (l *lanes) newRenaming(to []int) *renaming {
 			ok = ok && fixes(to, c.lanes)
 			set(c.addr, g.word(c.kind, c.typ, x))
 		}
-		for _, obj := range s.objects[s.fixed:] {
+		for _, obj := range s.objects {
 			if b, isBacking := obj.elem.(*backing); isBacking {
 				b.cells(obj.size, func(j int64, t types.Type) {
 					set(obj.base+j, g.word(g.wordKind(t), t, s.load(obj.base+j)))
@@ -976,9 +976,11 @@ func (n *image) relinkContexts(s *image, address visitor) {
 		setup++
 	}
 	slices.Sort(live[:setup])
-	for _, obj := range s.objects {
-		if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage {
-			n.store(obj.base+ctxNext, 0)
+	for _, objects := range [][]object{s.fixed, s.objects} {
+		for _, obj := range objects {
+			if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage {
+				n.store(obj.base+ctxNext, 0)
+			}
 		}
 	}
 	link := s.contextRoot

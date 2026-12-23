@@ -52,7 +52,7 @@ func (s *image) access(actor int) Access {
 	if count > 16 {
 		return Access{Unknown: true}
 	}
-	if len(s.objects) != s.fixed {
+	if len(s.objects) != 0 {
 		return Access{Probe: true}
 	}
 	for variant := range count {
@@ -63,7 +63,7 @@ func (s *image) access(actor int) Access {
 		if a.Unknown || n.failure != "" {
 			return Access{Unknown: true}
 		}
-		if len(n.objects) != s.fixed {
+		if len(n.objects) != 0 {
 			return Access{Probe: true}
 		}
 	}
@@ -227,7 +227,7 @@ func (p *program) reductions(m *Machine[ModelState]) {
 		// The address of an object that only an actor leads to depends on the
 		// actors before it. If shared memory leads to all objects, the saved
 		// states do not depend on the order of the actors.
-		private := len(s.objects) > s.fixed && !s.closed && s.failure == "" && s.flat == nil
+		private := len(s.objects) > 0 && !s.closed && s.failure == "" && s.flat == nil
 		if private {
 			defer func() {
 				canonical[state] = to

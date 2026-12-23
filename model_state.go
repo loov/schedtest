@@ -87,7 +87,7 @@ type program struct {
 	groups        []group
 	sources       map[string][]string
 	labels        map[int64]string
-	fixed         int
+	fixed         []object // setup descriptors shared by all layouts
 	fixedTimers   int
 	fixedEnd      int64
 	roots         []rootCell
@@ -150,7 +150,7 @@ type image struct {
 	root      int64
 	first     int64
 	writes    *pageWrites
-	objects   []object
+	objects   []object // allocations since setup, or all objects while setup runs
 	size      int64
 	actors    []thread
 	now       int64
@@ -651,7 +651,8 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if len(s.actors) == 0 {
 		panic("scenario registered no actors")
 	}
-	p.fixed = len(s.objects)
+	p.fixed, s.objects = slices.Clip(s.objects), nil
+	p.retained += bytesOf(p.fixed)
 	p.fixedTimers = len(s.timers)
 	p.fixedEnd = s.size
 	p.typeChecks = s.findTypeChecks(a.typeInvariants)
@@ -664,8 +665,6 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	if !p.reference {
 		p.actorCount = len(s.actors)
-		p.objectLayouts[0] = s.objects[:s.fixed:s.fixed]
-		p.retained += bytesOf(p.objectLayouts[0])
 	}
 	s.expire()
 	if s.failure != "" {

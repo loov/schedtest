@@ -402,7 +402,7 @@ func (s *image) sharedPins(id int64) laneSet {
 		pins |= c.lanes
 		g.word(c.kind, c.typ, x)
 	}
-	for _, obj := range s.objects[s.fixed:] {
+	for _, obj := range s.objects {
 		if b, ok := obj.elem.(*backing); ok {
 			b.cells(obj.size, func(j int64, t types.Type) {
 				// The list of all contexts is not part of the program.
@@ -489,7 +489,7 @@ func (s *image) findLaneRefs() string {
 	// The list of all contexts is not part of the program, and no step can
 	// read what another one left in a Scratch slice.
 	hidden := map[int64]bool{s.contextRoot: true}
-	for _, obj := range s.objects[:s.fixed] {
+	for _, obj := range s.fixed {
 		if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage {
 			hidden[obj.base+ctxNext] = true
 		}
@@ -560,9 +560,9 @@ func (l *lanes) column(addr int64) (int, int64) {
 // register refers to.
 func (s *image) setupRefs(c rootCell, x int64, visit func(int64)) {
 	s.visiting(func(addr, size int64) int64 {
-		if o := s.objectAt(addr); o >= 0 && o < s.fixed {
-			if _, ok := s.objects[o].elem.(*backing); ok {
-				addr, size = s.objects[o].base, s.objects[o].size
+		if o := s.objectAt(addr); o != nil && addr < s.fixedEnd {
+			if _, ok := o.elem.(*backing); ok {
+				addr, size = o.base, o.size
 			}
 			for at := addr; at < min(addr+size, s.fixedEnd); at++ {
 				visit(at)
@@ -670,7 +670,7 @@ func (l *lanes) findOwners(s *image, cells map[int64]rootCell, addrs []int64) {
 			last.cells = append(last.cells, cells[addr])
 			continue
 		}
-		obj := s.objects[s.objectAt(addr)]
+		obj := s.objectAt(addr)
 		typ := obj.elem
 		for {
 			a, ok := typ.Underlying().(*types.Array)

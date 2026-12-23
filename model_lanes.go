@@ -293,12 +293,12 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 	// Treat timers and the moving heap as shared. Only declared columns
 	// and actor continuations move with a lane. Object boundaries and
 	// types affect how the collector follows pointers on the next step.
-	if len(s.timers) > 0 || len(s.objects) > s.fixed {
+	if len(s.timers) > 0 || len(s.objects) > 0 {
 		shared = append(shared, int64(len(s.timers)))
 		for _, tm := range s.timers {
 			shared = append(shared, tm.callback, tm.due, tm.handle, tm.period, tm.ctx)
 		}
-		for _, obj := range s.objects[s.fixed:] {
+		for _, obj := range s.objects {
 			shared = append(shared, obj.size, s.layoutID(obj.elem))
 			for addr := obj.base; addr < obj.base+obj.size; addr++ {
 				shared = append(shared, s.load(addr))
@@ -625,7 +625,7 @@ func (p *program) walkFrom(root *image, seen *orbitSet, work *workspace, checked
 				work.conflict = true
 			}
 			if work.starts != nil && int(d) < l.n {
-				if work.record == nil || n.failure != "" || n.actors[c.Actor].mutex == 0 || n.actors[c.Actor].gate != "lock" || len(n.objects) != n.fixed || !slices.Equal(n.flat, prev.s.flat) {
+				if work.record == nil || n.failure != "" || n.actors[c.Actor].mutex == 0 || n.actors[c.Actor].gate != "lock" || len(n.objects) != 0 || !slices.Equal(n.flat, prev.s.flat) {
 					work.conflict = true
 				} else {
 					for _, addr := range work.record.touched {

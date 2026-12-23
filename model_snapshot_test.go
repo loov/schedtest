@@ -126,16 +126,16 @@ func TestSnapshotViews(t *testing.T) {
 		actorCount:    2,
 		actorIDs:      make(map[actorKey]uint32),
 		strings:       make(map[string]int64),
-		objectLayouts: map[int64][]object{0: {{base: 1, size: 2}}},
-		fixed:         1,
-		layouts:       make(map[types.Type]int64),
-		values:        [][]int64{nil},
-		tuples:        make(map[string]int64),
+		objectLayouts: map[int64][]object{},
+		fixed:         []object{{base: 1, size: 2}}, fixedEnd: 320,
+		layouts: make(map[types.Type]int64),
+		values:  [][]int64{nil},
+		tuples:  make(map[string]int64),
 	}
 	p.intern(page{})
 	p.str("")
 	state := &image{
-		program: p, objects: p.objectLayouts[0], size: 320, now: 1 << 40,
+		program: p, size: 320, now: 1 << 40,
 		actors: []thread{{frameID: 300, cond: 64, mutex: 18, join: 10}, {}},
 		timers: []timer{{callback: 700, due: 1 << 47, handle: 11, period: 518, ctx: 9}, {due: 1, handle: 20}},
 	}
@@ -155,9 +155,9 @@ func TestSnapshotViews(t *testing.T) {
 	third := next.freeze()
 	for _, id := range []ModelState{first, second, third, first, third, second, first} {
 		s := p.view(id)
-		objects, size := 1, int64(320)
+		objects, size := 0, int64(320)
 		if id == third {
-			objects, size = 2, 321
+			objects, size = 1, 321
 		}
 		if len(s.objects) != objects || s.size != size || s.load(1) != 13 || s.now != 1<<40 {
 			t.Fatal(id, "lost heap or clock")
@@ -208,14 +208,14 @@ func TestSavedLocals(t *testing.T) {
 func TestObjectBufferReuse(t *testing.T) {
 	fixed := []object{{1, 1, types.Typ[types.Int]}}
 	p := &program{
-		fixed: 1, fixedEnd: 2,
-		objectLayouts: map[int64][]object{0: fixed},
+		fixed: fixed, fixedEnd: 2,
+		objectLayouts: map[int64][]object{},
 		layouts:       make(map[types.Type]int64),
 		tuples:        make(map[string]int64),
 		values:        [][]int64{nil},
 	}
 	p.intern(page{})
-	root := &image{program: p, objects: fixed, size: 2}
+	root := &image{program: p, size: 2}
 	var w workspace
 	first := new(image)
 	w.fork(first, root)
@@ -223,24 +223,27 @@ func TestObjectBufferReuse(t *testing.T) {
 	v.allocate(3, types.Typ[types.Int])
 	first.failure = "keep allocation for diagnostics"
 	layout := first.collect()
+	if n := len(p.objectLayouts[layout]); n != 1 {
+		t.Errorf("kept %d objects for one dynamic allocation", n)
+	}
 
 	second := new(image)
 	w.fork(second, root)
 	v.image = second
 	v.allocate(2, types.Typ[types.Bool])
-	if second.collect() != 0 || !slices.Equal(second.objects, fixed) {
+	if second.collect() != 0 || len(second.objects) != 0 || !slices.Equal(second.fixed, fixed) {
 		t.Fatal("dead object retained")
 	}
 	if second.moved {
 		t.Fatal("dropping an object of the same step moved an address")
 	}
 	// The next step drops an object that an earlier one could have used.
-	second.objects = append(slices.Clip(fixed), object{2, 2, types.Typ[types.Bool]})
+	second.objects = []object{{2, 2, types.Typ[types.Bool]}}
 	second.size, second.stepBase, second.heapTouched = 4, 4, true
 	if second.collect(); !second.moved {
 		t.Fatal("dropped object not reported")
 	}
-	if first.objects[1].size != 3 || !slices.Equal(first.objects, p.objectLayouts[layout]) {
+	if first.objects[0].size != 3 || !slices.Equal(first.objects, p.objectLayouts[layout]) {
 		t.Fatal("workspace changed a saved allocation")
 	}
 }
@@ -363,5 +366,25 @@ func TestCompletedActors(t *testing.T) {
 	s.actors[5].frames = []frame{{}}
 	if err, ok := s.terminal().(Deadlock); !ok || err != 5 {
 		t.Fatalf("expected deadlock on actor 5, got %v", err)
+	}
+}
+
+// TestObjectAt checks interior addresses and gaps on both sides of the
+// boundary between setup and moving objects.
+func TestObjectAt(t *testing.T) {
+	s := &image{program: &program{fixedEnd: 12, fixed: []object{{base: 1, size: 2}, {base: 7, size: 4}}}, objects: []object{{base: 12, size: 3}, {base: 17, size: 1}}}
+	for addr := range int64(20) {
+		var want *object
+		for _, objects := range [][]object{s.fixed, s.objects} {
+			for i := range objects {
+				o := &objects[i]
+				if addr >= o.base && addr < o.base+o.size {
+					want = o
+				}
+			}
+		}
+		if got := s.objectAt(addr); got != want {
+			t.Fatalf("address %d found %v, want %v", addr, got, want)
+		}
 	}
 }

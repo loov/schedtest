@@ -105,7 +105,7 @@ func (g *collector) relocate(addr, words int64) int64 {
 	if g.recording {
 		g.refs = append(g.refs, heapRef{addr, words})
 	}
-	i := g.objectAt(addr)
+	i := objectIndex(g.objects, addr)
 	if i < 0 {
 		panic(limitation("internal error: invalid heap reference"))
 	}
@@ -571,17 +571,30 @@ func (g *collector) traceTimer(i int) {
 // reached returns the new address of a timer handle or channel, which both
 // point at the start of an allocation, or zero if nothing refers to it yet.
 func (g *collector) reached(addr int64) int64 {
-	i := g.objectAt(addr)
+	i := objectIndex(g.objects, addr)
 	if i < 0 || g.objects[i].base != addr {
 		return 0
 	}
 	return g.forwarded[i]
 }
 
-// objectAt returns the index of the object that holds addr, or -1.
-func (s *image) objectAt(addr int64) int {
-	i := sort.Search(len(s.objects), func(i int) bool { return s.objects[i].base > addr }) - 1
-	if i < 0 || addr >= s.objects[i].base+s.objects[i].size {
+// objectAt returns the descriptor of the allocation that holds addr, or nil.
+func (s *image) objectAt(addr int64) *object {
+	objects := s.objects
+	if addr < s.fixedEnd {
+		objects = s.fixed
+	}
+	if i := objectIndex(objects, addr); i >= 0 {
+		return &objects[i]
+	}
+	return nil
+}
+
+// objectIndex lets the collector index its forwarding table by the moving
+// allocation alone. A gap between allocations has no index.
+func objectIndex(objects []object, addr int64) int {
+	i := sort.Search(len(objects), func(i int) bool { return objects[i].base > addr }) - 1
+	if i < 0 || addr >= objects[i].base+objects[i].size {
 		return -1
 	}
 	return i
@@ -660,7 +673,7 @@ func (s *image) setupRoots() []rootCell {
 	if s.contextRoot != 0 {
 		roots = append(roots, rootCell{s.contextRoot, traceAddress, opaque})
 	}
-	for _, obj := range s.objects[:s.fixed] {
+	for _, obj := range s.fixed {
 		roots = s.appendRoots(roots, obj.base, obj.elem, obj.size/width(obj.elem))
 	}
 	s.roots = roots
@@ -671,7 +684,7 @@ func (s *image) setupRoots() []rootCell {
 // layout ID.
 func (s *image) collect() int64 {
 	s.moved = false
-	if len(s.objects) == s.fixed {
+	if len(s.objects) == 0 {
 		s.lastLayout, s.closed = 0, false
 		return 0
 	}
@@ -686,7 +699,7 @@ func (s *image) collect() int64 {
 		// A fault can leave invalid roots. Preserve the allocation order
 		// without following those roots so diagnostics can reload the state.
 		layout := s.trace.layout[:0]
-		for _, obj := range s.objects[s.fixed:] {
+		for _, obj := range s.objects {
 			layout = append(layout, obj.size, s.layoutID(obj.elem))
 		}
 		s.trace.layout = layout
@@ -774,7 +787,7 @@ func (s *image) collect() int64 {
 	g.traceTimers()
 	// Objects allocated in this step have no addresses that a
 	// sibling step could have recorded. A dropped object counts as moved.
-	for i := s.fixed; i < len(s.objects); i++ {
+	for i := range s.objects {
 		if obj := s.objects[i]; obj.base < s.stepBase && g.forwarded[i] != obj.base {
 			s.moved = true
 			break
@@ -782,7 +795,7 @@ func (s *image) collect() int64 {
 	}
 	var layout int64
 	if len(g.order) == 0 {
-		s.objects = s.objectLayouts[0]
+		s.objects = nil
 	} else {
 		for _, i := range g.order {
 			obj := s.objects[i]
@@ -795,12 +808,11 @@ func (s *image) collect() int64 {
 		layout = s.pack(g.layout...)
 		objects := s.objectLayouts[layout]
 		if objects == nil {
-			objects = make([]object, s.fixed+len(g.order))
-			copy(objects, s.objects[:s.fixed])
+			objects = make([]object, len(g.order))
 			for j, i := range g.order {
 				obj := s.objects[i]
 				obj.base = g.forwarded[i]
-				objects[s.fixed+j] = obj
+				objects[j] = obj
 			}
 			s.objectLayouts[layout] = objects
 			s.retained += bytesOf(objects)

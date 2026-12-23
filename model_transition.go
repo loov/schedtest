@@ -67,7 +67,7 @@ func (t *transition) matches(flat []int64) bool {
 func (w *workspace) lookup(src *image, c Choice) (*transition, entryPoint) {
 	w.record = nil
 	var k entryPoint
-	if w.cache.byEntry != nil && c.Actor >= 0 && len(src.objects) == src.fixed && len(src.timers) == 0 {
+	if w.cache.byEntry != nil && c.Actor >= 0 && len(src.objects) == 0 && len(src.timers) == 0 {
 		t := &src.actors[c.Actor]
 		k = entryPoint{t.key(), src.now, c.Actor, c.Variant}
 		choices := w.cache.byEntry[k]
@@ -109,7 +109,7 @@ func (w *workspace) step(dst, src *image, c Choice, k entryPoint) int64 {
 	dst.advanceWith(c, w)
 	// Check before collection. Even a short-lived allocation can use
 	// addresses outside the fixed input or change other actors' frames.
-	save := w.record != nil && dst.failure == "" && len(dst.objects) == dst.fixed && len(dst.timers) == 0
+	save := w.record != nil && dst.failure == "" && len(dst.objects) == 0 && len(dst.timers) == 0
 	layout := dst.seal()
 	if save {
 		index := c.Actor - dst.indexed.first

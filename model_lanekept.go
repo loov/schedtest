@@ -71,7 +71,7 @@ func (c *laneScan) startVisits() {
 		if cell.lanes != 0 {
 			c.initial[cell.addr] = cell
 			c.hiddenTypes[c.canonical(cell.typ)] = true
-			b, inside := c.image.objects[c.objectAt(cell.addr)].elem.(*backing)
+			b, inside := c.objectAt(cell.addr).elem.(*backing)
 			c.opaque = c.opaque || inside || special(cell.typ) != ""
 			c.hiddenErrors = c.hiddenErrors || inside && b.kind == errorStorage
 		}
@@ -177,11 +177,11 @@ func (c *laneScan) outlives(f *laneFact, ins ssa.Instruction) {
 // nil for a channel, a map or the like. Lanes can lie in an array inside a
 // larger variable.
 func (c *laneScan) laneType(addr int64) types.Type {
-	i := c.objectAt(addr)
-	if i < 0 {
+	obj := c.objectAt(addr)
+	if obj == nil {
 		return nil
 	}
-	at, typ := c.image.objects[i].base, c.image.objects[i].elem
+	at, typ := obj.base, obj.elem
 	if _, ok := typ.(*backing); ok {
 		return nil
 	}
@@ -377,12 +377,12 @@ func (c *laneScan) viewed(t types.Type, vals []int64) bool {
 			if set := c.names(r.addr, r.size); set&(set-1) != 0 {
 				return true
 			}
-			i := c.objectAt(r.addr)
-			if i < 0 {
+			obj := c.objectAt(r.addr)
+			if obj == nil {
 				continue
 			}
 			// The words behind it can lead further, and change.
-			if _, ok := c.image.objects[i].elem.(*backing); ok || len(c.traceLayout(c.image.objects[i].elem).cells) > 0 {
+			if _, ok := obj.elem.(*backing); ok || len(c.traceLayout(obj.elem).cells) > 0 {
 				if c.lists(t) {
 					return true
 				}

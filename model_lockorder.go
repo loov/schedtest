@@ -128,11 +128,10 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 // is not a field of a named struct type declared at package level has no
 // class.
 func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
-	i := s.objectAt(addr)
-	if i < 0 || s.objects[i].elem == nil {
+	obj := s.objectAt(addr)
+	if obj == nil || obj.elem == nil {
 		return lockClass{}, 0, nil
 	}
-	obj := s.objects[i]
 	t := obj.elem
 	size := width(t)
 	base := obj.base + (addr-obj.base)/size*size

@@ -67,7 +67,7 @@ func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCh
 			walk(addr+off, part)
 		}
 	}
-	for _, obj := range s.objects[:s.fixed] {
+	for _, obj := range s.fixed {
 		if obj.elem == nil {
 			continue
 		}

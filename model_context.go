@@ -95,9 +95,11 @@ func (v *Executor) wrapContext(parent, key, value int64) int64 {
 	}
 	// WithoutCancel returns a comparable value containing just its parent.
 	if key == 0 {
-		for _, obj := range v.objects {
-			if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage && v.contextKind(obj.base) == detachedKind && v.Load(obj.base+ctxParent) == parent {
-				return obj.base
+		for _, objects := range [][]object{v.fixed, v.objects} {
+			for _, obj := range objects {
+				if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage && v.contextKind(obj.base) == detachedKind && v.Load(obj.base+ctxParent) == parent {
+					return obj.base
+				}
 			}
 		}
 	}

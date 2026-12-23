@@ -577,8 +577,8 @@ func TestPageSparseWrite(t *testing.T) {
 // Adjacent pointers can straddle the mask word boundary.
 func TestSetupRoots(t *testing.T) {
 	word := types.Typ[types.Int]
-	p := &program{fixed: 1, fixedEnd: 130, objectLayouts: map[int64][]object{}}
-	s := &image{program: p, flat: make([]int64, 131), size: 131, objects: []object{{63, 2, types.NewPointer(word)}, {130, 1, word}}}
+	p := &program{fixed: []object{{63, 2, types.NewPointer(word)}}, fixedEnd: 130, objectLayouts: map[int64][]object{}}
+	s := &image{program: p, flat: make([]int64, 131), size: 131, objects: []object{{130, 1, word}}}
 	a, b := s.setupRoots(), s.setupRoots()
 	if len(a) != 2 || len(b) != 2 || &a[0] != &b[0] {
 		t.Errorf("setup roots not shared")
