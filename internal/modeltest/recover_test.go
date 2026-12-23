@@ -1,8 +1,10 @@
 package modeltest
 
 import (
+	"context"
 	"errors"
 	"runtime"
+	"runtime/trace"
 	"strings"
 	"sync"
 	"testing"
@@ -326,5 +328,30 @@ func TestRecoveredRuntimeErrorLoop(t *testing.T) {
 	_, err = m.Explore(schedtest.Options{})
 	if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "no scheduling point") {
 		t.Fatal(err)
+	}
+}
+
+func TestTraceNil(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			var task *trace.Task
+			var ctx context.Context
+			panicProgram(a, nilText, func() { trace.NewTask(ctx, "nil") })
+			panicProgram(a, nilText, func() { task.End() })
+			reached := false
+			panicProgram(a, nilText, func() { defer task.End(); reached = true })
+			if !reached {
+				panic("early End")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestTraceRegionUnsupported(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) { var r *trace.Region; r.End() })
+	})
+	if err == nil {
+		t.Error("accepted Region.End as Task.End")
 	}
 }

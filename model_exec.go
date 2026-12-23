@@ -796,8 +796,6 @@ func (v *Executor) deferCall(f *frame, c *ssa.CallCommon) {
 	var buf [8]int64
 	data := buf[:0]
 	switch op := &f.ops[f.pc]; {
-	case op.op.has(dropped):
-		return
 	case op.op != nil:
 		a := v.operands(op.op, c)
 		data = append(append(data, -op.deferred), a[:len(v.deferred[op.deferred-1].operands)]...)

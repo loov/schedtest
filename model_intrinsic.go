@@ -29,7 +29,6 @@ const (
 	needsSyncState
 	deferrable // a defer statement can call it
 	spawnable  // a go statement can call it
-	dropped    // a defer statement drops it, because it does nothing
 	// asserts marks a call that fails the current actor through testing.T or
 	// Actor.
 	asserts
@@ -288,8 +287,8 @@ func init() {
 		"strconv.FormatBool": {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 
 		"trace.IsEnabled": {run: effect(func(*Executor, words) {}), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"trace.NewTask":   {run: compute(func(v *Executor, a words) int64 { return v.pack(a[0], v.allocate(1, types.Typ[types.Byte])) }), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"trace.End":       {run: effect(func(*Executor, words) {}), use: dropped | needsBacking | deferrable | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"trace.NewTask":   {run: compute(func(v *Executor, a words) int64 { return v.pack(notNil(a[0]), v.allocate(1, types.Typ[types.Byte])) }), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"trace.End":       {run: effect(func(_ *Executor, a words) { notNil(a[0]) }), use: needsBacking | deferrable | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 
 		"errors.New": {run: compute(func(v *Executor, a words) int64 { return v.newError(a[0], false, nil) }), use: needsBacking | invisible | quiet | computes | total | describes, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"errors.Join": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
@@ -657,8 +656,10 @@ func intrinsicName(fn *ssa.Function) string {
 		case "IsEnabled", "NewTask":
 			return "trace." + fn.Name()
 		case "End":
-			if fn.Signature.Recv() != nil && strings.HasSuffix(fn.Signature.Recv().Type().String(), ".Task") {
-				return "trace.End"
+			if recv := fn.Signature.Recv(); recv != nil {
+				if ptr, ok := types.Unalias(recv.Type()).(*types.Pointer); ok && isSpecial(ptr.Elem(), "runtime/trace", "Task") {
+					return "trace.End"
+				}
 			}
 		}
 	}
