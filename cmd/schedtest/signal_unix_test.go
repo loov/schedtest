@@ -183,3 +183,38 @@ func TestEarlySignal(t *testing.T) {
 		t.Fatal("got", err)
 	}
 }
+
+type cancelProfile struct {
+	strings.Builder
+	cancel context.CancelFunc
+}
+
+func (w *cancelProfile) Write(p []byte) (int, error) {
+	n, err := w.Builder.Write(p)
+	if strings.Contains(w.String(), "ready") {
+		w.cancel()
+	}
+	return n, err
+}
+
+// Stopping the go command must also interrupt its pprof subprocess.
+func TestCancelProfile(t *testing.T) {
+	if signal.Ignored(os.Interrupt) {
+		t.Skip("interrupt ignored")
+	}
+	bin := t.TempDir()
+	const script = `#!/bin/sh
+sh -c 'trap "echo stopped; exit 0" INT; echo ready; sleep 2'
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "go"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(filepath.ListSeparator)+os.Getenv("PATH"))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	output := &cancelProfile{cancel: cancel}
+	if err := summarize(ctx, output, "", ""); err == nil || !strings.Contains(output.String(), "stopped") {
+		t.Fatal(err, output.String())
+	}
+}

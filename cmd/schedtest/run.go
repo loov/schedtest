@@ -246,9 +246,10 @@ func saveProfile(profile, path string) error {
 // summarize prints the top of a CPU profile.
 func summarize(ctx context.Context, messages io.Writer, binary, profile string) error {
 	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=12", binary, profile)
+	cmd.WaitDelay = 10 * time.Second
 	cmd.Stdout = messages
 	cmd.Stderr = os.Stderr
-	return cmd.Run()
+	return proctree.Run(cmd)
 }
 
 // finish prints the failures of a run and saves the one that replay asks
