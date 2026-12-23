@@ -14,8 +14,7 @@ type Mutex struct {
 	owner  *Actor
 	// A deferred unlock can span Cond.Wait or an explicit Unlock and
 	// Lock. Only an actor that has held this mutex can owe such a call.
-	acquired  []bool
-	abandoned int // cancelled reacquisitions at the end of the path
+	acquired []bool
 }
 
 // NewMutex registers an unlocked mutex during setup. The name is for traces.
@@ -38,20 +37,9 @@ func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 	if a.runOwner != m.run {
 		panic(misuse("schedtest: lock belongs to another run"))
 	}
-	// park exits the goroutine itself for scenario actors and for actors
-	// already stopped, so count the cancelled acquisition in a defer.
-	taken := false
-	defer func() {
-		if !taken && m.acquired != nil && m.acquired[a.id] {
-			m.run.teardown.Lock()
-			m.abandoned++
-			m.run.teardown.Unlock()
-		}
-	}()
 	if a.park(offer{label: label, variants: 1, lock: m, cond: c, site: site}) < 0 {
 		runtime.Goexit()
 	}
-	taken = true
 	if m.acquired == nil {
 		m.acquired = make([]bool, len(m.run.actors))
 	}
@@ -66,12 +54,6 @@ func (m *Mutex) Unlock() {
 		// Released actors unwind concurrently.
 		m.run.teardown.Lock()
 		defer m.run.teardown.Unlock()
-		// A cancelled waiter can unwind before the holder finishes
-		// using the mutex, including in its deferred calls.
-		if m.abandoned > 0 {
-			m.abandoned--
-			return
-		}
 	}
 	if !m.locked {
 		panic("sync: unlock of unlocked mutex")
@@ -122,8 +104,15 @@ func (c *Cond) Wait(a *Actor) {
 // Signal wakes one waiter. When several are waiting the scheduler
 // explores each possible recipient in actor registration order.
 func (c *Cond) Signal(a *Actor) {
+	if c.mu.run.stopping {
+		c.mu.run.teardown.Lock()
+		defer c.mu.run.teardown.Unlock()
+	}
 	if c.mu.owner != a {
 		panic(misuse("schedtest: Signal requires its mutex"))
+	}
+	if c.mu.run.stopping {
+		return // no waiter can resume
 	}
 	n := 0
 	for _, waiting := range c.waiting {
@@ -153,6 +142,10 @@ func (c *Cond) Signal(a *Actor) {
 // Without an actor argument it can only check that the mutex is locked,
 // not that the caller holds it as Signal does.
 func (c *Cond) Broadcast() {
+	if c.mu.run.stopping {
+		c.mu.run.teardown.Lock()
+		defer c.mu.run.teardown.Unlock()
+	}
 	if !c.mu.locked {
 		panic(misuse("schedtest: Broadcast requires its mutex"))
 	}

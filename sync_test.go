@@ -359,22 +359,28 @@ func TestCancelledWaitPreservesHolder(t *testing.T) {
 }
 
 func TestCancelledLockDoesNotHideDoubleUnlock(t *testing.T) {
-	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
-		mu := s.NewMutex("lock")
-		done := make(chan struct{})
-		s.Go("holder", func(a *schedtest.Actor) {
-			mu.Lock(a)
-			defer func() { <-done; mu.Unlock(); mu.Unlock() }()
-			a.Step("hold")
-		})
-		s.Go("waiter", func(a *schedtest.Actor) {
-			defer close(done)
-			mu.Lock(a)
-			defer mu.Unlock()
-		})
-	}, schedtest.Options{Schedule: "0,0,1"})
-	if err == nil || !strings.Contains(err.Error(), "unlock of unlocked mutex") {
-		t.Fatal(err)
+	for prior, schedule := range []string{"0,0,1", "1,1,0,0"} {
+		_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+			mu := s.NewMutex("lock")
+			done := make(chan struct{})
+			s.Go("holder", func(a *schedtest.Actor) {
+				mu.Lock(a)
+				defer func() { <-done; mu.Unlock(); mu.Unlock() }()
+				a.Step("hold")
+			})
+			s.Go("waiter", func(a *schedtest.Actor) {
+				defer close(done)
+				if prior > 0 {
+					mu.Lock(a)
+					mu.Unlock()
+				}
+				mu.Lock(a)
+				defer mu.Unlock()
+			})
+		}, schedtest.Options{Schedule: schedule})
+		if err == nil || !strings.Contains(err.Error(), "unlock of unlocked mutex") {
+			t.Errorf("%s: %v", schedule, err)
+		}
 	}
 }
 
@@ -391,6 +397,82 @@ func TestCancelledRelock(t *testing.T) {
 		})
 	}, schedtest.Options{Schedule: "0,0"})
 	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A cancelled Wait must run the same deferred calls as a completed
+// Wait, even if another actor holds the mutex at the end of the path.
+func TestCancelledWaitNotifies(t *testing.T) {
+	for _, signal := range []bool{false, true} {
+		for _, holder := range []bool{false, true} {
+			for _, raw := range []bool{false, true} {
+				var calls [2]bool
+				_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+					s.Blocked = func() error { return nil }
+					mu := s.NewMutex("lock")
+					c := mu.NewCond("ready")
+					spawn := func(fn func(*schedtest.Actor)) {
+						if raw {
+							s.Run.Go(func(a *schedtest.Actor) {
+								if a.Step("start") {
+									fn(a)
+								}
+							})
+						} else {
+							s.Go("", fn)
+						}
+					}
+					for i := range 2 {
+						spawn(func(a *schedtest.Actor) {
+							mu.Lock(a)
+							defer mu.Unlock()
+							defer func() {
+								if signal {
+									c.Signal(a)
+								} else {
+									c.Broadcast()
+								}
+								calls[i] = true
+							}()
+							if holder && i == 1 {
+								c.Signal(a)
+								a.Step("hold")
+							} else {
+								c.Wait(a)
+							}
+						})
+					}
+				}, schedtest.Options{Schedule: "0,0,1,1"})
+				if err != nil || calls != [2]bool{true, true} {
+					t.Errorf("signal %v holder %v raw %v: %v calls, %v", signal, holder, raw, calls, err)
+				}
+			}
+		}
+	}
+}
+
+// A native wait can outlive the waiter's temporary ownership. Unlock
+// takes no actor, so the runner cannot tell whose unlock comes next.
+func TestCancelledWaitBlockedCleanup(t *testing.T) {
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		mu := s.NewMutex("lock")
+		c := mu.NewCond("ready")
+		done := make(chan struct{})
+		s.Go("waiter", func(a *schedtest.Actor) {
+			mu.Lock(a)
+			defer mu.Unlock()
+			defer func() { <-done }()
+			c.Wait(a)
+		})
+		s.Go("holder", func(a *schedtest.Actor) {
+			mu.Lock(a)
+			defer mu.Unlock()
+			defer close(done)
+			a.Step("hold")
+		})
+	}, schedtest.Options{Schedule: "0,0,1,1"})
+	if _, ok := errors.AsType[schedtest.Limitation](err); !ok {
 		t.Fatal(err)
 	}
 }

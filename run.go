@@ -374,8 +374,29 @@ func (r *Run) stop() {
 	if r.Stop != nil {
 		func() { defer catchPanic(&r.failure); r.Stop() }()
 	}
+	// A deferred unlock can span a cancelled reacquisition. Give each
+	// such actor the mutex for its defers only, before releasing the
+	// holder. An unused unlock must never transfer to another actor.
 	for _, a := range r.actors {
+		m := a.lock
+		if m == nil || m.acquired == nil || !m.acquired[a.id] {
+			continue
+		}
+		synctest.Wait()
+		owner, locked := m.owner, m.locked
+		m.owner, m.locked = a, true
 		close(a.gate)
+		synctest.Wait()
+		if m.locked && a.published.Load() != 2 && r.failure == nil {
+			r.failure = Limitation(fmt.Sprintf("actor %d blocked while unwinding a cancelled lock", a.id))
+		}
+		m.owner, m.locked = owner, locked
+		a.gate = nil
+	}
+	for _, a := range r.actors {
+		if a.gate != nil {
+			close(a.gate)
+		}
 	}
 	synctest.Wait()
 	// Released actors return or exit. One still running is blocked in a
