@@ -115,6 +115,10 @@ type AsTypeOf[E error] struct{ err error }
 // AsType runs in place of errors.AsType.
 func (a AsTypeOf[E]) AsType() (E, bool) {
 	var e E
-	ok := errors.As(a.err, &e)
-	return e, ok
+	if errors.As(a.err, &e) {
+		return e, true
+	}
+	// A custom As can write to e even when it returns false.
+	var zero E
+	return zero, false
 }
