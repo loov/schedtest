@@ -236,7 +236,7 @@ func (v *Executor) binary(i *ssa.BinOp) int64 {
 			// SSA can compare distinct interfaces without converting either.
 			equal = v.equalWords(v.lockerBox(t, x), v.lockerBox(i.Y.Type(), y))
 		} else if holdsInterface(t) {
-			equal = v.equalParts(t, v.words(x, width(t)), v.words(y, width(t)))
+			equal = v.equalParts(t, v.words(x, width(t)), v.words(y, width(t)), uncomparable)
 		}
 		return boolWord(equal == (i.Op == token.EQL))
 	case token.LSS:

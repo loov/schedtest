@@ -232,3 +232,29 @@ func TestBlankFields(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestNilMapInterfaceKey(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			type key struct{ A [2]any }
+			var m map[any]int
+			var n map[key]int
+			bad := key{[2]any{1, []int{}}}
+			for _, f := range []func(){
+				func() { _ = m[[]int{}] },
+				func() { _, _ = m[[]int{}] },
+				func() { delete(m, []int{}) },
+				func() { _ = m[bad] },
+				func() { _ = n[bad] },
+				func() { delete(n, bad) },
+			} {
+				panicProgram(a, "runtime hash of unhashable type: []int", f)
+			}
+			good := key{[2]any{nil, 1}}
+			delete(n, good)
+			if m[nil] != 0 || m[good] != 0 || n[good] != 0 {
+				panic("nil map lookup")
+			}
+		})
+	})
+}

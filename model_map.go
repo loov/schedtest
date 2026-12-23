@@ -161,8 +161,7 @@ func (v *Executor) compareWord(kind types.BasicInfo, x, y int64) int {
 }
 
 // find locates a key or its insertion point in a map entry list. A nil
-// map has no entries, so its key type is never inspected. Analysis checks
-// that keys have keyKinds.
+// map has no entries. Analysis checks keyKinds for allocated maps.
 func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	if len(data) == 0 {
 		return 0, false
@@ -190,6 +189,15 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	return 2 * i, i < len(data)/2 && compare(data[2*i]) == 0
 }
 
+// checkNilKey checks the dynamic types in a key even when there are no
+// entries to search. Assignment to a nil map has its own panic instead.
+func (v *Executor) checkNilKey(t types.Type, key int64) {
+	if holdsInterface(t) {
+		words := v.words(key, width(t))
+		v.equalParts(t, words, words, "hash of unhashable type: ")
+	}
+}
+
 // update copies the map's entries to insert or replace a key without changing
 // earlier states.
 func (v *Executor) update(m, key, val ssa.Value) {
@@ -198,6 +206,7 @@ func (v *Executor) update(m, key, val ssa.Value) {
 		if val != nil {
 			panic(runtimeError("assignment to entry in nil map"))
 		}
+		v.checkNilKey(key.Type(), v.eval(key))
 		return
 	}
 	k := v.eval(key)
@@ -271,6 +280,8 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 	var data []int64
 	if addr != 0 {
 		data = v.mapRead(addr, mapKey(addr, k))
+	} else {
+		v.checkNilKey(i.Index.Type(), k)
 	}
 	j, ok := v.find(data, k, i.Index.Type())
 	var x int64

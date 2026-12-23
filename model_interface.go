@@ -3,7 +3,6 @@ package schedtest
 import (
 	"go/types"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -227,16 +226,24 @@ func (v *Executor) lockerBox(from types.Type, x int64) int64 {
 // equal payloads intern to the same box. A payload that holds interfaces
 // compares part by part, since an inner comparison can panic.
 func (v *Executor) equalWords(x, y int64) bool {
+	return v.compareInterface(x, y, uncomparable)
+}
+
+const uncomparable = "runtime error: comparing uncomparable type "
+
+// compareInterface also checks map keys. The runtime reports different
+// errors for comparison, hashing and a lookup in a nil map.
+func (v *Executor) compareInterface(x, y int64, prefix string) bool {
 	if kindOf(x) == wordBox && kindOf(y) == wordBox {
 		a, b := v.values[-stackBase-x], v.values[-stackBase-y]
 		if a[0] == b[0] {
 			t := v.tables[a[0]-1].typ
 			if !types.Comparable(t) {
-				panic(runtimeError("runtime error: comparing uncomparable type " + typeName(t)))
+				panic(runtimeError(prefix + typeName(t)))
 			}
 			if holdsInterface(t) {
 				n := width(t)
-				return v.equalParts(t, v.words(a[1], n), v.words(b[1], n))
+				return v.equalParts(t, v.words(a[1], n), v.words(b[1], n), prefix)
 			}
 		}
 	}
@@ -246,16 +253,7 @@ func (v *Executor) equalWords(x, y int64) bool {
 // hash panics like Go when a map hashes an interface key that holds an
 // uncomparable type. Comparing the key with itself finds the same type.
 func (v *Executor) hash(x int64) {
-	defer func() {
-		switch e := recover().(type) {
-		case nil:
-		case runtimeError:
-			panic(runtimeError(strings.Replace(string(e), "comparing uncomparable", "hash of unhashable", 1)))
-		default:
-			panic(e)
-		}
-	}()
-	v.equalWords(x, x)
+	v.compareInterface(x, x, "runtime error: hash of unhashable type ")
 }
 
 // holdsInterface reports whether == on t compares interface words, which
@@ -294,25 +292,25 @@ func (v *Executor) words(x, n int64) []int64 {
 // Fields and elements compare in order and stop at the first
 // difference, so an interface holding an uncomparable type panics only
 // when the comparison reaches it.
-func (v *Executor) equalParts(t types.Type, x, y []int64) bool {
+func (v *Executor) equalParts(t types.Type, x, y []int64, prefix string) bool {
 	if !holdsInterface(t) {
 		return slices.Equal(x, y)
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Interface:
-		return v.equalWords(x[0], y[0])
+		return v.compareInterface(x[0], y[0], prefix)
 	case *types.Struct:
 		for i := range u.NumFields() {
 			f := u.Field(i)
 			at, n := offset(u, i), width(f.Type())
-			if f.Name() != "_" && !v.equalParts(f.Type(), x[at:at+n], y[at:at+n]) {
+			if f.Name() != "_" && !v.equalParts(f.Type(), x[at:at+n], y[at:at+n], prefix) {
 				return false
 			}
 		}
 	case *types.Array:
 		n := width(u.Elem())
 		for at := int64(0); at < u.Len()*n; at += n {
-			if !v.equalParts(u.Elem(), x[at:at+n], y[at:at+n]) {
+			if !v.equalParts(u.Elem(), x[at:at+n], y[at:at+n], prefix) {
 				return false
 			}
 		}
