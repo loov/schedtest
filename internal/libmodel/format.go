@@ -11,23 +11,36 @@ import (
 // its text the same way for the verbs the interpreter allows here.
 
 // customOperand checks that fmt would call Error with this verb.
-func customOperand(err error, verb byte) bool { return false }
+func customOperand(err error, verb byte, sprint bool) bool { return false }
+
+type printMode int
+
+const (
+	formatted printMode = iota
+	sprint
+	sprintln
+)
 
 // errorOperands returns a copy of a with custom errors replaced by their
 // Error text.
-func errorOperands(a []any, verbs string, plain bool) []any {
+func errorOperands(a []any, verbs string, mode printMode) []any {
 	text := make([]any, len(a))
 	for i, x := range a {
 		text[i] = x
 		if err, ok := x.(error); ok {
 			var verb byte
-			if plain {
+			if mode != formatted {
 				verb = 'v'
 			} else if i < len(verbs) {
 				verb = verbs[i]
 			}
-			if customOperand(err, verb) {
-				text[i] = err.Error()
+			if customOperand(err, verb, mode == sprint) {
+				if mode == sprint {
+					// Sprint puts spaces between consecutive non-string operands.
+					text[i] = errors.New(err.Error())
+				} else {
+					text[i] = err.Error()
+				}
 			} else if _, joined := err.(interface{ Unwrap() []error }); joined {
 				// A later Error can mutate the slice returned by Unwrap.
 				text[i] = errors.New(err.Error())
@@ -43,13 +56,16 @@ func errorf(format string, text, a []any) error { return nil }
 
 // Errorf runs in place of fmt.Errorf.
 func Errorf(format string, a []any, verbs string) error {
-	return errorf(format, errorOperands(a, verbs, false), a)
+	return errorf(format, errorOperands(a, verbs, formatted), a)
 }
 
 // Sprintf runs in place of fmt.Sprintf.
 func Sprintf(format string, a []any, verbs string) string {
-	return fmt.Sprintf(format, errorOperands(a, verbs, false)...)
+	return fmt.Sprintf(format, errorOperands(a, verbs, formatted)...)
 }
 
+// Sprint runs in place of fmt.Sprint for a replaced syscall.Errno.Error.
+func Sprint(a ...any) string { return fmt.Sprint(errorOperands(a, "", sprint)...) }
+
 // Sprintln runs in place of fmt.Sprintln.
-func Sprintln(a ...any) string { return fmt.Sprintln(errorOperands(a, "", true)...) }
+func Sprintln(a ...any) string { return fmt.Sprintln(errorOperands(a, "", sprintln)...) }

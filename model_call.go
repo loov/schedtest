@@ -562,7 +562,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if c.IsInvoke() {
 			switch c.Method.Name() {
 			case "Error", "Unwrap", "Timeout", "Temporary":
-				if x := v.eval(c.Value); v.builtinErrorMethod(x, c) {
+				if x := v.eval(c.Value); v.builtinErrorMethod(x, c.Method) {
 					return v.finish(f, v.errorMethod(x, c.Method.Name()), finished)
 				}
 			}
@@ -857,10 +857,10 @@ func (v *Executor) unwrapError(_ behavior, _ *ssa.CallCommon, a words) (int64, o
 // formatsOwn starts the copy of a formatting function if one of its operands
 // has methods of the program.
 func (v *Executor) formatsOwn(name string, c *ssa.CallCommon, a words) bool {
-	if !v.customOperands(c.Args[1]) {
+	verbs, _ := operandVerbs(v.text[a[0]])
+	if !v.customOperands(c.Args[1], verbs) {
 		return false
 	}
-	verbs, _ := operandVerbs(v.text[a[0]])
 	v.runCopy(name, a[0], a[1], v.str(string(verbs)))
 	return true
 }

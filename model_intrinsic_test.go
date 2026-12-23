@@ -510,7 +510,7 @@ func TestHashPanic(t *testing.T) {
 // follows. A call that is neither counts as one that lets others run, which is
 // right for those that park. A new one needs a line here or the flag.
 func TestIntrinsicQuiet(t *testing.T) {
-	copied := []string{"errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprintln"}
+	copied := []string{"errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprint", "fmt.Sprintln"}
 	stops := []string{
 		"close", "context.cancel", "context.stop", "runtime.Gosched",
 		"runtime.Goexit", "libmodel.yield", "libmodel.condJoin", "libmodel.condPark",

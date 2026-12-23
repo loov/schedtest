@@ -58,22 +58,43 @@ func checkOperand(size int64, x any) int64 {
 
 // customOperands reports whether a fmt call needs to run Error methods.
 // Only the first such operand is stable until the call starts.
-func (v *Executor) customOperands(slice ssa.Value) bool {
+func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
 		x := v.Load(base + i)
-		if kindOf(x) == wordBox && !v.isErrno(x) && types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
+		if kindOf(x) != wordBox || !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
+			continue
+		}
+		verb := byte('v')
+		if verbs != nil {
+			if i >= int64(len(verbs)) {
+				verb = 0
+			} else {
+				verb = verbs[i]
+			}
+		}
+		if !v.hostFormatsError(x, verb) {
 			return true
 		}
 	}
 	return false
 }
 
+// hostFormatsError checks the same dispatch table as an Error call.
+// Numeric verbs still format the underlying Errno regardless of Error.
+func (v *Executor) hostFormatsError(x int64, verb byte) bool {
+	method := errorType.Underlying().(*types.Interface).Method(0)
+	return v.builtinErrorMethod(x, method) || v.isErrno(x) && strings.IndexByte("dboOcU*", verb) >= 0
+}
+
 // customOperand checks the current operand just before the library copy
 // calls Error. Earlier methods can change the variadic slice in place.
-func (v *Executor) customOperand(x int64, verb byte) bool {
-	if v.builtinError(x) {
+func (v *Executor) customOperand(x int64, verb byte, sprint bool) bool {
+	if v.hostFormatsError(x, verb) {
 		return false
+	}
+	if sprint && !v.isErrno(x) {
+		panic(limitation("unsupported fmt.Sprint operand of type " + v.dynamicType(x).String()))
 	}
 	t := v.dynamicType(x)
 	_, pointer := t.Underlying().(*types.Pointer)

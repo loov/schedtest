@@ -343,11 +343,11 @@ func (v *Executor) builtinError(x int64) bool {
 
 // builtinErrorMethod reports whether this call uses the built-in error
 // implementation. A boxed Errno can have a replacement in its table.
-func (v *Executor) builtinErrorMethod(x int64, c *ssa.CallCommon) bool {
+func (v *Executor) builtinErrorMethod(x int64, method *types.Func) bool {
 	if !v.builtinError(x) {
 		return false
 	}
-	return kindOf(x) != wordBox || v.tables[v.values[-stackBase-x][0]-1].methods[c.Method.Id()] == nil
+	return kindOf(x) != wordBox || v.tables[v.values[-stackBase-x][0]-1].methods[method.Id()] == nil
 }
 
 // method resolves an interface call and prepares its receiver and arguments.

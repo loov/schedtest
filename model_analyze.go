@@ -157,7 +157,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						if !transitionValue(result, map[types.Type]bool{}) {
 							report("Transition must observe self-contained values without references")
 						}
-					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprintln":
+					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprint", "fmt.Sprintln":
 						if a.errorModels[name] == nil {
 							if a.errorModels == nil {
 								a.errorModels = map[string]*ssa.Function{}
