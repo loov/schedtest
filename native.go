@@ -53,6 +53,9 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		if p.waiters {
 			return result, fmt.Errorf("schedtest: native projection cannot observe condition waiters")
 		}
+		if len(p.goals) != 0 || len(p.responses) != 0 {
+			return result, fmt.Errorf("schedtest: native projection does not support Cover or LeadsTo")
+		}
 		if p.probes {
 			return result, fmt.Errorf("schedtest: native projection cannot isolate Can probes")
 		}
@@ -70,8 +73,6 @@ func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish fun
 		// precedes any differences introduced by the native runtime.
 		ref := p.fullCopy()
 		var route []Choice
-		// Goroutines cannot check these.
-		ref.goals, ref.Responses = nil, nil
 		resume := ref.Resume
 		ref.Resume = func(state ModelState, c Choice) ModelState {
 			if label, visible := ref.model.nativeStep(state, c.Actor); visible {
