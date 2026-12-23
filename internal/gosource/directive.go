@@ -102,7 +102,7 @@ const ident = `[\pL_][\pL_\p{Nd}]*`
 // scenario with its optional count or delay.
 var (
 	methodArg = regexp.MustCompile(`^` + ident + `\.` + ident + `$`)
-	actorArg  = regexp.MustCompile(`^` + ident + `(\.` + ident + `)?(\*\d+|@[\d.a-zµμ]+)?$`)
+	actorArg  = regexp.MustCompile(`^` + ident + `(\.` + ident + `)?(\*\+?\d+|@\+?[\d.a-zµμ]+)?$`)
 )
 
 // wellFormed reports whether args is empty or has the syntax of the

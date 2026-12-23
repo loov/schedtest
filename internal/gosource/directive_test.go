@@ -61,6 +61,8 @@ func TestDirectiveProse(t *testing.T) {
 		{"// schedtest:scenario", doc, true},
 		{"// schedtest:scenario", detached, false},
 		{"// schedtest:scenario Fill Box.Put*2", detached, true},
+		{"// schedtest:scenario Fill Box.Put*+2", detached, true},
+		{"/* schedtest:scenario Fill put@+1s */", detached, true},
 		{"// schedtest:scenario Fill put Box.Put@1.5ms", detached, true},
 		{"// schedtest:scenario directives name the actors.", detached, false},
 		{"// schedtest:scenario lists an actor (or more)", doc, false},
