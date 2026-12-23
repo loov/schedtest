@@ -121,6 +121,16 @@ func TestQueuedResult(t *testing.T) {
 // TestStream compares the copied and replayed paths through a one-slot stream.
 func TestStream(t *testing.T) {
 	m := newStream()
+	terminal := m.Terminal
+	m.Terminal = func(s streamState) error {
+		if err := terminal(s); err != nil {
+			return err
+		}
+		if s.World.order != 123 {
+			return schedtest.Violation("expected records 1, 2 and 3 in order")
+		}
+		return nil
+	}
 	full := m.Test(t, schedtest.Options{Verify: true})
 	if s := m.Replay(t, schedtest.Options{Exact: true}); s.States != full.States || s.Runs != full.Runs {
 		t.Fatal(s, full)
