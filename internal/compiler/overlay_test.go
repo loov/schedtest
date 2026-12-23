@@ -267,6 +267,10 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"recursive method", locked + "func (l *Locked) Again(n int) { if n > 0 { l.Again(n-1) }; l.n.Add(1) }\n", "l := new(Locked)", "l.Again(2)", "Again runs Locked.Again"},
 		{"once method", "type gate struct{ open func() }\nfunc (g *gate) Open() { g.open() }\nvar shared = gate{open: sync.OnceFunc(func() {})}\n", "g := &shared", "f := g.Open; f()", "may run the function at box_test.go:8"},
 
+		{"deferred recovery", "func (b *Box) Catch() { b.mu.Lock(); if (recover)() != nil { b.n++ }; b.mu.Unlock() }\n", "", "defer b.Catch(); panic(1)", "direct recover"},
+		{"nested recovery", "func (b *Box) Catch() { defer func() { recover() }(); b.mu.Lock(); b.mu.Unlock() }\n", "", "defer b.Catch()", ""},
+		{"shadowed recovery", "func (b *Box) Catch() { recover := func() {}; b.mu.Lock(); recover(); b.mu.Unlock() }\n", "", "defer b.Catch()", ""},
+		{"ordinary recovery", "func (b *Box) Catch() { b.mu.Lock(); recover(); b.mu.Unlock() }\n", "", "b.Catch()", ""},
 		{"defer", "", "", "defer b.Add(1)", ""},
 		{"unlocked", locked + "func (l *Locked) Pop() { l.mu.Lock(); l.mu.Unlock(); l.send() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
 		{"unlock helper", locked + "func (l *Locked) Pop() { l.lock(); l.unlock(); l.send() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},

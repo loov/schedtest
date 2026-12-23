@@ -54,6 +54,21 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 					walk(n, lit, actor, true)
 					return false
 				}
+			case *ast.DeferStmt:
+				// Deferring the wrapper makes the method one call too
+				// deep to recover the actor's panic.
+				if actor == nil {
+					break
+				}
+				if method := reach.nativeMethod(n.Call); method != nil {
+					ast.Inspect(s.functions[method].Body, func(node ast.Node) bool {
+						if call, ok := node.(*ast.CallExpr); ok && s.builtin(call, "recover") {
+							s.fail(n, "a deferred native wrapper would prevent direct recovery in "+method.Name())
+						}
+						_, nested := node.(*ast.FuncLit)
+						return !nested
+					})
+				}
 			case *ast.GoStmt:
 				// Even an actor literal cannot share its actor's gate with
 				// the goroutine that starts it.
