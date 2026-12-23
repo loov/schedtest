@@ -372,8 +372,15 @@ func (f *funcs) dispatch(want *types.Func, result bool, yield func(*ast.Selector
 	}
 }
 
-// results follows explicit returns and named results of bare returns.
+// A defer can change named results even after an explicit return.
 func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, yield func(sel *ast.SelectorExpr)) {
+	if typ.Results != nil {
+		for _, field := range typ.Results.List {
+			for _, id := range field.Names {
+				f.run(id, yield)
+			}
+		}
+	}
 	ast.Inspect(body, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
@@ -381,13 +388,6 @@ func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, yield func(sel *
 		case *ast.ReturnStmt:
 			for _, x := range n.Results {
 				f.run(x, yield)
-			}
-			if len(n.Results) == 0 && typ.Results != nil {
-				for _, field := range typ.Results.List {
-					for _, id := range field.Names {
-						f.run(id, yield)
-					}
-				}
 			}
 		}
 		return true
