@@ -582,3 +582,58 @@ func TestIterativeNativeValidation(t *testing.T) {
 		}
 	}
 }
+
+func TestAwaitReady(t *testing.T) {
+	for _, reverse := range []bool{false, true} {
+		for _, polled := range []bool{false, true} {
+			_, err := Explore(t, func(s *Scenario) {
+				s.Blocked = func() error { return nil }
+				var other *Actor
+				wait := func(a *Actor) {
+					a.Await("if ready", func() int {
+						if other.Ready() {
+							return 1
+						}
+						return 0
+					})
+					a.Fatal("selected")
+				}
+				if !reverse {
+					s.Run.Go(wait)
+				}
+				other = s.Run.Go(func(a *Actor) {
+					if polled {
+						a.Await("once", func() int { return 1 })
+					} else {
+						a.Step("once")
+					}
+				})
+				if reverse {
+					s.Run.Go(wait)
+				}
+			}, Options{})
+			if !has[Violation](err) {
+				t.Errorf("reverse %t, polled %t: %v", reverse, polled, err)
+			}
+		}
+	}
+}
+
+func TestAwaitReadyCycle(t *testing.T) {
+	_, err := search(t, func(r *Run) {
+		var actors [2]*Actor
+		for i := range actors {
+			actors[i] = r.Go(func(a *Actor) {
+				a.Await("wait", func() int {
+					if actors[1-i].Ready() {
+						return 1
+					}
+					return 0
+				})
+			})
+		}
+	}, Options{})
+	if p, ok := find[*panicFailure](err); !ok || !p.misuse {
+		t.Fatal(err)
+	}
+}

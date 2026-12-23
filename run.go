@@ -84,7 +84,8 @@ type Actor struct {
 
 	// An actor publishes its offer before blocking on the gate.
 	offer
-	done bool
+	done               bool
+	needsPoll, polling bool
 }
 
 // offer describes a parked actor's next operation and the conditions that make
@@ -115,6 +116,9 @@ func (a *Actor) Index() int { return a.id }
 
 // Ready reports whether the actor is offering a step. Call from a Run callback.
 func (a *Actor) Ready() bool {
+	if a.needsPoll {
+		a.refresh()
+	}
 	if a.timer != nil {
 		return !a.timer.stopped && a.timer.remaining() == 0
 	}
@@ -211,9 +215,7 @@ func (r *Run) settle() {
 	synctest.Wait()
 	for i, a := range r.actors {
 		if a.done || a.variants > 0 || a.poll != nil {
-			if a.poll != nil {
-				a.refresh()
-			}
+			a.needsPoll = a.poll != nil
 			continue
 		}
 		switch a.published.Load() {
@@ -221,9 +223,7 @@ func (r *Run) settle() {
 			a.offer = a.inbox
 			a.inbox = offer{}
 			a.published.Store(0)
-			if a.poll != nil {
-				a.refresh()
-			}
+			a.needsPoll = a.poll != nil
 			if a.frame != nil && r.State != nil {
 				a.digest = a.frame.snapshot(r.scratch)
 			}
@@ -234,6 +234,13 @@ func (r *Run) settle() {
 			}
 		default:
 			r.nativeWait = true
+		}
+	}
+	// Publish all offers before an Await callback asks about another
+	// actor. Ready refreshes dependencies on demand, once per settle.
+	for _, a := range r.actors {
+		if a.needsPoll {
+			a.refresh()
 		}
 	}
 }
@@ -448,7 +455,7 @@ func (a *Actor) finished() bool {
 
 // Await blocks until the scheduler selects a variant. The scheduler calls
 // count while the actors are idle because another step can change which
-// variants are ready.
+// variants are ready. Dependencies through Ready must be acyclic.
 func (a *Actor) Await(label string, count func() int) int {
 	if count == nil {
 		panic(misuse("schedtest: nil Await callback"))
@@ -459,7 +466,12 @@ func (a *Actor) Await(label string, count func() int) int {
 // refresh polls the parked operation again and invalidates its cached gate ID
 // when the variant count changes.
 func (a *Actor) refresh() {
+	if a.polling {
+		panic(misuse("schedtest: cycle in Await readiness callbacks"))
+	}
+	a.polling = true
 	n := a.poll()
+	a.polling, a.needsPoll = false, false
 	if n < 0 {
 		panic(misuse("schedtest: negative ready count"))
 	}
