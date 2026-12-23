@@ -101,6 +101,27 @@ var syncActors = []string{
 	`w.a.Lock(); defer w.a.Unlock(); w.N++; w.f(); w.Log = w.Log*8 + ID`,
 }
 
+// syncLocker chooses locker zero for half of the programs.
+func syncLocker(r *rand.Rand, n int) int {
+	if r.IntN(2) == 0 {
+		return 0 // lock a, which most of the extras name
+	}
+	return 1 + r.IntN(n-1)
+}
+
+func TestSyncLocker(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 0))
+	var counts [4]int
+	for range 6000 {
+		counts[syncLocker(r, len(counts))]++
+	}
+	for i, want := range []int{3000, 1000, 1000, 1000} {
+		if counts[i] < want-200 || counts[i] > want+200 {
+			t.Fatalf("locker counts %v", counts)
+		}
+	}
+}
+
 // syncProgram writes a random program whose actors share the world that
 // build returns. It names its declarations after id.
 func syncProgram(r *rand.Rand, id int, build string) string {
@@ -108,8 +129,7 @@ func syncProgram(r *rand.Rand, id int, build string) string {
 		{"&w.a", "a", "Lock", "Unlock"}, {"&w.b", "b", "Lock", "Unlock"},
 		{"&w.rw", "rw", "Lock", "Unlock"}, {"w.rw.RLocker()", "rw", "RLock", "RUnlock"},
 	}
-	// Lock a, which most of the extras name, half of the time.
-	k := r.IntN(2*len(lockers)) % (len(lockers) + r.IntN(2)*len(lockers)) % len(lockers)
+	k := syncLocker(r, len(lockers))
 	lock, wrong := lockers[k], lockers[(k+1+r.IntN(len(lockers)-1))%len(lockers)]
 	var b strings.Builder
 	b.WriteString(syncWorld)
