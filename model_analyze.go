@@ -110,6 +110,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		a.functions = append(a.functions, fn)
 		path = append(path, fn.RelString(root.Pkg.Pkg))
 		live := reachable(fn)
+		var operands []*ssa.Value
 		for _, block := range fn.Blocks {
 			if !live[block] {
 				continue
@@ -224,11 +225,11 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						}
 					}
 				}
-				if reason := unsupported(ins); reason != "" {
+				operands = ins.Operands(operands[:0])
+				if reason := unsupported(ins, operands); reason != "" {
 					report(reason)
 				}
-				var operands [8]*ssa.Value
-				for _, op := range ins.Operands(operands[:0]) {
+				for _, op := range operands {
 					if op == nil {
 						continue
 					}
@@ -530,11 +531,10 @@ func pointerCast(i *ssa.Convert) types.Type {
 
 // unsupported describes why the interpreter cannot execute ins, or returns an
 // empty string.
-func unsupported(ins ssa.Instruction) string {
+func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
 	// Registers hold integer words. Copying a float field is harmless,
 	// but constants and arithmetic would compute on the raw bits.
-	var operands [8]*ssa.Value
-	for _, op := range ins.Operands(operands[:0]) {
+	for _, op := range operands {
 		if c, ok := (*op).(*ssa.Const); ok && floating(c.Type()) {
 			return "unsupported floating-point or complex constant " + c.String()
 		}
