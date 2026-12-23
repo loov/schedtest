@@ -2,6 +2,7 @@ package contract
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"golang.org/x/tools/go/types/typeutil"
@@ -138,9 +139,15 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 				walk(e.X)
 			}
 		case *ast.CallExpr:
-			if c.info.Types[e.Fun].IsType() {
+			switch {
+			case c.info.Types[e.Fun].IsType():
 				walk(e.Args[0])
-			} else {
+			case typeutil.Callee(c.info, e) == types.Universe.Lookup("append"):
+				// With no new elements append keeps the original slice.
+				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) {
+					walk(e.Args[0])
+				}
+			default:
 				returns(e.Fun)
 			}
 		case *ast.Ident, *ast.SelectorExpr:
@@ -164,6 +171,36 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 		}
 	}
 	walk(x)
+}
+
+// sliceStore reports whether a builtin call may write elements into its
+// first argument. A full slice with no spare capacity forces append to
+// allocate, and copy cannot write through a zero length slice.
+func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
+	if len(call.Args) < 2 {
+		return false
+	}
+	switch typeutil.Callee(c.info, call) {
+	case types.Universe.Lookup("copy"):
+		return !c.emptySlice(call.Args[0]) && !c.emptySlice(call.Args[1])
+	case types.Universe.Lookup("append"):
+		s, ok := ast.Unparen(call.Args[0]).(*ast.SliceExpr)
+		return !ok || !s.Slice3 || !c.sameBound(s.High, s.Max)
+	}
+	return false
+}
+
+func (c *Rewriter) emptySlice(x ast.Expr) bool {
+	s, ok := ast.Unparen(x).(*ast.SliceExpr)
+	return ok && c.sameBound(s.Low, s.High)
+}
+
+func (c *Rewriter) sameBound(low, high ast.Expr) bool {
+	a, b := c.info.Types[low].Value, c.info.Types[high].Value
+	if low == nil {
+		a = constant.MakeInt64(0)
+	}
+	return a != nil && b != nil && constant.Compare(a, token.EQL, b)
 }
 
 // bind records callbacks even when a caller or constructor in another
@@ -191,6 +228,11 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CallExpr:
+			if f.sliceStore(n) && holdsFunc(f.info.TypeOf(n.Args[0])) {
+				for _, value := range n.Args[1:] {
+					stores = append(stores, store{n.Args[0], value})
+				}
+			}
 			// A method expression includes its receiver as the first parameter.
 			sig, ok := f.info.TypeOf(n.Fun).(*types.Signature)
 			if !ok || sig.Params().Len() == 0 {
