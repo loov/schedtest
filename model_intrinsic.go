@@ -316,6 +316,7 @@ func init() {
 		"errors.Is":     {run: (*Executor).isError, use: needsBacking | invisible | computesPlain | comparesAny | describes, gap: noGap, in: anywhere},
 		"errors.As":     {run: (*Executor).asError, use: needsBacking | invisible | describes, gap: noGap, in: anywhere},
 
+		"libmodel.customOperand": {run: compute(func(v *Executor, a words) int64 { return boolWord(v.customOperand(a[0], byte(a[1]))) }), use: invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.errorChildren": {run: compute(func(v *Executor, a words) int64 { return v.errorChildren(a[0]) }), use: invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.assignError": {run: compute(func(v *Executor, a words) int64 {
 			dst, t := v.asTarget(a[1])
@@ -344,7 +345,7 @@ func init() {
 			return v.str(fmt.Sprint(v.formatArgs(c.Args[0])...)), finished
 		}, use: invisible | quiet | computes | total | comparesNone | describes, gap: noGap, in: anywhere},
 		"fmt.Sprintln": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-			if v.customOperands(c.Args[0], nil) {
+			if v.customOperands(c.Args[0]) {
 				v.runCopy("fmt.Sprintln", a[0])
 				return 0, entered
 			}
@@ -665,7 +666,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf", "hash":
+		case "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf", "hash", "customOperand":
 			return "libmodel." + fn.Name()
 		}
 	}

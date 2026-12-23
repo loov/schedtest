@@ -56,35 +56,38 @@ func checkOperand(size int64, x any) int64 {
 	return size
 }
 
-// customOperands reports whether an operand of a fmt call is an error of a
-// custom type, whose Error method the model runs in Go. fmt calls Error only
-// for some verbs, so an operand with another verb or none is a limitation.
-// So are a Format method, which fmt prefers, and a nil pointer, for which
-// fmt catches the panic of Error. A nil verbs formats every operand with
-// %v.
-func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
+// customOperands reports whether a fmt call needs to run Error methods.
+// Only the first such operand is stable until the call starts.
+func (v *Executor) customOperands(slice ssa.Value) bool {
 	base, n, _, _ := v.slice(slice)
-	found := false
 	for i := range n {
 		x := v.Load(base + i)
-		if kindOf(x) != wordBox || v.isErrno(x) || !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
-			continue
+		if kindOf(x) == wordBox && !v.isErrno(x) && types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
+			return true
 		}
-		t := v.dynamicType(x)
-		_, pointer := t.Underlying().(*types.Pointer)
-		switch {
-		case verbs != nil && i >= int64(len(verbs)):
-			panic(limitation("fmt operand of type " + t.String() + " without a verb"))
-		case verbs != nil && !strings.ContainsRune("vsqxXw", rune(verbs[i])):
-			panic(limitation(fmt.Sprintf("unsupported fmt verb %%%c for an error of type %s", verbs[i], t)))
-		case types.NewMethodSet(t).Lookup(nil, "Format") != nil:
-			panic(limitation("unsupported fmt operand of type " + t.String() + " with a Format method"))
-		case pointer && v.values[-stackBase-x][1] == 0:
-			panic(limitation("unsupported fmt operand, a nil error of type " + t.String()))
-		}
-		found = true
 	}
-	return found
+	return false
+}
+
+// customOperand checks the current operand just before the library copy
+// calls Error. Earlier methods can change the variadic slice in place.
+func (v *Executor) customOperand(x int64, verb byte) bool {
+	if v.builtinError(x) {
+		return false
+	}
+	t := v.dynamicType(x)
+	_, pointer := t.Underlying().(*types.Pointer)
+	switch {
+	case verb == 0:
+		panic(limitation("fmt operand of type " + t.String() + " without a verb"))
+	case !strings.ContainsRune("vsqxXw", rune(verb)):
+		panic(limitation(fmt.Sprintf("unsupported fmt verb %%%c for an error of type %s", verb, t)))
+	case types.NewMethodSet(t).Lookup(nil, "Format") != nil:
+		panic(limitation("unsupported fmt operand of type " + t.String() + " with a Format method"))
+	case pointer && v.values[-stackBase-x][1] == 0:
+		panic(limitation("unsupported fmt operand, a nil error of type " + t.String()))
+	}
+	return true
 }
 
 // formatPanic explains why a panic in an Error method that a fmt call runs
