@@ -263,7 +263,8 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 	if f.needsStop || f.requested != nil && !minimizing() {
 		return
 	}
-	if !replayable(f.Cause) {
+	// Deleting steps can break the cycle of a progress witness.
+	if !modelFailure(f.Cause) || has[ProgressError](f.Cause) {
 		return
 	}
 	path := f.Path
@@ -340,13 +341,6 @@ func modelFailure(err error) bool {
 	}
 	return has[Violation](err) || has[Deadlock](err) || has[Fault](err) ||
 		has[ProgressError](err) || wraps(err, errLostWakeup)
-}
-
-// replayable reports whether following a path without the search can
-// reproduce cause. Following a progress witness only reaches the start of
-// its cycle, and deleting steps breaks the cycle.
-func replayable(cause error) bool {
-	return modelFailure(cause) && !has[ProgressError](cause)
 }
 
 // failureSignature identifies an error across replays and smaller inputs.
@@ -473,7 +467,7 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	if diverged != nil {
 		f.warnings += fmt.Sprintf("\n  no wait graph: %s", withoutStack(diverged))
 	}
-	if replayable(f.Cause) && !f.Matches(&Failure{Cause: err}) && !samePanic(f.Cause, err) {
+	if modelFailure(f.Cause) && !f.Matches(&Failure{Cause: err}) && !samePanic(f.Cause, err) {
 		f.warnings += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
 	}
 	f.formatDetails()

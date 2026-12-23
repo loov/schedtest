@@ -596,3 +596,22 @@ func TestMinimizedDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnoseProgress(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer:      func(int, int) (string, int) { return "loop", 1 },
+		Resume:     func(int, Choice) int { return 0 },
+		Site:       func(int, int) string { return "loop.go:1" },
+		Eventually: func(int) bool { return false },
+	}
+	_, err := m.Explore(Options{})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || !has[ProgressError](err) || strings.Contains(f.Details, "did not reproduce") {
+		t.Fatal(err)
+	}
+	m.Changes = func(int, int) []Change { panic("broken diagnostics") }
+	m.diagnose(f, Options{}, false)
+	if !strings.Contains(f.Details, "did not reproduce") || !strings.Contains(f.Details, "broken diagnostics") {
+		t.Fatal(f)
+	}
+}
