@@ -500,3 +500,27 @@ func TestAwaitNil(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNativeTraceFailure(t *testing.T) {
+	for _, tc := range []struct{ fail, panicTrace bool }{{true, false}, {true, true}, {false, true}} {
+		_, err := Explore(t, func(s *Scenario) {
+			s.Go("actor", func(a *Actor) {
+				if tc.fail {
+					a.Fatal("original")
+				}
+			})
+		}, Options{Trace: func(path []Choice) {
+			path[0].Actor = 9
+			if tc.panicTrace {
+				panic("trace")
+			}
+		}})
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || len(f.Path) != 1 || f.Path[0].Actor != 0 || len(f.Events) != 1 || f.Events[0].Choice.Actor != 0 {
+			t.Fatal(err)
+		}
+		if has[Violation](err) != tc.fail || !tc.fail && !strings.Contains(err.Error(), "trace") {
+			t.Fatal(err)
+		}
+	}
+}
