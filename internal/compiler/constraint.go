@@ -233,7 +233,7 @@ func declaration(file *ast.File, obj types.Object) ast.Node {
 		}
 		for _, spec := range d.Specs {
 			if spec.Pos() <= obj.Pos() && obj.Pos() < spec.End() {
-				if v, ok := spec.(*ast.ValueSpec); ok && len(v.Values) == 0 {
+				if v, ok := spec.(*ast.ValueSpec); ok && d.Tok == token.CONST && len(v.Values) == 0 {
 					return d
 				}
 				return spec

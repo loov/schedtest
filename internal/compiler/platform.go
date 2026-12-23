@@ -35,8 +35,7 @@ func (s *source) useOperands(n ast.Node) {
 		if obj != nil && obj.Pkg() == s.pkg {
 			s.use(obj.Pos())
 		}
-		switch obj.(type) {
-		case *types.Const, *types.TypeName:
+		if foldedOperand(obj) {
 			if obj.Pkg() != s.pkg {
 				s.useForeign(obj)
 			} else if !s.operands[obj] {
@@ -53,7 +52,22 @@ func (s *source) useOperands(n ast.Node) {
 	})
 }
 
-// useForeign records a constant or type of another package that a folded
+// Array variables can supply constant lengths, even when the variable
+// itself has an unnamed type defined in a different build.
+func foldedOperand(obj types.Object) bool {
+	switch obj := obj.(type) {
+	case *types.Const, *types.TypeName:
+		return true
+	case *types.Var:
+		if obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope() {
+			_, ok := pointee(obj.Type()).Underlying().(*types.Array)
+			return ok
+		}
+	}
+	return false
+}
+
+// useForeign records an operand of another package that a folded
 // value depends on.
 func (s *source) useForeign(obj types.Object) {
 	if obj.Pkg() != nil && obj.Pkg() != types.Unsafe && obj.Pkg() != s.pkg {
@@ -215,21 +229,14 @@ func constantImports(file *ast.File) map[string]bool {
 		if !ok {
 			continue
 		}
-		if d.Tok == token.CONST || d.Tok == token.TYPE {
+		if d.Tok == token.CONST || d.Tok == token.TYPE || d.Tok == token.VAR {
 			collect(d)
-			continue
 		}
-		ast.Inspect(d, func(n ast.Node) bool {
-			if a, ok := n.(*ast.ArrayType); ok && a.Len != nil {
-				collect(a.Len)
-			}
-			return true
-		})
 	}
 	return names
 }
 
-// visit adds the constraints of the files that declare a constant or type
+// visit adds the constraints of the files that declare an operand
 // and the ones it is made of.
 func (r *resized) visit(path, name string) {
 	pkg := r.packages[path]
@@ -253,11 +260,8 @@ func (r *resized) visit(path, name string) {
 		r.parts = append(r.parts, parts...)
 		ast.Inspect(decl, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok {
-				switch obj := pkg.info.Uses[id].(type) {
-				case *types.Const, *types.TypeName:
-					if obj.Pkg() != nil {
-						r.visit(obj.Pkg().Path(), obj.Name())
-					}
+				if obj := pkg.info.Uses[id]; foldedOperand(obj) && obj.Pkg() != nil {
+					r.visit(obj.Pkg().Path(), obj.Name())
 				}
 			}
 			return true
