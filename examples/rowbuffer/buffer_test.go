@@ -46,3 +46,38 @@ func TestNative(t *testing.T) {
 		})
 	}
 }
+
+func TestThirdWriter(t *testing.T) {
+	for _, name := range []string{"complete", "cancelled", "timeout"} {
+		t.Run(name, func(t *testing.T) {
+			b := NewBuffer()
+			switch name {
+			case "complete":
+				go b.Write()
+				go b.Write()
+				b.Read()
+			case "cancelled":
+				b.Cancel()
+				b.Write()
+				b.Write()
+			case "timeout":
+				b.Timeout()
+				b.Write()
+				b.Write()
+			}
+			defer func() {
+				if recover() == nil {
+					t.Error("third Write returned")
+				}
+				if !b.mu.TryLock() {
+					t.Fatal("Write left the mutex locked")
+				}
+				defer b.mu.Unlock()
+				if b.writers != 2 {
+					t.Fatal(b.writers)
+				}
+			}()
+			b.Write()
+		})
+	}
+}
