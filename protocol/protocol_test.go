@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
@@ -218,4 +219,32 @@ func TestEncodeNegative(t *testing.T) {
 		}
 	}()
 	t.Fatal(Encode([]Step{{"ok", 0}, {"bad", -1}}))
+}
+
+func TestExceptionalKeys(t *testing.T) {
+	type state struct{ x any }
+	m := Model[state]{Initial: state{1}, Check: func(s state) string {
+		if x, ok := s.x.(float64); ok && math.Signbit(x) {
+			return "negative"
+		}
+		return ""
+	}, Next: func(s state, out *Steps[state]) {
+		if s.x == 1 {
+			out.Add("plus", state{0.0}, true)
+			out.Add("minus", state{math.Copysign(0, -1)}, true)
+		}
+	}}
+	if r, err := m.Explore(); err == nil || r.Violation != "negative" {
+		t.Error(r, err)
+	}
+	m.Limit = 3
+	m.Initial = state{math.NaN()}
+	m.Next = func(s state, out *Steps[state]) { out.Add("loop", s, true) }
+	if r, err := m.Explore(); err == nil || r.States != 0 {
+		t.Error(r, err)
+	}
+	m.Initial = state{[]int{1}}
+	if r, err := m.Explore(); err == nil || r.States != 0 {
+		t.Error(r, err)
+	}
 }
