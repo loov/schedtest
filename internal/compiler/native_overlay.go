@@ -113,7 +113,7 @@ func (s *source) nativeCalls(file *ast.File, data []byte) []byte {
 					return true
 				}
 			}
-			if found := reach.from(node, releases, map[ast.Node]bool{}); found.name != "" {
+			if found := reach.from(node, anySync, map[ast.Node]bool{}); found.name != "" {
 				s.fail(node, "this may run "+found.name+" without a step; call the method directly from a function literal that is the actor")
 			}
 			return true
@@ -159,7 +159,7 @@ func (s *nativeReach) nativeMethod(call *ast.CallExpr) *types.Func {
 		return nil
 	}
 	method = method.Origin()
-	if types.IsInterface(method.Signature().Recv().Type()) || s.function(method, releases, map[ast.Node]bool{}).name == "" {
+	if types.IsInterface(method.Signature().Recv().Type()) || s.function(method, anySync, map[ast.Node]bool{}).name == "" {
 		return nil
 	}
 	return method
