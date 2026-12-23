@@ -249,6 +249,14 @@ func read[T loader](x T) int32 { return x.Load() }
 func present(m *sync.Map) bool { _, ok := m.Load(1); return ok }
 func try(mu *sync.Mutex) bool { if mu.TryLock() { mu.Unlock(); return true }; return false }
 func late(w *world) (n int32) { defer func() { n = w.at.Load() }(); return 0 }
+type sizer interface{ size() int }
+type resizer interface{ size(int) int }
+type sized struct{ w *world }
+func (s sized) size() int { return int(s.w.at.Load()) }
+type resized struct{}
+func (resized) size(n int) int { return n }
+func sizeOf(s sizer) int { return s.size() }
+func resize(s resizer) int { return s.size(1) }
 func double(n int32) int32 { return 2 * n }
 func count(w *world) int { return w.n }
 func once(w *world) int { w.once.Do(func() {}); return len(w.hits) }
@@ -299,7 +307,10 @@ func again(w *world, n int) int32 {
 // The two counters of a pair change together under a lock.
 func whole(w *world) bool { w.mu.Lock(); defer w.mu.Unlock(); return w.n == w.k }
 func wholeRead(w *world) bool { w.rw.RLock(); defer w.rw.RUnlock(); return w.n == w.k }
+func wholeWrite(w *world) bool { w.rw.Lock(); defer w.rw.Unlock(); return w.n == w.k }
 func wholeAt(w *world) bool { w.mu.Lock(); defer w.mu.Unlock(); return w.at.Load() == w.go1.Load() }
+type locker interface{ Lock(); Unlock() }
+func wholeOwn(w *world) bool { l := locker(&w.mu); l.Lock(); defer l.Unlock(); return w.n == w.k }
 func locked(w *world, l sync.Locker) bool { l.Lock(); defer l.Unlock(); return w.n == w.k }
 func wholeMutex(w *world) bool { return locked(w, &w.mu) }
 func wholeCond(w *world) bool { return locked(w, w.cond.L) }
@@ -436,7 +447,8 @@ func TestDirectiveStarts(t *testing.T) {
 }
 
 // TestDirectiveLocal checks what plain code stops for in a function that shares
-// nothing of its own: a store to new memory before it looks at a channel.
+// only what it makes itself: a variable that a literal captures, and a store to
+// new memory before it looks at a channel.
 func TestDirectiveLocal(t *testing.T) {
 	const program = `package snapshotprogram
 
@@ -445,6 +457,13 @@ import "github.com/loov/schedtest"
 //LINE
 func Setup(s *schedtest.Scenario) {
 	s.Go("a", func(*schedtest.Actor) { RUN })
+}
+
+func captured() {
+	n, done := 0, make(chan int)
+	go func() { <-done; n++ }()
+	close(done)
+	//schedtest:assert n == 0
 }
 
 func stored(hits, done chan int) {
@@ -456,7 +475,7 @@ func stored(hits, done chan int) {
 func send(hits, done chan int) { <-done; hits <- 1 }
 func length(hits chan int) int { p := new(int); *p = 1; return len(hits) }
 `
-	for _, run := range []string{"stored(make(chan int, 1), make(chan int))"} {
+	for _, run := range []string{"captured()", "stored(make(chan int, 1), make(chan int))"} {
 		if _, err := compileDirectives(t, true, strings.Replace(program, "RUN", run, 1)).Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "assert failed") {
 			t.Errorf("%s: want a failed assert, got %v", run, err)
 		}
@@ -477,6 +496,8 @@ func TestDirectiveStays(t *testing.T) {
 		{"close(w.done)", "!w.busy.Locked()", "<-w.done; w.busy.Lock()", false},
 		{"close(w.done)", "limit == 9", later, true}, // nothing writes it
 		{"close(w.done)", "innerQuiet(w) == 0", later, false},
+		{"sizeOf(sized{w}); close(w.done)", "resize(resized{}) == 1", later, false},              // calls no other size
+		{"close(w.done)", "!errors.Is(context.Canceled, context.DeadlineExceeded)", later, true}, // the model reads its own memory
 		{"close(w.done)", "func(a [2]int, i int) bool { return a[i] == 0 }([2]int{}, 1)", later, true},
 		{"close(w.done)", "func(f func(int32) int32) bool { return f(1) == 2 }(double)", later, false},
 		{"close(w.done)", "func(l loader) bool { return len(w.hits) == 0 }(fixed(1))", later, false},
@@ -518,10 +539,12 @@ func TestDirectiveLocks(t *testing.T) {
 	}{
 		{pair, "whole(w)", true},
 		{read, "wholeRead(w)", true},
+		{read, "wholeWrite(w)", true},
 		{atomic, "wholeAt(w)", false},
 		{atomic, "wholeAt(w)", true},
 		{pair, "wholeMutex(w)", true},
 		{pair, "wholeCond(w)", true},
+		{pair, "wholeOwn(w)", true},
 		{read, "wholeLocker(w)", true},
 		{pair, "func(w *world, f func(*world) bool) bool { return f(w) }(w, whole)", true},
 		{pair, "count(w) >= 0 && whole(w)", true},
