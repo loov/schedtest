@@ -98,12 +98,21 @@ func replacements(path string) (map[string]string, error) {
 		if err := json.Unmarshal(data, &overlay); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		replace := make(map[string]string, len(overlay.Replace))
 		for from, to := range overlay.Replace {
 			if !filepath.IsAbs(from) || to != "" && !filepath.IsAbs(to) {
 				return nil, fmt.Errorf("%s: overlay replacement %q -> %q must use absolute paths", path, from, to)
 			}
+			from = filepath.Clean(from)
+			if _, duplicate := replace[from]; duplicate {
+				return nil, fmt.Errorf("%s: duplicate overlay path %q", path, from)
+			}
+			if to != "" { // empty marks a deletion
+				to = filepath.Clean(to)
+			}
+			replace[from] = to
 		}
-		return overlay.Replace, nil
+		return replace, nil
 	}))
 	return load.(func() (map[string]string, error))()
 }
@@ -163,8 +172,14 @@ func (b Build) ReadFile(name string) ([]byte, error) {
 	}
 	// Go keys overlays by path. A symlink to a package directory
 	// can name a different package with its own replacements.
-	if to, ok := replace[name]; ok {
-		return os.ReadFile(to)
+	if len(replace) > 0 {
+		abs, err := filepath.Abs(name)
+		if err != nil {
+			return nil, err
+		}
+		if to, ok := replace[abs]; ok {
+			return os.ReadFile(to)
+		}
 	}
 	return os.ReadFile(name)
 }

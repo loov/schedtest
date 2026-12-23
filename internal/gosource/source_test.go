@@ -438,3 +438,38 @@ func TestUnknownGOFLAGS(t *testing.T) {
 		t.Errorf("overlay: %v", err)
 	}
 }
+
+// TestOverlayPaths follows Go's lexical cleaning on both sides of Replace.
+// The directory named by the canceled component need not exist.
+func TestOverlayPaths(t *testing.T) {
+	dir := writeModule(t, map[string]string{"x.go": "disk", "new": "replacement"})
+	t.Chdir(dir)
+	file := filepath.Join(dir, "x.go")
+	dirty := dir + "/absent/../"
+	for i, replace := range []map[string]string{
+		{file: dirty + "new"},
+		{dirty + "x.go": filepath.Join(dir, "new")},
+		{file: "", dirty + "x.go": filepath.Join(dir, "new")},
+	} {
+		data, err := json.Marshal(map[string]any{"Replace": replace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := fmt.Sprintf("overlay%d.json", i)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		b := Build{Flags: []string{"-overlay=" + path}}
+		if len(replace) > 1 {
+			if err := b.CheckOverlay(); err == nil {
+				t.Error("accepted a duplicate path")
+			}
+			continue
+		}
+		for _, name := range []string{file, "x.go", dirty + "x.go"} {
+			if got, err := b.ReadFile(name); err != nil || string(got) != "replacement" {
+				t.Errorf("%d: %s: %q, %v", i, name, got, err)
+			}
+		}
+	}
+}
