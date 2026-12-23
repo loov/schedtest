@@ -93,7 +93,7 @@ func (c Checkpoint) save(p *packed, stats Stats, n int, goals []string, covered 
 	return nil
 }
 
-func (c Checkpoint) load(p *packed, n int, goals []string, covered map[string][]Step) (Stats, error) {
+func (c Checkpoint) load(p *packed, n, limit int, goals []string, covered map[string][]Step) (Stats, error) {
 	var zero Stats
 	f, err := os.Open(c.File)
 	if errors.Is(err, os.ErrNotExist) {
@@ -129,6 +129,9 @@ func (c Checkpoint) load(p *packed, n int, goals []string, covered map[string][]
 	}
 	if h.Version != 1 || h.ID != c.ID || h.Responses != n || !slices.Equal(h.Goals, goals) {
 		return zero, fmt.Errorf("protocol: incompatible checkpoint")
+	}
+	if limit > 0 && h.Completed.States > limit {
+		return zero, fmt.Errorf("protocol: checkpoint exceeds state limit")
 	}
 	// Entries do not store their shard byte, the stream position implies
 	// it. The checksum is the only guard against misplaced entries.
