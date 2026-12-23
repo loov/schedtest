@@ -79,7 +79,7 @@ func pipeOps() []pipeOp {
 // after each one. It ends by letting deadlines pass and closing both ends.
 // It stops early after an empty call that the open connection could serve,
 // because net.Pipe waits for the peer there and transport does not.
-func pipeTrace(t *testing.T, seq []pipeOp, pipe func() (net.Conn, net.Conn)) (trace string) {
+func pipeTrace(t *testing.T, seq []pipeOp, pipe func() (net.Conn, net.Conn)) (trace string, stopped bool) {
 	synctest.Test(t, func(t *testing.T) {
 		a, b := pipe()
 		var out strings.Builder
@@ -117,6 +117,7 @@ func pipeTrace(t *testing.T, seq []pipeOp, pipe func() (net.Conn, net.Conn)) (tr
 				b.Close()
 				synctest.Wait()
 				trace = out.String()
+				stopped = true
 				return
 			}
 			record()
@@ -129,7 +130,7 @@ func pipeTrace(t *testing.T, seq []pipeOp, pipe func() (net.Conn, net.Conn)) (tr
 		record()
 		trace = out.String()
 	})
-	return trace
+	return trace, stopped
 }
 
 // TestMatchesNetPipe runs every sequence of up to three calls on net.Pipe
@@ -139,9 +140,9 @@ func TestMatchesNetPipe(t *testing.T) {
 	failures := 0
 	var visit func([]pipeOp)
 	visit = func(seq []pipeOp) {
-		want := pipeTrace(t, seq, net.Pipe)
-		got := pipeTrace(t, seq, func() (net.Conn, net.Conn) { return Pipe(0) })
-		if got != want {
+		want, wantStopped := pipeTrace(t, seq, net.Pipe)
+		got, gotStopped := pipeTrace(t, seq, func() (net.Conn, net.Conn) { return Pipe(0) })
+		if got != want || gotStopped != wantStopped {
 			var names []string
 			for _, op := range seq {
 				names = append(names, op.name)
@@ -153,7 +154,7 @@ func TestMatchesNetPipe(t *testing.T) {
 			}
 			return
 		}
-		if len(seq) == 3 {
+		if gotStopped || len(seq) == 3 {
 			return
 		}
 		for _, op := range ops {
