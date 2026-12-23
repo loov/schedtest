@@ -204,8 +204,9 @@ execute.
   locks whatever `c.L` holds at the wakeup. Giving `c.L` a held lock after that, which races with the read
   in Go, fails as a model limitation.
   A `go` statement evaluates arguments in the parent and starts a
-  separate actor. Set `ModelConfig.Goroutines` to bound concurrent
-  children (eight by default, at most 1024). Returning frees a slot. Use a closure
+  separate actor. Children of `go` statements, `WaitGroup.Go` and
+  `context.AfterFunc` share the slots set by `ModelConfig.Goroutines`
+  (eight by default, at most 1024). Returning frees a slot. Use a closure
   for builtins without direct support. Use wait groups according to the Go contract.
 - Integer functions in `sync/atomic`, typed integers, `atomic.Bool`,
   `atomic.Value` and `atomic.Pointer[T]`. Operations in actors are sequentially consistent
@@ -219,8 +220,10 @@ execute.
   Range visits keys in a fixed order, so a program that depends on
   the order is checked with that order only.
 - `sync.Counter` over integer types, from Go 1.28. Add and Value are
-  scheduling points like atomic operations. Float counters are
-  unsupported.
+  scheduling points like atomic operations. Go allows Value to observe
+  any subset of concurrent additions. For example, if one actor adds
+  1 then 2, a concurrent Value can see just 2 in Go. The model
+  explores only 0, 1 and 3. Float counters are unsupported.
 - `runtime.Gosched` yields to the scheduler. `runtime.Goexit` runs the
   actor's deferred calls and ends it. The integer functions in
   `math/bits` execute without yielding. The model runs `cmp`, `slices`,
@@ -262,7 +265,9 @@ execute.
   Contexts canceled before the first call to Done share a closed channel.
   Deriving a cancellable child or registering an AfterFunc observes the
   parent channel. Read-only invariant and contract checks leave the
-  channel unobserved.
+  channel unobserved. When a parent and child have the same deadline,
+  the model cancels the parent first and the child inherits its cause.
+  In Go the child timer can fire first and supply its own cause.
 - Same-module concrete methods called through nonempty interfaces.
   Map keys can be integers, strings, booleans, structs and arrays of
   them, pointers or channels. Interface keys and structs with pointer
