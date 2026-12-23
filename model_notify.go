@@ -19,7 +19,7 @@ func (v *Executor) newTimer(tm timer) int64 {
 // requested by the caller. The handle stores C, a channel with room for one
 // delivery, so Stop and Reset can withdraw an unreceived value.
 func (v *Executor) channelTimer(name string, d int64) int64 {
-	tm := timer{due: v.deadline(d)}
+	var tm timer
 	if name == "time.NewTicker" || name == "time.Tick" {
 		if d <= 0 {
 			if name == "time.Tick" {
@@ -34,6 +34,7 @@ func (v *Executor) channelTimer(name string, d int64) int64 {
 	v.Store(h, ch)
 	// Assigning to C cannot redirect delivery, Stop or Reset.
 	v.Store(h+1, ch)
+	v.arm(&v.timers[len(v.timers)-1], d)
 	if name == "time.After" || name == "time.Tick" {
 		return ch
 	}

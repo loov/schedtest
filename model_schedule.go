@@ -42,19 +42,7 @@ func (s *image) expire() {
 			continue
 		}
 		if tm.callback == 0 {
-			ch := s.load(tm.handle + 1)
-			if s.load(ch+2) == 0 {
-				v.Store(ch+2, 1)
-				v.Store(ch+3, timeAt(tm.due))
-			}
-			if tm.period == 0 || s.now == lastClock {
-				tm.due = 0
-			} else {
-				// The next tick is the first after now. late is less than
-				// a period, so only the deadline can overflow.
-				late := (s.now - tm.due) % tm.period
-				tm.due = s.deadline(tm.period - late)
-			}
+			v.deliverTimer(tm)
 			continue
 		}
 		tm.due = 0
@@ -73,6 +61,31 @@ func (s *image) expire() {
 		v.t.gate = "timer"
 		v.t.variants = 1
 		v.invoke(tm.callback)
+	}
+}
+
+// deliverTimer makes a due timer channel readable and advances a ticker.
+func (v *Executor) deliverTimer(tm *timer) {
+	ch := v.load(tm.handle + 1)
+	if v.load(ch+2) == 0 {
+		v.Store(ch+2, 1)
+		v.Store(ch+3, timeAt(tm.due))
+	}
+	if tm.period == 0 || v.now == lastClock {
+		tm.due = 0
+	} else {
+		// late is less than a period, so only the deadline can overflow.
+		late := (v.now - tm.due) % tm.period
+		tm.due = v.deadline(tm.period - late)
+	}
+}
+
+// arm sets the deadline of a new or reset timer. Setup can poll a channel
+// before the scheduler gets its first chance to expire timers.
+func (v *Executor) arm(tm *timer, d int64) {
+	tm.due = v.deadline(d)
+	if d <= 0 && tm.callback == 0 && v.runsIn(inSetup) {
+		v.deliverTimer(tm)
 	}
 }
 
@@ -168,7 +181,7 @@ func (v *Executor) changeTimer(name string, handle, d int64) int64 {
 		tm.period = d
 	}
 	if name == "time.Timer.Reset" || name == "time.Ticker.Reset" {
-		tm.due = v.deadline(d)
+		v.arm(tm, d)
 	}
 	return boolWord(active)
 }
