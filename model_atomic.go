@@ -64,10 +64,10 @@ func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
 		v.Store(addr, atomicWord(name, a[1]))
 		return 0, finished
 	}
-	old := v.Load(addr)
 	if strings.HasPrefix(name, "atomic.Load") {
-		return old, finished
+		return v.Load(addr), finished
 	}
+	var old int64
 	if strings.HasSuffix(name, "Value") {
 		verb := "store"
 		switch name {
@@ -87,9 +87,12 @@ func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
 		if name == "atomic.CompareAndSwapValue" && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ) {
 			panic(libraryPanic("sync/atomic: compare and swap of inconsistently typed values"))
 		}
+		old = v.Load(addr)
 		if old != 0 && !types.Identical(v.dynamicType(old), typ) {
 			panic(libraryPanic("sync/atomic: " + verb + " of inconsistently typed value into Value"))
 		}
+	} else {
+		old = v.Load(addr)
 	}
 	x := a[1]
 	result := old

@@ -148,3 +148,16 @@ func TestAtomicValue(t *testing.T) {
 		m.Search(t, schedtest.Options{})
 	}
 }
+
+func TestNilValueArgumentOrder(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("value", func(a *schedtest.Actor) {
+			var v *atomic.Value
+			panicProgram(a, "sync/atomic: store of nil value into Value", func() { v.Store(nil) })
+			panicProgram(a, "sync/atomic: swap of nil value into Value", func() { v.Swap(nil) })
+			panicProgram(a, "sync/atomic: compare and swap of nil value into Value", func() { v.CompareAndSwap(1, nil) })
+			panicProgram(a, "sync/atomic: compare and swap of inconsistently typed values", func() { v.CompareAndSwap(1, "str") })
+			panicProgram(a, nilText, func() { v.Store(1) })
+		})
+	}, schedtest.Options{})
+}
