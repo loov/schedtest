@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"go/types"
 	"maps"
@@ -170,19 +171,18 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			}()
 		}
 		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
-			if typed, ok := payload.(typedPanic); ok {
-				// Use the original value for typed errors. Distinct
-				// values of one type can have the same Error text.
-				value := p.payload
-				if p.value != nil {
-					value = p.value
+			switch want := payload.(type) {
+			case typedPanic:
+				result.Reproduced = want.matches(p.payload)
+			case errorPayload:
+				var err error
+				// p.value can be the diagnostic wrapper from sound.
+				actual, _ := p.payload.(error)
+				result.Reproduced, err = want.matches(actual)
+				if err != nil {
+					return result, err
 				}
-				if typed.program.sameType(typed.typ, reflect.TypeOf(value)) {
-					want := reflect.New(reflect.TypeOf(value)).Elem()
-					typed.program.unpackOperation(want, typed.word)
-					result.Reproduced = want.Interface() == value
-				}
-			} else {
+			default:
 				result.Reproduced = payload == p.payload
 			}
 		} else {
@@ -270,29 +270,74 @@ func sameOutcome(want, got error) bool {
 // process before a native actor could report it.
 type fatalUnlock string
 
-// A custom error and a built-in error can print alike, as can an
-// errors.New value and a wrapper around it.
+// Keep the modeled error tree. A wrapper can have the same type and
+// message as another wrapper with a different cause.
 type errorPayload struct {
-	typ  reflect.Type
-	text string
+	image *image
+	word  int64
+}
+
+func (e errorPayload) matches(actual error) (match bool, err error) {
+	defer catchPanic(&err)
+	v := Executor{image: e.image}
+	native := make(map[int64]error)
+	matched := make(map[error]bool)
+	var equal func(int64, error) bool
+	equal = func(x int64, got error) bool {
+		if x == 0 || got == nil {
+			return x == 0 && got == nil
+		}
+		if kindOf(x) == wordBox {
+			typed := typedPanic{v.program, v.dynamicType(x), v.values[-stackBase-x][1]}
+			if !projectable(typed.typ, false) {
+				err = fmt.Errorf("schedtest: native projection cannot compare wrapped panic payload of type %s", typed.typ)
+				return false
+			}
+			return typed.matches(got)
+		}
+		if v.builtinErrorType(x) != reflect.TypeOf(got) {
+			return false
+		}
+		// Every remaining node is a built-in error pointer. Unwrap
+		// exposes sharing even when all messages and types agree.
+		if seen, ok := native[x]; ok {
+			return seen == got //nolint:errorlint // The same node must recur.
+		}
+		if matched[got] {
+			return false
+		}
+		native[x], matched[got] = got, true
+		if n := v.joinSize(x); n > 0 {
+			children := got.(interface{ Unwrap() []error }).Unwrap() //nolint:errorlint // Checked the exact type above.
+			if int64(len(children)) != n {
+				return false
+			}
+			for i, child := range children {
+				if !equal(v.Load(errorTag-x+2+int64(i)), child) {
+					return false
+				}
+			}
+			return true
+		}
+		if v.leafText(x) != got.Error() {
+			return false
+		}
+		return reflect.TypeOf(got) != wrappedErrorType || equal(v.Load(errorTag-x+2), errors.Unwrap(got))
+	}
+	match = equal(e.word, actual)
+	return match, err
 }
 
 func nativePayload(value any, text string) any {
-	switch value.(type) {
-	case Violation:
-		return value
-	case error:
-		// Code under test can implement runtime.Error too.
-		if _, ok := value.(runtime.Error); ok {
-			t := reflect.TypeOf(value)
-			if t.Kind() == reflect.Pointer {
-				t = t.Elem()
-			}
-			if t.PkgPath() == "runtime" {
-				return runtimeError(text)
-			}
+	// Code under test can implement runtime.Error too.
+	if _, ok := value.(runtime.Error); ok {
+		t := reflect.TypeOf(value)
+		if t.Kind() == reflect.Pointer {
+			t = t.Elem()
 		}
-		return errorPayload{reflect.TypeOf(value), text}
+		if t.PkgPath() == "runtime" {
+			return runtimeError(text)
+		}
 	}
 	return value
 }
@@ -303,6 +348,15 @@ type typedPanic struct {
 	program *program
 	typ     types.Type
 	word    int64
+}
+
+func (p typedPanic) matches(value any) bool {
+	if !p.program.sameType(p.typ, reflect.TypeOf(value)) {
+		return false
+	}
+	want := reflect.New(reflect.TypeOf(value)).Elem()
+	p.program.unpackOperation(want, p.word)
+	return want.Interface() == value
 }
 
 // projectable accepts only values the history decoder can reconstruct.
@@ -400,7 +454,7 @@ func (v *Executor) projectPanic(x int64) {
 		return
 	}
 	if kindOf(x) != wordBox && v.builtinError(x) {
-		*v.projectedPanic = errorPayload{v.builtinErrorType(x), v.errorText(x)}
+		*v.projectedPanic = errorPayload{v.image, x}
 		return
 	}
 	if kindOf(x) != wordBox {

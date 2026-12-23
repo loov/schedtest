@@ -419,3 +419,47 @@ func TestNativeRuntimePanic(t *testing.T) {
 		}
 	}
 }
+
+func twiceWrappedFailure()  { panic(fmt.Errorf("%w", fmt.Errorf("%w", errors.New("failure")))) }
+func joinedWrappedFailure() { panic(errors.Join(fmt.Errorf("%w", errors.New("failure")))) }
+func wrappedOne()           { panic(fmt.Errorf("%w", panicCode(1))) }
+func wrappedTwo()           { panic(fmt.Errorf("%w", panicCode(2))) }
+
+func TestNativeWrappedPanic(t *testing.T) {
+	for i, change := range [][2]string{
+		{"wrappedFailure", "twiceWrappedFailure"},
+		{"twiceWrappedFailure", "wrappedFailure"},
+		{"joinedFailure", "joinedWrappedFailure"},
+		{"wrappedOne", "wrappedTwo"},
+		{}, {}, {},
+	} {
+		cfg := schedtest.ModelConfig{}
+		if change[0] != "" {
+			cfg.Replace = map[string]string{"modeltest." + change[0]: change[1]}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("panic", func(*schedtest.Actor) {
+				switch i {
+				case 0:
+					wrappedFailure()
+				case 1, 4:
+					defer twiceWrappedFailure()
+				case 2:
+					joinedFailure()
+				case 3, 5:
+					wrappedOne()
+				case 6:
+					joinedWrappedFailure()
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if err != nil || r.Reproduced != (change[0] == "") {
+			t.Errorf("case %d: reproduced %t, %v", i, r.Reproduced, err)
+		}
+	}
+}
