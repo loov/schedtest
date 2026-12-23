@@ -73,3 +73,51 @@ func TestNativeFatalUnlock(t *testing.T) {
 		}
 	}
 }
+
+func nativeReport[T any](t *testing.T, value T) { t.Helper(); t.Errorf("wrong %v", value) }
+
+func TestNativeCapturedTest(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	alias := t
+	for i := range 5 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			s.Go("actor", func(a *schedtest.Actor) {
+				switch i {
+				case 0:
+					t.Error("wrong")
+				case 1:
+					nativeReport(alias, i)
+				case 2:
+					alias.Fatal("wrong")
+				case 3:
+					t.Fatalf("wrong %d", i)
+				case 4:
+					a.Fatal("other branch")
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		if failure == nil || t.Failed() {
+			t.Fatal("model should report the assertion without affecting this test")
+		}
+		replay, err := m.ReplayNative(t, failure)
+		if err == nil || !strings.Contains(err.Error(), "testing.T") || replay.Native != nil || t.Failed() {
+			t.Fatalf("case %d: %+v, %v", i, replay, err)
+		}
+	}
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("actor", func(a *schedtest.Actor) { a.Fatal("wrong") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	if r, err := m.ReplayNative(t, failure); err != nil || !r.Reproduced {
+		t.Fatalf("actor assertion: %+v, %v", r, err)
+	}
+}

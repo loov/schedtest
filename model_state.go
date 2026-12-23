@@ -17,6 +17,7 @@ import (
 // program holds compiled functions and intern tables shared by every image in
 // one search.
 type program struct {
+	capturesTest   bool // prepare permits only testing.T handles as free variables
 	projectedPanic *any // only on the private replay used by ReplayNative
 	// asymmetric tells why a search dropped the symmetry reduction, so that
 	// later ones do not start with it.
@@ -594,6 +595,7 @@ func (v *Executor) part(x, total, start, n int64) int64 {
 func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p := &program{
 		reference:     flat,
+		capturesTest:  len(root.FreeVars) != 0,
 		analysis:      a,
 		funcs:         map[*ssa.Function]*function{},
 		frameRefs:     make(map[int64][]heapRef),

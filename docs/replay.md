@@ -326,3 +326,7 @@ scenarios, dynamic goroutines, automatic memory steps, deadlocks,
 failures from `Stutter` and paths with no visible native step.
 Replay also stops if the full-copy run encounters an invalid mutex
 unlock. In Go that operation would terminate the test process.
+
+Use `Actor.Fatal` or `Actor.Fatalf` for assertions in scenarios you
+plan to replay. Replay rejects a closure that captures a `*testing.T`
+because Go would report assertions directly to that test.

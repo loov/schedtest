@@ -52,6 +52,11 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if len(p.overlay) > 0 {
 			return result, fmt.Errorf("schedtest: native replay cannot apply source overlays")
 		}
+		// Even a call the model skipped can run in Go. The closure would
+		// report to the captured test instead of the native actor.
+		if p.capturesTest {
+			return result, fmt.Errorf("schedtest: native projection cannot isolate a captured *testing.T, use Actor.Fatal or Actor.Fatalf")
+		}
 		if p.sharedMemory {
 			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")
 		}
