@@ -18,6 +18,11 @@ that state. Use a named setup function or put each inline scenario on
 its own line. Keep invariants read-only. They run after each step, but
 not between setup and the first step. Every runner does the same.
 
+Use the `*Actor` passed to each actor function for its scheduling
+points. Do not copy the Actor. Register actors and checks on the
+Scenario that setup receives. The interpreted runner treats its
+embedded `*Run` as an opaque handle.
+
 `Check` logs which runner it selects. A [generated plan](schedgen.md)
 registered for a named setup takes precedence. To force interpretation,
 use `schedtest.ModelConfig{}.Check(t, setup, schedtest.Options{})`.

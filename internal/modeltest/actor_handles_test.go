@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram"
 )
 
 func TestScenarioHandle(t *testing.T) {
@@ -179,4 +180,45 @@ func TestRegistrationHandle(t *testing.T) {
 		alias := *s
 		alias.Go("alias", func(*schedtest.Actor) {})
 	}, schedtest.Options{})
+}
+
+func TestActorHandle(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		type alias = schedtest.Actor
+		zero := new(alias)
+		s.Group("member", 2, func(a *schedtest.Actor) {
+			b := new(alias)
+			a.Step("start")
+			if a == zero || a == b || b.Index() != 0 || zero.Index() != 0 {
+				panic("actor aliases a heap object")
+			}
+		})
+	}, schedtest.Options{})
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("actor", func(*schedtest.Actor) { new(schedtest.Actor).Step("unregistered") })
+	})
+	if err == nil {
+		_, err = m.Explore(schedtest.Options{})
+	}
+	if !errors.As(err, new(schedtest.Limitation)) {
+		t.Errorf("want an error for an unregistered actor, got %v", err)
+	}
+}
+
+// A model overlay keeps this intentional copy of an atomic value out
+// of the test binary.
+func TestCopiedActor(t *testing.T) {
+	src := `package snapshotprogram
+
+import "github.com/loov/schedtest"
+
+func clone[T any](p *T) *T { x := *p; return &x }
+
+func Setup(s *schedtest.Scenario) {
+ s.Go("actor", func(a *schedtest.Actor) { _ = clone(a).Index() })
+}`
+	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"program.go": []byte(src)}}
+	if _, err := cfg.Compile(snapshotprogram.Setup); err == nil || !strings.Contains(err.Error(), "copy of Actor") {
+		t.Errorf("want a copy error, got %v", err)
+	}
 }

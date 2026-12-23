@@ -202,7 +202,7 @@ func (c *laneScan) scanActors() {
 	enter := func(r *root) []*laneFact {
 		c.laneGroup = laneGroup{id: c.id + 1, members: r.members}
 		for _, i := range r.members {
-			c.handles = append(c.handles, int64(l.first+i)+1)
+			c.handles = append(c.handles, actorHandle(l.first+i))
 		}
 		var facts []*laneFact
 		for j, v := range r.fn.FreeVars {

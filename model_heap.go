@@ -77,12 +77,15 @@ type collector struct {
 }
 
 // visitor receives the address in a reference and the number of words the
-// reference covers. It returns the address to store instead. The handle of
-// an actor counts as a reference to the address actorRef plus the handle.
+// reference covers. It returns the address to store instead.
 type visitor func(addr, size int64) int64
 
 // actorRef lies above every heap and stack address.
 const actorRef = 1 << 50
+
+// actorHandle keeps registered actors distinct from ordinary pointers,
+// including new(Actor), while the lane checks can still rename them.
+func actorHandle(slot int) int64 { return actorRef + 1 + int64(slot) }
 
 // visiting returns a collector that passes each reference to visit instead of
 // moving objects, for code that inspects or renames references.
@@ -347,9 +350,7 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 		}
 		return g.address(x)
 	case traceHandle:
-		if g.visit != nil {
-			return g.visit(actorRef+x, 1) - actorRef
-		}
+		return g.address(x)
 	case traceBox:
 		return g.boxed(x)
 	case traceClosure:

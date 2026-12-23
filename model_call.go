@@ -670,7 +670,12 @@ func (v *Executor) sleep(_ behavior, a words) bool {
 // actorIndex converts a scheduler handle to a registration number. Go
 // statements in setup use scheduler slots without registering actors.
 func (s *image) actorIndex(handle int64) int64 {
-	slot := notNil(handle) - 1
+	// An ordinary address points to a zero Actor. Analysis refuses
+	// copying through *Actor, so only registration can set the index.
+	if notNil(handle) <= actorRef {
+		return 0
+	}
+	slot := handle - actorRef - 1
 	index := slot
 	for child := range s.setupChildren {
 		if int64(child) < slot {
@@ -685,7 +690,9 @@ func (v *Executor) choose(handle, label, n int64) (int64, outcome) {
 	if int(n) < 1 {
 		panic("invalid choice count")
 	}
-	notNil(handle)
+	if notNil(handle) <= actorRef && v.mode == inActor {
+		panic(limitation("scheduling with an unregistered Actor"))
+	}
 	if v.park(v.text[label], int(n)) {
 		return 0, stopped
 	}
@@ -923,7 +930,7 @@ func (v *Executor) registerActors(label, count, fn int64, numbered bool) {
 		}
 		v.entryLabels = append(v.entryLabels, entry)
 		child := Executor{image: v.image, t: &thread{gate: v.text[label], variants: 1}}
-		child.invoke(fn, int64(len(v.actors)+1))
+		child.invoke(fn, actorHandle(len(v.actors)))
 		v.actors = append(v.actors, *child.t)
 	}
 }

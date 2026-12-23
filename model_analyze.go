@@ -545,8 +545,8 @@ func pointerCast(i *ssa.Convert) types.Type {
 // unsupported describes why the interpreter cannot execute ins, or returns an
 // empty string.
 func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
-	// Scenario.Run has an identity, but its native callbacks and scheduler
-	// internals have no model layout. Only handle the pointer itself.
+	// Registered actors and the embedded Run have identities but their
+	// native scheduler fields have no model layout. Keep the pointers.
 	var addr ssa.Value
 	switch i := ins.(type) {
 	case *ssa.FieldAddr:
@@ -559,8 +559,13 @@ func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
 		}
 	}
 	if addr != nil {
-		if ptr, ok := addr.Type().Underlying().(*types.Pointer); ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Run") {
-			return "unsupported access to native Run fields"
+		if ptr, ok := addr.Type().Underlying().(*types.Pointer); ok {
+			switch {
+			case isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Run"):
+				return "unsupported access to native Run fields"
+			case isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Actor"):
+				return "unsupported copy of Actor (use the pointer passed to the actor function)"
+			}
 		}
 	}
 
