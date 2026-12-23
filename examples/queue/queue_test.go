@@ -58,8 +58,13 @@ func TestQueue(t *testing.T) {
 	}
 
 	// Each actor makes one call, choosing between a pop and two pushes.
-	for _, first := range []int{0, 7} {
-		c := linear.Case[int, int]{Config: first, Actors: linear.Repeat(2, 1, pop, 1, 2)}
-		spec.Check(t, c, schedtest.Options{})
+	for _, tc := range []struct {
+		name  string
+		first int
+	}{{"empty", 0}, {"full", 7}} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := linear.Case[int, int]{Config: tc.first, Actors: linear.Repeat(2, 1, pop, 1, 2)}
+			spec.Check(t, c, schedtest.Options{})
+		})
 	}
 }
