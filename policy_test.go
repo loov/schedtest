@@ -399,3 +399,19 @@ func BenchmarkCoverageReplay(b *testing.B) {
 		x.bounded(raw, 0, 1)
 	}
 }
+
+func TestIterativeFailureNumber(t *testing.T) {
+	m := twoWriters()
+	m.Check = func(s [2]int) error {
+		if s == [2]int{1, 1} {
+			return Violation("interleaved")
+		}
+		return nil
+	}
+	var traces int
+	st, err := m.Explore(Options{Iterative: true, PreemptionBound: new(1), Trace: func([]Choice) { traces++ }})
+	f, ok := err.(*Failure)
+	if !ok || f.Run != traces || st.Runs != traces || traces != 4 {
+		t.Fatalf("%d traces, %+v: %v", traces, st, err)
+	}
+}

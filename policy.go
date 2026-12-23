@@ -177,9 +177,10 @@ func (o Options) iterate(run func(Options) (Stats, error)) (Stats, error) {
 		}
 		o.PreemptionBound = &n
 		stats, err := run(o)
+		offsetFailure(err, total.Runs)
 		total.Runs += stats.Runs
 		total.Steps += stats.Steps
-		// Each pass revisits the states of the previous one.
+		// An interrupted pass can leave earlier states unvisited.
 		total.States = max(total.States, stats.States)
 		total.Complete = stats.Complete
 		// A complete pass checked every path, so later bounds add nothing.
@@ -199,4 +200,11 @@ func dominated[K comparable](seen map[K]int, key K, cost int) bool {
 	}
 	seen[key] = cost
 	return false
+}
+
+// offsetFailure numbers the failing path after all earlier passes.
+func offsetFailure(err error, runs int) {
+	if f, ok := err.(*Failure); ok { //nolint:errorlint // Never renumber a nested failure from a different search.
+		f.Run += runs
+	}
 }

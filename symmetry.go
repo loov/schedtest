@@ -240,6 +240,7 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 		return done, false, nil
 	}
 	st, err = m.Explore(o)
+	offsetFailure(err, done.Runs)
 	st.Runs += done.Runs
 	st.Steps += done.Steps
 	st.SymmetryDropped = why
