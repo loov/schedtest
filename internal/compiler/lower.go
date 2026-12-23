@@ -29,6 +29,7 @@ type instruction struct {
 	op                     token.Token
 	receiver               string
 	deferred               bool
+	panics                 bool
 	reads                  []string
 	stmt, test             string
 	label                  string
@@ -385,6 +386,14 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 		call, ok := x.X.(*ast.CallExpr)
 		if !ok {
 			p.fail(st, "expected an actor helper or synchronization call")
+		}
+		if p.builtin(call, "panic") {
+			msg, ok := ast.Unparen(call.Args[0]).(*ast.BasicLit)
+			if !ok || msg.Kind != token.STRING {
+				p.fail(call, "expected a string literal in panic")
+			}
+			i.stmt, i.panics, i.next = "panic("+msg.Value+")", true, -1
+			return p.emit(i)
 		}
 		if g, ok := p.gate(call, "Step", next); ok {
 			return p.emit(g)
