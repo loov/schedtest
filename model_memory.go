@@ -321,7 +321,7 @@ func (s *image) record() ModelState {
 // copies the pages already stored.
 type pageStore [][]page
 
-const pageChunk = 4096
+const pageChunk = 64 // 8 KiB even for a machine with just the zero page
 
 func (b pageStore) at(id int64) *page { return &b[id/pageChunk][id%pageChunk] }
 

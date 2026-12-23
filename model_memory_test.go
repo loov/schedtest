@@ -499,3 +499,25 @@ func TestSuspendedCallOperand(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestPageStorage checks the size of the first allocation and page identity
+// across chunks on small and large heaps.
+func TestPageStorage(t *testing.T) {
+	var p program
+	p.intern(page{})
+	if n := cap(p.blocks[0]); n > 128 {
+		t.Fatalf("reserved %d pages for an empty heap", n)
+	}
+	for i := range int64(3 * pageChunk) {
+		if id := p.intern(page{i}); id != i || *p.blocks.at(i) != (page{i}) {
+			t.Fatal(i, id)
+		}
+	}
+	m, err := (ModelConfig{Mode: ModelReference}).Compile(func(s *Scenario) { s.Go("actor", func(*Actor) {}) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := m.model.blocks.len(); n != 0 {
+		t.Fatalf("reference heap has %d interned pages", n)
+	}
+}

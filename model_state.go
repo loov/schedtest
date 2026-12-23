@@ -603,7 +603,6 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		implements:    map[implementsKey]bool{},
 	}
 	p.labels = make(map[int64]string)
-	p.intern(page{})
 	p.layouts = make(map[types.Type]int64)
 	p.traceKinds = make(map[*types.TypeName]traceKind)
 	p.traceLayouts = make(map[types.Type]traceLayout)
@@ -611,6 +610,8 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	s := &image{program: p, now: 1}
 	if flat {
 		s.flat = []int64{}
+	} else {
+		p.intern(page{})
 	}
 	s.alloc(1)
 	if a.contexts {
