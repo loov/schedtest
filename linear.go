@@ -17,7 +17,11 @@ type Operation[Input any, Output comparable] struct {
 	Output     Output
 }
 
-var errReferenceState = fmt.Errorf("schedtest: reference state must be comparable")
+var errReferenceState = fmt.Errorf("schedtest: reference state must be comparable and contain no NaN")
+
+// Failed orders use reference states as map keys. A NaN never matches
+// itself, so the search would visit every permutation of the same calls.
+func validReference[S comparable](s S) bool { return statekey.Comparable(s) && s == s }
 
 // Linearize finds a sequential order of up to 64 completed operations
 // consistent with both real time and the observed results. It returns
@@ -26,6 +30,7 @@ var errReferenceState = fmt.Errorf("schedtest: reference state must be comparabl
 // apart from an error about invalid input. The reference step must be
 // deterministic and leave its input state unchanged. Reference states and results
 // must be comparable, including the values in any interface fields.
+// Reference states must also equal themselves.
 func Linearize[Reference comparable, Input any, Output comparable](initial Reference, history []Operation[Input, Output], step func(Reference, Input) (Reference, Output)) ([]int, error) {
 	if step == nil || len(history) > 64 {
 		return nil, fmt.Errorf("schedtest: expected a reference step and up to 64 calls")
@@ -61,9 +66,6 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 	var stuck key
 	var visit func(Reference, uint64) (bool, error)
 	visit = func(s Reference, pending uint64) (bool, error) {
-		if check && !statekey.Comparable(s) {
-			return false, errReferenceState
-		}
 		if pending == 0 {
 			return true, nil
 		}
@@ -80,6 +82,9 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 				continue
 			}
 			next, out := step(s, history[i].Input)
+			if check && !validReference(next) {
+				return false, errReferenceState
+			}
 			if checkOutput && !statekey.Comparable(out) {
 				return false, fmt.Errorf("schedtest: reference output for operation %d must be comparable", i)
 			}
@@ -98,6 +103,9 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 		}
 		failed[k] = true
 		return false, nil
+	}
+	if check && !validReference(initial) {
+		return nil, errReferenceState
 	}
 	if ok, err := visit(initial, uint64(1)<<len(history)-1); err != nil {
 		return nil, err

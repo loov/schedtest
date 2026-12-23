@@ -191,3 +191,20 @@ func TestLinearizeAllocations(t *testing.T) {
 		t.Fatalf("%.0f allocations for %d integer calls", allocs, len(ops))
 	}
 }
+
+func TestLinearizeInvalidReference(t *testing.T) {
+	for _, bad := range []any{[]int{1}, math.NaN(), [1]any{math.NaN()}} {
+		for _, mismatch := range []int{0, 1} {
+			step := func(any, int) (any, int) { return bad, mismatch }
+			calls := []Operation[int, int]{{1, 2, 1, 0}}
+			p := linearPrefix[any, int, int]{calls: calls}
+			_, err := Linearize[any](nil, calls, step)
+			_, initial := Linearize(bad, nil, step)
+			for _, e := range []error{err, initial, p.check(0, nil, step)} {
+				if !errors.Is(e, errReferenceState) {
+					t.Errorf("reference %T, output %d: %v", bad, mismatch, e)
+				}
+			}
+		}
+	}
+}
