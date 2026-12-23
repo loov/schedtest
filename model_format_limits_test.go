@@ -1,8 +1,12 @@
 package schedtest
 
 import (
+	"go/constant"
+	"go/types"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 func TestFormatPaddingLimit(t *testing.T) {
@@ -31,4 +35,17 @@ func TestFormatPaddingLimit(t *testing.T) {
 	}
 	checkFormat("%-*.3s%% %d", []any{8, "text", 23})
 	checkFormat(strings.Repeat("%1000000%", 68), nil)
+}
+
+func TestStringConstantLimit(t *testing.T) {
+	p := &program{strings: map[string]int64{}}
+	value := strings.Repeat("x", maxText+1)
+	literal := func(text string) { p.constant(ssa.NewConst(constant.MakeString(text), types.Typ[types.String])) }
+	literal(value[:maxText])
+	defer func() {
+		if _, ok := recover().(limitation); !ok || len(p.text) != 1 {
+			t.Fatal("expected a model limit before interning the oversized constant")
+		}
+	}()
+	literal(value)
 }

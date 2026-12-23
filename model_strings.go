@@ -16,12 +16,6 @@ type wordFunc func(v *Executor, a words) int64
 // builds the string.
 const maxText = 1 << 26
 
-// str interns a string that the running program computed.
-func (v *Executor) str(s string) int64 {
-	checkText("a string", int64(len(s)))
-	return v.program.str(s)
-}
-
 // checkText fails as a model limitation when what would build a string of
 // n bytes on the host.
 func checkText(what string, n int64) {

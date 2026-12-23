@@ -109,6 +109,7 @@ func (p *program) str(s string) int64 {
 	if id, ok := p.strings[s]; ok {
 		return id
 	}
+	checkText("a string", int64(len(s)))
 	id := int64(len(p.text))
 	p.text = append(p.text, s)
 	p.retained += int64(len(s))
