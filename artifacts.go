@@ -251,6 +251,10 @@ func (f *Failure) ReplayOptions() (string, error) {
 		steps = int(limit)
 	}
 	opts := fmt.Sprintf("schedtest.Options{Schedule:%q,MaxSteps:%d", Schedule(path), steps)
+	if f.nativeBound != nil {
+		// A package function named new could silently return a nil bound.
+		opts += fmt.Sprintf(",PreemptionBound:&[]int{%d}[0]", *f.nativeBound)
+	}
 	if f.stutter {
 		opts += ",Stutter:" + gosource.Bool(true)
 	}

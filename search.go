@@ -268,6 +268,9 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		if err != nil {
 			path := x.choices()
 			f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route}
+			if opts.PreemptionBound != nil {
+				f.nativeBound = new(*opts.PreemptionBound)
+			}
 			for i, c := range path {
 				var site sourceSite
 				if i < len(x.sites) {
@@ -344,9 +347,13 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	if r.failure != nil {
 		return r.failure
 	}
-	var pending map[uint64]int
+	type pendingState struct {
+		hash       uint64
+		last, used int
+	}
+	var pending map[pendingState]int
 	if r.pending && r.State != nil {
-		pending = map[uint64]int{r.hash(): 0}
+		pending = map[pendingState]int{{hash: r.hash(), last: -1}: 0}
 	}
 	var prior uint64
 	if x.audit != nil {
@@ -476,10 +483,15 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			if _, seen := x.seen[h]; !seen {
 				x.seen[h] = false
 			}
-			if start, ok := pending[h]; ok {
+			// A cycle must be repeatable with the remaining budget.
+			state := pendingState{hash: h, last: -1}
+			if x.opts.PreemptionBound != nil {
+				state.last, state.used = c.Actor, used
+			}
+			if start, ok := pending[state]; ok {
 				return ProgressError{start}
 			}
-			pending[h] = x.depth
+			pending[state] = x.depth
 		}
 		switch {
 		case c.Actor >= 0 || len(choices) > 1:

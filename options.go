@@ -39,7 +39,7 @@ var optionTable = [...]struct {
 	{"TimeLimit", onNative | onValue, 0},
 	{"Seed", onNative | onValue, 2},
 	{"Coverage", onNative | onValue, 3},
-	{"PreemptionBound", onNative | onValue, 5},
+	{"PreemptionBound", onNative | onValue | onShrink, 5},
 	{"Checkpoint", onValue | onReplay, 0},
 	{"FairActions", onValue | withProgress | onReplay, 0},
 	{"WeakFair", onValue | withProgress | onReplay, 0},

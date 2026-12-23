@@ -124,6 +124,37 @@ func TestReplayOptions(t *testing.T) {
 	}
 }
 
+// A bound changes which pending states form a cycle even on a fixed path.
+func TestReplayBound(t *testing.T) {
+	setup := func(s *Scenario) {
+		s.State = func(*State) {}
+		s.Eventually(func() bool { return false })
+		s.Run.Go(func(a *Actor) {
+			for a.Step("tick") {
+			}
+		})
+	}
+	for _, bound := range []int{0, 2} {
+		opts := Options{MaxSteps: 1, PreemptionBound: new(bound)}
+		_, err := Explore(t, setup, opts)
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || !has[pathLimit](err) {
+			t.Fatal(err)
+		}
+		retry := opts.only(onShrink)
+		retry.Schedule = Schedule(f.Reproducer())
+		if _, err := Explore(t, setup, retry); !has[pathLimit](err) {
+			t.Errorf("shortening changed the failure: %v", err)
+		}
+		*opts.PreemptionBound = 99
+		rerun(t, f, func(o Options) (Stats, error) { return Explore(t, setup, o) })
+		src, err := f.ReplayOptions()
+		if err != nil || src != fmt.Sprintf(`schedtest.Options{Schedule:"0",MaxSteps:1,PreemptionBound:&[]int{%d}[0]}`, bound) {
+			t.Errorf("bound %d: %s, %v", bound, src, err)
+		}
+	}
+}
+
 func TestInitialRegression(t *testing.T) {
 	var f Failure
 	var buf bytes.Buffer
