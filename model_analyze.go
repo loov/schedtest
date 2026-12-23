@@ -625,6 +625,11 @@ func compatibleLayout(from, to types.Type) bool {
 			return false
 		}
 		from, to = p.Elem(), q.Elem()
+		// The RLocker copy uses a distinct method set on the same RWMutex.
+		if isSpecial(from, libModelPath, "rlocker") && isSpecial(to, "sync", "RWMutex") ||
+			isSpecial(to, libModelPath, "rlocker") && isSpecial(from, "sync", "RWMutex") {
+			return true
+		}
 	}
 	if types.Identical(from, to) {
 		return true
