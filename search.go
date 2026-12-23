@@ -193,13 +193,13 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	if err := opts.validate(); err != nil {
 		return Stats{}, err
 	}
+	if name := opts.without(onNative); name != "" {
+		return Stats{}, fmt.Errorf("schedtest: %s requires a value machine", name)
+	}
 	if opts.Iterative {
 		return opts.iterate(func(o Options) (Stats, error) { return search(t, setup, o) })
 	}
 	deadline := opts.deadline()
-	if name := opts.without(onNative); name != "" {
-		return Stats{}, fmt.Errorf("schedtest: %s requires a value machine", name)
-	}
 	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
 	route, parseErr := parseSchedule(opts.Schedule)
 	if parseErr != nil {

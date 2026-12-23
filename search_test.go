@@ -574,3 +574,11 @@ func TestIdleProgress(t *testing.T) {
 		}
 	}
 }
+func TestIterativeNativeValidation(t *testing.T) {
+	for _, limit := range []time.Duration{time.Nanosecond, time.Second} {
+		_, err := search(t, func(*Run) {}, Options{Auto: true, Iterative: true, PreemptionBound: new(int), TimeLimit: limit})
+		if err == nil || !strings.Contains(err.Error(), "Auto") {
+			t.Errorf("%s: %v", limit, err)
+		}
+	}
+}
