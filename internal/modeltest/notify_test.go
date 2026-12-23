@@ -98,3 +98,27 @@ func TestTickerStopDrains(t *testing.T) {
 		}, schedtest.Options{})
 	}
 }
+
+func TestTimerKeepsOriginalChannel(t *testing.T) {
+	for _, mode := range []schedtest.ModelMode{schedtest.ModelOptimized, schedtest.ModelCompare} {
+		cfg := schedtest.ModelConfig{Mode: mode}
+		cfg.Check(t, func(s *schedtest.Scenario) {
+			s.Go("timer", func(a *schedtest.Actor) {
+				tm := time.NewTimer(time.Second)
+				c := tm.C
+				tm.C = nil
+				<-c
+				a.Step("expired")
+				tm.Reset(time.Second)
+				<-c
+			})
+			s.Go("ticker", func(a *schedtest.Actor) {
+				tk := time.NewTicker(time.Second)
+				c := tk.C
+				tk.C = make(chan time.Time)
+				<-c
+				tk.Stop()
+			})
+		}, schedtest.Options{})
+	}
+}

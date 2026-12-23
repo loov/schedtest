@@ -41,7 +41,7 @@ func (s *image) expire() {
 			continue
 		}
 		if tm.callback == 0 {
-			ch := s.load(tm.handle)
+			ch := s.load(tm.handle + 1)
 			if s.load(ch+2) == 0 {
 				v := Executor{image: s}
 				v.Store(ch+2, 1)
@@ -152,7 +152,7 @@ func (v *Executor) changeTimer(name string, handle, d int64) int64 {
 	active := tm.due != 0
 	// Stop and Reset discard an undelivered value.
 	if tm.callback == 0 {
-		ch := v.Load(tm.handle)
+		ch := v.Load(tm.handle + 1)
 		if v.Load(ch+2) != 0 {
 			active = true
 		}
@@ -182,7 +182,7 @@ func (s *image) delay() time.Duration {
 		}
 	}
 	for _, tm := range s.timers {
-		if tm.period > 0 && (s.load(s.load(tm.handle)+2) != 0 || !s.tickerNeeded(s.load(tm.handle))) {
+		if tm.period > 0 && (s.load(s.load(tm.handle+1)+2) != 0 || !s.tickerNeeded(s.load(tm.handle+1))) {
 			continue
 		}
 		if tm.due != 0 && (d == 0 || tm.due-s.now < d) {
