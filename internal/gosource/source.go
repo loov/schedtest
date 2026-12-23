@@ -148,15 +148,21 @@ func (b Build) overlay(env []string) (*overlayFiles, error) {
 
 // CheckOverlay verifies the replacement paths before starting go test.
 func (b Build) CheckOverlay() error {
-	env, _ := b.GOFLAGS()
-	_, err := b.overlay(env)
+	env, err := b.GOFLAGS()
+	if err != nil {
+		return err
+	}
+	_, err = b.overlay(env)
 	return err
 }
 
 // ReadFile reads a source file as the go command sees it, through the
 // -overlay flag, which can come from GOFLAGS.
 func (b Build) ReadFile(name string) ([]byte, error) {
-	env, _ := b.GOFLAGS()
+	env, err := b.GOFLAGS()
+	if err != nil {
+		return nil, err
+	}
 	replace, err := b.overlay(env)
 	if err != nil {
 		return nil, err
@@ -215,7 +221,10 @@ func (b Build) WithListCache() Build {
 func (b Build) List(dir string) (Package, error) {
 	if b.Context != nil {
 		if cache, ok := b.Context.Value(listCacheKey{}).(*sync.Map); ok {
-			key := b.listKey(dir, ".")
+			key, err := b.listKey(dir, ".")
+			if err != nil {
+				return Package{}, err
+			}
 			if v, ok := cache.Load(key); ok {
 				pkg := v.(Package)
 				pkg.Build = b
@@ -242,10 +251,17 @@ var listed sync.Map // listKey → Package
 
 type listKey struct{ dir, path, flags, goflags string }
 
-func (b Build) listKey(dir, path string) listKey {
+func (b Build) listKey(dir, path string) (listKey, error) {
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return listKey{}, err
+	}
 	// go list also applies the flags that flags() leaves in GOFLAGS.
-	env, _ := b.GOFLAGS()
-	return listKey{dir, path, strings.Join(b.flags(env), "\x00"), strings.Join(env, "\x00")}
+	env, err := b.GOFLAGS()
+	if err != nil {
+		return listKey{}, err
+	}
+	return listKey{dir, path, strings.Join(b.flags(env), "\x00"), strings.Join(env, "\x00")}, nil
 }
 
 // Match lists the packages that a pattern names in the working directory.
@@ -272,7 +288,11 @@ func Resolve(dir, path string) (Package, error) { return Build{}.Resolve(dir, pa
 // Resolve asks Go which files belong to path, as imported from dir.
 func (b Build) Resolve(dir, path string) (Package, error) {
 	var pkg Package
-	if cached, ok := listed.Load(b.listKey(dir, path)); ok {
+	key, err := b.listKey(dir, path)
+	if err != nil {
+		return pkg, err
+	}
+	if cached, ok := listed.Load(key); ok {
 		pkg = cached.(Package)
 	} else {
 		data, err := b.goList(dir, "-e", "-json="+packageFields, path)
@@ -343,7 +363,7 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 	if len(exports) > 0 {
 		data, err := b.goList(dir, args...)
 		batch = err
-		key := b.listKey(dir, "")
+		key, keyErr := b.listKey(dir, "")
 		for dec := json.NewDecoder(bytes.NewReader(data)); ; {
 			var pkg struct {
 				Package
@@ -353,8 +373,10 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 				break
 			}
 			exports[pkg.ImportPath] = pkg.Export
-			key.path = pkg.ImportPath
-			listed.Store(key, pkg.Package)
+			if keyErr == nil {
+				key.path = pkg.ImportPath
+				listed.Store(key, pkg.Package)
+			}
 		}
 	}
 	return importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
@@ -400,7 +422,10 @@ func (b Build) Sizes(dir string) (types.Sizes, error) {
 // goList runs go list with the context and flags of b. Every go list call
 // goes through here.
 func (b Build) goList(dir string, args ...string) ([]byte, error) {
-	env, _ := b.GOFLAGS()
+	env, err := b.GOFLAGS()
+	if err != nil {
+		return nil, err
+	}
 	if _, err := b.overlay(env); err != nil {
 		return nil, err
 	}

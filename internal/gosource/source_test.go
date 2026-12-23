@@ -405,3 +405,28 @@ func TestImporterGOFLAGS(t *testing.T) {
 		t.Fatal(pkg.GoFiles, err)
 	}
 }
+
+func TestRelativeListKey(t *testing.T) {
+	build := Build{}.WithListCache()
+	for _, name := range []string{"first", "second"} {
+		dir := writeModule(t, map[string]string{"go.mod": "module " + name + "\n\ngo 1.26\n", "x.go": "package x\n"})
+		t.Chdir(dir)
+		pkg, err := build.List(".")
+		if err != nil || pkg.ImportPath != name {
+			t.Errorf("wanted %s, got %s: %v", name, pkg.ImportPath, err)
+		}
+	}
+}
+func TestUnknownGOFLAGS(t *testing.T) {
+	dir := writeModule(t, map[string]string{"x.go": "package x"})
+	t.Setenv("GOENV", filepath.Join(dir, "missing"))
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	b := Build{Context: ctx}
+	if _, err := b.ReadFile(filepath.Join(dir, "x.go")); !errors.Is(err, context.Canceled) {
+		t.Errorf("read: %v", err)
+	}
+	if err := b.CheckOverlay(); !errors.Is(err, context.Canceled) {
+		t.Errorf("overlay: %v", err)
+	}
+}
