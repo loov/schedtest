@@ -194,7 +194,11 @@ func (r *Run) start() {
 	for _, a := range r.actors {
 		go func() {
 			defer a.published.Store(2)
-			defer catchPanic(&a.failure)
+			defer func() {
+				if v := recover(); v != nil && a.failure == nil {
+					a.failure = panicError(v)
+				}
+			}()
 			a.run(a)
 		}()
 	}
@@ -392,19 +396,22 @@ func (r *Run) stop() {
 // tears down the run.
 func catchPanic(err *error) {
 	if v := recover(); v != nil {
-		fair, fromAction := v.(fairPanic)
-		if fromAction {
-			v = fair.value
-		}
-		if msg, ok := v.(limitation); ok {
-			*err = Limitation("model: " + string(msg))
-			return
-		}
-		_, misused := v.(misuse)
-		value, _ := v.(error)
-		text := valueText(v)
-		*err = &panicFailure{payload: nativePayload(v, text), message: "panic: " + text, stack: string(debug.Stack()), value: sound(value), misuse: misused, fairAction: fromAction}
+		*err = panicError(v)
 	}
+}
+
+func panicError(v any) error {
+	fair, fromAction := v.(fairPanic)
+	if fromAction {
+		v = fair.value
+	}
+	if msg, ok := v.(limitation); ok {
+		return Limitation("model: " + string(msg))
+	}
+	_, misused := v.(misuse)
+	value, _ := v.(error)
+	text := valueText(v)
+	return &panicFailure{payload: nativePayload(v, text), message: "panic: " + text, stack: string(debug.Stack()), value: sound(value), misuse: misused, fairAction: fromAction}
 }
 
 // misuse is the panic value for a call that breaks a schedtest API

@@ -351,3 +351,34 @@ func TestTransitionOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestActorFatalRecover(t *testing.T) {
+	setup := func(s *schedtest.Scenario, formatted bool) {
+		s.Go("actor", func(a *schedtest.Actor) {
+			func() {
+				defer func() { recover() }()
+				if formatted {
+					a.Fatalf("bad %d", 3)
+				} else {
+					a.Fatal("bad", 3)
+				}
+			}()
+			a.Step("continued")
+		})
+	}
+	for _, formatted := range []bool{false, true} {
+		stats, err := schedtest.Explore(t, func(s *schedtest.Scenario) { setup(s, formatted) }, schedtest.Options{})
+		if !errors.Is(err, schedtest.Violation("bad 3")) || stats.Steps != 1 {
+			t.Errorf("formatted %v: %d steps, %v", formatted, stats.Steps, err)
+		}
+		m, err := schedtest.CompileCase(formatted, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if err != nil || !r.Reproduced {
+			t.Errorf("model %v, native %v, replay %v", f, r.Native, err)
+		}
+	}
+}

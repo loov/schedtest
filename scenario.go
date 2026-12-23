@@ -199,10 +199,23 @@ func (s *Scenario) Eventually(ok func() bool) {
 
 // Fatal ends the current path with an assertion failure. The report
 // reads it as a failed invariant, see Violation.
-func (a *Actor) Fatal(args ...any) { panic(Violation(strings.TrimSuffix(fmt.Sprintln(args...), "\n"))) }
+func (a *Actor) Fatal(args ...any) { a.fatal(strings.TrimSuffix(fmt.Sprintln(args...), "\n")) }
 
 // Fatalf ends the current path with a formatted assertion failure.
-func (a *Actor) Fatalf(format string, args ...any) { panic(Violation(fmt.Sprintf(format, args...))) }
+func (a *Actor) Fatalf(format string, args ...any) { a.fatal(fmt.Sprintf(format, args...)) }
+
+// Record the failure before unwinding so a deferred recover cannot hide it.
+func (a *Actor) fatal(message string) {
+	v := Violation(message)
+	if a == nil || a.runOwner == nil || !a.runOwner.started {
+		panic(v)
+	}
+	if a.failure == nil {
+		a.failure = panicError(v)
+	}
+	a.stopped = true
+	runtime.Goexit()
+}
 
 // Transition checks a pair of observations around every scheduled step.
 // Return a self-contained value such as an integer or a struct of counters.
