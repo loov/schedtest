@@ -76,7 +76,12 @@ func (r *Run) hashWith(encode func(*State)) uint64 {
 	s.reset()
 	s.number(uint64(len(r.locks)))
 	for _, m := range r.locks {
-		s.buf = append(s.buf, byteBool(m.locked))
+		// Wait and Signal require the caller to own the lock.
+		if m.owner == nil {
+			s.Int(0)
+		} else {
+			s.Int(m.owner.id + 1)
+		}
 	}
 	s.number(uint64(len(r.actors)))
 	for _, a := range r.actors {

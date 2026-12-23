@@ -198,3 +198,19 @@ func TestStateRejectsBadAdd(t *testing.T) {
 	}}
 	r.hash()
 }
+
+func TestMutexOwnerKey(t *testing.T) {
+	r := Run{State: func(*State) {}}
+	mu := r.NewMutex("lock")
+	a, b := r.Go(nil), r.Go(nil)
+	mu.locked, mu.owner = true, a
+	first := r.hash()
+	mu.owner = b
+	if r.hash() == first {
+		t.Fatal("merged different mutex owners")
+	}
+	mu.owner = a
+	if r.hash() != first {
+		t.Fatal("unstable owner key")
+	}
+}
