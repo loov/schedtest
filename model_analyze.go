@@ -55,7 +55,7 @@ type analysis struct {
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
-	recovers       bool // the scenario can call recover, so panics unwind
+	recovers       bool // recover or Goexit can stop a panic, so run deferred calls
 	tryLocks       bool // TryLock, TryRLock or a contract can see a held lock
 	syncState      bool // a contract reads a WaitGroup, Once or Cond
 	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held. initialize sets it for a directive that locks
@@ -109,11 +109,11 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
 				}
 				if call, ok := ins.(ssa.CallInstruction); ok {
-					if b, ok := call.Common().Value.(*ssa.Builtin); ok && b.Name() == "recover" {
-						a.recovers = true
-					}
 					_, spawn := ins.(*ssa.Go)
 					name := intrinsicOf(call.Common().StaticCallee()).String()
+					if b, ok := call.Common().Value.(*ssa.Builtin); ok && b.Name() == "recover" || name == "runtime.Goexit" {
+						a.recovers = true
+					}
 					switch name {
 					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprintln":
 						if a.errorModels[name] == nil {
