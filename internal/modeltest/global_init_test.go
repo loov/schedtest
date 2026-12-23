@@ -55,3 +55,34 @@ func TestInitLookalikes(t *testing.T) {
 		}
 	}
 }
+
+var (
+	enableHook                  bool
+	andHook, orHook, alwaysHook func() int
+	_                           = enableHook && setAndHook(fastHook)
+	_                           = !enableHook || setOrHook(fastHook)
+	_                           = setAlwaysHook(fastHook)
+)
+
+func setAndHook(f func() int) bool    { andHook = f; return true }
+func setOrHook(f func() int) bool     { orHook = f; return true }
+func setAlwaysHook(f func() int) bool { alwaysHook = f; return true }
+
+func TestConditionalSetter(t *testing.T) {
+	if andHook != nil || orHook != nil || alwaysHook() != 2 {
+		t.Fatal("unexpected hook initialization")
+	}
+	rejectHook(t, "modeltest.andHook", func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) { _ = andHook })
+	})
+	rejectHook(t, "modeltest.orHook", func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) { _ = orHook })
+	})
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			if alwaysHook() != 2 {
+				panic("wrong hook")
+			}
+		})
+	}, schedtest.Options{})
+}

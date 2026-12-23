@@ -400,6 +400,42 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 	return false
 }
 
+// unconditionalInit reports whether the block runs whenever initialization
+// succeeds. In a synthetic package initializer the entry guard jumps straight
+// to the return when the package has already run. Every other edge to that
+// return must pass through the assignment, even after short-circuiting.
+func unconditionalInit(block *ssa.BasicBlock) bool {
+	fn := block.Parent()
+	if initFunction(fn) {
+		return len(fn.Blocks) == 1
+	}
+	if !packageInit(fn) {
+		return false
+	}
+	entry := fn.Blocks[0]
+	if len(entry.Succs) != 2 {
+		return false
+	}
+	branch, ok := entry.Instrs[len(entry.Instrs)-1].(*ssa.If)
+	if !ok {
+		return false
+	}
+	guard, ok := branch.Cond.(*ssa.UnOp)
+	if !ok || guard.Op != token.MUL || guard.X != fn.Pkg.Var("init$guard") {
+		return false
+	}
+	done := entry.Succs[0]
+	if _, ok := done.Instrs[len(done.Instrs)-1].(*ssa.Return); !ok {
+		return false
+	}
+	for _, pred := range done.Preds {
+		if pred != entry && !block.Dominates(pred) {
+			return false
+		}
+	}
+	return len(done.Preds) > 1
+}
+
 // functionInitializer resolves a function assigned directly or registered by
 // an unconditional one-argument setter call during package initialization.
 // Any other use of g in initialization code, apart from calling it, makes
@@ -413,10 +449,9 @@ func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
 		}
 	}
 	var result *ssa.Function
-	assign := func(fn *ssa.Function, value ssa.Value) bool {
+	assign := func(block *ssa.BasicBlock, value ssa.Value) bool {
 		target, ok := value.(*ssa.Function)
-		unconditional := packageInit(fn) || initFunction(fn) && len(fn.Blocks) == 1
-		if !ok || result != nil || !unconditional {
+		if !ok || result != nil || !unconditionalInit(block) {
 			return false
 		}
 		result = target
@@ -433,7 +468,7 @@ func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
 					continue
 				case *ssa.Store:
 					if op.Addr == g {
-						if !assign(fn, op.Val) {
+						if !assign(block, op.Val) {
 							return nil
 						}
 						continue
@@ -444,7 +479,7 @@ func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
 					}
 				case *ssa.Call:
 					if callee := op.Call.StaticCallee(); setters[callee] && op.Call.Value == callee {
-						if !assign(fn, op.Call.Args[0]) {
+						if !assign(block, op.Call.Args[0]) {
 							return nil
 						}
 						continue
