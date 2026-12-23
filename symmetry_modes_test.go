@@ -543,11 +543,12 @@ func TestSymmetrySampleLimit(t *testing.T) {
 			t.Fatal(name, st, err)
 		}
 		// The test finishes the last state, which takes a step of each actor.
-		if limit := sampleSteps(st.Steps); calls-st.Steps < limit || calls-st.Steps >= limit+actors {
+		limit := sampleSteps(st.Steps)
+		if calls-st.Steps < limit || calls-st.Steps >= limit+actors {
 			t.Errorf("%s: the test takes %d steps after %d, want %d", name, calls-st.Steps, st.Steps, limit)
 		}
 	}
-	for steps, want := range map[int]int{1: 300, 990: 7920, 50_000: 100_000, 1_000_000: 1_000_000} {
+	for steps, want := range map[int]int{1: 1000, 990: 7920, 50_000: 100_000, 1_000_000: 1_000_000} {
 		if n := sampleSteps(steps); n != want {
 			t.Errorf("%d steps after %d, want %d", n, steps, want)
 		}
@@ -580,6 +581,46 @@ func TestReservoir(t *testing.T) {
 	// The takes above removed a few more of the early ones.
 	if share := float64(early) / float64(taken); share < 0.46 || share > 0.52 {
 		t.Errorf("%.3f of the elements come from the first half", share)
+	}
+}
+
+// In first-entry order a search of eight actors with one step each takes eight
+// steps, while the full graph has 1024. Only the actors of the last swap differ.
+func TestSymmetrySampleSwaps(t *testing.T) {
+	const actors = 8
+	type state struct {
+		done [actors]bool
+		last bool // the last actor went first
+	}
+	failure := errors.New("the last actor went first")
+	m := Machine[state]{
+		Actors:    actors,
+		Unstarted: func(s state, i int) bool { return !s.done[i] },
+		Offer: func(s state, i int) (string, int) {
+			if s.done[i] {
+				return "", 0
+			}
+			return "go", 1
+		},
+		Resume: func(s state, c Choice) state {
+			s.last = s.last || c.Actor == actors-1 && s.done == [actors]bool{}
+			s.done[c.Actor] = true
+			return s
+		},
+		Check: func(s state) error {
+			if s.last && !slices.Contains(s.done[:], false) {
+				return failure
+			}
+			return nil
+		},
+	}.Interchangeable(0, actors)
+	st, err := m.Explore(Options{Symmetry: true})
+	if !errors.Is(err, failure) || st.SymmetryDropped == "" {
+		t.Errorf("%+v %v", st, err)
+	}
+	x := symmetrySample[state]{Machine: &m, random: rand.New(rand.NewPCG(1, 2)), steps: sampleFloor, stop: func() error { return nil }}
+	if x.swap(actors-2, 0, sampleFloor) == nil {
+		t.Error("the swap of the last two actors passes")
 	}
 }
 

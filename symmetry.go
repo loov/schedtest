@@ -248,14 +248,19 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 
 // sampleSteps returns how many steps the test may take after a search that took
 // that many. The full graph has up to n! times as many for n actors, and a wrong
-// key can show in few of them. Out of 65 wrong keys, a test with the steps of the
-// search missed about 30, with four times as many about 4 and with six times as
-// many none. That would take too long for a large search, so the factor falls
-// from 8 to 1 between 12,500 and 100,000 steps. The limit counts steps and not
-// time, so that a test finds the same each time it runs.
+// key can show in few of them. Out of 65 wrong keys for two actors, a test with
+// the steps of the search missed about 30, with four times as many about 4 and
+// with six times as many none. With more actors some still pass. Large searches
+// would take too long, so the factor falls from 8 to 1 between 12,500 and 100,000
+// steps. The limit counts steps and not time, so that a test finds the same each
+// time it runs.
 func sampleSteps(steps int) int {
-	return max(steps, min(8*steps, 100_000), symcheck.States)
+	return max(steps, min(8*steps, 100_000), sampleFloor)
 }
+
+// sampleFloor is the least number of steps for the test of the keys and for each
+// swap of two actors.
+const sampleFloor = 1000
 
 // reservoir holds what a sample can visit next. It keeps limit elements, a random
 // choice of all that were added and not taken, so that take returns each of
@@ -342,7 +347,10 @@ func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, maxByt
 		swaps += g.count - 1
 	}
 	if swaps > 0 {
-		half := x.steps - x.steps/2
+		// The search needs few steps when it holds back actors that have not
+		// started, so each swap gets sampleFloor whatever the search took.
+		half := x.steps / 2
+		x.steps = half + max(x.steps-half, swaps*sampleFloor)
 		for _, g := range m.exchange {
 			for left := g.first; left < g.first+g.count-1; left++ {
 				// A swap with few states leaves its steps to the others.
