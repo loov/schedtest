@@ -28,16 +28,16 @@ func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 			if !ok {
 				continue
 			}
-			// Method sets are slow to build, so look for the declared
-			// method first. That also leaves out promoted ones.
+			// Only declared methods count, never promoted ones.
 			named, ok := types.Unalias(t.Type()).(*types.Named)
 			if !ok {
 				continue
 			}
 			for m := range named.Methods() {
 				if m.Name() == contract.InvariantMethod {
-					sel := types.NewMethodSet(types.NewPointer(named)).Lookup(m.Pkg(), contract.InvariantMethod)
-					found[named] = prog.MethodValue(sel)
+					if fn := prog.FuncValue(m); contractFunc(fn) {
+						found[named] = fn
+					}
 				}
 			}
 		}
