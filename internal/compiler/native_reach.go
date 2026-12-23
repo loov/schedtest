@@ -145,7 +145,7 @@ func (s *source) nativeReach() *nativeReach {
 					}
 					return true
 				}
-				if parent.Fun == value || s.keeps(parent) {
+				if parent.Fun == value || s.cleanup(parent) {
 					return true
 				}
 			case *ast.AssignStmt:
@@ -174,20 +174,16 @@ func (s *source) nativeReach() *nativeReach {
 	return r
 }
 
-// keeps reports whether call passes its arguments to another package that
-// returns no function, such as t.Cleanup.
-func (s *source) keeps(call *ast.CallExpr) bool {
+// cleanup recognizes testing's own cleanup method. An arbitrary foreign
+// call can store a callback for retrieval even when it returns nothing.
+func (s *source) cleanup(call *ast.CallExpr) bool {
 	fn, ok := callee(s.info, call.Fun)
-	if !ok || fn.Pkg() == s.pkg {
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "testing" {
 		return false
 	}
-	for v := range fn.Signature().Results().Variables() {
-		switch v.Type().Underlying().(type) {
-		case *types.Signature, *types.Interface:
-			return false
-		}
-	}
-	return true
+	t := fn.Pkg().Scope().Lookup("T")
+	cleanup, _, _ := types.LookupFieldOrMethod(t.Type(), true, fn.Pkg(), "Cleanup")
+	return fn == cleanup
 }
 
 // foreignField returns the struct field of another package that id names,
