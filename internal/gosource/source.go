@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/proctree"
 )
 
 // Build describes the go command whose view of the source a tool needs.
@@ -448,9 +449,15 @@ func (b Build) goCommand(dir string, args ...string) ([]byte, error) {
 	if !Installed {
 		cmd.Env = append(cmd.Env, envFrom(settings())...)
 	}
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	data, err := cmd.Output()
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	var err error
+	if ctx.Done() == nil {
+		err = cmd.Run()
+	} else {
+		err = proctree.Run(cmd)
+	}
+	data := stdout.Bytes()
 	if err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			err = fmt.Errorf("%w: %s", err, msg)
