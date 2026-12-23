@@ -132,7 +132,9 @@ state.
 Use `cp.MarshalBinary()` to save the pending branches and visited keys.
 Restore trusted data with `cp.UnmarshalBinary(data)` on a fresh checkpoint
 with the same ID. Change the ID whenever the model or checks change.
-Only the time, path and storage budgets may change between chunks.
+Keep the search options that affect traversal the same between chunks.
+You can change the time, path and storage budgets, the `ExpectedStates`
+allocation hint and the `Trace`, `Storage` and `OnCover` callbacks.
 Failed searches and iterative passes cannot resume. Omit the checkpoint
 when replaying a schedule with `Options.Schedule` or `-schedtest.replay`.
 

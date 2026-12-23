@@ -305,3 +305,18 @@ func TestCheckpointTerminalStorage(t *testing.T) {
 		t.Fatalf("%+v done %v: %v", st, saved.Done(), err)
 	}
 }
+
+func TestCheckpointAttachCallbacks(t *testing.T) {
+	m := twoWriters()
+	m.StorageBytes = func() int64 { return 1 }
+	m.goals = []goal[[2]int]{{"initial", func([2]int) bool { return true }}}
+	cp := &Checkpoint{ID: "callbacks"}
+	if _, err := m.Explore(Options{Checkpoint: cp, MaxRuns: 1}); err != nil || cp.Done() {
+		t.Fatal(cp.Done(), err)
+	}
+	var traces, storage, goals int
+	st, err := m.Explore(Options{Checkpoint: cp, ExpectedStates: 10, Trace: func([]Choice) { traces++ }, Storage: func(StorageStats) { storage++ }, OnCover: func(Witness) { goals++ }})
+	if err != nil || !st.Complete || traces == 0 || storage != 1 || goals != 1 {
+		t.Fatal(st, err, traces, storage, goals)
+	}
+}
