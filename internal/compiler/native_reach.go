@@ -281,13 +281,20 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 			lock = call
 		}
 	}
-	var bad reached
+	var bad, firstHelper reached
+	var helperPos token.Pos
 	r.each(decl.Body, func(n ast.Node, stack []ast.Node) {
 		if bad.name != "" {
 			return
 		}
 		if branch, ok := n.(*ast.BranchStmt); ok && branch.Tok == token.GOTO {
 			jumped = true
+			// A backward jump can repeat the first call even when it
+			// appears only once and outside any loop.
+			if label := r.info.Uses[branch.Label]; helperPos.IsValid() && (label == nil || label.Pos() < helperPos) {
+				bad = firstHelper
+			}
+			return
 		}
 		id, _ := n.(*ast.Ident)
 		call := called(id, stack)
@@ -334,6 +341,7 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		if !once {
 			bad = inner
 		} else {
+			firstHelper, helperPos = inner, call.Pos()
 			bad = r.covered(callee.Origin(), active)
 		}
 	})
