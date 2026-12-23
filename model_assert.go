@@ -52,6 +52,7 @@ func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	values := make([]any, n)
+	var size int64
 	for i := range values {
 		x := v.Load(base + int64(i))
 		switch {
@@ -65,8 +66,8 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 		default:
 			values[i] = "(" + v.dynamicType(x).String() + ")"
 		}
+		size = checkOperand(size, values[i])
 	}
-	checkOperands(values)
 	if strings.HasSuffix(name, "f") {
 		return checkedSprintf(v.text[v.eval(args[1])], values)
 	}
