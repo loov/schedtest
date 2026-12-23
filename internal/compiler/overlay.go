@@ -90,13 +90,20 @@ func writeOverlay(path string, replace map[string]string) (string, error) {
 func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string) (custom string, err error) {
 	data := make(map[string][]byte)
 	needed, native, custom, err := needsOverlay(pkg, data)
-	if err != nil || !needed && !native {
-		return custom, err
+	if err != nil {
+		return "", err
 	}
 	// A stale output must stay out of both the native and plan passes.
 	var dst string
 	if needed {
 		dst = filepath.Join(pkg.Dir, DefaultOutput)
+	} else if out := data[DefaultOutput]; generatedFile(out) && !helpersOnly(out) {
+		// No current plan will replace the old registration.
+		dst = filepath.Join(pkg.Dir, DefaultOutput)
+		replace[dst] = ""
+	}
+	if !needed && !native {
+		return custom, nil
 	}
 	files, _, err := loadFiles(pkg, dst, true, data)
 	if err != nil {
@@ -142,6 +149,11 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 	return nil
 }
 
+// Output from -state or -native has only functions. Each actor has a frame type.
+func helpersOnly(data []byte) bool {
+	return bytes.Contains(data, []byte("\nfunc ")) && !bytes.Contains(data, []byte("\ntype "))
+}
+
 // needsOverlay inspects package tests for generated plans and native
 // wrappers. It leaves plans to schedgen output under another name than
 // DefaultOutput and returns that name.
@@ -149,8 +161,7 @@ func needsOverlay(pkg gosource.Package, inputs map[string][]byte) (generate, nat
 	var plans, state, conflict, stale bool
 	var encoders string // custom output from -state or -native
 	output := func(base string, data []byte) {
-		// These have functions only, while each actor has a frame type.
-		if bytes.Contains(data, []byte("\nfunc ")) && !bytes.Contains(data, []byte("\ntype ")) {
+		if helpersOnly(data) {
 			encoders = base
 		} else {
 			custom = base
@@ -320,8 +331,8 @@ func directives(fs *token.FileSet, file *ast.File) (plans, state, native bool, e
 // compileBlocks adds compiled interpreter blocks for the package's scenarios
 // to the test overlay and returns how many it compiled.
 func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) (int, error) {
-	if replace[filepath.Join(pkg.Dir, DefaultOutput)] != "" {
-		// List the package again to include the generated file.
+	if _, changed := replace[filepath.Join(pkg.Dir, DefaultOutput)]; changed {
+		// The overlay can add a generated file or delete a stale one.
 		var err error
 		if pkg, err = pkg.Build.List(pkg.Dir); err != nil {
 			return 0, err

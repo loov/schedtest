@@ -88,6 +88,47 @@ func TestFill(t *testing.T){newFill().Test(t, schedtest.Options{})}
 	}
 }
 
+// Removing the last scenario directive must not leave the old registration
+// in charge of a changed setup.
+func TestOverlayRemovedScenario(t *testing.T) {
+	const src = `package box
+import ("testing"; "github.com/loov/schedtest")
+//schedtest:scenario
+func Setup(s *schedtest.Scenario) {
+ var n int
+ s.Go("a", func(a *schedtest.Actor){n++})
+ s.Invariant(func()bool{return n==1})
+}
+func TestSetup(t *testing.T){schedtest.Check(t,Setup,schedtest.Options{})}
+`
+	overlayModule(t, map[string]string{"box_test.go": src})
+	if err := (Options{Tests: true}).Generate(".", DefaultOutput); err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.NewReplacer("//schedtest:scenario", "", "n==1", "n==2").Replace(src)
+	if err := os.WriteFile("box_test.go", []byte(changed), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), true); err != nil {
+		t.Fatalf("compile without stale output: %v", err)
+	}
+	if out, err := testOverlay(t); err == nil || !strings.Contains(out, "invariant failed") {
+		t.Fatal(err, out)
+	}
+}
+
+func TestOverlayKeepHelpers(t *testing.T) {
+	for _, o := range []Options{{State: "Box", Omit: "mu"}, {Native: "Box"}} {
+		overlayModule(t, map[string]string{"box.go": overlayBox})
+		if err := o.Generate(".", DefaultOutput); err != nil {
+			t.Fatal(err)
+		}
+		if overlay, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false); err != nil || overlay.Tests != "" {
+			t.Fatal(overlay, err)
+		}
+	}
+}
+
 // TestOverlayExternalNative checks that native directives in external test
 // packages are not ignored.
 func TestOverlayExternalNative(t *testing.T) {
