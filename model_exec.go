@@ -573,7 +573,7 @@ frames:
 					f.regs[op.dst] = boolWord(f.operand(op.x) != f.operand(op.y))
 				case modeled:
 					site := &f.ops[f.pc]
-					x, out := v.operate(site.op, site.use, &f.code[f.pc].(*ssa.Call).Call, words{f.operand(op.x)})
+					x, out := v.operate(site.op, site.gap, &f.code[f.pc].(*ssa.Call).Call, words{f.operand(op.x)})
 					if out != finished {
 						if v.finish(f, x, out) {
 							return
@@ -804,7 +804,7 @@ func (v *Executor) runDefer(f *frame) bool {
 		v.invoke(d[0], d[1:]...)
 		return false
 	}
-	_, out := v.operate(op, op.use, nil, a)
+	_, out := v.operate(op, op.gap, nil, a)
 	if out == stopped {
 		// The call resumes from the list.
 		f.defers = f.defers[:n]

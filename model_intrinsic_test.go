@@ -359,6 +359,9 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		return gate, true
 	}
 	for name, op := range intrinsics {
+		if op.gap == 0 {
+			t.Errorf("%s: say in the table whether it needs a gap", name)
+		}
 		if op.has(registers) || pureIntrinsic(name) || repeated(name) {
 			continue
 		}
@@ -368,7 +371,7 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		if op.has(quiet) && joined[name] == "" {
 			t.Errorf("%s is quiet, but the program lets others run before it", name)
 		}
-		gap := op.has(gapBefore | gapUnlock | gapCount)
+		gap := op.gap != noGap
 		if gap && joined[name] != "" {
 			t.Errorf("%s has both a gap and a reason not to have one", name)
 		}

@@ -95,7 +95,7 @@ func (v *Executor) runBuiltin() {
 		op = intrinsics["context.stop"]
 	}
 	c := f.code[f.pc].(ssa.CallInstruction).Common()
-	if _, out := v.operate(op, op.use, c, v.operands(op, c)); out != finished {
+	if _, out := v.operate(op, op.gap, c, v.operands(op, c)); out != finished {
 		panic(limitation("internal error: a goroutine cannot start with " + op.name))
 	}
 	*v.t = thread{}
