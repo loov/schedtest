@@ -79,6 +79,10 @@ func TestRegisterSnapshots(t *testing.T) {
 		return id
 	}
 	base := save(1, 2, 3, 4, 5, 6, 7, 8)
+	p.scratch = nil
+	if save(1, 2, 3, 4, 5, 6, 7, 8) != base || len(p.scratch) != 0 {
+		t.Fatal("repacked unchanged registers")
+	}
 	diff := save(1, 2, 3, 0, 5, 6, 7, 8)
 	dense := save(8, 7, 6, 5, 4, 3, 2, 1)
 	if len(p.values[diff]) != 2 || len(p.values[dense]) != 8 || save(1, 2, 3, 4, 5, 6, 7, 8) != base {

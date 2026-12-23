@@ -81,9 +81,10 @@ func (f *function) liveness() {
 // snapshot as an immutable base so restoration never follows a chain of
 // deltas.
 type registerLayout struct {
-	slots []int
-	roots []rootCell
-	base  []int64
+	slots  []int
+	roots  []rootCell
+	base   []int64
+	baseID int64
 }
 
 func (f *frame) registerLayout() *registerLayout {
@@ -110,7 +111,7 @@ func (p *program) saveRegisters(f *frame) int64 {
 	data := f.regs[:len(l.slots)]
 	if l.base == nil {
 		id := p.pack(data...)
-		l.base = p.values[id]
+		l.base, l.baseID = p.values[id], id
 		return id
 	}
 	if len(data) >= 6 {
@@ -124,7 +125,10 @@ func (p *program) saveRegisters(f *frame) int64 {
 			}
 		}
 		// Length alone distinguishes a delta from a full snapshot.
-		if len(p.delta) > 0 && len(p.delta) < len(data) {
+		if len(p.delta) == 0 {
+			return l.baseID
+		}
+		if len(p.delta) < len(data) {
 			return p.pack(p.delta...)
 		}
 	}
