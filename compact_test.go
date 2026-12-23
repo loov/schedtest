@@ -256,3 +256,22 @@ func TestCompactWriteMask(t *testing.T) {
 		}
 	}
 }
+
+func TestCompactIncompletePlan(t *testing.T) {
+	for i := range 4 {
+		m := tableMachine()
+		switch i {
+		case 0:
+			m.Mutation.Offer = nil
+		case 1:
+			m.Mutation.Bind = nil
+		case 2:
+			m.Mutation.Access = nil
+		case 3:
+			m.Mutation.Apply = nil
+		}
+		if _, err := m.Explore(Options{Compact: true}); err == nil || !strings.Contains(err.Error(), "mutation plan") {
+			t.Error(i, err)
+		}
+	}
+}
