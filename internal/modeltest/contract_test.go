@@ -130,7 +130,7 @@ func TestContractLoadErrors(t *testing.T) {
 	for _, tt := range []struct{ before, after, want string }{
 		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v >= \n", "contract_test.go:48:25: ensures: expected operand"},
 		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures w >= 0\n", "contract_test.go:48:21: undefined: w"},
-		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:48:21: cannot use v"},
+		{"//schedtest:ensures v >= 0\n", "//schedtest:ensures v\n", "contract_test.go:48:21: v is not a bool"},
 		{"func clamp(v int) int {\n", "func clamp(v int) int {\n//schedtest:requires v > 0\n", "contract_test.go:50:1: schedtest:requires belongs in the doc comment of a function"},
 		{"func (q *boundedQueue) " + "limitOf()", "func (*boundedQueue) limitOf()", "name the receiver of boundedQueue.limitOf"},
 	} {
@@ -527,7 +527,7 @@ func TestDirectiveNames(t *testing.T) {
 func TestDirectiveText(t *testing.T) {
 	const slashes = "//"
 	checkLoad(t, []struct{ code, want string }{
-		{slashes + "schedtest:requires s\nfunc f(s int) {}\n", ":22: cannot use s"},
+		{slashes + "schedtest:requires s\nfunc f(s int) {}\n", ":22: s is not a bool"},
 		{slashes + "schedtest:requires v >= 0 // positive\nfunc f(v int) {}\n", ""},
 		{slashes + "schedtest:lockorder boundedQueue.mu by limit // smallest first\n", ""},
 	})
