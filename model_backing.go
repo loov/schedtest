@@ -21,6 +21,7 @@ const (
 	iteratorStorage
 	contextStorage
 	errorStorage
+	timerStorage
 	keysStorage // the keys a range saved from a map with address keys
 )
 
@@ -83,6 +84,14 @@ func (b *backing) cells(n int64, visit func(int64, types.Type)) {
 		visit(0, opaque)
 		if b.elem != nil {
 			visit(1, b.elem)
+		}
+	case timerStorage:
+		visit(0, opaque)
+		if timerSelf {
+			visit(timerInit, opaque)
+		}
+		if n > timerDelivery {
+			visit(timerDelivery, opaque)
 		}
 	case errorStorage:
 		for i := int64(2); i < n; i++ {

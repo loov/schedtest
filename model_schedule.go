@@ -66,7 +66,7 @@ func (s *image) expire() {
 
 // deliverTimer makes a due timer channel readable and advances a ticker.
 func (v *Executor) deliverTimer(tm *timer) {
-	ch := v.load(tm.handle + 1)
+	ch := v.load(tm.handle + timerDelivery)
 	if v.load(ch+2) == 0 {
 		v.Store(ch+2, 1)
 		v.Store(ch+3, timeAt(tm.due))
@@ -158,18 +158,25 @@ func (v *Executor) changeTimer(name string, handle, d int64) int64 {
 		panic(libraryPanic("non-positive interval for Ticker.Reset"))
 	}
 	tm := v.findTimer(handle)
-	if tm == nil {
+	init := v.Load(handle + timerInit)
+	if init == 0 || tm == nil || timerSelf && init != handle {
 		kind, method, _ := strings.Cut(strings.TrimPrefix(name, "time."), ".")
+		if init != 0 && !timerSelf {
+			panic(limitation("operation on a copied time." + kind))
+		}
 		if name == "time.Ticker.Stop" {
 			// Go tolerates this one.
 			return 0
+		}
+		if init != 0 {
+			panic(libraryPanic("time: " + method + " called on copied " + kind))
 		}
 		panic(libraryPanic("time: " + method + " called on uninitialized " + kind))
 	}
 	active := tm.due != 0
 	// Stop and Reset discard an undelivered value.
 	if tm.callback == 0 {
-		ch := v.Load(tm.handle + 1)
+		ch := v.Load(tm.handle + timerDelivery)
 		if v.Load(ch+2) != 0 {
 			active = true
 		}
@@ -199,8 +206,11 @@ func (s *image) delay() time.Duration {
 		}
 	}
 	for _, tm := range s.timers {
-		if tm.period > 0 && (s.load(s.load(tm.handle+1)+2) != 0 || !s.tickerNeeded(s.load(tm.handle+1))) {
-			continue
+		if tm.period > 0 {
+			ch := s.load(tm.handle + timerDelivery)
+			if s.load(ch+2) != 0 || !s.tickerNeeded(ch) {
+				continue
+			}
 		}
 		if tm.due != 0 && (d == 0 || tm.due-s.now < d) {
 			d = tm.due - s.now

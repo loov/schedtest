@@ -292,7 +292,9 @@ execute.
   and NewTicker use logical time. Stop and Reset discard a value that
   was sent but not received, as Go does for every module that can
   require schedtest. A `GODEBUG` setting of `asynctimerchan`, which Go
-  1.27 removed, is not read.
+  1.27 removed, is not read. Go 1.28 checks for copies of initialized
+  timers and tickers. On older Go versions the model reports a limitation
+  when Stop or Reset receives a copy without its own runtime timer.
   The zero Time lies long before the start of the clock, as it does
   natively, so `time.Since` of it returns the longest Duration. The
   clock ends about 270 years after its start. Deadlines beyond that

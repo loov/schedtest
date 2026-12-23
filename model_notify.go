@@ -3,14 +3,36 @@ package schedtest
 import (
 	"cmp"
 	"go/types"
+	"reflect"
+	"time"
 )
+
+// A Timer or Ticker has C and an initialization field. Go 1.28 replaced
+// the boolean with a pointer to the original object. A whole-value write
+// replaces both words but cannot change the runtime delivery channel.
+const (
+	timerInit     = 1
+	timerDelivery = 2
+)
+
+var timerSelf = reflect.TypeFor[time.Timer]().Field(timerInit).Type.Kind() == reflect.Pointer
 
 // newTimer registers tm under a fresh handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
 	if v.mode == inInvariant || v.mode == inContract {
 		panic(misuse("timer in " + v.readOnly()))
 	}
-	tm.handle = v.allocate(1+boolWord(tm.callback == 0), opaque)
+	if tm.callback != 0 && tm.due == 0 {
+		// context.AfterFunc exposes only a stop function.
+		tm.handle = v.allocate(1, opaque)
+	} else {
+		tm.handle = v.backingStore(timerDelivery+boolWord(tm.callback == 0), timerStorage, nil)
+		init := int64(1)
+		if timerSelf {
+			init = tm.handle
+		}
+		v.Store(tm.handle+timerInit, init)
+	}
 	v.timers = append(v.timers, tm)
 	return tm.handle
 }
@@ -33,7 +55,7 @@ func (v *Executor) channelTimer(name string, d int64) int64 {
 	ch := v.channel(1, types.Typ[types.Int64])
 	v.Store(h, ch)
 	// Assigning to C cannot redirect delivery, Stop or Reset.
-	v.Store(h+1, ch)
+	v.Store(h+timerDelivery, ch)
 	v.arm(&v.timers[len(v.timers)-1], d)
 	if name == "time.After" || name == "time.Tick" {
 		return ch
@@ -58,7 +80,7 @@ func (v *Executor) findTimer(handle int64) *timer {
 // timerChannel reports whether a timer owns the channel's pending delivery.
 func (v *Executor) timerChannel(ch int64) bool {
 	for _, tm := range v.timers {
-		if tm.handle != 0 && tm.callback == 0 && v.load(tm.handle+1) == ch {
+		if tm.handle != 0 && tm.callback == 0 && v.load(tm.handle+timerDelivery) == ch {
 			return true
 		}
 	}

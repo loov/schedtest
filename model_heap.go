@@ -557,7 +557,7 @@ func (g *collector) traceTimers() {
 		slices.SortFunc(channels, g.channelOrder)
 	}
 	for _, tm := range channels {
-		if tm.due != 0 || g.reached(g.load(tm.handle+1)) != 0 {
+		if tm.due != 0 || g.reached(g.load(tm.handle+timerDelivery)) != 0 {
 			kept = append(kept, tm)
 			g.traceTimer(len(kept) - 1)
 		}
@@ -570,7 +570,7 @@ func (g *collector) traceTimers() {
 // channel, with unreachable ones last, and those by the state that decides
 // when they tick.
 func (g *collector) channelOrder(a, b timer) int {
-	x, y := g.load(a.handle+1), g.load(b.handle+1)
+	x, y := g.load(a.handle+timerDelivery), g.load(b.handle+timerDelivery)
 	// Unreachable channels have address zero, which wraps to the top.
 	if order := cmp.Or(cmp.Compare(uint64(g.reached(x)-1), uint64(g.reached(y)-1)), cmp.Compare(a.due, b.due), cmp.Compare(a.period, b.period)); order != 0 {
 		return order
