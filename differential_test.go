@@ -221,7 +221,10 @@ func (p *randomProgram) machine() Machine[randomState] {
 		}
 		m.ClockAccess = func(randomState) Access { return Access{Unknown: true} }
 	}
-	m.Canonical = p.canonical
+	// The clock depends on actor 0, so it cannot swap with others.
+	if p.equal < 2 && !(p.equal == 0 && p.clock) {
+		m.Canonical = p.canonical
+	}
 	m.Mutation = &Mutation[randomState]{
 		Offer:  func(s *randomState, i int) (string, int) { return m.Offer(*s, i) },
 		Access: func(s *randomState, i int) Access { return m.Access(*s, i) },
@@ -408,8 +411,7 @@ func (p *randomProgram) modes(order []randomState, all bool) []randomMode {
 			{"goal under DPOR", withGoal(m, last), Options{Reduction: ReductionDPOR}},
 		}...)
 	}
-	if p.equal == 2 || p.equal == 0 && p.clock {
-		// The clock depends on actor 0, so it cannot swap with others.
+	if m.Canonical == nil {
 		modes = slices.DeleteFunc(modes, func(mode randomMode) bool { return mode.o.Symmetry })
 	}
 	return modes
@@ -586,7 +588,7 @@ func (p *randomProgram) checkReplay(err error, limit int) error {
 func (p *randomProgram) checkVerify(limit int) error {
 	m := p.machine()
 	reductions := []Options{{}, {Compact: true}, {Reduction: ReductionPartialOrder}, {Reduction: ReductionDynamicOrder}, {Reduction: ReductionDPOR}}
-	if p.equal < 2 && !(p.equal == 0 && p.clock) {
+	if m.Canonical != nil {
 		reductions = append(reductions, Options{Symmetry: true}, Options{Reduction: ReductionDPOR, Symmetry: true})
 	}
 	for _, o := range reductions {
