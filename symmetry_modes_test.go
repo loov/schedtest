@@ -3,6 +3,7 @@ package schedtest
 import (
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"reflect"
 	"slices"
 	"strings"
@@ -273,12 +274,13 @@ func TestSymmetryGroupTest(t *testing.T) {
 }
 
 // counting is the state of two actors that count to a limit. Order tells who
-// made both reach one.
+// made both reach the same count.
 type counting struct{ A, B, Order int }
 
-// countingMachine lets the first actor hang halfway if the second one reached
-// one last. Its key leaves Order out, so a search with it finds no failure.
-func countingMachine(n int) Machine[counting] {
+// countingMachine lets the first of two actors that count to n hang at the count
+// hang if the second one was last to reach the count same. Its key leaves Order
+// out, so a search with it can miss the failure.
+func countingMachine(n, same, hang int) Machine[counting] {
 	m := Machine[counting]{
 		Actors: 2,
 		Offer: func(s counting, i int) (string, int) {
@@ -286,7 +288,7 @@ func countingMachine(n int) Machine[counting] {
 			if i == 1 {
 				c = s.B
 			}
-			if c == n || c == n/2 && i == 0 && s.Order == 2 {
+			if c == n || c == hang && i == 0 && s.Order == 2 {
 				return "", 0
 			}
 			return "count", 1
@@ -297,7 +299,7 @@ func countingMachine(n int) Machine[counting] {
 			} else {
 				s.B++
 			}
-			if s.A == 1 && s.B == 1 {
+			if s.A == same && s.B == same {
 				s.Order = c.Actor + 1
 			}
 			return s
@@ -328,7 +330,7 @@ func countingMachine(n int) Machine[counting] {
 // after more steps than the smallest sample covers. The sample has to grow with
 // the search in every mode.
 func TestSymmetrySampleSize(t *testing.T) {
-	m := countingMachine(50)
+	m := countingMachine(50, 1, 25)
 	for _, mode := range []Options{{}, {Workers: 3}, {Reduction: ReductionDPOR}, {Compact: true}, {Compact: true, Audit: true}, {MaxRuns: 1 << 20}, {Graph: new(StateGraph)}} {
 		mode.Symmetry = true
 		m.untested = true
@@ -340,6 +342,35 @@ func TestSymmetrySampleSize(t *testing.T) {
 		if st, err := m.Explore(mode); err == nil {
 			t.Errorf("%+v passes: %+v", mode, st)
 		}
+	}
+}
+
+// TestSymmetrySampleFactor searches with wrong keys that hide a failure. A test
+// with the steps of the search misses 28 of them, and one with four times as
+// many still misses three.
+func TestSymmetrySampleFactor(t *testing.T) {
+	wrong := 0
+	for _, n := range []int{4, 10, 20, 30, 50, 100} {
+		for _, same := range []int{1, 2, n / 2} {
+			for _, hang := range []int{n / 4, n / 2, 3 * n / 4, n - 1} {
+				m := countingMachine(n, same, hang)
+				if _, err := m.Explore(Options{}); err == nil {
+					continue
+				}
+				m.untested = true
+				if _, err := m.Explore(Options{Symmetry: true}); err != nil {
+					continue
+				}
+				m.untested = false
+				wrong++
+				if st, err := m.Explore(Options{Symmetry: true}); err == nil {
+					t.Errorf("to %d, same %d, hang %d: missed by %+v", n, same, hang, st)
+				}
+			}
+		}
+	}
+	if wrong != 65 {
+		t.Errorf("%d wrong keys hide a failure, want 65", wrong)
 	}
 }
 
@@ -493,36 +524,62 @@ func TestSymmetrySampleChecks(t *testing.T) {
 	}
 }
 
-// TestSymmetrySampleLimit counts the states that the test looks at. Without
+// TestSymmetrySampleLimit counts the steps that the test takes. Without
 // symmetry the actors reach far more states than with it.
 func TestSymmetrySampleLimit(t *testing.T) {
 	const actors, steps = 4, 7
-	checks := 0
+	calls := 0
 	m := Machine[[actors]int]{
 		Actors:    actors,
 		Unstarted: func(s [actors]int, i int) bool { return s[i] == 0 },
 		Offer:     func(s [actors]int, i int) (string, int) { return "go", min(steps-s[i], 1) },
-		Resume:    func(s [actors]int, c Choice) [actors]int { s[c.Actor]++; return s },
-		Check:     func([actors]int) error { checks++; return nil },
+		Resume:    func(s [actors]int, c Choice) [actors]int { calls++; s[c.Actor]++; return s },
 		Canonical: func(s [actors]int) [actors]int { slices.Sort(s[:]); return s },
 	}
 	for name, m := range map[string]Machine[[actors]int]{"Canonical": m, "Interchangeable": m.Interchangeable(0, actors)} {
-		m.untested, checks = true, 0
-		m.Explore(Options{Symmetry: true})
-		search := checks
-		m.untested, checks = false, 0
+		calls = 0
 		st, err := m.Explore(Options{Symmetry: true})
 		if err != nil || !st.Complete || st.SymmetryDropped != "" {
 			t.Fatal(name, st, err)
 		}
-		// The swaps share one more sample and check both states of a pair.
-		limit := sampleSize(st.States) + 1
-		if name == "Interchangeable" {
-			limit += 2 * max(sampleSize(st.States), (actors-1)*symcheck.States)
+		// The test finishes the last state, which takes a step of each actor.
+		if limit := sampleSteps(st.Steps); calls-st.Steps < limit || calls-st.Steps >= limit+actors {
+			t.Errorf("%s: the test takes %d steps after %d, want %d", name, calls-st.Steps, st.Steps, limit)
 		}
-		if checks -= search; checks > limit || checks < limit-10 {
-			t.Errorf("%s: the test makes %d checks for %d states, want %d", name, checks, st.States, limit)
+	}
+	for steps, want := range map[int]int{1: 300, 990: 7920, 50_000: 100_000, 1_000_000: 1_000_000} {
+		if n := sampleSteps(steps); n != want {
+			t.Errorf("%d steps after %d, want %d", n, steps, want)
 		}
+	}
+}
+
+// TestReservoir takes some elements while it adds others. Early and late ones
+// have to come out equally often.
+func TestReservoir(t *testing.T) {
+	const limit, rounds = 50, 400
+	random := rand.New(rand.NewPCG(1, 2))
+	early, taken := 0, 0
+	for range rounds {
+		r := reservoir[int]{random: random, limit: limit}
+		for i := range 1000 {
+			r.add(i)
+			if len(r.open) > limit {
+				t.Fatal(len(r.open), "elements")
+			}
+			if i%100 == 99 {
+				r.take()
+			}
+		}
+		for len(r.open) > 0 {
+			if taken++; r.take() < 500 {
+				early++
+			}
+		}
+	}
+	// The takes above removed a few more of the early ones.
+	if share := float64(early) / float64(taken); share < 0.46 || share > 0.52 {
+		t.Errorf("%.3f of the elements come from the first half", share)
 	}
 }
 
@@ -565,8 +622,9 @@ func TestSymmetrySampleReturn(t *testing.T) {
 		Unstarted: func(s, i int) bool { return false },
 		Check:     atStart,
 	}.Interchangeable(0, 2)
-	if _, err := loop.verifyExchange(2, func() error { return nil }); err == nil {
-		t.Error("the swaps miss it")
+	err = loop.sampleSymmetry(Stats{}, time.Time{}, 0)
+	if err == nil || !strings.HasSuffix(err.Error(), "changes the checks") {
+		t.Error("the swaps miss it:", err)
 	}
 }
 

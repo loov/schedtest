@@ -87,7 +87,7 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 		}
 		var exchange map[Snapshot]Snapshot
 		if opts.Symmetry && len(m.exchange) > 0 {
-			exchange, err = m.verifyExchange(0, nil)
+			exchange, err = m.verifyExchange()
 			if err != nil {
 				return err
 			}
