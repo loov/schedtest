@@ -183,16 +183,26 @@ func writeType(t types.Type, qualify func(*types.Package) string) string {
 			return text
 		})
 	case *types.Named:
-		text := t.Obj().Name()
 		if pkg := t.Obj().Pkg(); pkg != nil {
-			text = qualify(pkg) + "." + text
+			return qualify(pkg) + "." + runtimeIdentifier(t)
 		}
-		if args := t.TypeArgs(); args.Len() > 0 {
-			text += "[" + list(args.Len(), func(i int) string { return writeType(args.At(i), (*types.Package).Path) }, ",") + "]"
-		}
-		return text
+		return runtimeIdentifier(t)
 	}
 	return t.String()
+}
+
+// runtimeIdentifier returns the unqualified identifier stored in the
+// runtime's type descriptor. Generic arguments use full package paths.
+func runtimeIdentifier(t *types.Named) string {
+	name := t.Obj().Name()
+	if args := t.TypeArgs(); args.Len() > 0 {
+		names := make([]string, args.Len())
+		for i := range names {
+			names[i] = writeType(args.At(i), (*types.Package).Path)
+		}
+		name += "[" + strings.Join(names, ",") + "]"
+	}
+	return name
 }
 
 // dynamicTypeName returns the name the runtime prints for the dynamic type

@@ -2,7 +2,9 @@ package schedtest
 
 import (
 	"fmt"
+	"go/types"
 	"maps"
+	"reflect"
 	"runtime"
 	"slices"
 	"testing"
@@ -118,7 +120,11 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			}()
 		}
 		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
-			result.Reproduced = payload == p.payload
+			if named, ok := payload.(namedPanic); ok {
+				result.Reproduced = named.matches(p.payload)
+			} else {
+				result.Reproduced = payload == p.payload
+			}
 		} else {
 			result.Reproduced = sameOutcome(f.Cause, result.Native)
 		}
@@ -163,6 +169,30 @@ func nativePayload(value any, text string) any {
 	return value
 }
 
+// namedPanic bridges the interpreter's go/types declaration and the
+// native type descriptor without losing the underlying scalar.
+type namedPanic struct {
+	typ   *types.Named
+	value any
+}
+
+func (p namedPanic) matches(x any) bool {
+	t := reflect.TypeOf(x)
+	base := reflect.TypeOf(p.value)
+	return t != nil && t.Kind() == base.Kind() && t.PkgPath() == p.typ.Obj().Pkg().Path() && t.Name() == runtimeIdentifier(p.typ) &&
+		reflect.ValueOf(x).Convert(base).Interface() == p.value
+}
+
+func (v *Executor) panicPayload(t types.Type, x int64) any {
+	value := v.formatArg(t, x)
+	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
+		if _, basic := n.Underlying().(*types.Basic); basic {
+			return namedPanic{n, value}
+		}
+	}
+	return value
+}
+
 // projectPanic records the value that escaped a deferred call or interface.
 func (v *Executor) projectPanic(x int64) {
 	if v.projectedPanic == nil {
@@ -179,6 +209,6 @@ func (v *Executor) projectPanic(x int64) {
 	if box[0] == v.runtimeError {
 		*v.projectedPanic = runtimeError(v.text[box[1]])
 	} else {
-		*v.projectedPanic = v.formatArg(v.dynamicType(x), box[1])
+		*v.projectedPanic = v.panicPayload(v.dynamicType(x), box[1])
 	}
 }

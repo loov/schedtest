@@ -136,3 +136,49 @@ func TestNativeDeferredPanic(t *testing.T) {
 		}
 	}
 }
+
+type panicReason string
+type panicNumber[T any] int
+
+func namedBoom()  { panic(panicReason("boom")) }
+func plainBoom()  { panic("boom") }
+func stringBoom() { panic(panicNumber[string](42)) }
+func reasonBoom() { panic(panicNumber[panicReason](42)) }
+
+func TestNativeNamedPanic(t *testing.T) {
+	for i := range 6 {
+		cfg := schedtest.ModelConfig{}
+		if i == 3 {
+			cfg.Replace = map[string]string{"modeltest.plainBoom": "namedBoom"}
+		} else if i == 5 {
+			cfg.Replace = map[string]string{"modeltest.stringBoom": "reasonBoom"}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("panic", func(*schedtest.Actor) {
+				switch i {
+				case 0:
+					namedBoom()
+				case 1:
+					var value any = panicReason("boom")
+					panic(value)
+				case 2:
+					defer namedBoom()
+				case 4:
+					reasonBoom()
+				case 5:
+					stringBoom()
+				default:
+					plainBoom()
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, failure)
+		if err != nil || r.Reproduced != (i != 3 && i != 5) {
+			t.Errorf("case %d: reproduced %t, %v", i, r.Reproduced, err)
+		}
+	}
+}

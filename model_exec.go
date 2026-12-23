@@ -768,7 +768,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 			}
 			if v.projectedPanic != nil {
 				if x, ok := i.X.(*ssa.MakeInterface); ok {
-					*v.projectedPanic = v.formatArg(x.X.Type(), v.eval(x.X))
+					*v.projectedPanic = v.panicPayload(x.X.Type(), v.eval(x.X))
 				} else {
 					v.projectPanic(v.eval(i.X))
 				}
