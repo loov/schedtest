@@ -342,11 +342,11 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	if r.Nudge != nil && r.State == nil {
 		return fmt.Errorf("schedtest: Run.Nudge requires Run.State to detect progress")
 	}
-	r.pending = r.progress != nil && !r.progress()
 	r.start()
 	if r.failure != nil {
 		return r.failure
 	}
+	r.pending = r.progress != nil && !r.progress()
 	type pendingState struct {
 		hash       uint64
 		last, used int

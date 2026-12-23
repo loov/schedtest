@@ -637,3 +637,21 @@ func TestAwaitReadyCycle(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInitialReadiness(t *testing.T) {
+	for _, state := range []bool{false, true} {
+		for _, ready := range []bool{false, true} {
+			_, err := Explore(t, func(s *Scenario) {
+				done := false
+				a := s.Run.Go(func(a *Actor) { done = a.Step("once") })
+				if state {
+					s.State = func(st *State) { st.Bool(done) }
+				}
+				s.Eventually(func() bool { return !done && a.Ready() == ready })
+			}, Options{})
+			if ready && err != nil || !ready && !has[ProgressError](err) {
+				t.Errorf("state %t, ready %t: %v", state, ready, err)
+			}
+		}
+	}
+}
