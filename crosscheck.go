@@ -29,8 +29,8 @@ import (
 func init() { crossCheck = checkModes }
 
 const (
-	// crossRuns bounds the paths of the plain search. A scenario with more
-	// is skipped.
+	// crossRuns bounds the paths of the plain search. Larger graphs
+	// get bounded probes of the other modes.
 	crossRuns = 5000
 	// crossVerify and crossSteps bound the paths of an unmerged search and
 	// their length. Verify repeats that search for each mode.
@@ -42,6 +42,7 @@ const (
 // SharedMemory, or the other way around, because of what they do. fails is
 // part of the expected failure, so that another one still counts.
 var crossExempt = map[string]struct{ fails, reason string }{
+	"snapshotprogram.Setup":                           {"assert failed", "generated programs compare a snapshot to a field another actor can change between loads"},
 	"basic.TestCounter.func1":                         {"invariant failed", "increments done outside the lock, so the invariant sees it late"},
 	"race.PageHits":                                   {"invariant failed", "updates hits and served apart, without a lock"},
 	"modeltest.lostUpdate":                            {"lost update", "is the example of a race that only SharedMemory finds"},
@@ -62,20 +63,16 @@ var crossExempt = map[string]struct{ fails, reason string }{
 
 var crossSeen sync.Map
 
-func checkModes(cfg ModelConfig, scenario, input any) error {
+func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error {
 	if symcheck.Fault != 0 {
 		return nil // the reduction is wrong on purpose
-	}
-	if len(cfg.Overlay) > 0 {
-		// Each compile loads every package again.
-		return nil
 	}
 	name := runtime.FuncForPC(reflect.ValueOf(scenario).Pointer()).Name()
 	name = name[strings.LastIndexByte(name, '/')+1:]
 	// A case can implement GoString, and the caller can reuse a pointer.
 	var config bytes.Buffer
 	value := reflect.Indirect(reflect.ValueOf(input))
-	if (!value.IsValid() || value.Comparable()) && gob.NewEncoder(&config).Encode(cfg) == nil {
+	if !linear && len(cfg.Overlay) == 0 && (!value.IsValid() || value.Comparable()) && gob.NewEncoder(&config).Encode(cfg) == nil {
 		key := struct {
 			scenario uintptr
 			config   string
@@ -88,24 +85,19 @@ func checkModes(cfg ModelConfig, scenario, input any) error {
 			return nil
 		}
 	}
-	configs := []ModelConfig{cfg}
-	if !cfg.SharedMemory {
-		cfg.SharedMemory = true
-		configs = append(configs, cfg)
-	}
 	var results [2]struct {
 		fail     error
 		complete bool
 		wrong    []error
 	}
 	var wg sync.WaitGroup
-	for i, cfg := range configs {
-		if m, err := cfg.prepare(scenario, input); err == nil {
-			r := &results[i]
-			wg.Go(func() { r.fail, r.complete, r.wrong = compareModes(m) })
-		} else if i > 0 {
-			results[i].wrong = []error{err}
+	for i := range results {
+		if i > 0 && cfg.SharedMemory {
+			break
 		}
+		m := prepare(i > 0 || cfg.SharedMemory)
+		r := &results[i]
+		wg.Go(func() { r.fail, r.complete, r.wrong = compareModes(m) })
 	}
 	wg.Wait()
 	plain, shared := results[0], results[1]
@@ -150,9 +142,7 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		return st, err
 	}
 	full, fail := explore(m, limit)
-	if fail == nil && !full.Complete {
-		return nil, false, wrong
-	}
+	complete = fail != nil || full.Complete
 	all, err := explore(m, Options{Exhaustive: true, MaxRuns: crossVerify, MaxSteps: crossSteps})
 	verify := err == nil && all.Complete
 	// Compare the searches without the test of the symmetry, which would hide
@@ -174,6 +164,13 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		{"partial order with symmetry", Options{Reduction: ReductionPartialOrder, Symmetry: true}, false},
 		{"two workers", Options{Workers: 2}, true},
 	} {
+		if !complete {
+			// A different traversal can find a real failure beyond the baseline budget.
+			mode.opts.MaxRuns = crossVerify
+			if mode.opts.Workers > 1 {
+				continue
+			}
+		}
 		if m.validate(mode.opts) != nil {
 			continue
 		}
@@ -184,18 +181,18 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 			}
 		}
 		got, err := explore(raw, mode.opts)
-		if (err == nil) != (fail == nil) {
+		if complete && (err == nil) != (fail == nil) {
 			wrong = append(wrong, fmt.Errorf("%s returns %v, and the plain search %v", mode.name, err, fail))
 			continue
 		}
 		if err != nil {
 			// Several bugs can coexist. Each failure must still replay on the plain machine.
 			f, ok := find[*Failure](err)
-			if ok && !m.fails(f, defaultMaxSteps) || !ok && failureSignature(err) != failureSignature(fail) {
+			if ok && !m.fails(f, defaultMaxSteps) || !ok && (fail == nil || failureSignature(err) != failureSignature(fail)) {
 				wrong = append(wrong, fmt.Errorf("%s reports a different failure: %w", mode.name, err))
 			}
 		}
-		if err == nil && mode.exact && got.States != full.States {
+		if complete && err == nil && mode.exact && got.States != full.States {
 			wrong = append(wrong, fmt.Errorf("%s visits %d states, and the plain search %d", mode.name, got.States, full.States))
 		}
 		mode.opts.Verify = true
@@ -205,5 +202,5 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 			}
 		}
 	}
-	return fail, true, wrong
+	return fail, complete, wrong
 }

@@ -270,10 +270,14 @@ synchronization rules.
 ### Cross-check the search modes
 
 `go test -tags crosscheck . ./internal/modeltest ./examples/...` searches
-every scenario that those tests compile again with each reduction, with
-two workers and with `SharedMemory`, and with `Verify` when the scenario
-is small. A mode that disagrees with the plain search fails the test that
-owns the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
+the scenarios those tests compile, including linear cases and source
+overlays, with each applicable reduction, two workers and `SharedMemory`.
+It runs `Verify` when exhaustive search finishes within 200 paths of
+100 steps each. If the plain search stops after 5,000 paths, the check
+runs up to 200 paths per mode that permits a path budget and replays
+any failure. It cannot compare state counts on an unfinished graph.
+A mode that disagrees with the plain search fails the test that owns
+the scenario. `crosscheck.go` lists the scenarios that `SharedMemory`
 is right to treat differently, with the reason. The run takes over three
 minutes, so it is not part of an ordinary `go test`.
 

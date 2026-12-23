@@ -19,20 +19,18 @@ import (
 
 // crossCheck compares the search modes on a scenario that compiled. Only a
 // build with the tag crosscheck sets it, see crosscheck.go.
-var crossCheck func(cfg ModelConfig, scenario, input any) error
+var crossCheck modeCheck
+
+type modeCheck func(cfg ModelConfig, scenario, input any, linear bool, prepare func(bool) Machine[ModelState]) error
 
 // compile builds the machine for a scenario.
-func (cfg ModelConfig) compile(scenario, input any, history ...reflect.Type) (Machine[ModelState], error) {
-	m, err := cfg.prepare(scenario, input, history...)
-	if err == nil && crossCheck != nil && len(history) == 0 {
-		err = crossCheck(cfg, scenario, input)
-	}
-	return m, err
+func (cfg ModelConfig) compile(scenario, input any) (Machine[ModelState], error) {
+	return cfg.prepare(scenario, input, crossCheck, nil)
 }
 
 // prepare builds the selected machine from a scenario, its input and any
-// operation history types.
-func (cfg ModelConfig) prepare(scenario, input any, history ...reflect.Type) (machine Machine[ModelState], err error) {
+// operation history types. A linear check also applies to crosscheck runs.
+func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal func(Machine[ModelState]) func(ModelState) error, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	defer func() {
 		switch e := recover().(type) {
 		case nil:
@@ -131,7 +129,25 @@ func (cfg ModelConfig) prepare(scenario, input any, history ...reflect.Type) (ma
 			a.overlay[overlayPath(meta.Dir, name)] = strings.Split(string(src), "\n")
 		}
 	}
-	return build(root, cfg.Mode, a), nil
+	machine = build(root, cfg.Mode, a)
+	if terminal != nil {
+		machine.Terminal = terminal(machine)
+	}
+	if check != nil {
+		err = check(cfg, scenario, input, a.linear, func(shared bool) Machine[ModelState] {
+			// Reuse the loaded package, including any overlaid source.
+			options := a
+			if shared {
+				options.sharedMemory, options.guarded, options.interpret = true, true, true
+			}
+			m := build(root, cfg.Mode, options)
+			if terminal != nil {
+				m.Terminal = terminal(m)
+			}
+			return m
+		})
+	}
+	return machine, err
 }
 
 // directories and packages cache go list and type-checking results,
