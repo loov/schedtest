@@ -76,7 +76,7 @@ func (v *Executor) goBuiltin(join int64) {
 	f.defers = nil
 	f.locals = nil
 	f.base = 0
-	v.child(thread{gate: spawnBuiltin, variants: 1, join: join, frames: []frame{f}})
+	v.child(thread{builtin: true, gate: spawnBuiltin, variants: 1, join: join, frames: []frame{f}})
 }
 
 // runBuiltin executes a go statement's modeled call in the child actor. A call
