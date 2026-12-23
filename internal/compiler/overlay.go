@@ -88,44 +88,37 @@ func writeOverlay(path string, replace map[string]string) (string, error) {
 // needs. It returns the name of the custom output that keeps it from
 // generating plans.
 func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, replace map[string]string) (custom string, err error) {
-	needed, native, custom, err := needsOverlay(pkg)
+	data := make(map[string][]byte)
+	needed, native, custom, err := needsOverlay(pkg, data)
+	if err != nil || !needed && !native {
+		return custom, err
+	}
+	// A stale output must stay out of both the native and plan passes.
+	var dst string
+	if needed {
+		dst = filepath.Join(pkg.Dir, DefaultOutput)
+	}
+	files, _, err := loadFiles(pkg, dst, true, data)
 	if err != nil {
 		return "", err
 	}
-	dst := filepath.Join(pkg.Dir, DefaultOutput)
+	opts := Options{Build: build, Tests: needed}
 	if native {
-		// The overlay replaces a generated file, so its stale
-		// declarations must not take part in the native pass.
-		old := ""
-		if needed {
-			old = dst
-		}
-		files, _, err := loadFiles(pkg, old, true)
-		if err != nil {
-			return "", err
-		}
-		edits := make(map[string][]byte)
-		if _, err := (Options{Build: build, rewritten: edits}).build(files, pkg.Dir); err != nil {
-			return "", err
-		}
-		for dst, code := range edits {
-			if err := stage(dir, dst, code, replace); err != nil {
-				return "", err
-			}
-		}
+		opts.rewritten = make(map[string][]byte)
 	}
-	if !needed {
-		return custom, nil
-	}
-	files, _, err := loadFiles(pkg, dst, true)
+	code, err := opts.build(files, pkg.Dir)
 	if err != nil {
 		return "", err
 	}
-	code, err := (Options{Build: build, Tests: true}).build(files, pkg.Dir)
-	if err != nil {
-		return "", err
+	for name, edit := range opts.rewritten {
+		if err := stage(dir, name, edit, replace); err != nil {
+			return "", err
+		}
 	}
-	return "", stage(dir, dst, code, replace)
+	if needed {
+		err = stage(dir, dst, code, replace)
+	}
+	return custom, err
 }
 
 // stage writes a temporary test file and maps its destination in the build
@@ -152,7 +145,7 @@ func stage(dir, dst string, code []byte, replace map[string]string) error {
 // needsOverlay inspects package tests for generated plans and native
 // wrappers. It leaves plans to schedgen output under another name than
 // DefaultOutput and returns that name.
-func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, err error) {
+func needsOverlay(pkg gosource.Package, inputs map[string][]byte) (generate, native bool, custom string, err error) {
 	var plans, state, conflict, stale bool
 	var encoders string // custom output from -state or -native
 	output := func(base string, data []byte) {
@@ -171,6 +164,7 @@ func needsOverlay(pkg gosource.Package) (generate, native bool, custom string, e
 		if err != nil {
 			return false, false, "", err
 		}
+		inputs[base] = data
 		if generatedFile(data) {
 			if base == DefaultOutput {
 				stale = true

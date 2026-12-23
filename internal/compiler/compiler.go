@@ -315,7 +315,9 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 				o.rewritten[inputs[i].name] = reach.nativeCalls(f, inputs[i].data)
 			}
 		}
-		return nil, nil
+		if !o.Tests {
+			return nil, nil
+		}
 	}
 	var b bytes.Buffer
 	if o.Native != "" {

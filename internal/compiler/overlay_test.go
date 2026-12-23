@@ -75,6 +75,7 @@ func TestOverlayNativeAndScenario(t *testing.T) {
 	overlayModule(t, map[string]string{
 		"box.go":         overlayBox,
 		"native_test.go": overlayNative,
+		"second_test.go": strings.Replace(overlayNative, "TestNative(", "TestSecond(", 1),
 		"fill_test.go": `package box
 import ("testing"; "github.com/loov/schedtest")
 //schedtest:scenario Fill Box.put*2

@@ -34,12 +34,12 @@ func load(build gosource.Build, in, out string, tests bool) ([]input, string, er
 	if err != nil {
 		return nil, "", err
 	}
-	return loadFiles(pkg, out, tests)
+	return loadFiles(pkg, out, tests, nil)
 }
 
 // loadFiles selects the package files and optional tests, excluding the
 // previous output.
-func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, error) {
+func loadFiles(pkg gosource.Package, out string, tests bool, inputs map[string][]byte) ([]input, string, error) {
 	if len(pkg.CgoFiles) != 0 {
 		return nil, "", fmt.Errorf("schedgen: cgo packages unsupported")
 	}
@@ -48,8 +48,12 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 	// holds has just the path.
 	dst, _ := os.Stat(out)
 	path, _ := filepath.Abs(out)
-	if err := externalDirectives(pkg); err != nil {
-		return nil, "", err
+	if inputs == nil {
+		// needsOverlay has already checked the external tests when it
+		// supplied the input files.
+		if err := externalDirectives(pkg); err != nil {
+			return nil, "", err
+		}
 	}
 	if tests {
 		pkg.GoFiles = append(pkg.GoFiles, pkg.TestGoFiles...)
@@ -65,9 +69,13 @@ func loadFiles(pkg gosource.Package, out string, tests bool) ([]input, string, e
 				continue
 			}
 		}
-		data, err := pkg.Build.ReadFile(name)
-		if err != nil {
-			return nil, "", err
+		data, ok := inputs[base]
+		if !ok {
+			var err error
+			data, err = pkg.Build.ReadFile(name)
+			if err != nil {
+				return nil, "", err
+			}
 		}
 		files = append(files, input{name, data})
 	}
