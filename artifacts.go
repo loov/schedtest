@@ -292,7 +292,11 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	}
 	// The heading keeps the script context and the first line of the
 	// cause. A linearizability history or explanation follows below it.
-	cause := f.reportCause().Error() + f.warnings
+	cause := "No cause recorded"
+	if err := f.reportCause(); err != nil {
+		cause = err.Error()
+	}
+	cause += f.warnings
 	if f.script != nil {
 		cause = f.script.context + ": " + cause
 	}

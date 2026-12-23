@@ -304,3 +304,11 @@ func TestCausalChainWithoutSite(t *testing.T) {
 		t.Fatal(chain)
 	}
 }
+
+func TestHTMLWithoutCause(t *testing.T) {
+	f := Failure{Path: []Choice{{}}}
+	var b bytes.Buffer
+	if err := f.WriteHTML(&b); err != nil {
+		t.Fatal(err)
+	}
+}
