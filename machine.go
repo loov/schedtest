@@ -329,6 +329,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			}
 		}()
 	}
+	// A second pass checks paths already counted and traced by the first.
+	secondPass := false
 	if covered != nil && route == nil {
 		err = covered.attach(&x.machine, &x.path)
 		if err != nil && cp != nil {
@@ -354,6 +356,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
 		err = x.parallel()
 		if err == nil && x.stats.Complete && m.Eventually != nil {
+			secondPass = true
 			err = x.progress(true)
 		}
 	} else if m.Eventually != nil {
@@ -364,6 +367,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	err = sound(err)
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
+		secondPass = true
 		err = x.responses()
 		if err != nil {
 			x.stats.Complete = false
@@ -442,7 +446,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 					err, x.path = first, r.path
 				}
 			}
-			x.finishLast() // err came first
+			if !secondPass {
+				x.finishLast() // err came first
+			}
 		}
 		if x.path == nil {
 			x.path = []Choice{}

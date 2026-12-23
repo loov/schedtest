@@ -185,3 +185,15 @@ func TestStutterWideChoice(t *testing.T) {
 		t.Fatal("no fairness obligation")
 	}
 }
+
+func TestResponseTraceOnce(t *testing.T) {
+	m := Machine[int]{Actors: 1, Offer: func(s int, _ int) (string, int) { return "run", 1 - s }, Resume: func(s int, c Choice) int { return s + 1 },
+		Responses: []Response[int]{{"never", func(int) bool { return true }, func(int) bool { return false }}}}
+	for _, workers := range []int{1, 2} {
+		var traces int
+		st, err := m.Explore(Options{Workers: workers, Trace: func([]Choice) { traces++ }})
+		if !has[ProgressError](err) || st.Runs != 1 || traces != 1 {
+			t.Errorf("%d workers: %d traces, %+v, %v", workers, traces, st, err)
+		}
+	}
+}
