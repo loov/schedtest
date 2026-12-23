@@ -147,6 +147,22 @@ func TestRun(t *testing.T) {
 	if _, err := os.Stat(compiler.DefaultOutput); !os.IsNotExist(err) {
 		t.Fatal("-explain wrote a file", err)
 	}
+	t.Run("overlay only input", func(t *testing.T) {
+		if err := os.WriteFile("source", []byte("package box\ntype Item struct{ Count int }\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile("overlay.json", fmt.Appendf(nil, "{\"Replace\":{%q:%q}}", filepath.Join(dir, "only.go"), filepath.Join(dir, "source")), 0600); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("GOFLAGS", "-mod=mod -overlay="+filepath.Join(dir, "overlay.json"))
+		var stderr bytes.Buffer
+		if code := run([]string{"-state=Item", "-in=only.go"}, io.Discard, &stderr); code != 0 {
+			t.Fatal(code, &stderr)
+		}
+		if data, err := os.ReadFile(compiler.DefaultOutput); err != nil || !bytes.Contains(data, []byte("Item")) {
+			t.Fatal(string(data), err)
+		}
+	})
 	if err := os.WriteFile(compiler.DefaultOutput, []byte("package box\n"), 0600); err != nil {
 		t.Fatal(err)
 	}

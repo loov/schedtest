@@ -15,17 +15,23 @@ type input struct {
 	data []byte
 }
 
+// InputFile reports whether schedgen should read in as one file. An
+// overlay can supply a Go file that does not exist on disk.
+func InputFile(in string) bool {
+	info, err := os.Stat(in)
+	if err != nil {
+		return os.IsNotExist(err) && strings.HasSuffix(in, ".go")
+	}
+	return !info.IsDir()
+}
+
 // load uses Go's build constraints to select files and excludes stale
 // generated declarations during regeneration.
 func load(build gosource.Build, in, out string, tests bool) ([]input, string, error) {
 	if tests && !strings.HasSuffix(out, "_test.go") {
 		return nil, "", fmt.Errorf("schedgen: -tests requires a _test.go output")
 	}
-	info, err := os.Stat(in)
-	if err != nil {
-		return nil, "", err
-	}
-	if !info.IsDir() {
+	if InputFile(in) {
 		// Resolve imports in the file's module, not the working directory's.
 		data, err := build.ReadFile(in)
 		return []input{{in, data}}, filepath.Dir(in), err

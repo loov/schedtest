@@ -43,7 +43,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if *out == "" && !*explain {
 		dir := *in
-		if info, err := os.Stat(dir); err == nil && !info.IsDir() {
+		if compiler.InputFile(dir) {
 			dir = filepath.Dir(dir)
 		}
 		*out = filepath.Join(dir, compiler.DefaultOutput)
