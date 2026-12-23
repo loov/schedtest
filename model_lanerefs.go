@@ -52,6 +52,7 @@ type laneRefs struct {
 	// them, so a change pins these lanes.
 	tied        []laneWord
 	cells       []laneCell
+	cellPages   [][]laneCell // cells grouped by page for the symmetry check
 	slots       [][]laneCell // by lane, with addresses relative to its columns
 	setupTimers []timer
 	// ownIndex marks the registers of each function that hold the index of the

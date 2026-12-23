@@ -109,6 +109,16 @@ func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneC
 	if l.renamings == nil {
 		l.renamings = map[string]*renaming{}
 		l.findPartners()
+		// The cells are in address order. Group them here once for all
+		// permutations so a check can skip unchanged pages in one step.
+		for cells := l.cells; len(cells) > 0; {
+			end := 1
+			for end < len(cells) && cells[end].addr>>pageShift == cells[0].addr>>pageShift {
+				end++
+			}
+			l.cellPages = append(l.cellPages, cells[:end:end])
+			cells = cells[end:]
+		}
 	}
 	return k
 }
@@ -772,24 +782,26 @@ func (l *lanes) newRenaming(to []int) *renaming {
 				ok = ok && (s.load(w.addr) == w.initial || fixes(to, l.names[w.addr]))
 			}
 		}
-		for _, c := range l.cells {
-			if !touched[c.addr>>pageShift] {
+		for _, cells := range l.cellPages {
+			if !touched[cells[0].addr>>pageShift] {
 				continue
 			}
-			x := s.load(c.addr)
-			if _, found := l.partner(c.addr, to); found || x == c.initial || l.place[c.addr] != 0 {
-				continue
+			for _, c := range cells {
+				x := s.load(c.addr)
+				if _, found := l.partner(c.addr, to); found || x == c.initial || l.place[c.addr] != 0 {
+					continue
+				}
+				if b, isBacking := c.typ.(*backing); isBacking && b.kind == mapStorage {
+					y, sure := s.renameMap(b, c.initial, x, to, g)
+					ok = ok && sure
+					set(c.addr, y)
+					continue
+				}
+				// The code can have replaced the entry of a certain position or that
+				// of a certain lane.
+				ok = ok && fixes(to, c.lanes)
+				set(c.addr, g.word(c.kind, c.typ, x))
 			}
-			if b, isBacking := c.typ.(*backing); isBacking && b.kind == mapStorage {
-				y, sure := s.renameMap(b, c.initial, x, to, g)
-				ok = ok && sure
-				set(c.addr, y)
-				continue
-			}
-			// The code can have replaced the entry of a certain position or that
-			// of a certain lane.
-			ok = ok && fixes(to, c.lanes)
-			set(c.addr, g.word(c.kind, c.typ, x))
 		}
 		for _, obj := range s.objects {
 			if b, isBacking := obj.elem.(*backing); isBacking {
