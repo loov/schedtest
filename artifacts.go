@@ -43,7 +43,8 @@ func actorName(id int) string {
 // CausalChain returns the selected step and its recorded dependencies
 // in schedule order. Step numbers start at one.
 func (f *Failure) CausalChain(step int) []Event {
-	if step < 1 || step > len(f.Events) {
+	events := f.events()
+	if step < 1 || step > len(events) {
 		return nil
 	}
 	included := make([]bool, step+1)
@@ -53,7 +54,7 @@ func (f *Failure) CausalChain(step int) []Event {
 		if !included[n] {
 			continue
 		}
-		e := f.Events[n-1]
+		e := events[n-1]
 		chain = append(chain, e)
 		for _, p := range e.Causes {
 			if p > 0 && p < n {

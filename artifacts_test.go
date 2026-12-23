@@ -297,3 +297,10 @@ func TestScenarioRegressionBuiltins(t *testing.T) {
 		}
 	}
 }
+
+func TestCausalChainWithoutSite(t *testing.T) {
+	f := Failure{Path: []Choice{{Actor: 2}, {Actor: 3}}}
+	if chain := f.CausalChain(2); len(chain) != 1 || chain[0].Choice.Actor != 3 {
+		t.Fatal(chain)
+	}
+}
