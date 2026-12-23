@@ -42,8 +42,8 @@ var (
 	replayFlag   = regexp.MustCompile(`-schedtest\.replay=(\S+)`)
 )
 
-// markdownFiles finds repository Markdown files outside hidden directories and
-// test fixtures.
+// markdownFiles finds repository Markdown files outside hidden directories,
+// test fixtures and vendored dependencies.
 func markdownFiles(t *testing.T) []string {
 	t.Helper()
 	var files []string
@@ -51,7 +51,7 @@ func markdownFiles(t *testing.T) []string {
 		if err != nil {
 			return err
 		}
-		if d.IsDir() && (strings.HasPrefix(d.Name(), ".") && path != "." || d.Name() == "testdata") {
+		if d.IsDir() && (strings.HasPrefix(d.Name(), ".") && path != "." || d.Name() == "testdata" || d.Name() == "vendor") {
 			return filepath.SkipDir
 		}
 		if !d.IsDir() && strings.HasSuffix(path, ".md") {
@@ -63,6 +63,21 @@ func markdownFiles(t *testing.T) []string {
 		t.Fatal(err)
 	}
 	return files
+}
+
+func TestMarkdownFiles(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, dir := range []string{"docs", "vendor/example.com/pkg", "testdata", ".git"} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "README.md"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if files := markdownFiles(t); !slices.Equal(files, []string{filepath.Join("docs", "README.md")}) {
+		t.Fatal(files)
+	}
 }
 
 // prose returns the paragraphs outside fenced code blocks. Each paragraph
