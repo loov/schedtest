@@ -9,9 +9,9 @@ import (
 )
 
 // Run is cmd.Run for a cmd from exec.CommandContext. When the context ends,
-// it stops the processes that cmd started as well. Run replaces cmd.Cancel
-// and, on Unix, cmd.SysProcAttr and a cmd.Stdout or cmd.Stderr that is a
-// terminal.
+// it stops the processes that cmd started as well. Run replaces cmd.Cancel.
+// On Unix it replaces cmd.SysProcAttr and a cmd.Stdout or cmd.Stderr that
+// is a terminal. On Windows it copies cmd.SysProcAttr to start suspended.
 //
 // Unix has a process group for them, which gets an interrupt and, after
 // cmd.WaitDelay, a kill. Processes that outlive a cmd that ends by itself
