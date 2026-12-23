@@ -137,7 +137,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		bound[cond] = l
 	}
 	p.fieldUses(st, func(v *types.Var, u fieldUse) {
-		if types.Unalias(v.Type()).String() != "sync.Cond" {
+		if syncType(v.Type()) != "sync.Cond" {
 			return
 		}
 		cond := v.Name()
@@ -172,7 +172,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 	})
 	copied := p.copies(st)
 	for f := range st.Fields() {
-		if types.Unalias(f.Type()).String() != "sync.Cond" {
+		if syncType(f.Type()) != "sync.Cond" {
 			continue
 		}
 		if bound[f.Name()].field != "" {
@@ -212,7 +212,7 @@ func (p *source) locker(st *types.Struct, x ast.Expr) (l locker, world ast.Expr)
 	v, _ := p.info.Uses[sel.Sel].(*types.Var)
 	for f := range st.Fields() {
 		if f == v {
-			typ := types.Unalias(v.Type()).String()
+			typ := syncType(v.Type())
 			l.rw = typ == "sync.RWMutex"
 			if l.rw || typ == "sync.Mutex" && !l.read {
 				l.field = v.Name()
