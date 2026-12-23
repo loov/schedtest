@@ -591,3 +591,32 @@ func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 		t.Error(err)
 	}
 }
+
+type nestedPrinter[T any] struct{ Value T }
+type nestedKey int
+type nestedValue int
+type nestedRead int
+
+var keyWrites, valueWrites, readOnly int
+
+func (nestedKey) String() string    { keyWrites++; return "" }
+func (*nestedValue) String() string { valueWrites++; return "" }
+func (nestedRead) String() string   { return fmt.Sprint(readOnly) }
+
+func TestGlobalNestedPrint(t *testing.T) {
+	type alias = nestedPrinter[[]map[nestedKey][1]*nestedValue]
+	printBox := func(x any) { _ = fmt.Sprint(x) }
+	printBox(&alias{Value: []map[nestedKey][1]*nestedValue{{1: {new(nestedValue)}}}})
+	printBox(struct{ X nestedRead }{})
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = keyWrites }) },
+		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = valueWrites }) },
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "unsupported mutable global") {
+			t.Errorf("want a nested writer, got %v", err)
+		}
+	}
+	if _, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = readOnly }) }); err != nil {
+		t.Error(err)
+	}
+}

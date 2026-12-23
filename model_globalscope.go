@@ -312,6 +312,38 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		contained bool
 	}
 	converted := map[conversion]bool{}
+	// Formatting a struct or container can invoke methods of its
+	// elements even when the value itself has no methods.
+	var record func(*ssa.Program, conversion)
+	record = func(prog *ssa.Program, c conversion) {
+		if converted[c] {
+			return
+		}
+		converted[c] = true
+		for sel := range types.NewMethodSet(c.t).Methods() {
+			if s.imports[sel.Obj().Pkg()] {
+				boxed = append(boxed, boxedMethod{prog, sel, c.stored, c.contained})
+			}
+		}
+		visit := func(t types.Type) { record(prog, conversion{t, c.stored, c.contained}) }
+		switch t := c.t.Underlying().(type) {
+		case *types.Pointer:
+			visit(t.Elem())
+		case *types.Array:
+			visit(t.Elem())
+		case *types.Slice:
+			visit(t.Elem())
+		case *types.Map:
+			visit(t.Key())
+			visit(t.Elem())
+		case *types.Struct:
+			for field := range t.Fields() {
+				if field.Exported() {
+					visit(field.Type())
+				}
+			}
+		}
+	}
 	named := 0
 	for next := 0; next < len(list); {
 		for ; next < len(list); next++ {
@@ -330,14 +362,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						} else {
 							c.stored = boxedGlobal(box)
 						}
-						if !converted[c] {
-							converted[c] = true
-							for sel := range types.NewMethodSet(c.t).Methods() {
-								if s.imports[sel.Obj().Pkg()] {
-									boxed = append(boxed, boxedMethod{box.Parent().Prog, sel, c.stored, c.contained})
-								}
-							}
-						}
+						record(box.Parent().Prog, c)
 					} else if x, ok := ins.(ssa.Value); ok && test {
 						if t, ok := x.Type().Underlying().(*types.Interface); ok {
 							for method := range t.Methods() {
