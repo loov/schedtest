@@ -461,13 +461,24 @@ func (b Build) goCommand(dir string, args ...string) ([]byte, error) {
 
 // goflags caches the result of GOFLAGS by the environment that selects it.
 // Like listed, it assumes that no go env -w runs while the process does.
-var goflags sync.Map // [2]string → []string
+var goflags sync.Map // flagEnvironment → []string
+
+// flagEnvironment includes the inputs to os.UserConfigDir. Storing
+// them directly avoids building the default GOENV path per source file.
+type flagEnvironment [7]string
+
+func flagEnv() flagEnvironment {
+	return flagEnvironment{
+		os.Getenv("GOFLAGS"), os.Getenv("GOENV"), os.Getenv("GOROOT"),
+		os.Getenv("HOME"), os.Getenv("XDG_CONFIG_HOME"), os.Getenv("AppData"), os.Getenv("home"),
+	}
+}
 
 // GOFLAGS returns the flags that the go command takes from the environment
 // or from go env -w. go list and go test apply them on their own, so only
 // a caller that acts on one of them needs this.
 func (b Build) GOFLAGS() ([]string, error) {
-	key := [2]string{os.Getenv("GOFLAGS"), os.Getenv("GOENV")}
+	key := flagEnv()
 	if flags, ok := goflags.Load(key); ok {
 		return flags.([]string), nil
 	}

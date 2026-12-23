@@ -493,3 +493,30 @@ func TestTemplateJSON(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// TestDefaultGOENV changes where go env looks for its settings without
+// changing GOENV or GOFLAGS.
+func TestDefaultGOENV(t *testing.T) {
+	t.Setenv("GOENV", "")
+	t.Setenv("GOFLAGS", "")
+	for _, tag := range []string{"first", "second"} {
+		home := t.TempDir()
+		for _, key := range []string{"HOME", "XDG_CONFIG_HOME", "AppData", "home"} {
+			t.Setenv(key, home)
+		}
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Join(dir, "go"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		want := "-tags=" + tag
+		if err := os.WriteFile(filepath.Join(dir, "go", "env"), []byte("GOFLAGS="+want+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := (Build{}).GOFLAGS(); err != nil || !slices.Equal(got, []string{want}) {
+			t.Errorf("got %q, %v, want %s", got, err, want)
+		}
+	}
+}
