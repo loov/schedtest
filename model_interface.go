@@ -30,7 +30,7 @@ func (a *analysis) table(t types.Type) int64 {
 // assertion alone needs no method bodies. Each round pairs new call sites
 // with every table and earlier sites with new tables only, so every pair
 // is checked once.
-func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string)) []string {
+func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string), replace func(*ssa.Function) (*ssa.Function, string)) []string {
 	var issues []string
 	var sites []ssa.CallInstruction
 	scanned, tables := 0, 0
@@ -58,7 +58,7 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 				from = 0
 			}
 			for j := from; j < tables; j++ {
-				if issue := a.resolve(root, site, j, visit); issue != "" {
+				if issue := a.resolve(root, site, j, visit, replace); issue != "" {
 					issues = append(issues, position(site)+": "+issue)
 				}
 			}
@@ -69,7 +69,7 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 
 // resolve binds the method a call site needs on one dispatch table and
 // visits its body.
-func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table int, visit func(*ssa.Function, []string)) string {
+func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table int, visit func(*ssa.Function, []string), replace func(*ssa.Function) (*ssa.Function, string)) string {
 	c := site.Common()
 	d := a.tables[table]
 	iface := c.Value.Type().Underlying().(*types.Interface)
@@ -77,7 +77,10 @@ func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table i
 		return ""
 	}
 	sel := types.NewMethodSet(d.typ).Lookup(c.Method.Pkg(), c.Method.Name())
-	target := root.Prog.MethodValue(sel)
+	target, issue := replace(root.Prog.MethodValue(sel))
+	if issue != "" {
+		return issue
+	}
 	// Only interface calls go through the wrapper. Direct calls to the
 	// same method stay intrinsics.
 	if impl := lockerMethod(target); impl != nil {
