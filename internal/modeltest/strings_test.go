@@ -25,7 +25,10 @@ func TestStrings(t *testing.T) {
 			if p := strings.SplitN("åäö", "", 2); len(p) != 2 || p[1] != "äö" {
 				panic("split runes")
 			}
-			if p := strings.SplitN(strings.Repeat("x", 8192), ",", 10000); len(p) != 1 || len(p[0]) != 8192 {
+			if p := strings.SplitN("abc", ":", 3); cap(p) != 3 || p[:3][2] != "" {
+				panic("split spare capacity")
+			}
+			if p := strings.SplitN(strings.Repeat("x", 8192), ",", 10000); len(p) != 1 || len(p[0]) != 8192 || cap(p) != 8193 {
 				panic("split absent")
 			}
 			if strings.Replace(value, ",", "", 0) != value || strings.ReplaceAll(value, ",", "") != "abc" {

@@ -118,31 +118,37 @@ var stringFunctions = map[string]wordFunc{
 				break
 			}
 		}
-		return v.texts(parts)
+		return v.texts(parts, len(parts))
 	},
 }
 
 // splitText bounds both the result and the slice of string headers that
 // SplitN reserves up front. Keep the extra part so texts rejects overflow.
 func (v *Executor) splitText(s, sep string, n int) int64 {
+	// A positive limit reserves spare slots even if the separator is
+	// absent. Only the model needs to allocate them.
+	capacity := 0
+	if n > 0 && sep != "" {
+		capacity = min(n, len(s)+1)
+	}
 	if n < 0 || n > maxWords {
 		n = maxWords + 1
 	}
 	if n > 64 && sep != "" {
 		n = min(n, strings.Count(s, sep)+1)
 	}
-	return v.texts(strings.SplitN(s, sep, n))
+	parts := strings.SplitN(s, sep, n)
+	return v.texts(parts, max(len(parts), capacity))
 }
 
 // texts stores strings in a new []string. The callers stop past maxWords
 // strings, which allocate refuses.
-func (v *Executor) texts(parts []string) int64 {
-	n := int64(len(parts))
-	base := v.allocate(n, types.Typ[types.String])
+func (v *Executor) texts(parts []string, capacity int) int64 {
+	base := v.allocate(int64(capacity), types.Typ[types.String])
 	for i, s := range parts {
 		v.Store(base+int64(i), v.str(s))
 	}
-	return v.pack(base, n, n)
+	return v.pack(base, int64(len(parts)), int64(capacity))
 }
 
 func textPredicate(f func(string, string) bool) wordFunc {
