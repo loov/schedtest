@@ -128,6 +128,10 @@ func (m Model[S]) validate(limit int) error {
 	if m.Next == nil || m.Limit < 0 {
 		return fmt.Errorf("protocol: invalid model or state limit")
 	}
+	if len(m.Progress) > limit {
+		return fmt.Errorf("protocol: at most %d progress conditions", limit)
+	}
+	names := make(map[string]bool)
 	for i, p := range m.Progress {
 		if p.Name == "" || p.Then == nil {
 			return fmt.Errorf("protocol: invalid response %d", i)
@@ -137,24 +141,20 @@ func (m Model[S]) validate(limit int) error {
 		if p.Name == "deadlock" {
 			return fmt.Errorf("protocol: response %d uses the reserved name %q", i, p.Name)
 		}
-		for _, prev := range m.Progress[:i] {
-			if prev.Name == p.Name {
-				return fmt.Errorf("protocol: duplicate response %q", p.Name)
-			}
+		if names[p.Name] {
+			return fmt.Errorf("protocol: duplicate response %q", p.Name)
 		}
+		names[p.Name] = true
 	}
+	clear(names)
 	for i, g := range m.Cover {
 		if g.Name == "" || g.Holds == nil {
 			return fmt.Errorf("protocol: invalid coverage goal %d", i)
 		}
-		for _, prev := range m.Cover[:i] {
-			if prev.Name == g.Name {
-				return fmt.Errorf("protocol: duplicate coverage goal %q", g.Name)
-			}
+		if names[g.Name] {
+			return fmt.Errorf("protocol: duplicate coverage goal %q", g.Name)
 		}
-	}
-	if len(m.Progress) > limit {
-		return fmt.Errorf("protocol: at most %d progress conditions", limit)
+		names[g.Name] = true
 	}
 	return nil
 }
