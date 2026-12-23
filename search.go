@@ -347,6 +347,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		prior = r.hash()
 	}
 	used := 0
+	var key uint64
 	var idle []uint64
 	for {
 		choices := r.choices(x.scratch[:0])
@@ -357,7 +358,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			}
 		}
 		if x.route == nil && x.opts.budgeted() {
-			choices = x.bounded(choices, used)
+			choices = x.bounded(choices, used, key)
 		}
 		if x.route != nil {
 			if x.depth == len(x.route) {
@@ -393,6 +394,9 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		d := &x.path[x.depth]
 		c := d.selected()
+		if x.opts.Seed != 0 {
+			key = mixChoice(key, c)
+		}
 		if x.opts.PreemptionBound != nil && x.depth != 0 {
 			last := x.path[x.depth-1].selected().Actor
 			if c.Actor != last && preemptible(choices, last) {

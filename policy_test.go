@@ -351,3 +351,11 @@ func TestSeedOrdersDepth(t *testing.T) {
 		}
 	}
 }
+
+func TestSeedSingleChoice(t *testing.T) {
+	o := Options{Seed: 17, Coverage: true}
+	choices := []alternative{{choice: Choice{Actor: 3}, count: 1}}
+	if n := testing.AllocsPerRun(25, func() { o.order(choices, 42, nil) }); n != 0 {
+		t.Errorf("allocated %.0f times with only one choice", n)
+	}
+}

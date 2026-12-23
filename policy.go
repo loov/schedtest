@@ -67,6 +67,9 @@ func (o Options) variants(choices []alternative) []alternative {
 // order shuffles choices by seed and the path key, then gives less visited
 // choices priority.
 func (o Options) order(choices []alternative, key uint64, hits map[Choice]int) {
+	if len(choices) < 2 {
+		return
+	}
 	if o.Seed != 0 {
 		rng := rand.New(rand.NewPCG(uint64(o.Seed), key))
 		rng.Shuffle(len(choices), func(i, j int) { choices[i], choices[j] = choices[j], choices[i] })
@@ -78,7 +81,7 @@ func (o Options) order(choices []alternative, key uint64, hits map[Choice]int) {
 
 // bounded removes switches beyond the bound and preserves the earlier choice
 // order during replay.
-func (x *explorer) bounded(choices []alternative, used int) []alternative {
+func (x *explorer) bounded(choices []alternative, used int, key uint64) []alternative {
 	if x.depth != 0 && x.opts.PreemptionBound != nil && used == *x.opts.PreemptionBound {
 		last := x.path[x.depth-1].selected().Actor
 		if preemptible(choices, last) && len(choices) > 1 {
@@ -94,15 +97,6 @@ func (x *explorer) bounded(choices []alternative, used int) []alternative {
 		if len(prior) == len(choices) && !slices.ContainsFunc(prior, func(a alternative) bool { return !slices.Contains(choices, a) }) {
 			copy(choices, prior)
 			return choices
-		}
-	}
-	// Refolding the path costs O(depth) per step, small next to running
-	// the goroutines. Carry the key in explorer if deep native paths
-	// show it in profiles.
-	var key uint64
-	if x.opts.Seed != 0 {
-		for _, d := range x.path[:x.depth] {
-			key = mixChoice(key, d.selected())
 		}
 	}
 	x.opts.order(choices, key, x.hits)
