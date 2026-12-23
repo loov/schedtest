@@ -381,7 +381,7 @@ func withoutStack(err error) string {
 // and matches as a failure of the code under test.
 func (f *Failure) Matches(err error) bool {
 	other, ok := find[*Failure](err)
-	return ok && other.Cause != nil && modelFailure(f.Cause) &&
+	return ok && modelFailure(other.Cause) && modelFailure(f.Cause) &&
 		failureSignature(f.Cause) == failureSignature(other.Cause)
 }
 
