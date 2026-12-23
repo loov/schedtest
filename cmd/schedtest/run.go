@@ -299,7 +299,7 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 	return result
 }
 
-// fresh reports an error unless path is empty or names no file yet.
+// fresh accepts an empty path or a new file in an existing directory.
 func fresh(path, flagName string) error {
 	if path == "" {
 		return nil
@@ -309,7 +309,15 @@ func fresh(path, flagName string) error {
 	case err == nil:
 		return fmt.Errorf("%s exists; choose a new path with %s", path, flagName)
 	case errors.Is(err, fs.ErrNotExist):
-		return nil
+		dir, file := filepath.Split(path)
+		if file == "" {
+			return fmt.Errorf("%s needs a file name", flagName)
+		}
+		if dir == "" {
+			return nil
+		}
+		_, err = os.Stat(dir)
+		return err
 	default:
 		return err
 	}

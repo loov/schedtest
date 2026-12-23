@@ -182,3 +182,15 @@ func TestA(t *testing.T){
 		t.Fatal(got)
 	}
 }
+
+func TestMissingOutputDirectory(t *testing.T) {
+	t.Chdir(t.TempDir())
+	for _, c := range []config{
+		{cpu: "missing/cpu.out"},
+		{cpu: "cpu.out", out: "missing/failure.json"},
+	} {
+		if err := checkRun("profile", ".", c, nil); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+}
