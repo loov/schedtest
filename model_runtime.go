@@ -112,11 +112,16 @@ func sliceError(low, high, most indexBound, limit int64, what string, three bool
 // element of an import path, except in type arguments, and spells out the
 // predeclared aliases.
 func typeName(t types.Type) string {
-	return writeType(t, (*types.Package).Name)
+	return writeType(t, false)
 }
 
-func writeType(t types.Type, qualify func(*types.Package) string) string {
-	name := func(t types.Type) string { return writeType(t, qualify) }
+// Type arguments use the compiler's LinkString, even in a printed type.
+func writeType(t types.Type, link bool) string {
+	qualify := (*types.Package).Name
+	if link {
+		qualify = linkPrefix
+	}
+	name := func(t types.Type) string { return writeType(t, link) }
 	list := func(n int, at func(int) string, sep string) string {
 		parts := make([]string, n)
 		for i := range parts {
@@ -168,8 +173,14 @@ func writeType(t types.Type, qualify func(*types.Package) string) string {
 	case *types.Struct:
 		return body("struct", t.NumFields(), func(i int) string {
 			f, text := t.Field(i), ""
-			if !f.Embedded() {
+			switch {
+			case !f.Embedded():
 				text = f.Name() + " "
+			case link && !implicitFieldName(f):
+				text = f.Name() + " = "
+			}
+			if link && text != "" && !f.Exported() && f.Pkg() != nil {
+				text = qualify(f.Pkg()) + "." + text
 			}
 			text += name(f.Type())
 			if tag := t.Tag(i); tag != "" {
@@ -195,6 +206,38 @@ func writeType(t types.Type, qualify func(*types.Package) string) string {
 	return t.String()
 }
 
+// Only suppress an embedded field name if the type already identifies it.
+// An alias may rename a field without changing its type.
+func implicitFieldName(f *types.Var) bool {
+	t := types.Unalias(f.Type())
+	if ptr, ok := t.(*types.Pointer); ok {
+		t = types.Unalias(ptr.Elem())
+	}
+	n, ok := t.(*types.Named)
+	return ok && n.TypeArgs().Len() == 0 && n.Obj().Id() == f.Id()
+}
+
+// The compiler escapes package paths in type arguments like objabi.PathToPrefix.
+func linkPrefix(pkg *types.Package) string {
+	path := pkg.Path()
+	last := strings.LastIndexByte(path, '/')
+	var b strings.Builder
+	start := 0
+	for i := 0; i < len(path); i++ {
+		c := path[i]
+		if c <= ' ' || c >= 0x7f || c == '"' || c == '%' || c == '.' && i > last {
+			b.WriteString(path[start:i])
+			fmt.Fprintf(&b, "%%%02x", c)
+			start = i + 1
+		}
+	}
+	if start == 0 {
+		return path
+	}
+	b.WriteString(path[start:])
+	return b.String()
+}
+
 // runtimeIdentifier returns the unqualified identifier stored in the
 // runtime's type descriptor. Generic arguments use full package paths.
 func runtimeIdentifier(t *types.Named) string {
@@ -202,7 +245,7 @@ func runtimeIdentifier(t *types.Named) string {
 	if args := t.TypeArgs(); args.Len() > 0 {
 		names := make([]string, args.Len())
 		for i := range names {
-			names[i] = writeType(args.At(i), (*types.Package).Path)
+			names[i] = writeType(args.At(i), true)
 		}
 		name += "[" + strings.Join(names, ",") + "]"
 	}

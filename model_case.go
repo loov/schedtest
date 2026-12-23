@@ -36,6 +36,9 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 		if special(ptr.Elem()) == "github.com/loov/schedtest.History" {
 			panic("use CompileLinear with History")
 		}
+		if input.Kind() != reflect.Pointer {
+			panic("case input must be a pointer")
+		}
 		if input.IsNil() {
 			panic("nil case input")
 		}
@@ -44,6 +47,10 @@ func (v *Executor) input(t types.Type, input reflect.Value) int64 {
 	}
 	if !input.IsValid() {
 		panic("missing case input")
+	}
+	// A source overlay can change the fields or widths of the input.
+	if !v.sameType(t, input.Type()) {
+		panic(limitation(fmt.Sprintf("case input %s does not match the layout of %s", input.Type(), t)))
 	}
 	n := width(t)
 	addr := v.allocate(n, t)
