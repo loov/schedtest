@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"weak"
 
 	"golang.org/x/tools/go/ssa"
 
@@ -701,4 +702,27 @@ func TestLaneSharedSpans(t *testing.T) {
 	if !slices.Equal(p.values[e.shared], want) {
 		t.Fatal(p.values[e.shared])
 	}
+}
+
+// TestRenamingLifetime uses the image embedded in a checker, as a choice
+// with several variants does. A cached renaming must let the checker go.
+func TestRenamingLifetime(t *testing.T) {
+	p := &program{reference: true}
+	p.copies = []*image{{program: p}}
+	l := &lanes{n: 2, laneRefs: laneRefs{slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2)}}
+	r := l.newRenaming([]int{1, 0})
+	use := func() weak.Pointer[laneChecker] {
+		k := new(laneChecker)
+		k.images[1] = image{program: p, actors: make([]thread, 2)}
+		if _, ok := r.apply(&k.images[1], &k.steps[0]); !ok {
+			t.Fatal("rename failed")
+		}
+		return weak.Make(k)
+	}
+	k := use()
+	runtime.GC()
+	if k.Value() != nil {
+		t.Error("cached renaming kept the checker alive")
+	}
+	runtime.KeepAlive(r)
 }

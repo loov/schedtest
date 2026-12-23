@@ -487,7 +487,6 @@ func (s *image) renamed(n *image, l *lanes, to []int) (*image, bool) {
 
 func (l *lanes) newRenaming(to []int) *renaming {
 	r := &renaming{frames: map[laneStack]renamedThread{}}
-	var s *image // the argument of apply
 	ok := true
 	address := func(addr, size int64) int64 {
 		if addr > actorRef {
@@ -577,13 +576,13 @@ func (l *lanes) newRenaming(to []int) *renaming {
 		switch at := x + step.at; {
 		case x <= 0: // no struct or pointer yet
 		case step.in == inStruct:
-			words := slices.Clone(s.values[x])
+			words := slices.Clone(g.values[x])
 			words[step.at] = follow(words[step.at], w)
-			return s.pack(words...)
+			return g.pack(words...)
 		case at >= stackBase:
 			// The locals of the frame follow below.
-		case at >= s.fixedEnd: // address renames setup words
-			behindWords = append(behindWords, cell{at, follow(s.load(at), w)})
+		case at >= g.fixedEnd: // address renames setup words
+			behindWords = append(behindWords, cell{at, follow(g.load(at), w)})
 		}
 		return x
 	}
@@ -646,9 +645,11 @@ func (l *lanes) newRenaming(to []int) *renaming {
 		}
 	}
 	var touched []bool
-	r.apply = func(from, n *image) (*image, bool) {
-		s, ok, behindWords = from, true, behindWords[:0]
+	r.apply = func(s, n *image) (*image, bool) {
+		ok, behindWords = true, behindWords[:0]
 		g.image, g.traceBuffers = s, &s.trace
+		// The source can be part of a checker that dies with this search.
+		defer func() { g.image, g.traceBuffers = nil, nil }()
 		// Words of a page that no step changed hold what setup left there,
 		// which is what the renamed state has in the place of each.
 		touched = s.touchedPages(touched)
