@@ -221,23 +221,25 @@ differ.
 - A hand-written machine or a generated plan has no workers that the search
   could swap. After a search with `Interchangeable` or `Canonical` passes, it
   walks part of the full graph and compares the states that have one key. The
-  walk may take 8 times as many steps as the search did, or 300 if that is
+  walk may take 8 times as many steps as the search did, or 1000 if that is
   more. Between 12,500 and 100,000 steps the factor falls to one. If a limit
-  ends this walk, `Complete` is false and `SymmetryDropped` says so.
+  ends this walk, `Complete` is false and `SymmetryDropped` says so. A wrong
+  declaration can still pass when few states show it, more often with many
+  actors, so run `Verify` on a small version of the machine.
 
 For a compiled program the test costs a small search the most, since it takes
 several steps for each one of the search. Searches of 70 to 1700 states took 3
-to 17 times as long, which was 6 to 170 milliseconds. For those with 50,000 states or more the
-share depends on how fast the search itself is. Most took 2 to 54 percent
-longer, or 0.05 to 0.5 seconds. Workers that only count in their own slots
-took 110 percent longer for 52,000 states and 74 percent for 91,000, which
-was 0.02 seconds.
+to 17 times as long, which was 6 to 170 milliseconds. For those with 50,000
+states or more the share depends on how fast the search itself is. Most took
+2 to 54 percent longer, or 0.05 to 0.5 seconds. Workers that only count in
+their own slots took 110 percent longer for 52,000 states and 74 percent for
+91,000, which was 0.02 seconds.
 
 For a hand-written machine count the steps, since `Resume` can be slow. With 8
 actors a search of 990 steps called `Resume` 8,916 times with the test, and one
 of 930,240 steps called it 1,860,486 times. With `Interchangeable` half of the
-steps of the walk go to swaps of two actors, within the same total. The test
-also keeps states, which took the larger search from 34 to 136 MB.
+steps of the walk go to swaps of two actors, or 1000 for each swap if that is
+more. The test also keeps states, which took the larger search from 34 to 136 MB.
 
 Run `Symmetry` with `Verify` on small inputs first. Verification
 replays adjacent swaps on the full graph and uses those swaps to
