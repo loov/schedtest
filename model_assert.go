@@ -68,7 +68,7 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	}
 	checkOperands(values)
 	if strings.HasSuffix(name, "f") {
-		return fmt.Sprintf(v.text[v.eval(args[1])], values...)
+		return checkedSprintf(v.text[v.eval(args[1])], values)
 	}
 	return strings.TrimSuffix(fmt.Sprintln(values...), "\n")
 }
