@@ -55,8 +55,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if *explain {
 		report, err := opts.Explain(*in, *out)
-		fmt.Fprint(stdout, report)
-		if err != nil {
+		_, writeErr := fmt.Fprint(stdout, report)
+		if err := errors.Join(err, writeErr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return 1
 		}

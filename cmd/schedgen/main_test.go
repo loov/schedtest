@@ -141,6 +141,9 @@ func TestRun(t *testing.T) {
 			t.Errorf("%q: status %d\nstdout: %s\nstderr: %s", tc.args, code, &stdout, &stderr)
 		}
 	}
+	if code := run([]string{"-explain"}, brokenWriter{}, io.Discard); code != 1 {
+		t.Errorf("explanation write failure returned %d", code)
+	}
 	if _, err := os.Stat(compiler.DefaultOutput); !os.IsNotExist(err) {
 		t.Fatal("-explain wrote a file", err)
 	}
@@ -194,3 +197,7 @@ func TestInstalledBuildSettings(t *testing.T) {
 		}
 	}
 }
+
+type brokenWriter struct{}
+
+func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
