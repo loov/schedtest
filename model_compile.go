@@ -66,7 +66,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 		}
 		source = filepath.Join(meta.Dir, filepath.Base(source))
 	}
-	name := fn.Name()[strings.LastIndexByte(fn.Name(), '.')+1:]
+	name := functionName(fn.Name())
 	if len(cfg.Overlay) > 0 {
 		// Overrides can affect imported packages and linked blocks.
 		cfg.Interpret = true
@@ -77,7 +77,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 	}
 	root := pkg.Func(name)
 	if root != nil {
-		// A function named like a literal, such as func1, is not it.
+		// A source overlay can move or replace a declaration.
 		if pos := pkg.Prog.Fset.Position(root.Pos()); pos.Filename != source || pos.Line != line {
 			root = nil
 		}

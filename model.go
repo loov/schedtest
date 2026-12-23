@@ -75,13 +75,18 @@ func Replacement(fn any) string {
 		panic("schedtest: expected a replacement function")
 	}
 	full := runtime.FuncForPC(v.Pointer()).Name()
-	// The runtime escapes dots in the last element of an import path, so
-	// a package-level function has one dot there: pkg.name. Closures,
-	// methods and instances such as pkg.f.func1 and pkg.f[...] have more.
-	_, name, _ := strings.Cut(full[strings.LastIndexByte(full, '/')+1:], ".")
+	name := functionName(full)
 	if strings.Contains(name, ".") {
 		panic("schedtest: replacement must be a package-level function, not " + full)
 	}
+	return name
+}
+
+// functionName removes the package path from a runtime symbol. The
+// runtime escapes dots in the last path element. Keep the enclosing
+// function on literals so pkg.init.func1 cannot match a top-level func1.
+func functionName(full string) string {
+	_, name, _ := strings.Cut(full[strings.LastIndexByte(full, '/')+1:], ".")
 	return name
 }
 
