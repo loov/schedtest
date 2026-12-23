@@ -5,6 +5,8 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
+	"maps"
+	"slices"
 )
 
 // firstUnlock locates the release to report for any ensures of this body.
@@ -33,10 +35,12 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	}
 	if c.guarded == nil {
 		c.guarded = c.guardedFields()
+		c.views = fieldViews{}.with(c.info)
 	}
-	read := c.guardedRead(t.checked, t)
+	views := c.views.with(t.info)
+	read := c.guardedRead(t.checked, t, views)
 	for _, state := range t.states {
-		if x := c.guardedRead(state.recv, t); x != nil && (read == nil || x.Pos() < read.Pos()) {
+		if x := c.guardedRead(state.recv, t, views); x != nil && (read == nil || x.Pos() < read.Pos()) {
 			read = x
 		}
 	}
@@ -51,7 +55,7 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 }
 
 // guardedRead finds a read of a field that a lock guards in x.
-func (c *Rewriter) guardedRead(x ast.Expr, t *typed) ast.Expr {
+func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr {
 	info := t.info
 	var read ast.Expr
 	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
@@ -86,7 +90,7 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed) ast.Expr {
 			}
 		}
 		for _, path := range readPaths(info, sel) {
-			if c.guarded.overlaps(path) {
+			if c.guarded.overlaps(path, views) {
 				read = sel
 				return false
 			}
@@ -117,19 +121,85 @@ func (w fieldWrites) add(path []*types.Var) {
 	}
 }
 
-// A read overlaps a write if either path contains the other.
-func (w fieldWrites) overlaps(path []*types.Var) bool {
-	for _, field := range path {
-		next, ok := w[field]
-		if !ok {
-			return false
-		}
-		if next == nil {
+// A read overlaps a write if either path contains the other. The
+// writer can use another view of the same memory at any depth.
+func (w fieldWrites) overlaps(path []*types.Var, views fieldViews) bool {
+	if len(path) == 0 || w == nil {
+		return true
+	}
+	for _, field := range views.group(path[0]) {
+		if next, ok := w[field]; ok && next.overlaps(path[1:], views) {
 			return true
 		}
-		w = next
 	}
-	return true
+	return false
+}
+
+// A conversion between pointers to distinct structs keeps the storage
+// but changes the field objects. Group corresponding fields by index
+// only for types connected by an actual conversion.
+type fieldViews map[*types.Var][]*types.Var
+
+func (v fieldViews) group(field *types.Var) []*types.Var {
+	if fields := v[field]; fields != nil {
+		return fields
+	}
+	return []*types.Var{field}
+}
+
+// A conversion in an ensures belongs only to that expression.
+func (v fieldViews) with(info *types.Info) fieldViews {
+	var local bool
+	for x, tv := range info.Types {
+		call, ok := x.(*ast.CallExpr)
+		if !ok || !info.Types[call.Fun].IsType() || len(call.Args) != 1 {
+			continue
+		}
+		to, ok := tv.Type.Underlying().(*types.Pointer)
+		if !ok {
+			continue
+		}
+		if from, ok := info.TypeOf(call.Args[0]).Underlying().(*types.Pointer); ok {
+			if !local {
+				v, local = maps.Clone(v), true
+			}
+			v.link(from.Elem(), to.Elem())
+		}
+	}
+	return v
+}
+
+// elementType covers arrays, slices, maps and pointers.
+type elementType interface{ Elem() types.Type }
+
+func (v fieldViews) link(a, b types.Type) {
+	// Two instances of one named type already share field origins.
+	// Their elements can lead back to the same pair of instances.
+	if n, ok := types.Unalias(a).(*types.Named); ok {
+		if m, ok := types.Unalias(b).(*types.Named); ok && n.Origin() == m.Origin() {
+			return
+		}
+	}
+	if a == b || !types.IdenticalIgnoreTags(a.Underlying(), b.Underlying()) {
+		return
+	}
+	switch x := a.Underlying().(type) {
+	case elementType:
+		v.link(x.Elem(), b.Underlying().(elementType).Elem())
+	case *types.Struct:
+		y := b.Underlying().(*types.Struct)
+		for i := range x.NumFields() {
+			left, right := x.Field(i).Origin(), y.Field(i).Origin()
+			if left == right || slices.Contains(v[left], right) {
+				continue
+			}
+			fields := slices.Concat(v.group(left), v.group(right))
+			for _, field := range fields {
+				v[field] = fields
+			}
+			v.link(x.Field(i).Type(), y.Field(i).Type())
+		}
+	}
 }
 
 // guardedFields finds the fields that a lock guards: fields that some
@@ -175,7 +245,7 @@ func (c *Rewriter) guardedFields() fieldWrites {
 	}
 	elements := func(x ast.Expr) {
 		if t := c.info.TypeOf(x); t != nil {
-			if u, ok := t.Underlying().(interface{ Elem() types.Type }); ok {
+			if u, ok := t.Underlying().(elementType); ok {
 				whole(u.Elem())
 			} else {
 				whole(t) // storage followed &x back to x

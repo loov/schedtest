@@ -325,6 +325,7 @@ func (l *house) change()          { l.n++ }
 `
 		nested  = "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();"
 		unlock  = ";x.mu.Unlock()}\n"
+		views   = "type box struct{mu *sync.Mutex; n,m int};type view struct{mu *sync.Mutex; n,m int}\n"
 		whole   = "type box struct{mu *sync.Mutex; n int}\n//schedtest:ensures x.n>0\nfunc(x *box) f(){x.mu.Lock();"
 		release = "() { l.mu.Lock(); l.mu.Unlock() }\n"
 		keep    = "//schedtest:ensures l.n > 0\nfunc (l *list) f"
@@ -381,6 +382,18 @@ func (l *house) change()          { l.n++ }
 		{"map clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear(x.a);x.mu.Unlock()}\n", after},
 		{"map delete", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){(delete)(x.a,0);x.mu.Unlock()}\n", after},
 		{"shadow clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear:=func(map[int]int){};clear(x.a);x.mu.Unlock()}\n", ""},
+		{"pointer conversion", views + "//schedtest:ensures x.n>0\nfunc(x *box) f(){x.mu.Lock();(*view)(x).n++;x.mu.Unlock()}\n", after},
+		{"pointer conversion alias", views + "type alias = view;func change(v *alias){v.n++}\n//schedtest:ensures x.n>0\nfunc(x *box) f(){x.mu.Lock();p:=(*alias)(x);func(){for range 2{change(p)}}();x.mu.Unlock()}\n", after},
+		{"pointer conversion chain", views + "type next struct{mu *sync.Mutex; n,m int}\n//schedtest:ensures x.n>0\nfunc(x *box) f(){x.mu.Lock();(*next)((*view)(x)).n++;x.mu.Unlock()}\n", after},
+		{"pointer conversion nested", "type box struct{mu sync.Mutex; s struct{n int}};type view struct{mu sync.Mutex; s struct{n int}}\n//schedtest:ensures x.s.n>0\nfunc(x *box) f(){x.mu.Lock();(*view)(x).s.n++;x.mu.Unlock()}\n", after},
+		{"pointer conversion generic", "type box[T any] struct{mu sync.Mutex; n T};type view[T any] struct{mu sync.Mutex; n T}\n//schedtest:ensures x.n>0\nfunc f(x *box[int]){x.mu.Lock();(*view[int])(x).n++;x.mu.Unlock()}\n", after},
+		{"pointer conversion read", views + "//schedtest:ensures (*view)(x).n>0\nfunc(x *box) f(){x.mu.Lock();x.n++;x.mu.Unlock()}\n", after},
+		{"pointer conversion in separate contract", views + "//schedtest:ensures old((*view)(x).n)>0\nfunc(x *box) g(){x.mu.Unlock()}\n//schedtest:ensures x.n>0\nfunc(x *box) f(v *view){x.mu.Lock();v.n++;x.mu.Unlock()}\n", ""},
+		{"pointer conversion slice", "type box struct{mu sync.Mutex; s []struct{n int}};type view struct{mu sync.Mutex; s []struct{n int}}\n//schedtest:ensures x.s[0].n>0\nfunc(x *box) f(){x.mu.Lock();(*view)(x).s[0].n++;x.mu.Unlock()}\n", after},
+		{"recursive pointer conversion", "type chain[T any] []chain[T]\n//schedtest:ensures len(*(*chain[int])(x))>=0\nfunc f(x *chain[int],m *sync.Mutex){m.Unlock()}\n", ""},
+		{"pointer conversion sibling", views + "//schedtest:ensures x.m>0\nfunc(x *box) f(){x.mu.Lock();(*view)(x).n++;x.mu.Unlock()}\n", ""},
+		{"unrelated view", views + "//schedtest:ensures x.n>0\nfunc(x *box) f(v *view){x.mu.Lock();v.n++;x.mu.Unlock()}\n", ""},
+		{"value conversion", views + "//schedtest:ensures x.n>0\nfunc(x *box) f(){x.mu.Lock();v:=view(*x);v.n++;x.mu.Unlock()}\n", ""},
 		{"whole receiver", whole + "*x=box{x.mu,1};x.mu.Unlock()}\n", after},
 		{"whole alias", whole + "p:=x;func(){for range 2{*p=box{x.mu,1}}}();x.mu.Unlock()}\n", after},
 		{"whole helper", "func write[T any](p *T,v T){*p=v}\n" + whole + "write(x,box{x.mu,1});x.mu.Unlock()}\n", after},

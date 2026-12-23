@@ -127,9 +127,10 @@ type Rewriter struct {
 	values map[token.Pos][]ast.Expr    // assignments and callback arguments throughout the package
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded fieldWrites
-	count   int // generated functions so far, for unique names
-	olds    int // values of old in ensures so far, for unique names
-	scopes  int // expressions checked so far, for unique positions
+	views   fieldViews // fields sharing storage through pointer conversions
+	count   int        // generated functions so far, for unique names
+	olds    int        // values of old in ensures so far, for unique names
+	scopes  int        // expressions checked so far, for unique positions
 	// snapshots holds the variables that snapshots declare, see snapshot.
 	snapshots map[types.Object]bool
 	stubbed   map[string]bool // stubs already added to a file
