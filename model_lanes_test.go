@@ -326,6 +326,12 @@ func TestLaneCheckerFault(t *testing.T) {
 	clock := func(n *image) { n.actors[2].wake++ }
 	checks := map[string]func(){
 		"checkOffers": func() { k.checkOffers(s) },
+		// Without a key only a Group skips the other two tests.
+		"arrived": func() {
+			k.group = true
+			k.arrived(nil, 0, false, func() *image { return s })
+			k.group = false
+		},
 		"choice": func() {
 			c := Choice{Actor: 0}
 			if !k.step(&k.next, s, c) {
@@ -347,6 +353,7 @@ func TestLaneCheckerFault(t *testing.T) {
 		want  string
 	}{
 		{"checkOffers", offer, "the choices of actor 0 depend on"},
+		{"arrived", offer, "the choices of actor 0 depend on"},
 		{"choice", offer, "actor 0 has 2 choices, but 3 as actor 1"},
 		{"clock", clock, "the clock depends on"},
 	} {
