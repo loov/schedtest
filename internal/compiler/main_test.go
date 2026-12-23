@@ -549,6 +549,9 @@ package demo
 type duoState struct{ A0 []int }
 `,
 	})
+	if _, err := (Options{Tests: true}).Explain(dir, filepath.Join(dir, "plans.go")); err == nil || !strings.Contains(err.Error(), "requires a _test.go output") {
+		t.Fatal(err)
+	}
 	if report, err := (Options{Tests: true}).Explain(dir, ""); err != nil {
 		t.Fatal(err, report)
 	}
