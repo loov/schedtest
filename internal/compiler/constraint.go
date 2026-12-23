@@ -153,38 +153,22 @@ func (s *source) use(pos token.Pos) {
 // calls and of everything of this package that it names, and the constants
 // whose values the output holds.
 func (s *source) useCode(n ast.Node) {
-	s.fold(n)
-	s.useNames(n)
-}
-
-// useNames records the files of a declaration and of everything of this
-// package that it names. Generated code holds the values of constants, so
-// those of their operands count too.
-func (s *source) useNames(n ast.Node) {
 	s.use(n.Pos())
 	ast.Inspect(n, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		if !ok {
+		if id, ok := n.(*ast.Ident); ok {
+			if obj := s.info.Uses[id]; obj != nil && obj.Pkg() == s.pkg {
+				s.use(obj.Pos())
+			}
+		}
+		e, ok := n.(ast.Expr)
+		if !ok || s.info.Types[e].Value == nil {
 			return true
 		}
-		obj := s.info.Uses[id]
-		if obj == nil || obj.Pkg() != s.pkg {
-			if c, ok := obj.(*types.Const); ok {
-				s.useForeign(c)
-			}
-			return true
+		if _, ok := ast.Unparen(e).(*ast.BasicLit); !ok {
+			s.folded = append(s.folded, e)
+			s.useOperands(e)
 		}
-		s.use(obj.Pos())
-		if c, ok := obj.(*types.Const); ok && !s.constants[c] {
-			if s.constants == nil {
-				s.constants = map[*types.Const]bool{}
-			}
-			s.constants[c] = true
-			if decl := s.declaration(c); decl != nil {
-				s.useNames(decl)
-			}
-		}
-		return true
+		return false
 	})
 }
 
