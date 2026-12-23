@@ -186,20 +186,25 @@ func newLatency() schedtest.Plan[latencyState] {
 		}
 		return s
 	}
+	labels0 := make([]string, 3)
+	for i := range labels0 {
+		id := i + 0
+		labels0[i] = "request" + "[" + strconv.Itoa(id-0) + "]"
+	}
 	plan.Site = func(s latencyState, id int) string {
 		switch {
 		case id < 3:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:22", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:22", s.A0[id-0])
 			case 3:
-				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:20", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:20", s.A0[id-0])
 			case 4:
-				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:19", s.A0[id-0])
 			case 0:
-				return schedtest.Location("request"+"["+strconv.Itoa(id-0)+"]"+" indexed_sched_test.go:17", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:17", s.A0[id-0])
 			}
-			return "request" + "[" + strconv.Itoa(id-0) + "]"
+			return labels0[id-0]
 		default:
 			panic("invalid actor")
 		}
@@ -208,7 +213,7 @@ func newLatency() schedtest.Plan[latencyState] {
 		switch {
 		case id < 3:
 			if s.A0[id-0].PC == 0 {
-				return "request" + "[" + strconv.Itoa(id-0) + "]", 1
+				return labels0[id-0], 1
 			}
 			return s.A0[id-0].Offer()
 		default:

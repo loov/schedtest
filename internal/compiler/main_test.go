@@ -358,8 +358,8 @@ func TestMemberLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		`return "w" + "[" + strconv.Itoa(id-1) + "]", 1`,
-		`return "actor" + strconv.Itoa(id), 1`,
+		`return labels1[id-1], 1`,
+		`return labels3[id-3], 1`,
 		`label = "w" + "[" + strconv.Itoa(id-1) + "]"`,
 		`return "first"`,
 	} {

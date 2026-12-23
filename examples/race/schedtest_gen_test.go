@@ -169,18 +169,23 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 		}
 		return s
 	}
+	labels0 := make([]string, 4)
+	for i := range labels0 {
+		id := i + 0
+		labels0[i] = "handler" + "[" + strconv.Itoa(id-0) + "]"
+	}
 	plan.Site = func(s pageHitsState, id int) string {
 		switch {
 		case id < 4:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("handler"+"["+strconv.Itoa(id-0)+"]"+" race_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" race_sched_test.go:19", s.A0[id-0])
 			case 3:
-				return schedtest.Location("handler"+"["+strconv.Itoa(id-0)+"]"+" race_sched_test.go:18", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" race_sched_test.go:18", s.A0[id-0])
 			case 0:
-				return schedtest.Location("handler"+"["+strconv.Itoa(id-0)+"]"+" race_sched_test.go:16", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" race_sched_test.go:16", s.A0[id-0])
 			}
-			return "handler" + "[" + strconv.Itoa(id-0) + "]"
+			return labels0[id-0]
 		default:
 			panic("invalid actor")
 		}
@@ -189,7 +194,7 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 		switch {
 		case id < 4:
 			if s.A0[id-0].PC == 0 {
-				return "handler" + "[" + strconv.Itoa(id-0) + "]", 1
+				return labels0[id-0], 1
 			}
 			return s.A0[id-0].Offer()
 		default:

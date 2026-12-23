@@ -24,6 +24,12 @@ type group struct {
 	start, n int
 }
 
+// member names an actor from the table built by the plan. A replaying
+// frame computes its own label once when it starts.
+func (g group) member() string {
+	return fmt.Sprintf("labels%d[id-%d]", g.start, g.start)
+}
+
 // scenario combines actor groups, checks and timers into one test plan.
 type scenario struct {
 	setup    bool
@@ -337,6 +343,11 @@ func (q *scenario) write(b *bytes.Buffer) {
 	if !p.queued {
 		q.symmetry(b, state)
 	}
+	for _, g := range q.groups {
+		if g.actor.member != "" {
+			fmt.Fprintf(b, "labels%[1]d:=make([]string,%[2]d)\nfor i:=range labels%[1]d{id:=i+%[1]d;labels%[1]d[i]=%[3]s}\n", g.start, g.n, g.actor.member)
+		}
+	}
 	q.sites(b, state)
 	q.clock(b, state)
 	fmt.Fprintf(b, "offer:=func(s *%s,id int)(string,int){\n", state)
@@ -346,7 +357,7 @@ func (q *scenario) write(b *bytes.Buffer) {
 			prefix = fmt.Sprintf("if s.Timer%d>0{return \"\",0};if s.Timer%d==0{return %q,1}\n", g.start, g.start, "fire "+g.label)
 		}
 		if g.actor.member != "" {
-			prefix = fmt.Sprintf("if %s.PC==0{return %s,1}\n", f, g.actor.member)
+			prefix = fmt.Sprintf("if %s.PC==0{return %s,1}\n", f, g.member())
 		}
 		if p.controlled || p.queued {
 			return prefix + "return " + f + ".Offer(&s.World,id)"
@@ -400,7 +411,8 @@ func (q *scenario) sites(b *bytes.Buffer, state string) {
 		}
 		label := strconv.Quote(g.label)
 		site := func(at string) string { return strconv.Quote(g.label + " " + at) }
-		if m := g.actor.member; m != "" {
+		if g.actor.member != "" {
+			m := g.member()
 			label = m
 			site = func(at string) string { return m + "+" + strconv.Quote(" "+at) }
 		}
