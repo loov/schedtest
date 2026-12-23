@@ -788,3 +788,15 @@ func TestLargeGroupOrder(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkLaneFact(b *testing.B) {
+	c := &laneScan{facts: map[factKey]*laneFact{}}
+	f := laneFact{vals: []int64{0, 1, 2, 3}}
+	want := c.fact(f)
+	b.ReportAllocs()
+	for b.Loop() {
+		if c.fact(f) != want {
+			b.Fatal("fact changed")
+		}
+	}
+}

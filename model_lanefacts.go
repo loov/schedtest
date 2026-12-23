@@ -92,13 +92,18 @@ func (c *laneScan) fact(f laneFact) *laneFact {
 	for _, p := range f.parts {
 		lists = binary.AppendVarint(binary.AppendVarint(lists, p.at), int64(p.number()))
 	}
-	key := factKey{f.index, f.leads, f.null, f.empty, f.maybe, f.fixed, f.place, f.view, f.own, f.object, f.offset, f.fn, f.choice, string(lists)}
-	if old := c.facts[key]; old != nil {
+	key := factKey{f.index, f.leads, f.null, f.empty, f.maybe, f.fixed, f.place, f.view, f.own, f.object, f.offset, f.fn, f.choice, ""}
+	// Keep the temporary list key separate from the one the map owns.
+	probe := key
+	probe.lists = string(lists)
+	if old := c.facts[probe]; old != nil {
 		return old
 	}
-	f.id = len(c.facts) + 1
-	c.facts[key] = &f
-	return &f
+	saved := f
+	saved.id = len(c.facts) + 1
+	key.lists = string(lists)
+	c.facts[key] = &saved
+	return &saved
 }
 
 // number returns the number of a shared fact, or 0 for none.
