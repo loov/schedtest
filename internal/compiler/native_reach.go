@@ -52,12 +52,22 @@ func (s *source) nativeReach() *nativeReach {
 		}
 	}
 	slices.SortFunc(r.declared, func(a, b *types.Func) int { return int(a.Pos() - b.Pos()) })
+	copied := map[*types.Var]bool{}
 	var wrapped []functionValue // after the others, which name the code that runs
 	for _, file := range s.files {
 		if s.generated[file] {
 			continue
 		}
 		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if field := s.foreignField(sel.Sel); field != nil {
+					how, _, outer := useOf(sel, stack)
+					call, _ := outer[len(outer)-1].(*ast.CallExpr)
+					if how != set && (call == nil || ast.Unparen(call.Fun) != sel) {
+						copied[field] = true
+					}
+				}
+			}
 			value, ok := n.(ast.Expr)
 			id, named := n.(*ast.Ident)
 			if named {
@@ -114,6 +124,13 @@ func (s *source) nativeReach() *nativeReach {
 			r.values = append(r.values, v)
 			return true
 		})
+	}
+	// A direct call identifies the field by its declaration. Once its
+	// value or address escapes, an indirect call can also reach it.
+	for i, v := range r.values {
+		if copied[v.into] {
+			r.values[i].into = nil
+		}
 	}
 	r.values = append(r.values, wrapped...)
 	return r
