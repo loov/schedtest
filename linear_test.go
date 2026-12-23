@@ -143,3 +143,24 @@ func TestLinearizeDynamicOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestLinearizeDynamicState(t *testing.T) {
+	for _, n := range []int{0, 1, 2} {
+		for bad := -1; bad <= n; bad++ {
+			state := func(i int) any {
+				if i == bad {
+					return [1]any{[]int{1}}
+				}
+				return nil
+			}
+			step := func(_ any, i int) (any, int) { return state(i), 0 }
+			p := linearPrefix[any, int, int]{calls: []Operation[int, int]{{1, 2, 1, 0}, {3, 4, 2, 0}}[:n]}
+			_, err := Linearize(state(0), p.calls, step)
+			for _, e := range []error{err, p.check(0, state(0), step)} {
+				if (e != nil) != (bad >= 0) || has[Violation](e) {
+					t.Errorf("%d operations, bad state %d: %v", n, bad, e)
+				}
+			}
+		}
+	}
+}

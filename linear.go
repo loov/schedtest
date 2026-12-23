@@ -17,6 +17,8 @@ type Operation[Input any, Output comparable] struct {
 	Output     Output
 }
 
+var errReferenceState = fmt.Errorf("schedtest: reference state must be comparable")
+
 // Linearize finds a sequential order of up to 64 completed operations
 // consistent with both real time and the observed results. It returns
 // indices into history. If no order works, the error wraps a Violation
@@ -57,14 +59,14 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 	var stuck key
 	var visit func(Reference, uint64) (bool, error)
 	visit = func(s Reference, pending uint64) (bool, error) {
+		if check && !reflect.ValueOf(&s).Elem().Comparable() {
+			return false, errReferenceState
+		}
 		if pending == 0 {
 			return true, nil
 		}
 		k := key{state: s, pending: pending}
 		if check {
-			if !reflect.ValueOf(&s).Elem().Comparable() {
-				return false, fmt.Errorf("schedtest: reference state must be comparable")
-			}
 			k.signs = statekey.Signs(s)
 		}
 		if failed[k] {

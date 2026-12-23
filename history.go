@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"testing"
+
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 // History records call intervals. Share one history across the actors
@@ -117,6 +119,10 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 	if len(p.states) > 0 {
 		state = p.states[len(p.states)-1]
 	}
+	check := statekey.NeedsCheck(reflect.TypeFor[S]())
+	if check && !reflect.ValueOf(&state).Elem().Comparable() {
+		return errReferenceState
+	}
 	for i := len(p.states); i < len(p.calls); i++ {
 		op := p.calls[i]
 		if op.Start != 2*i+1 || op.End != 2*i+2 {
@@ -124,6 +130,9 @@ func (p *linearPrefix[S, I, O]) check(common int, initial S, step func(S, I) (S,
 			return err
 		}
 		next, out := step(state, op.Input)
+		if check && !reflect.ValueOf(&next).Elem().Comparable() {
+			return errReferenceState
+		}
 		if out != op.Output {
 			return Violation("history is not linearizable")
 		}
