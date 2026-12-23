@@ -48,12 +48,13 @@ type funcs struct {
 	body     *ast.BlockStmt     // the declaration we started from
 	visited  map[token.Pos]bool // declarations already checked for calls
 	followed map[callback]bool
+	pending  map[*ast.CallExpr]int
 }
 
 // Calling a function and calling its return value follow different paths.
 type callback struct {
-	pos    token.Pos
-	result bool
+	pos   token.Pos
+	depth int // number of further calls on returned functions
 }
 
 func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
@@ -62,6 +63,7 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		body:     body,
 		visited:  map[token.Pos]bool{},
 		followed: map[callback]bool{},
+		pending:  map[*ast.CallExpr]int{},
 	}
 	if c.decls == nil {
 		c.decls = map[token.Pos]*ast.FuncDecl{}
@@ -181,31 +183,42 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 // run passes to yield the unlock calls that x makes when something calls it,
 // or calls a function that it holds.
 func (f *funcs) run(x ast.Expr, yield func(sel *ast.SelectorExpr)) {
-	f.follow(x, false, yield)
+	f.follow(x, 0, yield)
 }
 
 // follow also checks the returned functions when the caller uses the
 // result as a function. Merely storing an unlock must leave the lock held.
-func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr)) {
+func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr)) {
 	// A channel can also supply a callback through a range variable.
 	if t := f.info.TypeOf(x); t != nil {
 		if c, ok := t.Underlying().(*types.Chan); ok && holdsFunc(c.Elem()) {
-			f.receive(x, result, yield)
+			f.receive(x, depth, yield)
 			return
 		}
 	}
 	switch x := ast.Unparen(x).(type) {
 	case *ast.FuncLit:
 		f.unlockCalls(x.Body, yield)
-		if result {
-			f.results(x.Type, x.Body, yield)
+		if depth > 0 {
+			f.results(x.Type, x.Body, depth-1, yield)
 		}
 	case *ast.CallExpr:
 		// The function in the result can come from anywhere in the call.
 		if holdsFunc(f.info.TypeOf(x)) {
-			f.follow(x.Fun, true, yield)
+			// A recursive callback type can admit arbitrarily many
+			// calls, as in g = g(). Stop if the chain keeps growing.
+			prev := f.pending[x]
+			if prev > 0 && prev < depth+1 {
+				if f.unknown == nil {
+					f.unknown = x
+				}
+				return
+			}
+			f.pending[x] = depth + 1
+			defer func() { f.pending[x] = prev }()
+			f.follow(x.Fun, depth+1, yield)
 			for _, part := range x.Args {
-				f.run(part, yield)
+				f.follow(part, depth, yield)
 			}
 		}
 	case *ast.CompositeLit:
@@ -213,36 +226,36 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
 				elt = kv.Value
 			}
-			f.follow(elt, result, yield)
+			f.follow(elt, depth, yield)
 		}
 	case *ast.UnaryExpr:
 		if x.Op == token.ARROW && holdsFunc(f.info.TypeOf(x)) {
-			f.receive(x.X, result, yield)
+			f.receive(x.X, depth, yield)
 			return
 		}
-		f.follow(x.X, result, yield)
+		f.follow(x.X, depth, yield)
 	case *ast.IndexExpr:
-		f.follow(x.X, result, yield)
+		f.follow(x.X, depth, yield)
 	case *ast.IndexListExpr:
-		f.follow(x.X, result, yield)
+		f.follow(x.X, depth, yield)
 	case *ast.SliceExpr:
-		f.follow(x.X, result, yield)
+		f.follow(x.X, depth, yield)
 	case *ast.TypeAssertExpr:
-		f.follow(x.X, result, yield)
+		f.follow(x.X, depth, yield)
 	case *ast.StarExpr:
-		f.follow(x.X, result, yield)
+		f.follow(x.X, depth, yield)
 	case *ast.SelectorExpr, *ast.Ident:
 		if sel, ok := x.(*ast.SelectorExpr); ok && f.unlocks(sel) {
 			yield(sel)
 			return
 		}
 		v := f.variable(x)
-		key := callback{v, result}
+		key := callback{v, depth}
 		if !f.followed[key] {
 			f.followed[key] = true
 			if sel, ok := x.(*ast.SelectorExpr); ok {
 				if s := f.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal && types.IsInterface(s.Recv()) {
-					f.dispatch(s.Obj().(*types.Func), result, yield)
+					f.dispatch(s.Obj().(*types.Func), depth, yield)
 				}
 			}
 			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
@@ -250,8 +263,8 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 					f.visited[v] = true
 					f.unlockCalls(fn.Body, yield)
 				}
-				if result {
-					f.results(fn.Type, fn.Body, yield)
+				if depth > 0 {
+					f.results(fn.Type, fn.Body, depth-1, yield)
 				}
 			}
 			if len(f.values[v]) == 0 && f.unknown == nil {
@@ -264,7 +277,7 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 				}
 			}
 			for _, value := range f.values[v] {
-				f.follow(value, result, yield)
+				f.follow(value, depth, yield)
 			}
 		}
 	}
@@ -272,7 +285,7 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 
 // receive follows the sends to a local callback channel. An alias or
 // an incoming channel can supply a function we cannot see.
-func (f *funcs) receive(x ast.Expr, result bool, yield func(*ast.SelectorExpr)) {
+func (f *funcs) receive(x ast.Expr, depth int, yield func(*ast.SelectorExpr)) {
 	id, _ := ast.Unparen(x).(*ast.Ident)
 	v, _ := f.info.Uses[id].(*types.Var)
 	if v == nil {
@@ -281,12 +294,12 @@ func (f *funcs) receive(x ast.Expr, result bool, yield func(*ast.SelectorExpr)) 
 		}
 		return
 	}
-	key := callback{v.Pos(), result}
+	key := callback{v.Pos(), depth}
 	if f.followed[key] {
 		return
 	}
 	f.followed[key] = true
-	if !f.localSends(v, func(value ast.Expr) { f.follow(value, result, yield) }) && f.unknown == nil {
+	if !f.localSends(v, func(value ast.Expr) { f.follow(value, depth, yield) }) && f.unknown == nil {
 		f.unknown = x
 	}
 }
@@ -341,7 +354,7 @@ func (f *funcs) localSends(v *types.Var, send func(ast.Expr)) bool {
 // dispatch checks each local method that can supply this interface method.
 // Compare signatures rather than the whole interface since a promoted
 // method can come from a receiver that lacks the other methods.
-func (f *funcs) dispatch(want *types.Func, result bool, yield func(*ast.SelectorExpr)) {
+func (f *funcs) dispatch(want *types.Func, depth int, yield func(*ast.SelectorExpr)) {
 	for _, file := range f.files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -362,17 +375,17 @@ func (f *funcs) dispatch(want *types.Func, result bool, yield func(*ast.Selector
 					continue
 				}
 			}
-			f.follow(fn.Name, result, yield)
+			f.follow(fn.Name, depth, yield)
 		}
 	}
 }
 
 // A defer can change named results even after an explicit return.
-func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, yield func(sel *ast.SelectorExpr)) {
+func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, depth int, yield func(sel *ast.SelectorExpr)) {
 	if typ.Results != nil {
 		for _, field := range typ.Results.List {
 			for _, id := range field.Names {
-				f.run(id, yield)
+				f.follow(id, depth, yield)
 			}
 		}
 	}
@@ -382,7 +395,7 @@ func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, yield func(sel *
 			return false
 		case *ast.ReturnStmt:
 			for _, x := range n.Results {
-				f.run(x, yield)
+				f.follow(x, depth, yield)
 			}
 		}
 		return true
