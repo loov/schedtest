@@ -8,7 +8,6 @@ import (
 	"go/token"
 	"io"
 	"path"
-	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -59,10 +58,8 @@ func (r Regression) WriteBody(w io.Writer) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range append([]string{r.Target}, r.Names...) {
-		if err := checkShadowed(src, name); err != nil {
-			return err
-		}
+	if err := checkShadowed(src, append([]string{r.Target}, r.Names...)); err != nil {
+		return err
 	}
 	_, err = w.Write(src)
 	return err
@@ -71,24 +68,33 @@ func (r Regression) WriteBody(w io.Writer) error {
 // checkShadowed rejects a package-level name that the generated file src
 // imports or declares before every use. A use ahead of the declaration, as
 // in m := run(m), still refers to the package.
-func checkShadowed(src []byte, name string) error {
+func checkShadowed(src []byte, names []string) error {
 	file, err := parser.ParseFile(token.NewFileSet(), "", src, 0)
 	if err != nil {
 		return err
 	}
+	imports := map[string]bool{}
 	for _, x := range file.Imports {
-		if p, _ := strconv.Unquote(x.Path.Value); path.Base(p) == name {
-			return fmt.Errorf("the generated test imports a package called %s, rename the declaration %s", name, name)
-		}
+		p, _ := strconv.Unquote(x.Path.Value)
+		imports[path.Base(p)] = true
 	}
-	declared := false
+	declared := map[string]bool{}
 	ast.Inspect(file, func(n ast.Node) bool {
-		id, ok := n.(*ast.Ident)
-		declared = declared || ok && id.Name == name && id.Obj != nil
+		if id, ok := n.(*ast.Ident); ok && id.Obj != nil {
+			declared[id.Name] = true
+		}
 		return true
 	})
-	if declared && !slices.ContainsFunc(file.Unresolved, func(id *ast.Ident) bool { return id.Name == name }) {
-		return fmt.Errorf("the generated test declares its own %s, rename the declaration it hides", name)
+	for _, id := range file.Unresolved {
+		delete(declared, id.Name)
+	}
+	for _, name := range names {
+		if imports[name] {
+			return fmt.Errorf("the generated test imports a package called %s, rename the declaration %s", name, name)
+		}
+		if declared[name] {
+			return fmt.Errorf("the generated test declares its own %s, rename the declaration it hides", name)
+		}
 	}
 	return nil
 }
