@@ -7,6 +7,12 @@ type Response[S comparable] struct {
 	When, Then func(S) bool
 }
 
+// starts checks the trigger even if a pending search already checked
+// Then here. The same state can be reached without that obligation.
+func (r Response[S]) starts(s S, checked bool) bool {
+	return r.When(s) && !checked && !r.Then(s)
+}
+
 // LeadsTo registers a recurring response on the interpreted runner.
 // Both conditions are read-only and are evaluated at scheduling points.
 func (s *Scenario) LeadsTo(name string, when, then func() bool) {
@@ -73,7 +79,7 @@ func (x *traversal[S]) responses() (err error) {
 		seen[s] = true
 		for i, r := range x.machine.Responses {
 			p := &searches[i]
-			if _, checked := p.position[s]; checked || !r.When(s) || r.Then(s) {
+			if _, checked := p.position[s]; !r.starts(s, checked) {
 				continue
 			}
 			p.path = x.path

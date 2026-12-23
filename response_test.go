@@ -197,3 +197,35 @@ func TestResponseTraceOnce(t *testing.T) {
 		}
 	}
 }
+
+// A pending response visits 2 on 0,1,2,3. The other branch reaches 2
+// without a pending response. Both must still evaluate the trigger.
+func TestResponseMergedTrigger(t *testing.T) {
+	for _, direct := range []int{0, 1} {
+		m := Machine[int]{Actors: 1,
+			Offer: func(s, _ int) (string, int) {
+				return "move", [4]int{2, 1, 1, 0}[s]
+			},
+			Resume: func(s int, c Choice) int {
+				if s == 0 && c.Variant == direct {
+					return 2
+				}
+				return s + 1
+			},
+			Responses: []Response[int]{{Name: "r", When: func(s int) bool {
+				if s == 2 {
+					panic("trigger")
+				}
+				return s == 1
+			}, Then: func(s int) bool { return s == 3 }}},
+		}
+		_, err := m.Explore(Options{})
+		failsLike(t, "search", m, Options{}, err, "trigger")
+		for _, path := range []string{"0,0", "0.1,0"} {
+			_, err := m.Explore(Options{Schedule: path})
+			if !has[*panicFailure](err) {
+				t.Errorf("direct variant %d, replay %s: %v", direct, path, err)
+			}
+		}
+	}
+}

@@ -174,7 +174,7 @@ func (r *replay[S]) pendingResponses(yield func(int, string) bool) {
 			return
 		}
 		for j, q := range r.m.Responses {
-			if i < checked[j] || !q.When(s) || q.Then(s) {
+			if !q.starts(s, i < checked[j]) {
 				continue
 			}
 			end := i + 1
