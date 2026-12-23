@@ -147,21 +147,29 @@ func (c *laneScan) structured(parts []lanePart) *laneFact {
 // holdsIndex reports whether a holder of the value can read the actor's index
 // from it, other than by calling it.
 func (f *laneFact) holdsIndex() bool {
-	return f.index || f.leads || f.object != nil && f.object.holdsIndex(map[*laneObject]bool{}) ||
-		slices.ContainsFunc(f.parts, func(p lanePart) bool { return p.holdsIndex() })
+	return f.contains(func(f *laneFact) bool { return f.index || f.leads }, true)
 }
 
-func (o *laneObject) holdsIndex(seen map[*laneObject]bool) bool {
-	if seen[o] {
-		return false
-	}
-	seen[o] = true
-	for _, f := range o.cells {
-		if f.object != nil && f.object.holdsIndex(seen) || f.object == nil && f.holdsIndex() {
+// contains follows parts and object cells, but not captured variables. A
+// struct in a slice can refer back to the same slice through a field.
+func (f *laneFact) contains(match func(*laneFact) bool, followEscaped bool) bool {
+	seen := map[*laneObject]bool{}
+	var walk func(*laneFact) bool
+	walk = func(f *laneFact) bool {
+		if match(f) {
 			return true
 		}
+		if o := f.object; o != nil && !seen[o] && (followEscaped || !o.escaped) {
+			seen[o] = true
+			for _, cell := range o.cells {
+				if walk(cell) {
+					return true
+				}
+			}
+		}
+		return slices.ContainsFunc(f.parts, func(p lanePart) bool { return walk(p.laneFact) })
 	}
-	return false
+	return walk(f)
 }
 
 // join returns what holds for a value that is either a or b. It reports false

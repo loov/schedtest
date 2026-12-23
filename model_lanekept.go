@@ -134,44 +134,16 @@ func (c *laneScan) tells(f *laneFact) bool {
 // depend on the order of the lanes. A closure reads nothing until it runs, and
 // the scan looks at its code.
 func (c *laneScan) ordered(f *laneFact) bool {
-	seen := map[*laneObject]bool{}
-	var walk func(f *laneFact) bool
-	walk = func(f *laneFact) bool {
-		if o := f.object; o != nil && !seen[o] {
-			seen[o] = true
-			for _, cell := range o.cells {
-				if walk(cell) {
-					return true
-				}
-			}
-		}
-		return f.view || slices.ContainsFunc(f.parts, func(p lanePart) bool { return walk(p.laneFact) })
-	}
-	return walk(f)
+	return f.contains(func(f *laneFact) bool { return f.view }, true)
 }
 
 // carries reports whether memory that gets a value leads to a lane because of
 // its position. What a closure captured does not count, since the scan looks at
 // its code with these values.
 func (c *laneScan) carries(f *laneFact) bool {
-	if f.fn != nil {
-		return c.holds(f)
-	}
-	return f.place || c.named(f) || c.holds(f) || f.object != nil && !f.object.escaped && c.carriesAny(f.object, map[*laneObject]bool{}) ||
-		slices.ContainsFunc(f.parts, func(p lanePart) bool { return c.carries(p.laneFact) })
-}
-
-func (c *laneScan) carriesAny(o *laneObject, seen map[*laneObject]bool) bool {
-	if seen[o] {
-		return false
-	}
-	seen[o] = true
-	for _, f := range o.cells {
-		if f.object == nil && c.carries(f) || f.object != nil && c.carriesAny(f.object, seen) {
-			return true
-		}
-	}
-	return false
+	return c.holds(f) || f.contains(func(f *laneFact) bool {
+		return f.fn == nil && (f.place || c.named(f))
+	}, false)
 }
 
 // within reports whether a value depends on the position of a lane, or if it

@@ -498,3 +498,49 @@ func BenchmarkLaneChecker(b *testing.B) {
 		}
 	}
 }
+
+type laneNode[T any] struct {
+	Next []laneNode[T]
+	N    T
+}
+
+func TestLaneRecursiveFacts(t *testing.T) {
+	type node = laneNode[int]
+	_, err := Compile(func(s *Scenario) {
+		slots := make([]int, 2)
+		var saved []node
+		for id := range checkedWorker(2) {
+			s.Go("worker", func(a *Actor) {
+				nodes := make([]node, 2)
+				i := a.Choose("pick", 2)
+				nodes[i] = node{Next: nodes, N: 2}
+				saved = nodes
+				slots[id] = saved[i].N
+			})
+		}
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLaneIndexAfterCycle(t *testing.T) {
+	o := &laneObject{}
+	f := &laneFact{object: o}
+	other := &laneFact{}
+	o.cells = map[int64]*laneFact{0: {parts: []lanePart{{0, f}, {1, other}}}}
+	c := new(laneScan)
+	c.choices = []bool{false}
+	if f.holdsIndex() || c.carries(f) {
+		t.Fatal("cycle alone names no worker")
+	}
+	other.index, other.place = true, true
+	if !f.holdsIndex() || !c.carries(f) {
+		t.Fatal("missed worker after cycle")
+	}
+	o.escaped = true
+	if !f.holdsIndex() || c.carries(f) {
+		t.Fatal("escaped object")
+	}
+}
