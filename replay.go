@@ -33,7 +33,7 @@ func (r *replay[S]) run(route []Choice) (err error) {
 		// the next step is unavailable, which takes precedence over
 		// Terminal as it does below the limit. A fair cycle may span
 		// several shorter ones, so a progress witness replays in full.
-		if r.opts.MaxSteps > 0 && i >= r.opts.MaxSteps && !r.due && len(r.m.Responses) == 0 {
+		if r.opts.MaxSteps > 0 && i == r.opts.MaxSteps && !r.pending() {
 			if len(r.m.offers(r.state)) == 0 {
 				return unavailable(i, c)
 			}
@@ -118,10 +118,33 @@ func (r *replay[S]) end() (err error) {
 	return nil
 }
 
-// responses checks the responses on the path alone. Like the search, it
-// follows a pending response to its end before it asks the next condition,
-// since a condition can panic in a state where the search does not ask it.
+func (r *replay[S]) pending() bool {
+	if r.due {
+		return true
+	}
+	for range r.pendingResponses {
+		return true
+	}
+	return false
+}
+
 func (r *replay[S]) responses() error {
+	for i, name := range r.pendingResponses {
+		err := r.m.progressEnd(r.path[i:], r.states[i:], r.opts)
+		if e, ok := find[ProgressError](err); ok && e.CycleStart >= 0 {
+			err = ProgressError{e.CycleStart + i}
+		}
+		if err != nil {
+			return &responseFailure{name, err}
+		}
+	}
+	return nil
+}
+
+// pendingResponses yields responses still due at the end of replay.
+// Follow each obligation to its end before asking the next condition,
+// since a condition can panic in a state where the search does not ask it.
+func (r *replay[S]) pendingResponses(yield func(int, string) bool) {
 	checked := make([]int, len(r.m.Responses)) // states before it need no search of their own
 	for i, s := range r.states {
 		for j, q := range r.m.Responses {
@@ -136,14 +159,9 @@ func (r *replay[S]) responses() error {
 			if end < len(r.states) {
 				continue
 			}
-			err := r.m.progressEnd(r.path[i:], r.states[i:], r.opts)
-			if e, ok := find[ProgressError](err); ok && e.CycleStart >= 0 {
-				err = ProgressError{e.CycleStart + i}
-			}
-			if err != nil {
-				return &responseFailure{q.Name, err}
+			if !yield(i, q.Name) {
+				return
 			}
 		}
 	}
-	return nil
 }
