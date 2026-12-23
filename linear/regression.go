@@ -21,7 +21,7 @@ import (
 // error if the generated test would shadow spec or one of the types, for
 // example a spec called c, t or opts.
 func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string, f *schedtest.Failure) error {
-	g := generator{pkg: pkg, spec: spec, seen: make(map[reflect.Type]bool)}
+	g := generator{pkg: pkg, spec: spec, seen: make(map[string]reflect.Type)}
 	ctype, err := g.typ(reflect.TypeFor[Config]())
 	if err != nil {
 		return err
@@ -70,7 +70,7 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 type generator struct {
 	pkg, path, spec string
 	names           []string // package-level types in use
-	seen            map[reflect.Type]bool
+	seen            map[string]reflect.Type
 }
 
 // typ returns the Go source for t as seen from inside pkg.
@@ -86,7 +86,7 @@ func (g *generator) typ(t reflect.Type) (string, error) {
 				if t.Name() == g.spec {
 					return "", fmt.Errorf("linear: spec %s hides the builtin type used in the regression", g.spec)
 				}
-				return t.Name(), nil
+				return g.spelling(t)
 			}
 		}
 		return "", fmt.Errorf("linear: unsupported regression type %s", t)
@@ -105,11 +105,22 @@ func (g *generator) typ(t reflect.Type) (string, error) {
 	} else if g.path != t.PkgPath() {
 		return "", fmt.Errorf("linear: types from %s and %s cannot share one regression", g.path, t.PkgPath())
 	}
-	if !g.seen[t] {
-		g.seen[t] = true
-		g.names = append(g.names, t.Name())
+	return g.spelling(t)
+}
+
+// spelling checks that each unqualified name denotes just one type.
+// Reflection spells byte and rune as uint8 and int32.
+func (g *generator) spelling(t reflect.Type) (string, error) {
+	name := t.Name()
+	if prev := g.seen[name]; prev == nil {
+		g.seen[name] = t
+		if t.PkgPath() != "" {
+			g.names = append(g.names, name)
+		}
+	} else if prev != t {
+		return "", fmt.Errorf("linear: %s and %s both use the name %s in the regression", prev, t, name)
 	}
-	return t.Name(), nil
+	return name, nil
 }
 
 // literal writes constants in their typed context so String and GoString

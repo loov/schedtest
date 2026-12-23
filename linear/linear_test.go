@@ -541,3 +541,22 @@ func TestRegressionTypeSpellings(t *testing.T) {
 		t.Error("allowed self import")
 	}
 }
+
+// TestRegressionBuiltinCollision exercises both orders of the two bare
+// type names that reflection prints alike.
+//
+//nolint:predeclared // The case needs types that shadow builtin names.
+func TestRegressionBuiltinCollision(t *testing.T) {
+	type uint8 int
+	type int32 int
+	f := minimizedFailure(t)
+	if err := (linear.Case[uint8, byte]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil {
+		t.Error("accepted a type hiding byte's spelling")
+	}
+	if err := (linear.Case[[1]rune, int32]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil {
+		t.Error("accepted a type hiding rune's spelling")
+	}
+	if err := (linear.Case[uint8, uint8]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err != nil {
+		t.Fatal(err)
+	}
+}
