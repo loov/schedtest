@@ -37,12 +37,53 @@ func (v *Executor) isErrno(x int64) bool {
 	return kindOf(x) == wordBox && special(v.dynamicType(x)) == "syscall.Errno"
 }
 
-// errorText recovers the stored message or the text of a known sentinel.
+// errorText reads joined errors when asked, since Unwrap can change
+// their children. Write all leaves to one buffer to avoid copying the
+// entire message at every level of a deep join.
 func (v *Executor) errorText(x int64) string {
-	return v.joinText(x, make(map[int64]bool))
+	if v.joinSize(x) == 0 {
+		return v.leafText(x)
+	}
+	var b strings.Builder
+	v.writeError(&b, x, make(map[int64]bool))
+	return b.String()
 }
 
-func (v *Executor) joinText(x int64, active map[int64]bool) string {
+func (v *Executor) joinSize(x int64) int64 {
+	if kindOf(x) == wordError {
+		return max(0, -v.Load(errorTag-x+1))
+	}
+	return 0
+}
+
+func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool) {
+	n := v.joinSize(x)
+	if n == 0 {
+		text := v.leafText(x)
+		checkText("errors.Join", int64(b.Len())+int64(len(text)))
+		b.WriteString(text)
+		return
+	}
+	if active[x] {
+		panic(limitation("cycle in joined errors"))
+	}
+	active[x] = true
+	for i := range n {
+		if i > 0 {
+			checkText("errors.Join", int64(b.Len())+1)
+			b.WriteByte('\n')
+		}
+		child := v.Load(errorTag - x + 2 + i)
+		if child == 0 {
+			panic(nilDereference)
+		}
+		v.writeError(b, child, active)
+	}
+	delete(active, x)
+}
+
+// leafText recovers the stored message or the text of a known sentinel.
+func (v *Executor) leafText(x int64) string {
 	switch x {
 	case canceled:
 		return "context canceled"
@@ -54,28 +95,7 @@ func (v *Executor) joinText(x int64, active map[int64]bool) string {
 		panic(limitation("internal error: text of a nil error"))
 	}
 	if kindOf(x) == wordError {
-		a := errorTag - x
-		if n := v.Load(a + 1); n < 0 {
-			if active[x] {
-				panic(limitation("cycle in joined errors"))
-			}
-			active[x] = true
-			defer delete(active, x)
-			// errors.Join reads the text when asked, as Go does.
-			parts := make([]string, -n)
-			size := int64(-1)
-			for i := range parts {
-				child := v.Load(a + 2 + int64(i))
-				if child == 0 {
-					panic(nilDereference)
-				}
-				parts[i] = v.joinText(child, active)
-				size += int64(len(parts[i])) + 1
-				checkText("errors.Join", size)
-			}
-			return strings.Join(parts, "\n")
-		}
-		return v.text[v.Load(a)]
+		return v.text[v.Load(errorTag-x)]
 	}
 	if v.isErrno(x) {
 		return syscall.Errno(v.values[-stackBase-x][1]).Error()
