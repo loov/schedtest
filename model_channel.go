@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/token"
 	"go/types"
+	"slices"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -90,6 +91,15 @@ func (s *image) parked(t *thread) *Executor {
 	return &Executor{image: s, t: t}
 }
 
+// immediate reports whether c can finish without a waiting partner.
+func (v *Executor) immediate(c endpoint) bool {
+	if c.addr == 0 {
+		return false
+	}
+	capacity, closed, n := v.Load(c.addr), v.Load(c.addr+1) != 0, v.Load(c.addr+2)
+	return closed || c.send && n < capacity || !c.send && n > 0
+}
+
 // transfers lists the channel choices that can complete now, including a
 // default if every case blocks or needs a parked partner. It appends to
 // ready, and offer calls it for every parked actor, so callers pass a
@@ -106,20 +116,19 @@ func (v *Executor) transfers(ready []transfer) []transfer {
 		if c.addr == 0 {
 			continue
 		}
-		capacity, closed, n := v.Load(c.addr), v.Load(c.addr+1) != 0, v.Load(c.addr+2)
-		if closed || c.send && n < capacity || !c.send && n > 0 {
+		if v.immediate(c) {
 			ready = append(ready, transfer{op: c})
 			immediate = true
-		} else if capacity == 0 {
+		} else if v.Load(c.addr) == 0 {
 			for j := range v.actors {
 				t := &v.actors[j]
 				if t.variants != communication || t == v.t {
 					continue
 				}
 				peers, nonblocking := v.parked(t).endpoints(peerBuf[:0])
-				// A select with a default never queues a waiter. It
-				// can initiate a transfer, but cannot be its partner.
-				if nonblocking {
+				// A select with a ready case or default never queues a
+				// waiter. It can still initiate a transfer.
+				if nonblocking || slices.ContainsFunc(peers, v.immediate) {
 					continue
 				}
 				for _, other := range peers {
