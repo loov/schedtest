@@ -334,3 +334,80 @@ func TestEmptyWhileBlocked(t *testing.T) {
 		})
 	}
 }
+
+// TestQueuedDeadline needs virtual time to advance with two callers
+// waiting for the same end. A goroutine waiting on a sync.Mutex would
+// keep time stopped in a synctest bubble.
+func TestQueuedDeadline(t *testing.T) {
+	for _, capacity := range []int{0, 1} {
+		synctest.Test(t, func(t *testing.T) {
+			a, _ := Pipe(capacity)
+			if err := a.SetDeadline(time.Now().Add(time.Hour)); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan int)
+			for range 2 {
+				go func() {
+					n, err := a.Read(make([]byte, 1))
+					if n != 0 || err != os.ErrDeadlineExceeded {
+						t.Error("read", n, err)
+					}
+					done <- 0
+				}()
+				go func() {
+					n, err := a.Write([]byte("ab"))
+					if err != os.ErrDeadlineExceeded {
+						t.Error("write", n, err)
+					}
+					done <- n
+				}()
+			}
+			synctest.Wait()
+			at := time.Now().Add(time.Second)
+			if err := a.SetDeadline(at); err != nil {
+				t.Fatal(err)
+			}
+			n := 0
+			for range 4 {
+				n += <-done
+			}
+			if n != capacity || !time.Now().Equal(at) {
+				t.Fatalf("wrote %d bytes by %v, want %d by %v", n, time.Now(), capacity, at)
+			}
+		})
+	}
+}
+
+func TestQueuedWrites(t *testing.T) {
+	for _, capacity := range []int{0, 1} {
+		synctest.Test(t, func(t *testing.T) {
+			a, b := Pipe(capacity)
+			for _, data := range []string{"ab", "cd"} {
+				go func() {
+					if n, err := a.Write([]byte(data)); n != len(data) || err != nil {
+						t.Error(n, err)
+					}
+				}()
+				synctest.Wait()
+			}
+			buf := make([]byte, 4)
+			if _, err := io.ReadFull(b, buf); err != nil || string(buf) != "abcd" {
+				t.Fatalf("read %q, %v", buf, err)
+			}
+		})
+	}
+}
+
+func TestQueuedWriteModel(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		a, _ := Pipe(0)
+		a.SetWriteDeadline(time.Now().Add(time.Second))
+		write := func(*schedtest.Actor) {
+			if n, err := a.Write([]byte{1}); n != 0 || err != os.ErrDeadlineExceeded {
+				panic("write without a reader")
+			}
+		}
+		s.Go("one", write)
+		s.Go("two", write)
+	}, schedtest.Options{})
+}
