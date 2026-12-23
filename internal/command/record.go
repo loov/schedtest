@@ -91,6 +91,10 @@ func Reported(dir string) ([]Record, error) {
 // otherwise go with the temporary directory.
 func (r Record) Lost(err error) error {
 	data, _ := json.MarshalIndent(r.wire(), "", "  ") // strings always encode
+	return lost(err, data)
+}
+
+func lost(err error, data []byte) error {
 	return fmt.Errorf("%w\nfailure record:\n%s", err, data)
 }
 
@@ -101,10 +105,9 @@ func (r Record) Save(path string) error {
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
 	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err == nil {
-		_, err = dst.Write(data)
+		_, err = dst.Write(append(data, '\n'))
 		if closeErr := dst.Close(); err == nil {
 			err = closeErr
 		}
@@ -114,7 +117,7 @@ func (r Record) Save(path string) error {
 		}
 	}
 	if err != nil {
-		return r.Lost(err)
+		return lost(err, data)
 	}
 	return nil
 }

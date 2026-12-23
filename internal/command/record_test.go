@@ -2,6 +2,7 @@ package command
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +18,9 @@ func TestRecordBytes(t *testing.T) {
 	path := filepath.Join(dir, "saved.json")
 	if err := r.Save(path); err != nil {
 		t.Fatal(err)
+	}
+	if err := r.Save(path); err == nil || !strings.Contains(err.Error(), "CauseBytes") {
+		t.Errorf("missing failure record on duplicate save: %v", err)
 	}
 	if got, err := Load(path); err != nil || got != r {
 		t.Errorf("%+v %v", got, err)
