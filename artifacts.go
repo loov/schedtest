@@ -74,7 +74,7 @@ func (f *Failure) Timeline() string {
 	}
 	slices.Sort(ids)
 	// Tabs and newlines in labels or values would break the columns.
-	cell := strings.NewReplacer("\t", `\t`, "\n", `\n`).Replace
+	cell := strings.NewReplacer("\t", `\t`, "\n", "\\n", "\v", "\\v", "\f", "\\f").Replace
 	var out strings.Builder
 	w := tabwriter.NewWriter(&out, 0, 4, 2, ' ', 0)
 	fmt.Fprint(w, "step")
@@ -253,6 +253,7 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 	if f.script != nil {
 		cause = f.script.context + ": " + cause
 	}
+	cause = strings.ToValidUTF8(cause, "�")
 	title, _, _ := strings.Cut(cause, "\n")
 	if len(title) > 200 {
 		cut := 200

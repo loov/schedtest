@@ -198,12 +198,20 @@ func TestHTMLHeading(t *testing.T) {
 	}
 }
 
+func TestMalformedHeading(t *testing.T) {
+	f := Failure{Cause: Fault(strings.Repeat("\x80", 201))}
+	var b bytes.Buffer
+	if err := f.WriteHTML(&b); err != nil || !utf8.Valid(b.Bytes()) {
+		t.Fatal(err)
+	}
+}
+
 // TestTimelineCells keeps tabs and newlines in labels from breaking the
 // columns and separates changes from synchronization.
 func TestTimelineCells(t *testing.T) {
-	f := Failure{Events: []Event{{Step: 1, Choice: Choice{Label: "a\tb"}, Changes: []Change{{Field: "x", After: "1\n2"}}, Sync: []string{"lock mu"}}}}
+	f := Failure{Events: []Event{{Step: 1, Choice: Choice{Label: "a\tb\v"}, Changes: []Change{{Field: "x", After: "1\n2\f"}}, Sync: []string{"lock mu"}}}}
 	text := f.Timeline()
-	if strings.Count(text, "\n") != 2 || !strings.Contains(text, `a\tb/0`) || !strings.Contains(text, `x=1\n2 [lock mu]`) {
+	if strings.Count(text, "\n") != 2 || !strings.Contains(text, `a\tb\v/0`) || !strings.Contains(text, `x=1\n2\f [lock mu]`) {
 		t.Fatal(text)
 	}
 }
