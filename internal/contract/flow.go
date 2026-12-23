@@ -86,6 +86,6 @@ func (r *fileContracts) follow(p *place, cm *ast.Comment) error {
 
 // panics reports whether call calls the predeclared panic.
 func (c *Rewriter) panics(call *ast.CallExpr) bool {
-	id, ok := call.Fun.(*ast.Ident)
-	return ok && id.Name == "panic" && c.info.Types[id].IsBuiltin()
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+	return ok && c.info.Uses[id] == types.Universe.Lookup("panic")
 }
