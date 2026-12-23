@@ -601,7 +601,7 @@ func intrinsicName(fn *ssa.Function) string {
 		}
 		if base.Pkg != nil && base.Pkg.Pkg.Path() == "github.com/loov/schedtest" {
 			if recv := base.Signature.Recv(); recv != nil {
-				if ptr, ok := recv.Type().(*types.Pointer); ok && special(ptr.Elem()) == "github.com/loov/schedtest.History" {
+				if ptr, ok := recv.Type().(*types.Pointer); ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {
 					return "schedtest.History." + base.Name()
 				}
 			} else {

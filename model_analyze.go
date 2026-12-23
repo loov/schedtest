@@ -126,9 +126,13 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 					issues = append(issues, fmt.Sprintf("%s:%d: %s\n    %s", filepath.Base(pos.Filename), pos.Line, msg, strings.Join(path, " → ")))
 				}
+				var static *ssa.Function
+				var operation *intrinsic
 				if call, ok := ins.(ssa.CallInstruction); ok {
 					_, spawn := ins.(*ssa.Go)
-					name := intrinsicOf(call.Common().StaticCallee()).String()
+					static = call.Common().StaticCallee()
+					operation = intrinsicOf(static)
+					name := operation.String()
 					if b, ok := call.Common().Value.(*ssa.Builtin); ok && b.Name() == "recover" || name == "runtime.Goexit" {
 						a.recovers = true
 					}
@@ -205,7 +209,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							a.resliced[i] = true
 						}
 					}
-					if intrinsicOf(call.Call.StaticCallee()).is("slices.Grow") {
+					if operation.is("slices.Grow") {
 						for i := range a.resliced {
 							a.resliced[i] = true
 						}
@@ -250,7 +254,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 									visit(f, path)
 								}
 							}
-							if c, ok := ins.(*ssa.Call); !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != global || !intrinsicOf(c.Call.StaticCallee()).has(needsPool) {
+							if c, ok := ins.(*ssa.Call); !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != global || !operation.has(needsPool) {
 								report("unsupported pool alias " + global.String())
 							}
 							continue
@@ -316,7 +320,10 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.replacements[target] = impl
 						target = impl
 					}
-					op := intrinsicOf(target)
+					op := operation
+					if target != static {
+						op = intrinsicOf(target)
+					}
 					if op == nil {
 						buildPackage(target)
 						if len(target.Blocks) == 0 {
