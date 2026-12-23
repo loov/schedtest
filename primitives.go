@@ -88,7 +88,7 @@ func (l *RWLockState) TryRLock() bool {
 }
 
 // CounterState models one generation of a WaitGroup.
-type CounterState int
+type CounterState int32
 
 // Add adds delta to the number of outstanding tasks and panics if the count
 // goes negative.
