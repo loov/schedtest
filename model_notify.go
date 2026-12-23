@@ -126,13 +126,12 @@ func (v *Executor) stopContext(fn int64) int64 {
 }
 
 // startCallbacks spawns each pending callback for ctx once.
-func (s *image) startCallbacks(ctx int64) {
-	for i, tm := range s.timers {
+func (v *Executor) startCallbacks(ctx int64) {
+	for i, tm := range v.timers {
 		if tm.ctx != ctx || tm.callback == 0 {
 			continue
 		}
-		s.timers[i] = timer{}
-		v := Executor{image: s}
+		v.timers[i] = timer{}
 		v.spawn(max(tm.callback, 0), nil, 0) // nilFunc fails like go with nil
 	}
 }

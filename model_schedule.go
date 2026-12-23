@@ -34,7 +34,8 @@ func (s *image) expire() {
 			panic(e)
 		}
 	}()
-	s.cancelContexts(0, 0)
+	v := Executor{image: s}
+	v.cancelContexts(0, 0)
 	for i := range s.timers {
 		tm := &s.timers[i]
 		if tm.due == 0 || tm.due > s.now {
@@ -43,7 +44,6 @@ func (s *image) expire() {
 		if tm.callback == 0 {
 			ch := s.load(tm.handle + 1)
 			if s.load(ch+2) == 0 {
-				v := Executor{image: s}
 				v.Store(ch+2, 1)
 				v.Store(ch+3, timeAt(tm.due))
 			}

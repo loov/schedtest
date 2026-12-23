@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -120,5 +121,34 @@ func TestTimerKeepsOriginalChannel(t *testing.T) {
 				tk.Stop()
 			})
 		}, schedtest.Options{})
+	}
+}
+
+func TestCanRejectsCallback(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		m, err := schedtest.CompileCase(late, func(s *schedtest.Scenario, late bool) {
+			ctx, cancel := context.WithCancel(context.Background())
+			if late {
+				cancel()
+			} else {
+				context.AfterFunc(ctx, func() {})
+			}
+			s.Go("", func(*schedtest.Actor) {
+				s.Can(func() bool {
+					if late {
+						context.AfterFunc(ctx, func() {})
+					} else {
+						cancel()
+					}
+					return true
+				})
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "go in invariant") {
+			t.Errorf("late %t: %v", late, err)
+		}
 	}
 }

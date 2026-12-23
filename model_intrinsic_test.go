@@ -70,6 +70,11 @@ func intrinsicOps(s *Scenario, c [2]string) {
 	var m sync.Map
 	ctx, cancel := context.WithCancel(context.Background())
 	stop := context.AfterFunc(ctx, func() {})
+	if c[0] == "context.cancel" && c[1] == "probe" {
+		// Probes can cancel, but cannot start a goroutine. The case
+		// with a pending callback is covered by TestCanRejectsCallback.
+		stop()
+	}
 	timer, ticker := time.NewTimer(time.Hour), time.NewTicker(time.Hour)
 	ch := make(chan int)
 	var flag atomic.Bool
