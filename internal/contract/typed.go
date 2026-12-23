@@ -35,7 +35,7 @@ type typed struct {
 	// and a variable in place of the call of a lock state method.
 	checked ast.Expr
 	info    *types.Info
-	uses    map[types.Object]bool       // what x names, also in those calls
+	uses    map[types.Object]bool       // what the check reads outside old, including lock receivers
 	states  map[token.Pos]lockState     // by the closing parenthesis of the call
 	olds    map[token.Pos]*ast.CallExpr // likewise, with old in the way
 }
@@ -84,8 +84,29 @@ func (c *Rewriter) typed(src string, start token.Pos, in scope) (*typed, error) 
 		t.replace()
 		err := types.CheckExpr(token.NewFileSet(), c.pkg, at, t.checked, t.info)
 		if err == nil {
-			for _, obj := range t.info.Uses {
-				t.uses[obj] = true
+			// Arguments of old run when the defer is registered. Only their
+			// saved values belong in the deferred call. Match positions since
+			// retries use fresh syntax nodes.
+			var entry map[token.Pos]bool
+			if len(t.olds) != 0 {
+				entry = make(map[token.Pos]bool)
+				ast.Inspect(t.x, func(n ast.Node) bool {
+					call, ok := n.(*ast.CallExpr)
+					if !ok || t.olds[call.Rparen] == nil {
+						return true
+					}
+					for node := range ast.Preorder(call) {
+						if id, ok := node.(*ast.Ident); ok {
+							entry[id.Pos()] = true
+						}
+					}
+					return false
+				})
+			}
+			for id, obj := range t.info.Uses {
+				if !entry[id.Pos()] {
+					t.uses[obj] = true
+				}
 			}
 			return t, nil
 		}

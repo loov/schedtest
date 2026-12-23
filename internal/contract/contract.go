@@ -433,7 +433,7 @@ func (r *fileContracts) function(fn *ast.FuncDecl) error {
 
 // ensures turns an ensures directive into a deferred method or function
 // that the caller registers first, so it runs after every other deferred
-// call. It gets the parameters at entry and pointers to the results it
+// call. It gets the parameters it uses at entry and pointers to the results it
 // names. recvName is the name of the receiver, if any.
 func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvName string) (string, error) {
 	_, text, _ := gosource.Directive(cm.Text)
@@ -478,7 +478,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 			typText = "[]" + r.text(ell.Elt)
 		}
 		for _, id := range field.Names {
-			if id.Name == "_" {
+			if id.Name == "_" || !x.uses[r.info.Scopes[fn.Type].Lookup(id.Name)] {
 				continue
 			}
 			params = append(params, id.Name+" "+typText)

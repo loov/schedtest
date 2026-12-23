@@ -360,6 +360,21 @@ func (l *house) change()          { l.n++ }
 	}
 }
 
+// TestEnsuresInputs keeps uses through a closure and lock receiver, but
+// drops an unused input, a shadowed name and an argument used only by old.
+func TestEnsuresInputs(t *testing.T) {
+	out, err := rewrite(t, "", decls+`
+//schedtest:ensures r == old(x) && q.mu.Held() && func() bool { n := 0; return len(args) > n }()
+func f(heavy [512]int, n, x int, q *queue, args ...int) (r int) { return x }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(out, "schedtest_ensures1(heavy") || !strings.Contains(out, "schedtest_ensures1(q, args, &r,") {
+		t.Fatal(out)
+	}
+}
+
 // TestEnsuresResults checks that an ensures takes the address of only the
 // results that it names.
 func TestEnsuresResults(t *testing.T) {
