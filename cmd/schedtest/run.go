@@ -38,6 +38,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err := checkRun(mode, target, c, env); err != nil {
 		return err
 	}
+	messages := os.Stdout
+	if jsonOutput(env, c.goTest) {
+		messages = os.Stderr // leave stdout to go test's JSON event stream
+	}
 	// The interpreter runs in the package directory. Pass GOFLAGS
 	// paths through buildFlags before following explicit overrides.
 	for _, name := range []string{"overlay", "modfile", "pkgdir"} {
@@ -107,7 +111,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if mode == "profile" && ctx.Err() == nil {
 		// An abrupt exit can leave an empty or truncated file. Let
 		// pprof read it before reserving the destination.
-		profileErr = summarize(ctx, binary, profile)
+		profileErr = summarize(ctx, messages, binary, profile)
 		if ctx.Err() != nil {
 			profileErr = nil // report the interruption below
 		} else if profileErr == nil {
@@ -125,7 +129,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		records, lost = collect(build, reports)
 		result = errInterrupted
 	}
-	return errors.Join(profileErr, lost, finish(records, replay, c.out, result, lost != nil))
+	return errors.Join(profileErr, lost, finish(messages, records, replay, c.out, result, lost != nil))
 }
 
 // checkRun rejects arguments that would make a run fail or lose its result.
@@ -193,9 +197,9 @@ func saveProfile(profile, path string) error {
 }
 
 // summarize prints the top of a CPU profile.
-func summarize(ctx context.Context, binary, profile string) error {
+func summarize(ctx context.Context, messages io.Writer, binary, profile string) error {
 	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=12", binary, profile)
-	cmd.Stdout = os.Stdout
+	cmd.Stdout = messages
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
 }
@@ -203,7 +207,7 @@ func summarize(ctx context.Context, binary, profile string) error {
 // finish prints the failures of a run and saves the one that replay asks
 // for, or the first when exploring. result is the error of go test. lost
 // tells that records are missing.
-func finish(records []command.Record, replay *command.Record, out string, result error, lost bool) error {
+func finish(messages io.Writer, records []command.Record, replay *command.Record, out string, result error, lost bool) error {
 	chosen := -1
 	for i, f := range records {
 		if replay == nil || f.Test == replay.Test && f.Package == replay.Package &&
@@ -216,7 +220,7 @@ func finish(records []command.Record, replay *command.Record, out string, result
 		if i != chosen {
 			// The schedule of the initial state is [], which a shell expands.
 			schedule := strings.ReplaceAll(f.Schedule, "[]", "'[]'")
-			fmt.Printf("Also failed: %s %s -schedtest.replay=%s\n", f.Package, f.Test, schedule)
+			fmt.Fprintf(messages, "Also failed: %s %s -schedtest.replay=%s\n", f.Package, f.Test, schedule)
 		}
 	}
 	if chosen < 0 {
@@ -233,10 +237,10 @@ func finish(records []command.Record, replay *command.Record, out string, result
 		if err := f.Save(out); err != nil {
 			return err
 		}
-		fmt.Println("Saved", out)
+		fmt.Fprintln(messages, "Saved", out)
 	}
 	if replay != nil {
-		fmt.Println("Reproduced", f.Test, f.Schedule)
+		fmt.Fprintln(messages, "Reproduced", f.Test, f.Schedule)
 	}
 	return result
 }

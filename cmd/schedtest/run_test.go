@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"testing"
@@ -12,11 +14,11 @@ func TestSameFailureDifferentSchedule(t *testing.T) {
 	replay := command.Record{Test: "TestA", Package: "p", Cause: "failure", Schedule: "0,1"}
 	record := replay
 	record.Schedule = "0"
-	if err := finish([]command.Record{record}, &replay, "", nil, false); exitCode(err) != statusNotReproduced {
+	if err := finish(os.Stdout, []command.Record{record}, &replay, "", nil, false); exitCode(err) != statusNotReproduced {
 		t.Fatal(err)
 	}
 	record.Requested = replay.Schedule
-	if err := finish([]command.Record{record}, &replay, "", nil, false); err != nil {
+	if err := finish(os.Stdout, []command.Record{record}, &replay, "", nil, false); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -33,10 +35,10 @@ func TestCauseCollision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := finish([]command.Record{f}, &saved, "", nil, false); exitCode(err) != statusNotReproduced {
+	if err := finish(os.Stdout, []command.Record{f}, &saved, "", nil, false); exitCode(err) != statusNotReproduced {
 		t.Fatalf("matched a different violation: %v", err)
 	}
-	if err := finish([]command.Record{f}, &other, "", nil, false); err != nil {
+	if err := finish(os.Stdout, []command.Record{f}, &other, "", nil, false); err != nil {
 		t.Fatalf("legacy cause: %v", err)
 	}
 }
@@ -102,4 +104,42 @@ func FuzzModel(f *testing.F){
 	if got := load(t, "replayed.json"); got.Test != "FuzzModel/seed#0" {
 		t.Fatal(got)
 	}
+}
+
+func TestJSONOutput(t *testing.T) {
+	module(t, "events", map[string]string{
+		"events_test.go": `package events
+import ("testing";"github.com/loov/schedtest")
+func TestA(t *testing.T){
+ schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
+}
+func TestB(t *testing.T){TestA(t)}`,
+	})
+	check := func(args ...string) {
+		t.Helper()
+		out, err := os.Create("events")
+		if err != nil {
+			t.Fatal(err)
+		}
+		stdout := os.Stdout
+		os.Stdout = out
+		err = run(args)
+		os.Stdout = stdout
+		out.Close()
+		if exitCode(err) != 1 {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile("events")
+		if err != nil || len(data) == 0 {
+			t.Fatal("no events", err)
+		}
+		for line := range bytes.Lines(data) {
+			if !json.Valid(line) {
+				t.Errorf("non-JSON output %q", line)
+			}
+		}
+	}
+	check("profile", ".", "--", "-json")
+	t.Setenv("GOFLAGS", "-mod=mod -json")
+	check("replay", "-out=again.json", "failure.json")
 }

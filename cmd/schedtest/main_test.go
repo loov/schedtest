@@ -614,7 +614,7 @@ func TestLostRecord(t *testing.T) {
 	}
 	// The lost record can be the one to reproduce.
 	replay := command.Record{Package: "example.test/lost", Test: "TestGone", Schedule: "1", Cause: "x"}
-	if err := finish(records, &replay, "", nil, true); exitCode(err) == statusNotReproduced {
+	if err := finish(os.Stdout, records, &replay, "", nil, true); exitCode(err) == statusNotReproduced {
 		t.Error(err)
 	}
 }
@@ -622,21 +622,13 @@ func TestLostRecord(t *testing.T) {
 // TestAlsoFailed checks that the flag printed for an empty schedule works in
 // a shell.
 func TestAlsoFailed(t *testing.T) {
-	out, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	var out strings.Builder
+	err := finish(&out, []command.Record{{}, {Package: "p", Test: "TestA", Schedule: "[]"}, {Package: "p", Test: "TestB", Schedule: "0,1.1"}}, nil, "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer out.Close()
-	stdout := os.Stdout
-	os.Stdout = out
-	err = finish([]command.Record{{}, {Package: "p", Test: "TestA", Schedule: "[]"}, {Package: "p", Test: "TestB", Schedule: "0,1.1"}}, nil, "", nil, false)
-	os.Stdout = stdout
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(out.Name())
-	if want := "Also failed: p TestA -schedtest.replay='[]'\nAlso failed: p TestB -schedtest.replay=0,1.1\n"; err != nil || string(data) != want {
-		t.Fatalf("printed %q, want %q: %v", data, want, err)
+	if want := "Also failed: p TestA -schedtest.replay='[]'\nAlso failed: p TestB -schedtest.replay=0,1.1\n"; out.String() != want {
+		t.Fatalf("printed %q, want %q", out.String(), want)
 	}
 }
 
