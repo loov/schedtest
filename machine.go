@@ -793,7 +793,8 @@ func unsupportedField(t reflect.Type) (string, reflect.Type) {
 		path, bad := unsupportedField(t.Elem())
 		return joinField("[]", path), bad
 	case reflect.Struct:
-		for f := range t.Fields() {
+		for i := range t.NumField() {
+			f := t.Field(i)
 			if path, bad := unsupportedField(f.Type); bad != nil {
 				return joinField(f.Name, path), bad
 			}

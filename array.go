@@ -3,6 +3,8 @@ package schedtest
 import (
 	"reflect"
 	"slices"
+
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 // TrackArray registers a fixed array as a tree of component IDs. Changing
@@ -152,24 +154,7 @@ func (a *arrayStore[T]) restore(lo, hi int, old, next uint32) {
 // checkSelfEqual panics if a value of t can be unequal to itself, as a
 // NaN is. Checking the type once keeps the comparison out of intern.
 func checkSelfEqual(t reflect.Type) {
-	if bad := unequalField(t); bad != nil {
+	if bad := statekey.UnequalField(t); bad != nil {
 		panic("schedtest: tracked type " + t.String() + " holds " + bad.String() + ", which can be unequal to itself, such as NaN")
 	}
-}
-
-// unequalField returns the first float, complex or interface type in t.
-func unequalField(t reflect.Type) reflect.Type {
-	switch t.Kind() {
-	case reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Interface:
-		return t
-	case reflect.Array:
-		return unequalField(t.Elem())
-	case reflect.Struct:
-		for f := range t.Fields() {
-			if bad := unequalField(f.Type); bad != nil {
-				return bad
-			}
-		}
-	}
-	return nil
 }

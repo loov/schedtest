@@ -9,19 +9,24 @@ import (
 // NeedsCheck reports whether values of t can contain a signed zero,
 // a NaN or an interface holding an incomparable value.
 func NeedsCheck(t reflect.Type) bool {
+	return UnequalField(t) != nil
+}
+
+// UnequalField returns the first float, complex or interface type in t.
+func UnequalField(t reflect.Type) reflect.Type {
 	switch t.Kind() {
 	case reflect.Float32, reflect.Float64, reflect.Complex64, reflect.Complex128, reflect.Interface:
-		return true
+		return t
 	case reflect.Array:
-		return NeedsCheck(t.Elem())
+		return UnequalField(t.Elem())
 	case reflect.Struct:
-		for field := range t.Fields() {
-			if NeedsCheck(field.Type) {
-				return true
+		for i := range t.NumField() {
+			if bad := UnequalField(t.Field(i).Type); bad != nil {
+				return bad
 			}
 		}
 	}
-	return false
+	return nil
 }
 
 // Signs distinguishes otherwise equal keys by the signs of their zeroes.
