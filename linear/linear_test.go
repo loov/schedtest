@@ -39,6 +39,11 @@ func TestSwap(t *testing.T) {
 	if !stats.Complete || stats.Runs < 16 {
 		t.Fatal(stats)
 	}
+	for _, opts := range []schedtest.Options{{}, {PreemptionBound: new(int)}} {
+		if _, err := spec.Minimize(c, opts, linear.Shrink[int, int]{}); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 // TestInputChoices finds and replays a failure on the last of 64 possible
@@ -61,6 +66,9 @@ func TestInputChoices(t *testing.T) {
 		inputs[i] = i
 	}
 	c := linear.Case[int, int]{Actors: []linear.Script[int]{{inputs, {0}}}}
+	if _, err := spec.Minimize(c, schedtest.Options{MaxRuns: 1}, linear.Shrink[int, int]{}); err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Errorf("truncated minimization returned %v", err)
+	}
 	m, err := spec.Compile(c)
 	if err != nil {
 		t.Fatal(err)
