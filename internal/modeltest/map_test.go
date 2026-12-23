@@ -198,3 +198,37 @@ func TestAddressMapOrder(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestBlankFields(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			type key struct {
+				_     int
+				_     [2]struct{ N int }
+				Value int
+			}
+			n := 0
+			next := func() int { n++; return n }
+			makeKey := func() key { return key{next(), [2]struct{ N int }{{next()}}, 2} }
+			a, b := makeKey(), makeKey()
+			if n != 4 || a != b || a != (key{Value: 2}) || a == (key{Value: 1}) {
+				panic("blank fields")
+			}
+			if any(a) != any(b) {
+				panic("boxed")
+			}
+			m := map[key]int{a: 3}
+			if m[b] != 3 {
+				panic("lookup")
+			}
+			m[b] = 4
+			if len(m) != 1 || m[a] != 4 {
+				panic("insert")
+			}
+			delete(m, a)
+			if len(m) != 0 {
+				panic("delete")
+			}
+		})
+	}, schedtest.Options{})
+}

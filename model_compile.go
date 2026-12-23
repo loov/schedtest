@@ -324,6 +324,25 @@ func (p *program) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
 	return int64(i + 1)
 }
 
+// blankField reports whether addr points into a blank field of a struct
+// literal. SSA emits stores even for the parts of a nested literal.
+func blankField(addr ssa.Value) bool {
+	for {
+		switch a := addr.(type) {
+		case *ssa.FieldAddr:
+			t := a.X.Type().Underlying().(*types.Pointer).Elem()
+			if t.Underlying().(*types.Struct).Field(a.Field).Name() == "_" {
+				return true
+			}
+			addr = a.X
+		case *ssa.IndexAddr:
+			addr = a.X
+		default:
+			return false
+		}
+	}
+}
+
 // function compiles fn once per program and reuses its register layout on
 // later calls.
 func (p *program) function(fn *ssa.Function) *function {
@@ -359,6 +378,11 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 		f.start[block] = len(f.code)
 		for _, ins := range block.Instrs {
 			if _, debug := ins.(*ssa.DebugRef); debug {
+				continue
+			}
+			// Evaluate blank initializers for their side effects, but keep
+			// the words zero in comparisons, boxes and map keys.
+			if store, ok := ins.(*ssa.Store); ok && blankField(store.Addr) {
 				continue
 			}
 			f.code = append(f.code, ins)
