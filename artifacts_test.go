@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"go/parser"
@@ -319,6 +320,30 @@ func TestSourceLinkInLabel(t *testing.T) {
 		if link := sourceLink(site); len(link) != 4 || link[1] != "right file.go" || link[2] != "23" {
 			t.Error(site, link)
 		}
+	}
+}
+
+func TestHTMLByteChanges(t *testing.T) {
+	f := Failure{Cause: Violation("bytes"), Events: []Event{{Step: 1, Changes: []Change{{"a", "\xff", "\xfe"}, {"b", "�", `"\xff"`}}}}}
+	var b strings.Builder
+	if err := f.WriteHTML(&b); err != nil {
+		t.Fatal(err)
+	}
+	_, src, ok := strings.Cut(b.String(), "const events=")
+	if !ok {
+		t.Fatal("missing event data")
+	}
+	var events []Event
+	if err := json.NewDecoder(strings.NewReader(src)).Decode(&events); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, d := range events[0].Changes {
+		seen[d.Before] = true
+		seen[d.After] = true
+	}
+	if len(seen) != 4 || f.Events[0].Changes[0].Before != "\xff" {
+		t.Fatal(seen, f.Events)
 	}
 }
 

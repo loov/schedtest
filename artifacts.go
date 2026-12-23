@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -259,15 +260,34 @@ func (f *Failure) ReplayOptions() (string, error) {
 	return opts + "}", nil
 }
 
+// quoteChanges preserves invalid UTF-8 bytes that JSON would replace
+// with the same rune. Quote every value so literal escapes stay distinct.
+func quoteChanges(events []Event) []Event {
+	out := slices.Clone(events)
+	for i, event := range events {
+		out[i].Changes = slices.Clone(event.Changes)
+		for k, d := range event.Changes {
+			out[i].Changes[k].Before = strconv.Quote(d.Before)
+			out[i].Changes[k].After = strconv.Quote(d.After)
+		}
+	}
+	return out
+}
+
 // WriteHTML writes a self-contained report. It includes state values that
 // may contain private test data.
 func (f *Failure) WriteHTML(w io.Writer) error {
 	events := f.events()
+	quote := false
 	last := map[string]Event{}
 	for _, e := range events {
 		for _, d := range e.Changes {
 			last[d.Field] = e
+			quote = quote || !utf8.ValidString(d.Before) || !utf8.ValidString(d.After)
 		}
+	}
+	if quote {
+		events = quoteChanges(events)
 	}
 	wait, err := diagramURL(f.WriteWaitGraph)
 	if err != nil {
