@@ -35,6 +35,9 @@ func (o Options) canStutter(offers []alternative) bool {
 	if !o.Stutter || o.WeakFair {
 		return false
 	}
+	if len(o.FairActions) == 0 {
+		return true
+	}
 	for _, a := range offers {
 		for v := range a.count {
 			a.choice.Variant = v
