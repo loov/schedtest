@@ -40,8 +40,7 @@ func TestBothOrders(t *testing.T) {
 func TestNativeResult(t *testing.T) {
 	var result *Result
 	stats := schedtest.Search(t, func(r *schedtest.Run) {
-		result = new(Result)
-		result.ready.L = &result.mu
+		result = NewResult()
 		r.Go(func(a *schedtest.Actor) {
 			if a.Step("wait") {
 				result.Wait()

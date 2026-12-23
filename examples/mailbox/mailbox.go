@@ -5,8 +5,8 @@ package mailbox
 
 import "sync"
 
-// Result lets any number of waiters observe one job's completion. Set ready.L
-// to the result's mutex before use.
+// Result lets any number of waiters observe one job's completion.
+// Create one with NewResult.
 type Result struct {
 	mu    sync.Mutex
 	ready sync.Cond
@@ -30,4 +30,11 @@ func (r *Result) Set() {
 	defer r.mu.Unlock()
 	r.Done = true
 	r.ready.Broadcast()
+}
+
+// NewResult returns a result ready for Wait or Set.
+func NewResult() *Result {
+	r := new(Result)
+	r.ready.L = &r.mu
+	return r
 }
