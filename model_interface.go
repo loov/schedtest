@@ -77,7 +77,8 @@ func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table i
 		return ""
 	}
 	sel := types.NewMethodSet(d.typ).Lookup(c.Method.Pkg(), c.Method.Name())
-	target, issue := replace(root.Prog.MethodValue(sel))
+	method := root.Prog.MethodValue(sel)
+	target, issue := replace(method)
 	if issue != "" {
 		return issue
 	}
@@ -89,16 +90,22 @@ func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table i
 		target = impl
 	}
 	buildPackage(target)
+	if target == method {
+		recv := d.typ
+		if ptr, ok := recv.(*types.Pointer); ok {
+			recv = ptr.Elem()
+		}
+		if special(recv) == "syscall.Errno" {
+			// A pointer needs the Error wrapper for its nil check and
+			// any replacement. The model handles Is in sameError.
+			errMethod, _, _ := types.LookupFieldOrMethod(recv, false, nil, "Error")
+			if recv == d.typ || sel.Obj() != errMethod {
+				d.methods[c.Method.Id()] = nil
+				return ""
+			}
+		}
+	}
 	d.methods[c.Method.Id()] = target
-	recv := d.typ
-	if ptr, ok := recv.(*types.Pointer); ok {
-		recv = ptr.Elem()
-	}
-	if special(recv) == "syscall.Errno" {
-		// Only Error runs. sameError covers Is, and the errors copies in
-		// libmodel treat an Errno as a built-in error otherwise.
-		return ""
-	}
 	if len(target.Blocks) == 0 {
 		return "unsupported external method " + target.String()
 	}
@@ -336,6 +343,15 @@ func (v *Executor) builtinError(x int64) bool {
 	return v.isErrno(x)
 }
 
+// builtinErrorMethod reports whether this call uses the built-in error
+// implementation. A boxed Errno can have a replacement in its table.
+func (v *Executor) builtinErrorMethod(x int64, c *ssa.CallCommon) bool {
+	if !v.builtinError(x) {
+		return false
+	}
+	return kindOf(x) != wordBox || v.tables[v.values[-stackBase-x][0]-1].methods[c.Method.Id()] == nil
+}
+
 // method resolves an interface call and prepares its receiver and arguments.
 func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	x := v.lockerBox(c.Value.Type(), v.eval(c.Value))
@@ -351,7 +367,7 @@ func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	box := v.values[-stackBase-x]
 	fn := v.tables[box[0]-1].methods[c.Method.Id()]
 	if fn == nil {
-		panic(limitation("internal error: missing method " + c.Method.Name()))
+		panic(limitation("unsupported method " + c.Method.Name() + " on " + typeName(v.dynamicType(x))))
 	}
 	return v.pack(v.compiledFunction(fn).id), v.arguments([]int64{box[1]}, c.Args)
 }

@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -41,6 +42,25 @@ func TestReplaceInvokeOnce(t *testing.T) {
 			read := r.Read
 			if x.Read() != 3 || readReplacement(x) != 4 || r.Read() != 3 || read() != 3 {
 				panic("applied replacement twice")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func errnoReplacement(syscall.Errno) string { return "other" }
+
+func TestReplaceErrno(t *testing.T) {
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{
+		"syscall.Errno.Error": schedtest.Replacement(errnoReplacement),
+	}}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			var e error = syscall.EINVAL
+			text := e.Error
+			code := syscall.EINVAL
+			var pointer error = &code
+			if syscall.EINVAL.Error() != "other" || e.Error() != "other" || text() != "other" || pointer.Error() != "other" {
+				panic("ignored Error replacement")
 			}
 		})
 	}, schedtest.Options{})

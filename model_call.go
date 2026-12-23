@@ -548,7 +548,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		if c.IsInvoke() {
 			switch c.Method.Name() {
 			case "Error", "Unwrap", "Timeout", "Temporary":
-				if x := v.eval(c.Value); v.builtinError(x) {
+				if x := v.eval(c.Value); v.builtinErrorMethod(x, c) {
 					return v.finish(f, v.errorMethod(x, c.Method.Name()), finished)
 				}
 			}
