@@ -180,8 +180,8 @@ func run(args []string) error {
 			dir = pkg.Dir
 		}
 		text, err := (compiler.Options{Native: c.native, Tests: c.tests}).Explain(dir, "")
-		fmt.Print(text)
-		return err
+		_, writeErr := fmt.Print(text)
+		return errors.Join(err, writeErr)
 	case "replay", "minimize":
 		if target == "" {
 			return usageError("schedtest %s: expected a failure file", mode)

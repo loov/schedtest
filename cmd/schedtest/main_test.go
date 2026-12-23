@@ -308,6 +308,21 @@ func TestExplain(t *testing.T) {
 	if err := run([]string{"explain", "./..."}); exitCode(err) != 2 {
 		t.Fatal("expected a usage error for a pattern", err)
 	}
+	t.Run("write error", func(t *testing.T) {
+		out, err := os.CreateTemp(t.TempDir(), "output")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := out.Close(); err != nil {
+			t.Fatal(err)
+		}
+		previous := os.Stdout
+		defer func() { os.Stdout = previous }()
+		os.Stdout = out
+		if err := run([]string{"explain"}); err == nil {
+			t.Fatal("ignored output error")
+		}
+	})
 }
 
 // TestInstalledBuildSettings runs a schedtest binary that was built with
