@@ -60,6 +60,10 @@ func TestBuildConstraint(t *testing.T) {
 		{name: "several", files: map[string]string{"box_test.go": "//go:build !a && !b\n\n" + cupTest, "cup.go": "//go:build !b\n\n" + cup + "N item }\n", "put.go": "//go:build !a && !c\n\npackage box\nfunc (c *Cup) Put() { c.mu.Lock(); c.N++; c.mu.Unlock() }\n", "item.go": "package box\ntype item int\n"}, want: "//go:build !a && !b && !c"},
 		{name: "native", opts: Options{Native: "Cup"}, files: map[string]string{"cup.go": cup + "N int }\n", "put.go": line + "func (c *Cup) Put(n int) { c.mu.Lock(); c.N += n; c.mu.Unlock() }\n"}, want: "//go:build !a"},
 		{name: "state field", opts: Options{State: "num"}, files: map[string]string{"num.go": "package box\ntype num struct{ P pair }\n", "pair.go": line + "type pair struct{ N int }\n"}, want: "//go:build !a"},
+		{name: "state definition", opts: Options{State: "num"}, files: map[string]string{"num.go": "package box\ntype num alias\ntype alias = pair[int]\n", "pair.go": line + "type pair[T any] struct{ N T }\n"}, want: "//go:build !a"},
+		{name: "state definition through alias", opts: Options{State: "num"}, files: map[string]string{"num.go": "package box\ntype num alias\ntype pair struct{ N int }\n", "alias.go": line + "type alias = pair\n"}, want: "//go:build !a"},
+		{name: "state field from another package", opts: Options{State: "num"}, files: map[string]string{"num.go": "package box\nimport \"example.test/overlay/sub\"\ntype num struct{ P sub.Pair }\n", "sub/pair.go": "//go:build !a\n\npackage sub\ntype Pair struct{ N int }\n"}, want: "//go:build !a"},
+		{name: "omitted imported field", opts: Options{State: "num", Omit: "P"}, files: map[string]string{"num.go": "package box\nimport \"example.test/overlay/sub\"\ntype num struct{ N int; P sub.Pair }\n", "sub/pair.go": "//go:build !a\n\npackage sub\ntype Pair struct{ N int }\n"}},
 		{name: "omitted field", opts: Options{State: "num", Omit: "P"}, files: map[string]string{"num.go": "package box\ntype num struct{ N int; P pair }\n", "pair.go": line + "type pair struct{ N int }\n"}},
 		{name: "unrelated code", files: map[string]string{"box_test.go": cupTest, "cup.go": cup + "N int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N++; c.mu.Unlock() }\nfunc (c *Cup) log() { print(size) }\n", "size.go": line + "const size = 1\n"}},
 		{name: "old go version", files: map[string]string{"box_test.go": cupTest, "cup.go": "//go:build go1.20\n\n" + cup + "N [2]int }\nfunc (c *Cup) Put() { c.mu.Lock(); c.N[0]++; c.mu.Unlock() }\n"}},
@@ -129,6 +133,23 @@ func TestBuildConstraint(t *testing.T) {
 				t.Fatalf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// A stale encoder would still compile under the other tag and merge
+// states differing only in the added field.
+func TestTaggedStateLayout(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"state.go":   "package box\nimport \"example.test/overlay/sub\"\ntype State Data\ntype Data struct{ D sub.Data }\n",
+		"sub/old.go": "//go:build !extra\n\npackage sub\ntype Data struct{ N int }\n",
+		"sub/new.go": "//go:build extra\n\npackage sub\ntype Data struct{ N, M int }\n",
+	})
+	if err := (Options{State: "State", Tests: true}).Generate(".", DefaultOutput); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("go", "list", "-tags=extra", "-f", "{{.IgnoredGoFiles}}", ".").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), DefaultOutput) {
+		t.Fatalf("ignored files under extra: %s (%v)", out, err)
 	}
 }
 

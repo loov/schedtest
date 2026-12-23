@@ -64,8 +64,8 @@ func foldedOperand(obj types.Object) bool {
 	return false
 }
 
-// useForeign records an operand of another package that a folded
-// value depends on.
+// useForeign records a declaration of another package that supplies
+// a value layout or an operand of a folded expression.
 func (s *source) useForeign(obj types.Object) {
 	if obj.Pkg() != nil && obj.Pkg() != types.Unsafe && obj.Pkg() != s.pkg {
 		s.foreign = append(s.foreign, obj)
@@ -76,7 +76,7 @@ func (s *source) useForeign(obj types.Object) {
 // their values: those of the files in other packages that declare them, and
 // the size of int if a value depends on it.
 func (s *source) platform() ([]constraint.Expr, error) {
-	if len(s.folded) == 0 {
+	if len(s.folded) == 0 && len(s.foreign) == 0 {
 		return nil, nil
 	}
 	wide := s.sizes.Sizeof(types.Typ[types.Int]) == 8

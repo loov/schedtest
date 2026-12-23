@@ -181,16 +181,23 @@ func (s *source) useType(t types.Type) {
 		obj = t.Obj()
 	case *types.Alias:
 		obj = t.Obj()
-		defer s.useType(types.Unalias(t))
 	default:
 		return
 	}
 	if obj.Pkg() != s.pkg {
+		// The output replaces synchronization primitives with controlled
+		// values, so it never copies the primitive's layout.
+		if syncType(t) == "" || obj.IsAlias() {
+			s.useForeign(obj)
+		}
 		return
 	}
 	s.use(obj.Pos())
 	// The output holds the lengths of arrays as numbers.
-	if decl := s.declaration(obj); decl != nil {
+	if decl, ok := s.declaration(obj).(*ast.TypeSpec); ok {
+		// A definition or alias can inherit its layout from another
+		// declaration. Underlying would skip intermediate files.
+		s.useType(s.info.TypeOf(decl.Type))
 		ast.Inspect(decl, func(n ast.Node) bool {
 			if a, ok := n.(*ast.ArrayType); ok && a.Len != nil {
 				s.useCode(a.Len)
