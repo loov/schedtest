@@ -435,9 +435,13 @@ can reuse parts of the parent's key when those fields are unchanged.
 Compare state and edge counts against `m.Explore()` on smaller cases.
 
 Set `Every` to a number of completed states and `Report` to receive counts
-and table size. With a `protocol.Checkpoint`, each interval also writes the
-completed subgraphs to disk. Rerunning the same search loads them and
-revisits the unfinished prefix. Change the checkpoint ID when the model,
+and table size. With a `protocol.Checkpoint`, each interval rewrites all
+completed subgraphs. At a fixed interval, the total bytes written grow
+quadratically with the number of completed states. Increase `Every` for
+large searches, or omit the checkpoint for frequent progress reports.
+
+Rerunning the same search loads the checkpoint and revisits the
+unfinished prefix. Change the checkpoint ID when the model,
 properties or encoding change. Save and restore any key dictionaries
 with `SaveKeys` and `LoadKeys`. Use a separate file for each search.
 
