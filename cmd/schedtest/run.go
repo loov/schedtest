@@ -166,7 +166,8 @@ func summarize(ctx context.Context, binary, profile string) error {
 func finish(records []command.Record, replay *command.Record, out string, result error, lost bool) error {
 	chosen := -1
 	for i, f := range records {
-		if replay == nil || f.Test == replay.Test && f.Package == replay.Package && (f.Cause == replay.Cause || f.OldCause == replay.Cause) {
+		if replay == nil || f.Test == replay.Test && f.Package == replay.Package &&
+			cmp.Or(f.Requested, f.Schedule) == replay.Schedule && (f.Cause == replay.Cause || f.OldCause == replay.Cause) {
 			chosen = i
 			break
 		}
@@ -187,7 +188,7 @@ func finish(records []command.Record, replay *command.Record, out string, result
 		return result
 	}
 	f := records[chosen]
-	f.OldCause = ""
+	f.OldCause, f.Requested = "", ""
 	if out != "" {
 		if err := f.Save(out); err != nil {
 			return err

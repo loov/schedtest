@@ -40,6 +40,9 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 		old = f.script.context + ": " + old
 	}
 	r := command.Record{Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause, OldCause: old}
+	if f.Shorter != nil && f.requested != nil {
+		r.Requested = Schedule(f.requested)
+	}
 	if e := r.Report(dir); e != nil {
 		t.Error(e)
 	}
