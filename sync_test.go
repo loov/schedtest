@@ -357,3 +357,40 @@ func TestCancelledWaitPreservesHolder(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelledLockDoesNotHideDoubleUnlock(t *testing.T) {
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		mu := s.NewMutex("lock")
+		done := make(chan struct{})
+		s.Go("holder", func(a *schedtest.Actor) {
+			mu.Lock(a)
+			defer func() { <-done; mu.Unlock(); mu.Unlock() }()
+			a.Step("hold")
+		})
+		s.Go("waiter", func(a *schedtest.Actor) {
+			defer close(done)
+			mu.Lock(a)
+			defer mu.Unlock()
+		})
+	}, schedtest.Options{Schedule: "0,0,1"})
+	if err == nil || !strings.Contains(err.Error(), "unlock of unlocked mutex") {
+		t.Fatal(err)
+	}
+}
+
+// A deferred unlock can also span an explicit Unlock and Lock, as in
+// the row buffer reader. End the schedule while the second Lock waits.
+func TestCancelledRelock(t *testing.T) {
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		mu := s.NewMutex("lock")
+		s.Go("reader", func(a *schedtest.Actor) {
+			mu.Lock(a)
+			defer mu.Unlock()
+			mu.Unlock()
+			mu.Lock(a)
+		})
+	}, schedtest.Options{Schedule: "0,0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

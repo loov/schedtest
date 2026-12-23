@@ -12,9 +12,10 @@ type Mutex struct {
 	label  string
 	locked bool
 	owner  *Actor
-	// abandoned counts acquisitions cancelled at the end of a path. The
-	// actor's deferred Unlock may still run for each, without the lock.
-	abandoned int
+	// A deferred unlock can span Cond.Wait or an explicit Unlock and
+	// Lock. Only an actor that has held this mutex can owe such a call.
+	acquired  []bool
+	abandoned int // cancelled reacquisitions at the end of the path
 }
 
 // NewMutex registers an unlocked mutex during setup. The name is for traces.
@@ -41,7 +42,7 @@ func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 	// already stopped, so count the cancelled acquisition in a defer.
 	taken := false
 	defer func() {
-		if !taken {
+		if !taken && m.acquired != nil && m.acquired[a.id] {
 			m.run.teardown.Lock()
 			m.abandoned++
 			m.run.teardown.Unlock()
@@ -51,6 +52,10 @@ func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 		runtime.Goexit()
 	}
 	taken = true
+	if m.acquired == nil {
+		m.acquired = make([]bool, len(m.run.actors))
+	}
+	m.acquired[a.id] = true
 	m.locked = true
 	m.owner = a
 }
