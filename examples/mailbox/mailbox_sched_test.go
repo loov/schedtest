@@ -38,9 +38,26 @@ func TestBothOrders(t *testing.T) {
 // TestNativeResult checks both orderings against the original sync.Cond
 // implementation.
 func TestNativeResult(t *testing.T) {
-	var result *Result
+	testNativeResult(t, schedtest.Options{})
+}
+
+func TestNativeWaitPrefix(t *testing.T) {
+	testNativeResult(t, schedtest.Options{Schedule: "0"})
+}
+
+func testNativeResult(t *testing.T, opts schedtest.Options) {
+	t.Helper()
+	completed := 0
 	stats := schedtest.Search(t, func(r *schedtest.Run) {
-		result = NewResult()
+		result := NewResult()
+		r.Stop = func() {
+			// A replay prefix can end with Wait blocked. Record the
+			// actual result before releasing that waiter for cleanup.
+			if result.Done && result.Seen {
+				completed++
+			}
+			result.Set()
+		}
 		r.Go(func(a *schedtest.Actor) {
 			if a.Step("wait") {
 				result.Wait()
@@ -51,13 +68,9 @@ func TestNativeResult(t *testing.T) {
 				result.Set()
 			}
 		})
-	}, schedtest.Options{Trace: func(path []schedtest.Choice) {
-		if !result.Done || !result.Seen {
-			t.Errorf("no result on %v", path)
-		}
-	}})
-	if !stats.Complete || stats.Runs != 2 {
-		t.Fatal(stats)
+	}, opts)
+	if !stats.Replayed && (!stats.Complete || stats.Runs != 2 || completed != stats.Runs) {
+		t.Fatal(stats, completed)
 	}
 }
 
