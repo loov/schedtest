@@ -147,6 +147,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 		}
 		p.useType(named)
 		locks, conds := 0, 0
+		var mutex string
 		p.onces = p.bindOnces(st)
 		for f := range st.Fields() {
 			if f.Embedded() || f.Name() == "_" {
@@ -160,6 +161,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			switch typ {
 			case "sync.Mutex":
 				locks++
+				mutex = f.Name()
 			case "sync.Cond":
 				conds++
 			default:
@@ -176,11 +178,15 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 				if !sharedType(t) {
 					p.fail(fn, "unsupported shared field "+f.Name())
 				}
+				typ = p.valueName(t)
 			}
-			p.fields = append(p.fields, variable{f.Name(), p.valueName(t)})
+			p.fields = append(p.fields, variable{f.Name(), typ})
 		}
 		if conds > 0 {
-			p.lockers = p.bindConds(fn, st, locks)
+			if locks != 1 {
+				mutex = ""
+			}
+			p.lockers = p.bindConds(fn, st, mutex)
 		}
 		p.controlled = locks > 0 || p.extended
 	} else if named.Obj() != p.worldObj {

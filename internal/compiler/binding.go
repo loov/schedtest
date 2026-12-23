@@ -131,7 +131,7 @@ func (p *source) fieldUses(st *types.Struct, visit func(field *types.Var, u fiel
 // bindConds finds each condition's locker from assignments such as
 // c.L = &w.mu, c.L = w.rw.RLocker() or c = sync.Cond{L: &w.mu} anywhere in
 // the package. A condition without one uses the world's only sync.Mutex.
-func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[string]locker {
+func (p *program) bindConds(fn ast.Node, st *types.Struct, onlyMutex string) map[string]locker {
 	if known := p.bindings[st].lockers; known != nil {
 		return known
 	}
@@ -185,7 +185,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 	var copied ast.Node
 	if len(bound) > 0 {
 		copied = p.copies(st)
-	} else if mutexes == 1 {
+	} else if onlyMutex != "" {
 		// Copies of an unbound world are safe, but a different struct
 		// can bind the condition through fields that fieldUses cannot see.
 		p.inspect(func(n ast.Node, _ []ast.Node) {
@@ -204,10 +204,10 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 			}
 			continue
 		}
-		if mutexes != 1 {
+		if onlyMutex == "" {
 			p.fail(fn, "assign "+f.Name()+".L to name its mutex, or use exactly one sync.Mutex")
 		}
-		bound[f.Name()] = locker{field: p.lock()[len("w."):]}
+		bound[f.Name()] = locker{field: onlyMutex}
 	}
 	p.bindings[st].lockers = bound
 	return bound

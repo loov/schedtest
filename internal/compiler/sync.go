@@ -71,17 +71,6 @@ func (p *program) held(cond string) string {
 	return "w." + l.field
 }
 
-// lock returns the expression for the world's mutex, or an empty string if
-// absent.
-func (p *program) lock() string {
-	for _, v := range p.fields {
-		if v.typ == "sync.Mutex" {
-			return "w." + v.name
-		}
-	}
-	return ""
-}
-
 // syncOffer emits choices for synchronization gates. Wait has already released
 // the lock and only needs to reacquire it. Signal yields when it can choose
 // among waiters.

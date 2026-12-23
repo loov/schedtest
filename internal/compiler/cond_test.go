@@ -208,3 +208,18 @@ func TestRejectCondLockers(t *testing.T) {
 		}
 	}
 }
+
+func TestShadowedSync(t *testing.T) {
+	out, err := compile("actor.go", []byte(`package demo
+import (sy "sync";"github.com/loov/schedtest")
+var sync int
+type lock = sy.Mutex
+type World struct{mu lock;c sy.Cond}
+//schedtest:actor
+func Foo(a *schedtest.Actor,w *World){w.mu.Lock();w.c.Signal();w.mu.Unlock()}
+//schedtest:scenario Signal Foo
+`))
+	if err != nil || !strings.Contains(string(out), "w.c = w.mu.NewCond") {
+		t.Fatal(err, string(out))
+	}
+}
