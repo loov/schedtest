@@ -8,18 +8,23 @@ import (
 	"slices"
 )
 
+// firstUnlock locates the release to report for any ensures of this body.
+func (c *Rewriter) firstUnlock(body *ast.BlockStmt) *ast.SelectorExpr {
+	var unlock *ast.SelectorExpr
+	newFuncs(c, body).unlockCalls(body, func(sel *ast.SelectorExpr) {
+		if unlock == nil {
+			unlock = sel
+		}
+	})
+	return unlock
+}
+
 // unguarded rejects an ensures of a function that releases a lock when
 // the condition reads a field that a lock guards. The check runs after
 // the release, so another actor may be in the middle of changing the
 // field. A function that never unlocks, such as a helper whose caller
 // holds the lock, keeps it held across the check.
-func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed) error {
-	var unlock ast.Node
-	newFuncs(c, fn.Body).unlockCalls(fn.Body, func(sel *ast.SelectorExpr) {
-		if unlock == nil {
-			unlock = sel
-		}
-	})
+func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock *ast.SelectorExpr) error {
 	if unlock == nil {
 		return nil
 	}

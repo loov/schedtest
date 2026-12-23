@@ -354,6 +354,7 @@ func (l *house) change()          { l.n++ }
 		{"returned after direct call", keep + "() { g := func() func(){ return l.mu.Unlock }; g(); g()() }\n", after},
 		{"unused return", keep + "() { g := func() func(){ return l.mu.Unlock }; g(); g() }\n", ""},
 		{"helper stores callback", "func set(l *list) { l.free = l.mu.Unlock }\n" + keep + "() { l.free(); set(l); l.free() }\n", after},
+		{"second ensures after helper", "//schedtest:ensures true\nfunc drop(l *list) { l.mu.Unlock() }\n//schedtest:ensures true\n" + keep + "() { drop(l) }\n", after},
 		{"positional callback", "type release struct{ run func() }\n" + keep + "() { u := release{l.mu.Unlock}; defer u.run() }\n", after},
 		{"generic positional callback", "type pair[T any] struct{ x T; run func() }\n" + keep + "() { u := &pair[int]{0, l.mu.Unlock}; defer u.run() }\n", after},
 		{"stored callback only", "type release struct{ run func() }\n" + keep + "() { _ = release{l.mu.Unlock} }\n", ""},

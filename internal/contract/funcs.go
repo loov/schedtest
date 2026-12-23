@@ -43,8 +43,8 @@ type funcs struct {
 	*Rewriter
 	// values holds what the declaration stores in a variable or field.
 	values   map[token.Pos][]ast.Expr
-	decls    map[token.Pos]*ast.FuncDecl // local functions and methods
-	visited  map[token.Pos]bool          // declarations already checked for calls
+	body     *ast.BlockStmt     // the declaration we started from
+	visited  map[token.Pos]bool // declarations already checked for calls
 	followed map[callback]bool
 }
 
@@ -58,14 +58,17 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 	f := &funcs{
 		Rewriter: c,
 		values:   map[token.Pos][]ast.Expr{},
-		decls:    map[token.Pos]*ast.FuncDecl{},
+		body:     body,
 		visited:  map[token.Pos]bool{},
 		followed: map[callback]bool{},
 	}
-	for _, file := range c.files {
-		for _, decl := range file.Decls {
-			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != body {
-				f.decls[fn.Name.Pos()] = fn
+	if c.decls == nil {
+		c.decls = map[token.Pos]*ast.FuncDecl{}
+		for _, file := range c.files {
+			for _, decl := range file.Decls {
+				if fn, ok := decl.(*ast.FuncDecl); ok {
+					c.decls[fn.Name.Pos()] = fn
+				}
 			}
 		}
 	}
@@ -207,7 +210,7 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 		key := callback{v, result}
 		if !f.followed[key] {
 			f.followed[key] = true
-			if fn := f.decls[v]; fn != nil && fn.Body != nil {
+			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
 				if !f.visited[v] {
 					f.visited[v] = true
 					f.bind(fn.Body)
