@@ -463,6 +463,22 @@ func TestDynamicInput(t *testing.T) {
 	}
 }
 
+// A comparable static type can still hold an incomparable map inside
+// an interface field. A nil interface at the same position is valid.
+func TestNestedDynamicInput(t *testing.T) {
+	type input struct{ Values [2]any }
+	spec := linear.Spec[int, int, input, int]{
+		Initial: func(int) int { return 0 },
+		Step:    func(int, input) (int, int) { return 0, 0 },
+		Setup:   func(*schedtest.Scenario, *schedtest.History[input, int], *linear.Plan[int, input]) {},
+	}
+	c := linear.Case[int, input]{Actors: linear.Repeat(1, 2, input{})}
+	c.Actors[0][1][0].Values[1] = map[int]int{}
+	if _, err := spec.Compile(c); err == nil || !strings.Contains(err.Error(), "call 1 input must be comparable") {
+		t.Fatal(err)
+	}
+}
+
 func TestBooleanRegression(t *testing.T) {
 	var buf strings.Builder
 	c := linear.Case[bool, bool]{Config: true, Actors: linear.Repeat(1, 1, false)}

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 // Script lists one actor's calls. Each call chooses one of its inputs.
@@ -72,6 +73,7 @@ func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]
 	if p.actors == 0 {
 		return zero, fmt.Errorf("linear: no actors")
 	}
+	check := statekey.NeedsCheck(reflect.TypeFor[Input]())
 	ids := map[Input]int{}
 	n := 0
 	for i, script := range c.Actors {
@@ -86,7 +88,7 @@ func (spec Spec[Config, Reference, Input, Output]) Compile(c Case[Config, Input]
 				return zero, fmt.Errorf("linear: actor %d call %d has no inputs", i, j)
 			}
 			for _, input := range inputs {
-				if !reflect.ValueOf(&input).Elem().Comparable() {
+				if check && !statekey.Comparable(input) {
 					return zero, fmt.Errorf("linear: actor %d call %d input must be comparable", i, j)
 				}
 				id, ok := ids[input]
