@@ -255,7 +255,8 @@ To keep the reduced case as a regression test, extract the
 file with
 `small.WriteRegression(w, "queue", "TestQueueFailure", "queueSpec", f)`.
 The test refers to the package-level `queueSpec`. The writer accepts
-booleans, integers, strings, arrays and named structs. Named types must
+booleans, integers, strings, arrays and named structs. Generic instantiations are unsupported in
+generated tests. Named types must
 be declared at package level in a single import path. The interpreter
 cannot load floating-point or complex case values. Like
 `failure.WriteRegression`, it repeats `Stutter` and `WeakFair` and

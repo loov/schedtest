@@ -524,3 +524,20 @@ func TestBooleanRegression(t *testing.T) {
 		t.Fatal(buf.String())
 	}
 }
+
+type box[T comparable] struct{ X T }
+
+func TestRegressionTypeSpellings(t *testing.T) {
+	f := minimizedFailure(t)
+	if err := (linear.Case[box[int], int]{}).WriteRegression(io.Discard, "linear_test", "TestX", "spec", f); err == nil || !strings.Contains(err.Error(), "generic") {
+		t.Errorf("generic: %v", err)
+	}
+	for _, name := range []string{"uint8", "int32"} {
+		if err := (linear.Case[[1]byte, rune]{}).WriteRegression(io.Discard, "demo", "TestX", name, f); err == nil {
+			t.Errorf("accepted %q", name)
+		}
+	}
+	if err := (linear.Case[int, int]{}).WriteRegression(io.Discard, "linear", "TestX", "spec", f); err == nil {
+		t.Error("allowed self import")
+	}
+}

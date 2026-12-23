@@ -15,13 +15,13 @@ import (
 // package-level Spec. Use the case and failure returned by Minimize.
 //
 // Config and Input must be built from booleans, integers, strings, arrays and named
-// structs declared at package level in pkg. Reflection cannot tell a type
+// non-generic structs declared at package level in pkg. Reflection cannot tell a type
 // declared inside a function from a package-level one, so a local type
 // passes this check but the generated test does not compile. It returns an
 // error if the generated test would shadow spec or one of the types, for
 // example a spec called c, t or opts.
 func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string, f *schedtest.Failure) error {
-	g := generator{pkg: pkg, seen: make(map[reflect.Type]bool)}
+	g := generator{pkg: pkg, spec: spec, seen: make(map[reflect.Type]bool)}
 	ctype, err := g.typ(reflect.TypeFor[Config]())
 	if err != nil {
 		return err
@@ -68,9 +68,9 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 // generator checks that every named type comes from one package called
 // pkg, other than this one, so the generated test can use bare names.
 type generator struct {
-	pkg, path string
-	names     []string // package-level types in use
-	seen      map[reflect.Type]bool
+	pkg, path, spec string
+	names           []string // package-level types in use
+	seen            map[reflect.Type]bool
 }
 
 // typ returns the Go source for t as seen from inside pkg.
@@ -83,10 +83,16 @@ func (g *generator) typ(t reflect.Type) (string, error) {
 		case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
 			if t.Name() != "" {
+				if t.Name() == g.spec {
+					return "", fmt.Errorf("linear: spec %s hides the builtin type used in the regression", g.spec)
+				}
 				return t.Name(), nil
 			}
 		}
 		return "", fmt.Errorf("linear: unsupported regression type %s", t)
+	}
+	if strings.Contains(t.Name(), "[") {
+		return "", fmt.Errorf("linear: generic type %s is unsupported in regression tests", t)
 	}
 	if !token.IsIdentifier(t.Name()) || !strings.HasPrefix(t.String(), g.pkg+".") {
 		return "", fmt.Errorf("linear: use a builtin or package-level type from %s for %s", g.pkg, t)
