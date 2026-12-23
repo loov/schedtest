@@ -378,6 +378,10 @@ func TestSymmetrySampleFactor(t *testing.T) {
 // search. The result may not count as complete then, and it has to tell why. No
 // time limit goes with Workers.
 func TestSymmetryCut(t *testing.T) {
+	synctest.Test(t, testSymmetryCut)
+}
+
+func testSymmetryCut(t *testing.T) {
 	exchanged := swappedMachine().Interchangeable(0, 2)
 	unordered := swappedMachine()
 	unordered.Canonical = func(s swapped) swapped { s.Order = 0; return s }
@@ -790,6 +794,10 @@ func TestSymmetryCompiledCut(t *testing.T) {
 // TestSymmetryRestartTime lets the first search take most of the time. The
 // second one never ends by itself.
 func TestSymmetryRestartTime(t *testing.T) {
+	synctest.Test(t, testSymmetryRestartTime)
+}
+
+func testSymmetryRestartTime(t *testing.T) {
 	const limit, first = 600 * time.Millisecond, 500 * time.Millisecond
 	steps := 0
 	m := Machine[apart]{
