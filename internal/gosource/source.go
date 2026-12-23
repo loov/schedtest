@@ -237,12 +237,15 @@ func (b Build) List(dir string) (Package, error) {
 const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
 
 // listed holds the packages that an Importer's go list call already
-// described, keyed by directory and import path, so that Resolve need
+// described, keyed by build, directory and import path, so Resolve need
 // not start go again for each of them. Like the loaders that use it, it
 // assumes the files do not change while the process runs.
 var listed sync.Map // listKey → Package
 
-type listKey struct{ dir, path, flags, goflags string }
+type listKey struct {
+	dir, path, flags, environment string
+	installed                     bool
+}
 
 func (b Build) listKey(dir, path string) (listKey, error) {
 	dir, err := filepath.Abs(dir)
@@ -254,7 +257,16 @@ func (b Build) listKey(dir, path string) (listKey, error) {
 	if err != nil {
 		return listKey{}, err
 	}
-	return listKey{dir, path, strings.Join(b.flags(env), "\x00"), strings.Join(env, "\x00")}, nil
+	// The same directory can belong to several workspaces with
+	// different replacements. Keep the environment selecting modules,
+	// go env defaults and target files with the listing.
+	values := flagEnv()
+	keys := make([]string, len(values), len(values)+len(listSettings))
+	copy(keys, values[:])
+	for _, name := range listSettings {
+		keys = append(keys, os.Getenv(name))
+	}
+	return listKey{dir, path, strings.Join(b.flags(env), "\x00"), strings.Join(keys, "\x00"), Installed}, nil
 }
 
 // Match lists the packages that a pattern names in the working directory.
@@ -593,15 +605,21 @@ func linkerVarsFrom(ldflags string) []string {
 	return names
 }
 
+// targetSettings change the files selected for a target platform.
+var targetSettings = []string{
+	"CGO_ENABLED", "GOEXPERIMENT", "GOOS", "GOARCH",
+	"GO386", "GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM",
+}
+
+var listSettings = append([]string{"GOWORK", "GO111MODULE", "GOMODCACHE", "GOPATH", "GOTOOLCHAIN"}, targetSettings...)
+
 // envFrom selects the environment that changes file selection. The target
 // comes from the binary, because the environment can name another one than
 // a cross-compiled binary runs on.
 func envFrom(settings []debug.BuildSetting) []string {
 	var env []string
 	for _, s := range settings {
-		switch s.Key {
-		case "CGO_ENABLED", "GOEXPERIMENT", "GOOS", "GOARCH",
-			"GO386", "GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64", "GOPPC64", "GORISCV64", "GOWASM":
+		if slices.Contains(targetSettings, s.Key) {
 			env = append(env, s.Key+"="+s.Value)
 		}
 	}

@@ -520,3 +520,32 @@ func TestDefaultGOENV(t *testing.T) {
 		}
 	}
 }
+
+// TestImporterWorkspace switches between two workspaces providing different
+// packages at the same import path.
+func TestImporterWorkspace(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"root/go.mod":   "module example.com/root\n\ngo 1.26\n",
+		"first/go.mod":  "module example.com/dep\n\ngo 1.26\n",
+		"second/go.mod": "module example.com/dep\n\ngo 1.26\n",
+		"first/a.go":    "package dep\n",
+		"second/b.go":   "package dep\n",
+		"first.work":    "go 1.26\nuse ./root\nuse ./first\n",
+		"second.work":   "go 1.26\nuse ./root\nuse ./second\n",
+	})
+	root := filepath.Join(dir, "root")
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "x.go", "package x\nimport _ \"example.com/dep\"\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOWORK", filepath.Join(dir, "first.work"))
+	Importer(root, fs, []*ast.File{file})
+	for _, name := range []string{"first", "second"} {
+		t.Setenv("GOWORK", filepath.Join(dir, name+".work"))
+		got, err := Resolve(root, "example.com/dep")
+		if err != nil || filepath.Base(got.Dir) != name {
+			t.Errorf("%s: got %q, %v", name, got.Dir, err)
+		}
+	}
+}
