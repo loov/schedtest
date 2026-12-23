@@ -171,3 +171,19 @@ func TestDirective(t *testing.T) {
 		}
 	}
 }
+
+// TestPlainBlockComment checks that scanning prose does not copy each suffix.
+func TestPlainBlockComment(t *testing.T) {
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "a.go", "package a\n/*"+strings.Repeat("plain text\n", 256)+"*/", parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := testing.AllocsPerRun(10, func() {
+		if err := CheckDirectives(fs, file); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Fatalf("plain comment took %v allocations", n)
+	}
+}

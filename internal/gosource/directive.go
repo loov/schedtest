@@ -21,7 +21,15 @@ var directives = map[string]bool{
 // Directive splits a //schedtest: comment into its name and arguments. Any
 // white space may separate them.
 func Directive(comment string) (name, args string, ok bool) {
-	rest, ok := strings.CutPrefix(comment, "//schedtest:")
+	text, ok := strings.CutPrefix(comment, "//")
+	if !ok {
+		return "", "", false
+	}
+	return directive(text)
+}
+
+func directive(text string) (name, args string, ok bool) {
+	rest, ok := strings.CutPrefix(text, "schedtest:")
 	if !ok {
 		return "", "", false
 	}
@@ -50,16 +58,20 @@ func CheckDirectives(fs *token.FileSet, file *ast.File) error {
 				// No tool reads a block comment, but a line of one can look
 				// like a directive that checks something.
 				rest = strings.TrimSuffix(rest, "*/")
-				if name, _, ok := Directive("//" + rest); ok && !directives[name] {
+				if name, _, ok := directive(rest); ok && !directives[name] {
 					return unknown(c.Pos(), name)
 				}
 				for at := 0; at < len(rest); {
 					line, _, _ := strings.Cut(rest[at:], "\n")
 					text := strings.TrimLeft(line, " \t*")
-					name, args, ok := Directive("//" + text)
+					name, args, ok := directive(text)
+					if !ok {
+						at += len(line) + 1
+						continue
+					}
 					// The arguments can go on after the line.
-					_, all, _ := Directive("//" + strings.TrimLeft(rest[at:], " \t*"))
-					if ok && (at == 0 && text == line || directives[name] && (applies(file, c, name, args) || applies(file, c, name, all))) {
+					_, all, _ := directive(rest[at+len(line)-len(text):])
+					if at == 0 && text == line || directives[name] && (applies(file, c, name, args) || applies(file, c, name, all)) {
 						pos := c.Pos()
 						if at > 0 {
 							pos += token.Pos(len("/*") + at + len(line) - len(text))
@@ -72,7 +84,7 @@ func CheckDirectives(fs *token.FileSet, file *ast.File) error {
 			}
 			rest := strings.TrimPrefix(c.Text, "//")
 			if text := strings.TrimLeft(rest, " \t"); text != rest {
-				if name, args, ok := Directive("//" + text); ok && directives[name] && applies(file, c, name, args) {
+				if name, args, ok := directive(text); ok && directives[name] && applies(file, c, name, args) {
 					return fmt.Errorf("%s: write //schedtest:%s without a space after the slashes", fs.Position(c.Pos()), name)
 				}
 			}
