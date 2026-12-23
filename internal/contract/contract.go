@@ -739,30 +739,54 @@ func copiesWhole(t types.Type) bool { return copies(t, false, nil) }
 // that it can stand for does. within holds the type parameters around t,
 // because a constraint can mention its own.
 func copies(t types.Type, params bool, within []*types.TypeParam) bool {
-	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
-		if !params || slices.Contains(within, p) {
-			return false
+	// A constraint can mention the parameter that introduced it. Start
+	// a fresh cache when entering one so cycle checks see the right path.
+	known := make(map[types.Type]bool)
+	var check func(types.Type) bool
+	check = func(t types.Type) bool {
+		if result, ok := known[t]; ok {
+			return result
 		}
-		within = append(slices.Clip(within), p)
+		result := copiesType(t, params, within, check)
+		known[t] = result
+		return result
+	}
+	return check(t)
+}
+
+func copiesType(t types.Type, params bool, within []*types.TypeParam, check func(types.Type) bool) bool {
+	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
+		return params && !slices.Contains(within, p) && copies(p.Underlying(), true, append(slices.Clip(within), p))
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
 		return u.Kind() != types.UnsafePointer && u.Kind() != types.UntypedNil
 	case *types.Array:
-		return copies(u.Elem(), params, within)
+		return check(u.Elem())
 	case *types.Struct:
 		for f := range u.Fields() {
-			if !copies(f.Type(), params, within) {
+			if !check(f.Type()) {
 				return false
 			}
 		}
 		return true
 	case *types.Interface:
-		// The constraint of a type parameter. Each element that it embeds
-		// limits the types, so one that all copy is enough.
-		return len(within) > 0 && slices.ContainsFunc(slices.Collect(u.EmbeddedTypes()), func(e types.Type) bool { return copies(e, params, within) })
+		// Each embedded constraint limits the types, so one
+		// whose terms all copy is enough.
+		if len(within) > 0 {
+			for e := range u.EmbeddedTypes() {
+				if check(e) {
+					return true
+				}
+			}
+		}
 	case *types.Union:
-		return !slices.ContainsFunc(slices.Collect(u.Terms()), func(e *types.Term) bool { return !copies(e.Type(), params, within) })
+		for term := range u.Terms() {
+			if !check(term.Type()) {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }

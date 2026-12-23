@@ -449,3 +449,28 @@ func (w *world) unlock(){w.mu.Unlock()}
 		t.Fatal("missed whole field assignment")
 	}
 }
+
+type countedField struct {
+	types.Type
+	visits int
+}
+
+func (f *countedField) Underlying() types.Type {
+	f.visits++
+	return f.Type.Underlying()
+}
+
+// TestRepeatedFields checks old and snapshot on repeated nested structs.
+func TestRepeatedFields(t *testing.T) {
+	leaf := &countedField{Type: types.Typ[types.Int]}
+	var tree types.Type = leaf
+	for range 10 {
+		tree = types.NewStruct([]*types.Var{
+			types.NewField(0, nil, "A", tree, false),
+			types.NewField(0, nil, "B", tree, false),
+		}, nil)
+	}
+	if !copiesWhole(tree) || !copies(tree, true, nil) || leaf.visits != 2 {
+		t.Fatalf("visited the same field %d times", leaf.visits)
+	}
+}
