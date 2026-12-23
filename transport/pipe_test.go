@@ -270,3 +270,34 @@ func TestWaitStopsTimer(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestExpiredRendezvous(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		writer, reader := Pipe(0)
+		s.Go("writer", func(*schedtest.Actor) {
+			n, err := writer.Write([]byte{1, 2})
+			if n != 1 || err != os.ErrDeadlineExceeded {
+				panic("expired write succeeded")
+			}
+			writer.CloseWrite()
+		})
+		s.Go("reader", func(*schedtest.Actor) {
+			var buf [1]byte
+			if n, err := reader.Read(buf[:]); n != 1 || err != nil || buf[0] != 1 {
+				panic("first byte")
+			}
+			writer.SetWriteDeadline(time.Now())
+			if n, err := reader.Read(buf[:]); n != 0 || err != io.EOF {
+				panic("accepted an expired offer")
+			}
+		})
+	}, schedtest.Options{})
+	a, b := Pipe(1)
+	if n, err := a.Write([]byte{1}); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	a.SetWriteDeadline(time.Now())
+	if n, err := b.Read(make([]byte, 1)); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+}
