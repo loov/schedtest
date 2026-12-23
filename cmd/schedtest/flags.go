@@ -150,6 +150,19 @@ func goFlags(ctx context.Context) (map[string]string, error) {
 	return flags, err
 }
 
+// jsonOutput reports whether go test will write JSON events.
+func jsonOutput(env map[string]string, args []string) bool {
+	value := env["json"]
+	flags, _ := parseTestFlags(args)
+	for _, f := range flags {
+		if f.name == "json" {
+			value = f.value
+		}
+	}
+	on, _ := strconv.ParseBool(value)
+	return on
+}
+
 // checkFlags applies the refusals to the flags in GOFLAGS and to the
 // arguments for go test, which override those.
 func checkFlags(mode string, c config, env map[string]string) error {

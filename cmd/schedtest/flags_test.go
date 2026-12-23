@@ -25,3 +25,10 @@ func TestHelpFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestJSONOverride(t *testing.T) {
+	env := map[string]string{"json": "true"}
+	if jsonOutput(env, []string{"-json", "--json=false"}) || !jsonOutput(env, []string{"-args", "-json=false"}) {
+		t.Fatal("only go test flags should override GOFLAGS")
+	}
+}
