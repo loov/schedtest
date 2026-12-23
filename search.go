@@ -246,26 +246,28 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		if cap(scratch.buf) > 1<<20 {
 			scratch.buf = nil
 		}
-		if opts.Trace != nil || err != nil {
-			path := make([]Choice, x.depth)
-			for i, d := range x.path[:x.depth] {
-				path[i] = d.selected()
+		if opts.Trace != nil {
+			var failed error
+			func() {
+				defer catchPanic(&failed)
+				opts.Trace(x.choices())
+			}()
+			if err == nil {
+				err = failed
 			}
-			if opts.Trace != nil {
-				opts.Trace(path)
-			}
-			if err != nil {
-				f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route}
-				for i, c := range path {
-					var site sourceSite
-					if i < len(x.sites) {
-						site = x.sites[i]
-					}
-					f.Events = append(f.Events, Event{Step: i + 1, Choice: c, Site: site.String()})
+		}
+		if err != nil {
+			path := x.choices()
+			f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route}
+			for i, c := range path {
+				var site sourceSite
+				if i < len(x.sites) {
+					site = x.sites[i]
 				}
-				f.formatDetails()
-				return x.Stats, f
+				f.Events = append(f.Events, Event{Step: i + 1, Choice: c, Site: site.String()})
 			}
+			f.formatDetails()
+			return x.Stats, f
 		}
 		if route != nil {
 			return x.Stats, nil
@@ -279,6 +281,15 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 			return x.Stats, nil
 		}
 	}
+}
+
+// choices gives Trace and the failure report independent copies of the path.
+func (x *explorer) choices() []Choice {
+	path := make([]Choice, x.depth)
+	for i, d := range x.path[:x.depth] {
+		path[i] = d.selected()
+	}
+	return path
 }
 
 // next advances the last decision with an untried alternative. The next run
