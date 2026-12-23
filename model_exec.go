@@ -1111,6 +1111,9 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 				for j := range n {
 					b[j] = byte(v.Load(base + j))
 				}
+				if id, ok := v.strings[string(b)]; ok {
+					return id
+				}
 				return v.str(string(b))
 			}
 			text := v.text[v.eval(i.X)]
