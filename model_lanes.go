@@ -389,7 +389,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		m.symmetryReason += ", live " + l.id.String() + " registers"
 	}
 	if l.scan != "" {
-		m.symmetryReason += ", but no states merge because an actor visits the workers over several steps at " + l.scan
+		m.symmetryReason += ", but no states merge because code may depend on worker order (" + l.scan + ")"
 	} else {
 		shapes := slices.Clone(l.shapes)
 		slices.Sort(shapes)
