@@ -180,7 +180,9 @@ interpreted runner without native projection. Probes can read scratch
 words written earlier in the current step. A probe's writes never make
 an unreadable scratch word readable by its caller.
 [Transition and progress checks](search.md#check-transitions) also
-support read-only observations of the scenario.
+support read-only observations of the scenario. A Transition observation
+must contain only booleans, integers, strings, times, or structs and
+arrays of those. A reference into one state can point elsewhere in the next.
 
 ## Scope
 

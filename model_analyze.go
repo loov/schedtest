@@ -137,6 +137,11 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.recovers = true
 					}
 					switch name {
+					case "schedtest.Transition":
+						result := static.Signature.Params().At(1).Type().Underlying().(*types.Signature).Results().At(0).Type()
+						if !transitionValue(result, map[types.Type]bool{}) {
+							report("Transition must observe self-contained values without references")
+						}
 					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprintln":
 						if a.errorModels[name] == nil {
 							if a.errorModels == nil {
@@ -741,4 +746,30 @@ func varargCall(store *ssa.Store) *intrinsic {
 func configured(names map[string]string, name string) bool {
 	_, ok := names[name]
 	return ok
+}
+
+// transitionValue checks that an observation still means the same thing
+// in the next heap, where addresses can move or be reused.
+func transitionValue(t types.Type, seen map[types.Type]bool) bool {
+	if seen[t] {
+		return true
+	}
+	seen[t] = true
+	if isSpecial(t, "time", "Time") {
+		return true
+	}
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0
+	case *types.Array:
+		return transitionValue(u.Elem(), seen)
+	case *types.Struct:
+		for f := range u.Fields() {
+			if !transitionValue(f.Type(), seen) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }

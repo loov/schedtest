@@ -304,3 +304,22 @@ func TestReplayNativePanicText(t *testing.T) {
 		t.Fatal(err, failure, result.Native)
 	}
 }
+
+func TestTransitionAddress(t *testing.T) {
+	type observation struct{ M [1]*int }
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) {
+			var ch chan int
+			s.Go("", func(a *schedtest.Actor) { ch = make(chan int); a.Step("replace"); ch = make(chan int) })
+			schedtest.Transition(s, func() chan int { return ch }, func(before, after chan int) bool { return before == nil || before == after })
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("", func(*schedtest.Actor) {})
+			schedtest.Transition(s, func() observation { return observation{} }, func(a, b observation) bool { return a == b })
+		},
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "Transition") || !strings.Contains(err.Error(), "progress_test.go:") {
+			t.Errorf("address observation: %v", err)
+		}
+	}
+}
