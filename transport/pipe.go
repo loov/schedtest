@@ -115,8 +115,10 @@ func expired(at time.Time) bool { return !at.IsZero() && time.Since(at) >= 0 }
 // the same errors but never waits.
 func (c *Conn) Read(p []byte) (int, error) {
 	d := c.in
-	d.read.Lock()
-	defer d.read.Unlock()
+	if len(p) != 0 {
+		d.read.Lock()
+		defer d.read.Unlock()
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for {
@@ -178,8 +180,10 @@ func (c *Conn) FailWrite(after int, err error) {
 // but never waits.
 func (c *Conn) Write(p []byte) (int, error) {
 	d := c.out
-	d.write.Lock()
-	defer d.write.Unlock()
+	if len(p) != 0 {
+		d.write.Lock()
+		defer d.write.Unlock()
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	n := 0
