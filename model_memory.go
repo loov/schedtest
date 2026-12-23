@@ -19,7 +19,7 @@ type pageWrites struct {
 	first    page
 	hasFirst bool
 	// dirty holds the changed copy of a page by page number, and touched
-	// lists those numbers. A slice index beats a map lookup on every
+	// lists the pages' base addresses. A slice index beats a map lookup on every
 	// read after the step's first write.
 	dirty   []*page
 	touched []int64
@@ -40,7 +40,7 @@ func (s *image) discardWrites() {
 	if w := s.writes; w != nil {
 		w.hasFirst = false
 		for _, i := range w.touched {
-			w.dirty[i] = nil
+			w.dirty[i>>pageShift] = nil
 		}
 		w.touched = w.touched[:0]
 		s.spareWrites, s.writes = w, nil
@@ -185,7 +185,7 @@ func (s *image) store(addr, x int64) {
 		b = w.pages[n]
 		*b = *prev
 		w.dirty[index] = b
-		w.touched = append(w.touched, index)
+		w.touched = append(w.touched, index<<pageShift)
 	}
 	b[addr&15] = x
 }
@@ -255,11 +255,7 @@ func (s *image) commitPages() {
 		s.first = s.intern(w.first)
 	}
 	if len(w.touched) > 0 {
-		var local [8]int64
-		addresses := local[:0]
-		for _, index := range w.touched {
-			addresses = append(addresses, index<<pageShift)
-		}
+		addresses := w.touched
 		slices.Sort(addresses)
 		// Grow only far enough to reach the highest write. Removing
 		// empty levels after a clear restores the original state key.

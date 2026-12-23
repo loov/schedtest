@@ -535,3 +535,22 @@ func TestPageDuplicate(t *testing.T) {
 		t.Fatal(id, n, len(p.pages.slots))
 	}
 }
+
+// TestPageWritesReuse checks that a broad, sparse commit can reuse the
+// buffers of the previous commit.
+func TestPageWritesReuse(t *testing.T) {
+	p := new(program)
+	p.intern(page{})
+	s := &image{program: p}
+	write := func() {
+		for i := int64(50); i > 0; i-- {
+			addr := i * 10003
+			s.store(addr, s.load(addr)^i)
+		}
+		s.commitPages()
+	}
+	write()
+	if n := testing.AllocsPerRun(10, write); n != 0 {
+		t.Fatalf("%.1f allocations per commit", n)
+	}
+}
