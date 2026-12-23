@@ -102,6 +102,7 @@ type Failure struct {
 	Cause         error
 	Path, Shorter []Choice
 	Details       string
+	warnings      string
 	// These options decide whether a path fails its progress conditions.
 	stutter, weakFair, customFair bool
 }
@@ -257,7 +258,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 		}
 		path = other.Path
 		f.Shorter = path
-		f.Events, f.Details = other.Events, other.Details
+		f.Events, f.Details, f.warnings = other.Events, other.Details, other.warnings
 		return true
 	}
 	budget := 192
@@ -447,13 +448,14 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 			f.Waits = append(f.Waits, edge.String())
 		}
 	}
-	f.formatDetails()
+	f.warnings = ""
 	if diverged != nil {
-		f.Details += fmt.Sprintf("\n  no wait graph: %s", withoutStack(diverged))
+		f.warnings += fmt.Sprintf("\n  no wait graph: %s", withoutStack(diverged))
 	}
 	if replayable(f.Cause) && !f.Matches(&Failure{Cause: err}) && !samePanic(f.Cause, err) {
-		f.Details += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
+		f.warnings += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
 	}
+	f.formatDetails()
 }
 
 // formatDetails renders the diagnostic events and blocked actors in the order
@@ -475,6 +477,7 @@ func (f *Failure) formatDetails() {
 	for _, wait := range f.Waits {
 		fmt.Fprintf(&b, "\n  %s", wait)
 	}
+	b.WriteString(f.warnings)
 	f.Details = b.String()
 }
 

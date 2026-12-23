@@ -462,6 +462,14 @@ func TestHistoryDiverged(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "it ended with: panic: again\n") || strings.Contains(err.Error(), "goroutine") {
 		t.Error(err)
 	}
+	f, ok := errors.AsType[*Failure](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	var html strings.Builder
+	if err := f.WriteHTML(&html); err != nil || !strings.Contains(html.String(), "no wait graph: panic: broken") || !strings.Contains(html.String(), "it ended with: panic: again") {
+		t.Error("missing diagnostic warnings", err)
+	}
 }
 
 // TestPanicCause checks that a native failure keeps the error an actor
