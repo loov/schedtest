@@ -573,14 +573,14 @@ func (g *collector) traceTimers() {
 // when they tick.
 func (g *collector) channelOrder(a, b timer) int {
 	x, y := g.load(a.handle+1), g.load(b.handle+1)
-	return cmp.Or(
-		// Unreachable channels have address zero, which wraps to the top.
-		cmp.Compare(uint64(g.reached(x)-1), uint64(g.reached(y)-1)),
-		cmp.Compare(a.due, b.due),
-		cmp.Compare(a.period, b.period),
-		cmp.Compare(g.load(x+2), g.load(y+2)),
-		cmp.Compare(g.load(x+3), g.load(y+3)),
-	)
+	// Unreachable channels have address zero, which wraps to the top.
+	if order := cmp.Or(cmp.Compare(uint64(g.reached(x)-1), uint64(g.reached(y)-1)), cmp.Compare(a.due, b.due), cmp.Compare(a.period, b.period)); order != 0 {
+		return order
+	}
+	if order := cmp.Compare(g.load(x+2), g.load(y+2)); order != 0 {
+		return order
+	}
+	return cmp.Compare(g.load(x+3), g.load(y+3))
 }
 
 func (g *collector) traceTimer(i int) {
