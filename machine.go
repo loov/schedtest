@@ -239,6 +239,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			}
 		}
 	}
+	storageStop := false
 	if opts.MaxBytes != 0 {
 		used := m.StorageBytes
 		if used() > opts.MaxBytes {
@@ -252,6 +253,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 				}
 			}
 			if used() > opts.MaxBytes {
+				storageStop = true
 				return ErrStorageLimit
 			}
 			return nil
@@ -334,7 +336,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
 	} else if cp != nil {
-		err = x.budget(cp)
+		err = x.budget(cp, &storageStop)
 	} else if opts.Compact {
 		err = x.compact()
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
@@ -403,7 +405,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if covered != nil && opts.Checkpoint != nil {
 		cp.data.Covered = covered.hits
 	}
-	if opts.MaxBytes > 0 && (wraps(err, ErrStorageLimit) || err == nil && full) {
+	if storageStop || full {
 		x.stats.Complete = false
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
