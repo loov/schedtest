@@ -631,3 +631,26 @@ func TestMinimizeInputsComparable(t *testing.T) {
 		t.Fatal(x, err)
 	}
 }
+
+type reportCode int
+
+func (reportCode) String() string { return "code" }
+
+// The HTML report compares the recorded strings, so two distinct codes
+// must remain distinguishable even when String prints the same label.
+func TestChangeWithStringer(t *testing.T) {
+	type state struct {
+		Code  reportCode
+		Value any
+	}
+	var event Event
+	changes(&event, "", reflect.ValueOf(state{1, reportCode(2)}), reflect.ValueOf(state{2, reportCode(3)}))
+	if len(event.Changes) != 2 {
+		t.Fatal(event.Changes)
+	}
+	for _, c := range event.Changes {
+		if c.Before == c.After {
+			t.Errorf("%+v", c)
+		}
+	}
+}

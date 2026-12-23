@@ -252,8 +252,33 @@ func changedFields(b *Event, name string, a, z reflect.Value) {
 		if name == "" {
 			name = "state"
 		}
-		b.Changes = append(b.Changes, Change{Field: name, Before: fmt.Sprint(a), After: fmt.Sprint(z)})
+		b.Changes = append(b.Changes, Change{Field: name, Before: fieldText(a), After: fieldText(z)})
 	}
+}
+
+// The report compares these strings across steps. A String method can
+// give several values the same label, so format the scalar itself.
+func fieldText(v reflect.Value) string {
+	switch v.Kind() {
+	case reflect.Bool:
+		return strconv.FormatBool(v.Bool())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(v.Int(), 10)
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return strconv.FormatUint(v.Uint(), 10)
+	case reflect.Float32, reflect.Float64:
+		return strconv.FormatFloat(v.Float(), 'g', -1, v.Type().Bits())
+	case reflect.Complex64, reflect.Complex128:
+		return strconv.FormatComplex(v.Complex(), 'g', -1, v.Type().Bits())
+	case reflect.String:
+		return v.String()
+	case reflect.Interface:
+		if !v.IsNil() {
+			x := v.Elem()
+			return fmt.Sprintf("%s(%s)", x.Type(), fieldText(x))
+		}
+	}
+	return fmt.Sprint(v)
 }
 
 // minimize minimizes the failing path within a fixed retry budget. A shorter
