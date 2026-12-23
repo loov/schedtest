@@ -164,7 +164,16 @@ type dictionary[K comparable, B uint8 | uint64] map[K]B
 func (d dictionary[K, B]) get(k K) (B, bool) { v, ok := d[k]; return v, ok }
 func (d dictionary[K, B]) set(k K, b B)      { d[k] = b }
 
+func (d dictionary[K, B]) claim(k K, visiting B) (B, bool) {
+	old, found := d[k]
+	if !found {
+		d[k] = visiting
+	}
+	return old, found
+}
+
 type storage[K comparable, B uint8 | uint64] interface {
+	claim(K, B) (B, bool)
 	get(K) (B, bool)
 	set(K, B)
 }
@@ -195,16 +204,22 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 		if check && !validKey(k) {
 			return 0, fail("state key must be comparable and contain no NaN")
 		}
-		if bits, ok := memo.get(k); ok {
+		var bits B
+		var ok bool
+		if m.Limit > 0 && r.States >= m.Limit {
+			// Existing states still count for cycle detection at the limit.
+			if bits, ok = memo.get(k); !ok {
+				return 0, fail("state limit reached")
+			}
+		} else {
+			bits, ok = memo.claim(k, visiting)
+		}
+		if ok {
 			if bits == visiting {
 				return 0, fail("cycle in acyclic protocol")
 			}
 			return bits, nil
 		}
-		if m.Limit > 0 && r.States >= m.Limit {
-			return 0, fail("state limit reached")
-		}
-		memo.set(k, visiting)
 		r.States++
 		if m.Observe != nil {
 			m.Observe(*s, path)

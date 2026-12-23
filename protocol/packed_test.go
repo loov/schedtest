@@ -20,7 +20,12 @@ func TestPacked(t *testing.T) {
 		if _, ok := p.get(k); ok {
 			t.Fatal("alias", k)
 		}
-		p.set(k, 128)
+		if _, ok := p.claim(k, 128); ok {
+			t.Fatal("already claimed", k)
+		}
+		if old, ok := p.claim(k, 99); !ok || old != 128 {
+			t.Fatal("overwritten visit", k, old)
+		}
 		p.set(k, uint8(i%128))
 	}
 	for i, k := range keys {

@@ -135,7 +135,12 @@ func (p *packed) get(k uint64) (uint8, bool) {
 	return uint8(v) - 1, v != 0
 }
 
-func (p *packed) set(k uint64, bits uint8) {
+func (p *packed) set(k uint64, bits uint8) { p.put(k, bits, true) }
+
+// claim records a visit on a miss, probing a fresh key just once.
+func (p *packed) claim(k uint64, visiting uint8) (uint8, bool) { return p.put(k, visiting, false) }
+
+func (p *packed) put(k uint64, bits uint8, replace bool) (uint8, bool) {
 	x := mix(k)
 	s := &p.shards[byte(x)]
 	if len(s.slots) == 0 {
@@ -143,12 +148,17 @@ func (p *packed) set(k uint64, bits uint8) {
 	}
 	key := x &^ 255
 	i := s.find(key)
-	if s.slots[i] == 0 {
-		if (s.count+1)*5 > len(s.slots)*4 {
-			p.bytes += s.grow()
-			i = s.find(key)
+	if prior := s.slots[i]; prior != 0 {
+		if replace {
+			s.slots[i] = key | uint64(bits+1)
 		}
-		s.count++
+		return uint8(prior) - 1, true
 	}
+	if (s.count+1)*5 > len(s.slots)*4 {
+		p.bytes += s.grow()
+		i = s.find(key)
+	}
+	s.count++
 	s.slots[i] = key | uint64(bits+1)
+	return 0, false
 }
