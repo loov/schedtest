@@ -272,3 +272,28 @@ func TestGeneratedSiteBoundary(t *testing.T) {
 		}
 	}
 }
+
+func TestScenarioRegressionBuiltins(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		cfg        ModelConfig
+		script, ok bool
+	}{
+		{"string", ModelConfig{Replace: map[string]string{}}, false, false},
+		{"string", ModelConfig{Reject: []string{"test"}}, true, false},
+		{"uint8", ModelConfig{Overlay: map[string][]byte{"a.go": {0}}}, false, false},
+		{"nil", ModelConfig{}, true, false},
+		{"nil", ModelConfig{}, false, true},
+		{"string", ModelConfig{SharedMemory: true}, true, true},
+		{"uint8", ModelConfig{Yield: []string{"yield"}}, false, true},
+	} {
+		f := Failure{Path: []Choice{{}}}
+		if tc.script {
+			f.script = &scriptFailure{}
+		}
+		var b bytes.Buffer
+		if err := f.WriteScenario(&b, "demo", "TestFound", tc.name, tc.cfg); (err == nil) != tc.ok {
+			t.Errorf("%s, script %v: %v\n%s", tc.name, tc.script, err, b.String())
+		}
+	}
+}

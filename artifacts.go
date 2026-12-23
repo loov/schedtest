@@ -119,7 +119,7 @@ func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) er
 }
 
 // configSource omits zero fields and protects booleans from shadowing.
-func configSource(cfg ModelConfig) string {
+func configSource(cfg ModelConfig, setup string) (string, error) {
 	var b strings.Builder
 	b.WriteString("schedtest.ModelConfig{")
 	v := reflect.ValueOf(cfg)
@@ -129,36 +129,49 @@ func configSource(cfg ModelConfig) string {
 			continue
 		}
 		b.WriteString(v.Type().Field(i).Name + ":")
-		if field.Kind() == reflect.Bool {
+		// A composite literal includes its type. All map and slice
+		// fields use string and Overlay also spells out uint8.
+		switch {
+		case field.Kind() == reflect.Bool:
 			b.WriteString(gosource.Bool(field.Bool()))
-		} else {
+		case setup == "string" && (field.Kind() == reflect.Map || field.Kind() == reflect.Slice),
+			setup == "uint8" && field.Type() == reflect.TypeFor[map[string][]byte]():
+			return "", fmt.Errorf("schedtest: setup %s hides a builtin type in ModelConfig.%s", setup, v.Type().Field(i).Name)
+		default:
 			fmt.Fprintf(&b, "%#v", field.Interface())
 		}
 		b.WriteByte(',')
 	}
 	b.WriteByte('}')
-	return b.String()
+	return b.String(), nil
 }
 
 // WriteScenario writes a replay test for a named setup in the same
 // package. It includes the model settings and shortest known schedule.
 // Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
-	if f.script != nil {
-		return f.script.writeScenario(w, pkg, test, setup, cfg, f.Cause)
+	config, err := configSource(cfg, setup)
+	if err != nil {
+		return err
 	}
-	call := fmt.Sprintf("cfg := %s\ncfg.Check(t,%s,opts)", configSource(cfg), setup)
+	if f.script != nil {
+		return f.script.writeScenario(w, pkg, test, setup, config, f.Cause)
+	}
+	call := fmt.Sprintf("cfg := %s\ncfg.Check(t,%s,opts)", config, setup)
 	return f.writeTest(w, pkg, test, setup, call)
 }
 
-func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig, cause error) error {
+func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config string, cause error) error {
+	if setup == "nil" {
+		return fmt.Errorf("schedtest: setup nil hides nil in the script checks")
+	}
 	// As in writeTest, only a progress failure depends on fairness.
 	if s.check && s.customFair && progressFailure(cause) {
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
 	var body strings.Builder
 	var imports string
-	fmt.Fprintf(&body, "cfg := %s\nm,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", configSource(cfg), setup)
+	fmt.Fprintf(&body, "cfg := %s\nm,err:=cfg.Compile(%s)\nif err!=nil {t.Fatal(err)}\n", config, setup)
 	fmt.Fprintf(&body, "script:=schedtest.Script{MaxSteps:%d,WeakFair:%s}\n", s.maxSteps, gosource.Bool(s.weakFair))
 	for _, c := range s.commands {
 		if c.kind == advanceClock {
