@@ -55,7 +55,10 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 					return false
 				}
 			case *ast.GoStmt:
-				if actor != nil && reach.nativeMethod(n.Call) != nil {
+				// Even an actor literal cannot share its actor's gate with
+				// the goroutine that starts it.
+				sig, _ := s.info.TypeOf(n.Call.Fun).Underlying().(*types.Signature)
+				if sig != nil && takesActor(sig) || actor != nil && reach.nativeMethod(n.Call) != nil {
 					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
 				}
 			case *ast.CallExpr:

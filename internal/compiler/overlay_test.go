@@ -134,10 +134,12 @@ func rewriteNative(test string) (string, error) {
 // correctly fail instead of running unscheduled.
 func TestNativeRewriteRejects(t *testing.T) {
 	for name, tc := range map[string]struct{ head, body, want string }{
-		"nested":   {"", `func(){ b.Add(1) }()`, "nested function literals"},
-		"go":       {"", `go b.Add(1)`, "go statements"},
-		"dot":      {"", `b.Add(1)`, "by name"},
-		"shadowed": {"", `st := 1; _ = st; b.Add(1)`, "shadowed"},
+		"nested":         {"", `func(){ b.Add(1) }()`, "nested function literals"},
+		"go":             {"", `go b.Add(1)`, "go statements"},
+		"go actor":       {"", "go func(a *st.Actor) { b.Add(1) }(a)", "go statements"},
+		"go actor alias": {"", "worker := func(a *st.Actor) { b.Add(1) }; go worker(a)", "go statements"},
+		"dot":            {"", `b.Add(1)`, "by name"},
+		"shadowed":       {"", `st := 1; _ = st; b.Add(1)`, "shadowed"},
 		"generic": {"type G[T any] struct{ mu sync.Mutex }\nfunc (g *G[T]) Add(){ g.mu.Lock(); g.mu.Unlock() }\n",
 			`var g G[int]; g.Add()`, "non-generic"},
 		"tuple": {"func (b *Box) Put(x, y int){ b.mu.Lock(); b.n += x*y; b.mu.Unlock() }\nfunc two() (int, int) { return 1, 2 }\n",
