@@ -68,26 +68,123 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 	if c.decls == nil {
 		c.decls = map[token.Pos]*ast.FuncDecl{}
 		c.values = map[token.Pos][]ast.Expr{}
+		var stores []store
 		for _, file := range c.files {
-			f.bind(file)
+			stores = f.bind(file, stores)
 			for _, decl := range file.Decls {
 				if fn, ok := decl.(*ast.FuncDecl); ok {
 					c.decls[fn.Name.Pos()] = fn
 				}
 			}
 		}
+		// All parameter bindings and assignments must be available before
+		// following references, including those in other files or loops.
+		writes := make(map[token.Pos][]ast.Expr)
+		for _, s := range stores {
+			c.storage(s.target, func(x ast.Expr) {
+				v := c.variable(x)
+				writes[v] = append(writes[v], s.value)
+			})
+		}
+		for v, values := range writes {
+			c.values[v] = append(c.values[v], values...)
+		}
 	}
 	return f
 }
 
+// A store changes a callback through a pointer or a container.
+type store struct{ target, value ast.Expr }
+
+// storage visits the variables that a write through x may reach. A
+// reference assignment shares storage, while copying an array does not.
+func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
+	seen := map[token.Pos]bool{}
+	var walk, returns func(ast.Expr)
+	returns = func(fun ast.Expr) {
+		switch e := ast.Unparen(fun).(type) {
+		case *ast.FuncLit:
+			resultValues(e.Type, e.Body, walk)
+		case *ast.IndexExpr:
+			returns(e.X)
+		case *ast.IndexListExpr:
+			returns(e.X)
+		case *ast.Ident, *ast.SelectorExpr:
+			v := c.variable(fun)
+			if seen[v] {
+				return
+			}
+			seen[v] = true
+			if fn := c.decls[v]; fn != nil && fn.Body != nil {
+				resultValues(fn.Type, fn.Body, walk)
+			}
+			for _, value := range c.values[v] {
+				returns(value)
+			}
+		}
+	}
+	walk = func(x ast.Expr) {
+		switch e := ast.Unparen(x).(type) {
+		case *ast.SliceExpr:
+			walk(e.X)
+		case *ast.StarExpr:
+			walk(e.X)
+		case *ast.IndexExpr:
+			walk(e.X)
+		case *ast.TypeAssertExpr:
+			walk(e.X)
+		case *ast.UnaryExpr:
+			if e.Op == token.AND {
+				walk(e.X)
+			}
+		case *ast.CallExpr:
+			if c.info.Types[e.Fun].IsType() {
+				walk(e.Args[0])
+			} else {
+				returns(e.Fun)
+			}
+		case *ast.Ident, *ast.SelectorExpr:
+			v := c.variable(x)
+			if seen[v] {
+				return
+			}
+			seen[v] = true
+			visit(x)
+			t := c.info.TypeOf(x)
+			if t != nil { // the declaration of a named result may lack a type
+				switch t.Underlying().(type) {
+				case *types.Pointer, *types.Slice, *types.Map, *types.Interface:
+				default:
+					return
+				}
+			}
+			for _, value := range c.values[v] {
+				walk(value)
+			}
+		}
+	}
+	walk(x)
+}
+
 // bind records callbacks even when a caller or constructor in another
 // file supplies them.
-func (f *funcs) bind(file *ast.File) {
+func (f *funcs) bind(file *ast.File, stores []store) []store {
 	// assign stores each value in its target, or one call in all of them.
 	assign := func(targets, values []ast.Expr) {
 		for i, x := range targets {
-			if v := f.variable(x); v.IsValid() && len(values) > 0 {
-				f.values[v] = append(f.values[v], values[min(i, len(values)-1)])
+			if x == nil || len(values) == 0 {
+				continue
+			}
+			value := values[min(i, len(values)-1)]
+			switch ast.Unparen(x).(type) {
+			case *ast.StarExpr, *ast.IndexExpr:
+				if holdsFunc(f.info.TypeOf(x)) {
+					stores = append(stores, store{x, value})
+				}
+			default:
+				if v := f.variable(x); v.IsValid() {
+					f.values[v] = append(f.values[v], value)
+				}
 			}
 		}
 	}
@@ -132,6 +229,7 @@ func (f *funcs) bind(file *ast.File) {
 		}
 		return true
 	})
+	return stores
 }
 
 // unlockCalls passes to yield each method that releases a lock and can run
@@ -380,12 +478,16 @@ func (f *funcs) dispatch(want *types.Func, depth int, yield func(*ast.SelectorEx
 	}
 }
 
-// A defer can change named results even after an explicit return.
 func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, depth int, yield func(sel *ast.SelectorExpr)) {
+	resultValues(typ, body, func(x ast.Expr) { f.follow(x, depth, yield) })
+}
+
+// A defer can change named results even after an explicit return.
+func resultValues(typ *ast.FuncType, body *ast.BlockStmt, visit func(ast.Expr)) {
 	if typ.Results != nil {
 		for _, field := range typ.Results.List {
 			for _, id := range field.Names {
-				f.follow(id, depth, yield)
+				visit(id)
 			}
 		}
 	}
@@ -395,7 +497,7 @@ func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, depth int, yield
 			return false
 		case *ast.ReturnStmt:
 			for _, x := range n.Results {
-				f.follow(x, depth, yield)
+				visit(x)
 			}
 		}
 		return true
