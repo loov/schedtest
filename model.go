@@ -107,23 +107,26 @@ func CompileCase[Case any](input Case, setup func(*Scenario, Case)) (Machine[Mod
 // native run gets a shallow copy of a pointer input. Data it references
 // is shared between runs.
 func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Scenario, Case)) (Machine[ModelState], error) {
-	m, err := cfg.compile(setup, input)
+	saved := copyCase(input)
+	m, err := cfg.compile(setup, saved)
 	if err == nil {
-		saved := reflect.ValueOf(input)
-		if saved.Kind() == reflect.Pointer {
-			saved = reflect.ValueOf(saved.Elem().Interface())
-		}
 		m.native = nativeRunner(m.model, cfg, func(s *Scenario) {
-			x := input
-			if reflect.TypeOf(input).Kind() == reflect.Pointer {
-				fresh := reflect.New(saved.Type())
-				fresh.Elem().Set(saved)
-				x = fresh.Interface().(Case)
-			}
-			setup(s, x)
+			setup(s, copyCase(saved))
 		}, nil)
 	}
 	return m, err
+}
+
+// copyCase keeps the model's reference input separate from the caller
+// and from each native execution.
+func copyCase[T any](input T) T {
+	v := reflect.ValueOf(input)
+	if v.Kind() != reflect.Pointer || v.IsNil() {
+		return input
+	}
+	fresh := reflect.New(v.Elem().Type())
+	fresh.Elem().Set(v.Elem())
+	return fresh.Convert(v.Type()).Interface().(T)
 }
 
 var modelMachines atomic.Uint64
