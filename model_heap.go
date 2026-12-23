@@ -335,11 +335,10 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 	case traceAddress:
 		// Built-in contexts are addresses. Context implementations created
 		// by the scenario use the same tagged boxes as other interfaces.
-		// Likewise a Locker, and the Cond that stores it, holds a
-		// *sync.Mutex address or a box.
+		// Likewise a Locker holds a *sync.Mutex address or a box.
 		if kindOf(x) == wordBox {
 			switch special(t) {
-			case "context.Context", "sync.Locker", "sync.Cond":
+			case "context.Context", "sync.Locker":
 				return g.boxed(x)
 			}
 		}

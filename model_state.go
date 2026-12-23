@@ -477,7 +477,8 @@ var specialKinds = map[string]traceKind{
 	"sync/atomic.Pointer":     traceAddress,
 	"runtime/trace.Task":      traceAddress,
 	"time.Timer":              traceAddress, // C in a user value. NewTimer allocates an opaque handle.
-	"sync.Cond":               traceAddress,
+	"sync.copyChecker":        traceAddress, // Cond remembers its address on first use.
+	"sync.notifyList":         traceScalar,  // Waiters live on their actors.
 	"sync.Map":                traceAddress,
 	"sync.Locker":             traceAddress,
 	"context.Context":         traceAddress,

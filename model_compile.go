@@ -450,9 +450,7 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 		case *ssa.FieldAddr:
 			elem := i.X.Type().Underlying().(*types.Pointer).Elem()
 			st := elem.Underlying().(*types.Struct)
-			if special(elem) != "sync.Cond" || st.Field(i.Field).Name() != "L" {
-				op.offset = offset(st, i.Field)
-			}
+			op.offset = offset(st, i.Field)
 		case *ssa.Field:
 			op.offset = offset(i.X.Type().Underlying().(*types.Struct), i.Field)
 			op.size, op.total = width(i.Type()), width(i.X.Type())

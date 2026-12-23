@@ -402,16 +402,30 @@ func (v *Executor) split(gap gapRule, addr, delta int64) bool {
 // *sync.Mutex.
 const condPark = "Cond.Wait"
 
+// A Cond has one word each for noCopy, L, notifyList and copyChecker.
+// The latter two have model-specific layouts in specialKinds.
+const (
+	condLocker  = 1
+	condChecker = 3
+)
+
 // boxedLock reports whether the Cond at addr has a Locker other than a
 // *sync.Mutex, which Wait must call through the interface.
 func (v *Executor) boxedLock(addr int64) bool {
-	return addr != 0 && kindOf(v.Load(addr)) == wordBox
+	return addr != 0 && kindOf(v.Load(addr+condLocker)) == wordBox
 }
 
 // changeWaiters checks the address of a Cond. Waiting and notifying both change
 // its waiter set.
 func (v *Executor) changeWaiters(addr int64) {
 	notNil(addr)
+	switch v.Load(addr + condChecker) {
+	case 0:
+		v.Store(addr+condChecker, addr)
+	case addr:
+	default:
+		panic(libraryPanic("sync.Cond is copied"))
+	}
 	if v.tracking != nil {
 		v.tracking.Write |= resourceBit(addr)
 	}
@@ -424,7 +438,7 @@ func (v *Executor) waitMutex(how behavior, addr int64) bool {
 	if how == blocks {
 		return true
 	}
-	mu := v.Load(addr)
+	mu := v.Load(addr + condLocker)
 	if mu == 0 {
 		panic(nilDereference)
 	}
@@ -453,12 +467,12 @@ func (v *Executor) waitMutex(how behavior, addr int64) bool {
 // notify wakes one actor that waits on the Cond at addr, or all of them, and
 // reports whether the actor suspended first.
 func (v *Executor) notify(how behavior, addr int64, one bool) bool {
+	if one && how == parks && v.park("signal", 1) {
+		v.t.signal = addr
+		return true
+	}
 	v.changeWaiters(addr)
 	if one {
-		if how == parks && v.park("signal", 1) {
-			v.t.signal = addr
-			return true
-		}
 		v.note("signal", addr)
 	} else {
 		v.note("broadcast", addr)
@@ -523,7 +537,7 @@ func (v *Executor) wake(t *thread, addr int64) {
 		return
 	}
 	t.mutex = 0
-	if mu := v.Load(addr); mu > 0 && mu < v.size {
+	if mu := v.Load(addr + condLocker); mu > 0 && mu < v.size {
 		t.mutex = mu
 	}
 }
@@ -863,8 +877,9 @@ func (v *Executor) waiters(addr int64) int64 {
 }
 
 func (v *Executor) newCond(_ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
-	cond := v.allocate(1, c.Signature().Results().At(0).Type().Underlying().(*types.Pointer).Elem())
-	v.Store(cond, a[0])
+	t := c.Signature().Results().At(0).Type().Underlying().(*types.Pointer).Elem()
+	cond := v.allocate(width(t), t)
+	v.Store(cond+condLocker, a[0])
 	return cond, finished
 }
 
@@ -892,9 +907,7 @@ func (v *Executor) condJoin(how behavior, a words) bool {
 	if how == blocks {
 		return true
 	}
-	if v.tracking != nil {
-		v.tracking.Write |= resourceBit(a[0])
-	}
+	v.changeWaiters(a[0])
 	v.mustNotWait()
 	v.note("wait", a[0])
 	v.t.cond = a[0]

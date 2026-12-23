@@ -232,6 +232,7 @@ var panicking = map[string][]string{
 	"non-positive interval for NewTicker":             {"c := time.NewTicker(time.Duration(X)); c.Stop()"},
 	"non-positive interval for Ticker.Reset":          {"c := time.NewTicker(1); c.Reset(time.Duration(X)); c.Stop()"},
 	"time: ":                                          {"c := new(time.Timer); if X > 0 { c = time.NewTimer(1) }; c.Stop()"},
+	"sync.Cond is copied":                             {"var c [2]sync.Cond; if X < 0 { c[0].Broadcast() }; copy(c[1:], c[:1]); c[1].Broadcast()"},
 	"sync: negative WaitGroup counter":                {"var g sync.WaitGroup; g.Add(X)"},
 	"panic called with nil argument":                  {"if X < 0 { panic(nil) }"},
 	"cannot be negative":                              {"_ = slices.Grow([]int{}, X)"},
