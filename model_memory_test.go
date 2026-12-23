@@ -572,3 +572,23 @@ func TestPageSparseWrite(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// TestSetupRoots checks the roots shared by lane analysis and collection.
+// Adjacent pointers can straddle the mask word boundary.
+func TestSetupRoots(t *testing.T) {
+	word := types.Typ[types.Int]
+	p := &program{fixed: 1, fixedEnd: 130, objectLayouts: map[int64][]object{}}
+	s := &image{program: p, flat: make([]int64, 131), size: 131, objects: []object{{63, 2, types.NewPointer(word)}, {130, 1, word}}}
+	a, b := s.setupRoots(), s.setupRoots()
+	if len(a) != 2 || len(b) != 2 || &a[0] != &b[0] {
+		t.Errorf("setup roots not shared")
+	}
+	s.collect()
+	for _, addr := range []int64{62, 63, 64, 65, 129} {
+		s.heapTouched = false
+		s.store(addr, 1)
+		if s.heapTouched != (addr == 63 || addr == 64) {
+			t.Errorf("heapTouched at %d = %v", addr, s.heapTouched)
+		}
+	}
+}

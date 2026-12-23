@@ -653,6 +653,9 @@ func (p *program) appendRoots(dst []rootCell, base int64, t types.Type, count in
 
 // setupRoots lists the setup words that can hold references.
 func (s *image) setupRoots() []rootCell {
+	if s.roots != nil {
+		return s.roots
+	}
 	roots := []rootCell{}
 	if s.contextRoot != 0 {
 		roots = append(roots, rootCell{s.contextRoot, traceAddress, opaque})
@@ -660,6 +663,7 @@ func (s *image) setupRoots() []rootCell {
 	for _, obj := range s.objects[:s.fixed] {
 		roots = s.appendRoots(roots, obj.base, obj.elem, obj.size/width(obj.elem))
 	}
+	s.roots = roots
 	return roots
 }
 
@@ -697,8 +701,7 @@ func (s *image) collect() int64 {
 	}
 	// Setup addresses never move. Visit only their reference cells
 	// and reserve space for the moving region before scanning it.
-	if s.roots == nil {
-		s.roots = s.setupRoots()
+	if s.rootMask == nil && len(s.setupRoots()) > 0 {
 		s.rootMask = make([]bool, s.fixedEnd)
 		for _, root := range s.roots {
 			if root.addr < s.fixedEnd {
