@@ -146,6 +146,7 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + "func link(a, b *World) { a.c.L = b.rw.RLocker() }", "c.L must be a mutex field of the same world"},
 		{one + "func link(a, b *World) { a.c = sync.Cond{L: &b.a} }", "c.L must be a mutex field of the same world"},
 		{one + "func link(a, b *World) { a.c.L, b.c.L = &b.a, &a.a }", "c.L must be a mutex field of the same world"},
+		{one + "type key int; func link(m map[any]*World) { m[key(1)].c.L = &m[1].a }", "c.L must be a mutex field of the same world"},
 		{one + "func link(ws []World) { ws[0].c.L = &ws[1].a }", "c.L must be a mutex field of the same world"},
 		{one + "func build(w *World) *World { return &World{c: sync.Cond{L: &w.a}} }", "c.L must be a mutex field of the same world"},
 		{one + "func build(w *World) *World { w = &World{c: sync.Cond{L: &w.a}}; return w }", "c.L must be a mutex field of the same world"},

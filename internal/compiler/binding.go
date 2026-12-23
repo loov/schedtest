@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"go/ast"
+	"go/constant"
 	"go/token"
 	"go/types"
 	"slices"
@@ -339,8 +340,21 @@ func (p *source) sameVar(x, y ast.Expr) bool {
 		if !ok || !p.sameVar(x.X, y.X) {
 			return false
 		}
-		i, j := p.info.Types[x.Index].Value, p.info.Types[y.Index].Value
-		return i != nil && j != nil && i.ExactString() == j.ExactString() || p.sameVar(x.Index, y.Index)
+		i, j := p.info.Types[x.Index], p.info.Types[y.Index]
+		// An interface map key includes its dynamic type. In particular,
+		// i and &i are different keys even when they name the same variable.
+		if !types.Identical(i.Type, j.Type) {
+			switch pointee(p.info.TypeOf(x.X)).Underlying().(type) {
+			case *types.Array, *types.Slice:
+				// Integer indices can have different types.
+			default:
+				return false
+			}
+		}
+		if i.Value != nil && j.Value != nil {
+			return constant.Compare(i.Value, token.EQL, j.Value)
+		}
+		return p.sameVar(x.Index, y.Index)
 	}
 	return false
 }
