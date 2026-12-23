@@ -163,7 +163,7 @@ func scenarioPackage(source string, overlay map[string][]byte) (*ssa.Package, st
 		load, _ = packages.LoadOrStore(key, sync.OnceValues(func() (*ssa.Package, error) {
 			pkg, err := loadPackage(meta, paths)
 			if err == nil {
-				programScopes.Store(pkg.Prog, new(scopes))
+				programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
 			}
 			return pkg, err
 		}))

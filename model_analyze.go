@@ -374,13 +374,14 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	if a.invariant != nil {
 		visit(a.invariant, nil)
 	}
-	if order, err := readLockOrder(root.Prog); err != nil {
+	shared := a.programScopes(root.Prog)
+	if order, err := shared.order(); err != nil {
 		issues = append(issues, err.Error())
 	} else if len(order.before)+len(order.by) > 0 {
 		a.lockOrder = order
 		a.holders = true
 	}
-	declared := typeInvariants(root.Prog)
+	declared := shared.invariants()
 	a.typeInvariants = map[types.Type]*ssa.Function{}
 	// A method can be the first to call recover, and recovered values need
 	// tables that bring in more methods. Methods and invariants can also

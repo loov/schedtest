@@ -67,9 +67,9 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 				if !ok || !contractFunc(call.Call.StaticCallee()) {
 					continue
 				}
-				var args []string
-				for _, arg := range call.Call.Args {
-					args = append(args, constant.StringVal(arg.(*ssa.Const).Value))
+				args := make([]string, len(call.Call.Args))
+				for i, arg := range call.Call.Args {
+					args[i] = constant.StringVal(arg.(*ssa.Const).Value)
 				}
 				switch call.Call.StaticCallee().Name() {
 				case contract.LockBefore:
@@ -91,7 +91,7 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 		}
 	}
 	// Close the order over chains, so A < B and B < C also give A < C.
-	var classes []lockClass
+	classes := make([]lockClass, 0, 2*len(order.before))
 	for pair := range order.before {
 		classes = append(classes, pair[0], pair[1])
 	}

@@ -90,24 +90,38 @@ type initScope struct {
 // scopes holds the initScopes of one program. They depend only on its
 // source, so every analysis of the program can share them.
 type scopes struct {
-	mu       sync.Mutex
-	packages map[*ssa.Package]*initScope
+	mu         sync.Mutex
+	packages   map[*ssa.Package]*initScope
+	order      func() (lockOrder, error)
+	invariants func() map[types.Type]*ssa.Function
 }
 
-// programScopes keeps the scopes of the programs that stay in the packages
-// cache for the life of the process.
+func newScopes(prog *ssa.Program) *scopes {
+	return &scopes{
+		order:      sync.OnceValues(func() (lockOrder, error) { return readLockOrder(prog) }),
+		invariants: sync.OnceValue(func() map[types.Type]*ssa.Function { return typeInvariants(prog) }),
+	}
+}
+
+// programScopes shares analysis between scenarios in the same loaded
+// program. A transient build removes its entry when generation ends.
 var programScopes sync.Map // *ssa.Program → *scopes
 
-// scope returns the initScope of pkg, computing it once per program in the
-// packages cache and once per analysis of any other program.
-func (a *analysis) scope(pkg *ssa.Package) *initScope {
+func (a *analysis) programScopes(prog *ssa.Program) *scopes {
 	if a.scopes == nil {
-		if shared, ok := programScopes.Load(pkg.Prog); ok {
+		if shared, ok := programScopes.Load(prog); ok {
 			a.scopes = shared.(*scopes)
 		} else {
-			a.scopes = &scopes{}
+			a.scopes = newScopes(prog)
 		}
 	}
+	return a.scopes
+}
+
+// scope returns the initScope of pkg, computing it once per shared
+// program and once per analysis of any other program.
+func (a *analysis) scope(pkg *ssa.Package) *initScope {
+	a.programScopes(pkg.Prog)
 	a.scopes.mu.Lock()
 	defer a.scopes.mu.Unlock()
 	s := a.scopes.packages[pkg]

@@ -37,6 +37,9 @@ func TestAnalyzeBuildsPackages(t *testing.T) {
 		t.Error("initialization code misses SetHook")
 	}
 
+	// Exercise the shared declaration cache concurrently on first use.
+	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
+	defer programScopes.Delete(pkg.Prog)
 	root := pkg.Func("TestTypeInvariantOtherPackage").AnonFuncs[0]
 	var wg sync.WaitGroup
 	for range 8 {

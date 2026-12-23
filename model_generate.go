@@ -39,6 +39,8 @@ func GenerateBlocksContext(ctx context.Context, dir string, paths []string, buil
 	if err != nil {
 		return nil, 0, err
 	}
+	programScopes.Store(pkg.Prog, newScopes(pkg.Prog))
+	defer programScopes.Delete(pkg.Prog)
 	blocks := map[string][]instruction{}
 	regions := map[string]*function{}
 	// interpret keeps blocks registered in this binary out of the output.
