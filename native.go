@@ -3,8 +3,8 @@ package schedtest
 import (
 	"fmt"
 	"maps"
+	"runtime"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -75,6 +75,8 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		// Use the full-copy runner for projection. A mismatch here
 		// precedes any differences introduced by the native runtime.
 		ref := p.fullCopy()
+		var payload any
+		ref.model.projectedPanic = &payload
 		var route []Choice
 		resume := ref.Resume
 		ref.Resume = func(state ModelState, c Choice) ModelState {
@@ -115,7 +117,11 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 				result.Native = finish()
 			}()
 		}
-		result.Reproduced = sameOutcome(f.Cause, result.Native)
+		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
+			result.Reproduced = payload == p.payload
+		} else {
+			result.Reproduced = sameOutcome(f.Cause, result.Native)
+		}
 		return result, nil
 	}
 }
@@ -135,14 +141,44 @@ func sameOutcome(want, got error) bool {
 	if p, ok := find[*panicFailure](got); ok {
 		if reason, ok := p.value.(Violation); ok { //nolint:errorlint // Only a direct assertion panic counts.
 			v, ok := find[Violation](want)
-			return ok && (v == reason || strings.HasSuffix(string(v), ": "+string(reason)))
+			return ok && v == reason
 		}
-		// The model adds the location to a panic in a condition.
-		if w, ok := find[*panicFailure](want); ok {
-			return strings.HasSuffix(w.message, ": "+p.message)
-		}
-		fault, ok := find[Fault](want)
-		return ok && strings.HasSuffix(string(fault), ": "+p.message)
+		return false
 	}
 	return failureSignature(want) == failureSignature(got)
+}
+
+// An error panic and a string panic can print alike.
+type errorPayload string
+
+func nativePayload(value any, text string) any {
+	switch value.(type) {
+	case Violation:
+		return value
+	case runtime.Error:
+		return runtimeError(text)
+	case error:
+		return errorPayload(text)
+	}
+	return value
+}
+
+// projectPanic records the value that escaped a deferred call or interface.
+func (v *Executor) projectPanic(x int64) {
+	if v.projectedPanic == nil {
+		return
+	}
+	if v.builtinError(x) {
+		*v.projectedPanic = errorPayload(v.errorText(x))
+		return
+	}
+	if kindOf(x) != wordBox {
+		return
+	}
+	box := v.values[-stackBase-x]
+	if box[0] == v.runtimeError {
+		*v.projectedPanic = runtimeError(v.text[box[1]])
+	} else {
+		*v.projectedPanic = v.formatArg(v.dynamicType(x), box[1])
+	}
 }

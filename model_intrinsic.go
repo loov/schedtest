@@ -558,7 +558,11 @@ func setClock(f func(*Executor, words) int64) handler {
 // failure either way, so later output would not show.
 func fatal(name string) handler {
 	return func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
-		v.failure = fmt.Sprintf("%s: %s", v.t.site(), v.assertionMessage(name, c.Args))
+		msg := v.assertionMessage(name, c.Args)
+		if v.projectedPanic != nil {
+			*v.projectedPanic = Violation(msg)
+		}
+		v.failure = fmt.Sprintf("%s: %s", v.t.site(), msg)
 		v.violation = true
 		return 0, stopped
 	}
