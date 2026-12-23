@@ -162,6 +162,24 @@ func TestLimitedFailure(t *testing.T) {
 	}
 }
 
+// TestStateID checks the boundary shared by indexed and full snapshots
+// without having to allocate several billion states.
+func TestStateID(t *testing.T) {
+	if strconv.IntSize == 32 {
+		t.Skip("an int counts no more states than an ID")
+	}
+	full := uint64(math.MaxUint32) + 1
+	if id := stateID(int(full - 1)); id != math.MaxUint32 {
+		t.Fatalf("last ID = %d", id)
+	}
+	defer func() {
+		if e := recover(); e != limitation("too many model states") {
+			t.Fatalf("expected state limit, got %v", e)
+		}
+	}()
+	stateID(int(full))
+}
+
 // TestIDLimit checks that running out of state IDs reports a limitation.
 // The search saves states outside the actor's own recovery.
 func TestIDLimit(t *testing.T) {

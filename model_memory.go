@@ -329,7 +329,7 @@ func (s *image) record() ModelState {
 			s.retained += bytesOf(f.regs) + bytesOf(f.defers)
 		}
 	}
-	id := ModelState(len(s.copies))
+	id := stateID(len(s.copies))
 	s.copies = append(s.copies, s)
 	return id
 }

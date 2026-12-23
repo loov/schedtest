@@ -30,6 +30,14 @@ func (t *snapshotIndex) key(id ModelState) []byte {
 	return c.data[c.ends[i]:c.ends[i+1]]
 }
 
+func stateID(n int) ModelState {
+	id := ModelState(n)
+	if int(id) != n {
+		panic(limitation("too many model states"))
+	}
+	return id
+}
+
 func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 	if hash == 0 {
 		hash = 1
@@ -45,10 +53,7 @@ func (t *snapshotIndex) intern(key []byte, hash uint32) (ModelState, bool) {
 		t.grow()
 		slot = t.find(key, hash)
 	}
-	id := ModelState(t.count)
-	if int(id) != t.count {
-		panic(limitation("too many model states"))
-	}
+	id := stateID(t.count)
 	i := id % snapshotChunk
 	if i == 0 {
 		// Estimate from the first key, but cap the initial reservation
