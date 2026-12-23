@@ -36,7 +36,7 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 	id := osDeadlineExceeded - 1 - int64(len(v.sentinels))
 	if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
 		for other, value := range v.sentinels {
-			if hostSentinels[other.Pkg.Pkg.Path()+"."+other.Name()] == host {
+			if hostSentinels[other.Pkg.Pkg.Path()+"."+other.Name()] == host { //nolint:errorlint // Interface equality needs the same sentinel.
 				id = value
 				break
 			}

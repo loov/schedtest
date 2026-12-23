@@ -130,7 +130,7 @@ func sameOutcome(want, got error) bool {
 		return true
 	}
 	if p, ok := find[*panicFailure](got); ok {
-		if reason, ok := p.value.(Violation); ok {
+		if reason, ok := p.value.(Violation); ok { //nolint:errorlint // Only a direct assertion panic counts.
 			v, ok := find[Violation](want)
 			return ok && (v == reason || strings.HasSuffix(string(v), ": "+string(reason)))
 		}
