@@ -37,16 +37,29 @@ func (v *Executor) isErrno(x int64) bool {
 	return kindOf(x) == wordBox && special(v.dynamicType(x)) == "syscall.Errno"
 }
 
-// errorText reads joined errors when asked, since Unwrap can change
+// errorText renders a built-in error for fmt. As with a custom Error
+// method, a panic that fmt would catch is a model limitation.
+func (v *Executor) errorText(x int64) string {
+	text, ok := v.readErrorText(x)
+	if !ok {
+		panic(limitation(formatPanic))
+	}
+	return text
+}
+
+// readErrorText reports false if Error would panic on a nil child.
+// Read joined errors when asked, since Unwrap can change
 // their children. Write all leaves to one buffer to avoid copying the
 // entire message at every level of a deep join.
-func (v *Executor) errorText(x int64) string {
+func (v *Executor) readErrorText(x int64) (string, bool) {
 	if v.joinSize(x) == 0 {
-		return v.leafText(x)
+		return v.leafText(x), true
 	}
 	var b strings.Builder
-	v.writeError(&b, x, make(map[int64]bool))
-	return b.String()
+	if !v.writeError(&b, x, make(map[int64]bool)) {
+		return "", false
+	}
+	return b.String(), true
 }
 
 func (v *Executor) joinSize(x int64) int64 {
@@ -56,13 +69,13 @@ func (v *Executor) joinSize(x int64) int64 {
 	return 0
 }
 
-func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool) {
+func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool) bool {
 	n := v.joinSize(x)
 	if n == 0 {
 		text := v.leafText(x)
 		checkText("errors.Join", int64(b.Len())+int64(len(text)))
 		b.WriteString(text)
-		return
+		return true
 	}
 	if active[x] {
 		panic(limitation("cycle in joined errors"))
@@ -74,12 +87,12 @@ func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool
 			b.WriteByte('\n')
 		}
 		child := v.Load(errorTag - x + 2 + i)
-		if child == 0 {
-			panic(nilDereference)
+		if child == 0 || !v.writeError(b, child, active) {
+			return false
 		}
-		v.writeError(b, child, active)
 	}
 	delete(active, x)
+	return true
 }
 
 // leafText recovers the stored message or the text of a known sentinel.
@@ -167,7 +180,14 @@ func sentinelText(g *ssa.Global) (string, bool) {
 func (v *Executor) errorMethod(x int64, name string) int64 {
 	switch {
 	case name == "Error":
-		return v.str(v.errorText(x))
+		text, ok := v.readErrorText(x)
+		if !ok {
+			if formatsErrors(v.t.top().fn) {
+				panic(limitation(formatPanic))
+			}
+			panic(nilDereference)
+		}
+		return v.str(text)
 	case name == "Unwrap" && kindOf(x) == wordError:
 		a := errorTag - x
 		if n := v.Load(a + 1); n == 1 {

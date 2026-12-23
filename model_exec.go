@@ -1014,7 +1014,7 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 	switch {
 	case types.IsInterface(t):
 		if v.builtinError(w) {
-			return v.errorText(w), true
+			return v.readErrorText(w)
 		}
 		if kindOf(w) == wordBox {
 			box := v.values[-stackBase-w]
