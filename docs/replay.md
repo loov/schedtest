@@ -324,8 +324,11 @@ locks, atomics and channels between steps. A different outcome can
 come from scheduling or a replacement. Replay rejects clock-driven
 scenarios, dynamic goroutines, automatic memory steps, deadlocks,
 failures from `Stutter` and paths with no visible native step.
-Replay also stops if the full-copy run encounters an invalid mutex
-unlock. In Go that operation would terminate the test process.
+Replay also checks pending defers on a copy of the last state before
+running Go. The failing actor unwinds first. Replay cancels parked
+actors one at a time in registration order. It stops if the full-copy run or cleanup encounters an
+invalid mutex unlock, which would terminate the test process. Cleanup
+must finish without blocking or requiring another explicit step.
 
 Use `Actor.Fatal` or `Actor.Fatalf` for assertions in scenarios you
 plan to replay. Replay rejects a closure that captures a `*testing.T`

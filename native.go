@@ -85,12 +85,15 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		var payload any
 		ref.model.projectedPanic = &payload
 		var route []Choice
+		// Replay stops at a failed check before advancing its state.
+		last := ref.Initial
 		resume := ref.Resume
 		ref.Resume = func(state ModelState, c Choice) ModelState {
 			if label, visible := ref.model.nativeStep(state, c.Actor); visible {
 				route = append(route, Choice{Actor: c.Actor, Variant: c.Variant, Label: label})
 			}
-			return resume(state, c)
+			last = resume(state, c)
+			return last
 		}
 		r := ref.newReplay(Options{Stutter: f.stutter})
 		result.Reference = r.run(f.Reproducer())
@@ -109,12 +112,18 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if len(route) == 0 {
 			return result, fmt.Errorf("schedtest: no visible native step")
 		}
+		if err := ref.model.checkNativeDefers(last); err != nil {
+			return result, err
+		}
 		result.Schedule = Schedule(route)
 		var actual []Choice
 		// Call search directly. Explore would minimize the failure and
 		// repeat the scenario's external calls on every retry. Actors may
 		// have more steps after the route, so leave room in the limit.
-		scenario := func(r *Run) { r.scenario = true; setup(&Scenario{r}) }
+		scenario := func(r *Run) {
+			r.scenario, r.orderedStop = true, true
+			setup(&Scenario{r})
+		}
 		_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route) + 1, Trace: func(path []Choice) { actual = path }})
 		if len(actual) != len(route) {
 			return result, fmt.Errorf("schedtest: native replay stopped after %d of %d steps", len(actual), len(route))
@@ -151,6 +160,58 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		}
 		return result, nil
 	}
+}
+
+// checkNativeDefers runs the cleanup that native actors perform on
+// panic or cancellation. The model can stop at an unrecoverable panic
+// or leave a peer parked at Step, with a fatal unlock still pending.
+func (p *program) checkNativeDefers(last ModelState) error {
+	// An actor that failed inside its step unwinds before the scheduler
+	// cancels peers parked at explicit gates. Run.stop releases those in
+	// registration order during native replay.
+	state := p.view(last)
+	var order []int
+	for id, actor := range state.actors {
+		if !slices.ContainsFunc(actor.frames, func(f frame) bool { return len(f.defers) > 0 }) {
+			continue
+		}
+		if actor.variants == 0 {
+			order = slices.Insert(order, 0, id)
+		} else {
+			order = append(order, id)
+		}
+	}
+	if len(order) == 0 {
+		return nil
+	}
+	cleanup := state.copyAll()
+	cleanup.failure = ""
+	var payload any
+	p.projectedPanic = &payload
+	for _, id := range order {
+		t := &cleanup.actors[id]
+		t.top().unwind = exiting
+		// Pass automatic gaps between cleanup operations. An explicit
+		// wait or a loop that exhausts the step budget is unsafe.
+		for range defaultMaxSteps {
+			t.variants = 0
+			v := Executor{image: cleanup, t: t}
+			v.run()
+			if t.variants != delivered || cleanup.failure != "" {
+				break
+			}
+		}
+		if reason, ok := payload.(fatalUnlock); ok {
+			return fmt.Errorf("schedtest: native projection would cause a fatal error in actor %d cleanup: %s", id, reason)
+		}
+		if cleanup.failure != "" {
+			return fmt.Errorf("schedtest: native projection cannot finish actor %d cleanup: %s", id, cleanup.failure)
+		}
+		if len(t.frames) > 0 {
+			return fmt.Errorf("schedtest: native projection cannot finish actor %d cleanup at %s", id, t.site())
+		}
+	}
+	return nil
 }
 
 // sameOutcome compares model and native failures after removing

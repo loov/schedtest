@@ -121,3 +121,163 @@ func TestNativeCapturedTest(t *testing.T) {
 		t.Fatalf("actor assertion: %+v, %v", r, err)
 	}
 }
+
+func deferredUnlock[T sync.Locker](mu T) { mu.Unlock() }
+
+func TestNativeDeferredUnlock(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	for i := range 5 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			var mu sync.Mutex
+			var rw sync.RWMutex
+			s.Go("actor", func(a *schedtest.Actor) {
+				switch i {
+				case 0:
+					defer mu.Unlock()
+					panic("boom")
+				case 1:
+					defer func() { rw.RUnlock() }()
+					var zero int
+					_ = 1 / zero
+				case 2:
+					alias := &mu
+					defer deferredUnlock(alias)
+					a.Fatal("abandoned")
+				case 3:
+					for range 2 {
+						defer mu.Unlock()
+					}
+					mu.Lock()
+					panic("boom")
+				case 4:
+					mu.Lock()
+					defer mu.Unlock()
+					panic("boom")
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if i == 4 {
+			if err != nil || !r.Reproduced {
+				t.Fatalf("valid unlock: %+v, %v", r, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "fatal") || r.Native != nil || r.Reference == nil {
+			t.Errorf("%d: %+v, %v", i, r, err)
+		}
+	}
+}
+
+func TestNativeCanceledUnlock(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	for _, locked := range []bool{false, true} {
+		m, err := schedtest.CompileCase(locked, func(s *schedtest.Scenario, locked bool) {
+			var mu sync.Mutex
+			s.Go("worker", func(a *schedtest.Actor) {
+				if locked {
+					mu.Lock()
+				}
+				defer mu.Unlock()
+				a.Step("between")
+				if !locked {
+					mu.Lock()
+				}
+			})
+			s.Go("failure", func(*schedtest.Actor) { panic("bad") })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		schedule := "0,1"
+		if locked {
+			schedule = "0,0,1"
+		}
+		_, f := m.Explore(schedtest.Options{Schedule: schedule})
+		r, err := m.ReplayNative(t, f)
+		if locked {
+			if err != nil || !r.Reproduced {
+				t.Fatalf("valid cancellation: %+v, %v", r, err)
+			}
+		} else if err == nil || !strings.Contains(err.Error(), "fatal") || r.Native != nil || r.Reference == nil {
+			t.Errorf("cancellation: %+v, %v", r, err)
+		}
+	}
+}
+
+func TestNativeCleanupOrder(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	for i := range 4 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			var done bool
+			var mu sync.Mutex
+			early := func(a *schedtest.Actor) { defer func() { done = true }(); a.Step("wait") }
+			fail := func(*schedtest.Actor) {
+				defer func() {
+					if done == (i%2 == 1) {
+						badUnlock(&mu)
+					}
+				}()
+				panic("boom")
+			}
+			if i < 2 {
+				s.Go("early", early)
+				s.Go("fail", fail)
+			} else {
+				s.Go("fail", fail)
+				s.Go("early", early)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		schedule := "0,1"
+		if i >= 2 {
+			schedule = "1,0"
+		}
+		_, f := m.Explore(schedtest.Options{Schedule: schedule})
+		r, err := m.ReplayNative(t, f)
+		if i%2 == 1 {
+			if err != nil || !r.Reproduced {
+				t.Errorf("valid %d: %+v, %v", i, r, err)
+			}
+		} else if err == nil || r.Native != nil || !strings.Contains(err.Error(), "fatal") {
+			t.Errorf("unsafe %d: %+v, %v", i, r, err)
+		}
+	}
+}
+
+func TestNativeCanceledPeers(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		var done bool
+		s.Go("first", func(a *schedtest.Actor) { defer func() { done = true }(); a.Step("wait") })
+		s.Go("second", func(a *schedtest.Actor) {
+			defer func() {
+				if !done {
+					badUnlock(&mu)
+				}
+			}()
+			a.Step("wait")
+		})
+		s.Go("last", func(*schedtest.Actor) { panic("boom") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, f := m.Explore(schedtest.Options{Schedule: "0,1,2"})
+	if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced {
+		t.Fatalf("%+v, %v", r, err)
+	}
+}

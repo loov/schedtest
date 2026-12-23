@@ -60,7 +60,8 @@ type Run struct {
 	scratch  *State
 	failure  error
 
-	transition func() error // evaluated after Check, like Machine.CheckTransition
+	orderedStop bool         // native replay prechecked cleanup in registration order
+	transition  func() error // evaluated after Check, like Machine.CheckTransition
 
 	// predicates holds the Scenario.Predicate names seen during setup.
 	predicates map[string]bool
@@ -403,6 +404,9 @@ func (r *Run) stop() {
 	for _, a := range r.actors {
 		if a.gate != nil {
 			close(a.gate)
+			if r.orderedStop {
+				synctest.Wait()
+			}
 		}
 	}
 	synctest.Wait()
