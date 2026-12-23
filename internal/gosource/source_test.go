@@ -473,3 +473,23 @@ func TestOverlayPaths(t *testing.T) {
 		}
 	}
 }
+
+// TestTemplateJSON exercises the installed command's target query and an
+// import not known to the initial batch, both of which use go list -f.
+func TestTemplateJSON(t *testing.T) {
+	installed := Installed
+	Installed = true
+	defer func() { Installed = installed }()
+	t.Setenv("GOFLAGS", "-json")
+	dir := writeModule(t, map[string]string{
+		"go.mod": "module m\n\ngo 1.26\n",
+		"x.go":   "package x\n",
+	})
+	b := Build{}
+	if _, err := b.Sizes(dir); err != nil {
+		t.Error(err)
+	}
+	if _, err := b.Importer(dir, token.NewFileSet(), nil).Import("m"); err != nil {
+		t.Error(err)
+	}
+}

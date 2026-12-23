@@ -379,7 +379,7 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 		if name := exports[path]; name != "" {
 			return os.Open(name)
 		}
-		data, err := b.goList(dir, "-export", "-f", "{{.Export}}", path)
+		data, err := b.goList(dir, "-export", "-json=false", "-f", "{{.Export}}", path)
 		if err == nil && len(bytes.TrimSpace(data)) == 0 {
 			err = errors.New("no export data")
 		}
@@ -396,7 +396,7 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 func (b Build) Sizes(dir string) (types.Sizes, error) {
 	compiler, arch := runtime.Compiler, runtime.GOARCH
 	if Installed {
-		data, err := b.goList(dir, "-e", "-f", "{{context.Compiler}} {{context.GOARCH}}", "unsafe")
+		data, err := b.goList(dir, "-e", "-json=false", "-f", "{{context.Compiler}} {{context.GOARCH}}", "unsafe")
 		if err != nil {
 			return nil, fmt.Errorf("asking go for the target: %w", err)
 		}
