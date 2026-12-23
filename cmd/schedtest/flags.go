@@ -59,6 +59,9 @@ func parseTestFlags(args []string) (flags []testFlag, stray string) {
 		takesValue, known := goTestFlags[short]
 		if short != name {
 			takesValue, known = command.TestFlags[short]
+		} else if name == "h" || name == "help" {
+			// Both go test and the test binary recognize these.
+			known = true
 		} else if binary {
 			known = false
 		}
@@ -100,6 +103,8 @@ var refusals = []refusal{
 	{"schedtest.replay", func(mode string, _ config, _ string) bool { return replays(mode) }, "would replace the schedule of the failure file"},
 	{"cpuprofile", profiles, "would hide the profile; use -cpu before --"},
 	{"o", profiles, "would move the test binary that the profile needs"},
+	{"h", always, "would run no test"},
+	{"help", always, "would run no test"},
 	{"c", enabled, "would run no test"},
 	{"n", enabled, "would run no test"},
 	{"list", func(_ string, _ config, value string) bool { return value != "" }, "would run no test"},
