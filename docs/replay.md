@@ -324,6 +324,8 @@ locks, atomics and channels between steps. A different outcome can
 come from scheduling or a replacement. Replay rejects clock-driven
 scenarios, dynamic goroutines, automatic memory steps, deadlocks,
 failures from `Stutter` and paths with no visible native step.
+It rejects mutable modeled globals, including maps and channels the
+scenario could change, because native runs share those with the test.
 Replay also checks pending defers on a copy of the last state before
 running Go. The failing actor unwinds first. Replay cancels parked
 actors one at a time in registration order. It stops if the full-copy run or cleanup encounters an

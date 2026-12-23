@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"slices"
 	"testing"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // NativeReplay describes one replay with the real Go implementation.
@@ -44,6 +46,29 @@ func (cfg ModelConfig) replacementNames() []string {
 	return names
 }
 
+// readOnlyGlobal checks that replay can use the process global in place
+// of the model's fresh copy. A fixed map or channel can still be mutated
+// through a load, including one in a generic instantiation.
+func (p *program) readOnlyGlobal(init initializer) bool {
+	if init.mutable || init.receiver {
+		return false
+	}
+	if init.channel == nil && init.table == nil {
+		return init.value != nil || p.globalFuncs[init.global] != nil
+	}
+	seen := map[ssa.Value]bool{}
+	for _, fn := range p.functions {
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				if load, ok := ins.(*ssa.UnOp); ok && load.X == init.global && !readsContent(load, seen) {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 // nativeRunner projects a full-copy replay onto native entry and explicit
 // choice points, then compares the results.
 func nativeRunner(p *program, replacements []string, setup func(*Scenario), finish func() error) replayFunc {
@@ -56,6 +81,11 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		// report to the captured test instead of the native actor.
 		if p.capturesTest {
 			return result, fmt.Errorf("schedtest: native projection cannot isolate a captured *testing.T, use Actor.Fatal or Actor.Fatalf")
+		}
+		for _, init := range p.globals {
+			if !p.readOnlyGlobal(init) {
+				return result, fmt.Errorf("schedtest: native projection cannot isolate mutable global %s at %s", init.global, init.global.Pkg.Prog.Fset.Position(init.global.Pos()))
+			}
 		}
 		if p.sharedMemory {
 			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")

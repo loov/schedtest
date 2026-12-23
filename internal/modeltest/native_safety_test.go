@@ -211,6 +211,73 @@ func TestNativeCanceledUnlock(t *testing.T) {
 	}
 }
 
+var (
+	nativeAttempts int
+	nativeKeys     = map[int]int{}
+	nativeQueue    = make(chan int, 1)
+)
+
+func putNative[T any](c chan T, x T) { c <- x }
+
+func TestNativeGlobal(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) {
+			s.Go("count", func(a *schedtest.Actor) {
+				nativeAttempts++
+				if nativeAttempts == 1 {
+					a.Fatal("first")
+				}
+			})
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("write", func(a *schedtest.Actor) {
+				m := nativeKeys
+				m[0]++
+				a.Fatal("write")
+			})
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("send", func(a *schedtest.Actor) {
+				putNative(nativeQueue, 1)
+				a.Fatal("send")
+			})
+		},
+	} {
+		m, err := schedtest.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		for range 2 {
+			r, err := m.ReplayNative(t, f)
+			if err == nil || !strings.Contains(err.Error(), "global") || r.Native != nil {
+				t.Errorf("ran native code: %+v, %v", r, err)
+				break
+			}
+		}
+	}
+	if nativeAttempts != 0 || len(nativeKeys) != 0 || len(nativeQueue) != 0 {
+		t.Fatal("native code modified globals")
+	}
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("read", func(a *schedtest.Actor) {
+			if len(nativeQueue) == 0 && len(nativeKeys) == 0 {
+				a.Fatal("empty")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, f := m.Explore(schedtest.Options{})
+	if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced {
+		t.Fatalf("read only: %+v, %v", r, err)
+	}
+}
+
 func TestNativeCleanupOrder(t *testing.T) {
 	if !nativeChild(t) {
 		return
