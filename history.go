@@ -90,9 +90,10 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 		return nil
 	}
 	p := m.model
+	names := cfg.replacementNames()
 	m.native = func(t *testing.T, f *Failure) (NativeReplay, error) {
 		h := new(History[I, O])
-		return nativeRunner(p, cfg, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
+		return nativeRunner(p, names, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
 	}
 	ref := p.fullCopy
 	p.fullCopy = func() Machine[ModelState] {

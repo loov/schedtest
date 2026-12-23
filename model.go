@@ -93,7 +93,7 @@ func Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 func (cfg ModelConfig) Compile(setup func(*Scenario)) (Machine[ModelState], error) {
 	m, err := cfg.compile(setup, nil)
 	if err == nil {
-		m.native = nativeRunner(m.model, cfg, setup, nil)
+		m.native = nativeRunner(m.model, cfg.replacementNames(), setup, nil)
 	}
 	return m, err
 }
@@ -111,7 +111,7 @@ func CompileCaseWithConfig[Case any](cfg ModelConfig, input Case, setup func(*Sc
 	m, err := cfg.compile(setup, saved)
 	if err == nil {
 		p := m.model
-		m.native = nativeRunner(p, cfg, func(s *Scenario) {
+		m.native = nativeRunner(p, cfg.replacementNames(), func(s *Scenario) {
 			x := copyCase(saved)
 			if p.invariant != nil {
 				inv := any(x).(interface{ Invariant() bool })

@@ -1,6 +1,9 @@
 package modeltest
 
 import (
+	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -45,5 +48,35 @@ func TestNativeCaseInvariant(t *testing.T) {
 		if err != nil || !replay.Reproduced || x.N != 1 {
 			t.Fatal(failure, replay.Native, err)
 		}
+	}
+}
+func TestNativeCaseConfig(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.countSetup": "skipCount"}}
+	m, err := schedtest.CompileCaseWithConfig(cfg, struct{}{}, countedLostUpdate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(cfg.Replace)
+	_, failure := m.Explore(schedtest.Options{})
+	for range 2 {
+		replay, err := m.ReplayNative(t, failure)
+		if err != nil || !slices.Equal(replay.Replacements, []string{"modeltest.countSetup"}) {
+			t.Fatal(replay.Replacements, err)
+		}
+		replay.Replacements[0] = "changed"
+	}
+	src, err := os.ReadFile("native_case_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg = schedtest.ModelConfig{Overlay: map[string][]byte{"native_case_test.go": src}}
+	m, err = schedtest.CompileCaseWithConfig(cfg, struct{}{}, func(s *schedtest.Scenario, _ struct{}) { s.Go("actor", func(a *schedtest.Actor) { a.Fatal("bad") }) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(cfg.Overlay)
+	_, failure = m.Explore(schedtest.Options{})
+	if _, err := m.ReplayNative(t, failure); err == nil || !strings.Contains(err.Error(), "overlay") {
+		t.Error(err)
 	}
 }
