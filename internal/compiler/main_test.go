@@ -509,6 +509,9 @@ func TestExplainNativeWithScenarios(t *testing.T) {
 	if err := native.Generate(dir, out); err != nil {
 		t.Fatal(err)
 	}
+	if err := native.Generate(dir, filepath.Join(dir, "duplicate_test.go")); err == nil || !strings.Contains(err.Error(), "scheduledBoxAdd") {
+		t.Fatal(err)
+	}
 	report, err := native.Explain(dir, out)
 	if err != nil || !strings.Contains(report, "scheduledBoxAdd") {
 		t.Fatal(err, report)
