@@ -873,6 +873,9 @@ func TestExternalTestDirectives(t *testing.T) {
 		"box.go":      "package demo\nimport \"sync\"\ntype Box struct{ mu sync.Mutex; n int }\nfunc(b *Box) Add(){b.mu.Lock();b.n++;b.mu.Unlock()}\n",
 		"box_test.go": "package demo_test\n//schedtest:scenario Pair Box.Add*2\n",
 	})
+	if err := (Options{State: "Box", Omit: "mu"}).Generate(dir, filepath.Join(dir, "state.go")); err != nil {
+		t.Fatal(err)
+	}
 	err := (Options{Tests: true}).Generate(dir, filepath.Join(dir, DefaultOutput))
 	if err == nil || !strings.Contains(err.Error(), "box_test.go") || !strings.Contains(err.Error(), "external test") {
 		t.Fatal(err)

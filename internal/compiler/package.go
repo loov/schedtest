@@ -54,7 +54,7 @@ func loadFiles(pkg gosource.Package, out string, tests bool, inputs map[string][
 	// holds has just the path.
 	dst, _ := os.Stat(out)
 	path, _ := filepath.Abs(out)
-	if inputs == nil {
+	if tests && inputs == nil {
 		// needsOverlay has already checked the external tests when it
 		// supplied the input files.
 		if err := externalDirectives(pkg); err != nil {
