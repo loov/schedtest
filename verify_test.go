@@ -24,7 +24,7 @@ func TestVerifyReductions(t *testing.T) {
 		Resume: func(s state, c Choice) state { return state{s.Done | 1<<c.Actor, c.Actor} },
 		Access: func(s state, i int) Access { return Access{} },
 	}
-	if _, err := m.Explore(Options{Verify: true}); err == nil || !strings.Contains(err.Error(), "partial order") {
+	if st, err := m.Explore(Options{Verify: true}); st.Complete || err == nil || !strings.Contains(err.Error(), "partial order") {
 		t.Fatal(err)
 	}
 	m.Access = func(s state, i int) Access { return Access{Write: 1} }
@@ -506,5 +506,19 @@ func TestVerifyReference(t *testing.T) {
 		if refused := err != nil && strings.Contains(err.Error(), "merged states"); refused != (mode != ModelOptimized) || !refused && err != nil {
 			t.Errorf("mode %d: %v", mode, err)
 		}
+	}
+}
+
+func TestVerifyKeyPanic(t *testing.T) {
+	m := twoWriters()
+	m.Representative = func(s [2]int, i int) bool { return i == 0 }
+	m.Canonical = func(s [2]int) [2]int {
+		if s[1] > 0 {
+			panic("skipped key")
+		}
+		return s
+	}
+	if st, err := m.Explore(Options{Verify: true, Symmetry: true}); st.Complete || !has[*panicFailure](err) {
+		t.Fatal(st, err)
 	}
 }
