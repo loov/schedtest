@@ -50,6 +50,15 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 	if !ok || !failure.Matches(err) {
 		return c, err
 	}
+	// Compile has validated the inputs and combined repeated choices
+	// into a single bit. Drop those copies without spending a search.
+	c.Actors = slices.Clone(c.Actors)
+	for i, script := range c.Actors {
+		c.Actors[i] = slices.Clone(script)
+		for j, inputs := range script {
+			c.Actors[i][j] = distinctInputs(inputs)
+		}
+	}
 	// Identical actors and repeated shrink results yield the same case
 	// more than once. Searches are deterministic, so skip repeats instead
 	// of spending budget. The budget keeps this list short.
@@ -77,6 +86,25 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 		}
 	}
 	return c, err
+}
+
+// distinctInputs preserves the first occurrence of each choice so the
+// input numbers in the failing schedule stay valid. A compiled case has
+// at most 64 distinct inputs, even if a call lists many more choices.
+func distinctInputs[Input comparable](inputs []Input) []Input {
+	for i, input := range inputs {
+		if !slices.Contains(inputs[:i], input) {
+			continue
+		}
+		out := slices.Clone(inputs[:i])
+		for _, x := range inputs[i+1:] {
+			if !slices.Contains(out, x) {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	return inputs
 }
 
 // equal compares values with ==. Printed values are no substitute, since a
@@ -134,6 +162,12 @@ func (shrink Shrink[Config, Input]) smaller(c Case[Config, Input]) iter.Seq[Case
 							}
 							values := slices.Clone(inputs)
 							values[k] = x
+							// Only the replacement can duplicate a choice.
+							// Keep its first occurrence, as Compile does.
+							if at := slices.Index(inputs, x); at >= 0 {
+								drop := max(at, k)
+								values = slices.Delete(values, drop, drop+1)
+							}
 							if !set(values) {
 								return
 							}

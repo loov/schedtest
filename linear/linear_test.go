@@ -366,6 +366,41 @@ func TestMinimizeSkipsDuplicates(t *testing.T) {
 	}
 }
 
+// The budget counts different searches, not copies of a choice that
+// Compile collapses into the same mask.
+func TestMinimizeRepeatedChoices(t *testing.T) {
+	compiles := 0
+	spec := linear.Spec[int, int, int, int]{
+		Initial: func(n int) int { compiles++; return n }, Step: swap,
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[int, int]) {
+			linear.Run(s, h, p, func(x int) int {
+				if x == 1 {
+					return 0
+				}
+				return -1
+			})
+		},
+	}
+	c := linear.Case[int, int]{Actors: linear.Repeat(1, 1, make([]int, 258)...)}
+	small, err := spec.Minimize(c, schedtest.Options{}, linear.Shrink[int, int]{})
+	if err == nil || compiles != 1 || len(small.Actors[0][0]) != 1 || len(c.Actors[0][0]) != 258 {
+		t.Error(compiles, small, err)
+	}
+
+	// Replacing 2 with 1 gives the same choices as removing 2.
+	compiles = 0
+	c.Actors = linear.Repeat(1, 1, 2, 1, 2)
+	small, err = spec.Minimize(c, schedtest.Options{}, linear.Shrink[int, int]{
+		Input: func(int) []int { return []int{1} },
+	})
+	if err == nil || compiles != 3 || !reflect.DeepEqual(small.Actors, linear.Repeat(1, 1, 2)) {
+		t.Error(compiles, small, err)
+	}
+	if !reflect.DeepEqual(c.Actors, linear.Repeat(1, 1, 2, 1, 2)) {
+		t.Fatal("modified original choices", c)
+	}
+}
+
 // TestMinimizeReplayFlag runs a test that minimizes a case and then searches
 // the reduced case, once to find a failure and once to replay it as
 // schedtest replay does. The flag applies only to the second search.
