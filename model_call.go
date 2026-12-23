@@ -34,6 +34,15 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 	// Negative IDs below the deadline errors keep sentinels apart from
 	// heap addresses in an interface word. See kindOf.
 	id := osDeadlineExceeded - 1 - int64(len(v.sentinels))
+	if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
+		for other, value := range v.sentinels {
+			if hostSentinels[other.Pkg.Pkg.Path()+"."+other.Name()] == host {
+				id = value
+				break
+			}
+		}
+		v.sentinelText[id] = host.Error()
+	}
 	v.sentinels[g] = id
 	return id
 }
