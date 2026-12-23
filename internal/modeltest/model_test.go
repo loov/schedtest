@@ -685,8 +685,8 @@ func sparseHeap(s *schedtest.Scenario) {
 // distant word.
 func TestSparseHeap(t *testing.T) { schedtest.ModelConfig{}.Check(t, sparseHeap, schedtest.Options{}) }
 
-// BenchmarkSparseHeap measures exploration with a large, sparsely written heap
-// and moving references.
+// BenchmarkSparseHeap compiles a fresh machine and explores its sparsely
+// written heap on every iteration.
 func BenchmarkSparseHeap(b *testing.B) {
 	if _, err := schedtest.Compile(sparseHeap); err != nil {
 		b.Fatal(err)
@@ -698,6 +698,22 @@ func BenchmarkSparseHeap(b *testing.B) {
 			b.Fatal(err)
 		}
 		m.Search(b, schedtest.Options{})
+	}
+}
+
+// BenchmarkSparseHeapWarm isolates exploration with previously interned
+// pages and snapshots.
+func BenchmarkSparseHeapWarm(b *testing.B) {
+	m, err := schedtest.Compile(sparseHeap)
+	if err != nil {
+		b.Fatal(err)
+	}
+	first := m.Search(b, schedtest.Options{})
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := m.Search(b, schedtest.Options{}); got.States != first.States || got.Steps != first.Steps {
+			b.Fatal("exploration changed", first, got)
+		}
 	}
 }
 
