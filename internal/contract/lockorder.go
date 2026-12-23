@@ -78,17 +78,18 @@ func (c *fileContracts) lockOrder(cm *ast.Comment) (string, error) {
 	if len(names) < 2 {
 		return fail("write A.f < B.g or A.f by key")
 	}
+	at, af, _, err := class(names[0])
+	if err != nil {
+		return "", err
+	}
 	var calls strings.Builder
-	for i := range len(names) - 1 {
-		at, af, _, err := class(names[i])
-		if err != nil {
-			return "", err
-		}
-		bt, bf, _, err := class(names[i+1])
+	for _, name := range names[1:] {
+		bt, bf, _, err := class(name)
 		if err != nil {
 			return "", err
 		}
 		fmt.Fprintf(&calls, "\t%s(%s, %s, %s, %s, %s)\n", LockBefore, at, af, bt, bf, site)
+		at, af = bt, bf
 	}
 	c.needed[LockBefore] = true
 	return calls.String(), nil
