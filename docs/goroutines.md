@@ -107,7 +107,13 @@ Register actors and set callbacks in `func(r *schedtest.Run)`. A Scenario
 exits cancelled actors at their scheduling points and runs their defers.
 With `r.Go`, return when `Step` returns false or `Choose` returns `-1`.
 
-If an operation can block, set `r.Stop` to release it on every exit,
+The scheduler calls `synctest.Wait` before it can choose a step or stop
+the run. Waiting for a `sync.Mutex` is not a durable block. If an actor
+parks at a step holding that mutex and a peer tries to lock it, the
+scheduler can wait forever before reaching `r.Stop`. Use `r.NewMutex`
+when actors can pause while holding a lock.
+
+For operations that block durably, set `r.Stop` to release them on every exit,
 including a failure or a pruned path. The scheduler releases actors
 waiting at Step or Choose. An actor or goroutine still blocked after
 that fails the path with an error that asks for Run.Stop.
