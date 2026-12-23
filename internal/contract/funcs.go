@@ -144,7 +144,10 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		case *ast.FuncLit:
 			return false
 		case *ast.RangeStmt:
-			if _, ok := f.info.TypeOf(n.X).Underlying().(*types.Chan); !ok {
+			// Only a range over an iterator calls its operand. A type
+			// parameter may stand for an iterator too.
+			switch f.info.TypeOf(n.X).Underlying().(type) {
+			case *types.Signature, *types.Interface:
 				f.run(n.X, yield)
 			}
 		case *ast.GoStmt:
