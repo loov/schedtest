@@ -49,7 +49,7 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 	var fns []*ssa.Function
 	for _, pkg := range prog.AllPackages() {
 		for _, member := range pkg.Members {
-			if fn, ok := member.(*ssa.Function); ok && strings.HasPrefix(fn.Name(), contract.LockOrderPrefix) {
+			if fn, ok := member.(*ssa.Function); ok && strings.HasPrefix(fn.Name(), contract.LockOrderPrefix) && contractFunc(fn) {
 				fns = append(fns, fn)
 			}
 		}
@@ -64,7 +64,7 @@ func readLockOrder(prog *ssa.Program) (lockOrder, error) {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
 				call, ok := ins.(*ssa.Call)
-				if !ok || call.Call.StaticCallee() == nil {
+				if !ok || !contractFunc(call.Call.StaticCallee()) {
 					continue
 				}
 				var args []string

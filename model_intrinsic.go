@@ -627,7 +627,7 @@ func intrinsicName(fn *ssa.Function) string {
 		if orig := fn.Origin(); orig != nil {
 			base = orig
 		}
-		if op := contract.Operations[base.Name()]; op != "" {
+		if op := contract.Operations[base.Name()]; op != "" && contractFunc(base) {
 			return "contract." + op
 		}
 	}
