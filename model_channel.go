@@ -188,6 +188,9 @@ func (v *Executor) communicate() bool {
 	if len(ready) == 0 {
 		panic("blocked channel operation in setup")
 	}
+	if len(ready) > 1 && v.runsIn(inSetup) {
+		panic(limitation("select with multiple ready cases in setup"))
+	}
 	r := ready[v.variant]
 	c := r.op
 	if r.peer != nil {
