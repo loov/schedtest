@@ -685,7 +685,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 }
 
 // build wires the selected execution mode into the search machine.
-func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
+func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalCheck) Machine[ModelState] {
 	s := initialize(root, mode != ModelOptimized, a)
 	if mode == ModelCompare {
 		peer := initialize(root, false, a)
@@ -716,7 +716,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 		defer p.mu.Unlock()
 		return p.view(state).offer(id)
 	}
-	p.fullCopy = func() Machine[ModelState] { return build(root, ModelReference, a) }
+	p.fullCopy = func() Machine[ModelState] { return build(root, ModelReference, a, terminal) }
 	peer := s.peer
 	m.StorageBytes = func() int64 {
 		p.mu.RLock()
@@ -830,6 +830,9 @@ func build(root *ssa.Function, mode ModelMode, a analysis) Machine[ModelState] {
 			defer p.mu.Unlock()
 			return p.view(state).delay()
 		}
+	}
+	if terminal != nil {
+		m.Terminal = terminal(m, mode == ModelReference)
 	}
 	if s.flat == nil && !a.probes && !a.waiters {
 		p.reductions(&m)

@@ -75,8 +75,8 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	if step == nil {
 		return Machine[ModelState]{}, fmt.Errorf("schedtest: missing reference step")
 	}
-	terminal := func(m Machine[ModelState]) func(ModelState) error {
-		return linearTerminal(m, initial, step, cfg.Mode == ModelReference)
+	terminal := func(m Machine[ModelState], reference bool) func(ModelState) error {
+		return linearTerminal(m, initial, step, reference)
 	}
 	m, err := cfg.prepare(source, input, crossCheck, terminal, reflect.TypeFor[I](), reflect.TypeFor[O]())
 	if err != nil {
@@ -94,12 +94,6 @@ func compileLinear[S comparable, I any, O comparable](cfg ModelConfig, initial S
 	m.native = func(t *testing.T, f *Failure) (NativeReplay, error) {
 		h := new(History[I, O])
 		return nativeRunner(p, names, func(s *Scenario) { setup(s, h) }, func() error { return check(h.Operations()) })(t, f)
-	}
-	ref := p.fullCopy
-	p.fullCopy = func() Machine[ModelState] {
-		plan := ref()
-		plan.Terminal = linearTerminal(plan, initial, step, true)
-		return plan
 	}
 	return m, nil
 }

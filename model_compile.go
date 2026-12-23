@@ -28,9 +28,11 @@ func (cfg ModelConfig) compile(scenario, input any) (Machine[ModelState], error)
 	return cfg.prepare(scenario, input, crossCheck, nil)
 }
 
+type terminalCheck func(Machine[ModelState], bool) func(ModelState) error
+
 // prepare builds the selected machine from a scenario, its input and any
 // operation history types. A linear check also applies to crosscheck runs.
-func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal func(Machine[ModelState]) func(ModelState) error, history ...reflect.Type) (machine Machine[ModelState], err error) {
+func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal terminalCheck, history ...reflect.Type) (machine Machine[ModelState], err error) {
 	defer func() {
 		switch e := recover().(type) {
 		case nil:
@@ -107,10 +109,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal fu
 			a.overlay[overlayPath(overlayDir, name)] = strings.Split(string(src), "\n")
 		}
 	}
-	machine = build(root, cfg.Mode, a)
-	if terminal != nil {
-		machine.Terminal = terminal(machine)
-	}
+	machine = build(root, cfg.Mode, a, terminal)
 	if check != nil {
 		err = check(cfg, scenario, input, a.linear, func(shared bool) Machine[ModelState] {
 			// Reuse the loaded package, including any overlaid source.
@@ -118,11 +117,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal fu
 			if shared {
 				options.sharedMemory, options.guarded, options.interpret = true, true, true
 			}
-			m := build(root, cfg.Mode, options)
-			if terminal != nil {
-				m.Terminal = terminal(m)
-			}
-			return m
+			return build(root, cfg.Mode, options, terminal)
 		})
 	}
 	return machine, err

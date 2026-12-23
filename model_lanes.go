@@ -437,7 +437,10 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 		defer p.mu.Unlock()
 		return p.visitTest([]*laneChecker{newLaneChecker(p, l, false, deadline)})
 	}
-	m.bindSymmetricWalk(p.laneWalk)
+	// Linear terminal checks decode the history from a persistent snapshot.
+	if p.historyAddr == 0 {
+		m.bindSymmetricWalk(p.laneWalk)
+	}
 }
 
 // variantID tells what one variant of a suspended operation does, apart from

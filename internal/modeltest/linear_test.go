@@ -215,3 +215,37 @@ func TestHistoryZeroArray(t *testing.T) {
 	}
 	m.Search(t, schedtest.Options{})
 }
+
+// TestLinearSymmetry checks the terminal history on ordinary snapshots
+// even when the setup declares interchangeable lanes.
+func TestLinearSymmetry(t *testing.T) {
+	step := func(i, j int) (int, int) { return i, j }
+	for _, setup := range []func(*schedtest.Scenario, *schedtest.History[int, int]){
+		func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+			s.Group("worker", 2, func(*schedtest.Actor) { h.End(h.Begin(1), 1) })
+		},
+		func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+			slots := make([]int, 2)
+			for i := range slots {
+				s.Go("actor", func(a *schedtest.Actor) { slots[i] = 1; h.End(h.Begin(1), slots[i]) })
+			}
+			schedtest.Lanes(s, 0, slots)
+		},
+	} {
+		m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0, step, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st, err := m.Explore(schedtest.Options{Symmetry: true})
+		if err != nil || st.SymmetryDropped != "" {
+			t.Error(st, err)
+		}
+		m, err = schedtest.CompileLinear(schedtest.ModelConfig{}, 0, func(i, j int) (int, int) { return i, j + 1 }, setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = m.Explore(schedtest.Options{Symmetry: true}); err == nil {
+			t.Fatal("skipped linear check")
+		}
+	}
+}
