@@ -52,17 +52,12 @@ func (p *program) display(t types.Type, x int64) string {
 		}
 	}
 	if isSpecial(t, "time", "Time") {
-		x = clockReading(x)
+		if x < timeSplit {
+			return fmt.Sprintf("zero%+d", x)
+		}
+		x -= timeEpoch
 	}
 	return strconv.FormatInt(x, 10)
-}
-
-// clockReading gives times the same origin as clock changes in a report.
-func clockReading(x int64) int64 {
-	if x >= timeSplit {
-		return x - timeEpoch
-	}
-	return x
 }
 
 // source reads a replay site's source line when the file is still available.

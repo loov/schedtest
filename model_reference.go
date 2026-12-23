@@ -91,10 +91,6 @@ func (s *image) difference(other *image) string {
 			if (x != 0) == (y != 0) {
 				continue
 			}
-		case compareClock:
-			if clockReading(x) == clockReading(y) {
-				continue
-			}
 		default:
 			if x == y {
 				continue
@@ -116,7 +112,6 @@ const (
 	compareScalar
 	compareText
 	compareBool
-	compareClock
 )
 
 // comparisonLayout fills the comparison for each word occupied by repeated
@@ -130,11 +125,7 @@ func comparisonLayout(dst []wordComparison, t types.Type) {
 		if k, ok := specialKind(t); !ok || k != traceScalar {
 			return
 		}
-		if isSpecial(t, "time", "Time") {
-			dst[0] = compareClock
-		} else {
-			dst[0] = compareScalar
-		}
+		dst[0] = compareScalar
 	} else {
 		switch u := t.Underlying().(type) {
 		case *types.Struct:

@@ -55,7 +55,7 @@ func TestDifferenceWords(t *testing.T) {
 }
 
 // TestDifferenceValues compares strings with runner-local IDs and setup
-// values whose displayed readings can match across different encodings.
+// times whose offsets agree but have different origins.
 func TestDifferenceValues(t *testing.T) {
 	pkg := types.NewPackage("time", "time")
 	clock := types.NewNamed(types.NewTypeName(0, pkg, "Time", nil), types.NewStruct(nil, nil), nil)
@@ -66,7 +66,7 @@ func TestDifferenceValues(t *testing.T) {
 		types.NewField(0, nil, "Link", types.NewPointer(clock), false),
 	}, nil)
 	s := &image{program: &program{fixed: []object{{1, 8, types.NewArray(record, 2)}}, text: []string{"", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 1, 1, timeEpoch + 42, 3}}
-	other := &image{program: &program{text: []string{"", "bye", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 2, 2, 42, 6}}
+	other := &image{program: &program{text: []string{"", "bye", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 2, 2, timeEpoch + 42, 6}}
 	if diff := s.difference(other); diff != "" {
 		t.Fatal(diff)
 	}
@@ -77,7 +77,7 @@ func TestDifferenceValues(t *testing.T) {
 	}); n != 0 {
 		t.Errorf("matching setup words allocated %g times", n)
 	}
-	for i, x := range []int64{1, 0, 43} {
+	for i, x := range []int64{1, 0, 42} {
 		addr := 5 + i
 		old := other.flat[addr]
 		other.flat[addr] = x
