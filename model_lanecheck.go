@@ -73,7 +73,7 @@ type laneChecker struct {
 	// images, steps and work hold the states of a check.
 	images [2]image
 	next   image
-	steps  []*image
+	steps  [2]image
 	work   workspace
 	err    *asymmetry
 }
@@ -348,6 +348,9 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 			}
 		}
 		if k.match(s, m, next, c, d, n, to); k.err != nil {
+			if k.err.cut {
+				return
+			}
 			i := 0
 			for to[i] == i {
 				i++
@@ -362,13 +365,24 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 // which has the lanes renamed by to. A variant that chooses a worker leads to
 // the state of another one, so any order will do.
 func (k *laneChecker) match(s, m, next *image, c, d Choice, n int, to []int) {
-	for len(k.steps) < 2*n {
-		k.steps = append(k.steps, new(image))
+	// A single choice can be wider than a bounded search will ever
+	// explore. Fall back to the full search if we cannot test the set.
+	if n > sampleFloor {
+		k.fail("has too many variants to test for symmetry")
+		return
 	}
-	want, got := k.steps[:n], k.steps[n:2*n]
+	want, got := &k.steps[0], &k.steps[1]
+	// Each successor must occur on both sides. Several variants may
+	// lead to it, and their multiplicities need not agree.
+	seen := map[string]uint8{}
 	named := true
+	var failure string
 	for v := range n {
-		if d.Variant = v; !k.step(got[v], m, d) {
+		if past(k.deadline) {
+			k.err = &asymmetry{outOfTime, true}
+			return
+		}
+		if d.Variant = v; !k.step(got, m, d) {
 			k.fail("exceeds what the model supports")
 			return
 		}
@@ -379,29 +393,31 @@ func (k *laneChecker) match(s, m, next *image, c, d Choice, n int, to []int) {
 				return // the search reports a failure of its own
 			}
 		}
-		_, ok := from.renamed(want[v], k.l, to)
+		_, ok := from.renamed(want, k.l, to)
 		named = named && ok
-	}
-	for _, g := range got {
-		if g.failure != "" {
-			k.fail(fmt.Sprintf("fails with %q", g.failure))
-			return
+		if failure == "" {
+			failure = got.failure
+		}
+		if n > 1 && named && failure == "" {
+			seen[string(want.snapshotKey(want.lastLayout))] |= 1
+			seen[string(got.snapshotKey(got.lastLayout))] |= 2
 		}
 	}
-	if !named {
+	switch {
+	case failure != "":
+		k.fail(fmt.Sprintf("fails with %q", failure))
+	case !named:
 		k.fail(unnamed)
-		return
-	}
-	if n == 1 {
-		if !sameImage(want[0], got[0]) {
+	case n == 1:
+		if !sameImage(want, got) {
 			k.fail("leads to another state")
 		}
-		return
-	}
-	for v := range n {
-		if !slices.ContainsFunc(got, func(g *image) bool { return sameImage(want[v], g) }) || !slices.ContainsFunc(want, func(w *image) bool { return sameImage(w, got[v]) }) {
-			k.fail("leads to another state")
-			return
+	default:
+		for _, sides := range seen {
+			if sides != 3 {
+				k.fail("leads to another state")
+				return
+			}
 		}
 	}
 }

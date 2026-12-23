@@ -315,6 +315,13 @@ func TestLaneCheckerFault(t *testing.T) {
 		}
 		s = n
 	}
+	// A choice can run past the limit after mirror has checked the clock.
+	k.deadline = time.Unix(1, 0)
+	k.match(s, s, nil, Choice{}, Choice{}, 2, k.orders[0])
+	if k.err == nil || !k.err.cut {
+		t.Error("did not stop between variants", k.err)
+	}
+	k.err, k.deadline = nil, time.Time{}
 	r := k.l.newRenaming(k.orders[0])
 	fault := func(*image) {}
 	k.l.renamings[string([]byte{1, 0, 0, 0})] = &renaming{apply: func(s, n *image) (*image, bool) {
@@ -582,5 +589,23 @@ func TestLaneStackPins(t *testing.T) {
 		if got := r.lanes(s, id, stackBase); got != want || l.loaded {
 			t.Fatal(id, got, l.loaded)
 		}
+	}
+}
+
+// A bounded search can encounter a choice too wide to enumerate or double.
+func TestLaneWideChoice(t *testing.T) {
+	m, err := (ModelConfig{}).prepare(func(s *Scenario) {
+		slots := make([]int, 2)
+		for id := range checkedWorker(2) {
+			s.Go("worker", func(a *Actor) { slots[id] = a.Choose("pick", int(^uint(0)>>2)+1) })
+		}
+		Lanes(s, 0, slots)
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := m.Explore(Options{Symmetry: true, MaxRuns: 1})
+	if err != nil || st.Runs != 1 || st.Complete || st.SymmetryDropped == "" {
+		t.Fatal(st, err)
 	}
 }
