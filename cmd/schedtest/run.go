@@ -118,7 +118,11 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 			profileErr = saveProfile(profile, c.cpu)
 		}
 	}
-	records, lost := collect(build, reports)
+	var records []command.Record
+	var lost error
+	if ctx.Err() == nil {
+		records, lost = collect(build, reports)
+	}
 	if ctx.Err() != nil {
 		// The records are lost with the temporary directory, so finish
 		// collecting them. Another signal now ends the process, except a
