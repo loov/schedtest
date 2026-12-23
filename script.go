@@ -112,11 +112,12 @@ func (s Script) Resolve(m Machine[ModelState]) ([]Choice, error) {
 
 type scriptRun struct {
 	*replay[ModelState]
-	maxSteps int
-	route    []Choice
-	mismatch error
-	command  int
-	missed   bool // the error is an unmet expectation, not a script mistake
+	maxSteps  int
+	route     []Choice
+	mismatch  error
+	command   int
+	predicate bool // still evaluating a predicate when the script failed
+	missed    bool // the error is an unmet expectation, not a script mistake
 }
 
 // expect marks err as an expectation the scenario did not meet.
@@ -199,7 +200,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 		if !ok {
 			return fmt.Errorf("unknown predicate %q", cmd.label)
 		}
-		holds := r.m.model.holds(r.state, fn)
+		holds := r.holds(fn)
 		if cmd.kind == expectState {
 			if !holds {
 				return r.expect(fmt.Errorf("expected %q after %d steps", cmd.label, len(r.path)))
@@ -250,7 +251,7 @@ func (r *scriptRun) run(cmd scriptCommand) error {
 				return nil
 			}
 		case untilState:
-			if r.m.model.holds(r.state, r.m.model.predicates[cmd.label]) {
+			if r.holds(r.m.model.predicates[cmd.label]) {
 				return nil
 			}
 		}
@@ -310,7 +311,8 @@ type scriptFailure struct {
 	maxSteps                    int
 	// missed reports an unmet expectation, such as a predicate that does
 	// not hold, rather than an unknown name or an exceeded step limit.
-	missed bool
+	missed    bool
+	predicate bool
 }
 
 func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
@@ -330,7 +332,7 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 	f := &Failure{Run: 1, Path: r.path, Cause: err, requested: r.route, script: &scriptFailure{
 		commands: append([]scriptCommand(nil), s.commands...), context: context,
 		check: check, weakFair: s.WeakFair, customFair: len(s.FairActions) > 0, maxSteps: r.maxSteps,
-		missed: r.missed,
+		missed: r.missed, predicate: r.predicate,
 	}}
 	if check {
 		f.weakFair, f.customFair = s.WeakFair, len(s.FairActions) > 0
@@ -348,6 +350,14 @@ func (r *scriptRun) failure(s Script, check bool, err error) *Failure {
 	}
 	f.Details = history.String() + f.Details
 	return f
+}
+
+// Leave predicate set on panic. A schedule alone never calls it.
+func (r *scriptRun) holds(fn int64) bool {
+	r.predicate = true
+	ok := r.m.model.holds(r.state, fn)
+	r.predicate = false
+	return ok
 }
 
 func (p *program) holds(state ModelState, fn int64) bool {

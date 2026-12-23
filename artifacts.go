@@ -218,6 +218,8 @@ func (f *Failure) ReplayOptions() (string, error) {
 	switch {
 	case path == nil:
 		return "", fmt.Errorf("schedtest: missing regression schedule")
+	case f.script != nil && f.script.predicate:
+		return "", fmt.Errorf("schedtest: use WriteScenario to preserve the failing script predicate")
 	case f.script != nil && !modelFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
 	case f.customFair && progressFailure(f.Cause):
