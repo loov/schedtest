@@ -842,14 +842,18 @@ func TestOwnFlags(t *testing.T) {
 	module(t, "own", map[string]string{
 		"own.go": "package own\n",
 		"sub/sub_test.go": `package sub
-import ("flag";"strings";"testing";"github.com/loov/schedtest")
+import ("flag";"os";"strings";"testing";"github.com/loov/schedtest")
 var mine = flag.String("myflag","","")
 var bad = flag.Bool("bad",false,"")
 func TestMine(t *testing.T){
  if *mine!="1" || flag.Arg(0)!="" && strings.Join(flag.Args()," ")!="a -b" {t.Fatal(*mine,flag.Args())}
  if !*bad {return}
  runs := 0
- defer func(){ if flag.Lookup("schedtest.replay").Value.String()!="" && runs!=1 {panic("searched")} }()
+ defer func(){
+  if flag.Lookup("schedtest.replay").Value.String()=="" {return}
+  if runs!=1 {panic("searched")}
+  if err:=os.WriteFile("replayed",nil,0600);err!=nil{panic(err)}
+ }()
  schedtest.Test(t,func(s *schedtest.Scenario){
   runs++
   s.Go("one",func(a *schedtest.Actor){a.Step("x");a.Fatal("bad")})
@@ -865,8 +869,19 @@ func TestMine(t *testing.T){
 		if err := run(append([]string{"explore", "./sub", "--"}, args...)); exitCode(err) != 1 {
 			t.Errorf("%q: %v", args, err)
 		}
-		if err := run(append([]string{"replay", "failure.json", "--"}, args...)); exitCode(err) != 1 {
+		saved := load(t, "failure.json")
+		if saved.Test != "TestMine" || !strings.Contains(saved.Cause, "bad") {
+			t.Fatal(saved)
+		}
+		out := filepath.Join(t.TempDir(), "replayed.json")
+		if err := run(append([]string{"replay", "-out", out, "failure.json", "--"}, args...)); exitCode(err) != 1 {
 			t.Errorf("replay with %q: %v", args, err)
+		}
+		if got := load(t, out); got != saved {
+			t.Fatalf("replayed %+v for %+v", got, saved)
+		}
+		if err := os.Remove(filepath.Join("sub", "replayed")); err != nil {
+			t.Errorf("%q did not run exactly one replay: %v", args, err)
 		}
 	}
 	if err := run([]string{"explore", "./sub", "--", "-myflag=2"}); exitCode(err) != 1 {
