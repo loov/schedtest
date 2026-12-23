@@ -156,7 +156,7 @@ func (s *image) load(addr int64) int64 {
 
 // store writes a word to the flat heap or to the transition's private page.
 func (s *image) store(addr, x int64) {
-	if addr >= s.fixedEnd || addr < int64(len(s.rootMask)) && s.rootMask[addr] {
+	if addr >= s.fixedEnd || addr/64 < int64(len(s.rootMask)) && s.rootMask[addr/64]&(1<<(addr%64)) != 0 {
 		s.heapTouched = true
 	}
 	if s.flat != nil {

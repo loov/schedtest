@@ -702,10 +702,10 @@ func (s *image) collect() int64 {
 	// Setup addresses never move. Visit only their reference cells
 	// and reserve space for the moving region before scanning it.
 	if s.rootMask == nil && len(s.setupRoots()) > 0 {
-		s.rootMask = make([]bool, s.fixedEnd)
+		s.rootMask = make([]uint64, (s.fixedEnd+63)/64)
 		for _, root := range s.roots {
 			if root.addr < s.fixedEnd {
-				s.rootMask[root.addr] = true
+				s.rootMask[root.addr/64] |= 1 << (root.addr % 64)
 			}
 		}
 	}

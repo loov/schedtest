@@ -91,7 +91,7 @@ type program struct {
 	fixedTimers   int
 	fixedEnd      int64
 	roots         []rootCell
-	rootMask      []bool // marks the words of roots, see image.heapTouched
+	rootMask      []uint64 // marks the words of roots, see image.heapTouched
 	// closedStates marks the states whose collection the next step can
 	// skip, indexed by state ID. See image.closed.
 	closedStates []bool
