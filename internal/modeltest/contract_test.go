@@ -1116,7 +1116,7 @@ func TestContractSharedMemory(t *testing.T) {
 func (t *tally) same() {}
 
 type parking struct {
-	mu   sync.Mutex
+	mu   *sync.Mutex
 	cond *sync.Cond
 	open bool
 }
@@ -1144,15 +1144,15 @@ func (p *parking) release(want int) {
 // TestWaiters counts actors parked in Wait.
 func TestWaiters(t *testing.T) {
 	checkRun(t, func(s *schedtest.Scenario) {
-		p := &parking{}
-		p.cond = sync.NewCond(&p.mu)
+		mu := new(sync.Mutex)
+		p := &parking{mu: mu, cond: sync.NewCond(mu)}
 		s.Go("a", func(*schedtest.Actor) { p.enter() })
 		s.Go("b", func(*schedtest.Actor) { p.enter() })
 		s.Go("release", func(a *schedtest.Actor) { p.release(s.Waiters(p.cond)) })
 	}, "")
 	checkRun(t, func(s *schedtest.Scenario) {
-		p := &parking{}
-		p.cond = sync.NewCond(&p.mu)
+		mu := new(sync.Mutex)
+		p := &parking{mu: mu, cond: sync.NewCond(mu)}
 		s.Go("a", func(*schedtest.Actor) { p.enter() })
 		s.Go("release", func(*schedtest.Actor) { p.release(0) })
 	}, "parking.release requires p.cond.Waiters() == want, called from")

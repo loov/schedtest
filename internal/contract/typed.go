@@ -45,6 +45,9 @@ type typed struct {
 type lockState struct {
 	stub                 string
 	pointer, addressable bool
+	// Keep the checked receiver and its types before replace removes it.
+	recv ast.Expr
+	info *types.Info
 }
 
 // stateBool and stateInt name the variables that stand in for calls of lock
@@ -224,7 +227,7 @@ func (t *typed) findStates(pkg *types.Package) bool {
 		if method, _, _ := types.LookupFieldOrMethod(tv.Type, true, pkg, sel.Sel.Name); stub == "" || method != nil {
 			return true
 		}
-		t.states[call.Rparen] = lockState{stub, pointer, tv.Addressable()}
+		t.states[call.Rparen] = lockState{stub, pointer, tv.Addressable(), sel.X, t.info}
 		found = true
 		return true
 	})

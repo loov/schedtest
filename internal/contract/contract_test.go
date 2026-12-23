@@ -229,6 +229,11 @@ func (l *house) change()          { l.n++ }
 	)
 	for _, tt := range []struct{ name, code, want string }{
 		// Nothing assigns name, only the field that leads to it.
+		{"mutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.guard = &x.mu; x.mu.Unlock() }\n", "ensures reads x.guard after"},
+		{"immutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},
+		{"pointer increment", "//schedtest:ensures x.n > 0\nfunc (x *queue) f() { x.mu.Lock(); p := &x.n; (*p)++; x.mu.Unlock() }\n", "ensures reads x.n after"},
+		{"helper writes pointer", "func write[T any](p *T, v T){ *p=v }\n//schedtest:ensures x.n > 0\nfunc (x *queue) f() { x.mu.Lock(); write(&x.n,1); x.mu.Unlock() }\n", "ensures reads x.n after"},
+		{"pointer to sibling", "//schedtest:ensures x.n > 0\nfunc (x *queue) f() { p:=&x.next; *p=nil; x.mu.Unlock() }\n", ""},
 		{"pointer to a constant", "//schedtest:ensures l.cur.name > 0\nfunc (l *entry) f" + release, "ensures reads l.cur after"},
 		{"slice to a constant", "//schedtest:ensures l.all[0].name > 0\nfunc (l *entry) f" + release, "ensures reads l.all after"},
 		{"map to a constant", "//schedtest:ensures l.byName[1].name > 0\nfunc (l *entry) f" + release, "ensures reads l.byName after"},
