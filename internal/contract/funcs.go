@@ -223,6 +223,11 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 		key := callback{v, result}
 		if !f.followed[key] {
 			f.followed[key] = true
+			if sel, ok := x.(*ast.SelectorExpr); ok {
+				if s := f.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal && types.IsInterface(s.Recv()) {
+					f.dispatch(s.Obj().(*types.Func), result, yield)
+				}
+			}
 			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
 				if !f.visited[v] {
 					f.visited[v] = true
@@ -246,6 +251,26 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 			for _, value := range f.values[v] {
 				f.follow(value, result, yield)
 			}
+		}
+	}
+}
+
+// dispatch checks each local method that can supply this interface method.
+// Compare signatures rather than the whole interface since a promoted
+// method can come from a receiver that lacks the other methods.
+func (f *funcs) dispatch(want *types.Func, result bool, yield func(*ast.SelectorExpr)) {
+	for _, file := range f.files {
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok || fn.Recv == nil || fn.Name.Name != want.Name() {
+				continue
+			}
+			recv := f.info.TypeOf(fn.Recv.List[0].Type)
+			obj, _, _ := types.LookupFieldOrMethod(recv, true, f.pkg, want.Name())
+			if obj == nil || obj.Id() != want.Id() || !types.Identical(obj.Type(), want.Type()) {
+				continue
+			}
+			f.follow(fn.Name, result, yield)
 		}
 	}
 }
