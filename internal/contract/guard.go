@@ -64,9 +64,9 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed) ast.Expr {
 			return true
 		}
 		if s := info.Selections[sel]; s != nil && s.Kind() == types.FieldVal {
-			// A struct or array on the way holds the field. A pointer, slice
-			// or map only leads to it, so the expression reads that too.
-			for x := sel.X; x != nil && inPlace(info.TypeOf(x)); {
+			// Follow the same field and element paths as writes. A
+			// pointer or map leads to a separate read on the way.
+			for x := sel.X; x != nil && holdsParts(info.TypeOf(x)); {
 				switch e := x.(type) {
 				case *ast.ParenExpr:
 					if t.olds[e.Rparen] != nil {
@@ -74,6 +74,8 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed) ast.Expr {
 					}
 					x = e.X
 				case *ast.IndexExpr:
+					x = e.X
+				case *ast.SliceExpr:
 					x = e.X
 				case *ast.SelectorExpr:
 					part[e] = true
@@ -245,10 +247,8 @@ func guardedPaths(info *types.Info, x ast.Expr, skip int, visit func([]*types.Va
 			}
 			x = e.X
 		case *ast.IndexExpr:
-			if path != nil {
-				if _, ok := info.TypeOf(e.X).Underlying().(*types.Array); !ok {
-					return
-				}
+			if path != nil && !holdsParts(info.TypeOf(e.X)) {
+				return
 			}
 			x = e.X
 		case *ast.SelectorExpr:
@@ -322,11 +322,11 @@ func holdsMutex(st *types.Struct) bool {
 	return false
 }
 
-// inPlace reports whether a value of type t holds its fields or elements
-// itself.
-func inPlace(t types.Type) bool {
+// holdsParts reports whether guardedPaths tracks a field or element
+// as part of the enclosing value.
+func holdsParts(t types.Type) bool {
 	switch t.Underlying().(type) {
-	case *types.Struct, *types.Array:
+	case *types.Struct, *types.Array, *types.Slice:
 		return true
 	}
 	return false
