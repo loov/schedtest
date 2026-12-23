@@ -841,8 +841,8 @@ func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 	if len(bytes.TrimSpace(r.src[r.tf.Offset(line):r.tf.Offset(pos)])) != 0 {
 		return p, fmt.Errorf("%s: schedtest:%s must be on its own line", r.fs.Position(pos), p.kind)
 	}
-	ast.Inspect(p.fn.Body, func(n ast.Node) bool {
-		if n == nil || pos < n.Pos() || n.End() <= pos {
+	ast.PreorderStack(p.fn.Body, nil, func(n ast.Node, stack []ast.Node) bool {
+		if pos < n.Pos() || n.End() <= pos {
 			return false
 		}
 		if lit, ok := n.(*ast.FuncLit); ok {
@@ -858,6 +858,12 @@ func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 			p.scope = scope
 		}
 		list := &block.List
+		if len(stack) > 0 {
+			switch stack[len(stack)-1].(type) {
+			case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+				list = nil // only the clauses have statement lists
+			}
+		}
 		// A clause ends at its last statement, but a comment after it up
 		// to the next clause still belongs to its body.
 		for _, stmt := range block.List {
@@ -872,7 +878,9 @@ func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 				}
 			}
 		}
-		p.lists = append(p.lists, list)
+		if list != nil {
+			p.lists = append(p.lists, list)
+		}
 		return true
 	})
 	if len(p.lists) == 0 {
@@ -880,13 +888,6 @@ func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 		return p, fmt.Errorf("%s: schedtest:%s must be a statement of its own", r.fs.Position(pos), p.kind)
 	}
 	list := *p.lists[len(p.lists)-1]
-	if len(list) > 0 {
-		switch list[0].(type) {
-		case *ast.CaseClause, *ast.CommClause:
-			// Before the first clause of a switch or select.
-			return p, fmt.Errorf("%s: schedtest:%s must be a statement of its own", r.fs.Position(pos), p.kind)
-		}
-	}
 	for _, stmt := range list {
 		if stmt.Pos() < pos && pos < stmt.End() {
 			return p, fmt.Errorf("%s: schedtest:%s must be a statement of its own", r.fs.Position(pos), p.kind)
