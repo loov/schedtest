@@ -554,7 +554,7 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 		}
 		return fmt.Errorf("schedtest: symmetry requires a canonical key and state merging")
 	}
-	if opts.Compact && (m.Mutation == nil || opts.Workers > 1 || opts.Exhaustive) {
+	if p := m.Mutation; opts.Compact && (opts.Workers > 1 || opts.Exhaustive || p == nil || p.Bind == nil || p.Offer == nil || p.Access == nil || p.Apply == nil && p.ApplyTracked == nil) {
 		return fmt.Errorf("schedtest: compact search requires a serial mutation plan with state merging")
 	}
 	if opts.Audit && !opts.Compact {
