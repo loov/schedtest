@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -33,21 +34,23 @@ func (m Machine[Snapshot]) ReplayNative(t *testing.T, failure error) (NativeRepl
 // replayFunc reruns a model failure against the original Go code.
 type replayFunc func(*testing.T, *Failure) (NativeReplay, error)
 
+func (cfg ModelConfig) replacementNames() []string {
+	names := slices.Collect(maps.Keys(cfg.Replace))
+	names = append(names, cfg.Yield...)
+	names = append(names, cfg.Reject...)
+	slices.Sort(names)
+	return names
+}
+
 // nativeRunner projects a full-copy replay onto native entry and explicit
 // choice points, then compares the results.
-func nativeRunner(p *program, cfg ModelConfig, setup func(*Scenario), finish func() error) replayFunc {
+func nativeRunner(p *program, replacements []string, setup func(*Scenario), finish func() error) replayFunc {
 	return func(t *testing.T, f *Failure) (NativeReplay, error) {
-		var result NativeReplay
-		for key := range cfg.Replace {
-			result.Replacements = append(result.Replacements, key)
-		}
-		result.Replacements = append(result.Replacements, cfg.Yield...)
-		result.Replacements = append(result.Replacements, cfg.Reject...)
-		slices.Sort(result.Replacements)
-		if len(cfg.Overlay) > 0 {
+		result := NativeReplay{Replacements: slices.Clone(replacements)}
+		if len(p.overlay) > 0 {
 			return result, fmt.Errorf("schedtest: native replay cannot apply source overlays")
 		}
-		if cfg.SharedMemory {
+		if p.sharedMemory {
 			return result, fmt.Errorf("schedtest: native projection does not control memory accesses")
 		}
 		if p.waiters {
