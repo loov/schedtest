@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
@@ -178,8 +179,24 @@ func TestA(t *testing.T){
 	if err := run([]string{"explore", "-overlay=false", "./sub"}); exitCode(err) != 1 {
 		t.Fatal(err)
 	}
-	if got := load(t, "failure.json"); got.Package != "example.test/temp/sub" {
+	got := load(t, "failure.json")
+	if got.Package != "example.test/temp/sub" {
 		t.Fatal(got)
+	}
+	// A failure recovered from a failed go list still names a directory.
+	dir, err := filepath.Abs("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got.Package = dir
+	if err := got.Save("recovered.json"); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"replay", "-overlay=false", "-out=again.json", "recovered.json"}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	if again := load(t, "again.json"); again.Package != "example.test/temp/sub" {
+		t.Fatal(again)
 	}
 }
 

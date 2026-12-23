@@ -70,6 +70,16 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err := build.CheckOverlay(); err != nil {
 		return err
 	}
+	// A recovery record printed when collect could not list the
+	// package still holds the test directory. Match by import path
+	// just as collect does when listing succeeds.
+	if replay != nil && filepath.IsAbs(replay.Package) {
+		pkg, err := build.List(replay.Package)
+		if err != nil {
+			return err
+		}
+		replay.Package = pkg.ImportPath
+	}
 	var files compiler.Overlay
 	if c.overlay {
 		files, err = compiler.TestOverlay(build, target, overlay, c.compiled)
