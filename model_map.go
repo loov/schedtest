@@ -3,6 +3,7 @@ package schedtest
 import (
 	"cmp"
 	"go/types"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -20,14 +21,19 @@ func mapAll(addr int64) uint64 { return 255 << ((addr * 8) & 63) }
 
 // mapRead loads the current entry list and records which keys the operation
 // reads.
-func (v *Executor) mapRead(addr int64, mask uint64) int64 {
-	if v.tracking == nil {
-		return v.Load(addr)
+func (v *Executor) mapRead(addr int64, mask uint64) []int64 {
+	var prior uint64
+	if v.tracking != nil {
+		prior = v.tracking.Read
 	}
-	prior := v.tracking.Read
 	x := v.Load(addr)
-	v.tracking.Read = prior | mask
-	return x
+	if v.tracking != nil {
+		v.tracking.Read = prior | mask
+	}
+	if data := v.mapEdits[addr]; data != nil {
+		return data
+	}
+	return v.values[x]
 }
 
 // mapWrite replaces the entry list and records which keys the operation
@@ -42,7 +48,7 @@ func (v *Executor) mapWrite(addr, x int64, mask uint64) {
 	v.tracking.Write = prior | mask
 }
 
-// entries reads the interned, sorted key/value pairs behind a map handle.
+// entries reads the sorted key/value pairs behind a map handle.
 // Updates replace the list so forks can share earlier versions. Range
 // visits keys in this sorted order, never Go's randomized order, so a
 // program that depends on iteration order is checked with one order only.
@@ -50,7 +56,7 @@ func (v *Executor) entries(addr int64) []int64 {
 	if addr == 0 {
 		return nil
 	}
-	return v.values[v.mapRead(addr, mapAll(addr))]
+	return v.mapRead(addr, mapAll(addr))
 }
 
 // addressKey reports whether map keys of type t are addresses, which the
@@ -188,27 +194,55 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	}
 	k := v.eval(key)
 	mask := mapKey(addr, k)
-	data := v.values[v.mapRead(addr, mask)]
+	data := v.mapRead(addr, mask)
 	i, found := v.find(data, k, key.Type())
 	if val == nil && !found {
 		return
 	}
-	// pack copies data, so the edit can use a stack buffer.
+	edit := func(data []int64) []int64 {
+		switch {
+		case val == nil:
+			return slices.Delete(data, i, i+2)
+		case found:
+			data[i+1] = v.eval(val)
+			return data
+		default:
+			return slices.Insert(data, i, k, v.eval(val))
+		}
+	}
+	// Small edits fit on the stack. For larger maps, interning after
+	// each insertion would retain every prefix of the map forever.
 	var buf [16]int64
-	data = append(buf[:0], data...)
-	switch {
-	case val == nil:
-		data = slices.Delete(data, i, i+2)
-	case found:
-		data[i+1] = v.eval(val)
-	default:
-		data = slices.Insert(data, i, k, v.eval(val))
+	if len(data) < len(buf) && v.mapEdits[addr] == nil {
+		data = edit(append(buf[:0], data...))
+		var id int64
+		if len(data) > 0 {
+			id = v.pack(data...)
+		}
+		v.mapWrite(addr, id, mask)
+		return
 	}
-	if len(data) == 0 {
-		v.mapWrite(addr, 0, mask)
-	} else {
-		v.mapWrite(addr, v.pack(data...), mask)
+	// Check and record every write now, even while the entry list is
+	// private to this step. Aliases see the same edits through mapRead.
+	v.mapWrite(addr, 0, mask)
+	if v.mapEdits == nil {
+		v.mapEdits = make(map[int64][]int64)
 	}
+	if v.mapEdits[addr] == nil {
+		data = slices.Clone(data)
+	}
+	v.mapEdits[addr] = edit(data)
+}
+
+// publishMaps interns only the final contents, in a stable order. mapWrite
+// already recorded the accesses and stored zero for any empty maps.
+func (v *Executor) publishMaps() {
+	for _, addr := range slices.Sorted(maps.Keys(v.mapEdits)) {
+		if data := v.mapEdits[addr]; len(data) != 0 {
+			v.store(addr, v.pack(data...))
+		}
+	}
+	v.mapEdits = nil
 }
 
 // lookup reads a map element and packs the presence flag for a comma-ok
@@ -217,7 +251,7 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 	addr, k := v.eval(i.X), v.eval(i.Index)
 	var data []int64
 	if addr != 0 {
-		data = v.values[v.mapRead(addr, mapKey(addr, k))]
+		data = v.mapRead(addr, mapKey(addr, k))
 	}
 	j, ok := v.find(data, k, i.Index.Type())
 	var x int64
