@@ -21,7 +21,7 @@ import (
 // error if the generated test would shadow spec or one of the types, for
 // example a spec called c, t or opts.
 func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string, f *schedtest.Failure) error {
-	g := generator{pkg: pkg}
+	g := generator{pkg: pkg, seen: make(map[reflect.Type]bool)}
 	ctype, err := g.typ(reflect.TypeFor[Config]())
 	if err != nil {
 		return err
@@ -70,6 +70,7 @@ func (c Case[Config, Input]) WriteRegression(w io.Writer, pkg, test, spec string
 type generator struct {
 	pkg, path string
 	names     []string // package-level types in use
+	seen      map[reflect.Type]bool
 }
 
 // typ returns the Go source for t as seen from inside pkg.
@@ -98,7 +99,10 @@ func (g *generator) typ(t reflect.Type) (string, error) {
 	} else if g.path != t.PkgPath() {
 		return "", fmt.Errorf("linear: types from %s and %s cannot share one regression", g.path, t.PkgPath())
 	}
-	g.names = append(g.names, t.Name())
+	if !g.seen[t] {
+		g.seen[t] = true
+		g.names = append(g.names, t.Name())
+	}
 	return t.Name(), nil
 }
 
