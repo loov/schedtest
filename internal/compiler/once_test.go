@@ -218,3 +218,21 @@ func TestExplainOnceFunc(t *testing.T) {
 		t.Fatal(err, report)
 	}
 }
+
+func TestExplainUnmodeledOnceFunc(t *testing.T) {
+	src := []byte(`package demo
+ import "sync"
+ type Box struct{ mu sync.Mutex; f func() }
+ func (b *Box) bind() { b.f = sync.OnceFunc(func(){}); b.f = sync.OnceFunc(func(){}) }
+ func (b *Box) Put(){ b.mu.Lock(); b.mu.Unlock() }
+ `)
+	for _, o := range []Options{{Native: "Box"}, {State: "Box", Omit: "mu,f"}} {
+		if _, err := o.compile("box.go", src); err != nil {
+			t.Fatal(err)
+		}
+		o.report = new(strings.Builder)
+		if _, err := o.compile("box.go", src); err != nil {
+			t.Error(err)
+		}
+	}
+}
