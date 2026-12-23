@@ -38,3 +38,10 @@ func (p *Pool) Report() {
 	p.reported = int(n)
 	p.stats.Unlock()
 }
+
+// NewPool registers the number of workers before Report can wait. Call Work once for each job.
+func NewPool(workers int) *Pool {
+	p := new(Pool)
+	p.done.Add(workers)
+	return p
+}
