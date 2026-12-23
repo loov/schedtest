@@ -188,6 +188,18 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	}
 	var args, results []string
 	var encode strings.Builder
+	scalar := func(name string, t types.Type) {
+		method, cast := scalarEncoding(t)
+		if method == "" {
+			return
+		}
+		if _, obj := scope.LookupParent(cast, recv.Pos()); obj != types.Universe.Lookup(cast) {
+			// A local declaration shadows the conversion.
+			fmt.Fprintf(&encode, "%sState.Add(%q,%s);", prefix, name, name)
+			return
+		}
+		fmt.Fprintf(&encode, "%sState.%s(%s(%s));", prefix, method, cast, name)
+	}
 	pos := s.fs.Position(recv.Pos())
 	fmt.Fprintf(&encode, "%sState.String(%q);", prefix, fmt.Sprintf("%s:%d:%d", filepath.Base(pos.Filename), pos.Line, pos.Column))
 	fmt.Fprintf(out, "func(%sRecv %s", prefix, types.TypeString(ptr, qualify))
@@ -196,9 +208,7 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 		name := fmt.Sprintf("%s%d", prefix, i)
 		args = append(args, name)
 		fmt.Fprintf(out, ",%s %s", name, types.TypeString(v.Type(), qualify))
-		if basicValue(v.Type()) {
-			fmt.Fprintf(&encode, "%sState.Add(%q,%s);", prefix, name, name)
-		}
+		scalar(name, v.Type())
 	}
 	for v := range sig.Results().Variables() {
 		results = append(results, types.TypeString(v.Type(), qualify))
@@ -223,7 +233,8 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	}
 	slices.Sort(locals)
 	for _, name := range locals {
-		fmt.Fprintf(&encode, "%sState.Add(%q,%s);", prefix, name, name)
+		_, v := scope.LookupParent(name, recv.Pos())
+		scalar(name, v.Type())
 	}
 	// Match the labels of generated native wrappers, which do not depend
 	// on how the test spells the receiver type.

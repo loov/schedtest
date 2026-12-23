@@ -11,8 +11,23 @@ import (
 // basicValue accepts integer, boolean and string values, including named
 // types.
 func basicValue(t types.Type) bool {
-	b, ok := t.Underlying().(*types.Basic)
-	return ok && b.Info()&(types.IsInteger|types.IsBoolean|types.IsString) != 0
+	method, _ := scalarEncoding(t)
+	return method != ""
+}
+
+// scalarEncoding returns the State method and conversion for a basic value.
+func scalarEncoding(t types.Type) (method, cast string) {
+	if b, ok := t.Underlying().(*types.Basic); ok {
+		switch {
+		case b.Info()&types.IsBoolean != 0:
+			return "Bool", "bool"
+		case b.Info()&types.IsInteger != 0:
+			return "Uint64", "uint64"
+		case b.Info()&types.IsString != 0:
+			return "String", "string"
+		}
+	}
+	return "", ""
 }
 
 // valueName records a type under the name used to spell it in generated code.

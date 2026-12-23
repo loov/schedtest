@@ -330,7 +330,28 @@ func TestX(t *testing.T) {
 	}, sched.Options{})
 }
 `)
-	if err != nil || !strings.Contains(out, `c.Enter("Box.Add",func(_schedState *sched.State){`) || !strings.Contains(out, `_schedState.Add("n",n)`) {
+	if err != nil || !strings.Contains(out, `c.Enter("Box.Add",func(_schedState *sched.State){`) || !strings.Contains(out, `_schedState.Uint64(uint64(n))`) || !strings.Contains(out, `_schedState.Uint64(uint64(_sched0))`) {
+		t.Fatal(err, out)
+	}
+}
+
+// TestNativeShadowedConversion checks that a local declaration cannot
+// intercept conversions in a generated scalar encoder.
+func TestNativeShadowedConversion(t *testing.T) {
+	out, err := rewriteNative(`package box
+import sched "github.com/loov/schedtest"
+//schedtest:native
+func start(r *sched.Run) {
+	var b Box
+	r.Go(func(a *sched.Actor) {
+		type label string
+		text := label("x")
+		uint64 := len(text)
+		b.Add(uint64)
+	})
+}
+`)
+	if err != nil || !strings.Contains(out, `_schedState.String(string(text))`) || !strings.Contains(out, `_schedState.Add("uint64",uint64)`) {
 		t.Fatal(err, out)
 	}
 }

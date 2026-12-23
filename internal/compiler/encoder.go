@@ -79,16 +79,11 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path strin
 	s.useType(t)
 	switch v := t.Underlying().(type) {
 	case *types.Basic:
-		switch {
-		case v.Info()&types.IsBoolean != 0:
-			fmt.Fprintf(b, "s.Bool(bool(%s))\n", x)
-		case v.Info()&types.IsInteger != 0:
-			fmt.Fprintf(b, "s.Uint64(uint64(%s))\n", x)
-		case v.Info()&types.IsString != 0:
-			fmt.Fprintf(b, "s.String(string(%s))\n", x)
-		default:
+		method, cast := scalarEncoding(v)
+		if method == "" {
 			s.fail(n, "unsupported state at "+x)
 		}
+		fmt.Fprintf(b, "s.%s(%s(%s))\n", method, cast, x)
 	case *types.Struct:
 		for f := range v.Fields() {
 			if f.Name() == "_" {
