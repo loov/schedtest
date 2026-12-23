@@ -33,12 +33,14 @@ func TestStopped(t *testing.T) {
 // TestCancelDone checks that a cancel after the command has ended reports
 // that, so that exec.Cmd.Wait keeps the result of the command.
 func TestCancelDone(t *testing.T) {
-	cmd := exec.CommandContext(t.Context(), "true")
-	if err := Run(cmd); err != nil {
-		t.Fatal(err)
-	}
-	if err := cmd.Cancel(); !errors.Is(err, os.ErrProcessDone) {
-		t.Fatalf("got %v, want %v", err, os.ErrProcessDone)
+	for _, script := range []string{"true", "sleep 1 &"} {
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", script)
+		if err := Run(cmd); err != nil {
+			t.Fatal(err)
+		}
+		if err := cmd.Cancel(); !errors.Is(err, os.ErrProcessDone) {
+			t.Fatalf("%s: got %v, want %v", script, err, os.ErrProcessDone)
+		}
 	}
 }
 
@@ -134,5 +136,87 @@ func TestLeftover(t *testing.T) {
 		if err := Run(cmd); (err != nil) != fails {
 			t.Errorf("%s: %v", script, err)
 		}
+	}
+}
+
+// TestKeysAfterExit holds the output pipe open after the group leader has
+// been reaped. Terminal keys must stop following the old group number
+// even while Wait is still copying output from the child.
+func TestKeysAfterExit(t *testing.T) {
+	if signal.Ignored(syscall.SIGCONT) {
+		t.Skip("Run ignores SIGCONT")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", `
+leader=$$
+(
+ trap 'echo forwarded' CONT
+ while kill -0 "$leader" 2>/dev/null; do sleep 0.01; done
+ echo ready
+ sleep 0.2
+) &
+`)
+	out := &signaler{sig: syscall.SIGCONT}
+	cmd.Stdout = out
+	cmd.WaitDelay = 2 * time.Second
+	if err := Run(cmd); err != nil || out.String() != "ready\n" {
+		t.Fatalf("%v, output %q", err, out)
+	}
+}
+
+// TestSuspendAfterExit checks that Ctrl-Z stops this process also while it
+// only waits for output of a process that outlived the command, and that
+// it finishes once it continues.
+func TestSuspendAfterExit(t *testing.T) {
+	if os.Getenv("PROCTREE_SUSPEND") != "" {
+		cmd := exec.CommandContext(t.Context(), "sh", "-c", `
+leader=$$
+(
+ while kill -0 "$leader" 2>/dev/null; do sleep 0.01; done
+ echo ready
+ sleep 1
+) &
+`)
+		out := &signaler{sig: syscall.SIGTSTP}
+		cmd.Stdout = out
+		cmd.WaitDelay = 10 * time.Second
+		if err := Run(cmd); err != nil || out.String() != "ready\n" {
+			t.Fatalf("%v, output %q", err, out)
+		}
+		return
+	}
+	if signal.Ignored(syscall.SIGTSTP) {
+		t.Skip("Run ignores SIGTSTP")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^TestSuspendAfterExit$", "-test.timeout=30s")
+	cmd.Env = append(os.Environ(), "PROCTREE_SUSPEND=1")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	defer cmd.Process.Release()
+	wait := func(options int) syscall.WaitStatus {
+		t.Helper()
+		for {
+			var status syscall.WaitStatus
+			_, err := syscall.Wait4(pid, &status, options, nil)
+			if err == nil {
+				return status
+			}
+			if err != syscall.EINTR {
+				t.Fatal(err)
+			}
+		}
+	}
+	if status := wait(syscall.WUNTRACED); !status.Stopped() {
+		t.Fatalf("ended with status %d instead of stopping", status.ExitStatus())
+	}
+	if err := syscall.Kill(pid, syscall.SIGCONT); err != nil {
+		t.Fatal(err)
+	}
+	if status := wait(0); status.ExitStatus() != 0 {
+		t.Fatalf("ended with status %d after it continued", status.ExitStatus())
 	}
 }
