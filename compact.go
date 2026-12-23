@@ -113,14 +113,15 @@ func (j *Journal) update(i int) {
 
 // rollback restores component values and the running hash to the given undo
 // position.
-func (j *Journal) rollback(mark int) {
+func (j *Journal) rollback(mark int, hash uint64) {
 	for len(j.undo) > mark {
 		n := len(j.undo) - 1
 		c := j.undo[n]
 		j.undo = j.undo[:n]
 		j.parts[c.index].restore(c.old)
-		j.set(c.index, c.old)
+		j.ids[c.index] = c.old
 	}
+	j.hash = hash
 }
 
 // audit recomputes component IDs and the hash without trusting the declared
@@ -144,13 +145,13 @@ func (j *Journal) audit() error {
 // canonicalKey checks the permuted state against the visited table, then
 // restores the original actor IDs for replay.
 func (x *traversal[S]) canonicalKey(s *S, j *Journal) bool {
-	mark := len(j.undo)
+	mark, hash := len(j.undo), j.hash
 	*s = x.machine.Canonical(*s)
 	for i := range j.parts {
 		j.update(i)
 	}
 	known := j.seen.known(j.hash, j.ids)
-	j.rollback(mark)
+	j.rollback(mark, hash)
 	return known
 }
 
@@ -215,7 +216,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			if ok, err := x.beginStep(c); !ok {
 				return false, err
 			}
-			mark := len(j.undo)
+			mark, hash := len(j.undo), j.hash
 			a := Access{Unknown: true}
 			if c.Actor >= 0 {
 				a = ops.Access(s, id)
@@ -273,7 +274,7 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			} else if ok, err := x.mutate(s, j); !ok || err != nil {
 				return false, err
 			}
-			j.rollback(mark)
+			j.rollback(mark, hash)
 			if before != nil {
 				if *s != *before {
 					return false, x.planBug("rollback did not restore the state")
