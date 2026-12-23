@@ -230,6 +230,7 @@ func TestGOFLAGS(t *testing.T) {
 		err        string
 	}{
 		{value: "", env: "off"},
+		{value: "-json -tags=a", want: []string{"-json", "-tags=a"}},
 		{value: " -race\t--tags=a,b ", want: []string{"-race", "--tags=a,b"}},
 		{value: `'-ldflags=-X "p.v=1"' "-tags=a 'b'"`, want: []string{`-ldflags=-X "p.v=1"`, "-tags=a 'b'"}},
 		{value: `-installsuffix='a`, want: []string{"-installsuffix='a"}},
