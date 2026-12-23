@@ -309,9 +309,10 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 	}
 	type conversion struct {
-		t         types.Type
-		stored    *ssa.Global
-		contained bool
+		t           types.Type
+		stored      *ssa.Global
+		contained   bool
+		addressable bool
 	}
 	converted := map[conversion]bool{}
 	// Formatting a struct or container can invoke methods of its
@@ -322,28 +323,42 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			return
 		}
 		converted[c] = true
-		for sel := range types.NewMethodSet(c.t).Methods() {
+		// Reflection can take the address of a slice element or a
+		// field of an addressable struct. A pointer's method set
+		// also includes the value methods. Formatting alone does
+		// not take addresses.
+		receiver := c.t
+		if c.addressable && !c.contained {
+			switch c.t.Underlying().(type) {
+			case *types.Pointer, *types.Interface:
+			default:
+				receiver = types.NewPointer(c.t)
+			}
+		}
+		for sel := range types.NewMethodSet(receiver).Methods() {
 			// A method in another package can be the helper that
 			// invokes the callback. Keep every method with source.
 			if fn := prog.FuncValue(sel.Obj().(*types.Func).Origin()); fn != nil && fn.Syntax() != nil {
 				boxed = append(boxed, boxedMethod{prog, sel, c.stored, c.contained})
 			}
 		}
-		visit := func(t types.Type) { record(prog, conversion{t, c.stored, c.contained}) }
+		visit := func(t types.Type, addressable bool) {
+			record(prog, conversion{t, c.stored, c.contained, addressable})
+		}
 		switch t := c.t.Underlying().(type) {
 		case *types.Pointer:
-			visit(t.Elem())
+			visit(t.Elem(), true)
 		case *types.Array:
-			visit(t.Elem())
+			visit(t.Elem(), c.addressable)
 		case *types.Slice:
-			visit(t.Elem())
+			visit(t.Elem(), true)
 		case *types.Map:
-			visit(t.Key())
-			visit(t.Elem())
+			visit(t.Key(), false)
+			visit(t.Elem(), false)
 		case *types.Struct:
 			for field := range t.Fields() {
 				if field.Exported() {
-					visit(field.Type())
+					visit(field.Type(), c.addressable)
 				}
 			}
 		}

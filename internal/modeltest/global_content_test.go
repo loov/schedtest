@@ -620,3 +620,43 @@ func TestGlobalNestedPrint(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+type sliceElement[T any] struct{ Value T }
+type arrayElement struct{}
+type valueElement struct{}
+
+func (*valueElement) String() string { valueElementWrites++; return "" }
+
+var sliceWrites, arrayWrites, valueElementWrites int
+
+func (*sliceElement[T]) MarshalJSON() ([]byte, error) { sliceWrites++; return []byte("0"), nil }
+func (*arrayElement) MarshalJSON() ([]byte, error)    { arrayWrites++; return []byte("0"), nil }
+func (*valueElement) MarshalJSON() ([]byte, error)    { valueElementWrites++; return []byte("0"), nil }
+
+func TestGlobalAddressableElements(t *testing.T) {
+	type nested = nestedPrinter[[1]arrayElement]
+	encodeBox([]sliceElement[int]{{}})
+	encodeBox(&nested{})
+	encodeBox(map[string]valueElement{"key": {}})
+	encodeBox([1]valueElement{})
+	encodeBox(valueElement{})
+	_ = fmt.Sprint([]valueElement{{}})
+	if sliceWrites == 0 || arrayWrites == 0 || valueElementWrites != 0 {
+		t.Fatal("wrong calls to MarshalJSON")
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"sliceWrites": func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = sliceWrites }) },
+		"arrayWrites": func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = arrayWrites }) },
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "modeltest."+name) {
+			t.Errorf("want rejection of %s, got %v", name, err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			if valueElementWrites != 0 {
+				panic("unexpected MarshalJSON")
+			}
+		})
+	}, schedtest.Options{})
+}
