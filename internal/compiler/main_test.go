@@ -972,3 +972,18 @@ func compile(name string, data []byte) ([]byte, error) { return Options{}.compil
 func (o Options) compile(name string, data []byte) ([]byte, error) {
 	return o.build([]input{{name, data}}, "")
 }
+
+func TestParenthesizedBounds(t *testing.T) {
+	_, err := compile("actors.go", []byte(`package demo
+ import "github.com/loov/schedtest"
+ //schedtest:scenario
+ func Bounds(s *schedtest.Scenario) {
+ items := make([]int, 1, 2)
+ s.Go("grow", func(a *schedtest.Actor) {
+ if (len)(items) < ((cap))(items) { items[0]++ }
+ })
+ }`))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
