@@ -121,7 +121,13 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		}
 		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
 			if named, ok := payload.(namedPanic); ok {
-				result.Reproduced = named.matches(p.payload)
+				// Native errors also carry their original value. The
+				// normalized payload keeps only the error text.
+				value := p.payload
+				if p.value != nil {
+					value = p.value
+				}
+				result.Reproduced = named.matches(value)
 			} else {
 				result.Reproduced = payload == p.payload
 			}
@@ -198,7 +204,7 @@ func (v *Executor) projectPanic(x int64) {
 	if v.projectedPanic == nil {
 		return
 	}
-	if v.builtinError(x) {
+	if kindOf(x) != wordBox && v.builtinError(x) {
 		*v.projectedPanic = errorPayload(v.errorText(x))
 		return
 	}

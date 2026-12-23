@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -178,6 +179,46 @@ func TestNativeNamedPanic(t *testing.T) {
 		_, failure := m.Explore(schedtest.Options{})
 		r, err := m.ReplayNative(t, failure)
 		if err != nil || r.Reproduced != (i != 3 && i != 5) {
+			t.Errorf("case %d: reproduced %t, %v", i, r.Reproduced, err)
+		}
+	}
+}
+
+type panicCode int
+
+func (panicCode) Error() string { return "failure" }
+func codeOne()                  { panic(panicCode(1)) }
+func codeTwo()                  { panic(panicCode(2)) }
+
+func TestNativeErrorPanic(t *testing.T) {
+	for i := range 5 {
+		cfg := schedtest.ModelConfig{}
+		if i == 4 {
+			cfg.Replace = map[string]string{"modeltest.codeOne": "codeTwo"}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("panic", func(*schedtest.Actor) {
+				switch i {
+				case 0:
+					panic(syscall.EPERM)
+				case 1:
+					var x error = panicCode(1)
+					panic(x)
+				case 2:
+					defer codeOne()
+				case 3:
+					defer func() { panic(syscall.EPERM) }()
+				default:
+					codeOne()
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if err != nil || r.Reproduced != (i != 4) {
 			t.Errorf("case %d: reproduced %t, %v", i, r.Reproduced, err)
 		}
 	}
