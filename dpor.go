@@ -36,18 +36,22 @@ func (x *traversal[S]) dpor() (err error) {
 	memo := make(map[S]footprint, x.opts.ExpectedStates)
 	defer func() { x.stats.States = max(len(memo)-1, 0) }()
 	defer catchPanic(&err)
-	_, x.stats.Complete, err = x.backtrack(x.machine.Initial, memo)
+	width := x.machine.Actors
+	if x.machine.Delay != nil {
+		width++
+	}
+	unknown := make(footprint, width)
+	for i := range unknown {
+		unknown[i].Unknown = true
+	}
+	_, x.stats.Complete, err = x.backtrack(x.machine.Initial, memo, unknown)
 	return err
 }
 
 // backtrack explores one enabled actor first. If any continuation can conflict
 // with that step, it also explores the other enabled actors.
-func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, error) {
+func (x *traversal[S]) backtrack(s S, memo map[S]footprint, unknown footprint) (footprint, bool, error) {
 	m := &x.machine
-	width := m.Actors
-	if m.Delay != nil {
-		width++
-	}
 	key := s
 	if x.opts.Symmetry {
 		key = m.Canonical(s)
@@ -58,15 +62,12 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 		// Symmetric visits can rename actors and addresses. A summary
 		// indexed by the earlier actor numbers cannot justify pruning.
 		if prior == nil || x.opts.Symmetry {
-			prior = make(footprint, width)
-			for i := range prior {
-				prior[i].Unknown = true
-			}
+			prior = unknown
 		}
 		return prior, true, nil
 	}
 	memo[key] = nil
-	effects := make(footprint, width)
+	effects := make(footprint, len(unknown))
 	var enabled uint64
 	start := len(x.offers)
 	var err error
@@ -108,7 +109,7 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint) (footprint, bool, er
 					return nil, false, err
 				}
 			}
-			child, complete, err := x.backtrack(next, memo)
+			child, complete, err := x.backtrack(next, memo, unknown)
 			if !complete || err != nil {
 				return nil, false, err
 			}

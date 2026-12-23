@@ -22,7 +22,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 	// outcomes keeps terminal states separate from the full set of visited states.
 	type outcomes struct{ reached, terminal map[Snapshot]bool }
 	run := func(opts Options) (outcomes, Stats, error) {
-		reached := make(map[Snapshot]bool)
+		var reached map[Snapshot]bool
 		terminal := make(map[Snapshot]bool)
 		probe := m
 		probe.untested = true
@@ -33,7 +33,8 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 			}
 			return nil
 		}
-		if opts.Reduction != ReductionEntry {
+		if opts.Reduction != ReductionEntry && opts.Reduction != ReductionDPOR {
+			reached = make(map[Snapshot]bool)
 			probe.Check = func(s Snapshot) error {
 				reached[s] = true
 				if m.Check != nil {
@@ -125,7 +126,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		if !maps.Equal(comparableStates(got.terminal), comparableStates(full.terminal)) {
 			return fmt.Errorf("schedtest: %s reached different terminal states from exhaustive search", name)
 		}
-		if opts.Reduction != ReductionDPOR && opts.Reduction != ReductionEntry && !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
+		if got.reached != nil && !maps.Equal(comparableStates(got.reached), comparableStates(full.reached)) {
 			return fmt.Errorf("schedtest: %s reached different states from exhaustive search", name)
 		}
 		return nil
