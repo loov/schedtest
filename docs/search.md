@@ -81,7 +81,9 @@ preemptions and tries up to two. Coverage tries less frequently visited
 choices first. It counts by actor, label and variant, including the
 source location when the machine provides one. A nonzero seed shuffles
 which actor runs next and the individual outcomes of `Choose`, and breaks
-coverage ties reproducibly. For one pass, omit `Iterative`. A nil `PreemptionBound`
+coverage ties reproducibly. For choices with more than 64 variants, both
+policies treat the choice as one entry and visit its variants in order.
+For one pass, omit `Iterative`. A nil `PreemptionBound`
 allows any number of preemptions. Use `new(0)` to allow none.
 
 - Check `Stats.Complete`. A path or time budget can stop a successful
