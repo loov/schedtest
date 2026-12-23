@@ -29,7 +29,7 @@ func TestActorIdentity(t *testing.T) {
 }
 
 // savedInFrame lists the fields of a thread that save folds into frameID.
-var savedInFrame = []string{"started", "wake", "frames", "stack", "gate", "variants"}
+var savedInFrame = []string{"started", "builtin", "wake", "frames", "stack", "gate", "variants"}
 
 // TestActorKey checks that the actor key and its word list cover every part
 // of a thread. Snapshots, symmetry and cached steps all start from the key,
