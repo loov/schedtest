@@ -96,6 +96,19 @@ func TestShadowedPanic(t *testing.T) {
 	}
 }
 
+func TestRecursiveSlice(t *testing.T) {
+	const code = `
+type Tree[T any] []Tree[T]
+type Alias = Tree[int]
+func useTree(t Alias) {}
+//schedtest:ensures true
+func f() { useTree(Alias(nil)) }
+`
+	if _, err := rewrite(t, "", decls+code); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestEnsuresGuarded checks which ensures read a field that a lock guards
 // after the function lets go of the lock.
 func TestEnsuresGuarded(t *testing.T) {

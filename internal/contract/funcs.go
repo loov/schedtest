@@ -165,11 +165,18 @@ func holdsFunc(t types.Type) bool {
 	case nil:
 		return false
 	}
-	switch t := t.Underlying().(type) {
-	case *types.Signature:
-		return true
-	case *types.Slice:
-		return holdsFunc(t.Elem())
+	// A slice can have itself as its element, even through other slices.
+	seen := map[types.Type]bool{}
+	for !seen[t] {
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Signature:
+			return true
+		case *types.Slice:
+			t = u.Elem()
+		default:
+			return false
+		}
 	}
 	return false
 }
