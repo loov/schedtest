@@ -2,7 +2,6 @@ package compiler
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"go/ast"
@@ -58,6 +57,7 @@ func TestOverlay(build gosource.Build, pattern, dir string, compiled bool) (o Ov
 	if o.Source != "" {
 		build.Flags = append(slices.Clone(build.Flags), "-overlay="+o.Source)
 	}
+	build = build.WithListCache()
 	for _, pkg := range pkgs {
 		pkg.Build = build
 		n, err := compileBlocks(pkg, dir, replace)
@@ -322,9 +322,6 @@ func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) 
 		}
 	}
 	ctx := pkg.Build.Context
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	total := 0
 	for i, files := range [][]string{pkg.TestGoFiles, pkg.XTestGoFiles} {
 		if len(files) == 0 {

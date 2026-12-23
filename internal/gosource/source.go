@@ -199,8 +199,37 @@ type Package struct {
 // List returns the Go package selected by the build settings in dir.
 func List(dir string) (Package, error) { return Build{}.List(dir) }
 
+type listCacheKey struct{}
+
+// WithListCache shares package listings in this context while an overlay
+// stays fixed. The next overlay can add or remove generated source files.
+func (b Build) WithListCache() Build {
+	if b.Context == nil {
+		b.Context = context.Background()
+	}
+	b.Context = context.WithValue(b.Context, listCacheKey{}, new(sync.Map))
+	return b
+}
+
 // List returns the Go package in dir.
-func (b Build) List(dir string) (Package, error) { return b.Resolve(dir, ".") }
+func (b Build) List(dir string) (Package, error) {
+	if b.Context != nil {
+		if cache, ok := b.Context.Value(listCacheKey{}).(*sync.Map); ok {
+			key := b.listKey(dir, ".")
+			if v, ok := cache.Load(key); ok {
+				pkg := v.(Package)
+				pkg.Build = b
+				return pkg, nil
+			}
+			pkg, err := b.Resolve(dir, ".")
+			if err == nil {
+				cache.Store(key, pkg)
+			}
+			return pkg, err
+		}
+	}
+	return b.Resolve(dir, ".")
+}
 
 // packageFields are the go list fields that fill a Package.
 const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,CgoFiles,Error,DepsErrors"
