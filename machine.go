@@ -146,12 +146,12 @@ type traversal[S comparable] struct {
 	// offers holds the choices of the states on the path of a DPOR search as
 	// a stack.
 	offers []alternative
-	// words and sets hold the sleepers' word sets as a stack.
-	words   []int64
-	sets    []wordSet
-	prefix  []Choice
-	path    []Choice
-	tracing bool
+	// The sleepers' word sets form a stack.
+	reads, writes []int64
+	sets          []wordSet
+	prefix        []Choice
+	path          []Choice
+	tracing       bool
 }
 
 // Explore runs the machine without a testing handle. Use errors.As to
@@ -657,7 +657,7 @@ func (x *traversal[S]) finishLast() (err error) {
 // are skipped but, unlike sleepers, do not pass on to children.
 func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 	depth := len(x.path)
-	words, sets := len(x.words), len(x.sets)
+	reads, writes, sets := len(x.reads), len(x.writes), len(x.sets)
 	leaf := true
 	// This loop lists the offers like expand, which it repeats rather than
 	// calls, because a call per offer costs up to 17 percent of a plain
@@ -702,6 +702,8 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 		var independent, probe uint64
 		earlier := sleep
 		var union Access
+		readStart, writeStart := len(x.reads), len(x.writes)
+		exact := false
 		if x.step != nil {
 			for len(x.sleepAccess) <= depth+1 {
 				x.sleepAccess = append(x.sleepAccess, [64]Access{})
@@ -730,8 +732,16 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			// after every prefix and wake all sleeping alternatives.
 			child := independent
 			if x.step != nil {
-				a := x.keep(x.step.access)
-				union = union.merge(a)
+				a := x.step.access
+				union.Read |= a.Read
+				union.Write |= a.Write
+				union.Probe = union.Probe || a.Probe
+				union.Unknown = union.Unknown || a.Unknown
+				if a.exact != nil {
+					exact = true
+					x.reads = append(x.reads, a.exact.reads...)
+					x.writes = append(x.writes, a.exact.writes...)
+				}
 				child, probe = x.stepSleep(depth, c.Actor, earlier, a, x.step.moved)
 			}
 			if probe != 0 {
@@ -763,10 +773,13 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 		}
 		// The clock runs last, so nothing follows that could sleep on it.
 		if x.step != nil && c.Actor >= 0 {
+			if exact {
+				union.exact = x.keepWords(readStart, writeStart, count)
+			}
 			x.sleepAccess[depth][actor] = union
 		}
 	}
-	x.words, x.sets = x.words[:words], x.sets[:sets]
+	x.reads, x.writes, x.sets = x.reads[:reads], x.writes[:writes], x.sets[:sets]
 	if leaf {
 		if x.machine.Terminal != nil {
 			if err := x.machine.Terminal(state); err != nil {

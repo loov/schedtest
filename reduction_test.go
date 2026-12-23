@@ -226,3 +226,41 @@ func TestRevisitSkipsExplored(t *testing.T) {
 		}
 	}
 }
+
+// A step reuses one scratch buffer across variants. A sleeper must
+// remember every variant's words, even when they arrive out of order.
+func TestVariantWords(t *testing.T) {
+	var rec stepRecord
+	var read, write [1]int64
+	rec.access.exact = &wordSet{read[:], write[:]}
+	x := traversal[int]{step: &rec, sleeps: map[int]uint64{}, opts: Options{MaxSteps: 2}}
+	x.machine = Machine[int]{Actors: 1,
+		Offer: func(s, i int) (string, int) {
+			if s == 0 {
+				return "pick", 64
+			}
+			return "", 0
+		},
+		Resume: func(s int, c Choice) int { read[0], write[0] = int64(63-c.Variant), int64(c.Variant%4); return 1 },
+	}
+	n := testing.AllocsPerRun(5, func() {
+		clear(x.sleeps)
+		if err := x.walk(); err != nil {
+			t.Fatal(err)
+		}
+		words := x.sleepAccess[0][0].exact
+		if len(words.reads) != 64 || len(words.writes) != 4 {
+			t.Fatal(words)
+		}
+		for _, list := range [][]int64{words.reads, words.writes} {
+			for i, v := range list {
+				if int64(i) != v {
+					t.Fatal(list)
+				}
+			}
+		}
+	})
+	if n >= 64 {
+		t.Fatalf("%.0f allocations for 64 variants", n)
+	}
+}

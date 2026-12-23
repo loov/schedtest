@@ -1,6 +1,9 @@
 package schedtest
 
-import "math/bits"
+import (
+	"math/bits"
+	"slices"
+)
 
 // Access uses one bit per resource to track reads and writes through
 // the next scheduling point. Include every variant and any effects on
@@ -55,25 +58,6 @@ func overlap(x, y []int64) bool {
 	return false
 }
 
-// mergeSorted merges two sorted lists without duplicates.
-func mergeSorted(x, y []int64) []int64 {
-	out := make([]int64, 0, len(x)+len(y))
-	for len(x) > 0 || len(y) > 0 {
-		switch {
-		case len(y) == 0 || len(x) > 0 && x[0] < y[0]:
-			out = append(out, x[0])
-			x = x[1:]
-		case len(x) == 0 || y[0] < x[0]:
-			out = append(out, y[0])
-			y = y[1:]
-		default:
-			out = append(out, x[0])
-			x, y = x[1:], y[1:]
-		}
-	}
-	return out
-}
-
 // sleepSet carries previously explored siblings across independent steps.
 // A conflict wakes the actor, so both relative orders will be tried.
 // All variants of a sibling must have been explored before adding it.
@@ -100,20 +84,6 @@ func sleepSet[S any](s S, actor int, earlier uint64, access func(S, int) Access)
 	return child, probe
 }
 
-// merge combines the accesses of two variants of one actor.
-func (a Access) merge(b Access) Access {
-	m := Access{Read: a.Read | b.Read, Write: a.Write | b.Write, Unknown: a.Unknown || b.Unknown, Probe: a.Probe || b.Probe}
-	switch {
-	case a.exact == nil:
-		m.exact = b.exact
-	case b.exact == nil:
-		m.exact = a.exact
-	default:
-		m.exact = &wordSet{mergeSorted(a.exact.reads, b.exact.reads), mergeSorted(a.exact.writes, b.exact.writes)}
-	}
-	return m
-}
-
 // stepSleep chooses the sleepers that stay asleep after a step with
 // accesses a. Sleepers' accesses come from their own steps at this depth
 // or an ancestor. A step whose collection moved objects changes their
@@ -136,16 +106,18 @@ func (x *traversal[S]) stepSleep(depth, actor int, earlier uint64, a Access, mov
 	return child, probe
 }
 
-// keep copies a's word sets out of the machine's buffer into the
-// traversal's arena, which visit releases on return.
-func (x *traversal[S]) keep(a Access) Access {
-	if a.exact == nil {
-		return a
+// keepWords forms the union once after all variants of an actor.
+// The machine already sorted and compacted each individual step.
+func (x *traversal[S]) keepWords(r, w, count int) *wordSet {
+	reads, writes := x.reads[r:], x.writes[w:]
+	if count > 1 {
+		slices.Sort(reads)
+		slices.Sort(writes)
+		reads = slices.Compact(reads)
+		writes = slices.Compact(writes)
+		x.reads = x.reads[:r+len(reads)]
+		x.writes = x.writes[:w+len(writes)]
 	}
-	start, n := len(x.words), len(a.exact.reads)
-	x.words = append(x.words, a.exact.reads...)
-	x.words = append(x.words, a.exact.writes...)
-	x.sets = append(x.sets, wordSet{x.words[start : start+n : start+n], x.words[start+n : len(x.words) : len(x.words)]})
-	a.exact = &x.sets[len(x.sets)-1]
-	return a
+	x.sets = append(x.sets, wordSet{slices.Clip(reads), slices.Clip(writes)})
+	return &x.sets[len(x.sets)-1]
 }
