@@ -15,6 +15,15 @@ import (
 // and refuses the rest: a field is set only by name, on the world that its
 // value refers to, and no copy of that world exists.
 
+// bindings holds the results of package-wide checks shared by every
+// actor with this world.
+type bindings struct {
+	onces   map[string]onceFunc
+	lockers map[string]locker
+	copied  ast.Node
+	checked bool
+}
+
 // locker names the lock a condition waits on. An RWMutex locker takes the
 // write lock, or the read lock when bound through RLocker.
 type locker struct {
@@ -123,6 +132,9 @@ func (p *source) fieldUses(st *types.Struct, visit func(field *types.Var, u fiel
 // c.L = &w.mu, c.L = w.rw.RLocker() or c = sync.Cond{L: &w.mu} anywhere in
 // the package. A condition without one uses the world's only sync.Mutex.
 func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[string]locker {
+	if known := p.bindings[st].lockers; known != nil {
+		return known
+	}
 	bound := map[string]locker{}
 	// bind records the locker that cond gets in the given world.
 	bind := func(n ast.Node, world ast.Expr, cond string, rhs ast.Expr) {
@@ -170,7 +182,10 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 			p.fail(sel, "assign "+cond+".L directly; a pointer to it may set another mutex")
 		}
 	})
-	copied := p.copies(st)
+	var copied ast.Node
+	if len(bound) > 0 {
+		copied = p.copies(st)
+	}
 	for f := range st.Fields() {
 		if syncType(f.Type()) != "sync.Cond" {
 			continue
@@ -186,6 +201,7 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 		}
 		bound[f.Name()] = locker{field: p.lock()[len("w."):]}
 	}
+	p.bindings[st].lockers = bound
 	return bound
 }
 
@@ -225,6 +241,25 @@ func (p *source) locker(st *types.Struct, x ast.Expr) (l locker, world ast.Expr)
 // bindOnces finds world fields assigned x.f = sync.OnceFunc(g), or
 // OnceValue or OnceValues, anywhere in the package.
 func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
+	if known := p.bindings[st]; known != nil {
+		return known.onces
+	}
+	if p.bindings == nil {
+		p.bindings = make(map[*types.Struct]*bindings)
+	}
+	b := new(bindings)
+	p.bindings[st] = b
+	for f := range st.Fields() {
+		switch f.Type().Underlying().(type) {
+		case *types.Signature, *types.Interface:
+			b.onces = p.findOnces(st)
+			return b.onces
+		}
+	}
+	return nil
+}
+
+func (p *source) findOnces(st *types.Struct) map[string]onceFunc {
 	bound := map[string]onceFunc{}
 	type refusal struct {
 		at  ast.Node
@@ -262,6 +297,9 @@ func (p *source) bindOnces(st *types.Struct) map[string]onceFunc {
 		}
 		bound[name] = p.onceFunc(st, u, call.Args[0], sig.Results().Len())
 	})
+	if len(bound) == 0 {
+		return nil
+	}
 	copied := p.copies(st)
 	for f := range st.Fields() {
 		name := f.Name()
@@ -406,11 +444,16 @@ func copiesElements(t types.Type, st *types.Struct) bool {
 // anywhere. A value in a variable may only be selected from, indexed,
 // pointed to or overwritten.
 func (p *source) copies(st *types.Struct) (found ast.Node) {
+	b := p.bindings[st]
+	if b.checked {
+		return b.copied
+	}
 	p.inspect(func(n ast.Node, stack []ast.Node) {
 		if found == nil && p.copiesAt(n, stack, st) {
 			found = n
 		}
 	})
+	b.copied, b.checked = found, true
 	return found
 }
 

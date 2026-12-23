@@ -144,6 +144,7 @@ type source struct {
 	fs        *token.FileSet
 	info      types.Info
 	functions map[*types.Func]*ast.FuncDecl
+	bindings  map[*types.Struct]*bindings
 	atomic    map[*ast.FuncDecl]bool
 	triesLock bool                  // see callsTryLock
 	generated map[*ast.File]bool    // input files written by schedgen
