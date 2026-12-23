@@ -369,8 +369,9 @@ func TestViolationText(t *testing.T) {
 		if v.Error() != want {
 			t.Error(v.Error())
 		}
-		if reason, ok := violationReason(v.Error()); !ok || reason != string(v) {
-			t.Error(reason)
+		actual := &panicFailure{message: "panic: " + v.Error(), value: v}
+		if !sameOutcome(v, actual) || sameOutcome(v, &panicFailure{message: actual.message}) {
+			t.Errorf("native assertion confused with a panic containing %q", v)
 		}
 	}
 }
