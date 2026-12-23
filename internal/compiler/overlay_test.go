@@ -22,7 +22,7 @@ func overlayModule(t *testing.T, files map[string]string) {
 	t.Helper()
 	t.Setenv("GOFLAGS", "-mod=mod")
 	t.Chdir(t.TempDir())
-	files["go.mod"] = "module example.test/overlay\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + checkout + "\n"
+	files["go.mod"] = "module example.test/overlay\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => " + strconv.Quote(checkout) + "\n"
 	for name, data := range files {
 		if err := os.MkdirAll(filepath.Dir(name), 0700); err != nil {
 			t.Fatal(err)
