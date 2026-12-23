@@ -248,3 +248,15 @@ func TestExceptionalKeys(t *testing.T) {
 		t.Error(r, err)
 	}
 }
+
+func TestDecodeFreshOffers(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if n.required {
+			t.Fatal("stale required")
+		}
+		n.Add("next", s+1, true)
+	}}
+	if _, err := m.Decode(Encode([]Step{{"next", 0}, {"next", 0}})); err != nil {
+		t.Fatal(err)
+	}
+}
