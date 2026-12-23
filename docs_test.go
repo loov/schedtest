@@ -331,6 +331,7 @@ func replaceFuncs(base, part string) (string, error) {
 		if old == nil {
 			return "", fmt.Errorf("no %s to replace", key(fn))
 		}
+		delete(funcs, key(fn))
 		start, end := span(fn)
 		oldStart, oldEnd := span(old)
 		edits = append(edits, edit{oldStart, oldEnd, (prefix + part)[start:end]})
@@ -469,5 +470,12 @@ func Read() { third() }`
 	got, err := replaceFuncs(base, "func (*One[T]) Read() { replaced() }")
 	if err != nil || strings.Contains(got, "first()") || !strings.Contains(got, "third()") {
 		t.Fatal(got, err)
+	}
+}
+
+func TestReplaceDuplicate(t *testing.T) {
+	const base = "package p\nfunc (*One[A]) Read() { first() }"
+	if _, err := replaceFuncs(base, "func (One[B]) Read() {}\nfunc (*One[C]) Read() {}"); err == nil {
+		t.Fatal("replaced the same declaration twice")
 	}
 }
