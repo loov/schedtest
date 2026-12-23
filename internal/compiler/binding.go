@@ -551,7 +551,10 @@ func (p *source) rebound(v types.Object, as ast.Node) (found ast.Node) {
 		}) {
 			return
 		}
-		again := jumps || n.Pos() >= as.Pos()
+		// A pointer to the variable can outlive the assignment, even
+		// when the address was taken before the function was bound.
+		_, address := n.(*ast.UnaryExpr)
+		again := address || jumps || n.Pos() >= as.Pos()
 		for _, outer := range append(stack, n) {
 			if within(v.Pos(), outer) {
 				continue
