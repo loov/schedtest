@@ -34,3 +34,43 @@ func TestFSSentinelAliases(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestJoinUnwrapChildren(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(a *schedtest.Actor) {
+			first, second := errors.New("one"), errors.New("two")
+			err := errors.Join(nil, first, second)
+			list := err.(interface{ Unwrap() []error })
+			children := list.Unwrap()
+			if len(children) != 2 || children[0] != first || children[1] != second || errors.Unwrap(err) != nil {
+				panic("children")
+			}
+			a.Step("keep slice")
+			children[1] = first
+			if list.Unwrap()[1] != first || errors.Is(err, second) || err.Error() != "one\none" {
+				panic("child identity")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestJoinShared(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			err := errors.New("leaf")
+			for range 40 {
+				err = errors.Join(err, err)
+			}
+			var dst *plainError
+			if !errors.Is(err, err) || errors.Is(err, errors.New("absent")) || errors.As(err, &dst) {
+				panic("match")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = m.Explore(schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
