@@ -21,7 +21,7 @@ type allocation struct {
 // builtin checks the callee's identity so a shadowed name cannot select a
 // built-in.
 func (s *source) builtin(call *ast.CallExpr, name string) bool {
-	id, ok := call.Fun.(*ast.Ident)
+	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
 	return ok && s.info.Uses[id] == types.Universe.Lookup(name)
 }
 

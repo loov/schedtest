@@ -166,6 +166,7 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + rebind + "type twin struct{ a sync.Mutex; rw sync.RWMutex; c sync.Cond; Count int }\nfunc (w *World) rebind() { t := (*twin)(w); t.c.L = &t.rw }", "copy of a world whose c.L names the mutex of the original"},
 		{one + rebind + "type twin World\nfunc (w *World) rebind() { t := (*twin)(w); t.c.L = &t.rw }", "c.L is bound to two lockers"},
 		{one + rebind + "func grow(ws []World) []World { return append(ws, World{}) }", "copy of a world whose c.L names the mutex of the original"},
+		{one + rebind + "func grow(ws []World) []World { return (append)(ws, World{}) }", "copy of a world whose c.L names the mutex of the original"},
 		{one + rebind + "func move(to, from []World) { copy(to, from) }", "copy of a world whose c.L names the mutex of the original"},
 		{one + rebind + "func move(ws []World) *[2]World { a := [2]World(ws); return &a }", "copy of a world whose c.L names the mutex of the original"},
 		{one + rebind + "func build() (w World) { w.bind(); return }", "copy of a world whose c.L names the mutex of the original"},
