@@ -26,40 +26,9 @@ var faults = map[string]string{
 	"blocked ":                                                   "deadlock in setup",
 	"blocked channel operation in setup":                         "deadlock in setup",
 	"unsafe.Slice length %d runs past the end of the allocation": "undefined in Go",
-	"use the history passed to CompileLinear":                    "misuse of the scenario API",
-	"invalid history index":                                      "misuse of the scenario API",
-	"history fields must be exported":                            "misuse of the scenario API",
-	"an invariant has no current actor to ask Held about":        "misuse of Held",
-	"an invariant has no current actor to ask RHeld about":       "misuse of RHeld",
 	"after setup: ":                                              "a type invariant fails before the first step",
-	"scheduling point in contract: ":                             "contracts must not block",
-	"scheduling point outside actor: ":                           "setup and checks must not block",
-	"condition operation in read-only check":                     "checks must not write",
-	"pool operation in ":                                         "checks must not write",
-	"cancel in ":                                                 "checks must not write",
-	"timer in ":                                                  "checks must not write",
-	"context.AfterFunc in ":                                      "checks must not write",
-	"context.AfterFunc stop in ":                                 "checks must not write",
-	"registration in ":                                           "checks must not write",
-	"go in ":                                                     "checks must not write",
-	"heap allocation in invariant":                               "checks must not write",
-	" changed shared state":                                      "checks must not write",
 	"write to global receiver":                                   "the model shares the value between runs",
 	"read of Scratch word %d before overwrite":                   "breaks the Scratch declaration",
-	"runtime.Goexit outside an actor":                            "misuse of the scenario API",
-	"register actors during setup":                               "misuse of the scenario API",
-	"invalid group size":                                         "misuse of the scenario API",
-	"nil actor":                                                  "misuse of the scenario API",
-	"nil condition variable":                                     "misuse of the scenario API",
-	"invalid Can probe":                                          "misuse of the scenario API",
-	"register a transition check during setup":                   "misuse of the scenario API",
-	"register a named predicate during setup":                    "misuse of the scenario API",
-	"duplicate predicate ":                                       "misuse of the scenario API",
-	"register response conditions during setup":                  "misuse of the scenario API",
-	"register one eventual condition during setup":               "misuse of the scenario API",
-	"register invariants during setup":                           "misuse of the scenario API",
-	"invalid choice count":                                       "misuse of the scenario API",
-	"scenario registered no actors":                              "misuse of the scenario API",
 	"reference mismatch after setup: ":                           "the two runners disagree",
 }
 
@@ -75,7 +44,8 @@ var setupFiles = map[string]bool{
 // panics with has one of the types recoverFailure tells apart, or is
 // listed in faults. A new one needs a decision: runtimeError or
 // libraryPanic when Go lets a deferred function recover it, limitation
-// when the model falls short, and an entry in faults otherwise. A plain
+// when the model falls short, misuse for invalid API calls, and
+// an entry in faults otherwise. A plain
 // panic that describes a gap in the model would come back as a Fault,
 // which blames the scenario.
 func TestPanicClassification(t *testing.T) {
@@ -100,7 +70,7 @@ func TestPanicClassification(t *testing.T) {
 				return true
 			}
 			if wrap, ok := call.Args[0].(*ast.CallExpr); ok {
-				for _, kind := range []string{"limitation", "runtimeError", "libraryPanic", "contractViolation"} {
+				for _, kind := range []string{"limitation", "runtimeError", "libraryPanic", "contractViolation", "misuse"} {
 					if isIdent(wrap.Fun, kind) {
 						return true
 					}
@@ -127,13 +97,6 @@ func TestPanicClassification(t *testing.T) {
 			}
 			return true
 		})
-	}
-	for name, op := range intrinsics {
-		text, _, _ := strings.Cut(op.refusal, "%s")
-		used[text] = true
-		if text != "" && (faults[text] == "" || limits.MatchString(text)) {
-			t.Errorf("%s: classify the refusal %q, see faults", name, op.refusal)
-		}
 	}
 	for text := range faults {
 		if !used[text] {

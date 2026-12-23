@@ -151,7 +151,7 @@ func TestSnapshotViews(t *testing.T) {
 	next.objects = append(next.objects, object{base: 320, size: 1, elem: types.Typ[types.Int]})
 	next.size++
 	next.failure = "failed"
-	next.violation, next.limited = true, true
+	next.violation, next.limited, next.misused = true, true, true
 	third := next.freeze()
 	for _, id := range []ModelState{first, second, third, first, third, second, first} {
 		s := p.view(id)
@@ -169,7 +169,7 @@ func TestSnapshotViews(t *testing.T) {
 		} else if s.load(310) != 0 || s.actors[0].cond != 0 || s.actors[1].signal != 64 || len(s.timers) != 0 {
 			t.Fatal(id, "stale state")
 		}
-		if (id == third) != s.violation || (id == third) != s.limited || (id == third) != (s.failure == "failed") {
+		if (id == third) != s.misused || (id == third) != s.violation || (id == third) != s.limited || (id == third) != (s.failure == "failed") {
 			t.Fatal(id, "wrong failure")
 		}
 		if got := s.fork(-1).freeze(); got != id {

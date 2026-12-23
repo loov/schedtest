@@ -36,6 +36,9 @@ func (s *image) difference(other *image) string {
 	if s.limited != other.limited {
 		return fmt.Sprintf("only the optimized runner hit a limit with %q", s.failure)
 	}
+	if s.misused != other.misused {
+		return fmt.Sprintf("disagreement on API misuse for %q", s.failure)
+	}
 	if s.violation != other.violation {
 		who := "optimized"
 		if s.violation {

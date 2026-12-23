@@ -523,6 +523,8 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		return
 	}
 	switch e := e.(type) {
+	case misuse:
+		v.failure, v.misused = site+": "+string(e), true
 	case contractViolation:
 		v.failure = string(e)
 		v.violation = true

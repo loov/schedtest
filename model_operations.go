@@ -11,7 +11,7 @@ import (
 func (v *Executor) operation(args []int64) int64 {
 	addr := args[0]
 	if addr == 0 || addr != v.historyAddr {
-		panic("use the history passed to CompileLinear")
+		panic(misuse("use the history passed to CompileLinear"))
 	}
 	data := append(v.parts[:0], v.values[v.Load(addr)]...)
 	if len(data) == 0 {
@@ -28,7 +28,7 @@ func (v *Executor) operation(args []int64) int64 {
 	} else {
 		id = args[1]
 		if id < 0 || id >= int64(len(data)/4) || data[4*id+2] != 0 {
-			panic("invalid history index")
+			panic(misuse("invalid history index"))
 		}
 		data[4*id+2], data[4*id+4] = data[0], args[2]
 	}
@@ -50,7 +50,7 @@ func historyWidth(t reflect.Type) int {
 		n := 0
 		for field := range t.Fields() {
 			if !field.IsExported() {
-				panic("history fields must be exported")
+				panic(misuse("history fields must be exported"))
 			}
 			n += historyWidth(field.Type)
 		}

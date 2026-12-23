@@ -161,6 +161,7 @@ type image struct {
 	timers    []timer
 	shift     uint8
 	violation bool
+	misused   bool // failure comes from an invalid use of the scenario API
 	limited   bool // failure is a model limitation, see limit
 	failure   string
 	tracking  *Access
@@ -396,7 +397,7 @@ func (v *Executor) Store(addr, x int64) {
 		}
 	}
 	if v.mode == inInvariant || v.mode == inContract && addr < v.contract {
-		panic(v.readOnly() + " changed shared state")
+		panic(misuse(v.readOnly() + " changed shared state"))
 	}
 	if addr == 0 {
 		panic(nilDereference)
@@ -658,7 +659,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		s.raise()
 	}
 	if len(s.actors) == 0 {
-		panic("scenario registered no actors")
+		panic(misuse("scenario registered no actors"))
 	}
 	p.fixed, s.objects = slices.Clip(s.objects), nil
 	p.retained += bytesOf(p.fixed)
@@ -859,13 +860,21 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 	return m
 }
 
-// checkError distinguishes reference mismatches, scenario violations,
-// model limitations and execution faults.
+// modelMisuse reports a broken API contract without making the error a
+// matchable Fault. Native scenarios carry the same distinction in panicFailure.
+type modelMisuse string
+
+func (m modelMisuse) Error() string { return string(m) }
+
+// checkError returns the failure with the classification saved in the image.
 func (s *image) checkError() error {
 	if msg := s.mismatch; msg != "" {
 		return Violation("reference mismatch: " + msg)
 	}
 	if msg := s.failure; msg != "" {
+		if s.misused {
+			return modelMisuse(msg)
+		}
 		if s.violation {
 			return Violation(msg)
 		}
@@ -921,8 +930,11 @@ func (s image) evaluate(fn int64, args ...int64) int64 {
 }
 
 // raise passes the failure of an isolated run on to the caller and keeps
-// a limitation apart from a fault.
+// its original classification.
 func (s *image) raise() {
+	if s.misused {
+		panic(misuse(s.failure))
+	}
 	if s.limited {
 		panic(limitation(strings.TrimPrefix(s.failure, "model: ")))
 	}

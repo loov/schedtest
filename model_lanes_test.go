@@ -416,6 +416,7 @@ func TestSameImage(t *testing.T) {
 		"now":       func(s *image) { s.now++ },
 		"timers":    func(s *image) { s.timers = make([]timer, 1) },
 		"shift":     func(s *image) { s.shift++ },
+		"misused":   func(s *image) { s.misused = true },
 		"violation": func(s *image) { s.violation = true },
 		"limited":   func(s *image) { s.limited = true },
 		"failure":   func(s *image) { s.failure = "found" },

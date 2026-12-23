@@ -137,7 +137,7 @@ type intrinsic struct {
 	in  [numModes]behavior
 	// refusal is the failure in a mode where the entry refuses to run. It can
 	// name the mode with %s.
-	refusal string // listed in faults
+	refusal string // reported as misuse
 	// label is the gate of an actor that stopped in the gap.
 	label string
 }
@@ -257,13 +257,13 @@ func init() {
 
 		"schedtest.Scenario.Waiters": {run: compute(func(v *Executor, a words) int64 {
 			if a[1] == 0 {
-				panic("nil condition variable")
+				panic(misuse("nil condition variable"))
 			}
 			return v.waiters(a[1])
 		}), use: needsWaiters | quiet | comparesNone, gap: noGap, in: anywhere},
 		"schedtest.Scenario.Can": {run: compute(func(v *Executor, a words) int64 {
 			if a[1] == 0 {
-				panic("invalid Can probe")
+				panic(misuse("invalid Can probe"))
 			}
 			if len(v.mapEdits) != 0 {
 				v.publishMaps()
@@ -411,13 +411,13 @@ func init() {
 		})),
 		"schedtest.Scenario.Eventually": register(effect(func(v *Executor, a words) {
 			if v.mode != inSetup || v.eventually != 0 || a[1] == 0 {
-				panic("register one eventual condition during setup")
+				panic(misuse("register one eventual condition during setup"))
 			}
 			v.eventually = a[1]
 		})),
 		"schedtest.Scenario.LeadsTo": register(effect(func(v *Executor, a words) {
 			if v.mode != inSetup || a[2] == 0 || a[3] == 0 {
-				panic("register response conditions during setup")
+				panic(misuse("register response conditions during setup"))
 			}
 			v.responses = append(v.responses, responseCheck{v.text[a[1]], a[2], a[3]})
 		})),

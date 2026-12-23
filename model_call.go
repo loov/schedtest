@@ -329,9 +329,9 @@ func (v *Executor) park(label string, n int) bool {
 	case v.runsIn(inProbe):
 		panic(limitation("unsupported scheduling point in Can: " + label))
 	case v.mode == inContract:
-		panic("scheduling point in contract: " + label)
+		panic(misuse("scheduling point in contract: " + label))
 	default:
-		panic("scheduling point outside actor: " + label)
+		panic(misuse("scheduling point outside actor: " + label))
 	}
 	if v.resuming {
 		if label != v.resumes {
@@ -622,7 +622,7 @@ func (v *Executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a word
 	}
 	if how == refuses {
 		text := strings.Replace(op.refusal, "%s", v.readOnly(), 1)
-		panic(text)
+		panic(misuse(text))
 	}
 	x, out := op.run(v, how, c, a)
 	if op.use&invisible == 0 && (out == finished || out == spawned) {
@@ -688,7 +688,7 @@ func (s *image) actorIndex(handle int64) int64 {
 // choose runs a step with n choices and returns the chosen one.
 func (v *Executor) choose(handle, label, n int64) (int64, outcome) {
 	if int(n) < 1 {
-		panic("invalid choice count")
+		panic(misuse("invalid choice count"))
 	}
 	if notNil(handle) <= actorRef && v.mode == inActor {
 		panic(limitation("scheduling with an unregistered Actor"))
@@ -909,10 +909,10 @@ func (v *Executor) condPark(behavior, words) bool {
 // registerActors adds the actors of Go, or of Group, which numbers them.
 func (v *Executor) registerActors(label, count, fn int64, numbered bool) {
 	if v.mode != inSetup {
-		panic("register actors during setup")
+		panic(misuse("register actors during setup"))
 	}
 	if count <= 0 || count > 1024 {
-		panic("invalid group size")
+		panic(misuse("invalid group size"))
 	}
 	if count > 1 {
 		v.groups = append(v.groups, group{len(v.actors), len(v.actors) + int(count)})
@@ -921,7 +921,7 @@ func (v *Executor) registerActors(label, count, fn int64, numbered bool) {
 		label = v.str(fmt.Sprintf("actor%d", len(v.actors)-len(v.setupChildren)))
 	}
 	if fn == 0 {
-		panic("nil actor")
+		panic(misuse("nil actor"))
 	}
 	for index := range count {
 		entry := v.text[label]
@@ -943,14 +943,14 @@ func (v *Executor) callSite() string {
 
 func (v *Executor) registerTransition(a words) {
 	if v.mode != inSetup || a[1] == 0 || a[2] == 0 {
-		panic("register a transition check during setup")
+		panic(misuse("register a transition check during setup"))
 	}
 	v.transitions = append(v.transitions, transitionCheck{a[1], a[2], v.callSite()})
 }
 
 func (v *Executor) registerInvariant(a words) {
 	if v.mode != inSetup || a[1] == 0 {
-		panic("register invariants during setup")
+		panic(misuse("register invariants during setup"))
 	}
 	v.checks = append(v.checks, a[1])
 	v.checkSites = append(v.checkSites, v.callSite())
@@ -960,13 +960,13 @@ func (v *Executor) registerInvariant(a words) {
 func (v *Executor) registerPredicate(a words) string {
 	label := v.text[a[1]]
 	if v.mode != inSetup || label == "" || a[2] == 0 {
-		panic("register a named predicate during setup")
+		panic(misuse("register a named predicate during setup"))
 	}
 	if v.predicates == nil {
 		v.predicates = make(map[string]int64)
 	}
 	if _, ok := v.predicates[label]; ok {
-		panic("duplicate predicate " + label)
+		panic(misuse("duplicate predicate " + label))
 	}
 	v.predicates[label] = a[2]
 	return label

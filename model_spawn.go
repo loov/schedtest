@@ -49,7 +49,7 @@ func (s *image) child(t thread) {
 // on exit.
 func (v *Executor) spawn(fn int64, args []int64, join int64) {
 	if v.mode != inActor && v.mode != inSetup {
-		panic("go in " + v.readOnly())
+		panic(misuse("go in " + v.readOnly()))
 	}
 	if fn == 0 {
 		panic("go of nil func value")
@@ -81,7 +81,7 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 // until it is selected.
 func (v *Executor) goBuiltin(join int64) {
 	if v.mode != inActor && v.mode != inSetup {
-		panic("go in " + v.readOnly())
+		panic(misuse("go in " + v.readOnly()))
 	}
 	f := *v.t.top()
 	f.regs = append([]int64(nil), f.regs...)

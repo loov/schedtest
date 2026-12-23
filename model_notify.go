@@ -8,7 +8,7 @@ import (
 // newTimer registers tm under a fresh handle and returns the handle.
 func (v *Executor) newTimer(tm timer) int64 {
 	if v.mode == inInvariant || v.mode == inContract {
-		panic("timer in " + v.readOnly())
+		panic(misuse("timer in " + v.readOnly()))
 	}
 	tm.handle = v.allocate(1+boolWord(tm.callback == 0), opaque)
 	v.timers = append(v.timers, tm)
