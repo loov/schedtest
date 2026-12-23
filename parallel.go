@@ -1,16 +1,12 @@
 package schedtest
 
 import (
-	"runtime"
-	"slices"
 	"sync"
 	"sync/atomic"
 )
 
-// pool coordinates worker slots, shared visited state and the first failing
-// path.
+// pool coordinates shared visited state and the first failing path.
 type pool struct {
-	slots   chan struct{}
 	wg      sync.WaitGroup
 	visited sync.Mutex
 	stopped atomic.Bool
@@ -24,14 +20,20 @@ type pool struct {
 // parallel runs the root worker and waits for every delegated branch to
 // finish.
 func (x *traversal[S]) parallel() error {
-	p := &pool{slots: make(chan struct{}, min(x.opts.Workers, runtime.GOMAXPROCS(0))-1)}
+	p := new(pool)
+	// A nil entry reserves a slot without allocating an unused worker.
+	x.idle = make(chan *traversal[S], x.opts.Workers-1)
+	for range cap(x.idle) {
+		x.idle <- nil
+	}
 	x.pool = p
 	if trace := x.opts.Trace; trace != nil {
 		var mu sync.Mutex
 		x.opts.Trace = func(path []Choice) { mu.Lock(); defer mu.Unlock(); trace(path) }
 	}
-	x.worker(x.machine.Initial, 0, 0)
+	x.worker(0, 0)
 	p.wg.Wait()
+	x.idle = nil
 	x.stats = p.stats
 	x.stats.Complete = p.err == nil
 	x.path, x.tracing = p.path, p.tracing
@@ -40,14 +42,17 @@ func (x *traversal[S]) parallel() error {
 
 // worker explores one subtree and publishes its counts and any failure.
 // See visit for sleep and done.
-func (x *traversal[S]) worker(state S, sleep, done uint64) {
+func (x *traversal[S]) worker(sleep, done uint64) {
 	p := x.pool
 	var err error
 	func() {
 		defer catchPanic(&err)
-		_, err = x.visit(state, sleep, done)
+		_, err = x.visit(x.machine.Initial, sleep, done)
 	}()
 	p.finish(x.stats, err, x.path, x.tracing)
+	if err != nil {
+		x.path = nil // the pool can keep this path after the worker returns
+	}
 }
 
 // finish adds a worker's totals and asks the other workers to stop on the
@@ -66,21 +71,26 @@ func (p *pool) finish(stats Stats, err error, path []Choice, tracing bool) {
 
 // fork hands off a subtree if a worker slot is free. Waiting for a slot could
 // stall all active workers. See visit for sleep and done.
-func (x *traversal[S]) fork(state S, sleep, done uint64) bool {
+func (x *traversal[S]) fork(state *S, sleep, done uint64) bool {
 	p := x.pool
 	select {
-	case p.slots <- struct{}{}:
-		child := *x
-		child.path = slices.Clone(x.path)
+	case child := <-x.idle:
+		if child == nil {
+			child = new(traversal[S])
+		}
+		path := append(child.path[:0], x.path...)
+		*child = *x
+		child.path = path
 		child.offers = nil
 		child.stats = Stats{}
 		if x.machine.forkWalk != nil {
-			child.machine = x.machine.forkWalk(state)
-			state = child.machine.Initial
+			child.machine = x.machine.forkWalk(*state)
+		} else {
+			child.machine.Initial = *state
 		}
 		p.wg.Go(func() {
-			defer func() { <-p.slots }()
-			child.worker(state, sleep, done)
+			child.worker(sleep, done)
+			child.idle <- child
 		})
 		return true
 	default:

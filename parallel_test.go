@@ -113,9 +113,11 @@ func TestForkKeepsDone(t *testing.T) {
 	m := twoWriters()
 	m.Access = func(s [2]int, i int) Access { return Access{Write: 1 << i} }
 	for actor := range 2 {
-		p := &pool{slots: make(chan struct{}, 1)}
+		p := new(pool)
 		first, second := map[int]bool{}, map[int]bool{}
 		x := traversal[[2]int]{pool: p, machine: m, sleeps: map[[2]int]uint64{}}
+		x.idle = make(chan *traversal[[2]int], 1)
+		x.idle <- nil
 		x.opts = Options{Reduction: ReductionPartialOrder, MaxSteps: 10}
 		x.opts.Trace = func(path []Choice) {
 			first[path[0].Actor] = true
@@ -123,12 +125,36 @@ func TestForkKeepsDone(t *testing.T) {
 				second[c.Actor] = true
 			}
 		}
-		if !x.fork(m.Initial, 0, 1<<actor) {
+		if !x.fork(&m.Initial, 0, 1<<actor) {
 			t.Fatal("no free worker")
 		}
 		p.wg.Wait()
 		if p.err != nil || first[actor] || !first[1-actor] || !second[actor] {
 			t.Errorf("actor %d done: explored %v, then %v, %v", actor, first, second, p.err)
 		}
+	}
+}
+
+func TestForkBusy(t *testing.T) {
+	x := traversal[tableState]{pool: new(pool)}
+	var state tableState
+	if n := testing.AllocsPerRun(25, func() {
+		if x.fork(&state, 0, 0) {
+			t.Fatal("no worker available")
+		}
+	}); n != 0 {
+		t.Errorf("busy fork allocated %.0f times", n)
+	}
+}
+
+func TestSerialWorkersProgress(t *testing.T) {
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	m := twoWriters()
+	m.Eventually = func(s [2]int) bool { return s == [2]int{2, 2} }
+	resume := m.Resume
+	calls := 0
+	m.Resume = func(s [2]int, c Choice) [2]int { calls++; return resume(s, c) }
+	if st := m.Search(t, Options{Workers: 2}); st.Steps != calls {
+		t.Fatalf("%d calls for %d steps", calls, st.Steps)
 	}
 }

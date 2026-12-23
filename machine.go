@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/bits"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -124,6 +125,7 @@ func (m Machine[Snapshot]) Search(t testing.TB, opts Options) Stats {
 type traversal[S comparable] struct {
 	deadline     time.Time
 	pool         *pool
+	idle         chan *traversal[S]
 	machine      Machine[S]
 	views        Observers[S]
 	opts         Options
@@ -172,6 +174,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return Stats{}, err
 	}
 	opts = opts.forSchedule()
+	if opts.Workers > 1 {
+		opts.Workers = min(opts.Workers, runtime.GOMAXPROCS(0))
+	}
 	if opts.Iterative {
 		// Report the storage of the last pass, which holds the most states.
 		report := opts.Storage
@@ -746,7 +751,7 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			}
 			if known {
 				x.finish()
-			} else if x.pool == nil || !x.fork(next, pending, done) {
+			} else if x.pool == nil || !x.fork(&next, pending, done) {
 				if complete, err := x.visit(next, pending, done); !complete || err != nil {
 					return false, err
 				}
