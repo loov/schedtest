@@ -150,3 +150,33 @@ func TestScenarioRun(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestRegistrationHandle(t *testing.T) {
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) {
+			var other *schedtest.Scenario
+			other.Go("other", func(*schedtest.Actor) {})
+		},
+		func(s *schedtest.Scenario) {
+			other := &schedtest.Scenario{}
+			other.Group("other", 2, func(*schedtest.Actor) {})
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("actor", func(*schedtest.Actor) {})
+			other := &schedtest.Scenario{Run: new(schedtest.Run)}
+			other.Invariant(func() bool { return true })
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("actor", func(*schedtest.Actor) {})
+			schedtest.Transition(nil, func() int { return 0 }, func(int, int) bool { return true })
+		},
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "actor_handles_test.go:") {
+			t.Errorf("want a registration error, got %v", err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		alias := *s
+		alias.Go("alias", func(*schedtest.Actor) {})
+	}, schedtest.Options{})
+}

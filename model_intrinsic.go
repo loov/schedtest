@@ -202,7 +202,19 @@ var partial = map[string]bool{
 // The handlers reach code that looks up an operation, so an initializer in the
 // declaration would be a cycle.
 func init() {
-	registering := modes(fails, runs, refuses, fails, refuses)
+	// Registration through a copied Scenario still uses the original
+	// embedded Run. A nil or unrelated Run cannot register on this one.
+	register := func(run handler) *intrinsic {
+		return &intrinsic{
+			use: comparesNone, gap: noGap, in: modes(fails, runs, refuses, fails, refuses), refusal: "registration in %s",
+			run: func(v *Executor, how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
+				if v.mode == inSetup && notNil(v.Load(a[0])) != v.runAddr {
+					panic(limitation("registration on another Run"))
+				}
+				return run(v, how, c, a)
+			},
+		}
+	}
 	intrinsics = map[string]*intrinsic{
 		"close": {run: effect(func(v *Executor, a words) { v.closeChannel(a[0]) }), use: deferrable | spawnable | invisible | comparesNone, gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
 
@@ -376,39 +388,39 @@ func init() {
 		"time.Timer.Reset":           {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Reset", a[0], a[1]) }), use: comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 		"time.Timer.Stop":            {run: setClock(func(v *Executor, a words) int64 { return v.changeTimer("time.Timer.Stop", a[0], a[1]) }), use: deferrable | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 
-		"schedtest.InferLanes": {run: effect(func(v *Executor, a words) { v.inferLanes(int(a[1]), int(a[2])) }), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scratch": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
+		"schedtest.InferLanes": register(effect(func(v *Executor, a words) { v.inferLanes(int(a[1]), int(a[2])) })),
+		"schedtest.Scratch": register(func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			v.scratchSlice(c.Args[1])
 			return 0, finished
-		}, use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Lanes": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
+		}),
+		"schedtest.Lanes": register(func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			v.lanes(c.Args)
 			return 0, finished
-		}, use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Transition": {run: effect((*Executor).registerTransition), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scenario.Go": {run: effect(func(v *Executor, a words) {
+		}),
+		"schedtest.Transition": register(effect((*Executor).registerTransition)),
+		"schedtest.Scenario.Go": register(effect(func(v *Executor, a words) {
 			v.registerActors(a[1], 1, a[2], false)
-		}), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scenario.Group": {run: effect(func(v *Executor, a words) {
+		})),
+		"schedtest.Scenario.Group": register(effect(func(v *Executor, a words) {
 			v.registerActors(a[1], a[2], a[3], true)
-		}), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scenario.Invariant": {run: effect((*Executor).registerInvariant), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scenario.Predicate": {run: effect(func(v *Executor, a words) { v.registerPredicate(a) }), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scenario.Cover": {run: effect(func(v *Executor, a words) {
+		})),
+		"schedtest.Scenario.Invariant": register(effect((*Executor).registerInvariant)),
+		"schedtest.Scenario.Predicate": register(effect(func(v *Executor, a words) { v.registerPredicate(a) })),
+		"schedtest.Scenario.Cover": register(effect(func(v *Executor, a words) {
 			v.goals = append(v.goals, v.registerPredicate(a))
-		}), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scenario.Eventually": {run: effect(func(v *Executor, a words) {
+		})),
+		"schedtest.Scenario.Eventually": register(effect(func(v *Executor, a words) {
 			if v.mode != inSetup || v.eventually != 0 || a[1] == 0 {
 				panic("register one eventual condition during setup")
 			}
 			v.eventually = a[1]
-		}), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
-		"schedtest.Scenario.LeadsTo": {run: effect(func(v *Executor, a words) {
+		})),
+		"schedtest.Scenario.LeadsTo": register(effect(func(v *Executor, a words) {
 			if v.mode != inSetup || a[2] == 0 || a[3] == 0 {
 				panic("register response conditions during setup")
 			}
 			v.responses = append(v.responses, responseCheck{v.text[a[1]], a[2], a[3]})
-		}), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
+		})),
 		"schedtest.History.Begin": {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:2]) }), use: comparesNone, gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
 		"schedtest.History.End":   {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:3]) }), use: comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"schedtest.Actor.Index":   {run: compute(func(v *Executor, a words) int64 { return v.actorIndex(a[0]) }), use: invisible | quiet | comparesNone, gap: noGap, in: anywhere},
