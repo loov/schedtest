@@ -29,7 +29,7 @@ func (h *History[Input, Output]) Begin(input Input) int {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.calls) == 64 {
-		panic("schedtest: history exceeds 64 calls")
+		panic(misuse("schedtest: history exceeds 64 calls"))
 	}
 	h.clock++
 	h.calls = append(h.calls, Operation[Input, Output]{Start: h.clock, Input: input})
@@ -41,7 +41,7 @@ func (h *History[Input, Output]) End(id int, output Output) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if id < 0 || id >= len(h.calls) || h.calls[id].End != 0 {
-		panic("schedtest: invalid history index")
+		panic(misuse("schedtest: invalid history index"))
 	}
 	h.clock++
 	h.calls[id].End = h.clock

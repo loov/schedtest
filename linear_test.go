@@ -208,3 +208,23 @@ func TestLinearizeInvalidReference(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryMisuse(t *testing.T) {
+	for _, bad := range []func(*History[int, int]){
+		func(h *History[int, int]) { h.End(0, 0) },
+		func(h *History[int, int]) { id := h.Begin(0); h.End(id, 1); h.End(id, 2) },
+		func(h *History[int, int]) {
+			for range 65 {
+				h.Begin(0)
+			}
+		},
+	} {
+		_, err := Explore(t, func(s *Scenario) {
+			var h History[int, int]
+			s.Go("caller", func(*Actor) { bad(&h) })
+		}, Options{})
+		if f, ok := errors.AsType[*Failure](err); !ok || f.Matches(err) {
+			t.Fatalf("want history misuse, got %v", err)
+		}
+	}
+}
