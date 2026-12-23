@@ -30,6 +30,9 @@ func TestCover(t *testing.T) {
 			t.Fatalf("%v %v", hits, err)
 		}
 		for _, w := range hits {
+			if len(w.Path) > 0 && len(w.Reduced) > 0 && &w.Path[0] == &w.Reduced[0] {
+				t.Fatal("independent witness paths share storage")
+			}
 			var found bool
 			_, err := m.Explore(Options{Schedule: Schedule(w.Reduced), OnCover: func(v Witness) { found = found || w.Name == v.Name }})
 			if err != nil || !found || len(w.Reduced) > len(w.Path) || Schedule(w.Reduced) == "" {

@@ -131,5 +131,5 @@ func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool, o Options) 
 		}
 		return nil
 	})
-	return slices.Clone(f.Reproducer())
+	return f.Reproducer()
 }

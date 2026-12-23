@@ -76,7 +76,9 @@ func (r *replay[S]) start() (err error) {
 		}
 	}
 	r.due = r.m.Eventually != nil && !r.m.Eventually(r.state)
-	r.states = append(r.states, r.state)
+	if r.due || len(r.m.Responses) > 0 {
+		r.states = append(r.states, r.state)
+	}
 	return nil
 }
 
