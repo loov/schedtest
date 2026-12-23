@@ -132,7 +132,9 @@ func (c *Conn) Read(p []byte) (int, error) {
 		if len(p) == 0 {
 			return 0, nil
 		}
-		if len(d.buf) > 0 {
+		// An unbuffered writer may still be waking up to withdraw
+		// its offer after the deadline.
+		if len(d.buf) > 0 && (d.limit != 0 || !expired(d.writeDeadline)) {
 			n := copy(p, d.buf)
 			d.buf = d.buf[n:]
 			if len(d.buf) == 0 {
