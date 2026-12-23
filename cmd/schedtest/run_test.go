@@ -245,3 +245,55 @@ func TestFinishOutput(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// TestLinkerFlags compares the interpreter's selection with the value
+// linked into the test. Build info keeps only the last raw -ldflags.
+func TestLinkerFlags(t *testing.T) {
+	const source = `package sub
+import ("strings"; "testing"; "github.com/loov/schedtest")
+var Version = "source"
+func TestVersion(t *testing.T) {
+ _, err := schedtest.Compile(func(s *schedtest.Scenario){s.Go("read",func(*schedtest.Actor){ _ = len(Version) })})
+ if Version == "source" && err != nil || Version != "source" && (err == nil || !strings.Contains(err.Error(), "-ldflags=-X")) {
+  t.Fatalf("linked %s, compile returned %v", Version, err)
+ }
+}`
+	module(t, "link", map[string]string{"sub/link_test.go": source, "testdata/sub/link_test.go": source})
+	if err := run([]string{"explore", "-overlay=false", "./testdata/sub", "--", "-ldflags=work=-X example.test/link/testdata/sub.Version=linked"}); err != nil {
+		t.Error(err)
+	}
+	path, err := filepath.Abs("sub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const set = "-X example.test/link/sub.Version=linked"
+	for _, args := range [][]string{
+		{"-ldflags=" + set, "-ldflags=unmatched/pkg=-s"},
+		{"-ldflags=" + set, "-ldflags=" + path + "=-s"},
+		{"-ldflags=" + path + "=" + set},
+		{"-ldflags=example.test/link/...=" + set, "-ldflags=./other=-s"},
+		{"-ldflags=unmatched/pkg=" + set},
+		{"-ldflags=work=" + set},
+		{"-ldflags=tool=" + set},
+		{"-ldflags=./sub=" + set, "-ldflags=./...=-s"},
+		{"-trimpath", "-ldflags", "./sub=" + set},
+	} {
+		if err := run(append([]string{"explore", "-overlay=false", "./sub", "--"}, args...)); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	mod, err := os.ReadFile("go.mod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile("go.mod", append(mod, "\ntool example.test/link/sub\n"...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"explore", "-overlay=false", "./sub", "--", "-ldflags=tool=" + set}); err != nil {
+		t.Error(err)
+	}
+	t.Setenv("GOFLAGS", "-mod=mod '-ldflags="+set+"'")
+	if err := run([]string{"explore", "-overlay=false", "./sub", "--", "-ldflags=other=-s"}); err != nil {
+		t.Error(err)
+	}
+}

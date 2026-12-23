@@ -1,6 +1,7 @@
 package command
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,6 +17,7 @@ const (
 	minimizeEnv = "SCHEDTEST_MINIMIZE"
 	overlayEnv  = "SCHEDTEST_OVERLAY"
 	flagsEnv    = "SCHEDTEST_BUILDFLAGS"
+	linkerEnv   = "SCHEDTEST_LINKER"
 )
 
 // Request is what the schedtest command asks of a test binary.
@@ -34,6 +36,17 @@ type Request struct {
 	// Flags holds go build flags for the interpreter. The build info of the
 	// binary leaves out -modfile and most uses of -mod.
 	Flags []string
+	// Linker preserves the order of -ldflags, including entries without
+	// -X that override a previous assignment.
+	Linker []LinkFlag
+}
+
+// LinkFlag describes one -ldflags argument. Keep only the names of
+// variables set by -X, never their values.
+type LinkFlag struct {
+	Pattern string
+	Local   bool // Pattern is a relative selector resolved against the command directory.
+	Names   []string
 }
 
 // Current is the request this process started with. It is out of the
@@ -69,7 +82,12 @@ func (r Request) Environ(env []string) []string {
 			flags[i] = strconv.Quote(arg)
 		}
 	}
-	return append(slices.Clone(env), legacyEnv+"="+legacy, reportEnv+"="+r.Reports, minimizeEnv+"="+minimize, overlayEnv+"="+r.Overlay, flagsEnv+"="+strings.Join(flags, "\n"))
+	var linker []byte
+	if len(r.Linker) != 0 {
+		linker, _ = json.Marshal(r.Linker) // strings always encode
+	}
+	return append(slices.Clone(env), legacyEnv+"="+legacy, reportEnv+"="+r.Reports, minimizeEnv+"="+minimize,
+		overlayEnv+"="+r.Overlay, flagsEnv+"="+strings.Join(flags, "\n"), linkerEnv+"="+string(linker))
 }
 
 // take reads the request and removes it from the environment. A fuzzing
@@ -87,12 +105,17 @@ func take() Request {
 			}
 		}
 	}
+	if data := os.Getenv(linkerEnv); data != "" {
+		if err := json.Unmarshal([]byte(data), &r.Linker); err != nil {
+			r.Linker = nil
+		}
+	}
 	if r.Reports == "" || !slices.Contains(os.Args[1:], r.Marker()) {
 		r = Request{}
 	} else if fuzzing(os.Args[1:]) {
 		return r
 	}
-	for _, name := range []string{reportEnv, legacyEnv, minimizeEnv, overlayEnv, flagsEnv} {
+	for _, name := range []string{reportEnv, legacyEnv, minimizeEnv, overlayEnv, flagsEnv, linkerEnv} {
 		os.Unsetenv(name)
 	}
 	return r

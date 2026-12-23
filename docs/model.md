@@ -460,8 +460,12 @@ name in `ModelConfig.Sentinels`.
 The model rejects a global whose value comes from outside the Go source,
 through `//go:embed`, `//go:linkname` or `-ldflags=-X`. Pass such a value
 to the scenario with `schedtest.CompileCase` or replace the function that
-reads it. With `-trimpath` the go command does not record `-ldflags` in
-the binary, so the model cannot see `-X` and reads the value in the source.
+reads it. The `schedtest` command passes the package patterns and names
+set by `-X` to each test binary. Running `go test` directly leaves the
+model only the last `-ldflags` argument in the build information, and
+none with `-trimpath`. An earlier matching assignment can go unseen.
+The binary also lacks the original build directory, so the model treats
+relative package patterns as possible matches in that case.
 
 A scenario can also write a global, such as a counter guarded by a
 package-level mutex. The initial value must be the zero value of any

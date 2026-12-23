@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"go/build"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -166,24 +167,41 @@ func enabled(_ string, _ config, value string) bool {
 // replays reports whether mode runs the test of a failure file.
 func replays(mode string) bool { return mode == "replay" || mode == "minimize" }
 
-// goFlags returns the flags in GOFLAGS that go test applies. The last use
-// of a flag counts, and an empty value is the default.
-func goFlags(ctx context.Context) (map[string]string, error) {
+// goFlags returns the defaults from GOFLAGS and all linker flags in
+// order. Each test package selects its own last matching -ldflags.
+func goFlags(ctx context.Context, args []string) (map[string]string, []command.LinkFlag, error) {
 	env, err := gosource.Build{Context: ctx}.GOFLAGS()
 	if ctx.Err() != nil {
-		return nil, errInterrupted
+		return nil, nil, errInterrupted
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	flags := map[string]string{}
-	for _, arg := range env {
-		parsed, _ := parseTestFlags([]string{arg}) // go test reports the rest
-		for _, f := range parsed {
-			flags[f.name] = f.value
-			if f.value == "" {
-				delete(flags, f.name)
-			}
+	defaults, _ := parseTestFlags(env)
+	for _, f := range defaults {
+		flags[f.name] = f.value
+		if f.value == "" {
+			delete(flags, f.name)
 		}
 	}
-	return flags, err
+	var linker []command.LinkFlag
+	given, _ := parseTestFlags(args)
+	for _, f := range append(defaults, given...) {
+		if f.name != "ldflags" {
+			continue
+		}
+		flag := gosource.LinkFlag(f.value)
+		if build.IsLocalImport(flag.Pattern) {
+			flag.Local = true
+			flag.Pattern, err = filepath.Abs(flag.Pattern)
+			if err != nil {
+				return nil, nil, err
+			}
+		}
+		linker = append(linker, flag)
+	}
+	return flags, linker, nil
 }
 
 // jsonOutput reports whether go test will write JSON events.

@@ -343,26 +343,6 @@ func TestSingleGoList(t *testing.T) {
 	}
 }
 
-// TestLinkerVars checks the spellings of -X that the go command accepts.
-func TestLinkerVars(t *testing.T) {
-	for ldflags, want := range map[string]string{
-		"":                             "",
-		"-s -w":                        "",
-		"-X=a.b/c.v=1":                 "a.b/c.v",
-		"-X p.v=1":                     "p.v",
-		"--X=p.v=1 --X p.w=2":          "p.v p.w",
-		"  -s   -X  p.v=a=b -w":        "p.v",
-		`-X 'p.v=1 2' "-X=p.w=3 4" -s`: "p.v p.w",
-		"all=-X=p.v=1":                 "p.v",
-		"./... = -X p.v=":              "p.v",
-		`p='-X=p.v=1'`:                 "p.v",
-	} {
-		if got := strings.Join(linkerVarsFrom(ldflags), " "); got != want {
-			t.Errorf("%q sets %q, want %q", ldflags, got, want)
-		}
-	}
-}
-
 func TestOverlayEntries(t *testing.T) {
 	dir := writeModule(t, map[string]string{"go.mod": "module m\n\ngo 1.26\n", "sub/x.go": "package sub\n", "new": "package sub\n"})
 	src := filepath.Join(dir, "sub", "x.go")

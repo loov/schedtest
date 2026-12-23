@@ -2,6 +2,7 @@ package command
 
 import (
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -11,13 +12,17 @@ func TestBuildFlagEnviron(t *testing.T) {
 	previous := os.Args
 	t.Cleanup(func() { os.Args = previous })
 	r := Request{Reports: "work/reports", Flags: []string{"-modfile=one\ntwo.mod", "-tags=debug", "-overlay=raw\xff", `-pkgdir=dir\n`}}
+	r.Linker = []LinkFlag{{Pattern: "example.com/...", Names: []string{"example.com/v.Version"}}, {Pattern: "other"}}
 	os.Args = []string{"example.test", r.Marker()}
 	for _, s := range r.Environ(nil) {
 		key, value, _ := strings.Cut(s, "=")
 		t.Setenv(key, value)
 	}
-	if got := take(); !slices.Equal(got.Flags, r.Flags) {
-		t.Fatalf("got %q, want %q", got.Flags, r.Flags)
+	if got := take(); !slices.Equal(got.Flags, r.Flags) || !reflect.DeepEqual(got.Linker, r.Linker) {
+		t.Fatalf("got %+v, want %+v", got, r)
+	}
+	if os.Getenv(linkerEnv) != "" {
+		t.Fatal("linker flags leaked into the test environment")
 	}
 }
 

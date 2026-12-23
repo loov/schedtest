@@ -32,7 +32,7 @@ var errInterrupted = errors.New("interrupted")
 func runTests(mode, target string, c config, replay *command.Record) error {
 	ctx, stop := untilStopped()
 	defer stop()
-	env, err := goFlags(ctx)
+	env, linker, err := goFlags(ctx, c.goTest)
 	if err != nil {
 		return err
 	}
@@ -99,7 +99,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	req := command.Request{
 		Reports: reports, Minimize: mode == "minimize", Legacy: replay != nil && replay.Version == 0,
-		Overlay: files.Source, Flags: build.Flags,
+		Overlay: files.Source, Flags: build.Flags, Linker: linker,
 	}
 	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", c.filter}
 	if replay != nil {
