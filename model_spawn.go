@@ -15,6 +15,9 @@ func (s *image) child(t thread) {
 	}
 	// Setup runs before scheduling and can register actors directly.
 	if s.fixedEnd == 0 {
+		if len(s.setupChildren) >= s.children {
+			panic(limitation(fmt.Sprintf("exceeded %d concurrent goroutines", s.children)))
+		}
 		if s.setupChildren == nil {
 			s.setupChildren = make(map[int]bool)
 		}
@@ -24,7 +27,16 @@ func (s *image) child(t thread) {
 		return
 	}
 	first := len(s.entryLabels)
-	for i := first; i < first+s.children; i++ {
+	// Setup children keep their own actor numbers. Each one reserves
+	// a slot at the end of the pool until it exits. No setup child
+	// can start again, so the available prefix can only grow.
+	end := first + s.children
+	for i := range s.setupChildren {
+		if len(s.actors[i].frames) > 0 {
+			end--
+		}
+	}
+	for i := first; i < end; i++ {
 		if len(s.actors[i].frames) == 0 {
 			s.actors[i] = t
 			return
