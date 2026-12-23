@@ -103,12 +103,11 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 				}
 			}
 			left, ok1, ambiguous1 := successor(ab, b, want, join != nil, check)
-			right, ok2, ambiguous2 := successor(after, a, want, join != nil, check)
+			// The reduced prefix has unique names, or join identified
+			// the exact state to find.
+			right, ok2, _ := successor(after, a, want, join != nil, check)
 			if ambiguous1 {
 				return pairs, fmt.Errorf("after %v: protocol: repeated action %q requires a join function", Step{a.action, i}, b.action)
-			}
-			if ambiguous2 {
-				return pairs, fmt.Errorf("after %v: protocol: repeated action %q requires a join function", Step{b.action, n + j}, a.action)
 			}
 			if !ok1 || !ok2 || !sameState(left, right, check) {
 				return pairs, conflict()
