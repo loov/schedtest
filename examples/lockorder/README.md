@@ -29,8 +29,10 @@ order, and the audit always sees the full 200.
 The first version of `Total` in this example locked one account at a
 time. The search found an audit that read 180: it read account 1, a
 transfer moved 20 from account 2 to account 1, and then it read
-account 2. The bank lock did not stop transfers, so the audit now holds
-every account lock while it adds.
+account 2. The bank lock did not stop transfers, so the audit now
+locks every account before reading the first balance. The balances
+form a snapshot when it acquires the last lock. The audit then releases
+each account lock as soon as it has read that balance.
 
 ## One actor finds a deadlock
 
