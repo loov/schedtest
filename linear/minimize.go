@@ -28,14 +28,15 @@ func (spec Spec[Config, Reference, Input, Output]) Minimize(c Case[Config, Input
 	if opts.Schedule != "" || opts.Checkpoint != nil || opts.Graph != nil {
 		return c, fmt.Errorf("linear: minimization requires a fresh search without a graph or replay")
 	}
-	defer command.SearchFresh()()
 	run := func(x Case[Config, Input]) error {
 		m, err := spec.Compile(x)
 		if err != nil {
 			return err
 		}
-		_, err = m.Explore(opts)
-		return err
+		return command.SearchFresh(func() error {
+			_, err := m.Explore(opts)
+			return err
+		})
 	}
 	err := run(c)
 	// A cause that cannot match, such as a step limit or a model
