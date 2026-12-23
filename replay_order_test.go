@@ -105,6 +105,19 @@ func TestTracePanic(t *testing.T) {
 	m.Check = func([2]int) error { return Violation("check") }
 	_, err = m.Explore(o)
 	failsLike(t, "check", m, o, err, "check")
+
+	// Trace panics after the replay already has a panic to report.
+	m.Check = func([2]int) error { panic("model") }
+	_, err = m.Explore(o)
+	f := err.(*Failure)
+	o.Schedule = Schedule(f.Path)
+	_, replay := m.Explore(o)
+	if !f.Matches(replay) {
+		t.Errorf("replay lost the model panic: %v", replay)
+	}
+	if _, err := replay.(*Failure).ReplayOptions(); err != nil {
+		t.Error(err)
+	}
 }
 
 // TestScriptOrder checks that a script reports what a search finds first:

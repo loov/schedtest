@@ -374,7 +374,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 // condition. Invalid options, misuse and exceeded step limits do not.
 func modelFailure(err error) bool {
 	if p, ok := find[*panicFailure](err); ok {
-		return !p.misuse
+		return !p.misuse && !p.trace
 	}
 	return has[Violation](err) || has[Deadlock](err) || has[Fault](err) ||
 		has[ProgressError](err) || wraps(err, errLostWakeup)
@@ -430,7 +430,7 @@ func withoutStack(err error) string {
 // fault, panic, lost wakeup or progress failure as f, or another deadlock.
 // Detail wrapped around a violation, such as a linearizability history,
 // is ignored so a smaller input can match. Errors from invalid options,
-// misuse of the schedtest API or step limits never match. Unlocking an
+// a Trace callback, misuse of the schedtest API or step limits never match. Unlocking an
 // unlocked Mutex, or calling Cond.Wait without it, fails like sync does
 // and matches as a failure of the code under test.
 func (f *Failure) Matches(err error) bool {

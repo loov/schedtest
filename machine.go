@@ -346,6 +346,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		x.path, x.stats.Steps, covered = r.path, len(r.path), r.covered
 		if failed := x.finishLast(); err == nil {
 			err = failed
+		} else {
+			x.tracing = false // A later Trace panic lost to the replay failure.
 		}
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
@@ -433,6 +435,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return x.stats, err
 	}
 	if err != nil {
+		if x.tracing {
+			if p, ok := find[*panicFailure](err); ok {
+				p.trace = true
+			}
+		}
 		if route == nil && !x.tracing {
 			// Workers check safety before Eventually, a response search
 			// does not repeat a condition in a merged state, and a goal is

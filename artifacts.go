@@ -215,6 +215,9 @@ func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 // cover. A FairActions callback has no source, so a progress failure that
 // depends on one returns an error.
 func (f *Failure) ReplayOptions() (string, error) {
+	if p, ok := find[*panicFailure](f.Cause); ok && p.trace {
+		return "", fmt.Errorf("schedtest: cannot generate a failing Trace callback")
+	}
 	path := f.Reproducer()
 	switch {
 	case path == nil:

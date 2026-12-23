@@ -155,3 +155,26 @@ func TestSourceMutationScript(t *testing.T) {
 		t.Fatalf("unknown predicate: %+v %v", r, err)
 	}
 }
+
+func TestTracePanicIsNotDetection(t *testing.T) {
+	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
+	for _, schedule := range []string{"", "0"} {
+		opts := Options{Schedule: schedule, Trace: func([]Choice) { panic("trace") }}
+		for _, run := range []func(ModelConfig) (Stats, error){
+			func(ModelConfig) (Stats, error) { return twoWriters().Explore(opts) },
+			func(ModelConfig) (Stats, error) {
+				return Explore(t, func(s *Scenario) { s.Go("actor", func(*Actor) {}) }, opts)
+			},
+		} {
+			r, err := change.Run(run)
+			f, ok := errors.AsType[*Failure](err)
+			if !ok || r.Failure != nil {
+				t.Errorf("trace counted as detection: %v", err)
+				continue
+			}
+			if _, err := f.ReplayOptions(); err == nil || f.Matches(f) {
+				t.Error("trace panic can replay without callback")
+			}
+		}
+	}
+}

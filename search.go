@@ -257,6 +257,9 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 				opts.Trace(x.choices())
 			}()
 			if err == nil {
+				if p, ok := find[*panicFailure](failed); ok {
+					p.trace = true
+				}
 				err = failed
 			}
 		}

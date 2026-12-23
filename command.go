@@ -139,6 +139,7 @@ type panicFailure struct {
 	message, stack string
 	value          error
 	misuse         bool
+	trace          bool // a Trace callback panicked
 	fairAction     bool // a callback needed to replay this panic
 }
 
