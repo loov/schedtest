@@ -415,3 +415,13 @@ func TestIterativeFailureNumber(t *testing.T) {
 		t.Fatalf("%d traces, %+v: %v", traces, st, err)
 	}
 }
+
+// The fourth path visits new states before bound one has retraced all
+// the paths at bound zero.
+func TestIterativeStateCount(t *testing.T) {
+	m := twoWriters()
+	st, err := m.Explore(Options{Iterative: true, PreemptionBound: new(1), MaxRuns: 4})
+	if err != nil || st.Complete || st.States != 8 {
+		t.Fatal(st, err)
+	}
+}

@@ -116,6 +116,8 @@ type Stats struct {
 	// Value replay keeps no visited table and reports zero. A preemption
 	// bound adds the last actor to the value search key. Native searches
 	// count snapshots alone, including during replay with Run.State.
+	// Iterative reports the largest count in a single pass. If a later
+	// pass stops early, it may have visited a different set of states.
 	States   int
 	Complete bool // false for a limited, failed or single-schedule run
 	// BoundComplete means every path within the requested preemption

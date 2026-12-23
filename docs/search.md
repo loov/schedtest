@@ -99,6 +99,8 @@ allows any number of preemptions. Use `new(0)` to allow none.
   search checks between steps and the native runner between paths.
   Neither interrupts a running callback.
 - `Options.Trace` receives each path. Iterative passes can repeat paths.
+  `Stats.States` reports the largest count in any one pass. A pass that
+  stops early can miss states from earlier passes while reaching new ones.
 
 Use serial searches without reductions for preemption bounds, ordering
 policies and checkpoints. A time limit alone also works with serial
