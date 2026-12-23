@@ -46,6 +46,11 @@ func (m Model[S]) CheckReduction(s S, reduced func(S, *Steps[S]), join func(a, b
 			if err := checkPrefix(&original, &ba); err != nil {
 				return pairs, fmt.Errorf("after %v: %w", Step{b.action, n + j}, err)
 			}
+			if join == nil {
+				if err := unique(&original); err != nil {
+					return pairs, fmt.Errorf("after %v: %w", Step{b.action, n + j}, err)
+				}
+			}
 			var want S
 			ok := true
 			if join != nil {
