@@ -81,6 +81,23 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a.yields = map[*ssa.Function]bool{}
 	seen := map[*ssa.Function]bool{}
 	used := map[string]bool{}
+	replace := func(target *ssa.Function) (*ssa.Function, string) {
+		if target.Pkg == nil || len(cfg.Replace) == 0 {
+			return target, ""
+		}
+		key, sig := boundary(root.Pkg.Pkg, target)
+		name, ok := cfg.Replace[key]
+		if !ok {
+			return target, ""
+		}
+		used[key] = true
+		impl := root.Pkg.Func(name)
+		if impl == nil || !types.Identical(impl.Signature, sig) {
+			return nil, fmt.Sprintf("replacement %s for %s must have signature %s", name, key, sig)
+		}
+		a.replacements[target] = impl
+		return impl, ""
+	}
 	var issues []string
 	var pointer types.Type
 	var visit func(*ssa.Function, []string)
@@ -265,7 +282,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure, root.Pkg, cfg) {
 						continue
 					}
-					if target.Pkg != nil && (len(cfg.Replace) > 0 || len(cfg.Yield) > 0 || len(cfg.Reject) > 0) {
+					if target.Pkg != nil && (len(cfg.Yield) > 0 || len(cfg.Reject) > 0) {
 						key, sig := boundary(root.Pkg.Pkg, target)
 						if slices.Contains(cfg.Reject, key) {
 							call, ok := ins.(*ssa.Call)
@@ -288,16 +305,11 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							used[key] = true
 							continue
 						}
-						if name, ok := cfg.Replace[key]; ok {
-							used[key] = true
-							impl := root.Pkg.Func(name)
-							if impl == nil || !types.Identical(impl.Signature, sig) {
-								report(fmt.Sprintf("replacement %s for %s must have signature %s", name, key, sig))
-								continue
-							}
-							a.replacements[target] = impl
-							target = impl
-						}
+					}
+					target, issue := replace(target)
+					if issue != "" {
+						report(issue)
+						continue
 					}
 					if impl := libModel(target); impl != nil {
 						a.replacements[target] = impl
@@ -370,7 +382,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		if a.recovers {
 			a.recoverTables(root.Prog)
 		}
-		issues = append(issues, a.resolveMethods(root, visit)...)
+		issues = append(issues, a.resolveMethods(root, visit, replace)...)
 		if len(declared) > len(a.typeInvariants) {
 			held := a.heldTypes(root)
 			for t, fn := range declared {
