@@ -603,7 +603,7 @@ func TestLaneWideChoice(t *testing.T) {
 			s.Go("worker", func(a *Actor) { slots[id] = a.Choose("pick", int(^uint(0)>>2)+1) })
 		}
 		Lanes(s, 0, slots)
-	}, nil)
+	}, nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

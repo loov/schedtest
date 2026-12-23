@@ -2,7 +2,12 @@
 
 package schedtest
 
-import "testing"
+import (
+	"bytes"
+	"os"
+	"sync/atomic"
+	"testing"
+)
 
 type hiddenInput int
 
@@ -76,5 +81,44 @@ func TestCrosscheckFailures(t *testing.T) {
 	m.Access = func(ModelState, int) Access { panic("broken reduction") }
 	if _, _, wrong := compareModes(m); len(wrong) == 0 {
 		t.Error("accepted a reduction panic instead of a terminal violation")
+	}
+}
+
+func TestCrosscheckLarge(t *testing.T) {
+	m := crossMachine()
+	m.Offer = func(s ModelState, i int) (string, int) {
+		if s == 0 {
+			return "go", crossRuns + 1
+		}
+		return "", 0
+	}
+	m.Access = func(ModelState, int) Access { panic("broken reduction") }
+	if _, complete, wrong := compareModes(m); complete || len(wrong) == 0 {
+		t.Error(complete, wrong)
+	}
+}
+
+func TestCrosscheckLinearOverlay(t *testing.T) {
+	setup := func(s *Scenario, h *History[int, int]) {
+		s.Go("actor", func(*Actor) { h.End(h.Begin(17), 17) })
+	}
+	src, err := os.ReadFile("crosscheck_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := map[string][]byte{"crosscheck_test.go": bytes.Replace(src, []byte("h.Begin(17), 17"), []byte("h.Begin(23), 23"), 1)}
+	for _, cfg := range []ModelConfig{{}, {Overlay: overlay}} {
+		var calls atomic.Int64
+		step := func(state, x int) (int, int) { calls.Store(int64(x)); return state, x }
+		if _, err := CompileLinear(cfg, 0, step, setup); err != nil {
+			t.Fatal(err)
+		}
+		want := int64(17)
+		if cfg.Overlay != nil {
+			want = 23
+		}
+		if got := calls.Load(); got != want {
+			t.Errorf("linear crosscheck called with %d, want %d", got, want)
+		}
 	}
 }
