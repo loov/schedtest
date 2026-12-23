@@ -92,3 +92,16 @@ func TestOneActorIsEnough(t *testing.T) {
 		})
 	}
 }
+
+func TestSelfTransfer(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		var bank Bank
+		a := bank.Open(1, 100)
+		s.Go("self", func(act *schedtest.Actor) {
+			bank.Transfer(a, a, 10)
+			if a.balance != 100 || bank.transfers != 0 {
+				act.Fatalf("balance %d after %d transfers", a.balance, bank.transfers)
+			}
+		})
+	}, schedtest.Options{})
+}
