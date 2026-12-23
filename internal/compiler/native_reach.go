@@ -6,6 +6,8 @@ import (
 	"go/types"
 	"slices"
 	"strings"
+
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 // nativeReach finds the functions of the package that synchronize, by
@@ -500,22 +502,6 @@ func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast
 	return found
 }
 
-// A foreign call can return a local callback through a container,
-// receiver or global. Only exempt known constructors whose functions
-// never come from the caller.
-func (s *source) cancelFunc(call *ast.CallExpr) bool {
-	fn, ok := callee(s.info, call.Fun)
-	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "context" {
-		return false
-	}
-	for _, name := range []string{"WithCancel", "WithCancelCause", "WithDeadline", "WithDeadlineCause", "WithTimeout", "WithTimeoutCause"} {
-		if fn.Pkg().Scope().Lookup(name) == fn {
-			return true
-		}
-	}
-	return false
-}
-
 // foreign reports whether v only holds a function made by another package.
 func (r *nativeReach) foreign(v *types.Var) bool {
 	if v.IsField() || v.Parent() == r.pkg.Scope() {
@@ -541,7 +527,7 @@ func (r *nativeReach) foreign(v *types.Var) bool {
 				other++
 				return
 			}
-			if !r.cancelFunc(call) {
+			if fn, _ := callee(r.info, call.Fun); !gosource.CancelConstructor(fn) {
 				other++
 			}
 		case *ast.ValueSpec:

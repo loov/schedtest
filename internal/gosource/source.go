@@ -577,3 +577,17 @@ func envFrom(settings []debug.BuildSetting) []string {
 	}
 	return env
 }
+
+// CancelConstructor reports whether fn returns a fresh context cancellation
+// function. A callback from any other package call may come from the caller.
+func CancelConstructor(fn *types.Func) bool {
+	if fn == nil || fn.Pkg() == nil || fn.Pkg().Path() != "context" {
+		return false
+	}
+	for _, name := range []string{"WithCancel", "WithCancelCause", "WithDeadline", "WithDeadlineCause", "WithTimeout", "WithTimeoutCause"} {
+		if fn.Pkg().Scope().Lookup(name) == fn {
+			return true
+		}
+	}
+	return false
+}

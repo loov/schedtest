@@ -5,6 +5,8 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/types/typeutil"
 )
 
@@ -389,6 +391,19 @@ func rangeCalls(t types.Type) bool {
 	return true
 }
 
+// knownResult reports whether we can inspect the body or know the
+// returned value cannot invoke a stored callback.
+func (f *funcs) knownResult(fn *types.Func) bool {
+	if decl := f.decls[fn.Pos()]; fn.Pkg() == f.pkg && decl != nil && decl.Body != nil {
+		return true
+	}
+	pkg := fn.Pkg()
+	if pkg == nil || pkg.Path() != "context" {
+		return false
+	}
+	return pkg.Scope().Lookup("Background") == fn || pkg.Scope().Lookup("TODO") == fn || gosource.CancelConstructor(fn)
+}
+
 // run passes to yield the unlock calls that x makes when something calls it,
 // or calls a function that it holds.
 func (f *funcs) run(x ast.Expr, yield func(sel *ast.SelectorExpr)) {
@@ -450,7 +465,9 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 	case *ast.SliceExpr:
 		f.follow(x.X, depth, yield)
 	case *ast.TypeAssertExpr:
-		f.follow(x.X, depth, yield)
+		if holdsFunc(f.info.TypeOf(x)) {
+			f.follow(x.X, depth, yield)
+		}
 	case *ast.StarExpr:
 		f.follow(x.X, depth, yield)
 	case *ast.SelectorExpr, *ast.Ident:
@@ -481,8 +498,17 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 				if sel, ok := x.(*ast.SelectorExpr); ok {
 					id = sel.Sel
 				}
-				if variable, ok := f.info.Uses[id].(*types.Var); ok && holdsFunc(variable.Type()) {
-					f.unknown = x
+				switch obj := f.info.Uses[id].(type) {
+				case *types.Var:
+					if holdsFunc(obj.Type()) {
+						f.unknown = x
+					}
+				case *types.Func:
+					// A call through a result can invoke a previously
+					// stored callback, as with atomic.Value.Load.
+					if depth > 0 && !f.knownResult(obj) {
+						f.unknown = x
+					}
 				}
 			}
 			for _, value := range f.values[v] {

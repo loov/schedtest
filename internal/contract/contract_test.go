@@ -722,3 +722,37 @@ func TestScheduledCallbacks(t *testing.T) {
 		}
 	}
 }
+
+func TestEnsuresLoadedCallback(t *testing.T) {
+	const code = `
+var _ context.Context
+type box struct{ mu sync.Mutex; n int; slot atomic.Value }
+func (b *box) init() { b.slot.Store(b.mu.Unlock) }
+func load[T any](p *atomic.Value) T { return p.Load().(T) }
+//schedtest:ensures b.n > 0
+func (b *box) Set() { b.mu.Lock(); b.n++; `
+	for _, test := range []struct {
+		name, body string
+		release    bool
+	}{
+		{"method", "u:=b.slot.Load().(func());u()", true},
+		{"method value", "read:=b.slot.Load;defer read().(func())()", true},
+		{"helper", "f:=load[func()](&b.slot);f()", true},
+		{"closure", "get:=func()any{return b.slot.Load()};get().(func())()", true},
+		{"cancel field", "var v struct{stop func()};_,v.stop=context.WithCancel(context.Background());defer v.stop()", false},
+		{"cancel alias", "factory:=context.WithTimeout;_,stop:=factory(context.Background(),1);func(){stop()}()", false},
+		{"cancel cause", "for range 2 { _,stop:=context.WithCancelCause(context.Background());stop(nil) }", false},
+		{"other source", "_,stop:=context.WithCancel(context.Background()); if b.n>1 {stop=b.slot.Load().(func())};stop()", true},
+		{"unused", "_=b.slot.Load().(func())", false},
+		{"scalar argument", "var slot atomic.Value;slot.Store(1);func(int){}(slot.Load().(int))", false},
+		{"known callback", "u:=func()func(){return func(){}};u()()", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			src := strings.Replace(decls, `"sync"`, `"sync";"sync/atomic";"context"`, 1) + code + test.body + "}\n"
+			_, err := rewrite(t, "", src)
+			if test.release && (err == nil || !strings.Contains(err.Error(), "may unlock")) || !test.release && err != nil {
+				t.Fatalf("release %v: %v", test.release, err)
+			}
+		})
+	}
+}
