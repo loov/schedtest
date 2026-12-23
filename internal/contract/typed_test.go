@@ -67,6 +67,8 @@ func TestTypeErrors(t *testing.T) {
 		{"argument on the way to one", f + "//schedtest:assert func(m *sync.Mutex) bool { return m.Locked() }(q)\n}\n", "p.go:21:"},
 		{"parameter without lock state", f + "//schedtest:assert func(q queue) bool { return q.Locked() }(*q)\n}\n", "q.Locked undefined"},
 		{"parameter that hides a mutex", "func f(m *sync.Mutex) {\n//schedtest:assert func(m int) bool { return m.Held() }(1)\n}\n", "m.Held undefined (type int"},
+		{"assert of a number", f + "//schedtest:assert k + 1\n}\n", "p.go:21:20: k + 1 is not a bool"},
+		{"assert of nothing", f + "//schedtest:assert f(q, k)\n}\n", "p.go:21:20: f(q, k) is not a bool"},
 		{"requires", "//schedtest:requires q.mu.Free()\nfunc g(q *queue) {}\n", "p.go:20:27: q.mu.Free undefined"},
 		{"invariant", "//schedtest:invariant l.q.mu.Free()\ntype L struct{ q queue }\n", "p.go:20:30: l.q.mu.Free undefined"},
 		{"old of a parameter in the contract", "//schedtest:ensures func(k int) bool { return old(k) == 1 }(2)\nfunc g(k int) {}\n", "p.go:20:51: old: k has no value on entry"},

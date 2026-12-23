@@ -301,6 +301,9 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old 
 	pos := r.fs.Position(cm.Slash)
 	msg := fmt.Sprintf("%s:%d: %s %s %s", filepath.Base(pos.Filename), pos.Line, name, kind, t.src)
 	usesOld := len(t.olds) > 0 || r.snapshotIn(t) != ""
+	if typ := t.info.TypeOf(t.checked); !types.AssignableTo(typ, types.Typ[types.Bool]) {
+		return "", fmt.Errorf("%s: %s is not a bool", r.fs.Position(t.start), t.src)
+	}
 	code, err := r.code(t, old)
 	if err != nil {
 		return "", err
