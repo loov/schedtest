@@ -1035,9 +1035,9 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			// which the collector does not relocate in an iterator.
 			entries := v.entries(addr)
 			if len(entries) > 0 {
-				keys := slices.Clone(entries)
-				for j := 1; j < len(keys); j += 2 {
-					keys[j] = 0
+				keys := make([]int64, len(entries)/2)
+				for j := range keys {
+					keys[j] = entries[2*j]
 				}
 				v.Store(it+1, v.pack(keys...))
 			}

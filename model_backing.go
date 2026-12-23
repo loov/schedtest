@@ -122,8 +122,8 @@ func (g *collector) packed(b *backing, id int64) int64 {
 	}
 	if b.kind == keysStorage {
 		// Range walks the saved keys by position, so they keep their order.
-		for i := 0; i < len(orig); i += 2 {
-			set(i, g.word(g.wordKind(b.elem), b.elem, orig[i]))
+		for i, key := range orig {
+			set(i, g.word(g.wordKind(b.elem), b.elem, key))
 		}
 	} else {
 		for i := 1; i < len(orig); i += 2 {

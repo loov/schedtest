@@ -277,8 +277,8 @@ func (v *Executor) next(i *ssa.Next) int64 {
 	it := v.eval(i.Iter)
 	data := v.entries(v.Load(it))
 	original := v.values[v.Load(it+1)]
-	for j := v.Load(it + 2); j < int64(len(original)); j += 2 {
-		v.Store(it+2, j+2)
+	for j := v.Load(it + 2); j < int64(len(original)); j++ {
+		v.Store(it+2, j+1)
 		key := original[j]
 		if k, ok := v.find(data, key, i.Type().(*types.Tuple).At(1).Type()); ok {
 			return v.pack(1, key, data[k+1])
