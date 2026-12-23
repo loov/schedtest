@@ -468,6 +468,7 @@ var specialKinds = map[string]traceKind{
 	"sync/atomic.Value": traceBox,
 
 	"sync/atomic.Pointer":     traceAddress,
+	"time.Timer":              traceAddress, // C in a user value. NewTimer allocates an opaque handle.
 	"sync.Cond":               traceAddress,
 	"sync.Map":                traceAddress,
 	"sync.Locker":             traceAddress,
@@ -488,7 +489,6 @@ var specialKinds = map[string]traceKind{
 	"sync.Once":           traceScalar,
 	"sync.RWMutex":        traceScalar,
 	"time.Time":           traceScalar,
-	"time.Timer":          traceScalar,
 
 	"github.com/loov/schedtest.Actor":    traceHandle,
 	"github.com/loov/schedtest.Scenario": traceHandle,

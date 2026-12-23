@@ -87,11 +87,10 @@ func (s *image) difference(other *image) string {
 }
 
 // comparableWord reports whether two runners store equal values of t as
-// comparable words. Addresses and packed values differ between them, and so
-// do the handles in timers.
+// comparable words. Addresses and packed values differ between them.
 func comparableWord(t types.Type) bool {
 	if k, ok := specialKind(t); ok {
-		return k == traceScalar && !isSpecial(t, "time", "Timer")
+		return k == traceScalar
 	}
 	basic, ok := t.Underlying().(*types.Basic)
 	return ok && basic.Kind() != types.UnsafePointer
