@@ -19,6 +19,18 @@ func TestStrings(t *testing.T) {
 			if strings.SplitN(value, ",", 0) != nil || strings.SplitN("", "", -1) == nil {
 				panic("split nilness")
 			}
+			if p := strings.SplitN(value, ",", 2); len(p) != 2 || p[1] != "b,c" {
+				panic("split remainder")
+			}
+			if p := strings.SplitN("åäö", "", 2); len(p) != 2 || p[1] != "äö" {
+				panic("split runes")
+			}
+			if p := strings.SplitN(strings.Repeat("x", 8192), ",", 10000); len(p) != 1 || len(p[0]) != 8192 {
+				panic("split absent")
+			}
+			if strings.Replace(value, ",", "", 0) != value || strings.ReplaceAll(value, ",", "") != "abc" {
+				panic("replace")
+			}
 			parts := strings.Split(value, ",")
 			if len(parts) != 3 || parts[1] != "b" || strings.Join(parts, "+") != "a+b+c" {
 				panic("split")

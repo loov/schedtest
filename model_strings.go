@@ -33,6 +33,12 @@ func checkText(what string, n int64) {
 // replace runs strings.Replace after checking the length of its result.
 func replace(v *Executor, what string, a words, n int) int64 {
 	s, old, next := v.text[a[0]], v.text[a[1]], v.text[a[2]]
+	if n == 0 {
+		return a[0]
+	}
+	if len(next) <= len(old) {
+		return v.str(strings.Replace(s, old, next, n))
+	}
 	m := int64(strings.Count(s, old))
 	if n >= 0 && int64(n) < m {
 		m = int64(n)
@@ -102,17 +108,14 @@ var stringFunctions = map[string]wordFunc{
 		return v.str(strings.Join(parts, v.text[a[1]]))
 	},
 	"strings.Split": func(v *Executor, a words) int64 {
-		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], maxWords+1))
+		return v.splitText(v.text[a[0]], v.text[a[1]], -1)
 	},
 	"strings.SplitN": func(v *Executor, a words) int64 {
 		n := int(a[2])
 		if n == 0 {
 			return 0
 		}
-		if n < 0 || n > maxWords {
-			n = maxWords + 1
-		}
-		return v.texts(strings.SplitN(v.text[a[0]], v.text[a[1]], n))
+		return v.splitText(v.text[a[0]], v.text[a[1]], n)
 	},
 	"strings.Fields": func(v *Executor, a words) int64 {
 		var parts []string
@@ -123,6 +126,18 @@ var stringFunctions = map[string]wordFunc{
 		}
 		return v.texts(parts)
 	},
+}
+
+// splitText bounds both the result and the slice of string headers that
+// SplitN reserves up front. Keep the extra part so texts rejects overflow.
+func (v *Executor) splitText(s, sep string, n int) int64 {
+	if n < 0 || n > maxWords {
+		n = maxWords + 1
+	}
+	if n > 64 && sep != "" {
+		n = min(n, strings.Count(s, sep)+1)
+	}
+	return v.texts(strings.SplitN(s, sep, n))
 }
 
 // texts stores strings in a new []string. The callers stop past maxWords
