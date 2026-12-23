@@ -163,3 +163,22 @@ func TestProfileNames(t *testing.T) {
 		}
 	}
 }
+
+// TestRelativeTemp checks that a subpackage can report a failure back to
+// the command even when TMPDIR is relative to the command's directory.
+func TestRelativeTemp(t *testing.T) {
+	module(t, "temp", map[string]string{
+		"sub/fail_test.go": `package sub
+import ("testing";"github.com/loov/schedtest")
+func TestA(t *testing.T){
+ schedtest.Check(t,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
+}`,
+	})
+	t.Setenv("TMPDIR", ".")
+	if err := run([]string{"explore", "-overlay=false", "./sub"}); exitCode(err) != 1 {
+		t.Fatal(err)
+	}
+	if got := load(t, "failure.json"); got.Package != "example.test/temp/sub" {
+		t.Fatal(got)
+	}
+}

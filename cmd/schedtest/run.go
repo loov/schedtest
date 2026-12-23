@@ -49,7 +49,13 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 			c.goTest = append([]string{"-" + name + "=" + path}, c.goTest...)
 		}
 	}
-	dir, err := os.MkdirTemp("", "schedtest-*")
+	// A test binary runs in its package directory. Resolve a relative
+	// TMPDIR here before passing paths to it.
+	tmp, err := filepath.Abs(os.TempDir())
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp(tmp, "schedtest-*")
 	if err != nil {
 		return err
 	}
