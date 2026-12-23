@@ -13,17 +13,28 @@ type page [16]int64
 
 const pageShift = 4
 
+// Allocate page pointers in groups so one distant write needs only a
+// small index, while lookups on every read still avoid hashing.
+const dirtyGroup = 64
+
+type dirtyPages [dirtyGroup]*page
+
 // pageWrites belongs to one unsealed image. Once the tree holds copies of
-// the changed pages, the next transition can reuse the map and buffers.
+// the changed pages, the next transition can reuse the index and buffers.
 type pageWrites struct {
 	first    page
 	hasFirst bool
-	// dirty holds the changed copy of a page by page number, and touched
-	// lists the pages' base addresses. A slice index beats a map lookup on every
-	// read after the step's first write.
-	dirty   []*page
-	touched []int64
-	pages   []*page
+	dirty    []*dirtyPages
+	touched  []int64 // base addresses of changed pages
+	pages    []*page
+}
+
+func (w *pageWrites) page(index int64) *page {
+	i := index / dirtyGroup
+	if i >= int64(len(w.dirty)) || w.dirty[i] == nil {
+		return nil
+	}
+	return w.dirty[i][index%dirtyGroup]
 }
 
 func (s *image) beginWrites() *pageWrites {
@@ -39,8 +50,9 @@ func (s *image) beginWrites() *pageWrites {
 func (s *image) discardWrites() {
 	if w := s.writes; w != nil {
 		w.hasFirst = false
-		for _, i := range w.touched {
-			w.dirty[i>>pageShift] = nil
+		for _, addr := range w.touched {
+			i := addr >> pageShift
+			w.dirty[i/dirtyGroup][i%dirtyGroup] = nil
 		}
 		w.touched = w.touched[:0]
 		s.spareWrites, s.writes = w, nil
@@ -118,8 +130,8 @@ func (s *image) pageAt(addr int64) *page {
 		}
 		return s.blocks.at(s.first)
 	}
-	if w := s.writes; w != nil && addr>>pageShift < int64(len(w.dirty)) {
-		if b := w.dirty[addr>>pageShift]; b != nil {
+	if w := s.writes; w != nil {
+		if b := w.page(addr >> pageShift); b != nil {
 			return b
 		}
 	}
@@ -166,17 +178,18 @@ func (s *image) store(addr, x int64) {
 		return
 	}
 	index := addr >> pageShift
-	var b *page
-	if index < int64(len(w.dirty)) {
-		b = w.dirty[index]
-	}
+	b := w.page(index)
 	if b == nil {
 		prev := s.pageAt(addr)
 		if prev[addr&15] == x {
 			return
 		}
-		if index >= int64(len(w.dirty)) {
-			w.dirty = append(w.dirty, make([]*page, index+1-int64(len(w.dirty)))...)
+		i := index / dirtyGroup
+		if i >= int64(len(w.dirty)) {
+			w.dirty = append(w.dirty, make([]*dirtyPages, i+1-int64(len(w.dirty)))...)
+		}
+		if w.dirty[i] == nil {
+			w.dirty[i] = new(dirtyPages)
 		}
 		n := len(w.touched)
 		if n == len(w.pages) {
@@ -184,7 +197,7 @@ func (s *image) store(addr, x int64) {
 		}
 		b = w.pages[n]
 		*b = *prev
-		w.dirty[index] = b
+		w.dirty[i][index%dirtyGroup] = b
 		w.touched = append(w.touched, index<<pageShift)
 	}
 	b[addr&15] = x
@@ -229,7 +242,7 @@ func (s *image) writeWords(addr int64, src []int64) {
 // transient versions of their parent.
 func (s *image) replace(id int64, shift int, addresses []int64) int64 {
 	if shift == 0 {
-		return s.intern(*s.writes.dirty[addresses[0]>>pageShift])
+		return s.intern(*s.writes.page(addresses[0] >> pageShift))
 	}
 	parent := *s.blocks.at(id)
 	for len(addresses) > 0 {

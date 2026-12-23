@@ -554,3 +554,21 @@ func TestPageWritesReuse(t *testing.T) {
 		t.Fatalf("%.1f allocations per commit", n)
 	}
 }
+
+func TestPageSparseWrite(t *testing.T) {
+	p := new(program)
+	p.intern(page{})
+	s := &image{program: p}
+	s.store(maxWords-1, 42)
+	if len(s.writes.dirty) > 1024 {
+		t.Fatalf("a sparse write needs %d table entries", len(s.writes.dirty))
+	}
+	if got := s.load(maxWords - 1); got != 42 {
+		t.Fatal(got)
+	}
+	s.discardWrites()
+	s.store(16, 1)
+	if got := s.load(maxWords - 1); got != 0 {
+		t.Fatal(got)
+	}
+}
