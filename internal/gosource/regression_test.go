@@ -55,3 +55,14 @@ func TestRegressionShadowed(t *testing.T) {
 		t.Error("accepted a shadowed type")
 	}
 }
+
+func TestRegressionSelfImport(t *testing.T) {
+	for _, r := range []Regression{
+		{Package: "schedtest", Test: "TestX", Target: "plan"},
+		{Package: "linear", Test: "TestX", Target: "plan", Import: "github.com/loov/schedtest/linear"},
+	} {
+		if err := r.WriteBody(new(strings.Builder)); err == nil {
+			t.Errorf("accepted self-import in %s", r.Package)
+		}
+	}
+}

@@ -39,6 +39,11 @@ func (r Regression) WriteBody(w io.Writer) error {
 			return fmt.Errorf("invalid Go identifier %q", name)
 		}
 	}
+	// We have a package name but no destination path. Refuse ambiguous
+	// targets before emitting a test that could import its own package.
+	if r.Package == "schedtest" || r.Package == "linear" && r.Import == "github.com/loov/schedtest/linear" {
+		return fmt.Errorf("cannot rule out a self-import in package %s, use an external test package", r.Package)
+	}
 	suffix, ok := strings.CutPrefix(r.Test, "Test")
 	first, _ := utf8.DecodeRuneInString(suffix)
 	if !ok || unicode.IsLower(first) {
