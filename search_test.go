@@ -524,3 +524,19 @@ func TestNativeTraceFailure(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeProgressStates(t *testing.T) {
+	for _, opts := range []Options{{}, {Exhaustive: true}, {Schedule: "0,0"}, {Exact: true}} {
+		for _, target := range []int{0, 2, 3} {
+			stats, err := Explore(t, func(s *Scenario) {
+				n := 0
+				s.State = func(st *State) { st.Int(n) }
+				s.Eventually(func() bool { return n == target })
+				s.Go("actor", func(a *Actor) { n++; a.Step("step"); n++ })
+			}, opts)
+			if stats.States != 2 || (target == 3) != has[ProgressError](err) {
+				t.Errorf("target %d: %+v %v", target, stats, err)
+			}
+		}
+	}
+}
