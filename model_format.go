@@ -183,20 +183,15 @@ func operandVerbs(format string) (verbs []byte, wrap int) {
 		}
 		i++
 		start := i
-		for i < len(format) && strings.IndexByte("+-# 0123456789.*[]", format[i]) >= 0 {
-			if format[i] == '*' {
-				verbs = append(verbs, '*')
-			}
-			i++
-		}
+		formatFields(format, &i, nil, func() int64 {
+			verbs = append(verbs, '*')
+			return 0
+		})
 		if i == len(format) {
 			break
 		}
 		flags, verb := format[start:i], format[i]
 		switch {
-		case strings.Contains(flags, "["):
-			// An index moves the operand position even before %.
-			panic(limitation("explicit fmt operand indexes are unsupported"))
 		case verb == '%':
 			continue
 		case verb == 'T' || verb == 'p' || verb == 'v' && strings.Contains(flags, "#"):
@@ -231,46 +226,27 @@ func checkFormat(format string, values []any) {
 			continue
 		}
 		i++
-		var width, prec int64
-		field := &width
-	flags:
-		for i < len(format) {
-			switch c := format[i]; {
-			case c == '#' || c == '+' || c == '-' || c == ' ':
-				i++
-			case c == '.':
-				field = &prec
-				i++
-			case c == '[':
-				i++
-				n := formatNumber(format, &i)
-				if n < 1 || n > int64(len(values)) || i == len(format) || format[i] != ']' {
-					panic(limitation("invalid fmt operand index"))
-				}
-				arg = int(n) - 1
-				i++
-			case c == '*':
-				if arg < len(values) {
-					x := reflect.ValueOf(values[arg])
-					var n int64
-					if x.CanInt() {
-						n = x.Int()
-					} else if x.CanUint() && x.Uint() <= 1e6 {
-						n = int64(x.Uint())
-					}
-					// fmt treats larger dynamic widths as invalid.
-					if n >= -1e6 && n <= 1e6 {
-						*field = max(*field, n, -n)
-					}
-					arg++
-				}
-				i++
-			case '0' <= c && c <= '9':
-				*field = max(*field, formatNumber(format, &i))
-			default:
-				break flags
+		width, prec := formatFields(format, &i, func(n int64) {
+			if n < 1 || n > int64(len(values)) {
+				panic(limitation("invalid fmt operand index"))
 			}
-		}
+			arg = int(n) - 1
+		}, func() int64 {
+			if arg >= len(values) {
+				return 0
+			}
+			x := reflect.ValueOf(values[arg])
+			arg++
+			// fmt treats larger dynamic widths as invalid.
+			if x.CanInt() {
+				if n := x.Int(); n >= -1e6 && n <= 1e6 {
+					return max(n, -n)
+				}
+			} else if x.CanUint() && x.Uint() <= 1e6 {
+				return int64(x.Uint())
+			}
+			return 0
+		})
 		if i == len(format) {
 			break
 		}
@@ -294,11 +270,58 @@ func checkFormat(format string, values []any) {
 	}
 }
 
+// formatFields leaves i at the verb. Both operand selection and the
+// allocation check must consume exactly one width and one optional
+// precision. In %**v the second star is the verb and v is plain text.
+func formatFields(format string, i *int, index func(int64), star func() int64) (width, precision int64) {
+	take := func(c byte) bool {
+		if *i < len(format) && format[*i] == c {
+			*i++
+			return true
+		}
+		return false
+	}
+	for *i < len(format) && strings.IndexByte("+-# 0", format[*i]) >= 0 {
+		*i++
+	}
+	position := func() {
+		if !take('[') {
+			return
+		}
+		if index == nil {
+			panic(limitation("explicit fmt operand indexes are unsupported"))
+		}
+		n := formatNumber(format, i)
+		if !take(']') {
+			panic(limitation("invalid fmt operand index"))
+		}
+		index(n)
+	}
+	field := func() int64 {
+		position()
+		if take('*') {
+			return star()
+		}
+		return formatNumber(format, i)
+	}
+	width = field()
+	if *i+1 < len(format) && take('.') {
+		precision = field()
+	}
+	position()
+	return width, precision
+}
+
 // formatNumber reads a decimal field without overflowing on long input.
 func formatNumber(format string, i *int) int64 {
 	var n int64
 	for *i < len(format) && '0' <= format[*i] && format[*i] <= '9' {
-		n = min(maxText+1, n*10+int64(format[*i]-'0'))
+		// fmt stops parsing the entire format on numeric overflow.
+		if n > 1e6 {
+			*i = len(format)
+			return 0
+		}
+		n = n*10 + int64(format[*i]-'0')
 		*i++
 	}
 	return n

@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -34,4 +35,27 @@ func TestModelFormatWidth(t *testing.T) {
 			t.Fatalf("expected fmt field limit, got %v", err)
 		}
 	}
+}
+
+// A second width specifier is an invalid verb. It consumes an argument
+// of its own but the letter after it is ordinary text.
+func TestFormatWrapPosition(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("format", func(*schedtest.Actor) {
+			cause := errors.New("cause")
+			check := func(format string, args ...any) {
+				if errors.Unwrap(fmt.Errorf(format+" %w", append(args, cause)...)) != cause {
+					panic(format)
+				}
+			}
+			check("%**v", 1, 2)
+			check("%.*+v", 1, 2)
+			check("%1*d", 1)
+			check("%*.*s %%", 3, 1, "abc")
+			check("%-0*d", 2, 3)
+			check("%*%", 2)
+		})
+	}
+	schedtest.Test(t, setup, schedtest.Options{})
+	schedtest.Check(t, setup, schedtest.Options{})
 }

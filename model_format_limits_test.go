@@ -49,3 +49,18 @@ func TestStringConstantLimit(t *testing.T) {
 	}()
 	literal(value)
 }
+
+func TestFormatOperands(t *testing.T) {
+	for format, want := range map[string]string{
+		"%**v %w":       "**w",
+		"%1*d %w":       "*w",
+		"%*.*s %% %w":   "**sw",
+		"%*% %w":        "*w",
+		"%99999999v %w": "",
+	} {
+		verbs, wrap := operandVerbs(format)
+		if string(verbs) != want || (wrap >= 0) != strings.Contains(want, "w") {
+			t.Errorf("%q: verbs %q, wrap %d", format, verbs, wrap)
+		}
+	}
+}
