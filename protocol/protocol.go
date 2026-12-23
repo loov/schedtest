@@ -251,6 +251,7 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 			if err != nil {
 				return 0, err
 			}
+			path[depth] = Step{}
 			path = path[:depth]
 			missing |= bad
 		}
@@ -285,6 +286,9 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 			}
 			return 0, fail(p.Name)
 		}
+		// Later states can have fewer offers. Once witness reconstruction
+		// has finished, release references in the unused tail at this depth.
+		clear(out.edges)
 		memo.set(k, missing)
 		if every > 0 {
 			completed.States++
