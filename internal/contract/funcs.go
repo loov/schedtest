@@ -120,14 +120,13 @@ func (f *funcs) bind(file *ast.File) {
 			}
 			if st, ok := t.Underlying().(*types.Struct); ok {
 				for i, value := range n.Elts {
-					if _, keyed := value.(*ast.KeyValueExpr); !keyed {
-						v := st.Field(i).Pos()
-						f.values[v] = append(f.values[v], value)
+					v := st.Field(i).Pos()
+					if kv, keyed := value.(*ast.KeyValueExpr); keyed {
+						v, value = f.variable(kv.Key), kv.Value
 					}
+					f.values[v] = append(f.values[v], value)
 				}
 			}
-		case *ast.KeyValueExpr:
-			assign([]ast.Expr{n.Key}, []ast.Expr{n.Value})
 		}
 		return true
 	})

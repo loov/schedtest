@@ -423,6 +423,8 @@ func (l *house) change()          { l.n++ }
 		{"unused return", keep + "() { g := func() func(){ return l.mu.Unlock }; g(); g() }\n", ""},
 		{"helper stores callback", "func set(l *list) { l.free = l.mu.Unlock }\n" + keep + "() { l.free(); set(l); l.free() }\n", after},
 		{"second ensures after helper", "//schedtest:ensures true\nfunc drop(l *list) { l.mu.Unlock() }\n//schedtest:ensures true\n" + keep + "() { drop(l) }\n", after},
+		{"map key stays an integer", "func sink(int){}\n" + keep + "(){ k:=1; _=map[int]func(){k:l.mu.Unlock}; sink(k) }\n", ""},
+		{"keyed callback", "type release struct{run func()}\n" + keep + "(){u:=release{run:l.mu.Unlock};u.run()}\n", after},
 		{"positional callback", "type release struct{ run func() }\n" + keep + "() { u := release{l.mu.Unlock}; defer u.run() }\n", after},
 		{"generic positional callback", "type pair[T any] struct{ x T; run func() }\n" + keep + "() { u := &pair[int]{0, l.mu.Unlock}; defer u.run() }\n", after},
 		{"stored callback only", "type release struct{ run func() }\n" + keep + "() { _ = release{l.mu.Unlock} }\n", ""},
