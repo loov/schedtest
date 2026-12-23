@@ -259,13 +259,8 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 				if sel, ok := x.(*ast.SelectorExpr); ok {
 					id = sel.Sel
 				}
-				if variable, ok := f.info.Uses[id].(*types.Var); ok {
-					switch variable.Type().Underlying().(type) {
-					case *types.Signature, *types.Pointer:
-						if holdsFunc(variable.Type()) {
-							f.unknown = x
-						}
-					}
+				if variable, ok := f.info.Uses[id].(*types.Var); ok && holdsFunc(variable.Type()) {
+					f.unknown = x
 				}
 			}
 			for _, value := range f.values[v] {
