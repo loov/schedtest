@@ -105,13 +105,17 @@ func TestLostHit(t *testing.T) {
 func TestSymmetry(t *testing.T) {
 	p := newPageHits()
 	var outcomes [5]bool
-	p.Check = func(s pageHitsState) error {
+	// The symmetry check also probes states outside the reduced search.
+	// Only the paths that search traced count towards its outcomes.
+	stats := p.Test(t, schedtest.Options{Symmetry: true, Trace: func(path []schedtest.Choice) {
+		s := p.Initial
+		for _, c := range path {
+			s = p.Resume(s, c)
+		}
 		if s.World.served == 4 {
 			outcomes[s.World.hits] = true
 		}
-		return nil
-	}
-	stats := p.Test(t, schedtest.Options{Symmetry: true})
+	}})
 	if stats.States != 119 || stats.Steps != 202 || outcomes != [5]bool{false, true, true, true, true} {
 		t.Fatal(stats, outcomes)
 	}

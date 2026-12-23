@@ -82,7 +82,9 @@ func TestInterruptible(t *testing.T) {
 		if b.reason == "" && b.next != rows {
 			return fmt.Errorf("short transfer: %v", b.output)
 		}
-		seen[outcome{b.reason, b.next}] = true
+		if seen != nil {
+			seen[outcome{b.reason, b.next}] = true
+		}
 		return nil
 	}
 	full := compare(t, m)
@@ -97,10 +99,20 @@ func TestInterruptible(t *testing.T) {
 		}
 	}
 	want := seen
-	seen = map[outcome]bool{}
-	reduced := m.Test(t, schedtest.Options{Symmetry: true})
-	if !reduced.Complete || reduced.States >= full.States || !maps.Equal(seen, want) {
-		t.Fatalf("symmetry reached %d states and outcomes %v, want %v", reduced.States, seen, want)
+	seen = nil
+	// Symmetry probes call Terminal too. Only count actual search paths.
+	got := map[outcome]bool{}
+	reduced := m.Test(t, schedtest.Options{Symmetry: true, Trace: func(path []schedtest.Choice) {
+		s := m.Initial
+		for _, c := range path {
+			s = m.Resume(s, c)
+		}
+		if terminal(s) == nil {
+			got[outcome{s.World.reason, s.World.next}] = true
+		}
+	}})
+	if !reduced.Complete || reduced.States >= full.States || !maps.Equal(got, want) {
+		t.Fatalf("symmetry reached %d states and outcomes %v, want %v", reduced.States, got, want)
 	}
 }
 
