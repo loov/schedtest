@@ -539,6 +539,9 @@ func unsupported(ins ssa.Instruction) string {
 	}
 	switch i := ins.(type) {
 	case *ssa.ChangeType:
+		if !compatibleLayout(i.X.Type(), i.Type()) {
+			return fmt.Sprintf("unsupported conversion from %s to %s (different model layouts)", i.X.Type(), i.Type())
+		}
 		// The model represents a cancel function by its context rather
 		// than as a closure. Analysis wraps one that becomes a plain
 		// function, but a plain function cannot become a cancel function.
@@ -607,6 +610,28 @@ func unsupported(ins ssa.Instruction) string {
 		return ""
 	}
 	return "unsupported instruction " + ins.String()
+}
+
+// compatibleLayout checks the SSA conversions that reuse a value without
+// repacking it. A defined type with the fields of time.Time, for example,
+// uses ordinary struct storage rather than a logical clock word.
+func compatibleLayout(from, to types.Type) bool {
+	if types.IsInterface(from) || cancelFunc(from) || cancelFunc(to) {
+		return true
+	}
+	if p, ok := from.Underlying().(*types.Pointer); ok {
+		q, ok := to.Underlying().(*types.Pointer)
+		if !ok {
+			return false
+		}
+		from, to = p.Elem(), q.Elem()
+	}
+	if types.Identical(from, to) {
+		return true
+	}
+	_, a := specialKind(from)
+	_, b := specialKind(to)
+	return !a && !b
 }
 
 // floating reports whether t is a floating-point or complex type.
