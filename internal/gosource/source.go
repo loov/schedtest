@@ -179,8 +179,12 @@ const packageFields = "Dir,ImportPath,Module,GoFiles,TestGoFiles,XTestGoFiles,Cg
 // assumes the files do not change while the process runs.
 var listed sync.Map // listKey → Package
 
-func (b Build) listKey(dir, path string) string {
-	return strings.Join(append(b.flags(), dir, path), "\x00")
+type listKey struct{ dir, path, flags, goflags string }
+
+func (b Build) listKey(dir, path string) listKey {
+	// go list also applies the flags that flags() leaves in GOFLAGS.
+	env, _ := b.GOFLAGS()
+	return listKey{dir, path, strings.Join(b.flags(), "\x00"), strings.Join(env, "\x00")}
 }
 
 // Match lists the packages that a pattern names in the working directory.

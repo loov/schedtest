@@ -325,3 +325,26 @@ func TestOverlayEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestImporterGOFLAGS(t *testing.T) {
+	dir := writeModule(t, map[string]string{
+		"go.mod":     "module m\n\ngo 1.22\n",
+		"inner/a.go": "//go:build a\n\npackage inner\n",
+		"inner/b.go": "//go:build b\n\npackage inner\n",
+	})
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "x.go", "package x\nimport _ \"m/inner\"\n", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tag := range []string{"a", "b"} {
+		t.Setenv("GOFLAGS", "-tags="+tag)
+		Importer(dir, fset, []*ast.File{file})
+	}
+	t.Setenv("GOFLAGS", "-tags=a")
+	t.Setenv("PATH", "")
+	pkg, err := Resolve(dir, "m/inner")
+	if err != nil || !slices.Equal(pkg.GoFiles, []string{"a.go"}) {
+		t.Fatal(pkg.GoFiles, err)
+	}
+}
