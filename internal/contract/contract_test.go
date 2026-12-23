@@ -109,6 +109,15 @@ func f() { useTree(Alias(nil)) }
 	}
 }
 
+func TestInvariantHeldText(t *testing.T) {
+	const code = `//schedtest:invariant b.name != "schedtest_Held(" && b.name != "schedtest_RHeld("
+type Box struct{ name string }
+`
+	if _, err := rewrite(t, "", decls+code); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestEnsuresGuarded checks which ensures read a field that a lock guards
 // after the function lets go of the lock.
 func TestEnsuresGuarded(t *testing.T) {
