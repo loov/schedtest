@@ -435,6 +435,34 @@ func TestDirectiveStarts(t *testing.T) {
 	}
 }
 
+// TestDirectiveLocal checks what plain code stops for in a function that shares
+// nothing of its own: a store to new memory before it looks at a channel.
+func TestDirectiveLocal(t *testing.T) {
+	const program = `package snapshotprogram
+
+import "github.com/loov/schedtest"
+
+//LINE
+func Setup(s *schedtest.Scenario) {
+	s.Go("a", func(*schedtest.Actor) { RUN })
+}
+
+func stored(hits, done chan int) {
+	go send(hits, done)
+	close(done)
+	//schedtest:assert length(hits) == 0
+}
+
+func send(hits, done chan int) { <-done; hits <- 1 }
+func length(hits chan int) int { p := new(int); *p = 1; return len(hits) }
+`
+	for _, run := range []string{"stored(make(chan int, 1), make(chan int))"} {
+		if _, err := compileDirectives(t, true, strings.Replace(program, "RUN", run, 1)).Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "assert failed") {
+			t.Errorf("%s: want a failed assert, got %v", run, err)
+		}
+	}
+}
+
 // TestDirectiveStays checks directives that start in the step before them: plain
 // code would not stop for what they read, or nothing that the step did matters
 // to others. A directive never stops halfway.
