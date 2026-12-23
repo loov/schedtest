@@ -615,3 +615,19 @@ func TestDiagnoseProgress(t *testing.T) {
 		t.Fatal(f)
 	}
 }
+
+func TestMinimizeInputsComparable(t *testing.T) {
+	run := func(any) error { return &Failure{Cause: Violation("failed")} }
+	for _, bad := range []any{[]int{1}, struct{ V any }{[]int{1}}} {
+		for _, input := range []any{bad, 1} {
+			_, err := MinimizeInputs(input, func(any) []any { return []any{bad} }, run)
+			if err == nil || !strings.Contains(err.Error(), "comparable") {
+				t.Fatal(err)
+			}
+		}
+	}
+	x, err := MinimizeInputs[any](1, func(any) []any { return []any{nil} }, run)
+	if x != nil || !has[Violation](err) {
+		t.Fatal(x, err)
+	}
+}

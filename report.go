@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 var replayFlag = flag.String("schedtest.replay", "", "run one schedule, e.g. 0,1.2,@1s")
@@ -525,11 +526,16 @@ func Location(site string, frame any) string {
 }
 
 // MinimizeInputs tries smaller inputs in the order suggested by smaller.
+// The input and each candidate must be comparable, including interface fields.
 // For each input, run must build a fresh model and return its Explore
 // error. The result pairs a reduced input with a failure that
 // [Failure.Matches] the original. Searches called synchronously by run ignore
 // -schedtest.replay, since the flag holds a schedule for one input.
 func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
+	check := statekey.NeedsCheck(reflect.TypeFor[Case]())
+	if check && !statekey.Comparable(input) {
+		return input, fmt.Errorf("schedtest: input must be comparable")
+	}
 	search := func(x Case) error { return command.SearchFresh(func() error { return run(x) }) }
 	result := search(input)
 	f, ok := find[*Failure](result)
@@ -540,6 +546,9 @@ func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run 
 	for len(tried) <= 256 {
 		changed := false
 		for _, candidate := range smaller(input) {
+			if check && !statekey.Comparable(candidate) {
+				return input, fmt.Errorf("schedtest: candidate must be comparable")
+			}
 			if tried[candidate] {
 				continue
 			}
