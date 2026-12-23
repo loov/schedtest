@@ -149,8 +149,8 @@ type alternative struct {
 	count  int
 }
 
-// decision records all alternatives at one depth and the variant chosen for
-// this path.
+// decision records the choices at one depth. Explicit replay only needs
+// the requested choice, since it never backtracks.
 type decision struct {
 	choices       []alternative
 	pick, variant int
@@ -346,6 +346,11 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		prior = r.hash()
 	}
+	var replay []alternative
+	if x.route != nil {
+		replay = make([]alternative, min(len(x.route), limit))
+		x.path = make([]decision, 0, len(replay))
+	}
 	used := 0
 	var key uint64
 	var idle []uint64
@@ -380,7 +385,8 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			if pick < 0 {
 				return unavailable(x.depth, want)
 			}
-			x.path = append(x.path, decision{choices: slices.Clone(choices), pick: pick, variant: want.Variant})
+			replay[x.depth] = choices[pick]
+			x.path = append(x.path, decision{choices: replay[x.depth : x.depth+1], variant: want.Variant})
 		} else if x.depth < len(x.path) {
 			if prev := x.path[x.depth].choices; !slices.Equal(prev, choices) {
 				return fmt.Errorf("replay diverged at step %d: offered %v, previously %v", x.depth+1, choices, prev)
@@ -390,7 +396,14 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		} else if x.depth >= limit {
 			return pathLimit(limit)
 		} else {
-			x.path = append(x.path, decision{choices: slices.Clone(choices)})
+			// Reuse the choice buffer of the previous branch at this depth.
+			if len(x.path) == cap(x.path) {
+				x.path = append(x.path, decision{})
+			} else {
+				x.path = x.path[:x.depth+1]
+			}
+			d := &x.path[x.depth]
+			*d = decision{choices: append(d.choices[:0], choices...)}
 		}
 		d := &x.path[x.depth]
 		c := d.selected()
