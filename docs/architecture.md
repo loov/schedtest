@@ -93,10 +93,12 @@ comparing speed.
 
 ## Interpreted reductions
 
-`schedtest.ReductionPartialOrder` probes up to 16 variants of each operation to
-infer its heap and clock accesses. Operations on the same condition
-share a waiter set. If a step can move heap addresses, the search
-compares both orders directly. Wider choices conflict with everything.
+The optimized serial partial-order search records heap and clock accesses
+as it runs each variant. When a reduction asks the interpreter's `Access`
+callback instead, it probes up to 16 variants per operation and treats
+wider choices as conflicting with everything. Operations on the same
+condition share a waiter set. If a step can move heap addresses, the
+search compares both orders directly.
 
 With `Symmetry` and indexed lanes, a serial search instead moves
 independent lane entry steps up to the first mutex lock. A cached
