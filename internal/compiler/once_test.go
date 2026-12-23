@@ -150,6 +150,7 @@ func TestRejectOnceFunc(t *testing.T) {
 		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc grow(ws []World) []World { return append(ws, World{}) }", "copy of a world whose f runs on the original"},
 		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc build() (w World) { w.bind(); return }", "copy of a world whose f runs on the original"},
 		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc run() { type peeker interface{ peek() int }; type local struct{ World }; var p peeker = &local{}; p.peek() }\nfunc (w World) peek() int { return w.Count }", "copy of a world whose f runs on the original"},
+		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc move(to, from []World) { (copy)(to, from) }", "copy of a world whose f runs on the original"},
 		{pool + "func build() World { w := World{}; w.f = sync.OnceFunc(w.conn); return w }", "copy of a world whose f runs on the original"},
 		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc clone(w *World) *World { c := *w; return &c }", "copy of a world whose f runs on the original"},
 		{pool + "func (w *World) bind() { w.f = sync.OnceFunc(w.conn) }\nfunc all(ws []World) { for _, w := range ws { w.conn() } }", "copy of a world whose f runs on the original"},
