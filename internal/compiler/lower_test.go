@@ -6,6 +6,22 @@ import (
 	"testing"
 )
 
+func TestMissingBody(t *testing.T) {
+	const head = "package demo\nimport \"github.com/loov/schedtest\"\ntype World struct{ Count int }\n"
+	for name, decl := range map[string]string{
+		"actor":    "//schedtest:actor\nfunc Run(a *schedtest.Actor, w *World)",
+		"scenario": "//schedtest:scenario\nfunc Pair(s *schedtest.Scenario)",
+		"method":   "//schedtest:actor\nfunc (w *World) Put()\nvar _ *schedtest.Actor",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := compile("actor.go", []byte(head+decl))
+			if err == nil || !strings.Contains(err.Error(), "actor.go:5:") || !strings.Contains(err.Error(), "function body") {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 // TestFoldedConstants checks that constant expressions reach the generated
 // code as their folded value, so float constants keep Go's exact arithmetic.
 func TestFoldedConstants(t *testing.T) {
