@@ -28,7 +28,7 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed) error 
 	}
 	read := c.guardedRead(t.checked, t.info)
 	for _, state := range t.states {
-		if x := c.guardedRead(state.recv, state.info); x != nil && (read == nil || x.Pos() < read.Pos()) {
+		if x := c.guardedRead(state.recv, t.info); x != nil && (read == nil || x.Pos() < read.Pos()) {
 			read = x
 		}
 	}

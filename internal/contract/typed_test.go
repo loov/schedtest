@@ -126,3 +126,19 @@ func TestTypeOfOtherPackage(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestOldInLockReceiver(t *testing.T) {
+	for _, expr := range []string{
+		"!locks[old(i)].Locked()",
+		"!locks[old(i)].Locked() && !locks[old(i+1)].Held()",
+		"!locks[old(rw.Readers())].Locked()",
+	} {
+		if _, err := rewrite(t, "", decls+"//schedtest:ensures "+expr+"\nfunc test(locks []sync.Mutex, i int, rw *sync.RWMutex){}\n"); err != nil {
+			t.Error(expr, err)
+		}
+	}
+	_, err := rewrite(t, "", decls+"//schedtest:ensures func(i int) bool { return !locks[old(i)].Locked() }(0)\nfunc test(locks []sync.Mutex){}\n")
+	if err == nil || !strings.Contains(err.Error(), "i has no value on entry") {
+		t.Error(err)
+	}
+}
