@@ -360,7 +360,7 @@ func docModule(t *testing.T) string {
 	}
 	_, requires, _ := strings.Cut(string(gomod), "\nrequire")
 	dir := t.TempDir()
-	mod := fmt.Sprintf("module doccheck\n\ngo 1.26.0\n\nrequire github.com/loov/schedtest v0.0.0\n\nreplace github.com/loov/schedtest => %s\n\nrequire%s", root, requires)
+	mod := fmt.Sprintf("module doccheck\n\ngo 1.26.0\n\nrequire github.com/loov/schedtest v0.0.0\n\nreplace github.com/loov/schedtest => %q\n\nrequire%s", root, requires)
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o666); err != nil {
 		t.Fatal(err)
 	}
