@@ -712,3 +712,42 @@ func TestSourceOverlay(t *testing.T) {
 		t.Errorf("generated %v\n%s", err, data)
 	}
 }
+
+// A sibling file can supply an actor without opting in to native rewriting.
+func TestNativeSiblingActor(t *testing.T) {
+	const actor = `package box
+import st "github.com/loov/schedtest"
+var shared Box
+var worker = func(a *st.Actor) { shared.Add(1) }
+`
+	const setup = `package box
+import ("testing"; st "github.com/loov/schedtest")
+//schedtest:native
+func TestX(t *testing.T) {
+ st.Search(t, func(r *st.Run) {
+   r.Go(worker)
+   r.Go(func(a *st.Actor){shared.Add(2)})
+ }, st.Options{})
+}
+`
+	for _, tc := range []struct{ name, code, want string }{
+		{"unmarked", actor, "may run Box.Add"},
+		{"alias", strings.Replace(actor, "var worker =", "var worker = alias\nvar alias =", 1), "may run Box.Add"},
+		{"marked", "//schedtest:native\n" + actor, ""},
+		{"ordinary", strings.Replace(actor, "shared.Add(1)", "", 1), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			edits := map[string][]byte{}
+			_, err := Options{rewritten: edits}.build([]input{{"box.go", []byte(overlayBox)}, {"setup_test.go", []byte(tc.code)}, {"box_test.go", []byte(setup)}}, "")
+			if tc.want != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Fatalf("got %v, want %q", err, tc.want)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			} else if tc.name == "marked" && !strings.Contains(string(edits["setup_test.go"]), ".Enter(") {
+				t.Fatal("missing actor step")
+			}
+		})
+	}
+}

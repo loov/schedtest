@@ -57,12 +57,21 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 			case *ast.GoStmt:
 				// Even an actor literal cannot share its actor's gate with
 				// the goroutine that starts it.
-				sig, _ := s.info.TypeOf(n.Call.Fun).Underlying().(*types.Signature)
-				if sig != nil && takesActor(sig) || actor != nil && reach.nativeMethod(n.Call) != nil {
+				if s.actorFunc(n.Call.Fun) || actor != nil && reach.nativeMethod(n.Call) != nil {
 					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
 				}
 			case *ast.CallExpr:
 				if actor == nil {
+					// A registered function value can come from an unmarked
+					// sibling file. Its literal gets no wrappers there.
+					for _, arg := range n.Args {
+						if _, direct := ast.Unparen(arg).(*ast.FuncLit); !direct && s.actorFunc(arg) {
+							found := reach.held(s.info.TypeOf(arg), nil, anySync, map[ast.Node]bool{})
+							if found.name != "" {
+								s.fail(arg, "this may run "+found.name+" without a step; put the actor in a file with //schedtest:native")
+							}
+						}
+					}
 					break
 				}
 				method := reach.nativeMethod(n)
@@ -128,6 +137,15 @@ func (s *source) actorParam(lit *ast.FuncLit) *types.Var {
 		return nil
 	}
 	return sig.Params().At(0)
+}
+
+func (s *source) actorFunc(x ast.Expr) bool {
+	t := s.info.TypeOf(x)
+	if t == nil {
+		return false
+	}
+	sig, ok := t.Underlying().(*types.Signature)
+	return ok && takesActor(sig)
 }
 
 // takesActor reports whether the only parameter is a *schedtest.Actor.

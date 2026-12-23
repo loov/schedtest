@@ -531,7 +531,7 @@ func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast
 		return found
 	}
 	for _, value := range r.values {
-		if value.into != nil && value.into != v || !sameArity(value.sig, sig) {
+		if value.into != nil && value.into != v || !sameArity(value.sig, sig) || takesActor(sig) && !takesActor(value.sig) {
 			continue
 		}
 		if found = r.search(value.node, "the function at "+r.position(value.node), mask, seen); found.name != "" {
