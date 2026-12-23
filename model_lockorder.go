@@ -134,15 +134,18 @@ func (s *image) lockClassOf(addr int64) (lockClass, int64, *types.Struct) {
 	}
 	obj := s.objects[i]
 	t := obj.elem
-	base := obj.base + (addr-obj.base)/width(t)*width(t)
+	size := width(t)
+	base := obj.base + (addr-obj.base)/size*size
 	for {
 		switch u := t.Underlying().(type) {
 		case *types.Struct:
 			found := false
+			at := base
 			for j := range u.NumFields() {
 				f := u.Field(j)
-				at := base + offset(u, j)
-				if addr < at || addr >= at+width(f.Type()) {
+				end := at + width(f.Type())
+				if addr >= end {
+					at = end
 					continue
 				}
 				if at == addr && (isSpecial(f.Type(), "sync", "Mutex") || isSpecial(f.Type(), "sync", "RWMutex")) {
@@ -178,12 +181,15 @@ func (v *Executor) checkLockOrder(entry int64) {
 	if len(order.before)+len(order.by) == 0 || v.mode != inActor && v.mode != inSetup {
 		return
 	}
+	held := v.ownLocks()
+	if len(held) < 2 {
+		return
+	}
 	addr := max(entry, -entry)
 	class, base, st := v.lockClassOf(addr)
 	if class == (lockClass{}) {
 		return
 	}
-	held := v.ownLocks()
 	for _, h := range held[:len(held)-1] {
 		hclass, hbase, hst := v.lockClassOf(max(h, -h))
 		if site, ok := order.before[[2]lockClass{class, hclass}]; ok {
