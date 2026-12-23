@@ -872,6 +872,9 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		prior, known := x.sleeps[key]
 		if known {
 			child, known = x.revisit(&prior, child)
+			if known {
+				return child, true
+			}
 		}
 		x.sleeps[key] = child
 		return child, known
