@@ -145,7 +145,9 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		case *ast.FuncLit:
 			return false
 		case *ast.RangeStmt:
-			f.run(n.X, yield)
+			if _, ok := f.info.TypeOf(n.X).Underlying().(*types.Chan); !ok {
+				f.run(n.X, yield)
+			}
 		case *ast.GoStmt:
 			call, runs = n.Call, false
 		case *ast.CallExpr:
@@ -183,6 +185,13 @@ func (f *funcs) run(x ast.Expr, yield func(sel *ast.SelectorExpr)) {
 // follow also checks the returned functions when the caller uses the
 // result as a function. Merely storing an unlock must leave the lock held.
 func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr)) {
+	// A channel can also supply a callback through a range variable.
+	if t := f.info.TypeOf(x); t != nil {
+		if c, ok := t.Underlying().(*types.Chan); ok && holdsFunc(c.Elem()) {
+			f.receive(x, result, yield)
+			return
+		}
+	}
 	switch x := ast.Unparen(x).(type) {
 	case *ast.FuncLit:
 		f.unlockCalls(x.Body, yield)
@@ -205,6 +214,10 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 			f.follow(elt, result, yield)
 		}
 	case *ast.UnaryExpr:
+		if x.Op == token.ARROW && holdsFunc(f.info.TypeOf(x)) {
+			f.receive(x.X, result, yield)
+			return
+		}
 		f.follow(x.X, result, yield)
 	case *ast.IndexExpr:
 		f.follow(x.X, result, yield)
@@ -258,6 +271,74 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 			}
 		}
 	}
+}
+
+// receive follows the sends to a local callback channel. An alias or
+// an incoming channel can supply a function we cannot see.
+func (f *funcs) receive(x ast.Expr, result bool, yield func(*ast.SelectorExpr)) {
+	id, _ := ast.Unparen(x).(*ast.Ident)
+	v, _ := f.info.Uses[id].(*types.Var)
+	if v == nil {
+		if f.unknown == nil {
+			f.unknown = x
+		}
+		return
+	}
+	key := callback{v.Pos(), result}
+	if f.followed[key] {
+		return
+	}
+	f.followed[key] = true
+	if !f.localSends(v, func(value ast.Expr) { f.follow(value, result, yield) }) && f.unknown == nil {
+		f.unknown = x
+	}
+}
+
+// localSends accepts a channel made here and only used for sends,
+// receives, range or close. Other uses may pass the channel on.
+func (f *funcs) localSends(v *types.Var, send func(ast.Expr)) bool {
+	if v.Pkg() != f.pkg || v.Parent() == f.pkg.Scope() || len(f.values[v.Pos()]) != 1 {
+		return false
+	}
+	call, ok := ast.Unparen(f.values[v.Pos()][0]).(*ast.CallExpr)
+	if !ok || typeutil.Callee(f.info, call) != types.Universe.Lookup("make") {
+		return false
+	}
+	for _, file := range f.files {
+		if v.Pos() < file.Pos() || v.Pos() >= file.End() {
+			continue
+		}
+		local := true
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+			name, ok := n.(*ast.Ident)
+			if !ok || f.info.Uses[name] != v {
+				return local
+			}
+			switch use := stack[len(stack)-1].(type) {
+			case *ast.SendStmt:
+				if ast.Unparen(use.Chan) == name {
+					send(use.Value)
+					return false
+				}
+			case *ast.RangeStmt:
+				if ast.Unparen(use.X) == name {
+					return false
+				}
+			case *ast.UnaryExpr:
+				if use.Op == token.ARROW {
+					return false
+				}
+			case *ast.CallExpr:
+				if typeutil.Callee(f.info, use) == types.Universe.Lookup("close") {
+					return false
+				}
+			}
+			local = false
+			return false
+		})
+		return local
+	}
+	return false
 }
 
 // dispatch checks each local method that can supply this interface method.
