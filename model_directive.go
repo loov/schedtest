@@ -4,7 +4,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-	"strings"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -39,6 +38,11 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 			}
 		}
 	}
+	call := func(fn *ssa.Function) {
+		if len(fn.Blocks) > 0 {
+			visit(fn.Blocks[:1])
+		}
+	}
 	run = func(code []ssa.Instruction, next []*ssa.BasicBlock) {
 		for _, ins := range code {
 			if load, ok := ins.(*ssa.UnOp); ok && p.loadParks(load) {
@@ -57,18 +61,16 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 					continue // registers an ensures, whose check starts on its own
 				}
 			}
-			// A sync.Locker keeps a *sync.Mutex without a dispatch table.
-			if m := c.Common().Method; m != nil && (m.Name() == "Lock" || m.Name() == "RLock") {
-				locks = true
-			}
 			for _, fn := range p.targets(c.Common()) {
 				switch name := intrinsic(fn); {
 				case name == "sync.Mutex.Lock", name == "sync.RWMutex.Lock", name == "sync.RWMutex.RLock":
 					locks = true
-				case strings.HasPrefix(name, "atomic."), name == "libmodel.yield", name == "sync.Once.Do", strings.Contains(name, ".Try"):
-					parks = true
+				case p.errorModels[name] != nil:
+					call(p.errorModels[name])
 				case name == "":
-					visit(fn.Blocks)
+					call(fn)
+				case intrinsicUses(name)&quiet == 0:
+					parks = true
 				}
 			}
 		}

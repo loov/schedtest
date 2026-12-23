@@ -220,12 +220,13 @@ func compileDirectives(t *testing.T, shared bool, program string) schedtest.Mach
 // the first one lets it.
 const directiveProgram = `package snapshotprogram
 
-import ("context"; "sync"; "sync/atomic")
+import ("context"; "errors"; "fmt"; "slices"; "sync"; "sync/atomic")
 import "github.com/loov/schedtest"
 
 type world struct {
 	mu, busy sync.Mutex
 	rw       sync.RWMutex
+	once     sync.Once
 	cond     *sync.Cond
 	at, go1  atomic.Int32
 	seen     sync.Map
@@ -250,6 +251,24 @@ func try(mu *sync.Mutex) bool { if mu.TryLock() { mu.Unlock(); return true }; re
 func late(w *world) (n int32) { defer func() { n = w.at.Load() }(); return 0 }
 func double(n int32) int32 { return 2 * n }
 func count(w *world) int { return w.n }
+func once(w *world) int { w.once.Do(func() {}); return len(w.hits) }
+
+// Methods that library code calls.
+type fault struct{}
+func (fault) Error() string { return "fault" }
+type textFault struct{ w *world }
+func (f textFault) Error() string { if f.w.at.Load() == 0 { return "zero" }; return "set" }
+type isFault struct{ fault; w *world }
+func (f isFault) Is(error) bool { return f.w.at.Load() != 0 }
+type asFault struct{ fault; w *world }
+func (f asFault) As(any) bool { return f.w.at.Load() != 0 }
+type nextFault struct{ fault; w *world }
+func (f nextFault) Unwrap() error { if f.w.at.Load() == 0 { return nil }; return context.Canceled }
+type nextFaults struct{ fault; w *world }
+func (f nextFaults) Unwrap() []error { if f.w.at.Load() == 0 { return nil }; return []error{context.Canceled} }
+var _ fmt.Stringer
+var _ = slices.Max[[]int]
+func as(err error) bool { var e textFault; return errors.As(err, &e) }
 
 // The two counters of a pair change together under a lock.
 func whole(w *world) bool { w.mu.Lock(); defer w.mu.Unlock(); return w.n == w.k }
@@ -308,7 +327,9 @@ func TestDirectiveStarts(t *testing.T) {
 	type directiveCase struct {
 		act, check, change string
 		shared             bool
+		in                 []string
 	}
+	every := []string{"plain", "assert", "ensures", "snapshot", "requires", "deferred", "old"}
 	var cases []directiveCase
 	for _, tt := range []struct{ act, check, change string }{
 		{"close(w.done)", "w.at.Load() == 0", "<-w.done; " + add},
@@ -326,8 +347,27 @@ func TestDirectiveStarts(t *testing.T) {
 		{"close(w.done)", "len(w.hits) == 0 && w.at.Load() == 0", "<-w.done; " + add},
 		{"close(w.done)", "!present(&w.seen)", "<-w.done; w.seen.Store(1, 1)"},
 		{"close(w.done)", "try(&w.busy)", "<-w.done; w.busy.Lock()"},
+		// The program stops at Do, so others can change what comes next.
+		{"w.once.Do(func() {}); close(w.done)", "once(w) == 0", "<-w.done; w.hits <- 1"},
 	} {
-		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, false})
+		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, false, every})
+	}
+	// Library code calls methods and functions of the program.
+	for _, tt := range []struct{ act, check, change string }{
+		{"close(w.done)", "!errors.Is(isFault{w: w}, context.Canceled)", "<-w.done; " + add},
+		{"close(w.done)", "!errors.Is(errors.Join(errors.New(\"x\"), isFault{w: w}), context.Canceled)", "<-w.done; " + add},
+		{"close(w.done)", "!errors.Is(fmt.Errorf(\"%w\", isFault{w: w}), context.Canceled)", "<-w.done; " + add},
+		{"close(w.done)", "!errors.Is(nextFault{w: w}, context.Canceled)", "<-w.done; " + add},
+		{"close(w.done)", "!errors.Is(nextFaults{w: w}, context.Canceled)", "<-w.done; " + add},
+		{"close(w.done)", "errors.Unwrap(nextFault{w: w}) == nil", "<-w.done; " + add},
+		{"close(w.done)", "!as(asFault{w: w})", "<-w.done; " + add},
+		{"close(w.done)", "textFault{w}.Error() == \"zero\"", "<-w.done; " + add},
+		{"close(w.done)", "fmt.Sprintf(\"%v\", textFault{w}) == \"zero\"", "<-w.done; " + add},
+		{"close(w.done)", "fmt.Sprintln(textFault{w}) == \"zero\\n\"", "<-w.done; " + add},
+		{"close(w.done)", "fmt.Errorf(\"%v\", textFault{w}).Error() == \"zero\"", "<-w.done; " + add},
+		{"close(w.done)", "slices.IndexFunc([]int{1}, func(int) bool { return w.at.Load() == 0 }) == 0", "<-w.done; " + add},
+	} {
+		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, false, every[:3]})
 	}
 	// With SharedMemory a plain variable is no different.
 	for _, tt := range []struct{ act, check, change string }{
@@ -340,10 +380,10 @@ func TestDirectiveStarts(t *testing.T) {
 		{"close(w.done)", "total == 0", "<-w.done; total++"},
 		{"close(w.done)", "w.at.Load() == 0", "<-w.done; " + add},
 	} {
-		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, true})
+		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, true, every})
 	}
 	for _, tt := range cases {
-		for _, first := range []string{"plain", "assert", "snapshot", "requires", "ensures", "deferred", "old"} {
+		for _, first := range tt.in {
 			if first == "deferred" && strings.HasPrefix(tt.act, "w.hits") {
 				continue
 			}
