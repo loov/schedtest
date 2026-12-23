@@ -16,7 +16,7 @@ import (
 )
 
 // intrinsicUse records what a modeled call needs from analysis.
-type intrinsicUse uint16
+type intrinsicUse uint32
 
 const (
 	needsBacking intrinsicUse = 1 << iota
@@ -45,6 +45,10 @@ const (
 	gapBefore
 	gapUnlock
 	gapCount
+	// quiet marks a call that runs no code of the program and before which the
+	// program has no switch point, so that a directive needs none for it. See
+	// directiveParks, which follows those with a copy in errorModels.
+	quiet
 )
 
 // intrinsics lists the library and schedtest calls that Executor.call
@@ -63,34 +67,34 @@ var intrinsics = map[string]intrinsicUse{
 
 	"runtime.Gosched":        invisible,
 	"runtime.Goexit":         invisible,
-	"contract.check":         invisible,
-	"contract.unwinding":     invisible,
-	"contract.begin":         invisible,
-	"contract.end":           invisible,
-	"contract.snapshotBegin": invisible,
-	"contract.snapshotEnd":   invisible,
-	"contract.Held":          needsHolders | invisible,
-	"contract.RHeld":         needsHolders | invisible,
-	"contract.MutexLocked":   invisible | needsTryLocks,
-	"contract.RWMutexLocked": invisible | needsTryLocks,
-	"contract.Readers":       invisible | needsTryLocks,
-	"contract.Count":         invisible | needsSyncState,
-	"contract.Done":          invisible | needsSyncState,
-	"contract.Waiters":       needsWaiters | invisible | needsSyncState,
+	"contract.check":         invisible | quiet,
+	"contract.unwinding":     invisible | quiet,
+	"contract.begin":         invisible | quiet,
+	"contract.end":           invisible | quiet,
+	"contract.snapshotBegin": invisible | quiet,
+	"contract.snapshotEnd":   invisible | quiet,
+	"contract.Held":          needsHolders | invisible | quiet,
+	"contract.RHeld":         needsHolders | invisible | quiet,
+	"contract.MutexLocked":   invisible | needsTryLocks | quiet,
+	"contract.RWMutexLocked": invisible | needsTryLocks | quiet,
+	"contract.Readers":       invisible | needsTryLocks | quiet,
+	"contract.Count":         invisible | needsSyncState | quiet,
+	"contract.Done":          invisible | needsSyncState | quiet,
+	"contract.Waiters":       needsWaiters | invisible | needsSyncState | quiet,
 	"libmodel.yield":         0,
 	"libmodel.condJoin":      0,
 	"libmodel.condPark":      0,
-	"testing.common.Helper":  invisible,
-	"testing.common.Fatal":   invisible,
-	"testing.common.Fatalf":  invisible,
-	"testing.common.Error":   invisible,
-	"testing.common.Errorf":  invisible,
+	"testing.common.Helper":  invisible | quiet,
+	"testing.common.Fatal":   invisible | quiet,
+	"testing.common.Fatalf":  invisible | quiet,
+	"testing.common.Error":   invisible | quiet,
+	"testing.common.Errorf":  invisible | quiet,
 	"schedtest.Actor.Fatal":  invisible,
 	"schedtest.Actor.Fatalf": invisible,
 
 	"sync.Pool.Put":              needsPool | needsBacking | invisible,
 	"sync.Pool.Get":              needsPool | needsBacking | invisible,
-	"schedtest.Scenario.Waiters": needsWaiters,
+	"schedtest.Scenario.Waiters": needsWaiters | quiet,
 	"schedtest.Scenario.Can":     needsProbes,
 
 	"sync.WaitGroup.Go":     needsGuard | gapBefore,
@@ -107,40 +111,40 @@ var intrinsics = map[string]intrinsicUse{
 	"sync.Mutex.TryLock":    needsTryLocks,
 	"sync.Mutex.Lock":       deferrable | invisible,
 	"sync.Mutex.Unlock":     deferrable | gapUnlock,
-	"sync.NewCond":          invisible,
+	"sync.NewCond":          invisible | quiet,
 	"sync.Cond.Wait":        invisible | gapBefore,
 	"sync.Cond.Broadcast":   gapBefore,
 	"sync.Cond.Signal":      0,
 
-	"syscall.Errno.Error":    needsBacking | invisible,
-	"slices.Grow":            needsBacking | invisible,
-	"slices.Contains":        invisible,
-	"strconv.Itoa":           invisible,
-	"strconv.FormatBool":     invisible,
-	"trace.IsEnabled":        needsBacking | invisible,
-	"trace.NewTask":          needsBacking | invisible,
-	"trace.End":              needsBacking | deferrable | invisible,
-	"errors.New":             needsBacking | invisible,
-	"errors.Join":            needsBacking | invisible,
+	"syscall.Errno.Error":    needsBacking | invisible | quiet,
+	"slices.Grow":            needsBacking | invisible | quiet,
+	"slices.Contains":        invisible | quiet,
+	"strconv.Itoa":           invisible | quiet,
+	"strconv.FormatBool":     invisible | quiet,
+	"trace.IsEnabled":        needsBacking | invisible | quiet,
+	"trace.NewTask":          needsBacking | invisible | quiet,
+	"trace.End":              needsBacking | deferrable | invisible | quiet,
+	"errors.New":             needsBacking | invisible | quiet,
+	"errors.Join":            needsBacking | invisible | quiet,
 	"errors.Unwrap":          needsBacking | invisible,
 	"errors.Is":              needsBacking | invisible,
 	"errors.As":              needsBacking | invisible,
-	"libmodel.errorChildren": invisible,
-	"libmodel.assignError":   invisible,
-	"libmodel.sameError":     invisible,
-	"libmodel.hash":          invisible,
-	"libmodel.errorf":        needsBacking | invisible,
+	"libmodel.errorChildren": invisible | quiet,
+	"libmodel.assignError":   invisible | quiet,
+	"libmodel.sameError":     invisible | quiet,
+	"libmodel.hash":          invisible | quiet,
+	"libmodel.errorf":        needsBacking | invisible | quiet,
 	"fmt.Errorf":             needsBacking | invisible,
 	"fmt.Sprintf":            invisible,
-	"fmt.Sprint":             invisible,
+	"fmt.Sprint":             invisible | quiet,
 	"fmt.Sprintln":           invisible,
 
-	"context.Background":        needsBacking | needsGuard | needsContexts | invisible,
-	"context.TODO":              needsBacking | needsGuard | needsContexts | invisible,
-	"context.WithValue":         needsBacking | needsGuard | needsContexts | invisible,
-	"context.WithoutCancel":     needsBacking | needsGuard | needsContexts | invisible,
+	"context.Background":        needsBacking | needsGuard | needsContexts | invisible | quiet,
+	"context.TODO":              needsBacking | needsGuard | needsContexts | invisible | quiet,
+	"context.WithValue":         needsBacking | needsGuard | needsContexts | invisible | quiet,
+	"context.WithoutCancel":     needsBacking | needsGuard | needsContexts | invisible | quiet,
 	"context.AfterFunc":         needsBacking | needsGuard | needsContexts,
-	"context.Cause":             needsBacking | needsGuard | needsContexts | invisible,
+	"context.Cause":             needsBacking | needsGuard | needsContexts | invisible | quiet,
 	"context.WithCancel":        needsBacking | needsGuard | needsContexts | invisible,
 	"context.WithCancelCause":   needsBacking | needsGuard | needsContexts | invisible,
 	"context.WithTimeout":       needsBacking | needsGuard | needsContexts | needsClock,
@@ -156,20 +160,20 @@ var intrinsics = map[string]intrinsicUse{
 	"time.Ticker.Stop":  needsBacking | needsGuard | needsClock | deferrable | gapBefore,
 	"time.Sleep":        needsClock | invisible,
 	"time.AfterFunc":    needsClock,
-	"time.Now":          0,
-	"time.Since":        0,
-	"time.Until":        0,
-	"time.Time.Before":  invisible,
-	"time.Time.After":   invisible,
-	"time.Time.Equal":   invisible,
-	"time.Time.Compare": invisible,
-	"time.Time.Sub":     invisible,
-	"time.Time.Add":     invisible,
+	"time.Now":          quiet,
+	"time.Since":        quiet,
+	"time.Until":        quiet,
+	"time.Time.Before":  invisible | quiet,
+	"time.Time.After":   invisible | quiet,
+	"time.Time.Equal":   invisible | quiet,
+	"time.Time.Compare": invisible | quiet,
+	"time.Time.Sub":     invisible | quiet,
+	"time.Time.Add":     invisible | quiet,
 
-	"time.Duration.Nanoseconds":  invisible,
-	"time.Duration.Microseconds": invisible,
-	"time.Duration.Milliseconds": invisible,
-	"time.Time.IsZero":           invisible,
+	"time.Duration.Nanoseconds":  invisible | quiet,
+	"time.Duration.Microseconds": invisible | quiet,
+	"time.Duration.Milliseconds": invisible | quiet,
+	"time.Time.IsZero":           invisible | quiet,
 	"time.Timer.Reset":           gapBefore,
 	"time.Timer.Stop":            deferrable | gapBefore,
 
@@ -186,7 +190,7 @@ var intrinsics = map[string]intrinsicUse{
 	"schedtest.Scenario.LeadsTo":    registers,
 	"schedtest.History.Begin":       gapBefore,
 	"schedtest.History.End":         0,
-	"schedtest.Actor.Index":         invisible,
+	"schedtest.Actor.Index":         invisible | quiet,
 	"schedtest.Actor.Step":          invisible,
 	"schedtest.Actor.Choose":        invisible,
 	"schedtest.Actor.ChooseNamed":   invisible,
@@ -219,7 +223,7 @@ func operationName(c *ssa.CallCommon) string {
 // families only compute a result.
 func intrinsicUses(name string) intrinsicUse {
 	if strings.HasPrefix(name, "bits.") || stringFunctions[name] != nil {
-		return invisible
+		return invisible | quiet
 	}
 	return intrinsics[name]
 }

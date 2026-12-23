@@ -425,6 +425,9 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		if name == "schedtest.History.Begin" {
 			continue // needs CompileLinear, see TestCallsBackToBack
 		}
+		if use&quiet != 0 && joined[name] == "" {
+			t.Errorf("%s is quiet, but the program lets others run before it", name)
+		}
 		gap := use&(gapBefore|gapUnlock|gapCount) != 0
 		if gap && joined[name] != "" {
 			t.Errorf("%s has both a gap and a reason not to have one", name)
@@ -457,4 +460,33 @@ func TestHashPanic(t *testing.T) {
 		}
 	}()
 	(&Executor{image: &image{program: &program{}}}).hash(-stackBase - 1)
+}
+
+// TestIntrinsicQuiet checks that each call that lets no other actor run before
+// it is quiet or runs methods of the program in a copy that directiveParks
+// follows. A call that is neither counts as one that lets others run, which is
+// right for those that park. A new one needs a line here or the flag.
+func TestIntrinsicQuiet(t *testing.T) {
+	copied := []string{"errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprintln"}
+	stops := []string{
+		"close", "context.cancel", "context.stop", "runtime.Gosched",
+		"runtime.Goexit", "libmodel.yield", "libmodel.condJoin", "libmodel.condPark",
+		"schedtest.Actor.Fatal", "schedtest.Actor.Fatalf", "sync.Pool.Put", "sync.Pool.Get",
+		"schedtest.Scenario.Can", "sync.WaitGroup.Go", "sync.WaitGroup.Add", "sync.WaitGroup.Done",
+		"sync.WaitGroup.Wait", "sync.Once.Do", "sync.RWMutex.RLock", "sync.RWMutex.Lock",
+		"sync.RWMutex.RUnlock", "sync.RWMutex.Unlock", "sync.RWMutex.TryLock", "sync.RWMutex.TryRLock",
+		"sync.Mutex.TryLock", "sync.Mutex.Lock", "sync.Mutex.Unlock", "sync.Cond.Wait",
+		"sync.Cond.Broadcast", "sync.Cond.Signal", "context.AfterFunc", "context.WithCancel",
+		"context.WithCancelCause", "context.WithTimeout", "context.WithTimeoutCause", "context.WithDeadline",
+		"context.WithDeadlineCause", "time.NewTimer", "time.After", "time.NewTicker",
+		"time.Tick", "time.Ticker.Reset", "time.Ticker.Stop", "time.Sleep",
+		"time.AfterFunc", "time.Timer.Reset", "time.Timer.Stop", "schedtest.History.Begin",
+		"schedtest.History.End", "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed",
+	}
+	for name, use := range intrinsics {
+		listed := slices.Contains(copied, name) || slices.Contains(stops, name) || use&registers != 0
+		if listed == (use&quiet != 0) {
+			t.Errorf("%s: mark it quiet if it runs no code of the program and never lets others run, or list it here", name)
+		}
+	}
 }
