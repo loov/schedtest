@@ -924,8 +924,12 @@ func TestOverwriteRefusal(t *testing.T) {
 	if leftover, _ := filepath.Glob(filepath.Join(dir, ".schedgen-*")); len(leftover) != 0 {
 		t.Fatal(leftover)
 	}
-	if info, err := os.Stat(out); err != nil || info.Mode().Perm() != 0644 {
-		t.Fatal(err, info)
+	sample := filepath.Join(dir, "sample")
+	if err := os.WriteFile(sample, nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Stat(sample); err != nil || info.Mode().Perm() != first.Mode().Perm() {
+		t.Fatal(err, info, first)
 	}
 	// Regeneration keeps the mode of the output and replaces the file
 	// behind a symlink rather than the link.
