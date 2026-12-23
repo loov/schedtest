@@ -155,3 +155,14 @@ func TestOldLockBindings(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestLockStateNames(t *testing.T) {
+	_, err := rewrite(t, "", decls+"//schedtest:ensures q.mu.Locked() && q.rw.Readers() == 0 && !schedtest_int && schedtest_bool >= 0\nfunc test(q *queue, schedtest_bool int, schedtest_int bool){}\n")
+	if err != nil {
+		t.Error(err)
+	}
+	_, err = rewrite(t, "", decls+"//schedtest:ensures func(schedtest_bool int) bool { return q.mu.Locked() }(0)\nfunc test(q *queue){}\n")
+	if err != nil {
+		t.Error(err)
+	}
+}

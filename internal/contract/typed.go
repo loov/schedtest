@@ -49,10 +49,10 @@ type lockState struct {
 }
 
 // stateBool and stateInt name the variables that stand in for calls of lock
-// state methods.
+// state methods. The dollar sign keeps source declarations from hiding them.
 const (
-	stateBool = "schedtest_bool"
-	stateInt  = "schedtest_int"
+	stateBool = "$schedtest_bool"
+	stateInt  = "$schedtest_int"
 )
 
 // typed finds the types in src at in. The names in a function literal of src
