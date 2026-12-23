@@ -276,7 +276,9 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 			}
 		}
 	}
-	s.pkg, err = cfg.Check(file.Name.Name, s.fs, s.files, &s.info)
+	// Single-file inputs need not belong to a module. Give them a local
+	// path that cannot be mistaken for an import such as "sync".
+	s.pkg, err = cfg.Check("./"+file.Name.Name, s.fs, s.files, &s.info)
 	if cfg.Error != nil {
 		err = firstErr
 	}
@@ -401,7 +403,10 @@ func (s *source) qualify(pkg *types.Package) string {
 		return ""
 	}
 	name := pkg.Name()
-	for i := 2; s.imports[name] != "" && s.imports[name] != pkg.Path() || s.pkg.Scope().Lookup(name) != nil; i++ {
+	// The generated field descriptions reserve sync.* for standard
+	// synchronization types, including in packages also named sync.
+	for i := 2; name == "sync" && pkg.Path() != "sync" ||
+		s.imports[name] != "" && s.imports[name] != pkg.Path() || s.pkg.Scope().Lookup(name) != nil; i++ {
 		name = fmt.Sprintf("%s%d", pkg.Name(), i)
 	}
 	s.imports[name] = pkg.Path()
@@ -482,7 +487,7 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 			}
 		}
 	}
-	if _, err := cfg.Check(file.Name.Name, s.fs, append(s.files, generated), nil); err != nil {
+	if _, err := cfg.Check(s.pkg.Path(), s.fs, append(s.files, generated), nil); err != nil {
 		return nil, err
 	}
 	return code, nil

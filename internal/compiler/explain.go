@@ -67,12 +67,12 @@ func (s *source) describe(file *ast.File) {
 					onces = s.bindOnces(st)
 				}
 				for f := range st.Fields() {
-					typ := types.Unalias(f.Type()).String()
+					typ := syncType(f.Type())
 					if primitiveType[typ] != "" || typ == "sync.Cond" || typ == "sync.Mutex" || onces[f.Name()].fn != nil {
 						continue
 					}
 					if f.Embedded() || f.Name() == "_" || !sharedType(f.Type()) {
-						fmt.Fprintf(s.report, "%s: %s.%s (%s) needs a value representation for copied search\n", s.fs.Position(f.Pos()), ts.Name.Name, f.Name(), typ)
+						fmt.Fprintf(s.report, "%s: %s.%s (%s) needs a value representation for copied search\n", s.fs.Position(f.Pos()), ts.Name.Name, f.Name(), types.TypeString(types.Unalias(f.Type()), types.RelativeTo(s.pkg)))
 					}
 				}
 			}

@@ -46,7 +46,9 @@ func (p *source) callsTryLock() bool {
 			ast.Inspect(file, func(n ast.Node) bool {
 				if id, ok := n.(*ast.Ident); ok && strings.HasPrefix(id.Name, "Try") {
 					fn, ok := p.info.Uses[id].(*types.Func)
-					found = found || ok && strings.HasPrefix(fn.FullName(), "(*sync.RWMutex).Try")
+					if ok && fn.Signature().Recv() != nil {
+						found = syncType(pointee(fn.Signature().Recv().Type())) == "sync.RWMutex"
+					}
 				}
 				return !found
 			})

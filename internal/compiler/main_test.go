@@ -1007,3 +1007,36 @@ func TestForeignActorWorld(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLocalSync(t *testing.T) {
+	_, err := compile("actor.go", []byte(`package sync
+ import "github.com/loov/schedtest"
+ type Once struct{}
+ func (Once) Do(f func()){ f(); f() }
+ type World struct{ o Once; N int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ a.Step("start"); w.o.Do(func(){ w.N++ }) }
+ `))
+	if err == nil || !strings.Contains(err.Error(), "actor.go:7:") || !strings.Contains(err.Error(), "unsupported call") {
+		t.Error(err)
+	}
+	_, err = (Options{Native: "World"}).compile("native.go", []byte(`package sync
+ type Mutex struct{}
+ func (Mutex) Lock(){}
+ type World struct{ mu Mutex }
+ func (w *World) Run(){ w.mu.Lock() }
+ `))
+	if err == nil || !strings.Contains(err.Error(), "no exported methods") {
+		t.Error(err)
+	}
+	_, err = compile("actor.go", []byte(`package sync
+ import ("github.com/loov/schedtest"; std "sync")
+ type Once = std.Once
+ type World struct{ o Once; N int }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ a.Step("start"); w.o.Do(func(){ w.N++ }) }
+ `))
+	if err != nil {
+		t.Error(err)
+	}
+}

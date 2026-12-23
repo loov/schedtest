@@ -50,7 +50,7 @@ type program struct {
 	*source
 	name, world           string
 	worldObj              *types.TypeName // nil for a generated scenario world
-	member                string // entry label of a group member as an expression of its actor id
+	member                string          // entry label of a group member as an expression of its actor id
 	fields, locals, temps []variable
 	names                 map[types.Object]string
 	active                map[*ast.FuncDecl]bool
@@ -154,7 +154,8 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			// Generated code names the synchronization types directly, so
 			// see through aliases such as type Mutex = sync.Mutex.
 			t := types.Unalias(f.Type())
-			switch t.String() {
+			typ := syncType(t)
+			switch typ {
 			case "sync.Mutex":
 				locks++
 			case "sync.Cond":
@@ -165,9 +166,9 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 					p.fields = append(p.fields, variable{f.Name(), p.onceType(f)})
 					continue
 				}
-				if primitiveType[t.String()] != "" {
+				if primitiveType[typ] != "" {
 					p.extended = true
-					p.fields = append(p.fields, variable{f.Name(), t.String()})
+					p.fields = append(p.fields, variable{f.Name(), typ})
 					continue
 				}
 				if !sharedType(t) {
@@ -462,7 +463,7 @@ func (p *program) syncCall(call *ast.CallExpr) string {
 			method := sel.Sel.Name
 			prefix := "w." + receiver.Sel.Name + "." + method
 			// Match the receiver type too: a user type can have an Unlock method.
-			switch p.typeOf(receiver).String() + "." + method {
+			switch syncType(p.typeOf(receiver)) + "." + method {
 			case "sync.Mutex.Lock", "sync.Cond.Wait", "sync.Cond.Signal":
 				return prefix + "(a)"
 			case "sync.Mutex.Unlock", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock", "sync.Cond.Broadcast":

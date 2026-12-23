@@ -9,6 +9,32 @@ import (
 	"strings"
 )
 
+// syncType returns the field tag for a declaration in sync or
+// sync/atomic. An alias of the declaration has the same tag.
+func syncType(t types.Type) string {
+	named, ok := types.Unalias(t).(*types.Named)
+	if !ok {
+		return ""
+	}
+	obj := named.Obj()
+	pkg := obj.Pkg()
+	if pkg == nil || pkg.Path() != "sync" && pkg.Path() != "sync/atomic" || pkg.Scope().Lookup(obj.Name()) != obj {
+		return ""
+	}
+	if named.TypeArgs().Len() == 0 {
+		return pkg.Path() + "." + obj.Name()
+	}
+	if pkg.Path() == "sync" && obj.Name() == "Counter" {
+		switch types.Unalias(named.TypeArgs().At(0)) {
+		case types.Typ[types.Int64]:
+			return "sync.Counter[int64]"
+		case types.Typ[types.Uint64]:
+			return "sync.Counter[uint64]"
+		}
+	}
+	return ""
+}
+
 var primitiveType = map[string]string{
 	"sync.OnceFunc":        "bool",
 	"sync.RWMutex":         "schedtest.RWLockState",
@@ -36,7 +62,7 @@ func (p *program) primitive(call *ast.CallExpr, lhs []ast.Expr, next int) (int, 
 	if !ok || p.identity(field.X) != "w" {
 		return 0, false
 	}
-	typ := p.typeOf(field).String()
+	typ := syncType(p.typeOf(field))
 	if primitiveType[typ] == "" {
 		return 0, false
 	}
