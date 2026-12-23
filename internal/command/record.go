@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Record identifies the failing test, the schedule that reached it and the
@@ -27,6 +28,25 @@ type Record struct {
 	OldCause                       string `json:",omitempty"`
 }
 
+// JSON strings replace invalid UTF-8. Store those causes as byte slices
+// so that distinct panic values stay distinct on replay.
+type wireRecord struct {
+	Record
+	CauseBytes    []byte `json:",omitempty"`
+	OldCauseBytes []byte `json:",omitempty"`
+}
+
+func (r Record) wire() wireRecord {
+	w := wireRecord{Record: r}
+	if !utf8.ValidString(r.Cause) {
+		w.CauseBytes, w.Cause = []byte(r.Cause), ""
+	}
+	if !utf8.ValidString(r.OldCause) {
+		w.OldCauseBytes, w.OldCause = []byte(r.OldCause), ""
+	}
+	return w
+}
+
 // Report writes r to a new file in dir, so that test binaries of several
 // packages can run at once.
 func (r Record) Report(dir string) error {
@@ -34,7 +54,7 @@ func (r Record) Report(dir string) error {
 	if err != nil {
 		return err
 	}
-	return errors.Join(json.NewEncoder(file).Encode(r), file.Close())
+	return errors.Join(json.NewEncoder(file).Encode(r.wire()), file.Close())
 }
 
 // Reported reads the records that test binaries wrote to dir. If it cannot
@@ -64,14 +84,14 @@ func Reported(dir string) ([]Record, error) {
 // Lost adds r to the error that keeps it from a file. The record would
 // otherwise go with the temporary directory.
 func (r Record) Lost(err error) error {
-	data, _ := json.MarshalIndent(r, "", "  ") // strings always encode
+	data, _ := json.MarshalIndent(r.wire(), "", "  ") // strings always encode
 	return fmt.Errorf("%w\nfailure record:\n%s", err, data)
 }
 
 // Save writes r to a new file at path. If that fails, the error includes the
 // record.
 func (r Record) Save(path string) error {
-	data, err := json.MarshalIndent(r, "", "  ")
+	data, err := json.MarshalIndent(r.wire(), "", "  ")
 	if err != nil {
 		return err
 	}
@@ -101,8 +121,16 @@ func Load(path string) (Record, error) {
 	if err != nil {
 		return r, err
 	}
-	if err := json.Unmarshal(data, &r); err != nil {
+	var w wireRecord
+	if err := json.Unmarshal(data, &w); err != nil {
 		return r, fmt.Errorf("%s: %w", path, err)
+	}
+	r = w.Record
+	if w.CauseBytes != nil {
+		r.Cause = string(w.CauseBytes)
+	}
+	if w.OldCauseBytes != nil {
+		r.OldCause = string(w.OldCauseBytes)
 	}
 	// Older reports recorded the package that originally defined these errors.
 	switch kind, _, _ := strings.Cut(r.Cause, " "); kind {
