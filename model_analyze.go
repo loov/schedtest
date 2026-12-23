@@ -67,6 +67,19 @@ type analysis struct {
 	panicString    int64     // dispatch table of string when recovers
 }
 
+// A configuration key names the setup package by name and other
+// packages by import path. They can coincide, as with a local package
+// called strings that also uses the standard library's strings.
+type configUses map[string]*types.Package
+
+func (used configUses) bind(key string, pkg *types.Package) string {
+	if prev := used[key]; prev != nil && prev != pkg {
+		return fmt.Sprintf("ambiguous configuration key %q for packages %q and %q", key, prev.Path(), pkg.Path())
+	}
+	used[key] = pkg
+	return ""
+}
+
 // analyze follows function operands as well as direct calls to find actors,
 // invariants, timer callbacks and bound methods.
 func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
@@ -80,7 +93,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	a.reject = map[*ssa.Function]string{}
 	a.yields = map[*ssa.Function]bool{}
 	seen := map[*ssa.Function]bool{}
-	used := map[string]bool{}
+	used, globals := configUses{}, configUses{}
 	replace := func(target *ssa.Function) (*ssa.Function, string) {
 		if target.Pkg == nil || len(cfg.Replace) == 0 {
 			return target, ""
@@ -90,7 +103,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		if !ok {
 			return target, ""
 		}
-		used[key] = true
+		if issue := used.bind(key, target.Pkg.Pkg); issue != "" {
+			return nil, issue
+		}
 		impl := root.Pkg.Func(name)
 		if impl == nil || !types.Identical(impl.Signature, sig) {
 			return nil, fmt.Sprintf("replacement %s for %s must have signature %s", name, key, sig)
@@ -243,7 +258,16 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						continue
 					}
 					if global, ok := (*op).(*ssa.Global); ok {
-						if factory, ok := cfg.Pools[configName(root.Pkg.Pkg, global.Pkg.Pkg, global.Name())]; ok && special(global.Type().(*types.Pointer).Elem()) == "sync.Pool" {
+						key := configName(a.root, global.Pkg.Pkg, global.Name())
+						factory, pool := cfg.Pools[key]
+						pool = pool && special(global.Type().(*types.Pointer).Elem()) == "sync.Pool"
+						if pool || slices.Contains(cfg.Sentinels, key) && types.Identical(global.Type().(*types.Pointer).Elem(), errorType) {
+							if issue := globals.bind(key, global.Pkg.Pkg); issue != "" {
+								report(issue)
+								continue
+							}
+						}
+						if pool {
 							if _, registered := a.pools[global]; !registered {
 								var f *ssa.Function
 								if factory != "" {
@@ -294,25 +318,24 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 					if target.Pkg != nil && (len(cfg.Yield) > 0 || len(cfg.Reject) > 0) {
 						key, sig := boundary(root.Pkg.Pkg, target)
-						if slices.Contains(cfg.Reject, key) {
+						reject, yield := slices.Contains(cfg.Reject, key), slices.Contains(cfg.Yield, key)
+						if reject || yield {
 							call, ok := ins.(*ssa.Call)
-							_, replace := cfg.Replace[key]
-							if !ok || call.Call.StaticCallee() != target || replace || slices.Contains(cfg.Yield, key) {
+							direct := ok && call.Call.StaticCallee() == target
+							_, replaced := cfg.Replace[key]
+							switch {
+							case reject && (!direct || replaced || yield):
 								report("reject requires a direct call without a replacement: " + key)
-							} else {
+							case reject:
 								a.reject[target] = key
-							}
-							used[key] = true
-							continue
-						}
-						if slices.Contains(cfg.Yield, key) {
-							call, ok := ins.(*ssa.Call)
-							if !ok || call.Call.StaticCallee() != target || sig.Results().Len() != 0 || cfg.Replace[key] != "" {
+							case !direct || replaced || sig.Results().Len() != 0:
 								report("yield requires a direct call with no results: " + key)
-							} else {
+							default:
 								a.yields[target] = true
 							}
-							used[key] = true
+							if issue := used.bind(key, target.Pkg.Pkg); issue != "" {
+								report(issue)
+							}
 							continue
 						}
 					}
@@ -408,17 +431,17 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		}
 	}
 	for _, key := range cfg.Yield {
-		if !used[key] {
+		if used[key] == nil {
 			issues = append(issues, "unused yield for "+key)
 		}
 	}
 	for _, key := range cfg.Reject {
-		if !used[key] {
+		if used[key] == nil {
 			issues = append(issues, "unused rejection for "+key)
 		}
 	}
 	for key := range cfg.Replace {
-		if !used[key] {
+		if used[key] == nil {
 			issues = append(issues, "unused replacement for "+key)
 		}
 	}

@@ -1,6 +1,7 @@
 package strings
 
 import (
+	std "strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -27,3 +28,47 @@ func TestConfigName(t *testing.T) {
 }
 
 func spin() {}
+
+func lower(string) string { return "replacement" }
+
+type Builder struct{}
+
+func (*Builder) Reset() {}
+
+func TestAmbiguousBoundary(t *testing.T) {
+	both := func(s *schedtest.Scenario) {
+		s.Go("both", func(*schedtest.Actor) {
+			_ = ToLower("A")
+			_ = std.ToLower("B")
+		})
+	}
+	methods := func(s *schedtest.Scenario) {
+		s.Go("both", func(*schedtest.Actor) {
+			var a Builder
+			var b std.Builder
+			a.Reset()
+			b.Reset()
+		})
+	}
+	const name = "strings.ToLower"
+	replace := schedtest.ModelConfig{Replace: map[string]string{name: "lower"}}
+	for _, tt := range []struct {
+		cfg   schedtest.ModelConfig
+		setup func(*schedtest.Scenario)
+	}{
+		{replace, both},
+		{schedtest.ModelConfig{Reject: []string{name}}, both},
+		{schedtest.ModelConfig{Yield: []string{"strings.Builder.Reset"}}, methods},
+	} {
+		if _, err := tt.cfg.Compile(tt.setup); err == nil || !std.Contains(err.Error(), "ambiguous") {
+			t.Errorf("want ambiguous boundary: %v", err)
+		}
+	}
+	replace.Check(t, func(s *schedtest.Scenario) {
+		s.Go("local", func(*schedtest.Actor) {
+			if ToLower("A") != "replacement" || ToLower("B") != "replacement" {
+				panic("missing replacement")
+			}
+		})
+	}, schedtest.Options{})
+}
