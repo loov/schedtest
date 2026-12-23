@@ -167,7 +167,9 @@ func (i instruction) writeAction(b *bytes.Buffer) {
 		if i.stmt != "" {
 			fmt.Fprintln(b, i.stmt)
 		}
-		fmt.Fprintf(b, "f.PC=%d\n", i.next)
+		if !i.panics {
+			fmt.Fprintf(b, "f.PC=%d\n", i.next)
+		}
 	}
 }
 

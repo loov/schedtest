@@ -336,3 +336,49 @@ func TestDuplicateActorNames(t *testing.T) {
 		}
 	}
 }
+
+func TestPanicLiteral(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+import "sync"
+type Box struct{ mu sync.Mutex }
+func (b *Box) Check(){ b.mu.Lock(); b.mu.Unlock(); (panic)("invalid") }
+//schedtest:scenario Fail Box.Check
+`, `package probe
+import ("testing"; "github.com/loov/schedtest")
+func TestPanic(t *testing.T) {
+ m:=newFail()
+ if _, err:=m.Explore(schedtest.Options{}); err==nil { t.Fatal("missing copied panic") }
+ var caught any
+ schedtest.Search(t,func(r *schedtest.Run) {
+  w:=newBoxControlled(r)
+  r.Go(func(a *schedtest.Actor) {
+   defer func(){ caught=recover() }()
+   var f boxCheckFrame
+   f.Run(a,w)
+  })
+ },schedtest.Options{})
+ if caught!="invalid" { t.Fatal(caught) }
+}
+`)
+}
+
+func TestPanicRefusals(t *testing.T) {
+	for _, tt := range []struct{ decl, arg, want string }{
+		{"", "b.N", "expected a string literal"},
+		{"func panic(string) {}", `"shadowed"`, "unsupported call"},
+	} {
+		_, err := compile("actor.go", []byte(`package demo
+ import "sync"
+ type Box struct{ mu sync.Mutex; N int }
+ `+tt.decl+`
+ func (b *Box) Check(){ b.mu.Lock(); b.mu.Unlock(); panic(`+tt.arg+`) }
+ //schedtest:scenario Fail Box.Check
+ `))
+		if err == nil || !strings.Contains(err.Error(), "actor.go:5:") || !strings.Contains(err.Error(), tt.want) {
+			t.Error(err)
+		}
+	}
+}
