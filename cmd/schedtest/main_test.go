@@ -694,8 +694,14 @@ func TestOldFormat(t *testing.T) {
 	module(t, "oldformat", map[string]string{"old_test.go": string(source)})
 	for _, name := range []string{"fatal", "nativedeadlock", "linear", "reference", "progress", "cycle"} {
 		t.Run(name, func(t *testing.T) {
-			if err := run([]string{"replay", filepath.Join(dir, name+".json")}); exitCode(err) != 1 {
+			path := filepath.Join(dir, name+".json")
+			out := name + ".json"
+			if err := run([]string{"replay", "-out", out, path}); exitCode(err) != 1 {
 				t.Fatal("expected reproduced failure", err)
+			}
+			want, got := load(t, path), load(t, out)
+			if got.Package != want.Package || got.Test != want.Test || got.Schedule != want.Schedule || got.Cause == "" {
+				t.Fatalf("replayed %+v for %+v", got, want)
 			}
 		})
 	}
