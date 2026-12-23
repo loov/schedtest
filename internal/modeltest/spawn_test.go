@@ -4,6 +4,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/loov/schedtest"
 )
@@ -39,6 +40,41 @@ func TestGo(t *testing.T) {
 			})
 		}, schedtest.Options{})
 	}
+}
+
+// finishTwice replaces WaitGroup.Done.
+func finishTwice(wg *sync.WaitGroup) { wg.Add(-2) }
+
+// noSleep replaces time.Sleep, which a go statement cannot start.
+func noSleep(time.Duration) {}
+
+// TestReplacedOperation checks that a replacement of a modeled function runs
+// wherever the program calls the function.
+func TestReplacedOperation(t *testing.T) {
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{"sync.WaitGroup.Done": "finishTwice"}}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"call": func(s *schedtest.Scenario) {
+			var wg sync.WaitGroup
+			wg.Add(2)
+			s.Go("", func(*schedtest.Actor) { wg.Done(); wg.Wait() })
+		},
+		"defer": func(s *schedtest.Scenario) {
+			var wg sync.WaitGroup
+			wg.Add(2)
+			s.Go("", func(*schedtest.Actor) { func() { defer wg.Done() }(); wg.Wait() })
+		},
+		"go": func(s *schedtest.Scenario) {
+			var wg sync.WaitGroup
+			wg.Add(2)
+			s.Go("", func(*schedtest.Actor) { go wg.Done(); wg.Wait() })
+		},
+	} {
+		t.Run(name, func(t *testing.T) { cfg.Check(t, setup, schedtest.Options{}) })
+	}
+	cfg.Replace = map[string]string{"time.Sleep": "noSleep"}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) { go time.Sleep(time.Hour) })
+	}, schedtest.Options{})
 }
 
 // TestGoLimit checks that blocked children count toward the concurrent

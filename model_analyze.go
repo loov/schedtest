@@ -322,6 +322,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						report("unsupported function value " + name)
 						continue
 					}
+					if _, ok := ins.(*ssa.Go); ok && name != "sync.WaitGroup.Done" && name != "sync.Mutex.Unlock" {
+						report("unsupported go call " + name + " (use a closure)")
+					}
 					if strings.HasPrefix(name, "atomic.") {
 						continue
 					}
@@ -580,9 +583,6 @@ func unsupported(ins ssa.Instruction) string {
 		c := &i.Call
 		if b, ok := c.Value.(*ssa.Builtin); ok && b.Name() != "close" {
 			return "unsupported instruction " + ins.String()
-		}
-		if name := intrinsic(c.StaticCallee()); name != "" && name != "sync.WaitGroup.Done" && name != "sync.Mutex.Unlock" {
-			return "unsupported go call " + name + " (use a closure)"
 		}
 		return ""
 	case *ssa.Call, *ssa.Defer:

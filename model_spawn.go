@@ -56,8 +56,8 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 		v.spawn(fn, args, 0)
 		return
 	}
-	_, builtin := c.Value.(*ssa.Builtin)
-	if builtin || cancelFunc(c.Value.Type()) || intrinsic(c.StaticCallee()) != "" || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
+	f := v.t.top()
+	if f.ops[f.pc].call != "" || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
 		v.goBuiltin(0)
 		return
 	}
