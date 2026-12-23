@@ -33,11 +33,11 @@ func (r *replay[S]) run(route []Choice) (err error) {
 		// the next step is unavailable, which takes precedence over
 		// Terminal as it does below the limit. A fair cycle may span
 		// several shorter ones, so a progress witness replays in full.
-		if r.opts.MaxSteps > 0 && i == r.opts.MaxSteps && !r.m.hasProgress() {
+		if r.opts.MaxSteps > 0 && i >= r.opts.MaxSteps && !r.due && len(r.m.Responses) == 0 {
 			if len(r.m.offers(r.state)) == 0 {
 				return unavailable(i, c)
 			}
-			return pathLimit(i)
+			return pathLimit(r.opts.MaxSteps)
 		}
 		if err := r.step(c); err != nil {
 			return err
