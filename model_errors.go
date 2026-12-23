@@ -39,6 +39,10 @@ func (v *Executor) isErrno(x int64) bool {
 
 // errorText recovers the stored message or the text of a known sentinel.
 func (v *Executor) errorText(x int64) string {
+	return v.joinText(x, make(map[int64]bool))
+}
+
+func (v *Executor) joinText(x int64, active map[int64]bool) string {
 	switch x {
 	case canceled:
 		return "context canceled"
@@ -52,11 +56,20 @@ func (v *Executor) errorText(x int64) string {
 	if kindOf(x) == wordError {
 		a := errorTag - x
 		if n := v.Load(a + 1); n < 0 {
+			if active[x] {
+				panic(limitation("cycle in joined errors"))
+			}
+			active[x] = true
+			defer delete(active, x)
 			// errors.Join reads the text when asked, as Go does.
 			parts := make([]string, -n)
 			size := int64(-1)
 			for i := range parts {
-				parts[i] = v.errorText(v.Load(a + 2 + int64(i)))
+				child := v.Load(a + 2 + int64(i))
+				if child == 0 {
+					panic(nilDereference)
+				}
+				parts[i] = v.joinText(child, active)
 				size += int64(len(parts[i])) + 1
 				checkText("errors.Join", size)
 			}
@@ -132,8 +145,14 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 	switch {
 	case name == "Error":
 		return v.str(v.errorText(x))
-	case name == "Unwrap" && kindOf(x) == wordError && v.Load(errorTag-x+1) == 1:
-		return v.Load(errorTag - x + 2)
+	case name == "Unwrap" && kindOf(x) == wordError:
+		a := errorTag - x
+		if n := v.Load(a + 1); n == 1 {
+			return v.Load(a + 2)
+		} else if n < 0 {
+			// Join exposes the slice it uses for subsequent matches and Error calls.
+			return v.pack(a+2, -n, -n)
+		}
 	case (name == "Timeout" || name == "Temporary") && timeoutSentinel(x):
 		// Both deadline errors report true for each.
 		return boolWord(true)
@@ -148,20 +167,43 @@ func (v *Executor) errorIs(err, target int64) bool {
 	if err == 0 || target == 0 {
 		return err == target
 	}
-	if v.sameError(err, target) {
-		return true
-	}
-	if kindOf(err) != wordError {
-		return false
-	}
-	a := errorTag - err
-	n := v.Load(a + 1)
-	for i := range max(n, -n) {
-		if v.errorIs(v.Load(a+2+i), target) {
+	return v.walkErrors(err, func(x int64) bool { return v.sameError(x, target) })
+}
+
+// walkErrors visits a built-in error graph in preorder. Join can point to
+// the same subtree more than once. Only these side-effect-free searches
+// can skip a repeated subtree. User methods run in the Go copy instead.
+func (v *Executor) walkErrors(root int64, match func(int64) bool) bool {
+	seen := make(map[int64]bool)
+	var walk func(int64) bool
+	walk = func(err int64) bool {
+		if err == 0 {
+			return false
+		}
+		if match(err) {
 			return true
 		}
+		if kindOf(err) != wordError {
+			return false
+		}
+		if done, ok := seen[err]; ok {
+			if !done {
+				panic(limitation("cycle in joined errors"))
+			}
+			return false
+		}
+		seen[err] = false
+		a := errorTag - err
+		n := v.Load(a + 1)
+		for i := range max(n, -n) {
+			if walk(v.Load(a + 2 + i)) {
+				return true
+			}
+		}
+		seen[err] = true
+		return false
 	}
-	return false
+	return walk(root)
 }
 
 // sameError reports whether errors.Is stops at err: when it equals a
@@ -263,16 +305,10 @@ func (v *Executor) assignError(err, dst int64, t types.Type) bool {
 // As or Unwrap method, which errors.Is, As and Unwrap must call. A
 // syscall.Errno counts as a built-in error.
 func (v *Executor) customError(err int64) bool {
-	switch kindOf(err) {
-	case wordError:
-		a := errorTag - err
-		n := v.Load(a + 1)
-		for i := range max(n, -n) {
-			if v.customError(v.Load(a + 2 + i)) {
-				return true
-			}
+	return v.walkErrors(err, func(err int64) bool {
+		if kindOf(err) != wordBox {
+			return false
 		}
-	case wordBox:
 		if v.isErrno(err) {
 			return false
 		}
@@ -282,8 +318,8 @@ func (v *Executor) customError(err int64) bool {
 				return true
 			}
 		}
-	}
-	return false
+		return false
+	})
 }
 
 // errorChildren returns the errors that a built-in error wraps as a
@@ -308,21 +344,5 @@ func (v *Executor) errorChildren(err int64) int64 {
 // as assigns err or the first error in its tree whose dynamic type is
 // assignable to t.
 func (v *Executor) as(err, dst int64, t types.Type) bool {
-	if err == 0 {
-		return false
-	}
-	if v.assignError(err, dst, t) {
-		return true
-	}
-	if kindOf(err) != wordError {
-		return false
-	}
-	a := errorTag - err
-	n := v.Load(a + 1)
-	for i := range max(n, -n) {
-		if v.as(v.Load(a+2+i), dst, t) {
-			return true
-		}
-	}
-	return false
+	return v.walkErrors(err, func(x int64) bool { return v.assignError(x, dst, t) })
 }
