@@ -20,6 +20,8 @@ func TestNegativeOptions(t *testing.T) {
 		want string
 	}{
 		{Options{MaxRuns: -1}, "MaxRuns"},
+		{Options{MaxSteps: -1}, "MaxSteps"},
+		{Options{Workers: -1}, "Workers"},
 		{Options{ExpectedStates: -1, Reduction: ReductionDynamicOrder}, "ExpectedStates"},
 		{Options{TimeLimit: -time.Second}, "TimeLimit"},
 		{Options{PreemptionBound: new(-1)}, "PreemptionBound"},

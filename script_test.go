@@ -55,6 +55,11 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 	}
 	var script Script
 	script.Run("work")
+	script.MaxSteps = -1
+	if _, err := script.Resolve(m); err == nil || !strings.Contains(err.Error(), "MaxSteps") {
+		t.Fatal(err)
+	}
+	script.MaxSteps = 0
 	if path, err := script.Resolve(m); err == nil || len(path) != 1000 {
 		t.Fatal(len(path), err)
 	}

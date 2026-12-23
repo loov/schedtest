@@ -101,7 +101,7 @@ const defaultMaxSteps = 1000
 // defaults applies the step limit and replay flag when the caller leaves them
 // unset.
 func (o *Options) defaults() {
-	if o.MaxSteps <= 0 {
+	if o.MaxSteps == 0 {
 		o.MaxSteps = defaultMaxSteps
 	}
 	if o.Schedule == "" {

@@ -131,6 +131,9 @@ func (s Script) execute(m Machine[ModelState], check bool) (path []Choice, err e
 	}
 	opts := Options{MaxSteps: s.MaxSteps, WeakFair: s.WeakFair, FairActions: s.FairActions}
 	opts.defaults()
+	if err := opts.validate(); err != nil {
+		return nil, err
+	}
 	if check {
 		if err := m.validateFairness(opts); err != nil {
 			return nil, err

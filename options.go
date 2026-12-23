@@ -126,6 +126,8 @@ func (o Options) validate() error {
 		negative bool
 	}{
 		{"MaxRuns", o.MaxRuns < 0},
+		{"MaxSteps", o.MaxSteps < 0},
+		{"Workers", o.Workers < 0},
 		{"MaxBytes", o.MaxBytes < 0},
 		{"ExpectedStates", o.ExpectedStates < 0},
 		{"TimeLimit", o.TimeLimit < 0},
