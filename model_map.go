@@ -280,7 +280,7 @@ func (v *Executor) next(i *ssa.Next) int64 {
 	for j := v.Load(it + 2); j < int64(len(original)); j++ {
 		v.Store(it+2, j+1)
 		key := original[j]
-		if k, ok := v.find(data, key, i.Type().(*types.Tuple).At(1).Type()); ok {
+		if k, ok := v.find(data, key, i.Iter.(*ssa.Range).X.Type().Underlying().(*types.Map).Key()); ok {
 			return v.pack(1, key, data[k+1])
 		}
 	}

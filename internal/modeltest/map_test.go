@@ -151,3 +151,22 @@ func TestAddressMapKeys(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func sumMapValues[K comparable](m map[K]int) int {
+	sum := 0
+	for _, v := range m {
+		sum += v
+	}
+	return sum
+}
+
+func TestRangeBlankKey(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			if sumMapValues(map[int]int{13: 1, 17: 2}) != 3 || sumMapValues(map[int]int{1: 1, 2: 2}) != 3 ||
+				sumMapValues(map[string]int{"x": 2, "y": 3}) != 5 {
+				panic("range with blank key")
+			}
+		})
+	}, schedtest.Options{})
+}
