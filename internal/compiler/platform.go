@@ -52,11 +52,11 @@ func (s *source) useOperands(n ast.Node) {
 	})
 }
 
-// A package variable can supply a constant length, size, offset or
+// A variable or function result can supply a constant length, size, offset or
 // alignment even when its type has no name.
 func foldedOperand(obj types.Object) bool {
 	switch obj := obj.(type) {
-	case *types.Const, *types.TypeName:
+	case *types.Const, *types.TypeName, *types.Func:
 		return true
 	case *types.Var:
 		return obj.Pkg() != nil && obj.Parent() == obj.Pkg().Scope()
@@ -80,7 +80,7 @@ func (s *source) platform() ([]constraint.Expr, error) {
 		return nil, nil
 	}
 	wide := s.sizes.Sizeof(types.Typ[types.Int]) == 8
-	r := resized{source: s, sizes: types.SizesFor("gc", "386"), packages: map[string]*resizedPackage{}, seen: map[string]bool{}}
+	r := resized{source: s, sizes: types.SizesFor("gc", "386"), packages: map[string]*resizedPackage{}, seen: map[types.Object]bool{}}
 	if !wide {
 		r.sizes = types.SizesFor("gc", "amd64")
 	}
@@ -91,7 +91,7 @@ func (s *source) platform() ([]constraint.Expr, error) {
 	files := slices.DeleteFunc(slices.Clone(s.files), func(f *ast.File) bool { return s.generated[f] })
 	other := r.check(s.pkg.Path(), files, needs, false)
 	for _, obj := range s.foreign {
-		r.visit(obj.Pkg().Path(), obj.Name())
+		r.visit(obj)
 	}
 	if r.err != nil {
 		return nil, r.err
@@ -127,7 +127,7 @@ type resized struct {
 	*source
 	sizes    types.Sizes
 	packages map[string]*resizedPackage
-	seen     map[string]bool // declarations that visit handled
+	seen     map[types.Object]bool // declarations that visit handled
 	parts    []constraint.Expr
 	err      error
 }
@@ -222,6 +222,10 @@ func constantImports(file *ast.File) map[string]bool {
 		})
 	}
 	for _, d := range file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok {
+			collect(fn.Type)
+			continue
+		}
 		d, ok := d.(*ast.GenDecl)
 		if !ok {
 			continue
@@ -235,16 +239,30 @@ func constantImports(file *ast.File) map[string]bool {
 
 // visit adds the constraints of the files that declare an operand
 // and the ones it is made of.
-func (r *resized) visit(path, name string) {
-	pkg := r.packages[path]
-	if pkg == nil || pkg.types == nil || r.seen[path+"."+name] {
+func (r *resized) visit(original types.Object) {
+	pkg := r.packages[original.Pkg().Path()]
+	if pkg == nil || pkg.types == nil {
 		return
 	}
-	r.seen[path+"."+name] = true
-	obj := pkg.types.Scope().Lookup(name)
-	if obj == nil {
+	// The declarations belong to a second type check. Resolve a method
+	// on its own receiver, even if a package function has the same name.
+	scope := pkg.types.Scope()
+	obj := scope.Lookup(original.Name())
+	if fn, ok := original.(*types.Func); ok && fn.Signature().Recv() != nil {
+		recv, ok := types.Unalias(pointee(fn.Signature().Recv().Type())).(*types.Named)
+		if !ok {
+			return
+		}
+		base := scope.Lookup(recv.Obj().Name())
+		if base == nil {
+			return
+		}
+		obj, _, _ = types.LookupFieldOrMethod(base.Type(), true, pkg.types, original.Name())
+	}
+	if obj == nil || r.seen[obj] {
 		return
 	}
+	r.seen[obj] = true
 	for _, file := range pkg.files {
 		decl := declaration(file, obj)
 		if decl == nil {
@@ -258,7 +276,7 @@ func (r *resized) visit(path, name string) {
 		ast.Inspect(decl, func(n ast.Node) bool {
 			if id, ok := n.(*ast.Ident); ok {
 				if obj := pkg.info.Uses[id]; foldedOperand(obj) && obj.Pkg() != nil {
-					r.visit(obj.Pkg().Path(), obj.Name())
+					r.visit(obj)
 				}
 			}
 			return true

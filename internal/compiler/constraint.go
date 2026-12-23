@@ -216,8 +216,8 @@ func (s *source) useLayout(t types.Type) {
 	})
 }
 
-// declaration returns the part of the source that declares a constant or
-// type of the package, or nil for one declared inside a function.
+// declaration returns the part of the source declaring a package object,
+// or nil for one declared inside a function.
 func (s *source) declaration(obj types.Object) ast.Node {
 	for _, file := range s.files {
 		if !s.generated[file] {
@@ -234,6 +234,11 @@ func (s *source) declaration(obj types.Object) ast.Node {
 // expression of another.
 func declaration(file *ast.File, obj types.Object) ast.Node {
 	for _, d := range file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Pos() == obj.Pos() {
+			// A folded expression can use the result type but never
+			// executes the function.
+			return fn.Type
+		}
 		d, ok := d.(*ast.GenDecl)
 		if !ok || obj.Pos() < d.Pos() || d.End() <= obj.Pos() {
 			continue
