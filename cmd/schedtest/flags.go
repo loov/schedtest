@@ -30,7 +30,8 @@ var goTestFlags = func() map[string]bool {
 }()
 
 // testFlag is a flag in the arguments for go test. The name has no dashes
-// and no "test." prefix, which go test accepts too.
+// and no "test." prefix, which go test accepts too. The zero value marks
+// a possible end of the flags at a custom argument.
 type testFlag struct{ name, value string }
 
 // parseTestFlags returns the flags in args, which follow the package. The
@@ -66,6 +67,11 @@ func parseTestFlags(args []string) (flags []testFlag, stray string) {
 			known = false
 		}
 		if !joined {
+			// A custom flag may consume the next flag as a value, or
+			// leave a positional argument that ends flag parsing.
+			if !known && i+1 < len(args) {
+				flags = append(flags, testFlag{})
+			}
 			switch {
 			case known && !takesValue:
 				value = "true"
@@ -172,8 +178,18 @@ func checkFlags(mode string, c config, env map[string]string) error {
 	}
 	last := map[string]string{}
 	for _, f := range given {
+		if f.name == "" {
+			if err := checkOverrides(mode, c, env, last); err != nil {
+				return usageError("%v; use -name=value for custom flags", err)
+			}
+			continue
+		}
 		last[f.name] = f.value
 	}
+	return checkOverrides(mode, c, env, last)
+}
+
+func checkOverrides(mode string, c config, env, last map[string]string) error {
 	for _, r := range refusals {
 		where := "after --"
 		value, ok := last[r.name]

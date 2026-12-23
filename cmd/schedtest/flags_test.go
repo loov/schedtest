@@ -32,3 +32,26 @@ func TestJSONOverride(t *testing.T) {
 		t.Fatal("only go test flags should override GOFLAGS")
 	}
 }
+
+// A custom boolean leaves the following word as the first positional
+// argument, which stops the test binary from seeing later overrides.
+func TestAmbiguousOverrides(t *testing.T) {
+	for _, args := range [][]string{
+		{"-args", "-test.count=0", "-custom", "value", "-test.count=1"},
+		{"-test.list=.", "-custom", "value", "-test.list="},
+		{"-args", "-test.count=0", "-custom", "-test.count=1"},
+	} {
+		if err := checkFlags("explore", config{goTest: args}, nil); exitCode(err) != 2 {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+	for _, args := range [][]string{
+		{"-args", "-test.count=0", "-custom=value", "-test.count=1"},
+		{"-args", "-custom", "value", "-test.count=1"},
+		{"-args", "-test.count=0", "-test.v", "-test.count=1"},
+	} {
+		if err := checkFlags("explore", config{goTest: args}, nil); err != nil {
+			t.Errorf("%q: %v", args, err)
+		}
+	}
+}
