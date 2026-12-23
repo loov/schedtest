@@ -279,3 +279,26 @@ func TestPlanReplayEventually(t *testing.T) {
 		t.Fatal(stats)
 	}
 }
+
+func TestLateConditions(t *testing.T) {
+	yes := func() bool { return true }
+	for name, register := range map[string]func(*Scenario){
+		"invariant":  func(s *Scenario) { s.Invariant(yes) },
+		"eventually": func(s *Scenario) { s.Eventually(yes) },
+		"predicate":  func(s *Scenario) { s.Predicate("yes", yes) },
+		"transition": func(s *Scenario) { Transition(s, yes, func(bool, bool) bool { return true }) },
+	} {
+		_, err := Explore(t, func(s *Scenario) {
+			s.Go("late", func(*Actor) { register(s) })
+		}, Options{})
+		if p, ok := find[*panicFailure](err); !ok || !p.misuse {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	_, err := Explore(t, func(s *Scenario) {
+		s.Eventually(func() bool { s.Invariant(yes); return true })
+	}, Options{})
+	if p, ok := find[*panicFailure](err); !ok || !p.misuse {
+		t.Errorf("initial progress check: %v", err)
+	}
+}

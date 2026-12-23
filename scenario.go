@@ -62,6 +62,7 @@ func (s *Scenario) Group(name string, n int, fn func(*Actor)) {
 // Invariant checks a predicate after every scheduled operation. It is not
 // called on the state that setup leaves, before the first operation.
 func (s *Scenario) Invariant(ok func() bool) {
+	s.requireSetup("Invariant")
 	if ok == nil {
 		panic(misuse("schedtest: nil invariant"))
 	}
@@ -178,6 +179,7 @@ func Explore(t *testing.T, setup func(*Scenario), opts Options) (Stats, error) {
 // Eventually requires the condition to hold initially or after some step
 // on every path. A native cycle requires a complete Run.State fingerprint.
 func (s *Scenario) Eventually(ok func() bool) {
+	s.requireSetup("Eventually")
 	if s.progress != nil || ok == nil {
 		panic(misuse("schedtest: expected one eventual condition"))
 	}
@@ -195,6 +197,7 @@ func (a *Actor) Fatalf(format string, args ...any) { panic(Violation(fmt.Sprintf
 // Return a self-contained value such as an integer or a struct of counters.
 // Both callbacks must be read-only.
 func Transition[T comparable](s *Scenario, observe func() T, valid func(before, after T) bool) {
+	s.requireSetup("Transition")
 	if observe == nil || valid == nil {
 		panic(misuse("schedtest: nil transition callback"))
 	}
