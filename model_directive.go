@@ -151,26 +151,15 @@ func (p *program) memoryParks(ins ssa.Instruction) bool {
 // targets returns the functions of the program and the modeled ones that c can
 // call. Without a static callee, these are all the ones that fit.
 func (p *program) targets(c *ssa.CallCommon) []*ssa.Function {
-	fns := p.callees(c)
-	if c.IsInvoke() {
-		return fns // resolve applied Replace when building the tables.
-	}
-	for i, fn := range fns {
-		fns[i] = p.resolveFunction(fn)
-	}
-	return fns
-}
-
-// callees returns dispatch table entries for invokes and original
-// function values for direct or indirect calls.
-func (p *program) callees(c *ssa.CallCommon) []*ssa.Function {
 	var fns []*ssa.Function
 	if _, ok := c.Value.(*ssa.Builtin); ok {
 		return nil
 	}
 	if fn := c.StaticCallee(); fn != nil {
-		return []*ssa.Function{fn}
+		return []*ssa.Function{p.resolveFunction(fn)}
 	}
+	// Both the dispatch tables and the list of reachable functions
+	// already contain replacements chosen during analysis.
 	if c.IsInvoke() {
 		iface := c.Value.Type().Underlying().(*types.Interface)
 		for _, d := range p.tables {

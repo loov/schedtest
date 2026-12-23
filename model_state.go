@@ -706,7 +706,7 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 	p := s.program
 	if haveBlocks.Load() && !p.interpret && !p.reference {
 		for _, fn := range a.functions {
-			p.function(fn)
+			p.compiledFunction(fn)
 		}
 	}
 	m := newModelMachine(len(s.actors))
