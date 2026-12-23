@@ -37,10 +37,12 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if err := checkRun(mode, target, c, env); err != nil {
 		return err
 	}
-	if path := env["overlay"]; path != "" {
-		// go test takes it from GOFLAGS. As a flag it also reaches the
-		// interpreter, which runs in the directory of the package.
-		c.goTest = append([]string{"-overlay=" + path}, c.goTest...)
+	// The interpreter runs in the package directory. Pass GOFLAGS
+	// paths through buildFlags before following explicit overrides.
+	for _, name := range []string{"overlay", "modfile", "pkgdir"} {
+		if path := env[name]; path != "" {
+			c.goTest = append([]string{"-" + name + "=" + path}, c.goTest...)
+		}
 	}
 	dir, err := os.MkdirTemp("", "schedtest-*")
 	if err != nil {
