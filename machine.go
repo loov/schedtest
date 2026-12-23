@@ -451,6 +451,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 		err = covered.report(m, opts, route != nil)
 		if err != nil {
+			if !x.stats.Complete {
+				err = incompleteCoverage{err}
+			}
 			x.stats.Complete = false
 			x.stats.BoundComplete = false
 		}

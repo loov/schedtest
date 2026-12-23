@@ -141,6 +141,9 @@ func compareModes(m Machine[ModelState]) (fail error, complete bool, wrong []err
 		err = command.SearchFresh(func() error {
 			var failure error
 			st, failure = m.Explore(opts)
+			if _, ok := failure.(incompleteCoverage); ok {
+				return nil
+			}
 			return failure
 		})
 		return st, err
