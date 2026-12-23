@@ -184,16 +184,26 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 				dst = a
 			}
 		}
-		values := make([]int64, m*size)
-		for i := range values {
-			if text != "" {
-				values[i] = int64(text[i])
-			} else {
-				values[i] = v.Load(src + int64(i))
+		to, words := dst+start*size, m*size
+		switch {
+		case text != "":
+			for i := range words {
+				v.Store(to+i, int64(text[i]))
 			}
-		}
-		for i, item := range values {
-			v.Store(dst+start*size+int64(i), item)
+		case (to+words <= src || src+words <= to) && len(v.scratchWords) == 0:
+			for i := range words {
+				v.Store(to+i, v.Load(src+i))
+			}
+		default:
+			// Read first for overlapping ranges and so a failed Scratch
+			// read cannot leave a partial copy.
+			values := make([]int64, words)
+			for i := range words {
+				values[i] = v.Load(src + i)
+			}
+			for i := range words {
+				v.Store(to+i, values[i])
+			}
 		}
 		if name == "copy" {
 			return m

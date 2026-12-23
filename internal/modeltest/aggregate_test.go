@@ -45,3 +45,34 @@ func TestWideSliceElement(t *testing.T) {
 		schedtest.ModelConfig{Mode: mode}.Check(t, setup, schedtest.Options{})
 	}
 }
+
+// TestSliceCopyOverlap covers both copy directions, appended aliases
+// and disjoint slices holding multiword values.
+func TestSliceCopyOverlap(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare, SharedMemory: true}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("copy", func(a *schedtest.Actor) {
+			type pair struct{ a, b int }
+			p := []pair{{1, 2}, {3, 4}, {5, 6}, {7, 8}}
+			alias := p[:]
+			copy(p[1:], alias)
+			a.Step("shift")
+			if p[3].b != 6 || p[2].a != 3 {
+				panic("shift right")
+			}
+			copy(p, p[1:])
+			p = append(p[:1], alias[:3]...)
+			if p[0].a != 1 || p[2].b != 4 || p[3].a != 5 {
+				panic("alias")
+			}
+			q := append([]pair(nil), p...)
+			p[1].a = 9
+			if q[1].a != 1 || copy(p, q) != 4 || p[1].a != 1 {
+				panic("copy")
+			}
+			b := make([]byte, 3)
+			if copy(b, "abcd") != 3 || string(append(b, "de"...)) != "abcde" {
+				panic("text")
+			}
+		})
+	}, schedtest.Options{})
+}
