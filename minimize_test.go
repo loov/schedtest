@@ -30,13 +30,15 @@ func TestMinimizeDropsUnusedSteps(t *testing.T) {
 	t.Cleanup(func() { command.Current = previous })
 	command.Current = command.Request{Reports: t.TempDir(), Minimize: true}
 	m := twoWriters()
-	m.Site = func([2]int, int) string { return "" }
+
 	m.Check = func(s [2]int) error {
 		if s[0] == 2 {
 			return Violation("bad")
 		}
 		return nil
 	}
+	withSite := m
+	withSite.Site = func([2]int, int) string { return "" }
 	native := func(o Options) (Stats, error) {
 		return Explore(t, func(s *Scenario) {
 			s.Go("a", func(a *Actor) {
@@ -46,7 +48,7 @@ func TestMinimizeDropsUnusedSteps(t *testing.T) {
 			s.Go("b", func(a *Actor) { a.Step("x") })
 		}, o)
 	}
-	for name, explore := range map[string]func(Options) (Stats, error){"value": m.Explore, "native": native} {
+	for name, explore := range map[string]func(Options) (Stats, error){"value": m.Explore, "withSite": withSite.Explore, "native": native} {
 		for _, schedule := range []string{"0,0,1,1", "0,1,0,1"} {
 			_, err := explore(Options{Schedule: schedule})
 			f, ok := errors.AsType[*Failure](err)
