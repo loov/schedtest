@@ -900,6 +900,11 @@ func (v *Executor) recover() int64 {
 	for n >= 0 && wrapper(v.t.frames[n].fn) {
 		n--
 	}
+	// A contract can recover a panic of its own, but cannot stop one
+	// that the program was already unwinding when the check began.
+	if v.mode == inContract && n < v.contractDepth {
+		return 0
+	}
 	if n < 0 || !v.t.frames[n].unwind.panics() {
 		return 0
 	}
