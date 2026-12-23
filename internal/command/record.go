@@ -26,6 +26,7 @@ import (
 type Record struct {
 	Version                        int `json:",omitempty"` // zero for unversioned files that may use OldCause
 	Package, Test, Schedule, Cause string
+	Benchmark                      bool   `json:",omitempty"`
 	OldCause                       string `json:",omitempty"`
 	Requested                      string `json:",omitempty"` // schedule before minimization, only in reports
 }
@@ -143,6 +144,8 @@ func Load(path string) (Record, error) {
 	if r.Version != 0 {
 		return r, nil
 	}
+	// Earlier records identified benchmarks only by their Go test name.
+	r.Benchmark = strings.HasPrefix(r.Test, "Benchmark")
 	// Older reports recorded the package that originally defined these errors.
 	switch kind, _, _ := strings.Cut(r.Cause, " "); kind {
 	case "scheduler.Violation", "scheduler.Deadlock", "scheduler.Fault":

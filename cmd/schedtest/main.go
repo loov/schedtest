@@ -87,9 +87,9 @@ func exitCode(err error) int {
 // config holds the flags of one command. Each command registers only the
 // flags it uses, so the others fail to parse instead of being ignored.
 type config struct {
-	filter, out, cpu, native string
-	compiled, overlay, tests bool
-	goTest                   []string
+	filter, bench, out, cpu, native string
+	compiled, overlay, tests        bool
+	goTest                          []string
 }
 
 // run dispatches the selected command using a package pattern or saved failure
@@ -198,6 +198,9 @@ func run(args []string) error {
 			names[i] = "^" + regexp.QuoteMeta(n) + "$"
 		}
 		c.filter = strings.Join(names, "/")
+		if replay.Benchmark {
+			c.bench, c.filter = c.filter, "^$"
+		}
 		return runTests(mode, replay.Package, c, &replay)
 	}
 	return runTests(mode, cmp.Or(target, "."), c, nil)
