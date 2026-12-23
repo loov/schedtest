@@ -52,17 +52,14 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 			if !ok {
 				continue
 			}
-			if ins.Parent() == begin.Parent() {
-				switch intrinsic(c.Common().StaticCallee()) {
-				case "contract.check", "contract.end", "contract.snapshotEnd":
-					return
-				}
-				if _, ok := ins.(*ssa.Defer); ok {
-					continue // registers an ensures, whose check starts on its own
-				}
-			}
 			for _, fn := range p.targets(c.Common()) {
 				switch name := intrinsic(fn); {
+				case name == "contract.check", name == "contract.end", name == "contract.snapshotEnd":
+					return
+				case name == "contract.begin", name == "contract.snapshotBegin":
+					// A contract leaves out the ones in what it calls.
+					run(afterDirective(c))
+					return
 				case name == "sync.Mutex.Lock", name == "sync.RWMutex.Lock", name == "sync.RWMutex.RLock":
 					locks = true
 				case p.errorModels[name] != nil:
@@ -78,6 +75,28 @@ func (p *program) directiveParks(begin ssa.CallInstruction) bool {
 	}
 	run(first, block.Succs)
 	return parks && !locks
+}
+
+// afterDirective returns the code that runs when begin is in the code of
+// another contract: the rest of a block and the blocks after it.
+func afterDirective(begin ssa.CallInstruction) ([]ssa.Instruction, []*ssa.BasicBlock) {
+	if intrinsic(begin.Common().StaticCallee()) == "contract.begin" {
+		block := begin.Block()
+		branch, ok := block.Instrs[len(block.Instrs)-1].(*ssa.If)
+		if !ok || branch.Cond != begin.Value() {
+			panic(limitation("internal error: contract without a branch"))
+		}
+		return nil, block.Succs[1:]
+	}
+	n := begin.Common().Args[0].(*ssa.Const).Int64()
+	for _, block := range begin.Parent().Blocks {
+		for i, ins := range block.Instrs {
+			if c, ok := ins.(*ssa.Call); ok && intrinsic(c.Call.StaticCallee()) == "contract.snapshotEnd" && c.Call.Args[0].(*ssa.Const).Int64() == n {
+				return block.Instrs[i+1:], block.Succs
+			}
+		}
+	}
+	panic(limitation("internal error: snapshot without an end"))
 }
 
 // loadParks reports whether the program may stop before load, as memoryGate
