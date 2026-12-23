@@ -152,10 +152,12 @@ func (s *source) fail(n ast.Node, msg string) {
 	panic(diagnostic(fmt.Sprintf("%v: %s", s.fs.Position(n.Pos()), msg)))
 }
 
-// defined fails at the first undefined name inside a declaration that is
-// about to be lowered. Generated names stay undefined until the final
-// check, but code that is lowered cannot refer to them.
-func (s *source) defined(decl ast.Node) {
+// defined checks that a function to be lowered has a body with no
+// undefined names. Generated names stay undefined until the final check.
+func (s *source) defined(decl *ast.FuncDecl) {
+	if decl.Body == nil {
+		s.fail(decl, "expected a function body")
+	}
 	for _, e := range s.undefined {
 		if decl.Pos() <= e.Pos && e.Pos < decl.End() {
 			panic(diagnostic(e.Error()))
