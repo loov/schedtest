@@ -270,6 +270,32 @@ var _ fmt.Stringer
 var _ = slices.Max[[]int]
 func as(err error) bool { var e textFault; return errors.As(err, &e) }
 
+// Contracts in what a directive calls do not run.
+func size(w *world) int { w.mu.Lock(); defer w.mu.Unlock(); return len(w.hits) }
+func innerAssert(w *world) int32 {
+	//schedtest:assert size(w) >= 0
+	return w.at.Load()
+}
+func innerSnapshot(w *world) int32 {
+	//schedtest:snapshot n = size(w)
+	x := w.at.Load()
+	//schedtest:assert n >= 0
+	return x
+}
+//schedtest:requires size(w) >= 0
+//schedtest:ensures size(w) >= old(size(w))
+func innerCall(w *world) int32 { return w.at.Load() }
+func innerQuiet(w *world) int {
+	//schedtest:snapshot n = w.at.Load()
+	//schedtest:assert w.at.Load() >= 0 && n >= 0
+	return len(w.hits)
+}
+func again(w *world, n int) int32 {
+	if n == 0 { return 0 }
+	//schedtest:assert again(w, 0) == 0 && size(w) >= 0
+	return again(w, n-1) + w.at.Load()
+}
+
 // The two counters of a pair change together under a lock.
 func whole(w *world) bool { w.mu.Lock(); defer w.mu.Unlock(); return w.n == w.k }
 func wholeRead(w *world) bool { w.rw.RLock(); defer w.rw.RUnlock(); return w.n == w.k }
@@ -366,6 +392,11 @@ func TestDirectiveStarts(t *testing.T) {
 		{"close(w.done)", "fmt.Sprintln(textFault{w}) == \"zero\\n\"", "<-w.done; " + add},
 		{"close(w.done)", "fmt.Errorf(\"%v\", textFault{w}).Error() == \"zero\"", "<-w.done; " + add},
 		{"close(w.done)", "slices.IndexFunc([]int{1}, func(int) bool { return w.at.Load() == 0 }) == 0", "<-w.done; " + add},
+		// The locks of a contract inside do not count.
+		{"close(w.done)", "innerAssert(w) == 0", "<-w.done; " + add},
+		{"close(w.done)", "innerSnapshot(w) == 0", "<-w.done; " + add},
+		{"close(w.done)", "innerCall(w) == 0", "<-w.done; " + add},
+		{"close(w.done)", "again(w, 2) == 0", "<-w.done; " + add},
 	} {
 		cases = append(cases, directiveCase{tt.act, tt.check, tt.change, false, every[:3]})
 	}
@@ -417,6 +448,7 @@ func TestDirectiveStays(t *testing.T) {
 		{"close(w.done)", "w.ctx.Err() == nil", "<-w.done; w.cancel()", false},
 		{"close(w.done)", "!w.busy.Locked()", "<-w.done; w.busy.Lock()", false},
 		{"close(w.done)", "limit == 9", later, true}, // nothing writes it
+		{"close(w.done)", "innerQuiet(w) == 0", later, false},
 		{"close(w.done)", "func(a [2]int, i int) bool { return a[i] == 0 }([2]int{}, 1)", later, true},
 		{"close(w.done)", "func(f func(int32) int32) bool { return f(1) == 2 }(double)", later, false},
 		{"close(w.done)", "func(l loader) bool { return len(w.hits) == 0 }(fixed(1))", later, false},
