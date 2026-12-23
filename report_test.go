@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -544,5 +545,19 @@ func TestParallelMinimizeReplay(t *testing.T) {
 	<-done
 	if err != nil || !st.Replayed {
 		t.Fatal(st, err)
+	}
+}
+
+func TestSparseArrayChanges(t *testing.T) {
+	var a, z struct{ Rows [512][2]int }
+	z.Rows[507][1] = 1
+	before, after := reflect.ValueOf(a), reflect.ValueOf(z)
+	var e Event
+	n := testing.AllocsPerRun(5, func() {
+		e.Changes = e.Changes[:0]
+		changes(&e, "", before, after)
+	})
+	if len(e.Changes) != 1 || e.Changes[0].Field != "Rows[507][1]" || n >= 512 {
+		t.Fatalf("%.0f allocations for %+v", n, e.Changes)
 	}
 }

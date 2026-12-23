@@ -212,21 +212,31 @@ func (m Machine[Snapshot]) recording(f *Failure) Machine[Snapshot] {
 
 // changes walks unequal snapshot fields to record changes at a single step.
 func changes(b *Event, name string, a, z reflect.Value) {
-	if a.Equal(z) {
-		return
+	if !a.Equal(z) {
+		changedFields(b, name, a, z)
 	}
+}
+
+// changedFields descends only into children whose paths we must print.
+func changedFields(b *Event, name string, a, z reflect.Value) {
 	switch a.Kind() {
 	case reflect.Struct:
 		for i := range a.NumField() {
+			x, y := a.Field(i), z.Field(i)
+			if x.Equal(y) {
+				continue
+			}
 			field := a.Type().Field(i).Name
 			if name != "" {
 				field = name + "." + field
 			}
-			changes(b, field, a.Field(i), z.Field(i))
+			changedFields(b, field, x, y)
 		}
 	case reflect.Array:
 		for i := range a.Len() {
-			changes(b, fmt.Sprintf("%s[%d]", name, i), a.Index(i), z.Index(i))
+			if x, y := a.Index(i), z.Index(i); !x.Equal(y) {
+				changedFields(b, fmt.Sprintf("%s[%d]", name, i), x, y)
+			}
 		}
 	default:
 		if name == "" {
