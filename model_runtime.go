@@ -233,6 +233,33 @@ func (v *Executor) dynamicTypeName(x int64) string {
 	return typeName(v.dynamicType(x))
 }
 
+// assertionPackage mirrors the runtime's package path on a concrete
+// type descriptor. An unnamed composite has no package just because its
+// element has one. Pointers with methods and structs with unexported
+// fields carry package information of their own.
+func assertionPackage(t types.Type) string {
+	var pkg *types.Package
+	switch t := types.Unalias(t).(type) {
+	case *types.Named:
+		pkg = t.Obj().Pkg()
+	case *types.Pointer:
+		if types.NewMethodSet(t).Len() != 0 {
+			return assertionPackage(t.Elem())
+		}
+	case *types.Struct:
+		for f := range t.Fields() {
+			if !f.Exported() {
+				pkg = f.Pkg()
+				break
+			}
+		}
+	}
+	if pkg == nil {
+		return ""
+	}
+	return pkg.Path()
+}
+
 // assertionError formats a failed type assertion of x, with static
 // interface type from, to the type to as Go does.
 func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runtimeError {
@@ -254,7 +281,7 @@ func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runti
 	}
 	text := "interface conversion: " + typeName(from) + " is " + concrete + ", not " + asserted
 	if concrete == asserted {
-		if writeType(typ, (*types.Package).Path) != writeType(to, (*types.Package).Path) {
+		if assertionPackage(typ) != assertionPackage(to) {
 			text += " (types from different packages)"
 		} else {
 			text += " (types from different scopes)"
