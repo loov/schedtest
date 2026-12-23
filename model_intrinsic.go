@@ -189,8 +189,8 @@ func init() {
 		"sync.Mutex.Unlock":     {run: effect(func(v *Executor, a words) { v.unlock(a[0]) }), use: spawnable | deferrable | invisible | gapUnlock},
 		"sync.NewCond":          {run: (*Executor).newCond, use: invisible | quiet},
 		"sync.Cond.Wait":        {run: (*Executor).waitCond, use: invisible | gapBefore},
-		"sync.Cond.Broadcast":   {run: effect(func(v *Executor, a words) { v.condition(broadcast, a[0]) }), use: gapBefore},
-		"sync.Cond.Signal":      {run: blocking(func(v *Executor, a words) bool { return v.condition(signal, a[0]) })},
+		"sync.Cond.Broadcast":   {run: blocking(func(v *Executor, a words) bool { return v.notify(a[0], false) }), use: gapBefore},
+		"sync.Cond.Signal":      {run: blocking(func(v *Executor, a words) bool { return v.notify(a[0], true) })},
 
 		"syscall.Errno.Error": {run: compute(func(v *Executor, a words) int64 { return v.str(syscall.Errno(a[0]).Error()) }), use: needsBacking | invisible | quiet},
 
