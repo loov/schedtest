@@ -413,6 +413,9 @@ func (a *Actor) finished() bool {
 // count while the actors are idle because another step can change which
 // variants are ready.
 func (a *Actor) Await(label string, count func() int) int {
+	if count == nil {
+		panic(misuse("schedtest: nil Await callback"))
+	}
 	return a.park(offer{label: label, poll: count, site: callerSite(1)})
 }
 
