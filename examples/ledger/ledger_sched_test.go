@@ -54,10 +54,14 @@ func TestLedger(t *testing.T) {
 		return nil
 	}
 	full := m.Test(t, schedtest.Options{Verify: true})
+	if reached != [3]bool{true, true, true} {
+		t.Fatal("search", reached)
+	}
+	reached = [3]bool{}
 	if st := m.Replay(t, schedtest.Options{Exact: true}); st.States != full.States || !st.Complete {
 		t.Fatal(st, full)
 	}
 	if reached != [3]bool{true, true, true} {
-		t.Fatal(reached)
+		t.Fatal("replay", reached)
 	}
 }
