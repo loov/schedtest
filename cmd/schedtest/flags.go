@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/loov/schedtest/internal/command"
 	"github.com/loov/schedtest/internal/gosource"
 )
 
@@ -14,16 +16,14 @@ import (
 // needs one, which can be the next argument. TestGoTestFlags compares it
 // with the go command.
 var goTestFlags = func() map[string]bool {
-	flags := map[string]bool{}
-	for _, name := range strings.Fields(`a artifacts asan benchmem buildvcs c cover debug-vetconfig debug-vethermetic
-		debug-vetprofile failfast fullpath json linkshared modcacherw msan n race short trimpath v work x`) {
+	flags := maps.Clone(command.TestFlags)
+	for _, name := range strings.Fields(`a asan buildvcs c cover debug-vetconfig debug-vethermetic
+ debug-vetprofile json linkshared modcacherw msan n race trimpath work x`) {
 		flags[name] = false
 	}
-	for _, name := range strings.Fields(`C asmflags bench benchtime blockprofile blockprofilerate buildmode compiler
-		count covermode coverpkg coverprofile cpu cpuprofile debug-actiongraph debug-runtime-trace debug-trace exec
-		fuzz fuzzminimizetime fuzztime gccgoflags gcflags installsuffix ldflags list memprofile memprofilerate mod
-		modfile mutexprofile mutexprofilefraction o outputdir overlay p parallel pgo pkgdir run shuffle skip tags
-		timeout toolexec trace vet`) {
+	for _, name := range strings.Fields(`C asmflags buildmode compiler covermode coverpkg debug-actiongraph
+ debug-runtime-trace debug-trace exec gccgoflags gcflags installsuffix ldflags mod modfile o overlay
+ p pgo pkgdir tags toolexec vet`) {
 		flags[name] = true
 	}
 	return flags
@@ -57,7 +57,11 @@ func parseTestFlags(args []string) (flags []testFlag, stray string) {
 		}
 		short := strings.TrimPrefix(name, "test.")
 		takesValue, known := goTestFlags[short]
-		known = known && (!binary || short != name)
+		if short != name {
+			takesValue, known = command.TestFlags[short]
+		} else if binary {
+			known = false
+		}
 		if !joined {
 			switch {
 			case known && !takesValue:
