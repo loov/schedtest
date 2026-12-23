@@ -132,8 +132,8 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		}
 		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
 			if typed, ok := payload.(typedPanic); ok {
-				// Native errors also carry their original value. The
-				// normalized payload keeps only the error text.
+				// Use the original value for typed errors. Distinct
+				// values of one type can have the same Error text.
 				value := p.payload
 				if p.value != nil {
 					value = p.value
@@ -179,8 +179,12 @@ func sameOutcome(want, got error) bool {
 // process before a native actor could report it.
 type fatalUnlock string
 
-// An error panic and a string panic can print alike.
-type errorPayload string
+// A custom error and a built-in error can print alike, as can an
+// errors.New value and a wrapper around it.
+type errorPayload struct {
+	typ  reflect.Type
+	text string
+}
 
 func nativePayload(value any, text string) any {
 	switch value.(type) {
@@ -189,7 +193,7 @@ func nativePayload(value any, text string) any {
 	case runtime.Error:
 		return runtimeError(text)
 	case error:
-		return errorPayload(text)
+		return errorPayload{reflect.TypeOf(value), text}
 	}
 	return value
 }
@@ -297,7 +301,7 @@ func (v *Executor) projectPanic(x int64) {
 		return
 	}
 	if kindOf(x) != wordBox && v.builtinError(x) {
-		*v.projectedPanic = errorPayload(v.errorText(x))
+		*v.projectedPanic = errorPayload{v.builtinErrorType(x), v.errorText(x)}
 		return
 	}
 	if kindOf(x) != wordBox {

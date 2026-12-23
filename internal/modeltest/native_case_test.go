@@ -1,7 +1,9 @@
 package modeltest
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -333,6 +335,57 @@ func TestNativePhantomPanic(t *testing.T) {
 		replay, err := m.ReplayNative(t, failure)
 		if err != nil || !replay.Reproduced {
 			t.Fatalf("case %d: %+v, %v", i, replay, err)
+		}
+	}
+}
+
+func plainFailure()    { panic(errors.New("failure")) }
+func wrappedFailure()  { panic(fmt.Errorf("%w", errors.New("failure"))) }
+func joinedFailure()   { panic(errors.Join(errors.New("failure"))) }
+func deadlineFailure() { panic(context.DeadlineExceeded) }
+func deadlineMessage() { panic(errors.New("context deadline exceeded")) }
+
+func TestNativeBuiltinErrorPanic(t *testing.T) {
+	for i, change := range [][2]string{
+		{"codeOne", "plainFailure"},
+		{"plainFailure", "codeOne"},
+		{"wrappedFailure", "plainFailure"},
+		{"plainFailure", "wrappedFailure"},
+		{"joinedFailure", "wrappedFailure"},
+		{"deadlineFailure", "deadlineMessage"},
+		{}, {}, {}, {}, {},
+	} {
+		cfg := schedtest.ModelConfig{}
+		if change[0] != "" {
+			cfg.Replace = map[string]string{"modeltest." + change[0]: change[1]}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("actor", func(*schedtest.Actor) {
+				switch i {
+				case 0:
+					codeOne()
+				case 1, 3:
+					plainFailure()
+				case 2, 6:
+					wrappedFailure()
+				case 4, 7:
+					defer joinedFailure()
+				case 5, 8:
+					deadlineFailure()
+				case 9:
+					panic(os.ErrDeadlineExceeded)
+				case 10:
+					panic(context.Canceled)
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		replay, err := m.ReplayNative(t, failure)
+		if err != nil || replay.Reproduced != (change[0] == "") {
+			t.Errorf("case %d: reproduced %t, %v", i, replay.Reproduced, err)
 		}
 	}
 }

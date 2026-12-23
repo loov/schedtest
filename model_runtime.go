@@ -1,8 +1,12 @@
 package schedtest
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"go/types"
+	"os"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -252,28 +256,40 @@ func runtimeIdentifier(t *types.Named) string {
 	return name
 }
 
+// The concrete types of standard library errors are private. Obtain
+// them from the constructors the model implements.
+var (
+	plainErrorType   = reflect.TypeOf(errors.New(""))
+	wrappedErrorType = reflect.TypeOf(fmt.Errorf("%w", errors.New("")))
+	joinedErrorType  = reflect.TypeOf(errors.Join(errors.New("")))
+)
+
+// builtinErrorType maps an unboxed error's modeled type to its Go type.
+func (v *Executor) builtinErrorType(x int64) reflect.Type {
+	switch v.dynamicType(x) {
+	case stringError:
+		return plainErrorType
+	case wrapError:
+		return wrappedErrorType
+	case joinError:
+		return joinedErrorType
+	case contextDeadlineErr:
+		return reflect.TypeOf(context.DeadlineExceeded)
+	case osDeadlineErr:
+		return reflect.TypeOf(os.ErrDeadlineExceeded)
+	}
+	panic(limitation("unsupported built-in error type"))
+}
+
 // dynamicTypeName returns the name the runtime prints for the dynamic type
-// of a non-nil interface word. The model keeps no Go type for built-in
-// errors and contexts.
+// of a non-nil interface word.
 func (v *Executor) dynamicTypeName(x int64) string {
 	switch kindOf(x) {
-	case wordError:
-		switch n := v.Load(errorTag - x + 1); {
-		case n > 0:
-			return "*fmt.wrapError"
-		case n < 0:
-			return "*errors.joinError"
-		}
-		return "*errors.errorString"
 	case wordSentinel:
-		if x == deadlineExceeded {
-			return "context.deadlineExceededError"
-		}
-		if x == osDeadlineExceeded {
-			return "*poll.DeadlineExceededError"
-		}
-		v.errorText(x) // refuses a sentinel that errors.New did not make
-		return "*errors.errorString"
+		v.errorText(x) // refuses a sentinel whose type the model cannot establish
+		fallthrough
+	case wordError:
+		return v.builtinErrorType(x).String()
 	case wordContext:
 		return contextNames[v.contextKind(x)]
 	}
