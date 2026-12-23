@@ -273,7 +273,8 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 					var zero K
 					if value, ok := memo.get(key(nil, zero, &out.edges[j].state)); ok && value&bit != 0 {
 						path = append(path, Step{e.action, j})
-						out = new(Steps[S])
+						out.edges = out.edges[:0]
+						out.required = false
 						m.Next(e.state, out)
 						break
 					}
@@ -331,8 +332,10 @@ func (m Model[S]) Replay(path []Step) (S, error) {
 	if m.Next == nil && len(path) > 0 {
 		return s, fmt.Errorf("protocol: missing Next")
 	}
+	var out Steps[S]
 	for i, p := range path {
-		var out Steps[S]
+		out.edges = out.edges[:0]
+		out.required = false
 		m.Next(s, &out)
 		if p.Index < 0 || p.Index >= len(out.edges) || out.edges[p.Index].action != p.Action {
 			return s, fmt.Errorf("protocol: step %d does not offer %v", i, p)

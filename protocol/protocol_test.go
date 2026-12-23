@@ -270,3 +270,35 @@ func TestAmbiguousViolation(t *testing.T) {
 		t.Error("ambiguous response witness")
 	}
 }
+
+func TestShortenRepeated(t *testing.T) {
+	const n = 128
+	calls := 0
+	m := Model[int]{Next: func(s int, out *Steps[int]) {
+		calls++
+		out.Add("advance", s+1, true)
+	}, Check: func(s int) string {
+		if s == n {
+			return "end"
+		}
+		return ""
+	}}
+	path := make([]Step, n)
+	for i := range path {
+		path[i].Action = "advance"
+	}
+	if got := m.Shorten(path, "end"); len(got) != n {
+		t.Fatal(got)
+	}
+	// The original witness plus one candidate per power of two.
+	if calls > 9*(n+1) {
+		t.Fatalf("replayed identical paths, %d calls", calls)
+	}
+	if allocs := testing.AllocsPerRun(10, func() {
+		if s, err := m.Replay(path); err != nil || s != n {
+			t.Fatal(s, err)
+		}
+	}); allocs > 2 {
+		t.Fatalf("replay allocated %g times", allocs)
+	}
+}
