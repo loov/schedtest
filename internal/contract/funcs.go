@@ -249,8 +249,8 @@ func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, yield func(sel *
 	})
 }
 
-// holdsFunc reports whether t is a function, a list of them, or several
-// results with one.
+// holdsFunc reports whether a caller could obtain a callback from a result
+// directly, with an index or with a type assertion.
 func holdsFunc(t types.Type) bool {
 	switch t := t.(type) {
 	case *types.Tuple:
@@ -268,8 +268,12 @@ func holdsFunc(t types.Type) bool {
 	for !seen[t] {
 		seen[t] = true
 		switch u := t.Underlying().(type) {
-		case *types.Signature:
+		case *types.Signature, *types.Interface:
 			return true
+		case *types.Array:
+			t = u.Elem()
+		case *types.Map:
+			t = u.Elem()
 		case *types.Slice:
 			t = u.Elem()
 		default:
