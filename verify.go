@@ -10,7 +10,13 @@ import (
 // Backtracking may skip intermediate states, so it only needs to match
 // terminal outcomes. The probes replace Check and Terminal, so a lane
 // walk never runs here and only the declared swaps are checked.
-func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
+func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
+	defer func() {
+		if err != nil {
+			result.Complete, result.BoundComplete = false, false
+		}
+	}()
+	defer catchPanic(&err)
 	o.Verify = false
 	// outcomes keeps terminal states separate from the full set of visited states.
 	type outcomes struct{ reached, terminal map[Snapshot]bool }
@@ -44,7 +50,6 @@ func (m Machine[Snapshot]) verify(o Options) (Stats, error) {
 	if _, ok := find[pathLimit](baseline); ok && m.cyclic(o.MaxSteps) {
 		return Stats{}, fmt.Errorf("schedtest: verification requires an acyclic state space")
 	}
-	var result Stats
 	var failure error
 	check := func(name string, opts Options) error {
 		// Skip reductions the machine cannot run, such as any
