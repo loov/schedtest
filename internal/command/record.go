@@ -26,6 +26,7 @@ import (
 type Record struct {
 	Package, Test, Schedule, Cause string
 	OldCause                       string `json:",omitempty"`
+	Requested                      string `json:",omitempty"` // schedule before minimization, only in reports
 }
 
 // JSON strings replace invalid UTF-8. Store those causes as byte slices
