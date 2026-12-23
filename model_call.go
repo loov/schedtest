@@ -208,23 +208,18 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 }
 
 // lock reports whether the actor parked before acquiring the mutex.
-func (v *Executor) lock(addr int64) bool {
-	if addr == 0 {
-		panic(nilDereference)
-	}
+func (v *Executor) lock(how behavior, addr int64) bool {
 	if addr >= stackBase {
 		panic(limitation("internal error: expected shared mutex"))
 	}
-	if v.contract != 0 {
-		return v.waitLock(addr, directiveLock)
-	}
 	// Parking records only a local intent. The guard and the resumed
 	// acquisition read the mutex, so they conflict with a release.
-	if v.probe {
+	switch how {
+	case tries:
 		if v.Load(addr) != 0 {
 			return true
 		}
-	} else if !v.setup {
+	case parks:
 		if v.park("lock", 1) {
 			v.t.mutex = addr
 			return true
@@ -253,10 +248,6 @@ func notNil(addr int64) int64 {
 
 // unlock releases the mutex and fails the actor if it was already unlocked.
 func (v *Executor) unlock(addr int64) {
-	notNil(addr)
-	if v.contract != 0 {
-		return
-	}
 	if v.Load(addr) == 0 {
 		panic("sync: unlock of unlocked mutex")
 	}
@@ -270,11 +261,13 @@ func (v *Executor) unlock(addr int64) {
 // own. An invariant is read-only already. keeps says that a value it reads
 // is for a later check.
 func (v *Executor) beginContract(keeps bool) bool {
-	if v.contract != 0 {
+	switch v.mode {
+	case inContract:
 		return false
-	}
-	if !v.check {
-		v.check, v.contract, v.contractDepth, v.keeps = true, v.size, len(v.t.frames), keeps
+	case inInvariant:
+	default:
+		v.outer, v.mode = v.mode, inContract
+		v.contract, v.contractDepth, v.keeps = v.size, len(v.t.frames), keeps
 		v.saveRestart()
 		if v.log != nil {
 			v.log.contract = len(v.log.event.Causes)
@@ -287,11 +280,11 @@ func (v *Executor) beginContract(keeps bool) bool {
 // an invariant, which stays read-only. The reads of a contract that holds
 // do not explain what the program does, so they leave no causes behind.
 func (v *Executor) endContract(holds bool) {
-	if v.contract != 0 {
+	if v.mode == inContract {
 		if v.log != nil && holds {
 			v.log.event.Causes = v.log.event.Causes[:v.log.contract]
 		}
-		v.check, v.contract = false, 0
+		v.mode = v.outer
 	}
 }
 
@@ -311,13 +304,13 @@ func (f *frame) skipSnapshot(n int64) {
 // resume. The operation it guards then counts as an act. A caller that
 // knows better clears acted, which holds nothing else yet.
 func (v *Executor) park(label string, n int) bool {
-	if v.probe {
+	switch {
+	case v.mode == inActor:
+	case v.runsIn(inProbe):
 		panic(limitation("unsupported scheduling point in Can: " + label))
-	}
-	if v.contract != 0 {
+	case v.mode == inContract:
 		panic("scheduling point in contract: " + label)
-	}
-	if v.setup || v.check {
+	default:
 		panic("scheduling point outside actor: " + label)
 	}
 	if v.resuming {
@@ -339,7 +332,7 @@ func (v *Executor) park(label string, n int) bool {
 // check. A snapshot and old carry what they read past the change, which no
 // other schedule shows, so there it counts as in any other code.
 func (v *Executor) act() {
-	if !v.check || v.contract != 0 && v.keeps {
+	if v.mode != inInvariant && (v.mode != inContract || v.keeps) {
 		v.acted = true
 	}
 }
@@ -351,7 +344,7 @@ func (v *Executor) act() {
 // whole step covers the gap. The next step runs the instruction from the
 // start, with nothing done before it.
 func (v *Executor) gap(label string) bool {
-	if !v.acted || v.setup || v.check || v.probe {
+	if !v.acted || v.mode != inActor {
 		return false
 	}
 	v.t.gate, v.t.variants = label, delivered
@@ -392,18 +385,13 @@ const condPark = "Cond.Wait"
 // boxedLock reports whether the Cond at addr has a Locker other than a
 // *sync.Mutex, which Wait must call through the interface.
 func (v *Executor) boxedLock(addr int64) bool {
-	return addr != 0 && !v.check && !v.probe && kindOf(v.Load(addr)) == wordBox
+	return addr != 0 && kindOf(v.Load(addr)) == wordBox
 }
 
-// changeWaiters checks an operation on the Cond at addr. Waiting and notifying
-// both change its waiter set.
+// changeWaiters checks the address of a Cond. Waiting and notifying both change
+// its waiter set.
 func (v *Executor) changeWaiters(addr int64) {
-	if v.check {
-		panic("condition operation in read-only check")
-	}
-	if addr == 0 {
-		panic(nilDereference)
-	}
+	notNil(addr)
 	if v.tracking != nil {
 		v.tracking.Write |= resourceBit(addr)
 	}
@@ -411,9 +399,9 @@ func (v *Executor) changeWaiters(addr int64) {
 
 // waitMutex runs Wait of a Cond whose Locker is a *sync.Mutex and reports
 // whether the actor suspended.
-func (v *Executor) waitMutex(addr int64) bool {
+func (v *Executor) waitMutex(how behavior, addr int64) bool {
 	v.changeWaiters(addr)
-	if v.probe {
+	if how == blocks {
 		return true
 	}
 	mu := v.Load(addr)
@@ -444,10 +432,10 @@ func (v *Executor) waitMutex(addr int64) bool {
 
 // notify wakes one actor that waits on the Cond at addr, or all of them, and
 // reports whether the actor suspended first.
-func (v *Executor) notify(addr int64, one bool) bool {
+func (v *Executor) notify(how behavior, addr int64, one bool) bool {
 	v.changeWaiters(addr)
 	if one {
-		if !v.probe && !v.setup && v.park("signal", 1) {
+		if how == parks && v.park("signal", 1) {
 			v.t.signal = addr
 			return true
 		}
@@ -578,7 +566,7 @@ func (v *Executor) finish(f *frame, x int64, out outcome) bool {
 	}
 	f.regs[f.ops[f.pc].dst] = x
 	f.pc++
-	if out == spawned && !v.setup {
+	if out == spawned && v.mode != inSetup {
 		v.t.gate, v.t.variants = "spawn", delivered
 		return true
 	}
@@ -605,13 +593,18 @@ func (v *Executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a word
 	if v.acted && v.split(gap, a[0], a[1]) && v.gap(op.label) {
 		return 0, stopped
 	}
-	if v.check && op.use&registers != 0 {
-		panic("registration in " + v.readOnly())
-	}
 	if op.use&needsContexts != 0 && kindOf(a[0]) == wordBox {
 		panic(limitation("custom context parent is unsupported"))
 	}
-	x, out := op.run(v, c, a)
+	how := op.in[v.mode]
+	if how == asAround {
+		how = op.in[v.outer]
+	}
+	if how == refuses {
+		text := strings.Replace(op.refusal, "%s", v.readOnly(), 1)
+		panic(text)
+	}
+	x, out := op.run(v, how, c, a)
 	if op.use&invisible == 0 && (out == finished || out == spawned) {
 		v.act()
 	}
@@ -619,8 +612,8 @@ func (v *Executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a word
 }
 
 // gosched runs runtime.Gosched and the functions that ModelConfig.Yield names.
-func (v *Executor) gosched(words) bool {
-	if !v.setup && v.park("yield", 1) {
+func (v *Executor) gosched(how behavior, _ words) bool {
+	if how == parks && v.park("yield", 1) {
 		return true
 	}
 	v.acted = false
@@ -629,21 +622,18 @@ func (v *Executor) gosched(words) bool {
 
 // yieldNamed steps a sync replacement like an atomic operation, so it runs
 // without yielding in setup and checks.
-func (v *Executor) yieldNamed(a words) bool {
-	return !v.setup && !v.check && !v.probe && v.park(v.text[a[0]], 1)
+func (v *Executor) yieldNamed(how behavior, a words) bool {
+	return how == parks && v.park(v.text[a[0]], 1)
 }
 
-func (v *Executor) goexit(*ssa.CallCommon, words) (int64, outcome) {
-	if v.setup || v.check || v.probe {
-		panic("runtime.Goexit outside an actor")
-	}
+func (v *Executor) goexit(behavior, *ssa.CallCommon, words) (int64, outcome) {
 	// The run loop runs the deferred calls of every frame, and the
 	// actor ends once the last one returns.
 	v.t.top().unwind = exiting
 	return 0, entered
 }
 
-func (v *Executor) sleep(a words) bool {
+func (v *Executor) sleep(_ behavior, a words) bool {
 	if v.tracking != nil {
 		v.tracking.Write |= clockBit
 	}
@@ -672,7 +662,7 @@ func (v *Executor) choose(label, n int64) (int64, outcome) {
 // checkContract ends a contract with its verdict a[0]. The other operands are
 // the text of the failure, whether it is a requires and whether it reads old
 // values.
-func (v *Executor) checkContract(_ *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) checkContract(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 	v.endContract(a[0] != 0)
 	if a[0] != 0 {
 		return 0, finished
@@ -697,13 +687,13 @@ func (v *Executor) checkContract(_ *ssa.CallCommon, a words) (int64, outcome) {
 
 // leaveContract ends a contract without a verdict.
 func (v *Executor) leaveContract() {
-	if v.log != nil && v.contract != 0 {
+	if v.log != nil && v.mode == inContract {
 		v.log.saveOld(v.t)
 	}
 	v.endContract(true)
 }
 
-func (v *Executor) beginSnapshot(_ *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) beginSnapshot(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 	if !v.beginContract(true) {
 		v.t.top().skipSnapshot(a[0])
 		return 0, entered
@@ -718,17 +708,8 @@ func (v *Executor) unwinding() bool {
 	return u.panics() || u == exiting
 }
 
-// parkPool lets other actors run before a pool operation that they can
-// influence.
-func (v *Executor) parkPool(name string) bool {
-	if v.check {
-		panic("pool operation in " + v.readOnly())
-	}
-	return v.reusePools && !v.setup && !v.probe && v.park(name, 1)
-}
-
-func (v *Executor) putPool(a words) bool {
-	if v.parkPool("sync.Pool.Put") {
+func (v *Executor) putPool(how behavior, a words) bool {
+	if v.reusePools && how == parks && v.park("sync.Pool.Put", 1) {
 		return true
 	}
 	if v.reusePools && a[1] != 0 {
@@ -737,8 +718,8 @@ func (v *Executor) putPool(a words) bool {
 	return false
 }
 
-func (v *Executor) getPool(c *ssa.CallCommon, a words) (int64, outcome) {
-	if v.parkPool("sync.Pool.Get") {
+func (v *Executor) getPool(how behavior, c *ssa.CallCommon, a words) (int64, outcome) {
+	if v.reusePools && how == parks && v.park("sync.Pool.Get", 1) {
 		return 0, stopped
 	}
 	if x := v.Load(a[0]); x != 0 {
@@ -752,7 +733,7 @@ func (v *Executor) getPool(c *ssa.CallCommon, a words) (int64, outcome) {
 	return 0, finished
 }
 
-func (v *Executor) growSlice(c *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) growSlice(_ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 	base, n, capacity, size := v.slice(c.Args[0])
 	if a[1] < 0 {
 		panic(libraryPanic("cannot be negative"))
@@ -771,7 +752,7 @@ func (v *Executor) growSlice(c *ssa.CallCommon, a words) (int64, outcome) {
 	return v.pack(addr, n, grown), finished
 }
 
-func (v *Executor) containsElement(c *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) containsElement(_ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 	base, n, _, _ := v.slice(c.Args[0])
 	for j := range n {
 		if v.Load(base+j) == a[1] {
@@ -787,7 +768,7 @@ func (v *Executor) runCopy(name string, args ...int64) {
 	v.invoke(v.pack(v.function(v.errorModels[name]).id), args...)
 }
 
-func (v *Executor) isError(_ *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) isError(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 	if v.customError(a[0]) {
 		v.runCopy("errors.Is", a[0], a[1])
 		return 0, entered
@@ -795,7 +776,7 @@ func (v *Executor) isError(_ *ssa.CallCommon, a words) (int64, outcome) {
 	return boolWord(v.errorIs(a[0], a[1])), finished
 }
 
-func (v *Executor) asError(_ *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) asError(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 	if a[0] == 0 {
 		return 0, finished
 	}
@@ -807,7 +788,7 @@ func (v *Executor) asError(_ *ssa.CallCommon, a words) (int64, outcome) {
 	return boolWord(v.as(a[0], dst, t)), finished
 }
 
-func (v *Executor) unwrapError(_ *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) unwrapError(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 	if kindOf(a[0]) == wordBox && v.customError(a[0]) {
 		v.runCopy("errors.Unwrap", a[0])
 		return 0, entered
@@ -840,14 +821,14 @@ func (v *Executor) waiters(addr int64) int64 {
 	return n
 }
 
-func (v *Executor) newCond(c *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) newCond(_ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 	cond := v.allocate(1, c.Signature().Results().At(0).Type().Underlying().(*types.Pointer).Elem())
 	v.Store(cond, a[0])
 	return cond, finished
 }
 
-func (v *Executor) waitCond(_ *ssa.CallCommon, a words) (int64, outcome) {
-	if v.boxedLock(a[0]) {
+func (v *Executor) waitCond(how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+	if how == parks && v.boxedLock(a[0]) {
 		// Go runs Wait through the Locker. The call returns when
 		// condWait does. A Wait that began with a *sync.Mutex locks
 		// the Locker that L holds after the wakeup.
@@ -859,18 +840,15 @@ func (v *Executor) waitCond(_ *ssa.CallCommon, a words) (int64, outcome) {
 		v.invoke(v.pack(v.function(wait).id), a[0])
 		return 0, entered
 	}
-	if v.waitMutex(a[0]) {
+	if v.waitMutex(how, a[0]) {
 		return 0, stopped
 	}
 	return 0, finished
 }
 
 // condJoin puts the actor on the wait list of a Cond with another Locker.
-func (v *Executor) condJoin(a words) bool {
-	if v.check {
-		panic("condition operation in read-only check")
-	}
-	if v.probe {
+func (v *Executor) condJoin(how behavior, a words) bool {
+	if how == blocks {
 		return true
 	}
 	if v.tracking != nil {
@@ -883,13 +861,13 @@ func (v *Executor) condJoin(a words) bool {
 }
 
 // condPark waits until a notification clears cond.
-func (v *Executor) condPark(words) bool {
+func (v *Executor) condPark(behavior, words) bool {
 	return (v.t.cond != 0 || v.resuming) && v.park(condPark, 1)
 }
 
 // registerActors adds the actors of Go, or of Group, which numbers them.
 func (v *Executor) registerActors(label, count, fn int64, numbered bool) {
-	if !v.setup {
+	if v.mode != inSetup {
 		panic("register actors during setup")
 	}
 	if count <= 0 || count > 1024 {
@@ -923,14 +901,14 @@ func (v *Executor) callSite() string {
 }
 
 func (v *Executor) registerTransition(a words) {
-	if !v.setup || a[1] == 0 || a[2] == 0 {
+	if v.mode != inSetup || a[1] == 0 || a[2] == 0 {
 		panic("register a transition check during setup")
 	}
 	v.transitions = append(v.transitions, transitionCheck{a[1], a[2], v.callSite()})
 }
 
 func (v *Executor) registerInvariant(a words) {
-	if !v.setup || a[1] == 0 {
+	if v.mode != inSetup || a[1] == 0 {
 		panic("register invariants during setup")
 	}
 	v.checks = append(v.checks, a[1])
@@ -940,7 +918,7 @@ func (v *Executor) registerInvariant(a words) {
 // registerPredicate adds a named predicate and returns its name.
 func (v *Executor) registerPredicate(a words) string {
 	label := v.text[a[1]]
-	if !v.setup || label == "" || a[2] == 0 {
+	if v.mode != inSetup || label == "" || a[2] == 0 {
 		panic("register a named predicate during setup")
 	}
 	if v.predicates == nil {

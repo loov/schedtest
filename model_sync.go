@@ -51,14 +51,14 @@ func (s *image) ready(t *thread) bool {
 // else can take what the actor holds from then on, so the step could as
 // well start later. WaitGroup.Wait holds nothing, and another actor can
 // raise the counter again before the actor's next operation.
-func (v *Executor) guard(addr int64, name string, guard int) bool {
+func (v *Executor) guard(how behavior, addr int64, name string, guard int) bool {
 	if addr == 0 {
 		panic(nilDereference)
 	}
 	if addr < 0 || addr >= stackBase {
 		panic(limitation("internal error: expected shared synchronization object"))
 	}
-	if v.setup {
+	if how == runs {
 		if !v.ready(&thread{mutex: addr, variants: guard}) {
 			panic("blocked " + name + " during setup")
 		}
@@ -110,7 +110,7 @@ type restart struct {
 // and above it, so the frames below stay as they are.
 func (v *Executor) saveRestart() {
 	v.restart = nil
-	if f := v.t.top(); !v.setup && !v.probe && f.ops[f.pc].locks {
+	if f := v.t.top(); v.outer == inActor && f.ops[f.pc].locks {
 		v.restart = &restart{*f, slices.Clone(f.regs), slices.Clone(v.t.stack)}
 	}
 }
@@ -125,7 +125,7 @@ func (v *Executor) saveRestart() {
 // can write what the lock guards then. It does not wait for a queued writer
 // either, which has changed nothing yet.
 func (v *Executor) waitLock(addr int64, mode int) bool {
-	if v.setup {
+	if v.outer == inSetup {
 		return false // no actor runs yet
 	}
 	if own := v.ownLocks(); slices.Contains(own, addr) || slices.Contains(own, -addr) {
@@ -137,7 +137,7 @@ func (v *Executor) waitLock(addr int64, mode int) bool {
 		v.act()
 		return false
 	}
-	if v.probe {
+	if v.outer == inProbe {
 		return true // Can reports false, as for a lock of the program
 	}
 	r, t := v.restart, v.t
@@ -229,10 +229,11 @@ func (s *image) writerParked(addr int64) bool {
 	return false
 }
 
-// tryRWMutex takes the RWMutex at addr if Lock or RLock would not block.
+// tryRWMutex reports whether Lock or RLock of the RWMutex at addr would not
+// block, and takes it then if take is set.
 // A queued writer holds Go's writer mutex and has announced itself to
 // readers, so it makes both attempts fail even while the lock is free.
-func (v *Executor) tryRWMutex(addr int64, write bool) bool {
+func (v *Executor) tryRWMutex(addr int64, write, take bool) bool {
 	if v.tracking != nil {
 		// A queued writer changes the outcome.
 		v.tracking.Read |= resourceBit(addr)
@@ -241,7 +242,7 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 	if n < 0 || write && n != 0 || v.writerParked(addr) {
 		return false
 	}
-	if v.contract != 0 {
+	if !take {
 		return true
 	}
 	if write {
@@ -254,21 +255,16 @@ func (v *Executor) tryRWMutex(addr int64, write bool) bool {
 	return true
 }
 
-// unlockRW releases a read lock or the write lock of the RWMutex at addr.
-func (v *Executor) unlockRW(addr int64, write bool) {
-	notNil(addr)
-	if v.contract != 0 {
-		return
+func (v *Executor) unlockWrite(addr int64) {
+	if v.Load(addr) != -1 {
+		panic("sync: Unlock of unlocked RWMutex")
 	}
+	v.Store(addr, 0)
+	v.drop(addr)
+}
+
+func (v *Executor) unlockRead(addr int64) {
 	n := v.Load(addr)
-	if write {
-		if n != -1 {
-			panic("sync: Unlock of unlocked RWMutex")
-		}
-		v.Store(addr, 0)
-		v.drop(addr)
-		return
-	}
 	if n <= 0 {
 		panic("sync: RUnlock of unlocked RWMutex")
 	}
@@ -276,36 +272,31 @@ func (v *Executor) unlockRW(addr int64, write bool) {
 	v.drop(-addr)
 }
 
-func (v *Executor) writeLock(a words) bool {
-	if notNil(a[0]); v.contract != 0 {
-		return v.waitLock(a[0], directiveLock)
-	}
-	if v.guard(a[0], "RWMutex.Lock", writeLock) {
+func (v *Executor) lockWrite(how behavior, addr int64) bool {
+	if v.guard(how, addr, "RWMutex.Lock", writeLock) {
 		return true
 	}
-	v.Store(a[0], -1)
-	v.hold(a[0])
+	v.Store(addr, -1)
+	v.hold(addr)
 	return false
 }
 
-func (v *Executor) readLock(a words) bool {
-	if notNil(a[0]); v.contract != 0 {
-		return v.waitLock(a[0], directiveRLock)
-	}
-	if v.guard(a[0], "RWMutex.RLock", readLock) {
+func (v *Executor) lockRead(how behavior, addr int64) bool {
+	if v.guard(how, addr, "RWMutex.RLock", readLock) {
 		return true
 	}
-	v.Store(a[0], v.Load(a[0])+1)
-	v.hold(-a[0])
+	v.Store(addr, v.Load(addr)+1)
+	v.hold(-addr)
 	return false
 }
 
-// tryMutex takes the mutex at addr if it is free.
-func (v *Executor) tryMutex(addr int64) bool {
+// tryMutex reports whether the mutex at addr is free, and takes it then if take
+// is set.
+func (v *Executor) tryMutex(addr int64, take bool) bool {
 	if v.Load(addr) != 0 {
 		return false
 	}
-	if v.contract == 0 {
+	if take {
 		v.Store(addr, 1)
 		v.note("lock", addr)
 		v.holdTried(addr)
@@ -315,11 +306,11 @@ func (v *Executor) tryMutex(addr int64) bool {
 
 // once runs Once.Do. The word is 1 while the function runs and 2 after it, see
 // pop and unwind.
-func (v *Executor) once(_ *ssa.CallCommon, a words) (int64, outcome) {
-	if v.contract != 0 && v.Load(a[0]) == 2 {
+func (v *Executor) once(how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
+	if v.mode == inContract && v.Load(a[0]) == 2 {
 		return 0, finished
 	}
-	if v.guard(a[0], "Once.Do", onceDo) {
+	if v.guard(how, a[0], "Once.Do", onceDo) {
 		return 0, stopped
 	}
 	if v.Load(a[0]) != 0 {
@@ -336,7 +327,7 @@ func (v *Executor) once(_ *ssa.CallCommon, a words) (int64, outcome) {
 	return 0, entered
 }
 
-func (v *Executor) groupGo(_ *ssa.CallCommon, a words) (int64, outcome) {
+func (v *Executor) groupGo(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 	v.add(a[0], 1)
 	if a[1] == 0 {
 		v.goBuiltin(a[0])

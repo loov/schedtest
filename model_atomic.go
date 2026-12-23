@@ -55,8 +55,8 @@ func counterName(fn *ssa.Function) string {
 }
 
 // atomic parks before the operation.
-func (v *Executor) atomic(name string, a words) (int64, outcome) {
-	if !v.setup && !v.check && !v.probe && v.park(name, 1) {
+func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
+	if how == parks && v.park(name, 1) {
 		return 0, stopped
 	}
 	addr := a[0]
