@@ -183,6 +183,38 @@ func TestReadFileOverlay(t *testing.T) {
 	}
 }
 
+// TestOverlayAlias checks both the exact and symlink fallback paths when
+// several packages have a file of the same name.
+func TestOverlayAlias(t *testing.T) {
+	dir := writeModule(t, map[string]string{"a/x.go": "disk", "b/x.go": "disk", "new": "replacement"})
+	if err := os.Symlink(filepath.Join(dir, "a"), filepath.Join(dir, "alias")); err != nil {
+		t.Skip(err)
+	}
+	data, err := json.Marshal(map[string]any{"Replace": map[string]string{
+		filepath.Join(dir, "a/x.go"): filepath.Join(dir, "new"),
+		filepath.Join(dir, "b/x.go"): "",
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "overlay.json")
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	build := Build{Flags: []string{"-overlay=missing", "--overlay=" + path}}
+	for _, name := range []string{"a/x.go", "alias/x.go"} {
+		if got, err := build.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != "replacement" {
+			t.Fatalf("%s: got %q, %v", name, got, err)
+		}
+	}
+	if _, err := build.ReadFile(filepath.Join(dir, "b/x.go")); !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if n := testing.AllocsPerRun(10, func() { _, _ = replacements(path) }); n > 0 {
+		t.Fatalf("%v allocations on overlay hit", n)
+	}
+}
+
 func BenchmarkReadFileOverlay(b *testing.B) {
 	dir := b.TempDir()
 	replace := map[string]string{}

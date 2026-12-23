@@ -81,18 +81,26 @@ func absolute(flag string) string {
 	return flag
 }
 
+type overlayFiles struct {
+	Replace map[string]string
+	byBase  map[string][]string
+}
+
 // overlays caches the Replace map of each overlay file. Like listed, it
 // assumes the files do not change while the process runs.
-var overlays sync.Map // path → func() (map[string]string, error)
+var overlays sync.Map // path → func() (*overlayFiles, error)
 
 // replacements returns the Replace map of the overlay file at path.
-func replacements(path string) (map[string]string, error) {
-	load, _ := overlays.LoadOrStore(path, sync.OnceValues(func() (map[string]string, error) {
+func replacements(path string) (*overlayFiles, error) {
+	if load, ok := overlays.Load(path); ok {
+		return load.(func() (*overlayFiles, error))()
+	}
+	load, _ := overlays.LoadOrStore(path, sync.OnceValues(func() (*overlayFiles, error) {
 		data, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
 		}
-		var overlay struct{ Replace map[string]string }
+		overlay := overlayFiles{byBase: make(map[string][]string)}
 		if err := json.Unmarshal(data, &overlay); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
@@ -100,15 +108,17 @@ func replacements(path string) (map[string]string, error) {
 			if !filepath.IsAbs(from) || to != "" && !filepath.IsAbs(to) {
 				return nil, fmt.Errorf("%s: overlay replacement %q -> %q must use absolute paths", path, from, to)
 			}
+			base := filepath.Base(from)
+			overlay.byBase[base] = append(overlay.byBase[base], from)
 		}
-		return overlay.Replace, nil
+		return &overlay, nil
 	}))
-	return load.(func() (map[string]string, error))()
+	return load.(func() (*overlayFiles, error))()
 }
 
 // overlay returns the active replacement map. Relative entries change
 // meaning when go list runs in another directory.
-func overlay(flags []string) (map[string]string, error) {
+func overlay(flags []string) (*overlayFiles, error) {
 	var path string
 	for _, flag := range flags {
 		if value, ok := strings.CutPrefix(flag, "-overlay="); ok {
@@ -134,9 +144,14 @@ func (b Build) ReadFile(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	for from, to := range replace {
-		if from == name || filepath.Base(from) == filepath.Base(name) && sameDir(from, name) {
+	if replace != nil {
+		if to, ok := replace.Replace[name]; ok {
 			return os.ReadFile(to)
+		}
+		for _, from := range replace.byBase[filepath.Base(name)] {
+			if sameDir(from, name) {
+				return os.ReadFile(replace.Replace[from])
+			}
 		}
 	}
 	return os.ReadFile(name)
