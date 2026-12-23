@@ -232,7 +232,7 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 				edge.Reason = fmt.Sprintf("counter is %d", n)
 			case onceDo:
 				edge.Reason = "another actor is running the initializer"
-			case readLock:
+			case readLock, writerArrived:
 				if n < 0 {
 					edge.Reason = "writer holds the lock"
 				} else {

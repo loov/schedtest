@@ -241,3 +241,26 @@ func TestParkedReader(t *testing.T) {
 		}
 	}
 }
+
+// A writer which made TryRLock fail already owns Go's writer mutex.
+func TestAnnouncedWriter(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		var mu sync.RWMutex
+		mu.RLock()
+		first := false
+		s.Go("writer", func(*schedtest.Actor) { mu.Lock(); first = true; mu.Unlock() })
+		s.Go("late", func(*schedtest.Actor) {
+			if mu.TryRLock() {
+				mu.RUnlock()
+				mu.RUnlock()
+				return
+			}
+			mu.RUnlock()
+			mu.Lock()
+			if !first {
+				panic("passed the announced writer")
+			}
+			mu.Unlock()
+		})
+	}, schedtest.Options{})
+}

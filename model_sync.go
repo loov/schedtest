@@ -24,23 +24,17 @@ const (
 
 // ready checks whether the actor's pending synchronization operation can
 // proceed.
-//
-// A queued writer blocks every parked reader, even one that parked while
-// an earlier writer held the lock. Go admits such readers before the next
-// writer, but a parked reader has done nothing visible since it arrived, so
-// the schedule that parks it after the next writer reaches the same
-// outcomes. TestSemantics pins this.
 func (s *image) ready(t *thread) bool {
 	state := s.load(t.mutex)
 	switch t.variants {
-	case readLock:
+	case readLock, writerArrived:
+		// A writer announces itself to readers only after acquiring
+		// Go's writer mutex. No other writer can announce or pass it.
 		return state >= 0 && !s.writerParked(t.mutex)
 	case directiveRLock:
 		return state >= 0
 	case onceDo:
 		return state != 1
-	case writerArrived:
-		return true
 	default:
 		return state == 0
 	}
@@ -197,7 +191,7 @@ func (s *image) blockers(t *thread) (ids []int) {
 		return nil
 	}
 	readers := s.load(t.mutex)
-	queued, shared := t.variants == readLock && readers >= 0, false
+	queued, shared := (t.variants == readLock || t.variants == writerArrived) && readers >= 0, false
 	for i := range s.actors {
 		other := &s.actors[i]
 		held := s.heldBy(other)
@@ -208,7 +202,7 @@ func (s *image) blockers(t *thread) (ids []int) {
 		}
 		switch {
 		case queued:
-			// Only a writer in the queue stops a reader then.
+			// Only the announced writer blocks them then.
 			if other.variants == writeLock && other.mutex == t.mutex {
 				ids = append(ids, i)
 			}

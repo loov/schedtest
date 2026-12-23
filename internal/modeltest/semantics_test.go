@@ -104,10 +104,8 @@ func fusedWriter(s *schedtest.Scenario) {
 }
 
 // queuedWriters parks a reader and a second writer behind the first writer.
-// Go admits the reader when the first writer unlocks, while the model keeps
-// it behind the queued writer. The reader shows nothing while parked, so the
-// model can always order its arrival after the second writer instead, and
-// both reach the same outcomes.
+// The second writer cannot announce itself until the first unlocks.
+// A reader that has done nothing visible can still run on either side.
 func queuedWriters(s *schedtest.Scenario) {
 	var mu sync.RWMutex
 	var x int
