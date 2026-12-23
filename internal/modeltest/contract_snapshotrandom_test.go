@@ -111,7 +111,15 @@ func (g *snapshotProgram) call(held bool) {
 	name := fmt.Sprintf("call%d", len(g.calls))
 	body := choose(g.rand, []string{"ADD", "defer func() { ADD }()", "close(make(chan int))", "w.cancel()", ""})
 	if g.guard && !held && strings.Contains(body, "ADD") || !held && g.rand.IntN(2) == 0 {
-		body = choose(g.rand, []string{"bump(w, count, id)", "defer bump(w, count, id)"})
+		if g.counter == "field" {
+			// Keep mu across the ensures. Calling bump would release
+			// it before the check reads the guarded counter.
+			g.both("w.mu.Lock()")
+			defer g.both("w.mu.Unlock()")
+			body = choose(g.rand, []string{"ADD", "defer func() { ADD }()"})
+		} else {
+			body = choose(g.rand, []string{"bump(w, count, id)", "defer bump(w, count, id)"})
+		}
 	}
 	requires := choose(g.rand, []string{"N >= 0", "N != 1", "N < 4"})
 	ensures := choose(g.rand, []string{"N >= BEFORE", "N <= BEFORE+1", "N <= BEFORE+1", "N != BEFORE+2"})
