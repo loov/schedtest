@@ -36,11 +36,12 @@ in `machine.go`.
 | Generated | Code emitted by schedgen | Copy a Go value or undo journaled writes |
 | Interpreted | The SSA interpreter in schedtest | Select a saved state ID |
 
-A value search calls the callbacks of a machine after each step in one
-order, which is `Check`, coverage goals, `CheckTransition`, `Eventually`
-and, in a state without choices, `Terminal`. Everything that follows a
-known path goes through `replay.go`, which keeps that order, so the path
-fails for the same reason as in the search. `TestRandomReplay` compares the
+A serial value search runs the applicable checks after a step in this
+order, starting with `Check`, then pending coverage goals, `CheckTransition`,
+`Eventually` and, in a state without choices, `Terminal`. Once `Eventually`
+holds, that path needs no further progress checks for it. Parallel workers
+check safety first and a separate pass checks progress. A failing path
+goes through `replay.go` to recover the first failure in serial order. `TestRandomReplay` compares the
 two on machines whose callbacks fail in random states.
 
 Keep choice numbering, replay, failure formatting and search options
