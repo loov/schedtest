@@ -187,9 +187,10 @@ func (c *Conn) Read(p []byte) (int, error) {
 	}
 }
 
-// FailWrite makes the next write fail after the specified number of
-// additional bytes have been accepted. The error persists until cleared
-// by calling FailWrite with a nil error.
+// FailWrite allows after more bytes across writes. A write ending at
+// that boundary succeeds. A write crossing it accepts the remaining
+// bytes and returns err. Further writes fail until FailWrite is called
+// again, with nil to clear the error.
 func (c *Conn) FailWrite(after int, err error) {
 	if after < 0 {
 		panic("transport: negative byte count")

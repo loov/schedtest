@@ -482,3 +482,27 @@ func TestRefillAfterPartialRead(t *testing.T) {
 		t.Fatal(n, err, out)
 	}
 }
+
+func TestFailWriteBoundary(t *testing.T) {
+	for _, capacity := range []int{0, 2} {
+		for _, parts := range [][]string{{"ab"}, {"a", "b"}, {"abc"}} {
+			a, b := Pipe(capacity)
+			a.FailWrite(2, io.ErrShortWrite)
+			read := make(chan string, 1)
+			go func() { data, _ := io.ReadAll(b); read <- string(data) }()
+			for _, p := range parts {
+				n, err := a.Write([]byte(p))
+				if n != min(2, len(p)) || len(p) > 2 && err != io.ErrShortWrite || len(p) <= 2 && err != nil {
+					t.Errorf("%d, %q: %d %v", capacity, p, n, err)
+				}
+			}
+			if n, err := a.Write([]byte("c")); n != 0 || err != io.ErrShortWrite {
+				t.Error(n, err)
+			}
+			a.CloseWrite()
+			if got := <-read; got != "ab" {
+				t.Fatal(got)
+			}
+		}
+	}
+}
