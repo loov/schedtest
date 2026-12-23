@@ -19,6 +19,9 @@ import (
 type Executor struct {
 	work *workspace
 
+	// mapEdits holds private entry lists until the end of the step.
+	mapEdits map[int64][]int64
+
 	*image
 	t        *thread
 	mode     mode
@@ -514,6 +517,9 @@ func (v *Executor) recoverFailure(unwound *bool) {
 // run executes the current actor until it parks or exits.
 func (v *Executor) run() {
 	for unwound, steps := v.runFrames(0); unwound; unwound, steps = v.runFrames(steps) {
+	}
+	if len(v.mapEdits) != 0 {
+		v.publishMaps()
 	}
 }
 
@@ -1027,7 +1033,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		if addr != 0 {
 			// Next reads only the keys. Values can hold references,
 			// which the collector does not relocate in an iterator.
-			entries := v.values[v.mapRead(addr, mapAll(addr))]
+			entries := v.entries(addr)
 			if len(entries) > 0 {
 				keys := slices.Clone(entries)
 				for j := 1; j < len(keys); j += 2 {

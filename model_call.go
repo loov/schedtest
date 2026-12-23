@@ -87,6 +87,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		case "clear":
 			if addr != 0 {
 				v.mapWrite(addr, 0, mapAll(addr))
+				delete(v.mapEdits, addr)
 			}
 		case "delete":
 			v.update(x, args[1], nil)
