@@ -45,6 +45,9 @@ func TestGenerated(t *testing.T) {
 	if got != want || interp.CompiledBlocks != 0 {
 		t.Fatal(got, want)
 	}
+	if a.States != got.States || a.Steps != got.Steps {
+		t.Fatal("generated", a, "interpreted", got)
+	}
 	if a.Runs != 1688 || a.States != b.States || a.Runs != b.Runs {
 		t.Fatal(a, b)
 	}
