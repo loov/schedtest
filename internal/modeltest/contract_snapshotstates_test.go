@@ -664,6 +664,62 @@ func TestSnapshotLanes(t *testing.T) {
 	}
 }
 
+//schedtest:ensures old(does(op))
+func savesResult(op func()) {}
+
+func does(op func()) bool { op(); return true }
+
+// TestSnapshotRelease checks that an Unlock in a snapshot, which releases
+// nothing, never counts as an act, whichever way the model runs it. If it
+// did, others could run between the snapshot and the Broadcast.
+func TestSnapshotRelease(t *testing.T) {
+	release := func(s *schedtest.Scenario, form string) {
+		var mu sync.Mutex
+		var rw, read sync.RWMutex
+		mu.Lock()
+		rw.Lock()
+		read.RLock()
+		cond := sync.NewCond(&mu)
+		s.Go("saves", func(a *schedtest.Actor) {
+			a.Step("begin")
+			savesResult(func() {
+				switch form {
+				case "nothing":
+				case "Mutex.Unlock":
+					mu.Unlock()
+				case "deferred Mutex.Unlock":
+					defer mu.Unlock()
+				case "RWMutex.Unlock":
+					rw.Unlock()
+				case "deferred RWMutex.Unlock":
+					defer rw.Unlock()
+				case "RWMutex.RUnlock":
+					read.RUnlock()
+				case "deferred RWMutex.RUnlock":
+					defer read.RUnlock()
+				}
+			})
+			cond.Broadcast()
+		})
+		s.Go("other", func(a *schedtest.Actor) { a.Step("other") })
+	}
+	for name, cfg := range map[string]schedtest.ModelConfig{"optimized": {}, "reference": {Mode: schedtest.ModelReference}, "shared memory": {SharedMemory: true}} {
+		var want schedtest.Stats
+		for _, form := range []string{"nothing", "Mutex.Unlock", "deferred Mutex.Unlock", "RWMutex.Unlock", "deferred RWMutex.Unlock", "RWMutex.RUnlock", "deferred RWMutex.RUnlock"} {
+			m, err := schedtest.CompileCaseWithConfig(cfg, form, release)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := m.Search(t, schedtest.Options{})
+			if form == "nothing" {
+				want = got
+			} else if got != want {
+				t.Errorf("%s, %s: %+v, want %+v", name, form, got, want)
+			}
+		}
+	}
+}
+
 func BenchmarkSnapshot(b *testing.B) {
 	for _, c := range readingCases {
 		b.Run(c.name, func(b *testing.B) {

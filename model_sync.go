@@ -329,8 +329,10 @@ func (v *Executor) holdTried(entry int64) {
 	}
 }
 
-// drop records a release. Go lets another goroutine unlock a mutex, so a
-// lock the current actor does not hold is taken from its holder.
+// drop records a release and counts it as an act. In a contract nothing is
+// released, so Unlock and RUnlock do not count there. Go lets another
+// goroutine unlock a mutex, so a lock the current actor does not hold is taken
+// from its holder.
 func (v *Executor) drop(entry int64) {
 	v.acted = true
 	if !v.holders || v.release1(v.t, entry) {
