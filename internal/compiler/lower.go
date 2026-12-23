@@ -49,6 +49,7 @@ type program struct {
 	allocations []allocation
 	*source
 	name, world           string
+	worldObj              *types.TypeName // nil for a generated scenario world
 	member                string // entry label of a group member as an expression of its actor id
 	fields, locals, temps []variable
 	names                 map[types.Object]string
@@ -132,8 +133,12 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	if !ok || named.TypeArgs().Len() != 0 {
 		p.fail(fn, "expected a named, non-generic state struct")
 	}
+	if named.Obj().Pkg() != p.pkg {
+		p.fail(fn, "expected a local state struct")
+	}
 	if p.world == "" {
-		p.world = named.Obj().Name()
+		p.worldObj = named.Obj()
+		p.world = p.worldObj.Name()
 		st, ok := named.Underlying().(*types.Struct)
 		if !ok {
 			p.fail(fn, "expected a shared struct")
@@ -175,7 +180,7 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 			p.lockers = p.bindConds(fn, st, locks)
 		}
 		p.controlled = locks > 0 || p.extended
-	} else if named.Obj().Name() != p.world {
+	} else if named.Obj() != p.worldObj {
 		p.fail(fn, "helpers must share the actor's world")
 	}
 	if args.Len() > 0 {
