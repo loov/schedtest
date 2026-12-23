@@ -131,3 +131,86 @@ func TestOmittedDuplicate(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWideUnique(t *testing.T) {
+	var out Steps[int]
+	for i := range 32 {
+		out.Add(string(rune('a'+i)), i, true)
+	}
+	seen := make(map[string]bool)
+	for range 2 {
+		if err := unique(&out, seen); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out.Add("a", 33, true)
+	if unique(&out, seen) == nil {
+		t.Fatal("missed repeated action")
+	}
+}
+
+func TestReductionVisitsEachSuccessorOnce(t *testing.T) {
+	var calls [2]int
+	offers := func(which, limit int) func(int, *Steps[int]) {
+		return func(s int, out *Steps[int]) {
+			calls[which]++
+			for i := range limit {
+				if s&(1<<i) == 0 {
+					out.Add(string(rune('a'+i)), s|1<<i, true)
+				}
+			}
+		}
+	}
+	m := Model[int]{Next: offers(0, 16)}
+	if n, err := m.CheckReduction(0, offers(1, 8), nil); err != nil || n != 64 {
+		t.Fatal(n, err)
+	}
+	if calls != [2]int{17, 9} {
+		t.Fatal(calls)
+	}
+}
+
+// Only two offers survive at the root, but every omitted successor
+// has a wide list. Retaining them all would take quadratic space.
+func wideReduction(t testing.TB, width int) func() {
+	names := make([]string, width+2)
+	for i := range names {
+		names[i] = string(rune(1 + i))
+	}
+	next := func(s int, out *Steps[int]) {
+		for i, k := range names {
+			if i != s-1 {
+				out.Add(k, s+i+1, true)
+			}
+		}
+	}
+	m := Model[int]{Next: next}
+	reduced := func(s int, out *Steps[int]) {
+		if s == 0 {
+			out.Add(names[0], 1, true)
+			out.Add(names[1], 2, true)
+			return
+		}
+		next(s, out)
+	}
+	return func() {
+		if n, err := m.CheckReduction(0, reduced, nil); n != 2*width || err != nil {
+			t.Fatal(n, err)
+		}
+	}
+}
+
+func TestWideReductionStorage(t *testing.T) {
+	run := wideReduction(t, 512)
+	if n := testing.AllocsPerRun(3, run); n >= 256 {
+		t.Fatalf("%.0f allocations for 512 omitted successors", n)
+	}
+}
+
+func BenchmarkWideReduction(b *testing.B) {
+	run := wideReduction(b, 1024)
+	b.ReportAllocs()
+	for b.Loop() {
+		run()
+	}
+}
