@@ -3,7 +3,6 @@ package schedtest
 import (
 	"fmt"
 	"reflect"
-	"slices"
 )
 
 // brokenError stands in for an error whose own methods panic, such as a nil
@@ -24,7 +23,7 @@ func sound(err error) (safe error) {
 			safe = &brokenError{err}
 		}
 	}()
-	walkError(err, func(e error) bool {
+	walkError(err, true, func(e error) bool {
 		if x, ok := e.(interface{ Is(error) bool }); ok {
 			x.Is(e)
 		}
@@ -38,11 +37,15 @@ func sound(err error) (safe error) {
 }
 
 // walkError calls visit on err and the errors it wraps, in the order of
-// errors.Is, until visit returns true. It panics if err wraps itself.
-func walkError(err error, visit func(error) bool) bool {
+// errors.Is, until visit returns true. In strict mode a panic
+// reaches sound. Other searches can still inspect the next sibling.
+func walkError(err error, strict bool, visit func(error) bool) bool {
 	budget := 1 << 16 // more errors than anything but a cycle holds
 	var walk func(error) bool
 	walk = func(err error) bool {
+		if !strict {
+			defer func() { _ = recover() }()
+		}
 		for err != nil {
 			if budget--; budget < 0 {
 				panic("error wraps itself")
@@ -54,7 +57,15 @@ func walkError(err error, visit func(error) bool) bool {
 			case interface{ Unwrap() error }:
 				err = x.Unwrap()
 			case interface{ Unwrap() []error }:
-				return slices.ContainsFunc(x.Unwrap(), walk)
+				for _, child := range x.Unwrap() {
+					if budget < 0 {
+						return false
+					}
+					if walk(child) {
+						return true
+					}
+				}
+				return false
 			default:
 				return false
 			}
@@ -74,7 +85,7 @@ func find[T error](err error) (found T, ok bool) {
 	}
 	defer func() { _ = recover() }()
 	var zero T
-	walkError(err, func(e error) bool {
+	walkError(err, false, func(e error) bool {
 		if b, broken := e.(*brokenError); broken {
 			found, ok = find[T](b.err)
 			return ok
@@ -126,7 +137,7 @@ func has[T error](err error) bool { _, ok := find[T](err); return ok }
 // purpose as find, but asks no Is method.
 func wraps(err, target error) (ok bool) {
 	defer func() { _ = recover() }()
-	return walkError(err, func(e error) bool {
+	return walkError(err, false, func(e error) bool {
 		b, broken := e.(*brokenError)
 		return e == target || broken && wraps(b.err, target)
 	})
@@ -135,21 +146,23 @@ func wraps(err, target error) (ok bool) {
 // Error formats the original error.
 func (b *brokenError) Error() string { return valueText(b.err) }
 
-// Is matches the original error until one of its methods panics.
+// Is matches the original error and skips methods that panic.
 func (b *brokenError) Is(target error) (ok bool) {
 	defer func() { _ = recover() }()
 	equatable := reflect.TypeOf(target).Comparable()
-	return walkError(b.err, func(e error) bool {
+	return walkError(b.err, false, func(e error) bool {
+		defer func() { _ = recover() }()
 		x, has := e.(interface{ Is(error) bool })
 		return equatable && e == target || has && x.Is(target)
 	})
 }
 
-// As matches the original error until one of its methods panics.
+// As matches the original error and skips methods that panic.
 func (b *brokenError) As(target any) (ok bool) {
 	defer func() { _ = recover() }()
 	v := reflect.ValueOf(target).Elem()
-	return walkError(b.err, func(e error) bool {
+	return walkError(b.err, false, func(e error) bool {
+		defer func() { _ = recover() }()
 		if reflect.TypeOf(e).AssignableTo(v.Type()) {
 			v.Set(reflect.ValueOf(e))
 			return true
