@@ -386,11 +386,15 @@ func TestMinimizeReplayFlag(t *testing.T) {
 		}
 		return small, stats, f
 	}
+	previous := flag.Lookup("schedtest.replay").Value.String()
+	if err := flag.Set("schedtest.replay", ""); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = flag.Set("schedtest.replay", previous) })
 	want, _, found := test()
 	if err := flag.Set("schedtest.replay", schedtest.Schedule(found.Reproducer())); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = flag.Set("schedtest.replay", "") })
 	got, stats, again := test()
 	if !reflect.DeepEqual(got, want) || reflect.DeepEqual(got, c) || !stats.Replayed || !found.Matches(again) {
 		t.Fatal(got, want, stats, again)
