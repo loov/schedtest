@@ -574,8 +574,10 @@ func (r *fileContracts) invariant(gd *ast.GenDecl, ts *ast.TypeSpec) error {
 		if err != nil {
 			return err
 		}
-		if strings.Contains(stmt, "schedtest_Held(") || strings.Contains(stmt, "schedtest_RHeld(") {
-			return fmt.Errorf("%s: an invariant has no current actor to ask Held or RHeld about", r.fs.Position(cm.Slash))
+		for _, state := range x.states {
+			if state.stub == "schedtest_Held" || state.stub == "schedtest_RHeld" {
+				return fmt.Errorf("%s: an invariant has no current actor to ask Held or RHeld about", r.fs.Position(cm.Slash))
+			}
 		}
 		body.WriteString(stmt)
 	}
