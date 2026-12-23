@@ -12,6 +12,10 @@ import (
 
 // History records call intervals. Share one history across the actors
 // of a scenario. Its zero value is ready for use.
+//
+// Begin, End and Operations copy values shallowly. Keep any referenced
+// data immutable until all checks of the history finish. For a byte
+// buffer that the caller reuses, record h.Begin(slices.Clone(buf)).
 type History[Input any, Output comparable] struct {
 	mu    sync.Mutex
 	clock int
