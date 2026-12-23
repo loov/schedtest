@@ -51,15 +51,12 @@ func (m Model[S]) Decode(code string) ([]Step, error) {
 // Witness checks that the path ends in the named invariant violation,
 // deadlock or fair stutter with an outstanding response.
 func (m Model[S]) Witness(path []Step, name string) bool {
-	return m.witness(path, name, false)
+	return m.validate(63) == nil && m.witness(path, name, false)
 }
 
 // Removing steps can move a later offer to a different position. Only
 // repair private candidates, never a path supplied for strict replay.
 func (m Model[S]) witness(path []Step, name string, repair bool) bool {
-	if m.Next == nil {
-		return false
-	}
 	s := m.Initial
 	var out Steps[S]
 	var pending uint64
