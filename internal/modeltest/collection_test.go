@@ -261,3 +261,28 @@ func TestCollectWithoutAllocation(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectHandles(t *testing.T) {
+	type setup = schedtest.Scenario
+	for _, cfg := range []schedtest.ModelConfig{{}, {Mode: schedtest.ModelCompare}} {
+		cfg.Check(t, func(s *schedtest.Scenario) {
+			var setups [2]*setup
+			var actors [2]*schedtest.Actor
+			s.Go("allocate", func(a *schedtest.Actor) {
+				setups[0] = new(setup)
+				a.Step("collect")
+				setups[1] = new(setup)
+				if setups[0] == setups[1] || setups[0] == s {
+					panic("reused a live scenario")
+				}
+				for i := range actors {
+					actors[i] = new(schedtest.Actor)
+					a.Step("collect")
+				}
+				if actors[0] == actors[1] || actors[0] == a {
+					panic("reused a live actor")
+				}
+			})
+		}, schedtest.Options{})
+	}
+}

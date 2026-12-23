@@ -309,11 +309,9 @@ func (p *program) wordKind(t types.Type) traceKind {
 		return traceBox
 	case *types.Pointer:
 		if p.traceKind(u.Elem()) == traceHandle {
-			// Only the lane checks look at an actor's handle.
-			if isSpecial(u.Elem(), "github.com/loov/schedtest", "Actor") {
-				return traceHandle
-			}
-			return traceScalar
+			// Setup handles have fixed addresses, but actors can
+			// allocate their own values of both handle types.
+			return traceHandle
 		}
 		return traceAddress
 	case *types.Slice:
