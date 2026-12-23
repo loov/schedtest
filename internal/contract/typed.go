@@ -60,18 +60,14 @@ const (
 // has no such method, but not before its receiver has a type. A call that is
 // one of lockStateStubs then gets a variable of its result type in its place
 // for the next attempt.
-func (c *Rewriter) typed(src string, start token.Pos, in scope) (*typed, error) {
-	t := &typed{src: src, start: start, in: in, uses: map[types.Object]bool{}, states: map[token.Pos]lockState{}, olds: map[token.Pos]*ast.CallExpr{}}
-	var err error
-	if t.x, err = parser.ParseExpr(src); err != nil {
-		return nil, err
-	}
+func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope) (*typed, error) {
+	t := &typed{x: parsed, src: src, start: start, in: in, uses: map[types.Object]bool{}, states: map[token.Pos]lockState{}, olds: map[token.Pos]*ast.CallExpr{}}
 	if err := t.oldArguments(c.fs); err != nil {
 		return nil, err
 	}
 	at := c.visible(in)
-	// Each attempt has fresh syntax nodes. Keep their types so old
-	// arguments inside a replaced receiver still have their bindings.
+	// Keep the types from every attempt so old arguments inside a
+	// replaced receiver still have their bindings.
 	t.info = &types.Info{
 		Types:      map[ast.Expr]types.TypeAndValue{},
 		Defs:       map[*ast.Ident]types.Object{},
@@ -80,8 +76,12 @@ func (c *Rewriter) typed(src string, start token.Pos, in scope) (*typed, error) 
 		Selections: map[*ast.SelectorExpr]*types.Selection{},
 	}
 	for {
-		t.checked, _ = parser.ParseExpr(src)
-		t.replace()
+		t.checked = parsed
+		if in.old || len(t.states) != 0 {
+			// Only a rewrite needs fresh syntax nodes.
+			t.checked, _ = parser.ParseExpr(src)
+			t.replace()
+		}
 		err := types.CheckExpr(token.NewFileSet(), c.pkg, at, t.checked, t.info)
 		if err == nil {
 			// Arguments of old run when the defer is registered. Only their

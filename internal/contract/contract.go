@@ -298,7 +298,7 @@ func (r *fileContracts) parse(cm *ast.Comment, kind, expr string, in scope) (*ty
 	} else if err != nil {
 		return nil, fmt.Errorf("%s: %s: %v", r.fs.Position(start), kind, err)
 	}
-	return r.typed(expr[:parsed.End()-1], start, in)
+	return r.typed(parsed, expr[:parsed.End()-1], start, in)
 }
 
 // flag spells a bool, since the program can declare something named true.
