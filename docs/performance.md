@@ -252,11 +252,12 @@ choice of the other.
 Try `-compiled` when actors do a lot of arithmetic or slice indexing
 between scheduling points. Compare the total time for the same search
 with and without the flag, including the time to build the test overlay.
+From the repository root, time the counter example both ways.
 
 ```sh
 go install github.com/loov/schedtest/cmd/schedtest
-time schedtest explore -run '^TestCounter$' .
-time schedtest explore -compiled -run '^TestCounter$' .
+time schedtest explore -run '^TestCounter$' ./examples/basic
+time schedtest explore -compiled -run '^TestCounter$' ./examples/basic
 ```
 
 The overlay compiles loads, stores, slice indexing, integer arithmetic
