@@ -24,11 +24,12 @@ func hash(key any) {}
 // find returns the index of key or -1. Go hashes the key even when the
 // map is empty.
 func (m *SyncMap) find(key any) int {
+	state := m.state
 	hash(key)
-	if m.state == nil {
+	if state == nil {
 		return -1
 	}
-	for i, k := range m.state.keys {
+	for i, k := range state.keys {
 		if k == key {
 			return i
 		}
