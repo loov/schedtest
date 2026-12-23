@@ -48,6 +48,9 @@ func (c *Rewriter) guardedRead(x ast.Expr, info *types.Info) ast.Expr {
 	var read ast.Expr
 	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
 	ast.Inspect(x, func(n ast.Node) bool {
+		if read != nil {
+			return false
+		}
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok || part[sel] {
 			return true
@@ -69,13 +72,10 @@ func (c *Rewriter) guardedRead(x ast.Expr, info *types.Info) ast.Expr {
 				}
 			}
 		}
-		paths := readPaths(info, sel)
-		for _, written := range c.guarded {
-			for _, path := range paths {
-				// Either one can contain the other.
-				if n := min(len(path), len(written)); read == nil && slices.Equal(path[:n], written[:n]) {
-					read = sel
-				}
+		for _, path := range readPaths(info, sel) {
+			if c.guarded.overlaps(path) {
+				read = sel
+				return false
 			}
 		}
 		return true
@@ -83,17 +83,51 @@ func (c *Rewriter) guardedRead(x ast.Expr, info *types.Info) ast.Expr {
 	return read
 }
 
+// fieldWrites indexes writes by the fields leading to them. A nil
+// subtree means a write to the entire field, including all its parts.
+type fieldWrites map[*types.Var]fieldWrites
+
+func (w fieldWrites) add(path []*types.Var) {
+	for i, field := range path {
+		if i == len(path)-1 {
+			w[field] = nil
+			return
+		}
+		next, ok := w[field]
+		if !ok {
+			next = fieldWrites{}
+			w[field] = next
+		} else if next == nil {
+			return
+		}
+		w = next
+	}
+}
+
+// A read overlaps a write if either path contains the other.
+func (w fieldWrites) overlaps(path []*types.Var) bool {
+	for _, field := range path {
+		next, ok := w[field]
+		if !ok {
+			return false
+		}
+		if next == nil {
+			return true
+		}
+		w = next
+	}
+	return true
+}
+
 // guardedFields finds the fields that a lock guards: fields that some
 // assignment in the package may write and whose struct also holds a
 // sync.Mutex or sync.RWMutex, see guardedPath. A field set only by
 // composite literals does not change after construction and needs no
 // guard.
-func (c *Rewriter) guardedFields() [][]*types.Var {
-	guarded := [][]*types.Var{}
+func (c *Rewriter) guardedFields() fieldWrites {
+	guarded := fieldWrites{}
 	mark := func(x ast.Expr) {
-		if path := guardedPath(c.info, x, 0); path != nil {
-			guarded = append(guarded, path)
-		}
+		guarded.add(guardedPath(c.info, x, 0))
 	}
 	for _, file := range c.files {
 		ast.Inspect(file, func(n ast.Node) bool {

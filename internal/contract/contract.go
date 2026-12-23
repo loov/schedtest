@@ -125,7 +125,7 @@ type Rewriter struct {
 	files []*ast.File                 // the files of that check
 	decls map[token.Pos]*ast.FuncDecl // local functions and methods
 	// guarded holds the fields that a lock guards, see guardedFields.
-	guarded [][]*types.Var
+	guarded fieldWrites
 	count   int // generated functions so far, for unique names
 	olds    int // values of old in ensures so far, for unique names
 	scopes  int // expressions checked so far, for unique positions

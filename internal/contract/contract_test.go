@@ -349,6 +349,9 @@ func (l *house) change()          { l.n++ }
 		{"embedded pointer to one", "//schedtest:ensures l.at > 0\nfunc (l *byEmbedded) f() { l.Lock(); l.Unlock() }\n", "ensures reads l.at after"},
 		{"pointer to one", "//schedtest:ensures l.n > 0\nfunc (l *cursor) g() { l.in.Lock(); l.in.Unlock() }\n", ""},
 		{"count behind a pointer to one", "//schedtest:ensures l.in.n > 0\nfunc (l *cursor) g() { l.in.Lock(); l.in.n++; l.in.Unlock() }\n", "ensures reads l.in.n after"},
+		{"whole after repeated writes", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f() { l.in.b++; l.in.b++; var x entry; l.in = x.in; l.mu.Unlock() }\n", after},
+		{"whole before nested write", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f() { var x entry; l.in = x.in; l.in.b++; l.mu.Unlock() }\n", after},
+		{"whole read after nested write", "//schedtest:ensures l.in == l.in\nfunc (l *entry) f" + release, after},
 		{"value next to a written one", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f" + release, ""},
 
 		{"returned after direct call", keep + "() { g := func() func(){ return l.mu.Unlock }; g(); g()() }\n", after},
