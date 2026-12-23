@@ -124,22 +124,33 @@ func (p Plan[Snapshot]) replay(t *testing.T, o Options) (Stats, error) {
 		return Stats{}, fmt.Errorf("schedtest: replay with goroutines cannot check Cover")
 	}
 	stats, err := runScenario(t, func(r *Run) {
-		var check func(Snapshot) error
-		var choice Choice
-		before, current := p.Initial, p.Initial
-		if p.Check != nil || p.CheckTransition != nil || p.Terminal != nil || p.Eventually != nil {
-			check = func(s Snapshot) error {
-				current = s
-				return p.checkStep(before, choice, s)
-			}
+		if p.CheckTransition == nil && p.Eventually == nil && p.Terminal == nil {
+			p.Setup(r, p.Initial, p.Check)
+			return
 		}
+		current := p.Initial
 		if p.Eventually != nil {
 			r.progress = func() bool { return p.Eventually(current) }
 		}
 		if p.Terminal != nil {
 			r.final = func() error { return p.Terminal(current) }
 		}
-		p.Setup(r, p.Initial, check)
+		if p.CheckTransition == nil {
+			p.Setup(r, p.Initial, func(s Snapshot) error {
+				current = s
+				if p.Check != nil {
+					return p.Check(s)
+				}
+				return nil
+			})
+			return
+		}
+		before := p.Initial
+		var choice Choice
+		p.Setup(r, p.Initial, func(s Snapshot) error {
+			current = s
+			return p.checkStep(before, choice, s)
+		})
 		observe := r.Before
 		r.Before = func(c Choice) {
 			before, choice = current, c

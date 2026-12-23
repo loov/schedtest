@@ -145,3 +145,23 @@ func TestPlanReplayNamedDeadlock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPlanKeepsBefore(t *testing.T) {
+	for _, transition := range []bool{false, true} {
+		p := writersPlan()
+		var before, checked int
+		setup := p.Setup
+		p.Setup = func(r *Run, s [2]int, check func([2]int) error) {
+			setup(r, s, check)
+			r.Before = func(Choice) { before++ }
+		}
+		p.Check = func([2]int) error { checked++; return nil }
+		if transition {
+			p.CheckTransition = func([2]int, Choice, [2]int) error { return nil }
+		}
+		st := p.Replay(t, Options{Schedule: "0,1,1,0"})
+		if before != 4 || checked != 4 {
+			t.Fatal(transition, before, checked, st)
+		}
+	}
+}
