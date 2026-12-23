@@ -58,9 +58,16 @@ func TestLastSeat(t *testing.T) {
 ```
 
 The test fails when both customers see a free seat before either books
-it. Each number in the replay flag selects the actor that takes the next
-step. Go controls what happens inside a step. The fix belongs in
-`Flight`: a `TryBook` method that checks and books under one lock.
+it. The failure shows the two checks followed by the two bookings.
+
+```text
+invariant failed at flight_test.go:40
+steps: 0:customer[0]/0, 1:customer[1]/0, 0:book/0, 1:book/0
+```
+
+Each number in the replay flag selects the actor that takes the next
+step. Go controls what happens inside a step. Give `Flight` a `TryBook`
+method that checks and books under one lock.
 
 Register one actor with `s.Go(name, fn)`. An empty name becomes the
 registration index, starting with `actor0`. Use `s.Group(name, n, fn)`

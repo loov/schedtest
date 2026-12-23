@@ -31,8 +31,8 @@ import (
 //
 // Combine flags with a comma, as in <!-- doccheck: replaces, fails -->.
 //
-// When the next fenced block after a failing example is a text block, each
-// of its lines must appear in the test output, with durations written as
+// After a failing example quote its expected failure in a text block.
+// Each line must appear in the test output, with durations written as
 // (0.00s). The text block can quote part of the log.
 
 var (
@@ -409,6 +409,8 @@ func TestDocExamples(t *testing.T) {
 				t.Fatalf("does not build:\n%s", out)
 			case s.fails && err == nil:
 				t.Fatalf("passed, but the docs say it fails:\n%s", out)
+			case s.fails && (!strings.Contains("\n"+out, "\n--- FAIL: ") || strings.TrimSpace(s.log) == ""):
+				t.Fatalf("expected a failed test and a quoted failure in the docs:\n%s", out)
 			case !s.fails && err != nil:
 				t.Fatalf("failed:\n%s", out)
 			}
