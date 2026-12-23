@@ -409,9 +409,28 @@ func (p *source) sameVar(x, y ast.Expr) bool {
 		if i.Value != nil && j.Value != nil {
 			return constant.Compare(i.Value, token.EQL, j.Value)
 		}
-		return p.sameVar(x.Index, y.Index)
+		return p.sameIndex(x.Index, y.Index)
 	}
 	return false
+}
+
+// sameIndex compares values. For a recursive pointer type, k and *k
+// have the same type but need not be the same map key.
+func (p *source) sameIndex(x, y ast.Expr) bool {
+	x, y = ast.Unparen(x), ast.Unparen(y)
+	switch x := x.(type) {
+	case *ast.StarExpr:
+		y, ok := y.(*ast.StarExpr)
+		return ok && p.sameIndex(x.X, y.X)
+	case *ast.UnaryExpr:
+		y, ok := y.(*ast.UnaryExpr)
+		return ok && x.Op == token.AND && y.Op == token.AND && p.sameIndex(x.X, y.X)
+	}
+	switch y.(type) {
+	case *ast.StarExpr, *ast.UnaryExpr:
+		return false
+	}
+	return p.sameVar(x, y)
 }
 
 // holds reports whether a value of type t contains one of st.

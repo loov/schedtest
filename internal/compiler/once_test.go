@@ -142,6 +142,11 @@ func TestRejectOnceFunc(t *testing.T) {
 		{"type World struct{ f func(); Count int }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func() { w.Count++; w.f() }) }", "OnceFunc must finish within one step"},
 		// The plan has one world, so the function must use the world that
 		// holds it.
+		{pool + "type key *key; func link(m map[key]*World, k key) { m[k].f = sync.OnceFunc(m[*k].conn) }", "cannot tell"},
+		{pool + "type key *key; func link(m map[key]*World, k key) { m[*k].f = sync.OnceFunc(m[**k].conn) }", "cannot tell"},
+		{pool + "type key *key; func link(m map[*key]*World, k key) { m[&k].f = sync.OnceFunc(m[&*k].conn) }", "cannot tell"},
+		{pool + "type key *key; func link(m map[*key]*World, k key) { m[&*k].f = sync.OnceFunc(m[&*(k)].conn) }", ""},
+		{pool + "type key *key; func link(m map[key]*World, k key) { m[*k].f = sync.OnceFunc(m[*(k)].conn) }", ""},
 		{pool + "func link(m map[any]*World) { m[int(1)].f = sync.OnceFunc(m[int64(1)].conn) }", "cannot tell"},
 		{pool + "func link(m map[any]*World, i int) { m[i].f = sync.OnceFunc(m[&i].conn) }", "cannot tell"},
 		{pool + "type key = int; func link(m map[any]*World) { m[1].f = sync.OnceFunc(m[key(2-1)].conn) }", ""},
