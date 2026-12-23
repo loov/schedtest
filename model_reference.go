@@ -66,32 +66,103 @@ func (s *image) difference(other *image) string {
 			}
 		}
 	}
-	for _, obj := range s.fixed {
-		// The history slot holds a runner-local tuple ID in an int.
-		if obj.base == s.historyAddr {
+	if s.comparisons == nil && len(s.fixed) != 0 {
+		last := s.fixed[len(s.fixed)-1]
+		s.comparisons = make([]wordComparison, last.base+last.size)
+		for _, obj := range s.fixed {
+			// The history slot holds a runner-local tuple ID in an int.
+			if obj.base != s.historyAddr {
+				comparisonLayout(s.comparisons[obj.base:obj.base+obj.size], obj.elem)
+			}
+		}
+	}
+	for i, kind := range s.comparisons {
+		if kind == skipWord {
 			continue
 		}
-		for i := range obj.size {
-			_, typ := fieldAt(obj.elem, i%width(obj.elem))
-			if !comparableWord(typ) {
+		addr := int64(i)
+		x, y := s.load(addr), other.load(addr)
+		switch kind {
+		case compareText:
+			if s.text[x] == other.text[y] {
 				continue
 			}
-			addr := obj.base + i
-			x, y := s.display(typ, s.load(addr)), other.display(typ, other.load(addr))
-			if x != y {
-				return fmt.Sprintf("setup word %d (%s versus %s)", addr, x, y)
+		case compareBool:
+			if (x != 0) == (y != 0) {
+				continue
+			}
+		case compareClock:
+			if clockReading(x) == clockReading(y) {
+				continue
+			}
+		default:
+			if x == y {
+				continue
 			}
 		}
+		obj := s.fixed[objectIndex(s.fixed, addr)]
+		_, typ := fieldAt(obj.elem, (addr-obj.base)%width(obj.elem))
+		return fmt.Sprintf("setup word %d (%s versus %s)", addr, s.display(typ, x), other.display(typ, y))
 	}
 	return ""
 }
 
-// comparableWord reports whether two runners store equal values of t as
-// comparable words. Addresses and packed values differ between them.
-func comparableWord(t types.Type) bool {
-	if k, ok := specialKind(t); ok {
-		return k == traceScalar
+// wordComparison records how to compare a setup word across runners.
+// Addresses and packed IDs have meaning only within their own runner.
+type wordComparison byte
+
+const (
+	skipWord wordComparison = iota
+	compareScalar
+	compareText
+	compareBool
+	compareClock
+)
+
+// comparisonLayout fills the comparison for each word occupied by repeated
+// values of t. Only a mismatch needs the field path and the printed values.
+func comparisonLayout(dst []wordComparison, t types.Type) {
+	if len(dst) == 0 {
+		return
 	}
-	basic, ok := t.Underlying().(*types.Basic)
-	return ok && basic.Kind() != types.UnsafePointer
+	// Named basic types such as time.Duration still carry plain values.
+	if _, basic := t.Underlying().(*types.Basic); !basic && special(t) != "" {
+		if k, ok := specialKind(t); !ok || k != traceScalar {
+			return
+		}
+		if isSpecial(t, "time", "Time") {
+			dst[0] = compareClock
+		} else {
+			dst[0] = compareScalar
+		}
+	} else {
+		switch u := t.Underlying().(type) {
+		case *types.Struct:
+			at := 0
+			for f := range u.Fields() {
+				end := min(len(dst), at+int(width(f.Type())))
+				comparisonLayout(dst[at:end], f.Type())
+				at = end
+			}
+		case *types.Array:
+			comparisonLayout(dst, u.Elem())
+			return
+		case *types.Basic:
+			switch {
+			case u.Kind() == types.UnsafePointer:
+				return
+			case u.Info()&types.IsString != 0:
+				dst[0] = compareText
+			case u.Info()&types.IsBoolean != 0:
+				dst[0] = compareBool
+			default:
+				dst[0] = compareScalar
+			}
+		default:
+			return
+		}
+	}
+	for i := int(width(t)); i < len(dst); {
+		i += copy(dst[i:], dst[:i])
+	}
 }

@@ -87,7 +87,8 @@ type program struct {
 	groups        []group
 	sources       map[string][]string
 	labels        map[int64]string
-	fixed         []object // setup descriptors shared by all layouts
+	fixed         []object         // setup descriptors shared by all layouts
+	comparisons   []wordComparison // one per setup word in ModelCompare
 	fixedTimers   int
 	fixedEnd      int64
 	roots         []rootCell

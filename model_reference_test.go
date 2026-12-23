@@ -23,6 +23,7 @@ func TestDifferenceWords(t *testing.T) {
 		{named("sync", "Mutex"), true},
 		{named("sync", "WaitGroup"), true},
 		{named("time", "Time"), true},
+		{types.NewNamed(types.NewTypeName(0, types.NewPackage("time", "time"), "Duration", nil), types.Typ[types.Int64], nil), true},
 		{named("time", "Timer"), false},
 		{named("sync/atomic", "Pointer"), false},
 		{types.NewPointer(types.Typ[types.Int]), false},
@@ -50,5 +51,39 @@ func TestDifferenceWords(t *testing.T) {
 	}
 	if diff := violation.difference(fault); !strings.Contains(diff, "only the reference runner") {
 		t.Error("violation of the reference runner:", diff)
+	}
+}
+
+// TestDifferenceValues compares strings with runner-local IDs and setup
+// values whose displayed readings can match across different encodings.
+func TestDifferenceValues(t *testing.T) {
+	pkg := types.NewPackage("time", "time")
+	clock := types.NewNamed(types.NewTypeName(0, pkg, "Time", nil), types.NewStruct(nil, nil), nil)
+	record := types.NewStruct([]*types.Var{
+		types.NewField(0, nil, "Text", types.Typ[types.String], false),
+		types.NewField(0, nil, "Ready", types.Typ[types.Bool], false),
+		types.NewField(0, nil, "Clock", clock, false),
+		types.NewField(0, nil, "Link", types.NewPointer(clock), false),
+	}, nil)
+	s := &image{program: &program{fixed: []object{{1, 8, types.NewArray(record, 2)}}, text: []string{"", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 1, 1, timeEpoch + 42, 3}}
+	other := &image{program: &program{text: []string{"", "bye", "hello"}}, flat: []int64{0, 0, 0, 0, 0, 2, 2, 42, 6}}
+	if diff := s.difference(other); diff != "" {
+		t.Fatal(diff)
+	}
+	if n := testing.AllocsPerRun(10, func() {
+		if diff := s.difference(other); diff != "" {
+			t.Fatal(diff)
+		}
+	}); n != 0 {
+		t.Errorf("matching setup words allocated %g times", n)
+	}
+	for i, x := range []int64{1, 0, 43} {
+		addr := 5 + i
+		old := other.flat[addr]
+		other.flat[addr] = x
+		if s.difference(other) == "" {
+			t.Errorf("missed difference at %d", addr)
+		}
+		other.flat[addr] = old
 	}
 }
