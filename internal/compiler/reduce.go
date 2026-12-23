@@ -63,11 +63,7 @@ func (q *scenario) symmetry(b *bytes.Buffer, state string) {
 
 // access combines both branches up to the next gate. A branch condition reads
 // shared state even when neither arm writes it.
-func (p *program) access(pc int) (reads, writes uint64) {
-	bits := make(map[string]uint64)
-	for j, v := range p.fields {
-		bits[v.name] = 1 << j
-	}
+func (p *program) access(pc int, fields map[string]uint64, all uint64) (reads, writes uint64) {
 	visited := map[int]bool{}
 	var walk func(int)
 	walk = func(at int) {
@@ -77,15 +73,12 @@ func (p *program) access(pc int) (reads, writes uint64) {
 		visited[at] = true
 		i := p.code[at]
 		if i.invoke != nil {
-			for _, bit := range bits {
-				reads |= bit
-				writes |= bit
-			}
+			reads, writes = all, all
 		}
 		for _, name := range i.reads {
-			reads |= bits[name]
+			reads |= fields[name]
 		}
-		writes |= bits[i.write]
+		writes |= fields[i.write]
 		for _, next := range []int{i.next, i.other} {
 			if next >= 0 && !p.code[next].gate() {
 				walk(next)
@@ -112,6 +105,12 @@ func (q *scenario) access(b *bytes.Buffer, state string) int {
 	if !q.hasAccess() {
 		return 100
 	}
+	// All actor groups share the same world layout.
+	masks := make(map[string]uint64)
+	all := uint64(1)<<len(q.groups[0].actor.fields) - 1
+	for i, field := range q.groups[0].actor.fields {
+		masks[field.name] = 1 << i
+	}
 	var writes, fields int64
 	fmt.Fprintf(b, "access:=func(s *%s,id int)schedtest.Access{\n", state)
 	q.dispatch(b, func(g group, f string) string {
@@ -119,7 +118,7 @@ func (q *scenario) access(b *bytes.Buffer, state string) int {
 		fmt.Fprintf(&buf, "switch %s.PC{\n", f)
 		for pc, i := range g.actor.code {
 			if i.gate() {
-				r, w := g.actor.access(pc)
+				r, w := g.actor.access(pc, masks, all)
 				writes += int64(g.n) * int64(bits.OnesCount64(w))
 				fields += int64(g.n) * int64(len(g.actor.fields))
 				fmt.Fprintf(&buf, "case %d:return schedtest.Access{Read:%d,Write:%d}\n", g.actor.pc(pc), r, w)
