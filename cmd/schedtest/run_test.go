@@ -143,3 +143,23 @@ func TestB(t *testing.T){TestA(t)}`,
 	t.Setenv("GOFLAGS", "-mod=mod -json")
 	check("replay", "-out=again.json", "failure.json")
 }
+
+func TestProfileNames(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("check", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	_, alias := os.Stat("CHECK")
+	if err := os.Mkdir("other", 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name     string
+		conflict bool
+	}{{"cpu.out", true}, {"CPU.out", alias == nil}, {"other/CPU.out", false}, {"failure.json", false}} {
+		err := checkRun("profile", ".", config{cpu: "cpu.out", out: tt.name}, nil)
+		if (exitCode(err) == 2) != tt.conflict {
+			t.Errorf("%s: %v, want conflict %v", tt.name, err, tt.conflict)
+		}
+	}
+}

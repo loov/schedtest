@@ -160,10 +160,12 @@ func checkRun(mode, target string, c config, env map[string]string) error {
 		if c.cpu == "" {
 			return usageError("-cpu needs a file name")
 		}
-		if c.out != "" && filepath.Base(c.cpu) == filepath.Base(c.out) {
-			a, errA := os.Stat(filepath.Dir(c.cpu))
-			b, errB := os.Stat(filepath.Dir(c.out))
-			if filepath.Clean(c.cpu) == filepath.Clean(c.out) || errA == nil && errB == nil && os.SameFile(a, b) {
+		if c.out != "" {
+			same, err := sameOutput(c.cpu, c.out)
+			if err != nil {
+				return err
+			}
+			if same {
 				return usageError("-cpu and -out must name different files")
 			}
 		}
@@ -172,6 +174,44 @@ func checkRun(mode, target string, c config, env map[string]string) error {
 		return err
 	}
 	return fresh(c.cpu, "-cpu")
+}
+
+// sameOutput checks names before either file exists. For names that
+// differ only in case, ask the destination filesystem how it folds them.
+func sameOutput(a, b string) (bool, error) {
+	x, y := filepath.Base(a), filepath.Base(b)
+	if !strings.EqualFold(x, y) {
+		return false, nil
+	}
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true, nil
+	}
+	dir := filepath.Dir(a)
+	first, err := os.Stat(dir)
+	if err != nil {
+		return false, err
+	}
+	second, err := os.Stat(filepath.Dir(b))
+	if err != nil || !os.SameFile(first, second) {
+		return false, err
+	}
+	if x == y {
+		return true, nil
+	}
+	probe, err := os.MkdirTemp(dir, ".schedtest-*")
+	if err != nil {
+		return false, err
+	}
+	defer os.Remove(probe)
+	if err := os.Mkdir(filepath.Join(probe, x), 0700); err != nil {
+		return false, err
+	}
+	defer os.Remove(filepath.Join(probe, x))
+	_, err = os.Stat(filepath.Join(probe, y))
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 // untilStopped returns a context that ends with the first signal to stop.
