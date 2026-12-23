@@ -297,13 +297,15 @@ execute.
   advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
   the exported `io` errors such as `io.EOF` and `io.ErrUnexpectedEOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and `fmt.Errorf`
-  with at most one `%w`. `fmt.Sprintf`, `Sprint`, `Sprintln` and
+  with at most one plain `%w` (no flags, width or precision). A nil or
+  missing `%w` operand produces Go's formatting diagnostic and unwraps
+  to nil. `fmt.Sprintf`, `Sprint`, `Sprintln` and
   `Errorf` format strings, booleans, integers, nil and modeled errors.
   `Sprintf`, `Sprintln` and `Errorf` call the `Error` method of a custom
   error with `%v`, `%s`, `%q`, `%x`, `%X` or `%w`. Other operands with
   methods such as `String`, custom errors in `Sprint`, custom errors
   with a `Format` method, nil pointers to custom errors, `Error` methods
-  that panic, `%w` for a value that is not an error, the verbs `%T`,
+  that panic, `%w` for a non-nil non-error operand, the verbs `%T`,
   `%p` and `%#v`, and explicit operand indexes fail as limitations. So
   does a verb that does not fit an operand of a named type, because fmt
   prints the type's name.

@@ -16,8 +16,9 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
-// GenerateBlocks emits test-only straight-line code for reachable scenarios.
-// Calls, branches and suspension points stay in the shared interpreter.
+// GenerateBlocks emits test-only code for straight-line blocks and regions
+// with branches and loops in reachable scenarios. Calls and suspension
+// points stay in the shared interpreter.
 func GenerateBlocks(dir string, paths []string) (code []byte, count int, err error) {
 	return GenerateBlocksContext(context.Background(), dir, paths)
 }
