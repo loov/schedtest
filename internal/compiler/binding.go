@@ -337,7 +337,7 @@ func (p *source) onceFunc(st *types.Struct, u fieldUse, arg ast.Expr, results in
 			p.fail(as, "assign the OnceFunc through a variable that holds the world")
 		}
 		b.root = p.info.Uses[root]
-		if n := p.rebound(b.root, as); n != nil {
+		if n := p.rebound(b.root, u); n != nil {
 			p.fail(n, root.Name+" may hold another world when the OnceFunc assigned at "+p.position(as)+" runs; use a separate variable for each world")
 		}
 		return b
@@ -597,10 +597,10 @@ func pointee(t types.Type) types.Type {
 	return t
 }
 
-// rebound returns a statement that may point v at another world after as
-// assigned a function literal that uses v, or nil. A literal sees the
-// variable and not the pointer it held.
-func (p *source) rebound(v types.Object, as ast.Node) (found ast.Node) {
+// rebound returns a statement that may change v after binding the
+// function literal, or nil. The closure captures the variable.
+func (p *source) rebound(v types.Object, binding fieldUse) (found ast.Node) {
+	as := binding.outer[len(binding.outer)-1]
 	if _, ok := v.Type().Underlying().(*types.Pointer); !ok {
 		return nil
 	}
@@ -613,7 +613,10 @@ func (p *source) rebound(v types.Object, as ast.Node) (found ast.Node) {
 	})
 	p.inspect(func(n ast.Node, stack []ast.Node) {
 		var writes []ast.Expr
+		var returned bool
 		switch n := n.(type) {
+		case *ast.ReturnStmt:
+			returned = len(n.Results) > 0 && p.returnsAnother(v, binding, n, stack)
 		case *ast.AssignStmt:
 			writes = n.Lhs
 		case *ast.RangeStmt:
@@ -623,7 +626,7 @@ func (p *source) rebound(v types.Object, as ast.Node) (found ast.Node) {
 				writes = []ast.Expr{n.X}
 			}
 		}
-		if !slices.ContainsFunc(writes, func(x ast.Expr) bool {
+		if !returned && !slices.ContainsFunc(writes, func(x ast.Expr) bool {
 			id, ok := ast.Unparen(x).(*ast.Ident)
 			return ok && p.info.Uses[id] == v
 		}) {
@@ -650,4 +653,79 @@ func (p *source) rebound(v types.Object, as ast.Node) (found ast.Node) {
 		}
 	})
 	return found
+}
+
+// returnsAnother checks the implicit assignment to v by an explicit return.
+// A nested function assigns its own result slots.
+func (p *source) returnsAnother(v types.Object, binding fieldUse, ret *ast.ReturnStmt, stack []ast.Node) bool {
+	for _, outer := range slices.Backward(stack) {
+		var results *ast.FieldList
+		switch fn := outer.(type) {
+		case *ast.FuncLit:
+			results = fn.Type.Results
+		case *ast.FuncDecl:
+			results = fn.Type.Results
+		default:
+			continue
+		}
+		if results == nil || v.Pos() < results.Pos() || v.Pos() >= results.End() {
+			return false
+		}
+		i := 0
+		for _, field := range results.List {
+			for _, name := range field.Names {
+				if p.info.Defs[name] != v {
+					i++
+					continue
+				}
+				if len(ret.Results) != results.NumFields() {
+					return true
+				}
+				x := ast.Unparen(ret.Results[i])
+				if id, ok := x.(*ast.Ident); ok && p.info.Uses[id] == v {
+					return false
+				}
+				return !p.info.Types[x].IsNil() || !p.discardsWorld(v, binding, ret, outer)
+			}
+		}
+		return false
+	}
+	return false
+}
+
+// discardsWorld lets a constructor return nil when it discards a fresh world.
+// Check that no other use could keep the pointer or the function alive.
+func (p *source) discardsWorld(v types.Object, binding fieldUse, ret *ast.ReturnStmt, fn ast.Node) bool {
+	local := true
+	ast.PreorderStack(fn, nil, func(n ast.Node, stack []ast.Node) bool {
+		// Another operand of the same assignment can save v.
+		if !local || n == binding.at || n == binding.value {
+			return false
+		}
+		id, ok := n.(*ast.Ident)
+		if !ok || p.info.Uses[id] != v {
+			return true
+		}
+		how, value, outer := useOf(id, stack)
+		switch parent := outer[len(outer)-1].(type) {
+		case *ast.AssignStmt:
+			if init, ok := value.(*ast.UnaryExpr); ok && how == set && init.Op == token.AND {
+				_, local = init.X.(*ast.CompositeLit)
+				return false
+			}
+		case *ast.SelectorExpr:
+			if field, ok := p.info.Uses[parent.Sel].(*types.Var); ok {
+				_, local = field.Type().Underlying().(*types.Basic)
+				return false
+			}
+		case *ast.ReturnStmt:
+			if parent != ret {
+				local = !slices.ContainsFunc(outer[1:], func(n ast.Node) bool { _, ok := n.(*ast.FuncLit); return ok })
+				return false
+			}
+		}
+		local = false
+		return false
+	})
+	return local
 }
