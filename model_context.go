@@ -251,6 +251,7 @@ func (v *Executor) contextErr(addr int64) int64 {
 func (v *Executor) contextDone(a int64) int64 {
 	done := v.Load(a + ctxDone)
 	if done != 0 && done != v.closedDone && v.mode != inInvariant && v.mode != inContract && v.Load(a+ctxObserved) == 0 {
+		v.act()
 		v.Store(a+ctxObserved, 1)
 	}
 	return done

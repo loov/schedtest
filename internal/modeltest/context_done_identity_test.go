@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -44,4 +45,45 @@ func TestContextDoneIdentity(t *testing.T) {
 			}
 		})
 	}, schedtest.Options{})
+}
+
+func TestFirstDoneGap(t *testing.T) {
+	for i := range 3 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, how int) {
+			other, stop := context.WithCancel(context.Background())
+			stop()
+			closed := other.Done()
+			ctx, cancel := context.WithCancel(context.Background())
+			ready := make(chan struct{})
+			s.Go("observe", func(*schedtest.Actor) {
+				switch how {
+				case 0:
+					_ = ctx.Done()
+				case 1:
+					_, end := context.WithCancel(ctx)
+					defer end()
+				case 2:
+					_, end := context.WithCancelCause(ctx)
+					defer end(nil)
+				}
+				close(ready)
+			})
+			s.Go("cancel", func(a *schedtest.Actor) {
+				cancel()
+				if ctx.Done() != closed {
+					select {
+					case <-ready:
+					default:
+						a.Fatal("observed before ready")
+					}
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "observed before ready") {
+			t.Errorf("case %d: %v", i, err)
+		}
+	}
 }
