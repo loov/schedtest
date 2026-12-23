@@ -491,3 +491,12 @@ func TestBoundedStates(t *testing.T) {
 		}
 	}
 }
+
+func TestAwaitNil(t *testing.T) {
+	_, err := search(t, func(r *Run) {
+		r.Go(func(a *Actor) { a.Await("wait", nil) })
+	}, Options{})
+	if p, ok := find[*panicFailure](err); !ok || !p.misuse {
+		t.Fatal(err)
+	}
+}
