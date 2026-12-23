@@ -525,8 +525,8 @@ func TestDirectiveStays(t *testing.T) {
 }
 
 // TestDirectiveLocks checks a correct program whose directive calls a helper
-// that takes the lock. The program would wait there for an actor that has
-// changed half of the pair, and the contract would read it.
+// that takes the lock. The directive has to wait there for an actor that has
+// changed half of the pair.
 func TestDirectiveLocks(t *testing.T) {
 	const (
 		pair   = "w.mu.Lock(); w.n++; w.k++; w.mu.Unlock()"

@@ -228,6 +228,9 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 			edge.Operation = t.gate
 			n := s.load(t.mutex)
 			switch t.variants {
+			case directiveLock, directiveRLock:
+				edge.Reason = "a contract waits until the lock is free"
+				edge.AcquiredBy = s.holder(t.mutex)
 			case groupWait:
 				edge.Reason = fmt.Sprintf("counter is %d", n)
 			case onceDo:

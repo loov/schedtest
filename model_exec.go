@@ -45,6 +45,7 @@ type Executor struct {
 	contract      int64
 	contractDepth int
 	keeps         bool // the contract saves what it reads for a later one
+	restart       *restart
 }
 
 // readOnly names the read-only mode the executor is in, for failures.

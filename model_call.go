@@ -49,6 +49,8 @@ const (
 	// program has no switch point, so that a directive needs none for it. See
 	// directiveParks, which follows those with a copy in errorModels.
 	quiet
+	// mayLock marks the start of a directive that may take a lock, see waitLock.
+	mayLock
 )
 
 // intrinsics lists the library and schedtest calls that Executor.call
@@ -541,7 +543,7 @@ func (v *Executor) lock(addr int64) bool {
 		panic(limitation("internal error: expected shared mutex"))
 	}
 	if v.contract != 0 {
-		return false
+		return v.waitLock(addr, directiveLock)
 	}
 	// Parking records only a local intent. The guard and the resumed
 	// acquisition read the mutex, so they conflict with a release.
@@ -600,6 +602,7 @@ func (v *Executor) beginContract(keeps bool) bool {
 	}
 	if !v.check {
 		v.check, v.contract, v.contractDepth, v.keeps = true, v.size, len(v.t.frames), keeps
+		v.saveRestart()
 		if v.log != nil {
 			v.log.contract = len(v.log.event.Causes)
 		}
@@ -1381,7 +1384,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 	case "sync.RWMutex.Lock":
 		if notNil(a[0]); v.contract != 0 {
-			return done(0)
+			return v.waitLock(a[0], directiveLock) || done(0)
 		}
 		if v.guard(a[0], "RWMutex.Lock", writeLock) {
 			return true
@@ -1390,7 +1393,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 		v.hold(a[0])
 	case "sync.RWMutex.RLock":
 		if notNil(a[0]); v.contract != 0 {
-			return done(0)
+			return v.waitLock(a[0], directiveRLock) || done(0)
 		}
 		if v.guard(a[0], "RWMutex.RLock", readLock) {
 			return true

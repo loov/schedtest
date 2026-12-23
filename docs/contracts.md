@@ -131,8 +131,7 @@ A directive inside a function literal that names a variable of the function
 around it captures the variable, as any other code in the literal does. If
 nothing else captures it, the directive moves it to the heap. With
 `SharedMemory` the function's own reads and writes of it then become steps,
-which adds states. That changes no outcome unless the directive calls a
-helper that takes a [lock](#evaluation), which another actor can then hold.
+which adds states, but changes no outcome.
 
 ## Lock state
 
@@ -152,7 +151,9 @@ the types do not declare them.
 | `sync.Cond` | `Waiters() int` | The number of actors parked in `Wait` |
 
 The holder of a mutex is the actor whose `Lock` last succeeded, until
-some actor unlocks it. `Held` and `RHeld` need a current actor, so an
+some actor unlocks it. When an actor releases a read lock that it does not
+hold, any other reader may lose its own, because Go does not say whose it
+was. `Held` and `RHeld` need a current actor, so an
 `invariant` cannot use them. One that asks through the contract of a
 helper fails the run with that message, and so does a
 `Scenario.Invariant`. A real method of the same name, including
@@ -165,11 +166,26 @@ nothing extra: use `len(ch)`, `x.Load()` and `ctx.Err()`.
 run as a whole when an actor reaches them. No other actor runs while one of
 them does, and the contract cannot affect the program.
 
-- `Lock`, `RLock` and their unlocks do nothing inside contract code, so
-  a helper such as `q.Len()` that takes the mutex works, also while the
-  caller holds it. `TryLock` reports whether it would succeed. When
-  another actor holds the lock, the contract still reads what the lock
-  guards, so do not call such a helper without the lock.
+- `Lock` and `RLock` wait in contract code while another actor holds the
+  lock, so a helper such as `q.Len()` never reads what that actor has half
+  changed. When the lock is free, the whole expression runs again from its
+  start. The contract takes nothing itself, and its unlocks do nothing.
+- A lock that the actor itself holds, for reading or writing, does not make
+  its contract wait, so `q.Len()` also works inside the critical section.
+  `RLock` does not wait for a writer that is only queued. `TryLock` reports
+  whether it would succeed.
+- When no actor can go on, and each waits in a contract or for a lock of an
+  actor that does, the run fails with `contract blocked at` and the
+  position, the lock and its holder, if that one still runs. The program may
+  have no deadlock without the contract. Do not call a helper that takes a
+  lock where the program itself could not take it. The search does not look
+  for all such cases, since taking a lock and running the contract after it
+  is one step. If an actor waits for anything else, such as a channel, the
+  run fails with a deadlock.
+- In `Scenario.Can`, a contract that meets a held lock makes `Can` report
+  false, like a `Lock` of the program.
+- A contract that waits, or that gets a switch point, ends the step of its
+  actor. `Scratch` memory that the actor wrote before is then lost.
 - With `SharedMemory`, the reads of a contract are not steps of their
   own. The search still counts them as reads when it decides which steps
   are independent. Each plain access of the program is a step, so when no
@@ -178,7 +194,8 @@ them does, and the contract cannot affect the program.
 - A `snapshot` and `old` keep what they read for a later check, so reading
   something that others can change counts as an
   [act](model.md) like the same read in the program: an atomic, `len(ch)`,
-  a nil `ctx.Err()`, the state of a lock and, with `SharedMemory`, any
+  a nil `ctx.Err()`, the state of a lock, what a helper reads under a lock
+  that the actor does not hold and, with `SharedMemory`, any
   shared memory. An operation such as `close`, a cancel, `Broadcast` or
   `WaitGroup.Add` later in the step then gets a switch point before it, and
   the check sees what other actors do in between.
@@ -186,8 +203,8 @@ them does, and the contract cannot affect the program.
   remains of them once the check holds. A change that another actor could
   make right after the check can as well come before the whole step, and
   the search tries that schedule too.
-- A directive that may run an atomic operation, a `sync.Map` call,
-  `Once.Do` or a `TryLock` gets one switch point before the whole
+- A directive that may take a lock, run an atomic operation, a `sync.Map`
+  call, `Once.Do` or a `TryLock` gets one switch point before the whole
   expression if the actor has already [acted](model.md) in the step. With
   `SharedMemory` the same goes for one that may load a shared variable or
   store to memory that it allocates. In `mu.Unlock()` followed by
@@ -196,30 +213,18 @@ them does, and the contract cannot affect the program.
   expression then runs without a stop, so `x.Load() == x.Load()` always
   holds. `old` in an `ensures` gets its own switch point when the function
   starts.
-- A directive that may call `Lock` or `RLock`, itself or through a helper,
-  gets no switch point. The program would wait there for an actor that has
-  changed half of what the lock guards, but a contract would read it, and a
-  correct program would fail. So in `mu.Unlock()` followed by
-  `assert q.Len() == 0`, where `Len` locks `mu`, the check sees the state
-  before other actors change it. Write the check in Go to see the change.
-  An operation of the program between the two that can switch actors still
-  lets the check run while another actor holds the lock.
-- The model decides both before the run, from all the code that a directive
+- The model decides this before the run, from all the code that a directive
   can reach. That includes the methods of errors that `errors.Is` or
   `fmt.Sprintf` calls, but not the contracts of what it calls, which do not
   run. A call through an interface or a function value counts as one of
-  every function of the program that fits. So a lock removes the switch
-  point even if only another implementation takes it, another function of
-  the same signature, or a branch that does not run, and the check can then
-  miss a change.
+  every function of the program that fits.
 - No other directive gets a switch point, and the program has none either
   before `len(ch)`, `ctx.Err()` or the state of a lock.
 - An `ensures` that names a result takes its address. With `SharedMemory`,
   the function's own reads and writes of that result then become steps,
   as for any variable whose address is taken. That adds schedules to
   explore and changes the step numbers of a replay. No other actor can
-  reach the result, so it changes no outcome, unless another actor takes a
-  lock at such a step and the `ensures` calls a helper that takes it too.
+  reach the result, so it changes no outcome.
 - Contract code may allocate and write what it allocated. Writing older
   memory, sending or receiving on a channel, waiting, starting a
   goroutine and using a timer all fail the run when control reaches

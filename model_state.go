@@ -612,6 +612,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if a.contexts {
 		p.contextRoot = s.alloc(1)
 	}
+	p.holders = p.holders || p.directivesLock()
 	setup := Executor{image: s, t: new(thread), setup: true}
 	setup.initGlobals()
 	var args []int64
@@ -856,11 +857,22 @@ func (s *image) checkError() error {
 }
 
 // terminal reports a deadlock if any actor still has a frame when scheduling
-// stops.
+// stops. If all of them wait in a directive or for a lock of one that does, the
+// program may have no deadlock, since it has no lock there.
 func (s *image) terminal() error {
-	for i, t := range s.actors {
-		if len(t.frames) > 0 {
+	caused := s.blockedByDirectives()
+	for i := range s.actors {
+		if len(s.actors[i].frames) > 0 && !caused[i] {
 			return Deadlock(i)
+		}
+	}
+	for i := range s.actors {
+		if t := &s.actors[i]; t.inDirective() {
+			held := ""
+			if owner := s.holder(t.mutex); owner >= 0 {
+				held = fmt.Sprintf(", which actor %d holds", owner)
+			}
+			return Violation(fmt.Sprintf(directiveWait+"%s: it waits for %s%s", t.site(), s.resource(t.mutex), held))
 		}
 	}
 	return nil
