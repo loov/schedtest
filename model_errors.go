@@ -119,7 +119,10 @@ func (v *Executor) leafText(x int64) string {
 func (v *Executor) errorLabel(x int64) string {
 	if _, ok := v.sentinelText[x]; !ok && kindOf(x) == wordSentinel {
 		for g, id := range v.sentinels {
-			if _, ok := sentinelText(g); id == x && !ok {
+			if id != x {
+				continue
+			}
+			if _, ok := sentinelText(g); !ok {
 				return configName(v.program.root, g.Pkg.Pkg, g.Name())
 			}
 		}
