@@ -45,9 +45,7 @@ type typed struct {
 type lockState struct {
 	stub                 string
 	pointer, addressable bool
-	// Keep the checked receiver and its types before replace removes it.
-	recv ast.Expr
-	info *types.Info
+	recv                 ast.Expr // checked receiver before replace removes it
 }
 
 // stateBool and stateInt name the variables that stand in for calls of lock
@@ -72,21 +70,23 @@ func (c *Rewriter) typed(src string, start token.Pos, in scope) (*typed, error) 
 		return nil, err
 	}
 	at := c.visible(in)
+	// Each attempt has fresh syntax nodes. Keep their types so old
+	// arguments inside a replaced receiver still have their bindings.
+	t.info = &types.Info{
+		Types:      map[ast.Expr]types.TypeAndValue{},
+		Defs:       map[*ast.Ident]types.Object{},
+		Scopes:     map[ast.Node]*types.Scope{},
+		Uses:       map[*ast.Ident]types.Object{},
+		Selections: map[*ast.SelectorExpr]*types.Selection{},
+	}
 	for {
 		t.checked, _ = parser.ParseExpr(src)
 		t.replace()
-		t.info = &types.Info{
-			Types:      map[ast.Expr]types.TypeAndValue{},
-			Defs:       map[*ast.Ident]types.Object{},
-			Scopes:     map[ast.Node]*types.Scope{},
-			Uses:       map[*ast.Ident]types.Object{},
-			Selections: map[*ast.SelectorExpr]*types.Selection{},
-		}
 		err := types.CheckExpr(token.NewFileSet(), c.pkg, at, t.checked, t.info)
-		for _, obj := range t.info.Uses {
-			t.uses[obj] = true
-		}
 		if err == nil {
+			for _, obj := range t.info.Uses {
+				t.uses[obj] = true
+			}
 			return t, nil
 		}
 		if !t.findStates(c.pkg) {
@@ -136,20 +136,8 @@ func (t *typed) replace() {
 	// The inner one of nested calls of old is a name like any other.
 	within := 0
 	t.checked = astutil.Apply(t.checked, func(cur *astutil.Cursor) bool {
-		if call, ok := cur.Node().(*ast.CallExpr); ok && t.isOld(call) {
-			within++
-		}
-		return true
-	}, func(cur *astutil.Cursor) bool {
 		call, ok := cur.Node().(*ast.CallExpr)
 		if !ok {
-			return true
-		}
-		if t.isOld(call) {
-			if within--; within == 0 {
-				t.olds[call.Rparen] = call
-				cur.Replace(&ast.ParenExpr{Lparen: call.Lparen, X: call.Args[0], Rparen: call.Rparen})
-			}
 			return true
 		}
 		if state, ok := t.states[call.Rparen]; ok {
@@ -159,6 +147,18 @@ func (t *typed) replace() {
 				name = stateInt
 			}
 			cur.Replace(&ast.Ident{NamePos: call.Pos(), Name: name})
+			return false // keep old calls from the checked receiver
+		}
+		if t.isOld(call) {
+			within++
+		}
+		return true
+	}, func(cur *astutil.Cursor) bool {
+		if call, ok := cur.Node().(*ast.CallExpr); ok && t.isOld(call) {
+			if within--; within == 0 {
+				t.olds[call.Rparen] = call
+				cur.Replace(&ast.ParenExpr{Lparen: call.Lparen, X: call.Args[0], Rparen: call.Rparen})
+			}
 		}
 		return true
 	}).(ast.Expr)
@@ -228,7 +228,7 @@ func (t *typed) findStates(pkg *types.Package) bool {
 		if method, _, _ := types.LookupFieldOrMethod(tv.Type, true, pkg, sel.Sel.Name); stub == "" || method != nil {
 			return true
 		}
-		t.states[call.Rparen] = lockState{stub, pointer, tv.Addressable(), sel.X, t.info}
+		t.states[call.Rparen] = lockState{stub, pointer, tv.Addressable(), sel.X}
 		found = true
 		return true
 	})
