@@ -70,8 +70,10 @@ for several actors, named `name[0]` to `name[n-1]`. Both take a
 Every actor waits at a step named after it before `fn` runs, so the
 scheduler decides which actor starts first. Inside `fn`, call `a.Step`
 or `a.Choose` to add more steps. An actor runs until it blocks, returns
-or offers another choice. For schedules inside unmodified methods, pass the same setup to
-[`schedtest.Check`](model.md), which uses the interpreted runner.
+or offers another choice. For schedules inside unmodified methods, pass
+the same setup to [`schedtest.Check`](model.md). It uses a registered
+plan when available and otherwise interprets the scenario. Call
+`schedtest.ModelConfig{}.Check` to always use the interpreter.
 
 - `a.Step("read")` waits for permission to perform the read.
 - `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.
@@ -88,7 +90,8 @@ goroutines. Go decides their order, and replay can fail if the choices
 or state change along the repeated prefix.
 
 Run these tests serially and outside any other synctest bubble. The
-search temporarily sets `GOMAXPROCS` to one.
+search temporarily sets `GOMAXPROCS` to one. Restoring the previous value
+disables automatic `GOMAXPROCS` updates for the rest of the process.
 
 ## Blocking calls
 
