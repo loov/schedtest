@@ -26,19 +26,13 @@ func (a *analysis) table(t types.Type) int64 {
 	return id
 }
 
-// invokeSite is an interface call found while resolving methods.
-type invokeSite struct {
-	call   *ssa.CallCommon
-	caller *ssa.Function
-}
-
 // resolveMethods follows methods invoked through reachable interfaces. A type
 // assertion alone needs no method bodies. Each round pairs new call sites
 // with every table and earlier sites with new tables only, so every pair
 // is checked once.
 func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, []string)) []string {
 	var issues []string
-	var sites []invokeSite
+	var sites []ssa.CallInstruction
 	scanned, tables := 0, 0
 	for scanned < len(a.functions) || tables < len(a.tables) {
 		old := len(sites)
@@ -50,7 +44,7 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 				}
 				for _, ins := range block.Instrs {
 					if call, ok := ins.(ssa.CallInstruction); ok && call.Common().IsInvoke() {
-						sites = append(sites, invokeSite{call.Common(), fn})
+						sites = append(sites, call)
 					}
 				}
 			}
@@ -65,7 +59,7 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 			}
 			for j := from; j < tables; j++ {
 				if issue := a.resolve(root, site, j, visit); issue != "" {
-					issues = append(issues, issue)
+					issues = append(issues, position(site)+": "+issue)
 				}
 			}
 		}
@@ -75,8 +69,8 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 
 // resolve binds the method a call site needs on one dispatch table and
 // visits its body.
-func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit func(*ssa.Function, []string)) string {
-	c := site.call
+func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table int, visit func(*ssa.Function, []string)) string {
+	c := site.Common()
 	d := a.tables[table]
 	iface := c.Value.Type().Underlying().(*types.Interface)
 	if _, done := d.methods[c.Method.Id()]; done || !types.Implements(d.typ, iface) {
@@ -103,9 +97,9 @@ func (a *analysis) resolve(root *ssa.Function, site invokeSite, table int, visit
 		return ""
 	}
 	if len(target.Blocks) == 0 {
-		return "unsupported external method " + c.Method.Name()
+		return "unsupported external method " + target.String()
 	}
-	visit(target, []string{site.caller.String()})
+	visit(target, []string{site.Parent().String()})
 	return ""
 }
 
