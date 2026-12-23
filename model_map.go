@@ -48,10 +48,8 @@ func (v *Executor) mapWrite(addr, x int64, mask uint64) {
 	v.tracking.Write = prior | mask
 }
 
-// entries reads the sorted key/value pairs behind a map handle.
-// Updates replace the list so forks can share earlier versions. Range
-// visits keys in this sorted order, never Go's randomized order, so a
-// program that depends on iteration order is checked with one order only.
+// entries reads the key/value pairs behind a map handle in range order.
+// Updates replace the list so forks can share earlier versions.
 func (v *Executor) entries(addr int64) []int64 {
 	if addr == 0 {
 		return nil
@@ -60,7 +58,7 @@ func (v *Executor) entries(addr int64) []int64 {
 }
 
 // addressKey reports whether map keys of type t are addresses, which the
-// collector relocates and re-sorts.
+// collector relocates.
 func addressKey(t types.Type) bool {
 	switch t.Underlying().(type) {
 	case *types.Pointer, *types.Chan:
@@ -162,12 +160,22 @@ func (v *Executor) compareWord(kind types.BasicInfo, x, y int64) int {
 	return cmp.Compare(x, y)
 }
 
-// find locates a key or its insertion point in a sorted entry list. A nil
+// find locates a key or its insertion point in a map entry list. A nil
 // map has no entries, so its key type is never inspected. Analysis checks
 // that keys have keyKinds.
 func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	if len(data) == 0 {
 		return 0, false
+	}
+	// Collection and symmetry can reorder addresses. Keep these maps in
+	// insertion order so every runner sees the same first key.
+	if addressKey(typ) {
+		for i := 0; i < len(data); i += 2 {
+			if data[i] == key {
+				return i, true
+			}
+		}
+		return len(data), false
 	}
 	kinds := v.keyLayouts[typ]
 	if kinds == nil {
@@ -198,6 +206,10 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	i, found := v.find(data, k, key.Type())
 	if val == nil && !found {
 		return
+	}
+	if !found && addressKey(key.Type()) {
+		// Inserting distinct address keys in a different order affects range.
+		mask = mapAll(addr)
 	}
 	// Small edits fit on the stack. For larger maps, interning after
 	// each insertion would retain every prefix of the map forever.

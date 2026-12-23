@@ -275,7 +275,7 @@ execute.
   Map keys can be integers, strings, booleans, structs and arrays of
   them, pointers or channels. Interface keys and structs with pointer
   fields are unsupported. Range visits keys in sorted order, field by
-  field for structs and by address for pointers and channels. A range
+  field for structs. Pointer and channel keys keep insertion order. A range
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
 - `time.Now`, `time.Since`, `time.Until`, `Time.Add`, `Time.Sub`,

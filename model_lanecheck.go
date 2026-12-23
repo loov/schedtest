@@ -1010,9 +1010,6 @@ func (s *image) renameMap(b *backing, before, x int64, to []int, g *collector) (
 	if pairs == nil {
 		return x, true
 	}
-	if b.key != nil {
-		sortPairs(pairs)
-	}
 	return s.pack(pairs...), true
 }
 

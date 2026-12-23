@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"cmp"
 	"go/types"
 	"slices"
 )
@@ -133,35 +132,10 @@ func (g *collector) packed(b *backing, id int64) int64 {
 			for i := 0; i < len(orig); i += 2 {
 				set(i, g.word(g.wordKind(b.key), b.key, orig[i]))
 			}
-			if pairs != nil {
-				// Moved keys change their order, and lookups search
-				// the entries by key.
-				sortPairs(pairs)
-			}
 		}
 	}
 	if pairs == nil {
 		return id
 	}
 	return g.pack(pairs...)
-}
-
-// sortPairs sorts key/value pairs by key address.
-func sortPairs(pairs []int64) {
-	// Values can move even if every key kept its place.
-	i := 2
-	for i < len(pairs) && pairs[i-2] <= pairs[i] {
-		i += 2
-	}
-	if i >= len(pairs) {
-		return
-	}
-	entries := make([][2]int64, len(pairs)/2)
-	for i := range entries {
-		entries[i] = [2]int64{pairs[2*i], pairs[2*i+1]}
-	}
-	slices.SortFunc(entries, func(a, b [2]int64) int { return cmp.Compare(a[0], b[0]) })
-	for i, e := range entries {
-		pairs[2*i], pairs[2*i+1] = e[0], e[1]
-	}
 }

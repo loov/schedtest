@@ -625,7 +625,7 @@ func TestRenameMap(t *testing.T) {
 		}
 		return addr
 	}
-	want := p.pack(10, 40, 20, 50)
+	want := p.pack(20, 50, 10, 40)
 	if out, ok := s.renameMap(b, 0, id, nil, g); !ok || out != want || g.packed(b, id) != want {
 		t.Fatal(p.values[out], ok)
 	}

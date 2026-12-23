@@ -106,7 +106,7 @@ func TestCompositeMapKeys(t *testing.T) {
 type mapNode struct{ id int }
 
 // TestAddressMapKeys checks pointer and channel map keys across
-// collections, which move the keys and change their order.
+// collections that move the keys.
 func TestAddressMapKeys(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		s.Go("", func(a *schedtest.Actor) {
@@ -166,6 +166,34 @@ func TestRangeBlankKey(t *testing.T) {
 			if sumMapValues(map[int]int{13: 1, 17: 2}) != 3 || sumMapValues(map[int]int{1: 1, 2: 2}) != 3 ||
 				sumMapValues(map[string]int{"x": 2, "y": 3}) != 5 {
 				panic("range with blank key")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestAddressMapOrder(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		var refs [2]*int
+		var chans [2]chan int
+		s.Go("", func(a *schedtest.Actor) {
+			x, y := new(int), new(int)
+			ch1, ch2 := make(chan int), make(chan int)
+			refs = [2]*int{y, x}
+			chans = [2]chan int{ch2, ch1}
+			m := map[*int]int{x: 1, y: 2}
+			c := map[chan int]int{ch1: 1, ch2: 2}
+			a.Step("relocate")
+			for k, v := range m {
+				if k != refs[1] || v != 1 {
+					panic("pointer key order")
+				}
+				break
+			}
+			for k, v := range c {
+				if k != chans[1] || v != 1 {
+					panic("channel key order")
+				}
+				break
 			}
 		})
 	}, schedtest.Options{})
