@@ -159,7 +159,7 @@ func newScope(pkg *ssa.Package) *initScope {
 	}
 
 	s.imports = imports
-	// The walk crosses packages, so it needs every body up front.
+	// Build each importing package before examining its initializer.
 	var roots []*ssa.Function
 	for p := range pkgs {
 		p.Build()
@@ -283,13 +283,15 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		if fn == nil || seen[fn] || takesScenario(fn) {
 			return
 		}
-		owner := fn.Pkg
-		if fn.Origin() != nil {
-			owner = fn.Origin().Pkg
+		// Only importers can name the global during their own init.
+		if packageInit(fn) && fn.Pkg != nil && !s.imports[fn.Pkg.Pkg] {
+			return
 		}
-		// Generic instances, wrappers and thunks have no package; follow
-		// them to the functions they call.
-		if owner != nil && !s.imports[owner.Pkg] {
+		// A helper need not import the global's package to call back
+		// into it through an interface or a type parameter. Follow all
+		// available bodies, as onlyPrinted assumes for helper arguments.
+		buildPackage(fn)
+		if len(fn.Blocks) == 0 {
 			return
 		}
 		seen[fn] = true
@@ -321,7 +323,9 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 		converted[c] = true
 		for sel := range types.NewMethodSet(c.t).Methods() {
-			if s.imports[sel.Obj().Pkg()] {
+			// A method in another package can be the helper that
+			// invokes the callback. Keep every method with source.
+			if fn := prog.FuncValue(sel.Obj().(*types.Func).Origin()); fn != nil && fn.Syntax() != nil {
 				boxed = append(boxed, boxedMethod{prog, sel, c.stored, c.contained})
 			}
 		}

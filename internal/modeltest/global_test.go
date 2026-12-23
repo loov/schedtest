@@ -159,3 +159,47 @@ func TestTestCallsSetter(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+var relayInitCount, relayCount, genericCountViaRelay, wrappedViaRelay, keptViaRelay int
+
+type initReceiver struct{}
+type relayReceiver struct{}
+type genericReceiver struct{}
+type wrappedReceiver struct{}
+type keptReceiver struct{}
+
+func (initReceiver) Change()     { relayInitCount++ }
+func (relayReceiver) Change()    { relayCount++ }
+func (*genericReceiver) Change() { genericCountViaRelay++ }
+func (wrappedReceiver) Change()  { wrappedViaRelay++ }
+func (keptReceiver) Retain()     { keptViaRelay++ }
+
+func init() { relay.Call(initReceiver{}) }
+
+func TestGlobalCallbacks(t *testing.T) {
+	relay.Call(relayReceiver{})
+	relay.CallGeneric(&genericReceiver{})
+	var callback interface{ Run() } = relay.Wrap(wrappedReceiver{})
+	callback.Run()
+	relay.Keep(keptReceiver{})
+	if relayInitCount == 0 || relayCount == 0 || genericCountViaRelay == 0 || wrappedViaRelay == 0 || keptViaRelay != 0 {
+		t.Fatal("wrong callback counters")
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"relayInitCount":       func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = relayInitCount }) },
+		"relayCount":           func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = relayCount }) },
+		"wrappedViaRelay":      func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = wrappedViaRelay }) },
+		"genericCountViaRelay": func(s *schedtest.Scenario) { s.Go("", func(*schedtest.Actor) { _ = genericCountViaRelay }) },
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "modeltest."+name) {
+			t.Errorf("want rejection of %s, got %v", name, err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			if keptViaRelay != 0 {
+				panic("unexpected callback")
+			}
+		})
+	}, schedtest.Options{})
+}
