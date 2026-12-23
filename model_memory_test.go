@@ -626,3 +626,36 @@ func TestRenameMap(t *testing.T) {
 		t.Fatal(p.values[out], ok)
 	}
 }
+
+// TestTraceUnchanged checks that a large aggregate and set of held locks
+// need no copies until a reference moves.
+func TestTraceUnchanged(t *testing.T) {
+	p := &program{values: [][]int64{nil}, tuples: map[string]int64{}, traceLayouts: map[types.Type]traceLayout{}}
+	s := &image{program: p}
+	ptr := types.NewPointer(types.Typ[types.Int])
+	arr := types.NewArray(ptr, 9)
+	var fields []*types.Var
+	for range 9 {
+		fields = append(fields, types.NewVar(0, nil, "", ptr))
+	}
+	tuple := types.NewTuple(fields...)
+	id := p.pack(1, 2, 3, 4, 5, 6, 7, 8, 9)
+	g := s.visiting(func(addr, size int64) int64 { return addr })
+	check := func(want int64) {
+		a := thread{held: id}
+		g.waits(&a)
+		if a.held != want || g.value(tuple, id) != want || g.value(arr, id) != want {
+			t.Fatal("different trace", a.held, want)
+		}
+	}
+	if n := testing.AllocsPerRun(10, func() { check(id) }); n != 0 {
+		t.Errorf("%.1f allocations for unchanged references", n)
+	}
+	g.visit = func(addr, size int64) int64 {
+		if addr == 9 {
+			return 10
+		}
+		return addr
+	}
+	check(p.pack(1, 2, 3, 4, 5, 6, 7, 8, 10))
+}

@@ -219,26 +219,37 @@ func (g *collector) value(t types.Type, x int64) int64 {
 	if x == 0 {
 		return 0
 	}
-	var buf [8]int64 // keeps most copies off the heap
-	if tuple, ok := t.(*types.Tuple); ok {
-		data := append(buf[:0], g.values[x]...)
-		for i := range tuple.Len() {
-			data[i] = g.value(tuple.At(i).Type(), data[i])
+	var buf [8]int64
+	var changed []int64
+	set := func(i int64, next int64) {
+		if next != g.values[x][i] {
+			if changed == nil {
+				changed = append(buf[:0], g.values[x]...)
+			}
+			changed[i] = next
 		}
-		return g.pack(data...)
 	}
-	layout := g.traceLayout(t)
-	if len(layout.cells) == 0 {
+	if tuple, ok := t.(*types.Tuple); ok {
+		for i := range tuple.Len() {
+			set(int64(i), g.value(tuple.At(i).Type(), g.values[x][i]))
+		}
+	} else {
+		layout := g.traceLayout(t)
+		if len(layout.cells) == 0 {
+			return x
+		}
+		if layout.stride == 1 {
+			c := layout.cells[0]
+			return g.word(c.kind, c.typ, x)
+		}
+		for _, c := range layout.cells {
+			set(c.addr, g.word(c.kind, c.typ, g.values[x][c.addr]))
+		}
+	}
+	if changed == nil {
 		return x
 	}
-	if layout.stride == 1 {
-		data := [1]int64{x}
-		g.fields(layout.cells, data[:])
-		return data[0]
-	}
-	data := append(buf[:0], g.values[x]...)
-	g.fields(layout.cells, data)
-	return g.pack(data...)
+	return g.pack(changed...)
 }
 
 // A modeled type can have a different memory layout from its Go type.
@@ -347,6 +358,7 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 		return g.packed(t.(*backing), x)
 	case traceSlice, traceSliceLen:
 		header := g.values[x]
+		base := int64(-1)
 		if g.visit != nil {
 			n := header[1]
 			if n == 0 || g.indexed != nil && g.indexed.spare {
@@ -356,15 +368,16 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 				return x
 			}
 			size := n * width(t.Underlying().(*types.Slice).Elem())
-			return g.pack(g.visit(header[0], size), header[1], header[2])
-		}
-		base := int64(-1)
-		if header[2] > 0 {
+			base = g.visit(header[0], size)
+		} else if header[2] > 0 {
 			words := int64(-1)
 			if kind == traceSliceLen {
 				words = header[1]
 			}
 			base = g.relocate(header[0], words)
+		}
+		if base == header[0] {
+			return x
 		}
 		return g.pack(base, header[1], header[2])
 	case traceUnderlying:
@@ -443,15 +456,24 @@ func (g *collector) waits(t *thread) {
 	t.signal = g.address(t.signal)
 	if t.held != 0 {
 		var buf [8]int64
-		held := append(buf[:0], g.values[t.held]...)
-		for j, entry := range held {
+		var held []int64
+		for j, entry := range g.values[t.held] {
+			var next int64
 			if entry < 0 {
-				held[j] = -g.address(-entry)
+				next = -g.address(-entry)
 			} else {
-				held[j] = g.address(entry)
+				next = g.address(entry)
+			}
+			if next != entry {
+				if held == nil {
+					held = append(buf[:0], g.values[t.held]...)
+				}
+				held[j] = next
 			}
 		}
-		t.held = g.pack(held...)
+		if held != nil {
+			t.held = g.pack(held...)
+		}
 	}
 }
 
