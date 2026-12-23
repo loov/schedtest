@@ -43,11 +43,18 @@ func (m *SyncMap) load(key any) (any, bool) {
 	return nil, false
 }
 
-func (m *SyncMap) store(key, value any) {
+func (m *SyncMap) store(key, value any) (any, bool) {
 	if i := m.find(key); i >= 0 {
+		old := m.state.values[i]
 		m.state.values[i] = value
-		return
+		return old, true
 	}
+	m.insert(key, value)
+	return nil, false
+}
+
+// insert adds a key that find just proved absent.
+func (m *SyncMap) insert(key, value any) {
 	if m.state == nil {
 		m.state = &mapState{}
 	}
@@ -80,7 +87,7 @@ func (m *SyncMap) LoadOrStore(key, value any) (actual any, loaded bool) {
 	if v, ok := m.load(key); ok {
 		return v, true
 	}
-	m.store(key, value)
+	m.insert(key, value)
 	return value, false
 }
 
@@ -104,9 +111,7 @@ func (m *SyncMap) Delete(key any) {
 
 func (m *SyncMap) Swap(key, value any) (previous any, loaded bool) {
 	yield("sync.Map.Swap")
-	previous, loaded = m.load(key)
-	m.store(key, value)
-	return previous, loaded
+	return m.store(key, value)
 }
 
 func (m *SyncMap) CompareAndSwap(key, old, value any) (swapped bool) {

@@ -41,7 +41,12 @@ func TestSyncMapMethods(t *testing.T) {
 			if v, loaded := m.LoadAndDelete(mapKey{1, 2}); !loaded || v != "a" {
 				a.Fatal("LoadAndDelete")
 			}
-			m.Store(1, true)
+			if v, loaded := m.Swap(1, true); loaded || v != nil {
+				a.Fatal("Swap missing")
+			}
+			if v, ok := m.Load(1); !ok || v != true {
+				a.Fatal("Swap did not insert")
+			}
 			m.Store(2, true)
 			m.Delete(1)
 			n := 0
