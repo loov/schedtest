@@ -87,7 +87,7 @@ func scalarKinds(t types.Type) []types.BasicInfo {
 		var kinds []types.BasicInfo
 		for field := range u.Fields() {
 			k := scalarKinds(field.Type())
-			if k == nil {
+			if k == nil || len(k) > maxWords-len(kinds) {
 				return nil
 			}
 			kinds = append(kinds, k...)
@@ -99,13 +99,13 @@ func scalarKinds(t types.Type) []types.BasicInfo {
 		return kinds
 	case *types.Array:
 		elem := scalarKinds(u.Elem())
-		if elem == nil {
+		if elem == nil || u.Len() > maxWords/int64(len(elem)) {
 			return nil
 		}
 		if u.Len() == 0 {
 			return []types.BasicInfo{types.IsInteger}
 		}
-		var kinds []types.BasicInfo
+		kinds := make([]types.BasicInfo, 0, int(u.Len())*len(elem))
 		for range u.Len() {
 			kinds = append(kinds, elem...)
 		}
