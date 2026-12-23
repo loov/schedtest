@@ -104,10 +104,14 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	cmd.Stderr = os.Stderr
 	result := proctree.Run(cmd)
 	var profileErr error
-	if mode == "profile" {
-		profileErr = saveProfile(profile, c.cpu)
-		if profileErr == nil && ctx.Err() == nil {
-			profileErr = summarize(ctx, binary, profile)
+	if mode == "profile" && ctx.Err() == nil {
+		// An abrupt exit can leave an empty or truncated file. Let
+		// pprof read it before reserving the destination.
+		profileErr = summarize(ctx, binary, profile)
+		if ctx.Err() != nil {
+			profileErr = nil // report the interruption below
+		} else if profileErr == nil {
+			profileErr = saveProfile(profile, c.cpu)
 		}
 	}
 	records, lost := collect(build, reports)

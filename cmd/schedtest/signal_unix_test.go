@@ -3,6 +3,8 @@
 package main
 
 import (
+	"cmp"
+	"errors"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -36,12 +38,13 @@ func TestHangs(t *testing.T){
 	alive := func(pid int) bool { return syscall.Kill(pid, 0) == nil }
 	for _, tt := range []struct {
 		name   string
+		mode   string
 		sig    syscall.Signal
 		script string // starts the command as $0
 		before func(t *testing.T, command, test int)
 	}{
 		{name: "terminated", sig: syscall.SIGTERM},
-		{name: "interrupt", sig: syscall.SIGINT},
+		{name: "interrupt", mode: "profile", sig: syscall.SIGINT},
 		{name: "hangup", sig: syscall.SIGHUP},
 		{name: "nohup", sig: syscall.SIGTERM, script: `trap "" HUP; exec "$0" "$@"`, before: func(t *testing.T, command, test int) {
 			syscall.Kill(command, syscall.SIGHUP)
@@ -79,9 +82,10 @@ func TestHangs(t *testing.T){
 			os.Remove("pid")
 			os.Remove("failure.json")
 			tmp := t.TempDir()
-			cmd := exec.Command(bin, "explore", ".")
+			mode := cmp.Or(tt.mode, "explore")
+			cmd := exec.Command(bin, mode, ".")
 			if tt.script != "" {
-				cmd = exec.Command("sh", "-c", tt.script, bin, "explore", ".")
+				cmd = exec.Command("sh", "-c", tt.script, bin, mode, ".")
 			}
 			cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
 			var out strings.Builder
@@ -125,6 +129,9 @@ func TestHangs(t *testing.T){
 			}
 			if left, _ := filepath.Glob(filepath.Join(tmp, "schedtest-*")); len(left) > 0 {
 				t.Error("left", left)
+			}
+			if _, err := os.Stat("cpu.out"); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("published an interrupted profile: %v", err)
 			}
 			if alive(pid) {
 				syscall.Kill(pid, syscall.SIGKILL)
