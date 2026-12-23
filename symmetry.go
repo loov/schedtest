@@ -412,7 +412,7 @@ func (x *symmetrySample[S]) swap(left, until, visits int) error {
 			}
 			return nil
 		})
-		if err == errSwapDone {
+		if errors.Is(err, errSwapDone) {
 			return nil
 		}
 		if err != nil {
