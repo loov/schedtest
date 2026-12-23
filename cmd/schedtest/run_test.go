@@ -29,7 +29,14 @@ func TestCauseCollision(t *testing.T) {
 	other := f
 	other.Cause, other.OldCause = f.OldCause, ""
 	t.Chdir(t.TempDir())
-	if err := other.Save("failure.json"); err != nil {
+	if err := other.Report("."); err != nil {
+		t.Fatal(err)
+	}
+	records, err := command.Reported(".")
+	if err != nil || len(records) != 1 {
+		t.Fatal(records, err)
+	}
+	if err := records[0].Save("failure.json"); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := command.Load("failure.json")
@@ -39,7 +46,15 @@ func TestCauseCollision(t *testing.T) {
 	if err := finish(os.Stdout, []command.Record{f}, &saved, "", nil, false); exitCode(err) != statusNotReproduced {
 		t.Fatalf("matched a different violation: %v", err)
 	}
-	if err := finish(os.Stdout, []command.Record{f}, &other, "", nil, false); err != nil {
+	// A temporary report from an older test binary has no version.
+	if err := other.Save("legacy.json"); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := command.Load("legacy.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := finish(os.Stdout, []command.Record{f}, &legacy, "", nil, false); err != nil {
 		t.Fatalf("legacy cause: %v", err)
 	}
 }

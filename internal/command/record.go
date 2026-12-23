@@ -42,7 +42,6 @@ type wireRecord struct {
 const version = 1
 
 func (r Record) wire() wireRecord {
-	r.Version = version
 	w := wireRecord{Record: r}
 	if !utf8.ValidString(r.Cause) {
 		w.CauseBytes, w.Cause = []byte(r.Cause), ""
@@ -56,6 +55,9 @@ func (r Record) wire() wireRecord {
 // Report writes r to a new file in dir, so that test binaries of several
 // packages can run at once.
 func (r Record) Report(dir string) error {
+	// Only the test binary knows which cause format it wrote. Save and
+	// Lost must preserve that version, even for an unversioned report.
+	r.Version = version
 	file, err := os.CreateTemp(dir, "failure-*.json")
 	if err != nil {
 		return err
