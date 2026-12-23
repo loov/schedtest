@@ -922,3 +922,21 @@ func TestSymmetryReplacedCheck(t *testing.T) {
 		}
 	}
 }
+
+func TestSymmetrySampleWideChoice(t *testing.T) {
+	m := Machine[int]{Actors: 2, Offer: func(int, int) (string, int) { return "wide", 300 }, Resume: func(s int, c Choice) int { return s }, Canonical: func(s int) int { return s }}
+	for _, swap := range []bool{false, true} {
+		x := symmetrySample[int]{Machine: &m, random: rand.New(rand.NewPCG(1, 2)), steps: 11, stop: func() error { return nil }}
+		until := 0
+		var err error
+		if swap {
+			until = 4
+			err = x.swap(0, until, 8)
+		} else {
+			err = x.keys(8)
+		}
+		if err != nil || x.steps < until || x.steps > until+1 {
+			t.Errorf("swap %v has %d steps left, want %d: %v", swap, x.steps, until, err)
+		}
+	}
+}
