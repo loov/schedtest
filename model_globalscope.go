@@ -90,6 +90,8 @@ type initScope struct {
 // scopes holds the initScopes of one program. They depend only on its
 // source, so every analysis of the program can share them.
 type scopes struct {
+	literals   sync.Once
+	inline     map[literalSite]*ssa.Function
 	mu         sync.Mutex
 	packages   map[*ssa.Package]*initScope
 	order      func() (lockOrder, error)

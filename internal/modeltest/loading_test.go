@@ -214,3 +214,14 @@ func TestOverlaySourceLine(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestAmbiguousScenarios keeps both literals on one line. Looking up
+// either of them must still reject that line after the package is cached.
+func TestAmbiguousScenarios(t *testing.T) {
+	a, b := func(*schedtest.Scenario) {}, func(*schedtest.Scenario) {}
+	for _, setup := range []func(*schedtest.Scenario){a, b} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "put each scenario on its own line") {
+			t.Fatalf("ambiguous setup returned %v", err)
+		}
+	}
+}

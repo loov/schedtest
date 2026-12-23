@@ -197,20 +197,39 @@ func trimmedPackage(source string) string {
 	return dir
 }
 
-// inline finds a scenario literal by file, line and arity and rejects
-// ambiguous matches.
+type literalSite struct {
+	source      string
+	line, arity int
+}
+
+// inline finds a scenario literal by file, line and arity. A nil entry
+// records an ambiguous site, which matters only if the caller asks for it.
 func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
-	var root *ssa.Function
-	visitScenarios(pkg, func(fn *ssa.Function) {
-		pos := pkg.Prog.Fset.Position(fn.Pos())
-		if fn.Parent() == nil || pos.Filename != source || pos.Line != line || len(fn.Params) != arity {
-			return
-		}
-		if root != nil {
-			panic("put each scenario on its own line")
-		}
-		root = fn
+	var cache *scopes
+	if shared, ok := programScopes.Load(pkg.Prog); ok {
+		cache = shared.(*scopes)
+	} else {
+		cache = new(scopes)
+	}
+	cache.literals.Do(func() {
+		index := map[literalSite]*ssa.Function{}
+		visitScenarios(pkg, func(fn *ssa.Function) {
+			if fn.Parent() == nil {
+				return
+			}
+			pos := pkg.Prog.Fset.Position(fn.Pos())
+			key := literalSite{pos.Filename, pos.Line, len(fn.Params)}
+			if _, ok := index[key]; ok {
+				fn = nil
+			}
+			index[key] = fn
+		})
+		cache.inline = index
 	})
+	root, ok := cache.inline[literalSite{source, line, arity}]
+	if ok && root == nil {
+		panic("put each scenario on its own line")
+	}
 	return root
 }
 
