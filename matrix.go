@@ -35,7 +35,7 @@ func Product[T any](axes ...[]T) iter.Seq[[]T] {
 
 // Pairwise selects a deterministic subset of valid cases that covers every
 // pair of factor values present in cases. factors must return the same
-// number of columns for each case. Each column identifies one input, such
+// positive number of columns for each case. Each column identifies one input, such
 // as the number of slots or the identity of the slow reader.
 //
 // This greedy selection favors earlier cases on ties. Keep known regressions
