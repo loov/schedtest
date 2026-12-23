@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/types"
 	"slices"
+	"sort"
 
 	"golang.org/x/tools/go/cfg"
 )
@@ -21,55 +22,90 @@ type place struct {
 	lists []*[]ast.Stmt
 }
 
-// follow builds the control flow of the body around the directive at cm, and
-// rejects one that control never reaches.
-func (r *fileContracts) follow(p *place, cm *ast.Comment) error {
-	// A directive is a comment, so the flow graph needs a statement in its
-	// place. A mark before each earlier statement tells where control stops.
-	marks := make([][]ast.Stmt, len(p.lists))
-	before := make([]int, len(p.lists))
-	saved := make([][]ast.Stmt, len(p.lists))
-	for i, list := range p.lists {
-		saved[i] = *list
-		n := slices.IndexFunc(*list, func(stmt ast.Stmt) bool { return stmt.End() > cm.Slash })
-		if n < 0 {
-			n = len(*list)
+// clauseBlock reports whether a block holds clauses instead of statements.
+func clauseBlock(stack []ast.Node) bool {
+	if len(stack) > 0 {
+		switch stack[len(stack)-1].(type) {
+		case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
+			return true
 		}
-		var marked []ast.Stmt
-		for j := range n + 1 {
-			mark := &ast.ExprStmt{X: &ast.BadExpr{}}
-			marks[i] = append(marks[i], mark)
-			marked = append(marked, mark)
-			if j < n {
-				marked = append(marked, (*list)[j])
+	}
+	return false
+}
+
+// buildFlow marks every possible directive position in one function.
+// The graph needs a statement there because a directive is a comment.
+func (r *fileContracts) buildFlow(body *ast.BlockStmt) {
+	if r.live == nil {
+		r.live = map[*[]ast.Stmt][]bool{}
+	}
+	saved := map[*[]ast.Stmt][]ast.Stmt{}
+	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false // a separate control flow graph
+		case *ast.BlockStmt:
+			if !clauseBlock(stack) {
+				saved[&n.List] = n.List
+			}
+		case *ast.CaseClause:
+			saved[&n.Body] = n.Body
+		case *ast.CommClause:
+			saved[&n.Body] = n.Body
+		}
+		return true
+	})
+	marks := map[*ast.EmptyStmt]*bool{}
+	for list, stmts := range saved {
+		live := make([]bool, len(stmts)+1)
+		r.live[list] = live
+		marked := make([]ast.Stmt, 2*len(stmts)+1)
+		empty := make([]ast.EmptyStmt, len(live))
+		for i := range live {
+			mark := &empty[i]
+			marks[mark] = &live[i]
+			marked[2*i] = mark
+			if i < len(stmts) {
+				marked[2*i+1] = stmts[i]
 			}
 		}
-		before[i], *list = n, append(marked, (*list)[n:]...)
+		*list = marked
 	}
-	last := len(p.lists) - 1
-	own := marks[last][before[last]]
-	flow := cfg.New(p.body, func(call *ast.CallExpr) bool { return !r.panics(call) })
-	for i, list := range p.lists {
-		*list = saved[i]
+	flow := cfg.New(body, func(call *ast.CallExpr) bool { return !r.panics(call) })
+	for list, stmts := range saved {
+		*list = stmts
 	}
-
-	live := map[ast.Node]bool{}
 	for _, b := range flow.Blocks {
-		for _, n := range b.Nodes {
-			live[n] = b.Live
+		if b.Live {
+			for _, n := range b.Nodes {
+				if mark, ok := n.(*ast.EmptyStmt); ok && marks[mark] != nil {
+					*marks[mark] = true
+				}
+			}
 		}
 	}
-	if live[own] {
-		return nil
+}
+
+// follow rejects a directive that control never reaches.
+func (r *fileContracts) follow(p *place, cm *ast.Comment) error {
+	if r.live[&p.body.List] == nil {
+		r.buildFlow(p.body)
 	}
 	pos := r.fs.Position(cm.Slash)
 	for i, list := range slices.Backward(p.lists) {
+		live := r.live[list]
+		n := sort.Search(len(*list), func(j int) bool { return (*list)[j].End() > cm.Slash })
+		if live[n] {
+			if i == len(p.lists)-1 {
+				return nil
+			}
+			continue
+		}
 		// Control stops at the statement before the first dead mark.
-		n := before[i]
-		for n > 0 && !live[marks[i][n-1]] {
+		for n > 0 && !live[n-1] {
 			n--
 		}
-		if n == 0 || live[marks[i][n]] {
+		if n == 0 {
 			continue
 		}
 		switch stop := (*list)[n-1].(type) {

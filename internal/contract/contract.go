@@ -174,6 +174,7 @@ type fileContracts struct {
 	tf   *token.File
 	file *ast.File
 	src  []byte
+	live map[*[]ast.Stmt][]bool // reachable statement boundaries, see buildFlow
 	// attached marks the comments whose place in a doc comment is right.
 	attached map[*ast.Comment]bool
 	needed   map[string]bool // stubs called by generated code
@@ -891,11 +892,8 @@ func (r *fileContracts) bodyPlace(cm *ast.Comment) (place, error) {
 			p.scope = scope
 		}
 		list := &block.List
-		if len(stack) > 0 {
-			switch stack[len(stack)-1].(type) {
-			case *ast.SwitchStmt, *ast.TypeSwitchStmt, *ast.SelectStmt:
-				list = nil // only the clauses have statement lists
-			}
+		if clauseBlock(stack) {
+			list = nil // only the clauses have statement lists
 		}
 		// A clause ends at its last statement, but a comment after it up
 		// to the next clause still belongs to its body.
