@@ -866,15 +866,22 @@ func TestNestedRun(t *testing.T) {
 func model(s *schedtest.Scenario){s.Go("one",func(a *schedtest.Actor){if value!=want{a.Fatal("wrong file")};a.Step("x");FAIL})}
 `
 	module(t, "nested", map[string]string{
+		"plain/plain_test.go": `package plain
+import ("os/exec";"strings";"testing")
+func TestNested(t *testing.T){
+ out,err:=exec.Command("go","test","../inner").CombinedOutput()
+ if err==nil||!strings.Contains(string(out),"expected failure")||strings.Contains(string(out),": wrong file") {t.Fatalf("%v\n%s",err,out)}
+}`,
 		"outer/outer_test.go": `package outer
-import ("os/exec";"strings";"testing";"github.com/loov/schedtest")
+import ("flag";"os/exec";"strings";"testing";"github.com/loov/schedtest")
+var _ = flag.String("custom","","")
 const want = 2
 //schedtest:scenario
 func Lost(s *schedtest.Scenario){var n int;s.Go("a",func(a *schedtest.Actor){n++})}
 func TestLost(t *testing.T){newLost().Test(t,schedtest.Options{})}
 func TestNested(t *testing.T){
  out,err:=exec.Command("go","test","../inner").CombinedOutput()
- if err==nil||!strings.Contains(string(out),"expected failure") {t.Fatalf("%v\n%s",err,out)}
+ if err==nil||!strings.Contains(string(out),"expected failure")||strings.Contains(string(out),": wrong file") {t.Fatalf("%v\n%s",err,out)}
 }
 func FuzzModel(f *testing.F){
  f.Add(1)
@@ -889,7 +896,10 @@ func TestInner(t *testing.T){schedtest.Check(t,model,schedtest.Options{})}` + st
 		"inner/on.go":  "//go:build extra\n\npackage inner\nconst value = 2\n",
 		"inner/off.go": "//go:build !extra\n\npackage inner\nconst value = 1\n",
 	})
-	if err := run([]string{"explore", "-run=^$", "./outer", "--", "-tags=extra", "-fuzz=FuzzModel", "-fuzztime=3x"}); err != nil {
+	if err := run([]string{"explore", "-run=TestNested", "./outer", "--", "-tags=extra", "-custom", "value", "-fuzz=FuzzModel", "-fuzztime=3x"}); err != nil {
+		t.Error(err)
+	}
+	if err := run([]string{"explore", "./plain", "--", "-tags=extra"}); err != nil {
 		t.Error(err)
 	}
 	if err := run([]string{"explore", "./outer", "--", "-tags=extra"}); err != nil {
