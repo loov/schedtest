@@ -339,6 +339,10 @@ func (l *house) change()          { l.n++ }
 		{"map clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear(x.a);x.mu.Unlock()}\n", after},
 		{"map delete", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){(delete)(x.a,0);x.mu.Unlock()}\n", after},
 		{"shadow clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear:=func(map[int]int){};clear(x.a);x.mu.Unlock()}\n", ""},
+		{"whole child", "type child struct{mu sync.Mutex; n int};type outer struct{mu sync.Mutex; c child}\n//schedtest:ensures x.c.n==0\nfunc(x *outer) f(){x.c=child{n:1};x.mu.Unlock()}\n", after},
+		{"inner write", "type child struct{mu sync.Mutex; n int};type outer struct{mu sync.Mutex; c child}\n//schedtest:ensures x.c==x.c\nfunc(x *outer) f(){x.c.n++;x.mu.Unlock()}\n", after},
+		{"embedded child", "type child struct{mu sync.Mutex; n int};type outer struct{mu sync.Mutex; child}\n//schedtest:ensures x.n==0\nfunc(x *outer) f(){x.child=child{n:1};x.mu.Unlock()}\n", after},
+		{"inner sibling", "type child struct{mu sync.Mutex; n,m int};type outer struct{mu sync.Mutex; c child}\n//schedtest:ensures x.c.m==0\nfunc(x *outer) f(){x.c.n++;x.mu.Unlock()}\n", ""},
 		// Nothing assigns name, only the field that leads to it.
 		{"mutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.guard = &x.mu; x.mu.Unlock() }\n", "ensures reads x.guard after"},
 		{"immutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},

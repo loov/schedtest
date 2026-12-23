@@ -5,7 +5,6 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
 )
 
 // firstUnlock locates the release to report for any ensures of this body.
@@ -125,13 +124,13 @@ func (w fieldWrites) overlaps(path []*types.Var) bool {
 
 // guardedFields finds the fields that a lock guards: fields that some
 // assignment in the package may write and whose struct also holds a
-// sync.Mutex or sync.RWMutex, see guardedPath. A field set only by
+// sync.Mutex or sync.RWMutex, see guardedPaths. A field set only by
 // composite literals does not change after construction and needs no
 // guard.
 func (c *Rewriter) guardedFields() fieldWrites {
 	guarded := fieldWrites{}
 	mark := func(x ast.Expr) {
-		guarded.add(guardedPath(c.info, x, 0))
+		guardedPaths(c.info, x, 0, guarded.add)
 	}
 	for _, file := range c.files {
 		ast.Inspect(file, func(n ast.Node) bool {
@@ -210,24 +209,22 @@ func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
 	}
 	var paths [][]*types.Var
 	for skip := range s.Index() {
-		path := guardedPath(info, sel, skip)
-		if path == nil {
-			continue
-		}
-		if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == 0 {
-			paths = append(paths, path)
-		}
+		guardedPaths(info, sel, skip, func(path []*types.Var) {
+			if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == 0 {
+				paths = append(paths, path)
+			}
+		})
 	}
 	return paths
 }
 
-// guardedPath returns the fields that lead from a struct with a mutex to
+// guardedPaths visits the fields from each enclosing lock owner to
 // the memory x names, outermost first. In c.stats.n, where only c holds a
-// mutex, they are stats and n. It returns nil when no enclosing struct
+// mutex, they are stats and n. It visits none when no enclosing struct
 // value holds a mutex, since a pointer on the way leads to memory that
 // another lock may guard. It leaves out the last skip fields that a
 // selector x names or passes through.
-func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
+func guardedPaths(info *types.Info, x ast.Expr, skip int, visit func([]*types.Var)) {
 	var path []*types.Var
 	for {
 		switch e := x.(type) {
@@ -237,20 +234,20 @@ func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 			x = e.X
 		case *ast.StarExpr:
 			if path != nil {
-				return nil
+				return
 			}
 			x = e.X
 		case *ast.IndexExpr:
 			if path != nil {
 				if _, ok := info.TypeOf(e.X).Underlying().(*types.Array); !ok {
-					return nil
+					return
 				}
 			}
 			x = e.X
 		case *ast.SelectorExpr:
 			s := info.Selections[e]
 			if s == nil || s.Kind() == types.MethodExpr {
-				return nil
+				return
 			}
 			// For a method value, follow only the embedded fields
 			// leading to its receiver, leaving out the method index.
@@ -271,28 +268,28 @@ func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 				}
 				st, ok := t.Underlying().(*types.Struct)
 				if !ok {
-					return nil
+					return
 				}
 				owners, fields = append(owners, st), append(fields, st.Field(i).Origin())
 				t = st.Field(i).Type()
 			}
 			if s.Kind() == types.MethodVal {
 				if _, ok := t.Underlying().(*types.Pointer); ok {
-					return nil // the receiver already holds a pointer
+					return // the receiver already holds a pointer
 				}
 			}
-			for i, st := range slices.Backward(owners) {
+			path = append(fields, path...)
+			for i, st := range owners {
 				if holdsMutex(st) {
-					return append(fields[i:], path...)
+					visit(path[i:])
 				}
 			}
 			if pointer {
-				return nil
+				return
 			}
-			path = append(fields, path...)
 			x = e.X
 		default:
-			return nil
+			return
 		}
 	}
 }
