@@ -136,6 +136,18 @@ func checkRun(mode, target string, c config, env map[string]string) error {
 	if mode == "profile" && strings.Contains(target, "...") {
 		return usageError("profiling requires one package")
 	}
+	if mode == "profile" {
+		if c.cpu == "" {
+			return usageError("-cpu needs a file name")
+		}
+		if c.out != "" && filepath.Base(c.cpu) == filepath.Base(c.out) {
+			a, errA := os.Stat(filepath.Dir(c.cpu))
+			b, errB := os.Stat(filepath.Dir(c.out))
+			if filepath.Clean(c.cpu) == filepath.Clean(c.out) || errA == nil && errB == nil && os.SameFile(a, b) {
+				return usageError("-cpu and -out must name different files")
+			}
+		}
+	}
 	if err := fresh(c.out, "-out"); err != nil {
 		return err
 	}
