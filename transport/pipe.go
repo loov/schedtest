@@ -58,6 +58,7 @@ type direction struct {
 	mu                          sync.Mutex
 	changed                     chan struct{}
 	buf                         []byte
+	head                        int // first unread byte in a reusable buffer
 	limit                       int
 	accepted                    int
 	readClosed, writeClosed     bool
@@ -154,10 +155,24 @@ func (c *Conn) Read(p []byte) (int, error) {
 		// An unbuffered writer may still be waking up to withdraw
 		// its offer after the deadline.
 		if len(d.buf) > 0 && (d.limit != 0 || !expired(d.writeDeadline)) {
-			n := copy(p, d.buf)
-			d.buf = d.buf[n:]
-			if len(d.buf) == 0 {
-				d.buf = nil
+			n := copy(p, d.buf[d.head:])
+			// A short tail can point into a large allocation. Reuse
+			// storage only for small pipes and keep consumed bytes
+			// out of the model state.
+			reuse := d.limit > 0 && d.limit <= 4096 && !d.writeClosed
+			if reuse {
+				clear(d.buf[d.head : d.head+n])
+				d.head += n
+				if d.head == len(d.buf) {
+					d.buf = d.buf[:0]
+					d.head = 0
+				}
+			} else {
+				d.buf = d.buf[d.head+n:]
+				d.head = 0
+				if len(d.buf) == 0 {
+					d.buf = nil
+				}
 			}
 			if d.limit == 0 {
 				d.accepted += n
@@ -218,7 +233,7 @@ func (c *Conn) Write(p []byte) (int, error) {
 		if len(p) == 0 {
 			return 0, nil
 		}
-		space := d.limit - len(d.buf)
+		space := d.limit - (len(d.buf) - d.head)
 		if d.limit != 0 && space == 0 {
 			d.wait(d.writeDeadline)
 			continue
@@ -230,6 +245,12 @@ func (c *Conn) Write(p []byte) (int, error) {
 			space = min(space, d.remaining)
 		}
 		size := min(space, len(p)-n)
+		if d.head > 0 && size > cap(d.buf)-len(d.buf) {
+			copied := copy(d.buf, d.buf[d.head:])
+			clear(d.buf[copied:])
+			d.buf = d.buf[:copied]
+			d.head = 0
+		}
 		d.buf = append(d.buf, p[n:n+size]...)
 		d.notify()
 		if d.limit == 0 {
@@ -283,7 +304,7 @@ func (c *Conn) CloseWrite() error {
 
 func (d *direction) closeWrite() {
 	d.writeClosed = true
-	if d.limit == 0 {
+	if d.limit == 0 || len(d.buf) == 0 {
 		d.buf = nil
 	}
 	d.notify()
@@ -300,6 +321,7 @@ func (c *Conn) CloseRead() error {
 
 func (d *direction) closeRead() {
 	d.readClosed = true
+	d.head = 0
 	d.buf = nil
 	d.notify()
 }

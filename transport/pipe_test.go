@@ -25,6 +25,41 @@ func TestIdleDeadlineAllocs(t *testing.T) {
 	}
 }
 
+// Refill a drained pipe after a partial read. The new contents must
+// replace the entire previous message without growing a new buffer.
+func TestBufferedRefill(t *testing.T) {
+	a, b := Pipe(4096)
+	var data [3]byte
+	if _, err := a.Write([]byte("abc")); err != nil {
+		t.Fatal(err)
+	}
+	for _, dst := range [][]byte{data[:1], data[1:]} {
+		if n, err := b.Read(dst); n != len(dst) || err != nil {
+			t.Fatal(n, err)
+		}
+	}
+	if string(data[:]) != "abc" {
+		t.Fatal(data)
+	}
+	msg := make([]byte, 4096)
+	var out [4096]byte
+	msg[0] = 1
+	msg[4095] = 2
+	if allocs := testing.AllocsPerRun(100, func() {
+		if n, err := a.Write(msg); n != len(msg) || err != nil {
+			t.Fatal(n, err)
+		}
+		if n, err := b.Read(out[:4095]); n != 4095 || err != nil || out[0] != 1 {
+			t.Fatal(n, err)
+		}
+		if n, err := b.Read(out[4095:]); n != 1 || err != nil || out[4095] != 2 {
+			t.Fatal(n, err)
+		}
+	}); allocs != 0 {
+		t.Fatalf("buffered round trip allocated %v times", allocs)
+	}
+}
+
 func TestRendezvous(t *testing.T) {
 	schedtest.Check(t, func(s *schedtest.Scenario) {
 		a, b := Pipe(0)
@@ -423,4 +458,27 @@ func TestQueuedWriteModel(t *testing.T) {
 		s.Go("one", write)
 		s.Go("two", write)
 	}, schedtest.Options{})
+}
+
+func TestRefillAfterPartialRead(t *testing.T) {
+	a, b := Pipe(8)
+	if _, err := a.Write([]byte("abcdefgh")); err != nil {
+		t.Fatal(err)
+	}
+	var out [8]byte
+	if n, err := b.Read(out[:3]); n != 3 || err != nil {
+		t.Fatal(n, err)
+	}
+	if _, err := a.Write([]byte("ijk")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.Read(out[:1]); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := b.Read(out[:]); n != 7 || err != nil || string(out[:n]) != "efghijk" {
+		t.Fatal(n, err, out)
+	}
 }
