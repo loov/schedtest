@@ -281,9 +281,17 @@ func nativePayload(value any, text string) any {
 	switch value.(type) {
 	case Violation:
 		return value
-	case runtime.Error:
-		return runtimeError(text)
 	case error:
+		// Code under test can implement runtime.Error too.
+		if _, ok := value.(runtime.Error); ok {
+			t := reflect.TypeOf(value)
+			if t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+			if t.PkgPath() == "runtime" {
+				return runtimeError(text)
+			}
+		}
 		return errorPayload{reflect.TypeOf(value), text}
 	}
 	return value

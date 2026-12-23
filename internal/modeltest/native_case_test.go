@@ -389,3 +389,33 @@ func TestNativeBuiltinErrorPanic(t *testing.T) {
 		}
 	}
 }
+
+type imitationRuntimeError int
+
+func (imitationRuntimeError) RuntimeError() {}
+func (imitationRuntimeError) Error() string { return "runtime error: integer divide by zero" }
+func pretendDivision(pointer bool) {
+	var x imitationRuntimeError
+	if pointer {
+		panic(&x)
+	}
+	panic(x)
+}
+func nativeDivision(bool) { var z int; _ = 1 / z }
+
+func TestNativeRuntimePanic(t *testing.T) {
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.pretendDivision": "nativeDivision"}}
+	for _, pointer := range []bool{false, true} {
+		m, err := schedtest.CompileCaseWithConfig(cfg, pointer, func(s *schedtest.Scenario, pointer bool) {
+			s.Go("panic", func(*schedtest.Actor) { pretendDivision(pointer) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if err != nil || r.Reproduced || r.Native == nil {
+			t.Errorf("pointer %t: reproduced %t, %v", pointer, r.Reproduced, err)
+		}
+	}
+}
