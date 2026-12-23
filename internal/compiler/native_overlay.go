@@ -139,7 +139,7 @@ func (s *source) actorParam(lit *ast.FuncLit) *types.Var {
 
 // takesActor reports whether the only parameter is a *schedtest.Actor.
 func takesActor(sig *types.Signature) bool {
-	return sig.Params().Len() == 1 && sig.Params().At(0).Type().String() == "*github.com/loov/schedtest.Actor"
+	return sig.Params().Len() == 1 && schedtestPointer(sig.Params().At(0).Type(), "Actor")
 }
 
 // nativeMethod returns the method a call selects when it synchronizes, by
@@ -169,7 +169,7 @@ func (s *nativeReach) nativeMethod(call *ast.CallExpr) *types.Func {
 // method.
 func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Var, recv *ast.Ident, method *types.Func, imports map[string]*types.PkgName, prefix string) {
 	sig := method.Signature()
-	ptr, ok := sig.Recv().Type().(*types.Pointer)
+	ptr, ok := types.Unalias(sig.Recv().Type()).(*types.Pointer)
 	if !ok || sig.Variadic() || sig.RecvTypeParams().Len() > 0 {
 		s.fail(recv, "native overlay requires a non-generic pointer method without variadic parameters")
 	}

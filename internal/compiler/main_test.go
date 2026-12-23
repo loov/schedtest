@@ -485,6 +485,40 @@ func TestExplain(t *testing.T) {
 	}
 }
 
+func TestSignatureAliases(t *testing.T) {
+	const head = `package demo
+ import "github.com/loov/schedtest"
+ type A = schedtest.Actor
+ type AP = *A
+ type World struct{ Count int }
+ type W = World
+ type WP = *W
+ `
+	for name, decl := range map[string]string{
+		"actor":    "//schedtest:actor\nfunc Run(a AP, w *World) { a.Step(\"start\"); w.Count++ }",
+		"world":    "//schedtest:actor\nfunc Run(a *schedtest.Actor, w WP) { a.Step(\"start\"); w.Count++ }",
+		"receiver": "//schedtest:actor\nfunc (w *W) Run(a *schedtest.Actor) { a.Step(\"start\"); w.Count++ }",
+		"scenario": "type S = schedtest.Scenario\ntype SP = *S\n//schedtest:scenario\nfunc Pair(s SP){ var n int; s.Go(\"a\", func(a AP){ n++ }) }",
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := compile("actor.go", []byte(head+decl)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	code, err := (Options{Native: "Box"}).compile("box.go", []byte(`package demo
+ import "sync"
+ type Box struct{ mu sync.Mutex }
+ type Alias = Box
+ type Ptr = *Alias
+ func (b *Alias) Put(){ b.mu.Lock(); b.mu.Unlock() }
+ func (b Ptr) Get(){ b.mu.Lock(); b.mu.Unlock() }
+ `))
+	if err != nil || !bytes.Contains(code, []byte("scheduledBoxPut")) || !bytes.Contains(code, []byte("scheduledBoxGet")) {
+		t.Fatal(err, string(code))
+	}
+}
+
 // TestExplainNativeWithScenarios keeps scenario helpers available during
 // native and state analysis while excluding stale wrappers that would collide
 // with new ones.

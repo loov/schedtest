@@ -95,11 +95,10 @@ func (s *source) worlds(file *ast.File) map[string]bool {
 		names[name] = true
 	}
 	local := func(e ast.Expr) {
-		if star, ok := e.(*ast.StarExpr); ok {
-			e = star.X
-		}
-		if id, ok := e.(*ast.Ident); ok {
-			names[id.Name] = true
+		if t := s.info.TypeOf(e); t != nil {
+			if named, ok := types.Unalias(pointee(t)).(*types.Named); ok && named.Obj().Pkg() == s.pkg {
+				names[named.Obj().Name()] = true
+			}
 		}
 	}
 	for _, decl := range file.Decls {

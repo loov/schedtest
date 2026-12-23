@@ -20,12 +20,12 @@ func (s *source) native(b *bytes.Buffer, file *ast.File) error {
 		}
 		obj := s.info.Defs[fn.Name].(*types.Func)
 		sig := obj.Signature()
-		ptr, ok := sig.Recv().Type().(*types.Pointer)
+		ptr, ok := types.Unalias(sig.Recv().Type()).(*types.Pointer)
 		if !ok {
 			continue
 		}
-		named, ok := ptr.Elem().(*types.Named)
-		if !ok || named.Obj().Name() != s.Native {
+		named, ok := types.Unalias(ptr.Elem()).(*types.Named)
+		if !ok || named.Obj() != s.pkg.Scope().Lookup(s.Native) {
 			continue
 		}
 		if !s.locksOnEntry(fn) {
@@ -100,9 +100,6 @@ func (s *source) locksOnEntry(fn *ast.FuncDecl) bool {
 	if !ok || sel.Sel.Name != "Lock" {
 		return false
 	}
-	t := s.info.TypeOf(sel.X)
-	if p, ok := t.(*types.Pointer); ok {
-		t = p.Elem()
-	}
-	return t != nil && types.Unalias(t).String() == "sync.Mutex"
+	t, ok := types.Unalias(pointee(s.typeOf(sel.X))).(*types.Named)
+	return ok && t.Obj().Pkg() != nil && t.Obj().Pkg().Path() == "sync" && t.Obj().Pkg().Scope().Lookup("Mutex") == t.Obj()
 }
