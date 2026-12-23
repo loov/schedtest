@@ -259,6 +259,10 @@ execute.
   compilation.
   Same-module context wrappers support method calls and type assertions.
   Derive new contexts from a modeled parent.
+  Contexts canceled before the first call to Done share a closed channel.
+  Deriving a cancellable child or registering an AfterFunc observes the
+  parent channel. Read-only invariant and contract checks leave the
+  channel unobserved.
 - Same-module concrete methods called through nonempty interfaces.
   Map keys can be integers, strings, booleans, structs and arrays of
   them, pointers or channels. Interface keys and structs with pointer
