@@ -290,6 +290,8 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"deferred argument", locked + "func (l *Locked) drop() int { l.unlock(); return 1 }\nfunc (l *Locked) Pop() { l.lock(); defer println(l.drop()); l.send() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
 		{"possible jump", locked + "func (l *Locked) Pop(ok bool) { if !ok { goto end }; l.mu.Lock(); end: l.send() }\n", "l := new(Locked)", "l.Pop(false)", "Pop runs Locked.send"},
 		{"unlock through generic", locked + "func drop[T sync.Locker](mu T) { mu.Unlock() }\nfunc (l *Locked) Pop() { l.lock(); drop(&l.mu); l.send() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
+		{"deferred first helper", locked + "func (l *Locked) Pop() { defer l.send(); l.mu.Lock(); l.mu.Unlock() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
+		{"deferred first argument", locked + "func (l *Locked) count() int64 { return l.n.Load() }\nfunc (l *Locked) Pop() { defer println(l.count()) }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"send after return", locked + "func (l *Locked) Pop() { l.lock(); defer l.send(); l.unlock() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
 		{"send in goroutine", locked + "func (l *Locked) Pop() { l.lock(); go l.send(); l.unlock() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
 		{"lock argument", locked + "func (l *Locked) begin(_ int64) { l.mu.Lock() }\nfunc (l *Locked) count() int64 { return l.n.Load() }\nfunc (l *Locked) Pop() { l.begin(l.count()); l.wait() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.count"},

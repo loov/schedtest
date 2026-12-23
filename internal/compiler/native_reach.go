@@ -289,7 +289,8 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		}
 		start(call, stack)
 		callee, _ := r.info.Uses[id].(*types.Func)
-		once := callee != nil && r.functions[callee.Origin()] != nil && call != nil
+		// Even the first helper in source order can run last.
+		once := callee != nil && r.functions[callee.Origin()] != nil && call != nil && !deferred(call, stack)
 		for _, outer := range stack {
 			switch outer.(type) {
 			case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit, *ast.GoStmt:
