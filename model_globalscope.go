@@ -226,8 +226,9 @@ func (s *initScope) using(g *ssa.Global, fns []*ssa.Function) []*ssa.Function {
 
 // boxedMethod is a method of a value that code converts to an interface.
 type boxedMethod struct {
-	prog *ssa.Program
-	sel  *types.Selection
+	prog   *ssa.Program
+	sel    *types.Selection
+	stored *ssa.Global
 	// contained marks a value that onlyPrinted accepts, so that no hidden
 	// call can reach the method.
 	contained bool
@@ -270,6 +271,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		add(fn)
 	}
 	reads := map[*ssa.Global]bool{}
+	escapes := map[*ssa.Global]bool{}
 	called := map[string]bool{}
 	if test {
 		for _, name := range []string{"Error", "Format", "GoString", "String"} {
@@ -278,6 +280,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 	}
 	type conversion struct {
 		t         types.Type
+		stored    *ssa.Global
 		contained bool
 	}
 	converted := map[conversion]bool{}
@@ -294,12 +297,16 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 					}
 					if box, ok := ins.(*ssa.MakeInterface); ok {
 						c := conversion{t: box.X.Type()}
-						c.contained = test && onlyPrinted(box, c.t, map[ssa.Value]bool{})
+						if test {
+							c.contained = onlyPrinted(box, c.t, map[ssa.Value]bool{})
+						} else {
+							c.stored = boxedGlobal(box)
+						}
 						if !converted[c] {
 							converted[c] = true
 							for sel := range types.NewMethodSet(c.t).Methods() {
 								if s.imports[sel.Obj().Pkg()] {
-									boxed = append(boxed, boxedMethod{box.Parent().Prog, sel, c.contained})
+									boxed = append(boxed, boxedMethod{box.Parent().Prog, sel, c.stored, c.contained})
 								}
 							}
 						}
@@ -336,6 +343,10 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						case *ssa.Global:
 							if store == nil || store.Addr != x {
 								reads[x] = true
+								if test && !escapes[x] && types.IsInterface(x.Type().Underlying().(*types.Pointer).Elem()) {
+									load, ok := ins.(*ssa.UnOp)
+									escapes[x] = !ok || !onlyPrinted(load, load.Type(), map[ssa.Value]bool{})
+								}
 								for _, fn := range s.stored[x] {
 									add(fn)
 								}
@@ -359,12 +370,36 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			}
 		}
 		for _, m := range s.boxed {
-			if called[m.sel.Obj().Name()] {
+			// Libraries can call exported methods through interfaces the
+			// test did not construct. Ignore boxes that stay in loaded code.
+			if called[m.sel.Obj().Name()] || test && m.sel.Obj().Exported() && (m.stored == nil || escapes[m.stored]) {
 				add(m.prog.MethodValue(m.sel))
 			}
 		}
 	}
 	return list[:named:named], list[named:], boxed
+}
+
+// boxedGlobal returns the sole destination of a box stored directly
+// in a package variable. For other flows assume the box can escape.
+func boxedGlobal(box *ssa.MakeInterface) *ssa.Global {
+	var g *ssa.Global
+	for _, ref := range *box.Referrers() {
+		switch op := ref.(type) {
+		case *ssa.DebugRef:
+		case *ssa.Store:
+			if g != nil {
+				return nil
+			}
+			g, _ = op.Addr.(*ssa.Global)
+			if g == nil {
+				return nil
+			}
+		default:
+			return nil
+		}
+	}
+	return g
 }
 
 // onlyPrinted reports whether a value of type t that is converted to the

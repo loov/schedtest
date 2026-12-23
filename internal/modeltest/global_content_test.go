@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -533,5 +534,32 @@ func BenchmarkCompileSentinel(b *testing.B) {
 		if _, err := schedtest.Compile(setup); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+type jsonCounter[T any] struct{}
+
+var jsonValue any = &jsonCounter[int]{}
+var jsonWrites int
+
+func (*jsonCounter[T]) MarshalJSON() ([]byte, error) { jsonWrites++; return []byte("1"), nil }
+func encodeBox(v any)                                { _, _ = json.Marshal(v) }
+
+type printedJSON struct{}
+
+var printedBox any = printedJSON{}
+var printedWrites int
+
+func (printedJSON) MarshalJSON() ([]byte, error) { printedWrites++; return []byte("1"), nil }
+
+func TestGlobalBoxedLibraryCall(t *testing.T) {
+	t.Log(printedBox)
+	if _, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = printedWrites }) }); err != nil {
+		t.Error(err)
+	}
+	encodeBox(jsonValue)
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = jsonWrites }) })
+	if err == nil || !strings.Contains(err.Error(), "unsupported mutable global") {
+		t.Fatal(err)
 	}
 }
