@@ -80,7 +80,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 			fmt.Fprintf(os.Stderr, "schedtest: compiled %d register blocks\n", files.Blocks)
 		}
 	}
-	req := command.Request{Reports: reports, Minimize: mode == "minimize", Overlay: files.Source, Flags: build.Flags}
+	req := command.Request{
+		Reports: reports, Minimize: mode == "minimize", Legacy: replay != nil && replay.Version == 0,
+		Overlay: files.Source, Flags: build.Flags,
+	}
 	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", c.filter}
 	if replay != nil {
 		argv = append(argv, "-bench", c.bench)

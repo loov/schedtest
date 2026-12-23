@@ -11,6 +11,7 @@ import (
 // binaries it runs.
 const (
 	reportEnv   = "SCHEDTEST_REPORT_DIR"
+	legacyEnv   = "SCHEDTEST_LEGACY_CAUSE"
 	minimizeEnv = "SCHEDTEST_MINIMIZE"
 	overlayEnv  = "SCHEDTEST_OVERLAY"
 	flagsEnv    = "SCHEDTEST_BUILDFLAGS"
@@ -23,6 +24,8 @@ type Request struct {
 	Reports string
 	// Minimize asks for a shorter reproducer.
 	Minimize bool
+	// Legacy asks for the original failure signature of an unversioned file.
+	Legacy bool
 	// Overlay names a go build overlay for the interpreter. It maps the
 	// generated files to their real path, so the interpreter can read files
 	// that are not on disk.
@@ -53,14 +56,18 @@ func (r Request) Environ(env []string) []string {
 	if r.Minimize {
 		minimize = "1"
 	}
-	return append(slices.Clone(env), reportEnv+"="+r.Reports, minimizeEnv+"="+minimize, overlayEnv+"="+r.Overlay, flagsEnv+"="+strings.Join(r.Flags, "\n"))
+	legacy := ""
+	if r.Legacy {
+		legacy = "1"
+	}
+	return append(slices.Clone(env), legacyEnv+"="+legacy, reportEnv+"="+r.Reports, minimizeEnv+"="+minimize, overlayEnv+"="+r.Overlay, flagsEnv+"="+strings.Join(r.Flags, "\n"))
 }
 
 // take reads the request and removes it from the environment. A fuzzing
 // binary keeps it, since it runs its inputs in copies of itself that need the
 // same request.
 func take() Request {
-	r := Request{Reports: os.Getenv(reportEnv), Minimize: os.Getenv(minimizeEnv) == "1", Overlay: os.Getenv(overlayEnv)}
+	r := Request{Legacy: os.Getenv(legacyEnv) == "1", Reports: os.Getenv(reportEnv), Minimize: os.Getenv(minimizeEnv) == "1", Overlay: os.Getenv(overlayEnv)}
 	if flags := os.Getenv(flagsEnv); flags != "" {
 		r.Flags = strings.Split(flags, "\n")
 	}
@@ -69,7 +76,7 @@ func take() Request {
 	} else if fuzzing(os.Args[1:]) {
 		return r
 	}
-	for _, name := range []string{reportEnv, minimizeEnv, overlayEnv, flagsEnv} {
+	for _, name := range []string{reportEnv, legacyEnv, minimizeEnv, overlayEnv, flagsEnv} {
 		os.Unsetenv(name)
 	}
 	return r

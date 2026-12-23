@@ -43,12 +43,14 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 			return
 		}
 	}
-	cause, old := failureSignature(f.Cause), oldSignature(f.Cause)
+	var prefix string
 	if f.script != nil {
-		cause = f.script.context + ": " + cause
-		old = f.script.context + ": " + old
+		prefix = f.script.context + ": "
 	}
-	r := command.Record{Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: cause, OldCause: old}
+	r := command.Record{Package: startDir, Test: t.Name(), Schedule: Schedule(f.Reproducer()), Cause: prefix + failureSignature(f.Cause)}
+	if command.Current.Legacy {
+		r.OldCause = prefix + oldSignature(f.Cause)
+	}
 	_, r.Benchmark = t.(*testing.B)
 	if f.Shorter != nil && f.requested != nil {
 		r.Requested = Schedule(f.requested)
