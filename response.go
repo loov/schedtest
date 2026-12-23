@@ -87,7 +87,9 @@ func (x *traversal[S]) responses() (err error) {
 				return &responseFailure{r.Name, err}
 			}
 		}
-		for _, a := range x.machine.offers(s) {
+		start := len(x.offers)
+		x.offers = x.machine.appendOffers(x.offers, &s)
+		for _, a := range x.offers[start:] {
 			for v := range a.count {
 				if len(x.path) >= x.opts.MaxSteps {
 					return pathLimit(x.opts.MaxSteps)
@@ -101,6 +103,7 @@ func (x *traversal[S]) responses() (err error) {
 				x.path = x.path[:len(x.path)-1]
 			}
 		}
+		x.offers = x.offers[:start]
 		return nil
 	}
 	return visit(x.machine.Initial)

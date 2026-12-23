@@ -143,8 +143,7 @@ type traversal[S comparable] struct {
 	// explored actor when the machine records them from real steps.
 	sleepAccess [][64]Access
 	step        *stepRecord
-	// offers holds the choices of the states on the path of a DPOR search as
-	// a stack.
+	// offers stacks the choices on the current DPOR or response path.
 	offers []alternative
 	// The sleepers' word sets form a stack.
 	reads, writes []int64

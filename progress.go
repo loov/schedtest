@@ -280,9 +280,8 @@ func cycleWitness(g []vertex, ids []int, o Options, visitAll bool) []Choice {
 		}
 		queue := []int{at}
 		prev := map[int]edge{at: {to: -1}}
-		for len(queue) > 0 {
-			v := queue[0]
-			queue = queue[1:]
+		for head := 0; head < len(queue); head++ {
+			v := queue[head]
 			if v == target {
 				break
 			}
