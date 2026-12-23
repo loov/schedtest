@@ -183,7 +183,7 @@ type image struct {
 
 // thread holds an actor's call stack and the conditions for resuming it.
 type thread struct {
-	started             bool
+	started, builtin    bool
 	frameID             int64
 	wake                int64
 	frames              []frame
@@ -273,7 +273,7 @@ func (p *program) save(t *thread) {
 	t.stack = p.values[stack]
 	// Only the actor itself can change its gate, wake time and
 	// variant count. Include them once in the saved continuation.
-	key := append(p.frameKey[:0], stack, boolWord(t.started), t.wake, p.str(t.gate), int64(t.variants))
+	key := append(p.frameKey[:0], stack, boolWord(t.started), boolWord(t.builtin), t.wake, p.str(t.gate), int64(t.variants))
 	for i := range t.frames {
 		f := &t.frames[i]
 		regs := p.saveRegisters(f)

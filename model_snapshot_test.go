@@ -76,6 +76,7 @@ func TestFrameKey(t *testing.T) {
 		"panicText":  func(f *frame) { f.panicText = 17 },
 	}
 	threads := map[string]func(t *thread){
+		"builtin":  func(t *thread) { t.builtin = true },
 		"started":  func(t *thread) { t.started = true },
 		"wake":     func(t *thread) { t.wake = 17 },
 		"frames":   func(t *thread) { t.frames = append(t.frames, t.frames[0]) },

@@ -66,7 +66,7 @@ func parseSelector(name string) (actorSelector, error) {
 }
 
 func (t *thread) rootName() string {
-	if len(t.frames) == 0 || !t.started && t.gate == spawnBuiltin {
+	if len(t.frames) == 0 || t.builtin {
 		return ""
 	}
 	// Method values run through a bound wrapper. Instantiated functions

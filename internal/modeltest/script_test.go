@@ -432,3 +432,17 @@ func TestScriptGeneratedPredicate(t *testing.T) {
 		}
 	}
 }
+
+func TestScriptBuiltinEntry(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("go builtin", func(a *schedtest.Actor) { a.Step("next") })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var script schedtest.Script
+	script.Run("go builtin")
+	if path, err := script.Resolve(m); err != nil || len(path) != 2 || path[1].Label != "next" {
+		t.Fatal(path, err)
+	}
+}

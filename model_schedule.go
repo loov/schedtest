@@ -267,7 +267,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 			v = new(Executor)
 		}
 		*v = Executor{image: s, t: t, variant: int64(c.Variant), work: w}
-		builtin := !t.started && t.gate == spawnBuiltin
+		builtin := t.builtin
 		v.resuming, v.resumes = t.started && t.variants > delivered, t.gate
 		t.wake = 0
 		t.started = true
