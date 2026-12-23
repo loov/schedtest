@@ -54,20 +54,19 @@ func counterName(fn *ssa.Function) string {
 	return ""
 }
 
-// atomic parks before the operation and reports whether the caller must retry
-// it.
-func (v *Executor) atomic(name string, a []int64) (int64, bool) {
+// atomic parks before the operation.
+func (v *Executor) atomic(name string, a words) (int64, outcome) {
 	if !v.setup && !v.check && !v.probe && v.park(name, 1) {
-		return 0, true
+		return 0, stopped
 	}
 	addr := a[0]
 	if strings.HasPrefix(name, "atomic.Store") && name != "atomic.StoreValue" {
 		v.Store(addr, atomicWord(name, a[1]))
-		return 0, false
+		return 0, finished
 	}
 	old := v.Load(addr)
 	if strings.HasPrefix(name, "atomic.Load") {
-		return old, false
+		return old, finished
 	}
 	if strings.HasSuffix(name, "Value") {
 		verb := "store"
@@ -77,12 +76,15 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 		case "atomic.CompareAndSwapValue":
 			verb = "compare and swap"
 		}
-		newValue := a[len(a)-1]
+		newValue := a[1]
+		if name == "atomic.CompareAndSwapValue" {
+			newValue = a[2]
+		}
 		if newValue == 0 {
 			panic(libraryPanic("sync/atomic: " + verb + " of nil value into Value"))
 		}
 		typ := v.dynamicType(newValue)
-		if len(a) == 3 && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ) {
+		if name == "atomic.CompareAndSwapValue" && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ) {
 			panic(libraryPanic("sync/atomic: compare and swap of inconsistently typed values"))
 		}
 		if old != 0 && !types.Identical(v.dynamicType(old), typ) {
@@ -94,12 +96,12 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 	switch {
 	case strings.HasPrefix(name, "atomic.CompareAndSwapValue"):
 		if !v.equalWords(old, x) {
-			return 0, false
+			return 0, finished
 		}
 		x, result = a[2], 1
 	case strings.HasPrefix(name, "atomic.CompareAndSwap"):
 		if old != x {
-			return 0, false
+			return 0, finished
 		}
 		x, result = a[2], 1
 	case strings.HasPrefix(name, "atomic.Store"):
@@ -116,7 +118,7 @@ func (v *Executor) atomic(name string, a []int64) (int64, bool) {
 		result = x
 	}
 	v.Store(addr, x)
-	return result, false
+	return result, finished
 }
 
 // atomicWord applies the signed or unsigned truncation required by a 32-bit

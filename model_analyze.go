@@ -112,7 +112,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.recovers = true
 					}
 					_, spawn := ins.(*ssa.Go)
-					name := intrinsic(call.Common().StaticCallee())
+					name := intrinsicOf(call.Common().StaticCallee()).String()
 					switch name {
 					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprintln":
 						if a.errorModels[name] == nil {
@@ -190,7 +190,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							a.resliced[i] = true
 						}
 					}
-					if intrinsic(call.Call.StaticCallee()) == "slices.Grow" {
+					if intrinsicOf(call.Call.StaticCallee()).is("slices.Grow") {
 						for i := range a.resliced {
 							a.resliced[i] = true
 						}
@@ -235,7 +235,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 									visit(f, path)
 								}
 							}
-							if c, ok := ins.(*ssa.Call); !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != global || !strings.HasPrefix(intrinsic(c.Call.StaticCallee()), "sync.Pool.") {
+							if c, ok := ins.(*ssa.Call); !ok || len(c.Call.Args) == 0 || c.Call.Args[0] != global || !intrinsicOf(c.Call.StaticCallee()).has(needsPool) {
 								report("unsupported pool alias " + global.String())
 							}
 							continue
@@ -306,8 +306,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.replacements[target] = impl
 						target = impl
 					}
-					name := intrinsic(target)
-					if name == "" {
+					op := intrinsicOf(target)
+					if op == nil {
 						buildPackage(target)
 						if len(target.Blocks) == 0 {
 							report("unsupported external call " + target.String())
@@ -319,19 +319,16 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					// The interpreter dispatches intrinsics by the static
 					// callee, so a function value would reach no handler.
 					if call, ok := ins.(ssa.CallInstruction); !ok || call.Common().StaticCallee() != target {
-						report("unsupported function value " + name)
+						report("unsupported function value " + op.name)
 						continue
 					}
-					if _, ok := ins.(*ssa.Go); ok && name != "sync.WaitGroup.Done" && name != "sync.Mutex.Unlock" {
-						report("unsupported go call " + name + " (use a closure)")
+					if _, ok := ins.(*ssa.Go); ok && !op.has(spawnable) {
+						report("unsupported go call " + op.name + " (use a closure)")
 					}
-					if strings.HasPrefix(name, "atomic.") {
-						continue
+					if _, ok := ins.(*ssa.Defer); ok && !op.has(deferrable) {
+						report("unsupported deferred call " + op.name)
 					}
-					use := intrinsics[name]
-					if d, ok := ins.(*ssa.Defer); ok && use&deferrable == 0 && (d.Call.StaticCallee() == target || strings.HasPrefix(name, "bits.") || name == "runtime.Gosched") {
-						report("unsupported deferred call " + name)
-					}
+					use := op.use
 					if use&needsPool != 0 {
 						c, ok := ins.(*ssa.Call)
 						if !ok || len(c.Call.Args) == 0 {
@@ -458,7 +455,7 @@ func (a *analysis) heldTypes(root *ssa.Function) map[types.Type]bool {
 					object(ins.(ssa.Value).Type())
 				case *ssa.Call:
 					// Both allocate elements of the slice they return.
-					if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "append" || intrinsic(x.Call.StaticCallee()) == "slices.Grow" {
+					if b, ok := x.Call.Value.(*ssa.Builtin); ok && b.Name() == "append" || intrinsicOf(x.Call.StaticCallee()).is("slices.Grow") {
 						object(x.Type())
 					}
 				}
@@ -652,7 +649,7 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 		case *ssa.Panic:
 			return ""
 		case *ssa.Store:
-			if assertion(varargCall(ref)) {
+			if varargCall(ref).has(asserts) {
 				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
 					return ""
 				}
@@ -672,25 +669,25 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 
 // varargCall traces a boxed argument through the compiler's variadic array to
 // check which function consumes it.
-func varargCall(store *ssa.Store) string {
+func varargCall(store *ssa.Store) *intrinsic {
 	idx, ok := store.Addr.(*ssa.IndexAddr)
 	if !ok {
-		return ""
+		return nil
 	}
 	array, ok := idx.X.(*ssa.Alloc)
 	if !ok || array.Comment != "varargs" {
-		return ""
+		return nil
 	}
 	for _, ref := range *array.Referrers() {
 		if slice, ok := ref.(*ssa.Slice); ok {
 			for _, use := range *slice.Referrers() {
 				if call, ok := use.(*ssa.Call); ok {
-					return intrinsic(call.Call.StaticCallee())
+					return intrinsicOf(call.Call.StaticCallee())
 				}
 			}
 		}
 	}
-	return ""
+	return nil
 }
 
 // configured reports whether names holds name, including with an empty value.

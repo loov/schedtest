@@ -378,7 +378,7 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	case *ssa.Store:
 		ptr, kind = op.Addr, "write"
 	default:
-		if f := v.t.top(); readsMemory(ins, f.ops[f.pc].call) {
+		if f := v.t.top(); readsMemory(ins, f.ops[f.pc].op != nil) {
 			v.act()
 		}
 		return false
@@ -407,9 +407,8 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 
 // readsMemory reports whether an instruction other than a load or store
 // touches the elements of a map, a slice or a string of bytes. That includes
-// the ones that write. name is the operation that a call runs, if the model
-// runs it itself.
-func readsMemory(ins ssa.Instruction, name string) bool {
+// the ones that write. modeled tells that the model runs a call itself.
+func readsMemory(ins ssa.Instruction, modeled bool) bool {
 	switch i := ins.(type) {
 	case *ssa.MapUpdate, *ssa.Range, *ssa.Next:
 		return true
@@ -430,7 +429,7 @@ func readsMemory(ins ssa.Instruction, name string) bool {
 		}
 		// An intrinsic reads the elements of a slice it takes, such as
 		// the variadic arguments of fmt.Sprint.
-		return name != "" && slices.ContainsFunc(i.Call.Args, func(x ssa.Value) bool {
+		return modeled && slices.ContainsFunc(i.Call.Args, func(x ssa.Value) bool {
 			_, ok := x.Type().Underlying().(*types.Slice)
 			return ok
 		})
@@ -598,7 +597,7 @@ frames:
 						break dispatch
 					}
 					call := &f.ops[f.pc]
-					if v.split(call.use, call.call, 0, 0) || v.condition(op.kind, f.operand(op.x)) {
+					if v.split(call.use, call.op.name, 0, 0) || v.condition(op.kind, f.operand(op.x)) {
 						return
 					}
 				case callFunc:
@@ -674,7 +673,7 @@ func (v *Executor) returnGap() bool {
 	}
 	if n := len(v.t.frames); n > 1 {
 		caller := &v.t.frames[n-2]
-		return caller.unwind == 0 && caller.ops[caller.pc].call == "sync.Once.Do" && v.gap("Once.Do")
+		return caller.unwind == 0 && caller.ops[caller.pc].op.is("sync.Once.Do") && v.gap("Once.Do")
 	}
 	return v.t.join != 0 && v.gap("WaitGroup.Go")
 }
@@ -687,7 +686,7 @@ func (v *Executor) pop(x int64) {
 	v.t.frames = v.t.frames[:len(v.t.frames)-1]
 	caller := v.t.top()
 	if call, ok := caller.code[caller.pc].(*ssa.Call); ok && caller.unwind == 0 {
-		if caller.ops[caller.pc].call == "sync.Once.Do" {
+		if caller.ops[caller.pc].op.is("sync.Once.Do") {
 			v.Store(v.eval(call.Call.Args[0]), 2)
 			v.act()
 		}
@@ -730,11 +729,12 @@ func (v *Executor) stepSSA(f *frame) bool {
 	case *ssa.Call:
 		return v.call(i)
 	case *ssa.Defer:
-		if f.ops[f.pc].call == "trace.End" {
+		name := f.ops[f.pc].op.String()
+		if name == "trace.End" {
 			f.pc++
 			return false
 		}
-		if name := f.ops[f.pc].call; strings.HasPrefix(name, "atomic.") {
+		if strings.HasPrefix(name, "atomic.") {
 			data := v.arguments([]int64{deferredAtomic}, i.Call.Args)
 			f.defers = append(f.defers, v.pack(append(data, v.str(name))...))
 			f.pc++
@@ -760,11 +760,11 @@ func (v *Executor) stepSSA(f *frame) bool {
 			f.pc++
 			return false
 		}
-		switch f.ops[f.pc].call {
+		switch name {
 		case "time.Timer.Stop", "time.Ticker.Stop":
-			f.defers = append(f.defers, v.pack(deferredTimer, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
+			f.defers = append(f.defers, v.pack(deferredTimer, v.eval(i.Call.Args[0]), v.str(name)))
 		case "sync.WaitGroup.Done", "sync.RWMutex.Unlock", "sync.RWMutex.RUnlock":
-			f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(f.ops[f.pc].call)))
+			f.defers = append(f.defers, v.pack(deferredRelease, v.eval(i.Call.Args[0]), v.str(name)))
 		case "sync.Mutex.Unlock":
 			f.defers = append(f.defers, v.pack(deferredUnlock, v.eval(i.Call.Args[0])))
 		case "sync.Mutex.Lock":
@@ -831,7 +831,7 @@ func (v *Executor) runDefer(f *frame) bool {
 	n := len(f.defers)
 	d := v.values[f.defers[n-1]]
 	if v.acted {
-		if name, addr := v.deferredCall(d); v.split(intrinsics[name], name, addr, 0) {
+		if name, addr := v.deferredCall(d); name != "" && v.split(intrinsics[name].use, name, addr, 0) {
 			return true
 		}
 	}
@@ -839,10 +839,13 @@ func (v *Executor) runDefer(f *frame) bool {
 	parked := false
 	switch d[0] {
 	case deferredTimer:
-		v.clock(v.text[d[2]], d[1:2])
+		intrinsics[v.text[d[2]]].run(v, nil, words{d[1]})
 		v.act()
 	case deferredAtomic:
-		_, parked = v.atomic(v.text[d[len(d)-1]], d[1:len(d)-1])
+		var a words
+		copy(a[:], d[1:len(d)-1])
+		_, out := v.atomic(v.text[d[len(d)-1]], a)
+		parked = out == stopped
 	case deferredLock:
 		parked = v.lock(d[1])
 	case deferredClose:
@@ -850,7 +853,7 @@ func (v *Executor) runDefer(f *frame) bool {
 	case deferredCancel:
 		v.cancel(d[1], d[2])
 	case deferredRelease:
-		v.release(v.text[d[2]], d[1])
+		intrinsics[v.text[d[2]]].run(v, nil, words{d[1]})
 	case deferredUnlock:
 		v.unlock(d[1])
 	default:
@@ -951,7 +954,7 @@ func (v *Executor) unwind(f *frame) bool {
 	v.t.stack = v.t.stack[:f.base]
 	v.t.frames = v.t.frames[:len(v.t.frames)-1]
 	caller := v.t.top()
-	if caller.unwind == 0 && caller.ops[caller.pc].call == "sync.Once.Do" {
+	if caller.unwind == 0 && caller.ops[caller.pc].op.is("sync.Once.Do") {
 		// Do counts a panicking call as done.
 		v.Store(v.eval(caller.code[caller.pc].(*ssa.Call).Call.Args[0]), 2)
 		v.act()

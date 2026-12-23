@@ -256,7 +256,7 @@ func (p *program) lower(f *function) {
 				}
 				break
 			}
-			if callee, direct := i.Call.Value.(*ssa.Function); direct && f.ops[pc].call == "" && len(callee.FreeVars) == 0 {
+			if callee, direct := i.Call.Value.(*ssa.Function); direct && f.ops[pc].op == nil && len(callee.FreeVars) == 0 {
 				call := directCall{fn: callee}
 				for _, a := range i.Call.Args {
 					call.args = append(call.args, arg(a))
@@ -268,7 +268,7 @@ func (p *program) lower(f *function) {
 				op.kind, op.x = callFunc, int32(len(f.calls)-1)
 				break
 			}
-			switch f.ops[pc].call {
+			switch f.ops[pc].op.String() {
 			case "schedtest.Actor.Index":
 				// The handle is the actor index plus one.
 				f.literals = append(f.literals, 1)
@@ -278,7 +278,7 @@ func (p *program) lower(f *function) {
 			case "sync.Mutex.Unlock":
 				op.kind = unlock
 			default:
-				op.kind = conditionCode(f.ops[pc].call)
+				op.kind = conditionCode(f.ops[pc].op.String())
 				if op.kind == slow {
 					continue
 				}

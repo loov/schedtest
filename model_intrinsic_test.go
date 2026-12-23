@@ -2,84 +2,15 @@ package schedtest
 
 import (
 	"context"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"go/types"
 	"runtime"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
-
-// TestIntrinsicTable checks that the intrinsics table, which analysis uses
-// to accept calls, matches the names Executor.call and clock execute.
-func TestIntrinsicTable(t *testing.T) {
-	handled := map[string]bool{}
-	cases := map[string]bool{}
-	fset := token.NewFileSet()
-	for _, file := range []string{"model_call.go", "model_schedule.go", "model_assert.go"} {
-		f, err := parser.ParseFile(fset, file, nil, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, decl := range f.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Name.Name != "call" && fn.Name.Name != "clock" && fn.Name.Name != "assertion" {
-				continue
-			}
-			// A name counts as handled only where the code dispatches on
-			// it: a case label or a comparison with name. Other literals,
-			// such as panic text, do not.
-			literal := func(x ast.Expr) {
-				if lit, ok := x.(*ast.BasicLit); ok && lit.Kind == token.STRING {
-					s, _ := strconv.Unquote(lit.Value)
-					handled[s] = true
-				}
-			}
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.CaseClause:
-					for _, x := range n.List {
-						literal(x)
-					}
-				case *ast.BinaryExpr:
-					if n.Op == token.EQL && (isIdent(n.X, "name") || isIdent(n.Y, "name")) {
-						literal(n.X)
-						literal(n.Y)
-					}
-				case *ast.SwitchStmt:
-					if tag, ok := n.Tag.(*ast.Ident); !ok || tag.Name != "name" {
-						return true
-					}
-					for _, stmt := range n.Body.List {
-						for _, x := range stmt.(*ast.CaseClause).List {
-							if lit, ok := x.(*ast.BasicLit); ok {
-								s, _ := strconv.Unquote(lit.Value)
-								cases[s] = true
-							}
-						}
-					}
-				}
-				return true
-			})
-		}
-	}
-	for name := range intrinsics {
-		if !handled[name] {
-			t.Errorf("intrinsic %s is accepted at load but Executor.call does not handle it", name)
-		}
-	}
-	for name := range cases {
-		if _, ok := intrinsics[name]; !ok && strings.Contains(name, ".") {
-			t.Errorf("Executor.call handles %s but intrinsic never returns it", name)
-		}
-	}
-}
 
 // TestIntrinsicMethods checks that a method of package strings does not
 // pass for the function of the same name.
@@ -94,11 +25,11 @@ func TestIntrinsicMethods(t *testing.T) {
 			t.Fatal("strings is not loaded")
 		}
 		method := fn.Prog.LookupMethod(types.NewPointer(pkg.Type("Replacer").Type()), pkg.Pkg, "Replace")
-		if got := intrinsic(method); got != "" {
+		if got := intrinsicOf(method); got != nil {
 			t.Fatalf("(*strings.Replacer).Replace runs as %s", got)
 		}
-		if got := intrinsic(pkg.Func("Replace")); got != "strings.Replace" {
-			t.Fatalf("strings.Replace runs as %q", got)
+		if got := intrinsicOf(pkg.Func("Replace")); !got.is("strings.Replace") {
+			t.Fatalf("strings.Replace runs as %v", got)
 		}
 		return
 	}
@@ -140,11 +71,14 @@ func intrinsicOps(s *Scenario, c [2]string) {
 	timer, ticker := time.NewTimer(time.Hour), time.NewTicker(time.Hour)
 	ch := make(chan int)
 	var flag atomic.Bool
+	var count atomic.Int64
 	s.Go("", func(a *Actor) {
 		op := func() {
 			switch c[0] {
 			case "close":
 				close(ch)
+			case "atomic.AddInt64":
+				count.Add(1)
 			case "sync.Mutex.Lock":
 				mu.Lock()
 			case "sync.Mutex.Unlock":
@@ -284,12 +218,18 @@ func intrinsicOps(s *Scenario, c [2]string) {
 // pureIntrinsic reports whether an intrinsic computes a result, reads for a
 // contract or ends the path.
 func pureIntrinsic(name string) bool {
-	for _, prefix := range []string{"contract.", "testing.", "errors.", "fmt.", "strconv.", "slices.", "syscall.", "trace.", "time.Time.", "time.Duration."} {
+	for _, prefix := range []string{"contract.", "testing.", "errors.", "fmt.", "strconv.", "slices.", "syscall.", "trace.", "strings.", "bits.", "time.Time.", "time.Duration."} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}
 	}
-	return strings.HasPrefix(name, "libmodel.") && intrinsics[name]&invisible != 0
+	return strings.HasPrefix(name, "libmodel.") && intrinsics[name].has(invisible)
+}
+
+// repeated reports whether the entry of an atomic differs from another one
+// only in what it computes.
+func repeated(name string) bool {
+	return strings.HasPrefix(name, "atomic.") && name != "atomic.AddInt64"
 }
 
 // TestIntrinsicReadOnly checks that no intrinsic changes anything when a
@@ -318,9 +258,9 @@ func TestIntrinsicReadOnly(t *testing.T) {
 		"time.Until":                 "reads",
 	}
 	var names []string
-	for name, use := range intrinsics {
+	for name, op := range intrinsics {
 		switch {
-		case use&registers != 0 || exempt[name] != "":
+		case op.has(registers) || exempt[name] != "" || repeated(name):
 		case pureIntrinsic(name):
 		default:
 			names = append(names, name)
@@ -418,17 +358,17 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		gate, _ = m.Offer(state, 0)
 		return gate, true
 	}
-	for name, use := range intrinsics {
-		if use&registers != 0 || pureIntrinsic(name) {
+	for name, op := range intrinsics {
+		if op.has(registers) || pureIntrinsic(name) || repeated(name) {
 			continue
 		}
 		if name == "schedtest.History.Begin" {
 			continue // needs CompileLinear, see TestCallsBackToBack
 		}
-		if use&quiet != 0 && joined[name] == "" {
+		if op.has(quiet) && joined[name] == "" {
 			t.Errorf("%s is quiet, but the program lets others run before it", name)
 		}
-		gap := use&(gapBefore|gapUnlock|gapCount) != 0
+		gap := op.has(gapBefore | gapUnlock | gapCount)
 		if gap && joined[name] != "" {
 			t.Errorf("%s has both a gap and a reason not to have one", name)
 		}
@@ -442,7 +382,7 @@ func intrinsicGaps(t *testing.T, cfg ModelConfig) {
 		case gap && gate != want:
 			t.Errorf("%s: the step before it ends at %q, want %q", name, gate, want)
 		}
-		if !gap || use&deferrable == 0 && !slices.Contains([]string{"close", "context.cancel", "context.stop"}, name) {
+		if !gap || !op.has(deferrable) {
 			continue
 		}
 		if gate, _ := after(name, "defer"); gate != want {
@@ -483,9 +423,9 @@ func TestIntrinsicQuiet(t *testing.T) {
 		"time.AfterFunc", "time.Timer.Reset", "time.Timer.Stop", "schedtest.History.Begin",
 		"schedtest.History.End", "schedtest.Actor.Step", "schedtest.Actor.Choose", "schedtest.Actor.ChooseNamed",
 	}
-	for name, use := range intrinsics {
-		listed := slices.Contains(copied, name) || slices.Contains(stops, name) || use&registers != 0
-		if listed == (use&quiet != 0) {
+	for name, op := range intrinsics {
+		listed := slices.Contains(copied, name) || slices.Contains(stops, name) || op.has(registers) || strings.HasPrefix(name, "atomic.")
+		if listed == op.has(quiet) {
 			t.Errorf("%s: mark it quiet if it runs no code of the program and never lets others run, or list it here", name)
 		}
 	}

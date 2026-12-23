@@ -205,8 +205,8 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 // and SSA operands.
 type operands struct {
 	inputs              []registerInput
-	call                string
-	use                 intrinsicUse // of call
+	op                  *intrinsic   // what a call runs, or nil
+	use                 intrinsicUse // of op, and what directiveParks adds
 	dst                 int
 	offset, size, total int64
 }
@@ -285,15 +285,21 @@ func (p *program) function(fn *ssa.Function) *function {
 		}
 		switch i := ins.(type) {
 		case ssa.CallInstruction:
-			if fn := i.Common().StaticCallee(); p.reject[fn] != "" {
-				op.call = "reject"
+			c := i.Common()
+			if fn := c.StaticCallee(); p.reject[fn] != "" {
+				op.op = rejected
 			} else if p.yields[fn] {
-				op.call = "runtime.Gosched"
+				op.op = intrinsics["runtime.Gosched"]
 			} else if p.replacements[fn] == nil {
-				op.call = operationName(i.Common())
+				op.op = operationOf(c)
+				if op.op != nil && len(c.Args) > len(words{}) {
+					panic(limitation("internal error: too many operands for " + op.op.name))
+				}
 			}
-			op.use = intrinsicUses(op.call)
-			if startsDirective(op.call) {
+			if op.op != nil {
+				op.use = op.op.use
+			}
+			if op.op.startsDirective() {
 				parks, locks := p.directiveParks(i)
 				if parks {
 					op.use |= gapBefore

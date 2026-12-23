@@ -65,7 +65,7 @@ func unusedCallback(c *ssa.MakeClosure, root *ssa.Package, cfg ModelConfig) bool
 			}
 		}
 		buildPackage(fn)
-		if fn == nil || len(fn.Blocks) == 0 || intrinsic(fn) != "" {
+		if fn == nil || len(fn.Blocks) == 0 || intrinsicOf(fn) != nil {
 			return false
 		}
 		live := lives[fn]

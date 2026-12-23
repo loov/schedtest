@@ -690,7 +690,7 @@ func (b *laneBody) follows(ins ssa.Instruction) bool {
 			return fn.Name() == "append" || fn.Name() == "copy" // see visitBulk
 		}
 		fn, _ := b.callee(x.Common())
-		return fn != nil && len(fn.Blocks) > 0 && intrinsic(fn) == ""
+		return fn != nil && len(fn.Blocks) > 0 && intrinsicOf(fn) == nil
 	}
 	return false
 }
@@ -730,8 +730,9 @@ func (b *laneBody) breaks(ins ssa.Instruction, fails bool) bool {
 		return false
 	case ssa.CallInstruction:
 		fn, _ := b.callee(x.Common())
-		name := intrinsic(fn)
-		if _, builtin := x.Common().Value.(*ssa.Builtin); !builtin && (name == "" || assertion(name) || strings.HasPrefix(name, "fmt.") || strings.HasPrefix(name, "errors.")) {
+		op := intrinsicOf(fn)
+		name := op.String()
+		if _, builtin := x.Common().Value.(*ssa.Builtin); !builtin && (op == nil || op.has(asserts) || strings.HasPrefix(name, "fmt.") || strings.HasPrefix(name, "errors.")) {
 			return false
 		}
 		fails = true
@@ -750,7 +751,7 @@ func (b *laneBody) unpacks(ins ssa.Instruction) bool {
 	case *ssa.Select, *ssa.Lookup, *ssa.Next:
 	case *ssa.Call:
 		fn, _ := b.callee(&x.Call)
-		if name := intrinsic(fn); name != "" && b.compares(name, x) {
+		if name := intrinsicOf(fn).String(); name != "" && b.compares(name, x) {
 			return true
 		} else if fn != nil && len(fn.Blocks) > 0 && name == "" || name == "fmt.Errorf" || name != "" && b.pure(name) {
 			return false
@@ -1070,7 +1071,8 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 		return all, true, true
 	}
 	fn, _ := b.callee(com)
-	switch name := intrinsic(fn); {
+	op := intrinsicOf(fn)
+	switch name := op.String(); {
 	case name == "schedtest.Actor.Choose", name == "schedtest.Actor.ChooseNamed":
 		n := b.value(com.Args[2]).vals
 		if name != "schedtest.Actor.Choose" {
@@ -1083,7 +1085,7 @@ func (b *laneBody) visitCall(x ssa.CallInstruction, returned bool, f *laneFact) 
 	case name == "schedtest.Actor.Index":
 		// The number of an unknown actor names a lane like the actor does.
 		return b.value(com.Args[0]).vals == nil, false, false
-	case assertion(name):
+	case op.has(asserts):
 		return false, false, true
 	case (name == "errors.As" || name == "libmodel.assignError") && len(b.hiddenTypes) > 0:
 		b.visits(position(x)) // it can fill a variable with a reference that setup left in an error
@@ -1200,7 +1202,7 @@ func (b *laneBody) panics(ins ssa.Instruction) bool {
 			return true
 		}
 		fn, _ := b.callee(&x.Call)
-		name := intrinsic(fn)
+		name := intrinsicOf(fn).String()
 		if name == "slices.Contains" || name == "errors.Is" {
 			return !b.comparable(anything)
 		}
@@ -1308,10 +1310,10 @@ func (b *laneBody) finish() {
 }
 
 // suspends reports whether an actor can take a step at an instruction, apart
-// from the steps of a function that it calls. name is the operation that a call
+// from the steps of a function that it calls. op is the operation that a call
 // runs, if the model runs it itself. An operation takes a step unless it is
 // known to compute something from its arguments alone.
-func (c *laneScan) suspends(ins ssa.Instruction, name string) bool {
+func (c *laneScan) suspends(ins ssa.Instruction, op *intrinsic) bool {
 	if channelOp(ins) {
 		return true
 	}
@@ -1322,10 +1324,10 @@ func (c *laneScan) suspends(ins ssa.Instruction, name string) bool {
 		case *ssa.UnOp:
 			return x.Op == token.MUL
 		}
-		if readsMemory(ins, name) {
+		if readsMemory(ins, op != nil) {
 			return true
 		}
 	}
 	_, spawns := ins.(*ssa.Go)
-	return spawns || name != "" && !c.pure(name) && !assertion(name) && name != "schedtest.Actor.Index"
+	return spawns || op != nil && !c.pure(op.name) && !op.has(asserts) && !op.is("schedtest.Actor.Index")
 }

@@ -360,7 +360,7 @@ func (p *program) namedVariant(state ModelState, id int, name string) (int, bool
 		return 0, false, nil
 	}
 	f := suspended.top()
-	if f.ops[f.pc].call != "schedtest.Actor.ChooseNamed" {
+	if !f.ops[f.pc].op.is("schedtest.Actor.ChooseNamed") {
 		return 0, false, nil
 	}
 	t := suspended.clone()

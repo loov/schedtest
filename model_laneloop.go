@@ -36,7 +36,7 @@ func (c *laneScan) code(fn *ssa.Function) *laneCode {
 		s.dies[at] = slices.ContainsFunc(at.Instrs, func(ins ssa.Instruction) bool {
 			call, ok := ins.(*ssa.Call)
 			_, panics := ins.(*ssa.Panic)
-			return panics || ok && assertion(intrinsic(call.Call.StaticCallee()))
+			return panics || ok && intrinsicOf(call.Call.StaticCallee()).has(asserts)
 		})
 	}
 	for changed := true; changed; {
@@ -553,7 +553,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 			return !l.acting[ins]
 		}
 		fn, _ := l.callee(&x.Call)
-		return !l.acting[ins] && (l.pure(intrinsic(fn)) && !l.failing[ins] || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
+		return !l.acting[ins] && (l.pure(intrinsicOf(fn).String()) && !l.failing[ins] || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
 	case *ssa.Range, *ssa.Next:
 		return false
 	}

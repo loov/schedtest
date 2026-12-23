@@ -292,7 +292,7 @@ func (c *laneScan) scanActors() {
 		named := c.scanned[fn] && !slices.ContainsFunc(c.unknown, func(t types.Type) bool {
 			return types.Identical(t, types.NewSignatureType(nil, nil, nil, fn.Signature.Params(), fn.Signature.Results(), fn.Signature.Variadic()))
 		})
-		if len(fn.Blocks) == 0 || intrinsic(fn) != "" || k >= len(c.timers) && named {
+		if len(fn.Blocks) == 0 || intrinsicOf(fn) != nil || k >= len(c.timers) && named {
 			continue
 		}
 		free := enter(r)
@@ -795,7 +795,7 @@ const (
 // case follows the index or refuses it.
 func (b *laneBody) eval(pc int, ins ssa.Instruction) *laneFact {
 	f := b.clean
-	if _, call := ins.(ssa.CallInstruction); !call && b.suspends(ins, "") {
+	if _, call := ins.(ssa.CallInstruction); !call && b.suspends(ins, nil) {
 		b.stops = append(b.stops, pc)
 	}
 	switch x := ins.(type) {
@@ -911,11 +911,12 @@ func (b *laneBody) reports(v ssa.Value) bool {
 		if !ok {
 			return false
 		}
-		switch name := intrinsic(x.Call.StaticCallee()); name {
+		op := intrinsicOf(x.Call.StaticCallee())
+		switch op.String() {
 		case "fmt.Sprint", "fmt.Sprintf", "fmt.Sprintln", "fmt.Errorf", "errors.New":
 			return b.pure("fmt.Sprintf") && b.reports(x)
 		default:
-			return assertion(name)
+			return op.has(asserts)
 		}
 	}
 	return !slices.ContainsFunc(uses(v), func(use ssa.Instruction) bool {
@@ -1025,7 +1026,7 @@ func (c *laneScan) escape(f *laneFact, ins ssa.Instruction, why string) {
 	for _, p := range f.parts {
 		c.escape(p.laneFact, ins, why)
 	}
-	if f.fn != nil && len(f.fn.Blocks) > 0 && intrinsic(f.fn) == "" {
+	if f.fn != nil && len(f.fn.Blocks) > 0 && intrinsicOf(f.fn) == nil {
 		c.holdIndex(f)
 		was := c.loose
 		c.loose = true
@@ -1711,22 +1712,22 @@ func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *laneFact {
 		}
 	}
 	fn, free := b.callee(com)
-	name := intrinsic(fn)
+	op := intrinsicOf(fn)
 	if fn == nil || cancelFunc(com.Value.Type()) {
-		name = operationName(com)
+		op = operationOf(com)
 	}
-	if b.suspends(ins, name) {
+	if b.suspends(ins, op) {
 		stop()
 	}
 	if fn, ok := com.Value.(*ssa.Builtin); ok {
 		return b.builtin(ins, fn.Name(), com.Args)
 	}
 	switch {
-	case name != "":
+	case op != nil:
 		if b.yields[fn] {
 			stop()
 		}
-		return b.intrinsic(ins, name, com.Args)
+		return b.modeled(ins, op, com.Args)
 	case fn == nil && b.value(com.Value).null && !com.IsInvoke():
 		return b.clean // it panics
 	case fn == nil || len(fn.Blocks) == 0:
@@ -1771,7 +1772,7 @@ func (b *laneBody) anyCall(com *ssa.CallCommon) {
 	}
 	iface := com.Value.Type().Underlying().(*types.Interface)
 	for _, d := range b.tables {
-		if fn := d.methods[com.Method.Id()]; fn != nil && len(fn.Blocks) > 0 && intrinsic(fn) == "" && types.Implements(d.typ, iface) {
+		if fn := d.methods[com.Method.Id()]; fn != nil && len(fn.Blocks) > 0 && intrinsicOf(fn) == nil && types.Implements(d.typ, iface) {
 			b.call(fn, nil, nil, true)
 		}
 	}
@@ -1822,9 +1823,9 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 	return b.clean
 }
 
-// intrinsic handles a call that the model implements itself.
-func (b *laneBody) intrinsic(ins ssa.Instruction, name string, args []ssa.Value) *laneFact {
-	if name == "schedtest.Actor.Index" {
+// modeled handles a call that the model implements itself.
+func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value) *laneFact {
+	if op.is("schedtest.Actor.Index") {
 		if f := b.value(args[0]); b.worker() {
 			if b.members == nil || !slices.Equal(f.vals, b.handles) {
 				b.refuse(ins, "Actor.Index of an actor that the check does not know")
@@ -1838,7 +1839,7 @@ func (b *laneBody) intrinsic(ins ssa.Instruction, name string, args []ssa.Value)
 		}
 		return b.clean
 	}
-	if assertion(name) {
+	if op.has(asserts) {
 		b.reject(ins, args...)
 		return b.clean
 	}
