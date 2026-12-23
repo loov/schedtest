@@ -367,3 +367,35 @@ func TestCoverageKeySeparator(t *testing.T) {
 		t.Fatal("merged distinct label and site pairs")
 	}
 }
+
+func TestCoverageReplayOrder(t *testing.T) {
+	opts := Options{Coverage: true, Seed: 7}
+	raw := make([]alternative, 33)
+	for i := range raw {
+		raw[i] = alternative{Choice{Actor: i, Label: "step"}, maxSpread}
+	}
+	raw[32] = alternative{Choice{Actor: -1, Delay: 1}, 1}
+	prior := opts.variants(raw)
+	opts.order(prior, 0, nil)
+	x := explorer{opts: opts, path: []decision{{choices: prior}}}
+	if got := x.bounded(slices.Clone(raw), 0, 1); !slices.Equal(got, prior) {
+		t.Fatal("lost order")
+	}
+	raw[30].choice.Label = "other"
+	if got := x.bounded(slices.Clone(raw), 0, 1); slices.Equal(got, prior) {
+		t.Fatal("lost changed label")
+	}
+}
+func BenchmarkCoverageReplay(b *testing.B) {
+	opts := Options{Coverage: true, Seed: 1}
+	raw := make([]alternative, 128)
+	for i := range raw {
+		raw[i] = alternative{Choice{Actor: i}, maxSpread}
+	}
+	prior := opts.variants(raw)
+	opts.order(prior, 0, nil)
+	x := explorer{opts: opts, path: []decision{{choices: prior}}}
+	for b.Loop() {
+		x.bounded(raw, 0, 1)
+	}
+}

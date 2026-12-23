@@ -89,18 +89,53 @@ func (x *explorer) bounded(choices []alternative, used int, key uint64) []altern
 			choices = slices.DeleteFunc(choices, func(a alternative) bool { return a.choice.Actor != last })
 		}
 	}
-	choices = x.opts.variants(choices)
-	// Reuse the order saved on the first visit, even if the coverage
-	// counts changed while exploring an earlier sibling.
+	// The original order depends on coverage counts, which may have
+	// changed since the first visit. Check the offers before expanding
+	// variants so replay can use the saved slice directly.
 	if x.opts.Coverage && x.depth < len(x.path) {
 		prior := x.path[x.depth].choices
-		if len(prior) == len(choices) && !slices.ContainsFunc(prior, func(a alternative) bool { return !slices.Contains(choices, a) }) {
-			copy(choices, prior)
-			return choices
+		if sameOffers(choices, prior) {
+			return prior
 		}
 	}
+	choices = x.opts.variants(choices)
 	x.opts.order(choices, key, x.hits)
 	return choices
+}
+
+// sameOffers compares Run.choices with a permutation of its expanded
+// variants. Each actor occurs once in raw, in increasing order with
+// the clock (-1) last. Each expanded choice in prior is unique.
+func sameOffers(raw, prior []alternative) bool {
+	n := 0
+	for _, a := range raw {
+		if a.count > maxSpread {
+			n++
+		} else {
+			n += a.count
+		}
+	}
+	if n != len(prior) {
+		return false
+	}
+	for _, a := range prior {
+		i, ok := slices.BinarySearchFunc(raw, a.choice.Actor, func(b alternative, id int) int { return cmp.Compare(uint(b.choice.Actor), uint(id)) })
+		if !ok {
+			return false
+		}
+		b := raw[i]
+		if b.count <= maxSpread {
+			if a.choice.Variant >= b.count {
+				return false
+			}
+			b.choice.Variant = a.choice.Variant
+			b.count = 1
+		}
+		if a != b {
+			return false
+		}
+	}
+	return true
 }
 
 // mixChoice folds one choice into a path key with FNV-1a steps. The key
