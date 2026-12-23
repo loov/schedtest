@@ -94,11 +94,11 @@ counter misses an increment.
         steps: 0:add/0, 0:lock/0, 1:add/0, 1:lock/0, 0:lock/0, 1:lock/0
         reduced from 3 to 2 actor switches
           1. 0:add/0 counter_test.go:30 TestCounter$1$1  c.Add()
-          2. 0:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1]
+          2. 0:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@2] [unlock c.mu@2]
           3. 1:add/0 counter_test.go:30 TestCounter$1$1  c.Add()
-          4. 1:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1]
-          5. 1:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1] c.n=0→1 done=0→1
-          6. 0:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@1] [unlock c.mu@1] done=1→2
+          4. 1:lock/0 counter_test.go:16 Add  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@2] [unlock c.mu@2]
+          5. 1:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@2] [unlock c.mu@2] c.n=0→1 done=0→1
+          6. 0:lock/0 counter_test.go:20 Add n=0  c.mu.Lock() ← counter_test.go:30 TestCounter$1$1  c.Add() [lock c.mu@2] [unlock c.mu@2] done=1→2
         replay: -schedtest.replay=0,0,1,1,1,0
 ```
 

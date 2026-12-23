@@ -174,13 +174,14 @@ func intrinsicOps(s *Scenario, c [2]string) {
 			panic("missing operation")
 		}
 	}
+	dummy := new(Actor)
 	switch c[1] {
 	case "setup":
-		call(nil)
+		call(dummy)
 	case "invariant":
-		s.Invariant(func() bool { call(nil); return true })
+		s.Invariant(func() bool { call(dummy); return true })
 	case "probe":
-		s.Invariant(func() bool { s.Can(func() bool { call(nil); return true }); return true })
+		s.Invariant(func() bool { s.Can(func() bool { call(dummy); return true }); return true })
 	}
 	if c[1] == "setup" || c[1] == "invariant" || c[1] == "probe" {
 		s.Go("", func(*Actor) {})
