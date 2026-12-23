@@ -58,6 +58,9 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 // with the kind of contract.
 func oldSignature(err error) string {
 	if v, ok := find[Violation](err); ok {
+		if strings.HasPrefix(string(v), directiveWait) {
+			return failureSignature(v)
+		}
 		if contractFailure(string(v)) {
 			_, rest, _ := strings.Cut(string(v), " failed at ")
 			return fmt.Sprintf("%T %s", v, rest)
