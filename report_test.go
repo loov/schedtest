@@ -8,6 +8,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/loov/schedtest/internal/command"
 )
 
 // TestSchedule round-trips a schedule containing a clock advance and a nonzero
@@ -490,5 +492,20 @@ func TestPanicCause(t *testing.T) {
 		if got := oldSignature(f.Cause); got != tt.old {
 			t.Errorf("%s: old signature %q", tt.name, got)
 		}
+	}
+}
+
+func TestMinimizeRetryBudget(t *testing.T) {
+	previous := command.Current
+	defer func() { command.Current = previous }()
+	command.Current = command.Request{Reports: t.TempDir(), Minimize: true}
+	f := Failure{Cause: Violation("failed"), Path: make([]Choice, 500), requested: make([]Choice, 501)}
+	for i := range f.Path {
+		f.Path[i].Actor = i % 2
+	}
+	retries := 0
+	f.minimize(func([]Choice) *Failure { retries++; return nil })
+	if retries > 256 {
+		t.Fatalf("%d retries", retries)
 	}
 }
