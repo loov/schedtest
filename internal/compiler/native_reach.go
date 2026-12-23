@@ -184,8 +184,10 @@ func (s *source) operation(n ast.Node) syncOp {
 		if t == nil {
 			return false
 		}
-		_, ok := t.Underlying().(*types.Chan)
-		return ok
+		return someTerm(t, func(t types.Type) bool {
+			_, ok := t.(*types.Chan)
+			return ok
+		})
 	}
 	switch n := n.(type) {
 	case *ast.SendStmt, *ast.SelectStmt:

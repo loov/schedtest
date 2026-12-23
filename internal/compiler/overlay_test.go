@@ -172,6 +172,9 @@ func TestNativeRewriteReach(t *testing.T) {
 	const adder = "type adder interface{ Add(int) int }\n"
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
 	for _, tt := range []struct{ name, head, setup, body, want string }{
+		{"generic len", "func count[T ~chan int](ch T) int { return len(ch) }\n", "ch := make(chan int)", "count(ch)", "may run count"},
+		{"generic range", "func drain[T ~chan int | ~<-chan int](ch T) { for range ch {} }\n", "ch := make(chan int)", "drain(ch)", "may run drain"},
+		{"generic slice", "func count[T ~[]int](s T) int { for range s {}; return len(s) }\n", "", "count([]int{1})", ""},
 		{"method value", "", "", "f := b.Add; f(1); f(1)", add},
 		{"method expression", "", "", "f := (*Box).Add; f(b, 1)", add},
 		{"called method expression", "", "", "(*Box).Add(b, 1)", add},

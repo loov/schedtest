@@ -414,21 +414,30 @@ func holds(t types.Type, st *types.Struct) bool {
 // the destination slice. A type parameter gets its element type from
 // the slice terms in its constraint.
 func copiesElements(t types.Type, st *types.Struct) bool {
+	return someTerm(t, func(t types.Type) bool {
+		sl, ok := t.(*types.Slice)
+		return ok && holds(sl.Elem(), st)
+	})
+}
+
+// someTerm checks the underlying type, including every possible term of a
+// type parameter. A term of an intersected constraint may overapproximate it.
+func someTerm(t types.Type, matches func(types.Type) bool) bool {
 	switch u := t.Underlying().(type) {
-	case *types.Slice:
-		return holds(u.Elem(), st)
 	case *types.Interface:
 		for e := range u.EmbeddedTypes() {
-			if copiesElements(e, st) {
+			if someTerm(e, matches) {
 				return true
 			}
 		}
 	case *types.Union:
 		for term := range u.Terms() {
-			if copiesElements(term.Type(), st) {
+			if someTerm(term.Type(), matches) {
 				return true
 			}
 		}
+	default:
+		return matches(u)
 	}
 	return false
 }
