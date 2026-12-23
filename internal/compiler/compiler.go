@@ -448,24 +448,17 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	// An earlier run's output declares the same names as the new code,
-	// which replaces it.
-	replaced := declared(generated)
-	var files []*ast.File
+	// loadFiles already excluded the output being replaced. Other
+	// generated files remain in the package alongside the new code.
+	names := declared(generated)
 	for _, f := range s.files {
-		if s.generated[f] && overlaps(declared(f), replaced) {
-			continue
-		}
-		if !s.generated[f] {
-			for name, pos := range declared(f) {
-				if _, ok := replaced[name]; ok {
-					return nil, fmt.Errorf("%v: %s is also declared by the generated code; rename it", s.fs.Position(pos), name)
-				}
+		for name, pos := range declared(f) {
+			if _, ok := names[name]; ok {
+				return nil, fmt.Errorf("%v: %s is also declared by the generated code; rename it", s.fs.Position(pos), name)
 			}
 		}
-		files = append(files, f)
 	}
-	if _, err := cfg.Check(file.Name.Name, s.fs, append(files, generated), nil); err != nil {
+	if _, err := cfg.Check(file.Name.Name, s.fs, append(s.files, generated), nil); err != nil {
 		return nil, err
 	}
 	return code, nil
@@ -529,14 +522,4 @@ func declared(f *ast.File) map[string]token.Pos {
 		}
 	}
 	return names
-}
-
-// overlaps reports whether two sets of generated names intersect.
-func overlaps(a, b map[string]token.Pos) bool {
-	for name := range a {
-		if _, ok := b[name]; ok {
-			return true
-		}
-	}
-	return false
 }
