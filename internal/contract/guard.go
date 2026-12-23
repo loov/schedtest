@@ -151,6 +151,56 @@ func (c *Rewriter) guardedFields() fieldWrites {
 	mark := func(x ast.Expr) {
 		guardedPaths(c.info, x, 0, aliases, guarded.add)
 	}
+	// Replacing a whole struct also writes every field of a lock
+	// owner nested in it, even when the target names no field.
+	seen := map[types.Type]bool{}
+	var whole func(types.Type)
+	whole = func(t types.Type) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		switch u := t.Underlying().(type) {
+		case *types.Array:
+			whole(u.Elem())
+		case *types.Struct:
+			lock := holdsMutex(u)
+			for field := range u.Fields() {
+				if lock {
+					guarded[field.Origin()] = nil
+				}
+				whole(field.Type())
+			}
+		}
+	}
+	elements := func(x ast.Expr) {
+		if t := c.info.TypeOf(x); t != nil {
+			if u, ok := t.Underlying().(interface{ Elem() types.Type }); ok {
+				whole(u.Elem())
+			} else {
+				whole(t) // storage followed &x back to x
+			}
+		}
+	}
+	assign := func(x ast.Expr) {
+		if x == nil {
+			return
+		}
+		if id, ok := ast.Unparen(x).(*ast.Ident); ok && c.info.Uses[id] == nil {
+			return // new variable or blank identifier
+		}
+		mark(x)
+		t := c.info.TypeOf(x)
+		whole(t)
+		// In a generic helper such as write[T any](p *T, v T),
+		// the arguments supply the concrete type of *p.
+		if _, ok := t.(*types.TypeParam); ok {
+			switch ast.Unparen(x).(type) {
+			case *ast.StarExpr, *ast.IndexExpr:
+				c.storage(x, elements)
+			}
+		}
+	}
 	for _, file := range c.files {
 		ast.Inspect(file, func(n ast.Node) bool {
 			switch n := n.(type) {
@@ -163,12 +213,16 @@ func (c *Rewriter) guardedFields() fieldWrites {
 				id, _ := ast.Unparen(n.Fun).(*ast.Ident)
 				if b, ok := c.info.Uses[id].(*types.Builtin); ok {
 					if c.sliceStore(n) || b == types.Universe.Lookup("clear") || b == types.Universe.Lookup("delete") {
-						c.storage(n.Args[0], mark)
+						elements(n.Args[0])
+						c.storage(n.Args[0], func(source ast.Expr) {
+							mark(source)
+							elements(source)
+						})
 					}
 				}
 			case *ast.AssignStmt:
 				for _, x := range n.Lhs {
-					mark(x)
+					assign(x)
 				}
 			case *ast.UnaryExpr:
 				// A pointer to a field can write it through an alias, even
@@ -195,8 +249,8 @@ func (c *Rewriter) guardedFields() fieldWrites {
 			case *ast.IncDecStmt:
 				mark(n.X)
 			case *ast.RangeStmt:
-				mark(n.Key)
-				mark(n.Value)
+				assign(n.Key)
+				assign(n.Value)
 			}
 			return true
 		})

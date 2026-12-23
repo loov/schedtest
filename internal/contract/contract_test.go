@@ -325,6 +325,7 @@ func (l *house) change()          { l.n++ }
 `
 		nested  = "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();"
 		unlock  = ";x.mu.Unlock()}\n"
+		whole   = "type box struct{mu *sync.Mutex; n int}\n//schedtest:ensures x.n>0\nfunc(x *box) f(){x.mu.Lock();"
 		release = "() { l.mu.Lock(); l.mu.Unlock() }\n"
 		keep    = "//schedtest:ensures l.n > 0\nfunc (l *list) f"
 	)
@@ -380,6 +381,16 @@ func (l *house) change()          { l.n++ }
 		{"map clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear(x.a);x.mu.Unlock()}\n", after},
 		{"map delete", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){(delete)(x.a,0);x.mu.Unlock()}\n", after},
 		{"shadow clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear:=func(map[int]int){};clear(x.a);x.mu.Unlock()}\n", ""},
+		{"whole receiver", whole + "*x=box{x.mu,1};x.mu.Unlock()}\n", after},
+		{"whole alias", whole + "p:=x;func(){for range 2{*p=box{x.mu,1}}}();x.mu.Unlock()}\n", after},
+		{"whole helper", "func write[T any](p *T,v T){*p=v}\n" + whole + "write(x,box{x.mu,1});x.mu.Unlock()}\n", after},
+		{"whole slice copy", whole + "ys:=[]box{{x.mu,0}};x=&ys[0];copy(ys,[]box{{x.mu,1}});x.mu.Unlock()}\n", after},
+		{"whole slice copy zero", whole + "ys:=[]box{{x.mu,0}};copy(ys[:0],ys);x.mu.Unlock()}\n", ""},
+		{"whole pointer parameter", "func assign[T any](p,v T){p=v}\n" + whole + "assign(x,x);x.mu.Unlock()}\n", ""},
+		{"whole array", "type box struct{mu *sync.Mutex; n int}\nvar src,dst [1]box\n//schedtest:ensures dst[0].n>0\nfunc f(){dst=src;dst[0].mu.Unlock()}\n", after},
+		{"whole range", whole + "for _,*x=range []box{{x.mu,1}}{};x.mu.Unlock()}\n", after},
+		{"whole copy", whole + "other:=*x;_=other;x.mu.Unlock()}\n", ""},
+		{"whole pointer", whole + "var p *box;p=x;_=p;x.mu.Unlock()}\n", ""},
 		{"whole child", "type child struct{mu sync.Mutex; n int};type outer struct{mu sync.Mutex; c child}\n//schedtest:ensures x.c.n==0\nfunc(x *outer) f(){x.c=child{n:1};x.mu.Unlock()}\n", after},
 		{"inner write", "type child struct{mu sync.Mutex; n int};type outer struct{mu sync.Mutex; c child}\n//schedtest:ensures x.c==x.c\nfunc(x *outer) f(){x.c.n++;x.mu.Unlock()}\n", after},
 		{"embedded child", "type child struct{mu sync.Mutex; n int};type outer struct{mu sync.Mutex; child}\n//schedtest:ensures x.n==0\nfunc(x *outer) f(){x.child=child{n:1};x.mu.Unlock()}\n", after},
