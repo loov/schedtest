@@ -339,16 +339,16 @@ func init() {
 		"context.WithoutCancel":   {run: compute(func(v *Executor, a words) int64 { return v.wrapContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"context.AfterFunc":       {run: compute(func(v *Executor, a words) int64 { return v.afterContext(a[0], a[1]) }), use: needsBacking | needsGuard | needsContexts | comparesNone, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc in %s"},
 		"context.Cause":           {run: compute(func(v *Executor, a words) int64 { return v.contextMethod(a[0], "Cause") }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"context.WithCancel":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithCancelCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithCancel":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithCancelCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithTimeout": {run: compute(func(v *Executor, a words) int64 {
-			return v.newContext(a[0], contextDeadline(addTime(timeAt(v.now), a[1])), 0)
+			return v.newContext(a[0], ownDeadline, addTime(timeAt(v.now), a[1]), 0)
 		}), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithTimeoutCause": {run: compute(func(v *Executor, a words) int64 {
-			return v.newContext(a[0], contextDeadline(addTime(timeAt(v.now), a[1])), a[2])
+			return v.newContext(a[0], ownDeadline, addTime(timeAt(v.now), a[1]), a[2])
 		}), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), 0) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], 0) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 
 		"time.NewTimer":     {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.NewTimer", a[0]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"time.After":        {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.After", a[0]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},

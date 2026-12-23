@@ -2,7 +2,6 @@ package schedtest
 
 import (
 	"go/types"
-	"math"
 )
 
 // Contexts live in the copied heap. Parents precede children in
@@ -17,7 +16,7 @@ const (
 	ctxValue
 	ctxCause
 	ctxTimeoutCause
-	ctxTimer
+	ctxDeadlineKind
 	ctxObserved
 	ctxWords
 )
@@ -27,9 +26,12 @@ const (
 	deadlineExceeded int64 = -2
 )
 
-// A context keeps its deadline as a time.Time word, and zero stands for no
-// deadline. zeroDeadline stands for the zero Time.
-const zeroDeadline int64 = math.MinInt64
+// Every time.Time word denotes a valid deadline, including zero.
+const (
+	noDeadline int64 = iota
+	ownDeadline
+	inheritedDeadline
+)
 
 // Contexts have the same public methods but distinct dynamic types.
 const (
@@ -71,19 +73,11 @@ func (v *Executor) contextKind(x int64) int {
 		return valueKind
 	case v.Load(x+ctxDone) == 0:
 		return detachedKind
-	case v.Load(x+ctxTimer) != 0:
+	case v.Load(x+ctxDeadlineKind) == ownDeadline:
 		return timerKind
 	default:
 		return cancelKind
 	}
-}
-
-// contextDeadline encodes the deadline passed to WithDeadline.
-func contextDeadline(t int64) int64 {
-	if t == 0 {
-		return zeroDeadline
-	}
-	return t
 }
 
 // wrapContext keeps the parent's values. A value wrapper inherits
@@ -151,7 +145,7 @@ func (v *Executor) withValue(a, key, value int64) int64 {
 
 // newContext creates a cancellable child with a logical deadline and timeout
 // cause.
-func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
+func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	if parent == 0 {
 		panic(libraryPanic("cannot create context from nil parent"))
 	}
@@ -159,16 +153,15 @@ func (v *Executor) newContext(parent, due, timeoutCause int64) int64 {
 	v.Store(a+ctxParent, parent)
 	v.Store(a+ctxDone, v.channel(0, nil))
 	v.Store(a+ctxTimeoutCause, timeoutCause)
-	timer := due != 0
 	parent = v.cancelSource(parent)
 	if parent > 0 {
 		v.contextDone(parent) // propagation observes the parent channel
-		if d := v.Load(parent + ctxDeadline); d != 0 && (due == 0 || d < due) {
+		if d := v.Load(parent + ctxDeadline); v.Load(parent+ctxDeadlineKind) != noDeadline && (kind == noDeadline || d < due) {
 			due = d
-			timer = false
+			kind = inheritedDeadline
 		}
 	}
-	v.Store(a+ctxTimer, boolWord(timer))
+	v.Store(a+ctxDeadlineKind, kind)
 	v.Store(a+ctxDeadline, due)
 	tail := v.contextRoot
 	for v.Load(tail) != 0 {
@@ -210,7 +203,7 @@ func (v *Executor) cancelContexts(cancel, cause int64) {
 		if a == cancel {
 			err, reason = canceled, cause
 		}
-		if due := s.load(a + ctxDeadline); err == 0 && due != 0 && due <= timeAt(s.now) {
+		if due := s.load(a + ctxDeadline); err == 0 && s.load(a+ctxDeadlineKind) != noDeadline && due <= timeAt(s.now) {
 			err, reason = deadlineExceeded, s.load(a+ctxTimeoutCause)
 		}
 		if err != 0 {
@@ -277,14 +270,8 @@ func (v *Executor) contextMethod(a int64, name string) int64 {
 			return v.contextErr(a + ctxErr)
 		}
 	case "Deadline":
-		if a > 0 {
-			switch d := v.Load(a + ctxDeadline); d {
-			case 0:
-			case zeroDeadline:
-				return v.pack(0, 1)
-			default:
-				return v.pack(d, 1)
-			}
+		if a > 0 && v.Load(a+ctxDeadlineKind) != noDeadline {
+			return v.pack(v.Load(a+ctxDeadline), 1)
 		}
 		return v.pack(0, 0)
 	default:

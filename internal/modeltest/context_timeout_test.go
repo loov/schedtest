@@ -24,3 +24,28 @@ func TestNegativeContextTimeout(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestContextBeforeZero(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			zero := time.Time{}
+			p, cancel := context.WithDeadline(context.Background(), zero)
+			defer cancel()
+			for _, d := range []time.Duration{-time.Hour, -1 << 63} {
+				want := zero.Add(d)
+				q, stop := context.WithDeadlineCause(p, want, context.Canceled)
+				got, ok := q.Deadline()
+				stop()
+				if !ok || got != want {
+					panic("earlier deadline lost")
+				}
+				r, end := context.WithDeadline(q, zero)
+				got, ok = r.Deadline()
+				end()
+				if !ok || got != want {
+					panic("inherited deadline lost")
+				}
+			}
+		})
+	}, schedtest.Options{})
+}
