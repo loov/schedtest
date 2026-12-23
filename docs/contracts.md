@@ -187,16 +187,15 @@ them does, and the contract cannot affect the program.
   make right after the check can as well come before the whole step, and
   the search tries that schedule too.
 - A directive that may run an atomic operation, a `sync.Map` call,
-  `Once.Do` or a `TryLock`, itself or through what it calls, gets one switch
-  point before the whole expression if the actor has already
-  [acted](model.md) in the step. With `SharedMemory` the same goes for one
-  that may load a shared variable. In `mu.Unlock()` followed by
+  `Once.Do` or a `TryLock` gets one switch point before the whole
+  expression if the actor has already [acted](model.md) in the step. With
+  `SharedMemory` the same goes for one that may load a shared variable or
+  store to memory that it allocates. In `mu.Unlock()` followed by
   `assert x.Load() == before`, another actor that waits for `mu` to change
   `x` can come before the check, as with the same `if` in the program. The
   expression then runs without a stop, so `x.Load() == x.Load()` always
-  holds. A call through an interface or a function value counts if any
-  function of the program that fits does. `old` in an `ensures` gets its
-  own switch point when the function starts.
+  holds. `old` in an `ensures` gets its own switch point when the function
+  starts.
 - A directive that may call `Lock` or `RLock`, itself or through a helper,
   gets no switch point. The program would wait there for an actor that has
   changed half of what the lock guards, but a contract would read it, and a
@@ -205,6 +204,14 @@ them does, and the contract cannot affect the program.
   before other actors change it. Write the check in Go to see the change.
   An operation of the program between the two that can switch actors still
   lets the check run while another actor holds the lock.
+- The model decides both before the run, from all the code that a directive
+  can reach. That includes the methods of errors that `errors.Is` or
+  `fmt.Sprintf` calls, but not the contracts of what it calls, which do not
+  run. A call through an interface or a function value counts as one of
+  every function of the program that fits. So a lock removes the switch
+  point even if only another implementation takes it, another function of
+  the same signature, or a branch that does not run, and the check can then
+  miss a change.
 - No other directive gets a switch point, and the program has none either
   before `len(ch)`, `ctx.Err()` or the state of a lock.
 - An `ensures` that names a result takes its address. With `SharedMemory`,
