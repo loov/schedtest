@@ -238,7 +238,14 @@ func TestReplayStepLimitProgress(t *testing.T) {
 	if _, err := m.Explore(Options{MaxSteps: 3, Schedule: "0,0,0,0"}); !errors.Is(err, pathLimit(3)) {
 		t.Error(err)
 	}
+	steps = 0
+	m.Eventually = nil
+	m.Responses = []Response[int]{{"complete", func(s int) bool { return s == 0 }, func(s int) bool { return s == 0 }}}
+	if _, err := m.Explore(Options{MaxSteps: 3, Schedule: "0,0,0,0"}); !errors.Is(err, pathLimit(3)) {
+		t.Error(err)
+	}
 	m.Check = nil
+	m.Responses = nil
 	// A fair cycle witness may be longer than MaxSteps.
 	m.Eventually = func(s int) bool { return s == 3 }
 	if _, err := m.Explore(Options{MaxSteps: 2, Schedule: "0,0,0,0"}); !errors.As(err, new(ProgressError)) {
