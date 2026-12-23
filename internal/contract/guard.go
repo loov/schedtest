@@ -3,6 +3,7 @@ package contract
 import (
 	"fmt"
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 )
@@ -25,10 +26,23 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed) error 
 	if c.guarded == nil {
 		c.guarded = c.guardedFields()
 	}
-	info := t.info
+	read := c.guardedRead(t.checked, t.info)
+	for _, state := range t.states {
+		if x := c.guardedRead(state.recv, state.info); x != nil && (read == nil || x.Pos() < read.Pos()) {
+			read = x
+		}
+	}
+	if read != nil {
+		return fmt.Errorf("%s: ensures reads %s after %s unlocks at %s, and a lock guards it; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, c.fs.Position(unlock.Pos()))
+	}
+	return nil
+}
+
+// guardedRead finds a read of a field that a lock guards in x.
+func (c *Rewriter) guardedRead(x ast.Expr, info *types.Info) ast.Expr {
 	var read ast.Expr
 	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
-	ast.Inspect(t.checked, func(n ast.Node) bool {
+	ast.Inspect(x, func(n ast.Node) bool {
 		sel, ok := n.(*ast.SelectorExpr)
 		if !ok || part[sel] {
 			return true
@@ -61,14 +75,11 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed) error 
 		}
 		return true
 	})
-	if read != nil {
-		return fmt.Errorf("%s: ensures reads %s after %s unlocks at %s, and a lock guards it; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name, c.fs.Position(unlock.Pos()))
-	}
-	return nil
+	return read
 }
 
 // guardedFields finds the fields that a lock guards: fields that some
-// assignment in the package writes and whose struct also holds a
+// assignment in the package may write and whose struct also holds a
 // sync.Mutex or sync.RWMutex, see guardedPath. A field set only by
 // composite literals does not change after construction and needs no
 // guard.
@@ -85,6 +96,12 @@ func (c *Rewriter) guardedFields() [][]*types.Var {
 			case *ast.AssignStmt:
 				for _, x := range n.Lhs {
 					mark(x)
+				}
+			case *ast.UnaryExpr:
+				// A pointer to a field can write it through an alias, even
+				// in another package. Treat taking its address as a write.
+				if n.Op == token.AND {
+					mark(n.X)
 				}
 			case *ast.IncDecStmt:
 				mark(n.X)
