@@ -276,6 +276,15 @@ func (p *source) findOnces(st *types.Struct) map[string]onceFunc {
 	refused := map[string]refusal{} // applies to fields that hold a OnceFunc
 	p.fieldUses(st, func(v *types.Var, u fieldUse) {
 		name := v.Name()
+		if u.how == read {
+			// A pointer method value takes the address of the field too.
+			sel, _ := u.outer[len(u.outer)-1].(*ast.SelectorExpr)
+			if s := p.info.Selections[sel]; s != nil && s.Kind() == types.MethodVal {
+				if _, ok := s.Obj().(*types.Func).Signature().Recv().Type().Underlying().(*types.Pointer); ok {
+					u.how = pointed
+				}
+			}
+		}
 		if u.how == pointed {
 			refused[name] = refusal{u.at, "assign " + name + " directly; a pointer to it may set another function"}
 		}
