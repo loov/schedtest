@@ -25,7 +25,7 @@ const (
 // carry it to analysis. "A.f < B.g < C.h" says an actor takes A.f before
 // B.g and B.g before C.h. "A.f by k" says it takes two A.f locks in
 // increasing order of the integer field k of their values.
-func (c *Rewriter) lockOrder(cm *ast.Comment) (string, error) {
+func (c *fileContracts) lockOrder(cm *ast.Comment) (string, error) {
 	_, text, _ := gosource.Directive(cm.Text)
 	text, _, _ = strings.Cut(text, "//")
 	pos := c.fs.Position(cm.Slash)
@@ -67,6 +67,7 @@ func (c *Rewriter) lockOrder(cm *ast.Comment) (string, error) {
 		}
 		for f := range st.Fields() {
 			if b, ok := f.Type().Underlying().(*types.Basic); ok && f.Name() == key && b.Info()&types.IsInteger != 0 {
+				c.needed[LockBy] = true
 				return fmt.Sprintf("\t%s(%s, %s, %q, %s)\n", LockBy, typ, field, key, site), nil
 			}
 		}
@@ -89,6 +90,7 @@ func (c *Rewriter) lockOrder(cm *ast.Comment) (string, error) {
 		}
 		fmt.Fprintf(&calls, "\t%s(%s, %s, %s, %s, %s)\n", LockBefore, at, af, bt, bf, site)
 	}
+	c.needed[LockBefore] = true
 	return calls.String(), nil
 }
 

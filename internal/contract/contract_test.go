@@ -118,6 +118,37 @@ type Box struct{ name string }
 	}
 }
 
+func TestContractShadow(t *testing.T) {
+	for _, tt := range []struct{ name, code, shadow string }{
+		{"requires", "//schedtest:requires false\nfunc f(schedtest_contractBegin func(bool) bool) {}\n", "schedtest_contractBegin"},
+		{"assert in closure", "func f() { _ = func(schedtest_contract func(bool,string,bool,bool)) {\n//schedtest:assert false\n} }\n", "schedtest_contract"},
+		{"deferred check", "//schedtest:ensures false\nfunc f(schedtest_ensures1 func(any)) {}\n", "schedtest_ensures1"},
+		{"snapshot", "func f(schedtest_snapshotEnd func(int)) {\n//schedtest:snapshot x = 1\n//schedtest:assert x > 0\n}\n", "schedtest_snapshotEnd"},
+		{"lock state", "//schedtest:requires q.mu.Held()\nfunc f(q *queue, schedtest_Held func(*sync.Mutex) bool) {}\n", "schedtest_Held"},
+		{"lock state in closure", "//schedtest:requires func(schedtest_Held func(*sync.Mutex) bool) bool { return q.mu.Held() }(nil)\nfunc f(q *queue) {}\n", "schedtest_Held"},
+		{"old in closure", "//schedtest:ensures func(schedtest_old1 int) bool { return old(x) == 1 }(1)\nfunc f(x int) {}\n", "schedtest_old1"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := rewrite(t, "", decls+tt.code)
+			if err == nil || !strings.Contains(err.Error(), "hides "+tt.shadow) {
+				t.Fatalf("want shadow diagnostic for %s, got %v", tt.shadow, err)
+			}
+		})
+	}
+}
+
+func TestUnrelatedContractNames(t *testing.T) {
+	const code = `
+func schedtest_snapshotEnd(n int) {}
+func unrelated(schedtest_contract func()) { schedtest_contract() }
+//schedtest:requires true
+func f() { schedtest_snapshotEnd(1) }
+`
+	if _, err := rewrite(t, "", decls+code); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestEnsuresGuarded checks which ensures read a field that a lock guards
 // after the function lets go of the lock.
 func TestEnsuresGuarded(t *testing.T) {

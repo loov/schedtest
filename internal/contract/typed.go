@@ -78,6 +78,7 @@ func (c *Rewriter) typed(src string, start token.Pos, in scope) (*typed, error) 
 		t.info = &types.Info{
 			Types:      map[ast.Expr]types.TypeAndValue{},
 			Defs:       map[*ast.Ident]types.Object{},
+			Scopes:     map[ast.Node]*types.Scope{},
 			Uses:       map[*ast.Ident]types.Object{},
 			Selections: map[*ast.SelectorExpr]*types.Selection{},
 		}
@@ -289,6 +290,10 @@ func (r *fileContracts) codeOf(t *typed, x ast.Expr, old oldFunc) (string, error
 			err = fmt.Errorf("%s: %s reads the mutex in place, and %s has no address", r.fs.Position(file(call.Pos())), sel.Sel.Name, t.src[sel.X.Pos()-1:sel.X.End()-1])
 			return false
 		}
+		if err = r.available(t, state.stub, call.Pos()); err != nil {
+			return false
+		}
+		r.needed[state.stub] = true
 		var recv string
 		if recv, err = r.codeOf(t, sel.X, old); err == nil {
 			if !state.pointer {
