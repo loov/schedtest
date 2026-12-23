@@ -311,3 +311,24 @@ func TestLengths(t *testing.T){
 }
 `)
 }
+
+func TestRuneArguments(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+import "github.com/loov/schedtest"
+const r='a'
+type World struct{}
+//schedtest:atomic
+func(w *World) Save(v any) { _ = v.(rune) }
+//schedtest:actor
+func Foo(a *schedtest.Actor,w *World){a.Step("write");w.Save('a');w.Save(r);w.Save(r+1)}
+//schedtest:scenario Runes Foo
+`, `package probe
+import("testing"; "github.com/loov/schedtest")
+func TestRun(t *testing.T){
+ if _,err:=newRunes().Explore(schedtest.Options{});err!=nil{t.Fatal(err)}
+}
+`)
+}

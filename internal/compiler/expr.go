@@ -91,8 +91,10 @@ func (p *program) expr(x ast.Expr) *operand {
 			p.fail(x, "unsupported constant")
 		}
 		v.name = val.ExactString()
-		// A comparison of typed constants is still an untyped bool.
-		if b, ok := v.typ.(*types.Basic); (!ok || b.Info()&types.IsUntyped == 0) && p.typedConstant(x) {
+		// A folded rune would default to int in an interface. A comparison
+		// of typed constants is still an untyped bool.
+		b, basic := v.typ.(*types.Basic)
+		if basic && b.Kind() == types.Int32 || (!basic || b.Info()&types.IsUntyped == 0) && p.typedConstant(x) {
 			v.name = p.valueName(v.typ) + "(" + v.name + ")"
 		}
 		return v
