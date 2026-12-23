@@ -36,6 +36,9 @@ func (v *Executor) handle(t types.Type) int64 {
 // type.
 func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 	x := v.eval(i.X)
+	if x == 0 && mutexLocker(i) {
+		return -stackBase - v.pack(v.locker, x)
+	}
 	if id := v.box[i]; id != 0 {
 		return -stackBase - v.pack(id, x)
 	}

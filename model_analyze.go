@@ -154,12 +154,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							a.hasBacking = true
 							a.locker = a.table(types.NewPointer(mutex))
 						}
-						// Only these produce a Locker that may hold
-						// something other than a *sync.Mutex address.
-						box, made := x.(*ssa.MakeInterface)
-						_, changed := x.(*ssa.ChangeInterface)
-						_, asserted := x.(*ssa.TypeAssert)
-						if a.condWait == nil && (made && !mutexLocker(box) || changed || asserted) {
+						// Even a *sync.Mutex needs a box when it is nil.
+						if a.condWait == nil {
 							a.condWait = root.Prog.ImportedPackage(libModelPath).Func("condWait")
 							visit(a.condWait, path)
 						}

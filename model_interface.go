@@ -387,10 +387,19 @@ func (g *collector) boxed(x int64) int64 {
 	return x
 }
 
-// lockerWord unboxes a *sync.Mutex that becomes a sync.Locker and keeps
+// changeInterface preserves the dynamic type across both SSA forms of
+// interface conversion, including conversions to named interfaces.
+func (v *Executor) changeInterface(from, to types.Type, x int64) int64 {
+	if special(to) == "sync.Locker" {
+		return v.lockerWord(x)
+	}
+	return v.lockerBox(from, x)
+}
+
+// lockerWord unboxes a non-nil *sync.Mutex that becomes a sync.Locker and keeps
 // the box of any other Locker.
 func (v *Executor) lockerWord(x int64) int64 {
-	if kindOf(x) == wordBox && v.values[-stackBase-x][0] == v.locker {
+	if kindOf(x) == wordBox && v.values[-stackBase-x][0] == v.locker && v.values[-stackBase-x][1] != 0 {
 		return v.values[-stackBase-x][1]
 	}
 	return x
