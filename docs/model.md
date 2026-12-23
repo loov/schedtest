@@ -250,7 +250,7 @@ execute.
   Each ready case and unbuffered partner is a choice. A select with a
   default can also take the default when only a parked unbuffered partner
   is ready, because Go may not have queued that partner yet. Setup must
-  not block.
+  not block or select among multiple ready cases.
 - `context.Background`, `TODO`, `WithValue`, `WithoutCancel`, `WithCancel`,
   `WithTimeout`, `WithDeadline`, the corresponding cause constructors,
   `Cause`, `AfterFunc` and the resulting Value, Done, Deadline, Err and cancel calls.
