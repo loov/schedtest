@@ -90,8 +90,15 @@ func (o Options) Generate(in, out string) error {
 	if err == nil && !generatedFile(current) {
 		return fmt.Errorf("refusing to overwrite %s", out)
 	}
-	if err != nil && !os.IsNotExist(err) {
-		return err
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return err
+		}
+		if _, statErr := os.Lstat(out); statErr == nil {
+			return fmt.Errorf("refusing to replace dangling link %s", out)
+		} else if !os.IsNotExist(statErr) {
+			return statErr
+		}
 	}
 	if err == nil && bytes.Equal(current, code) {
 		return nil

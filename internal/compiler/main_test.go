@@ -936,6 +936,16 @@ func TestOverwriteRefusal(t *testing.T) {
 	if err := os.Chmod(out, 0600); err != nil {
 		t.Fatal(err)
 	}
+	dangling := filepath.Join(dir, "dangling.go")
+	if err := os.Symlink("missing.go", dangling); err != nil {
+		t.Fatal(err)
+	}
+	if err := (Options{}).Generate(in, dangling); err == nil {
+		t.Error("accepted a dangling output link")
+	}
+	if dst, err := os.Readlink(dangling); err != nil || dst != "missing.go" {
+		t.Fatal("dangling link replaced", dst, err)
+	}
 	link := filepath.Join(dir, "link.go")
 	if err := os.Symlink("gen.go", link); err != nil {
 		t.Fatal(err)
