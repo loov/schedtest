@@ -130,3 +130,16 @@ func TestLinearizeSignedZero(t *testing.T) {
 		t.Fatal(order, err)
 	}
 }
+
+func TestLinearizeDynamicOutput(t *testing.T) {
+	for _, bad := range []any{[]int{1}, struct{ X any }{map[int]int{}}} {
+		_, err := Linearize(0, []Operation[int, any]{{0, 1, 1, nil}}, func(int, int) (int, any) { return 0, bad })
+		if err == nil || !strings.Contains(err.Error(), "comparable") {
+			t.Error(err)
+		}
+		_, err = Linearize(0, []Operation[int, any]{{0, 1, 1, bad}}, func(int, int) (int, any) { return 0, bad })
+		if err == nil || !strings.Contains(err.Error(), "comparable") {
+			t.Error(err)
+		}
+	}
+}

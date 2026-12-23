@@ -22,15 +22,17 @@ type Operation[Input any, Output comparable] struct {
 // indices into history. If no order works, the error wraps a Violation
 // and lists the calls that could not continue; use errors.As to tell it
 // apart from an error about invalid input. The reference step must be
-// deterministic and leave its input state unchanged. Reference states are
-// used as map keys, so an interface field holding a slice, map or func
-// panics.
+// deterministic and leave its input state unchanged. Reference states and results
+// must be comparable, including the values in any interface fields.
 func Linearize[Reference comparable, Input any, Output comparable](initial Reference, history []Operation[Input, Output], step func(Reference, Input) (Reference, Output)) ([]int, error) {
 	if step == nil || len(history) > 64 {
 		return nil, fmt.Errorf("schedtest: expected a reference step and up to 64 calls")
 	}
 	var before [64]uint64
 	for i, a := range history {
+		if !reflect.ValueOf(&a.Output).Elem().Comparable() {
+			return nil, fmt.Errorf("schedtest: output of operation %d must be comparable", i)
+		}
 		if a.Start >= a.End {
 			return nil, fmt.Errorf("schedtest: invalid interval for operation %d", i)
 		}
@@ -53,17 +55,20 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 	// Keep a deepest dead end as a witness if every order fails.
 	var prefix []int
 	var stuck key
-	var visit func(Reference, uint64) bool
-	visit = func(s Reference, pending uint64) bool {
+	var visit func(Reference, uint64) (bool, error)
+	visit = func(s Reference, pending uint64) (bool, error) {
 		if pending == 0 {
-			return true
+			return true, nil
 		}
 		k := key{state: s, pending: pending}
 		if check {
+			if !reflect.ValueOf(&s).Elem().Comparable() {
+				return false, fmt.Errorf("schedtest: reference state must be comparable")
+			}
 			k.signs = statekey.Signs(s)
 		}
 		if failed[k] {
-			return false
+			return false, nil
 		}
 		for candidates := pending; candidates != 0; candidates &= candidates - 1 {
 			i := bits.TrailingZeros64(candidates)
@@ -71,12 +76,15 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 				continue
 			}
 			next, out := step(s, history[i].Input)
+			if !reflect.ValueOf(&out).Elem().Comparable() {
+				return false, fmt.Errorf("schedtest: reference output for operation %d must be comparable", i)
+			}
 			if out != history[i].Output {
 				continue
 			}
 			order = append(order, i)
-			if visit(next, pending&^(1<<i)) {
-				return true
+			if ok, err := visit(next, pending&^(1<<i)); ok || err != nil {
+				return ok, err
 			}
 			order = order[:len(order)-1]
 		}
@@ -85,9 +93,11 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 			stuck = k
 		}
 		failed[k] = true
-		return false
+		return false, nil
 	}
-	if !visit(initial, uint64(1)<<len(history)-1) {
+	if ok, err := visit(initial, uint64(1)<<len(history)-1); err != nil {
+		return nil, err
+	} else if !ok {
 		var why strings.Builder
 		if len(prefix) > 0 {
 			fmt.Fprintf(&why, "after calls %v, ", prefix)
