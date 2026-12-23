@@ -214,7 +214,9 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 		f.follow(x.X, result, yield)
 	case *ast.TypeAssertExpr:
 		f.follow(x.X, result, yield)
-	case *ast.SelectorExpr, *ast.Ident, *ast.StarExpr:
+	case *ast.StarExpr:
+		f.follow(x.X, result, yield)
+	case *ast.SelectorExpr, *ast.Ident:
 		if sel, ok := x.(*ast.SelectorExpr); ok && f.unlocks(sel) {
 			yield(sel)
 			return
@@ -243,8 +245,11 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 					id = sel.Sel
 				}
 				if variable, ok := f.info.Uses[id].(*types.Var); ok {
-					if _, ok := variable.Type().Underlying().(*types.Signature); ok {
-						f.unknown = x
+					switch variable.Type().Underlying().(type) {
+					case *types.Signature, *types.Pointer:
+						if holdsFunc(variable.Type()) {
+							f.unknown = x
+						}
 					}
 				}
 			}
@@ -307,7 +312,7 @@ func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, yield func(sel *
 }
 
 // holdsFunc reports whether a caller could obtain a callback from a result
-// directly, with an index or with a type assertion.
+// directly, by dereferencing, indexing or asserting its type.
 func holdsFunc(t types.Type) bool {
 	switch t := t.(type) {
 	case *types.Tuple:
@@ -327,6 +332,8 @@ func holdsFunc(t types.Type) bool {
 		switch u := t.Underlying().(type) {
 		case *types.Signature, *types.Interface:
 			return true
+		case *types.Pointer:
+			t = u.Elem()
 		case *types.Array:
 			t = u.Elem()
 		case *types.Map:
