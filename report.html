@@ -33,9 +33,9 @@ th,td{padding:.55rem;vertical-align:top;border-bottom:1px solid var(--line)}
 <div class="scroll"><img alt="Explored states" src="{{.StateGraph}}"></div></details>{{end}}
 <h2>Actor timeline</h2>
 <small>Select a step to trace earlier actor steps, writes and wakeups.</small>
-<div class="controls"><button id="prev">Previous</button>
-<input id="position" type="range" min="1" max="{{len .Steps}}" aria-label="Schedule step">
-<button id="next">Next</button><output id="operation" aria-live="polite"></output></div>
+<div class="controls"><button id="prev" disabled>Previous</button>
+<input id="position" type="range" min="{{if .Steps}}1{{else}}0{{end}}" max="{{len .Steps}}" disabled aria-label="Schedule step">
+<button id="next" disabled>Next</button><output id="operation" aria-live="polite"></output></div>
 <div id="timeline" class="scroll"></div>
 <div class="controls"><label><input id="chain" type="checkbox"> Show only the selected step and its causes</label>
 <output id="summary" aria-live="polite"></output></div>
@@ -132,7 +132,7 @@ position.oninput=()=>select(Number(position.value))
 get('prev').onclick=()=>select(Number(position.value)-1)
 get('next').onclick=()=>select(Number(position.value)+1)
 document.addEventListener('keydown',e=>{
-  if(e.target.matches('input,select,textarea')||e.metaKey||e.altKey||e.ctrlKey)return
+  if(!events.length||e.target.matches('input,select,textarea')||e.metaKey||e.altKey||e.ctrlKey)return
   if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
     e.preventDefault()
     select(Number(position.value)+(e.key==='ArrowLeft'?-1:1))

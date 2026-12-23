@@ -654,3 +654,16 @@ func TestChangeWithStringer(t *testing.T) {
 		}
 	}
 }
+
+func TestInitialTimeline(t *testing.T) {
+	f := Failure{Cause: Violation("initial state"), Path: []Choice{}}
+	var html strings.Builder
+	if err := f.WriteHTML(&html); err != nil {
+		t.Fatal(err)
+	}
+	for _, part := range []string{`id="prev" disabled`, `id="next" disabled`, `min="0" max="0" disabled`} {
+		if !strings.Contains(html.String(), part) {
+			t.Errorf("missing %s", part)
+		}
+	}
+}
