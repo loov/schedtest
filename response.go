@@ -42,7 +42,7 @@ func (o Options) canStutter(offers []alternative) bool {
 		for v := range a.count {
 			a.choice.Variant = v
 			for _, fair := range o.FairActions {
-				if fair(a.choice) {
+				if fair.matches(a.choice) {
 					return false
 				}
 			}

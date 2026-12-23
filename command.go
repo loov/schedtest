@@ -132,6 +132,7 @@ type panicFailure struct {
 	message, stack string
 	value          error
 	misuse         bool
+	fairAction     bool // a callback needed to replay this panic
 }
 
 // Error includes the stack captured in the panicking goroutine.

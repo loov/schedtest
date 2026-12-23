@@ -60,7 +60,7 @@ func (r *replay[S]) progressWitness(rest []Choice) error {
 			return nil
 		}
 	}
-	if err := r.end(); has[ProgressError](err) {
+	if err := r.end(); progressFailure(err) {
 		return err
 	}
 	return nil

@@ -385,6 +385,10 @@ func (r *Run) stop() {
 // tears down the run.
 func catchPanic(err *error) {
 	if v := recover(); v != nil {
+		fair, fromAction := v.(fairPanic)
+		if fromAction {
+			v = fair.value
+		}
 		if msg, ok := v.(limitation); ok {
 			*err = Limitation("model: " + string(msg))
 			return
@@ -392,7 +396,7 @@ func catchPanic(err *error) {
 		_, misused := v.(misuse)
 		value, _ := v.(error)
 		text := valueText(v)
-		*err = &panicFailure{payload: nativePayload(v, text), message: "panic: " + text, stack: string(debug.Stack()), value: sound(value), misuse: misused}
+		*err = &panicFailure{payload: nativePayload(v, text), message: "panic: " + text, stack: string(debug.Stack()), value: sound(value), misuse: misused, fairAction: fromAction}
 	}
 }
 

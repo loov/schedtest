@@ -400,8 +400,28 @@ func (o *Options) obligations(c Choice, visit func(int)) {
 		visit(c.Actor)
 	}
 	for i, action := range o.FairActions {
-		if action(c) {
+		if action.matches(c) {
 			visit(-2 - i)
 		}
 	}
+}
+
+// A fairness panic needs the cycle witness and the callback that raised it.
+type fairPanic struct{ value any }
+
+func (a Action) matches(c Choice) bool {
+	defer func() {
+		if v := recover(); v != nil {
+			panic(fairPanic{v})
+		}
+	}()
+	return a(c)
+}
+
+func progressFailure(err error) bool {
+	if has[ProgressError](err) {
+		return true
+	}
+	p, ok := find[*panicFailure](err)
+	return ok && p.fairAction
 }

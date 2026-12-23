@@ -386,3 +386,46 @@ func TestProgressInitialCount(t *testing.T) {
 		}
 	}
 }
+
+func TestLongFairActionPanic(t *testing.T) {
+	// Both two-edge cycles fit separately. Reaching every vertex takes four steps.
+	m := Machine[int]{Actors: 1, Offer: func(s, i int) (string, int) {
+		switch s {
+		case 0:
+			return "from", 2
+		case 2:
+			return "inner", 1
+		}
+		return "other", 1
+	}, Resume: func(s int, c Choice) int {
+		if s == 0 {
+			return c.Variant + 1
+		}
+		return 0
+	}, Eventually: func(int) bool { return false }}
+	for _, limit := range []struct{ workers, steps int }{{1, 2}, {2, 2}, {2, 10}} {
+		o := Options{Workers: limit.workers, MaxSteps: limit.steps, FairActions: []Action{func(c Choice) bool {
+			if c.Label == "inner" {
+				panic("fairness")
+			}
+			return false
+		}}}
+		_, err := m.Explore(o)
+		f, ok := errors.AsType[*Failure](err)
+		// Two workers race to the step limit. The one that went through the
+		// other cycle never reaches the action, and its cycle fails too.
+		// With room for every path, only the action can fail.
+		other := limit.workers > 1 && limit.steps == 2 && ok && progressFailure(f.Cause) && f.Path[0].Variant == 0
+		if !other && (!ok || !has[*panicFailure](err)) {
+			t.Fatalf("%+v: %v", limit, err)
+		}
+		o.Schedule = Schedule(f.Path)
+		_, again := m.Explore(o)
+		if !f.Matches(again) {
+			t.Errorf("path %q replays as %v", o.Schedule, again)
+		}
+		if _, err := f.ReplayOptions(); err == nil {
+			t.Errorf("%+v: exported a failure without its fair action", limit)
+		}
+	}
+}

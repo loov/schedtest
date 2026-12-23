@@ -152,7 +152,7 @@ func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelC
 
 func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig, cause error) error {
 	// As in writeTest, only a progress failure depends on fairness.
-	if s.check && s.customFair && has[ProgressError](cause) {
+	if s.check && s.customFair && progressFailure(cause) {
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
 	var body strings.Builder
@@ -220,7 +220,7 @@ func (f *Failure) ReplayOptions() (string, error) {
 		return "", fmt.Errorf("schedtest: missing regression schedule")
 	case f.script != nil && !modelFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
-	case f.customFair && has[ProgressError](f.Cause):
+	case f.customFair && progressFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure")
 	}
 	// A replay that uses up the step limit fails if more steps are

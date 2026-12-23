@@ -84,6 +84,16 @@ func TestScriptLimitsAndFairness(t *testing.T) {
 			t.Fatalf("fair cycle: %v", err)
 		}
 	}
+	panics := Script{FairActions: []Action{func(Choice) bool { panic("fair") }}}
+	panics.Through("work", "step")
+	_, err := panics.execute(m, true)
+	f, ok := find[*Failure](err)
+	if !ok || !has[*panicFailure](err) {
+		t.Fatal(err)
+	}
+	if err := f.WriteScenario(new(strings.Builder), "demo", "TestX", "setup", ModelConfig{}); err == nil {
+		t.Error("exported script without panicking fair action")
+	}
 	invalid := Script{FairActions: []Action{nil}}
 	invalid.Through("work", "step")
 	if _, err := invalid.execute(m, true); err == nil || err.Error() != "schedtest: nil fair action" {
