@@ -1,6 +1,9 @@
 package libmodel
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // The interpreter formats fmt operands itself until one is an error of a
 // custom type. It then runs these functions, which replace each such
@@ -16,6 +19,9 @@ func errorOperands(a []any) []any {
 		if err, ok := x.(error); ok {
 			if _, builtin := errorChildren(err); !builtin {
 				text[i] = err.Error()
+			} else if _, joined := err.(interface{ Unwrap() []error }); joined {
+				// A later Error can mutate the slice returned by Unwrap.
+				text[i] = errors.New(err.Error())
 			}
 		}
 	}

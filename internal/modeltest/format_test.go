@@ -121,3 +121,32 @@ func TestErrorGoexit(t *testing.T) {
 		s.Eventually(func() bool { return done })
 	}, schedtest.Options{})
 }
+
+type editJoin struct{ children []error }
+
+func (e editJoin) Error() string {
+	e.children[0] = errors.New("new")
+	return "edit"
+}
+
+func TestFormatOperandOrder(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("print", func(*schedtest.Actor) {
+			old := errors.New("old")
+			j := errors.Join(old)
+			edit := editJoin{j.(interface{ Unwrap() []error }).Unwrap()}
+			if got := fmt.Sprintf("%s/%v/%q", j, edit, j); got != "old/edit/\"new\"" {
+				panic(got)
+			}
+			edit.children[0] = old
+			if got := fmt.Sprintln(j, edit, j); got != "old edit new\n" {
+				panic(got)
+			}
+			edit.children[0] = old
+			err := fmt.Errorf("%w/%v/%v", j, edit, j)
+			if err.Error() != "old/edit/new" || errors.Unwrap(err) != j {
+				panic(err)
+			}
+		})
+	})
+}
