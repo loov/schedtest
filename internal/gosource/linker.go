@@ -118,22 +118,28 @@ func LinkFlag(ldflags string) command.LinkFlag {
 	}
 	// The go command could not have linked with a value it cannot split.
 	args, _ := splitQuoted(ldflags)
-	set := false // the previous flag was -X without a value
-	for _, arg := range args {
-		if !set {
-			key, value, joined := strings.Cut(arg, "=")
-			if key != "-X" && key != "--X" {
-				continue
+	for i := 0; i < len(args); i++ {
+		key, value, joined := strings.Cut(args[i], "=")
+		key = strings.TrimPrefix(strings.TrimPrefix(key, "-"), "-")
+		if !joined && slices.Contains(linkValues, key) {
+			i++
+			if i == len(args) {
+				break
 			}
-			if !joined {
-				set = true
-				continue
-			}
-			arg = value
+			value = args[i]
 		}
-		set = false
-		name, _, _ := strings.Cut(arg, "=")
-		flag.Names = append(flag.Names, name)
+		if key == "X" {
+			if name, _, ok := strings.Cut(value, "="); ok {
+				flag.Names = append(flag.Names, name)
+			}
+		}
 	}
 	return flag
 }
+
+// linkValues lists flags that consume the next word, even if it is
+// itself spelled -X. TestLinkValues checks the installed linker's help.
+var linkValues = strings.Fields(`B D E H I L R T X benchmark benchmarkprofile buildid
+ buildmode capturehostobjs cpuprofile debugtextsize debugtramp extar extld
+ extldflags fipso funcalign importcfg installsuffix k libgcc linkmode macos
+ macsdk memprofile memprofilerate o pluginpath r randlayout strictdups tmpdir`)

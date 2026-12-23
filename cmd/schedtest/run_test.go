@@ -269,6 +269,7 @@ func TestVersion(t *testing.T) {
 	const set = "-X example.test/link/sub.Version=linked"
 	for _, args := range [][]string{
 		{"-ldflags=" + set, "-ldflags=unmatched/pkg=-s"},
+		{"-ldflags=-pluginpath -X " + set},
 		{"-ldflags=" + set, "-ldflags=" + path + "=-s"},
 		{"-ldflags=" + path + "=" + set},
 		{"-ldflags=example.test/link/...=" + set, "-ldflags=./other=-s"},

@@ -1,6 +1,8 @@
 package gosource
 
 import (
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,10 @@ import (
 func TestLinkerVars(t *testing.T) {
 	for ldflags, want := range map[string]string{
 		"":                             "",
+		"-pluginpath -X -X p.v=1":      "p.v",
+		"-pluginpath --X --X=p.v=1":    "p.v",
+		"-pluginpath -X":               "",
+		"-pluginpath -X=p.v=1":         "",
 		"-s -w":                        "",
 		"-X=a.b/c.v=1":                 "a.b/c.v",
 		"-X p.v=1":                     "p.v",
@@ -48,5 +54,25 @@ func TestLinkMatch(t *testing.T) {
 		if got := linkMatch(command.LinkFlag{Pattern: tt.pattern}, tt.pkg, ""); got != tt.want {
 			t.Errorf("%s on %s: got %t", tt.pattern, tt.pkg, got)
 		}
+	}
+}
+
+func TestLinkValues(t *testing.T) {
+	out, _ := exec.Command("go", "tool", "link", "-h").CombinedOutput()
+	found := false
+	for line := range strings.Lines(string(out)) {
+		line, ok := strings.CutPrefix(line, "  -")
+		if !ok {
+			continue
+		}
+		line, _, _ = strings.Cut(line, "\t")
+		name, _, value := strings.Cut(strings.TrimSpace(line), " ")
+		if slices.Contains(linkValues, name) != value {
+			t.Errorf("-%s takes value %t", name, value)
+		}
+		found = true
+	}
+	if !found {
+		t.Fatalf("missing linker flags: %s", out)
 	}
 }
