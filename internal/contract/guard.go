@@ -139,8 +139,17 @@ func (w fieldWrites) overlaps(path []*types.Var) bool {
 // guard.
 func (c *Rewriter) guardedFields() fieldWrites {
 	guarded := fieldWrites{}
+	// Keep the remainder of an element path when following its
+	// container back to the field that supplied the storage.
+	aliases := func(container ast.Expr, path []*types.Var) {
+		c.storage(container, func(source ast.Expr) {
+			guardedPaths(c.info, source, 0, nil, func(base []*types.Var) {
+				guarded.add(append(base, path...))
+			})
+		})
+	}
 	mark := func(x ast.Expr) {
-		guardedPaths(c.info, x, 0, guarded.add)
+		guardedPaths(c.info, x, 0, aliases, guarded.add)
 	}
 	for _, file := range c.files {
 		ast.Inspect(file, func(n ast.Node) bool {
@@ -154,7 +163,7 @@ func (c *Rewriter) guardedFields() fieldWrites {
 				id, _ := ast.Unparen(n.Fun).(*ast.Ident)
 				if b, ok := c.info.Uses[id].(*types.Builtin); ok {
 					if c.sliceStore(n) || b == types.Universe.Lookup("clear") || b == types.Universe.Lookup("delete") {
-						mark(n.Args[0])
+						c.storage(n.Args[0], mark)
 					}
 				}
 			case *ast.AssignStmt:
@@ -218,7 +227,7 @@ func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
 	}
 	var paths [][]*types.Var
 	for skip := range s.Index() {
-		guardedPaths(info, sel, skip, func(path []*types.Var) {
+		guardedPaths(info, sel, skip, nil, func(path []*types.Var) {
 			if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == 0 {
 				paths = append(paths, path)
 			}
@@ -233,7 +242,7 @@ func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
 // value holds a mutex, since a pointer on the way leads to memory that
 // another lock may guard. It leaves out the last skip fields that a
 // selector x names or passes through.
-func guardedPaths(info *types.Info, x ast.Expr, skip int, visit func([]*types.Var)) {
+func guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr, []*types.Var), visit func([]*types.Var)) {
 	var path []*types.Var
 	for {
 		switch e := x.(type) {
@@ -249,6 +258,9 @@ func guardedPaths(info *types.Info, x ast.Expr, skip int, visit func([]*types.Va
 		case *ast.IndexExpr:
 			if path != nil && !holdsParts(info.TypeOf(e.X)) {
 				return
+			}
+			if aliases != nil {
+				aliases(e.X, path)
 			}
 			x = e.X
 		case *ast.SelectorExpr:

@@ -102,6 +102,7 @@ type store struct{ target, value ast.Expr }
 func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 	seen := map[token.Pos]bool{}
 	var walk, returns func(ast.Expr)
+	var indexes int // element selections left to follow back through literals
 	returns = func(fun ast.Expr) {
 		switch e := ast.Unparen(fun).(type) {
 		case *ast.FuncLit:
@@ -131,7 +132,26 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 		case *ast.StarExpr:
 			walk(e.X)
 		case *ast.IndexExpr:
+			indexes++
 			walk(e.X)
+			indexes--
+		case *ast.CompositeLit:
+			if indexes == 0 {
+				return // replacing an element does not write through its value
+			}
+			switch c.info.TypeOf(e).Underlying().(type) {
+			case *types.Array, *types.Slice, *types.Map:
+				indexes--
+				for _, value := range e.Elts {
+					if kv, ok := value.(*ast.KeyValueExpr); ok {
+						value = kv.Value
+					}
+					if sharesElement(c.info.TypeOf(value), indexes) {
+						walk(value)
+					}
+				}
+				indexes++
+			}
 		case *ast.TypeAssertExpr:
 			walk(e.X)
 		case *ast.UnaryExpr:
@@ -158,12 +178,8 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 			seen[v] = true
 			visit(x)
 			t := c.info.TypeOf(x)
-			if t != nil { // the declaration of a named result may lack a type
-				switch t.Underlying().(type) {
-				case *types.Pointer, *types.Slice, *types.Map, *types.Interface:
-				default:
-					return
-				}
+			if t != nil && !sharesElement(t, indexes) { // a named result declaration may lack a type
+				return
 			}
 			for _, value := range c.values[v] {
 				walk(value)
@@ -171,6 +187,26 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 		}
 	}
 	walk(x)
+}
+
+// An array copy still shares the storage of its reference elements.
+func sharesElement(t types.Type, indexes int) bool {
+	for range indexes {
+		array, ok := t.Underlying().(*types.Array)
+		if !ok {
+			break
+		}
+		t = array.Elem()
+	}
+	return sharesStorage(t)
+}
+
+func sharesStorage(t types.Type) bool {
+	switch t.Underlying().(type) {
+	case *types.Pointer, *types.Slice, *types.Map, *types.Interface:
+		return true
+	}
+	return false
 }
 
 // sliceStore reports whether a builtin call may write elements into its
@@ -227,6 +263,14 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			// A method value binds the receiver even if it is called later.
+			if s := f.info.Selections[n]; s != nil && s.Kind() == types.MethodVal {
+				recv := s.Obj().(*types.Func).Origin().Signature().Recv()
+				if recv.Pkg() == f.pkg && sharesStorage(recv.Type()) {
+					f.values[recv.Pos()] = append(f.values[recv.Pos()], n.X)
+				}
+			}
 		case *ast.CallExpr:
 			if f.sliceStore(n) && holdsFunc(f.info.TypeOf(n.Args[0])) {
 				for _, value := range n.Args[1:] {
@@ -240,7 +284,7 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 			}
 			for i, arg := range n.Args {
 				p := sig.Params().At(min(i, sig.Params().Len()-1))
-				if p.Pkg() == f.pkg && holdsFunc(p.Type()) {
+				if p.Pkg() == f.pkg && (sharesStorage(p.Type()) || holdsFunc(p.Type())) {
 					f.values[p.Pos()] = append(f.values[p.Pos()], arg)
 				}
 			}
@@ -253,7 +297,11 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 			}
 			assign(names, n.Values)
 		case *ast.RangeStmt:
-			assign([]ast.Expr{n.Key, n.Value}, []ast.Expr{n.X})
+			assign([]ast.Expr{n.Key}, []ast.Expr{n.X})
+			if n.Value != nil {
+				// A range value aliases an element, not the container.
+				assign([]ast.Expr{n.Value}, []ast.Expr{&ast.IndexExpr{X: n.X}})
+			}
 		case *ast.CompositeLit:
 			t := f.info.TypeOf(n)
 			if ptr, ok := t.Underlying().(*types.Pointer); ok {

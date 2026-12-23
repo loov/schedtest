@@ -323,6 +323,8 @@ func (l *byUnlocker) change()     { l.n++ }
 func (l *byEmbeddedOnly) change() { l.n++ }
 func (l *house) change()          { l.n++ }
 `
+		nested  = "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();"
+		unlock  = ";x.mu.Unlock()}\n"
 		release = "() { l.mu.Lock(); l.mu.Unlock() }\n"
 		keep    = "//schedtest:ensures l.n > 0\nfunc (l *list) f"
 	)
@@ -348,6 +350,32 @@ func (l *house) change()          { l.n++ }
 		{"slice field method", "type box struct{mu sync.Mutex; a []stats[int]}\n//schedtest:ensures x.a[0].n==1\nfunc(x *box) f(){x.mu.Lock();x.a[0].inc();x.mu.Unlock()}\n", after},
 		{"slice sibling", "type elem struct{n,m int};type box struct{mu sync.Mutex; a []elem}\n//schedtest:ensures x.a[0].m==1\nfunc(x *box) f(){x.mu.Lock();x.a[0].n++;x.mu.Unlock()}\n", ""},
 		{"slice pointer", "type box struct{mu sync.Mutex; a []*stats[int]}\n//schedtest:ensures x.a[0].n==1\nfunc(x *box) f(){x.mu.Lock();x.a[0].n++;x.mu.Unlock()}\n", ""},
+		{"slice literal", nested + "s:=[][]int{x.a};s[0][0]++" + unlock, after},
+		{"map literal", nested + "s:=map[int][]int{1:x.a};s[1][0]++" + unlock, after},
+		{"array literal", nested + "s:=[1][]int{0:x.a};s[0][0]++" + unlock, after},
+		{"nested literals", nested + "s:=[]map[int][]int{{1:x.a}};clear(s[0][1])" + unlock, after},
+		{"literal helper", "func inc[T ~[]int](a []T){a[0][0]++}\n" + nested + "inc([][]int{x.a})" + unlock, after},
+		{"literal closure", nested + "type rows = [][]int;s:=&rows{x.a};func(){(*s)[0][0]++}()" + unlock, after},
+		{"literal range", nested + "for _,s:=range [][]int{x.a}{s[0]++}" + unlock, after},
+		{"literal read", nested + "s:=[][]int{x.a};_=s[0][0]" + unlock, ""},
+		{"literal rebind", nested + "s:=[][]int{x.a};s[0]=nil" + unlock, ""},
+		{"literal array copy", "type box struct{mu sync.Mutex; a [1]int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=[][1]int{x.a};s[0][0]++" + unlock, ""},
+		{"literal callback", keep + "(){l.mu.Lock();a:=[]func(){func(){}};s:=[][]func(){a};s[0][0]=l.mu.Unlock;a[0]()}\n", after},
+		{"slice alias", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;s[0]++;x.mu.Unlock()}\n", after},
+		{"map alias", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;s[0]++;x.mu.Unlock()}\n", after},
+		{"map delete alias", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;delete(s,0);x.mu.Unlock()}\n", after},
+		{"slice append alias", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a[:0];_=append(s,1);x.mu.Unlock()}\n", after},
+		{"slice copy alias", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;copy(s,[]int{1});x.mu.Unlock()}\n", after},
+		{"slice helper", "func inc[T ~[]int](s T){s[0]++};type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();inc(x.a);x.mu.Unlock()}\n", after},
+		{"slice closure", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;func(){s[0]++}();x.mu.Unlock()}\n", after},
+		{"slice loop", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;for range 2{s=s[:];s[0]++};x.mu.Unlock()}\n", after},
+		{"slice alias field", "type box struct{mu sync.Mutex; a []stats[int]}\n//schedtest:ensures x.a[0].n==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;s[0].n++;x.mu.Unlock()}\n", after},
+		{"slice alias sibling", "type elem struct{n,m int};type box struct{mu sync.Mutex; a []elem}\n//schedtest:ensures x.a[0].m==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;s[0].n++;x.mu.Unlock()}\n", ""},
+		{"slice alias read only", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;_=s[0];x.mu.Unlock()}\n", ""},
+		{"slice alias rebind", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;s=nil;_=s;x.mu.Unlock()}\n", ""},
+		{"array copy", "type box struct{mu sync.Mutex; a [1]int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();s:=x.a;s[0]++;x.mu.Unlock()}\n", ""},
+		{"slice method", "type series []int;func(s series)inc(){s[0]++};type box struct{mu sync.Mutex; a series}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();x.a.inc();x.mu.Unlock()}\n", after},
+		{"map method", "type series map[int]int;func(s series)inc(){s[0]++};type box struct{mu sync.Mutex; a series}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();x.a.inc();x.mu.Unlock()}\n", after},
 		{"slice copy", "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==0\nfunc(x *box) f(){copy(x.a,[]int{1});x.mu.Unlock()}\n", after},
 		{"map clear", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){clear(x.a);x.mu.Unlock()}\n", after},
 		{"map delete", "type box struct{mu sync.Mutex; a map[int]int}\n//schedtest:ensures len(x.a)==0\nfunc(x *box) f(){(delete)(x.a,0);x.mu.Unlock()}\n", after},
@@ -370,6 +398,7 @@ func (l *house) change()          { l.n++ }
 		{"callback append allocates", keep + "(){a:=[]func(){func(){}};_=append(a[:0:0],l.mu.Unlock);a[0]()}\n", ""},
 		{"callback append no-op", keep + "(){a:=[]func(){func(){}};b:=append(a);b[0]=l.mu.Unlock;a[0]()}\n", after},
 		{"safe callback append", keep + "(){a:=[]func(){func(){}};_=append(a[:0],func(){});a[0]()}\n", ""},
+		{"callback slice method write", "type actions []func();func(a actions)set(l *list){a[0]=l.mu.Unlock}\n" + keep + "(){a:=actions{func(){}};a.set(l);a[0]()}\n", after},
 		{"callback pointer write", keep + "(){u:=func(){};p:=&u;*p=l.mu.Unlock;u()}\n", after},
 		{"callback slice write", keep + "(){a:=[]func(){func(){}}; b:=a;b[0]=l.mu.Unlock;a[0]()}\n", after},
 		{"callback map write", keep + "(){a:=map[int]func(){0:func(){}};b:=a;b[0]=l.mu.Unlock;a[0]()}\n", after},
