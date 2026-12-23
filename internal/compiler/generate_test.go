@@ -95,6 +95,24 @@ func TestRepeatedFields(t *testing.T) {
 	if leaf.visits > 6 {
 		t.Fatalf("visited the same leaf %d times", leaf.visits)
 	}
+	for _, typ := range []types.Type{tree, types.NewArray(tree, 2)} {
+		leaf.visits = 0
+		var b bytes.Buffer
+		s.encode(&b, nil, typ, "w", "", 0, map[types.Type]bool{})
+		if leaf.visits > 2 || b.Len() > 0 {
+			t.Errorf("empty encoding visited the same leaf %d times, wrote %d bytes", leaf.visits, b.Len())
+		}
+	}
+}
+
+func TestRepeatedFieldsOmit(t *testing.T) {
+	out, err := (Options{State: "World", Omit: "A.N"}).compile("state.go", []byte(`package demo
+type Part struct { N int }
+type World struct { A, B Part }
+`))
+	if err != nil || bytes.Contains(out, []byte("w.A.N")) || !bytes.Contains(out, []byte("w.B.N")) {
+		t.Fatalf("wanted only B.N: %v\n%s", err, out)
+	}
 }
 
 func TestControlledWorldNames(t *testing.T) {

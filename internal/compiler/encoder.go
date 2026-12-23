@@ -7,6 +7,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 )
@@ -74,8 +75,21 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path strin
 	if stack[t] {
 		s.fail(n, "recursive state at "+x)
 	}
+	// A repeated zero-sized struct can have exponentially many paths
+	// to the same empty leaf. Keep a false entry for types that emitted
+	// nothing, unless an omission makes the result specific to this path.
+	cache := true
+	for field := range s.omit {
+		if path == "" || strings.HasPrefix(field, path+".") || strings.HasPrefix(field, path+"[]") {
+			cache = false
+			break
+		}
+	}
+	if _, empty := stack[t]; cache && empty {
+		return
+	}
+	start := b.Len()
 	stack[t] = true
-	defer delete(stack, t)
 	s.useType(t)
 	switch v := t.Underlying().(type) {
 	case *types.Basic:
@@ -110,10 +124,21 @@ func (s *source) encode(b *bytes.Buffer, n ast.Node, t types.Type, x, path strin
 		} else {
 			elem = v.(*types.Array).Elem()
 		}
+		loop := b.Len()
 		fmt.Fprintf(b, "for i%d:=range %s{\n_ = i%d\n", depth, x, depth)
+		body := b.Len()
 		s.encode(b, n, elem, fmt.Sprintf("%s[i%d]", x, depth), path+"[]", depth+1, stack)
-		b.WriteString("}\n")
+		if b.Len() == body {
+			b.Truncate(loop)
+		} else {
+			b.WriteString("}\n")
+		}
 	default:
 		s.fail(n, "unsupported state at "+x)
+	}
+	if cache && b.Len() == start {
+		stack[t] = false
+	} else {
+		delete(stack, t)
 	}
 }
