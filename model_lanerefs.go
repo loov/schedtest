@@ -145,7 +145,7 @@ const (
 )
 
 // lanes returns the lanes that x names by the numbers in it.
-func (r *laneRole) lanes(s *image, x int64) laneSet {
+func (r *laneRole) lanes(s *image, id int, x int64) laneSet {
 	if r.unknown {
 		return s.indexed.all
 	}
@@ -157,6 +157,13 @@ func (r *laneRole) lanes(s *image, x int64) laneSet {
 			continue // no struct or pointer yet
 		case w.in == inStruct:
 			n = s.values[x][w.at]
+		case w.in == behind && x >= stackBase:
+			// Stack words belong to this continuation, even on a flat walk.
+			at := x - stackBase + w.at
+			if id < 0 || at < 0 || at >= int64(len(s.actors[id].stack)) {
+				return s.indexed.all
+			}
+			n = s.actors[id].stack[at]
 		case w.in == behind:
 			n = s.load(x + w.at)
 			if x+w.at >= s.fixedEnd { // setup words with an index never change
@@ -261,13 +268,13 @@ func (s *image) naming(id int, pins *laneSet) *collector {
 	})
 	if len(l.captured) > 0 {
 		// A closure can name a lane by a number that it captured.
-		g.found = func(id int64) {
-			data := s.values[id]
+		g.found = func(closure int64) {
+			data := s.values[closure]
 			if data[0] < 0 {
 				return
 			}
 			for j, role := range l.captured[s.list[data[0]].fn] {
-				*pins |= role.lanes(s, data[1+j]) &^ l.lane(index)
+				*pins |= role.lanes(s, id, data[1+j]) &^ l.lane(index)
 			}
 		}
 	}
@@ -298,7 +305,7 @@ func (s *image) actorRefs(id int, t *thread) laneSet {
 			x := f.regs[i]
 			role := roles[i]
 			if role != nil {
-				pins |= role.lanes(s, x) &^ own
+				pins |= role.lanes(s, id, x) &^ own
 				if role.choice && (own == 0 || x != int64(index)) {
 					pins = l.all
 				}
