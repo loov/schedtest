@@ -2,6 +2,7 @@ package proctree
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
@@ -14,6 +15,7 @@ var (
 	setInformationJobObject  = kernel32.NewProc("SetInformationJobObject")
 	assignProcessToJobObject = kernel32.NewProc("AssignProcessToJobObject")
 	terminateJobObject       = kernel32.NewProc("TerminateJobObject")
+	resumeProcess            = syscall.NewLazyDLL("ntdll.dll").NewProc("NtResumeProcess")
 )
 
 // run runs cmd in a job object, which also holds the processes that cmd
@@ -35,20 +37,35 @@ func run(cmd *exec.Cmd) error {
 		}
 		return nil
 	}
+	// Go 1.26 closes the primary thread handle and cannot set the job
+	// at creation. Suspend the command until it joins, then resume by
+	// process handle. Go 1.28 adds SysProcAttr.Jobs for this.
+	if err := resumeProcess.Find(); err != nil {
+		return err
+	}
+	const createSuspended = 0x4
+	var attr syscall.SysProcAttr
+	if cmd.SysProcAttr != nil {
+		attr = *cmd.SysProcAttr
+	}
+	attr.CreationFlags |= createSuspended
+	cmd.SysProcAttr = &attr
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	// A child that cmd starts before this call escapes the job. The go
-	// command loads packages first, so it is not that fast.
 	var joined error
 	err = cmd.Process.WithHandle(func(process uintptr) {
 		if ok, _, err := assignProcessToJobObject.Call(uintptr(job), process); ok == 0 {
 			joined = err
+			return
+		}
+		if status, _, _ := resumeProcess.Call(process); int32(status) < 0 {
+			joined = fmt.Errorf("NtResumeProcess: status %#x", uint32(status))
 		}
 	})
-	if err = errors.Join(err, joined); err != nil && cmd.Process.Kill() == nil {
-		// Without the job, a cancel would leave the children running. The
-		// kill fails when the process has already ended by itself.
+	if err = errors.Join(err, joined); err != nil {
+		// The command is still suspended unless cancellation killed it.
+		cmd.Process.Kill()
 		cmd.Wait()
 		return err
 	}
