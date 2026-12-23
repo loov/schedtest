@@ -647,11 +647,25 @@ func (v *Executor) sleep(_ behavior, a words) bool {
 	return false
 }
 
+// actorIndex converts a scheduler handle to a registration number. Go
+// statements in setup use scheduler slots without registering actors.
+func (s *image) actorIndex(handle int64) int64 {
+	slot := notNil(handle) - 1
+	index := slot
+	for child := range s.setupChildren {
+		if int64(child) < slot {
+			index--
+		}
+	}
+	return index
+}
+
 // choose runs a step with n choices and returns the chosen one.
-func (v *Executor) choose(label, n int64) (int64, outcome) {
+func (v *Executor) choose(handle, label, n int64) (int64, outcome) {
 	if int(n) < 1 {
 		panic("invalid choice count")
 	}
+	notNil(handle)
 	if v.park(v.text[label], int(n)) {
 		return 0, stopped
 	}

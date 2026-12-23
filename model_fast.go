@@ -270,13 +270,7 @@ func (p *program) lower(f *function) {
 			if _, pointer := i.Call.Args[0].Type().Underlying().(*types.Pointer); !pointer {
 				continue
 			}
-			if f.ops[pc].op.is("schedtest.Actor.Index") {
-				// The handle is the actor index plus one.
-				f.literals = append(f.literals, 1)
-				op.kind, op.aux, op.y = integerOp, uint16(token.SUB), -int32(len(f.literals))
-			} else {
-				op.kind = modeled
-			}
+			op.kind = modeled
 			op.x = arg(i.Call.Args[0])
 		case *ssa.Return:
 			switch len(i.Results) {

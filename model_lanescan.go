@@ -1836,7 +1836,7 @@ func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value)
 			}
 			vals := slices.Clone(b.handles)
 			for i := range vals {
-				vals[i]--
+				vals[i] = b.actorIndex(vals[i])
 			}
 			return b.fact(laneFact{vals: vals, index: true})
 		}

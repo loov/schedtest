@@ -620,7 +620,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	for _, free := range root.FreeVars {
 		args = append(args, setup.handle(free.Type()))
 	}
-	args = append(args, 0)
+	args = append(args, s.alloc(1)) // non-nil *Scenario handle
 	for i, param := range root.Params[1:] {
 		if a.linear && i == 0 {
 			setup.historyAddr = setup.allocate(1, types.Typ[types.Int])

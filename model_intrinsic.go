@@ -405,17 +405,17 @@ func init() {
 		}), use: comparesNone, gap: noGap, in: registering, refusal: "registration in %s"},
 		"schedtest.History.Begin": {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:2]) }), use: comparesNone, gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
 		"schedtest.History.End":   {run: compute(func(v *Executor, a words) int64 { return v.operation(a[:3]) }), use: comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"schedtest.Actor.Index":   {run: compute(func(_ *Executor, a words) int64 { return a[0] - 1 }), use: invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"schedtest.Actor.Index":   {run: compute(func(v *Executor, a words) int64 { return v.actorIndex(a[0]) }), use: invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 		"schedtest.Actor.Step": {run: func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
-			_, out := v.choose(a[1], 1)
+			_, out := v.choose(a[0], a[1], 1)
 			return 1, out
 		}, use: invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 		"schedtest.Actor.Choose": {run: func(v *Executor, _ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
-			return v.choose(a[1], a[2])
+			return v.choose(a[0], a[1], a[2])
 		}, use: invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 		"schedtest.Actor.ChooseNamed": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			_, n, _, _ := v.slice(c.Args[2])
-			return v.choose(a[1], n)
+			return v.choose(a[0], a[1], n)
 		}, use: invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 	}
 	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions} {
