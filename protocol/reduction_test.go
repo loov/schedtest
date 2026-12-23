@@ -111,3 +111,23 @@ func TestReductionRepeatedAfterOmitted(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOmittedDuplicate(t *testing.T) {
+	m := Model[int]{Next: func(s int, n *Steps[int]) {
+		if s&1 == 0 {
+			n.Add("a", s|1, true)
+		}
+		if s&2 == 0 {
+			n.Add("b", s|2, true)
+		} else {
+			n.Add("a", 7, true)
+		}
+	}}
+	reduced := func(s int, n *Steps[int]) { n.Add("a", s|1, true) }
+	if _, err := m.CheckReduction(0, reduced, nil); err == nil {
+		t.Fatal("missing ambiguity")
+	}
+	if _, err := m.CheckReduction(0, reduced, func(a, b int) (int, bool) { return a | b, true }); err != nil {
+		t.Fatal(err)
+	}
+}
