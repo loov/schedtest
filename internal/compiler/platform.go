@@ -16,36 +16,47 @@ import (
 // arch32 lists the architectures whose int has 32 bits.
 var arch32 = []string{"386", "arm", "mips", "mipsle"}
 
-// fold records the constant expressions of n, whose values the output
-// holds.
-func (s *source) fold(n ast.Node) {
+// useOperands follows the declarations behind a folded expression. The
+// length of an array or the size of a value can depend on a type several
+// declarations away from the expression that gets folded.
+func (s *source) useOperands(n ast.Node) {
 	ast.Inspect(n, func(n ast.Node) bool {
-		e, ok := n.(ast.Expr)
-		if !ok || s.info.Types[e].Value == nil {
+		x, ok := n.(ast.Expr)
+		if tv := s.info.Types[x]; ok && tv.IsValue() && tv.Value == nil {
+			if t, ok := types.Unalias(pointee(tv.Type)).(*types.Named); ok {
+				s.useForeign(t.Obj())
+			}
+		}
+		id, ok := n.(*ast.Ident)
+		if !ok {
 			return true
 		}
-		if _, ok := ast.Unparen(e).(*ast.BasicLit); ok {
-			return false
+		obj := s.info.Uses[id]
+		if obj != nil && obj.Pkg() == s.pkg {
+			s.use(obj.Pos())
 		}
-		s.folded = append(s.folded, e)
-		// The length of an array and the size of a value come from a type.
-		ast.Inspect(e, func(n ast.Node) bool {
-			x, ok := n.(ast.Expr)
-			if tv := s.info.Types[x]; ok && tv.IsValue() && tv.Value == nil {
-				if t, ok := types.Unalias(pointee(tv.Type)).(*types.Named); ok {
-					s.useForeign(t.Obj())
+		switch obj.(type) {
+		case *types.Const, *types.TypeName:
+			if obj.Pkg() != s.pkg {
+				s.useForeign(obj)
+			} else if !s.operands[obj] {
+				if s.operands == nil {
+					s.operands = map[types.Object]bool{}
+				}
+				s.operands[obj] = true
+				if decl := s.declaration(obj); decl != nil {
+					s.useOperands(decl)
 				}
 			}
-			return true
-		})
-		return false
+		}
+		return true
 	})
 }
 
 // useForeign records a constant or type of another package that a folded
 // value depends on.
 func (s *source) useForeign(obj types.Object) {
-	if obj.Pkg() != nil && obj.Pkg() != s.pkg {
+	if obj.Pkg() != nil && obj.Pkg() != types.Unsafe && obj.Pkg() != s.pkg {
 		s.foreign = append(s.foreign, obj)
 	}
 }
@@ -183,11 +194,13 @@ func (r *resized) load(path string) (*resizedPackage, error) {
 	return r.packages[path], nil
 }
 
-// constantImports returns the names before the dot in the selectors that
-// the constants and array lengths of a file's declarations use.
+// constantImports returns imports that may supply constants or types
+// used by a declaration, including types behind a size or array length.
 func constantImports(file *ast.File) map[string]bool {
 	names := map[string]bool{}
 	collect := func(n ast.Node) {
+		// A dot import can supply an unqualified name.
+		names["."] = true
 		ast.Inspect(n, func(n ast.Node) bool {
 			if sel, ok := n.(*ast.SelectorExpr); ok {
 				if id, ok := sel.X.(*ast.Ident); ok {
@@ -202,7 +215,7 @@ func constantImports(file *ast.File) map[string]bool {
 		if !ok {
 			continue
 		}
-		if d.Tok == token.CONST {
+		if d.Tok == token.CONST || d.Tok == token.TYPE {
 			collect(d)
 			continue
 		}

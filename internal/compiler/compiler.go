@@ -139,7 +139,7 @@ type source struct {
 	generated map[*ast.File]bool    // input files written by schedgen
 	undefined []types.Error         // references that may name generated declarations
 	used      map[*token.File]bool  // files the output depends on, see constraint
-	constants map[*types.Const]bool // constants whose files are in used
+	operands  map[types.Object]bool // constants and types behind folded values
 	dir       string                // where imports resolve
 	importer  types.Importer
 	sizes     types.Sizes    // of the platform that go list selects files for
