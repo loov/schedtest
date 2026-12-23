@@ -93,7 +93,12 @@ func (p *program) syncOffer(i instruction) string {
 		}
 		return fmt.Sprintf("return %q,w.%s.Ready(%s,id)", "reacquire "+i.receiver, i.receiver, m)
 	case "Signal":
-		return fmt.Sprintf("return %q,w.%s.Count(%s)", "signal "+i.receiver, i.receiver, p.held(i.receiver))
+		count := fmt.Sprintf("w.%s.Count(%s)", i.receiver, p.held(i.receiver))
+		if p.lockers[i.receiver].read {
+			// Another reader may wake every waiter while Signal is parked.
+			count = "max(1," + count + ")"
+		}
+		return fmt.Sprintf("return %q,%s", "signal "+i.receiver, count)
 	}
 	return fmt.Sprintf("return %s,%d", i.label, i.variants)
 }

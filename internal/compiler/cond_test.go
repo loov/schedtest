@@ -121,6 +121,40 @@ func TestRW(t *testing.T){
 `)
 }
 
+// Other readers can broadcast while Signal chooses a waiter.
+func TestCondConcurrentReaders(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs go test and the module cache")
+	}
+	runProbe(t, `package probe
+import ("sync"; "github.com/loov/schedtest")
+type World struct{ rw sync.RWMutex; c sync.Cond }
+func (w *World) bind(){ w.c.L = w.rw.RLocker() }
+//schedtest:actor
+func Wait(a *schedtest.Actor, w *World){ w.rw.RLock(); w.c.Wait(); w.rw.RUnlock() }
+//schedtest:actor
+func Notify(a *schedtest.Actor, w *World){ w.rw.RLock(); w.c.Signal(); w.rw.RUnlock() }
+//schedtest:actor
+func Wake(a *schedtest.Actor, w *World){ w.rw.RLock(); w.c.Broadcast(); w.rw.RUnlock() }
+//schedtest:scenario Readers Wait*2 Notify Wake
+`, `package probe
+import ("testing"; "github.com/loov/schedtest")
+func TestReaders(t *testing.T){
+ m := newReaders()
+ s := m.Initial
+ for _, id := range []int{0,1,2,3,0,1,2} {
+  label,n := m.Offer(s,id)
+  if n!=1 { t.Fatalf("actor %d at %q offers %d choices, want 1",id,label,n) }
+  s = m.Resume(s,schedtest.Choice{Actor:id, Label:label})
+  if label=="rw.RLock" && id==2 {
+   if _,n:=m.Offer(s,id); n!=2 { t.Fatalf("want two signal choices, got %d",n) }
+  }
+ }
+ if label,n:=m.Offer(s,2); label!="" || n!=0 { t.Fatal("signal did not finish",label,n) }
+}
+`)
+}
+
 // TestRejectCondLockers checks the diagnostics for conditions whose mutex
 // the generator cannot name. An empty want accepts the binding.
 func TestRejectCondLockers(t *testing.T) {
