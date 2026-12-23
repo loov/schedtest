@@ -178,7 +178,7 @@ func (v *Executor) sameError(err, target int64) bool {
 		if id != target {
 			continue
 		}
-		if host, ok := errnoTargets[g.Pkg.Pkg.Path()+"."+g.Name()]; ok {
+		if host, ok := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; ok {
 			return syscall.Errno(v.values[-stackBase-err][1]).Is(host)
 		}
 		if _, ok := sentinelText(g); !ok {
@@ -189,9 +189,14 @@ func (v *Executor) sameError(err, target int64) bool {
 	return false
 }
 
-// errnoTargets lists the errors that syscall.Errno.Is can accept.
-var errnoTargets = map[string]error{
+// hostSentinels includes the targets syscall.Errno.Is recognizes and
+// the errors shared by the os and io/fs packages.
+var hostSentinels = map[string]error{
 	"errors.ErrUnsupported": errors.ErrUnsupported,
+	"os.ErrInvalid":         fs.ErrInvalid,
+	"os.ErrClosed":          fs.ErrClosed,
+	"io/fs.ErrInvalid":      fs.ErrInvalid,
+	"io/fs.ErrClosed":       fs.ErrClosed,
 	"os.ErrPermission":      fs.ErrPermission,
 	"os.ErrExist":           fs.ErrExist,
 	"os.ErrNotExist":        fs.ErrNotExist,
