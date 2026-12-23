@@ -26,3 +26,22 @@ func TestReplaceInvoke(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func secondReadReplacement(environmentReader) int { return 4 }
+
+func TestReplaceInvokeOnce(t *testing.T) {
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{
+		"modeltest.environmentReader.Read": schedtest.Replacement(readReplacement),
+		"modeltest.readReplacement":        schedtest.Replacement(secondReadReplacement),
+	}}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			x := environmentReader{}
+			var r interface{ Read() int } = x
+			read := r.Read
+			if x.Read() != 3 || readReplacement(x) != 4 || r.Read() != 3 || read() != 3 {
+				panic("applied replacement twice")
+			}
+		})
+	}, schedtest.Options{})
+}

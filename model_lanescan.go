@@ -666,7 +666,7 @@ func (c *laneScan) body(key string, fn *ssa.Function, free, args []*laneFact, es
 	defer func() { c.depth-- }()
 	b := &laneBody{
 		laneScan: c, laneCall: &laneCall{},
-		key: key, f: c.program.function(fn), fn: fn, escaped: escaped, env: map[ssa.Value]*laneFact{},
+		key: key, f: c.program.compiledFunction(fn), fn: fn, escaped: escaped, env: map[ssa.Value]*laneFact{},
 		bodyVisits: bodyVisits{acting: map[ssa.Instruction]bool{}, failing: map[ssa.Instruction]bool{}},
 	}
 	for i, v := range fn.FreeVars {
@@ -753,7 +753,7 @@ func (b *laneBody) value(x ssa.Value) *laneFact {
 			return b.structured(b.zero(nil, t, 0))
 		}
 	case *ssa.Function:
-		return b.fact(laneFact{fn: x})
+		return b.fact(laneFact{fn: b.resolveFunction(x)})
 	case *ssa.Global:
 		if b.mutable(x) {
 			return b.known(slices.Repeat([]int64{b.receivers[x]}, b.width()), x.Type())
@@ -1693,18 +1693,14 @@ func (b *laneBody) returns(x *ssa.Return) {
 // callee resolves the function that a call runs and what it captured, or
 // returns nil.
 func (b *laneBody) callee(com *ssa.CallCommon) (*ssa.Function, []*laneFact) {
-	f := b.value(com.Value)
-	fn, free := com.StaticCallee(), f.free
-	switch {
-	case com.IsInvoke():
+	if com.IsInvoke() {
 		return nil, nil
-	case fn == nil && f.fn != nil:
-		fn = f.fn
 	}
-	if impl := b.replacements[fn]; impl != nil {
-		fn = impl
+	f := b.value(com.Value)
+	if fn := com.StaticCallee(); fn != nil {
+		return b.resolveFunction(fn), f.free
 	}
-	return fn, free
+	return f.fn, f.free
 }
 
 func (b *laneBody) callOf(pc int, ins ssa.CallInstruction) *laneFact {

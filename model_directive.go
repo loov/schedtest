@@ -152,15 +152,17 @@ func (p *program) memoryParks(ins ssa.Instruction) bool {
 // call. Without a static callee, these are all the ones that fit.
 func (p *program) targets(c *ssa.CallCommon) []*ssa.Function {
 	fns := p.callees(c)
+	if c.IsInvoke() {
+		return fns // resolve applied Replace when building the tables.
+	}
 	for i, fn := range fns {
-		if impl := p.replacements[fn]; impl != nil {
-			fns[i] = impl
-		}
+		fns[i] = p.resolveFunction(fn)
 	}
 	return fns
 }
 
-// callees is targets before ModelConfig.Replace.
+// callees returns dispatch table entries for invokes and original
+// function values for direct or indirect calls.
 func (p *program) callees(c *ssa.CallCommon) []*ssa.Function {
 	var fns []*ssa.Function
 	if _, ok := c.Value.(*ssa.Builtin); ok {

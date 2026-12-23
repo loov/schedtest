@@ -353,7 +353,7 @@ func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	if fn == nil {
 		panic(limitation("internal error: missing method " + c.Method.Name()))
 	}
-	return v.pack(v.function(fn).id), v.arguments([]int64{box[1]}, c.Args)
+	return v.pack(v.compiledFunction(fn).id), v.arguments([]int64{box[1]}, c.Args)
 }
 
 // dynamicBox identifies values that need a concrete type tag. Only a value

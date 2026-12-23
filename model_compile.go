@@ -327,9 +327,19 @@ func (p *program) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
 // function compiles fn once per program and reuses its register layout on
 // later calls.
 func (p *program) function(fn *ssa.Function) *function {
+	return p.compiledFunction(p.resolveFunction(fn))
+}
+
+func (p *program) resolveFunction(fn *ssa.Function) *ssa.Function {
 	if impl := p.replacements[fn]; impl != nil {
-		fn = impl
+		return impl
 	}
+	return fn
+}
+
+// compiledFunction takes a target that already accounts for Replace.
+// A replacement may itself be replaced at a different call site.
+func (p *program) compiledFunction(fn *ssa.Function) *function {
 	if f := p.funcs[fn]; f != nil {
 		return f
 	}
