@@ -142,3 +142,16 @@ func TestOldInLockReceiver(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+func TestOldLockBindings(t *testing.T) {
+	for _, expr := range []string{"old(m.Locked())", "old(func() bool { return m.Locked() }())", "old(m).Locked()"} {
+		_, err := rewrite(t, "", decls+"//schedtest:ensures func(m *sync.Mutex) bool { return "+expr+" }(other)\nfunc test(m,other *sync.Mutex){}\n")
+		if err == nil || !strings.Contains(err.Error(), "m has no value on entry") {
+			t.Error(expr, err)
+		}
+	}
+	_, err := rewrite(t, "", decls+"//schedtest:ensures old(func(m *sync.Mutex) bool { return m.Locked() }(other))\nfunc test(m,other *sync.Mutex){}\n")
+	if err != nil {
+		t.Error(err)
+	}
+}

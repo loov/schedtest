@@ -209,17 +209,23 @@ func (t *typed) oldArguments(fs *token.FileSet) (bool, error) {
 // inner returns an identifier in x that stands for something that a function
 // literal around x declares, or nil.
 func (t *typed) inner(x ast.Expr) *ast.Ident {
+	if len(t.info.Defs) == 0 {
+		return nil
+	}
 	var found *ast.Ident
-	ast.Inspect(x, func(n ast.Node) bool {
-		if use, ok := n.(*ast.Ident); ok && found == nil && t.info.Uses[use] != nil {
-			for def, obj := range t.info.Defs {
-				if obj == t.info.Uses[use] && (def.Pos() < x.Pos() || x.End() <= def.Pos()) {
-					found = use
-				}
+	// Check all attempts. Replacing a lock-state call removes its receiver
+	// from the checked tree, but the original use is still in info.
+	for use, obj := range t.info.Uses {
+		if use.Pos() < x.Pos() || use.Pos() >= x.End() || found != nil && found.Pos() <= use.Pos() {
+			continue
+		}
+		for def, decl := range t.info.Defs {
+			if obj == decl && (def.Pos() < x.Pos() || def.Pos() >= x.End()) {
+				found = use
+				break
 			}
 		}
-		return found == nil
-	})
+	}
 	return found
 }
 
@@ -292,7 +298,7 @@ func (r *fileContracts) codeOf(t *typed, x ast.Expr, old oldFunc) (string, error
 		}
 		if saved := t.olds[call.Rparen]; saved != nil {
 			arg := call.Args[0]
-			if id := t.inner(saved.Args[0]); id != nil {
+			if id := t.inner(arg); id != nil {
 				err = fmt.Errorf("%s: old: %s has no value on entry", r.fs.Position(file(id.Pos())), id.Name)
 				return false
 			}
