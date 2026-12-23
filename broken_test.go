@@ -291,3 +291,13 @@ func TestBrokenReplay(t *testing.T) {
 		t.Error("detected a nil failure")
 	}
 }
+
+func TestBrokenSibling(t *testing.T) {
+	for _, name := range []string{"Unwrap", "Is", "As"} {
+		bad := errors.Join(brokenMethod{name}.wrapped(), Violation("x"))
+		e := sound(bad)
+		if !has[Violation](bad) || !wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) {
+			t.Error(name, e)
+		}
+	}
+}
