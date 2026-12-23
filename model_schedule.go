@@ -47,7 +47,7 @@ func (s *image) expire() {
 				v.Store(ch+2, 1)
 				v.Store(ch+3, timeAt(tm.due))
 			}
-			if tm.period == 0 {
+			if tm.period == 0 || s.now == lastClock {
 				tm.due = 0
 			} else {
 				// The next tick is the first after now. late is less than
@@ -82,8 +82,8 @@ func (s *image) deadline(d int64) int64 {
 	if d <= 0 {
 		return s.now
 	}
-	if s.now+d < s.now {
-		return math.MaxInt64
+	if d > lastClock-s.now {
+		return lastClock
 	}
 	return s.now + d
 }
@@ -97,15 +97,16 @@ func (s *image) deadline(d int64) int64 {
 const (
 	timeSplit = 1 << 58 // nine years
 	timeEpoch = 1 << 59
+	lastClock = math.MaxInt64 - timeEpoch
 )
 
 // timeAt returns the Time word of a clock reading.
 func timeAt(clock int64) int64 {
-	return min(clock, math.MaxInt64-timeEpoch) + timeEpoch
+	return min(clock, lastClock) + timeEpoch
 }
 
 // addTime models Time.Add. A result past the end of the clock becomes the
-// last Time, which stands for never.
+// last representable Time.
 func addTime(t, d int64) int64 {
 	sum := t + d
 	if t >= timeSplit && d > 0 && sum < t {

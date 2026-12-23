@@ -49,3 +49,20 @@ func TestContextBeforeZero(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestLastDeadline(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		const year = 365 * 24 * time.Hour
+		ctx, cancel := context.WithTimeout(context.Background(), 280*year)
+		timer := time.NewTimer(279 * year)
+		s.Go("", func(*schedtest.Actor) {
+			defer cancel()
+			<-ctx.Done()
+			select {
+			case <-timer.C:
+			default:
+				panic("earlier timer missing")
+			}
+		})
+	}, schedtest.Options{})
+}
