@@ -772,7 +772,7 @@ func TestLaneLockedScan(t *testing.T) {
 				t.Errorf("%s symmetry=%v workers=%d: %v", kind, o.Symmetry, o.Workers, err)
 			}
 		}
-		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "over several steps at lanes_refs_test.go:") {
+		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "code may depend on worker order (lanes_refs_test.go:") {
 			t.Error(kind, why)
 		}
 	}
@@ -1260,7 +1260,7 @@ func TestLaneKept(t *testing.T) {
 				t.Errorf("%s symmetry=%v workers=%d: %v", name, o.Symmetry, o.Workers, err)
 			}
 		}
-		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "over several steps at "+map[bool]string{true: "iter.go:", false: "lanes_refs_test.go:"}[name == "iterator"]) {
+		if why := m.Explain(schedtest.Options{Symmetry: true}); !strings.Contains(why, "code may depend on worker order ("+map[bool]string{true: "iter.go:", false: "lanes_refs_test.go:"}[name == "iterator"]) {
 			t.Error(name, why)
 		}
 	}

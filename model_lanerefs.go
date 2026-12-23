@@ -57,7 +57,7 @@ type laneRefs struct {
 	// ownIndex marks the registers of each function that hold the index of the
 	// actor in all calls. roles tells which registers hold a number that names
 	// a lane, and captured does so for what a closure captured, by position.
-	// scan is the position of code that visits the lanes over several steps.
+	// scan records where code may depend on the order of the lanes.
 	ownIndex map[*ssa.Function]map[int]bool
 	roles    map[*ssa.Function]map[int]*laneRole
 	captured map[*ssa.Function]map[int]*laneRole
