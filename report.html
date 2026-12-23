@@ -49,7 +49,7 @@ tr:target,.selected{background:#fff0c7}.cause{background:#ddf4ec}tr.cause td:fir
 <label>Filter <input id="filter" type="search" placeholder="actor, location or field"></label>
 <table id="steps"><thead><tr><th>Step<th>Actor<th>Operation<th>Location and frame<th>Changed fields and synchronization</thead>
 <tbody>{{range .Steps}}<tr id="step-{{.Step}}"><td><a href="#step-{{.Step}}">{{.Step}}</a><td>{{actor .Choice.Actor}}<td>{{.Choice}}<td>
-{{with source .Site}}{{index . 0}}<a href="./{{index . 1}}#L{{index . 2}}">{{index . 1}}:{{index . 2}}</a>{{index . 3}}{{else}}{{.Site}}{{end}}<td>
+{{with source .Site}}{{index . 0}}<a href="./{{segment (index . 1)}}#L{{index . 2}}">{{index . 1}}:{{index . 2}}</a>{{index . 3}}{{else}}{{.Site}}{{end}}<td>
 {{range .Sync}}<div>{{.}}</div>{{end}}{{range .Causes}}<a href="#step-{{.}}">after step {{.}}</a> {{end}}
 {{range .Changes}}<div>{{.Field}} &nbsp; {{.Before}} → {{.After}}</div>{{end}}</tr>{{end}}</tbody></table>
 <script>

@@ -20,7 +20,7 @@ func TestArtifacts(t *testing.T) {
 	m := Machine[state]{Actors: 1,
 		Offer:  func(s state, id int) (string, int) { return "<script>unsafe()</script>", 1 },
 		Resume: func(s state, c Choice) state { s.Counter++; return s },
-		Site:   func(state, int) string { return "write actor.go:8" },
+		Site:   func(state, int) string { return "write ./actor.go:8" },
 		Check:  func(s state) error { return Violation("bad <input>") },
 	}
 	_, err := m.Explore(Options{})
@@ -218,7 +218,7 @@ func TestTimelineCells(t *testing.T) {
 
 // TestSourceLink accepts file names outside ASCII letters and digits.
 func TestSourceLink(t *testing.T) {
-	for site, file := range map[string]string{"run a+b.go:3 x": "a+b.go", "run ~tmp.go:3": "~tmp.go", "run grüße.go:3": "grüße.go", "dir/main.go:3": "main.go"} {
+	for site, file := range map[string]string{"run ./a+b.go:3 x": "a+b.go", "run ./~tmp.go:3": "~tmp.go", "run ./grüße.go:3": "grüße.go", "dir/main.go:3": "main.go"} {
 		if link := sourceLink(site); len(link) != 4 || link[1] != file || link[2] != "3" {
 			t.Error(site, link)
 		}
@@ -249,5 +249,26 @@ func TestRegressionBooleans(t *testing.T) {
 	}
 	if strings.Contains(buf.String(), ": true") || strings.Contains(buf.String(), ": false") || !strings.Contains(buf.String(), `"true": "false"`) {
 		t.Fatal(&buf)
+	}
+}
+
+func TestSourceURLs(t *testing.T) {
+	for name, want := range map[string]string{"order test.go": "order%20test.go", "a#b.go": "a%23b.go", "a%2fb.go": "a%252fb.go"} {
+		f := Failure{Cause: Violation("bad"), Events: []Event{{Step: 1, Site: name + ":42"}}}
+		var b strings.Builder
+		if err := f.WriteHTML(&b); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(b.String(), `href="./`+want+`#L42"`) {
+			t.Errorf("missing link for %q", name)
+		}
+	}
+}
+
+func TestGeneratedSiteBoundary(t *testing.T) {
+	for site, name := range map[string]string{"actor name ./order test.go:42": "order test.go", "actor name file.go:23": "file.go"} {
+		if link := sourceLink(Location(site, struct{}{})); len(link) != 4 || link[1] != name {
+			t.Errorf("%q: %v", site, link)
+		}
 	}
 }

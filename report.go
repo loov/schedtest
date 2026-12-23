@@ -505,12 +505,19 @@ func (site sourceSite) String() string {
 		return site.name
 	}
 	frame, _ := runtime.CallersFrames([]uintptr{site.pc}).Next()
-	return fmt.Sprintf("%s %s:%d", site.name, filepath.Base(frame.File), frame.Line)
+	return fmt.Sprintf("%s ./%s:%d", site.name, filepath.Base(frame.File), frame.Line)
 }
 
 // Location renders the selected frame before a step, including unchanged
 // locals. Generated plans call it only when explaining a failure.
-func Location(site string, frame any) string { return fmt.Sprintf("%s %+v", site, frame) }
+func Location(site string, frame any) string {
+	// Older plans join the label and base name with a space. The
+	// generator supplies an explicit boundary for names with spaces.
+	if i := strings.LastIndexByte(site, ' '); i >= 0 && !strings.Contains(site, " ./") {
+		site = site[:i+1] + "./" + site[i+1:]
+	}
+	return fmt.Sprintf("%s %+v", site, frame)
+}
 
 // MinimizeInputs tries smaller inputs in the order suggested by smaller.
 // For each input, run must build a fresh model and return its Explore

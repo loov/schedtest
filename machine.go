@@ -44,7 +44,9 @@ type Machine[Snapshot comparable] struct {
 	// ClockAccess covers the deadline guard and effects of a clock jump.
 	// ReductionDPOR requires it on timed machines.
 	ClockAccess func(Snapshot) Access
-	// Site locates a step in the source for failure reports.
+	// Site locates a step in the source for failure reports. Start
+	// a location with the filename, or use ./ before a filename
+	// following a label, for example "write ./order test.go:42".
 	Site func(Snapshot, int) string
 	// StorageBytes estimates the retained snapshot payload in bytes.
 	StorageBytes func() int64

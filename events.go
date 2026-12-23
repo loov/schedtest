@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -72,13 +73,16 @@ func contractFailure(message string) bool {
 // directiveWait starts the violation of a directive that waits forever.
 const directiveWait = "contract blocked at "
 
+// Violations are free text. Only a leading location counts as a site.
+var violationLocation = regexp.MustCompile(`^[^\s/\\:]+[.]go:[0-9]+`)
+
 // Error reports the invariant or contract that failed, at its location
 // when the violation starts with one.
 func (v Violation) Error() string {
 	if contractFailure(string(v)) {
 		return string(v)
 	}
-	if loc := sourceLocation.FindStringIndex(string(v)); loc != nil && loc[0] == 0 {
+	if violationLocation.MatchString(string(v)) {
 		return "invariant failed at " + string(v)
 	}
 	return "invariant failed: " + string(v)

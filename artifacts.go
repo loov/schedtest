@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"net/url"
 	"reflect"
 	"regexp"
 	"slices"
@@ -313,9 +314,9 @@ func diagramURL(draw func(io.Writer) error) (template.URL, error) {
 	return template.URL("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())), nil
 }
 
-// sourceLocation matches a base file name, which can contain any
-// character except separators and spaces, and a line number.
-var sourceLocation = regexp.MustCompile(`([^\s/\\:]+[.]go):([0-9]+)`)
+// File names can contain spaces. A slash separates an actor label
+// from the name so that the last word alone never becomes a link.
+var sourceLocation = regexp.MustCompile(`(?:^|[/\\])([^/\\:\n]+[.]go):([0-9]+)`)
 
 // sourceLink splits a site into text before the location, filename, line and
 // remaining text. It returns nil if there is no Go location.
@@ -324,10 +325,10 @@ func sourceLink(site string) []string {
 	if loc == nil {
 		return nil
 	}
-	return []string{site[:loc[0]], site[loc[2]:loc[3]], site[loc[4]:loc[5]], site[loc[1]:]}
+	return []string{site[:loc[2]], site[loc[2]:loc[3]], site[loc[4]:loc[5]], site[loc[1]:]}
 }
 
 //go:embed report.html
 var reportHTML string
 
-var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{"actor": actorName, "source": sourceLink}).Parse(reportHTML))
+var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{"actor": actorName, "source": sourceLink, "segment": url.PathEscape}).Parse(reportHTML))

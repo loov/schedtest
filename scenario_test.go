@@ -59,7 +59,7 @@ func TestShortNativeFailure(t *testing.T) {
 		s.Invariant(func() bool { return !wrong })
 	}, Options{})
 	f, ok := err.(*Failure)
-	if !ok || Schedule(f.Shorter) != "1" || !strings.Contains(f.Details, "offender scenario_test.go:") || strings.Contains(f.Details, "unrelated") {
+	if !ok || Schedule(f.Shorter) != "1" || !strings.Contains(f.Details, "offender ./scenario_test.go:") || strings.Contains(f.Details, "unrelated") {
 		t.Fatal(err)
 	}
 }
