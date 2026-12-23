@@ -544,3 +544,43 @@ func TestLaneIndexAfterCycle(t *testing.T) {
 		t.Fatal("escaped object")
 	}
 }
+
+func TestLaneSuspendedCallback(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		slots := make([]int, 2)
+		for id := range checkedWorker(2) {
+			s.Go("worker", func(*Actor) {
+				time.AfterFunc(time.Second, func() {
+					v := struct{ I checkedWorker }{id}
+					time.Sleep(time.Second)
+					slots[v.I]++
+				})
+			})
+		}
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, walk := range []bool{true, false} {
+		if !walk {
+			m.walkFactory = nil
+		}
+		st, err := m.Explore(Options{Symmetry: true})
+		if err != nil || !st.Complete || st.SymmetryDropped != "" {
+			t.Fatal(walk, st, err)
+		}
+	}
+}
+
+func TestLaneStackPins(t *testing.T) {
+	l := &lanes{n: 2}
+	l.all = 3
+	s := &image{program: &program{indexed: l}, actors: []thread{{stack: []int64{0, 1}}, {stack: []int64{1, 0}}}}
+	r := laneRole{words: []indexWord{{in: behind, at: 1, lanes: map[int64]laneSet{0: 1, 1: 2}}}}
+	for id, want := range []laneSet{2, 1} {
+		if got := r.lanes(s, id, stackBase); got != want || l.loaded {
+			t.Fatal(id, got, l.loaded)
+		}
+	}
+}
