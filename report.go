@@ -425,14 +425,14 @@ func runScenario(t *testing.T, setup func(*Run), o Options) (Stats, error) {
 // diagnose replays failures on machines with source information to collect
 // events and waits. It leaves ordinary callbacks single-shot.
 func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
-	if m.Site == nil || len(f.Path) == 0 {
-		return
-	}
-	if shrink {
+	if shrink && (m.Site != nil || minimizing()) {
 		f.minimize(func(candidate []Choice) *Failure {
 			r := m.newReplay(o)
 			return &Failure{Cause: r.run(candidate), Path: r.path}
 		})
+	}
+	if m.Site == nil {
+		return
 	}
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
 	err := m.recording(f).newReplay(o).run(f.ran())

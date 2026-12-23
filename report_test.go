@@ -323,6 +323,12 @@ func TestDiagnoseTwice(t *testing.T) {
 	if len(f.Waits) != 1 || strings.Contains(f.Details, "did not reproduce") {
 		t.Fatal(f.Waits, f.Details)
 	}
+	m.Initial = 1
+	_, err = m.Explore(Options{})
+	if first, ok := errors.AsType[*Failure](err); !ok || len(first.Waits) != 1 || len(first.Path) != 0 {
+		t.Error(err)
+	}
+	m.Initial = 0
 	m.Terminal = func(int) error { return nil }
 	m.diagnose(f, Options{}, false)
 	if !strings.Contains(f.Details, "did not reproduce") {
