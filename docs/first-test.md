@@ -94,8 +94,13 @@ func (c *Counter) Add() {
 ```
 
 Run the test again. Both callers can now read zero before either
-acquires the lock a second time. The test should fail with
-`invariant failed`. Follow the [numbered steps](replay.md) to see
+acquires the lock a second time. The invariant catches the lost update.
+
+```text
+invariant failed at counter_test.go:35
+```
+
+Follow the [numbered steps](replay.md) to see
 which value each caller saved. Restore the original `Add` and run the
 whole test again without the replay flag.
 
