@@ -62,7 +62,10 @@ func (s *source) describe(file *ast.File) {
 				if !ok {
 					continue
 				}
-				onces := s.bindOnces(st)
+				var onces map[string]onceFunc
+				if s.Native == "" && s.State == "" && worlds[ts.Name.Name] {
+					onces = s.bindOnces(st)
+				}
 				for f := range st.Fields() {
 					typ := types.Unalias(f.Type()).String()
 					if primitiveType[typ] != "" || typ == "sync.Cond" || typ == "sync.Mutex" || onces[f.Name()].fn != nil {
