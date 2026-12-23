@@ -334,10 +334,7 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		case *ast.FuncLit:
 			return false
 		case *ast.RangeStmt:
-			// Only a range over an iterator calls its operand. A type
-			// parameter may stand for an iterator too.
-			switch f.info.TypeOf(n.X).Underlying().(type) {
-			case *types.Signature, *types.Interface:
+			if rangeCalls(f.info.TypeOf(n.X)) {
 				f.run(n.X, yield)
 			}
 		case *ast.GoStmt:
@@ -366,6 +363,30 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		f.unlockCalls(call.Fun, yield)
 		return false
 	})
+}
+
+// rangeCalls reports whether range can invoke its operand. One embedded
+// constraint that excludes functions is enough to rule out an iterator,
+// but every alternative in a union must do so.
+func rangeCalls(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		for e := range u.EmbeddedTypes() {
+			if !rangeCalls(e) {
+				return false
+			}
+		}
+	case *types.Union:
+		for term := range u.Terms() {
+			if rangeCalls(term.Type()) {
+				return true
+			}
+		}
+		return false
+	case *types.Array, *types.Slice, *types.Map, *types.Chan, *types.Pointer, *types.Basic:
+		return false
+	}
+	return true
 }
 
 // run passes to yield the unlock calls that x makes when something calls it,
