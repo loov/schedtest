@@ -63,8 +63,10 @@ the build tags, the race detector and the platform from the binary. The
 binary does not record `-modfile` or `-mod=mod`, so set them for plain
 `go test` with `GOFLAGS` and an absolute path, for example
 `GOFLAGS=-modfile=$PWD/ci.mod go test ./...`. The
-[schedtest command](replay.md) passes its flags on. With plain `go test`
-the interpreter does not see the files of an `-overlay`.
+[schedtest command](replay.md) passes its flags on. With plain `go test`,
+put `-overlay` in `GOFLAGS` with an absolute path to the overlay file
+and use absolute paths in its replacement map. The interpreter cannot
+see an `-overlay` passed only on the command line.
 
 Each actor waits for the scheduler to start it. The scheduler can
 switch actors at a lock attempt, a try-lock, a condition wait, a choice
