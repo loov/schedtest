@@ -483,7 +483,7 @@ func (s *image) findLaneRefs() string {
 	}
 	// The list of all contexts is not part of the program, and no step can
 	// read what another one left in a Scratch slice.
-	hidden := map[int64]bool{s.contextRoot: true}
+	hidden := map[int64]bool{s.contextRoot: true, s.contextTail: true}
 	for _, obj := range s.fixed {
 		if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage {
 			hidden[obj.base+ctxNext] = true

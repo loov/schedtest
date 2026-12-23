@@ -1034,9 +1034,12 @@ func (n *image) relinkContexts(s *image, address visitor) {
 		}
 	}
 	link := s.contextRoot
+	var tail int64
 	for _, a := range live {
+		tail = a
 		n.store(link, a)
 		link = a + ctxNext
 	}
 	n.store(link, 0)
+	n.store(s.contextTail, tail)
 }

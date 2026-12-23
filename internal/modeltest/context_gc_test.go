@@ -72,3 +72,32 @@ func TestCollectPendingContextCallback(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestContextTail(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		parent, cancel := context.WithCancel(context.Background())
+		s.Go("", func(a *schedtest.Actor) {
+			ctx, stop := context.WithCancel(parent)
+			stop()
+			if ctx.Err() != context.Canceled {
+				panic("live child")
+			}
+			child, release := context.WithCancel(parent)
+			defer release()
+			a.Step("relocate")
+			expired, finish := context.WithTimeout(child, -1)
+			defer finish()
+			other, done := context.WithCancel(context.WithValue(child, "key", "value"))
+			defer done()
+			cancel()
+			if expired.Err() != context.DeadlineExceeded || child.Err() != context.Canceled || other.Err() != context.Canceled {
+				panic("lost context")
+			}
+			after, end := context.WithCancel(other)
+			defer end()
+			if after.Err() != context.Canceled {
+				panic("missed cancellation")
+			}
+		})
+	}, schedtest.Options{})
+}

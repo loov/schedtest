@@ -31,6 +31,7 @@ type program struct {
 	boundBlocks   int
 	historyAddr   int64
 	contextRoot   int64
+	contextTail   int64 // heap word pointing to the last live context
 	closedDone    int64 // shared channel for contexts canceled before Done
 	indexed       *lanes
 	reference     bool
@@ -617,6 +618,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	s.alloc(1)
 	if a.contexts {
 		p.contextRoot = s.alloc(1)
+		p.contextTail = s.alloc(1)
 	}
 	p.holders = p.holders || p.directivesLock()
 	setup := Executor{image: s, t: new(thread), mode: inSetup}

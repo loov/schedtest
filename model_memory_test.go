@@ -5,6 +5,7 @@ import (
 	"go/types"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -710,5 +711,23 @@ func TestOnceCapture(t *testing.T) {
 				t.Fatalf("initializer still holds its slice (%d words)", v.size)
 			}
 		}
+	}
+}
+
+func BenchmarkContextRegistration(b *testing.B) {
+	for _, n := range []int{256, 1024} {
+		b.Run(strconv.Itoa(n), func(b *testing.B) {
+			for b.Loop() {
+				p := &program{tuples: map[string]int64{}, values: [][]int64{nil}}
+				s := &image{program: p, flat: []int64{}, now: 1}
+				s.alloc(1)
+				p.contextRoot = s.alloc(1)
+				p.contextTail = s.alloc(1)
+				v := Executor{image: s, mode: inSetup}
+				for range n {
+					v.newContext(backgroundContext, noDeadline, 0, 0)
+				}
+			}
+		})
 	}
 }

@@ -149,6 +149,11 @@ func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	if parent == 0 {
 		panic(libraryPanic("cannot create context from nil parent"))
 	}
+	// Contracts cannot register a cancellation source, including one
+	// whose deadline has already passed and would skip the list.
+	if v.mode == inContract {
+		panic(v.readOnly() + " changed shared state")
+	}
 	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.Store(a+ctxParent, parent)
 	v.Store(a+ctxDone, v.channel(0, nil))
@@ -163,12 +168,16 @@ func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	}
 	v.Store(a+ctxDeadlineKind, kind)
 	v.Store(a+ctxDeadline, due)
-	tail := v.contextRoot
-	for v.Load(tail) != 0 {
-		tail = v.Load(tail) + ctxNext
+	// The clock and the older contexts have not changed. Only this
+	// child can already be due or have a canceled parent.
+	if !v.cancelContext(a, 0, 0) {
+		link := v.contextRoot
+		if tail := v.Load(v.contextTail); tail != 0 {
+			link = tail + ctxNext
+		}
+		v.Store(link, a)
+		v.Store(v.contextTail, a)
 	}
-	v.Store(tail, a)
-	v.cancelContexts(0, 0)
 	return v.pack(a, a)
 }
 
@@ -195,38 +204,53 @@ func (v *Executor) cancelContexts(cancel, cause int64) {
 		return
 	}
 	link := s.contextRoot
+	var tail int64
 	for a := s.load(link); a != 0; a = s.load(link) {
-		var err, reason int64
-		if p := s.cancelSource(s.load(a + ctxParent)); p > 0 {
-			err, reason = s.load(p+ctxErr), s.load(p+ctxCause)
-		}
-		if a == cancel {
-			err, reason = canceled, cause
-		}
-		if due := s.load(a + ctxDeadline); err == 0 && s.load(a+ctxDeadlineKind) != noDeadline && due <= timeAt(s.now) {
-			err, reason = deadlineExceeded, s.load(a+ctxTimeoutCause)
-		}
-		if err != 0 {
-			if reason == 0 {
-				reason = err
-			}
-			v.startCallbacks(a)
-			v.Store(a+ctxCause, reason)
-			v.Store(a+ctxErr, err)
-			if s.load(a+ctxObserved) == 0 {
-				v.Store(a+ctxDone, s.closedDone)
-			} else {
-				v.Store(s.load(a+ctxDone)+1, 1)
-			}
+		if v.cancelContext(a, cancel, cause) {
 			// A canceled context no longer needs clock or parent
 			// notifications. Its callers can still hold it or Done.
 			v.Store(link, s.load(a+ctxNext))
 			v.Store(a+ctxNext, 0)
-			v.Store(a+ctxTimeoutCause, 0)
 		} else {
+			tail = a
 			link = a + ctxNext
 		}
 	}
+	if s.load(s.contextTail) != tail {
+		v.Store(s.contextTail, tail)
+	}
+}
+
+// cancelContext applies explicit cancellation, propagation and deadlines
+// to one context. It reports whether the context is now done.
+func (v *Executor) cancelContext(a, cancel, cause int64) bool {
+	s := v.image
+	var err, reason int64
+	if p := s.cancelSource(s.load(a + ctxParent)); p > 0 {
+		err, reason = v.Load(p+ctxErr), v.Load(p+ctxCause)
+	}
+	if a == cancel {
+		err, reason = canceled, cause
+	}
+	if due := s.load(a + ctxDeadline); err == 0 && s.load(a+ctxDeadlineKind) != noDeadline && due <= timeAt(s.now) {
+		err, reason = deadlineExceeded, s.load(a+ctxTimeoutCause)
+	}
+	if err != 0 {
+		if reason == 0 {
+			reason = err
+		}
+		v.startCallbacks(a)
+		v.Store(a+ctxCause, reason)
+		v.Store(a+ctxErr, err)
+		if s.load(a+ctxObserved) == 0 {
+			v.Store(a+ctxDone, s.closedDone)
+		} else {
+			v.Store(s.load(a+ctxDone)+1, 1)
+		}
+		v.Store(a+ctxTimeoutCause, 0)
+		return true
+	}
+	return false
 }
 
 // contextErr reads an error that cancellation sets once. Only a nil result

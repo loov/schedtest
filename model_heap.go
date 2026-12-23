@@ -693,7 +693,7 @@ func (s *image) setupRoots() []rootCell {
 	}
 	roots := []rootCell{}
 	if s.contextRoot != 0 {
-		roots = append(roots, rootCell{s.contextRoot, traceAddress, opaque})
+		roots = append(roots, rootCell{s.contextRoot, traceAddress, opaque}, rootCell{s.contextTail, traceAddress, opaque})
 	}
 	for _, obj := range s.fixed {
 		roots = s.appendRoots(roots, obj.base, obj.elem, obj.size/width(obj.elem))
