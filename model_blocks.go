@@ -54,6 +54,16 @@ func (e *Executor) Len(id int64) int64 {
 // the model can recover like the interpreter's own.
 func (e *Executor) NilDereference() { panic(nilDereference) }
 
+// CountOnPanic is deferred by generated code. A panic skips the normal
+// return of the instruction count. A recovering actor still needs to
+// charge the instructions that ran before the one that panicked.
+func (e *Executor) CountOnPanic(pc *int, first int) {
+	if cause := recover(); cause != nil {
+		e.compiledPrefix = *pc - first
+		panic(cause)
+	}
+}
+
 // registerBlock executes a straight-line run of instructions on the current
 // frame's registers.
 type registerBlock func(*Executor, *int, []int64, []int64)
@@ -72,7 +82,7 @@ func RegisterBlock(key string, fn func(*Executor, *int, []int64, []int64)) {
 func (f *function) blocks(visit func(int, string, []instruction)) {
 	for start := 0; start < len(f.fast); {
 		end := start
-		var key []byte
+		key := []byte("B2")
 		for end < len(f.fast) && end-start < 64 {
 			op := f.fast[end]
 			if op.kind < address || op.kind >= nativeBlock {
@@ -114,7 +124,7 @@ func inRegion(op instruction) bool {
 // moves. It reports false when f has no branch to compile, which leaves
 // it to straight-line blocks.
 func (f *function) regionKey() (string, bool) {
-	key := []byte("R")
+	key := []byte("R2")
 	branches, ops := 0, 0
 	for _, op := range f.fast {
 		if !inRegion(op) {

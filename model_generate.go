@@ -90,6 +90,7 @@ func GenerateBlocksContext(ctx context.Context, dir string, paths []string, buil
 	b.WriteString("\n// init registers compiled instruction blocks for the scenarios in this package.\nfunc init(){\n")
 	for _, key := range slices.Sorted(maps.Keys(blocks)) {
 		fmt.Fprintf(&b, "%sRegisterBlock(%q,func(e *%sExecutor,pc *int,r,k []int64){\n", prefix, key, prefix)
+		b.WriteString("defer e.CountOnPanic(pc,*pc)\n")
 		for _, op := range blocks[key] {
 			writeOp(&b, op)
 		}
@@ -129,6 +130,8 @@ func writeOp(b *bytes.Buffer, op instruction) {
 // scheduling point still reaches the instruction limit.
 func writeRegion(b *bytes.Buffer, prefix string, f *function) {
 	fmt.Fprintf(b, "func(e *%sExecutor,pc *int,r,k []int64,budget int)(n int){\n", prefix)
+	// n counts the current instruction on entry to each label.
+	b.WriteString("defer e.CountOnPanic(&n,1)\n")
 	// Registers live in Go locals inside the region. Every exit stores
 	// the ones the region writes. A runtime panic skips the store. The
 	// frame can still run its deferred calls and return through its Recover

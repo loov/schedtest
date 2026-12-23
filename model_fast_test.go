@@ -2,6 +2,8 @@ package schedtest
 
 import (
 	"go/token"
+	"slices"
+	"strings"
 	"testing"
 )
 
@@ -117,6 +119,103 @@ func TestBlockAfterFieldLoad(t *testing.T) {
 		}
 		if _, err := m.Explore(Options{}); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// TestInstructionBudget puts a nil pointer access just inside and just
+// outside the available instruction budget. The first field read takes
+// two instructions even when the interpreter fuses them.
+func TestInstructionBudget(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		good := new(wide)
+		s.Go("", func(a *Actor) {
+			var bad *wide
+			if good.F00+bad.F01 != 0 {
+				a.Step("never")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"fast", "reference", "region", "block"} {
+		for left := 0; left <= 4; left++ {
+			s := m.model.view(m.Initial).fork(0)
+			v := Executor{image: s, t: &s.actors[0]}
+			f := v.t.top()
+			fn := *f.function
+			f.function = &fn
+			if f.fast[1].kind != fieldLoad || f.fast[3].kind != fieldLoad {
+				t.Fatalf("expected two field loads, got %v", f.fast)
+			}
+			block := interpretBlock(f.fast[:6])
+			f.fast = slices.Clone(f.fast)
+			switch mode {
+			case "region":
+				f.region = func(e *Executor, pc *int, r, k []int64, budget int) int {
+					block(e, pc, r, k)
+					return 6
+				}
+				f.fast[0] = instruction{kind: nativeRegion}
+			case "block":
+				f.native = []registerBlock{block}
+				f.fast[0] = instruction{kind: nativeBlock, x: 6}
+			}
+			v.reference = mode == "reference"
+			v.runFrames(instructionLimit - left)
+			v.reference = false
+			if left < 4 {
+				if !v.limited || f.pc != left {
+					t.Errorf("%s left %d: pc %d, want instruction limit: %s", mode, left, f.pc, v.failure)
+				}
+			} else if v.limited || !strings.Contains(v.failure, string(nilDereference)) {
+				t.Errorf("%s left %d: want nil panic, got %q", mode, left, v.failure)
+			}
+		}
+	}
+}
+
+func TestBranchBudget(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		x := 1
+		s.Go("", func(a *Actor) {
+			if x == 0 {
+				a.Step("never")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.model.view(m.Initial).fork(0)
+	v := Executor{image: s, t: &s.actors[0]}
+	f := v.t.top()
+	branch := slices.IndexFunc(f.fast, func(op instruction) bool { return op.branch })
+	if branch < 0 {
+		t.Fatal("missing fused branch")
+	}
+	v.runFrames(instructionLimit - branch - 1)
+	if !v.limited || f.pc != branch+1 {
+		t.Errorf("branch at %d crossed the limit, pc %d: %s", branch+1, f.pc, v.failure)
+	}
+}
+
+func TestCompiledPanicCount(t *testing.T) {
+	var v Executor
+	for _, tt := range []struct{ first, current int }{{12, 15}, {1, 4}} {
+		v.compiledPrefix = 0
+		func() {
+			defer func() {
+				if p := recover(); p != nilDereference {
+					t.Errorf("panic = %v", p)
+				}
+			}()
+			defer v.CountOnPanic(&tt.current, tt.first)
+			v.NilDereference()
+		}()
+		if v.compiledPrefix != 3 {
+			t.Errorf("completed %d instructions before panic, want 3", v.compiledPrefix)
 		}
 	}
 }
