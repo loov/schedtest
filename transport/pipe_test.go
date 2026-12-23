@@ -301,3 +301,36 @@ func TestExpiredRendezvous(t *testing.T) {
 		t.Fatal(n, err)
 	}
 }
+
+// Empty calls check the direction's state without queuing behind a
+// nonempty call that needs the peer to make progress.
+func TestEmptyWhileBlocked(t *testing.T) {
+	for _, capacity := range []int{0, 1} {
+		synctest.Test(t, func(t *testing.T) {
+			a, b := Pipe(capacity)
+			defer b.Close()
+			go a.Read(make([]byte, 1))
+			go a.Write([]byte("ab"))
+			synctest.Wait()
+			if n, err := a.Read(nil); n != 0 || err != nil {
+				t.Fatal(n, err)
+			}
+			if n, err := a.Write([]byte{}); n != 0 || err != nil {
+				t.Fatal(n, err)
+			}
+			bufs := net.Buffers{nil}
+			if n, err := a.WriteBuffers(&bufs); n != 0 || err != nil || len(bufs) != 0 {
+				t.Fatal(n, err, bufs)
+			}
+			if err := a.SetDeadline(time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := a.Read(nil); err != os.ErrDeadlineExceeded {
+				t.Fatal(err)
+			}
+			if _, err := a.Write(nil); err != os.ErrDeadlineExceeded {
+				t.Fatal(err)
+			}
+		})
+	}
+}
