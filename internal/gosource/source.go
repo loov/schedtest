@@ -96,24 +96,41 @@ func replacements(path string) (map[string]string, error) {
 		if err := json.Unmarshal(data, &overlay); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
+		for from, to := range overlay.Replace {
+			if !filepath.IsAbs(from) || to != "" && !filepath.IsAbs(to) {
+				return nil, fmt.Errorf("%s: overlay replacement %q -> %q must use absolute paths", path, from, to)
+			}
+		}
 		return overlay.Replace, nil
 	}))
 	return load.(func() (map[string]string, error))()
 }
 
-// ReadFile reads a source file as the go command sees it, through the
-// -overlay flag, which can come from GOFLAGS.
-func (b Build) ReadFile(name string) ([]byte, error) {
+// overlay returns the active replacement map. Relative entries change
+// meaning when go list runs in another directory.
+func overlay(flags []string) (map[string]string, error) {
 	var path string
-	for _, flag := range b.flags() {
+	for _, flag := range flags {
 		if value, ok := strings.CutPrefix(flag, "-overlay="); ok {
 			path = value
 		}
 	}
 	if path == "" {
-		return os.ReadFile(name)
+		return nil, nil
 	}
-	replace, err := replacements(path)
+	return replacements(path)
+}
+
+// CheckOverlay verifies the replacement paths before starting go test.
+func (b Build) CheckOverlay() error {
+	_, err := overlay(b.flags())
+	return err
+}
+
+// ReadFile reads a source file as the go command sees it, through the
+// -overlay flag, which can come from GOFLAGS.
+func (b Build) ReadFile(name string) ([]byte, error) {
+	replace, err := overlay(b.flags())
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +333,11 @@ func (b Build) Sizes(dir string) (types.Sizes, error) {
 // goList runs go list with the context and flags of b. Every go list call
 // goes through here.
 func (b Build) goList(dir string, args ...string) ([]byte, error) {
-	return b.goCommand(dir, slices.Concat([]string{"list"}, b.flags(), args)...)
+	flags := b.flags()
+	if _, err := overlay(flags); err != nil {
+		return nil, err
+	}
+	return b.goCommand(dir, slices.Concat([]string{"list"}, flags, args)...)
 }
 
 // goCommand returns the output of a go command, or an error with what it

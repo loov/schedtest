@@ -297,3 +297,31 @@ func TestLinkerVars(t *testing.T) {
 		}
 	}
 }
+
+func TestOverlayEntries(t *testing.T) {
+	dir := writeModule(t, map[string]string{"go.mod": "module m\n\ngo 1.26\n", "sub/x.go": "package sub\n", "new": "package sub\n"})
+	src := filepath.Join(dir, "sub", "x.go")
+	for i, replace := range []map[string]string{{"sub/x.go": filepath.Join(dir, "new")}, {src: "new"}, {src: ""}} {
+		data, err := json.Marshal(map[string]any{"Replace": replace})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, fmt.Sprintf("overlay%d.json", i))
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		build := Build{Flags: []string{"-overlay=" + path}}
+		if i == 2 {
+			if _, err := replacements(path); err != nil {
+				t.Error(err)
+			}
+			continue
+		}
+		if _, err := build.ReadFile(src); err == nil || !strings.Contains(err.Error(), "absolute") {
+			t.Error(i, err)
+		}
+		if _, err := build.List(filepath.Dir(src)); err == nil || !strings.Contains(err.Error(), "absolute") {
+			t.Error(i, err)
+		}
+	}
+}
