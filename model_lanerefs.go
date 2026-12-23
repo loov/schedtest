@@ -73,6 +73,7 @@ type laneRefs struct {
 	// renamings, partners and partnerAt belong to laneChecker. See
 	// findPartners.
 	renamings map[string]*renaming
+	swap      []int        // large Groups share one order across swaps
 	swaps     []*renaming  // large Groups, indexed by the partner of the first actor
 	touched   []bool       // page scratch shared by all orders
 	partners  [][]laneWord // by lane

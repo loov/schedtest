@@ -67,7 +67,6 @@ type laneChecker struct {
 	// for the next step.
 	orders [][]int
 	count  int
-	swap   []int // large Groups share one order across swaps
 	turn   int
 	// sorted holds a hash of the state with sorted lanes by key.
 	sorted map[string]uint64
@@ -90,9 +89,9 @@ func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneC
 		// Trading with the first actor generates all other orders. A
 		// Group has no lane data and owns its checker for one search.
 		k.count = l.n - 1
-		k.swap = make([]int, l.n)
-		for i := range k.swap {
-			k.swap[i] = i
+		l.swap = make([]int, l.n)
+		for i := range l.swap {
+			l.swap[i] = i
 		}
 		l.swaps = make([]*renaming, l.n)
 		return k
@@ -136,10 +135,10 @@ func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneC
 
 // order returns the order to use until the next call.
 func (k *laneChecker) order(turn int) []int {
-	if k.swap == nil {
+	if k.l.swap == nil {
 		return k.orders[turn%k.count]
 	}
-	to := k.swap
+	to := k.l.swap
 	to[to[0]] = to[0] // undo the previous swap
 	j := 1 + turn%k.count
 	to[0], to[j] = j, 0
@@ -514,7 +513,7 @@ func (s *image) renamed(n *image, l *lanes, to []int) (*image, bool) {
 		// from the same slice, which stays put through a whole check.
 		i := to[0]
 		if l.swaps[i] == nil {
-			l.swaps[i] = l.newRenaming(to)
+			l.swaps[i] = l.newRenaming(l.swap)
 		}
 		return l.swaps[i].apply(s, n)
 	}

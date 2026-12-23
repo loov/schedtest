@@ -746,9 +746,11 @@ func TestLaneOrderKey(t *testing.T) {
 	}}
 	k := newLaneChecker(p, l, false, time.Time{})
 	s := &image{program: p, actors: make([]thread, 64)}
-	to := k.orders[0]
 	n := testing.AllocsPerRun(10, func() {
-		if _, ok := s.renamed(&k.images[0], l, to); !ok {
+		// checkKey sorts into local scratch on each visit.
+		var to [64]int
+		copy(to[:], k.orders[0])
+		if _, ok := s.renamed(&k.images[0], l, to[:]); !ok {
 			t.Fatal("rename failed")
 		}
 	})
