@@ -5,12 +5,13 @@ import (
 	"crypto/rand"
 	"encoding/gob"
 	"fmt"
+	"strconv"
 	"sync/atomic"
 )
 
 // checkpointVersion changes when saved data or the order of choices does. A
 // resumed search has to continue in the order it started with.
-const checkpointVersion = 3
+const checkpointVersion = 4
 
 // Interpreted machine numbers start over in each process.
 var checkpointProcess = rand.Text()
@@ -208,7 +209,7 @@ func (x *traversal[S]) budget(cp *Checkpoint, storageStop *bool) (err error) {
 // changing the saved choice.
 func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 	if choice.Actor >= 0 && c.machine.Site != nil {
-		choice.Label += "\x00" + c.machine.Site(state, choice.Actor)
+		choice.Label = strconv.Itoa(len(choice.Label)) + ":" + choice.Label + c.machine.Site(state, choice.Actor)
 	}
 	return choice
 }

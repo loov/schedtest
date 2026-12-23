@@ -359,3 +359,11 @@ func TestSeedSingleChoice(t *testing.T) {
 		t.Errorf("allocated %.0f times with only one choice", n)
 	}
 }
+
+func TestCoverageKeySeparator(t *testing.T) {
+	m := Machine[string]{Site: func(s string, _ int) string { return s }}
+	c := campaign[string]{traversal: &traversal[string]{machine: m}}
+	if c.coverageKey("c", Choice{Label: "a\x00b"}) == c.coverageKey("b\x00c", Choice{Label: "a"}) {
+		t.Fatal("merged distinct label and site pairs")
+	}
+}

@@ -225,7 +225,7 @@ func TestCheckpointVersion(t *testing.T) {
 		} else {
 			want = append(want, "@1ns,0,1", "@1ns,0,1.1", "@1ns,1,0.1", "@1ns,1,0")
 		}
-		if checkpointVersion != 3 || !slices.Equal(paths, want) {
+		if checkpointVersion != 4 || !slices.Equal(paths, want) {
 			t.Errorf("version %d, coverage %v, order %q", checkpointVersion, coverage, paths)
 		}
 	}
