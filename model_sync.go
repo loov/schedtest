@@ -262,7 +262,7 @@ func (v *Executor) tryRWMutex(addr int64, write, take bool) bool {
 
 func (v *Executor) unlockWrite(addr int64) {
 	if v.Load(addr) != -1 {
-		panic("sync: Unlock of unlocked RWMutex")
+		panic(fatalUnlock("sync: Unlock of unlocked RWMutex"))
 	}
 	v.Store(addr, 0)
 	v.drop(addr)
@@ -271,7 +271,7 @@ func (v *Executor) unlockWrite(addr int64) {
 func (v *Executor) unlockRead(addr int64) {
 	n := v.Load(addr)
 	if n <= 0 {
-		panic("sync: RUnlock of unlocked RWMutex")
+		panic(fatalUnlock("sync: RUnlock of unlocked RWMutex"))
 	}
 	v.Store(addr, n-1)
 	v.drop(-addr)

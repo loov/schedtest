@@ -18,18 +18,15 @@ import (
 // function can recover, so it fits only an error that is fatal in Go or
 // a scenario that breaks a rule of schedtest.
 var faults = map[string]string{
-	"sync: unlock of unlocked mutex":                             "fatal in Go",
-	"sync: Unlock of unlocked RWMutex":                           "fatal in Go",
-	"sync: RUnlock of unlocked RWMutex":                          "fatal in Go",
-	"go of nil func value":                                       "fatal in Go",
-	"mutex already locked":                                       "deadlock in setup",
-	"blocked ":                                                   "deadlock in setup",
-	"blocked channel operation in setup":                         "deadlock in setup",
+	"go of nil func value":               "fatal in Go",
+	"mutex already locked":               "deadlock in setup",
+	"blocked ":                           "deadlock in setup",
+	"blocked channel operation in setup": "deadlock in setup",
 	"unsafe.Slice length %d runs past the end of the allocation": "undefined in Go",
-	"after setup: ":                                              "a type invariant fails before the first step",
-	"write to global receiver":                                   "the model shares the value between runs",
-	"read of Scratch word %d before overwrite":                   "breaks the Scratch declaration",
-	"reference mismatch after setup: ":                           "the two runners disagree",
+	"after setup: ":                            "a type invariant fails before the first step",
+	"write to global receiver":                 "the model shares the value between runs",
+	"read of Scratch word %d before overwrite": "breaks the Scratch declaration",
+	"reference mismatch after setup: ":         "the two runners disagree",
 }
 
 // setupFiles only panic while compiling a scenario, during its setup or
@@ -44,10 +41,10 @@ var setupFiles = map[string]bool{
 // panics with has one of the types recoverFailure tells apart, or is
 // listed in faults. A new one needs a decision: runtimeError or
 // libraryPanic when Go lets a deferred function recover it, limitation
-// when the model falls short, misuse for invalid API calls, and
-// an entry in faults otherwise. A plain
-// panic that describes a gap in the model would come back as a Fault,
-// which blames the scenario.
+// when the model falls short, misuse for invalid API calls, fatalUnlock
+// for an unlock that would kill native replay, and an entry in faults
+// otherwise. A plain panic that describes a gap in the model would come
+// back as a Fault, which blames the scenario.
 func TestPanicClassification(t *testing.T) {
 	files, err := filepath.Glob("model*.go")
 	if err != nil {
@@ -70,7 +67,7 @@ func TestPanicClassification(t *testing.T) {
 				return true
 			}
 			if wrap, ok := call.Args[0].(*ast.CallExpr); ok {
-				for _, kind := range []string{"limitation", "runtimeError", "libraryPanic", "contractViolation", "misuse"} {
+				for _, kind := range []string{"limitation", "runtimeError", "libraryPanic", "contractViolation", "misuse", "fatalUnlock"} {
 					if isIdent(wrap.Fun, kind) {
 						return true
 					}

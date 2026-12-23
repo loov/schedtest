@@ -95,6 +95,9 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if !sameOutcome(f.Cause, result.Reference) {
 			return result, fmt.Errorf("schedtest: full-copy replay disagrees with model: %v", result.Reference)
 		}
+		if reason, ok := payload.(fatalUnlock); ok {
+			return result, fmt.Errorf("schedtest: native projection would cause a fatal error: %s", reason)
+		}
 		if typed, ok := payload.(typedPanic); ok && !projectable(typed.typ, false) {
 			return result, fmt.Errorf("schedtest: native projection cannot compare panic payload of type %s", typed.typ)
 		}
@@ -166,6 +169,10 @@ func sameOutcome(want, got error) bool {
 	}
 	return failureSignature(want) == failureSignature(got)
 }
+
+// A fatalUnlock is a matchable model fault, but Go would terminate the
+// process before a native actor could report it.
+type fatalUnlock string
 
 // An error panic and a string panic can print alike.
 type errorPayload string

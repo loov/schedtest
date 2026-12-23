@@ -324,3 +324,5 @@ locks, atomics and channels between steps. A different outcome can
 come from scheduling or a replacement. Replay rejects clock-driven
 scenarios, dynamic goroutines, automatic memory steps, deadlocks,
 failures from `Stutter` and paths with no visible native step.
+Replay also stops if the full-copy run encounters an invalid mutex
+unlock. In Go that operation would terminate the test process.

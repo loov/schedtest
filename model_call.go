@@ -269,7 +269,7 @@ func notNil(addr int64) int64 {
 // unlock releases the mutex and fails the actor if it was already unlocked.
 func (v *Executor) unlock(addr int64) {
 	if v.Load(addr) == 0 {
-		panic("sync: unlock of unlocked mutex")
+		panic(fatalUnlock("sync: unlock of unlocked mutex"))
 	}
 	v.note("unlock", addr)
 	v.Store(addr, 0)

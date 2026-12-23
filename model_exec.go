@@ -524,6 +524,11 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		return
 	}
 	switch e := e.(type) {
+	case fatalUnlock:
+		if v.projectedPanic != nil {
+			*v.projectedPanic = e
+		}
+		v.failure = site + ": " + string(e)
 	case misuse:
 		v.failure, v.misused = site+": "+string(e), true
 	case contractViolation:
