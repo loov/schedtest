@@ -151,8 +151,7 @@ func (c *Rewriter) guardedFields() fieldWrites {
 			case *ast.CallExpr:
 				id, _ := ast.Unparen(n.Fun).(*ast.Ident)
 				if b, ok := c.info.Uses[id].(*types.Builtin); ok {
-					switch b.Name() {
-					case "copy", "clear", "delete":
+					if c.sliceStore(n) || b == types.Universe.Lookup("clear") || b == types.Universe.Lookup("delete") {
 						mark(n.Args[0])
 					}
 				}
