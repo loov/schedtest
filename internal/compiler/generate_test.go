@@ -96,3 +96,20 @@ func TestRepeatedFields(t *testing.T) {
 		t.Fatalf("visited the same leaf %d times", leaf.visits)
 	}
 }
+
+func TestControlledWorldNames(t *testing.T) {
+	_, err := compile("actors.go", []byte(`package demo
+import ("sync";"github.com/loov/schedtest")
+type Box struct{m,n sync.Mutex;c sync.Cond}
+type box struct{m,n sync.Mutex;c sync.Cond}
+func(w *Box)bind(){w.c.L=&w.m}
+func(w *box)bind(){w.c.L=&w.n}
+//schedtest:actor
+func Foo(a *schedtest.Actor,w *Box){w.m.Lock();w.c.Signal();w.m.Unlock()}
+//schedtest:actor
+func Bar(a *schedtest.Actor,w *box){w.n.Lock();w.c.Signal();w.n.Unlock()}
+`))
+	if err == nil || !strings.Contains(err.Error(), "boxControlled") {
+		t.Fatal(err)
+	}
+}

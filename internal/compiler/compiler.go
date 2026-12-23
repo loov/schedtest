@@ -339,7 +339,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	worlds := s.encoders(&b, file)
 	if o.State != "" {
 		for _, name := range s.states {
-			if !worlds[name] {
+			if worlds[name] == nil {
 				return nil, fmt.Errorf("unknown state type %q", name)
 			}
 		}
@@ -371,9 +371,11 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 		}
 		frames[p.name] = fn
 		actors[name] = p
-		if !worlds[p.worldType()] {
+		if prev := worlds[p.worldType()]; prev == nil {
 			p.writeWorld(&b)
-			worlds[p.worldType()] = true
+			worlds[p.worldType()] = p.worldObj
+		} else if prev != p.worldObj {
+			s.fail(fn.Name, "worlds "+prev.Name()+" and "+p.world+" both generate "+p.worldType()+"; rename one")
 		}
 		p.writeFrame(&b)
 		return p

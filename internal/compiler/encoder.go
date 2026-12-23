@@ -30,8 +30,8 @@ func encoderHeader(b *bytes.Buffer, name string) {
 }
 
 // encoders emits encoders for selected state structs and returns their names.
-func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
-	done := map[string]bool{}
+func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]*types.TypeName {
+	done := map[string]*types.TypeName{}
 	for _, d := range file.Decls {
 		decl, ok := d.(*ast.GenDecl)
 		if !ok || decl.Tok != token.TYPE {
@@ -55,7 +55,7 @@ func (s *source) encoders(b *bytes.Buffer, file *ast.File) map[string]bool {
 			if _, ok := obj.Type().Underlying().(*types.Struct); !ok || obj.IsAlias() || ts.TypeParams != nil {
 				s.fail(ts, "expected a named, non-generic state struct")
 			}
-			done[obj.Name()] = true
+			done[obj.Name()] = obj
 			encoderHeader(b, obj.Name())
 			prefix := ""
 			if len(s.states) > 1 {
