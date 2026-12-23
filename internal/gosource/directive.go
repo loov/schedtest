@@ -74,7 +74,9 @@ func CheckDirectives(fs *token.FileSet, file *ast.File) error {
 					if at == 0 && text == line || directives[name] && (applies(file, c, name, args) || applies(file, c, name, all)) {
 						pos := c.Pos()
 						if at > 0 {
-							pos += token.Pos(len("/*") + at + len(line) - len(text))
+							// The scanner strips carriage returns from c.Text.
+							start := fs.PositionFor(pos, false).Line + strings.Count(rest[:at], "\n")
+							pos = fs.File(pos).LineStart(start) + token.Pos(len(line)-len(text))
 						}
 						return fmt.Errorf("%s: write //schedtest:%s as a line comment", fs.Position(pos), name)
 					}

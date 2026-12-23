@@ -123,13 +123,16 @@ func TestDirectiveProse(t *testing.T) {
 // TestDirectivePosition checks that an error in a block comment names the
 // line of the directive.
 func TestDirectivePosition(t *testing.T) {
-	fs := token.NewFileSet()
-	file, err := parser.ParseFile(fs, "a.go", "package a\n\n/*\nf runs once.\n\n\tschedtest:actor\n*/\nfunc f() {}\n", parser.ParseComments)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err, want := CheckDirectives(fs, file), "a.go:6:2: write //schedtest:actor as a line comment"; err == nil || err.Error() != want {
-		t.Errorf("got %v, want %s", err, want)
+	const src = "package a\n\n/*\nf runs once.\n\n\tschedtest:actor\n*/\nfunc f() {}\n"
+	for _, sep := range []string{"\n", "\r\n"} {
+		fs := token.NewFileSet()
+		file, err := parser.ParseFile(fs, "a.go", strings.ReplaceAll(src, "\n", sep), parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err, want := CheckDirectives(fs, file), "a.go:6:2: write //schedtest:actor as a line comment"; err == nil || err.Error() != want {
+			t.Errorf("%q: got %v, want %s", sep, err, want)
+		}
 	}
 }
 
