@@ -226,16 +226,22 @@ func TestOldestGo(t *testing.T) {
 // TestNameTags compares file names with the rules of go/build.
 func TestNameTags(t *testing.T) {
 	for name, want := range map[string][]string{
-		"queue.go":                  nil,
-		"linux.go":                  nil,
-		"linux_test.go":             nil,
-		"queue_test.go":             nil,
-		"queue_unix.go":             nil,
-		"queue_linux.go":            {"linux"},
-		"queue_arm64_test.go":       {"arm64"},
-		"queue_linux_arm64_test.go": {"linux", "arm64"},
-		"linux_amd64.go":            {"amd64"},
-		"queue_sched_test.go":       nil,
+		"queue.go":                   nil,
+		"linux.go":                   nil,
+		"linux_test.go":              nil,
+		"queue_test.go":              nil,
+		"queue_unix.go":              nil,
+		"queue_linux.go":             {"linux"},
+		"queue_arm64_test.go":        {"arm64"},
+		"queue_linux_arm64_test.go":  {"linux", "arm64"},
+		"queue_arm64_linux.go":       {"linux"},
+		"queue_linux_darwin_test.go": {"darwin"},
+		"queue_arm_arm64.go":         {"arm64"},
+		"queue_linux_linux.go":       {"linux"},
+		"queue_linux_test_test.go":   nil,
+		"queue_linux_debug.go":       nil,
+		"linux_amd64.go":             {"amd64"},
+		"queue_sched_test.go":        nil,
 	} {
 		if got := nameTags(name); !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", name, got, want)

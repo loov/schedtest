@@ -319,22 +319,25 @@ func fileConstraint(name string, file *ast.File) ([]constraint.Expr, error) {
 // implies. The go/build package knows the names but does not export them,
 // so ask it whether a file with that suffix belongs to a made-up platform.
 func nameTags(base string) []string {
-	matches := func(suffix, goos, goarch string) bool {
-		ctx := build.Context{GOOS: goos, GOARCH: goarch, Compiler: "gc", OpenFile: func(string) (io.ReadCloser, error) {
-			return io.NopCloser(strings.NewReader("package p\n")), nil
-		}}
-		ok, err := ctx.MatchFile("", "x_"+suffix+".go")
-		return err == nil && ok
-	}
-	isOS := func(tag string) bool { return !matches(tag, "none", "none") && matches(tag, tag, "none") }
-	isArch := func(tag string) bool { return !matches(tag, "none", "none") && matches(tag, "none", tag) }
 	base, _, _ = strings.Cut(base, ".")
-	parts := strings.Split(strings.TrimSuffix(base, "_test"), "_")[1:]
-	switch n := len(parts); {
-	case n >= 2 && isOS(parts[n-2]) && isArch(parts[n-1]):
-		return parts[n-2:]
-	case n >= 1 && (isOS(parts[n-1]) || isArch(parts[n-1])):
-		return parts[n-1:]
+	_, suffix, ok := strings.Cut(base, "_")
+	if !ok {
+		return nil
 	}
-	return nil
+	name := "x_" + suffix + ".go"
+	ctx := build.Context{GOOS: "none", GOARCH: "none", Compiler: "gc", OpenFile: func(string) (io.ReadCloser, error) {
+		return io.NopCloser(strings.NewReader("package p\n")), nil
+	}}
+	if ok, _ := ctx.MatchFile("", name); ok {
+		return nil
+	}
+	// Both GOOS and GOARCH are tags. Only a real OS_arch suffix
+	// needs a second tag to make the file match.
+	parts := strings.Split(strings.TrimSuffix(suffix, "_test"), "_")
+	n := len(parts)
+	ctx.BuildTags = parts[n-1:]
+	if ok, _ := ctx.MatchFile("", name); !ok && n >= 2 {
+		return parts[n-2:]
+	}
+	return parts[n-1:]
 }
