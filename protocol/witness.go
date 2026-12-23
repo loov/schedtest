@@ -66,7 +66,7 @@ func (m Model[S]) witness(path []Step, name string, repair bool) bool {
 	for depth := 0; ; depth++ {
 		if m.Check != nil {
 			if got := m.Check(s); got != "" {
-				return depth == len(path) && got == name
+				return depth == len(path) && got == name && !m.reserved(got)
 			}
 		}
 		for i, p := range m.Progress {
