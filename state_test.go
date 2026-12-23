@@ -184,13 +184,14 @@ func TestStateRejectsBadAdd(t *testing.T) {
 		{"uintptr", func(s *State) { s.Add("p", struct{ addr uintptr }{}) }, "p.addr (uintptr)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			defer func() {
-				if got := fmt.Sprint(recover()); !strings.Contains(got, tc.want) {
-					t.Fatalf("got %q, want %q", got, tc.want)
-				}
-			}()
-			r := Run{State: tc.add}
-			r.hash()
+			_, err := search(t, func(r *Run) {
+				r.State = tc.add
+				r.Go(func(a *Actor) { a.Step("step") })
+			}, Options{})
+			f, ok := find[*Failure](err)
+			if !ok || !strings.Contains(err.Error(), tc.want) || f.Matches(err) {
+				t.Fatalf("want misuse containing %q, got %v", tc.want, err)
+			}
 		})
 	}
 	// Valid paths into nested slices and the value itself still work.
