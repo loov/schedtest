@@ -764,7 +764,13 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			if x.step != nil && !known {
 				for e := pending; e != 0; e &= e - 1 {
 					i := bits.TrailingZeros64(e)
-					x.sleepAccess[depth+1][i] = x.sleepAccess[depth][i]
+					// Commuting in this state need not preserve the
+					// sleeper's accesses. Probe it again in the child.
+					if probe&(1<<i) != 0 {
+						x.sleepAccess[depth+1][i] = Access{Probe: true}
+					} else {
+						x.sleepAccess[depth+1][i] = x.sleepAccess[depth][i]
+					}
 				}
 			}
 			if known {
