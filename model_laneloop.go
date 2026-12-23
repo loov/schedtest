@@ -48,7 +48,6 @@ func (c *laneScan) code(fn *ssa.Function) *laneCode {
 		}
 	}
 	for _, header := range fn.Blocks {
-		body := map[*ssa.BasicBlock]bool{header: true}
 		var work []*ssa.BasicBlock
 		for _, from := range header.Preds {
 			if header.Dominates(from) {
@@ -58,6 +57,7 @@ func (c *laneScan) code(fn *ssa.Function) *laneCode {
 		if len(work) == 0 {
 			continue
 		}
+		body := map[*ssa.BasicBlock]bool{header: true}
 		for len(work) > 0 {
 			at := work[len(work)-1]
 			if work = work[:len(work)-1]; !body[at] {
@@ -78,13 +78,19 @@ func (s *laneCode) after(at *ssa.BasicBlock) map[*ssa.BasicBlock]bool {
 	}
 	s.always[at] = nil
 	var all map[*ssa.BasicBlock]bool
-	for i, to := range slices.DeleteFunc(slices.Clone(at.Succs), func(to *ssa.BasicBlock) bool { return s.dies[to] }) {
+	first := true
+	for _, to := range at.Succs {
+		if s.dies[to] {
+			continue
+		}
 		var next map[*ssa.BasicBlock]bool
 		if !to.Dominates(at) {
 			next = s.after(to)
 		}
-		if i == 0 {
+		if first {
 			all = maps.Clone(next)
+			first = false // a back edge counts, even when next is nil
+			continue
 		}
 		maps.DeleteFunc(all, func(b *ssa.BasicBlock, _ bool) bool { return !next[b] })
 	}
