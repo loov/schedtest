@@ -116,6 +116,7 @@ func minimizing() bool {
 // compare messages. value holds the panic value if it is an error. misuse
 // marks a panic with a misuse value.
 type panicFailure struct {
+	payload        any // original value for native projection
 	message, stack string
 	value          error
 	misuse         bool

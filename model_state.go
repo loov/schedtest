@@ -17,6 +17,7 @@ import (
 // program holds compiled functions and intern tables shared by every image in
 // one search.
 type program struct {
+	projectedPanic *any // only on the private replay used by ReplayNative
 	// asymmetric tells why a search dropped the symmetry reduction, so that
 	// later ones do not start with it.
 	asymmetric string

@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -78,5 +79,60 @@ func TestNativeCaseConfig(t *testing.T) {
 	_, failure = m.Explore(schedtest.Options{})
 	if _, err := m.ReplayNative(t, failure); err == nil || !strings.Contains(err.Error(), "overlay") {
 		t.Error(err)
+	}
+}
+func nativeBoom()    { panic("boom") }
+func differentBoom() { panic("different: panic: boom") }
+
+func TestNativeCasePanic(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		cfg := schedtest.ModelConfig{}
+		if replace {
+			cfg.Replace = map[string]string{"modeltest.nativeBoom": "differentBoom"}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, replace, func(s *schedtest.Scenario, replace bool) {
+			s.Go("actor", func(*schedtest.Actor) {
+				if replace {
+					nativeBoom()
+				}
+				z := 0
+				_ = 1 / z
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		replay, err := m.ReplayNative(t, failure)
+		if err != nil || replay.Reproduced == replace {
+			t.Error(replace, failure, replay.Native, err)
+		}
+	}
+}
+
+func TestNativeDeferredPanic(t *testing.T) {
+	for i := range 3 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			s.Go("actor", func(*schedtest.Actor) {
+				defer func() { _ = i }()
+				switch i {
+				case 0:
+					panic("boom")
+				case 1:
+					z := 0
+					_ = 1 / z
+				default:
+					panic(errors.New("boom"))
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		result, err := m.ReplayNative(t, failure)
+		if err != nil || !result.Reproduced {
+			t.Error(i, err, failure)
+		}
 	}
 }

@@ -488,6 +488,13 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			v.limit(site + ": " + formatPanic)
 			return
 		}
+		if v.projectedPanic != nil {
+			if _, ok := e.(libraryPanic); ok {
+				*v.projectedPanic = msg
+			} else {
+				*v.projectedPanic = runtimeError(msg)
+			}
+		}
 		v.failure = site + ": " + msg
 		return
 	}
@@ -753,6 +760,13 @@ func (v *Executor) stepSSA(f *frame) bool {
 			if v.formatting() {
 				panic(limitation(formatPanic))
 			}
+			if v.projectedPanic != nil {
+				if x, ok := i.X.(*ssa.MakeInterface); ok {
+					*v.projectedPanic = v.formatArg(x.X.Type(), v.eval(x.X))
+				} else {
+					v.projectPanic(v.eval(i.X))
+				}
+			}
 			panic(text)
 		}
 		f.unwind, f.panicValue, f.panicText = panicking, v.eval(i.X), v.str(v.t.site()+": "+text)
@@ -858,6 +872,7 @@ func (v *Executor) unwind(f *frame) bool {
 		return false
 	case panicking, exitPanicking:
 		if len(v.t.frames) == 1 {
+			v.projectPanic(f.panicValue)
 			v.failure = v.text[f.panicText]
 			return true
 		}
@@ -874,6 +889,7 @@ func (v *Executor) unwind(f *frame) bool {
 	}
 	if v.mode == inContract && len(v.t.frames)-1 <= v.contractDepth {
 		// The program must not recover a panic of the contract.
+		v.projectPanic(f.panicValue)
 		v.failure = v.text[f.panicText]
 		return true
 	}

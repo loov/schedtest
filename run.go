@@ -393,7 +393,8 @@ func catchPanic(err *error) {
 		}
 		_, misused := v.(misuse)
 		value, _ := v.(error)
-		*err = &panicFailure{message: "panic: " + valueText(v), stack: string(debug.Stack()), value: sound(value), misuse: misused}
+		text := valueText(v)
+		*err = &panicFailure{payload: nativePayload(v, text), message: "panic: " + text, stack: string(debug.Stack()), value: sound(value), misuse: misused}
 	}
 }
 
