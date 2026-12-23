@@ -331,16 +331,20 @@ func init() {
 			return v.str(fmt.Sprintln(v.formatArgs(c.Args[0])...)), finished
 		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, in: anywhere},
 
-		"context.Background":        {run: compute(func(*Executor, words) int64 { return backgroundContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"context.TODO":              {run: compute(func(*Executor, words) int64 { return todoContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"context.WithValue":         {run: compute(func(v *Executor, a words) int64 { return v.withValue(a[0], a[1], a[2]) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"context.WithoutCancel":     {run: compute(func(v *Executor, a words) int64 { return v.wrapContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"context.AfterFunc":         {run: compute(func(v *Executor, a words) int64 { return v.afterContext(a[0], a[1]) }), use: needsBacking | needsGuard | needsContexts | comparesNone, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc in %s"},
-		"context.Cause":             {run: compute(func(v *Executor, a words) int64 { return v.contextMethod(a[0], "Cause") }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"context.WithCancel":        {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithCancelCause":   {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithTimeout":       {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], timeAt(v.deadline(a[1])), 0) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithTimeoutCause":  {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], timeAt(v.deadline(a[1])), a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.Background":      {run: compute(func(*Executor, words) int64 { return backgroundContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"context.TODO":            {run: compute(func(*Executor, words) int64 { return todoContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"context.WithValue":       {run: compute(func(v *Executor, a words) int64 { return v.withValue(a[0], a[1], a[2]) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"context.WithoutCancel":   {run: compute(func(v *Executor, a words) int64 { return v.wrapContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		"context.AfterFunc":       {run: compute(func(v *Executor, a words) int64 { return v.afterContext(a[0], a[1]) }), use: needsBacking | needsGuard | needsContexts | comparesNone, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc in %s"},
+		"context.Cause":           {run: compute(func(v *Executor, a words) int64 { return v.contextMethod(a[0], "Cause") }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"context.WithCancel":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithCancelCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithTimeout": {run: compute(func(v *Executor, a words) int64 {
+			return v.newContext(a[0], contextDeadline(addTime(timeAt(v.now), a[1])), 0)
+		}), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithTimeoutCause": {run: compute(func(v *Executor, a words) int64 {
+			return v.newContext(a[0], contextDeadline(addTime(timeAt(v.now), a[1])), a[2])
+		}), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), 0) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], contextDeadline(a[1]), a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 
