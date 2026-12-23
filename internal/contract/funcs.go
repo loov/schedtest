@@ -20,6 +20,9 @@ func spawns(fn *types.Func) bool {
 		{"golang.org/x/sync/errgroup", "Group", "Go"},
 		{"golang.org/x/sync/errgroup", "Group", "TryGo"},
 		{"github.com/loov/schedtest", "Scenario", "Go"},
+		{"github.com/loov/schedtest", "Scenario", "Group"},
+		{"github.com/loov/schedtest", "Run", "Go"},
+		{"github.com/loov/schedtest", "Run", "AfterFunc"},
 	} {
 		if pkg.Path() != spawner.path {
 			continue
