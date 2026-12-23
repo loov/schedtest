@@ -125,6 +125,12 @@ func (cfg ModelConfig) prepare(scenario, input any, history ...reflect.Type) (ma
 	}
 	a.linear = len(history) != 0
 	a.input = reflect.ValueOf(input)
+	if len(cfg.Overlay) > 0 {
+		a.overlay = make(map[string][]string, len(cfg.Overlay))
+		for name, src := range cfg.Overlay {
+			a.overlay[overlayPath(meta.Dir, name)] = strings.Split(string(src), "\n")
+		}
+	}
 	return build(root, cfg.Mode, a), nil
 }
 
