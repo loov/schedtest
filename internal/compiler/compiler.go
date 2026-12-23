@@ -230,7 +230,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	}
 	file := new(ast.File)
 	for _, src := range inputs {
-		parsed, err := parser.ParseFile(s.fs, src.name, src.data, parser.ParseComments)
+		parsed, err := parser.ParseFile(s.fs, src.name, src.data, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}
@@ -476,7 +476,7 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 	if err != nil {
 		return nil, err
 	}
-	generated, err := parser.ParseFile(s.fs, name, code, 0)
+	generated, err := parser.ParseFile(s.fs, name, code, parser.SkipObjectResolution)
 	if err != nil {
 		return nil, err
 	}

@@ -168,7 +168,7 @@ func (r *resized) load(path string) (*resizedPackage, error) {
 		if err != nil {
 			return nil, err
 		}
-		file, err := parser.ParseFile(r.fs, name, data, parser.ParseComments)
+		file, err := parser.ParseFile(r.fs, name, data, parser.ParseComments|parser.SkipObjectResolution)
 		if err != nil {
 			return nil, err
 		}

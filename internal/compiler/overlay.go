@@ -230,7 +230,7 @@ func parseDirectives(name string, data []byte) (*token.FileSet, *ast.File) {
 		return nil, nil
 	}
 	fs := token.NewFileSet()
-	file, err := parser.ParseFile(fs, name, data, parser.ParseComments)
+	file, err := parser.ParseFile(fs, name, data, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return nil, nil
 	}
