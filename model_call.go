@@ -541,11 +541,11 @@ func (v *Executor) call(i *ssa.Call) bool {
 					return v.finish(f, v.errorMethod(x, c.Method.Name()), finished)
 				}
 			}
-			if special(c.Value.Type()) == "context.Context" && kindOf(v.eval(c.Value)) == wordContext {
+			if x := v.lockerBox(c.Value.Type(), v.eval(c.Value)); kindOf(x) == wordContext {
 				if c.Method.Name() == "Value" {
-					return v.finish(f, v.contextValue(v.eval(c.Value), v.eval(c.Args[0])), finished)
+					return v.finish(f, v.contextValue(x, v.eval(c.Args[0])), finished)
 				}
-				return v.finish(f, v.contextMethod(v.eval(c.Value), c.Method.Name()), finished)
+				return v.finish(f, v.contextMethod(x, c.Method.Name()), finished)
 			}
 			fn, args := v.method(c)
 			v.invoke(fn, args...)

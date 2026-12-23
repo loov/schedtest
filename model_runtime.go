@@ -218,25 +218,7 @@ func (v *Executor) dynamicTypeName(x int64) string {
 		v.errorText(x) // refuses a sentinel that errors.New did not make
 		return "*errors.errorString"
 	case wordContext:
-		switch {
-		case x == backgroundContext:
-			return "context.backgroundCtx"
-		case x == todoContext:
-			return "context.todoCtx"
-		case v.Load(x+ctxKey) != 0:
-			return "*context.valueCtx"
-		case v.Load(x+ctxDone) == 0:
-			return "context.withoutCancelCtx"
-		}
-		// A child has the deadline of its parent unless its own is earlier.
-		var inherited int64
-		if parent := v.cancelSource(v.Load(x + ctxParent)); parent > 0 {
-			inherited = v.Load(parent + ctxDeadline)
-		}
-		if v.Load(x+ctxDeadline) != inherited {
-			return "*context.timerCtx"
-		}
-		return "*context.cancelCtx"
+		return contextNames[v.contextKind(x)]
 	}
 	return typeName(v.dynamicType(x))
 }
