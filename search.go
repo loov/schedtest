@@ -444,11 +444,14 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			continue
 		}
 
-		h := r.hash()
-		if err := r.nudge(h); err != nil {
-			return err
+		var h uint64
+		if r.Nudge != nil {
+			h, err = r.nudge()
+			if err != nil {
+				return err
+			}
 		}
-		if r.Nudge != nil && r.WakeState != nil {
+		if r.Nudge == nil || r.WakeState != nil {
 			// A waiter may have updated scratch included in the search key.
 			h = r.hash()
 		}

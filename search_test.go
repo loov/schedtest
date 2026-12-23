@@ -334,7 +334,8 @@ func TestSetupPanic(t *testing.T) {
 // one that only changes scratch data.
 func TestWakeState(t *testing.T) {
 	for _, progress := range []bool{false, true} {
-		_, err := search(t, func(r *Run) {
+		var profile Profile
+		st, err := search(t, func(r *Run) {
 			var scratch, value int
 			r.Go(func(a *Actor) { a.Step("probe") })
 			r.State = func(s *State) { s.Int(scratch); s.Int(value) }
@@ -345,7 +346,11 @@ func TestWakeState(t *testing.T) {
 					value++
 				}
 			}
-		}, Options{Exact: true})
+		}, Options{Exact: true, Profile: &profile})
+		// Two wake encodings and one search key per successful step.
+		if !progress && profile.Snapshots != 3*st.Steps {
+			t.Errorf("%d snapshots for %d steps", profile.Snapshots, st.Steps)
+		}
 		if progress && (err == nil || !strings.Contains(err.Error(), "lost wakeup")) || !progress && err != nil {
 			t.Fatalf("progress=%t: %v", progress, err)
 		}

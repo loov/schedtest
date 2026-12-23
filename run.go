@@ -288,24 +288,22 @@ func (r *Run) advance(c Choice) error {
 var errLostWakeup = errors.New("lost wakeup: a nudge changed the state")
 
 // nudge wakes waiters and reports a missed wakeup if the observable state
-// changes.
-func (r *Run) nudge(h uint64) error {
-	if r.Nudge != nil {
-		encode := r.State
-		if r.WakeState != nil {
-			encode = r.WakeState
-			h = r.hashWith(encode)
-		}
-		r.Nudge()
-		r.settle()
-		if r.failure != nil {
-			return r.failure
-		}
-		if r.hashWith(encode) != h {
-			return errLostWakeup
-		}
+// changes. Without WakeState the comparison also gives the search its key.
+func (r *Run) nudge() (uint64, error) {
+	encode := r.State
+	if r.WakeState != nil {
+		encode = r.WakeState
 	}
-	return nil
+	h := r.hashWith(encode)
+	r.Nudge()
+	r.settle()
+	if r.failure != nil {
+		return 0, r.failure
+	}
+	if r.hashWith(encode) != h {
+		return 0, errLostWakeup
+	}
+	return h, nil
 }
 
 // terminal checks for blocked actors and unmet progress conditions when no
@@ -326,7 +324,7 @@ func (r *Run) terminal(initial bool) error {
 	for i, a := range r.actors {
 		if !a.finished() && (final == nil || blocked == Deadlock(i)) {
 			if initial && r.Nudge != nil {
-				if err := r.nudge(r.hash()); err != nil {
+				if _, err := r.nudge(); err != nil {
 					return err
 				}
 			}
