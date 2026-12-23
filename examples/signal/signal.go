@@ -4,7 +4,7 @@ package signal
 
 import "sync"
 
-// Result holds a value that becomes ready once.
+// Result holds a value that becomes ready once. Create one with NewResult.
 type Result struct {
 	mu    sync.Mutex
 	ready sync.Cond
@@ -26,4 +26,11 @@ func (r *Result) Set() {
 	defer r.mu.Unlock()
 	r.Done = true
 	r.ready.Signal()
+}
+
+// NewResult returns a result ready for Wait or Set.
+func NewResult() *Result {
+	r := new(Result)
+	r.ready.L = &r.mu
+	return r
 }
