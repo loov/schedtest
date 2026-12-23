@@ -726,3 +726,65 @@ func TestRenamingLifetime(t *testing.T) {
 	}
 	runtime.KeepAlive(r)
 }
+
+func BenchmarkLargeGroupChecker(b *testing.B) {
+	p := new(program)
+	b.ReportAllocs()
+	for b.Loop() {
+		if p.groupChecker(group{0, 1024}, time.Time{}) == nil {
+			b.Fatal("no group checker")
+		}
+	}
+}
+
+func TestLaneOrderKey(t *testing.T) {
+	p := &program{reference: true}
+	p.copies = []*image{{program: p}}
+	l := &lanes{n: 64, laneRefs: laneRefs{
+		slots: make([][]laneCell, 64), own: make([][]laneWord, 64),
+		timers: make([][]laneTimer, 64), shapes: make([]int64, 64),
+	}}
+	k := newLaneChecker(p, l, false, time.Time{})
+	s := &image{program: p, actors: make([]thread, 64)}
+	to := k.orders[0]
+	n := testing.AllocsPerRun(10, func() {
+		if _, ok := s.renamed(&k.images[0], l, to); !ok {
+			t.Fatal("rename failed")
+		}
+	})
+	if n != 0 {
+		t.Errorf("renaming a known order allocated %g times", n)
+	}
+}
+
+func TestLargeGroupOrder(t *testing.T) {
+	p := &program{reference: true}
+	p.copies = []*image{{program: p}}
+	k := p.groupChecker(group{0, 1024}, time.Time{})
+	if k.count != 1023 {
+		t.Fatal(k.count)
+	}
+	s := &image{program: p, actors: make([]thread, 1024)}
+	for i := range s.actors {
+		s.actors[i].wake = int64(i)
+	}
+	for _, turn := range []int{0, 255, 1022, 255, 1023} {
+		n, ok := s.renamed(&k.images[0], k.l, k.order(turn))
+		if !ok {
+			t.Fatal("rename failed")
+		}
+		j := turn%1023 + 1
+		for i, a := range n.actors {
+			want := i
+			switch i {
+			case 0:
+				want = j
+			case j:
+				want = 0
+			}
+			if a.wake != int64(want) {
+				t.Fatalf("turn %d actor %d got %d want %d", turn, i, a.wake, want)
+			}
+		}
+	}
+}

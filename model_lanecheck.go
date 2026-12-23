@@ -66,6 +66,8 @@ type laneChecker struct {
 	// three lanes and otherwise those that trade two. turn is the first one
 	// for the next step.
 	orders [][]int
+	count  int
+	swap   []int // large Groups share one order across swaps
 	turn   int
 	// sorted holds a hash of the state with sorted lanes by key.
 	sorted map[string]uint64
@@ -84,13 +86,21 @@ func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneC
 		return nil
 	}
 	k := &laneChecker{p: p, l: l, group: group, deadline: deadline, every: symcheck.States, sorted: map[string]uint64{}}
+	if group && l.n > 16 {
+		// Trading with the first actor generates all other orders. A
+		// Group has no lane data and owns its checker for one search.
+		k.count = l.n - 1
+		k.swap = make([]int, l.n)
+		for i := range k.swap {
+			k.swap[i] = i
+		}
+		l.swaps = make([]*renaming, l.n)
+		return k
+	}
 	for i := range l.n {
 		for j := range i {
 			if !group && l.shapes[i] != l.shapes[j] {
 				continue // the setup data of the lanes keeps them apart
-			}
-			if group && l.n > 16 && j > 0 {
-				continue // trading with the first one gives all other orders
 			}
 			to := make([]int, l.n)
 			for lane := range to {
@@ -103,7 +113,8 @@ func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneC
 	if l.n == 3 && len(k.orders) == 3 {
 		k.orders = append(k.orders, []int{1, 2, 0}, []int{2, 0, 1})
 	}
-	if len(k.orders) == 0 {
+	k.count = len(k.orders)
+	if k.count == 0 {
 		return nil
 	}
 	if l.renamings == nil {
@@ -121,6 +132,18 @@ func newLaneChecker(p *program, l *lanes, group bool, deadline time.Time) *laneC
 		}
 	}
 	return k
+}
+
+// order returns the order to use until the next call.
+func (k *laneChecker) order(turn int) []int {
+	if k.swap == nil {
+		return k.orders[turn%k.count]
+	}
+	to := k.swap
+	to[to[0]] = to[0] // undo the previous swap
+	j := 1 + turn%k.count
+	to[0], to[j] = j, 0
+	return to
 }
 
 // visitTest returns a test for the states of one search that keeps them as
@@ -231,7 +254,7 @@ func (k *laneChecker) arrived(key []int64, skip uint64, known bool, s func() *im
 // checkOffers tests that renaming the lanes enables no actor. mirror starts
 // from steps of the walk, so it does not see one that s does not offer.
 func (k *laneChecker) checkOffers(s *image) {
-	to := k.orders[k.states%len(k.orders)]
+	to := k.order(k.states)
 	m, ok := s.renamed(&k.images[0], k.l, to)
 	if !ok {
 		k.fail(unnamed)
@@ -332,13 +355,13 @@ func (k *laneChecker) mirror(s, next *image, c Choice) {
 		return // variant 0 stands for all, and the search reports next
 	}
 	l := k.l
-	for range min(len(k.orders), laneCheckOrders) {
+	for range min(k.count, laneCheckOrders) {
 		// All orders for all steps of one state can take long.
 		if past(k.deadline) {
 			k.err = &asymmetry{outOfTime, true}
 			return
 		}
-		to := k.orders[k.turn%len(k.orders)]
+		to := k.order(k.turn)
 		k.turn++
 		m, ok := s.renamed(&k.images[0], k.l, to)
 		if !ok {
@@ -486,7 +509,16 @@ type renamedThread struct {
 
 // renamed applies the renaming for an order of the lanes.
 func (s *image) renamed(n *image, l *lanes, to []int) (*image, bool) {
-	var buf [64]byte
+	if l.swaps != nil {
+		// Each swap has its own frame cache. All of them read the order
+		// from the same slice, which stays put through a whole check.
+		i := to[0]
+		if l.swaps[i] == nil {
+			l.swaps[i] = l.newRenaming(to)
+		}
+		return l.swaps[i].apply(s, n)
+	}
+	var buf [2 * 64]byte // two bytes per lane
 	key := buf[:0]
 	for _, i := range to {
 		key = append(key, byte(i), byte(i>>8))
@@ -658,7 +690,6 @@ func (l *lanes) newRenaming(to []int) *renaming {
 			words = append(words, c.base+k)
 		}
 	}
-	var touched []bool
 	r.apply = func(s, n *image) (*image, bool) {
 		ok, behindWords = true, behindWords[:0]
 		g.image, g.traceBuffers = s, &s.trace
@@ -666,7 +697,8 @@ func (l *lanes) newRenaming(to []int) *renaming {
 		defer func() { g.image, g.traceBuffers = nil, nil }()
 		// Words of a page that no step changed hold what setup left there,
 		// which is what the renamed state has in the place of each.
-		touched = s.touchedPages(touched)
+		touched := s.touchedPages(l.touched)
+		l.touched = touched
 		actors, timers, flat := n.actors[:0], n.timers[:0], n.flat[:0]
 		*n = *s
 		n.objects = slices.Clip(s.objects)
