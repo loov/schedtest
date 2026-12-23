@@ -94,7 +94,7 @@ func TestTotal(t *testing.T) {
 				for _, z := range args {
 					a := [4]int64{x, y, z, y}
 					if try(func() { call(a) }) {
-						if found++; total(name) {
+						if found++; intrinsics[name].has(total) {
 							t.Fatalf("%s%v panics", name, a)
 						}
 					}

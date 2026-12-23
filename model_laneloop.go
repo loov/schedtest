@@ -553,7 +553,7 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 			return !l.acting[ins]
 		}
 		fn, _ := l.callee(&x.Call)
-		return !l.acting[ins] && (l.pure(intrinsicOf(fn).String()) && !l.failing[ins] || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
+		return !l.acting[ins] && (l.pure(intrinsicOf(fn)) && !l.failing[ins] || steady && !l.lanes && len(l.stores) == 0 && (!early || !l.failing[ins]))
 	case *ssa.Range, *ssa.Next:
 		return false
 	}
