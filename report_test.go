@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -664,6 +665,36 @@ func TestInitialTimeline(t *testing.T) {
 	for _, part := range []string{`id="prev" disabled`, `id="next" disabled`, `min="0" max="0" disabled`} {
 		if !strings.Contains(html.String(), part) {
 			t.Errorf("missing %s", part)
+		}
+	}
+}
+
+func TestMinimizeInputsZeroSigns(t *testing.T) {
+	type input struct{ Value any }
+	neg := math.Copysign(0, -1)
+	for _, first := range []float64{0, neg} {
+		second := -first
+		x, err := MinimizeInputs(input{1.0}, func(input) []input { return []input{{first}, {second}} }, func(i input) error {
+			v := i.Value.(float64)
+			if v == 1 || math.Signbit(v) == math.Signbit(second) {
+				return &Failure{Cause: Violation("failed")}
+			}
+			return nil
+		})
+		if !has[Violation](err) || x.Value != 0.0 || math.Signbit(x.Value.(float64)) != math.Signbit(second) {
+			t.Fatal(x, err)
+		}
+	}
+}
+
+func TestMinimizeInputsNaN(t *testing.T) {
+	for _, bad := range []any{math.NaN(), [1]any{complex(1, math.NaN())}} {
+		for _, input := range []any{bad, 1} {
+			calls := 0
+			_, err := MinimizeInputs(input, func(any) []any { return []any{bad, 2} }, func(any) error { calls++; return &Failure{Cause: Violation("failed")} })
+			if err == nil || !strings.Contains(err.Error(), "NaN") || calls > 1 {
+				t.Errorf("%d trials: %v", calls, err)
+			}
 		}
 	}
 }

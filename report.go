@@ -562,15 +562,31 @@ func Location(site string, frame any) string {
 }
 
 // MinimizeInputs tries smaller inputs in the order suggested by smaller.
-// The input and each candidate must be comparable, including interface fields.
+// The input and each candidate must be comparable and contain no NaN,
+// including in interface fields.
 // For each input, run must build a fresh model and return its Explore
 // error. The result pairs a reduced input with a failure that
 // [Failure.Matches] the original. Searches called synchronously by run ignore
 // -schedtest.replay, since the flag holds a schedule for one input.
 func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run func(Case) error) (Case, error) {
 	check := statekey.NeedsCheck(reflect.TypeFor[Case]())
-	if check && !statekey.Comparable(input) {
-		return input, fmt.Errorf("schedtest: input must be comparable")
+	type key struct {
+		value Case
+		signs string
+	}
+	keyOf := func(x Case, what string) (key, error) {
+		k := key{value: x}
+		if check {
+			if !statekey.Comparable(x) || x != x {
+				return key{}, fmt.Errorf("schedtest: %s must be comparable and contain no NaN", what)
+			}
+			k.signs = statekey.Signs(x)
+		}
+		return k, nil
+	}
+	first, err := keyOf(input, "input")
+	if err != nil {
+		return input, err
 	}
 	search := func(x Case) error { return command.SearchFresh(func() error { return run(x) }) }
 	result := search(input)
@@ -578,21 +594,22 @@ func MinimizeInputs[Case comparable](input Case, smaller func(Case) []Case, run 
 	if !ok || !modelFailure(f.Cause) {
 		return input, result
 	}
-	tried := map[Case]bool{input: true}
+	tried := map[key]bool{first: true}
 	for len(tried) <= 256 {
 		changed := false
 		for _, candidate := range smaller(input) {
-			if check && !statekey.Comparable(candidate) {
-				return input, fmt.Errorf("schedtest: candidate must be comparable")
+			k, err := keyOf(candidate, "candidate")
+			if err != nil {
+				return input, err
 			}
-			if tried[candidate] {
+			if tried[k] {
 				continue
 			}
 			if len(tried) > 256 {
 				break
 			}
-			tried[candidate] = true
-			err := search(candidate)
+			tried[k] = true
+			err = search(candidate)
 			if f.Matches(err) {
 				input, result = candidate, err
 				changed = true
