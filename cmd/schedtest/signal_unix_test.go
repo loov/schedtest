@@ -4,6 +4,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"os"
 	"os/exec"
@@ -43,6 +44,7 @@ func TestHangs(t *testing.T){
 		script string // starts the command as $0
 		before func(t *testing.T, command, test int)
 	}{
+		{name: "early-return"},
 		{name: "terminated", sig: syscall.SIGTERM},
 		{name: "interrupt", mode: "profile", sig: syscall.SIGINT},
 		{name: "hangup", sig: syscall.SIGHUP},
@@ -83,25 +85,55 @@ func TestHangs(t *testing.T){
 			os.Remove("failure.json")
 			tmp := t.TempDir()
 			mode := cmp.Or(tt.mode, "explore")
-			cmd := exec.Command(bin, mode, ".")
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+			defer cancel()
+			cmd := exec.CommandContext(ctx, bin, mode, ".")
 			if tt.script != "" {
-				cmd = exec.Command("sh", "-c", tt.script, bin, mode, ".")
+				cmd = exec.CommandContext(ctx, "sh", "-c", tt.script, bin, mode, ".")
 			}
+			// Give schedtest time to stop its separate test group before
+			// exec forces it to exit, even if the command is suspended.
+			cmd.Cancel = func() error {
+				err := cmd.Process.Signal(syscall.SIGTERM)
+				cmd.Process.Signal(syscall.SIGCONT)
+				return err
+			}
+			cmd.WaitDelay = 15 * time.Second
 			cmd.Env = append(os.Environ(), "TMPDIR="+tmp)
 			var out strings.Builder
 			cmd.Stdout, cmd.Stderr = &out, &out
 			if err := cmd.Start(); err != nil {
 				t.Fatal(err)
 			}
+			done := make(chan error, 1)
+			go func() {
+				done <- cmd.Wait()
+				close(done)
+			}()
 			var pid int
+			defer func() {
+				cancel()
+				<-done
+				if pid > 0 && alive(pid) {
+					syscall.Kill(pid, syscall.SIGKILL)
+					t.Error("left the test binary running")
+				}
+			}()
 			for deadline := time.Now().Add(time.Minute); pid == 0; time.Sleep(10 * time.Millisecond) {
 				if data, err := os.ReadFile("pid"); err == nil {
 					pid, _ = strconv.Atoi(string(data))
 				}
+				select {
+				case err := <-done:
+					t.Fatalf("exited before the test started: %v\n%s", err, &out)
+				default:
+				}
 				if time.Now().After(deadline) {
-					cmd.Process.Kill()
 					t.Fatal("the test did not start")
 				}
+			}
+			if tt.sig == 0 {
+				return // exercise cleanup while the test is still running
 			}
 			if tt.before != nil {
 				tt.before(t, cmd.Process.Pid, pid)
@@ -120,7 +152,7 @@ func TestHangs(t *testing.T){
 					}
 				}()
 			}
-			err := cmd.Wait()
+			err := <-done
 			if e, ok := err.(*exec.ExitError); !ok || e.ExitCode() != 1 || !strings.HasSuffix(out.String(), "interrupted\n") {
 				t.Errorf("%v\n%s", err, &out)
 			}
@@ -132,10 +164,6 @@ func TestHangs(t *testing.T){
 			}
 			if _, err := os.Stat("cpu.out"); !errors.Is(err, os.ErrNotExist) {
 				t.Errorf("published an interrupted profile: %v", err)
-			}
-			if alive(pid) {
-				syscall.Kill(pid, syscall.SIGKILL)
-				t.Error("left the test binary running")
 			}
 		})
 	}
