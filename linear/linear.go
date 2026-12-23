@@ -25,8 +25,9 @@ func Repeat[Input comparable](actors, calls int, inputs ...Input) []Script[Input
 	}
 	out := make([]Script[Input], actors)
 	for i := range out {
-		for range calls {
-			out[i] = append(out[i], slices.Clone(inputs))
+		out[i] = make(Script[Input], calls)
+		for j := range out[i] {
+			out[i][j] = slices.Clone(inputs)
 		}
 	}
 	return out
