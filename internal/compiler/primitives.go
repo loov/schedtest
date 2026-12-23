@@ -145,6 +145,12 @@ func (p *program) oneStep(call *ast.CallExpr, start int, what string) {
 // callee returns the function a call expression names, if any.
 func callee(info types.Info, fun ast.Expr) (*types.Func, bool) {
 	switch f := ast.Unparen(fun).(type) {
+	case *ast.IndexExpr:
+		if info.Types[f.Index].IsType() {
+			return callee(info, f.X)
+		}
+	case *ast.IndexListExpr:
+		return callee(info, f.X)
 	case *ast.SelectorExpr:
 		fn, ok := info.Uses[f.Sel].(*types.Func)
 		return fn, ok

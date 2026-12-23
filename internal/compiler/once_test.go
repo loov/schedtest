@@ -121,6 +121,8 @@ func TestRejectOnceFunc(t *testing.T) {
 	const once = "type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\n"
 	const pool = "type World struct{ f func(); Count int }\nfunc (w *World) conn() { w.Count++ }\n"
 	for _, tt := range []struct{ decl, want string }{
+		{"type World struct{ f func() int }\nfunc (w *World) bind() { w.f = sync.OnceValue[int](w.load) }\nfunc (w *World) load() int { return 1 }", ""},
+		{"type World struct{ f func() (int, bool) }\nfunc (w *World) bind() { w.f = sync.OnceValues[int, bool](w.both) }\nfunc (w *World) both() (int, bool) { return 1, true }", ""},
 		{"type World struct{ f func() }\nfunc (w *World) bind(f func()) { w.f = sync.OnceFunc(f) }", "OnceFunc needs a function literal or a method of the world"},
 		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}); w.f = sync.OnceFunc(func(){}) }", "f is assigned two OnceFuncs"},
 		{"type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\nfunc (w *World) reset() { w.f = func(){} }", "f is assigned a OnceFunc and another function"},
