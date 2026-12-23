@@ -42,7 +42,6 @@ type reached struct{ name string }
 type functionValue struct {
 	node ast.Expr
 	sig  *types.Signature
-	into *types.Var // the field of another package that holds it, or nil
 }
 
 // nativeReach collects the native methods and function values of the
@@ -90,22 +89,12 @@ func (s *source) nativeReach() *nativeReach {
 		}
 	}
 	slices.SortFunc(r.declared, func(a, b *types.Func) int { return int(a.Pos() - b.Pos()) })
-	copied := map[*types.Var]bool{}
 	var wrapped []functionValue // after the others, which name the code that runs
 	for _, file := range s.files {
 		if s.generated[file] {
 			continue
 		}
 		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
-			if sel, ok := n.(*ast.SelectorExpr); ok {
-				if field := s.foreignField(sel.Sel); field != nil {
-					how, _, outer := useOf(sel, stack)
-					call, _ := outer[len(outer)-1].(*ast.CallExpr)
-					if how != set && (call == nil || ast.Unparen(call.Fun) != sel) {
-						copied[field] = true
-					}
-				}
-			}
 			value, ok := n.(ast.Expr)
 			id, named := n.(*ast.Ident)
 			if named {
@@ -136,8 +125,7 @@ func (s *source) nativeReach() *nativeReach {
 			if v.sig, ok = s.info.TypeOf(value).(*types.Signature); !ok {
 				return true
 			}
-			switch parent := stack[at].(type) {
-			case *ast.CallExpr:
+			if parent, ok := stack[at].(*ast.CallExpr); ok {
 				if fn, ok := s.info.Uses[id].(*types.Func); ok && parent.Fun == value && fn.Pkg() != nil && fn.Pkg().Path() == "sync" {
 					// The function that sync.OnceFunc returns blocks.
 					if v.sig, ok = s.info.TypeOf(parent).(*types.Signature); ok {
@@ -148,27 +136,10 @@ func (s *source) nativeReach() *nativeReach {
 				if parent.Fun == value || s.cleanup(parent) {
 					return true
 				}
-			case *ast.AssignStmt:
-				if i := slices.Index(parent.Rhs, value); i >= 0 && len(parent.Lhs) == len(parent.Rhs) {
-					if sel, ok := ast.Unparen(parent.Lhs[i]).(*ast.SelectorExpr); ok {
-						v.into = s.foreignField(sel.Sel)
-					}
-				}
-			case *ast.KeyValueExpr:
-				if key, ok := parent.Key.(*ast.Ident); ok {
-					v.into = s.foreignField(key)
-				}
 			}
 			r.values = append(r.values, v)
 			return true
 		})
-	}
-	// A direct call identifies the field by its declaration. Once its
-	// value or address escapes, an indirect call can also reach it.
-	for i, v := range r.values {
-		if copied[v.into] {
-			r.values[i].into = nil
-		}
 	}
 	r.values = append(r.values, wrapped...)
 	return r
@@ -184,15 +155,6 @@ func (s *source) cleanup(call *ast.CallExpr) bool {
 	t := fn.Pkg().Scope().Lookup("T")
 	cleanup, _, _ := types.LookupFieldOrMethod(t.Type(), true, fn.Pkg(), "Cleanup")
 	return fn == cleanup
-}
-
-// foreignField returns the struct field of another package that id names,
-// or nil.
-func (s *source) foreignField(id *ast.Ident) *types.Var {
-	if v, ok := s.info.Uses[id].(*types.Var); ok && v.IsField() && v.Pkg() != s.pkg {
-		return v
-	}
-	return nil
 }
 
 // operation returns what n does itself, leaving out its children and calls
@@ -527,7 +489,7 @@ func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast
 		return found
 	}
 	for _, value := range r.values {
-		if value.into != nil && value.into != v || !sameArity(value.sig, sig) || takesActor(sig) && !takesActor(value.sig) {
+		if !sameArity(value.sig, sig) || takesActor(sig) && !takesActor(value.sig) {
 			continue
 		}
 		if found = r.search(value.node, "the function at "+r.position(value.node), mask, seen); found.name != "" {
@@ -537,8 +499,23 @@ func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast
 	return found
 }
 
-// foreign reports whether v only ever holds functions that other packages
-// made, such as the cancel function of a context.
+// A foreign call can return a local callback through a container,
+// receiver or global. Only exempt known constructors whose functions
+// never come from the caller.
+func (s *source) cancelFunc(call *ast.CallExpr) bool {
+	fn, ok := callee(s.info, call.Fun)
+	if !ok || fn.Pkg() == nil || fn.Pkg().Path() != "context" {
+		return false
+	}
+	for _, name := range []string{"WithCancel", "WithCancelCause", "WithDeadline", "WithDeadlineCause", "WithTimeout", "WithTimeoutCause"} {
+		if fn.Pkg().Scope().Lookup(name) == fn {
+			return true
+		}
+	}
+	return false
+}
+
+// foreign reports whether v only holds a function made by another package.
 func (r *nativeReach) foreign(v *types.Var) bool {
 	if v.IsField() || v.Parent() == r.pkg.Scope() {
 		return false
@@ -563,15 +540,7 @@ func (r *nativeReach) foreign(v *types.Var) bool {
 				other++
 				return
 			}
-			fn, ok := callee(r.info, call.Fun)
-			if !ok || fn.Pkg() == nil || fn.Pkg() == r.pkg || slices.ContainsFunc(call.Args, func(x ast.Expr) bool {
-				t := r.info.TypeOf(x)
-				if t == nil {
-					return true
-				}
-				_, ok := t.Underlying().(*types.Signature)
-				return ok
-			}) {
+			if !r.cancelFunc(call) {
 				other++
 			}
 		case *ast.ValueSpec:

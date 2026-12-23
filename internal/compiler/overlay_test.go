@@ -799,3 +799,45 @@ func TestX(t *testing.T) {
 		})
 	}
 }
+
+// A function returned by another package can be one of the local
+// callbacks, even when none of the arguments is itself a function.
+func TestNativeReturnedCallback(t *testing.T) {
+	for _, tt := range []struct{ name, setup, expr string }{
+		{"slice", "", "other.First([]func(int) int{b.Add})"},
+		{"pointer", "", "other.Get(&other.Holder{Fn:b.Add})"},
+		{"receiver", "", "other.Holder{Fn:b.Add}.Read()"},
+		{"global", "other.Store(b.Add)", "other.Load()"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			overlayModule(t, map[string]string{
+				"box.go": overlayBox,
+				"other/other.go": `package other
+type Holder struct{ Fn func(int) int }
+func (h Holder) Read() func(int) int { return h.Fn }
+func Get(h *Holder) func(int) int { return h.Fn }
+func First[T any](xs []T) T { return xs[0] }
+var saved func(int) int
+func Store(f func(int) int) { saved = f }
+func Load() func(int) int { return saved }
+`,
+				"box_test.go": `package box
+import ("testing";"example.test/overlay/other";st "github.com/loov/schedtest")
+//schedtest:native
+func TestX(t *testing.T) {
+	st.Search(t, func(r *st.Run) {
+		b := new(Box)
+		` + tt.setup + `
+		f := ` + tt.expr + `
+		r.Go(func(a *st.Actor){ b.Add(1); f(2) })
+	},st.Options{})
+}
+`,
+			})
+			_, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
+			if err == nil || !strings.Contains(err.Error(), "may run Box.Add") {
+				t.Fatalf("got %v, want an unwrapped Box.Add call", err)
+			}
+		})
+	}
+}
