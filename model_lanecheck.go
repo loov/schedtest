@@ -275,11 +275,15 @@ func (k *laneChecker) checkSkips(s *image, skip uint64) {
 // checkKey tests that states with one key differ only in the order of the
 // lanes. Sorting the lanes by their keys gives the same state for all of them.
 func (k *laneChecker) checkKey(s *image, key []int64, known bool) {
-	id := string(k.p.key(key))
-	was, seen := k.sorted[id]
+	bufKey := k.p.key(key)
+	was, seen := k.sorted[string(bufKey)]
 	if known && !seen {
 		return // the first one was not selected
 	}
+	var id string
+	if !seen {
+		id = string(bufKey)
+	} // laneIDs reuses the key buffer
 	e := &k.entry
 	s.laneIDs(e, nil)
 	var buf [3][64]int // no declaration has more workers
