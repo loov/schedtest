@@ -103,6 +103,22 @@ func (c *Rewriter) guardedFields() [][]*types.Var {
 				if n.Op == token.AND {
 					mark(n.X)
 				}
+			case *ast.SelectorExpr:
+				if s := c.info.Selections[n]; s != nil && s.Kind() == types.MethodVal {
+					// Taking a pointer method value can take the field's
+					// address just as an explicit & does.
+					recv := s.Obj().(*types.Func).Signature().Recv().Type()
+					if ptr, ok := recv.Underlying().(*types.Pointer); ok {
+						switch syncType(ptr.Elem()) {
+						case "sync.Mutex", "sync.RWMutex", "sync.WaitGroup", "sync.Once", "sync.Cond":
+							// The lock state stubs read these primitives in place.
+						default:
+							if !atomicField(ptr.Elem()) {
+								mark(n)
+							}
+						}
+					}
+				}
 			case *ast.IncDecStmt:
 				mark(n.X)
 			case *ast.RangeStmt:
@@ -113,6 +129,20 @@ func (c *Rewriter) guardedFields() [][]*types.Var {
 		})
 	}
 	return guarded
+}
+
+// Methods on these fields synchronize their own accesses. Assignments
+// to the whole field still need the containing object's lock.
+func atomicField(t types.Type) bool {
+	n, ok := types.Unalias(t).(*types.Named)
+	if !ok || n.Obj().Pkg() == nil || n.Obj().Pkg().Path() != "sync/atomic" {
+		return false
+	}
+	switch n.Obj().Name() {
+	case "Bool", "Int32", "Int64", "Uint32", "Uint64", "Uintptr", "Pointer", "Value":
+		return true
+	}
+	return false
 }
 
 // readPaths returns the guarded paths of the memory that reading sel
@@ -161,8 +191,13 @@ func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 			x = e.X
 		case *ast.SelectorExpr:
 			s := info.Selections[e]
-			if s == nil || s.Kind() != types.FieldVal {
+			if s == nil || s.Kind() == types.MethodExpr {
 				return nil
+			}
+			// For a method value, follow only the embedded fields
+			// leading to its receiver, leaving out the method index.
+			if s.Kind() == types.MethodVal {
+				skip = 1
 			}
 			// The selector can pass through embedded fields.
 			var owners []*types.Struct
@@ -182,6 +217,11 @@ func guardedPath(info *types.Info, x ast.Expr, skip int) []*types.Var {
 				}
 				owners, fields = append(owners, st), append(fields, st.Field(i).Origin())
 				t = st.Field(i).Type()
+			}
+			if s.Kind() == types.MethodVal {
+				if _, ok := t.Underlying().(*types.Pointer); ok {
+					return nil // the receiver already holds a pointer
+				}
 			}
 			for i, st := range slices.Backward(owners) {
 				if holdsMutex(st) {
