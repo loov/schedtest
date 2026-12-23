@@ -353,7 +353,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 	}
 	used := 0
 	var key uint64
-	var idle []uint64
+	idle := make(map[uint64]bool)
 	for {
 		choices := r.choices(x.scratch[:0])
 		x.scratch = choices
@@ -430,7 +430,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		// Include the state that started a time-only cycle. Otherwise
 		// pruning could hide a timer returning directly to that state.
 		if c.Actor < 0 && len(choices) == 1 && len(idle) == 0 && r.State != nil {
-			idle = append(idle, r.hash())
+			idle[r.hash()] = true
 		}
 		x.depth++
 		x.Steps++
@@ -463,11 +463,11 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		}
 		switch {
 		case c.Actor >= 0 || len(choices) > 1:
-			idle = idle[:0]
-		case slices.Contains(idle, h):
+			clear(idle)
+		case idle[h]:
 			return fmt.Errorf("livelock: only time can advance and the state repeats")
 		default:
-			idle = append(idle, h)
+			idle[h] = true
 		}
 		if r.pending {
 			// Count pending states without letting them prune a path

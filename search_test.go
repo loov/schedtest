@@ -545,3 +545,18 @@ func TestNativeProgressStates(t *testing.T) {
 		}
 	}
 }
+
+// A long sequence of distinct clock-only states can return directly
+// to the initial state, before pruning has ever seen that state.
+func TestLongTimerCycle(t *testing.T) {
+	const period = 257
+	st, err := search(t, func(r *Run) {
+		var n int
+		r.Delay = func() time.Duration { return time.Second }
+		r.Before = func(Choice) { n = (n + 1) % period }
+		r.State = func(s *State) { s.Int(n) }
+	}, Options{MaxSteps: period + 1})
+	if err == nil || !strings.Contains(err.Error(), "livelock") || st.Steps != period {
+		t.Fatal(st, err)
+	}
+}
