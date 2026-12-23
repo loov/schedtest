@@ -664,3 +664,13 @@ func BenchmarkLaneKey(b *testing.B) {
 		})
 	}
 }
+
+func TestOversizedLanes(t *testing.T) {
+	p := &program{reference: true, fixedEnd: 10000, indexed: &lanes{n: 65}}
+	p.copies = []*image{{program: p, actors: make([]thread, 65)}}
+	var m Machine[ModelState]
+	p.indexedReduction(&m)
+	if m.Canonical != nil || len(p.indexed.shared) != 0 || len(p.indexed.captures) != 0 {
+		t.Fatal("scanned oversized lanes")
+	}
+}

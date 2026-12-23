@@ -353,12 +353,12 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 // indexed actors.
 func (p *program) indexedReduction(m *Machine[ModelState]) {
 	l := p.indexed
-	if reason := p.findCaptures(p.view(m.Initial)); reason != "" {
-		m.symmetryReason = "Lanes: " + reason
-		return
-	}
 	if l.n > 64 {
 		m.symmetryReason = "Lanes: more than 64 workers"
+		return
+	}
+	if reason := p.findCaptures(p.view(m.Initial)); reason != "" {
+		m.symmetryReason = "Lanes: " + reason
 		return
 	}
 	if reason := p.view(m.Initial).findLaneRefs(); reason != "" {
