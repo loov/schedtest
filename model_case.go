@@ -14,7 +14,7 @@ func invariant(root *ssa.Function) *ssa.Function {
 	if len(root.Params) != 2 {
 		return nil
 	}
-	typ, ok := root.Params[1].Type().(*types.Pointer)
+	typ, ok := types.Unalias(root.Params[1].Type()).(*types.Pointer)
 	if !ok {
 		return nil
 	}
@@ -31,7 +31,7 @@ func invariant(root *ssa.Function) *ssa.Function {
 
 // input copies a case into model memory and returns the scenario argument.
 func (v *Executor) input(t types.Type, input reflect.Value) int64 {
-	ptr, indirect := t.(*types.Pointer)
+	ptr, indirect := types.Unalias(t).(*types.Pointer)
 	if indirect {
 		if special(ptr.Elem()) == "github.com/loov/schedtest.History" {
 			panic("use CompileLinear with History")

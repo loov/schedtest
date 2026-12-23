@@ -53,7 +53,7 @@ func testEntry(fn *ssa.Function) bool {
 // scenario functions passed to Compile and Check do.
 func takesScenario(fn *ssa.Function) bool {
 	for param := range fn.Signature.Params().Variables() {
-		if ptr, ok := param.Type().(*types.Pointer); ok && special(ptr.Elem()) == "github.com/loov/schedtest.Scenario" {
+		if scenarioPointer(param.Type()) {
 			return true
 		}
 	}

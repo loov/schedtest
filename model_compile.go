@@ -174,6 +174,11 @@ func inline(pkg *ssa.Package, source string, line, arity int) *ssa.Function {
 	return root
 }
 
+func scenarioPointer(t types.Type) bool {
+	ptr, ok := types.Unalias(t).(*types.Pointer)
+	return ok && isSpecial(ptr.Elem(), "github.com/loov/schedtest", "Scenario")
+}
+
 // visitScenarios visits functions and methods that take a Scenario first,
 // including nested literals.
 func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
@@ -182,7 +187,7 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 		for _, child := range fn.AnonFuncs {
 			visit(child)
 		}
-		if len(fn.Params) != 0 && fn.Params[0].Type().String() == "*github.com/loov/schedtest.Scenario" {
+		if len(fn.Params) != 0 && scenarioPointer(fn.Params[0].Type()) {
 			yield(fn)
 		}
 	}

@@ -172,3 +172,23 @@ func TestSetupForms(t *testing.T) {
 		}
 	}
 }
+
+type setupAlias = schedtest.Scenario
+type setupPointer = *setupAlias
+type inputPointer = *aliasInput
+type aliasInput struct{ Value int }
+
+func (x *aliasInput) Invariant() bool { return x.Value > 0 }
+
+func TestSetupAliases(t *testing.T) {
+	if _, err := schedtest.Compile(func(s setupPointer) { s.Go("a", func(*schedtest.Actor) {}) }); err != nil {
+		t.Error(err)
+	}
+	m, err := schedtest.CompileCase(&aliasInput{Value: 1}, func(s *setupAlias, x inputPointer) { s.Go("a", func(*schedtest.Actor) { x.Value-- }) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "invariant") {
+		t.Fatal(err)
+	}
+}
