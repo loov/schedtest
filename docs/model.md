@@ -314,11 +314,11 @@ this" from a scenario failure. A limitation is never minimized, and
 reproducible failure. `Compile` returns the same type when setup or an
 invariant after it reaches a limit. Panics in the scenario remain a `Fault`.
 
-The model supports `strconv.Itoa`, `strconv.FormatBool` and the
-`strings` functions that take and return strings, integers and booleans,
-such as `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`, `Fields` and
-`Join`. Functions that take a callback or a rune, such as `Map` and
-`IndexRune`, are unsupported. A `syscall.Errno` works as an error, with
+The model supports `strconv.Itoa`, `strconv.FormatBool` and a subset of
+`strings`, including `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`, `SplitN`,
+`Fields` and `Join`. See [the full list](../model_strings.go) in
+`stringFunctions`. Calls such as `Clone`, `LastIndexByte`, `Map` and
+`IndexRune` are unsupported. A `syscall.Errno` works as an error, with
 its `Error` text, `errors.Is` and `errors.As`. `errors.Is` matches it
 with `os.ErrPermission`, `os.ErrExist`, `os.ErrNotExist` and
 `errors.ErrUnsupported`, which must be listed in
