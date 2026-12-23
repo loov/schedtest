@@ -16,6 +16,9 @@ func TestStrings(t *testing.T) {
 			if !ok || key != "key" || !strings.HasPrefix(value, "a") || !strings.HasSuffix(value, "c") {
 				panic("cut")
 			}
+			if strings.SplitN(value, ",", 0) != nil || strings.SplitN("", "", -1) == nil {
+				panic("split nilness")
+			}
 			parts := strings.Split(value, ",")
 			if len(parts) != 3 || parts[1] != "b" || strings.Join(parts, "+") != "a+b+c" {
 				panic("split")

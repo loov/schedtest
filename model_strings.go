@@ -106,6 +106,9 @@ var stringFunctions = map[string]wordFunc{
 	},
 	"strings.SplitN": func(v *Executor, a words) int64 {
 		n := int(a[2])
+		if n == 0 {
+			return 0
+		}
 		if n < 0 || n > maxWords {
 			n = maxWords + 1
 		}
