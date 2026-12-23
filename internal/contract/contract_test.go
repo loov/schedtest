@@ -152,6 +152,41 @@ func f() { schedtest_snapshotEnd(1) }
 	}
 }
 
+// Shared assignments should not multiply the paths to one unlock.
+func TestUnlockAliases(t *testing.T) {
+	const src = `package p
+type lock struct{}
+func (*lock) Unlock() {}
+func f(l *lock) {
+	a := l.Unlock
+	b := a
+	b = a
+	c := b
+	c = b
+	d := c
+	d = c
+	d()
+}
+`
+	fs := token.NewFileSet()
+	file, err := parser.ParseFile(fs, "p.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	files := []*ast.File{file}
+	pkg, err := new(types.Config).Check("p", fs, files, info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := file.Decls[2].(*ast.FuncDecl).Body
+	calls := 0
+	newFuncs(New(fs, pkg, info, files), body).unlockCalls(body, func(*ast.SelectorExpr) { calls++ })
+	if calls != 1 {
+		t.Fatalf("visited the same unlock %d times, want once", calls)
+	}
+}
+
 // TestEnsuresGuarded checks which ensures read a field that a lock guards
 // after the function lets go of the lock.
 func TestEnsuresGuarded(t *testing.T) {
@@ -316,6 +351,9 @@ func (l *house) change()          { l.n++ }
 		{"count behind a pointer to one", "//schedtest:ensures l.in.n > 0\nfunc (l *cursor) g() { l.in.Lock(); l.in.n++; l.in.Unlock() }\n", "ensures reads l.in.n after"},
 		{"value next to a written one", "//schedtest:ensures l.in.a > 0\nfunc (l *entry) f" + release, ""},
 
+		{"returned after direct call", keep + "() { g := func() func(){ return l.mu.Unlock }; g(); g()() }\n", after},
+		{"unused return", keep + "() { g := func() func(){ return l.mu.Unlock }; g(); g() }\n", ""},
+		{"helper stores callback", "func set(l *list) { l.free = l.mu.Unlock }\n" + keep + "() { l.free(); set(l); l.free() }\n", after},
 		{"positional callback", "type release struct{ run func() }\n" + keep + "() { u := release{l.mu.Unlock}; defer u.run() }\n", after},
 		{"generic positional callback", "type pair[T any] struct{ x T; run func() }\n" + keep + "() { u := &pair[int]{0, l.mu.Unlock}; defer u.run() }\n", after},
 		{"stored callback only", "type release struct{ run func() }\n" + keep + "() { _ = release{l.mu.Unlock} }\n", ""},

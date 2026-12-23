@@ -42,10 +42,16 @@ func spawns(fn *types.Func) bool {
 type funcs struct {
 	*Rewriter
 	// values holds what the declaration stores in a variable or field.
-	values  map[token.Pos][]ast.Expr
-	decls   map[token.Pos]*ast.FuncDecl // local functions and methods
-	visited map[token.Pos]bool          // declarations already checked for calls
-	inside  map[token.Pos]bool          // variables that unlockCalls looks into
+	values   map[token.Pos][]ast.Expr
+	decls    map[token.Pos]*ast.FuncDecl // local functions and methods
+	visited  map[token.Pos]bool          // declarations already checked for calls
+	followed map[callback]bool
+}
+
+// Calling a function and calling its return value follow different paths.
+type callback struct {
+	pos    token.Pos
+	result bool
 }
 
 func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
@@ -54,7 +60,7 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		values:   map[token.Pos][]ast.Expr{},
 		decls:    map[token.Pos]*ast.FuncDecl{},
 		visited:  map[token.Pos]bool{},
-		inside:   map[token.Pos]bool{},
+		followed: map[callback]bool{},
 	}
 	for _, file := range c.files {
 		for _, decl := range file.Decls {
@@ -69,6 +75,8 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 
 // bind records assignments in body before following calls in it.
 func (f *funcs) bind(body *ast.BlockStmt) {
+	// A helper can assign a callback to a field we already followed.
+	clear(f.followed)
 	// assign stores each value in its target, or one call in all of them.
 	assign := func(targets, values []ast.Expr) {
 		for i, x := range targets {
@@ -195,8 +203,10 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 			yield(sel)
 			return
 		}
-		if v := f.variable(x); !f.inside[v] {
-			f.inside[v] = true
+		v := f.variable(x)
+		key := callback{v, result}
+		if !f.followed[key] {
+			f.followed[key] = true
 			if fn := f.decls[v]; fn != nil && fn.Body != nil {
 				if !f.visited[v] {
 					f.visited[v] = true
@@ -210,7 +220,6 @@ func (f *funcs) follow(x ast.Expr, result bool, yield func(sel *ast.SelectorExpr
 			for _, value := range f.values[v] {
 				f.follow(value, result, yield)
 			}
-			delete(f.inside, v)
 		}
 	}
 }
