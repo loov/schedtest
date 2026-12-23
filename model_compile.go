@@ -65,33 +65,11 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal fu
 		source = filepath.Join(meta.Dir, filepath.Base(source))
 	}
 	name := fn.Name()[strings.LastIndexByte(fn.Name(), '.')+1:]
-	dir := filepath.Dir(source)
-	list, _ := directories.LoadOrStore(dir, sync.OnceValues(func() (gosource.Package, error) { return gosource.List(dir) }))
-	meta, err := list.(func() (gosource.Package, error))()
-	if err != nil {
-		return machine, err
-	}
-	paths, err := meta.TestFiles(filepath.Base(source))
-	if err != nil {
-		return machine, fmt.Errorf("model: %w", err)
-	}
-	var pkg *ssa.Package
 	if len(cfg.Overlay) > 0 {
-		// Overrides can affect imported packages. Keep their entire type
-		// universe separate from cached builds and linked blocks.
+		// Overrides can affect imported packages and linked blocks.
 		cfg.Interpret = true
-		pkg, err = loadOverlay(meta, paths, cfg.Overlay)
-	} else {
-		cacheKey := strings.Join(paths, "\x00")
-		load, _ := packages.LoadOrStore(cacheKey, sync.OnceValues(func() (*ssa.Package, error) {
-			pkg, err := loadPackage(meta, paths)
-			if err == nil {
-				programScopes.Store(pkg.Prog, new(scopes))
-			}
-			return pkg, err
-		}))
-		pkg, err = load.(func() (*ssa.Package, error))()
 	}
+	pkg, overlayDir, err := scenarioPackage(source, cfg.Overlay)
 	if err != nil {
 		return machine, err
 	}
@@ -126,7 +104,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal fu
 	if len(cfg.Overlay) > 0 {
 		a.overlay = make(map[string][]string, len(cfg.Overlay))
 		for name, src := range cfg.Overlay {
-			a.overlay[overlayPath(meta.Dir, name)] = strings.Split(string(src), "\n")
+			a.overlay[overlayPath(overlayDir, name)] = strings.Split(string(src), "\n")
 		}
 	}
 	machine = build(root, cfg.Mode, a)
@@ -150,10 +128,50 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal fu
 	return machine, err
 }
 
-// directories and packages cache go list and type-checking results,
-// errors included, for the life of the process. A test binary's sources
-// do not change while it runs.
-var directories, packages sync.Map
+// A test binary's sources do not change while it runs. The directory
+// listing and each package load, including errors, live for the process.
+// sources maps each validated source path to its package loader.
+var directories, packages, sources sync.Map
+
+func scenarioPackage(source string, overlay map[string][]byte) (*ssa.Package, string, error) {
+	if len(overlay) == 0 {
+		if load, ok := sources.Load(source); ok {
+			pkg, err := load.(func() (*ssa.Package, error))()
+			return pkg, "", err
+		}
+	}
+	dir := filepath.Dir(source)
+	list, ok := directories.Load(dir)
+	if !ok {
+		list, _ = directories.LoadOrStore(dir, sync.OnceValues(func() (gosource.Package, error) { return gosource.List(dir) }))
+	}
+	meta, err := list.(func() (gosource.Package, error))()
+	if err != nil {
+		return nil, "", err
+	}
+	paths, err := meta.TestFiles(filepath.Base(source))
+	if err != nil {
+		return nil, "", fmt.Errorf("model: %w", err)
+	}
+	if len(overlay) > 0 {
+		pkg, err := loadOverlay(meta, paths, overlay)
+		return pkg, meta.Dir, err
+	}
+	key := strings.Join(paths, "\x00")
+	load, ok := packages.Load(key)
+	if !ok {
+		load, _ = packages.LoadOrStore(key, sync.OnceValues(func() (*ssa.Package, error) {
+			pkg, err := loadPackage(meta, paths)
+			if err == nil {
+				programScopes.Store(pkg.Prog, new(scopes))
+			}
+			return pkg, err
+		}))
+	}
+	sources.Store(source, load)
+	pkg, err := load.(func() (*ssa.Package, error))()
+	return pkg, "", err
+}
 
 // startDir is the directory the test binary started in, before a test
 // could change it. With -trimpath, source paths resolve from here.
