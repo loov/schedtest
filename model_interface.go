@@ -43,7 +43,11 @@ func (a *analysis) resolveMethods(root *ssa.Function, visit func(*ssa.Function, 
 	for scanned < len(a.functions) || tables < len(a.tables) {
 		old := len(sites)
 		for _, fn := range a.functions[scanned:] {
+			live := reachable(fn)
 			for _, block := range fn.Blocks {
+				if !live[block] {
+					continue
+				}
 				for _, ins := range block.Instrs {
 					if call, ok := ins.(ssa.CallInstruction); ok && call.Common().IsInvoke() {
 						sites = append(sites, invokeSite{call.Common(), fn})
