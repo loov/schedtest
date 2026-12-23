@@ -64,3 +64,26 @@ func TestMapEditsAcrossAliases(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestCanSeesMapEdits(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		m := make(map[int]int)
+		s.Go("edit", func(a *schedtest.Actor) {
+			alias := m
+			for i := range 9 {
+				m[i] = i
+			}
+			if !s.Can(func() bool { delete(alias, 0); return len(m) == 8 }) || len(m) != 9 {
+				panic("probe isolation")
+			}
+			alias[4] = 12
+			if !s.Can(func() bool { return m[4] == 12 }) {
+				panic("replace")
+			}
+			delete(m, 7)
+			if !s.Can(func() bool { return len(alias) == 8 }) {
+				panic("delete")
+			}
+		})
+	}, schedtest.Options{})
+}

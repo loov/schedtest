@@ -254,6 +254,9 @@ func init() {
 			if a[1] == 0 {
 				panic("invalid Can probe")
 			}
+			if len(v.mapEdits) != 0 {
+				v.publishMaps()
+			}
 			return boolWord(v.image.can(a[1]))
 		}), use: needsProbes | comparesNone, gap: noGap, in: modes(runs, refuses, runs, refuses, asAround), refusal: "invalid Can probe"},
 
