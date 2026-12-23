@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -77,12 +78,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	}
 	argv := []string{"test", "-count=1", "-v", "-run", c.filter}
 	binary := filepath.Join(dir, "profile.test")
+	profile := filepath.Join(dir, "cpu.out")
 	if mode == "profile" {
-		// An absolute path keeps -outputdir from moving the profile.
-		if c.cpu, err = filepath.Abs(c.cpu); err != nil {
-			return err
-		}
-		argv = append(argv, "-cpuprofile", c.cpu, "-o", binary)
+		// go test truncates an existing file. Give it a private path.
+		argv = append(argv, "-cpuprofile", profile, "-o", binary)
 	}
 	if files.Tests != "" {
 		argv = append(argv, "-overlay="+files.Tests)
@@ -100,9 +99,11 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	result := proctree.Run(cmd)
-	if mode == "profile" && ctx.Err() == nil {
-		if err := summarize(ctx, binary, c.cpu); err != nil && result == nil && ctx.Err() == nil {
-			return err
+	var profileErr error
+	if mode == "profile" {
+		profileErr = saveProfile(profile, c.cpu)
+		if profileErr == nil && ctx.Err() == nil {
+			profileErr = summarize(ctx, binary, profile)
 		}
 	}
 	records, lost := collect(build, reports)
@@ -116,7 +117,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		records, lost = collect(build, reports)
 		result = errInterrupted
 	}
-	return errors.Join(lost, finish(records, replay, c.out, result, lost != nil))
+	return errors.Join(profileErr, lost, finish(records, replay, c.out, result, lost != nil))
 }
 
 // checkRun rejects arguments that would make a run fail or lose its result.
@@ -163,12 +164,26 @@ func untilStopped() (context.Context, context.CancelFunc) {
 	return signal.NotifyContext(context.Background(), stopping...)
 }
 
-// summarize prints the top of a CPU profile. It is an error if go test wrote
-// none, as after a failed build.
-func summarize(ctx context.Context, binary, profile string) error {
-	if _, err := os.Stat(profile); err != nil {
+// saveProfile creates the destination only if it is still free.
+func saveProfile(profile, path string) error {
+	src, err := os.Open(profile)
+	if err != nil {
 		return fmt.Errorf("go test wrote no CPU profile: %w", err)
 	}
+	defer src.Close()
+	dst, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	if err = errors.Join(err, dst.Close()); err != nil {
+		os.Remove(path)
+	}
+	return err
+}
+
+// summarize prints the top of a CPU profile.
+func summarize(ctx context.Context, binary, profile string) error {
 	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=12", binary, profile)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
