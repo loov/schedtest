@@ -166,7 +166,9 @@ func newScope(pkg *ssa.Package) *initScope {
 		init := p.Func("init")
 		if init == nil || len(init.Blocks) == 0 {
 			s.ok = false
-			return s
+			delete(pkgs, p)
+			delete(imports, p.Pkg)
+			continue
 		}
 		roots = append(roots, init)
 	}

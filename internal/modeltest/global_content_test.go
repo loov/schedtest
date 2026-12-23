@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"reflect"
 	"sort"
 	"strings"
@@ -561,5 +562,32 @@ func TestGlobalBoxedLibraryCall(t *testing.T) {
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = jsonWrites }) })
 	if err == nil || !strings.Contains(err.Error(), "unsupported mutable global") {
 		t.Fatal(err)
+	}
+}
+
+// TestImportedSentinel changes io.EOF only in the model source so other
+// tests in this package can still rely on its original value.
+func TestImportedSentinel(t *testing.T) {
+	const file = "global_content_test.go"
+	src, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src = append(src, `
+func changeError[T any](p *T, x T) { *p = x }
+func TestReplaceEOF(t *testing.T) { io.EOF = errors.New("changed") }
+func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
+`...)
+	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: src}}
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.EOF == nil }) },
+		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.ErrClosedPipe == nil }) },
+	} {
+		if _, err := cfg.Compile(setup); err == nil || !strings.Contains(err.Error(), "unsupported mutable global io.") {
+			t.Errorf("want a reassigned sentinel error, got %v", err)
+		}
+	}
+	if _, err := cfg.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.ErrUnexpectedEOF == nil }) }); err != nil {
+		t.Error(err)
 	}
 }

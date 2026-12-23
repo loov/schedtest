@@ -104,18 +104,11 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 }
 
 // reassigned reports whether initialization or test code can change an error
-// variable after its declaration sets it. It reports false for a package
-// without source, or with an importer without source, because their code is
-// not loaded.
+// variable after its declaration sets it. Even without source for the
+// declaration, loaded importers can assign the variable.
 func (a *analysis) reassigned(g *ssa.Global) bool {
 	declared := g.Pkg.Func("init")
-	if declared == nil || len(declared.Blocks) == 0 {
-		return false
-	}
 	scope := a.scope(g.Pkg)
-	if !scope.ok {
-		return false
-	}
 	for fn, uses := range scope.using(g, scope.init) {
 		if fn != declared && !a.onlyReads(uses, g, ModelConfig{}) {
 			return true
