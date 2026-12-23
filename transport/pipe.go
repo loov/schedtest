@@ -46,8 +46,16 @@ type pipeAddr struct{}
 func (pipeAddr) Network() string { return "pipe" }
 func (pipeAddr) String() string  { return "pipe" }
 
+// A gate serializes nonempty calls. Unlike a mutex, a channel lets
+// synctest advance the clock while another caller waits for the gate.
+type gate chan struct{}
+
+func (g gate) lock()   { g <- struct{}{} }
+func (g gate) unlock() { <-g }
+
 type direction struct {
-	read, write, mu             sync.Mutex
+	read, write                 gate
+	mu                          sync.Mutex
 	changed                     chan struct{}
 	buf                         []byte
 	limit                       int
@@ -64,9 +72,11 @@ func Pipe(capacity int) (*Conn, *Conn) {
 	if capacity < 0 {
 		panic("transport: negative capacity")
 	}
-	both := &[2]direction{
-		{limit: capacity, changed: make(chan struct{})},
-		{limit: capacity, changed: make(chan struct{})},
+	both := new([2]direction)
+	for i := range both {
+		d := &both[i]
+		d.read, d.write = make(gate, 1), make(gate, 1)
+		d.limit, d.changed = capacity, make(chan struct{})
 	}
 	return &Conn{&both[0], &both[1], both}, &Conn{&both[1], &both[0], both}
 }
@@ -116,8 +126,8 @@ func expired(at time.Time) bool { return !at.IsZero() && time.Since(at) >= 0 }
 func (c *Conn) Read(p []byte) (int, error) {
 	d := c.in
 	if len(p) != 0 {
-		d.read.Lock()
-		defer d.read.Unlock()
+		d.read.lock()
+		defer d.read.unlock()
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -181,8 +191,8 @@ func (c *Conn) FailWrite(after int, err error) {
 func (c *Conn) Write(p []byte) (int, error) {
 	d := c.out
 	if len(p) != 0 {
-		d.write.Lock()
-		defer d.write.Unlock()
+		d.write.lock()
+		defer d.write.unlock()
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
