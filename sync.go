@@ -61,12 +61,14 @@ func (m *Mutex) Unlock() {
 		// Released actors unwind concurrently.
 		m.run.teardown.Lock()
 		defer m.run.teardown.Unlock()
-	}
-	if !m.locked {
-		if m.run.stopping && m.abandoned > 0 { // deferred after a cancelled Lock or Wait
+		// A cancelled waiter can unwind before the holder finishes
+		// using the mutex, including in its deferred calls.
+		if m.abandoned > 0 {
 			m.abandoned--
 			return
 		}
+	}
+	if !m.locked {
 		panic("sync: unlock of unlocked mutex")
 	}
 	m.locked = false
