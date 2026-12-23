@@ -314,3 +314,14 @@ func TestTeardownCorpus(t *testing.T) {
 		})
 	}
 }
+
+func TestCounterStateOverflow(t *testing.T) {
+	var count schedtest.CounterState
+	count.Add(1<<31 - 1)
+	defer func() {
+		if got := recover(); got != "sync: negative WaitGroup counter" || count != -1<<31 {
+			t.Fatalf("panic %v, count %d", got, count)
+		}
+	}()
+	count.Add(1)
+}
