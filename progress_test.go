@@ -361,3 +361,28 @@ func TestFairActionPanicReplay(t *testing.T) {
 		}
 	}
 }
+
+// A step back to the initial vertex counts it for safety even though
+// the pending search already has it on its stack.
+func TestProgressInitialCount(t *testing.T) {
+	for _, back := range []bool{false, true} {
+		m := Machine[int]{Actors: 1,
+			Offer: func(s, id int) (string, int) {
+				if s == 0 || back {
+					return "move", 1
+				}
+				return "", 0
+			},
+			Resume:     func(s int, c Choice) int { return 1 - s },
+			Eventually: func(s int) bool { return s == 1 },
+		}
+		st, err := m.Explore(Options{})
+		want := 1
+		if back {
+			want = 2
+		}
+		if err != nil || st.States != want {
+			t.Fatal(back, st, err)
+		}
+	}
+}

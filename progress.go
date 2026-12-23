@@ -33,6 +33,13 @@ type vertex struct {
 	edges []edge
 }
 
+// The serial search keeps safety visits in the position table too.
+// The initial vertex is on the stack before any transition reaches it.
+const (
+	safetyOnly    = -2
+	unclaimedRoot = -3
+)
+
 // progressSearch runs Tarjan's algorithm on paths that have never met
 // Eventually. Stack positions double as discovery numbers. A popped
 // position can be reused because edges to closed components use -1.
@@ -55,14 +62,21 @@ func (x *traversal[S]) progress(parallel bool) (err error) {
 		}
 		return x.walk()
 	}
-	p := progressSearch[S]{traversal: x, parallel: parallel, position: make(map[S]int, x.opts.ExpectedStates)}
+	p := progressSearch[S]{traversal: x, parallel: parallel, position: x.progressSeen}
+	if p.position == nil {
+		p.position = make(map[S]int, x.opts.ExpectedStates)
+	}
 	_, err = p.visitPending(x.machine.Initial)
 	return err
 }
 
 func (p *progressSearch[S]) visitPending(state S) (int, error) {
 	i := len(p.stack)
-	p.position[state] = i
+	if i == 0 && !p.parallel && p.progressSeen != nil {
+		p.position[state] = unclaimedRoot
+	} else {
+		p.position[state] = i
+	}
 	p.states = append(p.states, state)
 	// Reuse the edge buffer at this depth on acyclic paths.
 	if i < cap(p.stack) {
@@ -84,8 +98,12 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 			return 0, err
 		}
 	}
-	if len(offers) > 0 && p.opts.canStutter(offers) {
+	if len(offers) == 0 || p.opts.canStutter(offers) {
 		return 0, ProgressError{-1}
+	}
+	fair := p.opts.WeakFair || len(p.opts.FairActions) > 0
+	if fair {
+		p.stack[i].edges = slices.Grow(p.stack[i].edges, len(offers))
 	}
 	for _, a := range offers {
 		for v := range a.count {
@@ -114,7 +132,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 			}
 			to, visited := p.position[next]
 			switch {
-			case visited:
+			case visited && to != safetyOnly:
 				if to >= 0 {
 					low = min(low, to)
 					cyclic = cyclic || to == i
@@ -142,12 +160,11 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 				low = min(low, child)
 				to = p.position[next]
 			}
-			p.stack[i].edges = append(p.stack[i].edges, edge{to, c})
+			if fair || to >= 0 {
+				p.stack[i].edges = append(p.stack[i].edges, edge{to, c})
+			}
 			p.path = p.path[:len(p.path)-1]
 		}
-	}
-	if len(p.stack[i].edges) == 0 {
-		return 0, ProgressError{-1}
 	}
 	if low == i {
 		if cyclic || len(p.stack) > i+1 {

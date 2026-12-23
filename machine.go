@@ -122,15 +122,16 @@ func (m Machine[Snapshot]) Search(t testing.TB, opts Options) Stats {
 
 // traversal holds the machine, path and visited state for one search worker.
 type traversal[S comparable] struct {
-	deadline time.Time
-	pool     *pool
-	machine  Machine[S]
-	views    Observers[S]
-	opts     Options
-	stats    Stats
-	seen     map[S]struct{}
-	ids      stateIDs
-	sleeps   map[S]uint64
+	deadline     time.Time
+	pool         *pool
+	machine      Machine[S]
+	views        Observers[S]
+	opts         Options
+	stats        Stats
+	seen         map[S]struct{}
+	progressSeen map[S]int // Tarjan positions in place of seen for a serial progress walk
+	ids          stateIDs
+	sleeps       map[S]uint64
 	// sleepIDs replaces sleeps, indexed by state ID, with ids marking
 	// the states seen.
 	sleepIDs []uint64
@@ -277,6 +278,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	case opts.Schedule != "" || opts.Reduction == ReductionDPOR || opts.policy() || opts.Compact || m.seenOnResume != nil:
 	case m.stateID != nil && !opts.Exhaustive:
 		x.ids.pages = make(map[uint32]*idPage)
+	case m.Eventually != nil && opts.Workers <= 1:
+		x.progressSeen = make(map[Snapshot]int, opts.ExpectedStates)
 	default:
 		x.seen = make(map[Snapshot]struct{}, opts.ExpectedStates)
 	}
@@ -854,6 +857,19 @@ func (x *traversal[S]) claim(key S, child uint64) (uint64, bool) {
 		}
 		x.sleeps[key] = child
 		return child, known
+	}
+	if x.progressSeen != nil {
+		pos, known := x.progressSeen[key]
+		switch {
+		case !known:
+			x.progressSeen[key] = safetyOnly
+		case pos == unclaimedRoot:
+			x.progressSeen[key] = 0
+		default:
+			return 0, true
+		}
+		x.stats.States++
+		return 0, false
 	}
 	_, known := x.seen[key]
 	if !known {
