@@ -159,8 +159,11 @@ and records invocation and return around the implementation. In the
 case above, each of two actors makes one call and chooses between
 pushing 1, pushing 2 and popping. To give actors different calls, list
 a script per actor. The first actor below pushes 1 or 2 and then pops.
-The second pops once. The actors are named `call0`, `call1` and so on,
-so `m.ActorID("call1")` and a script can select one.
+The second pops once. The actors are named `call0`, `call1` and so on.
+Use `m.ActorID("call1")` to look up the second actor. A
+`schedtest.Script` can run that actor because it has just one input.
+For the first actor, use a numeric schedule to choose the push value.
+`linear.Run` uses `Choose`, and `Script.Choose` requires `ChooseNamed`.
 
 ```go
 c.Actors = []linear.Script[Call]{
