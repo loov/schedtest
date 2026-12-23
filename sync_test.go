@@ -325,3 +325,35 @@ func TestCounterStateOverflow(t *testing.T) {
 	}()
 	count.Add(1)
 }
+
+func TestCancelledWaitPreservesHolder(t *testing.T) {
+	for _, signal := range []bool{false, true} {
+		_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+			mu := s.NewMutex("lock")
+			ready := mu.NewCond("ready")
+			done := make(chan struct{})
+			s.Go("waiter", func(a *schedtest.Actor) {
+				mu.Lock(a)
+				defer close(done)
+				defer mu.Unlock()
+				ready.Wait(a)
+			})
+			s.Go("holder", func(a *schedtest.Actor) {
+				mu.Lock(a)
+				defer mu.Unlock()
+				defer func() {
+					<-done
+					if signal {
+						ready.Signal(a)
+					} else {
+						ready.Broadcast()
+					}
+				}()
+				a.Step("hold")
+			})
+		}, schedtest.Options{Schedule: "0,0,1,1"})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
