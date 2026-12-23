@@ -1,9 +1,6 @@
 package schedtest
 
-import (
-	"fmt"
-	"slices"
-)
+import "slices"
 
 // replay runs one path of a machine again. It calls the callbacks in the
 // order of a serial search, so a path that a search reports fails in the
@@ -144,7 +141,7 @@ func (r *replay[S]) responses() error {
 				err = ProgressError{e.CycleStart + i}
 			}
 			if err != nil {
-				return fmt.Errorf("%s: %w", q.Name, err)
+				return &responseFailure{q.Name, err}
 			}
 		}
 	}

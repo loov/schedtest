@@ -154,3 +154,27 @@ func TestResponsePanicPath(t *testing.T) {
 		t.Errorf("replay ended with %v", err)
 	}
 }
+
+func TestResponseMatches(t *testing.T) {
+	m := Machine[int]{Actors: 1, Offer: func(s, i int) (string, int) { return "loop", 1 }, Resume: func(s int, c Choice) int { return s }, Responses: []Response[int]{{"first", func(int) bool { return true }, func(int) bool { return false }}}}
+	_, err := m.Explore(Options{})
+	f, ok := errors.AsType[*Failure](err)
+	if !ok {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"first", "second", ""} {
+		m.Responses[0].Name = name
+		for _, schedule := range []string{"", Schedule(f.Path)} {
+			_, other := m.Explore(Options{Schedule: schedule})
+			if other == nil || f.Matches(other) != (name == "first") {
+				t.Errorf("response %q schedule %q: %v", name, schedule, other)
+			}
+		}
+	}
+	m.Eventually = m.Responses[0].Then
+	m.Responses = nil
+	_, other := m.Explore(Options{})
+	if other == nil || f.Matches(other) {
+		t.Error(other)
+	}
+}

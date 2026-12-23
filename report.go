@@ -330,7 +330,7 @@ func replayable(cause error) bool {
 // A violation or fault is its own text without wrapped detail, such as a
 // linearizability history, and a deadlock ignores which actor blocked
 // because removing an actor renumbers the rest. A progress failure keeps
-// only whether the path stops or cycles, since a smaller input moves the
+// its response name and whether the path stops or cycles, since a smaller input moves the
 // cycle. A panic drops its stack and keeps the rest of its text even if the
 // panic value is one of the errors above, as saved failure files expect.
 func failureSignature(err error) string {
@@ -348,6 +348,9 @@ func failureSignature(err error) string {
 		return fmt.Sprintf("%T", d)
 	}
 	if p, ok := find[ProgressError](err); ok {
+		if q, ok := find[*responseFailure](err); ok {
+			return fmt.Sprintf("%T response=%q cycle=%v", p, q.name, p.CycleStart >= 0)
+		}
 		return fmt.Sprintf("%T cycle=%v", p, p.CycleStart >= 0)
 	}
 	return signatureType(err) + " " + err.Error()

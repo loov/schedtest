@@ -1,9 +1,5 @@
 package schedtest
 
-import (
-	"fmt"
-)
-
 // Response requires that whenever When holds, Then holds at that state
 // or at some later state on every fair continuation.
 type Response[S comparable] struct {
@@ -16,6 +12,14 @@ type Response[S comparable] struct {
 func (s *Scenario) LeadsTo(name string, when, then func() bool) {
 	interpreterOnly("LeadsTo")
 }
+
+type responseFailure struct {
+	name  string
+	cause error
+}
+
+func (e *responseFailure) Error() string { return e.name + ": " + e.cause.Error() }
+func (e *responseFailure) Unwrap() error { return e.cause }
 
 type responseCheck struct {
 	name       string
@@ -77,7 +81,7 @@ func (x *traversal[S]) responses() (err error) {
 				return err
 			}()
 			if err != nil {
-				return fmt.Errorf("%s: %w", r.Name, err)
+				return &responseFailure{r.Name, err}
 			}
 		}
 		for _, a := range x.machine.offers(s) {
