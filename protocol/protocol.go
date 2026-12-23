@@ -7,8 +7,11 @@ package protocol
 import (
 	"fmt"
 	"iter"
+	"reflect"
 	"slices"
 	"strings"
+
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 // Model describes a protocol. Next must emit successors in deterministic order.
@@ -89,7 +92,8 @@ func (m Model[S]) Explore() (Result, error) {
 }
 
 // Explore allows a compact, lossless state key. The key must distinguish
-// every different state, including history used by the checks.
+// every different state, including history used by the checks. Keys
+// must be comparable and contain no NaN. Signed zeroes are distinct.
 func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 	if err := m.validate(63); err != nil {
 		return Result{}, err
@@ -97,6 +101,17 @@ func Explore[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 	if key == nil {
 		return Result{}, fmt.Errorf("protocol: missing key")
 	}
+	if statekey.NeedsCheck(reflect.TypeFor[K]()) {
+		type signed struct {
+			value K
+			signs string
+		}
+		return exploreMap(m, func(s S) signed { k := key(s); return signed{k, statekey.Signs(k)} })
+	}
+	return exploreMap(m, key)
+}
+
+func exploreMap[S, K comparable](m Model[S], key func(S) K) (Result, error) {
 	f := func(_ *S, _ K, s *S) K { return key(*s) }
 	if len(m.Progress) <= 7 {
 		return explore(m, f, make(dictionary[K, uint8]), 0, nil, Stats{}, nil)
@@ -164,8 +179,12 @@ func explore[S, K comparable, B uint8 | uint64](m Model[S], key func(*S, K, *S) 
 		r.Path = slices.Clone(path)
 		return fmt.Errorf("protocol: %s after %v", name, r.Path)
 	}
+	check := statekey.NeedsCheck(reflect.TypeFor[K]())
 	var visit func(*S, K) (B, error)
 	visit = func(s *S, k K) (B, error) {
+		if check && (!reflect.ValueOf(&k).Elem().Comparable() || k != k) {
+			return 0, fail("state key must be comparable and contain no NaN")
+		}
 		if bits, ok := memo.get(k); ok {
 			if bits == visiting {
 				return 0, fail("cycle in acyclic protocol")
