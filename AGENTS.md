@@ -5,20 +5,20 @@
 Follow the Go project style.
 
 ```
-graph: draw merge edges with the parent's colour
+report: show the cause from the shorter schedule
 
-The edge took the child's colour, so two branches merging into one
-looked like a single line. gitk colours by parent, do the same.
+Minimization can change the state that triggers a violation. Show
+the cause from the same replay as the steps so the values agree.
 
 Fixes #12
 ```
 
 - First line is `area: what changed`. The area is the file or part of the
-  app the change touches (`graph`, `diff`, `find`, `ui`, `core`). Use
-  `all:` for repo-wide changes.
+  project the change touches (`model`, `compiler`, `report`, `search`).
+  Use `all:` for repo-wide changes.
 - The summary after the colon is lowercase and has no trailing period. It
-  completes the sentence "This change modifies gr to ...". Keep the whole
-  line under about 70 characters.
+  completes the sentence "This change modifies schedtest to ...". Keep
+  the whole line under about 70 characters.
 - Leave a blank line, then the body. Wrap it at 72 columns.
 - The body explains why: what was wrong, what the change does about it,
   anything a reviewer would otherwise have to dig for. The diff already
@@ -37,7 +37,7 @@ Before committing, reread the message and fix these:
   happened: "add", "fix", "remove", "use".
 - Selling the change. "greatly improves", "significantly faster". Give the
   number or drop the adverb.
-- Restating the diff. "Update graph.rs and main.rs" or a list of every
+- Restating the diff. "Update report.go and artifacts.go" or a list of every
   touched function. Say why instead.
 - Filler. "This commit", "In order to", "It is worth noting that". Start
   with the point.
