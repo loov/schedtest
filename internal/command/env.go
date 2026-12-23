@@ -88,14 +88,19 @@ func fuzzing(args []string) bool {
 		}
 		name, value, joined := strings.Cut(strings.TrimPrefix(arg, "-"), "=")
 		short, binary := strings.CutPrefix(name, "test.")
-		if !binary {
-			continue
+		takesValue, known := TestFlags[short]
+		if !joined && i+1 < len(args) {
+			if !binary || !known {
+				// As in parseTestFlags, a custom flag may take a separate value.
+				next := args[i+1]
+				takesValue = next == "-" || !strings.HasPrefix(next, "-")
+			}
+			if takesValue {
+				i++
+				value = args[i]
+			}
 		}
-		if !joined && TestFlags[short] && i+1 < len(args) {
-			i++
-			value = args[i]
-		}
-		if short == "fuzz" {
+		if binary && short == "fuzz" {
 			pattern = value
 		}
 	}
