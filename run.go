@@ -314,19 +314,24 @@ func (r *Run) nudge(h uint64) error {
 // blocked. A deadlock it reports gets the label of the blocked actor.
 func (r *Run) terminal(initial bool) error {
 	var final error
+	var blocked Deadlock
 	if r.final != nil {
-		if final = r.final(); final != nil && !has[Deadlock](final) {
-			return final
+		final = r.final()
+		if final != nil {
+			var ok bool
+			if blocked, ok = find[Deadlock](final); !ok {
+				return final
+			}
 		}
 	}
 	for i, a := range r.actors {
-		if !a.finished() {
+		if !a.finished() && (final == nil || blocked == Deadlock(i)) {
 			if initial && r.Nudge != nil {
 				if err := r.nudge(r.hash()); err != nil {
 					return err
 				}
 			}
-			if r.Blocked != nil {
+			if final == nil && r.Blocked != nil {
 				if err := r.Blocked(); err != nil {
 					return err
 				}
@@ -335,14 +340,17 @@ func (r *Run) terminal(initial bool) error {
 			if r.final != nil && final == nil {
 				break
 			}
+			if final == nil {
+				final = Deadlock(i)
+			}
 			if a.variants == 0 && a.poll == nil {
 				// The label belongs to the step before the native wait.
 				if a.label == "" {
-					return fmt.Errorf("%w in a native wait before its first step", Deadlock(i))
+					return fmt.Errorf("%w in a native wait before its first step", final)
 				}
-				return fmt.Errorf("%w in a native wait after %q", Deadlock(i), a.label)
+				return fmt.Errorf("%w in a native wait after %q", final, a.label)
 			}
-			return fmt.Errorf("%w at %q", Deadlock(i), a.label)
+			return fmt.Errorf("%w at %q", final, a.label)
 		}
 	}
 	if final == nil && r.pending {
