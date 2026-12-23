@@ -30,7 +30,9 @@ saved `n=0`. Step 5 changes `c.n` from 0 to 1. Step 6 writes 1 again,
 so only `done` changes. That leaves two completed calls and one increment.
 
 Run one scenario in one test. Each number is the actor's zero-based
-registration index. Use `2.1` for actor 2, variant 1, and `@10ms` to
+scheduler slot. In an interpreted scenario, goroutines started during
+setup also take slots. Use `m.ActorID(name)` to look up a named actor.
+`a.Index()` counts only registered actors. Use `2.1` for actor 2, variant 1, and `@10ms` to
 advance the clock by 10 ms.
 
 ```sh

@@ -6,9 +6,10 @@ import (
 	"strings"
 )
 
-// ActorID returns the registration index of a unique named actor in a
-// compiled scenario. Group members use name[index]. Dynamic actors have
-// no fixed registration index.
+// ActorID returns the scheduler slot of a unique named actor in a
+// compiled scenario. Group members use name[index]. Unlike Actor.Index,
+// the slot counts goroutines started during setup. Dynamic actors have
+// no fixed slot.
 func (m Machine[S]) ActorID(name string) (int, error) {
 	if m.model == nil {
 		return -1, fmt.Errorf("schedtest: actor lookup requires a compiled scenario")

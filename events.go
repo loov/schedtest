@@ -8,7 +8,8 @@ import (
 )
 
 // Choice identifies one scheduled operation. Actor is the zero-based
-// registration index, or -1 for a clock advance of Delay.
+// scheduler slot, or -1 for a clock advance of Delay. In an interpreted
+// scenario, goroutines started in setup also occupy slots.
 type Choice struct {
 	Actor   int
 	Label   string
