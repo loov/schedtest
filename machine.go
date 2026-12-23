@@ -421,6 +421,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if covered != nil && opts.Checkpoint != nil {
 		cp.data.Covered = covered.hits
 	}
+	if cp != nil {
+		cp.data.OverBudget = full
+	}
 	if storageStop || full {
 		x.stats.Complete = false
 		x.stats.BoundComplete = false

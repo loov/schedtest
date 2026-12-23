@@ -33,7 +33,7 @@ type Checkpoint struct {
 	ID   string
 	data frontier
 	busy atomic.Bool
-	done atomic.Bool // data.Completed at the last release
+	done atomic.Bool // published at the last release
 }
 
 // frontier holds the serialized search stack, visited states and choice counts
@@ -45,6 +45,7 @@ type frontier struct {
 	Machine        uint64
 	Process        string
 	Completed, Cut bool
+	OverBudget     bool // traversal finished but storage prevented final checks
 	Frames         []cursor
 	Seen           map[string]int
 	Hits           map[Choice]int
@@ -119,7 +120,7 @@ func (c *Checkpoint) claim() error {
 
 // release publishes the result for Done and ends the claim.
 func (c *Checkpoint) release() {
-	c.done.Store(c.data.Completed && !c.data.Failed)
+	c.done.Store(c.data.Completed && !c.data.Failed && !c.data.OverBudget)
 	c.busy.Store(false)
 }
 

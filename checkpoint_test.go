@@ -281,3 +281,27 @@ func TestUnusedCheckpointID(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckpointTerminalStorage(t *testing.T) {
+	var used int64
+	m := Machine[int]{Actors: 1, Offer: func(s int, _ int) (string, int) { return "run", 1 - s }, Resume: func(s int, c Choice) int { return s + 1 },
+		Terminal: func(int) error { used = 2; return nil }, StorageBytes: func() int64 { return used }}
+	m.goals = []goal[int]{{"never", func(int) bool { return false }}}
+	cp := &Checkpoint{ID: "terminal"}
+	st, err := m.Explore(Options{Checkpoint: cp, MaxBytes: 1})
+	if !errors.Is(err, ErrStorageLimit) || st.Complete || cp.Done() {
+		t.Errorf("%+v done %v: %v", st, cp.Done(), err)
+	}
+	data, err := cp.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved := &Checkpoint{ID: cp.ID}
+	if err = saved.UnmarshalBinary(data); err != nil || saved.Done() {
+		t.Fatalf("restored done %v: %v", saved.Done(), err)
+	}
+	st, err = m.Explore(Options{Checkpoint: saved, MaxBytes: 2})
+	if err == nil || st.Steps != 0 || st.Runs != 0 || saved.Done() {
+		t.Fatalf("%+v done %v: %v", st, saved.Done(), err)
+	}
+}
