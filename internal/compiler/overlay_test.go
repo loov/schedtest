@@ -195,6 +195,8 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"closure in a field", "type hook struct{ run func() }\n", "h := hook{run: func() { b.Add(1) }}", "h.run()", add},
 		{"field of another package", "", "r.Stop = func() { b.Add(1) }", "r.Stop()", add},
 		{"range over a method", "func (b *Box) Each(yield func(int) bool) { b.mu.Lock(); b.mu.Unlock(); yield(b.n) }\n", "", "for range b.Each {}", "may run Box.Each"},
+		{"declared actor alias", "type A = st.Actor\nfunc work(a *A) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
+		{"literal actor alias", "type AP = *st.Actor\nfunc act(b *Box) { b.Add(1) }\n", "r.Go(func(a AP){ act(b) })", "b.Add(1)", add},
 		{"declared actor", "func work(a *st.Actor) { shared.Add(1) }\nvar shared Box\n", "r.Go(work)", "b.Add(1)", add},
 		{"method actor", "func (b *Box) work(a *st.Actor) { b.Add(1) }\n", "r.Go(b.work)", "b.Add(1)", add},
 		{"native method inside a native method", "func (b *Box) Late() { b.mu.Lock(); b.mu.Unlock(); b.Add(1) }\n", "", "b.Late()", "Late runs Box.Add (box.go:4) without a step of its own"},

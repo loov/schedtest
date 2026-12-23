@@ -165,6 +165,21 @@ func (s *source) defined(decl *ast.FuncDecl) {
 	}
 }
 
+// schedtestPointer matches a pointer to a schedtest declaration even
+// when an alias names the pointer or its element.
+func schedtestPointer(t types.Type, name string) bool {
+	ptr, ok := types.Unalias(t).(*types.Pointer)
+	if !ok {
+		return false
+	}
+	elem, ok := types.Unalias(ptr.Elem()).(*types.Named)
+	if !ok {
+		return false
+	}
+	pkg := elem.Obj().Pkg()
+	return pkg != nil && pkg.Path() == "github.com/loov/schedtest" && pkg.Scope().Lookup(name) == elem.Obj()
+}
+
 // typeOf returns the type of x without aliases, since generated code names
 // types such as sync.Mutex directly. Lowering reads types through it so an
 // expression go/types left untyped, such as the blank identifier, fails at

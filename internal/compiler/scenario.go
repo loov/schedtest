@@ -65,7 +65,7 @@ func (s *source) scenario(b *bytes.Buffer, fn *ast.FuncDecl) {
 	s.defined(fn)
 	s.useCode(fn)
 	sig := s.info.Defs[fn.Name].Type().(*types.Signature)
-	if fn.Recv != nil || sig.Params().Len() != 1 || sig.Params().At(0).Type().String() != "*github.com/loov/schedtest.Scenario" || sig.Results().Len() != 0 {
+	if fn.Recv != nil || sig.Params().Len() != 1 || !schedtestPointer(sig.Params().At(0).Type(), "Scenario") || sig.Results().Len() != 0 {
 		s.fail(fn, "expected func(*schedtest.Scenario)")
 	}
 	q := scenario{name: fn.Name.Name, setup: true}

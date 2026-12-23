@@ -121,14 +121,14 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 	default:
 		p.fail(fn, "expected func(*schedtest.Actor, *World) or a method on *World")
 	}
-	if sig.Results().Len() != results || args.Len() > 0 && args.At(0).Type().String() != "*github.com/loov/schedtest.Actor" {
+	if sig.Results().Len() != results || args.Len() > 0 && !schedtestPointer(args.At(0).Type(), "Actor") {
 		p.fail(fn, "expected an actor and no return values")
 	}
-	ptr, ok := world.Type().(*types.Pointer)
+	ptr, ok := types.Unalias(world.Type()).(*types.Pointer)
 	if !ok {
 		p.fail(fn, "expected a pointer to shared state")
 	}
-	named, ok := ptr.Elem().(*types.Named)
+	named, ok := types.Unalias(ptr.Elem()).(*types.Named)
 	if !ok || named.TypeArgs().Len() != 0 {
 		p.fail(fn, "expected a named, non-generic state struct")
 	}
