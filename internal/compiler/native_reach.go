@@ -19,14 +19,15 @@ type nativeReach struct {
 	values   []functionValue // functions that a variable can hold
 }
 
-// syncOp ranks what an operation does to other goroutines.
+// syncOp describes what an operation can do to other goroutines.
 type syncOp int
 
 const (
-	noSync   syncOp = iota
-	releases        // only unlocks
-	syncs           // blocks, wakes others or accesses shared data atomically
-	locks           // enters a critical section
+	noSync   syncOp = 0
+	releases syncOp = 1 << iota // only unlocks
+	syncs                       // blocks, wakes others or accesses shared data atomically
+	locks                       // may enter a critical section
+	anySync  = releases | syncs | locks
 )
 
 // reached describes the function with an operation that a search found.
@@ -206,32 +207,49 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 	}
 	active[fn] = true
 	defer delete(active, fn)
-	started, holds := false, false
+	started, holds, jumped := false, false, false
 	var bad reached
 	r.each(decl.Body, func(n ast.Node, stack []ast.Node) {
 		if bad.name != "" {
 			return
 		}
-		if op := r.operation(n); op >= syncs {
-			holds = holds || !started && op == locks
-			started = true
+		if branch, ok := n.(*ast.BranchStmt); ok && branch.Tok == token.GOTO {
+			jumped = true
+		}
+		id, _ := n.(*ast.Ident)
+		call := called(id, stack)
+		op := r.operation(n)
+		if holds && (op == releases || r.from(n, releases, map[ast.Node]bool{}).name != "") {
+			holds = deferred(call, stack)
+		}
+		if op == locks || op == syncs {
+			if !started {
+				holds = !jumped && r.acquires(call, stack)
+				started = true
+			}
 			return
 		}
-		inner := r.from(n, syncs, map[ast.Node]bool{})
+		inner := r.from(n, syncs|locks, map[ast.Node]bool{})
 		if inner.name == "" {
 			return
 		}
-		locking := r.from(n, locks, map[ast.Node]bool{})
 		if started {
-			if !holds || locking.name != "" {
+			// A helper saved for later can run after the unlock.
+			for _, outer := range stack {
+				switch outer.(type) {
+				case *ast.DeferStmt, *ast.GoStmt, *ast.FuncLit:
+					bad = inner
+					return
+				}
+			}
+			if !holds || r.from(n, locks, map[ast.Node]bool{}).name != "" {
 				bad = inner
 			}
 			return
 		}
-		started, holds = true, locking.name != ""
-		id, _ := n.(*ast.Ident)
+		started, holds = true, !jumped && r.acquires(call, stack)
 		callee, _ := r.info.Uses[id].(*types.Func)
-		once := callee != nil && r.functions[callee.Origin()] != nil && called(id, stack)
+		once := callee != nil && r.functions[callee.Origin()] != nil && call != nil
 		for _, outer := range stack {
 			switch outer.(type) {
 			case *ast.ForStmt, *ast.RangeStmt, *ast.FuncLit, *ast.GoStmt:
@@ -247,21 +265,82 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 	return bad
 }
 
-// called reports whether id, with the given ancestors, names the function
-// of a call.
-func called(id *ast.Ident, stack []ast.Node) bool {
+// acquires recognizes a top-level lock call or a chain of helpers
+// consisting entirely of that call. A conditional call, a TryLock or
+// a helper that also unlocks cannot establish a held lock on return.
+func (r *nativeReach) acquires(call *ast.CallExpr, stack []ast.Node) bool {
+	if call == nil || len(stack) < 2 {
+		return false
+	}
+	stmt, ok := stack[1].(*ast.ExprStmt)
+	if !ok || ast.Unparen(stmt.X) != call {
+		return false
+	}
+	seen := map[*types.Func]bool{}
+	for {
+		fn, ok := callee(r.info, call.Fun)
+		if !ok || seen[fn] {
+			return false
+		}
+		seen[fn] = true
+		if fn.Pkg() != nil && fn.Pkg().Path() == "sync" {
+			recv := fn.Signature().Recv()
+			return recv != nil && !types.IsInterface(recv.Type()) && (fn.Name() == "Lock" || fn.Name() == "RLock")
+		}
+		decl := r.functions[fn.Origin()]
+		if decl == nil || decl.Body == nil || len(decl.Body.List) != 1 {
+			return false
+		}
+		stmt, ok = decl.Body.List[0].(*ast.ExprStmt)
+		if !ok {
+			return false
+		}
+		call, ok = ast.Unparen(stmt.X).(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+	}
+}
+
+// deferred reports whether call runs on return from the enclosing method.
+// Arguments to defer run immediately and a defer inside a closure runs
+// when the closure returns.
+func deferred(call *ast.CallExpr, stack []ast.Node) bool {
+	if call == nil {
+		return false
+	}
+	for _, n := range stack {
+		switch n := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.DeferStmt:
+			lit, ok := ast.Unparen(n.Call.Fun).(*ast.FuncLit)
+			return n.Call == call || ok && lit.Pos() <= call.Pos() && call.End() <= lit.End()
+		}
+	}
+	return false
+}
+
+// called returns the call whose function id names, or nil.
+func called(id *ast.Ident, stack []ast.Node) *ast.CallExpr {
+	if id == nil {
+		return nil
+	}
 	x := ast.Expr(id)
 	for i := len(stack) - 1; i >= 0; i-- {
 		switch outer := stack[i].(type) {
 		case *ast.SelectorExpr, *ast.ParenExpr, *ast.IndexExpr, *ast.IndexListExpr:
 			x = outer.(ast.Expr)
 		case *ast.CallExpr:
-			return outer.Fun == x
+			if outer.Fun == x {
+				return outer
+			}
+			return nil
 		default:
-			return false
+			return nil
 		}
 	}
-	return false
+	return nil
 }
 
 // each calls visit for the nodes under root with their ancestors, leaving
@@ -276,9 +355,9 @@ func (r *nativeReach) each(root ast.Node, visit func(n ast.Node, stack []ast.Nod
 	})
 }
 
-// search finds an operation of at least the given rank that the code in
+// search finds an operation matching mask that the code in
 // root may run. name is the function that holds the code.
-func (r *nativeReach) search(root ast.Node, name string, rank syncOp, seen map[ast.Node]bool) (found reached) {
+func (r *nativeReach) search(root ast.Node, name string, mask syncOp, seen map[ast.Node]bool) (found reached) {
 	if seen[root] {
 		return found
 	}
@@ -287,11 +366,11 @@ func (r *nativeReach) search(root ast.Node, name string, rank syncOp, seen map[a
 		if found.name != "" {
 			return
 		}
-		if r.operation(n) >= rank {
+		if r.operation(n)&mask != 0 {
 			found.name = name
 			return
 		}
-		found = r.from(n, rank, seen)
+		found = r.from(n, mask, seen)
 	})
 	return found
 }
@@ -305,14 +384,14 @@ func (s *source) rewrites(n ast.Node) bool {
 
 // from is search for the functions that n itself may run, leaving out its
 // children.
-func (r *nativeReach) from(n ast.Node, rank syncOp, seen map[ast.Node]bool) (found reached) {
+func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (found reached) {
 	switch n := n.(type) {
 	case *ast.Ident:
 		switch obj := r.info.Uses[n].(type) {
 		case *types.Func:
-			return r.function(obj.Origin(), rank, seen)
+			return r.function(obj.Origin(), mask, seen)
 		case *types.Var:
-			return r.held(obj.Type(), obj, rank, seen)
+			return r.held(obj.Type(), obj, mask, seen)
 		}
 		return found
 	case *ast.CallExpr:
@@ -321,7 +400,7 @@ func (r *nativeReach) from(n ast.Node, rank syncOp, seen map[ast.Node]bool) (fou
 			for v := range fn.Signature().Params().Variables() {
 				if iface, ok := v.Type().Underlying().(*types.Interface); ok {
 					for m := range iface.Methods() {
-						if found = r.function(m, rank, seen); found.name != "" {
+						if found = r.function(m, mask, seen); found.name != "" {
 							return found
 						}
 					}
@@ -337,18 +416,18 @@ func (r *nativeReach) from(n ast.Node, rank syncOp, seen map[ast.Node]bool) (fou
 		return found
 	}
 	if x := n.(ast.Expr); r.info.Types[x].IsValue() {
-		return r.held(r.info.TypeOf(x), nil, rank, seen)
+		return r.held(r.info.TypeOf(x), nil, mask, seen)
 	}
 	return found
 }
 
 // function is search for a call of fn. A call through an interface can
 // select every method of that name.
-func (r *nativeReach) function(fn *types.Func, rank syncOp, seen map[ast.Node]bool) (found reached) {
+func (r *nativeReach) function(fn *types.Func, mask syncOp, seen map[ast.Node]bool) (found reached) {
 	if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 		for _, m := range r.declared {
 			if m.Name() == fn.Name() && sameArity(m.Signature(), fn.Signature()) {
-				if found = r.function(m, rank, seen); found.name != "" {
+				if found = r.function(m, mask, seen); found.name != "" {
 					return found
 				}
 			}
@@ -356,14 +435,14 @@ func (r *nativeReach) function(fn *types.Func, rank syncOp, seen map[ast.Node]bo
 		return found
 	}
 	if decl := r.functions[fn]; decl != nil && decl.Body != nil {
-		return r.search(decl.Body, r.nativeName(fn), rank, seen)
+		return r.search(decl.Body, r.nativeName(fn), mask, seen)
 	}
 	return found
 }
 
 // held is search for a function of type t that a variable or an expression
 // supplies.
-func (r *nativeReach) held(t types.Type, v *types.Var, rank syncOp, seen map[ast.Node]bool) (found reached) {
+func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast.Node]bool) (found reached) {
 	sig, ok := t.Underlying().(*types.Signature)
 	if !ok || v != nil && r.foreign(v) {
 		return found
@@ -372,7 +451,7 @@ func (r *nativeReach) held(t types.Type, v *types.Var, rank syncOp, seen map[ast
 		if value.into != nil && value.into != v || !sameArity(value.sig, sig) {
 			continue
 		}
-		if found = r.search(value.node, "the function at "+r.position(value.node), rank, seen); found.name != "" {
+		if found = r.search(value.node, "the function at "+r.position(value.node), mask, seen); found.name != "" {
 			return found
 		}
 	}
