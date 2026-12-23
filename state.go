@@ -172,14 +172,16 @@ func hasPath(t reflect.Type, path string) bool {
 	if strings.HasSuffix(path, "[]") {
 		return false
 	}
+	first := true
 	for seg := range strings.SplitSeq(path, ".") {
 		name, elems := seg, 0
 		for strings.HasSuffix(name, "[]") {
 			name, elems = name[:len(name)-2], elems+1
 		}
-		if name == "" && elems == 0 {
+		if name == "" && (!first || elems == 0) {
 			return false
 		}
+		first = false
 		if name != "" {
 			if t.Kind() != reflect.Struct {
 				return false

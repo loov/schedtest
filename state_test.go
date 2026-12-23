@@ -178,6 +178,8 @@ func TestStateRejectsBadAdd(t *testing.T) {
 	}{
 		{"typo", func(s *State) { s.Add("q", queue{}, "readers[].wkae") }, `omitted path "readers[].wkae"`},
 		{"missing elem", func(s *State) { s.Add("q", queue{}, "readers.wake") }, `omitted path "readers.wake"`},
+		{"extra dot", func(s *State) { s.Add("q", queue{}, "readers.[].wake") }, `omitted path "readers.[].wake"`},
+		{"split indexes", func(s *State) { s.Add("q", [][]reader{}, "[].[].wake") }, `omitted path "[].[].wake"`},
 		{"elements", func(s *State) { s.Add("q", queue{}, "readers[]") }, `omitted path "readers[]"`},
 		{"uintptr", func(s *State) { s.Add("p", struct{ addr uintptr }{}) }, "p.addr (uintptr)"},
 	} {
@@ -195,6 +197,7 @@ func TestStateRejectsBadAdd(t *testing.T) {
 	r := Run{State: func(s *State) {
 		s.Add("q", queue{readers: []reader{{wake: nil}}}, "readers[].wake")
 		s.Add("r", []reader{}, "[].wake")
+		s.Add("nested", [1][]reader{{{}}}, "[][].wake")
 	}}
 	r.hash()
 }
