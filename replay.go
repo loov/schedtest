@@ -33,17 +33,37 @@ func (r *replay[S]) run(route []Choice) (err error) {
 		// the next step is unavailable, which takes precedence over
 		// Terminal as it does below the limit. A fair cycle may span
 		// several shorter ones, so a progress witness replays in full.
-		if r.opts.MaxSteps > 0 && i == r.opts.MaxSteps && !r.pending() {
+		if r.opts.MaxSteps > 0 && i == r.opts.MaxSteps {
 			if len(r.m.offers(r.state)) == 0 {
 				return unavailable(i, c)
 			}
-			return pathLimit(r.opts.MaxSteps)
+			if r.pending() {
+				trial := *r
+				if failure := trial.progressWitness(route[i:]); failure != nil {
+					*r = trial
+					return failure
+				}
+			}
+			return pathLimit(i)
 		}
 		if err := r.step(c); err != nil {
 			return err
 		}
 	}
 	return r.end()
+}
+
+// progressWitness accepts extra steps only when they prove a progress failure.
+func (r *replay[S]) progressWitness(rest []Choice) error {
+	for _, c := range rest {
+		if err := r.step(c); err != nil || !r.due && len(r.m.Responses) == 0 {
+			return nil
+		}
+	}
+	if err := r.end(); has[ProgressError](err) {
+		return err
+	}
+	return nil
 }
 
 // start checks the conditions that a search evaluates in the initial state.
@@ -147,6 +167,10 @@ func (r *replay[S]) responses() error {
 func (r *replay[S]) pendingResponses(yield func(int, string) bool) {
 	checked := make([]int, len(r.m.Responses)) // states before it need no search of their own
 	for i, s := range r.states {
+		// A long witness can only explain obligations due at the limit.
+		if n := r.opts.MaxSteps; n > 0 && i > n {
+			return
+		}
 		for j, q := range r.m.Responses {
 			if i < checked[j] || !q.When(s) || q.Then(s) {
 				continue

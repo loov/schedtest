@@ -253,6 +253,26 @@ func TestReplayStepLimitProgress(t *testing.T) {
 	}
 }
 
+func TestReplayPendingAtLimit(t *testing.T) {
+	m := Machine[int]{Actors: 1, Offer: func(int, int) (string, int) { return "inc", 1 }, Resume: func(s int, _ Choice) int { return s + 1 }, Eventually: func(s int) bool { return s == 2 }, Check: func(s int) error {
+		if s == 3 {
+			return Violation("late")
+		}
+		return nil
+	}}
+	for range 2 {
+		for _, schedule := range []string{"0,0", "0,0,0"} {
+			st, err := m.Explore(Options{MaxSteps: 1, Schedule: schedule})
+			f, ok := errors.AsType[*Failure](err)
+			if !ok || !errors.Is(err, pathLimit(1)) || len(f.Path) != 1 || st.Steps != 1 {
+				t.Error(st, err)
+			}
+		}
+		m.Responses = []Response[int]{{"done", func(s int) bool { return s == 0 }, m.Eventually}}
+		m.Eventually = nil
+	}
+}
+
 // rerun writes a regression for f and checks that it fails for the same
 // reason after the same steps.
 func rerun(t *testing.T, f *Failure, explore func(Options) (Stats, error)) {
@@ -425,5 +445,21 @@ func TestReplayLongSchedule(t *testing.T) {
 				rerun(t, f, explore)
 			})
 		}
+	}
+}
+
+func TestReplayNewResponsePastLimit(t *testing.T) {
+	m := Machine[int]{Actors: 1,
+		Offer: func(s, _ int) (string, int) {
+			if s == 3 {
+				return "", 0
+			}
+			return "inc", 1
+		},
+		Resume:    func(s int, _ Choice) int { return s + 1 },
+		Responses: []Response[int]{{"done", func(s int) bool { return s == 0 || s == 3 }, func(s int) bool { return s == 2 }}},
+	}
+	if _, err := m.Explore(Options{MaxSteps: 1, Schedule: "0,0,0"}); !errors.Is(err, pathLimit(1)) {
+		t.Error(err)
 	}
 }
