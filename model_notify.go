@@ -86,11 +86,8 @@ func (s *image) tickerNeeded(ch int64) bool {
 const stopCallback int64 = -1
 
 // afterContext registers a cancellation callback and returns a function that
-// can stop it. The stop function holds the timer's index, so a callback's
-// entry stays in the timer list after it runs or stops, and collection keeps
-// every timer while contexts exist. A scenario that registers callbacks in a
-// loop grows every later state. Stop functions that hold a handle instead
-// would let collection drop them.
+// can stop it. A handle keeps the stop function valid when the collector
+// moves or discards other timers.
 func (v *Executor) afterContext(ctx, fn int64) int64 {
 	if ctx == 0 {
 		panic(nilDereference)
@@ -99,8 +96,8 @@ func (v *Executor) afterContext(ctx, fn int64) int64 {
 	if ctx > 0 {
 		v.contextDone(ctx)
 	}
-	v.timers = append(v.timers, timer{ctx: ctx, callback: cmp.Or(fn, nilFunc)})
-	stop := v.pack(stopCallback, int64(len(v.timers)-1))
+	handle := v.newTimer(timer{ctx: ctx, callback: cmp.Or(fn, nilFunc)})
+	stop := v.pack(stopCallback, handle)
 	if ctx > 0 && v.Load(ctx+ctxErr) != 0 {
 		v.startCallbacks(ctx)
 	}
@@ -120,16 +117,18 @@ func (v *Executor) stopFunc(fn int64) bool {
 // pending.
 func (v *Executor) stopContext(fn int64) int64 {
 	v.act()
-	tm := &v.timers[v.values[fn][1]]
-	pending := tm.callback != 0
+	tm := v.findTimer(v.values[fn][1])
+	if tm == nil {
+		return 0
+	}
 	*tm = timer{}
-	return boolWord(pending)
+	return 1
 }
 
 // startCallbacks spawns each pending callback for ctx once.
 func (s *image) startCallbacks(ctx int64) {
 	for i, tm := range s.timers {
-		if tm.ctx != ctx || tm.handle != 0 || tm.callback == 0 {
+		if tm.ctx != ctx || tm.callback == 0 {
 			continue
 		}
 		s.timers[i] = timer{}

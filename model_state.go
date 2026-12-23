@@ -88,6 +88,7 @@ type program struct {
 	sources       map[string][]string
 	labels        map[int64]string
 	fixed         int
+	fixedTimers   int
 	fixedEnd      int64
 	roots         []rootCell
 	rootMask      []bool // marks the words of roots, see image.heapTouched
@@ -650,6 +651,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		panic("scenario registered no actors")
 	}
 	p.fixed = len(s.objects)
+	p.fixedTimers = len(s.timers)
 	p.fixedEnd = s.size
 	p.typeChecks = s.findTypeChecks(a.typeInvariants)
 	s.initScratch()

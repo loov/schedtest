@@ -132,8 +132,9 @@ A pending timer keeps its callback alive even after the caller drops
 the handle. A stopped or expired timer can be reset through a live
 handle. Its channel may also outlive the handle. The collector traces
 these references before dropping an inactive timer, including references
-from other callbacks. It keeps setup timers and preserves the timer
-table in models with contexts because their stop functions use indices.
+from other callbacks. It keeps setup timers at fixed indices for lanes.
+A `context.AfterFunc` stop function holds a heap handle, so moving a
+callback in the timer table leaves the stop function valid.
 Timers that a step started with `time.After`, `NewTimer`, `Tick` or
 `NewTicker` sort by the address of their channel, so it makes no
 difference which actor started one first.
