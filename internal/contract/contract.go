@@ -172,6 +172,7 @@ type fileContracts struct {
 	src  []byte
 	// attached marks the comments whose place in a doc comment is right.
 	attached map[*ast.Comment]bool
+	needed   map[string]bool // stubs called by generated code
 	inserts  []insertion
 	appended strings.Builder // declarations for the end of the file
 }
@@ -180,7 +181,7 @@ type fileContracts struct {
 // files given to New, parsed from src with its comments, since the types of
 // that check belong to its nodes.
 func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
-	r := &fileContracts{Rewriter: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}}
+	r := &fileContracts{Rewriter: c, tf: c.fs.File(file.Pos()), file: file, src: src, attached: map[*ast.Comment]bool{}, needed: map[string]bool{}}
 	for _, decl := range file.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Doc != nil {
 			if err := r.function(fn); err != nil {
@@ -216,7 +217,7 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 				if inFunc {
 					return nil, fmt.Errorf("%s: schedtest:lockorder belongs at package level", c.fs.Position(cm.Slash))
 				}
-				calls, err := c.lockOrder(cm)
+				calls, err := r.lockOrder(cm)
 				if err != nil {
 					return nil, err
 				}
@@ -253,7 +254,7 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 	for stub := range strings.Lines(stubs) {
 		name, _, _ := strings.Cut(strings.TrimPrefix(stub, "func "), "(")
 		name, _, _ = strings.Cut(name, "[")
-		if !c.stubbed[name] && strings.Contains(out, name+"(") {
+		if !c.stubbed[name] && r.needed[name] {
 			// Go lets a package declare these names anew.
 			for _, typ := range []string{"bool", "int", "string"} {
 				if _, obj := c.info.Scopes[file].LookupParent(typ, token.NoPos); obj != types.Universe.Lookup(typ) && strings.Contains(stub, typ) {
@@ -304,6 +305,33 @@ func flag(b bool) string {
 	return "0 != 0"
 }
 
+// available checks that a reference inserted in the program, or at pos
+// inside the contract expression, will bind to the generated declaration.
+func (r *fileContracts) available(t *typed, name string, pos token.Pos) error {
+	if _, obj := t.in.LookupParent(name, t.in.pos); obj != nil {
+		return fmt.Errorf("%s: declaration hides %s needed by a contract at %s", r.fs.Position(obj.Pos()), name, r.fs.Position(t.start))
+	}
+	if pos.IsValid() {
+		for _, scope := range t.info.Scopes {
+			if scope.Contains(pos) && scope.Lookup(name) != nil {
+				return fmt.Errorf("%s: local declaration hides %s needed by the contract", r.fs.Position(t.start+pos-1), name)
+			}
+		}
+	}
+	return nil
+}
+
+// stubs records calls made by the rewrite outside the contract expression.
+func (r *fileContracts) stubs(t *typed, names ...string) error {
+	for _, name := range names {
+		if err := r.available(t, name, token.NoPos); err != nil {
+			return err
+		}
+		r.needed[name] = true
+	}
+	return nil
+}
+
 // check turns the contract t in cm into a statement that fails the run when
 // it does not hold. name is the function or type that failures report.
 func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old oldFunc) (string, error) {
@@ -320,8 +348,14 @@ func (r *fileContracts) check(cm *ast.Comment, kind, name string, t *typed, old 
 	if kind != "invariant" {
 		msg = kind + " failed at " + msg
 	}
+	if err := r.stubs(t, "schedtest_contract"); err != nil {
+		return "", err
+	}
 	stmt := fmt.Sprintf("%sschedtest_contract(%s%s, %s, %s, %s);", r.at(cm.Slash), r.at(t.start), code, strconv.Quote(msg), flag(kind == "requires"), flag(usesOld))
 	if kind == "requires" || kind == "assert" {
+		if err := r.stubs(t, "schedtest_contractBegin"); err != nil {
+			return "", err
+		}
 		stmt = fmt.Sprintf("%sif schedtest_contractBegin(%s) { %s };", r.at(cm.Slash), flag(false), stmt)
 	}
 	return stmt, nil
@@ -422,6 +456,9 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		}
 		r.olds++
 		name := fmt.Sprintf("schedtest_old%d", r.olds)
+		if err := r.available(x, name, arg.Pos()); err != nil {
+			return "", err
+		}
 		oldParams = append(oldParams, name+" "+spelled)
 		oldArgs = append(oldArgs, r.at(pos)+code)
 		return name, nil
@@ -463,6 +500,14 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	params, args = append(params, oldParams...), append(args, oldArgs...)
 	r.count++
 	gen := fmt.Sprintf("schedtest_ensures%d", r.count)
+	if fn.Recv == nil {
+		if err := r.available(x, gen, token.NoPos); err != nil {
+			return "", err
+		}
+	}
+	if err := r.stubs(x, "schedtest_contractUnwinding", "schedtest_contractBegin"); err != nil {
+		return "", err
+	}
 	typeParams, typeArgs := "", ""
 	if fn.Type.TypeParams != nil {
 		// Nothing can name a blank type parameter, so the check does not
@@ -494,6 +539,9 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		recv, gen, typeParams, strings.Join(params, ", "), flag(false), strings.Join(loads, " "), stmt)
 	register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
 	if len(oldArgs) > 0 {
+		if err := r.stubs(x, "schedtest_contractEnd"); err != nil {
+			return "", err
+		}
 		register = "if schedtest_contractBegin(" + flag(true) + ") { " + register + " schedtest_contractEnd() };"
 	}
 	return register, nil
@@ -670,6 +718,9 @@ func (r *fileContracts) snapshot(cm *ast.Comment) error {
 	t := types.Default(tv.Type)
 	if !copies(t, true, nil) {
 		return fail(x.start, "%s would share memory with %s; save a number, bool, string or a struct or array of those, such as a field or a length", name, types.TypeString(t, types.RelativeTo(r.pkg)))
+	}
+	if err := r.stubs(x, "schedtest_snapshotBegin", "schedtest_snapshotEnd"); err != nil {
+		return err
 	}
 	v := types.NewVar(at, r.pkg, name, t)
 	place.scope.Insert(v)
