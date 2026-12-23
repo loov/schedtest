@@ -68,6 +68,9 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 			binary = true
 			continue
 		}
+		if name == "?" && !binary && !joined {
+			name = "help" // go test accepts -? and --? too
+		}
 		short := strings.TrimPrefix(name, "test.")
 		takesValue, known := goTestFlags[short]
 		if short != name {
