@@ -122,3 +122,16 @@ func TestCrosscheckLinearOverlay(t *testing.T) {
 		}
 	}
 }
+
+func TestCrosscheckCoverageBudget(t *testing.T) {
+	setup := func(s *Scenario, n int) {
+		var v int
+		s.Go("actor", func(a *Actor) { v = a.Choose("pick", crossRuns+2) })
+		s.Cover("goal", func() bool { return v == n })
+	}
+	for _, n := range []int{crossVerify + 1, crossRuns} {
+		if _, err := CompileCase(n, setup); err != nil {
+			t.Error(n, err)
+		}
+	}
+}

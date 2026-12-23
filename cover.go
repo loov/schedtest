@@ -26,6 +26,9 @@ type goal[S comparable] struct {
 	holds func(S) bool
 }
 
+// incompleteCoverage marks goals still pending when the search stopped early.
+type incompleteCoverage struct{ error }
+
 type coverage[S comparable] struct {
 	pending []goal[S]
 	hits    []Witness
