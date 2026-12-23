@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"slices"
@@ -346,10 +347,10 @@ func snapshotOutcome(err error) string {
 	switch {
 	case err == nil:
 		return "passes"
+	case errors.As(err, new(schedtest.Deadlock)):
+		return "deadlock"
 	case strings.Contains(err.Error(), "assert failed"), strings.Contains(err.Error(), "requires failed"), strings.Contains(err.Error(), "ensures failed"):
 		return "assert"
-	case strings.Contains(err.Error(), "deadlock"):
-		return "deadlock"
 	}
 	return ""
 }
