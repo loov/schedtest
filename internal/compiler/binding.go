@@ -185,6 +185,14 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, mutexes int) map[stri
 	var copied ast.Node
 	if len(bound) > 0 {
 		copied = p.copies(st)
+	} else if mutexes == 1 {
+		// Copies of an unbound world are safe, but a different struct
+		// can bind the condition through fields that fieldUses cannot see.
+		p.inspect(func(n ast.Node, _ []ast.Node) {
+			if p.changesFields(n, st) {
+				p.fail(n, "cannot tell which mutex the converted world uses")
+			}
+		})
 	}
 	for f := range st.Fields() {
 		if syncType(f.Type()) != "sync.Cond" {
@@ -444,7 +452,27 @@ func (p *source) copies(st *types.Struct) (found ast.Node) {
 	return found
 }
 
+// changesFields checks explicit conversions and implicit assignment
+// through an unnamed struct with different field objects.
+func (p *source) changesFields(n ast.Node, st *types.Struct) bool {
+	if call, ok := n.(*ast.CallExpr); ok && p.info.Types[call.Fun].IsType() && len(call.Args) == 1 {
+		from, to := p.info.TypeOf(call.Args[0]), p.info.TypeOf(call)
+		if from != nil && to != nil && !types.IsInterface(to) && (pointee(from).Underlying() == st) != (pointee(to).Underlying() == st) {
+			return true
+		}
+	}
+	x, ok := n.(ast.Expr)
+	if !ok || !p.info.Types[x].IsValue() {
+		return false
+	}
+	u, ok := types.Unalias(p.info.TypeOf(x)).(*types.Struct)
+	return ok && u != st && types.IdenticalIgnoreTags(u, st)
+}
+
 func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
+	if p.changesFields(n, st) {
+		return true
+	}
 	switch n := n.(type) {
 	case *ast.FuncType:
 		// A return without results copies the named ones.
@@ -467,11 +495,6 @@ func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
 			return t != nil && copiesElements(t, st)
 		}
 		if p.info.Types[n.Fun].IsType() && len(n.Args) == 1 {
-			// Another struct with the same fields has other objects for them.
-			from, to := p.info.TypeOf(n.Args[0]), p.info.TypeOf(n)
-			if from != nil && to != nil && (pointee(from).Underlying() == st) != (pointee(to).Underlying() == st) && !types.IsInterface(to) {
-				return true
-			}
 			break
 		}
 		return false
@@ -487,9 +510,6 @@ func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
 	t, value := p.info.TypeOf(x), p.info.Types[x].IsValue()
 	if t == nil {
 		return false
-	}
-	if u, ok := types.Unalias(t).(*types.Struct); ok && value && u != st && types.IdenticalIgnoreTags(u, st) {
-		return true // assignable to the world without a conversion
 	}
 	if _, lit := x.(*ast.CompositeLit); lit || !holds(t, st) {
 		return false

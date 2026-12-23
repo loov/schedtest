@@ -152,6 +152,9 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + "func build(w *World) *World { w = &World{c: sync.Cond{L: &w.a}}; return w }", "c.L must be a mutex field of the same world"},
 		{one + "func build() World { w := World{}; w.c.L = &w.a; return w }", "copy of a world whose c.L names the mutex of the original"},
 		{one + "func (w World) held() bool { return w.a.TryLock() }\nfunc build() *World { w := &World{}; w.c.L = &w.a; w.held(); return w }", "copy of a world whose c.L names the mutex of the original"},
+		{one + "type twin struct{ a sync.Mutex; rw sync.RWMutex; c sync.Cond; Count int }\nfunc (w *World) bind() { p:=(*twin)(w); p.c.L=&p.rw }", "cannot tell which mutex"},
+		{one + "type twin struct{ a sync.Mutex; rw sync.RWMutex; c sync.Cond; Count int }\nfunc build(p *twin) *World { p.c.L=&p.rw; return (*World)(p) }", "cannot tell which mutex"},
+		{one + "func copyWorld(w World) World {return w}", ""},
 		// Any pointer to the condition can reach code that sets L.
 		{one + rebind + "func (w *World) rebind() { store(&w.c, sync.Cond{L: &w.rw}) }", "assign c.L directly; a pointer to the condition"},
 		{one + rebind + "func (w *World) rebind() { c := &w.c; store(&c.L, sync.Locker(&w.rw)) }", "assign c.L directly; a pointer to the condition"},
