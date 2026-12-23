@@ -50,7 +50,7 @@ import ("testing";"github.com/loov/schedtest")
 func TestOther(t *testing.T){ t.Fatal("unexpected test") }
 func BenchmarkX(b *testing.B){
  b.Run("case.1",func(b *testing.B){
-  schedtest.Check(b,func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
+  schedtest.Check(struct{testing.TB}{b},func(s *schedtest.Scenario){s.Go("boom",func(a *schedtest.Actor){a.Fatal("broken")})},schedtest.Options{})
  })
 }`,
 	})
@@ -58,7 +58,7 @@ func BenchmarkX(b *testing.B){
 		t.Fatal(err)
 	}
 	saved := load(t, "failure.json")
-	if saved.Test != "BenchmarkX/case.1" {
+	if saved.Test != "BenchmarkX/case.1" || !saved.Benchmark {
 		t.Fatal(saved)
 	}
 	t.Setenv("GOFLAGS", "-mod=mod -bench=Other")

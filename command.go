@@ -51,7 +51,14 @@ func reportRun(t testing.TB, o Options, st Stats, err error) {
 	if command.Current.Legacy {
 		r.OldCause = prefix + oldSignature(f.Cause)
 	}
-	_, r.Benchmark = t.(*testing.B)
+	switch t.(type) {
+	case *testing.B:
+		r.Benchmark = true
+	case *testing.T, *testing.F:
+	default:
+		// A testing.TB wrapper still reports the benchmark's full name.
+		r.Benchmark = strings.HasPrefix(r.Test, "Benchmark")
+	}
 	if f.Shorter != nil && f.requested != nil {
 		r.Requested = Schedule(f.requested)
 	}
