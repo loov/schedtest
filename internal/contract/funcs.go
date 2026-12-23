@@ -267,8 +267,17 @@ func (f *funcs) dispatch(want *types.Func, result bool, yield func(*ast.Selector
 			}
 			recv := f.info.TypeOf(fn.Recv.List[0].Type)
 			obj, _, _ := types.LookupFieldOrMethod(recv, true, f.pkg, want.Name())
-			if obj == nil || obj.Id() != want.Id() || !types.Identical(obj.Type(), want.Type()) {
+			method, ok := obj.(*types.Func)
+			if !ok || method.Id() != want.Id() {
 				continue
+			}
+			// Instantiating a receiver can change its parameter and
+			// result types. It cannot change their counts or variadic form.
+			if have, need := method.Origin().Signature(), want.Signature(); !types.Identical(have, need) {
+				if have.RecvTypeParams().Len() == 0 || have.Params().Len() != need.Params().Len() ||
+					have.Results().Len() != need.Results().Len() || have.Variadic() != need.Variadic() {
+					continue
+				}
 			}
 			f.follow(fn.Name, result, yield)
 		}

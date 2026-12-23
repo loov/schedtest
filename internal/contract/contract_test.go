@@ -355,6 +355,9 @@ func (l *house) change()          { l.n++ }
 		{"constructor safe", "func setup(l *list){l.free=func(){}}\n" + keep + "(){defer l.free()}\n", ""},
 		{"release via interface", "func(l *list) Release(){l.mu.Unlock()}\n" + keep + "(){var r interface{Release()}=l;r.Release()}\n", after},
 		{"release via constraint", "func(l *list) Release(){l.mu.Unlock()}\nfunc drop[T interface{Release()}](t T){t.Release()}\n" + keep + "(){drop(l)}\n", after},
+		{"generic receiver", "type dropper[T any] struct{l *list}; func(d dropper[T]) Drop(T){ d.l.mu.Unlock() }\n" + keep + "(){ var r interface{Drop(int)}=dropper[int]{l}; r.Drop(1) }\n", after},
+		{"promoted generic method", "type dropper[T any] struct{l *list}; func(d *dropper[T]) Drop([]T){ d.l.mu.Unlock() }; type wrapper struct{dropper[int]}\n" + keep + "(){ var r interface{Drop([]int)}=&wrapper{dropper[int]{l}}; release:=r.Drop; defer release(nil) }\n", after},
+		{"unrelated generic method", "type dropper[T any] struct{l *list}; func(d dropper[T]) Drop(T){ d.l.mu.Unlock() }; type other struct{};func(other) Drop(){}\n" + keep + "(){ var r interface{Drop()}=other{}; r.Drop() }\n", ""},
 		{"unrelated implementation", "type other struct{};func(*other) Release(){};func(l *list) Release(int){l.mu.Unlock()}\n" + keep + "(){var r interface{Release()}=&other{};r.Release()}\n", ""},
 		// Nothing assigns name, only the field that leads to it.
 		{"mutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.guard = &x.mu; x.mu.Unlock() }\n", "ensures reads x.guard after"},
