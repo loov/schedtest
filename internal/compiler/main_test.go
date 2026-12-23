@@ -987,3 +987,23 @@ func TestParenthesizedBounds(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestForeignActorWorld(t *testing.T) {
+	dir := module(t, map[string]string{
+		"other/state.go": "package other\ntype World struct{ Count int }\n",
+		"actors.go": `package demo
+ import ("demo/other"; "github.com/loov/schedtest")
+ type World struct{ Count int }
+ type Alias = other.World
+ //schedtest:actor
+ func Local(a *schedtest.Actor,w *World){ a.Step("start"); w.Count++ }
+ //schedtest:actor
+ func Foreign(a *schedtest.Actor,w *Alias){ a.Step("start"); w.Count++ }
+ //schedtest:scenario Both Local Foreign
+ `,
+	})
+	err := (Options{}).Generate(dir, filepath.Join(dir, DefaultOutput))
+	if err == nil || !strings.Contains(err.Error(), "actors.go:8:") || !strings.Contains(err.Error(), "local") {
+		t.Fatal(err)
+	}
+}

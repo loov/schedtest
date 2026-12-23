@@ -260,7 +260,7 @@ func (s *source) plans(b *bytes.Buffer, file *ast.File, resolve func(*ast.Commen
 				arg, duration, timed := strings.Cut(arg, "@")
 				name, count, many := strings.Cut(arg, "*")
 				p := resolve(c, name)
-				if q.count > 0 && q.groups[0].actor.world != p.world {
+				if q.count > 0 && q.groups[0].actor.worldObj != p.worldObj {
 					s.fail(c, "expected actors sharing a world")
 				}
 				n := 1
