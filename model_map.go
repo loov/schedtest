@@ -199,25 +199,14 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	if val == nil && !found {
 		return
 	}
-	edit := func(data []int64) []int64 {
-		switch {
-		case val == nil:
-			return slices.Delete(data, i, i+2)
-		case found:
-			data[i+1] = v.eval(val)
-			return data
-		default:
-			return slices.Insert(data, i, k, v.eval(val))
-		}
-	}
 	// Small edits fit on the stack. For larger maps, interning after
 	// each insertion would retain every prefix of the map forever.
 	var buf [16]int64
 	if len(data) < len(buf) && v.mapEdits[addr] == nil {
-		data = edit(append(buf[:0], data...))
+		small := v.editEntries(append(buf[:0], data...), i, found, k, val)
 		var id int64
-		if len(data) > 0 {
-			id = v.pack(data...)
+		if len(small) > 0 {
+			id = v.pack(small...)
 		}
 		v.mapWrite(addr, id, mask)
 		return
@@ -229,9 +218,27 @@ func (v *Executor) update(m, key, val ssa.Value) {
 		v.mapEdits = make(map[int64][]int64)
 	}
 	if v.mapEdits[addr] == nil {
-		data = slices.Clone(data)
+		capacity := len(data)
+		if !found {
+			capacity += 2
+		}
+		data = append(make([]int64, 0, capacity), data...)
 	}
-	v.mapEdits[addr] = edit(data)
+	v.mapEdits[addr] = v.editEntries(data, i, found, k, val)
+}
+
+// Keep this out of update's closure so escape analysis can distinguish
+// the two callers. Only the edits saved in mapEdits outlive update.
+func (v *Executor) editEntries(data []int64, i int, found bool, k int64, val ssa.Value) []int64 {
+	switch {
+	case val == nil:
+		return slices.Delete(data, i, i+2)
+	case found:
+		data[i+1] = v.eval(val)
+		return data
+	default:
+		return slices.Insert(data, i, k, v.eval(val))
+	}
 }
 
 // publishMaps interns only the final contents, in a stable order. mapWrite
