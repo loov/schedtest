@@ -245,3 +245,25 @@ func TestCheckpointVersion(t *testing.T) {
 		t.Error("restored a checkpoint with the order of an older version")
 	}
 }
+
+// A callback can return the storage error after its state has entered Seen.
+func TestCheckpointCallbackLimit(t *testing.T) {
+	for _, limit := range []int64{0, 100} {
+		for _, failure := range []error{ErrStorageLimit, errors.Join(ErrStorageLimit, Violation("bad"))} {
+			m := twoWriters()
+			m.StorageBytes = func() int64 { return 1 }
+			m.Terminal = func([2]int) error { return failure }
+			cp := &Checkpoint{ID: "two"}
+			opts := Options{Checkpoint: cp, MaxBytes: limit}
+			if _, err := m.Explore(opts); !errors.Is(err, ErrStorageLimit) {
+				t.Fatal(err)
+			}
+			if _, err := cp.MarshalBinary(); err == nil {
+				t.Error("saved a failed checkpoint")
+			}
+			if st, err := m.Explore(opts); err == nil || st.Complete {
+				t.Error("resumed past the failure", st, err)
+			}
+		}
+	}
+}
