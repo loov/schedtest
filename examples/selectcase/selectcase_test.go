@@ -18,13 +18,16 @@ func TestJobResult(t *testing.T) {
 	}
 	var paths []outcome
 	var value int
-	p.Check = func(s jobResultState) error {
-		h := s.World.outcomes
-		if h.N != 1 {
-			value = 0
-		} else {
-			value = h.Data[0]
+	terminal := p.Terminal
+	p.Terminal = func(s jobResultState) error {
+		if err := terminal(s); err != nil {
+			return err
 		}
+		h := s.World.outcomes
+		if h.N != 1 || h.Data[0] != 7 && h.Data[0] != cancelled {
+			return schedtest.Violation("expected one delivery or cancellation")
+		}
+		value = h.Data[0]
 		return nil
 	}
 	opts := schedtest.Options{
@@ -68,7 +71,11 @@ func TestJobResultAgainstGo(t *testing.T) {
 
 		plan := newJobResult()
 		var got []int
+		invariant := plan.Check
 		plan.Check = func(s jobResultState) error {
+			if err := invariant(s); err != nil {
+				return err
+			}
 			h := s.World.outcomes
 			got = h.Data[:h.N]
 			return nil
