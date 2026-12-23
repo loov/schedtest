@@ -49,7 +49,7 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 
 // isSentinel reports whether the model can treat a global error as a fixed
 // value.
-func isSentinel(g *ssa.Global) bool {
+func (a *analysis) isSentinel(g *ssa.Global) bool {
 	if !types.Identical(g.Type().Underlying().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
 		return false
 	}
@@ -61,15 +61,28 @@ func isSentinel(g *ssa.Global) bool {
 	}
 	_, known := ioErrors[g.Name()]
 	known = known && g.Pkg.Pkg.Path() == "io"
-	if init := g.Pkg.Func("init"); init != nil {
+	init := g.Pkg.Func("init")
+	if init == nil || len(init.Blocks) == 0 {
+		return known
+	}
+	check := func(ins ssa.Instruction) {
+		if store, ok := ins.(*ssa.Store); ok && store.Addr == g {
+			if call, ok := store.Val.(*ssa.Call); ok {
+				fn := call.Call.StaticCallee()
+				known = fn != nil && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "errors" && fn.Name() == "New"
+			}
+		}
+	}
+	if scope := a.scope(g.Pkg); scope.ok {
+		for _, ins := range scope.uses[g][init] {
+			check(ins)
+		}
+	} else {
+		// A missing importer body prevents indexing but the declaration
+		// itself is still available.
 		for _, block := range init.Blocks {
 			for _, ins := range block.Instrs {
-				if store, ok := ins.(*ssa.Store); ok && store.Addr == g {
-					if call, ok := store.Val.(*ssa.Call); ok {
-						fn := call.Call.StaticCallee()
-						known = fn != nil && fn.Pkg != nil && fn.Pkg.Pkg.Path() == "errors" && fn.Name() == "New"
-					}
-				}
+				check(ins)
 			}
 		}
 	}

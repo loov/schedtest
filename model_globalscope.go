@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"go/types"
+	"iter"
 	"slices"
 	"strings"
 	"sync"
@@ -80,9 +81,8 @@ type initScope struct {
 	other []*ssa.Function
 	// tests holds the code test functions run, see testCode.
 	tests []*ssa.Function
-	// uses holds the functions above that name each global, so that a check
-	// of one global does not read the others.
-	uses map[*ssa.Global]map[*ssa.Function]bool
+	// uses lists the instructions that name each global, in block order.
+	uses map[*ssa.Global]map[*ssa.Function][]ssa.Instruction
 	// ok is false when an initializer has no body to check.
 	ok bool
 }
@@ -192,8 +192,13 @@ func newScope(pkg *ssa.Package) *initScope {
 	}
 	s.tests = s.testCode()
 
-	s.uses = map[*ssa.Global]map[*ssa.Function]bool{}
+	s.uses = map[*ssa.Global]map[*ssa.Function][]ssa.Instruction{}
+	clear(seen)
 	for _, fn := range slices.Concat(s.init, s.indirect, s.other, s.tests) {
+		if seen[fn] {
+			continue
+		}
+		seen[fn] = true
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
 				args = ins.Operands(args[:0])
@@ -203,9 +208,9 @@ func newScope(pkg *ssa.Package) *initScope {
 					}
 					if g, ok := (*arg).(*ssa.Global); ok {
 						if s.uses[g] == nil {
-							s.uses[g] = map[*ssa.Function]bool{}
+							s.uses[g] = map[*ssa.Function][]ssa.Instruction{}
 						}
-						s.uses[g][fn] = true
+						s.uses[g][fn] = append(s.uses[g][fn], ins)
 					}
 				}
 			}
@@ -215,14 +220,17 @@ func newScope(pkg *ssa.Package) *initScope {
 }
 
 // using returns the functions in fns that name g.
-func (s *initScope) using(g *ssa.Global, fns []*ssa.Function) []*ssa.Function {
-	var found []*ssa.Function
-	for _, fn := range fns {
-		if s.uses[g][fn] {
-			found = append(found, fn)
+func (s *initScope) using(g *ssa.Global, lists ...[]*ssa.Function) iter.Seq2[*ssa.Function, []ssa.Instruction] {
+	return func(yield func(*ssa.Function, []ssa.Instruction) bool) {
+		users := s.uses[g]
+		for _, fns := range lists {
+			for _, fn := range fns {
+				if uses := users[fn]; len(uses) > 0 && !yield(fn, uses) {
+					return
+				}
+			}
 		}
 	}
-	return found
 }
 
 // boxedMethod is a method of a value that code converts to an interface.
@@ -561,7 +569,7 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 			if writers[fn] || packageInit(fn) || initFunction(fn) {
 				continue
 			}
-			if s.uses[g][fn] && !a.onlyReads(fn, g, ModelConfig{}) || references(fn, writers) {
+			if len(s.uses[g][fn]) > 0 && !a.onlyReads(s.uses[g][fn], g, ModelConfig{}) || references(fn, writers) {
 				writers[fn] = true
 				changed = true
 			}
@@ -571,14 +579,14 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 		if references(fn, writers) {
 			return true
 		}
-		if !s.uses[g][fn] {
+		if len(s.uses[g][fn]) == 0 {
 			continue
 		}
 		config := cfg
 		if slices.Contains(s.tests, fn) {
 			config = ModelConfig{}
 		}
-		if !a.onlyReads(fn, g, config) {
+		if !a.onlyReads(s.uses[g][fn], g, config) {
 			return true
 		}
 	}

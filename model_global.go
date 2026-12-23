@@ -47,15 +47,15 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	if slices.Contains(cfg.Sentinels, configName(a.root, g.Pkg.Pkg, g.Name())) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
 		return true
 	}
-	if isSentinel(g) {
-		fixed, known := a.fixedErrors[g]
-		if !known {
-			fixed = !a.reassigned(g)
-			if a.fixedErrors == nil {
-				a.fixedErrors = map[*ssa.Global]bool{}
-			}
-			a.fixedErrors[g] = fixed
+	if fixed, known := a.fixedErrors[g]; known {
+		return fixed
+	}
+	if a.isSentinel(g) {
+		fixed := !a.reassigned(g)
+		if a.fixedErrors == nil {
+			a.fixedErrors = map[*ssa.Global]bool{}
 		}
+		a.fixedErrors[g] = fixed
 		return fixed
 	}
 	for _, init := range a.globals {
@@ -80,8 +80,8 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		return true
 	}
 	init := initializer{global: g}
-	for _, fn := range scope.using(g, scope.init) {
-		if !init.scan(fn) {
+	for fn, uses := range scope.using(g, scope.init) {
+		if !init.scan(fn, uses) {
 			return false
 		}
 	}
@@ -108,7 +108,6 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 // without source, or with an importer without source, because their code is
 // not loaded.
 func (a *analysis) reassigned(g *ssa.Global) bool {
-	var args []*ssa.Value
 	declared := g.Pkg.Func("init")
 	if declared == nil || len(declared.Blocks) == 0 {
 		return false
@@ -117,28 +116,21 @@ func (a *analysis) reassigned(g *ssa.Global) bool {
 	if !scope.ok {
 		return false
 	}
-	for _, fn := range scope.using(g, scope.init) {
-		if fn != declared && !a.onlyReads(fn, g, ModelConfig{}) {
+	for fn, uses := range scope.using(g, scope.init) {
+		if fn != declared && !a.onlyReads(uses, g, ModelConfig{}) {
 			return true
 		}
 	}
-	for _, block := range declared.Blocks {
-		for _, ins := range block.Instrs {
-			switch op := ins.(type) {
-			case *ssa.DebugRef, *ssa.UnOp:
+	for _, ins := range scope.uses[g][declared] {
+		switch op := ins.(type) {
+		case *ssa.DebugRef, *ssa.UnOp:
+			continue
+		case *ssa.Store:
+			if op.Addr == g {
 				continue
-			case *ssa.Store:
-				if op.Addr == g {
-					continue
-				}
-			}
-			args = ins.Operands(args[:0])
-			for _, arg := range args {
-				if arg != nil && *arg == g {
-					return true
-				}
 			}
 		}
+		return true
 	}
 	return a.changedBy(initializer{global: g}, scope) != nil
 }
@@ -164,15 +156,15 @@ func (a *analysis) mutable(g *ssa.Global) (ok bool, writer *ssa.Function) {
 	init := initializer{global: g, mutable: true}
 	known := true
 	var helpers []*ssa.Function
-	for _, fn := range scope.using(g, scope.init) {
+	for fn, uses := range scope.using(g, scope.init) {
 		if !packageInit(fn) && !initFunction(fn) {
 			helpers = append(helpers, fn)
 		} else {
-			known = init.scan(fn) && known
+			known = init.scan(fn, uses) && known
 		}
 	}
 	for _, fn := range helpers {
-		if !a.onlyReads(fn, g, ModelConfig{}) || !init.keepsContent(fn) {
+		if !a.onlyReads(scope.uses[g][fn], g, ModelConfig{}) || !init.keepsContent(scope.uses[g][fn]) {
 			return false, fn
 		}
 	}
@@ -191,26 +183,24 @@ func (a *analysis) mutable(g *ssa.Global) (ok bool, writer *ssa.Function) {
 // initialization calls through an interface, and it writes the variable, or
 // fills the map or channel that the variable starts with.
 func (a *analysis) changedBy(init initializer, s *initScope) *ssa.Function {
-	for _, fn := range s.using(init.global, slices.Concat(s.indirect, s.tests)) {
-		if !a.onlyReads(fn, init.global, ModelConfig{}) || !init.keepsContent(fn) {
+	for fn, uses := range s.using(init.global, s.indirect, s.tests) {
+		if !a.onlyReads(uses, init.global, ModelConfig{}) || !init.keepsContent(uses) {
 			return fn
 		}
 	}
 	return nil
 }
 
-// keepsContent reports whether fn leaves the map or channel that the global
-// starts with as it is. Other initial values refer to no memory.
-func (init *initializer) keepsContent(fn *ssa.Function) bool {
+// keepsContent reports whether a function leaves the initial map or
+// channel as it is. Other initial values refer to no memory.
+func (init *initializer) keepsContent(uses []ssa.Instruction) bool {
 	if init.channel == nil && init.table == nil {
 		return true
 	}
 	seen := map[ssa.Value]bool{}
-	for _, block := range fn.Blocks {
-		for _, ins := range block.Instrs {
-			if load, ok := ins.(*ssa.UnOp); ok && load.X == init.global && !readsContent(load, seen) {
-				return false
-			}
+	for _, ins := range uses {
+		if load, ok := ins.(*ssa.UnOp); ok && load.X == init.global && !readsContent(load, seen) {
+			return false
 		}
 	}
 	return true
@@ -269,48 +259,31 @@ func readsContent(x ssa.Value, seen map[ssa.Value]bool) bool {
 
 // scan checks the uses of the global in one function that package
 // initialization can run.
-func (init *initializer) scan(fn *ssa.Function) bool {
-	var args []*ssa.Value
-	for _, block := range fn.Blocks {
-		for _, ins := range block.Instrs {
-			if _, debug := ins.(*ssa.DebugRef); debug {
-				continue
-			}
-			args = ins.Operands(args[:0])
-			for _, arg := range args {
-				if arg != nil && *arg == init.global && !init.accept(fn, ins) {
-					return false
-				}
-			}
+func (init *initializer) scan(fn *ssa.Function, uses []ssa.Instruction) bool {
+	for _, ins := range uses {
+		if _, debug := ins.(*ssa.DebugRef); !debug && !init.accept(fn, ins) {
+			return false
 		}
 	}
 	return true
 }
 
-// onlyReads reports whether fn uses g only to load its value, or passes its
+// onlyReads reports whether a function uses g only to load its value, or passes its
 // address to functions that only load through it. A method that cfg replaces
 // counts as well, so pass an empty cfg for code that runs outside the
 // interpreter, where the original method runs.
-func (a *analysis) onlyReads(fn *ssa.Function, g *ssa.Global, cfg ModelConfig) bool {
-	var args []*ssa.Value
-	for _, block := range fn.Blocks {
-		for _, ins := range block.Instrs {
-			if _, debug := ins.(*ssa.DebugRef); debug {
-				continue
-			}
-			if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL || a.replacedCall(ins, g, cfg) {
-				continue
-			}
-			if call, ok := ins.(*ssa.Call); ok && callReads(&call.Call, g, map[ssa.Value]bool{}) {
-				continue
-			}
-			args = ins.Operands(args[:0])
-			for _, arg := range args {
-				if arg != nil && *arg == g {
-					return false
-				}
-			}
+func (a *analysis) onlyReads(uses []ssa.Instruction, g *ssa.Global, cfg ModelConfig) bool {
+	for _, ins := range uses {
+		if _, debug := ins.(*ssa.DebugRef); debug {
+			continue
 		}
+		if load, ok := ins.(*ssa.UnOp); ok && load.Op == token.MUL || a.replacedCall(ins, g, cfg) {
+			continue
+		}
+		if call, ok := ins.(*ssa.Call); ok && callReads(&call.Call, g, map[ssa.Value]bool{}) {
+			continue
+		}
+		return false
 	}
 	return true
 }
