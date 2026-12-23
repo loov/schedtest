@@ -173,13 +173,14 @@ func TestEntryReductionWithoutCheck(t *testing.T) {
 // once and not at all when the options are rejected.
 func TestStorageReport(t *testing.T) {
 	m := twoWriters()
-	m.StorageBytes = func() int64 { return 1 }
+	m.StorageBytes = func() int64 { return 2 }
 	for _, tc := range []struct {
 		opts  Options
 		calls int
 	}{
 		{Options{}, 1},
 		{Options{Verify: true}, 1},
+		{Options{MaxBytes: 1}, 1},
 		{Options{Iterative: true, PreemptionBound: new(2)}, 1},
 		{Options{Schedule: "not a schedule"}, 0},
 		{Options{Graph: &StateGraph{Limit: -1}}, 0},
