@@ -26,7 +26,7 @@ const laneCheckOrders = 6
 // never look at the difference.
 type asymmetry struct {
 	what string
-	cut  bool // the time limit ended the test, which found nothing
+	cut  bool // a limit ended the test, which found nothing
 }
 
 func (e *asymmetry) Error() string { return e.what }

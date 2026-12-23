@@ -355,7 +355,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			x.stats.Complete = false
 		}
 	}
-	if err == nil && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
+	// The steps of the sample can add to what the search stored.
+	full := opts.MaxBytes > 0 && err == nil && m.StorageBytes() > opts.MaxBytes
+	if err == nil && !full && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
 		if err = original.sampleSymmetry(x.stats, deadline, opts.MaxBytes); err != nil {
 			x.path = nil
 		}
@@ -373,10 +375,16 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	}
 	if wrong, ok := find[*asymmetry](err); ok {
 		why := wrong.what
-		if len(x.path) > 0 && !wrong.cut {
+		if wrong.cut {
+			// No limit is left for another search.
+			x.stats.Complete, x.stats.BoundComplete = false, false
+			x.stats.SymmetryDropped = why
+			return x.stats, nil
+		}
+		if len(x.path) > 0 {
 			why = fmt.Sprintf("%s, after steps %v", why, x.path)
 		}
-		if p := original.model; p != nil && !wrong.cut {
+		if p := original.model; p != nil {
 			p.mu.Lock()
 			p.asymmetric = why
 			p.mu.Unlock()
@@ -395,7 +403,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if covered != nil && opts.Checkpoint != nil {
 		cp.data.Covered = covered.hits
 	}
-	if opts.MaxBytes > 0 && (wraps(err, ErrStorageLimit) || err == nil && m.StorageBytes() > opts.MaxBytes) {
+	if opts.MaxBytes > 0 && (wraps(err, ErrStorageLimit) || err == nil && full) {
 		x.stats.Complete = false
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit

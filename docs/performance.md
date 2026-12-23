@@ -222,7 +222,7 @@ differ.
   could swap. After a search with `Interchangeable` or `Canonical` passes, it
   walks part of the full graph and compares the states that have one key. The
   walk may take 8 times as many steps as the search did, or 300 if that is
-  more. Between 12,500 and 100,000 steps the factor falls to one. If `TimeLimit`
+  more. Between 12,500 and 100,000 steps the factor falls to one. If a limit
   ends this walk, `Complete` is false and `SymmetryDropped` says so.
 
 For a compiled program the test costs a small search the most, since it takes
@@ -280,6 +280,10 @@ data, the visited index and cached transitions separately.
 Use `m.StorageBytes()` for an estimate of the snapshot payload. In a
 serial safety search, `schedtest.Options{MaxBytes: 64 << 20}` returns
 `schedtest.ErrStorageLimit` and an incomplete result if the estimate
-exceeds 64 MiB. The limit is checked at step boundaries. It excludes
-compiler data, map overhead, spare capacity and search bookkeeping.
-A process can use considerably more memory.
+exceeds 64 MiB. The limit is checked at step boundaries. If only the
+symmetry test of a hand-written machine goes over it, the result is
+incomplete without an error and `SymmetryDropped` tells why. The limit
+covers what `StorageBytes` reports, also for steps of that test, but not
+the states that the test itself keeps. It excludes compiler data, map
+overhead, spare capacity and search bookkeeping. A process can use
+considerably more memory.

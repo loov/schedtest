@@ -423,7 +423,7 @@ func TestSymmetryCut(t *testing.T) {
 				mode.TimeLimit, mode.MaxBytes, late, reports = 0, 10, time.Time{}, 0
 				steps.Store(0)
 				st, err = m.Explore(mode)
-				if err != ErrStorageLimit || st.Complete || reports != 1 {
+				if err != nil || st.Complete || st.BoundComplete || st.SymmetryDropped != outOfBytes || st.States != full.States || reports != 1 {
 					t.Errorf("%s %+v: %+v %v, %d reports", name, mode, st, err, reports)
 				}
 			}
@@ -668,12 +668,12 @@ func TestSymmetrySlowSteps(t *testing.T) {
 				}
 				paths = 0
 				o.Trace = func([]Choice) { paths++; sampling = paths == full.Runs }
-				var want error
+				want := outOfTime
 				if o.TimeLimit = time.Second; storage {
-					o.TimeLimit, o.MaxBytes, want = 0, 1, ErrStorageLimit
+					o.TimeLimit, o.MaxBytes, want = 0, 1, outOfBytes
 				}
 				st, err := m.Explore(o)
-				if err != want || st.Complete || st.BoundComplete || st.States != full.States || calls != 1 || !storage && st.SymmetryDropped != outOfTime {
+				if err != nil || st.Complete || st.BoundComplete || st.States != full.States || calls != 1 || st.SymmetryDropped != want {
 					t.Errorf("exchange %v, storage %v: %+v %v, %d calls", exchange, storage, st, err, calls)
 				}
 			})
@@ -681,8 +681,8 @@ func TestSymmetrySlowSteps(t *testing.T) {
 	}
 }
 
-// TestSymmetryLateEnd lets the time run out in the last callback, after which
-// nothing is left to do. That is a complete search, and a complete test.
+// TestSymmetryLateEnd uses up a limit in the last callback, after which nothing
+// is left to do. That is a complete test, and for the time a complete search.
 func TestSymmetryLateEnd(t *testing.T) {
 	for _, symmetry := range []bool{false, true} {
 		synctest.Test(t, func(t *testing.T) {
@@ -702,6 +702,15 @@ func TestSymmetryLateEnd(t *testing.T) {
 			st, err := m.Explore(Options{Symmetry: symmetry, TimeLimit: time.Second, Trace: func([]Choice) { slow = true }})
 			if err != nil || !st.Complete || st.SymmetryDropped != "" {
 				t.Errorf("symmetry %v: %+v %v", symmetry, st, err)
+			}
+			steps, resume := int64(0), m.Resume
+			m.Resume = func(s int, c Choice) int { steps++; return resume(s, c) }
+			m.StorageBytes = func() int64 { return steps }
+			if st, err := m.Explore(Options{Symmetry: symmetry, MaxBytes: 1}); err != nil || !st.Complete || st.SymmetryDropped != "" {
+				t.Errorf("symmetry %v, storage: %+v %v", symmetry, st, err)
+			}
+			if steps != 1+int64(boolCount(symmetry)) {
+				t.Errorf("symmetry %v: %d steps", symmetry, steps)
 			}
 		})
 	}
