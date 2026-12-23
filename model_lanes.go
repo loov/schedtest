@@ -15,7 +15,7 @@ import (
 // indexed group.
 type lanes struct {
 	inferred string
-	shared   []int64
+	shared   []object // contiguous spans outside columns and scratch
 	captures []int64
 	first, n int
 	id       types.Type
@@ -76,7 +76,11 @@ func (p *program) findCaptures(s *image) string {
 			private = private || addr >= c.base && addr < c.base+c.size
 		}
 		if !private {
-			l.shared = append(l.shared, addr)
+			if n := len(l.shared); n > 0 && l.shared[n-1].base+l.shared[n-1].size == addr {
+				l.shared[n-1].size++
+			} else {
+				l.shared = append(l.shared, object{base: addr, size: 1})
+			}
 		}
 	}
 	// Only normalize a captured index when the same free variable in
@@ -308,8 +312,13 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 		}
 	}
 	shared = append(shared, s.now)
-	for _, addr := range l.shared {
-		shared = append(shared, s.load(addr))
+	appendWords := func(obj object) {
+		n := len(shared)
+		shared = slices.Grow(shared, int(obj.size))[:n+int(obj.size)]
+		s.readWords(obj.base, shared[n:])
+	}
+	for _, span := range l.shared {
+		appendWords(span)
 	}
 	// Treat timers and the moving heap as shared. Only declared columns
 	// and actor continuations move with a lane. Object boundaries and
@@ -321,9 +330,7 @@ func (s *image) laneIDs(e, parent *laneEntry) {
 		}
 		for _, obj := range s.objects {
 			shared = append(shared, obj.size, s.layoutID(obj.elem))
-			for addr := obj.base; addr < obj.base+obj.size; addr++ {
-				shared = append(shared, s.load(addr))
-			}
+			appendWords(obj)
 		}
 	}
 	e.shared = s.pack(shared...)

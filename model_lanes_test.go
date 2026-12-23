@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -672,5 +673,32 @@ func TestOversizedLanes(t *testing.T) {
 	p.indexedReduction(&m)
 	if m.Canonical != nil || len(p.indexed.shared) != 0 || len(p.indexed.captures) != 0 {
 		t.Fatal("scanned oversized lanes")
+	}
+}
+
+// TestLaneSharedSpans checks that coalescing shared words preserves the
+// order of a key across page boundaries, columns and scratch.
+func TestLaneSharedSpans(t *testing.T) {
+	l := &lanes{n: 2, columns: []object{{base: 5, size: 2}}, laneRefs: laneRefs{
+		slots: make([][]laneCell, 2), own: make([][]laneWord, 2), timers: make([][]laneTimer, 2), shapes: make([]int64, 2), pins: map[int64]laneSet{},
+	}}
+	p := &program{indexed: l, values: [][]int64{nil}, tuples: map[string]int64{}, fixedEnd: 80, scratchRanges: []object{{base: 57, size: 10}}}
+	p.intern(page{})
+	s := &image{program: p, actors: make([]thread, 2)}
+	want := []int64{s.now}
+	for i := int64(1); i < p.fixedEnd; i++ {
+		s.store(i, i)
+		if !(5 <= i && i < 9 || 57 <= i && i < 67) {
+			want = append(want, i)
+		}
+	}
+	s.commitPages()
+	if reason := p.findCaptures(s); reason != "" || len(l.shared) != 3 {
+		t.Error(reason, len(l.shared))
+	}
+	var e laneEntry
+	s.laneIDs(&e, nil)
+	if !slices.Equal(p.values[e.shared], want) {
+		t.Fatal(p.values[e.shared])
 	}
 }
