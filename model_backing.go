@@ -148,6 +148,14 @@ func (g *collector) packed(b *backing, id int64) int64 {
 
 // sortPairs sorts key/value pairs by key address.
 func sortPairs(pairs []int64) {
+	// Values can move even if every key kept its place.
+	i := 2
+	for i < len(pairs) && pairs[i-2] <= pairs[i] {
+		i += 2
+	}
+	if i >= len(pairs) {
+		return
+	}
 	entries := make([][2]int64, len(pairs)/2)
 	for i := range entries {
 		entries[i] = [2]int64{pairs[2*i], pairs[2*i+1]}

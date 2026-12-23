@@ -592,3 +592,37 @@ func TestSetupRoots(t *testing.T) {
 		}
 	}
 }
+
+// TestRenameMap checks both the identity case and pointer keys that trade
+// places while a value changes.
+func TestRenameMap(t *testing.T) {
+	p := &program{values: [][]int64{nil}, tuples: map[string]int64{}, traceLayouts: map[types.Type]traceLayout{}}
+	s := &image{program: p}
+	ptr := types.NewPointer(types.Typ[types.Int])
+	b := &backing{kind: mapStorage, key: ptr, elem: ptr}
+	id := p.pack(10, 30, 20, 40)
+	g := s.visiting(func(addr, size int64) int64 { return addr })
+	n := testing.AllocsPerRun(10, func() {
+		if out, ok := s.renameMap(b, 0, id, nil, g); !ok || out != id {
+			t.Fatal(out, ok)
+		}
+	})
+	if n != 0 {
+		t.Errorf("%.1f allocations for an unchanged map", n)
+	}
+	g.visit = func(addr, size int64) int64 {
+		switch addr {
+		case 10:
+			return 20
+		case 20:
+			return 10
+		case 30:
+			return 50
+		}
+		return addr
+	}
+	want := p.pack(10, 40, 20, 50)
+	if out, ok := s.renameMap(b, 0, id, nil, g); !ok || out != want || g.packed(b, id) != want {
+		t.Fatal(p.values[out], ok)
+	}
+}

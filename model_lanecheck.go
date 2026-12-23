@@ -939,26 +939,31 @@ func (s *image) renameMap(b *backing, before, x int64, to []int, g *collector) (
 	for old := s.values[before]; len(old) > 0; old = old[2:] {
 		gone[[2]int64{old[0], old[1]}] = true
 	}
-	pairs := slices.Clone(s.values[x])
-	for i := 0; i < len(pairs); i += 2 {
-		e := [2]int64{pairs[i], pairs[i+1]}
+	orig := s.values[x]
+	var pairs []int64
+	for i := 0; i < len(orig); i += 2 {
+		e := [2]int64{orig[i], orig[i+1]}
 		if gone[e] {
 			delete(gone, e)
 			continue
 		}
-		e = entry(e)
-		pairs[i], pairs[i+1] = e[0], e[1]
+		if next := entry(e); next != e {
+			if pairs == nil {
+				pairs = slices.Clone(orig)
+			}
+			pairs[i], pairs[i+1] = next[0], next[1]
+		}
 	}
 	for e := range gone {
 		if entry(e) != e {
 			return 0, false
 		}
 	}
+	if pairs == nil {
+		return x, true
+	}
 	if b.key != nil {
 		sortPairs(pairs)
-	}
-	if x == 0 {
-		return 0, true
 	}
 	return s.pack(pairs...), true
 }
