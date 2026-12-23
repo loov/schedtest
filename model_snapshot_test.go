@@ -350,3 +350,18 @@ func TestRestoredDefers(t *testing.T) {
 		t.Errorf("restoring defers allocates %v times", n)
 	}
 }
+
+func TestCompletedActors(t *testing.T) {
+	s := image{actors: make([]thread, 16)}
+	if n := testing.AllocsPerRun(25, func() {
+		if err := s.terminal(); err != nil {
+			t.Fatal(err)
+		}
+	}); n != 0 {
+		t.Errorf("checking completed actors allocates %v times", n)
+	}
+	s.actors[5].frames = []frame{{}}
+	if err, ok := s.terminal().(Deadlock); !ok || err != 5 {
+		t.Fatalf("expected deadlock on actor 5, got %v", err)
+	}
+}

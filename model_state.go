@@ -869,11 +869,20 @@ func (s *image) checkError() error {
 // stops. If all of them wait in a directive or for a lock of one that does, the
 // program may have no deadlock, since it has no lock there.
 func (s *image) terminal() error {
-	caused := s.blockedByDirectives()
+	var caused []bool
 	for i := range s.actors {
-		if len(s.actors[i].frames) > 0 && !caused[i] {
+		if len(s.actors[i].frames) == 0 {
+			continue
+		}
+		if caused == nil {
+			caused = s.blockedByDirectives()
+		}
+		if caused == nil || !caused[i] {
 			return Deadlock(i)
 		}
+	}
+	if caused == nil {
+		return nil
 	}
 	for i := range s.actors {
 		if t := &s.actors[i]; t.inDirective() {

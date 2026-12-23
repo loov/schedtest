@@ -162,7 +162,18 @@ func (t *thread) inDirective() bool { return t.variants <= directiveLock }
 // blockedByDirectives reports which actors wait in a directive or only for
 // actors that do, directly or through others.
 func (s *image) blockedByDirectives() []bool {
-	caused := make([]bool, len(s.actors))
+	var caused []bool
+	for i := range s.actors {
+		if t := &s.actors[i]; len(t.frames) > 0 && t.inDirective() {
+			if caused == nil {
+				caused = make([]bool, len(s.actors))
+			}
+			caused[i] = true
+		}
+	}
+	if caused == nil {
+		return nil
+	}
 	for changed := true; changed; {
 		changed = false
 		for i := range s.actors {
@@ -171,7 +182,7 @@ func (s *image) blockedByDirectives() []bool {
 				continue
 			}
 			blockers := s.blockers(t)
-			caused[i] = t.inDirective() || len(blockers) > 0 && !slices.ContainsFunc(blockers, func(j int) bool { return !caused[j] })
+			caused[i] = len(blockers) > 0 && !slices.ContainsFunc(blockers, func(j int) bool { return !caused[j] })
 			changed = changed || caused[i]
 		}
 	}
