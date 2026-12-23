@@ -170,7 +170,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Auto {
 		m.selectMode(&opts)
 	}
-	if err := m.validate(opts); err != nil {
+	var route []Choice
+	if err := m.validateSearch(opts, &route); err != nil {
 		return Stats{}, err
 	}
 	opts = opts.forSchedule()
@@ -291,10 +292,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if opts.Graph != nil {
 		x.machine = recordGraph(m, opts.Graph)
 	}
-	route, err := parseSchedule(opts.Schedule)
-	if err != nil {
-		return Stats{}, err
-	}
+	var err error
 	// Claim the checkpoint before reading its coverage and hold it until
 	// the coverage is written back.
 	var cp *Checkpoint
@@ -483,6 +481,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 // and Verify use it to report or skip a mode without starting a search, so
 // every check that needs only the machine and the options belongs here.
 func (m *Machine[Snapshot]) validate(opts Options) error {
+	var route []Choice
+	return m.validateSearch(opts, &route)
+}
+
+// validateSearch also gives Explore the parsed schedule for replay.
+func (m *Machine[Snapshot]) validateSearch(opts Options, route *[]Choice) error {
 	if err := opts.validate(); err != nil {
 		return err
 	}
@@ -496,7 +500,8 @@ func (m *Machine[Snapshot]) validate(opts Options) error {
 		return fmt.Errorf("schedtest: Storage requires snapshot storage accounting")
 	}
 	opts = opts.forSchedule()
-	if _, err := parseSchedule(opts.Schedule); err != nil {
+	var err error
+	if *route, err = parseSchedule(opts.Schedule); err != nil {
 		return err
 	}
 	if opts.Verify && (opts.MaxRuns > 0 || opts.Exhaustive || opts.Workers > 1) {
