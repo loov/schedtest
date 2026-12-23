@@ -37,14 +37,20 @@ func Deposit(a *schedtest.Actor, w *Ledger) {
 func TestLedger(t *testing.T) {
 	m := newPayments()
 	reached := [3]bool{}
-	m.Check = func(s paymentsState) error {
-		l := s.World
-		if l.Paid == 2 {
-			if l.Accounts[0].Balance+l.Accounts[1].Balance != 2 || l.Accounts[0].Audited+l.Accounts[1].Audited != 2 {
-				return schedtest.Violation(fmt.Sprintf("unbalanced ledger: %+v", l))
+	terminal := m.Terminal
+	m.Terminal = func(s paymentsState) error {
+		if terminal != nil {
+			if err := terminal(s); err != nil {
+				return err
 			}
-			reached[l.Accounts[0].Balance] = true
 		}
+		l := s.World
+		a, b := l.Accounts[0], l.Accounts[1]
+		if l.Paid != 2 || a.Balance < 0 || a.Balance > 2 || b.Balance != 2-a.Balance ||
+			a.Audited != int(a.Balance) || b.Audited != int(b.Balance) {
+			return schedtest.Violation(fmt.Sprintf("unbalanced ledger: %+v", l))
+		}
+		reached[a.Balance] = true
 		return nil
 	}
 	full := m.Test(t, schedtest.Options{Verify: true})
