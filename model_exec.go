@@ -894,7 +894,7 @@ func (v *Executor) unwind(f *frame) bool {
 			return true
 		}
 	}
-	if formatsErrors(v.t.frames[len(v.t.frames)-2].fn) {
+	if f.unwind.panics() && formatsErrors(v.t.frames[len(v.t.frames)-2].fn) {
 		panic(limitation(formatPanic))
 	}
 	if v.mode == inContract && len(v.t.frames)-1 <= v.contractDepth {

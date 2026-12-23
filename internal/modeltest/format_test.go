@@ -3,6 +3,7 @@ package modeltest
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -103,5 +104,20 @@ func TestFormatCustomError(t *testing.T) {
 				panic("nested")
 			}
 		})
+	}, schedtest.Options{})
+}
+
+type exitingError struct{}
+
+func (exitingError) Error() string { runtime.Goexit(); return "" }
+func TestErrorGoexit(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		var done bool
+		s.Go("", func(a *schedtest.Actor) {
+			defer func() { done = true }()
+			_ = fmt.Sprintf("%v", exitingError{})
+			panic("continued after Goexit")
+		})
+		s.Eventually(func() bool { return done })
 	}, schedtest.Options{})
 }
