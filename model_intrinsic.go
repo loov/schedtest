@@ -278,7 +278,7 @@ func init() {
 		"sync.Once.Do":          {run: (*Executor).once, use: needsGuard | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
 		"sync.RWMutex.RLock":    {run: acquire(directiveRLock, (*Executor).lockRead), use: needsGuard | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, waits)},
 		"sync.RWMutex.Lock":     {run: acquire(directiveLock, (*Executor).lockWrite), use: needsGuard | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, waits)},
-		"sync.RWMutex.RUnlock":  {run: release((*Executor).unlockRead), use: needsGuard | deferrable | invisible | comparesNone, gap: gapRUnlock, in: modes(runs, runs, fails, runs, skips)},
+		"sync.RWMutex.RUnlock":  {run: blocking((*Executor).unlockRead), use: needsGuard | deferrable | invisible | comparesNone, gap: gapRUnlock, in: modes(runs, runs, fails, runs, skips)},
 		"sync.RWMutex.Unlock":   {run: release((*Executor).unlockWrite), use: needsGuard | deferrable | invisible | comparesNone, gap: gapUnlock, in: modes(runs, runs, fails, runs, skips)},
 		"sync.RWMutex.TryLock":  {run: tryLock(func(v *Executor, addr int64, take bool) bool { return v.tryRWMutex(addr, true, take) }), use: needsGuard | needsTryLocks | comparesNone, gap: noGap, in: modes(parks, runs, parks, runs, peeks)},
 		"sync.RWMutex.TryRLock": {run: tryLock(func(v *Executor, addr int64, take bool) bool { return v.tryRWMutex(addr, false, take) }), use: needsGuard | needsTryLocks | comparesNone, gap: noGap, in: modes(parks, runs, parks, runs, peeks)},
@@ -526,7 +526,7 @@ func acquire(variants int, lock func(*Executor, behavior, int64) bool) handler {
 	})
 }
 
-// release makes the handler of Unlock or RUnlock.
+// release makes the handler of Unlock on a Mutex or RWMutex.
 func release(unlock func(*Executor, int64)) handler {
 	return func(v *Executor, how behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
 		if addr := notNil(a[0]); how != skips {

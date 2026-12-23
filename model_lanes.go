@@ -468,6 +468,10 @@ func (s *image) variantIDs(id int) []variantID {
 			}
 			out = append(out, v)
 		}
+	case t.variants == foreignRead:
+		for i := range s.readOwners(t.mutex) {
+			out = append(out, variantID{lane: -1, peer: i})
+		}
 	case t.signal != 0:
 		for i := range s.actors {
 			if s.actors[i].cond == t.signal {

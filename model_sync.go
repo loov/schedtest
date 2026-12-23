@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"iter"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -16,6 +17,7 @@ const (
 	onceDo
 	groupWait
 	communication
+	foreignRead
 	delivered
 	writerArrived
 	directiveLock
@@ -27,6 +29,8 @@ const (
 func (s *image) ready(t *thread) bool {
 	state := s.load(t.mutex)
 	switch t.variants {
+	case foreignRead:
+		return true
 	case readLock, writerArrived:
 		// A writer announces itself to readers only after acquiring
 		// Go's writer mutex. No other writer can announce or pass it.
@@ -268,13 +272,64 @@ func (v *Executor) unlockWrite(addr int64) {
 	v.drop(addr)
 }
 
-func (v *Executor) unlockRead(addr int64) {
+// readOwners yields one choice per reader, including a single anonymous
+// choice for locks outside the current actors. With no readers the
+// operation still runs so that the model reports the invalid unlock.
+func (s *image) readOwners(addr int64) iter.Seq[int] {
+	return func(yield func(int) bool) {
+		n := s.load(addr)
+		if n <= 0 {
+			yield(-1)
+			return
+		}
+		for i := range s.actors {
+			found := false
+			for _, entry := range s.heldBy(&s.actors[i]) {
+				if entry == -addr {
+					n--
+					found = true
+				}
+			}
+			if found && !yield(i) {
+				return
+			}
+		}
+		if n > 0 {
+			yield(-1)
+		}
+	}
+}
+
+func (v *Executor) unlockRead(how behavior, a words) bool {
+	addr := notNil(a[0])
+	if how == skips {
+		return false
+	}
 	n := v.Load(addr)
+	if v.holders && v.mode == inActor && (v.resuming || n > 1 && !slices.Contains(v.heldBy(v.t), -addr)) {
+		if v.park("RWMutex.RUnlock", foreignRead) {
+			v.t.mutex = addr
+			return true
+		}
+		v.foreignRelease()
+		skip := v.variant
+		for i := range v.readOwners(addr) {
+			if skip == 0 {
+				if i >= 0 {
+					v.release1(&v.actors[i], -addr)
+				}
+				break
+			}
+			skip--
+		}
+	} else if n > 0 {
+		v.drop(-addr)
+	}
 	if n <= 0 {
 		panic(fatalUnlock("sync: RUnlock of unlocked RWMutex"))
 	}
 	v.Store(addr, n-1)
-	v.drop(-addr)
+	return false
 }
 
 func (v *Executor) lockWrite(how behavior, addr int64) bool {
@@ -403,16 +458,20 @@ func (v *Executor) drop(entry int64) {
 	if !v.holders || v.release1(v.t, entry) {
 		return
 	}
+	v.foreignRelease()
+	for i := range v.actors {
+		if v.release1(&v.actors[i], entry) {
+			return
+		}
+	}
+}
+
+func (v *Executor) foreignRelease() {
 	v.trackWrite(heldLocks)
 	// The step depends on the locks other actors hold, and a cached step
 	// restores only its own actor. Not finding a holder counts as well.
 	if v.work != nil {
 		v.work.record = nil
-	}
-	for i := range v.actors {
-		if v.release1(&v.actors[i], entry) {
-			return
-		}
 	}
 }
 

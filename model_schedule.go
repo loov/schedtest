@@ -244,6 +244,14 @@ func (s *image) offer(id int) (string, int) {
 		var buf [4]transfer
 		return t.gate, len(s.parked(t).transfers(buf[:0]))
 	}
+	if t.variants == foreignRead {
+		// Other actors can take or release read locks after this one parks.
+		n := 0
+		for range s.readOwners(t.mutex) {
+			n++
+		}
+		return t.gate, n
+	}
 	if t.variants == delivered {
 		return t.gate, 1
 	}
