@@ -186,6 +186,10 @@ func (l *entry) change(m *fact) {
 	}
 }
 func (l *list) change() { l.n++ }
+type stats[T ~int] struct{ n T }
+func (s *stats[T]) inc(){ s.n++ }
+func (s stats[T]) read() T { return s.n }
+type meter struct{ mu sync.Mutex; stats[int]; extra stats[int]; ptr *stats[int] }
 type spin struct{ held bool }
 func (s *spin) Lock()   {}
 func (s *spin) Unlock() {}
@@ -274,6 +278,12 @@ func (l *house) change()          { l.n++ }
 		// Nothing assigns name, only the field that leads to it.
 		{"mutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.guard = &x.mu; x.mu.Unlock() }\n", "ensures reads x.guard after"},
 		{"immutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},
+		{"pointer method", "//schedtest:ensures x.extra.n > 0\nfunc (x *meter) f() { x.mu.Lock(); x.extra.inc(); x.mu.Unlock() }\n", after},
+		{"pointer method value", "//schedtest:ensures x.extra.n > 0\nfunc (x *meter) f() { u := x.extra.inc; u(); x.mu.Unlock() }\n", after},
+		{"promoted pointer method", "//schedtest:ensures x.n > 0\nfunc (x *meter) f() { x.inc(); x.mu.Unlock() }\n", after},
+		{"method of pointer field", "//schedtest:ensures x.ptr != nil\nfunc (x *meter) f() { x.ptr.inc(); x.mu.Unlock() }\n", ""},
+		{"value method", "//schedtest:ensures x.extra.n > 0\nfunc (x *meter) f() { x.extra.read(); x.mu.Unlock() }\n", ""},
+		{"state after unlock", "//schedtest:ensures !x.mu.Locked()\nfunc (x *meter) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},
 		{"pointer increment", "//schedtest:ensures x.n > 0\nfunc (x *queue) f() { x.mu.Lock(); p := &x.n; (*p)++; x.mu.Unlock() }\n", "ensures reads x.n after"},
 		{"helper writes pointer", "func write[T any](p *T, v T){ *p=v }\n//schedtest:ensures x.n > 0\nfunc (x *queue) f() { x.mu.Lock(); write(&x.n,1); x.mu.Unlock() }\n", "ensures reads x.n after"},
 		{"pointer to sibling", "//schedtest:ensures x.n > 0\nfunc (x *queue) f() { p:=&x.next; *p=nil; x.mu.Unlock() }\n", ""},
@@ -411,5 +421,31 @@ func TestOperations(t *testing.T) {
 	}
 	for name := range declared {
 		t.Errorf("no stub declares %s", name)
+	}
+}
+
+func TestEnsuresAtomic(t *testing.T) {
+	const fields = `
+type counter = atomic.Int32
+type world struct{
+ mu sync.Mutex
+ n counter
+ atomic.Pointer[int]
+}
+func (w *world) step(){
+ w.mu.Lock()
+ w.n.Add(1)
+ w.Store(nil)
+ w.mu.Unlock()
+}
+//schedtest:ensures w.n.Load() >= 0 && w.Load() == nil
+func (w *world) unlock(){w.mu.Unlock()}
+`
+	src := strings.Replace(decls, `"sync"`, "\"sync\"\n \"sync/atomic\"", 1) + fields
+	if _, err := rewrite(t, "", src); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rewrite(t, "", src+"func (w *world) reset(){w.n=counter{}}"); err == nil {
+		t.Fatal("missed whole field assignment")
 	}
 }
