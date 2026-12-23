@@ -48,7 +48,7 @@ func TestLaneSuspends(t *testing.T) {
 	inside := 0
 	for name, op := range intrinsics {
 		if !c.suspends(&ssa.Call{}, op) {
-			if inside++; !op.has(invisible) || op.has(gapBefore|gapCount) {
+			if inside++; !op.has(invisible) || op.gap == gapBefore || op.gap == gapCount {
 				t.Errorf("the scan lets no other actor run at %s", name)
 			}
 		}

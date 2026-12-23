@@ -206,9 +206,10 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 // and SSA operands.
 type operands struct {
 	inputs              []registerInput
-	op                  *intrinsic   // what a call runs, or nil
-	use                 intrinsicUse // of op, and what directiveParks adds
-	deferred            int64        // of a defer statement with an op, its place in program.deferred plus one
+	op                  *intrinsic // what a call runs, or nil
+	gap                 gapRule    // of op, or what directiveParks says for the start of a directive
+	locks               bool       // the directive that starts here may take a lock, see waitLock
+	deferred            int64      // of a defer statement with an op, its place in program.deferred plus one
 	dst                 int
 	offset, size, total int64
 }
@@ -327,7 +328,7 @@ func (p *program) function(fn *ssa.Function) *function {
 				}
 			}
 			if op.op != nil {
-				op.use = op.op.use
+				op.gap = op.op.gap
 			}
 			if _, ok := i.(*ssa.Defer); ok && op.op != nil {
 				op.deferred = p.deferOperation(op.op, c)
@@ -335,11 +336,9 @@ func (p *program) function(fn *ssa.Function) *function {
 			if op.op.startsDirective() {
 				parks, locks := p.directiveParks(i)
 				if parks {
-					op.use |= gapBefore
+					op.gap = gapBefore
 				}
-				if locks {
-					op.use |= mayLock
-				}
+				op.locks = locks
 			}
 		case *ssa.Alloc:
 			op.size = width(i.Type().Underlying().(*types.Pointer).Elem())

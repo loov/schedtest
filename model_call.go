@@ -358,8 +358,8 @@ func (v *Executor) gap(label string) bool {
 	return true
 }
 
-// split is the gap before the operation name when its table entry, use, asks
-// for one. Calls, deferred calls and the fast operations all decide here.
+// split reports whether the rule asks for a gap between an earlier act and an
+// operation on the object at addr.
 //
 // An unlock only lets others run, so a gap before it shows nothing unless
 // something tells a lock about to be released from a free one. TryLock,
@@ -370,30 +370,19 @@ func (v *Executor) gap(label string) bool {
 // comes second, finds the lock free and fails.
 //
 // Taking from the counter of a WaitGroup likewise shows only in a contract.
-// Adding to it decides whether a Wait passes.
-func (v *Executor) split(use intrinsicUse, name string, addr, delta int64) bool {
-	if !v.acted {
-		return false
+// Adding to it decides whether a Wait passes. delta is what Add adds.
+func (v *Executor) split(gap gapRule, addr, delta int64) bool {
+	switch gap {
+	case gapBefore:
+		return true
+	case gapUnlock:
+		return v.tryLocks || v.holders && !slices.Contains(v.heldBy(v.t), addr)
+	case gapRUnlock:
+		return v.tryLocks || v.holders && !slices.Contains(v.heldBy(v.t), -addr)
+	case gapCount:
+		return delta > 0 || v.syncState
 	}
-	switch {
-	case use&gapUnlock != 0:
-		if name == "sync.RWMutex.RUnlock" {
-			addr = -addr
-		}
-		if !v.tryLocks && (!v.holders || slices.Contains(v.heldBy(v.t), addr)) {
-			return false
-		}
-	case use&gapCount != 0:
-		if delta <= 0 && !v.syncState {
-			return false
-		}
-	case use&gapBefore == 0:
-		return false
-	}
-	if strings.HasPrefix(name, "contract.") {
-		name = "contract"
-	}
-	return v.gap(name[strings.IndexByte(name, '.')+1:])
+	return false
 }
 
 // condPark labels an actor parked in Cond.Wait on a Locker other than a
@@ -537,7 +526,7 @@ func (v *Executor) call(i *ssa.Call) bool {
 	c := &i.Call
 	f := v.t.top()
 	site := &f.ops[f.pc]
-	op, use := site.op, site.use
+	op, gap := site.op, site.gap
 	if op == nil {
 		if b, ok := c.Value.(*ssa.Builtin); ok {
 			x := int64(0)
@@ -572,9 +561,9 @@ func (v *Executor) call(i *ssa.Call) bool {
 			return false
 		}
 		op = intrinsics["context.stop"]
-		use = op.use
+		gap = op.gap
 	}
-	x, out := v.operate(op, use, c, v.operands(op, c))
+	x, out := v.operate(op, gap, c, v.operands(op, c))
 	return v.finish(f, x, out)
 }
 
@@ -611,19 +600,19 @@ func (v *Executor) operands(op *intrinsic, c *ssa.CallCommon) (a words) {
 	return a
 }
 
-// operate runs an operation of the model, after the gap that use asks for.
-func (v *Executor) operate(op *intrinsic, use intrinsicUse, c *ssa.CallCommon, a words) (int64, outcome) {
-	if v.acted && v.split(use, op.name, a[0], a[1]) {
+// operate runs an operation of the model, after a gap if the rule asks for one.
+func (v *Executor) operate(op *intrinsic, gap gapRule, c *ssa.CallCommon, a words) (int64, outcome) {
+	if v.acted && v.split(gap, a[0], a[1]) && v.gap(op.label) {
 		return 0, stopped
 	}
-	if v.check && use&registers != 0 {
+	if v.check && op.use&registers != 0 {
 		panic("registration in " + v.readOnly())
 	}
-	if use&needsContexts != 0 && kindOf(a[0]) == wordBox {
+	if op.use&needsContexts != 0 && kindOf(a[0]) == wordBox {
 		panic(limitation("custom context parent is unsupported"))
 	}
 	x, out := op.run(v, c, a)
-	if use&invisible == 0 && (out == finished || out == spawned) {
+	if op.use&invisible == 0 && (out == finished || out == spawned) {
 		v.act()
 	}
 	return x, out

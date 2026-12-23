@@ -110,7 +110,7 @@ type restart struct {
 // and above it, so the frames below stay as they are.
 func (v *Executor) saveRestart() {
 	v.restart = nil
-	if f := v.t.top(); !v.setup && !v.probe && f.ops[f.pc].use&mayLock != 0 {
+	if f := v.t.top(); !v.setup && !v.probe && f.ops[f.pc].locks {
 		v.restart = &restart{*f, slices.Clone(f.regs), slices.Clone(v.t.stack)}
 	}
 }
