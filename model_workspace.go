@@ -19,6 +19,7 @@ type workspace struct {
 	check     *laneChecker
 	frames    []frame
 	registers [][]int64
+	defers    [][]int64
 	locals    [][]object
 	objects   []object
 	stack     []int64
@@ -36,6 +37,17 @@ func (w *workspace) regs(depth, n int) []int64 {
 	clear(data)
 	w.registers[depth] = data
 	return data
+}
+
+// deferBuffer returns private storage for a running frame. Saved
+// continuations share interned lists which collection must not rewrite.
+func (w *workspace) deferBuffer(depth, n int) []int64 {
+	for len(w.defers) <= depth {
+		w.defers = append(w.defers, nil)
+	}
+	buf := slices.Grow(w.defers[depth][:0], n)
+	w.defers[depth] = buf
+	return buf
 }
 
 // addLocal copies a saved layout only when the frame needs another local.
@@ -67,7 +79,9 @@ func (w *workspace) restore(t *thread) {
 		regs := w.regs(i, len(f.slots))
 		f.keep[f.pc].unpack(regs, f.regs)
 		f.regs = regs
-		f.defers = slices.Clone(f.defers)
+		if len(f.defers) > 0 {
+			f.defers = append(w.deferBuffer(i, len(f.defers)), f.defers...)
+		}
 		f.locals = slices.Clip(f.locals)
 	}
 }

@@ -807,6 +807,10 @@ func (v *Executor) deferCall(f *frame, c *ssa.CallCommon) {
 	default:
 		data = v.arguments(append(data, v.eval(c.Value)), c.Args)
 	}
+	if v.work != nil && len(f.defers) == cap(f.defers) {
+		buf := v.work.deferBuffer(len(v.t.frames)-1, len(f.defers)+1)
+		f.defers = append(buf, f.defers...)
+	}
 	f.defers = append(f.defers, v.pack(data...))
 }
 

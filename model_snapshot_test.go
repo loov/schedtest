@@ -327,3 +327,26 @@ func TestDecodeTrailingBytes(t *testing.T) {
 	}()
 	s.decode(p, append(key, 0))
 }
+
+// TestRestoredDefers mutates two depths as collection does. Neither a
+// sibling nor a later restore may see a previous step's mutable list.
+func TestRestoredDefers(t *testing.T) {
+	fn := &function{keep: []*registerLayout{{}}}
+	saved := thread{frameID: 1, frames: []frame{{function: fn, defers: []int64{1, 2}}, {function: fn, defers: []int64{3}}}}
+	var w workspace
+	if n := testing.AllocsPerRun(25, func() {
+		active := saved
+		w.restore(&active)
+		outer, inner := active.frames[0].defers, active.frames[1].defers
+		if outer[0] != 1 || inner[0] != 3 {
+			t.Fatal("restore reused stale entries")
+		}
+		outer[0] = 4
+		inner[0] = 5
+		if outer[0] != 4 || saved.frames[0].defers[0] != 1 || saved.frames[1].defers[0] != 3 {
+			t.Fatal("shared deferred call storage")
+		}
+	}); n != 0 {
+		t.Errorf("restoring defers allocates %v times", n)
+	}
+}
