@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -127,5 +128,20 @@ func TestPlanReplayRefuses(t *testing.T) {
 		if _, err := p.replay(t, o); err == nil {
 			t.Errorf("%s: ignored", name)
 		}
+	}
+}
+
+func TestPlanReplayNamedDeadlock(t *testing.T) {
+	cause := errors.Join(Deadlock(1), Violation("blocked"))
+	p := Plan[int]{
+		Machine: Machine[int]{Actors: 2, Offer: func(int, int) (string, int) { return "wait", 0 }, Terminal: func(int) error { return cause }},
+		Setup: func(r *Run, _ int, check func(int) error) {
+			for _, name := range []string{"first", "second"} {
+				r.Go(func(a *Actor) { a.Await(name, func() int { return 0 }) })
+			}
+		}}
+	_, err := p.replay(t, Options{})
+	if !errors.Is(err, cause) || !strings.Contains(err.Error(), "second") || errors.Is(err, Deadlock(0)) {
+		t.Fatal(err)
 	}
 }
