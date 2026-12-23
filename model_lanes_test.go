@@ -609,3 +609,29 @@ func TestLaneWideChoice(t *testing.T) {
 		t.Fatal(st, err)
 	}
 }
+
+// An expired deadline trips the first mirrored step. Forking the walk
+// must still mirror it, even when timers disable the step cache.
+func TestLaneForkChecks(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		slots := make([]int, 2)
+		for id := range checkedWorker(2) {
+			s.Go("worker", func(*Actor) { time.Sleep(time.Second); slots[id]++ })
+		}
+		Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for forks := range 3 {
+		w := m.model.laneWalk()
+		w.testSymmetry(time.Unix(1, 0))
+		for range forks {
+			w = w.forkWalk(w.Initial)
+		}
+		err := w.Check(w.Resume(w.Initial, Choice{}))
+		if e, ok := err.(*asymmetry); !ok || !e.cut {
+			t.Errorf("%d forks: %v", forks, err)
+		}
+	}
+}
