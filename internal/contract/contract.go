@@ -727,7 +727,7 @@ func (r *fileContracts) snapshot(cm *ast.Comment) error {
 		return fail(x.start, "%s is not a value", x.src)
 	}
 	t := types.Default(tv.Type)
-	if !copies(t, true, nil) {
+	if !copiesWhole(t) {
 		return fail(x.start, "%s would share memory with %s; save a number, bool, string or a struct or array of those, such as a field or a length", name, types.TypeString(t, types.RelativeTo(r.pkg)))
 	}
 	if err := r.stubs(x, "schedtest_snapshotBegin", "schedtest_snapshotEnd"); err != nil {
@@ -744,12 +744,11 @@ func (r *fileContracts) snapshot(cm *ast.Comment) error {
 
 // copiesWhole reports whether assigning a value of type t copies all of
 // it.
-func copiesWhole(t types.Type) bool { return copies(t, false, nil) }
+func copiesWhole(t types.Type) bool { return copies(t, nil) }
 
-// copies is copiesWhole. With params, a type parameter copies when each type
-// that it can stand for does. within holds the type parameters around t,
-// because a constraint can mention its own.
-func copies(t types.Type, params bool, within []*types.TypeParam) bool {
+// A type parameter copies when all the types it allows do. Track enclosing
+// parameters in within because a constraint can mention its own parameter.
+func copies(t types.Type, within []*types.TypeParam) bool {
 	// A constraint can mention the parameter that introduced it. Start
 	// a fresh cache when entering one so cycle checks see the right path.
 	known := make(map[types.Type]bool)
@@ -758,16 +757,16 @@ func copies(t types.Type, params bool, within []*types.TypeParam) bool {
 		if result, ok := known[t]; ok {
 			return result
 		}
-		result := copiesType(t, params, within, check)
+		result := copiesType(t, within, check)
 		known[t] = result
 		return result
 	}
 	return check(t)
 }
 
-func copiesType(t types.Type, params bool, within []*types.TypeParam, check func(types.Type) bool) bool {
+func copiesType(t types.Type, within []*types.TypeParam, check func(types.Type) bool) bool {
 	if p, ok := types.Unalias(t).(*types.TypeParam); ok {
-		return params && !slices.Contains(within, p) && copies(p.Underlying(), true, append(slices.Clip(within), p))
+		return !slices.Contains(within, p) && copies(p.Underlying(), append(slices.Clip(within), p))
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:

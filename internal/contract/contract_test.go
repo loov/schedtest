@@ -502,6 +502,14 @@ func TestEnsuresTypeParameters(t *testing.T) {
 			t.Errorf("%s: %v", params, err)
 		}
 	}
+	for _, tparam := range []string{"~int", "~string | ~int", "~[2]bool"} {
+		if _, err := rewrite(t, "", decls+"//schedtest:ensures r == old(x)\nfunc f[T "+tparam+"](x T) (r T) { return x }\n"); err != nil {
+			t.Errorf("%s: %v", tparam, err)
+		}
+	}
+	if _, err := rewrite(t, "", decls+"//schedtest:ensures len(old(x)) == 1\nfunc f[T ~string | ~[]byte](x T) {}\n"); err == nil || !strings.Contains(err.Error(), "would share memory") {
+		t.Errorf("mixed constraint: %v", err)
+	}
 	const box = "type box[T any] struct{ v T }\n\n//schedtest:ensures r > 0\nfunc (b *box[_]) f() (r int) { return 1 }\n"
 	if _, err := rewrite(t, "", decls+box); err != nil {
 		t.Error(err)
@@ -592,7 +600,7 @@ func TestRepeatedFields(t *testing.T) {
 			types.NewField(0, nil, "B", tree, false),
 		}, nil)
 	}
-	if !copiesWhole(tree) || !copies(tree, true, nil) || leaf.visits != 2 {
+	if !copiesWhole(tree) || leaf.visits != 1 {
 		t.Fatalf("visited the same field %d times", leaf.visits)
 	}
 }
