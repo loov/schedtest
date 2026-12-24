@@ -261,7 +261,7 @@ func (v *Executor) sameError(err, target int64) bool {
 	if types.Comparable(v.dynamicType(target)) && v.equalWords(err, target) {
 		return true
 	}
-	return v.isErrno(err) && v.errnoIs(v.values[-stackBase-err][1], target)
+	return v.isErrno(err) && !v.customError(err) && v.errnoIs(v.values[-stackBase-err][1], target)
 }
 
 // errnoIs calls syscall.Errno.Is with the host counterpart of a sentinel.
@@ -356,8 +356,13 @@ func (v *Executor) assignError(err, dst int64, t types.Type) bool {
 
 // customError reports whether err itself may need a call to a user method.
 func (v *Executor) customError(err int64) bool {
-	if kindOf(err) != wordBox || v.isErrno(err) {
+	if kindOf(err) != wordBox {
 		return false
+	}
+	if v.isErrno(err) {
+		// Is is the only hook on Errno. Its table entry is nil unless
+		// the scenario supplied a replacement.
+		return v.tables[v.values[-stackBase-err][0]-1].methods["Is"] != nil
 	}
 	methods := types.NewMethodSet(v.dynamicType(err))
 	for _, name := range []string{"Is", "As", "Unwrap"} {
@@ -371,7 +376,7 @@ func (v *Executor) customError(err int64) bool {
 // errorChildren returns the errors that a built-in error wraps as a
 // []error slice, packed with whether err is built in.
 func (v *Executor) errorChildren(err int64) int64 {
-	if !v.builtinError(err) && !v.isErrno(err) {
+	if !v.builtinError(err) || v.customError(err) {
 		return v.pack(0, 0)
 	}
 	if kindOf(err) != wordError {

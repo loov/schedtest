@@ -1,6 +1,8 @@
 package modeltest
 
 import (
+	"errors"
+	"os"
 	"strings"
 	"syscall"
 	"testing"
@@ -61,6 +63,32 @@ func TestReplaceErrno(t *testing.T) {
 			var pointer error = &code
 			if syscall.EINVAL.Error() != "other" || e.Error() != "other" || text() != "other" || pointer.Error() != "other" {
 				panic("ignored Error replacement")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func errnoIsReplacement(_ syscall.Errno, target error) bool {
+	return target == os.ErrNotExist
+}
+
+func TestReplaceErrnoIs(t *testing.T) {
+	cfg := schedtest.ModelConfig{
+		Mode:      schedtest.ModelCompare,
+		Replace:   map[string]string{"syscall.Errno.Is": schedtest.Replacement(errnoIsReplacement)},
+		Sentinels: []string{"os.ErrPermission", "os.ErrNotExist"},
+	}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			code := syscall.EACCES
+			var method interface{ Is(error) bool } = code
+			if !code.Is(os.ErrNotExist) || !method.Is(os.ErrNotExist) || !errors.Is(code, code) {
+				panic("direct match")
+			}
+			for _, e := range []error{code, &code, &wrapError{code}, errors.Join(code)} {
+				if !errors.Is(e, os.ErrNotExist) || errors.Is(e, os.ErrPermission) {
+					panic("ignored Is replacement")
+				}
 			}
 		})
 	}, schedtest.Options{})
