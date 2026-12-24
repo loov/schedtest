@@ -275,6 +275,12 @@ func (r *Run) advance(c Choice) error {
 		r.Before(c)
 	}
 	if c.Actor < 0 {
+		// synctest counts nanoseconds since the Unix epoch. An overflow
+		// clamps Sleep to the last tick, leaving the deadline pending
+		// and a second Sleep there can crash the runtime.
+		if int64(c.Delay) > 1<<63-1-time.Now().UnixNano() {
+			return Limitation("clock advance exceeds synctest time")
+		}
 		time.Sleep(c.Delay)
 	} else {
 		a := r.actors[c.Actor]

@@ -1,6 +1,9 @@
 package schedtest_test
 
 import (
+	"errors"
+	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -53,5 +56,46 @@ func TestSimultaneousCallbacks(t *testing.T) {
 	}, schedtest.Options{Trace: func(_ []schedtest.Choice) { orders[order] = true }})
 	if !orders["abc"] || !orders["bac"] {
 		t.Fatal(orders)
+	}
+}
+
+// A second sleep at the end of synctest time can crash the runtime.
+// Keep that failure confined to a subprocess.
+func TestNativeClockLimit(t *testing.T) {
+	if os.Getenv("SCHEDTEST_CLOCK_CHILD") == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestNativeClockLimit$", "-test.timeout=20s")
+		cmd.Env = append(os.Environ(), "SCHEDTEST_CLOCK_CHILD=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
+
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		last := time.Duration(1<<63 - 1 - time.Now().UnixNano())
+		s.AfterFunc("last tick", last, func(*schedtest.Actor) {
+			if time.Now().UnixNano() != 1<<63-1 {
+				panic("wrong time")
+			}
+		})
+	}, schedtest.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, delay := range []bool{false, true} {
+		_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+			if delay {
+				s.Delay = func() time.Duration { return 1 << 62 }
+				s.Go("waiting", func(a *schedtest.Actor) {
+					a.Await("wait", func() int { return 0 })
+				})
+			} else {
+				s.AfterFunc("late", 1<<63-1, func(*schedtest.Actor) {})
+			}
+		}, schedtest.Options{MaxSteps: 5})
+		if !errors.As(err, new(schedtest.Limitation)) {
+			t.Errorf("Delay %t: want a clock limitation, got %v", delay, err)
+		}
 	}
 }
