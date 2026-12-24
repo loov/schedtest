@@ -69,11 +69,24 @@ func (v *Executor) startGo(c *ssa.CallCommon) {
 		return
 	}
 	f := v.t.top()
-	if f.ops[f.pc].op != nil || c.StaticCallee() == nil && v.stopFunc(v.eval(c.Value)) {
+	op := f.ops[f.pc].op
+	if op != nil && !op.has(takesCallee) {
 		v.goBuiltin(0)
 		return
 	}
-	v.spawn(v.eval(c.Value), v.args(c.Args), 0)
+	fn := v.eval(c.Value)
+	if fn == 0 {
+		// Go passes a func() directly to the runtime. Calls with
+		// arguments or results run inside a wrapper in the child.
+		if len(c.Args) != 0 || c.Signature().Results().Len() != 0 {
+			v.goBuiltin(0)
+			return
+		}
+	} else if op != nil || v.stopFunc(fn) {
+		v.goBuiltin(0)
+		return
+	}
+	v.spawn(fn, v.args(c.Args), 0)
 }
 
 // goBuiltin starts a child that runs the call at the current instruction
@@ -92,8 +105,8 @@ func (v *Executor) goBuiltin(join int64) {
 }
 
 // runBuiltin executes a go statement's modeled call in the child actor. A call
-// without an operation of its own is the stop function of context.AfterFunc,
-// see startGo.
+// without an operation of its own is a nil call in a wrapper or the stop
+// function of context.AfterFunc, see startGo.
 func (v *Executor) runBuiltin() {
 	defer v.recoverFailure(nil)
 	f := v.t.top()
@@ -102,11 +115,12 @@ func (v *Executor) runBuiltin() {
 		// panics when it calls it. A go statement leaves join unset.
 		panic(nilDereference)
 	}
+	c := f.code[f.pc].(ssa.CallInstruction).Common()
 	op := f.ops[f.pc].op
 	if op == nil {
+		notNil(v.eval(c.Value))
 		op = intrinsics["context.stop"]
 	}
-	c := f.code[f.pc].(ssa.CallInstruction).Common()
 	if _, out := v.operate(op, op.gap, c, v.operands(op, c)); out != finished {
 		panic(limitation("internal error: a goroutine cannot start with " + op.name))
 	}
