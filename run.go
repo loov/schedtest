@@ -452,7 +452,7 @@ func panicError(v any) error {
 	_, misused := v.(misuse)
 	value, _ := v.(error)
 	text := valueText(v)
-	return &panicFailure{payload: nativePayload(v, text), message: "panic: " + text, stack: string(debug.Stack()), value: sound(value), misuse: misused, fairAction: fromAction}
+	return &panicFailure{raw: v, payload: nativePayload(v, text), message: "panic: " + text, stack: string(debug.Stack()), value: sound(value), misuse: misused, fairAction: fromAction}
 }
 
 // misuse is the panic value for a call that breaks a schedtest API

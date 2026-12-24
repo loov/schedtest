@@ -296,8 +296,11 @@ func sameOutcome(want, got error) bool {
 	if failure, ok := find[*Failure](got); ok {
 		got = failure.Cause
 	}
-	if samePanic(want, got) {
-		return true
+	// Both runs call the sequential specification in Go. Compare the
+	// recovered values before either is normalized for the interpreter.
+	if p, ok := find[*panicFailure](want); ok {
+		q, both := find[*panicFailure](got)
+		return both && reflect.DeepEqual(p.raw, q.raw)
 	}
 	if p, ok := find[*panicFailure](got); ok {
 		if reason, ok := p.value.(Violation); ok { //nolint:errorlint // Only a direct assertion panic counts.
