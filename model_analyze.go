@@ -67,6 +67,7 @@ type analysis struct {
 	// the method that checks them.
 	typeInvariants map[types.Type]*ssa.Function
 	lockOrder      lockOrder // declared with //schedtest:lockorder
+	panicNil       int64     // dispatch table of *runtime.PanicNilError
 	runtimeError   int64     // dispatch table of libmodel.RuntimeError when recovers
 	panicString    int64     // dispatch table of string when recovers
 }
@@ -565,7 +566,10 @@ func (a *analysis) recoverTables(prog *ssa.Program) {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
 				if p, ok := ins.(*ssa.Panic); ok {
-					if box, ok := p.X.(*ssa.MakeInterface); ok && a.box[box] == 0 {
+					if box, ok := p.X.(*ssa.MakeInterface); !ok {
+						a.hasBacking = true
+						a.panicNil = a.table(model.Func("PanicNilError").Signature.Params().At(0).Type())
+					} else if a.box[box] == 0 {
 						a.hasBacking = true
 						a.box[box] = a.table(box.X.Type())
 					}

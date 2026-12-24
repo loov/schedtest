@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"fmt"
 	"go/types"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -239,6 +240,9 @@ func init() {
 		"contract.Done":          {run: lockState(func(n int64) int64 { return boolWord(n == 2) }), use: invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
 		"contract.Waiters":       {run: compute(func(v *Executor, a words) int64 { v.act(); return v.waiters(notNil(a[0])) }), use: needsWaiters | invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
 
+		"libmodel.panicNilText": {run: compute(func(v *Executor, _ words) int64 {
+			return v.str(new(runtime.PanicNilError).Error())
+		}), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"libmodel.yield":    {run: blocking((*Executor).yieldNamed), gap: noGap, in: modes(parks, runs, runs, runs, runs)},
 		"libmodel.condJoin": {run: blocking((*Executor).condJoin), gap: noGap, in: modes(runs, runs, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
 		"libmodel.condPark": {run: blocking((*Executor).condPark), gap: noGap, in: modes(parks, parks, parks, parks, parks)},
@@ -673,7 +677,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "newTask", "yield", "condJoin", "condPark", "errorChildren", "asBuiltin", "assignError", "sameError", "errorf", "hash", "customOperand":
+		case "panicNilText", "newTask", "yield", "condJoin", "condPark", "errorChildren", "asBuiltin", "assignError", "sameError", "errorf", "hash", "customOperand":
 			return "libmodel." + fn.Name()
 		}
 	}

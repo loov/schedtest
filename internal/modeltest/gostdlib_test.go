@@ -41,6 +41,7 @@ var stdlibTests = []struct{ file, required, extra string }{
 		MapInterfaceKey EmptyMapWithInterfaceKey`},
 	{"runtime/slice", "SideEffectOrder AppendOverlap AppendGeneric AppendOfArg", "MoveToHeapClosure1 MoveToHeapClosure2 MoveToHeapClosure3"},
 	{"runtime/string", "IntString String2Slice", ""},
+	{"sync/oncefunc", "OnceFuncPanic OnceValuePanic OnceValuesPanic OnceFuncPanicNil", ""},
 	{"sync/once", "OncePanic", ""},
 	{"sync/waitgroup", "WaitGroupMisuse WaitGroupGo", ""},
 	{"sync/map", "CompareAndSwap_NonExistingKey", "MapRangeNestedCall"},

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -570,5 +571,63 @@ func TestNativePrivateSentinel(t *testing.T) {
 	_, f := m.Explore(schedtest.Options{})
 	if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced {
 		t.Errorf("both fresh: %+v, %v", r, err)
+	}
+}
+
+func TestNativeNilPanic(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("panic", func(*schedtest.Actor) {
+			defer func() { panic(recover()) }()
+			panic(nil)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	replay, err := m.ReplayNative(t, failure)
+	if err != nil || !replay.Reproduced {
+		t.Fatal(failure, replay.Native, err)
+	}
+}
+
+func panicTypedNil() {
+	type alias = runtime.PanicNilError
+	panic((*alias)(nil))
+}
+func panicUntypedNil() { panic(nil) }
+
+// A typed nil pointer and the non-nil pointer Go creates for panic(nil)
+// both implement runtime.Error with the same message.
+func TestNativeNilPanicIdentity(t *testing.T) {
+	for _, tc := range []struct {
+		actual, replacement string
+		typed               bool
+	}{
+		{"panicTypedNil", "panicUntypedNil", true},
+		{"panicUntypedNil", "panicTypedNil", false},
+	} {
+		for _, replace := range []bool{false, true} {
+			var cfg schedtest.ModelConfig
+			if replace {
+				cfg.Replace = map[string]string{"modeltest." + tc.actual: tc.replacement}
+			}
+			m, err := schedtest.CompileCaseWithConfig(cfg, tc.typed, func(s *schedtest.Scenario, typed bool) {
+				s.Go("panic", func(*schedtest.Actor) {
+					if typed {
+						panicTypedNil()
+					} else {
+						defer panicUntypedNil()
+					}
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, failure := m.Explore(schedtest.Options{})
+			if r, err := m.ReplayNative(t, failure); err != nil || r.Native == nil || r.Reproduced == replace {
+				t.Errorf("%s replace=%t: reproduced=%t, %v", tc.actual, replace, r.Reproduced, err)
+			}
+		}
 	}
 }

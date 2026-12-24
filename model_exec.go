@@ -808,9 +808,16 @@ func (v *Executor) stepSSA(f *frame) bool {
 		v.pop(x)
 	case *ssa.Panic:
 		if _, boxed := i.X.(*ssa.MakeInterface); !boxed && v.eval(i.X) == 0 {
-			// Go versions differ in the text. The recovered value is a
-			// runtime.Error but not a *runtime.PanicNilError.
-			panic(runtimeError(new(runtime.PanicNilError).Error()))
+			msg := new(runtime.PanicNilError).Error()
+			if !v.recovers {
+				panic(runtimeError(msg))
+			}
+			// The runtime turns a nil interface into a non-nil pointer.
+			elem := v.tables[v.panicNil-1].typ.(*types.Pointer).Elem()
+			addr := v.allocate(width(elem), elem)
+			f.unwind, f.panicText = panicking, v.str(v.t.site()+": "+msg)
+			f.panicValue = -stackBase - v.pack(v.panicNil, addr)
+			return false
 		}
 		text := "panic: "
 		if !v.recovers || !delayedError(v.eval(i.X)) {
@@ -1047,6 +1054,8 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 			box := v.values[-stackBase-w]
 			return v.formatWord(box[1], v.tables[box[0]-1].typ)
 		}
+	case panicNilPointer(t):
+		return new(runtime.PanicNilError).Error(), true
 	case floating(t):
 		return fmt.Sprint(v.formatArg(t, w)), true
 	case isText(t):

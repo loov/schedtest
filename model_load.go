@@ -135,6 +135,11 @@ func libModel(fn *ssa.Function) *ssa.Function {
 		return typ
 	}
 	switch base.Pkg.Pkg.Path() {
+	case "runtime":
+		if recv := base.Signature.Recv(); recv != nil && panicNilPointer(recv.Type()) {
+			return model.Func("PanicNil" + base.Name())
+		}
+		return nil
 	case "runtime/trace":
 		if base.Name() == "NewTask" {
 			return model.Func("NewTask")

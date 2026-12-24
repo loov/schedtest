@@ -13,6 +13,11 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+func panicNilPointer(t types.Type) bool {
+	ptr, ok := types.Unalias(t).(*types.Pointer)
+	return ok && isSpecial(ptr.Elem(), "runtime", "PanicNilError")
+}
+
 // runtimeError is a panic that Go raises as a runtime error, which a
 // deferred function can recover. Its text is the one Go prints.
 type runtimeError string

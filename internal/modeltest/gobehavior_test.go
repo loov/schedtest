@@ -1284,3 +1284,43 @@ func TestGoBehavior(t *testing.T) {
 		})
 	}
 }
+
+func panicArg[T any](v T) { panic(v) }
+
+func catchPanic(f func()) (v any) {
+	defer func() { v = recover() }()
+	f()
+	return nil
+}
+
+func TestRecoveredPanicNilType(t *testing.T) {
+	type alias = runtime.PanicNilError
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("recover", func(a *schedtest.Actor) {
+			var empty error
+			once := sync.OnceFunc(func() { panicArg(empty) })
+			for i := range 3 {
+				f := once
+				if i == 0 {
+					f = func() { panic(nil) }
+				}
+				v := catchPanic(f)
+				a.Step("recovered")
+				p, ok := v.(*alias)
+				if !ok || p == nil {
+					panic("wrong nil panic type")
+				}
+				p.RuntimeError()
+				if v.(runtime.Error).Error() != p.Error() {
+					panic("wrong nil panic message")
+				}
+				if catchPanic(func() { panic(v) }) != v {
+					panic("lost panic identity")
+				}
+			}
+			if catchPanic(func() { panicArg((*int)(nil)) }) != (*int)(nil) {
+				panic("typed nil changed")
+			}
+		})
+	}, schedtest.Options{})
+}

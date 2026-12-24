@@ -406,6 +406,11 @@ func (e errorPayload) matches(actual error, replaced bool) (match bool, err erro
 }
 
 func nativePayload(value any, text string) any {
+	// panic(nil) produces a non-nil *runtime.PanicNilError. Preserve
+	// an explicit nil pointer even though its Error method says the same.
+	if p, ok := value.(*runtime.PanicNilError); ok && p == nil {
+		return p
+	}
 	// Code under test can implement runtime.Error too.
 	if _, ok := value.(runtime.Error); ok {
 		t := reflect.TypeOf(value)
@@ -538,6 +543,12 @@ func (p *program) sameType(t types.Type, actual reflect.Type) bool {
 }
 
 func (v *Executor) panicPayload(t types.Type, x int64) any {
+	if panicNilPointer(t) {
+		if x == 0 {
+			return (*runtime.PanicNilError)(nil)
+		}
+		return runtimeError(new(runtime.PanicNilError).Error())
+	}
 	return typedPanic{v.program, t, x}
 }
 
