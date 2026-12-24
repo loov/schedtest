@@ -535,24 +535,21 @@ func functionInitializer(g *ssa.Global, fns []*ssa.Function) *ssa.Function {
 
 // setter reports whether fn only stores its single parameter in g.
 func setter(fn *ssa.Function, g *ssa.Global) bool {
-	var args []*ssa.Value
 	if len(fn.Blocks) != 1 || len(fn.Params) != 1 {
 		return false
 	}
 	found := false
 	for _, ins := range fn.Blocks[0].Instrs {
-		if store, ok := ins.(*ssa.Store); ok && store.Addr == g {
-			if store.Val != fn.Params[0] {
+		switch op := ins.(type) {
+		case *ssa.DebugRef, *ssa.Return:
+		case *ssa.Store:
+			if found || op.Addr != g || op.Val != fn.Params[0] {
 				return false
 			}
 			found = true
-			continue
-		}
-		args = ins.Operands(args[:0])
-		for _, arg := range args {
-			if arg != nil && *arg == g {
-				return false
-			}
+		default:
+			// A call can overwrite g without taking its address here.
+			return false
 		}
 	}
 	return found

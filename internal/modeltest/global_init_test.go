@@ -86,3 +86,27 @@ func TestConditionalSetter(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+var nestedSetterHook func() int
+
+func innerSetter(f func() int) { nestedSetterHook = f }
+
+func outerSetter(f func() int) {
+	nestedSetterHook = f
+	innerSetter(fastHook)
+}
+
+func init() { outerSetter(defaultHook) }
+
+func TestNestedSetter(t *testing.T) {
+	if nestedSetterHook() != 2 {
+		t.Fatal("inner setter did not run")
+	}
+	rejectHook(t, "modeltest.nestedSetterHook", func(s *schedtest.Scenario) {
+		s.Go("hook", func(*schedtest.Actor) {
+			if nestedSetterHook() != 2 {
+				panic("stale hook")
+			}
+		})
+	})
+}
