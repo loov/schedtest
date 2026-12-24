@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"golang.org/x/tools/go/ast/astutil"
 )
 
 const (
@@ -23,6 +25,14 @@ const (
 )
 
 var wireErrorTests = []string{"ConsumeLiteral", "ConsumeString", "ConsumeNumber"}
+
+// These tests first appeared after the oldest supported Go.
+var newerTests = map[string]string{
+	jsonScanner:              "IndentPrefix",
+	"encoding/base32/base32": "DecodeCorruptOffset",
+	"unicode/utf16/utf16":    "EncodeCapacity",
+	"maps/maps-extra":        "CopyNilDst",
+}
 
 // Avoid tests of wall-clock progress, allocation counts and iteration order.
 var stdlibTests = []struct{ file, required, extra string }{
@@ -50,6 +60,20 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"time/tick", "Tick NewTickerLtZeroDuration TickerResetLtZeroDuration", ""},
 	{"errors/errors", "NewEqual ErrorMethod", ""},
 	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
+	{"bytes/buffer",
+		`NewBuffer NewBufferString BasicOperations CapWithPreallocatedSlice CapWithSliceAndWrittenData
+		Nil ReadFromPanicReader ReadFromNegativeReader WriteInvalidRune Next Peek ReadEmptyAtEOF`,
+		"ReadBytes ReadString UnreadByte"},
+	{"bytes/reader", "Reader ReadAfterBigSeek ReaderAt ReaderWriteTo ReaderLen UnreadRuneError ReaderDoubleUnreadRune",
+		"ReaderCopyNothing ReaderLenSize ReaderReset ReaderZero"},
+	{"encoding/binary/varint", "Constants Varint Uvarint BufferTooSmall BufferTooBigWithOverflow Overflow NonCanonicalZero", ""},
+	{"encoding/hex/hex",
+		`Encode Decode EncodeToString DecodeString DecodeErr DecodeStringErr
+		Dumper Dumper_doubleclose Dumper_earlyclose Dump`, "EncoderDecoder DecoderErr"},
+	{"encoding/base32/base32",
+		`Encode Decode DecodeCorrupt WithCustomPadding WithoutPadding DecodeWithPadding
+		DecodeWithWrongPadding EncodedLen DecodedLen`, ""},
+	{"encoding/base64/base64", "Encode Decode DecodeCorrupt EncodedLen DecodedLen", "DecodeBounds NewLineCharacters"},
 	{"encoding/json/internal/jsonwire/wire", "QuoteRune CompareUTF16 TruncatePointer", ""},
 	{jsonScanner, "Valid CompactAndIndent CompactSeparators IndentErrors", ""},
 	{"encoding/json/encode", "HTMLEscape", ""},
@@ -67,10 +91,17 @@ var stdlibTests = []struct{ file, required, extra string }{
 		`List Extending Remove Issue4103 Issue6349 Move ZeroList
 		InsertBeforeUnknownMark InsertAfterUnknownMark MoveUnknownMark`, ""},
 	{"container/ring/ring", "CornerCases New Link1 Link2 Link3 Unlink LinkUnlink MoveEmptyRing", ""},
-	{"maps/maps", "Clone CloneNil", "Copy"},
-	{"slices/slices", "DeleteClearTail DeleteFuncClearTail CompactClearTail CompactFuncClearTail", "InsertOverlap ReplaceOverlap"},
+	{"maps/maps", "Clone CloneNil Equal EqualFunc DeleteFunc CloneWithDelete CloneWithMapAssign", "Copy"},
+	{"slices/slices",
+		`Equal Compare Index Contains Delete DeleteFunc DeletePanics DeleteClearTail DeleteFuncClearTail
+		Clone Compact CompactClearTail CompactFuncClearTail Clip Reverse`,
+		`InsertOverlap ReplaceOverlap EqualFunc CompareFunc IndexFunc ContainsFunc InsertPanics
+		CompactFunc Replace ReplacePanics ReplaceGrow ReplaceClearTail ReplaceEndClearTail Repeat Nilness`},
 	{"strings/builder", "Builder BuilderString BuilderReset", ""},
-	{"unicode/utf8/utf8", "RuneCount Constants", "RuneLen ValidRune"},
+	{"unicode/utf16/utf16", "Constants RuneLen Encode AppendRune EncodeRune Decode DecodeRune IsSurrogate", ""},
+	{"unicode/utf8/utf8",
+		`RuneCount Constants FullRune EncodeRune AppendRune DecodeRune DecodeSurrogateRune
+		Sequencing DecodeInvalidSequence NegativeRune`, "RuneLen ValidRune Valid"},
 	{"math/bits/bits",
 		`DivPanicOverflow Div32PanicOverflow Div64PanicOverflow DivPanicZero
 		Div32PanicZero Div64PanicZero Rem32 Rem32Overflow Rem64 Rem64Overflow`, ""},
@@ -86,6 +117,13 @@ func TestGoStdlib(t *testing.T) {
 		root = filepath.Join(runtime.GOROOT(), "src")
 	}
 	dir, write := goCorpusModule(t)
+	// The encoding packages use Go's internal endian helpers. Import
+	// the checkout's copy from inside the temporary module.
+	order, err := os.ReadFile(filepath.Join(root, "internal/byteorder/byteorder.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("internal/byteorder/byteorder.go", order)
 	drivers := make(map[string]*bytes.Buffer)
 	total := 0
 	add := func(pkg, name string, optional bool) {
@@ -107,7 +145,7 @@ func TestGoStdlib(t *testing.T) {
 			if slices.Contains(wireErrorTests, strings.TrimPrefix(name, "Test")) {
 				options += ", compareErrors"
 			}
-		case pkg == "sort/search" && name == "TestFind":
+		case pkg == "sort/search" && name == "TestFind", pkg == "encoding/binary/varint" && name == "TestBufferTooBigWithOverflow":
 			options = ", sequentialSubtests"
 		}
 		fmt.Fprintf(b, `
@@ -188,8 +226,8 @@ func TestModel_%[1]s(t *testing.T) {
 			if wire {
 				tests = append(tests, wireErrorTests...)
 			}
-			if dir == jsonScanner && code.pkg.Scope().Lookup("TestIndentPrefix") != nil {
-				tests = append(tests, "IndentPrefix")
+			if name := newerTests[dir]; name != "" && code.pkg.Scope().Lookup("Test"+name) != nil {
+				tests = append(tests, name)
 			}
 			for j, name := range tests {
 				if name != "Test" { // container/heap has a bare Test
@@ -261,12 +299,16 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 	var paths []string
 	for _, file := range files {
 		paths = append(paths, file+"_test.go")
-		// The container tests run inside their packages. In particular,
-		// list and ring check the unexported links between elements.
+		// In-package tests can inspect private fields and call unexported helpers.
 		switch file {
 		case "container/heap/heap", "container/list/list", "container/ring/ring",
+			"encoding/base32/base32", "encoding/base64/base64", "encoding/hex/hex", "encoding/binary/varint",
 			"encoding/json/tags", "encoding/json/internal/jsonwire/wire":
 			paths = append(paths, file+".go")
+		case "bytes/reader":
+			paths = append(paths, "bytes/buffer_test.go")
+		case "unicode/utf16/utf16":
+			paths = append(paths, file+".go", "unicode/utf16/export_test.go")
 		case jsonScanner:
 			paths = append(paths, file+".go", "encoding/json/indent.go", "encoding/json/encode.go",
 				"encoding/json/stream_test.go", "encoding/json/decode_test.go")
@@ -299,6 +341,11 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		if err != nil {
 			t.Fatal(err)
 		}
+		if file == "unicode/utf16/utf16_test.go" {
+			// The tests use constants exported only by export_test.go.
+			f.Name.Name = "utf16"
+			astutil.DeleteNamedImport(c.fs, f, ".", "unicode/utf16")
+		}
 		c.files = append(c.files, f)
 		c.src = append(c.src, src)
 	}
@@ -326,7 +373,12 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 	t.Helper()
 	keep := make(map[ast.Decl]bool)
 	imports := make(map[*types.PkgName]bool)
-	dot := make(map[*types.Package]bool)
+	// Two files can dot-import the same package and use different helpers.
+	type dotImport struct {
+		file *token.File
+		pkg  *types.Package
+	}
+	dot := make(map[dotImport]bool)
 	qualified := make(map[*ast.Ident]bool)
 	var visit func(ast.Decl)
 	visit = func(d ast.Decl) {
@@ -350,7 +402,7 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 				imports[name] = true
 			} else if obj.Pkg() != c.pkg {
 				if !qualified[id] {
-					dot[obj.Pkg()] = true
+					dot[dotImport{c.fs.File(id.Pos()), obj.Pkg()}] = true
 				}
 			} else {
 				visit(c.decls[obj])
@@ -406,8 +458,12 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 			return src[c.fs.Position(n.Pos()).Offset:c.fs.Position(n.End()).Offset]
 		}
 		for _, spec := range f.Imports {
-			if p := c.info.PkgNameOf(spec); p != nil && (imports[p] || p.Name() == "." && dot[p.Imported()]) {
-				fmt.Fprintf(&out, "import %s\n", text(spec))
+			if p := c.info.PkgNameOf(spec); p != nil && (imports[p] || p.Name() == "." && dot[dotImport{c.fs.File(spec.Pos()), p.Imported()}]) {
+				if p.Imported().Path() == "internal/byteorder" {
+					out.WriteString("import \"gocorpus/internal/byteorder\"\n")
+				} else {
+					fmt.Fprintf(&out, "import %s\n", text(spec))
+				}
 			}
 		}
 		for _, d := range f.Decls {

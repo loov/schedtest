@@ -272,7 +272,11 @@ fixtures share helpers across files. Tests for `container/heap`,
 `container/list` and `container/ring` run with their implementations so
 they can inspect private fields. The `sort` tests include Go's test-only
 helpers for reversing a range and running heapsort. Both runs use the
-original assertions. For selected table tests the interpreter runs each
+original assertions. Base32 and base64 use the checkout's
+`internal/byteorder` package inside the temporary module. The UTF-16
+tests include the constants that Go exports only in its test build.
+
+For selected table tests the interpreter runs each
 `t.Run` callback synchronously with a fresh test handle. Any failed
 assertion fails the comparison. Parallel subtests are unsupported.
 The JSON wire tests run from the source of the experimental package
