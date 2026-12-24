@@ -278,6 +278,48 @@ func TestNativeGlobal(t *testing.T) {
 	}
 }
 
+func TestNativeHiddenTail(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	for i := range 4 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			var bad bool
+			var mu, good sync.Mutex
+			s.Invariant(func() bool { return !bad })
+			s.Go("actor", func(a *schedtest.Actor) {
+				bad = true
+				switch i {
+				case 0:
+					a.Step("wait")
+				case 1:
+					a.Choose("wait", 2)
+				case 2:
+					good.Lock()
+				case 3:
+					for range 2 {
+						good.Lock()
+						good.Unlock()
+					}
+				}
+				badUnlock(&mu)
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if i < 2 {
+			if err != nil || !r.Reproduced {
+				t.Errorf("explicit gate %d: %+v, %v", i, r, err)
+			}
+		} else if err == nil || r.Native != nil || r.Reference == nil || !strings.Contains(err.Error(), "native_safety_test.go:") {
+			t.Errorf("hidden gate %d: %+v, %v", i, r, err)
+		}
+	}
+}
+
 func TestNativeCleanupOrder(t *testing.T) {
 	if !nativeChild(t) {
 		return
