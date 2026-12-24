@@ -463,3 +463,52 @@ func TestNativeImplicitChoice(t *testing.T) {
 		t.Errorf("implicit choice: %+v, %v", r, err)
 	}
 }
+
+// The runtime can change panic(nil) semantics even after compilation.
+// Check setup, actor execution and replay in a child so other tests
+// keep their original GODEBUG setting.
+func TestLegacyPanicNil(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	t.Setenv("GODEBUG", "panicnil=0")
+	setup := func(s *schedtest.Scenario) {
+		s.Go("panic", func(*schedtest.Actor) { panicUntypedNil() })
+	}
+	m, err := schedtest.Compile(setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	if failure == nil {
+		t.Fatal("missed panic(nil)")
+	}
+	t.Setenv("GODEBUG", "panicnil=1")
+	check := func(where string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "panicnil=1") {
+			t.Errorf("%s: expected unsupported panicnil=1, got %v", where, err)
+		}
+	}
+	_, err = schedtest.Explore(t, setup, schedtest.Options{})
+	check("native", err)
+	_, err = schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("recover", func(*schedtest.Actor) {
+			defer func() {
+				if recover() != nil {
+					panic("unexpected non-nil panic")
+				}
+			}()
+			panic(nil)
+		})
+	})
+	check("compile", err)
+	_, err = m.Explore(schedtest.Options{})
+	check("model", err)
+	_, err = m.ReplayNative(t, failure)
+	check("replay", err)
+	t.Setenv("GODEBUG", "panicnil=1,panicnil=0")
+	if r, err := m.ReplayNative(t, failure); err != nil || !r.Reproduced {
+		t.Fatalf("restored panicnil=0: reproduced=%t, %v", r.Reproduced, err)
+	}
+}

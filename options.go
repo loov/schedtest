@@ -152,5 +152,17 @@ func (o Options) validate() error {
 			return fmt.Errorf("schedtest: nil fair action")
 		}
 	}
-	return nil
+	return checkPanicNil()
+}
+
+// catchPanic and the interpreter both require panic(nil) to produce a
+// non-nil value. Probe the runtime since the effective setting includes
+// module defaults and can change between compilation and replay.
+func checkPanicNil() (err error) {
+	defer func() {
+		if recover() == nil {
+			err = fmt.Errorf("schedtest: GODEBUG=panicnil=1 is unsupported")
+		}
+	}()
+	panic(nil)
 }
