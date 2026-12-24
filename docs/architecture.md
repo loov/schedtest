@@ -275,6 +275,11 @@ helpers for reversing a range and running heapsort. Both runs use the
 original assertions. For selected table tests the interpreter runs each
 `t.Run` callback synchronously with a fresh test handle. Any failed
 assertion fails the comparison. Parallel subtests are unsupported.
+The JSON wire tests run from the source of the experimental package
+even without the experiment enabled. Where Go defines `InvalidTextError`,
+three additional tables check literals, numbers and strings. In those
+tables the model compares error structs by value and sentinels by
+identity in place of `reflect.DeepEqual`.
 A failure message can show the type of a composite argument in place
 of its contents.
 

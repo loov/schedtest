@@ -97,6 +97,7 @@ var stringFunctions = map[string]wordFunc{
 	"strings.IndexAny":    textIndex(strings.IndexAny),
 	"strings.Count":       textIndex(strings.Count),
 	"strings.Compare":     textIndex(strings.Compare),
+	"strings.Title":       textMap(strings.Title), //nolint:staticcheck // Match callers of the legacy API, including Go's JSON tests.
 	"strings.ToLower":     textMap(strings.ToLower),
 	"strings.ToUpper":     textMap(strings.ToUpper),
 	"strings.TrimSpace":   textMap(strings.TrimSpace),

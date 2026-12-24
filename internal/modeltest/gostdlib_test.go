@@ -17,6 +17,10 @@ import (
 	"testing"
 )
 
+const wireDecode = "encoding/json/internal/jsonwire/decode"
+
+var wireErrorTests = []string{"ConsumeLiteral", "ConsumeString", "ConsumeNumber"}
+
 // Avoid tests of wall-clock progress, allocation counts and iteration order.
 var stdlibTests = []struct{ file, required, extra string }{
 	{"runtime/chan", "ChanSendInterface", ""},
@@ -44,7 +48,7 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
 	{"encoding/json/internal/jsonwire/wire", "QuoteRune CompareUTF16 TruncatePointer", ""},
 	{"encoding/json/tags", "TagParsing", ""},
-	{"encoding/json/internal/jsonwire/decode", "ConsumeWhitespace ParseHexUint16 ParseUint", ""},
+	{wireDecode, "ConsumeWhitespace ParseHexUint16 ParseUint", ""},
 	{"cmp/cmp", "Or Sort", "Less Compare"},
 	{"sort/search", "Search SearchEfficiency SearchWrappers SearchExhaustive FindExhaustive Find", ""},
 	{"sort/sort",
@@ -86,8 +90,11 @@ func TestGoStdlib(t *testing.T) {
 			drivers[pkg] = b
 		}
 		var options string
-		if pkg == "sort/search" && name == "TestFind" || pkg == "encoding/json/internal/jsonwire/decode" {
+		if pkg == "sort/search" && name == "TestFind" || pkg == wireDecode {
 			options = ", sequentialSubtests"
+		}
+		if pkg == wireDecode && slices.Contains(wireErrorTests, strings.TrimPrefix(name, "Test")) {
+			options += ", wireErrors"
 		}
 		fmt.Fprintf(b, `
 func TestModel_%[1]s(t *testing.T) {
@@ -162,11 +169,19 @@ func TestModel_%[1]s(t *testing.T) {
 				dir += "-extra"
 			}
 			tests := strings.Fields(names)
+			// Go 1.26 uses errors.New instead of the comparable wire error.
+			wire := dir == wireDecode && code.pkg.Scope().Lookup("InvalidTextError") != nil
+			if wire {
+				tests = append(tests, wireErrorTests...)
+			}
 			for j, name := range tests {
 				if name != "Test" { // container/heap has a bare Test
 					tests[j] = "Test" + name
 				}
 				add(dir, tests[j], optional)
+			}
+			if wire {
+				drivers[dir].WriteString(wireDriver)
 			}
 			code.extract(t, dir, tests, write)
 		}
@@ -177,6 +192,23 @@ func TestModel_%[1]s(t *testing.T) {
 	}
 	runGoCorpus(t, dir, "^TestModel_", total, scan)
 }
+
+// These tables compare nil, sentinel errors and pointers to a struct
+// containing only strings and a bool.
+const wireDriver = `
+func wireErrors(cfg *schedtest.ModelConfig) {
+	cfg.Replace["reflect.DeepEqual"] = schedtest.Replacement(equalWireErrors)
+}
+
+func equalWireErrors(a, b any) bool {
+	x, ok := a.(*InvalidTextError)
+	y, other := b.(*InvalidTextError)
+	if ok && other && x != nil && y != nil {
+		return *x == *y
+	}
+	return a == b
+}
+`
 
 type stdlibSource struct {
 	fs    *token.FileSet
@@ -199,8 +231,10 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		// list and ring check the unexported links between elements.
 		switch file {
 		case "container/heap/heap", "container/list/list", "container/ring/ring",
-			"encoding/json/tags", "encoding/json/internal/jsonwire/decode", "encoding/json/internal/jsonwire/wire":
+			"encoding/json/tags", "encoding/json/internal/jsonwire/wire":
 			paths = append(paths, file+".go")
+		case wireDecode:
+			paths = append(paths, file+".go", "encoding/json/internal/jsonwire/wire.go", "encoding/json/internal/jsonwire/encode.go")
 		case "sort/sort":
 			paths = append(paths, "sort/export_test.go", "sort/zsortinterface.go")
 		}
