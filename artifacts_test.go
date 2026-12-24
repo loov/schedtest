@@ -348,7 +348,7 @@ func TestHTMLWithoutCause(t *testing.T) {
 }
 
 func TestSourceLinkInLabel(t *testing.T) {
-	for _, label := range []string{"literal.go:4", "actor ./old.go:7"} {
+	for _, label := range []string{"literal.go:4", "actor ./old.go:7", "literal.go:4  copy", "copy ./old.go:7  name"} {
 		site := Location(label+" ./right file.go:23", struct{}{})
 		if link := sourceLink(site); len(link) != 4 || link[1] != "right file.go" || link[2] != "23" {
 			t.Error(site, link)
@@ -406,16 +406,38 @@ func htmlEvents(t *testing.T, f *Failure) (string, []Event) {
 }
 
 func TestSourceLinkInFrame(t *testing.T) {
-	for _, site := range []string{
-		Location("read ./right.go:23", struct{ Path string }{" ./wrong.go:9"}),
-		Location("actor ./old.go:7 ./right.go:23", struct{ Path string }{" ./wrong.go:9 {"}),
-		"right.go:23 read  a.Step(\"go ./wrong.go:9\")",
-		"right.go:23 read  value++ // ./wrong.go:9",
-		"right.go:23 read x=\" ./wrong.go:9\"  value++",
+	for _, tt := range []struct {
+		stack bool
+		site  string
+	}{
+		{false, Location("read ./right.go:23", struct{ Path string }{" ./wrong.go:9"})},
+		{false, Location("actor ./old.go:7 ./right.go:23", struct{ Path string }{" ./wrong.go:9 {"})},
+		{true, "right.go:23 read  a.Step(\"go ./wrong.go:9\")"},
+		{true, "right.go:23 read  value++ // ./wrong.go:9"},
+		{true, "right.go:23 read x=\" ./wrong.go:9\"  value++"},
 	} {
-		link := sourceLink(site)
+		site := tt.site
+		link := reportSource(&Failure{stackSites: tt.stack}, site)
 		if len(link) != 4 || link[1] != "right.go" || link[2] != "23" || link[0]+link[1]+":"+link[2]+link[3] != site {
 			t.Errorf("%q: %v", site, link)
+		}
+	}
+}
+
+func TestSourceLinkOrigin(t *testing.T) {
+	// The same text can be a native label and position or an interpreted
+	// stack followed by a line of Go source. Only the producer knows.
+	const site = "literal.go:4 load  // ./right.go:23"
+	for _, stack := range []bool{false, true} {
+		f := Failure{Cause: Violation("bad"), Events: []Event{{Site: site}}}
+		f.stackSites = stack
+		want := "right.go#L23"
+		if stack {
+			want = "literal.go#L4"
+		}
+		var b bytes.Buffer
+		if err := f.WriteHTML(&b); err != nil || !strings.Contains(b.String(), "href=\"./"+want+"\"") {
+			t.Errorf("want %s, error %v", want, err)
 		}
 	}
 }

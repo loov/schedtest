@@ -383,15 +383,24 @@ var labeledSource = regexp.MustCompile(` [.]/` + sourcePosition + `(?:$| \{)`)
 // sourceLink splits a site into text before the location, filename, line and
 // remaining text. It returns nil if there is no Go location.
 func sourceLink(site string) []string {
-	loc := sourceLocation.FindStringSubmatchIndex(site)
+	return splitSource(site, labeledSource.FindStringSubmatchIndex(site))
+}
+
+// Stack sites start with the actual location. An actor label can have
+// the same text as a stack including its source, so use the producer.
+func reportSource(f *Failure, site string) []string {
+	if f.stackSites {
+		return splitSource(site, nil)
+	}
+	return sourceLink(site)
+}
+
+func splitSource(site string, loc []int) []string {
+	if loc == nil {
+		loc = sourceLocation.FindStringSubmatchIndex(site)
+	}
 	if loc == nil {
 		return nil
-	}
-	// The interpreter separates source text from the stack with two
-	// spaces. A path inside the source cannot be an actor's location.
-	if label := labeledSource.FindStringSubmatchIndex(site); label != nil && label[2] > loc[5] &&
-		!strings.Contains(site[loc[5]:label[2]], "  ") {
-		loc = label
 	}
 	return []string{site[:loc[2]], site[loc[2]:loc[3]], site[loc[4]:loc[5]], site[loc[5]:]}
 }
@@ -399,4 +408,4 @@ func sourceLink(site string) []string {
 //go:embed report.html
 var reportHTML string
 
-var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{"actor": actorName, "source": sourceLink, "segment": url.PathEscape}).Parse(reportHTML))
+var reportTemplate = template.Must(template.New("report").Funcs(template.FuncMap{"actor": actorName, "source": reportSource, "segment": url.PathEscape}).Parse(reportHTML))

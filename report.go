@@ -105,6 +105,7 @@ type Failure struct {
 	Path, Shorter []Choice
 	Details       string
 	warnings      string
+	stackSites    bool // the interpreter puts the location before the stack and source text
 	// These options decide whether a path fails its progress conditions.
 	stutter, weakFair, customFair bool
 	nativeBound                   *int
@@ -311,6 +312,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 		f.Shorter = path
 		f.reducedCause = sound(other.Cause)
 		f.Events, f.Details, f.warnings = other.Events, other.Details, other.warnings
+		f.stackSites = other.stackSites
 		f.Waits, f.WaitFor = other.Waits, other.WaitFor
 		return true
 	}
@@ -492,6 +494,7 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	if m.Site == nil {
 		return
 	}
+	f.stackSites = m.model != nil
 	f.Events, f.Waits, f.WaitFor = nil, nil, nil
 	err := m.recording(f).newReplay(o).run(f.ran())
 	var diverged error
