@@ -12,11 +12,10 @@ func yield(op string) {}
 type SyncMap struct{ state *mapState }
 
 // mapState lists entries in insertion order until a delete, which moves
-// the last entry into the hole. It is not a Go map because the model has
-// no maps with interface keys.
-type mapState struct {
-	keys, values []any
-}
+// the last entry into the hole.
+type mapState struct{ entries []mapEntry }
+
+type mapEntry struct{ key, value any }
 
 // hash panics for a key that Go cannot hash.
 func hash(key any) {}
@@ -29,8 +28,8 @@ func (m *SyncMap) find(key any) int {
 	if state == nil {
 		return -1
 	}
-	for i, k := range state.keys {
-		if k == key {
+	for i, e := range state.entries {
+		if e.key == key {
 			return i
 		}
 	}
@@ -39,15 +38,15 @@ func (m *SyncMap) find(key any) int {
 
 func (m *SyncMap) load(key any) (any, bool) {
 	if i := m.find(key); i >= 0 {
-		return m.state.values[i], true
+		return m.state.entries[i].value, true
 	}
 	return nil, false
 }
 
 func (m *SyncMap) store(key, value any) (any, bool) {
 	if i := m.find(key); i >= 0 {
-		old := m.state.values[i]
-		m.state.values[i] = value
+		old := m.state.entries[i].value
+		m.state.entries[i] = mapEntry{key, value}
 		return old, true
 	}
 	m.insert(key, value)
@@ -59,18 +58,17 @@ func (m *SyncMap) insert(key, value any) {
 	if m.state == nil {
 		m.state = &mapState{}
 	}
-	m.state.keys = append(m.state.keys, key)
-	m.state.values = append(m.state.values, value)
+	m.state.entries = append(m.state.entries, mapEntry{key, value})
 }
 
 // remove swaps the last entry into slot i and clears the vacated slot so
 // that spare capacity holds no stale values.
 func (m *SyncMap) remove(i int) {
 	s := m.state
-	n := len(s.keys) - 1
-	s.keys[i], s.values[i] = s.keys[n], s.values[n]
-	s.keys[n], s.values[n] = nil, nil
-	s.keys, s.values = s.keys[:n], s.values[:n]
+	n := len(s.entries) - 1
+	s.entries[i] = s.entries[n]
+	s.entries[n] = mapEntry{}
+	s.entries = s.entries[:n]
 }
 
 func (m *SyncMap) Load(key any) (value any, ok bool) {
@@ -98,7 +96,7 @@ func (m *SyncMap) LoadAndDelete(key any) (value any, loaded bool) {
 	if i < 0 {
 		return nil, false
 	}
-	value = m.state.values[i]
+	value = m.state.entries[i].value
 	m.remove(i)
 	return value, true
 }
@@ -118,17 +116,17 @@ func (m *SyncMap) Swap(key, value any) (previous any, loaded bool) {
 func (m *SyncMap) CompareAndSwap(key, old, value any) (swapped bool) {
 	yield("sync.Map.CompareAndSwap")
 	i := m.find(key)
-	if i < 0 || m.state.values[i] != old {
+	if i < 0 || m.state.entries[i].value != old {
 		return false
 	}
-	m.state.values[i] = value
+	m.state.entries[i] = mapEntry{key, value}
 	return true
 }
 
 func (m *SyncMap) CompareAndDelete(key, old any) (deleted bool) {
 	yield("sync.Map.CompareAndDelete")
 	i := m.find(key)
-	if i < 0 || m.state.values[i] != old {
+	if i < 0 || m.state.entries[i].value != old {
 		return false
 	}
 	m.remove(i)
@@ -143,12 +141,24 @@ func (m *SyncMap) Range(f func(key, value any) bool) {
 	if m.state == nil {
 		return
 	}
-	keys := append([]any(nil), m.state.keys...)
-	for i, k := range keys {
+	state := m.state
+	entries := append([]mapEntry(nil), state.entries...)
+	for i, e := range entries {
 		if i > 0 {
 			yield("sync.Map.Range")
 		}
-		if v, ok := m.load(k); ok && !f(k, v) {
+		// NaN keys cannot be changed or deleted except by Clear.
+		if state != m.state {
+			return
+		}
+		if e.key == e.key {
+			j := m.find(e.key)
+			if j < 0 {
+				continue
+			}
+			e = state.entries[j]
+		}
+		if !f(e.key, e.value) {
 			return
 		}
 	}

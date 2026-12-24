@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -149,4 +150,74 @@ func TestSyncMapRange(t *testing.T) {
 	if len(got) != 4 {
 		t.Fatal(got)
 	}
+}
+
+func TestSyncMapRangeKeys(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("keys", func(a *schedtest.Actor) {
+			var m sync.Map
+			type key struct{ f float64 }
+			for _, k := range []any{math.NaN(), key{math.NaN()}} {
+				m.Store(k, 1)
+				m.Store(k, 2)
+				var seen int
+				m.Range(func(k, v any) bool { seen |= v.(int); return true })
+				if seen != 3 {
+					a.Fatal("missing NaN key")
+				}
+				m.Clear()
+			}
+			neg := math.Copysign(0, -1)
+			for i := range 5 {
+				m.Store(0.0, 1)
+				switch i {
+				case 0:
+					m.Store(neg, 2)
+				case 1:
+					m.Swap(neg, 2)
+				case 2:
+					m.CompareAndSwap(neg, 1, 2)
+				case 3:
+					m.LoadOrStore(neg, 2)
+				case 4:
+					m.CompareAndSwap(neg, 2, 3)
+				}
+				m.Range(func(k, v any) bool {
+					if (math.Copysign(1, k.(float64)) < 0) != (v == 2) {
+						a.Fatal("mismatched key and value")
+					}
+					return true
+				})
+			}
+		})
+	})
+}
+
+func TestSyncMapRangeUpdates(t *testing.T) {
+	// The model visits the trigger key first.
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("update", func(a *schedtest.Actor) {
+			var m sync.Map
+			m.Store("trigger", 0)
+			m.Store(0.0, 1)
+			m.Store(math.NaN(), 2)
+			seen := 0
+			m.Range(func(k, v any) bool {
+				seen++
+				if k == "trigger" {
+					m.Store(math.Copysign(0, -1), 3)
+				} else {
+					if v != 3 || math.Copysign(1, k.(float64)) > 0 {
+						a.Fatal("stale pair")
+					}
+					m.Clear()
+					m.Store(math.NaN(), 4)
+				}
+				return true
+			})
+			if seen != 2 {
+				a.Fatal("stale keys")
+			}
+		})
+	}, schedtest.Options{})
 }
