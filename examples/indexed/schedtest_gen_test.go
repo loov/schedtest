@@ -196,13 +196,13 @@ func newLatency() schedtest.Plan[latencyState] {
 		case id < 3:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:22", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" ./indexed_sched_test.go:22", s.A0[id-0])
 			case 3:
-				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:20", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" ./indexed_sched_test.go:20", s.A0[id-0])
 			case 4:
-				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" ./indexed_sched_test.go:19", s.A0[id-0])
 			case 0:
-				return schedtest.Location(labels0[id-0]+" indexed_sched_test.go:17", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" ./indexed_sched_test.go:17", s.A0[id-0])
 			}
 			return labels0[id-0]
 		default:

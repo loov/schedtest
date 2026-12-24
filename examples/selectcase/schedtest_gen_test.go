@@ -392,25 +392,25 @@ func newJobResult() schedtest.Plan[jobResultState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location("worker selectcase_sched_test.go:21", s.A0[id-0])
+				return schedtest.Location("worker ./selectcase_sched_test.go:21", s.A0[id-0])
 			case 0:
-				return schedtest.Location("worker selectcase_sched_test.go:21", s.A0[id-0])
+				return schedtest.Location("worker ./selectcase_sched_test.go:21", s.A0[id-0])
 			}
 			return "worker"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 1:
-				return schedtest.Location("cancel selectcase_sched_test.go:22", s.A1[id-1])
+				return schedtest.Location("cancel ./selectcase_sched_test.go:22", s.A1[id-1])
 			case 0:
-				return schedtest.Location("cancel selectcase_sched_test.go:22", s.A1[id-1])
+				return schedtest.Location("cancel ./selectcase_sched_test.go:22", s.A1[id-1])
 			}
 			return "cancel"
 		case id < 3:
 			switch s.A2[id-2].PC {
 			case 2:
-				return schedtest.Location("waiter selectcase_sched_test.go:24", s.A2[id-2])
+				return schedtest.Location("waiter ./selectcase_sched_test.go:24", s.A2[id-2])
 			case 0:
-				return schedtest.Location("waiter selectcase_sched_test.go:23", s.A2[id-2])
+				return schedtest.Location("waiter ./selectcase_sched_test.go:23", s.A2[id-2])
 			}
 			return "waiter"
 		default:
@@ -868,25 +868,25 @@ func newQueuedResult() schedtest.Plan[queuedResultState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("waiter selectcase_sched_test.go:45", s.A0[id-0])
+				return schedtest.Location("waiter ./selectcase_sched_test.go:45", s.A0[id-0])
 			case 0:
-				return schedtest.Location("waiter selectcase_sched_test.go:44", s.A0[id-0])
+				return schedtest.Location("waiter ./selectcase_sched_test.go:44", s.A0[id-0])
 			}
 			return "waiter"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 1:
-				return schedtest.Location("worker selectcase_sched_test.go:52", s.A1[id-1])
+				return schedtest.Location("worker ./selectcase_sched_test.go:52", s.A1[id-1])
 			case 0:
-				return schedtest.Location("worker selectcase_sched_test.go:52", s.A1[id-1])
+				return schedtest.Location("worker ./selectcase_sched_test.go:52", s.A1[id-1])
 			}
 			return "worker"
 		case id < 3:
 			switch s.A2[id-2].PC {
 			case 1:
-				return schedtest.Location("cancel selectcase_sched_test.go:53", s.A2[id-2])
+				return schedtest.Location("cancel ./selectcase_sched_test.go:53", s.A2[id-2])
 			case 0:
-				return schedtest.Location("cancel selectcase_sched_test.go:53", s.A2[id-2])
+				return schedtest.Location("cancel ./selectcase_sched_test.go:53", s.A2[id-2])
 			}
 			return "cancel"
 		default:
@@ -1418,29 +1418,29 @@ func newStream() schedtest.Plan[streamState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 4:
-				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
+				return schedtest.Location("producer ./selectcase_sched_test.go:69", s.A0[id-0])
 			case 1:
-				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
+				return schedtest.Location("producer ./selectcase_sched_test.go:69", s.A0[id-0])
 			case 2:
-				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
+				return schedtest.Location("producer ./selectcase_sched_test.go:69", s.A0[id-0])
 			case 3:
-				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
+				return schedtest.Location("producer ./selectcase_sched_test.go:69", s.A0[id-0])
 			case 0:
-				return schedtest.Location("producer selectcase_sched_test.go:69", s.A0[id-0])
+				return schedtest.Location("producer ./selectcase_sched_test.go:69", s.A0[id-0])
 			}
 			return "producer"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 5:
-				return schedtest.Location("consumer selectcase_sched_test.go:75", s.A1[id-1])
+				return schedtest.Location("consumer ./selectcase_sched_test.go:75", s.A1[id-1])
 			case 2:
-				return schedtest.Location("consumer selectcase_sched_test.go:73", s.A1[id-1])
+				return schedtest.Location("consumer ./selectcase_sched_test.go:73", s.A1[id-1])
 			case 3:
-				return schedtest.Location("consumer selectcase_sched_test.go:72", s.A1[id-1])
+				return schedtest.Location("consumer ./selectcase_sched_test.go:72", s.A1[id-1])
 			case 4:
-				return schedtest.Location("consumer selectcase_sched_test.go:71", s.A1[id-1])
+				return schedtest.Location("consumer ./selectcase_sched_test.go:71", s.A1[id-1])
 			case 0:
-				return schedtest.Location("consumer selectcase_sched_test.go:70", s.A1[id-1])
+				return schedtest.Location("consumer ./selectcase_sched_test.go:70", s.A1[id-1])
 			}
 			return "consumer"
 		default:

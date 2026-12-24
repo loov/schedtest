@@ -181,9 +181,9 @@ func newPayments() schedtest.Plan[paymentsState] {
 		case id < 2:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location("Deposit ledger_sched_test.go:25", s.A0[id-0])
+				return schedtest.Location("Deposit ./ledger_sched_test.go:25", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Deposit ledger_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location("Deposit ./ledger_sched_test.go:19", s.A0[id-0])
 			}
 			return "Deposit"
 		default:

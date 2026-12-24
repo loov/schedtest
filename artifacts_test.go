@@ -300,7 +300,7 @@ func TestSourceURLs(t *testing.T) {
 }
 
 func TestGeneratedSiteBoundary(t *testing.T) {
-	for site, name := range map[string]string{"actor name ./order test.go:42": "order test.go", "actor name file.go:23": "file.go"} {
+	for site, name := range map[string]string{"actor name ./order test.go:42": "order test.go", "actor name file.go:23": "file.go", "load ./old.go:7 right.go:23": "right.go", "load ./old.go:7 ./right file.go:23": "right file.go"} {
 		if link := sourceLink(Location(site, struct{}{})); len(link) != 4 || link[1] != name {
 			t.Errorf("%q: %v", site, link)
 		}

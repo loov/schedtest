@@ -560,7 +560,9 @@ func (site sourceSite) String() string {
 func Location(site string, frame any) string {
 	// Older plans join the label and base name with a space. The
 	// generator supplies an explicit boundary for names with spaces.
-	if i := strings.LastIndexByte(site, ' '); i >= 0 && !strings.Contains(site, " ./") {
+	// A marker in the label need not belong to the trailing position.
+	mark := strings.LastIndex(site, " ./")
+	if i := strings.LastIndexByte(site, ' '); i >= 0 && (mark < 0 || strings.Contains(site[mark:i], ":")) {
 		site = site[:i+1] + "./" + site[i+1:]
 	}
 	return fmt.Sprintf("%s %+v", site, frame)

@@ -410,11 +410,11 @@ func (q *scenario) sites(b *bytes.Buffer, state string) {
 			fmt.Fprintf(&buf, "if s.Timer%d==0{return %q}\n", g.start, g.label+" timer")
 		}
 		label := strconv.Quote(g.label)
-		site := func(at string) string { return strconv.Quote(g.label + " " + sitePath(at)) }
+		site := func(at string) string { return strconv.Quote(g.label + " ./" + at) }
 		if g.actor.member != "" {
 			m := g.member()
 			label = m
-			site = func(at string) string { return m + "+" + strconv.Quote(" "+sitePath(at)) }
+			site = func(at string) string { return m + "+" + strconv.Quote(" ./"+at) }
 		}
 		fmt.Fprintf(&buf, "switch %s.PC{\n", f)
 		for pc, i := range g.actor.code {
@@ -425,13 +425,4 @@ func (q *scenario) sites(b *bytes.Buffer, state string) {
 		return buf.String() + "};return " + label
 	})
 	b.WriteString("}\n")
-}
-
-// sitePath marks a name with spaces so Location can separate it from
-// the actor label even when the label also contains spaces.
-func sitePath(at string) string {
-	if strings.Contains(at, " ") {
-		return "./" + at
-	}
-	return at
 }

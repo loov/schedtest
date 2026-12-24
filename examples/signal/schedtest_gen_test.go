@@ -215,17 +215,17 @@ func newReady() schedtest.Plan[readyState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 1:
-				return schedtest.Location("Result.Wait signal.go:19", s.A0[id-0])
+				return schedtest.Location("Result.Wait ./signal.go:19", s.A0[id-0])
 			case 0:
-				return schedtest.Location("Result.Wait signal.go:16", s.A0[id-0])
+				return schedtest.Location("Result.Wait ./signal.go:16", s.A0[id-0])
 			}
 			return "Result.Wait"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 3:
-				return schedtest.Location("Result.Set signal.go:28", s.A1[id-1])
+				return schedtest.Location("Result.Set ./signal.go:28", s.A1[id-1])
 			case 0:
-				return schedtest.Location("Result.Set signal.go:25", s.A1[id-1])
+				return schedtest.Location("Result.Set ./signal.go:25", s.A1[id-1])
 			}
 			return "Result.Set"
 		default:

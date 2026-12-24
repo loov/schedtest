@@ -179,11 +179,11 @@ func newPageHits() schedtest.Plan[pageHitsState] {
 		case id < 4:
 			switch s.A0[id-0].PC {
 			case 2:
-				return schedtest.Location(labels0[id-0]+" race_sched_test.go:19", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" ./race_sched_test.go:19", s.A0[id-0])
 			case 3:
-				return schedtest.Location(labels0[id-0]+" race_sched_test.go:18", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" ./race_sched_test.go:18", s.A0[id-0])
 			case 0:
-				return schedtest.Location(labels0[id-0]+" race_sched_test.go:16", s.A0[id-0])
+				return schedtest.Location(labels0[id-0]+" ./race_sched_test.go:16", s.A0[id-0])
 			}
 			return labels0[id-0]
 		default:
@@ -420,13 +420,13 @@ func newRestore() schedtest.Plan[restoreState] {
 		case id < 1:
 			switch s.A0[id-0].PC {
 			case 0:
-				return schedtest.Location("restore race_sched_test.go:34", s.A0[id-0])
+				return schedtest.Location("restore ./race_sched_test.go:34", s.A0[id-0])
 			}
 			return "restore"
 		case id < 2:
 			switch s.A1[id-1].PC {
 			case 0:
-				return schedtest.Location("handler race_sched_test.go:35", s.A1[id-1])
+				return schedtest.Location("handler ./race_sched_test.go:35", s.A1[id-1])
 			}
 			return "handler"
 		default:
