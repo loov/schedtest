@@ -230,7 +230,7 @@ func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 // cover. A FairActions callback has no source. Omitting it can turn a
 // step limit into a progress failure, since replay checks progress first.
 func (f *Failure) ReplayOptions() (string, error) {
-	if p, ok := find[*panicFailure](f.Cause); ok && p.trace {
+	if p, ok := find[*panicFailure](f.Cause); ok && p.callback == traceCallback {
 		return "", fmt.Errorf("schedtest: cannot generate a failing Trace callback")
 	}
 	path := f.Reproducer()

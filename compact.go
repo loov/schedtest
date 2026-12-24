@@ -160,7 +160,7 @@ func (x *traversal[S]) compact() (err error) {
 	// Only a panic that also occurs without the journal has a
 	// replayable path. Trace panics belong to the caller.
 	defer func() {
-		if _, ok := err.(*panicFailure); !ok || x.tracing { //nolint:errorlint // Only a panic caught here can be a journal bug.
+		if _, ok := err.(*panicFailure); !ok || x.callback == traceCallback { //nolint:errorlint // Only a panic caught here can be a journal bug.
 			return
 		}
 		r := x.machine.newReplay(x.opts)

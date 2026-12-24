@@ -54,7 +54,9 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint, unknown footprint) (
 	m := &x.machine
 	key := s
 	if x.opts.Symmetry {
+		x.callback = reductionCallback
 		key = m.Canonical(s)
+		x.callback = noCallback
 	}
 	if prior, ok := memo[key]; ok {
 		x.finish()
@@ -81,12 +83,14 @@ func (x *traversal[S]) backtrack(s S, memo map[S]footprint, unknown footprint) (
 			enabled |= 1 << a.choice.Actor
 		}
 	}
+	x.callback = reductionCallback
 	for i := range m.Actors {
 		effects[i] = m.Access(s, i)
 	}
 	if m.Delay != nil {
 		effects[m.Actors] = m.ClockAccess(s)
 	}
+	x.callback = noCallback
 	if enabled == 0 {
 		x.finish()
 	}

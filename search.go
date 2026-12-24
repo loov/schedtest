@@ -260,7 +260,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 			}()
 			if err == nil {
 				if p, ok := find[*panicFailure](failed); ok {
-					p.trace = true
+					p.callback = traceCallback
 				}
 				err = failed
 			}

@@ -7,14 +7,14 @@ import (
 
 // pool coordinates shared visited state and the first failing path.
 type pool struct {
-	wg      sync.WaitGroup
-	visited sync.Mutex
-	stopped atomic.Bool
-	results sync.Mutex
-	stats   Stats
-	err     error
-	path    []Choice
-	tracing bool
+	wg       sync.WaitGroup
+	visited  sync.Mutex
+	stopped  atomic.Bool
+	results  sync.Mutex
+	stats    Stats
+	err      error
+	path     []Choice
+	callback callbackKind
 }
 
 // parallel runs the root worker and waits for every delegated branch to
@@ -36,7 +36,7 @@ func (x *traversal[S]) parallel() error {
 	x.idle = nil
 	x.stats = p.stats
 	x.stats.Complete = p.err == nil
-	x.path, x.tracing = p.path, p.tracing
+	x.path, x.callback = p.path, p.callback
 	return p.err
 }
 
@@ -49,7 +49,7 @@ func (x *traversal[S]) worker(sleep, done uint64) {
 		defer catchPanic(&err)
 		_, err = x.visit(x.machine.Initial, sleep, done)
 	}()
-	p.finish(x.stats, err, x.path, x.tracing)
+	p.finish(x.stats, err, x.path, x.callback)
 	if err != nil {
 		x.path = nil // the pool can keep this path after the worker returns
 	}
@@ -57,7 +57,7 @@ func (x *traversal[S]) worker(sleep, done uint64) {
 
 // finish adds a worker's totals and asks the other workers to stop on the
 // first failure.
-func (p *pool) finish(stats Stats, err error, path []Choice, tracing bool) {
+func (p *pool) finish(stats Stats, err error, path []Choice, callback callbackKind) {
 	p.results.Lock()
 	defer p.results.Unlock()
 	p.stats.Runs += stats.Runs
@@ -65,7 +65,7 @@ func (p *pool) finish(stats Stats, err error, path []Choice, tracing bool) {
 	p.stats.Steps += stats.Steps
 	if err != nil && p.err == nil {
 		p.stopped.Store(true)
-		p.err, p.path, p.tracing = err, path, tracing
+		p.err, p.path, p.callback = err, path, callback
 	}
 }
 

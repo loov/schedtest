@@ -152,7 +152,7 @@ type traversal[S comparable] struct {
 	sets          []wordSet
 	prefix        []Choice
 	path          []Choice
-	tracing       bool
+	callback      callbackKind
 }
 
 // Explore runs the machine without a testing handle. Use errors.As to
@@ -350,7 +350,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if failed := x.finishLast(); err == nil {
 			err = failed
 		} else {
-			x.tracing = false // A later Trace panic lost to the replay failure.
+			x.callback = noCallback // A later Trace panic lost to the replay failure.
 		}
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
@@ -438,12 +438,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		return x.stats, err
 	}
 	if err != nil {
-		if x.tracing {
+		if x.callback != noCallback {
 			if p, ok := find[*panicFailure](err); ok {
-				p.trace = true
+				p.callback = x.callback
 			}
 		}
-		if route == nil && !x.tracing {
+		if route == nil && x.callback == noCallback {
 			// Workers check safety before Eventually, a response search
 			// does not repeat a condition in a merged state, and a goal is
 			// not asked again once it holds. At the step limit, a plain
@@ -676,9 +676,9 @@ func (x *traversal[S]) beginStep(c Choice) (bool, error) {
 func (x *traversal[S]) finish() {
 	x.stats.Runs++
 	if x.opts.Trace != nil {
-		x.tracing = true
+		x.callback = traceCallback
 		x.opts.Trace(slices.Clone(x.path))
-		x.tracing = false
+		x.callback = noCallback
 	}
 }
 
@@ -728,8 +728,13 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 		// An enabled actor makes this state an inner node even when
 		// symmetry leaves its moves to a representative.
 		leaf = false
-		if c.Actor >= 0 && x.opts.Symmetry && x.machine.Representative != nil && !x.machine.Representative(state, actor) {
-			continue
+		if c.Actor >= 0 && x.opts.Symmetry && x.machine.Representative != nil {
+			x.callback = reductionCallback
+			keep := x.machine.Representative(state, actor)
+			x.callback = noCallback
+			if !keep {
+				continue
+			}
 		}
 		if (sleep|done)&(1<<actor) != 0 {
 			continue
@@ -749,7 +754,9 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 				x.sleepAccess = append(x.sleepAccess, [64]Access{})
 			}
 		} else if x.opts.Reduction == ReductionPartialOrder && c.Actor >= 0 {
+			x.callback = reductionCallback
 			independent, probe = sleepSet(state, actor, sleep, x.machine.Access)
+			x.callback = noCallback
 		} else if x.opts.Reduction == ReductionDynamicOrder {
 			probe = sleep
 		}
@@ -789,7 +796,9 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 			}
 			key := next
 			if x.opts.Symmetry && x.machine.seenOnResume == nil {
+				x.callback = reductionCallback
 				key = x.machine.Canonical(next)
+				x.callback = noCallback
 			}
 			pending, known := x.claim(key, child)
 			done := x.done

@@ -131,6 +131,16 @@ func minimizing() bool {
 	return command.Current.Reports != "" && command.Current.Minimize
 }
 
+// A schedule can repeat a Trace call when the caller supplies it.
+// A replay never runs a reduction callback.
+type callbackKind uint8
+
+const (
+	noCallback callbackKind = iota
+	traceCallback
+	reductionCallback
+)
+
 // panicFailure keeps the panic message separate from the stack so retries can
 // compare messages. value holds the panic value if it is an error. misuse
 // marks a panic with a misuse value.
@@ -139,7 +149,7 @@ type panicFailure struct {
 	message, stack string
 	value          error
 	misuse         bool
-	trace          bool // a Trace callback panicked
+	callback       callbackKind
 	fairAction     bool // a callback needed to replay this panic
 }
 

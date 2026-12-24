@@ -114,8 +114,12 @@ type Failure struct {
 func (f *Failure) Unwrap() error { return f.Cause }
 
 // Reproducer returns the reduced schedule if available, then the requested
-// replay schedule, otherwise the original path. Treat the slice as read-only.
+// replay schedule, otherwise the original path. A panic in a reduction
+// callback has no replay schedule and returns nil. Treat the slice as read-only.
 func (f *Failure) Reproducer() []Choice {
+	if p, ok := find[*panicFailure](f.Cause); ok && p.callback == reductionCallback {
+		return nil
+	}
 	if f.Shorter != nil {
 		return f.Shorter
 	}
@@ -375,7 +379,7 @@ func (f *Failure) minimize(retry func([]Choice) *Failure) {
 // condition. Invalid options, misuse and exceeded step limits do not.
 func modelFailure(err error) bool {
 	if p, ok := find[*panicFailure](err); ok {
-		return !p.misuse && !p.trace
+		return !p.misuse && p.callback == noCallback
 	}
 	return has[Violation](err) || has[Deadlock](err) || has[Fault](err) ||
 		has[ProgressError](err) || wraps(err, errLostWakeup)
