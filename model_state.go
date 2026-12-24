@@ -704,6 +704,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		panic(misuse("scenario registered no actors"))
 	}
 	p.fixed, s.objects = slices.Clip(s.objects), nil
+	p.distinguishLabels()
 	p.retained += bytesOf(p.fixed)
 	p.fixedTimers = len(s.timers)
 	p.fixedEnd = s.size

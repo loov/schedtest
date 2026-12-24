@@ -142,6 +142,20 @@ func fieldAt(t types.Type, offset int64) (string, types.Type) {
 	return "", t
 }
 
+// distinguishLabels keeps loop captures and repeated allocations separate
+// in reports keyed by field path. Reserve the clock and heap[n] paths.
+func (p *program) distinguishLabels() {
+	counts := map[string]int{"clock": 1, "heap": 1}
+	for _, name := range p.labels {
+		counts[name]++
+	}
+	for addr, name := range p.labels {
+		if name != "" && counts[name] > 1 {
+			p.labels[addr] = fmt.Sprintf("%s#%d", name, addr)
+		}
+	}
+}
+
 // word names the word at offset off in obj by its setup label, element and
 // field path, and returns the word's type.
 func (s *image) word(obj object, off int64) (string, types.Type) {
@@ -190,9 +204,7 @@ func (s *image) replaced(e *Event) {
 			continue // the list of contexts
 		}
 		name, t := s.word(*obj, addr-obj.base)
-		if !slices.ContainsFunc(e.Changes, func(c Change) bool { return c.Field == name }) {
-			e.Changes = append(e.Changes, Change{Field: name, Before: s.display(t, x), After: s.display(t, y)})
-		}
+		e.Changes = append(e.Changes, Change{Field: name, Before: s.display(t, x), After: s.display(t, y)})
 	}
 }
 
