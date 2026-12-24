@@ -35,3 +35,35 @@ func TestAsTypeFailedTarget(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type savedTarget struct{ saved *matchResult }
+
+func (*savedTarget) Error() string { return "save" }
+
+func (s *savedTarget) As(out any) bool {
+	s.saved = out.(*matchResult)
+	*s.saved = 1
+	return false
+}
+
+func TestAsTypeSavedTarget(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("match", func(*schedtest.Actor) {
+			first := new(savedTarget)
+			for _, tc := range []struct {
+				last          error
+				result, saved matchResult
+			}{{matchResult(2), 2, 1}, {writeTarget(true), 4, 4}} {
+				err := errors.Join(first, errors.Join(tc.last))
+				got, ok := errors.AsType[matchResult](err)
+				if !ok || got != tc.result || *first.saved != tc.saved {
+					panic("wrong AsType target")
+				}
+				var out matchResult
+				if !errors.As(err, &out) || first.saved != &out || out != got {
+					panic("wrong As target")
+				}
+			}
+		})
+	})
+}

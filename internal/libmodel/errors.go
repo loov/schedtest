@@ -1,7 +1,5 @@
 package libmodel
 
-import "errors"
-
 // The interpreter runs errors.Is, As and Unwrap itself until an error in
 // the tree has its own Is, As or Unwrap method. It then runs these copies
 // of the Go versions, which call those methods. errorChildren,
@@ -66,36 +64,43 @@ func is(err, target error) bool {
 
 // As runs in place of errors.As once the interpreter has checked target.
 func As(err error, target any) bool {
+	direct, custom := as(err, target, target)
+	return direct || custom
+}
+
+// As shares one destination. AsType lets hooks retain a pointer without
+// exposing the result of a later direct match.
+func as(err error, target, hook any) (direct, custom bool) {
 	for err != nil {
 		if assignError(err, target) {
-			return true
+			return true, false
 		}
 		if children, builtin := errorChildren(err); builtin {
 			for _, child := range children {
-				if As(child, target) {
-					return true
+				if direct, custom := as(child, target, hook); direct || custom {
+					return direct, custom
 				}
 			}
-			return false
+			return false, false
 		}
-		if x, ok := err.(interface{ As(any) bool }); ok && x.As(target) {
-			return true
+		if x, ok := err.(interface{ As(any) bool }); ok && x.As(hook) {
+			return false, true
 		}
 		switch x := err.(type) {
 		case interface{ Unwrap() error }:
 			err = x.Unwrap()
 		case interface{ Unwrap() []error }:
 			for _, err := range x.Unwrap() {
-				if As(err, target) {
-					return true
+				if direct, custom := as(err, target, hook); direct || custom {
+					return direct, custom
 				}
 			}
-			return false
+			return false, false
 		default:
-			return false
+			return false, false
 		}
 	}
-	return false
+	return false, false
 }
 
 // Unwrap runs in place of errors.Unwrap for an error with its own Unwrap
@@ -114,11 +119,10 @@ type AsTypeOf[E error] struct{ err error }
 
 // AsType runs in place of errors.AsType.
 func (a AsTypeOf[E]) AsType() (E, bool) {
-	var e E
-	if errors.As(a.err, &e) {
-		return e, true
+	var result, hook E
+	direct, custom := as(a.err, &result, &hook)
+	if custom {
+		return hook, true
 	}
-	// A custom As can write to e even when it returns false.
-	var zero E
-	return zero, false
+	return result, direct
 }
