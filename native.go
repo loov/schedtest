@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"sync"
 	"testing"
 
 	"golang.org/x/tools/go/ssa"
@@ -238,6 +239,8 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			switch want := payload.(type) {
 			case typedPanic:
 				result.Reproduced = want.matches(p.payload)
+			case projectedBounds:
+				result.Reproduced = want.matches(p.raw)
 			case errorPayload:
 				var err error
 				// p.value can be the diagnostic wrapper from sound.
@@ -448,7 +451,42 @@ func (e errorPayload) matches(actual error, replaced bool) (match bool, err erro
 	return match, err
 }
 
+// The runtime does not export its bounds error type. Obtain its identity
+// from Go and refuse to match if the runtime changes the layout we know.
+var nativeBoundsType = sync.OnceValue(func() (typ reflect.Type) {
+	defer func() { typ = reflect.TypeOf(recover()) }()
+	var empty []byte
+	_ = empty[0]
+	return nil
+})
+
+// projectedBounds keeps fields that Error omits, including the length
+// for negative indices. The codes follow internal/abi.BoundsErrorCode.
+type projectedBounds struct {
+	index       indexBound
+	limit, code int64
+}
+
+func (b projectedBounds) matches(value any) bool {
+	v := reflect.ValueOf(value)
+	if v.Kind() != reflect.Struct || v.Type() != nativeBoundsType() || v.NumField() != 4 {
+		return false
+	}
+	x, y := v.FieldByName("x"), v.FieldByName("y")
+	signed, code := v.FieldByName("signed"), v.FieldByName("code")
+	return x.Kind() == reflect.Int64 && y.Kind() == reflect.Int && signed.Kind() == reflect.Bool && code.Kind() == reflect.Uint8 &&
+		x.Int() == b.index.x && y.Int() == b.limit && signed.Bool() != b.index.unsigned && int64(code.Uint()) == b.code
+}
+
 func nativePayload(value any, text string) any {
+	if p, ok := value.(*runtime.TypeAssertionError); ok {
+		if p == nil {
+			return p
+		}
+		if *p == (runtime.TypeAssertionError{}) {
+			return *p
+		}
+	}
 	// panic(nil) produces a non-nil *runtime.PanicNilError. Preserve
 	// an explicit nil pointer even though its Error method says the same.
 	if p, ok := value.(*runtime.PanicNilError); ok && p == nil {
@@ -586,7 +624,13 @@ func (p *program) sameType(t types.Type, actual reflect.Type) bool {
 }
 
 func (v *Executor) panicPayload(t types.Type, x int64) any {
-	if assertionPointer(t) && x != 0 {
+	if assertionPointer(t) {
+		if x == 0 {
+			return (*runtime.TypeAssertionError)(nil)
+		}
+		if v.Load(x) == 0 {
+			return runtime.TypeAssertionError{}
+		}
 		return runtimeError(v.text[v.assertionText(x)])
 	}
 	if panicNilPointer(t) {
@@ -629,7 +673,10 @@ func (v *Executor) projectPanic(x int64) {
 	case wordBox:
 		box := v.values[-stackBase-x]
 		switch box[0] {
-		case v.boundsError, v.unhashableError:
+		case v.boundsError:
+			fields := v.values[box[1]]
+			v.projectPayload(projectedBounds{indexBound{fields[1], fields[3] != 0}, fields[2], fields[4]})
+		case v.unhashableError:
 			v.projectPayload(runtimeError(v.text[v.values[box[1]][0]]))
 		case v.runtimeError, v.plainError:
 			v.projectPayload(runtimeError(v.text[box[1]]))

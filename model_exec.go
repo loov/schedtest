@@ -538,9 +538,12 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			return
 		}
 		if v.projectedPanic != nil {
-			if _, ok := e.(libraryPanic); ok {
+			switch e := e.(type) {
+			case *boundsPanic:
+				v.projectPayload(projectedBounds{e.index, e.limit, e.code})
+			case libraryPanic:
 				v.projectPayload(msg)
-			} else {
+			default:
 				v.projectPayload(runtimeError(msg))
 			}
 		}
