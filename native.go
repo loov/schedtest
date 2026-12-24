@@ -138,6 +138,18 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			last = resume(state, c)
 			return last
 		}
+		// The same failure can come from an actor or the sequential
+		// specification. Keep the phase even if the spec panics.
+		var referenceTerminal bool
+		if finish != nil {
+			check := ref.Terminal
+			ref.Terminal = func(state ModelState) error {
+				referenceTerminal = true
+				err := check(state)
+				referenceTerminal = err != nil
+				return err
+			}
+		}
 		r := ref.newReplay(Options{Stutter: f.stutter})
 		result.Reference = r.run(f.Reproducer())
 		if checkingProgress && r.due && r.open {
@@ -188,11 +200,15 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 				return result, fmt.Errorf("schedtest: native step %d changed from %s to %s", i+1, route[i], c)
 			}
 		}
-		if result.Native == nil && finish != nil {
+		nativeTerminal := result.Native == nil && finish != nil
+		if nativeTerminal {
 			func() {
 				defer catchPanic(&result.Native)
 				result.Native = finish()
 			}()
+		}
+		if nativeTerminal != referenceTerminal {
+			return result, nil
 		}
 		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
 			switch want := payload.(type) {

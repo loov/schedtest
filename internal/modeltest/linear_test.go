@@ -275,3 +275,39 @@ func TestHistoryZeroAssignment(t *testing.T) {
 	}
 	m.Search(t, schedtest.Options{})
 }
+
+func operationOK() int          { return 1 }
+func operationPanic() int       { panic(errors.New("bad step")) }
+func operationStringPanic() int { panic("bad step") }
+
+// Identical panic text can come from the actor or the specification.
+// Replay must fail in the same phase even when the actor was replaced.
+func TestReplayNativePanicOrigin(t *testing.T) {
+	step := func(int, int) (int, int) { panic("bad step") }
+	for _, tc := range []struct {
+		actual, replacement string
+		actorPanics         bool
+	}{
+		{"operationPanic", "operationOK", true},
+		{"operationOK", "operationStringPanic", false},
+	} {
+		cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest." + tc.actual: tc.replacement}}
+		m, err := schedtest.CompileLinearCase(cfg, 0, step, tc.actorPanics, func(s *schedtest.Scenario, h *schedtest.History[int, int], actorPanics *bool) {
+			s.Go("actor", func(*schedtest.Actor) {
+				id := h.Begin(1)
+				if *actorPanics {
+					h.End(id, operationPanic())
+				} else {
+					h.End(id, operationOK())
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		if r, err := m.ReplayNative(t, failure); err != nil || r.Native == nil || r.Reproduced {
+			t.Errorf("%s: %+v, %v", tc.actual, r, err)
+		}
+	}
+}
