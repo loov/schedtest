@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"go/parser"
 	"go/token"
+	"html"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -356,6 +358,38 @@ func TestSourceLinkInLabel(t *testing.T) {
 
 func TestHTMLByteChanges(t *testing.T) {
 	f := Failure{Cause: Violation("bytes"), Events: []Event{{Step: 1, Changes: []Change{{"a", "\xff", "\xfe"}, {"b", "�", `"\xff"`}}}}}
+	_, events := htmlEvents(t, &f)
+	seen := map[string]bool{}
+	for _, d := range events[0].Changes {
+		seen[d.Before] = true
+		seen[d.After] = true
+	}
+	if len(seen) != 4 || f.Events[0].Changes[0].Before != "\xff" {
+		t.Fatal(seen, f.Events)
+	}
+}
+
+func TestHTMLByteFields(t *testing.T) {
+	fields := []string{"\xff", "\xfe", "�", `"\xff"`}
+	f := Failure{Cause: Violation("bytes")}
+	for i, field := range fields {
+		f.Events = append(f.Events, Event{Step: i + 1, Changes: []Change{{field, "0", "1"}}})
+	}
+	page, events := htmlEvents(t, &f)
+	for i, name := range fields {
+		change := events[i].Changes[0]
+		want := strconv.Quote(name)
+		if change.Field != want || change.Before != "0" || f.Events[i].Changes[0].Field != name {
+			t.Errorf("%d: got %+q, original %+q", i, change, f.Events[i].Changes[0])
+		}
+		if !strings.Contains(html.UnescapeString(page), fmt.Sprintf(`href="#step-%d">%s</a>`, i+1, want)) {
+			t.Errorf("missing last change for %s", want)
+		}
+	}
+}
+
+func htmlEvents(t *testing.T, f *Failure) (string, []Event) {
+	t.Helper()
 	var b strings.Builder
 	if err := f.WriteHTML(&b); err != nil {
 		t.Fatal(err)
@@ -368,14 +402,7 @@ func TestHTMLByteChanges(t *testing.T) {
 	if err := json.NewDecoder(strings.NewReader(src)).Decode(&events); err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]bool{}
-	for _, d := range events[0].Changes {
-		seen[d.Before] = true
-		seen[d.After] = true
-	}
-	if len(seen) != 4 || f.Events[0].Changes[0].Before != "\xff" {
-		t.Fatal(seen, f.Events)
-	}
+	return b.String(), events
 }
 
 func TestSourceLinkInFrame(t *testing.T) {

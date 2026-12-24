@@ -265,14 +265,30 @@ func (f *Failure) ReplayOptions() (string, error) {
 }
 
 // quoteChanges preserves invalid UTF-8 bytes that JSON would replace
-// with the same rune. Quote every value so literal escapes stay distinct.
+// with the same rune. Quote all names or all values together so that
+// literal escapes stay distinct across steps.
 func quoteChanges(events []Event) []Event {
+	var fields, values bool
+	for _, event := range events {
+		for _, d := range event.Changes {
+			fields = fields || !utf8.ValidString(d.Field)
+			values = values || !utf8.ValidString(d.Before) || !utf8.ValidString(d.After)
+		}
+	}
+	if !fields && !values {
+		return events
+	}
 	out := slices.Clone(events)
 	for i, event := range events {
 		out[i].Changes = slices.Clone(event.Changes)
 		for k, d := range event.Changes {
-			out[i].Changes[k].Before = strconv.Quote(d.Before)
-			out[i].Changes[k].After = strconv.Quote(d.After)
+			if fields {
+				out[i].Changes[k].Field = strconv.Quote(d.Field)
+			}
+			if values {
+				out[i].Changes[k].Before = strconv.Quote(d.Before)
+				out[i].Changes[k].After = strconv.Quote(d.After)
+			}
 		}
 	}
 	return out
@@ -281,17 +297,12 @@ func quoteChanges(events []Event) []Event {
 // WriteHTML writes a self-contained report. It includes state values that
 // may contain private test data.
 func (f *Failure) WriteHTML(w io.Writer) error {
-	events := f.events()
-	quote := false
+	events := quoteChanges(f.events())
 	last := map[string]Event{}
 	for _, e := range events {
 		for _, d := range e.Changes {
 			last[d.Field] = e
-			quote = quote || !utf8.ValidString(d.Before) || !utf8.ValidString(d.After)
 		}
-	}
-	if quote {
-		events = quoteChanges(events)
 	}
 	wait, err := diagramURL(f.WriteWaitGraph)
 	if err != nil {
