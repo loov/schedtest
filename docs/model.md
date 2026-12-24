@@ -250,9 +250,10 @@ execute.
 - `runtime.Gosched` yields to the scheduler. `runtime.Goexit` runs the
   actor's deferred calls and ends it. The integer functions in
   `math/bits` and the functions `math.NaN`, `math.Inf` and
-  `math.Copysign` execute without yielding. The model runs `bytes`, `cmp`, `io`, `maps`,
-  `slices`, `sort`, `strings`, `container/heap`, `container/list`, `container/ring`,
-  `unicode/utf16` and `unicode/utf8` from their Go source, and also
+  `math.Copysign` execute without yielding. The model runs `bufio`,
+  `bytes`, `cmp`, `io`, `maps`, `path`, `slices`, `sort`, `strings`,
+  `container/heap`, `container/list`, `container/ring`, `unicode/utf16`
+  and `unicode/utf8` from their Go source, and also
   `golang.org/x/sync/errgroup` and `golang.org/x/sync/semaphore` when
   the module requires `golang.org/x/sync`. A function that reaches
   reflection or the runtime, such as `sort.Slice`, fails compilation.

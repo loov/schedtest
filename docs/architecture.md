@@ -245,6 +245,11 @@ program in `panicking` for every panic text of the interpreter.
 Use `go test ./internal/modeltest -fuzz FuzzCopiedProgram` to vary
 generated expressions. The oracle runs the compiled Go program and
 compares its observable traces with the interpreter.
+For faster input fuzzing, run
+`go test ./internal/modeltest -run '^$' -fuzz '^FuzzInterpreterValues$'`.
+The same function runs natively and in the interpreter on each input.
+It compares arithmetic, the contents of overlapping slices and their
+backing array, interface comparisons and recovered panics.
 `TestGoTexts` compares values, panic texts and crashes of generated
 programs without a schedule. Add a pattern to `goTexts` when the
 interpreter learns an operation, and run the test after a Go upgrade.
@@ -273,8 +278,11 @@ fixtures share helpers across files. Tests for `container/heap`,
 they can inspect private fields. The `sort` tests include Go's test-only
 helpers for reversing a range and running heapsort. Both runs use the
 original assertions. Base32 and base64 use the checkout's
-`internal/byteorder` package inside the temporary module. The UTF-16
-tests include the constants that Go exports only in its test build.
+`internal/byteorder` package inside the temporary module. The UTF-16 and
+`math/bits` tests include constants that Go exports only in its test
+build. The CSV writer and the 128-bit arithmetic in `net/netip` run
+with their in-package tests. Reader tests that reach `io.Discard.ReadFrom`
+run with both pool reuse policies.
 
 For selected table tests the interpreter runs each
 `t.Run` callback synchronously with a fresh test handle. Any failed
