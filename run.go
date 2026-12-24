@@ -443,6 +443,9 @@ func panicError(v any) error {
 	if fromAction {
 		v = fair.value
 	}
+	if msg, ok := v.(contractViolation); ok {
+		return Violation(msg)
+	}
 	if msg, ok := v.(limitation); ok {
 		return Limitation("model: " + string(msg))
 	}

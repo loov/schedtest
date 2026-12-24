@@ -982,6 +982,9 @@ func (s image) evaluate(fn int64, args ...int64) int64 {
 // raise passes the failure of an isolated run on to the caller and keeps
 // its original classification.
 func (s *image) raise() {
+	if s.violation {
+		panic(contractViolation(s.failure))
+	}
 	if s.misused {
 		panic(misuse(s.failure))
 	}

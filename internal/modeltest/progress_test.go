@@ -405,3 +405,30 @@ func TestCanHeldLocks(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestCanViolation(t *testing.T) {
+	for mode := range 3 {
+		m, err := schedtest.CompileCase(mode, func(s *schedtest.Scenario, mode int) {
+			q := new(boundedQueue)
+			bad := func() bool { return q.lenLocked() == 0 }
+			s.Go("probe", func(*schedtest.Actor) {
+				switch mode {
+				case 0:
+					bad()
+				case 1:
+					s.Can(bad)
+				}
+			})
+			if mode == 2 {
+				s.Eventually(func() bool { return s.Can(bad) })
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if !errors.As(err, new(schedtest.Violation)) || errors.As(err, new(schedtest.Fault)) {
+			t.Errorf("mode %d: want contract violation, got %v", mode, err)
+		}
+	}
+}
