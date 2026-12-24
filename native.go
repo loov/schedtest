@@ -436,14 +436,30 @@ func (p typedPanic) matches(value any) bool {
 	return want.Interface() == value
 }
 
+// Reflection omits the enclosing function of local declarations. A
+// package type is ambiguous too if a local type can hide it in Go.
+func shadowedType(scope *types.Scope, obj *types.TypeName) bool {
+	for i := range scope.NumChildren() {
+		child := scope.Child(i)
+		if other, ok := child.Lookup(obj.Name()).(*types.TypeName); ok && !other.IsAlias() {
+			if _, named := other.Type().(*types.Named); named && other != obj {
+				return true
+			}
+		}
+		if shadowedType(child, obj) {
+			return true
+		}
+	}
+	return false
+}
+
 // projectable accepts only values the history decoder can reconstruct.
 // A type argument only contributes its name. Following a named argument's
 // underlying type would loop for T struct{ Field Tag[T] }.
 func projectable(t types.Type, nameOnly bool) bool {
 	if n, ok := types.Unalias(t).(*types.Named); ok {
-		// Reflection omits the enclosing function of local declarations.
 		obj := n.Origin().Obj()
-		if pkg := obj.Pkg(); pkg != nil && obj.Parent() != pkg.Scope() {
+		if pkg := obj.Pkg(); pkg != nil && (obj.Parent() != pkg.Scope() || shadowedType(pkg.Scope(), obj)) {
 			return false
 		}
 		for arg := range n.TypeArgs().Types() {
