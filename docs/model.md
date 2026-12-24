@@ -295,8 +295,14 @@ execute.
   Contexts canceled before the first call to Done share a closed channel.
   Deriving a cancellable child or registering an AfterFunc observes the
   parent channel. Read-only invariant and contract checks leave the
-  channel unobserved. When a parent and child have the same deadline,
-  the model cancels the parent first and the child inherits its cause.
+  channel unobserved.
+  The interpreter propagates cancellation and deadline expiry to
+  descendants in one step. Even an exhaustive search misses the interval
+  in Go when a goroutine can receive from `parent.Done()` and still see
+  `child.Err() == nil`. Wait for `child.Done()` before relying on the
+  child's cancellation.
+  When a parent and child have the same deadline, the model cancels the
+  parent first and the child inherits its cause.
   In Go the child timer can fire first and supply its own cause.
 - Same-module concrete methods called through nonempty interfaces.
   Map keys can be numbers, strings, booleans, pointers, channels,

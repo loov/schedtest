@@ -194,6 +194,10 @@ func (v *Executor) cancel(addr, cause int64) {
 // callbacks eligible to run. Its writes go through Executor.Store so order
 // reductions and the replay history see them.
 //
+// This whole walk is one step. Go closes the parent's Done channel
+// before canceling children, so an observer can see a live child there.
+// TestContextPropagationLimit covers this difference.
+//
 // Contexts are visited in creation order. When a parent and child share a
 // deadline, the parent is canceled first and the child takes the parent's
 // cause. Go can also fire the child's timer first and report the child's

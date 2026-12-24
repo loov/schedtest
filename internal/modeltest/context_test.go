@@ -99,3 +99,36 @@ func TestCancelFuncConversion(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// TestContextPropagationLimit pins a documented gap in the interpreter.
+// Go allows an observer of parent.Done to see child.Err() == nil while
+// cancellation is still propagating. Update docs/model.md when the model
+// starts exploring that order.
+func TestContextPropagationLimit(t *testing.T) {
+	m, err := (schedtest.ModelConfig{Interpret: true}).Compile(func(s *schedtest.Scenario) {
+		parent, cancel := context.WithTimeout(context.Background(), time.Second)
+		child, stop := context.WithCancel(parent)
+		grandchild, release := context.WithCancel(child)
+		done := parent.Done()
+		s.Go("cancel", func(*schedtest.Actor) { cancel() })
+		s.Go("observe", func(*schedtest.Actor) {
+			defer stop()
+			defer release()
+			<-done
+			if child.Err() == nil || context.Cause(grandchild) != parent.Err() {
+				panic("observed cancellation in progress")
+			}
+			select {
+			case <-grandchild.Done():
+			default:
+				panic("grandchild still running")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil {
+		t.Fatal(err)
+	}
+}
