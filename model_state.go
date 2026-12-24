@@ -593,6 +593,28 @@ func (v *Executor) part(x, total, start, n int64) int64 {
 	return v.aggregate(v.values[x][start : start+n])
 }
 
+// historyLayout checks the source types against the test binary before
+// decoding calls by field offset. An overlay can change either argument.
+func (p *program) historyLayout(root *ssa.Function) bool {
+	if len(root.Params) < 2 {
+		return false
+	}
+	ptr, ok := types.Unalias(root.Params[1].Type()).(*types.Pointer)
+	if !ok || !isSpecial(ptr.Elem(), "github.com/loov/schedtest", "History") {
+		return false
+	}
+	args := types.Unalias(ptr.Elem()).(*types.Named).TypeArgs()
+	if args.Len() != len(p.historyTypes) {
+		return false
+	}
+	for i, t := range p.historyTypes {
+		if !p.sameType(args.At(i), t) {
+			return false
+		}
+	}
+	return true
+}
+
 // initialize creates the initial program and heap for a scenario.
 func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p := &program{
@@ -617,6 +639,9 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p.traceKinds = make(map[*types.TypeName]traceKind)
 	p.traceLayouts = make(map[types.Type]traceLayout)
 	p.str("")
+	if len(a.historyTypes) > 0 && !p.historyLayout(root) {
+		panic(limitation(fmt.Sprintf("%s: history layout does not match the test binary", root.Prog.Fset.Position(root.Pos()))))
+	}
 	s := &image{program: p, now: 1}
 	if flat {
 		s.flat = []int64{}
@@ -644,7 +669,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	setup.Store(scenario, p.runAddr)
 	args = append(args, scenario)
 	for i, param := range root.Params[1:] {
-		if a.linear && i == 0 {
+		if len(a.historyTypes) > 0 && i == 0 {
 			setup.historyAddr = setup.allocate(1, types.Typ[types.Int])
 			args = append(args, setup.historyAddr)
 			continue

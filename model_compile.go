@@ -101,7 +101,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 	for _, t := range history {
 		historyWidth(t)
 	}
-	a.linear = len(history) != 0
+	a.historyTypes = history
 	a.input = reflect.ValueOf(input)
 	if len(cfg.Overlay) > 0 {
 		a.overlay = make(map[string][]string, len(cfg.Overlay))
@@ -111,7 +111,7 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 	}
 	machine = build(root, cfg.Mode, a, terminal)
 	if check != nil {
-		err = check(cfg, scenario, input, a.linear, func(shared bool) Machine[ModelState] {
+		err = check(cfg, scenario, input, len(history) != 0, func(shared bool) Machine[ModelState] {
 			// Reuse the loaded package, including any overlaid source.
 			options := a
 			if shared {

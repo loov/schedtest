@@ -48,7 +48,7 @@ type analysis struct {
 	hasBacking     bool
 	guarded        bool
 	input          reflect.Value
-	linear         bool
+	historyTypes   []reflect.Type
 	invariant      *ssa.Function
 	timed          bool
 	children       int
