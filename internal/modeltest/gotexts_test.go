@@ -25,7 +25,7 @@ var goTextValues = map[string][]string{
 	"X": {"xs", "arr", "str", "parr", "xs[:2]", "empty", "none"},
 	"S": {"xs", "parr", "empty", "none"},
 	// Types and values for conversions, comparisons and hashing.
-	"T": {"int", "string", "[]any", "map[string]any", "error", "fmt.Stringer", "*int", "struct{ A any }", "myInt", "[2]myInt", "func(any) error", "chan<- int", "interface{ M() }", "box[any]", "*box[myInt]", "[]byte", "rune", "valuer"},
+	"T": {"int", "string", "[]any", "map[string]any", "error", "fmt.Stringer", "*int", "struct{ A any }", "myInt", "[2]myInt", "func(any) error", "chan<- int", "chan<- <-chan int", "<-chan <-chan int", "chan (<-chan int)", "interface{ M() }", "box[any]", "*box[myInt]", "[]byte", "rune", "valuer"},
 	"C": {"error", "fmt.Stringer", "interface{ M() }", "valuer", "myErr", "*myErr", "*ptrErr", "multi"}, // for an error
 	"V": {"nil", "1", `"a"`, "[]any{1}", "myInt(2)", "map[string]any{}", "struct{ A any }{1}", "struct{ A any }{[]int{1}}", "error(nil)", "myErr{}", "&ptrErr{}", "multi{}", "&num0", "[1]any{[]int{}}", "func() {}", "box[any]{}", "&box[myInt]{}", "make(chan int)", `errors.New("x")`},
 	"W": {"nil", "1", `"a"`, "myInt(2)", "[]any{1}", "struct{ A any }{[]int{1}}", "multi{}", "box[any]{[]int{}}"},

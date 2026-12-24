@@ -159,7 +159,7 @@ func writeType(t types.Type, link bool) string {
 		return "map[" + name(t.Key()) + "]" + name(t.Elem())
 	case *types.Chan:
 		elem := name(t.Elem())
-		if inner, ok := types.Unalias(t.Elem()).(*types.Chan); ok && inner.Dir() == types.RecvOnly && t.Dir() != types.RecvOnly {
+		if inner, ok := types.Unalias(t.Elem()).(*types.Chan); ok && inner.Dir() == types.RecvOnly && t.Dir() == types.SendRecv {
 			elem = "(" + elem + ")"
 		}
 		return map[types.ChanDir]string{types.SendRecv: "chan ", types.SendOnly: "chan<- ", types.RecvOnly: "<-chan "}[t.Dir()] + elem
