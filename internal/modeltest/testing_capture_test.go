@@ -1,0 +1,84 @@
+package modeltest
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+func sameTest[T comparable](a, b T) bool { return a == b }
+
+func TestTestingCaptures(t *testing.T) {
+	alias := t
+	var optional *testing.T
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) {
+			if t != alias || !sameTest(t, alias) || &t == &alias {
+				panic("aliased handles have separate variables")
+			}
+			if optional != nil {
+				panic("optional handle set")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestAmbiguousTestingCapture(t *testing.T) {
+	alias := t
+	if testing.Short() {
+		alias = nil
+	}
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) {
+			if alias == nil {
+				panic("nil")
+			}
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "captured") {
+		t.Fatalf("want ambiguous captured variable, got %v", err)
+	}
+}
+
+func TestTestingCaptureReassigned(t *testing.T) {
+	alias := t
+	change := func() { alias = nil }
+	change()
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) {
+			if alias == nil {
+				panic("nil")
+			}
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "captured") {
+		t.Fatalf("want reassigned capture error, got %v", err)
+	}
+}
+
+func setupWithHandle(t *testing.T) func(*schedtest.Scenario) {
+	return func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) { t.Helper() })
+	}
+}
+
+func TestTestingCaptureHelper(t *testing.T) {
+	schedtest.Check(t, setupWithHandle(t), schedtest.Options{})
+}
+
+func TestTestingCaptureBeforeStore(t *testing.T) {
+	var alias *testing.T
+	copyOfAlias := alias
+	alias = t
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) {
+			if alias == copyOfAlias {
+				panic("equal")
+			}
+		})
+	})
+	if err == nil || !strings.Contains(err.Error(), "captured") {
+		t.Fatalf("want ambiguous captured variable, got %v", err)
+	}
+}

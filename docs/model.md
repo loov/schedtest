@@ -31,7 +31,13 @@ interpreted subtests. Compare outcomes across the two runners. Their
 schedules have different steps.
 
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`,
-`Fatal` and `Fatalf`. The interpreted runner stops at the first failure,
+`Fatal` and `Fatalf`. The model preserves nil handles and aliases of the
+test parameter when it can trace a single initializer. A handle passed
+to a helper can still report failures. If the scenario compares an
+unknown handle or captures a reassigned one, compilation fails. Move
+the comparison into the test or pass its result as a case input.
+
+The interpreted runner stops at the first failure,
 so `Error` and `Errorf` end the actor like `Fatal`. Use integers,
 strings, booleans or errors in messages. The model does not call String
 or Error methods written in Go. Built-in errors, such as those from

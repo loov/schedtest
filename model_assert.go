@@ -2,7 +2,9 @@ package schedtest
 
 import (
 	"fmt"
+	"go/token"
 	"go/types"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -21,15 +23,123 @@ func testHandle(t types.Type) bool {
 	return false
 }
 
-// handle stands in for a captured *testing.T so replay can record a failure
-// without calling the host test.
-func (v *Executor) handle(t types.Type) int64 {
-	elem := types.Unalias(t).(*types.Pointer).Elem()
-	addr := v.allocate(1, elem)
-	if _, ok := types.Unalias(elem).(*types.Pointer); ok {
-		v.Store(addr, v.handle(elem))
+// testCaptures keeps a distinct variable for each capture but shares the
+// handle for aliases of the same test parameter. A zero value stays nil.
+func (v *Executor) testCaptures(root *ssa.Function) []int64 {
+	var args []int64
+	handles := map[*ssa.Parameter]int64{}
+	for _, free := range root.FreeVars {
+		param, ok := testOrigin(free)
+		if !ok {
+			panic(limitation(fmt.Sprintf("%s: cannot determine captured testing handle %s", root.Prog.Fset.Position(free.Pos()), free.Name())))
+		}
+		if param != nil && handles[param] == 0 {
+			handles[param] = v.allocate(1, param.Type().Underlying().(*types.Pointer).Elem())
+		}
+		x := handles[param]
+		elem := free.Type().Underlying().(*types.Pointer).Elem()
+		if _, ok := types.Unalias(elem).(*types.Pointer); ok {
+			addr := v.allocate(1, elem)
+			v.Store(addr, x)
+			x = addr
+		}
+		args = append(args, x)
 	}
-	return addr
+	return args
+}
+
+// testOrigin follows a captured variable back to its sole initializer.
+// The model cannot read the host closure to resolve ambiguous bindings.
+func testOrigin(free *ssa.FreeVar) (*ssa.Parameter, bool) {
+	seen := map[ssa.Value]bool{}
+	for x := ssa.Value(free); !seen[x]; {
+		seen[x] = true
+		switch v := x.(type) {
+		case *ssa.Parameter:
+			if fn := v.Parent(); fn.Parent() == nil && testEntry(fn) {
+				return v, true
+			}
+			// A helper argument can still stand in for a test when
+			// the scenario only uses it for reporting.
+			_, ok := testCell(free, nil)
+			return v, ok
+		case *ssa.Const:
+			return nil, v.IsNil()
+		case *ssa.FreeVar:
+			fn := v.Parent()
+			for _, ref := range *fn.Referrers() {
+				if bind, ok := ref.(*ssa.MakeClosure); ok && bind.Fn == fn {
+					x = bind.Bindings[slices.Index(fn.FreeVars, v)]
+					break
+				}
+			}
+		case *ssa.UnOp:
+			if v.Op == token.MUL {
+				x = v.X
+			}
+		case *ssa.Alloc:
+			if _, ok := v.Type().Underlying().(*types.Pointer).Elem().Underlying().(*types.Pointer); !ok {
+				return nil, false
+			}
+			store, ok := testCell(v, free.Parent())
+			if !ok || store == nil {
+				return nil, ok
+			}
+			x = store.Val
+		default:
+			return nil, false
+		}
+	}
+	return nil, false
+}
+
+// testCell follows captures of a testing variable outside setup, where a
+// second store can invalidate its initializer. With no setup it checks
+// that the value only serves as a testing method receiver.
+func testCell(x ssa.Value, setup *ssa.Function) (*ssa.Store, bool) {
+	var store *ssa.Store
+	for _, ref := range *x.Referrers() {
+		switch use := ref.(type) {
+		case *ssa.DebugRef:
+		case *ssa.FieldAddr:
+			if setup != nil || special(use.Type().Underlying().(*types.Pointer).Elem()) != "testing.common" {
+				return nil, false
+			}
+		case *ssa.UnOp:
+			if setup == nil {
+				if _, ok := testCell(use, nil); !ok {
+					return nil, false
+				}
+			}
+		case *ssa.MakeClosure:
+			fn := use.Fn.(*ssa.Function)
+			for i, arg := range use.Bindings {
+				if arg == x && fn != setup {
+					if _, ok := testCell(fn.FreeVars[i], setup); !ok {
+						return nil, false
+					}
+				}
+			}
+		case *ssa.Store:
+			cell, ok := x.(*ssa.Alloc)
+			if !ok || store != nil || use.Addr != x || use.Block() != cell.Block() {
+				return nil, false
+			}
+			store = use
+		default:
+			return nil, false
+		}
+	}
+	if store != nil {
+		block := store.Block()
+		for _, ref := range *x.Referrers() {
+			if _, debug := ref.(*ssa.DebugRef); !debug && ref.Block() == block &&
+				slices.Index(block.Instrs, ref) < slices.Index(block.Instrs, ssa.Instruction(store)) {
+				return nil, false
+			}
+		}
+	}
+	return store, true
 }
 
 // boxed tags an interface value for dispatch and for reading its dynamic

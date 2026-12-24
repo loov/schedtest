@@ -660,10 +660,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		setup.Store(p.closedDone+1, 1)
 	}
 	setup.initGlobals()
-	var args []int64
-	for _, free := range root.FreeVars {
-		args = append(args, setup.handle(free.Type()))
-	}
+	args := setup.testCaptures(root)
 	scenario := s.alloc(1)
 	p.runAddr = s.alloc(1)
 	setup.Store(scenario, p.runAddr)
