@@ -590,3 +590,47 @@ func TestVerifyCompiledKeySuccessors(t *testing.T) {
 	m.Canonical = func(s ModelState) ModelState { return s }
 	m.Search(t, Options{Verify: true, Symmetry: true})
 }
+
+// A mutation can reach the same failure through a different path.
+func TestVerifyFailurePath(t *testing.T) {
+	for _, mode := range []string{"prefix", "label", "exact"} {
+		t.Run(mode, func(t *testing.T) {
+			m := Machine[int]{
+				Actors: 1,
+				Offer:  func(int, int) (string, int) { return "do", 1 },
+				Resume: func(int, Choice) int { return 1 },
+				Check: func(s int) error {
+					if s == 1 {
+						return Violation("bad")
+					}
+					return nil
+				},
+				Mutation: &Mutation[int]{
+					Offer: func(*int, int) (string, int) {
+						if mode == "label" {
+							return "wrong", 1
+						}
+						return "do", 1
+					},
+					Access: func(*int, int) Access { return Access{} },
+					Apply: func(s *int, _ Choice) {
+						if *s == 0 && mode == "prefix" {
+							*s = 2
+						} else {
+							*s = 1
+						}
+					},
+					Bind: func(j *Journal, s *int) { TrackPart(j, s) },
+				},
+			}
+			_, err := m.Explore(Options{Compact: true, Verify: true})
+			if mode == "exact" {
+				if !errors.As(err, new(*Failure)) || strings.Contains(err.Error(), "does not reproduce") {
+					t.Fatalf("expected the original failure, got %v", err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "which its path does not reproduce") {
+				t.Fatalf("accepted a different path: %v", err)
+			}
+		})
+	}
+}

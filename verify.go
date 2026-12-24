@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -223,8 +224,9 @@ func (m Machine[S]) verifyKeys(states map[S]bool) error {
 // way without the reduction. It compares any cause, unlike
 // Failure.Matches, because a check may return a plain error.
 func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) bool {
-	cause := m.newReplay(Options{MaxSteps: maxSteps}).run(f.Path)
-	return cause != nil && failureSignature(cause) == failureSignature(f.Cause)
+	r := m.newReplay(Options{MaxSteps: maxSteps})
+	cause := r.run(f.Path)
+	return cause != nil && slices.Equal(r.path, f.Path) && failureSignature(cause) == failureSignature(f.Cause)
 }
 
 // cyclic reports whether a merged search reaches a state from itself. Then
