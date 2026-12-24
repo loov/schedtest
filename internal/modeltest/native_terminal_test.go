@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -31,6 +32,53 @@ func TestNativeSpecPanicValue(t *testing.T) {
 		replay, err := m.ReplayNative(t, failure)
 		if err != nil || replay.Native == nil || replay.Reproduced == replace {
 			t.Errorf("replace %t, reproduced %t, failure %v, native %v, err %v", replace, replay.Reproduced, failure, replay.Native, err)
+		}
+	}
+}
+
+func extraSpecStep(a *schedtest.Actor) { a.Step("more") }
+func skipSpecStep(*schedtest.Actor)    {}
+
+func TestNativeLinearCompletion(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		cfg := schedtest.ModelConfig{Interpret: true}
+		if partial {
+			cfg.Replace = map[string]string{"modeltest.extraSpecStep": "skipSpecStep"}
+		}
+		step := func(state, input int) (int, int) { return state, input }
+		m, err := schedtest.CompileLinear(cfg, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+			s.Go("actor", func(a *schedtest.Actor) { h.End(h.Begin(1), 0); extraSpecStep(a) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		replay, err := m.ReplayNative(t, failure)
+		if err != nil || replay.Reproduced == partial || (replay.Native == nil) != partial {
+			t.Errorf("partial %t, reproduced %t, failure %v, native %v, err %v", partial, replay.Reproduced, failure, replay.Native, err)
+		}
+	}
+}
+
+func TestNativeLinearProgress(t *testing.T) {
+	for _, valid := range []bool{false, true} {
+		step := func(state, input int) (int, int) {
+			if valid {
+				return state, 0
+			}
+			return state, input
+		}
+		m, err := schedtest.CompileLinear(schedtest.ModelConfig{Interpret: true}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+			s.Eventually(func() bool { return false })
+			s.Go("actor", func(*schedtest.Actor) { h.End(h.Begin(1), 0) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		replay, err := m.ReplayNative(t, failure)
+		if err != nil || !replay.Reproduced || errors.As(replay.Native, new(schedtest.ProgressError)) != valid {
+			t.Errorf("valid %t, reproduced %t, failure %v, native %v, err %v", valid, replay.Reproduced, failure, replay.Native, err)
 		}
 	}
 }

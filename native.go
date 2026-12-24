@@ -190,9 +190,26 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		// Call search directly. Explore would minimize the failure and
 		// repeat the scenario's external calls on every retry. Actors may
 		// have more steps after the route, so leave room in the limit.
+		var nativeTerminal bool
 		scenario := func(r *Run) {
 			r.scenario, r.orderedStop = true, true
 			setup(&Scenario{r})
+			if finish != nil {
+				// As in linearTerminal, check the history only after all
+				// actors finish and before reporting unmet progress. A
+				// schedule may stop while an actor still offers a step.
+				r.final = func() error {
+					for i, a := range r.actors {
+						if !a.finished() {
+							return Deadlock(i)
+						}
+					}
+					nativeTerminal = true
+					err := finish()
+					nativeTerminal = err != nil
+					return err
+				}
+			}
 		}
 		_, result.Native = search(t, scenario, Options{Schedule: result.Schedule, MaxSteps: len(route) + 1, Trace: func(path []Choice) { actual = path }})
 		if len(actual) != len(route) {
@@ -202,13 +219,6 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			if c.Actor != route[i].Actor || c.Variant != route[i].Variant || c.Label != route[i].Label {
 				return result, fmt.Errorf("schedtest: native step %d changed from %s to %s", i+1, route[i], c)
 			}
-		}
-		nativeTerminal := result.Native == nil && finish != nil
-		if nativeTerminal {
-			func() {
-				defer catchPanic(&result.Native)
-				result.Native = finish()
-			}()
 		}
 		if nativeTerminal != referenceTerminal {
 			return result, nil
