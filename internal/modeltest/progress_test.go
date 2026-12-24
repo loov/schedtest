@@ -382,3 +382,26 @@ func TestActorFatalRecover(t *testing.T) {
 		}
 	}
 }
+
+func TestCanHeldLocks(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		q, st := new(boundedQueue), new(lockStats)
+		s.Go("probe", func(a *schedtest.Actor) {
+			q.mu.Lock()
+			st.rw.RLock()
+			for range 2 {
+				if !s.Can(func() bool {
+					q.lenLocked()
+					st.readLocked()
+					st.rw.RUnlock()
+					q.mu.Unlock()
+					return q.length() == 0
+				}) {
+					a.Fatal("probe blocked")
+				}
+			}
+			st.rw.RUnlock()
+			q.mu.Unlock()
+		})
+	}, schedtest.Options{})
+}

@@ -1014,7 +1014,7 @@ func (p *program) checkTransition(before ModelState, _ Choice, after ModelState)
 // can runs an operation in isolation. An invariant can run before the
 // current step has sealed its dirty pages, so copy the visible words
 // rather than sharing a page with the probe.
-func (s *image) can(fn int64) bool {
+func (s *image) can(fn, held int64) bool {
 	if s.scratchWords != nil {
 		// The scratch mask belongs to the program. Keep the caller's
 		// writes visible in the probe, then discard the probe's marks.
@@ -1028,7 +1028,7 @@ func (s *image) can(fn int64) bool {
 		n.flat = make([]int64, s.size)
 		s.readWords(0, n.flat)
 	}
-	v := Executor{image: n, t: new(thread), mode: inProbe}
+	v := Executor{image: n, t: &thread{held: held}, mode: inProbe}
 	v.invoke(fn)
 	v.run()
 	if n.failure != "" {

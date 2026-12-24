@@ -275,7 +275,7 @@ func init() {
 			if len(v.mapEdits) != 0 {
 				v.publishMaps()
 			}
-			return boolWord(v.image.can(a[1]))
+			return boolWord(v.image.can(a[1], v.t.held))
 		}), use: needsProbes | comparesNone, gap: noGap, in: modes(runs, refuses, runs, refuses, asAround), refusal: "invalid Can probe"},
 
 		"sync.WaitGroup.Go":     {run: (*Executor).groupGo, use: needsGuard | comparesNone, gap: gapBefore, in: modes(runs, runs, fails, fails, fails)},
