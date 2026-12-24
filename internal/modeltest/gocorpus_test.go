@@ -91,6 +91,7 @@ func TestGoCorpus(t *testing.T) {
 		}
 	} else {
 		add("closure2.go")
+		add("fixedbugs/issue72844.go")
 		add("chan/sendstmt.go")
 		add("interface/noeq.go")
 		add("typeparam/append.go")

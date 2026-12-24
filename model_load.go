@@ -5,6 +5,7 @@ import (
 	"embed"
 	"fmt"
 	"go/ast"
+	"go/constant"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -357,6 +358,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			l.prog.CreatePackage(imp, nil, nil, true)
 		}
 	}
+	foldArrayRanges(info)
 	created := l.prog.CreatePackage(pkg, files, info, true)
 	for _, name := range preset {
 		if g := created.Var(name); g != nil {
@@ -364,6 +366,56 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		}
 	}
 	return created, nil
+}
+
+// go/ssa evaluates every range operand. Like the Go compiler, give it
+// the constant length instead when the loop needs only array indices.
+func foldArrayRanges(info *types.Info) {
+	for node := range info.Scopes {
+		loop, ok := node.(*ast.RangeStmt)
+		if !ok {
+			continue
+		}
+		if loop.Value != nil {
+			id, ok := ast.Unparen(loop.Value).(*ast.Ident)
+			if !ok || id.Name != "_" {
+				continue
+			}
+		}
+		x := ast.Unparen(loop.X)
+		t := info.TypeOf(x).Underlying()
+		if p, ok := t.(*types.Pointer); ok {
+			t = p.Elem().Underlying()
+		}
+		if a, ok := t.(*types.Array); ok && constantArrayLen(info, x) {
+			info.Types[x] = types.TypeAndValue{Type: types.Typ[types.Int], Value: constant.MakeInt64(a.Len())}
+		}
+	}
+}
+
+// A receive or nonconstant call makes len(x) nonconstant. Conversions
+// look like calls in the syntax tree, and function bodies run later.
+func constantArrayLen(info *types.Info, x ast.Expr) bool {
+	constantLen := true
+	ast.Inspect(x, func(n ast.Node) bool {
+		switch e := n.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.UnaryExpr:
+			if e.Op == token.ARROW {
+				constantLen = false
+			}
+		case *ast.CallExpr:
+			if info.Types[e].Value != nil {
+				return false
+			}
+			if !info.Types[e.Fun].IsType() {
+				constantLen = false
+			}
+		}
+		return constantLen
+	})
+	return constantLen
 }
 
 // generatedContract marks exactly the function declarations the rewrite
