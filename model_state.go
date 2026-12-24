@@ -196,6 +196,7 @@ type image struct {
 // thread holds an actor's call stack and the conditions for resuming it.
 type thread struct {
 	started, builtin    bool
+	removing            bool // the winning context cancel still has to remove the child
 	frameID             int64
 	wake                int64
 	frames              []frame
@@ -285,7 +286,7 @@ func (p *program) save(t *thread) {
 	t.stack = p.values[stack]
 	// Only the actor itself can change its gate, wake time and
 	// variant count. Include them once in the saved continuation.
-	key := append(p.frameKey[:0], stack, boolWord(t.started), boolWord(t.builtin), t.wake, p.str(t.gate), int64(t.variants))
+	key := append(p.frameKey[:0], stack, boolWord(t.started), boolWord(t.builtin), boolWord(t.removing), t.wake, p.str(t.gate), int64(t.variants))
 	for i := range t.frames {
 		f := &t.frames[i]
 		regs := p.saveRegisters(f)
@@ -717,11 +718,15 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
+		if a.contexts {
+			// A deadline has no calling actor to finish propagation.
+			s.actors = append(s.actors, thread{})
+		}
 	}
 	if !p.reference {
 		p.actorCount = len(s.actors)
 	}
-	s.expire()
+	s.expire(0)
 	if s.failure != "" {
 		s.raise()
 	}

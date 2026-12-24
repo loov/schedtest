@@ -254,9 +254,10 @@ var interpreterOnly = func(method string) {
 }
 
 // Can reports whether an operation returns true on a private copy of
-// the interpreted state. Acquiring a locked sync.Mutex or waiting on a
-// sync.Cond returns false. Use a deterministic operation without actor choices,
-// channel communication, timer waits or goroutine creation.
+// the interpreted state. Can returns false if the operation waits on
+// a sync.Mutex, a sync.Cond or a context canceling its children.
+// Use a deterministic operation without actor choices, channel communication,
+// timer waits or goroutine creation.
 func (s *Scenario) Can(operation func() bool) bool {
 	interpreterOnly("Can")
 	return false

@@ -5,7 +5,7 @@ import (
 )
 
 // Contexts live in the copied heap. Parents precede children in
-// allocation order, so cancellation can propagate in one forward pass.
+// allocation order, so a forward pass can finish propagation.
 const (
 	ctxParent = iota
 	ctxDone
@@ -30,6 +30,7 @@ const (
 const (
 	noDeadline int64 = iota
 	ownDeadline
+	expiredDeadline // timerCtx created with a deadline already past
 	inheritedDeadline
 )
 
@@ -73,7 +74,9 @@ func (v *Executor) contextKind(x int64) int {
 		return valueKind
 	case v.Load(x+ctxDone) == 0:
 		return detachedKind
-	case v.Load(x+ctxDeadlineKind) == ownDeadline:
+	}
+	switch v.Load(x + ctxDeadlineKind) {
+	case ownDeadline, expiredDeadline:
 		return timerKind
 	default:
 		return cancelKind
@@ -160,17 +163,24 @@ func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	v.Store(a+ctxTimeoutCause, timeoutCause)
 	parent = v.cancelSource(parent)
 	if parent > 0 {
+		v.finishCancellation(parent)
 		v.contextDone(parent) // propagation observes the parent channel
 		if d := v.Load(parent + ctxDeadline); v.Load(parent+ctxDeadlineKind) != noDeadline && (kind == noDeadline || v.subTime(d, due) < 0) {
 			due = d
 			kind = inheritedDeadline
 		}
 	}
+	if kind == ownDeadline && min(due, lastTime) <= timeAt(v.now) {
+		kind = expiredDeadline
+	}
 	v.Store(a+ctxDeadlineKind, kind)
 	v.Store(a+ctxDeadline, due)
-	// The clock and the older contexts have not changed. Only this
-	// child can already be due or have a canceled parent.
-	if !v.cancelContext(a, 0, 0) {
+	// A new child of a canceled parent is already done on return.
+	if parent > 0 && v.Load(parent+ctxErr) != 0 {
+		v.closeContext(a, v.Load(parent+ctxErr), v.Load(parent+ctxCause))
+	} else if kind == expiredDeadline {
+		v.closeContext(a, deadlineExceeded, timeoutCause)
+	} else {
 		link := v.contextRoot
 		if tail := v.Load(v.contextTail); tail != 0 {
 			link = tail + ctxNext
@@ -181,28 +191,144 @@ func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	return v.pack(a, a)
 }
 
-// cancel cancels the context and propagates the cause to its descendants.
-func (v *Executor) cancel(addr, cause int64) {
-	if addr == 0 {
-		panic(nilDereference)
+// A canceled context stays on the list until its walk finishes. An
+// explicit cancel has a calling actor to resume it. Each expired deadline
+// needs a separate scheduler choice, in list order even after collection.
+func (s *image) deadlineRoots(yield func(int64) bool) {
+	for a := s.load(s.contextRoot); a != 0; a = s.load(a + ctxNext) {
+		if s.load(a+ctxErr) == deadlineExceeded && !yield(a) {
+			return
+		}
 	}
-	v.act()
-	v.cancelContexts(addr, cause)
 }
 
-// cancelContexts marks affected contexts done and makes their cancellation
-// callbacks eligible to run. Its writes go through Executor.Store so order
-// reductions and the replay history see them.
-//
-// This whole walk is one step. Go closes the parent's Done channel
-// before canceling children, so an observer can see a live child there.
-// TestContextPropagationLimit covers this difference.
-//
-// Contexts are visited in creation order. When a parent and child share a
-// deadline, the parent is canceled first and the child takes the parent's
-// cause. Go can also fire the child's timer first and report the child's
-// own timeout cause. The model does not explore that order.
-func (v *Executor) cancelContexts(cancel, cause int64) {
+// hasChildren reports whether closing Done leaves a walk to finish.
+func (s *image) hasChildren(parent int64) bool {
+	for _, tm := range s.timers {
+		if tm.ctx == parent && tm.callback != 0 {
+			return true
+		}
+	}
+	for a := s.load(parent + ctxNext); a != 0; a = s.load(a + ctxNext) {
+		if s.cancelSource(s.load(a+ctxParent)) == parent {
+			return true
+		}
+	}
+	return false
+}
+
+// A probe that needs another actor to finish a cancellation cannot
+// proceed. Leave its frames suspended as for a blocked mutex.
+type blockedProbe struct{}
+
+// finishCancellation models acquiring the parent's mutex. The canceler
+// holds it until it has canceled the children. Cause and registrations
+// on a canceled parent must wait for that walk to finish.
+func (v *Executor) finishCancellation(parent int64) {
+	if v.Load(parent+ctxErr) == 0 {
+		return
+	}
+	if v.mode == inActor {
+		v.propagate(parent, false)
+		return
+	}
+	// A canceled context remains linked until the walk finishes.
+	if v.Load(parent+ctxNext) != 0 || v.Load(v.contextTail) == parent {
+		if v.runsIn(inProbe) {
+			panic(blockedProbe{})
+		}
+		panic(limitation("waiting for context cancellation in " + v.readOnly()))
+	}
+}
+
+// cancel closes the parent's Done first. Retry the call after a gap to
+// finish the walk before returning, including in deferred calls.
+func (v *Executor) cancel(_ behavior, a words) bool {
+	addr, cause := notNil(a[0]), a[1]
+	v.act()
+	if v.Load(addr+ctxErr) == 0 {
+		v.closeContext(addr, canceled, cause)
+		if v.mode == inActor || v.mode == inProbe {
+			v.t.removing = true
+		}
+		if v.hasChildren(addr) && v.gap("context.cancel") {
+			return true
+		}
+	} else if v.mode == inProbe {
+		v.finishCancellation(addr)
+	}
+	if v.propagate(addr, v.mode == inActor) && v.gap("context.cancel") {
+		return true
+	}
+	// cancelCtx removes itself only on the winning call. A live timer
+	// returns a cancel function that always removes it. An expired
+	// deadline removes itself at creation and returns cancel(false).
+	if (v.mode == inActor || v.mode == inProbe) && (v.t.removing || v.Load(addr+ctxDeadlineKind) == ownDeadline) {
+		v.t.removing = false
+		if parent := v.cancelSource(v.Load(addr + ctxParent)); parent > 0 {
+			v.finishCancellation(parent)
+		}
+	}
+	return false
+}
+
+// propagate visits one cancellation tree in creation order. An already
+// canceled child keeps its own cause. Its children still have to be
+// canceled before the parent can return.
+// If allowed, yield after dispatching callbacks so they can observe
+// still-live children. Report whether the walk needs another step.
+func (v *Executor) propagate(root int64, allowGap bool) bool {
+	if allowGap && v.startCallbacks(root) && v.hasChildren(root) {
+		return true
+	}
+	walk := make(map[int64]bool)
+	v.visitContexts(func(a int64) bool {
+		if a == root {
+			v.act()
+		} else {
+			parent := v.cancelSource(v.load(a + ctxParent))
+			if !walk[parent] {
+				return false
+			}
+			if v.Load(a+ctxErr) == 0 {
+				v.closeContext(a, v.Load(parent+ctxErr), v.Load(parent+ctxCause))
+			} else if v.mode == inProbe {
+				v.finishCancellation(a)
+			}
+		}
+		if a != root || !allowGap {
+			v.startCallbacks(a)
+		}
+		walk[a] = true
+		return true
+	})
+	return false
+}
+
+// expireContexts closes Done for each due timer. Inherited deadlines
+// have no timer of their own. When deadlines coincide the parent wins,
+// even if an intermediate child is still waiting for propagation.
+func (v *Executor) expireContexts() {
+	v.visitContexts(func(a int64) bool {
+		if v.load(a+ctxDeadlineKind) != ownDeadline || v.load(a+ctxErr) != 0 ||
+			min(v.load(a+ctxDeadline), lastTime) > timeAt(v.now) {
+			return false
+		}
+		for p := v.cancelSource(v.load(a + ctxParent)); p > 0; p = v.cancelSource(v.load(p + ctxParent)) {
+			// An explicit cancel can still be walking the tree when
+			// this timer fires. Only another deadline takes priority.
+			if v.Load(p+ctxErr) == deadlineExceeded {
+				return false
+			}
+		}
+		v.closeContext(a, deadlineExceeded, v.load(a+ctxTimeoutCause))
+		return !v.hasChildren(a)
+	})
+}
+
+// visitContexts unlinks completed walks. Its writes go through Store so
+// order reductions and the replay history see them.
+func (v *Executor) visitContexts(finished func(int64) bool) {
 	s := v.image
 	if s.contextRoot == 0 {
 		return
@@ -210,9 +336,7 @@ func (v *Executor) cancelContexts(cancel, cause int64) {
 	link := s.contextRoot
 	var tail int64
 	for a := s.load(link); a != 0; a = s.load(link) {
-		if v.cancelContext(a, cancel, cause) {
-			// A canceled context no longer needs clock or parent
-			// notifications. Its callers can still hold it or Done.
+		if finished(a) {
 			v.Store(link, s.load(a+ctxNext))
 			v.Store(a+ctxNext, 0)
 		} else {
@@ -225,36 +349,19 @@ func (v *Executor) cancelContexts(cancel, cause int64) {
 	}
 }
 
-// cancelContext applies explicit cancellation, propagation and deadlines
-// to one context. It reports whether the context is now done.
-func (v *Executor) cancelContext(a, cancel, cause int64) bool {
-	s := v.image
-	var err, reason int64
-	if p := s.cancelSource(s.load(a + ctxParent)); p > 0 {
-		err, reason = v.Load(p+ctxErr), v.Load(p+ctxCause)
+// closeContext publishes cancellation before walking the children.
+func (v *Executor) closeContext(a, err, reason int64) {
+	if reason == 0 {
+		reason = err
 	}
-	if a == cancel {
-		err, reason = canceled, cause
+	v.Store(a+ctxCause, reason)
+	v.Store(a+ctxErr, err)
+	if v.load(a+ctxObserved) == 0 {
+		v.Store(a+ctxDone, v.closedDone)
+	} else {
+		v.Store(v.load(a+ctxDone)+1, 1)
 	}
-	if due := s.load(a + ctxDeadline); err == 0 && s.load(a+ctxDeadlineKind) != noDeadline && min(due, lastTime) <= timeAt(s.now) {
-		err, reason = deadlineExceeded, s.load(a+ctxTimeoutCause)
-	}
-	if err != 0 {
-		if reason == 0 {
-			reason = err
-		}
-		v.startCallbacks(a)
-		v.Store(a+ctxCause, reason)
-		v.Store(a+ctxErr, err)
-		if s.load(a+ctxObserved) == 0 {
-			v.Store(a+ctxDone, s.closedDone)
-		} else {
-			v.Store(s.load(a+ctxDone)+1, 1)
-		}
-		v.Store(a+ctxTimeoutCause, 0)
-		return true
-	}
-	return false
+	v.Store(a+ctxTimeoutCause, 0)
 }
 
 // contextErr reads an error that cancellation sets once. Only a nil result
@@ -287,6 +394,7 @@ func (v *Executor) contextMethod(a int64, name string) int64 {
 	switch name {
 	case "Cause":
 		if a > 0 {
+			v.finishCancellation(a)
 			return v.contextErr(a + ctxCause)
 		}
 	case "Done":

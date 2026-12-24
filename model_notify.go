@@ -117,6 +117,7 @@ func (v *Executor) afterContext(ctx, fn int64) int64 {
 	}
 	ctx = v.cancelSource(ctx)
 	if ctx > 0 {
+		v.finishCancellation(ctx)
 		v.contextDone(ctx)
 	}
 	handle := v.newTimer(timer{ctx: ctx, callback: cmp.Or(fn, nilFunc)})
@@ -144,17 +145,26 @@ func (v *Executor) stopContext(fn int64) int64 {
 	if tm == nil {
 		return 0
 	}
+	// Stop claims the callback before removing it under the parent's
+	// mutex. A concurrent cancellation must finish before removal returns.
+	ctx := tm.ctx
 	*tm = timer{}
+	if ctx > 0 {
+		v.finishCancellation(ctx)
+	}
 	return 1
 }
 
 // startCallbacks spawns each pending callback for ctx once.
-func (v *Executor) startCallbacks(ctx int64) {
+func (v *Executor) startCallbacks(ctx int64) bool {
+	started := false
 	for i, tm := range v.timers {
 		if tm.ctx != ctx || tm.callback == 0 {
 			continue
 		}
 		v.timers[i] = timer{}
 		v.spawn(max(tm.callback, 0), nil, 0) // nilFunc fails like go with nil
+		started = true
 	}
+	return started
 }

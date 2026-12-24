@@ -152,3 +152,66 @@ func TestCanRejectsCallback(t *testing.T) {
 		}
 	}
 }
+
+// Done closes before the walk reaches AfterFunc. The stop may still win
+// even when the callback is the only child keeping that walk pending.
+func TestCancelCallbackAfterDone(t *testing.T) {
+	for how := range 3 {
+		m, err := schedtest.CompileCaseWithConfig(schedtest.ModelConfig{Mode: schedtest.ModelCompare}, how, func(s *schedtest.Scenario, how int) {
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if how == 1 {
+				ctx, cancel = context.WithTimeout(context.Background(), time.Second)
+			} else {
+				ctx, cancel = context.WithCancel(context.Background())
+			}
+			var child context.Context
+			var release context.CancelFunc
+			if how == 2 {
+				child, release = context.WithCancel(ctx)
+			}
+			fired := make(chan struct{}, 1)
+			var early bool
+			stop := context.AfterFunc(context.WithValue(ctx, 1, 2), func() {
+				early = how == 2 && child.Err() == nil
+				fired <- struct{}{}
+			})
+			if how != 1 {
+				s.Go("cancel", func(*schedtest.Actor) {
+					cancel()
+					if stop() {
+						panic("callback still pending after cancel returned")
+					}
+				})
+			}
+			var stopped, ran bool
+			s.Go("observe", func(*schedtest.Actor) {
+				defer cancel()
+				if how == 2 {
+					defer release()
+				}
+				<-ctx.Done()
+				stopped = stop()
+				if !stopped {
+					<-fired
+					ran = true
+				}
+				if stopped && how == 2 && child.Err() == nil {
+					panic("stop returned before parent released its lock")
+				}
+			})
+			s.Invariant(func() bool { return !stopped || len(fired) == 0 })
+			s.Cover("stop won", func() bool { return stopped })
+			s.Cover("callback won", func() bool { return ran })
+			if how == 2 {
+				s.Cover("callback before child", func() bool { return early })
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil {
+			t.Errorf("case %d: %v", how, err)
+		}
+	}
+}

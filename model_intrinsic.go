@@ -219,7 +219,7 @@ func init() {
 	intrinsics = map[string]*intrinsic{
 		"close": {run: effect(func(v *Executor, a words) { v.closeChannel(a[0]) }), use: deferrable | spawnable | invisible | comparesNone, gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
 
-		"context.cancel": {run: effect(func(v *Executor, a words) { v.cancel(a[0], a[1]) }), use: deferrable | spawnable | invisible | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "cancel in %s"},
+		"context.cancel": {run: blocking((*Executor).cancel), use: deferrable | spawnable | invisible | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "cancel in %s"},
 		"context.stop":   {run: compute(func(v *Executor, a words) int64 { return v.stopContext(a[0]) }), use: deferrable | spawnable | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc stop in %s"},
 
 		"runtime.Gosched": {run: blocking((*Executor).gosched), use: invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},

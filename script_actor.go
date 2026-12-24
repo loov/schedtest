@@ -107,7 +107,7 @@ func (p *program) selectChild(state ModelState, a actorSelector) (int, error) {
 	s := p.view(state)
 	first, last := 0, len(p.entryLabels)+p.children
 	if a.kind == "timer" {
-		first, last = last, len(s.actors)
+		first, last = last, min(last+callbackSlots, len(s.actors))
 	}
 	id := -1
 	for i := first; i < last; i++ {

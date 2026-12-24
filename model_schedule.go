@@ -19,7 +19,7 @@ type timer struct{ callback, due, handle, period, ctx int64 }
 // expire processes deadlines, deliveries and callbacks due at the current
 // logical time. No actor starts these callbacks, so a failure to start one
 // has no site.
-func (s *image) expire() {
+func (s *image) expire(root int64) {
 	if len(s.timers) == 0 && s.contextRoot == 0 {
 		return
 	}
@@ -35,7 +35,11 @@ func (s *image) expire() {
 		}
 	}()
 	v := Executor{image: s}
-	v.cancelContexts(0, 0)
+	if root != 0 {
+		v.propagate(root, true)
+	} else {
+		v.expireContexts()
+	}
 	for i := range s.timers {
 		tm := &s.timers[i]
 		if tm.due == 0 || tm.due > s.now {
@@ -49,7 +53,8 @@ func (s *image) expire() {
 		if tm.callback == nilFunc {
 			panic("go of nil func value")
 		}
-		slots := s.actors[len(s.actors)-callbackSlots:]
+		first := len(s.entryLabels) + s.children
+		slots := s.actors[first : first+callbackSlots]
 		index := slices.IndexFunc(slots, func(t thread) bool { return len(t.frames) == 0 })
 		if index < 0 {
 			panic(limitation("too many simultaneous timer callbacks"))
@@ -57,7 +62,7 @@ func (s *image) expire() {
 		if s.tracking != nil {
 			s.tracking.Unknown = true
 		}
-		s.log.start(len(s.actors) - callbackSlots + index)
+		s.log.start(first + index)
 		v := Executor{image: s, t: &slots[index]}
 		v.t.gate = "timer"
 		v.t.variants = 1
@@ -254,8 +259,23 @@ func timerGap(t thread) bool {
 	return t.variants == delivered && (t.gate == "stop" || strings.HasPrefix(t.gate, "Timer.") || strings.HasPrefix(t.gate, "Ticker."))
 }
 
+// propagationActor occupies a slot after timer callbacks. Its work is
+// the pending deadline walks, so it needs no frame.
+func (s *image) propagationActor(id int) bool {
+	return s.contexts && s.timed && id == len(s.actors)-1
+}
+
 // offer returns the actor's current gate and the number of enabled choices.
 func (s *image) offer(id int) (string, int) {
+	if s.propagationActor(id) {
+		n := 0
+		for range s.deadlineRoots {
+			n++
+		}
+		if n != 0 {
+			return "context propagation", n
+		}
+	}
 	t := &s.actors[id]
 	if len(t.frames) == 0 {
 		return "", 0
@@ -328,8 +348,17 @@ func (s *image) advance(c Choice) { s.advanceWith(c, nil) }
 // advanceWith resumes the selected actor or advances logical time, reusing w
 // when available.
 func (s *image) advanceWith(c Choice, w *workspace) {
+	var root int64
 	if c.Actor < 0 {
 		s.now += int64(c.Delay)
+	} else if s.propagationActor(c.Actor) {
+		for a := range s.deadlineRoots {
+			if c.Variant == 0 {
+				root = a
+				break
+			}
+			c.Variant--
+		}
 	} else {
 		t := &s.actors[c.Actor]
 		var v *Executor
@@ -380,7 +409,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	}
 	// The actor failed before anything that is due now could start.
 	if s.failure == "" {
-		s.expire()
+		s.expire(root)
 	}
 	if s.failure != "" {
 		return

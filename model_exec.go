@@ -504,6 +504,9 @@ func (v *Executor) recoverFailure(unwound *bool) {
 	if e == nil {
 		return
 	}
+	if _, blocked := e.(blockedProbe); blocked && v.runsIn(inProbe) {
+		return
+	}
 	site := v.t.site()
 	if msg, table, ok := v.recoverable(e); ok {
 		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {

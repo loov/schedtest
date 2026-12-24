@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"go/types"
+	"math/bits"
 	"slices"
 	"time"
 
@@ -162,7 +163,7 @@ func (s *image) relative(t *thread, index int) laneFrame {
 		return f
 	}
 	// The waits can change without the frame, so laneActor adds them.
-	local := (thread{started: t.started, builtin: t.builtin, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, variants: t.variants}).clone()
+	local := (thread{started: t.started, builtin: t.builtin, removing: t.removing, frameID: t.frameID, wake: t.wake, frames: t.frames, stack: t.stack, gate: t.gate, variants: t.variants}).clone()
 	l.loaded = false
 	pins := s.actorRefs(l.first+index, &local)
 	s.save(&local)
@@ -448,7 +449,7 @@ func (p *program) indexedReduction(m *Machine[ModelState]) {
 type variantID struct {
 	number int // of a choice, or of the case in a channel operation
 	lane   int // that the choice selects, or -1
-	peer   int // the actor that a Signal wakes or a channel operation meets, or -1
+	peer   int // the peer of a signal or transfer, or owner of a deadline, or -1
 	other  int // the case of the peer
 }
 
@@ -458,6 +459,21 @@ func (s *image) variantIDs(id int) []variantID {
 	t := &s.actors[id]
 	_, n := s.offer(id)
 	switch {
+	case s.propagationActor(id):
+		// A lane's own deadline moves with its owner. The other
+		// roots stay in creation order across a lane exchange.
+		shared := 0
+		l := s.indexed
+		for a := range s.deadlineRoots {
+			v := variantID{number: shared, lane: -1, peer: -1}
+			if place := l.place[a]; place != 0 && bits.OnesCount64(uint64(l.names[a])) == 1 {
+				v.number = int(place)
+				v.peer = l.first + bits.TrailingZeros64(uint64(l.names[a]))
+			} else {
+				shared++
+			}
+			out = append(out, v)
+		}
 	case t.variants == communication:
 		for _, r := range s.parked(t).transfers(nil) {
 			v := variantID{number: r.op.index, lane: -1, peer: -1, other: r.other.index}

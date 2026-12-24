@@ -66,3 +66,47 @@ func TestLastDeadline(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// A timer publishes its child's error before waiting to remove it
+// from the parent. For two simultaneous timers the parent wins.
+func TestDeadlineDuringParentCancel(t *testing.T) {
+	for _, timer := range []bool{false, true} {
+		m, err := schedtest.CompileCase(timer, func(s *schedtest.Scenario, timer bool) {
+			var parent context.Context
+			var cancel context.CancelFunc
+			if timer {
+				parent, cancel = context.WithTimeoutCause(context.Background(), time.Second, context.Canceled)
+			} else {
+				parent, cancel = context.WithCancel(context.Background())
+				s.Go("cancel", func(*schedtest.Actor) { cancel() })
+			}
+			child, stop := context.WithTimeout(context.WithValue(parent, 1, 2), time.Second)
+			d, _ := child.Deadline()
+			done := parent.Done()
+			var won bool
+			s.Go("observe", func(*schedtest.Actor) {
+				defer cancel()
+				defer stop()
+				<-done
+				early := time.Until(d) > 0
+				time.Sleep(2 * time.Second)
+				won = early && child.Err() == context.DeadlineExceeded
+				if timer {
+					<-child.Done()
+					if context.Cause(child) != context.Canceled {
+						panic("lost parent cause")
+					}
+				}
+			})
+			if !timer {
+				s.Cover("child deadline wins", func() bool { return won })
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{Exhaustive: true}); err != nil {
+			t.Errorf("timer=%v: %v", timer, err)
+		}
+	}
+}

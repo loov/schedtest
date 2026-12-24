@@ -533,3 +533,43 @@ func TestLaneListedData(t *testing.T) {
 	m.Search(t, schedtest.Options{})
 	m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
 }
+
+// A deadline walk has no actor frame. Two simultaneous walks can belong
+// to the same shared setup or to the lanes that Verify exchanges.
+func TestLaneDeadlineWalks(t *testing.T) {
+	for _, private := range []bool{false, true} {
+		m, err := schedtest.CompileCase(private, func(s *schedtest.Scenario, private bool) {
+			slots := make([]int, 2)
+			children := make([]func(), 2)
+			for i := range children {
+				parent, stop := context.WithTimeout(context.Background(), time.Second)
+				child, cancel := context.WithCancel(parent)
+				if private {
+					s.Go("worker", func(*schedtest.Actor) {
+						defer stop()
+						defer cancel()
+						<-child.Done()
+						slots[i]++
+					})
+				} else {
+					children[i] = func() { defer stop(); defer cancel(); <-child.Done() }
+					s.Go("worker", func(*schedtest.Actor) { slots[i]++ })
+				}
+			}
+			if !private {
+				s.Go("wait", func(*schedtest.Actor) {
+					for _, wait := range children {
+						wait()
+					}
+				})
+			}
+			schedtest.Lanes(s, 0, slots)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{Verify: true, Symmetry: true}); err != nil {
+			t.Errorf("private=%v: %v", private, err)
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"context"
 	"errors"
 	"slices"
 	"strings"
@@ -30,6 +31,9 @@ func TestReusedSlotHistory(t *testing.T) {
 		m, err := schedtest.CompileCaseWithConfig(cfg, timer, func(s *schedtest.Scenario, timer bool) {
 			var x counter
 			s.Go("parent", func(*schedtest.Actor) {
+				// Reserve the deadline propagation slot after the timer slots.
+				_, cancel := context.WithCancel(context.Background())
+				defer cancel()
 				var wg sync.WaitGroup
 				for i := range 2 {
 					if i != 0 {

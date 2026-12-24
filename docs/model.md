@@ -182,7 +182,8 @@ s.Invariant(func() bool {
 ```
 
 The result is false if the function returns false, tries to acquire a
-held `sync.Mutex` or waits on a `sync.Cond`. A panic fails the test.
+held `sync.Mutex`, waits on a `sync.Cond` or needs the mutex held by
+a context canceling its children. A panic fails the test.
 If the caller already holds a lock, probe the method that assumes the
 lock is held. Guard expensive probes with the relevant precondition.
 
@@ -296,11 +297,20 @@ execute.
   Deriving a cancellable child or registering an AfterFunc observes the
   parent channel. Read-only invariant and contract checks leave the
   channel unobserved.
-  The interpreter propagates cancellation and deadline expiry to
-  descendants in one step. Even an exhaustive search misses the interval
-  in Go when a goroutine can receive from `parent.Done()` and still see
-  `child.Err() == nil`. Wait for `child.Done()` before relying on the
-  child's cancellation.
+  After explicit cancellation or deadline expiry, another actor can
+  receive from `parent.Done()` and still see `child.Err() == nil`.
+  Wait for `child.Done()` before relying on the child's cancellation.
+  A previously registered AfterFunc can still be stopped after
+  Done closes. Once dispatched, its callback can run before the walk
+  reaches the children. The interpreter dispatches the parent's
+  callbacks together and visits the remaining descendants in one
+  step. Walks in unrelated trees can finish in either order.
+  The interpreter can miss interleavings between siblings or between
+  successive generations of children. A cancel call waits for the
+  walk to finish before returning, as does `context.Cause(parent)`
+  when the parent is already canceled. A call to Cause that would
+  wait in an invariant or contract reports a limitation. In a Can
+  probe it makes the probe return false.
   When a parent and child have the same deadline, the model cancels the
   parent first and the child inherits its cause.
   In Go the child timer can fire first and supply its own cause.
