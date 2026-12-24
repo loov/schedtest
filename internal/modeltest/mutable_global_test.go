@@ -8,6 +8,7 @@ import (
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/modeltest/testdata/boundary"
+	"github.com/loov/schedtest/internal/modeltest/testdata/fresh"
 )
 
 var (
@@ -150,5 +151,20 @@ func TestGlobalAddressOrder(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			schedtest.Check(t, setup, schedtest.Options{})
 		})
+	}
+}
+
+func TestFreshGlobals(t *testing.T) {
+	fresh.Alias[0] = 100
+	defer func() { fresh.Alias[0] = 3 }()
+	m, err := (schedtest.ModelConfig{FreshGlobals: true, Mode: schedtest.ModelCompare}).Compile(fresh.Setup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		m.Search(t, schedtest.Options{})
+		if fresh.Values["a"][0] != 100 {
+			t.Fatal("scenario wrote to host globals")
+		}
 	}
 }

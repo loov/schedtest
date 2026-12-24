@@ -25,6 +25,7 @@ type analysis struct {
 	resliced     [types.UnsafePointer + 1]bool
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
+	pkgInit      *ssa.Function
 	fixedErrors  map[*ssa.Global]bool // error variables checked by reassigned
 	scopes       *scopes
 	functions    []*ssa.Function
@@ -95,6 +96,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	}
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	a.root = root.Pkg.Pkg
+	var fresh map[*ssa.Global]bool
+	if cfg.FreshGlobals {
+		a.pkgInit = root.Pkg.Func("init")
+		a.interpret = true
+		fresh = make(map[*ssa.Global]bool)
+	}
 	a.pools = map[*ssa.Global]*ssa.Function{}
 	a.reusePools = cfg.ReusePools
 	a.reject = map[*ssa.Function]string{}
@@ -148,7 +155,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				continue
 			}
 			for _, ins := range block.Instrs {
-				if _, ok := ins.(*ssa.DebugRef); ok {
+				if _, ok := ins.(*ssa.DebugRef); ok || a.importInit(fn, ins) {
 					continue
 				}
 				report := func(msg string) {
@@ -309,6 +316,13 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 							report("unsupported global " + global.String() + ", " + reason)
 							continue
 						}
+						if fresh != nil && global.Pkg == root.Pkg {
+							if !fresh[global] {
+								fresh[global] = true
+								a.globals = append(a.globals, initializer{global: global, mutable: true})
+							}
+							continue
+						}
 						load, ok := ins.(*ssa.UnOp)
 						if (!ok || load.Op != token.MUL) && !a.replacedReceiver(ins, global, cfg) || !a.global(global, cfg) {
 							if known, writer := a.mutable(global); !known {
@@ -412,6 +426,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				}
 			}
 		}
+	}
+	if a.pkgInit != nil {
+		visit(a.pkgInit, nil)
 	}
 	visit(root, nil)
 	a.invariant = invariant(root)

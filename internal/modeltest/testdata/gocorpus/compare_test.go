@@ -9,7 +9,7 @@ import (
 )
 
 func TestProgram(t *testing.T) {
-	m, err := (schedtest.ModelConfig{Interpret: true}).Compile(func(s *schedtest.Scenario) {
+	m, err := (schedtest.ModelConfig{Interpret: true, FreshGlobals: true}).Compile(func(s *schedtest.Scenario) {
 		s.Go("main", func(a *schedtest.Actor) { main() })
 	})
 	if err != nil {

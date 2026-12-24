@@ -100,6 +100,8 @@ func TestNative(t *testing.T) { main() }
 	} else {
 		add("closure2.go")
 		add("defernil.go")
+		add("fixedbugs/issue66585.go")
+		add("fixedbugs/issue29013a.go")
 		add("fixedbugs/issue72844.go")
 		add("chan/sendstmt.go")
 		add("interface/noeq.go")

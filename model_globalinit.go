@@ -6,6 +6,20 @@ import (
 	"golang.org/x/tools/go/ssa"
 )
 
+// The SSA builder prefixes package initialization with calls to imported
+// initializers. Their globals are already handled by the normal loader.
+func (a *analysis) importInit(fn *ssa.Function, ins ssa.Instruction) bool {
+	if fn != a.pkgInit {
+		return false
+	}
+	call, ok := ins.(*ssa.Call)
+	if !ok {
+		return false
+	}
+	target := call.Call.StaticCallee()
+	return target != nil && target.Pkg != nil && target.Pkg != fn.Pkg && target == target.Pkg.Func("init")
+}
+
 // initGlobals recreates accepted package initializers in the scenario's own
 // memory.
 func (v *Executor) initGlobals() {

@@ -46,6 +46,10 @@ type ModelConfig struct {
 	// SharedMemory schedules ordinary loads and stores through pointers
 	// into the modeled heap. Stack accesses stay local to the actor.
 	SharedMemory bool
+	// FreshGlobals runs the scenario package's variable initializers and
+	// init functions in new model storage before setup. It ignores changes
+	// made by the caller. Imported packages keep their usual global rules.
+	FreshGlobals bool
 	// Interpret bypasses compiled blocks and cached actor transitions.
 	Interpret bool
 	// Use ModelReference and ModelCompare only for small, bounded scenarios.

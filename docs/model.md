@@ -455,7 +455,15 @@ the receiver as its first parameter. For methods in the scenario
 package use the package name in place of its import path. Calls into
 other modules require a replacement or a built-in model.
 
-A global initialized with a scalar constant or `make(chan T, n)` can
+For a standalone program, set `ModelConfig.FreshGlobals` to run the
+scenario package's initializers and `init` functions in the interpreter
+before setup. Each schedule starts from that initialized state, including
+aliases between globals. Changes made by the host test are invisible.
+The interpreter must support the whole package initialization. Imported
+packages still follow the rules below. Native replay cannot isolate
+these globals.
+
+By default, a global initialized with a scalar constant or `make(chan T, n)` can
 be read in a scenario. The capacity must be constant. An unconditional
 `close` in a simple `init` is supported. The model creates a fresh
 channel per search. A boolean, numeric or string global that no

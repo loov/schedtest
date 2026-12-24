@@ -660,6 +660,16 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		setup.Store(p.closedDone+1, 1)
 	}
 	setup.initGlobals()
+	if a.pkgInit != nil {
+		setup.push(p.function(a.pkgInit), nil, nil)
+		setup.run()
+		if s.failure != "" {
+			s.raise()
+		}
+		if len(setup.t.frames) != 0 {
+			panic(limitation("package initialization blocked"))
+		}
+	}
 	args := setup.testCaptures(root)
 	scenario := s.alloc(1)
 	p.runAddr = s.alloc(1)
