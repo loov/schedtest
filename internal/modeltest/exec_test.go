@@ -500,3 +500,22 @@ func TestDeadFloatConstant(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// A discarded box still evaluates its operand, including any calls.
+func TestDiscardedInterface(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("discard", func(*schedtest.Actor) {
+			n := 0
+			f := func() bool { n++; return true }
+			var box any
+			for i := range 3 {
+				box = i
+				box = true && f()
+			}
+			_ = box
+			if n != 3 {
+				panic("lost call")
+			}
+		})
+	}, schedtest.Options{})
+}

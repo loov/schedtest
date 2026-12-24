@@ -768,7 +768,7 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 			}
 		}
 	}
-	if types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) {
+	if len(uses) == 0 || types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) {
 		return ""
 	}
 	return "unsupported interface conversion " + i.String()
