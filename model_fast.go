@@ -192,7 +192,7 @@ func (p *program) lower(f *function) {
 		case *ssa.IndexAddr:
 			switch t := i.X.Type().Underlying().(type) {
 			case *types.Slice:
-				size := width(t.Elem())
+				size := sliceStride(t.Elem())
 				if size > math.MaxUint16 {
 					continue
 				}
@@ -202,7 +202,7 @@ func (p *program) lower(f *function) {
 				if len(f.arrays) == math.MaxUint16 {
 					continue
 				}
-				f.arrays = append(f.arrays, arrayShape{arr.Len(), width(arr.Elem())})
+				f.arrays = append(f.arrays, arrayShape{arr.Len(), sliceStride(arr.Elem())})
 				op.kind, op.x, op.y, op.aux = arrayAddress, arg(i.X), arg(i.Index), uint16(len(f.arrays)-1)
 			}
 		case *ssa.UnOp:

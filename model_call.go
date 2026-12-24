@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/constant"
 	"go/types"
+	"math"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -150,6 +151,21 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 			m = int64(len(text))
 		} else {
 			src, m, _, _ = v.slice(args[1])
+		}
+		if name == "append" && m > math.MaxInt-n {
+			panic(runtimeError("runtime error: growslice: len out of range"))
+		}
+		if size == 0 {
+			if name == "copy" {
+				return min(n, m)
+			}
+			if m == 0 {
+				return v.eval(x)
+			}
+			if n+m <= c {
+				return v.pack(dst, n+m, c)
+			}
+			return v.zeroSizeSlice(x.Type().Underlying().(*types.Slice).Elem(), n+m, n+m)
 		}
 		start := int64(0)
 		if name == "copy" {
@@ -843,6 +859,15 @@ func (v *Executor) growSlice(_ behavior, c *ssa.CallCommon, a words) (int64, out
 	base, n, capacity, size := v.slice(c.Args[0])
 	if a[1] < 0 {
 		panic(libraryPanic("cannot be negative"))
+	}
+	if size == 0 {
+		if a[1] > math.MaxInt-n {
+			panic(runtimeError("runtime error: growslice: len out of range"))
+		}
+		if n+a[1] <= capacity {
+			return a[0], finished
+		}
+		return v.zeroSizeSlice(c.Args[0].Type().Underlying().(*types.Slice).Elem(), n, n+a[1]), finished
 	}
 	if a[1] > maxWords/size-n {
 		panic(limitation("slices.Grow exceeds model allocation limit"))

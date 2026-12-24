@@ -538,3 +538,47 @@ func TestDiscardedInterface(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestZeroSizeSlice(t *testing.T) {
+	type empty struct{ X [0]int }
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("huge", func(a *schedtest.Actor) {
+			n := int(^uint(0)>>1) - a.Choose("length", 2)
+			x := make([]empty, n)
+			x[n-1] = empty{}
+			tail := x[n-2:]
+			a.Step("last")
+			if len(tail) != 2 || tail[1] != (empty{}) || copy(x, x) != n {
+				panic("lost slice")
+			}
+			clear(x)
+			y := append([]empty(nil), x...)
+			if cap(y) != n || len(y) != n {
+				panic("wrong capacity")
+			}
+			panicProgram(a, "runtime runtime error: growslice: len out of range", func() { _ = append(x, y...) })
+		})
+	}, schedtest.Options{})
+}
+
+func checkArrayAlias[T any](a *[2]T, actor *schedtest.Actor) {
+	s := a[:]
+	tail := a[1:]
+	p := &a[1]
+	actor.Step("aliases")
+	if p != &s[1] || p != &tail[0] || p != &s[1:][0] {
+		panic("lost array element identity")
+	}
+}
+
+func TestArraySliceAddresses(t *testing.T) {
+	type empty = [0]int
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		var a [2]struct{}
+		s.Go("aliases", func(actor *schedtest.Actor) {
+			checkArrayAlias(&a, actor)
+			checkArrayAlias(new([2]empty), actor)
+			checkArrayAlias(new([2]int), actor)
+		})
+	}, schedtest.Options{})
+}

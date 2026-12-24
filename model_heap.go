@@ -365,7 +365,11 @@ func (g *collector) word(kind traceKind, t types.Type, x int64) int64 {
 			if n == 0 {
 				return x
 			}
-			size := n * width(t.Underlying().(*types.Slice).Elem())
+			elem := t.Underlying().(*types.Slice).Elem()
+			size := n * sliceStride(elem)
+			if size == 0 {
+				size = width(elem)
+			}
 			base = g.visit(header[0], size)
 		} else if header[2] > 0 {
 			words := int64(-1)

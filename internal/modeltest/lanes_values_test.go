@@ -204,6 +204,7 @@ var panicking = map[string][]string{
 	"strings: negative Repeat count":         {`_ = strings.Repeat("x", X)`, `_ = len(strings.Repeat("", X))`},
 	"strings: Repeat output length overflow": {`_ = strings.Repeat("abcd", 1+(1-X)<<61)`},
 	"makechan: size out of range":            {"_ = make(chan int, X)", "_ = make(chan entry, X)"},
+	"growslice: len out of range":            {"z := make([]struct{}, int(^uint(0)>>1) - (X+1)); _ = append(z, struct{}{})"},
 	"makeslice: len out of range":            {"_ = make([]int, X)"},
 	"makeslice: cap out of range":            {"_ = make([]int, 2, X+2)"},
 	"index out of range":                     {"_ = []int{1, 2}[X]", "_ = [2]int{1, 2}[X]", `_ = "ab"[X]`, "l := make([]int, 2); l[X]++", "l := [2]int{}; _ = &l[X]"},

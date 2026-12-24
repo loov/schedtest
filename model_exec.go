@@ -1277,17 +1277,21 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		return v.part(v.eval(i.X), op.total, j*op.size, op.size)
 	case *ssa.MakeSlice:
 		n, c := v.eval(i.Len), v.eval(i.Cap)
-		size := width(i.Type().Underlying().(*types.Slice).Elem())
+		elem := i.Type().Underlying().(*types.Slice).Elem()
+		size := sliceStride(elem)
 		if n < 0 {
 			panic(runtimeError("runtime error: makeslice: len out of range"))
 		}
 		if n > c {
 			panic(runtimeError("runtime error: makeslice: cap out of range"))
 		}
+		if size == 0 {
+			return v.zeroSizeSlice(elem, n, c)
+		}
 		if c > maxWords/size {
 			panic(limitation("slice exceeds model allocation limit"))
 		}
-		return v.pack(v.allocate(c*size, i.Type().Underlying().(*types.Slice).Elem()), n, c)
+		return v.pack(v.allocate(c*size, elem), n, c)
 	case *ssa.Slice:
 		if isText(i.X.Type()) {
 			text := v.text[v.eval(i.X)]
@@ -1332,6 +1336,26 @@ func methodValueCheck(i *ssa.TypeAssert) bool {
 	})
 }
 
+// A zero-size element still needs a model address, but the same storage
+// can serve every index. In particular, len and cap can reach MaxInt.
+func sliceStride(elem types.Type) int64 {
+	switch elem.Underlying().(type) {
+	case *types.Array, *types.Struct:
+		if gcSizes.Sizeof(elem) == 0 {
+			return 0
+		}
+	}
+	return width(elem)
+}
+
+func (v *Executor) zeroSizeSlice(elem types.Type, n, c int64) int64 {
+	base := int64(-1)
+	if c > 0 {
+		base = v.allocate(width(elem), elem)
+	}
+	return v.pack(base, n, c)
+}
+
 // slice decodes a slice into its base address, length, capacity and element
 // width.
 func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
@@ -1342,9 +1366,9 @@ func (v *Executor) slice(x ssa.Value) (base, n, c, size int64) {
 		if id == 0 {
 			panic(nilDereference)
 		}
-		return id, arr.Len(), arr.Len(), width(arr.Elem())
+		return id, arr.Len(), arr.Len(), sliceStride(arr.Elem())
 	case *types.Slice:
-		size = width(t.Elem())
+		size = sliceStride(t.Elem())
 		if id == 0 {
 			return
 		}
