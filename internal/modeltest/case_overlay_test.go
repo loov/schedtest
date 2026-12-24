@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram"
 )
 
 type overlayCase struct{ A, B [1]int }
@@ -78,6 +79,26 @@ func TestHistoryOverlayLayout(t *testing.T) {
 			} else if err == nil || !strings.Contains(err.Error(), "history") {
 				t.Errorf("%s: got %v", fields, err)
 			}
+		}
+	}
+}
+
+func TestNamedSetupSignature(t *testing.T) {
+	src, err := os.ReadFile("testdata/snapshotprogram/program.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const valid = "(s *scenarioAlias, n int)"
+	for _, sig := range []string{valid, "[T any](s *scenarioAlias, n int)", "(s *scenarioAlias)", "(s *scenarioAlias, n, m int)", "(s *scenarioAlias, n ...int)", "(s *scenarioAlias, n int) (x int)", "(_ *int, n int)"} {
+		body := "{s.Go(\"actor\",func(*schedtest.Actor){});return}"
+		if strings.Contains(sig, "_ *int") {
+			body = "{panic(\"wrong signature\")}"
+		}
+		code := strings.Replace(string(src), "(*schedtest.Scenario, int) {}", sig+body+"\ntype scenarioAlias = schedtest.Scenario", 1)
+		cfg := schedtest.ModelConfig{Overlay: map[string][]byte{"program.go": []byte(code)}}
+		_, err := schedtest.CompileCaseWithConfig(cfg, 1, snapshotprogram.SetupCase)
+		if sig == valid && err != nil || sig != valid && (err == nil || !strings.Contains(err.Error(), "cannot locate scenario")) {
+			t.Errorf("%s: %v", sig, err)
 		}
 	}
 }

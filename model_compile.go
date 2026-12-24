@@ -86,8 +86,8 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 			root = nil
 		}
 	}
+	arity := reflect.TypeOf(scenario).NumIn()
 	if strings.Contains(name, ".") {
-		arity := reflect.TypeOf(scenario).NumIn()
 		root = inline(pkg, source, line, arity)
 		for file := range cfg.Overlay {
 			if root == nil || overlayPath(overlayDir, file) != source {
@@ -102,7 +102,11 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 			}
 		}
 	}
-	if root == nil {
+	// A named declaration can stay on the same line while losing or
+	// duplicating the case input. The history and input layouts are checked
+	// separately when the machine is initialized.
+	if root == nil || len(root.Params) != arity || !scenarioPointer(root.Params[0].Type()) ||
+		root.Signature.Variadic() || root.Signature.Results().Len() != 0 || root.Signature.TypeParams().Len() != 0 {
 		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
 	}
 	for _, free := range root.FreeVars {
