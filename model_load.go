@@ -33,6 +33,7 @@ type loader struct {
 	prog              *ssa.Program
 	exports           importer.Lookup
 	imports           map[string]*types.Package
+	preload           []string
 	sizes             types.Sizes // of the platform that build selects
 	local             map[string]*ssa.Package
 }
@@ -70,7 +71,21 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 	if l.sizes, err = l.build.Sizes(l.dir); err != nil {
 		return nil, err
 	}
-	root, err := l.check("", paths, meta.Module)
+	// Export data can introduce named types from a package before a
+	// later source import. Recheck with those packages loaded first,
+	// keeping the same build and export lookup.
+	original := l.overlay
+	var root *ssa.Package
+	for {
+		l.overlay = maps.Clone(original)
+		n := len(l.preload)
+		root, err = l.check("", paths, meta.Module)
+		if n == len(l.preload) {
+			break
+		}
+		l.prog = ssa.NewProgram(token.NewFileSet(), ssa.InstantiateGenerics|ssa.GlobalDebug)
+		clear(l.local)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -237,6 +252,9 @@ func (l *loader) Import(path string) (*types.Package, error) {
 		return pkg.Pkg, nil
 	}
 	if sourceLibrary[path] {
+		if prior := l.imports[path]; prior != nil && prior.Scope().Len() != 0 && !slices.Contains(l.preload, path) {
+			l.preload = append(l.preload, path)
+		}
 		// The importer's go list call covered this dependency, so this does
 		// not start another one.
 		meta, err := l.build.Resolve(l.dir, path)
@@ -371,12 +389,16 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if l.xtest {
 			path += "_test"
 		}
-		l.exports = l.build.ExportLookup(l.dir, files)
+		if l.exports == nil {
+			l.exports = l.build.ExportLookup(l.dir, files)
+		}
 		l.imports = make(map[string]*types.Package)
-		// Exported APIs such as importer.Lookup refer to named io
-		// interfaces. Resolve them against the same types as source.
-		if _, err := l.Import("io"); err != nil {
-			return nil, err
+		// libmodel always imports strings (and hence io) and slices.
+		// Load them before export data can give them different types.
+		for _, dep := range append([]string{"strings", "slices"}, l.preload...) {
+			if _, err := l.Import(dep); err != nil {
+				return nil, err
+			}
 		}
 	}
 	cfg := types.Config{Importer: l, Sizes: l.sizes}
