@@ -50,7 +50,7 @@ var pathFlags = []string{"overlay", "modfile", "pkgdir"}
 func (b Build) flags(env []string) []string {
 	var flags []string
 	if !Installed {
-		flags = flagsFrom(settings())
+		flags = flagsFrom(settings(), env)
 	}
 	for _, flag := range env {
 		if name, _, _ := strings.Cut(strings.TrimLeft(flag, "-"), "="); slices.Contains(pathFlags, name) {
@@ -117,27 +117,33 @@ func replacements(path string) (map[string]string, error) {
 	return load.(func() (map[string]string, error))()
 }
 
+// flagValue returns the last value of a flag in a list of joined flags.
+func flagValue(flags []string, name string) (string, bool) {
+	for _, flag := range slices.Backward(flags) {
+		key, value, joined := strings.Cut(strings.TrimLeft(flag, "-"), "=")
+		if key == name {
+			if !joined {
+				value = "true"
+			}
+			return value, true
+		}
+	}
+	return "", false
+}
+
 // overlay looks for the last overlay flag in the same order as flags.
 // The binary build settings never contain an overlay.
 func (b Build) overlay(env []string) (map[string]string, error) {
-	find := func(flags []string) (string, bool) {
-		for _, flag := range slices.Backward(flags) {
-			if path, ok := strings.CutPrefix(strings.TrimLeft(flag, "-"), "overlay="); ok {
-				return path, true
-			}
-		}
-		return "", false
-	}
-	path, ok := find(b.Flags)
+	path, ok := flagValue(b.Flags, "overlay")
 	if !ok && !Installed {
 		if command.Current.Overlay != "" {
 			path, ok = command.Current.Overlay, true
 		} else {
-			path, ok = find(command.Current.Flags)
+			path, ok = flagValue(command.Current.Flags, "overlay")
 		}
 	}
 	if !ok {
-		path, _ = find(env)
+		path, _ = flagValue(env, "overlay")
 	}
 	if path == "" {
 		return nil, nil
@@ -540,7 +546,7 @@ var settings = sync.OnceValue(func() []debug.BuildSetting {
 
 // flagsFrom selects the go build flags that change which files and
 // export data belong to a package.
-func flagsFrom(settings []debug.BuildSetting) []string {
+func flagsFrom(settings []debug.BuildSetting, env []string) []string {
 	var flags []string
 	for _, s := range settings {
 		switch s.Key {
@@ -551,6 +557,23 @@ func flagsFrom(settings []debug.BuildSetting) []string {
 		case "-race", "-msan", "-asan":
 			if s.Value == "true" {
 				flags = append(flags, s.Key)
+			}
+		}
+	}
+	// Go omits disabled settings from the binary. Override any
+	// corresponding defaults that go list would inherit from GOFLAGS.
+	if len(settings) > 0 && len(env) > 0 {
+		for _, name := range []string{"tags", "race", "msan", "asan"} {
+			if _, set := flagValue(flags, name); set {
+				continue
+			}
+			value, _ := flagValue(env, name)
+			if name == "tags" {
+				if value != "" {
+					flags = append(flags, "-tags=")
+				}
+			} else if enabled, _ := strconv.ParseBool(value); enabled {
+				flags = append(flags, "-"+name+"=false")
 			}
 		}
 	}

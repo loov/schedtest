@@ -31,11 +31,24 @@ func TestFlagsFrom(t *testing.T) {
 		{Key: "GOARM", Value: "6"},
 		{Key: "vcs.modified", Value: "false"},
 	}
-	if got, want := flagsFrom(settings), []string{"-tags=foo,bar", "-race", "-mod=vendor"}; !slices.Equal(got, want) {
+	if got, want := flagsFrom(settings, nil), []string{"-tags=foo,bar", "-race", "-mod=vendor"}; !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
 	if got, want := envFrom(settings), []string{"CGO_ENABLED=0", "GOOS=plan9", "GOARCH=arm", "GOARM=6"}; !slices.Equal(got, want) {
 		t.Fatal(got)
+	}
+}
+
+func TestInheritedBuildFlags(t *testing.T) {
+	for _, tt := range []struct {
+		env, want []string
+	}{
+		{[]string{"-tags=foo", "--race", "-asan=true", "-msan=1"}, []string{"-tags=", "-race=false", "-msan=false", "-asan=false"}},
+		{[]string{"--tags=foo", "-tags=", "-race", "-race=false", "-msan=0", "-mod=mod"}, nil},
+	} {
+		if got := flagsFrom([]debug.BuildSetting{{Key: "GOOS", Value: "linux"}}, tt.env); !slices.Equal(got, tt.want) {
+			t.Errorf("%v: got %v, want %v", tt.env, got, tt.want)
+		}
 	}
 }
 
@@ -372,6 +385,10 @@ func TestOverlayEntries(t *testing.T) {
 }
 
 func TestImporterGOFLAGS(t *testing.T) {
+	// Installed tools follow the user's GOFLAGS, not their own build.
+	installed := Installed
+	Installed = true
+	defer func() { Installed = installed }()
 	dir := writeModule(t, map[string]string{
 		"go.mod":     "module m\n\ngo 1.22\n",
 		"inner/a.go": "//go:build a\n\npackage inner\n",

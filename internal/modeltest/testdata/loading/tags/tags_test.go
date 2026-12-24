@@ -6,17 +6,20 @@ import (
 	"github.com/loov/schedtest"
 )
 
-// TestTags runs with -tags schedtestprobe. The interpreter must load the
-// same file the test binary was built from.
+// TestTags compares the interpreter's file selection with the test
+// binary's, including when go test overrides a flag in GOFLAGS.
 func TestTags(t *testing.T) {
-	if value() != 2 {
-		t.Fatal("test binary built without the probe tag")
-	}
-	schedtest.ModelConfig{}.Check(t, func(s *schedtest.Scenario) {
+	m, err := schedtest.CompileCase(value(), func(s *schedtest.Scenario, want int) {
 		s.Go("read", func(*schedtest.Actor) {
-			if value() != 2 {
-				panic("interpreter loaded the untagged file")
+			if value() != want {
+				panic("interpreter loaded a different file")
 			}
 		})
-	}, schedtest.Options{})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, failure := m.Explore(schedtest.Options{}); failure != nil {
+		t.Fatal(failure)
+	}
 }

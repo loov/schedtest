@@ -45,6 +45,14 @@ func TestLoading(t *testing.T) {
 			t.Errorf("go %s: %v\n%s", args[0], err, out)
 		}
 	}
+	for _, flag := range []string{"-tags=schedtestprobe", "-race"} {
+		cmd := exec.Command("go", "test", "-mod=mod", "-count=1", "-tags=", "-race=false", "./tags")
+		cmd.Dir = dir
+		cmd.Env = append(cmd.Environ(), "GOFLAGS="+flag)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("GOFLAGS=%s: %v\n%s", flag, err, out)
+		}
+	}
 	// A binary for one system can run in an environment that names another.
 	if runtime.GOOS == "plan9" || runtime.GOARCH == "386" {
 		return

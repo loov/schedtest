@@ -1,4 +1,4 @@
-//go:build !schedtestprobe
+//go:build !schedtestprobe && !race
 
 package tags
 
