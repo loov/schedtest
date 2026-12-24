@@ -16,6 +16,7 @@ import (
 type initializer struct {
 	global   *ssa.Global
 	value    *ssa.Const
+	box      *ssa.MakeInterface
 	channel  *ssa.MakeChan
 	table    *ssa.MakeMap // an empty map literal
 	closed   bool
@@ -27,7 +28,7 @@ type initializer struct {
 // hasValue reports whether the initializer supplies a value that the
 // model can store in a heap cell.
 func (init *initializer) hasValue() bool {
-	return init.value != nil || init.channel != nil || init.table != nil
+	return init.value != nil || init.box != nil || init.channel != nil || init.table != nil
 }
 
 // preset explains why the value that g starts with is not in the source, or
@@ -70,7 +71,10 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 		}
 	}
 	scope := a.scope(g.Pkg)
-	if !scope.ok || a.writtenOutsideInit(scope, g, cfg) {
+	// Like io.EOF, io.Discard is also imported by packages without
+	// source. Check its declaration and reject writes in loaded code.
+	discard := g.Pkg.Pkg.Path() == "io" && g.Name() == "Discard"
+	if !scope.ok && !discard || a.writtenOutsideInit(scope, g, cfg) {
 		return false
 	}
 	if _, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Signature); ok {
@@ -91,6 +95,9 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 			return false
 		}
 	}
+	if discard && init.box == nil {
+		return false
+	}
 	if !init.hasValue() {
 		// No initializer writes g, so it keeps its zero value.
 		basic, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Basic)
@@ -102,10 +109,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	if a.changedBy(init, scope) != nil {
 		return false
 	}
-	if init.channel != nil || init.table != nil {
-		a.hasBacking = true
-	}
-	a.globals = append(a.globals, init)
+	a.recordGlobal(init)
 	return true
 }
 
@@ -176,11 +180,18 @@ func (a *analysis) mutable(g *ssa.Global) (ok bool, writer *ssa.Function) {
 	if writer := a.changedBy(init, scope); writer != nil || !known {
 		return false, writer
 	}
-	if init.channel != nil || init.table != nil {
+	a.recordGlobal(init)
+	return true, nil
+}
+
+func (a *analysis) recordGlobal(init initializer) {
+	if init.box != nil {
+		a.box[init.box] = a.table(init.box.X.Type())
+	}
+	if init.channel != nil || init.table != nil || init.box != nil {
 		a.hasBacking = true
 	}
 	a.globals = append(a.globals, init)
-	return true, nil
 }
 
 // changedBy returns a function that can change the initial value of a global
@@ -371,6 +382,16 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 				return false
 			}
 			init.value = x
+		case *ssa.MakeInterface:
+			// io.Discard has no state behind its Writer interface.
+			xv, ok := x.X.(*ssa.Const)
+			if !ok || !isSpecial(xv.Type(), "io", "discard") {
+				return false
+			}
+			if st, ok := xv.Type().Underlying().(*types.Struct); !ok || st.NumFields() != 0 {
+				return false
+			}
+			init.box = x
 		case *ssa.MakeChan:
 			if _, ok := x.Size.(*ssa.Const); !ok {
 				return false

@@ -69,8 +69,9 @@ var stdlibTests = []struct{ file, required, extra string }{
 		`NewBuffer NewBufferString BasicOperations CapWithPreallocatedSlice CapWithSliceAndWrittenData
 		Nil ReadFromPanicReader ReadFromNegativeReader WriteInvalidRune Next Peek ReadEmptyAtEOF
 		ReadBytes ReadString UnreadByte`, ""},
-	{"bytes/reader", "Reader ReadAfterBigSeek ReaderAt ReaderWriteTo ReaderLen UnreadRuneError ReaderDoubleUnreadRune ReaderReset",
-		"ReaderCopyNothing ReaderLenSize ReaderZero"},
+	{"bytes/reader",
+		`Reader ReadAfterBigSeek ReaderAt ReaderWriteTo ReaderLen UnreadRuneError ReaderDoubleUnreadRune
+		ReaderReset ReaderCopyNothing ReaderLenSize ReaderZero`, ""},
 	{"encoding/binary/varint", "Constants Varint Uvarint BufferTooSmall BufferTooBigWithOverflow Overflow NonCanonicalZero", ""},
 	{"encoding/hex/hex",
 		`Encode Decode EncodeToString DecodeString DecodeErr DecodeStringErr
@@ -147,6 +148,8 @@ func TestGoStdlib(t *testing.T) {
 		}
 		var options string
 		switch {
+		case pkg == "bytes/reader" && (name == "TestReaderLenSize" || name == "TestReaderCopyNothing"):
+			options = ", discardPool"
 		case pkg == jsonScanner:
 			options = ", sequentialSubtests, scannerPoolConfig"
 			if name == "TestIndentErrors" {

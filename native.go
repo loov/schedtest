@@ -57,7 +57,7 @@ func (p *program) readOnlyGlobal(init initializer) bool {
 		return false
 	}
 	if init.channel == nil && init.table == nil {
-		return init.value != nil || p.globalFuncs[init.global] != nil
+		return init.value != nil || init.box != nil || p.globalFuncs[init.global] != nil
 	}
 	seen := map[ssa.Value]bool{}
 	for _, fn := range p.functions {

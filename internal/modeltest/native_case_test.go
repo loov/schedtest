@@ -591,6 +591,24 @@ func TestNativeNilPanic(t *testing.T) {
 	}
 }
 
+func TestNativeDiscard(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		out := io.Discard
+		s.Go("write", func(a *schedtest.Actor) {
+			if n, err := out.Write([]byte("ok")); n == 2 && err == nil {
+				a.Fatal("written")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	if r, err := m.ReplayNative(t, failure); err != nil || !r.Reproduced {
+		t.Fatal(r.Native, err)
+	}
+}
+
 func panicTypedNil() {
 	type alias = runtime.PanicNilError
 	panic((*alias)(nil))

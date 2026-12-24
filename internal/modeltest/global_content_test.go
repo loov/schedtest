@@ -565,8 +565,8 @@ func TestGlobalBoxedLibraryCall(t *testing.T) {
 	}
 }
 
-// TestImportedSentinel changes io.EOF only in the model source so other
-// tests in this package can still rely on its original value.
+// Change the imported globals only in the model source so other tests
+// in this package still see their original values.
 func TestImportedSentinel(t *testing.T) {
 	const file = "global_content_test.go"
 	src, err := os.ReadFile(file)
@@ -576,15 +576,17 @@ func TestImportedSentinel(t *testing.T) {
 	src = append(src, `
 func changeError[T any](p *T, x T) { *p = x }
 func TestReplaceEOF(t *testing.T) { io.EOF = errors.New("changed") }
+func TestReplaceDiscard(t *testing.T) { changeError(&io.Discard, nil) }
 func init() { changeError(&io.ErrClosedPipe, io.ErrUnexpectedEOF) }
 `...)
 	cfg := schedtest.ModelConfig{Overlay: map[string][]byte{file: src}}
 	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.Discard == nil }) },
 		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.EOF == nil }) },
 		func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.ErrClosedPipe == nil }) },
 	} {
 		if _, err := cfg.Compile(setup); err == nil || !strings.Contains(err.Error(), "unsupported mutable global io.") {
-			t.Errorf("want a reassigned sentinel error, got %v", err)
+			t.Errorf("want a reassigned global error, got %v", err)
 		}
 	}
 	if _, err := cfg.Compile(func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = io.ErrUnexpectedEOF == nil }) }); err != nil {
@@ -784,4 +786,15 @@ func TestGlobalPromotedPrint(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "modeltest.promotedPrints") {
 		t.Fatalf("want rejection of promoted writer, got %v", err)
 	}
+}
+
+func TestIODiscard(t *testing.T) {
+	schedtest.ModelConfig{Interpret: true}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("discard", func(a *schedtest.Actor) {
+			n, err := io.Discard.Write([]byte("abc"))
+			if err != nil || n != 3 {
+				panic("discard")
+			}
+		})
+	}, schedtest.Options{})
 }

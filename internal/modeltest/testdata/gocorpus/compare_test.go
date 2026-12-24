@@ -61,3 +61,12 @@ func runSubtest(_ *testing.T, _ string, f func(*testing.T)) bool {
 	f(new(testing.T))
 	return true
 }
+
+func discardPool(cfg *schedtest.ModelConfig) {
+	cfg.Pools = map[string]string{"io.blackHolePool": schedtest.Replacement(newDiscardBuffer)}
+}
+
+func newDiscardBuffer() any {
+	b := make([]byte, 8192)
+	return &b
+}

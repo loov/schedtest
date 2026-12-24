@@ -44,10 +44,8 @@ func (v *Executor) initGlobals() {
 				v.receivers = map[*ssa.Global]int64{}
 			}
 			v.receivers[init.global] = addr
-		} else if init.channel != nil || init.table != nil {
-			v.globalValues[init.global] = v.initialValue(init)
 		} else {
-			v.globalValues[init.global] = v.constant(init.value)
+			v.globalValues[init.global] = v.initialValue(init)
 			if init.receiver {
 				if v.receivers == nil {
 					v.receivers = map[*ssa.Global]int64{}
@@ -139,10 +137,11 @@ func (v *Executor) initArray(g *ssa.Global, base int64) {
 	}
 }
 
-// initialValue creates the value a constant, channel or map initializer
-// assigns.
+// initialValue creates the value assigned by a package initializer.
 func (v *Executor) initialValue(init initializer) int64 {
 	switch {
+	case init.box != nil:
+		return v.boxed(init.box)
 	case init.channel != nil:
 		ch := init.channel
 		addr := v.channel(v.constant(ch.Size.(*ssa.Const)), ch.Type().Underlying().(*types.Chan).Elem())
