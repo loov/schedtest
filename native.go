@@ -118,12 +118,22 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		var payload any
 		ref.model.projectedPanic = &payload
 		var route []Choice
+		var projectionErr error
 		// Replay stops at a failed check before advancing its state.
 		last := ref.Initial
 		resume := ref.Resume
 		ref.Resume = func(state ModelState, c Choice) ModelState {
 			if label, visible := ref.model.nativeStep(state, c.Actor); visible {
 				route = append(route, Choice{Actor: c.Actor, Variant: c.Variant, Label: label})
+			} else if projectionErr == nil {
+				// Go runs this operation before returning to the scheduler.
+				// Dropping a switch or a choice can reach a fatal unlock
+				// or block on a mutex before a peer gets to release it.
+				_, n := ref.Offer(state, c.Actor)
+				if len(route) == 0 || route[len(route)-1].Actor != c.Actor || n != 1 {
+					site := ref.model.view(state).actors[c.Actor].site()
+					projectionErr = fmt.Errorf("schedtest: native projection cannot schedule actor %d at %s", c.Actor, site)
+				}
 			}
 			last = resume(state, c)
 			return last
@@ -141,6 +151,9 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		}
 		if typed, ok := payload.(typedPanic); ok && !projectable(typed.typ, false) {
 			return result, fmt.Errorf("schedtest: native projection cannot compare panic payload of type %s", typed.typ)
+		}
+		if projectionErr != nil {
+			return result, projectionErr
 		}
 		if len(route) == 0 {
 			return result, fmt.Errorf("schedtest: no visible native step")

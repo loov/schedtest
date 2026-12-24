@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -23,7 +24,7 @@ func nativeChild(t *testing.T) bool {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), bin, "-test.run=^"+t.Name()+"$")
+	cmd := exec.CommandContext(t.Context(), bin, "-test.run=^"+t.Name()+"$", "-test.timeout=30s")
 	cmd.Env = append(os.Environ(), marker+"="+t.Name())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("replay child: %v\n%s", err, out)
@@ -388,5 +389,77 @@ func TestNativeCanceledPeers(t *testing.T) {
 	_, f := m.Explore(schedtest.Options{Schedule: "0,1,2"})
 	if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced {
 		t.Fatalf("%+v, %v", r, err)
+	}
+}
+
+// Dropping a gap at an actor switch can move an atomic load before
+// its store, or send Go into a mutex wait that synctest cannot settle.
+func TestNativeImplicitSwitch(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	for i, path := range []string{"0,1,1,0", "0,0,1,0,1", "1,1,0,0", "0,0,0,1,1"} {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			var mu sync.Mutex
+			if i%2 == 0 {
+				var ready atomic.Bool
+				s.Go("actor", func(*schedtest.Actor) {
+					if !ready.Load() {
+						badUnlock(&mu)
+					}
+					panic("boom")
+				})
+				s.Go("peer", func(*schedtest.Actor) { ready.Store(true) })
+			} else {
+				s.Go("hold", func(a *schedtest.Actor) {
+					mu.Lock()
+					a.Step("release")
+					mu.Unlock()
+				})
+				s.Go("waiter", func(*schedtest.Actor) {
+					lockAndRelease(&mu)
+					panic("boom")
+				})
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{Schedule: path})
+		r, err := m.ReplayNative(t, f)
+		if i >= 2 {
+			if err != nil || !r.Reproduced {
+				t.Errorf("uninterrupted %s: %+v, %v", path, r, err)
+			}
+		} else if err == nil || r.Native != nil || r.Reference == nil || !strings.Contains(err.Error(), "native_safety_test.go:") {
+			t.Errorf("interrupted %s: %+v, %v", path, r, err)
+		}
+	}
+}
+
+func lockAndRelease[T sync.Locker](mu T) {
+	mu.Lock()
+	defer mu.Unlock()
+}
+
+func TestNativeImplicitChoice(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		c := make(chan bool, 1)
+		c <- true
+		s.Go("select", func(*schedtest.Actor) {
+			select {
+			case <-c:
+			case <-c:
+			}
+			panic("boom")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, f := m.Explore(schedtest.Options{})
+	r, err := m.ReplayNative(t, f)
+	if err == nil || r.Native != nil || r.Reference == nil || !strings.Contains(err.Error(), "native_safety_test.go:") {
+		t.Errorf("implicit choice: %+v, %v", r, err)
 	}
 }

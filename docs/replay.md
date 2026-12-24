@@ -324,9 +324,10 @@ locks, atomics and channels between steps. A different outcome can
 come from scheduling or a replacement. Replay rejects clock-driven
 scenarios, dynamic goroutines, automatic memory steps, deadlocks,
 failures from `Stutter` and paths with no visible native step.
-If an actor is still at an implicit scheduling point when the model
-stops, replay refuses the path. Go would run past that point before
-the scheduler could stop the actor.
+Replay only skips an implicit step when it has a single choice and
+continues the current actor. If the model switches actors or stops at
+an implicit step, Go could run past that point before the scheduler
+could stop the actor. Put an explicit Step there to control the order.
 It rejects mutable modeled globals, including maps and channels the
 scenario could change, because native runs share those with the test.
 Replay also checks pending defers on a copy of the last state before
