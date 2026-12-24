@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"errors"
 	"math/bits"
 	"reflect"
 	"testing"
@@ -127,5 +128,48 @@ func TestMachineHooks(t *testing.T) {
 	}
 	if fields != len(rows) || len(rows) != len(machineHooks) {
 		t.Errorf("%d fields and %d rows", fields, len(machineHooks))
+	}
+}
+
+func TestVerifyCompactObservers(t *testing.T) {
+	for _, terminal := range []bool{false, true} {
+		for _, pointerFails := range []bool{false, true} {
+			const failure = Violation("observer disagreement")
+			m := tableMachine()
+			m.Actors = 1
+			value := func(tableState) error {
+				if !pointerFails {
+					return failure
+				}
+				return nil
+			}
+			called := false
+			view := func(*tableState) error {
+				called = true
+				if pointerFails {
+					return failure
+				}
+				return nil
+			}
+			if terminal {
+				m.Terminal = value
+				m.BindObservers(Observers[tableState]{Terminal: view})
+			} else {
+				m.Check = value
+				m.BindObservers(Observers[tableState]{Check: view})
+			}
+			for _, opts := range []Options{{Verify: true, Compact: true}, {Verify: true}} {
+				called = false
+				st, err := m.Explore(opts)
+				if st.Complete || !called || !errors.Is(err, failure) {
+					t.Errorf("terminal %v, pointer fails %v: %+v %v", terminal, pointerFails, st, err)
+				}
+			}
+			// A copy with replaced callbacks must ignore the old bindings.
+			other := m
+			other.Check = func(tableState) error { return nil }
+			other.Terminal = other.Check
+			other.Search(t, Options{Verify: true, Compact: true})
+		}
 	}
 }

@@ -43,6 +43,23 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 				return nil
 			}
 		}
+		if opts.Compact && m.bound != nil {
+			// Replacing the value callbacks disconnects their observers.
+			// Record the same states through the original compact views.
+			record := func(states map[Snapshot]bool, view func(*Snapshot) error) func(*Snapshot) error {
+				if states == nil || view == nil {
+					return view
+				}
+				return func(s *Snapshot) error {
+					states[*s] = true
+					return view(s)
+				}
+			}
+			views := m.observers()
+			views.Check = record(reached, views.Check)
+			views.Terminal = record(terminal, views.Terminal)
+			probe.BindObservers(views)
+		}
 		st, err := probe.Explore(opts)
 		return outcomes{reached, terminal}, st, err
 	}
