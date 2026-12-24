@@ -2,28 +2,26 @@ package main
 
 import (
 	"errors"
-	"os"
 	"testing"
 
 	"github.com/loov/schedtest"
 )
 
-func TestProgram(t *testing.T) {
+func compareProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario)) {
+	t.Helper()
 	// Go's stack and garbage collector tests run large loops without
 	// scheduling points. Keep finite bounds even for those programs.
 	cfg := schedtest.ModelConfig{
 		Interpret: true, FreshGlobals: true,
 		MaxCallDepth: 1 << 14, MaxInstructions: 1 << 26, MaxHeapWords: 1 << 27,
 	}
-	m, err := cfg.Compile(func(s *schedtest.Scenario) {
-		s.Go("main", func(a *schedtest.Actor) { main() })
-	})
+	m, err := cfg.Compile(setup)
 	if err != nil {
-		unsupported(t, err)
+		unsupported(t, optional, err)
 	}
 	st, err := m.Explore(schedtest.Options{})
 	if errors.As(err, new(schedtest.Limitation)) {
-		unsupported(t, err)
+		unsupported(t, optional, err)
 	}
 	if err != nil {
 		t.Fatalf("Go passed, interpreter failed: %v", err)
@@ -33,9 +31,9 @@ func TestProgram(t *testing.T) {
 	}
 }
 
-func unsupported(t *testing.T, err error) {
+func unsupported(t *testing.T, optional bool, err error) {
 	t.Helper()
-	if os.Getenv("SCHEDTEST_GO_TEST") != "" {
+	if optional {
 		t.Skip(err)
 	}
 	t.Fatal(err)

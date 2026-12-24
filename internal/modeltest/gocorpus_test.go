@@ -33,27 +33,7 @@ func TestGoCorpus(t *testing.T) {
 			t.Skip("Go installation omits the test tree")
 		}
 	}
-	dir := t.TempDir()
-	write := func(name string, data []byte) {
-		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	repo, err := filepath.Abs("../..")
-	if err != nil {
-		t.Fatal(err)
-	}
-	sums, err := os.ReadFile("../../go.sum")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Go's tests can use newer language features than schedtest itself.
-	tags := build.Default.ReleaseTags
-	lang := strings.TrimPrefix(tags[len(tags)-1], "go")
-	mod := fmt.Sprintf("module gocorpus\n\ngo %s\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", lang, repo)
-	write("go.mod", []byte(mod))
-	write("go.sum", sums)
-
+	dir, write := goCorpusModule(t)
 	tree := os.DirFS(root)
 	var drivers []string
 	add := func(name string) {
@@ -66,9 +46,6 @@ func TestGoCorpus(t *testing.T) {
 				t.Fatalf("%s is no longer a standalone regression program", name)
 			}
 			return
-		}
-		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
-			t.Fatal(err)
 		}
 		write(filepath.Join(name, "program.go"), src)
 		path := filepath.Join(name, "compare_test.go")
@@ -117,21 +94,56 @@ func TestNative(t *testing.T) { main() }
 
 	// Run Go in a separate process. A native call to main in the modeled
 	// test package could mutate globals before the scenario starts.
-	command := func(test string) *exec.Cmd {
-		cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "^"+test+"$", "-mod=mod", "-vet=off", "-count=1", "-timeout=30s", "./...")
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GOWORK=off")
-		return cmd
-	}
-	if out, err := command("TestNative").CombinedOutput(); err != nil {
-		t.Fatalf("native Go: %v\n%s", err, out)
-	}
+	runGoCorpus(t, dir, "^TestNative$", len(drivers), false)
+	driver := fmt.Appendf(bytes.Clone(goCorpusDriver), `
+func TestProgram(t *testing.T) {
+	compareProgram(t, %t, func(s *schedtest.Scenario) {
+		s.Go("main", func(*schedtest.Actor) { main() })
+	})
+}
+`, scan)
 	for _, path := range drivers {
-		write(path, goCorpusDriver)
+		write(path, driver)
 	}
-	total := len(drivers)
-	cmd := command("TestProgram")
-	cmd.Args = append(cmd.Args, "-json")
+	runGoCorpus(t, dir, "^TestProgram$", len(drivers), scan)
+}
+
+func goCorpusModule(t *testing.T) (dir string, write func(string, []byte)) {
+	t.Helper()
+	dir = t.TempDir()
+	write = func(name string, data []byte) {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums, err := os.ReadFile("../../go.sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Go's tests can use newer language features than schedtest itself.
+	tags := build.Default.ReleaseTags
+	lang := strings.TrimPrefix(tags[len(tags)-1], "go")
+	mod := fmt.Sprintf("module gocorpus\n\ngo %s\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", lang, repo)
+	write("go.mod", []byte(mod))
+	write("go.sum", sums)
+
+	return dir, write
+}
+
+// Count top-level tests in both phases. A skipped or missing native
+// test cannot serve as the reference for an interpreted run.
+func runGoCorpus(t *testing.T, dir, pattern string, total int, allowSkip bool) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-run", pattern, "-mod=mod", "-vet=off", "-count=1", "-timeout=90s", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, runErr := cmd.Output()
@@ -145,7 +157,7 @@ func TestNative(t *testing.T) { main() }
 		if event.Output != "" {
 			t.Logf("%s: %s", event.Package, strings.TrimSpace(event.Output))
 		}
-		if event.Test == "TestProgram" {
+		if event.Test != "" && !strings.Contains(event.Test, "/") {
 			switch event.Action {
 			case "pass":
 				passed++
@@ -154,11 +166,11 @@ func TestNative(t *testing.T) { main() }
 			}
 		}
 	}
-	t.Logf("%d programs, %d passed, %d skipped, %d failed or inconclusive", total, passed, skipped, total-passed-skipped)
+	t.Logf("%s: %d programs, %d passed, %d skipped, %d failed or inconclusive", pattern, total, passed, skipped, total-passed-skipped)
 	if runErr != nil {
 		t.Fatalf("%v\n%s", runErr, stderr.Bytes())
 	}
-	if passed == 0 || passed+skipped != total {
+	if passed == 0 || passed+skipped != total || !allowSkip && skipped != 0 {
 		t.Fatal("incomplete Go corpus comparison")
 	}
 }
