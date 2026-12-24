@@ -55,7 +55,7 @@ func TestGoCorpus(t *testing.T) {
 	write("go.sum", sums)
 
 	tree := os.DirFS(root)
-	total := 0
+	var drivers []string
 	add := func(name string) {
 		src, err := fs.ReadFile(tree, name)
 		if err != nil {
@@ -71,8 +71,12 @@ func TestGoCorpus(t *testing.T) {
 			t.Fatal(err)
 		}
 		write(filepath.Join(name, "program.go"), src)
-		write(filepath.Join(name, "compare_test.go"), goCorpusDriver)
-		total++
+		path := filepath.Join(name, "compare_test.go")
+		drivers = append(drivers, path)
+		write(path, []byte(`package main
+import "testing"
+func TestNative(t *testing.T) { main() }
+`))
 	}
 	if scan {
 		err := fs.WalkDir(tree, ".", func(path string, d fs.DirEntry, err error) error {
@@ -90,20 +94,35 @@ func TestGoCorpus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if total == 0 {
+		if len(drivers) == 0 {
 			t.Fatal("no standalone Go regression programs in", root)
 		}
 	} else {
 		add("closure2.go")
+		add("defernil.go")
 		add("fixedbugs/issue72844.go")
 		add("chan/sendstmt.go")
 		add("interface/noeq.go")
 		add("typeparam/append.go")
 	}
 
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-mod=mod", "-vet=off", "-count=1", "-timeout=30s", "-json", "./...")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOWORK=off")
+	// Run Go in a separate process. A native call to main in the modeled
+	// test package could mutate globals before the scenario starts.
+	command := func(test string) *exec.Cmd {
+		cmd := exec.CommandContext(t.Context(), "go", "test", "-run", "^"+test+"$", "-mod=mod", "-vet=off", "-count=1", "-timeout=30s", "./...")
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GOWORK=off")
+		return cmd
+	}
+	if out, err := command("TestNative").CombinedOutput(); err != nil {
+		t.Fatalf("native Go: %v\n%s", err, out)
+	}
+	for _, path := range drivers {
+		write(path, goCorpusDriver)
+	}
+	total := len(drivers)
+	cmd := command("TestProgram")
+	cmd.Args = append(cmd.Args, "-json")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, runErr := cmd.Output()
@@ -117,7 +136,7 @@ func TestGoCorpus(t *testing.T) {
 		if event.Output != "" {
 			t.Logf("%s: %s", event.Package, strings.TrimSpace(event.Output))
 		}
-		if event.Test == "TestProgram/interpreted" {
+		if event.Test == "TestProgram" {
 			switch event.Action {
 			case "pass":
 				passed++
