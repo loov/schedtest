@@ -28,6 +28,7 @@ func TestNestedStores(t *testing.T) {
 		{"callback copy", "", callbacks + "copy(s[0],[]func(){x.mu.Unlock});", "a[0]()", ""},
 		{"header", "", rows + "s[0][0]=x.a;", "a[0][0]++;", release},
 		{"header outer", "", rows + "s[0][0]=x.a;", "clear(s[0][0]);", release},
+		{"header dereference", "", rows + "p:=&s[0][0];*p=x.a;", "clear(a[0]);", release},
 		{"header pointer", "", rows + "p:=&s;func(){(*p)[0][0]=x.a}();", "clear(a[0]);", release},
 		{"header helper", "func put[T any](s [][]T,t T){s[0][0]=t}\n", rows + "put(s,x.a);", "a[0][0]++;", release},
 		{"header loop", "", rows + "for i:=range s{s[i][0]=x.a};", "for _,v:=range a{v[0]++};", release},
@@ -90,4 +91,37 @@ func TestIndirectParameters(t *testing.T) {
 	}
 	checkGuard(t, setters+guardedSlice+"var w setter=read;var z setter=read;p:=&z;*p=set;w(x.a);z([]int{0});x.mu.Unlock()", false)
 	checkGuard(t, setters+guardedSlice+"var w setter=read;var z setter=set;w(x.a);z([]int{0});x.mu.Unlock()", false)
+}
+
+// A value conversion copies fields, but references in the copy can
+// still write through to the same storage. A pointer conversion shares
+// both the fields and their storage.
+func TestConvertedStorage(t *testing.T) {
+	const fields = "struct{mu *sync.Mutex;a []int;n int;m map[int]int;p *int;r [1]int;s struct{a []int};t []struct{n int}}"
+	const boxes = "type box " + fields + ";type view " + fields + ";type alias=view\nfunc change[T ~[]int](a T){a[0]++}\n"
+	for _, tt := range []struct {
+		name, expr, code string
+		guarded          bool
+	}{
+		{"slice", "x.a[0]", "v.a[0]++", true},
+		{"closure", "x.a[0]", "func(){clear(v.a)}()", true},
+		{"alias helper", "x.a[0]", "change(v.a)", true},
+		{"pointer", "x.a[0]", "p:=&v;copy(p.a,[]int{1})", true},
+		{"loop", "x.a[0]", "for i:=range v.a{v.a[i]++}", true},
+		{"map", "x.m[0]", "v.m[0]++", true},
+		{"pointee", "*x.p", "(*v.p)++", true},
+		{"nested", "x.s.a[0]", "v.s.a[0]++", true},
+		{"element", "x.t[0].n", "v.t[0].n++", true},
+		{"indirect header", "x.a[0]", "p:=&v.a;*p=nil", false},
+		{"header only", "x.a[0]", "v.a=nil", false},
+		{"pointer only", "*x.p", "v.p=nil", false},
+		{"scalar", "x.n", "v.n++", false},
+		{"array", "x.r[0]", "v.r[0]++", false},
+		{"other", "x.n", "v.a[0]++", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := boxes + "//schedtest:ensures " + tt.expr + "==1\nfunc(x *box) f(){x.mu.Lock();v:=alias(*x);" + tt.code + ";x.mu.Unlock()"
+			checkGuard(t, src, tt.guarded)
+		})
+	}
 }

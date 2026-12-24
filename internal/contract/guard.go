@@ -35,7 +35,7 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	}
 	if c.guarded == nil {
 		c.guarded = c.guardedFields()
-		c.views = fieldViews{}.with(c.info)
+		c.views = fieldViews{fieldGroups{}, fieldGroups{}}.with(c.info)
 	}
 	views := c.views.with(t.info)
 	read := c.guardedRead(t.checked, t, views)
@@ -99,7 +99,7 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 			}
 		}
 		for _, path := range readPaths(info, sel) {
-			if c.guarded.overlaps(path, views) {
+			if c.guarded.fields.overlaps(path, views.fields) || c.guarded.shared.overlaps(path, views.shared) {
 				read = sel
 				return false
 			}
@@ -132,7 +132,7 @@ func (w fieldWrites) add(path []*types.Var) {
 
 // A read overlaps a write if either path contains the other. The
 // writer can use another view of the same memory at any depth.
-func (w fieldWrites) overlaps(path []*types.Var, views fieldViews) bool {
+func (w fieldWrites) overlaps(path []*types.Var, views fieldGroups) bool {
 	if len(path) == 0 || w == nil {
 		return true
 	}
@@ -144,12 +144,21 @@ func (w fieldWrites) overlaps(path []*types.Var, views fieldViews) bool {
 	return false
 }
 
-// A conversion between pointers to distinct structs keeps the storage
-// but changes the field objects. Group corresponding fields by index
-// only for types connected by an actual conversion.
-type fieldViews map[*types.Var][]*types.Var
+// A pointer conversion shares the fields themselves. A value conversion
+// copies those fields but can still share storage reached through them.
+type fieldViews struct {
+	fields, shared fieldGroups
+}
 
-func (v fieldViews) group(field *types.Var) []*types.Var {
+type guardedWrites struct {
+	fields, shared fieldWrites
+}
+
+// Group corresponding fields by index only for types connected by an
+// actual conversion.
+type fieldGroups map[*types.Var][]*types.Var
+
+func (v fieldGroups) group(field *types.Var) []*types.Var {
 	if fields := v[field]; fields != nil {
 		return fields
 	}
@@ -164,16 +173,24 @@ func (v fieldViews) with(info *types.Info) fieldViews {
 		if !ok || !info.Types[call.Fun].IsType() || len(call.Args) != 1 {
 			continue
 		}
-		to, ok := tv.Type.Underlying().(*types.Pointer)
-		if !ok {
-			continue
-		}
-		if from, ok := info.TypeOf(call.Args[0]).Underlying().(*types.Pointer); ok {
-			if !local {
-				v, local = maps.Clone(v), true
+		from, to := info.TypeOf(call.Args[0]), tv.Type
+		_, value := to.Underlying().(*types.Struct)
+		if !value {
+			a, aok := from.Underlying().(*types.Pointer)
+			b, bok := to.Underlying().(*types.Pointer)
+			if !aok || !bok {
+				continue
 			}
-			v.link(from.Elem(), to.Elem())
+			from, to = a.Elem(), b.Elem()
 		}
+		if !local {
+			v = fieldViews{maps.Clone(v.fields), maps.Clone(v.shared)}
+			local = true
+		}
+		if !value {
+			v.fields.link(from, to)
+		}
+		v.shared.link(from, to)
 	}
 	return v
 }
@@ -181,7 +198,7 @@ func (v fieldViews) with(info *types.Info) fieldViews {
 // elementType covers arrays, slices, maps and pointers.
 type elementType interface{ Elem() types.Type }
 
-func (v fieldViews) link(a, b types.Type) {
+func (v fieldGroups) link(a, b types.Type) {
 	// Two instances of one named type already share field origins.
 	// Their elements can lead back to the same pair of instances.
 	if n, ok := types.Unalias(a).(*types.Named); ok {
@@ -216,19 +233,35 @@ func (v fieldViews) link(a, b types.Type) {
 // sync.Mutex or sync.RWMutex, see guardedPaths. A field set only by
 // composite literals does not change after construction and needs no
 // guard.
-func (c *Rewriter) guardedFields() fieldWrites {
-	guarded := fieldWrites{}
+func (c *Rewriter) guardedFields() *guardedWrites {
+	guarded, shared := fieldWrites{}, fieldWrites{}
 	// Keep the remainder of an element path when following its
 	// container back to the field that supplied the storage.
 	aliases := func(container ast.Expr, path []*types.Var) {
-		c.storage(container, func(source ast.Expr) {
+		c.sources(container, false, func(source ast.Expr, indexes int) {
 			guardedPaths(c.info, source, 0, nil, func(base []*types.Var) {
-				guarded.add(append(base, path...))
+				fields := append(base, path...)
+				guarded.add(fields)
+				if t := c.info.TypeOf(source); t != nil && sharesElement(t, indexes, false) {
+					shared.add(fields)
+				}
 			})
 		})
 	}
 	mark := func(x ast.Expr) {
 		guardedPaths(c.info, x, 0, aliases, guarded.add)
+		if ptr, ok := ast.Unparen(x).(*ast.StarExpr); ok {
+			// A store through p can change the pointee, but never
+			// writes through the value that it stores there.
+			c.storage(ptr.X, func(source ast.Expr) {
+				if types.Identical(c.info.TypeOf(ptr.X), c.info.TypeOf(source)) {
+					guardedPaths(c.info, source, 0, nil, func(path []*types.Var) {
+						guarded.add(path)
+						shared.add(path)
+					})
+				}
+			})
+		}
 	}
 	// Replacing a whole struct also writes every field of a lock
 	// owner nested in it, even when the target names no field.
@@ -293,10 +326,8 @@ func (c *Rewriter) guardedFields() fieldWrites {
 				if b, ok := c.info.Uses[id].(*types.Builtin); ok {
 					if c.sliceStore(n) || b == types.Universe.Lookup("clear") || b == types.Universe.Lookup("delete") {
 						elements(n.Args[0])
-						c.storage(n.Args[0], func(source ast.Expr) {
-							mark(source)
-							elements(source)
-						})
+						aliases(n.Args[0], nil)
+						c.storage(n.Args[0], elements)
 					}
 				}
 			case *ast.AssignStmt:
@@ -334,7 +365,7 @@ func (c *Rewriter) guardedFields() fieldWrites {
 			return true
 		})
 	}
-	return guarded
+	return &guardedWrites{guarded, shared}
 }
 
 // Methods on these fields synchronize their own accesses. Assignments
