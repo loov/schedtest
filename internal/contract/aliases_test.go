@@ -1,0 +1,67 @@
+package contract
+
+import (
+	"strings"
+	"testing"
+)
+
+const guardedSlice = "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();"
+
+func checkGuard(t *testing.T, src string, want bool) {
+	t.Helper()
+	_, err := rewrite(t, "", decls+src+"}\n")
+	if (err != nil) != want || err != nil && !strings.Contains(err.Error(), "and a lock guards it") {
+		t.Fatalf("want guarded read %t, got %v\n%s", want, err, src)
+	}
+}
+
+// A nested store can install a callback or slice header without mutating
+// its target. Check both the store alone and a subsequent call or write.
+func TestNestedStores(t *testing.T) {
+	const release = "x.mu.Unlock()"
+	const rows = "a:=make([][]int,1);s:=make([][][]int,1);s[0]=a;"
+	const callbacks = "x.a[0]++;a:=[]func(){func(){}};s:=make([][]func(),1);s[0]=a;"
+	for _, tt := range []struct{ name, pre, store, use, end string }{
+		{"callback", "", callbacks + "s[0][0]=x.mu.Unlock;", "a[0]()", ""},
+		{"callback reverse", "", "x.a[0]++;a:=[]func(){func(){}};s:=make([][]func(),1);put:=func(){s[0][0]=x.mu.Unlock};s[0]=a;put();", "a[0]()", ""},
+		{"callback pointer", "", callbacks + "p:=&s;func(){(*p)[0][0]=x.mu.Unlock}();", "defer a[0]()", ""},
+		{"callback copy", "", callbacks + "copy(s[0],[]func(){x.mu.Unlock});", "a[0]()", ""},
+		{"header", "", rows + "s[0][0]=x.a;", "a[0][0]++;", release},
+		{"header outer", "", rows + "s[0][0]=x.a;", "clear(s[0][0]);", release},
+		{"header pointer", "", rows + "p:=&s;func(){(*p)[0][0]=x.a}();", "clear(a[0]);", release},
+		{"header helper", "func put[T any](s [][]T,t T){s[0][0]=t}\n", rows + "put(s,x.a);", "a[0][0]++;", release},
+		{"header loop", "", rows + "for i:=range s{s[i][0]=x.a};", "for _,v:=range a{v[0]++};", release},
+		{"header map", "", "a:=map[int][]int{};s:=map[int]map[int][]int{};s[0]=a;s[0][0]=x.a;", "a[0][0]++;", release},
+		{"header reverse", "func put(s [][][]int,v []int){s[0][0]=v}\n", rows + "put(s,x.a);", "a[0][0]++;", release},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := tt.pre + guardedSlice + tt.store
+			checkGuard(t, src+tt.end, false)
+			checkGuard(t, src+tt.use+tt.end, true)
+		})
+	}
+}
+
+// Channel operations transfer a slice header, so replacing the received
+// header is safe while writing through it aliases the sender's elements.
+func TestChannelStorage(t *testing.T) {
+	const makeCh = "c:=make(chan []int,1);"
+	for _, tt := range []struct{ name, pre, send, use string }{
+		{"receive", "", "c<-x.a;", "a:=<-c;a[0]++"},
+		{"comma ok", "", "c<-x.a;", "a,ok:=<-c;if ok{clear(a)}"},
+		{"select", "", "c<-x.a;", "select{case a:=<-c:copy(a,[]int{1})}"},
+		{"range", "", "c<-x.a;close(c);", "for a:=range c{a[0]++}"},
+		{"pointer", "", "p:=&c;(*p)<-x.a;", "clear(<-c)"},
+		{"alias", "", "d:=c;d<-x.a;", "(<-c)[0]++"},
+		{"closure", "", "go func(){c<-x.a}();", "(<-c)[0]++"},
+		{"helper", "func send[T any](c chan<- T,v T){c<-v}\n", "send(c,x.a);", "clear(<-c)"},
+		{"receiver", "func receive(c <-chan []int){(<-c)[0]++}\n", "c<-x.a;", "receive(c)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := tt.pre + guardedSlice + makeCh + tt.send
+			checkGuard(t, src+"a:=<-c;a=nil;_=a;x.mu.Unlock()", false)
+			checkGuard(t, src+tt.use+";x.mu.Unlock()", true)
+		})
+	}
+	checkGuard(t, guardedSlice+makeCh+"c<-x.a;d:=make(chan []int,1);d<-[]int{0};clear(<-d);x.mu.Unlock()", false)
+}

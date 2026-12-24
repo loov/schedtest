@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"slices"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/types/typeutil"
@@ -83,26 +84,63 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		}
 		// All parameter bindings and assignments must be available before
 		// following references, including those in other files or loops.
-		writes := make(map[token.Pos][]ast.Expr)
-		for _, s := range stores {
-			c.storage(s.target, func(x ast.Expr) {
-				v := c.variable(x)
-				writes[v] = append(writes[v], s.value)
-			})
-		}
-		for v, values := range writes {
-			c.values[v] = append(c.values[v], values...)
+		c.elements = map[token.Pos][]element{}
+		for changed := true; changed; {
+			changed = false
+			for _, s := range stores {
+				if c.bindStore(s) {
+					changed = true
+				}
+			}
 		}
 	}
 	return f
 }
 
-// A store changes a callback through a pointer or a container.
+// A store changes a reference or callback through a pointer or a container.
 type store struct{ target, value ast.Expr }
+
+// A store into s[i][j] supplies a value at depth two in s, but
+// at depth one in any slice previously assigned to s[i].
+type element struct {
+	depth int
+	value ast.Expr
+}
+
+// Indirect stores can expose new targets for other stores, in either
+// source order. Record only new bindings so cycles reach a fixed point.
+func (c *Rewriter) bindStore(s store) bool {
+	changed := false
+	target := ast.Unparen(s.target)
+	index, indexed := target.(*ast.IndexExpr)
+	if indexed {
+		target = index.X
+	}
+	c.storageAt(target, func(x ast.Expr, depth int) {
+		v := c.variable(x)
+		if indexed {
+			depth++
+		}
+		if depth == 0 {
+			if !slices.Contains(c.values[v], s.value) {
+				c.values[v] = append(c.values[v], s.value)
+				changed = true
+			}
+		} else if e := (element{depth, s.value}); !slices.Contains(c.elements[v], e) {
+			c.elements[v] = append(c.elements[v], e)
+			changed = true
+		}
+	})
+	return changed
+}
 
 // storage visits the variables that a write through x may reach. A
 // reference assignment shares storage, while copying an array does not.
 func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
+	c.storageAt(x, func(x ast.Expr, _ int) { visit(x) })
+}
+
+func (c *Rewriter) storageAt(x ast.Expr, visit func(ast.Expr, int)) {
 	seen := map[token.Pos]bool{}
 	var walk, returns func(ast.Expr)
 	var indexes int // element selections left to follow back through literals
@@ -128,6 +166,27 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 			}
 		}
 	}
+	// Replacing an element does not write through its value. Follow
+	// that value only when a later index selects it.
+	element := func(value ast.Expr, depth int) {
+		if indexes < depth {
+			return
+		}
+		indexes -= depth
+		if kv, ok := value.(*ast.KeyValueExpr); ok {
+			value = kv.Value
+		}
+		t := c.info.TypeOf(value)
+		if t == nil || sharesElement(t, indexes) {
+			walk(value)
+		}
+		indexes += depth
+	}
+	elements := func(values []ast.Expr) {
+		for _, value := range values {
+			element(value, 1)
+		}
+	}
 	walk = func(x ast.Expr) {
 		switch e := ast.Unparen(x).(type) {
 		case *ast.SliceExpr:
@@ -139,37 +198,32 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 			walk(e.X)
 			indexes--
 		case *ast.CompositeLit:
-			if indexes == 0 {
-				return // replacing an element does not write through its value
-			}
 			switch c.info.TypeOf(e).Underlying().(type) {
 			case *types.Array, *types.Slice, *types.Map:
-				indexes--
-				for _, value := range e.Elts {
-					if kv, ok := value.(*ast.KeyValueExpr); ok {
-						value = kv.Value
-					}
-					if sharesElement(c.info.TypeOf(value), indexes) {
-						walk(value)
-					}
-				}
-				indexes++
+				elements(e.Elts)
 			}
 		case *ast.TypeAssertExpr:
 			walk(e.X)
 		case *ast.UnaryExpr:
-			if e.Op == token.AND {
+			switch e.Op {
+			case token.AND:
 				walk(e.X)
+			case token.ARROW:
+				indexes++
+				walk(e.X)
+				indexes--
 			}
 		case *ast.CallExpr:
 			switch {
 			case c.info.Types[e.Fun].IsType():
 				walk(e.Args[0])
 			case typeutil.Callee(c.info, e) == types.Universe.Lookup("append"):
-				// With no new elements append keeps the original slice.
-				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) {
+				// Even a forced allocation copies the old elements,
+				// which can retain references to shared storage.
+				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) || indexes > 0 && !c.emptySlice(e.Args[0]) {
 					walk(e.Args[0])
 				}
+				elements(c.sliceValues(e))
 			default:
 				returns(e.Fun)
 			}
@@ -179,7 +233,10 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 				return
 			}
 			seen[v] = true
-			visit(x)
+			visit(x, indexes)
+			for _, e := range c.elements[v] {
+				element(e.value, e.depth)
+			}
 			t := c.info.TypeOf(x)
 			if t != nil && !sharesElement(t, indexes) { // a named result declaration may lack a type
 				return
@@ -206,10 +263,34 @@ func sharesElement(t types.Type, indexes int) bool {
 
 func sharesStorage(t types.Type) bool {
 	switch t.Underlying().(type) {
-	case *types.Pointer, *types.Slice, *types.Map, *types.Interface:
+	case *types.Pointer, *types.Slice, *types.Map, *types.Chan, *types.Interface:
 		return true
 	}
 	return false
+}
+
+// storedReference reports whether assigning an element can carry a
+// callback or a reference through later indexing, even in an array.
+func storedReference(t types.Type) bool {
+	for {
+		array, ok := t.Underlying().(*types.Array)
+		if !ok {
+			return sharesStorage(t) || holdsFunc(t)
+		}
+		t = array.Elem()
+	}
+}
+
+// sliceValues describes the elements written by append or copy. A
+// spread or copy supplies an element of the source, not the slice itself.
+func (c *Rewriter) sliceValues(call *ast.CallExpr) []ast.Expr {
+	if s, ok := c.info.TypeOf(call.Args[0]).Underlying().(*types.Slice); ok && !storedReference(s.Elem()) {
+		return nil
+	}
+	if call.Ellipsis.IsValid() || typeutil.Callee(c.info, call) == types.Universe.Lookup("copy") {
+		return []ast.Expr{&ast.IndexExpr{X: call.Args[1]}}
+	}
+	return call.Args[1:]
 }
 
 // sliceStore reports whether a builtin call may write elements into its
@@ -254,7 +335,7 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 			value := values[min(i, len(values)-1)]
 			switch ast.Unparen(x).(type) {
 			case *ast.StarExpr, *ast.IndexExpr:
-				if holdsFunc(f.info.TypeOf(x)) {
+				if storedReference(f.info.TypeOf(x)) {
 					stores = append(stores, store{x, value})
 				}
 			default:
@@ -275,9 +356,9 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 				}
 			}
 		case *ast.CallExpr:
-			if f.sliceStore(n) && holdsFunc(f.info.TypeOf(n.Args[0])) {
-				for _, value := range n.Args[1:] {
-					stores = append(stores, store{n.Args[0], value})
+			if f.sliceStore(n) {
+				for _, value := range f.sliceValues(n) {
+					stores = append(stores, store{&ast.IndexExpr{X: n.Args[0]}, value})
 				}
 			}
 			// A method expression includes its receiver as the first parameter.
@@ -299,8 +380,18 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 				names = append(names, name)
 			}
 			assign(names, n.Values)
+		case *ast.SendStmt:
+			// A send supplies one element of a channel, just as a
+			// store supplies one element of a slice. Both can alias.
+			if storedReference(f.info.TypeOf(n.Value)) {
+				stores = append(stores, store{&ast.IndexExpr{X: n.Chan}, n.Value})
+			}
 		case *ast.RangeStmt:
-			assign([]ast.Expr{n.Key}, []ast.Expr{n.X})
+			key := n.X
+			if _, ok := f.info.TypeOf(n.X).Underlying().(*types.Chan); ok {
+				key = &ast.UnaryExpr{Op: token.ARROW, X: n.X}
+			}
+			assign([]ast.Expr{n.Key}, []ast.Expr{key})
 			if n.Value != nil {
 				// A range value aliases an element, not the container.
 				assign([]ast.Expr{n.Value}, []ast.Expr{&ast.IndexExpr{X: n.X}})
@@ -497,7 +588,7 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 					f.results(fn.Type, fn.Body, depth-1, yield)
 				}
 			}
-			if len(f.values[v]) == 0 && f.unknown == nil {
+			if len(f.values[v]) == 0 && len(f.elements[v]) == 0 && f.unknown == nil {
 				id, _ := x.(*ast.Ident)
 				if sel, ok := x.(*ast.SelectorExpr); ok {
 					id = sel.Sel
@@ -517,6 +608,9 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 			}
 			for _, value := range f.values[v] {
 				f.follow(value, depth, yield)
+			}
+			for _, e := range f.elements[v] {
+				f.follow(e.value, depth, yield)
 			}
 		}
 	}

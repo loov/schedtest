@@ -119,12 +119,13 @@ func Present(file *ast.File) bool {
 // before type checking. The rewrite keeps the line and column of every
 // original token, and line directives place contract code at its comment.
 type Rewriter struct {
-	fs     *token.FileSet
-	pkg    *types.Package              // the package checked without its contracts
-	info   *types.Info                 // types, uses and selections from that check
-	files  []*ast.File                 // the files of that check
-	decls  map[token.Pos]*ast.FuncDecl // local functions and methods
-	values map[token.Pos][]ast.Expr    // assignments and callback arguments throughout the package
+	fs       *token.FileSet
+	pkg      *types.Package              // the package checked without its contracts
+	info     *types.Info                 // types, uses and selections from that check
+	files    []*ast.File                 // the files of that check
+	decls    map[token.Pos]*ast.FuncDecl // local functions and methods
+	values   map[token.Pos][]ast.Expr    // assignments and callback arguments throughout the package
+	elements map[token.Pos][]element     // assignments to elements of those variables
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded fieldWrites
 	views   fieldViews // fields sharing storage through pointer conversions
