@@ -59,8 +59,7 @@ func (a *analysis) isSentinel(g *ssa.Global) bool {
 	if g.Pkg.Pkg.Path() == "os" && g.Name() == "ErrDeadlineExceeded" {
 		return true
 	}
-	_, known := ioErrors[g.Name()]
-	known = known && g.Pkg.Pkg.Path() == "io"
+	known := g.Pkg.Pkg.Path() == "io" && hostSentinels["io."+g.Name()] != nil
 	init := g.Pkg.Func("init")
 	if init == nil || len(init.Blocks) == 0 {
 		return known

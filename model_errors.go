@@ -4,6 +4,7 @@ import (
 	"errors"
 	"go/constant"
 	"go/types"
+	"io"
 	"io/fs"
 	"strings"
 	"syscall"
@@ -152,21 +153,10 @@ func (v *Executor) errorLabel(x int64) string {
 	return v.errorText(x)
 }
 
-// ioErrors holds the text of the exported io errors. The model does not
-// load the io package, so their errors.New calls are not visible.
-var ioErrors = map[string]string{
-	"EOF":              "EOF",
-	"ErrUnexpectedEOF": "unexpected EOF",
-	"ErrShortWrite":    "short write",
-	"ErrShortBuffer":   "short buffer",
-	"ErrClosedPipe":    "io: read/write on closed pipe",
-	"ErrNoProgress":    "multiple Read calls return no data or error",
-}
-
 // sentinelText finds the errors.New text stored in g by its package init.
 func sentinelText(g *ssa.Global) (string, bool) {
-	if text, ok := ioErrors[g.Name()]; ok && g.Pkg.Pkg.Path() == "io" {
-		return text, true
+	if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
+		return host.Error(), true
 	}
 	if init := g.Pkg.Func("init"); init != nil {
 		for _, b := range init.Blocks {
@@ -284,9 +274,15 @@ func (v *Executor) errnoIs(code, target int64) bool {
 	return false
 }
 
-// hostSentinels includes the targets syscall.Errno.Is recognizes and
-// the errors shared by the os and io/fs packages.
+// hostSentinels keeps the identity and text of errors from packages
+// whose initializers the interpreter does not load.
 var hostSentinels = map[string]error{
+	"io.EOF":                io.EOF,
+	"io.ErrUnexpectedEOF":   io.ErrUnexpectedEOF,
+	"io.ErrShortWrite":      io.ErrShortWrite,
+	"io.ErrShortBuffer":     io.ErrShortBuffer,
+	"io.ErrClosedPipe":      io.ErrClosedPipe,
+	"io.ErrNoProgress":      io.ErrNoProgress,
 	"errors.ErrUnsupported": errors.ErrUnsupported,
 	"os.ErrInvalid":         fs.ErrInvalid,
 	"os.ErrClosed":          fs.ErrClosed,

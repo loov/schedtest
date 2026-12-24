@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -461,5 +462,113 @@ func TestNativeWrappedPanic(t *testing.T) {
 		if err != nil || r.Reproduced != (change[0] == "") {
 			t.Errorf("case %d: reproduced %t, %v", i, r.Reproduced, err)
 		}
+	}
+}
+
+func panicEOF() error   { return io.EOF }
+func panicFresh() error { return errors.New("EOF") }
+func TestNativeSentinelPanic(t *testing.T) {
+	for i := range 12 {
+		cfg := schedtest.ModelConfig{}
+		if i%4 == 0 {
+			cfg.Replace = map[string]string{"modeltest.panicEOF": "panicFresh"}
+		}
+		if i%4 == 1 {
+			cfg.Replace = map[string]string{"modeltest.panicFresh": "panicEOF"}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("actor", func(*schedtest.Actor) {
+				var e error
+				if i%2 == 0 {
+					e = panicEOF()
+				} else {
+					e = panicFresh()
+				}
+				switch i / 4 {
+				case 1:
+					e = fmt.Errorf("read: %w", e)
+				case 2:
+					e = errors.Join(context.Canceled, e)
+				}
+				panic(e)
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if err != nil || r.Reproduced != (i%4 >= 2) {
+			t.Errorf("case %d: %+v, %v", i, r, err)
+		}
+	}
+}
+
+var nativePrivate = errors.New("private")
+
+func TestNativeUnknownSentinel(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("actor", func(*schedtest.Actor) { panic(nativePrivate) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, f := m.Explore(schedtest.Options{})
+	r, err := m.ReplayNative(t, f)
+	if err == nil || r.Reproduced || !strings.Contains(err.Error(), "identity") {
+		t.Fatalf("%+v, %v", r, err)
+	}
+}
+
+func panicPrivate() error {
+	load := func() error { return nativePrivate }
+	return load()
+}
+
+func privateFresh() error { return errors.New("private") }
+func otherFresh() error   { return errors.New("private") }
+
+func TestNativePrivateSentinel(t *testing.T) {
+	for i := range 6 {
+		cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.panicPrivate": "privateFresh"}}
+		if i%2 == 1 {
+			cfg.Replace = map[string]string{"modeltest.privateFresh": "panicPrivate"}
+		}
+		m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
+			s.Go("actor", func(*schedtest.Actor) {
+				var e error
+				if i%2 == 0 {
+					e = panicPrivate()
+				} else {
+					e = privateFresh()
+				}
+				switch i / 2 {
+				case 1:
+					e = fmt.Errorf("read: %w", e)
+				case 2:
+					e = errors.Join(e, io.EOF)
+				}
+				panic(e)
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		if r, err := m.ReplayNative(t, f); err == nil || r.Reproduced || !strings.Contains(err.Error(), "identity") {
+			t.Errorf("case %d: %+v, %v", i, r, err)
+		}
+	}
+
+	cfg := schedtest.ModelConfig{Replace: map[string]string{"modeltest.otherFresh": "privateFresh"}}
+	m, err := cfg.Compile(func(s *schedtest.Scenario) {
+		s.Go("actor", func(*schedtest.Actor) { panic(otherFresh()) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, f := m.Explore(schedtest.Options{})
+	if r, err := m.ReplayNative(t, f); err != nil || !r.Reproduced {
+		t.Errorf("both fresh: %+v, %v", r, err)
 	}
 }

@@ -1,10 +1,12 @@
 package schedtest
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"go/types"
 	"maps"
+	"os"
 	"reflect"
 	"runtime"
 	"slices"
@@ -187,7 +189,7 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 				var err error
 				// p.value can be the diagnostic wrapper from sound.
 				actual, _ := p.payload.(error)
-				result.Reproduced, err = want.matches(actual)
+				result.Reproduced, err = want.matches(actual, len(replacements) != 0)
 				if err != nil {
 					return result, err
 				}
@@ -286,11 +288,29 @@ type errorPayload struct {
 	word  int64
 }
 
-func (e errorPayload) matches(actual error) (match bool, err error) {
+func (e errorPayload) sentinel(x int64) error {
+	switch x {
+	case canceled:
+		return context.Canceled
+	case deadlineExceeded:
+		return context.DeadlineExceeded
+	case osDeadlineExceeded:
+		return os.ErrDeadlineExceeded
+	}
+	for g, id := range e.image.sentinels {
+		if id == x {
+			return hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]
+		}
+	}
+	return nil
+}
+
+func (e errorPayload) matches(actual error, replaced bool) (match bool, err error) {
 	defer catchPanic(&err)
 	v := Executor{image: e.image}
 	native := make(map[int64]error)
 	matched := make(map[error]bool)
+	var fresh bool
 	var equal func(int64, error) bool
 	equal = func(x int64, got error) bool {
 		if x == 0 || got == nil {
@@ -306,6 +326,27 @@ func (e errorPayload) matches(actual error) (match bool, err error) {
 		}
 		if v.builtinErrorType(x) != reflect.TypeOf(got) {
 			return false
+		}
+		// errors.New("EOF") has the same type and text as io.EOF.
+		// Check identity on either side, also inside wrappers and joins.
+		if kindOf(x) == wordSentinel {
+			want := e.sentinel(x)
+			if want == nil {
+				err = fmt.Errorf("schedtest: native projection cannot compare a package error without its native identity")
+				return false
+			}
+			return got == want //nolint:errorlint // Only the sentinel itself matches.
+		}
+		if reflect.TypeOf(got) == plainErrorType {
+			fresh = true
+			if got == context.Canceled { //nolint:errorlint // Check identity, not wrapping.
+				return false
+			}
+			for _, known := range hostSentinels {
+				if got == known { //nolint:errorlint // Check identity, not wrapping.
+					return false
+				}
+			}
 		}
 		// Every remaining node is a built-in error pointer. Unwrap
 		// exposes sharing even when all messages and types agree.
@@ -334,6 +375,20 @@ func (e errorPayload) matches(actual error) (match bool, err error) {
 		return reflect.TypeOf(got) != wrappedErrorType || equal(v.Load(errorTag-x+2), errors.Unwrap(got))
 	}
 	match = equal(e.word, actual)
+	if match && fresh && replaced {
+		// Native code can read a private sentinel the replacement never
+		// saw. Reflection cannot distinguish it from a fresh error.
+		// Analyze the original setup (the first function visited) once.
+		a, issue := analyze(v.functions[0], ModelConfig{})
+		if issue != nil {
+			return false, fmt.Errorf("schedtest: native projection cannot establish error identity: %w", issue)
+		}
+		for g := range a.fixedErrors {
+			if e.sentinel(v.sentinel(g)) == nil {
+				return false, fmt.Errorf("schedtest: native projection cannot verify error identity because Go can read %s at %s", g, g.Pkg.Prog.Fset.Position(g.Pos()))
+			}
+		}
+	}
 	return match, err
 }
 
