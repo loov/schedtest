@@ -530,3 +530,26 @@ func TestOldHistoryScope(t *testing.T) {
 		})
 	}
 }
+
+func TestCapturedTestingAlias(t *testing.T) {
+	type test = testing.T
+	type ptr = *test
+	var tt ptr = t
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		tt.Helper()
+		s.Go("check", func(*schedtest.Actor) {
+			if tt == nil {
+				panic("missing test")
+			}
+			tt.Helper()
+		})
+	}, schedtest.Options{})
+	type otherPtr = *int
+	var other otherPtr
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("bad capture", func(*schedtest.Actor) { _ = other })
+	})
+	if err == nil || !strings.Contains(err.Error(), "captured variable") {
+		t.Errorf("want a capture error, got %v", err)
+	}
+}

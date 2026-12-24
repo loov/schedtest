@@ -12,8 +12,8 @@ import (
 // testHandle recognizes a testing.T handle even when captured through a
 // pointer.
 func testHandle(t types.Type) bool {
-	if ptr, ok := t.(*types.Pointer); ok {
-		if inner, ok := ptr.Elem().(*types.Pointer); ok {
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		if inner, ok := types.Unalias(ptr.Elem()).(*types.Pointer); ok {
 			ptr = inner
 		}
 		return special(ptr.Elem()) == "testing.T"
@@ -24,9 +24,9 @@ func testHandle(t types.Type) bool {
 // handle stands in for a captured *testing.T so replay can record a failure
 // without calling the host test.
 func (v *Executor) handle(t types.Type) int64 {
-	elem := t.(*types.Pointer).Elem()
+	elem := types.Unalias(t).(*types.Pointer).Elem()
 	addr := v.allocate(1, elem)
-	if _, ok := elem.(*types.Pointer); ok {
+	if _, ok := types.Unalias(elem).(*types.Pointer); ok {
 		v.Store(addr, v.handle(elem))
 	}
 	return addr
