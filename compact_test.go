@@ -313,3 +313,35 @@ func TestCompactPlanPanic(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCompactPanicAgreement(t *testing.T) {
+	type text string
+	for _, opt := range []Options{{Compact: true}, {Compact: true, Audit: true}, {Compact: true, Verify: true}} {
+		for _, payload := range []any{"different", text("same"), []int{1}} {
+			m := tableMachine()
+			m.Mutation.Apply = func(*tableState, Choice) { panic(payload) }
+			m.Resume = func(tableState, Choice) tableState { panic("same") }
+			_, err := m.Explore(opt)
+			planBug(t, err)
+		}
+	}
+	// The same payload at a different step doesn't validate the plan.
+	m := tableMachine()
+	apply := m.Mutation.Apply
+	m.Mutation.Apply = func(s *tableState, c Choice) {
+		if s.Done[0] {
+			panic("same")
+		}
+		apply(s, c)
+	}
+	m.Resume = func(tableState, Choice) tableState { panic("same") }
+	_, err := m.Explore(Options{Compact: true})
+	planBug(t, err)
+
+	m.Mutation.Apply = func(*tableState, Choice) { panic([]int{1}) }
+	m.Resume = func(tableState, Choice) tableState { panic([]int{1}) }
+	_, err = m.Explore(Options{Compact: true})
+	if !has[*Failure](err) || !has[*panicFailure](err) {
+		t.Fatal(err)
+	}
+}

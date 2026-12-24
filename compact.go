@@ -160,11 +160,13 @@ func (x *traversal[S]) compact() (err error) {
 	// Only a panic that also occurs without the journal has a
 	// replayable path. Trace panics belong to the caller.
 	defer func() {
-		if _, ok := err.(*panicFailure); !ok || x.callback == traceCallback { //nolint:errorlint // Only a panic caught here can be a journal bug.
+		p, ok := err.(*panicFailure) //nolint:errorlint // Only a panic caught here can be a journal bug.
+		if !ok || x.callback == traceCallback {
 			return
 		}
 		r := x.machine.newReplay(x.opts)
-		if failure := r.run(x.path); has[*panicFailure](failure) {
+		failure := r.run(x.path)
+		if q, ok := find[*panicFailure](failure); ok && slices.Equal(x.path, r.path) && reflect.DeepEqual(p.payload, q.payload) {
 			err, x.path = failure, r.path
 		} else {
 			err = x.planBug("%v", err)
