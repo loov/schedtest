@@ -256,7 +256,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 			if generic {
 				name, short = name+"[...]", short+"[...]"
 			}
-			panic(runtimeError(fmt.Sprintf("value method %s.%s called using nil *%s pointer", name, constant.StringVal(args[2].(*ssa.Const).Value), short)))
+			panic(plainPanic(fmt.Sprintf("value method %s.%s called using nil *%s pointer", name, constant.StringVal(args[2].(*ssa.Const).Value), short)))
 		}
 		return p
 	}

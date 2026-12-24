@@ -226,7 +226,7 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	addr := v.eval(m)
 	if addr == 0 {
 		if val != nil {
-			panic(runtimeError("assignment to entry in nil map"))
+			panic(plainPanic("assignment to entry in nil map"))
 		}
 		v.checkNilKey(key.Type(), v.eval(key))
 		return

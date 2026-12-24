@@ -65,12 +65,15 @@ type analysis struct {
 	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held. initialize sets it for a directive that locks
 	// typeInvariants maps a type with //schedtest:invariant directives to
 	// the method that checks them.
-	typeInvariants map[types.Type]*ssa.Function
-	lockOrder      lockOrder // declared with //schedtest:lockorder
-	assertionPanic int64     // dispatch table of *runtime.TypeAssertionError
-	panicNil       int64     // dispatch table of *runtime.PanicNilError
-	runtimeError   int64     // dispatch table of libmodel.RuntimeError when recovers
-	panicString    int64     // dispatch table of string when recovers
+	typeInvariants  map[types.Type]*ssa.Function
+	lockOrder       lockOrder // declared with //schedtest:lockorder
+	assertionPanic  int64     // dispatch table of *runtime.TypeAssertionError
+	panicNil        int64     // dispatch table of *runtime.PanicNilError
+	boundsError     int64
+	plainError      int64
+	unhashableError int64
+	runtimeError    int64 // dispatch table of libmodel.RuntimeError when recovers
+	panicString     int64 // dispatch table of string when recovers
 }
 
 // A configuration key names the setup package by name and other
@@ -562,6 +565,9 @@ func (a *analysis) recoverTables(prog *ssa.Program) {
 	model := prog.ImportedPackage(libModelPath)
 	model.Build()
 	a.assertionPanic = a.table(model.Func("TypeAssertionError").Signature.Params().At(0).Type())
+	a.boundsError = a.table(model.Type("BoundsError").Type())
+	a.plainError = a.table(model.Type("PlainError").Type())
+	a.unhashableError = a.table(model.Type("UnhashableError").Type())
 	a.runtimeError = a.table(model.Type("RuntimeError").Type())
 	a.panicString = a.table(types.Typ[types.String])
 	for _, fn := range a.functions {

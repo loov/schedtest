@@ -386,8 +386,11 @@ and `sync.Once.Do`, `OnceFunc`, `OnceValue` and `OnceValues` treat a
 panicking callback as Go does. A deferred function can also recover a
 runtime error, such as a nil dereference, an index out of range, a
 failed type assertion or a write to a nil map. The recovered value is a
-`runtime.Error` with Go's text. For `panic(nil)` it has the concrete type
-`*runtime.PanicNilError`. A misused library call, such as a negative
+`runtime.Error` with Go's text. Each failed type assertion yields a
+fresh `*runtime.TypeAssertionError`. Bounds errors, arithmetic errors
+and channel errors have distinct types. For `panic(nil)` the recovered
+value has type `*runtime.PanicNilError`. Both runners reject the legacy
+`GODEBUG=panicnil=1` setting. A misused library call, such as a negative
 `sync.WaitGroup` counter or a zero ticker interval, panics with a string
 as in Go. Errors that are fatal in Go, such as unlocking an unlocked
 mutex, end the path and cannot be recovered. Arbitrary external calls are outside this subset. Use the

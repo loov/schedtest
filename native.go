@@ -436,7 +436,7 @@ func nativePayload(value any, text string) any {
 		if t.Kind() == reflect.Pointer {
 			t = t.Elem()
 		}
-		if t.PkgPath() == "runtime" {
+		if t.PkgPath() == "runtime" || t.PkgPath() == "internal/runtime/maps" {
 			return runtimeError(text)
 		}
 	}
@@ -594,9 +594,12 @@ func (v *Executor) projectPanic(x int64) {
 		}
 	case wordBox:
 		box := v.values[-stackBase-x]
-		if box[0] == v.runtimeError {
+		switch box[0] {
+		case v.boundsError, v.unhashableError:
+			*v.projectedPanic = runtimeError(v.text[v.values[box[1]][0]])
+		case v.runtimeError, v.plainError:
 			*v.projectedPanic = runtimeError(v.text[box[1]])
-		} else {
+		default:
 			*v.projectedPanic = v.panicPayload(v.dynamicType(x), box[1])
 		}
 	default:

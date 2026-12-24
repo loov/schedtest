@@ -3,6 +3,7 @@ package modeltest
 import (
 	"errors"
 	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -52,6 +53,41 @@ func TestReplayAssertionPanic(t *testing.T) {
 	if err != nil || !r.Reproduced {
 		t.Fatal(failure, r.Native, err)
 	}
+}
+
+func TestRuntimePanicTypes(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("recover", func(a *schedtest.Actor) {
+			i := 1
+			bounds := catchPanic(func() { _ = []int{}[i] })
+			sliced := catchPanic(func() { _ = []int{}[:i] })
+			divide := catchPanic(func() { _ = 1 / (i - 1) })
+			negative := -i
+			short := catchPanic(func() { _ = []int{}[negative] })
+			long := catchPanic(func() { _ = []int{1}[negative] })
+			if short == long || short.(error).Error() != long.(error).Error() || bounds != catchPanic(func() { _ = []int{}[i] }) {
+				panic("lost bounds values")
+			}
+			var m map[any]int
+			badKey := catchPanic(func() { _ = m[[]int{}] })
+			closed := catchPanic(func() { close((chan int)(nil)) })
+			a.Step("caught")
+			var holder atomic.Value
+			holder.Store(bounds)
+			holder.Store(sliced)
+			for _, x := range []any{divide, closed, badKey} {
+				if catchPanic(func() { holder.Store(x) }) == nil {
+					panic("accepted another runtime type")
+				}
+			}
+			var plain atomic.Value
+			plain.Store(closed)
+			plain.Store(catchPanic(func() { m[1] = 0 }))
+			if catchPanic(func() { plain.Store(divide) }) == nil || catchPanic(func() { plain.Store(badKey) }) == nil {
+				panic("mixed panic types")
+			}
+		})
+	}, schedtest.Options{})
 }
 
 func TestZeroAssertionPanic(t *testing.T) {

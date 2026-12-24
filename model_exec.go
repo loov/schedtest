@@ -510,7 +510,12 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
 			value := v.str(msg)
-			if e, ok := e.(assertionPanic); ok {
+			switch e := e.(type) {
+			case *boundsPanic:
+				value = v.pack(value, e.index.x, e.limit, boolWord(e.index.unsigned), e.code)
+			case unhashablePanic:
+				value = v.pack(value, e.table)
+			case assertionPanic:
 				// A second failed assertion has its own pointer even if the
 				// message is identical. Allocation can hit the heap limit.
 				defer v.recoverFailure(nil)
@@ -1063,6 +1068,8 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 			box := v.values[-stackBase-w]
 			return v.formatWord(box[1], v.tables[box[0]-1].typ)
 		}
+	case isSpecial(t, libModelPath, "BoundsError") || isSpecial(t, libModelPath, "UnhashableError"):
+		return v.text[v.values[w][0]], true
 	case assertionPointer(t) && w != 0 && v.Load(w) != 0:
 		return v.text[v.assertionText(w)], true
 	case panicNilPointer(t):
@@ -1317,18 +1324,15 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		if isText(i.X.Type()) {
 			text := v.text[v.eval(i.X)]
 			low, high := v.bound(i.Low, 0), v.bound(i.High, int64(len(text)))
-			if err := sliceError(low, high, indexBound{}, int64(len(text)), "length", false); err != "" {
+			if err := sliceError(low, high, indexBound{}, int64(len(text)), false, false); err != nil {
 				panic(err)
 			}
 			return v.str(text[low.x:high.x])
 		}
 		a, n, c, size := v.slice(i.X)
-		what := "capacity"
-		if _, array := i.X.Type().Underlying().(*types.Pointer); array {
-			what = "length"
-		}
+		_, array := i.X.Type().Underlying().(*types.Pointer)
 		lowBound, high, most := v.bound(i.Low, 0), v.bound(i.High, n), v.bound(i.Max, c)
-		if err := sliceError(lowBound, high, most, c, what, i.Max != nil); err != "" {
+		if err := sliceError(lowBound, high, most, c, !array, i.Max != nil); err != nil {
 			panic(err)
 		}
 		if a == 0 {

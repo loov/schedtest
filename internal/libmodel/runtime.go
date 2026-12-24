@@ -21,3 +21,28 @@ func (e RuntimeError) Error() string { return string(e) }
 
 // RuntimeError marks the type as a runtime.Error.
 func (RuntimeError) RuntimeError() {}
+
+// Runtime panics of different types cannot share an atomic.Value.
+type PlainError string
+
+func (e PlainError) Error() string { return string(e) }
+func (PlainError) RuntimeError()   {}
+
+type UnhashableError struct {
+	Text string
+	Type int64
+}
+
+func (e UnhashableError) Error() string { return e.Text }
+func (UnhashableError) RuntimeError()   {}
+
+// A negative index hides the limit in the message, but not in equality.
+type BoundsError struct {
+	Text         string
+	Index, Limit int64
+	Unsigned     bool
+	Code         int64
+}
+
+func (e BoundsError) Error() string { return e.Text }
+func (BoundsError) RuntimeError()   {}

@@ -253,6 +253,9 @@ func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
 		if a[0] == b[0] {
 			t := v.tables[a[0]-1].typ
 			if !types.Comparable(t) {
+				if mode == emptyMapKey {
+					panic(unhashablePanic{mode.prefix() + typeName(t), a[0]})
+				}
 				panic(runtimeError(mode.prefix() + typeName(t)))
 			}
 			if needsGoEquality(t) {

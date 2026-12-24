@@ -97,9 +97,33 @@ func (b indexBound) String() string {
 	return strconv.FormatInt(b.x, 10)
 }
 
+type plainPanic string
+
+type unhashablePanic struct {
+	text  string
+	table int64
+}
+
+type boundsPanic struct {
+	text        string
+	index       indexBound
+	limit, code int64
+}
+
+const (
+	outsideIndex int64 = iota
+	outsideLength
+	outsideCap
+	outsideHigh
+	outsideThreeLength
+	outsideThreeCap
+	outsideThreeMax
+	outsideThreeHigh
+)
+
 // indexError reports index j of the current instruction outside a value of
 // length n.
-func (v *Executor) indexError(j, n int64) runtimeError {
+func (v *Executor) indexError(j, n int64) *boundsPanic {
 	index := indexBound{x: j}
 	f := v.t.top()
 	switch i := f.code[f.pc].(type) {
@@ -109,46 +133,49 @@ func (v *Executor) indexError(j, n int64) runtimeError {
 		index.unsigned = hasInfo(i.Index.Type(), types.IsUnsigned)
 	}
 	if index.negative() {
-		return runtimeError(fmt.Sprintf("runtime error: index out of range [%v]", index))
+		return &boundsPanic{fmt.Sprintf("runtime error: index out of range [%v]", index), index, n, outsideIndex}
 	}
-	return runtimeError(fmt.Sprintf("runtime error: index out of range [%v] with length %d", index, n))
+	return &boundsPanic{fmt.Sprintf("runtime error: index out of range [%v] with length %d", index, n), index, n, outsideIndex}
 }
 
-// sliceError returns the error for x[low:high] or, when three is set,
-// x[low:high:most], or "" when the bounds fit. limit is the capacity of a
-// slice or the length of an array or a string, and what names it.
-func sliceError(low, high, most indexBound, limit int64, what string, three bool) runtimeError {
-	format := func(f string, args ...any) runtimeError {
-		return runtimeError("runtime error: slice bounds out of range " + fmt.Sprintf(f, args...))
+// sliceError checks the bounds from right to left, as Go does.
+func sliceError(low, high, most indexBound, limit int64, capacity, three bool) *boundsPanic {
+	format := func(x indexBound, y, code int64, f string, args ...any) *boundsPanic {
+		return &boundsPanic{"runtime error: slice bounds out of range " + fmt.Sprintf(f, args...), x, y, code}
+	}
+	what, code := "length", outsideLength
+	if capacity {
+		what, code = "capacity", outsideCap
 	}
 	if three {
+		code += outsideThreeLength - outsideLength
 		switch {
 		case most.negative():
-			return format("[::%v]", most)
+			return format(most, limit, code, "[::%v]", most)
 		case most.above(limit):
-			return format("[::%v] with %s %d", most, what, limit)
+			return format(most, limit, code, "[::%v] with %s %d", most, what, limit)
 		case high.negative():
-			return format("[:%v:]", high)
+			return format(high, most.x, outsideThreeMax, "[:%v:]", high)
 		case high.above(most.x):
-			return format("[:%v:%v]", high, most)
+			return format(high, most.x, outsideThreeMax, "[:%v:%v]", high, most)
 		case low.negative():
-			return format("[%v::]", low)
+			return format(low, high.x, outsideThreeHigh, "[%v::]", low)
 		case low.above(high.x):
-			return format("[%v:%v:]", low, high)
+			return format(low, high.x, outsideThreeHigh, "[%v:%v:]", low, high)
 		}
-		return ""
+		return nil
 	}
 	switch {
 	case high.negative():
-		return format("[:%v]", high)
+		return format(high, limit, code, "[:%v]", high)
 	case high.above(limit):
-		return format("[:%v] with %s %d", high, what, limit)
+		return format(high, limit, code, "[:%v] with %s %d", high, what, limit)
 	case low.negative():
-		return format("[%v:]", low)
+		return format(low, high.x, outsideHigh, "[%v:]", low)
 	case low.above(high.x):
-		return format("[%v:%v]", low, high)
+		return format(low, high.x, outsideHigh, "[%v:%v]", low, high)
 	}
-	return ""
+	return nil
 }
 
 // typeName returns the name the runtime prints for t. It has only the last
@@ -329,6 +356,17 @@ func (v *Executor) dynamicTypeName(x int64) string {
 		fallthrough
 	case wordError:
 		return v.builtinErrorType(x).String()
+	case wordBox:
+		switch v.values[-stackBase-x][0] {
+		case v.runtimeError:
+			return "runtime.errorString"
+		case v.plainError:
+			return "runtime.plainError"
+		case v.boundsError:
+			return "runtime.boundsError"
+		case v.unhashableError:
+			return "maps.unhashableTypeError"
+		}
 	case wordContext:
 		return contextNames[v.contextKind(x)]
 	}
@@ -398,6 +436,12 @@ func (v *Executor) assertionError(from types.Type, x int64, to types.Type) asser
 // function recover, and the dispatch table for the recovered value.
 func (a *analysis) recoverable(e any) (msg string, table int64, ok bool) {
 	switch e := e.(type) {
+	case *boundsPanic:
+		return e.text, a.boundsError, true
+	case unhashablePanic:
+		return e.text, a.unhashableError, true
+	case plainPanic:
+		return string(e), a.plainError, true
 	case assertionPanic:
 		return e.text, a.assertionPanic, true
 	case runtimeError:

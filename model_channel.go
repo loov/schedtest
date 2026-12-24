@@ -15,7 +15,7 @@ import (
 // merging unless the state key normalized them.
 func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 	if capacity < 0 {
-		panic(runtimeError("makechan: size out of range"))
+		panic(plainPanic("makechan: size out of range"))
 	}
 	if capacity > maxWords-3 {
 		panic(limitation("channel capacity exceeds model allocation limit"))
@@ -29,10 +29,10 @@ func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 // channel.
 func (v *Executor) closeChannel(addr int64) {
 	if addr == 0 {
-		panic(runtimeError("close of nil channel"))
+		panic(plainPanic("close of nil channel"))
 	}
 	if v.Load(addr+1) != 0 {
-		panic(runtimeError("close of closed channel"))
+		panic(plainPanic("close of closed channel"))
 	}
 	v.act()
 	v.Store(addr+1, 1)
@@ -223,7 +223,7 @@ func (v *Executor) communicate() bool {
 		n := v.Load(a + 2)
 		if c.send {
 			if v.Load(a+1) != 0 {
-				panic(runtimeError("send on closed channel"))
+				panic(plainPanic("send on closed channel"))
 			}
 			v.Store(a+3+n, c.value)
 			v.Store(a+2, n+1)

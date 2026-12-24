@@ -326,7 +326,7 @@ func TestLanePanics(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, m := range regexp.MustCompile(`(?:runtimeError|libraryPanic)\((?:fmt\.Sprintf\()?"([^"]+)"`).FindAllSubmatch(data, -1) {
+		for _, m := range regexp.MustCompile(`(?:runtimeError|plainPanic|libraryPanic)\((?:fmt\.Sprintf\()?"([^"]+)"`).FindAllSubmatch(data, -1) {
 			texts++
 			if !slices.ContainsFunc(sortedNames(panicking), func(text string) bool { return len(panicking[text]) > 0 && strings.Contains(string(m[1]), text) }) {
 				t.Errorf("%s: no program for the panic %q", file, m[1])
