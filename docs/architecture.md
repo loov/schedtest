@@ -259,9 +259,11 @@ SCHEDTEST_GO_TEST=/path/to/go/test go test -count=1 -v -run '^TestGoCorpus$' ./i
 ```
 
 The scan looks for standalone `// run` programs with a nonempty main and
-no imports, goroutines, init functions or output. Both runs use the
-active toolchain. The scan reports rejected programs and model limits
-as skips. The regular set requires every program to run.
+no imports, goroutines, init functions or output. The two runs use
+separate binaries built with the active toolchain. The interpreter uses
+`FreshGlobals` and larger heap, call and instruction limits for Go's
+stack and garbage collector tests. The scan reports rejected programs
+and model limits as skips. The regular set requires every program to run.
 
 `BenchmarkTransfer` in `internal/modeltest` measures repeated searches on
 a compiled machine.

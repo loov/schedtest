@@ -141,9 +141,12 @@ func (v *Executor) splitText(s, sep string, n int) int64 {
 	return v.texts(parts, max(len(parts), capacity))
 }
 
-// texts stores strings in a new []string. The callers stop past maxWords
-// strings, which allocate refuses.
+// texts stores strings in a new []string. Callers stop after maxWords+1
+// parts even if the configured heap could fit more.
 func (v *Executor) texts(parts []string, capacity int) int64 {
+	if capacity > maxWords {
+		panic(limitation("model allocation limit exceeded"))
+	}
 	base := v.allocate(int64(capacity), types.Typ[types.String])
 	for i, s := range parts {
 		v.Store(base+int64(i), v.str(s))

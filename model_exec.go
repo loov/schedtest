@@ -86,8 +86,8 @@ func (f *frame) site() string {
 
 // push puts captured values and arguments in consecutive registers.
 func (v *Executor) push(f *function, captures, args []int64) {
-	if len(v.t.frames) > maxCallDepth {
-		panic(limitation(fmt.Sprintf("call depth exceeds %d frames", maxCallDepth)))
+	if len(v.t.frames) > v.depthLimit {
+		panic(limitation(fmt.Sprintf("call depth exceeds %d frames", v.depthLimit)))
 	}
 	if len(captures)+len(args) != len(f.fn.Params)+len(f.fn.FreeVars) {
 		panic(limitation("internal error: invalid argument count for " + f.fn.String()))
@@ -566,14 +566,15 @@ func (v *Executor) run() {
 func (v *Executor) runFrames(start int) (unwound bool, steps int) {
 	defer v.recoverFailure(&unwound)
 	v.compiledPrefix = 0
+	limit := v.stepLimit
 frames:
 	for steps = start; len(v.t.frames) > 0; steps++ {
 		f := v.t.top()
 		if f.unwind != 0 {
 			// Propagating the last panic requires no more actor code.
 			// Invoking another deferred call does.
-			if len(f.defers) > 0 && steps >= instructionLimit {
-				panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit)))
+			if len(f.defers) > 0 && steps >= limit {
+				panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", limit)))
 			}
 			if v.unwind(f) {
 				return
@@ -585,21 +586,21 @@ frames:
 			// outer loop, which reloads the top frame.
 			fast := f.fast
 		dispatch:
-			for ; steps < instructionLimit; steps++ {
+			for ; steps < limit; steps++ {
 				op := fast[f.pc]
 				switch op.kind {
 				case nativeRegion:
 					// Regions check the budget at back edges. Reserve
 					// enough for a final forward path, then interpret
 					// one instruction at a time near the limit.
-					budget := instructionLimit - steps - len(fast) + 1
+					budget := limit - steps - len(fast) + 1
 					if budget <= 0 {
 						break dispatch
 					}
 					steps += f.region(v, &f.pc, f.regs, f.literals, budget) - 1
 					continue
 				case nativeBlock:
-					if int(op.x) > instructionLimit-steps {
+					if int(op.x) > limit-steps {
 						// An early instruction may panic within budget.
 						break dispatch
 					}
@@ -626,7 +627,7 @@ frames:
 					f.pc++
 					// A bound block can replace the load that lowering
 					// fused with this address.
-					if op.kind == fieldLoad && fast[f.pc].kind == loadWord && steps+1 < instructionLimit {
+					if op.kind == fieldLoad && fast[f.pc].kind == loadWord && steps+1 < limit {
 						f.regs[fast[f.pc].dst] = v.Load(addr)
 						f.pc++
 						steps++
@@ -699,14 +700,14 @@ frames:
 					continue
 				}
 				f.pc++
-				if op.branch && steps+1 < instructionLimit {
+				if op.branch && steps+1 < limit {
 					f.pc = f.target(fast[f.pc].successor(f.regs[op.dst]))
 					steps++
 				}
 			}
 		}
-		if steps >= instructionLimit {
-			panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", instructionLimit)))
+		if steps >= limit {
+			panic(limitation(fmt.Sprintf("no scheduling point within %d instructions", limit)))
 		}
 		if v.stepSSA(f) {
 			return false, steps

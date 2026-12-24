@@ -9,7 +9,13 @@ import (
 )
 
 func TestProgram(t *testing.T) {
-	m, err := (schedtest.ModelConfig{Interpret: true, FreshGlobals: true}).Compile(func(s *schedtest.Scenario) {
+	// Go's stack and garbage collector tests run large loops without
+	// scheduling points. Keep finite bounds even for those programs.
+	cfg := schedtest.ModelConfig{
+		Interpret: true, FreshGlobals: true,
+		MaxCallDepth: 1 << 14, MaxInstructions: 1 << 26, MaxHeapWords: 1 << 27,
+	}
+	m, err := cfg.Compile(func(s *schedtest.Scenario) {
 		s.Go("main", func(a *schedtest.Actor) { main() })
 	})
 	if err != nil {

@@ -18,6 +18,9 @@ import (
 // analysis records the functions, globals and call targets reachable from a
 // scenario.
 type analysis struct {
+	depthLimit, stepLimit int
+	heapLimit             int64
+
 	root         *types.Package
 	overlay      map[string][]string
 	pools        map[*ssa.Global]*ssa.Function
@@ -95,6 +98,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 		}
 	}
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
+	if cfg.MaxCallDepth < 0 || cfg.MaxInstructions < 0 || cfg.MaxHeapWords < 0 || cfg.MaxHeapWords > 1<<27 {
+		return analysis{}, fmt.Errorf("model: limits must be nonnegative and MaxHeapWords cannot exceed %d", 1<<27)
+	}
+	a.depthLimit = cmp.Or(cfg.MaxCallDepth, maxCallDepth)
+	a.stepLimit = cmp.Or(cfg.MaxInstructions, instructionLimit)
+	a.heapLimit = cmp.Or(cfg.MaxHeapWords, int64(maxWords))
 	a.root = root.Pkg.Pkg
 	var fresh map[*ssa.Global]bool
 	if cfg.FreshGlobals {

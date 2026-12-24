@@ -328,7 +328,11 @@ const maxWords = 1 << 20
 
 // alloc reserves consecutive words and returns the first address.
 func (s *image) alloc(size int64) int64 {
-	if size < 0 || size > maxWords-(s.size-s.uncounted) {
+	limit := int64(maxWords)
+	if s.program != nil && s.heapLimit != 0 {
+		limit = s.heapLimit
+	}
+	if size < 0 || size > limit-(s.size-s.uncounted) {
 		panic(limitation("model allocation limit exceeded"))
 	}
 	base := s.size

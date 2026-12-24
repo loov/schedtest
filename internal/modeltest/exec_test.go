@@ -561,6 +561,36 @@ func TestZeroSizeSlice(t *testing.T) {
 	}, schedtest.Options{})
 }
 
+func TestModelBudgets(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("recursive", func(*schedtest.Actor) {
+			n := depth(256)
+			if n != 256 {
+				panic("truncated recursion")
+			}
+			for range 8 {
+				_ = make([]int, n)
+			}
+		})
+	}
+	for _, cfg := range []schedtest.ModelConfig{
+		{MaxCallDepth: 512}, {MaxCallDepth: 512, MaxInstructions: 100}, {MaxCallDepth: 512, MaxHeapWords: 100},
+	} {
+		m, err := cfg.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if cfg.MaxInstructions == 0 && cfg.MaxHeapWords == 0 {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if !errors.As(err, new(schedtest.Limitation)) {
+			t.Fatalf("%+v: %v", cfg, err)
+		}
+	}
+}
+
 func checkArrayAlias[T any](a *[2]T, actor *schedtest.Actor) {
 	s := a[:]
 	tail := a[1:]

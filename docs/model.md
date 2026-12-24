@@ -342,8 +342,11 @@ execute.
 - Four concurrent timer callbacks, a heap of 1,048,576 words and the
   same limit per actor stack. A string can hold 64 MiB, and so can the
   operands of one `fmt` call together. An actor can run 1,048,576
-  instructions between scheduling points and nest 128 calls. Exceeding a
-  limit fails the search with a `model:` error.
+  instructions between scheduling points and nest 128 calls by default.
+  `ModelConfig.MaxHeapWords`, `MaxInstructions` and `MaxCallDepth` change
+  the heap, instruction and call limits. The stack limit stays fixed.
+  Raising the heap limit can be expensive in modes that copy the entire
+  heap. Exceeding a limit fails the search with a `model:` error.
 
 A path that reaches an operation the interpreter cannot execute, exceeds
 one of these limits or hits an internal model error returns a

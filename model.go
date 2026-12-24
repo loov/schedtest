@@ -46,6 +46,14 @@ type ModelConfig struct {
 	// SharedMemory schedules ordinary loads and stores through pointers
 	// into the modeled heap. Stack accesses stay local to the actor.
 	SharedMemory bool
+	// MaxCallDepth bounds nested calls per actor. Zero selects 128.
+	MaxCallDepth int
+	// MaxInstructions bounds instructions between scheduling points.
+	// Zero selects 1,048,576.
+	MaxInstructions int
+	// MaxHeapWords bounds the model heap in words, up to 134,217,728.
+	// Zero selects 1,048,576. The per-value and stack limits are unchanged.
+	MaxHeapWords int64
 	// FreshGlobals runs the scenario package's variable initializers and
 	// init functions in new model storage before setup. It ignores changes
 	// made by the caller. Imported packages keep their usual global rules.
