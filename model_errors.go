@@ -203,20 +203,11 @@ func (v *Executor) errorMethod(x int64, name string) int64 {
 	panic(limitation("unsupported method " + name + " of a built-in error"))
 }
 
-// errorIs searches the wrapped error tree for the target identity. A custom
-// error matches only itself, since customError sends a tree with an Is, As
-// or Unwrap method elsewhere.
-func (v *Executor) errorIs(err, target int64) bool {
-	if err == 0 || target == 0 {
-		return err == target
-	}
-	return v.walkErrors(err, func(x int64) bool { return v.sameError(x, target) })
-}
-
 // walkErrors visits a built-in error graph in preorder. Join can point to
 // the same subtree more than once. Only these side-effect-free searches
-// can skip a repeated subtree. User methods run in the Go copy instead.
-func (v *Executor) walkErrors(root int64, match func(int64) bool) bool {
+// can skip a repeated subtree. Stop at the first user method that needs
+// the Go copy. A match can leave even a cycle in a later child unseen.
+func (v *Executor) walkErrors(root int64, match func(int64) bool) (found, custom bool) {
 	seen := make(map[int64]bool)
 	var walk func(int64) bool
 	walk = func(err int64) bool {
@@ -224,6 +215,10 @@ func (v *Executor) walkErrors(root int64, match func(int64) bool) bool {
 			return false
 		}
 		if match(err) {
+			return true
+		}
+		if v.customError(err) {
+			custom = true
 			return true
 		}
 		if kindOf(err) != wordError {
@@ -246,7 +241,8 @@ func (v *Executor) walkErrors(root int64, match func(int64) bool) bool {
 		seen[err] = true
 		return false
 	}
-	return walk(root)
+	found = walk(root)
+	return found, custom
 }
 
 // sameError reports whether errors.Is stops at err: when it equals a
@@ -344,25 +340,18 @@ func (v *Executor) assignError(err, dst int64, t types.Type) bool {
 	return true
 }
 
-// customError reports whether err or an error it wraps has its own Is,
-// As or Unwrap method, which errors.Is, As and Unwrap must call. A
-// syscall.Errno counts as a built-in error.
+// customError reports whether err itself may need a call to a user method.
 func (v *Executor) customError(err int64) bool {
-	return v.walkErrors(err, func(err int64) bool {
-		if kindOf(err) != wordBox {
-			return false
-		}
-		if v.isErrno(err) {
-			return false
-		}
-		methods := types.NewMethodSet(v.dynamicType(err))
-		for _, name := range []string{"Is", "As", "Unwrap"} {
-			if methods.Lookup(nil, name) != nil {
-				return true
-			}
-		}
+	if kindOf(err) != wordBox || v.isErrno(err) {
 		return false
-	})
+	}
+	methods := types.NewMethodSet(v.dynamicType(err))
+	for _, name := range []string{"Is", "As", "Unwrap"} {
+		if methods.Lookup(nil, name) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 // errorChildren returns the errors that a built-in error wraps as a
@@ -382,10 +371,4 @@ func (v *Executor) errorChildren(err int64) int64 {
 	}
 	// A custom Is or As can change the next child through Unwrap.
 	return v.pack(v.pack(a+2, n, n), 1)
-}
-
-// as assigns err or the first error in its tree whose dynamic type is
-// assignable to t.
-func (v *Executor) as(err, dst int64, t types.Type) bool {
-	return v.walkErrors(err, func(x int64) bool { return v.assignError(x, dst, t) })
 }

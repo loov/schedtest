@@ -74,3 +74,23 @@ func TestJoinShared(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestJoinStopsAtMatch(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("match", func(*schedtest.Actor) {
+			j := errors.Join(errors.New("placeholder"))
+			j.(interface{ Unwrap() []error }).Unwrap()[0] = j
+			var root interface{ Unwrap() []error }
+			if !errors.Is(j, j) || errors.Is(j, nil) || !errors.As(j, &root) || any(root) != j {
+				panic("missed root")
+			}
+			first := &plainError{2}
+			for _, err := range []error{errors.Join(first, j), errors.Join(&wrappedError{first}, j)} {
+				var found *plainError
+				if !errors.Is(err, first) || !errors.As(err, &found) || found != first {
+					panic("missed first child")
+				}
+			}
+		})
+	})
+}

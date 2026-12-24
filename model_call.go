@@ -824,11 +824,15 @@ func (v *Executor) runCopy(name string, args ...int64) {
 }
 
 func (v *Executor) isError(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
-	if v.customError(a[0]) {
+	if a[0] == 0 || a[1] == 0 {
+		return boolWord(a[0] == a[1]), finished
+	}
+	found, custom := v.walkErrors(a[0], func(x int64) bool { return v.sameError(x, a[1]) })
+	if custom {
 		v.runCopy("errors.Is", a[0], a[1])
 		return 0, entered
 	}
-	return boolWord(v.errorIs(a[0], a[1])), finished
+	return boolWord(found), finished
 }
 
 func (v *Executor) asError(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
@@ -836,15 +840,16 @@ func (v *Executor) asError(_ behavior, _ *ssa.CallCommon, a words) (int64, outco
 		return 0, finished
 	}
 	dst, t := v.asTarget(a[1])
-	if v.customError(a[0]) {
+	found, custom := v.walkErrors(a[0], func(x int64) bool { return v.assignError(x, dst, t) })
+	if custom {
 		v.runCopy("errors.As", a[0], a[1])
 		return 0, entered
 	}
-	return boolWord(v.as(a[0], dst, t)), finished
+	return boolWord(found), finished
 }
 
 func (v *Executor) unwrapError(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
-	if kindOf(a[0]) == wordBox && v.customError(a[0]) {
+	if v.customError(a[0]) {
 		v.runCopy("errors.Unwrap", a[0])
 		return 0, entered
 	}
