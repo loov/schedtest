@@ -57,6 +57,7 @@ func (s *image) expire() {
 		if s.tracking != nil {
 			s.tracking.Unknown = true
 		}
+		s.log.start(len(s.actors) - callbackSlots + index)
 		v := Executor{image: s, t: &slots[index]}
 		v.t.gate = "timer"
 		v.t.variants = 1

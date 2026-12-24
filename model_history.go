@@ -13,7 +13,7 @@ type history struct {
 	event    *Event
 	writes   map[int64]int
 	old      map[int64]int64 // values before the current step wrote them
-	reads    map[[2]int64]int
+	reads    map[int]map[int64]int
 	last     map[int]int
 	locks    map[int64]int
 	releases map[int64]int // Cond reacquires a mutex without loading it
@@ -66,6 +66,19 @@ func isRunDefers(f frame) bool {
 	return ok
 }
 
+// start links a child to its launch and discards the previous occupant's
+// private history. Writes and releases belong to the resource and survive.
+func (h *history) start(id int) {
+	if h == nil {
+		return
+	}
+	h.last[id] = h.event.Step
+	delete(h.reads, id)
+	delete(h.waits, id)
+	delete(h.woken, id)
+	h.olds = slices.DeleteFunc(h.olds, func(o oldRead) bool { return o.actor == id })
+}
+
 // enter drops the old values of returned calls when the actor of the step
 // pushes t's top frame. Other threads start in its step, but the children
 // that a step starts have no old values yet.
@@ -96,21 +109,23 @@ func (s *image) note(action string, addr int64) {
 	id := e.Choice.Actor
 	switch action {
 	case "read", "write":
-		key := [2]int64{int64(id), addr}
 		last := h.writes[addr]
 		desc := action + " " + s.resource(addr)
 		if action == "read" {
-			h.reads[key] = e.Step
+			if h.reads[id] == nil {
+				h.reads[id] = make(map[int64]int)
+			}
+			h.reads[id][addr] = e.Step
 			if last > 0 {
 				desc += fmt.Sprintf(" from step %d", last)
 			}
 		} else {
-			if read := h.reads[key]; read > 0 && last > read {
+			if read := h.reads[id][addr]; read > 0 && last > read {
 				desc += fmt.Sprintf(" (read at step %d, overwritten at step %d)", read, last)
 				h.after(read)
 				h.after(last)
 			}
-			delete(h.reads, key)
+			delete(h.reads[id], addr)
 		}
 		e.Sync = append(e.Sync, desc)
 		return
@@ -163,7 +178,7 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 	// its dirty pages never reach the cached view's spare buffer.
 	s.writes, s.spareWrites = nil, nil
 	s.log = &history{
-		reads: map[[2]int64]int{}, writes: map[int64]int{}, last: map[int]int{}, locks: map[int64]int{}, releases: map[int64]int{},
+		reads: map[int]map[int64]int{}, writes: map[int64]int{}, last: map[int]int{}, locks: map[int64]int{}, releases: map[int64]int{},
 		woken: map[int]int{}, waits: map[int]int{}, signals: map[int64]int{},
 	}
 	for i := range events {

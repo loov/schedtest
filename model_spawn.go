@@ -38,6 +38,7 @@ func (s *image) child(t thread) {
 	}
 	for i := first; i < end; i++ {
 		if len(s.actors[i].frames) == 0 {
+			s.log.start(i)
 			s.actors[i] = t
 			return
 		}
