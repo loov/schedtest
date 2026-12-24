@@ -720,3 +720,47 @@ func TestGlobalWrappedBox(t *testing.T) {
 		t.Fatalf("want rejection of boxed writer, got %v", err)
 	}
 }
+
+type decodedKey struct{}
+type decodedValue[T ~int] struct{ N T }
+
+var decodedKeyWrites, decodedValueWrites int
+var decodeOffset = 5
+
+func (*decodedKey) UnmarshalText([]byte) error {
+	decodedKeyWrites++
+	return nil
+}
+
+func (v *decodedValue[T]) UnmarshalJSON([]byte) error {
+	decodedValueWrites++
+	v.N = T(decodeOffset)
+	return nil
+}
+
+func TestGlobalDecodedMap(t *testing.T) {
+	type entries = map[decodedKey][1]decodedValue[int]
+	var data entries
+	decode := func(dst any) error { return json.Unmarshal([]byte(`{"key":[{}]}`), dst) }
+	if err := decode(&data); err != nil {
+		t.Fatal(err)
+	}
+	if decodedKeyWrites == 0 || decodedValueWrites == 0 || data[decodedKey{}][0].N != 5 {
+		t.Fatal("missing map callbacks")
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"decodedKeyWrites":   func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = decodedKeyWrites }) },
+		"decodedValueWrites": func(s *schedtest.Scenario) { s.Go("read", func(*schedtest.Actor) { _ = decodedValueWrites }) },
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "modeltest."+name) {
+			t.Errorf("want rejection of %s, got %v", name, err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("read", func(*schedtest.Actor) {
+			if decodeOffset != 5 {
+				panic("wrong decode offset")
+			}
+		})
+	}, schedtest.Options{})
+}

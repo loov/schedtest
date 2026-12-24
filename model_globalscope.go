@@ -353,8 +353,10 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		case *types.Slice:
 			visit(t.Elem(), true)
 		case *types.Map:
-			visit(t.Key(), false)
-			visit(t.Elem(), false)
+			// A decoder filling an addressable map can call pointer
+			// methods on temporary keys and values before insertion.
+			visit(t.Key(), c.addressable)
+			visit(t.Elem(), c.addressable)
 		case *types.Struct:
 			for field := range t.Fields() {
 				// Encoders can reach exported fields promoted through
