@@ -217,6 +217,7 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"generic range", "func drain[T ~chan int | ~<-chan int](ch T) { for range ch {} }\n", "ch := make(chan int)", "drain(ch)", "may run drain"},
 		{"generic slice", "func count[T ~[]int](s T) int { for range s {}; return len(s) }\n", "", "count([]int{1})", ""},
 		{"local locker", "type locker interface { Lock(); Unlock() }\nfunc take(l locker) { l.Lock(); l.Unlock() }\n", "", "take(&sync.Mutex{})", "may run take"},
+		{"generic atomic", "func inc[T any](r interface{ And(T) T }, v T) { r.And(v) }\n", "", "inc[int64](new(atomic.Int64),1)", "may run inc"},
 		{"local atomic", "type reader interface { Load() int64 }\nfunc load(r reader) { r.Load() }\n", "", "load(new(atomic.Int64))", "may run load"},
 		{"unrelated load", "type reader interface { Load(bool) int64 }\ntype number int\nfunc (number) Load(bool) int64 { return 1 }\nfunc load(r reader) { r.Load(true) }\n", "", "load(number(1))", ""},
 		{"helper repeated by goto", locked + "func (l *Locked) Many(n int) { again: l.send(); n--; if n>0 { goto again } }\n", "l := new(Locked)", "l.Many(2)", "Many runs Locked.send"},

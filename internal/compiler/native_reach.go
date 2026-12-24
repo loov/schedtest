@@ -195,8 +195,7 @@ func (s *nativeReach) operation(n ast.Node) syncOp {
 		}
 		if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 			for _, m := range s.syncMethods[fn.Id()] {
-				if types.Identical(m.Signature(), fn.Signature()) ||
-					m.Signature().RecvTypeParams().Len() != 0 && sameArity(m.Signature(), fn.Signature()) {
+				if gosource.MayMatchMethod(m.Signature(), fn.Signature()) {
 					fn = m
 					break
 				}

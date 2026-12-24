@@ -602,13 +602,8 @@ func (f *funcs) dispatch(want *types.Func, depth int, yield func(*ast.SelectorEx
 			if !ok || method.Id() != want.Id() {
 				continue
 			}
-			// Instantiating a receiver can change its parameter and
-			// result types. It cannot change their counts or variadic form.
-			if have, need := method.Origin().Signature(), want.Signature(); !types.Identical(have, need) {
-				if have.RecvTypeParams().Len() == 0 || have.Params().Len() != need.Params().Len() ||
-					have.Results().Len() != need.Results().Len() || have.Variadic() != need.Variadic() {
-					continue
-				}
+			if !gosource.MayMatchMethod(method.Origin().Signature(), want.Signature()) {
+				continue
 			}
 			f.follow(fn.Name, depth, yield)
 		}
