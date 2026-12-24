@@ -52,6 +52,8 @@ var goTexts = []string{
 	`sink(cap($S[$K:$K:$K]))`,
 	`var p *[3]int; sink(p[$I])`,
 	`var p *[3]int; sink(len(p[$K:]))`,
+	`var i int; for i, (_) = range (*parr) {}; sink(i)`,
+	`var x int; for (_), x = range xs {}; sink(x)`,
 	`sink(len(make([]int, $I%64)))`,
 	`sink(cap(make([]int, int($K), int($K))))`,
 	`sink(cap(make(chan int, $I%64)))`,

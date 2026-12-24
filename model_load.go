@@ -358,7 +358,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			l.prog.CreatePackage(imp, nil, nil, true)
 		}
 	}
-	foldArrayRanges(info)
+	prepareRanges(info)
 	created := l.prog.CreatePackage(pkg, files, info, true)
 	for _, name := range preset {
 		if g := created.Var(name); g != nil {
@@ -368,20 +368,23 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 	return created, nil
 }
 
-// go/ssa evaluates every range operand. Like the Go compiler, give it
-// the constant length instead when the loop needs only array indices.
-func foldArrayRanges(info *types.Info) {
+func prepareRanges(info *types.Info) {
 	for node := range info.Scopes {
 		loop, ok := node.(*ast.RangeStmt)
 		if !ok {
 			continue
 		}
+		// go/ssa only recognizes a bare _ as a blank iteration variable.
+		loop.Key = ast.Unparen(loop.Key)
+		loop.Value = ast.Unparen(loop.Value)
 		if loop.Value != nil {
-			id, ok := ast.Unparen(loop.Value).(*ast.Ident)
+			id, ok := loop.Value.(*ast.Ident)
 			if !ok || id.Name != "_" {
 				continue
 			}
 		}
+		// go/ssa evaluates every range operand. Like the Go compiler, give
+		// it the constant length when the loop needs only array indices.
 		x := ast.Unparen(loop.X)
 		t := info.TypeOf(x).Underlying()
 		if p, ok := t.(*types.Pointer); ok {
