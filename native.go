@@ -164,6 +164,10 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if reason, ok := payload.(fatalUnlock); ok {
 			return result, fmt.Errorf("schedtest: native projection would cause a fatal error: %s", reason)
 		}
+		origin := actorPanic
+		if check, ok := payload.(projectedCheckPanic); ok {
+			origin, payload = callbackPanic, check.value
+		}
 		if typed, ok := payload.(typedPanic); ok && !projectable(typed.typ, false) {
 			return result, fmt.Errorf("schedtest: native projection cannot compare panic payload of type %s", typed.typ)
 		}
@@ -228,6 +232,9 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			return result, nil
 		}
 		if panicked && payload != nil {
+			if p.origin != origin {
+				return result, nil
+			}
 			switch want := payload.(type) {
 			case typedPanic:
 				result.Reproduced = want.matches(p.payload)
@@ -591,6 +598,16 @@ func (v *Executor) panicPayload(t types.Type, x int64) any {
 	return typedPanic{v.program, t, x}
 }
 
+// A check and an actor can panic with the same value at the same step.
+type projectedCheckPanic struct{ value any }
+
+func (v *Executor) projectPayload(value any) {
+	if v.runsIn(inInvariant) {
+		value = projectedCheckPanic{value}
+	}
+	*v.projectedPanic = value
+}
+
 // projectPanic records the value that escaped a deferred call or interface.
 func (v *Executor) projectPanic(x int64) {
 	if v.projectedPanic == nil {
@@ -598,26 +615,26 @@ func (v *Executor) projectPanic(x int64) {
 	}
 	switch kindOf(x) {
 	case wordError, wordSentinel:
-		*v.projectedPanic = errorPayload{v.image, x}
+		v.projectPayload(errorPayload{v.image, x})
 	case wordContext:
 		switch x {
 		case backgroundContext:
-			*v.projectedPanic = context.Background()
+			v.projectPayload(context.Background())
 		case todoContext:
-			*v.projectedPanic = context.TODO()
+			v.projectPayload(context.TODO())
 		default:
 			// Derived contexts carry state that projectable rejects.
-			*v.projectedPanic = v.panicPayload(v.dynamicType(x), x)
+			v.projectPayload(v.panicPayload(v.dynamicType(x), x))
 		}
 	case wordBox:
 		box := v.values[-stackBase-x]
 		switch box[0] {
 		case v.boundsError, v.unhashableError:
-			*v.projectedPanic = runtimeError(v.text[v.values[box[1]][0]])
+			v.projectPayload(runtimeError(v.text[v.values[box[1]][0]]))
 		case v.runtimeError, v.plainError:
-			*v.projectedPanic = runtimeError(v.text[box[1]])
+			v.projectPayload(runtimeError(v.text[box[1]]))
 		default:
-			*v.projectedPanic = v.panicPayload(v.dynamicType(x), box[1])
+			v.projectPayload(v.panicPayload(v.dynamicType(x), box[1]))
 		}
 	default:
 		panic(limitation("cannot project panic payload"))

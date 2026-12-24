@@ -539,9 +539,9 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		}
 		if v.projectedPanic != nil {
 			if _, ok := e.(libraryPanic); ok {
-				*v.projectedPanic = msg
+				v.projectPayload(msg)
 			} else {
-				*v.projectedPanic = runtimeError(msg)
+				v.projectPayload(runtimeError(msg))
 			}
 		}
 		v.failure = site + ": " + msg
@@ -846,7 +846,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 			}
 			if v.projectedPanic != nil {
 				if x, ok := i.X.(*ssa.MakeInterface); ok {
-					*v.projectedPanic = v.panicPayload(x.X.Type(), v.eval(x.X))
+					v.projectPayload(v.panicPayload(x.X.Type(), v.eval(x.X)))
 				} else {
 					v.projectPanic(v.eval(i.X))
 				}
