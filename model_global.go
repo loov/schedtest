@@ -24,6 +24,12 @@ type initializer struct {
 	mutable bool
 }
 
+// hasValue reports whether the initializer supplies a value that the
+// model can store in a heap cell.
+func (init *initializer) hasValue() bool {
+	return init.value != nil || init.channel != nil || init.table != nil
+}
+
 // preset explains why the value that g starts with is not in the source, or
 // returns an empty string.
 func preset(g *ssa.Global) string {
@@ -85,7 +91,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 			return false
 		}
 	}
-	if init.channel == nil && init.value == nil && init.table == nil {
+	if !init.hasValue() {
 		// No initializer writes g, so it keeps its zero value.
 		basic, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Basic)
 		if !ok || basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
@@ -137,8 +143,14 @@ func (a *analysis) reassigned(g *ssa.Global) bool {
 //
 // If a function changes g before the scenario, mutable returns it as well.
 func (a *analysis) mutable(g *ssa.Global) (ok bool, writer *ssa.Function) {
-	for _, init := range a.globals {
+	for i := range a.globals {
+		init := &a.globals[i]
 		if init.global == g {
+			// A direct load may have validated the initial value before
+			// we saw a use of the address. Give both uses the same cell.
+			if init.hasValue() {
+				init.mutable = true
+			}
 			return init.mutable, nil
 		}
 	}
@@ -349,7 +361,7 @@ func zeroConstant(t *types.Basic) constant.Value {
 func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 	switch op := ins.(type) {
 	case *ssa.Store:
-		if !packageInit(fn) || op.Addr != init.global || init.channel != nil || init.value != nil || init.table != nil {
+		if !packageInit(fn) || op.Addr != init.global || init.hasValue() {
 			return false
 		}
 		switch x := op.Val.(type) {

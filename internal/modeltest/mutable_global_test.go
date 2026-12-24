@@ -109,3 +109,46 @@ func TestOrdinaryWriter(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+var (
+	addressedNumber = 7
+	addressedMap    = make(map[int]int)
+	addressedChan   = make(chan int, 2)
+)
+
+func readAddress[T any](p *T) T { return *p }
+
+func mapSize(p *map[int]int) int      { return len(*p) }
+func channelCapacity(p *chan int) int { return cap(*p) }
+
+func TestGlobalAddressOrder(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"value first": func(s *schedtest.Scenario) {
+			s.Go("check", func(*schedtest.Actor) {
+				if addressedNumber != 7 || readAddress(&addressedNumber) != 7 {
+					panic("wrong number")
+				}
+			})
+		},
+		"address first": func(s *schedtest.Scenario) {
+			s.Go("check", func(*schedtest.Actor) {
+				if readAddress(&addressedNumber) != 7 || addressedNumber != 7 {
+					panic("wrong number")
+				}
+			})
+		},
+		"containers": func(s *schedtest.Scenario) {
+			s.Go("check", func(*schedtest.Actor) {
+				for range 2 {
+					if cap(addressedChan) != 2 || channelCapacity(&addressedChan) != 2 || addressedMap == nil || mapSize(&addressedMap) != 0 {
+						panic("wrong container")
+					}
+				}
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			schedtest.Check(t, setup, schedtest.Options{})
+		})
+	}
+}

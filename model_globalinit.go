@@ -22,7 +22,7 @@ func (v *Executor) initGlobals() {
 			elem := init.global.Type().(*types.Pointer).Elem()
 			addr := v.allocate(width(elem), elem)
 			v.labels[addr] = init.global.Name()
-			if init.value != nil || init.channel != nil || init.table != nil {
+			if init.hasValue() {
 				v.Store(addr, v.initialValue(init))
 			}
 			if v.receivers == nil {
