@@ -655,3 +655,32 @@ func TestInitialReadiness(t *testing.T) {
 		}
 	}
 }
+
+// Fatal records the assertion before Goexit runs the actor's defers.
+// A defer that needs Stop must not turn it into a deadlock.
+func TestFatalBeforeBlockedDefer(t *testing.T) {
+	for _, fail := range []func(*Actor){
+		func(a *Actor) { a.Fatal("original") },
+		func(a *Actor) { a.Fatalf("%s", "original") },
+		nil,
+	} {
+		_, err := search(t, func(r *Run) {
+			cleanup := make(chan struct{})
+			r.Stop = func() { close(cleanup) }
+			r.Go(func(a *Actor) {
+				a.Step("fail")
+				defer func() { <-cleanup }()
+				if fail != nil {
+					fail(a)
+				}
+			})
+		}, Options{})
+		if fail == nil {
+			if !has[Deadlock](err) {
+				t.Errorf("expected deadlock on ordinary return, got %v", err)
+			}
+		} else if v, ok := find[Violation](err); !ok || v != "original" {
+			t.Errorf("lost assertion: %v", err)
+		}
+	}
+}

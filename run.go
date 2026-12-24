@@ -215,6 +215,11 @@ func (r *Run) start() {
 func (r *Run) settle() {
 	synctest.Wait()
 	for i, a := range r.actors {
+		// Fatal records the failure before Goexit runs defers, which
+		// may block before the actor can publish its return.
+		if r.failure == nil && a.failure != nil {
+			r.failure = fmt.Errorf("actor %d: %w", i, a.failure)
+		}
 		if a.done || a.variants > 0 || a.poll != nil {
 			a.needsPoll = a.poll != nil
 			continue
@@ -230,9 +235,6 @@ func (r *Run) settle() {
 			}
 		case 2:
 			a.done = true
-			if r.failure == nil && a.failure != nil {
-				r.failure = fmt.Errorf("actor %d: %w", i, a.failure)
-			}
 		default:
 			r.nativeWait = true
 		}
