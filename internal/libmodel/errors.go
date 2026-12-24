@@ -1,5 +1,7 @@
 package libmodel
 
+import "strings"
+
 // The interpreter runs errors.Is, As and Unwrap itself until an error in
 // the tree has its own Is, As or Unwrap method. It then runs these copies
 // of the Go versions, which call those methods. errorChildren,
@@ -18,6 +20,17 @@ func assignError(err error, target any) bool { return false }
 // sameError reports whether err equals a comparable target or is a
 // syscall.Errno that matches it.
 func sameError(err, target error) bool { return false }
+
+// JoinText renders a joined error when a child can have a replacement
+// Error method. Each call may change later children through Unwrap.
+func JoinText(err error) string {
+	children, _ := errorChildren(err)
+	text := make([]string, len(children))
+	for i, child := range children {
+		text[i] = child.Error()
+	}
+	return strings.Join(text, "\n")
+}
 
 // Is runs in place of errors.Is.
 func Is(err, target error) bool {

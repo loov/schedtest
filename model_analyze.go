@@ -36,8 +36,8 @@ type analysis struct {
 	box          map[*ssa.MakeInterface]int64
 	locker       int64         // table of *sync.Mutex for Locker words, see lockerBox
 	condWait     *ssa.Function // Cond.Wait for a Locker other than *sync.Mutex
-	// errorModels holds the libmodel copies of errors.Is, As and Unwrap,
-	// which run when an error has its own methods.
+	// errorModels holds the libmodel copies of errors and fmt operations
+	// that may need to call methods of the program.
 	errorModels map[string]*ssa.Function
 	// cancelClosures holds the libmodel closures that wrap a cancel
 	// function converted to a plain function type, by special type name.
@@ -116,6 +116,16 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	var issues []string
 	var pointer types.Type
 	var visit func(*ssa.Function, []string)
+	loadErrorModel := func(name string, path []string) {
+		if a.errorModels[name] == nil {
+			if a.errorModels == nil {
+				a.errorModels = map[string]*ssa.Function{}
+			}
+			fn := root.Prog.ImportedPackage(libModelPath).Func(name[strings.IndexByte(name, '.')+1:])
+			a.errorModels[name] = fn
+			visit(fn, path)
+		}
+	}
 	visit = func(fn *ssa.Function, path []string) {
 		if seen[fn] {
 			return
@@ -157,15 +167,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						if !transitionValue(result, map[types.Type]bool{}) {
 							report("Transition must observe self-contained values without references")
 						}
-					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprint", "fmt.Sprintln":
-						if a.errorModels[name] == nil {
-							if a.errorModels == nil {
-								a.errorModels = map[string]*ssa.Function{}
-							}
-							fn := root.Prog.ImportedPackage(libModelPath).Func(name[strings.IndexByte(name, '.')+1:])
-							a.errorModels[name] = fn
-							visit(fn, path)
+					case "errors.Join":
+						if _, ok := cfg.Replace["syscall.Errno.Error"]; ok {
+							loadErrorModel("errors.JoinText", path)
 						}
+					case "errors.Is", "errors.As", "errors.Unwrap", "fmt.Errorf", "fmt.Sprintf", "fmt.Sprint", "fmt.Sprintln":
+						loadErrorModel(name, path)
 					}
 					if spawn || name == "sync.WaitGroup.Go" || name == "context.AfterFunc" {
 						a.guarded = true

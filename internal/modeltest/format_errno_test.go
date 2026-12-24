@@ -34,3 +34,33 @@ func TestFormatReplacedErrno(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestFormatJoinedErrno(t *testing.T) {
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{
+		"syscall.Errno.Error": schedtest.Replacement(errnoReplacement),
+	}}
+	cfg.Check(t, func(s *schedtest.Scenario) {
+		s.Go("format", func(*schedtest.Actor) {
+			var code error = syscall.EINVAL
+			inner := errors.Join(code)
+			joined := errors.Join(errors.New("outer"), inner)
+			const text = "outer\nother"
+			if joined.Error() != text || fmt.Sprintf("%v", joined) != text || fmt.Sprint(joined, 2) != text+" 2" || fmt.Sprintln(joined) != text+"\n" {
+				panic("ignored Error replacement")
+			}
+			if got := fmt.Errorf("op: %w", joined); got.Error() != "op: "+text || !errors.Is(got, code) {
+				panic("wrong wrapped join")
+			}
+			children := inner.(interface{ Unwrap() []error }).Unwrap()
+			other := syscall.EPERM
+			children[0] = &other
+			if joined.Error() != text {
+				panic("ignored pointer replacement")
+			}
+			children[0] = errors.New("changed")
+			if fmt.Sprint(joined) != "outer\nchanged" {
+				panic("stale child")
+			}
+		})
+	}, schedtest.Options{})
+}

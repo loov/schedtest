@@ -70,6 +70,12 @@ func (v *Executor) joinSize(x int64) int64 {
 	return 0
 }
 
+// customJoin reports whether reading this join can run a replacement
+// Error method. Unwrap exposes the children, so their types can change.
+func (v *Executor) customJoin(x int64) bool {
+	return kindOf(x) == wordError && v.errorModels["errors.JoinText"] != nil && v.joinSize(x) > 0
+}
+
 // Unwrap exposes a join's children as a writable slice. Reading one
 // through Error, Is or As counts as a read of that same shared memory.
 func (v *Executor) errorChild(addr int64, joined bool) int64 {

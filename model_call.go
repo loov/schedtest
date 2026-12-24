@@ -571,6 +571,10 @@ func (v *Executor) call(i *ssa.Call) bool {
 						result, out := v.operate(op, op.gap, c, a)
 						return v.finish(f, result, out)
 					}
+					if c.Method.Name() == "Error" && v.customJoin(x) {
+						v.runCopy("errors.JoinText", x)
+						return false
+					}
 					return v.finish(f, v.errorMethod(x, c.Method.Name()), finished)
 				}
 			}

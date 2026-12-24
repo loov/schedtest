@@ -62,6 +62,9 @@ func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
 		x := v.Load(base + i)
+		if v.customJoin(x) {
+			return true
+		}
 		if kindOf(x) != wordBox || !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
 			continue
 		}
