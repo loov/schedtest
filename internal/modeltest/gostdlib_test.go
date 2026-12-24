@@ -107,9 +107,16 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"unicode/utf8/utf8",
 		`RuneCount Constants FullRune EncodeRune AppendRune DecodeRune DecodeSurrogateRune
 		Sequencing DecodeInvalidSequence NegativeRune`, "RuneLen ValidRune Valid"},
+	{"path/path", "Clean Split Join Ext Base Dir IsAbs", ""},
+	{"path/match", "Match", ""},
+	{"net/netip/uint128", "Uint128AddSub BitsSetFrom BitsClearedFrom", ""},
+	{"encoding/csv/writer", "Write Error", ""},
 	{"math/bits/bits",
 		`DivPanicOverflow Div32PanicOverflow Div64PanicOverflow DivPanicZero
-		Div32PanicZero Div64PanicZero Rem32 Rem32Overflow Rem64 Rem64Overflow`, ""},
+		Div32PanicZero Div64PanicZero Rem32 Rem32Overflow Rem64 Rem64Overflow
+		UintSize LeadingZeros TrailingZeros OnesCount RotateLeft Reverse ReverseBytes Len
+		Add64OverflowPanic Sub64OverflowPanic`,
+		"AddSubUint AddSubUint32 AddSubUint64 MulDiv MulDiv32 MulDiv64"},
 }
 
 // TestGoStdlib runs Go's own Test functions, including their original
@@ -306,7 +313,11 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		paths = append(paths, file+"_test.go")
 		// In-package tests can inspect private fields and call unexported helpers.
 		switch file {
-		case "container/heap/heap", "container/list/list", "container/ring/ring",
+		case "math/bits/bits":
+			paths = append(paths, file+".go", "math/bits/export_test.go")
+		case "encoding/csv/writer":
+			paths = append(paths, file+".go", "encoding/csv/reader.go")
+		case "net/netip/uint128", "container/heap/heap", "container/list/list", "container/ring/ring",
 			"encoding/base32/base32", "encoding/base64/base64", "encoding/hex/hex", "encoding/binary/varint",
 			"encoding/json/tags", "encoding/json/internal/jsonwire/wire":
 			paths = append(paths, file+".go")
@@ -345,6 +356,14 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		f, err := parser.ParseFile(c.fs, path, src, parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if file == "math/bits/bits.go" || file == "math/bits/export_test.go" {
+			// Keep the test-only DeBruijn64 constant without shadowing the functions under test.
+			f.Name.Name = "bits_test"
+			f.Decls = slices.DeleteFunc(f.Decls, func(d ast.Decl) bool {
+				g, ok := d.(*ast.GenDecl)
+				return !ok || g.Tok != token.CONST
+			})
 		}
 		if file == "unicode/utf16/utf16_test.go" {
 			// The tests use constants exported only by export_test.go.

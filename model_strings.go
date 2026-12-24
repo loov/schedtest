@@ -6,6 +6,7 @@ import (
 	"math/bits"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -86,6 +87,10 @@ var stringFunctions = map[string]wordFunc{
 	},
 	"unicode/utf8.FullRuneInString": func(v *Executor, a words) int64 {
 		return boolWord(utf8.FullRuneInString(v.text[a[0]]))
+	},
+	"unicode.IsSpace": func(_ *Executor, a words) int64 { return boolWord(unicode.IsSpace(rune(a[0]))) },
+	"strings.ContainsRune": func(v *Executor, a words) int64 {
+		return boolWord(strings.ContainsRune(v.text[a[0]], rune(a[1])))
 	},
 	"strings.Contains":    textPredicate(strings.Contains),
 	"strings.HasPrefix":   textPredicate(strings.HasPrefix),

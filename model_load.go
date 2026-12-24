@@ -212,6 +212,8 @@ func libModel(fn *ssa.Function) *ssa.Function {
 // compilation when they reach something the model lacks, such as
 // reflection in sort.Slice.
 var sourceLibrary = map[string]bool{
+	"bufio":          true,
+	"path":           true,
 	"bytes":          true,
 	"io":             true,
 	"strings":        true,
