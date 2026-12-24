@@ -1,14 +1,17 @@
 package schedtest
 
 import (
+	"bufio"
 	"bytes"
 	"embed"
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/loov/schedtest/internal/contract"
 	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/gcexportdata"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -27,7 +31,8 @@ type loader struct {
 	dir, module, root string
 	xtest             bool
 	prog              *ssa.Program
-	exports           types.Importer
+	exports           importer.Lookup
+	imports           map[string]*types.Package
 	sizes             types.Sizes // of the platform that build selects
 	local             map[string]*ssa.Package
 }
@@ -135,6 +140,12 @@ func libModel(fn *ssa.Function) *ssa.Function {
 		return typ
 	}
 	switch base.Pkg.Pkg.Path() {
+	case "internal/bytealg":
+		switch base.Name() {
+		case "IndexByte", "IndexByteString", "LastIndexByteString", "MakeNoZero":
+			return model.Func(base.Name())
+		}
+		return nil
 	case "runtime":
 		if recv := base.Signature.Recv(); recv != nil && panicNilPointer(recv.Type()) {
 			return model.Func("PanicNil" + base.Name())
@@ -202,6 +213,8 @@ func libModel(fn *ssa.Function) *ssa.Function {
 // reflection in sort.Slice.
 var sourceLibrary = map[string]bool{
 	"bytes":          true,
+	"io":             true,
+	"strings":        true,
 	"cmp":            true,
 	"slices":         true,
 	"maps":           true,
@@ -237,6 +250,7 @@ func (l *loader) Import(path string) (*types.Package, error) {
 			return nil, err
 		}
 		l.local[path] = pkg
+		l.imports[path] = pkg.Pkg
 		return pkg.Pkg, nil
 	}
 	// Scenario helpers run inside the interpreter even across module boundaries.
@@ -269,7 +283,36 @@ func (l *loader) Import(path string) (*types.Package, error) {
 			return pkg.Pkg, nil
 		}
 	}
-	return l.exports.Import(path)
+	if path == "unsafe" {
+		return types.Unsafe, nil
+	}
+	if pkg := l.imports[path]; pkg != nil && pkg.Complete() {
+		return pkg, nil
+	}
+	f, err := l.exports(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	data, err := exportReader(f)
+	if err != nil {
+		return nil, fmt.Errorf("reading export data for %s: %w", path, err)
+	}
+	return gcexportdata.Read(data, l.prog.Fset, l.imports, path)
+}
+
+// exportReader finds the export data in a file that go list -export names.
+// Before Go 1.28 that is an archive of the compiler with the data inside.
+// Later versions write only the data, which gcexportdata reads directly.
+func exportReader(f io.Reader) (io.Reader, error) {
+	const archive = "!<arch>\n"
+	r := bufio.NewReader(f)
+	if start, err := r.Peek(len(archive)); err != nil && err != io.EOF {
+		return nil, err
+	} else if string(start) != archive {
+		return r, nil
+	}
+	return gcexportdata.NewReader(r) //nolint:staticcheck // Nothing else extracts the data from an archive.
 }
 
 // check parses and type-checks a package before creating its SSA
@@ -326,7 +369,13 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 		if l.xtest {
 			path += "_test"
 		}
-		l.exports = l.build.Importer(l.dir, fs, files)
+		l.exports = l.build.ExportLookup(l.dir, files)
+		l.imports = make(map[string]*types.Package)
+		// Exported APIs such as importer.Lookup refer to named io
+		// interfaces. Resolve them against the same types as source.
+		if _, err := l.Import("io"); err != nil {
+			return nil, err
+		}
 	}
 	cfg := types.Config{Importer: l, Sizes: l.sizes}
 	if module != nil && module.GoVersion != "" {

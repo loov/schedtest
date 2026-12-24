@@ -250,8 +250,8 @@ execute.
 - `runtime.Gosched` yields to the scheduler. `runtime.Goexit` runs the
   actor's deferred calls and ends it. The integer functions in
   `math/bits` and the functions `math.NaN`, `math.Inf` and
-  `math.Copysign` execute without yielding. The model runs `bytes`, `cmp`, `slices`,
-  `maps`, `sort`, `container/heap`, `container/list`, `container/ring`
+  `math.Copysign` execute without yielding. The model runs `bytes`, `cmp`, `io`, `maps`,
+  `slices`, `sort`, `strings`, `container/heap`, `container/list`, `container/ring`,
   `unicode/utf16` and `unicode/utf8` from their Go source, and also
   `golang.org/x/sync/errgroup` and `golang.org/x/sync/semaphore` when
   the module requires `golang.org/x/sync`. A function that reaches
@@ -365,8 +365,8 @@ It supports `strconv.Itoa`, `strconv.FormatBool`, `strconv.FormatUint`,
 `strconv.Quote`, `strconv.QuoteRune` and a subset of
 `strings`, including `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`, `SplitN`,
 `Fields` and `Join`. See [the full list](../model_strings.go) in
-`stringFunctions`. Calls such as `Clone`, `Map` and
-`IndexRune` are unsupported. A `syscall.Errno` works as an error, with
+`stringFunctions`. Other string functions run from source when their
+dependencies are supported. A `syscall.Errno` works as an error, with
 its `Error` text, `errors.Is` and `errors.As`. `errors.Is` matches it
 with `os.ErrPermission`, `os.ErrExist`, `os.ErrNotExist` and
 `errors.ErrUnsupported`, which must be listed in

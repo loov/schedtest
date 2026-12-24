@@ -363,6 +363,11 @@ func Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
 // Importer resolves the module's actual dependencies, including local
 // replace directives. Keep it scoped to one type-checking session.
 func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.Importer {
+	return importer.ForCompiler(fs, "gc", b.ExportLookup(dir, files))
+}
+
+// ExportLookup opens compiler export data for the same build as Importer.
+func (b Build) ExportLookup(dir string, files []*ast.File) importer.Lookup {
 	// Ask Go for every direct import in one invocation. A generated
 	// file can introduce an extra import during a later type check.
 	exports := map[string]string{}
@@ -399,7 +404,7 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 			}
 		}
 	}
-	return importer.ForCompiler(fs, "gc", func(path string) (io.ReadCloser, error) {
+	return func(path string) (io.ReadCloser, error) {
 		if path == "" || strings.HasPrefix(path, "-") {
 			return nil, fmt.Errorf("unsupported import %q", path)
 		}
@@ -414,7 +419,7 @@ func (b Build) Importer(dir string, fs *token.FileSet, files []*ast.File) types.
 			return nil, fmt.Errorf("loading %s: %w", path, errors.Join(err, batch))
 		}
 		return os.Open(strings.TrimSpace(string(data)))
-	})
+	}
 }
 
 // Sizes returns the type sizes of the platform that go list compiles the

@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"bytes"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -10,10 +11,10 @@ import (
 
 func TestExternalMethodPosition(t *testing.T) {
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
-		var r interface{ Len() int } = new(strings.Reader)
-		s.Go("", func(*schedtest.Actor) { r.Len() })
+		var r interface{ BitLen() int } = new(big.Int)
+		s.Go("", func(*schedtest.Actor) { r.BitLen() })
 	})
-	if err == nil || !strings.Contains(err.Error(), "external_method_test.go:") || !strings.Contains(err.Error(), "strings.Reader") {
+	if err == nil || !strings.Contains(err.Error(), "external_method_test.go:") || !strings.Contains(err.Error(), "math/big.Int") {
 		t.Fatalf("got %v", err)
 	}
 }

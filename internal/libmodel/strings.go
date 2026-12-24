@@ -2,6 +2,7 @@ package libmodel
 
 import (
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -99,3 +100,19 @@ func DecodeRune(p []byte) (rune, int) {
 func FullRune(p []byte) bool {
 	return len(p) != 0 && (len(p) >= runeWidth(p[0]) || utf8.FullRuneInString(runePrefix(p)))
 }
+
+// Keep reads of the slice in the model, including aliased writes.
+func IndexByte(p []byte, c byte) int {
+	for i, b := range p {
+		if b == c {
+			return i
+		}
+	}
+	return -1
+}
+
+func IndexByteString(s string, c byte) int     { return strings.IndexByte(s, c) }
+func LastIndexByteString(s string, c byte) int { return strings.LastIndexByte(s, c) }
+
+// Callers in bytes and strings fill the entire slice before returning it.
+func MakeNoZero(n int) []byte { return make([]byte, n) }

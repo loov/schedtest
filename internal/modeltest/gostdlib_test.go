@@ -60,20 +60,25 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"time/tick", "Tick NewTickerLtZeroDuration TickerResetLtZeroDuration", ""},
 	{"errors/errors", "NewEqual ErrorMethod", ""},
 	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
+	{"io/io",
+		`Copy CopyNegative CopyBuffer CopyBufferNil CopyReadFrom CopyWriteTo CopyPriority
+		CopyReadErrWriteErr CopyN CopyNReadFrom CopyNWriteTo CopyNEOF ReadAtLeast
+		ReadAtLeastWithDataAndEOF ReadAtLeastWithDataAndError SectionReader_ReadAt
+		SectionReader_Seek SectionReader_Size SectionReader_Max NopCloserWriterToForwarding`, ""},
 	{"bytes/buffer",
 		`NewBuffer NewBufferString BasicOperations CapWithPreallocatedSlice CapWithSliceAndWrittenData
-		Nil ReadFromPanicReader ReadFromNegativeReader WriteInvalidRune Next Peek ReadEmptyAtEOF`,
-		"ReadBytes ReadString UnreadByte"},
-	{"bytes/reader", "Reader ReadAfterBigSeek ReaderAt ReaderWriteTo ReaderLen UnreadRuneError ReaderDoubleUnreadRune",
-		"ReaderCopyNothing ReaderLenSize ReaderReset ReaderZero"},
+		Nil ReadFromPanicReader ReadFromNegativeReader WriteInvalidRune Next Peek ReadEmptyAtEOF
+		ReadBytes ReadString UnreadByte`, ""},
+	{"bytes/reader", "Reader ReadAfterBigSeek ReaderAt ReaderWriteTo ReaderLen UnreadRuneError ReaderDoubleUnreadRune ReaderReset",
+		"ReaderCopyNothing ReaderLenSize ReaderZero"},
 	{"encoding/binary/varint", "Constants Varint Uvarint BufferTooSmall BufferTooBigWithOverflow Overflow NonCanonicalZero", ""},
 	{"encoding/hex/hex",
 		`Encode Decode EncodeToString DecodeString DecodeErr DecodeStringErr
-		Dumper Dumper_doubleclose Dumper_earlyclose Dump`, "EncoderDecoder DecoderErr"},
+		Dumper Dumper_doubleclose Dumper_earlyclose Dump EncoderDecoder DecoderErr`, ""},
 	{"encoding/base32/base32",
 		`Encode Decode DecodeCorrupt WithCustomPadding WithoutPadding DecodeWithPadding
 		DecodeWithWrongPadding EncodedLen DecodedLen`, ""},
-	{"encoding/base64/base64", "Encode Decode DecodeCorrupt EncodedLen DecodedLen", "DecodeBounds NewLineCharacters"},
+	{"encoding/base64/base64", "Encode Decode DecodeCorrupt EncodedLen DecodedLen NewLineCharacters", "DecodeBounds"},
 	{"encoding/json/internal/jsonwire/wire", "QuoteRune CompareUTF16 TruncatePointer", ""},
 	{jsonScanner, "Valid CompactAndIndent CompactSeparators IndentErrors", ""},
 	{"encoding/json/encode", "HTMLEscape", ""},
