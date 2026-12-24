@@ -23,7 +23,7 @@ func arrayRanges() {
 			n++
 		}
 	}()
-	if n != 3 || indexSum(p) != 3 {
+	if n != 3 {
 		panic("wrong index count")
 	}
 
@@ -69,6 +69,12 @@ func arrayRanges() {
 func TestArrayRanges(t *testing.T) {
 	arrayRanges()
 	schedtest.ModelConfig{Interpret: true}.Check(t, func(s *schedtest.Scenario) {
-		s.Go("range", func(*schedtest.Actor) { arrayRanges() })
+		s.Go("range", func(*schedtest.Actor) {
+			arrayRanges()
+			// Before Go 1.28 the compiler mishandles a trailing blank (issue 81697).
+			if indexSum[int](nil) != 3 {
+				panic("blank value changed the range")
+			}
+		})
 	}, schedtest.Options{})
 }
