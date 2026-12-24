@@ -213,6 +213,7 @@ var panicking = map[string][]string{
 		"var p *[2]int; if X > 0 { p = new([2]int) }; _ = p[:]", "var f func(); if X > 0 { f = func() {} }; f()", "var e error; if X > 0 { e = errors.New(\"x\") }; _ = e.Error()",
 		"var e error; if X > 0 { e = errors.New(\"x\") }; _ = e.Error", "var m *sync.Mutex; if X > 0 { m = new(sync.Mutex) }; _ = m.TryLock()"},
 	"called using nil *":                              {"var p *number; if X > 0 { p = new(number) }; var g interface{ get() int } = p; _ = g.get()"},
+	"strconv: illegal AppendInt/FormatInt base":       {"_ = strconv.FormatUint(1, X+2)", "_ = strconv.FormatUint(1, 36-X)"},
 	"interface conversion":                            {"var e any = X; if X < 0 { e = \"x\" }; _ = e.(int)", "var e any; if X > 0 { e = 1 }; _ = e.(int)", "var e any = X; if X > 0 { e = number(1) }; _ = e.(interface{ get() int })"},
 	"comparing uncomparable type":                     {"var e any = X; if X < 0 { e = []int{} }; _ = e == e", "var e any = X; if X < 0 { e = []int{} }; k := [1]any{e}; _ = k == k", "var e any = X; if X < 0 { e = []int{} }; _ = slices.Contains([]any{e}, e)"},
 	"assignment to entry in nil map":                  {"var m map[int]int; if X > 0 { m = map[int]int{} }; m[0] = 1"},
