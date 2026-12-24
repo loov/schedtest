@@ -43,6 +43,18 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"time/tick", "Tick NewTickerLtZeroDuration TickerResetLtZeroDuration", ""},
 	{"errors/errors", "NewEqual ErrorMethod", ""},
 	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
+	{"cmp/cmp", "Or Sort", "Less Compare"},
+	{"sort/search", "Search SearchEfficiency SearchWrappers SearchExhaustive FindExhaustive", "Find"},
+	{"sort/sort",
+		`SortIntSlice SortFloat64Slice SortFloat64sCompareSlicesSort SortStringSlice
+		Ints Float64s Strings ReverseSortIntSlice BreakPatterns ReverseRange StableInts Adversary`,
+		`Slice SortLarge_Random NonDeterministicComparison SortBM HeapsortBM StableBM Stability`},
+	{"sort/sort_slices_benchmark", "", "StructSorts"},
+	{"container/heap/heap", "Init0 Init1 Test Remove0 Remove1 Remove2", "Fix"},
+	{"container/list/list",
+		`List Extending Remove Issue4103 Issue6349 Move ZeroList
+		InsertBeforeUnknownMark InsertAfterUnknownMark MoveUnknownMark`, ""},
+	{"container/ring/ring", "CornerCases New Link1 Link2 Link3 Unlink LinkUnlink MoveEmptyRing", ""},
 	{"maps/maps", "Clone CloneNil", "Copy"},
 	{"slices/slices", "DeleteClearTail DeleteFuncClearTail CompactClearTail CompactFuncClearTail", "InsertOverlap ReplaceOverlap"},
 	{"strings/builder", "Builder BuilderString BuilderReset", ""},
@@ -128,16 +140,30 @@ func TestModel_%[1]s(t *testing.T) {
 	}
 
 	for _, group := range stdlibTests {
-		tests := strings.Fields(group.required)
-		n := len(tests)
-		if scan {
-			tests = append(tests, strings.Fields(group.extra)...)
+		if group.required == "" && !scan {
+			continue
 		}
-		for i, name := range tests {
-			tests[i] = "Test" + name
-			add(group.file, tests[i], i >= n)
+		code := loadStdlib(t, imp, root, group.file)
+		// Additional tests can pull in unsupported initializers. Keep
+		// them out of the package used for the required comparisons.
+		for i, names := range []string{group.required, group.extra} {
+			optional := i == 1
+			if names == "" || optional && !scan {
+				continue
+			}
+			dir := group.file
+			if optional {
+				dir += "-extra"
+			}
+			tests := strings.Fields(names)
+			for j, name := range tests {
+				if name != "Test" { // container/heap has a bare Test
+					tests[j] = "Test" + name
+				}
+				add(dir, tests[j], optional)
+			}
+			code.extract(t, dir, tests, write)
 		}
-		loadStdlib(t, imp, root, group.file).extract(t, group.file, tests, write)
 	}
 	runGoCorpus(t, dir, "^Test", total, false)
 	for pkg, b := range drivers {
@@ -160,11 +186,34 @@ type stdlibSource struct {
 func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) *stdlibSource {
 	t.Helper()
 	c := &stdlibSource{fs: token.NewFileSet(), decls: make(map[types.Object]ast.Decl)}
+	var paths []string
 	for _, file := range files {
-		path := filepath.Join(root, file+"_test.go")
+		paths = append(paths, file+"_test.go")
+		// The container tests run inside their packages. In particular,
+		// list and ring check the unexported links between elements.
+		switch file {
+		case "container/heap/heap", "container/list/list", "container/ring/ring":
+			paths = append(paths, file+".go")
+		case "sort/sort":
+			paths = append(paths, "sort/export_test.go", "sort/zsortinterface.go")
+		}
+	}
+	for _, file := range paths {
+		path := filepath.Join(root, file)
 		src, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// ReverseRange and Heapsort exist only in Go's own sort test
+		// binary. Bring their implementations into sort_test with the
+		// same sort.Interface that the external tests use.
+		if file == "sort/export_test.go" || file == "sort/zsortinterface.go" {
+			fs := token.NewFileSet()
+			header, err := parser.ParseFile(fs, path, src, parser.PackageClauseOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src = append([]byte("package sort_test\nimport . \"sort\"\n"), src[fs.Position(header.Name.End()).Offset:]...)
 		}
 		f, err := parser.ParseFile(c.fs, path, src, parser.SkipObjectResolution|parser.ParseComments)
 		if err != nil {
