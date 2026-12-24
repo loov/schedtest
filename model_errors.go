@@ -69,6 +69,15 @@ func (v *Executor) joinSize(x int64) int64 {
 	return 0
 }
 
+// Unwrap exposes a join's children as a writable slice. Reading one
+// through Error, Is or As counts as a read of that same shared memory.
+func (v *Executor) errorChild(addr int64, joined bool) int64 {
+	if joined && v.sharedMemory {
+		v.act()
+	}
+	return v.Load(addr)
+}
+
 func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool) bool {
 	n := v.joinSize(x)
 	if n == 0 {
@@ -86,7 +95,7 @@ func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool
 			checkText("errors.Join", int64(b.Len())+1)
 			b.WriteByte('\n')
 		}
-		child := v.Load(errorTag - x + 2 + i)
+		child := v.errorChild(errorTag-x+2+i, true)
 		if child == 0 || !v.writeError(b, child, active) {
 			return false
 		}
@@ -234,7 +243,7 @@ func (v *Executor) walkErrors(root int64, match func(int64) bool) (found, custom
 		a := errorTag - err
 		n := v.Load(a + 1)
 		for i := range max(n, -n) {
-			if walk(v.Load(a + 2 + i)) {
+			if walk(v.errorChild(a+2+i, n < 0)) {
 				return true
 			}
 		}

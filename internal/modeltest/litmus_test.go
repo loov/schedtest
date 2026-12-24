@@ -203,6 +203,27 @@ func TestLitmus(t *testing.T) {
 			stopped := false
 			startStop(s, func() bool { return !stopped }, func() { stopped = true })
 		}},
+		{name: "joined error then close", failure: late, config: schedtest.ModelConfig{SharedMemory: true}, setup: func(s *schedtest.Scenario) {
+			j := errors.Join(io.EOF)
+			children := j.(interface{ Unwrap() []error }).Unwrap()
+			closed := make(chan int)
+			s.Go("reader", func(a *schedtest.Actor) {
+				e, ch := j, closed
+				a.Step("ready")
+				if errors.Is(e, io.EOF) {
+					close(ch)
+				}
+			})
+			s.Go("writer", func(a *schedtest.Actor) {
+				children[0] = io.ErrUnexpectedEOF
+				if !isClosed(closed) {
+					a.Step("wrote")
+					if isClosed(closed) {
+						a.Fatal(late)
+					}
+				}
+			})
+		}},
 		{name: "failed CAS then close", failure: late, setup: func(s *schedtest.Scenario) {
 			var stopped atomic.Bool
 			startStop(s, func() bool { return !stopped.CompareAndSwap(true, true) }, func() { stopped.Store(true) })
@@ -631,17 +652,19 @@ func bulkThenClose(s *schedtest.Scenario) {
 		"map range", "copy", "append", "clear", "string", "slices.Contains", "slices.Grow",
 		"strings.Join", "errors.Join", "fmt.Sprint",
 		"errors.As", "errors.As wrapped", "fmt.Sprint of an error",
+		"join.Error", "errors.Is joined", "errors.As joined",
 	}
 	sharedMap, sharedInts, sharedBytes, sharedCh := map[int]int{1: 1}, []int{0, 1}, []byte("a"), make(chan int)
 	sharedTexts, sharedErrors, sharedValues := []string{"a"}, []error{io.EOF}, []any{1}
 	var sharedErr, sharedWrapped error = valueError{"a"}, &wrapError{valueError{"a"}}
 	var sharedTarget valueError
+	sharedJoin := errors.Join(io.EOF)
 	sharedClosing := []any{closingError{sharedCh}}
 	s.Go("", func(a *schedtest.Actor) {
 		m, x, b, ch := sharedMap, sharedInts, sharedBytes, sharedCh
 		texts, errs, values := sharedTexts, sharedErrors, sharedValues
 		err, wrapped, target := sharedErr, sharedWrapped, &sharedTarget
-		closing := sharedClosing
+		closing, joined := sharedClosing, sharedJoin
 		op := ops[a.ChooseNamed("operation", ops)]
 		a.Step("ready")
 		switch op {
@@ -683,6 +706,12 @@ func bulkThenClose(s *schedtest.Scenario) {
 			errors.As(err, target)
 		case "errors.As wrapped":
 			errors.As(wrapped, target)
+		case "join.Error":
+			_ = joined.Error()
+		case "errors.Is joined":
+			_ = errors.Is(joined, io.EOF)
+		case "errors.As joined":
+			errors.As(joined, target)
 		case "fmt.Sprint of an error":
 			_ = fmt.Sprintf("%v", closing...)
 		default:
