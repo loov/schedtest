@@ -1,0 +1,297 @@
+package modeltest
+
+import (
+	"bytes"
+	"fmt"
+	"go/ast"
+	"go/importer"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// The tests use exported APIs or helpers and data in their own file.
+// Avoid tests of wall-clock progress, allocation counts and iteration order.
+var stdlibTests = []struct{ file, required, extra string }{
+	{"runtime/chan", "ChanSendInterface", ""},
+	{"runtime/defer",
+		`UnconditionalPanic AbortedPanic RecoverMatching ConditionalDefers
+		OpenAndNonOpenDefers NonOpenAndOpenDefers`,
+		`DisappearingDefer NonSSAableArgs DeferWithRepeatedRepanics
+		Issue37688 Issue43921 Issue43920 Issue43941`},
+	{"runtime/map",
+		`MapOperatorAssignment MapAppendAssignment Alias IterGrowAndDelete
+		MapHugeZero EmptyKeyAndValue`,
+		`NegativeZero MapAssignmentNan MapOperatorAssignmentNan
+		IncrementAfterDeleteValueInt IncrementAfterDeleteValueInt32
+		IncrementAfterDeleteValueInt64 IncrementAfterDeleteKeyStringValueInt
+		IncrementAfterDeleteKeyValueString IncrementAfterBulkClearKeyStringValueInt
+		MapInterfaceKey EmptyMapWithInterfaceKey`},
+	{"runtime/slice", "SideEffectOrder AppendOverlap AppendGeneric AppendOfArg", "MoveToHeapClosure1 MoveToHeapClosure2 MoveToHeapClosure3"},
+	{"runtime/string", "IntString String2Slice", ""},
+	{"sync/once", "OncePanic", ""},
+	{"sync/waitgroup", "WaitGroupMisuse WaitGroupGo", ""},
+	{"sync/map", "CompareAndSwap_NonExistingKey", "MapRangeNestedCall"},
+	{"sync/atomic/value", "Value ValueLarge ValuePanic", ""},
+	{"context/x", "WithCancelCanceledParent", "WithoutCancel WithValueChecksKey"},
+	{"time/tick", "Tick NewTickerLtZeroDuration TickerResetLtZeroDuration", ""},
+	{"errors/errors", "NewEqual ErrorMethod", ""},
+	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
+	{"maps/maps", "Clone CloneNil", "Copy"},
+	{"slices/slices", "DeleteClearTail DeleteFuncClearTail CompactClearTail CompactFuncClearTail", "InsertOverlap ReplaceOverlap"},
+	{"strings/builder", "Builder BuilderString BuilderReset", ""},
+	{"unicode/utf8/utf8", "RuneCount Constants", "RuneLen ValidRune"},
+	{"math/bits/bits",
+		`DivPanicOverflow Div32PanicOverflow Div64PanicOverflow DivPanicZero
+		Div32PanicZero Div64PanicZero Rem32 Rem32Overflow Rem64 Rem64Overflow`, ""},
+}
+
+// TestGoStdlib runs Go's own Test functions, including their original
+// assertions. SCHEDTEST_GO_SRC selects a trusted checkout and more tests.
+func TestGoStdlib(t *testing.T) {
+	t.Parallel()
+	root := os.Getenv("SCHEDTEST_GO_SRC")
+	scan := root != ""
+	if !scan {
+		root = filepath.Join(runtime.GOROOT(), "src")
+	}
+	dir, write := goCorpusModule(t)
+	drivers := make(map[string]*bytes.Buffer)
+	total := 0
+	add := func(pkg, name string, optional bool) {
+		b := drivers[pkg]
+		if b == nil {
+			b = new(bytes.Buffer)
+			b.Write(goCorpusDriver)
+			drivers[pkg] = b
+		}
+		fmt.Fprintf(b, `
+func TestModel_%[1]s(t *testing.T) {
+	compareProgram(t, %[2]t, func(s *schedtest.Scenario) {
+		s.Go("%[1]s", func(*schedtest.Actor) { %[1]s(t) })
+	})
+}
+`, name, optional)
+		total++
+	}
+
+	imp := importer.Default()
+	// The compiler tests share declarations across files. Resolve them
+	// together, but don't run unrelated initializers in every scenario.
+	const compiler = "cmd/compile/internal/test/testdata"
+	required := map[string]string{
+		"append": "TestAppend", "array": "TestArray", "break": "TestBreakContinue",
+		"chan": "TestChan", "closure": "TestClosure", "compound": "TestCompound",
+		"copy": "TestCopy", "divbyzero": "TestDivByZero",
+	}
+	files := slices.Sorted(maps.Keys(required))
+	if scan {
+		files = nil
+		entries, err := os.ReadDir(filepath.Join(root, compiler))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range entries {
+			if base, ok := strings.CutSuffix(e.Name(), "_test.go"); ok {
+				files = append(files, base)
+			}
+		}
+	}
+	code := loadStdlib(t, imp, filepath.Join(root, compiler), files...)
+	for i, f := range code.files {
+		var tests []string
+		pkg := "compiler/" + files[i]
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Body == nil || len(fn.Body.List) == 0 {
+				continue
+			}
+			tests = append(tests, fn.Name.Name)
+			optional := fn.Name.Name != required[files[i]]
+			if !optional {
+				delete(required, files[i])
+			}
+			add(pkg, fn.Name.Name, scan && optional)
+		}
+		if len(tests) > 0 {
+			code.extract(t, pkg, tests, write)
+		}
+	}
+	if len(required) > 0 {
+		t.Fatalf("missing compiler tests %v", required)
+	}
+
+	for _, group := range stdlibTests {
+		tests := strings.Fields(group.required)
+		n := len(tests)
+		if scan {
+			tests = append(tests, strings.Fields(group.extra)...)
+		}
+		for i, name := range tests {
+			tests[i] = "Test" + name
+			add(group.file, tests[i], i >= n)
+		}
+		loadStdlib(t, imp, root, group.file).extract(t, group.file, tests, write)
+	}
+	runGoCorpus(t, dir, "^Test", total, false)
+	for pkg, b := range drivers {
+		write(filepath.Join(pkg, "schedtest_driver_test.go"), b.Bytes())
+	}
+	runGoCorpus(t, dir, "^TestModel_", total, scan)
+}
+
+type stdlibSource struct {
+	fs    *token.FileSet
+	files []*ast.File
+	src   [][]byte
+	pkg   *types.Package
+	info  types.Info
+	decls map[types.Object]ast.Decl
+}
+
+// Some unselected tests need internal imports or other package files.
+// Let go/types resolve what it can, then have go test check the result.
+func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) *stdlibSource {
+	t.Helper()
+	c := &stdlibSource{fs: token.NewFileSet(), decls: make(map[types.Object]ast.Decl)}
+	for _, file := range files {
+		path := filepath.Join(root, file+"_test.go")
+		src, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := parser.ParseFile(c.fs, path, src, parser.SkipObjectResolution|parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.files = append(c.files, f)
+		c.src = append(c.src, src)
+	}
+	c.info = types.Info{
+		Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{},
+		Implicits: map[ast.Node]types.Object{},
+	}
+	cfg := types.Config{Importer: imp, Error: func(error) {}}
+	c.pkg, _ = cfg.Check("gocorpus", c.fs, c.files, &c.info)
+	for _, f := range c.files {
+		for _, d := range f.Decls {
+			for node := range ast.Preorder(d) {
+				if id, ok := node.(*ast.Ident); ok && c.info.Defs[id] != nil {
+					c.decls[c.info.Defs[id]] = d
+				}
+			}
+		}
+	}
+	return c
+}
+
+// extract keeps the original bodies, declarations and imports used by
+// tests. Object identity distinguishes helpers from shadowing locals.
+func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write func(string, []byte)) {
+	t.Helper()
+	keep := make(map[ast.Decl]bool)
+	imports := make(map[*types.PkgName]bool)
+	dot := make(map[*types.Package]bool)
+	qualified := make(map[*ast.Ident]bool)
+	var visit func(ast.Decl)
+	visit = func(d ast.Decl) {
+		if d == nil || keep[d] {
+			return
+		}
+		keep[d] = true
+		for node := range ast.Preorder(d) {
+			if sel, ok := node.(*ast.SelectorExpr); ok {
+				qualified[sel.Sel] = true
+			}
+			id, ok := node.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			obj := c.info.Uses[id]
+			if obj == nil {
+				continue
+			}
+			if name, ok := obj.(*types.PkgName); ok {
+				imports[name] = true
+			} else if obj.Pkg() != c.pkg {
+				if !qualified[id] {
+					dot[obj.Pkg()] = true
+				}
+			} else {
+				visit(c.decls[obj])
+				// Interface calls need the methods of local concrete types.
+				if typ, ok := obj.(*types.TypeName); ok {
+					if n, ok := typ.Type().(*types.Named); ok {
+						for method := range n.Methods() {
+							visit(c.decls[method])
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, name := range tests {
+		fn, ok := c.decls[c.pkg.Scope().Lookup(name)].(*ast.FuncDecl)
+		if !ok || fn.Body == nil || len(fn.Body.List) == 0 {
+			t.Fatalf("%s: missing test %s", dir, name)
+		}
+		visit(fn)
+	}
+
+	// Keep initializers that reference a selected global, such as the
+	// array filled by the compiler's TestPhi fixture. Other initializers
+	// may build large benchmark tables that the selected tests never use.
+	for _, f := range c.files {
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name != "init" {
+				continue
+			}
+			for node := range ast.Preorder(fn) {
+				if id, ok := node.(*ast.Ident); ok && keep[c.decls[c.info.Uses[id]]] {
+					visit(fn)
+					break
+				}
+			}
+		}
+	}
+
+	for i, f := range c.files {
+		if !slices.ContainsFunc(f.Decls, func(d ast.Decl) bool { return keep[d] }) {
+			continue
+		}
+		src := c.src[i]
+		var out bytes.Buffer
+		out.WriteString("package main\n")
+		// The maps tests are in-package but only need exported functions.
+		if f.Name.Name == "maps" {
+			out.WriteString("import . \"maps\"\n")
+		}
+		text := func(n ast.Node) []byte {
+			return src[c.fs.Position(n.Pos()).Offset:c.fs.Position(n.End()).Offset]
+		}
+		for _, spec := range f.Imports {
+			if p := c.info.PkgNameOf(spec); p != nil && (imports[p] || p.Name() == "." && dot[p.Imported()]) {
+				fmt.Fprintf(&out, "import %s\n", text(spec))
+			}
+		}
+		for _, d := range f.Decls {
+			if keep[d] {
+				if fn, ok := d.(*ast.FuncDecl); ok && fn.Doc != nil {
+					out.Write(text(fn.Doc))
+					out.WriteByte('\n')
+				}
+				out.Write(text(d))
+				out.WriteByte('\n')
+			}
+		}
+		write(filepath.Join(dir, filepath.Base(c.fs.Position(f.Pos()).Filename)), out.Bytes())
+	}
+}

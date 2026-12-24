@@ -265,6 +265,29 @@ separate binaries built with the active toolchain. The interpreter uses
 stack and garbage collector tests. The scan reports rejected programs
 and model limits as skips. The regular set requires every program to run.
 
+`TestGoStdlib` runs selected tests from `GOROOT/src`, including compiler
+regressions, runtime behavior and standard library APIs. It copies each
+test and the declarations it uses into a temporary module. The compiler
+fixtures share helpers across files. The other tests use helpers from
+their own file. Both runs use the original assertions. A failure message
+can show the type of a composite argument in place of its contents.
+
+To include more standard library tests and discover nonempty compiler
+tests under `cmd/compile/internal/test/testdata`, use a trusted checkout
+and a toolchain compatible with its tests.
+
+```
+SCHEDTEST_GO_SRC=/path/to/go/src go test -count=1 -v -run '^TestGoStdlib$' ./internal/modeltest
+```
+
+This selects test sources. Imports come from the active toolchain.
+The regular tests remain mandatory during a scan. Additional tests can
+report interpreter compilation errors and model limits as skips. A
+native skip, a failed assertion or an incomplete search fails the run.
+The selection avoids assertions about allocation counts, random map
+order and wall-clock progress. In particular, a long timeout in a Go
+test can expire between two steps of a runnable actor in the model.
+
 `BenchmarkTransfer` in `internal/modeltest` measures repeated searches on
 a compiled machine.
 `BenchmarkRetained` estimates live bytes per state after collection
