@@ -615,27 +615,35 @@ func panicTypedNil() {
 }
 func panicUntypedNil() { panic(nil) }
 
-// A typed nil pointer and the non-nil pointer Go creates for panic(nil)
-// both implement runtime.Error with the same message.
-func TestNativeNilPanicIdentity(t *testing.T) {
-	for _, tc := range []struct {
-		actual, replacement string
-		typed               bool
-	}{
-		{"panicTypedNil", "panicUntypedNil", true},
-		{"panicUntypedNil", "panicTypedNil", false},
+func replayBackground() context.Context { return context.Background() }
+func replayTODO() context.Context       { return context.TODO() }
+
+// Compare the payload through helpers, aliases and deferred calls. A
+// replacement changes the value without changing the route, even for
+// the two nil panics that have identical messages.
+func TestNativePanicIdentity(t *testing.T) {
+	for i, tc := range []struct{ actual, replacement string }{
+		{"panicTypedNil", "panicUntypedNil"},
+		{"panicUntypedNil", "panicTypedNil"},
+		{"replayBackground", "replayTODO"},
+		{"replayTODO", "replayBackground"},
 	} {
 		for _, replace := range []bool{false, true} {
 			var cfg schedtest.ModelConfig
 			if replace {
 				cfg.Replace = map[string]string{"modeltest." + tc.actual: tc.replacement}
 			}
-			m, err := schedtest.CompileCaseWithConfig(cfg, tc.typed, func(s *schedtest.Scenario, typed bool) {
+			m, err := schedtest.CompileCaseWithConfig(cfg, i, func(s *schedtest.Scenario, i int) {
 				s.Go("panic", func(*schedtest.Actor) {
-					if typed {
+					switch i {
+					case 0:
 						panicTypedNil()
-					} else {
+					case 1:
 						defer panicUntypedNil()
+					case 2:
+						panic(replayBackground())
+					case 3:
+						defer func() { panic(replayTODO()) }()
 					}
 				})
 			})
@@ -647,5 +655,21 @@ func TestNativeNilPanicIdentity(t *testing.T) {
 				t.Errorf("%s replace=%t: reproduced=%t, %v", tc.actual, replace, r.Reproduced, err)
 			}
 		}
+	}
+}
+
+func TestNativeDerivedContextPanic(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("panic", func(*schedtest.Actor) {
+			ctx := context.WithValue(context.Background(), 1, 2)
+			panic(ctx)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{})
+	if r, err := m.ReplayNative(t, failure); err == nil || !strings.Contains(err.Error(), "cannot compare panic payload") || r.Native != nil {
+		t.Errorf("reproduced=%t, %v", r.Reproduced, err)
 	}
 }

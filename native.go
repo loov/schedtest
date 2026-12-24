@@ -573,17 +573,27 @@ func (v *Executor) projectPanic(x int64) {
 	if v.projectedPanic == nil {
 		return
 	}
-	if kindOf(x) != wordBox && v.builtinError(x) {
+	switch kindOf(x) {
+	case wordError, wordSentinel:
 		*v.projectedPanic = errorPayload{v.image, x}
-		return
-	}
-	if kindOf(x) != wordBox {
-		return
-	}
-	box := v.values[-stackBase-x]
-	if box[0] == v.runtimeError {
-		*v.projectedPanic = runtimeError(v.text[box[1]])
-	} else {
-		*v.projectedPanic = v.panicPayload(v.dynamicType(x), box[1])
+	case wordContext:
+		switch x {
+		case backgroundContext:
+			*v.projectedPanic = context.Background()
+		case todoContext:
+			*v.projectedPanic = context.TODO()
+		default:
+			// Derived contexts carry state that projectable rejects.
+			*v.projectedPanic = v.panicPayload(v.dynamicType(x), x)
+		}
+	case wordBox:
+		box := v.values[-stackBase-x]
+		if box[0] == v.runtimeError {
+			*v.projectedPanic = runtimeError(v.text[box[1]])
+		} else {
+			*v.projectedPanic = v.panicPayload(v.dynamicType(x), box[1])
+		}
+	default:
+		panic(limitation("cannot project panic payload"))
 	}
 }
