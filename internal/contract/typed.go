@@ -37,6 +37,7 @@ type typed struct {
 	info    *types.Info
 	uses    map[types.Object]bool       // what the check reads outside old, including lock receivers
 	states  map[token.Pos]lockState     // by the closing parenthesis of the call
+	results map[token.Pos]bool          // result uses passed by address to an ensures
 	entry   map[token.Pos]bool          // identifiers used inside old
 	olds    map[token.Pos]*ast.CallExpr // likewise, with old in the way
 }
@@ -107,6 +108,12 @@ func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope)
 			for id, obj := range t.info.Uses {
 				if !t.entry[id.Pos()] {
 					t.uses[obj] = true
+					if v, ok := obj.(*types.Var); in.old && ok && v.Kind() == types.ResultVar && v.Parent() == in.Scope {
+						if t.results == nil {
+							t.results = make(map[token.Pos]bool)
+						}
+						t.results[id.Pos()] = true
+					}
 				}
 			}
 			return t, nil
@@ -288,6 +295,12 @@ func (r *fileContracts) codeOf(t *typed, x ast.Expr, old oldFunc) (string, error
 	var edits []insertion
 	var err error
 	ast.Inspect(x, func(n ast.Node) bool {
+		if id, ok := n.(*ast.Ident); ok && t.results[id.Pos()] {
+			// Read the actual result so &x and addresses of fields
+			// still designate the storage the callee returned.
+			edits = append(edits, insertion{int(id.Pos()) - 1 - from, len(id.Name), "(*" + id.Name + ")" + r.at(file(id.End()))})
+			return false
+		}
 		call, ok := n.(*ast.CallExpr)
 		if !ok || err != nil {
 			return err == nil

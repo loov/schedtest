@@ -482,7 +482,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	if err := r.unguarded(fn, cm, x, unlock); err != nil {
 		return "", err
 	}
-	var params, args, loads []string
+	var params, args []string
 	for _, field := range fn.Type.Params.List {
 		typ := field.Type
 		typText := r.text(typ)
@@ -505,7 +505,6 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 				}
 				params = append(params, id.Name+" *"+r.text(field.Type))
 				args = append(args, "&"+id.Name)
-				loads = append(loads, fmt.Sprintf("%[1]s := *%[1]s; _ = %[1]s;", id.Name))
 			}
 		}
 	}
@@ -547,8 +546,8 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		recv = "(" + recvName + " " + r.text(fn.Recv.List[0].Type) + ") "
 		callee = recvName + "." + gen
 	}
-	fmt.Fprintf(&r.appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin(%s) { return }\n\t{ %s %s }\n}\n",
-		recv, gen, typeParams, strings.Join(params, ", "), flag(false), strings.Join(loads, " "), stmt)
+	fmt.Fprintf(&r.appended, "\nfunc %s%s%s(%s) {\n\tif schedtest_contractUnwinding() || !schedtest_contractBegin(%s) { return }\n\t%s\n}\n",
+		recv, gen, typeParams, strings.Join(params, ", "), flag(false), stmt)
 	register := fmt.Sprintf("defer %s(%s);", callee, strings.Join(args, ", "))
 	if len(oldArgs) > 0 {
 		if err := r.stubs(x, "schedtest_contractEnd"); err != nil {
