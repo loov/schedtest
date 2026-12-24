@@ -359,9 +359,9 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			visit(t.Elem(), c.addressable)
 		case *types.Struct:
 			for field := range t.Fields() {
-				// Encoders can reach exported fields promoted through
+				// Encoders and fmt can reach exported fields through
 				// an unexported embedded struct or pointer to one.
-				if field.Exported() || field.Embedded() && !c.contained {
+				if field.Exported() || field.Embedded() {
 					visit(field.Type(), c.addressable)
 				}
 			}

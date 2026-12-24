@@ -764,3 +764,24 @@ func TestGlobalDecodedMap(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type promotedPrinter int
+
+var promotedPrints int
+
+func (promotedPrinter) String() string { promotedPrints++; return "printed" }
+
+func TestGlobalPromotedPrint(t *testing.T) {
+	type alias = embeddedField[promotedPrinter]
+	printBox := func(x any) { _ = fmt.Sprint(x) }
+	printBox(struct{ alias }{})
+	if promotedPrints == 0 {
+		t.Fatal("missing String call")
+	}
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("read", func(*schedtest.Actor) { _ = promotedPrints })
+	})
+	if err == nil || !strings.Contains(err.Error(), "modeltest.promotedPrints") {
+		t.Fatalf("want rejection of promoted writer, got %v", err)
+	}
+}
