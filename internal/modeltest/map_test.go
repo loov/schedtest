@@ -258,3 +258,79 @@ func TestNilMapInterfaceKey(t *testing.T) {
 		})
 	})
 }
+
+func TestDynamicMapKeys(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("keys", func(a *schedtest.Actor) {
+			type alias = any
+			type key struct{ P *int }
+			m := make(map[alias]int)
+			bad := []int{1}
+			panicProgram(a, "runtime hash of unhashable type: []int", func() { delete(m, bad) })
+			p := new(int)
+			m[key{p}], m[nil], m[0] = 1, 2, 3
+			z := float64(m[1])
+			m[z] = 4
+			m[-z] = 5
+			panicProgram(a, "runtime runtime error: hash of unhashable type []int", func() { m[bad] = 1 })
+			panicProgram(a, "runtime runtime error: hash of unhashable type []int", func() { _ = m[[2]any{z / z, bad}] })
+			n := 0
+			for k, x := range m {
+				a.Step("relocate")
+				if m[k] != x {
+					panic("lost key")
+				}
+				n += x
+			}
+			if n != 11 || m[key{p}] != 1 || m[z] != 5 || len(m) != 4 {
+				panic("wrong map")
+			}
+			delete(m, key{p})
+			if len(m) != 3 {
+				panic("delete")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func nanKeys[K comparable](a *schedtest.Actor, nan K) {
+	m := map[K]int{nan: 1}
+	m[nan] = 2
+	delete(m, nan)
+	if m[nan] != 0 || len(m) != 2 {
+		panic("found NaN")
+	}
+	n := 0
+	for k, x := range m {
+		a.Step("next")
+		if k == k {
+			panic("not NaN")
+		}
+		n += x
+		m[nan] = 4
+	}
+	if n != 3 {
+		panic("lost duplicate NaN")
+	}
+	n = 0
+	for range m {
+		clear(m)
+		m[nan] = 5
+		a.Step("clear")
+		n++
+	}
+	if n != 1 {
+		panic("stale NaN")
+	}
+}
+
+func TestNaNMapKeys(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("nan", func(a *schedtest.Actor) {
+			var zero float64
+			nanKeys(a, zero/zero)
+			nanKeys[any](a, zero/zero)
+			nanKeys(a, complex(zero/zero, zero))
+		})
+	}, schedtest.Options{})
+}

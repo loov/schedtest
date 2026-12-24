@@ -1103,10 +1103,18 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			return it
 		}
 		var keys types.Type
-		if m, ok := i.X.Type().Underlying().(*types.Map); ok && addressKey(m.Key()) {
-			keys = v.backingType(keysStorage, m.Key(), nil)
+		key := i.X.Type().Underlying().(*types.Map).Key()
+		if addressKey(key) || types.IsInterface(key) {
+			keys = v.backingType(keysStorage, key, nil)
 		}
-		it := v.backingStore(3, iteratorStorage, keys)
+		size := int64(3)
+		if dynamicKey(key) {
+			size = 5
+		}
+		it := v.backingStore(size, iteratorStorage, keys)
+		if addr != 0 && dynamicKey(key) {
+			v.Store(it+3, v.Load(addr+1))
+		}
 		v.Store(it, addr)
 		if addr != 0 {
 			// Next reads only the keys. Values can hold references,

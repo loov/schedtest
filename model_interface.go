@@ -227,21 +227,37 @@ func (v *Executor) equalWords(x, y int64) bool {
 	return v.compareInterface(x, y, uncomparable)
 }
 
-const uncomparable = "runtime error: comparing uncomparable type "
+type comparisonMode uint8
+
+const (
+	uncomparable comparisonMode = iota
+	hashKey
+	emptyMapKey
+)
+
+func (m comparisonMode) prefix() string {
+	switch m {
+	case hashKey:
+		return "runtime error: hash of unhashable type "
+	case emptyMapKey:
+		return "hash of unhashable type: "
+	}
+	return "runtime error: comparing uncomparable type "
+}
 
 // compareInterface also checks map keys. The runtime reports different
 // errors for comparison, hashing and a lookup in a nil map.
-func (v *Executor) compareInterface(x, y int64, prefix string) bool {
+func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
 	if kindOf(x) == wordBox && kindOf(y) == wordBox {
 		a, b := v.values[-stackBase-x], v.values[-stackBase-y]
 		if a[0] == b[0] {
 			t := v.tables[a[0]-1].typ
 			if !types.Comparable(t) {
-				panic(runtimeError(prefix + typeName(t)))
+				panic(runtimeError(mode.prefix() + typeName(t)))
 			}
 			if needsGoEquality(t) {
 				n := width(t)
-				return v.equalParts(t, v.words(a[1], n), v.words(b[1], n), prefix)
+				return v.equalParts(t, v.words(a[1], n), v.words(b[1], n), mode)
 			}
 		}
 	}
@@ -251,7 +267,7 @@ func (v *Executor) compareInterface(x, y int64, prefix string) bool {
 // hash panics like Go when a map hashes an interface key that holds an
 // uncomparable type. Comparing the key with itself finds the same type.
 func (v *Executor) hash(x int64) {
-	v.compareInterface(x, x, "runtime error: hash of unhashable type ")
+	v.compareInterface(x, x, hashKey)
 }
 
 // Interfaces can panic during comparison. Floating-point equality must
@@ -292,27 +308,28 @@ func (v *Executor) words(x, n int64) []int64 {
 // Fields and elements compare in order and stop at the first
 // difference, so an interface holding an uncomparable type panics only
 // when the comparison reaches it.
-func (v *Executor) equalParts(t types.Type, x, y []int64, prefix string) bool {
+func (v *Executor) equalParts(t types.Type, x, y []int64, mode comparisonMode) bool {
 	if !needsGoEquality(t) {
 		return slices.Equal(x, y)
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		return v.numberBinary(u.Kind(), token.EQL, x[0], y[0]) != 0
+		// Hashing must keep checking later fields even after a NaN.
+		return mode != uncomparable || v.numberBinary(u.Kind(), token.EQL, x[0], y[0]) != 0
 	case *types.Interface:
-		return v.compareInterface(x[0], y[0], prefix)
+		return v.compareInterface(x[0], y[0], mode)
 	case *types.Struct:
 		for i := range u.NumFields() {
 			f := u.Field(i)
 			at, n := offset(u, i), width(f.Type())
-			if f.Name() != "_" && !v.equalParts(f.Type(), x[at:at+n], y[at:at+n], prefix) {
+			if f.Name() != "_" && !v.equalParts(f.Type(), x[at:at+n], y[at:at+n], mode) {
 				return false
 			}
 		}
 	case *types.Array:
 		n := width(u.Elem())
 		for at := int64(0); at < u.Len()*n; at += n {
-			if !v.equalParts(u.Elem(), x[at:at+n], y[at:at+n], prefix) {
+			if !v.equalParts(u.Elem(), x[at:at+n], y[at:at+n], mode) {
 				return false
 			}
 		}

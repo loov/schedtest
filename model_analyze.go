@@ -195,8 +195,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 				}
 				if m, ok := ins.(*ssa.MakeMap); ok {
 					a.hasBacking = true
-					if keyKinds(m.Type().Underlying().(*types.Map).Key()) == nil {
-						report("map keys must fit the model allocation limit and be pointers, channels, booleans, integers, strings or structs and arrays of booleans, integers and strings")
+					if !validMapKey(m.Type().Underlying().(*types.Map).Key()) {
+						report("map keys must fit the model allocation limit and be pointers, channels, interfaces, booleans, numbers, strings or structs and arrays of booleans, integers and strings")
 					}
 				}
 				if box, ok := ins.(*ssa.MakeInterface); ok && !mutexLocker(box) && (types.NewMethodSet(box.Type()).Len() > 0 || dynamicBox(box)) {

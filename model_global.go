@@ -378,7 +378,7 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 			init.channel = x
 		case *ssa.MakeMap:
 			// Entries of a map literal are stored after the make.
-			if keyKinds(x.Type().Underlying().(*types.Map).Key()) == nil || slices.ContainsFunc(*x.Referrers(), func(ref ssa.Instruction) bool {
+			if !validMapKey(x.Type().Underlying().(*types.Map).Key()) || slices.ContainsFunc(*x.Referrers(), func(ref ssa.Instruction) bool {
 				_, debug := ref.(*ssa.DebugRef)
 				return !debug && ref != op
 			}) {

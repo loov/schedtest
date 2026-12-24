@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"cmp"
+	"go/token"
 	"go/types"
 	"maps"
 	"slices"
@@ -67,19 +68,22 @@ func addressKey(t types.Type) bool {
 	return false
 }
 
-// keyKinds lists the basic kind of each word of a map key: a pointer or
-// channel, compared by address, or a boolean, integer or string, or a
-// struct or array of them. It returns nil for any other key, such as an
-// interface, or a struct with a pointer field, which the collector does
-// not relocate.
-func keyKinds(t types.Type) []types.BasicInfo {
-	if addressKey(t) {
-		return []types.BasicInfo{types.IsInteger}
+// These keys need Go equality and can be non-reflexive. Neither raw
+// register words nor a sorted search can distinguish their entries.
+func dynamicKey(t types.Type) bool { return types.IsInterface(t) || floating(t) }
+
+func (v *Executor) sameKey(t types.Type, x, y int64) bool {
+	if types.IsInterface(t) {
+		return v.equalWords(x, y)
 	}
-	return scalarKinds(t)
+	return v.numberBinary(t.Underlying().(*types.Basic).Kind(), token.EQL, x, y) != 0
 }
 
-// scalarKinds is keyKinds for keys without addresses.
+func validMapKey(t types.Type) bool {
+	return addressKey(t) || dynamicKey(t) || scalarKinds(t) != nil
+}
+
+// scalarKinds describes the words of a sortable key.
 func scalarKinds(t types.Type) []types.BasicInfo {
 	// Even a struct with only integer fields can hold a movable model
 	// address, as a copied trace.Task does.
@@ -171,13 +175,21 @@ func (v *Executor) compareWord(kind types.BasicInfo, x, y int64) int {
 }
 
 // find locates a key or its insertion point in a map entry list. A nil
-// map has no entries. Analysis checks keyKinds for allocated maps.
+// map has no entries. Analysis checks the key layout of allocated maps.
 func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	if len(data) == 0 {
 		return 0, false
 	}
 	// Collection and symmetry can reorder addresses. Keep these maps in
 	// insertion order so every runner sees the same first key.
+	if dynamicKey(typ) {
+		for i := 0; i < len(data); i += 2 {
+			if v.sameKey(typ, data[i], key) {
+				return i, true
+			}
+		}
+		return len(data), false
+	}
 	if addressKey(typ) {
 		for i := 0; i < len(data); i += 2 {
 			if data[i] == key {
@@ -191,7 +203,7 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 		if v.keyLayouts == nil {
 			v.keyLayouts = map[types.Type][]types.BasicInfo{}
 		}
-		kinds = keyKinds(typ)
+		kinds = scalarKinds(typ)
 		v.keyLayouts[typ] = kinds
 	}
 	compare := func(x int64) int { return v.compareKey(kinds, x, key) }
@@ -204,7 +216,7 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 func (v *Executor) checkNilKey(t types.Type, key int64) {
 	if needsGoEquality(t) {
 		words := v.words(key, width(t))
-		v.equalParts(t, words, words, "hash of unhashable type: ")
+		v.equalParts(t, words, words, emptyMapKey)
 	}
 }
 
@@ -221,7 +233,23 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	}
 	k := v.eval(key)
 	mask := mapKey(addr, k)
+	dynamic := dynamicKey(key.Type())
+	if dynamic {
+		mask = mapAll(addr)
+	}
 	data := v.mapRead(addr, mask)
+	if dynamic {
+		if val == nil && len(data) == 0 {
+			v.checkNilKey(key.Type(), k)
+		} else if types.IsInterface(key.Type()) {
+			v.hash(k)
+		}
+		// A fresh marker after clear distinguishes new NaN entries from
+		// those saved by a live iterator. Only NaN insertions need one.
+		if val != nil && !v.sameKey(key.Type(), k, k) && v.Load(addr+1) == 0 {
+			v.Store(addr+1, v.allocate(1, types.Typ[types.Int]))
+		}
+	}
 	i, found := v.find(data, k, key.Type())
 	if val == nil && !found {
 		return
@@ -265,7 +293,7 @@ func (v *Executor) editEntries(data []int64, i int, found bool, k int64, val ssa
 	case val == nil:
 		return slices.Delete(data, i, i+2)
 	case found:
-		data[i+1] = v.eval(val)
+		data[i], data[i+1] = k, v.eval(val)
 		return data
 	default:
 		return slices.Insert(data, i, k, v.eval(val))
@@ -289,9 +317,16 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 	addr, k := v.eval(i.X), v.eval(i.Index)
 	var data []int64
 	if addr != 0 {
-		data = v.mapRead(addr, mapKey(addr, k))
-	} else {
+		mask := mapKey(addr, k)
+		if dynamicKey(i.Index.Type()) {
+			mask = mapAll(addr)
+		}
+		data = v.mapRead(addr, mask)
+	}
+	if len(data) == 0 {
 		v.checkNilKey(i.Index.Type(), k)
+	} else if types.IsInterface(i.Index.Type()) {
+		v.hash(k)
 	}
 	j, ok := v.find(data, k, i.Index.Type())
 	var x int64
@@ -308,13 +343,33 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 // current values and omits new keys.
 func (v *Executor) next(i *ssa.Next) int64 {
 	it := v.eval(i.Iter)
-	data := v.entries(v.Load(it))
+	addr := v.Load(it)
+	data := v.entries(addr)
+	typ := i.Iter.(*ssa.Range).X.Type().Underlying().(*types.Map).Key()
 	original := v.values[v.Load(it+1)]
 	for j := v.Load(it + 2); j < int64(len(original)); j++ {
 		v.Store(it+2, j+1)
 		key := original[j]
-		if k, ok := v.find(data, key, i.Iter.(*ssa.Range).X.Type().Underlying().(*types.Map).Key()); ok {
-			return v.pack(1, key, data[k+1])
+		if dynamicKey(typ) && !v.sameKey(typ, key, key) {
+			// NaN entries cannot be updated or deleted individually. Their
+			// relative order survives all edits except clear.
+			if v.Load(it+3) != v.Load(addr+1) {
+				continue
+			}
+			n := v.Load(it + 4)
+			for k := 0; k < len(data); k += 2 {
+				if !v.sameKey(typ, data[k], data[k]) {
+					if n == 0 {
+						v.Store(it+4, v.Load(it+4)+1)
+						return v.pack(1, key, data[k+1])
+					}
+					n--
+				}
+			}
+			panic(limitation("internal error: missing NaN map entry"))
+		}
+		if k, ok := v.find(data, key, typ); ok {
+			return v.pack(1, data[k], data[k+1])
 		}
 	}
 	return v.pack(0, 0, 0)

@@ -293,10 +293,10 @@ execute.
   the model cancels the parent first and the child inherits its cause.
   In Go the child timer can fire first and supply its own cause.
 - Same-module concrete methods called through nonempty interfaces.
-  Map keys can be integers, strings, booleans, structs and arrays of
-  them, pointers or channels. Interface keys and structs with pointer
-  fields are unsupported. Range visits keys in sorted order, field by
-  field for structs. Pointer and channel keys keep insertion order. A range
+  Map keys can be numbers, strings, booleans, pointers, channels,
+  interfaces, or structs and arrays of integers, strings and booleans.
+  Range visits sortable keys in sorted order, field by field for structs.
+  Pointer, channel, interface, float and complex keys keep insertion order. A range
   skips deleted keys and ignores later insertions. Other Go iteration
   orders are outside this model.
 - `time.Now`, `time.Since`, `time.Until`, `Time.Add`, `Time.Sub`,

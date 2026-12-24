@@ -86,6 +86,9 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		case "clear":
 			if addr != 0 {
 				v.mapWrite(addr, 0, mapAll(addr))
+				if dynamicKey(x.Type().Underlying().(*types.Map).Key()) {
+					v.Store(addr+1, 0)
+				}
 				delete(v.mapEdits, addr)
 			}
 		case "delete":

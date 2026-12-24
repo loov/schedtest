@@ -67,7 +67,12 @@ func (v *Executor) mapStore(t *types.Map) int64 {
 	if addressKey(t.Key()) {
 		key = t.Key()
 	}
-	return v.allocate(1, v.backingType(mapStorage, t.Elem(), key))
+	size := int64(1)
+	if dynamicKey(t.Key()) {
+		key = t.Key()
+		size++ // clear marker
+	}
+	return v.allocate(size, v.backingType(mapStorage, t.Elem(), key))
 }
 
 // cells lists the backing words that may hold references. Range keeps
@@ -80,8 +85,14 @@ func (b *backing) cells(n int64, visit func(int64, types.Type)) {
 		}
 	case mapStorage:
 		visit(0, b)
+		if n > 1 {
+			visit(1, opaque)
+		}
 	case iteratorStorage:
 		visit(0, opaque)
+		if n > 3 {
+			visit(3, opaque)
+		}
 		if b.elem != nil {
 			visit(1, b.elem)
 		}
