@@ -62,6 +62,9 @@ func TestJoinShared(t *testing.T) {
 				err = errors.Join(err, err)
 			}
 			var dst *plainError
+			if _, ok := errors.AsType[*plainError](err); ok {
+				panic("AsType match")
+			}
 			if !errors.Is(err, err) || errors.Is(err, errors.New("absent")) || errors.As(err, &dst) {
 				panic("match")
 			}

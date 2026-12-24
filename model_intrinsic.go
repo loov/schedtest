@@ -320,6 +320,10 @@ func init() {
 
 		"libmodel.customOperand": {run: compute(func(v *Executor, a words) int64 { return boolWord(v.customOperand(a[0], byte(a[1]), a[2] != 0)) }), use: invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.errorChildren": {run: compute(func(v *Executor, a words) int64 { return v.errorChildren(a[0]) }), use: invisible | quiet, gap: noGap, in: anywhere},
+		"libmodel.asBuiltin": {run: compute(func(v *Executor, a words) int64 {
+			found, custom := v.asBuiltin(a[0], a[1])
+			return v.pack(boolWord(found), boolWord(custom))
+		}), use: invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.assignError": {run: compute(func(v *Executor, a words) int64 {
 			dst, t := v.asTarget(a[1])
 			return boolWord(v.assignError(a[0], dst, t))
@@ -672,7 +676,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "newTask", "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf", "hash", "customOperand":
+		case "newTask", "yield", "condJoin", "condPark", "errorChildren", "asBuiltin", "assignError", "sameError", "errorf", "hash", "customOperand":
 			return "libmodel." + fn.Name()
 		}
 	}

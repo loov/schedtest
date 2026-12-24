@@ -338,6 +338,15 @@ func (v *Executor) asTarget(target int64) (int64, types.Type) {
 	return box[1], t
 }
 
+// asBuiltin lets As and AsType share the search of built-in errors.
+func (v *Executor) asBuiltin(err, target int64) (found, custom bool) {
+	if err == 0 {
+		return false, false
+	}
+	dst, t := v.asTarget(target)
+	return v.walkErrors(err, func(x int64) bool { return v.assignError(x, dst, t) })
+}
+
 // assignError stores err at dst when its dynamic type is assignable to t.
 // With SharedMemory that is a store like any other, unless dst is a local
 // of the actor.

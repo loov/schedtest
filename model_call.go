@@ -848,11 +848,7 @@ func (v *Executor) isError(_ behavior, _ *ssa.CallCommon, a words) (int64, outco
 }
 
 func (v *Executor) asError(_ behavior, _ *ssa.CallCommon, a words) (int64, outcome) {
-	if a[0] == 0 {
-		return 0, finished
-	}
-	dst, t := v.asTarget(a[1])
-	found, custom := v.walkErrors(a[0], func(x int64) bool { return v.assignError(x, dst, t) })
+	found, custom := v.asBuiltin(a[0], a[1])
 	if custom {
 		v.runCopy("errors.As", a[0], a[1])
 		return 0, entered

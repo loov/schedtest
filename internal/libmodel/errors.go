@@ -13,6 +13,10 @@ import "strings"
 // errors it wraps.
 func errorChildren(err error) ([]error, bool) { return nil, false }
 
+// asBuiltin searches the built-in error graph once, stopping if the
+// rest of the search needs a method of the program.
+func asBuiltin(err error, target any) (found, custom bool) { return false, false }
+
 // assignError stores err in *target and reports whether the dynamic type
 // of err fits the pointer's element type, as errors.As does.
 func assignError(err error, target any) bool { return false }
@@ -132,7 +136,11 @@ type AsTypeOf[E error] struct{ err error }
 
 // AsType runs in place of errors.AsType.
 func (a AsTypeOf[E]) AsType() (E, bool) {
-	var result, hook E
+	var result E
+	if found, custom := asBuiltin(a.err, &result); !custom {
+		return result, found
+	}
+	var hook E
 	direct, custom := as(a.err, &result, &hook)
 	if custom {
 		return hook, true
