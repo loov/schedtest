@@ -11,6 +11,7 @@ import (
 	"go/importer"
 	"go/token"
 	"go/types"
+	"go/version"
 	"io"
 	"os"
 	"os/exec"
@@ -465,6 +466,12 @@ func (b Build) goCommand(dir string, args ...string) ([]byte, error) {
 	// directory and reports other paths than the compiler recorded.
 	cmd.Env = cmd.Environ()
 	if !Installed {
+		// Release tags and export data depend on the Go version. The
+		// launcher on PATH may select a different one for this module.
+		toolchain, _, _ := strings.Cut(runtime.Version(), " ")
+		if version.IsValid(toolchain) {
+			cmd.Env = append(cmd.Env, "GOTOOLCHAIN="+toolchain)
+		}
 		cmd.Env = append(cmd.Env, envFrom(settings())...)
 	}
 	var stdout, stderr bytes.Buffer
@@ -600,13 +607,20 @@ var listSettings = append([]string{"GOWORK", "GO111MODULE", "GOMODCACHE", "GOPAT
 // comes from the binary, because the environment can name another one than
 // a cross-compiled binary runs on.
 func envFrom(settings []debug.BuildSetting) []string {
+	// An empty variable still inherits go env -w. A comma is an
+	// empty experiment list and overrides that default too.
+	experiments := ","
 	var env []string
 	for _, s := range settings {
+		if s.Key == "GOEXPERIMENT" {
+			experiments = s.Value
+			continue
+		}
 		if slices.Contains(targetSettings, s.Key) {
 			env = append(env, s.Key+"="+s.Value)
 		}
 	}
-	return env
+	return append(env, "GOEXPERIMENT="+experiments)
 }
 
 // CancelConstructor reports whether fn returns a fresh context cancellation

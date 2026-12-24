@@ -34,7 +34,7 @@ func TestFlagsFrom(t *testing.T) {
 	if got, want := flagsFrom(settings, nil), []string{"-tags=foo,bar", "-race", "-mod=vendor"}; !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
-	if got, want := envFrom(settings), []string{"CGO_ENABLED=0", "GOOS=plan9", "GOARCH=arm", "GOARM=6"}; !slices.Equal(got, want) {
+	if got, want := envFrom(settings), []string{"CGO_ENABLED=0", "GOOS=plan9", "GOARCH=arm", "GOARM=6", "GOEXPERIMENT=,"}; !slices.Equal(got, want) {
 		t.Fatal(got)
 	}
 }
