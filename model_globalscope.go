@@ -453,6 +453,14 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 			}
 		}
 	}
+	// An initializer can copy the interface to another global, pass it
+	// to a helper or take its address. Only a box left untouched after
+	// the store can be tracked by its destination alone.
+	for i, m := range boxed {
+		if reads[m.stored] {
+			boxed[i].stored = nil
+		}
+	}
 	return list[:named:named], list[named:], boxed
 }
 
