@@ -59,3 +59,43 @@ func (b *Builder) WriteString(s string) (int, error) {
 	b.buf = append(b.buf, s...)
 	return len(s), nil
 }
+
+// runeWidth reports the required length from the lead byte alone.
+// An invalid lead already encodes a complete RuneError.
+func runeWidth(b byte) int {
+	switch {
+	case b < 0xc2 || b > 0xf4:
+		return 1
+	case b < 0xe0:
+		return 2
+	case b < 0xf0:
+		return 3
+	default:
+		return 4
+	}
+}
+
+// Stop at the first invalid continuation. Later bytes can be uninitialized.
+func runePrefix(p []byte) string {
+	for i := 2; i < len(p); i++ {
+		if prefix := string(p[:i]); utf8.FullRuneInString(prefix) {
+			return prefix
+		}
+	}
+	return string(p)
+}
+
+func DecodeRune(p []byte) (rune, int) {
+	if len(p) == 0 {
+		return utf8.RuneError, 0
+	}
+	n := runeWidth(p[0])
+	if len(p) < n {
+		return utf8.RuneError, 1
+	}
+	return utf8.DecodeRuneInString(runePrefix(p[:n]))
+}
+
+func FullRune(p []byte) bool {
+	return len(p) != 0 && (len(p) >= runeWidth(p[0]) || utf8.FullRuneInString(runePrefix(p)))
+}

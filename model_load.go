@@ -140,6 +140,12 @@ func libModel(fn *ssa.Function) *ssa.Function {
 			return model.Func("NewTask")
 		}
 		return nil
+	case "unicode/utf8":
+		switch base.Name() {
+		case "DecodeRune", "FullRune":
+			return model.Func(base.Name())
+		}
+		return nil
 	case "strings":
 		if r := base.Signature.Recv(); r != nil {
 			if ptr, ok := r.Type().(*types.Pointer); ok && types.Unalias(ptr.Elem()).(*types.Named).Obj().Name() == "Builder" {
@@ -198,6 +204,7 @@ var sourceLibrary = map[string]bool{
 	"container/list": true,
 	"container/ring": true,
 	"unicode/utf8":   true,
+	"unicode/utf16":  true,
 
 	"golang.org/x/sync/errgroup":  true,
 	"golang.org/x/sync/semaphore": true,

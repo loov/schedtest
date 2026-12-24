@@ -252,7 +252,7 @@ execute.
   `math/bits` and the functions `math.NaN`, `math.Inf` and
   `math.Copysign` execute without yielding. The model runs `cmp`, `slices`,
   `maps`, `sort`, `container/heap`, `container/list`, `container/ring`
-  and `unicode/utf8` from their Go source, and also
+  `unicode/utf16` and `unicode/utf8` from their Go source, and also
   `golang.org/x/sync/errgroup` and `golang.org/x/sync/semaphore` when
   the module requires `golang.org/x/sync`. A function that reaches
   reflection or the runtime, such as `sort.Slice`, fails compilation.
@@ -359,10 +359,13 @@ this" from a scenario failure. A limitation is never minimized, and
 reproducible failure. `Compile` returns the same type when setup or an
 invariant after it reaches a limit. Panics in the scenario remain a `Fault`.
 
-The model supports `strconv.Itoa`, `strconv.FormatBool` and a subset of
+The model decodes the first UTF-8 rune and checks its completeness
+on the host, reading at most four bytes from a modeled slice.
+It supports `strconv.Itoa`, `strconv.FormatBool`, `strconv.FormatUint`,
+`strconv.Quote`, `strconv.QuoteRune` and a subset of
 `strings`, including `HasPrefix`, `Index`, `TrimSpace`, `Cut`, `Split`, `SplitN`,
 `Fields` and `Join`. See [the full list](../model_strings.go) in
-`stringFunctions`. Calls such as `Clone`, `LastIndexByte`, `Map` and
+`stringFunctions`. Calls such as `Clone`, `Map` and
 `IndexRune` are unsupported. A `syscall.Errno` works as an error, with
 its `Error` text, `errors.Is` and `errors.As`. `errors.Is` matches it
 with `os.ErrPermission`, `os.ErrExist`, `os.ErrNotExist` and

@@ -1,8 +1,10 @@
 package modeltest
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/loov/schedtest"
 )
@@ -85,6 +87,72 @@ func TestStringConversions(t *testing.T) {
 			}
 			if string(src[1]) != "ÿ" {
 				panic("bad code point")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestWireText(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("text", func(*schedtest.Actor) {
+			b := []byte("😀!")
+			if utf8.FullRune(b[:3]) || !utf8.FullRune(b) || !utf8.FullRune([]byte{0xff}) {
+				panic("full rune")
+			}
+			if r, n := utf8.DecodeRune(b); r != '😀' || n != 4 {
+				panic("decode")
+			}
+			if r, n := utf8.DecodeRune(b[:2]); r != utf8.RuneError || n != 1 {
+				panic("truncated rune")
+			}
+			if r, n := utf8.DecodeRune(nil); r != utf8.RuneError || n != 0 {
+				panic("empty input")
+			}
+			if strconv.Quote("a\n\xff") != `"a\n\xff"` || strconv.FormatUint(^uint64(0), 16) != "ffffffffffffffff" {
+				panic("format")
+			}
+			defer func() {
+				if recover() != "strconv: illegal AppendInt/FormatInt base" {
+					panic("invalid base")
+				}
+			}()
+			strconv.FormatUint(1, 37)
+		})
+	}, schedtest.Options{})
+}
+
+// Reading one extra byte faults on the unwritten scratch suffix.
+func TestRuneReadPrefix(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		b := make([]byte, 4)
+		schedtest.Scratch(s, b[1:])
+		// SharedMemory can end a step between any two accesses.
+		// Keep every byte we intend to read outside the scratch suffix.
+		pair := make([]byte, 4)
+		schedtest.Scratch(s, pair[2:])
+		s.Go("decode", func(*schedtest.Actor) {
+			b[0] = 'A'
+			if r, n := utf8.DecodeRune(b); r != 'A' || n != 1 || !utf8.FullRune(b) {
+				panic("ASCII")
+			}
+			b[0] = 0xff
+			if r, n := utf8.DecodeRune(b); r != utf8.RuneError || n != 1 || !utf8.FullRune(b) {
+				panic("invalid lead")
+			}
+			b[0] = 0xf0
+			if !utf8.FullRune(b) {
+				panic("enough bytes")
+			}
+			if r, n := utf8.DecodeRune(b[:3]); r != utf8.RuneError || n != 1 {
+				panic("truncated")
+			}
+			pair[0], pair[1] = 0xf0, 'x'
+			if r, n := utf8.DecodeRune(pair); r != utf8.RuneError || n != 1 || !utf8.FullRune(pair[:3]) {
+				panic("invalid continuation")
+			}
+			pair[0], pair[1] = 0xc3, 0xa9
+			if r, n := utf8.DecodeRune(pair); r != 'é' || n != 2 || utf8.FullRune(pair[:1]) {
+				panic("two bytes")
 			}
 		})
 	}, schedtest.Options{})

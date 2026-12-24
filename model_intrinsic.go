@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"go/types"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 
@@ -191,10 +190,11 @@ func (op *intrinsic) String() string {
 // context.AfterFunc returns.
 var intrinsics map[string]*intrinsic
 
-// partial lists the functions on strings and bits that can panic.
+// partial lists the word functions that can panic.
 var partial = map[string]bool{
 	// A negative count, or a result that is too long.
 	"strings.Repeat": true, "strings.Replace": true, "strings.ReplaceAll": true, "strings.Join": true,
+	"strconv.FormatUint": true, "strconv.Quote": true,
 	// A zero divisor, or a quotient that overflows.
 	"bits.Div": true, "bits.Div32": true, "bits.Div64": true, "bits.Rem": true, "bits.Rem32": true, "bits.Rem64": true,
 }
@@ -297,9 +297,6 @@ func init() {
 
 		"slices.Grow":     {run: (*Executor).growSlice, use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"slices.Contains": {run: (*Executor).containsElement, use: invisible | quiet | computes | comparesNone | comparesAny | unordered, gap: noGap, in: anywhere},
-
-		"strconv.Itoa":       {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.Itoa(int(a[0]))) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"strconv.FormatBool": {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 
 		"trace.IsEnabled": {run: effect(func(*Executor, words) {}), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 		"libmodel.newTask": {run: compute(func(v *Executor, a words) int64 {
@@ -695,13 +692,10 @@ func intrinsicName(fn *ssa.Function) string {
 	if pkg == "syscall" && fn.Signature.Recv() != nil && isSpecial(fn.Signature.Recv().Type(), "syscall", "Errno") {
 		return "syscall.Errno." + fn.Name()
 	}
-	if pkg == "strings" && fn.Signature.Recv() == nil && stringFunctions["strings."+fn.Name()] != nil {
+	if (pkg == "strings" || pkg == "strconv" || pkg == "unicode/utf8") && fn.Signature.Recv() == nil && stringFunctions[pkg+"."+fn.Name()] != nil {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "errors" && (fn.Name() == "As" || fn.Name() == "New" || fn.Name() == "Join" || fn.Name() == "Is" || fn.Name() == "Unwrap") || pkg == "fmt" && (fn.Name() == "Errorf" || fn.Name() == "Sprintf" || fn.Name() == "Sprint" || fn.Name() == "Sprintln") {
-		return pkg + "." + fn.Name()
-	}
-	if pkg == "strconv" && (fn.Name() == "Itoa" || fn.Name() == "FormatBool") {
 		return pkg + "." + fn.Name()
 	}
 	if pkg == "math" && fn.Signature.Recv() == nil && floatFunctions["math."+fn.Name()] != nil {

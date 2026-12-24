@@ -4,7 +4,9 @@ import (
 	"go/types"
 	"math"
 	"math/bits"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // wordFunc computes a register word from the operands, without waiting.
@@ -41,8 +43,50 @@ func replace(v *Executor, what string, a words, n int) int64 {
 	return v.str(strings.Replace(s, old, next, n))
 }
 
-// These strings functions are pure and run on the host. Strings are text IDs.
+// Quote in chunks at rune boundaries when the escapes could exceed maxText.
+func quoteText(s string) string {
+	if len(s) < maxText/4 {
+		return strconv.Quote(s)
+	}
+	var b strings.Builder
+	var buf []byte
+	b.WriteByte('"')
+	for len(s) != 0 {
+		end := len(s)
+		for i := range s {
+			if i >= 4096 {
+				end = i
+				break
+			}
+		}
+		buf = strconv.AppendQuote(buf[:0], s[:end])
+		checkText("strconv.Quote", int64(b.Len()+len(buf)-1))
+		b.Write(buf[1 : len(buf)-1])
+		s = s[end:]
+	}
+	b.WriteByte('"')
+	return b.String()
+}
+
+// These text functions run on the host. Strings are text IDs.
 var stringFunctions = map[string]wordFunc{
+	"strconv.Itoa":       func(v *Executor, a words) int64 { return v.str(strconv.Itoa(int(a[0]))) },
+	"strconv.FormatBool": func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) },
+	"strconv.FormatUint": func(v *Executor, a words) int64 {
+		if a[1] < 2 || a[1] > 36 {
+			panic(libraryPanic("strconv: illegal AppendInt/FormatInt base"))
+		}
+		return v.str(strconv.FormatUint(uint64(a[0]), int(a[1])))
+	},
+	"strconv.QuoteRune": func(v *Executor, a words) int64 { return v.str(strconv.QuoteRune(rune(a[0]))) },
+	"strconv.Quote":     textMap(quoteText),
+	"unicode/utf8.DecodeRuneInString": func(v *Executor, a words) int64 {
+		r, n := utf8.DecodeRuneInString(v.text[a[0]])
+		return v.pack(int64(r), int64(n))
+	},
+	"unicode/utf8.FullRuneInString": func(v *Executor, a words) int64 {
+		return boolWord(utf8.FullRuneInString(v.text[a[0]]))
+	},
 	"strings.Contains":    textPredicate(strings.Contains),
 	"strings.HasPrefix":   textPredicate(strings.HasPrefix),
 	"strings.HasSuffix":   textPredicate(strings.HasSuffix),
@@ -80,6 +124,9 @@ var stringFunctions = map[string]wordFunc{
 	},
 	"strings.IndexByte": func(v *Executor, a words) int64 {
 		return int64(strings.IndexByte(v.text[a[0]], byte(a[1])))
+	},
+	"strings.LastIndexByte": func(v *Executor, a words) int64 {
+		return int64(strings.LastIndexByte(v.text[a[0]], byte(a[1])))
 	},
 	"strings.Cut": func(v *Executor, a words) int64 {
 		before, after, found := strings.Cut(v.text[a[0]], v.text[a[1]])

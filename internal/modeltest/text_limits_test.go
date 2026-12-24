@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -32,6 +33,32 @@ func TestStringSliceLimit(t *testing.T) {
 		}
 		if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) {
 			t.Errorf("case %d: want slice limit, got %v", i, err)
+		}
+	}
+}
+
+func TestQuoteLimit(t *testing.T) {
+	for _, escaped := range []bool{false, true} {
+		m, err := schedtest.CompileCase(escaped, func(s *schedtest.Scenario, escaped bool) {
+			s.Go("quote", func(*schedtest.Actor) {
+				const n = 1 << 24
+				if escaped {
+					_ = strconv.Quote(strings.Repeat("\x00", n))
+					return
+				}
+				line := strings.Repeat("a", 4095) + "é\xff\n" + strings.Repeat("a", n)
+				got := strconv.Quote(line)
+				if len(got) != len(line)+6 || got[4096:4104] != "é\\xff\\n" {
+					panic("quote")
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if escaped && !errors.As(err, new(schedtest.Limitation)) || !escaped && err != nil {
+			t.Errorf("escaped %t: %v", escaped, err)
 		}
 	}
 }

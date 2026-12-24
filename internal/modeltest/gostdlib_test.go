@@ -42,6 +42,7 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"time/tick", "Tick NewTickerLtZeroDuration TickerResetLtZeroDuration", ""},
 	{"errors/errors", "NewEqual ErrorMethod", ""},
 	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
+	{"encoding/json/internal/jsonwire/wire", "QuoteRune CompareUTF16 TruncatePointer", ""},
 	{"encoding/json/tags", "TagParsing", ""},
 	{"encoding/json/internal/jsonwire/decode", "ConsumeWhitespace ParseHexUint16 ParseUint", ""},
 	{"cmp/cmp", "Or Sort", "Less Compare"},
@@ -198,7 +199,7 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		// list and ring check the unexported links between elements.
 		switch file {
 		case "container/heap/heap", "container/list/list", "container/ring/ring",
-			"encoding/json/tags", "encoding/json/internal/jsonwire/decode":
+			"encoding/json/tags", "encoding/json/internal/jsonwire/decode", "encoding/json/internal/jsonwire/wire":
 			paths = append(paths, file+".go")
 		case "sort/sort":
 			paths = append(paths, "sort/export_test.go", "sort/zsortinterface.go")
