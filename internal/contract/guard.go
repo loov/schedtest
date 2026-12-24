@@ -64,10 +64,19 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 			return false
 		}
 		sel, ok := n.(*ast.SelectorExpr)
+		// A method expression loads its receiver only when called.
+		call, called := n.(*ast.CallExpr)
+		if called {
+			sel, ok = ast.Unparen(call.Fun).(*ast.SelectorExpr)
+		}
 		if !ok || part[sel] || t.entry[sel.Sel.Pos()] {
 			return true
 		}
-		if s := info.Selections[sel]; s != nil && s.Kind() == types.FieldVal {
+		s := info.Selections[sel]
+		if s == nil || called != (s.Kind() == types.MethodExpr) {
+			return true
+		}
+		if s.Kind() == types.FieldVal {
 			// Follow the same field and element paths as writes. A
 			// pointer or map leads to a separate read on the way.
 			for x := sel.X; x != nil && holdsParts(info.TypeOf(x)); {
@@ -346,13 +355,14 @@ func atomicField(t types.Type) bool {
 // loads: the field itself and each embedded pointer that leads to it.
 func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
 	s := info.Selections[sel]
-	if s == nil || s.Kind() != types.FieldVal {
-		return nil
+	first := 0
+	if s.Kind() != types.FieldVal {
+		first = 1 // the last index names the method, not a field
 	}
 	var paths [][]*types.Var
-	for skip := range s.Index() {
+	for skip := first; skip < len(s.Index()); skip++ {
 		guardedPaths(info, sel, skip, nil, func(path []*types.Var) {
-			if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == 0 {
+			if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == first {
 				paths = append(paths, path)
 			}
 		})
@@ -389,12 +399,13 @@ func guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr,
 			x = e.X
 		case *ast.SelectorExpr:
 			s := info.Selections[e]
-			if s == nil || s.Kind() == types.MethodExpr {
+			if s == nil || s.Kind() == types.MethodExpr && skip == 0 {
 				return
 			}
-			// For a method value, follow only the embedded fields
-			// leading to its receiver, leaving out the method index.
-			if s.Kind() == types.MethodVal {
+			// A pointer method may take the receiver's address. A
+			// read of a promoted receiver already skips the method.
+			address := s.Kind() == types.MethodVal && skip == 0
+			if address {
 				skip = 1
 			}
 			// The selector can pass through embedded fields.
@@ -416,7 +427,7 @@ func guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr,
 				owners, fields = append(owners, st), append(fields, st.Field(i).Origin())
 				t = st.Field(i).Type()
 			}
-			if s.Kind() == types.MethodVal {
+			if address {
 				if _, ok := t.Underlying().(*types.Pointer); ok {
 					return // the receiver already holds a pointer
 				}

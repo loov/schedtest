@@ -323,6 +323,9 @@ func (l *byUnlocker) change()     { l.n++ }
 func (l *byEmbeddedOnly) change() { l.n++ }
 func (l *house) change()          { l.n++ }
 `
+		node    = "type node struct{};func(n *node) ok()bool{return n!=nil};"
+		embed   = "type box struct{mu sync.Mutex;*node}\n"
+		replace = "\nfunc(x *box) f(){x.mu.Lock();x.node=&node{};x.mu.Unlock()}\n"
 		nested  = "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();"
 		unlock  = ";x.mu.Unlock()}\n"
 		views   = "type box struct{mu *sync.Mutex; n,m int};type view struct{mu *sync.Mutex; n,m int}\n"
@@ -490,6 +493,17 @@ func (l *house) change()          { l.n++ }
 		{"immutable lock pointer", "type box struct{ mu sync.Mutex; guard *sync.Mutex }\n//schedtest:ensures !x.guard.Locked()\nfunc (x *box) f() { x.mu.Lock(); x.mu.Unlock() }\n", ""},
 		{"pointer method", "//schedtest:ensures x.extra.n > 0\nfunc (x *meter) f() { x.mu.Lock(); x.extra.inc(); x.mu.Unlock() }\n", after},
 		{"pointer method value", "//schedtest:ensures x.extra.n > 0\nfunc (x *meter) f() { u := x.extra.inc; u(); x.mu.Unlock() }\n", after},
+		{"promoted receiver", node + embed + "//schedtest:ensures x.ok()" + replace, after},
+		{"called method expression", node + embed + "//schedtest:ensures (*box).ok(x)" + replace, after},
+		{"unused method expression", node + embed + "//schedtest:ensures (*box).ok!=nil" + replace, ""},
+		{"explicit receiver", node + embed + "//schedtest:ensures x.node.ok()" + replace, after},
+		{"promoted receiver chain", node + "type mid struct{*node};type box struct{mu sync.Mutex;*mid}\n//schedtest:ensures x.ok()\nfunc(x *box) f(){x.mu.Lock();x.mid=&mid{};x.mu.Unlock()}\n", after},
+		{"promoted receiver alias", node + "type alias = node;type box struct{mu sync.Mutex;*alias}\n//schedtest:ensures x.ok()\nfunc(x *box) f(){x.mu.Lock();x.alias=&node{};x.mu.Unlock()}\n", after},
+		{"promoted receiver generic", "type node[T any] struct{};func(n *node[T]) ok()bool{return n!=nil};type box struct{mu sync.Mutex;*node[int]}\n//schedtest:ensures x.ok()\nfunc(x *box) f(){x.mu.Lock();x.node=&node[int]{};x.mu.Unlock()}\n", after},
+		{"promoted value receiver", "type node struct{v bool};func(n node) ok()bool{return n.v};type box struct{mu sync.Mutex;node}\n//schedtest:ensures x.ok()\nfunc(x *box) f(){x.mu.Lock();x.v=true;x.mu.Unlock()}\n", after},
+		{"promoted stable receiver", node + embed + "//schedtest:ensures x.ok()\nfunc(x *box) f(){x.mu.Lock();x.mu.Unlock()}\n", ""},
+		{"shadowed receiver", node + embed + "func(x *box) ok()bool{return x!=nil}\n//schedtest:ensures x.ok()" + replace, ""},
+		{"promoted entry receiver", node + embed + "//schedtest:ensures old(x.ok())" + replace, ""},
 		{"promoted pointer method", "//schedtest:ensures x.n > 0\nfunc (x *meter) f() { x.inc(); x.mu.Unlock() }\n", after},
 		{"method of pointer field", "//schedtest:ensures x.ptr != nil\nfunc (x *meter) f() { x.ptr.inc(); x.mu.Unlock() }\n", ""},
 		{"value method", "//schedtest:ensures x.extra.n > 0\nfunc (x *meter) f() { x.extra.read(); x.mu.Unlock() }\n", ""},
