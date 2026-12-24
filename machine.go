@@ -434,7 +434,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
 	}
-	if _, ok := find[*planError](err); ok {
+	if planIssue(err) {
 		return x.stats, err
 	}
 	if err != nil {

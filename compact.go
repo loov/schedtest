@@ -34,6 +34,12 @@ type Mutation[Snapshot comparable] struct {
 	WritePercent int
 }
 
+// A failed plan check has no replayable schedule, even if the check
+// itself was inconclusive.
+func planIssue(err error) bool {
+	return has[*planError](err) || wraps(err, errPanicComparison)
+}
+
 // planError reports a Mutation that disagrees with its Machine. Explore
 // returns it as is, since replaying the path would not run the mutation.
 type planError struct {
@@ -166,9 +172,18 @@ func (x *traversal[S]) compact() (err error) {
 		}
 		r := x.machine.newReplay(x.opts)
 		failure := r.run(x.path)
-		if q, ok := find[*panicFailure](failure); ok && slices.Equal(x.path, r.path) && reflect.DeepEqual(p.payload, q.payload) {
+		q, ok := find[*panicFailure](failure)
+		if !ok || !slices.Equal(x.path, r.path) {
+			err = x.planBug("%v", err)
+			return
+		}
+		match, issue := comparePanics(p.raw, q.raw)
+		switch {
+		case issue != nil:
+			err = fmt.Errorf("%w of type %T after steps %s", issue, p.raw, Schedule(x.path))
+		case match:
 			err, x.path = failure, r.path
-		} else {
+		default:
 			err = x.planBug("%v", err)
 		}
 	}()

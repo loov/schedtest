@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"testing"
@@ -343,5 +344,41 @@ func TestCompactPanicAgreement(t *testing.T) {
 	_, err = m.Explore(Options{Compact: true})
 	if !has[*Failure](err) || !has[*panicFailure](err) {
 		t.Fatal(err)
+	}
+}
+
+func TestCompactPanicValues(t *testing.T) {
+	short := func() { i := -1; _ = []int{1}[i] }
+	long := func() { i := -1; _ = []int{1, 2}[i] }
+	f := func() {}
+	fn := func() { panic(f) }
+	nan := func() { panic(math.NaN()) }
+	for _, opt := range []Options{{Compact: true}, {Compact: true, Audit: true}, {Compact: true, Verify: true}} {
+		for _, test := range []struct {
+			name          string
+			apply, resume func()
+		}{
+			{"different", short, long},
+			{"same", short, short},
+			{"function", fn, fn},
+			{"nan", nan, nan},
+		} {
+			m := tableMachine()
+			m.Mutation.Apply = func(*tableState, Choice) { test.apply() }
+			m.Resume = func(tableState, Choice) tableState { test.resume(); return tableState{} }
+			_, err := m.Explore(opt)
+			switch test.name {
+			case "different":
+				planBug(t, err)
+			case "same":
+				if !has[*Failure](err) || !has[*panicFailure](err) {
+					t.Fatal(err)
+				}
+			default:
+				if !errors.Is(err, errPanicComparison) || has[*Failure](err) {
+					t.Errorf("%s: %v", test.name, err)
+				}
+			}
+		}
 	}
 }

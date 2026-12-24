@@ -82,7 +82,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 			result, failure = st, err
 		}
 		// A configuration error is not a disagreement with the reference.
-		if _, ok := find[*planError](err); ok {
+		if planIssue(err) {
 			return err
 		}
 		if baseline != nil {
