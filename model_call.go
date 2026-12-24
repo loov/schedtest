@@ -405,6 +405,7 @@ const condPark = "Cond.Wait"
 // The latter two have model-specific layouts in specialKinds.
 const (
 	condLocker  = 1
+	condSkipped = 2 // tickets left by a panic before parking
 	condChecker = 3
 )
 
@@ -439,6 +440,15 @@ func (v *Executor) waitMutex(how behavior, addr int64) bool {
 	}
 	mu := v.Load(addr + condLocker)
 	if mu == 0 {
+		if !v.resuming {
+			// Wait takes its ticket before calling L.Unlock. A panic
+			// from L.Lock after a wakeup leaves no ticket behind.
+			if v.waiters(addr) != 0 {
+				panic(limitation("nil Cond.L while other actors wait"))
+			}
+			v.Store(addr+condSkipped, v.Load(addr+condSkipped)+1)
+			v.act()
+		}
 		panic(nilDereference)
 	}
 	if v.resuming && v.Load(mu) != 0 {
@@ -481,6 +491,14 @@ func (v *Executor) notify(how behavior, addr int64, one bool) bool {
 	// A notification reads and updates other continuations.
 	if v.work != nil {
 		v.work.record = nil
+	}
+	// Tickets from failed Unlock calls precede all live waiters.
+	if skipped := v.Load(addr + condSkipped); skipped != 0 {
+		if one {
+			v.Store(addr+condSkipped, skipped-1)
+			return false
+		}
+		v.Store(addr+condSkipped, 0)
 	}
 	// Visit waiters in the same actor order used by offer. A signal
 	// selects one waiter by rank and a broadcast wakes them all.

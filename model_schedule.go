@@ -292,14 +292,33 @@ func (s *image) offer(id int) (string, int) {
 	// existing waiters or started waiting since this actor parked.
 	if t.signal != 0 {
 		n := 0
-		for i := range s.actors {
-			if s.actors[i].cond == t.signal {
-				n++
-			}
+		for range s.signalChoices(t.signal) {
+			n++
 		}
-		return t.gate, max(1, n)
+		return t.gate, n
 	}
 	return t.gate, t.variants
+}
+
+// signalChoices yields the actor that each Signal variant can wake.
+// A ticket left by a failed Wait takes precedence over live waiters.
+func (s *image) signalChoices(addr int64) func(func(int) bool) {
+	return func(yield func(int) bool) {
+		found := false
+		if addr < stackBase && s.load(addr+condSkipped) == 0 {
+			for i := range s.actors {
+				if s.actors[i].cond == addr {
+					found = true
+					if !yield(i) {
+						return
+					}
+				}
+			}
+		}
+		if !found {
+			yield(-1)
+		}
+	}
 }
 
 // advance applies one scheduling choice without a reusable workspace.
