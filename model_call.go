@@ -561,8 +561,17 @@ func (v *Executor) call(i *ssa.Call) bool {
 		}
 		if c.IsInvoke() {
 			switch c.Method.Name() {
-			case "Error", "Unwrap", "Timeout", "Temporary":
+			case "Error", "Unwrap", "Timeout", "Temporary", "Is":
 				if x := v.eval(c.Value); v.builtinErrorMethod(x, c.Method) {
+					if kindOf(x) == wordBox {
+						op := intrinsics["syscall.Errno."+c.Method.Name()]
+						a := words{v.values[-stackBase-x][1]}
+						for n, arg := range c.Args {
+							a[n+1] = v.eval(arg)
+						}
+						result, out := v.operate(op, op.gap, c, a)
+						return v.finish(f, result, out)
+					}
 					return v.finish(f, v.errorMethod(x, c.Method.Name()), finished)
 				}
 			}

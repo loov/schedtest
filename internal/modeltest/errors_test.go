@@ -311,10 +311,14 @@ func (b box[T]) Error() string { return "box" }
 func TestErrnoIs(t *testing.T) {
 	setup := func(s *schedtest.Scenario) {
 		s.Go("", func(a *schedtest.Actor) {
-			for _, err := range []error{syscall.EACCES, &wrapError{syscall.EACCES}} {
+			code := syscall.EACCES
+			for _, err := range []error{code, &code, &wrapError{code}, &wrapError{&code}} {
 				if !errors.Is(err, os.ErrPermission) || errors.Is(err, os.ErrNotExist) {
 					a.Fatal("wrong match")
 				}
+			}
+			if !code.Is(os.ErrPermission) || errors.Is(&code, code) || !errors.Is(&code, &code) {
+				a.Fatal("wrong pointer match")
 			}
 			if !errors.Is(&wrapError{syscall.ENOSYS}, errors.ErrUnsupported) || errors.Is(&wrapError{syscall.EINVAL}, errors.ErrUnsupported) {
 				a.Fatal("wrong support match")
@@ -325,4 +329,25 @@ func TestErrnoIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	schedtest.ModelConfig{Sentinels: []string{"os.ErrPermission", "os.ErrNotExist", "errors.ErrUnsupported"}}.Check(t, setup, schedtest.Options{})
+}
+
+func TestErrnoTimeout(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("", func(*schedtest.Actor) {
+			for _, code := range []syscall.Errno{syscall.ETIMEDOUT, syscall.EINTR, syscall.EINVAL} {
+				if code.Timeout() != (code == syscall.ETIMEDOUT) || code.Temporary() != (code != syscall.EINVAL) {
+					panic("wrong errno status")
+				}
+				for _, e := range []net.Error{code, &code} {
+					if e.Timeout() != code.Timeout() || e.Temporary() != code.Temporary() {
+						panic("wrong timeout or temporary status")
+					}
+				}
+			}
+		})
+	}
+	if _, err := schedtest.Explore(t, setup, schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+	schedtest.Check(t, setup, schedtest.Options{})
 }

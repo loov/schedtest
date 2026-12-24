@@ -290,7 +290,10 @@ func init() {
 		"sync.Cond.Broadcast":   {run: blocking(func(v *Executor, _ behavior, a words) bool { return v.notify(runs, a[0], false) }), use: comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
 		"sync.Cond.Signal":      {run: blocking(func(v *Executor, how behavior, a words) bool { return v.notify(how, a[0], true) }), use: comparesNone, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
 
-		"syscall.Errno.Error": {run: compute(func(v *Executor, a words) int64 { return v.str(syscall.Errno(a[0]).Error()) }), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"syscall.Errno.Error":     {run: compute(func(v *Executor, a words) int64 { return v.str(syscall.Errno(a[0]).Error()) }), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"syscall.Errno.Is":        {run: compute(func(v *Executor, a words) int64 { return boolWord(v.errnoIs(a[0], a[1])) }), use: invisible | quiet | comparesAny | describes, gap: noGap, in: anywhere},
+		"syscall.Errno.Timeout":   {run: compute(func(v *Executor, a words) int64 { return boolWord(syscall.Errno(a[0]).Timeout()) }), use: invisible | quiet | comparesNone, gap: noGap, in: anywhere},
+		"syscall.Errno.Temporary": {run: compute(func(v *Executor, a words) int64 { return boolWord(syscall.Errno(a[0]).Temporary()) }), use: invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 
 		"slices.Grow":     {run: (*Executor).growSlice, use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"slices.Contains": {run: (*Executor).containsElement, use: invisible | quiet | computes | comparesNone | comparesAny | unordered, gap: noGap, in: anywhere},
@@ -686,8 +689,8 @@ func intrinsicName(fn *ssa.Function) string {
 			}
 		}
 	}
-	if pkg == "syscall" && fn.Name() == "Error" && fn.Signature.Recv() != nil && special(fn.Signature.Recv().Type()) == "syscall.Errno" {
-		return "syscall.Errno.Error"
+	if pkg == "syscall" && fn.Signature.Recv() != nil && isSpecial(fn.Signature.Recv().Type(), "syscall", "Errno") {
+		return "syscall.Errno." + fn.Name()
 	}
 	if pkg == "strings" && fn.Signature.Recv() == nil && stringFunctions["strings."+fn.Name()] != nil {
 		return pkg + "." + fn.Name()

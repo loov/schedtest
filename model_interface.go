@@ -89,20 +89,11 @@ func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table i
 		target = impl
 	}
 	buildPackage(target)
-	if target == method {
-		recv := d.typ
-		if ptr, ok := recv.(*types.Pointer); ok {
-			recv = ptr.Elem()
-		}
-		if special(recv) == "syscall.Errno" {
-			// A pointer needs the Error wrapper for its nil check and
-			// any replacement. The model handles Is in sameError.
-			errMethod, _, _ := types.LookupFieldOrMethod(recv, false, nil, "Error")
-			if recv == d.typ || sel.Obj() != errMethod {
-				d.methods[c.Method.Id()] = nil
-				return ""
-			}
-		}
+	// The interpreter runs the value methods of Errno as intrinsics.
+	// Keep pointer wrappers for their nil check and any replacement.
+	if target == method && isSpecial(d.typ, "syscall", "Errno") && intrinsicOf(method) != nil {
+		d.methods[c.Method.Id()] = nil
+		return ""
 	}
 	d.methods[c.Method.Id()] = target
 	if len(target.Blocks) == 0 {

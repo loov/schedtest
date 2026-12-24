@@ -261,7 +261,12 @@ func (v *Executor) sameError(err, target int64) bool {
 	if types.Comparable(v.dynamicType(target)) && v.equalWords(err, target) {
 		return true
 	}
-	if !v.isErrno(err) || kindOf(target) != wordSentinel {
+	return v.isErrno(err) && v.errnoIs(v.values[-stackBase-err][1], target)
+}
+
+// errnoIs calls syscall.Errno.Is with the host counterpart of a sentinel.
+func (v *Executor) errnoIs(code, target int64) bool {
+	if kindOf(target) != wordSentinel {
 		return false
 	}
 	for g, id := range v.sentinels {
@@ -269,7 +274,7 @@ func (v *Executor) sameError(err, target int64) bool {
 			continue
 		}
 		if host, ok := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; ok {
-			return syscall.Errno(v.values[-stackBase-err][1]).Is(host)
+			return syscall.Errno(code).Is(host)
 		}
 		if _, ok := sentinelText(g); !ok {
 			// The sentinel can be another name for one of these.
