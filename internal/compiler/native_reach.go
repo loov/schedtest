@@ -264,7 +264,9 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		// Preorder visits a helper's name before its arguments. The
 		// lock only covers calls that follow the entire expression.
 		holds := lock != nil && n.Pos() >= lock.End()
-		if holds && !deferred(call, stack) && (op == releases || r.from(n, releases, map[ast.Node]bool{}).name != "") {
+		release := (holds || !started) && !deferred(call, stack) &&
+			(op == releases || r.from(n, releases, map[ast.Node]bool{}).name != "")
+		if holds && release {
 			unlocks[n] = true
 		}
 		if op == locks || op == syncs {
@@ -275,6 +277,11 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		}
 		inner := r.from(n, syncs|locks, map[ast.Node]bool{})
 		if inner.name == "" {
+			// A release can be the first operation, including in
+			// a helper that does nothing else.
+			if release {
+				started = true
+			}
 			return
 		}
 		if started {
@@ -309,6 +316,17 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		if !once {
 			bad = inner
 		} else {
+			// Arguments execute before the helper. Any synchronization
+			// there takes the step that would cover the helper.
+			for _, arg := range call.Args {
+				if _, lit := ast.Unparen(arg).(*ast.FuncLit); lit {
+					continue // covered follows calls of the callback in the helper
+				}
+				if r.search(arg, inner.name, anySync, map[ast.Node]bool{}).name != "" {
+					bad = inner
+					return
+				}
+			}
 			firstHelper, helperPos = inner, call.Pos()
 			bad = r.covered(callee.Origin(), active)
 		}

@@ -212,6 +212,7 @@ func TestNativeRewriteReach(t *testing.T) {
 	const add = "may run Box.Add (box.go:4) without a step"
 	const adder = "type adder interface{ Add(int) int }\n"
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
+	const put = locked + "func (l *Locked) put(i int){ l.ch<-i }\n"
 	for _, tt := range []struct{ name, head, setup, body, want string }{
 		{"generic len", "func count[T ~chan int](ch T) int { return len(ch) }\n", "ch := make(chan int)", "count(ch)", "may run count"},
 		{"generic range", "func drain[T ~chan int | ~<-chan int](ch T) { for range ch {} }\n", "ch := make(chan int)", "drain(ch)", "may run drain"},
@@ -287,6 +288,20 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"release in receive", locked + "func (l *Locked) slot() int { l.ch<-1;return 0 }\nfunc (l *Locked) drop() chan int { l.unlock();return l.ch }\nfunc (l *Locked) Pop() { l.lock();var a [1]bool;select {case _,a[l.slot()]=<-l.drop():} }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.slot"},
 		{"release in another receive", locked + "func (l *Locked) slot() int { l.ch<-1;return 0 }\nfunc (l *Locked) drop() chan int { l.unlock();return l.ch }\nfunc (l *Locked) Pop() { l.lock();var a [1]bool;select {case _,a[l.slot()]=<-l.ch:case <-l.drop():} }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.slot"},
 		{"release in unchosen target", locked + "func (l *Locked) drop() int { l.unlock();return 0 }\nfunc (l *Locked) Pop() { l.lock();var a [1]bool;select {case _,a[l.drop()]=<-l.ch:case <-l.ch:l.send()} }\n", "l := new(Locked)", "l.Pop()", ""},
+		{"atomic argument", put + "func (l *Locked) Pop() { l.put(int(l.n.Load())) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
+		{"receive argument", put + "func (l *Locked) Pop() { l.put(<-l.ch) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
+		{"nested argument", put + "func id[T any](v T) T{return v}\nfunc (l *Locked) Pop() { p:=l; p.put(id(<-p.ch)) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
+		{"atomic receiver", put + "func (l *Locked) read() *Locked { l.n.Load(); return l }\nfunc (l *Locked) Pop() { l.read().put(1) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
+		{"receive receiver", put + "func (l *Locked) Pop() { c:=make(chan *Locked); (<-c).put(1) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
+		{"called closure", locked + "func (l *Locked) store(f func() int) { l.ch<-f() }\nfunc (l *Locked) Pop() { l.store(func() int { return <-l.ch }) }\n", "l := new(Locked)", "l.Pop()", "Pop runs the function"},
+		{"unevaluated closure", locked + "func (l *Locked) store(f func() int) { l.ch<-1 }\nfunc (l *Locked) Pop() { l.store(func() int { return <-l.ch }) }\n", "l := new(Locked)", "l.Pop()", ""},
+		{"closure argument", put + "func (l *Locked) Pop() { l.put(func() int {return <-l.ch}()) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
+		{"ordinary argument", put + "func (l *Locked) Pop() { l.put(1) }\n", "l := new(Locked)", "l.Pop()", ""},
+		{"guarded argument", put + "func (l *Locked) Pop() { l.lock(); l.put(int(l.n.Load())); l.unlock() }\n", "l := new(Locked)", "l.Pop()", ""},
+		{"initial unlock", locked + "func (l *Locked) Pop() { l.mu.Unlock(); l.send() }\n", "l := new(Locked); l.mu.Lock()", "l.Pop()", "Pop runs Locked.send"},
+		{"initial release helper", locked + "func (l *Locked) Pop() { l.unlock(); l.send() }\n", "l := new(Locked); l.mu.Lock()", "l.Pop()", "Pop runs Locked.send"},
+		{"initial release argument", put + "func (l *Locked) drop() int {l.unlock();return 1}\nfunc (l *Locked) Pop() { l.put(l.drop()) }\n", "l := new(Locked); l.mu.Lock()", "l.Pop()", "Pop runs Locked.put"},
+		{"initial deferred release", locked + "func (l *Locked) Pop() { defer l.unlock(); l.send() }\n", "l := new(Locked); l.mu.Lock()", "l.Pop()", ""},
 		{"release in argument", locked + "func (l *Locked) drop() int { l.unlock(); return 1 }\nfunc (l *Locked) put(i int){ l.ch<-i }\nfunc (l *Locked) Pop() { l.lock(); l.put(l.drop()) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
 		{"release in generic argument", locked + "func drop[T sync.Locker](mu T) int { mu.Unlock();return 1 }\nfunc (l *Locked) put(i int){ l.ch<-i }\nfunc (l *Locked) Pop() { l.lock(); l.put(drop(&l.mu)) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
 		{"release in closure argument", locked + "func (l *Locked) put(i int){ l.ch<-i }\nfunc (l *Locked) Pop() { l.lock(); l.put(func() int { l.unlock(); return 1 }()) }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.put"},
@@ -308,7 +323,7 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"deferred first argument", locked + "func (l *Locked) count() int64 { return l.n.Load() }\nfunc (l *Locked) Pop() { defer println(l.count()) }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"send after return", locked + "func (l *Locked) Pop() { l.lock(); defer l.send(); l.unlock() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
 		{"send in goroutine", locked + "func (l *Locked) Pop() { l.lock(); go l.send(); l.unlock() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.send"},
-		{"lock argument", locked + "func (l *Locked) begin(_ int64) { l.mu.Lock() }\nfunc (l *Locked) count() int64 { return l.n.Load() }\nfunc (l *Locked) Pop() { l.begin(l.count()); l.wait() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.count"},
+		{"lock argument", locked + "func (l *Locked) begin(_ int64) { l.mu.Lock() }\nfunc (l *Locked) count() int64 { return l.n.Load() }\nfunc (l *Locked) Pop() { l.begin(l.count()); l.wait() }\n", "l := new(Locked)", "l.Pop()", "Pop runs Locked.begin"},
 		{"simple lock argument", locked + "func (l *Locked) begin(_ int64) { l.mu.Lock() }\nfunc (l *Locked) Pop() { l.begin(0); defer l.unlock(); l.wait() }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"deferred unlock", locked + "func (l *Locked) Pop() { mu := &l.mu; mu.Lock(); defer mu.Unlock(); l.wait() }\n", "l := new(Locked)", "l.Pop()", ""},
 		{"helpers under a lock", locked + "func (l *Locked) Pop() { l.lock(); defer l.unlock(); l.wait(); l.n.Add(1) }\n", "l := new(Locked)", "l.Pop()", ""},
