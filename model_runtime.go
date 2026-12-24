@@ -18,6 +18,40 @@ func panicNilPointer(t types.Type) bool {
 	return ok && isSpecial(ptr.Elem(), "runtime", "PanicNilError")
 }
 
+func assertionPointer(t types.Type) bool {
+	ptr, ok := types.Unalias(t).(*types.Pointer)
+	return ok && isSpecial(ptr.Elem(), "runtime", "TypeAssertionError")
+}
+
+// A TypeAssertionError keeps the identities of the types in the failed
+// assertion. Distinct local types can produce identical error text.
+type assertionPanic struct {
+	from, concrete, to types.Type
+	text               string
+}
+
+func (e assertionPanic) same(other assertionPanic) bool {
+	return types.Identical(e.from, other.from) && types.Identical(e.concrete, other.concrete) && types.Identical(e.to, other.to)
+}
+
+func (p *program) assertionID(e assertionPanic) int64 {
+	for i, prev := range p.assertions {
+		if e.same(prev) {
+			return int64(i + 1)
+		}
+	}
+	p.assertions = append(p.assertions, e)
+	return int64(len(p.assertions))
+}
+
+func (v *Executor) assertionText(addr int64) int64 {
+	id := v.Load(addr)
+	if id == 0 {
+		panic(nilDereference)
+	}
+	return v.str(v.assertions[id-1].text)
+}
+
 // runtimeError is a panic that Go raises as a runtime error, which a
 // deferred function can recover. Its text is the one Go prints.
 type runtimeError string
@@ -330,21 +364,23 @@ func assertionPackage(t types.Type) string {
 
 // assertionError formats a failed type assertion of x, with static
 // interface type from, to the type to as Go does.
-func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runtimeError {
+func (v *Executor) assertionError(from types.Type, x int64, to types.Type) assertionPanic {
 	asserted := typeName(to)
 	if x == 0 {
 		// The runtime does not pass on the static type here.
 		static := "interface"
 		if !types.IsInterface(to) {
 			static = typeName(from)
+		} else {
+			from = nil
 		}
-		return runtimeError("interface conversion: " + static + " is nil, not " + asserted)
+		return assertionPanic{from, nil, to, "interface conversion: " + static + " is nil, not " + asserted}
 	}
 	typ, concrete := v.dynamicType(x), v.dynamicTypeName(x)
 	if iface, ok := to.Underlying().(*types.Interface); ok {
 		missing, _ := types.MissingMethod(typ, iface, true)
 		if missing != nil {
-			return runtimeError("interface conversion: " + concrete + " is not " + asserted + ": missing method " + missing.Name())
+			return assertionPanic{nil, typ, to, "interface conversion: " + concrete + " is not " + asserted + ": missing method " + missing.Name()}
 		}
 	}
 	text := "interface conversion: " + typeName(from) + " is " + concrete + ", not " + asserted
@@ -355,13 +391,15 @@ func (v *Executor) assertionError(from types.Type, x int64, to types.Type) runti
 			text += " (types from different scopes)"
 		}
 	}
-	return runtimeError(text)
+	return assertionPanic{from, typ, to, text}
 }
 
 // recoverable returns the text of a modeled panic that Go lets a deferred
 // function recover, and the dispatch table for the recovered value.
 func (a *analysis) recoverable(e any) (msg string, table int64, ok bool) {
 	switch e := e.(type) {
+	case assertionPanic:
+		return e.text, a.assertionPanic, true
 	case runtimeError:
 		return string(e), a.runtimeError, true
 	case libraryPanic:

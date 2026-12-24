@@ -106,6 +106,7 @@ type program struct {
 	layouts      map[types.Type]int64
 	identical    typeutil.Map // canonical types, see canonical
 	layoutCount  int64
+	assertions   []assertionPanic
 }
 
 // str interns a Go string for use in registers and heap words.
@@ -478,7 +479,8 @@ func specialKind(t types.Type) (traceKind, bool) {
 // collector traces that word. Actor and Scenario are handles that the
 // scenario only reaches through pointers.
 var specialKinds = map[string]traceKind{
-	"sync/atomic.Value": traceBox,
+	"runtime.TypeAssertionError": traceScalar, // Index into program.assertions.
+	"sync/atomic.Value":          traceBox,
 
 	"sync/atomic.Pointer":     traceAddress,
 	"runtime/trace.Task":      traceAddress,

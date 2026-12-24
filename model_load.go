@@ -162,6 +162,9 @@ func libModel(fn *ssa.Function) *ssa.Function {
 		}
 		return nil
 	case "runtime":
+		if recv := base.Signature.Recv(); recv != nil && assertionPointer(recv.Type()) {
+			return model.Func("TypeAssertion" + base.Name())
+		}
 		if recv := base.Signature.Recv(); recv != nil && panicNilPointer(recv.Type()) {
 			return model.Func("PanicNil" + base.Name())
 		}

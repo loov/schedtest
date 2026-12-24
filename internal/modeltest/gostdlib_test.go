@@ -178,8 +178,9 @@ func TestModel_%[1]s(t *testing.T) {
 	// together, but don't run unrelated initializers in every scenario.
 	const compiler = "cmd/compile/internal/test/testdata"
 	required := map[string]string{
-		"append": "TestAppend", "array": "TestArray", "break": "TestBreakContinue",
-		"chan": "TestChan", "closure": "TestClosure", "compound": "TestCompound",
+		"append": "TestAppend", "array": "TestArray", "assert": "TestTypeAssertion",
+		"break": "TestBreakContinue",
+		"chan":  "TestChan", "closure": "TestClosure", "compound": "TestCompound",
 		"copy": "TestCopy", "divbyzero": "TestDivByZero",
 	}
 	files := slices.Sorted(maps.Keys(required))

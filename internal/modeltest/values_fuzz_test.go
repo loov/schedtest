@@ -64,6 +64,8 @@ func evaluateValues(x, y int64, op byte) (r valueResult) {
 	case nil:
 	case *runtime.PanicNilError:
 		r.Panic = "panic(nil)"
+	case *runtime.TypeAssertionError:
+		r.Panic = "type assertion: " + z.Error()
 	case runtime.Error:
 		r.Panic = z.Error()
 	case *int:

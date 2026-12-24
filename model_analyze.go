@@ -67,6 +67,7 @@ type analysis struct {
 	// the method that checks them.
 	typeInvariants map[types.Type]*ssa.Function
 	lockOrder      lockOrder // declared with //schedtest:lockorder
+	assertionPanic int64     // dispatch table of *runtime.TypeAssertionError
 	panicNil       int64     // dispatch table of *runtime.PanicNilError
 	runtimeError   int64     // dispatch table of libmodel.RuntimeError when recovers
 	panicString    int64     // dispatch table of string when recovers
@@ -560,11 +561,15 @@ func (a *analysis) heldTypes(root *ssa.Function) map[types.Type]bool {
 func (a *analysis) recoverTables(prog *ssa.Program) {
 	model := prog.ImportedPackage(libModelPath)
 	model.Build()
+	a.assertionPanic = a.table(model.Func("TypeAssertionError").Signature.Params().At(0).Type())
 	a.runtimeError = a.table(model.Type("RuntimeError").Type())
 	a.panicString = a.table(types.Typ[types.String])
 	for _, fn := range a.functions {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
+				if x, ok := ins.(*ssa.TypeAssert); ok && !x.CommaOk {
+					a.hasBacking = true
+				}
 				if p, ok := ins.(*ssa.Panic); ok {
 					if box, ok := p.X.(*ssa.MakeInterface); !ok {
 						a.hasBacking = true

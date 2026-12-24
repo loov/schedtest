@@ -86,6 +86,10 @@ func (s *image) difference(other *image) string {
 		addr := int64(i)
 		x, y := s.load(addr), other.load(addr)
 		switch kind {
+		case compareAssertion:
+			if x == 0 && y == 0 || x != 0 && y != 0 && s.assertions[x-1].same(other.assertions[y-1]) {
+				continue
+			}
 		case compareTime:
 			if (x < timeSplit) == (y < timeSplit) && s.instant(x) == other.instant(y) {
 				continue
@@ -121,6 +125,7 @@ type wordComparison byte
 const (
 	skipWord wordComparison = iota
 	compareScalar
+	compareAssertion
 	compareTime
 	compareText
 	compareComplex
@@ -141,6 +146,8 @@ func comparisonLayout(dst []wordComparison, t types.Type) {
 		dst[0] = compareScalar
 		if isSpecial(t, "time", "Time") {
 			dst[0] = compareTime
+		} else if isSpecial(t, "runtime", "TypeAssertionError") {
+			dst[0] = compareAssertion
 		}
 	} else {
 		switch u := t.Underlying().(type) {

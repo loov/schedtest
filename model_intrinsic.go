@@ -240,6 +240,9 @@ func init() {
 		"contract.Done":          {run: lockState(func(n int64) int64 { return boolWord(n == 2) }), use: invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
 		"contract.Waiters":       {run: compute(func(v *Executor, a words) int64 { v.act(); return v.waiters(notNil(a[0])) }), use: needsWaiters | invisible | needsSyncState | quiet | comparesNone, gap: noGap, in: anywhere},
 
+		"libmodel.assertionText": {run: compute(func(v *Executor, a words) int64 {
+			return v.assertionText(a[0])
+		}), use: invisible | quiet | computes | comparesNone, gap: noGap, in: anywhere},
 		"libmodel.panicNilText": {run: compute(func(v *Executor, _ words) int64 {
 			return v.str(new(runtime.PanicNilError).Error())
 		}), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
@@ -677,7 +680,7 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "panicNilText", "newTask", "yield", "condJoin", "condPark", "errorChildren", "asBuiltin", "assignError", "sameError", "errorf", "hash", "customOperand":
+		case "assertionText", "panicNilText", "newTask", "yield", "condJoin", "condPark", "errorChildren", "asBuiltin", "assignError", "sameError", "errorf", "hash", "customOperand":
 			return "libmodel." + fn.Name()
 		}
 	}

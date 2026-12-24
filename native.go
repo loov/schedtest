@@ -562,6 +562,9 @@ func (p *program) sameType(t types.Type, actual reflect.Type) bool {
 }
 
 func (v *Executor) panicPayload(t types.Type, x int64) any {
+	if assertionPointer(t) && x != 0 {
+		return runtimeError(v.text[v.assertionText(x)])
+	}
 	if panicNilPointer(t) {
 		if x == 0 {
 			return (*runtime.PanicNilError)(nil)

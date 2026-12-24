@@ -509,7 +509,16 @@ func (v *Executor) recoverFailure(unwound *bool) {
 		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
-			f.panicValue = -stackBase - v.pack(table, v.str(msg))
+			value := v.str(msg)
+			if e, ok := e.(assertionPanic); ok {
+				// A second failed assertion has its own pointer even if the
+				// message is identical. Allocation can hit the heap limit.
+				defer v.recoverFailure(nil)
+				addr := v.allocate(1, v.tables[table-1].typ.(*types.Pointer).Elem())
+				v.Store(addr, v.assertionID(e))
+				value = addr
+			}
+			f.panicValue = -stackBase - v.pack(table, value)
 			// An instruction can panic before it reaches the gate that the
 			// actor resumes from. The deferred functions park on their own.
 			v.resuming = false
@@ -1054,6 +1063,8 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 			box := v.values[-stackBase-w]
 			return v.formatWord(box[1], v.tables[box[0]-1].typ)
 		}
+	case assertionPointer(t) && w != 0 && v.Load(w) != 0:
+		return v.text[v.assertionText(w)], true
 	case panicNilPointer(t):
 		return new(runtime.PanicNilError).Error(), true
 	case floating(t):
