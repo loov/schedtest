@@ -7,6 +7,15 @@ import (
 	"math"
 )
 
+var floatFunctions = map[string]wordFunc{
+	"math.NaN": func(_ *Executor, _ words) int64 { return floatWord(types.Float64, math.NaN()) },
+	"math.Inf": func(_ *Executor, a words) int64 { return floatWord(types.Float64, math.Inf(int(a[0]))) },
+	"math.Copysign": func(_ *Executor, a words) int64 {
+		x, y := floatValue(types.Float64, a[0]), floatValue(types.Float64, a[1])
+		return floatWord(types.Float64, math.Copysign(x, y))
+	},
+}
+
 // Store floats by their bits. Complex numbers use an interned pair of
 // component words, with zero reserved for the zero-initialized value.
 func floatWord(k types.BasicKind, f float64) int64 {

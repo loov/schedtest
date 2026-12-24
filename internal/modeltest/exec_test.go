@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/bits"
 	"strconv"
 	"strings"
@@ -170,6 +171,23 @@ type numberCase struct {
 }
 
 func squareNumber[T float32 | complex128](x T) T { return x * x }
+
+func TestSpecialFloats(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		zero := math.Copysign(0, -1)
+		nan := math.NaN()
+		s.Go("compare", func(a *schedtest.Actor) {
+			sign := a.Choose("sign", 3) - 1
+			inf := math.Inf(sign)
+			if nan == nan || 1/zero != math.Inf(-1) || math.Copysign(-2, zero) != -2 {
+				panic("special values")
+			}
+			if (inf < 0) != (sign < 0) || math.Copysign(inf, 1) != 1/(-zero) {
+				panic("infinity")
+			}
+		})
+	}, schedtest.Options{})
+}
 
 func TestFloatingPoint(t *testing.T) {
 	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare}

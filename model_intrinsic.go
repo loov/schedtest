@@ -453,7 +453,7 @@ func init() {
 			return v.choose(a[0], a[1], n)
 		}, use: invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 	}
-	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions} {
+	for _, functions := range []map[string]wordFunc{stringFunctions, bitFunctions, floatFunctions} {
 		for name, f := range functions {
 			use := invisible | quiet | computes | comparesNone
 			if !partial[name] {
@@ -703,6 +703,9 @@ func intrinsicName(fn *ssa.Function) string {
 	}
 	if pkg == "strconv" && (fn.Name() == "Itoa" || fn.Name() == "FormatBool") {
 		return pkg + "." + fn.Name()
+	}
+	if pkg == "math" && fn.Signature.Recv() == nil && floatFunctions["math."+fn.Name()] != nil {
+		return "math." + fn.Name()
 	}
 	if pkg == "math/bits" && bitFunctions["bits."+fn.Name()] != nil {
 		return "bits." + fn.Name()

@@ -114,8 +114,10 @@ func TestTotal(t *testing.T) {
 	for _, name := range []string{"time.Time.Add", "time.Time.Sub"} {
 		check(name, func(a [4]int64) { intrinsics[name].run(&v, runs, nil, a) })
 	}
-	for name := range bitFunctions {
-		check(name, func(a [4]int64) { bitFunctions[name](&v, a) })
+	for _, funcs := range []map[string]wordFunc{bitFunctions, floatFunctions} {
+		for name, fn := range funcs {
+			check(name, func(a [4]int64) { fn(&v, a) })
+		}
 	}
 	if found == 0 {
 		t.Error("nothing panics")

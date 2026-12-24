@@ -28,9 +28,8 @@ var stdlibTests = []struct{ file, required, extra string }{
 		Issue37688 Issue43921 Issue43920 Issue43941`},
 	{"runtime/map",
 		`MapOperatorAssignment MapAppendAssignment Alias IterGrowAndDelete
-		MapHugeZero EmptyKeyAndValue`,
-		`NegativeZero MapAssignmentNan MapOperatorAssignmentNan
-		IncrementAfterDeleteValueInt IncrementAfterDeleteValueInt32
+		MapHugeZero EmptyKeyAndValue NegativeZero MapAssignmentNan MapOperatorAssignmentNan`,
+		`IncrementAfterDeleteValueInt IncrementAfterDeleteValueInt32
 		IncrementAfterDeleteValueInt64 IncrementAfterDeleteKeyStringValueInt
 		IncrementAfterDeleteKeyValueString IncrementAfterBulkClearKeyStringValueInt
 		MapInterfaceKey EmptyMapWithInterfaceKey`},

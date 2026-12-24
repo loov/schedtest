@@ -249,7 +249,8 @@ execute.
   explores only 0, 1 and 3. Float counters are unsupported.
 - `runtime.Gosched` yields to the scheduler. `runtime.Goexit` runs the
   actor's deferred calls and ends it. The integer functions in
-  `math/bits` execute without yielding. The model runs `cmp`, `slices`,
+  `math/bits` and the functions `math.NaN`, `math.Inf` and
+  `math.Copysign` execute without yielding. The model runs `cmp`, `slices`,
   `maps`, `sort`, `container/heap`, `container/list`, `container/ring`
   and `unicode/utf8` from their Go source, and also
   `golang.org/x/sync/errgroup` and `golang.org/x/sync/semaphore` when

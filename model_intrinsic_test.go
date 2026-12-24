@@ -245,7 +245,7 @@ func (op *intrinsic) registers() bool { return op.in[inActor] == fails }
 // pureIntrinsic reports whether an intrinsic computes a result, reads for a
 // contract or ends the path.
 func pureIntrinsic(name string) bool {
-	for _, prefix := range []string{"contract.", "testing.", "errors.", "fmt.", "strconv.", "slices.", "syscall.", "trace.", "strings.", "bits.", "time.Time.", "time.Duration."} {
+	for _, prefix := range []string{"contract.", "testing.", "errors.", "fmt.", "strconv.", "slices.", "syscall.", "trace.", "strings.", "bits.", "math.", "time.Time.", "time.Duration."} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}
