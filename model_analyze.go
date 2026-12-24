@@ -754,56 +754,12 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 	if mutexLocker(i) {
 		return ""
 	}
-	var uses []ssa.Instruction
-	for _, ref := range *i.Referrers() {
-		if _, debug := ref.(*ssa.DebugRef); !debug {
-			uses = append(uses, ref)
-		}
-	}
-	if len(uses) == 1 {
-		switch ref := uses[0].(type) {
-		case *ssa.Panic:
-			return ""
-		case *ssa.Store:
-			if varargCall(ref).has(asserts) {
-				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsNumeric|types.IsString) != 0 {
-					return ""
-				}
-				if types.Implements(i.X.Type(), stringError.(*types.Interface)) {
-					// assertionMessage prints the type name.
-					return ""
-				}
-				return "assertion arguments must be numbers, strings, booleans or errors"
-			}
-		}
-	}
-	if len(uses) == 0 || types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) {
+	// Boxes stored in assertion arguments carry their dynamic type.
+	// assertionMessage can report that type even for composite values.
+	if types.NewMethodSet(i.Type()).Len() > 0 || dynamicBox(i) || len(uses(i)) <= 1 {
 		return ""
 	}
 	return "unsupported interface conversion " + i.String()
-}
-
-// varargCall traces a boxed argument through the compiler's variadic array to
-// check which function consumes it.
-func varargCall(store *ssa.Store) *intrinsic {
-	idx, ok := store.Addr.(*ssa.IndexAddr)
-	if !ok {
-		return nil
-	}
-	array, ok := idx.X.(*ssa.Alloc)
-	if !ok || array.Comment != "varargs" {
-		return nil
-	}
-	for _, ref := range *array.Referrers() {
-		if slice, ok := ref.(*ssa.Slice); ok {
-			for _, use := range *slice.Referrers() {
-				if call, ok := use.(*ssa.Call); ok {
-					return intrinsicOf(call.Call.StaticCallee())
-				}
-			}
-		}
-	}
-	return nil
 }
 
 // configured reports whether names holds name, including with an empty value.

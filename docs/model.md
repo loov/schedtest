@@ -38,8 +38,9 @@ unknown handle or captures a reassigned one, compilation fails. Move
 the comparison into the test or pass its result as a case input.
 
 The interpreted runner stops at the first failure,
-so `Error` and `Errorf` end the actor like `Fatal`. Use numbers,
-strings, booleans or errors in messages. The model does not call String
+so `Error` and `Errorf` end the actor like `Fatal`. Messages show the
+values of numbers, strings and booleans. For composite values, pointers
+and channels they show the type name. The model does not call String
 or Error methods written in Go. Built-in errors, such as those from
 `errors.New` or `fmt.Errorf`, print their text. A custom error prints
 its type name, such as `(*example.com/pkg.MyError)`, and a configured

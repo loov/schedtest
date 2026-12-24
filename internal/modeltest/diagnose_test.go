@@ -553,3 +553,27 @@ func TestCapturedTestingAlias(t *testing.T) {
 		t.Errorf("want a capture error, got %v", err)
 	}
 }
+
+// Upstream tests often include the entire input in a diagnostic, even
+// when the only assertion is about one element.
+func TestCompositeDiagnostics(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("check", func(a *schedtest.Actor) {
+			x := []int{1}
+			if x[0] != 1 {
+				t.Fatal(x)
+			}
+			m := map[string]int{"x": 2}
+			if a.Choose("report", 2) != 0 {
+				t.Errorf("got %v %v %v, want %d", x, m, &x[0], m["x"])
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if err == nil || !strings.Contains(err.Error(), "got ([]int) (map[string]int) (*int), want 2") {
+		t.Fatal(err)
+	}
+}
