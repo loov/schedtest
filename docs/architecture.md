@@ -279,7 +279,9 @@ The JSON wire tests run from the source of the experimental package
 even without the experiment enabled. Where Go defines `InvalidTextError`,
 three additional tables check literals, numbers and strings. In those
 tables the model compares error structs by value and sentinels by
-identity in place of `reflect.DeepEqual`.
+identity in place of `reflect.DeepEqual`. The scanner tests use the same
+comparison for syntax errors. They run with both pool reuse policies
+and omit the stack trace that Go collects for each case label.
 A failure message can show the type of a composite argument in place
 of its contents.
 

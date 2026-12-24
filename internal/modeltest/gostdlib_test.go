@@ -17,7 +17,10 @@ import (
 	"testing"
 )
 
-const wireDecode = "encoding/json/internal/jsonwire/decode"
+const (
+	wireDecode  = "encoding/json/internal/jsonwire/decode"
+	jsonScanner = "encoding/json/scanner"
+)
 
 var wireErrorTests = []string{"ConsumeLiteral", "ConsumeString", "ConsumeNumber"}
 
@@ -47,6 +50,8 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"errors/errors", "NewEqual ErrorMethod", ""},
 	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
 	{"encoding/json/internal/jsonwire/wire", "QuoteRune CompareUTF16 TruncatePointer", ""},
+	{jsonScanner, "Valid CompactAndIndent CompactSeparators IndentErrors", ""},
+	{"encoding/json/encode", "HTMLEscape", ""},
 	{"encoding/json/tags", "TagParsing", ""},
 	{wireDecode, "ConsumeWhitespace ParseHexUint16 ParseUint", ""},
 	{"cmp/cmp", "Or Sort", "Less Compare"},
@@ -90,11 +95,19 @@ func TestGoStdlib(t *testing.T) {
 			drivers[pkg] = b
 		}
 		var options string
-		if pkg == "sort/search" && name == "TestFind" || pkg == wireDecode {
+		switch {
+		case pkg == jsonScanner:
+			options = ", sequentialSubtests, scannerPoolConfig"
+			if name == "TestIndentErrors" {
+				options += ", compareErrors"
+			}
+		case pkg == wireDecode:
 			options = ", sequentialSubtests"
-		}
-		if pkg == wireDecode && slices.Contains(wireErrorTests, strings.TrimPrefix(name, "Test")) {
-			options += ", wireErrors"
+			if slices.Contains(wireErrorTests, strings.TrimPrefix(name, "Test")) {
+				options += ", compareErrors"
+			}
+		case pkg == "sort/search" && name == "TestFind":
+			options = ", sequentialSubtests"
 		}
 		fmt.Fprintf(b, `
 func TestModel_%[1]s(t *testing.T) {
@@ -174,6 +187,9 @@ func TestModel_%[1]s(t *testing.T) {
 			if wire {
 				tests = append(tests, wireErrorTests...)
 			}
+			if dir == jsonScanner && code.pkg.Scope().Lookup("TestIndentPrefix") != nil {
+				tests = append(tests, "IndentPrefix")
+			}
 			for j, name := range tests {
 				if name != "Test" { // container/heap has a bare Test
 					tests[j] = "Test" + name
@@ -181,7 +197,11 @@ func TestModel_%[1]s(t *testing.T) {
 				add(dir, tests[j], optional)
 			}
 			if wire {
-				drivers[dir].WriteString(wireDriver)
+				fmt.Fprintf(drivers[dir], errorDriver, "InvalidTextError")
+			}
+			if dir == jsonScanner {
+				drivers[dir].WriteString(scannerDriver)
+				fmt.Fprintf(drivers[dir], errorDriver, "SyntaxError")
 			}
 			code.extract(t, dir, tests, write)
 		}
@@ -193,16 +213,29 @@ func TestModel_%[1]s(t *testing.T) {
 	runGoCorpus(t, dir, "^TestModel_", total, scan)
 }
 
-// These tables compare nil, sentinel errors and pointers to a struct
-// containing only strings and a bool.
-const wireDriver = `
-func wireErrors(cfg *schedtest.ModelConfig) {
-	cfg.Replace["reflect.DeepEqual"] = schedtest.Replacement(equalWireErrors)
+// The scanner pool is the only mutable package variable in these tests.
+// Name normally collects a stack trace just to annotate failure messages.
+const scannerDriver = `
+func scannerPoolConfig(cfg *schedtest.ModelConfig) {
+	cfg.FreshGlobals = false
+	cfg.Pools = map[string]string{"main.scannerPool": schedtest.Replacement(newTestScanner)}
+	cfg.Replace["main.Name"] = schedtest.Replacement(caseName)
 }
 
-func equalWireErrors(a, b any) bool {
-	x, ok := a.(*InvalidTextError)
-	y, other := b.(*InvalidTextError)
+func newTestScanner() any { return &scanner{} }
+func caseName(s string) CaseName { return CaseName{Name: s} }
+`
+
+// The selected tables compare nil, sentinels and pointers to error
+// structs whose fields are all scalars.
+const errorDriver = `
+func compareErrors(cfg *schedtest.ModelConfig) {
+	cfg.Replace["reflect.DeepEqual"] = schedtest.Replacement(equalTestErrors)
+}
+
+func equalTestErrors(a, b any) bool {
+	x, ok := a.(*%[1]s)
+	y, other := b.(*%[1]s)
 	if ok && other && x != nil && y != nil {
 		return *x == *y
 	}
@@ -233,6 +266,11 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		case "container/heap/heap", "container/list/list", "container/ring/ring",
 			"encoding/json/tags", "encoding/json/internal/jsonwire/wire":
 			paths = append(paths, file+".go")
+		case jsonScanner:
+			paths = append(paths, file+".go", "encoding/json/indent.go", "encoding/json/encode.go",
+				"encoding/json/stream_test.go", "encoding/json/decode_test.go")
+		case "encoding/json/encode":
+			paths = append(paths, file+".go", "encoding/json/indent.go")
 		case wireDecode:
 			paths = append(paths, file+".go", "encoding/json/internal/jsonwire/wire.go", "encoding/json/internal/jsonwire/encode.go")
 		case "sort/sort":

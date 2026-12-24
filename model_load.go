@@ -196,6 +196,7 @@ func libModel(fn *ssa.Function) *ssa.Function {
 // compilation when they reach something the model lacks, such as
 // reflection in sort.Slice.
 var sourceLibrary = map[string]bool{
+	"bytes":          true,
 	"cmp":            true,
 	"slices":         true,
 	"maps":           true,

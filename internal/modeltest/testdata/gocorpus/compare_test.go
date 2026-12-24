@@ -18,6 +18,15 @@ func compareProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario)
 	for _, apply := range options {
 		apply(&cfg)
 	}
+	runProgram(t, optional, setup, cfg)
+	if len(cfg.Pools) != 0 {
+		cfg.ReusePools = true
+		runProgram(t, optional, setup, cfg)
+	}
+}
+
+func runProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario), cfg schedtest.ModelConfig) {
+	t.Helper()
 	m, err := cfg.Compile(setup)
 	if err != nil {
 		unsupported(t, optional, err)
