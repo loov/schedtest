@@ -157,7 +157,7 @@ func TestGlobalAddressOrder(t *testing.T) {
 func TestFreshGlobals(t *testing.T) {
 	fresh.Alias[0] = 100
 	defer func() { fresh.Alias[0] = 3 }()
-	m, err := (schedtest.ModelConfig{FreshGlobals: true, Mode: schedtest.ModelCompare}).Compile(fresh.Setup)
+	m, err := (schedtest.ModelConfig{FreshGlobals: true, MaxHeapWords: 2 << 20, Mode: schedtest.ModelCompare}).Compile(fresh.Setup)
 	if err != nil {
 		t.Fatal(err)
 	}

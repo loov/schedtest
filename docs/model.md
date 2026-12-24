@@ -466,6 +466,11 @@ The interpreter must support the whole package initialization. Imported
 packages still follow the rules below. Native replay cannot isolate
 these globals.
 
+With a larger heap, a global array of scalar elements can exceed the
+stack limit. Use a zero value or a leading literal with constant entries.
+Indexing it works without copying the whole array. Copying it as a
+value still has the usual size limit.
+
 By default, a global initialized with a scalar constant or `make(chan T, n)` can
 be read in a scenario. The capacity must be constant. An unconditional
 `close` in a simple `init` is supported. The model creates a fresh

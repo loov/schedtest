@@ -60,6 +60,8 @@ type program struct {
 	strings         map[string]int64
 	text            []string
 	tuples          map[string]int64
+	preinitialized  map[ssa.Instruction]bool
+
 	// values holds interned word lists, such as slice headers, by ID.
 	values        [][]int64
 	receivers     map[*ssa.Global]int64

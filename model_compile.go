@@ -431,7 +431,7 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 	for _, block := range fn.Blocks {
 		f.start[block] = len(f.code)
 		for _, ins := range block.Instrs {
-			if _, debug := ins.(*ssa.DebugRef); debug || p.importInit(fn, ins) {
+			if _, debug := ins.(*ssa.DebugRef); debug || p.importInit(fn, ins) || p.preinitialized[ins] {
 				continue
 			}
 			// Evaluate blank initializers for their side effects, but keep
