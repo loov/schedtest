@@ -186,6 +186,9 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						a.children = cmp.Or(cfg.Goroutines, 8)
 					}
 				}
+				if _, ok := ins.(*ssa.Range); ok {
+					a.hasBacking = true
+				}
 				if _, ok := ins.(*ssa.MakeChan); ok || channelOp(ins) {
 					a.hasBacking = true
 					a.guarded = true
@@ -250,7 +253,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 				}
 				if conv, ok := ins.(*ssa.Convert); ok {
-					if byteConversion(conv) {
+					if textSliceConversion(conv) {
 						a.hasBacking = true
 					}
 					if t := pointerCast(conv); t != nil {
@@ -635,15 +638,7 @@ func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
 			return fmt.Sprintf("unsupported conversion from %s to %s (call the cancel function from a closure)", i.X.Type(), i.Type())
 		}
 		return ""
-	case *ssa.Range:
-		if _, ok := i.X.Type().Underlying().(*types.Map); ok {
-			return ""
-		}
-	case *ssa.Next:
-		if !i.IsString {
-			return ""
-		}
-	case *ssa.MakeMap, *ssa.MapUpdate, *ssa.Lookup, *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
+	case *ssa.Range, *ssa.Next, *ssa.MakeMap, *ssa.MapUpdate, *ssa.Lookup, *ssa.ChangeInterface, *ssa.MakeChan, *ssa.Send, *ssa.Select, *ssa.Alloc, *ssa.MakeClosure, *ssa.BinOp, *ssa.Extract, *ssa.FieldAddr, *ssa.Field, *ssa.IndexAddr, *ssa.Index, *ssa.MakeSlice, *ssa.Slice,
 		*ssa.Jump, *ssa.If, *ssa.Phi, *ssa.Return, *ssa.Panic, *ssa.Store, *ssa.RunDefers:
 		return ""
 	case *ssa.MakeInterface:
@@ -653,7 +648,7 @@ func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
 	case *ssa.UnOp:
 		return ""
 	case *ssa.Convert:
-		if pointerCast(i) != nil || byteConversion(i) {
+		if pointerCast(i) != nil || textSliceConversion(i) || isText(i.Type()) && hasInfo(i.X.Type(), types.IsInteger) {
 			return ""
 		}
 		from, ok := i.X.Type().Underlying().(*types.Basic)

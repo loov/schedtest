@@ -50,3 +50,42 @@ func TestStrings(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type stringRune rune
+
+func sliceString[T ~[]stringRune](x T) string {
+	return string(x)
+}
+
+func TestStringConversions(t *testing.T) {
+	type octet byte
+	type char = stringRune
+	type chars []char
+	type text string
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("convert", func(a *schedtest.Actor) {
+			src := []octet{'a', 0xff, 0xc3, 0xa9, 'b'}
+			str := text(string(src))
+			rs := chars(str)
+			src[0] = 'z'
+			seen := 0
+			for i, r := range str {
+				a.Step("decode")
+				if i != [4]int{0, 1, 2, 4}[seen] || rs[seen] != char(r) {
+					panic("wrong rune or byte offset")
+				}
+				seen++
+			}
+			if seen != 4 || len(rs) != 4 || sliceString(rs) != "a�éb" {
+				panic("bad decoding")
+			}
+			rs[1] = -1
+			if string(rs) != "a�éb" || string([]octet(str)) != "a\xfféb" || chars(text("")) == nil {
+				panic("bad conversion")
+			}
+			if string(src[1]) != "ÿ" {
+				panic("bad code point")
+			}
+		})
+	}, schedtest.Options{})
+}

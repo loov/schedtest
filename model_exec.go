@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -438,7 +439,7 @@ func readsMemory(ins ssa.Instruction, modeled bool) bool {
 	case *ssa.Lookup:
 		return !isText(i.X.Type())
 	case *ssa.Convert:
-		return byteConversion(i)
+		return textSliceConversion(i)
 	case *ssa.Call:
 		if b, ok := i.Call.Value.(*ssa.Builtin); ok {
 			switch b.Name() {
@@ -1088,6 +1089,11 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		return v.lookup(i)
 	case *ssa.Range:
 		addr := v.eval(i.X)
+		if isText(i.X.Type()) {
+			it := v.allocate(2, types.Typ[types.Int])
+			v.Store(it, addr)
+			return it
+		}
 		var keys types.Type
 		if m, ok := i.X.Type().Underlying().(*types.Map); ok && addressKey(m.Key()) {
 			keys = v.backingType(keysStorage, m.Key(), nil)
@@ -1108,6 +1114,16 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return it
 	case *ssa.Next:
+		if i.IsString {
+			it := v.eval(i.Iter)
+			s, j := v.text[v.Load(it)], v.Load(it+1)
+			if j == int64(len(s)) {
+				return v.pack(0, 0, 0)
+			}
+			r, size := utf8.DecodeRuneInString(s[j:])
+			v.Store(it+1, j+int64(size))
+			return v.pack(1, j, int64(r))
+		}
 		return v.next(i)
 	case *ssa.MakeChan:
 		return v.channel(v.eval(i.Size), i.Type().Underlying().(*types.Chan).Elem())
@@ -1164,21 +1180,8 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		return x
 	case *ssa.Convert:
-		if byteConversion(i) {
-			if isText(i.Type()) {
-				base, n, _, _ := v.slice(i.X)
-				b := make([]byte, n)
-				for j := range n {
-					b[j] = byte(v.Load(base + j))
-				}
-				if id, ok := v.strings[string(b)]; ok {
-					return id
-				}
-				return v.str(string(b))
-			}
-			text := v.text[v.eval(i.X)]
-			n := int64(len(text))
-			return v.pack(v.bytes(text), n, n)
+		if textSliceConversion(i) || isText(i.Type()) {
+			return v.convertText(i)
 		}
 		if pointerCast(i) != nil {
 			return v.eval(i.X)

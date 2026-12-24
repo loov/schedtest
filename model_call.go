@@ -103,7 +103,7 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 		if len(text) == 0 {
 			return 0
 		}
-		return v.bytes(text)
+		return v.bytes(text, types.Typ[types.Byte])
 	case "SliceData":
 		base, _, _, _ := v.slice(x)
 		return base

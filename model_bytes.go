@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/types"
 	"runtime"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -12,15 +13,62 @@ func isText(t types.Type) bool {
 	b, ok := t.Underlying().(*types.Basic)
 	return ok && b.Info()&types.IsString != 0
 }
-func byteSlice(t types.Type) bool {
-	s, ok := t.Underlying().(*types.Slice)
-	return ok && types.Identical(s.Elem(), types.Typ[types.Byte])
+
+// A well-typed conversion between a slice and a string uses elements
+// with underlying type byte or rune, including named element types.
+func textSliceConversion(c *ssa.Convert) bool {
+	_, from := c.X.Type().Underlying().(*types.Slice)
+	_, to := c.Type().Underlying().(*types.Slice)
+	return isText(c.Type()) && from || isText(c.X.Type()) && to
 }
-func byteConversion(c *ssa.Convert) bool {
-	return isText(c.Type()) && byteSlice(c.X.Type()) || isText(c.X.Type()) && byteSlice(c.Type())
+
+func (v *Executor) convertText(i *ssa.Convert) int64 {
+	if isText(i.Type()) {
+		slice, ok := i.X.Type().Underlying().(*types.Slice)
+		if !ok {
+			x := v.eval(i.X)
+			if x < 0 || x > utf8.MaxRune {
+				x = utf8.RuneError
+			}
+			return v.str(string(rune(x)))
+		}
+		base, n, _, _ := v.slice(i.X)
+		if slice.Elem().Underlying().(*types.Basic).Kind() == types.Int32 {
+			r := make([]rune, n)
+			for j := range n {
+				r[j] = rune(v.Load(base + j))
+			}
+			return v.str(string(r))
+		}
+		b := make([]byte, n)
+		for j := range n {
+			b[j] = byte(v.Load(base + j))
+		}
+		if id, ok := v.strings[string(b)]; ok {
+			return id
+		}
+		return v.str(string(b))
+	}
+	elem := i.Type().Underlying().(*types.Slice).Elem()
+	text := v.text[v.eval(i.X)]
+	n := int64(len(text))
+	var base int64
+	if elem.Underlying().(*types.Basic).Kind() == types.Int32 {
+		n = int64(utf8.RuneCountInString(text))
+		base = v.allocate(n, elem)
+		j := base
+		for _, r := range text {
+			v.Store(j, int64(r))
+			j++
+		}
+	} else {
+		base = v.bytes(text, elem)
+	}
+	return v.pack(base, n, n)
 }
-func (v *Executor) bytes(text string) int64 {
-	base := v.allocate(int64(len(text)), types.Typ[types.Byte])
+
+func (v *Executor) bytes(text string, elem types.Type) int64 {
+	base := v.allocate(int64(len(text)), elem)
 	for i := 0; i < len(text); i++ {
 		v.Store(base+int64(i), int64(text[i]))
 	}
