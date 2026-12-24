@@ -109,7 +109,10 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 		if err != nil {
 			return fmt.Errorf("schedtest: %s failed but exhaustive search passed: %w", name, err)
 		}
-		if opts.Symmetry && m.model == nil {
+		// Check every key we will use to compare the two searches,
+		// including keys supplied after compilation.
+		useKey := opts.Symmetry && (m.model == nil || m.model.indexed == nil)
+		if useKey {
 			if err := m.verifyKeys(full.reached); err != nil {
 				return err
 			}
@@ -133,7 +136,7 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 				if v, ok := exchange[s]; ok {
 					s = v
 				}
-				if m.model == nil || m.model.indexed == nil {
+				if useKey {
 					s = m.Canonical(s)
 				}
 				keys[s] = true

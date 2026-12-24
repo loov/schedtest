@@ -560,3 +560,33 @@ func TestVerifyKeySuccessors(t *testing.T) {
 		}
 	}
 }
+
+// A caller's key can hide a nonterminal state behind a terminal one
+// even when the machine came from the interpreter.
+func TestVerifyCompiledKeySuccessors(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		s.Go("actor", func(a *Actor) {
+			if a.Choose("pick", 2) == 1 {
+				a.Step("extra")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := m.Resume(m.Initial, Choice{Actor: 0})
+	terminal := m.Resume(gate, Choice{Actor: 0})
+	m.Canonical = func(s ModelState) ModelState {
+		if s == m.Initial || s == gate {
+			return s
+		}
+		return terminal
+	}
+	for _, opts := range []Options{{Verify: true}, {Verify: true, Symmetry: true}} {
+		if st, err := m.Explore(opts); err == nil || st.Complete {
+			t.Errorf("%+v %v", st, err)
+		}
+	}
+	m.Canonical = func(s ModelState) ModelState { return s }
+	m.Search(t, Options{Verify: true, Symmetry: true})
+}
