@@ -83,8 +83,21 @@ func (cfg ModelConfig) prepare(scenario, input any, check modeCheck, terminal te
 			root = nil
 		}
 	}
-	if root == nil {
-		root = inline(pkg, source, line, reflect.TypeOf(scenario).NumIn())
+	if strings.Contains(name, ".") {
+		arity := reflect.TypeOf(scenario).NumIn()
+		root = inline(pkg, source, line, arity)
+		for file := range cfg.Overlay {
+			if root == nil || overlayPath(overlayDir, file) != source {
+				continue
+			}
+			original, _, err := scenarioPackage(source, nil)
+			if err != nil {
+				return machine, err
+			}
+			if !sameLiteral(root, inline(original, source, line, arity)) {
+				root = nil
+			}
+		}
 	}
 	if root == nil {
 		return machine, fmt.Errorf("model: cannot locate scenario at %s:%d (check that the test binary matches the source)", source, line)
@@ -191,6 +204,46 @@ func trimmedPackage(source string) string {
 		return dir[:at]
 	}
 	return dir
+}
+
+// A shifted overlay can put another literal at the expected line.
+// Require the same position in the enclosing functions as in the
+// source that built the test binary.
+func sameLiteral(a, b *ssa.Function) bool {
+	for a != nil && b != nil {
+		x, y := a.Prog.Fset.Position(a.Pos()), b.Prog.Fset.Position(b.Pos())
+		if x.Filename != y.Filename || x.Line != y.Line {
+			return false
+		}
+		p, q := a.Parent(), b.Parent()
+		if p == nil || q == nil {
+			if p != q {
+				return false
+			}
+			// A different declaration can move onto the same lines.
+			// Resolve its owner in the original package's type universe.
+			r := a.Signature.Recv()
+			if r == nil {
+				return b.Pkg.Func(a.Name()) == b
+			}
+			t := types.Unalias(r.Type())
+			if ptr, ok := t.(*types.Pointer); ok {
+				t = types.Unalias(ptr.Elem())
+			}
+			owner, ok := b.Pkg.Pkg.Scope().Lookup(t.(*types.Named).Obj().Name()).(*types.TypeName)
+			if !ok || owner.IsAlias() {
+				return false
+			}
+			// A promoted method belongs to a different declaration.
+			method, index, _ := types.LookupFieldOrMethod(owner.Type(), true, b.Pkg.Pkg, a.Name())
+			return len(index) == 1 && method == b.Object()
+		}
+		if slices.Index(p.AnonFuncs, a) != slices.Index(q.AnonFuncs, b) {
+			return false
+		}
+		a, b = p, q
+	}
+	return false
 }
 
 type literalSite struct {
