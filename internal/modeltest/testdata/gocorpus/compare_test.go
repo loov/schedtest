@@ -7,13 +7,16 @@ import (
 	"github.com/loov/schedtest"
 )
 
-func compareProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario)) {
+func compareProgram(t *testing.T, optional bool, setup func(*schedtest.Scenario), options ...func(*schedtest.ModelConfig)) {
 	t.Helper()
 	// Go's stack and garbage collector tests run large loops without
 	// scheduling points. Keep finite bounds even for those programs.
 	cfg := schedtest.ModelConfig{
 		Interpret: true, FreshGlobals: true,
 		MaxCallDepth: 1 << 14, MaxInstructions: 1 << 26, MaxHeapWords: 1 << 27,
+	}
+	for _, apply := range options {
+		apply(&cfg)
 	}
 	m, err := cfg.Compile(setup)
 	if err != nil {
@@ -37,4 +40,15 @@ func unsupported(t *testing.T, optional bool, err error) {
 		t.Skip(err)
 	}
 	t.Fatal(err)
+}
+
+// Only selected table tests use this replacement. Their callbacks run to
+// completion and an assertion fails the entire comparison.
+func sequentialSubtests(cfg *schedtest.ModelConfig) {
+	cfg.Replace = map[string]string{"testing.T.Run": schedtest.Replacement(runSubtest)}
+}
+
+func runSubtest(_ *testing.T, _ string, f func(*testing.T)) bool {
+	f(new(testing.T))
+	return true
 }

@@ -17,7 +17,6 @@ import (
 	"testing"
 )
 
-// The tests use exported APIs or helpers and data in their own file.
 // Avoid tests of wall-clock progress, allocation counts and iteration order.
 var stdlibTests = []struct{ file, required, extra string }{
 	{"runtime/chan", "ChanSendInterface", ""},
@@ -43,8 +42,10 @@ var stdlibTests = []struct{ file, required, extra string }{
 	{"time/tick", "Tick NewTickerLtZeroDuration TickerResetLtZeroDuration", ""},
 	{"errors/errors", "NewEqual ErrorMethod", ""},
 	{"errors/join", "JoinReturnsNil JoinErrorMethod", ""},
+	{"encoding/json/tags", "TagParsing", ""},
+	{"encoding/json/internal/jsonwire/decode", "ConsumeWhitespace ParseHexUint16 ParseUint", ""},
 	{"cmp/cmp", "Or Sort", "Less Compare"},
-	{"sort/search", "Search SearchEfficiency SearchWrappers SearchExhaustive FindExhaustive", "Find"},
+	{"sort/search", "Search SearchEfficiency SearchWrappers SearchExhaustive FindExhaustive Find", ""},
 	{"sort/sort",
 		`SortIntSlice SortFloat64Slice SortFloat64sCompareSlicesSort SortStringSlice
 		Ints Float64s Strings ReverseSortIntSlice BreakPatterns ReverseRange StableInts Adversary`,
@@ -83,13 +84,17 @@ func TestGoStdlib(t *testing.T) {
 			b.Write(goCorpusDriver)
 			drivers[pkg] = b
 		}
+		var options string
+		if pkg == "sort/search" && name == "TestFind" || pkg == "encoding/json/internal/jsonwire/decode" {
+			options = ", sequentialSubtests"
+		}
 		fmt.Fprintf(b, `
 func TestModel_%[1]s(t *testing.T) {
 	compareProgram(t, %[2]t, func(s *schedtest.Scenario) {
 		s.Go("%[1]s", func(*schedtest.Actor) { %[1]s(t) })
-	})
+	}%[3]s)
 }
-`, name, optional)
+`, name, optional, options)
 		total++
 	}
 
@@ -192,7 +197,8 @@ func loadStdlib(t *testing.T, imp types.Importer, root string, files ...string) 
 		// The container tests run inside their packages. In particular,
 		// list and ring check the unexported links between elements.
 		switch file {
-		case "container/heap/heap", "container/list/list", "container/ring/ring":
+		case "container/heap/heap", "container/list/list", "container/ring/ring",
+			"encoding/json/tags", "encoding/json/internal/jsonwire/decode":
 			paths = append(paths, file+".go")
 		case "sort/sort":
 			paths = append(paths, "sort/export_test.go", "sort/zsortinterface.go")

@@ -272,8 +272,11 @@ fixtures share helpers across files. Tests for `container/heap`,
 `container/list` and `container/ring` run with their implementations so
 they can inspect private fields. The `sort` tests include Go's test-only
 helpers for reversing a range and running heapsort. Both runs use the
-original assertions. A failure message can show the type of a composite
-argument in place of its contents.
+original assertions. For selected table tests the interpreter runs each
+`t.Run` callback synchronously with a fresh test handle. Any failed
+assertion fails the comparison. Parallel subtests are unsupported.
+A failure message can show the type of a composite argument in place
+of its contents.
 
 To include more standard library tests and discover nonempty compiler
 tests under `cmd/compile/internal/test/testdata`, use a trusted checkout
