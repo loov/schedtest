@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -46,7 +47,10 @@ func TestGoCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod := fmt.Sprintf("module gocorpus\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", repo)
+	// Go's tests can use newer language features than schedtest itself.
+	tags := build.Default.ReleaseTags
+	lang := strings.TrimPrefix(tags[len(tags)-1], "go")
+	mod := fmt.Sprintf("module gocorpus\n\ngo %s\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", lang, repo)
 	write("go.mod", []byte(mod))
 	write("go.sum", sums)
 
@@ -57,7 +61,7 @@ func TestGoCorpus(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !selfChecking(t, tree, name, src) {
+		if !standaloneGoTest(t, tree, name, src) {
 			if !scan {
 				t.Fatalf("%s is no longer a standalone regression program", name)
 			}
@@ -131,9 +135,9 @@ func TestGoCorpus(t *testing.T) {
 	}
 }
 
-// Select single-file // run tests with their own assertions. The driver
-// compares successful returns, so omit output tests and concurrent programs.
-func selfChecking(t *testing.T, tree fs.FS, name string, src []byte) bool {
+// Some // run tests check only that the program returns without panicking.
+// The driver cannot check output or control goroutines started by main.
+func standaloneGoTest(t *testing.T, tree fs.FS, name string, src []byte) bool {
 	if !bytes.HasPrefix(src, []byte("// run\n")) {
 		return false
 	}
@@ -156,7 +160,7 @@ func selfChecking(t *testing.T, tree fs.FS, name string, src []byte) bool {
 			}
 		}
 	}
-	var main, check bool
+	var main bool
 	for n := range ast.Preorder(f) {
 		switch x := n.(type) {
 		case *ast.GoStmt:
@@ -167,19 +171,16 @@ func selfChecking(t *testing.T, tree fs.FS, name string, src []byte) bool {
 				case "init":
 					return false
 				case "main":
-					main = true
+					main = x.Body != nil && len(x.Body.List) != 0
 				}
 			}
 		case *ast.CallExpr:
 			if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
-				switch id.Name {
-				case "print", "println":
+				if id.Name == "print" || id.Name == "println" {
 					return false
-				case "panic":
-					check = true
 				}
 			}
 		}
 	}
-	return main && check
+	return main
 }

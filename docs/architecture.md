@@ -258,7 +258,7 @@ Go source checkout, run
 SCHEDTEST_GO_TEST=/path/to/go/test go test -count=1 -v -run '^TestGoCorpus$' ./internal/modeltest
 ```
 
-The scan looks for standalone `// run` programs with a panic check and
+The scan looks for standalone `// run` programs with a nonempty main and
 no imports, goroutines, init functions or output. Both runs use the
 active toolchain. The scan reports rejected programs and model limits
 as skips. The regular set requires every program to run.
