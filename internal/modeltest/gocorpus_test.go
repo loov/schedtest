@@ -100,6 +100,13 @@ func TestNative(t *testing.T) { main() }
 	} else {
 		add("closure2.go")
 		add("defernil.go")
+		add("fixedbugs/bug236.go")     // package initialization and rune conversion
+		add("fixedbugs/bug401.go")     // complex method results
+		add("fixedbugs/bug406.go")     // discarded interface conversion
+		add("fixedbugs/issue7550.go")  // zero-size slice overflow
+		add("fixedbugs/issue8047.go")  // stack growth
+		add("fixedbugs/issue9691.go")  // string range and byte conversion
+		add("fixedbugs/issue23734.go") // unhashable interface keys
 		add("fixedbugs/issue66585.go")
 		add("fixedbugs/issue29013a.go")
 		add("fixedbugs/issue72844.go")
