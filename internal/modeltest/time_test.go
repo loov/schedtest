@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"context"
 	"math"
 	"testing"
 	"time"
@@ -56,4 +57,39 @@ func TestLastClock(t *testing.T) {
 			}
 		})
 	}, schedtest.Options{})
+}
+
+func TestBeyondClock(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("clock", func(a *schedtest.Actor) {
+			now := time.Now()
+			last := now.Add(math.MaxInt64)
+			for _, d := range []time.Duration{1, time.Second, 1 << 59} {
+				prev := now.Add(math.MaxInt64 - d)
+				if !prev.Before(last) || !last.After(prev) || last.Compare(prev) != 1 || prev == last ||
+					last.Sub(prev) != d || prev.Sub(last) != -d || time.Until(last) != math.MaxInt64 ||
+					!last.Add(-d).Equal(prev) || !prev.Add(d).Equal(last) {
+					a.Fatal("wrong time beyond clock")
+				}
+			}
+		})
+	})
+}
+
+func TestDeadlineBeyondClock(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("clock", func(a *schedtest.Actor) {
+			now := time.Now()
+			d := now.Add(math.MaxInt64 - 1)
+			ctx, cancel := context.WithDeadline(context.Background(), d)
+			defer cancel()
+			child, stop := context.WithTimeout(ctx, math.MaxInt64)
+			defer stop()
+			for _, c := range []context.Context{ctx, child} {
+				if got, ok := c.Deadline(); !ok || !got.Equal(d) {
+					a.Fatal("wrong deadline")
+				}
+			}
+		})
+	})
 }

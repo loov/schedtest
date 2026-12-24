@@ -161,13 +161,13 @@ func (v *Executor) newContext(parent, kind, due, timeoutCause int64) int64 {
 	parent = v.cancelSource(parent)
 	if parent > 0 {
 		v.contextDone(parent) // propagation observes the parent channel
-		if d := v.Load(parent + ctxDeadline); v.Load(parent+ctxDeadlineKind) != noDeadline && (kind == noDeadline || d < due) {
+		if d := v.Load(parent + ctxDeadline); v.Load(parent+ctxDeadlineKind) != noDeadline && (kind == noDeadline || v.subTime(d, due) < 0) {
 			due = d
 			kind = inheritedDeadline
 		}
 	}
 	v.Store(a+ctxDeadlineKind, kind)
-	v.Store(a+ctxDeadline, min(due, lastTime))
+	v.Store(a+ctxDeadline, due)
 	// The clock and the older contexts have not changed. Only this
 	// child can already be due or have a canceled parent.
 	if !v.cancelContext(a, 0, 0) {
@@ -232,7 +232,7 @@ func (v *Executor) cancelContext(a, cancel, cause int64) bool {
 	if a == cancel {
 		err, reason = canceled, cause
 	}
-	if due := s.load(a + ctxDeadline); err == 0 && s.load(a+ctxDeadlineKind) != noDeadline && due <= timeAt(s.now) {
+	if due := s.load(a + ctxDeadline); err == 0 && s.load(a+ctxDeadlineKind) != noDeadline && min(due, lastTime) <= timeAt(s.now) {
 		err, reason = deadlineExceeded, s.load(a+ctxTimeoutCause)
 	}
 	if err != 0 {

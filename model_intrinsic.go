@@ -368,10 +368,10 @@ func init() {
 		"context.WithCancel":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithCancelCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithTimeout": {run: compute(func(v *Executor, a words) int64 {
-			return v.newContext(a[0], ownDeadline, addTime(timeAt(v.now), a[1]), 0)
+			return v.newContext(a[0], ownDeadline, v.addTime(timeAt(v.now), a[1]), 0)
 		}), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithTimeoutCause": {run: compute(func(v *Executor, a words) int64 {
-			return v.newContext(a[0], ownDeadline, addTime(timeAt(v.now), a[1]), a[2])
+			return v.newContext(a[0], ownDeadline, v.addTime(timeAt(v.now), a[1]), a[2])
 		}), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], 0) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], a[2]) }), use: needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
@@ -386,15 +386,15 @@ func init() {
 		"time.AfterFunc": {run: setClock(func(v *Executor, a words) int64 {
 			return v.newTimer(timer{callback: cmp.Or(a[1], nilFunc), due: v.deadline(a[0])})
 		}), use: needsClock | comparesNone, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
-		"time.Now":                   {run: readClock(func(now int64, _ words) int64 { return now }), use: quiet | comparesNone, gap: noGap, in: anywhere},
-		"time.Since":                 {run: readClock(func(now int64, a words) int64 { return subTime(now, a[0]) }), use: quiet | comparesNone, gap: noGap, in: anywhere},
-		"time.Until":                 {run: readClock(func(now int64, a words) int64 { return subTime(a[0], now) }), use: quiet | comparesNone, gap: noGap, in: anywhere},
-		"time.Time.Before":           {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] < a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"time.Time.After":            {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] > a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"time.Time.Equal":            {run: compute(func(_ *Executor, a words) int64 { return boolWord(a[0] == a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"time.Time.Compare":          {run: compute(func(_ *Executor, a words) int64 { return int64(cmp.Compare(a[0], a[1])) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"time.Time.Sub":              {run: compute(func(_ *Executor, a words) int64 { return subTime(a[0], a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
-		"time.Time.Add":              {run: compute(func(_ *Executor, a words) int64 { return addTime(a[0], a[1]) }), use: invisible | quiet | computes | comparesNone, gap: noGap, in: anywhere},
+		"time.Now":                   {run: readClock(func(v *Executor, now int64, _ words) int64 { return now }), use: quiet | comparesNone, gap: noGap, in: anywhere},
+		"time.Since":                 {run: readClock(func(v *Executor, now int64, a words) int64 { return v.subTime(now, a[0]) }), use: quiet | comparesNone, gap: noGap, in: anywhere},
+		"time.Until":                 {run: readClock(func(v *Executor, now int64, a words) int64 { return v.subTime(a[0], now) }), use: quiet | comparesNone, gap: noGap, in: anywhere},
+		"time.Time.Before":           {run: compute(func(v *Executor, a words) int64 { return boolWord(v.subTime(a[0], a[1]) < 0) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
+		"time.Time.After":            {run: compute(func(v *Executor, a words) int64 { return boolWord(v.subTime(a[0], a[1]) > 0) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
+		"time.Time.Equal":            {run: compute(func(v *Executor, a words) int64 { return boolWord(a[0] == a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
+		"time.Time.Compare":          {run: compute(func(v *Executor, a words) int64 { return int64(cmp.Compare(v.subTime(a[0], a[1]), 0)) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
+		"time.Time.Sub":              {run: compute(func(v *Executor, a words) int64 { return v.subTime(a[0], a[1]) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
+		"time.Time.Add":              {run: compute(func(v *Executor, a words) int64 { return v.addTime(a[0], a[1]) }), use: invisible | quiet | computes | comparesNone, gap: noGap, in: anywhere},
 		"time.Duration.Nanoseconds":  {run: compute(func(_ *Executor, a words) int64 { return a[0] }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Duration.Microseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e3 }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 		"time.Duration.Milliseconds": {run: compute(func(_ *Executor, a words) int64 { return a[0] / 1e6 }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
@@ -562,12 +562,12 @@ func tryLock(try func(v *Executor, addr int64, take bool) bool) handler {
 }
 
 // readClock makes the handler of an operation on the current time.
-func readClock(f func(now int64, a words) int64) handler {
+func readClock(f func(v *Executor, now int64, a words) int64) handler {
 	return compute(func(v *Executor, a words) int64 {
 		if v.tracking != nil {
 			v.tracking.Read |= clockBit
 		}
-		return f(timeAt(v.now), a)
+		return f(v, timeAt(v.now), a)
 	})
 }
 

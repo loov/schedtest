@@ -86,4 +86,16 @@ func TestDifferenceValues(t *testing.T) {
 		}
 		other.flat[addr] = old
 	}
+	s.values = [][]int64{nil, {-100}}
+	other.values = [][]int64{nil, {-99}, {-100}}
+	s.flat[7], other.flat[7] = lastTime+1, lastTime+2
+	if diff := s.difference(other); diff != "" {
+		t.Fatal(diff)
+	}
+	for _, x := range []int64{lastTime + 1, -100} {
+		other.flat[7] = x
+		if s.difference(other) == "" {
+			t.Errorf("missed different time at %d", x)
+		}
+	}
 }

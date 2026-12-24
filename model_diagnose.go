@@ -55,6 +55,9 @@ func (p *program) display(t types.Type, x int64) string {
 		if x < timeSplit {
 			return fmt.Sprintf("zero%+d", x)
 		}
+		if x > lastTime {
+			return strconv.FormatUint(p.instant(x)-timeEpoch, 10)
+		}
 		x -= timeEpoch
 	}
 	return strconv.FormatInt(x, 10)

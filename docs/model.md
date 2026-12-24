@@ -298,10 +298,11 @@ execute.
   The zero Time lies long before the start of the clock, as it does
   natively, so `time.Since` of it returns the longest Duration. The
   clock ends about 270 years after its start. Deadlines beyond that
-  point expire at the last tick. Subtracting a Time beyond the clock
-  from a clock reading returns the negative of the longest Duration,
-  and the reverse returns the longest. Adding more than nine years to a zero
-  Time or going back nine years before the start fails as a limitation.
+  point expire at the last tick, but Deadline still reports the requested
+  time. Time arithmetic keeps instants beyond that tick distinct. The
+  model supports up to about nine years after the zero Time, and
+  from nine years before the clock starts to about 560 years after it
+  starts. Add outside those ranges reports a limitation.
   Idle tickers skip ticks until a receiver waits or another deadline
   advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
