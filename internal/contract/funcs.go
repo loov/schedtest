@@ -56,8 +56,9 @@ type funcs struct {
 
 // Calling a function and calling its return value follow different paths.
 type callback struct {
-	pos   token.Pos
-	depth int // number of further calls on returned functions
+	pos    token.Pos
+	depth  int         // number of further calls on returned functions
+	method *types.Func // interface instantiations share a position, but can dispatch differently
 }
 
 func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
@@ -476,13 +477,16 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 			return
 		}
 		v := f.variable(x)
-		key := callback{v, depth}
+		key := callback{pos: v, depth: depth}
+		if sel, ok := x.(*ast.SelectorExpr); ok {
+			if s := f.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal && types.IsInterface(s.Recv()) {
+				key.method = s.Obj().(*types.Func)
+			}
+		}
 		if !f.followed[key] {
 			f.followed[key] = true
-			if sel, ok := x.(*ast.SelectorExpr); ok {
-				if s := f.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal && types.IsInterface(s.Recv()) {
-					f.dispatch(s.Obj().(*types.Func), depth, yield)
-				}
+			if key.method != nil {
+				f.dispatch(key.method, depth, yield)
 			}
 			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
 				if !f.visited[v] {
@@ -529,7 +533,7 @@ func (f *funcs) receive(x ast.Expr, depth int, yield func(*ast.SelectorExpr)) {
 		}
 		return
 	}
-	key := callback{v.Pos(), depth}
+	key := callback{pos: v.Pos(), depth: depth}
 	if f.followed[key] {
 		return
 	}
