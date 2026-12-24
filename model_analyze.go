@@ -86,6 +86,13 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	if cfg.Goroutines < 0 || cfg.Goroutines > 1024 {
 		return analysis{}, fmt.Errorf("model: Goroutines must be between 0 and 1024, got %d", cfg.Goroutines)
 	}
+	// Direct and interface calls share the set of used keys. A replacement
+	// reached only by interface dispatch cannot satisfy another directive.
+	for key := range cfg.Replace {
+		if slices.Contains(cfg.Reject, key) || slices.Contains(cfg.Yield, key) {
+			return analysis{}, fmt.Errorf("model: cannot reject or yield a replaced function: %s", key)
+		}
+	}
 	a := analysis{sharedMemory: cfg.SharedMemory, guarded: cfg.SharedMemory, interpret: cfg.Interpret || cfg.SharedMemory, box: map[*ssa.MakeInterface]int64{}, replacements: map[*ssa.Function]*ssa.Function{}}
 	a.root = root.Pkg.Pkg
 	a.pools = map[*ssa.Global]*ssa.Function{}
@@ -329,13 +336,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 						if reject || yield {
 							call, ok := ins.(*ssa.Call)
 							direct := ok && call.Call.StaticCallee() == target
-							_, replaced := cfg.Replace[key]
 							switch {
-							case reject && (!direct || replaced || yield):
+							case reject && (!direct || yield):
 								report("reject requires a direct call without a replacement: " + key)
 							case reject:
 								a.reject[target] = key
-							case !direct || replaced || sig.Results().Len() != 0:
+							case !direct || sig.Results().Len() != 0:
 								report("yield requires a direct call with no results: " + key)
 							default:
 								a.yields[target] = true

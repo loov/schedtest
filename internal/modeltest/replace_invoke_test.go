@@ -93,3 +93,23 @@ func TestReplaceErrnoIs(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func TestConflictingMethodDirectives(t *testing.T) {
+	const key = "modeltest.environmentReader.Read"
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) {
+			var r interface{ Read() int } = environmentReader{}
+			s.Go("read", func(*schedtest.Actor) { _ = r.Read() })
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("read", func(*schedtest.Actor) { _ = environmentReader{}.Read() })
+		},
+	} {
+		for _, cfg := range []schedtest.ModelConfig{{Reject: []string{key}}, {Yield: []string{key}}} {
+			cfg.Replace = map[string]string{key: schedtest.Replacement(readReplacement)}
+			if _, err := cfg.Compile(setup); err == nil || !strings.Contains(err.Error(), key) {
+				t.Errorf("conflicting directives for %s: %v", key, err)
+			}
+		}
+	}
+}
