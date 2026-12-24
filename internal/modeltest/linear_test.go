@@ -249,3 +249,29 @@ func TestLinearSymmetry(t *testing.T) {
 		}
 	}
 }
+
+func clearHistory[T any](p *T) {
+	*p = *new(T)
+}
+
+func TestHistoryZeroAssignment(t *testing.T) {
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{}, 0,
+		func(state, input int) (int, int) { return state, input },
+		func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+			n := 42
+			*h = schedtest.History[int, int]{}
+			for range 2 {
+				clearHistory(h)
+			}
+			s.Go("record", func(*schedtest.Actor) {
+				if n != 42 {
+					panic("overwrote captured variable")
+				}
+				h.End(h.Begin(n), 42)
+			})
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}

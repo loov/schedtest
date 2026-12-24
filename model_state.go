@@ -498,6 +498,7 @@ var specialKinds = map[string]traceKind{
 	"sync.RWMutex":        traceScalar,
 	"time.Time":           traceScalar,
 
+	"github.com/loov/schedtest.History":  traceScalar,
 	"github.com/loov/schedtest.Run":      traceScalar,
 	"github.com/loov/schedtest.Actor":    traceHandle,
 	"github.com/loov/schedtest.Scenario": traceHandle,
