@@ -249,6 +249,20 @@ compares its observable traces with the interpreter.
 programs without a schedule. Add a pattern to `goTexts` when the
 interpreter learns an operation, and run the test after a Go upgrade.
 
+`TestGoCorpus` runs a small set of Go's regression programs from
+`GOROOT/test` when installed. Each program must pass its own assertions
+in compiled Go and then in a single interpreted actor. To scan a trusted
+Go source checkout, run
+
+```
+SCHEDTEST_GO_TEST=/path/to/go/test go test -count=1 -v -run '^TestGoCorpus$' ./internal/modeltest
+```
+
+The scan looks for standalone `// run` programs with a panic check and
+no imports, goroutines, init functions or output. Both runs use the
+active toolchain. The scan reports rejected programs and model limits
+as skips. The regular set requires every program to run.
+
 `BenchmarkTransfer` in `internal/modeltest` measures repeated searches on
 a compiled machine.
 `BenchmarkRetained` estimates live bytes per state after collection

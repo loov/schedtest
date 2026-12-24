@@ -1,0 +1,184 @@
+package modeltest
+
+import (
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+//go:embed testdata/gocorpus/compare_test.go
+var goCorpusDriver []byte
+
+// TestGoCorpus runs a few Go regression programs on every build. Set
+// SCHEDTEST_GO_TEST to scan a trusted Go checkout's test tree or a subtree.
+func TestGoCorpus(t *testing.T) {
+	t.Parallel()
+	root := os.Getenv("SCHEDTEST_GO_TEST")
+	scan := root != ""
+	if !scan {
+		root = filepath.Join(runtime.GOROOT(), "test")
+		if _, err := os.Stat(root); os.IsNotExist(err) {
+			t.Skip("Go installation omits the test tree")
+		}
+	}
+	dir := t.TempDir()
+	write := func(name string, data []byte) {
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	repo, err := filepath.Abs("../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sums, err := os.ReadFile("../../go.sum")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := fmt.Sprintf("module gocorpus\n\ngo 1.26.0\nrequire github.com/loov/schedtest v0.0.0\nreplace github.com/loov/schedtest => %q\n", repo)
+	write("go.mod", []byte(mod))
+	write("go.sum", sums)
+
+	tree := os.DirFS(root)
+	total := 0
+	add := func(name string) {
+		src, err := fs.ReadFile(tree, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !selfChecking(t, tree, name, src) {
+			if !scan {
+				t.Fatalf("%s is no longer a standalone regression program", name)
+			}
+			return
+		}
+		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
+			t.Fatal(err)
+		}
+		write(filepath.Join(name, "program.go"), src)
+		write(filepath.Join(name, "compare_test.go"), goCorpusDriver)
+		total++
+	}
+	if scan {
+		err := fs.WalkDir(tree, ".", func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && strings.HasSuffix(path, ".dir") {
+				return fs.SkipDir
+			}
+			if d.Type().IsRegular() && strings.HasSuffix(path, ".go") {
+				add(path)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if total == 0 {
+			t.Fatal("no standalone Go regression programs in", root)
+		}
+	} else {
+		add("closure2.go")
+		add("chan/sendstmt.go")
+		add("interface/noeq.go")
+		add("typeparam/append.go")
+	}
+
+	cmd := exec.CommandContext(t.Context(), "go", "test", "-mod=mod", "-vet=off", "-count=1", "-timeout=30s", "-json", "./...")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GOWORK=off")
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, runErr := cmd.Output()
+	var passed, skipped int
+	dec := json.NewDecoder(bytes.NewReader(out))
+	for dec.More() {
+		var event struct{ Package, Action, Test, Output string }
+		if err := dec.Decode(&event); err != nil {
+			t.Fatal(err)
+		}
+		if event.Output != "" {
+			t.Logf("%s: %s", event.Package, strings.TrimSpace(event.Output))
+		}
+		if event.Test == "TestProgram/interpreted" {
+			switch event.Action {
+			case "pass":
+				passed++
+			case "skip":
+				skipped++
+			}
+		}
+	}
+	t.Logf("%d programs, %d passed, %d skipped, %d failed or inconclusive", total, passed, skipped, total-passed-skipped)
+	if runErr != nil {
+		t.Fatalf("%v\n%s", runErr, stderr.Bytes())
+	}
+	if passed == 0 || passed+skipped != total {
+		t.Fatal("incomplete Go corpus comparison")
+	}
+}
+
+// Select single-file // run tests with their own assertions. The driver
+// compares successful returns, so omit output tests and concurrent programs.
+func selfChecking(t *testing.T, tree fs.FS, name string, src []byte) bool {
+	if !bytes.HasPrefix(src, []byte("// run\n")) {
+		return false
+	}
+	if _, err := fs.Stat(tree, strings.TrimSuffix(name, ".go")+".out"); err == nil {
+		return false
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	f, err := parser.ParseFile(token.NewFileSet(), name, src, parser.SkipObjectResolution|parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Name.Name != "main" || len(f.Imports) != 0 {
+		return false
+	}
+	for _, group := range f.Comments {
+		for _, c := range group.List {
+			if strings.HasPrefix(c.Text, "//go:") && c.Text != "//go:noinline" {
+				return false
+			}
+		}
+	}
+	var main, check bool
+	for n := range ast.Preorder(f) {
+		switch x := n.(type) {
+		case *ast.GoStmt:
+			return false
+		case *ast.FuncDecl:
+			if x.Recv == nil {
+				switch x.Name.Name {
+				case "init":
+					return false
+				case "main":
+					main = true
+				}
+			}
+		case *ast.CallExpr:
+			if id, ok := ast.Unparen(x.Fun).(*ast.Ident); ok {
+				switch id.Name {
+				case "print", "println":
+					return false
+				case "panic":
+					check = true
+				}
+			}
+		}
+	}
+	return main && check
+}
