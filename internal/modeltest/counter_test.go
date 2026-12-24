@@ -38,7 +38,7 @@ func TestCounter(t *testing.T) {
 }
 
 // TestFloatCounter checks that a float counter fails at load, since the
-// model has no floating point.
+// model only handles counters whose addition is associative.
 func TestFloatCounter(t *testing.T) {
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		var c sync.Counter[float64]

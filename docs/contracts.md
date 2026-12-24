@@ -251,7 +251,7 @@ map, a channel or an interface, which holds a copy rather than the
 object. Store a pointer there to have the object checked. A struct that
 embeds a type with an invariant gets no check of its own. The embedded
 value is checked when its own mutexes are free. An invariant the
-interpreter cannot run, such as one with floating-point arithmetic,
+interpreter cannot run, such as one that calls an unmodeled library,
 rejects only scenarios that can hold a value of its type.
 
 An object is at rest when no actor holds one of its own `sync.Mutex` or

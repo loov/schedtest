@@ -90,6 +90,10 @@ func (s *image) difference(other *image) string {
 			if (x < timeSplit) == (y < timeSplit) && s.instant(x) == other.instant(y) {
 				continue
 			}
+		case compareComplex:
+			if slices.Equal(s.values[x], other.values[y]) {
+				continue
+			}
 		case compareText:
 			if s.text[x] == other.text[y] {
 				continue
@@ -119,6 +123,7 @@ const (
 	compareScalar
 	compareTime
 	compareText
+	compareComplex
 	compareBool
 )
 
@@ -153,6 +158,8 @@ func comparisonLayout(dst []wordComparison, t types.Type) {
 			switch {
 			case u.Kind() == types.UnsafePointer:
 				return
+			case u.Info()&types.IsComplex != 0:
+				dst[0] = compareComplex
 			case u.Info()&types.IsString != 0:
 				dst[0] = compareText
 			case u.Info()&types.IsBoolean != 0:

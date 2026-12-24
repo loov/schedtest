@@ -197,6 +197,14 @@ func (v *program) formatArg(t types.Type, x int64) any {
 		return x != 0
 	}
 	switch b.Kind() {
+	case types.Float32:
+		return float32(floatValue(b.Kind(), x))
+	case types.Float64:
+		return floatValue(b.Kind(), x)
+	case types.Complex64:
+		return complex64(v.complexValue(b.Kind(), x))
+	case types.Complex128:
+		return v.complexValue(b.Kind(), x)
 	case types.Int:
 		return int(x)
 	case types.Int8:

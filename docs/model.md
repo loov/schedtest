@@ -38,7 +38,7 @@ unknown handle or captures a reassigned one, compilation fails. Move
 the comparison into the test or pass its result as a case input.
 
 The interpreted runner stops at the first failure,
-so `Error` and `Errorf` end the actor like `Fatal`. Use integers,
+so `Error` and `Errorf` end the actor like `Fatal`. Use numbers,
 strings, booleans or errors in messages. The model does not call String
 or Error methods written in Go. Built-in errors, such as those from
 `errors.New` or `fmt.Errorf`, print their text. A custom error prints
@@ -54,7 +54,7 @@ Use [CheckCase](first-test.md#vary-the-input) to pass each input into
 setup explicitly. This lets the test vary an input without capturing
 the outer loop variable.
 
-Inputs can contain integers, booleans, strings, arrays and structs.
+Inputs can contain numbers, booleans, strings, arrays and structs.
 Fields of `sync`, `sync/atomic` and `time` types must hold their zero
 value.
 A pointer input copies its target into the model. If the pointer has an
@@ -204,11 +204,17 @@ calls](#external-calls) shows how to replace a call the runner cannot
 execute.
 
 - Same-module functions and methods, closures, ordinary returns and
-  defers, integer and string operations, structs, arrays, pointers and
+  defers, numeric and string operations, structs, arrays, pointers and
   slices. An `int`, `uint` or `uintptr` has the width of the platform
   that runs the test. Slice growth uses doubling or the requested size,
   whichever is larger. Avoid tests that depend on the allocator's choice
-  of capacity.
+  of capacity. Floating-point and complex operations use the host's Go
+  arithmetic at the operand precision and round after each operation. Go
+  may fuse `x*y + z` and round once on some platforms (arm64, loong64,
+  ppc64, riscv64, s390x and amd64 with `GOAMD64=v3`), so exact float
+  comparisons can differ there. An explicit conversion, as in
+  `float64(x*y) + z`, prevents the fusion. String ranges yield byte offsets and
+  decoded runes, including a replacement rune per invalid byte.
 - `sync.Mutex`, `sync.RWMutex` lock, unlock and try-lock operations,
   `RWMutex.RLocker`, calls through `sync.Locker`, `sync.Cond` with any
   Locker, `sync.Once.Do`, `sync.OnceFunc`, `sync.OnceValue`,
@@ -251,8 +257,9 @@ execute.
   `maps.Clone` and the methods of `strings.Builder` have models of their
   own. Writing to a copy of a used Builder panics as in Go.
   `slices.Contains` accepts booleans, integers and strings.
-  `slices.Grow` retains the old contents up to capacity. Byte slices and
-  strings support conversions, append and copy. `unsafe.Slice` can view
+  `slices.Grow` retains the old contents up to capacity. Strings convert to and
+  from byte and rune slices. Byte slices also support append and copy
+  from strings. `unsafe.Slice` can view
   elements of one tracked allocation through `unsafe.SliceData`.
   `unsafe.StringData` makes a private copy for read-only access. Avoid
   relying on string pointer identity.
@@ -317,7 +324,7 @@ execute.
   with at most one plain `%w` (no flags, width or precision). A nil or
   missing `%w` operand produces Go's formatting diagnostic and unwraps
   to nil. `fmt.Sprintf`, `Sprint`, `Sprintln` and
-  `Errorf` format strings, booleans, integers, nil and modeled errors.
+  `Errorf` format strings, booleans, numbers, nil and modeled errors.
   `Sprintf`, `Sprintln` and `Errorf` call the `Error` method of a custom
   error with `%v`, `%s`, `%q`, `%x`, `%X` or `%w`. Other operands with
   methods such as `String`, custom errors in `Sprint`, custom errors
@@ -365,8 +372,7 @@ failed type assertion or a write to a nil map. The recovered value is a
 `*runtime.PanicNilError`. A misused library call, such as a negative
 `sync.WaitGroup` counter or a zero ticker interval, panics with a string
 as in Go. Errors that are fatal in Go, such as unlocking an unlocked
-mutex, end the path and cannot be recovered. Floating-point and complex
-arithmetic and arbitrary external calls are outside this subset. Use the
+mutex, end the path and cannot be recovered. Arbitrary external calls are outside this subset. Use the
 [native runner](goroutines.md) to exercise runtime behavior. Keep
 ordinary Go tests alongside these scenarios.
 
@@ -452,7 +458,7 @@ other modules require a replacement or a built-in model.
 A global initialized with a scalar constant or `make(chan T, n)` can
 be read in a scenario. The capacity must be constant. An unconditional
 `close` in a simple `init` is supported. The model creates a fresh
-channel per search. A boolean, integer or string global that no
+channel per search. A boolean, numeric or string global that no
 initializer writes reads as its zero value. A function global can hold
 a function assigned in `init` or passed from `init` to a one-argument
 setter. The model does not execute arbitrary initialization code, so

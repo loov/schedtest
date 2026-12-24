@@ -64,6 +64,11 @@ var goTexts = []string{
 	`sink(strings.Repeat("", num($N)))`,
 
 	// Arithmetic and conversions.
+	`sink(fmt.Sprint(float32(num($N)) / float32(num($M))))`,
+	`sink(fmt.Sprint(float64(uint64(num($N)))))`,
+	`sink(fmt.Sprint(int32(float64(num($N)))))`,
+	`z := complex(float32(num($M)), float32(2)); sink(fmt.Sprint(complex128(z*z - 1)))`,
+	`x := float64(num($M)); sink(fmt.Sprintf("%.2f %v", x, complex(x, -x)))`,
 	`sink(num($N) / num($M))`,
 	`sink(num($N) % num($M))`,
 	`sink(1 << num($N))`,

@@ -94,7 +94,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	if !init.hasValue() {
 		// No initializer writes g, so it keeps its zero value.
 		basic, ok := g.Type().(*types.Pointer).Elem().Underlying().(*types.Basic)
-		if !ok || basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+		if !ok || basic.Info()&(types.IsBoolean|types.IsNumeric|types.IsString) == 0 {
 			return false
 		}
 		init.value = ssa.NewConst(zeroConstant(basic), g.Type().(*types.Pointer).Elem())
@@ -345,7 +345,7 @@ func onlyLoads(ptr ssa.Value, seen map[ssa.Value]bool) bool {
 	return true
 }
 
-// zeroConstant returns the zero value of a boolean, integer or string type.
+// zeroConstant returns the zero value of a boolean, numeric or string type.
 func zeroConstant(t *types.Basic) constant.Value {
 	switch {
 	case t.Info()&types.IsBoolean != 0:
@@ -367,7 +367,7 @@ func (init *initializer) accept(fn *ssa.Function, ins ssa.Instruction) bool {
 		switch x := op.Val.(type) {
 		case *ssa.Const:
 			basic, ok := x.Type().Underlying().(*types.Basic)
-			if !ok || basic.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
+			if !ok || basic.Info()&(types.IsBoolean|types.IsNumeric|types.IsString) == 0 {
 				return false
 			}
 			init.value = x

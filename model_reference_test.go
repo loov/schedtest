@@ -99,3 +99,19 @@ func TestDifferenceValues(t *testing.T) {
 		}
 	}
 }
+
+func TestDifferenceComplex(t *testing.T) {
+	for _, kind := range []types.BasicKind{types.Complex64, types.Complex128} {
+		s := &image{program: &program{fixed: []object{{1, 1, types.Typ[kind]}}, values: [][]int64{nil, {1, 2}}}, flat: []int64{0, 1}}
+		other := &image{program: &program{values: [][]int64{nil, {1, 3}, {1, 2}}}, flat: []int64{0, 2}}
+		if diff := s.difference(other); diff != "" {
+			t.Error(diff)
+		}
+		for _, id := range []int64{0, 1} {
+			other.flat[1] = id
+			if s.difference(other) == "" {
+				t.Errorf("%v: missed different components at %d", kind, id)
+			}
+		}
+	}
+}

@@ -234,7 +234,7 @@ func (p *program) lower(f *function) {
 				}
 			case token.EQL, token.NEQ:
 				// Comparing two interfaces can panic. See equalParts.
-				if holdsInterface(i.X.Type()) && !nilConst(i.X) && !nilConst(i.Y) {
+				if needsGoEquality(i.X.Type()) && !nilConst(i.X) && !nilConst(i.Y) {
 					continue
 				}
 				op.kind = equal

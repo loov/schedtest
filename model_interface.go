@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"go/token"
 	"go/types"
 	"slices"
 
@@ -238,7 +239,7 @@ func (v *Executor) compareInterface(x, y int64, prefix string) bool {
 			if !types.Comparable(t) {
 				panic(runtimeError(prefix + typeName(t)))
 			}
-			if holdsInterface(t) {
+			if needsGoEquality(t) {
 				n := width(t)
 				return v.equalParts(t, v.words(a[1], n), v.words(b[1], n), prefix)
 			}
@@ -253,10 +254,12 @@ func (v *Executor) hash(x int64) {
 	v.compareInterface(x, x, "runtime error: hash of unhashable type ")
 }
 
-// holdsInterface reports whether == on t compares interface words, which
-// can panic. Even a special interface like sync.Locker can hold a box.
-func holdsInterface(t types.Type) bool {
+// Interfaces can panic during comparison. Floating-point equality must
+// account for signed zero and NaN, including inside composite values.
+func needsGoEquality(t types.Type) bool {
 	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return floating(t)
 	case *types.Interface:
 		return true
 	case *types.Struct:
@@ -264,12 +267,12 @@ func holdsInterface(t types.Type) bool {
 			return false
 		}
 		for f := range u.Fields() {
-			if holdsInterface(f.Type()) {
+			if needsGoEquality(f.Type()) {
 				return true
 			}
 		}
 	case *types.Array:
-		return holdsInterface(u.Elem())
+		return needsGoEquality(u.Elem())
 	}
 	return false
 }
@@ -290,10 +293,12 @@ func (v *Executor) words(x, n int64) []int64 {
 // difference, so an interface holding an uncomparable type panics only
 // when the comparison reaches it.
 func (v *Executor) equalParts(t types.Type, x, y []int64, prefix string) bool {
-	if !holdsInterface(t) {
+	if !needsGoEquality(t) {
 		return slices.Equal(x, y)
 	}
 	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return v.numberBinary(u.Kind(), token.EQL, x[0], y[0]) != 0
 	case *types.Interface:
 		return v.compareInterface(x[0], y[0], prefix)
 	case *types.Struct:

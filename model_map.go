@@ -202,7 +202,7 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 // checkNilKey checks the dynamic types in a key even when there are no
 // entries to search. Assignment to a nil map has its own panic instead.
 func (v *Executor) checkNilKey(t types.Type, key int64) {
-	if holdsInterface(t) {
+	if needsGoEquality(t) {
 		words := v.words(key, width(t))
 		v.equalParts(t, words, words, "hash of unhashable type: ")
 	}

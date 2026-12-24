@@ -13,7 +13,7 @@ import (
 )
 
 // formatArgs converts the variadic operands of a fmt call to host values
-// that fmt prints the same way: strings, booleans, integers, nil, errno
+// that fmt prints the same way: strings, booleans, numbers, nil, errno
 // values and the text of modeled errors. Values whose type has methods
 // fmt would call, such as String, are model limitations.
 func (v *Executor) formatArgs(slice ssa.Value) []any {
@@ -31,7 +31,7 @@ func (v *Executor) formatArgs(slice ssa.Value) []any {
 		case kindOf(x) == wordBox:
 			t := v.dynamicType(x)
 			b, ok := t.Underlying().(*types.Basic)
-			if !ok || b.Info()&(types.IsString|types.IsBoolean|types.IsInteger) == 0 || types.NewMethodSet(t).Len() > 0 {
+			if !ok || b.Info()&(types.IsString|types.IsBoolean|types.IsNumeric) == 0 || types.NewMethodSet(t).Len() > 0 {
 				panic(limitation("unsupported fmt operand of type " + t.String()))
 			}
 			values[i] = v.formatArg(t, v.values[-stackBase-x][1])
@@ -165,6 +165,8 @@ func (v *Executor) checkTypeNames(slice ssa.Value, verbs []byte) {
 		switch {
 		case hasInfo(t, types.IsBoolean):
 			fits = "vt"
+		case floating(t):
+			fits = "vbeEfFgGxX"
 		case hasInfo(t, types.IsInteger):
 			fits = "vdboOxXcqU"
 		case hasInfo(t, types.IsString):

@@ -47,6 +47,8 @@ func (p *program) display(t types.Type, x int64) string {
 			return strconv.Quote(p.text[x])
 		case b.Info()&types.IsBoolean != 0:
 			return strconv.FormatBool(x != 0)
+		case floating(t):
+			return fmt.Sprint(p.formatArg(t, x))
 		case b.Info()&types.IsUnsigned != 0:
 			return strconv.FormatUint(uint64(x), 10)
 		}

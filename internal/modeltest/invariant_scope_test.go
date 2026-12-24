@@ -82,14 +82,14 @@ func TestTypeInvariantUnsupported(t *testing.T) {
 			s.Go("a", func(*schedtest.Actor) {})
 		},
 	} {
-		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "unsupported floating-point") {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "math.Abs") {
 			t.Errorf("%s: want a rejection, got %v", name, err)
 		}
 	}
 	_, err := schedtest.CompileCase(&typeonly.Panel{}, func(s *schedtest.Scenario, p *typeonly.Panel) {
 		s.Go("a", func(*schedtest.Actor) {})
 	})
-	if err == nil || !strings.Contains(err.Error(), "unsupported floating-point") {
+	if err == nil || !strings.Contains(err.Error(), "math.Abs") {
 		t.Errorf("input: want a rejection, got %v", err)
 	}
 }

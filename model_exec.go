@@ -132,6 +132,9 @@ func (p *program) constant(x *ssa.Const) int64 {
 	if x.IsNil() || x.Value == nil {
 		return 0
 	}
+	if floating(x.Type()) {
+		return p.numberConstant(x.Type().Underlying().(*types.Basic).Kind(), x.Value)
+	}
 	switch x.Value.Kind() {
 	case constant.Bool:
 		return boolWord(constant.BoolVal(x.Value))
@@ -230,13 +233,16 @@ func narrowKind(x int64, kind types.BasicKind) int64 {
 func (v *Executor) binary(i *ssa.BinOp) int64 {
 	x, y := v.eval(i.X), v.eval(i.Y)
 	t := i.X.Type()
+	if floating(t) {
+		return v.numberBinary(t.Underlying().(*types.Basic).Kind(), i.Op, x, y)
+	}
 	switch i.Op {
 	case token.EQL, token.NEQ:
 		equal := x == y
 		if types.IsInterface(t) {
 			// SSA can compare distinct interfaces without converting either.
 			equal = v.equalWords(v.lockerBox(t, x), v.lockerBox(i.Y.Type(), y))
-		} else if holdsInterface(t) {
+		} else if needsGoEquality(t) {
 			equal = v.equalParts(t, v.words(x, width(t)), v.words(y, width(t)), uncomparable)
 		}
 		return boolWord(equal == (i.Op == token.EQL))
@@ -1040,6 +1046,8 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 			box := v.values[-stackBase-w]
 			return v.formatWord(box[1], v.tables[box[0]-1].typ)
 		}
+	case floating(t):
+		return fmt.Sprint(v.formatArg(t, w)), true
 	case isText(t):
 		return v.text[w], true
 	case hasInfo(t, types.IsUnsigned):
@@ -1188,8 +1196,11 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		}
 		from, ok := i.X.Type().Underlying().(*types.Basic)
 		to, ok2 := i.Type().Underlying().(*types.Basic)
-		if !ok || !ok2 || from.Info()&types.IsInteger == 0 || to.Info()&types.IsInteger == 0 {
+		if !ok || !ok2 || from.Info()&types.IsNumeric == 0 || to.Info()&types.IsNumeric == 0 {
 			panic(limitation("unsupported conversion " + i.String()))
+		}
+		if (from.Info()|to.Info())&(types.IsFloat|types.IsComplex) != 0 {
+			return v.convertNumber(from, to, v.eval(i.X))
 		}
 		return narrow(v.eval(i.X), i.Type())
 	case *ssa.UnOp:
@@ -1208,6 +1219,13 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		case token.NOT:
 			return boolWord(a == 0)
 		case token.SUB:
+			if floating(i.Type()) {
+				k := i.Type().Underlying().(*types.Basic).Kind()
+				if hasInfo(i.Type(), types.IsComplex) {
+					return v.complexWord(k, -v.complexValue(k, a))
+				}
+				return floatWord(k, -floatValue(k, a))
+			}
 			return narrow(-a, i.Type())
 		case token.XOR:
 			return narrow(^a, i.Type())

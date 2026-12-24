@@ -267,7 +267,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 				}
 				operands = ins.Operands(operands[:0])
-				if reason := unsupported(ins, operands); reason != "" {
+				if reason := unsupported(ins); reason != "" {
 					report(reason)
 				}
 				for _, op := range operands {
@@ -583,7 +583,7 @@ func pointerCast(i *ssa.Convert) types.Type {
 
 // unsupported describes why the interpreter cannot execute ins, or returns an
 // empty string.
-func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
+func unsupported(ins ssa.Instruction) string {
 	// Registered actors and the embedded Run have identities but their
 	// native scheduler fields have no model layout. Keep the pointers.
 	var addr ssa.Value
@@ -608,23 +608,6 @@ func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
 		}
 	}
 
-	// Registers hold integer words. Copying a float field is harmless,
-	// but constants and arithmetic would compute on the raw bits.
-	for _, op := range operands {
-		if c, ok := (*op).(*ssa.Const); ok && floating(c.Type()) {
-			return "unsupported floating-point or complex constant " + c.String()
-		}
-	}
-	switch i := ins.(type) {
-	case *ssa.BinOp:
-		if floating(i.X.Type()) {
-			return "unsupported floating-point or complex operation " + i.String()
-		}
-	case *ssa.UnOp:
-		if floating(i.X.Type()) && i.Op != token.MUL {
-			return "unsupported floating-point or complex operation " + i.String()
-		}
-	}
 	switch i := ins.(type) {
 	case *ssa.ChangeType:
 		if !compatibleLayout(i.X.Type(), i.Type()) {
@@ -653,7 +636,7 @@ func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
 		}
 		from, ok := i.X.Type().Underlying().(*types.Basic)
 		to, ok2 := i.Type().Underlying().(*types.Basic)
-		if ok && ok2 && from.Info()&types.IsInteger != 0 && to.Info()&types.IsInteger != 0 {
+		if ok && ok2 && from.Info()&types.IsNumeric != 0 && to.Info()&types.IsNumeric != 0 {
 			return ""
 		}
 	case *ssa.Go:
@@ -682,7 +665,7 @@ func unsupported(ins ssa.Instruction, operands []*ssa.Value) string {
 				return "unsupported deferred builtin " + b.Name()
 			}
 			switch b.Name() {
-			case "Slice", "SliceData", "StringData", "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max", "ssa:wrapnilchk", "recover":
+			case "Slice", "SliceData", "StringData", "delete", "close", "len", "cap", "clear", "append", "copy", "min", "max", "complex", "real", "imag", "ssa:wrapnilchk", "recover":
 			default:
 				return "unsupported builtin " + b.Name()
 			}
@@ -757,14 +740,14 @@ func interfaceIssue(i *ssa.MakeInterface) string {
 			return ""
 		case *ssa.Store:
 			if varargCall(ref).has(asserts) {
-				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsInteger|types.IsString) != 0 {
+				if b, ok := i.X.Type().Underlying().(*types.Basic); ok && b.Info()&(types.IsBoolean|types.IsNumeric|types.IsString) != 0 {
 					return ""
 				}
 				if types.Implements(i.X.Type(), stringError.(*types.Interface)) {
 					// assertionMessage prints the type name.
 					return ""
 				}
-				return "assertion arguments must be integers, strings, booleans or errors"
+				return "assertion arguments must be numbers, strings, booleans or errors"
 			}
 		}
 	}

@@ -198,10 +198,28 @@ func (v *Executor) builtin(name string, args []ssa.Value) int64 {
 			return v.eval(x)
 		}
 		return v.pack(dst, n+m, c)
+	case "complex":
+		return v.pairWord(v.eval(x), v.eval(args[1]))
+	case "real", "imag":
+		z := v.eval(x)
+		if z == 0 {
+			return 0
+		}
+		return v.values[z][boolWord(name == "imag")]
 	case "min", "max":
 		y := v.eval(x)
 		for _, a := range args[1:] {
 			z := v.eval(a)
+			if floating(x.Type()) {
+				k := x.Type().Underlying().(*types.Basic).Kind()
+				a, b := floatValue(k, y), floatValue(k, z)
+				if name == "min" {
+					y = floatWord(k, min(a, b))
+				} else {
+					y = floatWord(k, max(a, b))
+				}
+				continue
+			}
 			if name == "min" && v.less(x.Type(), z, y) || name == "max" && v.less(x.Type(), y, z) {
 				y = z
 			}

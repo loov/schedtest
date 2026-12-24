@@ -90,6 +90,10 @@ func (v *Executor) copyInput(addr int64, t types.Type, x reflect.Value) {
 		return
 	case *types.Basic:
 		switch {
+		case u.Info()&types.IsFloat != 0:
+			v.Store(addr, floatWord(u.Kind(), x.Float()))
+		case u.Info()&types.IsComplex != 0:
+			v.Store(addr, v.complexWord(u.Kind(), x.Complex()))
 		case u.Info()&types.IsBoolean != 0:
 			v.Store(addr, boolWord(x.Bool()))
 		case u.Info()&types.IsString != 0:

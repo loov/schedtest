@@ -164,23 +164,42 @@ func TestOperatorSemantics(t *testing.T) {
 	}
 }
 
-// TestFloatRejected checks that floating-point arithmetic and constants fail
-// at load rather than computing on raw words.
-func TestFloatRejected(t *testing.T) {
-	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
-		s.Go("float", func(a *schedtest.Actor) {
-			x := 0.5
-			if a.Choose("x", 2) == 1 {
-				x = 2.5
+type numberCase struct {
+	F float32
+	Z complex128
+}
+
+func squareNumber[T float32 | complex128](x T) T { return x * x }
+
+func TestFloatingPoint(t *testing.T) {
+	cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare}
+	m, err := schedtest.CompileCaseWithConfig(cfg, numberCase{1.5, 2 + 3i}, func(s *schedtest.Scenario, in numberCase) {
+		s.Go("numbers", func(a *schedtest.Actor) {
+			f, z := in.F, in.Z
+			z32 := complex(f, -f)
+			r := float32(1 << 24)
+			x := a.Choose("zero", 2)
+			zero := float64(x - x)
+			nan := zero / zero
+			a.Step("keep")
+			if squareNumber(f) != 2.25 || r+1 != r || int16(2*f) != 3 || float32(uint64(f)) != 1 {
+				panic("float32")
 			}
-			if x*1.5 > 1 {
-				a.Step("big")
+			if squareNumber(z) != -5+12i || real(z32) != f || imag(z32) != -f || -z32/z32 != -1 || complex64(z) != 2+3i {
+				panic("complex")
+			}
+			if nan == nan || nan <= zero || nan >= zero || [1]any{nan} == [1]any{nan} || [1]float64{zero} != [1]float64{-zero} {
+				panic("equality")
+			}
+			if 1/min(zero, -zero) >= 0 || 1/max(-zero, zero) <= 0 || min(zero, nan) == zero || max(nan, zero) == zero {
+				panic("min/max")
 			}
 		})
 	})
-	if err == nil || !strings.Contains(err.Error(), "floating-point") {
-		t.Fatalf("expected load error, got %v", err)
+	if err != nil {
+		t.Fatal(err)
 	}
+	m.Search(t, schedtest.Options{})
 }
 
 // TestUnmodeledLibraryCall checks that library calls the model does not

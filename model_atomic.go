@@ -30,8 +30,8 @@ func atomicName(fn *ssa.Function) string {
 }
 
 // counterName runs the methods of a sync.Counter over an integer as an
-// atomic add and load. The model has no floating point, so a float
-// counter stays unsupported.
+// atomic add and load. Floating-point counters can accumulate in an
+// order other than the order of the calls.
 func counterName(fn *ssa.Function) string {
 	r := fn.Signature.Recv()
 	if r == nil {
