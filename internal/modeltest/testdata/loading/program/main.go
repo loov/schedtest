@@ -12,6 +12,8 @@ import (
 // runs is set by main, so the model does not know its value.
 var runs int
 
+var startup = 1
+
 func main() {
 	runs = 1
 	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
@@ -22,6 +24,9 @@ func main() {
 	}
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
 		s.Go("read", func(*schedtest.Actor) {
+			if startup != 1 {
+				panic("interpreter ran a test-only initializer")
+			}
 			if value() != 2 {
 				panic("interpreter loaded the untagged file")
 			}

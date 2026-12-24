@@ -327,14 +327,22 @@ func (b Build) Resolve(dir, path string) (Package, error) {
 // TestFiles selects the package containing source, including external
 // tests only when source itself belongs to that package.
 func (pkg Package) TestFiles(source string) ([]string, error) {
-	var files []string
-	if slices.Contains(pkg.XTestGoFiles, source) {
+	return pkg.Files(source, true)
+}
+
+// Files selects the files built with source. Only a test binary
+// includes test files and the initializers they declare.
+func (pkg Package) Files(source string, tests bool) ([]string, error) {
+	files := pkg.GoFiles
+	if tests && slices.Contains(pkg.XTestGoFiles, source) {
 		files = pkg.XTestGoFiles
 	} else {
 		if len(pkg.CgoFiles) > 0 {
 			return nil, fmt.Errorf("cgo unsupported")
 		}
-		files = slices.Concat(pkg.GoFiles, pkg.TestGoFiles)
+		if tests {
+			files = slices.Concat(files, pkg.TestGoFiles)
+		}
 	}
 	if !slices.Contains(files, source) {
 		return nil, fmt.Errorf("%s is not active in %s", source, pkg.Dir)

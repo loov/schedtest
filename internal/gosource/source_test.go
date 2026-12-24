@@ -98,6 +98,17 @@ func TestResolveErrors(t *testing.T) {
 	if _, err := pkg.TestFiles("skip_go.go"); err == nil {
 		t.Fatal("inactive file accepted")
 	}
+	for _, test := range []string{"c_test.go", "x_test.go"} {
+		if _, err := pkg.Files(test, false); err == nil {
+			t.Errorf("accepted %s outside go test", test)
+		}
+	}
+	if files, err := pkg.Files("c.go", false); err != nil || len(files) != 1 {
+		t.Fatal(files, err)
+	}
+	if files, err := pkg.TestFiles("c.go"); err != nil || len(files) != 2 {
+		t.Fatal(files, err)
+	}
 	files, err := pkg.TestFiles("x_test.go")
 	if err != nil || len(files) != 1 {
 		t.Fatal(files, err)

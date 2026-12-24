@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"testing"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
@@ -144,7 +145,7 @@ func scenarioPackage(source string, overlay map[string][]byte) (*ssa.Package, st
 	if err != nil {
 		return nil, "", err
 	}
-	paths, err := meta.TestFiles(filepath.Base(source))
+	paths, err := meta.Files(filepath.Base(source), testing.Testing())
 	if err != nil {
 		return nil, "", fmt.Errorf("model: %w", err)
 	}
