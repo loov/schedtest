@@ -61,7 +61,7 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 			values[i] = syscall.Errno(v.values[-stackBase-x][1])
 		case v.builtinError(x):
 			values[i] = v.errorLabel(x)
-		case kindOf(x) == wordBox:
+		case kindOf(x) == wordBox && !types.Implements(v.dynamicType(x), stringError.(*types.Interface)):
 			values[i] = v.formatArg(v.dynamicType(x), v.values[-stackBase-x][1])
 		default:
 			values[i] = "(" + v.dynamicType(x).String() + ")"

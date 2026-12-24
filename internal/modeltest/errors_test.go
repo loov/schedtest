@@ -351,3 +351,33 @@ func TestErrnoTimeout(t *testing.T) {
 	}
 	schedtest.Check(t, setup, schedtest.Options{})
 }
+
+type privateMessage string
+
+func (privateMessage) Error() string { return "redacted" }
+
+func TestScalarErrorFailureText(t *testing.T) {
+	type count int
+	for i := range 3 {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			s.Go("report", func(a *schedtest.Actor) {
+				var e error = privateMessage("payload")
+				switch i {
+				case 0:
+					a.Fatal(e, count(3))
+				case 1:
+					a.Fatalf("%v %d", privateMessage("payload"), count(3))
+				case 2:
+					t.Errorf("%v %d", e, count(3))
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if v, ok := errors.AsType[schedtest.Violation](err); !ok || !strings.HasSuffix(v.Error(), "modeltest.privateMessage) 3") {
+			t.Errorf("case %d: want error type and count, got %v", i, err)
+		}
+	}
+}
