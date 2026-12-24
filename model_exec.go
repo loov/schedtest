@@ -804,7 +804,10 @@ func (v *Executor) stepSSA(f *frame) bool {
 			// runtime.Error but not a *runtime.PanicNilError.
 			panic(runtimeError(new(runtime.PanicNilError).Error()))
 		}
-		text := "panic: " + v.panicText(i.X)
+		text := "panic: "
+		if !v.recovers || !delayedError(v.eval(i.X)) {
+			text += v.panicText(i.X)
+		}
 		if !v.recovers {
 			if v.formatting() {
 				panic(limitation(formatPanic))
@@ -923,8 +926,7 @@ func (v *Executor) unwind(f *frame) bool {
 		return false
 	case panicking, exitPanicking:
 		if len(v.t.frames) == 1 {
-			v.projectPanic(f.panicValue)
-			v.failure = v.text[f.panicText]
+			v.escapedPanic(f)
 			return true
 		}
 	case exiting:
@@ -940,8 +942,7 @@ func (v *Executor) unwind(f *frame) bool {
 	}
 	if v.mode == inContract && len(v.t.frames)-1 <= v.contractDepth {
 		// The program must not recover a panic of the contract.
-		v.projectPanic(f.panicValue)
-		v.failure = v.text[f.panicText]
+		v.escapedPanic(f)
 		return true
 	}
 	unwind, value, text := f.unwind, f.panicValue, f.panicText
@@ -958,6 +959,24 @@ func (v *Executor) unwind(f *frame) bool {
 	}
 	caller.unwind, caller.panicValue, caller.panicText = unwind, value, text
 	return false
+}
+
+// A recovered panic never needs to render its error. In particular,
+// a join can contain an opaque value or even point to itself.
+func delayedError(x int64) bool {
+	return kindOf(x) == wordError || kindOf(x) == wordSentinel
+}
+
+func (v *Executor) escapedPanic(f *frame) {
+	v.projectPanic(f.panicValue)
+	v.failure = v.text[f.panicText]
+	if delayedError(f.panicValue) {
+		if text, ok := v.readErrorText(f.panicValue); ok {
+			v.failure += text
+		} else {
+			v.failure += v.dynamicTypeName(f.panicValue)
+		}
+	}
 }
 
 // recover stops the panic of the frame that called the running deferred

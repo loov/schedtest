@@ -61,3 +61,22 @@ func TestFormatBrokenJoin(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoverOpaqueJoin(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("panic", func(*schedtest.Actor) {
+			cycle := errors.Join(errors.New("placeholder"))
+			cycle.(interface{ Unwrap() []error }).Unwrap()[0] = cycle
+			for _, j := range []error{errors.Join(&plainError{1}), cycle} {
+				func() {
+					defer func() {
+						if recover() != j {
+							panic("lost original panic")
+						}
+					}()
+					panic(j)
+				}()
+			}
+		})
+	})
+}
