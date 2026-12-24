@@ -302,12 +302,11 @@ func init() {
 		"strconv.FormatBool": {run: compute(func(v *Executor, a words) int64 { return v.str(strconv.FormatBool(a[0] != 0)) }), use: invisible | quiet | computes | total | comparesNone, gap: noGap, in: anywhere},
 
 		"trace.IsEnabled": {run: effect(func(*Executor, words) {}), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"trace.NewTask": {run: compute(func(v *Executor, a words) int64 {
-			ctx := notNil(a[0])
+		"libmodel.newTask": {run: compute(func(v *Executor, a words) int64 {
 			// A copied Task keeps the identity alive even after End.
 			task := v.allocate(1, opaque)
 			v.Store(task, task)
-			return v.pack(ctx, task)
+			return v.pack(task, boolWord(kindOf(a[0]) == wordBox))
 		}), use: needsBacking | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"trace.End": {run: effect(func(_ *Executor, a words) { notNil(a[0]) }), use: needsBacking | deferrable | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 
@@ -673,13 +672,13 @@ func intrinsicName(fn *ssa.Function) string {
 	pkg := fn.Pkg.Pkg.Path()
 	if pkg == libModelPath {
 		switch fn.Name() {
-		case "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf", "hash", "customOperand":
+		case "newTask", "yield", "condJoin", "condPark", "errorChildren", "assignError", "sameError", "errorf", "hash", "customOperand":
 			return "libmodel." + fn.Name()
 		}
 	}
 	if pkg == "runtime/trace" {
 		switch fn.Name() {
-		case "IsEnabled", "NewTask":
+		case "IsEnabled":
 			return "trace." + fn.Name()
 		case "End":
 			if recv := fn.Signature.Recv(); recv != nil {

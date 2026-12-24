@@ -251,7 +251,8 @@ execute.
   `unsafe.StringData` makes a private copy for read-only access. Avoid
   relying on string pointer identity.
 - Tracing is disabled. `trace.IsEnabled` returns false, `trace.NewTask`
-  preserves the parent context and `Task.End` has no side effects.
+  looks up the parent task and returns a context containing the new
+  task. `Task.End` has no side effects.
 - For a package-level `sync.Pool`, set `ModelConfig.Pools` to map the
   global's qualified name to `schedtest.Replacement(factory)`, where
   `factory` has signature `func() any`. Use an empty name for nil

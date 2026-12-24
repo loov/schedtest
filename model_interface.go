@@ -181,7 +181,13 @@ func methodSet(pairs ...any) *types.Interface {
 func (v *Executor) dynamicType(x int64) types.Type {
 	switch kindOf(x) {
 	case wordBox:
-		return v.tables[v.values[-stackBase-x][0]-1].typ
+		t := v.tables[v.values[-stackBase-x][0]-1].typ
+		// A task with a custom parent uses a box to run the parent's
+		// methods. Its public type is still the result of WithValue.
+		if ptr, ok := types.Unalias(t).(*types.Pointer); ok && isSpecial(ptr.Elem(), libModelPath, "taskContext") {
+			return v.contextTypes[valueKind]
+		}
+		return t
 	case wordError:
 		switch n := v.Load(errorTag - x + 1); {
 		case n > 0:

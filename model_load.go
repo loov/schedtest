@@ -134,6 +134,11 @@ func libModel(fn *ssa.Function) *ssa.Function {
 		return typ
 	}
 	switch base.Pkg.Pkg.Path() {
+	case "runtime/trace":
+		if base.Name() == "NewTask" {
+			return model.Func("NewTask")
+		}
+		return nil
 	case "strings":
 		if r := base.Signature.Recv(); r != nil {
 			if ptr, ok := r.Type().(*types.Pointer); ok && types.Unalias(ptr.Elem()).(*types.Named).Obj().Name() == "Builder" {
