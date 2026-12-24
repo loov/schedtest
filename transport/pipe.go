@@ -102,7 +102,8 @@ func (d *direction) notify() {
 }
 
 // Waiters recheck the deadline after waking because it can change.
-func (d *direction) wait(at time.Time) {
+func (d *direction) wait(deadline *time.Time) {
+	at := *deadline
 	// Register under mu so a change between Unlock and the receive
 	// still wakes us. Callers that never wait need no channel.
 	if d.changed == nil {
@@ -110,6 +111,7 @@ func (d *direction) wait(at time.Time) {
 	}
 	ch := d.changed
 	d.mu.Unlock()
+	var fired bool
 	if at.IsZero() {
 		<-ch
 	} else {
@@ -117,12 +119,19 @@ func (d *direction) wait(at time.Time) {
 		select {
 		case <-ch:
 		case <-timer.C:
+			fired = true
 		}
 		// A waiter can wake many times before its deadline. A timer left
 		// pending would stay in the model state until it fires.
 		timer.Stop()
 	}
 	d.mu.Lock()
+	// A virtual clock can fire the timer at its last tick before at.
+	// Keep the deadline expired there instead of rearming it forever.
+	// A concurrent SetDeadline may already have replaced it.
+	if fired && *deadline == at && !expired(at) {
+		*deadline = time.Now()
+	}
 }
 
 func expired(at time.Time) bool { return !at.IsZero() && time.Since(at) >= 0 }
@@ -183,7 +192,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 			d.notify()
 			return n, nil
 		}
-		d.wait(d.readDeadline)
+		d.wait(&d.readDeadline)
 	}
 }
 
@@ -236,7 +245,7 @@ func (c *Conn) Write(p []byte) (int, error) {
 		}
 		space := d.limit - (len(d.buf) - d.head)
 		if d.limit != 0 && space == 0 {
-			d.wait(d.writeDeadline)
+			d.wait(&d.writeDeadline)
 			continue
 		}
 		if d.limit == 0 {
@@ -258,7 +267,7 @@ func (c *Conn) Write(p []byte) (int, error) {
 			// Readers can consume any prefix. Withdraw the rest on interruption.
 			d.accepted = 0
 			for len(d.buf) > 0 && !d.readClosed && !d.writeClosed && !expired(d.writeDeadline) && !(d.failure != nil && d.remaining == 0) {
-				d.wait(d.writeDeadline)
+				d.wait(&d.writeDeadline)
 			}
 			d.buf = nil
 			size = d.accepted

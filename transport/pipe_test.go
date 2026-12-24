@@ -506,3 +506,47 @@ func TestFailWriteBoundary(t *testing.T) {
 		}
 	}
 }
+
+type deadlineCase struct {
+	write  bool
+	buffer int
+}
+
+func checkClockDeadline(tc deadlineCase) {
+	c, _ := Pipe(tc.buffer)
+	op := c.Read
+	if tc.write {
+		op = c.Write
+	}
+	if err := c.SetDeadline(time.Now().Add(1<<63 - 1)); err != nil {
+		panic(err)
+	}
+	if n, err := op([]byte{1, 2}); n != tc.buffer || err != os.ErrDeadlineExceeded {
+		panic("missed deadline")
+	}
+	if _, err := op(nil); err != os.ErrDeadlineExceeded {
+		panic("lost deadline")
+	}
+	if err := c.SetDeadline(time.Time{}); err != nil {
+		panic(err)
+	}
+	if _, err := op(nil); err != nil {
+		panic("deadline still set")
+	}
+}
+
+func TestClockDeadline(t *testing.T) {
+	// Read, rendezvous write and buffered write all wait on deadlines.
+	for _, tc := range []deadlineCase{{}, {write: true}, {write: true, buffer: 1}} {
+		m, err := schedtest.CompileCase(tc, func(s *schedtest.Scenario, tc deadlineCase) {
+			s.Go("io", func(*schedtest.Actor) { checkClockDeadline(tc) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{Exhaustive: true, MaxSteps: 40}); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Test(t, func(*testing.T) { checkClockDeadline(tc) })
+	}
+}
