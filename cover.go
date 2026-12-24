@@ -84,15 +84,24 @@ func (c *coverage[S]) attach(m *Machine[S], path *[]Choice) (err error) {
 	return nil
 }
 
-func (c *coverage[S]) report(m Machine[S], opts Options, replay bool) error {
+func (c *coverage[S]) report(m Machine[S], opts Options, replay bool, overBudget func() bool) error {
 	if opts.OnCover != nil {
-		for _, w := range c.hits {
+		// A storage stop leaves the checkpoint open. Finish all reductions
+		// before publishing any hits so a retry cannot report one twice.
+		ready := slices.Clone(c.hits)
+		for j := range ready {
+			w := &ready[j]
 			i := slices.IndexFunc(m.goals, func(g goal[S]) bool { return g.name == w.Name })
 			// Schedule(nil) means a full search, and gob decodes a
 			// saved empty path as nil. Keep zero-step witnesses
 			// replayable.
 			w.Path = append([]Choice{}, w.Path...)
-			w.Reduced = append([]Choice{}, m.reduceWitness(w.Path, m.goals[i].holds, opts)...)
+			w.Reduced = append([]Choice{}, m.reduceWitness(w.Path, m.goals[i].holds, opts, overBudget)...)
+			if overBudget() {
+				return ErrStorageLimit
+			}
+		}
+		for _, w := range ready {
 			opts.OnCover(w)
 		}
 	}
@@ -108,7 +117,7 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay bool) error {
 
 // Reuse the failure reducer. A candidate succeeds only when replay reaches
 // the same predicate through valid choices and successful safety checks.
-func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool, o Options) []Choice {
+func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool, o Options, overBudget func() bool) []Choice {
 	hit := errors.New("coverage witness")
 	const cause = Violation("coverage witness")
 	f := Failure{Path: path, Cause: cause}
@@ -125,6 +134,9 @@ func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool, o Options) 
 		return nil
 	}
 	f.minimize(func(candidate []Choice) *Failure {
+		if overBudget() {
+			return nil
+		}
 		r := m.newReplay(o)
 		if wraps(r.run(candidate), hit) {
 			return &Failure{Path: r.path, Cause: cause}

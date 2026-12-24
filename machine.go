@@ -483,7 +483,20 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if cp != nil {
 			cp.data.Failed = true
 		}
-		err = covered.report(m, opts, route != nil)
+		// Minimizing witnesses resumes the machine and can allocate
+		// snapshots after the traversal has finished.
+		overBudget := func() bool {
+			storageStop = storageStop || opts.MaxBytes > 0 && m.StorageBytes() > opts.MaxBytes
+			return storageStop
+		}
+		err = covered.report(m, opts, route != nil, overBudget)
+		if storageStop {
+			if cp != nil {
+				cp.data.Failed, cp.data.OverBudget = false, true
+			}
+			x.stats.Complete, x.stats.BoundComplete = false, false
+			return x.stats, ErrStorageLimit
+		}
 		if cp != nil {
 			cp.data.Failed = err != nil
 		}
