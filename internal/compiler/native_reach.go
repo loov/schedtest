@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
+	"golang.org/x/tools/go/cfg"
 )
 
 // nativeReach finds the functions of the package that synchronize, by
@@ -241,6 +242,8 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 			lock = call
 		}
 	}
+	helpers := make(map[ast.Node]reached)
+	unlocks := make(map[ast.Node]bool)
 	var bad, firstHelper reached
 	var helperPos token.Pos
 	r.each(decl.Body, func(n ast.Node, stack []ast.Node) {
@@ -263,7 +266,7 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		// lock only covers calls that follow the entire expression.
 		holds := lock != nil && n.Pos() >= lock.End()
 		if holds && !deferred(call, stack) && (op == releases || r.from(n, releases, map[ast.Node]bool{}).name != "") {
-			lock, holds = nil, false
+			unlocks[n] = true
 		}
 		if op == locks || op == syncs {
 			if !started {
@@ -286,7 +289,12 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 			}
 			if !holds || r.from(n, locks, map[ast.Node]bool{}).name != "" {
 				bad = inner
+				return
 			}
+			if call != nil {
+				n = call // arguments execute before the helper
+			}
+			helpers[n] = inner
 			return
 		}
 		start(call, stack)
@@ -306,7 +314,82 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 			bad = r.covered(callee.Origin(), active)
 		}
 	})
+	if bad.name == "" && len(helpers) > 0 && len(unlocks) > 0 {
+		return unlockedHelper(decl.Body, helpers, unlocks)
+	}
 	return bad
+}
+
+// unlockedHelper checks every path from a release to a helper, including
+// back edges that run the same helper again without the lock.
+func unlockedHelper(body *ast.BlockStmt, helpers map[ast.Node]reached, unlocks map[ast.Node]bool) reached {
+	flow := cfg.New(body, func(*ast.CallExpr) bool { return true })
+	// cfg puts the whole receive assignment before the choice and
+	// only the first target in the chosen case. Evaluate the channel
+	// before the choice, then both targets if the case runs.
+	receives := make(map[ast.Node]ast.Expr)
+	for _, b := range flow.Blocks {
+		if b.Kind != cfg.KindSelectCaseBody {
+			continue
+		}
+		clause := b.Stmt.(*ast.CommClause)
+		if assign, ok := clause.Comm.(*ast.AssignStmt); ok {
+			receives[assign] = assign.Rhs[0]
+			if len(assign.Lhs) == 2 {
+				b.Nodes = slices.Insert(b.Nodes, 1, ast.Node(assign.Lhs[1]))
+			}
+		}
+	}
+	seen := make(map[*cfg.Block]bool)
+	var walk func(*cfg.Block, bool) reached
+	walk = func(b *cfg.Block, released bool) reached {
+		if was, ok := seen[b]; ok && (was || !released) {
+			return reached{}
+		}
+		seen[b] = released
+		nodes := b.Nodes
+		// cfg puts range targets before the loop. Go reevaluates
+		// an assignment target on each iteration.
+		if loop, ok := b.Stmt.(*ast.RangeStmt); ok && b.Kind == cfg.KindRangeBody && loop.Tok == token.ASSIGN {
+			targets := []ast.Node{loop.Key}
+			if loop.Value != nil {
+				targets = append(targets, loop.Value)
+			}
+			nodes = append(targets, nodes...)
+		}
+		for _, stmt := range nodes {
+			if recv := receives[stmt]; recv != nil {
+				stmt = recv
+			}
+			// A release in an argument precedes the enclosing call
+			// even though a preorder walk visits that call first.
+			var end token.Pos
+			var pending reached
+			for n := range ast.Preorder(stmt) {
+				if helper := helpers[n]; helper.name != "" {
+					if released {
+						return helper
+					}
+					if n.End() > end {
+						pending, end = helper, n.End()
+					}
+				}
+				if unlocks[n] {
+					if n.Pos() < end {
+						return pending
+					}
+					released = true
+				}
+			}
+		}
+		for _, next := range b.Succs {
+			if found := walk(next, released); found.name != "" {
+				return found
+			}
+		}
+		return reached{}
+	}
+	return walk(flow.Blocks[0], false)
 }
 
 // acquires recognizes a top-level lock call or a chain of helpers
