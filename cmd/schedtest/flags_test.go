@@ -86,6 +86,17 @@ func TestJSONCustomTerminator(t *testing.T) {
 		args   []string
 		refuse bool
 	}{
+		{nil, []string{"-json", "-args", "-test.skip", "-test.v=true", "-test.count=0"}, true},
+		{defaults, []string{"--args", "-test.skip", "-test.v=false", "-test.list=."}, true},
+		{defaults, []string{"-args", "-test.skip", "-test.v=true", "-test.count=1"}, false},
+		{nil, []string{"-json", "-args", "-test.count=0", "-test.run", "-test.v=true", "-test.count=1"}, true},
+		{nil, []string{"-json", "-args", "-custom", "-test.v=true", "--", "-test.count=0"}, true},
+		{defaults, []string{"--args", "-custom", "-test.v=true", "-test.v=false", "--", "-test.list=."}, true},
+		{defaults, []string{"-custom", "--", "-test.count=0", "-test.run", "-test.v=true", "-test.count=1"}, true},
+		{defaults, []string{"-json=false", "-args", "-custom", "-test.v=true", "--", "-test.count=0"}, false},
+		{defaults, []string{"-args", "-custom", "--test.v=true", "--", "-test.count=0"}, false},
+		{defaults, []string{"-args", "-custom", "-test.v", "--", "-test.count=0"}, false},
+		{defaults, []string{"-run", "-test.v=true", "-count=1"}, false},
 		{nil, []string{"-json", "-custom", "-v", "--", "-test.count=0"}, true},
 		{nil, []string{"-custom", "-test.v=true", "-json", "--", "-test.list=."}, true},
 		{defaults, []string{"-custom", "-v", "--", "-test.count=0"}, true},

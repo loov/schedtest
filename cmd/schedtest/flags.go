@@ -48,27 +48,34 @@ func parseTestFlags(args []string) ([]testFlag, string) {
 func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 	binary := false // after -args
 	custom := false // the previous argument reaching the binary may take a value
-	for i := 0; i < len(args); i++ {
-		if args[i] == "--" {
-			if !custom {
-				return flags, ""
+	for len(args) > 0 {
+		arg := args[0]
+		args = args[1:]
+		if arg == "--" || !binary && (arg == "-args" || arg == "--args") {
+			if arg == "--" {
+				if !custom {
+					return flags, ""
+				}
+				// A string flag can consume the terminator.
+				custom = false
 			}
-			// A string flag can consume the terminator. Check the
-			// remaining arguments as flags of the test binary too.
-			binary, custom = true, false
-			continue
-		}
-		if !isFlag(args[i]) {
-			if binary {
-				return flags, ""
+			if json && !binary {
+				// go test removes these exact arguments even after
+				// -args, before the binary can consume flag values.
+				args = slices.DeleteFunc(slices.Clone(args), func(s string) bool {
+					return strings.HasPrefix(s, "-test.v=")
+				})
 			}
-			return flags, args[i]
-		}
-		name, value, joined := strings.Cut(strings.TrimPrefix(args[i][1:], "-"), "=")
-		if name == "args" && !joined && !binary {
 			binary = true
 			continue
 		}
+		if !isFlag(arg) {
+			if binary {
+				return flags, ""
+			}
+			return flags, arg
+		}
+		name, value, joined := strings.Cut(strings.TrimPrefix(arg[1:], "-"), "=")
 		if name == "?" && !binary && !joined {
 			name = "help" // go test accepts -? and --? too
 		}
@@ -82,10 +89,10 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		} else if binary {
 			known = false
 		}
-		if binary && custom && known && takesValue && !joined && i+1 < len(args) && isFlag(args[i+1]) {
+		if binary && custom && known && takesValue && !joined && len(args) > 0 && isFlag(args[0]) {
 			// The custom flag could consume this flag and expose its
 			// value as another flag. Ask for an unambiguous spelling.
-			return flags, args[i]
+			return flags, arg
 		}
 		// In JSON mode go test can remove explicit -v flags and
 		// inject its own earlier in the argument list. A custom
@@ -97,18 +104,18 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		if !joined {
 			// A custom flag may consume the next flag as a value, or
 			// leave a positional argument that ends flag parsing.
-			if !known && i+1 < len(args) {
+			if !known && len(args) > 0 {
 				flags = append(flags, testFlag{})
 			}
 			switch {
 			case known && !takesValue:
 				value = "true"
-			case i+1 < len(args) && (known || !isFlag(args[i+1]) && args[i+1] != "--"):
+			case len(args) > 0 && (known || !isFlag(args[0]) && args[0] != "--"):
 				if !known {
 					custom = false
 				}
-				i++
-				value = args[i]
+				value = args[0]
+				args = args[1:]
 			}
 		}
 		if known || strings.HasPrefix(name, "schedtest.") {
@@ -220,7 +227,19 @@ func jsonOutput(env map[string]string, args []string) bool {
 // checkFlags applies the refusals to the flags in GOFLAGS and to the
 // arguments for go test, which override those.
 func checkFlags(mode string, c config, env map[string]string) error {
-	given, stray := testFlags(c.goTest, jsonOutput(env, c.goTest))
+	// Go 1.28 removes -test.v= arguments in JSON mode. Earlier
+	// toolchains leave them in place. The selected go command can
+	// differ from the one that built schedtest, so check both forms.
+	if jsonOutput(env, c.goTest) {
+		if err := checkTestFlags(mode, c, env, true); err != nil {
+			return err
+		}
+	}
+	return checkTestFlags(mode, c, env, false)
+}
+
+func checkTestFlags(mode string, c config, env map[string]string, stripVerbose bool) error {
+	given, stray := testFlags(c.goTest, stripVerbose)
 	if isFlag(stray) {
 		return usageError("schedtest %s: ambiguous value for %s after -args; use -name=value for custom flags", mode, stray)
 	}
