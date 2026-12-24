@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -286,20 +287,25 @@ func TestScriptSourceNames(t *testing.T) {
 	}
 }
 
-func gateChild(a *schedtest.Actor) { a.Step("before"); a.Step("go builtin") }
+func gateChild() { runtime.Gosched(); runtime.Gosched() }
+
 func TestScriptBuiltinLabel(t *testing.T) {
 	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
-		s.Go("start", func(a *schedtest.Actor) { go gateChild(a); go gateChild(a) })
+		s.Go("start", func(*schedtest.Actor) {
+			go close(make(chan int))
+			go gateChild()
+			go gateChild()
+		})
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var s schedtest.Script
 	s.Run("start")
-	s.Through("go:gateChild[0]", "before")
+	s.Through("go:gateChild[0]", "yield")
 	s.Run("go:gateChild[0]")
 	path, err := s.Resolve(m)
-	if err != nil || len(path) < 2 || path[len(path)-1].Actor != path[len(path)-2].Actor || path[len(path)-2].Label != "before" {
+	if err != nil || len(path) < 2 || path[len(path)-1].Actor != path[len(path)-2].Actor || path[len(path)-2].Label != "yield" || path[len(path)-1].Label != "yield" {
 		t.Fatal(path, err)
 	}
 }

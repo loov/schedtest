@@ -227,10 +227,13 @@ execute.
   after that, which races with the read in Go, fails as a model
   limitation.
   A `go` statement evaluates arguments in the parent and starts a
-  separate actor. Children of `go` statements, `WaitGroup.Go` and
-  `context.AfterFunc` share the slots set by `ModelConfig.Goroutines`
-  (eight by default, at most 1024). Returning frees a slot. Use a closure
-  for builtins without direct support. Use wait groups according to the Go contract.
+  separate actor. Only the registered actor can call `Step`, `Choose`
+  or `ChooseNamed` on its handle. A child can call `runtime.Gosched`
+  to yield without borrowing the parent's handle. Children of `go`
+  statements, `WaitGroup.Go` and `context.AfterFunc` share the slots set
+  by `ModelConfig.Goroutines` (eight by default, at most 1024).
+  Returning frees a slot. Use a closure for builtins without direct
+  support. Use wait groups according to the Go contract.
 - Integer functions in `sync/atomic`, typed integers, `atomic.Bool`,
   `atomic.Value` and `atomic.Pointer[T]`. Operations in actors are sequentially consistent
   scheduling points. Setup and invariant reads run without yielding.

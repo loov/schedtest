@@ -222,3 +222,52 @@ func Setup(s *schedtest.Scenario) {
 		t.Errorf("want a copy error, got %v", err)
 	}
 }
+
+func namedChoice(a *schedtest.Actor) int {
+	return a.ChooseNamed("named", []string{"left", "right"})
+}
+
+func TestForeignActor(t *testing.T) {
+	for op := range 3 {
+		m, err := schedtest.CompileCase(op, func(s *schedtest.Scenario, op int) {
+			type alias = schedtest.Actor
+			c := make(chan *alias, 1)
+			s.Go("owner", func(a *schedtest.Actor) {
+				if op == 1 {
+					go func() { a.Choose("choose", 2) }()
+				}
+				c <- a
+			})
+			s.Go("other", func(*schedtest.Actor) {
+				a := <-c
+				switch op {
+				case 0:
+					a.Step("step")
+				case 2:
+					namedChoice(a)
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if !errors.As(err, new(schedtest.Limitation)) || !strings.Contains(err.Error(), "another actor") {
+			t.Errorf("op %d: want a foreign actor error, got %v", op, err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		go func() {}()
+		c := make(chan *schedtest.Actor, 1)
+		s.Go("owner", func(a *schedtest.Actor) {
+			namedChoice(a)
+			c <- a
+		})
+		s.Go("other", func(a *schedtest.Actor) {
+			if (<-c).Index() != 0 {
+				panic("wrong index")
+			}
+			a.Step("step")
+		})
+	}, schedtest.Options{})
+}

@@ -771,8 +771,14 @@ func (v *Executor) choose(handle, label, n int64) (int64, outcome) {
 	if int(n) < 1 {
 		panic(misuse("invalid choice count"))
 	}
-	if notNil(handle) <= actorRef && v.mode == inActor {
-		panic(limitation("scheduling with an unregistered Actor"))
+	slot := notNil(handle) - actorRef - 1
+	if v.mode == inActor {
+		if slot < 0 || slot >= int64(len(v.actors)) {
+			panic(limitation("scheduling with an unregistered Actor"))
+		}
+		if v.t != &v.actors[slot] {
+			panic(limitation("scheduling with another actor's handle"))
+		}
 	}
 	if v.park(v.text[label], int(n)) {
 		return 0, stopped
