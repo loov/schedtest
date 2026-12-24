@@ -223,7 +223,11 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if nativeTerminal != referenceTerminal {
 			return result, nil
 		}
-		if p, ok := find[*panicFailure](result.Native); ok && payload != nil {
+		p, panicked := find[*panicFailure](result.Native)
+		if panicked && p.origin == cleanupPanic {
+			return result, nil
+		}
+		if panicked && payload != nil {
 			switch want := payload.(type) {
 			case typedPanic:
 				result.Reproduced = want.matches(p.payload)

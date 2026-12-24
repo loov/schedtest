@@ -210,9 +210,7 @@ func (a *Actor) fatal(message string) {
 	if a == nil || a.runOwner == nil || !a.runOwner.started {
 		panic(v)
 	}
-	if a.failure == nil {
-		a.failure = panicError(v)
-	}
+	a.recordPanic(v)
 	a.stopped = true
 	runtime.Goexit()
 }

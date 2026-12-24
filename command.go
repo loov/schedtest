@@ -141,6 +141,16 @@ const (
 	reductionCallback
 )
 
+// panicOrigin distinguishes ordinary callbacks, actor execution and the
+// defers run by cancelling an unfinished native path.
+type panicOrigin uint8
+
+const (
+	callbackPanic panicOrigin = iota
+	actorPanic
+	cleanupPanic
+)
+
 // panicFailure keeps the panic message separate from the stack so retries can
 // compare messages. value holds the panic value if it is an error. misuse
 // marks a panic with a misuse value.
@@ -151,6 +161,7 @@ type panicFailure struct {
 	value          error
 	misuse         bool
 	callback       callbackKind
+	origin         panicOrigin
 	fairAction     bool // a callback needed to replay this panic
 }
 

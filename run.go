@@ -200,14 +200,28 @@ func (r *Run) start() {
 		go func() {
 			defer a.published.Store(2)
 			defer func() {
-				if v := recover(); v != nil && a.failure == nil {
-					a.failure = panicError(v)
+				if v := recover(); v != nil {
+					a.recordPanic(v)
 				}
 			}()
 			a.run(a)
 		}()
 	}
 	r.settle()
+}
+
+// recordPanic keeps the first failure even if unwinding panics too.
+func (a *Actor) recordPanic(v any) {
+	if a.failure != nil {
+		return
+	}
+	a.failure = panicError(v)
+	if p, ok := find[*panicFailure](a.failure); ok {
+		p.origin = actorPanic
+		if a.runOwner.stopping {
+			p.origin = cleanupPanic
+		}
+	}
 }
 
 // settle waits for actors to block or return before reading their offers. A
