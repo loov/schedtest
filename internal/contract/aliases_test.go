@@ -65,3 +65,29 @@ func TestChannelStorage(t *testing.T) {
 	}
 	checkGuard(t, guardedSlice+makeCh+"c<-x.a;d:=make(chan []int,1);d<-[]int{0};clear(<-d);x.mu.Unlock()", false)
 }
+
+// A function type describes the arguments but its parameter objects
+// need not belong to any of the functions the variable can call.
+func TestIndirectParameters(t *testing.T) {
+	const setters = "type setter func([]int);func set(a []int){a[0]++};func read(a []int){_=a[0]}\n"
+	for _, tt := range []struct{ name, pre, code string }{
+		{"direct", "", "set(x.a)"},
+		{"plain", "", "var w func([]int)=set;w(x.a)"},
+		{"named", "", "var w setter=set;w(x.a)"},
+		{"alias", "", "type alias=setter;var w alias=set;y:=w;y(x.a)"},
+		{"pointer", "", "var w setter=read;p:=&w;*p=set;(*p)(x.a)"},
+		{"closure", "", "var w setter=func(s []int){clear(s)};w(x.a)"},
+		{"defer", "", "defer setter(set)(x.a)"},
+		{"helper", "func apply(w setter,a []int){w(a)}\n", "apply(set,x.a)"},
+		{"returned", "func get()setter{return set}\n", "get()(x.a)"},
+		{"loop", "", "for _,w:=range []setter{read,set}{w(x.a)}"},
+		{"index", "", "w:=make([]setter,1);w[0]=set;w[0](x.a)"},
+		{"generic", "func fill[T ~int](s []T){s[0]++}\n", "var w setter=fill[int];w(x.a)"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			checkGuard(t, setters+tt.pre+guardedSlice+tt.code+";x.mu.Unlock()", true)
+		})
+	}
+	checkGuard(t, setters+guardedSlice+"var w setter=read;var z setter=read;p:=&z;*p=set;w(x.a);z([]int{0});x.mu.Unlock()", false)
+	checkGuard(t, setters+guardedSlice+"var w setter=read;var z setter=set;w(x.a);z([]int{0});x.mu.Unlock()", false)
+}

@@ -73,9 +73,9 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 	if c.decls == nil {
 		c.decls = map[token.Pos]*ast.FuncDecl{}
 		c.values = map[token.Pos][]ast.Expr{}
-		var stores []store
+		var pending bindings
 		for _, file := range c.files {
-			stores = f.bind(file, stores)
+			f.bind(file, &pending)
 			for _, decl := range file.Decls {
 				if fn, ok := decl.(*ast.FuncDecl); ok {
 					c.decls[fn.Name.Pos()] = fn
@@ -87,7 +87,14 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		c.elements = map[token.Pos][]element{}
 		for changed := true; changed; {
 			changed = false
-			for _, s := range stores {
+			for _, call := range pending.calls {
+				c.sources(call.Fun, true, func(target ast.Expr, _ int) {
+					if c.bindArgs(target, call.Args) {
+						changed = true
+					}
+				})
+			}
+			for _, s := range pending.stores {
 				if c.bindStore(s) {
 					changed = true
 				}
@@ -95,6 +102,32 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		}
 	}
 	return f
+}
+
+// A store can supply a function to an indirect call. That call
+// can in turn supply the destination of another store.
+type bindings struct {
+	stores []store
+	calls  []*ast.CallExpr
+}
+
+// Bind to the parameters of the actual function. A variable declared
+// with an explicit function type has unrelated parameter positions.
+func (c *Rewriter) bindArgs(target ast.Expr, args []ast.Expr) bool {
+	sig, ok := c.info.TypeOf(target).(*types.Signature)
+	if !ok || sig.Params().Len() == 0 {
+		return false
+	}
+	changed := false
+	// A method expression includes its receiver as the first parameter.
+	for i, arg := range args {
+		p := sig.Params().At(min(i, sig.Params().Len()-1))
+		if p.Pkg() == c.pkg && (sharesStorage(p.Type()) || holdsFunc(p.Type())) && !slices.Contains(c.values[p.Pos()], arg) {
+			c.values[p.Pos()] = append(c.values[p.Pos()], arg)
+			changed = true
+		}
+	}
+	return changed
 }
 
 // A store changes a reference or callback through a pointer or a container.
@@ -116,7 +149,7 @@ func (c *Rewriter) bindStore(s store) bool {
 	if indexed {
 		target = index.X
 	}
-	c.storageAt(target, func(x ast.Expr, depth int) {
+	c.sources(target, false, func(x ast.Expr, depth int) {
 		v := c.variable(x)
 		if indexed {
 			depth++
@@ -137,10 +170,13 @@ func (c *Rewriter) bindStore(s store) bool {
 // storage visits the variables that a write through x may reach. A
 // reference assignment shares storage, while copying an array does not.
 func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
-	c.storageAt(x, func(x ast.Expr, _ int) { visit(x) })
+	c.sources(x, false, func(x ast.Expr, _ int) { visit(x) })
 }
 
-func (c *Rewriter) storageAt(x ast.Expr, visit func(ast.Expr, int)) {
+// sources follows assignments to either storage or callable values.
+// Assigning through a pointer to a function variable changes only that
+// variable, whereas calling the variable follows its current values.
+func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 	seen := map[token.Pos]bool{}
 	var walk, returns func(ast.Expr)
 	var indexes int // element selections left to follow back through literals
@@ -177,7 +213,7 @@ func (c *Rewriter) storageAt(x ast.Expr, visit func(ast.Expr, int)) {
 			value = kv.Value
 		}
 		t := c.info.TypeOf(value)
-		if t == nil || sharesElement(t, indexes) {
+		if t == nil || sharesElement(t, indexes, calls) {
 			walk(value)
 		}
 		indexes += depth
@@ -189,6 +225,12 @@ func (c *Rewriter) storageAt(x ast.Expr, visit func(ast.Expr, int)) {
 	}
 	walk = func(x ast.Expr) {
 		switch e := ast.Unparen(x).(type) {
+		case *ast.FuncLit:
+			if calls {
+				visit(e, indexes)
+			}
+		case *ast.IndexListExpr:
+			walk(e.X)
 		case *ast.SliceExpr:
 			walk(e.X)
 		case *ast.StarExpr:
@@ -233,12 +275,14 @@ func (c *Rewriter) storageAt(x ast.Expr, visit func(ast.Expr, int)) {
 				return
 			}
 			seen[v] = true
-			visit(x, indexes)
+			if !calls || c.decls[v] != nil {
+				visit(x, indexes)
+			}
 			for _, e := range c.elements[v] {
 				element(e.value, e.depth)
 			}
 			t := c.info.TypeOf(x)
-			if t != nil && !sharesElement(t, indexes) { // a named result declaration may lack a type
+			if t != nil && !sharesElement(t, indexes, calls) { // a named result declaration may lack a type
 				return
 			}
 			for _, value := range c.values[v] {
@@ -250,7 +294,7 @@ func (c *Rewriter) storageAt(x ast.Expr, visit func(ast.Expr, int)) {
 }
 
 // An array copy still shares the storage of its reference elements.
-func sharesElement(t types.Type, indexes int) bool {
+func sharesElement(t types.Type, indexes int, calls bool) bool {
 	for range indexes {
 		array, ok := t.Underlying().(*types.Array)
 		if !ok {
@@ -258,7 +302,8 @@ func sharesElement(t types.Type, indexes int) bool {
 		}
 		t = array.Elem()
 	}
-	return sharesStorage(t)
+	_, fn := t.Underlying().(*types.Signature)
+	return calls && fn || sharesStorage(t)
 }
 
 func sharesStorage(t types.Type) bool {
@@ -325,7 +370,7 @@ func (c *Rewriter) sameBound(low, high ast.Expr) bool {
 
 // bind records callbacks even when a caller or constructor in another
 // file supplies them.
-func (f *funcs) bind(file *ast.File, stores []store) []store {
+func (f *funcs) bind(file *ast.File, pending *bindings) {
 	// assign stores each value in its target, or one call in all of them.
 	assign := func(targets, values []ast.Expr) {
 		for i, x := range targets {
@@ -336,7 +381,7 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 			switch ast.Unparen(x).(type) {
 			case *ast.StarExpr, *ast.IndexExpr:
 				if storedReference(f.info.TypeOf(x)) {
-					stores = append(stores, store{x, value})
+					pending.stores = append(pending.stores, store{x, value})
 				}
 			default:
 				if v := f.variable(x); v.IsValid() {
@@ -358,19 +403,18 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 		case *ast.CallExpr:
 			if f.sliceStore(n) {
 				for _, value := range f.sliceValues(n) {
-					stores = append(stores, store{&ast.IndexExpr{X: n.Args[0]}, value})
+					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, value})
 				}
 			}
-			// A method expression includes its receiver as the first parameter.
-			sig, ok := f.info.TypeOf(n.Fun).(*types.Signature)
-			if !ok || sig.Params().Len() == 0 {
+			if len(n.Args) == 0 || f.info.Types[n.Fun].IsType() || f.info.Types[n.Fun].IsBuiltin() {
 				break
 			}
-			for i, arg := range n.Args {
-				p := sig.Params().At(min(i, sig.Params().Len()-1))
-				if p.Pkg() == f.pkg && (sharesStorage(p.Type()) || holdsFunc(p.Type())) {
-					f.values[p.Pos()] = append(f.values[p.Pos()], arg)
-				}
+			_, direct := typeutil.Callee(f.info, n).(*types.Func)
+			_, literal := ast.Unparen(n.Fun).(*ast.FuncLit)
+			if direct || literal {
+				f.bindArgs(n.Fun, n.Args)
+			} else {
+				pending.calls = append(pending.calls, n)
 			}
 		case *ast.AssignStmt:
 			assign(n.Lhs, n.Rhs)
@@ -384,7 +428,7 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 			// A send supplies one element of a channel, just as a
 			// store supplies one element of a slice. Both can alias.
 			if storedReference(f.info.TypeOf(n.Value)) {
-				stores = append(stores, store{&ast.IndexExpr{X: n.Chan}, n.Value})
+				pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Chan}, n.Value})
 			}
 		case *ast.RangeStmt:
 			key := n.X
@@ -413,7 +457,6 @@ func (f *funcs) bind(file *ast.File, stores []store) []store {
 		}
 		return true
 	})
-	return stores
 }
 
 // unlockCalls passes to yield each method that releases a lock and can run
