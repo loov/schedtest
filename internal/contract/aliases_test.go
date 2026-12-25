@@ -381,3 +381,27 @@ func TestTupleBuiltins(t *testing.T) {
 		})
 	}
 }
+
+func TestEmptyWrites(t *testing.T) {
+	const bytes = "type box struct{mu sync.Mutex; a []byte}\n//schedtest:ensures x.a[0]==1\nfunc(x *box) f(){x.mu.Lock();"
+	for _, tt := range []struct {
+		name, code string
+		want       bool
+	}{
+		{"empty string", `copy(x.a,"")`, false},
+		{"constant", `const empty="";_=append(x.a,empty...)`, false},
+		{"nil slice", "copy(x.a,[]byte(nil))", false},
+		{"empty local", "var s=x.a[:0];copy(x.a,s)", false},
+		{"clear", "clear(x.a[:0])", false},
+		{"clear local", "s:=x.a[:0];clear(s)", false},
+		{"nonempty string", `copy(x.a,"a")`, true},
+		{"nonempty append", `_=append(x.a[:0],"q"...)`, true},
+		{"reassigned", "s:=x.a[:0];s=x.a;clear(s)", true},
+		{"pointer", "s:=x.a[:0];p:=&s;*p=x.a;clear(s)", true},
+		{"closure", "s:=x.a[:0];func(){s=x.a}();copy(x.a,s)", true},
+		{"nonempty clear", "clear(x.a[:1])", true},
+		{"alias still writable", `s:=append(x.a,""...);s[0]++`, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) { checkGuard(t, bytes+tt.code+";x.mu.Unlock()", tt.want) })
+	}
+}

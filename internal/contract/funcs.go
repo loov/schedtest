@@ -73,6 +73,7 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		c.views = fieldViews{fieldGroups{}, fieldGroups{}}.with(c.info)
 		c.decls = map[token.Pos]*ast.FuncDecl{}
 		c.values = map[token.Pos][]binding{}
+		c.addressed = map[token.Pos]bool{}
 		var pending bindings
 		for _, file := range c.files {
 			f.bind(file, &pending)
@@ -485,12 +486,31 @@ func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
 }
 
 func (c *Rewriter) emptySlice(x ast.Expr) bool {
+	// Use a local initializer only after binding all files. A second
+	// assignment or an escaped header makes the length unknown.
+	if id, ok := ast.Unparen(x).(*ast.Ident); ok && c.elements != nil {
+		if v, ok := c.info.Uses[id].(*types.Var); ok && v.Kind() == types.LocalVar && !c.addressed[v.Pos()] {
+			_, slice := v.Type().Underlying().(*types.Slice)
+			if values := c.values[v.Pos()]; slice && len(values) == 1 && values[0].element == nil {
+				x = values[0].x
+			}
+		}
+	}
+	if c.info.Types[x].IsNil() {
+		return true
+	}
+	if v := c.info.Types[x].Value; v != nil && v.Kind() == constant.String {
+		return constant.StringVal(v) == ""
+	}
 	switch s := ast.Unparen(x).(type) {
 	case *ast.SliceExpr:
 		return c.sameBound(s.Low, s.High)
 	case *ast.CompositeLit:
 		return len(s.Elts) == 0
 	case *ast.CallExpr:
+		if c.info.Types[s.Fun].IsType() && len(s.Args) == 1 {
+			return c.info.Types[s.Args[0]].IsNil()
+		}
 		return typeutil.Callee(c.info, s) == types.Universe.Lookup("make") && len(s.Args) >= 2 && c.sameBound(nil, s.Args[1])
 	}
 	return false
@@ -544,10 +564,17 @@ func (f *Rewriter) assign(targets []ast.Expr, values []binding, pending *binding
 func (f *funcs) bind(file *ast.File, pending *bindings) {
 	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.UnaryExpr:
+			if n.Op == token.AND {
+				f.addressed[f.variable(n.X)] = true
+			}
 		case *ast.SelectorExpr:
 			// A method value binds the receiver even if it is called later.
 			if s := f.info.Selections[n]; s != nil && s.Kind() == types.MethodVal {
 				method := s.Obj().(*types.Func)
+				if _, ptr := method.Signature().Recv().Type().Underlying().(*types.Pointer); ptr {
+					f.addressed[f.variable(n.X)] = true
+				}
 				if types.IsInterface(s.Recv()) {
 					f.implementations(method, func(_ *ast.FuncDecl, sig *types.Signature) {
 						f.bindParam(sig.Recv(), single(n.X))

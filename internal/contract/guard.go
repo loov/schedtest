@@ -343,7 +343,7 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			case *ast.CallExpr:
 				id, _ := ast.Unparen(n.Fun).(*ast.Ident)
 				if b, ok := c.info.Uses[id].(*types.Builtin); ok {
-					if c.sliceStore(n) || b == types.Universe.Lookup("clear") || b == types.Universe.Lookup("delete") {
+					if c.sliceStore(n) || b == types.Universe.Lookup("clear") && !c.emptySlice(n.Args[0]) || b == types.Universe.Lookup("delete") {
 						elements(n.Args[0])
 						aliases(n.Args[0], nil)
 						c.storage(n.Args[0], elements)

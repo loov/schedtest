@@ -126,6 +126,8 @@ type Rewriter struct {
 	decls    map[token.Pos]*ast.FuncDecl // local functions and methods
 	values   map[token.Pos][]binding     // assignments and callback arguments throughout the package
 	elements map[token.Pos][]element     // assignments to elements of those variables
+	// A pointer to the variable can replace its slice header.
+	addressed map[token.Pos]bool
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded *guardedWrites
 	views   fieldViews // fields sharing storage through conversions
