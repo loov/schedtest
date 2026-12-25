@@ -197,3 +197,22 @@ func TestTupleCallbacks(t *testing.T) {
 		})
 	}
 }
+
+func TestIteratorStorage(t *testing.T) {
+	const all = "func all[T any](s T) func(func(T)bool){return func(yield func(T)bool){yield(s)}}\n"
+	for _, tt := range []struct{ name, pre, code string }{
+		{"generic", all, "for s:=range all(x.a) {OP}"},
+		{"closure", "", "for s:=range func(y func([]int)bool){y(x.a)} {OP}"},
+		{"aliased", all, "seq:=all(x.a);p:=&seq;for s:=range *p {OP}"},
+		{"helper", "func push(y func([]int)bool,s []int){y(s)}\n", "seq:=func(y func([]int)bool){push(y,x.a)};for s:=range seq {OP}"},
+		{"second", "", "seq:=func(y func(int,[]int)bool){z:=y;z(0,x.a)};for _,s:=range seq {OP}"},
+		{"stored", all, "a:=make([][]int,1);for a[0]=range all(x.a){s:=a[0];OP}"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			test := tt.pre + guardedSlice + tt.code + ";x.mu.Unlock()"
+			checkGuard(t, strings.Replace(test, "OP", "s[0]++", 1), true)
+			checkGuard(t, strings.Replace(test, "OP", "s=nil;_=s", 1), false)
+		})
+	}
+	checkGuard(t, guardedSlice+"seq:=func(y func([]int,[]int)bool){y(x.a,[]int{1})};for _,s:=range seq{s[0]++};x.mu.Unlock()", false)
+}

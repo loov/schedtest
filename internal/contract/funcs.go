@@ -57,8 +57,7 @@ type funcs struct {
 
 // Calling a function and calling its return value follow different paths.
 type callback struct {
-	pos token.Pos
-
+	pos    token.Pos
 	method *types.Func // interface instantiations share a position, but can dispatch differently
 }
 
@@ -89,7 +88,11 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 			changed = false
 			for _, call := range pending.calls {
 				c.sources(call.Fun, true, func(target ast.Expr, _ int) {
-					if c.bindArgs(target, call.Args) {
+					if loop := pending.yields[target]; loop != nil {
+						if c.assign([]ast.Expr{loop.Key, loop.Value}, call.Args, &pending) {
+							changed = true
+						}
+					} else if c.bindArgs(target, call.Args) {
 						changed = true
 					}
 				})
@@ -109,6 +112,7 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 type bindings struct {
 	stores []store
 	calls  []*ast.CallExpr
+	yields map[ast.Expr]*ast.RangeStmt
 }
 
 // A call can supply several arguments, assignments or return values.
@@ -457,29 +461,39 @@ func (c *Rewriter) sameBound(low, high ast.Expr) bool {
 	return a != nil && b != nil && constant.Compare(a, token.EQL, b)
 }
 
-// bind records callbacks even when a caller or constructor in another
-// file supplies them.
-func (f *funcs) bind(file *ast.File, pending *bindings) {
-	// Assign each result only to its corresponding target.
-	assign := func(targets, exprs []ast.Expr) {
-		values := f.assigned(exprs)
-		for i, x := range targets {
-			if x == nil || i >= len(values) {
-				continue
+// Assign each result only to its corresponding target. A yield call
+// can bind the same targets on successive passes through the stores.
+func (f *Rewriter) assign(targets, exprs []ast.Expr, pending *bindings) bool {
+	changed := false
+	values := f.assigned(exprs)
+	for i, x := range targets {
+		if x == nil || i >= len(values) {
+			continue
+		}
+		value := values[i]
+		switch ast.Unparen(x).(type) {
+		case *ast.StarExpr, *ast.IndexExpr:
+			s := store{x, value}
+			if storedReference(f.info.TypeOf(x)) {
+				if f.elements == nil {
+					pending.stores = append(pending.stores, s)
+				} else if f.bindStore(s) {
+					changed = true
+				}
 			}
-			value := values[i]
-			switch ast.Unparen(x).(type) {
-			case *ast.StarExpr, *ast.IndexExpr:
-				if storedReference(f.info.TypeOf(x)) {
-					pending.stores = append(pending.stores, store{x, value})
-				}
-			default:
-				if v := f.variable(x); v.IsValid() {
-					f.values[v] = append(f.values[v], value)
-				}
+		default:
+			if v := f.variable(x); v.IsValid() && !slices.Contains(f.values[v], value) {
+				f.values[v] = append(f.values[v], value)
+				changed = true
 			}
 		}
 	}
+	return changed
+}
+
+// bind records callbacks even when a caller or constructor in another
+// file supplies them.
+func (f *funcs) bind(file *ast.File, pending *bindings) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
@@ -511,13 +525,13 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				pending.calls = append(pending.calls, n)
 			}
 		case *ast.AssignStmt:
-			assign(n.Lhs, n.Rhs)
+			f.assign(n.Lhs, n.Rhs, pending)
 		case *ast.ValueSpec:
 			var names []ast.Expr
 			for _, name := range n.Names {
 				names = append(names, name)
 			}
-			assign(names, n.Values)
+			f.assign(names, n.Values, pending)
 		case *ast.SendStmt:
 			// A send supplies one element of a channel, just as a
 			// store supplies one element of a slice. Both can alias.
@@ -525,14 +539,26 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Chan}, single(n.Value)})
 			}
 		case *ast.RangeStmt:
+			if rangeCalls(f.info.TypeOf(n.X)) {
+				// Bind the implicit iterator call like any other call. Its
+				// synthetic yield callback follows aliases and helper arguments
+				// until the iterator calls it with the loop variables' values.
+				yield := &ast.FuncLit{Body: &ast.BlockStmt{}}
+				if pending.yields == nil {
+					pending.yields = make(map[ast.Expr]*ast.RangeStmt)
+				}
+				pending.yields[yield] = n
+				pending.calls = append(pending.calls, &ast.CallExpr{Fun: n.X, Args: []ast.Expr{yield}})
+				break
+			}
 			key := n.X
 			if _, ok := f.info.TypeOf(n.X).Underlying().(*types.Chan); ok {
 				key = &ast.UnaryExpr{Op: token.ARROW, X: n.X}
 			}
-			assign([]ast.Expr{n.Key}, []ast.Expr{key})
+			f.assign([]ast.Expr{n.Key}, []ast.Expr{key}, pending)
 			if n.Value != nil {
 				// A range value aliases an element, not the container.
-				assign([]ast.Expr{n.Value}, []ast.Expr{&ast.IndexExpr{X: n.X}})
+				f.assign([]ast.Expr{n.Value}, []ast.Expr{&ast.IndexExpr{X: n.X}}, pending)
 			}
 		case *ast.CompositeLit:
 			t := f.info.TypeOf(n)
