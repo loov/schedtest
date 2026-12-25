@@ -560,3 +560,31 @@ func TestRegressionBuiltinCollision(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type signedConfig struct{ X [1]float64 }
+
+func TestMinimizeSignedConfig(t *testing.T) {
+	spec := linear.Spec[signedConfig, int, int, int]{
+		Initial: func(c signedConfig) int {
+			if math.Signbit(c.X[0]) {
+				return 1
+			}
+			return 0
+		},
+		Step: func(s, x int) (int, int) { return s, s },
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[signedConfig, int]) {
+			linear.Run(s, h, p, func(int) int { return 0 })
+		}}
+	neg := signedConfig{[1]float64{math.Copysign(0, -1)}}
+	got, err := spec.Minimize(linear.Case[signedConfig, int]{Config: signedConfig{[1]float64{-1}}, Actors: linear.Repeat(1, 1, 1)}, schedtest.Options{}, linear.Shrink[signedConfig, int]{
+		Config: func(c signedConfig) []signedConfig {
+			if c.X[0] == -1 {
+				return []signedConfig{{}, neg}
+			}
+			return nil
+		},
+	})
+	if err == nil || got.Config != neg || !math.Signbit(got.Config.X[0]) {
+		t.Fatalf("got %v, %v", got.Config, err)
+	}
+}

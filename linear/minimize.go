@@ -4,10 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"reflect"
 	"slices"
 
 	"github.com/loov/schedtest"
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 // Shrink supplies domain-specific simplifications. Config can reduce a
@@ -107,10 +109,16 @@ func distinctInputs[Input comparable](inputs []Input) []Input {
 	return inputs
 }
 
-// equal compares values with ==. Printed values are no substitute, since a
+// A configuration can select different implementations for +0 and -0.
+func sameConfig[T comparable](a, b T) bool {
+	return statekey.Comparable(a) && statekey.Comparable(b) && a == b &&
+		(!statekey.NeedsCheck(reflect.TypeFor[T]()) || statekey.Signs(a) == statekey.Signs(b))
+}
+
+// equal compares values directly. Printed values are no substitute, since a
 // String or GoString method can hide a difference.
 func (c Case[Config, Input]) equal(other Case[Config, Input]) bool {
-	return c.Config == other.Config && slices.EqualFunc(c.Actors, other.Actors, func(a, b Script[Input]) bool {
+	return sameConfig(c.Config, other.Config) && slices.EqualFunc(c.Actors, other.Actors, func(a, b Script[Input]) bool {
 		return slices.EqualFunc(a, b, slices.Equal[[]Input])
 	})
 }
@@ -178,7 +186,7 @@ func (shrink Shrink[Config, Input]) smaller(c Case[Config, Input]) iter.Seq[Case
 		}
 		if shrink.Config != nil {
 			for _, x := range shrink.Config(c.Config) {
-				if x != c.Config && !yield(Case[Config, Input]{x, c.Actors}) {
+				if !sameConfig(x, c.Config) && !yield(Case[Config, Input]{x, c.Actors}) {
 					return
 				}
 			}
