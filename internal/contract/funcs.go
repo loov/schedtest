@@ -70,6 +70,7 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		pending:  map[*ast.CallExpr]int{},
 	}
 	if c.decls == nil {
+		c.views = fieldViews{fieldGroups{}, fieldGroups{}}.with(c.info)
 		c.decls = map[token.Pos]*ast.FuncDecl{}
 		c.values = map[token.Pos][]binding{}
 		var pending bindings
@@ -190,6 +191,7 @@ func (c *Rewriter) bindParams(sig *types.Signature, args []binding) bool {
 }
 
 func (c *Rewriter) bindParam(p *types.Var, arg binding) bool {
+	c.views.copied(p.Type(), c.bindingType(arg))
 	if p.Pkg() != c.pkg || !sharesStorage(p.Type()) && !holdsFunc(p.Type()) || slices.Contains(c.values[p.Pos()], arg) {
 		return false
 	}
@@ -379,6 +381,17 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 			if t != nil && !sharesElement(t, len(keys), calls) { // a named result declaration may lack a type
 				return
 			}
+			// A copied carrier may use another declaration of this field.
+			if sel, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
+				if field, ok := c.info.Uses[sel.Sel].(*types.Var); ok {
+					for _, other := range c.views.shared.group(field.Origin()) {
+						for _, value := range c.values[other.Pos()] {
+							walk(value)
+						}
+					}
+					return
+				}
+			}
 			for _, value := range c.values[v] {
 				walk(value)
 			}
@@ -481,6 +494,7 @@ func (f *Rewriter) assign(targets []ast.Expr, values []binding, pending *binding
 			continue
 		}
 		value := values[i]
+		f.views.copied(f.info.TypeOf(x), f.bindingType(value))
 		switch ast.Unparen(x).(type) {
 		case *ast.StarExpr, *ast.IndexExpr:
 			record := func(s store) {
@@ -509,7 +523,7 @@ func (f *Rewriter) assign(targets []ast.Expr, values []binding, pending *binding
 // bind records callbacks even when a caller or constructor in another
 // file supplies them.
 func (f *funcs) bind(file *ast.File, pending *bindings) {
-	ast.Inspect(file, func(n ast.Node) bool {
+	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.SelectorExpr:
 			// A method value binds the receiver even if it is called later.
@@ -546,8 +560,21 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 			for _, name := range n.Names {
 				names = append(names, name)
 			}
-			f.assign(names, f.assigned(n.Values), pending)
+			values := f.assigned(n.Values)
+			if n.Type != nil {
+				for _, value := range values {
+					f.views.copied(f.info.TypeOf(n.Type), f.bindingType(value))
+				}
+			}
+			f.assign(names, values, pending)
+		case *ast.ReturnStmt:
+			if len(n.Results) > 0 {
+				f.returnViews(stack, f.assigned(n.Results))
+			}
 		case *ast.SendStmt:
+			if ch, ok := f.info.TypeOf(n.Chan).Underlying().(*types.Chan); ok {
+				f.views.copied(ch.Elem(), f.info.TypeOf(n.Value))
+			}
 			// A send supplies one element of a channel, just as a
 			// store supplies one element of a slice. Both can alias.
 			if storedReference(f.info.TypeOf(n.Value)) {
@@ -585,16 +612,53 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 			}
 			if st, ok := t.Underlying().(*types.Struct); ok {
 				for i, value := range n.Elts {
-					v := st.Field(i).Pos()
+					field := st.Field(i)
 					if kv, keyed := value.(*ast.KeyValueExpr); keyed {
-						v, value = f.variable(kv.Key), kv.Value
+						field = f.info.Uses[kv.Key.(*ast.Ident)].(*types.Var)
+						value = kv.Value
 					}
+					f.views.copied(field.Type(), f.info.TypeOf(value))
+					v := field.Pos()
 					f.values[v] = append(f.values[v], single(value))
+				}
+			} else if u, ok := t.Underlying().(elementType); ok {
+				for _, value := range n.Elts {
+					if kv, ok := value.(*ast.KeyValueExpr); ok {
+						if m, ok := u.(*types.Map); ok {
+							f.views.copied(m.Key(), f.info.TypeOf(kv.Key))
+						}
+						value = kv.Value
+					}
+					f.views.copied(u.Elem(), f.info.TypeOf(value))
 				}
 			}
 		}
 		return true
 	})
+}
+
+// Return expressions are assigned to the result types of the
+// innermost function, including unnamed results.
+func (f *funcs) returnViews(stack []ast.Node, values []binding) {
+	for _, node := range slices.Backward(stack) {
+		var typ *ast.FuncType
+		switch n := node.(type) {
+		case *ast.FuncDecl:
+			typ = n.Type
+		case *ast.FuncLit:
+			typ = n.Type
+		default:
+			continue
+		}
+		i := 0
+		for _, field := range typ.Results.List {
+			for range max(1, len(field.Names)) {
+				f.views.copied(f.info.TypeOf(field.Type), f.bindingType(values[i]))
+				i++
+			}
+		}
+		return
+	}
 }
 
 // unlockCalls passes to yield each method that releases a lock and can run

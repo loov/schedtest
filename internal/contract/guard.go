@@ -35,7 +35,6 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	}
 	if c.guarded == nil {
 		c.guarded = c.guardedFields()
-		c.views = fieldViews{fieldGroups{}, fieldGroups{}}.with(c.info)
 	}
 	views := c.views.with(t.info)
 	read := c.guardedRead(t.checked, t, views)
@@ -163,6 +162,17 @@ func (v fieldGroups) group(field *types.Var) []*types.Var {
 		return fields
 	}
 	return []*types.Var{field}
+}
+
+// A struct assigned to a compatible unnamed type shares storage
+// reached through its fields, just like an explicit value conversion.
+func (v fieldViews) copied(to, from types.Type) {
+	if to == nil || from == nil || to == from {
+		return
+	}
+	if _, ok := to.Underlying().(*types.Struct); ok {
+		v.shared.link(to, from)
+	}
 }
 
 // A conversion in an ensures belongs only to that expression.

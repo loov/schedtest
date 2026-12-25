@@ -120,8 +120,10 @@ func TestConvertedStorage(t *testing.T) {
 		{"other", "x.n", "v.a[0]++", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			src := boxes + "//schedtest:ensures " + tt.expr + "==1\nfunc(x *box) f(){x.mu.Lock();v:=alias(*x);" + tt.code + ";x.mu.Unlock()"
-			checkGuard(t, src, tt.guarded)
+			src := boxes + "//schedtest:ensures " + tt.expr + "==1\nfunc(x *box) f(){x.mu.Lock();"
+			for _, init := range []string{"v:=alias(*x)", "var v " + fields + " = *x", "var v " + fields + ";v=*x"} {
+				checkGuard(t, src+init+";"+tt.code+";x.mu.Unlock()", tt.guarded)
+			}
 		})
 	}
 }
@@ -236,4 +238,22 @@ func TestMapKeyStorage(t *testing.T) {
 		checkGuard(t, prefix+init+";for _,p:=range m{(*p)++};x.mu.Unlock()", false)
 	}
 	checkGuard(t, prefix+"m:=map[*int]*int{new(int):x.a};for p:=range m{(*p)++};x.mu.Unlock()", false)
+}
+
+func TestImplicitStorage(t *testing.T) {
+	const view = "struct{a []int}"
+	const carrier = "type view " + view + "\n"
+	for _, tt := range []struct{ name, pre, code string }{
+		{"carrier", "", "var v " + view + "=view{x.a};v.a[0]++"},
+		{"helper", "func write(v " + view + "){v.a[0]++}\n", "write(view{x.a})"},
+		{"closure", "", "func(v " + view + "){v.a[0]++}(view{x.a})"},
+		{"return", "func get(s []int) " + view + "{return view{s}}\n", "v:=get(x.a);v.a[0]++"},
+		{"literal", "", "t:=struct{v " + view + "}{view{x.a}};t.v.a[0]++"},
+		{"slice", "", "t:=[]" + view + "{view{x.a}};t[0].a[0]++"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			checkGuard(t, carrier+tt.pre+guardedSlice+tt.code+";x.mu.Unlock()", true)
+		})
+	}
+	checkGuard(t, carrier+guardedSlice+"_=view{x.a};v:="+view+"{[]int{1}};v.a[0]++;x.mu.Unlock()", false)
 }
