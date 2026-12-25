@@ -1,7 +1,6 @@
 package schedtest
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -84,19 +83,23 @@ func (c *coverage[S]) attach(m *Machine[S], path *[]Choice) (err error) {
 	return nil
 }
 
-func (c *coverage[S]) report(m Machine[S], opts Options, replay bool, overBudget func() bool) error {
+func (c *coverage[S]) report(m Machine[S], opts Options, replay []Choice, overBudget func() bool) error {
 	if opts.OnCover != nil {
 		// A storage stop leaves the checkpoint open. Finish all reductions
 		// before publishing any hits so a retry cannot report one twice.
 		ready := slices.Clone(c.hits)
 		for j := range ready {
 			w := &ready[j]
-			i := slices.IndexFunc(m.goals, func(g goal[S]) bool { return g.name == w.Name })
+			// A successful replay can discharge a progress obligation
+			// after the first hit. Keep that suffix if the hit alone fails.
+			if len(w.Path) < len(replay) && m.hasProgress() && m.newReplay(opts).run(w.Path) != nil {
+				w.Path = replay
+			}
 			// Schedule(nil) means a full search, and gob decodes a
 			// saved empty path as nil. Keep zero-step witnesses
 			// replayable.
 			w.Path = append([]Choice{}, w.Path...)
-			w.Reduced = append([]Choice{}, m.reduceWitness(w.Path, m.goals[i].holds, opts, overBudget)...)
+			w.Reduced = append([]Choice{}, m.reduceWitness(w.Path, w.Name, opts, overBudget)...)
 			if overBudget() {
 				return ErrStorageLimit
 			}
@@ -105,7 +108,7 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay bool, overBudget
 			opts.OnCover(w)
 		}
 	}
-	if !replay && len(c.pending) > 0 {
+	if replay == nil && len(c.pending) > 0 {
 		names := make([]string, len(c.pending))
 		for i, g := range c.pending {
 			names[i] = g.name
@@ -115,30 +118,16 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay bool, overBudget
 	return nil
 }
 
-// Reuse the failure reducer. A candidate succeeds only when replay reaches
-// the same predicate through valid choices and successful safety checks.
-func (m Machine[S]) reduceWitness(path []Choice, holds func(S) bool, o Options, overBudget func() bool) []Choice {
-	hit := errors.New("coverage witness")
+// A shorter path must reach the same goal and pass replay's end checks.
+func (m Machine[S]) reduceWitness(path []Choice, name string, o Options, overBudget func() bool) []Choice {
 	const cause = Violation("coverage witness")
 	f := Failure{Path: path, Cause: cause}
-	check := m.CheckTransition
-	m.CheckTransition = func(before S, c Choice, after S) error {
-		if check != nil {
-			if err := check(before, c, after); err != nil {
-				return err
-			}
-		}
-		if holds(after) {
-			return hit
-		}
-		return nil
-	}
 	f.minimize(func(candidate []Choice) *Failure {
 		if overBudget() {
 			return nil
 		}
 		r := m.newReplay(o)
-		if wraps(r.run(candidate), hit) {
+		if r.run(candidate) == nil && slices.ContainsFunc(r.covered.hits, func(w Witness) bool { return w.Name == name }) {
 			return &Failure{Path: r.path, Cause: cause}
 		}
 		return nil

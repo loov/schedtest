@@ -190,3 +190,33 @@ func TestCheckpointFailedCoverage(t *testing.T) {
 		}
 	}
 }
+
+// A response can require steps both before and after the goal. The
+// witness returned by OnCover must pass the same replay as its input.
+func TestCoverStutter(t *testing.T) {
+	m, err := Compile(func(s *Scenario) {
+		var good, reached bool
+		s.Go("ready", func(*Actor) { good = true })
+		s.Go("hit", func(*Actor) { reached = true })
+		s.Cover("hit", func() bool { return reached })
+		s.LeadsTo("ready", func() bool { return reached }, func() bool { return good })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"0,1", "1,0"} {
+		var hit Witness
+		o := Options{Stutter: true, Schedule: path, OnCover: func(w Witness) { hit = w }}
+		if _, err := m.Explore(o); err != nil || hit.Name != "hit" {
+			t.Fatal(hit, err)
+		}
+		for _, p := range [][]Choice{hit.Path, hit.Reduced} {
+			found := false
+			o.Schedule = Schedule(p)
+			o.OnCover = func(Witness) { found = true }
+			if _, err := m.Explore(o); err != nil || !found {
+				t.Errorf("%s became %s, covered %t, err %v", path, o.Schedule, found, err)
+			}
+		}
+	}
+}

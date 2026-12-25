@@ -489,7 +489,10 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			storageStop = storageStop || opts.MaxBytes > 0 && m.StorageBytes() > opts.MaxBytes
 			return storageStop
 		}
-		err = covered.report(m, opts, route != nil, overBudget)
+		if route != nil {
+			route = x.path // include the labels resolved by replay
+		}
+		err = covered.report(m, opts, route, overBudget)
 		if storageStop {
 			if cp != nil {
 				cp.data.Failed, cp.data.OverBudget = false, true
