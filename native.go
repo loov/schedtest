@@ -106,14 +106,15 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if p.probes {
 			return result, fmt.Errorf("schedtest: native projection cannot isolate Can probes")
 		}
-		progress, checkingProgress := find[ProgressError](f.Cause)
+		cause := f.reportCause()
+		progress, checkingProgress := find[ProgressError](cause)
 		if checkingProgress && progress.CycleStart >= 0 {
 			return result, fmt.Errorf("schedtest: native projection cannot verify progress cycles")
 		}
 		if p.children != 0 {
 			return result, fmt.Errorf("schedtest: native projection does not control dynamic goroutines")
 		}
-		if p.timed || has[Deadlock](f.Cause) {
+		if p.timed || has[Deadlock](cause) {
 			return result, fmt.Errorf("schedtest: native projection does not support timers or deadlocks")
 		}
 		// Use the full-copy runner for projection. A mismatch here
@@ -159,7 +160,11 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if checkingProgress && r.due && r.open {
 			return result, fmt.Errorf("schedtest: native projection cannot verify that actors stutter forever")
 		}
-		if !sameOutcome(f.Cause, result.Reference) {
+		same, err := sameOutcome(cause, result.Reference)
+		if err != nil {
+			return result, err
+		}
+		if !same {
 			return result, fmt.Errorf("schedtest: full-copy replay disagrees with model: %v", result.Reference)
 		}
 		if reason, ok := payload.(fatalUnlock); ok {
@@ -253,7 +258,8 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 				result.Reproduced = payload == p.payload
 			}
 		} else {
-			result.Reproduced = sameOutcome(f.Cause, result.Native)
+			result.Reproduced, err = sameOutcome(cause, result.Native)
+			return result, err
 		}
 		return result, nil
 	}
@@ -313,27 +319,30 @@ func (p *program) checkNativeDefers(last ModelState) error {
 
 // sameOutcome compares model and native failures after removing
 // runner-specific wrappers.
-func sameOutcome(want, got error) bool {
+func sameOutcome(want, got error) (bool, error) {
 	if got == nil {
-		return false
+		return false, nil
 	}
 	if failure, ok := find[*Failure](got); ok {
-		got = failure.Cause
+		got = failure.reportCause()
 	}
 	// Both runs call the sequential specification in Go. Compare the
 	// recovered values before either is normalized for the interpreter.
 	if p, ok := find[*panicFailure](want); ok {
 		q, both := find[*panicFailure](got)
-		return both && reflect.DeepEqual(p.raw, q.raw)
+		if !both {
+			return false, nil
+		}
+		return comparePanics(p.raw, q.raw)
 	}
 	if p, ok := find[*panicFailure](got); ok {
 		if reason, ok := p.value.(Violation); ok { //nolint:errorlint // Only a direct assertion panic counts.
 			v, ok := find[Violation](want)
-			return ok && v == reason
+			return ok && v == reason, nil
 		}
-		return false
+		return false, nil
 	}
-	return failureSignature(want) == failureSignature(got)
+	return failureSignature(want) == failureSignature(got), nil
 }
 
 // A fatalUnlock is a matchable model fault, but Go would terminate the

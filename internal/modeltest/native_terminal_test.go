@@ -2,6 +2,9 @@ package modeltest
 
 import (
 	"errors"
+	"io"
+	"math"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -80,5 +83,68 @@ func TestNativeLinearProgress(t *testing.T) {
 		if err != nil || !replay.Reproduced || errors.As(replay.Native, new(schedtest.ProgressError)) != valid {
 			t.Errorf("valid %t, reproduced %t, failure %v, native %v, err %v", valid, replay.Reproduced, failure, replay.Native, err)
 		}
+	}
+}
+
+func TestNativeSpecPanicGraph(t *testing.T) {
+	f := func() {}
+	for i, fail := range []func(int){
+		func(x int) {
+			if x == 1 {
+				panic(io.EOF)
+			}
+			panic(errors.New("EOF"))
+		},
+		func(x int) {
+			e := errors.New("x")
+			if x == 1 {
+				panic(errors.Join(e, e))
+			}
+			panic(errors.Join(e, errors.New("x")))
+		},
+		func(int) { panic(f) },
+		func(int) { panic(math.NaN()) },
+		func(int) { panic([]func(){f}) },
+	} {
+		cfg := schedtest.ModelConfig{Interpret: true, Replace: map[string]string{"modeltest.nativeSpecInput": "replacedSpecInput"}}
+		step := func(state, x int) (int, int) { fail(x); return state, 0 }
+		m, err := schedtest.CompileLinear(cfg, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+			s.Go("actor", func(*schedtest.Actor) { h.End(h.Begin(nativeSpecInput()), 0) })
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, failure := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, failure)
+		if r.Reproduced || i < 2 && (err != nil || r.Native == nil) || i >= 2 && (err == nil || !strings.Contains(err.Error(), "cannot compare")) {
+			t.Errorf("case %d, reproduced %t, err %.120v", i, r.Reproduced, err)
+		}
+	}
+}
+
+// Both orders panic with the same text. Moving the read past the write
+// changes the type, so the shorter schedule must use its own cause.
+func TestNativeShorterPanic(t *testing.T) {
+	step := func(state, input int) (int, int) {
+		if input == 0 {
+			panic(1)
+		}
+		panic("1")
+	}
+	m, err := schedtest.CompileLinear(schedtest.ModelConfig{Interpret: true}, 0, step, func(s *schedtest.Scenario, h *schedtest.History[int, int]) {
+		x := 0
+		s.Go("writer", func(a *schedtest.Actor) { a.Step("set"); x = 1 })
+		s.Go("reader", func(*schedtest.Actor) { h.End(h.Begin(x), 0) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(schedtest.Options{Seed: 2})
+	f, ok := errors.AsType[*schedtest.Failure](failure)
+	if !ok || len(f.Shorter) == 0 {
+		t.Fatalf("expected a reduced schedule, got %v", failure)
+	}
+	if replay, err := m.ReplayNative(t, f); err != nil || !replay.Reproduced {
+		t.Errorf("reproduced %t, err %v", replay.Reproduced, err)
 	}
 }
