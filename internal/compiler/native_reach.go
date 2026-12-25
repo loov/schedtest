@@ -269,14 +269,16 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		if holds && release {
 			unlocks[n] = true
 		}
-		if op == locks || op == syncs {
-			if !started {
-				start(call, stack)
-			}
-			return
-		}
+		// Matching a sync method does not rule out a local
+		// implementation of the same interface that also takes a lock.
 		inner := r.from(n, syncs|locks, map[ast.Node]bool{})
 		if inner.name == "" {
+			if op == locks || op == syncs {
+				if !started {
+					start(call, stack)
+				}
+				return
+			}
 			// A release can be the first operation, including in
 			// a helper that does nothing else.
 			if release {
@@ -586,7 +588,7 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 func (r *nativeReach) function(fn *types.Func, mask syncOp, seen map[ast.Node]bool) (found reached) {
 	if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 		for _, m := range r.declared {
-			if m.Name() == fn.Name() && sameArity(m.Signature(), fn.Signature()) {
+			if m.Id() == fn.Id() && gosource.MayMatchMethod(m.Signature(), fn.Signature()) {
 				if found = r.function(m, mask, seen); found.name != "" {
 					return found
 				}

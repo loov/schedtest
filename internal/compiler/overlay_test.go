@@ -213,6 +213,7 @@ func TestNativeRewriteRejects(t *testing.T) {
 // accepts the actor.
 func TestNativeRewriteReach(t *testing.T) {
 	const add = "may run Box.Add (box.go:4) without a step"
+	const reader = "type reader interface{ Load() int64 }\ntype Q struct{ mu sync.Mutex; r reader }\nfunc(q *Q) Pop(){ q.mu.Lock(); defer q.mu.Unlock(); q.r.Load() }\n"
 	const adder = "type adder interface{ Add(int) int }\n"
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
 	const put = locked + "func (l *Locked) put(i int){ l.ch<-i }\n"
@@ -222,6 +223,9 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"generic slice", "func count[T ~[]int](s T) int { for range s {}; return len(s) }\n", "", "count([]int{1})", ""},
 		{"local locker", "type locker interface { Lock(); Unlock() }\nfunc take(l locker) { l.Lock(); l.Unlock() }\n", "", "take(&sync.Mutex{})", "may run take"},
 		{"generic atomic", "func inc[T any](r interface{ And(T) T }, v T) { r.And(v) }\n", "", "inc[int64](new(atomic.Int64),1)", "may run inc"},
+		{"local Load locks", reader + "type C struct{mu sync.Mutex}\nfunc(c *C) Load() int64 {c.mu.Lock();defer c.mu.Unlock();return 1}\n", "q:=&Q{r:new(C)}", "q.Pop()", "Pop runs C.Load"},
+		{"atomic Load under lock", reader, "q:=&Q{r:new(atomic.Int64)}", "q.Pop()", ""},
+		{"other Load signature", reader + "type C struct{mu sync.Mutex}\nfunc(c *C) Load() bool {c.mu.Lock();defer c.mu.Unlock();return true}\n", "q:=&Q{r:new(atomic.Int64)}", "q.Pop()", ""},
 		{"local atomic", "type reader interface { Load() int64 }\nfunc load(r reader) { r.Load() }\n", "", "load(new(atomic.Int64))", "may run load"},
 		{"unrelated load", "type reader interface { Load(bool) int64 }\ntype number int\nfunc (number) Load(bool) int64 { return 1 }\nfunc load(r reader) { r.Load(true) }\n", "", "load(number(1))", ""},
 		{"helper repeated by goto", locked + "func (l *Locked) Many(n int) { again: l.send(); n--; if n>0 { goto again } }\n", "l := new(Locked)", "l.Many(2)", "Many runs Locked.send"},
