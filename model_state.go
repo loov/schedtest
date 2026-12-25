@@ -17,6 +17,11 @@ import (
 // program holds compiled functions and intern tables shared by every image in
 // one search.
 type program struct {
+	// Keep the original diagnostic hooks so recording can defer changes
+	// to the non-moving history replay unless the caller replaced either.
+	snapshotChanges func(ModelState, ModelState) []Change
+	replayHistory   func([]Event) []WaitEdge
+
 	capturesTest   bool // prepare permits only testing.T handles as free variables
 	projectedPanic *any // only on the private replay used by ReplayNative
 	// asymmetric tells why a search dropped the symmetry reduction, so that
@@ -783,8 +788,9 @@ func build(root *ssa.Function, mode ModelMode, a analysis, terminal terminalChec
 		}
 		return n
 	}
-	m.Changes = p.changes
-	m.History = func(events []Event) []WaitEdge { return p.history(events, m.Resume) }
+	p.snapshotChanges = p.changes
+	p.replayHistory = func(events []Event) []WaitEdge { return p.history(events, m.Resume) }
+	m.Changes, m.History = p.snapshotChanges, p.replayHistory
 	m.Site = func(state ModelState, id int) string {
 		p.mu.Lock()
 		defer p.mu.Unlock()

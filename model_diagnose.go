@@ -174,7 +174,7 @@ func (s *image) word(obj object, off int64) (string, types.Type) {
 // onlyMoved reports whether the setup word at addr can differ between two
 // states only because the collector moved objects. A step that replaces one
 // allocated object with another looks the same, so changes leaves it out and
-// history adds it, see replaced.
+// history reads all writes from the replay log instead.
 func (p *program) onlyMoved(addr, x, y int64) bool {
 	i, ok := slices.BinarySearchFunc(p.roots, addr, func(r rootCell, addr int64) int { return cmp.Compare(r.addr, addr) })
 	if !ok {
@@ -190,13 +190,19 @@ func (p *program) onlyMoved(addr, x, y int64) bool {
 	return g.word(r.kind, r.typ, x) == g.word(r.kind, r.typ, y)
 }
 
-// replaced adds the setup words that the last step of a history replay wrote
-// but changes left out. The replay never moves an object, so a word that
-// differs from its old value refers to something else.
-func (s *image) replaced(e *Event) {
+// recordedChanges reports the entire step in allocation order. Mixing
+// addresses from the compacted snapshots with those in the log would
+// rename a live object between two consecutive writes.
+func (s *image) recordedChanges(e *Event, before int64) {
+	if e.Changes != nil {
+		return
+	} // The caller supplied its own changes.
+	if before != s.now {
+		e.Changes = append(e.Changes, Change{Field: "clock", Before: fmt.Sprint(before), After: fmt.Sprint(s.now)})
+	}
 	for _, addr := range slices.Sorted(maps.Keys(s.log.old)) {
 		x, y := s.log.old[addr], s.load(addr)
-		if addr >= s.fixedEnd || x == y || !s.onlyMoved(addr, x, y) || len(s.scratchWords) > 0 && s.scratchWords[addr] != 0 {
+		if addr >= s.fixedEnd || x == y || len(s.scratchWords) > 0 && s.scratchWords[addr] != 0 {
 			continue
 		}
 		obj := s.objectAt(addr)

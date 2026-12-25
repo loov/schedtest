@@ -273,3 +273,59 @@ func TestEmptySliceStates(t *testing.T) {
 		t.Errorf("%d states without capacity, %d from unsafe.Slice", empty, raw)
 	}
 }
+
+func TestChangeIdentityAfterCollection(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		type pair struct {
+			P *int
+			I any
+		}
+		var p pair
+		s.Go("replace", func(a *schedtest.Actor) {
+			for range 2 {
+				n := new(int)
+				p = pair{n, n}
+				a.Step("next")
+			}
+			p = pair{}
+			a.Step("done")
+			if p.P == nil {
+				a.Fatal("stop")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	f, ok := errors.AsType[*schedtest.Failure](err)
+	if !ok || len(f.Events) != 4 {
+		t.Fatal(err)
+	}
+	last := map[string]string{}
+	for _, event := range f.Events[:3] {
+		if len(event.Changes) != 2 {
+			t.Fatalf("step %d: %v", event.Step, event.Changes)
+		}
+		for _, c := range event.Changes {
+			if prev, ok := last[c.Field]; ok && prev != c.Before {
+				t.Errorf("%s changed from %s to %s between steps", c.Field, prev, c.Before)
+			}
+			last[c.Field] = c.After
+		}
+	}
+
+	// A caller can replace the default display without replacing History.
+	custom := schedtest.Change{Field: "custom", Before: "x", After: "y"}
+	m.Changes = func(schedtest.ModelState, schedtest.ModelState) []schedtest.Change { return []schedtest.Change{custom} }
+	_, err = m.Explore(schedtest.Options{})
+	f, ok = errors.AsType[*schedtest.Failure](err)
+	if !ok || len(f.Events) != 4 {
+		t.Fatal(err)
+	}
+	for _, e := range f.Events {
+		if len(e.Changes) != 1 || e.Changes[0] != custom {
+			t.Fatalf("lost custom changes: %v", e.Changes)
+		}
+	}
+}

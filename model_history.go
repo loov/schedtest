@@ -197,8 +197,9 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 		}
 		s.uncounted = s.size - live[i]
 		s.log.old = map[int64]int64{}
+		before := s.now
 		s.advance(c)
-		s.replaced(&events[i])
+		s.recordedChanges(&events[i], before)
 		if s.failure != "" {
 			break
 		}

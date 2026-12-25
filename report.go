@@ -196,6 +196,8 @@ func replayFlagText(path []Choice) string {
 // actors of a replay to f.
 func (m Machine[Snapshot]) recording(f *Failure) Machine[Snapshot] {
 	resume := m.Resume
+	p := m.model
+	logged := p != nil && reflect.ValueOf(m.Changes) == reflect.ValueOf(p.snapshotChanges) && reflect.ValueOf(m.History) == reflect.ValueOf(p.replayHistory)
 	m.Resume = func(s Snapshot, c Choice) Snapshot {
 		where := "clock"
 		if c.Actor >= 0 {
@@ -203,6 +205,9 @@ func (m Machine[Snapshot]) recording(f *Failure) Machine[Snapshot] {
 		}
 		f.Events = append(f.Events, Event{Step: len(f.Events) + 1, Choice: c, Site: where})
 		next := resume(s, c)
+		if logged {
+			return next
+		}
 		event := &f.Events[len(f.Events)-1]
 		if m.Changes != nil {
 			event.Changes = m.Changes(s, next)
