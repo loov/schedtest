@@ -257,3 +257,19 @@ func TestImplicitStorage(t *testing.T) {
 	}
 	checkGuard(t, carrier+guardedSlice+"_=view{x.a};v:="+view+"{[]int{1}};v.a[0]++;x.mu.Unlock()", false)
 }
+
+// A variable can see both sides of a map in either order. Following the
+// first path to the map must not prune a second path to its other side.
+func TestMapStoragePaths(t *testing.T) {
+	const prefix = "type box struct{mu sync.Mutex; a *int}\n//schedtest:ensures *x.a==1\nfunc(x *box) f(){x.mu.Lock();"
+	for _, source := range []string{"m", "func()map[*int]*int{return m}()", "get()"} {
+		for _, test := range []struct{ pair, assign string }{
+			{"x.a:new(int)", "p=v;p=k"},
+			{"new(int):x.a", "p=k;p=v"},
+		} {
+			code := prefix + "m:=map[*int]*int{" + test.pair + "};get:=func()map[*int]*int{return m};_=get;var p *int;for k,v:=range " + source + "{" + test.assign + "};"
+			checkGuard(t, code+"(*p)++;x.mu.Unlock()", true)
+			checkGuard(t, code+"_=p;x.mu.Unlock()", false)
+		}
+	}
+}

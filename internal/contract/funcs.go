@@ -251,6 +251,8 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 // Assigning through a pointer to a function variable changes only that
 // variable, whereas calling the variable follows its current values.
 func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
+	// Guard the active path only. Another path through the same variable
+	// or call may select a different element, in particular a map key.
 	seen := map[token.Pos]bool{}
 	var walk func(binding)
 	var returns func(ast.Expr, int)
@@ -275,6 +277,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 				return
 			}
 			visited[result{v, index}] = true
+			defer delete(visited, result{v, index})
 			if s := c.interfaceMethod(fun); s != nil {
 				c.implementations(s.Obj().(*types.Func), func(fn *ast.FuncDecl, _ *types.Signature) {
 					if fn.Body != nil {
@@ -371,6 +374,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 				return
 			}
 			seen[v] = true
+			defer delete(seen, v)
 			if !calls || c.decls[v] != nil || c.interfaceMethod(x) != nil {
 				visit(x, len(keys))
 			}
