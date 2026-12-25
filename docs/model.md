@@ -318,9 +318,11 @@ execute.
   Map keys can be numbers, strings, booleans, pointers, channels,
   interfaces, or structs and arrays of integers, strings and booleans.
   Range visits sortable keys in sorted order, field by field for structs.
-  Pointer, channel, interface, float and complex keys keep insertion order. A range
-  skips deleted keys and ignores later insertions. Other Go iteration
-  orders are outside this model.
+  Pointer, channel, interface, float and complex keys keep insertion order.
+  A range saves the keys at entry and reads each current value when it
+  reaches that key. It skips missing keys and keys absent at entry. If a
+  saved key is deleted and reinserted before its turn, the range sees its
+  new value. Other Go iteration orders are outside this model.
 - `time.Now`, `time.Since`, `time.Until`, `Time.Add`, `Time.Sub`,
   `Time.Before`, `Time.After`, `Time.Equal`, `Time.Compare`,
   `Time.IsZero`, the integer `Duration` methods, `time.Sleep`, `time.AfterFunc` and the Stop and Reset

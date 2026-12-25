@@ -334,3 +334,35 @@ func TestNaNMapKeys(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// TestRangeKeys checks the deterministic subset of Go map iteration that
+// the model explores. The key list is fixed, each value is read on demand.
+func TestRangeKeys(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("range", func(a *schedtest.Actor) {
+			mode := a.Choose("edit", 4)
+			m := map[int]int{1: 1, 2: 2}
+			alias := m
+			sum := 0
+			for k, v := range m {
+				sum += v
+				if k == 1 {
+					switch mode {
+					case 0, 1:
+						delete(alias, 2)
+					case 2:
+						clear(alias)
+					}
+					if mode != 0 {
+						alias[2] = 9
+					}
+					alias[3] = 100
+					a.Step("edited")
+				}
+			}
+			if mode == 0 && sum != 1 || mode != 0 && sum != 10 {
+				a.Fatal("unexpected range sum", sum)
+			}
+		})
+	}, schedtest.Options{})
+}
