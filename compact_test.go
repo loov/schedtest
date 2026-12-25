@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // tableState keeps the read-only table beside the running sum so copying a
@@ -379,6 +380,33 @@ func TestCompactPanicValues(t *testing.T) {
 					t.Errorf("%s: %v", test.name, err)
 				}
 			}
+		}
+	}
+}
+
+// TestAuditClock checks missing, extra and mistimed clock offers, including
+// the offer after the first tick.
+func TestAuditClock(t *testing.T) {
+	m := Machine[int]{
+		Offer:  func(int, int) (string, int) { return "", 0 },
+		Resume: func(int, Choice) int { return 1 },
+		Delay:  func(s int) time.Duration { return time.Duration(1-s) * time.Second },
+		Mutation: &Mutation[int]{
+			Bind:   func(j *Journal, s *int) { TrackPart(j, s) },
+			Offer:  func(*int, int) (string, int) { return "", 0 },
+			Access: func(*int, int) Access { return Access{} },
+			Apply:  func(s *int, _ Choice) { *s = 1 },
+		},
+	}
+	for _, delays := range [][2]time.Duration{{0, 0}, {2 * time.Second, 0}, {time.Second, time.Second}, {time.Second, 0}} {
+		m.BindObservers(Observers[int]{Delay: func(s *int) time.Duration { return delays[*s] }})
+		stats, err := m.Explore(Options{Compact: true, Audit: true})
+		if delays == [2]time.Duration{time.Second, 0} {
+			if err != nil || stats.Steps != 1 || !stats.Complete {
+				t.Fatal(stats, err)
+			}
+		} else {
+			planBug(t, err)
 		}
 	}
 }

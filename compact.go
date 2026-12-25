@@ -217,6 +217,11 @@ func (x *traversal[S]) mutate(s *S, j *Journal) (bool, error) {
 			}
 			c.Actor = -1
 			c.Delay = x.views.Delay(s)
+			if x.opts.Audit {
+				if want := m.Delay(*s); want != c.Delay {
+					return false, x.planBug("clock offer is %s, expected %s", c.Delay, want)
+				}
+			}
 			if c.Delay <= 0 {
 				break
 			}
