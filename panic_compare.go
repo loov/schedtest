@@ -134,3 +134,48 @@ func comparePanics(a, b any) (bool, error) {
 	}
 	return true, nil
 }
+
+// fmt follows maps and slices recursively. Nested pointers can also
+// recurse through Error methods, as when a Join wraps itself.
+func recursiveValue(v reflect.Value, active map[panicRef]bool) bool {
+	switch v.Kind() {
+	case reflect.Map, reflect.Slice, reflect.Pointer:
+		if v.Kind() == reflect.Pointer {
+			if v.IsNil() || !v.Type().Implements(reflect.TypeFor[error]()) {
+				return false
+			}
+		} else if v.Len() == 0 {
+			return false
+		}
+		key := panicReference(v)
+		if active[key] {
+			return true
+		}
+		active[key] = true
+		defer delete(active, key)
+	}
+	switch v.Kind() {
+	case reflect.Interface, reflect.Pointer:
+		return recursiveValue(v.Elem(), active)
+	case reflect.Map:
+		it := v.MapRange()
+		for it.Next() {
+			if recursiveValue(it.Key(), active) || recursiveValue(it.Value(), active) {
+				return true
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			if recursiveValue(v.Index(i), active) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if recursiveValue(v.Field(i), active) {
+				return true
+			}
+		}
+	}
+	return false
+}

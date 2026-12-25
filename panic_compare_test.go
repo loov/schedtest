@@ -58,3 +58,23 @@ func TestCompactPanicGraph(t *testing.T) {
 		})
 	}
 }
+
+func TestCyclicPanicValue(t *testing.T) {
+	cycle := func() any {
+		a := make([]any, 1)
+		m := map[string]any{"slice": a}
+		a[0] = m
+		return a
+	}
+	m := tableMachine()
+	m.Mutation.Apply = func(*tableState, Choice) { panic(cycle()) }
+	m.Resume = func(tableState, Choice) tableState { panic(cycle()) }
+	_, err := m.Explore(Options{Compact: true})
+	if !has[*Failure](err) || !has[*panicFailure](err) {
+		t.Fatal(err)
+	}
+	shared := []int{1}
+	if text := valueText([]any{shared, shared}); text != "[[1] [1]]" {
+		t.Fatal(text)
+	}
+}

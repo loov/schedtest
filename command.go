@@ -3,6 +3,7 @@ package schedtest
 import (
 	"flag"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -179,5 +180,8 @@ func valueText(v any) (text string) {
 			text = fmt.Sprintf("%T that cannot be formatted", v)
 		}
 	}()
+	if recursiveValue(reflect.Indirect(reflect.ValueOf(v)), make(map[panicRef]bool)) {
+		return fmt.Sprintf("%T containing a cycle", v)
+	}
 	return fmt.Sprint(v)
 }

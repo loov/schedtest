@@ -5,6 +5,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
+	"os/exec"
+	"runtime/debug"
+	"strings"
 	"testing"
 )
 
@@ -324,5 +328,40 @@ func TestCyclicSibling(t *testing.T) {
 	both := errors.Join(shared, shared)
 	if sound(both) != both {
 		t.Fatal("shared sibling mistaken for cycle")
+	}
+}
+
+// A cyclic Join calls itself in Error. Keep a regression from taking
+// down the whole test process, both when reporting a panic and a check.
+func TestCyclicJoin(t *testing.T) {
+	kind := os.Getenv("SCHEDTEST_JOIN_CHILD")
+	if kind == "" {
+		for _, k := range []string{"panic", "check", "nested", "key"} {
+			cmd := exec.Command(os.Args[0], "-test.run=^TestCyclicJoin$", "-test.timeout=20s")
+			cmd.Env = append(os.Environ(), "SCHEDTEST_JOIN_CHILD="+k)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				t.Errorf("%s: %v\n%.400s", k, err, out)
+			}
+		}
+		return
+	}
+	debug.SetMaxStack(512 << 10)
+	j := errors.Join(io.EOF)
+	j.(interface{ Unwrap() []error }).Unwrap()[0] = j
+	m := twoWriters()
+	m.Check = func([2]int) error {
+		switch kind {
+		case "panic":
+			panic(j)
+		case "nested":
+			panic([]any{j})
+		case "key":
+			panic(map[error]int{j: 1})
+		}
+		return j
+	}
+	_, failure := m.Explore(Options{})
+	if failure == nil || !strings.Contains(failure.Error(), "containing a cycle") {
+		t.Fatalf("expected a cycle report, got %v", failure)
 	}
 }
