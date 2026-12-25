@@ -328,3 +328,24 @@ func TestGenericChannelRange(t *testing.T) {
 		}
 	}
 }
+
+func TestUnlockPaths(t *testing.T) {
+	const use = guardedSlice + "x.a[0]++;release:=x.mu.Unlock;"
+	const structs = "type op struct{run func()}; type view struct{run func()}\n"
+	for _, tt := range []struct {
+		name, pre, code string
+		want            bool
+	}{
+		{"key literal", "", "m:=map[*func()]int{&release:0};for p:=range m{(*p)()}", true},
+		{"key store", "", "m:=make(map[*func()]int);m[&release]=1;for p:=range m{(*p)()}", true},
+		{"key alias", "", "m:=map[*func()]int{&release:0};p:=&m;for k:=range *p{(*k)()}", true},
+		{"key helper", "func keys[T any](p *T)map[*T]int{return map[*T]int{p:0}}\n", "for k:=range keys(&release){(*k)()}", true},
+		{"fresh value", "", "empty:=func(){};m:=map[*func()]*func(){&release:&empty};for _,p:=range m{(*p)()}", false},
+		{"fresh key", "", "empty:=func(){};m:=map[*func()]*func(){&empty:&release};for p:=range m{(*p)()}", false},
+		{"converted callback", structs, "a:=op{release};b:=view{func(){}};b=view(a);b.run()", true},
+		{"copied callback", structs, "a:=op{release};b:=struct{run func()}{func(){}};b=a;b.run()", true},
+		{"separate types", structs, "_=op{release};b:=view{func(){}};b.run()", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) { checkGuard(t, tt.pre+use+tt.code, tt.want) })
+	}
+}

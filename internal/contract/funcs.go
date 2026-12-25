@@ -368,33 +368,42 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 			}
 			seen[v] = true
 			defer delete(seen, v)
-			if !calls || c.decls[v] != nil || c.interfaceMethod(x) != nil {
+			id, _ := e.(*ast.Ident)
+			if sel, ok := e.(*ast.SelectorExpr); ok {
+				id = sel.Sel
+			}
+			_, function := c.info.Uses[id].(*types.Func)
+			if !calls || c.decls[v] != nil || function {
 				visit(x, len(keys))
 			}
-			for _, e := range c.elements[v] {
-				element(e.value, e.depth, e.mapKey)
-			}
 			t := c.info.TypeOf(x)
-			if t != nil && !sharesElement(t, len(keys), calls) { // a named result declaration may lack a type
-				return
-			}
-			// A copied carrier may use another declaration of this field.
-			if sel, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
-				if field, ok := c.info.Uses[sel.Sel].(*types.Var); ok {
-					for _, other := range c.views.shared.group(field.Origin()) {
-						for _, value := range c.values[other.Pos()] {
-							walk(value)
-						}
-					}
-					return
+			c.eachField(x, func(pos token.Pos) {
+				for _, e := range c.elements[pos] {
+					element(e.value, e.depth, e.mapKey)
 				}
-			}
-			for _, value := range c.values[v] {
-				walk(value)
-			}
+				if t == nil || sharesElement(t, len(keys), calls) { // a named result declaration may lack a type
+					for _, value := range c.values[pos] {
+						walk(value)
+					}
+				}
+			})
 		}
 	}
 	walk(root)
+}
+
+// A copied carrier may use another declaration of this field. Storage
+// aliases and callbacks must see the same assignments in every view.
+func (c *Rewriter) eachField(x ast.Expr, visit func(token.Pos)) {
+	if sel, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
+		if field, ok := c.info.Uses[sel.Sel].(*types.Var); ok && field.IsField() {
+			for _, other := range c.views.shared.group(field.Origin()) {
+				visit(other.Pos())
+			}
+			return
+		}
+	}
+	visit(c.variable(x))
 }
 
 // An array copy still shares the storage of its reference elements.
@@ -781,6 +790,20 @@ func (f *funcs) seen(key callback, path []int) bool {
 
 func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.SelectorExpr)) {
 	x := value.x
+	if value.mapKey {
+		// Follow only the selected keys, including later stores and aliases.
+		if holdsFunc(value.element) {
+			found := false
+			f.sourceValues(value, true, map[binding]bool{}, func(target ast.Expr, _ int) {
+				found = true
+				f.follow(target, path, yield)
+			})
+			if !found && f.unknown == nil {
+				f.unknown = x
+			}
+		}
+		return
+	}
 	// A channel can also supply a callback through a range variable.
 	if t := f.info.TypeOf(x); t != nil {
 		if c, ok := t.Underlying().(*types.Chan); ok && holdsFunc(c.Elem()) {
@@ -863,7 +886,20 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 					f.results(fn.Type, fn.Body, path, yield)
 				}
 			}
-			if len(f.values[v]) == 0 && len(f.elements[v]) == 0 && f.unknown == nil {
+			bound := false
+			f.eachField(x, func(pos token.Pos) {
+				for _, value := range f.values[pos] {
+					bound = true
+					f.followValue(value, path, yield)
+				}
+				for _, e := range f.elements[pos] {
+					if !e.mapKey {
+						bound = true
+						f.followValue(e.value, path, yield)
+					}
+				}
+			})
+			if !bound && f.unknown == nil {
 				id, _ := x.(*ast.Ident)
 				if sel, ok := x.(*ast.SelectorExpr); ok {
 					id = sel.Sel
@@ -879,14 +915,6 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 					if len(path) > 0 && !f.knownResult(obj) {
 						f.unknown = x
 					}
-				}
-			}
-			for _, value := range f.values[v] {
-				f.followValue(value, path, yield)
-			}
-			for _, e := range f.elements[v] {
-				if !e.mapKey {
-					f.followValue(e.value, path, yield)
 				}
 			}
 		}
