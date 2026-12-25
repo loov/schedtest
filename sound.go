@@ -40,34 +40,50 @@ func sound(err error) (safe error) {
 // errors.Is, until visit returns true. In strict mode a panic
 // reaches sound. Other searches can still inspect the next sibling.
 func walkError(err error, strict bool, visit func(error) bool) bool {
-	budget := 1 << 16 // more errors than anything but a cycle holds
+	// Keep a total bound for errors that manufacture new children. A
+	// cycle in one branch must not spend that bound on behalf of siblings.
+	budget := 1 << 16
+	active := make(map[error]bool)
+	unchecked := budget / 8
 	var walk func(error) bool
 	walk = func(err error) bool {
+		if err == nil {
+			return false
+		}
 		if !strict {
 			defer func() { _ = recover() }()
 		}
-		for err != nil {
-			if budget--; budget < 0 {
+		if budget--; budget < 0 {
+			panic("too many wrapped errors")
+		}
+		if visit(err) {
+			return true
+		}
+		if v := reflect.ValueOf(err); v.Comparable() && v.Equal(v) {
+			if active[err] {
 				panic("error wraps itself")
 			}
-			if visit(err) {
-				return true
+			active[err] = true
+			defer delete(active, err)
+		} else {
+			// Slices and values containing NaN cannot serve as map keys
+			// for cycle detection. Leave room to inspect comparable siblings.
+			unchecked--
+			if unchecked < 0 {
+				panic("too many uncomparable errors")
 			}
-			switch x := err.(type) {
-			case interface{ Unwrap() error }:
-				err = x.Unwrap()
-			case interface{ Unwrap() []error }:
-				for _, child := range x.Unwrap() {
-					if budget < 0 {
-						return false
-					}
-					if walk(child) {
-						return true
-					}
+		}
+		switch x := err.(type) {
+		case interface{ Unwrap() error }:
+			return walk(x.Unwrap())
+		case interface{ Unwrap() []error }:
+			for _, child := range x.Unwrap() {
+				if budget <= 0 {
+					panic("too many wrapped errors")
 				}
-				return false
-			default:
-				return false
+				if walk(child) {
+					return true
+				}
 			}
 		}
 		return false

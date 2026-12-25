@@ -301,3 +301,28 @@ func TestBrokenSibling(t *testing.T) {
 		}
 	}
 }
+
+type cyclicSlice []int
+
+func (c cyclicSlice) Error() string { return "cycle" }
+func (c cyclicSlice) Unwrap() error { return c }
+
+type cyclicSlices []int
+
+func (c cyclicSlices) Error() string   { return "cycles" }
+func (c cyclicSlices) Unwrap() []error { return []error{c, c} }
+func TestCyclicSibling(t *testing.T) {
+	for _, first := range []error{cyclic{}, cyclicList{}, cyclicSlice{1}, cyclicSlices{1}, errors.Join(cyclic{}, cyclicList{})} {
+		bad := errors.Join(first, errors.Join(Violation("x")))
+		e := sound(bad)
+		f := &Failure{Cause: e}
+		if !has[Violation](bad) || !wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) || !f.Matches(f) {
+			t.Errorf("lost violation after %T", first)
+		}
+	}
+	shared := errors.New("shared")
+	both := errors.Join(shared, shared)
+	if sound(both) != both {
+		t.Fatal("shared sibling mistaken for cycle")
+	}
+}
