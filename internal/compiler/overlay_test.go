@@ -252,6 +252,9 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"cleanup outside actor", "", "t.Cleanup(func(){ b.Add(2) }); f := func(){}", "f(); b.Add(2)", ""},
 		{"value from setup", "", "f := b.Add", "f(1)", add},
 		{"closure from setup", "", "f := func() { b.Add(1) }", "f()", add},
+		{"generic callbacks", "func run[T ~func()](fs []T) { fs[0]() }\n", "fs := []func(){func(){ b.Add(1) }}", "b.Add(2); run(fs)", add},
+		{"named generic callback", "type callback interface{ ~func() }; func run[T callback](f T) { f() }\n", "f := func(){ b.Add(1) }", "run(f)", add},
+		{"safe generic callback", "func run[T ~func()](fs []T) { fs[0]() }\n", "fs := []func(){func(){}}", "b.Add(2); run(fs)", ""},
 		{"closure in a slice", "", "fs := []func(){func() { b.Add(1) }}", "fs[0]()", add},
 		{"closure from a call", "func pick(b *Box) func() { return func() { b.Add(1) } }\n", "", "pick(b)()", add},
 		{"wrapped closure", "", "f := sync.OnceFunc(func() { b.Add(1) })", "f()", add},
@@ -834,19 +837,30 @@ func TestX(t *testing.T) {
 	}
 }
 
-// A function returned by another package can be one of the local
-// callbacks, even when none of the arguments is itself a function.
+// An imported call can invoke an interface method or return a local
+// callback even when none of the arguments is itself a function.
 func TestNativeReturnedCallback(t *testing.T) {
-	for _, tt := range []struct{ name, setup, expr string }{
-		{"slice", "", "other.First([]func(int) int{b.Add})"},
-		{"pointer", "", "other.Get(&other.Holder{Fn:b.Add})"},
-		{"receiver", "", "other.Holder{Fn:b.Add}.Read()"},
-		{"global", "other.Store(b.Add)", "other.Load()"},
+	for _, tt := range []struct {
+		name, setup, expr string
+		safe              bool
+	}{
+		{"slice", "", "f := other.First([]func(int) int{b.Add}); f(2)", false},
+		{"pointer", "", "f := other.Get(&other.Holder{Fn:b.Add}); f(2)", false},
+		{"receiver", "", "f := other.Holder{Fn:b.Add}.Read(); f(2)", false},
+		{"global", "other.Store(b.Add)", "f := other.Load(); f(2)", false},
+		{"variadic", "", "other.All(b)", false},
+		{"spread", "", "other.All([]other.Adder{b}...)", false},
+		{"omitted", "", "other.All()", true},
+		{"tuple", "pair:=func()(int,other.Adder){return 1,b}", "other.More(pair())", false},
+		{"fixed only", "", "other.More(1)", true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			overlayModule(t, map[string]string{
 				"box.go": overlayBox,
 				"other/other.go": `package other
+type Adder interface{ Add(int) int }
+func All(xs ...Adder) { for _, x := range xs { x.Add(1) } }
+func More(_ int,xs ...Adder){ All(xs...) }
 type Holder struct{ Fn func(int) int }
 func (h Holder) Read() func(int) int { return h.Fn }
 func Get(h *Holder) func(int) int { return h.Fn }
@@ -862,14 +876,17 @@ func TestX(t *testing.T) {
 	st.Search(t, func(r *st.Run) {
 		b := new(Box)
 		` + tt.setup + `
-		f := ` + tt.expr + `
-		r.Go(func(a *st.Actor){ b.Add(1); f(2) })
+		r.Go(func(a *st.Actor){ b.Add(1); ` + tt.expr + ` })
 	},st.Options{})
 }
 `,
 			})
 			_, err := TestOverlay(gosource.Build{}, ".", t.TempDir(), false)
-			if err == nil || !strings.Contains(err.Error(), "may run Box.Add") {
+			if tt.safe {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "may run Box.Add") {
 				t.Fatalf("got %v, want an unwrapped Box.Add call", err)
 			}
 		})

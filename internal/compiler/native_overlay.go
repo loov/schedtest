@@ -164,8 +164,10 @@ func (s *source) actorFunc(x ast.Expr) bool {
 	if t == nil {
 		return false
 	}
-	sig, ok := t.Underlying().(*types.Signature)
-	return ok && takesActor(sig)
+	return someTerm(t, func(t types.Type) bool {
+		sig, ok := t.(*types.Signature)
+		return ok && takesActor(sig)
+	})
 }
 
 // takesActor reports whether the only parameter is a *schedtest.Actor.

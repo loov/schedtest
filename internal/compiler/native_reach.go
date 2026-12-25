@@ -541,8 +541,24 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 	case *ast.CallExpr:
 		if fn, ok := callee(r.info, n.Fun); ok && fn.Pkg() != r.pkg {
 			// Another package can call the methods of an argument.
-			for v := range fn.Signature().Params().Variables() {
-				if iface, ok := v.Type().Underlying().(*types.Interface); ok {
+			sig := fn.Signature()
+			for i := range sig.Params().Len() {
+				t := sig.Params().At(i).Type().Underlying()
+				if sig.Variadic() && i == sig.Params().Len()-1 {
+					// A method expression counts its receiver as an argument.
+					// One expression can supply the entire argument list.
+					args := len(n.Args)
+					if args == 1 {
+						if tuple, ok := r.info.TypeOf(n.Args[0]).(*types.Tuple); ok {
+							args = tuple.Len()
+						}
+					}
+					if called, ok := r.info.TypeOf(n.Fun).(*types.Signature); ok && args < called.Params().Len() {
+						break
+					}
+					t = t.(*types.Slice).Elem().Underlying()
+				}
+				if iface, ok := t.(*types.Interface); ok {
 					for m := range iface.Methods() {
 						if found = r.function(m, mask, seen); found.name != "" {
 							return found
@@ -587,18 +603,21 @@ func (r *nativeReach) function(fn *types.Func, mask syncOp, seen map[ast.Node]bo
 // held is search for a function of type t that a variable or an expression
 // supplies.
 func (r *nativeReach) held(t types.Type, v *types.Var, mask syncOp, seen map[ast.Node]bool) (found reached) {
-	sig, ok := t.Underlying().(*types.Signature)
-	if !ok || v != nil && r.foreign(v) {
-		return found
-	}
-	for _, value := range r.values {
-		if !sameArity(value.sig, sig) || takesActor(sig) && !takesActor(value.sig) {
-			continue
+	someTerm(t, func(t types.Type) bool {
+		sig, ok := t.(*types.Signature)
+		if !ok || v != nil && r.foreign(v) {
+			return false
 		}
-		if found = r.search(value.node, "the function at "+r.position(value.node), mask, seen); found.name != "" {
-			return found
+		for _, value := range r.values {
+			if !sameArity(value.sig, sig) || takesActor(sig) && !takesActor(value.sig) {
+				continue
+			}
+			if found = r.search(value.node, "the function at "+r.position(value.node), mask, seen); found.name != "" {
+				return true
+			}
 		}
-	}
+		return false
+	})
 	return found
 }
 
