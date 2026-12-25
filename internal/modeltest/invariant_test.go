@@ -147,3 +147,33 @@ func TestTypeInvariantLoadErrors(t *testing.T) {
 		}
 	}
 }
+
+//schedtest:invariant false
+type invariantByte byte
+
+//schedtest:invariant false
+type invariantRune rune
+
+func invariantText[T ~[]invariantRune](s string) T { return T(s) }
+
+func TestTypeInvariantText(t *testing.T) {
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"invariantByte": func(s *schedtest.Scenario) {
+			b := []invariantByte("x")
+			s.Go("byte", func(*schedtest.Actor) { _ = len(b) })
+		},
+		"invariantRune": func(s *schedtest.Scenario) {
+			type glyph = []invariantRune
+			r := invariantText[glyph]("é")
+			s.Go("rune", func(*schedtest.Actor) { _ = len(r) })
+		},
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), name+" invariant false") {
+			t.Errorf("%s: want broken invariant, got %v", name, err)
+		}
+	}
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		b := []invariantByte("")
+		s.Go("empty", func(*schedtest.Actor) { _ = len(b) })
+	}, schedtest.Options{})
+}

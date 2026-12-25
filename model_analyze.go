@@ -544,6 +544,10 @@ func (a *analysis) heldTypes(root *ssa.Function) map[types.Type]bool {
 		for _, block := range fn.Blocks {
 			for _, ins := range block.Instrs {
 				switch x := ins.(type) {
+				case *ssa.Convert:
+					if textSliceConversion(x) {
+						object(x.Type())
+					}
 				case *ssa.Alloc, *ssa.MakeSlice:
 					object(ins.(ssa.Value).Type())
 				case *ssa.Call:
