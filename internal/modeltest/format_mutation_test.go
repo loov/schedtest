@@ -63,3 +63,38 @@ func TestFormatUpdatedError(t *testing.T) {
 		})
 	})
 }
+
+func TestFormatEarlierWrap(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("wrap", func(*schedtest.Actor) {
+			a := []any{0, numericError(1), nil}
+			a[2] = editOperands{a, 42}
+			e := fmt.Errorf("%d %w %v", a...)
+			if e.Error() != "0 bad edit" || errors.Unwrap(e) != nil {
+				panic("wrapped stale operand")
+			}
+			next := errors.New("new")
+			a[1], a[2] = errors.New("old"), editOperands{a, next}
+			e = fmt.Errorf("%d %w %v", a...)
+			if e.Error() != "0 old edit" || errors.Unwrap(e) != next {
+				panic("lost replacement")
+			}
+		})
+	})
+}
+
+func TestFormatInvalidEarlierWrap(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("wrap", func(*schedtest.Actor) {
+			a := []any{0, 42, nil}
+			a[2] = editOperands{a, errors.New("new")}
+			_ = fmt.Errorf("%d %w %v", a...)
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) {
+		t.Fatalf("want limitation for an integer at %%w, got %v", err)
+	}
+}

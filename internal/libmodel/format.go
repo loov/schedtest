@@ -35,8 +35,9 @@ func errorOperands(a []any, verbs string, mode printMode) []any {
 				verb = verbs[i]
 			}
 			if customOperand(err, verb, mode == sprint) {
-				if mode == sprint {
-					// Sprint puts spaces between consecutive non-string operands.
+				if mode == sprint || verb == 'w' {
+					// Sprint needs a non-string for spacing. Preserve the
+					// error type at %w even if a later method changes a.
 					text[i] = errors.New(err.Error())
 				} else {
 					text[i] = err.Error()

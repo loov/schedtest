@@ -142,6 +142,8 @@ func (v *Executor) sprintf(format string, slice ssa.Value, errorf bool) (string,
 		format = format[:at] + "v" + format[at+1:]
 		if values[wrap] == nil {
 			values[wrap] = "%!w(<nil>)"
+		} else if _, ok := values[wrap].(error); !ok {
+			panic(limitation(fmt.Sprintf("%%w with an operand of type %T, which is not an error", values[wrap])))
 		}
 	}
 	return checkedSprintf(format, values), wrap
@@ -189,9 +191,11 @@ func (v *Executor) errorf(format int64, text, operands ssa.Value) int64 {
 	if wrap < 0 || int64(wrap) >= n {
 		return v.newError(msg, false, nil)
 	}
+	// fmt takes the wrapped error from the final slot with a comma-ok
+	// assertion, even if a later Error method replaced that slot.
 	x := v.Load(base + int64(wrap))
 	if x != 0 && !types.Implements(v.dynamicType(x), errorType.Underlying().(*types.Interface)) {
-		panic(limitation("%w with an operand of type " + v.dynamicType(x).String() + ", which is not an error"))
+		x = 0
 	}
 	return v.newError(msg, false, []int64{x})
 }
