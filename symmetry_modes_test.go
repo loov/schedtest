@@ -667,7 +667,7 @@ func TestSymmetrySampleReturn(t *testing.T) {
 		Unstarted: func(s, i int) bool { return false },
 		Check:     atStart,
 	}.Interchangeable(0, 2)
-	err = loop.sampleSymmetry(Stats{}, time.Time{}, 0)
+	err = loop.sampleSymmetry(Stats{}, time.Time{}, nil)
 	if err == nil || !strings.HasSuffix(err.Error(), "changes the checks") {
 		t.Error("the swaps miss it:", err)
 	}

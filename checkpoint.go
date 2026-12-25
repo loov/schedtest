@@ -188,7 +188,7 @@ func (x *traversal[S]) openCheckpoint() (_ *Checkpoint, err error) {
 // budget continues a serial search from a checkpoint claimed by
 // openCheckpoint. Explore releases it after writing back coverage. A failed
 // traversal leaves the checkpoint unusable.
-func (x *traversal[S]) budget(cp *Checkpoint, storageStop *bool) (err error) {
+func (x *traversal[S]) budget(cp *Checkpoint) (err error) {
 	defer catchPanic(&err)
 	c := campaign[S]{traversal: x, frontier: &cp.data}
 	defer func() { x.stats.States = len(c.Seen) }()
@@ -199,7 +199,7 @@ func (x *traversal[S]) budget(cp *Checkpoint, storageStop *bool) (err error) {
 		c.Failed = true
 		c.Completed, err = c.visitBudget(x.machine.Initial, -1, 0, 0)
 		err = sound(err)
-		c.Failed = err != nil && !*storageStop
+		c.Failed = err != nil && (x.storage == nil || !x.storage.full)
 	}
 	x.stats.Complete = c.Completed && !c.Cut && err == nil
 	x.stats.BoundComplete = x.opts.PreemptionBound != nil && c.Completed && err == nil

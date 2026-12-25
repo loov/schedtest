@@ -318,8 +318,8 @@ func (x *symmetrySample[S]) resume(s S, c Choice) (S, error) {
 //
 // It returns a difference as an asymmetry. A test that a limit cuts says nothing
 // about the rest, so that is an asymmetry too. What the test keeps does not
-// count toward maxBytes, but what its steps add to StorageBytes does.
-func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, maxBytes int64) (err error) {
+// count toward the storage limit, but what its steps add to StorageBytes does.
+func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, storage *storageBudget) (err error) {
 	if symcheck.States <= 0 {
 		return nil
 	}
@@ -335,7 +335,7 @@ func (m Machine[Snapshot]) sampleSymmetry(done Stats, deadline time.Time, maxByt
 		if past(deadline) {
 			return &asymmetry{outOfTime, true}
 		}
-		if maxBytes > 0 && m.StorageBytes() > maxBytes {
+		if storage.check() != nil {
 			return &asymmetry{outOfBytes, true}
 		}
 		return nil

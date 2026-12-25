@@ -14,6 +14,40 @@ import (
 // ErrStorageLimit means the machine exceeded Options.MaxBytes.
 var ErrStorageLimit = errors.New("schedtest: snapshot storage limit exceeded")
 
+// Read accounting outside the scenario failure boundary. Replay drops
+// search budgets, so it cannot reproduce an accounting panic.
+func readStorage(read func() int64) (used int64, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("schedtest: StorageBytes: %v", panicError(v))
+		}
+	}()
+	return read(), nil
+}
+
+// Remember why accounting stopped a search. A check in the code under
+// test can independently return ErrStorageLimit.
+type storageBudget struct {
+	read  func() int64
+	limit int64
+	full  bool
+	err   error
+}
+
+func (b *storageBudget) check() error {
+	if b == nil || b.limit == 0 {
+		return nil
+	}
+	if b.err == nil {
+		used, err := readStorage(b.read)
+		b.err = err
+		if used > b.limit {
+			b.full, b.err = true, ErrStorageLimit
+		}
+	}
+	return b.err
+}
+
 // Machine explores schedules by copying Snapshot, which holds the shared state and
 // all actor frames. Use only booleans, integers, strings, structs and fixed
 // arrays. Offer and Resume must depend only on their arguments.
@@ -126,6 +160,7 @@ func (m Machine[Snapshot]) Search(t testing.TB, opts Options) Stats {
 // traversal holds the machine, path and visited state for one search worker.
 type traversal[S comparable] struct {
 	deadline     time.Time
+	storage      *storageBudget
 	pool         *pool
 	idle         chan *traversal[S]
 	machine      Machine[S]
@@ -169,7 +204,7 @@ type traversal[S comparable] struct {
 // depend on mutable entry state, misses a coverage goal or merges states
 // that differ, Explore repeats the search without it. Trace can see both
 // attempts. Only the final search reports witnesses to OnCover.
-func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
+func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	opts.defaults()
 	if opts.Auto {
 		m.selectMode(&opts)
@@ -250,9 +285,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			}
 		}
 	}
-	storageStop := false
+	storage := storageBudget{read: m.StorageBytes, limit: opts.MaxBytes}
 	if opts.MaxBytes != 0 {
-		used := m.StorageBytes
 		check := m.Check
 		m.Check = func(s Snapshot) error {
 			if check != nil {
@@ -260,14 +294,13 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 					return err
 				}
 			}
-			if used() > opts.MaxBytes {
-				storageStop = true
-				return ErrStorageLimit
-			}
-			return nil
+			return storage.check()
 		}
 	}
 	x := traversal[Snapshot]{path: []Choice{}, prefix: prefix, deadline: deadline, machine: m, opts: opts}
+	if opts.MaxBytes != 0 {
+		x.storage = &storage
+	}
 	if opts.Reduction == ReductionPartialOrder && m.recordResume != nil && opts.Workers <= 1 && !opts.Symmetry {
 		rec := new(stepRecord)
 		if resume := m.recordResume(m, rec); resume != nil {
@@ -301,7 +334,14 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		if cp, err = x.openCheckpoint(); err != nil {
 			return Stats{}, err
 		}
-		defer cp.release()
+		defer func() {
+			// Accounting can fail before traversal or while reporting its
+			// result. Only a genuine byte limit permits a retry.
+			if storage.err != nil && !storage.full {
+				cp.data.Failed = true
+			}
+			cp.release()
+		}()
 	}
 	var covered *coverage[Snapshot]
 	if len(m.goals) > 0 || opts.Checkpoint != nil && len(opts.Checkpoint.data.Goals) > 0 {
@@ -316,22 +356,30 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	// own run, and verify reports through the searches it starts.
 	if opts.Storage != nil {
 		defer func() {
-			if changed || together && m.startConflict() {
+			if changed || together && m.startConflict() || storage.err != nil && !storage.full {
 				return
 			}
 			if m.storage != nil {
 				program, visited, cache := m.storage()
 				opts.Storage(StorageStats{program, visited, cache})
 			} else {
-				opts.Storage(StorageStats{Snapshots: m.StorageBytes()})
+				used, failure := readStorage(m.StorageBytes)
+				if failure != nil {
+					if result == nil {
+						result, storage.err = failure, failure
+						stats.Complete, stats.BoundComplete = false, false
+					}
+					return
+				}
+				opts.Storage(StorageStats{Snapshots: used})
 			}
 		}()
 	}
-	if opts.MaxBytes > 0 && m.StorageBytes() > opts.MaxBytes {
+	if err := storage.check(); err != nil {
 		if cp != nil {
 			x.stats.States = len(cp.data.Seen)
 		}
-		return x.stats, ErrStorageLimit
+		return x.stats, err
 	}
 	if covered != nil && route == nil {
 		err = covered.attach(&x.machine, &x.path)
@@ -354,7 +402,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else if opts.Reduction == ReductionDPOR {
 		err = x.dpor()
 	} else if cp != nil {
-		err = x.budget(cp, &storageStop)
+		err = x.budget(cp)
 	} else if opts.Compact {
 		err = x.compact()
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
@@ -378,11 +426,15 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 	}
 	// The steps of the sample can add to what the search stored.
-	full := opts.MaxBytes > 0 && err == nil && m.StorageBytes() > opts.MaxBytes
+	full := err == nil && storage.check() != nil
 	if err == nil && !full && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
-		if err = original.sampleSymmetry(x.stats, deadline, opts.MaxBytes); err != nil {
+		if err = original.sampleSymmetry(x.stats, deadline, x.storage); err != nil {
 			x.path = nil
 		}
+	}
+	if storage.err != nil && !storage.full {
+		x.stats.Complete, x.stats.BoundComplete = false, false
+		return x.stats, storage.err
 	}
 	// A reduction can omit an intermediate state observed by a goal.
 	// Positive witnesses use actual transitions. Before rejecting a goal
@@ -428,7 +480,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	if cp != nil {
 		cp.data.OverBudget = full
 	}
-	if storageStop || full {
+	if storage.full {
 		x.stats.Complete = false
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
@@ -493,19 +545,18 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		// Minimizing witnesses resumes the machine and can allocate
 		// snapshots after the traversal has finished.
 		overBudget := func() bool {
-			storageStop = storageStop || opts.MaxBytes > 0 && m.StorageBytes() > opts.MaxBytes
-			return storageStop
+			return storage.check() != nil
 		}
 		if route != nil {
 			route = x.path // include the labels resolved by replay
 		}
 		err = covered.report(m, opts, route, overBudget)
-		if storageStop {
+		if storage.err != nil {
 			if cp != nil {
-				cp.data.Failed, cp.data.OverBudget = false, true
+				cp.data.Failed, cp.data.OverBudget = !storage.full, storage.full
 			}
 			x.stats.Complete, x.stats.BoundComplete = false, false
-			return x.stats, ErrStorageLimit
+			return x.stats, storage.err
 		}
 		if cp != nil {
 			cp.data.Failed = err != nil
