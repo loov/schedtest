@@ -493,16 +493,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			if p, ok := find[*panicFailure](err); ok {
 				p.callback = x.callback
 			}
-			// A trace panic can interrupt the search before it checks
-			// progress on the completed path. As in replay, the path's
-			// own failure takes precedence.
-			if route == nil && x.callback == traceCallback && m.hasProgress() {
-				if first := original.newReplay(opts).run(x.path); progressFailure(first) {
-					err = first
-				}
-			}
 		}
-		if route == nil && x.callback == noCallback {
+		// Trace runs after the path and can interrupt a search before
+		// progress checks or at a merge on the step limit. Replay the
+		// path to give its own failure precedence over the callback.
+		trace := x.callback == traceCallback
+		if route == nil && (x.callback == noCallback || trace) {
 			// Workers check safety before Eventually, a response search
 			// does not repeat a condition in a merged state, and a goal is
 			// not asked again once it holds. At the step limit, a plain
@@ -510,7 +506,8 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			// The path shows none of this, so report what its replay
 			// finds first.
 			_, limited := find[pathLimit](err)
-			if limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0 {
+			if limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0 ||
+				trace && (m.hasProgress() || len(x.path) >= opts.MaxSteps) {
 				r := original.newReplay(opts)
 				first := r.run(x.path)
 				// A path of a wrong Mutation may not replay at all.
@@ -518,7 +515,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 					err, x.path = first, r.path
 				}
 			}
-			if !x.counted {
+			if !trace && !x.counted {
 				x.finishLast() // err came first
 			}
 		}

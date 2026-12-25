@@ -163,3 +163,52 @@ func TestNativeEventuallyPanic(t *testing.T) {
 		t.Errorf("reproduced %v: %v\nreference %v\nnative %v\nmodel %v", r.Reproduced, err, r.Reference, r.Native, failure)
 	}
 }
+
+func TestTracePanicBeforeProgressChecks(t *testing.T) {
+	for _, name := range []string{"when", "then", "eventually"} {
+		t.Run(name, func(t *testing.T) {
+			fail := func(int) bool { panic(name) }
+			yes := func(int) bool { return true }
+			m := Machine[int]{Offer: func(int, int) (string, int) { return "", 0 }, Resume: func(s int, _ Choice) int { return s }}
+			o := Options{Trace: func([]Choice) { panic("trace") }}
+			switch name {
+			case "when":
+				m.Responses = []Response[int]{{"trigger", fail, yes}}
+			case "then":
+				m.Responses = []Response[int]{{"trigger", yes, fail}}
+			case "eventually":
+				o.Workers = 2
+				m.Eventually = fail
+			}
+			_, err := m.Explore(o)
+			failsLike(t, name, m, o, err, "panic: "+name)
+		})
+	}
+}
+
+func TestTraceAtMergedLimit(t *testing.T) {
+	m := Machine[int]{Actors: 1, Offer: func(int, int) (string, int) { return "loop", 1 }, Resume: func(s int, _ Choice) int { return s }}
+	for _, native := range []bool{false, true} {
+		run := m.Explore
+		if native {
+			run = func(o Options) (Stats, error) {
+				return Explore(t, func(s *Scenario) {
+					s.State = func(*State) {}
+					s.Go("loop", func(a *Actor) {
+						for {
+							a.Step("loop")
+						}
+					})
+				}, o)
+			}
+		}
+		for _, limit := range []int{2, 3} {
+			for _, schedule := range []string{"", "0,0"} {
+				_, err := run(Options{MaxSteps: limit, Schedule: schedule, Trace: func([]Choice) { panic("trace") }})
+				if limit == 2 && !has[pathLimit](err) || limit == 3 && !has[*panicFailure](err) {
+					t.Errorf("native %v, limit %d, schedule %q: %v", native, limit, schedule, err)
+				}
+			}
+		}
+	}
+}

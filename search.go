@@ -178,14 +178,15 @@ type explorer struct {
 	hits  map[Choice]int
 	cut   bool
 	Stats
-	route      []Choice
-	sites      []sourceSite
-	exhaustive bool
-	seen       map[uint64]bool
-	costs      map[uint64]int
-	path       []decision
-	depth      int
-	scratch    []alternative
+	route       []Choice
+	sites       []sourceSite
+	exhaustive  bool
+	seen        map[uint64]bool
+	costs       map[uint64]int
+	path        []decision
+	depth       int
+	openAtLimit bool // a merged path that replay would stop at MaxSteps
+	scratch     []alternative
 }
 
 // search starts a fresh synctest bubble for each path and returns the first
@@ -229,6 +230,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		}
 		x.Runs++
 		x.depth = 0
+		x.openAtLimit = false
 		x.sites = x.sites[:0]
 		var err error
 		func() {
@@ -263,6 +265,9 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 					p.callback = traceCallback
 				}
 				err = failed
+				if failed != nil && x.openAtLimit {
+					err = pathLimit(opts.MaxSteps)
+				}
 			}
 		}
 		if err != nil {
@@ -528,12 +533,16 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 				h = maphash.Comparable(seed, [2]uint64{h, uint64(c.Actor)})
 			}
 			if dominated(x.costs, h, used) && !x.exhaustive {
-				return nil
+				break
 			}
 			continue
 		}
 		if !x.exhaustive && known {
-			return nil
+			break
 		}
 	}
+	// A merged state ends this search path successfully. If Trace
+	// panics, report the path limit first as a replay would.
+	x.openAtLimit = x.opts.Trace != nil && x.depth == limit && len(r.choices(x.scratch[:0])) > 0
+	return nil
 }
