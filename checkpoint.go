@@ -282,7 +282,13 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 		c.path = append(c.path, choice)
 		next := c.machine.Resume(state, choice)
 		known := false
-		if !resume {
+		if resume {
+			// Restoring the prefix skips checkStep, but rebuilding
+			// the snapshots can still allocate.
+			if err := c.storage.check(); err != nil {
+				return false, err
+			}
+		} else {
 			c.stats.Steps++
 			if err := c.machine.checkStep(state, choice, next); err != nil {
 				return false, err

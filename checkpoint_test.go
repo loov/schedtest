@@ -328,7 +328,7 @@ func TestCheckpointAttachCallbacks(t *testing.T) {
 
 // A checkpoint replays the prefix leading to its next branch. That
 // replay must respect fresh limits without charging the saved steps.
-func TestCheckpointPrefixDeadline(t *testing.T) {
+func TestCheckpointPrefixLimits(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		calls := 0
 		m := Machine[int]{
@@ -342,7 +342,8 @@ func TestCheckpointPrefixDeadline(t *testing.T) {
 				}
 				return "", 0
 			},
-			Resume: func(s int, _ Choice) int { calls++; time.Sleep(time.Second); return s + 1 },
+			StorageBytes: func() int64 { return int64(calls) },
+			Resume:       func(s int, _ Choice) int { calls++; time.Sleep(time.Second); return s + 1 },
 		}
 		cp := &Checkpoint{ID: "reconstruct"}
 		o := Options{MaxRuns: 1, Coverage: true, Checkpoint: cp}
@@ -356,7 +357,13 @@ func TestCheckpointPrefixDeadline(t *testing.T) {
 		if err != nil || st.Steps != 0 || st.Runs != 0 || cp.Done() || calls != 3 || !maps.Equal(cp.data.Hits, hits) {
 			t.Fatalf("%+v, %v, %d calls, hits %v", st, err, calls, cp.data.Hits)
 		}
-		o.TimeLimit = 0
+		calls = 0
+		o.TimeLimit, o.MaxBytes = 0, 3
+		st, err = m.Explore(o)
+		if !errors.Is(err, ErrStorageLimit) || st.Steps != 0 || st.Runs != 0 || cp.Done() || calls != 4 || !maps.Equal(cp.data.Hits, hits) {
+			t.Fatalf("%+v, %v, %d calls, hits %v", st, err, calls, cp.data.Hits)
+		}
+		o.MaxBytes = 100
 		if st, err := m.Explore(o); err != nil || st.Steps != 1 || !st.Complete || !cp.Done() {
 			t.Fatal(st, err)
 		}
