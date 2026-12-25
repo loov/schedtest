@@ -119,9 +119,10 @@ type bindings struct {
 // A call can supply several arguments, assignments or return values.
 // Keep the result index with the expression until we reach its body.
 type binding struct {
-	x      ast.Expr
-	index  int
-	mapKey bool // range selects a key instead of an element
+	x       ast.Expr
+	index   int
+	element types.Type // type of an implicit selection, e.g. a range variable
+	mapKey  bool       // range selects a key instead of an element
 }
 
 func single(x ast.Expr) binding { return binding{x: x} }
@@ -144,6 +145,9 @@ func (c *Rewriter) assigned(values []ast.Expr) []binding {
 }
 
 func (c *Rewriter) bindingType(b binding) types.Type {
+	if b.element != nil {
+		return b.element
+	}
 	t := c.info.TypeOf(b.x)
 	if tuple, ok := t.(*types.Tuple); ok {
 		return tuple.At(b.index).Type()
@@ -286,15 +290,15 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 			element(single(value), 1, false)
 		}
 	}
-	selectElement := func(x ast.Expr, key bool) {
-		keys = append(keys, key)
-		walk(single(x))
+	selectElement := func(b binding) {
+		keys = append(keys, b.mapKey)
+		walk(binding{x: b.x, index: b.index})
 		keys = keys[:len(keys)-1]
 	}
 	walk = func(b binding) {
 		x := b.x
-		if b.mapKey {
-			selectElement(x, true)
+		if b.element != nil {
+			selectElement(b)
 			return
 		}
 		switch e := ast.Unparen(x).(type) {
@@ -309,7 +313,7 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 		case *ast.StarExpr:
 			walk(single(e.X))
 		case *ast.IndexExpr:
-			selectElement(e.X, false)
+			selectElement(single(e.X))
 		case *ast.CompositeLit:
 			switch c.info.TypeOf(e).Underlying().(type) {
 			case *types.Array, *types.Slice, *types.Map:
@@ -322,7 +326,7 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 			case token.AND:
 				walk(single(e.X))
 			case token.ARROW:
-				selectElement(e.X, false)
+				selectElement(single(e.X))
 			}
 		case *ast.CallExpr:
 			switch {
@@ -586,18 +590,7 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				pending.calls = append(pending.calls, &ast.CallExpr{Fun: n.X, Args: []ast.Expr{yield}})
 				break
 			}
-			key := single(n.X)
-			switch f.info.TypeOf(n.X).Underlying().(type) {
-			case *types.Chan:
-				key = single(&ast.UnaryExpr{Op: token.ARROW, X: n.X})
-			case *types.Map, *types.Interface: // includes generic map operands
-				key.mapKey = true
-			}
-			f.assign([]ast.Expr{n.Key}, []binding{key}, pending)
-			if n.Value != nil {
-				// A range value aliases an element, not the container.
-				f.assign([]ast.Expr{n.Value}, []binding{single(&ast.IndexExpr{X: n.X})}, pending)
-			}
+			f.bindRange(n, f.info.TypeOf(n.X), pending)
 		case *ast.CompositeLit:
 			t := f.info.TypeOf(n)
 			if ptr, ok := t.Underlying().(*types.Pointer); ok {
@@ -628,6 +621,32 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 		}
 		return true
 	})
+}
+
+// A range assigns a map key, channel receive or container element.
+// Preserve its type for implicit struct copies, including through a
+// generic constraint. Numeric indexes never carry references.
+func (f *Rewriter) bindRange(n *ast.RangeStmt, t types.Type, pending *bindings) {
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		for e := range u.EmbeddedTypes() {
+			f.bindRange(n, e, pending)
+		}
+	case *types.Union:
+		for term := range u.Terms() {
+			f.bindRange(n, term.Type(), pending)
+		}
+	case *types.Pointer:
+		if a, ok := u.Elem().Underlying().(*types.Array); ok {
+			f.bindRange(n, a, pending)
+		}
+	case *types.Chan:
+		f.assign([]ast.Expr{n.Key}, []binding{{x: n.X, element: u.Elem()}}, pending)
+	case *types.Map:
+		f.assign([]ast.Expr{n.Key, n.Value}, []binding{{x: n.X, element: u.Key(), mapKey: true}, {x: n.X, element: u.Elem()}}, pending)
+	case elementType: // array or slice
+		f.assign([]ast.Expr{n.Value}, []binding{{x: n.X, element: u.Elem()}}, pending)
+	}
 }
 
 // Return expressions are assigned to the result types of the

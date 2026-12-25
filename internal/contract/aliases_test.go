@@ -301,3 +301,30 @@ func TestIndirectResults(t *testing.T) {
 	const two = "pair:=func()(func()[]int,func()[]int){return func()[]int{return []int{1}},g};f,_:=pair();"
 	checkGuard(t, guardedSlice+getter+two+"f()[0]++;x.mu.Unlock()", false)
 }
+
+func TestRangeAssignments(t *testing.T) {
+	const use = "var v struct{a []int};for "
+	for _, body := range []string{
+		"_,v=range []view{{x.a}}",
+		"_,v=range &[1]view{{x.a}}",
+		"_,v=range map[int]view{0:{x.a}}",
+		"v=range ch",
+	} {
+		test := "type view struct{a []int}\n" + guardedSlice + "ch:=make(chan view,1);ch<-view{x.a};close(ch);" + use + body
+		checkGuard(t, test+"{v.a[0]++};x.mu.Unlock()", true)
+		checkGuard(t, test+"{v.a=nil};_=v;x.mu.Unlock()", false)
+	}
+}
+
+func TestGenericChannelRange(t *testing.T) {
+	for _, constraint := range []string{"~chan []int", "~chan []int|~<-chan []int", "interface{~chan []int; comparable}"} {
+		for _, write := range []bool{false, true} {
+			body := "_=s"
+			if write {
+				body = "s[0]++"
+			}
+			pre := "func update[T " + constraint + "](c T){for s:=range c{" + body + "}}\n"
+			checkGuard(t, pre+guardedSlice+"ch:=make(chan []int,1);ch<-x.a;close(ch);update(ch);x.mu.Unlock()", write)
+		}
+	}
+}
