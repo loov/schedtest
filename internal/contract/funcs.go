@@ -114,20 +114,47 @@ type bindings struct {
 // Bind to the parameters of the actual function. A variable declared
 // with an explicit function type has unrelated parameter positions.
 func (c *Rewriter) bindArgs(target ast.Expr, args []ast.Expr) bool {
-	sig, ok := c.info.TypeOf(target).(*types.Signature)
-	if !ok || sig.Params().Len() == 0 {
+	if sel := c.interfaceMethod(target); sel != nil {
+		skip := 0
+		if sel.Kind() == types.MethodExpr {
+			skip = 1 // receiver precedes the method parameters
+		}
+		changed := false
+		c.implementations(sel.Obj().(*types.Func), func(_ *ast.FuncDecl, sig *types.Signature) {
+			if skip != 0 && c.bindParam(sig.Recv(), args[0]) {
+				changed = true
+			}
+			if c.bindParams(sig, args[skip:]) {
+				changed = true
+			}
+		})
+		return changed
+	}
+	sig, _ := c.info.TypeOf(target).(*types.Signature)
+	return c.bindParams(sig, args)
+}
+
+func (c *Rewriter) bindParams(sig *types.Signature, args []ast.Expr) bool {
+	if sig == nil || sig.Params().Len() == 0 {
 		return false
 	}
 	changed := false
 	// A method expression includes its receiver as the first parameter.
 	for i, arg := range args {
 		p := sig.Params().At(min(i, sig.Params().Len()-1))
-		if p.Pkg() == c.pkg && (sharesStorage(p.Type()) || holdsFunc(p.Type())) && !slices.Contains(c.values[p.Pos()], arg) {
-			c.values[p.Pos()] = append(c.values[p.Pos()], arg)
+		if c.bindParam(p, arg) {
 			changed = true
 		}
 	}
 	return changed
+}
+
+func (c *Rewriter) bindParam(p *types.Var, arg ast.Expr) bool {
+	if p.Pkg() != c.pkg || !sharesStorage(p.Type()) && !holdsFunc(p.Type()) || slices.Contains(c.values[p.Pos()], arg) {
+		return false
+	}
+	c.values[p.Pos()] = append(c.values[p.Pos()], arg)
+	return true
 }
 
 // A store changes a reference or callback through a pointer or a container.
@@ -194,6 +221,13 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 				return
 			}
 			seen[v] = true
+			if s := c.interfaceMethod(fun); s != nil {
+				c.implementations(s.Obj().(*types.Func), func(fn *ast.FuncDecl, _ *types.Signature) {
+					if fn.Body != nil {
+						resultValues(fn.Type, fn.Body, walk)
+					}
+				})
+			}
 			if fn := c.decls[v]; fn != nil && fn.Body != nil {
 				resultValues(fn.Type, fn.Body, walk)
 			}
@@ -275,7 +309,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 				return
 			}
 			seen[v] = true
-			if !calls || c.decls[v] != nil {
+			if !calls || c.decls[v] != nil || c.interfaceMethod(x) != nil {
 				visit(x, indexes)
 			}
 			for _, e := range c.elements[v] {
@@ -405,9 +439,13 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 		case *ast.SelectorExpr:
 			// A method value binds the receiver even if it is called later.
 			if s := f.info.Selections[n]; s != nil && s.Kind() == types.MethodVal {
-				recv := s.Obj().(*types.Func).Origin().Signature().Recv()
-				if recv.Pkg() == f.pkg && sharesStorage(recv.Type()) {
-					f.values[recv.Pos()] = append(f.values[recv.Pos()], n.X)
+				method := s.Obj().(*types.Func)
+				if types.IsInterface(s.Recv()) {
+					f.implementations(method, func(_ *ast.FuncDecl, sig *types.Signature) {
+						f.bindParam(sig.Recv(), n.X)
+					})
+				} else {
+					f.bindParam(method.Origin().Signature().Recv(), n.X)
 				}
 			}
 		case *ast.CallExpr:
@@ -622,15 +660,15 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 		}
 		v := f.variable(x)
 		key := callback{pos: v, depth: depth}
-		if sel, ok := x.(*ast.SelectorExpr); ok {
-			if s := f.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal && types.IsInterface(s.Recv()) {
-				key.method = s.Obj().(*types.Func)
-			}
+		if s := f.interfaceMethod(x); s != nil {
+			key.method = s.Obj().(*types.Func)
 		}
 		if !f.followed[key] {
 			f.followed[key] = true
 			if key.method != nil {
-				f.dispatch(key.method, depth, yield)
+				f.implementations(key.method, func(fn *ast.FuncDecl, _ *types.Signature) {
+					f.follow(fn.Name, depth, yield)
+				})
 			}
 			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
 				if !f.visited[v] {
@@ -737,10 +775,19 @@ func (f *funcs) localSends(v *types.Var, send func(ast.Expr)) bool {
 	return false
 }
 
-// dispatch checks each local method that can supply this interface method.
+func (c *Rewriter) interfaceMethod(x ast.Expr) *types.Selection {
+	if sel, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
+		if s := c.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal && types.IsInterface(s.Recv()) {
+			return s
+		}
+	}
+	return nil
+}
+
+// implementations checks each local method that can supply this interface method.
 // Compare signatures rather than the whole interface since a promoted
 // method can come from a receiver that lacks the other methods.
-func (f *funcs) dispatch(want *types.Func, depth int, yield func(*ast.SelectorExpr)) {
+func (f *Rewriter) implementations(want *types.Func, visit func(*ast.FuncDecl, *types.Signature)) {
 	for _, file := range f.files {
 		for _, decl := range file.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -756,7 +803,7 @@ func (f *funcs) dispatch(want *types.Func, depth int, yield func(*ast.SelectorEx
 			if !gosource.MayMatchMethod(method.Origin().Signature(), want.Signature()) {
 				continue
 			}
-			f.follow(fn.Name, depth, yield)
+			visit(fn, method.Origin().Signature())
 		}
 	}
 }

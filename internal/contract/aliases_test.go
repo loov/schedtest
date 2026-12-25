@@ -125,3 +125,30 @@ func TestConvertedStorage(t *testing.T) {
 		})
 	}
 }
+
+func TestInterfaceStorage(t *testing.T) {
+	const writer = "type writer interface{ Write([]int) };type w struct{};func (w) Write(a []int){ a[0]++ }\n"
+	for _, tt := range []struct{ name, pre, code string }{
+		{"method", "", "i.Write(x.a)"},
+		{"expression", "", "writer.Write(i,x.a)"},
+		{"alias", "", "f:=i.Write; f(x.a)"},
+		{"alias expression", "", "f:=writer.Write; f(i,x.a)"},
+		{"helper", "func apply(i writer,s []int){i.Write(s)}\n", "apply(i,x.a)"},
+		{"generic", "func apply[T writer](i T,s []int){i.Write(s)}\n", "apply(i,x.a)"},
+		{"pointer", "", "p:=&i; func(){ (*p).Write(x.a) }()"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			checkGuard(t, writer+tt.pre+guardedSlice+"var i writer = w{};"+tt.code+";x.mu.Unlock()", true)
+		})
+	}
+	checkGuard(t, writer+guardedSlice+"var i writer=w{};i.Write([]int{});x.mu.Unlock()", false)
+}
+
+func TestInterfaceResults(t *testing.T) {
+	const recv = "type writer interface{ Write() };type row []int;func (s row) Write(){ s[0]++ }\n"
+	for _, op := range []string{"i.Write()", "writer.Write(i)", "f:=i.Write; f()"} {
+		checkGuard(t, recv+guardedSlice+"var i writer = row(x.a);"+op+";x.mu.Unlock()", true)
+	}
+	const echo = "type getter interface{ Get([]int) []int };type w struct{};func (w) Get(a []int) []int {return a}\n"
+	checkGuard(t, echo+guardedSlice+"var i getter=w{};i.Get(x.a)[0]++;x.mu.Unlock()", true)
+}
