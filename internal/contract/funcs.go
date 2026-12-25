@@ -276,9 +276,10 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int)) {
 	var walk func(binding)
 	var keys []bool
-	// Guard the active path only. Another path through the same variable
-	// may select a different element, in particular a map key.
-	seen := map[token.Pos]bool{}
+	// Another path through the same variable may select a map key.
+	// Also cut cycles that grow the selection on every visit.
+	seen := map[token.Pos][][]bool{}
+	visiting := map[token.Pos]bool{}
 	// Replacing an element does not write through its value. Follow
 	// that value only when a later index selects it.
 	element := func(value binding, depth int, key bool) {
@@ -391,12 +392,13 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 			}
 		case *ast.Ident, *ast.SelectorExpr:
 			v := c.variable(x)
-			if seen[v] {
+			id, _ := e.(*ast.Ident)
+			// A selector can reach the same field on different receivers.
+			if visiting[v] || id != nil && seenPath(seen, v, keys) {
 				return
 			}
-			seen[v] = true
-			defer delete(seen, v)
-			id, _ := e.(*ast.Ident)
+			visiting[v] = true
+			defer delete(visiting, v)
 			if sel, ok := e.(*ast.SelectorExpr); ok {
 				id = sel.Sel
 			}
@@ -849,15 +851,15 @@ func (f *funcs) follow(x ast.Expr, path []int, yield func(sel *ast.SelectorExpr)
 	f.followValue(single(x), path, yield)
 }
 
-// The same function can supply different callbacks at each result index.
-// The last index chooses the next result to follow through a chain of calls.
-func (f *funcs) seen(key callback, path []int) bool {
-	for _, old := range f.followed[key] {
+// Shared assignments can repeat a search. Only prune a repeated path
+// when it selects the same call results or the same keys and elements.
+func seenPath[K, V comparable](seen map[K][][]V, key K, path []V) bool {
+	for _, old := range seen[key] {
 		if slices.Equal(old, path) {
 			return true
 		}
 	}
-	f.followed[key] = append(f.followed[key], path)
+	seen[key] = append(seen[key], slices.Clone(path))
 	return false
 }
 
@@ -944,7 +946,7 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 		if s := f.interfaceMethod(x); s != nil {
 			key.method = s.Obj().(*types.Func)
 		}
-		if !f.seen(key, path) {
+		if !seenPath(f.followed, key, path) {
 			if key.method != nil {
 				f.implementations(key.method, func(fn *ast.FuncDecl, _ *types.Signature) {
 					f.follow(fn.Name, path, yield)
@@ -1006,7 +1008,7 @@ func (f *funcs) receive(x ast.Expr, path []int, yield func(*ast.SelectorExpr)) {
 		return
 	}
 	key := callback{pos: v.Pos()}
-	if f.seen(key, path) {
+	if seenPath(f.followed, key, path) {
 		return
 	}
 

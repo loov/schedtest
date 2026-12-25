@@ -198,9 +198,16 @@ func f(l *lock) {
 	}
 	body := file.Decls[2].(*ast.FuncDecl).Body
 	calls := 0
-	newFuncs(New(fs, pkg, info, files), body).unlockCalls(body, func(*ast.SelectorExpr) { calls++ })
+	f := newFuncs(New(fs, pkg, info, files), body)
+	f.unlockCalls(body, func(*ast.SelectorExpr) { calls++ })
 	if calls != 1 {
 		t.Fatalf("visited the same unlock %d times, want once", calls)
+	}
+	fun := body.List[len(body.List)-1].(*ast.ExprStmt).X.(*ast.CallExpr).Fun
+	targets := 0
+	f.sources(fun, true, func(ast.Expr, int) { targets++ })
+	if targets != 1 {
+		t.Fatalf("visited the same target %d times, want once", targets)
 	}
 }
 
