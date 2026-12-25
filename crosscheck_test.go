@@ -4,6 +4,7 @@ package schedtest
 
 import (
 	"bytes"
+	"math"
 	"os"
 	"sync/atomic"
 	"testing"
@@ -145,5 +146,28 @@ func TestCrosscheckRetry(t *testing.T) {
 		if err := checkModes(ModelConfig{}, prepare, nil, false, prepare); err == nil {
 			t.Error("accepted a broken reduction")
 		}
+	}
+}
+
+func TestCrosscheckSigns(t *testing.T) {
+	type input struct{ Z [1]complex128 }
+	setup := func(*Scenario, *input) {}
+	// Reuse the pointer just as a table-driven caller can.
+	x := new(input)
+	crossSeen.Clear()
+	calls := 0
+	check := func(z complex128) {
+		x.Z[0] = z
+		if err := checkModes(ModelConfig{}, setup, x, false, func(bool) Machine[ModelState] { calls++; return crossMachine() }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	neg := math.Copysign(0, -1)
+	check(0)
+	check(complex(neg, 0))
+	check(complex(0, neg))
+	check(0)
+	if calls != 6 {
+		t.Fatalf("prepared %d machines, want two for each of three distinct inputs", calls)
 	}
 }

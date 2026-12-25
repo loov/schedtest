@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/loov/schedtest/internal/command"
+	"github.com/loov/schedtest/internal/statekey"
 	"github.com/loov/schedtest/internal/symcheck"
 )
 
@@ -78,9 +79,13 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 			scenario uintptr
 			config   string
 			input    any
-		}{reflect.ValueOf(scenario).Pointer(), config.String(), nil}
+			signs    string
+		}{scenario: reflect.ValueOf(scenario).Pointer(), config: config.String()}
 		if value.IsValid() {
 			key.input = value.Interface()
+			if statekey.NeedsCheck(value.Type()) {
+				key.signs = statekey.Signs(key.input)
+			}
 		}
 		if _, seen := crossSeen.Load(key); seen {
 			return nil
