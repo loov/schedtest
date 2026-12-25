@@ -512,3 +512,40 @@ func TestLegacyPanicNil(t *testing.T) {
 		t.Fatalf("restored panicnil=0: reproduced=%t, %v", r.Reproduced, err)
 	}
 }
+
+func nativeRejectedStop() { panic("entered rejected call") }
+
+func TestNativeModelStop(t *testing.T) {
+	if !nativeChild(t) {
+		return
+	}
+	for which := range 3 {
+		cfg := schedtest.ModelConfig{MaxInstructions: 100, Reject: []string{"modeltest.nativeRejectedStop"}}
+		m, err := schedtest.CompileCaseWithConfig(cfg, which, func(s *schedtest.Scenario, which int) {
+			s.Go("actor", func(a *schedtest.Actor) {
+				a.Step("start")
+				switch which {
+				case 0:
+					//schedtest:assert false
+					panic("ran past assertion")
+				case 1:
+					nativeRejectedStop()
+				case 2:
+					sum := 0
+					for i := range 500 {
+						sum += i
+					}
+					panic(sum)
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, f := m.Explore(schedtest.Options{})
+		r, err := m.ReplayNative(t, f)
+		if err == nil || r.Reference == nil || r.Native != nil || !strings.Contains(err.Error(), "cannot stop actor") {
+			t.Errorf("case %d: model %.96v, native %.96v, err %v", which, f, r.Native, err)
+		}
+	}
+}

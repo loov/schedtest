@@ -186,11 +186,19 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		// An invariant can fail between two operations that share a
 		// native step. Go would run the rest of the step unchecked.
 		for id, actor := range ref.model.view(last).actors {
-			if actor.started && actor.variants != 0 {
-				if _, visible := ref.model.nativeStep(last, id); !visible {
-					return result, fmt.Errorf("schedtest: native projection cannot stop actor %d at %s", id, actor.site())
-				}
+			if !actor.started || len(actor.frames) == 0 {
+				continue
 			}
+			// A running actor loses its offer before executing the step.
+			// Only a projected panic or Fatal can stop Go inside it.
+			if actor.variants == 0 {
+				if payload != nil {
+					continue
+				}
+			} else if _, visible := ref.model.nativeStep(last, id); visible {
+				continue
+			}
+			return result, fmt.Errorf("schedtest: native projection cannot stop actor %d at %s", id, actor.site())
 		}
 		if err := ref.model.checkNativeDefers(last); err != nil {
 			return result, err
