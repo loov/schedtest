@@ -153,6 +153,7 @@ type traversal[S comparable] struct {
 	prefix        []Choice
 	path          []Choice
 	callback      callbackKind
+	counted       bool // reporting a witness from paths already counted and traced
 }
 
 // Explore runs the machine without a testing handle. Use errors.As to
@@ -332,8 +333,6 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 		}
 		return x.stats, ErrStorageLimit
 	}
-	// A second pass checks paths already counted and traced by the first.
-	secondPass := false
 	if covered != nil && route == nil {
 		err = covered.attach(&x.machine, &x.path)
 		if err != nil && cp != nil {
@@ -361,7 +360,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
 		err = x.parallel()
 		if err == nil && x.stats.Complete && m.Eventually != nil {
-			secondPass = true
+			x.counted = true
 			err = x.progress(true)
 		}
 	} else if m.Eventually != nil {
@@ -372,7 +371,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 	err = sound(err)
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
-		secondPass = true
+		x.counted = true
 		err = x.responses()
 		if err != nil {
 			x.stats.Complete = false
@@ -442,6 +441,14 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 			if p, ok := find[*panicFailure](err); ok {
 				p.callback = x.callback
 			}
+			// A trace panic can interrupt the search before it checks
+			// progress on the completed path. As in replay, the path's
+			// own failure takes precedence.
+			if route == nil && x.callback == traceCallback && m.hasProgress() {
+				if first := original.newReplay(opts).run(x.path); progressFailure(first) {
+					err = first
+				}
+			}
 		}
 		if route == nil && x.callback == noCallback {
 			// Workers check safety before Eventually, a response search
@@ -459,7 +466,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (Stats, error) {
 					err, x.path = first, r.path
 				}
 			}
-			if !secondPass {
+			if !x.counted {
 				x.finishLast() // err came first
 			}
 		}

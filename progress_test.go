@@ -471,3 +471,31 @@ func TestNativeBoundedProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A progress witness describes a cycle whose closing edges already
+// finished their paths. It is not a new run.
+func TestProgressTraceOnce(t *testing.T) {
+	for _, fair := range []bool{false, true} {
+		for _, failTrace := range []bool{false, true} {
+			for _, prefix := range []int{0, 2} {
+				m := Machine[int]{Actors: 1,
+					Offer:      func(int, int) (string, int) { return "loop", 1 },
+					Resume:     func(s int, _ Choice) int { return min(s+1, prefix) },
+					Eventually: func(int) bool { return false },
+				}
+				var runs int
+				st, err := m.Explore(Options{WeakFair: fair, Trace: func([]Choice) {
+					runs++
+					if failTrace {
+						panic("trace")
+					}
+				}})
+				f, ok := errors.AsType[*Failure](err)
+				progress, cycle := errors.AsType[ProgressError](err)
+				if !ok || !cycle || progress.CycleStart != prefix || f.Run != 1 || runs != 1 || st.Runs != 1 {
+					t.Errorf("fair %t, panic %t, prefix %d: traces %d, %v", fair, failTrace, prefix, runs, err)
+				}
+			}
+		}
+	}
+}

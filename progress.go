@@ -174,6 +174,7 @@ func (p *progressSearch[S]) visitPending(state S) (int, error) {
 			}
 			if cycle := p.witness(ids); len(cycle) > 0 {
 				start := len(p.path)
+				p.counted = true
 				p.path = append(p.path, cycle...)
 				return 0, ProgressError{start}
 			}
@@ -226,6 +227,7 @@ func (m *Machine[Snapshot]) appendOffers(out []alternative, s *Snapshot) []alter
 func (p *progressSearch[S]) witness(ids []int) []Choice {
 	defer func() {
 		if v := recover(); v != nil {
+			p.counted = true
 			p.path = append(p.path, cycleWitness(p.stack, ids, Options{}, true)...)
 			panic(v)
 		}
