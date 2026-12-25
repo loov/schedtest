@@ -3,6 +3,7 @@ package modeltest
 import (
 	"math"
 	"testing"
+	"unsafe"
 
 	"github.com/loov/schedtest"
 )
@@ -55,4 +56,18 @@ func TestMakeChannelOverflow(t *testing.T) {
 			panicProgram(a, badCap, func() { _ = make(chan int, n) })
 		})
 	})
+}
+
+func TestUnsafeSliceOverflow(t *testing.T) {
+	// The native checkptr instrumentation can turn this deliberate
+	// overflow into a fatal error under -race.
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("slice", func(a *schedtest.Actor) {
+			n := int64(math.MaxInt) - int64(a.Choose("delta", 1))
+			const badLen = "runtime runtime error: unsafe.Slice: len out of range"
+			p := unsafe.SliceData(make([]int, 1))
+			panicProgram(a, badLen, func() { _ = unsafe.Slice(p, n) })
+			panicProgram(a, badLen, func() { _ = unsafe.Slice((*byte)(nil), n+1) })
+		})
+	}, schedtest.Options{})
 }

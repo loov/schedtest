@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"go/types"
+	"math"
 	"runtime"
 	"unicode/utf8"
 
@@ -80,7 +81,7 @@ func (v *Executor) bytes(text string, elem types.Type) int64 {
 // arrays count as one run of their innermost matching element.
 func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	base := v.eval(x)
-	if n < 0 {
+	if n < 0 || n > math.MaxInt {
 		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))
 	}
 	if base == 0 {
@@ -93,7 +94,11 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 		return v.pack(base, 0, 0)
 	}
 	elem := x.Type().Underlying().(*types.Pointer).Elem()
-	if gcSizes.Sizeof(elem) == 0 {
+	bytes := gcSizes.Sizeof(elem)
+	if allocationOverflow(n, bytes) {
+		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))
+	}
+	if bytes == 0 {
 		panic(limitation("unsafe.Slice of zero-size elements is unsupported"))
 	}
 	if obj := v.objectAt(base); obj != nil {
