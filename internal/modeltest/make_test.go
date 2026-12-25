@@ -45,3 +45,14 @@ func TestMakeSliceOverflow(t *testing.T) {
 		})
 	})
 }
+
+func TestMakeChannelOverflow(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("make", func(a *schedtest.Actor) {
+			n := int64(math.MaxInt) - int64(a.Choose("delta", 1))
+			const badCap = "runtime makechan: size out of range"
+			panicProgram(a, badCap, func() { _ = make(chan struct{}, n+1) })
+			panicProgram(a, badCap, func() { _ = make(chan int, n) })
+		})
+	})
+}

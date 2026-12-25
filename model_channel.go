@@ -14,10 +14,10 @@ import (
 // avoid the shift, but equal contents at different offsets would stop
 // merging unless the state key normalized them.
 func (v *Executor) channel(capacity int64, elem types.Type) int64 {
-	if capacity < 0 {
-		panic(plainPanic("makechan: size out of range"))
-	}
-	if capacity > maxWords-3 {
+	if capacity < 0 || capacity > maxWords-3 {
+		if allocationOverflow(capacity, gcSizes.Sizeof(elem)) {
+			panic(plainPanic("makechan: size out of range"))
+		}
 		panic(limitation("channel capacity exceeds model allocation limit"))
 	}
 	addr := v.backingStore(3+capacity, queueStorage, elem)
