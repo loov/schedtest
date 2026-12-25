@@ -210,7 +210,9 @@ func (x *traversal[S]) budget(cp *Checkpoint, storageStop *bool) (err error) {
 // changing the saved choice.
 func (c *campaign[S]) coverageKey(state S, choice Choice) Choice {
 	if choice.Actor >= 0 && c.machine.Site != nil {
+		c.callback = reductionCallback
 		choice.Label = strconv.Itoa(len(choice.Label)) + ":" + choice.Label + c.machine.Site(state, choice.Actor)
+		c.callback = noCallback
 	}
 	return choice
 }

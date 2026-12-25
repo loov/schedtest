@@ -8,7 +8,7 @@ import (
 
 func TestReductionPanic(t *testing.T) {
 	change := SourceMutation{"source_mutation_test.go", "want !=" + " 41", "want != 42"}
-	for _, name := range []string{"access", "clock", "partial", "parallel", "canonical", "representative", "check"} {
+	for _, name := range []string{"access", "clock", "partial", "parallel", "canonical", "representative", "coverage order", "coverage hit", "check"} {
 		t.Run(name, func(t *testing.T) {
 			m := twoWriters()
 			o := Options{Reduction: ReductionDPOR}
@@ -32,6 +32,12 @@ func TestReductionPanic(t *testing.T) {
 			case "representative":
 				o = Options{Symmetry: true}
 				m.Representative = func([2]int, int) bool { panic("bad representative") }
+			case "coverage order", "coverage hit":
+				o = Options{Coverage: true}
+				if name == "coverage hit" {
+					m.Actors = 1 // a single offer skips ordering
+				}
+				m.Site = func([2]int, int) string { panic("bad site") }
 			case "check":
 				m.Check = func([2]int) error { panic("scenario") }
 			}
