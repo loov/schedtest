@@ -5,6 +5,7 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"go/version"
 	"slices"
 	"strings"
 )
@@ -649,6 +650,19 @@ func (p *source) rebound(v types.Object, binding fieldUse) (found ast.Node) {
 			writes = n.Lhs
 		case *ast.RangeStmt:
 			writes = []ast.Expr{n.Key, n.Value}
+			// Before Go 1.22 even a range declaration assigns the
+			// same variable on every iteration. A file can select the
+			// old rule with its build constraint.
+			if n.Tok == token.DEFINE && within(v.Pos(), n) && within(as.Pos(), n.Body) {
+				file := stack[0].(*ast.File)
+				if lang := p.info.FileVersions[file]; lang != "" && version.Compare(lang, "go1.22") < 0 {
+					for _, x := range writes {
+						if id, ok := x.(*ast.Ident); ok && p.info.Defs[id] == v {
+							found = n
+						}
+					}
+				}
+			}
 		case *ast.UnaryExpr:
 			if n.Op == token.AND {
 				writes = []ast.Expr{n.X}
