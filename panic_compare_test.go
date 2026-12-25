@@ -8,7 +8,42 @@ import (
 	"testing"
 )
 
+func specLeft() int  { return 0 }
+func specRight() int { return 1 }
+
+// Both runners must distinguish an inconclusive comparison from a
+// definite mismatch. The native run and its model take opposite inputs.
+func nativePanicPair(t *testing.T, a, b any, match, unknown bool) {
+	t.Helper()
+	cfg := ModelConfig{Interpret: true, Replace: map[string]string{"schedtest.specLeft": Replacement(specRight)}}
+	step := func(state, input int) (int, int) {
+		if input == 0 {
+			panic(a)
+		}
+		panic(b)
+	}
+	m, err := CompileLinear(cfg, 0, step, func(s *Scenario, h *History[int, int]) {
+		s.Go("op", func(*Actor) { h.End(h.Begin(specLeft()), 0) })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, failure := m.Explore(Options{})
+	r, err := m.ReplayNative(t, failure)
+	if unknown {
+		if !errors.Is(err, errPanicComparison) || r.Reproduced {
+			t.Errorf("expected inconclusive replay, got match %t, %v", r.Reproduced, err)
+		}
+	} else if err != nil || r.Native == nil || r.Reproduced != match {
+		t.Errorf("native replay match %t, want %t, error %v", r.Reproduced, match, err)
+	}
+}
+
 func TestCompactPanicGraph(t *testing.T) {
+	k, v := 42, 42
+	neg := math.Copysign(0, -1)
+	type key struct{ z complex128 }
+
 	f := func() {}
 	join := func(shared bool) error {
 		e := errors.New("x")
@@ -22,6 +57,14 @@ func TestCompactPanicGraph(t *testing.T) {
 		a, b           any
 		match, unknown bool
 	}{
+		{"map key alias", map[*int]*int{&k: &k}, map[*int]*int{&k: &v}, false, false},
+		{"map key nested", map[any]*int{[1]*int{&k}: &k}, map[any]*int{[1]*int{&k}: &v}, false, false},
+		{"map key match", map[*int]*int{&k: &k}, map[*int]*int{&k: &k}, true, false},
+		{"zero", neg, 0.0, false, false},
+		{"complex", key{complex(0, neg)}, key{}, false, false},
+		{"zero key", map[float64]int{neg: 0}, map[float64]int{0: 0}, false, false},
+		{"complex key", map[any]int{key{complex(neg, 0)}: 0}, map[any]int{key{}: 0}, false, false},
+		{"negative zeros", map[float64]int{neg: 0}, map[float64]int{neg: 0}, true, false},
 		{"sentinel", io.EOF, errors.New("EOF"), false, false},
 		{"wrapped", fmt.Errorf("read: %w", io.EOF), fmt.Errorf("read: %w", errors.New("EOF")), false, false},
 		{"sharing", join(true), join(false), false, false},
@@ -38,6 +81,7 @@ func TestCompactPanicGraph(t *testing.T) {
 				if reverse {
 					a, b = b, a
 				}
+				nativePanicPair(t, a, b, tc.match, tc.unknown)
 				m := tableMachine()
 				m.Mutation.Apply = func(*tableState, Choice) { panic(a) }
 				m.Resume = func(tableState, Choice) tableState { panic(b) }

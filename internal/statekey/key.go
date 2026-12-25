@@ -35,7 +35,10 @@ func Comparable(x any) bool {
 }
 
 // Signs distinguishes otherwise equal keys by the signs of their zeroes.
-func Signs(x any) string {
+func Signs(x any) string { return SignsValue(reflect.ValueOf(x)) }
+
+// SignsValue also accepts map keys and fields that cannot be interfaced.
+func SignsValue(x reflect.Value) string {
 	var signs []byte
 	add := func(f float64) {
 		if f == 0 {
@@ -63,6 +66,6 @@ func Signs(x any) string {
 			}
 		}
 	}
-	visit(reflect.ValueOf(x))
+	visit(x)
 	return string(signs)
 }

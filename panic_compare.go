@@ -6,6 +6,8 @@ import (
 	"os"
 	"reflect"
 	"runtime"
+
+	"github.com/loov/schedtest/internal/statekey"
 )
 
 var errPanicComparison = errors.New("schedtest: cannot compare panic values")
@@ -108,7 +110,20 @@ func comparePanics(a, b any) (bool, error) {
 					unknown = true
 					continue
 				}
-				if !equal(it.Value(), y.MapIndex(key)) {
+				// MapIndex finds equal keys even if their zero signs
+				// differ. Only those keys need a scan of the other map.
+				other := key
+				if statekey.SignsValue(key) != "" {
+					keys := y.MapRange()
+					for keys.Next() {
+						if key.Equal(keys.Key()) {
+							other = keys.Key()
+							break
+						}
+					}
+				}
+				// Bind pointer keys too. They can alias the values.
+				if !equal(key, other) || !equal(it.Value(), y.MapIndex(key)) {
 					return false
 				}
 			}
@@ -122,7 +137,7 @@ func comparePanics(a, b any) (bool, error) {
 				unknown = true
 				break
 			}
-			return x.Equal(y)
+			return x.Equal(y) && statekey.SignsValue(x) == statekey.SignsValue(y)
 		}
 		return true
 	}
