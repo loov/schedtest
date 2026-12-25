@@ -1322,12 +1322,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		n, c := v.eval(i.Len), v.eval(i.Cap)
 		elem := i.Type().Underlying().(*types.Slice).Elem()
 		size := sliceStride(elem)
-		if n < 0 {
-			panic(runtimeError("runtime error: makeslice: len out of range"))
-		}
-		if n > c {
-			panic(runtimeError("runtime error: makeslice: cap out of range"))
-		}
+		checkMakeSlice(n, c)
 		if size == 0 {
 			return v.zeroSizeSlice(elem, n, c)
 		}
@@ -1348,6 +1343,11 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		_, array := i.X.Type().Underlying().(*types.Pointer)
 		lowBound, high, most := v.bound(i.Low, 0), v.bound(i.High, n), v.bound(i.Max, c)
 		if err := sliceError(lowBound, high, most, c, !array, i.Max != nil); err != nil {
+			// go/ssa lowers make([]T, n, constCap) to an allocation
+			// and a slice at the same source position.
+			if a, ok := i.X.(*ssa.Alloc); ok && i.Pos().IsValid() && a.Pos() == i.Pos() && i.High != nil {
+				checkMakeSlice(high.x, c)
+			}
 			panic(err)
 		}
 		if a == 0 {
@@ -1363,6 +1363,15 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		return v.pack(a+low*size, n-low, c-low)
 	}
 	panic(limitation(fmt.Sprintf("unsupported %T: %s", x, x)))
+}
+
+func checkMakeSlice(n, c int64) {
+	if n < 0 {
+		panic(runtimeError("runtime error: makeslice: len out of range"))
+	}
+	if n > c {
+		panic(runtimeError("runtime error: makeslice: cap out of range"))
+	}
 }
 
 // methodValueCheck reports whether i is not an assertion in the source but
