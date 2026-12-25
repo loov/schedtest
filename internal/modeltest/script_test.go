@@ -452,3 +452,28 @@ func TestScriptBuiltinEntry(t *testing.T) {
 		t.Fatal(path, err)
 	}
 }
+
+func TestScriptMethodExpression(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		go (*alarm).expire(new(alarm))
+		go new(alarm).expire()
+		f := new(alarm).expire
+		go f()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ambiguous schedtest.Script
+	ambiguous.Run("go:expire")
+	if _, err := ambiguous.Resolve(m); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"go:expire[0]", "go:expire[1]", "go:expire[2]"} {
+		var script schedtest.Script
+		script.Run(name)
+		path, err := script.Resolve(m)
+		if err != nil || len(path) != 1 || path[0].Actor != i {
+			t.Fatal(name, path, err)
+		}
+	}
+}

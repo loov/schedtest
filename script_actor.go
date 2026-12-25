@@ -70,9 +70,10 @@ func (t *thread) rootName() string {
 	if len(t.frames) == 0 || t.builtin {
 		return ""
 	}
-	// Method values run through a bound wrapper. Instantiated functions
+	// Method values and expressions have different SSA wrappers. Instantiated functions
 	// carry type arguments in their SSA name.
 	name := strings.TrimSuffix(t.frames[0].fn.Name(), "$bound")
+	name = strings.TrimSuffix(name, "$thunk")
 	base, _, _ := strings.Cut(name, "[")
 	return base
 }
