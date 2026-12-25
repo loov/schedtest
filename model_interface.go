@@ -282,8 +282,8 @@ func needsGoEquality(t types.Type) bool {
 	case *types.Interface:
 		return true
 	case *types.Struct:
-		if _, ok := specialKind(t); ok {
-			return false
+		if kind, ok := specialKind(t); ok {
+			return kind == traceBox
 		}
 		for f := range u.Fields() {
 			if needsGoEquality(f.Type()) {
@@ -322,6 +322,10 @@ func (v *Executor) equalParts(t types.Type, x, y []int64, mode comparisonMode) b
 	case *types.Interface:
 		return v.compareInterface(x[0], y[0], mode)
 	case *types.Struct:
+		// An atomic.Value stores its interface in one word.
+		if kind, ok := specialKind(t); ok && kind == traceBox {
+			return v.compareInterface(x[0], y[0], mode)
+		}
 		for i := range u.NumFields() {
 			f := u.Field(i)
 			at, n := offset(u, i), width(f.Type())

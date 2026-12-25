@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"math"
 	"sync/atomic"
 	"testing"
 	"unsafe"
@@ -160,4 +161,32 @@ func TestNilValueArgumentOrder(t *testing.T) {
 			panicProgram(a, nilText, func() { v.Store(1) })
 		})
 	}, schedtest.Options{})
+}
+
+func TestAtomicValueEquality(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("compare", func(a *schedtest.Actor) {
+			type box struct {
+				N int
+				A [1]atomic.Value
+			}
+			var x, y box
+			x.A[0].Store(math.Copysign(0, -1))
+			y.A[0].Store(0.0)
+			if x != y || x.A[0] != y.A[0] {
+				panic("signed zero")
+			}
+			x.A[0].Store(math.NaN())
+			if x == x || x.A[0] == x.A[0] {
+				panic("equal NaNs")
+			}
+			var z box
+			z.A[0].Store([]int{1})
+			const want = "runtime runtime error: comparing uncomparable type []int"
+			panicProgram(a, want, func() { _ = z.A[0] == z.A[0] })
+			panicProgram(a, want, func() { _ = z == z })
+		})
+	}
+	schedtest.Both(t, setup)
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, setup, schedtest.Options{})
 }
