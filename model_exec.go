@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"unicode/utf8"
 
 	"golang.org/x/tools/go/ssa"
@@ -1080,6 +1081,14 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 		return v.text[v.assertionText(w)], true
 	case panicNilPointer(t):
 		return new(runtime.PanicNilError).Error(), true
+	case isSpecial(t, libModelPath, "RuntimeError") || isSpecial(t, libModelPath, "PlainError"):
+		return v.text[w], true
+	case isSpecial(t, "syscall", "Errno"):
+		return syscall.Errno(w).Error(), true
+	case types.Implements(t, stringError.(*types.Interface)):
+		// Like assertionMessage, never print the underlying payload
+		// of a custom error in place of its Error method.
+		return "(" + t.String() + ")", true
 	case floating(t):
 		return fmt.Sprint(v.formatArg(t, w)), true
 	case isText(t):

@@ -408,3 +408,32 @@ func TestSentinelPanicText(t *testing.T) {
 		}
 	}
 }
+
+func TestScalarErrorPanicText(t *testing.T) {
+	type count int
+	for i, want := range []string{"modeltest.privateMessage)", "modeltest.privateMessage)", "modeltest.numericError)", "panic: 3"} {
+		m, err := schedtest.CompileCase(i, func(s *schedtest.Scenario, i int) {
+			s.Go("panic", func(*schedtest.Actor) {
+				switch i {
+				case 0:
+					panic(privateMessage("payload"))
+				case 1:
+					var e error = privateMessage("payload")
+					panic(e)
+				case 2:
+					defer func() { panic(recover()) }()
+					panic(numericError(42))
+				default:
+					panic(count(3))
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if v, ok := errors.AsType[schedtest.Fault](err); !ok || !strings.HasSuffix(v.Error(), want) {
+			t.Errorf("case %d: want %q, got %v", i, want, err)
+		}
+	}
+}
