@@ -273,3 +273,31 @@ func TestMapStoragePaths(t *testing.T) {
 		}
 	}
 }
+
+// Resolve the callable before looking up its result. Reading or replacing
+// the returned header is safe. Writing through it can reach the field.
+func TestIndirectResults(t *testing.T) {
+	const getter = "g:=func()[]int{return x.a};"
+	const factory = "factory:=func()func()[]int{return g};"
+	for _, tt := range []struct{ name, pre, init, fun string }{
+		{"slice", "", "fs:=[]func()[]int{g};", "fs[0]"},
+		{"map", "", "fs:=make(map[int]func()[]int);fs[0]=g;", "fs[0]"},
+		{"pointer", "", "p:=&g;", "(*p)"},
+		{"receive", "", "ch:=make(chan func()[]int,1);ch<-g;", "(<-ch)"},
+		{"assertion", "", "var a any=g;", "a.(func()[]int)"},
+		{"conversion", "type fn func()[]int\n", "", "fn(g)"},
+		{"factory", "", factory, "factory()"},
+		{"alias", "", factory + "f:=factory();", "f"},
+		{"tuple", "", "_,f:=func()(int,func()[]int){return 0,g}();", "f"},
+		{"generic", "func id[T any](t T) T{return t}\n", "", "id(g)"},
+		{"loop", "", "var f func()[]int;for _,f=range []func()[]int{g}{};", "f"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := tt.pre + guardedSlice + getter + tt.init + tt.fun + "()"
+			checkGuard(t, src+"[0]++;x.mu.Unlock()", true)
+			checkGuard(t, src+";x.mu.Unlock()", false)
+		})
+	}
+	const two = "pair:=func()(func()[]int,func()[]int){return func()[]int{return []int{1}},g};f,_:=pair();"
+	checkGuard(t, guardedSlice+getter+two+"f()[0]++;x.mu.Unlock()", false)
+}

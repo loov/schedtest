@@ -251,48 +251,18 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 // Assigning through a pointer to a function variable changes only that
 // variable, whereas calling the variable follows its current values.
 func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
-	// Guard the active path only. Another path through the same variable
-	// or call may select a different element, in particular a map key.
-	seen := map[token.Pos]bool{}
+	c.sourceValues(single(x), calls, map[binding]bool{}, visit)
+}
+
+// Each call starts a separate search for its targets. A function can
+// itself come from an indexed element, a channel or another call. Keep
+// the enclosing selection path for the result, not for the function.
+func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int)) {
 	var walk func(binding)
-	var returns func(ast.Expr, int)
-	type result struct {
-		v     token.Pos
-		index int
-	}
-	visited := map[result]bool{}
-	// Map keys are a separate source at each level of nested indexing.
 	var keys []bool
-	returns = func(fun ast.Expr, index int) {
-		switch e := ast.Unparen(fun).(type) {
-		case *ast.FuncLit:
-			c.resultValues(e.Type, e.Body, index, walk)
-		case *ast.IndexExpr:
-			returns(e.X, index)
-		case *ast.IndexListExpr:
-			returns(e.X, index)
-		case *ast.Ident, *ast.SelectorExpr:
-			v := c.variable(fun)
-			if visited[result{v, index}] {
-				return
-			}
-			visited[result{v, index}] = true
-			defer delete(visited, result{v, index})
-			if s := c.interfaceMethod(fun); s != nil {
-				c.implementations(s.Obj().(*types.Func), func(fn *ast.FuncDecl, _ *types.Signature) {
-					if fn.Body != nil {
-						c.resultValues(fn.Type, fn.Body, index, walk)
-					}
-				})
-			}
-			if fn := c.decls[v]; fn != nil && fn.Body != nil {
-				c.resultValues(fn.Type, fn.Body, index, walk)
-			}
-			for _, value := range c.values[v] {
-				returns(value.x, index)
-			}
-		}
-	}
+	// Guard the active path only. Another path through the same variable
+	// may select a different element, in particular a map key.
+	seen := map[token.Pos]bool{}
 	// Replacing an element does not write through its value. Follow
 	// that value only when a later index selects it.
 	element := func(value binding, depth int, key bool) {
@@ -366,7 +336,26 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 				}
 				elements(c.sliceValues(e))
 			default:
-				returns(e.Fun, b.index)
+				if active[b] {
+					return
+				}
+				active[b] = true
+				c.sourceValues(single(e.Fun), true, active, func(fun ast.Expr, _ int) {
+					if lit, ok := fun.(*ast.FuncLit); ok {
+						if lit.Type != nil { // the synthetic yield has no result storage
+							c.resultValues(lit.Type, lit.Body, b.index, walk)
+						}
+					} else if s := c.interfaceMethod(fun); s != nil {
+						c.implementations(s.Obj().(*types.Func), func(fn *ast.FuncDecl, _ *types.Signature) {
+							if fn.Body != nil {
+								c.resultValues(fn.Type, fn.Body, b.index, walk)
+							}
+						})
+					} else if fn := c.decls[c.variable(fun)]; fn != nil && fn.Body != nil {
+						c.resultValues(fn.Type, fn.Body, b.index, walk)
+					}
+				})
+				delete(active, b)
 			}
 		case *ast.Ident, *ast.SelectorExpr:
 			v := c.variable(x)
@@ -401,7 +390,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 			}
 		}
 	}
-	walk(single(x))
+	walk(root)
 }
 
 // An array copy still shares the storage of its reference elements.
