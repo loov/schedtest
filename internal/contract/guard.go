@@ -249,10 +249,19 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 	// container back to the field that supplied the storage.
 	aliases := func(container ast.Expr, path []*types.Var) {
 		c.sources(container, false, func(source ast.Expr, indexes int) {
-			guardedPaths(c.info, source, 0, nil, func(base []*types.Var) {
+			skip := 0
+			t := c.info.TypeOf(source)
+			if sel, ok := ast.Unparen(source).(*ast.SelectorExpr); ok {
+				if s := c.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal {
+					// The method's receiver aliases the last embedded field.
+					skip = 1
+					t = s.Obj().(*types.Func).Signature().Recv().Type()
+				}
+			}
+			guardedPaths(c.info, source, skip, nil, func(base []*types.Var) {
 				fields := append(base, path...)
 				guarded.add(fields)
-				if t := c.info.TypeOf(source); t != nil && sharesElement(t, indexes, false) {
+				if t != nil && sharesElement(t, indexes, false) {
 					shared.add(fields)
 				}
 			})

@@ -175,6 +175,13 @@ func (c *Rewriter) bindArgs(target ast.Expr, exprs []ast.Expr) bool {
 		})
 		return changed
 	}
+	if sel, ok := ast.Unparen(target).(*ast.SelectorExpr); ok {
+		if s := c.info.Selections[sel]; s != nil && s.Kind() == types.MethodExpr && len(s.Index()) > 1 {
+			sig := s.Obj().(*types.Func).Origin().Signature()
+			changed := c.bindParam(sig.Recv(), single(sel))
+			return c.bindParams(sig, args[1:]) || changed
+		}
+	}
 	sig, _ := c.info.TypeOf(target).(*types.Signature)
 	return c.bindParams(sig, args)
 }
@@ -540,7 +547,12 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 						f.bindParam(sig.Recv(), single(n.X))
 					})
 				} else {
-					f.bindParam(method.Origin().Signature().Recv(), single(n.X))
+					receiver := n.X
+					if len(s.Index()) > 1 {
+						// Only the selector retains the embedded receiver path.
+						receiver = n
+					}
+					f.bindParam(method.Origin().Signature().Recv(), single(receiver))
 				}
 			}
 		case *ast.CallExpr:

@@ -349,3 +349,15 @@ func TestUnlockPaths(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) { checkGuard(t, tt.pre+use+tt.code, tt.want) })
 	}
 }
+
+func TestPromotedStorage(t *testing.T) {
+	for _, row := range []string{"[]int", "map[int]int"} {
+		const test = "type mid struct{row};type box struct{mu sync.Mutex;mid}\n//schedtest:ensures x.row[0]==1\nfunc(x *box) f(){x.mu.Lock();"
+		for _, use := range []string{"x.inc()", "x.row.inc()", "f:=x.inc;f()", "(*box).inc(x)", "f:=box.inc;f(*x)", "func(){x.inc()}()"} {
+			src := "type row " + row + ";func(r row) inc(){"
+			end := "}\n" + test + use + ";x.mu.Unlock()"
+			checkGuard(t, src+"r[0]++"+end, true)
+			checkGuard(t, src+"_=r[0]"+end, false)
+		}
+	}
+}
