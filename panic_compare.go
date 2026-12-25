@@ -110,8 +110,15 @@ func comparePanics(a, b any) (bool, error) {
 			if _, seen := right[r]; seen {
 				return false
 			}
-			if x.Kind() == reflect.Pointer && l != r && (sentinelPointer(l) || sentinelPointer(r)) {
-				return false
+			if x.Kind() == reflect.Pointer && l != r {
+				if sentinelPointer(l) || sentinelPointer(r) {
+					return false
+				}
+				// Either errors.New value might be a package sentinel.
+				// A different message or graph still proves a mismatch.
+				if l.typ == plainErrorType {
+					unknown = true
+				}
 			}
 			left[l], right[r] = r, l
 		}

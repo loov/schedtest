@@ -88,20 +88,24 @@ func TestNativeLinearProgress(t *testing.T) {
 
 func TestNativeSpecPanicGraph(t *testing.T) {
 	f := func() {}
+	// The model and its full-copy replay must agree on leaf identities
+	// before the native run can test the different graph.
+	freshEOF := errors.New("EOF")
+	left, right := errors.New("x"), errors.New("x")
 	for i, fail := range []func(int){
 		func(x int) {
 			if x == 1 {
 				panic(io.EOF)
 			}
-			panic(errors.New("EOF"))
+			panic(freshEOF)
 		},
 		func(x int) {
-			e := errors.New("x")
 			if x == 1 {
-				panic(errors.Join(e, e))
+				panic(errors.Join(left, left))
 			}
-			panic(errors.Join(e, errors.New("x")))
+			panic(errors.Join(left, right))
 		},
+		func(int) { panic(errors.New("fresh")) },
 		func(int) { panic(f) },
 		func(int) { panic(math.NaN()) },
 		func(int) { panic([]func(){f}) },

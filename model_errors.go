@@ -299,6 +299,8 @@ var hostSentinels = map[string]error{
 	"errors.ErrUnsupported": errors.ErrUnsupported,
 	"os.ErrInvalid":         fs.ErrInvalid,
 	"os.ErrClosed":          fs.ErrClosed,
+	"io/fs.SkipDir":         fs.SkipDir,
+	"io/fs.SkipAll":         fs.SkipAll,
 	"io/fs.ErrInvalid":      fs.ErrInvalid,
 	"io/fs.ErrClosed":       fs.ErrClosed,
 	"os.ErrPermission":      fs.ErrPermission,

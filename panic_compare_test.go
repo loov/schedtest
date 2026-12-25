@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"testing"
 )
@@ -38,6 +39,8 @@ func nativePanicPair(t *testing.T, a, b any, match, unknown bool) {
 		t.Errorf("native replay match %t, want %t, error %v", r.Reproduced, match, err)
 	}
 }
+
+var privatePanic = errors.New("private")
 
 func TestCompactPanicGraph(t *testing.T) {
 	k, v := 42, 42
@@ -79,11 +82,19 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"zero key", map[float64]int{neg: 0}, map[float64]int{0: 0}, false, false},
 		{"complex key", map[any]int{key{complex(neg, 0)}: 0}, map[any]int{key{}: 0}, false, false},
 		{"negative zeros", map[float64]int{neg: 0}, map[float64]int{neg: 0}, true, false},
+		{"private sentinel", privatePanic, errors.New("private"), false, true},
+		{"private match", privatePanic, privatePanic, true, false},
+		{"private wrapper", fmt.Errorf("read: %w", privatePanic), fmt.Errorf("read: %w", errors.New("private")), false, true},
+		{"different leaf", privatePanic, errors.New("another"), false, false},
+		{"directory", fs.SkipDir, errors.New(fs.SkipDir.Error()), false, false},
+		{"walk", fs.SkipAll, errors.New(fs.SkipAll.Error()), false, false},
 		{"sentinel", io.EOF, errors.New("EOF"), false, false},
 		{"wrapped", fmt.Errorf("read: %w", io.EOF), fmt.Errorf("read: %w", errors.New("EOF")), false, false},
 		{"sharing", join(true), join(false), false, false},
-		{"shared", join(true), join(true), true, false},
-		{"separate", join(false), join(false), true, false},
+		{"unknown shared", join(true), join(true), false, true},
+		{"unknown separate", join(false), join(false), false, true},
+		{"shared", errors.Join(privatePanic, privatePanic), errors.Join(privatePanic, privatePanic), true, false},
+		{"separate", errors.Join(privatePanic, io.EOF), errors.Join(privatePanic, io.EOF), true, false},
 		{"slice", []func(){f}, []func(){f}, false, true},
 		{"nan", []float64{math.NaN()}, []float64{math.NaN()}, false, true},
 		{"map", map[string]func(){"f": f}, map[string]func(){"f": f}, false, true},

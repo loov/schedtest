@@ -341,6 +341,13 @@ a step. Replay refuses to run past such a stop. When comparing a
 recovered type assertion or map-key panic, replay also refuses a type
 whose Go identity it cannot establish, such as a local named type.
 
+A panic in a sequential specification is compared by value, as for
+a compact plan. If two `errors.New` values differ in identity but
+have the same text, either could be a private package sentinel.
+Unless another difference settles the comparison, replay reports
+that it cannot compare the values. Reusing the same sentinel in
+both runs preserves its identity.
+
 Use `Actor.Fatal` or `Actor.Fatalf` for assertions in scenarios you
 plan to replay. Replay rejects a closure that captures a `*testing.T`
 because Go would report assertions directly to that test.
