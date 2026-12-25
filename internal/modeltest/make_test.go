@@ -71,3 +71,26 @@ func TestUnsafeSliceOverflow(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+// Keep the allocation on the heap so the compiler calls runtime.makeslice.
+//
+//go:noinline
+func heapBytes(n, c int) []byte { return make([]byte, n, c) }
+
+func TestMakeRuntimeLimit(t *testing.T) {
+	if unsafe.Sizeof(int(0)) < 8 {
+		t.Skip("MaxInt bytes fit in a 32-bit allocation size")
+	}
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("make", func(a *schedtest.Actor) {
+			n := math.MaxInt - a.Choose("delta", 1)
+			c := 1024 + a.Choose("cap", 1)
+			const badLen = "runtime runtime error: makeslice: len out of range"
+			const badCap = "runtime runtime error: makeslice: cap out of range"
+			panicProgram(a, badLen, func() { _ = heapBytes(n, c) })
+			panicProgram(a, badLen, func() { _ = make([]byte, n) })
+			panicProgram(a, badCap, func() { _ = heapBytes(0, n) })
+			panicProgram(a, "runtime makechan: size out of range", func() { _ = make(chan byte, n) })
+		})
+	})
+}

@@ -3,6 +3,7 @@ package schedtest
 import (
 	"go/token"
 	"go/types"
+	"math/bits"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -15,7 +16,10 @@ import (
 // merging unless the state key normalized them.
 func (v *Executor) channel(capacity int64, elem types.Type) int64 {
 	if capacity < 0 || capacity > maxWords-3 {
-		if allocationOverflow(capacity, gcSizes.Sizeof(elem)) {
+		// runtime.makechan reserves the aligned hchan header even
+		// when the buffer's byte count alone would fit.
+		const header = (13*(bits.UintSize/8) + 8 + 7) &^ 7
+		if makeOverflow(capacity, gcSizes.Sizeof(elem), header) {
 			panic(plainPanic("makechan: size out of range"))
 		}
 		panic(limitation("channel capacity exceeds model allocation limit"))

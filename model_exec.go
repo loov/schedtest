@@ -1467,12 +1467,35 @@ func allocationOverflow(n, size int64) bool {
 	return n < 0 || n > math.MaxInt || hi != 0
 }
 
+// Match runtime.maxAlloc (internal/runtime/sys.MaxAlloc in Go 1.28).
+// This is an allocation limit, not a bound on unsafe.Slice views.
+var maxAllocationBytes = func() int64 {
+	switch {
+	case runtime.GOARCH == "mips" || runtime.GOARCH == "mipsle":
+		return 1<<31 - 1
+	case bits.UintSize == 32:
+		return 1<<32 - 1
+	case runtime.GOARCH == "wasm":
+		return 1 << 32
+	case runtime.GOOS == "ios" && runtime.GOARCH == "arm64":
+		return 1 << 40
+	case runtime.GOOS == "openbsd" && runtime.GOARCH == "arm64" && slices.Contains(gobuild.Default.ReleaseTags, "go1.28"):
+		return 1 << 39
+	default:
+		return 1 << 48
+	}
+}()
+
+func makeOverflow(n, size, header int64) bool {
+	return n < 0 || n > math.MaxInt || size > 0 && n > (maxAllocationBytes-header)/size
+}
+
 func checkMakeSlice(n, c int64, elem types.Type) {
 	size := gcSizes.Sizeof(elem)
-	if allocationOverflow(n, size) {
+	if makeOverflow(n, size, 0) {
 		panic(runtimeError("runtime error: makeslice: len out of range"))
 	}
-	if n > c || allocationOverflow(c, size) {
+	if n > c || makeOverflow(c, size, 0) {
 		panic(runtimeError("runtime error: makeslice: cap out of range"))
 	}
 }
