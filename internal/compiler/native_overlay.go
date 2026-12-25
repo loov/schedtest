@@ -47,7 +47,7 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 					return true
 				}
 				if a := s.actorParam(n); a != nil {
-					walk(n, n, a, false)
+					walk(n, n, a, nested)
 					return false
 				}
 				if actor != nil {
@@ -76,6 +76,11 @@ func (reach *nativeReach) nativeCalls(file *ast.File, data []byte) []byte {
 					s.fail(n, "native calls in go statements run on another goroutine; call the method from an actor")
 				}
 			case *ast.CallExpr:
+				// A nested literal can run on a different goroutine. Calling
+				// an actor there would still use the original actor's gate.
+				if nested && s.actorFunc(n.Fun) {
+					s.fail(n, "actor calls in nested function literals are unsupported")
+				}
 				if actor == nil {
 					// A registered function value can come from an unmarked
 					// sibling file. Its literal gets no wrappers there.
