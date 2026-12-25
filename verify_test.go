@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 // TestVerifyReductions catches a missing dependency between actors that
@@ -633,4 +635,57 @@ func TestVerifyFailurePath(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A probe can call Resume three times per variant without adding to
+// Stats.Steps. Stop at each of those boundaries under either reduction.
+func TestProbeLimits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const variants = 8
+		const steps = variants + 2 // first actor and its child, then its sibling
+		calls := 0
+		m := Machine[int]{
+			Actors: 2,
+			Offer: func(s, id int) (string, int) {
+				if s&(1<<id) != 0 {
+					return "", 0
+				}
+				if id == 0 {
+					return "wide", variants
+				}
+				return "one", 1
+			},
+			Resume: func(s int, c Choice) int {
+				calls++
+				time.Sleep(time.Millisecond)
+				return s | (1 << c.Actor)
+			},
+			Access:       func(int, int) Access { return Access{Probe: true} },
+			StorageBytes: func() int64 { return int64(calls) },
+		}
+		for _, mode := range []Reduction{ReductionDynamicOrder, ReductionPartialOrder} {
+			for _, limit := range []int{steps + 1, steps + 2, steps + 3} {
+				for _, storage := range []bool{false, true} {
+					calls = 0
+					o := Options{Reduction: mode}
+					var want error
+					if storage {
+						o.MaxBytes = int64(limit - 1)
+						want = ErrStorageLimit
+					} else {
+						o.TimeLimit = time.Duration(limit) * time.Millisecond
+					}
+					st, err := m.Explore(o)
+					if !errors.Is(err, want) || st.Complete || st.Steps != steps || calls != limit {
+						t.Errorf("%v storage %t limit %d: %+v, %v, %d calls", mode, storage, limit, st, err, calls)
+					}
+				}
+			}
+			calls = 0
+			st, err := m.Explore(Options{Reduction: mode, MaxBytes: 100, TimeLimit: time.Second})
+			if err != nil || !st.Complete || st.Steps != steps || calls != steps+3*variants {
+				t.Errorf("%v: %+v, %v, %d calls", mode, st, err, calls)
+			}
+		}
+	})
 }

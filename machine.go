@@ -716,7 +716,7 @@ func (x *traversal[S]) walk() (err error) {
 // exhausted reports whether the search has spent its path or time budget.
 func (x *traversal[S]) exhausted() bool {
 	return x.opts.MaxRuns > 0 && x.stats.Runs >= x.opts.MaxRuns ||
-		!x.deadline.IsZero() && !time.Now().Before(x.deadline)
+		past(x.deadline)
 }
 
 // beginStep records the next choice unless a budget stops the search.
@@ -853,7 +853,11 @@ func (x *traversal[S]) visit(state S, sleep, done uint64) (bool, error) {
 				child, probe = x.stepSleep(depth, c.Actor, earlier, a, x.step.moved)
 			}
 			if probe != 0 {
-				child |= x.machine.dynamicSleep(state, next, c, probe)
+				kept, ok := x.dynamicSleep(state, next, c, probe)
+				if !ok {
+					return false, nil
+				}
+				child |= kept
 			}
 			key := next
 			if x.opts.Symmetry && x.machine.seenOnResume == nil {
