@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"go/ast"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -834,6 +835,9 @@ func (v *Executor) stepSSA(f *frame) bool {
 		}
 		v.pop(x)
 	case *ssa.Panic:
+		if !i.Pos().IsValid() {
+			v.checkRangePanic(i)
+		}
 		if _, boxed := i.X.(*ssa.MakeInterface); !boxed && v.eval(i.X) == 0 {
 			msg := new(runtime.PanicNilError).Error()
 			if !v.recovers {
@@ -1015,6 +1019,74 @@ func (v *Executor) escapedPanic(f *frame) {
 	if delayedError(f.panicValue) {
 		v.failure += v.errorLabel(f.panicValue)
 	}
+}
+
+// rangeCaller returns the frame running the iterator that received this
+// yield closure, or -1 if the loop has already exited.
+func (v *Executor) rangeCaller(yield int) int {
+	frames := v.t.frames
+	fn := frames[yield].fn
+	for i := yield - 1; i >= 0; i-- {
+		f := &frames[i]
+		if f.fn != fn.Parent() {
+			continue
+		}
+		call, ok := f.code[f.pc].(*ssa.Call)
+		if !ok || len(call.Call.Args) != 1 {
+			continue
+		}
+		if closure, ok := call.Call.Args[0].(*ssa.MakeClosure); ok && closure.Fn == fn {
+			// The first capture is go/ssa's jump variable. Its address
+			// distinguishes different executions of the same loop.
+			if v.values[f.regs[f.slots[closure]]][1] == frames[yield].regs[0] {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// go/ssa uses positionless string panics for both checks on the
+// range-over-func jump variable. Go raises runtime errors instead.
+func (v *Executor) checkRangePanic(i *ssa.Panic) {
+	b := i.Block()
+	if len(b.Preds) != 1 {
+		return
+	}
+	pred := b.Preds[0]
+	test, ok := pred.Instrs[len(pred.Instrs)-1].(*ssa.If)
+	if !ok {
+		return
+	}
+	cond, ok := test.Cond.(*ssa.BinOp)
+	if !ok || cond.Op != token.EQL {
+		return
+	}
+	jump, load := cond.X.(*ssa.UnOp)
+	state, fixed := cond.Y.(*ssa.Const)
+	if !load || jump.Op != token.MUL || !fixed || !hasInfo(state.Type(), types.IsInteger) {
+		return
+	}
+	const prefix = "runtime error: range function "
+	if pred.Succs[0] == b && state.Int64() == -1 { // busy on iterator return
+		panic(runtimeError(prefix + "recovered a loop body panic and did not resume panicking"))
+	}
+	if _, body := i.Parent().Syntax().(*ast.RangeStmt); !body || pred.Succs[1] != b || state.Int64() != 0 {
+		return
+	}
+	// The runtime marks the callback busy even when the entry check
+	// fails, so the iterator cannot silently swallow this panic.
+	v.Store(v.eval(jump.X), -1)
+	switch v.eval(jump) {
+	case -1:
+		panic(runtimeError(prefix + "continued iteration after loop body panic"))
+	case -2:
+		panic(runtimeError(prefix + "continued iteration after whole loop exit"))
+	}
+	if v.rangeCaller(len(v.t.frames)-1) < 0 {
+		panic(runtimeError(prefix + "continued iteration after whole loop exit"))
+	}
+	panic(runtimeError(prefix + "continued iteration after function for loop body returned false"))
 }
 
 // recover stops the panic of the frame that called the running deferred
