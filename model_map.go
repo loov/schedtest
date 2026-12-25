@@ -83,26 +83,45 @@ func validMapKey(t types.Type) bool {
 	return addressKey(t) || dynamicKey(t) || scalarKinds(t) != nil
 }
 
-// scalarKinds describes the words of a sortable key.
-func scalarKinds(t types.Type) []types.BasicInfo {
+type keyKind uint8
+
+const (
+	keyInt keyKind = iota
+	keyUnsigned
+	keyString
+	keyTime
+	keyIdentity // equality is stable but the word has no stable order
+)
+
+// scalarKinds describes each word of a key with no movable addresses.
+func scalarKinds(t types.Type) []keyKind {
 	// Even a struct with only integer fields can hold a movable model
 	// address, as a copied trace.Task does.
 	if kind, ok := specialKind(t); ok {
 		if kind != traceScalar {
 			return nil
 		}
-		// width stores a special scalar in one word, regardless of
-		// how many fields the Go implementation uses.
-		return []types.BasicInfo{types.IsInteger}
+		// Some one-word values are IDs assigned on first use.
+		switch {
+		case isSpecial(t, "time", "Time"):
+			return []keyKind{keyTime}
+		case isSpecial(t, "runtime", "TypeAssertionError"):
+			return []keyKind{keyIdentity}
+		}
+		return []keyKind{keyInt}
 	}
 	switch u := t.Underlying().(type) {
 	case *types.Basic:
-		if u.Info()&(types.IsBoolean|types.IsInteger|types.IsString) == 0 {
-			return nil
+		switch {
+		case u.Info()&types.IsString != 0:
+			return []keyKind{keyString}
+		case u.Info()&types.IsUnsigned != 0:
+			return []keyKind{keyUnsigned}
+		case u.Info()&(types.IsBoolean|types.IsInteger) != 0:
+			return []keyKind{keyInt}
 		}
-		return []types.BasicInfo{u.Info()}
 	case *types.Struct:
-		var kinds []types.BasicInfo
+		var kinds []keyKind
 		for field := range u.Fields() {
 			k := scalarKinds(field.Type())
 			if k == nil || len(k) > maxWords-len(kinds) {
@@ -112,7 +131,7 @@ func scalarKinds(t types.Type) []types.BasicInfo {
 		}
 		if len(kinds) == 0 {
 			// An empty struct still takes one word, as in width.
-			return []types.BasicInfo{types.IsInteger}
+			return []keyKind{keyInt}
 		}
 		return kinds
 	case *types.Array:
@@ -121,9 +140,9 @@ func scalarKinds(t types.Type) []types.BasicInfo {
 			return nil
 		}
 		if u.Len() == 0 {
-			return []types.BasicInfo{types.IsInteger}
+			return []keyKind{keyInt}
 		}
-		kinds := make([]types.BasicInfo, 0, int(u.Len())*len(elem))
+		kinds := make([]keyKind, 0, int(u.Len())*len(elem))
 		for range u.Len() {
 			kinds = append(kinds, elem...)
 		}
@@ -132,9 +151,26 @@ func scalarKinds(t types.Type) []types.BasicInfo {
 	return nil
 }
 
+// keyLayout returns nil for keys that keep insertion order. An
+// unordered field makes the whole key unordered, including arrays.
+func (p *program) keyLayout(t types.Type) []keyKind {
+	if kinds, ok := p.keyLayouts[t]; ok {
+		return kinds
+	}
+	if p.keyLayouts == nil {
+		p.keyLayouts = map[types.Type][]keyKind{}
+	}
+	kinds := scalarKinds(t)
+	if slices.Contains(kinds, keyIdentity) {
+		kinds = nil
+	}
+	p.keyLayouts[t] = kinds
+	return kinds
+}
+
 // compareKey orders two map keys word by word. A multiword key is a packed
 // aggregate, where zero stands for all zero words.
-func (v *Executor) compareKey(kinds []types.BasicInfo, x, y int64) int {
+func (v *Executor) compareKey(kinds []keyKind, x, y int64) int {
 	if len(kinds) == 1 {
 		return v.compareWord(kinds[0], x, y)
 	}
@@ -163,12 +199,14 @@ func (v *Executor) compareKey(kinds []types.BasicInfo, x, y int64) int {
 	return 0
 }
 
-// compareWord orders a boolean, integer or string word.
-func (v *Executor) compareWord(kind types.BasicInfo, x, y int64) int {
-	switch {
-	case kind&types.IsString != 0:
+// compareWord orders a scalar word by its value.
+func (v *Executor) compareWord(kind keyKind, x, y int64) int {
+	switch kind {
+	case keyTime:
+		return cmp.Compare(v.subTime(x, y), 0)
+	case keyString:
 		return strings.Compare(v.text[x], v.text[y])
-	case kind&types.IsUnsigned != 0:
+	case keyUnsigned:
 		return cmp.Compare(uint64(x), uint64(y))
 	}
 	return cmp.Compare(x, y)
@@ -180,8 +218,6 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 	if len(data) == 0 {
 		return 0, false
 	}
-	// Collection and symmetry can reorder addresses. Keep these maps in
-	// insertion order so every runner sees the same first key.
 	if dynamicKey(typ) {
 		for i := 0; i < len(data); i += 2 {
 			if v.sameKey(typ, data[i], key) {
@@ -190,21 +226,14 @@ func (v *Executor) find(data []int64, key int64, typ types.Type) (int, bool) {
 		}
 		return len(data), false
 	}
-	if addressKey(typ) {
+	kinds := v.keyLayout(typ)
+	if kinds == nil {
 		for i := 0; i < len(data); i += 2 {
 			if data[i] == key {
 				return i, true
 			}
 		}
 		return len(data), false
-	}
-	kinds := v.keyLayouts[typ]
-	if kinds == nil {
-		if v.keyLayouts == nil {
-			v.keyLayouts = map[types.Type][]types.BasicInfo{}
-		}
-		kinds = scalarKinds(typ)
-		v.keyLayouts[typ] = kinds
 	}
 	compare := func(x int64) int { return v.compareKey(kinds, x, key) }
 	i := sort.Search(len(data)/2, func(i int) bool { return compare(data[2*i]) >= 0 })
@@ -254,8 +283,8 @@ func (v *Executor) update(m, key, val ssa.Value) {
 	if val == nil && !found {
 		return
 	}
-	if !found && addressKey(key.Type()) {
-		// Inserting distinct address keys in a different order affects range.
+	if !found && !dynamic && v.keyLayout(key.Type()) == nil {
+		// Inserting distinct unordered keys in a different order affects range.
 		mask = mapAll(addr)
 	}
 	// Small edits fit on the stack. For larger maps, interning after

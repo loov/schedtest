@@ -318,7 +318,9 @@ execute.
   Map keys can be numbers, strings, booleans, pointers, channels,
   interfaces, or structs and arrays of integers, strings and booleans.
   Range visits sortable keys in sorted order, field by field for structs.
-  Pointer, channel, interface, float and complex keys keep insertion order.
+  `time.Time` keys sort by instant. Pointer, channel, interface, float and
+  complex keys keep insertion order, as do keys containing a
+  `runtime.TypeAssertionError`.
   A range saves the keys at entry and reads each current value when it
   reaches that key. It skips missing keys and keys absent at entry. If a
   saved key is deleted and reinserted before its turn, the range sees its

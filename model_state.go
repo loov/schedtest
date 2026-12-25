@@ -72,7 +72,7 @@ type program struct {
 	receivers     map[*ssa.Global]int64
 	receiverWords map[int64]bool // addresses in receivers
 	globalValues  map[*ssa.Global]int64
-	keyLayouts    map[types.Type][]types.BasicInfo // keyKinds by map key type
+	keyLayouts    map[types.Type][]keyKind
 	sentinels     map[*ssa.Global]int64
 	sentinelText  map[int64]string // errorText results by sentinel ID
 	implements    map[implementsKey]bool
