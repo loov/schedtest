@@ -41,7 +41,7 @@ func (v *Executor) isErrno(x int64) bool {
 // errorText renders a built-in error for fmt. As with a custom Error
 // method, a panic that fmt would catch is a model limitation.
 func (v *Executor) errorText(x int64) string {
-	text, ok := v.readErrorText(x)
+	text, ok := v.readErrorText(x, v.leafText)
 	if !ok {
 		panic(limitation(formatPanic))
 	}
@@ -52,12 +52,12 @@ func (v *Executor) errorText(x int64) string {
 // Read joined errors when asked, since Unwrap can change
 // their children. Write all leaves to one buffer to avoid copying the
 // entire message at every level of a deep join.
-func (v *Executor) readErrorText(x int64) (string, bool) {
+func (v *Executor) readErrorText(x int64, leaf func(int64) string) (string, bool) {
 	if v.joinSize(x) == 0 {
-		return v.leafText(x), true
+		return leaf(x), true
 	}
 	var b strings.Builder
-	if !v.writeError(&b, x, make(map[int64]bool)) {
+	if !v.writeError(&b, x, make(map[int64]bool), leaf) {
 		return "", false
 	}
 	return b.String(), true
@@ -85,10 +85,10 @@ func (v *Executor) errorChild(addr int64, joined bool) int64 {
 	return v.Load(addr)
 }
 
-func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool) bool {
+func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool, leaf func(int64) string) bool {
 	n := v.joinSize(x)
 	if n == 0 {
-		text := v.leafText(x)
+		text := leaf(x)
 		checkText("errors.Join", int64(b.Len())+int64(len(text)))
 		b.WriteString(text)
 		return true
@@ -103,7 +103,7 @@ func (v *Executor) writeError(b *strings.Builder, x int64, active map[int64]bool
 			b.WriteByte('\n')
 		}
 		child := v.errorChild(errorTag-x+2+i, true)
-		if child == 0 || !v.writeError(b, child, active) {
+		if child == 0 || !v.writeError(b, child, active, leaf) {
 			return false
 		}
 	}
@@ -146,6 +146,13 @@ func (v *Executor) leafText(x int64) string {
 // errorLabel is errorText for failure messages. A configured sentinel
 // whose text the model cannot compute prints as its configured name.
 func (v *Executor) errorLabel(x int64) string {
+	if text, ok := v.readErrorText(x, v.leafLabel); ok {
+		return text
+	}
+	return v.dynamicTypeName(x)
+}
+
+func (v *Executor) leafLabel(x int64) string {
 	if _, ok := v.sentinelText[x]; !ok && kindOf(x) == wordSentinel {
 		for g, id := range v.sentinels {
 			if id != x {
@@ -156,7 +163,7 @@ func (v *Executor) errorLabel(x int64) string {
 			}
 		}
 	}
-	return v.errorText(x)
+	return v.leafText(x)
 }
 
 // sentinelText finds the errors.New text stored in g by its package init.
@@ -185,7 +192,7 @@ func sentinelText(g *ssa.Global) (string, bool) {
 func (v *Executor) errorMethod(x int64, name string) int64 {
 	switch {
 	case name == "Error":
-		text, ok := v.readErrorText(x)
+		text, ok := v.readErrorText(x, v.leafText)
 		if !ok {
 			if formatsErrors(v.t.top().fn) {
 				panic(limitation(formatPanic))

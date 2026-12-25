@@ -381,3 +381,30 @@ func TestScalarErrorFailureText(t *testing.T) {
 		}
 	}
 }
+
+func TestSentinelPanicText(t *testing.T) {
+	cfg := schedtest.ModelConfig{Sentinels: []string{"modeltest.errOpaque"}}
+	for _, setup := range []func(*schedtest.Scenario){
+		func(s *schedtest.Scenario) {
+			s.Go("panic", func(*schedtest.Actor) { panic(errOpaque) })
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("joined", func(*schedtest.Actor) { panic(errors.Join(errOpaque)) })
+		},
+		func(s *schedtest.Scenario) {
+			s.Go("rethrow", func(*schedtest.Actor) {
+				defer func() { panic(recover()) }()
+				panic(errOpaque)
+			})
+		},
+	} {
+		m, err := cfg.Compile(setup)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		if v, ok := errors.AsType[schedtest.Fault](err); !ok || !strings.HasSuffix(v.Error(), "panic: modeltest.errOpaque") {
+			t.Errorf("want panic naming opaque sentinel, got %v", err)
+		}
+	}
+}

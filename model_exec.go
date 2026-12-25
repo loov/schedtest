@@ -1010,11 +1010,7 @@ func (v *Executor) escapedPanic(f *frame) {
 	v.projectPanic(f.panicValue)
 	v.failure = v.text[f.panicText]
 	if delayedError(f.panicValue) {
-		if text, ok := v.readErrorText(f.panicValue); ok {
-			v.failure += text
-		} else {
-			v.failure += v.dynamicTypeName(f.panicValue)
-		}
+		v.failure += v.errorLabel(f.panicValue)
 	}
 }
 
@@ -1072,7 +1068,7 @@ func (v *Executor) formatWord(w int64, t types.Type) (string, bool) {
 	switch {
 	case types.IsInterface(t):
 		if v.builtinError(w) {
-			return v.readErrorText(w)
+			return v.errorLabel(w), true
 		}
 		if kindOf(w) == wordBox {
 			box := v.values[-stackBase-w]
