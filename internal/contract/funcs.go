@@ -51,14 +51,14 @@ type funcs struct {
 	unknown  ast.Expr           // first unresolved function variable
 	body     *ast.BlockStmt     // the declaration we started from
 	visited  map[token.Pos]bool // declarations already checked for calls
-	followed map[callback]bool
+	followed map[callback][][]int
 	pending  map[*ast.CallExpr]int
 }
 
 // Calling a function and calling its return value follow different paths.
 type callback struct {
-	pos    token.Pos
-	depth  int         // number of further calls on returned functions
+	pos token.Pos
+
 	method *types.Func // interface instantiations share a position, but can dispatch differently
 }
 
@@ -67,12 +67,12 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		Rewriter: c,
 		body:     body,
 		visited:  map[token.Pos]bool{},
-		followed: map[callback]bool{},
+		followed: map[callback][][]int{},
 		pending:  map[*ast.CallExpr]int{},
 	}
 	if c.decls == nil {
 		c.decls = map[token.Pos]*ast.FuncDecl{}
-		c.values = map[token.Pos][]ast.Expr{}
+		c.values = map[token.Pos][]binding{}
 		var pending bindings
 		for _, file := range c.files {
 			f.bind(file, &pending)
@@ -111,9 +111,44 @@ type bindings struct {
 	calls  []*ast.CallExpr
 }
 
+// A call can supply several arguments, assignments or return values.
+// Keep the result index with the expression until we reach its body.
+type binding struct {
+	x     ast.Expr
+	index int
+}
+
+func single(x ast.Expr) binding { return binding{x: x} }
+
+func (c *Rewriter) assigned(values []ast.Expr) []binding {
+	if len(values) == 1 {
+		if t, ok := c.info.TypeOf(values[0]).(*types.Tuple); ok {
+			out := make([]binding, t.Len())
+			for i := range out {
+				out[i] = binding{values[0], i}
+			}
+			return out
+		}
+	}
+	out := make([]binding, len(values))
+	for i, x := range values {
+		out[i] = single(x)
+	}
+	return out
+}
+
+func (c *Rewriter) bindingType(b binding) types.Type {
+	t := c.info.TypeOf(b.x)
+	if tuple, ok := t.(*types.Tuple); ok {
+		return tuple.At(b.index).Type()
+	}
+	return t
+}
+
 // Bind to the parameters of the actual function. A variable declared
 // with an explicit function type has unrelated parameter positions.
-func (c *Rewriter) bindArgs(target ast.Expr, args []ast.Expr) bool {
+func (c *Rewriter) bindArgs(target ast.Expr, exprs []ast.Expr) bool {
+	args := c.assigned(exprs)
 	if sel := c.interfaceMethod(target); sel != nil {
 		skip := 0
 		if sel.Kind() == types.MethodExpr {
@@ -134,7 +169,7 @@ func (c *Rewriter) bindArgs(target ast.Expr, args []ast.Expr) bool {
 	return c.bindParams(sig, args)
 }
 
-func (c *Rewriter) bindParams(sig *types.Signature, args []ast.Expr) bool {
+func (c *Rewriter) bindParams(sig *types.Signature, args []binding) bool {
 	if sig == nil || sig.Params().Len() == 0 {
 		return false
 	}
@@ -149,7 +184,7 @@ func (c *Rewriter) bindParams(sig *types.Signature, args []ast.Expr) bool {
 	return changed
 }
 
-func (c *Rewriter) bindParam(p *types.Var, arg ast.Expr) bool {
+func (c *Rewriter) bindParam(p *types.Var, arg binding) bool {
 	if p.Pkg() != c.pkg || !sharesStorage(p.Type()) && !holdsFunc(p.Type()) || slices.Contains(c.values[p.Pos()], arg) {
 		return false
 	}
@@ -158,13 +193,16 @@ func (c *Rewriter) bindParam(p *types.Var, arg ast.Expr) bool {
 }
 
 // A store changes a reference or callback through a pointer or a container.
-type store struct{ target, value ast.Expr }
+type store struct {
+	target ast.Expr
+	value  binding
+}
 
 // A store into s[i][j] supplies a value at depth two in s, but
 // at depth one in any slice previously assigned to s[i].
 type element struct {
 	depth int
-	value ast.Expr
+	value binding
 }
 
 // Indirect stores can expose new targets for other stores, in either
@@ -205,48 +243,54 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 // variable, whereas calling the variable follows its current values.
 func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 	seen := map[token.Pos]bool{}
-	var walk, returns func(ast.Expr)
+	var walk func(binding)
+	var returns func(ast.Expr, int)
+	type result struct {
+		v     token.Pos
+		index int
+	}
+	visited := map[result]bool{}
 	var indexes int // element selections left to follow back through literals
-	returns = func(fun ast.Expr) {
+	returns = func(fun ast.Expr, index int) {
 		switch e := ast.Unparen(fun).(type) {
 		case *ast.FuncLit:
-			resultValues(e.Type, e.Body, walk)
+			c.resultValues(e.Type, e.Body, index, walk)
 		case *ast.IndexExpr:
-			returns(e.X)
+			returns(e.X, index)
 		case *ast.IndexListExpr:
-			returns(e.X)
+			returns(e.X, index)
 		case *ast.Ident, *ast.SelectorExpr:
 			v := c.variable(fun)
-			if seen[v] {
+			if visited[result{v, index}] {
 				return
 			}
-			seen[v] = true
+			visited[result{v, index}] = true
 			if s := c.interfaceMethod(fun); s != nil {
 				c.implementations(s.Obj().(*types.Func), func(fn *ast.FuncDecl, _ *types.Signature) {
 					if fn.Body != nil {
-						resultValues(fn.Type, fn.Body, walk)
+						c.resultValues(fn.Type, fn.Body, index, walk)
 					}
 				})
 			}
 			if fn := c.decls[v]; fn != nil && fn.Body != nil {
-				resultValues(fn.Type, fn.Body, walk)
+				c.resultValues(fn.Type, fn.Body, index, walk)
 			}
 			for _, value := range c.values[v] {
-				returns(value)
+				returns(value.x, index)
 			}
 		}
 	}
 	// Replacing an element does not write through its value. Follow
 	// that value only when a later index selects it.
-	element := func(value ast.Expr, depth int) {
+	element := func(value binding, depth int) {
 		if indexes < depth {
 			return
 		}
 		indexes -= depth
-		if kv, ok := value.(*ast.KeyValueExpr); ok {
-			value = kv.Value
+		if kv, ok := value.x.(*ast.KeyValueExpr); ok {
+			value = single(kv.Value)
 		}
-		t := c.info.TypeOf(value)
+		t := c.bindingType(value)
 		if t == nil || sharesElement(t, indexes, calls) {
 			walk(value)
 		}
@@ -254,24 +298,25 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 	}
 	elements := func(values []ast.Expr) {
 		for _, value := range values {
-			element(value, 1)
+			element(single(value), 1)
 		}
 	}
-	walk = func(x ast.Expr) {
+	walk = func(b binding) {
+		x := b.x
 		switch e := ast.Unparen(x).(type) {
 		case *ast.FuncLit:
 			if calls {
 				visit(e, indexes)
 			}
 		case *ast.IndexListExpr:
-			walk(e.X)
+			walk(single(e.X))
 		case *ast.SliceExpr:
-			walk(e.X)
+			walk(single(e.X))
 		case *ast.StarExpr:
-			walk(e.X)
+			walk(single(e.X))
 		case *ast.IndexExpr:
 			indexes++
-			walk(e.X)
+			walk(single(e.X))
 			indexes--
 		case *ast.CompositeLit:
 			switch c.info.TypeOf(e).Underlying().(type) {
@@ -279,29 +324,29 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 				elements(e.Elts)
 			}
 		case *ast.TypeAssertExpr:
-			walk(e.X)
+			walk(single(e.X))
 		case *ast.UnaryExpr:
 			switch e.Op {
 			case token.AND:
-				walk(e.X)
+				walk(single(e.X))
 			case token.ARROW:
 				indexes++
-				walk(e.X)
+				walk(single(e.X))
 				indexes--
 			}
 		case *ast.CallExpr:
 			switch {
 			case c.info.Types[e.Fun].IsType():
-				walk(e.Args[0])
+				walk(single(e.Args[0]))
 			case typeutil.Callee(c.info, e) == types.Universe.Lookup("append"):
 				// Even a forced allocation copies the old elements,
 				// which can retain references to shared storage.
 				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) || indexes > 0 && !c.emptySlice(e.Args[0]) {
-					walk(e.Args[0])
+					walk(single(e.Args[0]))
 				}
 				elements(c.sliceValues(e))
 			default:
-				returns(e.Fun)
+				returns(e.Fun, b.index)
 			}
 		case *ast.Ident, *ast.SelectorExpr:
 			v := c.variable(x)
@@ -324,7 +369,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 			}
 		}
 	}
-	walk(x)
+	walk(single(x))
 }
 
 // An array copy still shares the storage of its reference elements.
@@ -415,13 +460,14 @@ func (c *Rewriter) sameBound(low, high ast.Expr) bool {
 // bind records callbacks even when a caller or constructor in another
 // file supplies them.
 func (f *funcs) bind(file *ast.File, pending *bindings) {
-	// assign stores each value in its target, or one call in all of them.
-	assign := func(targets, values []ast.Expr) {
+	// Assign each result only to its corresponding target.
+	assign := func(targets, exprs []ast.Expr) {
+		values := f.assigned(exprs)
 		for i, x := range targets {
-			if x == nil || len(values) == 0 {
+			if x == nil || i >= len(values) {
 				continue
 			}
-			value := values[min(i, len(values)-1)]
+			value := values[i]
 			switch ast.Unparen(x).(type) {
 			case *ast.StarExpr, *ast.IndexExpr:
 				if storedReference(f.info.TypeOf(x)) {
@@ -442,16 +488,16 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				method := s.Obj().(*types.Func)
 				if types.IsInterface(s.Recv()) {
 					f.implementations(method, func(_ *ast.FuncDecl, sig *types.Signature) {
-						f.bindParam(sig.Recv(), n.X)
+						f.bindParam(sig.Recv(), single(n.X))
 					})
 				} else {
-					f.bindParam(method.Origin().Signature().Recv(), n.X)
+					f.bindParam(method.Origin().Signature().Recv(), single(n.X))
 				}
 			}
 		case *ast.CallExpr:
 			if f.sliceStore(n) {
 				for _, value := range f.sliceValues(n) {
-					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, value})
+					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, single(value)})
 				}
 			}
 			if len(n.Args) == 0 || f.info.Types[n.Fun].IsType() || f.info.Types[n.Fun].IsBuiltin() {
@@ -476,7 +522,7 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 			// A send supplies one element of a channel, just as a
 			// store supplies one element of a slice. Both can alias.
 			if storedReference(f.info.TypeOf(n.Value)) {
-				pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Chan}, n.Value})
+				pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Chan}, single(n.Value)})
 			}
 		case *ast.RangeStmt:
 			key := n.X
@@ -499,7 +545,7 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 					if kv, keyed := value.(*ast.KeyValueExpr); keyed {
 						v, value = f.variable(kv.Key), kv.Value
 					}
-					f.values[v] = append(f.values[v], value)
+					f.values[v] = append(f.values[v], single(value))
 				}
 			}
 		}
@@ -590,42 +636,61 @@ func (f *funcs) knownResult(fn *types.Func) bool {
 // run passes to yield the unlock calls that x makes when something calls it,
 // or calls a function that it holds.
 func (f *funcs) run(x ast.Expr, yield func(sel *ast.SelectorExpr)) {
-	f.follow(x, 0, yield)
+	for _, value := range f.assigned([]ast.Expr{x}) {
+		f.followValue(value, nil, yield)
+	}
 }
 
 // follow also checks the returned functions when the caller uses the
 // result as a function. Merely storing an unlock must leave the lock held.
-func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr)) {
+func (f *funcs) follow(x ast.Expr, path []int, yield func(sel *ast.SelectorExpr)) {
+	f.followValue(single(x), path, yield)
+}
+
+// The same function can supply different callbacks at each result index.
+// The last index chooses the next result to follow through a chain of calls.
+func (f *funcs) seen(key callback, path []int) bool {
+	for _, old := range f.followed[key] {
+		if slices.Equal(old, path) {
+			return true
+		}
+	}
+	f.followed[key] = append(f.followed[key], path)
+	return false
+}
+
+func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.SelectorExpr)) {
+	x := value.x
 	// A channel can also supply a callback through a range variable.
 	if t := f.info.TypeOf(x); t != nil {
 		if c, ok := t.Underlying().(*types.Chan); ok && holdsFunc(c.Elem()) {
-			f.receive(x, depth, yield)
+			f.receive(x, path, yield)
 			return
 		}
 	}
 	switch x := ast.Unparen(x).(type) {
 	case *ast.FuncLit:
 		f.unlockCalls(x.Body, yield)
-		if depth > 0 {
-			f.results(x.Type, x.Body, depth-1, yield)
+		if len(path) > 0 {
+			f.results(x.Type, x.Body, path, yield)
 		}
 	case *ast.CallExpr:
 		// The function in the result can come from anywhere in the call.
-		if holdsFunc(f.info.TypeOf(x)) {
+		if holdsFunc(f.bindingType(value)) {
 			// A recursive callback type can admit arbitrarily many
 			// calls, as in g = g(). Stop if the chain keeps growing.
 			prev := f.pending[x]
-			if prev > 0 && prev < depth+1 {
+			if prev > 0 && prev < len(path)+1 {
 				if f.unknown == nil {
 					f.unknown = x
 				}
 				return
 			}
-			f.pending[x] = depth + 1
+			f.pending[x] = len(path) + 1
 			defer func() { f.pending[x] = prev }()
-			f.follow(x.Fun, depth+1, yield)
-			for _, part := range x.Args {
-				f.follow(part, depth, yield)
+			f.follow(x.Fun, append(slices.Clip(path), value.index), yield)
+			for _, part := range f.assigned(x.Args) {
+				f.followValue(part, path, yield)
 			}
 		}
 	case *ast.CompositeLit:
@@ -633,41 +698,40 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 			if kv, ok := elt.(*ast.KeyValueExpr); ok {
 				elt = kv.Value
 			}
-			f.follow(elt, depth, yield)
+			f.follow(elt, path, yield)
 		}
 	case *ast.UnaryExpr:
-		if x.Op == token.ARROW && holdsFunc(f.info.TypeOf(x)) {
-			f.receive(x.X, depth, yield)
+		if x.Op == token.ARROW && holdsFunc(f.bindingType(value)) {
+			f.receive(x.X, path, yield)
 			return
 		}
-		f.follow(x.X, depth, yield)
+		f.follow(x.X, path, yield)
 	case *ast.IndexExpr:
-		f.follow(x.X, depth, yield)
+		f.follow(x.X, path, yield)
 	case *ast.IndexListExpr:
-		f.follow(x.X, depth, yield)
+		f.follow(x.X, path, yield)
 	case *ast.SliceExpr:
-		f.follow(x.X, depth, yield)
+		f.follow(x.X, path, yield)
 	case *ast.TypeAssertExpr:
-		if holdsFunc(f.info.TypeOf(x)) {
-			f.follow(x.X, depth, yield)
+		if holdsFunc(f.bindingType(value)) {
+			f.follow(x.X, path, yield)
 		}
 	case *ast.StarExpr:
-		f.follow(x.X, depth, yield)
+		f.follow(x.X, path, yield)
 	case *ast.SelectorExpr, *ast.Ident:
 		if sel, ok := x.(*ast.SelectorExpr); ok && f.unlocks(sel) {
 			yield(sel)
 			return
 		}
 		v := f.variable(x)
-		key := callback{pos: v, depth: depth}
+		key := callback{pos: v}
 		if s := f.interfaceMethod(x); s != nil {
 			key.method = s.Obj().(*types.Func)
 		}
-		if !f.followed[key] {
-			f.followed[key] = true
+		if !f.seen(key, path) {
 			if key.method != nil {
 				f.implementations(key.method, func(fn *ast.FuncDecl, _ *types.Signature) {
-					f.follow(fn.Name, depth, yield)
+					f.follow(fn.Name, path, yield)
 				})
 			}
 			if fn := f.decls[v]; fn != nil && fn.Body != nil && fn.Body != f.body {
@@ -675,8 +739,8 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 					f.visited[v] = true
 					f.unlockCalls(fn.Body, yield)
 				}
-				if depth > 0 {
-					f.results(fn.Type, fn.Body, depth-1, yield)
+				if len(path) > 0 {
+					f.results(fn.Type, fn.Body, path, yield)
 				}
 			}
 			if len(f.values[v]) == 0 && len(f.elements[v]) == 0 && f.unknown == nil {
@@ -692,16 +756,16 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 				case *types.Func:
 					// A call through a result can invoke a previously
 					// stored callback, as with atomic.Value.Load.
-					if depth > 0 && !f.knownResult(obj) {
+					if len(path) > 0 && !f.knownResult(obj) {
 						f.unknown = x
 					}
 				}
 			}
 			for _, value := range f.values[v] {
-				f.follow(value, depth, yield)
+				f.followValue(value, path, yield)
 			}
 			for _, e := range f.elements[v] {
-				f.follow(e.value, depth, yield)
+				f.followValue(e.value, path, yield)
 			}
 		}
 	}
@@ -709,7 +773,7 @@ func (f *funcs) follow(x ast.Expr, depth int, yield func(sel *ast.SelectorExpr))
 
 // receive follows the sends to a local callback channel. An alias or
 // an incoming channel can supply a function we cannot see.
-func (f *funcs) receive(x ast.Expr, depth int, yield func(*ast.SelectorExpr)) {
+func (f *funcs) receive(x ast.Expr, path []int, yield func(*ast.SelectorExpr)) {
 	id, _ := ast.Unparen(x).(*ast.Ident)
 	v, _ := f.info.Uses[id].(*types.Var)
 	if v == nil {
@@ -718,12 +782,12 @@ func (f *funcs) receive(x ast.Expr, depth int, yield func(*ast.SelectorExpr)) {
 		}
 		return
 	}
-	key := callback{pos: v.Pos(), depth: depth}
-	if f.followed[key] {
+	key := callback{pos: v.Pos()}
+	if f.seen(key, path) {
 		return
 	}
-	f.followed[key] = true
-	if !f.localSends(v, func(value ast.Expr) { f.follow(value, depth, yield) }) && f.unknown == nil {
+
+	if !f.localSends(v, func(value ast.Expr) { f.follow(value, path, yield) }) && f.unknown == nil {
 		f.unknown = x
 	}
 }
@@ -734,7 +798,7 @@ func (f *funcs) localSends(v *types.Var, send func(ast.Expr)) bool {
 	if v.Pkg() != f.pkg || v.Parent() == f.pkg.Scope() || len(f.values[v.Pos()]) != 1 {
 		return false
 	}
-	call, ok := ast.Unparen(f.values[v.Pos()][0]).(*ast.CallExpr)
+	call, ok := ast.Unparen(f.values[v.Pos()][0].x).(*ast.CallExpr)
 	if !ok || typeutil.Callee(f.info, call) != types.Universe.Lookup("make") {
 		return false
 	}
@@ -808,16 +872,21 @@ func (f *Rewriter) implementations(want *types.Func, visit func(*ast.FuncDecl, *
 	}
 }
 
-func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, depth int, yield func(sel *ast.SelectorExpr)) {
-	resultValues(typ, body, func(x ast.Expr) { f.follow(x, depth, yield) })
+func (f *funcs) results(typ *ast.FuncType, body *ast.BlockStmt, path []int, yield func(sel *ast.SelectorExpr)) {
+	last := len(path) - 1
+	f.resultValues(typ, body, path[last], func(v binding) { f.followValue(v, path[:last], yield) })
 }
 
 // A defer can change named results even after an explicit return.
-func resultValues(typ *ast.FuncType, body *ast.BlockStmt, visit func(ast.Expr)) {
+func (c *Rewriter) resultValues(typ *ast.FuncType, body *ast.BlockStmt, index int, visit func(binding)) {
 	if typ.Results != nil {
+		i := 0
 		for _, field := range typ.Results.List {
 			for _, id := range field.Names {
-				visit(id)
+				if i == index {
+					visit(single(id))
+				}
+				i++
 			}
 		}
 	}
@@ -826,8 +895,8 @@ func resultValues(typ *ast.FuncType, body *ast.BlockStmt, visit func(ast.Expr)) 
 		case *ast.FuncLit:
 			return false
 		case *ast.ReturnStmt:
-			for _, x := range n.Results {
-				visit(x)
+			if values := c.assigned(n.Results); index < len(values) {
+				visit(values[index])
 			}
 		}
 		return true

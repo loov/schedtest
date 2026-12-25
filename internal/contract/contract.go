@@ -124,7 +124,7 @@ type Rewriter struct {
 	info     *types.Info                 // types, uses and selections from that check
 	files    []*ast.File                 // the files of that check
 	decls    map[token.Pos]*ast.FuncDecl // local functions and methods
-	values   map[token.Pos][]ast.Expr    // assignments and callback arguments throughout the package
+	values   map[token.Pos][]binding     // assignments and callback arguments throughout the package
 	elements map[token.Pos][]element     // assignments to elements of those variables
 	// guarded holds the fields that a lock guards, see guardedFields.
 	guarded *guardedWrites

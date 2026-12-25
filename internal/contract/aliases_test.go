@@ -152,3 +152,48 @@ func TestInterfaceResults(t *testing.T) {
 	const echo = "type getter interface{ Get([]int) []int };type w struct{};func (w) Get(a []int) []int {return a}\n"
 	checkGuard(t, echo+guardedSlice+"var i getter=w{};i.Get(x.a)[0]++;x.mu.Unlock()", true)
 }
+
+func TestTupleStorage(t *testing.T) {
+	const pair = "func pair(a []int)([]int,[]int){return []int{0},a}\n"
+	const set = "func set(_ int,a []int){ a[0]++ };func args[T any](a T)(int,T){ return 0,a }\n"
+	for _, tt := range []struct{ name, pre, code string }{
+		{"second argument", set, "set(args(x.a))"},
+		{"closure argument", set, "f:=set; func(){ f(args(x.a)) }()"},
+		{"method expression", "type w struct{};func(w) set(a []int){a[0]++};func args(a []int)(w,[]int){return w{},a}\n", "w.set(args(x.a))"},
+		{"interface expression", "type writer interface{ set([]int) };type w struct{};func(w) set(a []int){a[0]++};func args(a []int)(writer,[]int){return w{},a}\n", "writer.set(args(x.a))"},
+	} {
+		t.Run(tt.name, func(t *testing.T) { checkGuard(t, tt.pre+guardedSlice+tt.code+";x.mu.Unlock()", true) })
+	}
+	for _, tt := range []struct{ name, pre, code string }{
+		{"direct", pair, "a,b:=pair(x.a)"},
+		{"forward", pair + "func pass(s []int)([]int,[]int){return pair(s)}\n", "a,b:=pass(x.a)"},
+		{"named", "func pair(s []int)(a,b []int){a=[]int{0};b=s;return}\n", "a,b:=pair(x.a)"},
+		{"indirect", pair, "f:=pair;var a,b=f(x.a)"},
+		{"closure", "", "a,b:=func()([]int,[]int){return []int{0},x.a}()"},
+		{"stored", pair, "p,q:=[][]int{nil},[][]int{nil};p[0],q[0]=pair(x.a);a,b:=p[0],q[0]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			test := tt.pre + guardedSlice + tt.code + ";_=a;_=b;"
+			checkGuard(t, test+"a[0]++;x.mu.Unlock()", false)
+			checkGuard(t, test+"b[0]++;x.mu.Unlock()", true)
+		})
+	}
+}
+
+func TestTupleCallbacks(t *testing.T) {
+	const actions = "type action func([]int);func actions()(action,action){return func(s []int){clear(s)},func([]int){}}\n"
+	const pair = "func(x *box) pair()(func(),func()){return x.mu.Unlock,func(){}}\n"
+	for _, tt := range []struct{ name, pre, body, call string }{
+		{"setter", actions, "f,g:=actions();", "(x.a);x.mu.Unlock()"},
+		{"unlock", pair, "x.a[0]++;f,g:=x.pair();", "()"},
+		{"forward", pair + "func(x *box) pass()(func(),func()){return x.pair()}\n", "x.a[0]++;f,g:=x.pass();", "()"},
+		{"named", "", "x.a[0]++;f,g:=func()(a,b func()){a=x.mu.Unlock;b=func(){};return}();", "()"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			test := tt.pre + guardedSlice + tt.body + "_=f;_=g;"
+			checkGuard(t, test+"g"+tt.call, false)
+			checkGuard(t, test+"f"+tt.call, true)
+			checkGuard(t, test+"g"+tt.call+";f"+tt.call, true)
+		})
+	}
+}
