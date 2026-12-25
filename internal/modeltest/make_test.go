@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"math"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -24,6 +25,23 @@ func TestMakeSliceConstantCap(t *testing.T) {
 			panicProgram(a, "runtime runtime error: slice bounds out of range [:2] with length 1", func() {
 				_ = new([1]int)[:n+1]
 			})
+		})
+	})
+}
+
+func TestMakeSliceOverflow(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("make", func(a *schedtest.Actor) {
+			n := int64(math.MaxInt) - int64(a.Choose("delta", 1))
+			if z := make([]struct{}, n); int64(len(z)) != n || int64(cap(z)) != n {
+				a.Fatal("lost representable length")
+			}
+			const badLen = "runtime runtime error: makeslice: len out of range"
+			const badCap = "runtime runtime error: makeslice: cap out of range"
+			panicProgram(a, badLen, func() { _ = make([]struct{}, n+1) })
+			panicProgram(a, badCap, func() { _ = make([]struct{}, 0, n+1) })
+			panicProgram(a, badLen, func() { _ = make([]int, n) })
+			panicProgram(a, badCap, func() { _ = make([]int, 0, n) })
 		})
 	})
 }

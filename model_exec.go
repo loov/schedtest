@@ -5,6 +5,8 @@ import (
 	"go/constant"
 	"go/token"
 	"go/types"
+	"math"
+	"math/bits"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -1322,12 +1324,12 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		n, c := v.eval(i.Len), v.eval(i.Cap)
 		elem := i.Type().Underlying().(*types.Slice).Elem()
 		size := sliceStride(elem)
-		checkMakeSlice(n, c)
+		if n < 0 || n > c || c > math.MaxInt || size > 0 && c > maxWords/size {
+			checkMakeSlice(n, c, elem)
+			panic(limitation("slice exceeds model allocation limit"))
+		}
 		if size == 0 {
 			return v.zeroSizeSlice(elem, n, c)
-		}
-		if c > maxWords/size {
-			panic(limitation("slice exceeds model allocation limit"))
 		}
 		return v.pack(v.allocate(c*size, elem), n, c)
 	case *ssa.Slice:
@@ -1346,7 +1348,7 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 			// go/ssa lowers make([]T, n, constCap) to an allocation
 			// and a slice at the same source position.
 			if a, ok := i.X.(*ssa.Alloc); ok && i.Pos().IsValid() && a.Pos() == i.Pos() && i.High != nil {
-				checkMakeSlice(high.x, c)
+				checkMakeSlice(high.x, c, i.Type().Underlying().(*types.Slice).Elem())
 			}
 			panic(err)
 		}
@@ -1365,11 +1367,19 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	panic(limitation(fmt.Sprintf("unsupported %T: %s", x, x)))
 }
 
-func checkMakeSlice(n, c int64) {
-	if n < 0 {
+// An element count must fit in an int, and its byte size in a uintptr.
+// Test these before classifying a large allocation as a model limitation.
+func allocationOverflow(n, size int64) bool {
+	hi, _ := bits.Mul(uint(n), uint(size))
+	return n < 0 || n > math.MaxInt || hi != 0
+}
+
+func checkMakeSlice(n, c int64, elem types.Type) {
+	size := gcSizes.Sizeof(elem)
+	if allocationOverflow(n, size) {
 		panic(runtimeError("runtime error: makeslice: len out of range"))
 	}
-	if n > c {
+	if n > c || allocationOverflow(c, size) {
 		panic(runtimeError("runtime error: makeslice: cap out of range"))
 	}
 }
