@@ -1,11 +1,13 @@
 package schedtest
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
 	"reflect"
 	"runtime"
+	"slices"
 
 	"github.com/loov/schedtest/internal/statekey"
 )
@@ -16,17 +18,46 @@ var errPanicComparison = errors.New("schedtest: cannot compare panic values")
 // references in both directions so neither run can collapse two nodes.
 // Repeated references also terminate cycles.
 type panicRef struct {
-	typ    reflect.Type
-	ptr    uintptr
-	length int
+	typ              reflect.Type
+	ptr              uintptr
+	length, capacity int
 }
 
 func panicReference(v reflect.Value) panicRef {
 	r := panicRef{typ: v.Type(), ptr: v.Pointer()}
 	if v.Kind() == reflect.Slice {
-		r.length = v.Len()
+		r.length, r.capacity = v.Len(), v.Cap()
 	}
 	return r
+}
+
+// All views into overlapping storage must move by the same offset.
+// Check both directions to catch both splitting and joining arrays.
+// Track ranges rather than recording one pointer for each slice element.
+func consistentStorage(refs map[panicRef]panicRef) bool {
+	type span struct{ start, end, delta uintptr }
+	var spans []span
+	for from, to := range refs {
+		var n uintptr
+		switch from.typ.Kind() {
+		case reflect.Slice:
+			n = uintptr(from.capacity) * from.typ.Elem().Size()
+		case reflect.Pointer:
+			n = from.typ.Elem().Size()
+		}
+		if n > 0 {
+			spans = append(spans, span{from.ptr, from.ptr + n, to.ptr - from.ptr})
+		}
+	}
+	slices.SortFunc(spans, func(a, b span) int { return cmp.Compare(a.start, b.start) })
+	var end, delta uintptr
+	for _, s := range spans {
+		if s.start < end && s.delta != delta {
+			return false
+		}
+		end, delta = max(end, s.end), s.delta
+	}
+	return true
 }
 
 func sentinelPointer(r panicRef) bool {
@@ -64,6 +95,14 @@ func comparePanics(a, b any) (bool, error) {
 			if x.IsNil() || y.IsNil() {
 				return x.IsNil() == y.IsNil()
 			}
+			if x.Kind() == reflect.Slice {
+				if x.Len() != y.Len() || x.Cap() != y.Cap() {
+					return false
+				}
+				if x.Cap() == 0 || x.Type().Elem().Size() == 0 {
+					return true
+				}
+			}
 			l, r := panicReference(x), panicReference(y)
 			if prev, seen := left[l]; seen {
 				return prev == r
@@ -91,8 +130,9 @@ func comparePanics(a, b any) (bool, error) {
 				}
 			}
 		case reflect.Slice, reflect.Array:
-			if x.Len() != y.Len() {
-				return false
+			if x.Kind() == reflect.Slice {
+				// A caller can reslice a recovered value up to capacity.
+				x, y = x.Slice(0, x.Cap()), y.Slice(0, y.Cap())
 			}
 			for i := range x.Len() {
 				if !equal(x.Index(i), y.Index(i)) {
@@ -141,7 +181,7 @@ func comparePanics(a, b any) (bool, error) {
 		}
 		return true
 	}
-	if !equal(reflect.ValueOf(a), reflect.ValueOf(b)) {
+	if !equal(reflect.ValueOf(a), reflect.ValueOf(b)) || !consistentStorage(left) || !consistentStorage(right) {
 		return false, nil
 	}
 	if unknown {

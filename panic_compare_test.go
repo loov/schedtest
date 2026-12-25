@@ -43,6 +43,10 @@ func TestCompactPanicGraph(t *testing.T) {
 	k, v := 42, 42
 	neg := math.Copysign(0, -1)
 	type key struct{ z complex128 }
+	type view []int
+	s, u, v2 := []int{1, 1}, []int{1, 1}, []int{1, 1}
+	other := []int{1, 2}
+	a, b := [][2]int{{1, 2}}, [][2]int{{1, 2}}
 
 	f := func() {}
 	join := func(shared bool) error {
@@ -57,6 +61,16 @@ func TestCompactPanicGraph(t *testing.T) {
 		a, b           any
 		match, unknown bool
 	}{
+		{"capacity", make([]int, 1), make([]int, 1, 2), false, false},
+		{"tail", []int{1, 2}[:1], []int{1, 3}[:1], false, false},
+		{"second view tail", [][]int{s[:1:1], s[:1]}, [][]int{other[:1:1], other[:1]}, false, false},
+		{"offset", [][]int{s, s[1:]}, [][]int{u, v2[1:]}, false, false},
+		{"prefix", [][]int{s, s[:1]}, [][]int{u, v2[:1]}, false, false},
+		{"named view", []any{s, view(s)}, []any{u, view(v2)}, false, false},
+		{"element pointer", []any{s, &s[0]}, []any{u, &v2[0]}, false, false},
+		{"empty view", []any{s[:0], &s[0]}, []any{u[:0], &v2[0]}, false, false},
+		{"interior pointer", []any{a, &a[0][1]}, []any{a, &b[0][1]}, false, false},
+		{"same views", []any{s, s[1:], view(s), &s[0]}, []any{u, u[1:], view(u), &u[0]}, true, false},
 		{"map key alias", map[*int]*int{&k: &k}, map[*int]*int{&k: &v}, false, false},
 		{"map key nested", map[any]*int{[1]*int{&k}: &k}, map[any]*int{[1]*int{&k}: &v}, false, false},
 		{"map key match", map[*int]*int{&k: &k}, map[*int]*int{&k: &k}, true, false},
