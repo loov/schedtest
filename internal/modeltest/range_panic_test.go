@@ -62,3 +62,63 @@ func TestRangeProtocolPanics(t *testing.T) {
 		})
 	})
 }
+
+func callYield(yield func() bool) { yield() }
+
+func recoverInLoop(mode int) string {
+	x := catchPanic(func() {
+		defer func() {
+			switch mode {
+			case 0:
+				for range callYield {
+					recover()
+				}
+			case 1:
+				for range func(yield func() bool) { callYield(yield) } {
+					for range callYield {
+						recover()
+					}
+				}
+			case 2:
+				for range callYield {
+					func() { recover() }()
+				}
+			case 3:
+				for range func(yield func() bool) { defer yield(); panic("inner") } {
+					recover()
+				}
+			}
+		}()
+		panic("outer")
+	})
+	if x == nil {
+		return ""
+	}
+	return x.(string)
+}
+
+// Go 1.28 lets a direct recover in the loop body reach the panic that
+// deferred the enclosing function. Compare with the running toolchain.
+func TestRangeRecover(t *testing.T) {
+	type result struct {
+		Mode int
+		Want string
+	}
+	for i := range 4 {
+		want := recoverInLoop(i)
+		m, err := schedtest.CompileCase(result{i, want}, func(s *schedtest.Scenario, r result) {
+			s.Go("recover", func(a *schedtest.Actor) {
+				got := recoverInLoop(r.Mode)
+				if got != r.Want {
+					a.Fatalf("mode %d: want %q, got %q", r.Mode, r.Want, got)
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.Explore(schedtest.Options{}); err != nil {
+			t.Error(err)
+		}
+	}
+}

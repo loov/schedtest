@@ -3,6 +3,7 @@ package schedtest
 import (
 	"fmt"
 	"go/ast"
+	gobuild "go/build"
 	"go/constant"
 	"go/token"
 	"go/types"
@@ -1089,10 +1090,30 @@ func (v *Executor) checkRangePanic(i *ssa.Panic) {
 	panic(runtimeError(prefix + "continued iteration after function for loop body returned false"))
 }
 
+// Go 1.28 binds recover in a range body to the enclosing function.
+var recoverInRange = slices.Contains(gobuild.Default.ReleaseTags, "go1.28")
+
 // recover stops the panic of the frame that called the running deferred
 // function and returns its value. Go returns nil anywhere else.
 func (v *Executor) recover() int64 {
 	n := len(v.t.frames) - 2
+	for recoverInRange && n >= 0 {
+		if _, body := v.t.frames[n+1].fn.Syntax().(*ast.RangeStmt); !body {
+			break
+		}
+		caller := v.rangeCaller(n + 1)
+		if caller < 0 {
+			return 0
+		}
+		// A newer panic or Goexit in the iterator hides the panic
+		// that deferred the function containing the loop.
+		for ; n > caller; n-- {
+			if v.t.frames[n].unwind != 0 {
+				return 0
+			}
+		}
+		n--
+	}
 	for n >= 0 && wrapper(v.t.frames[n].fn) {
 		n--
 	}
