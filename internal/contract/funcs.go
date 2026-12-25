@@ -89,7 +89,7 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 			for _, call := range pending.calls {
 				c.sources(call.Fun, true, func(target ast.Expr, _ int) {
 					if loop := pending.yields[target]; loop != nil {
-						if c.assign([]ast.Expr{loop.Key, loop.Value}, call.Args, &pending) {
+						if c.assign([]ast.Expr{loop.Key, loop.Value}, c.assigned(call.Args), &pending) {
 							changed = true
 						}
 					} else if c.bindArgs(target, call.Args) {
@@ -118,8 +118,9 @@ type bindings struct {
 // A call can supply several arguments, assignments or return values.
 // Keep the result index with the expression until we reach its body.
 type binding struct {
-	x     ast.Expr
-	index int
+	x      ast.Expr
+	index  int
+	mapKey bool // range selects a key instead of an element
 }
 
 func single(x ast.Expr) binding { return binding{x: x} }
@@ -129,7 +130,7 @@ func (c *Rewriter) assigned(values []ast.Expr) []binding {
 		if t, ok := c.info.TypeOf(values[0]).(*types.Tuple); ok {
 			out := make([]binding, t.Len())
 			for i := range out {
-				out[i] = binding{values[0], i}
+				out[i] = binding{x: values[0], index: i}
 			}
 			return out
 		}
@@ -200,13 +201,15 @@ func (c *Rewriter) bindParam(p *types.Var, arg binding) bool {
 type store struct {
 	target ast.Expr
 	value  binding
+	mapKey bool
 }
 
 // A store into s[i][j] supplies a value at depth two in s, but
 // at depth one in any slice previously assigned to s[i].
 type element struct {
-	depth int
-	value binding
+	depth  int
+	value  binding
+	mapKey bool
 }
 
 // Indirect stores can expose new targets for other stores, in either
@@ -228,7 +231,7 @@ func (c *Rewriter) bindStore(s store) bool {
 				c.values[v] = append(c.values[v], s.value)
 				changed = true
 			}
-		} else if e := (element{depth, s.value}); !slices.Contains(c.elements[v], e) {
+		} else if e := (element{depth, s.value, s.mapKey}); !slices.Contains(c.elements[v], e) {
 			c.elements[v] = append(c.elements[v], e)
 			changed = true
 		}
@@ -254,7 +257,8 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 		index int
 	}
 	visited := map[result]bool{}
-	var indexes int // element selections left to follow back through literals
+	// Map keys are a separate source at each level of nested indexing.
+	var keys []bool
 	returns = func(fun ast.Expr, index int) {
 		switch e := ast.Unparen(fun).(type) {
 		case *ast.FuncLit:
@@ -286,31 +290,42 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 	}
 	// Replacing an element does not write through its value. Follow
 	// that value only when a later index selects it.
-	element := func(value binding, depth int) {
-		if indexes < depth {
+	element := func(value binding, depth int, key bool) {
+		if len(keys) < depth || keys[len(keys)-depth] != key {
 			return
 		}
-		indexes -= depth
-		if kv, ok := value.x.(*ast.KeyValueExpr); ok {
-			value = single(kv.Value)
-		}
+		old := keys
+		keys = slices.Clip(keys[:len(keys)-depth])
 		t := c.bindingType(value)
-		if t == nil || sharesElement(t, indexes, calls) {
+		if t == nil || sharesElement(t, len(keys), calls) {
 			walk(value)
 		}
-		indexes += depth
+		keys = old
 	}
 	elements := func(values []ast.Expr) {
 		for _, value := range values {
-			element(single(value), 1)
+			if kv, ok := value.(*ast.KeyValueExpr); ok {
+				element(single(kv.Key), 1, true)
+				value = kv.Value
+			}
+			element(single(value), 1, false)
 		}
+	}
+	selectElement := func(x ast.Expr, key bool) {
+		keys = append(keys, key)
+		walk(single(x))
+		keys = keys[:len(keys)-1]
 	}
 	walk = func(b binding) {
 		x := b.x
+		if b.mapKey {
+			selectElement(x, true)
+			return
+		}
 		switch e := ast.Unparen(x).(type) {
 		case *ast.FuncLit:
 			if calls {
-				visit(e, indexes)
+				visit(e, len(keys))
 			}
 		case *ast.IndexListExpr:
 			walk(single(e.X))
@@ -319,9 +334,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 		case *ast.StarExpr:
 			walk(single(e.X))
 		case *ast.IndexExpr:
-			indexes++
-			walk(single(e.X))
-			indexes--
+			selectElement(e.X, false)
 		case *ast.CompositeLit:
 			switch c.info.TypeOf(e).Underlying().(type) {
 			case *types.Array, *types.Slice, *types.Map:
@@ -334,9 +347,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 			case token.AND:
 				walk(single(e.X))
 			case token.ARROW:
-				indexes++
-				walk(single(e.X))
-				indexes--
+				selectElement(e.X, false)
 			}
 		case *ast.CallExpr:
 			switch {
@@ -345,7 +356,7 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 			case typeutil.Callee(c.info, e) == types.Universe.Lookup("append"):
 				// Even a forced allocation copies the old elements,
 				// which can retain references to shared storage.
-				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) || indexes > 0 && !c.emptySlice(e.Args[0]) {
+				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) || len(keys) > 0 && !c.emptySlice(e.Args[0]) {
 					walk(single(e.Args[0]))
 				}
 				elements(c.sliceValues(e))
@@ -359,13 +370,13 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 			}
 			seen[v] = true
 			if !calls || c.decls[v] != nil || c.interfaceMethod(x) != nil {
-				visit(x, indexes)
+				visit(x, len(keys))
 			}
 			for _, e := range c.elements[v] {
-				element(e.value, e.depth)
+				element(e.value, e.depth, e.mapKey)
 			}
 			t := c.info.TypeOf(x)
-			if t != nil && !sharesElement(t, indexes, calls) { // a named result declaration may lack a type
+			if t != nil && !sharesElement(t, len(keys), calls) { // a named result declaration may lack a type
 				return
 			}
 			for _, value := range c.values[v] {
@@ -463,9 +474,8 @@ func (c *Rewriter) sameBound(low, high ast.Expr) bool {
 
 // Assign each result only to its corresponding target. A yield call
 // can bind the same targets on successive passes through the stores.
-func (f *Rewriter) assign(targets, exprs []ast.Expr, pending *bindings) bool {
+func (f *Rewriter) assign(targets []ast.Expr, values []binding, pending *bindings) bool {
 	changed := false
-	values := f.assigned(exprs)
 	for i, x := range targets {
 		if x == nil || i >= len(values) {
 			continue
@@ -473,13 +483,18 @@ func (f *Rewriter) assign(targets, exprs []ast.Expr, pending *bindings) bool {
 		value := values[i]
 		switch ast.Unparen(x).(type) {
 		case *ast.StarExpr, *ast.IndexExpr:
-			s := store{x, value}
-			if storedReference(f.info.TypeOf(x)) {
+			record := func(s store) {
 				if f.elements == nil {
 					pending.stores = append(pending.stores, s)
 				} else if f.bindStore(s) {
 					changed = true
 				}
+			}
+			if indexed, ok := ast.Unparen(x).(*ast.IndexExpr); ok && storedReference(f.info.TypeOf(indexed.Index)) {
+				record(store{x, single(indexed.Index), true})
+			}
+			if storedReference(f.info.TypeOf(x)) {
+				record(store{x, value, false})
 			}
 		default:
 			if v := f.variable(x); v.IsValid() && !slices.Contains(f.values[v], value) {
@@ -511,7 +526,7 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 		case *ast.CallExpr:
 			if f.sliceStore(n) {
 				for _, value := range f.sliceValues(n) {
-					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, single(value)})
+					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, single(value), false})
 				}
 			}
 			if len(n.Args) == 0 || f.info.Types[n.Fun].IsType() || f.info.Types[n.Fun].IsBuiltin() {
@@ -525,18 +540,18 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				pending.calls = append(pending.calls, n)
 			}
 		case *ast.AssignStmt:
-			f.assign(n.Lhs, n.Rhs, pending)
+			f.assign(n.Lhs, f.assigned(n.Rhs), pending)
 		case *ast.ValueSpec:
 			var names []ast.Expr
 			for _, name := range n.Names {
 				names = append(names, name)
 			}
-			f.assign(names, n.Values, pending)
+			f.assign(names, f.assigned(n.Values), pending)
 		case *ast.SendStmt:
 			// A send supplies one element of a channel, just as a
 			// store supplies one element of a slice. Both can alias.
 			if storedReference(f.info.TypeOf(n.Value)) {
-				pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Chan}, single(n.Value)})
+				pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Chan}, single(n.Value), false})
 			}
 		case *ast.RangeStmt:
 			if rangeCalls(f.info.TypeOf(n.X)) {
@@ -551,14 +566,17 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				pending.calls = append(pending.calls, &ast.CallExpr{Fun: n.X, Args: []ast.Expr{yield}})
 				break
 			}
-			key := n.X
-			if _, ok := f.info.TypeOf(n.X).Underlying().(*types.Chan); ok {
-				key = &ast.UnaryExpr{Op: token.ARROW, X: n.X}
+			key := single(n.X)
+			switch f.info.TypeOf(n.X).Underlying().(type) {
+			case *types.Chan:
+				key = single(&ast.UnaryExpr{Op: token.ARROW, X: n.X})
+			case *types.Map, *types.Interface: // includes generic map operands
+				key.mapKey = true
 			}
-			f.assign([]ast.Expr{n.Key}, []ast.Expr{key}, pending)
+			f.assign([]ast.Expr{n.Key}, []binding{key}, pending)
 			if n.Value != nil {
 				// A range value aliases an element, not the container.
-				f.assign([]ast.Expr{n.Value}, []ast.Expr{&ast.IndexExpr{X: n.X}}, pending)
+				f.assign([]ast.Expr{n.Value}, []binding{single(&ast.IndexExpr{X: n.X})}, pending)
 			}
 		case *ast.CompositeLit:
 			t := f.info.TypeOf(n)
@@ -791,7 +809,9 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 				f.followValue(value, path, yield)
 			}
 			for _, e := range f.elements[v] {
-				f.followValue(e.value, path, yield)
+				if !e.mapKey {
+					f.followValue(e.value, path, yield)
+				}
 			}
 		}
 	}

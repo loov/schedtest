@@ -216,3 +216,24 @@ func TestIteratorStorage(t *testing.T) {
 	}
 	checkGuard(t, guardedSlice+"seq:=func(y func([]int,[]int)bool){y(x.a,[]int{1})};for _,s:=range seq{s[0]++};x.mu.Unlock()", false)
 }
+
+func TestMapKeyStorage(t *testing.T) {
+	const prefix = "type box struct{mu sync.Mutex; a *int}\n//schedtest:ensures *x.a==1\nfunc(x *box) f(){x.mu.Lock();"
+	for _, tt := range []struct{ name, pre, code string }{
+		{"literal", "", "m:=map[*int]int{x.a:0}"},
+		{"store", "", "m:=map[*int]int{};m[x.a]=1"},
+		{"alias", "", "m:=map[*int]int{};p:=&m;func(){(*p)[x.a]=1}()"},
+		{"helper", "func put[K comparable](m map[K]int,k K){m[k]=0}\n", "m:=map[*int]int{};put(m,x.a)"},
+		{"nested", "", "ms:=[]map[*int]int{{x.a:0}};m:=ms[0]"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			test := tt.pre + prefix + tt.code + ";for p:=range m{"
+			checkGuard(t, test+"(*p)++};x.mu.Unlock()", true)
+			checkGuard(t, test+"p=nil;_=p};x.mu.Unlock()", false)
+		})
+	}
+	for _, init := range []string{"m:=map[*int]*int{x.a:new(int)}", "m:=map[*int]*int{};m[x.a]=new(int)"} {
+		checkGuard(t, prefix+init+";for _,p:=range m{(*p)++};x.mu.Unlock()", false)
+	}
+	checkGuard(t, prefix+"m:=map[*int]*int{new(int):x.a};for p:=range m{(*p)++};x.mu.Unlock()", false)
+}
