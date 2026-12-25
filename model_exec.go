@@ -541,6 +541,10 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			switch e := e.(type) {
 			case *boundsPanic:
 				v.projectPayload(projectedBounds{e.index, e.limit, e.code})
+			case assertionPanic:
+				v.projectPayload(v.projectTypes(e.from, e.concrete, e.to))
+			case unhashablePanic:
+				v.projectPayload(v.projectTypes(nil, v.tables[e.table-1].typ, nil))
 			case libraryPanic:
 				v.projectPayload(msg)
 			default:

@@ -174,6 +174,9 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 		if check, ok := payload.(projectedCheckPanic); ok {
 			origin, payload = callbackPanic, check.value
 		}
+		if fault, ok := payload.(projectedTypes); ok && fault.unsupported != nil {
+			return result, fmt.Errorf("schedtest: native projection cannot compare runtime type %s", fault.unsupported)
+		}
 		if typed, ok := payload.(typedPanic); ok && !projectable(typed.typ, false) {
 			return result, fmt.Errorf("schedtest: native projection cannot compare panic payload of type %s", typed.typ)
 		}
@@ -252,6 +255,8 @@ func nativeRunner(p *program, replacements []string, setup func(*Scenario), fini
 			switch want := payload.(type) {
 			case typedPanic:
 				result.Reproduced = want.matches(p.payload)
+			case projectedTypes:
+				result.Reproduced = want.matches(p.raw)
 			case projectedBounds:
 				result.Reproduced = want.matches(p.raw)
 			case errorPayload:
@@ -648,7 +653,8 @@ func (v *Executor) panicPayload(t types.Type, x int64) any {
 		if v.Load(x) == 0 {
 			return runtime.TypeAssertionError{}
 		}
-		return runtimeError(v.text[v.assertionText(x)])
+		e := v.assertions[v.Load(x)-1]
+		return v.projectTypes(e.from, e.concrete, e.to)
 	}
 	if panicNilPointer(t) {
 		if x == 0 {
@@ -694,7 +700,8 @@ func (v *Executor) projectPanic(x int64) {
 			fields := v.values[box[1]]
 			v.projectPayload(projectedBounds{indexBound{fields[1], fields[3] != 0}, fields[2], fields[4]})
 		case v.unhashableError:
-			v.projectPayload(runtimeError(v.text[v.values[box[1]][0]]))
+			table := v.values[box[1]][1]
+			v.projectPayload(v.projectTypes(nil, v.tables[table-1].typ, nil))
 		case v.runtimeError, v.plainError:
 			v.projectPayload(runtimeError(v.text[box[1]]))
 		default:

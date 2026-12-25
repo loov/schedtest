@@ -336,6 +336,11 @@ actors one at a time in registration order. It stops if the full-copy run or cle
 invalid mutex unlock, which would terminate the test process. Cleanup
 must finish without blocking or requiring another explicit step.
 
+A contract, rejected call or instruction limit can end an actor inside
+a step. Replay refuses to run past such a stop. When comparing a
+recovered type assertion or map-key panic, replay also refuses a type
+whose Go identity it cannot establish, such as a local named type.
+
 Use `Actor.Fatal` or `Actor.Fatalf` for assertions in scenarios you
 plan to replay. Replay rejects a closure that captures a `*testing.T`
 because Go would report assertions directly to that test.

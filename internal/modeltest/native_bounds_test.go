@@ -93,3 +93,72 @@ func TestNativeAssertionPayload(t *testing.T) {
 		}
 	}
 }
+
+func firstNativeFault(i int) {
+	type X int
+	type V []int
+	var m map[any]int
+	switch i {
+	case 0:
+		_ = any(X(1)).(string)
+	case 1:
+		_ = m[V{}]
+	case 2:
+		_ = any(1).(string)
+	case 3:
+		_ = m[[]int{}]
+	}
+}
+
+func otherNativeFault(i int) {
+	type X int
+	type V []int
+	var m map[any]int
+	switch i {
+	case 0:
+		_ = any(X(1)).(string)
+	case 1:
+		_ = m[V{}]
+	case 2:
+		_ = any(int8(1)).(string)
+	case 3:
+		_ = m[[]byte{}]
+	}
+}
+
+func TestNativeFaultIdentity(t *testing.T) {
+	for i := range 4 {
+		for _, rethrow := range []bool{false, true} {
+			for _, replace := range []bool{false, true} {
+				cfg := schedtest.ModelConfig{Interpret: true}
+				if replace {
+					cfg.Replace = map[string]string{"modeltest.firstNativeFault": "otherNativeFault"}
+				}
+				type input struct {
+					Which   int
+					Rethrow bool
+				}
+				m, err := schedtest.CompileCaseWithConfig(cfg, input{i, rethrow}, func(s *schedtest.Scenario, in input) {
+					s.Go("actor", func(a *schedtest.Actor) {
+						if in.Rethrow {
+							defer func() { panic(recover()) }()
+						}
+						firstNativeFault(in.Which)
+					})
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, f := m.Explore(schedtest.Options{})
+				r, err := m.ReplayNative(t, f)
+				if i < 2 {
+					if err == nil || r.Reproduced || r.Native != nil {
+						t.Errorf("ambiguous %d rethrow=%t replace=%t: reproduced=%t err=%v", i, rethrow, replace, r.Reproduced, err)
+					}
+				} else if err != nil || r.Reproduced == replace {
+					t.Errorf("case %d rethrow=%t replace=%t: reproduced=%t err=%v", i, rethrow, replace, r.Reproduced, err)
+				}
+			}
+		}
+	}
+}
