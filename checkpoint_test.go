@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -323,4 +324,41 @@ func TestCheckpointAttachCallbacks(t *testing.T) {
 	if err != nil || !st.Complete || traces == 0 || storage != 1 || goals != 1 {
 		t.Fatal(st, err, traces, storage, goals)
 	}
+}
+
+// A checkpoint replays the prefix leading to its next branch. That
+// replay must respect fresh limits without charging the saved steps.
+func TestCheckpointPrefixDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		calls := 0
+		m := Machine[int]{
+			Actors: 1,
+			Offer: func(s, _ int) (string, int) {
+				if s < 10 {
+					return "step", 1
+				}
+				if s == 10 {
+					return "last", 2
+				}
+				return "", 0
+			},
+			Resume: func(s int, _ Choice) int { calls++; time.Sleep(time.Second); return s + 1 },
+		}
+		cp := &Checkpoint{ID: "reconstruct"}
+		o := Options{MaxRuns: 1, Coverage: true, Checkpoint: cp}
+		if st, err := m.Explore(o); err != nil || st.Steps != 11 || cp.Done() {
+			t.Fatal(st, err)
+		}
+		hits := maps.Clone(cp.data.Hits)
+		calls = 0
+		o.TimeLimit = 3 * time.Second
+		st, err := m.Explore(o)
+		if err != nil || st.Steps != 0 || st.Runs != 0 || cp.Done() || calls != 3 || !maps.Equal(cp.data.Hits, hits) {
+			t.Fatalf("%+v, %v, %d calls, hits %v", st, err, calls, cp.data.Hits)
+		}
+		o.TimeLimit = 0
+		if st, err := m.Explore(o); err != nil || st.Steps != 1 || !st.Complete || !cp.Done() {
+			t.Fatal(st, err)
+		}
+	})
 }

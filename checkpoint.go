@@ -276,7 +276,7 @@ func (c *campaign[S]) visitBudget(state S, last, used int, key uint64) (bool, er
 			f.Variant = 0
 			continue
 		}
-		if !resume && c.exhausted() {
+		if c.exhausted() {
 			return false, nil
 		}
 		c.path = append(c.path, choice)
