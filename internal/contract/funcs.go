@@ -349,6 +349,9 @@ func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
 	case types.Universe.Lookup("copy"):
 		return !c.emptySlice(call.Args[0]) && !c.emptySlice(call.Args[1])
 	case types.Universe.Lookup("append"):
+		if call.Ellipsis.IsValid() && c.emptySlice(call.Args[1]) {
+			return false
+		}
 		s, ok := ast.Unparen(call.Args[0]).(*ast.SliceExpr)
 		return !ok || !s.Slice3 || !c.sameBound(s.High, s.Max)
 	}
@@ -356,8 +359,15 @@ func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
 }
 
 func (c *Rewriter) emptySlice(x ast.Expr) bool {
-	s, ok := ast.Unparen(x).(*ast.SliceExpr)
-	return ok && c.sameBound(s.Low, s.High)
+	switch s := ast.Unparen(x).(type) {
+	case *ast.SliceExpr:
+		return c.sameBound(s.Low, s.High)
+	case *ast.CompositeLit:
+		return len(s.Elts) == 0
+	case *ast.CallExpr:
+		return typeutil.Callee(c.info, s) == types.Universe.Lookup("make") && len(s.Args) >= 2 && c.sameBound(nil, s.Args[1])
+	}
+	return false
 }
 
 func (c *Rewriter) sameBound(low, high ast.Expr) bool {
