@@ -1,12 +1,15 @@
 package schedtest
 
-import "time"
+import (
+	"sync/atomic"
+	"time"
+)
 
 // Timer is a controlled one-shot timer. Its deadline and the start
 // of its callback are separate scheduling events.
 type Timer struct {
 	deadline time.Time
-	stopped  bool
+	stopped  atomic.Bool
 }
 
 // AfterFunc registers a timer during setup. The scheduler offers the
@@ -31,11 +34,8 @@ func (r *Run) AfterFunc(name string, d time.Duration, fn func(*Actor)) *Timer {
 // stopped timer or a due callback, even if it has yet to run.
 // Call from setup or a scheduled actor.
 func (t *Timer) Stop() bool {
-	if t.stopped || t.remaining() == 0 {
-		return false
-	}
-	t.stopped = true
-	return true
+	// Several actors can run deferred stops together during teardown.
+	return t.remaining() != 0 && t.stopped.CompareAndSwap(false, true)
 }
 
 // remaining returns the time until the deadline, clamped to zero once due.

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -97,5 +98,24 @@ func TestNativeClockLimit(t *testing.T) {
 		if !errors.As(err, new(schedtest.Limitation)) {
 			t.Errorf("Delay %t: want a clock limitation, got %v", delay, err)
 		}
+	}
+}
+
+// A truncated schedule releases both actors into deferred cleanup.
+func TestConcurrentTimerStop(t *testing.T) {
+	var wins atomic.Int32
+	_, err := schedtest.Explore(t, func(s *schedtest.Scenario) {
+		tm := s.AfterFunc("alarm", time.Hour, func(*schedtest.Actor) {})
+		s.Group("pair", 2, func(a *schedtest.Actor) {
+			defer func() {
+				if tm.Stop() {
+					wins.Add(1)
+				}
+			}()
+			a.Step("wait")
+		})
+	}, schedtest.Options{Schedule: "1,2"})
+	if err != nil || wins.Load() != 1 {
+		t.Fatalf("successful stops %d, err %v", wins.Load(), err)
 	}
 }

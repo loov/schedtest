@@ -121,7 +121,7 @@ func (a *Actor) Ready() bool {
 		a.refresh()
 	}
 	if a.timer != nil {
-		return !a.timer.stopped && a.timer.remaining() == 0
+		return !a.timer.stopped.Load() && a.timer.remaining() == 0
 	}
 	return a.variants > 0 && (a.lock == nil || !a.lock.locked) && (a.cond == nil || !a.cond.waiting[a.id])
 }
@@ -269,7 +269,7 @@ func (r *Run) choices(choices []alternative) []alternative {
 		delay = r.Delay()
 	}
 	for i, a := range r.actors {
-		if a.timer != nil && !a.timer.stopped {
+		if a.timer != nil && !a.timer.stopped.Load() {
 			if d := a.timer.remaining(); d > 0 && (delay <= 0 || d < delay) {
 				delay = d
 			}
@@ -479,7 +479,7 @@ type misuse string
 
 // finished reports whether the actor returned or its timer was canceled.
 func (a *Actor) finished() bool {
-	return a.done || a.timer != nil && a.timer.stopped
+	return a.done || a.timer != nil && a.timer.stopped.Load()
 }
 
 // Await blocks until the scheduler selects a variant. The scheduler calls
