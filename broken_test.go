@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"os/exec"
 	"runtime/debug"
@@ -363,5 +364,50 @@ func TestCyclicJoin(t *testing.T) {
 	_, failure := m.Explore(Options{})
 	if failure == nil || !strings.Contains(failure.Error(), "containing a cycle") {
 		t.Fatalf("expected a cycle report, got %v", failure)
+	}
+}
+
+type cyclicFloat float64
+
+func (cyclicFloat) Error() string   { return "nan" }
+func (e cyclicFloat) Unwrap() error { return e }
+
+type errorList []error
+
+func (errorList) Error() string     { return "list" }
+func (e errorList) Unwrap() []error { return e }
+
+func TestCyclicListSibling(t *testing.T) {
+	cycle := make(errorList, 1)
+	cycle[0] = cycle
+	last := errorList{Violation("x")}
+	for _, first := range []error{cycle, cyclicSlice{1}, cyclicSlices{1}, cyclicFloat(math.NaN())} {
+		for _, bad := range []error{errors.Join(first, last), errorList{first, last}} {
+			e := sound(bad)
+			if !has[Violation](bad) || !wraps(e, Violation("x")) || !errors.Is(e, Violation("x")) || !errors.As(e, new(Violation)) {
+				t.Errorf("lost violation after %T in %T", first, bad)
+			}
+		}
+	}
+}
+
+type cyclicMap map[int]error
+
+func (cyclicMap) Error() string   { return "map" }
+func (m cyclicMap) Unwrap() error { return m[0] }
+
+func TestWideErrorSiblings(t *testing.T) {
+	m := cyclicMap{}
+	m[0] = m
+	for _, first := range []error{m, cyclicFloat(math.NaN())} {
+		list := []error{first}
+		for range 100 {
+			list = append(list, io.EOF)
+		}
+		list = append(list, fmt.Errorf("last: %w", Violation("x")))
+		e := sound(errors.Join(list...))
+		if !errors.Is(e, Violation("x")) || !has[Violation](e) {
+			t.Errorf("lost last sibling after %T", first)
+		}
 	}
 }

@@ -43,52 +43,61 @@ func walkError(err error, strict bool, visit func(error) bool) bool {
 	// Keep a total bound for errors that manufacture new children. A
 	// cycle in one branch must not spend that bound on behalf of siblings.
 	budget := 1 << 16
-	active := make(map[error]bool)
-	unchecked := budget / 8
-	var walk func(error) bool
-	walk = func(err error) bool {
+	active := make(map[any]bool)
+	var walk func(error, int) bool
+	walk = func(err error, reserve int) bool {
 		if err == nil {
 			return false
 		}
 		if !strict {
 			defer func() { _ = recover() }()
 		}
-		if budget--; budget < 0 {
+		if budget <= reserve {
 			panic("too many wrapped errors")
 		}
+		budget--
 		if visit(err) {
 			return true
 		}
-		if v := reflect.ValueOf(err); v.Comparable() && v.Equal(v) {
-			if active[err] {
+		var key any
+		v := reflect.ValueOf(err)
+		switch {
+		case v.Kind() == reflect.Slice || v.Kind() == reflect.Map:
+			key = panicReference(v)
+		case v.Comparable() && v.Equal(v):
+			key = err
+		}
+		if key != nil {
+			if active[key] {
 				panic("error wraps itself")
 			}
-			active[err] = true
-			defer delete(active, err)
-		} else {
-			// Slices and values containing NaN cannot serve as map keys
-			// for cycle detection. Leave room to inspect comparable siblings.
-			unchecked--
-			if unchecked < 0 {
-				panic("too many uncomparable errors")
-			}
+			active[key] = true
+			defer delete(active, key)
 		}
 		switch x := err.(type) {
 		case interface{ Unwrap() error }:
-			return walk(x.Unwrap())
+			return walk(x.Unwrap(), reserve)
 		case interface{ Unwrap() []error }:
-			for _, child := range x.Unwrap() {
-				if budget <= 0 {
+			children := x.Unwrap()
+			for i, child := range children {
+				if budget <= reserve {
 					panic("too many wrapped errors")
 				}
-				if walk(child) {
+				// Reserve a visit per remaining sibling, then leave some
+				// of the spare budget for errors they wrap.
+				keep := reserve
+				if remaining := len(children) - i - 1; remaining > 0 {
+					keep += min(remaining, budget-keep-1)
+					keep += min(64, (budget-keep)/2)
+				}
+				if walk(child, keep) {
 					return true
 				}
 			}
 		}
 		return false
 	}
-	return walk(err)
+	return walk(err, 0)
 }
 
 // find is errors.AsType for errors from the code under test. Their methods
