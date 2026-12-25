@@ -514,7 +514,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 	}
 	site := v.t.site()
 	if msg, table, ok := v.recoverable(e); ok {
-		if unwound != nil && v.recovers && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
+		if unwound != nil && v.unwinds && len(v.t.frames) > 0 && (v.mode != inContract || len(v.t.frames) > v.contractDepth) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
 			value := v.str(msg)
@@ -841,7 +841,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 		}
 		if _, boxed := i.X.(*ssa.MakeInterface); !boxed && v.eval(i.X) == 0 {
 			msg := new(runtime.PanicNilError).Error()
-			if !v.recovers {
+			if !v.unwinds {
 				panic(runtimeError(msg))
 			}
 			// The runtime turns a nil interface into a non-nil pointer.
@@ -852,10 +852,10 @@ func (v *Executor) stepSSA(f *frame) bool {
 			return false
 		}
 		text := "panic: "
-		if !v.recovers || !delayedError(v.eval(i.X)) {
+		if !v.unwinds || !delayedError(v.eval(i.X)) {
 			text += v.panicText(i.X)
 		}
-		if !v.recovers {
+		if !v.unwinds {
 			if v.formatting() {
 				panic(limitation(formatPanic))
 			}

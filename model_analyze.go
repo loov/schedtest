@@ -59,7 +59,8 @@ type analysis struct {
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
 	replacements   map[*ssa.Function]*ssa.Function
-	recovers       bool // recover or Goexit can stop a panic, so run deferred calls
+	recovers       bool // recover or Goexit can stop a panic
+	unwinds        bool // a deferred call may block or replace a panic even without recover
 	tryLocks       bool // TryLock, TryRLock or a contract can see a held lock
 	syncState      bool // a contract reads a WaitGroup, Once or Cond
 	holders        bool // a contract or lock order needs to know who holds a lock, see thread.held. initialize sets it for a directive that locks
@@ -72,8 +73,8 @@ type analysis struct {
 	boundsError     int64
 	plainError      int64
 	unhashableError int64
-	runtimeError    int64 // dispatch table of libmodel.RuntimeError when recovers
-	panicString     int64 // dispatch table of string when recovers
+	runtimeError    int64 // dispatch table of libmodel.RuntimeError when unwinding
+	panicString     int64 // dispatch table of string when unwinding
 }
 
 // A configuration key names the setup package by name and other
@@ -189,6 +190,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					if b, ok := call.Common().Value.(*ssa.Builtin); ok && b.Name() == "recover" || name == "runtime.Goexit" {
 						a.recovers = true
 					}
+					_, deferred := ins.(*ssa.Defer)
+					a.unwinds = a.unwinds || deferred || a.recovers
 					switch name {
 					case "schedtest.Transition":
 						result := static.Signature.Params().At(1).Type().Underlying().(*types.Signature).Results().At(0).Type()
@@ -463,7 +466,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	// allocate more types with invariants. Repeat until nothing is new.
 	for functions, tables := 0, 0; functions < len(a.functions) || tables < len(a.tables); {
 		functions, tables = len(a.functions), len(a.tables)
-		if a.recovers {
+		if a.unwinds {
 			a.recoverTables(root.Prog)
 		}
 		issues = append(issues, a.resolveMethods(root, visit, replace)...)
