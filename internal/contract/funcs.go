@@ -345,7 +345,9 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) || len(keys) > 0 && !c.emptySlice(e.Args[0]) {
 					walk(single(e.Args[0]))
 				}
-				elements(c.sliceValues(e))
+				for _, value := range c.sliceValues(e) {
+					element(value, 1, false)
+				}
 			default:
 				if active[b] {
 					return
@@ -448,28 +450,32 @@ func storedReference(t types.Type) bool {
 
 // sliceValues describes the elements written by append or copy. A
 // spread or copy supplies an element of the source, not the slice itself.
-func (c *Rewriter) sliceValues(call *ast.CallExpr) []ast.Expr {
-	if s, ok := c.info.TypeOf(call.Args[0]).Underlying().(*types.Slice); ok && !storedReference(s.Elem()) {
-		return nil
+func (c *Rewriter) sliceValues(call *ast.CallExpr) []binding {
+	args := c.assigned(call.Args)
+	dst := c.bindingType(args[0])
+	elem := dst // a generic slice can keep references
+	if s, ok := dst.Underlying().(*types.Slice); ok {
+		elem = s.Elem()
+		if !storedReference(elem) {
+			return nil
+		}
 	}
 	if call.Ellipsis.IsValid() || typeutil.Callee(c.info, call) == types.Universe.Lookup("copy") {
-		return []ast.Expr{&ast.IndexExpr{X: call.Args[1]}}
+		args[1].element = elem
 	}
-	return call.Args[1:]
+	return args[1:]
 }
 
 // sliceStore reports whether a builtin call may write elements into its
 // first argument. A full slice with no spare capacity forces append to
 // allocate, and copy cannot write through a zero length slice.
 func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
-	if len(call.Args) < 2 {
-		return false
-	}
 	switch typeutil.Callee(c.info, call) {
 	case types.Universe.Lookup("copy"):
-		return !c.emptySlice(call.Args[0]) && !c.emptySlice(call.Args[1])
+		args := c.assigned(call.Args)
+		return !c.emptySlice(args[0].x) && !c.emptySlice(args[1].x)
 	case types.Universe.Lookup("append"):
-		if call.Ellipsis.IsValid() && c.emptySlice(call.Args[1]) {
+		if len(c.assigned(call.Args)) < 2 || call.Ellipsis.IsValid() && c.emptySlice(call.Args[1]) {
 			return false
 		}
 		s, ok := ast.Unparen(call.Args[0]).(*ast.SliceExpr)
@@ -558,7 +564,7 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 		case *ast.CallExpr:
 			if f.sliceStore(n) {
 				for _, value := range f.sliceValues(n) {
-					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, single(value), false})
+					pending.stores = append(pending.stores, store{&ast.IndexExpr{X: n.Args[0]}, value, false})
 				}
 			}
 			if len(n.Args) == 0 || f.info.Types[n.Fun].IsType() || f.info.Types[n.Fun].IsBuiltin() {

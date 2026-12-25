@@ -361,3 +361,23 @@ func TestPromotedStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestTupleBuiltins(t *testing.T) {
+	t.Run("callback", func(t *testing.T) {
+		checkGuard(t, "func pair(s []func(),f func())([]func(),[]func()){return s,[]func(){f}}\n"+guardedSlice+"x.a[0]++;s:=[]func(){func(){}};copy(pair(s,x.mu.Unlock));s[0]()", true)
+	})
+	for _, test := range []struct {
+		name, pre, code string
+		want            bool
+	}{
+		{"copy", "func pair(s []int)([]int,[]int){return s,[]int{1}}", "copy(pair(x.a))", true},
+		{"append", "func pair(s []int)([]int,int){return s[:0],1}", "_=append(pair(x.a))", true},
+		{"copy source", "func pair(s []int)([]int,[]int){return []int{1},s}", "copy(pair(x.a))", false},
+		{"copied reference", "func pair(a [][]int,s []int)([][]int,[][]int){return a,[][]int{s}}", "a:=[][]int{nil};copy(pair(a,x.a));a[0][0]++", true},
+		{"appended reference", "func pair[T any](s T)([]T,T){return nil,s}", "a:=append(pair(x.a));a[0][0]++", true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			checkGuard(t, test.pre+"\n"+guardedSlice+test.code+";x.mu.Unlock()", test.want)
+		})
+	}
+}
