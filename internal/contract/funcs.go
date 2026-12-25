@@ -94,6 +94,10 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 						if c.assign([]ast.Expr{loop.Key, loop.Value}, c.assigned(call.Args), &pending) {
 							changed = true
 						}
+					} else if seq, ok := target.(*ast.CallExpr); ok {
+						if loop := pending.yields[call.Args[0]]; loop != nil && c.bindIterator(loop, seq, &pending) {
+							changed = true
+						}
 					} else if c.bindArgs(target, call.Args) {
 						changed = true
 					}
@@ -367,6 +371,20 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 						})
 					} else if fn := c.decls[c.variable(fun)]; fn != nil && fn.Body != nil {
 						c.resultValues(fn.Type, fn.Body, b.index, walk)
+					} else if len(e.Args) > 0 {
+						switch c.collectionTarget(fun) {
+						case viewOp, clipOp, mutateOp:
+							walk(single(e.Args[0]))
+						case cloneOp:
+							// A shallow copy keeps references in the elements.
+							if len(keys) > 0 {
+								walk(single(e.Args[0]))
+							}
+						case valuesOp, keysOp, pairsOp, indexedOp, chunksOp:
+							if calls {
+								visit(e, len(keys))
+							}
+						}
 					}
 				})
 				delete(active, b)
@@ -479,8 +497,14 @@ func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
 		if len(c.assigned(call.Args)) < 2 || call.Ellipsis.IsValid() && c.emptySlice(call.Args[1]) {
 			return false
 		}
-		s, ok := ast.Unparen(call.Args[0]).(*ast.SliceExpr)
-		return !ok || !s.Slice3 || !c.sameBound(s.High, s.Max)
+		switch dst := ast.Unparen(call.Args[0]).(type) {
+		case *ast.SliceExpr:
+			return !dst.Slice3 || !c.sameBound(dst.High, dst.Max)
+		case *ast.CallExpr:
+			return c.collectionTarget(dst.Fun) != clipOp
+		default:
+			return true
+		}
 	}
 	return false
 }
@@ -799,6 +823,10 @@ func rangeCalls(t types.Type) bool {
 func (f *funcs) knownResult(fn *types.Func) bool {
 	if decl := f.decls[fn.Pos()]; fn.Pkg() == f.pkg && decl != nil && decl.Body != nil {
 		return true
+	}
+	switch collection(fn.Origin()) {
+	case keysOp, valuesOp, pairsOp, indexedOp, chunksOp:
+		return true // the only callback the iterator invokes is yield
 	}
 	pkg := fn.Pkg()
 	if pkg == nil || pkg.Path() != "context" {

@@ -9,7 +9,12 @@ const guardedSlice = "type box struct{mu sync.Mutex; a []int}\n//schedtest:ensur
 
 func checkGuard(t *testing.T, src string, want bool) {
 	t.Helper()
-	_, err := rewrite(t, "", decls+src+"}\n")
+	checkGuardSource(t, decls+src, want)
+}
+
+func checkGuardSource(t *testing.T, src string, want bool) {
+	t.Helper()
+	_, err := rewrite(t, "", src+"}\n")
 	if (err != nil) != want || err != nil && !strings.Contains(err.Error(), "and a lock guards it") {
 		t.Fatalf("want guarded read %t, got %v\n%s", want, err, src)
 	}
@@ -404,4 +409,46 @@ func TestEmptyWrites(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) { checkGuard(t, bytes+tt.code+";x.mu.Unlock()", tt.want) })
 	}
+}
+
+func TestCollectionStorage(t *testing.T) {
+	const imports = "package p\nimport (\"sync\"; \"slices\"; \"maps\"; \"sort\")\nvar _=slices.Sort[[]int]; var _=maps.Clone[map[int]int]; var _=sort.Ints\n"
+	const clip = "func clip[T any](s []T) []T{return slices.Clip(s)}\n"
+	for _, tt := range []struct {
+		name, pre, code string
+		want            bool
+	}{
+		{"view", "", "s:=slices.Clip(x.a);s[0]++", true},
+		{"view alias", "", "f:=slices.Clip[[]int];s:=f(x.a);clear(s)", true},
+		{"view helper", clip, "clip(x.a)[0]++", true},
+		{"view read", "", "_=slices.Clip(x.a)[0]", false},
+		{"view append", "", "_=append(slices.Clip(x.a),1)", false},
+		{"clone", "", "s:=slices.Clone(x.a);s[0]++", false},
+		{"clone inner", "", "s:=slices.Clone([][]int{x.a});s[0][0]++", true},
+		{"clone replace", "", "s:=slices.Clone([][]int{x.a});s[0]=nil", false},
+		{"map clone", "", "m:=maps.Clone(map[int][]int{0:x.a});m[0][0]++", true},
+		{"sort", "", "slices.Sort(x.a)", true},
+		{"sort alias", "", "f:=slices.Sort[[]int];f(x.a)", true},
+		{"sort helper", "", "func(){sort.Ints(x.a)}()", true},
+		{"sort clone", "", "slices.Sort(slices.Clone(x.a))", false},
+		{"delete", "", "_=slices.Delete(x.a,0,1)", true},
+		{"read", "", "_=slices.IsSorted(x.a)", false},
+		{"unrelated", "func Sort([]int){}\n", "Sort(x.a)", false},
+		{"values", "", "for s:=range slices.Values([][]int{x.a}){s[0]++}", true},
+		{"values alias", "", "seq:=slices.Values([][]int{x.a});for s:=range seq{clear(s)}", true},
+		{"values read", "", "for s:=range slices.Values([][]int{x.a}){_=s}", false},
+		{"all", "", "for _,s:=range slices.All([][]int{x.a}){clear(s)}", true},
+		{"backward", "", "for _,s:=range slices.Backward([][]int{x.a}){s[0]++}", true},
+		{"chunk", "", "for s:=range slices.Chunk(x.a,1){s[0]++}", true},
+		{"map values", "", "for s:=range maps.Values(map[int][]int{0:x.a}){s[0]++}", true},
+		{"map all", "", "for _,s:=range maps.All(map[int][]int{0:x.a}){s[0]++}", true},
+	} {
+		t.Run(tt.name, func(t *testing.T) { checkGuardSource(t, imports+tt.pre+guardedSlice+tt.code+";x.mu.Unlock()", tt.want) })
+	}
+	checkGuardSource(t, imports+guardedSlice+"for s:=range slices.Values([][]int{x.a}){s[0]++}", false)
+	const ptr = "type box struct{mu sync.Mutex; a *int}\n//schedtest:ensures *x.a==1\nfunc(x *box) f(){x.mu.Lock();m:=map[*int]*int{x.a:new(int)};"
+	for _, key := range []string{"seq:=maps.Keys(m);for p:=range seq", "for p:=range maps.All(m)", "for p:=range maps.Keys(m)"} {
+		checkGuardSource(t, imports+ptr+key+"{(*p)++};x.mu.Unlock()", true)
+	}
+	checkGuardSource(t, imports+ptr+"for p:=range maps.Values(m){(*p)++};x.mu.Unlock()", false)
 }
