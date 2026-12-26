@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"os"
 	"path/filepath"
 	"slices"
@@ -114,9 +115,15 @@ func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, rep
 	if needed {
 		dst = filepath.Join(pkg.Dir, DefaultOutput)
 	} else if out := data[DefaultOutput]; generatedFile(out) && !helpersOnly(out) {
-		// No current plan will replace the old registration.
-		dst = filepath.Join(pkg.Dir, DefaultOutput)
-		replace[dst] = ""
+		// Another output holds plans, but this one can hold more of them.
+		current, err := currentPlans(build, pkg, DefaultOutput, data)
+		if !current && compiles(build, pkg, DefaultOutput, data) {
+			// Nothing will replace the old registration.
+			dst = filepath.Join(pkg.Dir, DefaultOutput)
+			replace[dst] = ""
+		} else if !current {
+			outdated[filepath.Join(pkg.Dir, DefaultOutput)] = err
+		}
 	}
 	if !needed && !native {
 		return custom, nil
@@ -208,6 +215,30 @@ func currentPlans(build gosource.Build, pkg gosource.Package, base string, data 
 		return false, nil
 	}
 	return false, first
+}
+
+// compiles reports whether the package and its internal tests type-check
+// without the file base.
+func compiles(build gosource.Build, pkg gosource.Package, base string, data map[string][]byte) bool {
+	fs := token.NewFileSet()
+	var files []*ast.File
+	for _, name := range slices.Concat(pkg.GoFiles, pkg.TestGoFiles) {
+		if name == base {
+			continue
+		}
+		file, err := parser.ParseFile(fs, filepath.Join(pkg.Dir, name), data[name], parser.SkipObjectResolution)
+		if err != nil {
+			return false
+		}
+		files = append(files, file)
+	}
+	sizes, err := build.Sizes(pkg.Dir)
+	if err != nil {
+		return false
+	}
+	cfg := types.Config{Importer: build.Importer(pkg.Dir, fs, files), Sizes: sizes}
+	_, err = cfg.Check(pkg.ImportPath, fs, files, nil)
+	return err == nil
 }
 
 // plansBeside returns the path of a test file that pkg does not have, for
