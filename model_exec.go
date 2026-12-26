@@ -49,6 +49,7 @@ type Executor struct {
 	contractDepth int
 	keeps         bool // the contract saves what it reads for a later one
 	restart       *restart
+	contractTemps map[int64]bool // allocations private to contracts during setup
 }
 
 // readOnly names the read-only mode the executor is in, for failures.

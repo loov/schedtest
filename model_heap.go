@@ -33,6 +33,12 @@ func (v *Executor) allocate(size int64, elem types.Type) int64 {
 		w.objects = append(buf, v.objects...)
 		v.objects = w.objects
 	}
+	if v.mode == inContract && v.outer == inSetup {
+		if v.contractTemps == nil {
+			v.contractTemps = make(map[int64]bool)
+		}
+		v.contractTemps[base] = true
+	}
 	v.objects = append(v.objects, object{base, size, elem})
 	return base
 }

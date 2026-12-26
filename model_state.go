@@ -716,7 +716,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	p.retained += bytesOf(p.fixed)
 	p.fixedTimers = len(s.timers)
 	p.fixedEnd = s.size
-	p.typeChecks = s.findTypeChecks(a.typeInvariants)
+	p.typeChecks = setup.findTypeChecks(a.typeInvariants)
 	s.initScratch()
 	if a.children > 0 {
 		s.actors = append(s.actors, make([]thread, a.children)...)

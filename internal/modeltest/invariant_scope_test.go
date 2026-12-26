@@ -151,3 +151,24 @@ func TestScenarioInvariantAfterSetup(t *testing.T) {
 		s.Invariant(func() bool { return ready })
 	})
 }
+
+// brokenPair returns an object that would fail its invariant in setup.
+func brokenPair() *typeonly.Pair { return &typeonly.Pair{A: 1} }
+
+func TestTypeInvariantContractStorage(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		//schedtest:assert brokenPair().A == 1
+		//schedtest:assert (&[1]typeonly.Pair{{B: 1}})[0].B == 1
+		s.Go("a", func(*schedtest.Actor) {})
+	}, schedtest.Options{})
+
+	// Dropping the same object in setup must still fail.
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		//schedtest:assert brokenPair().A == 1
+		brokenPair()
+		s.Go("a", func(*schedtest.Actor) {})
+	})
+	if err == nil || !strings.Contains(err.Error(), "Pair invariant p.A == p.B") {
+		t.Fatal(err)
+	}
+}

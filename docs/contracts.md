@@ -245,7 +245,8 @@ check their contracts.
 An invariant covers each object of its type that setup allocated,
 including objects stored in the fields and arrays of others. That takes
 in temporary objects that nothing refers to once setup ends, so a value
-that setup breaks and drops still fails compilation. It does not cover
+that setup breaks and drops still fails compilation. Objects allocated
+privately by a contract check are excluded. The invariant does not cover
 an object that an actor allocates later, nor a value stored as such in a
 map, a channel or an interface, which holds a copy rather than the
 object. Store a pointer there to have the object checked. A struct that

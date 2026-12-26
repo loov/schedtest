@@ -39,7 +39,9 @@ func typeInvariants(prog *ssa.Program) map[types.Type]*ssa.Function {
 // never collected, so the list also has objects that setup dropped. Leaving
 // them out would take a trace of every root, and a missed root would drop
 // a check without notice.
-func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCheck {
+// A contract can allocate its own temporary storage during setup. These
+// objects belong only to the check, even when saved in an old expression.
+func (s *Executor) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCheck {
 	if len(invariants) == 0 {
 		return nil
 	}
@@ -56,7 +58,7 @@ func (s *image) findTypeChecks(invariants map[types.Type]*ssa.Function) []typeCh
 		}
 	}
 	for _, obj := range s.fixed {
-		if obj.elem == nil {
+		if obj.elem == nil || s.contractTemps[obj.base] {
 			continue
 		}
 		size := width(obj.elem)
