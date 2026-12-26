@@ -442,7 +442,7 @@ func TestHits(t *testing.T){schedtest.Check(t,Hits,schedtest.Options{})}`
 	if err := os.WriteFile("hits_test.go", []byte(raced), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if out := explore(); !strings.Contains(out, "plans_test.go are out of date") {
+	if out := explore(); !strings.Contains(out, "plans_test.go is out of date") {
 		t.Error("changed source:", out)
 	}
 }

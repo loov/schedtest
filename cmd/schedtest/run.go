@@ -98,7 +98,7 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 			if err := files.Outdated[path]; err != nil {
 				fmt.Fprintf(os.Stderr, "schedtest: cannot compare the plans in %s with their source: %v\n", path, err)
 			} else {
-				fmt.Fprintf(os.Stderr, "schedtest: the plans in %s are out of date and this run uses them; regenerate the file with schedgen\n", path)
+				fmt.Fprintf(os.Stderr, "schedtest: the generated code in %s is out of date and this run uses it; regenerate the file with schedgen\n", path)
 			}
 		}
 		if c.compiled {
