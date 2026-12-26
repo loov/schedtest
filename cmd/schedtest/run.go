@@ -109,7 +109,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		Reports: reports, Minimize: mode == "minimize", Legacy: replay != nil && replay.Version == 0,
 		Overlay: files.Source, Flags: build.Flags, Linker: linker,
 	}
-	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", c.filter}
+	// The marker is a -run flag too, so that go test ignores the pattern in
+	// GOFLAGS. Pass it on when this command has none.
+	argv := []string{"test", "-count=1", "-v", req.Marker(), "-run", cmp.Or(c.filter, env["run"])}
 	if replay != nil {
 		argv = append(argv, "-bench", c.bench)
 	}
