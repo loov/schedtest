@@ -4,7 +4,7 @@ import "testing"
 
 // A lock can sit in any part of the struct that is stored in place.
 func TestLockShapes(t *testing.T) {
-	const pre = "type inner struct{mu sync.Mutex;k int};type base struct{inner};type gen[T any] struct{l T};type tree []tree\n"
+	const pre = "type inner struct{mu sync.Mutex;k int};type base struct{inner};type gen[T any] struct{l T};type tree []tree;type branch [1][]branch;type forest[T any] map[int][2]forest[T];type locks[T any] [][]T\n"
 	for _, tt := range []struct {
 		name, typ, lock string
 		want            bool
@@ -23,6 +23,9 @@ func TestLockShapes(t *testing.T) {
 		{"slice of pointers", "mus []*sync.Mutex", "x.mus[0]", true},
 		{"slice of arrays", "mus [][1]sync.Mutex", "x.mus[0][0]", true},
 		{"slice in struct", "in struct{mus []sync.Mutex}", "x.in.mus[0]", true},
+		{"nested slices", "mus [][]sync.Mutex", "x.mus[0][0]", true},
+		{"nested map", "mus map[int][]*sync.Mutex", "x.mus[0][0]", true},
+		{"generic slices", "mus locks[sync.Mutex]", "x.mus[0][0]", true},
 		{"map", "mus map[int]*sync.Mutex", "x.mus[0]", true},
 		{"cond", "c *sync.Cond", "x.c.L", true},
 		{"cond value", "c sync.Cond", "x.c.L", true},
@@ -36,6 +39,9 @@ func TestLockShapes(t *testing.T) {
 		// Their own locks guard only their own state.
 		{"once", "once sync.Once;l *inner", "x.l.mu", false},
 		{"wait group", "wg sync.WaitGroup;sm sync.Map;p sync.Pool;l *inner", "x.l.mu", false},
+		{"recursive array", "all branch;mu sync.Mutex", "x.mu", true},
+		{"recursive map", "all forest[int];l *inner", "x.l.mu", false},
+		{"nested objects", "all [][]inner", "x.all[0][0].mu", false},
 		{"recursive", "all tree;l *inner", "x.l.mu", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

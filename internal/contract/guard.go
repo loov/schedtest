@@ -922,8 +922,8 @@ func (c *Rewriter) holdsMutex(st *types.Struct) bool {
 // If no concrete argument is visible, the field might still be a lock.
 func (c *Rewriter) mutexType(t types.Type, embedded bool) bool {
 	type key struct {
-		param   *types.TypeParam
-		pointer bool
+		typ                     types.Type
+		pointer, embedded, away bool
 	}
 	var seen map[key]bool
 	known := false
@@ -937,13 +937,28 @@ func (c *Rewriter) mutexType(t types.Type, embedded bool) bool {
 			}
 			t, pointer = ptr.Elem(), true
 		}
+		// A cycle can cross an array or type argument before returning
+		// to a named container. The same type can contribute a lock
+		// in one position but lead to a separate object in another.
+		t = types.Unalias(t)
+		switch t.(type) {
+		case *types.Named, *types.TypeParam:
+			k := key{t, pointer, embedded, away}
+			if seen[k] {
+				return false
+			}
+			if seen == nil {
+				seen = make(map[key]bool)
+			}
+			seen[k] = true
+		}
 		for _, name := range []string{"Lock", "Unlock", "RLock", "RUnlock"} {
 			method, index, _ := types.LookupFieldOrMethod(t, true, nil, name)
 			if method != nil && lockSignature(method) && (len(index) == 1 || !pointer && !away || embedded) {
 				return true
 			}
 		}
-		p, ok := types.Unalias(t).(*types.TypeParam)
+		p, ok := t.(*types.TypeParam)
 		if !ok {
 			known = true
 			switch {
@@ -963,25 +978,10 @@ func (c *Rewriter) mutexType(t types.Type, embedded bool) bool {
 			case *types.Array:
 				return visit(u.Elem(), false, false, away)
 			case *types.Slice, *types.Map:
-				// An element that is a container again could be the
-				// type itself, as in type tree []tree.
-				elem := u.(elementType).Elem()
-				switch elem.Underlying().(type) {
-				case *types.Slice, *types.Map:
-					return false
-				}
-				return visit(elem, false, false, true)
+				return visit(u.(elementType).Elem(), false, false, true)
 			}
 			return false
 		}
-		k := key{p, pointer}
-		if seen[k] {
-			return false
-		}
-		if seen == nil {
-			seen = make(map[key]bool)
-		}
-		seen[k] = true
 		args := c.typeArguments(p)
 		if len(args) == 0 {
 			return true
