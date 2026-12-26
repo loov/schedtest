@@ -464,7 +464,9 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 			}
 		case *ast.CallExpr:
 			switch {
-			case c.info.Types[e.Fun].IsType():
+			case c.info.Types[e.Fun].IsType(),
+				typeutil.Callee(c.info, e) == types.Unsafe.Scope().Lookup("SliceData"),
+				typeutil.Callee(c.info, e) == types.Unsafe.Scope().Lookup("Slice"):
 				walk(single(e.Args[0]))
 			case typeutil.Callee(c.info, e) == types.Universe.Lookup("new"):
 				arg := e.Args[0]
