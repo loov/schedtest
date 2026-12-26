@@ -136,6 +136,26 @@ func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
 // checking the symbol table is insufficient because Machine links model
 // callbacks even when the experiment never invokes them.
 func guardRunners(t *testing.T, over map[string]string) {
+	guards, err := filepath.Abs("runner_guards.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	temp := filepath.Join(t.TempDir(), "guards.go")
+	studyWrite(t, temp, []byte(`package schedtest
+ type studyTrap int
+ const (traprunFrames studyTrap=iota; trapstepSSA; traplookupPlan)
+ func verifyTrap(want studyTrap,call func()){
+  defer func(){if got:=recover();got!=want{panic("inactive runner guard")}}()
+  call()
+ }
+ func init(){
+  v:=new(Executor)
+  verifyTrap(traprunFrames,func(){v.runFrames(0)})
+  verifyTrap(trapstepSSA,func(){v.stepSSA(nil)})
+  verifyTrap(traplookupPlan,func(){lookupPlan(nil)})
+ }
+ `))
+	over[guards] = temp
 	for name, want := range map[string][]string{"model_exec.go": {"runFrames", "stepSSA"}, "check.go": {"lookupPlan"}} {
 		path, err := filepath.Abs(name)
 		if err != nil {
@@ -161,7 +181,7 @@ func guardRunners(t *testing.T, over map[string]string) {
 			}
 			want = slices.Delete(want, idx, idx+1)
 			start, end := fs.Position(f.Body.Lbrace).Offset+1, fs.Position(f.Body.Rbrace).Offset
-			data = slices.Replace(data, start, end, []byte(fmt.Sprintf("panic(%q)", f.Name.Name))...)
+			data = slices.Replace(data, start, end, []byte(fmt.Sprintf("panic(trap%s)", f.Name.Name))...)
 		}
 		if len(want) != 0 {
 			t.Fatal("missing guards", want)
