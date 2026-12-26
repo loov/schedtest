@@ -17,6 +17,8 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/loov/schedtest/internal/gosource"
+
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -1443,6 +1445,14 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		elem := i.Type().Underlying().(*types.Slice).Elem()
 		size := sliceStride(elem)
 		if n < 0 || n > c || c > math.MaxInt || size > 0 && c > maxWords/size {
+			if n > 0 && n <= math.MaxInt {
+				if dst := appendOfMake(i); dst != nil {
+					_, old, _, _ := v.slice(dst)
+					if n > math.MaxInt-old || makeOverflow(old+n, gcSizes.Sizeof(elem), 0) {
+						panic(runtimeError("runtime error: growslice: len out of range"))
+					}
+				}
+			}
 			checkMakeSlice(n, c, elem)
 			panic(limitation("slice exceeds model allocation limit"))
 		}
@@ -1506,6 +1516,39 @@ var maxAllocationBytes = func() int64 {
 
 func makeOverflow(n, size, header int64) bool {
 	return n < 0 || n > math.MaxInt || size > 0 && n > (maxAllocationBytes-header)/size
+}
+
+// appendOfMake returns s when the compiler fuses append(s, make([]T, n)...)
+// into growslice. Like cmd/compile, only fuse a dynamic length when
+// converting it to uint cannot truncate a positive value.
+// A named temporary or explicit capacity can have the same SSA operands.
+func appendOfMake(m *ssa.MakeSlice) ssa.Value {
+	if _, constant := m.Len.(*ssa.Const); !constant && gcSizes.Sizeof(m.Len.Type()) > gcSizes.Sizeof(types.Typ[types.Uint]) {
+		return nil
+	}
+	body := m.Parent().Syntax()
+	if body == nil || gosource.Instrumented() {
+		return nil
+	}
+	for node := range ast.Preorder(body) {
+		a, ok := node.(*ast.CallExpr)
+		if !ok || !a.Ellipsis.IsValid() || len(a.Args) != 2 {
+			continue
+		}
+		mk, ok := ast.Unparen(a.Args[1]).(*ast.CallExpr)
+		if !ok || mk.Lparen != m.Pos() || len(mk.Args) != 2 {
+			continue
+		}
+		for _, ins := range m.Block().Instrs {
+			if call, ok := ins.(*ssa.Call); ok && call.Pos() == a.Lparen {
+				fn, ok := call.Call.Value.(*ssa.Builtin)
+				if ok && fn.Name() == "append" {
+					return call.Call.Args[0]
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func checkMakeSlice(n, c int64, elem types.Type) {

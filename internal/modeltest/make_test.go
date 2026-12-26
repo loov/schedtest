@@ -8,6 +8,7 @@ import (
 	"unsafe"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/gosource"
 )
 
 func makeOne[T any](n int) []T { return make([]T, n, 1) }
@@ -139,4 +140,56 @@ func TestGrowModelLimit(t *testing.T) {
 	if _, err := m.Explore(schedtest.Options{}); !errors.As(err, new(schedtest.Limitation)) {
 		t.Fatal(err)
 	}
+}
+
+func TestAppendMakeOverflow(t *testing.T) {
+	if unsafe.Sizeof(int(0)) < 8 {
+		t.Skip("MaxInt bytes fit in a 32-bit allocation size")
+	}
+	n := math.MaxInt
+	want := recoveredText(func() { _ = append([]int{1}, make([]int, n)...) })
+	schedtest.CheckCase(t, want, func(s *schedtest.Scenario, want string) {
+		s.Go("grow", func(a *schedtest.Actor) {
+			n := math.MaxInt - a.Choose("delta", 1)
+			type list []int
+			panicProgram(a, want, func() { _ = append(list{1}, (make(list, n))...) })
+			const bad = "runtime runtime error: makeslice: len out of range"
+			panicProgram(a, bad, func() { _ = append(list{1}, make(list, n, n)...) })
+			panicProgram(a, bad, func() { tmp := make(list, n); _ = append(list{1}, tmp...) })
+			panicProgram(a, bad, func() { _ = append(list{1}, make(list, -n)...) })
+		})
+	}, schedtest.Options{})
+}
+
+//go:noinline
+func appendWide(n int64) []int { return append([]int{1}, make([]int, n)...) }
+
+func TestAppendMakeWide(t *testing.T) {
+	// On 386 a nonconstant int64 length precludes append fusion.
+	want := recoveredText(func() { _ = appendWide(math.MaxInt) })
+	schedtest.CheckCase(t, want, func(s *schedtest.Scenario, want string) {
+		s.Go("grow", func(a *schedtest.Actor) {
+			n := int64(math.MaxInt - a.Choose("delta", 1))
+			panicProgram(a, want, func() { _ = appendWide(n) })
+			if len(appendWide(2)) != 3 {
+				a.Fatal("valid append")
+			}
+		})
+	}, schedtest.Options{})
+}
+
+func TestAppendMakeBoundary(t *testing.T) {
+	if unsafe.Sizeof(int(0)) < 8 || gosource.Instrumented() {
+		t.Skip("requires a 64-bit build with append fusion")
+	}
+	// The requested length alone fits runtime.maxAlloc, but adding
+	// the initial byte does not. Never allocate this slice natively.
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("grow", func(a *schedtest.Actor) {
+			n := int64(1)<<48 - int64(a.Choose("delta", 1))
+			panicProgram(a, "runtime runtime error: growslice: len out of range", func() {
+				_ = append([]byte{1}, make([]byte, n)...)
+			})
+		})
+	}, schedtest.Options{})
 }
