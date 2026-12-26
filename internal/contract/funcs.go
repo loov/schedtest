@@ -103,14 +103,20 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 							}
 						}
 					} else if seq, ok := target.(*ast.CallExpr); ok {
-						if yield := pending.yields[call.Args[0]]; yield != nil && c.bindIterator(seq, yield) {
+						if c.bindIterator(seq, func(i int, b binding) bool {
+							return c.bindCallback(single(call.Args[0]), i, b, &pending)
+						}) {
 							changed = true
 						}
 					} else if op := c.collectionTarget(target); op.transfers() {
 						if c.transfer(call, op, &pending) {
 							changed = true
 						}
-					} else if c.bindArgs(target, call) {
+					} else if op.callback() {
+						if c.bindCollectionCallback(call, op, &pending) {
+							changed = true
+						}
+					} else if c.bindArgs(target, c.assigned(call.Args), call.Ellipsis.IsValid()) {
 						changed = true
 					}
 				})
@@ -201,9 +207,7 @@ func (c *Rewriter) bindingType(b binding) types.Type {
 
 // Bind to the parameters of the actual function. A variable declared
 // with an explicit function type has unrelated parameter positions.
-func (c *Rewriter) bindArgs(target ast.Expr, call *ast.CallExpr) bool {
-	args := c.assigned(call.Args)
-	spread := call.Ellipsis.IsValid()
+func (c *Rewriter) bindArgs(target ast.Expr, args []binding, spread bool) bool {
 	if sel := c.interfaceMethod(target); sel != nil {
 		skip := 0
 		if sel.Kind() == types.MethodExpr {
@@ -248,6 +252,9 @@ func (c *Rewriter) bindParams(sig *types.Signature, args []binding, spread bool)
 }
 
 func (c *Rewriter) bindParam(p *types.Var, arg binding) bool {
+	if arg.x == nil { // another position of a callback bound one argument at a time
+		return false
+	}
 	to := p.Type()
 	if arg.packed {
 		to = to.Underlying().(*types.Slice).Elem()
@@ -333,6 +340,12 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int), asserted types.Type) {
 	var walk func(binding)
 	var keys []selection
+	// An interface may hold several unrelated functions. Only a source
+	// compatible with the call can supply its parameters or results.
+	var want *types.Signature
+	if t := c.bindingType(root); calls && t != nil {
+		want, _ = t.Underlying().(*types.Signature)
+	}
 	// Another path through the same variable may select a map key.
 	// Also cut cycles that grow the selection on every visit.
 	seen := map[token.Pos][][]selection{}
@@ -384,6 +397,13 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 		if b.element != nil {
 			selectElement(b, selectValue)
 			return
+		}
+		if want != nil && len(keys) == 0 {
+			if t := c.bindingType(b); t != nil {
+				if sig, ok := t.Underlying().(*types.Signature); ok && !gosource.MayMatchMethod(want, sig) {
+					return
+				}
+			}
 		}
 		switch e := ast.Unparen(x).(type) {
 		case *ast.FuncLit:
@@ -745,8 +765,9 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 			}
 			fn, direct := typeutil.Callee(f.info, n).(*types.Func)
 			_, literal := ast.Unparen(n.Fun).(*ast.FuncLit)
-			if literal || direct && !collection(fn).transfers() {
-				f.bindArgs(n.Fun, n)
+			op := collection(fn)
+			if literal || direct && !op.transfers() && !op.callback() {
+				f.bindArgs(n.Fun, f.assigned(n.Args), n.Ellipsis.IsValid())
 			} else {
 				pending.calls = append(pending.calls, pendingCall{call: n})
 			}

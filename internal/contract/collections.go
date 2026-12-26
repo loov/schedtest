@@ -21,6 +21,11 @@ const (
 	collectOp
 	collectMapOp
 	mutateOp
+	mutateFuncOp
+	predicateOp
+	compareOp
+	searchOp
+	mapDeleteOp
 	insertOp
 	replaceOp
 	appendSeqOp
@@ -44,7 +49,17 @@ func (op collectionOp) inserts() bool {
 }
 
 func (op collectionOp) transfers() bool { return op.inserts() || op.collects() }
-func (op collectionOp) writes() bool    { return op == mutateOp || op.inserts() }
+func (op collectionOp) writes() bool {
+	return op == mutateOp || op == mutateFuncOp || op == mapDeleteOp || op.inserts()
+}
+
+func (op collectionOp) callback() bool {
+	switch op {
+	case mutateFuncOp, predicateOp, compareOp, searchOp, mapDeleteOp:
+		return true
+	}
+	return false
+}
 
 func (op collectionOp) iterator() bool {
 	switch op {
@@ -72,9 +87,16 @@ func collection(fn *types.Func) collectionOp {
 			return viewOp
 		case lookup("Clone"), lookup("Repeat"):
 			return cloneOp
-		case lookup("Sort"), lookup("SortFunc"), lookup("SortStableFunc"), lookup("Reverse"),
-			lookup("Compact"), lookup("CompactFunc"), lookup("Delete"), lookup("DeleteFunc"):
+		case lookup("Sort"), lookup("Reverse"), lookup("Compact"), lookup("Delete"):
 			return mutateOp
+		case lookup("SortFunc"), lookup("SortStableFunc"), lookup("CompactFunc"), lookup("DeleteFunc"):
+			return mutateFuncOp
+		case lookup("ContainsFunc"), lookup("IndexFunc"), lookup("IsSortedFunc"), lookup("MinFunc"), lookup("MaxFunc"):
+			return predicateOp
+		case lookup("EqualFunc"), lookup("CompareFunc"):
+			return compareOp
+		case lookup("BinarySearchFunc"):
+			return searchOp
 		case lookup("Insert"):
 			return insertOp
 		case lookup("Replace"):
@@ -98,7 +120,11 @@ func collection(fn *types.Func) collectionOp {
 			return copyMapOp
 		case lookup("Insert"):
 			return insertMapOp
-		case lookup("DeleteFunc"), lookup("Grow"):
+		case lookup("DeleteFunc"):
+			return mapDeleteOp
+		case lookup("EqualFunc"):
+			return compareOp
+		case lookup("Grow"):
 			return mutateOp
 		case lookup("Keys"):
 			return keysOp
@@ -143,6 +169,58 @@ func (c *Rewriter) writesElements(call *ast.CallExpr) bool {
 		}
 	})
 	return writes
+}
+
+// A callback may be aliased or returned by a helper. Resolve its actual
+// parameters as for an explicit call, binding only the position supplied.
+func (c *Rewriter) bindCallback(fn binding, i int, arg binding, pending *bindings) bool {
+	var args [2]binding
+	args[i] = arg
+	changed := false
+	c.sourceValues(fn, true, map[binding]bool{}, func(target ast.Expr, _ int) {
+		if yield := pending.yields[target]; yield != nil {
+			if yield(i, arg) {
+				changed = true
+			}
+		} else if c.bindArgs(target, args[:i+1], false) {
+			changed = true
+		}
+	})
+	return changed
+}
+
+func (c *Rewriter) bindCollectionCallback(call *ast.CallExpr, op collectionOp, pending *bindings) bool {
+	args := c.assigned(call.Args)
+	fn := args[len(args)-1]
+	sig, ok := c.bindingType(fn).Underlying().(*types.Signature)
+	if !ok {
+		return false // untyped nil
+	}
+	params := sig.Params()
+	if params.Len() > 2 {
+		return false // no modeled collection calls a callback of this arity
+	}
+	changed := false
+	for i := range params.Len() {
+		src := args[0]
+		if i == 1 && (op == compareOp || op == searchOp) {
+			src = args[1]
+		}
+		if i != 1 || op != searchOp {
+			src.mapKey = op == mapDeleteOp && i == 0
+			container := literalContainer(c.bindingType(src))
+			src.element = params.At(i).Type()
+			if m, ok := container.(*types.Map); src.mapKey && ok {
+				src.element = m.Key()
+			} else if container != nil {
+				src.element = container.Elem()
+			}
+		}
+		if c.bindCallback(fn, i, src, pending) {
+			changed = true
+		}
+	}
+	return changed
 }
 
 // A library iterator passes its input's keys or elements to the
@@ -193,6 +271,14 @@ func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindin
 		dstType = result
 	}
 	bind := func(i int, b binding) bool {
+		changed := false
+		if op == collectOp && len(args) == 2 { // SortedFunc and SortedStableFunc
+			for i := range 2 {
+				if c.bindCallback(args[1], i, b, pending) {
+					changed = true
+				}
+			}
+		}
 		key := isMap && i == 0
 		src := c.bindingType(b)
 		if u, ok := dstType.Underlying().(elementType); ok {
@@ -203,9 +289,11 @@ func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindin
 			c.views.copied(to, src)
 		}
 		if src != nil && !storedReference(src) {
-			return false
+			return changed
 		}
-		changed := op.writes() && c.bindStore(store{dst, b, key})
+		if op.writes() && c.bindStore(store{dst, b, key}) {
+			changed = true
+		}
 		if !isMap || op.collects() {
 			pos := call.Lparen
 			e := element{1, b, key}
