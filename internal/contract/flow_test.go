@@ -44,6 +44,9 @@ func TestBodyFlow(t *testing.T) {
 		{"return\n//schedtest:assert true\n}", "after return never runs"},
 		{"for { continue\n//schedtest:assert true\n}\n}", "after continue never runs"},
 		{"func() { panic(1)\n//schedtest:assert true\n}()\n}", "assert never runs"},
+		{"func() { (panic(1))\n//schedtest:assert true\n}()\n}", "assert never runs"},
+		{"goto out; out: ((panic(1)))\n//schedtest:snapshot a = 1\n//schedtest:assert a>0\n}", "never runs"},
+		{"panic := func(int){}; (panic(1))\n//schedtest:assert true\n}", ""},
 		{"goto out\n//schedtest:assert true\nout:\n}", "after goto never runs"},
 	} {
 		_, err := rewrite(t, "", decls+code+tt.tail)

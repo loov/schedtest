@@ -40,6 +40,7 @@ func (r *fileContracts) buildFlow(body *ast.BlockStmt) {
 		r.live = map[*[]ast.Stmt][]bool{}
 	}
 	saved := map[*[]ast.Stmt][]ast.Stmt{}
+	parens := map[*ast.ExprStmt]ast.Expr{}
 	ast.PreorderStack(body, nil, func(n ast.Node, stack []ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncLit:
@@ -47,6 +48,11 @@ func (r *fileContracts) buildFlow(body *ast.BlockStmt) {
 		case *ast.BlockStmt:
 			if !clauseBlock(stack) {
 				saved[&n.List] = n.List
+			}
+		case *ast.ExprStmt:
+			// cfg asks about non-returning calls only for a bare CallExpr.
+			if x := ast.Unparen(n.X); x != n.X {
+				parens[n], n.X = n.X, x
 			}
 		case *ast.CaseClause:
 			saved[&n.Body] = n.Body
@@ -74,6 +80,9 @@ func (r *fileContracts) buildFlow(body *ast.BlockStmt) {
 	flow := cfg.New(body, func(call *ast.CallExpr) bool { return !r.panics(call) })
 	for list, stmts := range saved {
 		*list = stmts
+	}
+	for stmt, x := range parens {
+		stmt.X = x
 	}
 	for _, b := range flow.Blocks {
 		if b.Live {
