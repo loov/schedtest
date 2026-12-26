@@ -20,6 +20,7 @@ type confinement struct {
 	funcs map[*types.Func]bool
 	types map[types.Type]bool // whether a value of the type is confined
 
+	dispatch []func() // calls that depend on the dynamic types
 	prints   []printCall
 	held     []types.Type // of the values that code may store in an interface
 	typeArgs []types.Type // of the generic functions that it calls
@@ -49,6 +50,17 @@ func (s *source) confined(method *ast.FuncDecl) {
 	}
 	c := &confinement{source: s, name: s.nativeName(s.info.Defs[method.Name].(*types.Func)), funcs: map[*types.Func]bool{}, types: map[types.Type]bool{}}
 	c.function(method, s.info.Defs[method.Name].(*types.Func))
+	// A callback can put another type in an interface or introduce
+	// more calls. Repeat until all reachable functions are checked.
+	for {
+		n := len(c.funcs)
+		for _, check := range c.dispatch {
+			check()
+		}
+		if len(c.funcs) == n {
+			break
+		}
+	}
 	c.printed()
 	s.passed[method] = true
 }
@@ -65,6 +77,15 @@ func (c *confinement) function(n ast.Node, fn *types.Func) {
 		return
 	}
 	c.funcs[fn] = true
+	if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
+		// A struct can promote the method of an embedded interface.
+		c.interfaceCall(n, fn)
+		return
+	}
+	if fn.Pkg() != c.pkg {
+		c.external(n, fn)
+		return
+	}
 	decl := c.functions[fn]
 	if decl == nil || decl.Body == nil {
 		c.refuse(n, "function "+fn.Name()+" without a Go body")
@@ -89,21 +110,23 @@ func (c *confinement) function(n ast.Node, fn *types.Func) {
 
 // node checks n without its children and reports whether to visit them.
 func (c *confinement) node(n ast.Node, stack []ast.Node) bool {
-	if x, ok := n.(ast.Expr); ok && c.info.Types[x].Value != nil {
-		return false
-	}
 	if x, ok := n.(ast.Expr); ok {
 		c.hold(x, stack)
+		if c.info.Types[x].Value != nil {
+			return false
+		}
 	}
 	switch n := n.(type) {
 	case *ast.Ident:
 		c.ident(n, stack)
 	case *ast.CallExpr:
-		if fn, ok := callee(c.info, n.Fun); ok {
-			for _, m := range c.foreignMethods(n, fn, calleeName(c.info, n.Fun)) {
-				c.function(n, m)
-			}
-			if fn.Pkg() != nil && fn.Pkg().Path() == "fmt" {
+		if fn, ok := callee(c.info, n.Fun); ok && fn.Pkg() != nil && fn.Pkg() != c.pkg {
+			c.dispatch = append(c.dispatch, func() {
+				for _, m := range c.callbackMethods(n, fn, calleeName(c.info, n.Fun), c) {
+					c.function(n, m)
+				}
+			})
+			if fn.Pkg().Path() == "fmt" {
 				c.prints = append(c.prints, c.printCall(n, fn, calleeName(c.info, n.Fun)))
 			}
 		}
@@ -158,28 +181,14 @@ func (c *confinement) ident(id *ast.Ident, stack []ast.Node) {
 	case *types.Func:
 		recv := obj.Signature().Recv()
 		if recv != nil && types.IsInterface(recv.Type()) {
-			// The value comes from code that this check has seen, so only
-			// the methods of this package are left to look at.
-			for _, m := range c.methods() {
-				if m.Id() == obj.Id() && gosource.MayMatchMethod(m.Signature(), obj.Signature()) {
-					c.function(id, m)
-				}
-			}
+			c.interfaceCall(id, obj)
 			return
 		}
 		if obj.Pkg() == c.pkg {
 			c.function(id, obj)
 			return
 		}
-		name := obj.Name()
-		if recv != nil {
-			if named, ok := types.Unalias(pointee(recv.Type())).(*types.Named); ok {
-				name = named.Obj().Name() + "." + name
-			}
-		}
-		if names, ok := pure[obj.Pkg().Path()]; !ok || names != nil && !slices.Contains(names, name) {
-			c.refuse(id, "call of "+obj.Pkg().Name()+"."+name)
-		}
+		name := c.external(id, obj)
 		// maps.Equal can return false before reaching a comparison
 		// that panics. Check V at the instantiation, even if the
 		// function is passed on as a value.
@@ -200,6 +209,52 @@ func (c *confinement) ident(id *ast.Ident, stack []ast.Node) {
 			c.refuse(id, "call of "+obj.Name())
 		}
 	}
+}
+
+// interfaceCall follows local implementations and any imported method
+// that the call can reach through an interface or a type parameter.
+func (c *confinement) interfaceCall(at ast.Node, fn *types.Func) {
+	for _, m := range c.methods() {
+		if m.Id() == fn.Id() && gosource.MayMatchMethod(m.Signature(), fn.Signature()) {
+			c.function(at, m)
+		}
+	}
+	c.dispatch = append(c.dispatch, func() {
+		iface := fn.Signature().Recv().Type().Underlying().(*types.Interface)
+		c.dynamic(iface, func(t types.Type) {
+			m := types.NewMethodSet(t).Lookup(fn.Pkg(), fn.Name())
+			if m != nil {
+				c.function(at, m.Obj().(*types.Func))
+			}
+		})
+	})
+}
+
+// dynamic visits the concrete types seen in checked code that can
+// implement iface, including those declared outside the package.
+func (c *confinement) dynamic(iface *types.Interface, visit func(types.Type)) {
+	for _, list := range [][]types.Type{c.held, c.typeArgs} {
+		for _, t := range list {
+			if !types.IsInterface(t) && implements(types.NewMethodSet(t), iface) {
+				visit(t)
+			}
+		}
+	}
+}
+
+// external checks the same list for direct calls, interface dispatch
+// and callbacks such as the String method invoked by fmt.Sprint.
+func (c *confinement) external(n ast.Node, fn *types.Func) string {
+	name := fn.Name()
+	if recv := fn.Signature().Recv(); recv != nil {
+		if named, ok := types.Unalias(pointee(recv.Type())).(*types.Named); ok {
+			name = named.Obj().Name() + "." + name
+		}
+	}
+	if names, ok := pure[fn.Pkg().Path()]; !ok || names != nil && !slices.Contains(names, name) {
+		c.refuse(n, "call of "+fn.Pkg().Name()+"."+name)
+	}
+	return name
 }
 
 // safeMapOperand checks that equality cannot panic, even in a field.

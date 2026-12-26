@@ -183,3 +183,59 @@ var _ = []any{cmp.Compare[int], errors.New, fmt.Sprint, maps.Keys[map[int]int], 
 		})
 	}
 }
+
+// TestAtomicForeignCalls checks callbacks on imported values. Even a
+// constant or a field of an ordinary struct can have a stateful method.
+func TestAtomicForeignCalls(t *testing.T) {
+	for _, tt := range []struct{ name, body, want string }{
+		{"interface", "var x fmt.Stringer = other.Key(w.N); w.S=x.String()", "Key.String"},
+		{"constant", "var x fmt.Stringer = other.Key(1); w.S=x.String()", "Key.String"},
+		{"interface method value", "var x fmt.Stringer = alias(0); f:=x.String; w.S=f()", "Key.String"},
+		{"helper", "w.S=show(other.Key(w.N))", "Key.String"},
+		{"generic", "w.S=describe(other.Key(w.N))", "Key.String"},
+		{"format", "w.S=fmt.Sprint(other.Key(w.N))", "Key.String"},
+		{"format interface", "var x any = other.Key(0); w.S=fmt.Sprint(x)", "Key.String"},
+		{"format helper", "w.S=wrap(other.Key(0))", "Key.String"},
+		{"format pointer", "x:=other.Key(0); func(){w.S=fmt.Sprint(&x)}()", "Key.String"},
+		{"format field", "for range 2 {w.S=fmt.Sprint(other.Box{})}", "Key.String"},
+		{"format slice", "w.S=fmt.Sprint([]other.Key{1})", "Key.String"},
+		{"error method", "w.S=fmt.Sprint(other.Err(1))", "Err.Error"},
+		{"error hook", "_=errors.Is(other.Err(2),other.Err(1))", "other.Err."},
+		{"promoted through interface", "x:=struct{error}{other.Err(w.N)}; w.S=fmt.Sprint(x)", "Err.Error"},
+		{"plain arithmetic", "w.N=int(other.Key(w.N)+1)", ""},
+		{"permitted", "var x fmt.Stringer=time.Duration(w.N);w.S=x.String()+fmt.Sprint(x)", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			overlayModule(t, map[string]string{
+				"other/other.go": `package other
+import "strconv"
+var n int
+type Key int
+type Box struct{ Key Key }
+func (Key) String() string { n++; return strconv.Itoa(n) }
+type Err int
+func (Err) Error() string { n++; return strconv.Itoa(n) }
+func (Err) Is(error) bool { n++; return n==1 }
+`,
+				"actor.go": `package demo
+import ("errors"; "fmt"; "time"; "example.test/overlay/other"; "github.com/loov/schedtest")
+var _ = errors.New
+var _ = time.Second
+type World struct{ N int; S string }
+type alias = other.Key
+func show(x fmt.Stringer) string { return x.String() }
+func describe[T fmt.Stringer](x T) string { return x.String() }
+func wrap(x any) string { return fmt.Sprint(x) }
+//schedtest:actor
+func Run(a *schedtest.Actor,w *World){a.Step("x");w.work()}
+//schedtest:atomic
+func(w *World) work(){ ` + tt.body + ` }
+`,
+			})
+			err := (Options{}).Generate(".", DefaultOutput)
+			if tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), "actor.go:") || !strings.Contains(err.Error(), tt.want)) {
+				t.Errorf("got %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
