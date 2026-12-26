@@ -109,43 +109,51 @@ func comparePanics(a, b any) (bool, error) {
 // cannot be compared, even when nested in a map or slice. Never call a
 // method on a recovered value or failure cause.
 func compareValues(a, b any, inconclusive error) (bool, error) {
-	left, right := make(map[panicRef]panicRef), make(map[panicRef]panicRef)
-	var unknown bool
+	type entry struct{ key, x, y reflect.Value }
+	type graph struct {
+		left, right map[panicRef]panicRef
+		pending     []entry
+		unknown     bool
+	}
+	g := graph{left: make(map[panicRef]panicRef), right: make(map[panicRef]panicRef)}
 	var equal func(reflect.Value, reflect.Value) bool
 	// Pointer keys may have been allocated independently on each run.
 	// Try each candidate with a private set of bindings. Never commit
 	// to an arbitrary pairing, even when the entries print alike.
 	trials := 1 << 16
-	matchEntry := func(key, x, y reflect.Value) (match, ambiguous bool) {
-		beforeL, beforeR, beforeUnknown := left, right, unknown
-		var foundL, foundR map[panicRef]panicRef
-		var foundUnknown bool
-		value := x.MapIndex(key)
-		keys := y.MapRange()
+	matchEntry := func(e entry) bool {
+		before := g
+		var found graph
+		value := e.x.MapIndex(e.key)
+		keys := e.y.MapRange()
 		for keys.Next() {
-			if x.MapIndex(keys.Key()).IsValid() {
+			if e.x.MapIndex(keys.Key()).IsValid() {
 				continue // already matched directly
 			}
 			if trials == 0 {
-				return false, true
+				g.unknown = true
+				return true
 			}
 			trials--
-			left, right = maps.Clone(beforeL), maps.Clone(beforeR)
-			match = equal(key, keys.Key()) && equal(value, keys.Value())
-			l, r, uncertain := left, right, unknown
-			left, right, unknown = beforeL, beforeR, beforeUnknown
+			g = graph{left: maps.Clone(before.left), right: maps.Clone(before.right)}
+			match := equal(e.key, keys.Key()) && equal(value, keys.Value())
+			candidate := g
+			g = before
 			if match {
-				if foundL != nil {
-					return false, true
+				if found.left != nil {
+					g.pending = append(g.pending, e)
+					return true
 				}
-				foundL, foundR, foundUnknown = l, r, uncertain
+				found = candidate
 			}
 		}
-		if foundL == nil {
-			return false, false
+		if found.left == nil {
+			return false
 		}
-		left, right, unknown = foundL, foundR, foundUnknown
-		return true, false
+		g.left, g.right = found.left, found.right
+		g.unknown = g.unknown || found.unknown
+		g.pending = append(g.pending, found.pending...)
+		return true
 	}
 	equal = func(x, y reflect.Value) bool {
 		if !x.IsValid() || !y.IsValid() {
@@ -174,10 +182,10 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 				l.typ = reflect.MapOf(x.Type().Key(), x.Type().Elem())
 				r.typ = l.typ
 			}
-			if prev, seen := left[l]; seen {
+			if prev, seen := g.left[l]; seen {
 				return prev == r
 			}
-			if _, seen := right[r]; seen {
+			if _, seen := g.right[r]; seen {
 				return false
 			}
 			if x.Kind() == reflect.Pointer && l != r {
@@ -187,10 +195,10 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 				// Any error pointer could be a private sentinel. Still walk
 				// the graph since another difference proves a mismatch.
 				if l.typ.Implements(reflect.TypeFor[error]()) {
-					unknown = true
+					g.unknown = true
 				}
 			}
-			left[l], right[r] = r, l
+			g.left[l], g.right[r] = r, l
 		}
 		switch x.Kind() {
 		case reflect.Pointer, reflect.Interface:
@@ -227,7 +235,7 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 			for it.Next() {
 				key := it.Key()
 				if !key.Equal(key) {
-					unknown = true
+					g.unknown = true
 					continue
 				}
 				value := y.MapIndex(key)
@@ -255,42 +263,46 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 					return false
 				}
 			}
-			// A unique match can disambiguate another entry by binding
-			// a pointer in its value. Stop when no more keys resolve.
-			for len(missing) > 0 {
-				retry := missing[:0]
-				for _, key := range missing {
-					match, ambiguous := matchEntry(key, x, y)
-					if ambiguous {
-						retry = append(retry, key)
-					} else if !match {
-						return false
-					}
+			for _, key := range missing {
+				if !matchEntry(entry{key, x, y}) {
+					return false
 				}
-				if len(retry) == len(missing) {
-					unknown = true
-					break
-				}
-				missing = retry
 			}
 		case reflect.Func:
 			if x.IsNil() || y.IsNil() {
 				return x.IsNil() == y.IsNil()
 			}
-			unknown = true
+			g.unknown = true
 		default:
 			if !x.Equal(x) || !y.Equal(y) {
-				unknown = true
+				g.unknown = true
 				break
 			}
 			return x.Equal(y) && statekey.SignsValue(x) == statekey.SignsValue(y)
 		}
 		return true
 	}
-	if !equal(reflect.ValueOf(a), reflect.ValueOf(b)) || !consistentStorage(left) || !consistentStorage(right) {
+	if !equal(reflect.ValueOf(a), reflect.ValueOf(b)) {
 		return false, nil
 	}
-	if unknown {
+	// A sibling anywhere in the graph can bind a pointer that
+	// disambiguates a key. Retry while we can resolve more entries.
+	for len(g.pending) > 0 {
+		work, bound := g.pending, len(g.left)
+		g.pending = nil
+		for _, e := range work {
+			if !matchEntry(e) {
+				return false, nil
+			}
+		}
+		if len(g.left) == bound {
+			break
+		}
+	}
+	if !consistentStorage(g.left) || !consistentStorage(g.right) {
+		return false, nil
+	}
+	if g.unknown || len(g.pending) != 0 {
 		return false, inconclusive
 	}
 	return true, nil

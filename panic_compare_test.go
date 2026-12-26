@@ -242,3 +242,21 @@ func TestPanicMapScalarKey(t *testing.T) {
 		t.Fatalf("missing key: match %t, %v", match, err)
 	}
 }
+
+// A sibling outside a map can also supply the decisive binding.
+// Vary map order and also force the ambiguous field to come first.
+func TestPanicMapSibling(t *testing.T) {
+	graph := func() map[string]any {
+		a, b := 1, 1
+		return map[string]any{"keys": map[*int]int{&a: 1, &b: 1}, "first": &a}
+	}
+	x, y := graph(), graph()
+	for range 200 {
+		if match, err := comparePanics(x, y); !match || err != nil {
+			t.Fatalf("nested: match %t, %v", match, err)
+		}
+	}
+	if match, err := comparePanics([]any{x["keys"], x["first"]}, []any{y["keys"], y["first"]}); !match || err != nil {
+		t.Fatalf("ordered: match %t, %v", match, err)
+	}
+}
