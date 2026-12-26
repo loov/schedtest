@@ -152,10 +152,7 @@ func TestTaggedStateLayout(t *testing.T) {
 	if err := (Options{State: "State", Tests: true}).Generate(".", DefaultOutput); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("go", "list", "-tags=extra", "-f", "{{.IgnoredGoFiles}}", ".").CombinedOutput()
-	if err != nil || !strings.Contains(string(out), DefaultOutput) {
-		t.Fatalf("ignored files under extra: %s (%v)", out, err)
-	}
+	checkExcludedWithExtra(t)
 }
 
 // TestBuildFlags checks that Generate and Explain read the files that the
@@ -274,5 +271,33 @@ func TestNameTags(t *testing.T) {
 		if got := nameTags(name); !slices.Equal(got, want) {
 			t.Errorf("%s: got %q, want %q", name, got, want)
 		}
+	}
+}
+
+// A conversion through a local alias can still depend on build tags.
+// With extra, converting 256 must preserve it instead of truncating to 0.
+func TestTaggedConversion(t *testing.T) {
+	overlayModule(t, map[string]string{
+		"world.go": `package box
+import "sync"
+type W struct{mu sync.Mutex; N int}
+type Middle = D
+func(w *W) Put(){w.mu.Lock();w.N=256;w.N=int(Middle(w.N));w.mu.Unlock()}
+//schedtest:scenario Run W.Put
+`,
+		"small.go": "//go:build !extra\n\npackage box\ntype D = int8\n",
+		"large.go": "//go:build extra\n\npackage box\ntype D = int16\n",
+	})
+	if err := (Options{Tests: true}).Generate(".", DefaultOutput); err != nil {
+		t.Fatal(err)
+	}
+	checkExcludedWithExtra(t)
+}
+
+func checkExcludedWithExtra(t *testing.T) {
+	t.Helper()
+	out, err := exec.Command("go", "list", "-tags=extra", "-f", "{{.IgnoredGoFiles}}", ".").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), DefaultOutput) {
+		t.Fatalf("ignored files under extra: %s (%v)", out, err)
 	}
 }

@@ -136,6 +136,9 @@ func (p *program) expr(x ast.Expr) *operand {
 		}
 	case *ast.CallExpr:
 		if p.info.Types[e.Fun].IsType() && basicValue(v.typ) && len(e.Args) == 1 {
+			// typeOf removed aliases, but their definitions can select
+			// a different conversion under another build tag.
+			p.useType(p.info.TypeOf(e.Fun))
 			v.name = p.valueName(v.typ)
 			v.op = token.LPAREN
 			v.x = p.expr(e.Args[0])
