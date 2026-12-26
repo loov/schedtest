@@ -798,3 +798,32 @@ func TestIODiscard(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+type fromTypeFor struct{}
+type fromTypeOf struct{}
+type fromValueOf struct{}
+
+var typeForWrites, typeOfWrites, valueOfWrites int
+
+func (*fromTypeFor) Touch() { typeForWrites++ }
+func (*fromTypeOf) Touch()  { typeOfWrites++ }
+func (*fromValueOf) Touch() { valueOfWrites++ }
+
+func reflectedType[T any]() reflect.Type { return reflect.TypeFor[T]() }
+func boxedType(x any) reflect.Type       { return reflect.TypeOf(x) }
+
+func TestGlobalReflectedPointer(t *testing.T) {
+	valueOf := reflect.ValueOf
+	for _, typ := range []reflect.Type{reflectedType[fromTypeFor](), boxedType(fromTypeOf{}), valueOf(fromValueOf{}).Type()} {
+		reflect.New(typ).Interface().(interface{ Touch() }).Touch()
+	}
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"typeForWrites": func(s *schedtest.Scenario) { s.Go("op", func(*schedtest.Actor) { _ = typeForWrites }) },
+		"typeOfWrites":  func(s *schedtest.Scenario) { s.Go("op", func(*schedtest.Actor) { _ = typeOfWrites }) },
+		"valueOfWrites": func(s *schedtest.Scenario) { s.Go("op", func(*schedtest.Actor) { _ = valueOfWrites }) },
+	} {
+		if _, err := schedtest.Compile(setup); err == nil || !strings.Contains(err.Error(), "modeltest."+name) {
+			t.Errorf("want rejection of %s, got %v", name, err)
+		}
+	}
+}

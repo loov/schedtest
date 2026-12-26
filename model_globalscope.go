@@ -379,7 +379,7 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						called[call.Common().Method.Name()] = true
 					}
 					if box, ok := ins.(*ssa.MakeInterface); ok {
-						c := conversion{t: box.X.Type()}
+						c := conversion{t: box.X.Type(), addressable: reflected(box, map[ssa.Value]bool{})}
 						if test {
 							c.contained = onlyPrinted(box, c.t, map[ssa.Value]bool{})
 						} else {
@@ -415,6 +415,10 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 						}
 						switch x := (*arg).(type) {
 						case *ssa.Function:
+							// TypeFor exposes a type to reflect.New without a box.
+							if obj := x.Object(); obj != nil && obj.Pkg() != nil && obj.Pkg().Path() == "reflect" && obj.Name() == "TypeFor" && len(x.TypeArgs()) == 1 {
+								record(x.Prog, conversion{t: x.TypeArgs()[0], addressable: true})
+							}
 							add(x)
 						case *ssa.Global:
 							if store == nil || store.Addr != x {
@@ -462,6 +466,43 @@ func (s *initScope) reach(roots []*ssa.Function, test bool) (direct, indirect []
 		}
 	}
 	return list[:named:named], list[named:], boxed
+}
+
+// reflect.New can make an addressable copy from the type of a value
+// passed to TypeOf or ValueOf, exposing pointer methods too.
+func reflected(x ssa.Value, seen map[ssa.Value]bool) bool {
+	if seen[x] || x.Referrers() == nil {
+		return false
+	}
+	seen[x] = true
+	for _, ref := range *x.Referrers() {
+		switch use := ref.(type) {
+		case *ssa.ChangeInterface:
+			if reflected(use, seen) {
+				return true
+			}
+		case *ssa.Phi:
+			if reflected(use, seen) {
+				return true
+			}
+		case ssa.CallInstruction:
+			call := use.Common()
+			fn := call.StaticCallee()
+			if fn == nil {
+				continue
+			}
+			if fn.Pkg != nil && fn.Pkg.Pkg.Path() == "reflect" && (fn.Name() == "TypeOf" || fn.Name() == "ValueOf") {
+				return true
+			}
+			buildPackage(fn)
+			for i, arg := range call.Args {
+				if arg == x && i < len(fn.Params) && reflected(fn.Params[i], seen) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // boxedGlobal returns the sole destination of a box stored directly
