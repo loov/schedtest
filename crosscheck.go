@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"reflect"
 	"runtime"
-	"strings"
 	"sync"
 
 	"github.com/loov/schedtest/internal/command"
@@ -39,27 +38,61 @@ const (
 	crossSteps  = 100
 )
 
-// crossExempt lists the scenarios that pass a plain search and fail with
-// SharedMemory, or the other way around, because of what they do. fails is
-// part of the expected failure, so that another one still counts.
-var crossExempt = map[string]struct{ fails, reason string }{
-	"snapshotprogram.Setup":                           {"assert failed", "generated programs compare a snapshot to a field another actor can change between loads"},
-	"basic.TestCounter.func1":                         {"invariant failed", "increments done outside the lock, so the invariant sees it late"},
-	"race.PageHits":                                   {"invariant failed", "updates hits and served apart, without a lock"},
-	"modeltest.lostUpdate":                            {"lost update", "is the example of a race that only SharedMemory finds"},
-	"modeltest.TestSemaphore.func1":                   {"invariant failed", "counts the actors inside without a lock, and the semaphore admits two"},
-	"modeltest.TestSyncMapRace.func1":                 {"invariant failed", "increments winners after the map changed"},
-	"modeltest.probeCounter":                          {"invariant failed", "sets two array elements that the invariant expects to change together"},
-	"modeltest.TestCan.func1":                         {"invariant failed", "sets two array elements that the invariant expects to change together"},
-	"modeltest.TestScenarioInvariantAfterSetup.func1": {"invariant failed", "expects the first step to do the write, which now waits for a second one"},
-	"modeltest.indexed":                               {"before overwrite", "Scratch lasts for one step, and its write and read become two"},
-	"modeltest.TestScratchWithoutLanes.func1":         {"before overwrite", "Scratch lasts for one step, and its write and read become two"},
-	"modeltest.TestScratchEntry.func1":                {"before overwrite", "Scratch lasts for one step, and its write and read become two"},
-	"modeltest.TestDiscardStoppedTimer.func1":         {"already stopped", "loads the timer between AfterFunc and Stop, where an hour can pass"},
-	"modeltest.TestTimerReachability.func1":           {"lost first timer", "loads the timer between Reset and Stop, where an hour can pass"},
-	"modeltest.TestTimerReachability.func3":           {"lost fired timer", "loads the timer between Reset and Stop, where an hour can pass"},
-	"modeltest.TestWaiters.func1":                     {"requires failed", "counts the waiters twice without a lock, once for the argument and once for the contract"},
-	"modeltest.TestRecoveredRuntimeErrorLoop.func1":   {"no scheduling point", "loops without a scheduling point, which its loads then add"},
+// expectedCrossFailure lists known differences between a plain search
+// and one with SharedMemory. Use the complete runtime symbol of the
+// fixture, the mode that failed and the cause of the failing path.
+// Reports also contain source text and diagnostics from other calls.
+func expectedCrossFailure(symbol string, overlay bool, model *program, plain, shared error) bool {
+	const (
+		examples = "github.com/loov/schedtest/examples/"
+		tests    = "github.com/loov/schedtest/internal/modeltest"
+	)
+	if plain != nil {
+		// In the plain run the loop has no scheduling point. Shared
+		// loads add one.
+		f, ok := plain.(*Failure) //nolint:errorlint // Only a failure reported by this search counts.
+		return shared == nil && !overlay && symbol == tests+".TestRecoveredRuntimeErrorLoop.func1" &&
+			ok && f != nil && has[Limitation](f.Cause)
+	}
+	f, ok := shared.(*Failure) //nolint:errorlint // Only a failure reported by this search counts.
+	if !ok || f == nil {
+		return false
+	}
+	site, violation := f.Cause.(Violation) //nolint:errorlint // A wrapped violation can be the payload of a panic.
+	if overlay {
+		// In the generated snapshot fixtures, a peer can change a
+		// contract input between loads or hold a lock when Can runs.
+		switch symbol {
+		case tests + "/testdata/snapshotprogram.Setup":
+			return violation
+		case tests + "/testdata/snapshotprogram.SetupPlain":
+			// The reference fixture uses panics in place of assertions.
+			return has[Fault](f.Cause)
+		}
+		return false
+	}
+	switch symbol {
+	case examples + "basic.TestCounter.func1", // increments done after unlocking
+		examples + "race.PageHits",                        // updates hits and served separately
+		tests + ".TestSemaphore.func1",                    // counts actors inside without a lock
+		tests + ".TestSyncMapRace.func1",                  // increments winners after the map changed
+		tests + ".probeCounter", tests + ".TestCan.func1", // sets two elements separately
+		tests + ".TestScenarioInvariantAfterSetup.func1": // writes on the second step
+		// Only the registered invariant can fail between these updates.
+		// Actor.Fatal and contract violations have other sites.
+		return violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
+	case tests + ".TestWaiters.func1":
+		// The argument and the precondition count the waiters separately.
+		return violation
+	case tests + ".lostUpdate", // races on an increment
+		// Scratch lasts one step, which the extra accesses can split.
+		tests + ".indexed", tests + ".TestScratchWithoutLanes.func1", tests + ".TestScratchEntry.func1",
+		// Time can advance while loading the timer before Stop.
+		tests + ".TestDiscardStoppedTimer.func1",
+		tests + ".TestTimerReachability.func1", tests + ".TestTimerReachability.func3":
+		return has[Fault](f.Cause)
+	}
+	return false
 }
 
 var crossSeen sync.Map
@@ -69,7 +102,6 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		return nil // the reduction is wrong on purpose
 	}
 	fullName := runtime.FuncForPC(reflect.ValueOf(scenario).Pointer()).Name()
-	name := fullName[strings.LastIndexByte(fullName, '/')+1:]
 	// A case can implement GoString, and the caller can reuse a pointer.
 	var cacheKey any
 	var config bytes.Buffer
@@ -93,6 +125,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		cacheKey = key
 	}
 	var results [2]struct {
+		model    *program
 		fail     error
 		complete bool
 		wrong    []error
@@ -104,6 +137,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		}
 		m := prepare(i > 0 || cfg.SharedMemory)
 		r := &results[i]
+		r.model = m.model
 		// A reference step that ends the goroutine leaves this error.
 		r.wrong = []error{errors.New("a callback exited its goroutine")}
 		wg.Go(func() { r.fail, r.complete, r.wrong = compareModes(m) })
@@ -115,12 +149,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		wrong = append(wrong, fmt.Errorf("shared memory: %w", err))
 	}
 	if plain.complete && shared.complete && (plain.fail == nil) != (shared.fail == nil) {
-		exempt, ok := crossExempt[name]
-		// In the snapshot fixtures, a shared load after close can let a
-		// peer change a contract input. Can can also see a held lock
-		// between field updates. Compare reductions within each mode.
-		snapshot := fullName == "github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram.Setup" && len(cfg.Overlay) > 0 && has[Violation](shared.fail)
-		if err := errors.Join(plain.fail, shared.fail); !snapshot && (!ok || !strings.Contains(err.Error(), exempt.fails)) {
+		if !expectedCrossFailure(fullName, len(cfg.Overlay) > 0, shared.model, plain.fail, shared.fail) {
 			wrong = append(wrong, fmt.Errorf("the plain search returns %v, and with shared memory %v", plain.fail, shared.fail))
 		}
 	}
@@ -130,7 +159,7 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		}
 		return nil
 	}
-	return fmt.Errorf("crosscheck %s: %w", name, errors.Join(wrong...))
+	return fmt.Errorf("crosscheck %s: %w", fullName, errors.Join(wrong...))
 }
 
 // compareModes returns the failure that the plain search of m finds, if any,

@@ -20,8 +20,13 @@ const snapshotWorld = `package snapshotprogram
 import ("context"; "sync"; "sync/atomic")
 import "github.com/loov/schedtest"
 
-// Setup is on the line that it has in the file.
-func Setup(s *schedtest.Scenario) {
+// Keep both declarations on their lines in the file.
+func Setup(s *schedtest.Scenario) { run(s) }
+
+// The crosscheck expects a Fault only from this version.
+func SetupPlain(s *schedtest.Scenario) { run(s) }
+
+func run(s *schedtest.Scenario) {
 	w, count := &world{slots: make([]int, 2)}, make(chan int, 99)
 	w.cond = sync.NewCond(&w.mu)
 	_, w.cancel = context.WithCancel(context.Background())
@@ -242,12 +247,12 @@ func (g *snapshotProgram) machines(group bool) (marked, plain schedtest.Machine[
 		directives, variables = directives+c.marked, variables+c.plain
 	}
 	const bump = "func bump(w *world, count chan int, id worker) {\nw.mu.Lock()\nADD\nw.mu.Unlock()\n}\nvar _ = bump\n"
-	compile := func(body string) (schedtest.Machine[schedtest.ModelState], error) {
+	compile := func(setup func(*schedtest.Scenario), body string) (schedtest.Machine[schedtest.ModelState], error) {
 		text := strings.Replace(snapshotWorld, "ACTORS", actors, 1) + strings.NewReplacer("ADD", add, "N", n).Replace(body)
-		return schedtest.ModelConfig{SharedMemory: g.shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(snapshotprogram.Setup)
+		return schedtest.ModelConfig{SharedMemory: g.shared, Overlay: map[string][]byte{"program.go": []byte(text)}}.Compile(setup)
 	}
-	if marked, err = compile(directives + bump); err == nil {
-		plain, err = compile(variables + bump)
+	if marked, err = compile(snapshotprogram.Setup, directives+bump); err == nil {
+		plain, err = compile(snapshotprogram.SetupPlain, variables+bump)
 	}
 	return marked, plain, err
 }
