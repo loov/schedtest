@@ -128,6 +128,15 @@ func (w *jsonReach) field(f *types.Var, tag string, pointed bool) {
 		return
 	}
 	name, options, _ := strings.Cut(tag, ",")
+	var embed, omitZero bool
+	for opt := range strings.SplitSeq(options, ",") {
+		switch opt {
+		case "embed", "'embed'":
+			embed = true
+		case "omitzero", "'omitzero'":
+			omitZero = true
+		}
+	}
 	inner := jsonValue{typ: f.Type(), pointed: pointed, inlined: true}
 	if ptr, ok := types.Unalias(f.Type()).(*types.Pointer); ok {
 		inner.typ, inner.pointed = ptr.Elem(), true
@@ -136,17 +145,22 @@ func (w *jsonReach) field(f *types.Var, tag string, pointed bool) {
 	if !f.Exported() && !(f.Embedded() && nested) {
 		return
 	}
-	if nested && (f.Embedded() || strings.Contains(options, "embed")) {
+	if nested && (f.Embedded() || embed) {
 		w.visit(inner)
-		if name == "" {
+		// Versions that ignore the embed option still call the
+		// methods of a named field.
+		if f.Embedded() && name == "" {
 			return
 		}
 	}
-	if w.write && strings.Contains(options, "omitzero") {
+	if w.write && omitZero {
 		w.zero(f.Type())
 	}
 	w.visit(jsonValue{typ: f.Type(), pointed: pointed})
 }
+
+var isZeroSignature = types.NewSignatureType(nil, nil, nil, nil,
+	types.NewTuple(types.NewVar(token.NoPos, nil, "", types.Typ[types.Bool])), false)
 
 // zero adds the IsZero method for a field of type t. The package copies a
 // value that it cannot address.
@@ -163,7 +177,7 @@ func (w *jsonReach) zero(t types.Type) {
 			t = types.NewPointer(t)
 		}
 		if m := types.NewMethodSet(t).Lookup(nil, "IsZero"); m != nil {
-			if fn, ok := m.Obj().(*types.Func); ok && fn.Signature().Params().Len() == 0 && fn.Signature().Results().Len() == 1 {
+			if fn, ok := m.Obj().(*types.Func); ok && gosource.MayMatchMethod(fn.Signature(), isZeroSignature) {
 				w.add(fn)
 			}
 		}
