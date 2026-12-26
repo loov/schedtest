@@ -49,7 +49,7 @@ func TestStudyBenchmarks(t *testing.T) {
 	}
 	targets := studyTargets
 	if os.Getenv("SCHEDTEST_STUDY_SLICES") != "" {
-		targets = []studyTarget{{dir: "internal/ssac/testdata/slices", name: "Grow"}}
+		targets = []studyTarget{{dir: "internal/ssac/testdata/slices", name: "Grow", fixed: true}}
 	}
 	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
 		targets = nil

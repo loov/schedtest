@@ -20,3 +20,51 @@ func Grow(s *st.Scenario) {
 	})
 	s.Invariant(func() bool { return cells[0] <= 4 })
 }
+
+// Overlap allocates after a yield. A second append moves the slice
+// while an older view and a pointer into it remain live.
+func Overlap(s *st.Scenario) {
+	var out [8]int
+	s.Go("owner", func(a *st.Actor) {
+		n := a.Choose("length", 2) + 1
+		data := make([]int, n, 3)
+		data[0] = 7
+		a.Step("fill")
+		more := append(data, 9)
+		p := &more[1]
+		tail := more[1:]
+		next := append(more, more...)
+		a.Step("read")
+		*p = 4
+		out[0] = tail[0]
+		out[1] = next[1]
+		out[2] = len(next)
+		out[3] = cap(next)
+		out[4] = len(tail)
+		out[5] = cap(tail)
+		copy(out[1:5], out[:4])
+		out[6] = *p
+		out[7] = next[len(next)-1]
+	})
+}
+
+// Direct keeps an array element address live without an intervening slice.
+func Direct(s *st.Scenario) {
+	var data [3]int
+	s.Go("user", func(a *st.Actor) {
+		i := a.Choose("element", 2)
+		p := &data[1+i]
+		a.Step("update")
+		*p = 5
+		data[0] = *p
+	})
+}
+
+func Unbounded(s *st.Scenario) {
+	s.Go("user", func(a *st.Actor) {
+		n := a.Choose("length", 2)
+		buf := make([]int, n)
+		a.Step("read")
+		_ = buf[:]
+	})
+}

@@ -24,6 +24,7 @@ type emitter struct {
 	actor, check *body
 	labels       []string
 	checkSite    string
+	checkRead    uint64
 	entrySite    string
 }
 
@@ -52,9 +53,9 @@ func fail(fn *ssa.Function, ins ssa.Instruction, reason string) {
 	panic(unsupported(fmt.Sprintf("%s: %s: %s", site(fn, p), fn, reason)))
 }
 
-// Fixed accepts a single actor group with scalar locals, shared scalars
-// and fixed arrays. The caller has already checked the scenario signature
-// and the model's reachability rules.
+// Fixed accepts one straight-line actor group with scalar values,
+// fixed arrays and bounded slices of scalars. The caller has already
+// checked the scenario signature and the model's reachability rules.
 func Fixed(root *ssa.Function) (src []byte, err error) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -194,6 +195,7 @@ type gate struct {
 	label       string
 	variants    int
 	live        []ssa.Value
+	arrays      []int
 	read, write uint64
 }
 
@@ -224,12 +226,13 @@ func (e *emitter) lower(b *body) {
 	if actor && len(fn.Blocks) != 1 {
 		fail(fn, nil, "actor with branches")
 	}
+	l := e.layout(b)
 	gates := []gate{{variants: 1}}
 	var vals []ssa.Value
 	names := map[ssa.Value]string{}
 	for _, block := range fn.Blocks {
 		for _, ins := range block.Instrs {
-			if x, ok := ins.(*ssa.Call); ok {
+			if x, ok := ins.(*ssa.Call); ok && (builtin(x) == "" || len(l.refs) == 0) {
 				if !actor || len(fn.Params) != 1 || (!method(x, fn.Params[0], "Step") && !method(x, fn.Params[0], "Choose")) {
 					fail(fn, x, "unsupported call")
 				}
@@ -246,13 +249,24 @@ func (e *emitter) lower(b *body) {
 						g.live = append(g.live, v)
 					}
 				}
+				for _, prev := range block.Instrs {
+					if alloc, ok := prev.(*ssa.Alloc); ok && survives(alloc, x) {
+						g.arrays = append(g.arrays, l.alloc[alloc].id)
+					}
+				}
 				gates = append(gates, g)
 			}
 			if v, ok := ins.(ssa.Value); ok {
-				if _, addr := v.(*ssa.IndexAddr); addr {
+				if _, alloc := v.(*ssa.Alloc); alloc {
+					if _, ok := l.alloc[v]; !ok {
+						fail(fn, ins, "unsupported allocation")
+					}
 					continue
 				}
-				if !scalar(v.Type()) {
+				if _, addr := v.(*ssa.IndexAddr); addr && len(l.refs) == 0 {
+					continue
+				}
+				if _, ref := l.refs[v]; !ref && !scalar(v.Type()) {
 					fail(fn, ins, "non-scalar register")
 				}
 				names[v] = fmt.Sprintf("r%d", len(vals))
@@ -261,12 +275,23 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	if actor {
+		if len(l.refs) > 0 {
+			e.line("type addrSSA struct{base,off int}; type sliceSSA struct{addrSSA;n,limit int}")
+		}
 		e.line("type frameSSA struct{PC int")
+		for _, slot := range l.private {
+			for _, g := range gates {
+				if l.live(g, slot.id, names) != "" {
+					e.line("%s [%d]%s", slot.name(), slot.size, slot.elem)
+					break
+				}
+			}
+		}
 		saved := map[ssa.Value]bool{}
 		for _, g := range gates {
 			for _, v := range g.live {
 				if !saved[v] {
-					e.line("%s %s", names[v], v.Type())
+					e.line("%s %s", names[v], l.frameType(v))
 					saved[v] = true
 				}
 			}
@@ -291,15 +316,26 @@ func (e *emitter) lower(b *body) {
 	} else {
 		e.line("func checkSSA(s *worldSSA)error{")
 	}
+	for _, slot := range l.private {
+		e.line("var %s [%d]%s; _=%s", slot.name(), slot.size, slot.elem, slot.name())
+	}
 	for _, v := range vals {
+		if _, ok := l.refs[v]; ok {
+			e.line("var a%s addrSSA;_=a%s", names[v], names[v])
+		}
 		e.line("var %s %s;_=%s", names[v], v.Type(), names[v])
 	}
 	if actor {
 		e.line("switch f.PC{case 0:goto B0")
 		for _, g := range gates[1:] {
 			e.line("case %d:", g.pc)
+			for _, slot := range l.private {
+				if l.live(g, slot.id, names) != "" {
+					e.line("%s=f.%s", slot.name(), slot.name())
+				}
+			}
 			for _, v := range g.live {
-				e.line("%s=f.%s", names[v], names[v])
+				l.restore(e, v, names[v])
 			}
 			e.line("goto G%d", g.pc)
 		}
@@ -308,7 +344,10 @@ func (e *emitter) lower(b *body) {
 		e.line("goto B0")
 	}
 	arg := func(v ssa.Value) string {
-		if c, ok := v.(*ssa.Const); ok && c.Value != nil {
+		if c, ok := v.(*ssa.Const); ok {
+			if c.IsNil() {
+				return "nil"
+			}
 			return c.Value.ExactString()
 		}
 		if n, ok := names[v]; ok {
@@ -321,6 +360,16 @@ func (e *emitter) lower(b *body) {
 	// Resolve the part and its mask together. Touch identifies the changed
 	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
+		if _, ok := l.refs[v]; ok {
+			if _, ptr := v.(*ssa.IndexAddr); !ptr {
+				fail(fn, ins, "expected array element address")
+			}
+			l.access(&gates[pc], v, store)
+			if store {
+				l.touch(e, "a"+arg(v), "0", "1")
+			}
+			return "*" + arg(v)
+		}
 		base := v
 		a, indexed := v.(*ssa.IndexAddr)
 		if indexed {
@@ -367,7 +416,18 @@ func (e *emitter) lower(b *body) {
 		for _, ins := range block.Instrs {
 			switch x := ins.(type) {
 			case *ssa.DebugRef, *ssa.Phi:
+			case *ssa.Alloc:
+				// The local array was declared above the continuation switch.
+			case *ssa.MakeSlice:
+				slot := l.alloc[x]
+				e.line("%s=%s[:%s];a%s=addrSSA{base:%d}", arg(x), slot.name(), arg(x.Len), arg(x), slot.id)
+			case *ssa.Slice:
+				l.slice(e, x, arg)
 			case *ssa.IndexAddr:
+				if _, ok := l.refs[x]; ok {
+					l.index(e, x, arg)
+					continue
+				}
 				if _, ok := b.captures[x.X]; !ok {
 					fail(fn, x, "unsupported array")
 				}
@@ -407,13 +467,23 @@ func (e *emitter) lower(b *body) {
 			case *ssa.Jump:
 				jump(block, block.Succs[0])
 			case *ssa.Call:
+				if builtin(x) != "" {
+					l.call(e, &gates[pc], x, arg)
+					continue
+				}
 				pc++
 				g := gates[pc]
 				e.line("*f=frameSSA{PC:%d,", pc)
 				for _, v := range g.live {
-					e.line("%s:%s,", arg(v), arg(v))
+					l.save(e, v, arg(v))
 				}
-				e.line("};return;G%d:", pc)
+				e.line("}")
+				for _, slot := range l.private {
+					if cond := l.live(g, slot.id, names); cond != "" {
+						e.line("if %s{f.%s=%s}", cond, slot.name(), slot.name())
+					}
+				}
+				e.line("return;G%d:", pc)
 				if len(x.Call.Args) == 3 {
 					e.line("%s=c.Variant", arg(x))
 				} else {
@@ -431,15 +501,17 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	e.line("}")
-	if actor {
-		e.line("func accessSSA(s *worldSSA,id int)st.Access{switch s.Actors[id].PC{")
-		if len(e.types) <= 64 {
-			for _, g := range gates {
-				e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read, g.write)
-			}
-		}
-		e.line("};return st.Access{Unknown:true}}")
+	if !actor {
+		e.checkRead = gates[0].read
+		return
 	}
+	e.line("func accessSSA(s *worldSSA,id int)st.Access{switch s.Actors[id].PC{")
+	if len(e.types) <= 64 {
+		for _, g := range gates {
+			e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read, g.write)
+		}
+	}
+	e.line("};return st.Access{Unknown:true}}")
 }
 
 func (e *emitter) machine() {
@@ -447,8 +519,11 @@ func (e *emitter) machine() {
  m:=st.Machine[worldSSA]{Actors:len(labelsSSA),Site:siteSSA}
  m.Offer=func(s worldSSA,id int)(string,int){return offerSSA(&s,id)}
  m.Resume=func(s worldSSA,c st.Choice)worldSSA{applySSA(&s,c,nil);return s}
- m.Check=func(s worldSSA)error{return checkSSA(&s)}
- m.BindObservers(st.Observers[worldSSA]{Check:checkSSA})
+ m.Check=func(s worldSSA)error{return checkSSA(&s)}`)
+	// Reduction includes the invariant's reads even on a gate that
+	// only changes the local frame. The journal only needs actor writes.
+	e.line("m.Access=func(s worldSSA,id int)st.Access{a:=accessSSA(&s,id);a.Read|=%d;return a}", e.checkRead)
+	e.line(`m.BindObservers(st.Observers[worldSSA]{Check:checkSSA})
  m.Mutation=&st.Mutation[worldSSA]{
  Offer:offerSSA, ApplyTracked:applySSA,
  Apply:func(s *worldSSA,c st.Choice){applySSA(s,c,nil)},

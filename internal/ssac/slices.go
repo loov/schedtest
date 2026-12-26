@@ -1,0 +1,307 @@
+package ssac
+
+import (
+	"fmt"
+	"go/constant"
+	"go/types"
+	"strconv"
+	"strings"
+
+	"golang.org/x/tools/go/ssa"
+)
+
+// A straight-line actor executes each allocation at most once. Its
+// private slots follow the shared fields in the address space. A slot
+// number only has meaning within the current actor, so a private
+// reference must never escape into shared storage.
+type backing struct {
+	id, size int
+	elem     types.Type
+}
+
+func (b backing) name() string { return "data" + strconv.Itoa(b.id) }
+
+// A slice can retain its original storage or move into any subsequent
+// append site. Only the selected backing belongs in a snapshot.
+type origins struct {
+	slots []int
+	bound int
+}
+
+type layout struct {
+	shared  int
+	refs    map[ssa.Value]origins
+	alloc   map[ssa.Value]backing
+	private []backing
+}
+
+func builtin(c *ssa.Call) string {
+	if fn, ok := c.Call.Value.(*ssa.Builtin); ok {
+		return fn.Name()
+	}
+	return ""
+}
+
+func (e *emitter) layout(b *body) *layout {
+	l := &layout{shared: len(e.types), refs: map[ssa.Value]origins{}, alloc: map[ssa.Value]backing{}}
+	if b != e.actor {
+		return l
+	}
+	// Leave the scalar and constant-array fast path alone unless the
+	// actor needs references in its registers.
+	enabled := false
+	for _, ins := range b.fn.Blocks[0].Instrs {
+		switch x := ins.(type) {
+		case *ssa.Alloc, *ssa.Slice, *ssa.MakeSlice:
+			enabled = true
+		case *ssa.IndexAddr:
+			for _, other := range b.fn.Blocks[0].Instrs {
+				if call, ok := other.(*ssa.Call); ok && survives(x, call) {
+					enabled = true
+				}
+			}
+		}
+	}
+	if !enabled {
+		return l
+	}
+	for v, id := range b.captures {
+		if a, ok := e.types[id].(*types.Array); ok {
+			l.refs[v] = origins{[]int{id}, int(a.Len())}
+		}
+	}
+	// Cap the experiment's frame size. Larger or unbounded allocations
+	// need general heap storage.
+	const maxElements = 1 << 16
+	reserve := func(v ssa.Value, n int64, elem types.Type) backing {
+		if n < 0 || n > maxElements || !scalar(elem) {
+			fail(b.fn, v.(ssa.Instruction), "unbounded or non-scalar backing")
+		}
+		slot := backing{l.shared + len(l.private), int(n), elem}
+		l.alloc[v] = slot
+		l.private = append(l.private, slot)
+		l.refs[v] = origins{[]int{slot.id}, slot.size}
+		return slot
+	}
+	for _, ins := range b.fn.Blocks[0].Instrs {
+		source := func(v ssa.Value) origins {
+			r, ok := l.refs[v]
+			if !ok {
+				fail(b.fn, ins, "unknown backing array")
+			}
+			return r
+		}
+		if v, ok := ins.(ssa.Value); ok {
+			if _, slice := v.Type().Underlying().(*types.Slice); slice {
+				if _, plain := v.Type().(*types.Slice); !plain {
+					fail(b.fn, ins, "named slice type")
+				}
+			}
+		}
+		switch x := ins.(type) {
+		case *ssa.Alloc:
+			a, ok := x.Type().(*types.Pointer).Elem().(*types.Array)
+			if !ok {
+				fail(b.fn, x, "need an array allocation")
+			}
+			reserve(x, a.Len(), a.Elem())
+		case *ssa.MakeSlice:
+			c, ok := x.Cap.(*ssa.Const)
+			if !ok {
+				fail(b.fn, x, "dynamic allocation capacity")
+			}
+			n, ok := constant.Int64Val(c.Value)
+			if !ok {
+				fail(b.fn, x, "invalid allocation capacity")
+			}
+			reserve(x, n, x.Type().Underlying().(*types.Slice).Elem())
+		case *ssa.Slice:
+			l.refs[x] = source(x.X)
+		case *ssa.IndexAddr:
+			l.refs[x] = source(x.X)
+		case *ssa.Call:
+			args := x.Call.Args
+			switch builtin(x) {
+			case "append", "copy":
+				if len(args) != 2 {
+					fail(b.fn, x, "expected two slice operands")
+				}
+				dst, src := source(args[0]), source(args[1])
+				if builtin(x) == "append" {
+					if dst.bound > maxElements || src.bound > maxElements {
+						fail(b.fn, x, "unbounded append")
+					}
+					n := max(2*dst.bound, dst.bound+src.bound)
+					slot := reserve(x, int64(n), x.Type().Underlying().(*types.Slice).Elem())
+					l.refs[x] = origins{append(dst.slots[:len(dst.slots):len(dst.slots)], slot.id), n}
+				}
+			case "len", "cap":
+				if _, ok := args[0].Type().Underlying().(*types.Slice); !ok {
+					fail(b.fn, x, "expected slice")
+				}
+				source(args[0])
+			case "":
+			default:
+				fail(b.fn, x, "unsupported builtin")
+			}
+		}
+	}
+	return l
+}
+
+func (l *layout) address(v ssa.Value, arg func(ssa.Value) string) string {
+	if ptr, ok := v.Type().Underlying().(*types.Pointer); ok {
+		if _, ok := ptr.Elem().Underlying().(*types.Array); ok {
+			return fmt.Sprintf("(addrSSA{base:%d})", l.refs[v].slots[0])
+		}
+	}
+	return "a" + arg(v)
+}
+
+func (l *layout) array(id int) string {
+	if id < l.shared {
+		return fmt.Sprintf("s.W%d", id)
+	}
+	return l.private[id-l.shared].name()
+}
+
+func (l *layout) frameType(v ssa.Value) string {
+	if _, ok := l.refs[v]; ok {
+		if _, slice := v.Type().Underlying().(*types.Slice); slice {
+			return "sliceSSA"
+		}
+		return "addrSSA"
+	}
+	return v.Type().String()
+}
+
+// Save backing data only while some live operand points to it. Dead
+// private bytes would otherwise keep equivalent schedules apart.
+func (l *layout) live(g gate, id int, names map[ssa.Value]string) string {
+	for _, slot := range g.arrays {
+		if slot == id {
+			return "true"
+		}
+	}
+	var tests []string
+	for _, v := range g.live {
+		for _, base := range l.refs[v].slots {
+			if base == id {
+				tests = append(tests, fmt.Sprintf("a%s.base==%d", names[v], id))
+			}
+		}
+	}
+	return strings.Join(tests, "||")
+}
+
+func (l *layout) restore(e *emitter, v ssa.Value, name string) {
+	r, ok := l.refs[v]
+	if !ok {
+		e.line("%s=f.%s", name, name)
+		return
+	}
+	_, slice := v.Type().Underlying().(*types.Slice)
+	if slice {
+		e.line("a%s=f.%s.addrSSA", name, name)
+	} else {
+		e.line("a%s=f.%s", name, name)
+	}
+	e.line("switch a%s.base{", name)
+	for _, id := range r.slots {
+		if slice {
+			e.line("case %d: %s=%s[a%s.off:a%s.off+f.%s.n:a%s.off+f.%s.limit]", id, name, l.array(id), name, name, name, name, name)
+		} else {
+			e.line("case %d: %s=&%s[a%s.off]", id, name, l.array(id), name)
+		}
+	}
+	e.line("default:panic(\"invalid saved backing\")}")
+}
+
+func (l *layout) save(e *emitter, v ssa.Value, name string) {
+	if _, ok := l.refs[v]; !ok {
+		e.line("%s:%s,", name, name)
+		return
+	}
+	if _, slice := v.Type().Underlying().(*types.Slice); slice {
+		e.line("%s:sliceSSA{a%s,len(%s),cap(%s)},", name, name, name, name)
+	} else {
+		e.line("%s:a%s,", name, name)
+	}
+}
+
+func (l *layout) access(g *gate, v ssa.Value, write bool) {
+	for _, id := range l.refs[v].slots {
+		if id < l.shared {
+			if write {
+				g.write |= 1 << id
+			} else {
+				g.read |= 1 << id
+			}
+		}
+	}
+}
+
+// touch covers every element in a bulk write, even if an earlier
+// scalar store has already switched the journal to sparse updates.
+func (l *layout) touch(e *emitter, addr, start, n string) {
+	e.line("if j!=nil && %s.base<%d{for k:=range %s{j.Touch(%s.base,%s.off+(%s)+k)}}", addr, l.shared, n, addr, addr, start)
+}
+
+func (l *layout) call(e *emitter, g *gate, x *ssa.Call, arg func(ssa.Value) string) {
+	args := x.Call.Args
+	result, dst := arg(x), arg(args[0])
+	switch op := builtin(x); op {
+	case "len", "cap":
+		e.line("%s=%s(%s)", result, op, dst)
+	case "copy", "append":
+		src := arg(args[1])
+		l.access(g, args[1], false)
+		l.access(g, args[0], true)
+		if op == "copy" {
+			e.line("%s=copy(%s,%s)", result, dst, src)
+			l.touch(e, "a"+dst, "0", result)
+			return
+		}
+		l.access(g, args[0], false)
+		slot := l.alloc[x]
+		e.line("if len(%s)<=cap(%s)-len(%s){", src, dst, dst)
+		e.line("a%s=a%s", result, dst)
+		l.touch(e, "a"+dst, "len("+dst+")", "len("+src+")")
+		e.line("%s=append(%s,%s...)", result, dst, src)
+		e.line("}else{")
+		// The model doubles capacity unless the requested length is larger.
+		e.line("n:=len(%s)+len(%s)", dst, src)
+		e.line("%s=%s[:n:max(n,2*cap(%s))]", result, slot.name(), dst)
+		e.line("copy(%s,%s);copy(%s[len(%s):],%s)", result, dst, result, dst, src)
+		e.line("a%s=addrSSA{base:%d}}", result, slot.id)
+	default:
+		panic("unhandled slice builtin")
+	}
+}
+
+func (l *layout) source(v ssa.Value, arg func(ssa.Value) string) string {
+	if _, ok := v.Type().Underlying().(*types.Pointer); ok {
+		return l.array(l.refs[v].slots[0])
+	}
+	return arg(v)
+}
+
+func (l *layout) slice(e *emitter, x *ssa.Slice, arg func(ssa.Value) string) {
+	low, high, limit := "0", "", ""
+	if x.Low != nil {
+		low = arg(x.Low)
+	}
+	if x.High != nil {
+		high = arg(x.High)
+	}
+	if x.Max != nil {
+		limit = ":" + arg(x.Max)
+	}
+	e.line("%s=%s[%s:%s%s]", arg(x), l.source(x.X, arg), low, high, limit)
+	e.line("a%s=%s;a%s.off+=int(%s)", arg(x), l.address(x.X, arg), arg(x), low)
+}
+
+func (l *layout) index(e *emitter, x *ssa.IndexAddr, arg func(ssa.Value) string) {
+	e.line("%s=&%s[%s]", arg(x), l.source(x.X, arg), arg(x.Index))
+	e.line("a%s=%s;a%s.off+=int(%s)", arg(x), l.address(x.X, arg), arg(x), arg(x.Index))
+}
