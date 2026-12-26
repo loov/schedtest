@@ -318,6 +318,10 @@ and a struct value around it holds a mutex or a pointer to one, so
 where `list` embeds a mutex, that mutex guards the list and not `at`.
 A type with a method `Lock`, `Unlock`, `RLock` or `RUnlock` like the one
 in `sync` counts as a mutex, even if it has only one of them.
+When a type parameter supplies a field type, the check follows it
+through generic callers. If any argument supplies a lock, or if the
+possible arguments are unknown, the field counts as a mutex. This
+includes generic declarations that other packages can instantiate.
 The check looks at the fields that the `ensures` names, not at those
 that its helpers read. Each pointer, slice or map on the way counts as a
 field of its own, so `c.cur.id` also reads `c.cur`. A function that does

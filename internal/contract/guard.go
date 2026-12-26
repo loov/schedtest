@@ -177,7 +177,7 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 				}
 			}
 		}
-		for _, path := range readPaths(info, sel) {
+		for _, path := range c.readPaths(info, sel) {
 			if c.guarded.fields.overlaps(path, views.fields) || c.guarded.shared.overlaps(path, views.shared) {
 				read = sel
 				return false
@@ -374,7 +374,7 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 		})
 	}
 	mark := func(x ast.Expr) {
-		guardedPaths(c.info, x, 0, aliases, guarded.add)
+		c.guardedPaths(c.info, x, 0, aliases, guarded.add)
 		if ptr, ok := ast.Unparen(x).(*ast.StarExpr); ok {
 			// A store through p can change the pointee, but never
 			// writes through the value that it stores there.
@@ -399,7 +399,7 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 		case *types.Array:
 			whole(u.Elem())
 		case *types.Struct:
-			lock := holdsMutex(u)
+			lock := c.holdsMutex(u)
 			for field := range u.Fields() {
 				if lock {
 					guarded[field.Origin()] = nil
@@ -504,7 +504,7 @@ func atomicField(t types.Type) bool {
 
 // readPaths returns the guarded paths of the memory that reading sel
 // loads: the field itself and each embedded pointer that leads to it.
-func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
+func (c *Rewriter) readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
 	s := info.Selections[sel]
 	first := 0
 	if s.Kind() != types.FieldVal {
@@ -512,7 +512,7 @@ func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
 	}
 	var paths [][]*types.Var
 	for skip := first; skip < len(s.Index()); skip++ {
-		guardedPaths(info, sel, skip, nil, func(path []*types.Var) {
+		c.guardedPaths(info, sel, skip, nil, func(path []*types.Var) {
 			if _, ok := path[len(path)-1].Type().Underlying().(*types.Pointer); ok || skip == first {
 				paths = append(paths, path)
 			}
@@ -527,7 +527,7 @@ func readPaths(info *types.Info, sel *ast.SelectorExpr) [][]*types.Var {
 // value holds a mutex, since a pointer on the way leads to memory that
 // another lock may guard. It leaves out the last skip fields that a
 // selector x names or passes through.
-func guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr, []*types.Var), visit func([]*types.Var)) {
+func (c *Rewriter) guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr, []*types.Var), visit func([]*types.Var)) {
 	var path []*types.Var
 	for {
 		switch e := x.(type) {
@@ -585,7 +585,7 @@ func guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr,
 			}
 			path = append(fields, path...)
 			for i, st := range owners {
-				if holdsMutex(st) {
+				if c.holdsMutex(st) {
 					visit(path[i:])
 				}
 			}
@@ -603,21 +603,108 @@ func guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr,
 // It counts a sync.Locker and a type of the program with a method that
 // locks or unlocks. A field that points to a struct with an embedded mutex
 // is not a mutex of st but leads to another object, unless st embeds it too.
-func holdsMutex(st *types.Struct) bool {
+func (c *Rewriter) holdsMutex(st *types.Struct) bool {
 	for f := range st.Fields() {
-		t := f.Type()
-		ptr, pointer := t.Underlying().(*types.Pointer)
-		if pointer {
-			t = ptr.Elem()
-		}
-		for _, name := range []string{"Lock", "Unlock", "RLock", "RUnlock"} {
-			method, index, _ := types.LookupFieldOrMethod(t, true, nil, name)
-			if method != nil && lockSignature(method) && (len(index) == 1 || !pointer || f.Embedded()) {
-				return true
-			}
+		if c.mutexType(f.Type(), f.Embedded()) {
+			return true
 		}
 	}
 	return false
+}
+
+// mutexType follows type arguments through generic callers. For example,
+// a function taking V can instantiate box[V] and itself take *sync.Mutex.
+// If no concrete argument is visible, the field might still be a lock.
+func (c *Rewriter) mutexType(t types.Type, embedded bool) bool {
+	type key struct {
+		param   *types.TypeParam
+		pointer bool
+	}
+	var seen map[key]bool
+	known := false
+	var visit func(types.Type, bool) bool
+	visit = func(t types.Type, pointer bool) bool {
+		if ptr, ok := t.Underlying().(*types.Pointer); ok {
+			if pointer {
+				known = true
+				return false
+			}
+			t, pointer = ptr.Elem(), true
+		}
+		for _, name := range []string{"Lock", "Unlock", "RLock", "RUnlock"} {
+			method, index, _ := types.LookupFieldOrMethod(t, true, nil, name)
+			if method != nil && lockSignature(method) && (len(index) == 1 || !pointer || embedded) {
+				return true
+			}
+		}
+		p, ok := types.Unalias(t).(*types.TypeParam)
+		if !ok {
+			known = true
+			return false
+		}
+		k := key{p, pointer}
+		if seen[k] {
+			return false
+		}
+		if seen == nil {
+			seen = make(map[key]bool)
+		}
+		seen[k] = true
+		args := c.typeArguments(p)
+		if len(args) == 0 {
+			return true
+		}
+		for _, arg := range args {
+			if visit(arg, pointer) {
+				return true
+			}
+		}
+		return false
+	}
+	return visit(t, false) || !known
+}
+
+// typeArguments follows the instances visible to the package. Exported
+// declarations can have other callers, so leave their arguments unknown.
+func (c *Rewriter) typeArguments(p *types.TypeParam) []types.Type {
+	if c.arguments != nil {
+		return c.arguments[p]
+	}
+	c.arguments = make(map[*types.TypeParam][]types.Type)
+	receivers := map[*ast.Ident]bool{}
+	for _, file := range c.files {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok {
+				if id, generic := receiverBase(fn); generic {
+					receivers[id] = true
+				}
+			}
+		}
+	}
+	type generic interface{ TypeParams() *types.TypeParamList }
+	for id, inst := range c.info.Instances {
+		obj := c.info.Uses[id]
+		if obj == nil || obj.Exported() || obj.Pkg() != c.pkg {
+			continue
+		}
+		g, ok := obj.Type().(generic)
+		if !ok || g.TypeParams().Len() != inst.TypeArgs.Len() {
+			continue
+		}
+		for i := range inst.TypeArgs.Len() {
+			param, arg := g.TypeParams().At(i), inst.TypeArgs.At(i)
+			if receivers[id] {
+				// A receiver declares a fresh parameter for the original
+				// one. It gets its arguments from the type, not vice versa.
+				if recv, ok := arg.(*types.TypeParam); ok {
+					c.arguments[recv] = append(c.arguments[recv], param)
+				}
+			} else {
+				c.arguments[param] = append(c.arguments[param], arg)
+			}
+		}
+	}
+	return c.arguments[p]
 }
 
 // holdsParts reports whether guardedPaths tracks a field or element

@@ -134,6 +134,8 @@ type Rewriter struct {
 	count   int        // generated functions so far, for unique names
 	olds    int        // values of old in ensures so far, for unique names
 	scopes  int        // expressions checked so far, for unique positions
+	// arguments maps type parameters to the types supplied at instantiation.
+	arguments map[*types.TypeParam][]types.Type
 	// snapshots holds the variables that snapshots declare, see snapshot.
 	snapshots map[types.Object]bool
 	stubbed   map[string]bool // stubs already added to a file

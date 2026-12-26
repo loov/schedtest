@@ -9,7 +9,7 @@ import (
 // A copied struct gets its own fields, but a write through a slice,
 // map or pointer field can still reach storage of the original.
 func (c *Rewriter) storagePaths(source ast.Expr, skip, indexes int, visit func([]*types.Var)) {
-	guardedPaths(c.info, source, skip, nil, visit)
+	c.guardedPaths(c.info, source, skip, nil, visit)
 	t := c.info.TypeOf(source)
 	if t == nil || skip != 0 || !sharesElement(t, indexes, false) {
 		return
@@ -47,7 +47,7 @@ func (c *Rewriter) storagePaths(source ast.Expr, skip, indexes int, visit func([
 					return
 				}
 			}
-			guardedPaths(c.info, base, 0, nil, func(p []*types.Var) { visit(slices.Concat(p, path)) })
+			c.guardedPaths(c.info, base, 0, nil, func(p []*types.Var) { visit(slices.Concat(p, path)) })
 			copies(base, path)
 		}, nil, true)
 		delete(active, sel)

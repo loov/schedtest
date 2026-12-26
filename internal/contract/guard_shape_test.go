@@ -51,3 +51,30 @@ func TestGuardedRangeCopy(t *testing.T) {
 	}
 	checkGuard(t, prefix+"func()bool{for _,p:=range xs{if p==nil{return false}};return true}()\nfunc f(x *box,xs []*box)"+end, false)
 }
+
+func TestGuardedMutexArgument(t *testing.T) {
+	const box = "type box[M any] struct{mu M;n int}\n"
+	const method = "//schedtest:ensures x.n>0\nfunc(x *box[L]) f(){l:=any(x.mu).(sync.Locker);l.Lock();x.n++;l.Unlock()"
+	for _, use := range []string{
+		"var _ box[*sync.Mutex]",
+		"type P = *sync.RWMutex;var _ box[P]",
+		"type group[M any] struct{b box[M]};var _ group[*sync.Mutex]",
+		"func forward[V any](v V){(&box[V]{mu:v}).f()};func trigger(){forward(new(sync.Mutex))}",
+	} {
+		checkGuard(t, box+use+"\n"+method, true)
+	}
+	checkGuard(t, "type box[M any] struct{mu *M;n int}\nvar _ box[sync.Mutex]\n"+method, true)
+	const plain = "//schedtest:ensures x.n>0\nfunc(x *box[M]) f(l *sync.Mutex){l.Lock();x.n++;l.Unlock()"
+	checkGuard(t, box+"var _ box[int]\n"+plain, false)
+	checkGuard(t, box+"var _ box[int];func uninstantiated[T any](x box[T]){}\n"+plain, true)
+	checkGuard(t, box+"var _ box[int];func Forward[T any](x box[T]){};var _ = Forward[int]\n"+plain, true)
+	checkGuard(t, "type Box[M any] struct{mu M;n int};var _ Box[int]\n//schedtest:ensures x.n>0\nfunc(x *Box[L]) f(l *sync.Mutex){l.Lock();x.n++;l.Unlock()", true)
+	for _, test := range []struct {
+		typ  string
+		want bool
+	}{{"int", false}, {"*sync.Mutex", true}} {
+		checkGuard(t, box+"var _ box[int];type group[T any] struct{};func(g group[X]) use(){var _ box[X]};var _ group["+test.typ+"]\n"+plain, test.want)
+	}
+	checkGuard(t, box+"var _ box[*sync.Mutex]\n//schedtest:ensures x.n>0\nfunc f(x *box[int],l *sync.Mutex){l.Lock();x.n++;l.Unlock()", false)
+	checkGuard(t, box+"var _ box[*sync.Mutex]\n//schedtest:ensures x.n>0\nfunc(x *box[L]) f(){l:=any(x.mu).(sync.Locker);l.Lock();l.Unlock()", false)
+}
