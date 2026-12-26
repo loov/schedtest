@@ -25,6 +25,13 @@ type goal[S comparable] struct {
 	holds func(S) bool
 }
 
+// Keep goal names separate when verifying a pathless failure.
+type missedGoals []string
+
+func (m missedGoals) Error() string {
+	return "schedtest: unreached coverage goals: " + strings.Join(m, ", ")
+}
+
 // incompleteCoverage marks goals still pending when the search stopped early.
 type incompleteCoverage struct{ error }
 
@@ -113,7 +120,7 @@ func (c *coverage[S]) report(m Machine[S], opts Options, replay []Choice, overBu
 		for i, g := range c.pending {
 			names[i] = g.name
 		}
-		return fmt.Errorf("schedtest: unreached coverage goals: %s", strings.Join(names, ", "))
+		return missedGoals(names)
 	}
 	return nil
 }

@@ -350,6 +350,11 @@ Unless another difference settles the comparison, replay reports
 that it cannot compare the values. Reusing the same sentinel in
 both runs preserves its identity.
 
+`Verify` uses the same comparison for errors returned by checks.
+If it cannot compare two failure causes, it reports an inconclusive
+comparison and wraps the original failure. Use a shared sentinel or a
+value such as `schedtest.Violation` for repeatable comparisons.
+
 Use `Actor.Fatal` or `Actor.Fatalf` for assertions in scenarios you
 plan to replay. Replay rejects a closure that captures a `*testing.T`
 because Go would report assertions directly to that test.

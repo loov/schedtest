@@ -1,10 +1,10 @@
 package schedtest
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"math"
-	"reflect"
 	"slices"
 	"time"
 )
@@ -99,13 +99,14 @@ func (m Machine[Snapshot]) verify(o Options) (result Stats, err error) {
 			// report any of them on a path that does not fail. Only an
 			// error without a path, such as a missed goal, has to be the
 			// same.
-			if f, ok := find[*Failure](err); ok {
-				if same, issue := m.fails(f, o.MaxSteps); issue != nil {
-					return issue
-				} else if !same {
+			same, issue := m.fails(err, baseline, o.MaxSteps)
+			if issue != nil {
+				return fmt.Errorf("%s: %w: %w", name, issue, err)
+			}
+			if !same {
+				if has[*Failure](err) {
 					return fmt.Errorf("schedtest: %s reported a different failure, which its path does not reproduce without the reduction: %w\nexhaustive: %w", name, err, baseline)
 				}
-			} else if !reflect.DeepEqual(err, baseline) {
 				return fmt.Errorf("schedtest: %s reported a different failure: %w\nexhaustive: %w", name, err, baseline)
 			}
 			return nil
@@ -223,10 +224,16 @@ func (m Machine[S]) verifyKeys(states map[S]bool) error {
 	return nil
 }
 
+var errCauseComparison = errors.New("schedtest: cannot compare failure causes")
+
 // A reduction keeps the input and actor IDs. Compare values, including
 // detail that failureSignature drops during minimization. A recovered
 // panic keeps its value but has a different stack during replay.
-func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) (bool, error) {
+func (m Machine[Snapshot]) fails(err, baseline error, maxSteps int) (bool, error) {
+	f, ok := find[*Failure](err)
+	if !ok {
+		return compareValues(err, baseline, errCauseComparison)
+	}
 	r := m.newReplay(Options{MaxSteps: maxSteps})
 	cause := r.run(f.Path)
 	if cause == nil || !slices.Equal(r.path, f.Path) {
@@ -237,7 +244,7 @@ func (m Machine[Snapshot]) fails(f *Failure, maxSteps int) (bool, error) {
 	if panicked && again {
 		return comparePanics(p.raw, q.raw)
 	}
-	return reflect.DeepEqual(cause, f.Cause), nil
+	return compareValues(cause, f.Cause, errCauseComparison)
 }
 
 // cyclic reports whether a merged search reaches a state from itself. Then

@@ -3,6 +3,8 @@ package schedtest
 import (
 	"errors"
 	"fmt"
+	"io"
+	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -355,6 +357,7 @@ func TestVerifyTwoBugs(t *testing.T) {
 		// Both bugs look alike.
 		func(string) error { return Violation("bug") },
 	} {
+		first, second := bug("first bug"), bug("second bug")
 		m := Machine[[3]bool]{Actors: 3,
 			Offer: func(s [3]bool, i int) (string, int) {
 				if s[i] {
@@ -369,15 +372,15 @@ func TestVerifyTwoBugs(t *testing.T) {
 			Check: func(s [3]bool) error {
 				switch s {
 				case [3]bool{true, false, true}:
-					return bug("first bug")
+					return first
 				case [3]bool{false, true, false}:
-					return bug("second bug")
+					return second
 				}
 				return nil
 			},
 		}
 		_, err := m.Explore(Options{Verify: true, Reduction: ReductionDPOR})
-		if f, ok := err.(*Failure); !ok || f.Cause.Error() != bug("second bug").Error() {
+		if f, ok := err.(*Failure); !ok || f.Cause != second {
 			t.Error(err)
 		}
 		// This mutation runs actor 1 in place of actor 0.
@@ -691,6 +694,18 @@ func TestProbeLimits(t *testing.T) {
 	})
 }
 
+type signError float64
+
+func (e signError) Error() string { return fmt.Sprint(math.Signbit(float64(e))) }
+
+type aliasError struct{ a, b *int }
+
+func (e aliasError) Error() string { return fmt.Sprint(e.a == e.b) }
+
+type funcError struct{ fn func() }
+
+func (funcError) Error() string { return "function" }
+
 type stateErrorID int
 
 func (stateErrorID) Error() string { return "failure" }
@@ -705,10 +720,29 @@ func TestVerifyFailureCause(t *testing.T) {
 		}
 		return "", 0
 	}
+	pair := func(a, b error) func(state) error {
+		return func(s state) error {
+			if s[0] == 1 {
+				return a
+			}
+			return b
+		}
+	}
 	for name, cause := range map[string]func(state) error{
+		"sentinel":         pair(io.EOF, errors.New("EOF")),
+		"wrapped sentinel": pair(fmt.Errorf("check: %w", io.EOF), fmt.Errorf("check: %w", errors.New("EOF"))),
+		"zero":             pair(signError(0), signError(math.Copysign(0, -1))),
+		"function":         pair(funcError{}, funcError{func() {}}),
+		"alias": func(s state) error {
+			a, b := 1, 1
+			if s[0] == 1 {
+				return aliasError{&a, &a}
+			}
+			return aliasError{&a, &b}
+		},
 		"deadlock": func(s state) error { return Deadlock(s[0] - 1) },
 		"error":    func(s state) error { return stateErrorID(s[0]) },
-		"wrapped":  func(s state) error { return fmt.Errorf("check: %w", stateErrorID(s[0])) },
+		"wrapped":  pair(fmt.Errorf("check: %w", stateErrorID(1)), fmt.Errorf("check: %w", stateErrorID(2))),
 	} {
 		t.Run(name, func(t *testing.T) {
 			for _, got := range []int{1, 2} {
@@ -737,5 +771,33 @@ func TestVerifyInconclusivePanic(t *testing.T) {
 	m.Check = func([2]int) error { panic([1]any{func() {}}) }
 	if _, err := m.Explore(Options{Verify: true}); !errors.Is(err, errPanicComparison) {
 		t.Fatalf("expected inconclusive replay, got %.120v", err)
+	}
+}
+
+func TestVerifyInconclusiveCause(t *testing.T) {
+	fn := func() {}
+	for name, makeError := range map[string]func() error{
+		"closure": func() error { return funcError{fn} },
+		"private": func() error { return errors.New("private") },
+		"wrapped": func() error { return fmt.Errorf("check: %w", io.EOF) },
+		"pointer": func() error { return &pointerError{1} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := twoWriters()
+			m.Check = func([2]int) error { return makeError() }
+			_, err := m.Explore(Options{Verify: true})
+			if !errors.Is(err, errCauseComparison) || !has[*Failure](err) {
+				t.Fatalf("expected inconclusive replay with original failure, got %.120v", err)
+			}
+		})
+	}
+}
+
+func TestVerifyMissedGoals(t *testing.T) {
+	m := twoWriters()
+	m.goals = []goal[[2]int]{{"never", func([2]int) bool { return false }}}
+	_, err := m.Explore(Options{Verify: true})
+	if goals, ok := err.(missedGoals); !ok || !slices.Equal(goals, missedGoals{"never"}) {
+		t.Fatal(err)
 	}
 }

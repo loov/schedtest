@@ -101,10 +101,14 @@ func pointerKey(v reflect.Value) bool {
 	return false
 }
 
-// comparePanics distinguishes a definite mismatch from a value that
-// cannot be compared, even when nested in a map or slice. Never call a
-// method on the recovered value.
 func comparePanics(a, b any) (bool, error) {
+	return compareValues(a, b, errPanicComparison)
+}
+
+// compareValues distinguishes a definite mismatch from a value that
+// cannot be compared, even when nested in a map or slice. Never call a
+// method on a recovered value or failure cause.
+func compareValues(a, b any, inconclusive error) (bool, error) {
 	left, right := make(map[panicRef]panicRef), make(map[panicRef]panicRef)
 	var unknown bool
 	var equal func(reflect.Value, reflect.Value) bool
@@ -287,7 +291,7 @@ func comparePanics(a, b any) (bool, error) {
 		return false, nil
 	}
 	if unknown {
-		return false, errPanicComparison
+		return false, inconclusive
 	}
 	return true, nil
 }
