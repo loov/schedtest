@@ -224,10 +224,11 @@ type source struct {
 	operands  map[types.Object]bool // constants and types behind folded values
 	dir       string                // where imports resolve
 	importer  types.Importer
-	sizes     types.Sizes    // of the platform that go list selects files for
-	folded    []ast.Expr     // constants whose values the output holds, see platform
-	foreign   []types.Object // constants and types of other packages behind them
-	locals    []types.Type   // see localTypes
+	sizes     types.Sizes            // of the platform that go list selects files for
+	folded    []ast.Expr             // constants whose values the output holds, see platform
+	foreign   []types.Object         // constants and types of other packages behind them
+	locals    []types.Type           // see localTypes
+	passed    map[*ast.FuncDecl]bool // atomic methods that confined accepted
 }
 
 // diagnostic carries a source error out of a nested compiler pass.
@@ -418,6 +419,7 @@ func (o Options) build(inputs []input, dir string) (code []byte, err error) {
 	}
 	s.triesLock = s.callsTryLock()
 	s.atomic = make(map[*ast.FuncDecl]bool)
+	s.passed = make(map[*ast.FuncDecl]bool)
 	for _, doc := range file.Comments {
 		for _, c := range doc.List {
 			if tag, name, _ := gosource.Directive(c.Text); tag == "atomic" && name != "" {

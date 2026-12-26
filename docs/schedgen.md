@@ -206,9 +206,17 @@ Use `//schedtest:atomic Ledger.deposit` in the test to run a method
 inside one step. For a test helper, you can also put `//schedtest:atomic`
 immediately above its declaration. The method can take arguments, use
 defers and early returns, and return multiple scalar results to locals.
-It must terminate, use only modeled
-state and perform no hidden synchronization or I/O. The compiler assumes
-it may change any shared field. See [ledger](../examples/ledger/ledger_sched_test.go).
+It must terminate. The plan calls the method as written on a copy of the
+world, so the compiler checks the method and everything it calls in the
+package. It refuses package variables, goroutines, channels, locks,
+atomics, iteration over a map, and calls of other packages apart from
+ones that depend only on their arguments, such as `strings`, `slices`
+and `fmt.Sprintf`. The method can read the variables of such a package, as
+in `strconv.ErrRange` or `unicode.Is(unicode.Han, r)`, but cannot copy one
+that leads to data which code could change. It cannot print the address of
+a value either, since each copy of the world has its own. The compiler
+assumes the method may change any shared field. See
+[ledger](../examples/ledger/ledger_sched_test.go).
 
 ### Combine actors
 

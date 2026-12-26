@@ -103,6 +103,7 @@ func (p *program) invocation(call *ast.CallExpr, lhs []ast.Expr) *invocation {
 	if p.controlled {
 		p.fail(call, "atomic methods require a value world")
 	}
+	p.confined(method)
 	inv := &invocation{name: sel.Sel.Name}
 	for _, a := range call.Args {
 		inv.args = append(inv.args, p.expr(a))
