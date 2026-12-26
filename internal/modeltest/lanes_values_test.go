@@ -24,7 +24,7 @@ func (n number) get() int { return int(n) }
 
 func byteOf(i int) uint8     { return uint8(i) }
 func same8(i, k int) bool    { return uint8(i) == uint8(k) }
-func same32(i, k int) bool   { return int32(i) == int32(k) }
+func same32(i int, k int64) bool { return int32(i) == int32(k) }
 func to[T ~uint8](i int) T   { return T(i) }
 func late(ok bool, x []int) []int {
 	if ok {
