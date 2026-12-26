@@ -115,6 +115,31 @@ func f(q *queue) {
 	}
 }
 
+// TestHiddenStubTypes checks that a contract needs only the predeclared types
+// that the declarations of its own stubs use.
+func TestHiddenStubTypes(t *testing.T) {
+	const locks = "(m *sync.Mutex, rw *sync.RWMutex, wg *sync.WaitGroup, o *sync.Once, c *sync.Cond) {}\n"
+	for _, tt := range []struct{ expr, want string }{
+		{"m.Held()", ""},
+		{"!m.Locked() && !rw.Held() && !rw.RHeld() && !rw.Locked() && !o.Done()", ""},
+		{"rw.Readers() == 0", "p.go:20:6: contracts need the predeclared int"},
+		{"wg.Count() == 0", "p.go:20:6: contracts need the predeclared int"},
+		{"c.Waiters() == 0", "p.go:20:6: contracts need the predeclared int"},
+	} {
+		if _, err := rewrite(t, "", decls+"type int int32\n//schedtest:requires "+tt.expr+"\nfunc f"+locks); tt.want == "" && err != nil || tt.want != "" && (err == nil || !strings.Contains(err.Error(), tt.want)) {
+			t.Errorf("%s: want %q, got %v", tt.expr, tt.want, err)
+		}
+	}
+	// The stubs of a lock order take only strings.
+	const order = "//schedtest:lockorder queue.mu < queue.other\n//schedtest:lockorder queue.mu by n\n"
+	if _, err := rewrite(t, "", decls+"type bool int32\n"+order); err != nil {
+		t.Error(err)
+	}
+	if _, err := rewrite(t, "", decls+"type string []byte\n"+order); err == nil || !strings.Contains(err.Error(), "p.go:20:6: contracts need the predeclared string") {
+		t.Error(err)
+	}
+}
+
 // TestTypeOfOtherPackage checks a value whose type the file cannot name. The
 // variable of a snapshot takes the type of its value. A value of old becomes a
 // parameter, which needs a name.

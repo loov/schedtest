@@ -263,12 +263,12 @@ func (c *Rewriter) Rewrite(file *ast.File, src []byte) ([]byte, error) {
 		fmt.Fprintf(&r.appended, "\nfunc %s%d() {\n%s}\n", LockOrderPrefix, c.count, orders.String())
 	}
 	for stub := range strings.Lines(stubs) {
-		name, _, _ := strings.Cut(strings.TrimPrefix(stub, "func "), "(")
-		name, _, _ = strings.Cut(name, "[")
+		words := strings.FieldsFunc(stub, func(r rune) bool { return r != '_' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		name := words[1] // after func
 		if !c.stubbed[name] && r.needed[name] {
 			// Go lets a package declare these names anew.
 			for _, typ := range []string{"bool", "int", "string"} {
-				if _, obj := c.info.Scopes[file].LookupParent(typ, token.NoPos); obj != types.Universe.Lookup(typ) && strings.Contains(stub, typ) {
+				if _, obj := c.info.Scopes[file].LookupParent(typ, token.NoPos); obj != types.Universe.Lookup(typ) && slices.Contains(words, typ) {
 					return nil, fmt.Errorf("%s: contracts need the predeclared %s", c.fs.Position(obj.Pos()), typ)
 				}
 			}
