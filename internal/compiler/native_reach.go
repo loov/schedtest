@@ -539,32 +539,44 @@ func (r *nativeReach) from(n ast.Node, mask syncOp, seen map[ast.Node]bool) (fou
 		}
 		return found
 	case *ast.CallExpr:
-		if fn, ok := callee(r.info, n.Fun); ok && fn.Pkg() != r.pkg {
-			// Another package can call the methods of an argument.
-			sig := fn.Signature()
-			for i := range sig.Params().Len() {
-				t := sig.Params().At(i).Type().Underlying()
-				if sig.Variadic() && i == sig.Params().Len()-1 {
-					// A method expression counts its receiver as an argument.
-					// One expression can supply the entire argument list.
-					args := len(n.Args)
-					if args == 1 {
-						if tuple, ok := r.info.TypeOf(n.Args[0]).(*types.Tuple); ok {
-							args = tuple.Len()
+		// Code outside this package can call the methods of an
+		// argument, including through a saved function value. A local
+		// declaration or literal has a body we can inspect directly.
+		fn, direct := callee(r.info, n.Fun)
+		_, literal := ast.Unparen(n.Fun).(*ast.FuncLit)
+		if !literal && (!direct || fn.Pkg() != r.pkg) && r.info.Types[n.Fun].IsValue() {
+			someTerm(r.info.TypeOf(n.Fun), func(t types.Type) bool {
+				sig, ok := t.(*types.Signature)
+				if !ok {
+					return false
+				}
+				for i := range sig.Params().Len() {
+					t := sig.Params().At(i).Type().Underlying()
+					if sig.Variadic() && i == sig.Params().Len()-1 {
+						// One expression can supply the entire argument list.
+						args := len(n.Args)
+						if args == 1 {
+							if tuple, ok := r.info.TypeOf(n.Args[0]).(*types.Tuple); ok {
+								args = tuple.Len()
+							}
+						}
+						if args <= i {
+							break
+						}
+						t = t.(*types.Slice).Elem().Underlying()
+					}
+					if iface, ok := t.(*types.Interface); ok {
+						for m := range iface.Methods() {
+							if found = r.function(m, mask, seen); found.name != "" {
+								return true
+							}
 						}
 					}
-					if called, ok := r.info.TypeOf(n.Fun).(*types.Signature); ok && args < called.Params().Len() {
-						break
-					}
-					t = t.(*types.Slice).Elem().Underlying()
 				}
-				if iface, ok := t.(*types.Interface); ok {
-					for m := range iface.Methods() {
-						if found = r.function(m, mask, seen); found.name != "" {
-							return found
-						}
-					}
-				}
+				return false
+			})
+			if found.name != "" {
+				return found
 			}
 		}
 	case *ast.IndexExpr:

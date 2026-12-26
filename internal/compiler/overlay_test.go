@@ -213,6 +213,7 @@ func TestNativeRewriteRejects(t *testing.T) {
 // accepts the actor.
 func TestNativeRewriteReach(t *testing.T) {
 	const add = "may run Box.Add (box.go:4) without a step"
+	const list = "type list struct{ Box }\nfunc (l *list) Len() int { return l.Add(1) }\nfunc (l *list) Less(i, j int) bool { return i < j }\nfunc (l *list) Swap(i, j int) {}\n"
 	const reader = "type reader interface{ Load() int64 }\ntype Q struct{ mu sync.Mutex; r reader }\nfunc(q *Q) Pop(){ q.mu.Lock(); defer q.mu.Unlock(); q.r.Load() }\n"
 	const adder = "type adder interface{ Add(int) int }\n"
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
@@ -254,7 +255,11 @@ func TestNativeRewriteReach(t *testing.T) {
 		{"sibling method", "func (b *Box) Two() { b.Add(1); b.Add(1) }\n", "", "b.Two()", "Two runs Box.Add (box.go:4) without a step of its own"},
 		{"interface", adder, "", "var i adder = b; i.Add(1)", add},
 		{"interface over a wrapper", adder + "type wrap struct{ b *Box }\nfunc (w wrap) Add(n int) int { return w.b.Add(n) }\n", "var i adder = wrap{b}", "i.Add(1)", add},
-		{"interface of another package", "type list struct{ Box }\nfunc (l *list) Len() int { return l.Add(1) }\nfunc (l *list) Less(i, j int) bool { return i < j }\nfunc (l *list) Swap(i, j int) {}\n", "l := new(list)", "sort.Sort(l)", add},
+		{"interface of another package", list, "l := new(list)", "sort.Sort(l)", add},
+		{"saved sort", list, "l := new(list); f:=sort.Sort", "f(l)", add},
+		{"sort pointer", list, "l := new(list); f:=sort.Sort; p:=&f", "(*p)(l)", add},
+		{"sort through helper", list + "func run(f func(sort.Interface), l *list){f(l)}\n", "l:=new(list)", "run(sort.Sort,l)", add},
+		{"safe saved sort", "", "f:=sort.Sort", "f(sort.IntSlice{1,2})", ""},
 		{"stored method", "", "var v atomic.Value; v.Store(b.Add); f := v.Load().(func(int) int)", "f(2)", add},
 		{"stored closure", "", "v := new(atomic.Value); v.Store(func(){ b.Add(2) }); f := v.Load().(func())", "f()", add},
 		{"cleanup outside actor", "", "t.Cleanup(func(){ b.Add(2) }); f := func(){}", "f(); b.Add(2)", ""},
