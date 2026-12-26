@@ -102,3 +102,49 @@ func TestTimerReachability(t *testing.T) {
 		}, schedtest.Options{})
 	}
 }
+
+// An unattended ticker cannot advance the clock. Once neither its
+// handle nor its delivery channel is reachable, it can disappear.
+func TestDiscardTicker(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("timer", func(a *schedtest.Actor) {
+			switch a.Choose("create", 3) {
+			case 1:
+				time.Tick(time.Second)
+			case 2:
+				for range 3 {
+					time.NewTicker(time.Second)
+				}
+			}
+			a.Step("done")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := m.Resume(m.Initial, schedtest.Choice{})
+	skipped := m.Resume(s, schedtest.Choice{})
+	for _, variant := range []int{1, 2} {
+		got := m.Resume(s, schedtest.Choice{Variant: variant})
+		if got != skipped {
+			t.Errorf("variant %d retained discarded ticker: %v", variant, m.Check(got))
+		}
+	}
+	m.Search(t, schedtest.Options{Verify: true})
+}
+
+func TestRetainTicker(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("timer", func(a *schedtest.Actor) {
+			ch := time.Tick(time.Second)
+			ticker := time.NewTicker(time.Hour)
+			a.Step("wait")
+			<-ch
+			ticker.Reset(time.Second)
+			<-ticker.C
+			ticker.Stop()
+		})
+	}
+	schedtest.Check(t, setup, schedtest.Options{Verify: true})
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, setup, schedtest.Options{})
+}

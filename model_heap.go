@@ -507,10 +507,11 @@ func (g *collector) continuation(t *thread) {
 	}
 }
 
-// traceTimers keeps active deadlines even if no actor holds the handle.
-// An inactive timer only matters if its handle can be reset or its channel
-// can still be observed. A callback can capture its own timer, so trace
-// such closures only after reaching their handles from elsewhere.
+// traceTimers keeps deadlines that advance the clock even if no actor
+// holds the handle. Tickers and inactive timers only matter if an actor
+// can reset the handle or observe the channel. A callback can capture
+// its own timer, so trace stopped callbacks only after reaching their
+// handles from elsewhere.
 //
 // It also puts the timers in an order that does not depend on which actor
 // started one first, since starting a channel timer is not a write that
@@ -570,7 +571,9 @@ func (g *collector) traceTimers() {
 		slices.SortFunc(channels, g.channelOrder)
 	}
 	for _, tm := range channels {
-		if tm.due != 0 || g.reached(g.load(tm.handle+timerDelivery)) != 0 {
+		// Like delay, ignore an unattended ticker's deadline. A one-shot
+		// timer can advance the clock without a waiting receiver.
+		if tm.period == 0 && tm.due != 0 || g.reached(tm.handle) != 0 || g.reached(g.load(tm.handle+timerDelivery)) != 0 {
 			kept = append(kept, tm)
 			g.traceTimer(len(kept) - 1)
 		}
