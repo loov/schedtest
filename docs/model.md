@@ -268,11 +268,12 @@ execute.
   atomic operation, and Range reads each key in a step of its own.
   Range visits keys in a fixed order, so a program that depends on
   the order is checked with that order only.
-- `sync.Counter` over integer types, from Go 1.28. Add and Value are
+- `sync.Counter` over 64-bit integer types, from Go 1.28. Add and Value are
   scheduling points like atomic operations. Go allows Value to observe
   any subset of concurrent additions. For example, if one actor adds
   1 then 2, a concurrent Value can see just 2 in Go. The model
-  explores only 0, 1 and 3. Float counters are unsupported.
+  explores only 0, 1 and 3. Float counters and narrower integers are
+  unsupported.
 - `runtime.Gosched` yields to the scheduler. `runtime.Goexit` runs the
   actor's deferred calls and ends it. The integer functions in
   `math/bits` and the functions `math.NaN`, `math.Inf` and

@@ -29,9 +29,10 @@ func atomicName(fn *ssa.Function) string {
 	return ""
 }
 
-// counterName runs the methods of a sync.Counter over an integer as an
-// atomic add and load. Floating-point counters can accumulate in an
-// order other than the order of the calls.
+// counterName runs the methods of a sync.Counter over a 64-bit integer as
+// an atomic add and load. A narrower one would have to wrap at its own
+// width, which the operation does not know. Floating-point counters can
+// accumulate in an order other than the order of the calls.
 func counterName(fn *ssa.Function) string {
 	r := fn.Signature.Recv()
 	if r == nil {
@@ -42,7 +43,7 @@ func counterName(fn *ssa.Function) string {
 		return ""
 	}
 	args := types.Unalias(t.Elem()).(*types.Named).TypeArgs()
-	if args.Len() != 1 || args.At(0).Underlying().(*types.Basic).Info()&types.IsInteger == 0 {
+	if args.Len() != 1 || !hasInfo(args.At(0), types.IsInteger) || gcSizes.Sizeof(args.At(0)) != 8 {
 		return ""
 	}
 	switch fn.Name() {

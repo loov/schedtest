@@ -48,3 +48,15 @@ func TestFloatCounter(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestNarrowCounter checks that a counter over a narrower integer fails at
+// load, since the model would not wrap it.
+func TestNarrowCounter(t *testing.T) {
+	_, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var c sync.Counter[uint8]
+		s.Go("add", func(*schedtest.Actor) { c.Add(1) })
+	})
+	if err == nil || !strings.Contains(err.Error(), "sync.Counter[uint8]") {
+		t.Fatal(err)
+	}
+}
