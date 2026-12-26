@@ -624,7 +624,7 @@ func find(slots []int, id worker) bool {
 
 func TestSources(t *testing.T) {
 	correct, accepted, failing, ordered, dropped := 0, 0, 0, 0, 0
-	for i, setup := range all {
+	for i, setup := range all() {
 		m, err := config.Compile(setup)
 		if err != nil {
 			t.Error(i, err)
@@ -784,11 +784,11 @@ func testLaneSources(t *testing.T, programs []string, config schedtest.ModelConf
 	if raced() {
 		t.Skip("the programs run in a process without the race detector")
 	}
-	src, list := laneSources+strings.Join(programs, ""), "\nvar all = []func(*schedtest.Scenario){\n"
+	src, list := laneSources+strings.Join(programs, ""), "\nfunc all() []func(*schedtest.Scenario) {\nreturn []func(*schedtest.Scenario){\n"
 	for i := range programs {
 		list += fmt.Sprintf("s%d,\n", i)
 	}
-	src += list + fmt.Sprintf("}\n\nvar config = %#v\n", config)
+	src += list + fmt.Sprintf("}\n}\n\nvar config = %#v\n", config)
 	root, err := filepath.Abs("../..")
 	if err != nil {
 		t.Fatal(err)

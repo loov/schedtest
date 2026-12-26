@@ -251,6 +251,14 @@ func (b *laneBody) writesArguments(ins ssa.Instruction, op *intrinsic, args []ss
 		f := b.value(x)
 		switch t := x.Type().Underlying().(type) {
 		case *types.Pointer:
+			if special(t.Elem()) == "sync.Cond" && len(f.vals) > 0 {
+				// No operation changes L, which says what Wait runs.
+				for _, addr := range f.vals {
+					b.writesAt(ins, addr, condLocker)
+					b.writesAt(ins, addr+condLocker+1, width(t.Elem())-condLocker-1)
+				}
+				continue
+			}
 			b.writes(ins, f, width(t.Elem()), b.target(x))
 		case *types.Slice:
 			b.fills(ins, x, false)

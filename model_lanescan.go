@@ -1756,6 +1756,46 @@ func (b *laneBody) errorMethods() {
 	}
 }
 
+// lockerMethods scans the methods of the Locker that Cond.Wait calls. A
+// *sync.Mutex has no code of its own.
+func (b *laneBody) lockerMethods(cond *laneFact) {
+	if b.condWait == nil {
+		return // no value in the program is another Locker
+	}
+	if typ, held, ok := b.lockers(cond); !ok {
+		b.call(b.condWait, nil, []*laneFact{cond}, false)
+	} else if typ != nil {
+		for _, name := range []string{"Unlock", "Lock"} {
+			b.call(typ.methods[name], nil, []*laneFact{b.known(held, typ.typ)}, false)
+		}
+	}
+}
+
+// lockers returns the type and the values of the Locker in the Cond of each actor,
+// or no type for a *sync.Mutex. It reports false if setup did not fix them or
+// if they have several types.
+func (b *laneBody) lockers(cond *laneFact) (typ *dispatch, held []int64, ok bool) {
+	var words []int64
+	for _, addr := range cond.vals {
+		words = append(words, addr+condLocker)
+	}
+	if !b.fixedWords(words, 1) || b.changes(words, 1) {
+		return nil, nil, false
+	}
+	for i, addr := range words {
+		var d *dispatch
+		if x := b.load(addr); kindOf(x) == wordBox {
+			box := b.values[-stackBase-x]
+			d, held = &b.tables[box[0]-1], append(held, box[1])
+		}
+		if i > 0 && d != typ || d != nil && (d.methods["Lock"] == nil || d.methods["Unlock"] == nil) {
+			return nil, nil, false
+		}
+		typ = d
+	}
+	return typ, held, true
+}
+
 func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *laneFact {
 	switch name {
 	case "len", "cap":
@@ -1820,6 +1860,9 @@ func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value)
 	b.writesArguments(ins, op, args)
 	if b.errorModels[op.name] != nil {
 		b.errorMethods()
+	}
+	if op.is("sync.Cond.Wait") {
+		b.lockerMethods(b.value(args[0]))
 	}
 	for i, x := range args {
 		b.readsBehind(ins, x)
