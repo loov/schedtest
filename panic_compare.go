@@ -45,6 +45,8 @@ func consistentStorage(refs map[panicRef]panicRef) bool {
 			n = uintptr(from.capacity) * from.typ.Elem().Size()
 		case reflect.Pointer:
 			n = from.typ.Elem().Size()
+		case reflect.UnsafePointer:
+			n = 1 // of unknown size, but it moves with what it points into
 		}
 		if n > 0 {
 			spans = append(spans, span{from.ptr, from.ptr + n, to.ptr - from.ptr})
@@ -77,11 +79,11 @@ func sentinelPointer(r panicRef) bool {
 	return false
 }
 
-// Only a non-nil pointer can compare structurally equal to a different
-// Go map key. Interface keys can hide pointers in structs or arrays.
+// Only a non-nil pointer or channel can stand for a different Go map key in
+// the other run. Interface keys can hide pointers in structs or arrays.
 func pointerKey(v reflect.Value) bool {
 	switch v.Kind() {
-	case reflect.Pointer:
+	case reflect.Pointer, reflect.Chan, reflect.UnsafePointer:
 		return !v.IsNil()
 	case reflect.Interface:
 		return pointerKey(v.Elem())
@@ -163,7 +165,7 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 			return false
 		}
 		switch x.Kind() {
-		case reflect.Map, reflect.Slice, reflect.Pointer:
+		case reflect.Map, reflect.Slice, reflect.Pointer, reflect.Chan, reflect.UnsafePointer:
 			if x.IsNil() || y.IsNil() {
 				return x.IsNil() == y.IsNil()
 			}
@@ -175,11 +177,19 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 					return true
 				}
 			}
+			if x.Kind() == reflect.Chan && (x.Len() != y.Len() || x.Cap() != y.Cap()) {
+				return false
+			}
 			l, r := panicReference(x), panicReference(y)
 			// Named map conversions share storage. Only ignore the name
 			// here, since different error types can unwrap differently.
 			if x.Kind() == reflect.Map {
 				l.typ = reflect.MapOf(x.Type().Key(), x.Type().Elem())
+				r.typ = l.typ
+			}
+			// Conversions of a channel to another direction or name share it too.
+			if x.Kind() == reflect.Chan {
+				l.typ = reflect.ChanOf(reflect.BothDir, x.Type().Elem())
 				r.typ = l.typ
 			}
 			if prev, seen := g.left[l]; seen {
@@ -197,6 +207,11 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 				if l.typ.Implements(reflect.TypeFor[error]()) {
 					g.unknown = true
 				}
+			}
+			// Reading a buffer would change it, and nothing tells what an
+			// unsafe.Pointer refers to. Two runs can also allocate them anew.
+			if (x.Kind() == reflect.Chan || x.Kind() == reflect.UnsafePointer) && l != r {
+				g.unknown = true
 			}
 			g.left[l], g.right[r] = r, l
 		}
@@ -286,11 +301,14 @@ func compareValues(a, b any, inconclusive error) (bool, error) {
 				return x.IsNil() == y.IsNil()
 			}
 			g.unknown = true
+		case reflect.Chan, reflect.UnsafePointer:
+			// The references above say all there is to know.
 		default:
 			if !x.Equal(x) || !y.Equal(y) {
 				g.unknown = true
 				break
 			}
+			// The kinds left hold plain values.
 			return x.Equal(y) && statekey.SignsValue(x) == statekey.SignsValue(y)
 		}
 		return true

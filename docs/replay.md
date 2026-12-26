@@ -359,9 +359,11 @@ a compact plan. Two separately allocated error pointers can have
 the same contents even when one is a private package sentinel.
 This includes custom errors, `errors.New`, `fmt.Errorf` with `%w`
 and `errors.Join`.
+The same applies to two channels with the same type, length and
+capacity, and to two values of type `unsafe.Pointer`.
 Unless another difference settles the comparison, replay reports
-that it cannot compare the values. Reusing the same sentinel in
-both runs preserves its identity.
+that it cannot compare the values. Reusing the same sentinel or
+channel in both runs preserves its identity.
 
 `Verify` uses the same comparison for errors returned by checks.
 If it cannot compare two failure causes, it reports an inconclusive
