@@ -102,6 +102,15 @@ allows any number of preemptions. Use `new(0)` to allow none.
   `Stats.States` reports the largest count in any one pass. A pass that
   stops early can miss states from earlier passes while reaching new ones.
 
+Return an error or panic to fail a search from a callback of a machine.
+Do not call `t.FailNow`, `t.Fatal`, `t.SkipNow` or `runtime.Goexit` there.
+They end the goroutine that called the search. With `Workers` above 1, the
+search reports the exit as an error instead, even if it runs serially because
+of `MaxRuns` or `GOMAXPROCS`. This applies to every callback of the machine
+and the options, including `Eventually`, `Trace` and those that only the
+report of a failure calls, such as `Site`. If the search has already found a
+failure, it returns that one and notes the exit in the report.
+
 Use serial searches without reductions for preemption bounds, ordering
 policies and checkpoints. A time limit alone also works with serial
 safety reductions, except `ReductionEntry` and partial order combined

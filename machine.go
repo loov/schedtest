@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math/bits"
@@ -121,7 +122,9 @@ type Machine[Snapshot comparable] struct {
 	testSymmetry func(deadline time.Time) func(Snapshot) error
 	// untested searches merge states without that test, because the caller
 	// compares them with the full search.
-	untested     bool
+	untested bool
+	// isolate keeps callbacks off the goroutine of the caller, see isolated.
+	isolate      bool
 	bound        *boundObservers[Snapshot]
 	seenOnResume func(Snapshot) bool
 	stateID      func(Snapshot) uint32
@@ -215,6 +218,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	}
 	opts = opts.forSchedule()
 	if opts.Workers > 1 {
+		// Ask before the limit below, so that an exiting callback has the
+		// same result on every computer.
+		m.isolate = true
 		opts.Workers = min(opts.Workers, runtime.GOMAXPROCS(0))
 	}
 	if opts.Iterative {
@@ -359,19 +365,27 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			if changed || together && m.startConflict() || storage.err != nil && !storage.full {
 				return
 			}
-			if m.storage != nil {
-				program, visited, cache := m.storage()
-				opts.Storage(StorageStats{program, visited, cache})
-			} else {
-				used, failure := readStorage(m.StorageBytes)
-				if failure != nil {
-					if result == nil {
-						result, storage.err = failure, failure
-						stats.Complete, stats.BoundComplete = false, false
-					}
+			var failure error
+			exit := original.isolated(func() {
+				if m.storage != nil {
+					program, visited, cache := m.storage()
+					opts.Storage(StorageStats{program, visited, cache})
 					return
 				}
-				opts.Storage(StorageStats{Snapshots: used})
+				var used int64
+				if used, failure = readStorage(m.StorageBytes); failure == nil {
+					opts.Storage(StorageStats{Snapshots: used})
+				}
+			})
+			if exit != nil {
+				if f, ok := result.(*Failure); ok { //nolint:errorlint // Explore returns its own failure without wrapping it.
+					f.incomplete(exit)
+				}
+				failure = exit
+			}
+			if failure != nil && result == nil {
+				result, storage.err = failure, failure
+				stats.Complete, stats.BoundComplete = false, false
 			}
 		}()
 	}
@@ -392,35 +406,42 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	} else if route != nil {
 		x.stats.Replayed = true
 		r := x.machine.newReplay(opts)
-		err = r.run(route)
+		err = sound(r.run(route))
 		x.path, x.stats.Steps, covered = r.path, len(r.path), r.covered
 		if failed := x.finishLast(); err == nil {
 			err = failed
 		} else {
 			x.callback = noCallback // A later Trace panic lost to the replay failure.
 		}
-	} else if opts.Reduction == ReductionDPOR {
-		err = x.dpor()
-	} else if cp != nil {
-		err = x.budget(cp)
-	} else if opts.Compact {
-		err = x.compact()
-	} else if opts.Workers > 1 && opts.MaxRuns <= 0 {
-		err = x.parallel()
-		if err == nil && x.stats.Complete && m.Eventually != nil {
-			x.counted = true
-			err = x.progress(true)
+	} else if exit := original.isolated(func() {
+		switch {
+		case opts.Reduction == ReductionDPOR:
+			err = x.dpor()
+		case cp != nil:
+			err = x.budget(cp)
+		case opts.Compact:
+			err = x.compact()
+		case opts.Workers > 1 && opts.MaxRuns <= 0:
+			err = x.parallel()
+			if err == nil && x.stats.Complete && m.Eventually != nil {
+				x.counted = true
+				err = x.progress(true)
+			}
+		case m.Eventually != nil:
+			err = x.progress(false)
+		default:
+			err = x.walk()
 		}
-	} else if m.Eventually != nil {
-		err = x.progress(false)
-	} else {
-		err = x.walk()
+		err = sound(err)
+	}); exit != nil {
+		err = exit
 	}
-	err = sound(err)
 	x.stats.States += len(x.seen) + len(x.sleeps)
 	if err == nil && len(m.Responses) > 0 && x.stats.Complete {
 		x.counted = true
-		err = x.responses()
+		if exit := original.isolated(func() { err = x.responses() }); exit != nil {
+			err = exit
+		}
 		if err != nil {
 			x.stats.Complete = false
 		}
@@ -428,7 +449,11 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	// The steps of the sample can add to what the search stored.
 	full := err == nil && storage.check() != nil
 	if err == nil && !full && x.stats.Complete && opts.Symmetry && !original.untested && original.model == nil && route == nil {
-		if err = original.sampleSymmetry(x.stats, deadline, x.storage); err != nil {
+		if exit := original.isolated(func() { err = original.sampleSymmetry(x.stats, deadline, x.storage) }); exit != nil {
+			err = exit
+			x.counted = true // the path of the search is complete
+		}
+		if err != nil {
 			x.path = nil
 		}
 	}
@@ -497,6 +522,14 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		// A merge can reach Trace before the search polls every actor
 		// and the clock. Give a failure on the path precedence over Trace.
 		trace := x.callback == traceCallback
+		// Calling an exiting callback again would end the caller's goroutine.
+		p, ok := find[*panicFailure](err)
+		exited := ok && p.exited
+		if exited {
+			x.stats.Complete, x.stats.BoundComplete = false, false
+		}
+		// An exit from here on must not hide err.
+		var exit error
 		if route == nil && (x.callback == noCallback || trace) {
 			// Workers check safety before Eventually, a response search
 			// does not repeat a condition in a merged state, and a goal is
@@ -505,16 +538,17 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			// The path shows none of this, so report what its replay
 			// finds first.
 			_, limited := find[pathLimit](err)
-			if trace || limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0 {
+			if !exited && (trace || limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0) {
 				r := original.newReplay(opts)
-				first := r.run(x.path)
+				var first error
+				exit = original.isolated(func() { first = r.run(x.path) })
 				// A path of a wrong Mutation may not replay at all.
 				if modelFailure(first) || has[*panicFailure](first) || has[pathLimit](first) {
 					err, x.path = first, r.path
 				}
 			}
 			if !trace && !x.counted {
-				x.finishLast() // err came first
+				exit = cmp.Or(exit, original.isolated(func() { x.finishLast() })) // err came first
 			}
 		}
 		if x.path == nil {
@@ -530,7 +564,12 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			g := *opts.Graph
 			f.Graph = &g
 		}
-		original.diagnose(f, opts, route == nil || minimizing())
+		if !exited {
+			exit = cmp.Or(original.isolated(func() { original.diagnose(f, opts, route == nil || minimizing()) }), exit)
+			if exit != nil {
+				f.incomplete(exit)
+			}
+		}
 		return x.stats, f
 	}
 	if covered != nil {

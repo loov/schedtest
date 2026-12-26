@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 )
@@ -31,7 +32,9 @@ func (x *traversal[S]) parallel() error {
 		var mu sync.Mutex
 		x.opts.Trace = func(path []Choice) { mu.Lock(); defer mu.Unlock(); trace(path) }
 	}
-	x.worker(0, 0)
+	// A callback that ends the goroutine must not end the caller while
+	// other workers run, so the root needs a goroutine of its own too.
+	p.wg.Go(func() { x.worker(0, 0) })
 	p.wg.Wait()
 	x.idle = nil
 	x.stats = p.stats
@@ -40,19 +43,64 @@ func (x *traversal[S]) parallel() error {
 	return p.err
 }
 
-// worker explores one subtree and publishes its counts and any failure.
-// See visit for sleep and done.
+// worker explores one subtree and publishes its counts and any failure,
+// also if a callback ends the goroutine. See visit for sleep and done.
 func (x *traversal[S]) worker(sleep, done uint64) {
-	p := x.pool
 	var err error
+	returned := false
+	defer func() {
+		if !returned {
+			err = callbackExit()
+		}
+		x.pool.finish(x.stats, err, x.path, x.callback)
+		if err != nil {
+			x.path = nil // the pool can keep this path after the worker returns
+		}
+	}()
 	func() {
 		defer catchPanic(&err)
 		_, err = x.visit(x.machine.Initial, sleep, done)
 	}()
-	p.finish(x.stats, err, x.path, x.callback)
-	if err != nil {
-		x.path = nil // the pool can keep this path after the worker returns
+	returned = true
+}
+
+// isolated runs f, which calls callbacks of the user. If the search was asked
+// for several workers, f runs on a goroutine of its own, and isolated returns an
+// error if a callback ends it. The error of f stays with f. A serial search
+// runs f on the goroutine of the caller, which ends with the callback.
+func (m *Machine[S]) isolated(f func()) (exit error) {
+	if !m.isolate {
+		f()
+		return nil
 	}
+	var wg sync.WaitGroup
+	var panicked any
+	wg.Go(func() {
+		returned := false
+		defer func() {
+			if returned {
+				return
+			}
+			if panicked = recover(); panicked == nil {
+				exit = callbackExit()
+			}
+		}()
+		f()
+		returned = true
+	})
+	wg.Wait()
+	if panicked != nil {
+		panic(panicked) // as without the goroutine
+	}
+	return exit
+}
+
+// callbackExit describes a callback that called runtime.Goexit, or FailNow or
+// SkipNow of a test, which do. Call it in a deferred function, where the stack
+// still shows the callback.
+func callbackExit() error {
+	const text = "schedtest: a callback exited its goroutine, as FailNow, SkipNow and runtime.Goexit do; return an error or panic instead"
+	return &panicFailure{raw: misuse(text), message: text, stack: string(debug.Stack()), misuse: true, exited: true}
 }
 
 // finish adds a worker's totals and asks the other workers to stop on the
@@ -89,8 +137,8 @@ func (x *traversal[S]) fork(state *S, sleep, done uint64) bool {
 			child.machine.Initial = *state
 		}
 		p.wg.Go(func() {
+			defer func() { child.idle <- child }()
 			child.worker(sleep, done)
-			child.idle <- child
 		})
 		return true
 	default:

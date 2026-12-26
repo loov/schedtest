@@ -132,13 +132,14 @@ func (f *Failure) Unwrap() error { return f.Cause }
 
 // Reproducer returns the reduced schedule if available, then the requested
 // replay schedule, otherwise the original path. It returns nil when a
-// failure requires several runs or a reduction callback. Treat the slice
-// as read-only.
+// failure requires several runs or a reduction callback, or when a callback
+// ended the goroutine of a worker, which would end the test in a replay.
+// Treat the slice as read-only.
 func (f *Failure) Reproducer() []Choice {
 	if has[crossRunError](f.Cause) {
 		return nil
 	}
-	if p, ok := find[*panicFailure](f.Cause); ok && p.callback == reductionCallback {
+	if p, ok := find[*panicFailure](f.Cause); ok && (p.exited || p.callback == reductionCallback) {
 		return nil
 	}
 	if f.Shorter != nil {
@@ -549,6 +550,12 @@ func (m Machine[Snapshot]) diagnose(f *Failure, o Options, shrink bool) {
 	if modelFailure(f.Cause) && !f.Matches(&Failure{Cause: err}) && !samePanic(f.Cause, err) {
 		f.warnings += fmt.Sprintf("\n  diagnostic replay did not reproduce the failure, it ended with: %s", withoutStack(err))
 	}
+	f.formatDetails()
+}
+
+// incomplete adds the exit of a callback to the report that it cut short.
+func (f *Failure) incomplete(exit error) {
+	f.warnings += "\n  incomplete report: " + withoutStack(exit)
 	f.formatDetails()
 }
 

@@ -161,6 +161,7 @@ type panicFailure struct {
 	message, stack string
 	value          error
 	misuse         bool
+	exited         bool // a callback ended the goroutine of a worker, so never replay the path
 	callback       callbackKind
 	origin         panicOrigin
 	fairAction     bool // a callback needed to replay this panic
