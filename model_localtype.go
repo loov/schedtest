@@ -1,6 +1,8 @@
 package schedtest
 
 import (
+	"go/ast"
+	"go/token"
 	"go/types"
 
 	"golang.org/x/tools/go/ssa"
@@ -97,4 +99,48 @@ func usesLocalType(fn *ssa.Function, obj *types.TypeName) bool {
 		}
 	}
 	return false
+}
+
+// The compiler numbers local defined types in source order across the
+// package, including blank declarations. Keep the numbers with the SSA
+// package before Build discards its files. Positions survive substitution.
+const localTypesMember = "go:local.types"
+
+type localTypeNumbers struct {
+	ssa.Member
+	byPos map[token.Pos]int
+}
+
+func numberLocalTypes(pkg *ssa.Package, files []*ast.File) {
+	var numbers map[token.Pos]int
+	for _, file := range files {
+		ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
+			spec, ok := n.(*ast.TypeSpec)
+			if !ok || spec.Assign.IsValid() {
+				return true
+			}
+			if _, local := stack[len(stack)-2].(*ast.DeclStmt); !local {
+				return true
+			}
+			if numbers == nil {
+				numbers = make(map[token.Pos]int)
+			}
+			numbers[spec.Name.Pos()] = len(numbers) + 1
+			return true
+		})
+	}
+	if numbers != nil {
+		pkg.Members[localTypesMember] = &localTypeNumbers{pkg.Func("init"), numbers}
+	}
+}
+
+func (p *program) localTypeNumber(obj *types.TypeName) int {
+	if obj.Pkg() != nil && obj.Parent() != obj.Pkg().Scope() && len(p.functions) > 0 {
+		if pkg := p.functions[0].Prog.Package(obj.Pkg()); pkg != nil {
+			if locals, ok := pkg.Members[localTypesMember].(*localTypeNumbers); ok {
+				return locals.byPos[obj.Pos()]
+			}
+		}
+	}
+	return 0
 }

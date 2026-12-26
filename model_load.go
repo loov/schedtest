@@ -451,6 +451,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 	prepareRanges(info)
 	prepareMapAppends(info, files)
 	created := l.prog.CreatePackage(pkg, files, info, true)
+	numberLocalTypes(created, files)
 	for _, name := range preset {
 		if g := created.Var(name); g != nil {
 			created.Members[presetMember+name] = g

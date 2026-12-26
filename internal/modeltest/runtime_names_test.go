@@ -1,6 +1,7 @@
 package modeltest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -35,6 +36,28 @@ func TestGenericLocalName(t *testing.T) {
 			check(boxOf[bool]{}.localValue(), "*modeltest.local[bool;uint8]")
 			checkLocalSlice[int](a)
 			check(boxOf[int]{}, "modeltest.boxOf[int]")
+		})
+	})
+}
+
+func firstLocal() any {
+	type item int
+	return boxOf[*item]{}
+}
+
+func secondLocal() any {
+	type item int
+	return boxOf[*item]{}
+}
+
+func TestLocalTypeArgument(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("names", func(a *schedtest.Actor) {
+			message := func(x any) string { return recoveredText(func() { _ = x.(int) }) }
+			first, second := message(firstLocal()), message(secondLocal())
+			if first == second || !strings.Contains(first, "modeltest.item·") || !strings.Contains(second, "modeltest.item·") {
+				a.Fatalf("local type arguments %q and %q", first, second)
+			}
 		})
 	})
 }

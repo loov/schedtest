@@ -274,7 +274,13 @@ func (p *program) writeType(t types.Type, link bool) string {
 			return "sync.rlocker"
 		}
 		if pkg := t.Obj().Pkg(); pkg != nil {
-			return qualify(pkg) + "." + p.runtimeIdentifier(t)
+			name := qualify(pkg) + "." + p.runtimeIdentifier(t)
+			if link {
+				if n := p.localTypeNumber(t.Origin().Obj()); n != 0 {
+					name += "·" + strconv.Itoa(n)
+				}
+			}
+			return name
 		}
 		return p.runtimeIdentifier(t)
 	}
