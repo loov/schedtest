@@ -63,7 +63,8 @@ type program struct {
 	onces                 map[string]onceFunc
 	onceResults           []*operand // where a return stores while lowering a OnceValue body
 	onceMethod            *ast.FuncDecl
-	inOnce                bool // while lowering a OnceFunc body
+	inOnce                bool           // while lowering a OnceFunc body
+	exitUnlock            *ast.DeferStmt // lowered as a step at the end of the actor
 }
 
 // scalar recognizes the built-in int, bool and string types.
@@ -222,6 +223,16 @@ func (p *program) function(fn *ast.FuncDecl, exit int) int {
 		}
 		return true
 	})
+	if p.triesLock && len(p.active) == 1 && len(fn.Body.List) > 1 {
+		if d, ok := fn.Body.List[1].(*ast.DeferStmt); ok {
+			if unlock, ok := p.primitive(d.Call, nil, exit); ok {
+				// Every return goes through the unlock. The lock is the
+				// first statement, so the actor holds it at each one.
+				p.exitUnlock = d
+				exit = unlock
+			}
+		}
+	}
 	return p.block(fn.Body, exit, exit)
 }
 
@@ -456,6 +467,9 @@ func (p *program) lowerStmt(st ast.Stmt, next, exit int) int {
 			}
 		}
 	case *ast.DeferStmt:
+		if x == p.exitUnlock {
+			return next
+		}
 		if len(p.active) > 1 || len(x.Call.Args) != 0 {
 			p.fail(st, "only actor-level deferred unlocks are supported")
 		}

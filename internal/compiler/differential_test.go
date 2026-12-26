@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -199,20 +200,32 @@ func TestLocks(t *testing.T){
 }
 
 // TestTryLockSeesHeldLock checks that a try-lock can run after the last
-// operation of a critical section and before its unlock.
+// operation of a critical section and before its unlock, however the actor
+// spells the unlock, and that nothing holds the lock afterwards.
 func TestTryLockSeesHeldLock(t *testing.T) {
 	if testing.Short() {
 		t.Skip("needs go test and the module cache")
 	}
+	var actors, tests strings.Builder
+	for i, body := range []string{
+		"w.rw.Lock(); w.flag.Store(true); w.rw.Unlock()",
+		"w.rw.Lock(); defer w.rw.Unlock(); w.flag.Store(true)",
+		"(w.rw).Lock(); defer (w.rw).Unlock(); w.flag.Store(true)",
+		"w.rw.RLock(); w.flag.Store(true); w.rw.RUnlock()",
+		"w.rw.RLock(); defer w.rw.RUnlock(); w.flag.Store(true)",
+		// An early return, a return in a loop and the end of the body.
+		"w.rw.Lock(); defer w.rw.Unlock(); w.flag.Store(true); if w.Saw == 0 { return }; w.Saw = 0",
+		"w.rw.Lock(); defer w.rw.Unlock(); n := 0; for n < 2 { w.flag.Store(true); n++; if n == 2 { return } }",
+		"w.rw.Lock(); defer w.rw.Unlock(); set(a, w)",
+		"w.rw.Lock(); defer w.rw.Unlock(); w.mu.Lock(); w.flag.Store(true); w.mu.Unlock()",
+	} {
+		fmt.Fprintf(&actors, "//schedtest:actor\nfunc Write%[1]d(a *schedtest.Actor, w *World) { %[2]s }\n//schedtest:scenario Gap%[1]d Write%[1]d Read\n", i, body)
+		fmt.Fprintf(&tests, "gap(t, newGap%[1]d(), func(s gap%[1]dState) World { return World{Saw: s.World.Saw, Free: s.World.rw == schedtest.RWLockState{}} })\n", i)
+	}
 	runProbe(t, `package probe
  import ("sync"; "sync/atomic"; "github.com/loov/schedtest")
- type World struct{ rw sync.RWMutex; flag atomic.Bool; Saw int }
- //schedtest:actor
- func Write(a *schedtest.Actor,w *World){
- w.rw.Lock()
- w.flag.Store(true)
- w.rw.Unlock()
- }
+ type World struct{ mu sync.Mutex; rw sync.RWMutex; flag atomic.Bool; Saw int; Free bool }
+ func set(a *schedtest.Actor, w *World) { w.flag.Store(true) }
  //schedtest:actor
  func Read(a *schedtest.Actor,w *World){
  set := w.flag.Load()
@@ -220,16 +233,23 @@ func TestTryLockSeesHeldLock(t *testing.T) {
  if ok { w.rw.Unlock() }
  if set && !ok { w.Saw = 1 }
  }
- //schedtest:scenario Gap Write Read
- `, `package probe
+ `+actors.String(), `package probe
 import ("testing";"github.com/loov/schedtest")
-func TestGap(t *testing.T){
- m:=newGap()
+func gap[S comparable](t *testing.T, m schedtest.Plan[S], world func(S) World){
+ t.Helper()
  seen := false
- m.Check=func(s gapState)error{ seen = seen || s.World.Saw == 1; return nil }
- if _, err := m.Explore(schedtest.Options{}); err != nil { t.Fatal(err) }
- if !seen { t.Fatal("no run set the flag and still held the lock") }
+ end := m.Terminal
+ m.Terminal=func(s S)error{
+ if !world(s).Free { t.Error("the actors returned with the lock held") }
+ return end(s)
+ }
+ m.Check=func(s S)error{ seen = seen || world(s).Saw == 1; return nil }
+ if _, err := m.Explore(schedtest.Options{}); err != nil { t.Error(err) }
+ if !seen { t.Error("no run set the flag and still held the lock") }
+ m.Test(t, schedtest.Options{Verify: true})
 }
+func TestGap(t *testing.T){
+`+tests.String()+`}
 `)
 }
 

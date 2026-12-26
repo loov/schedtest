@@ -382,3 +382,69 @@ func TestPanicRefusals(t *testing.T) {
 		}
 	}
 }
+
+// TestTryLockDetection checks that a try-lock on an RWMutex gives the unlocks
+// of the package a step, wherever the call is and whatever else has such a
+// name.
+func TestTryLockDetection(t *testing.T) {
+	const try = "func (w *World) try() { if w.rw.TryLock() { w.rw.Unlock() } }\n"
+	const other = "type gate struct{}\nfunc (gate) TryLock() bool { return true }\nfunc other(mu *sync.Mutex) { gate{}.TryLock(); mu.TryLock() }\n"
+	for _, tt := range []struct {
+		name, decl string
+		step       bool
+	}{
+		{"none", "", false},
+		{"other types", other, false},
+		{"write", try, true},
+		{"read", "func (w *World) try() { w.rw.TryRLock() }\n", true},
+		{"before other types", try + other, true},
+		{"after other types", other + try, true},
+		{"embedded", "type box struct{ sync.RWMutex }\nfunc try(b *box) { b.TryLock() }\n" + other, true},
+	} {
+		for _, body := range []string{"w.rw.Lock(); w.N++; w.rw.Unlock()", "w.rw.Lock(); defer w.rw.Unlock(); w.N++"} {
+			code, err := compile("actor.go", []byte(`package demo
+ import ("github.com/loov/schedtest"; "sync")
+ type World struct{ rw sync.RWMutex; N int }
+ `+tt.decl+`
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){ `+body+` }
+ `))
+			if err != nil {
+				t.Fatal(tt.name, err)
+			}
+			if got := bytes.Contains(code, []byte(`return "rw.Unlock", 1`)); got != tt.step {
+				t.Errorf("%s: %s: unlock step %v, want %v", tt.name, body, got, tt.step)
+			}
+		}
+	}
+}
+
+// TestDeferredUnlockShapes checks that a deferred unlock which cannot get its
+// step at every return is refused at its line.
+func TestDeferredUnlockShapes(t *testing.T) {
+	for _, tt := range []struct{ body, want string }{
+		{"w.rw.Lock()\ndefer func() { w.rw.Unlock() }()", "actor.go:10:1: deferred unlock must release the initial lock"},
+		{"w.rw.Lock()\nunlock := w.rw.Unlock\ndefer unlock()", "actor.go:10:1: expected a private"},
+		{"w.rw.Lock()\ndefer (*sync.RWMutex).Unlock(&w.rw)", "actor.go:10:1: deferred unlock must release the initial lock"},
+		{"w.rw.Lock()\ndefer w.rw.Unlock()\ndefer w.wg.Done()", "actor.go:11:1: deferred unlock must immediately follow"},
+		{"w.rw.Lock()\nif w.N > 0 { defer w.rw.Unlock() }", "deferred unlock must immediately follow"},
+		{"w.locked()", "only actor-level deferred unlocks"},
+		{"a.Step(\"x\")\nw.once.Do(func() { w.rw.Lock(); defer w.rw.Unlock() })", "deferred unlock must immediately follow"},
+		{"a.Step(\"x\")\nw.f()", "cannot use defer"},
+	} {
+		_, err := compile("actor.go", []byte(`package demo
+ import ("github.com/loov/schedtest"; "sync")
+ type World struct{ rw sync.RWMutex; wg sync.WaitGroup; once sync.Once; f func(); N int }
+ func (w *World) bind() { w.f = sync.OnceFunc(func() { defer w.rw.Unlock(); w.N++ }) }
+ func (w *World) locked() { w.rw.RLock(); defer w.rw.RUnlock(); w.N++ }
+ func (w *World) try() { if w.rw.TryLock() { w.N++ } }
+ //schedtest:actor
+ func Run(a *schedtest.Actor,w *World){
+ `+tt.body+`
+ }
+ `))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: got %v, want %q", tt.body, err, tt.want)
+		}
+	}
+}
