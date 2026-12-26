@@ -319,6 +319,13 @@ sequential order that produces every recorded result. Overlapping calls
 may occur in either order. If a call returned before another began, that
 order must hold. The reference step must leave the input state unchanged.
 
+Every call that begins must also end. If an actor recovers a panic of the
+operation, or returns early, after `Begin` and before `End`, the search
+fails with an error such as `operation 0 (1) started but never ended`. The
+checker does not guess whether such a call took effect. Give the result
+type a value for a call that failed, record it with `End`, and let the
+reference step say when that result is allowed.
+
 Keep histories small. They are part of the state and can prevent merges.
 The limit is 64 calls. Recorded values can contain integers, booleans,
 strings, arrays and structs with exported fields. For an existing

@@ -228,3 +228,25 @@ func TestHistoryMisuse(t *testing.T) {
 		}
 	}
 }
+
+// TestLinearizeUnfinished checks that a call without an end is told apart
+// from a call with an invalid interval.
+func TestLinearizeUnfinished(t *testing.T) {
+	step := func(s, in int) (int, int) { return s + in, s + in }
+	for _, tt := range []struct {
+		name    string
+		history []Operation[int, int]
+		want    string
+	}{
+		{"only call", []Operation[int, int]{{Start: 1, Input: 7}}, "operation 0 (7) started but never ended"},
+		{"second call", []Operation[int, int]{{1, 2, 1, 1}, {Start: 3, Input: 8}}, "operation 1 (8) started but never ended"},
+		{"overlap", []Operation[int, int]{{Start: 1, Input: 9}, {2, 3, 1, 1}}, "operation 0 (9) started but never ended"},
+		{"reversed", []Operation[int, int]{{Start: 4, End: 2}}, "invalid interval for operation 0"},
+		{"empty", []Operation[int, int]{{Start: 2, End: 2}}, "invalid interval for operation 0"},
+		{"never started", []Operation[int, int]{{}}, "invalid interval for operation 0"},
+	} {
+		if _, err := Linearize(0, tt.history, step); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%s: %v, want %q", tt.name, err, tt.want)
+		}
+	}
+}

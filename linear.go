@@ -27,7 +27,9 @@ func validReference[S comparable](s S) bool { return statekey.Comparable(s) && s
 // consistent with both real time and the observed results. It returns
 // indices into history. If no order works, the error wraps a Violation
 // and lists the calls that could not continue; use errors.As to tell it
-// apart from an error about invalid input. The reference step must be
+// apart from an error about invalid input. An operation that started and
+// has End zero is invalid input, since it may or may not have taken effect.
+// The reference step must be
 // deterministic and leave its input state unchanged. Reference states and results
 // must be comparable, including the values in any interface fields.
 // Reference states must also equal themselves.
@@ -41,6 +43,10 @@ func Linearize[Reference comparable, Input any, Output comparable](initial Refer
 		a := &history[i]
 		if checkOutput && !statekey.Comparable(a.Output) {
 			return nil, fmt.Errorf("schedtest: output of operation %d must be comparable", i)
+		}
+		if a.Start > 0 && a.End == 0 {
+			// History leaves End zero until the call returns.
+			return nil, fmt.Errorf("schedtest: operation %d (%s) started but never ended", i, formatValue("%+v", a.Input))
 		}
 		if a.Start >= a.End {
 			return nil, fmt.Errorf("schedtest: invalid interval for operation %d", i)
