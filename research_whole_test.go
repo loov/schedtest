@@ -446,10 +446,23 @@ func TestStudyWorkflows(t *testing.T) {
 	if os.Getenv("SCHEDTEST_STUDY_WORKFLOWS") == "" {
 		t.Skip("set SCHEDTEST_STUDY_WORKFLOWS to compare model callers")
 	}
-	compareStudy(t, runStudyWorkflows)
+	compareStudy(t, func(t *testing.T, edits map[string]string, label string) map[string]string {
+		return runStudyWorkflows(t, edits, label, "./internal/modeltest", "./examples/...")
+	})
 }
 
-func runStudyWorkflows(t *testing.T, edits map[string]string, label string) map[string]string {
+func TestStudyBinding(t *testing.T) {
+	t.Setenv("GOFLAGS", "-tags=studybinding")
+	t.Setenv("SCHEDTEST_STUDY_STALE", "")
+	compareStudy(t, func(t *testing.T, edits map[string]string, label string) map[string]string {
+		if label == "compiled" {
+			t.Setenv("SCHEDTEST_STUDY_STALE", "1")
+		}
+		return runStudyWorkflows(t, edits, label, "./internal/ssac/testdata/binding")
+	})
+}
+
+func runStudyWorkflows(t *testing.T, edits map[string]string, label string, pkgs ...string) map[string]string {
 	t.Helper()
 	buf, err := json.Marshal(map[string]any{"Replace": edits})
 	if err != nil {
@@ -457,8 +470,8 @@ func runStudyWorkflows(t *testing.T, edits map[string]string, label string) map[
 	}
 	file := filepath.Join(t.TempDir(), "overlay.json")
 	studyWrite(t, file, buf)
-	const pattern = "^Test.*(Case|Linear|History|Script|Overlay|Replac|Shared|Timer|Alias|Suspend|Contract|Replay|Panic|Cancel|Select|Recover|Channel|Mutex|Checkpoint|Reduce|Budget|Inline)"
-	cmd := exec.CommandContext(t.Context(), "go", "test", "-json", "-count=1", "-timeout=15m", "-overlay="+file, "-run", pattern, "./internal/modeltest", "./examples/...")
+	const pattern = "^Test.*(Binding|Case|Linear|History|Script|Overlay|Replac|Shared|Timer|Alias|Suspend|Contract|Replay|Panic|Cancel|Select|Recover|Channel|Mutex|Checkpoint|Reduce|Budget|Inline)"
+	cmd := exec.CommandContext(t.Context(), "go", append([]string{"test", "-json", "-count=1", "-timeout=15m", "-overlay=" + file, "-run", pattern}, pkgs...)...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	data, runErr := cmd.Output()
