@@ -214,7 +214,7 @@ exit 0
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	output := &cancelProfile{cancel: cancel}
-	if err := summarize(ctx, output, "", ""); err == nil || !strings.Contains(output.String(), "stopped") {
+	if err := summarize(ctx, nil, output, "", ""); err == nil || !strings.Contains(output.String(), "stopped") {
 		t.Fatal(err, output.String())
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -30,7 +31,7 @@ var errInterrupted = errors.New("interrupted")
 // runTests runs go test on target and saves the failure record. replay is
 // the record to reproduce, or nil when exploring.
 func runTests(mode, target string, c config, replay *command.Record) error {
-	ctx, stop := untilStopped()
+	ctx, kill, stop := untilStopped()
 	defer stop()
 	env, linker, err := goFlags(ctx, c.goTest)
 	if err != nil {
@@ -144,12 +145,12 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	cmd.Env = req.Environ(os.Environ())
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	result := proctree.Run(cmd)
+	result := proctree.RunKill(cmd, kill)
 	var profileErr error
 	if mode == "profile" && ctx.Err() == nil {
 		// An abrupt exit can leave an empty or truncated file. Let
 		// pprof read it before reserving the destination.
-		profileErr = summarize(ctx, messages, binary, profile)
+		profileErr = summarize(ctx, kill, messages, binary, profile)
 		if ctx.Err() != nil {
 			profileErr = nil // report the interruption below
 		} else if profileErr == nil {
@@ -164,9 +165,10 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 	if ctx.Err() != nil {
 		// The records are lost with the temporary directory, so finish
 		// collecting them. Another signal now ends the process, except a
-		// hangup, which both the terminal and its shell send.
+		// hangup, which both the terminal and its shell send, and a repeat
+		// of the signal that led here.
 		signal.Ignore(syscall.SIGHUP)
-		stop()
+		time.AfterFunc(sameRequest, stop)
 		build.Context = nil
 		records, lost = collect(build, reports)
 		result = errInterrupted
@@ -249,13 +251,48 @@ func sameOutput(a, b string) (bool, error) {
 	return err == nil, err
 }
 
-// untilStopped returns a context that ends with the first signal to stop.
-func untilStopped() (context.Context, context.CancelFunc) {
+// sameRequest is the time after a signal in which another one counts as a
+// repeat of it. timeout signals its child and then its whole group, and a
+// wrapper can pass on the interrupt that the terminal sent to both.
+const sameRequest = 250 * time.Millisecond
+
+// untilStopped returns a context that ends with the first signal to stop,
+// and a channel that closes with the second. A hangup is never the second,
+// since both the terminal and its shell send one. After stop, a signal has
+// its default effect again.
+func untilStopped() (ctx context.Context, kill <-chan struct{}, stop func()) {
 	stopping := []os.Signal{os.Interrupt, syscall.SIGTERM}
 	if !signal.Ignored(syscall.SIGHUP) { // as under nohup
 		stopping = append(stopping, syscall.SIGHUP)
 	}
-	return signal.NotifyContext(context.Background(), stopping...)
+	signals := make(chan os.Signal, 8)
+	signal.Notify(signals, stopping...)
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan struct{})
+	second := make(chan struct{})
+	go func() {
+		var first time.Time
+		for {
+			select {
+			case sig := <-signals:
+				switch {
+				case first.IsZero():
+					first = time.Now()
+					cancel()
+				case sig != syscall.SIGHUP && time.Since(first) > sameRequest:
+					close(second)
+					return
+				}
+			case <-stopped:
+				return
+			}
+		}
+	}()
+	return ctx, second, sync.OnceFunc(func() {
+		signal.Stop(signals)
+		close(stopped)
+		cancel()
+	})
 }
 
 // saveProfile creates the destination only if it is still free.
@@ -279,12 +316,12 @@ func saveProfile(profile, path string) error {
 }
 
 // summarize prints the top of a CPU profile.
-func summarize(ctx context.Context, messages io.Writer, binary, profile string) error {
+func summarize(ctx context.Context, kill <-chan struct{}, messages io.Writer, binary, profile string) error {
 	cmd := exec.CommandContext(ctx, "go", "tool", "pprof", "-top", "-nodecount=12", binary, profile)
 	cmd.WaitDelay = 10 * time.Second
 	cmd.Stdout = messages
 	cmd.Stderr = os.Stderr
-	return proctree.Run(cmd)
+	return proctree.RunKill(cmd, kill)
 }
 
 // finish prints the failures of a run and saves the one that replay asks
