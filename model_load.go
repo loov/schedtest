@@ -100,14 +100,16 @@ func loadOverlay(meta gosource.Package, paths []string, overlay map[string][]byt
 	return root, nil
 }
 
-// libModelPath names the package of sync replacements in the program.
+// libModelPath names the package of Go replacements for parts of sync,
+// errors, fmt, strings, runtime and other standard packages.
 const libModelPath = "github.com/loov/schedtest/internal/libmodel"
 
 //go:embed internal/libmodel/*.go
 var libModelSource embed.FS
 
-// loadSyncModel type-checks the sync replacements in the scenario's type
-// universe, so that their sync types match the scenario's.
+// loadSyncModel type-checks the library replacements in the scenario's type
+// universe, so that their types from sync and other packages match the
+// scenario's.
 func (l *loader) loadSyncModel() error {
 	entries, err := libModelSource.ReadDir("internal/libmodel")
 	if err != nil {
