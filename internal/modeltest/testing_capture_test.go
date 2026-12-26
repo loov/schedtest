@@ -124,3 +124,28 @@ func TestTestingCaptureSubtest(t *testing.T) {
 		}, schedtest.Options{})
 	})
 }
+
+type captureSuite struct{}
+
+// A Test prefix on a method does not mean testing supplied its arguments.
+func (captureSuite) TestSetup(t *testing.T) func(*schedtest.Scenario) {
+	return func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) {
+			if t != nil {
+				panic("unexpected testing handle")
+			}
+		})
+	}
+}
+
+func TestTestingCaptureMethod(t *testing.T) {
+	suite := captureSuite{}
+	setup := suite.TestSetup(nil)
+	schedtest.Test(t, setup, schedtest.Options{})
+	method := suite.TestSetup
+	for _, f := range []func(*schedtest.Scenario){setup, method(t)} {
+		if _, err := schedtest.Compile(f); err == nil || !strings.Contains(err.Error(), "captured testing handle") {
+			t.Fatalf("want ambiguous captured testing handle, got %v", err)
+		}
+	}
+}

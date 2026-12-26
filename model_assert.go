@@ -56,7 +56,7 @@ func (a *analysis) testOrigin(free *ssa.FreeVar, x ssa.Value, seen map[ssa.Value
 		seen[x] = true
 		switch v := x.(type) {
 		case *ssa.Parameter:
-			if fn := v.Parent(); fn.Parent() == nil && testEntry(fn) {
+			if testEntry(v.Parent()) {
 				return v, true
 			}
 			if _, ok := testCell(free, nil); !ok {

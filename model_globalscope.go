@@ -21,7 +21,7 @@ import (
 func (s *initScope) testCode() []*ssa.Function {
 	var roots []*ssa.Function
 	for _, fn := range s.other {
-		if fn.Parent() == nil && fn.Signature.Recv() == nil && testEntry(fn) {
+		if testEntry(fn) {
 			roots = append(roots, fn)
 		}
 	}
@@ -34,6 +34,9 @@ func (s *initScope) testCode() []*ssa.Function {
 // Test_fill in a test file, but not Testdata. In a binary that go test did
 // not build, only main runs.
 func testEntry(fn *ssa.Function) bool {
+	if fn.Parent() != nil || fn.Signature.Recv() != nil {
+		return false
+	}
 	if !testing.Testing() {
 		return fn.Name() == "main" && fn.Pkg.Pkg.Name() == "main"
 	}
