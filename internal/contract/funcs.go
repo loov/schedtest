@@ -378,6 +378,16 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 			switch {
 			case c.info.Types[e.Fun].IsType():
 				walk(single(e.Args[0]))
+			case typeutil.Callee(c.info, e) == types.Universe.Lookup("new"):
+				arg := e.Args[0]
+				if c.info.Types[arg].IsType() || len(keys) == 0 {
+					return
+				}
+				if keys[len(keys)-1] == dereference {
+					element(single(arg), 1, false)
+				} else if sharesElement(c.info.TypeOf(arg), len(keys), calls) {
+					walk(single(arg)) // implicit dereference of an array pointer
+				}
 			case typeutil.Callee(c.info, e) == types.Universe.Lookup("append"):
 				// Even a forced allocation copies the old elements,
 				// which can retain references to shared storage.

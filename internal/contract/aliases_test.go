@@ -529,3 +529,21 @@ func TestPointeeWrites(t *testing.T) {
 		t.Run(tt.code, func(t *testing.T) { checkGuard(t, pre+tt.code+";x.mu.Unlock()", tt.want) })
 	}
 }
+
+func TestNewValue(t *testing.T) {
+	for _, tt := range []struct{ pre, init string }{
+		{"", "p:=new(x.a)"},
+		{"func save[T any](s T)*T{return new(s)}\n", "p:=save(x.a)"},
+		{"", "p:=func()*[]int{return new(x.a)}()"},
+		{"type row []int\n", "p:=new(row(x.a))"},
+	} {
+		src := tt.pre + guardedSlice + tt.init + ";"
+		checkGuard(t, src+"*p=nil;x.mu.Unlock()", false)
+		checkGuard(t, src+"(*p)[0]++;x.mu.Unlock()", true)
+	}
+	checkGuard(t, guardedSlice+"p:=new([]int);*p=x.a;clear(*p);x.mu.Unlock()", true)
+	checkGuard(t, guardedSlice+"p:=new([1][]int{x.a});clear(p[0]);x.mu.Unlock()", true)
+	checkGuard(t, guardedSlice+"p:=new([1][]int{x.a});p[0]=nil;x.mu.Unlock()", false)
+	checkGuard(t, guardedSlice+"new:=func([]int)*[]int{return &[]int{1}};clear(*new(x.a));x.mu.Unlock()", false)
+	checkGuard(t, guardedSlice+"x.a[0]++;p:=new(x.mu.Unlock);(*p)()", true)
+}
