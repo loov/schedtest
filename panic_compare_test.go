@@ -51,8 +51,8 @@ func (e *pointerError) Error() string {
 	return "other"
 }
 
-var privatePanic = errors.New("private")
-var privateWrapped = fmt.Errorf("private: %w", io.EOF)
+var errPrivate = errors.New("private")
+var errPrivateWrapped = fmt.Errorf("private: %w", io.EOF)
 
 func TestCompactPanicGraph(t *testing.T) {
 	k, v := 42, 42
@@ -86,8 +86,8 @@ func TestCompactPanicGraph(t *testing.T) {
 		a := 1
 		return map[*int]int{&a: 1, &b: b}
 	}
-	shared := errors.Join(privatePanic, privatePanic)
-	separate := errors.Join(privatePanic, io.EOF)
+	shared := errors.Join(errPrivate, errPrivate)
+	separate := errors.Join(errPrivate, io.EOF)
 	for _, tc := range []struct {
 		name           string
 		a, b           any
@@ -124,14 +124,14 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"pointer alias", []error{privatePointer}, []error{&pointerError{1}}, false, true},
 		{"pointer match", privatePointer, privatePointer, true, false},
 		{"pointer mismatch", privatePointer, &pointerError{2}, false, false},
-		{"private sentinel", privatePanic, errors.New("private"), false, true},
-		{"private match", privatePanic, privatePanic, true, false},
-		{"wrapper identity", privateWrapped, fmt.Errorf("private: %w", io.EOF), false, true},
-		{"wrapper match", privateWrapped, privateWrapped, true, false},
-		{"wrapper mismatch", privateWrapped, fmt.Errorf("private: %w", io.ErrClosedPipe), false, false},
+		{"private sentinel", errPrivate, errors.New("private"), false, true},
+		{"private match", errPrivate, errPrivate, true, false},
+		{"wrapper identity", errPrivateWrapped, fmt.Errorf("private: %w", io.EOF), false, true},
+		{"wrapper match", errPrivateWrapped, errPrivateWrapped, true, false},
+		{"wrapper mismatch", errPrivateWrapped, fmt.Errorf("private: %w", io.ErrClosedPipe), false, false},
 		{"multiple wraps", fmt.Errorf("%w %w", io.EOF, io.EOF), fmt.Errorf("%w %w", io.EOF, io.EOF), false, true},
-		{"private wrapper", fmt.Errorf("read: %w", privatePanic), fmt.Errorf("read: %w", errors.New("private")), false, true},
-		{"different leaf", privatePanic, errors.New("another"), false, false},
+		{"private wrapper", fmt.Errorf("read: %w", errPrivate), fmt.Errorf("read: %w", errors.New("private")), false, true},
+		{"different leaf", errPrivate, errors.New("another"), false, false},
 		{"directory", fs.SkipDir, errors.New(fs.SkipDir.Error()), false, false},
 		{"walk", fs.SkipAll, errors.New(fs.SkipAll.Error()), false, false},
 		{"sentinel", io.EOF, errors.New("EOF"), false, false},
@@ -140,9 +140,9 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"unknown shared", join(true), join(true), false, true},
 		{"unknown separate", join(false), join(false), false, true},
 		{"shared", shared, shared, true, false},
-		{"shared leaves", shared, errors.Join(privatePanic, privatePanic), false, true},
+		{"shared leaves", shared, errors.Join(errPrivate, errPrivate), false, true},
 		{"separate", separate, separate, true, false},
-		{"separate leaves", separate, errors.Join(privatePanic, io.EOF), false, true},
+		{"separate leaves", separate, errors.Join(errPrivate, io.EOF), false, true},
 		{"slice", []func(){f}, []func(){f}, false, true},
 		{"nan keys", map[float64]int{math.NaN(): 1}, map[float64]int{math.NaN(): 1}, false, true},
 		{"nan", []float64{math.NaN()}, []float64{math.NaN()}, false, true},
