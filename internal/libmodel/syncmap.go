@@ -141,22 +141,21 @@ func (m *SyncMap) Range(f func(key, value any) bool) {
 	if m.state == nil {
 		return
 	}
-	state := m.state
-	entries := append([]mapEntry(nil), state.entries...)
+	// Clear swaps the root. A walk already in progress keeps its old
+	// root and sees any changes made there before Clear.
+	root := *m
+	entries := append([]mapEntry(nil), root.state.entries...)
 	for i, e := range entries {
 		if i > 0 {
 			yield("sync.Map.Range")
 		}
-		// NaN keys cannot be changed or deleted except by Clear.
-		if state != m.state {
-			return
-		}
+		// NaN entries never change within a root.
 		if e.key == e.key {
-			j := m.find(e.key)
+			j := root.find(e.key)
 			if j < 0 {
 				continue
 			}
-			e = state.entries[j]
+			e = root.state.entries[j]
 		}
 		if !f(e.key, e.value) {
 			return

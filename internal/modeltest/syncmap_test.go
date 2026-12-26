@@ -206,18 +206,41 @@ func TestSyncMapRangeUpdates(t *testing.T) {
 				seen++
 				if k == "trigger" {
 					m.Store(math.Copysign(0, -1), 3)
-				} else {
+				} else if seen == 2 {
 					if v != 3 || math.Copysign(1, k.(float64)) > 0 {
 						a.Fatal("stale pair")
 					}
 					m.Clear()
 					m.Store(math.NaN(), 4)
+				} else if v != 2 {
+					a.Fatal("wrong NaN value after Clear")
 				}
 				return true
 			})
-			if seen != 2 {
-				a.Fatal("stale keys")
+			if seen != 3 {
+				a.Fatal("missing keys")
 			}
 		})
 	}, schedtest.Options{})
+}
+
+func TestSyncMapRangeClear(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("clear", func(a *schedtest.Actor) {
+			var m sync.Map
+			m.Store(1, 1)
+			m.Store(2, 2)
+			sum := 0
+			m.Range(func(k, v any) bool {
+				sum += v.(int)
+				m.Clear()
+				m.Store(1, 10)
+				m.Store(2, 20)
+				return true
+			})
+			if sum != 3 {
+				a.Fatal("Range changed roots on Clear")
+			}
+		})
+	})
 }
