@@ -89,3 +89,23 @@ func nested(s *st.Scenario) {
 		}
 	})
 }
+
+// calibrate supplies a zero-trip path, a short loop and a fault in the
+// same generated function. Keep the loop bound a runtime argument.
+func calibrate(s *st.Scenario, n int) {
+	x := []int{1, 2, 3}
+	s.Go("loop", func(a *st.Actor) {
+		defer func() {
+			if (recover() != nil) != (n > 3) {
+				panic("wrong recovery")
+			}
+		}()
+		sum := 0
+		for i := 0; i < n; i++ {
+			sum += x[i]
+		}
+		if sum != n*(n+1)/2 {
+			panic("sum")
+		}
+	})
+}

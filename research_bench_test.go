@@ -43,6 +43,10 @@ func TestStudyBenchmarks(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Log("results in", out)
+	var diag map[string]string
+	if os.Getenv("SCHEDTEST_STUDY_DIAG") != "" {
+		diag = studyDiagnostics(t)
+	}
 	targets := studyTargets
 	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
 		targets = nil
@@ -117,6 +121,9 @@ func TestStudyBenchmarks(t *testing.T) {
 		if target.fixed {
 			modes = append(modes, "fixed")
 		}
+		if diag != nil {
+			modes = []string{"region"}
+		}
 		for _, mode := range modes {
 			edits := map[string]string{}
 			init := "m,err:=st.Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
@@ -142,7 +149,13 @@ func TestStudyBenchmarks(t *testing.T) {
 				init = "m:=machineSSA()"
 			}
 			compact := target.name == "Latency" && (mode == "fixed" || mode == "plan")
-			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact)
+			var before, after string
+			if diag != nil {
+				maps.Copy(edits, diag)
+				before = "st.StudyCounts=st.StudyReport{}"
+				after = `b.Logf("counts %+v",st.StudyCounts)`
+			}
+			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after)
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := studyBuild(t, dir, []byte(src), edits)
@@ -167,7 +180,7 @@ func TestStudyBenchmarks(t *testing.T) {
 			binaries = append(binaries, executable{dir, bin, mode, label})
 		}
 	}
-	if os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
+	if diag != nil || os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
 		return
 	}
 	logs := map[string]*strings.Builder{}
@@ -210,8 +223,10 @@ func BenchmarkStudy%[2]s(b *testing.B){
 }
 func TestStudyCheck(b *testing.T){
  %[3]s
+ %[5]s
  stats,err:=m.Explore(st.Options{Compact:%[4]t,Audit:%[4]t})
  if err!=nil||!stats.Complete{b.Fatal(stats,err)}
+ %[6]s
  var bytes int64
  if m.StorageBytes!=nil{bytes=m.StorageBytes()}
  b.Log("states",stats.States,"steps",stats.Steps,"paths",stats.Runs,"bytes",bytes,"blocks",m.CompiledBlocks)
