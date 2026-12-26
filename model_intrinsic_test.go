@@ -19,19 +19,17 @@ func TestIntrinsicMethods(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, fn := range m.model.functions {
-		pkg := fn.Prog.ImportedPackage("strings")
-		if pkg == nil {
-			t.Fatal("strings is not loaded")
-		}
-		method := fn.Prog.LookupMethod(types.NewPointer(pkg.Type("Replacer").Type()), pkg.Pkg, "Replace")
-		if got := intrinsicOf(method); got != nil {
-			t.Fatalf("(*strings.Replacer).Replace runs as %s", got)
-		}
-		if got := intrinsicOf(pkg.Func("Replace")); !got.is("strings.Replace") {
-			t.Fatalf("strings.Replace runs as %v", got)
-		}
-		return
+	prog := m.model.functions[0].Prog
+	pkg := prog.ImportedPackage("strings")
+	if pkg == nil {
+		t.Fatal("strings is not loaded")
+	}
+	method := prog.LookupMethod(types.NewPointer(pkg.Type("Replacer").Type()), pkg.Pkg, "Replace")
+	if got := intrinsicOf(method); got != nil {
+		t.Fatalf("(*strings.Replacer).Replace runs as %s", got)
+	}
+	if got := intrinsicOf(pkg.Func("Replace")); !got.is("strings.Replace") {
+		t.Fatalf("strings.Replace runs as %v", got)
 	}
 }
 
