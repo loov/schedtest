@@ -218,6 +218,10 @@ func TestNativeRewriteReach(t *testing.T) {
 	const locked = "type Locked struct{ mu sync.Mutex; c *sync.Cond; ch chan int; n atomic.Int64 }\nfunc (l *Locked) lock() { l.mu.Lock() }\nfunc (l *Locked) unlock() { l.mu.Unlock() }\nfunc (l *Locked) wait() { l.c.Wait() }\nfunc (l *Locked) send() { l.ch <- 1 }\n"
 	const put = locked + "func (l *Locked) put(i int){ l.ch<-i }\n"
 	for _, tt := range []struct{ name, head, setup, body, want string }{
+		{"shadowed any", "func(b *Box) Push(x any){b.mu.Lock();b.mu.Unlock()}\n", "var q Box", "type any = int8; q.Push(1)", "shadowed"},
+		{"equivalent any", "func(b *Box) Push(x any){b.mu.Lock();b.mu.Unlock()}\n", "var q Box", "type any = interface{}; q.Push(1)", ""},
+		{"shadowed receiver", "", "var q Box", "type Box = int; q.Add(1)", "shadowed"},
+		{"shadowed result", "type R int\nfunc(b *Box) Read() []R {b.mu.Lock();defer b.mu.Unlock();return nil}\n", "var q Box", "type R = int; q.Read()", "shadowed"},
 		{"generic len", "func count[T ~chan int](ch T) int { return len(ch) }\n", "ch := make(chan int)", "count(ch)", "may run count"},
 		{"generic range", "func drain[T ~chan int | ~<-chan int](ch T) { for range ch {} }\n", "ch := make(chan int)", "drain(ch)", "may run drain"},
 		{"generic slice", "func count[T ~[]int](s T) int { for range s {}; return len(s) }\n", "", "count([]int{1})", ""},

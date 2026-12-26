@@ -229,6 +229,16 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 		}
 		return pkgName(pkg.Path())
 	}
+	// Even a wrapper that type-checks can change how an untyped
+	// argument is boxed if a local type shadows a parameter type.
+	spell := func(t types.Type) string {
+		text := types.TypeString(t, qualify)
+		tv, err := types.Eval(s.fs, s.pkg, recv.Pos(), text)
+		if err != nil || !tv.IsType() || !types.Identical(tv.Type, t) {
+			s.fail(recv, "the type "+text+" is shadowed or unavailable at this native call")
+		}
+		return text
+	}
 	var args, results []string
 	var encode strings.Builder
 	scalar := func(name string, t types.Type) {
@@ -245,16 +255,16 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 	}
 	pos := s.fs.Position(recv.Pos())
 	fmt.Fprintf(&encode, "%sState.String(%q);", prefix, fmt.Sprintf("%s:%d:%d", filepath.Base(pos.Filename), pos.Line, pos.Column))
-	fmt.Fprintf(out, "func(%sRecv %s", prefix, types.TypeString(ptr, qualify))
+	fmt.Fprintf(out, "func(%sRecv %s", prefix, spell(ptr))
 	for i := range sig.Params().Len() {
 		v := sig.Params().At(i)
 		name := fmt.Sprintf("%s%d", prefix, i)
 		args = append(args, name)
-		fmt.Fprintf(out, ",%s %s", name, types.TypeString(v.Type(), qualify))
+		fmt.Fprintf(out, ",%s %s", name, spell(v.Type()))
 		scalar(name, v.Type())
 	}
 	for v := range sig.Results().Variables() {
-		results = append(results, types.TypeString(v.Type(), qualify))
+		results = append(results, spell(v.Type()))
 	}
 	// Encode the basic locals the actor declared before this call, walking
 	// only the scopes between the call and the literal.
