@@ -238,7 +238,7 @@ func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) 
 			if iface, ok := param.Underlying().(*types.Interface); ok {
 				args = append(args, foreignArg{iface, typ})
 			} else {
-				args = append(args, elementArgs(param, nil)...)
+				args = append(args, elementArgs(param, map[types.Type]bool{})...)
 			}
 		}
 		return false
@@ -258,19 +258,24 @@ func (s *source) foreignArgs(call *ast.CallExpr, fn *types.Func, id *ast.Ident) 
 }
 
 // elementArgs returns the interfaces that the elements of a parameter of type t
-// hold. outer lists the types that t is an element of.
-func elementArgs(t types.Type, outer []types.Type) (args []foreignArg) {
-	if slices.Contains(outer, t) {
+// hold. Visit each type once even in recursive or shared structures.
+func elementArgs(t types.Type, seen map[types.Type]bool) (args []foreignArg) {
+	if seen[t] {
 		return nil
 	}
-	outer = append(outer, t)
+	seen[t] = true
 	switch u := t.Underlying().(type) {
 	case *types.Interface:
 		return []foreignArg{{u, t}}
+	case *types.Struct:
+		for f := range u.Fields() {
+			args = append(args, elementArgs(f.Type(), seen)...)
+		}
+		return args
 	case *types.Map:
-		return append(elementArgs(u.Key(), outer), elementArgs(u.Elem(), outer)...)
+		return append(elementArgs(u.Key(), seen), elementArgs(u.Elem(), seen)...)
 	case interface{ Elem() types.Type }:
-		return elementArgs(u.Elem(), outer)
+		return elementArgs(u.Elem(), seen)
 	}
 	return nil
 }

@@ -136,6 +136,11 @@ func TestNativeUnknownElements(t *testing.T) {
 		{"variadic slices", "other.Slices([]other.Adder{b})", false},
 		{"map", "other.Map(map[string]other.Adder{`a`: b})", false},
 		{"array pointer", "other.Array(&[1]other.Adder{b})", false},
+		{"struct", "other.Invoke(other.Args{Target: b})", false},
+		{"pointer to struct", "other.Indirect(&other.Args{Target: b})", false},
+		{"recursive struct", "other.Indirect(&other.Args{Next: &other.Args{Target: b}})", false},
+		{"nested struct", "x := other.Args{Target:b}; func(){other.Nested([]other.Args{x})}()", false},
+		{"other fields", "other.Skip(other.SkipArgs{})", true},
 		{"other method", "other.Names([]other.Namer{})", true},
 		{"other elements", "other.Ints([]int{1})", true},
 	} {
@@ -148,6 +153,12 @@ func Slice(xs []Adder) { xs[0].Add(1) }
 func Slices(xs ...[]Adder) { xs[0][0].Add(1) }
 func Map(xs map[string]Adder) { xs["a"].Add(1) }
 func Array(xs *[1]Adder) { xs[0].Add(1) }
+type Args struct{ Target Adder; Next *Args }
+func Invoke(x Args) { x.Target.Add(1) }
+func Indirect(x *Args) { if x.Next != nil { x = x.Next }; Invoke(*x) }
+func Nested(xs []Args) { for _, x := range xs { Invoke(x) } }
+type SkipArgs struct{ Target Namer; Next *SkipArgs }
+func Skip(x SkipArgs) {}
 func Names(xs []Namer) {}
 func Ints(xs []int) {}
 `,
