@@ -48,11 +48,12 @@ func spawns(fn *types.Func) bool {
 // values.
 type funcs struct {
 	*Rewriter
-	unknown  ast.Expr           // first unresolved function variable
-	body     *ast.BlockStmt     // the declaration we started from
-	visited  map[token.Pos]bool // declarations already checked for calls
-	followed map[callback][][]int
-	pending  map[*ast.CallExpr]int
+	unknown   ast.Expr           // first unresolved function variable
+	body      *ast.BlockStmt     // the declaration we started from
+	visited   map[token.Pos]bool // declarations already checked for calls
+	followed  map[callback][][]int
+	pending   map[*ast.CallExpr]int
+	launchers map[token.Pos]bool
 }
 
 // Calling a function and calling its return value follow different paths.
@@ -768,6 +769,39 @@ func (f *funcs) returnViews(stack []ast.Node, values []binding) {
 	}
 }
 
+// An indirect call skips its callback arguments only when every
+// assignment to the variable names a known goroutine launcher.
+func (f *funcs) launches(x ast.Expr) bool {
+	if fn := typeutil.StaticCallee(f.info, &ast.CallExpr{Fun: x}); fn != nil {
+		return spawns(fn)
+	}
+	if call, ok := ast.Unparen(x).(*ast.CallExpr); ok && f.info.Types[call.Fun].IsType() {
+		return f.launches(call.Args[0])
+	}
+	id, ok := ast.Unparen(x).(*ast.Ident)
+	if !ok {
+		return false
+	}
+	v := f.variable(id)
+	if known, found := f.launchers[v]; found {
+		return known
+	}
+	if len(f.values[v]) == 0 || f.addressed[v] {
+		return false
+	}
+	if f.launchers == nil {
+		f.launchers = make(map[token.Pos]bool)
+	}
+	f.launchers[v] = false // stop a cycle of assignments
+	for _, b := range f.values[v] {
+		if b.element != nil || b.packed || !f.launches(b.x) {
+			return false
+		}
+	}
+	f.launchers[v] = true
+	return true
+}
+
 // unlockCalls passes to yield each method that releases a lock and can run
 // when n does: one that n calls directly or defers, or one in a function
 // value that n calls or passes to a call. A function value that n stores,
@@ -788,10 +822,7 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		case *ast.CallExpr:
 			call = n
 			fun := f.info.Types[n.Fun]
-			runs = !fun.IsType() && !fun.IsBuiltin()
-			if fn, ok := typeutil.Callee(f.info, n).(*types.Func); ok && spawns(fn) {
-				runs = false
-			}
+			runs = !fun.IsType() && !fun.IsBuiltin() && !f.launches(n.Fun)
 		}
 		if call == nil {
 			return true

@@ -497,3 +497,13 @@ func TestVariadicStorage(t *testing.T) {
 	checkGuard(t, update+guardedSlice+"update(x.a...);x.mu.Unlock()", true)
 	checkGuard(t, update+guardedSlice+"update(x.a[0]);x.mu.Unlock()", false)
 }
+
+func TestLauncherAliases(t *testing.T) {
+	const use = guardedSlice + "x.a[0]++;var wg sync.WaitGroup; start:=wg.Go;"
+	for _, call := range []string{"start(x.mu.Unlock)", "f:=start;defer f(x.mu.Unlock)", "func(){start(func(){x.mu.Unlock()})}()", "for range 2{start(x.mu.Unlock)}"} {
+		checkGuard(t, use+call, false)
+	}
+	checkGuard(t, guardedSlice+"x.a[0]++; start:=time.AfterFunc; start(0,x.mu.Unlock)", false)
+	checkGuard(t, use+"if x.a==nil{start=func(f func()){f()}}; start(x.mu.Unlock)", true)
+	checkGuard(t, "func other()func(func()){return func(f func()){f()}}\n"+use+"if x.a==nil{start=other()}; start(x.mu.Unlock)", true)
+}
