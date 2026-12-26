@@ -303,7 +303,6 @@ execute.
   reflection or the runtime, such as `sort.Slice`, fails compilation.
   `maps.Clone` and the methods of `strings.Builder` have models of their
   own. Writing to a copy of a used Builder panics as in Go.
-  `slices.Contains` accepts booleans, integers and strings.
   `slices.Grow` retains the old contents up to capacity. Strings convert to and
   from byte and rune slices. Byte slices also support append and copy
   from strings. `unsafe.Slice` can view
