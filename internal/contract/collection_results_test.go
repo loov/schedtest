@@ -46,3 +46,20 @@ func TestFreshResults(t *testing.T) {
 	}
 	checkGuardSource(t, transferImports+guardedSlice+"rows:=[][]int{x.a};b:=slices.Grow(rows[:1:1],1);clear(b[0]);x.mu.Unlock()", true)
 }
+
+func TestEmptyEdits(t *testing.T) {
+	for _, expr := range []string{
+		"slices.Insert(x.a,0)",
+		"slices.Insert(x.a,0,[]int{}...)",
+		"slices.Delete(x.a,0,0)",
+		"slices.Replace(x.a,0,0)",
+		"slices.Replace(x.a,1,1,[]int{}...)",
+	} {
+		src := transferImports + guardedSlice + "s:=" + expr + ";"
+		checkGuardSource(t, src+"_=s;x.mu.Unlock()", false)
+		checkGuardSource(t, src+"clear(s);x.mu.Unlock()", true)
+	}
+	for _, expr := range []string{"slices.Insert(x.a,0,1)", "slices.Delete(x.a,0,1)", "slices.Replace(x.a,0,1)"} {
+		checkGuardSource(t, transferImports+guardedSlice+"_="+expr+";x.mu.Unlock()", true)
+	}
+}

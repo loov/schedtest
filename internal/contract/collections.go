@@ -28,6 +28,7 @@ const (
 	searchOp
 	mapDeleteOp
 	insertOp
+	deleteOp
 	replaceOp
 	appendSeqOp
 	copyMapOp
@@ -51,7 +52,7 @@ func (op collectionOp) inserts() bool {
 
 func (op collectionOp) transfers() bool { return op.inserts() || op.collects() }
 func (op collectionOp) writes() bool {
-	return op == mutateOp || op == mutateFuncOp || op == mapDeleteOp || op.inserts()
+	return op == deleteOp || op == mutateOp || op == mutateFuncOp || op == mapDeleteOp || op.inserts()
 }
 
 func (op collectionOp) callback() bool {
@@ -88,7 +89,7 @@ func collection(fn *types.Func) collectionOp {
 			return growOp
 		case lookup("Clone"), lookup("Repeat"):
 			return cloneOp
-		case lookup("Sort"), lookup("Reverse"), lookup("Compact"), lookup("Delete"):
+		case lookup("Sort"), lookup("Reverse"), lookup("Compact"):
 			return mutateOp
 		case lookup("SortFunc"), lookup("SortStableFunc"), lookup("CompactFunc"), lookup("DeleteFunc"):
 			return mutateFuncOp
@@ -100,6 +101,8 @@ func collection(fn *types.Func) collectionOp {
 			return compareOp
 		case lookup("BinarySearchFunc"):
 			return searchOp
+		case lookup("Delete"):
+			return deleteOp
 		case lookup("Insert"):
 			return insertOp
 		case lookup("Replace"):
@@ -150,6 +153,20 @@ func (c *Rewriter) collectionTarget(target ast.Expr) collectionOp {
 }
 
 func (c *Rewriter) writesDestination(call *ast.CallExpr, op collectionOp) bool {
+	// An empty edit still returns a view into its destination.
+	args := call.Args
+	switch op {
+	case deleteOp, replaceOp:
+		if len(args) < 3 || !c.sameBound(args[1], args[2]) {
+			return true
+		}
+		args = args[1:]
+		fallthrough
+	case insertOp:
+		if len(args) == 2 || call.Ellipsis.IsValid() && c.emptySlice(args[len(args)-1]) {
+			return false
+		}
+	}
 	return op.writes() && !c.allocatesOnWrite(call, op)
 }
 
