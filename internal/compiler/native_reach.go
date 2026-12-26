@@ -629,41 +629,44 @@ func (r *nativeReach) foreign(v *types.Var) bool {
 	if foreign, ok := r.foreignVars[v]; ok {
 		return foreign
 	}
-	writes, other := 0, 0
-	r.inspect(func(n ast.Node, _ []ast.Node) {
-		names := func(x ast.Expr) bool {
-			id, ok := ast.Unparen(x).(*ast.Ident)
-			return ok && r.info.ObjectOf(id) == v
+	// A later assignment says nothing about the initial value of a
+	// parameter or an implicit type-switch variable. Require a local
+	// declaration and check every write, including its initializer.
+	declared, assigned, valid := false, false, true
+	r.inspect(func(n ast.Node, stack []ast.Node) {
+		id, ok := n.(*ast.Ident)
+		if !valid || !ok || r.info.ObjectOf(id) != v {
+			return
 		}
-		switch n := n.(type) {
+		how, _, outer := useOf(id, stack)
+		if r.info.Defs[id] == v {
+			declared = true
+		} else if how == read {
+			return
+		}
+		var rhs []ast.Expr
+		switch parent := outer[len(outer)-1].(type) {
 		case *ast.AssignStmt:
-			if !slices.ContainsFunc(n.Lhs, names) {
-				return
-			}
-			writes++
-			call, ok := ast.Unparen(n.Rhs[0]).(*ast.CallExpr)
-			if !ok || len(n.Rhs) != 1 {
-				other++
-				return
-			}
-			if fn, _ := callee(r.info, call.Fun); !gosource.CancelConstructor(fn) {
-				other++
-			}
+			rhs = parent.Rhs
 		case *ast.ValueSpec:
-			if len(n.Values) > 0 && slices.ContainsFunc(n.Names, func(id *ast.Ident) bool { return names(id) }) {
-				other++
+			rhs = parent.Values
+			if len(rhs) == 0 {
+				return
 			}
-		case *ast.UnaryExpr:
-			if n.Op == token.AND && names(n.X) {
-				other++
-			}
-		case *ast.RangeStmt:
-			if n.Key != nil && names(n.Key) || n.Value != nil && names(n.Value) {
-				other++
-			}
+		default:
+			valid = false
+			return
 		}
+		call, ok := ast.Unparen(rhs[0]).(*ast.CallExpr)
+		if len(rhs) != 1 || !ok {
+			valid = false
+			return
+		}
+		fn, _ := callee(r.info, call.Fun)
+		assigned = true
+		valid = gosource.CancelConstructor(fn)
 	})
-	foreign := writes > 0 && other == 0
+	foreign := declared && assigned && valid
 	r.foreignVars[v] = foreign
 	return foreign
 }
