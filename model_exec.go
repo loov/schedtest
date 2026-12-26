@@ -13,7 +13,6 @@ import (
 	"runtime"
 	"slices"
 	"strconv"
-	"strings"
 	"syscall"
 	"unicode/utf8"
 
@@ -1169,14 +1168,13 @@ func (v *Executor) recover() int64 {
 }
 
 // wrapper reports whether go/ssa made fn to call a method value, method
-// expression or promoted method. Go's recover looks through these.
+// expression or promoted method. Go's recover looks through these. No other
+// function that runs lacks both a source and a package: literals and
+// instances have syntax, and a package initializer has its package. The
+// cases "recover in a method value", "recover in a method expression" and
+// "recover in a promoted method" of TestGoBehavior depend on this.
 func wrapper(fn *ssa.Function) bool {
-	for _, kind := range []string{"bound method wrapper for ", "wrapper for ", "thunk for ", "instantiation wrapper of "} {
-		if strings.HasPrefix(fn.Synthetic, kind) {
-			return true
-		}
-	}
-	return false
+	return fn.Syntax() == nil && fn.Pkg == nil
 }
 
 // panicText formats a panic value as Go prints it for strings, integers,
