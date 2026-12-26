@@ -226,9 +226,45 @@ func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 		size = checkOperand(size, values[i])
 	}
 	if strings.HasSuffix(name, "f") {
-		return checkedSprintf(v.text[v.eval(args[1])], values)
+		return assertionText(v.text[v.eval(args[1])], values)
 	}
 	return strings.TrimSuffix(fmt.Sprintln(values...), "\n")
+}
+
+// assertionText formats the message of a failed assertion. checkFormat
+// refuses a misplaced operand index because it cannot count the padding
+// after one. fmt describes the mistake in its result, which is safe to
+// build if the largest possible fields fit the limit. Otherwise the format
+// itself has to do.
+func assertionText(format string, values []any) (text string) {
+	if withinLimits(func() { text = checkedSprintf(format, values) }) {
+		return text
+	}
+	var size int64
+	for _, x := range values {
+		size = checkOperand(size, x)
+	}
+	// fmt limits a width and a precision to a million each, and a complex
+	// number has both twice. Quoting takes at most 10 bytes for one.
+	const field = 4_100_000
+	verbs := int64(strings.Count(format, "%"))
+	if (verbs+1)*(field+10*size)+100*int64(len(values))+int64(len(format)) <= maxText {
+		return fmt.Sprintf(format, values...)
+	}
+	return format
+}
+
+// withinLimits runs f and reports false if it hit a model limitation.
+func withinLimits(f func()) (ok bool) {
+	defer func() {
+		switch e := recover().(type) {
+		case nil, limitation:
+		default:
+			panic(e)
+		}
+	}()
+	f()
+	return true
 }
 
 // formatArg converts a boxed payload for fmt. It keeps the basic type,

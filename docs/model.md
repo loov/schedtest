@@ -52,8 +52,10 @@ or Error methods written in Go. Built-in errors, such as those from
 `errors.New` or `fmt.Errorf`, print their text. A custom error prints
 its type name, such as `(*example.com/pkg.MyError)`, and a configured
 sentinel whose text the model cannot find prints its configured name. A
-named type such as `time.Duration` prints its underlying integer. For
-tests shared with the native runner, use the [actor
+named type such as `time.Duration` prints its underlying integer. A
+mistake in the format prints Go's diagnostic, such as `%!d(BADINDEX)`. A
+message with too much padding prints its format. For tests shared with
+the native runner, use the [actor methods](goroutines.md).
 methods](goroutines.md).
 
 ## Table tests

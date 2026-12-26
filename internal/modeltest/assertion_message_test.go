@@ -1,0 +1,99 @@
+package modeltest
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/loov/schedtest"
+)
+
+type failCase struct {
+	Format string
+	Kind   int // how to fail
+}
+
+const (
+	actorFatalf = iota
+	actorFatal
+	testFatalf
+	testErrorf
+	testFatal
+	testError
+	failKinds
+)
+
+// failWith fails through the assertion that kind selects. The formats are
+// variables because vet rejects malformed constants.
+func failWith(t *testing.T, a *schedtest.Actor, x failCase, args ...any) {
+	switch x.Kind {
+	case actorFatalf:
+		a.Fatalf(x.Format, args...)
+	case actorFatal:
+		a.Fatal(args...)
+	case testFatalf:
+		t.Fatalf(x.Format, args...)
+	case testErrorf:
+		t.Errorf(x.Format, args...)
+	case testFatal:
+		t.Fatal(args...)
+	case testError:
+		t.Error(args...)
+	}
+}
+
+// violation returns the text of a failed assertion and fails the test if
+// the search stopped at a model limitation instead.
+func violation(t *testing.T, x failCase, m schedtest.Machine[schedtest.ModelState], err error) string {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var limit schedtest.Limitation
+	var broken schedtest.Violation
+	if errors.As(err, &limit) || !errors.As(err, &broken) {
+		t.Fatalf("%.40q, kind %d: want a violation, got %.300v", x.Format, x.Kind, err)
+	}
+	return err.Error()
+}
+
+// TestAssertionBadFormat checks that a mistake in the format of an assertion
+// does not hide its failure, and that the message has Go's diagnostic.
+func TestAssertionBadFormat(t *testing.T) {
+	for _, format := range []string{
+		"got %[3]d", "got %[0]d", "got %[x]d", "got %[1", "got %[-1]d", "got %[]d",
+		"got %[1]2d", "got %[1].2d", "got %[2]*[1]d", "got %[9]*d %d", "got %.[7]*d %s",
+		"got %[1]d %[5]d %d", "got %d %d %d", "got %", "got %!", "got %w", "got %T %p",
+	} {
+		for _, kind := range []int{actorFatalf, testFatalf, testErrorf} {
+			x := failCase{format, kind}
+			m, err := schedtest.CompileCase(x, func(s *schedtest.Scenario, x failCase) {
+				s.Go("a", func(a *schedtest.Actor) { failWith(t, a, x, 2, "b") })
+			})
+			if got, want := violation(t, x, m, err), fmt.Sprintf(format, 2, "b"); !strings.Contains(got, want) {
+				t.Errorf("want %q in %q", want, got)
+			}
+		}
+	}
+}
+
+// TestAssertionTextLimit checks that a message too large to build still
+// reports the failure.
+func TestAssertionTextLimit(t *testing.T) {
+	for _, tt := range []struct{ format, want string }{
+		{strings.Repeat("%[1]*[2]d", 68), "%[1]*[2]d"},
+		{strings.Repeat("%[1]*[2]d", 68) + "%[9]d", "%[9]d"},
+	} {
+		for _, kind := range []int{actorFatalf, testFatalf, testErrorf} {
+			x := failCase{tt.format, kind}
+			m, err := schedtest.CompileCase(x, func(s *schedtest.Scenario, x failCase) {
+				s.Go("a", func(a *schedtest.Actor) { failWith(t, a, x, 1000000, 1) })
+			})
+			if got := violation(t, x, m, err); !strings.Contains(got, tt.want) {
+				t.Errorf("want %q in %.300q", tt.want, got)
+			}
+		}
+	}
+}
