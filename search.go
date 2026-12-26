@@ -300,7 +300,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 			x.BoundComplete = opts.PreemptionBound != nil
 			return x.Stats, nil
 		}
-		if !deadline.IsZero() && time.Now().After(deadline) || opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {
+		if past(deadline) || opts.MaxRuns > 0 && x.Runs >= opts.MaxRuns {
 			return x.Stats, nil
 		}
 	}

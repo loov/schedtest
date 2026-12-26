@@ -186,6 +186,7 @@ const (
 	outOfBytes = "MaxBytes ended the test of the symmetry"
 )
 
+// past reports whether the time limit has run out. A zero deadline never does.
 func past(deadline time.Time) bool { return !deadline.IsZero() && !time.Now().Before(deadline) }
 
 // stateError returns what the checks say about one state.
