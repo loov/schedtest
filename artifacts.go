@@ -112,12 +112,17 @@ func (f *Failure) Timeline() string {
 }
 
 // WriteRegression emits a Go test that replays this failure against a
-// named, zero-argument plan constructor in the same package.
+// named, zero-argument plan constructor in the same package. Native
+// failures use Plan.Replay and require a matching Setup.
 func (f *Failure) WriteRegression(w io.Writer, pkg, test, constructor string) error {
 	if f.script != nil {
 		return fmt.Errorf("schedtest: use WriteScenario to preserve script commands")
 	}
-	return f.writeTest(w, pkg, test, constructor, constructor+"().Test(t,opts)")
+	method := "Test"
+	if f.native {
+		method = "Replay"
+	}
+	return f.writeTest(w, pkg, test, constructor, constructor+"()."+method+"(t,opts)")
 }
 
 // configSource omits zero fields and protects booleans from shadowing.
@@ -149,9 +154,13 @@ func configSource(cfg ModelConfig, setup string) (string, error) {
 }
 
 // WriteScenario writes a replay test for a named setup in the same
-// package. It includes the model settings and shortest known schedule.
+// package. It includes the shortest known schedule. Native failures
+// use Test and ignore cfg, which applies only to the interpreter.
 // Script failures replay the commands, including predicate checks.
 func (f *Failure) WriteScenario(w io.Writer, pkg, test, setup string, cfg ModelConfig) error {
+	if f.native {
+		return f.writeTest(w, pkg, test, setup, "schedtest.Test(t,"+setup+",opts)")
+	}
 	config, err := configSource(cfg, setup)
 	if err != nil {
 		return err

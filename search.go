@@ -279,7 +279,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		}
 		if err != nil {
 			path := x.choices()
-			f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route, nativeAudit: opts.Audit}
+			f := &Failure{native: true, needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route, nativeAudit: opts.Audit}
 			if len(route) > opts.MaxSteps {
 				f.requestLimit = opts.MaxSteps
 			}

@@ -123,6 +123,7 @@ type Failure struct {
 	stackSites    bool // the interpreter puts the location before the stack and source text
 	// These options decide whether a path fails its progress conditions.
 	stutter, weakFair, customFair bool
+	native                        bool // replay with goroutines
 	nativeBound                   *int
 	nativeAudit                   bool
 }

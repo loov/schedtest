@@ -252,8 +252,9 @@ of calls can differ. See
   where the actor waited and the last signal or broadcast.
 - `failure.WriteRegression(w, "race", "TestRestoreSavedPlan", "newRestore")`
   writes a test for a new `_test.go` file. This example uses a failure
-  from `newRestore().Explore(schedtest.Options{})`. The zero-argument
-  constructor must recreate the inputs and checks. In particular,
+  from `newRestore().Explore(schedtest.Options{})`. For a native failure the test
+  calls `Plan.Replay`, so supply a plan with the same goroutine setup.
+  The zero-argument constructor must recreate the inputs and checks. In particular,
   `newPageHits` alone would omit the extra check in `TestLostHit`.
   The test repeats `Stutter` and
   `WeakFair`. A progress failure found with `FairActions` returns an
@@ -262,8 +263,9 @@ of calls can differ. See
   same options as Go source.
 - `failure.WriteScenario(w, "race", "TestRestoreSavedScenario", "Restore", cfg)`
   writes a test for a package-level scenario such as
-  [Restore](../examples/race/race_sched_test.go). It embeds the model
-  settings and reduced schedule. For a script failure it writes the
+  [Restore](../examples/race/race_sched_test.go). It embeds the reduced schedule.
+  For a native failure it calls `schedtest.Test` and ignores `cfg`.
+  Otherwise it includes the model settings. For a script failure it writes the
   named commands, including `Expect` and `Until`. Use this method for
   scripts since a plan alone cannot replay their predicates. A progress
   failure found with `FairActions` returns an error here too. Keep the
