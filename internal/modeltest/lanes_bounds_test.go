@@ -28,11 +28,16 @@ type num64 int64
 type lowered struct{ n int64 }
 type code int64
 type lowering interface{ lower() }
+type hooked struct{ p *int64 }
 type rings struct{ words []int64 }
 
 func (*lowered) Error() string  { return "" }
 func (code) Error() string      { return "" }
 func (l *limits) lower()        { l.in.n = 0 }
+func (h hooked) Error() string  { *h.p = 0; return "" }
+func (h hooked) As(any) bool    { *h.p = 0; return false }
+func (h hooked) Is(error) bool  { *h.p = 0; return false }
+func (h hooked) Unwrap() error  { *h.p = 0; return nil }
 func set(p *int64)              { *p = 0 }
 func put[T any](p *T, v T)      { *p = v }
 func fill[T any](x []T, v T)    { x[1] = v }
@@ -93,6 +98,13 @@ var boundWrites = map[string][]string{
 		"done := make(chan bool); go func() { *mp[0] = 0; close(done) }(); <-done",
 		"var once sync.Once; once.Do(func() { *mp[0] = 0 })",
 		"q := make(chan *int64, 1); q <- mp[0]; *<-q = 0",
+		"x := hooked{mp[0]}; *x.p = 0",
+		"_ = fmt.Sprintln(&hooked{mp[0]})",
+		"_ = fmt.Sprintf(\"%v\", &hooked{mp[0]})",
+		"_ = fmt.Errorf(\"%w\", &hooked{mp[0]})",
+		"_ = errors.Is(hooked{mp[0]}, errors.New(\"\"))",
+		"_ = errors.As(hooked{mp[0]}, new(*lowered))",
+		"_ = errors.Unwrap(hooked{mp[0]})",
 		"atomic.AddInt64(&c.in.n, -1)",
 		"atomic.AddInt64(mp[0], -1)",
 		"atomic.StoreInt64(&c.in.n, 0)",

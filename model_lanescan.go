@@ -1737,6 +1737,25 @@ func (b *laneBody) anyCall(com *ssa.CallCommon) {
 	}
 }
 
+// errorMethods scans the methods that the copies of the errors and fmt functions
+// in errorModels call. What the copies do themselves shows in the entries of
+// the operations.
+func (b *laneBody) errorMethods() {
+	if b.quiet {
+		return
+	}
+	for _, d := range b.tables {
+		if !types.Implements(d.typ, errorType.Underlying().(*types.Interface)) {
+			continue
+		}
+		for _, name := range []string{"Error", "Is", "As", "Unwrap"} {
+			if fn := d.methods[name]; fn != nil && len(fn.Blocks) > 0 && intrinsicOf(fn) == nil {
+				b.call(fn, nil, nil, true)
+			}
+		}
+	}
+}
+
 func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *laneFact {
 	switch name {
 	case "len", "cap":
@@ -1799,6 +1818,9 @@ func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value)
 		return b.clean
 	}
 	b.writesArguments(ins, op, args)
+	if b.errorModels[op.name] != nil {
+		b.errorMethods()
+	}
 	for i, x := range args {
 		b.readsBehind(ins, x)
 		// A lock or an atomic keeps to its own words.
