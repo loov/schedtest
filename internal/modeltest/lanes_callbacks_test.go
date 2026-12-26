@@ -2,6 +2,7 @@ package modeltest
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 
@@ -215,5 +216,87 @@ func TestLaneFairPools(t *testing.T) {
 	}
 	if n := testPools(t, factories); n[2] != len(factories) {
 		t.Errorf("symmetry reduces %d of %d programs", n[2], len(factories))
+	}
+}
+
+// functionProgram keeps two closures of one function. The scan sees a call of
+// the one that treats the lanes alike. The reader passes the other one on.
+const functionProgram = `
+func s%d(s *schedtest.Scenario) {
+	slots, count, none := make([]int, 3), 0, new(int)
+	check := func(p *int) func() {
+		return func() {
+			if *p == 1 && count == 1 {
+				panic("asymmetric")
+			}
+		}
+	}
+	known, kept := check(none), map[int]func(){0: check(&slots[2])}
+	for id := range worker(3) {
+		s.Go("worker", func(a *schedtest.Actor) { slots[id] = 1; count++ })
+	}
+	s.Go("reader", func(a *schedtest.Actor) {
+		known()
+		a.Step("read")
+		%s
+	})
+	schedtest.Lanes(s, 0, slots)
+}
+`
+
+// TestLaneFunctions passes a function that the scan does not know to a call that
+// runs it.
+func TestLaneFunctions(t *testing.T) {
+	var programs []string
+	for _, call := range []string{
+		"kept[0]()",
+		"var once sync.Once; once.Do(kept[0])",
+		"var group sync.WaitGroup; group.Go(kept[0]); group.Wait()",
+		"time.AfterFunc(1, kept[0])",
+		"ctx, cancel := context.WithCancel(context.Background()); context.AfterFunc(ctx, kept[0]); cancel()",
+		"defer kept[0]()",
+		"go kept[0]()",
+		"f := kept[0]; s.Can(func() bool { f(); return true })",
+	} {
+		programs = append(programs, fmt.Sprintf(functionProgram, len(programs), call))
+	}
+	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[1] > 0 || n[3] > 0 {
+		t.Errorf("%d of %d programs pass the full search, and the scan accepts %d", n[1], len(programs), n[3])
+	}
+}
+
+// callback returns code that a call of the library runs. It reads the slots X or
+// changes the bound behind the pointer P, and most of it tells the lanes apart.
+func (r laneSource) callback(slots, bound string) string {
+	code := r.pick(
+		"if X[2] == 1 && X[0]+X[1] == 0 { panic(\"asymmetric\") }", "if x := X; x[0] < x[1] { panic(\"asymmetric\") }",
+		"for i := range X { if X[i] == 1 && i == 2 && sum(X) == 1 { panic(\"asymmetric\") } }",
+		"*P = 2", "*P -= 1", "push(P, 0)", "x := P; *x = 1", "*(*num)(P) = 2",
+		"", "if sum(X) > 3 { panic(\"many\") }", "if slices.Contains(X, 2) { panic(\"two\") }", "for i := range X { if X[i] > 1 { panic(\"two\") } }", "_ = *P")
+	code = strings.NewReplacer("X", slots, "P", "("+bound+")").Replace(code)
+	return strings.ReplaceAll(r.pick("W", "W", "func() { W }()", "defer func() { W }()", "for range 1 { W }", "if count := 1; count > 0 { W }", "f := func() { W }; f()",
+		"var once sync.Once; once.Do(func() { W })"), "W", code)
+}
+
+// TestLaneRandomCallbacks runs random code through the Locker of a Cond and the
+// factory of a Pool.
+func TestLaneRandomCallbacks(t *testing.T) {
+	r := laneSource{rand.New(rand.NewPCG(9, 10)), 3}
+	var lockers []string
+	for i := range laneSourceRuns {
+		unlock, lock := r.callback("p.slots", "p.limit"), ""
+		if r.IntN(2) == 0 {
+			unlock, lock = lock, unlock
+		}
+		lockers = append(lockers, lockerSource(i, unlock, lock, lockerConds[r.IntN(len(lockerConds))]))
+	}
+	var factories [][2]string
+	for range laneSourceRuns {
+		factories = append(factories, [2]string{r.callback("slots%d", "&limit%d") + "; return 0", "n == 0 && count > 0"})
+	}
+	for name, n := range map[string][4]int{"Cond": testLaneSources(t, lockers, schedtest.ModelConfig{}), "Pool": testPools(t, factories)} {
+		if n[0] < laneSourceRuns/4 || n[2] < laneSourceRuns/6 || n[3] > 0 {
+			t.Errorf("%s: %d programs fail, symmetry reduces %d of %d, and the scan accepts %d that it should not", name, n[0], n[2], n[1], n[3])
+		}
 	}
 }

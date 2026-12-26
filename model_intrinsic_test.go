@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"context"
+	"go/constant"
 	"go/types"
 	"runtime"
 	"slices"
@@ -10,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"golang.org/x/tools/go/ssa"
 )
 
 // TestIntrinsicMethods checks that a method of package strings does not
@@ -569,6 +572,120 @@ func TestIntrinsicQuiet(t *testing.T) {
 		listed := slices.Contains(copied, name) || slices.Contains(stops, name) || op.registers() || strings.HasPrefix(name, "atomic.")
 		if listed == op.has(quiet) {
 			t.Errorf("%s: mark it quiet if it runs no code of the program and never lets others run, or list it here", name)
+		}
+	}
+}
+
+// handlers returns the SSA value of the handler of each operation in the
+// intrinsics table. The last value stands for an entry without a constant name.
+func handlers(t *testing.T) map[string][]ssa.Value {
+	t.Helper()
+	m, err := Compile(func(s *Scenario) { s.Go("", func(a *Actor) { a.Step("") }) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	fn := m.model.functions[0]
+	buildPackage(fn)
+	table := fn.Pkg.Var("intrinsics")
+	entry := fn.Pkg.Type("intrinsic").Type().(*types.Named)
+	values := map[string][]ssa.Value{}
+	for _, member := range fn.Pkg.Members {
+		init, ok := member.(*ssa.Function)
+		if !ok || init.Signature.Recv() != nil || !slices.ContainsFunc(init.Blocks, func(b *ssa.BasicBlock) bool {
+			return slices.ContainsFunc(b.Instrs, func(ins ssa.Instruction) bool { x, ok := ins.(*ssa.Store); return ok && x.Addr == table })
+		}) {
+			continue
+		}
+		for _, block := range init.Blocks {
+			for _, ins := range block.Instrs {
+				set, ok := ins.(*ssa.MapUpdate)
+				if !ok || !types.Identical(set.Value.Type(), types.NewPointer(entry)) {
+					continue
+				}
+				name := ""
+				if key, ok := set.Key.(*ssa.Const); ok {
+					name = constant.StringVal(key.Value)
+				}
+				values[name] = append(values[name], set.Value)
+				made, ok := set.Value.(*ssa.Alloc)
+				if !ok {
+					continue // a call of register
+				}
+				for _, use := range *made.Referrers() {
+					if field, ok := use.(*ssa.FieldAddr); ok && pointed(field).Name() == "run" {
+						for _, use := range *field.Referrers() {
+							values[name] = append(values[name], use.(*ssa.Store).Val)
+						}
+					}
+				}
+			}
+		}
+	}
+	return values
+}
+
+// TestIntrinsicCode checks that the table names every operation whose handler can
+// reach Executor.invoke, which runs a function of the program.
+func TestIntrinsicCode(t *testing.T) {
+	invokes := func(from ssa.Value) bool {
+		seen := map[ssa.Value]bool{}
+		var walk func(v ssa.Value) bool
+		walk = func(v ssa.Value) bool {
+			if v == nil || seen[v] {
+				return false
+			}
+			seen[v] = true
+			var code []ssa.Instruction
+			switch x := v.(type) {
+			case *ssa.Function:
+				if x.Name() == "invoke" && x.Signature.Recv() != nil {
+					return true
+				}
+				if x.Pkg != nil && x.Pkg.Pkg.Name() != "schedtest" {
+					return false
+				}
+				for _, block := range x.Blocks {
+					code = append(code, block.Instrs...)
+				}
+			case ssa.Instruction:
+				code = []ssa.Instruction{x}
+			}
+			return slices.ContainsFunc(code, func(ins ssa.Instruction) bool {
+				_, call := v.(*ssa.Function)
+				return slices.ContainsFunc(operandsOf(ins), func(op ssa.Value) bool {
+					// The code of a function only matters for what it refers to.
+					_, fn := op.(*ssa.Function)
+					return (fn || !call) && walk(op)
+				})
+			})
+		}
+		return walk(from)
+	}
+	// The scheduler starts the function when the time comes.
+	later := []string{"time.AfterFunc"}
+	found := handlers(t)
+	if len(found) < 100 || len(found[""]) == 0 {
+		t.Fatalf("found %d entries of the table", len(found))
+	}
+	for name, values := range found {
+		runs := slices.ContainsFunc(values, invokes)
+		if name == "" {
+			if runs {
+				t.Error("an entry without a constant name runs code of the program")
+			}
+			continue
+		}
+		op := intrinsics[name]
+		if op.registers() {
+			continue // no actor can call it
+		}
+		if want := runs || slices.Contains(later, name); want != (op.code != noCode) {
+			t.Errorf("%s runs code of the program: %v, but the table has code %d", name, want, op.code)
+		}
+	}
+	for name, op := range intrinsics {
+		if op.code != noCode && found[name] == nil {
+			t.Errorf("no handler found for %s", name)
 		}
 	}
 }

@@ -159,6 +159,8 @@ it. `laneScan.typed` decides that from the type, and yes is the answer for
 whatever it does not know. `laneLoop` has the forms of loops whose result
 does not, and `laneBody.memoryReads` lists what each instruction reads for it.
 `laneScan.suspends` tells where a step can end.
+`programCode` in the table of modeled calls names the code of the program that
+a call runs, such as a Locker, and `laneBody.runsCode` scans it.
 
 A number can name a lane as well as a reference can. The scan records which
 registers hold a choice of a lane, and which registers and captured values

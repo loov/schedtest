@@ -99,6 +99,20 @@ const (
 	gapCount   // of a WaitGroup
 )
 
+// programCode says which code of the program an operation runs, now or later. The
+// lane scan has to follow that code, see laneBody.runsCode. TestIntrinsicCode
+// checks that every operation with such a handler says so.
+type programCode uint8
+
+const (
+	noCode       programCode = iota
+	argumentCode             // the functions among its arguments
+	startedCode              // functions that the program passed to an earlier call
+	methodCode               // methods of the errors among its arguments, see errorModels
+	lockerCode               // methods of the Locker of a Cond
+	factoryCode              // the function in ModelConfig.Pools
+)
+
 // mode is where an operation runs.
 type mode uint8
 
@@ -142,10 +156,11 @@ type intrinsic struct {
 	name string // its key in intrinsics
 	// run executes the operation. The call is nil for a deferred one, whose
 	// operands were evaluated earlier.
-	run handler
-	use intrinsicUse
-	gap gapRule // the start of a contract gets its own, see operands
-	in  [numModes]behavior
+	run  handler
+	use  intrinsicUse
+	gap  gapRule // the start of a contract gets its own, see operands
+	code programCode
+	in   [numModes]behavior
 	// refusal is the failure in a mode where the entry refuses to run. It can
 	// name the mode with %s.
 	refusal string // reported as misuse
@@ -230,8 +245,8 @@ func init() {
 	intrinsics = map[string]*intrinsic{
 		"close": {run: effect(func(v *Executor, a words) { v.closeChannel(a[0]) }), use: deferrable | spawnable | invisible | comparesNone, gap: gapBefore, in: modes(runs, runs, fails, runs, fails)},
 
-		"context.cancel": {run: blocking((*Executor).cancel), use: writesNone | deferrable | spawnable | invisible | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "cancel in %s"},
-		"context.stop":   {run: compute(func(v *Executor, a words) int64 { return v.stopContext(a[0]) }), use: stopsTimer | writesNone | deferrable | spawnable | takesCallee | comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc stop in %s"},
+		"context.cancel": {run: blocking((*Executor).cancel), use: writesNone | deferrable | spawnable | invisible | takesCallee | comparesNone, gap: gapBefore, code: startedCode, in: modes(runs, runs, refuses, runs, refuses), refusal: "cancel in %s"},
+		"context.stop":   {run: compute(func(v *Executor, a words) int64 { return v.stopContext(a[0]) }), use: stopsTimer | writesNone | deferrable | spawnable | takesCallee | comparesNone, gap: gapBefore, code: startedCode, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc stop in %s"},
 
 		"runtime.Gosched": {run: blocking((*Executor).gosched), use: invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
 		"runtime.Goexit":  {run: (*Executor).goexit, use: invisible | comparesNone, gap: noGap, in: modes(runs, refuses, refuses, refuses, refuses), refusal: "runtime.Goexit outside an actor"},
@@ -271,7 +286,7 @@ func init() {
 		"schedtest.Actor.Fatalf": {run: fatal("Fatalf"), use: asserts | invisible | comparesNone, gap: noGap, in: anywhere},
 
 		"sync.Pool.Put": {run: blocking((*Executor).putPool), use: writesFirst | needsPool | needsBacking | invisible | comparesNone, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "pool operation in %s"},
-		"sync.Pool.Get": {run: (*Executor).getPool, use: needsPool | needsBacking | invisible | comparesNone, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "pool operation in %s"},
+		"sync.Pool.Get": {run: (*Executor).getPool, use: needsPool | needsBacking | invisible | comparesNone, gap: noGap, code: factoryCode, in: modes(parks, runs, refuses, runs, refuses), refusal: "pool operation in %s"},
 
 		"schedtest.Scenario.Waiters": {run: compute(func(v *Executor, a words) int64 {
 			if a[1] == 0 {
@@ -287,13 +302,13 @@ func init() {
 				v.publishMaps()
 			}
 			return boolWord(v.image.can(a[1], v.t.held))
-		}), use: writesNone | needsProbes | comparesNone, gap: noGap, in: modes(runs, refuses, runs, refuses, asAround), refusal: "invalid Can probe"},
+		}), use: writesNone | needsProbes | comparesNone, gap: noGap, code: argumentCode, in: modes(runs, refuses, runs, refuses, asAround), refusal: "invalid Can probe"},
 
-		"sync.WaitGroup.Go":     {run: (*Executor).groupGo, use: needsGuard | comparesNone, gap: gapBefore, in: modes(runs, runs, fails, fails, fails)},
+		"sync.WaitGroup.Go":     {run: (*Executor).groupGo, use: needsGuard | comparesNone, gap: gapBefore, code: argumentCode, in: modes(runs, runs, fails, fails, fails)},
 		"sync.WaitGroup.Add":    {run: effect(func(v *Executor, a words) { v.add(a[0], a[1]) }), use: needsGuard | invisible | comparesNone, gap: gapCount, in: modes(runs, runs, fails, runs, fails)},
 		"sync.WaitGroup.Done":   {run: effect(func(v *Executor, a words) { v.add(notNil(a[0]), -1) }), use: spawnable | needsGuard | deferrable | invisible | comparesNone, gap: gapCount, in: modes(runs, runs, fails, runs, fails)},
 		"sync.WaitGroup.Wait":   {run: blocking(func(v *Executor, how behavior, a words) bool { return v.guard(how, a[0], "WaitGroup.Wait", groupWait) }), use: needsGuard | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
-		"sync.Once.Do":          {run: (*Executor).once, use: needsGuard | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, asAround)},
+		"sync.Once.Do":          {run: (*Executor).once, use: needsGuard | invisible | comparesNone, gap: noGap, code: argumentCode, in: modes(parks, runs, parks, parks, asAround)},
 		"sync.RWMutex.RLock":    {run: acquire(directiveRLock, (*Executor).lockRead), use: needsGuard | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, waits)},
 		"sync.RWMutex.Lock":     {run: acquire(directiveLock, (*Executor).lockWrite), use: needsGuard | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, parks, waits)},
 		"sync.RWMutex.RUnlock":  {run: blocking((*Executor).unlockRead), use: needsGuard | deferrable | invisible | comparesNone, gap: gapRUnlock, in: modes(runs, runs, fails, runs, skips)},
@@ -304,7 +319,7 @@ func init() {
 		"sync.Mutex.Lock":       {run: acquire(directiveLock, (*Executor).lock), use: deferrable | invisible | comparesNone, gap: noGap, in: modes(parks, runs, parks, tries, waits)},
 		"sync.Mutex.Unlock":     {run: release((*Executor).unlock), use: spawnable | deferrable | invisible | comparesNone, gap: gapUnlock, in: modes(runs, runs, fails, runs, skips)},
 		"sync.NewCond":          {run: (*Executor).newCond, use: writesNone | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"sync.Cond.Wait":        {run: (*Executor).waitCond, use: invisible | comparesNone, gap: gapBefore, in: modes(parks, parks, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
+		"sync.Cond.Wait":        {run: (*Executor).waitCond, use: invisible | comparesNone, gap: gapBefore, code: lockerCode, in: modes(parks, parks, refuses, blocks, refuses), refusal: "condition operation in read-only check"},
 		"sync.Cond.Broadcast":   {run: blocking(func(v *Executor, _ behavior, a words) bool { return v.notify(runs, a[0], false) }), use: comparesNone, gap: gapBefore, in: modes(runs, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
 		"sync.Cond.Signal":      {run: blocking(func(v *Executor, how behavior, a words) bool { return v.notify(how, a[0], true) }), use: comparesNone, gap: noGap, in: modes(parks, runs, refuses, runs, refuses), refusal: "condition operation in read-only check"},
 
@@ -329,9 +344,9 @@ func init() {
 		"errors.Join": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, _ words) (int64, outcome) {
 			return v.joinErrors(c.Args), finished
 		}, use: writesNone | needsBacking | invisible | quiet | describes, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"errors.Unwrap": {run: (*Executor).unwrapError, use: writesNone | needsBacking | invisible | describes, gap: noGap, in: anywhere},
-		"errors.Is":     {run: (*Executor).isError, use: writesNone | needsBacking | invisible | computesPlain | comparesAny | describes, gap: noGap, in: anywhere},
-		"errors.As":     {run: (*Executor).asError, use: writesSecond | needsBacking | invisible | describes, gap: noGap, in: anywhere},
+		"errors.Unwrap": {run: (*Executor).unwrapError, use: writesNone | needsBacking | invisible | describes, gap: noGap, code: methodCode, in: anywhere},
+		"errors.Is":     {run: (*Executor).isError, use: writesNone | needsBacking | invisible | computesPlain | comparesAny | describes, gap: noGap, code: methodCode, in: anywhere},
+		"errors.As":     {run: (*Executor).asError, use: writesSecond | needsBacking | invisible | describes, gap: noGap, code: methodCode, in: anywhere},
 
 		"libmodel.customOperand": {run: compute(func(v *Executor, a words) int64 { return boolWord(v.customOperand(a[0], byte(a[1]), a[2] != 0)) }), use: writesNone | invisible | quiet, gap: noGap, in: anywhere},
 		"libmodel.errorChildren": {run: compute(func(v *Executor, a words) int64 { return v.errorChildren(a[0]) }), use: writesNone | invisible | quiet, gap: noGap, in: anywhere},
@@ -355,7 +370,7 @@ func init() {
 				return 0, entered
 			}
 			return v.errorf(plan, c.Args[1], c.Args[1]), finished
-		}, use: writesNone | needsBacking | invisible | comparesNone | describes, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
+		}, use: writesNone | needsBacking | invisible | comparesNone | describes, gap: noGap, code: methodCode, in: modes(runs, runs, fails, runs, runs)},
 		"fmt.Sprintf": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			plan := parseFormat(v.text[a[0]], false)
 			if v.formatsOwn("fmt.Sprintf", c, a, plan) {
@@ -363,38 +378,38 @@ func init() {
 			}
 			text := v.sprintf(plan, c.Args[1])
 			return v.str(text), finished
-		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, in: anywhere},
+		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, code: methodCode, in: anywhere},
 		"fmt.Sprint": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			if v.customOperands(c.Args[0], nil) {
 				v.runCopy("fmt.Sprint", a[0])
 				return 0, entered
 			}
 			return v.str(fmt.Sprint(v.formatArgs(c.Args[0])...)), finished
-		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, in: anywhere},
+		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, code: methodCode, in: anywhere},
 		"fmt.Sprintln": {run: func(v *Executor, _ behavior, c *ssa.CallCommon, a words) (int64, outcome) {
 			if v.customOperands(c.Args[0], nil) {
 				v.runCopy("fmt.Sprintln", a[0])
 				return 0, entered
 			}
 			return v.str(fmt.Sprintln(v.formatArgs(c.Args[0])...)), finished
-		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, in: anywhere},
+		}, use: invisible | computesPlain | total | comparesNone | describes, gap: noGap, code: methodCode, in: anywhere},
 
 		"context.Background":      {run: compute(func(*Executor, words) int64 { return backgroundContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 		"context.TODO":            {run: compute(func(*Executor, words) int64 { return todoContext }), use: needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
 		"context.WithValue":       {run: compute(func(v *Executor, a words) int64 { return v.withValue(a[0], a[1], a[2]) }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
 		"context.WithoutCancel":   {run: compute(func(v *Executor, a words) int64 { return v.wrapContext(a[0], 0, 0) }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, runs)},
-		"context.AfterFunc":       {run: compute(func(v *Executor, a words) int64 { return v.afterContext(a[0], a[1]) }), use: writesNone | needsBacking | needsGuard | needsContexts | comparesNone, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc in %s"},
-		"context.Cause":           {run: compute(func(v *Executor, a words) int64 { return v.contextMethod(a[0], "Cause") }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, in: anywhere},
-		"context.WithCancel":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithCancelCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		"context.AfterFunc":       {run: compute(func(v *Executor, a words) int64 { return v.afterContext(a[0], a[1]) }), use: writesNone | needsBacking | needsGuard | needsContexts | comparesNone, gap: noGap, code: argumentCode, in: modes(runs, runs, refuses, runs, refuses), refusal: "context.AfterFunc in %s"},
+		"context.Cause":           {run: compute(func(v *Executor, a words) int64 { return v.contextMethod(a[0], "Cause") }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | quiet | comparesNone, gap: noGap, code: startedCode, in: anywhere},
+		"context.WithCancel":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, code: startedCode, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithCancelCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], noDeadline, 0, 0) }), use: writesNone | needsBacking | needsGuard | needsContexts | invisible | comparesNone, gap: noGap, code: startedCode, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithTimeout": {run: compute(func(v *Executor, a words) int64 {
 			return v.newContext(a[0], ownDeadline, v.addTime(timeAt(v.now), a[1]), 0)
-		}), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		}), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, code: startedCode, in: modes(runs, runs, fails, runs, fails)},
 		"context.WithTimeoutCause": {run: compute(func(v *Executor, a words) int64 {
 			return v.newContext(a[0], ownDeadline, v.addTime(timeAt(v.now), a[1]), a[2])
-		}), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], 0) }), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
-		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], a[2]) }), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
+		}), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, code: startedCode, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithDeadline":      {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], 0) }), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, code: startedCode, in: modes(runs, runs, fails, runs, fails)},
+		"context.WithDeadlineCause": {run: compute(func(v *Executor, a words) int64 { return v.newContext(a[0], ownDeadline, a[1], a[2]) }), use: writesNone | needsBacking | needsGuard | needsContexts | needsClock | comparesNone, gap: noGap, code: startedCode, in: modes(runs, runs, fails, runs, fails)},
 
 		"time.NewTimer":     {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.NewTimer", a[0]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
 		"time.After":        {run: compute(func(v *Executor, a words) int64 { return v.channelTimer("time.After", a[0]) }), use: needsBacking | needsGuard | needsClock | comparesNone, gap: noGap, in: modes(runs, runs, fails, runs, fails)},
@@ -405,7 +420,7 @@ func init() {
 		"time.Sleep":        {run: blocking((*Executor).sleep), use: needsClock | invisible | comparesNone, gap: noGap, in: modes(parks, parks, parks, parks, parks)},
 		"time.AfterFunc": {run: setClock(func(v *Executor, a words) int64 {
 			return v.newTimer(timer{callback: cmp.Or(a[1], nilFunc), due: v.deadline(a[0])})
-		}), use: needsClock | comparesNone, gap: noGap, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
+		}), use: needsClock | comparesNone, gap: noGap, code: argumentCode, in: modes(runs, runs, refuses, runs, refuses), refusal: "timer in %s"},
 		"time.Now":                   {run: readClock(func(v *Executor, now int64, _ words) int64 { return now }), use: quiet | comparesNone, gap: noGap, in: anywhere},
 		"time.Since":                 {run: readClock(func(v *Executor, now int64, a words) int64 { return v.subTime(now, a[0]) }), use: quiet | comparesNone, gap: noGap, in: anywhere},
 		"time.Until":                 {run: readClock(func(v *Executor, now int64, a words) int64 { return v.subTime(a[0], now) }), use: quiet | comparesNone, gap: noGap, in: anywhere},

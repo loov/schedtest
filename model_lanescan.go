@@ -1720,13 +1720,7 @@ func (b *laneBody) anyCall(com *ssa.CallCommon) {
 		return
 	}
 	if !com.IsInvoke() {
-		if t := com.Value.Type().Underlying(); !slices.ContainsFunc(b.unknown, func(old types.Type) bool { return types.Identical(t, old) }) {
-			b.unknown, b.grew = append(b.unknown, t), true
-		}
-		if b.check {
-			b.visits(position(b.fn.Blocks[0].Instrs[0]))
-		}
-		b.unresolved = b.unresolved || b.worker() && !b.check
+		b.anyFunction(com.Value.Type())
 		return
 	}
 	iface := com.Value.Type().Underlying().(*types.Interface)
@@ -1734,6 +1728,47 @@ func (b *laneBody) anyCall(com *ssa.CallCommon) {
 		if fn := d.methods[com.Method.Id()]; fn != nil && len(fn.Blocks) > 0 && intrinsicOf(fn) == nil && types.Implements(d.typ, iface) {
 			b.call(fn, nil, nil, true)
 		}
+	}
+}
+
+// anyFunction records a call of a function of type t that the scan does not know.
+func (b *laneBody) anyFunction(t types.Type) {
+	if b.quiet {
+		return
+	}
+	if t = t.Underlying(); !slices.ContainsFunc(b.unknown, func(old types.Type) bool { return types.Identical(t, old) }) {
+		b.unknown, b.grew = append(b.unknown, t), true
+	}
+	if b.check {
+		b.visits(position(b.fn.Blocks[0].Instrs[0]))
+	}
+	b.unresolved = b.unresolved || b.worker() && !b.check
+}
+
+// runsCode scans the code of the program that a modeled call runs. It refuses a
+// kind of code that it does not know.
+func (b *laneBody) runsCode(ins ssa.Instruction, op *intrinsic, args []ssa.Value) {
+	switch op.code {
+	case noCode:
+	case startedCode:
+		// The scan saw the call that got the function, or setup made it.
+	case argumentCode:
+		// The caller lets a known function escape, which scans it.
+		for _, x := range args {
+			if _, ok := x.Type().Underlying().(*types.Signature); ok && b.value(x).fn == nil && !b.value(x).null {
+				b.anyFunction(x.Type())
+			}
+		}
+	case methodCode:
+		b.errorMethods()
+	case lockerCode:
+		b.lockerMethods(b.value(args[0]))
+	case factoryCode:
+		if fn := b.pools[args[0].(*ssa.Global)]; fn != nil {
+			b.call(fn, nil, nil, true) // the result goes where the scan does not follow it
+		}
+	default:
+		b.refuse(ins, "the check does not follow the code that "+op.name+" runs")
 	}
 }
 
@@ -1858,17 +1893,7 @@ func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value)
 		return b.clean
 	}
 	b.writesArguments(ins, op, args)
-	if b.errorModels[op.name] != nil {
-		b.errorMethods()
-	}
-	if op.is("sync.Cond.Wait") {
-		b.lockerMethods(b.value(args[0]))
-	}
-	if op.is("sync.Pool.Get") {
-		if fn := b.pools[args[0].(*ssa.Global)]; fn != nil {
-			b.call(fn, nil, nil, true) // the result goes where the scan does not follow it
-		}
-	}
+	b.runsCode(ins, op, args)
 	for i, x := range args {
 		b.readsBehind(ins, x)
 		// A lock or an atomic keeps to its own words.
