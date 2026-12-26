@@ -109,6 +109,9 @@ func (r laneSource) visit(skip string) string {
 		"x := pair{slots[i], n}; n = x.a + x.b", "x := pair{slots[i], n}; n = x.a + 2*x.b", "all = append(all, slots[i]); n = all[0]", "each[i] = slots[i]; n = each[0]",
 		"table[i] = slots[i]; n += table[i]", "if slots[i] > 0 { n = 1 }", "if n == 0 { n = slots[i] }", "if n == 0 && slots[i] > 0 { n = i+1 }", "for j := range i { n += slots[j] }",
 		"if slots[i] > 0 { n++ }", "n = 2*n + slots[i]", "n = slots[i]",
+		"if slots[i] > 0 { each[0] = 1 }; if slices.Contains(each[:], 1) { n++ }", "if slots[i] > 0 { text[0] = 'x' }; if string(text) == \"x\" { n++ }",
+		"if string(text) == \"x\" { n++ }; if slots[i] > 0 { text[0] = 'x' }", "if slots[i] > 0 { text[0] = 'x' }; if slices.Contains(weights, slots[i]) { n++ }",
+		"if slices.Contains(table, 1) { n += slots[i] }; table[i] = 1", "if slices.Contains(slots, 1) { n += slots[i] }",
 		"if slots[i] > 0 { n = i }", "if (slots[i] > 0) != (i == 1) { n++ }", "if slots[i] > 0 && i == 0 { n++ }", "n += slots[i] * i")
 	var loop string
 	switch r.IntN(6) {
@@ -124,7 +127,7 @@ func (r laneSource) visit(skip string) string {
 		loop = "for i := range slots { SKIP STEP }"
 	}
 	loop = strings.NewReplacer("SKIP", skip, "STEP", step).Replace(loop)
-	return "func() int { n := 0; var c acc; var b strings.Builder; var all []int; var each [3]int; " + loop + "; _, _, _, _ = c, b, all, each; return n }()"
+	return "func() int { n := 0; var c acc; var b strings.Builder; var all []int; var each [3]int; text := make([]byte, 1); " + loop + "; _, _, _, _, _ = c, b, all, each, text; return n }()"
 }
 
 // worker returns a condition that a worker checks in one step.

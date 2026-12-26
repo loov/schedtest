@@ -531,6 +531,9 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 	// steady tells that an iteration runs it, with these operands, because of
 	// its lane alone.
 	steady := !varies && !l.decided(ins.Block(), nil)
+	if !l.settled(ins) {
+		return false
+	}
 	switch x := ins.(type) {
 	case *ssa.Store:
 		return steady || !l.failing[ins] && (l.local(x.Addr) != nil || slices.Contains(l.stores, x))
@@ -547,16 +550,8 @@ func (l *laneLoop) allows(ins ssa.Instruction, early bool) bool {
 		if x.Op != token.MUL || l.local(x.X) != nil || l.memory(x.X) || l.inLoop(x.X) {
 			return true
 		}
-		if l.lane(x.X) {
-			return !l.lanes // the loop may have changed that lane
-		}
 		f := l.value(x.X)
-		if f.object == nil && f.vals == nil {
-			return steady && !l.lanes && !early
-		}
-		// The loop may have changed another lane that x reads.
-		n := width(x.Type())
-		return !l.lanes || l.fixedWords(f.vals, n) && !l.changes(f.vals, n) || f.object != nil && !f.object.escaped || f.object == nil && !slices.ContainsFunc(f.vals, func(at int64) bool { return l.names(at, n) != 0 })
+		return l.lane(x.X) || f.object != nil || f.vals != nil || steady && !early
 	case *ssa.Call:
 		if _, ok := x.Call.Value.(*ssa.Builtin); ok {
 			return !l.acting[ins]
@@ -601,7 +596,8 @@ func (l *laneLoop) spread() {
 		}
 		for at := range l.body {
 			for _, ins := range at.Instrs {
-				varies := slices.ContainsFunc(operandsOf(ins), func(v ssa.Value) bool { return l.varies[v] })
+				reads, _ := l.memoryReads(ins)
+				varies := slices.ContainsFunc(operandsOf(ins), func(v ssa.Value) bool { return l.varies[v] }) || slices.ContainsFunc(reads, l.memory)
 				switch x := ins.(type) {
 				case *ssa.Store:
 					if v := l.local(x.Addr); v != nil && (varies || l.decided(at, nil)) {
@@ -613,8 +609,6 @@ func (l *laneLoop) spread() {
 					for i, p := range at.Preds {
 						varies = varies || !l.code(l.fn).dies[p] && (l.varies[x.Edges[i]] || l.decided(p, at))
 					}
-				case *ssa.UnOp:
-					varies = varies || x.Op == token.MUL && l.memory(x.X)
 				case *ssa.IndexAddr:
 					// The number of an iteration selects its lane, and only in a
 					// table of the lanes.
@@ -686,28 +680,26 @@ func (l *laneLoop) foldsMemory(store *ssa.Store) bool {
 	var loads []ssa.Value
 	for at := range l.body {
 		for _, ins := range at.Instrs {
-			var addr ssa.Value
-			load, ok := ins.(*ssa.UnOp)
-			if ok && load.Op == token.MUL {
-				addr = load.X
-			} else if x, ok := ins.(*ssa.Store); ok && x != store {
-				addr = x.Addr
-			}
-			switch {
-			case addr == nil || l.local(addr) != nil || l.inLoop(addr):
-			case !l.sameVariable(addr, store.Addr):
-				f := l.value(addr)
-				if f.object == ptr.object && (ptr.object != nil || f.vals == nil || slices.ContainsFunc(f.vals, func(at int64) bool {
-					return slices.ContainsFunc(ptr.vals, func(to int64) bool {
-						return to < at+width(addr.Type().Underlying().(*types.Pointer).Elem()) && at < to+n
-					})
-				})) {
-					return false
-				}
-			case !ok:
+			uses, ok := l.memoryReads(ins)
+			if !ok {
 				return false
-			default:
-				loads = append(loads, load)
+			}
+			if x, ok := ins.(*ssa.Store); ok && x != store {
+				uses = []ssa.Value{x.Addr}
+			}
+			load, _ := ins.(*ssa.UnOp)
+			for _, x := range uses {
+				switch {
+				case l.local(x) != nil || l.inLoop(x):
+				case !l.sameVariable(x, store.Addr):
+					if l.overlaps(x, store.Addr) {
+						return false
+					}
+				case load == nil:
+					return false
+				default:
+					loads = append(loads, load)
+				}
 			}
 		}
 	}

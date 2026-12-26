@@ -173,8 +173,9 @@ counters, as in `if i != j && slots[i] && slots[j]`, to look at every pair.
 In any other loop over the slots no states merge. This includes loops that
 use another table by position, such as `sum += weights[i] * slots[i]` or
 `slots[i].row[i]`,
-change a variable through a closure or a method, keep the position of a
-match, or range over a function. The same goes for a table whose entries
+change a variable through a closure or a method, read a variable that they
+change with a call or a conversion, such as `slices.Contains(seen, x)` or
+`string(buf)`, keep the position of a match, or range over a function. The same goes for a table whose entries
 lead to the slots but hold different data for each. Code that recovers from
 a panic sees how far a loop got, so no states merge either if a program that
 reads slots by position calls `recover`, or if setup gave every worker
