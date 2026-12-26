@@ -514,6 +514,8 @@ func TestDirectiveNames(t *testing.T) {
 	checkLoad(t, []struct{ code, want string }{
 		{slashes + "schedtest:require v > 0\nfunc f(v int) {}\n", "unknown directive //schedtest:require,"},
 		{slashes + " schedtest:requires v > 0\nfunc f(v int) {}\n", "write //schedtest:requires without a space"},
+		{slashes + "/schedtest:requires false\nfunc f(v int) {}\n", "write //schedtest:requires with two slashes"},
+		{"func f(v int) {\n\t" + slashes + "/schedtest:assert v > 100\n}\n", "write //schedtest:assert with two slashes"},
 		{slashes + "schedtest:requires\tw > 0\nfunc f(v int) {}\n", "undefined: w"},
 		{slashes + "schedtest:requires\nfunc f(v int) {}\n", "requires: expected operand"},
 		{slashes + "schedtest:lockorder\tboundedQueue.mu\n", "write A.f < B.g or A.f by key"},

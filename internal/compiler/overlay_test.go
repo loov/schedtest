@@ -746,6 +746,7 @@ func TestDirectiveErrors(t *testing.T) {
 		{"box_test.go", "//schedtest:actor\n\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", ":6:1: //schedtest:actor must be in the doc comment"},
 		{"box_test.go", "//schedtest:actr\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "unknown directive //schedtest:actr"},
 		{"box_test.go", "// schedtest:actor\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "without a space"},
+		{"box_test.go", "///schedtest:actor\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "write //schedtest:actor with two slashes"},
 		{"box_test.go", "//schedtest:actor Lost\nfunc Lost(a *schedtest.Actor, w *num){ a.Step(\"x\"); w.N++ }", "//schedtest:actor takes no arguments"},
 		{"box_test.go", "//schedtest:state\n\ntype other struct{ N int }", "//schedtest:state must be in the doc comment"},
 		{"box_test.go", "//schedtest:queued\n\n//schedtest:scenario\nfunc Lost(s *schedtest.Scenario){ ch := make(chan int, 1); s.Go(\"a\", func(a *schedtest.Actor){ ch <- 1 }) }", "//schedtest:queued must be next to //schedtest:scenario"},
