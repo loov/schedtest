@@ -333,9 +333,9 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 	for *i < len(format) && strings.IndexByte("+-# 0", format[*i]) >= 0 {
 		*i++
 	}
-	position := func() {
+	position := func() bool {
 		if !take('[') {
-			return
+			return false
 		}
 		if index == nil {
 			panic(limitation("explicit fmt operand indexes are unsupported"))
@@ -345,19 +345,36 @@ func formatFields(format string, i *int, index func(int64), star func() int64) (
 			panic(limitation("invalid fmt operand index"))
 		}
 		index(n)
+		return true
 	}
-	field := func() int64 {
-		position()
-		if take('*') {
-			return star()
+	indexed := position()
+	if take('*') {
+		width = star()
+		indexed = false
+	} else {
+		// In %[1]2s and %[1].2s fmt prints BADINDEX without taking
+		// the operand. Never charge the following width to another slot.
+		start := *i
+		width = formatNumber(format, i)
+		if indexed && *i != start {
+			panic(limitation("invalid fmt operand index before width"))
 		}
-		return formatNumber(format, i)
 	}
-	width = field()
 	if *i+1 < len(format) && take('.') {
-		precision = field()
+		if indexed {
+			panic(limitation("invalid fmt operand index before precision"))
+		}
+		indexed = position()
+		if take('*') {
+			precision = star()
+			indexed = false
+		} else {
+			precision = formatNumber(format, i)
+		}
 	}
-	position()
+	if !indexed {
+		position()
+	}
 	return width, precision
 }
 

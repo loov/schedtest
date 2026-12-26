@@ -64,3 +64,19 @@ func TestFormatOperands(t *testing.T) {
 		}
 	}
 }
+
+// fmt emits BADINDEX and leaves the value for the next verb. Consuming
+// it during preflight would hide the padding of the following field.
+func TestFormatInvalidIndex(t *testing.T) {
+	for _, format := range []string{"%[1]1s%1000000s", "%[1].1s%1000000s", "%[1]0s%1000000s"} {
+		t.Run(format, func(t *testing.T) {
+			defer func() {
+				if _, ok := recover().(limitation); !ok {
+					t.Fatal("accepted invalid index before padding")
+				}
+			}()
+			checkFormat(strings.Repeat(format, 68), []any{"x"})
+		})
+	}
+	checkFormat("%[1]s %2[1]s %.[2]*[1]s %[2]*.[2]*[1]s", []any{"x", 2})
+}
