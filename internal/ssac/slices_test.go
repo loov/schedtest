@@ -18,3 +18,19 @@ func TestSliceWord(t *testing.T) {
 		}
 	}
 }
+
+func TestGrowthBound(t *testing.T) {
+	for capacity := 0; capacity <= 32; capacity++ {
+		for length := 0; length <= 64; length++ {
+			largest := 0
+			for c := 0; c <= capacity; c++ {
+				for n := c + 1; n <= length; n++ {
+					largest = max(largest, n, 2*c)
+				}
+			}
+			if got := growthBound(capacity, length); got != largest {
+				t.Fatalf("capacity %d length %d: reserved %d, want %d", capacity, length, got, largest)
+			}
+		}
+	}
+}

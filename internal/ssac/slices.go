@@ -25,8 +25,9 @@ func (b backing) name() string { return "data" + strconv.Itoa(b.id) }
 // A slice can retain its original storage or move into any subsequent
 // append site. Only the selected backing belongs in a snapshot.
 type origins struct {
-	slots []int
-	bound int
+	slots  []int
+	bound  int // upper bound on capacity
+	length int // upper bound on the number of initialized elements
 }
 
 type layout struct {
@@ -68,7 +69,7 @@ func (e *emitter) layout(b *body) *layout {
 	}
 	for v, id := range b.captures {
 		if a, ok := e.types[id].(*types.Array); ok {
-			l.refs[v] = origins{[]int{id}, int(a.Len())}
+			l.refs[v] = origins{[]int{id}, int(a.Len()), int(a.Len())}
 		}
 	}
 	// Cap the experiment's frame size. Larger or unbounded allocations
@@ -81,7 +82,7 @@ func (e *emitter) layout(b *body) *layout {
 		slot := backing{l.shared + len(l.private), int(n), elem}
 		l.alloc[v] = slot
 		l.private = append(l.private, slot)
-		l.refs[v] = origins{[]int{slot.id}, slot.size}
+		l.refs[v] = origins{[]int{slot.id}, slot.size, slot.size}
 		return slot
 	}
 	for _, ins := range b.fn.Blocks[0].Instrs {
@@ -123,8 +124,15 @@ func (e *emitter) layout(b *body) *layout {
 			if n, ok := staticIndex(x.Max); ok {
 				r.bound = min(n, r.bound)
 			}
+			if x.High != nil {
+				r.length = r.bound
+				if n, ok := staticIndex(x.High); ok {
+					r.length = min(n, r.bound)
+				}
+			}
 			if low, ok := staticIndex(x.Low); ok {
 				r.bound = max(r.bound-low, 0)
+				r.length = max(r.length-low, 0)
 			}
 			l.refs[x] = r
 		case *ssa.IndexAddr:
@@ -141,9 +149,10 @@ func (e *emitter) layout(b *body) *layout {
 					if dst.bound > maxElements || src.bound > maxElements {
 						fail(b.fn, x, "unbounded append")
 					}
-					n := max(2*dst.bound, dst.bound+src.bound)
+					length := dst.length + src.length
+					n := growthBound(dst.bound, length)
 					slot := reserve(x, int64(n), x.Type().Underlying().(*types.Slice).Elem())
-					l.refs[x] = origins{append(dst.slots[:len(dst.slots):len(dst.slots)], slot.id), n}
+					l.refs[x] = origins{slots: append(dst.slots[:len(dst.slots):len(dst.slots)], slot.id), bound: max(dst.bound, n), length: length}
 				}
 			case "len", "cap":
 				if _, ok := args[0].Type().Underlying().(*types.Slice); !ok {
@@ -157,6 +166,14 @@ func (e *emitter) layout(b *body) *layout {
 		}
 	}
 	return l
+}
+
+// growthBound sizes only the fresh backing. On that path the old
+// capacity must be strictly smaller than the resulting length. On
+// reuse the result keeps its original capacity, even for an empty
+// append, so callers must retain that bound for future reslicing.
+func growthBound(capacity, length int) int {
+	return max(length, 2*min(capacity, length-1))
 }
 
 func staticIndex(v ssa.Value) (int, bool) {
