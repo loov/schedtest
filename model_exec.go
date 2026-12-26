@@ -763,16 +763,8 @@ frames:
 					v.pop(x)
 					continue frames
 				case arrayAddress:
-					base := f.operand(op.x)
-					if base == 0 {
-						panic(nilDereference)
-					}
 					shape := f.arrays[op.aux]
-					j := f.operand(op.y)
-					if j < 0 || j >= shape.n {
-						panic(v.indexError(j, shape.n))
-					}
-					f.regs[op.dst] = base + j*shape.size
+					f.regs[op.dst] = v.ArrayIndex(f.operand(op.x), f.operand(op.y), shape.n, shape.size)
 				case narrowInteger:
 					f.regs[op.dst] = narrowKind(v.Integer(token.Token(op.aux&0xff), f.operand(op.x), f.operand(op.y)), types.BasicKind(op.aux>>8))
 				case jump:

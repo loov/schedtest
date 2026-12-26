@@ -275,12 +275,15 @@ func writeRegion(b *bytes.Buffer, prefix string, f *function) {
 		case storeWord:
 			// The store can copy the cached page, so drop it.
 			fmt.Fprintf(b, "*pc=%d\ne.Store(%s,%s)\npi=^uint64(0)\n", pc, operand(op.x), operand(op.y))
+		case arrayAddress:
+			shape := f.arrays[op.aux]
+			fmt.Fprintf(b, "*pc=%d\n%s=e.ArrayIndex(%s,%s,%d,%d)\n", pc, operand(op.dst), operand(op.x), operand(op.y), shape.n, shape.size)
 		case sliceAddress:
 			id, j, dst := operand(op.x), operand(op.y), operand(op.dst)
 			fmt.Fprintf(b, "{sb,sn:=e.Slice(%s)\nif uint64(%s)>=uint64(sn){*pc=%d\ne.Index(%s,%s,%d)}\n%s=sb+%s*%d}\n", id, j, pc, id, j, op.aux, dst, j, op.aux)
 		}
 		switch op.kind {
-		case address, fieldLoad, loadWord, storeWord, sliceAddress:
+		case address, fieldLoad, loadWord, storeWord, sliceAddress, arrayAddress:
 		default:
 			writeStatement(b, op)
 		}

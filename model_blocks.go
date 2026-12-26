@@ -17,6 +17,18 @@ func (e *Executor) Index(id, j, width int64) int64 {
 	return e.values[id][0] + j*width
 }
 
+// ArrayIndex returns the word address of element j in a pointer to an
+// array. Check the pointer before the index, including for empty arrays.
+func (e *Executor) ArrayIndex(base, j, n, width int64) int64 {
+	if base == 0 {
+		panic(nilDereference)
+	}
+	if j < 0 || j >= n {
+		panic(e.indexError(j, n))
+	}
+	return base + j*width
+}
+
 // Slice returns the base address and length of a packed slice, which
 // generated code bounds-checks itself before it calls Index to panic.
 func (e *Executor) Slice(id int64) (base, n int64) {
@@ -120,7 +132,7 @@ func RegisterRegion(key string, fn func(e *Executor, pc *int, r, k []int64, budg
 // inRegion reports whether generated region code can run op.
 func inRegion(op instruction) bool {
 	if op.kind != narrowInteger {
-		return op.kind >= address && op.kind < nativeBlock || op.kind == jump || op.kind == branchOp
+		return op.kind >= address && op.kind < nativeBlock || op.kind == jump || op.kind == branchOp || op.kind == arrayAddress
 	}
 	// These operations have the same low bits at every width. Division,
 	// shifts and ordered comparisons need separate signedness rules.
@@ -138,7 +150,7 @@ func inRegion(op instruction) bool {
 // moves. It reports false when f has no branch to compile, which leaves
 // it to straight-line blocks.
 func (f *function) regionKey() (string, bool) {
-	key := []byte("R3")
+	key := binary.LittleEndian.AppendUint64([]byte("R4"), uint64(len(f.fast)))
 	branches, ops := 0, 0
 	for _, op := range f.fast {
 		if !inRegion(op) {
@@ -152,6 +164,11 @@ func (f *function) regionKey() (string, bool) {
 		key = append(key, byte(op.kind))
 		for _, arg := range [...]int32{op.dst, op.x, op.y, int32(op.aux)} {
 			key = binary.LittleEndian.AppendUint32(key, uint32(arg))
+		}
+		if op.kind == arrayAddress {
+			shape := f.arrays[op.aux]
+			key = binary.LittleEndian.AppendUint64(key, uint64(shape.n))
+			key = binary.LittleEndian.AppendUint64(key, uint64(shape.size))
 		}
 	}
 	for _, edge := range f.edges {

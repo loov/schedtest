@@ -503,6 +503,16 @@ func wrapping[T ~int8|~uint8|~int32|~uint32|~int](x T, n int) T {
  }
  return x
 }
+func small(p *[2]int, i int) (x int){
+ defer func(){if recover()!=nil{x=-1}}()
+ if i<0 { i-- }
+ return p[i]
+}
+func large(p *[3]int, i int) (x int){
+ defer func(){if recover()!=nil{x=-1}}()
+ if i<0 { i-- }
+ return p[i]
+}
 func field(bs []*box) (n int) {
  defer func() { if recover() != nil { n += 100 } }()
  for _, b := range bs {
@@ -519,6 +529,9 @@ func scenario(s *schedtest.Scenario){
   if wrapping(int8(85),1)!=-1 || wrapping(uint8(85),1)!=255 ||
    wrapping(int32(1431655765),1)!=-1 || wrapping(uint32(1431655765),1)!=4294967295 ||
    wrapping(int(1),2)!=13 {panic("wrong width")}
+  p,q:=&[2]int{1,2},&[3]int{1,2,3}
+  if small(p,1)!=2 || small(p,2)!=-1 || large(q,2)!=3 ||
+   large(q,-1)!=-1 || large(nil,0)!=-1 {panic("array bounds")}
   got[0] = fib(xs, 9)
   a.Step("pause")
   got[1], got[2] = past(xs), field(bs)

@@ -236,3 +236,29 @@ func TestNarrowRegion(t *testing.T) {
 		t.Fatal("unexpected signedness-dependent operation")
 	}
 }
+
+// Both functions refer to array zero. The length and stride live in a
+// per-function table, so the register operands alone do not identify
+// interchangeable machine code.
+func TestArrayRegion(t *testing.T) {
+	f := &function{fast: []instruction{{kind: arrayAddress}, {kind: jump}, {kind: loadWord}, {kind: jump}}, arrays: []arrayShape{{n: 3, size: 1}}}
+	key, ok := f.regionKey()
+	if !ok {
+		t.Fatal("missing array code")
+	}
+	for _, shape := range []arrayShape{{n: 2, size: 1}, {n: 3, size: 2}, {n: 3, size: 1<<33 + 1}, {n: 1<<33 + 3, size: 1}} {
+		f.arrays[0] = shape
+		if k, ok := f.regionKey(); !ok || k == key {
+			t.Fatal("array key collision", shape)
+		}
+	}
+	defer haveBlocks.Store(haveBlocks.Load())
+	old := "R3" + key[2:]
+	RegisterRegion(old, func(*Executor, *int, []int64, []int64, int) int { panic("stale registration") })
+	defer compiledRegions.Delete(old)
+	f.arrays[0] = arrayShape{n: 3, size: 1}
+	new(program).bindBlocks(f)
+	if f.region != nil {
+		t.Fatal("bound stale code")
+	}
+}
