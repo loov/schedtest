@@ -841,6 +841,20 @@ func TestSourceErrors(t *testing.T) {
 	}
 }
 
+func TestGenericReceiverNames(t *testing.T) {
+	_, err := compile("state.go", []byte(`package demo
+//schedtest:state
+type State struct{ N int }
+type Box[T any] struct{}
+type Pair[K, V any] struct{}
+func (*(Box[T])) encodeState() {}
+func (Pair[K, V]) encodeState() {}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestGeneratedCollisions checks that a generated name used twice is
 // reported at the declarations that claim it.
 func TestGeneratedCollisions(t *testing.T) {

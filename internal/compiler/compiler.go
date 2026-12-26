@@ -535,11 +535,17 @@ func declared(f *ast.File) map[string]token.Pos {
 		case *ast.FuncDecl:
 			name := d.Name.Name
 			if d.Recv != nil && len(d.Recv.List) == 1 {
-				typ := d.Recv.List[0].Type
+				typ := ast.Unparen(d.Recv.List[0].Type)
 				if star, ok := typ.(*ast.StarExpr); ok {
-					typ = star.X
+					typ = ast.Unparen(star.X)
 				}
-				if id, ok := typ.(*ast.Ident); ok {
+				switch recv := typ.(type) {
+				case *ast.IndexExpr:
+					typ = recv.X
+				case *ast.IndexListExpr:
+					typ = recv.X
+				}
+				if id, ok := ast.Unparen(typ).(*ast.Ident); ok {
 					name = id.Name + "." + name
 				}
 			}
