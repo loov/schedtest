@@ -438,3 +438,55 @@ func TestCallbackExitReplay(t *testing.T) {
 		t.Errorf("exported %s", opts)
 	}
 }
+
+// An error method can return normally inside sound, then exit when
+// the search inspects the failure or its replay.
+type exitOnUnwrap struct{ calls atomic.Int32 }
+
+func (*exitOnUnwrap) Error() string { return "failed check" }
+func (e *exitOnUnwrap) Unwrap() error {
+	if e.calls.Add(1) > 1 {
+		runtime.Goexit()
+	}
+	return nil
+}
+
+type exitOnForeignAs struct{}
+
+func (exitOnForeignAs) Error() string { return "failed check" }
+func (exitOnForeignAs) As(target any) bool {
+	if _, ok := target.(*exitOnForeignAs); !ok {
+		runtime.Goexit()
+	}
+	return false
+}
+
+func TestCallbackExitDuringClassification(t *testing.T) {
+	for _, o := range []Options{{Workers: 2}, {Workers: 2, MaxRuns: 1}} {
+		for _, cause := range []error{new(exitOnUnwrap), exitOnForeignAs{}} {
+			m := chainMachine()
+			m.Check = func(s int) error {
+				if s == 5 {
+					return cause
+				}
+				return nil
+			}
+			if o.MaxRuns == 0 {
+				m.Eventually = func(int) bool { return true }
+			}
+			m.Site = func(int, int) string { return "step" }
+			stats, err, returned := exploreApart(t, m, o)
+			if !returned || err == nil || stats.Complete {
+				t.Errorf("%T, MaxRuns=%d: returned=%t, complete=%t, err=%T", cause, o.MaxRuns, returned, stats.Complete, err)
+				continue
+			}
+			if _, ok := cause.(*exitOnUnwrap); ok {
+				if f, ok := err.(*Failure); !ok || f.Cause == cause || f.Reproducer() != nil {
+					t.Errorf("unsafe failure after Unwrap exited: %T", err)
+				}
+			} else if f, ok := err.(*Failure); !ok || f.Cause != cause || !strings.Contains(f.Details, "exited its goroutine") {
+				t.Errorf("lost failure or replay exit: %T", err)
+			}
+		}
+	}
+}

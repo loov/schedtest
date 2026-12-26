@@ -489,7 +489,34 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		opts.Reduction, opts.Auto = ReductionNone, false
 		return original.Explore(opts)
 	}
-	if wrong, ok := find[*asymmetry](err); ok {
+	// Even after sound, inspecting an error can call a user method
+	// that exits its goroutine. Keep classification with the callbacks.
+	var wrong *asymmetry
+	var plan, exited, limited bool
+	if err != nil {
+		if exit := original.isolated(func() {
+			if opts.Symmetry {
+				wrong, _ = find[*asymmetry](err)
+			}
+			if wrong != nil {
+				return
+			}
+			plan = planIssue(err)
+			if plan {
+				return
+			}
+			if p, ok := find[*panicFailure](err); ok {
+				if x.callback != noCallback {
+					p.callback = x.callback
+				}
+				exited = p.exited
+			}
+			limited = has[pathLimit](err)
+		}); exit != nil {
+			err, exited = exit, true
+		}
+	}
+	if wrong != nil {
 		why := wrong.what
 		if wrong.cut {
 			// No limit is left for another search.
@@ -527,21 +554,14 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		x.stats.BoundComplete = false
 		return x.stats, ErrStorageLimit
 	}
-	if planIssue(err) {
+	if plan {
 		return x.stats, err
 	}
 	if err != nil {
-		if x.callback != noCallback {
-			if p, ok := find[*panicFailure](err); ok {
-				p.callback = x.callback
-			}
-		}
 		// A merge can reach Trace before the search polls every actor
 		// and the clock. Give a failure on the path precedence over Trace.
 		trace := x.callback == traceCallback
 		// Calling an exiting callback again would end the caller's goroutine.
-		p, ok := find[*panicFailure](err)
-		exited := ok && p.exited
 		if exited {
 			x.stats.Complete, x.stats.BoundComplete = false, false
 		}
@@ -554,15 +574,15 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			// search does not ask the actors after the first ready one.
 			// The path shows none of this, so report what its replay
 			// finds first.
-			_, limited := find[pathLimit](err)
 			if !exited && (trace || limited || opts.Workers > 1 && m.Eventually != nil || len(m.Responses) > 0 || len(m.goals) > 0) {
 				r := original.newReplay(opts)
-				var first error
-				exit = original.isolated(func() { first = r.run(x.path) })
-				// A path of a wrong Mutation may not replay at all.
-				if modelFailure(first) || has[*panicFailure](first) || has[pathLimit](first) {
-					err, x.path = first, r.path
-				}
+				exit = original.isolated(func() {
+					first := r.run(x.path)
+					// A path of a wrong Mutation may not replay at all.
+					if modelFailure(first) || has[*panicFailure](first) || has[pathLimit](first) {
+						err, x.path = first, r.path
+					}
+				})
 			}
 			if !trace && !x.counted {
 				exit = cmp.Or(exit, original.isolated(func() { x.finishLast() })) // err came first
