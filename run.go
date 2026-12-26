@@ -83,7 +83,6 @@ type Actor struct {
 	published  atomic.Uint32
 	inbox      offer
 	stopped    bool // actor has already seen its gate close
-	cancelled  bool // the runner ended the goroutine
 	stepped    bool // actor has parked since its entry; Track is too late
 
 	// An actor publishes its offer before blocking on the gate.
@@ -188,12 +187,10 @@ func (a *Actor) park(o offer) int {
 	return v
 }
 
-// exit ends the goroutine of an actor whose path has ended. Most actors of a
-// pruned path end here, and walking their stacks in endedTest would slow down
-// short searches by a third. An exit through package testing whose defers were
-// still parked also shows on the paths where they finish.
+// exit ends an actor whose path has ended. Its parked operation can
+// itself be a deferred call unwinding an earlier Goexit from testing.
+// Let the outer defer inspect both calls in that case.
 func (a *Actor) exit() {
-	a.cancelled = true
 	runtime.Goexit()
 }
 
@@ -215,7 +212,7 @@ func (r *Run) start() {
 			defer func() {
 				if v := recover(); v != nil {
 					a.recordPanic(v)
-				} else if !returned && !a.cancelled && endedTest() {
+				} else if !returned && endedTest() {
 					a.recordPanic(misuse("schedtest: the actor ended its goroutine with FailNow, Fatal, SkipNow or Skip of package testing, which only the test goroutine may call; use Actor.Fatal to fail the path"))
 				}
 			}()

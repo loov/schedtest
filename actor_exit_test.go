@@ -104,3 +104,30 @@ func TestActorGoexit(t *testing.T) {
 		}
 	}
 }
+
+// A replay can stop while testing is unwinding through a parked defer.
+// Cancelling that defer must not erase the reason the actor was exiting.
+func TestActorTestExitPrefix(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		exit func(*testing.T)
+		want bool
+	}{
+		{"fail", (*testing.T).FailNow, true},
+		{"skip", (*testing.T).SkipNow, true},
+		{"goexit", func(*testing.T) { runtime.Goexit() }, false},
+		{"return", func(*testing.T) {}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := Explore(t, func(s *Scenario) {
+				s.Go("exit", func(a *Actor) {
+					defer a.Step("cleanup")
+					tt.exit(new(testing.T))
+				})
+			}, Options{Schedule: "0"})
+			if tt.want && (err == nil || !strings.Contains(err.Error(), "use Actor.Fatal")) || !tt.want && err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
