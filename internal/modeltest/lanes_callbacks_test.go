@@ -9,7 +9,7 @@ import (
 )
 
 // The programs in this file run code of their own only because a call of the
-// library does, such as the Locker of a Cond.
+// library does, such as the Locker of a Cond and the factory of a Pool.
 
 // lockerProgram gives the reader a Cond whose Locker runs the code UNLOCK and
 // LOCK. One of the setup lines or the reader itself puts them together.
@@ -144,5 +144,76 @@ func TestLaneFairLockers(t *testing.T) {
 	}
 	if n := testLaneSources(t, programs, schedtest.ModelConfig{}); n[2] != len(programs) {
 		t.Errorf("symmetry reduces %d of %d programs", n[2], len(programs))
+	}
+}
+
+// poolProgram gets a value from a Pool with the factory make%d.
+const poolProgram = `
+var pool%[1]d sync.Pool
+var slots%[1]d = make([]int, 3)
+var limit%[1]d, made%[1]d = 3, 0
+
+func make%[1]d() any { %[2]s }
+
+func s%[1]d(s *schedtest.Scenario) {
+	slots, count := slots%[1]d, 0
+	for id := range worker(3) {
+		s.Go("worker", func(a *schedtest.Actor) { slots[id] = 1; count++ })
+	}
+	s.Go("reader", func(a *schedtest.Actor) {
+		x := pool%[1]d.Get()
+		a.Step("got")
+		n := 0
+		for i := 0; i < limit%[1]d; i++ {
+			n += slots[i]
+		}
+		if %[3]s {
+			panic("asymmetric")
+		}
+	    _ = x
+	})
+	schedtest.Lanes(s, 0, slots)
+}
+`
+
+func testPools(t *testing.T, factories [][2]string) (n [4]int) {
+	cfg := schedtest.ModelConfig{FreshGlobals: true, Pools: map[string]string{}}
+	var programs []string
+	for i, f := range factories {
+		programs = append(programs, fmt.Sprintf(poolProgram, i, strings.ReplaceAll(f[0], "%d", fmt.Sprint(i)), f[1]))
+		cfg.Pools[fmt.Sprintf("probe.pool%d", i)] = fmt.Sprintf("make%d", i)
+	}
+	return testLaneSources(t, programs, cfg)
+}
+
+// TestLanePools runs a factory that tells the lanes apart in Pool.Get alone.
+func TestLanePools(t *testing.T) {
+	factories := [][2]string{
+		{"if slots%d[2] == 1 && slots%d[0]+slots%d[1] == 0 { panic(\"asymmetric\") }; return 0", "false"},
+		{"func(x []int) { if x[2] == 1 && x[0]+x[1] == 0 { panic(\"asymmetric\") } }(slots%d); return 0", "false"},
+		{"limit%d = 2; return 0", "n == 0 && count > 0"},
+		{"set := func(p *int) { *p = 2 }; set(&limit%d); return 0", "n == 0 && count > 0"},
+		{"return slots%d[2]", "x.(int) == 1 && count == 1"},
+		{"return &slots%d[2]", "*x.(*int) == 1 && count == 1"},
+		{"return slots%d[2:]", "x.([]int)[0] == 1 && count == 1"},
+		{"return pair{0, slots%d[2]}", "x.(pair).b == 1 && count == 1"},
+		{"p := &slots%d[2]; return func() int { return *p }", "x.(func() int)() == 1 && count == 1"},
+	}
+	if n := testPools(t, factories); n[1] > 0 || n[3] > 0 {
+		t.Errorf("%d of %d programs pass the full search, and the scan accepts %d", n[1], len(factories), n[3])
+	}
+}
+
+// TestLaneFairPools checks that other factories keep the reduction.
+func TestLaneFairPools(t *testing.T) {
+	factories := [][2]string{
+		{"return nil", "n > 3"},
+		{"return new(int)", "n > 3 || *x.(*int) > 0"},
+		{"made%d++; return made%d", "n > 3"},
+		{"for i := range slots%d { made%d += slots%d[i] }; return 0", "n > 3"},
+		{"return func() int { return 1 }", "x.(func() int)()+n > 4"},
+	}
+	if n := testPools(t, factories); n[2] != len(factories) {
+		t.Errorf("symmetry reduces %d of %d programs", n[2], len(factories))
 	}
 }

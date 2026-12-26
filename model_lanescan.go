@@ -1864,6 +1864,11 @@ func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value)
 	if op.is("sync.Cond.Wait") {
 		b.lockerMethods(b.value(args[0]))
 	}
+	if op.is("sync.Pool.Get") {
+		if fn := b.pools[args[0].(*ssa.Global)]; fn != nil {
+			b.call(fn, nil, nil, true) // the result goes where the scan does not follow it
+		}
+	}
 	for i, x := range args {
 		b.readsBehind(ins, x)
 		// A lock or an atomic keeps to its own words.
