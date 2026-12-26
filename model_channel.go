@@ -199,8 +199,7 @@ func (v *Executor) communicate() bool {
 		if v.log != nil {
 			for id := range v.actors {
 				if &v.actors[id] == r.peer {
-					v.log.after(v.log.last[id])
-					v.log.wake(id)
+					v.log.resume(id, v.log.last[id])
 					break
 				}
 			}

@@ -150,9 +150,16 @@ func (h *history) after(step int) {
 	}
 }
 
-// wake links the waiting actor to the event that woke it.
+// wake consumes a condition ticket. A channel handoff during the
+// Locker's Unlock can resume an actor without consuming its ticket.
 func (h *history) wake(id int) {
-	h.after(h.waits[id])
+	h.resume(id, h.waits[id])
+	delete(h.waits, id)
+}
+
+// resume links the step that parked the actor to the one that woke it.
+func (h *history) resume(id, parked int) {
+	h.after(parked)
 	h.woken[id] = h.event.Step
 	h.event.Sync = append(h.event.Sync, fmt.Sprintf("wake actor %d", id))
 }

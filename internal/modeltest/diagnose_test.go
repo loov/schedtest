@@ -601,3 +601,38 @@ func TestChannelWaitHistory(t *testing.T) {
 		}
 	}
 }
+
+// A condition wait explains a notification, but not a subsequent rendezvous.
+func TestChannelAfterCondHistory(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		var mu sync.Mutex
+		c := sync.NewCond(&mu)
+		ch := make(chan int)
+		s.Go("wait", func(*schedtest.Actor) {
+			mu.Lock()
+			c.Wait()
+			mu.Unlock()
+			<-ch
+			panic("received")
+		})
+		s.Go("notify", func(a *schedtest.Actor) {
+			mu.Lock()
+			c.Broadcast()
+			mu.Unlock()
+			a.Step("send")
+			ch <- 1
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2 waits, 4 wakes, 5 parks on ch and 7 sends.
+	_, err = m.Explore(schedtest.Options{Schedule: "0,0,1,1,0,1,1,0"})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || len(f.Events) != 8 {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.Events[3].Causes, 2) || !slices.Equal(f.Events[6].Causes, []int{6, 5}) {
+		t.Fatal(f.Events)
+	}
+}
