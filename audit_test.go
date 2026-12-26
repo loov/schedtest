@@ -3,6 +3,7 @@ package schedtest
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestAuditEncoder detects an omitted local when identical gates lead to
@@ -22,6 +23,53 @@ func TestAuditEncoder(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "inconsistent successor") {
 		t.Fatalf("missing state went undetected: %v", err)
 	}
+	requireMultipleRuns(t, err)
+}
+
+func TestAuditChoices(t *testing.T) {
+	_, err := search(t, func(r *Run) {
+		var armed bool
+		r.Go(func(a *Actor) {
+			armed = a.Choose("pick", 2) == 1
+			a.Step("apply")
+		})
+		r.State = func(*State) {}
+		r.Delay = func() time.Duration {
+			if armed {
+				return time.Second
+			}
+			return 0
+		}
+	}, Options{Audit: true})
+	if err == nil || !strings.Contains(err.Error(), "inconsistent choices") {
+		t.Fatal(err)
+	}
+	requireMultipleRuns(t, err)
+}
+
+// An audit can observe the conflicting successors of a loop in a
+// single run, even when it first reaches that loop on a later path.
+func TestReplayAuditLoop(t *testing.T) {
+	setup := func(r *Run) {
+		r.Go(func(a *Actor) {
+			if a.Choose("loop", 2) == 1 {
+				for range 2 {
+					a.Step("tick")
+				}
+			}
+		})
+		r.State = func(*State) {}
+	}
+	_, err := search(t, setup, Options{Audit: true})
+	f, ok := find[*Failure](err)
+	if !ok || f.Run != 2 || f.Reproducer() == nil || !strings.Contains(err.Error(), "inconsistent successor") {
+		t.Fatal(err)
+	}
+	_, again := search(t, setup, Options{Audit: true, Schedule: Schedule(f.Reproducer())})
+	if again == nil || !strings.Contains(again.Error(), "inconsistent successor") {
+		t.Fatal(again)
+	}
+
 }
 
 // TestExact checks the cost and coverage counters for exact snapshots of two

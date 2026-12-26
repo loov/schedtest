@@ -225,7 +225,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 	}
 	if opts.Audit {
 		x.exhaustive = true
-		x.audit = &observations{map[uint64][]alternative{}, map[edgeKey]uint64{}}
+		x.audit = &observations{map[uint64]observation[[]alternative]{}, map[edgeKey]observation[uint64]{}}
 	}
 	for {
 		if opts.Profile != nil {
@@ -382,7 +382,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 		choices := r.choices(x.scratch[:0])
 		x.scratch = choices
 		if x.audit != nil {
-			if err := x.audit.observe(prior, choices); err != nil {
+			if err := x.audit.observe(x.Runs, prior, choices); err != nil {
 				return err
 			}
 		}
@@ -480,7 +480,7 @@ func (x *explorer) run(r *Run, limit int, setup func(*Run)) (err error) {
 			h = r.hash()
 		}
 		if x.audit != nil {
-			if err := x.audit.transition(prior, c, h); err != nil {
+			if err := x.audit.transition(x.Runs, prior, c, h); err != nil {
 				return err
 			}
 			prior = h

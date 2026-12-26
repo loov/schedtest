@@ -56,33 +56,46 @@ type edgeKey struct {
 	choice Choice
 }
 
-// observations records the choices and successors seen on earlier paths during
-// an audit.
+// Keep the most recent run. When it also saw the earlier result, one
+// schedule suffices to show the inconsistency.
+type observation[T any] struct {
+	run   int
+	value T
+}
+
+func (old observation[T]) mismatch(run int, err error) error {
+	if run != old.run {
+		return crossRunError{err}
+	}
+	return err
+}
+
 type observations struct {
-	offers map[uint64][]alternative
-	edges  map[edgeKey]uint64
+	offers map[uint64]observation[[]alternative]
+	edges  map[edgeKey]observation[uint64]
 }
 
 // observe checks that each visit to id offers the same choices in the same
 // order.
-func (o *observations) observe(id uint64, a []alternative) error {
-	if old, ok := o.offers[id]; ok {
-		if !slices.Equal(old, a) {
-			return fmt.Errorf("schedtest: inconsistent choices for state %d: %v and %v", id, old, a)
-		}
-	} else {
-		o.offers[id] = slices.Clone(a)
+func (o *observations) observe(run int, id uint64, a []alternative) error {
+	old, ok := o.offers[id]
+	if !ok {
+		old.value = slices.Clone(a)
+	} else if !slices.Equal(old.value, a) {
+		return old.mismatch(run, fmt.Errorf("schedtest: inconsistent choices for state %d: %v and %v", id, old.value, a))
 	}
+	old.run = run
+	o.offers[id] = old
 	return nil
 }
 
 // transition reports a state encoding that gives one choice two different
 // successors.
-func (o *observations) transition(from uint64, c Choice, to uint64) error {
+func (o *observations) transition(run int, from uint64, c Choice, to uint64) error {
 	k := edgeKey{from, c}
-	if old, ok := o.edges[k]; ok && old != to {
-		return fmt.Errorf("schedtest: inconsistent successor from state %d via %v: %d and %d, check Run.State", from, c, old, to)
+	if old, ok := o.edges[k]; ok && old.value != to {
+		return old.mismatch(run, fmt.Errorf("schedtest: inconsistent successor from state %d via %v: %d and %d, check Run.State", from, c, old.value, to))
 	}
-	o.edges[k] = to
+	o.edges[k] = observation[uint64]{run, to}
 	return nil
 }
