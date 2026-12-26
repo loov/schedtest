@@ -512,6 +512,15 @@ func (f *funcs) opaqueUnlocks(o *opaqueCall, call *ast.CallExpr, yield func(*ast
 			r.visit(b, "", t)
 		}
 	}
+	if o.fn.Pkg() != nil {
+		for _, b := range f.installed(o.fn.Pkg()) {
+			if _, ok := f.bindingType(b).Underlying().(*types.Signature); ok {
+				f.followValue(b, nil, yield)
+			} else {
+				r.visit(b, "", f.bindingType(b))
+			}
+		}
+	}
 }
 
 // closes reports whether fn is the method of io.Closer. A library calls
@@ -549,6 +558,40 @@ func (c *Rewriter) unknownReceiver(recvs []binding) bool {
 		}, recv)
 	}
 	return unknown > 0
+}
+
+// installed returns what the package installs with calls such as
+// log.SetOutput. It does not tell apart the values that they install it in.
+func (c *Rewriter) installed(pkg *types.Package) []binding {
+	path := pkg.Path()
+	if path == "log/slog" {
+		path = "log"
+	}
+	if lib := libraryOf(pkg); lib == nil || lib.installs == "" {
+		return nil
+	}
+	if c.installs == nil {
+		c.installs = map[string][]binding{}
+		for _, file := range c.files {
+			for n := range ast.Preorder(file) {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					continue
+				}
+				for _, o := range c.opaqueCalls(call) {
+					if o.fn == nil || o.lib == nil || o.fn.Pkg() == nil || !listed(o.fn, o.lib.installs) {
+						continue
+					}
+					to := o.fn.Pkg().Path()
+					if to == "log/slog" {
+						to = "log"
+					}
+					c.installs[to] = append(c.installs[to], o.args...)
+				}
+			}
+		}
+	}
+	return c.installs[path]
 }
 
 func namedType(t types.Type) *types.Named {

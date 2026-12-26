@@ -380,6 +380,9 @@ of these packages, such as `error`, `io.Reader`, `io.Writer` and
 `context.Context`, and behind any interface that a library gets as an
 argument. An unlock in the `Write` method of a type in another package goes
 unnoticed.
+A writer or handler that the package installs with `log.SetOutput` or
+`slog.SetDefault` counts for every call of these packages. The check does
+not know what another package installs.
 Reads saved by `old` run on entry and need no post-return check.
 A package whose assignments connect too many variables, as in `go/types`,
 exceeds the limit of the check. The loader then rejects each `ensures`

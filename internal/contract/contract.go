@@ -140,6 +140,9 @@ type Rewriter struct {
 	// see fromOutside.
 	open map[token.Pos]bool
 	held map[types.Type]bool // results of heldType
+	// installs holds the arguments of calls such as log.SetOutput by
+	// package, see installed.
+	installs map[string][]binding
 	// snapshots holds the variables that snapshots declare, see snapshot.
 	snapshots map[types.Object]bool
 	stubbed   map[string]bool // stubs already added to a file

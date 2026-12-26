@@ -20,6 +20,9 @@ type library struct {
 	runs string
 	// fills says that the package can set the fields of a struct.
 	fills bool
+	// installs lists functions that keep an argument for later calls of
+	// other functions, whose operands do not show it.
+	installs string
 	// reads lists functions that leave all memory behind their arguments
 	// unchanged and return no reference to it.
 	reads string
@@ -44,6 +47,8 @@ const (
 	// own and formats some errors.
 	encodeCalls = errorCalls + " AppendStackPointer AppendText Format GoString IsZero MarshalJSON MarshalJSONTo MarshalText " +
 		"Read String UnmarshalJSON UnmarshalJSONFrom UnmarshalText Write"
+	// The default loggers of log and log/slog write to each other.
+	logCalls   = formatCalls + " " + encodeCalls + " " + contextCalls + " Enabled Handle Level LogValue WithAttrs WithGroup"
 	fileCalls  = "Close Info IsDir Lstat ModTime Mode Name Open ReadDir ReadFile ReadLink Size Stat Sys Type"
 	orderCalls = "AppendUint16 AppendUint32 AppendUint64 PutUint16 PutUint32 PutUint64 String Uint16 Uint32 Uint64"
 )
@@ -51,8 +56,9 @@ const (
 var libraries = map[string]*library{
 	"": {}, // the Error method of the predeclared error
 	"bufio": {
-		calls:  streamCalls,
-		writes: "Writer.Write Writer.WriteString",
+		calls:    streamCalls,
+		installs: "Reader.Reset Scanner.Split Writer.Reset",
+		writes:   "Writer.Write Writer.WriteString",
 	},
 	"bytes": {
 		calls: streamCalls,
@@ -99,8 +105,8 @@ var libraries = map[string]*library{
 	"hash/maphash":               {reads: "Bytes Comparable String", writes: "Hash.Write"},
 	"io":                         {calls: streamCalls + " Error", writes: "WriteString Writer.Write StringWriter.WriteString"},
 	"iter":                       {},
-	"log":                        {calls: formatCalls, reads: "Fatal Fatalf Fatalln Output Panic Panicf Panicln Print Printf Println", writes: "Logger.Fatal Logger.Fatalf Logger.Fatalln Logger.Output Logger.Panic Logger.Panicf Logger.Panicln Logger.Print Logger.Printf Logger.Println"},
-	"log/slog":                   {calls: formatCalls + " " + encodeCalls + " " + contextCalls + " Enabled Handle Level LogValue WithAttrs WithGroup", reads: "Debug Error Info Log Warn", writes: "Logger.Debug Logger.Error Logger.Info Logger.Log Logger.Warn"},
+	"log":                        {calls: logCalls, installs: "Logger.SetOutput SetOutput", reads: "Fatal Fatalf Fatalln Output Panic Panicf Panicln Print Printf Println", writes: "Logger.Fatal Logger.Fatalf Logger.Fatalln Logger.Output Logger.Panic Logger.Panicf Logger.Panicln Logger.Print Logger.Printf Logger.Println"},
+	"log/slog":                   {calls: logCalls, installs: "SetDefault", reads: "Debug Error Info Log Warn", writes: "Logger.Debug Logger.Error Logger.Info Logger.Log Logger.Warn"},
 	"maps":                       {reads: "Equal"},
 	"math":                       {},
 	"math/bits":                  {},
