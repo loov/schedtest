@@ -79,3 +79,51 @@ func TestReusedSlotHistory(t *testing.T) {
 		}
 	}
 }
+
+// A mutex can stay locked after its acquirer exits. A new goroutine
+// in the same slot must not appear to be waiting on itself.
+func TestReusedSlotAcquirer(t *testing.T) {
+	for _, timer := range []bool{false, true} {
+		cfg := schedtest.ModelConfig{Interpret: true, SharedMemory: true, Goroutines: 1}
+		m, err := schedtest.CompileCaseWithConfig(cfg, timer, func(s *schedtest.Scenario, timer bool) {
+			var mu sync.Mutex
+			s.Go("parent", func(*schedtest.Actor) {
+				var wg sync.WaitGroup
+				for range 2 {
+					if timer {
+						wg.Add(1)
+						time.AfterFunc(time.Second, func() { mu.Lock(); wg.Done() })
+					} else {
+						wg.Go(func() { mu.Lock() })
+					}
+					wg.Wait()
+				}
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		f, ok := errors.AsType[*schedtest.Failure](err)
+		if !ok {
+			t.Fatal(err)
+		}
+		var acquired, blocked int
+		for _, e := range f.Events {
+			if e.Choice.Label == "lock" {
+				acquired = e.Choice.Actor
+			}
+		}
+		for _, e := range f.WaitFor {
+			if e.Operation == "Mutex.Lock" {
+				blocked = e.Actor
+				if e.AcquiredBy != -1 {
+					t.Errorf("timer=%t inherited stale lock: %v", timer, e)
+				}
+			}
+		}
+		if acquired == 0 || acquired != blocked {
+			t.Errorf("timer=%t expected the same slot, acquired %d blocked %d: %v", timer, acquired, blocked, f)
+		}
+	}
+}

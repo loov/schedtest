@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 
 	"golang.org/x/tools/go/ssa"
@@ -71,6 +72,11 @@ func isRunDefers(f frame) bool {
 func (h *history) start(id int) {
 	if h == nil {
 		return
+	}
+	// A child can exit holding a mutex. The new occupant did not
+	// acquire it, and the wait graph has no node for the old one.
+	if h.last[id] != 0 {
+		maps.DeleteFunc(h.locks, func(_ int64, owner int) bool { return owner == id })
 	}
 	h.last[id] = h.event.Step
 	delete(h.reads, id)
