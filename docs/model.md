@@ -520,7 +520,8 @@ and signature mismatches fail compilation.
 For a method, use `"import/path.Type.Method"` and give the replacement
 the receiver as its first parameter. For methods in the scenario
 package use the package name in place of its import path. Calls into
-other modules require a replacement or a built-in model.
+other modules require a replacement or a built-in model, unless the
+package has [contracts](contracts.md#contracts-in-other-modules).
 
 For a standalone program, set `ModelConfig.FreshGlobals` to run the
 scenario package's initializers and `init` functions in the interpreter
