@@ -180,9 +180,11 @@ func comparePanics(a, b any) (bool, error) {
 				if sentinelPointer(l) || sentinelPointer(r) {
 					return false
 				}
-				// Either errors.New value might be a package sentinel.
-				// A different message or graph still proves a mismatch.
-				if l.typ == plainErrorType {
+				// A private sentinel can itself be a wrapper. Still walk
+				// the graph since another difference proves a mismatch.
+				if l.typ == plainErrorType || l.typ.Implements(reflect.TypeFor[error]()) &&
+					(l.typ.Implements(reflect.TypeFor[interface{ Unwrap() error }]()) ||
+						l.typ.Implements(reflect.TypeFor[interface{ Unwrap() []error }]())) {
 					unknown = true
 				}
 			}

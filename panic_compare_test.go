@@ -41,6 +41,7 @@ func nativePanicPair(t *testing.T, a, b any, match, unknown bool) {
 }
 
 var privatePanic = errors.New("private")
+var privateWrapped = fmt.Errorf("private: %w", io.EOF)
 
 func TestCompactPanicGraph(t *testing.T) {
 	k, v := 42, 42
@@ -74,6 +75,8 @@ func TestCompactPanicGraph(t *testing.T) {
 		a := 1
 		return map[*int]int{&a: 1, &b: b}
 	}
+	shared := errors.Join(privatePanic, privatePanic)
+	separate := errors.Join(privatePanic, io.EOF)
 	for _, tc := range []struct {
 		name           string
 		a, b           any
@@ -108,6 +111,10 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"negative zeros", map[float64]int{neg: 0}, map[float64]int{neg: 0}, true, false},
 		{"private sentinel", privatePanic, errors.New("private"), false, true},
 		{"private match", privatePanic, privatePanic, true, false},
+		{"wrapper identity", privateWrapped, fmt.Errorf("private: %w", io.EOF), false, true},
+		{"wrapper match", privateWrapped, privateWrapped, true, false},
+		{"wrapper mismatch", privateWrapped, fmt.Errorf("private: %w", io.ErrClosedPipe), false, false},
+		{"multiple wraps", fmt.Errorf("%w %w", io.EOF, io.EOF), fmt.Errorf("%w %w", io.EOF, io.EOF), false, true},
 		{"private wrapper", fmt.Errorf("read: %w", privatePanic), fmt.Errorf("read: %w", errors.New("private")), false, true},
 		{"different leaf", privatePanic, errors.New("another"), false, false},
 		{"directory", fs.SkipDir, errors.New(fs.SkipDir.Error()), false, false},
@@ -117,8 +124,10 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"sharing", join(true), join(false), false, false},
 		{"unknown shared", join(true), join(true), false, true},
 		{"unknown separate", join(false), join(false), false, true},
-		{"shared", errors.Join(privatePanic, privatePanic), errors.Join(privatePanic, privatePanic), true, false},
-		{"separate", errors.Join(privatePanic, io.EOF), errors.Join(privatePanic, io.EOF), true, false},
+		{"shared", shared, shared, true, false},
+		{"shared leaves", shared, errors.Join(privatePanic, privatePanic), false, true},
+		{"separate", separate, separate, true, false},
+		{"separate leaves", separate, errors.Join(privatePanic, io.EOF), false, true},
 		{"slice", []func(){f}, []func(){f}, false, true},
 		{"nan", []float64{math.NaN()}, []float64{math.NaN()}, false, true},
 		{"map", map[string]func(){"f": f}, map[string]func(){"f": f}, false, true},
