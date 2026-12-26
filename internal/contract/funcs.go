@@ -453,6 +453,16 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 						switch {
 						case op == viewOp || op == clipOp || op.writes():
 							walk(single(e.Args[0]))
+						case op == concatOp:
+							if len(keys) > 0 {
+								for _, src := range c.assigned(e.Args) {
+									if e.Ellipsis.IsValid() {
+										selectElement(src, selectValue)
+									} else {
+										walk(src)
+									}
+								}
+							}
 						case op == cloneOp:
 							// A shallow copy keeps references in the elements.
 							if len(keys) > 0 {

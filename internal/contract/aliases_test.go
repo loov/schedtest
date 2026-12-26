@@ -577,3 +577,30 @@ func TestCollectionTransfer(t *testing.T) {
 		checkGuardSource(t, transferImports+ptr+op+";for _,p:=range a{*p=1};x.mu.Unlock()", false)
 	}
 }
+
+func TestCollectionConstructor(t *testing.T) {
+	for _, tt := range []struct{ name, pre, init string }{
+		{"collect", "", "a:=slices.Collect(slices.Values([][]int{x.a}))"},
+		{"concat", "", "a:=slices.Concat([][]int{},[][]int{x.a})"},
+		{"spread", "", "ss:=[][][]int{{x.a}};a:=slices.Concat(ss...)"},
+		{"concat alias", "", "f:=slices.Concat[[][]int];a:=f([][]int{x.a})"},
+		{"sort", "", "a:=slices.SortedFunc(slices.Values([][]int{x.a}),func(a,b []int)int{return 0})"},
+		{"sort stable", "", "a:=slices.SortedStableFunc(slices.Values([][]int{x.a}),func(a,b []int)int{return 0})"},
+		{"collect alias", "", "f:=slices.Collect[[]int];a:=f(func(y func([]int)bool){y(x.a)})"},
+		{"collect helper", "func seq[T any](s T) func(func(T)bool){return func(y func(T)bool){y(s)}}\n", "a:=slices.Collect(seq(x.a))"},
+		{"map collect", "", "a:=maps.Collect(maps.All(map[int][]int{0:x.a}))"},
+		{"map from slice", "", "a:=maps.Collect(slices.All([][]int{x.a}))"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			src := transferImports + tt.pre + guardedSlice + tt.init + ";"
+			checkGuardSource(t, src+"a[0]=nil;x.mu.Unlock()", false)
+			checkGuardSource(t, src+"a[0][0]++;x.mu.Unlock()", true)
+		})
+	}
+	for _, init := range []string{"slices.Sorted(slices.Values(x.a))", "slices.Concat(x.a)", "slices.Collect(slices.Values(x.a))"} {
+		checkGuardSource(t, transferImports+guardedSlice+"a:="+init+";a[0]++;x.mu.Unlock()", false)
+	}
+	const ptr = "type box struct{mu sync.Mutex;p *int}\n//schedtest:ensures *x.p==1\nfunc(x *box) f(){x.mu.Lock();a:=maps.Collect(maps.All(map[*int]*int{x.p:new(int)}));"
+	checkGuardSource(t, transferImports+ptr+"for p:=range a{*p=1};x.mu.Unlock()", true)
+	checkGuardSource(t, transferImports+ptr+"for _,p:=range a{*p=1};x.mu.Unlock()", false)
+}

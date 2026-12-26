@@ -17,6 +17,9 @@ const (
 	viewOp
 	clipOp
 	cloneOp
+	concatOp
+	collectOp
+	collectMapOp
 	mutateOp
 	insertOp
 	replaceOp
@@ -30,7 +33,9 @@ const (
 	chunksOp
 )
 
-func (op collectionOp) transfers() bool {
+func (op collectionOp) collects() bool { return op == collectOp || op == collectMapOp }
+
+func (op collectionOp) inserts() bool {
 	switch op {
 	case insertOp, replaceOp, appendSeqOp, copyMapOp, insertMapOp:
 		return true
@@ -38,7 +43,8 @@ func (op collectionOp) transfers() bool {
 	return false
 }
 
-func (op collectionOp) writes() bool { return op == mutateOp || op.transfers() }
+func (op collectionOp) transfers() bool { return op.inserts() || op.collects() }
+func (op collectionOp) writes() bool    { return op == mutateOp || op.inserts() }
 
 func (op collectionOp) iterator() bool {
 	switch op {
@@ -56,6 +62,10 @@ func collection(fn *types.Func) collectionOp {
 	switch fn.Pkg().Path() {
 	case "slices":
 		switch types.Object(fn) {
+		case lookup("Concat"):
+			return concatOp
+		case lookup("Sorted"), lookup("SortedFunc"), lookup("SortedStableFunc"), lookup("Collect"):
+			return collectOp
 		case lookup("Clip"):
 			return clipOp
 		case lookup("Grow"):
@@ -82,6 +92,8 @@ func collection(fn *types.Func) collectionOp {
 		switch types.Object(fn) {
 		case lookup("Clone"):
 			return cloneOp
+		case lookup("Collect"):
+			return collectMapOp
 		case lookup("Copy"):
 			return copyMapOp
 		case lookup("Insert"):
@@ -167,20 +179,20 @@ func (c *Rewriter) bindIterator(seq *ast.CallExpr, emit yieldBinding) bool {
 // may write through its destination or return a new backing array.
 func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindings) bool {
 	args := c.assigned(call.Args)
-	if len(args) < 2 {
+	if len(args) < 2 && !op.collects() {
 		return false
 	}
 	dst := &ast.IndexExpr{X: args[0].x}
-	isMap := op == copyMapOp || op == insertMapOp
+	isMap := op == copyMapOp || op == insertMapOp || op == collectMapOp
 	bind := func(i int, b binding) bool {
 		if t := c.bindingType(b); t != nil && !storedReference(t) {
 			return false
 		}
 		key := isMap && i == 0
-		changed := c.bindStore(store{dst, b, key})
-		if !isMap {
+		changed := op.writes() && c.bindStore(store{dst, b, key})
+		if !isMap || op.collects() {
 			pos := call.Lparen
-			e := element{1, b, false}
+			e := element{1, b, key}
 			if !slices.Contains(c.elements[pos], e) {
 				c.elements[pos] = append(c.elements[pos], e)
 				changed = true
@@ -189,7 +201,7 @@ func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindin
 		return changed
 	}
 	switch op {
-	case insertMapOp, appendSeqOp:
+	case insertMapOp, appendSeqOp, collectMapOp, collectOp:
 		if pending.sequences[call] {
 			return false
 		}
@@ -197,7 +209,11 @@ func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindin
 			pending.sequences = make(map[*ast.CallExpr]bool)
 		}
 		pending.sequences[call] = true
-		pending.iterate(args[1], bind)
+		seq := 1
+		if op.collects() {
+			seq = 0
+		}
+		pending.iterate(args[seq], bind)
 		return true
 	case copyMapOp:
 		src := args[1]
