@@ -502,3 +502,28 @@ func TestAmbiguousSourceLink(t *testing.T) {
 		}
 	}
 }
+
+func TestHTMLUntrackedCauses(t *testing.T) {
+	_, native := Explore(t, func(s *Scenario) {
+		s.Go("actor", func(a *Actor) { a.Step("first"); a.Step("second"); a.Fatal("stop") })
+	}, Options{})
+	plan := chainMachine()
+	plan.Site = func(int, int) string { return "step" }
+	_, generated := plan.Explore(Options{})
+	for _, err := range []error{native, generated} {
+		f, ok := errors.AsType[*Failure](err)
+		if !ok || len(f.Events) < 2 {
+			t.Fatal(err)
+		}
+		page, events := htmlEvents(t, f)
+		if events[1].Causes != nil || !strings.Contains(page, `id="chain" type="checkbox" disabled`) || !strings.Contains(page, "Dependencies were not recorded") {
+			t.Errorf("claimed to know the dependencies of %v", events)
+		}
+	}
+	// An explicitly empty set of dependencies is known.
+	f := Failure{Events: []Event{{Step: 1, Causes: []int{}}, {Step: 2, Causes: []int{1}}}}
+	page, events := htmlEvents(t, &f)
+	if events[0].Causes == nil || strings.Contains(page, `id="chain" type="checkbox" disabled`) || strings.Contains(page, "Dependencies were not recorded") {
+		t.Error("lost the recorded dependency chain")
+	}
+}

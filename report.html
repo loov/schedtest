@@ -32,12 +32,12 @@ th,td{padding:.55rem;vertical-align:top;border-bottom:1px solid var(--line)}
 <div class="controls" id="branches"></div><code id="route"></code>
 <div class="scroll"><img alt="Explored states" src="{{.StateGraph}}"></div></details>{{end}}
 <h2>Actor timeline</h2>
-<small>Select a step to trace earlier actor steps, writes and wakeups.</small>
+<small>{{if .Tracked}}Select a step to trace earlier actor steps, writes and wakeups.{{else}}Dependencies were not recorded for this replay.{{end}}</small>
 <div class="controls"><button id="prev" disabled>Previous</button>
 <input id="position" type="range" min="{{if .Steps}}1{{else}}0{{end}}" max="{{len .Steps}}" disabled aria-label="Schedule step">
 <button id="next" disabled>Next</button><output id="operation" aria-live="polite"></output></div>
 <div id="timeline" class="scroll"></div>
-<div class="controls"><label><input id="chain" type="checkbox"> Show only the selected step and its causes</label>
+<div class="controls"><label><input id="chain" type="checkbox"{{if not .Tracked}} disabled{{end}}> Show only the selected step and its causes</label>
 <output id="summary" aria-live="polite"></output></div>
 <h2>Compare recorded fields</h2>
 <div class="controls"><label>From <select id="from"></select></label><label>to <select id="to"></select></label>
@@ -123,7 +123,7 @@ function filter(){
   for(const row of rows){
     // The selected step and its causes stay visible under a text filter.
     const related=row.matches('.selected,.cause')
-    row.hidden=!related&&(get('chain').checked||!row.textContent.toLowerCase().includes(input.value.toLowerCase()))
+    row.hidden=!related&&((!get('chain').disabled&&get('chain').checked)||!row.textContent.toLowerCase().includes(input.value.toLowerCase()))
   }
 }
 const position=get('position')
@@ -146,7 +146,9 @@ function select(step,save=true){
   get('next').disabled=step===events.length
   const event=events[step-1]
   get('operation').textContent=step+' / '+events.length+' · '+buttons[step-1].textContent+' '+(event.Sync||[]).join(', ')
-  const causes=new Set(events[step-1].Causes||[])
+  const tracked=Array.isArray(event.Causes)
+  get('chain').disabled=!tracked
+  const causes=new Set(event.Causes||[])
   for(const n of causes)for(const parent of events[n-1]?.Causes||[])causes.add(parent)
   for(const [i,row] of rows.entries()){
     for(const el of [row,buttons[i]]){
@@ -154,7 +156,7 @@ function select(step,save=true){
       el.classList.toggle('cause',causes.has(i+1))
     }
   }
-  get('summary').textContent='Step '+step+' depends on '+causes.size+' earlier steps'
+  get('summary').textContent=tracked?'Step '+step+' depends on '+causes.size+' earlier steps':'Dependency information unavailable'
   filter()
   from.value=String(step-1)
   to.value=String(step)

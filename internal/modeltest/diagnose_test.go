@@ -76,6 +76,9 @@ func TestWaitGraph(t *testing.T) {
 	if err := failure.WriteHTML(&report); err != nil {
 		t.Fatal(err)
 	}
+	if failure.Events[0].Causes == nil || strings.Contains(report.String(), "Dependencies were not recorded") {
+		t.Error("missing history for interpreted steps")
+	}
 	src := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(graph.String()))
 	if !strings.Contains(html.UnescapeString(report.String()), src) {
 		t.Error("report does not contain the rendered SVG")

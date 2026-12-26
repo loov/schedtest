@@ -130,7 +130,9 @@ type Event struct {
 	Site    string
 	Changes []Change
 	Sync    []string
-	Causes  []int // earlier actor steps, observed writes and wakeups
+	// Causes lists earlier actor steps, observed writes and wakeups.
+	// A nil slice means the replay did not track dependencies.
+	Causes []int
 }
 
 // Change records how a field differed at the end of one step.

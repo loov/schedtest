@@ -196,6 +196,8 @@ func (p *program) history(events []Event, resume func(ModelState, Choice) ModelS
 	}
 	for i := range events {
 		s.log.event = &events[i]
+		// A nil slice means this step has no dependency information.
+		events[i].Causes = []int{}
 		c := events[i].Choice
 		if c.Actor >= 0 {
 			s.log.after(s.log.last[c.Actor])

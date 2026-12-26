@@ -318,7 +318,9 @@ func quoteChanges(events []Event) []Event {
 func (f *Failure) WriteHTML(w io.Writer) error {
 	events := quoteChanges(f.events())
 	last := map[string]Event{}
+	tracked := false
 	for _, e := range events {
+		tracked = tracked || e.Causes != nil
 		for _, d := range e.Changes {
 			last[d.Field] = e
 		}
@@ -373,7 +375,8 @@ func (f *Failure) WriteHTML(w io.Writer) error {
 		Title, Detail, Replay string
 		Steps                 []Event
 		Last                  map[string]Event
-	}{branches, wait, graph, f, title, cause, replayFlagText(f.Reproducer()), events, last})
+		Tracked               bool
+	}{branches, wait, graph, f, title, cause, replayFlagText(f.Reproducer()), events, last, tracked})
 }
 
 // diagramURL embeds a nonempty SVG drawing in a data URL for the offline
