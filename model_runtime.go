@@ -268,10 +268,16 @@ func (p *program) writeType(t types.Type, link bool) string {
 			return text
 		})
 	case *types.Named:
-		// RLocker boxes the replacement type itself. Its method set
-		// belongs to the model, but its runtime name belongs to sync.
+		// RLocker and trace.NewTask expose private types through
+		// interfaces. Print the original names for their replacements.
 		if isSpecial(t, libModelPath, "rlocker") {
 			return "sync.rlocker"
+		}
+		if isSpecial(t, libModelPath, "taskKey") {
+			if link {
+				return "runtime/trace.traceContextKey"
+			}
+			return "trace.traceContextKey"
 		}
 		if pkg := t.Obj().Pkg(); pkg != nil {
 			name := qualify(pkg) + "." + p.runtimeIdentifier(t)

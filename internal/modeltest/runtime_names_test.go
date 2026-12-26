@@ -1,6 +1,8 @@
 package modeltest
 
 import (
+	"context"
+	"runtime/trace"
 	"strings"
 	"testing"
 
@@ -81,6 +83,24 @@ func TestNilMethodAlias(t *testing.T) {
 				opaque[interface{ act() }](aliasPointer(nil)).act()
 			})
 			panicProgram(a, pkg+"box[...].Error called using nil *box[...] pointer", func() { _ = opaque((*genericAlias).Error)(nil) })
+		})
+	})
+}
+
+type traceKeyParent struct{ context.Context }
+
+func (traceKeyParent) Value(key any) any {
+	_ = key.(int)
+	return nil
+}
+
+func TestTraceKeyName(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("trace", func(a *schedtest.Actor) {
+			panicProgram(a, "runtime interface conversion: interface {} is trace.traceContextKey, not int", func() {
+				_, task := trace.NewTask(traceKeyParent{context.Background()}, "key")
+				task.End()
+			})
 		})
 	})
 }
