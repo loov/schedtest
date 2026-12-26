@@ -268,6 +268,11 @@ func writeType(t types.Type, link bool) string {
 			return text
 		})
 	case *types.Named:
+		// RLocker boxes the replacement type itself. Its method set
+		// belongs to the model, but its runtime name belongs to sync.
+		if isSpecial(t, libModelPath, "rlocker") {
+			return "sync.rlocker"
+		}
 		if pkg := t.Obj().Pkg(); pkg != nil {
 			return qualify(pkg) + "." + runtimeIdentifier(t)
 		}

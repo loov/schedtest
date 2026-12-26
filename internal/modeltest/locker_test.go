@@ -265,3 +265,32 @@ func TestCondUnlockLimits(t *testing.T) {
 		}
 	}
 }
+
+func lockerAssertion(l sync.Locker, concrete bool) string {
+	return catchPanic(func() {
+		if concrete {
+			_ = l.(*sync.Mutex)
+		} else {
+			_ = l.(interface{ TryLock() bool })
+		}
+	}).(error).Error()
+}
+
+func TestRLockerAssertion(t *testing.T) {
+	l := new(sync.RWMutex).RLocker()
+	want := [2]string{lockerAssertion(l, false), lockerAssertion(l, true)}
+	m, err := schedtest.CompileCase(want, func(s *schedtest.Scenario, want [2]string) {
+		s.Go("assert", func(*schedtest.Actor) {
+			var rw sync.RWMutex
+			for i, msg := range want {
+				if got := lockerAssertion(rw.RLocker(), i == 1); got != msg {
+					panic(got)
+				}
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{})
+}
