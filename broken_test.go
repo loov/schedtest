@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"os/exec"
+	"reflect"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -473,5 +474,49 @@ func TestSignedErrorCycle(t *testing.T) {
 		if !errors.Is(sound(errors.Join(cyclic{}, err)), leaf) {
 			t.Errorf("%T lost its leaf after a cycle", err)
 		}
+	}
+}
+
+// invent claims to be any requested pointer to T, even when it has no
+// such error to return. An As method can do this for private types too.
+type invent[T any] struct{}
+
+func (invent[T]) Error() string { return "failed check" }
+func (invent[T]) As(target any) bool {
+	v := reflect.ValueOf(target).Elem()
+	if v.Type() != reflect.TypeFor[*T]() {
+		return false
+	}
+	v.Set(reflect.New(v.Type().Elem()))
+	return true
+}
+
+func TestPrivateSearchErrors(t *testing.T) {
+	for _, err := range []error{invent[planError]{}, invent[asymmetry]{}} {
+		for _, cause := range []error{err, fmt.Errorf("wrapped: %w", err), errors.Join(err, io.EOF)} {
+			for _, symmetry := range []bool{false, true} {
+				m := chainMachine()
+				m.Canonical = func(s int) int { return s }
+				checks := 0
+				m.Check = func(s int) error {
+					if s == 1 {
+						checks++
+						if checks < 5 { // bound retries on a regression
+							return cause
+						}
+					}
+					return nil
+				}
+				st, got := m.Explore(Options{Symmetry: symmetry})
+				f, ok := got.(*Failure)
+				if !ok || f.Cause != cause || st.Complete || len(f.Reproducer()) != 1 {
+					t.Errorf("%T, %T, symmetry=%v: %d checks, got %T %v", err, cause, symmetry, checks, got, got)
+				}
+			}
+		}
+	}
+	plan := new(planError)
+	if !planIssue(fmt.Errorf("plan: %w", plan)) || !has[*asymmetry](errors.Join(io.EOF, new(asymmetry))) {
+		t.Error("missed a wrapped internal error")
 	}
 }

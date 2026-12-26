@@ -128,7 +128,7 @@ func find[T error](err error) (found T, ok bool) {
 		if is {
 			p := reflect.ValueOf(v)
 			is = p.Kind() != reflect.Pointer || !p.IsNil()
-		} else if x, has := e.(interface{ As(any) bool }); has {
+		} else if x, has := e.(interface{ As(any) bool }); has && publicTarget[T]() {
 			func() {
 				defer func() { _ = recover() }()
 				is = x.As(&v) && (any(v) != any(zero) || setsZero[T](x))
@@ -140,6 +140,19 @@ func find[T error](err error) (found T, ok bool) {
 		return ok
 	})
 	return found, ok
+}
+
+// Only public failures can be represented by a caller's As method.
+// Internal signals such as a bad plan or a request to retry a search
+// must occur in the error chain itself. As can manufacture a non-nil
+// pointer even to a private type by reflecting on its argument.
+func publicTarget[T error]() bool {
+	var zero T
+	switch any(zero).(type) {
+	case *Failure, Violation, Fault, Deadlock, ProgressError, Limitation:
+		return true
+	}
+	return false
 }
 
 // setsZero reports whether x.As writes a zero T over a non-zero one. It
