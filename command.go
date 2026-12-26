@@ -174,7 +174,9 @@ func (p *panicFailure) Unwrap() error { return p.value }
 
 // valueText formats v like %v. fmt reports a panic in v's methods as text,
 // but panics itself if the panic value cannot be formatted either.
-func valueText(v any) (text string) {
+func valueText(v any) string { return formatValue("%v", v) }
+
+func formatValue(format string, v any) (text string) {
 	defer func() {
 		if recover() != nil {
 			text = fmt.Sprintf("%T that cannot be formatted", v)
@@ -183,5 +185,5 @@ func valueText(v any) (text string) {
 	if recursiveValue(reflect.Indirect(reflect.ValueOf(v)), make(map[panicRef]bool)) {
 		return fmt.Sprintf("%T containing a cycle", v)
 	}
-	return fmt.Sprint(v)
+	return fmt.Sprintf(format, v)
 }

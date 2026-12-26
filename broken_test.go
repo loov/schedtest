@@ -337,7 +337,7 @@ func TestCyclicSibling(t *testing.T) {
 func TestCyclicJoin(t *testing.T) {
 	kind := os.Getenv("SCHEDTEST_JOIN_CHILD")
 	if kind == "" {
-		for _, k := range []string{"panic", "check", "nested", "key"} {
+		for _, k := range []string{"panic", "check", "nested", "key", "history"} {
 			cmd := exec.Command(os.Args[0], "-test.run=^TestCyclicJoin$", "-test.timeout=20s")
 			cmd.Env = append(os.Environ(), "SCHEDTEST_JOIN_CHILD="+k)
 			if out, err := cmd.CombinedOutput(); err != nil {
@@ -347,6 +347,19 @@ func TestCyclicJoin(t *testing.T) {
 		return
 	}
 	debug.SetMaxStack(512 << 10)
+	if kind == "history" {
+		m := map[string]any{}
+		m["self"] = m
+		row := []any{nil}
+		row[0] = row
+		for _, input := range []any{m, row, &m} {
+			_, err := Linearize(0, []Operation[any, int]{{1, 2, input, 1}}, func(int, any) (int, int) { return 0, 0 })
+			if !has[Violation](err) || !strings.Contains(err.Error(), "containing a cycle") {
+				t.Fatalf("expected a violation with cycle information, got %v", err)
+			}
+		}
+		return
+	}
 	j := errors.Join(io.EOF)
 	j.(interface{ Unwrap() []error }).Unwrap()[0] = j
 	m := twoWriters()
