@@ -44,7 +44,6 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 				break
 			}
 		}
-		v.sentinelText[id] = host.Error()
 	}
 	v.sentinels[g] = id
 	return id

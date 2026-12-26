@@ -375,7 +375,9 @@ func (v *Executor) builtinErrorType(x int64) reflect.Type {
 func (v *Executor) dynamicTypeName(x int64) string {
 	switch kindOf(x) {
 	case wordSentinel:
-		v.errorText(x) // refuses a sentinel whose type the model cannot establish
+		if g, _ := v.opaque(x); g != nil {
+			panic(limitation(needsValue("a type name", g)))
+		}
 		fallthrough
 	case wordError:
 		return v.builtinErrorType(x).String()

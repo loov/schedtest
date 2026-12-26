@@ -204,6 +204,9 @@ func (v *Executor) dynamicType(x int64) types.Type {
 		case osDeadlineExceeded:
 			return osDeadlineErr
 		}
+		if g, _ := v.opaque(x); g != nil {
+			panic(limitation(needsValue("a type", g)))
+		}
 		return stringError
 	case wordContext:
 		return v.contextTypes[v.contextKind(x)]

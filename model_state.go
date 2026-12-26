@@ -75,7 +75,6 @@ type program struct {
 	globalValues  map[*ssa.Global]int64
 	keyLayouts    map[types.Type][]keyKind
 	sentinels     map[*ssa.Global]int64
-	sentinelText  map[int64]string // errorText results by sentinel ID
 	implements    map[implementsKey]bool
 	states        snapshotIndex
 	copies        []*image // full-copy reference runner
@@ -648,7 +647,6 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 		tuples:        map[string]int64{},
 		values:        [][]int64{nil},
 		sentinels:     map[*ssa.Global]int64{},
-		sentinelText:  map[int64]string{},
 		implements:    map[implementsKey]bool{},
 	}
 	p.labels = make(map[int64]string)

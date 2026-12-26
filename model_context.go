@@ -136,7 +136,7 @@ func (v *Executor) withValue(a, key, value int64) int64 {
 		// wrapContext rejects the parent before Go looks at the key.
 	case key == 0:
 		panic(libraryPanic("nil key"))
-	case !types.Comparable(v.dynamicType(key)):
+	case !types.Comparable(v.valueType(key)):
 		panic(libraryPanic("key is not comparable"))
 	}
 	return v.wrapContext(a, key, value)

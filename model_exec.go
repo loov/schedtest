@@ -1338,8 +1338,11 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		var value int64
 		ok := false
 		if x != 0 {
-			typ := v.dynamicType(x)
-			if iface, isInterface := i.AssertedType.Underlying().(*types.Interface); isInterface {
+			iface, isInterface := i.AssertedType.Underlying().(*types.Interface)
+			if g, _ := v.opaque(x); g != nil {
+				ok = v.opaqueHolds(x, i.AssertedType)
+				value = x // it refuses a concrete type that can match
+			} else if typ := v.dynamicType(x); isInterface {
 				key := implementsKey{typ, iface}
 				var cached bool
 				if ok, cached = v.implements[key]; !cached {

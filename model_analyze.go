@@ -29,7 +29,8 @@ type analysis struct {
 	globalFuncs  map[*ssa.Global]*ssa.Function
 	globals      []initializer
 	pkgInit      *ssa.Function
-	fixedErrors  map[*ssa.Global]bool // error variables checked by reassigned
+	fixedErrors  map[*ssa.Global]bool          // error variables checked by reassigned
+	errorValues  map[*ssa.Global]sentinelValue // what the declaration of each error variable tells
 	scopes       *scopes
 	functions    []*ssa.Function
 	probes       bool

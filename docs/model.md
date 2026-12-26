@@ -569,6 +569,10 @@ An error variable declared with `errors.New` keeps its identity. The
 model rejects it when initialization code or a test changes it. For
 another error that only needs identity comparisons, list its qualified
 name in `ModelConfig.Sentinels`.
+The model keeps only the identity of such an error. Comparing it and
+`errors.Is` with it as the target work. If a type assertion, `errors.As`,
+`errors.Unwrap` or an `Is` method depends on its value, the path fails as
+a model limitation that names the variable.
 
 The model rejects a global whose value comes from outside the Go source,
 through `//go:embed`, `//go:linkname` or `-ldflags=-X`. Pass such a value

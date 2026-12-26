@@ -6,6 +6,7 @@ import (
 	"go/types"
 	"io"
 	"io/fs"
+	"regexp"
 	"strings"
 	"syscall"
 
@@ -129,18 +130,11 @@ func (v *Executor) leafText(x int64) string {
 	if v.isErrno(x) {
 		return syscall.Errno(v.values[-stackBase-x][1]).Error()
 	}
-	if text, ok := v.sentinelText[x]; ok {
-		return text
+	g, value := v.sentinelOf(x)
+	if !value.hasText {
+		panic(limitation("the model does not know the text of the sentinel " + g.String()))
 	}
-	for g, id := range v.sentinels {
-		if id == x {
-			if text, ok := sentinelText(g); ok {
-				v.sentinelText[x] = text
-				return text
-			}
-		}
-	}
-	panic(limitation("error text unavailable for opaque error"))
+	return value.text
 }
 
 // errorLabel is errorText for failure messages. A configured sentinel
@@ -153,35 +147,142 @@ func (v *Executor) errorLabel(x int64) string {
 }
 
 func (v *Executor) leafLabel(x int64) string {
-	if _, ok := v.sentinelText[x]; !ok && kindOf(x) == wordSentinel {
-		for g, id := range v.sentinels {
-			if id != x {
-				continue
-			}
-			if _, ok := sentinelText(g); !ok {
-				return configName(v.program.root, g.Pkg.Pkg, g.Name())
-			}
-		}
+	if g, value := v.sentinelOf(x); g != nil && !value.hasText {
+		return configName(v.program.root, g.Pkg.Pkg, g.Name())
 	}
 	return v.leafText(x)
 }
 
-// sentinelText finds the errors.New text stored in g by its package init.
-func sentinelText(g *ssa.Global) (string, bool) {
-	if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
-		return host.Error(), true
-	}
-	if init := g.Pkg.Func("init"); init != nil {
-		for _, b := range init.Blocks {
-			for _, ins := range b.Instrs {
-				if st, ok := ins.(*ssa.Store); ok && st.Addr == g {
-					if c, ok := st.Val.(*ssa.Call); ok && intrinsicOf(c.Call.StaticCallee()).is("errors.New") {
-						if str, ok := c.Call.Args[0].(*ssa.Const); ok {
-							return constant.StringVal(str.Value), true
-						}
-					}
-				}
+// sentinelOf returns the variable whose ID is the word x and what the model
+// knows about its value. The variable is nil for any other word, which
+// includes the deadline errors and context.Canceled.
+func (v *Executor) sentinelOf(x int64) (*ssa.Global, sentinelValue) {
+	if kindOf(x) == wordSentinel {
+		for g, id := range v.sentinels {
+			if id == x {
+				return g, v.errorValues[g]
 			}
+		}
+	}
+	return nil, sentinelValue{}
+}
+
+// opaque is sentinelOf for a sentinel of a type that the model does not
+// represent. Only its identity is modeled. Every question about the type
+// or the methods of an error has to ask this first.
+func (v *Executor) opaque(x int64) (*ssa.Global, sentinelValue) {
+	if g, value := v.sentinelOf(x); g != nil && value.typ != stringError {
+		return g, value
+	}
+	return nil, sentinelValue{}
+}
+
+// opaqueHolds reports whether the value of an opaque sentinel can be
+// asserted to t. Its Error method and a type that differs decide that.
+func (v *Executor) opaqueHolds(x int64, t types.Type) bool {
+	g, value := v.opaque(x)
+	iface, ok := t.Underlying().(*types.Interface)
+	switch {
+	case ok && types.Implements(stringError, iface):
+		return true
+	case !ok && !types.Implements(t, stringError.(*types.Interface)):
+		return false
+	case value.typ != nil && !types.AssignableTo(value.typ, t):
+		return false
+	}
+	panic(limitation(needsValue("an assertion to "+t.String(), g)))
+}
+
+// valueType is dynamicType for a comparison of types. It also gives the
+// type of an opaque sentinel if its declaration tells it.
+func (v *Executor) valueType(x int64) types.Type {
+	if g, value := v.opaque(x); g != nil && value.typ != nil {
+		return value.typ
+	}
+	return v.dynamicType(x)
+}
+
+// sameValueType reports whether two non-nil interface words have one dynamic type.
+func (v *Executor) sameValueType(x, y int64) bool {
+	return x == y || types.Identical(v.valueType(x), v.valueType(y))
+}
+
+// needsValue explains why the model cannot answer a question about g.
+func needsValue(question string, g *ssa.Global) string {
+	return question + " depends on the value of the sentinel " + g.String() + ", which the model does not know"
+}
+
+// sentinelValue is what the source of an error variable tells about its
+// value at the start of a scenario.
+type sentinelValue struct {
+	// typ is nil if unknown, and stringError for the unexported type that
+	// errors.New returns.
+	typ     types.Type
+	text    string
+	hasText bool
+}
+
+// sentinelValue finds the value that the declaration of g stores.
+func (a *analysis) sentinelValue(g *ssa.Global) sentinelValue {
+	if value, ok := a.errorValues[g]; ok {
+		return value
+	}
+	var value sentinelValue
+	if !a.reassigned(g) {
+		if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
+			value = sentinelValue{typ: stringError, text: host.Error(), hasText: true}
+		} else {
+			value = declaredValue(a.declaration(g))
+		}
+	}
+	if a.errorValues == nil {
+		a.errorValues = map[*ssa.Global]sentinelValue{}
+	}
+	a.errorValues[g] = value
+	return value
+}
+
+// declaration returns the value that the declaration of g gives it, or nil.
+func (a *analysis) declaration(g *ssa.Global) ssa.Value {
+	for _, ins := range a.scope(g.Pkg).uses[g][g.Pkg.Func("init")] {
+		if store, ok := ins.(*ssa.Store); ok && store.Addr == g {
+			return store.Val
+		}
+	}
+	return nil
+}
+
+// wrapVerb finds a %w with any flags, width, precision or index.
+var wrapVerb = regexp.MustCompile(`%[^a-zA-Z%]*w`)
+
+func declaredValue(x ssa.Value) sentinelValue {
+	switch x := x.(type) {
+	case *ssa.MakeInterface:
+		return sentinelValue{typ: x.X.Type()}
+	case *ssa.Call:
+		fn := x.Call.StaticCallee()
+		if fn == nil || fn.Pkg == nil {
+			break
+		}
+		format, constant := constantText(x.Call.Args)
+		switch fn.Pkg.Pkg.Path() + "." + fn.Name() {
+		case "errors.New":
+			return sentinelValue{typ: stringError, text: format, hasText: constant}
+		case "fmt.Errorf":
+			// Errorf calls errors.New if there is nothing to wrap.
+			if constant && !wrapVerb.MatchString(format) {
+				return sentinelValue{typ: stringError, text: format, hasText: !strings.Contains(format, "%")}
+			}
+		}
+	}
+	return sentinelValue{}
+}
+
+// constantText returns the first argument if it is a constant.
+func constantText(args []ssa.Value) (string, bool) {
+	if len(args) > 0 {
+		if c, ok := args[0].(*ssa.Const); ok && c.Value != nil && c.Value.Kind() == constant.String {
+			return constant.StringVal(c.Value), true
 		}
 	}
 	return "", false
@@ -261,7 +362,11 @@ func (v *Executor) walkErrors(root int64, match func(int64) bool) (found, custom
 // target of a comparable type, or when it is a syscall.Errno whose Is
 // method accepts the target.
 func (v *Executor) sameError(err, target int64) bool {
-	if types.Comparable(v.dynamicType(target)) && v.equalWords(err, target) {
+	comparable := true // assume so for a sentinel of an unknown type
+	if g, value := v.opaque(target); g == nil || value.typ != nil {
+		comparable = types.Comparable(v.valueType(target))
+	}
+	if comparable && v.equalWords(err, target) {
 		return true
 	}
 	return v.isErrno(err) && !v.customError(err) && v.errnoIs(v.values[-stackBase-err][1], target)
@@ -272,17 +377,16 @@ func (v *Executor) errnoIs(code, target int64) bool {
 	if kindOf(target) != wordSentinel {
 		return false
 	}
-	for g, id := range v.sentinels {
-		if id != target {
-			continue
-		}
-		if host, ok := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; ok {
-			return syscall.Errno(code).Is(host)
-		}
-		if _, ok := sentinelText(g); !ok {
-			// The sentinel can be another name for one of these.
-			panic(limitation("errors.Is of a syscall.Errno and " + g.String() + ", whose value the model does not know"))
-		}
+	g, value := v.sentinelOf(target)
+	if g == nil {
+		return false
+	}
+	if host, ok := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; ok && value.typ != nil {
+		return syscall.Errno(code).Is(host)
+	}
+	if value.typ == nil {
+		// The sentinel can be another name for one of these.
+		panic(limitation(needsValue("errors.Is of a syscall.Errno", g)))
 	}
 	return false
 }
@@ -360,7 +464,11 @@ func (v *Executor) asBuiltin(err, target int64) (found, custom bool) {
 // With SharedMemory that is a store like any other, unless dst is a local
 // of the actor.
 func (v *Executor) assignError(err, dst int64, t types.Type) bool {
-	if !types.AssignableTo(v.dynamicType(err), t) {
+	if g, _ := v.opaque(err); g != nil {
+		if !v.opaqueHolds(err, t) {
+			return false
+		}
+	} else if !types.AssignableTo(v.dynamicType(err), t) {
 		return false
 	}
 	if v.sharedMemory && dst < stackBase {
@@ -376,7 +484,11 @@ func (v *Executor) assignError(err, dst int64, t types.Type) bool {
 
 // customError reports whether err itself may need a call to a user method.
 func (v *Executor) customError(err int64) bool {
-	if kindOf(err) != wordBox {
+	g, value := v.opaque(err)
+	switch {
+	case g != nil && (value.typ == nil || hasErrorHooks(value.typ)):
+		panic(limitation(needsValue("an Is, As or Unwrap method", g)))
+	case kindOf(err) != wordBox:
 		return false
 	}
 	if v.isErrno(err) {
@@ -384,7 +496,11 @@ func (v *Executor) customError(err int64) bool {
 		// the scenario supplied a replacement.
 		return v.tables[v.values[-stackBase-err][0]-1].methods["Is"] != nil
 	}
-	methods := types.NewMethodSet(v.dynamicType(err))
+	return hasErrorHooks(v.dynamicType(err))
+}
+
+func hasErrorHooks(t types.Type) bool {
+	methods := types.NewMethodSet(t)
 	for _, name := range []string{"Is", "As", "Unwrap"} {
 		if methods.Lookup(nil, name) != nil {
 			return true

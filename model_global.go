@@ -52,6 +52,7 @@ func preset(g *ssa.Global) string {
 func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 	g.Pkg.Build()
 	if slices.Contains(cfg.Sentinels, configName(a.root, g.Pkg.Pkg, g.Name())) && types.Identical(g.Type().(*types.Pointer).Elem(), types.Universe.Lookup("error").Type()) {
+		a.sentinelValue(g)
 		return true
 	}
 	if fixed, known := a.fixedErrors[g]; known {
@@ -63,6 +64,7 @@ func (a *analysis) global(g *ssa.Global, cfg ModelConfig) bool {
 			a.fixedErrors = map[*ssa.Global]bool{}
 		}
 		a.fixedErrors[g] = fixed
+		a.sentinelValue(g)
 		return fixed
 	}
 	for _, init := range a.globals {

@@ -89,12 +89,11 @@ func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
 		if newValue == 0 {
 			panic(libraryPanic("sync/atomic: " + verb + " of nil value into Value"))
 		}
-		typ := v.dynamicType(newValue)
-		if name == "atomic.CompareAndSwapValue" && a[1] != 0 && !types.Identical(v.dynamicType(a[1]), typ) {
+		if name == "atomic.CompareAndSwapValue" && a[1] != 0 && !v.sameValueType(a[1], newValue) {
 			panic(libraryPanic("sync/atomic: compare and swap of inconsistently typed values"))
 		}
 		old = v.Load(addr)
-		if old != 0 && !types.Identical(v.dynamicType(old), typ) {
+		if old != 0 && !v.sameValueType(old, newValue) {
 			panic(libraryPanic("sync/atomic: " + verb + " of inconsistently typed value into Value"))
 		}
 	} else {
