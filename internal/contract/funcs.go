@@ -943,7 +943,9 @@ func (f *funcs) bind(file ast.Node, pending *bindings) {
 				})
 				break
 			}
-			f.bindRange(n, f.info.TypeOf(n.X), pending)
+			rangeBindings(n, f.info.TypeOf(n.X), func(dst ast.Expr, value binding) {
+				f.assign([]ast.Expr{dst}, []binding{value}, pending)
+			})
 		case *ast.CompositeLit:
 			t := f.info.TypeOf(n)
 			if ptr, ok := t.Underlying().(*types.Pointer); ok {
@@ -1012,26 +1014,27 @@ func literalShape(t types.Type) types.Type {
 // A range assigns a map key, channel receive or container element.
 // Preserve its type for implicit struct copies, including through a
 // generic constraint. Numeric indexes never carry references.
-func (f *Rewriter) bindRange(n *ast.RangeStmt, t types.Type, pending *bindings) {
+func rangeBindings(n *ast.RangeStmt, t types.Type, visit func(ast.Expr, binding)) {
 	switch u := t.Underlying().(type) {
 	case *types.Interface:
 		for e := range u.EmbeddedTypes() {
-			f.bindRange(n, e, pending)
+			rangeBindings(n, e, visit)
 		}
 	case *types.Union:
 		for term := range u.Terms() {
-			f.bindRange(n, term.Type(), pending)
+			rangeBindings(n, term.Type(), visit)
 		}
 	case *types.Pointer:
 		if a, ok := u.Elem().Underlying().(*types.Array); ok {
-			f.bindRange(n, a, pending)
+			rangeBindings(n, a, visit)
 		}
 	case *types.Chan:
-		f.assign([]ast.Expr{n.Key}, []binding{{x: n.X, element: u.Elem()}}, pending)
+		visit(n.Key, binding{x: n.X, element: u.Elem()})
 	case *types.Map:
-		f.assign([]ast.Expr{n.Key, n.Value}, []binding{{x: n.X, element: u.Key(), mapKey: true}, {x: n.X, element: u.Elem()}}, pending)
+		visit(n.Key, binding{x: n.X, element: u.Key(), mapKey: true})
+		visit(n.Value, binding{x: n.X, element: u.Elem()})
 	case elementType: // array or slice
-		f.assign([]ast.Expr{n.Value}, []binding{{x: n.X, element: u.Elem()}}, pending)
+		visit(n.Value, binding{x: n.X, element: u.Elem()})
 	}
 }
 

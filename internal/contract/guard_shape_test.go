@@ -34,3 +34,20 @@ func TestGuardedAggregateRead(t *testing.T) {
 		checkGuard(t, prefix+expr+end, false)
 	}
 }
+
+func TestGuardedRangeCopy(t *testing.T) {
+	const prefix = "type box struct{mu *sync.Mutex; n int};func inspect(b box)bool{return b.n==0}\n//schedtest:ensures "
+	const end = "{x.mu.Lock();x.n++;x.mu.Unlock()"
+	for _, typ := range []string{"[]box", "*[2]box", "map[int]box", "S"} {
+		fn := "\nfunc f"
+		if typ == "S" {
+			fn += "[S ~[]box]"
+		}
+		fn += "(x *box, xs " + typ + ")" + end
+		checkGuard(t, prefix+"func()bool{for _,b:=range xs{if !inspect(b){return false}};return true}()"+fn, true)
+		checkGuard(t, prefix+"func()bool{var b any;for _,b=range xs{_ = b};return true}()"+fn, true)
+		checkGuard(t, prefix+"func()bool{for i:=range xs{_ = i};return true}()"+fn, false)
+		checkGuard(t, prefix+"func()bool{for i,_:=range xs{_ = i};return true}()"+fn, false)
+	}
+	checkGuard(t, prefix+"func()bool{for _,p:=range xs{if p==nil{return false}};return true}()\nfunc f(x *box,xs []*box)"+end, false)
+}

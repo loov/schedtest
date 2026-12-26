@@ -110,6 +110,17 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 			return false
 		}
 		switch e := n.(type) {
+		case *ast.RangeStmt:
+			// A range variable copies the element before any use of
+			// the variable, even when assigned to an interface.
+			rangeBindings(e, info.TypeOf(e.X), func(dst ast.Expr, value binding) {
+				if id, ok := ast.Unparen(dst).(*ast.Ident); dst == nil || ok && id.Name == "_" {
+					return
+				}
+				if c.guarded.aggregate(value.element, views) {
+					read = e.X
+				}
+			})
 		case *ast.ParenExpr:
 			return t.olds[e.Rparen] == nil
 		case *ast.UnaryExpr:
