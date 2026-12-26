@@ -33,7 +33,10 @@ var goTestFlags = func() map[string]bool {
 // testFlag is a flag in the arguments for go test. The name has no dashes
 // and drops "test." for flags go test accepts too. The zero value marks
 // a possible end of the flags at a custom argument.
-type testFlag struct{ name, value string }
+type testFlag struct {
+	name, value string
+	binary      bool // passed directly to the test binary after -args
+}
 
 // parseTestFlags returns the flags in args, which follow the package. The
 // test binary gets the flags that go test does not know and everything
@@ -81,10 +84,11 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		}
 		short := strings.TrimPrefix(name, "test.")
 		takesValue, known := goTestFlags[short]
-		if name == "test.fuzzworker" {
-			// A private testing flag. Only the prefixed spelling
+		private := name == "test.fuzzworker" || name == "test.testlogfile"
+		if private {
+			// Private testing flags. Only the prefixed spelling
 			// belongs to the test binary.
-			short, takesValue, known = name, false, true
+			short, takesValue, known = name, name == "test.testlogfile", true
 		} else if short != name {
 			takesValue, known = command.TestFlags[short]
 		} else if name == "h" || name == "help" {
@@ -92,6 +96,13 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 			known = true
 		} else if binary {
 			known = false
+		}
+		// A custom string flag can swallow one forwarded flag while a
+		// boolean leaves it in place. A later profile then sees a different
+		// directory, or a later directory applies to a different profile.
+		// Checking just the prefixes cannot distinguish these parses.
+		if custom && known && (short == "outputdir" || short == "test.testlogfile" || short == "coverprofile" || slices.Contains(profileFlags, short)) {
+			return flags, arg
 		}
 		if binary && custom && known && takesValue && !joined && len(args) > 0 && isFlag(args[0]) {
 			// The custom flag could consume this flag and expose its
@@ -102,7 +113,7 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 		// inject its own earlier in the argument list. A custom
 		// string flag may then consume the terminator after -v.
 		_, forwarded := command.TestFlags[short]
-		if binary || !known || short == "test.fuzzworker" || forwarded && !(json && short == "v") {
+		if binary || !known || private || forwarded && !(json && short == "v") {
 			custom = !known && !joined
 		}
 		if !joined {
@@ -123,7 +134,7 @@ func testFlags(args []string, json bool) (flags []testFlag, stray string) {
 			}
 		}
 		if known || strings.HasPrefix(name, "schedtest.") {
-			flags = append(flags, testFlag{short, value})
+			flags = append(flags, testFlag{short, value, binary})
 		}
 	}
 	return flags, ""
@@ -194,7 +205,7 @@ func goFlags(ctx context.Context, args []string) (map[string]string, []command.L
 	defaults, _ := parseTestFlags(env)
 	for _, f := range defaults {
 		flags[f.name] = f.value
-		if f.value == "" {
+		if f.value == "" && f.name != "outputdir" {
 			delete(flags, f.name)
 		}
 	}
@@ -247,7 +258,7 @@ func checkFlags(mode string, c config, env map[string]string) error {
 func checkTestFlags(mode string, c config, env map[string]string, stripVerbose bool) error {
 	given, stray := testFlags(c.goTest, stripVerbose)
 	if isFlag(stray) {
-		return usageError("schedtest %s: ambiguous value for %s after -args; use -name=value for custom flags", mode, stray)
+		return usageError("schedtest %s: ambiguous value for %s; use -name=value for custom flags", mode, stray)
 	}
 	if stray != "" {
 		return usageError("schedtest %s: unexpected %q after --; name the package before -- and put arguments for the tests after -args", mode, stray)

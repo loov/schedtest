@@ -69,6 +69,9 @@ func runTests(mode, target string, c config, replay *command.Record) error {
 		}
 	}
 	build := gosource.Build{Context: ctx, Flags: buildFlags(c.goTest)}
+	if err := checkGoOutputs(build, mode, target, c, env); err != nil {
+		return err
+	}
 	if err := build.CheckOverlay(); err != nil {
 		return err
 	}
@@ -215,22 +218,68 @@ func checkRun(mode, target string, c config, env map[string]string) error {
 	return fresh(c.cpu, "-cpu")
 }
 
-// sameOutput checks names before either file exists. For names that
+// outputTarget follows final symlinks even when their target has yet
+// to be created. Stat on the parent handles links within the directory.
+func outputTarget(name string) (string, error) {
+	for range 40 {
+		info, err := os.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return name, nil
+		}
+		if err != nil {
+			return "", err
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			return name, nil
+		}
+		target, err := os.Readlink(name)
+		if err != nil {
+			return "", err
+		}
+		dir, _ := filepath.Split(name)
+		if !filepath.IsAbs(target) {
+			target = dir + target
+		}
+		name = target
+	}
+	return "", fmt.Errorf("too many symbolic links resolving %s", name)
+}
+
+// sameOutput also handles aliases of an existing replay file. For names that
 // differ only in case, ask the destination filesystem how it folds them.
 func sameOutput(a, b string) (bool, error) {
-	x, y := filepath.Base(a), filepath.Base(b)
+	if left, err := os.Stat(a); err == nil {
+		if right, err := os.Stat(b); err == nil {
+			return os.SameFile(left, right), nil
+		}
+	}
+	a, err := outputTarget(a)
+	if err != nil {
+		return false, err
+	}
+	b, err = outputTarget(b)
+	if err != nil {
+		return false, err
+	}
+	dir, x := filepath.Split(a)
+	other, y := filepath.Split(b)
 	if !strings.EqualFold(x, y) {
 		return false, nil
 	}
-	if filepath.Clean(a) == filepath.Clean(b) {
+	if a == b {
 		return true, nil
 	}
-	dir := filepath.Dir(a)
+	if dir == "" {
+		dir = "."
+	}
+	if other == "" {
+		other = "."
+	}
 	first, err := os.Stat(dir)
 	if err != nil {
 		return false, err
 	}
-	second, err := os.Stat(filepath.Dir(b))
+	second, err := os.Stat(other)
 	if err != nil || !os.SameFile(first, second) {
 		return false, err
 	}
@@ -242,11 +291,11 @@ func sameOutput(a, b string) (bool, error) {
 		return false, err
 	}
 	defer os.Remove(probe)
-	if err := os.Mkdir(filepath.Join(probe, x), 0700); err != nil {
+	if err := os.Mkdir(profilePath(probe, x), 0700); err != nil {
 		return false, err
 	}
-	defer os.Remove(filepath.Join(probe, x))
-	_, err = os.Stat(filepath.Join(probe, y))
+	defer os.Remove(profilePath(probe, x))
+	_, err = os.Stat(profilePath(probe, y))
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
 	}

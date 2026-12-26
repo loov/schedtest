@@ -88,6 +88,7 @@ func exitCode(err error) int {
 // flags it uses, so the others fail to parse instead of being ignored.
 type config struct {
 	filter, bench, out, cpu, native string
+	input                           string // failure file to preserve on replay
 	compiled, overlay, tests        bool
 	goTest                          []string
 }
@@ -186,6 +187,7 @@ func run(args []string) error {
 		if target == "" {
 			return usageError("schedtest %s: expected a failure file", mode)
 		}
+		c.input = target
 		replay, err := command.Load(target)
 		if err != nil {
 			return err

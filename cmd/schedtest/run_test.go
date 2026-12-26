@@ -498,3 +498,58 @@ func TestLegacyPanicType(t *testing.T) {
 		t.Fatal("unversioned record did not match")
 	}
 }
+
+// Both go test and the test binary create output files before the
+// runner has a chance to save the failure record.
+func TestGoOutputCollisions(t *testing.T) {
+	module(t, "outputs", map[string]string{
+		"sub/outputs.go": "package sub; func Sample(){}",
+		"sub/outputs_test.go": `package sub
+import ("testing";_ "github.com/loov/schedtest")
+func TestPass(t *testing.T) {}`,
+	})
+	record := command.Record{Package: "example.test/outputs/sub", Test: "TestPass", Schedule: "0", Cause: "boom"}
+	if err := record.Save("saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	for i, args := range [][]string{
+		{"replay", "saved.json", "--", "-coverprofile=saved.json"},
+		{"minimize", "saved.json", "--", "-trace", "./saved.json"},
+		{"replay", "saved.json", "--", "-outputdir", "sub", "-trace=../saved.json"},
+		{"replay", "saved.json", "--", "-args", "-test.memprofile=../saved.json"},
+		{"replay", "saved.json", "--", "-args", "-test.memprofile=../saved.json", "-custom", "x", "-test.memprofile=other"},
+		{"explore", "./sub", "--", "-blockprofile=failure.json"},
+		{"explore", "./sub", "--", "-args", "-test.testlogfile=../failure.json"},
+		{"replay", "saved.json", "--", "-cover", "-args", "-test.coverprofile=../saved.json"},
+		{"replay", "saved.json", "--", "-cpuprofile=saved.json"},
+		{"profile", "./sub", "--", "-mutexprofile=cpu.out"},
+		{"explore", "-out=suite.test", "./sub", "--", "-o=suite.test"},
+		{"explore", "-out=sub/mem", "./sub", "--", "-memprofile=mem", "-outputdir=sub"},
+		{"replay", "saved.json", "--", "-coverprofile=saved.json", "-args", "-test.outputdir=sub"},
+	} {
+		if err := run(args); exitCode(err) != 2 {
+			t.Errorf("%d: %q: want refusal, got %v", i, args, err)
+		}
+		if r, err := command.Load("saved.json"); err != nil || r != record {
+			t.Fatalf("replay input overwritten: %+v, %v", r, err)
+		}
+	}
+	if os.Link("saved.json", "alias") == nil {
+		if err := run([]string{"replay", "saved.json", "--", "-coverprofile=alias"}); exitCode(err) != 2 {
+			t.Fatalf("alias of replay file: %v", err)
+		}
+	}
+	t.Setenv("GOFLAGS", "-mod=mod -outputdir=sub -coverprofile=../saved.json")
+	if err := run([]string{"replay", "saved.json"}); exitCode(err) != 2 {
+		t.Fatalf("GOFLAGS collision: %v", err)
+	}
+	if err := run([]string{"replay", "saved.json", "--", "-coverprofile=saved.json"}); exitCode(err) != statusNotReproduced {
+		t.Fatalf("explicit override: %v", err)
+	}
+	if _, err := os.Stat("sub/saved.json"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := command.Load("saved.json"); err != nil || r != record {
+		t.Fatalf("replay input overwritten: %+v, %v", r, err)
+	}
+}
