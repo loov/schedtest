@@ -507,3 +507,25 @@ func TestLauncherAliases(t *testing.T) {
 	checkGuard(t, use+"if x.a==nil{start=func(f func()){f()}}; start(x.mu.Unlock)", true)
 	checkGuard(t, "func other()func(func()){return func(f func()){f()}}\n"+use+"if x.a==nil{start=other()}; start(x.mu.Unlock)", true)
 }
+
+func TestPointeeWrites(t *testing.T) {
+	const pre = "type box struct{mu sync.Mutex;p *int}; type ptr *int;type alias = ptr\nfunc write[T any](p *T,v T){*p=v}\n//schedtest:ensures *x.p==1\nfunc(x *box) f(){x.mu.Lock();"
+	for _, tt := range []struct {
+		code string
+		want bool
+	}{
+		{"p:=ptr(x.p);(*p)++", true},
+		{"p:=alias(x.p);func(){*p=1}()", true},
+		{"write(x.p,1)", true},
+		{"for _,p:=range []ptr{x.p}{write(p,1)}", true},
+		{"p:=x.p;q:=&p;**q=1", true},
+		{"p:=x.p;write(&p,nil)", false},
+		{"p:=ptr(x.p);p=nil;_=p", false},
+		{"p:=x.p;q:=&p;*q=nil", false},
+		{"var p *int; q:=&p; *q=x.p", false},
+		{"var p *int; q:=&p; *q=x.p; **q=1", true},
+		{"a:=&[1]*int{x.p}; *a[0]=1", true},
+	} {
+		t.Run(tt.code, func(t *testing.T) { checkGuard(t, pre+tt.code+";x.mu.Unlock()", tt.want) })
+	}
+}

@@ -271,6 +271,14 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 	c.sources(x, false, func(x ast.Expr, _ int) { visit(x) })
 }
 
+type selection uint8
+
+const (
+	selectValue selection = iota
+	selectKey
+	dereference
+)
+
 // sources follows assignments to either storage or callable values.
 // Assigning through a pointer to a function variable changes only that
 // variable, whereas calling the variable follows its current values.
@@ -283,15 +291,15 @@ func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
 // the enclosing selection path for the result, not for the function.
 func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int)) {
 	var walk func(binding)
-	var keys []bool
+	var keys []selection
 	// Another path through the same variable may select a map key.
 	// Also cut cycles that grow the selection on every visit.
-	seen := map[token.Pos][][]bool{}
+	seen := map[token.Pos][][]selection{}
 	visiting := map[token.Pos]bool{}
 	// Replacing an element does not write through its value. Follow
 	// that value only when a later index selects it.
 	element := func(value binding, depth int, key bool) {
-		if len(keys) < depth || keys[len(keys)-depth] != key {
+		if len(keys) < depth || (keys[len(keys)-depth] == selectKey) != key {
 			return
 		}
 		old := keys
@@ -311,8 +319,11 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 			element(single(value), 1, false)
 		}
 	}
-	selectElement := func(b binding) {
-		keys = append(keys, b.mapKey)
+	selectElement := func(b binding, kind selection) {
+		if b.mapKey {
+			kind = selectKey
+		}
+		keys = append(keys, kind)
 		walk(binding{x: b.x, index: b.index})
 		keys = keys[:len(keys)-1]
 	}
@@ -324,7 +335,7 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 			return
 		}
 		if b.element != nil {
-			selectElement(b)
+			selectElement(b, selectValue)
 			return
 		}
 		switch e := ast.Unparen(x).(type) {
@@ -337,9 +348,9 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 		case *ast.SliceExpr:
 			walk(single(e.X))
 		case *ast.StarExpr:
-			walk(single(e.X))
+			selectElement(single(e.X), dereference)
 		case *ast.IndexExpr:
-			selectElement(single(e.X))
+			selectElement(single(e.X), selectValue)
 		case *ast.CompositeLit:
 			switch c.info.TypeOf(e).Underlying().(type) {
 			case *types.Array, *types.Slice, *types.Map:
@@ -350,9 +361,18 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 		case *ast.UnaryExpr:
 			switch e.Op {
 			case token.AND:
-				walk(single(e.X))
+				// Taking &p already marks p. Writing to it cannot
+				// reach the old pointer value stored there.
+				if calls || len(keys) > 0 {
+					old := keys
+					if len(keys) > 0 && keys[len(keys)-1] == dereference {
+						keys = slices.Clip(keys[:len(keys)-1])
+					}
+					walk(single(e.X))
+					keys = old
+				}
 			case token.ARROW:
-				selectElement(single(e.X))
+				selectElement(single(e.X), selectValue)
 			}
 		case *ast.CallExpr:
 			switch {

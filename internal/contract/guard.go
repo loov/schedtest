@@ -273,12 +273,10 @@ func (c *Rewriter) guardedFields() *guardedWrites {
 			// A store through p can change the pointee, but never
 			// writes through the value that it stores there.
 			c.storage(ptr.X, func(source ast.Expr) {
-				if types.Identical(c.info.TypeOf(ptr.X), c.info.TypeOf(source)) {
-					guardedPaths(c.info, source, 0, nil, func(path []*types.Var) {
-						guarded.add(path)
-						shared.add(path)
-					})
-				}
+				guardedPaths(c.info, source, 0, nil, func(path []*types.Var) {
+					guarded.add(path)
+					shared.add(path)
+				})
 			})
 		}
 	}
