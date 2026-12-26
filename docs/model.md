@@ -250,10 +250,12 @@ execute.
   for one concrete pointer type per scenario. Pointer arithmetic
   and integer casts of pointers are outside the model. Use concrete
   type assertions on values returned by `atomic.Value.Load`.
-  The model treats `atomic.Value.CompareAndSwap` as one operation.
-  In Go, a concurrent store of an equal value in a different box can
-  make the final pointer comparison fail after the values compared
-  equal. The model misses that failure.
+  When `atomic.Value.CompareAndSwap` matches a previously stored value,
+  another actor can run before the final pointer comparison. Storing
+  an equal value in a different box can make the swap fail. Storing
+  the original interface again preserves its data pointer. The model
+  approximates how Go shares storage for literals and small values.
+  Compiler optimizations can change which conversions share a box.
 - Every `sync.Map` method. Each call is one scheduling point like an
   atomic operation, and Range reads each key in a step of its own.
   Range visits keys in a fixed order, so a program that depends on

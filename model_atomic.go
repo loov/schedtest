@@ -56,8 +56,13 @@ func counterName(fn *ssa.Function) string {
 
 // atomic parks before the operation.
 func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
-	if how == parks && v.park(name, 1) {
-		return 0, stopped
+	if how == parks {
+		if name == "atomic.CompareAndSwapValue" && v.t.top().cas != 0 {
+			return v.commitValue(a)
+		}
+		if v.park(name, 1) {
+			return 0, stopped
+		}
 	}
 	addr := a[0]
 	if strings.HasPrefix(name, "atomic.Store") && name != "atomic.StoreValue" {
@@ -97,9 +102,13 @@ func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
 	x := a[1]
 	result := old
 	switch {
-	case strings.HasPrefix(name, "atomic.CompareAndSwapValue"):
+	case name == "atomic.CompareAndSwapValue":
 		if !v.equalWords(old, x) {
 			return 0, finished
+		}
+		if how == parks && old != 0 {
+			v.t.top().cas = old
+			return v.commitValue(a)
 		}
 		x, result = a[2], 1
 	case strings.HasPrefix(name, "atomic.CompareAndSwap"):
@@ -122,6 +131,108 @@ func (v *Executor) atomic(how behavior, name string, a words) (int64, outcome) {
 	}
 	v.Store(addr, x)
 	return result, finished
+}
+
+// commitValue models the pointer CAS after Go has compared the values.
+// A concurrent store can install an equal value in a different box.
+// Keeping the observed word alive also lets a store restore the same box.
+func (v *Executor) commitValue(a words) (int64, outcome) {
+	if v.park("atomic.CompareAndSwapValue.commit", 1) {
+		return 0, stopped
+	}
+	f := v.t.top()
+	seen := f.cas
+	f.cas = 0
+	if v.Load(a[0]) != seen {
+		return 0, finished
+	}
+	v.Store(a[0], a[2])
+	return 1, finished
+}
+
+// Only atomic.Value.CompareAndSwap can distinguish two boxes holding
+// equal data. Classify conversions once for programs that use it.
+type boxStorage uint8
+
+const (
+	sharedBox boxStorage = iota // direct pointer or static data
+	freshBox
+	numberBox
+	stringBox
+)
+
+func (b boxStorage) cached(x int64) bool {
+	// runtime.convT16, convT32 and convT64 use staticuint64s.
+	return b == numberBox && uint64(x) < 256 || b == stringBox && x == 0
+}
+
+func storageFor(src ssa.Value) boxStorage {
+	t := src.Type()
+	if _, ok := src.(*ssa.Const); ok || !types.Comparable(t) || gcSizes.Sizeof(t) == 0 {
+		return sharedBox
+	}
+	// SSA builds a composite literal in a temporary and loads it at
+	// the opening brace. Go can keep a constant literal in static data.
+	if load, ok := src.(*ssa.UnOp); ok {
+		if tmp, ok := load.X.(*ssa.Alloc); ok && tmp.Pos() == load.Pos() && constantInit(tmp, load) {
+			return sharedBox
+		}
+	}
+	// Single-element wrappers use the storage of their sole component.
+	for {
+		switch u := t.Underlying().(type) {
+		case *types.Array:
+			if u.Len() != 1 {
+				return freshBox
+			}
+			t = u.Elem()
+		case *types.Struct:
+			if u.NumFields() != 1 {
+				return freshBox
+			}
+			t = u.Field(0).Type()
+		case *types.Pointer, *types.Chan:
+			return sharedBox
+		case *types.Basic:
+			switch u.Kind() {
+			case types.UnsafePointer, types.Bool, types.Int8, types.Uint8:
+				return sharedBox
+			case types.String:
+				return stringBox
+			case types.Complex64, types.Complex128:
+				// The model word is a pair ID, not the data bits.
+				return freshBox
+			}
+			return numberBox
+		default:
+			return freshBox
+		}
+	}
+}
+
+// constantInit recognizes a temporary used only to assemble constants
+// and read the complete value once.
+func constantInit(addr ssa.Value, load *ssa.UnOp) bool {
+	for _, ref := range *addr.Referrers() {
+		switch r := ref.(type) {
+		case *ssa.DebugRef:
+		case *ssa.UnOp:
+			if r != load {
+				return false
+			}
+		case *ssa.Store:
+			if _, ok := r.Val.(*ssa.Const); !ok {
+				return false
+			}
+		case *ssa.FieldAddr, *ssa.IndexAddr:
+			if !constantInit(r.(ssa.Value), load) {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // atomicWord applies the signed or unsigned truncation required by a 32-bit

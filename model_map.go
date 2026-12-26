@@ -76,7 +76,7 @@ func dynamicKey(t types.Type) bool { return types.IsInterface(t) || floating(t) 
 
 func (v *Executor) sameKey(t types.Type, x, y int64) bool {
 	if types.IsInterface(t) {
-		return v.equalWords(x, y)
+		return v.equalWords(v.lockerBox(t, x), v.lockerBox(t, y))
 	}
 	return v.numberBinary(t.Underlying().(*types.Basic).Kind(), token.EQL, x, y) != 0
 }

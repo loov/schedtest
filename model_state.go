@@ -229,6 +229,7 @@ type frame struct {
 	defers []int64
 	base   int
 	locals []object
+	cas    int64 // interface observed by a pending atomic.Value.CompareAndSwap
 	// unwind is set while the frame runs its deferred calls because of a
 	// panic or runtime.Goexit, see Executor.unwind.
 	unwind unwinding
@@ -298,11 +299,11 @@ func (p *program) save(t *thread) {
 		defers := p.pack(f.defers...)
 		f.regs = p.values[regs]
 		f.defers = p.values[defers]
-		var unwind int64
-		if f.unwind != 0 {
-			unwind = p.pack(int64(f.unwind), f.panicValue, f.panicText)
+		var pending int64
+		if f.unwind != 0 || f.cas != 0 {
+			pending = p.pack(int64(f.unwind), f.panicValue, f.panicText, f.cas)
 		}
-		key = append(key, f.id, int64(f.pc), int64(f.base), p.saveLocals(f), regs, defers, unwind)
+		key = append(key, f.id, int64(f.pc), int64(f.base), p.saveLocals(f), regs, defers, pending)
 	}
 	t.frameID = p.pack(key...)
 	p.frameKey = key

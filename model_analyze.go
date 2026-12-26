@@ -38,8 +38,9 @@ type analysis struct {
 	interpret    bool
 	contexts     bool
 	box          map[*ssa.MakeInterface]int64
-	locker       int64         // table of *sync.Mutex for Locker words, see lockerBox
-	condWait     *ssa.Function // Cond.Wait for a Locker other than *sync.Mutex
+	boxStorage   map[*ssa.MakeInterface]boxStorage // only for atomic.Value.CompareAndSwap
+	locker       int64                             // table of *sync.Mutex for Locker words, see lockerBox
+	condWait     *ssa.Function                     // Cond.Wait for a Locker other than *sync.Mutex
 	// errorModels holds the libmodel copies of errors and fmt operations
 	// that may need to call methods of the program.
 	errorModels map[string]*ssa.Function
@@ -146,7 +147,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	}
 	var issues []string
 	var pointer types.Type
-	var callbacks, timerControl bool
+	var callbacks, timerControl, valueCAS bool
 	var visit func(*ssa.Function, []string)
 	loadErrorModel := func(name string, path []string) {
 		if a.errorModels[name] == nil {
@@ -436,6 +437,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					}
 					a.hasBacking = a.hasBacking || use&needsBacking != 0
 					a.guarded = a.guarded || use&needsGuard != 0
+					valueCAS = valueCAS || op.is("atomic.CompareAndSwapValue")
 					a.tryWriter = a.tryWriter || op.is("sync.RWMutex.TryLock")
 					a.tryLocks = a.tryLocks || use&needsTryLocks != 0
 					a.syncState = a.syncState || use&needsSyncState != 0
@@ -505,6 +507,12 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	if len(issues) > 0 {
 		slices.Sort(issues)
 		return a, fmt.Errorf("model: %s", strings.Join(slices.Compact(issues), "\n"))
+	}
+	if valueCAS {
+		a.boxStorage = make(map[*ssa.MakeInterface]boxStorage)
+		for box := range a.box {
+			a.boxStorage[box] = storageFor(box.X)
+		}
 	}
 	return a, nil
 }

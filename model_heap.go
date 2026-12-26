@@ -492,6 +492,9 @@ func (g *collector) continuation(t *thread) {
 		for _, r := range g.registerRoots(&f) {
 			f.regs[r.addr] = g.word(r.kind, r.typ, f.regs[r.addr])
 		}
+		if f.cas != 0 {
+			t.frames[k].cas = g.boxed(f.cas)
+		}
 		if f.unwind.panics() {
 			t.frames[k].panicValue = g.word(g.wordKind(anyType), anyType, f.panicValue)
 		}

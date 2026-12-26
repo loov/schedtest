@@ -90,16 +90,8 @@ func (v *Executor) wrapContext(parent, key, value int64) int64 {
 	if parent == 0 {
 		panic(libraryPanic("cannot create context from nil parent"))
 	}
-	// WithoutCancel returns a comparable value containing just its parent.
-	if key == 0 {
-		for _, objects := range [][]object{v.fixed, v.objects} {
-			for _, obj := range objects {
-				if b, ok := obj.elem.(*backing); ok && b.kind == contextStorage && v.contextKind(obj.base) == detachedKind && v.Load(obj.base+ctxParent) == parent {
-					return obj.base
-				}
-			}
-		}
-	}
+	// Two WithoutCancel results with equal parents compare equal, but
+	// atomic.Value.CompareAndSwap observes their distinct data pointers.
 	a := v.backingStore(ctxWords, contextStorage, nil)
 	v.Store(a+ctxParent, parent)
 	v.Store(a+ctxKey, key)

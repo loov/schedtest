@@ -197,7 +197,7 @@ func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 		return -stackBase - v.pack(v.locker, x)
 	}
 	if id := v.box[i]; id != 0 {
-		return -stackBase - v.pack(id, x)
+		return v.interfaceBox(id, x, v.boxStorage[i])
 	}
 	return x
 }

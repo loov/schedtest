@@ -108,7 +108,7 @@ func (a *analysis) resolve(root *ssa.Function, site ssa.CallInstruction, table i
 // tells which representation holds it:
 //
 //	x < errorTag              error node from errors.New, fmt.Errorf or errors.Join
-//	errorTag < x < -stackBase box: values[-stackBase-x] holds {table, payload}
+//	errorTag < x < -stackBase box: values[-stackBase-x] holds {table, payload[, storage]}
 //	-stackBase <= x < 0       package error variable such as io.EOF, or the
 //	                          Background and TODO contexts
 //	x == 0                    nil
@@ -219,10 +219,25 @@ func (v *Executor) lockerBox(from types.Type, x int64) int64 {
 	return -stackBase - v.pack(v.locker, x)
 }
 
+// interfaceBox preserves the data pointer of a new interface when
+// atomic.Value.CompareAndSwap can observe it. Runtime-created values
+// need the same storage policy as explicit interface conversions.
+func (v *Executor) interfaceBox(table, value int64, storage boxStorage) int64 {
+	if v.boxStorage != nil && storage != sharedBox && (v.mode == inSetup || v.mode == inActor) {
+		// Zero denotes the runtime cache, distinct from a literal.
+		var addr int64
+		if !storage.cached(value) {
+			addr = v.allocate(1, types.Typ[types.Int])
+		}
+		return -stackBase - v.pack(table, value, addr)
+	}
+	return -stackBase - v.pack(table, value)
+}
+
 // equalWords compares interface words like Go's ==, which panics when both
-// hold the same uncomparable type. Boxes of one type share a table, and
-// equal payloads intern to the same box. A payload that holds interfaces
-// compares part by part, since an inner comparison can panic.
+// hold the same uncomparable type. Boxes of one type share a table.
+// Compare their payloads independently of the storage identity used by
+// atomic.Value. An inner interface comparison can itself panic.
 func (v *Executor) equalWords(x, y int64) bool {
 	return v.compareInterface(x, y, uncomparable)
 }
@@ -248,6 +263,11 @@ func (m comparisonMode) prefix() string {
 // compareInterface also checks map keys. The runtime reports different
 // errors for comparison, hashing and a lookup in a nil map.
 func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
+	// A detached context is a value struct containing its parent.
+	// All other built-in contexts compare by identity.
+	for x != y && x > 0 && y > 0 && v.contextKind(x) == detachedKind && v.contextKind(y) == detachedKind {
+		x, y = v.Load(x+ctxParent), v.Load(y+ctxParent)
+	}
 	if kindOf(x) == wordBox && kindOf(y) == wordBox {
 		a, b := v.values[-stackBase-x], v.values[-stackBase-y]
 		if a[0] == b[0] {
@@ -262,6 +282,7 @@ func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
 				n := width(t)
 				return v.equalParts(t, v.words(a[1], n), v.words(b[1], n), mode)
 			}
+			return a[1] == b[1]
 		}
 	}
 	return x == y
@@ -320,7 +341,7 @@ func (v *Executor) equalParts(t types.Type, x, y []int64, mode comparisonMode) b
 		// Hashing must keep checking later fields even after a NaN.
 		return mode != uncomparable || v.numberBinary(u.Kind(), token.EQL, x[0], y[0]) != 0
 	case *types.Interface:
-		return v.compareInterface(x[0], y[0], mode)
+		return v.compareInterface(v.lockerBox(t, x[0]), v.lockerBox(t, y[0]), mode)
 	case *types.Struct:
 		// An atomic.Value stores its interface in one word.
 		if kind, ok := specialKind(t); ok && kind == traceBox {
@@ -417,6 +438,13 @@ func (g *collector) boxed(x int64) int64 {
 	case wordBox:
 		box := g.values[-stackBase-x]
 		value := g.value(g.tables[box[0]-1].typ, box[1])
+		if len(box) == 3 {
+			addr := box[2]
+			if addr != 0 {
+				addr = g.address(addr)
+			}
+			return -stackBase - g.pack(box[0], value, addr)
+		}
 		return -stackBase - g.pack(box[0], value)
 	case wordContext:
 		if x > 0 {

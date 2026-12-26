@@ -71,6 +71,7 @@ func TestFrameKey(t *testing.T) {
 		"defers":     func(f *frame) { f.defers = []int64{17} },
 		"base":       func(f *frame) { f.base = 17 },
 		"locals":     func(f *frame) { f.locals = []object{{base: 17, size: 1, elem: types.Typ[types.Int]}} },
+		"cas":        func(f *frame) { f.cas = 17 },
 		"unwind":     func(f *frame) { f.unwind = 2 },
 		"panicValue": func(f *frame) { f.panicValue = 17 },
 		"panicText":  func(f *frame) { f.panicText = 17 },

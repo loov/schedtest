@@ -555,8 +555,11 @@ func (v *Executor) recoverFailure(unwound *bool) {
 			f := v.t.top()
 			f.unwind, f.panicText = f.unwind.panicked(), v.str(site+": "+msg)
 			value := v.str(msg)
+			storage := sharedBox
 			switch e := e.(type) {
 			case *boundsPanic:
+				storage = freshBox
+				defer v.recoverFailure(nil) // allocating the box can hit the heap limit
 				value = v.pack(value, e.index.x, e.limit, boolWord(e.index.unsigned), e.code)
 			case unhashablePanic:
 				value = v.pack(value, e.table)
@@ -568,7 +571,7 @@ func (v *Executor) recoverFailure(unwound *bool) {
 				v.Store(addr, v.assertionID(e))
 				value = addr
 			}
-			f.panicValue = -stackBase - v.pack(table, value)
+			f.panicValue = v.interfaceBox(table, value, storage)
 			// An instruction can panic before it reaches the gate that the
 			// actor resumes from. The deferred functions park on their own.
 			v.resuming = false
