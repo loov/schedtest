@@ -1,7 +1,6 @@
 package libmodel
 
 import (
-	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -33,7 +32,12 @@ func (b *Builder) Grow(n int) {
 	if n < 0 {
 		panic("strings.Builder.Grow: negative count")
 	}
-	b.buf = slices.Grow(b.buf, n)
+	if cap(b.buf)-len(b.buf) < n {
+		// Builder.grow allocates before copying, even when n overflows.
+		buf := make([]byte, 2*cap(b.buf)+n)
+		copy(buf, b.buf)
+		b.buf = buf[:len(b.buf)]
+	}
 }
 
 func (b *Builder) Write(p []byte) (int, error) {

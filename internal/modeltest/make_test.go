@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 	"unsafe"
 
@@ -160,6 +161,24 @@ func TestAppendMakeOverflow(t *testing.T) {
 			panicProgram(a, bad, func() { _ = append(list{1}, make(list, -n)...) })
 		})
 	}, schedtest.Options{})
+}
+
+func TestBuilderGrowOverflow(t *testing.T) {
+	if unsafe.Sizeof(int(0)) < 8 {
+		t.Skip("MaxInt bytes fit in a 32-bit allocation size")
+	}
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("grow", func(a *schedtest.Actor) {
+			var b strings.Builder
+			n := math.MaxInt - a.Choose("delta", 1)
+			panicProgram(a, "runtime runtime error: makeslice: len out of range", func() { b.Grow(n) })
+			b.WriteString("text")
+			b.Grow(12)
+			if b.String() != "text" || b.Cap() < 16 {
+				a.Fatal("lost content or capacity")
+			}
+		})
+	})
 }
 
 //go:noinline
