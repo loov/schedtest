@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/token"
 	"go/types"
+	"maps"
 	"slices"
 	"strings"
 	"syscall"
@@ -29,7 +30,7 @@ func (v *Executor) testCaptures(root *ssa.Function) []int64 {
 	var args []int64
 	handles := map[*ssa.Parameter]int64{}
 	for _, free := range root.FreeVars {
-		param, ok := testOrigin(free)
+		param, ok := v.testOrigin(free, free, map[ssa.Value]bool{})
 		if !ok {
 			panic(limitation(fmt.Sprintf("%s: cannot determine captured testing handle %s", root.Prog.Fset.Position(free.Pos()), free.Name())))
 		}
@@ -50,19 +51,18 @@ func (v *Executor) testCaptures(root *ssa.Function) []int64 {
 
 // testOrigin follows a captured variable back to its sole initializer.
 // The model cannot read the host closure to resolve ambiguous bindings.
-func testOrigin(free *ssa.FreeVar) (*ssa.Parameter, bool) {
-	seen := map[ssa.Value]bool{}
-	for x := ssa.Value(free); !seen[x]; {
+func (a *analysis) testOrigin(free *ssa.FreeVar, x ssa.Value, seen map[ssa.Value]bool) (*ssa.Parameter, bool) {
+	for !seen[x] {
 		seen[x] = true
 		switch v := x.(type) {
 		case *ssa.Parameter:
 			if fn := v.Parent(); fn.Parent() == nil && testEntry(fn) {
 				return v, true
 			}
-			// A helper argument can still stand in for a test when
-			// the scenario only uses it for reporting.
-			_, ok := testCell(free, nil)
-			return v, ok
+			if _, ok := testCell(free, nil); !ok {
+				return nil, false
+			}
+			return a.testArgument(free, v, seen)
 		case *ssa.Const:
 			return nil, v.IsNil()
 		case *ssa.FreeVar:
@@ -91,6 +91,53 @@ func testOrigin(free *ssa.FreeVar) (*ssa.Parameter, bool) {
 		}
 	}
 	return nil, false
+}
+
+// A helper parameter can stand in for a reporting handle only if every
+// call agrees on whether it is nil. Refuse indirect or mixed uses.
+func (a *analysis) testArgument(free *ssa.FreeVar, param *ssa.Parameter, seen map[ssa.Value]bool) (*ssa.Parameter, bool) {
+	fn := param.Parent()
+	if fn.Pkg == nil || fn.Signature.Recv() != nil {
+		return nil, false
+	}
+	index := slices.Index(fn.Params, param)
+	var found bool
+	var handle *ssa.Parameter
+	scope := a.scope(fn.Pkg)
+	for _, caller := range slices.Concat(scope.init, scope.indirect, scope.other) {
+		for callee, ins := range functionRefs(caller) {
+			if callee != fn {
+				continue
+			}
+			refs := []ssa.Instruction{ins}
+			if closure, ok := ins.(*ssa.MakeClosure); ok {
+				refs = uses(closure)
+			}
+			for _, ref := range refs {
+				call, ok := ref.(ssa.CallInstruction)
+				if !ok {
+					return nil, false
+				}
+				var arg *ssa.Parameter
+				switch target := call.Common().StaticCallee(); {
+				case target == fn:
+					arg, ok = a.testOrigin(free, call.Common().Args[index], maps.Clone(seen))
+				case intrinsicName(target) == "testing.T.Run":
+					arg = param // testing supplies a fresh handle
+				default:
+					return nil, false
+				}
+				if !ok || found && (arg == nil) != (handle == nil) {
+					return nil, false
+				}
+				found = true
+				if arg != nil {
+					handle = param
+				}
+			}
+		}
+	}
+	return handle, found
 }
 
 // testCell follows captures of a testing variable outside setup, where a

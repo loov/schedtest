@@ -82,3 +82,45 @@ func TestTestingCaptureBeforeStore(t *testing.T) {
 		t.Fatalf("want ambiguous captured variable, got %v", err)
 	}
 }
+
+func nilHandleSetup(t *testing.T) func(*schedtest.Scenario) {
+	return func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) {
+			defer func() {
+				if recover() == nil {
+					panic("nil receiver did not panic")
+				}
+			}()
+			t.Helper()
+		})
+	}
+}
+
+func mixedHandleSetup(t *testing.T) func(*schedtest.Scenario) {
+	return func(s *schedtest.Scenario) {
+		s.Go("check", func(*schedtest.Actor) { t.Helper() })
+	}
+}
+
+func TestTestingCaptureNilHelper(t *testing.T) {
+	var alias *testing.T
+	schedtest.Both(t, nilHandleSetup(alias))
+	for _, setup := range []func(*schedtest.Scenario){mixedHandleSetup(nil), mixedHandleSetup(t)} {
+		_, err := schedtest.Compile(setup)
+		if err == nil || !strings.Contains(err.Error(), "captured") {
+			t.Fatalf("want ambiguous captured variable, got %v", err)
+		}
+	}
+}
+
+func TestTestingCaptureSubtest(t *testing.T) {
+	key := 42
+	t.Run("helper", func(t *testing.T) {
+		if key != 42 {
+			t.Fatal(key)
+		}
+		schedtest.Check(t, func(s *schedtest.Scenario) {
+			s.Go("check", func(*schedtest.Actor) { t.Helper() })
+		}, schedtest.Options{})
+	})
+}

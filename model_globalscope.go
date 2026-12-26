@@ -670,24 +670,38 @@ func (a *analysis) writtenOutsideInit(s *initScope, g *ssa.Global, cfg ModelConf
 
 // references reports whether fn names a function in set.
 func references(fn *ssa.Function, set map[*ssa.Function]bool) bool {
-	var args []*ssa.Value
 	if len(set) == 0 {
 		return false
 	}
-	for _, block := range fn.Blocks {
-		for _, ins := range block.Instrs {
-			args = ins.Operands(args[:0])
-			for _, arg := range args {
-				if arg == nil {
+	for f := range functionRefs(fn) {
+		if set[f] {
+			return true
+		}
+	}
+	return false
+}
+
+// functionRefs includes indirect uses such as a function passed as an argument.
+func functionRefs(fn *ssa.Function) iter.Seq2[*ssa.Function, ssa.Instruction] {
+	return func(yield func(*ssa.Function, ssa.Instruction) bool) {
+		var args []*ssa.Value
+		for _, block := range fn.Blocks {
+			for _, ins := range block.Instrs {
+				if _, debug := ins.(*ssa.DebugRef); debug {
 					continue
 				}
-				if f, ok := (*arg).(*ssa.Function); ok && set[f] {
-					return true
+				args = ins.Operands(args[:0])
+				for _, arg := range args {
+					if arg == nil {
+						continue
+					}
+					if f, ok := (*arg).(*ssa.Function); ok && !yield(f, ins) {
+						return
+					}
 				}
 			}
 		}
 	}
-	return false
 }
 
 // packageInit reports whether fn is the synthesized initializer of a

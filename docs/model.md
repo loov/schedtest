@@ -33,8 +33,9 @@ schedules have different steps.
 Setup may capture a `*testing.T` for `Helper`, `Error`, `Errorf`,
 `Fatal` and `Fatalf`. The model preserves nil handles and aliases of the
 test parameter when it can trace a single initializer. A handle passed
-to a helper can still report failures. If the scenario compares an
-unknown handle or captures a reassigned one, compilation fails. Move
+to a helper can still report failures when its callers agree on
+whether the argument is nil. If the scenario compares an unknown
+handle or captures a reassigned one, compilation fails. Move
 the comparison into the test or pass its result as a case input.
 
 The interpreted runner stops at the first failure,
