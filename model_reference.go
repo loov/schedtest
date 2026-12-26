@@ -138,9 +138,8 @@ func comparisonLayout(dst []wordComparison, t types.Type) {
 	if len(dst) == 0 {
 		return
 	}
-	// Named basic types such as time.Duration still carry plain values.
-	if _, basic := t.Underlying().(*types.Basic); !basic && special(t) != "" {
-		if k, ok := specialKind(t); !ok || k != traceScalar {
+	if k, ok := opaqueLayout(t); ok {
+		if k != traceScalar {
 			return
 		}
 		dst[0] = compareScalar

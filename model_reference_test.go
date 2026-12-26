@@ -115,3 +115,28 @@ func TestDifferenceComplex(t *testing.T) {
 		}
 	}
 }
+
+// TypeAssertionError has pointer fields in Go, but its model word is a
+// runner-local ID. Different types may produce the same error text.
+func TestDifferenceAssertion(t *testing.T) {
+	pkg := types.NewPackage("runtime", "runtime")
+	typ := types.NewNamed(types.NewTypeName(0, pkg, "TypeAssertionError", nil), types.NewStruct([]*types.Var{
+		types.NewField(0, pkg, "actual", types.NewPointer(types.Typ[types.Int]), false),
+	}, nil), nil)
+	x := assertionPanic{concrete: types.Typ[types.Int]}
+	y := assertionPanic{concrete: types.Typ[types.String]}
+	s := &image{program: &program{fixed: []object{{1, 2, types.NewArray(typ, 2)}}, assertions: []assertionPanic{x}}, flat: []int64{0, 0, 1}}
+	other := &image{program: &program{assertions: []assertionPanic{y, x}}, flat: []int64{0, 0, 2}}
+	if diff := s.difference(other); diff != "" {
+		t.Error(diff)
+	}
+	for _, id := range []int64{0, 1} {
+		other.flat[2] = id
+		if s.difference(other) == "" {
+			t.Errorf("missed different assertion at ID %d", id)
+		}
+	}
+	if name, elem := fieldAt(typ, 0); name != "" || elem != typ {
+		t.Errorf("exposed runtime field %q of type %v", name, elem)
+	}
+}
