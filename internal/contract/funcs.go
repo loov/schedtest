@@ -1580,7 +1580,7 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 	case *ast.SliceExpr:
 		f.follow(x.X, path, yield)
 	case *ast.TypeAssertExpr:
-		if holdsFunc(f.bindingType(value)) {
+		if x.Type == nil || holdsFunc(f.bindingType(value)) { // v.(type) has no type
 			f.follow(x.X, path, yield)
 		}
 	case *ast.StarExpr:
