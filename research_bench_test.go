@@ -1,0 +1,205 @@
+package schedtest
+
+import (
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/loov/schedtest/internal/gosource"
+	"github.com/loov/schedtest/internal/ssac"
+	"golang.org/x/tools/go/ssa"
+)
+
+type studyTarget struct {
+	dir, name, plan string
+	fixed           bool
+}
+
+var studyTargets = []studyTarget{
+	{"examples/race", "PageHits", "newPageHits", true},
+	{"examples/indexed", "Latency", "newLatency", true},
+	{"examples/selectcase", "JobResult", "newJobResult", false},
+	{"examples/selectcase", "Stream", "newStream", false},
+	{"examples/rowbuffer", "transferSSA", "newTransfer", false},
+	{"internal/modeltest", "transfer", "", false},
+	{"internal/modeltest", "sparseHeap", "", false},
+}
+
+// TestStudyBenchmarks builds each variant before running a series of
+// alternating samples. Use SCHEDTEST_STUDY_BUILD to stop after the smoke
+// tests and retain the binaries for profiling.
+func TestStudyBenchmarks(t *testing.T) {
+	parent := os.Getenv("SCHEDTEST_STUDY_BENCH")
+	if parent == "" {
+		t.Skip("set SCHEDTEST_STUDY_BENCH to an output directory")
+	}
+	out, err := os.MkdirTemp(parent, "bench-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log("results in", out)
+	pkgs := map[string]*ssa.Package{}
+	var w wholeStudy
+	for _, target := range studyTargets {
+		pkg := pkgs[target.dir]
+		if pkg == nil {
+			pkg = studyPackage(t, target.dir)
+			pkgs[target.dir] = pkg
+		}
+		if err := w.add(pkg.Func(target.name), ModelConfig{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start := time.Now()
+	whole := w.overlay(t)
+	t.Log("emit general", time.Since(start))
+	type executable struct{ dir, bin, mode, label string }
+	var binaries []executable
+	type block struct{ path, src string }
+	blocks := map[string]block{}
+	for _, target := range studyTargets {
+		dir := target.dir
+		pkg := pkgs[dir]
+		path := func(base string) string {
+			p, err := filepath.Abs(filepath.Join(dir, base))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		if _, ok := blocks[dir]; !ok {
+			// Limit block generation to the scenario's own package.
+			meta, err := gosource.List(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			files, err := meta.TestFiles(meta.TestGoFiles[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			start := time.Now()
+			src, n, err := GenerateBlocks(dir, files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Log(dir, "emit regions", time.Since(start), "bytes", len(src), "blocks", n)
+			tmp := filepath.Join(t.TempDir(), "regions.go")
+			studyWrite(t, tmp, src)
+			if n > 0 {
+				blocks[dir] = block{path("regions_ssa_test.go"), tmp}
+			} else {
+				blocks[dir] = block{}
+			}
+		}
+		modes := []string{"model", "region", "whole"}
+		if target.plan != "" {
+			modes = append(modes, "plan")
+		}
+		if target.fixed {
+			modes = append(modes, "fixed")
+		}
+		for _, mode := range modes {
+			edits := map[string]string{}
+			init := "m,err:=st.Compile(" + target.name + ");if err!=nil{b.Fatal(err)}"
+			switch mode {
+			case "whole":
+				edits = maps.Clone(whole)
+			case "region":
+				if x := blocks[dir]; x.src != "" {
+					edits[x.path] = x.src
+				}
+			case "plan":
+				init = "m:=" + target.plan + "().Machine"
+			case "fixed":
+				start := time.Now()
+				src, err := ssac.Fixed(pkg.Func(target.name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Log(dir, "emit fixed", time.Since(start), "bytes", len(src))
+				tmp := filepath.Join(t.TempDir(), "fixed.go")
+				studyWrite(t, tmp, src)
+				edits[path("fixed_ssa_test.go")] = tmp
+				init = "m:=machineSSA()"
+			}
+			compact := target.name == "Latency" && (mode == "fixed" || mode == "plan")
+			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact)
+			label := target.name + "." + mode
+			start := time.Now()
+			bin := studyBuild(t, dir, []byte(src), edits)
+			took := time.Since(start)
+			file, err := os.Stat(bin)
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := filepath.Join(out, label+".test")
+			if err := os.Link(bin, saved); err != nil {
+				data, err := os.ReadFile(bin)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(saved, data, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			start = time.Now()
+			stats := studyRun(t, dir, bin, "-test.run=^TestStudyCheck$", "-test.v")
+			t.Log(label, "build", took, "bytes", file.Size(), "first process", time.Since(start), stats)
+			binaries = append(binaries, executable{dir, bin, mode, label})
+		}
+	}
+	if os.Getenv("SCHEDTEST_STUDY_BUILD") != "" {
+		return
+	}
+	logs := map[string]*strings.Builder{}
+	for round := range 20 {
+		for _, run := range binaries {
+			data := studyRun(t, run.dir, run.bin, "-test.run=^$", "-test.bench=^BenchmarkStudy", "-test.benchmem", "-test.benchtime=100ms")
+			if logs[run.mode] == nil {
+				logs[run.mode] = new(strings.Builder)
+			}
+			logs[run.mode].WriteString(data)
+			if round == 0 {
+				t.Log(run.label, data)
+			}
+		}
+		slices.Reverse(binaries)
+	}
+	for mode, b := range logs {
+		studyWrite(t, filepath.Join(out, mode+".txt"), []byte(b.String()))
+	}
+}
+
+const studyBenchSource = `package %s
+import("testing";st "github.com/loov/schedtest")
+func BenchmarkStudy%[2]s(b *testing.B){
+ %[3]s
+ opts:=st.Options{}
+ bench:=func(b *testing.B){
+ first,err:=m.Explore(opts)
+ if err!=nil||!first.Complete{b.Fatal(first,err)}
+ b.ReportAllocs()
+ for b.Loop(){
+ got,err:=m.Explore(opts)
+ if err!=nil||got!=first{b.Fatal(got,err)}
+ }
+ b.ReportMetric(float64(first.Steps),"steps/op")
+ }
+ if %[4]t{
+ b.Run("copy",bench);opts.Compact=true;b.Run("compact",bench)
+ }else{bench(b)}
+}
+func TestStudyCheck(b *testing.T){
+ %[3]s
+ stats,err:=m.Explore(st.Options{Compact:%[4]t,Audit:%[4]t})
+ if err!=nil||!stats.Complete{b.Fatal(stats,err)}
+ var bytes int64
+ if m.StorageBytes!=nil{bytes=m.StorageBytes()}
+ b.Log("states",stats.States,"steps",stats.Steps,"paths",stats.Runs,"bytes",bytes,"blocks",m.CompiledBlocks)
+}
+`
