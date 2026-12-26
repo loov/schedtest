@@ -793,6 +793,7 @@ func TestForeignPackageNames(t *testing.T) {
 		name, imports, x, y string
 		want                []string
 	}{
+		{"reserved name", `"demo/d/sync2"`, "int", "sync.Mode", []string{`sync2 "demo/d/sync2"`}},
 		{"shared name", `"demo/d/kind"; other "demo/d/x/kind2"`, "kind.K", "other.K", []string{"\t\"demo/d/kind\"", `kind2 "demo/d/x/kind2"`}},
 		{"version suffix", `"demo/d/unit/v2"`, "unit.U", "int", []string{`unit "demo/d/unit/v2"`}},
 		{"dashed directory", `"demo/d/go-unit"`, "unit.U", "int", []string{`unit "demo/d/go-unit"`}},
@@ -800,6 +801,7 @@ func TestForeignPackageNames(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := module(t, map[string]string{
+				"d/sync2/s.go":   "package sync\ntype Mode int\n",
 				"d/kind/k.go":    "package kind\ntype K int\n",
 				"d/x/kind2/k.go": "package kind\ntype K int\n",
 				"d/unit/v2/u.go": "package unit\ntype U int\n",
