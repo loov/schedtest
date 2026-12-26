@@ -148,7 +148,10 @@ schedtest minimize -out shorter.json counter.json
 as `./...`. A failing test with a recorded schedule produces a JSON
 report with the package, test name, schedule and cause. The default name
 is `failure.json`. The runner refuses to start when the `-out` or `-cpu`
-file already exists. If several tests fail, it saves the first by
+file already exists. Give explicit Go outputs such as `-coverprofile`
+a path distinct from the input report, `-out` and `-cpu`. The runner
+checks for collisions before launching the tests.
+If several tests fail, it saves the first by
 package, test name and cause, and prints the others with their replay
 flags. Only replay trusted reports from the same checkout. A report
 selects which test to run and can contain private values.
@@ -163,8 +166,9 @@ and must name absolute paths.
 Set the test pattern with `-run` before the `--`, where `replay` and
 `minimize` take it from the failure file, and the profile with `-cpu`. The
 runner refuses `-run` and `-cpuprofile` after the `--` when they would
-replace its own. It also refuses `-c`, `-n`, `-list` and `-count=0`, which
-run no test, `-C`, `-skip` and the schedule flags in `replay` and
+replace its own. It also refuses `-c`, `-n`, `-list`, `-count=0` and
+`-test.fuzzworker`, which run no tests. It rejects `-C` in all modes,
+`-skip` and the schedule flags in `replay` and
 `minimize`, and `-o` in `profile`. The same applies to a flag in
 `GOFLAGS` that would take effect. Without a `-run` of their own,
 `explore` and `profile` follow the one in `GOFLAGS`. The runner's
@@ -191,7 +195,10 @@ The exit status is 0 when the tests pass and 1 when they fail or the
 runner cannot start them. `replay` and `minimize` exit with 1 when the
 recorded failure reproduces or go test fails before recording any
 failure, as when the package does not build, and with 3 when the test
-ran without the recorded failure.
+ran without the recorded failure. For panics the runner checks the
+recorded payload type as well as the cause text. Older reports without
+a type still match by text alone.
+
 An interrupt, SIGTERM or a closed terminal stops the tests. The runner
 then saves the failures recorded so far and exits with 1. On Unix it
 first gives the processes of the tests up to 10 seconds to clean up. A
