@@ -9,6 +9,7 @@ import (
 
 // foreign is a package without an entry in libraries.
 const foreign = `package foreign
+import "unsafe"
 type ByKey struct{Items []int}
 func(b *ByKey) Len()int{return len(b.Items)}
 func(b *ByKey) Less(i,j int)bool{return b.Items[i]<b.Items[j]}
@@ -24,6 +25,7 @@ func Compare(a,b []int)int{clear(a);return 0}
 func Release(v interface{Release()})bool{v.Release();return true}
 func Each(seq func(func([]byte)bool)){for l:=range seq{l[0]=1}}
 func Count()int{return 0}
+func Raw(p unsafe.Pointer){}
 `
 
 // withForeign adds that package to an importer.
@@ -44,7 +46,7 @@ func (w withForeign) Import(path string) (*types.Package, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkg, err := new(types.Config).Check(path, fs, []*ast.File{file}, nil)
+	pkg, err := (&types.Config{Importer: w.Importer}).Check(path, fs, []*ast.File{file}, nil)
 	w.cache[path] = pkg
 	return pkg, err
 }

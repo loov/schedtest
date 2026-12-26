@@ -424,6 +424,8 @@ func (s selections) fit(t types.Type) bool {
 		switch u := t.Underlying().(type) {
 		case *types.Interface, *types.Signature:
 			return true // any dynamic type, or an instance such as fill[int]
+		case *types.Basic:
+			return u.Kind() == types.UnsafePointer
 		case *types.Map:
 			t = u.Elem()
 			if strings.HasSuffix(string(s), string(selectKey)) {
@@ -845,7 +847,9 @@ func sharesElement(t types.Type, indexes int, calls bool) bool {
 }
 
 func sharesStorage(t types.Type) bool {
-	switch t.Underlying().(type) {
+	switch u := t.Underlying().(type) {
+	case *types.Basic:
+		return u.Kind() == types.UnsafePointer
 	case *types.Pointer, *types.Slice, *types.Map, *types.Chan, *types.Interface:
 		return true
 	}

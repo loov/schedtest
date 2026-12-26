@@ -38,6 +38,7 @@ var _=atomic.LoadInt64
 		"addAny(x.p)",
 		"addAny((*count)(x.p))",
 		"addType(x.p)",
+		"u:=unsafe.Pointer(x.p);SET((*int64)(u),1)",
 		"apply(x.p,func(p *int64){SET(p,1)})",
 		"apply(x.p,add)",
 		"SET(get(x.p),1)",
@@ -110,6 +111,29 @@ type gauge struct{n int64}
 	} {
 		t.Run(tt.cond+" "+tt.code, func(t *testing.T) {
 			checkGuardSource(t, more+"//schedtest:ensures "+tt.cond+"\nfunc(x *box) f(){x.mu.Lock();"+tt.code+";x.mu.Unlock()", tt.want)
+		})
+	}
+}
+
+// A variable of type unsafe.Pointer leads to memory like any pointer.
+func TestUnsafePointers(t *testing.T) {
+	const box = "package p\nimport(\"sync\";\"unsafe\";\"foreign\")\nvar _=foreign.Count\ntype pair struct{a,b int64;s []int}\ntype box struct{mu sync.Mutex;p *int64;s []int;h *pair;u unsafe.Pointer}\nfunc at(u unsafe.Pointer)*int64{return (*int64)(u)}\n"
+	for _, tt := range []struct {
+		cond, code string
+		want       bool
+	}{
+		{"*x.p==1", "u:=unsafe.Pointer(x.p);*(*int64)(u)=1", true},
+		{"*x.p==1", "*at(unsafe.Pointer(x.p))=1", true},
+		{"*x.p==1", "us:=[]unsafe.Pointer{unsafe.Pointer(x.p)};*(*int64)(us[0])=1", true},
+		{"*x.p==1", "x.u=unsafe.Pointer(x.p);*(*int64)(x.u)=1", true},
+		{"x.s[0]==1", "u:=unsafe.Pointer(&x.h.s);x.h.s=x.s;(*(*[]int)(u))[0]=1", true},
+		{"*x.p==1", "foreign.Raw(unsafe.Pointer(x.p))", true},
+		{"*x.p==1", "u:=unsafe.Pointer(x.p);_=*(*int64)(u)", false},
+		{"x.p!=nil", "u:=unsafe.Pointer(x.p);_=u", false},
+		{"x.s[0]==1", "u:=unsafe.Pointer(x.p);*(*int64)(u)=1", false},
+	} {
+		t.Run(tt.cond+" "+tt.code, func(t *testing.T) {
+			checkGuardSource(t, box+"//schedtest:ensures "+tt.cond+"\nfunc(x *box) f(){x.mu.Lock();"+tt.code+";x.mu.Unlock()", tt.want)
 		})
 	}
 }

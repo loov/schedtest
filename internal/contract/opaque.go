@@ -287,6 +287,9 @@ func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(b
 			}
 			return false
 		case *types.Basic:
+			if u.Kind() == types.UnsafePointer {
+				store(b, keys)
+			}
 			return false
 		}
 		return true
