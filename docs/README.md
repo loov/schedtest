@@ -42,5 +42,7 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
   into Go code that can pause and resume each actor.
 - [Research plan for one compiled SSA backend](compiled-overlay.md)
   describes how to replace both `schedgen` and the interpreter.
+  The [measurements](compiled-overlay/results.md) show which scenarios
+  reached generated performance and what still blocks migration.
 - [Checks for changes](architecture.md#checks-for-changes) list the tests,
   fuzz targets and benchmarks for comparing runners.

@@ -1,0 +1,342 @@
+# Measurements for one compiled SSA backend
+
+**Keep both existing runners for now.** SSA produced code as fast as a
+saved plan on two bounded scenarios. On the seven scenarios with general
+storage, compiling the operation sequence increased median search time
+by 26% to 91%. Giving all of Go the second execution strategy would
+regress existing users.
+
+The [plan](../compiled-overlay.md) sets separate gates for a useful
+experiment and for deletion. The evidence supports deriving typed
+snapshots from SSA where possible and retaining a general heap for the
+rest. It does not establish a single production implementation or
+coverage of most Go programs.
+
+## What ran
+
+* [Fixed storage](../../internal/ssac/fixed.go) emits a value machine
+  from a single static actor group. It saves live scalar locals across
+  steps, supports shared scalars and fixed arrays, and emits the
+  invariant and journal accesses. Unsupported shapes fail at emission.
+  In the directive-free fixture the test binary traps plan lookup,
+  register dispatch and the SSA evaluator. It calls each trap first.
+  The test restores two different saved values at one continuation,
+  checks full and compact searches, minimizes the lost update to six
+  steps and replays it.
+* [General storage](../../research_whole_test.go) prebinds typed
+  operations and emits straight-line Go in groups of up to eight, with
+  entry labels, instruction charging and the existing unwind path. The
+  old dispatch loop, instruction switch and value switch trap. This
+  prototype extracts operation bodies from the existing runtime. It
+  still binds SSA descriptors and uses runtime operand, call and branch
+  helpers. It proves an alternative execution path, but still depends
+  on interpreter source and metadata. It cannot ship independently.
+* [Regions](../../model_generate.go) are the existing hybrid overlay.
+  They still return to dispatch. The branch extends them with
+  width-correct arithmetic and checked pointer-to-array indexing.
+  The R4 key includes instruction count, array length and stride.
+  Old registrations cannot match. Saved plans and the default runner
+  remain available. No user command selects the two research emitters.
+
+A monolithic general emitter expanded to about 68 MB of source and
+the Go compiler reached about 55 GiB of resident memory before the
+trial was stopped. Sharing small chunks let the same corpus build.
+The reference prepass found 1,351 distinct sequences containing
+222,234 operations. The second build used 3,834 distinct chunks.
+
+## Execution and storage
+
+Median time per complete warm search on Oak. Each PageHits cell
+visited 1,120 states and 2,804 steps on 1,688 paths.
+
+| PageHits | Model snapshots | Typed snapshots |
+| --- | ---: | ---: |
+| Register dispatch with regions | 1,562 µs | 507 µs |
+| General compiled bodies | 1,965 µs | — |
+| Direct typed Go | — | 207 µs |
+| Saved plan | — | 207 µs |
+
+The [dispatch adapter](../../research_storage_test.go) copies live
+values between a typed world and the original actor frame and runs the
+typed check. It compares every reachable successor against direct Go.
+The walk includes the initial world as a 1,121st value. Conversion and
+dispatch together cost about 300 µs above direct code and 5,608 extra
+allocations per search. The model-snapshot column includes its original
+invariant execution. The two compiled cells use different lowerings,
+so the matrix does not isolate a pure storage multiplier.
+
+| Paired search | Steps | Plan µs | Fixed µs | Paired median fixed / plan | Upper 95% | Fixed bytes / allocations |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| PageHits | 2,804 | 206.9 | 206.6 | 0.999 | 1.027 | 396,658 / 39 |
+| Latency, full copy | 2,994 | 15,864 | 15,656 | 0.977 | 1.005 | 41,732,542 / 1,053 |
+| Latency, compact | 2,994 | 449.9 | 445.8 | 0.991 | 1.005 | 299,905 / 104 |
+
+These are the matrix series. For each of 20 rounds divide the fixed
+time by its paired plan time. Resample those ratios with replacement
+20 at a time, take 10,000 medians and report the 9,500th sorted value
+(Python Random seed 42 per row). Both best settings meet the proposed
+1.05 upper bound in this series. The earlier rollback series gave
+PageHits a point ratio of 1.002 and upper bound of 1.011. A strict win
+on every run remains unproven.
+
+The first compact Latency prototype took 110,259 µs. An unknown write
+set forced the journal to inspect 4,097 array entries even on steps
+without a store. Deriving access masks at the same sites as emitted
+loads and stores brought the median down to 445 µs. The regression
+checks all four access masks and compares rollback with full copies
+under Audit over 1,014 states and 2,994 transitions.
+
+## General storage
+
+The baseline series holds transition caching and search options
+constant. Each timing is in µs per complete search. The last three
+columns describe the general compiled prototype. Retained bytes are
+the model's StorageBytes divided by states after one smoke search.
+This includes fixed costs and excludes unreported process memory.
+The fixed machine supplies no equivalent counter.
+
+| Workload | States / steps | Default | Regions | General | ns / step | Allocs / step | Retained B / state |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| PageHits | 1120 / 2804 | 1557 | 1562 | 1965 | 701 | 6.01 | 49.9 |
+| Latency | 1014 / 2994 | 1902 | 1927 | 2900 | 969 | 6.01 | 46.5 |
+| JobResult | 18 / 32 | 22.43 | 22.44 | 28.60 | 894 | 8.56 | 362.3 |
+| Stream | 22 / 34 | 24.71 | 24.17 | 32.89 | 967 | 10.12 | 598.0 |
+| Row buffer | 1387 / 4332 | 2545 | 2826 | 4870 | 1124 | 2.00 | 45.6 |
+| Transfer | 25 / 37 | 19.11 | 19.53 | 25.67 | 694 | 2.51 | 383.7 |
+| Sparse heap | 6 / 6 | 7.27 | 7.15 | 12.27 | 2045 | 7.50 | 1552.8 |
+
+The general prototype took 9.95 times the saved PageHits time and
+6.51 times the compact Latency time in the baseline series. It added
+55 allocations per JobResult search, 106 per Stream search and 14 per
+sparse heap search. The row buffer already ran 11% slower with the
+original regions. Its many short regions end in array addressing and
+synchronization. More compiled instructions alone do not predict a win.
+
+The other saved plans explored different graphs. JobResult took
+5.37 µs for 23 states and 43 steps, Stream 14.40 µs for 37 and 57,
+and Transfer in the row buffer 276.6 µs for 775 and 2,350. Stream
+uses queued delivery. The row buffer uses method plans and an ordinary
+SSA setup with two readers and two writers. The timed search omits the
+extra test-installed observers. The first diverging choices and state
+merges have not been reconciled. These three timings cannot count
+toward parity. Neither cancellation in Interruptible nor a port of its
+custom terminal checks is covered by this comparison.
+
+### Profiles and exits
+
+Separate two-second PageHits CPU profiles placed 11.2% of default
+samples under runFrames and 23.5% under snapshot freezing. In the
+general build 25.6% fell under executeStudy and 16.1% under freezing.
+These are cumulative CPU shares including GC and runtime work.
+Eliminating the dispatch loop alone cannot explain a roughly eightfold
+gap. Allocation profiles attributed about 67% of default allocated
+bytes directly to advanceWith and 22% to push. In the fixed build 99%
+went to traversal storage. Escape analysis reported nonescaping pc,
+register and literal arguments in all four generated register
+functions. Deferred panic accounting inhibited inlining. The Go bounds
+check diagnostic reported 21 checks in the generated blocks file.
+
+The [diagnostic overlay](../../research_diagnostic_test.go) records
+the original opcode before binding. These are counts after the two
+region changes, outside timed builds. Each search observed zero budget
+fallbacks and zero transition lookup hits. The calibration varies loop
+trips from zero through a recovered bounds fault.
+
+| Workload | Block / region ops | Register / SSA ops | Compiled | Entries | Ops per entry | Most frequent exit classes |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| PageHits | 14012 / 0 | 4488 / 3924 | 62.5% | 3924 | 3.6 | return 3924 |
+| Latency | 1962 / 26112 | 8328 / 4956 | 67.9% | 3975 | 7.1 | return 2994, index address 981 |
+| JobResult | 96 / 67 | 66 / 65 | 55.4% | 66 | 2.5 | return 39, allocation 7, extract 7 |
+| Stream | 18 / 126 | 65 / 48 | 56.0% | 37 | 3.9 | return 34, send 3 |
+| Row buffer | 0 / 95190 | 14578 / 1662 | 85.4% | 10316 | 9.2 | modeled call 7868, return 808, defer 582 |
+| Transfer | 0 / 306 | 62 / 83 | 67.8% | 62 | 4.9 | modeled call 24, defer 12, direct call 8 |
+| Sparse heap | 0 / 166 | 1 / 35 | 82.2% | 21 | 7.9 | allocation 10, store 5, unary 5 |
+
+## Loop trials
+
+Each actor executes 2,048 iterations in a two-step search. For the
+nested loop use 256 passes over eight elements. The first two changes
+are on the branch. Apply either optional patch separately to repeat
+the other trials. No loop comparison changed the allocation count.
+
+| Candidate and primary workload | Before µs | After µs | Decision |
+| --- | ---: | ---: | --- |
+| Narrow integer operations | 25.44 | 3.89 | Keep. One entry replaces 2,049. |
+| Pointer to array | 36.22 | 24.95 | Keep. One entry replaces 2,049. |
+| [Live registers](live.patch), helper loop | 65.98 | 66.04 | Drop. No improvement on the primary case. |
+| [One direct leaf](leaf.patch), helper loop | 65.98 | 4.86 | Investigate further. One entry replaces 4,097. |
+
+The three large changes had benchstat p < 0.001. The slice control
+slowed 0.56% (p = 0.040). Word and nested loops showed no significant
+change in the first comparison. The general compiled helper loop took
+463 µs, versus 76 µs with default dispatch.
+
+The liveness patch emits per-entry loads and per-exit stores from
+the SSA live sets. It reduced nested loop time by 7% and grew the
+fixture from 32,254 to 45,190 bytes. An unused result initially made
+the generated package fail to build. The retained patch handles it.
+The leaf patch grew the fixture to 33,077 bytes. It recognizes only
+a non-faulting int multiply and add with constant right operands. It
+leaves ordinary dispatch available near limits, when tracing and during
+synchronization. The caller charges the call, both operations and
+the return. Both patches passed the boundary fixture with 95 budgets
+at each of three call depths, phi swaps, a conditional write and a
+recovered panic. This does not establish arbitrary call inlining.
+
+## Build and batch costs
+
+A prebuilt schedtest running explore on TestGenerated in examples/race
+took 5.62 s with an empty Go build cache and 353 ms warm without
+regions. With -compiled it took 5.91 s cold and 441 ms warm. Warm
+times are medians of three invocations. In the last compiled run model
+setup took 91 ms, the first model search 1.76 ms and the plan search
+0.34 ms. The command also runs replay and checks. PageHits regions
+alone had no measured break-even against default execution.
+
+In the baseline harness, PageHits region generation took 62 ms for
+3,627 bytes. Test builds with a populated dependency cache took 628 ms
+for default, 629 ms for regions, 2,072 ms for general and 705 ms for
+fixed. Binary sizes were 22.59, 22.60, 22.88 and 22.99 MB. The direct
+emitter can write the 2,489-byte fixed fixture in about 0.27 ms
+**after loading SSA**. These individual builds depend on cache order.
+They exclude the harness's common discovery pass.
+
+Using just the observed 77 ms extra fixed build cost and 1.35 ms saved
+per PageHits search predicts about 58 searches to amortize the build.
+A separate batch of 100 searches including process startup and setup
+took 280 ms default, 321 ms general, 34 ms fixed and 33 ms saved plan.
+The leaf trial took 102 ms for 5,000 searches versus 431 ms without
+the patch. The paired test builds were 440 and 441 ms respectively.
+These batches use already built binaries and are medians of three.
+The setup estimate does not include a production wrapper or a cold
+fixed build. The general prototype has no break-even on these inputs.
+
+## Coverage and integration
+
+Go 1.27.5 on linux/amd64. The Go regression source came from the
+matching go1.27.5.src.tar.gz in Oak's Nix store. Selection follows
+[standaloneGoTest](../../internal/modeltest/gocorpus_test.go) and
+[stdlibTests](../../internal/modeltest/gostdlib_test.go). The former
+selects standalone run tests without imports, expected output or
+goroutines. The latter explicitly picks test functions. Neither
+denominator represents the full Go tree.
+
+| Selection | Native passes | Reference model | Compiled | Skipped | Failures or inconclusive |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Go regression programs | 320 | 320 | 320 | 0 | 0 |
+| Standard library | 346 | 302 | 302 | 44 | 0 |
+| Model callers and examples, top-level tests | — | 210 | 210 | 0 | 0 |
+
+Compare identities and outcomes per test, including 260 workflow
+results with subtests. The 44 skips give no evidence of support. The
+workflow count includes checks of rejection and native-only behavior.
+It is not a count of compiled Go programs. No independent corpus of
+third-party concurrent packages was measured.
+
+The [dynamic fixture](../../internal/ssac/testdata/dynamic/program_test.go)
+compares traces, counts, failure and replay, and 110 instruction
+limits in separate processes. It exercises recursive suspension,
+defers, recovery, branch-dependent interfaces, generics, overlapping
+slices, a map of pointers and a timer racing channel delivery. It
+runs with and without shared-memory scheduling. The workflow run
+adds cases, histories, linearizability checks, scripts, replacements,
+cancellation, contracts and replay. The general emitter shares the
+runtime with its control, so agreement alone cannot detect a semantic
+bug in a shared primitive.
+
+The [binding fixture](../../internal/ssac/testdata/binding/) uses
+an external test package, a build tag, named and inline setup, runtime
+case input and an installed trace callback. It repeats searches on
+one machine. Binding resolves current literals and changed imports
+at a stable source position. A displaced setup or missing compiled
+body fails before search. Ordinary go test can launch a separately
+built child with the test selection and cancellation context. A
+returned Machine, process-local callback, globals and checkpoint
+identity belong to that executable. A child cannot install generated
+functions in an already running parent. The corpus prepass runs tests
+twice and would duplicate external effects in a user workflow.
+
+**Build decision.** Use a pre-build overlay for whole test executables
+in the next prototype. Keep callbacks and repeated searches in that
+process. A plain go test caller would need a wrapper, an earlier build
+step or another compilation mechanism. The existing CLI still
+generates hybrid regions. The research harness directly builds Go
+overlays and does not provide transparent in-process compilation.
+
+**Retirement decision.** Preserve schedgen, its outputs, the interpreter,
+ModelReference, ModelCompare, Interpret and the CLI flags. No replay or
+checkpoint format changed. Migration still needs matched channel and
+row-buffer graphs, live dynamic snapshots at near-plan cost, source
+discovery without a test prepass, a choice of build workflow, complete
+observer and method-wrapper support, and independent agreement tests.
+No existing package has been switched over or deleted. No build without
+both old implementations has passed the repository suite.
+
+## Reproduction
+
+The [samples](samples.csv) contain 1,580 benchmark
+measurements, with 20 samples per series, workload and mode. Go 1.27.5,
+linux/amd64, AMD Ryzen 9 9950X3D2, GOMAXPROCS 8 and GOMEMLIMIT 4GiB.
+Each sample starts a new test process, warms up the machine and uses
+a 100 ms benchmark target with allocation reporting. Reverse the order
+of executables each round. The unit is a complete repeated search,
+excluding compilation and setup. The benchmark requires identical
+Stats within each binary. See the [harness](../../research_bench_test.go)
+for exact inputs. The scan, generated overlay and tests use only local
+sources.
+
+* The baseline series used f85561fc. The rollback comparison used
+  b3b3486a with the fixed-only selection in e8df6788. The matrix used
+  the code in 8ceaeaad. The PageHits and Latency plan sources match
+  6f5c85e9.
+* The loops series compares the earlier region binaries from 966b84f4
+  with c344796b. The latter includes 93394023. The two measured loops
+  vary one operation at a time. The later fixture also includes an
+  untimed calibration function.
+* The experiments series uses separate source copies at 05fd0f06
+  plus the boundary fixture and one patch per candidate. The baseline
+  series used different binaries from one checkout. Machine load was
+  not controlled throughout. Some test builds and suite runs overlapped
+  sampling. Loop samples were restricted to CPUs 0 through 7. Treat
+  small differences, cache-sensitive build costs and one-off cold
+  runs as exploratory. Repeat under idle conditions before release.
+
+Run the differential tests and build fresh benchmark binaries from
+the repository root. Set GO_TEST_TREE to the test directory extracted
+from the matching trusted Go source release. Set GO_SRC to the installed
+Go source tree if it is outside GOROOT.
+
+```sh
+export GOMAXPROCS=8 GOMEMLIMIT=4GiB
+go test -count=1 -run '^Test(Fixed(Indexed)?SSA|Study(General|Binding|Counters|Dynamic))$' .
+SCHEDTEST_GO_TEST="$GO_TEST_TREE" SCHEDTEST_GO_SRC="${GO_SRC:-$(go env GOROOT)/src}" \
+  SCHEDTEST_STUDY_CORPUS=1 SCHEDTEST_STUDY_WORKFLOWS=1 \
+  go test -timeout 35m -v -count=1 -run '^TestStudy(Corpus|Workflows)$' .
+export SCHEDTEST_STUDY_BENCH="$(mktemp -d)"
+study() {
+  go test -count=1 -timeout 20m -v -run '^TestStudyBenchmarks$' .
+}
+study
+SCHEDTEST_STUDY_FIXED=1 study
+SCHEDTEST_STUDY_LOOPS=1 study
+SCHEDTEST_STUDY_DIAG=1 study
+SCHEDTEST_STUDY_LOOPS=1 SCHEDTEST_STUDY_DIAG=1 study
+```
+
+Each run logs its own directory. SCHEDTEST_STUDY_BUILD=1 stops
+after smoke tests. Compare plan.txt and fixed.txt with benchstat.
+For an optional experiment make an independent checkout and apply
+one patch with `git apply --unidiff-zero docs/compiled-overlay/leaf.patch`
+or the corresponding live.patch command. Run TestStudyCounters and
+the loop measurements there. For CPU and allocation profiles, run
+the retained PageHits binary from examples/race with
+`-test.run=^$ -test.bench=^BenchmarkStudyPageHits$ -test.benchtime=2s`
+and separate -test.cpuprofile and -test.memprofile files. Inspect
+them with go tool pprof and the alloc_space sample index.
+
+The branch passed go test ./..., go vet ./..., the race detector
+on the root and all 777 model tests and fuzz targets in eight shards,
+the crosscheck suite on the root, model tests and examples, the
+runner-agreement seeds and focused region checks on amd64 and 386.
+The first 386 run found an architecture-dependent field-load fixture.
+Using int64 keeps its straight-line block intact on both widths.

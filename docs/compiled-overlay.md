@@ -18,6 +18,10 @@ benefit of small, typed snapshots. Keep the old implementations available
 for comparisons during migration. The [retirement criteria](#5-retire-both-backends)
 apply to the entire supported language subset.
 
+Read the [experiment results](compiled-overlay/results.md) for the
+measured storage and execution costs, Go corpus coverage and outstanding
+retirement gates.
+
 ## What runs today
 
 [BuildOverlay](../internal/compiler/overlay.go) prepares the test sources
