@@ -3,6 +3,7 @@ package schedtest
 import (
 	"errors"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"io"
 	"io/fs"
@@ -207,6 +208,66 @@ func (v *Executor) sameValueType(x, y int64) bool {
 	return x == y || types.Identical(v.valueType(x), v.valueType(y))
 }
 
+// equalSentinels compares two different non-nil words, at least one of them
+// a sentinel. It has to know that the values differ, because two variables
+// can hold the same error.
+func (v *Executor) equalSentinels(x, y int64) bool {
+	a, b := v.errorOrigin(x), v.errorOrigin(y)
+	switch {
+	case a.typ != nil && b.typ != nil && !types.Identical(a.typ, b.typ):
+		return false
+	case a.constant != nil && b.constant != nil:
+		return constant.Compare(a.constant, token.EQL, b.constant)
+	case a.created || b.created:
+		return false
+	case a.typ != nil && b.typ != nil && a.fresh && b.fresh:
+		return false
+	}
+	names := make([]string, 0, 2)
+	for _, o := range []errorOrigin{a, b} {
+		if o.root != nil {
+			names = append(names, o.root.String())
+		}
+	}
+	panic(limitation("the model does not know whether " + strings.Join(names, " and ") + " equals the value it is compared with (initialize one variable from the other, or both with errors.New)"))
+}
+
+// errorOrigin tells where the value of an interface word comes from.
+type errorOrigin struct {
+	sentinelValue
+	created bool // by the scenario, so no error variable starts with it
+}
+
+func (v *Executor) errorOrigin(x int64) errorOrigin {
+	if g, value := v.sentinelOf(x); g != nil {
+		value.root = g
+		return errorOrigin{sentinelValue: value}
+	}
+	o := errorOrigin{sentinelValue: sentinelValue{typ: v.dynamicType(x)}}
+	switch kindOf(x) {
+	case wordSentinel:
+		o.fresh = true // a context or deadline error
+	case wordError, wordContext:
+		o.created = true
+	case wordBox:
+		if ptr, ok := o.typ.Underlying().(*types.Pointer); ok && gcSizes.Sizeof(ptr.Elem()) > 0 {
+			o.created = !v.globalAddress(v.values[-stackBase-x][1])
+		}
+	}
+	return o
+}
+
+// globalAddress reports whether addr is nil or points into a package
+// variable.
+func (v *Executor) globalAddress(addr int64) bool {
+	for g, base := range v.receivers {
+		if addr >= base && addr < base+width(g.Type().(*types.Pointer).Elem()) {
+			return true
+		}
+	}
+	return addr == 0
+}
+
 // needsValue explains why the model cannot answer a question about g.
 func needsValue(question string, g *ssa.Global) string {
 	return question + " depends on the value of the sentinel " + g.String() + ", which the model does not know"
@@ -220,6 +281,13 @@ type sentinelValue struct {
 	typ     types.Type
 	text    string
 	hasText bool
+	// root is the variable that the declaration copies, directly or through
+	// others, or the variable itself.
+	root *ssa.Global
+	// fresh marks a pointer to memory that only the declaration of root
+	// allocates, and constant holds a constant value.
+	fresh    bool
+	constant constant.Value
 }
 
 // sentinelValue finds the value that the declaration of g stores.
@@ -227,12 +295,23 @@ func (a *analysis) sentinelValue(g *ssa.Global) sentinelValue {
 	if value, ok := a.errorValues[g]; ok {
 		return value
 	}
-	var value sentinelValue
+	value := sentinelValue{root: g}
 	if !a.reassigned(g) {
 		if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
-			value = sentinelValue{typ: stringError, text: host.Error(), hasText: true}
+			value = sentinelValue{typ: stringError, text: host.Error(), hasText: true, root: g, fresh: true}
 		} else {
-			value = declaredValue(a.declaration(g))
+			x := a.declaration(g)
+			value = declaredValue(x)
+			value.root = g
+			if load, ok := x.(*ssa.UnOp); ok && load.Op == token.MUL {
+				// A variable that changes later can have had another value.
+				if other, ok := load.X.(*ssa.Global); ok && types.Identical(load.Type(), errorType) {
+					other.Pkg.Build()
+					if !a.reassigned(other) {
+						value = a.sentinelValue(other)
+					}
+				}
+			}
 		}
 	}
 	if a.errorValues == nil {
@@ -258,7 +337,15 @@ var wrapVerb = regexp.MustCompile(`%[^a-zA-Z%]*w`)
 func declaredValue(x ssa.Value) sentinelValue {
 	switch x := x.(type) {
 	case *ssa.MakeInterface:
-		return sentinelValue{typ: x.X.Type()}
+		value := sentinelValue{typ: x.X.Type()}
+		switch x := x.X.(type) {
+		case *ssa.Const:
+			value.constant = x.Value
+		case *ssa.Alloc:
+			// Pointers to variables without a size can be equal.
+			value.fresh = gcSizes.Sizeof(x.Type().(*types.Pointer).Elem()) > 0
+		}
+		return value
 	case *ssa.Call:
 		fn := x.Call.StaticCallee()
 		if fn == nil || fn.Pkg == nil {
@@ -267,11 +354,11 @@ func declaredValue(x ssa.Value) sentinelValue {
 		format, constant := constantText(x.Call.Args)
 		switch fn.Pkg.Pkg.Path() + "." + fn.Name() {
 		case "errors.New":
-			return sentinelValue{typ: stringError, text: format, hasText: constant}
+			return sentinelValue{typ: stringError, text: format, hasText: constant, fresh: true}
 		case "fmt.Errorf":
 			// Errorf calls errors.New if there is nothing to wrap.
 			if constant && !wrapVerb.MatchString(format) {
-				return sentinelValue{typ: stringError, text: format, hasText: !strings.Contains(format, "%")}
+				return sentinelValue{typ: stringError, text: format, hasText: !strings.Contains(format, "%"), fresh: true}
 			}
 		}
 	}

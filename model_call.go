@@ -20,6 +20,10 @@ const osDeadlineExceeded int64 = -3
 
 // sentinel gives a package error a stable identity across loads.
 func (v *Executor) sentinel(g *ssa.Global) int64 {
+	value, known := v.errorValues[g]
+	if known {
+		g = value.root
+	}
 	if g.Pkg.Pkg.Path() == "context" {
 		if g.Name() == "Canceled" {
 			return canceled
@@ -37,7 +41,7 @@ func (v *Executor) sentinel(g *ssa.Global) int64 {
 	// Negative IDs below the deadline errors keep sentinels apart from
 	// heap addresses in an interface word. See kindOf.
 	id := osDeadlineExceeded - 1 - int64(len(v.sentinels))
-	if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil {
+	if host := hostSentinels[g.Pkg.Pkg.Path()+"."+g.Name()]; host != nil && (!known || value.typ != nil) {
 		for other, value := range v.sentinels {
 			if hostSentinels[other.Pkg.Pkg.Path()+"."+other.Name()] == host { //nolint:errorlint // Interface equality needs the same sentinel.
 				id = value

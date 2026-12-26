@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/loov/schedtest"
+	"github.com/loov/schedtest/internal/modeltest/testdata/relay"
+	relayinner "github.com/loov/schedtest/internal/modeltest/testdata/relay/inner"
 )
 
 type sentinelBusy struct{ n int }
@@ -44,11 +46,52 @@ var (
 	errSentinelMoved       = errors.New("moved")
 )
 
+type (
+	sentinelVoid struct{}
+	sentinelCode int
+	sentinelList []int
+)
+
+func (*sentinelVoid) Error() string { return "void" }
+func (sentinelCode) Error() string  { return "code" }
+func (sentinelList) Error() string  { return "list" }
+
+func pickSentinel() error { return errSentinelBusy }
+
+var sentinelPointer = &sentinelBusy{3}
+
+// Some of these variables hold the same value as another.
+var (
+	errAliasChain           = errAliasBusy
+	errAliasBusy            = errSentinelBusy
+	errAliasInner           = relay.ErrInner
+	errAliasPlain           = errSentinelPlain
+	errAliasEOF             = io.EOF
+	errAliasCanceled        = context.Canceled
+	errAliasMoved           = errSentinelMoved
+	errSentinelOther  error = &sentinelBusy{1}
+	errSentinelPicked       = pickSentinel()
+	errSentinelShared error = sentinelPointer
+	errSentinelAgain  error = sentinelPointer
+	errSentinelEmpty  error = &sentinelVoid{}
+	errSentinelVoid   error = &sentinelVoid{}
+	errSentinelCode   error = sentinelCode(3)
+	errSentinelSame   error = sentinelCode(3)
+	errSentinelFar    error = sentinelCode(4)
+	errSentinelList   error = sentinelList{1}
+)
+
 func init() { errSentinelMoved = &sentinelBusy{2} }
 
 var sentinelConfig = schedtest.ModelConfig{Sentinels: []string{
 	"modeltest.errSentinelBusy", "modeltest.errSentinelLike", "modeltest.errSentinelWrap", "modeltest.errSentinelCall",
 	"modeltest.errSentinelText", "modeltest.errSentinelErrno", "modeltest.errSentinelMoved",
+	"modeltest.errAliasBusy", "modeltest.errAliasChain", "modeltest.errAliasInner", "modeltest.errAliasPlain",
+	"modeltest.errAliasEOF", "modeltest.errAliasCanceled", "modeltest.errAliasMoved", "modeltest.errSentinelOther",
+	"modeltest.errSentinelPicked", "modeltest.errSentinelShared", "modeltest.errSentinelAgain", "modeltest.errSentinelEmpty",
+	"modeltest.errSentinelVoid", "modeltest.errSentinelCode", "modeltest.errSentinelSame", "modeltest.errSentinelFar",
+	"modeltest.errSentinelList", "github.com/loov/schedtest/internal/modeltest/testdata/relay.ErrInner",
+	"github.com/loov/schedtest/internal/modeltest/testdata/relay/inner.Err",
 }}
 
 type sentinelCase struct {
@@ -172,6 +215,73 @@ func TestSentinelTypes(t *testing.T) {
 	testSentinels(t, sentinelTypes(), func(s *schedtest.Scenario, i int) {
 		s.Go("", func(a *schedtest.Actor) {
 			if !sentinelTypes()[i].run() {
+				a.Fatal("want true")
+			}
+		})
+	})
+}
+
+func sentinelNames() []sentinelCase {
+	return []sentinelCase{
+		{"alias", false, func() bool { return errAliasBusy == errSentinelBusy && !(errSentinelBusy != errAliasBusy) }},
+		{"chain", false, func() bool { return errAliasChain == errSentinelBusy && errAliasChain == errAliasBusy }},
+		{"other package", false, func() bool {
+			return errAliasInner == relayinner.Err && relay.ErrInner == relayinner.Err && errAliasInner != errSentinelBusy
+		}},
+		{"plain alias", false, func() bool { return errAliasPlain == errSentinelPlain && errAliasPlain.Error() == "plain" }},
+		{"alias of known", false, func() bool {
+			return errAliasEOF == io.EOF && errAliasCanceled == context.Canceled && errAliasEOF != errAliasCanceled
+		}},
+		{"is alias", false, func() bool {
+			return errors.Is(errSentinelBusy, errAliasChain) && errors.Is(&sentinelWrap{errAliasBusy}, errSentinelBusy)
+		}},
+		{"map alias", false, func() bool { return map[error]int{errSentinelBusy: 1}[errAliasBusy] == 1 }},
+		{"switch alias", false, func() bool {
+			switch errAliasBusy {
+			case io.EOF:
+			case errSentinelBusy:
+				return true
+			}
+			return false
+		}},
+		{"in struct", false, func() bool { return sentinelWrap{errAliasBusy} == sentinelWrap{errSentinelBusy} }},
+		{"in array", false, func() bool { return [2]error{io.EOF, errAliasBusy} == [2]error{errAliasEOF, errSentinelBusy} }},
+		{"context alias", false, func() bool {
+			return context.WithValue(context.Background(), errSentinelBusy, 1).Value(errAliasBusy) == 1
+		}},
+		{"swap alias", false, func() bool {
+			var v atomic.Value
+			v.Store(errSentinelBusy)
+			return v.CompareAndSwap(errAliasBusy, errAliasBusy)
+		}},
+		{"different types", false, func() bool {
+			return errSentinelBusy != errSentinelLike && errSentinelBusy != errSentinelText && errSentinelText != errSentinelPlain
+		}},
+		{"different variables", false, func() bool { return errSentinelBusy != errSentinelOther && errSentinelOther != nil }},
+		{"fresh values", false, func() bool {
+			return errSentinelBusy != error(&sentinelBusy{1}) && errSentinelCall != errors.New("") && errSentinelCall != newSentinel(1) && errSentinelBusy != error(sentinelCode(3))
+		}},
+		{"same constant", false, func() bool { return errSentinelCode == errSentinelSame && errSentinelCode != errSentinelFar }},
+
+		{"picked", true, func() bool { return errSentinelPicked == errSentinelBusy }},
+		{"picked and known", true, func() bool { return errSentinelPicked != io.EOF }},
+		{"is picked", true, func() bool { return errors.Is(errSentinelPicked, errSentinelBusy) }},
+		{"picked in map", true, func() bool { return map[error]int{errSentinelPicked: 1}[errSentinelBusy] == 1 }},
+		{"reassigned", true, func() bool { return errSentinelMoved != errAliasMoved }},
+		{"shared pointer", true, func() bool { return errSentinelShared == errSentinelAgain }},
+		{"zero size", true, func() bool { return errSentinelEmpty == errSentinelVoid }},
+		{"zero size and fresh", true, func() bool { return errSentinelEmpty == error(&sentinelVoid{}) }},
+		{"constant and value", true, func() bool { return errSentinelCode == error(sentinelCode(3)) }},
+		{"call and value", true, func() bool { return errSentinelCall != error(sentinelCode(3)) }},
+		{"uncomparable", true, func() bool { return errSentinelList == errSentinelList }},
+	}
+}
+
+// TestSentinelNames compares sentinels that can hold the same value.
+func TestSentinelNames(t *testing.T) {
+	testSentinels(t, sentinelNames(), func(s *schedtest.Scenario, i int) {
+		s.Go("", func(a *schedtest.Actor) {
+			if !sentinelNames()[i].run() {
 				a.Fatal("want true")
 			}
 		})
