@@ -302,6 +302,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					if op == nil {
 						continue
 					}
+					target, _ := (*op).(*ssa.Function)
 					if global, ok := (*op).(*ssa.Global); ok {
 						key := configName(a.root, global.Pkg.Pkg, global.Name())
 						factory, pool := cfg.Pools[key]
@@ -356,13 +357,13 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 								}
 								report("unsupported mutable global " + global.String() + hint)
 							}
-						} else if target := a.globalFuncs[global]; target != nil {
-							visit(target, path)
+							continue
 						}
-						continue
+						// A function loaded from a global needs the same
+						// replacement and call checks as a function operand.
+						target = a.globalFuncs[global]
 					}
-					target, ok := (*op).(*ssa.Function)
-					if !ok {
+					if target == nil {
 						continue
 					}
 					if closure, ok := ins.(*ssa.MakeClosure); ok && closure.Fn == target && unusedCallback(closure, root.Pkg, cfg) {

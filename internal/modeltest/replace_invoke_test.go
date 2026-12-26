@@ -113,3 +113,49 @@ func TestConflictingMethodDirectives(t *testing.T) {
 		}
 	}
 }
+
+func originalHook() int { return 1 }
+func replacedHook() int { return 2 }
+
+var declaredHook = originalHook
+var registeredHook func() int
+
+func registerHook(f func() int) { registeredHook = f }
+func init()                     { registerHook(originalHook) }
+
+func TestReplaceGlobalFunction(t *testing.T) {
+	const key = "modeltest.originalHook"
+	for name, setup := range map[string]func(*schedtest.Scenario){
+		"declaration": func(s *schedtest.Scenario) {
+			s.Go("declared", func(*schedtest.Actor) {
+				if declaredHook() != 2 {
+					panic("ignored replacement")
+				}
+			})
+		},
+		"setter": func(s *schedtest.Scenario) {
+			hook := registeredHook
+			s.Go("registered", func(*schedtest.Actor) {
+				if hook() != 2 {
+					panic("ignored replacement")
+				}
+			})
+		},
+		"both": func(s *schedtest.Scenario) {
+			s.Go("both", func(*schedtest.Actor) {
+				if declaredHook() != 2 || originalHook() != 2 || registeredHook() != 2 {
+					panic("inconsistent replacement")
+				}
+			})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cfg := schedtest.ModelConfig{Mode: schedtest.ModelCompare, Replace: map[string]string{key: schedtest.Replacement(replacedHook)}}
+			cfg.Check(t, setup, schedtest.Options{})
+			cfg.Replace[key] = schedtest.Replacement(readReplacement)
+			if _, err := cfg.Compile(setup); err == nil || !strings.Contains(err.Error(), "must have signature") {
+				t.Errorf("want signature error, got %v", err)
+			}
+		})
+	}
+}
