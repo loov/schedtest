@@ -442,6 +442,9 @@ func (f *funcs) opaqueUnlocks(o *opaqueCall, call *ast.CallExpr, yield func(*ast
 		f.handsLock(append(recvs, o.args...), unknown, yield)
 		return
 	}
+	if closes(o.fn) && f.unknownReceiver(recvs) {
+		unknown()
+	}
 	calls := strings.Fields(o.lib.calls)
 	r := reach{Rewriter: f.Rewriter}
 	// follow checks the method m that a value of type t supplies.
@@ -509,6 +512,43 @@ func (f *funcs) opaqueUnlocks(o *opaqueCall, call *ast.CallExpr, yield func(*ast
 			r.visit(b, "", t)
 		}
 	}
+}
+
+// closes reports whether fn is the method of io.Closer. A library calls
+// the methods of its other interfaces for one purpose, such as reading
+// or formatting. A Close from elsewhere can well release what it guards.
+func closes(fn *types.Func) bool {
+	if fn.Pkg() == nil || fn.Pkg().Path() != "io" {
+		return false
+	}
+	closer := fn.Pkg().Scope().Lookup("Closer")
+	obj, _, _ := types.LookupFieldOrMethod(closer.Type(), false, fn.Pkg(), "Close")
+	return obj == fn
+}
+
+// unknownReceiver reports whether the receivers may include a value that
+// neither this package nor a function of a known library made.
+func (c *Rewriter) unknownReceiver(recvs []binding) bool {
+	if len(recvs) == 0 {
+		return true
+	}
+	unknown := 0
+	for _, recv := range recvs {
+		c.traceValues(search{
+			concrete: func(binding) {},
+			unbound:  func() { unknown++ },
+			made: func(call *ast.CallExpr) { // follows unbound
+				calls := c.opaqueCalls(call)
+				if len(calls) > 0 && !slices.ContainsFunc(calls, func(o opaqueCall) bool {
+					// A method such as sync.Map.Load can return any value.
+					return o.lib == nil || o.fn.Signature().Recv() != nil
+				}) {
+					unknown--
+				}
+			},
+		}, recv)
+	}
+	return unknown > 0
 }
 
 func namedType(t types.Type) *types.Named {

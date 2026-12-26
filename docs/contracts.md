@@ -374,6 +374,12 @@ library, such as `fmt`, `io`, `sort` and `sync`. They release a lock only
 through a method or function that they call back, for example the `Write`
 method of an argument of `fmt.Fprint` or the `New` function of a
 `sync.Pool`.
+A `Close` through an `io.Closer` that the check cannot trace may release a
+lock too. The check trusts values from elsewhere behind the other interfaces
+of these packages, such as `error`, `io.Reader`, `io.Writer` and
+`context.Context`, and behind any interface that a library gets as an
+argument. An unlock in the `Write` method of a type in another package goes
+unnoticed.
 Reads saved by `old` run on entry and need no post-return check.
 A package whose assignments connect too many variables, as in `go/types`,
 exceeds the limit of the check. The loader then rejects each `ensures`
