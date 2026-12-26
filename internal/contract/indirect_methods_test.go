@@ -21,3 +21,23 @@ func TestLauncherFields(t *testing.T) {
 	checkGuard(t, prefix+"j:=job{wg.Go};p:=&j.start;*p=func(f func()){f()};"+call, true)
 	checkGuard(t, prefix+"j:=job{wg.Go};var k struct{start func(func())}=j;k.start=func(f func()){f()};j=k;"+call, true)
 }
+
+func TestPromotedMethodExpressionReads(t *testing.T) {
+	const prefix = "type node struct{};func(n *node) ok()bool{return n!=nil};type box struct{mu sync.Mutex;*node}\n//schedtest:ensures func() bool {"
+	const end = "}()\nfunc(x *box) f(){x.mu.Lock();x.node=&node{};x.mu.Unlock()"
+	for _, tt := range []struct {
+		body string
+		want bool
+	}{
+		{"f:=(*box).ok;return f(x)", true},
+		{"f:=(*box).ok;g:=f;return g(x)", true},
+		{"f:=(*box).ok;return func()bool{return f(x)}()", true},
+		{"f:=(*box).ok;return func(g func(*box)bool)bool{return g(x)}(f)", true},
+		{"f:=(*box).ok;p:=&f;return (*p)(x)", true},
+		{"f:=struct{fn func(*box)bool}{(*box).ok};return f.fn(x)", true},
+		{"f:=(*box).ok;return f!=nil", false},
+		{"f:=(*box).ok;_=f;g:=func(*box)bool{return true};return g(x)", false},
+	} {
+		checkGuard(t, prefix+tt.body+end, tt.want)
+	}
+}

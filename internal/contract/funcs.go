@@ -63,6 +63,12 @@ type callback struct {
 }
 
 func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
+	return bindFuncs(c, body, nil)
+}
+
+// A contract expression has a separate syntax tree and type information.
+// Resolve its local assignments with the same rules as package code.
+func bindFuncs(c *Rewriter, body *ast.BlockStmt, expr ast.Expr) *funcs {
 	f := &funcs{
 		Rewriter: c,
 		body:     body,
@@ -76,6 +82,9 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 		c.values = map[token.Pos][]binding{}
 		c.addressed = map[token.Pos]bool{}
 		var pending bindings
+		if expr != nil {
+			f.bind(expr, &pending)
+		}
 		for _, file := range c.files {
 			f.bind(file, &pending)
 			for _, decl := range file.Decls {
@@ -784,7 +793,7 @@ func (f *Rewriter) assign(targets []ast.Expr, values []binding, pending *binding
 
 // bind records callbacks even when a caller or constructor in another
 // file supplies them.
-func (f *funcs) bind(file *ast.File, pending *bindings) {
+func (f *funcs) bind(file ast.Node, pending *bindings) {
 	ast.PreorderStack(file, nil, func(n ast.Node, stack []ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.UnaryExpr:

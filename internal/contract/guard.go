@@ -53,9 +53,33 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 	return nil
 }
 
+// A promoted method expression loads its receiver only when called.
+// Follow aliases within the contract, including closure arguments.
+func (c *Rewriter) calledMethods(x ast.Expr, info *types.Info) map[*ast.SelectorExpr]bool {
+	for _, sel := range info.Selections {
+		if sel.Kind() != types.MethodExpr || len(sel.Index()) < 2 {
+			continue
+		}
+		local := bindFuncs(&Rewriter{info: info, pkg: c.pkg}, nil, x)
+		called := make(map[*ast.SelectorExpr]bool)
+		for n := range ast.Preorder(x) {
+			if call, ok := n.(*ast.CallExpr); ok && !info.Types[call.Fun].IsType() {
+				local.sources(call.Fun, true, func(target ast.Expr, _ int) {
+					if s, ok := target.(*ast.SelectorExpr); ok {
+						called[s] = true
+					}
+				})
+			}
+		}
+		return called
+	}
+	return nil
+}
+
 // guardedRead finds a read of a field that a lock guards in x.
 func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr {
 	info := t.info
+	called := c.calledMethods(x, info)
 	var read ast.Expr
 	part := map[ast.Expr]bool{} // selectors of a value that a longer one reads from
 	ast.Inspect(x, func(n ast.Node) bool {
@@ -63,16 +87,11 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 			return false
 		}
 		sel, ok := n.(*ast.SelectorExpr)
-		// A method expression loads its receiver only when called.
-		call, called := n.(*ast.CallExpr)
-		if called {
-			sel, ok = ast.Unparen(call.Fun).(*ast.SelectorExpr)
-		}
 		if !ok || part[sel] || t.entry[sel.Sel.Pos()] {
 			return true
 		}
 		s := info.Selections[sel]
-		if s == nil || called != (s.Kind() == types.MethodExpr) {
+		if s == nil || s.Kind() == types.MethodExpr && !called[sel] {
 			return true
 		}
 		if s.Kind() == types.FieldVal {
