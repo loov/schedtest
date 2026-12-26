@@ -208,7 +208,7 @@ func (c *Rewriter) bindParams(sig *types.Signature, args []binding) bool {
 
 func (c *Rewriter) bindParam(p *types.Var, arg binding) bool {
 	c.views.copied(p.Type(), c.bindingType(arg))
-	if p.Pkg() != c.pkg || !sharesStorage(p.Type()) && !holdsFunc(p.Type()) || slices.Contains(c.values[p.Pos()], arg) {
+	if p.Pkg() != c.pkg || !storedReference(p.Type()) || slices.Contains(c.values[p.Pos()], arg) {
 		return false
 	}
 	c.values[p.Pos()] = append(c.values[p.Pos()], arg)

@@ -452,3 +452,15 @@ func TestCollectionStorage(t *testing.T) {
 	}
 	checkGuardSource(t, imports+ptr+"for p:=range maps.Values(m){(*p)++};x.mu.Unlock()", false)
 }
+
+func TestArrayArgument(t *testing.T) {
+	for _, tt := range []struct{ pre, call string }{
+		{"func update(s [1][]int){OP}\n", "update([1][]int{x.a})"},
+		{"func update[T any](s [1][]T){OP}\n", "u:=update[int];u([1][]int{x.a})"},
+		{"type row [1][]int\n", "a:=row{x.a};func(s row){OP}(a)"},
+	} {
+		src := tt.pre + guardedSlice + tt.call + ";x.mu.Unlock()"
+		checkGuard(t, strings.Replace(src, "OP", "s[0]=nil", 1), false)
+		checkGuard(t, strings.Replace(src, "OP", "clear(s[0])", 1), true)
+	}
+}
