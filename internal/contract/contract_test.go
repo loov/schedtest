@@ -83,6 +83,8 @@ func TestSimpleEnsures(t *testing.T) {
 // TestRewriteErrors checks code that the rewrite rejects, and where.
 func TestRewriteErrors(t *testing.T) {
 	for _, tt := range []struct{ name, code, want string }{
+		{"blank lock", "type box struct{ _ sync.Mutex }\n//schedtest:lockorder queue.mu < box._\n", "p.go:21:1: schedtest:lockorder: box has no sync.Mutex or sync.RWMutex field _"},
+		{"blank key", "type box struct{ mu sync.Mutex; _ string; _ int }\n//schedtest:lockorder box.mu by _\n", "p.go:21:1: schedtest:lockorder: box has no integer field _"},
 		{"lockorder in literal", "var f = func() {\n//schedtest:lockorder queue.mu < queue.other\n}\n", "p.go:21:1: schedtest:lockorder belongs at package level"},
 		{"assert after parenthesized panic", "func f() { (panic)(1)\n//schedtest:assert false\n}\n", "p.go:21:1: schedtest:assert never runs"},
 		{"snapshot after parenthesized panic", "func f() { ((panic))(1)\n//schedtest:snapshot x = 1\n//schedtest:assert x > 0\n}\n", "p.go:21:1: schedtest:snapshot never runs"},

@@ -52,7 +52,7 @@ func (c *fileContracts) lockOrder(cm *ast.Comment) (string, error) {
 		}
 		if st, ok := named.Underlying().(*types.Struct); ok {
 			for f := range st.Fields() {
-				if f.Name() == field && (syncType(f.Type()) == "sync.Mutex" || syncType(f.Type()) == "sync.RWMutex") {
+				if field != "_" && f.Name() == field && (syncType(f.Type()) == "sync.Mutex" || syncType(f.Type()) == "sync.RWMutex") {
 					return strconv.Quote(ClassName(named)), strconv.Quote(field), st, nil
 				}
 			}
@@ -66,7 +66,7 @@ func (c *fileContracts) lockOrder(cm *ast.Comment) (string, error) {
 			return "", err
 		}
 		for f := range st.Fields() {
-			if b, ok := f.Type().Underlying().(*types.Basic); ok && f.Name() == key && b.Info()&types.IsInteger != 0 {
+			if b, ok := f.Type().Underlying().(*types.Basic); ok && key != "_" && f.Name() == key && b.Info()&types.IsInteger != 0 {
 				c.needed[LockBy] = true
 				return fmt.Sprintf("\t%s(%s, %s, %q, %s)\n", LockBy, typ, field, key, site), nil
 			}
