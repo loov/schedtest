@@ -409,8 +409,8 @@ func TestCallbackExitSlot(t *testing.T) {
 	if err := x.parallel(); err == nil || x.stats.Steps != 3 || x.stats.Complete {
 		t.Errorf("%+v, %v", x.stats, err)
 	}
-	if len(slots) != 2 {
-		t.Errorf("%d of 2 slots returned", len(slots))
+	if len(slots) != 3 {
+		t.Errorf("%d of 3 slots returned", len(slots))
 	}
 }
 

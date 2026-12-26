@@ -22,11 +22,13 @@ type pool struct {
 // finish.
 func (x *traversal[S]) parallel() error {
 	p := new(pool)
-	// A nil entry reserves a slot without allocating an unused worker.
-	x.idle = make(chan *traversal[S], x.opts.Workers-1)
-	for range cap(x.idle) {
-		x.idle <- nil
+	// A nil entry reserves a slot without allocating an unused worker. The
+	// root holds one slot and frees it when it returns.
+	idle := make(chan *traversal[S], x.opts.Workers)
+	for range x.opts.Workers - 1 {
+		idle <- nil
 	}
+	x.idle = idle
 	x.pool = p
 	if trace := x.opts.Trace; trace != nil {
 		var mu sync.Mutex
@@ -34,7 +36,10 @@ func (x *traversal[S]) parallel() error {
 	}
 	// A callback that ends the goroutine must not end the caller while
 	// other workers run, so the root needs a goroutine of its own too.
-	p.wg.Go(func() { x.worker(0, 0) })
+	p.wg.Go(func() {
+		defer func() { idle <- nil }()
+		x.worker(0, 0)
+	})
 	p.wg.Wait()
 	x.idle = nil
 	x.stats = p.stats
