@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"reflect"
 	"runtime"
@@ -76,6 +77,30 @@ func sentinelPointer(r panicRef) bool {
 	return false
 }
 
+// Only a non-nil pointer can compare structurally equal to a different
+// Go map key. Interface keys can hide pointers in structs or arrays.
+func pointerKey(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.Pointer:
+		return !v.IsNil()
+	case reflect.Interface:
+		return pointerKey(v.Elem())
+	case reflect.Array:
+		for i := range v.Len() {
+			if pointerKey(v.Index(i)) {
+				return true
+			}
+		}
+	case reflect.Struct:
+		for i := range v.NumField() {
+			if pointerKey(v.Field(i)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // comparePanics distinguishes a definite mismatch from a value that
 // cannot be compared, even when nested in a map or slice. Never call a
 // method on the recovered value.
@@ -83,6 +108,41 @@ func comparePanics(a, b any) (bool, error) {
 	left, right := make(map[panicRef]panicRef), make(map[panicRef]panicRef)
 	var unknown bool
 	var equal func(reflect.Value, reflect.Value) bool
+	// Pointer keys may have been allocated independently on each run.
+	// Try each candidate with a private set of bindings. Never commit
+	// to an arbitrary pairing, even when the entries print alike.
+	trials := 1 << 16
+	matchEntry := func(key, x, y reflect.Value) (match, ambiguous bool) {
+		beforeL, beforeR, beforeUnknown := left, right, unknown
+		var foundL, foundR map[panicRef]panicRef
+		var foundUnknown bool
+		value := x.MapIndex(key)
+		keys := y.MapRange()
+		for keys.Next() {
+			if x.MapIndex(keys.Key()).IsValid() {
+				continue // already matched directly
+			}
+			if trials == 0 {
+				return false, true
+			}
+			trials--
+			left, right = maps.Clone(beforeL), maps.Clone(beforeR)
+			match = equal(key, keys.Key()) && equal(value, keys.Value())
+			l, r, uncertain := left, right, unknown
+			left, right, unknown = beforeL, beforeR, beforeUnknown
+			if match {
+				if foundL != nil {
+					return false, true
+				}
+				foundL, foundR, foundUnknown = l, r, uncertain
+			}
+		}
+		if foundL == nil {
+			return false, false
+		}
+		left, right, unknown = foundL, foundR, foundUnknown
+		return true, false
+	}
 	equal = func(x, y reflect.Value) bool {
 		if !x.IsValid() || !y.IsValid() {
 			return x.IsValid() == y.IsValid()
@@ -156,11 +216,22 @@ func comparePanics(a, b any) (bool, error) {
 			if x.Len() != y.Len() {
 				return false
 			}
+			// Bind all shared keys before trying fresh pointers. Otherwise
+			// iteration order can make a unique match look ambiguous.
+			var missing []reflect.Value
 			it := x.MapRange()
 			for it.Next() {
 				key := it.Key()
 				if !key.Equal(key) {
 					unknown = true
+					continue
+				}
+				value := y.MapIndex(key)
+				if !value.IsValid() {
+					if !pointerKey(key) {
+						return false
+					}
+					missing = append(missing, key)
 					continue
 				}
 				// MapIndex finds equal keys even if their zero signs
@@ -176,9 +247,27 @@ func comparePanics(a, b any) (bool, error) {
 					}
 				}
 				// Bind pointer keys too. They can alias the values.
-				if !equal(key, other) || !equal(it.Value(), y.MapIndex(key)) {
+				if !equal(key, other) || !equal(it.Value(), value) {
 					return false
 				}
+			}
+			// A unique match can disambiguate another entry by binding
+			// a pointer in its value. Stop when no more keys resolve.
+			for len(missing) > 0 {
+				retry := missing[:0]
+				for _, key := range missing {
+					match, ambiguous := matchEntry(key, x, y)
+					if ambiguous {
+						retry = append(retry, key)
+					} else if !match {
+						return false
+					}
+				}
+				if len(retry) == len(missing) {
+					unknown = true
+					break
+				}
+				missing = retry
 			}
 		case reflect.Func:
 			if x.IsNil() || y.IsNil() {

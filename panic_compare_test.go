@@ -62,6 +62,18 @@ func TestCompactPanicGraph(t *testing.T) {
 		}
 		return errors.Join(e, errors.New("x"))
 	}
+	fresh := func(split bool) any {
+		a, b := 1, 1
+		value := &a
+		if split {
+			value = &b
+		}
+		return []any{&a, map[any]*int{[1]*int{&a}: value}}
+	}
+	multiple := func(b int) map[*int]int {
+		a := 1
+		return map[*int]int{&a: 1, &b: b}
+	}
 	for _, tc := range []struct {
 		name           string
 		a, b           any
@@ -80,6 +92,12 @@ func TestCompactPanicGraph(t *testing.T) {
 		{"map views", []any{m1, second(m1)}, []any{m2, m3}, false, false},
 		{"shared map views", []any{m1, second(m1)}, []any{m2, second(m2)}, true, false},
 		{"different map types", m1, second(m1), false, false},
+		{"fresh key", map[*int]*int{&k: &k}, map[*int]*int{&v: &v}, true, false},
+		{"fresh key fields", fresh(false), fresh(false), true, false},
+		{"fresh key split", fresh(false), fresh(true), false, false},
+		{"fresh keys", multiple(2), multiple(2), true, false},
+		{"missing key", multiple(2), multiple(3), false, false},
+		{"ambiguous keys", multiple(1), multiple(1), false, true},
 		{"map key alias", map[*int]*int{&k: &k}, map[*int]*int{&k: &v}, false, false},
 		{"map key nested", map[any]*int{[1]*int{&k}: &k}, map[any]*int{[1]*int{&k}: &v}, false, false},
 		{"map key match", map[*int]*int{&k: &k}, map[*int]*int{&k: &k}, true, false},
@@ -151,5 +169,52 @@ func TestCyclicPanicValue(t *testing.T) {
 	shared := []int{1}
 	if text := valueText([]any{shared, shared}); text != "[[1] [1]]" {
 		t.Fatal(text)
+	}
+}
+
+// A fresh key can have the same contents as a key shared by both runs.
+// Which one the iterator visits first must not affect the comparison.
+func TestPanicMapSharedKey(t *testing.T) {
+	type key struct{ ref any }
+	for _, wrap := range []func(*int) any{
+		func(p *int) any { return p },
+		func(p *int) any { return key{[1]*int{p}} },
+	} {
+		a, b, c := 1, 1, 1
+		x := map[any]int{wrap(&a): 1, wrap(&b): 1}
+		y := map[any]int{wrap(&a): 1, wrap(&c): 1}
+		for range 200 {
+			if match, err := comparePanics(x, y); !match || err != nil {
+				t.Fatalf("shared key %T: match %t, %v", wrap(&a), match, err)
+			}
+			x, y = y, x
+		}
+	}
+}
+
+// Even fresh keys can constrain one another. Only the first key
+// points to itself, which identifies the key pointing to it in turn.
+func TestPanicMapKeyChain(t *testing.T) {
+	chain := func() map[*int]*int {
+		a, b, c := 1, 1, 1
+		return map[*int]*int{&a: &a, &b: &a, &c: &b}
+	}
+	x, y := chain(), chain()
+	for range 200 {
+		if match, err := comparePanics(x, y); !match || err != nil {
+			t.Fatalf("chain: match %t, %v", match, err)
+		}
+	}
+}
+
+// A missing scalar key decides the comparison even if the map is
+// larger than the budget for matching independently allocated keys.
+func TestPanicMapScalarKey(t *testing.T) {
+	a, b := map[int]int{}, map[int]int{}
+	for i := range 1<<16 + 1 {
+		a[i], b[i+1] = 0, 0
+	}
+	if match, err := comparePanics(a, b); match || err != nil {
+		t.Fatalf("missing key: match %t, %v", match, err)
 	}
 }
