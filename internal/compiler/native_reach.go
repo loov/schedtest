@@ -314,7 +314,7 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 				once = false
 			}
 		}
-		if !once {
+		if !once || r.afterCaseTest(stack) {
 			bad = inner
 		} else {
 			// Arguments execute before the helper. Any synchronization
@@ -336,6 +336,33 @@ func (r *nativeReach) covered(fn *types.Func, active map[*types.Func]bool) reach
 		return unlockedHelper(decl.Body, helpers, unlocks)
 	}
 	return bad
+}
+
+// afterCaseTest reports whether a helper in a default clause runs
+// after synchronization in a later case test. The tests execute before
+// default regardless of where it appears in the source.
+func (r *nativeReach) afterCaseTest(stack []ast.Node) bool {
+	for i, n := range stack {
+		clause, ok := n.(*ast.CaseClause)
+		if !ok || clause.List != nil {
+			continue
+		}
+		sw, ok := stack[i-2].(*ast.SwitchStmt)
+		if !ok {
+			continue // type switch
+		}
+		for _, stmt := range sw.Body.List {
+			if stmt.Pos() <= clause.Pos() {
+				continue
+			}
+			for _, test := range stmt.(*ast.CaseClause).List {
+				if r.search(test, "case", anySync, map[ast.Node]bool{}).name != "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // unlockedHelper checks every path from a release to a helper, including
