@@ -13,12 +13,12 @@ import (
 
 // run runs cmd in its own process group and interrupts the whole group
 // when the context of cmd ends. It then waits for the group, and kills what
-// is left after cmd.WaitDelay.
+// is left after cmd.WaitDelay, or when kill is closed.
 //
 // The group runs in the background of the terminal, so a process in it that
 // opens /dev/tty stops when it reads, and with "stty tostop" when it writes.
 // For that reason output to a terminal goes through a pipe to this process.
-func run(cmd *exec.Cmd) error {
+func run(cmd *exec.Cmd, kill <-chan struct{}) error {
 	delay := cmd.WaitDelay
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, stderr := terminal(cmd.Stdout), terminal(cmd.Stderr)
@@ -51,7 +51,12 @@ func run(cmd *exec.Cmd) error {
 		// own timer only then. That timer also runs while this process is
 		// suspended, so wait for the group here. What is left of the delay
 		// is for a pipe that a process outside the group holds.
-		rest := grace(cmd.Process, delay)
+		rest := grace(cmd.Process, delay, kill)
+		select {
+		case <-kill:
+			rest = 0 // the loop below can kill the group first
+		default:
+		}
 		if delay > 0 {
 			cmd.WaitDelay = max(rest, min(delay, time.Second))
 		}
@@ -76,11 +81,17 @@ func run(cmd *exec.Cmd) error {
 	// check and group signal, so reuse between the calls is still possible.
 	done := make(chan error)
 	go func() { done <- cmd.Wait() }()
+	killed := kill
 	for {
 		select {
 		case err := <-done:
 			cmd.WaitDelay = delay
 			return err
+		case <-killed:
+			// Processes that outlived the leader can hold the output
+			// pipe also when nothing interrupted them.
+			killGroup(cmd.Process)
+			killed = nil
 		case sig := <-keys:
 			if cmd.Process.Signal(syscall.Signal(0)) == nil {
 				syscall.Kill(-cmd.Process.Pid, sig.(syscall.Signal))
@@ -96,9 +107,9 @@ func run(cmd *exec.Cmd) error {
 }
 
 // grace waits until the group of leader has ended. It kills what is left
-// after delay, or as soon as the leader has ended if that is zero. It
-// returns the rest of the delay.
-func grace(leader *os.Process, delay time.Duration) time.Duration {
+// after delay, or as soon as the leader has ended if that is zero, and at
+// once when kill is closed. It returns the rest of the delay.
+func grace(leader *os.Process, delay time.Duration, kill <-chan struct{}) time.Duration {
 	const poll = 10 * time.Millisecond
 	rest := delay
 	last := time.Now()
@@ -112,15 +123,27 @@ func grace(leader *os.Process, delay time.Duration) time.Duration {
 			return rest
 		}
 		if rest <= 0 && (ended || delay > 0) {
-			syscall.Kill(-leader.Pid, syscall.SIGKILL)
+			killGroup(leader)
 			return 0
 		}
-		time.Sleep(poll)
+		select {
+		case <-kill:
+			killGroup(leader)
+			return 0
+		case <-time.After(poll):
+		}
 		// A longer step means that this process was suspended, perhaps
 		// together with the group.
 		now := time.Now()
 		rest -= min(now.Sub(last), 10*poll)
 		last = now
+	}
+}
+
+// killGroup kills what is left of the group of leader.
+func killGroup(leader *os.Process) {
+	if leader.Signal(syscall.Signal(0)) == nil || outlived(leader.Pid) {
+		syscall.Kill(-leader.Pid, syscall.SIGKILL)
 	}
 }
 

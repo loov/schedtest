@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -102,5 +103,89 @@ trap 'exit 1' INT` + loop,
 				t.Errorf("%v\n%s", err, &out)
 			}
 		})
+	}
+}
+
+// TestKill checks that a close of the kill channel ends a group that
+// ignores the interrupt, whether the command itself still runs or not, and
+// also when it was never interrupted.
+func TestKill(t *testing.T) {
+	const stubborn = `trap "" INT; echo $$; while :; do sleep 0.05; done`
+	for _, tt := range []struct {
+		name, script string
+		cancel       bool
+	}{
+		{"command", stubborn, true},
+		{"leftover with the output pipe", `sh -c '` + stubborn + `' & trap 'exit 1' INT; wait`, true},
+		{"leftover without the output pipe", `sh -c 'trap "" INT; echo $$; exec >/dev/null 2>&1; while :; do sleep 0.05; done' & trap 'exit 1' INT; wait`, true},
+		{"stopped", `trap "" INT; echo $$; while :; do kill -STOP $$; done`, true},
+		{"not interrupted", stubborn, false},
+		{"leftover of a command that ended", `sh -c '` + stubborn + `' &`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			cmd := exec.CommandContext(ctx, "sh", "-c", tt.script)
+			cmd.WaitDelay = 30 * time.Second
+			kill := make(chan struct{})
+			out := &canceler{cancel: func() {
+				if tt.cancel {
+					cancel()
+				}
+				time.AfterFunc(200*time.Millisecond, func() { close(kill) })
+			}}
+			cmd.Stdout = out
+			err := RunKill(cmd, kill)
+			if tt.cancel && err == nil {
+				t.Error("the command was not stopped")
+			}
+			if d := time.Since(out.at); d < 200*time.Millisecond || d > 15*time.Second {
+				t.Errorf("returned %v after the output, want 200ms", d)
+			}
+			pid, err := strconv.Atoi(strings.TrimSpace(out.String()))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for deadline := time.Now().Add(5 * time.Second); running(pid); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					syscall.Kill(pid, syscall.SIGKILL)
+					t.Fatal("left the process running")
+				}
+			}
+		})
+	}
+}
+
+// TestKillEscaped checks that a process outside the group that holds the
+// output pipe does not make a kill wait for all of cmd.WaitDelay.
+func TestKillEscaped(t *testing.T) {
+	if os.Getenv("PROCTREE_ESCAPE") != "" {
+		cmd := exec.Command("sleep", "8")
+		cmd.Stdout = os.Stdout
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		signal.Ignore(os.Interrupt)
+		os.Stdout.WriteString("ready\n")
+		time.Sleep(time.Minute)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestKillEscaped$")
+	cmd.Env = append(os.Environ(), "PROCTREE_ESCAPE=1")
+	cmd.WaitDelay = 30 * time.Second
+	kill := make(chan struct{})
+	out := &canceler{cancel: func() {
+		cancel()
+		time.AfterFunc(200*time.Millisecond, func() { close(kill) })
+	}}
+	cmd.Stdout = out
+	if err := RunKill(cmd, kill); err == nil {
+		t.Error("the command was not stopped")
+	}
+	if d := time.Since(out.at); d > 6*time.Second {
+		t.Errorf("returned %v after the kill", d)
 	}
 }
