@@ -6,8 +6,8 @@ import (
 )
 
 const storeDecls = `package p
-import("sync";"sync/atomic";"container/list";"log";"foreign")
-var _ atomic.Int32;var _ list.List;var _ log.Logger;var _=foreign.Count
+import("sync";"sync/atomic";"container/list";"context";"log";"foreign")
+var _ atomic.Int32;var _ list.List;var _ log.Logger;var _ context.Context;var _=foreign.Count
 type Store struct{mu sync.Mutex}
 type Inner struct{store *Store}
 type node struct{next *node;store *Store}
@@ -101,6 +101,12 @@ func TestUnknownReceivers(t *testing.T) {
 		{"var Default atomic.Pointer[Store]", "func(s *Store) Put()", put, true},
 		{"var def=&Store{};func Get()*Store{return def}", "func(s *Store) Put()", put, true},
 		{"var def=&Store{};func init(){foreign.Any(def)}", "func(s *Store) Put()", put, true},
+		// A container here can hold one.
+		{"var Default=&Store{}", "func(o *own) Put()", "s:=o.pool.Get().(*Store);" + put, true},
+		{"var Default=&Store{}", "func Put()", "var m sync.Map;m.Store(1,Default);v,_:=m.Load(1);s:=v.(*Store);" + put, true},
+		{"var Default=&Store{}", "func Put()", "var p atomic.Pointer[Store];p.Store(Default);s:=p.Load();" + put, true},
+		{"var Default=&Store{}", "func Put()", "l:=list.New();l.PushBack(Default);s:=l.Front().Value.(*Store);" + put, true},
+		{"var Default=&Store{}", "func Put()", "s:=context.WithValue(context.Background(),1,Default).Value(1).(*Store);" + put, true},
 		// Calls here must not hide the ones from elsewhere.
 		{"var Default=&Store{};func use(){new(Store).Put()}", "func(s *Store) Put()", put, true},
 		{"var Default=&Store{};func use(){Put(new(Store))}", "func Put(s *Store)", put, true},
@@ -121,7 +127,8 @@ func TestUnknownReceivers(t *testing.T) {
 		{"var def=&Store{};func use(){(&Store{}).put()}", "func(s *Store) put()", put, false},
 		{"var def=&Store{};func use(){put(&Inner{new(Store)})}", "func put(i *Inner)", "s:=i.store;" + put, false},
 		{"var def=&Store{};func use(){new(own).Put()}", "func(o *own) Put()", "s:=&o.st;" + put, false},
-		{"var Default=&Store{}", "func(o *own) Put()", "s:=o.pool.Get().(*Store);" + put, false},
+		{"var other=&unrelated{}", "func(o *own) Put()", "s:=o.pool.Get().(*Store);" + put, false},
+		{"var def=&Store{}", "func Put()", "var m sync.Map;m.Store(1,&unrelated{});v,_:=m.Load(1);s:=new(Store);_=v;" + put, false},
 		{"var Default=&Store{};func use(){In(&Inner{new(Store)})}", "func In(i *Inner)", "s:=i.store;" + put, false},
 	} {
 		t.Run(tt.decl+" "+tt.fn+" "+tt.body, func(t *testing.T) {

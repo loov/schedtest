@@ -698,11 +698,16 @@ func (c *Rewriter) traceValues(s search, root binding) {
 							c.resultValues(lit.Type, lit.Body, b.index, walk)
 						}
 					} else if s := c.interfaceMethod(fun); s != nil {
+						known := false
 						c.implementations(s.Obj().(*types.Func), func(fn *ast.FuncDecl, _ *types.Signature) {
+							known = true
 							if fn.Body != nil {
 								c.resultValues(fn.Type, fn.Body, b.index, walk)
 							}
 						})
+						if !known {
+							unbound(e)
+						}
 					} else if fn := c.decls[c.variable(fun)]; fn != nil && fn.Body != nil {
 						c.resultValues(fn.Type, fn.Body, b.index, walk)
 					} else if pull, ok := fun.(*ast.CallExpr); ok && c.pulled[pull] != nil {

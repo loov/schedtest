@@ -66,15 +66,24 @@ func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 	s := c.info.Selections[sel]
 	direct := s == nil || len(s.Index()) == 1
 	found := false
-	seen := map[ast.Expr]bool{}
-	var visit func(ast.Expr)
-	visit = func(x ast.Expr) {
+	type step struct {
+		x ast.Expr
+		t types.Type
+	}
+	seen := map[step]bool{}
+	// t is the type of the object to look for. A container such as a
+	// sync.Map keeps it as an any.
+	var visit func(x ast.Expr, t types.Type)
+	visit = func(x ast.Expr, t types.Type) {
 		x = ast.Unparen(x)
-		if found || seen[x] {
+		if own := c.info.TypeOf(x); t == nil || own != nil && !types.IsInterface(own) {
+			t = own
+		}
+		if found || seen[step{x, t}] {
 			return
 		}
-		seen[x] = true
-		if c.packageVar(c.info, x) != nil || c.fromOutside(x) && c.heldType(c.info.TypeOf(x)) {
+		seen[step{x, t}] = true
+		if c.packageVar(c.info, x) != nil || t != nil && c.fromOutside(x) && c.heldType(t) {
 			found = true
 			return
 		}
@@ -84,31 +93,32 @@ func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 				if t := c.info.TypeOf(e); t != nil && !storedReference(t) {
 					direct = false
 				}
-				visit(e.X)
+				visit(e.X, nil)
 			}
 		case *ast.StarExpr:
-			visit(e.X)
+			visit(e.X, nil)
 		case *ast.IndexExpr:
-			visit(e.X)
+			visit(e.X, nil)
 		case *ast.UnaryExpr:
-			visit(e.X)
+			visit(e.X, nil)
 		}
-		if t := c.info.TypeOf(x); t != nil && storedReference(t) {
+		if t != nil && storedReference(t) {
 			c.traceValues(search{
 				copies: true, // look through &x
-				found:  func(source ast.Expr, _ int) { visit(source) },
+				found:  func(source ast.Expr, _ int) { visit(source, t) },
 				// A container such as atomic.Pointer or sync.Map returns
-				// what it holds.
+				// what the program stored there.
 				made: func(call *ast.CallExpr) {
+					if c.heldType(t) {
+						found = true
+						return
+					}
 					for _, o := range c.opaqueCalls(call) {
-						if o.lib == nil && c.heldType(c.info.TypeOf(call)) {
-							found = true
-						}
 						if o.fn == nil {
-							visit(o.target)
+							visit(o.target, nil)
 						}
 						for _, b := range append(c.receivers(&o), o.args...) {
-							visit(b.x)
+							visit(b.x, nil)
 						}
 					}
 				},
@@ -120,7 +130,7 @@ func (c *Rewriter) packageLock(sel *ast.SelectorExpr) bool {
 			}, single(x))
 		}
 	}
-	visit(sel.X)
+	visit(sel.X, nil)
 	return found
 }
 
