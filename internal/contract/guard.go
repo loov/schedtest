@@ -543,6 +543,13 @@ func holdsParts(t types.Type) bool {
 	switch t.Underlying().(type) {
 	case *types.Struct, *types.Array, *types.Slice:
 		return true
+	case *types.Interface:
+		// An index on a type parameter still selects part of each
+		// array or slice in its constraint.
+		switch literalContainer(t).(type) {
+		case *types.Array, *types.Slice:
+			return true
+		}
 	}
 	return false
 }

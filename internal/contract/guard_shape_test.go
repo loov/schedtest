@@ -14,3 +14,12 @@ func TestDefinedMutexPointer(t *testing.T) {
 		checkGuard(t, prefix+"m.Unlock()", false)
 	}
 }
+
+func TestGenericGuardedIndex(t *testing.T) {
+	for _, constraint := range []string{"~[]elem", "elements", "~[]elem | ~[1]elem"} {
+		for _, field := range []string{"n", "sibling"} {
+			prefix := "type elem struct{ n,sibling int }; type elements interface{~[]elem};func update[S " + constraint + "](s S){s[0]." + field + "++};type box struct{mu sync.Mutex;a []elem}\n"
+			checkGuard(t, prefix+"//schedtest:ensures x.a[0].n==1\nfunc(x *box) f(){x.mu.Lock();update(x.a);x.mu.Unlock()", field == "n")
+		}
+	}
+}
