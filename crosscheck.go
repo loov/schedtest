@@ -104,6 +104,8 @@ func checkModes(cfg ModelConfig, scenario, input any, linear bool, prepare func(
 		}
 		m := prepare(i > 0 || cfg.SharedMemory)
 		r := &results[i]
+		// A reference step that ends the goroutine leaves this error.
+		r.wrong = []error{errors.New("a callback exited its goroutine")}
 		wg.Go(func() { r.fail, r.complete, r.wrong = compareModes(m) })
 	}
 	wg.Wait()
