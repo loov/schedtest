@@ -465,8 +465,13 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		}
 		return name + " " + typ
 	}
-	var oldParams, oldArgs, constants []string
+	var oldParams, oldArgs []string
 	old := func(arg ast.Expr, src, code string, pos token.Pos) (string, error) {
+		// Moving a constant into a variable can round it or truncate
+		// a later shift. Leave it in its original expression context.
+		if x.info.Types[arg].Value != nil {
+			return "(" + code + ")", nil
+		}
 		t := types.Default(x.info.TypeOf(arg))
 		if !copiesWhole(t) {
 			return "", fmt.Errorf("%s: old(%s) would share memory with %s; save a number, bool, string or a struct or array of those, such as old(len(%s))", r.fs.Position(pos), src, t, src)
@@ -482,13 +487,6 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		name := fmt.Sprintf("schedtest_old%d", r.olds)
 		if err := r.available(x, name, arg.Pos()); err != nil {
 			return "", err
-		}
-		// In a generic method the short declaration below would give
-		// an untyped constant its default type. Keep it a constant so
-		// that the deferred expression supplies its original context.
-		if generic && x.info.Types[arg].Value != nil {
-			constants = append(constants, "const "+name+" = "+r.at(pos)+code+"; ")
-			return name, nil
 		}
 		// A shift with a variable count can also depend on context.
 		// Supply that type only when inference would change it, since
@@ -589,9 +587,6 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		register = "defer func() { " + body + " }();"
 		if len(params) > 0 {
 			register = "{ " + strings.Join(params, ", ") + " := " + strings.Join(args, ", ") + "; " + register + " };"
-		}
-		if len(constants) > 0 {
-			register = "{ " + strings.Join(constants, "") + register + " };"
 		}
 	} else {
 		if err := r.available(x, gen, token.NoPos); err != nil {

@@ -98,6 +98,11 @@ func (c *Rewriter) typed(parsed ast.Expr, src string, start token.Pos, in scope)
 					if !ok || t.olds[call.Rparen] == nil {
 						return true
 					}
+					// Constants stay in the deferred expression. It still
+					// needs names used in expressions such as len(array).
+					if t.info.Types[t.olds[call.Rparen].Args[0]].Value != nil {
+						return false
+					}
 					for node := range ast.Preorder(call) {
 						if id, ok := node.(*ast.Ident); ok {
 							t.entry[id.Pos()] = true

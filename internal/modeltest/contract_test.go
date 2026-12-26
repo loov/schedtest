@@ -1261,3 +1261,27 @@ func runCase(t *testing.T, m schedtest.Machine[schedtest.ModelState], picks map[
 	}
 	return m.Check(state)
 }
+
+//schedtest:ensures old(1) << 64 == 0
+func constantShift() {}
+
+//schedtest:ensures old(0.1) + 0.2 == 0.3 && old(len(x)) == old(len(y)) && old(n) == n
+func constantFraction(x [2]int, n int) (y [2]int) { return x }
+
+func TestOldConstantPrecision(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("exact", func(*schedtest.Actor) { constantFraction([2]int{}, 2) })
+	}, schedtest.Options{})
+}
+
+func TestOldConstantShift(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("shift", func(*schedtest.Actor) { constantShift() })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err == nil || !strings.Contains(err.Error(), "constantShift ensures") {
+		t.Fatalf("want failure of the constant shift, got %v", err)
+	}
+}
