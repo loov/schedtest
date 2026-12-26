@@ -289,12 +289,7 @@ func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
 		}
 	}
 	if x != 0 && y != 0 && (kindOf(x) == wordSentinel || kindOf(y) == wordSentinel) {
-		if x != y {
-			return v.equalSentinels(x, y)
-		}
-		if g, value := v.opaque(x); g != nil && value.typ != nil && !types.Comparable(value.typ) {
-			panic(limitation("the sentinel " + g.String() + " has the type " + value.typ.String() + ", which Go cannot compare"))
-		}
+		return v.equalSentinels(x, y)
 	}
 	return x == y
 }

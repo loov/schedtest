@@ -581,7 +581,8 @@ equals it. Two sentinels differ if both declarations call `errors.New`,
 take the address of a new struct or give values of different types. If
 the declarations do not tell whether two errors are equal, for example
 because a function returns one of them, comparing them also fails as a
-model limitation.
+model limitation. This includes comparing an error with itself if the
+model cannot rule out a panic or a NaN, even inside a struct or array.
 
 The model rejects a global whose value comes from outside the Go source,
 through `//go:embed`, `//go:linkname` or `-ldflags=-X`. Pass such a value

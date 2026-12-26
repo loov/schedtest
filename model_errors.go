@@ -208,10 +208,22 @@ func (v *Executor) sameValueType(x, y int64) bool {
 	return x == y || types.Identical(v.valueType(x), v.valueType(y))
 }
 
-// equalSentinels compares two different non-nil words, at least one of them
-// a sentinel. It has to know that the values differ, because two variables
-// can hold the same error.
+// equalSentinels compares two non-nil words, at least one of them a
+// sentinel. Two variables can hold the same error, and comparing an
+// error with itself can panic or give false.
 func (v *Executor) equalSentinels(x, y int64) bool {
+	if x == y {
+		g, value := v.opaque(x)
+		if g == nil || value.constant != nil {
+			return true
+		}
+		// Interface fields can hide slices. Floats can hold NaNs.
+		// Both need the value, even if the outer type is comparable.
+		if value.typ == nil || !types.Comparable(value.typ) || needsGoEquality(value.typ) {
+			panic(limitation(needsValue("self-comparison", g)))
+		}
+		return true
+	}
 	a, b := v.errorOrigin(x), v.errorOrigin(y)
 	switch {
 	case a.typ != nil && b.typ != nil && !types.Identical(a.typ, b.typ):

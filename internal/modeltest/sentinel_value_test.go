@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -81,7 +82,21 @@ func (sentinelList) Error() string  { return "list" }
 
 func listSentinel() error { return sentinelList{1} }
 
-var errSentinelUnknownList = listSentinel()
+type sentinelBox[T any] struct{ value T }
+type sentinelReal float64
+
+func (sentinelBox[T]) Error() string { return "box" }
+func (sentinelReal) Error() string   { return "real" }
+
+var (
+	errSentinelUnknownList       = listSentinel()
+	errSentinelBox         error = sentinelBox[any]{sentinelList{1}}
+	errSentinelIntBox      error = sentinelBox[int]{1}
+	errSentinelNaN         error = sentinelReal(math.NaN())
+	errSentinelNaNAlias          = errSentinelNaN
+	errSentinelReal        error = sentinelReal(1)
+	errSentinelFloats      error = sentinelBox[[1]float64]{[1]float64{math.NaN()}}
+)
 
 func pickSentinel() error { return errSentinelBusy }
 
@@ -120,7 +135,9 @@ var sentinelConfig = schedtest.ModelConfig{Sentinels: []string{
 	"modeltest.errAliasEOF", "modeltest.errAliasCanceled", "modeltest.errAliasMoved", "modeltest.errSentinelOther",
 	"modeltest.errSentinelPicked", "modeltest.errSentinelShared", "modeltest.errSentinelAgain", "modeltest.errSentinelEmpty",
 	"modeltest.errSentinelVoid", "modeltest.errSentinelCode", "modeltest.errSentinelSame", "modeltest.errSentinelFar",
-	"modeltest.errSentinelUnknownList", "modeltest.errSentinelList", "github.com/loov/schedtest/internal/modeltest/testdata/relay.ErrInner",
+	"modeltest.errSentinelBox", "modeltest.errSentinelIntBox", "modeltest.errSentinelNaN", "modeltest.errSentinelNaNAlias",
+	"modeltest.errSentinelReal", "modeltest.errSentinelFloats", "modeltest.errSentinelUnknownList", "modeltest.errSentinelList",
+	"github.com/loov/schedtest/internal/modeltest/testdata/relay.ErrInner",
 	"github.com/loov/schedtest/internal/modeltest/testdata/relay/inner.Err",
 }}
 
@@ -321,6 +338,22 @@ func sentinelNames() []sentinelCase {
 		}},
 		{"is list", false, func() bool {
 			return !errors.Is(errSentinelList, errSentinelList) && !errors.Is(&sentinelWrap{errSentinelList}, errSentinelList)
+		}},
+		{"unknown list", true, func() bool { return errSentinelUnknownList == errSentinelUnknownList }},
+		{"unknown list key", true, func() bool { return len(map[error]int{errSentinelUnknownList: 1}) == 1 }},
+		{"interface in box", true, func() bool { return errSentinelBox == errSentinelBox }},
+		{"interface in box key", true, func() bool { return len(map[error]int{errSentinelBox: 1}) == 1 }},
+		{"interface in box is", true, func() bool { return errors.Is(errSentinelBox, errSentinelBox) }},
+		{"NaN alias", true, func() bool { return errSentinelNaN == errSentinelNaNAlias }},
+		{"NaN is", true, func() bool { return errors.Is(errSentinelNaN, errSentinelNaN) }},
+		{"NaN in array in box", true, func() bool { return errSentinelFloats == errSentinelFloats }},
+		{"NaN compare and swap", true, func() bool {
+			var v atomic.Value
+			v.Store(errSentinelNaN)
+			return v.CompareAndSwap(errSentinelNaN, errSentinelNaN)
+		}},
+		{"reflexive", false, func() bool {
+			return errSentinelReal == errSentinelReal && errors.Is(errSentinelIntBox, errSentinelIntBox)
 		}},
 		{"uncomparable", true, func() bool { return errSentinelList == errSentinelList }},
 	}
