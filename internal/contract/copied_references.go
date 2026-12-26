@@ -8,8 +8,8 @@ import (
 
 // A copied struct gets its own fields, but a write through a slice,
 // map or pointer field can still reach storage of the original.
-func (c *Rewriter) storagePaths(source ast.Expr, skip, indexes int, visit func([]*types.Var)) {
-	c.guardedPaths(c.info, source, skip, nil, visit)
+func (c *Rewriter) storagePaths(source ast.Expr, skip, indexes int, found func([]*types.Var)) {
+	c.guardedPaths(c.info, source, skip, nil, found)
 	t := c.info.TypeOf(source)
 	if t == nil || skip != 0 || !sharesElement(t, indexes, false) {
 		return
@@ -41,13 +41,13 @@ func (c *Rewriter) storagePaths(source ast.Expr, skip, indexes int, visit func([
 		}
 		path := append(fields, suffix...)
 		active[sel] = true
-		c.traceValues(single(sel.X), false, map[binding]bool{}, func(base ast.Expr, _ int) {
+		c.traceValues(single(sel.X), false, func(base ast.Expr, _ int) {
 			if t := c.info.TypeOf(base); t != nil {
 				if _, ptr := t.Underlying().(*types.Pointer); ptr {
 					return
 				}
 			}
-			c.guardedPaths(c.info, base, 0, nil, func(p []*types.Var) { visit(slices.Concat(p, path)) })
+			c.guardedPaths(c.info, base, 0, nil, func(p []*types.Var) { found(slices.Concat(p, path)) })
 			copies(base, path)
 		}, nil, true)
 		delete(active, sel)

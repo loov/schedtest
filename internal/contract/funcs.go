@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
+	"strings"
 
 	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/types/typeutil"
@@ -112,15 +113,24 @@ func bindFuncs(c *Rewriter, body *ast.BlockStmt, expr ast.Expr) *funcs {
 		// All parameter bindings and assignments must be available before
 		// following references, including those in other files or loops.
 		c.elements = map[token.Pos][]element{}
-		for changed := true; changed; {
-			changed = false
+		c.targets = map[ast.Expr]*callTargets{}
+		for changed := true; changed && !c.exhausted(); {
+			changed, c.grown = false, false
+			c.round++
 			for _, a := range pending.assertions {
-				c.traceValues(single(a.x), false, map[binding]bool{}, func(ast.Expr, int) {}, a.to, false)
+				c.dynamicTypes(single(a.x), func(b binding) {
+					t := c.bindingType(b)
+					for _, to := range a.to {
+						if types.Identical(to, t) {
+							c.views.copied(to, t)
+						}
+					}
+				})
 			}
 			for _, target := range pending.calls {
 				call := target.call
 				fun := binding{x: call.Fun, index: target.index}
-				c.sourceValues(fun, true, map[binding]bool{}, func(target ast.Expr, _ int) {
+				c.sourceValues(fun, true, func(target ast.Expr, _ int) {
 					if yield := pending.yields[target]; yield != nil {
 						for i, value := range c.assigned(call.Args) {
 							if yield(i, value) {
@@ -163,14 +173,30 @@ func bindFuncs(c *Rewriter, body *ast.BlockStmt, expr ast.Expr) *funcs {
 					changed = true
 				}
 			}
+			changed = changed || c.grown
 		}
 	}
 	return f
 }
 
+// An assertion or type switch copies the concrete value out of an
+// interface. Two identical types can only declare their fields apart
+// where they spell out a struct.
 type assertion struct {
 	x  ast.Expr
-	to types.Type
+	to []types.Type
+}
+
+func structLiteral(t types.Type) bool {
+	switch u := types.Unalias(t).(type) {
+	case *types.Struct:
+		return true
+	case *types.Map:
+		return structLiteral(u.Key()) || structLiteral(u.Elem())
+	case elementType:
+		return structLiteral(u.Elem())
+	}
+	return false
 }
 
 // A store can supply a function to an indirect call. That call
@@ -213,6 +239,21 @@ type binding struct {
 	mapKey  bool       // range selects a key instead of an element
 	packed  bool       // argument packed into a fresh variadic slice
 }
+
+// maxWork bounds the values followed for one package, which take about
+// a second. Of the standard library only go/types needs more, and the
+// other packages stay below a tenth of it.
+const maxWork = 5_000_000
+
+// spent counts one followed value and reports whether the limit is
+// reached. The analysis then stops with an incomplete answer and
+// unguarded refuses every ensures that depends on it.
+func (c *Rewriter) spent() bool {
+	c.work++
+	return c.exhausted()
+}
+
+func (c *Rewriter) exhausted() bool { return c.work > maxWork }
 
 func single(x ast.Expr) binding { return binding{x: x} }
 
@@ -354,31 +395,127 @@ func (c *Rewriter) storage(x ast.Expr, visit func(ast.Expr)) {
 	c.sources(x, false, func(x ast.Expr, _ int) { visit(x) })
 }
 
-type selection uint8
+// selections spells the path from a variable to the part of its value
+// that an expression selects, the innermost selection last. Each byte
+// stands for one step. A string can serve as a map key.
+type selections string
 
 const (
-	selectValue selection = iota
-	selectKey
-	dereference
+	selectValue selections = "v"
+	selectKey   selections = "k"
+	dereference selections = "*"
 )
+
+// maxSelections bounds a path through a recursive type, which s = s[0]
+// would extend on every pass. A longer path loses its outermost steps,
+// so it can only stand for more of the value.
+const maxSelections = 4
+
+func (s selections) then(next selections) selections {
+	s += next
+	return s[max(0, len(s)-maxSelections):]
+}
+
+// fit reports whether a value of type t can have these parts. A path
+// that came through an interface or from an unrelated generic instance
+// may not.
+func (s selections) fit(t types.Type) bool {
+	for ; len(s) > 0; s = s[:len(s)-1] {
+		switch u := t.Underlying().(type) {
+		case *types.Interface, *types.Signature:
+			return true // any dynamic type, or an instance such as fill[int]
+		case *types.Map:
+			t = u.Elem()
+			if strings.HasSuffix(string(s), string(selectKey)) {
+				t = u.Key()
+			}
+		case *types.Pointer:
+			t = u.Elem()
+			// An index implicitly dereferences a pointer to an array.
+			if a, ok := t.Underlying().(*types.Array); ok && !strings.HasSuffix(string(s), string(dereference)) {
+				t = a.Elem()
+			}
+		case elementType:
+			t = u.Elem()
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// traced identifies one step of traceValues. Reaching the same variable
+// or call again with the same selections finds nothing new. Without
+// this, assignments between k fields take a walk over all k! orders.
+type traced struct {
+	x     ast.Expr // a call or a selector, which differ by receiver
+	pos   token.Pos
+	index int
+	keys  selections
+	// follow tells apart two instances of a generic field, since only
+	// one of them may hold references.
+	follow bool
+}
 
 // sources follows assignments to either storage or callable values.
 // Assigning through a pointer to a function variable changes only that
 // variable, whereas calling the variable follows its current values.
 func (c *Rewriter) sources(x ast.Expr, calls bool, visit func(ast.Expr, int)) {
-	c.sourceValues(single(x), calls, map[binding]bool{}, visit)
+	c.sourceValues(single(x), calls, visit)
 }
 
-// Each call starts a separate search for its targets. A function can
-// itself come from an indexed element, a channel or another call. Keep
-// the enclosing selection path for the result, not for the function.
-func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int)) {
-	c.traceValues(root, calls, active, visit, nil, false)
+// callees returns the functions that a call of fun can run. Keep them,
+// since a function can itself come from another call, and functions that
+// return each other would multiply the searches. A search that needs its
+// own result uses the previous one. bindFuncs repeats until none grows.
+func (c *Rewriter) callees(fun ast.Expr) []ast.Expr {
+	known := c.targets[fun]
+	if known == nil {
+		known = new(callTargets)
+		c.targets[fun] = known
+	}
+	if known.round != c.round {
+		known.round = c.round
+		c.sources(fun, true, func(target ast.Expr, _ int) {
+			if !slices.Contains(known.found, target) {
+				known.found = append(known.found, target)
+				c.grown = true
+			}
+		})
+	}
+	return known.found
 }
 
-func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool, visit func(ast.Expr, int), asserted types.Type, copies bool) {
+// tracing holds what traceValues keeps between searches.
+type tracing struct {
+	work    int // values followed so far, see spent
+	targets map[ast.Expr]*callTargets
+	round   int                            // passes of bindFuncs so far
+	grown   bool                           // callees found another target in this round
+	returns map[*ast.BlockStmt][][]binding // operands of the return statements
+}
+
+type callTargets struct {
+	round int // the round of bindFuncs that last searched for them
+	found []ast.Expr
+}
+
+// sourceValues is sources for one part of an expression. The search
+// keeps the enclosing selection path for the result of a call, not for
+// the function, which can itself come from an indexed element.
+func (c *Rewriter) sourceValues(root binding, calls bool, found func(ast.Expr, int)) {
+	c.traceValues(root, calls, found, nil, false)
+}
+
+// dynamicTypes visits the values of concrete type that an interface
+// value x can hold.
+func (c *Rewriter) dynamicTypes(x binding, visit func(binding)) {
+	c.traceValues(x, false, func(ast.Expr, int) {}, visit, false)
+}
+
+func (c *Rewriter) traceValues(root binding, calls bool, found func(ast.Expr, int), concrete func(binding), copies bool) {
 	var walk func(binding)
-	var keys []selection
+	var keys selections
 	// An interface may hold several unrelated functions. Only a source
 	// compatible with the call can supply its parameters or results.
 	var want *types.Signature
@@ -386,19 +523,25 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 		want, _ = t.Underlying().(*types.Signature)
 	}
 	// Another path through the same variable may select a map key.
-	// Also cut cycles that grow the selection on every visit.
-	seen := map[token.Pos][][]selection{}
-	visiting := map[token.Pos]bool{}
+	seen := map[traced]bool{}
+	enter := func(v traced) bool {
+		v.keys = keys
+		if seen[v] {
+			return false
+		}
+		seen[v] = true
+		return true
+	}
 	// Replacing an element does not write through its value. Follow
 	// that value only when a later index selects it.
 	element := func(value binding, depth int, key bool) {
-		if len(keys) < depth || (keys[len(keys)-depth] == selectKey) != key {
+		if len(keys) < depth || (keys[len(keys)-depth:len(keys)-depth+1] == selectKey) != key {
 			return
 		}
 		old := keys
-		keys = slices.Clip(keys[:len(keys)-depth])
+		keys = keys[:len(keys)-depth]
 		t := c.bindingType(value)
-		if copies || t == nil || asserted != nil || sharesElement(t, len(keys), calls) {
+		if copies || t == nil || concrete != nil || sharesElement(t, len(keys), calls) {
 			walk(value)
 		}
 		keys = old
@@ -412,21 +555,25 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 			element(single(value), 1, false)
 		}
 	}
-	selectElement := func(b binding, kind selection) {
+	selectElement := func(b binding, kind selections) {
 		if b.mapKey {
 			kind = selectKey
 		}
-		keys = append(keys, kind)
+		old := keys
+		keys = keys.then(kind)
 		walk(binding{x: b.x, index: b.index})
-		keys = keys[:len(keys)-1]
+		keys = old
 	}
 	walk = func(b binding) {
-		x := b.x
-		// An assertion copies the concrete value out of the interface. An
-		// identical anonymous type can have different field declarations.
-		if asserted != nil && len(keys) == 0 && types.Identical(asserted, c.bindingType(b)) {
-			c.views.copied(asserted, c.bindingType(b))
+		if c.spent() {
 			return
+		}
+		x := b.x
+		if concrete != nil && len(keys) == 0 {
+			if t := c.bindingType(b); t != nil && !types.IsInterface(t) {
+				concrete(b)
+				return
+			}
 		}
 		if b.packed {
 			b.packed = false
@@ -447,7 +594,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 		switch e := ast.Unparen(x).(type) {
 		case *ast.FuncLit:
 			if calls {
-				visit(e, len(keys))
+				found(e, len(keys))
 			}
 		case *ast.IndexListExpr:
 			walk(single(e.X))
@@ -470,9 +617,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 				// reach the old pointer value stored there.
 				if copies || calls || len(keys) > 0 {
 					old := keys
-					if len(keys) > 0 && keys[len(keys)-1] == dereference {
-						keys = slices.Clip(keys[:len(keys)-1])
-					}
+					keys = selections(strings.TrimSuffix(string(keys), string(dereference)))
 					walk(single(e.X))
 					keys = old
 				}
@@ -490,7 +635,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 				if c.info.Types[arg].IsType() || len(keys) == 0 {
 					return
 				}
-				if keys[len(keys)-1] == dereference {
+				if strings.HasSuffix(string(keys), string(dereference)) {
 					element(single(arg), 1, false)
 				} else if sharesElement(c.info.TypeOf(arg), len(keys), calls) {
 					walk(single(arg)) // implicit dereference of an array pointer
@@ -503,11 +648,11 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 					element(value, 1, false)
 				}
 			default:
-				if active[b] {
+				call := traced{x: e, index: b.index, keys: keys}
+				if !enter(call) {
 					return
 				}
-				active[b] = true
-				c.sourceValues(single(e.Fun), true, active, func(fun ast.Expr, _ int) {
+				for _, fun := range c.callees(e.Fun) {
 					if lit, ok := fun.(*ast.FuncLit); ok {
 						if lit.Type != nil { // the synthetic yield has no result storage
 							c.resultValues(lit.Type, lit.Body, b.index, walk)
@@ -549,30 +694,31 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 							}
 						case op.iterator():
 							if calls {
-								visit(e, len(keys))
+								found(e, len(keys))
 							}
 						}
 					}
-				})
-				delete(active, b)
+				}
 			}
 		case *ast.Ident, *ast.SelectorExpr:
 			v := c.variable(x)
+			t := c.info.TypeOf(x)
+			// A named result declaration may lack a type.
+			follow := copies || t == nil || sharesElement(t, len(keys), calls)
+			step := traced{pos: v, follow: follow}
 			id, _ := e.(*ast.Ident)
-			// A selector can reach the same field on different receivers.
-			if visiting[v] || id != nil && seenPath(seen, v, keys) {
-				return
+			sel, field := e.(*ast.SelectorExpr)
+			if field {
+				// A selector can reach the same field on different receivers.
+				id, step = sel.Sel, traced{x: sel}
 			}
-			visiting[v] = true
-			defer delete(visiting, v)
-			if sel, ok := e.(*ast.SelectorExpr); ok {
-				id = sel.Sel
+			if t != nil && !keys.fit(t) || !enter(step) {
+				return
 			}
 			_, function := c.info.Uses[id].(*types.Func)
 			if !calls || c.decls[v] != nil || function {
-				visit(x, len(keys))
+				found(x, len(keys))
 			}
-			t := c.info.TypeOf(x)
 			if !calls && function {
 				if sel := c.interfaceMethod(x); sel != nil && len(sel.Index()) > 1 {
 					for _, value := range c.values[embeddedReceiver(sel).Pos()] {
@@ -581,11 +727,20 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 				}
 			}
 			c.eachField(x, func(pos token.Pos) {
+				if field && !enter(traced{pos: pos, follow: follow}) {
+					return
+				}
 				for _, e := range c.elements[pos] {
+					if c.exhausted() {
+						return
+					}
 					element(e.value, e.depth, e.mapKey)
 				}
-				if copies || t == nil || sharesElement(t, len(keys), calls) { // a named result declaration may lack a type
+				if follow {
 					for _, value := range c.values[pos] {
+						if c.exhausted() {
+							return
+						}
 						walk(value)
 					}
 				}
@@ -886,14 +1041,10 @@ func (f *funcs) bind(file ast.Node, pending *bindings) {
 				pending.calls = append(pending.calls, pendingCall{call: n})
 			}
 		case *ast.TypeAssertExpr:
+			a := assertion{x: n.X}
 			record := func(t ast.Expr) {
-				if t == nil {
-					return
-				}
-				to := f.info.TypeOf(t)
-				switch to.Underlying().(type) {
-				case *types.Struct, elementType:
-					pending.assertions = append(pending.assertions, assertion{n.X, to})
+				if to := f.info.TypeOf(t); structLiteral(to) {
+					a.to = append(a.to, to)
 				}
 			}
 			if n.Type != nil {
@@ -904,6 +1055,9 @@ func (f *funcs) bind(file ast.Node, pending *bindings) {
 						record(typ)
 					}
 				}
+			}
+			if a.to != nil {
+				pending.assertions = append(pending.assertions, a)
 			}
 		case *ast.AssignStmt:
 			f.assign(n.Lhs, f.assigned(n.Rhs), pending)
@@ -1297,7 +1451,7 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 		// Follow only the selected keys, including later stores and aliases.
 		if holdsFunc(value.element) {
 			found := false
-			f.sourceValues(value, true, map[binding]bool{}, func(target ast.Expr, _ int) {
+			f.sourceValues(value, true, func(target ast.Expr, _ int) {
 				found = true
 				f.follow(target, path, yield)
 			})
@@ -1571,17 +1725,27 @@ func (c *Rewriter) resultValues(typ *ast.FuncType, body *ast.BlockStmt, index in
 			}
 		}
 	}
-	ast.Inspect(body, func(n ast.Node) bool {
-		switch n := n.(type) {
-		case *ast.FuncLit:
-			return false
-		case *ast.ReturnStmt:
-			if values := c.assigned(n.Results); index < len(values) {
-				visit(values[index])
+	returns, ok := c.returns[body]
+	if !ok {
+		ast.Inspect(body, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.FuncLit:
+				return false
+			case *ast.ReturnStmt:
+				returns = append(returns, c.assigned(n.Results))
 			}
+			return true
+		})
+		if c.returns == nil {
+			c.returns = map[*ast.BlockStmt][][]binding{}
 		}
-		return true
-	})
+		c.returns[body] = returns
+	}
+	for _, values := range returns {
+		if index < len(values) && !c.exhausted() {
+			visit(values[index])
+		}
+	}
 }
 
 // holdsFunc reports whether a caller could obtain a callback from a result

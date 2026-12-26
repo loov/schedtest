@@ -30,11 +30,15 @@ func (c *Rewriter) firstUnlock(body *ast.BlockStmt) ast.Expr {
 // field. A function that never unlocks, such as a helper whose caller
 // holds the lock, keeps it held across the check.
 func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock ast.Expr) error {
-	if unlock == nil {
+	if unlock == nil && !c.exhausted() {
 		return nil
 	}
 	if c.guarded == nil {
 		c.guarded = c.guardedFields()
+	}
+	if c.exhausted() {
+		// Without the writes, any field next to a lock may be guarded.
+		c.guarded = &guardedWrites{}
 	}
 	views := c.views.with(t.info)
 	read := c.guardedRead(t.checked, t, views)
@@ -42,6 +46,9 @@ func (c *Rewriter) unguarded(fn *ast.FuncDecl, cm *ast.Comment, t *typed, unlock
 		if x := c.guardedRead(state.recv, t, views); x != nil && (read == nil || x.Pos() < read.Pos()) {
 			read = x
 		}
+	}
+	if read != nil && c.exhausted() {
+		return fmt.Errorf("%s: ensures reads %s, and the package has too many assignments to tell whether a lock guards it after %s; check it with an assert inside the critical section or an invariant", c.fs.Position(cm.Slash), types.ExprString(read), fn.Name.Name)
 	}
 	if read != nil {
 		what := "may unlock"
@@ -75,7 +82,7 @@ func (c *Rewriter) calledMethods(x ast.Expr, info *types.Info) map[*ast.Selector
 						args := local.assigned(call.Args)
 						for i, arg := range args {
 							if op.invokes(i, len(args)) {
-								local.sourceValues(arg, true, map[binding]bool{}, record)
+								local.sourceValues(arg, true, record)
 							}
 						}
 					}

@@ -346,6 +346,9 @@ that runs on another goroutine or that the function returns. The
 check follows callback assignments and arguments across the package.
 A callback variable with no known binding can release a lock too.
 Reads saved by `old` run on entry and need no post-return check.
+A package whose assignments connect too many variables, as in `go/types`,
+exceeds the limit of the check. The loader then rejects each `ensures`
+that reads a field next to a lock, whether or not the function unlocks.
 
 ## Reports
 

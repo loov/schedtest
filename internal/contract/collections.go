@@ -217,7 +217,7 @@ func (c *Rewriter) bindCallback(fn binding, i int, arg binding, pending *binding
 	var args [2]binding
 	args[i] = arg
 	changed := false
-	c.sourceValues(fn, true, map[binding]bool{}, func(target ast.Expr, _ int) {
+	c.sourceValues(fn, true, func(target ast.Expr, _ int) {
 		if yield := pending.yields[target]; yield != nil {
 			if yield(i, arg) {
 				changed = true
