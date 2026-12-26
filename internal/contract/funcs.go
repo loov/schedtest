@@ -98,7 +98,7 @@ func newFuncs(c *Rewriter, body *ast.BlockStmt) *funcs {
 						if loop := pending.yields[call.Args[0]]; loop != nil && c.bindIterator(loop, seq, &pending) {
 							changed = true
 						}
-					} else if c.bindArgs(target, call.Args) {
+					} else if c.bindArgs(target, call) {
 						changed = true
 					}
 				})
@@ -128,6 +128,7 @@ type binding struct {
 	index   int
 	element types.Type // type of an implicit selection, e.g. a range variable
 	mapKey  bool       // range selects a key instead of an element
+	packed  bool       // argument packed into a fresh variadic slice
 }
 
 func single(x ast.Expr) binding { return binding{x: x} }
@@ -162,8 +163,9 @@ func (c *Rewriter) bindingType(b binding) types.Type {
 
 // Bind to the parameters of the actual function. A variable declared
 // with an explicit function type has unrelated parameter positions.
-func (c *Rewriter) bindArgs(target ast.Expr, exprs []ast.Expr) bool {
-	args := c.assigned(exprs)
+func (c *Rewriter) bindArgs(target ast.Expr, call *ast.CallExpr) bool {
+	args := c.assigned(call.Args)
+	spread := call.Ellipsis.IsValid()
 	if sel := c.interfaceMethod(target); sel != nil {
 		skip := 0
 		if sel.Kind() == types.MethodExpr {
@@ -174,7 +176,7 @@ func (c *Rewriter) bindArgs(target ast.Expr, exprs []ast.Expr) bool {
 			if skip != 0 && c.bindParam(sig.Recv(), receiverBinding(sel, target, args[0])) {
 				changed = true
 			}
-			if c.bindParams(sig, args[skip:]) {
+			if c.bindParams(sig, args[skip:], spread) {
 				changed = true
 			}
 		})
@@ -184,14 +186,14 @@ func (c *Rewriter) bindArgs(target ast.Expr, exprs []ast.Expr) bool {
 		if s := c.info.Selections[sel]; s != nil && s.Kind() == types.MethodExpr && len(s.Index()) > 1 {
 			sig := s.Obj().(*types.Func).Origin().Signature()
 			changed := c.bindParam(sig.Recv(), single(sel))
-			return c.bindParams(sig, args[1:]) || changed
+			return c.bindParams(sig, args[1:], spread) || changed
 		}
 	}
 	sig, _ := c.info.TypeOf(target).(*types.Signature)
-	return c.bindParams(sig, args)
+	return c.bindParams(sig, args, spread)
 }
 
-func (c *Rewriter) bindParams(sig *types.Signature, args []binding) bool {
+func (c *Rewriter) bindParams(sig *types.Signature, args []binding, spread bool) bool {
 	if sig == nil || sig.Params().Len() == 0 {
 		return false
 	}
@@ -199,6 +201,7 @@ func (c *Rewriter) bindParams(sig *types.Signature, args []binding) bool {
 	// A method expression includes its receiver as the first parameter.
 	for i, arg := range args {
 		p := sig.Params().At(min(i, sig.Params().Len()-1))
+		arg.packed = sig.Variadic() && !spread && i >= sig.Params().Len()-1
 		if c.bindParam(p, arg) {
 			changed = true
 		}
@@ -207,7 +210,11 @@ func (c *Rewriter) bindParams(sig *types.Signature, args []binding) bool {
 }
 
 func (c *Rewriter) bindParam(p *types.Var, arg binding) bool {
-	c.views.copied(p.Type(), c.bindingType(arg))
+	to := p.Type()
+	if arg.packed {
+		to = to.Underlying().(*types.Slice).Elem()
+	}
+	c.views.copied(to, c.bindingType(arg))
 	if p.Pkg() != c.pkg || !storedReference(p.Type()) || slices.Contains(c.values[p.Pos()], arg) {
 		return false
 	}
@@ -310,6 +317,11 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 	}
 	walk = func(b binding) {
 		x := b.x
+		if b.packed {
+			b.packed = false
+			element(b, 1, false)
+			return
+		}
 		if b.element != nil {
 			selectElement(b)
 			return
@@ -629,7 +641,7 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 			_, direct := typeutil.Callee(f.info, n).(*types.Func)
 			_, literal := ast.Unparen(n.Fun).(*ast.FuncLit)
 			if direct || literal {
-				f.bindArgs(n.Fun, n.Args)
+				f.bindArgs(n.Fun, n)
 			} else {
 				pending.calls = append(pending.calls, n)
 			}

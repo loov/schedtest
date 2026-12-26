@@ -480,3 +480,20 @@ func TestPromotedInterface(t *testing.T) {
 		checkGuard(t, recv+guardedSlice+"h:=holder{row(x.a)};"+op+";x.mu.Unlock()", true)
 	}
 }
+
+func TestVariadicStorage(t *testing.T) {
+	for _, tt := range []struct{ pre, call string }{
+		{"func update(s ...[]int){OP}\n", "update(x.a)"},
+		{"func update[T any](s ...[]T){OP}\n", "u:=update[int];u(x.a)"},
+		{"func pair(s []int)([]int,[]int){return nil,s}\nfunc update(s ...[]int){OP}\n", "update(pair(x.a))"},
+		{"type updater interface{Update(...[]int)};type w struct{};func(w)Update(s ...[]int){OP}\n", "var i updater=w{};updater.Update(i,x.a)"},
+		{"", "func(s ...[]int){OP}(x.a)"},
+	} {
+		src := tt.pre + guardedSlice + tt.call + ";x.mu.Unlock()"
+		checkGuard(t, strings.Replace(src, "OP", "s[len(s)-1]=nil", 1), false)
+		checkGuard(t, strings.Replace(src, "OP", "clear(s[len(s)-1])", 1), true)
+	}
+	const update = "func update(s ...int){clear(s)}\n"
+	checkGuard(t, update+guardedSlice+"update(x.a...);x.mu.Unlock()", true)
+	checkGuard(t, update+guardedSlice+"update(x.a[0]);x.mu.Unlock()", false)
+}
