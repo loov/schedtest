@@ -121,6 +121,11 @@ func TestRejectOnceFunc(t *testing.T) {
 	const once = "type World struct{ f func() }\nfunc (w *World) bind() { w.f = sync.OnceFunc(func(){}) }\n"
 	const pool = "type World struct{ f func(); Count int }\nfunc (w *World) conn() { w.Count++ }\n"
 	for _, tt := range []struct{ decl, want string }{
+		{pool + "func(w *World) bind(){ w.f=sync.OnceFunc(w.conn); *w=World{} }", "clears f"},
+		{pool + "func(w *World) bind(){ w.f=sync.OnceFunc(func(){w.Count++}); *w=World{f:nil} }", "clears f"},
+		{pool + "func(w *World) bind(){ w.f=sync.OnceFunc(w.conn) }; func reset(x *World){ *x=World{Count:1} }", "clears f"},
+		{pool + "func(w *World) bind(){ w.f=sync.OnceFunc(w.conn); x:=w; *x=World{} }", "clears f"},
+		{pool + "func(w *World) bind(){ *w=World{f:nil}; w.f=sync.OnceFunc(w.conn) }", ""},
 		{"type World struct{ f func() int }\nfunc (w *World) bind() { w.f = sync.OnceValue[int](w.load) }\nfunc (w *World) load() int { return 1 }", ""},
 		{"type World struct{ f func() (int, bool) }\nfunc (w *World) bind() { w.f = sync.OnceValues[int, bool](w.both) }\nfunc (w *World) both() (int, bool) { return 1, true }", ""},
 		{"type World struct{ f func() }\nfunc (w *World) bind(f func()) { w.f = sync.OnceFunc(f) }", "OnceFunc needs a function literal or a method of the world"},

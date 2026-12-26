@@ -241,7 +241,10 @@ Generated timers support neither cancellation nor reset.
   its type argument may copy it, apart from `atomic.Pointer`. A
   method with a value receiver copies it too, also when the package calls
   it through an interface. Pass pointers to the world instead. A new value
-  such as `World{}` can go anywhere. The compiler cannot see code that
+  such as `World{}` can initialize a fresh variable. An assignment over
+  an existing world can clear a OnceFunc or a condition's locker, even
+  if the literal omits that field. Assign the binding in the next
+  statement when initializing in place. The compiler cannot see code that
   uses reflection or `unsafe` on a pointer to the world. Results must be integers,
   booleans, strings, or structs and arrays of them. A local cannot hold a
   struct or array result, but `plan.Check` can read it. The snapshot

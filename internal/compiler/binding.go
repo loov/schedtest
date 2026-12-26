@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 	"go/version"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -48,6 +49,7 @@ const (
 	read    use = iota // evaluates it, or selects something in it
 	set                // stores into it
 	pointed            // takes its address
+	cleared            // resets a field on an existing world
 )
 
 // useOf classifies a use of x, which has the given ancestors. For a store,
@@ -104,6 +106,12 @@ func (p *source) fieldUses(st *types.Struct, visit func(field *types.Var, u fiel
 			if v, _ := p.info.Uses[n.Sel].(*types.Var); fields[v] {
 				u := fieldUse{at: n, world: n.X}
 				u.how, u.value, u.outer = useOf(n, stack)
+				if u.how == set && emptyCond(v, u.value) {
+					if p.bindsNext(n.X, v, u.outer) {
+						return
+					}
+					u.how = cleared
+				}
 				visit(v, u)
 			}
 		case *ast.CompositeLit:
@@ -112,8 +120,13 @@ func (p *source) fieldUses(st *types.Struct, visit func(field *types.Var, u fiel
 				return
 			}
 			var world ast.Expr
+			var reset map[*types.Var]bool
 			if as, ok := stack[len(stack)-1].(*ast.AssignStmt); ok && len(as.Lhs) == len(as.Rhs) {
 				world = as.Lhs[slices.Index(as.Rhs, ast.Expr(n))]
+				id, _ := world.(*ast.Ident)
+				if id == nil || id.Name != "_" && p.info.Defs[id] == nil {
+					reset = maps.Clone(fields)
+				}
 			}
 			for i, elt := range n.Elts {
 				v, value := st.Field(i), elt
@@ -122,11 +135,51 @@ func (p *source) fieldUses(st *types.Struct, visit func(field *types.Var, u fiel
 					value = kv.Value
 				}
 				if v != nil {
+					if !p.info.Types[value].IsNil() && !emptyCond(v, value) {
+						delete(reset, v)
+					}
 					visit(v, fieldUse{at: value, world: world, how: set, value: value})
+				}
+			}
+			// A literal assigned over an existing world also writes every
+			// omitted field. It can erase a previously inferred binding.
+			if len(reset) == 0 {
+				return
+			}
+			for f := range st.Fields() {
+				if reset[f] && !p.bindsNext(world, f, stack) {
+					visit(f, fieldUse{at: n, world: world, how: cleared})
 				}
 			}
 		}
 	})
+}
+
+func emptyCond(v *types.Var, x ast.Expr) bool {
+	lit, ok := ast.Unparen(x).(*ast.CompositeLit)
+	return ok && len(lit.Elts) == 0 && syncType(v.Type()) == "sync.Cond"
+}
+
+// bindsNext recognizes initialization in two statements. The ordinary
+// field checks still validate the binding in the second statement.
+func (p *source) bindsNext(world ast.Expr, field *types.Var, stack []ast.Node) bool {
+	block, ok := stack[len(stack)-2].(*ast.BlockStmt)
+	if !ok {
+		return false
+	}
+	i := slices.Index(block.List, stack[len(stack)-1].(ast.Stmt)) + 1
+	if i == 0 || i >= len(block.List) {
+		return false
+	}
+	as, ok := block.List[i].(*ast.AssignStmt)
+	if !ok || len(as.Lhs) != 1 {
+		return false
+	}
+	sel, ok := ast.Unparen(as.Lhs[0]).(*ast.SelectorExpr)
+	if ok && syncType(field.Type()) == "sync.Cond" && sel.Sel.Name == "L" {
+		sel, ok = ast.Unparen(sel.X).(*ast.SelectorExpr)
+	}
+	return ok && p.info.Uses[sel.Sel] == field && p.sameVar(world, sel.X)
 }
 
 // bindConds finds each condition's locker from assignments such as
@@ -155,6 +208,8 @@ func (p *program) bindConds(fn ast.Node, st *types.Struct, onlyMutex string) map
 		}
 		cond := v.Name()
 		switch u.how {
+		case cleared:
+			p.fail(u.at, "assignment clears "+cond+".L; assign its locker immediately after initialization")
 		case set:
 			lit, ok := ast.Unparen(u.value).(*ast.CompositeLit)
 			if !ok {
@@ -285,6 +340,9 @@ func (p *source) findOnces(st *types.Struct) map[string]onceFunc {
 					u.how = pointed
 				}
 			}
+		}
+		if u.how == cleared {
+			refused[name] = refusal{u.at, "assignment clears " + name + "; assign the OnceFunc immediately after initialization"}
 		}
 		if u.how == pointed {
 			refused[name] = refusal{u.at, "assign " + name + " directly; a pointer to it may set another function"}

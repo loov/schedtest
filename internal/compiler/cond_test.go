@@ -161,6 +161,12 @@ func TestRejectCondLockers(t *testing.T) {
 	const one = "type World struct{ a sync.Mutex; rw sync.RWMutex; c sync.Cond; Count int }\n"
 	const rebind = "func (w *World) bind() { w.c.L = &w.a }\nfunc store[T any](p *T, v T) { *p = v }\n"
 	for _, tt := range []struct{ decl, want string }{
+		{"func(w *World) bind(){ w.c.L=&w.a; w.c=sync.Cond{} }", "clears c.L"},
+		{one + "func(w *World) bind(){ w.c.L=w.rw.RLocker(); *w=World{} }", "clears c.L"},
+		{one + "func(w *World) bind(){ w.c.L=&w.a; *w=World{c:sync.Cond{}} }", "clears c.L"},
+		{one + rebind + "func reset(x *World){ x.c=sync.Cond{} }", "clears c.L"},
+		{"func(w *World) bind(){ w.c=sync.Cond{}; w.c.L=&w.a }", ""},
+		{"func(w *World) bind(){ *w=World{}; w.c.L=&w.a }", ""},
 		{"", "assign c.L to name its mutex"},
 		{"func (w *World) bind(mu *sync.Mutex) { w.c.L = mu }", "c.L must be a mutex field of the same world"},
 		{"func (w *World) bind() { w.c.L = &w.a }\nfunc (w *World) rebind() { w.c.L = &w.b }", "c.L is bound to two lockers"},
