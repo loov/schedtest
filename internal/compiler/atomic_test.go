@@ -120,6 +120,13 @@ func TestAtomicConfinement(t *testing.T) {
 		{"map equality alias", "type pair = struct{ A [1]any }", "f:=maps.Equal[map[int]pair,map[int]pair];f(nil,nil)", "comparison can panic"},
 		{"map equality generic", "func eq[V comparable](m map[int]V)bool{return maps.Equal(m,m)}", "eq(map[int]any{})", "comparison can panic"},
 		{"map equality values", "type pair struct{ N float64; P *int }", "m:=map[int][1]pair{};maps.Equal(m,maps.Clone(m));maps.Copy(m,m)", ""},
+		{"String panic", "type card struct{ p *int };func(c card)String()string{panic(c.p)}", "w.S=fmt.Sprint(card{&w.N})", "may print an address"},
+		{"Error panic", "type card struct{ p *int };func(c *card)Error()string{panic(c.p)}", "w.S=fmt.Sprint(&card{&w.N})", "may print an address"},
+		{"Format panic", "type card struct{ p *int };func(c card)Format(fmt.State,rune){func(){panic(c.p)}()}", "w.S=fmt.Sprintf(\"%d\",card{&w.N})", "may print an address"},
+		{"String helper panic", "type card struct{ p *int };func(c card)String()string{fail(c.p);return \"\"};func fail[T any](p T){panic(p)}", "if w.N>0 {fail(&w.N)};w.S=fmt.Sprint(card{&w.N})", "may print an address"},
+		{"String panic through interface", "type card struct{ p *int };func(c card)String()string{var x any = c.p;panic(x)}", "w.S=fmt.Sprint(card{&w.N})", "may print an address"},
+		{"String panic text", "type card struct{ p *int };func(c card)String()string{panic(*c.p)}", "w.S=fmt.Sprint(card{&w.N})", ""},
+		{"unrelated panic", "type card int;func(card)String()string{return \"\"}", "if w.N>0 {panic(&w.N)};w.S=fmt.Sprint(card(1))", ""},
 		{"invalid wrap", "type card struct{ P *int };func(card)String()string{return \"\"}", "w.S=fmt.Errorf(\"%w\",any(card{&w.N})).Error()", "may print an address"},
 		{"invalid wrap helper", "type card struct{ P *int };func(card)String()string{return \"\"};func wrap(x any)string{return fmt.Errorf(\"%[1]w\",x).Error()}", "w.S=wrap(card{&w.N})", "may print an address"},
 		{"invalid wrap interface", "type card struct{ P *int };func(card)String()string{return \"\"}", "var x fmt.Stringer=card{&w.N};w.S=fmt.Errorf(\"%w\",x).Error()", "may print an address"},
@@ -210,6 +217,8 @@ func TestAtomicForeignCalls(t *testing.T) {
 		{"error method", "w.S=fmt.Sprint(other.Err(1))", "Err.Error"},
 		{"error hook", "_=errors.Is(other.Err(2),other.Err(1))", "other.Err."},
 		{"promoted through interface", "x:=struct{error}{other.Err(w.N)}; w.S=fmt.Sprint(x)", "Err.Error"},
+		{"generic receiver", "var b KeyBox; w.S=b.text()", "Key.String"},
+		{"format panic callback", "w.S=fmt.Sprint(card(w.N))", "Key.String"},
 		{"plain arithmetic", "w.N=int(other.Key(w.N)+1)", ""},
 		{"permitted", "var x fmt.Stringer=time.Duration(w.N);w.S=x.String()+fmt.Sprint(x)", ""},
 	} {
@@ -230,6 +239,11 @@ import ("errors"; "fmt"; "time"; "example.test/overlay/other"; "github.com/loov/
 var _ = errors.New
 var _ = time.Second
 type World struct{ N int; S string }
+type Display[T fmt.Stringer] struct { key T }
+func (x Display[T]) text() string { return x.key.String() }
+type KeyBox = Display[other.Key]
+type card int
+func(c card) String() string { panic(other.Key(c)) }
 type alias = other.Key
 func show(x fmt.Stringer) string { return x.String() }
 func describe[T fmt.Stringer](x T) string { return x.String() }

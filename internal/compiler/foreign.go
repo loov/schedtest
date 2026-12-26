@@ -118,7 +118,10 @@ func (s *source) callbackMethods(call *ast.CallExpr, fn *types.Func, id *ast.Ide
 			}
 			opened[t] = true
 			if atomic != nil {
+				// Only checked code can supply a value. Include its
+				// imported types, and skip unrelated local methods.
 				atomic.dynamic(t, func(held types.Type) { visit(held, true) })
+				return
 			}
 			for _, held := range s.holds(t) {
 				visit(types.NewPointer(held), true)

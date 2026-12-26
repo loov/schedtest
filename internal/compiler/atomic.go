@@ -5,8 +5,6 @@ import (
 	"go/token"
 	"go/types"
 	"slices"
-
-	"github.com/loov/schedtest/internal/gosource"
 )
 
 // confinement checks that a method which the plan calls as written depends
@@ -17,13 +15,21 @@ import (
 type confinement struct {
 	*source
 	name  string // of the atomic method
-	funcs map[*types.Func]bool
+	funcs map[atomicCall]bool
 	types map[types.Type]bool // whether a value of the type is confined
 
-	dispatch []func() // calls that depend on the dynamic types
+	sprint   *types.Func // fmt.Sprint while checking a formatting callback
+	dispatch []func()    // calls that depend on the dynamic types
 	prints   []printCall
 	held     []types.Type // of the values that code may store in an interface
 	typeArgs []types.Type // of the generic functions that it calls
+}
+
+// An ordinary helper can also run inside a formatting method. A panic
+// escaping it then becomes another value for fmt to print.
+type atomicCall struct {
+	fn       *types.Func
+	printing bool
 }
 
 // pure lists the packages whose functions depend only on their arguments. A
@@ -48,7 +54,7 @@ func (s *source) confined(method *ast.FuncDecl) {
 	if s.passed[method] {
 		return
 	}
-	c := &confinement{source: s, name: s.nativeName(s.info.Defs[method.Name].(*types.Func)), funcs: map[*types.Func]bool{}, types: map[types.Type]bool{}}
+	c := &confinement{source: s, name: s.nativeName(s.info.Defs[method.Name].(*types.Func)), funcs: map[atomicCall]bool{}, types: map[types.Type]bool{}}
 	c.function(method, s.info.Defs[method.Name].(*types.Func))
 	// A callback can put another type in an interface or introduce
 	// more calls. Repeat until all reachable functions are checked.
@@ -70,13 +76,24 @@ func (c *confinement) refuse(n ast.Node, what string) {
 	c.fail(n, what+" in the atomic method "+c.name+"; use only its arguments and the world")
 }
 
-// function checks fn, which n mentions, once.
+// later checks a call after the walk has collected dynamic types.
+// Keep the formatting context of the caller for the delayed check.
+func (c *confinement) later(sprint *types.Func, check func()) {
+	c.dispatch = append(c.dispatch, func() {
+		c.sprint = sprint
+		check()
+		c.sprint = nil
+	})
+}
+
+// function checks fn once per calling context.
 func (c *confinement) function(n ast.Node, fn *types.Func) {
 	fn = fn.Origin()
-	if c.funcs[fn] {
+	key := atomicCall{fn, c.sprint != nil}
+	if c.funcs[key] {
 		return
 	}
-	c.funcs[fn] = true
+	c.funcs[key] = true
 	if recv := fn.Signature().Recv(); recv != nil && types.IsInterface(recv.Type()) {
 		// A struct can promote the method of an embedded interface.
 		c.interfaceCall(n, fn)
@@ -99,7 +116,7 @@ func (c *confinement) function(n ast.Node, fn *types.Func) {
 	ast.Inspect(decl.Body, func(n ast.Node) bool {
 		if x, ok := n.(ast.Expr); ok {
 			tv := c.info.Types[x]
-			if tv.IsValue() && tv.Value == nil {
+			if tv.IsValue() {
 				c.value(x, tv.Type)
 			}
 			return tv.Value == nil
@@ -120,15 +137,24 @@ func (c *confinement) node(n ast.Node, stack []ast.Node) bool {
 	case *ast.Ident:
 		c.ident(n, stack)
 	case *ast.CallExpr:
-		if fn, ok := callee(c.info, n.Fun); ok && fn.Pkg() != nil && fn.Pkg() != c.pkg {
-			c.dispatch = append(c.dispatch, func() {
-				for _, m := range c.callbackMethods(n, fn, calleeName(c.info, n.Fun), c) {
+		fn, _ := callee(c.info, n.Fun)
+		if c.sprint != nil && c.builtin(n, "panic") {
+			// fmt catches a panicking method and prints its payload
+			// with %v. Check that argument like an operand of Sprint.
+			fn = c.sprint
+		}
+		if fn != nil && fn.Pkg() != nil && fn.Pkg() != c.pkg {
+			id := calleeName(c.info, n.Fun)
+			sprint := c.sprint
+			if fn.Pkg().Path() == "fmt" {
+				c.prints = append(c.prints, c.printCall(n, fn, id))
+				sprint = fn.Pkg().Scope().Lookup("Sprint").(*types.Func)
+			}
+			c.later(sprint, func() {
+				for _, m := range c.callbackMethods(n, fn, id, c) {
 					c.function(n, m)
 				}
 			})
-			if fn.Pkg().Path() == "fmt" {
-				c.prints = append(c.prints, c.printCall(n, fn, calleeName(c.info, n.Fun)))
-			}
 		}
 	case *ast.UnaryExpr:
 		if n.Op == token.ARROW {
@@ -214,12 +240,7 @@ func (c *confinement) ident(id *ast.Ident, stack []ast.Node) {
 // interfaceCall follows local implementations and any imported method
 // that the call can reach through an interface or a type parameter.
 func (c *confinement) interfaceCall(at ast.Node, fn *types.Func) {
-	for _, m := range c.methods() {
-		if m.Id() == fn.Id() && gosource.MayMatchMethod(m.Signature(), fn.Signature()) {
-			c.function(at, m)
-		}
-	}
-	c.dispatch = append(c.dispatch, func() {
+	c.later(c.sprint, func() {
 		iface := fn.Signature().Recv().Type().Underlying().(*types.Interface)
 		c.dynamic(iface, func(t types.Type) {
 			m := types.NewMethodSet(t).Lookup(fn.Pkg(), fn.Name())
@@ -394,6 +415,16 @@ func (c *confinement) confinedType(t types.Type) bool {
 	}
 	c.types[t] = true // until a field says otherwise
 	ok := func() bool {
+		// An alias can supply the type arguments of a generic receiver
+		// without an instantiation appearing in the method body.
+		if named, ok := t.(*types.Named); ok {
+			for arg := range named.TypeArgs().Types() {
+				c.typeArgs = append(c.typeArgs, arg)
+				if !c.confinedType(arg) {
+					return false
+				}
+			}
+		}
 		// Checked code makes every function and every value that an
 		// interface holds.
 		switch u := t.Underlying().(type) {
