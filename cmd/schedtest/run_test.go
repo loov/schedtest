@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/loov/schedtest/internal/command"
@@ -246,6 +249,29 @@ func TestFinishOutput(t *testing.T) {
 	}
 }
 
+// TestFinishSaveError checks that a record that cannot be saved hides
+// neither the other failures nor the result of go test.
+func TestFinishSaveError(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("taken.json", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	f := command.Record{Package: "p", Test: "TestA", Schedule: "0", Cause: "x"}
+	other := command.Record{Package: "p", Test: "TestB", Schedule: "1", Cause: "y"}
+	for _, replay := range []*command.Record{nil, &f} {
+		for _, result := range []error{errors.New("test failed"), errInterrupted, nil} {
+			var out strings.Builder
+			err := finish(&out, []command.Record{f, other}, replay, "taken.json", result, false)
+			if !errors.Is(err, fs.ErrExist) || result != nil && !errors.Is(err, result) || !strings.Contains(err.Error(), `"Test": "TestA"`) || exitCode(err) != 1 {
+				t.Errorf("result %v: got %v", result, err)
+			}
+			if !strings.Contains(out.String(), "Also failed: p TestB") || strings.Contains(out.String(), "Saved") || strings.Contains(out.String(), "Reproduced") != (replay != nil) {
+				t.Errorf("result %v: printed %q", result, &out)
+			}
+		}
+	}
+}
+
 // TestLinkerFlags compares the interpreter's selection with the value
 // linked into the test. Build info keeps only the last raw -ldflags.
 func TestLinkerFlags(t *testing.T) {
@@ -310,5 +336,33 @@ func TestBoom(t *testing.T){st.Test(t,func(s *st.Scenario){s.Go("boom",func(a *s
 		if exitCode(e) != 1 {
 			t.Errorf("%v: got %v, want status 1", args, e)
 		}
+	}
+}
+
+// A closed stdout can kill the process as soon as the summary fills
+// the buffer. Unlike an io.Pipe error, SIGPIPE need not return to finish.
+func TestFinishClosedStdout(t *testing.T) {
+	f := command.Record{Test: "TestFirst", Schedule: "0", Cause: "first"}
+	if path := os.Getenv("SCHEDTEST_PIPE_RECORD"); path != "" {
+		other := command.Record{Test: "TestOther", Schedule: strings.Repeat("0,", 3000) + "0"}
+		_ = finish(os.Stdout, []command.Record{f, other}, nil, path, nil, false)
+		return
+	}
+	path := filepath.Join(t.TempDir(), "saved.json")
+	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestFinishClosedStdout$")
+	cmd.Env = append(os.Environ(), "SCHEDTEST_PIPE_RECORD="+path)
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Close()
+	defer w.Close()
+	cmd.Stdout = w
+	// Either exit status is possible depending on the host's SIGPIPE handling.
+	if err := cmd.Run(); err != nil && cmd.ProcessState == nil {
+		t.Fatal(err)
+	}
+	if got := load(t, path); got != f {
+		t.Fatal(got)
 	}
 }

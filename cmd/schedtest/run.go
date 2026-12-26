@@ -285,6 +285,19 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 			break
 		}
 	}
+	// A full buffer can raise SIGPIPE on stdout before Write returns.
+	// Keep the primary failure before printing even the first summary.
+	var f command.Record
+	saved := false
+	if chosen >= 0 {
+		f = records[chosen]
+		f.OldCause, f.Requested = "", ""
+		if out != "" {
+			saveErr := f.Save(out)
+			saved = saveErr == nil
+			defer func() { err = errors.Join(saveErr, err) }()
+		}
+	}
 	for i, f := range records {
 		if i != chosen {
 			// The schedule of the initial state is [], which a shell expands.
@@ -300,12 +313,7 @@ func finish(messages io.Writer, records []command.Record, replay *command.Record
 		}
 		return result
 	}
-	f := records[chosen]
-	f.OldCause, f.Requested = "", ""
-	if out != "" {
-		if err := f.Save(out); err != nil {
-			return err
-		}
+	if saved {
 		fmt.Fprintln(w, "Saved", out)
 	}
 	if replay != nil {
