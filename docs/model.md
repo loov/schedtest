@@ -362,10 +362,11 @@ execute.
   Idle tickers skip ticks until a receiver waits or another deadline
   advances the clock.
 - Compare errors with nil, package-level `errors.New` sentinels or
-  the exported `io` errors such as `io.EOF` and `io.ErrUnexpectedEOF`. Use `errors.New`, `Join`, `Unwrap`, `Is` and `fmt.Errorf`
-  with at most one plain `%w` (no flags, width or precision). A nil or
-  missing `%w` operand produces Go's formatting diagnostic and unwraps
-  to nil. `fmt.Sprintf`, `Sprint`, `Sprintln` and
+  the exported `io` errors such as `io.EOF` and `io.ErrUnexpectedEOF`.
+  Use `errors.New`, `Join`, `Unwrap`, `Is` and `fmt.Errorf` with at most
+  one plain `%w` (no flags, width or precision). A nil or missing `%w`
+  operand produces Go's formatting diagnostic and unwraps to nil.
+  `fmt.Sprintf`, `Sprint`, `Sprintln` and
   `Errorf` format strings, booleans, numbers, nil and modeled errors.
   `Sprintf`, `Sprintln` and `Errorf` call the `Error` method of a custom
   error with `%v`, `%s`, `%q`, `%x`, `%X` or `%w`. Other operands with
