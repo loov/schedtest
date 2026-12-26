@@ -1,7 +1,5 @@
 package schedtest
 
-import "runtime"
-
 // Encoder appends the values that identify a state. Write them in the same
 // order on every call.
 type Encoder interface {
@@ -101,7 +99,7 @@ func (a *Actor) Enter(label string, encode func(*State)) func() {
 	}
 	if a.choose(label, 1, callerSite(1)) < 0 {
 		a.call.Store(parent)
-		runtime.Goexit()
+		a.exit()
 	}
 	return func() { a.call.Store(parent) }
 }

@@ -86,7 +86,10 @@ plan when available and otherwise interprets the scenario. Call
 - `a.Choose("write", 2)` lets the scheduler try both variants, 0 and 1.
 - `a.Fatal` and `a.Fatalf` stop the path at the first failure.
   Use these inside actors. Go requires `t.Fatal` to run in the test
-  goroutine.
+  goroutine. If an actor calls it, or another method that ends the
+  goroutine such as `t.FailNow` or `t.Skip`, the path fails with its
+  schedule and an error that names `Actor.Fatal`. An actor may still end
+  itself with `runtime.Goexit`, which counts as a return.
 - `s.Invariant(ok)` checks the result after each step, once all goroutines
   have blocked or returned.
 

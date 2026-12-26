@@ -1,7 +1,5 @@
 package schedtest
 
-import "runtime"
-
 // Mutex models a mutex whose acquisitions are scheduler choices. Use
 // only in registered actors, one operation at a time. Do not copy it.
 // A blocked acquisition uses the actor's gate, so synctest can settle
@@ -38,7 +36,7 @@ func (m *Mutex) acquire(a *Actor, c *Cond, label string, site uintptr) {
 		panic(misuse("schedtest: lock belongs to another run"))
 	}
 	if a.park(offer{label: label, variants: 1, lock: m, cond: c, site: site}) < 0 {
-		runtime.Goexit()
+		a.exit()
 	}
 	if m.acquired == nil {
 		m.acquired = make([]bool, len(m.run.actors))
@@ -124,7 +122,7 @@ func (c *Cond) Signal(a *Actor) {
 	if n > 1 {
 		pick = a.choose("signal "+c.label, n, callerSite(1))
 		if pick < 0 {
-			runtime.Goexit()
+			a.exit()
 		}
 	}
 	for i, waiting := range c.waiting {

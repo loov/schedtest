@@ -3,8 +3,10 @@ package schedtest
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"runtime"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing/synctest"
@@ -81,6 +83,7 @@ type Actor struct {
 	published  atomic.Uint32
 	inbox      offer
 	stopped    bool // actor has already seen its gate close
+	cancelled  bool // the runner ended the goroutine
 	stepped    bool // actor has parked since its entry; Track is too late
 
 	// An actor publishes its offer before blocking on the gate.
@@ -169,7 +172,7 @@ func callerSite(skip int) uintptr {
 // spin through teardown.
 func (a *Actor) park(o offer) int {
 	if a.stopped {
-		runtime.Goexit()
+		a.exit()
 	}
 	a.stepped = true
 	a.inbox = o
@@ -178,11 +181,20 @@ func (a *Actor) park(o offer) int {
 	if !ok {
 		a.stopped = true
 		if a.exitOnStop {
-			runtime.Goexit()
+			a.exit()
 		}
 		return -1
 	}
 	return v
+}
+
+// exit ends the goroutine of an actor whose path has ended. Most actors of a
+// pruned path end here, and walking their stacks in endedTest would slow down
+// short searches by a third. An exit through package testing whose defers were
+// still parked also shows on the paths where they finish.
+func (a *Actor) exit() {
+	a.cancelled = true
+	runtime.Goexit()
 }
 
 // requireSetup panics after setup returns. The scheduler reads the actor,
@@ -198,16 +210,48 @@ func (r *Run) requireSetup(op string) {
 func (r *Run) start() {
 	for _, a := range r.actors {
 		go func() {
+			returned := false
 			defer a.published.Store(2)
 			defer func() {
 				if v := recover(); v != nil {
 					a.recordPanic(v)
+				} else if !returned && !a.cancelled && endedTest() {
+					a.recordPanic(misuse("schedtest: the actor ended its goroutine with FailNow, Fatal, SkipNow or Skip of package testing, which only the test goroutine may call; use Actor.Fatal to fail the path"))
 				}
 			}()
 			a.run(a)
+			returned = true
 		}()
 	}
 	r.settle()
+}
+
+var goexitEntry = reflect.ValueOf(runtime.Goexit).Pointer()
+
+// endedTest reports whether package testing is ending the goroutine. Call it
+// from a deferred function while runtime.Goexit runs, which leaves the stack
+// in place. An actor may call runtime.Goexit itself, and deferred calls can
+// nest several, so look at the caller of each Goexit on the stack.
+func endedTest() bool {
+	var buf [64]uintptr
+	pc := buf[:]
+	n := runtime.Callers(1, pc)
+	for n == len(pc) {
+		pc = make([]uintptr, 2*len(pc))
+		n = runtime.Callers(1, pc)
+	}
+	// Callers returns the addresses after the calls.
+	for i := range n - 1 {
+		if f := runtime.FuncForPC(pc[i] - 1); f == nil || f.Entry() != goexitEntry {
+			continue
+		}
+		caller := runtime.FuncForPC(pc[i+1] - 1).Name()
+		// The path of another package that starts like this has a slash.
+		if strings.HasPrefix(caller, "testing.") && !strings.Contains(caller, "/") {
+			return true
+		}
+	}
+	return false
 }
 
 // recordPanic keeps the first failure even if unwinding panics too.
