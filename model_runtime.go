@@ -178,20 +178,20 @@ func sliceError(low, high, most indexBound, limit int64, capacity, three bool) *
 	return nil
 }
 
-// typeName returns the name the runtime prints for t. It has only the last
+// runtimeTypeName returns the name the runtime prints for t. It has only the last
 // element of an import path, except in type arguments, and spells out the
 // predeclared aliases.
-func typeName(t types.Type) string {
-	return writeType(t, false)
+func (p *program) runtimeTypeName(t types.Type) string {
+	return p.writeType(t, false)
 }
 
 // Type arguments use the compiler's LinkString, even in a printed type.
-func writeType(t types.Type, link bool) string {
+func (p *program) writeType(t types.Type, link bool) string {
 	qualify := (*types.Package).Name
 	if link {
 		qualify = linkPrefix
 	}
-	name := func(t types.Type) string { return writeType(t, link) }
+	name := func(t types.Type) string { return p.writeType(t, link) }
 	list := func(n int, at func(int) string, sep string) string {
 		parts := make([]string, n)
 		for i := range parts {
@@ -274,9 +274,9 @@ func writeType(t types.Type, link bool) string {
 			return "sync.rlocker"
 		}
 		if pkg := t.Obj().Pkg(); pkg != nil {
-			return qualify(pkg) + "." + runtimeIdentifier(t)
+			return qualify(pkg) + "." + p.runtimeIdentifier(t)
 		}
-		return runtimeIdentifier(t)
+		return p.runtimeIdentifier(t)
 	}
 	return t.String()
 }
@@ -315,14 +315,20 @@ func linkPrefix(pkg *types.Package) string {
 
 // runtimeIdentifier returns the unqualified identifier stored in the
 // runtime's type descriptor. Generic arguments use full package paths.
-func runtimeIdentifier(t *types.Named) string {
+func (p *program) runtimeIdentifier(t *types.Named) string {
 	name := t.Obj().Name()
-	if args := t.TypeArgs(); args.Len() > 0 {
-		names := make([]string, args.Len())
-		for i := range names {
-			names[i] = writeType(args.At(i), true)
-		}
-		name += "[" + strings.Join(names, ",") + "]"
+	var implicit, explicit []string
+	for _, arg := range p.implicitArgs(t.Origin().Obj()) {
+		implicit = append(implicit, p.writeType(arg, true))
+	}
+	for arg := range t.TypeArgs().Types() {
+		explicit = append(explicit, p.writeType(arg, true))
+	}
+	if len(implicit) > 0 && len(explicit) > 0 {
+		return name + "[" + strings.Join(implicit, ",") + ";" + strings.Join(explicit, ",") + "]"
+	}
+	if len(implicit)+len(explicit) > 0 {
+		return name + "[" + strings.Join(append(implicit, explicit...), ",") + "]"
 	}
 	return name
 }
@@ -375,7 +381,7 @@ func (v *Executor) dynamicTypeName(x int64) string {
 	case wordContext:
 		return contextNames[v.contextKind(x)]
 	}
-	return typeName(v.dynamicType(x))
+	return v.runtimeTypeName(v.dynamicType(x))
 }
 
 // assertionPackage mirrors the runtime's package path on a concrete
@@ -408,12 +414,12 @@ func assertionPackage(t types.Type) string {
 // assertionError formats a failed type assertion of x, with static
 // interface type from, to the type to as Go does.
 func (v *Executor) assertionError(from types.Type, x int64, to types.Type) assertionPanic {
-	asserted := typeName(to)
+	asserted := v.runtimeTypeName(to)
 	if x == 0 {
 		// The runtime does not pass on the static type here.
 		static := "interface"
 		if !types.IsInterface(to) {
-			static = typeName(from)
+			static = v.runtimeTypeName(from)
 		} else {
 			from = nil
 		}
@@ -426,7 +432,7 @@ func (v *Executor) assertionError(from types.Type, x int64, to types.Type) asser
 			return assertionPanic{nil, typ, to, "interface conversion: " + concrete + " is not " + asserted + ": missing method " + missing.Name()}
 		}
 	}
-	text := "interface conversion: " + typeName(from) + " is " + concrete + ", not " + asserted
+	text := "interface conversion: " + v.runtimeTypeName(from) + " is " + concrete + ", not " + asserted
 	if concrete == asserted {
 		if assertionPackage(typ) != assertionPackage(to) {
 			text += " (types from different packages)"

@@ -254,9 +254,9 @@ func (v *Executor) compareInterface(x, y int64, mode comparisonMode) bool {
 			t := v.tables[a[0]-1].typ
 			if !types.Comparable(t) {
 				if mode == emptyMapKey {
-					panic(unhashablePanic{mode.prefix() + typeName(t), a[0]})
+					panic(unhashablePanic{mode.prefix() + v.runtimeTypeName(t), a[0]})
 				}
-				panic(runtimeError(mode.prefix() + typeName(t)))
+				panic(runtimeError(mode.prefix() + v.runtimeTypeName(t)))
 			}
 			if needsGoEquality(t) {
 				n := width(t)
@@ -391,7 +391,7 @@ func (v *Executor) method(c *ssa.CallCommon) (int64, []int64) {
 	box := v.values[-stackBase-x]
 	fn := v.tables[box[0]-1].methods[c.Method.Id()]
 	if fn == nil {
-		panic(limitation("unsupported method " + c.Method.Name() + " on " + typeName(v.dynamicType(x))))
+		panic(limitation("unsupported method " + c.Method.Name() + " on " + v.runtimeTypeName(v.dynamicType(x))))
 	}
 	return v.pack(v.compiledFunction(fn).id), v.arguments([]int64{box[1]}, c.Args)
 }

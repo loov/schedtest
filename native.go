@@ -615,7 +615,7 @@ func (p *program) sameType(t types.Type, actual reflect.Type) bool {
 		return false
 	}
 	if n, ok := types.Unalias(t).(*types.Named); ok && n.Obj().Pkg() != nil {
-		if n.Obj().Pkg().Path() != actual.PkgPath() || runtimeIdentifier(n) != actual.Name() {
+		if n.Obj().Pkg().Path() != actual.PkgPath() || p.runtimeIdentifier(n) != actual.Name() {
 			return false
 		}
 	} else if actual.PkgPath() != "" {
