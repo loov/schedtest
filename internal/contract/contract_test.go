@@ -11,7 +11,7 @@ import (
 )
 
 // sources type-checks the standard library once for all tests.
-var sources = importer.ForCompiler(token.NewFileSet(), "source", nil)
+var sources = withForeign{importer.ForCompiler(token.NewFileSet(), "source", nil), map[string]*types.Package{}}
 
 // rewrite returns the code of one file with its contracts as Go code, and
 // checks that the result compiles and keeps every line where it was.

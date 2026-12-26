@@ -490,9 +490,10 @@ func (c *Rewriter) callees(fun ast.Expr) []ast.Expr {
 type tracing struct {
 	work    int // values followed so far, see spent
 	targets map[ast.Expr]*callTargets
-	round   int                            // passes of bindFuncs so far
-	grown   bool                           // callees found another target in this round
-	returns map[*ast.BlockStmt][][]binding // operands of the return statements
+	round   int                             // passes of bindFuncs so far
+	grown   bool                            // callees found another target in this round
+	returns map[*ast.BlockStmt][][]binding  // operands of the return statements
+	pulled  map[*ast.CallExpr][]pulledValue // values that a call of iter.Pull takes from its iterator
 }
 
 type callTargets struct {
@@ -699,6 +700,12 @@ func (c *Rewriter) traceValues(s search, root binding) {
 						})
 					} else if fn := c.decls[c.variable(fun)]; fn != nil && fn.Body != nil {
 						c.resultValues(fn.Type, fn.Body, b.index, walk)
+					} else if pull, ok := fun.(*ast.CallExpr); ok && c.pulled[pull] != nil {
+						for _, v := range c.pulled[pull] {
+							if v.index == b.index {
+								walk(v.value)
+							}
+						}
 					} else if len(e.Args) == 0 {
 						unbound(e)
 					} else if views(c.info, fun) {
@@ -740,7 +747,7 @@ func (c *Rewriter) traceValues(s search, root binding) {
 							if len(keys) > 0 {
 								walk(single(e.Args[0]))
 							}
-						case op.iterator():
+						case op.iterator(), op == pullOp && b.index == 0:
 							if calls {
 								found(e, len(keys))
 							}
@@ -1581,6 +1588,18 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 	case *ast.CallExpr:
 		if f.collectionTarget(f.callable(x.Fun)).iterator() {
 			return // range calls the iterator, not the callbacks it yields
+		}
+		if f.collectionTarget(f.callable(x.Fun)) == pullOp {
+			// Both functions run the iterator, and next returns its values.
+			f.run(x.Args[0], yield)
+			if last := len(path) - 1; last >= 0 {
+				for _, v := range f.pulled[x] {
+					if value.index == 0 && v.index == path[last] {
+						f.followValue(v.value, path[:last], yield)
+					}
+				}
+			}
+			return
 		}
 		// The function in the result can come from anywhere in the call.
 		if holdsFunc(f.bindingType(value)) {

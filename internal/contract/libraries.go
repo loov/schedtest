@@ -47,7 +47,7 @@ var libraries = map[string]*library{
 			"Index IndexAny IndexByte IndexFunc IndexRune Join LastIndex LastIndexAny LastIndexByte LastIndexFunc Map NewReader " +
 			"Repeat Replace ReplaceAll Runes Title ToLower ToLowerSpecial ToTitle ToTitleSpecial ToUpper ToUpperSpecial ToValidUTF8",
 		writes: "Buffer.Write Buffer.WriteString",
-		views: "Cut CutPrefix CutSuffix Fields FieldsFunc FieldsFuncSeq FieldsSeq Lines Split SplitAfter SplitAfterN SplitAfterSeq SplitN SplitSeq " +
+		views: "Cut CutPrefix CutSuffix Fields FieldsFunc Split SplitAfter SplitAfterN SplitN " +
 			"Trim TrimFunc TrimLeft TrimLeftFunc TrimPrefix TrimRight TrimRightFunc TrimSpace TrimSuffix",
 	},
 	"cmp":             {},

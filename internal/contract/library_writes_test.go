@@ -31,6 +31,13 @@ func TestLibraryNames(t *testing.T) {
 			fn, ok := obj.(*types.Func)
 			if !ok || !listed(fn, name) {
 				t.Errorf("%s has no function %s", path, name)
+				continue
+			}
+			// An iterator returns no view but passes one to its callback.
+			if res := fn.Signature().Results(); listed(fn, lib.views) && res.Len() > 0 {
+				if _, ok := res.At(0).Type().Underlying().(*types.Signature); ok {
+					t.Errorf("%s.%s returns a function, which needs a collectionOp", path, name)
+				}
 			}
 		}
 	}

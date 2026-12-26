@@ -2,6 +2,7 @@ package contract
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -266,7 +267,11 @@ func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(b
 				whole(u.(elementType).Elem())
 			}
 		case *types.Signature:
-			// A callback hands over what it returns.
+			// A callback hands over what it returns and what it passes to
+			// a function that it gets, such as the yield of an iterator.
+			c.traceValues(search{calls: true, keys: keys, found: func(fun ast.Expr, _ int) {
+				c.yielded(fun, func(v binding) { r.visit(v, "", c.bindingType(v)) })
+			}}, b)
 			for i := range u.Results().Len() {
 				if !storedReference(u.Results().At(i).Type()) {
 					continue
@@ -289,6 +294,60 @@ func (c *Rewriter) operandWrites(o *opaqueCall, operands []binding, store func(b
 	for _, b := range operands {
 		r.visit(b, "", c.bindingType(b))
 	}
+}
+
+// yielded visits the values that fun passes to the functions among its
+// arguments. If fun passes such a function on, it counts as a callback of
+// the function that gets it.
+func (c *Rewriter) yielded(fun ast.Expr, visit func(binding)) {
+	var typ *ast.FuncType
+	var body *ast.BlockStmt
+	switch e := fun.(type) {
+	case *ast.CallExpr:
+		if c.collectionTarget(e.Fun).iterator() {
+			c.bindIterator(e, func(_ int, v binding) bool { visit(v); return false })
+		}
+		return
+	case *ast.FuncLit:
+		typ, body = e.Type, e.Body
+	default:
+		if fn := c.decls[c.variable(fun)]; fn != nil {
+			typ, body = fn.Type, fn.Body
+		}
+	}
+	if typ == nil || body == nil {
+		return
+	}
+	callbacks := map[token.Pos]bool{}
+	for _, field := range typ.Params.List {
+		if _, ok := c.info.TypeOf(field.Type).Underlying().(*types.Signature); ok {
+			for _, name := range field.Names {
+				callbacks[name.Pos()] = true
+			}
+		}
+	}
+	if len(callbacks) == 0 {
+		return
+	}
+	ast.Inspect(body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		args := c.assigned(call.Args)
+		if callbacks[c.variable(ast.Unparen(call.Fun))] {
+			for _, arg := range args {
+				visit(arg)
+			}
+			return true
+		}
+		for _, arg := range args {
+			if callbacks[c.variable(ast.Unparen(arg.x))] {
+				visit(single(call.Fun))
+			}
+		}
+		return true
+	})
 }
 
 // opaqueUnlocks passes to yield the unlock calls that a call may make

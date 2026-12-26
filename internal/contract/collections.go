@@ -38,6 +38,8 @@ const (
 	pairsOp
 	indexedOp
 	chunksOp
+	partsOp
+	pullOp
 )
 
 func (op collectionOp) collects() bool { return op == collectOp || op == collectMapOp }
@@ -50,7 +52,7 @@ func (op collectionOp) inserts() bool {
 	return false
 }
 
-func (op collectionOp) transfers() bool { return op.inserts() || op.collects() }
+func (op collectionOp) transfers() bool { return op.inserts() || op.collects() || op == pullOp }
 func (op collectionOp) writes() bool {
 	return op == deleteOp || op == mutateOp || op == mutateFuncOp || op == mapDeleteOp || op.inserts()
 }
@@ -75,13 +77,15 @@ func (op collectionOp) invokes(i, n int) bool {
 		return i == 1
 	case op == mutateOp:
 		return i == 1 // sort.Slice and sort.SliceStable
+	case op == partsOp:
+		return i == 1 // bytes.FieldsFuncSeq, whose iterator calls it
 	}
 	return false
 }
 
 func (op collectionOp) iterator() bool {
 	switch op {
-	case valuesOp, keysOp, pairsOp, indexedOp, chunksOp:
+	case valuesOp, keysOp, pairsOp, indexedOp, chunksOp, partsOp:
 		return true
 	}
 	return false
@@ -93,6 +97,16 @@ func collection(fn *types.Func) collectionOp {
 	}
 	lookup := fn.Pkg().Scope().Lookup
 	switch fn.Pkg().Path() {
+	case "bytes":
+		switch types.Object(fn) {
+		case lookup("Lines"), lookup("SplitSeq"), lookup("SplitAfterSeq"), lookup("FieldsSeq"), lookup("FieldsFuncSeq"):
+			return partsOp
+		}
+	case "iter":
+		switch types.Object(fn) {
+		case lookup("Pull"), lookup("Pull2"):
+			return pullOp
+		}
 	case "slices":
 		switch types.Object(fn) {
 		case lookup("Concat"):
@@ -267,8 +281,11 @@ func (c *Rewriter) bindCollectionCallback(call *ast.CallExpr, op collectionOp, p
 // implicit yield. Use its instantiated signature for the element type.
 func (c *Rewriter) bindIterator(seq *ast.CallExpr, emit yieldBinding) bool {
 	arg := seq.Args[0]
-	param := c.info.TypeOf(seq).Underlying().(*types.Signature).Params().At(0)
-	yield := param.Type().Underlying().(*types.Signature).Params()
+	sig, ok := c.info.TypeOf(seq).Underlying().(*types.Signature)
+	if !ok {
+		return false // the functions that iter.Pull returns
+	}
+	yield := sig.Params().At(0).Type().Underlying().(*types.Signature).Params()
 	changed := false
 	c.sources(seq.Fun, true, func(target ast.Expr, _ int) {
 		bind := func(i int, b binding) {
@@ -277,7 +294,7 @@ func (c *Rewriter) bindIterator(seq *ast.CallExpr, emit yieldBinding) bool {
 			}
 		}
 		switch c.collectionTarget(target) {
-		case chunksOp:
+		case chunksOp, partsOp:
 			bind(0, single(arg))
 		case valuesOp:
 			bind(0, binding{x: arg, element: yield.At(0).Type()})
@@ -293,10 +310,35 @@ func (c *Rewriter) bindIterator(seq *ast.CallExpr, emit yieldBinding) bool {
 	return changed
 }
 
+// pulledValue is a value that the next function of iter.Pull returns as
+// result index.
+type pulledValue struct {
+	index int
+	value binding
+}
+
 // transfer records references copied into a collection. A slice operation
 // may write through its destination or return a new backing array.
 func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindings) bool {
 	args := c.assigned(call.Args)
+	if op == pullOp {
+		if c.pulled == nil {
+			c.pulled = map[*ast.CallExpr][]pulledValue{}
+		}
+		if _, known := c.pulled[call]; known {
+			return false
+		}
+		c.pulled[call] = nil
+		pending.iterate(args[0], func(i int, b binding) bool {
+			v := pulledValue{i, b}
+			if slices.Contains(c.pulled[call], v) {
+				return false
+			}
+			c.pulled[call] = append(c.pulled[call], v)
+			return true
+		})
+		return true
+	}
 	if len(args) < 2 && !op.collects() {
 		return false
 	}
