@@ -1116,9 +1116,6 @@ func (v *Executor) checkRangePanic(i *ssa.Panic) {
 	case -2:
 		panic(runtimeError(prefix + "continued iteration after whole loop exit"))
 	}
-	if v.rangeCaller(len(v.t.frames)-1) < 0 {
-		panic(runtimeError(prefix + "continued iteration after whole loop exit"))
-	}
 	panic(runtimeError(prefix + "continued iteration after function for loop body returned false"))
 }
 
@@ -1393,7 +1390,13 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 		a := v.eval(i.X)
 		switch i.Op {
 		case token.MUL:
-			return v.read(a, op.size)
+			x := v.read(a, op.size)
+			if op.rangeResume && x > 0 {
+				// SSA stores DONE for normal exhaustion only. Preserve the
+				// exit id for dispatch but mark a saved yield exhausted too.
+				v.Store(a, -2)
+			}
+			return x
 		case token.NOT:
 			return boolWord(a == 0)
 		case token.SUB:

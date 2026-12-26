@@ -122,3 +122,24 @@ func TestRangeRecover(t *testing.T) {
 		}
 	}
 }
+
+func TestRangeExitAfterPanic(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("iterator", func(a *schedtest.Actor) {
+			var saved func() bool
+			iter := func(yield func() bool) { saved = yield; yield(); panic("iterator") }
+			for _, ret := range []bool{false, true} {
+				catchPanic(func() {
+					for range iter {
+						if ret {
+							return
+						}
+						break
+					}
+				})
+				a.Step("after recovery")
+				panicProgram(a, "runtime runtime error: range function continued iteration after function for loop body returned false", func() { saved() })
+			}
+		})
+	})
+}

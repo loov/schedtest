@@ -209,7 +209,7 @@ func (p *program) lower(f *function) {
 			if i.Op == token.NOT {
 				op.kind, op.x = negate, arg(i.X)
 			}
-			if i.Op == token.MUL && f.ops[pc].size == 1 {
+			if i.Op == token.MUL && f.ops[pc].size == 1 && !f.ops[pc].rangeResume {
 				op.kind, op.x = loadWord, arg(i.X)
 			}
 		case *ssa.Store:

@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"fmt"
+	"go/ast"
 	"go/token"
 	"go/types"
 	"os"
@@ -325,6 +326,7 @@ func visitScenarios(pkg *ssa.Package, yield func(*ssa.Function)) {
 // operands caches the parts of an instruction that depend only on its Go types
 // and SSA operands.
 type operands struct {
+	rangeResume         bool // reads the jump variable after a normal iterator return
 	inputs              []registerInput
 	op                  *intrinsic // what a call runs, or nil
 	gap                 gapRule    // of op, or what directiveParks says for the start of a directive
@@ -383,6 +385,21 @@ func (p *program) deferOperation(op *intrinsic, c *ssa.CallCommon) int64 {
 		p.deferred = append(p.deferred, d)
 	}
 	return int64(i + 1)
+}
+
+// go/ssa passes the yield closure to the iterator, then loads its
+// first capture to dispatch any branch out of the loop.
+func resumesRange(prev ssa.Instruction, load *ssa.UnOp) bool {
+	call, ok := prev.(*ssa.Call)
+	if !ok || call.Pos().IsValid() || len(call.Call.Args) != 1 {
+		return false
+	}
+	c, ok := call.Call.Args[0].(*ssa.MakeClosure)
+	if !ok || len(c.Bindings) == 0 || c.Bindings[0] != load.X {
+		return false
+	}
+	_, yield := c.Fn.(*ssa.Function).Syntax().(*ast.RangeStmt)
+	return yield
 }
 
 // blankField reports whether addr points into a blank field of a struct
@@ -505,6 +522,9 @@ func (p *program) compiledFunction(fn *ssa.Function) *function {
 		case *ssa.UnOp:
 			if i.Op == token.MUL {
 				op.size = width(i.Type())
+				if pc > 0 {
+					op.rangeResume = resumesRange(f.code[pc-1], i)
+				}
 			}
 		case *ssa.Store:
 			op.size = width(i.Val.Type())
