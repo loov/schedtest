@@ -475,7 +475,7 @@ func (x *symmetrySample[S]) keys(visits int) error {
 		// Interchangeable holds actors back whose steps come later, which
 		// swap covers.
 		if len(x.exchange) == 0 && !slices.Equal(followed, all) {
-			return errors.New("Representative leaves out a step that no other actor stands for")
+			return errors.New("schedtest: Representative leaves out a step that no other actor stands for")
 		}
 		var is sorted
 		for _, key := range all {
