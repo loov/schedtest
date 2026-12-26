@@ -172,9 +172,11 @@ c.Actors = []linear.Script[Call]{
 }
 ```
 
-A case supports up to 64 calls and 64 distinct inputs. Configuration,
-inputs and outputs must use the [types the interpreted runner can
-record](#checking-operation-order). A blocked execution can
+A case supports up to 64 calls and 64 distinct inputs. The configuration
+must be comparable and follow the [non-pointer case input rules](model.md#table-tests).
+It can include floating-point numbers and unexported fields. Call inputs
+and outputs must use the [types the interpreted runner can record](#checking-operation-order).
+A blocked execution can
 deadlock before producing a complete history, so choose scripts that
 make progress under the object's contract.
 
