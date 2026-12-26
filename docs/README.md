@@ -40,5 +40,7 @@ If a test surprises you, look up the symptom in [troubleshooting](troubleshootin
   show when it is safe to skip an ordering.
 - [The compiler](../internal/compiler/) turns [scenario declarations](schedgen.md#compile-a-scenario)
   into Go code that can pause and resume each actor.
+- [Compiled overlay research plan](compiled-overlay.md) describes how to
+  measure and extend the Go code emitted for the SSA interpreter.
 - [Checks for changes](architecture.md#checks-for-changes) list the tests,
   fuzz targets and benchmarks for comparing runners.
