@@ -57,3 +57,46 @@ func TestMapShiftAssignment(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func decrementMap[K comparable](m *map[K]int, k K) { (*m)[k]-- }
+
+func TestMapCompoundKey(t *testing.T) {
+	var m map[any]int
+	var bad any = []int{}
+	inc := func() { m[bad]++ }
+	want := [2]string{runtimeFailure(inc)}
+	m = map[any]int{}
+	want[1] = runtimeFailure(inc)
+	schedtest.CheckCase(t, want, func(s *schedtest.Scenario, want [2]string) {
+		s.Go("key", func(a *schedtest.Actor) {
+			var m map[any]int
+			var bad any = []int{}
+			for _, text := range want {
+				alias := m
+				for _, op := range []func(){
+					func() { m[[]int{}]++ },
+					func() { decrementMap(&alias, bad) },
+					func() { m[bad] += 3 },
+				} {
+					if got := runtimeFailure(op); got != text {
+						a.Fatal(got, text)
+					}
+				}
+				for _, op := range []func(){
+					func() { m[bad] /= 2 },
+					func() { m[bad] %= 2 },
+					func() { m[bad] = m[bad] + 1 },
+				} {
+					if got := runtimeFailure(op); got != "hash of unhashable type: []int" {
+						a.Fatal(got)
+					}
+				}
+				m = map[any]int{}
+			}
+			m[1]++
+			if m[1] != 1 || len(m) != 1 {
+				a.Fatal("lost increment")
+			}
+		})
+	}, schedtest.Options{})
+}

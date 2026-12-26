@@ -357,6 +357,18 @@ func compoundMapUpdate(read *ssa.Lookup, op *ssa.BinOp) bool {
 	return false
 }
 
+// mapAssignmentRead reports whether Go uses mapassign for this lookup.
+// An empty map then hashes the key like any other assignment, and a nil
+// map panics before hashing.
+func mapAssignmentRead(read *ssa.Lookup) bool {
+	for _, ref := range *read.Referrers() {
+		if op, ok := ref.(*ssa.BinOp); ok && compoundMapUpdate(read, op) {
+			return true
+		}
+	}
+	return false
+}
+
 // lookup reads a map element and packs the presence flag for a comma-ok
 // lookup.
 func (v *Executor) lookup(i *ssa.Lookup) int64 {
@@ -369,7 +381,12 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 		}
 		data = v.mapRead(addr, mask)
 	}
-	if len(data) == 0 {
+	if len(data) == 0 && types.IsInterface(i.Index.Type()) && mapAssignmentRead(i) {
+		if addr == 0 {
+			panic(plainPanic("assignment to entry in nil map"))
+		}
+		v.hash(k)
+	} else if len(data) == 0 {
 		v.checkNilKey(i.Index.Type(), k)
 	} else if types.IsInterface(i.Index.Type()) {
 		v.hash(k)
