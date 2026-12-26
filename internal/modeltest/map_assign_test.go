@@ -100,3 +100,46 @@ func TestMapCompoundKey(t *testing.T) {
 		})
 	}, schedtest.Options{})
 }
+
+func appendMap[K comparable](m *map[K][]int, k K) { (*m)[k] = append((*m)[k], 1) }
+
+func TestMapAppendKey(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("append", func(a *schedtest.Actor) {
+			m := map[any][]int{}
+			type key = any
+			var k key = []int{}
+			keys := &struct{ list []any }{[]any{k}}
+			const hash = "runtime runtime error: hash of unhashable type []int"
+			for _, op := range []func(){
+				func() { m[k] = append(m[k], 1) },
+				func() { appendMap(&m, k) },
+				func() { m[keys.list[0]] = append(m[keys.list[0]], 1) },
+			} {
+				panicProgram(a, hash, op)
+			}
+			const lookup = "runtime hash of unhashable type: []int"
+			alias := m
+			panicProgram(a, lookup, func() { alias[k] = append(m[k], 1) })
+			panicProgram(a, lookup, func() { m[k] = append(m[opaque(k)], 1) })
+			slice := []int{}
+			panicProgram(a, lookup, func() { m[slice] = append(m[slice], 1) })
+			panicProgram(a, "runtime runtime error: index out of range [0] with length 0", func() {
+				m[k] = append(m[k], slice[0])
+			})
+			appendMap[any](&m, 1)
+			if len(m) != 1 || m[1][0] != 1 {
+				a.Fatal("lost append")
+			}
+			m = nil
+			const nilMap = "runtime assignment to entry in nil map"
+			panicProgram(a, nilMap, func() { m[k] = append(m[k], 1) })
+			var i uint8
+			type list []any
+			panicProgram(a, nilMap, func() { m[keys.list[int(i)]] = append(m[keys.list[int(i)]], 1) })
+			panicProgram(a, nilMap, func() { m[list(keys.list)[0]] = append(m[keys.list[0]], 1) })
+			// A conversion can still contain an ordinary call.
+			panicProgram(a, lookup, func() { m[keys.list[int(opaque(i))]] = append(m[keys.list[int(opaque(i))]], 1) })
+		})
+	})
+}

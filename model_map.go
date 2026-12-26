@@ -357,16 +357,37 @@ func compoundMapUpdate(read *ssa.Lookup, op *ssa.BinOp) bool {
 	return false
 }
 
-// mapAssignmentRead reports whether Go uses mapassign for this lookup.
-// An empty map then hashes the key like any other assignment, and a nil
-// map panics before hashing.
-func mapAssignmentRead(read *ssa.Lookup) bool {
-	for _, ref := range *read.Referrers() {
-		if op, ok := ref.(*ssa.BinOp); ok && compoundMapUpdate(read, op) {
-			return true
+// checkLookupKey accounts for operations that Go lowers to a single
+// mapassign. A compound assignment hashes even on an empty map. An
+// append can still panic evaluating its arguments, so leave the key
+// check to the store in that case.
+func (v *Executor) checkLookupKey(read *ssa.Lookup, addr, key int64, empty bool) {
+	t := read.Index.Type()
+	if types.IsInterface(t) {
+		for _, ref := range *read.Referrers() {
+			switch use := ref.(type) {
+			case *ssa.Call:
+				if use.Pos() == read.Pos() { // marked by prepareMapAppends
+					return
+				}
+			case *ssa.BinOp:
+				if empty && compoundMapUpdate(read, use) {
+					if addr == 0 {
+						panic(plainPanic("assignment to entry in nil map"))
+					}
+					v.hash(key)
+					return
+				}
+			}
+		}
+		if !empty {
+			v.hash(key)
+			return
 		}
 	}
-	return false
+	if empty {
+		v.checkNilKey(t, key)
+	}
 }
 
 // lookup reads a map element and packs the presence flag for a comma-ok
@@ -381,16 +402,7 @@ func (v *Executor) lookup(i *ssa.Lookup) int64 {
 		}
 		data = v.mapRead(addr, mask)
 	}
-	if len(data) == 0 && types.IsInterface(i.Index.Type()) && mapAssignmentRead(i) {
-		if addr == 0 {
-			panic(plainPanic("assignment to entry in nil map"))
-		}
-		v.hash(k)
-	} else if len(data) == 0 {
-		v.checkNilKey(i.Index.Type(), k)
-	} else if types.IsInterface(i.Index.Type()) {
-		v.hash(k)
-	}
+	v.checkLookupKey(i, addr, k, len(data) == 0)
 	j, ok := v.find(data, k, i.Index.Type())
 	var x int64
 	if ok {
