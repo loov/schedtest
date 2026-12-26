@@ -1,0 +1,98 @@
+--- a/model_blocks.go
++++ b/model_blocks.go
+@@ -4,0 +5 @@
++	"go/constant"
+@@ -6,0 +8,2 @@
++	"golang.org/x/tools/go/ssa"
++	"slices"
+@@ -135 +138 @@
+-		return op.kind >= address && op.kind < nativeBlock || op.kind == jump || op.kind == branchOp || op.kind == arrayAddress
++		return op.kind >= address && op.kind < nativeBlock || op.kind == jump || op.kind == branchOp || op.kind == arrayAddress || op.kind == inlineWord
+@@ -153 +156,2 @@
+-	key := binary.LittleEndian.AppendUint64([]byte("R4"), uint64(len(f.fast)))
++	f = f.withLeaves()
++	key := binary.LittleEndian.AppendUint64([]byte("R5C"), uint64(len(f.fast)))
+@@ -186,0 +191,3 @@
++	if len(p.replacements) != 0 {
++		return
++	}
+@@ -208,0 +216,64 @@
++}
++
++// inlineWord exists only in the region description. Keep callFunc at
++// the original pc for entry near the budget or depth limit.
++const inlineWord opcode = 240
++
++func (e *Executor) CanInlineWord() bool {
++	return len(e.t.frames) <= e.depthLimit && e.log == nil && !e.syncState
++}
++
++// Limit the experiment to h(x) = x*A+B with a single machine-word
++// input, no effects and no exceptional operations.
++func (f *function) withLeaves() *function {
++	if len(f.calls) == 0 {
++		return f
++	}
++	q := *f
++	q.fast = slices.Clone(f.fast)
++	for pc, op := range f.fast {
++		if op.kind != callFunc {
++			continue
++		}
++		c := f.calls[op.x]
++		fn := c.fn
++		if len(c.args) != 1 || len(fn.Blocks) != 1 || len(fn.Params) != 1 || len(fn.FreeVars) != 0 || !types.Identical(fn.Params[0].Type(), types.Typ[types.Int]) {
++			continue
++		}
++		var code []ssa.Instruction
++		for _, ins := range fn.Blocks[0].Instrs {
++			if _, debug := ins.(*ssa.DebugRef); !debug {
++				code = append(code, ins)
++			}
++		}
++		if len(code) != 3 {
++			continue
++		}
++		mul, ok := code[0].(*ssa.BinOp)
++		if !ok || mul.Op != token.MUL || mul.X != fn.Params[0] {
++			continue
++		}
++		add, ok := code[1].(*ssa.BinOp)
++		if !ok || add.Op != token.ADD || add.X != mul {
++			continue
++		}
++		ret, ok := code[2].(*ssa.Return)
++		if !ok || len(ret.Results) != 1 || ret.Results[0] != add {
++			continue
++		}
++		x, xok := mul.Y.(*ssa.Const)
++		y, yok := add.Y.(*ssa.Const)
++		if !xok || !yok {
++			continue
++		}
++		m, ok := constant.Int64Val(x.Value)
++		if !ok || int64(int32(m)) != m {
++			continue
++		}
++		b, ok := constant.Int64Val(y.Value)
++		if !ok || int64(uint16(b)) != b {
++			continue
++		}
++		q.fast[pc] = instruction{kind: inlineWord, dst: op.dst, x: c.args[0], y: int32(m), aux: uint16(b)}
++	}
++	return &q
+--- a/model_generate.go
++++ b/model_generate.go
+@@ -144,0 +145 @@
++	f = f.withLeaves()
+@@ -174 +175 @@
+-		case address, fieldLoad, loadWord, sliceLength, negate:
++		case address, fieldLoad, loadWord, sliceLength, negate, inlineWord:
+@@ -253,0 +255,4 @@
++		case inlineWord:
++			// n includes the call. Charge the three instructions in the
++			// callee or leave all four to dispatch.
++			fmt.Fprintf(b, "if n+3>budget||!e.CanInlineWord(){\n%s*pc=%d\nn--\nreturn}\nn+=3\n%s=int64(int(%s*%d+%d))\n", flush.String(), pc, operand(op.dst), operand(op.x), op.y, op.aux)
+@@ -286 +291 @@
+-		case address, fieldLoad, loadWord, storeWord, sliceAddress, arrayAddress:
++		case address, fieldLoad, loadWord, storeWord, sliceAddress, arrayAddress, inlineWord:

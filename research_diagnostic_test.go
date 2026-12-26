@@ -137,6 +137,8 @@ func TestStudyCounters(t *testing.T) {
 	bin := studyBuild(t, dir, []byte(`package loops
  import("testing";st "github.com/loov/schedtest")
  func TestCounters(t *testing.T){
+  m,err:=st.Compile(boundary)
+  if err!=nil||m.CompiledBlocks==0{t.Fatal("unbound loop",err)}
   var counts []int
   for n:=0;n<=4;n++{
     m,err:=st.CompileCase(n,calibrate)
@@ -151,5 +153,5 @@ func TestStudyCounters(t *testing.T) {
   stride:=counts[1]-counts[0]
   if stride<=0 || counts[2]-counts[1]!=stride || counts[3]-counts[2]!=stride{t.Fatal(counts)}
  }`), edits)
-	studyRun(t, dir, bin, "-test.run=^TestCounters$", "-test.v")
+	studyRun(t, dir, bin, "-test.run=^Test(Counters|CompiledBoundary)$", "-test.v")
 }
