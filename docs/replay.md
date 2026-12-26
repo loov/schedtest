@@ -278,7 +278,8 @@ of calls can differ. See
   That accepts the same violation or fault, a panic whose value has the
   same type and text, or any deadlock. It ignores detail such as a
   linearizability history. Option errors and exceeded step limits never
-  match. Schedule minimization and `linear.Minimize` use the same test.
+  match. Schedule minimization and [`linear.Spec.Minimize`](linear.md#reducing-a-failure)
+  use the same test.
 
 ## Inspect a search
 
