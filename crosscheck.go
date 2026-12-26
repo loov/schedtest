@@ -51,14 +51,19 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 		// In the plain run the loop has no scheduling point. Shared
 		// loads add one.
 		f, ok := plain.(*Failure) //nolint:errorlint // Only a failure reported by this search counts.
-		return shared == nil && !overlay && symbol == tests+".TestRecoveredRuntimeErrorLoop.func1" &&
-			ok && f != nil && has[Limitation](f.Cause)
+		if shared != nil || overlay || symbol != tests+".TestRecoveredRuntimeErrorLoop.func1" || !ok || f == nil {
+			return false
+		}
+		_, limited := f.Cause.(Limitation) //nolint:errorlint // Only the direct cause counts.
+		return limited && len(f.Path) == 1 && f.Path[0] == (Choice{Label: "actor0"})
 	}
 	f, ok := shared.(*Failure) //nolint:errorlint // Only a failure reported by this search counts.
 	if !ok || f == nil {
 		return false
 	}
 	site, violation := f.Cause.(Violation) //nolint:errorlint // A wrapped violation can be the payload of a panic.
+	p, escaped := f.Cause.(modelPanic)     //nolint:errorlint // Distinguish escaping panics from other faults.
+	stringPanic := escaped && p.typ == "string"
 	if overlay {
 		// In the generated snapshot fixtures, a peer can change a
 		// contract input between loads or hold a lock when Can runs.
@@ -67,9 +72,13 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 			return violation
 		case tests + "/testdata/snapshotprogram.SetupPlain":
 			// The reference fixture uses panics in place of assertions.
-			return has[Fault](f.Cause)
+			return stringPanic
 		}
 		return false
+	}
+	var op string
+	if n := len(f.Path); n > 0 {
+		op = f.Path[n-1].Label
 	}
 	switch symbol {
 	case examples + "basic.TestCounter.func1", // increments done after unlocking
@@ -83,14 +92,18 @@ func expectedCrossFailure(symbol string, overlay bool, model *program, plain, sh
 		return violation && model != nil && len(model.checkSites) == 1 && site == Violation(model.checkSites[0])
 	case tests + ".TestWaiters.func1":
 		// The argument and the precondition count the waiters separately.
-		return violation
-	case tests + ".lostUpdate", // races on an increment
+		return violation && op == "contract"
+	case tests + ".lostUpdate":
+		// The final read sees only one increment.
+		return stringPanic && op == "read"
+	case tests + ".indexed", tests + ".TestScratchWithoutLanes.func1", tests + ".TestScratchEntry.func1":
 		// Scratch lasts one step, which the extra accesses can split.
-		tests + ".indexed", tests + ".TestScratchWithoutLanes.func1", tests + ".TestScratchEntry.func1",
-		// Time can advance while loading the timer before Stop.
-		tests + ".TestDiscardStoppedTimer.func1",
+		_, fault := f.Cause.(Fault) //nolint:errorlint // An escaping panic also unwraps to Fault.
+		return fault && op == "read"
+	case tests + ".TestDiscardStoppedTimer.func1",
 		tests + ".TestTimerReachability.func1", tests + ".TestTimerReachability.func3":
-		return has[Fault](f.Cause)
+		// Time can advance while loading the timer before Stop.
+		return stringPanic && op == "Timer.Stop"
 	}
 	return false
 }

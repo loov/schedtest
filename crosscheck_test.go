@@ -174,13 +174,21 @@ func TestCrosscheckSigns(t *testing.T) {
 
 func TestCrosscheckExemptions(t *testing.T) {
 	const (
+		timer    = "github.com/loov/schedtest/internal/modeltest.TestDiscardStoppedTimer.func1"
+		scratch  = "github.com/loov/schedtest/internal/modeltest.indexed"
+		waiters  = "github.com/loov/schedtest/internal/modeltest.TestWaiters.func1"
 		hits     = "github.com/loov/schedtest/examples/race.PageHits"
 		snapshot = "github.com/loov/schedtest/internal/modeltest/testdata/snapshotprogram.Setup"
 		loop     = "github.com/loov/schedtest/internal/modeltest.TestRecoveredRuntimeErrorLoop.func1"
 	)
 	model := &program{checkSites: []string{"race.go:17"}}
 	hit := &Failure{Cause: Violation(model.checkSites[0])}
-	limit := &Failure{Cause: Limitation("model: no scheduling point")}
+	after := func(op string, err error) error {
+		return &Failure{Path: []Choice{{Label: op}}, Cause: err}
+	}
+	limit := after("actor0", Limitation("model: no scheduling point"))
+	fault := Fault("example")
+	escaped := modelPanic{Fault: fault, typ: "string"}
 	assert := &Failure{Cause: Violation("assert failed at program.go:42")}
 	for _, test := range []struct {
 		name, scenario string
@@ -196,9 +204,20 @@ func TestCrosscheckExemptions(t *testing.T) {
 		{"same words in report", hits, false, nil, &Failure{Cause: Deadlock(1), Details: "invariant failed"}, false},
 		{"plain limitation", loop, false, limit, nil, true},
 		{"shared limitation", loop, false, nil, limit, false},
+		{"late limitation", loop, false, after("read", Limitation("model: no scheduling point")), nil, false},
+		{"timer stop", timer, false, nil, after("Timer.Stop", escaped), true},
+		{"timer reset", timer, false, nil, after("Timer.Reset", escaped), false},
+		{"timer fault", timer, false, nil, after("Timer.Stop", fault), false},
+		{"timer panic type", timer, false, nil, after("Timer.Stop", modelPanic{Fault: fault, typ: "int"}), false},
+		{"scratch read", scratch, false, nil, after("read", fault), true},
+		{"scratch write", scratch, false, nil, after("write", fault), false},
+		{"scratch panic", scratch, false, nil, after("read", escaped), false},
+		{"requires", waiters, false, nil, after("contract", Violation("requires failed")), true},
+		{"other waiters violation", waiters, false, nil, after("read", Violation("requires failed")), false},
 		{"snapshot overlay", snapshot, true, nil, assert, true},
 		{"plain snapshot", snapshot, true, assert, nil, false},
-		{"reference assertion", snapshot + "Plain", true, nil, &Failure{Cause: Fault("assert failed")}, true},
+		{"reference assertion", snapshot + "Plain", true, nil, &Failure{Cause: escaped}, true},
+		{"reference fault", snapshot + "Plain", true, nil, &Failure{Cause: fault}, false},
 		{"reference violation", snapshot + "Plain", true, nil, assert, false},
 		{"snapshot panic", snapshot, true, nil, &Failure{Cause: Fault("assert failed")}, false},
 		{"unmodified snapshot", snapshot, false, nil, assert, false},
