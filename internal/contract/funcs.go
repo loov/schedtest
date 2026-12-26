@@ -1193,6 +1193,14 @@ func (f *funcs) unlockCalls(n ast.Node, yield func(sel *ast.SelectorExpr)) {
 		fn := typeutil.StaticCallee(f.info, &ast.CallExpr{Fun: target})
 		op := collection(fn)
 		if runs && !literal && (fn == nil || !f.localBody(fn)) && !f.implicitCalls(fn, call, yield) {
+			if fn == nil && len(call.Args) > 0 {
+				// Any target of an indirect call may dispatch methods on
+				// these operands. Other targets can still call callbacks.
+				f.sources(call.Fun, true, func(target ast.Expr, _ int) {
+					callee := typeutil.StaticCallee(f.info, &ast.CallExpr{Fun: target})
+					f.implicitCalls(callee, call, yield)
+				})
+			}
 			args := f.assigned(call.Args)
 			for i, arg := range args {
 				if op == otherOp || op.invokes(i, len(args)) {

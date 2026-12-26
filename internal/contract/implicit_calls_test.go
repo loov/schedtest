@@ -18,6 +18,13 @@ func(g group[T]) Unwrap()[]error{return []error{g[0]}}
 		{"func(x *box) Error()string{", "return \"\"}", `f:=fmt.Errorf;_=f("%w",x)`},
 		{"func(x *box) Error()string{", "return \"\"}", `a:=[]any{x};_=fmt.Sprintln(a...)`},
 		{"func(x *box) String()string{", "return \"\"}", `_=fmt.Sprint(x)`},
+		{"func(x *box) String()string{", "return \"\"}", `print:=fmt.Sprint;if x.n>1{print=fmt.Sprintln};_=print(x)`},
+		{"func(x *box) String()string{", "return \"\"}", `print:=func(...any)string{return ""};p:=&print;*p=fmt.Sprint;_=(*p)(x)`},
+		{"func(x *box) String()string{", "return \"\"}", `for _,print:=range []func(...any)string{fmt.Sprint,fmt.Sprintln}{_=print(x)}`},
+		{"func(x *box) String()string{", "return \"\"}", `func(print func(...any)string){_=print(x)}(fmt.Sprint)`},
+		{"func use[F ~func(...any)string](print F,x *box){_=print(x)}\nfunc(x *box) String()string{", "return \"\"}", `use(fmt.Sprint,x)`},
+		{errMethod + "func(x *box) Is(error)bool{", "return false}", `is:=func(error,error)bool{return false};if x.n>0{is=errors.Is};_=is(x,&box{})`},
+		{errMethod + "func(x *box) As(any)bool{", "return false}", `type E interface{error;Extra()};as:=errors.AsType[E];if x.n>1{as=func(error)(E,bool){return nil,false}};_,_=as(x)`},
 		{errMethod + "func(x *box) Unwrap()error{", "return nil}", `_=errors.Unwrap(x)`},
 		{errMethod + "func(x *box) Unwrap()error{", "return nil}", `unwrap:=errors.Unwrap;_=unwrap(x)`},
 		{errMethod + "func(x *box) Unwrap()error{", "return nil}", `func(e error){_=errors.Unwrap(e)}(x)`},
@@ -45,6 +52,8 @@ func(g group[T]) Unwrap()[]error{return []error{g[0]}}
 	checkGuardSource(t, prefix+wrap+"func(x *box) Unwrap()error{x.mu.Unlock();return nil}\n"+method+"_ = errors.Unwrap(wrap{x})", false)
 	checkGuardSource(t, prefix+wrap+"func(x *box) As(any)bool{x.mu.Unlock();return false}\n"+method+"_ = errors.Is(wrap{x},&box{})", false)
 	checkGuardSource(t, prefix+wrap+"type leaf int;func(leaf) Error()string{return \"\"};func(x *box) Is(error)bool{x.mu.Unlock();return false}\n"+method+"_ = errors.Is(leaf(1),x)", false)
+
+	checkGuardSource(t, prefix+"func(x *box) String()string{x.mu.Unlock();return \"\"}\n"+method+`print:=fmt.Sprint;if x.n>1{print=fmt.Sprintln};_=print(1)`, false)
 
 	checkGuardSource(t, prefix+method+"_ = errors.Join(); _ = errors.Unwrap(nil);_ = fmt.Sprint(); _ = fmt.Sprint(nil)", false)
 }
