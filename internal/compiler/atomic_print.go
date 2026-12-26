@@ -22,11 +22,14 @@ type printCall struct {
 	texts bool
 	// addresses reports whether a verb may be %p.
 	addresses bool
+	// wrap reports whether a verb may be %w, which only accepts an
+	// error operand in Errorf.
+	wrap, errorf bool
 }
 
 // printCall returns how fn formats the operands of call.
 func (c *confinement) printCall(call *ast.CallExpr, fn *types.Func, id *ast.Ident) printCall {
-	p := printCall{call: call, args: c.foreignArgs(call, fn, id), texts: true}
+	p := printCall{call: call, args: c.foreignArgs(call, fn, id), texts: true, errorf: fn.Name() == "Errorf"}
 	if !strings.HasSuffix(fn.Name(), "f") {
 		return p
 	}
@@ -36,7 +39,7 @@ func (c *confinement) printCall(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 		format = c.info.Types[call.Args[at]].Value
 	}
 	if format == nil || format.Kind() != constant.String {
-		p.texts, p.addresses = false, true
+		p.texts, p.addresses, p.wrap = false, true, true
 		return p
 	}
 	text := constant.StringVal(format)
@@ -52,8 +55,11 @@ func (c *confinement) printCall(call *ast.CallExpr, fn *types.Func, id *ast.Iden
 		if strings.Contains(after[:len(after)-len(verb)], "#") || !strings.ContainsRune("vswqxXT%", rune(verb[0])) {
 			p.texts = false
 		}
-		if verb[0] == 'p' {
+		switch verb[0] {
+		case 'p':
 			p.addresses = true
+		case 'w':
+			p.wrap = true
 		}
 		text = verb[1:]
 	}
@@ -86,6 +92,8 @@ type printedValue struct {
 	top, hidden bool
 }
 
+var errorInterface = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+
 // address reports whether fmt may print an address for v. It accepts the
 // types that it knows to print as text.
 func (w *printing) address(v printedValue) bool {
@@ -100,8 +108,13 @@ func (w *printing) address(v printedValue) bool {
 				w.address(printedValue{t, v.top, v.hidden})
 		})
 	}
-	// fmt handles %p before calling Format, even for a Formatter.
-	if !v.hidden && !(v.top && w.addresses) && w.prints(v.typ) {
+	// An invalid %w prints the operand with all methods disabled,
+	// including Format and methods on nested fields.
+	if v.top && w.wrap && (!w.errorf || !types.Implements(v.typ, errorInterface)) {
+		// Check an interface with each of its concrete operands below.
+		v.hidden = !types.IsInterface(v.typ)
+	} else if !v.hidden && !(v.top && w.addresses) && w.prints(v.typ) {
+		// fmt handles %p before calling Format, even for a Formatter.
 		return false
 	}
 	in := func(t types.Type) bool { return w.address(printedValue{typ: t, hidden: v.hidden}) }
