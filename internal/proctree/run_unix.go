@@ -8,16 +8,18 @@ import (
 	"os/exec"
 	"os/signal"
 	"syscall"
+	"time"
 )
 
 // run runs cmd in its own process group and interrupts the whole group
-// when the context of cmd ends.
+// when the context of cmd ends. It then waits for the group, and kills what
+// is left after cmd.WaitDelay.
 //
 // The group runs in the background of the terminal, so a process in it that
 // opens /dev/tty stops when it reads, and with "stty tostop" when it writes.
 // For that reason output to a terminal goes through a pipe to this process.
 func run(cmd *exec.Cmd) error {
-	canceled := false
+	delay := cmd.WaitDelay
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdout, stderr := terminal(cmd.Stdout), terminal(cmd.Stderr)
 	if stdout != nil {
@@ -34,7 +36,6 @@ func run(cmd *exec.Cmd) error {
 		if err := cmd.Process.Signal(syscall.Signal(0)); err != nil {
 			return err
 		}
-		canceled = true
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
 		// A stopped process gets the interrupt once it continues.
 		syscall.Kill(-cmd.Process.Pid, syscall.SIGCONT)
@@ -43,7 +44,18 @@ func run(cmd *exec.Cmd) error {
 			// parent has waited for the last one.
 			return os.ErrProcessDone
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		// Wait does not return before this function does, and starts its
+		// own timer only then. That timer also runs while this process is
+		// suspended, so wait for the group here. What is left of the delay
+		// is for a pipe that a process outside the group holds.
+		rest := grace(cmd.Process, delay)
+		if delay > 0 {
+			cmd.WaitDelay = max(rest, min(delay, time.Second))
+		}
+		return nil
 	}
 	// Keys in the terminal do not reach the group either. Pass on Ctrl-\,
 	// which makes a Go program print its goroutines, and Ctrl-Z with the
@@ -67,11 +79,7 @@ func run(cmd *exec.Cmd) error {
 	for {
 		select {
 		case err := <-done:
-			if canceled && syscall.Kill(cmd.Process.Pid, 0) == syscall.ESRCH {
-				// Wait gave up on processes that ignore the interrupt.
-				// Skip this last kill if another leader has the PID.
-				syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			}
+			cmd.WaitDelay = delay
 			return err
 		case sig := <-keys:
 			if cmd.Process.Signal(syscall.Signal(0)) == nil {
@@ -85,6 +93,42 @@ func run(cmd *exec.Cmd) error {
 			}
 		}
 	}
+}
+
+// grace waits until the group of leader has ended. It kills what is left
+// after delay, or as soon as the leader has ended if that is zero. It
+// returns the rest of the delay.
+func grace(leader *os.Process, delay time.Duration) time.Duration {
+	const poll = 10 * time.Millisecond
+	rest := delay
+	last := time.Now()
+	for polls := 1; ; polls++ {
+		ended := leader.Signal(syscall.Signal(0)) != nil
+		if ended && !outlived(leader.Pid) {
+			return rest
+		}
+		// This reads all of /proc, so do it less often.
+		if ended && polls%10 == 0 && zombies(leader.Pid) {
+			return rest
+		}
+		if rest <= 0 && (ended || delay > 0) {
+			syscall.Kill(-leader.Pid, syscall.SIGKILL)
+			return 0
+		}
+		time.Sleep(poll)
+		// A longer step means that this process was suspended, perhaps
+		// together with the group.
+		now := time.Now()
+		rest -= min(now.Sub(last), 10*poll)
+		last = now
+	}
+}
+
+// outlived reports whether the group of a leader that has ended still has
+// processes. The group keeps its number, so if a process has the PID of the
+// leader, it belongs to a new group.
+func outlived(leader int) bool {
+	return syscall.Kill(leader, 0) == syscall.ESRCH && syscall.Kill(-leader, 0) == nil
 }
 
 // terminal describes w if it is a character device, or returns nil.

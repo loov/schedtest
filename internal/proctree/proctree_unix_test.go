@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -163,6 +165,100 @@ leader=$$
 	if err := Run(cmd); err != nil || out.String() != "ready\n" {
 		t.Fatalf("%v, output %q", err, out)
 	}
+}
+
+// TestGrace checks that a process gets to finish its cleanup when the
+// command ends before it.
+func TestGrace(t *testing.T) {
+	if script := os.Getenv("PROCTREE_LEADER"); script != "" {
+		// A shell makes its background processes ignore the interrupt.
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Stdout = os.Stdout
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Minute) // the interrupt ends this process
+	}
+	if signal.Ignored(os.Interrupt) {
+		t.Skip("the command inherits the ignored interrupt")
+	}
+	const cleanup = `trap 'sleep 0.5; echo cleaned >"$OUT"; exit' INT; echo ready; `
+	for name, script := range map[string]string{
+		"with the output pipe":    cleanup + "while :; do sleep 0.05; done",
+		"without the output pipe": cleanup + "exec >/dev/null 2>&1; while :; do sleep 0.05; done",
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join(t.TempDir(), "file")
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestGrace$")
+			cmd.Env = append(os.Environ(), "PROCTREE_LEADER="+script, "OUT="+file)
+			cmd.WaitDelay = 20 * time.Second
+			out := &canceler{cancel: cancel}
+			cmd.Stdout = out
+			if err := Run(cmd); err == nil {
+				t.Error("the command was not stopped")
+			}
+			if d := time.Since(out.at); d > 10*time.Second {
+				t.Errorf("returned %v after the cancel", d)
+			}
+			if data, err := os.ReadFile(file); string(data) != "cleaned\n" {
+				t.Errorf("no cleanup: %q, %v", data, err)
+			}
+		})
+	}
+}
+
+// TestGraceEnds checks that a process that ignores the interrupt is killed
+// after cmd.WaitDelay, counted from the cancel, and at once without a delay.
+func TestGraceEnds(t *testing.T) {
+	for _, delay := range []time.Duration{0, time.Second} {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "sh", "-c", `sh -c 'trap "" INT; echo $$; exec >/dev/null 2>&1; while :; do sleep 0.05; done' & trap 'exit 1' INT; wait`)
+		cmd.WaitDelay = delay
+		out := &canceler{cancel: cancel}
+		cmd.Stdout = out
+		if err := Run(cmd); err == nil {
+			t.Error("the command was not stopped")
+		}
+		if d := time.Since(out.at); d < delay || d > delay+10*time.Second {
+			t.Errorf("returned %v after the cancel, want %v", d, delay)
+		}
+		pid, err := strconv.Atoi(strings.TrimSpace(out.String()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The process can stay a zombie for a moment.
+		for deadline := time.Now().Add(5 * time.Second); running(pid); time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				syscall.Kill(pid, syscall.SIGKILL)
+				t.Fatal("left the process running")
+			}
+		}
+	}
+}
+
+// running reports whether a process exists and is not a zombie.
+func running(pid int) bool {
+	state, err := exec.Command("ps", "-o", "stat=", "-p", strconv.Itoa(pid)).Output()
+	return err == nil && !strings.HasPrefix(strings.TrimSpace(string(state)), "Z")
+}
+
+// canceler cancels the context of a command after its first output.
+type canceler struct {
+	strings.Builder
+	cancel context.CancelFunc
+	at     time.Time
+}
+
+func (c *canceler) Write(b []byte) (int, error) {
+	n, err := c.Builder.Write(b)
+	if c.at.IsZero() {
+		c.at = time.Now()
+		c.cancel()
+	}
+	return n, err
 }
 
 // TestSuspendAfterExit checks that Ctrl-Z stops this process also while it

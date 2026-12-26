@@ -13,11 +13,16 @@ import (
 // On Unix it replaces cmd.SysProcAttr and a cmd.Stdout or cmd.Stderr that
 // is a terminal. On Windows it copies cmd.SysProcAttr to start suspended.
 //
-// Unix has a process group for them, which gets an interrupt and, after
-// cmd.WaitDelay, a kill. Processes that outlive a cmd that ends by itself
-// keep running there. Windows has a job object, which ends them at once,
-// also when this process dies, and ends those left over when Run returns.
-// Other systems interrupt only cmd itself.
+// Unix has a process group for them, which gets an interrupt. Run then returns
+// once the whole group has ended, and kills what is left of it cmd.WaitDelay
+// after the interrupt, or as soon as cmd has ended if that is zero. Time for
+// which this process is suspended does not count toward that. On Linux the
+// group has ended when only zombies are left. Other systems can take the full
+// delay when the parent of a dead process never waits for it.
+// Processes that outlive a cmd that ends by itself keep running there.
+// Windows has a job object, which ends them at once without an interrupt or
+// a delay, also when this process dies, and ends those left over when Run
+// returns. Other systems interrupt only cmd itself.
 //
 // A process that outlives cmd and holds a pipe for its output delays Run by
 // cmd.WaitDelay at most. That is not an error, but Run then drops what the
