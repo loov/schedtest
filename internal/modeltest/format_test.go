@@ -23,6 +23,9 @@ func TestSprintf(t *testing.T) {
 			if got != fmt.Sprint(n)+`-a-7-true-"q"-ff-   -3|%` {
 				panic(got)
 			}
+			if got := fmt.Sprintf("%*.*s", index(3), index(1), "ab"); got != "  a" {
+				panic(got)
+			}
 			if got := fmt.Sprint("a", 1, 2, "b") + fmt.Sprintln("x", 3); got != "a1 2bx 3\n" {
 				panic(got)
 			}
@@ -72,6 +75,18 @@ func TestSprintfLimits(t *testing.T) {
 			s.Go("", func(a *schedtest.Actor) {
 				a.Step(fmt.Sprintf(format, exitingError{}))
 				panic("continued")
+			})
+		},
+		"star after width": func(s *schedtest.Scenario) {
+			format := "%1*"
+			s.Go("", func(a *schedtest.Actor) {
+				a.Step(fmt.Sprintf(format, index(1)))
+			})
+		},
+		"star after dynamic width": func(s *schedtest.Scenario) {
+			format := "%**v"
+			s.Go("", func(a *schedtest.Actor) {
+				a.Step(fmt.Errorf(format, index(1), index(2)).Error())
 			})
 		},
 		"named type with a wrong verb": func(s *schedtest.Scenario) {

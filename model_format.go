@@ -58,7 +58,7 @@ func checkOperand(size int64, x any) int64 {
 
 // customOperands reports whether a fmt call needs to run Error methods.
 // Only the first such operand is stable until the call starts.
-func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
+func (v *Executor) customOperands(slice ssa.Value, operands []formatOperand) bool {
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
 		x := v.Load(base + i)
@@ -69,11 +69,11 @@ func (v *Executor) customOperands(slice ssa.Value, verbs []byte) bool {
 			continue
 		}
 		verb := byte('v')
-		if verbs != nil {
-			if i >= int64(len(verbs)) {
+		if operands != nil {
+			if i >= int64(len(operands)) {
 				verb = 0
 			} else {
-				verb = verbs[i]
+				verb = operands[i].verb
 			}
 		}
 		if !v.hostFormatsError(x, verb) {
@@ -131,15 +131,32 @@ func (v *Executor) formatting() bool {
 // A formatPlan checks the verbs before dispatching any custom error
 // methods. Both the dispatch and the host formatting use this plan.
 type formatPlan struct {
-	format string
-	verbs  []byte
-	wrap   int // index of the wrapped operand, or -1
-	at     int // offset of its w
+	format   string
+	operands []formatOperand
+	wrap     int // index of the wrapped operand, or -1
+	at       int // offset of its w
+}
+
+// An asterisk can be a width or precision, or the verb itself after
+// another width. Only the latter makes fmt print the operand type.
+type formatOperand struct {
+	verb  byte
+	field bool
+}
+
+// verbs passes the byte for each operand to the library copy. Neither
+// kind of asterisk calls Error.
+func (p formatPlan) verbs() string {
+	verbs := make([]byte, len(p.operands))
+	for i, op := range p.operands {
+		verbs[i] = op.verb
+	}
+	return string(verbs)
 }
 
 func (v *Executor) sprintf(plan formatPlan, slice ssa.Value) string {
 	values := v.formatArgs(slice)
-	v.checkTypeNames(slice, plan.verbs)
+	v.checkTypeNames(slice, plan.operands)
 	format := plan.format
 	if wrap := plan.wrap; wrap >= 0 && wrap < len(values) {
 		format = format[:plan.at] + "v" + format[plan.at+1:]
@@ -155,7 +172,7 @@ func (v *Executor) sprintf(plan formatPlan, slice ssa.Value) string {
 // checkTypeNames rejects operands whose host value has another type name
 // than in Go. fmt prints the name when a verb does not fit its operand
 // or an operand has no verb.
-func (v *Executor) checkTypeNames(slice ssa.Value, verbs []byte) {
+func (v *Executor) checkTypeNames(slice ssa.Value, operands []formatOperand) {
 	base, n, _, _ := v.slice(slice)
 	for i := range n {
 		x := v.Load(base + i)
@@ -177,8 +194,7 @@ func (v *Executor) checkTypeNames(slice ssa.Value, verbs []byte) {
 		case hasInfo(t, types.IsString):
 			fits = "vsxXq"
 		}
-		// fmt names no type when '*' takes an operand of another kind.
-		if i >= int64(len(verbs)) || verbs[i] != '*' && strings.IndexByte(fits, verbs[i]) < 0 {
+		if i >= int64(len(operands)) || !operands[i].field && strings.IndexByte(fits, operands[i].verb) < 0 {
 			panic(limitation("fmt names the type of an operand of type " + t.String() + ", which the model does not keep"))
 		}
 	}
@@ -206,7 +222,7 @@ func (v *Executor) errorf(plan formatPlan, text, operands ssa.Value) int64 {
 // parseFormat rejects verbs whose output the host values would change.
 // Only fmt.Errorf accepts a single plain %w.
 func parseFormat(format string, errorf bool) formatPlan {
-	plan := formatPlan{format: format, verbs: []byte{}, wrap: -1}
+	plan := formatPlan{format: format, operands: []formatOperand{}, wrap: -1}
 	for i := 0; i < len(format); i++ {
 		if format[i] != '%' {
 			continue
@@ -214,7 +230,7 @@ func parseFormat(format string, errorf bool) formatPlan {
 		i++
 		start := i
 		formatFields(format, &i, nil, func() int64 {
-			plan.verbs = append(plan.verbs, '*')
+			plan.operands = append(plan.operands, formatOperand{verb: '*', field: true})
 			return 0
 		})
 		if i == len(format) {
@@ -233,9 +249,9 @@ func parseFormat(format string, errorf bool) formatPlan {
 			if plan.wrap >= 0 || flags != "" {
 				panic(limitation("fmt.Errorf supports a single plain %w"))
 			}
-			plan.wrap, plan.at = len(plan.verbs), i
+			plan.wrap, plan.at = len(plan.operands), i
 		}
-		plan.verbs = append(plan.verbs, verb)
+		plan.operands = append(plan.operands, formatOperand{verb: verb})
 	}
 	return plan
 }

@@ -950,10 +950,10 @@ func (v *Executor) unwrapError(_ behavior, _ *ssa.CallCommon, a words) (int64, o
 // formatsOwn starts the copy of a formatting function if one of its operands
 // has methods of the program.
 func (v *Executor) formatsOwn(name string, c *ssa.CallCommon, a words, plan formatPlan) bool {
-	if !v.customOperands(c.Args[1], plan.verbs) {
+	if !v.customOperands(c.Args[1], plan.operands) {
 		return false
 	}
-	v.runCopy(name, a[0], a[1], v.str(string(plan.verbs)))
+	v.runCopy(name, a[0], a[1], v.str(plan.verbs()))
 	return true
 }
 
