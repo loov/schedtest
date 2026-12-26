@@ -62,11 +62,22 @@ func (c *Rewriter) calledMethods(x ast.Expr, info *types.Info) map[*ast.Selector
 		}
 		local := bindFuncs(&Rewriter{info: info, pkg: c.pkg}, nil, x)
 		called := make(map[*ast.SelectorExpr]bool)
+		record := func(target ast.Expr, _ int) {
+			if s, ok := target.(*ast.SelectorExpr); ok {
+				called[s] = true
+			}
+		}
 		for n := range ast.Preorder(x) {
 			if call, ok := n.(*ast.CallExpr); ok && !info.Types[call.Fun].IsType() {
 				local.sources(call.Fun, true, func(target ast.Expr, _ int) {
-					if s, ok := target.(*ast.SelectorExpr); ok {
-						called[s] = true
+					record(target, 0)
+					if op := local.collectionTarget(target); op != otherOp {
+						args := local.assigned(call.Args)
+						for i, arg := range args {
+							if op.invokes(i, len(args)) {
+								local.sourceValues(arg, true, map[binding]bool{}, record)
+							}
+						}
 					}
 				})
 			}
