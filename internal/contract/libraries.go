@@ -13,8 +13,11 @@ import (
 // of its type, as in Buffer.Write.
 type library struct {
 	// calls names the methods that the package can call on a value passed
-	// to it. The package calls a function only if a parameter is one.
+	// to it. The package calls a function only if a parameter is one or
+	// if runs has it.
 	calls string
+	// runs lists functions that call an argument passed as an interface.
+	runs string
 	// fills says that the package can set the fields of a struct.
 	fills bool
 	// reads lists functions that leave all memory behind their arguments
@@ -114,7 +117,7 @@ var libraries = map[string]*library{
 	"strings":                    {calls: streamCalls, reads: "Join NewReplacer", writes: "Builder.Write", results: "FieldsFuncSeq FieldsSeq Lines SplitAfterSeq SplitSeq"},
 	"sync":                       {results: "OnceFunc OnceValue OnceValues"},
 	"sync/atomic":                {reads: "LoadInt32 LoadInt64 LoadPointer LoadUint32 LoadUint64 LoadUintptr"},
-	"testing":                    {calls: formatCalls + " " + errorCalls, reads: testMethods("T") + testMethods("B") + testMethods("F") + testMethods("TB")},
+	"testing":                    {calls: formatCalls + " " + errorCalls, runs: "F.Fuzz", reads: testMethods("T") + testMethods("B") + testMethods("F") + testMethods("TB")},
 	"time":                       {calls: "Error"},
 	"unicode":                    {},
 	"unicode/utf16":              {reads: "Decode"},

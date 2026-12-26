@@ -1481,8 +1481,12 @@ func (f *funcs) passesFunc(targets []opaqueCall, i int) bool {
 	return len(targets) == 0
 }
 
-// funcParam reports whether argument i of fn is a function by its type.
+// funcParam reports whether fn, a function of a known library, calls
+// argument i.
 func funcParam(fn *types.Func, i int) bool {
+	if listed(fn, libraryOf(fn.Pkg()).runs) {
+		return true
+	}
 	params := fn.Signature().Params()
 	if params.Len() == 0 {
 		return false
