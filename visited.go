@@ -7,8 +7,9 @@ import (
 	"sync/atomic"
 )
 
-// visited indexes rows of component IDs by hash prefix. A slot stores the row
-// offset plus one so zero marks the end of a probe.
+// visited indexes rows of component IDs. Each row starts with the low 32 bits
+// of its hash, which also select the first slot. A slot stores the row offset
+// plus one so zero marks the end of a probe.
 type visited struct {
 	slots []int
 	rows  []uint32
@@ -28,7 +29,7 @@ func (v *visited) reserve(states, width int) {
 }
 
 // grow doubles the table and rebuilds the probe chains from the stored hash
-// prefixes.
+// bits.
 func (v *visited) grow() {
 	next := make([]int, 2*len(v.slots))
 	mask := len(next) - 1
