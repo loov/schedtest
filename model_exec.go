@@ -898,7 +898,7 @@ func (v *Executor) stepSSA(f *frame) bool {
 			return false
 		}
 		text := "panic: "
-		if !v.unwinds || !delayedError(v.eval(i.X)) {
+		if !v.unwinds || !v.delayedPanic(v.eval(i.X)) {
 			text += v.panicText(i.X)
 		}
 		if !v.unwinds {
@@ -1059,17 +1059,28 @@ func (v *Executor) unwind(f *frame) bool {
 	return false
 }
 
-// A recovered panic never needs to render its error. In particular,
-// a join can contain an opaque value or even point to itself.
-func delayedError(x int64) bool {
-	return kindOf(x) == wordError || kindOf(x) == wordSentinel
+// Render errors and strings only if they escape. A join can contain
+// an opaque value or even point to itself. Adding the site to a string
+// can exceed the limit even when the payload fits.
+func (v *Executor) delayedPanic(x int64) bool {
+	switch kindOf(x) {
+	case wordError, wordSentinel:
+		return true
+	case wordBox:
+		// recoverFailure already supplies the full diagnostic for
+		// runtime errors, some of which have underlying type string.
+		t := v.dynamicType(x)
+		return isText(t) && !types.Implements(t, stringError.(*types.Interface))
+	}
+	return false
 }
 
 func (v *Executor) escapedPanic(f *frame) {
 	v.projectPanic(f.panicValue)
 	v.failure = v.text[f.panicText]
-	if delayedError(f.panicValue) {
-		v.failure += v.errorLabel(f.panicValue)
+	if v.delayedPanic(f.panicValue) {
+		text, _ := v.formatWord(f.panicValue, anyType)
+		v.failure += text
 	}
 }
 

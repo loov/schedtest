@@ -62,3 +62,40 @@ func TestQuoteLimit(t *testing.T) {
 		}
 	}
 }
+
+// A string at the model limit still fits after a defer parks. The
+// diagnostic prefix for an unrecovered panic is not part of that string.
+func TestPanicTextLimit(t *testing.T) {
+	schedtest.Check(t, func(s *schedtest.Scenario) {
+		s.Go("panic", func(a *schedtest.Actor) {
+			defer func() {
+				a.Step("recover")
+				if got := recover().(string); len(got) != 1<<26 || got[0] != 'a' {
+					a.Fatal("panic payload changed")
+				}
+			}()
+			panic(strings.Repeat("a", 1<<26))
+		})
+	}, schedtest.Options{})
+}
+
+func TestRethrowString(t *testing.T) {
+	type message string
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("panic", func(a *schedtest.Actor) {
+			defer func() {
+				x := recover()
+				a.Step("rethrow")
+				panic(x)
+			}()
+			panic(message("original"))
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	if f, ok := errors.AsType[schedtest.Fault](err); !ok || !strings.HasSuffix(f.Error(), "panic: original") {
+		t.Fatalf("want panic: original, got %v", err)
+	}
+}
