@@ -460,9 +460,10 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	}
 	// old values become arguments of the deferred call, which Go
 	// evaluates at the defer, on entry.
-	_, generic := receiverBase(fn)
+	_, infer := receiverBase(fn)
+	infer = infer || r.hidesOld(x)
 	param := func(name, typ string) string {
-		if generic {
+		if infer {
 			return name
 		}
 		return name + " " + typ
@@ -479,7 +480,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 			return "", fmt.Errorf("%s: old(%s) would share memory with %s; save a number, bool, string or a struct or array of those, such as old(len(%s))", r.fs.Position(pos), src, t, src)
 		}
 		var missing, spelled string
-		if !generic {
+		if !infer {
 			spelled = types.TypeString(t, r.qualifier(r.file, &missing))
 		}
 		if missing != "" {
@@ -492,8 +493,8 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		}
 		// A shift with a variable count can also depend on context.
 		// Supply that type only when inference would change it, since
-		// a parameter can hide the type name inside the method.
-		if generic && hasShift(arg) {
+		// a parameter can hide the type name inside the function.
+		if infer && hasShift(arg) {
 			at := r.visible(x.in)
 			// Infer from the same expression that passed type checking.
 			// The source can include lock methods such as wg.Count that
@@ -504,7 +505,7 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 				spelled = types.TypeString(t, r.qualifier(r.file, &missing))
 				tv, err := types.Eval(token.NewFileSet(), r.pkg, at, spelled)
 				if err != nil || !tv.IsType() || !types.Identical(tv.Type, t) {
-					return "", fmt.Errorf("%s: cannot name the type %s of old(%s) in this method", r.fs.Position(pos), t, src)
+					return "", fmt.Errorf("%s: cannot name the type %s of old(%s) in this function", r.fs.Position(pos), t, src)
 				}
 				code = "(" + spelled + ")(" + code + ")"
 			}
@@ -578,10 +579,12 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 	// interface. Pass the receiver as an ordinary argument instead.
 	body := "if schedtest_contractUnwinding() || !schedtest_contractBegin(" + flag(false) + ") { return }; " + stmt
 	var register string
-	if generic {
-		// Only the method can name its receiver type parameters. Infer
-		// the capture types here, since parameters and results can hide
-		// the type names and imports used in the method signature.
+	if infer {
+		// Only the method can name its receiver type parameters, and
+		// hidesOld found a type that the signature of a new function
+		// cannot name. Infer the capture types here, since parameters and
+		// results can hide the type names and imports used in the
+		// signature of fn.
 		if x.uses[r.info.Scopes[fn.Type].Lookup(recvName)] {
 			params = append(params, recvName)
 			args = append(args, recvName)
@@ -608,6 +611,33 @@ func (r *fileContracts) ensures(fn *ast.FuncDecl, cm *ast.Comment, name, recvNam
 		register = "if schedtest_contractBegin(" + flag(true) + ") { " + register + " schedtest_contractEnd() };"
 	}
 	return register, nil
+}
+
+// hidesOld reports whether a function declared with the type parameters
+// around t would give the name of the type of an old value another meaning.
+// Its parameters hide nothing there, since their scope is the body.
+func (r *fileContracts) hidesOld(t *typed) bool {
+	at := token.NoPos
+	for _, call := range t.olds {
+		arg := call.Args[0]
+		if t.info.Types[arg].Value != nil {
+			continue
+		}
+		typ := types.Default(t.info.TypeOf(arg))
+		var missing string
+		spelled := types.TypeString(typ, r.qualifier(r.file, &missing))
+		if missing != "" || !copiesWhole(typ) {
+			continue // an error, see old in ensures
+		}
+		if !at.IsValid() {
+			at = r.signature(t.in)
+		}
+		tv, err := types.Eval(token.NewFileSet(), r.pkg, at, spelled)
+		if err != nil || !tv.IsType() || !types.Identical(tv.Type, typ) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasShift(x ast.Expr) bool {

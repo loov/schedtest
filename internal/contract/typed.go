@@ -166,6 +166,28 @@ func (c *Rewriter) visible(in scope) token.Pos {
 	return at
 }
 
+// signature returns a position where the type checker finds what the types in
+// the signature of a function can name when in is the scope of that function.
+// Its parameters and results hide nothing there.
+func (c *Rewriter) signature(in scope) token.Pos {
+	c.scopes++
+	at := token.Pos(math.MaxInt - c.scopes)
+	own := types.NewScope(c.pkg.Scope(), at, at+1, "signature")
+	for s := in.Scope; s != nil && s != c.pkg.Scope(); s = s.Parent() {
+		for _, name := range s.Names() {
+			if obj := s.Lookup(name); !isVar(obj) {
+				own.Insert(obj) // unless an inner scope declares name
+			}
+		}
+	}
+	return at
+}
+
+func isVar(obj types.Object) bool {
+	_, ok := obj.(*types.Var)
+	return ok
+}
+
 // replace prepares checked for the type checker, see typed.
 func (t *typed) replace() {
 	// The inner one of nested calls of old is a name like any other.
