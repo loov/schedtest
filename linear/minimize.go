@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"math"
 	"reflect"
 	"slices"
 
@@ -109,10 +110,68 @@ func distinctInputs[Input comparable](inputs []Input) []Input {
 	return inputs
 }
 
-// A configuration can select different implementations for +0 and -0.
+// Keep the distinctions that Initial and Setup can observe, including
+// the sign of zero and the payload of a NaN. Go equality alone would
+// spend a trial on every copy of a configuration containing a NaN.
 func sameConfig[T comparable](a, b T) bool {
-	return statekey.Comparable(a) && statekey.Comparable(b) && a == b &&
-		(!statekey.NeedsCheck(reflect.TypeFor[T]()) || statekey.Signs(a) == statekey.Signs(b))
+	if !statekey.NeedsCheck(reflect.TypeFor[T]()) {
+		return a == b
+	}
+	return statekey.Comparable(a) && statekey.Comparable(b) &&
+		sameValue(reflect.ValueOf(&a).Elem(), reflect.ValueOf(&b).Elem())
+}
+
+// sameValue walks addressable copies so it can read narrow numbers in
+// their original representation, including in unexported fields.
+// Float and Complex widen them, quieting signaling NaNs.
+func sameValue(a, b reflect.Value) bool {
+	if !a.IsValid() || !b.IsValid() || a.Type() != b.Type() {
+		return !a.IsValid() && !b.IsValid()
+	}
+	switch a.Kind() {
+	case reflect.Float32:
+		return *(*uint32)(a.Addr().UnsafePointer()) == *(*uint32)(b.Addr().UnsafePointer())
+	case reflect.Complex64:
+		return *(*[2]uint32)(a.Addr().UnsafePointer()) == *(*[2]uint32)(b.Addr().UnsafePointer())
+	case reflect.Float64:
+		return math.Float64bits(a.Float()) == math.Float64bits(b.Float())
+	case reflect.Complex128:
+		x, y := a.Complex(), b.Complex()
+		return math.Float64bits(real(x)) == math.Float64bits(real(y)) &&
+			math.Float64bits(imag(x)) == math.Float64bits(imag(y))
+	case reflect.Interface:
+		return sameValue(configElem(a), configElem(b))
+	case reflect.Array:
+		for i := range a.Len() {
+			if !sameValue(a.Index(i), b.Index(i)) {
+				return false
+			}
+		}
+	case reflect.Struct:
+		for i := range a.NumField() {
+			if !sameValue(a.Field(i), b.Field(i)) {
+				return false
+			}
+		}
+	default:
+		return a.Equal(b)
+	}
+	return true
+}
+
+// An interface element is not addressable. Copy it without converting
+// its dynamic type. NewAt permits reading a private interface field.
+func configElem(v reflect.Value) reflect.Value {
+	if v.IsNil() {
+		return reflect.Value{}
+	}
+	if !v.CanInterface() {
+		v = reflect.NewAt(v.Type(), v.Addr().UnsafePointer()).Elem()
+	}
+	elem := v.Elem()
+	copy := reflect.New(elem.Type()).Elem()
+	copy.Set(elem)
+	return copy
 }
 
 // equal compares values directly. Printed values are no substitute, since a

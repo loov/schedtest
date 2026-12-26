@@ -609,3 +609,31 @@ type int32 int
 var spec linear.Spec[[1]byte, int, rune, int]`,
 	})
 }
+
+// Repeating a passing shrink should leave enough budget to try the
+// smaller failing input, even if the configuration contains a NaN.
+func TestMinimizeNaNConfig(t *testing.T) {
+	compiles := 0
+	spec := linear.Spec[signedConfig, int, int, int]{
+		Initial: func(signedConfig) int { compiles++; return 0 },
+		Step:    swap,
+		Setup: func(s *schedtest.Scenario, h *schedtest.History[int, int], p *linear.Plan[signedConfig, int]) {
+			linear.Run(s, h, p, func(x int) int {
+				if x == 0 {
+					return 0
+				}
+				return -1
+			})
+		},
+	}
+	c := linear.Case[signedConfig, int]{Config: signedConfig{[1]float64{math.NaN()}}, Actors: linear.Repeat(1, 1, 2)}
+	got, err := spec.Minimize(c, schedtest.Options{}, linear.Shrink[signedConfig, int]{Input: func(x int) []int {
+		if x == 2 {
+			return append(make([]int, 256), 1)
+		}
+		return nil
+	}})
+	if err == nil || compiles != 3 || !reflect.DeepEqual(got.Actors, linear.Repeat(1, 1, 1)) {
+		t.Fatalf("got %v in %d compilations, %v", got, compiles, err)
+	}
+}
