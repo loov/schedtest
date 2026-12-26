@@ -28,6 +28,22 @@ func (o Options) deadline() time.Time {
 	return time.Now().Add(o.TimeLimit)
 }
 
+// spend takes the work in done from the budgets, for another search that has to
+// share them. It returns false if nothing is left. MaxBytes needs no change,
+// because the machine counts the storage of both searches.
+func (o *Options) spend(deadline time.Time, done Stats) bool {
+	left := true
+	if !deadline.IsZero() {
+		o.TimeLimit = time.Until(deadline)
+		left = o.TimeLimit > 0
+	}
+	if o.MaxRuns > 0 {
+		o.MaxRuns -= done.Runs
+		left = left && o.MaxRuns > 0
+	}
+	return left
+}
+
 // preemptible reports whether switching actors would interrupt a runnable
 // actor.
 func preemptible(choices []alternative, last int) bool {

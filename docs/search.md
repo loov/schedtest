@@ -28,10 +28,12 @@ The predicate must only read state. A limited search also fails if it
 misses a goal. A checkpoint saves the first witness for
 each goal and defers the coverage check and callbacks until the final chunk.
 Order reductions can skip intermediate states. If any goal remains
-unreached, an unlimited search retries without the reduction before
-reporting a miss. Only the final traversal reports coverage witnesses.
-A path, time or storage budget disables this retry. Use a serial search
-without symmetry or compaction.
+unreached at the end of such a search, it retries without the reduction
+before reporting a miss. `OnCover` runs after the retry. Both attempts
+share the path, time and storage budgets, and the returned counts include
+both. If no paths or time are left for the retry, the error says that the
+reduction can skip states. Use a serial search without symmetry or
+compaction.
 This differs from `Options.Coverage`, which orders choices by visit count.
 
 Set `Options.OnCover` to receive each first witness and its reduced path.

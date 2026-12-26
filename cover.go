@@ -60,6 +60,14 @@ func (c *coverage[S]) restore(f *frontier) error {
 	return nil
 }
 
+// keep takes over the witnesses that an earlier search of the same goals found.
+func (c *coverage[S]) keep(hits []Witness) {
+	c.hits = slices.Clone(hits)
+	c.pending = slices.DeleteFunc(c.pending, func(g goal[S]) bool {
+		return slices.ContainsFunc(hits, func(w Witness) bool { return w.Name == g.name })
+	})
+}
+
 // attach makes m.Check collect witnesses, for which path holds the steps
 // so far.
 func (c *coverage[S]) attach(m *Machine[S], path *[]Choice) (err error) {

@@ -226,16 +226,7 @@ func (m Machine[Snapshot]) withoutSymmetry(o Options, deadline time.Time, done S
 	if m.validate(o) != nil {
 		o.Reduction = ReductionNone // such as Access for more than 64 actors
 	}
-	left := true
-	if !deadline.IsZero() {
-		o.TimeLimit = time.Until(deadline)
-		left = o.TimeLimit > 0
-	}
-	if o.MaxRuns > 0 {
-		o.MaxRuns -= done.Runs
-		left = left && o.MaxRuns > 0
-	}
-	if !left {
+	if !o.spend(deadline, done) {
 		done.Complete, done.BoundComplete = false, false
 		done.SymmetryDropped = why
 		return done, false, nil

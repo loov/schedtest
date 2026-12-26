@@ -107,9 +107,11 @@ type Machine[Snapshot comparable] struct {
 	// it.
 	CompiledBlocks int
 
-	model  *program
-	goals  []goal[Snapshot]
-	native replayFunc
+	model *program
+	goals []goal[Snapshot]
+	// reached holds the witnesses of an earlier search with a reduction.
+	reached []Witness
+	native  replayFunc
 	// symmetryReason describes the symmetry found when Canonical is set,
 	// or why symmetry is unavailable when Canonical is nil.
 	symmetryReason string
@@ -206,7 +208,7 @@ type traversal[S comparable] struct {
 // expanded other than the initial state. When a reduction turns out to
 // depend on mutable entry state, misses a coverage goal or merges states
 // that differ, Explore repeats the search without it. Trace can see both
-// attempts. Only the final search reports witnesses to OnCover.
+// attempts. OnCover gets each witness once, after the final search.
 func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	opts.defaults()
 	if opts.Auto {
@@ -352,6 +354,7 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 	var covered *coverage[Snapshot]
 	if len(m.goals) > 0 || opts.Checkpoint != nil && len(opts.Checkpoint.data.Goals) > 0 {
 		covered = &coverage[Snapshot]{pending: slices.Clone(m.goals)}
+		covered.keep(m.reached)
 		if opts.Checkpoint != nil {
 			if err := covered.restore(&cp.data); err != nil {
 				return Stats{}, err
@@ -462,11 +465,25 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 		return x.stats, storage.err
 	}
 	// A reduction can omit an intermediate state observed by a goal.
-	// Positive witnesses use actual transitions. Before rejecting a goal
-	// on an unlimited search, retry without ordering constraints.
-	if err == nil && covered != nil && len(covered.pending) > 0 && route == nil &&
-		opts.Reduction != ReductionNone && opts.MaxRuns == 0 && opts.TimeLimit == 0 && opts.MaxBytes == 0 {
-		changed = true
+	// Positive witnesses use actual transitions, so keep them. Before
+	// rejecting a goal, retry without ordering constraints within what is
+	// left of the budgets. A full storage ends the search below.
+	skipped := false
+	if err == nil && !full && covered != nil && len(covered.pending) > 0 && route == nil &&
+		opts.Reduction != ReductionNone && x.stats.Complete {
+		again := opts
+		again.Reduction, again.Auto = ReductionNone, false
+		if again.spend(deadline, x.stats) {
+			changed = true
+			retry := original
+			retry.reached = covered.hits
+			st, err := retry.Explore(again)
+			offsetFailure(err, x.stats.Runs)
+			st.Runs += x.stats.Runs
+			st.Steps += x.stats.Steps
+			return st, err
+		}
+		skipped, x.stats.Complete = true, false
 	}
 	if changed {
 		opts.Reduction, opts.Auto = ReductionNone, false
@@ -599,6 +616,9 @@ func (m Machine[Snapshot]) Explore(opts Options) (stats Stats, result error) {
 			cp.data.Failed = err != nil
 		}
 		if err != nil {
+			if skipped {
+				err = fmt.Errorf("%w; the reduction can skip states, and the budget is spent, so raise it or search without the reduction", err)
+			}
 			if !x.stats.Complete {
 				err = incompleteCoverage{err}
 			}
