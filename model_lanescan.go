@@ -1744,6 +1744,7 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 			return b.number(n[0])
 		}
 	case "append":
+		b.fills(ins, args[0], true)
 		f, call := b.value(args[0]), ins.(*ssa.Call)
 		if f.null || f.vals != nil && !slices.ContainsFunc(f.vals, func(id int64) bool { return b.values[id][2] > 0 }) {
 			f = b.fact(laneFact{object: b.object(call)}) // it cannot use the array of the first operand
@@ -1758,12 +1759,7 @@ func (b *laneBody) builtin(ins ssa.Instruction, name string, args []ssa.Value) *
 		}
 		return b.fact(laneFact{object: f.object, offset: -1})
 	case "copy", "clear":
-		if base, n := b.elements(args[0]); base != nil {
-			elem := args[0].Type().Underlying().(*types.Slice).Elem()
-			for i := range base {
-				b.writesAt(ins, base[i], n[i]*width(elem))
-			}
-		}
+		b.fills(ins, args[0], false)
 		if name == "clear" {
 			break
 		}

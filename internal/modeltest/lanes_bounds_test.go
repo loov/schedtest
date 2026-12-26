@@ -108,6 +108,18 @@ var boundWrites = map[string][]string{
 		"put(&m[0].list, [2]int64{})",
 		"fill(m[0].list[:], 0)",
 		"set(&m[0].list[1])",
+		"copy(words, zero)",
+		"copy(c.list[1:], zero)",
+		"copy(m[0].list[:], zero)",
+		"clear(words)",
+		"clear(c.list[1:])",
+		"clear(m[0].list[:])",
+		"_ = append(words[:1], 0)",
+		"_ = append(c.list[:0], zero...)",
+		"_ = append(m[0].list[:1], 0)",
+		"x := words[:1]; x = append(x, 0); _ = x",
+		"x := append(m[0].list[:0], 0); x = append(x, 0); _ = x",
+		"_ = append(slices.Grow(words[:1], 1), 0)",
 	},
 	"error": {
 		"c.e = &lowered{}",
@@ -133,6 +145,12 @@ var boundFair = []string{
 	"m[0].pad = 0",
 	"m[0].in.pad = 0",
 	"m[0].list[0] = 0",
+	"x := rings{}; x.words = append(x.words, 1)",
+	"_ = append(words, 0)",
+	"_ = append(words[:1:1], 0)",
+	"_ = slices.Clone(m[0].list[:])",
+	"copy(zero, words)",
+	"clear(map[int]int{1: 1})",
 }
 
 // TestLaneBoundWrites lowers a bound in every way and reads it in every way. A

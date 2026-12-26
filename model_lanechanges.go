@@ -201,6 +201,26 @@ func (b *laneBody) writesTo(ins ssa.Instruction, to laneTarget) {
 	}
 }
 
+// fills records that an operation stores elements of a slice, or with spare the
+// elements between its length and its capacity.
+func (b *laneBody) fills(ins ssa.Instruction, x ssa.Value, spare bool) {
+	s, ok := x.Type().Underlying().(*types.Slice)
+	if f := b.value(x); !ok || b.quiet || f.object != nil || f.null {
+		return // a map has no setup words that the scan trusts
+	} else if len(f.vals) == 0 {
+		b.writesTo(ins, b.elementsOf(s.Elem()))
+	} else {
+		size := width(s.Elem())
+		for _, id := range f.vals {
+			base, n, most := b.values[id][0], b.values[id][1], b.values[id][2]
+			if spare {
+				base, n = base+n*size, most-n
+			}
+			b.writesAt(ins, base, n*size)
+		}
+	}
+}
+
 // pointees calls visit for the targets of all pointers and slices in a value of
 // type t.
 func (c *laneScan) pointees(t types.Type, visit func(laneTarget)) {
