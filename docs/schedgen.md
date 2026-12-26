@@ -298,6 +298,12 @@ snapshot](goroutines.md#decide-when-paths-can-merge).
 
 Qualify omitted fields by type when generating several encoders together.
 
+Give the encoders their own file with `-out` if the package also has
+`//schedtest:scenario` directives, since plans and encoders come from
+separate runs of `schedgen`. `schedtest` keeps encoders and native wrappers
+that the tests use from `schedtest_gen_test.go` and adds the plans beside
+them.
+
 ### Wrap a native method
 
 ```sh

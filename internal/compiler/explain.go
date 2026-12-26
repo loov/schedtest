@@ -12,11 +12,13 @@ import (
 )
 
 // Explain checks the input in memory and reports unsupported fields and
-// native scheduling points. It writes no files. An empty out means
-// DefaultOutput beside the input, as for schedgen, so Explain reads the
-// same files that Generate would.
+// native scheduling points. It writes no files. With out it reads the same
+// files that Generate would. An empty out means the plans that the test
+// overlay stages, which replace DefaultOutput beside the input or go beside
+// the helpers in it.
 func (o Options) Explain(in, out string) (string, error) {
-	if out == "" {
+	overlay := out == ""
+	if overlay {
 		out = DefaultOutput
 		if info, err := os.Stat(in); err == nil && info.IsDir() {
 			out = filepath.Join(in, out)
@@ -24,18 +26,20 @@ func (o Options) Explain(in, out string) (string, error) {
 			out = filepath.Join(filepath.Dir(in), out)
 		}
 	}
-	files, dir, err := load(o.Build, in, out, o.Tests)
-	if err != nil {
-		return "", err
+	report := new(strings.Builder)
+	o.report = report
+	code, files, err := o.generate(in, out)
+	if err != nil && overlay {
+		kept := new(strings.Builder)
+		o.report = kept
+		if again, n, keepErr := o.keepHelpers(in, out); keepErr == nil {
+			report, code, files, err = kept, again, n, nil
+		}
 	}
-	var report strings.Builder
-	o.report = &report
-	o.output = out
-	code, err := o.build(files, dir)
 	if err != nil {
 		return report.String(), err
 	}
-	fmt.Fprintf(&report, "Checked %d source files. Generated %d bytes in memory.\n", len(files), len(code))
+	fmt.Fprintf(report, "Checked %d source files. Generated %d bytes in memory.\n", files, len(code))
 	return report.String(), nil
 }
 

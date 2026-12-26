@@ -77,13 +77,11 @@ type Options struct {
 // generated-code header, and replaces out only once the new code has
 // type-checked, so a failure leaves the previous output in place.
 func (o Options) Generate(in, out string) error {
-	files, dir, err := load(o.Build, in, out, o.Tests)
+	code, _, err := o.generate(in, out)
 	if err != nil {
-		return err
-	}
-	o.output = out
-	code, err := o.build(files, dir)
-	if err != nil {
+		if _, _, kept := o.keepHelpers(in, out); kept == nil {
+			return fmt.Errorf("%w\n%s holds schedgen helpers that the package uses; choose another file with -out", err, out)
+		}
 		return err
 	}
 	current, err := os.ReadFile(out)
@@ -135,6 +133,35 @@ func (o Options) Generate(in, out string) error {
 		}
 	}
 	return os.Rename(tmp, out)
+}
+
+// generate builds the code for out in memory and returns the number of files
+// it read.
+func (o Options) generate(in, out string) ([]byte, int, error) {
+	files, dir, err := load(o.Build, in, out, o.Tests)
+	if err != nil {
+		return nil, 0, err
+	}
+	o.output = out
+	code, err := o.build(files, dir)
+	return code, len(files), err
+}
+
+// keepHelpers is generate for plans that go beside the encoders or native
+// wrappers in out. It fails if out holds anything else.
+func (o Options) keepHelpers(in, out string) ([]byte, int, error) {
+	data, err := o.Build.ReadFile(out)
+	if err != nil {
+		return nil, 0, err
+	}
+	if InputFile(in) || o.State != "" || o.Native != "" || !generatedFile(data) || !helpersOnly(data) {
+		return nil, 0, fmt.Errorf("%s holds no helpers to keep", out)
+	}
+	pkg, err := o.Build.List(in)
+	if err != nil {
+		return nil, 0, err
+	}
+	return o.generate(in, plansBeside(pkg))
 }
 
 // source shares parsed files, type information and generation options across
@@ -432,6 +459,10 @@ func (s *source) qualify(pkg *types.Package) string {
 	return name
 }
 
+// redeclared reports that an input file written by schedgen already declares
+// a name of the generated code.
+type redeclared struct{ error }
+
 // checked adds the package clause and the imports the generated body uses,
 // then type-checks the source and generated declarations together under the
 // output's name, so a name collision leaves the previous output intact.
@@ -499,7 +530,11 @@ func (s *source) checked(cfg types.Config, file *ast.File, body []byte) ([]byte,
 	for _, f := range s.files {
 		for name, pos := range declared(f) {
 			if _, ok := names[name]; ok {
-				return nil, fmt.Errorf("%v: %s is also declared by the generated code; rename it", s.fs.Position(pos), name)
+				err := fmt.Errorf("%v: %s is also declared by the generated code; rename it", s.fs.Position(pos), name)
+				if s.generated[f] {
+					err = &redeclared{err}
+				}
+				return nil, err
 			}
 		}
 	}

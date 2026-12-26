@@ -41,7 +41,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	if *out == "" && !*explain {
+	if *out == "" {
 		dir := *in
 		if compiler.InputFile(dir) {
 			dir = filepath.Dir(dir)
@@ -77,9 +77,6 @@ func check(args []string, in, out string) error {
 	}
 	if in == "" {
 		return errors.New("-in is empty")
-	}
-	if out == "" {
-		return nil
 	}
 	inAbs, err := filepath.Abs(in)
 	if err != nil {

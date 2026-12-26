@@ -129,6 +129,86 @@ func TestOverlayKeepHelpers(t *testing.T) {
 	}
 }
 
+// TestOverlayHelpersBesideScenario checks that encoders and wrappers in the
+// default output stay available when the package also needs plans, unless
+// they are an earlier output of the directives.
+func TestOverlayHelpersBesideScenario(t *testing.T) {
+	const fill = `package box
+import ("testing"; "github.com/loov/schedtest")
+//schedtest:scenario Fill Box.put*2
+func TestFill(t *testing.T){
+ newFill().Test(t, schedtest.Options{})
+ `
+	const kept = "//schedtest:state\ntype kept struct{ N int }\n"
+	const useKept = "encodeKept(new(kept), new(schedtest.State))\n"
+	const useOld = "encodeOld(new(old), new(schedtest.State))\n"
+	for _, tt := range []struct {
+		name   string
+		opts   Options
+		before string // extra test file for schedgen
+		test   string
+		taken  bool // the first other name for the plans exists
+		// The package does not need the earlier output.
+		replaced bool
+		want     string
+	}{
+		{name: "encoder", opts: Options{State: "Box", Omit: "mu"}, test: fill + "encodeBox(new(Box), new(schedtest.State))\n}\n"},
+		{name: "wrapper", opts: Options{Native: "Box"}, test: fill + "_ = scheduledBoxAdd\n}\n"},
+		{name: "both", opts: Options{Native: "Box", State: "Box", Omit: "mu"}, test: fill + "_ = scheduledBoxAdd\n_ = encodeBox\n}\n"},
+		{name: "taken name", opts: Options{State: "Box", Omit: "mu"}, test: fill + "_ = encodeBox\n_ = taken\n}\n", taken: true},
+		{name: "unused", opts: Options{State: "Box", Omit: "mu"}, test: fill + "}\n", replaced: true},
+		{name: "beside another directive", opts: Options{State: "Box", Omit: "mu"}, test: fill + "_ = encodeBox\n" + useKept + "}\n" + kept},
+		{name: "beside native calls", opts: Options{State: "Box", Omit: "mu"}, before: overlayNative, test: fill + "_ = encodeBox\n}\n"},
+		{name: "earlier output of a directive", opts: Options{Tests: true}, before: "package box\n//schedtest:state\ntype old struct{ N int }\n" + kept, test: fill + useKept + "}\n" + kept, replaced: true},
+		{name: "removed directive", opts: Options{Tests: true}, before: "package box\n//schedtest:state\ntype old struct{ N int }\n" + kept, test: fill + useKept + useOld + "}\ntype old struct{ N int }\n" + kept, want: "undefined: encodeOld"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			files := map[string]string{"box.go": overlayBox}
+			if tt.before != "" {
+				files["before_test.go"] = tt.before
+			}
+			if tt.taken {
+				files["schedtest_plans_test.go"] = "package box\nconst taken = true\n"
+			}
+			overlayModule(t, files)
+			if err := tt.opts.Generate(".", DefaultOutput); err != nil {
+				t.Fatal(err)
+			}
+			if tt.before != overlayNative {
+				os.Remove("before_test.go")
+			}
+			if err := os.WriteFile("box_test.go", []byte(tt.test), 0600); err != nil {
+				t.Fatal(err)
+			}
+			for _, compiled := range []bool{false, true} {
+				o, err := BuildOverlay(gosource.Build{}, ".", t.TempDir(), compiled)
+				if tt.want != "" {
+					if err == nil || !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), DefaultOutput) || !strings.Contains(err.Error(), "-out") {
+						t.Fatal("got", err)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				if out, err := exec.Command("go", "test", "-count=1", "-overlay="+o.Tests, ".").CombinedOutput(); err != nil {
+					t.Fatalf("%v\n%s", err, out)
+				}
+			}
+			// schedtest explain describes the same plans, while schedgen
+			// must not replace helpers that the package uses.
+			report, err := (Options{Tests: true}).Explain(".", "")
+			if (err == nil) != (tt.want == "") || err == nil && strings.Count(report, "selects Box.put") != 1 {
+				t.Error("explain:", report, err)
+			}
+			err = (Options{Tests: true}).Generate(".", DefaultOutput)
+			if tt.replaced != (err == nil) || !tt.replaced && tt.want == "" && !strings.Contains(err.Error(), "-out") {
+				t.Error("generate:", err)
+			}
+		})
+	}
+}
+
 // TestOverlayExternalNative checks that native directives in external test
 // packages are not ignored.
 func TestOverlayExternalNative(t *testing.T) {

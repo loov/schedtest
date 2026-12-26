@@ -3,6 +3,7 @@ package compiler
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -105,15 +106,30 @@ func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, rep
 	if !needed && !native {
 		return custom, nil
 	}
-	files, _, err := loadFiles(pkg, dst, true, data)
-	if err != nil {
-		return "", err
-	}
 	opts := Options{Build: build, Tests: needed}
-	if native {
-		opts.rewritten = make(map[string][]byte)
+	generate := func(out string) ([]byte, error) {
+		files, _, err := loadFiles(pkg, out, true, data)
+		if err != nil {
+			return nil, err
+		}
+		if native {
+			opts.rewritten = make(map[string][]byte)
+		}
+		return opts.build(files, pkg.Dir)
 	}
-	code, err := opts.build(files, pkg.Dir)
+	code, err := generate(dst)
+	if _, clash := errors.AsType[*redeclared](err); err != nil && !clash && needed && helpersOnly(data[DefaultOutput]) {
+		// Something may use the encoders or wrappers in the default output.
+		// Keep that file and add the plans beside it.
+		first := err
+		dst = plansBeside(pkg)
+		code, err = generate(dst)
+		if _, ok := errors.AsType[*redeclared](err); ok {
+			// The directives now generate some of the helpers themselves.
+			return "", fmt.Errorf("%w\n%s holds helpers from an earlier run of schedgen; regenerate it, or write the helpers to another file with schedgen -out",
+				first, filepath.Join(pkg.Dir, DefaultOutput))
+		}
+	}
 	if err != nil {
 		return "", err
 	}
@@ -126,6 +142,20 @@ func generateOverlay(build gosource.Build, pkg gosource.Package, dir string, rep
 		err = stage(dir, dst, code, replace)
 	}
 	return custom, err
+}
+
+// plansBeside returns the path of a test file that pkg does not have, for
+// plans that go beside the DefaultOutput.
+func plansBeside(pkg gosource.Package) string {
+	files := slices.Concat(pkg.GoFiles, pkg.TestGoFiles, pkg.XTestGoFiles, pkg.IgnoredGoFiles)
+	name := "schedtest_plans_test.go"
+	for i := 2; ; i++ {
+		path := filepath.Join(pkg.Dir, name)
+		if _, err := os.Lstat(path); os.IsNotExist(err) && !slices.Contains(files, name) {
+			return path
+		}
+		name = fmt.Sprintf("schedtest_plans%d_test.go", i)
+	}
 }
 
 // stage writes a temporary test file and maps its destination in the build
@@ -331,8 +361,14 @@ func directives(fs *token.FileSet, file *ast.File) (plans, state, native bool, e
 // compileBlocks adds compiled interpreter blocks for the package's scenarios
 // to the test overlay and returns how many it compiled.
 func compileBlocks(pkg gosource.Package, dir string, replace map[string]string) (int, error) {
-	if _, changed := replace[filepath.Join(pkg.Dir, DefaultOutput)]; changed {
-		// The overlay can add a generated file or delete a stale one.
+	// The overlay can add a generated file or delete a stale one.
+	changed := false
+	for dst, src := range replace {
+		if filepath.Dir(dst) == pkg.Dir && (src == "" || !slices.Contains(pkg.TestGoFiles, filepath.Base(dst))) {
+			changed = true
+		}
+	}
+	if changed {
 		var err error
 		if pkg, err = pkg.Build.List(pkg.Dir); err != nil {
 			return 0, err
