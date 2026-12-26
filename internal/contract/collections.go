@@ -146,6 +146,10 @@ func (c *Rewriter) collectionTarget(target ast.Expr) collectionOp {
 	return collection(typeutil.StaticCallee(c.info, &ast.CallExpr{Fun: target}))
 }
 
+func (c *Rewriter) writesDestination(call *ast.CallExpr, op collectionOp) bool {
+	return op.writes() && !c.allocatesOnWrite(call, op)
+}
+
 func (c *Rewriter) writesElements(call *ast.CallExpr) bool {
 	if len(call.Args) == 0 || c.info.Types[call.Fun].IsType() {
 		return false
@@ -160,11 +164,11 @@ func (c *Rewriter) writesElements(call *ast.CallExpr) bool {
 		}
 		return c.sliceStore(call)
 	case *types.Func:
-		return collection(fn).writes()
+		return c.writesDestination(call, collection(fn))
 	}
 	writes := false
 	c.sources(call.Fun, true, func(target ast.Expr, _ int) {
-		if c.collectionTarget(target).writes() {
+		if c.writesDestination(call, c.collectionTarget(target)) {
 			writes = true
 		}
 	})
@@ -291,7 +295,7 @@ func (c *Rewriter) transfer(call *ast.CallExpr, op collectionOp, pending *bindin
 		if src != nil && !storedReference(src) {
 			return changed
 		}
-		if op.writes() && c.bindStore(store{dst, b, key}) {
+		if c.writesDestination(call, op) && c.bindStore(store{dst, b, key}) {
 			changed = true
 		}
 		if !isMap || op.collects() {

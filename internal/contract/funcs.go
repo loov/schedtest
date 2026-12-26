@@ -455,9 +455,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 					walk(single(arg)) // implicit dereference of an array pointer
 				}
 			case typeutil.Callee(c.info, e) == types.Universe.Lookup("append"):
-				// Even a forced allocation copies the old elements,
-				// which can retain references to shared storage.
-				if len(e.Args) == 1 || e.Ellipsis.IsValid() || c.sliceStore(e) || len(keys) > 0 && !c.emptySlice(e.Args[0]) {
+				if c.keepsStorage(e, otherOp, len(keys)) {
 					walk(single(e.Args[0]))
 				}
 				for _, value := range c.sliceValues(e) {
@@ -489,7 +487,7 @@ func (c *Rewriter) traceValues(root binding, calls bool, active map[binding]bool
 							}
 						}
 						switch {
-						case op == viewOp || op == clipOp || op.writes():
+						case op == viewOp || op == clipOp || op.writes() && c.keepsStorage(e, op, len(keys)):
 							walk(single(e.Args[0]))
 						case op == concatOp:
 							if len(keys) > 0 {
@@ -638,21 +636,76 @@ func (c *Rewriter) sliceStore(call *ast.CallExpr) bool {
 		if len(c.assigned(call.Args)) < 2 || call.Ellipsis.IsValid() && c.emptySlice(call.Args[1]) {
 			return false
 		}
-		switch dst := ast.Unparen(call.Args[0]).(type) {
-		case *ast.SliceExpr:
-			return !dst.Slice3 || !c.sameBound(dst.High, dst.Max)
-		case *ast.CallExpr:
-			return c.collectionTarget(dst.Fun) != clipOp
-		default:
-			return true
+		return !c.allocatesOnWrite(call, otherOp)
+	}
+	return false
+}
+
+// A full destination forces a new backing array on the first insertion.
+// A replacement can still overwrite the removed range. The builtin
+// append has no collection operation and uses otherOp.
+func (c *Rewriter) allocatesOnWrite(call *ast.CallExpr, op collectionOp) bool {
+	switch op {
+	case otherOp, insertOp, appendSeqOp:
+	case replaceOp:
+		if len(call.Args) < 3 || !c.sameBound(call.Args[1], call.Args[2]) {
+			return false
+		}
+	default:
+		return false
+	}
+	switch dst := ast.Unparen(c.sliceInit(call.Args[0])).(type) {
+	case *ast.SliceExpr:
+		return dst.Slice3 && c.sameBound(dst.High, dst.Max)
+	case *ast.CallExpr:
+		return c.collectionTarget(dst.Fun) == clipOp
+	}
+	return false
+}
+
+// Even a forced allocation copies the old elements. An empty insertion
+// also keeps the original backing array, including through a spread.
+func (c *Rewriter) keepsStorage(call *ast.CallExpr, op collectionOp, indexes int) bool {
+	if !c.allocatesOnWrite(call, op) {
+		return true
+	}
+	if indexes > 0 && !c.emptySlice(call.Args[0]) {
+		return true
+	}
+	if call.Ellipsis.IsValid() {
+		return !c.nonemptySlice(call.Args[len(call.Args)-1])
+	}
+	switch op {
+	case insertOp:
+		return len(call.Args) == 2
+	case replaceOp:
+		return len(call.Args) == 3
+	case appendSeqOp:
+		return true // the iterator may yield nothing
+	}
+	return len(call.Args) == 1
+}
+
+func (c *Rewriter) nonemptySlice(x ast.Expr) bool {
+	x = c.sliceInit(x)
+	if v := c.info.Types[x].Value; v != nil && v.Kind() == constant.String {
+		return constant.StringVal(v) != ""
+	}
+	switch s := ast.Unparen(x).(type) {
+	case *ast.CompositeLit:
+		return len(s.Elts) > 0
+	case *ast.CallExpr:
+		if typeutil.Callee(c.info, s) == types.Universe.Lookup("make") && len(s.Args) >= 2 {
+			v := c.info.Types[s.Args[1]].Value
+			return v != nil && constant.Sign(v) > 0
 		}
 	}
 	return false
 }
 
-func (c *Rewriter) emptySlice(x ast.Expr) bool {
-	// Use a local initializer only after binding all files. A second
-	// assignment or an escaped header makes the length unknown.
+// Use a local initializer only after binding all files. A second
+// assignment or an escaped header makes length and capacity unknown.
+func (c *Rewriter) sliceInit(x ast.Expr) ast.Expr {
 	if id, ok := ast.Unparen(x).(*ast.Ident); ok && c.elements != nil {
 		if v, ok := c.info.Uses[id].(*types.Var); ok && v.Kind() == types.LocalVar && !c.addressed[v.Pos()] {
 			_, slice := v.Type().Underlying().(*types.Slice)
@@ -661,6 +714,11 @@ func (c *Rewriter) emptySlice(x ast.Expr) bool {
 			}
 		}
 	}
+	return x
+}
+
+func (c *Rewriter) emptySlice(x ast.Expr) bool {
+	x = c.sliceInit(x)
 	if c.info.Types[x].IsNil() {
 		return true
 	}
