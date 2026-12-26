@@ -380,8 +380,7 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 		case *ast.IndexExpr:
 			selectElement(single(e.X), selectValue)
 		case *ast.CompositeLit:
-			switch c.info.TypeOf(e).Underlying().(type) {
-			case *types.Array, *types.Slice, *types.Map:
+			if literalContainer(c.info.TypeOf(e)) != nil {
 				elements(e.Elts)
 			}
 		case *ast.TypeAssertExpr:
@@ -787,7 +786,7 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 					v := field.Pos()
 					f.values[v] = append(f.values[v], single(value))
 				}
-			} else if u, ok := t.Underlying().(elementType); ok {
+			} else if u := literalContainer(t); u != nil {
 				for _, value := range n.Elts {
 					if kv, ok := value.(*ast.KeyValueExpr); ok {
 						if m, ok := u.(*types.Map); ok {
@@ -801,6 +800,28 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 		}
 		return true
 	})
+}
+
+// A well-typed collection literal has one element shape even if the
+// literal type is a type parameter with an interface constraint.
+func literalContainer(t types.Type) elementType {
+	switch u := t.Underlying().(type) {
+	case *types.Interface:
+		for e := range u.EmbeddedTypes() {
+			if v := literalContainer(e); v != nil {
+				return v
+			}
+		}
+	case *types.Union:
+		for term := range u.Terms() {
+			if v := literalContainer(term.Type()); v != nil {
+				return v
+			}
+		}
+	case *types.Array, *types.Slice, *types.Map:
+		return u.(elementType)
+	}
+	return nil
 }
 
 // A range assigns a map key, channel receive or container element.
