@@ -34,10 +34,21 @@ func prepareConversionBody(info *types.Info, body *ast.BlockStmt) {
 			return false
 		}
 		call, ok := n.(*ast.CallExpr)
-		if !ok || !info.Types[call.Fun].IsType() {
+		if !ok {
 			return true
 		}
-		arg := ast.Unparen(call.Args[0])
+		at := 0
+		if !info.Types[call.Fun].IsType() {
+			// SSA turns make with a constant capacity into an array
+			// allocation. A type parameter can supply a larger value
+			// than that array length (or int64) can represent.
+			id, ok := ast.Unparen(call.Fun).(*ast.Ident)
+			if !ok || info.Uses[id] != types.Universe.Lookup("make") || len(call.Args) < 2 {
+				return true
+			}
+			at = len(call.Args) - 1
+		}
+		arg := ast.Unparen(call.Args[at])
 		// SSA also drops unary plus.
 		for {
 			u, ok := arg.(*ast.UnaryExpr)
@@ -65,8 +76,8 @@ func prepareConversionBody(info *types.Info, body *ast.BlockStmt) {
 		info.Defs[def], info.Uses[use] = v, v
 		info.Types[use] = info.Types[inner]
 		locals = append(locals, &ast.AssignStmt{Lhs: []ast.Expr{def}, Tok: token.DEFINE, Rhs: []ast.Expr{inner}})
-		call.Args[0] = use
-		return false
+		call.Args[at] = use
+		return true
 	})
 	if len(locals) > 0 {
 		body.List = append(locals, body.List...)

@@ -181,6 +181,32 @@ func TestBuilderGrowOverflow(t *testing.T) {
 	})
 }
 
+func makeGenericCapacity[T ~uint64](a *schedtest.Actor) {
+	const huge = uint64(1) << 63
+	panicProgram(a, "runtime runtime error: makeslice: cap out of range", func() {
+		_ = make([]byte, 0, +(T(huge)))
+	})
+	panicProgram(a, "runtime runtime error: makeslice: len out of range", func() {
+		_ = make([]byte, T(huge))
+	})
+	for range 2 {
+		if cap(make([]byte, 0, T(5))) != 5 || len(make([]byte, T(3))) != 3 {
+			a.Fatal("valid size")
+		}
+	}
+}
+
+func TestMakeGenericCapacity(t *testing.T) {
+	setup := func(s *schedtest.Scenario) {
+		s.Go("make", func(a *schedtest.Actor) {
+			type size uint64
+			makeGenericCapacity[size](a)
+		})
+	}
+	schedtest.Both(t, setup)
+	schedtest.ModelConfig{SharedMemory: true}.Check(t, setup, schedtest.Options{Verify: true})
+}
+
 //go:noinline
 func appendWide(n int64) []int { return append([]int{1}, make([]int, n)...) }
 
