@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/loov/schedtest"
 )
@@ -94,6 +95,58 @@ func TestAssertionTextLimit(t *testing.T) {
 			if got := violation(t, x, m, err); !strings.Contains(got, tt.want) {
 				t.Errorf("want %q in %.300q", tt.want, got)
 			}
+		}
+	}
+	for kind := range failKinds {
+		x := failCase{"%.3s %.3s %d", kind}
+		m, err := schedtest.CompileCase(x, func(s *schedtest.Scenario, x failCase) {
+			s.Go("a", func(a *schedtest.Actor) {
+				half := strings.Repeat("x", 40<<20)
+				failWith(t, a, x, half, half, 737373)
+			})
+		})
+		if got := violation(t, x, m, err); !strings.Contains(got, "737373") {
+			t.Error("the message lost the small operand")
+		}
+	}
+}
+
+// TestAssertionErrorCycle checks a joined error that contains itself, whose
+// text the model cannot build.
+func TestAssertionErrorCycle(t *testing.T) {
+	for kind := range failKinds {
+		x := failCase{"%v is %d", kind}
+		m, err := schedtest.CompileCase(x, func(s *schedtest.Scenario, x failCase) {
+			s.Go("a", func(a *schedtest.Actor) {
+				err := errors.Join(errors.New("a"), errors.New("b"))
+				err.(interface{ Unwrap() []error }).Unwrap()[1] = err
+				failWith(t, a, x, err, 737373)
+			})
+		})
+		if got := violation(t, x, m, err); !strings.Contains(got, "737373") {
+			t.Errorf("lost an operand: %q", got)
+		}
+	}
+}
+
+// TestAssertionMessageRunes cuts a long message between two characters.
+func TestAssertionMessageRunes(t *testing.T) {
+	for shift := range 4 {
+		m, err := schedtest.CompileCase(shift, func(s *schedtest.Scenario, shift int) {
+			s.Go("a", func(a *schedtest.Actor) {
+				a.Fatalf("%d"+strings.Repeat("x", shift)+strings.Repeat("\U0001F642", 9<<20), 7)
+			})
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = m.Explore(schedtest.Options{})
+		v, ok := errors.AsType[schedtest.Violation](err)
+		if !ok {
+			t.Fatalf("want a violation, got %.300v", err)
+		}
+		if text := v.Error(); len(text) < 32<<20-4 || !utf8.ValidString(text) {
+			t.Errorf("shift %d: %d bytes, valid UTF-8 %t", shift, len(text), utf8.ValidString(text))
 		}
 	}
 }

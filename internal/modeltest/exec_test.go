@@ -394,12 +394,6 @@ func TestModelLimitKinds(t *testing.T) {
 				a.Step("done")
 			})
 		}, true, "exceeds model allocation limit"},
-		{"Fatal", func(s *schedtest.Scenario) {
-			s.Go("a", func(a *schedtest.Actor) {
-				x := strings.Repeat("x", 1<<25)
-				a.Fatal(x, x, x)
-			})
-		}, true, "fmt operand text exceeds model allocation limit"},
 		{"errors.Join", func(s *schedtest.Scenario) {
 			s.Go("a", func(a *schedtest.Actor) {
 				err := errors.New(strings.Repeat("x", 1<<16))

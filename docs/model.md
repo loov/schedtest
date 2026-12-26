@@ -54,8 +54,8 @@ its type name, such as `(*example.com/pkg.MyError)`, and a configured
 sentinel whose text the model cannot find prints its configured name. A
 named type such as `time.Duration` prints its underlying integer. A
 mistake in the format prints Go's diagnostic, such as `%!d(BADINDEX)`. A
-message with too much padding prints its format. For tests shared with
-the native runner, use the [actor methods](goroutines.md).
+message too large to build prints its format or the type names of the
+large operands. For tests shared with the native runner, use the [actor
 methods](goroutines.md).
 
 ## Table tests

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"golang.org/x/tools/go/ssa"
 )
@@ -202,33 +203,77 @@ func (v *Executor) boxed(i *ssa.MakeInterface) int64 {
 	return x
 }
 
+// maxMessage bounds the message of a failed assertion. The state has to
+// hold it as one string together with the position of the failure. The
+// operands take at most half, which leaves room for the text around them.
+const maxMessage = maxText / 2
+
 // assertionMessage formats a failure from the actor's saved arguments. The
 // model cannot call String or Error methods written in Go, so a named
 // type such as time.Duration prints its underlying value and a custom error
-// prints its type name.
+// prints its type name. The assertion has failed whatever its message says,
+// so a message the model cannot build must not turn into a limitation.
 func (v *Executor) assertionMessage(name string, args []ssa.Value) string {
 	base, n, _, _ := v.slice(args[len(args)-1])
 	values := make([]any, n)
 	var size int64
+	var excess bool
 	for i := range values {
 		x := v.Load(base + int64(i))
-		switch {
-		case x == 0:
-		case v.isErrno(x):
-			values[i] = syscall.Errno(v.values[-stackBase-x][1])
-		case v.builtinError(x):
-			values[i] = v.errorLabel(x)
-		case kindOf(x) == wordBox && !types.Implements(v.dynamicType(x), stringError.(*types.Interface)):
-			values[i] = v.formatArg(v.dynamicType(x), v.values[-stackBase-x][1])
-		default:
+		// Many errors could each build a long text only to drop it, so
+		// print no more of them after the first excess.
+		if !excess || !v.builtinError(x) {
+			var value any
+			total := size
+			if withinLimits(func() {
+				value = v.assertionOperand(x)
+				total = checkOperand(size, value)
+			}) && total <= maxMessage/2 {
+				values[i], size = value, total
+				continue
+			}
+			excess = true
+		}
+		values[i] = "(error)"
+		if !v.builtinError(x) {
 			values[i] = "(" + v.dynamicType(x).String() + ")"
 		}
-		size = checkOperand(size, values[i])
 	}
+	var text string
 	if strings.HasSuffix(name, "f") {
-		return assertionText(v.text[v.eval(args[1])], values)
+		text = assertionText(v.text[v.eval(args[1])], values)
+	} else {
+		text = strings.TrimSuffix(fmt.Sprintln(values...), "\n")
 	}
-	return strings.TrimSuffix(fmt.Sprintln(values...), "\n")
+	return cutText(text, maxMessage)
+}
+
+// cutText returns at most limit bytes of text without splitting a character.
+func cutText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for i := range utf8.UTFMax {
+		if utf8.RuneStart(text[limit-i]) {
+			return text[:limit-i]
+		}
+	}
+	return text[:limit] // not UTF-8
+}
+
+// assertionOperand converts an argument of an assertion for fmt.
+func (v *Executor) assertionOperand(x int64) any {
+	switch {
+	case x == 0:
+		return nil
+	case v.isErrno(x):
+		return syscall.Errno(v.values[-stackBase-x][1])
+	case v.builtinError(x):
+		return v.errorLabel(x)
+	case kindOf(x) == wordBox && !types.Implements(v.dynamicType(x), stringError.(*types.Interface)):
+		return v.formatArg(v.dynamicType(x), v.values[-stackBase-x][1])
+	}
+	return "(" + v.dynamicType(x).String() + ")"
 }
 
 // assertionText formats the message of a failed assertion. checkFormat
