@@ -666,7 +666,10 @@ func (p *source) copiesAt(n ast.Node, stack []ast.Node, st *types.Struct) bool {
 	x, stack = outerParens(x, stack)
 	switch parent := stack[len(stack)-1].(type) {
 	case *ast.RangeStmt:
-		return parent.Value != nil // the loop copies the array and the element
+		// Only the array in a key-only range avoids a copy. Either
+		// destination, even the first one for channels and iterators,
+		// can overwrite a world with the next value.
+		return parent.X != x || parent.Value != nil
 	case *ast.AssignStmt:
 		if !slices.Contains(parent.Rhs, x) {
 			// A loop copies the variables it declares for each iteration.

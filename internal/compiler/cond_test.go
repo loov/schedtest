@@ -168,6 +168,8 @@ func TestRejectCondLockers(t *testing.T) {
 		{one + rebind + "func reset(ws *[2]World){ clear(ws[:]) }", "clears c.L"},
 		{one + "func(w *World) bind(){ *w=(World{c:sync.Cond{L:&w.a}}) }", ""},
 		{one + "func(w *World) bind(){ w.c.L=&w.a; *w=World{c:sync.Cond{}} }", "clears c.L"},
+		{one + rebind + "func reset[C ~chan World](w *World,ch C){ for *w=range ch {} }", "copy of a world"},
+		{one + rebind + "type pair struct{ W World }; func reset(x *pair, ch chan pair){ for *x=range ch {} }", "copy of a world"},
 		{one + rebind + "func reset(x *World){ x.c=sync.Cond{} }", "clears c.L"},
 		{"func(w *World) bind(other *World){ w.c,w=sync.Cond{},other; w.c.L=&w.a }", "clears c.L"},
 		{"func(w *World) bind(){ w.c=sync.Cond{}; w.c.L=&w.a }", ""},
