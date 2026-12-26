@@ -326,6 +326,8 @@ func regressionOptions(t *testing.T, source string) (o Options) {
 			o.PreemptionBound = new(int)
 			lit := value.(*ast.UnaryExpr).X.(*ast.IndexExpr).X.(*ast.CompositeLit)
 			*o.PreemptionBound, err = strconv.Atoi(lit.Elts[0].(*ast.BasicLit).Value)
+		case "Audit":
+			o.Audit = value.(*ast.BinaryExpr).Op == token.EQL
 		case "Stutter":
 			o.Stutter = value.(*ast.BinaryExpr).Op == token.EQL
 		case "WeakFair":

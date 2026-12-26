@@ -441,3 +441,34 @@ func TestSourceLinkOrigin(t *testing.T) {
 		}
 	}
 }
+
+func TestReplayAudit(t *testing.T) {
+	setup := func(s *Scenario) {
+		var f Fragment
+		n := 0
+		s.State = func(st *State) { f.Append(st, func(st *State) { st.Int(n) }) }
+		s.Go("write", func(*Actor) { n++ })
+	}
+	opts := Options{Audit: true}
+	_, err := Explore(t, setup, opts)
+	f, ok := errors.AsType[*Failure](err)
+	if !ok || !has[*panicFailure](err) {
+		t.Fatal(err)
+	}
+	src, err := f.ReplayOptions()
+	if err != nil || src != `schedtest.Options{Schedule:"0",MaxSteps:1000,Audit:0==0}` {
+		t.Errorf("missing native audit: %s, %v", src, err)
+	}
+	var source bytes.Buffer
+	if err := f.WriteRegression(&source, "demo", "TestFound", "newPlan"); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := Explore(t, setup, regressionOptions(t, source.String())); !st.Replayed || !has[*panicFailure](err) {
+		t.Errorf("regression lost the stale fragment: %v", err)
+	}
+	retry := opts.only(onShrink)
+	retry.Schedule = Schedule(f.Reproducer())
+	if _, err := Explore(t, setup, retry); !has[*panicFailure](err) {
+		t.Errorf("shortening lost the stale fragment: %v", err)
+	}
+}

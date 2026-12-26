@@ -272,7 +272,7 @@ func search(t *testing.T, setup func(*Run), opts Options) (Stats, error) {
 		}
 		if err != nil {
 			path := x.choices()
-			f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route}
+			f := &Failure{needsStop: needsStop, Run: x.Runs, Cause: err, Path: path, requested: route, nativeAudit: opts.Audit}
 			if opts.PreemptionBound != nil {
 				f.nativeBound = new(*opts.PreemptionBound)
 			}

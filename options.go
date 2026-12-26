@@ -33,7 +33,7 @@ var optionTable = [...]struct {
 	{"Auto", onValue | withProgress, 0},
 	{"Reduction", onValue, 0},
 	{"Exact", onNative | onShrink, 0},
-	{"Audit", onNative | onValue, 0},
+	{"Audit", onNative | onValue | onShrink, 0},
 	{"Profile", onNative, 0},
 	{"Iterative", onNative | onValue, 0},
 	{"TimeLimit", onNative | onValue, 0},
