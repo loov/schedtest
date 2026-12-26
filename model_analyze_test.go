@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -90,6 +91,54 @@ func TestLibraryVersions(t *testing.T) {
 		}
 		if _, err := loadPackage(meta, []string{filepath.Join(dir, "lib.go")}); err != nil {
 			t.Error(err)
+		}
+	}
+}
+
+type octetParam interface{ ~uint8 }
+
+type paramBox[T any] struct{ N T }
+
+func wrapsAround[T octetParam](s *Scenario) {
+	type local struct{ N T }
+	for _, setup := range []func(*Scenario){
+		func(s *Scenario) { s.Go("", func(*Actor) { var n T; n++; _ = n }) },
+		func(s *Scenario) { s.Go("", func(*Actor) { keepValue(new(paramBox[T])) }) },
+		func(s *Scenario) { s.Go("", func(*Actor) { keepValue(new(local)) }) },
+		func(s *Scenario) { s.Go("", func(*Actor) { _ = make(map[string][]*T) }) },
+		func(s *Scenario) { s.Go("", func(*Actor) { var f func() [2]T; _ = f == nil }) },
+	} {
+		setup(s)
+	}
+}
+
+func keepValue(any) {}
+
+var _ = wrapsAround[uint8] // only the interpreter reads it
+
+// TestAnalyzeTypeParameters checks that analysis refuses instructions whose
+// types still have type parameters, even if a caller hands it the body of
+// a generic function.
+func TestAnalyzeTypeParameters(t *testing.T) {
+	meta, err := gosource.List(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := meta.TestFiles("model_analyze_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := loadPackage(meta, paths)
+	if err != nil {
+		t.Fatal(err)
+	}
+	literals := pkg.Func("wrapsAround").AnonFuncs
+	if len(literals) != 5 {
+		t.Fatalf("%d literals", len(literals))
+	}
+	for _, root := range literals {
+		if _, err := analyze(root, ModelConfig{}); err == nil || !strings.Contains(err.Error(), "type parameters without type arguments") {
+			t.Errorf("%s: %v", root, err)
 		}
 	}
 }

@@ -36,44 +36,11 @@ func (p *program) implicitArgs(obj *types.TypeName) []types.Type {
 // usesLocalType looks inside composite types and type arguments, including
 // the arguments of calls where the parameter does not occur in the signature.
 func usesLocalType(fn *ssa.Function, obj *types.TypeName) bool {
-	var contains func(types.Type) bool
-	contains = func(t types.Type) bool {
-		switch t := types.Unalias(t).(type) {
-		case *types.Named:
-			if t.Origin().Obj() == obj {
-				return true
-			}
-			for a := range t.TypeArgs().Types() {
-				if contains(a) {
-					return true
-				}
-			}
-		case *types.Map:
-			return contains(t.Key()) || contains(t.Elem())
-		case interface{ Elem() types.Type }:
-			return contains(t.Elem())
-		case *types.Struct:
-			for f := range t.Fields() {
-				if contains(f.Type()) {
-					return true
-				}
-			}
-		case *types.Tuple:
-			for v := range t.Variables() {
-				if contains(v.Type()) {
-					return true
-				}
-			}
-		case *types.Signature:
-			return contains(t.Params()) || contains(t.Results())
-		case *types.Interface:
-			for m := range t.Methods() {
-				if contains(m.Type()) {
-					return true
-				}
-			}
-		}
-		return false
+	contains := func(t types.Type) bool {
+		return typeMentions(t, func(t types.Type) bool {
+			named, ok := t.(*types.Named)
+			return ok && named.Origin().Obj() == obj
+		})
 	}
 	var buf [8]*ssa.Value
 	for _, b := range fn.Blocks {
