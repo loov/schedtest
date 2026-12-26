@@ -523,7 +523,7 @@ func guardedPaths(info *types.Info, x ast.Expr, skip int, aliases func(ast.Expr,
 func holdsMutex(st *types.Struct) bool {
 	for f := range st.Fields() {
 		t := f.Type()
-		ptr, pointer := types.Unalias(t).(*types.Pointer)
+		ptr, pointer := t.Underlying().(*types.Pointer)
 		if pointer {
 			t = ptr.Elem()
 		}
