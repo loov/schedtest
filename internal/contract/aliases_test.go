@@ -464,3 +464,19 @@ func TestArrayArgument(t *testing.T) {
 		checkGuard(t, strings.Replace(src, "OP", "clear(s[0])", 1), true)
 	}
 }
+
+func TestPromotedInterface(t *testing.T) {
+	for _, call := range []string{"h.Release()", "h.drop.Release()", "f:=h.Release;f()", "holder.Release(h)", "f:=(*holder).Release;f(&h)", "func(){ h.Release() }()"} {
+		const pre = "type drop interface{ Release() }; type holder struct{drop}; func(x *box)Release(){"
+		end := "}\n" + guardedSlice + "x.a[0]++; h:=holder{x};" + call
+		checkGuard(t, pre+"x.mu.Unlock()"+end, true)
+		checkGuard(t, pre+end, false)
+	}
+	const writer = "type writer interface{ Write([]int) };type w struct{};func (w) Write(a []int){ a[0]++ };type holder struct{writer}\n"
+	checkGuard(t, writer+guardedSlice+"h:=holder{w{}};h.Write(x.a);x.mu.Unlock()", true)
+	checkGuard(t, writer+guardedSlice+"h:=holder{w{}};h.Write(nil);x.mu.Unlock()", false)
+	const recv = "type writer interface{ Write() };type row []int;func (s row) Write(){ s[0]++ };type holder struct{writer}\n"
+	for _, op := range []string{"h.Write()", "holder.Write(h)"} {
+		checkGuard(t, recv+guardedSlice+"h:=holder{row(x.a)};"+op+";x.mu.Unlock()", true)
+	}
+}

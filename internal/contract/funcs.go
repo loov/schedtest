@@ -171,7 +171,7 @@ func (c *Rewriter) bindArgs(target ast.Expr, exprs []ast.Expr) bool {
 		}
 		changed := false
 		c.implementations(sel.Obj().(*types.Func), func(_ *ast.FuncDecl, sig *types.Signature) {
-			if skip != 0 && c.bindParam(sig.Recv(), args[0]) {
+			if skip != 0 && c.bindParam(sig.Recv(), receiverBinding(sel, target, args[0])) {
 				changed = true
 			}
 			if c.bindParams(sig, args[skip:]) {
@@ -407,6 +407,13 @@ func (c *Rewriter) sourceValues(root binding, calls bool, active map[binding]boo
 				visit(x, len(keys))
 			}
 			t := c.info.TypeOf(x)
+			if !calls && function {
+				if sel := c.interfaceMethod(x); sel != nil && len(sel.Index()) > 1 {
+					for _, value := range c.values[embeddedReceiver(sel).Pos()] {
+						walk(value)
+					}
+				}
+			}
 			c.eachField(x, func(pos token.Pos) {
 				for _, e := range c.elements[pos] {
 					element(e.value, e.depth, e.mapKey)
@@ -601,17 +608,13 @@ func (f *funcs) bind(file *ast.File, pending *bindings) {
 				if _, ptr := method.Signature().Recv().Type().Underlying().(*types.Pointer); ptr {
 					f.addressed[f.variable(n.X)] = true
 				}
-				if types.IsInterface(s.Recv()) {
+				receiver := receiverBinding(s, n, single(n.X))
+				if f.interfaceMethod(n) != nil {
 					f.implementations(method, func(_ *ast.FuncDecl, sig *types.Signature) {
-						f.bindParam(sig.Recv(), single(n.X))
+						f.bindParam(sig.Recv(), receiver)
 					})
 				} else {
-					receiver := n.X
-					if len(s.Index()) > 1 {
-						// Only the selector retains the embedded receiver path.
-						receiver = n
-					}
-					f.bindParam(method.Origin().Signature().Recv(), single(receiver))
+					f.bindParam(method.Origin().Signature().Recv(), receiver)
 				}
 			}
 		case *ast.CallExpr:
@@ -1064,10 +1067,35 @@ func (f *funcs) localSends(v *types.Var, send func(ast.Expr)) bool {
 	return false
 }
 
+// embeddedReceiver finds the field holding a promoted method's receiver.
+func embeddedReceiver(s *types.Selection) *types.Var {
+	t := s.Recv()
+	var field *types.Var
+	for _, i := range s.Index()[:len(s.Index())-1] {
+		if ptr, ok := t.Underlying().(*types.Pointer); ok {
+			t = ptr.Elem()
+		}
+		field = t.Underlying().(*types.Struct).Field(i)
+		t = field.Type()
+	}
+	return field
+}
+
+func receiverBinding(s *types.Selection, selector ast.Expr, recv binding) binding {
+	if len(s.Index()) > 1 {
+		// Only the selector retains the embedded receiver path.
+		return single(selector)
+	}
+	return recv
+}
+
 func (c *Rewriter) interfaceMethod(x ast.Expr) *types.Selection {
 	if sel, ok := ast.Unparen(x).(*ast.SelectorExpr); ok {
-		if s := c.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal && types.IsInterface(s.Recv()) {
-			return s
+		// Promotion through an embedded interface still dispatches dynamically.
+		if s := c.info.Selections[sel]; s != nil && s.Kind() != types.FieldVal {
+			if types.IsInterface(s.Obj().(*types.Func).Signature().Recv().Type()) {
+				return s
+			}
 		}
 	}
 	return nil
