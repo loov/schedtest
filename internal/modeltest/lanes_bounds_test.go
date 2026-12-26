@@ -93,6 +93,17 @@ var boundWrites = map[string][]string{
 		"done := make(chan bool); go func() { *mp[0] = 0; close(done) }(); <-done",
 		"var once sync.Once; once.Do(func() { *mp[0] = 0 })",
 		"q := make(chan *int64, 1); q <- mp[0]; *<-q = 0",
+		"atomic.AddInt64(&c.in.n, -1)",
+		"atomic.AddInt64(mp[0], -1)",
+		"atomic.StoreInt64(&c.in.n, 0)",
+		"atomic.StoreInt64(mp[0], 0)",
+		"atomic.SwapInt64(&c.in.n, 0)",
+		"atomic.SwapInt64(mp[0], 0)",
+		"atomic.CompareAndSwapInt64(&c.in.n, 1, 0)",
+		"atomic.CompareAndSwapInt64(mp[0], 1, 0)",
+		"atomic.AndInt64(&c.in.n, 0)",
+		"atomic.AndInt64(mp[0], 0)",
+		"func() { defer atomic.StoreInt64(mp[0], 0) }()",
 	},
 	"element": {
 		"c.list[1] = 0",
@@ -108,6 +119,7 @@ var boundWrites = map[string][]string{
 		"put(&m[0].list, [2]int64{})",
 		"fill(m[0].list[:], 0)",
 		"set(&m[0].list[1])",
+		"atomic.StoreInt64(&m[0].list[1], 0)",
 		"copy(words, zero)",
 		"copy(c.list[1:], zero)",
 		"copy(m[0].list[:], zero)",
@@ -125,6 +137,15 @@ var boundWrites = map[string][]string{
 		"c.e = &lowered{}",
 		"*c.e = lowered{}",
 		"m[0].e.n = 0",
+		"_ = errors.As(&lowered{}, &c.e)",
+		"_ = errors.As(fmt.Errorf(\"%w\", &lowered{}), &m[0].e)",
+		"var target any = &m[0].e; _ = errors.As(&lowered{}, target)",
+		"func(target any) { errors.As(&lowered{}, target) }(&c.e)",
+		"targets := map[int]any{0: &c.e}; errors.As(&lowered{}, targets[0])",
+	},
+	"code": {
+		"_ = errors.As(code(0), &c.k)",
+		"_ = errors.As(code(0), &m[0].k)",
 	},
 }
 
@@ -137,6 +158,7 @@ var boundLoads = map[string][][2]string{
 	"field":   {{"int64", "c.in.n"}, {"int64", "*np"}, {"int64", "cp.in.n"}, {"int64", "(*limits2)(cp).in.n"}, {"num64", "*(*num64)(np)"}, {"int64", "(*inner2)(&c.in).n"}},
 	"element": {{"int64", "c.list[1]"}, {"int64", "*lp"}, {"int64", "words[1]"}, {"int64", "ap[1]"}, {"int64", "cp.list[1]"}},
 	"error":   {{"int64", "c.e.n"}, {"int64", "cp.e.n"}, {"int64", boundCopy}},
+	"code":    {{"code", "c.k"}, {"code", "cp.k"}},
 }
 
 // boundFair lists code that leaves every bound alone.
@@ -145,12 +167,19 @@ var boundFair = []string{
 	"m[0].pad = 0",
 	"m[0].in.pad = 0",
 	"m[0].list[0] = 0",
+	"atomic.AddInt64(&c.pad, 1)",
+	"atomic.LoadInt64(mp[0])",
 	"x := rings{}; x.words = append(x.words, 1)",
 	"_ = append(words, 0)",
 	"_ = append(words[:1:1], 0)",
 	"_ = slices.Clone(m[0].list[:])",
 	"copy(zero, words)",
 	"clear(map[int]int{1: 1})",
+	"_ = fmt.Sprint(c.in.n, mp[0] == nil)",
+	"_ = errors.Is(&lowered{}, c.e)",
+	"var e *lowered; _ = errors.As(&lowered{}, &e)",
+	"var p atomic.Pointer[limits]; p.Store(m[0])",
+	"ctx := context.WithValue(context.Background(), 1, m[0]); _ = ctx",
 }
 
 // TestLaneBoundWrites lowers a bound in every way and reads it in every way. A

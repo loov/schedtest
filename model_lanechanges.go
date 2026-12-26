@@ -221,6 +221,47 @@ func (b *laneBody) fills(ins ssa.Instruction, x ssa.Value, spare bool) {
 	}
 }
 
+// writes reports whether the operation can store in what its argument i leads to.
+func (op *intrinsic) writes(i int) bool {
+	switch {
+	case op.has(writesNone | computes | computesPlain):
+		return false
+	case op.has(writesFirst):
+		return i == 0
+	case op.has(writesSecond):
+		return i == 1
+	}
+	return true
+}
+
+// writesArguments records what a modeled call can store through its arguments.
+// An operation without a flag counts as one that writes to everything that
+// they point to.
+func (b *laneBody) writesArguments(ins ssa.Instruction, op *intrinsic, args []ssa.Value) {
+	if b.quiet {
+		return
+	}
+	for i, x := range args {
+		if !op.writes(i) {
+			continue
+		}
+		if box, ok := x.(*ssa.MakeInterface); ok {
+			x = box.X
+		}
+		f := b.value(x)
+		switch t := x.Type().Underlying().(type) {
+		case *types.Pointer:
+			b.writes(ins, f, width(t.Elem()), b.target(x))
+		case *types.Slice:
+			b.fills(ins, x, false)
+		default:
+			if f.object == nil && !f.null {
+				b.pointees(x.Type(), func(to laneTarget) { b.writesTo(ins, to) })
+			}
+		}
+	}
+}
+
 // pointees calls visit for the targets of all pointers and slices in a value of
 // type t.
 func (c *laneScan) pointees(t types.Type, visit func(laneTarget)) {

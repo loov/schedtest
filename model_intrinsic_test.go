@@ -316,6 +316,47 @@ func TestIntrinsicReadOnly(t *testing.T) {
 	}
 }
 
+// TestIntrinsicWrites checks that each intrinsic counts for the lane scan as one
+// that stores in everything that its arguments lead to, or has a reason not to.
+func TestIntrinsicWrites(t *testing.T) {
+	const (
+		fresh    = "stores only in what it allocates"
+		reads    = "only reads"
+		contexts = "stores only in words of the model behind a context"
+		history  = "stores only in the history"
+	)
+	none := map[string]string{
+		"context.cancel": contexts, "context.stop": contexts, "context.AfterFunc": contexts,
+		"context.WithCancel": contexts, "context.WithCancelCause": contexts,
+		"context.WithTimeout": contexts, "context.WithTimeoutCause": contexts,
+		"context.WithDeadline": contexts, "context.WithDeadlineCause": contexts,
+		"context.WithValue": fresh, "context.WithoutCancel": fresh, "context.Cause": reads,
+		"contract.check": reads, "contract.begin": reads, "contract.Held": reads, "contract.RHeld": reads,
+		"contract.MutexLocked": reads, "contract.RWMutexLocked": reads, "contract.Readers": reads,
+		"contract.Count": reads, "contract.Done": reads, "contract.Waiters": reads,
+		"sync.NewCond": fresh, "slices.Grow": fresh, "trace.End": reads, "libmodel.newTask": fresh,
+		"errors.New": fresh, "errors.Join": fresh, "errors.Unwrap": reads, "errors.Is": reads, "fmt.Errorf": fresh, "syscall.Errno.Is": reads,
+		"libmodel.customOperand": reads, "libmodel.errorChildren": fresh, "libmodel.sameError": reads, "libmodel.hash": reads, "libmodel.errorf": fresh,
+		"schedtest.Scenario.Waiters": reads, "schedtest.Scenario.Can": "runs on a copy of the state",
+		"schedtest.History.Begin": history, "schedtest.History.End": history,
+		"schedtest.Actor.ChooseNamed": reads,
+	}
+	first := map[string]string{"sync.Pool.Put": "keeps the other argument as it is"}
+	second := map[string]string{"errors.As": "the target", "libmodel.asBuiltin": "the target", "libmodel.assignError": "the target"}
+	for name, op := range intrinsics {
+		want := [2]bool{none[name] == "" && second[name] == "", none[name] == "" && first[name] == ""}
+		switch {
+		case op.has(computes | computesPlain):
+			want = [2]bool{}
+		case strings.HasPrefix(name, "atomic."):
+			want = [2]bool{!strings.HasPrefix(name, "atomic.Load"), false}
+		}
+		if got := [2]bool{op.writes(0), op.writes(1)}; got != want {
+			t.Errorf("%s stores through its first two arguments: %v, want %v", name, got, want)
+		}
+	}
+}
+
 // TestIntrinsicModes checks that each intrinsic does in each mode what its
 // entry says. TestIntrinsicGaps covers what lets other actors run.
 func TestIntrinsicModes(t *testing.T) {

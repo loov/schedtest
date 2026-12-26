@@ -1798,6 +1798,7 @@ func (b *laneBody) modeled(ins ssa.Instruction, op *intrinsic, args []ssa.Value)
 		b.reject(ins, args...)
 		return b.clean
 	}
+	b.writesArguments(ins, op, args)
 	for i, x := range args {
 		b.readsBehind(ins, x)
 		// A lock or an atomic keeps to its own words.
