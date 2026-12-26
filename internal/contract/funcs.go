@@ -1474,19 +1474,25 @@ func (f *funcs) passesFunc(targets []opaqueCall, i int) bool {
 		if o.lib == nil {
 			return true
 		}
-		params := o.fn.Signature().Params()
-		if params.Len() == 0 {
-			continue
-		}
-		t := params.At(min(i, params.Len()-1)).Type()
-		if s, ok := t.Underlying().(*types.Slice); ok && o.fn.Signature().Variadic() {
-			t = s.Elem()
-		}
-		if _, ok := t.Underlying().(*types.Signature); ok {
+		if funcParam(o.fn, i) {
 			return true
 		}
 	}
 	return len(targets) == 0
+}
+
+// funcParam reports whether argument i of fn is a function by its type.
+func funcParam(fn *types.Func, i int) bool {
+	params := fn.Signature().Params()
+	if params.Len() == 0 {
+		return false
+	}
+	t := params.At(min(i, params.Len()-1)).Type()
+	if s, ok := t.Underlying().(*types.Slice); ok && fn.Signature().Variadic() {
+		t = s.Elem()
+	}
+	_, ok := t.Underlying().(*types.Signature)
+	return ok
 }
 
 // rangeCalls reports whether range can invoke its operand. One embedded
@@ -1620,9 +1626,9 @@ func (f *funcs) followValue(value binding, path []int, yield func(sel *ast.Selec
 			defer func() { f.pending[x] = prev }()
 			f.follow(x.Fun, append(slices.Clip(path), value.index), yield)
 			fn := typeutil.StaticCallee(f.info, x)
-			lib := fn != nil && fn.Pkg() != f.pkg && f.knownResult(fn)
+			known := fn != nil && fn.Pkg() != f.pkg && f.knownResult(fn)
 			for i, part := range f.assigned(x.Args) {
-				if lib && !f.passesFunc([]opaqueCall{{fn: fn, lib: libraryOf(fn.Pkg())}}, i) {
+				if known && !funcParam(fn, i) {
 					continue // such as the parent of context.WithCancel
 				}
 				f.followValue(part, path, yield)

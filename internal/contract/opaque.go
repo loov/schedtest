@@ -32,7 +32,8 @@ func (c *Rewriter) opaqueCalls(call *ast.CallExpr) []opaqueCall {
 	case *types.Builtin:
 		return nil // unsafe.Slice and similar
 	case *types.Func:
-		return c.opaqueCallbacks(collection(fn), args, c.opaqueTarget(call.Fun, args, nil))
+		out := c.opaqueCallbacks(collection(fn), args, c.opaqueTarget(call.Fun, args, nil))
+		return c.passedCalls(fn, args, out)
 	}
 	var out []opaqueCall
 	known := false
@@ -40,6 +41,7 @@ func (c *Rewriter) opaqueCalls(call *ast.CallExpr) []opaqueCall {
 		known = true
 		out = c.opaqueTarget(target, args, out)
 		out = c.opaqueCallbacks(c.collectionTarget(target), args, out)
+		out = c.passedCalls(typeutil.StaticCallee(c.info, &ast.CallExpr{Fun: target}), args, out)
 	})
 	if !known {
 		out = append(out, opaqueCall{target: call.Fun, args: args})
@@ -74,6 +76,21 @@ func (c *Rewriter) opaqueCallbacks(op collectionOp, args []binding, out []opaque
 	})
 	if !known {
 		out = append(out, opaqueCall{target: fn.x, args: values})
+	}
+	return out
+}
+
+// passedCalls adds the calls of a function without a body here that another
+// known library makes, as in once.Do(r.Close). The function gets nothing
+// that the program passes along.
+func (c *Rewriter) passedCalls(fn *types.Func, args []binding, out []opaqueCall) []opaqueCall {
+	if fn == nil || fn.Pkg() == c.pkg || libraryOf(fn.Pkg()) == nil || collection(fn) != otherOp || spawns(fn) {
+		return out
+	}
+	for i, arg := range args {
+		if funcParam(fn, i) {
+			c.sourceValues(arg, true, func(target ast.Expr, _ int) { out = c.opaqueTarget(target, nil, out) })
+		}
 	}
 	return out
 }
