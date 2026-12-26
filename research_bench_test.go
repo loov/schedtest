@@ -121,6 +121,9 @@ func TestStudyBenchmarks(t *testing.T) {
 		if target.fixed {
 			modes = append(modes, "fixed")
 		}
+		if target.name == "PageHits" {
+			modes = append(modes, "dispatch")
+		}
 		if diag != nil {
 			modes = []string{"region"}
 		}
@@ -136,7 +139,7 @@ func TestStudyBenchmarks(t *testing.T) {
 				}
 			case "plan":
 				init = "m:=" + target.plan + "().Machine"
-			case "fixed":
+			case "fixed", "dispatch":
 				start := time.Now()
 				src, err := ssac.Fixed(pkg.Func(target.name))
 				if err != nil {
@@ -147,15 +150,31 @@ func TestStudyBenchmarks(t *testing.T) {
 				studyWrite(t, tmp, src)
 				edits[path("fixed_ssa_test.go")] = tmp
 				init = "m:=machineSSA()"
+				if mode == "dispatch" {
+					x := blocks[dir]
+					edits[x.path] = x.src
+					dest, err := filepath.Abs("study_storage.go")
+					if err != nil {
+						t.Fatal(err)
+					}
+					tmp := filepath.Join(t.TempDir(), "storage.go")
+					studyWrite(t, tmp, []byte(studyPageStorage))
+					edits[dest] = tmp
+					init = "m:=dispatchSSA()"
+				}
 			}
 			compact := target.name == "Latency" && (mode == "fixed" || mode == "plan")
-			var before, after string
+			var before, after, extra string
+			if mode == "dispatch" {
+				before = "checkDispatch(b)"
+				extra = studyPageAdapter
+			}
 			if diag != nil {
 				maps.Copy(edits, diag)
 				before = "st.StudyCounts=st.StudyReport{}"
 				after = `b.Logf("counts %+v",st.StudyCounts)`
 			}
-			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after)
+			src := fmt.Sprintf(studyBenchSource, pkg.Pkg.Name(), target.name, init, compact, before, after) + extra
 			label := target.name + "." + mode
 			start := time.Now()
 			bin := studyBuild(t, dir, []byte(src), edits)
