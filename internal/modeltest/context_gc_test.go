@@ -157,3 +157,103 @@ func TestReadOnlyStopCallback(t *testing.T) {
 		}
 	}
 }
+
+// Return both handles so callers can keep either one or neither.
+func cancelPair(parent context.Context) (context.Context, context.CancelFunc) {
+	return context.WithCancel(parent)
+}
+
+func timeoutPair() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), time.Second)
+}
+
+func TestCollectUnusedContexts(t *testing.T) {
+	m, err := (schedtest.ModelConfig{MaxHeapWords: 1024}).Compile(func(s *schedtest.Scenario) {
+		s.Go("discard", func(a *schedtest.Actor) {
+			for range 100 {
+				cancelPair(context.Background())
+				parent, _ := cancelPair(context.TODO())
+				child, _ := cancelPair(context.WithValue(parent, "key", 1))
+				context.AfterFunc(child, func() { panic("not canceled") })
+				cancelPair(context.WithoutCancel(child))
+				a.Step("drop")
+			}
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Explore(schedtest.Options{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCollectUnusedContextState(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		s.Go("drop", func(a *schedtest.Actor) {
+			if a.Choose("create", 2) != 0 {
+				cancelPair(context.Background())
+			}
+			a.Step("done")
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := m.Resume(m.Initial, schedtest.Choice{})
+	x := m.Resume(start, schedtest.Choice{})
+	y := m.Resume(start, schedtest.Choice{Variant: 1})
+	if x != y {
+		t.Fatalf("unused context distinguished states %v and %v", x, y)
+	}
+}
+
+func TestCollectLiveContexts(t *testing.T) {
+	schedtest.ModelConfig{Mode: schedtest.ModelCompare}.Check(t, func(s *schedtest.Scenario) {
+		s.Go("keep", func(a *schedtest.Actor) {
+			cancelPair(context.Background())
+			parent, cancel := context.WithCancel(context.Background())
+			cancelPair(context.TODO())
+			child, _ := cancelPair(context.WithValue(parent, "key", 1))
+			done := child.Done()
+			fired := make(chan struct{})
+			context.AfterFunc(child, func() { close(fired) })
+			detached, _ := cancelPair(context.WithoutCancel(parent))
+			stop := context.AfterFunc(detached, func() { panic("detached") })
+			timer, _ := timeoutPair()
+			expired := timer.Done()
+			a.Step("collect")
+			cancel()
+			<-done
+			<-fired
+			if !stop() {
+				a.Fatal("lost stop handle")
+			}
+			<-expired
+		})
+	}, schedtest.Options{})
+}
+
+func TestCollectContextLanes(t *testing.T) {
+	m, err := schedtest.Compile(func(s *schedtest.Scenario) {
+		slots := make([]int, 2)
+		for id := range worker(2) {
+			parent, cancel := context.WithCancel(context.Background())
+			s.Go("worker", func(a *schedtest.Actor) {
+				cancelPair(context.Background())
+				child, _ := cancelPair(parent)
+				done := child.Done()
+				cancelPair(context.TODO())
+				a.Step("drop")
+				cancel()
+				<-done
+				slots[id]++
+			})
+		}
+		schedtest.Lanes(s, 0, slots)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Search(t, schedtest.Options{Symmetry: true, Verify: true})
+}

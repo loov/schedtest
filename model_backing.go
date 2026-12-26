@@ -113,7 +113,7 @@ func (b *backing) cells(n int64, visit func(int64, types.Type)) {
 		// package context reject a boxed scenario context as parent.
 		visit(ctxParent, opaque)
 		visit(ctxDone, opaque)
-		visit(ctxNext, opaque)
+		// ctxNext only records creation order. See collector.traceContexts.
 		visit(ctxKey, anyType)
 		visit(ctxValue, anyType)
 		visit(ctxCause, anyType)

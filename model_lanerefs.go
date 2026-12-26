@@ -401,10 +401,7 @@ func (s *image) sharedPins(id int64) laneSet {
 	for _, obj := range s.objects {
 		if b, ok := obj.elem.(*backing); ok {
 			b.cells(obj.size, func(j int64, t types.Type) {
-				// The list of all contexts is not part of the program.
-				if b.kind != contextStorage || j != ctxNext {
-					g.word(g.wordKind(t), t, s.load(obj.base+j))
-				}
+				g.word(g.wordKind(t), t, s.load(obj.base+j))
 			})
 		} else if layout := g.traceLayout(obj.elem); len(layout.cells) > 0 {
 			for at := obj.base; at < obj.base+obj.size; at += layout.stride {

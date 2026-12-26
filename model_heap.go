@@ -76,6 +76,7 @@ type collector struct {
 	*traceBuffers
 	cursor    int
 	recording bool
+	children  map[int64][]int64 // cancellation source to its registered children
 	visit     visitor
 	found     func(closure int64) // if set, gets every closure
 	// captured, if set, replaces the value of a captured variable.
@@ -438,6 +439,11 @@ func (g *collector) scan() {
 		g.cursor++
 		obj := g.objects[i]
 		if b, ok := obj.elem.(*backing); ok {
+			if b.kind == contextStorage {
+				for _, child := range g.children[obj.base] {
+					g.address(child)
+				}
+			}
 			b.cells(obj.size, func(j int64, t types.Type) {
 				k := g.forwarded[i] - g.fixedEnd + j
 				g.data[k] = g.word(g.wordKind(t), t, g.data[k])
@@ -507,11 +513,74 @@ func (g *collector) continuation(t *thread) {
 	}
 }
 
+// traceContexts roots unfinished cancellation walks and deadlines, which
+// can advance the clock even after all handles have been dropped. A live
+// cancellation source also keeps its children, including children with
+// only Done listeners. The creation-order list itself owns no references.
+func (g *collector) traceContexts() {
+	if g.contextRoot == 0 {
+		return
+	}
+	for a := g.load(g.contextRoot); a != 0; a = g.load(a + ctxNext) {
+		if a < g.fixedEnd {
+			continue
+		}
+		if g.load(a+ctxDeadlineKind) == ownDeadline || g.load(a+ctxErr) != 0 {
+			g.address(a)
+			continue
+		}
+		parent := g.cancelSource(g.load(a + ctxParent))
+		if parent <= 0 {
+			continue
+		}
+		if parent < g.fixedEnd {
+			g.address(a)
+			continue
+		}
+		if g.children == nil {
+			g.children = make(map[int64][]int64)
+		}
+		g.children[parent] = append(g.children[parent], a)
+	}
+}
+
+// linkContexts rebuilds the scheduler's list in creation order after
+// tracing all roots, including actors and callbacks. The setup words stay
+// in the heap and the moving words are still in the copy buffer.
+func (g *collector) linkContexts() {
+	if g.contextRoot == 0 {
+		return
+	}
+	link := g.contextRoot
+	set := func(next int64) {
+		if link < g.fixedEnd {
+			if g.load(link) != next {
+				g.store(link, next)
+			}
+		} else {
+			g.data[link-g.fixedEnd] = next
+		}
+	}
+	var tail int64
+	for a := g.load(g.contextRoot); a != 0; a = g.load(a + ctxNext) {
+		if moved := g.reached(a); moved != 0 {
+			set(moved)
+			tail = moved
+			link = moved + ctxNext
+		}
+	}
+	set(0)
+	if g.load(g.contextTail) != tail {
+		g.store(g.contextTail, tail)
+	}
+}
+
 // traceTimers keeps deadlines that advance the clock even if no actor
 // holds the handle. Tickers and inactive timers only matter if an actor
 // can reset the handle or observe the channel. A callback can capture
 // its own timer, so trace stopped callbacks only after reaching their
-// handles from elsewhere.
+// handles from elsewhere. A context callback can also run when its
+// cancellation source remains reachable.
 //
 // It also puts the timers in an order that does not depend on which actor
 // started one first, since starting a channel timer is not a write that
@@ -537,7 +606,7 @@ func (g *collector) traceTimers() {
 			continue
 		}
 		kept = append(kept, tm)
-		if i := len(kept) - 1; tm.due != 0 || tm.ctx > 0 && g.load(tm.ctx+ctxDone) != 0 {
+		if i := len(kept) - 1; tm.due != 0 {
 			g.traceTimer(i)
 		} else {
 			pending = append(pending, i)
@@ -548,7 +617,7 @@ func (g *collector) traceTimers() {
 	for len(pending) > 0 {
 		rest := pending[:0]
 		for _, i := range pending {
-			if g.reached(kept[i].handle) != 0 {
+			if g.reached(kept[i].handle) != 0 || g.reached(kept[i].ctx) != 0 {
 				g.traceTimer(i)
 			} else {
 				rest = append(rest, i)
@@ -604,9 +673,15 @@ func (g *collector) traceTimer(i int) {
 	tm.ctx = g.address(tm.ctx)
 }
 
-// reached returns the new address of a timer handle or channel, which both
-// point at the start of an allocation, or zero if nothing refers to it yet.
+// reached returns the new address of an allocation, or zero if nothing
+// refers to it yet. Setup allocations stay live at their original address.
 func (g *collector) reached(addr int64) int64 {
+	if addr <= 0 {
+		return 0
+	}
+	if addr < g.fixedEnd {
+		return addr
+	}
 	i := objectIndex(g.objects, addr)
 	if i < 0 || g.objects[i].base != addr {
 		return 0
@@ -706,9 +781,6 @@ func (s *image) setupRoots() []rootCell {
 		return s.roots
 	}
 	roots := []rootCell{}
-	if s.contextRoot != 0 {
-		roots = append(roots, rootCell{s.contextRoot, traceAddress, opaque}, rootCell{s.contextTail, traceAddress, opaque})
-	}
 	for _, obj := range s.fixed {
 		roots = s.appendRoots(roots, obj.base, obj.elem, obj.size/width(obj.elem))
 	}
@@ -767,6 +839,7 @@ func (s *image) collect() int64 {
 	g.preserved = g.preserved[:0]
 	// scan holds slices into data while address appends reachable objects.
 	g.data = slices.Grow(g.data[:0], int(s.size-s.fixedEnd))
+	g.traceContexts()
 	for _, root := range s.roots {
 		old := s.load(root.addr)
 		if old == 0 {
@@ -821,6 +894,7 @@ func (s *image) collect() int64 {
 		}
 	}
 	g.traceTimers()
+	g.linkContexts()
 	// Objects allocated in this step have no addresses that a
 	// sibling step could have recorded. A dropped object counts as moved.
 	for i := range s.objects {
