@@ -959,3 +959,39 @@ func TestActor(t *testing.T){
 		t.Fatal(err, out)
 	}
 }
+
+// A blocked native call keeps its encoded arguments but loses its gate PC.
+// Two continuations can share the same logical source location.
+func TestNativeBlockedContinuations(t *testing.T) {
+	for _, line := range []string{"", "//line same.go:1"} {
+		t.Run(line, func(t *testing.T) {
+			overlayModule(t, map[string]string{
+				"box.go": `package box
+type Box struct{ ch chan int; waiting bool }
+func (b *Box) Wait() bool { b.waiting=true; _,ok:=<-b.ch; return ok }
+`,
+				"box_test.go": `package box
+import ("testing"; st "github.com/loov/schedtest")
+//schedtest:native
+func TestWait(t *testing.T){
+ st.Search(t,func(r *st.Run){
+  b:=&Box{ch:make(chan int)}
+  r.Stop=func(){close(b.ch)}
+  r.State=func(s *st.State){s.Bool(b.waiting)}
+  r.Go(func(a *st.Actor){
+` + line + `
+   if a.Choose("branch",2)==0 { b.Wait(); return }; if b.Wait(){panic("second branch")}
+  })
+  r.Go(func(a *st.Actor){
+   if a.Await("wake",func()int{if b.waiting{return 1}; return 0})>=0 { b.ch<-1 }
+  })
+ },st.Options{Exact:true})
+}
+`,
+			})
+			if out, err := testOverlay(t); err == nil || !strings.Contains(out, "panic: second branch") {
+				t.Fatalf("want a panic after the second wait, got %v\n%s", err, out)
+			}
+		})
+	}
+}

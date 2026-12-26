@@ -261,8 +261,9 @@ func (s *source) nativeCall(out *bytes.Buffer, lit *ast.FuncLit, actor *types.Va
 		}
 		fmt.Fprintf(&encode, "%sState.%s(%s(%s));", prefix, method, cast, name)
 	}
-	pos := s.fs.Position(recv.Pos())
-	fmt.Fprintf(&encode, "%sState.String(%q);", prefix, fmt.Sprintf("%s:%d:%d", filepath.Base(pos.Filename), pos.Line, pos.Column))
+	// A //line directive can give distinct calls the same location.
+	pos := s.fs.PositionFor(recv.Pos(), false)
+	fmt.Fprintf(&encode, "%sState.String(%q);", prefix, fmt.Sprintf("%s:%d", filepath.Base(pos.Filename), pos.Offset))
 	fmt.Fprintf(out, "func(%sRecv %s", prefix, spell(ptr))
 	for i := range sig.Params().Len() {
 		v := sig.Params().At(i)
