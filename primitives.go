@@ -91,7 +91,8 @@ func (l *RWLockState) TryRLock() bool {
 type CounterState int32
 
 // Add adds delta to the number of outstanding tasks and panics if the count
-// goes negative.
+// goes negative. Like sync.WaitGroup it keeps the low 32 bits of the sum, so
+// a count above the maximum of an int32 is negative.
 func (n *CounterState) Add(delta int) {
 	*n += CounterState(delta)
 	if *n < 0 {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/loov/schedtest"
@@ -324,6 +325,32 @@ func TestCounterStateOverflow(t *testing.T) {
 		}
 	}()
 	count.Add(1)
+}
+
+// TestCounterStateWaitGroup compares the counter with sync.WaitGroup for
+// deltas around and beyond the range of an int32, which Go truncates.
+func TestCounterStateWaitGroup(t *testing.T) {
+	deltas := []int64{0, 1, -1, 2, 1<<31 - 1, 1 << 31, 1<<31 + 1, -1 << 31, 1<<32 - 1, 1 << 32, 1<<32 + 1, -1 << 32, 1 - 1<<32}
+	panics := func(add func(int), deltas ...int64) (at int) {
+		defer func() { _ = recover() }()
+		for _, d := range deltas {
+			if int64(int(d)) != d {
+				return -1 // a 32-bit platform cannot pass it
+			}
+			add(int(d))
+			at++
+		}
+		return at
+	}
+	for _, a := range deltas {
+		for _, b := range deltas {
+			var want sync.WaitGroup
+			var got schedtest.CounterState
+			if n, m := panics(want.Add, a, b, -1), panics(got.Add, a, b, -1); n != m {
+				t.Errorf("Add(%d), Add(%d), Add(-1): sync.WaitGroup returned %d times, CounterState %d", a, b, n, m)
+			}
+		}
+	}
 }
 
 func TestCancelledWaitPreservesHolder(t *testing.T) {
