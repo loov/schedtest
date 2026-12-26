@@ -100,7 +100,8 @@ func (w *printing) address(v printedValue) bool {
 				w.address(printedValue{t, v.top, v.hidden})
 		})
 	}
-	if !v.hidden && w.prints(v.typ) {
+	// fmt handles %p before calling Format, even for a Formatter.
+	if !v.hidden && !(v.top && w.addresses) && w.prints(v.typ) {
 		return false
 	}
 	in := func(t types.Type) bool { return w.address(printedValue{typ: t, hidden: v.hidden}) }
@@ -128,7 +129,13 @@ func (w *printing) address(v printedValue) bool {
 	case *types.Array:
 		return in(u.Elem())
 	case *types.Map:
-		return v.top && w.addresses || in(u.Key()) || in(u.Elem())
+		if v.top && w.addresses || in(u.Key()) || in(u.Elem()) {
+			return true
+		}
+		if !safeMapOperand(u.Key(), true) {
+			w.refuse(w.call, "fmt may print map keys in random order")
+		}
+		return false
 	case *types.Struct:
 		for f := range u.Fields() {
 			// The exported fields of an embedded struct are not hidden
