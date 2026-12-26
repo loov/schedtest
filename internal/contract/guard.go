@@ -137,9 +137,9 @@ func (c *Rewriter) guardedRead(x ast.Expr, t *typed, views fieldViews) ast.Expr 
 		}
 		// Taking a value method on a pointer or indexed element
 		// implicitly copies the receiver, even before a method call.
-		if s.Kind() != types.FieldVal && len(s.Index()) == 1 {
-			_, pointer := s.Recv().Underlying().(*types.Pointer)
-			if (pointer || indirect(ast.Unparen(sel.X))) && c.guarded.aggregate(s.Obj().(*types.Func).Signature().Recv().Type(), views) {
+		// Indirect includes pointers reached through embedded fields.
+		if s.Kind() != types.FieldVal && (s.Indirect() || indirect(ast.Unparen(sel.X))) {
+			if c.guarded.aggregate(s.Obj().(*types.Func).Signature().Recv().Type(), views) {
 				read = sel
 				return false
 			}
