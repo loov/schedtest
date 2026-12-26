@@ -79,6 +79,10 @@ func (*sentinelVoid) Error() string { return "void" }
 func (sentinelCode) Error() string  { return "code" }
 func (sentinelList) Error() string  { return "list" }
 
+func listSentinel() error { return sentinelList{1} }
+
+var errSentinelUnknownList = listSentinel()
+
 func pickSentinel() error { return errSentinelBusy }
 
 var sentinelPointer = &sentinelBusy{3}
@@ -116,7 +120,7 @@ var sentinelConfig = schedtest.ModelConfig{Sentinels: []string{
 	"modeltest.errAliasEOF", "modeltest.errAliasCanceled", "modeltest.errAliasMoved", "modeltest.errSentinelOther",
 	"modeltest.errSentinelPicked", "modeltest.errSentinelShared", "modeltest.errSentinelAgain", "modeltest.errSentinelEmpty",
 	"modeltest.errSentinelVoid", "modeltest.errSentinelCode", "modeltest.errSentinelSame", "modeltest.errSentinelFar",
-	"modeltest.errSentinelList", "github.com/loov/schedtest/internal/modeltest/testdata/relay.ErrInner",
+	"modeltest.errSentinelUnknownList", "modeltest.errSentinelList", "github.com/loov/schedtest/internal/modeltest/testdata/relay.ErrInner",
 	"github.com/loov/schedtest/internal/modeltest/testdata/relay/inner.Err",
 }}
 
@@ -308,6 +312,16 @@ func sentinelNames() []sentinelCase {
 		{"zero size and fresh", true, func() bool { return errSentinelEmpty == error(&sentinelVoid{}) }},
 		{"constant and value", true, func() bool { return errSentinelCode == error(sentinelCode(3)) }},
 		{"call and value", true, func() bool { return errSentinelCall != error(sentinelCode(3)) }},
+		{"is unknown list", true, func() bool { return !errors.Is(errSentinelUnknownList, errSentinelUnknownList) }},
+		{"is unknown list in join", true, func() bool {
+			return !errors.Is(errors.Join(errSentinelUnknownList), errSentinelUnknownList)
+		}},
+		{"is unknown list in wrapper", true, func() bool {
+			return !errors.Is(&sentinelWrap{errSentinelUnknownList}, errSentinelUnknownList)
+		}},
+		{"is list", false, func() bool {
+			return !errors.Is(errSentinelList, errSentinelList) && !errors.Is(&sentinelWrap{errSentinelList}, errSentinelList)
+		}},
 		{"uncomparable", true, func() bool { return errSentinelList == errSentinelList }},
 	}
 }

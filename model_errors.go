@@ -502,11 +502,7 @@ func (v *Executor) walkErrors(root int64, match func(int64) bool) (found, custom
 // target of a comparable type, or when it is a syscall.Errno whose Is
 // method accepts the target.
 func (v *Executor) sameError(err, target int64) bool {
-	comparable := true // assume so for a sentinel of an unknown type
-	if g, value := v.opaque(target); g == nil || value.typ != nil {
-		comparable = types.Comparable(v.valueType(target))
-	}
-	if comparable && v.equalWords(err, target) {
+	if types.Comparable(v.valueType(target)) && v.equalWords(err, target) {
 		return true
 	}
 	return v.isErrno(err) && !v.customError(err) && v.errnoIs(v.values[-stackBase-err][1], target)
