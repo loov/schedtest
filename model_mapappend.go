@@ -6,6 +6,7 @@ import (
 	"go/token"
 	"go/types"
 
+	"github.com/loov/schedtest/internal/gosource"
 	"golang.org/x/tools/go/ssa"
 )
 
@@ -24,10 +25,13 @@ func prepareMapAppends(info *types.Info, files []*ast.File) {
 			if !ok || !info.Types[left].HasOk() { // also recognizes M ~map[K]V
 				continue
 			}
-			m, ok := info.TypeOf(left.X).Underlying().(*types.Map)
-			if ok && types.IsInterface(m.Key()) && !types.Identical(m.Key(), info.TypeOf(left.Index)) {
-				// An implicit interface conversion makes the indexes
-				// distinct in the compiler.
+			// Even for M ~map[any]V, an implicit interface conversion
+			// makes the indexes distinct in the compiler. The lookup
+			// must check the key before append evaluates its arguments.
+			if gosource.SomeTerm(info.TypeOf(left.X), func(t types.Type) bool {
+				m, ok := t.(*types.Map)
+				return ok && types.IsInterface(m.Key()) && !types.Identical(m.Key(), info.TypeOf(left.Index))
+			}) {
 				continue
 			}
 			call, ok := ast.Unparen(as.Rhs[0]).(*ast.CallExpr)

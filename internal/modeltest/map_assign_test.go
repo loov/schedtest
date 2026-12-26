@@ -223,3 +223,39 @@ func TestMapAppendMake(t *testing.T) {
 		})
 	})
 }
+
+type appendTable interface{ ~map[any][]int }
+type namedAppendTable map[any][]int
+
+func appendImplicit[M appendTable](m M, k []int) {
+	m[k] = append(m[k], 1)
+}
+
+func appendBoxed[M ~map[any][]int](m M, k any) {
+	m[k] = append(m[k], 1)
+}
+
+func TestMapAppendGenericInterfaceKey(t *testing.T) {
+	schedtest.Both(t, func(s *schedtest.Scenario) {
+		s.Go("append", func(a *schedtest.Actor) {
+			type alias = []int
+			var key alias
+			const lookup = "runtime hash of unhashable type: []int"
+			for _, m := range []namedAppendTable{nil, {}} {
+				panicProgram(a, lookup, func() { appendImplicit(m, key) })
+				panicProgram(a, lookup, func() { appendImplicit(map[any][]int(m), key) })
+				want := "runtime runtime error: hash of unhashable type []int"
+				if m == nil {
+					want = "runtime assignment to entry in nil map"
+				}
+				panicProgram(a, want, func() { appendBoxed(m, key) })
+				if m != nil {
+					appendBoxed(m, 1)
+					if len(m[1]) != 1 {
+						a.Fatal("missing entry")
+					}
+				}
+			}
+		})
+	})
+}
