@@ -1,6 +1,7 @@
 package schedtest
 
 import (
+	"iter"
 	"math"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ type timer struct{ callback, due, handle, period, ctx int64 }
 // expire processes deadlines, deliveries and callbacks due at the current
 // logical time. No actor starts these callbacks, so a failure to start one
 // has no site.
-func (s *image) expire(root int64) {
+func (s *image) expire(root, dispatch int64) {
 	if len(s.timers) == 0 && s.contextRoot == 0 {
 		return
 	}
@@ -47,6 +48,11 @@ func (s *image) expire(root int64) {
 		}
 		if tm.callback == 0 {
 			v.deliverTimer(tm)
+			continue
+		}
+		// Stop and Reset can still win when an actor arms a callback
+		// for the current tick. A clock advance dispatches all it reaches.
+		if s.dispatchTimers && dispatch >= 0 && tm.handle != dispatch {
 			continue
 		}
 		tm.due = 0
@@ -235,6 +241,9 @@ func (s *image) delay() time.Duration {
 				continue
 			}
 		}
+		if tm.due != 0 && tm.due <= s.now {
+			return 0 // dispatch the pending callback before advancing time
+		}
 		if tm.due != 0 && (d == 0 || tm.due-s.now < d) {
 			d = tm.due - s.now
 		}
@@ -259,21 +268,37 @@ func timerGap(t thread) bool {
 	return t.variants == delivered && (t.gate == "stop" || strings.HasPrefix(t.gate, "Timer.") || strings.HasPrefix(t.gate, "Ticker."))
 }
 
-// propagationActor occupies a slot after timer callbacks. Its work is
-// the pending deadline walks, so it needs no frame.
 func (s *image) propagationActor(id int) bool {
 	return s.contexts && s.timed && id == len(s.actors)-1
 }
 
+// clockWork gives each unfinished deadline walk and each immediate timer
+// a scheduling choice. Their actors have no frames of their own.
+func (s *image) clockWork(id int) (string, iter.Seq[int64]) {
+	if s.propagationActor(id) {
+		return "context propagation", s.deadlineRoots
+	}
+	if s.dispatchTimers && id == len(s.entryLabels)+s.children+callbackSlots {
+		return "timer dispatch", func(yield func(int64) bool) {
+			for _, tm := range s.timers {
+				if tm.callback != 0 && tm.due == s.now && !yield(tm.handle) {
+					return
+				}
+			}
+		}
+	}
+	return "", nil
+}
+
 // offer returns the actor's current gate and the number of enabled choices.
 func (s *image) offer(id int) (string, int) {
-	if s.propagationActor(id) {
+	if name, work := s.clockWork(id); work != nil {
 		n := 0
-		for range s.deadlineRoots {
+		for range work {
 			n++
 		}
 		if n != 0 {
-			return "context propagation", n
+			return name, n
 		}
 	}
 	t := &s.actors[id]
@@ -348,13 +373,18 @@ func (s *image) advance(c Choice) { s.advanceWith(c, nil) }
 // advanceWith resumes the selected actor or advances logical time, reusing w
 // when available.
 func (s *image) advanceWith(c Choice, w *workspace) {
-	var root int64
+	var root, dispatch int64
 	if c.Actor < 0 {
 		s.now += int64(c.Delay)
-	} else if s.propagationActor(c.Actor) {
-		for a := range s.deadlineRoots {
+		dispatch = -1
+	} else if _, choices := s.clockWork(c.Actor); choices != nil {
+		for a := range choices {
 			if c.Variant == 0 {
-				root = a
+				if s.propagationActor(c.Actor) {
+					root = a
+				} else {
+					dispatch = a
+				}
 				break
 			}
 			c.Variant--
@@ -409,7 +439,7 @@ func (s *image) advanceWith(c Choice, w *workspace) {
 	}
 	// The actor failed before anything that is due now could start.
 	if s.failure == "" {
-		s.expire(root)
+		s.expire(root, dispatch)
 	}
 	if s.failure != "" {
 		return

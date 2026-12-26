@@ -55,6 +55,7 @@ type analysis struct {
 	historyTypes   []reflect.Type
 	invariant      *ssa.Function
 	timed          bool
+	dispatchTimers bool // Stop or Reset can observe a pending AfterFunc callback
 	children       int
 	yields         map[*ssa.Function]bool
 	reject         map[*ssa.Function]string
@@ -144,6 +145,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 	}
 	var issues []string
 	var pointer types.Type
+	var callbacks, timerControl bool
 	var visit func(*ssa.Function, []string)
 	loadErrorModel := func(name string, path []string) {
 		if a.errorModels[name] == nil {
@@ -437,6 +439,8 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 					a.syncState = a.syncState || use&needsSyncState != 0
 					a.contexts = a.contexts || use&needsContexts != 0
 					a.timed = a.timed || use&needsClock != 0
+					callbacks = callbacks || op.is("time.AfterFunc")
+					timerControl = timerControl || op.is("time.Timer.Stop") || op.is("time.Timer.Reset")
 					a.waiters = a.waiters || use&needsWaiters != 0
 					a.probes = a.probes || use&needsProbes != 0
 					a.holders = a.holders || use&needsHolders != 0
@@ -480,6 +484,7 @@ func analyze(root *ssa.Function, cfg ModelConfig) (analysis, error) {
 			}
 		}
 	}
+	a.dispatchTimers = callbacks && timerControl
 	for _, key := range cfg.Yield {
 		if used[key] == nil {
 			issues = append(issues, "unused yield for "+key)

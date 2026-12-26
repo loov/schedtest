@@ -155,8 +155,9 @@ or native projection.
 
 The clock can jump to the earliest pending deadline even while an actor can
 run. An expired AfterFunc callback runs as a separate actor. Stop and
-Reset report whether the timer was still pending. Reset can overlap a
-previous invocation.
+Reset report whether the timer was still pending. If a callback is
+due immediately, its dispatch races with Stop and Reset even without
+a clock advance. Reset can overlap a previous invocation.
 
 On failure, the replay shows call sites, named live scalar locals,
 blocked calls and changes to setup fields. Objects allocated later can move in

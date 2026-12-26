@@ -458,13 +458,14 @@ func (s *image) variantIDs(id int) []variantID {
 	var out []variantID
 	t := &s.actors[id]
 	_, n := s.offer(id)
+	_, work := s.clockWork(id)
 	switch {
-	case s.propagationActor(id):
-		// A lane's own deadline moves with its owner. The other
+	case work != nil:
+		// A lane's own deadline or timer moves with its owner. The other
 		// roots stay in creation order across a lane exchange.
 		shared := 0
 		l := s.indexed
-		for a := range s.deadlineRoots {
+		for a := range work {
 			v := variantID{number: shared, lane: -1, peer: -1}
 			if place := l.place[a]; place != 0 && bits.OnesCount64(uint64(l.names[a])) == 1 {
 				v.number = int(place)

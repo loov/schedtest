@@ -723,6 +723,9 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	}
 	if a.timed {
 		s.actors = append(s.actors, make([]thread, callbackSlots)...)
+		if a.dispatchTimers {
+			s.actors = append(s.actors, thread{})
+		}
 		if a.contexts {
 			// A deadline has no calling actor to finish propagation.
 			s.actors = append(s.actors, thread{})
@@ -731,7 +734,7 @@ func initialize(root *ssa.Function, flat bool, a analysis) *image {
 	if !p.reference {
 		p.actorCount = len(s.actors)
 	}
-	s.expire(0)
+	s.expire(0, 0)
 	if s.failure != "" {
 		s.raise()
 	}
