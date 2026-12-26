@@ -468,7 +468,11 @@ func (v *Executor) memoryGate(ins ssa.Instruction) bool {
 	if v.park(kind, 1) {
 		return true
 	}
-	v.note(kind, addr)
+	if v.log != nil {
+		for off := range f.ops[f.pc].size {
+			v.note(kind, addr+off)
+		}
+	}
 	return false
 }
 

@@ -242,3 +242,28 @@ func TestBuilderSharedMemory(t *testing.T) {
 		t.Errorf("want a lost write, got %v", err)
 	}
 }
+
+// Reading the array must register a read of x[1] even though the
+// element store and the whole-array store have different base addresses.
+func TestAggregateOverwrite(t *testing.T) {
+	m, err := (schedtest.ModelConfig{SharedMemory: true, Mode: schedtest.ModelCompare}).Compile(func(s *schedtest.Scenario) {
+		var x [2]int
+		read, wrote := make(chan bool), make(chan bool)
+		s.Go("aggregate", func(*schedtest.Actor) {
+			value := x
+			read <- true
+			<-wrote
+			x = value
+			panic("stop")
+		})
+		s.Go("element", func(*schedtest.Actor) { <-read; x[1] = 7; wrote <- true })
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Explore(schedtest.Options{})
+	var f *schedtest.Failure
+	if !errors.As(err, &f) || !strings.Contains(f.Details, "overwritten at step") {
+		t.Fatal(err)
+	}
+}
