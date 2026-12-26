@@ -2,15 +2,16 @@ package contract
 
 import (
 	"go/types"
-	"strings"
 	"testing"
 )
 
 // A function that a library returns may call something that the check does
 // not see, unless the table says otherwise. Each one needs a decision.
 func TestLibraryResults(t *testing.T) {
+	// Locked unlocks its first argument, so it has to count as unknown.
+	unknown := map[string]bool{"github.com/loov/schedtest.Locked": true}
 	for path, lib := range libraries {
-		if path == "" || strings.Contains(path, ".") {
+		if path == "" {
 			continue
 		}
 		pkg, err := sources.Import(path)
@@ -23,7 +24,7 @@ func TestLibraryResults(t *testing.T) {
 				continue
 			}
 			for v := range fn.Signature().Results().Variables() {
-				if _, ok := v.Type().Underlying().(*types.Signature); ok && !listed(fn, lib.results) && !collection(fn).iterator() && collection(fn) != pullOp {
+				if _, ok := v.Type().Underlying().(*types.Signature); ok && !unknown[fn.FullName()] && !listed(fn, lib.results) && !collection(fn).iterator() && collection(fn) != pullOp {
 					t.Errorf("%s returns a function that the table does not explain", fn.FullName())
 				}
 			}

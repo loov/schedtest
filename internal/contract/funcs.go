@@ -12,23 +12,26 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
+// spawners run their argument on another goroutine.
+var spawners = []struct{ path, recv, name string }{
+	{"sync", "WaitGroup", "Go"},
+	{"time", "", "AfterFunc"},
+	{"context", "", "AfterFunc"},
+	{"golang.org/x/sync/errgroup", "Group", "Go"},
+	{"golang.org/x/sync/errgroup", "Group", "TryGo"},
+	{"github.com/loov/schedtest", "Scenario", "Go"},
+	{"github.com/loov/schedtest", "Scenario", "Group"},
+	{"github.com/loov/schedtest", "Run", "Go"},
+	{"github.com/loov/schedtest", "Run", "AfterFunc"},
+}
+
 // spawns reports whether fn runs its argument on another goroutine.
 func spawns(fn *types.Func) bool {
 	if fn == nil || fn.Pkg() == nil {
 		return false
 	}
 	pkg := fn.Pkg()
-	for _, spawner := range []struct{ path, recv, name string }{
-		{"sync", "WaitGroup", "Go"},
-		{"time", "", "AfterFunc"},
-		{"context", "", "AfterFunc"},
-		{"golang.org/x/sync/errgroup", "Group", "Go"},
-		{"golang.org/x/sync/errgroup", "Group", "TryGo"},
-		{"github.com/loov/schedtest", "Scenario", "Go"},
-		{"github.com/loov/schedtest", "Scenario", "Group"},
-		{"github.com/loov/schedtest", "Run", "Go"},
-		{"github.com/loov/schedtest", "Run", "AfterFunc"},
-	} {
+	for _, spawner := range spawners {
 		if pkg.Path() != spawner.path {
 			continue
 		}

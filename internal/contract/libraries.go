@@ -128,7 +128,7 @@ var libraries = map[string]*library{
 	"unicode":                    {},
 	"unicode/utf16":              {reads: "Decode"},
 	"unicode/utf8":               {reads: "DecodeLastRune DecodeRune FullRune RuneCount Valid"},
-	"github.com/loov/schedtest":  {},
+	"github.com/loov/schedtest":  {calls: formatCalls + " EncodeState Invariant", results: "Product"},
 	"golang.org/x/sync/errgroup": {calls: contextCalls, reads: "WithContext"},
 }
 

@@ -14,7 +14,7 @@ var _ io.Reader;var _ bytes.Buffer;var _ bufio.Reader;var _ fmt.Stringer;var _ s
 // A name that no longer exists would silently leave a function out.
 func TestLibraryNames(t *testing.T) {
 	for path, lib := range libraries {
-		if path == "" || strings.Contains(path, ".") {
+		if path == "" {
 			continue
 		}
 		pkg, err := sources.Import(path)
@@ -39,6 +39,27 @@ func TestLibraryNames(t *testing.T) {
 					t.Errorf("%s.%s returns a function, which needs a collectionOp", path, name)
 				}
 			}
+		}
+	}
+}
+
+func TestSpawnerNames(t *testing.T) {
+	for _, s := range spawners {
+		pkg, err := sources.Import(s.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := s.name
+		if s.recv != "" {
+			name = s.recv + "." + name
+		}
+		base, method, ok := strings.Cut(name, ".")
+		obj := pkg.Scope().Lookup(base)
+		if ok && obj != nil {
+			obj, _, _ = types.LookupFieldOrMethod(obj.Type(), true, pkg, method)
+		}
+		if fn, ok := obj.(*types.Func); !ok || !spawns(fn) {
+			t.Errorf("%s has no function %s", s.path, name)
 		}
 	}
 }

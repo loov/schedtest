@@ -42,7 +42,7 @@ func (l *libraryCode) load(path string) map[string]*libraryFunc {
 	}
 	ctx := build.Default
 	ctx.CgoEnabled = false
-	bp, err := ctx.Import(path, "", 0)
+	bp, err := ctx.Import(path, ".", 0)
 	if err != nil {
 		l.t.Fatal(err)
 	}
@@ -244,8 +244,11 @@ func TestLibraryCalls(t *testing.T) {
 	code := &libraryCode{t: t, packages: map[string]map[string]*libraryFunc{}}
 	used := map[string]bool{}
 	for _, path := range slices.Sorted(maps.Keys(libraries)) {
-		if path == "" || strings.Contains(path, ".") {
+		if path == "" {
 			continue
+		}
+		if path == "github.com/loov/schedtest" {
+			continue // the model checker works on interfaces of its own
 		}
 		pkg, err := sources.Import(path)
 		if err != nil {
