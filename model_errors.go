@@ -358,7 +358,10 @@ func declaredValue(x ssa.Value) sentinelValue {
 		case "fmt.Errorf":
 			// Errorf calls errors.New if there is nothing to wrap.
 			if constant && !wrapVerb.MatchString(format) {
-				return sentinelValue{typ: stringError, text: format, hasText: !strings.Contains(format, "%"), fresh: true}
+				// Even a literal without verbs gets an EXTRA diagnostic
+				// when the variadic slice contains arguments.
+				literal := !strings.Contains(format, "%") && nilConst(x.Call.Args[1])
+				return sentinelValue{typ: stringError, text: format, hasText: literal, fresh: true}
 			}
 		}
 	}

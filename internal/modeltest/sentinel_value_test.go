@@ -36,11 +36,16 @@ func newSentinel(n int) error { return &sentinelBusy{n} }
 
 // The model knows only the identity of these variables.
 var (
-	errSentinelBusy  error = &sentinelBusy{1}
-	errSentinelLike  error = &sentinelLike{1}
-	errSentinelWrap  error = &sentinelWrap{io.EOF}
-	errSentinelCall        = newSentinel(1)
-	errSentinelText        = fmt.Errorf("text %d", 1)
+	errSentinelBusy error = &sentinelBusy{1}
+	errSentinelLike error = &sentinelLike{1}
+	errSentinelWrap error = &sentinelWrap{io.EOF}
+	errSentinelCall       = newSentinel(1)
+	errSentinelText       = fmt.Errorf("text %d", 1)
+
+	errSentinelExtra   = relay.ErrExtra
+	errSentinelLiteral = fmt.Errorf("text")
+	errSentinelNilArgs = relay.ErrNilArgs
+
 	errSentinelErrno error = syscall.EACCES
 	errSentinelPlain       = errors.New("plain")
 	errSentinelMoved       = errors.New("moved")
@@ -85,6 +90,7 @@ func init() { errSentinelMoved = &sentinelBusy{2} }
 
 var sentinelConfig = schedtest.ModelConfig{Sentinels: []string{
 	"modeltest.errSentinelBusy", "modeltest.errSentinelLike", "modeltest.errSentinelWrap", "modeltest.errSentinelCall",
+	"modeltest.errSentinelExtra", "modeltest.errSentinelLiteral", "modeltest.errSentinelNilArgs",
 	"modeltest.errSentinelText", "modeltest.errSentinelErrno", "modeltest.errSentinelMoved",
 	"modeltest.errAliasBusy", "modeltest.errAliasChain", "modeltest.errAliasInner", "modeltest.errAliasPlain",
 	"modeltest.errAliasEOF", "modeltest.errAliasCanceled", "modeltest.errAliasMoved", "modeltest.errSentinelOther",
@@ -129,6 +135,8 @@ func sentinelTypes() []sentinelCase {
 		{"is wrapped", true, func() bool { return errors.Is(errSentinelWrap, io.EOF) }},
 		{"is of errno and call", true, func() bool { return !errors.Is(syscall.EACCES, errSentinelCall) }},
 		{"unwrap", true, func() bool { return errors.Unwrap(errSentinelWrap) == io.EOF }},
+		{"extra argument", true, func() bool { return errSentinelExtra.Error() == "text%!(EXTRA int=1)" }},
+		{"literal", false, func() bool { return errSentinelLiteral.Error() == "text" && errSentinelNilArgs.Error() == "text" }},
 		{"text", true, func() bool { return errSentinelMoved.Error() == "busy" }},
 		{"atomic value", true, func() bool {
 			var v atomic.Value
@@ -303,7 +311,9 @@ func testSentinels(t *testing.T, cases []sentinelCase, setup func(*schedtest.Sce
 				if err != nil {
 					t.Fatal(err)
 				}
-			} else if _, ok := errors.AsType[schedtest.Limitation](err); !ok || !strings.Contains(err.Error(), "modeltest.errSentinel") || !strings.Contains(err.Error(), "sentinel_value_test.go:") {
+			} else if _, ok := errors.AsType[schedtest.Limitation](err); !ok ||
+				!strings.Contains(err.Error(), "modeltest.errSentinel") && !strings.Contains(err.Error(), "relay.ErrExtra") ||
+				!strings.Contains(err.Error(), "sentinel_value_test.go:") {
 				t.Fatalf("want a limitation that names the sentinel, got %v", err)
 			}
 		})
