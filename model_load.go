@@ -447,6 +447,7 @@ func (l *loader) check(path string, paths []string, module *struct{ Path, GoVers
 			l.prog.CreatePackage(imp, nil, nil, true)
 		}
 	}
+	prepareConversions(info, files)
 	prepareRanges(info)
 	created := l.prog.CreatePackage(pkg, files, info, true)
 	for _, name := range preset {
