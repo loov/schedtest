@@ -19,6 +19,7 @@ type jsonReach struct {
 	write bool // for Marshal rather than Unmarshal
 	add   func(*types.Func)
 	seen  map[jsonValue]bool
+	fails bool // a method was found that can return an error
 }
 
 // jsonValue is a value that encoding/json gets to.
@@ -199,6 +200,7 @@ func (w *jsonReach) methods(v jsonValue) bool {
 				continue
 			}
 			w.add(fn)
+			w.failed()
 			if fn.Pkg() != w.pkg {
 				// Its body may pass what the type holds to the package.
 				if named, ok := types.Unalias(pointee(sig.Recv().Type())).(*types.Named); ok {
@@ -216,4 +218,22 @@ func (w *jsonReach) methods(v jsonValue) bool {
 		}
 	}
 	return false
+}
+
+// failed adds the methods that errors.Is calls on an error from a method.
+func (w *jsonReach) failed() {
+	if w.fails {
+		return
+	}
+	w.fails = true
+	for _, held := range w.holds(types.Universe.Lookup("error").Type().Underlying().(*types.Interface)) {
+		set := types.NewMethodSet(types.NewPointer(held))
+		for _, want := range asserts["errors"].methods {
+			if m := set.Lookup(nil, want.name); m != nil {
+				if fn, ok := m.Obj().(*types.Func); ok && want == (assertion{fn.Name(), fn.Signature().Params().Len(), fn.Signature().Results().Len()}) {
+					w.add(fn)
+				}
+			}
+		}
+	}
 }
