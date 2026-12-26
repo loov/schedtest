@@ -408,12 +408,13 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 	}
 	dot := make(map[dotImport]bool)
 	qualified := make(map[*ast.Ident]bool)
-	var visit func(ast.Decl)
-	visit = func(d ast.Decl) {
-		if d == nil || keep[d] {
+	type useFunc func(*ast.Ident, types.Object)
+	var visit func(ast.Decl, map[ast.Decl]bool, useFunc)
+	visit = func(d ast.Decl, seen map[ast.Decl]bool, use useFunc) {
+		if d == nil || seen[d] {
 			return
 		}
-		keep[d] = true
+		seen[d] = true
 		for node := range ast.Preorder(d) {
 			if sel, ok := node.(*ast.SelectorExpr); ok {
 				qualified[sel.Sel] = true
@@ -426,22 +427,52 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 			if obj == nil {
 				continue
 			}
-			if name, ok := obj.(*types.PkgName); ok {
-				imports[name] = true
-			} else if obj.Pkg() != c.pkg {
-				if !qualified[id] {
-					dot[dotImport{c.fs.File(id.Pos()), obj.Pkg()}] = true
-				}
-			} else {
-				visit(c.decls[obj])
-				// Interface calls need the methods of local concrete types.
-				if typ, ok := obj.(*types.TypeName); ok {
-					if n, ok := typ.Type().(*types.Named); ok {
-						for method := range n.Methods() {
-							visit(c.decls[method])
-						}
+			use(id, obj)
+			if _, imported := obj.(*types.PkgName); imported || obj.Pkg() != c.pkg {
+				continue
+			}
+			visit(c.decls[obj], seen, use)
+			// Interface calls need the methods of local concrete types.
+			if typ, ok := obj.(*types.TypeName); ok {
+				if n, ok := typ.Type().(*types.Named); ok {
+					for method := range n.Methods() {
+						visit(c.decls[method], seen, use)
 					}
 				}
+			}
+		}
+	}
+
+	// Index each init by the package variables it reaches through
+	// helpers. Sharing a helper alone need not pull in benchmark tables.
+	inits := make(map[types.Object][]*ast.FuncDecl)
+	for _, f := range c.files {
+		for _, d := range f.Decls {
+			fn, ok := d.(*ast.FuncDecl)
+			if !ok || fn.Recv != nil || fn.Name.Name != "init" {
+				continue
+			}
+			visit(fn, make(map[ast.Decl]bool), func(_ *ast.Ident, obj types.Object) {
+				if v, ok := obj.(*types.Var); ok && v.Parent() == c.pkg.Scope() {
+					inits[v] = append(inits[v], fn)
+				}
+			})
+		}
+	}
+
+	// Following a variable back to its init may reveal other variables
+	// whose initializers appeared earlier in the file.
+	var use useFunc
+	use = func(id *ast.Ident, obj types.Object) {
+		if name, ok := obj.(*types.PkgName); ok {
+			imports[name] = true
+		} else if obj.Pkg() != c.pkg {
+			if !qualified[id] {
+				dot[dotImport{c.fs.File(id.Pos()), obj.Pkg()}] = true
+			}
+		} else {
+			for _, fn := range inits[obj] {
+				visit(fn, keep, use)
 			}
 		}
 	}
@@ -450,25 +481,7 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 		if !ok || fn.Body == nil || len(fn.Body.List) == 0 {
 			t.Fatalf("%s: missing test %s", dir, name)
 		}
-		visit(fn)
-	}
-
-	// Keep initializers that reference a selected global, such as the
-	// array filled by the compiler's TestPhi fixture. Other initializers
-	// may build large benchmark tables that the selected tests never use.
-	for _, f := range c.files {
-		for _, d := range f.Decls {
-			fn, ok := d.(*ast.FuncDecl)
-			if !ok || fn.Recv != nil || fn.Name.Name != "init" {
-				continue
-			}
-			for node := range ast.Preorder(fn) {
-				if id, ok := node.(*ast.Ident); ok && keep[c.decls[c.info.Uses[id]]] {
-					visit(fn)
-					break
-				}
-			}
-		}
+		visit(fn, keep, use)
 	}
 
 	for i, f := range c.files {
@@ -506,4 +519,52 @@ func (c *stdlibSource) extract(t *testing.T, dir string, tests []string, write f
 		}
 		write(filepath.Join(dir, filepath.Base(c.fs.Position(f.Pos()).Filename)), out.Bytes())
 	}
+}
+
+func TestStdlibExtractInit(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	const source = `package fixture
+import check "testing"
+import "fmt"
+
+var x int
+func init() { fill() }
+func fill() { x = 1 }
+
+var y int
+var z int
+func init() { y = 2 }
+func init() { z = y }
+
+var w int
+var alias = &w
+var set = func() { *alias = 3 }
+type box[T any] struct{}
+func (box[T]) fill() { set() }
+func init() {
+	for range 1 {
+		box[int]{}.fill()
+	}
+}
+
+func twice(i int) int { return 2*i }
+func init() {
+	x := twice(4)
+	panic(fmt.Sprint(x))
+}
+
+func TestValues(t *check.T) {
+	if x != 1 || z != 2 || w != 3 || twice(2) != 4 {
+		t.Fatal(x, z, w)
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(root, "fixture_test.go"), []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dir, write := goCorpusModule(t)
+	code := loadStdlib(t, importer.Default(), root, "fixture")
+	code.extract(t, "fixture", []string{"TestValues"}, write)
+	runGoCorpus(t, dir, "^TestValues$", 1, false)
 }
