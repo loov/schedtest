@@ -152,16 +152,29 @@ func (p *program) constant(x *ssa.Const) int64 {
 	if floating(x.Type()) {
 		return p.numberConstant(x.Type().Underlying().(*types.Basic).Kind(), x.Value)
 	}
-	switch x.Value.Kind() {
+	// SSA can keep the original constant value when it changes the type,
+	// for example in T('A') or in a shift by 3.0.
+	c := x.Value
+	if hasInfo(x.Type(), types.IsInteger) {
+		c = constant.ToInt(c)
+	}
+	switch c.Kind() {
 	case constant.Bool:
-		return boolWord(constant.BoolVal(x.Value))
+		return boolWord(constant.BoolVal(c))
 	case constant.String:
-		return p.str(constant.StringVal(x.Value))
+		return p.str(constant.StringVal(c))
 	case constant.Int:
-		if n, ok := constant.Int64Val(x.Value); ok {
+		n, ok := constant.Int64Val(c)
+		if isText(x.Type()) {
+			if !ok {
+				n = utf8.RuneError
+			}
+			return p.runeString(n)
+		}
+		if ok {
 			return n
 		}
-		if n, ok := constant.Uint64Val(x.Value); ok {
+		if n, ok := constant.Uint64Val(c); ok {
 			return int64(n)
 		}
 	}

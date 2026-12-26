@@ -24,15 +24,18 @@ func textSliceConversion(c *ssa.Convert) bool {
 	return isText(c.Type()) && from || isText(c.X.Type()) && to
 }
 
+func (p *program) runeString(x int64) int64 {
+	if x < 0 || x > utf8.MaxRune {
+		x = utf8.RuneError
+	}
+	return p.str(string(rune(x)))
+}
+
 func (v *Executor) convertText(i *ssa.Convert) int64 {
 	if isText(i.Type()) {
 		slice, ok := i.X.Type().Underlying().(*types.Slice)
 		if !ok {
-			x := v.eval(i.X)
-			if x < 0 || x > utf8.MaxRune {
-				x = utf8.RuneError
-			}
-			return v.str(string(rune(x)))
+			return v.runeString(v.eval(i.X))
 		}
 		base, n, _, _ := v.slice(i.X)
 		if slice.Elem().Underlying().(*types.Basic).Kind() == types.Int32 {

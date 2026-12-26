@@ -182,7 +182,10 @@ func (b *laneBody) counts(l *laneNest) *laneLoop {
 		if !valid || first == nil || next == nil {
 			continue
 		}
-		start, _ := constant.Int64Val(first.Value)
+		start, exact := constant.Int64Val(constant.ToInt(first.Value))
+		if !exact {
+			continue
+		}
 		loop := &laneLoop{laneBody: b, laneNest: l, test: l.header, phi: phi, counter: phi, varies: map[ssa.Value]bool{}, folds: map[*ssa.If]bool{}}
 		tested := ssa.Value(phi)
 		x := endingIf(l.header)

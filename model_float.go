@@ -63,7 +63,7 @@ func (p *program) numberConstant(k types.BasicKind, c constant.Value) int64 {
 	if k == types.Complex64 || k == types.Complex128 {
 		return p.pairWord(part(constant.Real(c)), part(constant.Imag(c)))
 	}
-	return part(c)
+	return part(constant.Real(c))
 }
 
 func arithmetic[T float32 | float64 | complex64 | complex128](op token.Token, x, y T) T {
