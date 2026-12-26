@@ -48,6 +48,9 @@ func TestStudyBenchmarks(t *testing.T) {
 		diag = studyDiagnostics(t)
 	}
 	targets := studyTargets
+	if os.Getenv("SCHEDTEST_STUDY_SLICES") != "" {
+		targets = []studyTarget{{dir: "internal/ssac/testdata/slices", name: "Grow"}}
+	}
 	if os.Getenv("SCHEDTEST_STUDY_LOOPS") != "" {
 		targets = nil
 		for _, name := range []string{"word", "narrow", "helper", "pointer", "slice", "nested"} {
