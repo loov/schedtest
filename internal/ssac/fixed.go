@@ -189,11 +189,12 @@ func count(fn *ssa.Function, x *ssa.Call, v ssa.Value) int {
 }
 
 type gate struct {
-	pc       int
-	call     *ssa.Call
-	label    string
-	variants int
-	live     []ssa.Value
+	pc          int
+	call        *ssa.Call
+	label       string
+	variants    int
+	live        []ssa.Value
+	read, write uint64
 }
 
 // survives follows uses after a gate. Stop at a new definition of v,
@@ -316,20 +317,29 @@ func (e *emitter) lower(b *body) {
 		fail(fn, nil, "unknown operand")
 		return ""
 	}
+	pc := 0
+	// Resolve the part and its mask together. Touch identifies the changed
+	// element only on the steps that actually write the array.
 	field := func(ins ssa.Instruction, v ssa.Value, store bool) string {
-		if a, ok := v.(*ssa.IndexAddr); ok {
-			id, ok := b.captures[a.X]
-			if !ok {
-				fail(fn, ins, "index outside world")
-			}
+		base := v
+		a, indexed := v.(*ssa.IndexAddr)
+		if indexed {
+			base = a.X
+		}
+		id, ok := b.captures[base]
+		if !ok {
+			fail(fn, ins, "address outside world")
+		}
+		if store {
+			gates[pc].write |= 1 << id
+		} else {
+			gates[pc].read |= 1 << id
+		}
+		if indexed {
 			if store {
 				e.line("j.Touch(%d,int(%s))", id, arg(a.Index))
 			}
 			return fmt.Sprintf("s.W%d[%s]", id, arg(a.Index))
-		}
-		id, ok := b.captures[v]
-		if !ok {
-			fail(fn, ins, "address outside world")
 		}
 		return fmt.Sprintf("s.W%d", id)
 	}
@@ -352,7 +362,6 @@ func (e *emitter) lower(b *body) {
 		}
 		e.line("goto B%d", to.Index)
 	}
-	pc := 0
 	for _, block := range fn.Blocks {
 		e.line("B%d:", block.Index)
 		for _, ins := range block.Instrs {
@@ -422,6 +431,15 @@ func (e *emitter) lower(b *body) {
 		}
 	}
 	e.line("}")
+	if actor {
+		e.line("func accessSSA(s *worldSSA,id int)st.Access{switch s.Actors[id].PC{")
+		if len(e.types) <= 64 {
+			for _, g := range gates {
+				e.line("case %d:return st.Access{Read:%d,Write:%d}", g.pc, g.read, g.write)
+			}
+		}
+		e.line("};return st.Access{Unknown:true}}")
+	}
 }
 
 func (e *emitter) machine() {
@@ -434,7 +452,7 @@ func (e *emitter) machine() {
  m.Mutation=&st.Mutation[worldSSA]{
  Offer:offerSSA, ApplyTracked:applySSA,
  Apply:func(s *worldSSA,c st.Choice){applySSA(s,c,nil)},
- Access:func(*worldSSA,int)st.Access{return st.Access{Unknown:true}},
+ Access:accessSSA,
  Bind:func(j *st.Journal,s *worldSSA){`)
 	for i, t := range e.types {
 		if _, array := t.(*types.Array); array {

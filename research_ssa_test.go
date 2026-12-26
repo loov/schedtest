@@ -6,11 +6,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"slices"
-
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -101,11 +100,33 @@ func TestFixedSSA(t *testing.T) {
 	if _, err := ssac.Fixed(pkg.Func("Unsupported")); err == nil || !strings.Contains(err.Error(), "program.go:") {
 		t.Fatalf("missing diagnostic: %v", err)
 	}
+	checkFixedStudy(t, dir, "check", code)
+}
+
+func TestFixedIndexedSSA(t *testing.T) {
+	const dir = "examples/indexed"
+	fn := studyPackage(t, dir).Func("Latency")
+	if _, err := analyze(fn, ModelConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	code, err := ssac.Fixed(fn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFixedStudy(t, dir, "indexed", code)
+}
+
+func checkFixedStudy(t *testing.T, dir, fixture string, code []byte) {
+	t.Helper()
+	tests, err := filepath.Abs("internal/ssac/testdata/fixed/" + fixture + ".txt")
+	if err != nil {
+		t.Fatal(err)
+	}
 	dest, err := filepath.Abs(dir + "/check_ssa_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	over := map[string]string{dest: filepath.Join(filepath.Dir(dest), "check.txt")}
+	over := map[string]string{dest: tests}
 	guardRunners(t, over)
 	bin := studyBuild(t, dir, code, over)
 	studyRun(t, dir, bin, "-test.run=^TestCompiled$")
