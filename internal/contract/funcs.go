@@ -1001,11 +1001,58 @@ func (f *funcs) launches(x ast.Expr) bool {
 	if call, ok := ast.Unparen(x).(*ast.CallExpr); ok && f.info.Types[call.Fun].IsType() {
 		return f.launches(call.Args[0])
 	}
-	id, ok := ast.Unparen(x).(*ast.Ident)
-	if !ok {
-		return false
+	switch e := ast.Unparen(x).(type) {
+	case *ast.Ident:
+		return f.launcherBindings(f.variable(e))
+	case *ast.SelectorExpr:
+		sel := f.info.Selections[e]
+		if sel == nil || sel.Kind() != types.FieldVal || !f.localHolder(e.X, map[token.Pos]bool{}) {
+			return false
+		}
+		known := false
+		for _, field := range f.views.shared.group(sel.Obj().(*types.Var).Origin()) {
+			v := field.Pos()
+			if f.addressed[v] {
+				return false
+			}
+			if len(f.values[v]) != 0 {
+				if !f.launcherBindings(v) {
+					return false
+				}
+				known = true
+			}
+		}
+		return known
 	}
-	v := f.variable(id)
+	return false
+}
+
+// A parameter or opaque constructor could supply a synchronous function
+// without an assignment to the field anywhere in this package.
+func (f *funcs) localHolder(x ast.Expr, active map[token.Pos]bool) bool {
+	switch e := ast.Unparen(x).(type) {
+	case *ast.CompositeLit:
+		return true
+	case *ast.UnaryExpr:
+		return e.Op == token.AND && f.localHolder(e.X, active)
+	case *ast.Ident:
+		v, ok := f.info.Uses[e].(*types.Var)
+		if !ok || v.Kind() != types.LocalVar || active[v.Pos()] || f.addressed[v.Pos()] {
+			return false
+		}
+		active[v.Pos()] = true
+		defer delete(active, v.Pos())
+		for _, b := range f.values[v.Pos()] {
+			if b.element != nil || b.packed || !f.localHolder(b.x, active) {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+func (f *funcs) launcherBindings(v token.Pos) bool {
 	if known, found := f.launchers[v]; found {
 		return known
 	}
