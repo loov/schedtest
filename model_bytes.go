@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/types"
 	"math"
+	"math/bits"
 	"runtime"
 	"unicode/utf8"
 
@@ -95,7 +96,10 @@ func (v *Executor) unsafeSlice(x ssa.Value, n int64) int64 {
 	}
 	elem := x.Type().Underlying().(*types.Pointer).Elem()
 	bytes := gcSizes.Sizeof(elem)
-	if allocationOverflow(n, bytes) {
+	// Even the lowest legal Go address must leave room for the view.
+	const minLegalPointer = 4096 // runtime.minLegalPointer
+	hi, span := bits.Mul(uint(n), uint(bytes))
+	if hi != 0 || span > ^uint(minLegalPointer-1) {
 		panic(runtimeError("runtime error: unsafe.Slice: len out of range"))
 	}
 	if bytes == 0 {

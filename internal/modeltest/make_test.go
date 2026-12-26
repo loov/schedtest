@@ -67,6 +67,12 @@ func TestUnsafeSliceOverflow(t *testing.T) {
 			const badLen = "runtime runtime error: unsafe.Slice: len out of range"
 			p := unsafe.SliceData(make([]int, 1))
 			panicProgram(a, badLen, func() { _ = unsafe.Slice(p, n) })
+			// The product fits in uintptr, but no Go pointer leaves that many bytes.
+			q := unsafe.SliceData(make([]uint16, 1))
+			panicProgram(a, badLen, func() { _ = unsafe.Slice(q, n) })
+			if len(unsafe.Slice(q, 1)) != 1 {
+				a.Fatal("valid length")
+			}
 			panicProgram(a, badLen, func() { _ = unsafe.Slice((*byte)(nil), n+1) })
 		})
 	}, schedtest.Options{})

@@ -1460,13 +1460,6 @@ func (v *Executor) value(x ssa.Value, op *operands) int64 {
 	panic(limitation(fmt.Sprintf("unsupported %T: %s", x, x)))
 }
 
-// An element count must fit in an int, and its byte size in a uintptr.
-// Test these before classifying a large allocation as a model limitation.
-func allocationOverflow(n, size int64) bool {
-	hi, _ := bits.Mul(uint(n), uint(size))
-	return n < 0 || n > math.MaxInt || hi != 0
-}
-
 // Match runtime.maxAlloc (internal/runtime/sys.MaxAlloc in Go 1.28).
 // This is an allocation limit, not a bound on unsafe.Slice views.
 var maxAllocationBytes = func() int64 {
