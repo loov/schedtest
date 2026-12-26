@@ -195,7 +195,7 @@ func guardRunners(t *testing.T, over map[string]string) {
 func TestFixedSliceSSA(t *testing.T) {
 	const dir = "internal/ssac/testdata/slices"
 	pkg := studyPackage(t, dir)
-	for _, tc := range []struct{ name, fixture string }{{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"}} {
+	for _, tc := range []struct{ name, fixture string }{{"Grow", "slices"}, {"Overlap", "overlap"}, {"Direct", "direct"}, {"Offset", "offset"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			fn := pkg.Func(tc.name)
 			if _, err := analyze(fn, ModelConfig{}); err != nil {

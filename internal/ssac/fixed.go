@@ -276,7 +276,8 @@ func (e *emitter) lower(b *body) {
 	}
 	if actor {
 		if len(l.refs) > 0 {
-			e.line("type addrSSA struct{base,off int}; type sliceSSA struct{addrSSA;n,limit int}")
+			e.line("type wordSSA = %s", l.word())
+			e.line("type addrSSA struct{base,off wordSSA}; type sliceSSA struct{addrSSA;n,limit wordSSA}")
 		}
 		e.line("type frameSSA struct{PC int")
 		for _, slot := range l.private {

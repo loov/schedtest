@@ -68,3 +68,17 @@ func Unbounded(s *st.Scenario) {
 		_ = buf[:]
 	})
 }
+
+// Offset keeps an address beyond byte range in a slice whose own
+// length and capacity fit in one byte.
+func Offset(s *st.Scenario) {
+	var data [257]int
+	s.Go("user", func(a *st.Actor) {
+		tail := data[250:251]
+		a.Step("extend")
+		p := &tail[:cap(tail)][6]
+		a.Step("write")
+		*p = 17
+		data[0] = cap(tail)
+	})
+}

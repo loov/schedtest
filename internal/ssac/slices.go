@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/constant"
 	"go/types"
+	"math"
 	"strconv"
 	"strings"
 
@@ -116,7 +117,16 @@ func (e *emitter) layout(b *body) *layout {
 			}
 			reserve(x, n, x.Type().Underlying().(*types.Slice).Elem())
 		case *ssa.Slice:
-			l.refs[x] = source(x.X)
+			r := source(x.X)
+			// A two-index high bound limits length only. Reslicing can
+			// still expose every element through the original capacity.
+			if n, ok := staticIndex(x.Max); ok {
+				r.bound = min(n, r.bound)
+			}
+			if low, ok := staticIndex(x.Low); ok {
+				r.bound = max(r.bound-low, 0)
+			}
+			l.refs[x] = r
 		case *ssa.IndexAddr:
 			l.refs[x] = source(x.X)
 		case *ssa.Call:
@@ -147,6 +157,33 @@ func (e *emitter) layout(b *body) *layout {
 		}
 	}
 	return l
+}
+
+func staticIndex(v ssa.Value) (int, bool) {
+	c, ok := v.(*ssa.Const)
+	if !ok {
+		return 0, false
+	}
+	n, ok := constant.Int64Val(c.Value)
+	return int(n), ok && n >= 0 && n <= math.MaxInt
+}
+
+// A saved offset is relative to the whole array even for a short
+// subslice. Include the one-past-end position of a zero-length slice,
+// every backing ID and the shared/private cutoff used by the journal.
+func (l *layout) word() string {
+	largest := l.shared + len(l.private)
+	for _, r := range l.refs {
+		largest = max(largest, r.bound)
+	}
+	switch {
+	case largest <= math.MaxUint8:
+		return "uint8"
+	case largest <= math.MaxUint16:
+		return "uint16"
+	default:
+		return "int"
+	}
 }
 
 func (l *layout) address(v ssa.Value, arg func(ssa.Value) string) string {
@@ -223,7 +260,7 @@ func (l *layout) save(e *emitter, v ssa.Value, name string) {
 		return
 	}
 	if _, slice := v.Type().Underlying().(*types.Slice); slice {
-		e.line("%s:sliceSSA{a%s,len(%s),cap(%s)},", name, name, name, name)
+		e.line("%s:sliceSSA{a%s,wordSSA(len(%s)),wordSSA(cap(%s))},", name, name, name, name)
 	} else {
 		e.line("%s:a%s,", name, name)
 	}
@@ -244,7 +281,7 @@ func (l *layout) access(g *gate, v ssa.Value, write bool) {
 // touch covers every element in a bulk write, even if an earlier
 // scalar store has already switched the journal to sparse updates.
 func (l *layout) touch(e *emitter, addr, start, n string) {
-	e.line("if j!=nil && %s.base<%d{for k:=range %s{j.Touch(%s.base,%s.off+(%s)+k)}}", addr, l.shared, n, addr, addr, start)
+	e.line("if j!=nil && %s.base<%d{for k:=range %s{j.Touch(int(%s.base),int(%s.off)+(%s)+k)}}", addr, l.shared, n, addr, addr, start)
 }
 
 func (l *layout) call(e *emitter, g *gate, x *ssa.Call, arg func(ssa.Value) string) {
@@ -298,10 +335,10 @@ func (l *layout) slice(e *emitter, x *ssa.Slice, arg func(ssa.Value) string) {
 		limit = ":" + arg(x.Max)
 	}
 	e.line("%s=%s[%s:%s%s]", arg(x), l.source(x.X, arg), low, high, limit)
-	e.line("a%s=%s;a%s.off+=int(%s)", arg(x), l.address(x.X, arg), arg(x), low)
+	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), low)
 }
 
 func (l *layout) index(e *emitter, x *ssa.IndexAddr, arg func(ssa.Value) string) {
 	e.line("%s=&%s[%s]", arg(x), l.source(x.X, arg), arg(x.Index))
-	e.line("a%s=%s;a%s.off+=int(%s)", arg(x), l.address(x.X, arg), arg(x), arg(x.Index))
+	e.line("a%s=%s;a%s.off+=wordSSA(%s)", arg(x), l.address(x.X, arg), arg(x), arg(x.Index))
 }
