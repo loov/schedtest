@@ -94,33 +94,43 @@ func text(f func(sink func(any))) (s string) {
 			s = "panic runtime.Error " + v.Error()
 		case error:
 			s = "panic error " + v.Error()
-		case string:
-			s = "panic string " + v
 		default:
-			s = "panic with another type"
+			s = "panic " + result(v)
 		}
 	}()
 	s = "no value"
-	f(func(v any) {
-		switch v := v.(type) {
-		case nil:
-			s = "nil"
-		case int:
-			s = "int " + strconv.Itoa(v)
-		case string:
-			s = "string " + strconv.Itoa(len(v)) + " " + v[:min(len(v), 200)]
-		case bool:
-			s = "bool false"
-			if v {
-				s = "bool true"
-			}
-		case error:
-			s = "error " + v.Error()
-		default:
-			s = "another type"
-		}
-	})
+	f(func(v any) { s = result(v) })
 	return s
+}
+
+// result compares the complete scalar value and its dynamic type. Use
+// the same encoding for values sent to sink and recovered panic values.
+func result(v any) string {
+	switch v := v.(type) {
+	case nil:
+		return "nil"
+	case int:
+		return "int " + strconv.Itoa(v)
+	case byte:
+		return "byte " + strconv.Itoa(int(v))
+	case grade:
+		return "grade " + strconv.Itoa(int(v))
+	case myInt:
+		return "myInt " + strconv.Itoa(int(v))
+	case string:
+		return "string " + v
+	case levelName:
+		return "levelName " + string(v)
+	case bool:
+		if v {
+			return "bool true"
+		}
+		return "bool false"
+	case error:
+		return "error " + v.Error()
+	default:
+		return "another type"
+	}
 }
 
 func check(s *schedtest.Scenario, want string, f func() string) {
@@ -222,4 +232,23 @@ func TestCrashes(t *testing.T) {
 		}
 	}
 	ran(t, crashes, accepted, last)
+}
+
+// TestDistinctResults keeps the comparison independent of any shortening
+// used to display a mismatch.
+func TestDistinctResults(t *testing.T) {
+	prefix := strings.Repeat("a", 599)
+	values := []any{byte('a'), byte('b'), int(1), myInt(1), grade(1), levelName("a"), "a", prefix + "x", prefix + "y"}
+	seen := map[string]bool{}
+	for _, x := range values {
+		for _, s := range []string{
+			text(func(sink func(any)) { sink(x) }),
+			text(func(func(any)) { panic(x) }),
+		} {
+			if seen[s] {
+				t.Errorf("lost %T in %.40q", x, s)
+			}
+			seen[s] = true
+		}
+	}
 }
