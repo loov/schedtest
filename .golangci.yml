@@ -54,7 +54,7 @@ linters:
         linters:
           - forbidigo
       # The generator replaces this file on disk, not in the overlay.
-      - path: ^internal/compiler/compiler\.go
+      - path: ^internal/compiler/(compiler|flags)\.go
         source: os\.ReadFile\(out\)
         linters:
           - forbidigo
