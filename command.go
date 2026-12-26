@@ -164,6 +164,7 @@ type panicFailure struct {
 	callback       callbackKind
 	origin         panicOrigin
 	fairAction     bool // a callback needed to replay this panic
+	responseCheck  bool // replay checked earlier progress obligations first
 }
 
 // Error includes the stack captured in the panicking goroutine.

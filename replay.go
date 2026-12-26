@@ -150,7 +150,17 @@ func (r *replay[S]) pending() bool {
 	return false
 }
 
-func (r *replay[S]) responses() error {
+func (r *replay[S]) responses() (err error) {
+	// Omitting fairness can make an earlier obligation fail before
+	// replay reaches a panicking When or Then.
+	defer func() {
+		if v := recover(); v != nil {
+			err = panicError(v)
+			if p, ok := find[*panicFailure](err); ok {
+				p.responseCheck = true
+			}
+		}
+	}()
 	for i, name := range r.pendingResponses {
 		err := r.m.progressEnd(r.path[i:], r.states[i:], r.opts)
 		if e, ok := find[ProgressError](err); ok && e.CycleStart >= 0 {

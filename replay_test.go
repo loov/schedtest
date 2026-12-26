@@ -502,3 +502,40 @@ func TestRegressionFairStepLimit(t *testing.T) {
 		t.Error("exported a step limit as a progress failure")
 	}
 }
+
+func TestRegressionResponseFairActions(t *testing.T) {
+	for _, trigger := range []bool{false, true} {
+		m := Machine[int]{
+			Actors:     1,
+			Offer:      func(s, _ int) (string, int) { return "go", 1 - s },
+			Resume:     func(int, Choice) int { return 1 },
+			Eventually: func(s int) bool { return s == 1 },
+			Responses: []Response[int]{{
+				Name: "respond",
+				When: func(int) bool {
+					if trigger {
+						panic("when")
+					}
+					return true
+				},
+				Then: func(int) bool { panic("then") },
+			}},
+		}
+		for _, route := range []string{"", "[]"} {
+			opts := Options{Stutter: true, FairActions: []Action{func(Choice) bool { return true }}, Schedule: route}
+			_, err := m.Explore(opts)
+			f, ok := errors.AsType[*Failure](err)
+			if !ok || !has[*panicFailure](err) {
+				t.Fatal(err)
+			}
+			if _, err := f.ReplayOptions(); err == nil {
+				t.Error("exported a response panic without fairness")
+			}
+			opts.FairActions = nil
+			_, err = m.Explore(opts)
+			if !has[ProgressError](err) {
+				t.Fatalf("without fairness: %v", err)
+			}
+		}
+	}
+}

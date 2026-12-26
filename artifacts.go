@@ -168,7 +168,7 @@ func (s *scriptFailure) writeScenario(w io.Writer, pkg, test, setup, config stri
 		return fmt.Errorf("schedtest: setup nil hides nil in the script checks")
 	}
 	// Script replay has no path limit, only progress depends on fairness.
-	if s.check && s.customFair && progressFailure(cause) {
+	if s.check && s.customFair && needsFairActions(cause) {
 		return fmt.Errorf("schedtest: cannot generate custom FairActions for a script")
 	}
 	var body strings.Builder
@@ -224,6 +224,11 @@ func (f *Failure) writeTest(w io.Writer, pkg, test, setup, call string) error {
 	return nil
 }
 
+func needsFairActions(cause error) bool {
+	p, ok := find[*panicFailure](cause)
+	return ok && p.responseCheck || progressFailure(cause)
+}
+
 // ReplayOptions returns an Options literal in Go source that replays the
 // shortest known failing schedule under the options that made it fail. Use it
 // to generate a regression test that WriteRegression and WriteScenario do not
@@ -241,8 +246,8 @@ func (f *Failure) ReplayOptions() (string, error) {
 		return "", fmt.Errorf("schedtest: use WriteScenario to preserve the failing script predicate")
 	case f.script != nil && !modelFailure(f.Cause):
 		return "", fmt.Errorf("schedtest: a schedule cannot replay the unmet expectation of a script")
-	case f.customFair && (progressFailure(f.Cause) || has[pathLimit](f.Cause)):
-		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress failure or step limit")
+	case f.customFair && (needsFairActions(f.reportCause()) || has[pathLimit](f.Cause)):
+		return "", fmt.Errorf("schedtest: cannot generate custom FairActions for a progress check or step limit")
 	}
 	// A replay that uses up the step limit fails if more steps are
 	// possible. Leave room for one unless that is the failure.
