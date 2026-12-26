@@ -2,6 +2,8 @@ package schedtest
 
 import (
 	"encoding/binary"
+	"go/token"
+	"go/types"
 	"sync"
 	"sync/atomic"
 )
@@ -117,14 +119,26 @@ func RegisterRegion(key string, fn func(e *Executor, pc *int, r, k []int64, budg
 
 // inRegion reports whether generated region code can run op.
 func inRegion(op instruction) bool {
-	return op.kind >= address && op.kind < nativeBlock || op.kind == jump || op.kind == branchOp
+	if op.kind != narrowInteger {
+		return op.kind >= address && op.kind < nativeBlock || op.kind == jump || op.kind == branchOp
+	}
+	// These operations have the same low bits at every width. Division,
+	// shifts and ordered comparisons need separate signedness rules.
+	switch types.BasicKind(op.aux >> 8) {
+	case types.Int, types.Int8, types.Int16, types.Int32, types.Int64, types.Uint, types.Uint8, types.Uint16, types.Uint32, types.Uint64, types.Uintptr:
+		switch token.Token(op.aux & 0xff) {
+		case token.ADD, token.SUB, token.MUL, token.AND, token.OR, token.XOR, token.AND_NOT:
+			return true
+		}
+	}
+	return false
 }
 
 // regionKey encodes the register code of f with its branches and phi
 // moves. It reports false when f has no branch to compile, which leaves
 // it to straight-line blocks.
 func (f *function) regionKey() (string, bool) {
-	key := []byte("R2")
+	key := []byte("R3")
 	branches, ops := 0, 0
 	for _, op := range f.fast {
 		if !inRegion(op) {

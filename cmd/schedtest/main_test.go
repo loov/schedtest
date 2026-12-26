@@ -496,6 +496,13 @@ func past(xs []int) (n int) {
   n += xs[i]
  }
 }
+func wrapping[T ~int8|~uint8|~int32|~uint32|~int](x T, n int) T {
+ for i:=0;i<n;i++{
+  x=x*3+1
+  if x==0 {x-=1}
+ }
+ return x
+}
 func field(bs []*box) (n int) {
  defer func() { if recover() != nil { n += 100 } }()
  for _, b := range bs {
@@ -509,6 +516,9 @@ func scenario(s *schedtest.Scenario){
  ys := make([]int, 40)
  var got [4]int
  s.Go("", func(a *schedtest.Actor){
+  if wrapping(int8(85),1)!=-1 || wrapping(uint8(85),1)!=255 ||
+   wrapping(int32(1431655765),1)!=-1 || wrapping(uint32(1431655765),1)!=4294967295 ||
+   wrapping(int(1),2)!=13 {panic("wrong width")}
   got[0] = fib(xs, 9)
   a.Step("pause")
   got[1], got[2] = past(xs), field(bs)

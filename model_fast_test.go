@@ -2,6 +2,7 @@ package schedtest
 
 import (
 	"go/token"
+	"go/types"
 	"slices"
 	"strings"
 	"testing"
@@ -217,5 +218,21 @@ func TestCompiledPanicCount(t *testing.T) {
 		if v.compiledPrefix != 3 {
 			t.Errorf("completed %d instructions before panic, want 3", v.compiledPrefix)
 		}
+	}
+}
+
+func TestNarrowRegion(t *testing.T) {
+	f := &function{fast: []instruction{{kind: narrowInteger, aux: uint16(token.ADD) | uint16(types.Uint8)<<8}, {kind: jump}, {kind: integerOp}, {kind: ret}, {kind: jump}}}
+	k, ok := f.regionKey()
+	if !ok {
+		t.Fatal("narrow operation not covered")
+	}
+	f.fast[0].aux = uint16(token.ADD) | uint16(types.Int8)<<8
+	if other, ok := f.regionKey(); !ok || k == other {
+		t.Fatal("signedness missing from key")
+	}
+	f.fast[0].aux = uint16(token.REM) | uint16(types.Uint8)<<8
+	if inRegion(f.fast[0]) {
+		t.Fatal("unexpected signedness-dependent operation")
 	}
 }

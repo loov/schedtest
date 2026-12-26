@@ -7,6 +7,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"maps"
 	"regexp"
 	"slices"
@@ -306,6 +307,10 @@ func writeStatement(b *bytes.Buffer, op instruction) {
 			sign = "!="
 		}
 		fmt.Fprintf(b, "if %s%s%s{%s=1}else{%s=0}\n", x, sign, y, dst, dst)
+	case narrowInteger:
+		// Convert after each operation, including temporaries which feed a
+		// branch or another arithmetic operation before leaving the region.
+		fmt.Fprintf(b, "%s=int64(%s(%s%s%s))\n", dst, types.Typ[op.aux>>8].Name(), x, token.Token(op.aux&0xff), y)
 	case integerOp:
 		op := token.Token(op.aux)
 		switch op {
