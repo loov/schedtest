@@ -252,7 +252,16 @@ type laneEntry struct {
 	undo   []cell
 }
 
-// unchangedLane reports whether lane i can reuse its parent's identity.
+// unchangedLane reports whether lane i can reuse its parent's identity and the
+// lanes that it names.
+//
+// The words and references compared here fix all of them but the numbers that
+// laneRole.lanes reads through a pointer. Those cannot differ between a parent
+// and its child either. laneScan refuses a variable that gets an index after any
+// other use and one that gets something else later, see settle, so memory with an
+// index keeps it for as long as an actor or a closure can point there. relative
+// must not cache the lanes it finds this way, since other states can hold
+// another object at the same address.
 func (s *image) unchangedLane(parent *laneEntry, i int) bool {
 	if parent.ids == nil || s.flat == nil {
 		return false
